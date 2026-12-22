@@ -311,6 +311,7 @@ impl Renderer3d {
         } else {
             self.cascade_anchors = CascadeAnchors::default();
         }
+        self.cascade_anchors.origin = self.origin;
         let cascades = if sun_on {
             lighting::cascades_anchored(
                 frame.shared_camera(),
@@ -602,14 +603,14 @@ impl Renderer3d {
             let mut sig = Signature::default();
             for &i in &lists[v].0 {
                 let instance = order[i as usize];
-                let animated = instance.morph_weights.is_some()
-                    || models
-                        .get(instance.model.0 as usize)
-                        .is_some_and(|m| m.skeleton.is_some());
+                let model = models.get(instance.model.0 as usize);
+                let animated =
+                    instance.morph_weights.is_some() || model.is_some_and(|m| m.skeleton.is_some());
                 if animated {
                     return None;
                 }
                 sig.add(instance.model.0);
+                sig.add(model.map_or(0, |m| m.revision));
                 sig.add_matrix(&instance.transform.to_cols_array_2d());
             }
             Some(sig.finish())

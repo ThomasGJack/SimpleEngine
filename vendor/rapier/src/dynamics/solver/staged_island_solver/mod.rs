@@ -34,6 +34,8 @@ use crate::dynamics::solver::contact_constraint::{
 use crate::dynamics::solver::contact_constraint::{
     ContactWithTwistFriction, ContactWithTwistFrictionBuilder,
 };
+#[cfg(feature = "dim3")]
+use crate::utils::SolverSimd;
 use parry::math::SimdReal;
 
 use self::sync::StageSync;
@@ -204,9 +206,9 @@ struct SharedCtx<'a> {
     coulomb_builders: *mut ContactWithCoulombFrictionBuilder,
     coulomb_constraints: *mut ContactWithCoulombFriction<SimdReal>,
     #[cfg(feature = "dim3")]
-    twist_builders: *mut ContactWithTwistFrictionBuilder<SimdReal>,
+    twist_builders: *mut ContactWithTwistFrictionBuilder<SolverSimd>,
     #[cfg(feature = "dim3")]
-    twist_constraints: *mut ContactWithTwistFriction<SimdReal>,
+    twist_constraints: *mut ContactWithTwistFriction<SolverSimd>,
     use_twist: bool,
 
     bodies: *mut RigidBodySet,

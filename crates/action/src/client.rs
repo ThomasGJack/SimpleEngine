@@ -692,6 +692,7 @@ fn trace(world: &mut World, avatar: Entity, origin: Vec3, dir: Vec3, range: f32)
         layers: CollisionMask::ALL.without(CollisionLayer::Projectile),
         fixed_only: false,
         exclude: Some(avatar),
+        ..QueryFilter3d::default()
     };
     if let Some(physics) = world.get_resource::<Physics3d>()
         && let Some(wall) = physics.cast_ray_where(
@@ -801,6 +802,7 @@ fn spawn_effects(world: &mut World, from: Vec3, to: Vec3, flat: bool) {
             translation: (from + to) * 0.5,
             rotation: Vec3::new(pitch, yaw, 0.0),
             scale: Vec3::new(0.012, 0.012, length),
+            ..Transform3d::IDENTITY
         },
     ));
 }

@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use glam::Vec3;
+use glam::{DVec3, Vec3};
 use serde_json::json;
 
 /// Un fichier abîmé plus long à lire fige la fenêtre.
@@ -394,9 +394,9 @@ fn formats(assets: &Path, scratch: &Path) -> Vec<Format> {
         }),
     );
     let path = [
-        Vec3::ZERO,
-        Vec3::new(5.0, 0.0, 0.0),
-        Vec3::new(5.0, 0.0, 5.0),
+        DVec3::ZERO,
+        DVec3::new(5.0, 0.0, 0.0),
+        DVec3::new(5.0, 0.0, 5.0),
     ];
     let trail = se_trail::TrailFile::from_waypoints(
         "essai",

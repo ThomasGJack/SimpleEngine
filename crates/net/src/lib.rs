@@ -67,7 +67,7 @@ pub use lag::{LagSettings, LaggySocket};
 pub use layer::{DEFAULT_LAYER, Layer};
 pub use movement::{
     DEFAULT_PLAYER_SPEED, MoveInput, NetId, Player, Replicated, add_session_hooks, apply_input,
-    apply_input_facing, from_plane, plane_of, player_color, yaw_towards,
+    apply_input_facing, from_plane, plane_of, player_color, walk_freely, yaw_towards,
 };
 pub use priority::NetImportance;
 pub use protocol::{
@@ -83,8 +83,9 @@ pub use server::handoff::{Arrival, ExportedKind, ExportedViewer, NET_ID_STRIDE, 
 pub use server::{
     Admission, Bot, CONNECT_TOKEN_SECONDS, ControlHook, ExtensionMessage, FireRequest, JoinFilter,
     JoinReport, LobbyEvent, MOVING_HOLD_TICKS, ModCheck, NET_KEY_BYTES, NET_KEY_ENV, NetServer,
-    PlayerSession, QueueMember, QueueRow, ServerEvent, SessionLoader, SessionToken, ViewerInfo,
-    ViewerStats, WebAccess, WebTransportKind, new_net_key, parse_net_key, random_client_id,
+    PACKET_OVERHEAD, PlayerSession, QueueMember, QueueRow, ServerEvent, SessionLoader,
+    SessionToken, ViewerInfo, ViewerStats, WebAccess, WebTransportKind, new_net_key, parse_net_key,
+    random_client_id,
 };
 #[cfg(feature = "native")]
 pub use snapshot::{WORLD_SAVE_FILE, load_world_snapshot, save_world_snapshot};

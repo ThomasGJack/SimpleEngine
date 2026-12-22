@@ -59,7 +59,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use bevy_ecs::entity::Entity;
-use glam::{Vec2, Vec3};
+use glam::{DVec3, Vec2, Vec3};
 use se_core::{ENGINE_NAME, Engine};
 use se_ecs::{Animator, Camera3d, Transform3d};
 use se_net::{ClientOptions, ClientState, LagSettings, MoveInput, NetClient, PROTOCOL_VERSION};
@@ -625,6 +625,8 @@ pub struct NetSession {
     /// Véhicule conduit (phase 30) : prédiction et réconciliation lissée, habillage des
     /// véhicules distants.
     pub vehicles: se_vehicle::VehicleClient,
+    /// Phase 119 : morceaux et corps mous du serveur.
+    destruction: se_destruction::DestructionReceiver,
     /// Ville vivante (phase 65) : décor, caméra, achats.
     pub city: CityView,
     /// Jeu de voiture (phase 171) : route, écrans, caméra.
@@ -679,6 +681,7 @@ impl NetSession {
         // Phase 114 : obstacles et terrain du serveur, dans un monde physique miroir.
         se_physics::register_physics3d_components(&mut engine.registry)?;
         se_physics::register_physics_components(&mut engine.registry)?;
+        se_destruction::register_destruction_components(&mut engine.registry)?;
         se_terrain::register_terrain_components(&mut engine.registry)?;
         engine
             .world
@@ -721,6 +724,7 @@ impl NetSession {
             last_notice: None,
             camera3d: None,
             vehicles: se_vehicle::VehicleClient::new(),
+            destruction: se_destruction::DestructionReceiver::default(),
             actions: se_action::ActionClient::new(),
         })
     }
@@ -754,16 +758,14 @@ impl NetSession {
             eprintln!("jeu de voiture : {e:#}");
         }
         // Même monde physique que le serveur (phase 114) : décor, terrain, obstacles reçus.
-        let own = self
-            .net
-            .control()
-            .and_then(|c| self.net.mirror_entity(c.state.net_id));
-        let ground = se_vehicle::WorldGround::new(&self.engine.world, own);
+        let ground = self.vehicles.ground(&self.net, &self.engine.world);
         self.vehicles.update(&self.net, &ground, dt.as_secs_f32());
         self.net
             .sync_world(&mut self.engine.world, &self.engine.registry);
         self.vehicles
             .sync_world(&self.net, &mut self.engine.world, dt.as_secs_f32());
+        self.destruction
+            .update(&mut self.net, &mut self.engine.world, dt.as_secs_f32());
         // Phase 141 : gestes en cours, par-dessus l'état du serveur et avant le miroir physique.
         self.actions
             .apply(&mut self.net, &mut self.engine.world, dt.as_secs_f32());
@@ -855,7 +857,7 @@ impl NetSession {
         }
         // Phase 141 : la pose jugée par le serveur est celle qu'on voit.
         se_action::sync_clips(&self.net, world);
-        let Some(player) = self.player_position_3d() else {
+        let Some(player) = self.player_position_exact() else {
             return;
         };
         let vehicle_yaw = self
@@ -872,13 +874,12 @@ impl NetSession {
         let car = self.vehicles.display_transform(&self.net);
         let in_race = self.race.update(&mut self.engine.world, dt, car);
         let (transform, camera) = in_city.or(in_race).unwrap_or_else(|| {
-            let eye = player + FOLLOW_OFFSET;
             (
-                Transform3d::from_xyz(eye.x, eye.y, eye.z),
-                Camera3d {
-                    target: Some(player + Vec3::Y),
-                    ..Camera3d::default()
+                Transform3d {
+                    rotation: se_ecs::look_rotation(Vec3::Y - FOLLOW_OFFSET),
+                    ..Transform3d::at(player + FOLLOW_OFFSET.as_dvec3())
                 },
+                Camera3d::default(),
             )
         });
         let world = &mut self.engine.world;
@@ -963,18 +964,22 @@ impl NetSession {
     /// Position 3D affichée du joueur local (`None` en 2D ou avant le premier instantané).
     #[must_use]
     pub fn player_position_3d(&self) -> Option<Vec3> {
+        self.player_position_exact().map(|p| p.as_vec3())
+    }
+
+    /// Comme [`Self::player_position_3d`], sans arrondi loin du centre du monde.
+    #[must_use]
+    pub fn player_position_exact(&self) -> Option<DVec3> {
         // Au volant : la caméra suit le véhicule prédit.
         if let Some(shown) = self.vehicles.display_transform(&self.net) {
-            return Some(shown.translation);
+            return Some(shown.position());
         }
         let id = self.net.player()?;
         let remote = self.net.entities().get(&id)?;
         if !remote.components.contains_key(se_net::TRANSFORM3D) {
             return None;
         }
-        let pose = self.net.display_pose(id)?;
-        let p = pose.transform.translation;
-        Some(Vec3::new(p.x, pose.height, -p.y))
+        Some(self.net.display_pose(id)?.feet())
     }
 
     /// `true` quand il faut quitter (durée écoulée).

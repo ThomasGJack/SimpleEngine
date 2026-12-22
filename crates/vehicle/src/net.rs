@@ -14,7 +14,7 @@ use std::collections::HashMap;
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use glam::Vec3;
+use glam::{DVec3, Vec3};
 use se_ecs::Transform3d;
 use se_net::{ControlHook, ControlState, MoveInput, NetClient, NetId, NetServer};
 
@@ -60,7 +60,7 @@ impl ControlHook for VehicleControlHook {
                 ) {
                     let pose = seat_transform(&v, &s, 0);
                     if let Some(mut t) = world.get_mut::<Transform3d>(avatar) {
-                        t.translation = pose.translation;
+                        t.set_position(pose.position());
                         t.rotation = pose.rotation;
                     }
                 }
@@ -136,7 +136,7 @@ pub struct VehicleClient {
 
 #[derive(Debug, Clone, Copy)]
 struct Visual {
-    position: Vec3,
+    position: DVec3,
     yaw: f32,
     velocity: Vec3,
     yaw_rate: f32,
@@ -167,6 +167,19 @@ impl VehicleClient {
     #[must_use]
     pub fn predicted_state(&self) -> Option<VehicleState> {
         self.predicted.map(|(_, s)| s)
+    }
+
+    /// Sol du monde miroir autour du véhicule conduit, pour [`Self::update`] : le même que
+    /// celui du serveur, exact même loin du centre.
+    #[must_use]
+    pub fn ground<'a>(&self, client: &NetClient, world: &'a World) -> crate::WorldGround<'a> {
+        let control = client.control().map(|c| &c.state);
+        let at = self
+            .predicted_state()
+            .or_else(|| control.and_then(|c| VehicleState::decode(&c.data)))
+            .unwrap_or_default();
+        let own = control.and_then(|c| client.mirror_entity(c.net_id));
+        crate::WorldGround::around(world, own, at.exact())
     }
 
     /// À appeler après chaque `NetClient::update` : relit l'état serveur s'il est nouveau
@@ -245,7 +258,10 @@ impl VehicleClient {
         let mut before_last = base;
         let mut delta: Option<(Vec3, f32)> = None;
         let compare = |now: &VehicleState, old: &VehicleState| {
-            (now.position - old.position, wrap_angle(now.yaw - old.yaw))
+            (
+                (now.exact() - old.exact()).as_vec3(),
+                wrap_angle(now.yaw - old.yaw),
+            )
         };
         if let Some((old_seq, old_state)) = old
             && old_seq == ack
@@ -277,7 +293,7 @@ impl VehicleClient {
             self.correction -= d;
             self.yaw_correction -= yaw;
             if let Some(previous) = &mut self.previous {
-                previous.position += d;
+                previous.set_exact(previous.exact() + d.as_dvec3());
                 previous.yaw += yaw;
             }
         }
@@ -299,7 +315,7 @@ impl VehicleClient {
         let a = previous.transform(&Transform3d::IDENTITY);
         let b = current.transform(&Transform3d::IDENTITY);
         let mut shown = a.lerp(&b, alpha);
-        shown.translation += self.correction;
+        shown.translate(self.correction);
         shown.rotation.y += self.yaw_correction.to_degrees();
         Some(shown)
     }
@@ -311,7 +327,7 @@ impl VehicleClient {
             && let Some(entity) = client.mirror_entity(net_id)
         {
             if let Some(mut t) = world.get_mut::<Transform3d>(entity) {
-                t.translation = shown.translation;
+                t.set_position(shown.position());
                 t.rotation = shown.rotation;
             }
             if let (Some(player), Some((_, params))) = (client.player(), self.params.clone())
@@ -319,6 +335,7 @@ impl VehicleClient {
             {
                 let state = VehicleState {
                     position: shown.translation,
+                    fine: shown.fine,
                     yaw: shown.rotation.y.to_radians(),
                     pitch: shown.rotation.x.to_radians(),
                     roll: shown.rotation.z.to_radians(),
@@ -331,7 +348,7 @@ impl VehicleClient {
                 };
                 let pose = seat_transform(&vehicle, &state, 0);
                 if let Some(mut t) = world.get_mut::<Transform3d>(avatar) {
-                    t.translation = pose.translation;
+                    t.set_position(pose.position());
                     t.rotation = pose.rotation;
                 }
             }
@@ -362,7 +379,7 @@ impl VehicleClient {
             };
             seen.push(*net_id);
             let yaw = t.rotation.y.to_radians();
-            let position = t.translation;
+            let position = t.position();
             let entry = self.visuals.entry(*net_id).or_insert(Visual {
                 position,
                 yaw,
@@ -374,7 +391,7 @@ impl VehicleClient {
             // Vitesse et lacet lissés d'après la pose interpolée (aucune donnée en plus sur
             // le réseau : les instantanés ne portent que le plan, la hauteur et le lacet).
             let smooth = 1.0 - (-8.0 * dt).exp();
-            let velocity = (position - entry.position) / dt;
+            let velocity = (position - entry.position).as_vec3() / dt;
             let yaw_rate = wrap_angle(yaw - entry.yaw) / dt;
             entry.velocity += (velocity - entry.velocity) * smooth;
             entry.yaw_rate += (yaw_rate - entry.yaw_rate) * smooth;
@@ -399,7 +416,8 @@ impl VehicleClient {
                     let (sin, cos) = yaw.sin_cos();
                     let fwd = Vec3::new(-sin, 0.0, -cos);
                     let right = Vec3::new(cos, 0.0, -sin);
-                    let ground = crate::WorldGround::new(world, Some(entity));
+                    let ground = crate::WorldGround::around(world, Some(entity), position);
+                    let position = (position - ground.origin()).as_vec3();
                     let h = |p: Vec3| ground.height_from(p.x, p.z, position.y);
                     (
                         (h(position + fwd * 1.3) - h(position - fwd * 1.3)).atan2(2.6),

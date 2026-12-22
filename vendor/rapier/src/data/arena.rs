@@ -754,6 +754,18 @@ impl<T> Arena<T> {
     /// other kinds of bit-efficient indexing.
     ///
     /// You should use the `get` method instead most of the time.
+    // SimpleEngine: asks for a slot's memory ahead of its use, without reading it.
+    #[inline(always)]
+    pub(crate) fn prefetch<const OFFSETS_64B: usize>(&self, i: u32) {
+        if (i as usize) < self.items.len() {
+            crate::utils::prefetch_read::<OFFSETS_64B, _>(unsafe {
+                self.items.as_ptr().add(i as usize)
+            });
+        }
+    }
+
+    /// Given an i of `usize` without a generation, get a shared reference
+    /// to the element and the matching `Index` of the entry behind `i`.
     pub fn get_unknown_gen(&self, i: u32) -> Option<(&T, Index)> {
         match self.items.get(i as usize) {
             Some(Entry::Occupied { generation, value }) => Some((

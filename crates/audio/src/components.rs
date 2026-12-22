@@ -6,11 +6,11 @@
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::{EntityRef, World};
-use glam::Vec3;
-use glam::{Quat, Vec2};
+use glam::{DVec3, Quat, Vec2, Vec3};
 use se_command::MatterLibrary;
 use se_ecs::{
-    Camera3d, ComponentRegistry, EcsError, RealMaterial, Transform, Transform3d, Water, root_of,
+    Camera3d, ComponentRegistry, EcsError, RealMaterial, Transform, Transform3d, Water,
+    local_origin, root_of,
 };
 use se_matter::Library;
 use se_physics::{BodyKind, Collider3d, ColliderShape3d, Physics3d, RigidBody3d};
@@ -215,13 +215,20 @@ pub fn register_audio_components(registry: &mut ComponentRegistry) -> Result<(),
 /// Position et direction « droite » d'une entité (Transform3d, sinon Transform 2D à z = 0).
 #[must_use]
 pub fn entity_pose(entity: &EntityRef<'_>) -> Option<(Vec3, Vec3)> {
+    entity_pose_from(entity, DVec3::ZERO)
+}
+
+/// Comme [`entity_pose`], position mesurée depuis le point `origin` du monde : elle reste
+/// précise loin du centre (phase 113).
+#[must_use]
+pub fn entity_pose_from(entity: &EntityRef<'_>, origin: DVec3) -> Option<(Vec3, Vec3)> {
     if let Some(t) = entity.get::<Transform3d>() {
         let right = t.forward().cross(Vec3::Y).normalize_or(Vec3::X);
-        return Some((t.translation, right));
+        return Some((t.seen_from(origin).translation, right));
     }
     entity
         .get::<Transform>()
-        .map(|t| (t.translation.extend(0.0), Vec3::X))
+        .map(|t| (t.translation.extend(0.0) - origin.as_vec3(), Vec3::X))
 }
 
 fn entity_scale(entity: &EntityRef<'_>) -> Vec3 {
@@ -244,8 +251,8 @@ pub(crate) fn holders<C: Component>(world: &World) -> Vec<EntityRef<'_>> {
         .unwrap_or_default()
 }
 
-fn listener_at(entity: &EntityRef<'_>) -> Option<Listener> {
-    let (position, right) = entity_pose(entity)?;
+fn listener_at(entity: &EntityRef<'_>, origin: DVec3) -> Option<Listener> {
+    let (position, right) = entity_pose_from(entity, origin)?;
     let Some(t) = entity.get::<Transform3d>() else {
         return Some(Listener::flat(position));
     };
@@ -259,26 +266,53 @@ fn listener_at(entity: &EntityRef<'_>) -> Option<Listener> {
 /// l'origine.
 #[must_use]
 pub fn find_listener_entity(world: &World) -> (Option<Entity>, Listener) {
+    listener_from(world, |_| DVec3::ZERO)
+        .map_or((None, Listener::new(Vec3::ZERO, Vec3::X)), |(e, _, l)| {
+            (Some(e), l)
+        })
+}
+
+/// Comme [`find_listener_entity`], avec le point du monde d'où mesurer les positions pour
+/// qu'elles restent précises loin du centre ([`se_ecs::local_origin`]) ; l'auditeur rendu est
+/// déjà mesuré depuis ce point.
+#[must_use]
+pub fn local_listener(world: &World) -> (DVec3, Option<Entity>, Listener) {
+    listener_from(world, local_origin).map_or(
+        (DVec3::ZERO, None, Listener::new(Vec3::ZERO, Vec3::X)),
+        |(e, origin, l)| (origin, Some(e), l),
+    )
+}
+
+fn listener_from(
+    world: &World,
+    origin_of: impl Fn(DVec3) -> DVec3,
+) -> Option<(Entity, DVec3, Listener)> {
+    let place = |e: &EntityRef<'_>| {
+        let origin = origin_of(
+            e.get::<Transform3d>()
+                .map_or(DVec3::ZERO, Transform3d::position),
+        );
+        Some((e.id(), origin, listener_at(e, origin)?))
+    };
     let ears = holders::<AudioListener>(world);
     let active = ears
         .iter()
         .filter(|e| e.get::<AudioListener>().is_some_and(|l| l.enabled))
-        .find_map(|e| Some((Some(e.id()), listener_at(e)?)));
-    active
-        .or_else(|| {
-            let cameras = holders::<Camera3d>(world);
-            cameras.iter().find_map(|e| {
-                // Une caméra peut viser un point au lieu de suivre sa rotation.
-                let mut listener = listener_at(e)?;
-                if let Some(target) = e.get::<Camera3d>().and_then(|c| c.target) {
-                    let look = (target - listener.position).normalize_or(listener.forward);
-                    listener.forward = look;
-                    listener.right = look.cross(Vec3::Y).normalize_or(listener.right);
-                }
-                Some((Some(e.id()), listener))
-            })
+        .find_map(place);
+    active.or_else(|| {
+        let cameras = holders::<Camera3d>(world);
+        cameras.iter().find_map(|e| {
+            let (id, origin, mut listener) = place(e)?;
+            // Une caméra peut viser un point au lieu de suivre sa rotation.
+            if let Some(target) = e.get::<Camera3d>().and_then(|c| c.target) {
+                let target = (target.as_dvec3() - origin).as_vec3();
+                let look = (target - listener.position).normalize_or(listener.forward);
+                listener.forward = look;
+                listener.right = look.cross(Vec3::Y).normalize_or(listener.right);
+            }
+            Some((id, origin, listener))
         })
-        .unwrap_or((None, Listener::new(Vec3::ZERO, Vec3::X)))
+    })
 }
 
 /// L'auditeur du monde.
@@ -299,20 +333,30 @@ pub fn collect_acoustics(world: &World) -> (Acoustics, Vec<String>) {
 /// Met à jour une scène acoustique ; rien n'est recalculé si aucun mur n'a bougé.
 #[must_use]
 pub fn refresh_acoustics(world: &World, acoustics: &mut Acoustics) -> Vec<String> {
+    refresh_acoustics_from(world, acoustics, DVec3::ZERO)
+}
+
+/// Comme [`refresh_acoustics`], positions mesurées depuis le point `origin` du monde.
+#[must_use]
+pub fn refresh_acoustics_from(
+    world: &World,
+    acoustics: &mut Acoustics,
+    origin: DVec3,
+) -> Vec<String> {
     let mut warnings = Vec::new();
-    let zones = collect_zones(world, &mut warnings);
+    let zones = collect_zones(world, origin, &mut warnings);
     let waters = holders::<Water>(world)
         .iter()
         .filter_map(|e| {
             let t = e.get::<Transform3d>()?;
             let half = Vec2::from(e.get::<Water>()?.size) * 0.5;
             Some(WaterVolume {
-                center: t.translation,
+                center: t.seen_from(origin).translation,
                 half: half * Vec2::new(t.scale.x, t.scale.z).abs(),
             })
         })
         .collect();
-    let obstacles = collect_obstacles(world, &mut warnings);
+    let obstacles = collect_obstacles(world, origin, &mut warnings);
     if acoustics.same_walls(&obstacles) {
         acoustics.set_zones(zones, waters);
     } else {
@@ -325,13 +369,13 @@ fn unplaced(entity: Entity, what: &str) -> String {
     format!("entité {entity:?} : {what} sans Transform3d ni Transform, ignoré")
 }
 
-fn collect_zones(world: &World, warnings: &mut Vec<String>) -> Vec<Zone> {
+fn collect_zones(world: &World, origin: DVec3, warnings: &mut Vec<String>) -> Vec<Zone> {
     let mut zones = Vec::new();
     for e in holders::<ReverbZone>(world) {
         let Some(zone) = e.get::<ReverbZone>() else {
             continue;
         };
-        let Some((position, _)) = entity_pose(&e) else {
+        let Some((position, _)) = entity_pose_from(&e, origin) else {
             warnings.push(unplaced(e.id(), "ReverbZone"));
             continue;
         };
@@ -370,7 +414,7 @@ pub fn is_wall(size: Vec3) -> bool {
     size.to_array().iter().filter(|s| **s >= WALL_SIDE).count() >= 2
 }
 
-fn collect_obstacles(world: &World, warnings: &mut Vec<String>) -> Vec<Obstacle> {
+fn collect_obstacles(world: &World, origin: DVec3, warnings: &mut Vec<String>) -> Vec<Obstacle> {
     let project = world.get_resource::<MatterLibrary>().map(|l| &l.0);
     let library = || project.or_else(|| Library::builtin().ok());
     let mut obstacles = Vec::new();
@@ -378,7 +422,7 @@ fn collect_obstacles(world: &World, warnings: &mut Vec<String>) -> Vec<Obstacle>
         let Some(occluder) = e.get::<AudioOccluder>() else {
             continue;
         };
-        let Some((position, _)) = entity_pose(&e) else {
+        let Some((position, _)) = entity_pose_from(&e, origin) else {
             warnings.push(unplaced(e.id(), "AudioOccluder"));
             continue;
         };
@@ -414,7 +458,7 @@ fn collect_obstacles(world: &World, warnings: &mut Vec<String>) -> Vec<Obstacle>
             continue;
         }
         let block = Block::new(
-            t.translation + t.quat() * (collider.offset * t.scale),
+            t.seen_from(origin).translation + t.quat() * (collider.offset * t.scale),
             size,
             t.quat(),
         );
@@ -433,7 +477,7 @@ fn collect_obstacles(world: &World, warnings: &mut Vec<String>) -> Vec<Obstacle>
         for (owner, center, half, rotation) in physics.static_boxes() {
             if is_wall(half * 2.0) {
                 obstacles.push(Obstacle {
-                    block: Block::new(center, half * 2.0, rotation),
+                    block: Block::new((center - origin).as_vec3(), half * 2.0, rotation),
                     surface: Surface::plain(),
                     owner: Some(owner),
                     explicit: false,

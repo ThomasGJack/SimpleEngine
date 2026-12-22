@@ -166,6 +166,11 @@ fn nature_albedo(albedo: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     return mix(c, vec3<f32>(0.92, 0.94, 0.97), snow);
 }
 
+// Pied de l'occurrence dans le repère de l'image (phase 113).
+fn field_position(inst: Instance) -> vec3<f32> {
+    return inst.position + vec3<f32>(bitcast<f32>(field.info.z), 0.0, bitcast<f32>(field.info.w));
+}
+
 // Balancement dû au vent, croissant avec la hauteur (le pied ne bouge pas).
 fn wind_offset(base: vec3<f32>, height: f32) -> vec3<f32> {
     let wind = scene.nature.xy;
@@ -205,7 +210,8 @@ fn vs_mesh(in: MeshIn, @builtin(instance_index) ii: u32) -> MeshOut {
     let inst = instances[visible[field.info.x + ii]];
     let yaw = inst_yaw(inst);
     let local = rotate_y(in.position, yaw) * inst_scale(inst);
-    let world = inst.position + local + wind_offset(inst.position, max(local.y, 0.0));
+    let base = field_position(inst);
+    let world = base + local + wind_offset(base, max(local.y, 0.0));
     var out: MeshOut;
     out.clip = scene.view_proj * vec4<f32>(world, 1.0);
     out.normal = rotate_y(in.normal, yaw);
@@ -233,12 +239,13 @@ struct ImpostorOut {
 fn vs_impostor(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> ImpostorOut {
     let inst = instances[visible[field.info.x + ii]];
     let yaw = inst_yaw(inst);
-    let base_axis = inst.position
+    let base = field_position(inst);
+    let base_axis = base
         + rotate_y(vec3<f32>(field.axis.x, 0.0, field.axis.z), yaw) * inst_scale(inst);
     // Compense l'éclaircissement : moins d'imposteurs, mais plus larges.
     let keep = thin_keep(distance(base_axis, scene.camera_pos.xyz), field.extent.w);
     let scale = inst_scale(inst) * min(inverseSqrt(keep), 2.2);
-    let axis = inst.position + rotate_y(vec3<f32>(field.axis.x, 0.0, field.axis.z), yaw) * scale;
+    let axis = base + rotate_y(vec3<f32>(field.axis.x, 0.0, field.axis.z), yaw) * scale;
     var to_cam = scene.camera_pos.xyz - axis;
     to_cam.y = 0.0;
     if dot(to_cam, to_cam) < 1e-6 {
@@ -251,7 +258,7 @@ fn vs_impostor(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32)
     let height = mix(field.extent.y, field.extent.z, v);
     var world = axis + right * (u * 2.0 - 1.0) * field.extent.x * scale
         + vec3<f32>(0.0, height * scale, 0.0);
-    world += wind_offset(inst.position, max(height * scale, 0.0));
+    world += wind_offset(base, max(height * scale, 0.0));
 
     // Angle pré-rendu le plus proche de la direction de vue, dans le repère du modèle.
     let local = rotate_y(to_cam, -yaw);

@@ -3,7 +3,7 @@
 //! (`scene3d.rs`).
 
 use egui::{PointerButton, Pos2, Rect, Stroke, Ui};
-use glam::{Vec2, Vec3};
+use glam::{DVec3, Vec2, Vec3};
 use se_command::EntityId;
 
 use super::Viewer;
@@ -17,7 +17,7 @@ use crate::theme::color;
 pub(super) struct SelectionDrag {
     pub grip: Grip,
     /// Point du monde saisi.
-    pub grab: Vec3,
+    pub grab: DVec3,
     pub pointer: Pos2,
     /// Alt : dépose une copie au lieu de déplacer.
     pub copy: bool,
@@ -76,24 +76,25 @@ impl Viewer<'_> {
             && let Some(drag) = &self.ui_state.drag
             && let Some((_, start)) = drag.grip.first()
         {
-            let world = self.viewport.screen_to_world(rect, pos).extend(0.0);
+            let world = self.viewport.screen_to_world(rect, pos);
+            let world = world.extend(0.0).as_dvec3();
             let mut change = Change::default();
             match self.ui_state.tool {
                 GizmoTool::Select | GizmoTool::Move => {
                     let start = start.position();
                     let target = start + world - drag.grab;
-                    change.by.x = snap.length(target.x) - start.x;
-                    change.by.y = snap.length(target.y) - start.y;
+                    change.by.x = snap.coordinate(target.x) - start.x;
+                    change.by.y = snap.coordinate(target.y) - start.y;
                 }
                 GizmoTool::Rotate => {
-                    let angle = |p: Vec3| {
+                    let angle = |p: DVec3| {
                         let d = p - drag.grip.pivot();
-                        d.y.atan2(d.x).to_degrees()
+                        d.y.atan2(d.x).to_degrees() as f32
                     };
                     change.turn = snap.degrees(angle(world) - angle(drag.grab));
                 }
                 GizmoTool::Scale => {
-                    let far = |p: Vec3| (p - drag.grip.pivot()).length().max(1e-3);
+                    let far = |p: DVec3| (p - drag.grip.pivot()).length().max(1e-3) as f32;
                     let factor = snapped_scale(snap, far(world) / far(drag.grab));
                     change.scale = Vec3::splat(factor);
                 }
@@ -112,11 +113,12 @@ impl Viewer<'_> {
 
     fn start_drag_2d(&mut self, rect: Rect, pointer: Pos2, hand: Hand) {
         let world = self.viewport.screen_to_world(rect, pointer);
+        let grab = world.extend(0.0).as_dvec3();
         let gizmo = matches!(self.ui_state.tool, GizmoTool::Rotate | GizmoTool::Scale);
         if gizmo && self.state.selected.is_some() {
             // Tourner et redimensionner : le geste part de n'importe où dans la vue.
             let first = self.state.selected;
-            self.take_selection(first, world.extend(0.0), pointer, hand);
+            self.take_selection(first, grab, pointer, hand);
             return;
         }
         let state = &*self.state;
@@ -125,7 +127,7 @@ impl Viewer<'_> {
                 if !self.state.is_selected(id) {
                     self.state.select([id]);
                 }
-                self.take_selection(Some(id), world.extend(0.0), pointer, hand);
+                self.take_selection(Some(id), grab, pointer, hand);
             }
             None => self.start_band(pointer, hand),
         }
@@ -135,7 +137,7 @@ impl Viewer<'_> {
     pub(super) fn take_selection(
         &mut self,
         first: Option<EntityId>,
-        grab: Vec3,
+        grab: DVec3,
         pointer: Pos2,
         hand: Hand,
     ) {
@@ -169,7 +171,7 @@ impl Viewer<'_> {
         let Some(drag) = self.ui_state.drag.take() else {
             return;
         };
-        let moved = drag.change.by != Vec3::ZERO;
+        let moved = drag.change.by != DVec3::ZERO;
         if hand.escape || (drag.copy && moved) {
             self.state.preview(&drag.grip, &Change::default());
             if !hand.escape {

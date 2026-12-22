@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use glam::Vec3;
+use glam::{DVec3, Vec3};
 use se_core::interpolated_transform3d;
 use se_ecs::{
     Animator, Billboard, BillboardMode, ComponentRegistry, Maille, Model3d, RenderInfo,
@@ -27,6 +27,8 @@ pub struct SceneModels {
     by_path: HashMap<String, ModelId>,
     /// Chemin foule (phase 33) : personnages animés, réglages `crowd.toml`.
     pub crowd: crate::crowd_view::CrowdView,
+    /// Objets brisés et corps mous (phase 119).
+    pub rubble: crate::rubble_view::RubbleViews,
     /// Catalogue des pièces de personnage (phase 32), lu à la première demande.
     catalog: Option<se_character::Catalog>,
     /// Champs `ScatterField` envoyés au moteur 3D : entité → (description, champ).
@@ -54,6 +56,8 @@ pub struct SceneModels {
     kept: crate::model_cache::ModelCache,
     /// Phase 124 : entités en mouvement à l'image précédente.
     moved_before: MovingSet,
+    /// Phase 113 : origine de l'image, voir [`Self::origin`].
+    origin: DVec3,
 }
 
 /// Modèle dessiné en plus de la scène (voir [`SceneModels::overlay`]).
@@ -143,6 +147,7 @@ pub fn sync_maille(
     gpu: &GpuContext,
     three: &mut Renderer3d,
 ) -> Result<usize> {
+    let origin = models.origin;
     let mut groups: std::collections::BTreeMap<String, (Maille, Vec<glam::Mat4>)> =
         std::collections::BTreeMap::new();
     let mut entities: Vec<(Entity, Maille, glam::Mat4)> = world
@@ -152,7 +157,7 @@ pub fn sync_maille(
             (
                 e,
                 m.clone(),
-                t.map_or(glam::Mat4::IDENTITY, Transform3d::matrix),
+                t.copied().unwrap_or_default().seen_from(origin).matrix(),
             )
         })
         .collect();
@@ -171,12 +176,12 @@ pub fn sync_maille(
     }
     // Phase 73 : forêts `ScatterField { maille: true }` → un lot Maille par champ (arbres en
     // vraie géométrie, volume au loin, vent, ombres).
-    let forests: Vec<(Entity, ScatterField, Vec3)> = if three.maille().is_supported() {
+    let forests: Vec<(Entity, ScatterField, DVec3)> = if three.maille().is_supported() {
         let mut v: Vec<_> = world
             .query::<(Entity, &ScatterField, Option<&Transform3d>)>()
             .iter(world)
             .filter(|(_, f, _)| f.maille)
-            .map(|(e, f, t)| (e, f.clone(), t.map_or(Vec3::ZERO, |t| t.translation)))
+            .map(|(e, f, t)| (e, f.clone(), t.map_or(DVec3::ZERO, Transform3d::position)))
             .collect();
         v.sort_by_key(|(e, _, _)| *e);
         v
@@ -189,7 +194,7 @@ pub fn sync_maille(
             .validate()
             .map_err(|e| anyhow::anyhow!("entité {entity} : {e}"))?;
         let key = format!(
-            "forêt {entity} {}@{center}",
+            "forêt {entity} {}@{center}/{origin}",
             serde_json::to_string(&field).unwrap_or_default()
         );
         forest_keys.insert(key.clone());
@@ -224,7 +229,7 @@ pub fn sync_maille(
         };
         let instances: Vec<se_render::MailleInstance> = ScatterSettings {
             count: field.count as usize,
-            center,
+            center: (center - origin).as_vec3(),
             area: glam::Vec2::from(field.area),
             seed: field.seed,
             scale: (field.scale[0], field.scale[1]),
@@ -345,10 +350,11 @@ pub fn sync_fields(
     // (`sync_maille`) en deçà de `forest_maille_distance`, imposteurs d'ici au-delà ; sinon
     // tout reste ici (LOD + imposteurs de la phase 21).
     let to_maille = host.maille_supported();
-    let mut current: Vec<(Entity, ScatterField, Vec3)> = world
+    let origin = models.origin;
+    let mut current: Vec<(Entity, ScatterField, DVec3)> = world
         .query::<(Entity, &ScatterField, Option<&Transform3d>)>()
         .iter(world)
-        .map(|(e, f, t)| (e, f.clone(), t.map_or(Vec3::ZERO, |t| t.translation)))
+        .map(|(e, f, t)| (e, f.clone(), t.map_or(DVec3::ZERO, Transform3d::position)))
         .collect();
     current.sort_by_key(|(e, _, _)| *e);
     let alive: std::collections::HashSet<Entity> = current.iter().map(|(e, _, _)| *e).collect();
@@ -396,7 +402,7 @@ pub fn sync_fields(
         })?;
         let instances = ScatterSettings {
             count: field.count as usize,
-            center,
+            center: (center - origin).as_vec3(),
             area: glam::Vec2::from(field.area),
             seed: field.seed,
             scale: (field.scale[0], field.scale[1]),
@@ -407,6 +413,7 @@ pub fn sync_fields(
             cell_size: field.cell_size,
             lod1_distance: field.lod1_distance,
             impostor_distance: field.impostor_distance,
+            origin,
             ..FieldSettings::default()
         };
         if field.maille && to_maille {
@@ -421,12 +428,27 @@ pub fn sync_fields(
 }
 
 impl SceneModels {
+    /// Phase 113 : point du monde d'où sont mesurées les positions envoyées au moteur de rendu.
+    /// Il suit la caméra loin du centre du monde ([`se_render::render_origin`]).
+    #[must_use]
+    pub fn origin(&self) -> DVec3 {
+        self.origin
+    }
+
+    /// Place l'origine de l'image pour l'œil `eye`, ou pour la caméra de la scène.
+    pub(crate) fn follow_eye(&mut self, world: &mut World, alpha: f32, eye: Option<DVec3>) {
+        if let Some(eye) = eye.or_else(|| scene_eye(world, alpha)) {
+            self.origin = se_render::render_origin(eye, self.origin);
+        }
+    }
+
     /// Cache vide ; les modèles sont cherchés dans `asset_root`.
     #[must_use]
     pub fn new(asset_root: impl Into<PathBuf>) -> Self {
         let asset_root = asset_root.into();
         Self {
             crowd: crate::crowd_view::CrowdView::new(asset_root.clone()),
+            rubble: crate::rubble_view::RubbleViews::default(),
             shaders: crate::effects3d::ShaderCache::new(asset_root.clone()),
             asset_root,
             by_path: HashMap::new(),
@@ -440,6 +462,7 @@ impl SceneModels {
             preload_seen: None,
             overlay: Vec::new(),
             hidden: None,
+            origin: DVec3::ZERO,
             moved_before: MovingSet::default(),
         }
     }
@@ -654,6 +677,8 @@ pub struct Scene3d {
     pub entities: Vec<bevy_ecs::entity::Entity>,
     /// Phase 124 : entités qui bougent ou s'animent (anticrénelage, flou de mouvement).
     pub moving: MovingSet,
+    /// Phase 113 : point du monde d'où sont mesurées les positions ci-dessus.
+    pub origin: DVec3,
     /// Boîte englobante des personnages passés au chemin foule (cadrage automatique).
     pub crowd_bounds: Option<(Vec3, Vec3)>,
     /// Personnages modulaires (phase 32) : instances à relier à leur palette d'os.
@@ -879,7 +904,7 @@ impl Scene3d {
             &self.characters,
             &mut self.instances,
             &self.joint_palette,
-            dt,
+            (self.origin, dt),
         );
         world.insert_non_send(system);
     }
@@ -1054,6 +1079,7 @@ impl Scene3d {
                     decals: &self.decals,
                     style: self.style,
                     upscaling: settings.upscaling,
+                    origin: self.origin,
                     ..se_render::Frame3d::new(*camera, instances)
                 })
             })
@@ -1081,10 +1107,29 @@ pub fn has_3d(world: &mut World) -> bool {
             bevy_ecs::query::With<se_ecs::ParticleEmitter>,
             bevy_ecs::query::With<se_ecs::SmokeFire>,
             bevy_ecs::query::With<se_ecs::Decal3d>,
+            bevy_ecs::query::Or<(
+                bevy_ecs::query::With<se_destruction::Breakable>,
+                bevy_ecs::query::With<se_destruction::Rubble>,
+                bevy_ecs::query::With<se_destruction::SoftBody>,
+            )>,
         )>>()
         .iter(world)
         .next()
         .is_some()
+}
+
+/// Position de la caméra de la scène : première vue en écran partagé, sinon première caméra.
+fn scene_eye(world: &mut World, alpha: f32) -> Option<DVec3> {
+    let view = crate::split_view::views_3d(world).first().map(|v| v.entity);
+    let entity = view.or_else(|| {
+        world
+            .query_filtered::<(Entity, Option<&se_core::SceneOrder>), bevy_ecs::query::With<se_ecs::Camera3d>>()
+            .iter(world)
+            .min_by_key(|(e, o)| (o.map_or(u64::MAX, |o| o.0), e.index_u32()))
+            .map(|(e, _)| e)
+    })?;
+    let entity = world.get_entity(entity).ok()?;
+    interpolated_transform3d(&entity, alpha).map(|t| t.position())
 }
 
 /// Rassemble caméra, lumière et modèles (positions interpolées avec `alpha`).
@@ -1101,6 +1146,7 @@ pub fn collect_3d<E>(
 where
     E: std::error::Error + Send + Sync + 'static,
 {
+    let origin = models.origin;
     let mut scene = Scene3d {
         camera: None,
         views: Vec::new(),
@@ -1112,6 +1158,7 @@ where
         entities: Vec::new(),
         moving: MovingSet::default(),
         crowd_bounds: None,
+        origin,
         characters: Vec::new(),
         joint_palette: Vec::new(),
         morph_weights: Vec::new(),
@@ -1151,7 +1198,7 @@ where
     // Lignes en colonnes ; seul l'ordre (16 octets par ligne) est trié. Matériaux et
     // animations, rares dans une grande scène, sont rangés à part.
     // Phase 146 : une liste qui n'a pas changé resert.
-    let lent = models.kept.lend(world, alpha, models.hidden);
+    let lent = models.kept.lend(world, alpha, (models.hidden, origin));
     let collected = lent.is_none();
     if !collected {
         for entity in models.kept.moving() {
@@ -1188,7 +1235,8 @@ where
                 (None, Some(c), Some(p)) => p.0.lerp(c, alpha.clamp(0.0, 1.0)),
                 (None, Some(c), None) => *c,
                 _ => Transform3d::default(),
-            };
+            }
+            .seen_from(origin);
             let between = crate::model_cache::is_moving(current, previous);
             if between {
                 moving.push(entity);
@@ -1226,11 +1274,15 @@ where
     scene.instances.reserve(order.len());
     scene.entities.reserve(order.len());
     // Animation avancée (phase 31) : poses calculées sur le CPU, à l'instant affiché.
-    let posed: Vec<(Entity, glam::Mat4)> = order
+    let posed: Vec<(Entity, Transform3d)> = order
         .iter()
         .map(|(_, row)| &rows[*row as usize])
         .filter(|r| advanced.contains(&r.0))
-        .map(|r| (r.0, r.2.matrix()))
+        .map(|r| {
+            let mut place = r.2;
+            place.set_position(place.position() + origin);
+            (r.0, place)
+        })
         .collect();
     let mut poses = se_anim::entity_palettes(world, &posed, extra_time).into_iter();
     for (_, row) in order {
@@ -1295,7 +1347,7 @@ where
         };
         let transform = interpolated_transform3d(&entity, alpha).unwrap_or_default();
         if let Some(camera) = entity.get::<se_ecs::Camera3d>() {
-            let camera = to_render_camera(&transform, camera);
+            let camera = to_render_camera(&transform, camera, origin);
             scene.camera.get_or_insert(camera);
             scene.views.push((view.rect, camera));
         }
@@ -1307,7 +1359,7 @@ where
         let id = models.get_or_load(&extra.model, load)?;
         scene.instances.push(ModelInstance {
             tint: extra.tint,
-            ..ModelInstance::new(id, extra.transform)
+            ..ModelInstance::new(id, seen_matrix(extra.transform, origin))
         });
         scene.entities.push(Entity::PLACEHOLDER);
     }
@@ -1318,11 +1370,12 @@ where
         let Ok(entity_ref) = world.get_entity(entity) else {
             continue;
         };
-        let transform = held
+        let place = held
             .get(&entity)
             .copied()
             .or_else(|| interpolated_transform3d(&entity_ref, alpha))
             .unwrap_or_default();
+        let transform = place.seen_from(origin);
         if let Some(character) = entity_ref.get::<se_character::Character>()
             && models.hidden != Some(entity)
         {
@@ -1369,7 +1422,7 @@ where
         if scene.camera.is_none()
             && let Some(camera) = entity_ref.get::<se_ecs::Camera3d>()
         {
-            scene.camera = Some(to_render_camera(&transform, camera));
+            scene.camera = Some(to_render_camera(&place, camera, origin));
         }
         if scene.settings.is_none()
             && let Some(settings) = entity_ref.get::<RenderSettings>()
@@ -1525,12 +1578,26 @@ fn rare_entities(world: &mut World, registry: &ComponentRegistry) -> Vec<Entity>
     list.into_iter().map(|(_, _, e)| e).collect()
 }
 
-pub(crate) fn to_render_camera(transform: &Transform3d, camera: &se_ecs::Camera3d) -> Camera3d {
-    let target = camera
-        .target
-        .unwrap_or_else(|| transform.translation + transform.forward());
+/// Matrice placée dans le monde, mesurée depuis `origin`.
+fn seen_matrix(mut transform: glam::Mat4, origin: DVec3) -> glam::Mat4 {
+    let at = transform.w_axis.truncate().as_dvec3() - origin;
+    transform.w_axis = at.as_vec3().extend(1.0);
+    transform
+}
+
+/// Caméra du rendu, mesurée depuis `origin`.
+pub(crate) fn to_render_camera(
+    transform: &Transform3d,
+    camera: &se_ecs::Camera3d,
+    origin: DVec3,
+) -> Camera3d {
+    let position = transform.seen_from(origin).translation;
+    let target = camera.target.map_or_else(
+        || position + transform.forward(),
+        |t| (t.as_dvec3() - origin).as_vec3(),
+    );
     Camera3d {
-        position: transform.translation,
+        position,
         target,
         up: Vec3::Y,
         fov_y: camera.fov.to_radians(),
@@ -1826,6 +1893,9 @@ impl WindowFrame {
         self.lend_copy(models);
         let mut next = collect_3d(world, registry, 1.0, models, &mut window_loader(renderer))?;
         let (gpu, three) = renderer.gpu_and_3d()?;
+        models
+            .rubble
+            .extract(&mut next, world, (gpu, &mut *three), 1.0)?;
         let agents = models.crowd.extract(&mut next, world, gpu, three);
         let _ = next.apply_animations(three);
         let cameras: Vec<Camera3d> = self.views.iter().map(|v| v.1).collect();
@@ -1892,6 +1962,7 @@ pub fn extract_window(
     models: &mut SceneModels,
     dt: f32,
 ) -> Result<WindowFrame> {
+    models.follow_eye(world, alpha, None);
     sync_fields(world, models, renderer)?;
     models.preload(world, |model| renderer.load_model(model));
     {
@@ -1901,6 +1972,9 @@ pub fn extract_window(
     let mut scene = collect_3d(world, registry, alpha, models, &mut window_loader(renderer))?;
     let agents = {
         let (gpu, three) = renderer.gpu_and_3d()?;
+        models
+            .rubble
+            .extract(&mut scene, world, (gpu, &mut *three), alpha)?;
         models.crowd.extract(&mut scene, world, gpu, three)
     };
     for error in resolve_shaders(&mut scene, models, renderer) {
@@ -2125,6 +2199,8 @@ pub fn draw_stereo(
     let (cameras, center) = views.cameras(size.0.max(1) as f32 / size.1.max(1) as f32);
     let view = (Some(center.position), Some(center.target));
     offscreen_frame(renderer, size, engine, models, view, false, |r, _, f| {
+        let near = |c: Camera3d| c.moved((-f[0].origin).as_vec3());
+        let (cameras, center) = (cameras.map(near), near(center));
         // Point de vue donné : toujours une seule vue.
         let mut frame = f[0].clone();
         frame.post = f[0].post.for_vr();
@@ -2167,6 +2243,10 @@ fn offscreen_frame<T>(
     ) -> Result<T, se_render::RenderError>,
 ) -> Result<T> {
     let alpha = engine.alpha();
+    models.follow_eye(&mut engine.world, alpha, eye.map(|e| e.as_dvec3()));
+    let origin = models.origin;
+    let near = |p: Vec3| (p.as_dvec3() - origin).as_vec3();
+    let (eye, look_at) = (eye.map(near), look_at.map(near));
     sync_fields(&mut engine.world, models, renderer)?;
     models.preload(&mut engine.world, |model| renderer.load_model(model));
     {
@@ -2184,6 +2264,9 @@ fn offscreen_frame<T>(
     )?;
     let agents = {
         let (gpu, three) = renderer.gpu_and_3d()?;
+        models
+            .rubble
+            .extract(&mut scene, &mut engine.world, (gpu, &mut *three), alpha)?;
         models.crowd.extract(&mut scene, &engine.world, gpu, three)
     };
     let shader_errors = resolve_shaders(&mut scene, models, renderer);
@@ -2263,7 +2346,7 @@ mod tests {
             rotation: Vec3::new(0.0, 90.0, 0.0),
             ..Transform3d::IDENTITY
         };
-        let cam = to_render_camera(&transform, &se_ecs::Camera3d::default());
+        let cam = to_render_camera(&transform, &se_ecs::Camera3d::default(), DVec3::ZERO);
         assert!((cam.target - Vec3::new(-1.0, 2.0, 5.0)).length() < 1e-5);
         assert!((cam.fov_y - 50f32.to_radians()).abs() < 1e-6);
     }

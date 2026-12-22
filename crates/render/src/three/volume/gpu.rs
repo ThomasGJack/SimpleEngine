@@ -307,6 +307,16 @@ impl GpuVolume {
         volume
     }
 
+    /// Le gaz reste où il est ; ses positions sont mesurées depuis une origine déplacée de
+    /// `delta`.
+    pub(super) fn move_origin(&mut self, delta: Vec3) {
+        self.grid.origin -= delta;
+        self.source -= delta;
+        if let Some(report) = self.report.as_mut() {
+            report.light_position -= delta;
+        }
+    }
+
     /// Même volume dans une grille décalée de `shift` cellules, où le gaz garde sa place dans
     /// le monde : la source a bougé (torche tenue en main, voiture en feu).
     pub(super) fn shifted(

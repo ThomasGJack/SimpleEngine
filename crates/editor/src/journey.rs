@@ -116,7 +116,7 @@ pub enum Target {
     World {
         /// Coordonnées, en mètres.
         #[serde(deserialize_with = "numbers")]
-        world: Vec<f32>,
+        world: Vec<f64>,
     },
     /// Entité de la scène, dans le viewport.
     Entity {
@@ -144,14 +144,13 @@ pub enum Target {
     },
 }
 
-/// Nombres d'une cible : avec `arbitrary_precision`, `serde_json` ne sait pas lire un `f32` dans
+/// Nombres d'une cible : avec `arbitrary_precision`, `serde_json` ne sait pas lire un `f64` dans
 /// une énumération sans étiquette.
-fn numbers<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<f32>, D::Error> {
+fn numbers<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<f64>, D::Error> {
     let numbers = Vec::<serde_json::Number>::deserialize(deserializer)?;
     Ok(numbers
         .iter()
         .filter_map(serde_json::Number::as_f64)
-        .map(|n| n as f32)
         .collect())
 }
 
@@ -599,12 +598,15 @@ impl Player {
             .ok_or_else(|| format!("aucun champ près de « {label} »"))
     }
 
-    fn world_to_screen(&self, world: &[f32]) -> Result<Pos2, String> {
+    fn world_to_screen(&self, world: &[f64]) -> Result<Pos2, String> {
         let rect = self.editor.ui.viewport_rect;
         let viewport = &self.editor.viewport;
         let pos = match world {
-            [x, y] => Some(viewport.world_to_screen(rect, glam::Vec2::new(*x, *y))),
-            [x, y, z] => viewport.project(rect, glam::Vec3::new(*x, *y, *z)),
+            [x, y] => Some(viewport.world_to_screen(rect, glam::DVec2::new(*x, *y).as_vec2())),
+            [x, y, z] => {
+                let point = glam::DVec3::new(*x, *y, *z) - viewport.origin;
+                viewport.project(rect, point.as_vec3())
+            }
             _ => return Err("« world » attend [x, y] ou [x, y, z]".to_owned()),
         };
         pos.filter(|p| rect.contains(*p))
@@ -619,11 +621,12 @@ impl Player {
             .ok_or_else(|| self.no_entity(name))?;
         let viewport = &self.editor.viewport;
         if let Some((_, sprite)) = viewport.last_sprites.iter().find(|(i, _)| *i == id) {
-            return self.world_to_screen(&[sprite.position.x, sprite.position.y]);
+            return self.world_to_screen(&sprite.position.as_dvec2().to_array());
         }
         if let Some((_, model)) = viewport.last_models.iter().find(|(i, _)| *i == id) {
             let c = model.corners();
-            let center = self.world_to_screen(&((c[0] + c[7]) * 0.5).to_array());
+            let center = viewport.origin + ((c[0] + c[7]) * 0.5).as_dvec3();
+            let center = self.world_to_screen(&center.to_array());
             return self.visible_point(id, c).map_or(center, Ok);
         }
         Err(format!("« {name} » n'est pas dessinée dans le viewport"))

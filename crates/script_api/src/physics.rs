@@ -4,7 +4,7 @@
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use glam::{Vec2, Vec3};
+use glam::{DVec3, Vec2, Vec3};
 use se_command::EntityId;
 use se_ecs::ComponentRegistry;
 use se_physics::{
@@ -187,6 +187,14 @@ fn missing_physics(dimensions: &str) -> String {
     format!("la physique {dimensions} n'est pas active dans ce monde")
 }
 
+/// Point 3D donné par le script, sans l'arrondi de la simple précision (phase 113).
+fn exact_point(a: &Args<'_>, name: &str, rounded: Vec3) -> DVec3 {
+    let given = a
+        .value(name)
+        .and_then(|v| serde_json::from_value::<DVec3>(v.clone()).ok());
+    given.unwrap_or_else(|| rounded.as_dvec3())
+}
+
 fn raycast(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
     let distance = a.number("distance").unwrap_or(DEFAULT_REACH);
     if !(distance.is_finite() && distance > 0.0) {
@@ -205,26 +213,30 @@ fn raycast(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Val
                 return Err(missing_physics("3D"));
             };
             let seen = |_: rp::ColliderHandle, c: &rp::Collider| {
-                ignore.is_none_or(|e| c.user_data != u128::from(e.to_bits()))
+                ignore.is_none_or(|e| entity_from(c.user_data) != e)
             };
-            let ray = rp::Ray::new(
-                rp::Vector::new(origin.x, origin.y, origin.z),
-                rp::Vector::new(direction.x, direction.y, direction.z),
-            );
+            let origin = exact_point(a, "origin", origin);
+            let direction = direction.as_dvec3();
+            let ray = rp::Ray::new(origin.to_array().into(), direction.to_array().into());
             let filter = rp::QueryFilter::default()
                 .exclude_sensors()
                 .predicate(&seen);
-            let Some((handle, hit)) = physics
-                .rapier()
-                .cast_ray_and_get_normal(&ray, distance, true, filter)
+            let Some((handle, hit)) =
+                physics
+                    .rapier()
+                    .cast_ray_and_get_normal(&ray, f64::from(distance), true, filter)
             else {
                 return Ok(Value::Null);
             };
             let point = origin + direction * hit.time_of_impact;
-            let normal = Vec3::new(hit.normal.x, hit.normal.y, hit.normal.z);
+            let normal = Vec3::new(
+                hit.normal.x as f32,
+                hit.normal.y as f32,
+                hit.normal.z as f32,
+            );
             (
                 physics.entity_of_collider(handle),
-                hit.time_of_impact,
+                hit.time_of_impact as f32,
                 json!(point),
                 json!(normal),
             )
@@ -236,7 +248,7 @@ fn raycast(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Val
                 return Err(missing_physics("2D"));
             };
             let seen = |_: rp::ColliderHandle, c: &rp::Collider| {
-                ignore.is_none_or(|e| c.user_data != u128::from(e.to_bits()))
+                ignore.is_none_or(|e| entity_from(c.user_data) != e)
             };
             let ray = rp::Ray::new(
                 rp::Vector::new(origin.x, origin.y),
@@ -293,11 +305,12 @@ fn overlap(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Val
             let physics = world
                 .get_resource::<Physics3d>()
                 .ok_or_else(|| missing_physics("3D"))?;
-            let ball = rp::Ball::new(radius);
+            let ball = rp::Ball::new(radius.into());
+            let center = exact_point(a, "center", p);
             physics
                 .rapier()
                 .intersect_shape(
-                    rp::Pose::from_translation(rp::Vector::new(p.x, p.y, p.z)),
+                    rp::Pose::from_translation(center.to_array().into()),
                     &ball,
                     rp::QueryFilter::default(),
                 )

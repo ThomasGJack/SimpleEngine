@@ -5,7 +5,7 @@ use rapier3d::parry::shape::TriMeshFlags;
 use rapier3d::prelude as rp;
 use serde::{Deserialize, Serialize};
 
-use crate::physics3d::{from_v, pose_of, v};
+use crate::physics3d::{from_v, pose_of, single, v};
 use crate::points::Shared;
 
 /// Points d'une forme convexe au plus : au-delà, `collider_fit` la simplifie.
@@ -278,6 +278,90 @@ impl ColliderShape3d {
         (b - a) * 0.5
     }
 
+    /// La même forme à l'échelle `scale`, comme la voit la physique.
+    #[must_use]
+    pub fn scaled(&self, scale: Vec3) -> Self {
+        let scale = scale.abs();
+        let round = scale.x.max(scale.z);
+        let all = |points: &[Vec3]| points.iter().map(|p| *p * scale).collect::<Vec<_>>();
+        match self {
+            Self::Box { half_extents } => Self::Box {
+                half_extents: *half_extents * scale,
+            },
+            Self::Sphere { radius } => Self::Sphere {
+                radius: radius * scale.max_element(),
+            },
+            Self::Capsule {
+                half_height,
+                radius,
+            } => Self::Capsule {
+                half_height: half_height * scale.y,
+                radius: radius * round,
+            },
+            Self::Cylinder {
+                half_height,
+                radius,
+            } => Self::Cylinder {
+                half_height: half_height * scale.y,
+                radius: radius * round,
+            },
+            Self::Convex { points } => Self::Convex {
+                points: all(points).into(),
+            },
+            Self::Mesh {
+                vertices,
+                triangles,
+            } => Self::Mesh {
+                vertices: all(vertices).into(),
+                triangles: triangles.clone(),
+            },
+            Self::Compound { parts } => Self::Compound {
+                parts: parts
+                    .iter()
+                    .map(|part| {
+                        let q = part.quat();
+                        let along = |axis: Vec3| (scale * (q * axis)).length();
+                        let local = Vec3::new(along(Vec3::X), along(Vec3::Y), along(Vec3::Z));
+                        ShapePart3d {
+                            shape: part.shape.scaled(local),
+                            offset: part.offset * scale,
+                            rotation: part.rotation,
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .into(),
+            },
+        }
+    }
+
+    /// Volume (m³) ; 0 pour une simple surface.
+    #[must_use]
+    pub fn volume(&self) -> f32 {
+        use std::f32::consts::PI;
+        match self {
+            Self::Box { half_extents: h } => 8.0 * h.x * h.y * h.z,
+            Self::Sphere { radius: r } => 4.0 / 3.0 * PI * r * r * r,
+            Self::Capsule {
+                half_height,
+                radius: r,
+            } => PI * r * r * (2.0 * half_height + 4.0 / 3.0 * r),
+            Self::Cylinder {
+                half_height,
+                radius: r,
+            } => 2.0 * PI * r * r * half_height,
+            Self::Mesh { .. } => 0.0,
+            Self::Convex { .. } | Self::Compound { .. } => {
+                self.polyhedron(Vec3::ONE).map_or(0.0, |p| p.volume)
+            }
+        }
+    }
+
+    /// Forme `rapier3d` d'une forme déjà à l'échelle ; `None` si elle est inutilisable.
+    #[must_use]
+    pub fn shared(&self) -> Option<rp::SharedShape> {
+        self.build(Vec3::ONE).ok()
+    }
+
     /// Forme `rapier3d`, à l'échelle `scale` (positive).
     ///
     /// # Errors
@@ -288,17 +372,19 @@ impl ColliderShape3d {
         Ok(match self {
             Self::Box { half_extents } => {
                 let h = *half_extents * scale;
-                rp::SharedShape::cuboid(h.x, h.y, h.z)
+                rp::SharedShape::cuboid(h.x.into(), h.y.into(), h.z.into())
             }
-            Self::Sphere { radius } => rp::SharedShape::ball(radius * scale.max_element()),
+            Self::Sphere { radius } => rp::SharedShape::ball((radius * scale.max_element()).into()),
             Self::Capsule {
                 half_height,
                 radius,
-            } => rp::SharedShape::capsule_y(half_height * scale.y, radius * round),
+            } => {
+                rp::SharedShape::capsule_y((half_height * scale.y).into(), (radius * round).into())
+            }
             Self::Cylinder {
                 half_height,
                 radius,
-            } => rp::SharedShape::cylinder(half_height * scale.y, radius * round),
+            } => rp::SharedShape::cylinder((half_height * scale.y).into(), (radius * round).into()),
             Self::Convex { points } => rp::SharedShape::convex_hull(&scaled(points))
                 .filter(|hull| hull.mass_properties(1.0).mass() > 1e-9)
                 .ok_or("convex : ces points ne forment pas un volume (tous sur un même plan ?)")?,
@@ -348,9 +434,13 @@ impl ColliderShape3d {
         surface(&shape, &rp::Pose::IDENTITY, &mut faces);
         let inertia = mass.reconstruct_inertia_matrix();
         Some(Polyhedron {
-            volume,
+            volume: single(volume),
             center: from_v(mass.local_com),
-            unit_inertia: Vec3::new(inertia.x_axis.x, inertia.y_axis.y, inertia.z_axis.z) / volume,
+            unit_inertia: Vec3::new(
+                single(inertia.x_axis.x / volume),
+                single(inertia.y_axis.y / volume),
+                single(inertia.z_axis.z / volume),
+            ),
             faces,
         })
     }

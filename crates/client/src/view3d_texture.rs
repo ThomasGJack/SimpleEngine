@@ -8,7 +8,7 @@ use std::path::Path;
 use anyhow::Result;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use glam::{Mat4, Vec3};
+use glam::{DVec3, Mat4, Vec3};
 use se_ecs::ComponentRegistry;
 use se_render::{
     Camera3d, FieldId, FieldSettings, GpuContext, ModelData, RenderError, Renderer3d,
@@ -55,7 +55,7 @@ impl ShaderHost for Host<'_> {
 pub struct ModelBox {
     /// Entité.
     pub entity: Entity,
-    /// Repère du modèle vers le monde.
+    /// Repère du modèle vers celui de l'image ([`DrawnView::origin`]).
     pub transform: Mat4,
     /// Coin minimal, dans le repère du modèle.
     pub min: Vec3,
@@ -121,6 +121,8 @@ pub enum Boxes {
 /// Image 3D dessinée : la caméra utilisée et les modèles visibles.
 #[derive(Debug, Clone)]
 pub struct DrawnView {
+    /// Phase 113 : point du monde d'où sont mesurés la caméra et les modèles.
+    pub origin: DVec3,
     /// Caméra de l'image.
     pub camera: Camera3d,
     /// Boîtes des modèles.
@@ -145,9 +147,10 @@ pub struct TextureTarget<'a> {
     pub known: Option<u64>,
 }
 
-/// Dessine la scène 3D du monde dans une texture. `choose` reçoit de quoi
-/// calculer la caméra de la scène (ou un cadrage de l'ensemble s'il n'y en a pas, plus long) et
-/// rend celle à utiliser.
+/// Dessine la scène 3D du monde dans une texture. `choose` reçoit de quoi calculer la caméra de
+/// la scène (ou un cadrage de l'ensemble s'il n'y en a pas, plus long) et l'origine d'où elle est
+/// mesurée, et rend celle à utiliser. `eye` : position de l'œil dans le monde, `None` pour la
+/// caméra de la scène.
 ///
 /// # Errors
 /// Modèle introuvable, erreur GPU.
@@ -158,7 +161,10 @@ pub fn render_texture(
     alpha: f32,
     models: &mut SceneModels,
     dt: f32,
-    choose: impl FnOnce(&dyn Fn() -> Camera3d) -> Camera3d,
+    (eye, choose): (
+        Option<DVec3>,
+        impl FnOnce(&dyn Fn() -> Camera3d, DVec3) -> Camera3d,
+    ),
 ) -> Result<DrawnView> {
     let TextureTarget {
         gpu,
@@ -168,12 +174,17 @@ pub fn render_texture(
         size,
         known,
     } = target;
+    models.follow_eye(world, alpha, eye);
+    let origin = models.origin();
     sync_fields(world, models, &mut Host { gpu, three })?;
     models.preload(world, |model| three.load_model(gpu, model));
     sync_maille(world, models, gpu, three)?;
     let mut load =
         |path: &Path| load_model_data(path).and_then(|model| three.load_model(gpu, &model));
     let mut scene = collect_3d(world, registry, alpha, models, &mut load)?;
+    models
+        .rubble
+        .extract(&mut scene, world, (gpu, &mut *three), alpha)?;
     let agents = models.crowd.extract(&mut scene, world, gpu, three);
     for error in resolve_shaders(&mut scene, models, &mut Host { gpu, three }) {
         eprintln!("[rendu] {error}");
@@ -182,7 +193,7 @@ pub fn render_texture(
     let _ = scene.apply_animations(three);
     scene.simulate_cloth(world, gpu, three);
     let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
-    let camera = choose(&|| scene.camera_or_framing(three, aspect));
+    let camera = choose(&|| scene.camera_or_framing(three, aspect), origin);
     let post = prepare_post(
         world,
         gpu,
@@ -227,6 +238,7 @@ pub fn render_texture(
     if let Some(boxes) = kept {
         models.recycle(scene);
         return Ok(DrawnView {
+            origin,
             camera,
             boxes,
             revision,
@@ -250,6 +262,7 @@ pub fn render_texture(
     let revision = revision.filter(|_| boxes.len() == scene.entities.len());
     models.recycle(scene);
     Ok(DrawnView {
+        origin,
         camera,
         boxes: Boxes::All(boxes),
         revision,

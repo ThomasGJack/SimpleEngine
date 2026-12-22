@@ -1,0 +1,666 @@
+//! Affichage des objets brisés et des corps mous (phase 119).
+//!
+//! Les morceaux encore en place forment un seul modèle, dans le repère de l'objet entier ; un
+//! morceau détaché a le sien. Un modèle qui ne sert plus prête son emplacement au suivant : la
+//! mémoire ne grandit pas à chaque cassure. Les poses, connues à chaque tick, sont interpolées.
+
+use std::collections::{BTreeMap, HashMap};
+
+use anyhow::Result;
+use bevy_ecs::entity::Entity;
+use bevy_ecs::query::With;
+use bevy_ecs::world::World;
+use glam::{Mat4, Quat, Vec3};
+use se_destruction::geometry::Convex;
+use se_destruction::{
+    Breakable, LooseShard, Pattern, Rubble, RubbleShards, SmoothMotion, SoftBody, SoftMesh,
+    SoftShape,
+};
+use se_ecs::{Material3d, Model3d, Transform3d, local_origin};
+use se_physics::{Collider3d, ColliderShape3d};
+use se_render::{
+    GpuContext, MaterialData, MeshData, ModelData, ModelId, ModelInstance, Renderer3d, Vertex3d,
+};
+
+use crate::view3d::Scene3d;
+
+/// Au-delà de cet écart entre deux ticks (m), pas d'interpolation : l'objet a été déplacé.
+const JUMP: f32 = 4.0;
+
+/// Pose d'un morceau à un tick.
+type Pose = (Vec3, Quat);
+
+struct BrokenView {
+    rubble: Rubble,
+    pattern: Pattern,
+    /// Morceaux dessinés par le modèle commun, et ce modèle (`None` : plus aucun).
+    held: Vec<bool>,
+    still: Option<ModelId>,
+    /// Modèle de chaque morceau déjà détaché.
+    loose: BTreeMap<u16, ModelId>,
+    /// Deux derniers états connus et le tick du second.
+    before: HashMap<u16, Pose>,
+    now: HashMap<u16, Pose>,
+    tick: u64,
+}
+
+struct SoftView {
+    body: SoftBody,
+    scale: Vec3,
+    mesh: SoftMesh,
+    skin: SkinMesh,
+    model: ModelId,
+    before: Vec<Vec3>,
+    now: Vec<Vec3>,
+    shown: Vec<Vec3>,
+    tick: u64,
+}
+
+struct WholeView {
+    collider: Collider3d,
+    model: ModelId,
+}
+
+/// Modèles 3D des objets brisés et mous d'un moteur de rendu.
+#[derive(Default)]
+pub struct RubbleViews {
+    broken: HashMap<Entity, BrokenView>,
+    softs: HashMap<Entity, SoftView>,
+    whole: HashMap<Entity, WholeView>,
+    /// Emplacements à réutiliser.
+    free: Vec<ModelId>,
+}
+
+fn model_data(vertices: Vec<Vertex3d>, indices: Vec<u32>) -> ModelData {
+    ModelData {
+        origin: "morceaux".to_owned(),
+        meshes: vec![MeshData {
+            name: "morceaux".to_owned(),
+            vertices,
+            indices,
+            material: 0,
+            skin: Vec::new(),
+            morph_targets: Vec::new(),
+        }],
+        materials: vec![MaterialData::default()],
+        images: Vec::new(),
+        skeleton: se_render::Skeleton::default(),
+    }
+}
+
+/// Facettes d'un polyèdre placé en `center`, texture à un mètre par répétition. `round` : forme
+/// de l'objet entier et son centre, pour que la surface d'un vase reste lisse et que ses
+/// cassures soient nettes.
+fn push_convex(
+    (vertices, indices): (&mut Vec<Vertex3d>, &mut Vec<u32>),
+    shape: &Convex,
+    center: Vec3,
+    (round, middle): (&ColliderShape3d, Vec3),
+) {
+    for face in &shape.faces {
+        let normal = face.normal().normalize_or_zero();
+        if normal == Vec3::ZERO {
+            continue;
+        }
+        let side = normal.any_orthonormal_vector();
+        let up = normal.cross(side);
+        let first = vertices.len() as u32;
+        for p in &face.points {
+            let p = *p + center;
+            let smooth = radial(round, p - middle)
+                .filter(|n| n.dot(normal).abs() > 0.8)
+                .map_or(normal, |n| n * n.dot(normal).signum());
+            vertices.push(Vertex3d {
+                position: p.to_array(),
+                normal: smooth.to_array(),
+                uv: [p.dot(side), p.dot(up)],
+            });
+        }
+        for i in 1..(face.points.len() as u32).saturating_sub(1) {
+            indices.extend([first, first + i, first + i + 1]);
+        }
+    }
+}
+
+/// Normale du côté rond d'une forme au point `p` ; `None` si elle n'en a pas.
+fn radial(shape: &ColliderShape3d, p: Vec3) -> Option<Vec3> {
+    match shape {
+        ColliderShape3d::Sphere { .. } => p.try_normalize(),
+        ColliderShape3d::Capsule { half_height, .. } => {
+            (p - Vec3::Y * p.y.clamp(-half_height, *half_height)).try_normalize()
+        }
+        // Les deux disques restent plats : leur normale est loin de celle-ci.
+        ColliderShape3d::Cylinder { .. } => Vec3::new(p.x, 0.0, p.z).try_normalize(),
+        _ => None,
+    }
+}
+
+/// Poses des morceaux détachés, il y a `ago` secondes (0 : maintenant).
+fn poses(shards: &RubbleShards, ago: f32) -> HashMap<u16, Pose> {
+    let pose = |s: &LooseShard| {
+        let turn = Quat::from_scaled_axis(s.spin * -ago) * Quat::from_array(s.rotation);
+        (s.shard, (s.position - s.velocity * ago, turn))
+    };
+    shards.loose.iter().map(pose).collect()
+}
+
+/// Instant d'une image : part du tick écoulée, tick, durée d'un tick (s).
+#[derive(Clone, Copy)]
+struct Moment {
+    alpha: f32,
+    tick: u64,
+    step: f32,
+}
+
+impl RubbleViews {
+    fn upload(
+        &mut self,
+        (gpu, three): (&GpuContext, &mut Renderer3d),
+        data: &ModelData,
+    ) -> Result<ModelId> {
+        let slot = self.free.pop();
+        Ok(three.load_dynamic_model(gpu, data, slot)?)
+    }
+
+    /// Oublie ce qui n'existe plus et rend les emplacements.
+    fn clean(&mut self, world: &World) {
+        let free = &mut self.free;
+        self.broken.retain(|e, view| {
+            let keep = world.get::<Rubble>(*e) == Some(&view.rubble);
+            if !keep {
+                free.extend(view.still.take());
+                free.extend(std::mem::take(&mut view.loose).into_values());
+            }
+            keep
+        });
+        self.softs.retain(|e, view| {
+            let scale = world.get::<Transform3d>(*e).map(|t| t.scale);
+            let keep = world.get::<SoftBody>(*e) == Some(&view.body) && scale == Some(view.scale);
+            if !keep {
+                free.push(view.model);
+            }
+            keep
+        });
+        self.whole.retain(|e, view| {
+            let keep = world.get::<Collider3d>(*e) == Some(&view.collider)
+                && world.get::<Breakable>(*e).is_some()
+                && world.get::<Model3d>(*e).is_none();
+            if !keep {
+                free.push(view.model);
+            }
+            keep
+        });
+    }
+
+    /// Ajoute à la scène les objets brisés, les corps mous, et les objets cassables sans modèle.
+    ///
+    /// # Errors
+    /// Géométrie refusée par le GPU.
+    pub fn extract(
+        &mut self,
+        scene: &mut Scene3d,
+        world: &mut World,
+        (gpu, three): (&GpuContext, &mut Renderer3d),
+        alpha: f32,
+    ) -> Result<()> {
+        let mut found = world.query_filtered::<Entity, bevy_ecs::query::Or<(
+            With<Rubble>,
+            With<SoftBody>,
+            With<Breakable>,
+        )>>();
+        let mut entities: Vec<Entity> = found.iter(world).collect();
+        if entities.is_empty() && self.is_empty() {
+            return Ok(());
+        }
+        entities.sort_unstable_by_key(|e| e.index_u32());
+        self.clean(world);
+        // Un client reçoit des poses déjà lissées à chaque image.
+        let alpha = if world.contains_resource::<SmoothMotion>() {
+            1.0
+        } else {
+            alpha.clamp(0.0, 1.0)
+        };
+        let now = Moment {
+            alpha,
+            tick: world.get_resource::<se_core::Tick>().map_or(0, |t| t.0),
+            step: world
+                .get_resource::<se_core::FixedStep>()
+                .map_or(0.05, |s| s.0),
+        };
+        for entity in entities {
+            let place = world
+                .get::<Transform3d>(entity)
+                .copied()
+                .unwrap_or_default();
+            // Les morceaux et les points sont mesurés depuis ce point du monde.
+            let local = local_origin(place.position());
+            let shift = (local - scene.origin).as_vec3();
+            let look = Look::of(world, entity);
+            if world.get::<Rubble>(entity).is_some() {
+                let place = (place.seen_from(local), shift);
+                self.show_broken(scene, world, (gpu, three), (entity, place), now, &look)?;
+            } else if world.get::<SoftBody>(entity).is_some() {
+                let place = (place.seen_from(local), shift);
+                self.show_soft(scene, world, (gpu, three), (entity, place), now, &look)?;
+            } else if world.get::<Model3d>(entity).is_none()
+                && let Some(collider) = world.get::<Collider3d>(entity).cloned()
+            {
+                let place = world
+                    .get::<se_core::PreviousTransform3d>(entity)
+                    .map_or(place, |p| p.0.lerp(&place, alpha));
+                let model = match self.whole.get(&entity) {
+                    Some(view) => view.model,
+                    None => {
+                        let (mut v, mut i) = (Vec::new(), Vec::new());
+                        push_convex(
+                            (&mut v, &mut i),
+                            &Convex::of_shape(&collider.shape),
+                            collider.offset,
+                            (&collider.shape, collider.offset),
+                        );
+                        let model = self.upload((gpu, three), &model_data(v, i))?;
+                        self.whole.insert(entity, WholeView { collider, model });
+                        model
+                    }
+                };
+                look.push(scene, entity, model, place.seen_from(scene.origin).matrix());
+            }
+        }
+        Ok(())
+    }
+
+    fn is_empty(&self) -> bool {
+        self.broken.is_empty() && self.softs.is_empty() && self.whole.is_empty()
+    }
+
+    fn show_broken(
+        &mut self,
+        scene: &mut Scene3d,
+        world: &World,
+        (gpu, three): (&GpuContext, &mut Renderer3d),
+        (entity, (place, shift)): (Entity, (Transform3d, Vec3)),
+        Moment { alpha, tick, step }: Moment,
+        look: &Look,
+    ) -> Result<()> {
+        let none = RubbleShards::default();
+        let shards = world.get::<RubbleShards>(entity).unwrap_or(&none);
+        let Some(rubble) = world.get::<Rubble>(entity) else {
+            return Ok(());
+        };
+        let round = (&rubble.shape, rubble.offset);
+        let mut view = self.broken.remove(&entity).unwrap_or_else(|| {
+            let pattern = Pattern::new(rubble);
+            BrokenView {
+                rubble: rubble.clone(),
+                held: vec![false; pattern.shards.len()],
+                pattern,
+                still: None,
+                loose: BTreeMap::new(),
+                before: HashMap::new(),
+                now: HashMap::new(),
+                tick: u64::MAX,
+            }
+        });
+        if tick != view.tick || alpha >= 1.0 {
+            view.before = std::mem::replace(&mut view.now, poses(shards, 0.0));
+            if tick != view.tick.wrapping_add(1) {
+                // Des ticks sans image : l'état précédent se déduit des vitesses.
+                view.before = poses(shards, step);
+            }
+            view.tick = tick;
+        }
+        let held: Vec<bool> = (0..view.pattern.shards.len())
+            .map(|i| shards.held(i))
+            .collect();
+        if held != view.held {
+            view.held = held;
+            self.free.extend(view.still.take());
+            let (mut v, mut i) = (Vec::new(), Vec::new());
+            for (shard, _) in view
+                .pattern
+                .shards
+                .iter()
+                .zip(&view.held)
+                .filter(|(_, h)| **h)
+            {
+                push_convex(
+                    (&mut v, &mut i),
+                    &shard.shape,
+                    rubble.offset + shard.center,
+                    round,
+                );
+            }
+            if !i.is_empty() {
+                view.still = Some(self.upload((gpu, three), &model_data(v, i))?);
+            }
+            for i in &shards.gone {
+                self.free.extend(view.loose.remove(i));
+            }
+        }
+        let turn = place.quat();
+        if let Some(model) = view.still {
+            let at = Mat4::from_rotation_translation(turn, place.translation + shift);
+            look.push(scene, entity, model, at);
+        }
+        for s in &shards.loose {
+            let Some(shard) = view.pattern.shards.get(usize::from(s.shard)) else {
+                continue;
+            };
+            // Dans le repère de l'objet entier : un veinage continue d'un morceau à l'autre.
+            let seat = rubble.offset + shard.center;
+            let model = match view.loose.get(&s.shard) {
+                Some(model) => *model,
+                None => {
+                    let (mut v, mut i) = (Vec::new(), Vec::new());
+                    push_convex((&mut v, &mut i), &shard.shape, seat, round);
+                    if i.is_empty() {
+                        continue;
+                    }
+                    let model = self.upload((gpu, three), &model_data(v, i))?;
+                    view.loose.insert(s.shard, model);
+                    model
+                }
+            };
+            let (p, q) = view
+                .now
+                .get(&s.shard)
+                .copied()
+                .unwrap_or((s.position, Quat::from_array(s.rotation)));
+            // Avant de se détacher, il était à sa place.
+            let (a, b) = view
+                .before
+                .get(&s.shard)
+                .copied()
+                .unwrap_or((place.translation + turn * seat, turn));
+            let (p, q) = if a.distance(p) < JUMP {
+                (a.lerp(p, alpha), b.slerp(q, alpha))
+            } else {
+                (p, q)
+            };
+            let at = Mat4::from_rotation_translation(q, p + shift) * Mat4::from_translation(-seat);
+            look.push(scene, entity, model, at);
+        }
+        self.broken.insert(entity, view);
+        Ok(())
+    }
+
+    fn show_soft(
+        &mut self,
+        scene: &mut Scene3d,
+        world: &World,
+        (gpu, three): (&GpuContext, &mut Renderer3d),
+        (entity, (place, shift)): (Entity, (Transform3d, Vec3)),
+        Moment { alpha, tick, step }: Moment,
+        look: &Look,
+    ) -> Result<()> {
+        let Some(body) = world.get::<SoftBody>(entity) else {
+            return Ok(());
+        };
+        let mut view = match self.softs.remove(&entity) {
+            Some(view) => view,
+            None => {
+                let mesh = SoftMesh::new(body, place.scale);
+                let skin = SkinMesh::new(&mesh);
+                let rest = mesh.points.clone();
+                let data = model_data(skin.vertices(&rest, Vec3::ZERO), skin.indices());
+                SoftView {
+                    model: self.upload((gpu, three), &data)?,
+                    body: body.clone(),
+                    scale: place.scale,
+                    mesh,
+                    skin,
+                    before: Vec::new(),
+                    now: Vec::new(),
+                    shown: rest,
+                    tick: u64::MAX,
+                }
+            }
+        };
+        if tick != view.tick || alpha >= 1.0 {
+            let shape = world.get::<SoftShape>(entity);
+            let points = match shape {
+                Some(s) if s.points.len() == view.mesh.points.len() => s.points.clone(),
+                // Pas encore simulé : au repos, à sa place.
+                _ => {
+                    let turn = place.quat();
+                    let at = |p: &Vec3| place.translation + turn * *p;
+                    view.mesh.points.iter().map(at).collect()
+                }
+            };
+            view.before = std::mem::replace(&mut view.now, points);
+            if tick != view.tick.wrapping_add(1) {
+                view.before = view.now.clone();
+                let speeds = shape.map_or(&[][..], |s| &s.velocities);
+                for (p, v) in view.before.iter_mut().zip(speeds) {
+                    *p -= *v * step;
+                }
+            }
+            view.tick = tick;
+        }
+        let smooth = view.before.len() == view.now.len()
+            && view
+                .before
+                .first()
+                .zip(view.now.first())
+                .is_some_and(|(a, b)| a.distance(*b) < JUMP);
+        let points: Vec<Vec3> = if smooth {
+            let pairs = view.before.iter().zip(&view.now);
+            pairs.map(|(a, b)| a.lerp(*b, alpha)).collect()
+        } else {
+            view.now.clone()
+        };
+        let center = points.iter().sum::<Vec3>() / points.len().max(1) as f32;
+        let local: Vec<Vec3> = points.iter().map(|p| *p - center).collect();
+        if local != view.shown {
+            let vertices = view.skin.vertices(&local, Vec3::ZERO);
+            three.update_mesh_vertices(gpu, view.model, 0, &vertices)?;
+            let start = (Vec3::MAX, Vec3::MIN);
+            let bounds = vertices.iter().fold(start, |(lo, hi), v| {
+                let p = Vec3::from(v.position);
+                (lo.min(p), hi.max(p))
+            });
+            three.set_model_bounds(view.model, bounds);
+            view.shown = local;
+        }
+        look.push(
+            scene,
+            entity,
+            view.model,
+            Mat4::from_translation(center + shift),
+        );
+        self.softs.insert(entity, view);
+        Ok(())
+    }
+}
+
+/// Aspect d'un objet : sa matière, son shader, sa teinte.
+struct Look {
+    material: Option<Material3d>,
+    tint: [f32; 4],
+}
+
+impl Look {
+    fn of(world: &World, entity: Entity) -> Self {
+        Self {
+            material: world.get::<Material3d>(entity).cloned(),
+            tint: world.get::<Rubble>(entity).map_or([1.0; 4], |r| r.tint),
+        }
+    }
+
+    fn push(&self, scene: &mut Scene3d, entity: Entity, model: ModelId, transform: Mat4) {
+        if let Some(path) = self.material.as_ref().and_then(|m| m.shader.clone()) {
+            scene.shader_requests.push((scene.instances.len(), path));
+        }
+        scene.instances.push(ModelInstance {
+            tint: self.tint,
+            material: self
+                .material
+                .as_ref()
+                .map(crate::effects3d::material_override),
+            ..ModelInstance::new(model, transform)
+        });
+        scene.entities.push(entity);
+    }
+}
+
+/// Peau affichée d'un corps mou : ses facettes découpées et bombées selon les normales (Phong
+/// tessellation, Boubekeur et Alexa 2008), pour qu'une boule reste ronde à peu de cellules.
+struct SkinMesh {
+    /// Coins : point du corps mou et groupe de facettes qui partagent sa normale.
+    corners: Vec<[u32; 3]>,
+    /// Point de chaque sommet lisse.
+    owners: Vec<u32>,
+    /// Coordonnées dans la facette des sommets ajoutés, et triangles qui les relient.
+    weights: Vec<Vec3>,
+    cells: Vec<[u32; 3]>,
+}
+
+/// Triangles affichés au plus, à peu près.
+const MAX_SKIN: usize = 6000;
+/// Deux facettes plus inclinées que cela au repos gardent une arête vive (cosinus).
+const SHARP: f32 = 0.6;
+
+impl SkinMesh {
+    fn new(mesh: &SoftMesh) -> Self {
+        let normal = |t: &[u32; 3]| {
+            let [a, b, c] = t.map(|i| mesh.points[i as usize]);
+            (b - a).cross(c - a).normalize_or_zero()
+        };
+        let normals: Vec<Vec3> = mesh.surface.iter().map(normal).collect();
+        // Sommets lisses : par point, les facettes regroupées de proche en proche.
+        let mut around: BTreeMap<u32, Vec<(usize, usize)>> = BTreeMap::new();
+        for (t, tri) in mesh.surface.iter().enumerate() {
+            for (k, p) in tri.iter().enumerate() {
+                around.entry(*p).or_default().push((t, k));
+            }
+        }
+        let mut corners = vec![[0; 3]; mesh.surface.len()];
+        let mut owners = Vec::new();
+        for (point, mut left) in around {
+            while let Some(first) = left.pop() {
+                let mut group = vec![first];
+                let mut next = 0;
+                while next < group.len() {
+                    let n = normals[group[next].0];
+                    let (near, far) = left
+                        .into_iter()
+                        .partition(|(t, _)| normals[*t].dot(n) > SHARP);
+                    left = far;
+                    group.extend::<Vec<_>>(near);
+                    next += 1;
+                }
+                for (t, k) in group {
+                    corners[t][k] = owners.len() as u32;
+                }
+                owners.push(point);
+            }
+        }
+        let mut cuts = 1_u32;
+        while mesh.surface.len() * ((cuts + 1) * (cuts + 1)) as usize <= MAX_SKIN && cuts < 6 {
+            cuts += 1;
+        }
+        let mut weights = Vec::new();
+        let index = |i: u32, j: u32| i * (i + 1) / 2 + j;
+        for i in 0..=cuts {
+            for j in 0..=i {
+                let (a, b) = ((cuts - i) as f32, (i - j) as f32);
+                weights.push(Vec3::new(a, b, j as f32) / cuts as f32);
+            }
+        }
+        let mut cells = Vec::new();
+        for i in 0..cuts {
+            for j in 0..=i {
+                cells.push([index(i, j), index(i + 1, j), index(i + 1, j + 1)]);
+                if j < i {
+                    cells.push([index(i, j), index(i + 1, j + 1), index(i, j + 1)]);
+                }
+            }
+        }
+        Self {
+            corners,
+            owners,
+            weights,
+            cells,
+        }
+    }
+
+    fn indices(&self) -> Vec<u32> {
+        let n = self.weights.len() as u32;
+        (0..self.corners.len() as u32)
+            .flat_map(|t| self.cells.iter().flatten().map(move |i| t * n + i))
+            .collect()
+    }
+
+    fn vertices(&self, points: &[Vec3], offset: Vec3) -> Vec<Vertex3d> {
+        let place: Vec<Vec3> = self
+            .owners
+            .iter()
+            .map(|p| points[*p as usize] + offset)
+            .collect();
+        let mut normals = vec![Vec3::ZERO; place.len()];
+        for t in &self.corners {
+            let [a, b, c] = t.map(|i| place[i as usize]);
+            let n = (b - a).cross(c - a);
+            for i in t {
+                normals[*i as usize] += n;
+            }
+        }
+        for n in &mut normals {
+            *n = n.normalize_or(Vec3::Y);
+        }
+        let mut out = Vec::with_capacity(self.corners.len() * self.weights.len());
+        for t in &self.corners {
+            let p = t.map(|i| place[i as usize]);
+            let n = t.map(|i| normals[i as usize]);
+            for w in &self.weights {
+                let flat = p[0] * w.x + p[1] * w.y + p[2] * w.z;
+                let onto = |k: usize| flat - n[k] * (flat - p[k]).dot(n[k]);
+                let round = onto(0) * w.x + onto(1) * w.y + onto(2) * w.z;
+                let normal = (n[0] * w.x + n[1] * w.y + n[2] * w.z).normalize_or(Vec3::Y);
+                out.push(Vertex3d {
+                    position: flat.lerp(round, 0.75).to_array(),
+                    normal: normal.to_array(),
+                    uv: [w.y, w.z],
+                });
+            }
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn skin(shape: ColliderShape3d) -> (SoftMesh, Vec<Vertex3d>, Vec<u32>) {
+        let mesh = SoftMesh::new(&SoftBody::new(shape), Vec3::ONE);
+        let skin = SkinMesh::new(&mesh);
+        let (v, i) = (skin.vertices(&mesh.points, Vec3::ZERO), skin.indices());
+        (mesh, v, i)
+    }
+
+    #[test]
+    fn a_ball_is_drawn_round_and_a_box_keeps_its_edges() {
+        let (_, v, indices) = skin(ColliderShape3d::Sphere { radius: 0.5 });
+        for p in &v {
+            let (at, n) = (Vec3::from(p.position), Vec3::from(p.normal));
+            assert!((at.length() - 0.5).abs() < 0.03, "{at}");
+            assert!(n.dot(at.normalize()) > 0.95, "{at} {n}");
+        }
+        for t in indices.chunks(3) {
+            let [a, b, c] = [0, 1, 2].map(|k| Vec3::from(v[t[k] as usize].position));
+            assert!(
+                (b - a).cross(c - a).dot(a + b + c) > 0.0,
+                "facette à l'envers"
+            );
+        }
+        let half = Vec3::new(0.5, 0.3, 0.4);
+        let (_, v, _) = skin(ColliderShape3d::Box { half_extents: half });
+        for p in &v {
+            let n = Vec3::from(p.normal).abs();
+            assert!(n.max_element() > 0.999, "arête arrondie : {n}");
+            let at = Vec3::from(p.position).abs();
+            assert!((at - half).cmple(Vec3::splat(1e-3)).all(), "{at}");
+        }
+    }
+}

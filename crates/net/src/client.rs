@@ -28,9 +28,7 @@ use crate::NetError;
 use crate::compress::PacketCodec;
 use crate::interpolation::{InterpolationBuffer, NetPose, ServerClock};
 use crate::lag::{LagSettings, LaggySocket};
-use crate::movement::{
-    DEFAULT_PLAYER_SPEED, MoveInput, NetId, apply_input, apply_input_facing, from_plane, plane_of,
-};
+use crate::movement::{DEFAULT_PLAYER_SPEED, MoveInput, NetId, apply_input, walk_freely};
 use crate::protocol::{
     CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, CombatEvent, ControlState, FIELDS_ALL,
     FLAG_AVATAR, FLAG_MOVING, InputFrame, NETCODE_PROTOCOL_ID, NoticeKind, PROTOCOL_VERSION,
@@ -47,6 +45,8 @@ pub const DEFAULT_INTERPOLATION_DELAY: Duration = Duration::from_millis(100);
 const CORRECTION_RATE: f32 = 12.0;
 /// Entrées non confirmées gardées au maximum (≈ 3 s à 20 Hz).
 const MAX_PENDING_INPUTS: usize = 64;
+/// Trames de module en attente de lecture, au maximum.
+const MAX_WAITING_FRAMES: usize = 4096;
 /// Délai après lequel une connexion `netcode` toujours en cours est relancée de zéro.
 ///
 /// Si le tout premier paquet de confirmation du serveur est perdu, `renetcode2` peut rester
@@ -358,6 +358,8 @@ pub struct NetClient {
     social: SocialInbox,
     /// Phase 65 : messages de module du serveur, pas encore lus (sorte, contenu).
     extensions: Vec<(String, serde_json::Value)>,
+    /// Trames binaires de module (phase 119).
+    frames: Vec<(u8, Vec<u8>)>,
 }
 
 /// Phase 36 : chat et voix reçus par le client.
@@ -525,6 +527,7 @@ impl NetClient {
             combat: Vec::new(),
             queue: None,
             extensions: Vec::new(),
+            frames: Vec::new(),
             notices: VecDeque::new(),
             chat: VecDeque::new(),
         })
@@ -843,6 +846,9 @@ impl NetClient {
             self.hello_sent = true;
         }
         while let Some(bytes) = self.client.receive_message(CHANNEL_RELIABLE) {
+            if self.take_frame(&bytes) {
+                continue;
+            }
             // Phase 35 : un message peut être un lot (compressé ou non) de messages JSON.
             match self.codec.unpack_reliable(&bytes) {
                 Ok(messages) => {
@@ -854,6 +860,9 @@ impl NetClient {
             }
         }
         while let Some(bytes) = self.client.receive_message(CHANNEL_UNRELIABLE) {
+            if self.take_frame(&bytes) {
+                continue;
+            }
             let bytes = self.codec.unpack_unreliable(&bytes).unwrap_or_default();
             if let Some((&crate::protocol::KIND_VOICE_DOWN, payload)) = bytes.split_first() {
                 self.social.voice.push(payload.to_vec());
@@ -965,7 +974,7 @@ impl NetClient {
                 ride.advance(dt);
             }
         } else if self.three_d {
-            pose.transform = apply_input_facing(pose.transform, input, dt, speed);
+            pose = walk_freely(pose, input, dt, speed);
         } else {
             pose.transform = apply_input(pose.transform, input, dt, speed);
         }
@@ -1018,6 +1027,27 @@ impl NetClient {
             .partition(|(k, _)| k == kind);
         self.extensions = rest;
         mine.into_iter().map(|(_, payload)| payload).collect()
+    }
+
+    /// Trames binaires de module de la sorte `kind` (phase 119), dans l'ordre d'arrivée.
+    pub fn drain_frames_of(&mut self, kind: u8) -> Vec<Vec<u8>> {
+        let (mine, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.frames)
+            .into_iter()
+            .partition(|(k, _)| *k == kind);
+        self.frames = rest;
+        mine.into_iter().map(|(_, payload)| payload).collect()
+    }
+
+    /// Range une trame de module ; `false` si `bytes` est autre chose.
+    fn take_frame(&mut self, bytes: &[u8]) -> bool {
+        let [crate::protocol::KIND_MODULE_DOWN, kind, payload @ ..] = bytes else {
+            return false;
+        };
+        // Un programme qui ne lit pas cette sorte ne doit pas remplir la mémoire.
+        if self.frames.len() < MAX_WAITING_FRAMES {
+            self.frames.push((*kind, payload.to_vec()));
+        }
+        true
     }
 
     fn on_reliable(&mut self, bytes: &[u8]) {
@@ -1370,6 +1400,13 @@ impl NetClient {
             pose.transform.translation = e.position;
             pose.transform.rotation = e.rotation;
             pose.height = e.height;
+            // Seule la position du joueur local voyage au complet ; les autres sont arrondies
+            // au pas du réseau.
+            pose.fine = if Some(e.net_id) == player {
+                snapshot.own_fine
+            } else {
+                Vec3::ZERO
+            };
             entity.buffer.push_pose_after(tick, pose, previous, shown);
             entity.flags = e.flags;
             if Some(e.net_id) == player {
@@ -1390,6 +1427,7 @@ impl NetClient {
                             ..Transform::IDENTITY
                         },
                         height: last.height,
+                        fine: Vec3::ZERO,
                     },
                     None => pose_of(&e.components)?,
                 };
@@ -1432,7 +1470,7 @@ impl NetClient {
         let before = self.display_pose(id);
         self.shows_server = locked;
         if let (Some(a), Some(b)) = (before, self.display_pose(id)) {
-            self.correction += a.point() - b.point();
+            self.correction += a.since(&b);
         }
     }
 
@@ -1458,7 +1496,7 @@ impl NetClient {
                 self.previous_predicted = Some(replayed);
             }
             Some(old) => {
-                let delta = replayed.point() - old.point();
+                let delta = replayed.since(&old);
                 let error = delta.length();
                 if error > 1e-3 {
                     self.stats.corrections += 1;
@@ -1525,6 +1563,14 @@ impl NetClient {
     #[must_use]
     pub fn predicted_tick(&self) -> Option<f64> {
         self.clock.now()
+    }
+
+    /// Âge (s) d'un message parti au tick `tick` du serveur : un paquet retenu en route
+    /// raconte un instant déjà passé.
+    #[must_use]
+    pub fn age_of(&self, tick: u32) -> f64 {
+        let now = self.clock.now().unwrap_or(f64::from(tick));
+        (now - f64::from(tick)).max(0.0) / self.tick_rate()
     }
 
     /// Tick (fractionnaire) affiché pour les entités interpolées : horloge serveur estimée
@@ -1651,7 +1697,7 @@ impl NetClient {
             if let Some(pose) = display.filter(|_| !follows) {
                 match transform3d_of(&remote.components) {
                     Some(base) => {
-                        entity_mut.insert(from_plane(&base, &pose.transform, pose.height));
+                        entity_mut.insert(pose.on_3d(&base));
                     }
                     None => {
                         entity_mut.insert(pose.transform);
@@ -1718,14 +1764,8 @@ impl NetClient {
                     .and_then(|r| r.follow.as_mut())
             {
                 follow.shown = se_ecs::world_transform(world, *entity).map(|t| match t {
-                    LocalTransform::D3(t) => {
-                        let (transform, height) = plane_of(&t);
-                        NetPose { transform, height }
-                    }
-                    LocalTransform::D2(transform) => NetPose {
-                        transform,
-                        height: 0.0,
-                    },
+                    LocalTransform::D3(t) => NetPose::from_3d(&t),
+                    LocalTransform::D2(transform) => NetPose::flat(transform),
                 });
             }
         }
@@ -1766,8 +1806,7 @@ fn has_transform(components: &SerializedComponents) -> bool {
 /// Pose réseau d'une entité d'après ses composants (3D projetée au sol, sinon 2D).
 fn pose_of(components: &SerializedComponents) -> Option<NetPose> {
     if let Some(t3) = transform3d_of(components) {
-        let (transform, height) = plane_of(&t3);
-        return Some(NetPose { transform, height });
+        return Some(NetPose::from_3d(&t3));
     }
     transform_of(components).map(NetPose::flat)
 }

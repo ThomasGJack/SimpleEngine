@@ -11,13 +11,19 @@
 use std::sync::Arc;
 
 use bevy_ecs::resource::Resource;
-use glam::{Vec2, Vec3};
+use glam::{DVec3, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
 use crate::surface::Surface;
 
 /// Sol interrogé par la physique des véhicules (coordonnées monde, Y vers le haut).
 pub trait Ground: Send + Sync {
+    /// Point du monde d'où ce sol mesure ses coordonnées (phase 113) : loin du centre, la
+    /// physique calcule sur de petits nombres. Le centre du monde par défaut.
+    fn origin(&self) -> DVec3 {
+        DVec3::ZERO
+    }
+
     /// Hauteur du sol (fond de l'eau compris) en (x, z).
     fn height(&self, x: f32, z: f32) -> f32;
 
@@ -236,6 +242,39 @@ pub fn water_depth(ground: &dyn Ground, x: f32, z: f32) -> f32 {
     ground
         .water_level(x, z)
         .map_or(0.0, |level| (level - ground.height(x, z)).max(0.0))
+}
+
+/// Lit une carte en `f32` à un endroit que `f32` ne sait plus écrire : interpole entre les
+/// nombres voisins, sinon le sol bougerait par marches loin du centre du monde.
+pub(crate) fn read_between(x: f64, z: f64, map: impl Fn(f32, f32) -> f32) -> f32 {
+    let around = |v: f64| {
+        let near = v as f32;
+        let gap = v - f64::from(near);
+        if gap == 0.0 {
+            return (near, near, 0.0);
+        }
+        let next = if gap > 0.0 {
+            near.next_up()
+        } else {
+            near.next_down()
+        };
+        (
+            near,
+            next,
+            (gap / (f64::from(next) - f64::from(near))) as f32,
+        )
+    };
+    let ((x0, x1, u), (z0, z1, w)) = (around(x), around(z));
+    let row = |z: f32| {
+        let a = map(x0, z);
+        if u == 0.0 {
+            a
+        } else {
+            a + (map(x1, z) - a) * u
+        }
+    };
+    let a = row(z0);
+    if w == 0.0 { a } else { a + (row(z1) - a) * w }
 }
 
 /// Le terrain de la phase 26 sert directement de sol aux véhicules (bateaux compris).

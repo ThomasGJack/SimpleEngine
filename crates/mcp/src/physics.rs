@@ -150,6 +150,7 @@ impl ToolContext<'_> {
             layers,
             fixed_only: args.get("fixed_only").and_then(Value::as_bool) == Some(true),
             exclude,
+            ..QueryFilter3d::default()
         })
     }
 

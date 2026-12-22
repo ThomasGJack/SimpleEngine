@@ -68,7 +68,7 @@ pub fn apply_step(world: &mut World, entity: Entity, input: MoveInput, dt: f32) 
         // Dans l'état, donc envoyée au conducteur : il prédit avec la même route mouillée.
         (state.car.wet, state.car.snow) = road_weather(world);
     }
-    let ground = WorldGround::new(world, Some(entity));
+    let ground = WorldGround::around(world, Some(entity), state.exact());
     let next = step(&vehicle.params, &state, input, &ground, dt);
     let mut e = world.entity_mut(entity);
     let base = e.get::<Transform3d>().copied().unwrap_or_default();
@@ -183,7 +183,7 @@ pub fn place_passengers(world: &mut World) {
                 let pose = seat_transform(vehicle, state, usize::from(s.seat));
                 let mut e = world.entity_mut(entity);
                 if let Some(mut t) = e.get_mut::<Transform3d>() {
-                    t.translation = pose.translation;
+                    t.set_position(pose.position());
                     t.rotation = pose.rotation;
                 } else {
                     e.insert(pose);

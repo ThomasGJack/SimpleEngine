@@ -13,7 +13,7 @@
 
 use std::time::Duration;
 
-use glam::Vec2;
+use glam::{Vec2, Vec3};
 use renet2::{ChannelConfig, ConnectionConfig, SendType};
 use se_ecs::SerializedComponents;
 use serde::{Deserialize, Serialize};
@@ -57,8 +57,10 @@ pub struct AccountProof {
 /// 18 = phase 115 (réglages du personnage dans `welcome`, état de marche exact du joueur dans
 /// son instantané, pose exacte des obstacles à l'arrêt) ;
 /// 19 = phase 141 (partie du corps et point d'arrivée dans un résultat de tir, portes, objets et
-/// armes répliqués, gestes confirmés par le serveur).
-pub const PROTOCOL_VERSION: u32 = 19;
+/// armes répliqués, gestes confirmés par le serveur) ;
+/// 20 = phase 119 (objets brisés et corps mous, trames de module binaires) ;
+/// 21 = phase 113 (reste exact de la position du joueur, loin du centre du monde).
+pub const PROTOCOL_VERSION: u32 = 21;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,6 +91,9 @@ const KIND_SNAPSHOT: u8 = 3;
 pub const KIND_VOICE_UP: u8 = 6;
 /// Phase 36 : premier octet d'une trame de voix serveur → client (canal non fiable).
 pub const KIND_VOICE_DOWN: u8 = 7;
+/// Phase 119 : premier octet d'une trame binaire de module serveur → client, sur les deux
+/// canaux. Suivent la sorte (un octet) et un contenu opaque pour le réseau.
+pub const KIND_MODULE_DOWN: u8 = 9;
 
 /// Configuration des canaux `renet2`, identique côté serveur et client.
 #[must_use]
@@ -719,6 +724,9 @@ pub struct Snapshot {
     pub origin: Vec2,
     /// État exact du joueur local (`None` pour un client sans entité).
     pub own: Option<SnapshotEntity>,
+    /// Reste exact de la position de `own` (plan, puis hauteur) loin du centre du monde
+    /// ([`crate::NetPose::fine`]) ; nul en 2D et près du centre.
+    pub own_fine: Vec3,
     /// Autres entités (quantifiées).
     pub entities: Vec<SnapshotEntity>,
     /// Entité pilotée par ce client (véhicule…), en pleine précision (phase 30).
@@ -788,6 +796,9 @@ pub const SNAPSHOT_DIMENSION_2D: u8 = 2;
 /// Le plan (X, −Z) sert à l'AOI et la rotation est le lacet.
 pub const SNAPSHOT_DIMENSION_3D: u8 = 3;
 
+/// Valeur de « a_joueur » quand le reste de sa position suit ([`Snapshot::own_fine`]).
+const OWN_FINE: u8 = 2;
+
 impl Snapshot {
     /// Encode : `3, dimension u8, tick u32, ack u32, origine 2×f32, a_joueur u8, [id u32, x f32, y f32,
     /// rot f32, (3D) hauteur f32 + drapeaux u8], n u16, n × (id varint, x i16, y i16, rot u8,
@@ -809,7 +820,8 @@ impl Snapshot {
         w.f32(self.origin.y);
         match &self.own {
             Some(own) => {
-                w.u8(1);
+                let fine = self.own_fine != Vec3::ZERO;
+                w.u8(if fine { OWN_FINE } else { 1 });
                 w.u32(own.net_id);
                 w.f32(own.position.x);
                 w.f32(own.position.y);
@@ -817,6 +829,11 @@ impl Snapshot {
                 if three_d {
                     w.f32(own.height);
                     w.u8(own.flags);
+                }
+                if fine {
+                    for rest in self.own_fine.to_array() {
+                        w.f32(rest);
+                    }
                 }
             }
             None => w.u8(0),
@@ -881,7 +898,9 @@ impl Snapshot {
         let tick = r.u32()?;
         let ack_input = r.u32()?;
         let origin = Vec2::new(r.f32()?, r.f32()?);
-        let own = if r.u8()? == 1 {
+        let mut own_fine = Vec3::ZERO;
+        let own_kind = r.u8()?;
+        let own = if own_kind != 0 {
             let net_id = r.u32()?;
             let position = Vec2::new(r.f32()?, r.f32()?);
             let rotation = r.f32()?;
@@ -890,6 +909,9 @@ impl Snapshot {
             } else {
                 (0.0, 0)
             };
+            if own_kind == OWN_FINE {
+                own_fine = Vec3::new(r.f32()?, r.f32()?, r.f32()?);
+            }
             Some(SnapshotEntity {
                 fields: crate::protocol::FIELDS_ALL,
                 net_id,
@@ -939,6 +961,7 @@ impl Snapshot {
             ack_input,
             origin,
             own,
+            own_fine,
             entities,
             control,
         })
@@ -1006,6 +1029,7 @@ mod tests {
             ack_input: 42,
             origin: Vec2::new(1000.0, 0.0),
             own: Some(own),
+            own_fine: Vec3::ZERO,
             entities: vec![
                 SnapshotEntity {
                     fields: crate::protocol::FIELDS_ALL,

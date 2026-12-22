@@ -102,15 +102,11 @@ fn intent(input: MoveInput, speed: f32, three_d: bool) -> CharacterInput {
     }
 }
 
-/// Position 3D (pieds) d'une pose réseau.
+/// Position 3D (pieds) d'une pose réseau, au `f32` près : visée, arrivée, sondage du sol. La
+/// marche elle-même part de [`NetPose::feet`].
 fn feet_of(pose: &NetPose) -> Vec3 {
     let p = pose.transform.translation;
     Vec3::new(p.x, pose.height, -p.y)
-}
-
-fn set_feet(pose: &mut NetPose, feet: Vec3) {
-    pose.transform.translation = glam::Vec2::new(feet.x, -feet.z);
-    pose.height = feet.y;
 }
 
 /// En 3D, le personnage regarde où il va.

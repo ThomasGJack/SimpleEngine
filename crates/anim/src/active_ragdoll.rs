@@ -43,8 +43,9 @@ use std::sync::Arc;
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::resource::Resource;
-use glam::{Mat4, Quat, Vec2, Vec3};
+use glam::{DVec3, Mat4, Quat, Vec2, Vec3};
 use rapier3d::prelude as rp;
+use se_physics::convert::{exact, from_exact, pose_at};
 use se_physics::{
     ColliderShape3d, CollisionLayer, CollisionMask, Physics3d, PhysicsDriver, QueryFilter3d,
     RayQuery3d, StaticCollider3d, StaticShape3d, ray_in,
@@ -176,6 +177,13 @@ pub struct ActiveRagdoll {
     /// Relevés manqués depuis la chute, bloqués par le décor (calculé).
     #[serde(default)]
     pub tries: u32,
+    /// Part de la pose finale dans l'image pendant le relevé, 0..1 (calculé).
+    #[serde(default)]
+    pub getup_weight: f32,
+    /// Point du monde d'où sont mesurées les positions ci-dessus : exactes même loin du centre
+    /// (calculé).
+    #[serde(default, skip_serializing_if = "is_center")]
+    pub origin: DVec3,
 }
 
 impl Default for ActiveRagdoll {
@@ -203,11 +211,27 @@ impl Default for ActiveRagdoll {
             mass: default_mass(),
             lying: None,
             tries: 0,
+            getup_weight: 0.0,
+            origin: DVec3::ZERO,
         }
     }
 }
 
 impl ActiveRagdoll {
+    /// Mesure les positions depuis un point proche de `position`. Sans effet pendant une chute :
+    /// le corps physique garde son repère.
+    pub(crate) fn follow(&mut self, position: DVec3) {
+        let origin = se_ecs::local_origin(position);
+        if self.state != RagdollState::Standing || origin == self.origin {
+            return;
+        }
+        let shift = (self.origin - origin).as_vec3();
+        for p in self.points.iter_mut().chain(&mut self.getup_from) {
+            *p = (v3(p) + shift).to_array();
+        }
+        self.origin = origin;
+    }
+
     /// `true` si la pose affichée vient (au moins en partie) de la physique.
     #[must_use]
     pub fn drives_pose(&self) -> bool {
@@ -238,6 +262,8 @@ const FALL_SPEED: f32 = 1.1;
 const GETUP_GATHER: f32 = 0.9;
 /// Part du geste à partir de laquelle l'animation reprend la main.
 const GETUP_END: f32 = 0.86;
+/// Variation de [`ActiveRagdoll::getup_weight`] par tick.
+const GETUP_BLEND_STEP: f32 = 0.2;
 /// Écart du bassin (m) à partir duquel un relevé est manqué.
 const GETUP_MISS: f32 = 0.2;
 /// Retard du corps sur le geste qu'il suit (s).
@@ -273,6 +299,18 @@ const LEG_REACH: f32 = 0.3;
 /// Freinage par les appuis pendant la titubation (m/s²).
 const STEP_BRAKE: f32 = 2.2;
 
+/// `true` au centre du monde : rien à enregistrer.
+pub(crate) fn is_center(origin: &DVec3) -> bool {
+    *origin == DVec3::ZERO
+}
+
+/// Sol et murs vus par le corps de `entity`, mesurés depuis `origin`.
+fn solid(entity: Entity, origin: DVec3) -> QueryFilter3d {
+    QueryFilter3d::solid_ground()
+        .excluding(entity)
+        .measured_from(origin)
+}
+
 fn v3(p: &[f32; 3]) -> Vec3 {
     Vec3::from(*p)
 }
@@ -291,19 +329,19 @@ fn smoothstep(t: f32) -> f32 {
 }
 
 fn rv(v: Vec3) -> rp::Vector {
-    rp::Vector::new(v.x, v.y, v.z)
+    rp::Vector::new(v.x.into(), v.y.into(), v.z.into())
 }
 
 fn gv(v: rp::Vector) -> Vec3 {
-    Vec3::new(v.x, v.y, v.z)
+    Vec3::new(v.x as f32, v.y as f32, v.z as f32)
 }
 
 fn rq(q: Quat) -> rp::Rotation {
-    rp::Rotation::from_xyzw(q.x, q.y, q.z, q.w)
+    rp::Rotation::from_xyzw(q.x.into(), q.y.into(), q.z.into(), q.w.into())
 }
 
 fn gq(q: rp::Rotation) -> Quat {
-    Quat::from_xyzw(q.x, q.y, q.z, q.w)
+    Quat::from_xyzw(q.x as f32, q.y as f32, q.z as f32, q.w as f32)
 }
 
 fn pose(t: Vec3, q: Quat) -> rp::Pose {
@@ -436,6 +474,8 @@ pub struct RagdollSim(Arc<Rig>);
 
 struct Rig {
     entity: Entity,
+    /// Point du monde d'où toutes les positions sont mesurées ([`ActiveRagdoll::origin`]).
+    origin: DVec3,
     parts: Vec<Part>,
     /// Indice dans `parts` de chaque nœud du squelette.
     of_node: Vec<Option<usize>>,
@@ -467,7 +507,12 @@ fn segment_mass(
     let axes = rotation(&rest[node]).inverse();
     (
         center,
-        rp::MassProperties::with_principal_inertia_frame(rv(local), mass, rv(around), rq(axes)),
+        rp::MassProperties::with_principal_inertia_frame(
+            rv(local),
+            mass.into(),
+            rv(around),
+            rq(axes),
+        ),
     )
 }
 
@@ -542,7 +587,7 @@ impl RagdollSim {
     /// vitesses `velocities` (m/s par nœud, ou vide).
     fn new(
         physics: &mut Physics3d,
-        entity: Entity,
+        (entity, origin): (Entity, DVec3),
         skeleton: &Skeleton,
         globals: &[Mat4],
         velocities: &[Vec3],
@@ -558,14 +603,14 @@ impl RagdollSim {
         let start = globals
             .iter()
             .fold(Vec3::splat(f32::MIN), |m, g| m.max(g.w_axis.truncate()));
-        let filter = QueryFilter3d::solid_ground().excluding(entity);
+        let filter = solid(entity, origin);
         if physics.ground_below(start, GROUND_DEPTH, &filter).is_none() {
             // Scène sans sol solide : un plancher à hauteur des pieds, comme à l'écran.
             let floor = StaticCollider3d::new(
                 StaticShape3d::Box {
                     half_extents: Vec3::new(20.0, 0.5, 20.0),
                 },
-                Vec3::new(start.x, feet_y - 0.5, start.z),
+                origin + Vec3::new(start.x, feet_y - 0.5, start.z).as_dvec3(),
                 CollisionLayer::Terrain,
             );
             // Une boîte valide n'est jamais refusée ; sans elle, le corps tomberait.
@@ -588,12 +633,18 @@ impl RagdollSim {
             let (_, rest_rot, rest_pos) = rest[i].to_scale_rotation_translation();
             let to_local = |p: Vec3| rest_rot.inverse() * (p - rest_pos);
             let collider = match shape_of(role, i, skeleton, &rest) {
-                Shape::Capsule(a, b, r) => {
-                    rp::ColliderBuilder::capsule_from_endpoints(rv(to_local(a)), rv(to_local(b)), r)
+                Shape::Capsule(a, b, r) => rp::ColliderBuilder::capsule_from_endpoints(
+                    rv(to_local(a)),
+                    rv(to_local(b)),
+                    r.into(),
+                ),
+                Shape::Cuboid(c, h) => {
+                    rp::ColliderBuilder::cuboid(h.x.into(), h.y.into(), h.z.into())
+                        .position(pose(to_local(c), rest_rot.inverse()))
                 }
-                Shape::Cuboid(c, h) => rp::ColliderBuilder::cuboid(h.x, h.y, h.z)
-                    .position(pose(to_local(c), rest_rot.inverse())),
-                Shape::Ball(c, r) => rp::ColliderBuilder::ball(r).translation(rv(to_local(c))),
+                Shape::Ball(c, r) => {
+                    rp::ColliderBuilder::ball(r.into()).translation(rv(to_local(c)))
+                }
             };
             let collider = bone_collider(entity, collider);
             // Os inconnu : la densité moyenne du corps sur le volume du solide.
@@ -610,10 +661,10 @@ impl RagdollSim {
             let (_, rot, pos) = globals[i].to_scale_rotation_translation();
             let vel = velocities.get(i).copied().unwrap_or(Vec3::ZERO);
             let mut body = rp::RigidBodyBuilder::dynamic()
-                .pose(pose(pos, rot.normalize()))
+                .pose(pose_at(origin + pos.as_dvec3(), rot.normalize()))
                 .linvel(rv(vel))
                 .ccd_enabled(true)
-                .soft_ccd_prediction(SOFT_CCD)
+                .soft_ccd_prediction(SOFT_CCD.into())
                 .additional_solver_iterations(EXTRA_ITERATIONS)
                 .user_data(u128::from(entity.to_bits()));
             if let Some((_, mass)) = table {
@@ -643,7 +694,7 @@ impl RagdollSim {
             if let Some(b) = world.bodies.get_mut(handle) {
                 b.recompute_mass_properties_from_colliders(&world.colliders);
             }
-            let mass = world.bodies.get(handle).map_or(1.0, rp::RigidBody::mass);
+            let mass = world.bodies.get(handle).map_or(1.0, |b| b.mass() as f32);
             of_node[i] = Some(parts.len());
             parts.push(Part {
                 node: i,
@@ -663,7 +714,7 @@ impl RagdollSim {
             if let Some(k) = parent {
                 let pnode = parts[k].node;
                 let (_, prot, ppos) = rest[pnode].to_scale_rotation_translation();
-                let limits = role.limits().map(|l| l.map(f32::to_radians));
+                let limits = role.limits().map(|l| l.map(|a| f64::from(a.to_radians())));
                 let locked = if role.is_hinge() {
                     rp::JointAxesMask::LOCKED_REVOLUTE_AXES
                 } else {
@@ -711,6 +762,7 @@ impl RagdollSim {
         }
         Some(Self(Arc::new(Rig {
             entity,
+            origin,
             parts,
             of_node,
             total_mass,
@@ -719,6 +771,20 @@ impl RagdollSim {
 }
 
 impl Rig {
+    /// Place `p` du monde physique, dans le repère du corps.
+    fn near(&self, p: rp::Vector) -> Vec3 {
+        (from_exact(p) - self.origin).as_vec3()
+    }
+
+    /// Contraire de [`Self::near`].
+    fn far(&self, p: Vec3) -> rp::Vector {
+        exact(self.origin + p.as_dvec3())
+    }
+
+    fn far_pose(&self, p: Vec3, q: Quat) -> rp::Pose {
+        pose_at(self.origin + p.as_dvec3(), q)
+    }
+
     fn body<'w>(&self, world: &'w rp::PhysicsWorld, k: usize) -> Option<&'w rp::RigidBody> {
         world.bodies.get(self.parts[k].body)
     }
@@ -734,7 +800,7 @@ impl Rig {
     fn part_pose(&self, world: &rp::PhysicsWorld, k: usize) -> (Vec3, Quat) {
         self.body(world, k)
             .map_or((Vec3::ZERO, Quat::IDENTITY), |b| {
-                (gv(b.translation()), gq(*b.rotation()).normalize())
+                (self.near(b.translation()), gq(*b.rotation()).normalize())
             })
     }
 
@@ -755,7 +821,7 @@ impl Rig {
         let mut v = Vec3::ZERO;
         for k in 0..self.parts.len() {
             if let Some(b) = self.body(world, k) {
-                c += gv(b.center_of_mass()) * self.parts[k].mass;
+                c += self.near(b.center_of_mass()) * self.parts[k].mass;
                 v += gv(b.linvel()) * self.parts[k].mass;
             }
         }
@@ -791,10 +857,10 @@ impl Rig {
                 let Some(b) = self.body_mut(world, j) else {
                     continue;
                 };
-                let (center, at) = (gv(b.center_of_mass()), gv(b.translation()));
+                let (center, at) = (self.near(b.center_of_mass()), self.near(b.translation()));
                 let to = joint + fix * (at - joint);
                 let rot = (fix * gq(*b.rotation())).normalize();
-                b.set_position(pose(to, rot), true);
+                b.set_position(self.far_pose(to, rot), true);
                 moved += (joint + fix * (center - joint) - center) * mass;
                 if j == k {
                     let w = gv(b.angvel()) - back * into;
@@ -806,8 +872,8 @@ impl Rig {
             let shift = moved / self.total_mass.max(1e-3);
             for k in 0..self.parts.len() {
                 if let Some(b) = self.body_mut(world, k) {
-                    let at = gv(b.translation()) - shift;
-                    b.set_translation(rv(at), true);
+                    let at = self.near(b.translation()) - shift;
+                    b.set_translation(self.far(at), true);
                 }
             }
         }
@@ -818,19 +884,24 @@ impl Rig {
     fn settle(&self, world: &mut rp::PhysicsWorld) {
         self.clear_scenery(world, true);
         self.hold_limits(world);
-        self.clear_scenery(world, false);
+        // Reculer d'un mur peut enfoncer un autre membre dans le mur d'en face.
+        for _ in 0..4 {
+            if !self.clear_scenery(world, false) {
+                break;
+            }
+        }
     }
 
     /// Un membre léger coincé sous tout le poids du corps finit par être enfoncé dans une marche :
     /// le solveur partage mal un choc entre 0,5 kg et 70 kg. Quand l'axe d'un membre franchit une
     /// surface, il ressort par où il est entré : il plie d'abord à son articulation (`bend`),
-    /// puis c'est le corps entier qui recule.
-    fn clear_scenery(&self, world: &mut rp::PhysicsWorld, bend: bool) {
+    /// puis c'est le corps entier qui recule. `true` si quelque chose a bougé.
+    fn clear_scenery(&self, world: &mut rp::PhysicsWorld, bend: bool) -> bool {
+        let mut moved = false;
         let filter = QueryFilter3d {
             fixed_only: true,
-            ..QueryFilter3d::solid_ground()
-        }
-        .excluding(self.entity);
+            ..solid(self.entity, self.origin)
+        };
         for (k, part) in self.parts.iter().enumerate() {
             let (joint, turn) = self.part_pose(world, k);
             // Hanches et épaules sont écartées de l'axe du tronc : du tronc à l'articulation.
@@ -840,6 +911,7 @@ impl Rig {
             if let (Some(up), false) = (trunk, bend) {
                 let from = self.part_pose(world, up).0;
                 if let Some((out, _)) = crossed(world, from, joint, &filter) {
+                    moved = true;
                     self.shift(world, out);
                 }
             }
@@ -852,6 +924,7 @@ impl Rig {
             let Some((out, normal)) = crossed(world, joint, tip, &filter) else {
                 continue;
             };
+            moved = true;
             if bend && part.parent.is_some() {
                 let (from, to) = (tip - joint, tip + out - joint);
                 let (Some(from), Some(to)) = (from.try_normalize(), to.try_normalize()) else {
@@ -862,8 +935,11 @@ impl Rig {
                     if self.carried_by(j, k)
                         && let Some(b) = self.body_mut(world, j)
                     {
-                        let at = joint + fix * (gv(b.translation()) - joint);
-                        b.set_position(pose(at, (fix * gq(*b.rotation())).normalize()), true);
+                        let at = joint + fix * (self.near(b.translation()) - joint);
+                        b.set_position(
+                            self.far_pose(at, (fix * gq(*b.rotation())).normalize()),
+                            true,
+                        );
                     }
                 }
             } else {
@@ -874,14 +950,15 @@ impl Rig {
                 b.set_linvel(rv(v - normal * v.dot(normal).min(0.0)), true);
             }
         }
+        moved
     }
 
     /// Déplace tout le corps.
     fn shift(&self, world: &mut rp::PhysicsWorld, by: Vec3) {
         for k in 0..self.parts.len() {
             if let Some(b) = self.body_mut(world, k) {
-                let at = gv(b.translation()) + by;
-                b.set_translation(rv(at), true);
+                let at = self.near(b.translation()) + by;
+                b.set_translation(self.far(at), true);
             }
         }
     }
@@ -941,7 +1018,7 @@ impl Rig {
     }
 }
 
-/// Surface franchie entre `from` (dehors) et `to` : déplacement qui ramène `to` devant elle, et
+/// Surface franchie, ou presque, entre `from` (dehors) et `to` : déplacement qui ramène `to` devant elle, et
 /// sa normale.
 fn crossed(
     world: &rp::PhysicsWorld,
@@ -952,12 +1029,12 @@ fn crossed(
     let query = RayQuery3d {
         origin: from,
         dir: to - from,
-        max_distance: from.distance(to),
+        max_distance: from.distance(to) + SKIN,
     };
     // À distance nulle, le départ est déjà dans le solide : aucune sortie connue.
     let hit = ray_in(world, &query, filter).filter(|hit| hit.distance > 1e-4)?;
     let depth = (hit.point - to).dot(hit.normal) + SKIN;
-    Some((hit.normal * depth, hit.normal))
+    (depth > 0.0).then_some((hit.normal * depth, hit.normal))
 }
 
 /// Centre d'un collider dans le repère de son corps.
@@ -1088,7 +1165,7 @@ pub fn step(
             let feet_y = target_pos[0].y;
             *sim = RagdollSim::new(
                 physics,
-                entity,
+                (entity, rag.origin),
                 skeleton,
                 targets,
                 &velocities,
@@ -1156,7 +1233,15 @@ pub fn step(
             targets.to_vec()
         };
         let feet_y = target_pos[0].y;
-        *sim = RagdollSim::new(physics, entity, skeleton, &globals, &[], feet_y, rag.mass);
+        *sim = RagdollSim::new(
+            physics,
+            (entity, rag.origin),
+            skeleton,
+            &globals,
+            &[],
+            feet_y,
+            rag.mass,
+        );
     }
     let Some(s) = sim.clone() else {
         return outcome;
@@ -1167,7 +1252,7 @@ pub fn step(
     write_matrices(rag, &globals);
     rag.physics_weight = 1.0;
     let floor_below = |physics: &Physics3d, at: Vec3| {
-        let filter = QueryFilter3d::solid_ground().excluding(entity);
+        let filter = solid(entity, rag.origin);
         let up = at + Vec3::Y;
         physics
             .ground_below(up, GROUND_DEPTH, &filter)
@@ -1240,7 +1325,7 @@ pub fn step(
         }
         RagdollState::Down if rag.timer >= rag.down_time => {
             let bed = Bed::read(skeleton, &globals, root);
-            let (place, yaw) = bed.choose(skeleton, physics, entity, root);
+            let (place, yaw) = bed.choose(skeleton, physics, (entity, rag.origin), root);
             outcome.new_root = Some(place);
             outcome.new_yaw = Some(yaw);
             let gesture = bed.lying.seconds() * (1.0 - bed.lying.ready());
@@ -1259,7 +1344,7 @@ pub fn step(
                 let part = (rag.timer - GETUP_GATHER).max(0.0) / gesture;
                 let f = lying.ready() + (1.0 - lying.ready()) * part;
                 let end = smoothstep((f - GETUP_END) / (1.0 - GETUP_END));
-                let place = Place::new(skeleton, physics, entity, root);
+                let place = Place::new(skeleton, physics, (entity, rag.origin), root);
                 let goal = getup_pose(skeleton, lying, f, &|x, z| place.ground(x, z))
                     .map(|pose| pose.globals(skeleton, root))
                     .and_then(|pose| blend(skeleton, &pose, targets, end))
@@ -1277,10 +1362,20 @@ pub fn step(
                     physics.remove_driver(entity);
                     return outcome;
                 }
-                if let Some(mut shown) = blend(skeleton, &globals, &goal, end) {
-                    if end > 0.0 {
+                // Le corps physique est toujours hors du décor : si le mélange fait entrer un
+                // membre dans un mur, il garde la main. Sa part varie peu à peu, sans à-coup.
+                let had = rag.getup_weight;
+                let ask = end.min(had + GETUP_BLEND_STEP);
+                let shown = (0..8).find_map(|k| {
+                    let w = (ask - k as f32 * GETUP_BLEND_STEP * 0.5).max(0.0);
+                    let mut shown = blend(skeleton, &globals, &goal, w)?;
+                    if w > 0.0 {
                         lift_feet(skeleton, &mut shown, &bones.feet, &place);
                     }
+                    (w <= 0.0 || place.is_clear(skeleton, &shown)).then_some((w, shown))
+                });
+                if let Some((w, shown)) = shown {
+                    rag.getup_weight = w;
                     write_matrices(rag, &shown);
                 }
                 if part >= 1.0 {
@@ -1377,6 +1472,7 @@ fn begin_getup(rag: &mut ActiveRagdoll, lying: Option<Lying>, length: f32) {
     rag.getup_from = rag.points.clone();
     rag.getup_rotations = rag.rotations.clone();
     rag.getup_time = length;
+    rag.getup_weight = 0.0;
     rag.timer = 0.0;
 }
 
@@ -1453,11 +1549,16 @@ fn apply_muscles(
         if let Some(j) = world.impulse_joints.get_mut(jh, true) {
             for (i, axis) in axes.into_iter().enumerate().take(free) {
                 let to = aim[i].clamp(limits[i][0], limits[i][1]);
-                j.data
-                    .set_motor_position(axis, to.to_radians(), w * w, 2.0 * w);
+                j.data.set_motor_position(
+                    axis,
+                    to.to_radians().into(),
+                    f64::from(w * w),
+                    f64::from(2.0 * w),
+                );
                 if let Some(torque) = torque {
                     let side = usize::from(to < now[i]);
-                    j.data.set_motor_max_force(axis, torque[i][side] * force);
+                    j.data
+                        .set_motor_max_force(axis, f64::from(torque[i][side] * force));
                 }
             }
         }
@@ -1519,7 +1620,7 @@ impl PhysicsDriver for GuideDriver {
             let spin = spin + (turn - spin) * k;
             b.set_angvel(rv(spin), true);
             // Vitesse voulue à l'articulation, ramenée au centre de masse.
-            let arm = gv(b.center_of_mass()) - p;
+            let arm = self.rig.near(b.center_of_mass()) - p;
             let go = ((*at - p) / GUIDE_LAG).clamp_length_max(linear * self.ease);
             let v = gv(b.linvel());
             b.set_linvel(rv(v + (go + spin.cross(arm) - v) * k), true);
@@ -1569,7 +1670,7 @@ fn apply_balance(s: &Rig, world: &mut rp::PhysicsWorld, b: &Balance, h: f32) {
         dir: Vec3::NEG_Y,
         max_distance: GROUND_DEPTH,
     };
-    let filter = QueryFilter3d::solid_ground().excluding(s.entity);
+    let filter = solid(s.entity, s.origin);
     let floor = ray_in(world, &down, &filter).map_or(b.fallback_floor, |hit| hit.point.y);
     let height = floor + b.pelvis_height;
     // Des jambes poussent, elles ne tirent pas : sans sol à leur portée, aucun appui.
@@ -1698,13 +1799,7 @@ fn apply_impulses(
 /// Matrices monde affichées : pose physique (positions et rotations des os) mélangée à la
 /// pose animée selon [`ActiveRagdoll::physics_weight`].
 #[must_use]
-pub fn globals(
-    rag: &ActiveRagdoll,
-    skeleton: &Skeleton,
-    root: Mat4,
-    animated: &[Mat4],
-) -> Option<Vec<Mat4>> {
-    let _ = root;
+pub fn globals(rag: &ActiveRagdoll, skeleton: &Skeleton, animated: &[Mat4]) -> Option<Vec<Mat4>> {
     let n = skeleton.nodes.len();
     if rag.points.len() != n || rag.rotations.len() != n {
         return None;
@@ -1825,11 +1920,26 @@ fn lift_feet(skeleton: &Skeleton, globals: &mut [Mat4], feet: &[Option<usize>; 2
         let goal = at_hip + reach.normalize_or(Vec3::NEG_Y) * reach.length().max(closest);
         two_bone_ik(skeleton, &mut pose, root, chain, goal, bend, 1.0);
         align_hinge(skeleton, &mut pose, root, &rest, chain, -1.0);
+        let side = position(&rest[foot]).x.signum();
+        let now = pose.globals(skeleton, root);
+        // La hanche non plus : la jambe s'arrête sur sa butée.
+        if let (Some(pelvis), Some(limits)) = (
+            skeleton.nodes[hip].parent,
+            joints::joint_limits(BodyPart::Thigh, side),
+        ) {
+            let trunk = rotation(&now[pelvis]) * rotation(&rest[pelvis]).inverse();
+            let thigh = rotation(&now[hip]) * rotation(&rest[hip]).inverse();
+            let angles = joints::joint_angles(trunk, thigh);
+            if let Some(kept) = joints::clamp_joint(angles, limits, 0.0) {
+                let held = trunk * kept * rotation(&rest[hip]);
+                pose.nodes[hip].rotation = (rotation(&now[pelvis]).inverse() * held).normalize();
+            }
+        }
         // La cheville ne plie pas plus qu'un humain : le talon se lève.
         let now = pose.globals(skeleton, root);
         let shank = rotation(&now[knee]) * rotation(&rest[knee]).inverse();
         let angles = joints::joint_angles(shank, turn);
-        let limits = joints::joint_limits(BodyPart::Foot, position(&rest[foot]).x.signum());
+        let limits = joints::joint_limits(BodyPart::Foot, side);
         if let Some(kept) = limits.and_then(|l| joints::clamp_joint(angles, l, 0.0)) {
             let flat = shank * kept * rotation(&rest[foot]);
             pose.nodes[foot].rotation = (rotation(&now[knee]).inverse() * flat).normalize();
@@ -1869,13 +1979,19 @@ fn under(skeleton: &Skeleton, node: usize, ancestor: usize) -> bool {
 struct Place<'a> {
     physics: &'a Physics3d,
     entity: Entity,
+    origin: DVec3,
     root: Mat4,
     /// Hauteur d'où le sol est cherché (m, monde).
     above: f32,
 }
 
 impl<'a> Place<'a> {
-    fn new(skeleton: &Skeleton, physics: &'a Physics3d, entity: Entity, root: Mat4) -> Self {
+    fn new(
+        skeleton: &Skeleton,
+        physics: &'a Physics3d,
+        (entity, origin): (Entity, DVec3),
+        root: Mat4,
+    ) -> Self {
         let hip = crate::body::standard_bone(skeleton, "bassin").map_or(0.9, |i| {
             let rest = LocalPose::rest(skeleton).globals(skeleton, Mat4::IDENTITY);
             position(&rest[i]).y
@@ -1883,6 +1999,7 @@ impl<'a> Place<'a> {
         Self {
             physics,
             entity,
+            origin,
             root,
             above: root.transform_vector3(Vec3::Y * hip * 0.7).length(),
         }
@@ -1891,11 +2008,28 @@ impl<'a> Place<'a> {
     /// Hauteur du sol sous un point du repère du personnage.
     fn ground(&self, x: f32, z: f32) -> f32 {
         let at = self.root.transform_point3(Vec3::new(x, 0.0, z));
-        let filter = QueryFilter3d::solid_ground().excluding(self.entity);
+        let filter = solid(self.entity, self.origin);
         let depth = self.above * 2.0;
         self.physics
             .ground_below(at + Vec3::Y * self.above, depth, &filter)
             .map_or(0.0, |hit| self.root.inverse().transform_point3(hit.point).y)
+    }
+
+    /// Aucun membre de la pose `globals` n'est dans le décor (articulations et milieux).
+    fn is_clear(&self, skeleton: &Skeleton, globals: &[Mat4]) -> bool {
+        let filter = solid(self.entity, self.origin);
+        let probe = ColliderShape3d::Sphere { radius: SKIN * 0.5 };
+        let free = |at: Vec3| {
+            self.physics
+                .overlap(&probe, at, Quat::IDENTITY, &filter)
+                .is_empty()
+        };
+        let is_part = |i: usize| joints::part_of(&skeleton.nodes[i].name).is_some();
+        (0..skeleton.nodes.len()).filter(|&i| is_part(i)).all(|i| {
+            let at = position(&globals[i]);
+            let up = skeleton.nodes[i].parent.filter(|&p| is_part(p));
+            free(at) && up.is_none_or(|p| free(at.midpoint(position(&globals[p]))))
+        })
     }
 }
 
@@ -1939,10 +2073,10 @@ impl Bed {
         &self,
         skeleton: &Skeleton,
         physics: &Physics3d,
-        entity: Entity,
+        (entity, origin): (Entity, DVec3),
         root: Mat4,
     ) -> (Vec3, f32) {
-        let filter = QueryFilter3d::solid_ground().excluding(entity);
+        let filter = solid(entity, origin);
         let scale = root.to_scale_rotation_translation().0;
         let rest = LocalPose::rest(skeleton).globals(skeleton, Mat4::IDENTITY);
         let hip = crate::body::standard_bone(skeleton, "bassin")
@@ -1980,7 +2114,7 @@ impl Bed {
             let place = Place::new(
                 skeleton,
                 physics,
-                entity,
+                (entity, origin),
                 Mat4::from_scale_rotation_translation(scale, facing, at),
             );
             let mut cost = turn.abs() / 90.0

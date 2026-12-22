@@ -6,13 +6,13 @@
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use glam::{Quat, Vec3};
+use glam::{DVec3, Quat, Vec3};
 use rapier3d::parry::shape::{HeightField, HeightFieldCellStatus, HeightFieldFlags, TriMeshFlags};
 use rapier3d::prelude as rp;
 
 use crate::PhysicsError;
 use crate::layers::{CollisionLayer, CollisionMask};
-use crate::physics3d::{Physics3d, from_v, pose_of};
+use crate::physics3d::{Physics3d, from_exact, from_q, from_v, pose_at, v};
 
 /// Forme d'un morceau de décor.
 #[derive(Debug, Clone, PartialEq)]
@@ -43,6 +43,11 @@ pub enum StaticShape3d {
         /// Cases percées (entrées de grottes), `(columns − 1) × (rows − 1)`, ou vide.
         holes: Vec<bool>,
     },
+    /// Enveloppe convexe de points (morceau d'un mur cassé).
+    Convex {
+        /// Points (m).
+        points: Vec<Vec3>,
+    },
     /// Triangles quelconques (grottes, relief volumique).
     TriMesh {
         /// Sommets (m).
@@ -57,8 +62,8 @@ pub enum StaticShape3d {
 pub struct StaticCollider3d {
     /// Forme.
     pub shape: StaticShape3d,
-    /// Position (m).
-    pub position: Vec3,
+    /// Position (m), exacte loin du centre du monde.
+    pub position: DVec3,
     /// Orientation.
     pub rotation: Quat,
     /// Couche.
@@ -72,10 +77,10 @@ pub struct StaticCollider3d {
 impl StaticCollider3d {
     /// Décor de `layer` à `position`, frottement 0,8, sans rebond.
     #[must_use]
-    pub fn new(shape: StaticShape3d, position: Vec3, layer: CollisionLayer) -> Self {
+    pub fn new(shape: StaticShape3d, position: impl Into<DVec3>, layer: CollisionLayer) -> Self {
         Self {
             shape,
-            position,
+            position: position.into(),
             rotation: Quat::IDENTITY,
             layer,
             friction: 0.8,
@@ -90,7 +95,7 @@ impl StaticCollider3d {
                 if !(h.is_finite() && h.min_element() > 0.0) {
                     return bad(&format!("demi-tailles {h} (attendu : > 0)"));
                 }
-                rp::ColliderBuilder::cuboid(h.x, h.y, h.z)
+                rp::ColliderBuilder::cuboid(h.x.into(), h.y.into(), h.z.into())
             }
             StaticShape3d::Cylinder {
                 half_height,
@@ -101,7 +106,7 @@ impl StaticCollider3d {
                         "cylindre de demi-hauteur {half_height} et de rayon {radius} (attendu : > 0)"
                     ));
                 }
-                rp::ColliderBuilder::cylinder(*half_height, *radius)
+                rp::ColliderBuilder::cylinder((*half_height).into(), (*radius).into())
             }
             StaticShape3d::Heightfield {
                 heights,
@@ -120,10 +125,10 @@ impl StaticCollider3d {
                 if heights.iter().any(|h| !h.is_finite()) {
                     return bad("hauteur non finie (NaN ou infini)");
                 }
-                let grid = rp::Array2::from_fn(r, c, |i, j| heights[i * c + j]);
+                let grid = rp::Array2::from_fn(r, c, |i, j| heights[i * c + j].into());
                 let mut field = HeightField::with_flags(
                     grid,
-                    rp::Vector::new(size[0], 1.0, size[1]),
+                    rp::Vector::new(size[0].into(), 1.0, size[1].into()),
                     HeightFieldFlags::FIX_INTERNAL_EDGES,
                 );
                 if holes.len() == (c - 1) * (r - 1) {
@@ -137,13 +142,18 @@ impl StaticCollider3d {
                 }
                 rp::ColliderBuilder::new(rp::SharedShape::new(field))
             }
+            StaticShape3d::Convex { points } => {
+                let points: Vec<rp::Vector> = points.iter().copied().map(v).collect();
+                rp::ColliderBuilder::convex_hull(&points)
+                    .ok_or_else(|| format!("décor fixe : {} points sans volume", points.len()))?
+            }
             StaticShape3d::TriMesh {
                 vertices,
                 triangles,
             } => {
                 let points = vertices
                     .iter()
-                    .map(|p| rp::Vector::new(p[0], p[1], p[2]))
+                    .map(|p| rp::Vector::new(p[0].into(), p[1].into(), p[2].into()))
                     .collect();
                 rp::ColliderBuilder::trimesh_with_flags(
                     points,
@@ -156,7 +166,68 @@ impl StaticCollider3d {
     }
 }
 
+/// `user_data` du morceau `part` de `owner` : l'entité dans les 64 bits du bas.
+fn part_data(owner: Entity, part: u64) -> u128 {
+    u128::from(owner.to_bits()) | (u128::from(part) << 64)
+}
+
 impl Physics3d {
+    /// Ajoute un corps qui appartient à `owner` sans être une entité (débris). Retiré avec
+    /// [`Physics3d::remove_part`] : la simulation ne le fait pas toute seule.
+    pub fn insert_part(
+        &mut self,
+        owner: Entity,
+        part: u64,
+        body: rp::RigidBodyBuilder,
+        collider: rp::ColliderBuilder,
+    ) -> rp::RigidBodyHandle {
+        let data = part_data(owner, part);
+        let (handle, _) = self
+            .rapier_mut()
+            .insert(body.user_data(data), collider.user_data(data));
+        self.body_added(handle);
+        self.statics_changed = true;
+        handle
+    }
+
+    /// Retire un corps posé par [`Physics3d::insert_part`].
+    pub fn remove_part(&mut self, handle: rp::RigidBodyHandle) {
+        self.rapier_mut().remove_body(handle);
+        self.statics_changed = true;
+    }
+
+    /// Ajoute un corps mou qui appartient à `owner`. Retiré avec [`Physics3d::remove_soft`].
+    pub fn insert_soft(
+        &mut self,
+        owner: Entity,
+        body: rp::SoftBodyBuilder,
+        surface: rp::ColliderBuilder,
+    ) -> rp::SoftBodyHandle {
+        let data = part_data(owner, 0);
+        let handle = self.rapier_mut().insert_soft_body(
+            body.surface_collider(surface.user_data(data))
+                .user_data(data),
+        );
+        if let Some(root) = self.rapier().soft_bodies.get(handle).map(|b| b.root_body()) {
+            self.body_added(root);
+        }
+        self.statics_changed = true;
+        handle
+    }
+
+    /// Retire un corps posé par [`Physics3d::insert_soft`].
+    pub fn remove_soft(&mut self, handle: rp::SoftBodyHandle) {
+        let _ = self.rapier_mut().remove_soft_body(handle);
+        self.statics_changed = true;
+    }
+
+    /// Entité et numéro de morceau d'un collider (0 pour un objet entier).
+    #[must_use]
+    pub fn part_of_collider(&self, handle: rp::ColliderHandle) -> Option<(Entity, u64)> {
+        let data = self.rapier().colliders.get(handle)?.user_data;
+        Some((Entity::from_bits(data as u64), (data >> 64) as u64))
+    }
+
     /// Pose (ou remplace) le morceau `key` du décor de `owner`. Visible par les requêtes au
     /// prochain pas, ou après [`Physics3d::refresh_queries`].
     ///
@@ -174,11 +245,11 @@ impl Physics3d {
                 entity: owner.to_string(),
                 reason,
             })?
-            .position(pose_of(collider.position, collider.rotation))
-            .friction(collider.friction)
-            .restitution(collider.restitution)
+            .position(pose_at(collider.position, collider.rotation))
+            .friction(collider.friction.into())
+            .restitution(collider.restitution.into())
             .collision_groups(CollisionMask::ALL.groups(collider.layer))
-            .user_data(u128::from(owner.to_bits()));
+            .user_data(part_data(owner, key));
         self.remove_static(owner, key);
         let handle = self.rapier_mut().insert_collider(built, None);
         self.statics_changed = true;
@@ -230,7 +301,7 @@ impl Physics3d {
 
     /// Boîtes du décor fixe : propriétaire, centre, demi-tailles et orientation (murs du son,
     /// phase 129).
-    pub fn static_boxes(&self) -> impl Iterator<Item = (Entity, Vec3, Vec3, Quat)> + '_ {
+    pub fn static_boxes(&self) -> impl Iterator<Item = (Entity, DVec3, Vec3, Quat)> + '_ {
         self.statics.iter().flat_map(move |(owner, parts)| {
             parts.values().filter_map(move |handle| {
                 let collider = self.rapier().colliders.get(*handle)?;
@@ -238,14 +309,9 @@ impl Physics3d {
                 let pose = collider.position();
                 Some((
                     *owner,
-                    from_v(pose.translation),
+                    from_exact(pose.translation),
                     from_v(half),
-                    Quat::from_xyzw(
-                        pose.rotation.x,
-                        pose.rotation.y,
-                        pose.rotation.z,
-                        pose.rotation.w,
-                    ),
+                    from_q(pose.rotation),
                 ))
             })
         })

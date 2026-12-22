@@ -227,7 +227,12 @@ impl EditorState {
         // Après les scripts, comme dans le client (phase 15).
         se_physics::add_physics_systems(&mut engine, se_physics::PhysicsConfig::default());
         se_liquid::install_liquids(&mut engine);
-        se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());
+        se_destruction::register_destruction_components(&mut engine.registry)?;
+        // Phase 119 : la casse et les corps mous entourent le pas de physique.
+        se_destruction::install_physics_with_destruction(
+            &mut engine,
+            se_physics::Physics3dConfig::default(),
+        );
         // Phase 31 : animation avancée (graphes, IK, ragdoll, interactions).
         se_anim::install_anim(&mut engine, assets_root.clone(), true)?;
         engine
@@ -412,12 +417,12 @@ impl EditorState {
     }
 
     /// Crée un objet courant en `at` et le sélectionne (annulable).
-    pub fn create_object(&mut self, kind: ObjectKind, at: glam::Vec3) {
+    pub fn create_object(&mut self, kind: ObjectKind, at: glam::DVec3) {
         use serde_json::json;
-        let round = |v: f32| (f64::from(v) * 100.0).round() / 100.0;
+        let round = |v: f64| (v * 100.0).round() / 100.0;
         let place = json!({ "translation": [round(at.x), round(at.y), round(at.z)] });
         let components = match kind {
-            ObjectKind::Square => return self.create_entity("carré", [at.x, at.y]),
+            ObjectKind::Square => return self.create_entity("carré", [at.x as f32, at.y as f32]),
             ObjectKind::Cube => json!({
                 "Name": "cube",
                 "Transform3d": place,

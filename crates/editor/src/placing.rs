@@ -8,9 +8,9 @@ use std::time::{Duration, Instant, SystemTime};
 
 use bevy_ecs::entity::Entity;
 use client::view3d_texture::ModelBox;
-use glam::{Mat4, Vec2, Vec3};
+use glam::{DVec3, Mat4, Vec2, Vec3};
 use se_command::{Command, EntityId, IdAllocator, assign_ids};
-use se_ecs::{Model3d, SerializedComponents, Transform3d};
+use se_ecs::{Model3d, SerializedComponents, Transform3d, local_origin};
 use se_render::{BUILTIN_MODELS, FURNITURE};
 use serde_json::{Value, json};
 
@@ -64,6 +64,23 @@ impl Snap {
     #[must_use]
     pub fn length(self, v: f32) -> f32 {
         step(v, if self.on { self.grid } else { 0.0 })
+    }
+
+    /// Coordonnée du monde ramenée à la grille, exacte même loin du centre.
+    #[must_use]
+    pub fn coordinate(self, v: f64) -> f64 {
+        if self.on && self.grid > 0.0 {
+            let grid = self.exact_grid();
+            (v / grid).round() * grid
+        } else {
+            v
+        }
+    }
+
+    /// Pas de la grille sans l'erreur d'arrondi du `f32` : elle compterait à 100 km du centre.
+    #[must_use]
+    pub fn exact_grid(self) -> f64 {
+        (f64::from(self.grid) * 1e6).round() / 1e6
     }
 
     /// Angle ramené au pas, en degrés.
@@ -207,7 +224,7 @@ fn read_shape(path: &Path) -> Option<Shape> {
 pub struct Surface {
     /// Objet touché ; `None` : objet pas encore créé, ou sol vide.
     pub id: Option<EntityId>,
-    /// Point du monde.
+    /// Point touché, mesuré depuis [`Around::origin`].
     pub point: Vec3,
     /// Direction vers l'extérieur de la surface.
     pub normal: Vec3,
@@ -216,12 +233,14 @@ pub struct Surface {
 /// Objets 3D parmi lesquels poser.
 #[derive(Clone, Copy, Default)]
 pub struct Around<'a> {
-    /// Modèles de la scène.
+    /// Point du monde d'où les boîtes, les rayons et les surfaces sont mesurés (phase 113).
+    pub origin: DVec3,
+    /// Modèles de la scène, mesurés depuis `origin`.
     pub boxes: &'a [(EntityId, ModelBox)],
     /// Ceux à ignorer (l'objet déplacé).
     pub skip: &'a [EntityId],
-    /// Objets en cours de création, pas encore dans la scène.
-    pub new: &'a [(Mat4, Arc<Shape>)],
+    /// Objets en cours de création, pas encore dans la scène ; leur place est dans le monde.
+    pub new: &'a [(Transform3d, Arc<Shape>)],
 }
 
 /// Ce que devient un asset posé dans la scène.
@@ -405,14 +424,16 @@ impl EditorState {
         }))
     }
 
-    /// Boîtes de tous les modèles de la scène, sans avoir à les dessiner.
-    pub fn scene_boxes(&mut self) -> Vec<(EntityId, ModelBox)> {
+    /// Boîtes de tous les modèles de la scène, mesurées depuis `origin`, sans avoir à les
+    /// dessiner.
+    pub fn scene_boxes(&mut self, origin: DVec3) -> Vec<(EntityId, ModelBox)> {
         let world = &mut self.engine.world;
         let mut query = world.query::<(Entity, &EntityId, &Model3d, Option<&Transform3d>)>();
         let mut boxes = Vec::new();
         for (entity, id, model, place) in query.iter(world) {
             if let Some(shape) = self.shapes.get(&self.assets_root, &model.model) {
-                let transform = place.copied().unwrap_or_default().matrix();
+                let transform = place.copied().unwrap_or_default();
+                let transform = transform.seen_from(origin).matrix();
                 let (min, max) = (shape.min, shape.max);
                 let found = ModelBox {
                     entity,
@@ -463,7 +484,7 @@ impl EditorState {
             }
         }
         for (transform, shape) in around.new {
-            keep(None, *transform, shape);
+            keep(None, transform.seen_from(around.origin).matrix(), shape);
         }
         best.map(|(_, surface)| surface)
     }
@@ -494,8 +515,8 @@ impl EditorState {
             .map(|(id, t)| (id, ray.0 + ray.1 * t))
     }
 
-    /// Hauteur sur laquelle repose un objet dont la base est `place`, en partant de `from` vers
-    /// le bas ; 0 (le sol) si rien n'est dessous.
+    /// Hauteur sur laquelle repose un objet placé en `place` (dans le monde), en partant de `from`
+    /// vers le bas ; 0 (le sol) si rien n'est dessous.
     fn rest_height(
         &mut self,
         around: Around,
@@ -503,7 +524,7 @@ impl EditorState {
         place: &Transform3d,
         from: f32,
     ) -> f32 {
-        let matrix = place.matrix();
+        let matrix = place.seen_from(around.origin).matrix();
         let middle = (shape.min + shape.max) * 0.5;
         let reach = (shape.max - shape.min) * 0.4;
         let mut height: Option<f32> = None;
@@ -524,7 +545,8 @@ impl EditorState {
     }
 
     /// Pose un objet sur `surface` : debout sur un sol ou un meuble, contre un mur (accroché si
-    /// l'objet s'accroche), sous un plafond. `keep` donne sa rotation et son échelle.
+    /// l'objet s'accroche), sous un plafond. `keep` donne sa rotation et son échelle. La place
+    /// rendue est dans le monde.
     pub fn set_down(
         &mut self,
         around: Around,
@@ -535,37 +557,45 @@ impl EditorState {
     ) -> Transform3d {
         let (point, normal) = (surface.point, surface.normal);
         let mut t = *keep;
+        // L'aimant s'aligne sur la grille du monde, pas sur celle de la vue.
+        let at = around.origin + point.as_dvec3();
+        let flat = DVec3::new(snap.coordinate(at.x), at.y, snap.coordinate(at.z));
         if normal.y > 0.5 {
-            t.translation = Vec3::new(snap.length(point.x), point.y, snap.length(point.z));
+            t.set_position(flat);
             // Une arête arrondie sous la souris : la surface à côté est un peu plus haute.
             let above = self.rest_height(around, shape, &t, point.y + 0.03);
-            t.translation.y = point.y.max(above) - shape.min.y * t.scale.y;
+            let base = point.y.max(above) - shape.min.y * t.scale.y;
+            t.set_position(flat.with_y(f64::from(base)));
             return tidy(t);
         }
         if normal.y < -0.5 {
-            t.translation = Vec3::new(snap.length(point.x), point.y, snap.length(point.z));
-            t.translation.y -= shape.max.y * t.scale.y;
+            let base = point.y - shape.max.y * t.scale.y;
+            t.set_position(flat.with_y(f64::from(base)));
             return tidy(t);
         }
         // Un mur : l'objet lui tourne le dos et glisse le long.
-        let out = Vec3::new(normal.x, 0.0, normal.z).normalize_or(Vec3::Z);
-        let along = Vec3::Y.cross(out);
-        t.rotation = Vec3::new(0.0, out.x.atan2(out.z).to_degrees(), 0.0);
-        let wall = out * point.dot(out);
-        t.translation = wall + along * snap.length(point.dot(along));
-        t.translation += out * (-shape.min.z * t.scale.z);
-        t.translation.y = if shape.hangs() {
+        let normal = normal.as_dvec3();
+        let out = DVec3::new(normal.x, 0.0, normal.z).normalize_or(DVec3::Z);
+        let along = DVec3::Y.cross(out);
+        t.rotation = Vec3::new(0.0, out.x.atan2(out.z).to_degrees() as f32, 0.0);
+        let back = f64::from(-shape.min.z * t.scale.z);
+        let slid = snap.coordinate(at.dot(along));
+        let place = out * (at.dot(out) + back) + along * slid;
+        t.set_position(place);
+        let base = if shape.hangs() {
             snap.length(point.y)
         } else {
             self.rest_height(around, shape, &t, point.y) - shape.min.y * t.scale.y
         };
+        t.set_position(place.with_y(f64::from(base)));
         tidy(t)
     }
 
     /// Fait descendre les objets `ids` jusqu'à ce qui se trouve dessous (touche Fin). Une seule
     /// annulation ; renvoie combien ont bougé.
     pub fn drop_down(&mut self, ids: &[EntityId]) -> usize {
-        let boxes = self.scene_boxes();
+        let mut origin = DVec3::ZERO;
+        let mut boxes = self.scene_boxes(origin);
         let mut commands = Vec::new();
         for id in self.roots_of(ids) {
             let Some(entity) = self.entity(id) else {
@@ -575,6 +605,12 @@ impl EditorState {
             let Some(mut place) = world.get::<Transform3d>(entity).copied() else {
                 continue;
             };
+            let near = local_origin(place.position());
+            if near != origin {
+                origin = near;
+                boxes = self.scene_boxes(origin);
+            }
+            let world = &self.engine.world;
             let mut family = vec![id];
             for child in se_ecs::descendants_of(world, entity) {
                 family.extend(world.get::<EntityId>(child));
@@ -593,6 +629,7 @@ impl EditorState {
             }
             let shape = self.shape_of(id);
             let around = Around {
+                origin,
                 boxes: &boxes,
                 skip: &family,
                 new: &[],
@@ -601,7 +638,7 @@ impl EditorState {
             let from = low + ((high - low) * 0.5).clamp(0.05, 0.5);
             let rest = self.rest_height(around, &shape, &place, from);
             if (rest - low).abs() > 1e-4 {
-                place.translation.y += rest - low;
+                place.translate(Vec3::Y * (rest - low));
                 if let Ok(value) = serde_json::to_value(tidy(place)) {
                     commands.push(Command::SetComponent {
                         id,
@@ -740,11 +777,10 @@ impl EditorState {
         });
         if let Some(height) = bulb(asset) {
             // Une lampe éclaire.
-            let light = place.matrix().transform_point3(Vec3::Y * height);
-            let place = tidy(Transform3d {
-                translation: light,
-                ..Transform3d::IDENTITY
-            });
+            let origin = local_origin(place.position());
+            let light = place.seen_from(origin).matrix();
+            let light = light.transform_point3(Vec3::Y * height).as_dvec3();
+            let place = tidy(Transform3d::at(origin + light));
             let mut components = SerializedComponents::new();
             components.insert("Name".to_owned(), json!(names.free("ampoule")));
             components.insert("Transform3d".to_owned(), json!(place));
@@ -809,6 +845,31 @@ impl EditorState {
         self.execute(command).is_some()
     }
 
+    /// Point près duquel mesurer un objet posé par une IA ([`Self::asked_place`]) : celui de
+    /// l'objet qui le porte, sinon l'endroit demandé.
+    pub(crate) fn asked_origin(
+        &mut self,
+        args: &serde_json::Map<String, Value>,
+        new: &[(Transform3d, Arc<Shape>)],
+    ) -> DVec3 {
+        let target = ["against", "on"].iter().find_map(|key| args.get(*key));
+        if let Some(target) = target.filter(|v| !v.is_null()) {
+            let place = match (target.as_u64(), rank_of(target)) {
+                (Some(id), _) => {
+                    let entity = self.entity(EntityId(id));
+                    entity.and_then(|e| self.engine.world.get::<Transform3d>(e).copied())
+                }
+                (_, Some(rank)) => new.get(rank).map(|(place, _)| *place),
+                _ => None,
+            };
+            return local_origin(place.unwrap_or_default().position());
+        }
+        match numbers(args, "at").ok().flatten().as_deref() {
+            Some([x, z] | [x, _, z]) => local_origin(DVec3::new(*x, 0.0, *z)),
+            _ => DVec3::ZERO,
+        }
+    }
+
     /// Place d'un objet posé par une IA, décrite par `at`, `on`, `against`, `rest`, `rotation`
     /// et `scale` (voir l'outil `place_assets`).
     pub(crate) fn asked_place(
@@ -821,14 +882,14 @@ impl EditorState {
         let mut keep = Transform3d::IDENTITY;
         match numbers(args, "rotation")?.as_deref() {
             None => {}
-            Some([yaw]) => keep.rotation.y = *yaw,
-            Some([x, y, z]) => keep.rotation = Vec3::new(*x, *y, *z),
+            Some([yaw]) => keep.rotation.y = *yaw as f32,
+            Some([x, y, z]) => keep.rotation = DVec3::new(*x, *y, *z).as_vec3(),
             Some(_) => return Err("« rotation » : un angle en degrés, ou [x, y, z]".to_owned()),
         }
         match numbers(args, "scale")?.as_deref() {
             None => {}
-            Some([s]) => keep.scale = Vec3::splat(*s),
-            Some([x, y, z]) => keep.scale = Vec3::new(*x, *y, *z),
+            Some([s]) => keep.scale = Vec3::splat(*s as f32),
+            Some([x, y, z]) => keep.scale = DVec3::new(*x, *y, *z).as_vec3(),
             Some(_) => return Err("« scale » : un nombre, ou [x, y, z]".to_owned()),
         }
         let exact = Snap {
@@ -839,9 +900,9 @@ impl EditorState {
             let center = found
                 .transform
                 .transform_point3((found.min + found.max) * 0.5);
-            let (x, y, z) = match at.as_deref() {
-                Some([x, z]) => (*x, center.y.max(HAND_HEIGHT), *z),
-                Some([x, y, z]) => (*x, *y, *z),
+            let from = match at.as_deref() {
+                Some([x, z]) => DVec3::new(*x, f64::from(center.y.max(HAND_HEIGHT)), *z),
+                Some([x, y, z]) => DVec3::new(*x, *y, *z),
                 _ => {
                     return Err(
                         "« against » demande `at` : [x, z] ou [x, y, z], du côté voulu du mur"
@@ -850,20 +911,17 @@ impl EditorState {
                 }
             };
             // Vers la face du mur la plus proche du point donné.
-            let local = found
-                .transform
-                .inverse()
-                .transform_point3(Vec3::new(x, y, z));
+            let from = (from - around.origin).as_vec3();
+            let local = found.transform.inverse().transform_point3(from);
             let nearest = local.clamp(found.min, found.max);
             let target = found.transform.transform_point3(nearest);
-            let from = Vec3::new(x, y, z);
             let direction = (target - from).with_y(0.0).normalize_or_zero();
             if direction == Vec3::ZERO {
                 return Err("« at » est dans le mur : donner un point devant".to_owned());
             }
             let surface = Surface {
                 id: None,
-                point: target.with_y(y),
+                point: target.with_y(from.y),
                 normal: -direction,
             };
             return Ok(self.set_down(around, shape, surface, &keep, exact));
@@ -872,7 +930,8 @@ impl EditorState {
             let corners =
                 corners(found.min, found.max).map(|c| found.transform.transform_point3(c));
             let center = (corners[0] + corners[7]) * 0.5;
-            let top = corners.iter().fold(f32::MIN, |y, c| y.max(c.y)) + 0.01;
+            let top = f64::from(corners.iter().fold(f32::MIN, |y, c| y.max(c.y)) + 0.01);
+            let center = around.origin + center.as_dvec3();
             match at.as_deref() {
                 None => (center.x, center.z, top),
                 Some([x, z]) => (center.x + x, center.z + z, top),
@@ -881,16 +940,17 @@ impl EditorState {
             }
         } else {
             match at.as_deref() {
-                Some([x, z]) => (*x, *z, HAND_HEIGHT),
+                Some([x, z]) => (*x, *z, f64::from(HAND_HEIGHT)),
                 Some([x, y, z]) => (*x, *z, *y),
                 _ => return Err(BAD_AT.to_owned()),
             }
         };
-        keep.translation = Vec3::new(x, from, z);
+        keep.set_position(DVec3::new(x, from, z));
         if args.get("rest").and_then(Value::as_bool) != Some(false) {
             // Une base donnée au ras d'un sol n'est pas dessous.
-            let base = self.rest_height(around, shape, &keep, from + 0.02);
-            keep.translation.y = base - shape.min.y * keep.scale.y;
+            let base = self.rest_height(around, shape, &keep, from as f32 + 0.02);
+            let base = base - shape.min.y * keep.scale.y;
+            keep.set_position(DVec3::new(x, f64::from(base), z));
         }
         Ok(tidy(keep))
     }
@@ -899,17 +959,22 @@ impl EditorState {
 const BAD_AT: &str = "« at » attend [x, z] (posé sur ce qui est là) ou [x, y, z], en mètres";
 
 /// Nombre ou liste de nombres d'un argument.
-fn numbers(args: &serde_json::Map<String, Value>, key: &str) -> Result<Option<Vec<f32>>, String> {
+fn numbers(args: &serde_json::Map<String, Value>, key: &str) -> Result<Option<Vec<f64>>, String> {
     let Some(value) = args.get(key).filter(|v| !v.is_null()) else {
         return Ok(None);
     };
     let one = std::slice::from_ref(value);
     let list = value.as_array().map_or(one, Vec::as_slice);
     list.iter()
-        .map(|v| v.as_f64().map(|v| v as f32).filter(|v| v.is_finite()))
-        .collect::<Option<Vec<f32>>>()
+        .map(|v| v.as_f64().filter(|v| (*v as f32).is_finite()))
+        .collect::<Option<Vec<f64>>>()
         .map(Some)
         .ok_or_else(|| format!("« {key} » attend des nombres"))
+}
+
+/// Rang de « #0 », « #1 »… : un objet précédent du même appel.
+fn rank_of(value: &Value) -> Option<usize> {
+    value.as_str()?.strip_prefix('#')?.parse().ok()
 }
 
 /// Boîte de l'objet désigné par son ID, ou par son rang dans l'appel en cours (« #0 »).
@@ -931,13 +996,10 @@ fn named_box(
             max: b.max,
         }));
     }
-    let rank = value
-        .as_str()
-        .and_then(|s| s.strip_prefix('#')?.parse::<usize>().ok());
-    let found = rank.and_then(|rank| around.new.get(rank));
+    let found = rank_of(value).and_then(|rank| around.new.get(rank));
     match found {
         Some((transform, shape)) => Ok(Some(Solid {
-            transform: *transform,
+            transform: transform.seen_from(around.origin).matrix(),
             min: shape.min,
             max: shape.max,
         })),
@@ -980,7 +1042,8 @@ pub fn corners(min: Vec3, max: Vec3) -> [Vec3; 8] {
 #[must_use]
 pub fn tidy(mut t: Transform3d) -> Transform3d {
     let round = |v: Vec3| (v * 1e4).round() / 1e4 + Vec3::ZERO;
-    t.translation = round(t.translation);
+    let position = (t.position() * 1e4).round() / 1e4;
+    t.set_position(position + DVec3::ZERO);
     t.rotation = round(t.rotation);
     t.scale = round(t.scale);
     t
