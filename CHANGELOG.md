@@ -138,6 +138,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Corrigé
 
+- **Tutoriel et exemples rangés au bon endroit.** Avec un dossier de projets incomplet, comme « Jeux », ils étaient créés là où l'éditeur avait été lancé, sans le dire. L'éditeur demande maintenant un chemin complet.
 - **Corps mous.** Une balle de mousse lancée au sol roule puis s'arrête, au lieu de se balancer plus d'une minute, et un corps mou posé coûte près de trois fois moins de calcul.
 - **Un jeu 3D s'ouvre plus vite.** Le moteur prépare d'abord les effets que montre la première image ; les autres se préparent pendant que le jeu tourne. En attendant, la fenêtre montre une barre et répond, sur ordinateur aussi. La console dit en combien de temps vient la première image.
 - **Ombres au pied des objets, même en qualité basse.** À 18 m, l'ombre d'un personnage commençait jusqu'à 30 cm plus loin que ses pieds ; elle part maintenant du pied. La lumière ne passe plus en rayures sous une voiture garée.
