@@ -47,6 +47,11 @@ impl Default for BuildJobs {
     }
 }
 
+/// Phase 146 : exécutable du jeu déjà compilé, à la place de la compilation du runtime
+/// (ressource du monde, facultative).
+#[derive(Resource, Debug, Clone)]
+pub struct BuildRuntime(pub PathBuf);
+
 impl BuildJobs {
     fn get(&self) -> JobState {
         self.0
@@ -102,6 +107,7 @@ pub(crate) fn start(world: &mut World, assets_root: &Path, args: &Map<String, Va
     let root = assets_root.parent().unwrap_or(Path::new(".")).to_path_buf();
     let projects = list_projects(&root);
     let web = args.get("platform").and_then(Value::as_str) == Some("web");
+    let mobile = args.get("platform").and_then(Value::as_str) == Some("mobile");
     let rel = match args.get("project").and_then(Value::as_str) {
         Some(p) => Some(p.to_owned()),
         None => match projects.as_slice() {
@@ -143,6 +149,7 @@ pub(crate) fn start(world: &mut World, assets_root: &Path, args: &Map<String, Va
         Some(o) => o.to_owned(),
         None if web => "dist/web".to_owned(),
         None => match &loaded {
+            Some((_, project)) if mobile => format!("dist/{}-mobile", project.executable_name()),
             Some((_, project)) => format!("dist/{}", project.executable_name()),
             None => "dist/jeu".to_owned(),
         },
@@ -159,10 +166,10 @@ pub(crate) fn start(world: &mut World, assets_root: &Path, args: &Map<String, Va
     // « web » : version navigateur (phase 38) ; « pc » : la machine actuelle ; sinon une
     // plateforme de distribution (phase 61).
     let platform = match args.get("platform").and_then(Value::as_str) {
-        Some("web" | "pc") | None => None,
+        Some("web" | "pc" | "mobile") | None => None,
         Some(name) => Some(
             se_build::DistPlatform::from_name(name)
-                .map_err(|e| format!("{e} ; ou web (version navigateur)"))?,
+                .map_err(|e| format!("{e} ; ou web (version navigateur), mobile (assets seuls)"))?,
         ),
     };
     let optimize = args
@@ -214,18 +221,45 @@ pub(crate) fn start(world: &mut World, assets_root: &Path, args: &Map<String, Va
             jobs.set(JobState::Idle);
             return Err("aucun projet à construire".to_owned());
         };
-        let options = BuildOptions {
-            project: project_path,
-            out,
-            steam,
-            target: None,
-            platform,
-            runtime: None,
-            workspace: se_build::default_workspace(),
-            optimize,
-        };
-        Box::new(move || {
-            build(&options)
+        if mobile {
+            let options = se_build::MobileBuildOptions {
+                project: project_path,
+                out,
+                workspace: se_build::default_workspace(),
+                textures: args
+                    .get("mobile_textures")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+            };
+            Box::new(move || {
+                se_build::build_mobile(&options)
+                    .map(|r| {
+                        json!({
+                            "platform": "mobile",
+                            "out": r.out.display().to_string(),
+                            "pak": r.pak_path.display().to_string(),
+                            "pak_files": r.pak.files.len(),
+                            "pak_bytes": r.pak.pak_bytes,
+                            "pak_hash": r.pak.hash,
+                            "textures": r.pipeline.textures,
+                            "summary": r.summary(),
+                        })
+                    })
+                    .map_err(|e| e.to_string())
+            })
+        } else {
+            let options = BuildOptions {
+                project: project_path,
+                out,
+                steam,
+                target: None,
+                platform,
+                runtime: world.get_resource::<BuildRuntime>().map(|r| r.0.clone()),
+                workspace: se_build::default_workspace(),
+                optimize,
+            };
+            Box::new(move || {
+                build(&options)
                 .map(|r| {
                     json!({
                         "game_dir": r.game_dir.display().to_string(),
@@ -236,11 +270,13 @@ pub(crate) fn start(world: &mut World, assets_root: &Path, args: &Map<String, Va
                         "pak_bytes": r.pak.pak_bytes,
                         "pak_hash": r.pak.hash,
                         "steam_files": r.steam_files.iter().map(|f| f.display().to_string()).collect::<Vec<_>>(),
+                        "textures": r.pipeline.as_ref().map(|p| &p.textures),
                         "summary": r.summary(),
                     })
                 })
                 .map_err(|e| e.to_string())
-        })
+            })
+        }
     };
     let thread_jobs = jobs.clone();
     let thread_name = name.clone();
@@ -259,6 +295,12 @@ pub(crate) fn start(world: &mut World, assets_root: &Path, args: &Map<String, Va
     if let Err(e) = spawned {
         jobs.set(JobState::Idle);
         return Err(format!("fil de build impossible à créer : {e}"));
+    }
+    if mobile {
+        let summary = format!(
+            "paquet mobile de « {name} » lancé vers « {out_rel} » ; suivre avec build_status"
+        );
+        return Ok((vec![ToolContent::Text(summary.clone())], summary));
     }
     let summary = format!(
         "build {}de « {name} » lancé vers « {out_rel} »{} ; compilation release de quelques \

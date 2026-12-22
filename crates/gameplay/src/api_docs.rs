@@ -982,6 +982,62 @@ survival.attack({ entity = self, target = lapin })"#,
 survival.revive({ entity = self })"#,
     ),
     (
+        "crowd_queue",
+        "{queue: EntityId}",
+        r#"local file = crowd.queue({ x = 4, z = 2, serve_s = 3, name = "guichet" }).queue
+crowd.join({ queue = file, entities = { self } })"#,
+    ),
+    (
+        "crowd_join",
+        "{queue: EntityId, joined: number}",
+        r#"local file = crowd.queue({ x = 4, z = 2 }).queue
+crowd.join({ queue = file, entities = { self } })"#,
+    ),
+    (
+        "crowd_serve",
+        "{served: EntityId?, total: number}",
+        r#"local file = crowd.queue({ x = 4, z = 2, serve_s = 0 }).queue
+local suivant = crowd.serve({ queue = file })
+if suivant.served then log.info("servi", suivant.served) end"#,
+    ),
+    (
+        "crowd_line",
+        "{waiting: {EntityId}, coming: {EntityId}, served: number}",
+        r#"local file = crowd.queue({ x = 4, z = 2 }).queue
+log.info("personnes en attente", #crowd.line({ queue = file }).waiting)"#,
+    ),
+    (
+        "crowd_group",
+        "{leader: EntityId, members: number}",
+        r#"local ami = entity.create({ Transform3d = { translation = { 1, 0, 0 } } })
+crowd.group({ entities = { self, ami }, abreast = 2 })"#,
+    ),
+    (
+        "crowd_take_cover",
+        "{entities: number}",
+        r#"local ennemi = entity.create({ Transform3d = { translation = { 12, 0, 0 } } })
+crowd.take_cover({ entities = { self }, from = { ennemi } })"#,
+    ),
+    (
+        "crowd_find_cover",
+        "{found: boolean, position: Vec3?, peek: Vec3?, low: boolean?}",
+        r#"local ennemi = entity.create({ Transform3d = { translation = { 12, 0, 0 } } })
+nav.build(20)
+local abri = crowd.find_cover({ entity = self, from = { ennemi } })
+if abri.found then nav.go_to(self, abri.position) end"#,
+    ),
+    (
+        "crowd_leave",
+        "{left: number}",
+        r#"crowd.group({ entities = { self } })
+crowd.leave({ entities = { self } })"#,
+    ),
+    (
+        "crowd_style",
+        "{avoidance: boolean, horizon: number, body_radius: number, keep_side: number}",
+        r#"crowd.style({ keep_side = -1 }) -- on se croise par la gauche"#,
+    ),
+    (
         "lives_town",
         "{town: EntityId, residents: number, places: {[string]: number}, first_place: EntityId, first_resident: EntityId, side: number}",
         r#"local ville = lives.town({ residents = 12, seed = 7, name = "Valbrume" })

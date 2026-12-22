@@ -8,6 +8,7 @@ use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
 use crate::PhysicsError;
+pub use crate::shape2d::ColliderShape;
 
 /// Comportement d'un corps rigide.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -51,7 +52,7 @@ pub struct RigidBody {
     /// Empêche toute rotation (personnages).
     #[serde(default)]
     pub lock_rotation: bool,
-    /// Détection continue des collisions (objets rapides).
+    /// Toujours surveiller le trajet complet (automatique pour un objet rapide, phase 116).
     #[serde(default)]
     pub ccd: bool,
 }
@@ -111,31 +112,11 @@ impl RigidBody {
     }
 }
 
-/// Forme d'un collider, en mètres, avant l'échelle du `Transform`.
-///
-/// JSON : `{"box": {"half_extents": [0.5, 0.5]}}` ou `{"circle": {"radius": 0.5}}`.
-/// (Enum « externe » : la représentation `"type"` interne est incompatible avec les
-/// nombres exacts de `serde_json` utilisés par les scènes.)
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase", deny_unknown_fields)]
-pub enum ColliderShape {
-    /// Rectangle centré, de demi-taille `half_extents`.
-    Box {
-        /// Demi-largeur et demi-hauteur.
-        half_extents: Vec2,
-    },
-    /// Disque centré.
-    Circle {
-        /// Rayon.
-        radius: f32,
-    },
-}
-
 /// Forme de collision d'une entité.
 ///
 /// Avec un [`RigidBody`] : collider attaché au corps. Sans : obstacle immobile
 /// placé au `Transform` de l'entité.
-#[derive(Component, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Collider {
     /// Forme (`{"box": {"half_extents": [0.5, 0.5]}}` ou `{"circle": {"radius": 0.5}}`).
@@ -163,7 +144,9 @@ impl Collider {
         1.0
     }
 
-    fn with_shape(shape: ColliderShape) -> Self {
+    /// Collider d'une forme, matériau par défaut.
+    #[must_use]
+    pub fn new(shape: ColliderShape) -> Self {
         Self {
             shape,
             friction: Self::default_friction(),
@@ -176,7 +159,7 @@ impl Collider {
     /// Rectangle de demi-taille `(hx, hy)` mètres.
     #[must_use]
     pub fn cuboid(hx: f32, hy: f32) -> Self {
-        Self::with_shape(ColliderShape::Box {
+        Self::new(ColliderShape::Box {
             half_extents: Vec2::new(hx, hy),
         })
     }
@@ -184,7 +167,7 @@ impl Collider {
     /// Disque de rayon `radius` mètres.
     #[must_use]
     pub fn circle(radius: f32) -> Self {
-        Self::with_shape(ColliderShape::Circle { radius })
+        Self::new(ColliderShape::Circle { radius })
     }
 
     /// Vérifie que les dimensions sont finies et positives.
@@ -197,20 +180,8 @@ impl Collider {
                 detail: format!("{what} = {value}"),
             })
         };
-        match self.shape {
-            ColliderShape::Box { half_extents } => {
-                if !(half_extents.is_finite() && half_extents.x > 0.0 && half_extents.y > 0.0) {
-                    return bad(
-                        "half_extents",
-                        format!("[{}, {}] (attendu : > 0)", half_extents.x, half_extents.y),
-                    );
-                }
-            }
-            ColliderShape::Circle { radius } => {
-                if !(radius.is_finite() && radius > 0.0) {
-                    return bad("radius", format!("{radius} (attendu : > 0)"));
-                }
-            }
+        if let Err(detail) = self.shape.validate() {
+            return Err(PhysicsError::InvalidCollider { detail });
         }
         for (name, value) in [
             ("friction", self.friction),

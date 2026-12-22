@@ -136,7 +136,7 @@ impl Replicator<'_> {
         entering.sort_unstable();
         entering.dedup();
         let optimized = self.optimized;
-        let mut available = if optimized {
+        let per_tick = if optimized {
             // Phase 100 : contrôle de congestion d'après les pertes mesurées par renet2.
             let factor = match viewer.kind {
                 ViewerKind::Remote { .. } => viewer
@@ -144,10 +144,15 @@ impl Replicator<'_> {
                     .observe(job.loss, ring_ticks(self.tick_rate)),
                 ViewerKind::Bot { .. } => 1.0,
             };
-            viewer.budget.refill_scaled(self.tick_rate, factor)
+            viewer.budget.refill_scaled(self.tick_rate, factor);
+            f64::from(viewer.budget.bytes_per_sec) * f64::from(factor) / self.tick_rate
         } else {
-            usize::MAX
+            f64::MAX
         };
+        let control_len = control.as_ref().map_or(0, |c| {
+            c.data.len().min(crate::protocol::CONTROL_STATE_MAX) + 6
+        });
+        let fixed = PACKET_OVERHEAD + DELTA_HEADER_BYTES + control_len;
         if optimized {
             // Phase 35 : les apparitions attendent leur tour (les plus proches d'abord) au
             // lieu d'arriver toutes d'un coup ; seul le joueur local apparaît tout de suite.
@@ -158,7 +163,20 @@ impl Replicator<'_> {
                     viewer.pending.push(net_id);
                 }
             }
-            entering = self.pick_spawns(viewer_id, viewer, my_position, cell, available);
+            // Beaucoup d'apparitions en retard (arrivée dans une foule) : elles passent avant
+            // les mises à jour d'entités que le client ne connaît pas encore.
+            let share = if viewer.pending.len() > 100 {
+                0.75
+            } else {
+                0.25
+            };
+            viewer.spawns.refill(
+                &mut viewer.budget,
+                per_tick - fixed as f64,
+                share,
+                !viewer.pending.is_empty(),
+            );
+            entering = self.pick_spawns(viewer_id, viewer, my_position, cell);
         }
         // Phase 110 : une voiture apparaît avec ses roues et ses phares, dans le même lot.
         let entering = self.links.with_family(entering, |id| {
@@ -168,11 +186,15 @@ impl Replicator<'_> {
         if !self.links.parent.is_empty() {
             viewer.pending.retain(|id| !entering.contains(id));
         }
+        let (mut spawned, mut spawned_raw) = (0usize, 0usize);
         for net_id in entering {
             let Some(t) = self.tracked.get(&net_id) else {
                 continue;
             };
-            reliable.push(self.spawn_message(net_id, t.entity));
+            let message = self.spawn_message(net_id, t.entity);
+            spawned += 1;
+            spawned_raw += message.len();
+            reliable.push(message);
             // L'apparition porte l'état actuel : les mises à jour retenues sont caduques.
             viewer.held.remove(&net_id);
             viewer.known.insert(
@@ -256,10 +278,6 @@ impl Replicator<'_> {
             let (batch, raw) = codec.pack_reliable(&reliable);
             raw_bytes += raw;
             wire_bytes += batch.len();
-            if raw >= crate::compress::COMPRESS_THRESHOLD {
-                let ratio = raw as f32 / batch.len().max(1) as f32;
-                viewer.reliable_ratio = 0.8 * viewer.reliable_ratio + 0.2 * ratio;
-            }
             reliable_out.push(batch);
         } else {
             let n: usize = reliable.iter().map(Vec::len).sum();
@@ -268,18 +286,18 @@ impl Replicator<'_> {
             reliable_out = reliable;
         }
         detail.reliable_bytes = wire_bytes as u32;
+        // Part du lot due aux apparitions : payée par leur compte.
+        let spawned_bytes = wire_bytes * spawned_raw / raw_bytes.max(1);
+        if optimized {
+            viewer.spawns.spend(spawned, spawned_bytes);
+        }
 
         let (snapshot, snapshot_raw, entity_count, entity_bytes) = if optimized {
-            let control_len = control.as_ref().map_or(0, |c| {
-                c.data.len().min(crate::protocol::CONTROL_STATE_MAX) + 6
-            });
-            available = available
-                .saturating_sub(wire_bytes + PACKET_OVERHEAD + DELTA_HEADER_BYTES + control_len)
-                .max(
-                    viewer
-                        .budget
-                        .moving_share(self.tick_rate, viewer.congestion.factor()),
-                );
+            let available = viewer
+                .budget
+                .available()
+                .saturating_sub(wire_bytes - spawned_bytes + fixed)
+                .max(viewer.budget.moves_floor(self.tick_rate));
             self.delta_snapshot(
                 viewer_id,
                 viewer,
@@ -297,7 +315,7 @@ impl Replicator<'_> {
         wire_bytes += snapshot.len() + PACKET_OVERHEAD;
         detail.snapshot_bytes = (snapshot.len() + PACKET_OVERHEAD) as u32;
         if optimized {
-            viewer.budget.spend(wire_bytes);
+            viewer.budget.spend(wire_bytes - spawned_bytes);
         }
         viewer
             .stats
@@ -335,10 +353,8 @@ impl Replicator<'_> {
         viewer: &mut Viewer,
         my_position: Vec2,
         cell: Cell,
-        available: usize,
     ) -> Vec<u32> {
-        let own = viewer.pending.contains(&viewer_id);
-        if viewer.pending.is_empty() || !(own || viewer.budget.allows_spawns()) {
+        if viewer.pending.is_empty() {
             return Vec::new();
         }
         let tracked = self.tracked;
@@ -363,32 +379,15 @@ impl Replicator<'_> {
             })
             .collect();
         let order = |a: &(f32, u32), b: &(f32, u32)| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1));
-        const MAX_SPAWNS_PER_TICK: usize = 64;
-        if by_distance.len() > MAX_SPAWNS_PER_TICK {
-            by_distance.select_nth_unstable_by(MAX_SPAWNS_PER_TICK, order);
-            by_distance.truncate(MAX_SPAWNS_PER_TICK);
+        // Le joueur lui-même n'attend jamais.
+        let myself = usize::from(by_distance.iter().any(|(_, id)| *id == viewer_id));
+        let count = viewer.spawns.allowed().max(myself);
+        if by_distance.len() > count {
+            by_distance.select_nth_unstable_by(count, order);
+            by_distance.truncate(count);
         }
         by_distance.sort_by(order);
-        // Les apparitions peuvent prendre la moitié du budget du tick ; leur taille JSON est
-        // divisée par le taux de compression observé pour ce client.
-        // Beaucoup d'apparitions en retard (arrivée dans une foule) : elles passent avant
-        // les mises à jour d'entités que le client ne connaît pas encore (3/4 du budget).
-        let share = if viewer.pending.len() > 100 {
-            0.75
-        } else {
-            0.5
-        };
-        let allowance = available as f32 * share * viewer.reliable_ratio.max(1.0);
-        let mut used = 0.0f32;
-        let mut chosen = Vec::new();
-        for (_, id) in by_distance {
-            let estimate = SPAWN_JSON_ESTIMATE as f32;
-            if !chosen.is_empty() && used + estimate > allowance && id != viewer_id {
-                break;
-            }
-            used += estimate;
-            chosen.push(id);
-        }
+        let chosen: Vec<u32> = by_distance.into_iter().map(|(_, id)| id).collect();
         viewer.pending.retain(|id| !chosen.contains(id));
         chosen
     }

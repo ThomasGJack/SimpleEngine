@@ -20,12 +20,23 @@ $depot = Split-Path -Parent $PSScriptRoot
 Set-Location $depot
 
 if (-not $SansCompiler) {
-    cargo build --profile dist -p client --no-default-features
+    # « sebuild --cargo » : cargo, sans les chemins personnels de cette machine dans l'exe.
+    cargo run --release -p se_build --bin sebuild -- --cargo build --profile dist -p client --no-default-features
     if ($LASTEXITCODE -ne 0) { throw "compilation du client impossible" }
 }
 $cible = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { "target" }
 $exe = Join-Path $cible "dist\client.exe"
 if (-not (Test-Path $exe)) { throw "« $exe » introuvable : relancer sans -SansCompiler" }
+cargo run --release -p se_build --bin sebuild -- --check $exe
+if ($LASTEXITCODE -ne 0) { throw "« $exe » contient des chemins personnels : ne pas le publier" }
+
+# Un exécutable distribué ne dit rien de la machine qui l'a compilé.
+$contenu = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes((Resolve-Path $exe)))
+foreach ($prive in "\$env:USERNAME\", "/$env:USERNAME/", "$depot") {
+    if ($contenu.IndexOf($prive, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+        throw "l'exécutable contient un chemin de cette machine : recompiler sans -SansCompiler"
+    }
+}
 
 $jeu = Join-Path $Sortie "VilleRP"
 if (Test-Path $jeu) { Remove-Item -Recurse -Force $jeu }

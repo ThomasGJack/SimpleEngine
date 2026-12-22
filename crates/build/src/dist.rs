@@ -24,9 +24,10 @@ use std::process::Command;
 use crate::BuildError;
 use crate::pak::{PakCompression, PakReport, write_pak, write_pak_with};
 use crate::platforms::{DistPlatform, finish_platform};
+use crate::private_paths::PrivatePaths;
 use crate::project::{ProjectFile, SteamSettings};
 use crate::resources::{RESOURCES_DIR, TALK_DIR, stage_resources};
-use se_assetpipe::{PipelineReport, TextureMode};
+use se_assetpipe::{PipelineReport, TextureMode, TextureTarget};
 
 /// Nom de l'archive dans le dossier du jeu (cherchée par le runtime à côté de l'exécutable).
 pub const DIST_PAK_NAME: &str = "data.sepak";
@@ -173,7 +174,9 @@ impl BuildReport {
 /// cours en vient, sinon le workspace Cargo où `sebuild` et l'éditeur compilent le runtime.
 #[must_use]
 pub fn default_workspace() -> PathBuf {
-    installed_root().unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."))
+    installed_root()
+        .or_else(se_starter::engine_root)
+        .unwrap_or_else(|| PathBuf::from("."))
 }
 
 /// Phase 108 : dossier de version de l'installeur (`bin/editor` → son parent), `None` depuis
@@ -194,24 +197,68 @@ pub fn bundled_runtime(root: &Path) -> Option<PathBuf> {
     Some(root.join("bin/runtime").join(name)).filter(|p| p.is_file())
 }
 
-/// Construit le dossier de distribution.
-///
-/// # Errors
-/// Projet invalide, compilation échouée, dossier de sortie non vide et inconnu, écriture
-/// impossible.
-pub fn build(options: &BuildOptions) -> Result<BuildReport, BuildError> {
-    let mut project = ProjectFile::load(&options.project)?;
-    let project_dir = options
-        .project
+fn project_dir(project: &Path) -> PathBuf {
+    project
         .parent()
-        .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
-    let assets_dir = project.assets_dir(&project_dir);
+        .map_or_else(|| PathBuf::from("."), Path::to_path_buf)
+}
+
+/// Lit un projet et donne son dossier d'assets.
+pub(crate) fn load_project(path: &Path) -> Result<(ProjectFile, PathBuf), BuildError> {
+    let mut project = ProjectFile::load(path)?;
+    let assets_dir = project.assets_dir(&project_dir(path));
     // Phase 133 : la scène de départ a pu être déplacée depuis.
     if let Ok(scene) =
         se_core::asset_path(&assets_dir, &project.start_scene).strip_prefix(&assets_dir)
     {
         project.start_scene = scene.to_string_lossy().replace('\\', "/");
     }
+    Ok((project, assets_dir))
+}
+
+/// Passe les assets dans le pipeline (dossier temporaire dans `out`) et écrit l'archive.
+fn optimized_pak(
+    project: &ProjectFile,
+    assets_dir: &Path,
+    out: &Path,
+    pak_path: &Path,
+    target: TextureTarget,
+) -> Result<(PakReport, PipelineReport), BuildError> {
+    let staging = out.join(PIPELINE_STAGING);
+    let result = run_pipeline(project, assets_dir, &staging, target)
+        .and_then(|report| Ok((write_pak(project, &staging, pak_path)?, report)));
+    let _ = std::fs::remove_dir_all(&staging);
+    result
+}
+
+/// Assets d'un paquet sans exécutable : ressources embarquées comprises, optimisés pour
+/// `target`, dans l'archive `pak_path`.
+pub(crate) fn write_assets(
+    project: &ProjectFile,
+    assets_dir: &Path,
+    workspace: &Path,
+    out: &Path,
+    pak_path: &Path,
+    target: TextureTarget,
+) -> Result<(PakReport, PipelineReport), BuildError> {
+    if project.resources.is_empty() {
+        return optimized_pak(project, assets_dir, out, pak_path, target);
+    }
+    let staged = out.join(RESOURCES_STAGING);
+    let result = stage_resources(project, assets_dir, &workspace.join("assets"), &staged)
+        .and_then(|_| optimized_pak(project, &staged, out, pak_path, target));
+    let _ = std::fs::remove_dir_all(&staged);
+    result
+}
+
+/// Construit le dossier de distribution.
+///
+/// # Errors
+/// Projet invalide, compilation échouée, dossier de sortie non vide et inconnu, écriture
+/// impossible.
+pub fn build(options: &BuildOptions) -> Result<BuildReport, BuildError> {
+    let (project, assets_dir) = load_project(&options.project)?;
+    let project_dir = project_dir(&options.project);
     if options.steam && project.steam.is_none() {
         return Err(BuildError::Project {
             path: options.project.display().to_string(),
@@ -257,6 +304,14 @@ pub fn build(options: &BuildOptions) -> Result<BuildReport, BuildError> {
         });
     }
 
+    // Le serveur livré avec un jeu en ligne a pu être compilé à la main (`cargo build`).
+    if options.runtime.is_none()
+        && project.multiplayer.is_some()
+        && let Some(server) = crate::multiplayer::find_server(&runtime)
+    {
+        PrivatePaths::of_this_machine(&options.workspace).check(&server)?;
+    }
+
     prepare_out_dir(&options.out)?;
     let game_dir = options.out.join("game");
     create_dir(&game_dir)?;
@@ -283,11 +338,13 @@ pub fn build(options: &BuildOptions) -> Result<BuildReport, BuildError> {
     };
     let pak_path = game_dir.join(DIST_PAK_NAME);
     let (pak, pipeline) = if options.optimize {
-        let staging = options.out.join(PIPELINE_STAGING);
-        let result = run_pipeline(&project, &assets_dir, &staging)
-            .and_then(|report| Ok((write_pak(&project, &staging, &pak_path)?, report)));
-        let _ = std::fs::remove_dir_all(&staging);
-        let (pak, report) = result?;
+        let (pak, report) = optimized_pak(
+            &project,
+            &assets_dir,
+            &options.out,
+            &pak_path,
+            TextureTarget::Pc,
+        )?;
         (pak, Some(report))
     } else {
         (
@@ -385,7 +442,8 @@ pub const RESOURCES_STAGING: &str = ".ressources";
 /// Dossier temporaire (dans la sortie) où le pipeline écrit la copie optimisée des assets.
 pub const PIPELINE_STAGING: &str = ".assets-optimises";
 
-/// Applique le pipeline d'assets du projet sur une copie de `assets_dir` écrite dans `staging`.
+/// Applique le pipeline d'assets du projet sur une copie de `assets_dir` écrite dans
+/// `staging`, avec les textures de la machine `target`.
 ///
 /// # Errors
 /// Erreur du pipeline (racine introuvable, image illisible, référence cassée…).
@@ -393,6 +451,7 @@ pub fn run_pipeline(
     project: &ProjectFile,
     assets_dir: &Path,
     staging: &Path,
+    target: TextureTarget,
 ) -> Result<PipelineReport, BuildError> {
     let settings = &project.pipeline;
     let mut roots = vec![project.start_scene.clone()];
@@ -430,6 +489,7 @@ pub fn run_pipeline(
             path: project.name.clone(),
             reason: e.to_string(),
         })?,
+        target,
         linear_filter: project.filter == "linear",
         minify_json: settings.minify_json,
         asset_compression: !moddable_assets,
@@ -484,18 +544,21 @@ fn compile_runtime(options: &BuildOptions, target: Option<&str>) -> Result<PathB
         .map_or(cfg!(target_os = "macos"), |t| t.contains("apple-darwin"));
     // Dossier séparé : changer RUSTFLAGS invaliderait le cache du build de développement.
     let dist_dir = options.workspace.join("target/dist");
+    let mut flags: Vec<&str> = Vec::new();
     if msvc {
-        cmd.env("RUSTFLAGS", "-C target-feature=+crt-static");
+        flags.extend(["-C", "target-feature=+crt-static"]);
         cmd.env("CARGO_TARGET_DIR", &dist_dir);
     } else if linux && options.steam {
         // libsteam_api.so est cherchée à côté de l'exécutable (Windows le fait d'office).
-        cmd.env("RUSTFLAGS", "-C link-arg=-Wl,-rpath,$ORIGIN");
+        flags.extend(["-C", "link-arg=-Wl,-rpath,$ORIGIN"]);
         cmd.env("CARGO_TARGET_DIR", &dist_dir);
     } else if macos && options.steam {
         // Phase 61 : même chose sur macOS, à côté de l'exécutable dans `<Jeu>.app`.
-        cmd.env("RUSTFLAGS", "-C link-arg=-Wl,-rpath,@executable_path");
+        flags.extend(["-C", "link-arg=-Wl,-rpath,@executable_path"]);
         cmd.env("CARGO_TARGET_DIR", &dist_dir);
     }
+    let private = PrivatePaths::of_this_machine(&options.workspace);
+    private.apply(&mut cmd, &flags);
     // Sortie capturée : en MCP stdio, stdout est réservé au protocole.
     let output = cmd.output().map_err(|e| BuildError::Compile {
         reason: format!("lancement de cargo impossible : {e}"),
@@ -522,15 +585,17 @@ fn compile_runtime(options: &BuildOptions, target: Option<&str>) -> Result<PathB
     let windows = target
         .as_deref()
         .map_or(cfg!(windows), |t| t.contains("windows"));
-    Ok(dir.join(if windows {
+    let runtime = dir.join(if windows {
         format!("{RUNTIME_PACKAGE}.exe")
     } else {
         RUNTIME_PACKAGE.to_owned()
-    }))
+    });
+    private.check(&runtime)?;
+    Ok(runtime)
 }
 
 /// Refuse de vider un dossier non vide qui ne vient pas de `sebuild`.
-fn prepare_out_dir(out: &Path) -> Result<(), BuildError> {
+pub(crate) fn prepare_out_dir(out: &Path) -> Result<(), BuildError> {
     if out.exists() {
         let marker = out.join(DIST_MARKER);
         let empty = std::fs::read_dir(out)

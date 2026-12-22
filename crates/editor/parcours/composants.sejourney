@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "description": "Ajouter puis retirer un composant, et annuler.",
+  "project": "plateforme-2d",
+  "empty_scene": true,
+  "steps": [
+    {"click": "+ Entité"},
+    {"click": "+ Ajouter un composant"},
+    {"click": "AudioEmitter"},
+    {"expect": {"entity": "carré", "component": "AudioEmitter"}},
+    {"key": "Ctrl+Z"},
+    {"expect": {"no_widget": "AUDIOEMITTER", "entity": "carré"}},
+    {"key": "Ctrl+Y"},
+    {"expect": {"widget": "AUDIOEMITTER"}}
+  ]
+}

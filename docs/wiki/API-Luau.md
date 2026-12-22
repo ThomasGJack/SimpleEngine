@@ -11,7 +11,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [timer](#timer) : Attendre, répéter (4)
 - [message](#message) : Messages entre scripts (4)
 - [zone](#zone) : Qui est dans une zone (2)
-- [physics](#physics) : Rayons, vitesses, poussées (9)
+- [physics](#physics) : Rayons, vitesses, poussées, articulations (13)
 - [material](#material) : Matériaux réels : poids, frottement, son, aspect (5)
 - [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (4)
 - [camera](#camera) : Caméra du jeu (5)
@@ -20,9 +20,9 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [senses](#senses) : Vue, ouïe et mémoire des PNJ (8)
 - [net](#net) : Messages entre le serveur et les joueurs (9)
 - [input](#input) : Actions du joueur (input.toml) (22)
-- [audio](#audio) : Sons et musique (10)
+- [audio](#audio) : Sons et musique (11)
 - [i18n](#i18n) : Traductions (4)
-- [anim](#anim) : Animation des personnages (8)
+- [anim](#anim) : Animation des personnages (12)
 - [log](#log) : Console (3)
 - [inventory](#inventory) : Inventaires (8)
 - [wallet](#wallet) : Argent (4)
@@ -43,6 +43,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [police](#police) : Police (4)
 - [medic](#medic) : Médecins (2)
 - [life](#life) : Simulation de vie (10)
+- [crowd](#crowd) : Foules : files d'attente, groupes, abris au combat, évitement (9)
 - [lives](#lives) : Vies des habitants : logement, travail, souvenirs, rumeurs, alertes (15)
 - [mmo](#mmo) : Classes et combat de groupe (4)
 - [party](#party) : Groupes (4)
@@ -168,6 +169,16 @@ function on_arrive(self: EntityId, reached: boolean)
 end
 ```
 
+### on_served
+
+Quelqu'un en tête de la file d'attente de l'entité (crowd.queue) vient d'être servi.
+
+```lua
+function on_served(self: EntityId, other: EntityId)
+    log.info("au suivant !", other)
+end
+```
+
 ### on_see
 
 L'entité, qui porte des sens (composant Senses), vient de repérer quelqu'un.
@@ -260,6 +271,9 @@ end
 | `Vec2` | `{number}` | Point ou vecteur 2D : { x, y }, en mètres. |
 | `Vec3` | `{number}` | Point ou vecteur 3D : { x, y, z }, en mètres, Y vers le haut. |
 | `RayHit` | `{entity: EntityId, distance: number, point: Vec2 \| Vec3, normal: Vec2 \| Vec3}` | Premier objet touché par un rayon : entité, distance, point touché et direction de la surface. |
+| `JointMotor` | `{speed: number?, position: number?, max_force: number?}` | Moteur d'une articulation. speed seul : tourne sans fin (°/s ou m/s) ; position : va s'y mettre (° ou m ; pour une corde, longueur de câble) ; max_force : couple (N·m) ou force (N) au-delà duquel il cale. |
+| `Joint` | `{kind: string, to: EntityId?, at: (Vec2 \| Vec3)?, to_at: (Vec2 \| Vec3)?, axis: (Vec2 \| Vec3)?, limits: {number}?, motor: JointMotor?, friction: number?, length: number?, stiffness: number?, damping: number?, break_force: number?, collide: boolean?}` | Articulation à créer : kind = "hinge" (charnière), "slider" (glissière), "ball" (rotule), "spring" (ressort), "rope" (corde) ou "fixed" (soudure) ; to = l'autre entité, ou rien pour le monde ; at, to_at et axis dans le monde. |
+| `JointState` | `{kind: string, to: EntityId?, position: number, force: number, error: number}` | Articulation en jeu : angle (°), déplacement ou longueur (m), force transmise (N) et écart à la position parfaite (m). |
 | `CameraView` | `{entity: EntityId, position: Vec2 \| Vec3, target: Vec3?, zoom: number, following: EntityId?}` | Caméra du jeu : position, point regardé (3D), zoom (angle de vue en degrés en 3D, hauteur visible en mètres en 2D) et entité suivie. |
 | `UiValue` | `boolean \| number \| string \| {item: string, qty: number}` | Valeur d'un élément d'interface : interrupteur, curseur, texte ou emplacement d'inventaire. |
 | `ItemStack` | `{item: string, count: number}` | Objets d'un même genre |
@@ -566,7 +580,7 @@ log.info(zone.count(self), "visiteur(s)")
 
 ## physics
 
-Rayons, vitesses, poussées.
+Rayons, vitesses, poussées, articulations.
 
 ### physics.raycast
 
@@ -648,6 +662,56 @@ Masse d'un corps en kg ; nil s'il est immobile ou pas encore simulé (il l'est d
 
 ```lua
 log.info("masse", physics.mass(self), "kg")
+```
+
+### physics.join
+
+`physics.join(id: EntityId, joint: Joint): number`
+
+Relie un objet à un autre, ou au monde, et rend le rang de l'articulation (1 pour la première).
+
+```lua
+local place = entity.get(self, "Transform3d").translation
+physics.join(self, {
+    kind = "hinge",
+    at = { place[1] - 0.5, place[2], place[3] },
+    axis = { 0, 1, 0 },
+    limits = { 0, 110 },
+})
+```
+
+### physics.motor
+
+`physics.motor(id: EntityId, motor: JointMotor?, index: number?)`
+
+Commande une articulation : ouvrir une porte, lever une charge ; nil coupe le moteur.
+
+```lua
+physics.join(self, { kind = "hinge", axis = { 0, 1, 0 } })
+physics.motor(self, { position = 90, speed = 45 }) -- s'ouvre à 90° en deux secondes
+```
+
+### physics.joints
+
+`physics.joints(id: EntityId): {JointState}`
+
+Angle, longueur et force de chaque articulation de l'objet ; vide avant le premier tick.
+
+```lua
+for _, lien in physics.joints(self) do
+    log.info(lien.kind, lien.position, lien.force, "N")
+end
+```
+
+### physics.unjoin
+
+`physics.unjoin(id: EntityId, index: number?)`
+
+Détache un objet : une articulation, ou toutes sans index.
+
+```lua
+physics.join(self, { kind = "rope", at = { 0, 1, 0 }, to_at = { 0, 3, 0 } })
+physics.unjoin(self) -- lâche la corde
 ```
 
 ### physics.gravity
@@ -1526,6 +1590,16 @@ audio.set_mix("pause")
 log.info("mixage", audio.mix() or "par défaut")
 ```
 
+### audio.set_listening
+
+`audio.set_listening(mode: string)`
+
+Écoute du joueur : "headphones" (son en relief tout autour de la tête), "speakers" (gauche et droite) ou "auto" (d'après le périphérique branché).
+
+```lua
+audio.set_listening("headphones")
+```
+
 ## i18n
 
 Traductions.
@@ -1655,6 +1729,47 @@ Lance une interaction entre deux personnages (poignée de main par défaut).
 ```lua
 local ami = entity.create({ Name = "Ami", Transform3d = { translation = { 1, 0, 0 } } })
 anim.start_interaction(self, ami)
+```
+
+### anim.look_at
+
+`anim.look_at(id: EntityId, target: EntityId | {x: number, y: number, z: number})`
+
+Regarde une entité (suivie quand elle bouge) ou un point du monde. anim.release(id, "gaze") arrête.
+
+```lua
+anim.look_at(self, { x = 0, y = 1.5, z = -4 })
+```
+
+### anim.reach
+
+`anim.reach(id: EntityId, target: EntityId | {x: number, y: number, z: number}, hand: ("right" | "left")?)`
+
+Pose la main sur une entité ou un point du monde ; la plus proche par défaut. Elle lâche hors de portée.
+
+```lua
+anim.reach(self, { x = 0.2, y = 1.1, z = -0.4 }, "right")
+```
+
+### anim.hold
+
+`anim.hold(id: EntityId, item: EntityId, bone: string?)`
+
+Met une entité dans la main droite, ou sur un autre os ("main_gauche", "tete", "torse").
+
+```lua
+local torche = entity.create({ Name = "Torche", Transform3d = { translation = { 0, 0, 0 } } })
+anim.hold(self, torche)
+```
+
+### anim.release
+
+`anim.release(id: EntityId, what: ("hands" | "gaze" | "items")?)`
+
+Retire les mains posées, le regard ou les objets tenus ; tout si what est absent.
+
+```lua
+anim.release(self, "hands")
 ```
 
 ## log
@@ -2922,6 +3037,111 @@ Active ou coupe l'autonomie d'un personnage. Arguments : entity = personnage ; e
 ```lua
 life.spawn({ entity = self, autonomy = false })
 life.set_autonomy({ entity = self, enabled = true })
+```
+
+## crowd
+
+Foules : files d'attente, groupes, abris au combat, évitement.
+
+### crowd.queue
+
+`crowd.queue(args: {entity: EntityId?, x: number?, y: number?, z: number?, yaw: number?, name: string?, spacing: number?, serve_s: number?, places: number?, exit: {any}?}?): {queue: EntityId}`
+
+Crée une file d'attente (guichet, comptoir, arrêt de bus), ou en pose une sur une entité. La file part derrière la tête et se replie contre un mur. Ensuite : crowd.join. Arguments : entity = ID d'une entité existante ; x = position X de la tête de file ; y = hauteur du sol ; z = position Z ; yaw = où regarde la tête, en degrés (0 : vers −Z ; la file part à l'opposé) ; name = nom (défaut « file ») ; spacing = écart entre deux personnes (défaut 1,1 m) ; serve_s = temps pour servir une personne (défaut 5 s ; 0 : attendre crowd.serve) ; places = places (défaut 30) ; exit = [x, y, z] où aller une fois servi (défaut : reprendre sa route).
+
+```lua
+local file = crowd.queue({ x = 4, z = 2, serve_s = 3, name = "guichet" }).queue
+crowd.join({ queue = file, entities = { self } })
+```
+
+### crowd.join
+
+`crowd.join(args: {queue: EntityId, entities: {any}}): {queue: EntityId, joined: number}`
+
+Envoie des PNJ faire la queue : ils prennent place dans l'ordre d'arrivée, avancent, sont servis (on_served) puis reprennent leur route. Arguments : queue = ID de la file ; entities = IDs des PNJ.
+
+```lua
+local file = crowd.queue({ x = 4, z = 2 }).queue
+crowd.join({ queue = file, entities = { self } })
+```
+
+### crowd.serve
+
+`crowd.serve(args: {queue: EntityId}): {served: EntityId?, total: number}`
+
+Sert tout de suite la personne en tête de la file. Arguments : queue = ID de la file.
+
+```lua
+local file = crowd.queue({ x = 4, z = 2, serve_s = 0 }).queue
+local suivant = crowd.serve({ queue = file })
+if suivant.served then log.info("servi", suivant.served) end
+```
+
+### crowd.line
+
+`crowd.line(args: {queue: EntityId}): {waiting: {EntityId}, coming: {EntityId}, served: number}`
+
+État d'une file : personnes dans l'ordre, celles qui arrivent, nombre de servis. Arguments : queue = ID de la file.
+
+```lua
+local file = crowd.queue({ x = 4, z = 2 }).queue
+log.info("personnes en attente", #crowd.line({ queue = file }).waiting)
+```
+
+### crowd.group
+
+`crowd.group(args: {entities: {any}, abreast: number?, gap: number?}): {leader: EntityId, members: number}`
+
+Fait marcher des PNJ ensemble : le premier mène, les autres l'entourent, passent en file dans un passage étroit, et il attend les retardataires. Diriger le chef suffit. Arguments : entities = IDs, le chef d'abord ; abreast = personnes de front (défaut 3) ; gap = écart entre deux membres (défaut 0,9 m).
+
+```lua
+local ami = entity.create({ Transform3d = { translation = { 1, 0, 0 } } })
+crowd.group({ entities = { self, ami }, abreast = 2 })
+```
+
+### crowd.take_cover
+
+`crowd.take_cover(args: {entities: {any}, from: {any}, radius: number?, hide_s: number?, peek_s: number?}): {entities: number}`
+
+Met des PNJ à l'abri d'adversaires, derrière un mur, une caisse ou un talus. Ils se cachent, se montrent par moments (l'instant de tirer) et changent de place si on les contourne. Arguments : entities = IDs des PNJ ; from = IDs des adversaires ; radius = distance maximale de l'abri (défaut 20 m) ; hide_s = temps caché entre deux sorties (défaut 3 s) ; peek_s = durée d'une sortie (défaut 1,5 s ; 0 : ne jamais se montrer).
+
+```lua
+local ennemi = entity.create({ Transform3d = { translation = { 12, 0, 0 } } })
+crowd.take_cover({ entities = { self }, from = { ennemi } })
+```
+
+### crowd.find_cover
+
+`crowd.find_cover(args: {entity: EntityId, from: {any}, radius: number?}): {found: boolean, position: Vec3?, peek: Vec3?, low: boolean?}`
+
+Cherche le meilleur abri autour d'une entité, face à des adversaires, sans la déplacer. Arguments : entity = ID de celui qui se cache ; from = IDs des adversaires ; radius = distance maximale (défaut 20 m).
+
+```lua
+local ennemi = entity.create({ Transform3d = { translation = { 12, 0, 0 } } })
+nav.build(20)
+local abri = crowd.find_cover({ entity = self, from = { ennemi } })
+if abri.found then nav.go_to(self, abri.position) end
+```
+
+### crowd.leave
+
+`crowd.leave(args: {entities: {any}}): {left: number}`
+
+Libère des PNJ : ils quittent leur file, leur groupe et leur abri, et reprennent leur allure. Arguments : entities = IDs des PNJ.
+
+```lua
+crowd.group({ entities = { self } })
+crowd.leave({ entities = { self } })
+```
+
+### crowd.style
+
+`crowd.style(args: {avoidance: boolean?, horizon: number?, body_radius: number?, keep_side: number?}?): {avoidance: boolean, horizon: number, body_radius: number, keep_side: number}`
+
+Règle la façon dont les foules s'évitent, pour tout le monde. Sans argument : valeurs d'origine. Arguments : avoidance = s'écarter avant de se toucher (défaut vrai) ; horizon = secondes d'avance (défaut 2) ; body_radius = rayon d'un corps (défaut 0,25 m) ; keep_side = côté tenu face à quelqu'un : 1 à droite, -1 à gauche, 0 aucun (défaut 1).
+
+```lua
+crowd.style({ keep_side = -1 }) -- on se croise par la gauche
 ```
 
 ## lives

@@ -236,14 +236,16 @@ impl Renderer3d {
             let support = gpu.ray_tracing();
             support.ray_query.then(|| {
                 let mut entries = scene_entries();
-                entries.push(wgpu::BindGroupLayoutEntry {
-                    binding: RT_TLAS_BINDING,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::AccelerationStructure {
-                        vertex_return: false,
-                    },
-                    count: None,
-                });
+                for binding in [RT_TLAS_BINDING, RT_TLAS_MOVING_BINDING] {
+                    entries.push(wgpu::BindGroupLayoutEntry {
+                        binding,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::AccelerationStructure {
+                            vertex_return: false,
+                        },
+                        count: None,
+                    });
+                }
                 entries.push(wgpu::BindGroupLayoutEntry {
                     binding: RT_SHADOW_PARAMS_BINDING,
                     visibility: wgpu::ShaderStages::FRAGMENT,
@@ -304,7 +306,7 @@ impl Renderer3d {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let white_texture = upload_rgba(
+        let white_texture = upload_color(
             gpu,
             "se_render.white",
             &ImageData::from_rgba(1, 1, vec![255; 4])?,
@@ -312,8 +314,12 @@ impl Renderer3d {
         let white = white_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let instance_capacity = 64;
         let instances = Self::create_instance_buffer(device, instance_capacity);
+        let variant = PbrVariant {
+            samples: 1,
+            layers_and_style: false,
+        };
         let base = vec![(
-            1,
+            variant,
             pbr_set(
                 device,
                 (
@@ -322,7 +328,7 @@ impl Renderer3d {
                     &glass_pipeline_layout,
                 ),
                 &shader,
-                1,
+                variant,
             ),
         )];
         let outlines = vec![(1, outline_set(device, &pipeline_layout, &shader, 1))];
@@ -340,13 +346,15 @@ impl Renderer3d {
             custom: HashMap::new(),
             overrides,
             override_capacity,
-            effects: EffectsRenderer::new(gpu, target_format),
+            effects: EffectsRenderer::new(gpu, target_format, vitrail.glass_layout()),
             style_target: None,
             upscaler: Upscaler::new(gpu, target_format),
             shadow_pipeline,
             skinned_shadow_pipeline,
             pbr_morph_layout: morph_pipeline_layout,
             pbr_glass_layout: glass_pipeline_layout,
+            volumes: crate::three::volume::VolumeRenderer::new(gpu, vitrail.glass_layout()),
+            volume_lights: Vec::new(),
             vitrail,
             morph_layout,
             morph_weights,
@@ -401,6 +409,7 @@ impl Renderer3d {
             ranks_dirty: false,
             hlod: HlodCache::default(),
             instance_scratch: InstanceScratch::default(),
+            sort_scratch: SortScratch::default(),
             hlod_stats: (0, 0),
             hlod_scratch: Vec::new(),
             nature: NatureRenderer::new(gpu),
@@ -420,6 +429,7 @@ impl Renderer3d {
             budget: BudgetController::default(),
             split: (0, 1),
             view_histories: Vec::new(),
+            velocity: None,
             shadow_cache: ShadowCache::default(),
             cascade_anchors: CascadeAnchors::default(),
             point_slots: [None; MAX_SHADOWED_POINT_LIGHTS],
@@ -480,6 +490,8 @@ impl Renderer3d {
         self.crowd.get_or_insert_with(|| {
             CrowdRenderer::new(gpu, &self.scene_layout, &self.shadow_layout)
         });
+        self.velocity
+            .get_or_insert_with(|| VelocityPass::new(&gpu.device));
         self.liquid
             .get_or_insert_with(|| LiquidRenderer::new(gpu, self.nature.shared().0));
         for samples in [msaa, 1] {
@@ -489,35 +501,57 @@ impl Renderer3d {
                 liquid.ensure_pipelines(&gpu.device, samples);
             }
         }
+        // Pas de saccade quand apparaît le premier objet à couches ou à style.
+        self.ensure_pbr(
+            &gpu.device,
+            PbrVariant {
+                samples: msaa,
+                layers_and_style: true,
+            },
+        );
     }
 
-    /// Crée au besoin les pipelines (moteur, contours, shaders de matériau, effets, massif)
-    /// pour `samples` échantillons MSAA.
-    pub(super) fn ensure_samples(&mut self, device: &wgpu::Device, samples: u32) {
+    /// Crée au besoin les pipelines PBR d'une variante (moteur, shaders de matériau, ombres
+    /// ray tracées).
+    pub(super) fn ensure_pbr(&mut self, device: &wgpu::Device, variant: PbrVariant) {
         let layouts = (
             &self.pbr_layout,
             &self.pbr_morph_layout,
             &self.pbr_glass_layout,
         );
-        self.vitrail.ensure_samples(device, samples);
-        if for_samples(&self.base, samples).is_none() {
-            let set = pbr_set(device, layouts, &self.base_module, samples);
-            self.base.push((samples, set));
-            let outlines = outline_set(device, &self.pbr_layout, &self.base_module, samples);
-            self.outlines.push((samples, outlines));
+        if for_variant(&self.base, variant).is_none() {
+            let set = pbr_set(device, layouts, &self.base_module, variant);
+            self.base.push((variant, set));
         }
         for custom in self.custom.values_mut() {
-            if for_samples(&custom.pipelines, samples).is_none() {
-                let set = pbr_set(device, layouts, &custom.module, samples);
-                custom.pipelines.push((samples, set));
+            if for_variant(&custom.pipelines, variant).is_none() {
+                let set = pbr_set(device, layouts, &custom.module, variant);
+                custom.pipelines.push((variant, set));
             }
         }
         if let Some(rt) = self.rt.as_mut()
-            && for_samples(&rt.pipelines, samples).is_none()
+            && for_variant(&rt.pipelines, variant).is_none()
         {
             let layouts = (&rt.layouts.0, &rt.layouts.1, &rt.layouts.2);
-            let set = pbr_set(device, layouts, &rt.module, samples);
-            rt.pipelines.push((samples, set));
+            let set = pbr_set(device, layouts, &rt.module, variant);
+            rt.pipelines.push((variant, set));
+        }
+    }
+
+    /// Crée au besoin les pipelines (moteur, contours, shaders de matériau, effets, massif)
+    /// pour `samples` échantillons MSAA.
+    pub(super) fn ensure_samples(&mut self, device: &wgpu::Device, samples: u32) {
+        self.vitrail.ensure_samples(device, samples);
+        self.ensure_pbr(
+            device,
+            PbrVariant {
+                samples,
+                layers_and_style: false,
+            },
+        );
+        if for_samples(&self.outlines, samples).is_none() {
+            let outlines = outline_set(device, &self.pbr_layout, &self.base_module, samples);
+            self.outlines.push((samples, outlines));
         }
         if self.occlusion.is_some() && for_samples(&self.occluder_pipelines, samples).is_none() {
             // Phase 105 : mêmes échantillons que la scène, sinon un bord d'occulteur cache
@@ -534,6 +568,7 @@ impl Renderer3d {
             self.occluder_pipelines.push((samples, pipeline));
         }
         self.effects.ensure_samples(device, samples);
+        self.volumes.ensure_samples(device, samples);
         self.massive.ensure_samples(device, samples);
         self.maille.ensure_samples(device, samples);
         if let Some(crowd) = self.crowd.as_mut() {

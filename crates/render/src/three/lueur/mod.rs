@@ -31,8 +31,11 @@ pub use field::{FIELD_MAX_RES, MeshField};
 
 use super::maille::NearInstance;
 use super::post::{Lueur, LueurMode};
+use super::raytrace::SceneTlas;
 use super::renderer::ModelInstance;
 use crate::GpuContext;
+use crate::three::renderer::parallel::par_chunks;
+use crate::three::shadow_cache::Signature;
 
 /// Voxels d'un volume de la scène (x, y, z).
 pub const LUEUR_FIELD_DIMS: [u32; 3] = [64, 32, 64];
@@ -573,6 +576,7 @@ enum Slot {
     IrrOut,
     VisOut,
     Tlas,
+    TlasMoving,
 }
 
 impl Slot {
@@ -596,6 +600,7 @@ impl Slot {
             Slot::IrrOut => 16,
             Slot::VisOut => 17,
             Slot::Tlas => 18,
+            Slot::TlasMoving => 19,
         }
     }
 
@@ -637,7 +642,7 @@ impl Slot {
                 ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                 count: None,
             },
-            Slot::Tlas => wgpu::BindGroupLayoutEntry {
+            Slot::Tlas | Slot::TlasMoving => wgpu::BindGroupLayoutEntry {
                 binding: b,
                 visibility: c,
                 ty: wgpu::BindingType::AccelerationStructure {
@@ -682,7 +687,7 @@ const BLEND_SLOTS: &[Slot] = &[
 
 fn with_tlas(slots: &[Slot]) -> Vec<Slot> {
     let mut v = slots.to_vec();
-    v.push(Slot::Tlas);
+    v.extend([Slot::Tlas, Slot::TlasMoving]);
     v
 }
 
@@ -1078,7 +1083,7 @@ impl LueurRenderer {
         // Phase 73 : occurrences Maille proches et version de l'ensemble.
         (maille, maille_version): (&[NearInstance], u64),
         timing: (f32, bool, bool),
-        tlas: Option<&wgpu::Tlas>,
+        tlas: Option<SceneTlas<'_>>,
     ) -> bool {
         // Phase 97 : `spread` répartit les cascades lointaines sur plusieurs images.
         let (dt, continuous, spread) = timing;
@@ -1112,51 +1117,63 @@ impl LueurRenderer {
             let near = center.clamp(reach.0, reach.1);
             near.distance_squared(center) <= radius * radius
         };
-        for (k, instance) in instances.iter().enumerate() {
-            // Phase 91 : test rapide sur la sphère déjà calculée par le tri des vues.
-            if let Some(s) = spheres.get(k)
-                && s.radius >= 0.0
-                && s.center.clamp(reach.0, reach.1).distance_squared(s.center) > s.radius * s.radius
-            {
-                continue;
+        // Phase 105 : un bloc par fil ; l'empreinte ne dépend que des objets gardés, dans l'ordre.
+        let fields = &self.fields;
+        let near = par_chunks(instances, |part, start| {
+            let mut near: Vec<(u64, Included<'_>)> = Vec::new();
+            for (k, instance) in part.iter().enumerate() {
+                // Phase 91 : test rapide sur la sphère déjà calculée par le tri des vues.
+                if let Some(s) = spheres.get(start + k)
+                    && s.radius >= 0.0
+                    && s.center.clamp(reach.0, reach.1).distance_squared(s.center)
+                        > s.radius * s.radius
+                {
+                    continue;
+                }
+                if instance
+                    .material
+                    .as_ref()
+                    .is_some_and(super::material::MaterialOverride::is_transparent)
+                {
+                    continue;
+                }
+                let Some(slot) = fields
+                    .get(instance.model.0 as usize)
+                    .and_then(Option::as_ref)
+                else {
+                    continue;
+                };
+                if !instance.transform.is_finite() {
+                    continue;
+                }
+                if !in_reach(&slot.field, &instance.transform) {
+                    continue;
+                }
+                let t = instance.tint;
+                let color = instance
+                    .material
+                    .as_ref()
+                    .map_or([1.0; 4], |m| m.base_color);
+                let mut sig = Signature::default();
+                sig.add(instance.model.0);
+                sig.add_matrix(&instance.transform.to_cols_array_2d());
+                for v in t.iter().chain(&color) {
+                    sig.add(v.to_bits());
+                }
+                near.push((
+                    sig.finish(),
+                    Included {
+                        transform: &instance.transform,
+                        slot,
+                        tint: [t[0] * color[0], t[1] * color[1], t[2] * color[2]],
+                    },
+                ));
             }
-            if instance
-                .material
-                .as_ref()
-                .is_some_and(super::material::MaterialOverride::is_transparent)
-            {
-                continue;
-            }
-            let Some(slot) = self
-                .fields
-                .get(instance.model.0 as usize)
-                .and_then(Option::as_ref)
-            else {
-                continue;
-            };
-            if !instance.transform.is_finite() {
-                continue;
-            }
-            if !in_reach(&slot.field, &instance.transform) {
-                continue;
-            }
-            instance.model.0.hash(&mut hasher);
-            for v in instance.transform.to_cols_array() {
-                v.to_bits().hash(&mut hasher);
-            }
-            let tint = instance
-                .material
-                .as_ref()
-                .map_or([1.0; 4], |m| m.base_color);
-            for v in instance.tint.iter().chain(tint.iter()) {
-                v.to_bits().hash(&mut hasher);
-            }
-            let t = instance.tint;
-            included.push(Included {
-                transform: &instance.transform,
-                slot,
-                tint: [t[0] * tint[0], t[1] * tint[1], t[2] * tint[2]],
-            });
+            near
+        });
+        for (hash, instance) in near.into_iter().flatten() {
+            hash.hash(&mut hasher);
+            included.push(instance);
         }
         // Phase 73 : modèles Maille. La version suffit à l'empreinte : la liste proche suit la
         // caméra, mais ce que contient chaque volume ne dépend que de sa position.
@@ -1431,7 +1448,10 @@ impl LueurRenderer {
                         Slot::RaysRw | Slot::RaysRo => res.rays.as_entire_binding(),
                         Slot::IrrOut => wgpu::BindingResource::TextureView(&res.irr_b_view),
                         Slot::VisOut => wgpu::BindingResource::TextureView(&res.vis_b_view),
-                        Slot::Tlas => wgpu::BindingResource::AccelerationStructure(tlas?),
+                        Slot::Tlas => wgpu::BindingResource::AccelerationStructure(tlas?.still),
+                        Slot::TlasMoving => {
+                            wgpu::BindingResource::AccelerationStructure(tlas?.moving)
+                        }
                     };
                     Some(wgpu::BindGroupEntry {
                         binding: s.binding(),
@@ -1746,7 +1766,7 @@ impl LueurRenderer {
 }
 
 /// Demi-flottant IEEE → f32 (diagnostic).
-fn half_to_f32(h: u16) -> f32 {
+pub(crate) fn half_to_f32(h: u16) -> f32 {
     let sign = if h & 0x8000 != 0 { -1.0 } else { 1.0 };
     let exp = i32::from((h >> 10) & 0x1F);
     let mant = f32::from(h & 0x3FF);

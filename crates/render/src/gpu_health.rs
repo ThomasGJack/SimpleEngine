@@ -114,6 +114,9 @@ impl GpuHealth {
                 panic!("{line} (mode strict : {GPU_STRICT_ENV}=0 pour continuer quand même)");
             }
         }
+        if inner.lost.is_some() {
+            return; // les écrire ferait croire à un défaut du rendu
+        }
         if inner.logged.len() < MAX_LOGGED_ERRORS && inner.logged.insert(text) {
             eprintln!("{line}");
             if inner.logged.len() == MAX_LOGGED_ERRORS {

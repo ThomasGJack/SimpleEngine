@@ -7,6 +7,7 @@
 //! la physique : centre de la caisse (voiture, moto, avion), ligne de flottaison (bateau),
 //! sabots (cheval).
 
+use crate::real::RealCarParams;
 use glam::Vec3;
 use serde_json::{Value, json};
 
@@ -307,6 +308,112 @@ pub fn kind_parts(kind: VehicleKind) -> Vec<Part> {
             p
         }
     }
+}
+
+/// Pavés d'une voiture ou d'un camion réaliste, à ses vraies dimensions (roues comprises).
+#[must_use]
+pub fn real_car_parts(p: &RealCarParams, color: [f32; 4]) -> Vec<Part> {
+    let light = [1.0, 0.95, 0.7, 1.0];
+    let red = [0.6, 0.02, 0.02, 1.0];
+    // Hauteurs mesurées depuis le sol, le modèle étant posé à `ride_height`.
+    let up = |y: f32| y - p.ride_height;
+    let front = -p.length * 0.5;
+    let belt = p.height * 0.58;
+    let floor = p.wheel_radius * 0.75;
+    let block = |x: f32, low: f32, high: f32, from: f32, to: f32, width: f32, color| {
+        part(
+            [x, up((low + high) * 0.5), (from + to) * 0.5],
+            [width, high - low, to - from],
+            color,
+        )
+    };
+    let mut parts = if p.mass > 6000.0 {
+        let cab = front + p.length * 0.24;
+        vec![
+            block(0.0, floor, p.height * 0.86, front, cab, p.width, color),
+            block(
+                0.0,
+                p.height * 0.5,
+                p.height * 0.76,
+                front - 0.02,
+                front + 0.3,
+                p.width * 0.9,
+                GLASS,
+            ),
+            block(
+                0.0,
+                floor + 0.35,
+                p.height,
+                cab + 0.15,
+                -front,
+                p.width,
+                WHITE,
+            ),
+            block(0.0, floor, floor + 0.3, cab, -front, p.width * 0.45, GREY),
+        ]
+    } else {
+        let (hood, trunk) = (front + p.length * 0.27, -front - p.length * 0.12);
+        vec![
+            block(0.0, floor, belt, front, -front, p.width, color),
+            block(
+                0.0,
+                belt,
+                p.height - 0.05,
+                hood,
+                trunk,
+                p.width * 0.86,
+                GLASS,
+            ),
+            block(
+                0.0,
+                p.height - 0.05,
+                p.height,
+                hood + p.length * 0.05,
+                trunk - p.length * 0.03,
+                p.width * 0.82,
+                color,
+            ),
+        ]
+    };
+    for side in [-1.0, 1.0] {
+        let x = side * p.width * 0.34;
+        let (low, high) = (belt * 0.68, belt * 0.68 + 0.14);
+        parts.push(block(x, low, high, front - 0.02, front, 0.36, light));
+        parts.push(block(x, low, high, -front, 0.02 - front, 0.36, red));
+        for end in [-1.0, 1.0] {
+            parts.push(part(
+                [
+                    side * p.track * 0.5,
+                    up(p.wheel_radius),
+                    end * p.wheelbase * 0.5,
+                ],
+                [
+                    0.22 + 0.2 * (p.wheel_radius - 0.3).max(0.0),
+                    p.wheel_radius * 2.0,
+                    p.wheel_radius * 2.0,
+                ],
+                BLACK,
+            ));
+        }
+    }
+    parts
+}
+
+/// `.glb` d'une voiture réaliste nommée `name` ; chaque modèle prêt à l'emploi a sa couleur.
+#[must_use]
+pub fn real_car_glb(name: &str, p: &RealCarParams) -> Vec<u8> {
+    let color = match name {
+        "berline" => [0.12, 0.16, 0.24, 1.0],
+        "citadine" => [0.1, 0.35, 0.55, 1.0],
+        "muscle" => [0.75, 0.3, 0.02, 1.0],
+        "rallye" => [0.03, 0.12, 0.6, 1.0],
+        "tout_terrain" => [0.16, 0.25, 0.12, 1.0],
+        "electrique" => [0.65, 0.67, 0.7, 1.0],
+        "piste" => [0.05, 0.4, 0.12, 1.0],
+        "camion" => [0.6, 0.08, 0.05, 1.0],
+        _ => [0.7, 0.05, 0.04, 1.0],
+    };
+    parts_glb(name, &real_car_parts(p, color))
 }
 
 /// `.glb` du modèle par défaut d'une sorte.

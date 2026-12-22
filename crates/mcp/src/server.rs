@@ -25,12 +25,13 @@ use crate::{McpConfig, McpRequest, Permission, ToolContent, ToolDef, tool_defs};
 
 /// Le moteur doit répondre en moins de ce délai (il traite les requêtes entre deux images).
 const ENGINE_TIMEOUT: Duration = Duration::from_secs(30);
-/// Outils longs (rendu d'une vidéo image par image, simulation enregistrée) : délai étendu.
+/// Outils longs (rendu d'une vidéo image par image, simulation enregistrée,
+/// parcours d'éditeur) : délai étendu.
 const LONG_TOOL_TIMEOUT: Duration = Duration::from_secs(900);
 
 fn engine_timeout(tool: &str) -> Duration {
     match tool {
-        "cine_export_video" | "replay_record" | "net_probe" => LONG_TOOL_TIMEOUT,
+        "cine_export_video" | "replay_record" | "run_journey" | "net_probe" => LONG_TOOL_TIMEOUT,
         _ => ENGINE_TIMEOUT,
     }
 }

@@ -6,6 +6,8 @@ use glam::{Quat, Vec3};
 use se_ecs::Transform3d;
 use serde::{Deserialize, Serialize};
 
+use crate::real::CarState;
+
 /// Le véhicule touche le sol (ou l'eau pour un bateau).
 pub const FLAG_GROUNDED: u8 = 1;
 /// Le véhicule est dans l'eau (flotte, nage ou est noyé).
@@ -14,6 +16,10 @@ pub const FLAG_IN_WATER: u8 = 2;
 pub const FLAG_CRASHED: u8 = 4;
 /// Cheval : épuisé, pas de galop avant d'avoir récupéré.
 pub const FLAG_EXHAUSTED: u8 = 8;
+
+fn is_new(car: &CarState) -> bool {
+    *car == CarState::default()
+}
 
 /// État dynamique : tout ce que la physique lit et écrit à chaque pas.
 ///
@@ -51,6 +57,9 @@ pub struct VehicleState {
     pub flags: u8,
     /// Boutons du pas précédent (fronts montants : saut).
     pub last_buttons: u8,
+    /// Pièces d'une voiture réaliste (régime, températures, usure, dégâts…).
+    #[serde(skip_serializing_if = "is_new")]
+    pub car: CarState,
 }
 
 impl Default for VehicleState {
@@ -70,11 +79,12 @@ impl Default for VehicleState {
             gait: 0,
             flags: 0,
             last_buttons: 0,
+            car: CarState::default(),
         }
     }
 }
 
-/// Taille de [`VehicleState::encode`] (octets).
+/// Taille de [`VehicleState::encode`] (octets), sans les pièces d'une voiture réaliste.
 pub const STATE_BYTES: usize = 16 * 4 + 3;
 
 impl VehicleState {
@@ -148,15 +158,25 @@ impl VehicleState {
         out.push(self.gait);
         out.push(self.flags);
         out.push(self.last_buttons);
+        // Les autres véhicules n'envoient rien de plus qu'avant.
+        if !is_new(&self.car) {
+            self.car.encode(&mut out);
+        }
         out
     }
 
     /// Relit [`Self::encode`]. `None` si la taille ne correspond pas.
     #[must_use]
     pub fn decode(bytes: &[u8]) -> Option<Self> {
-        if bytes.len() != STATE_BYTES {
+        if bytes.len() < STATE_BYTES {
             return None;
         }
+        let (bytes, extra) = bytes.split_at(STATE_BYTES);
+        let car = if extra.is_empty() {
+            CarState::default()
+        } else {
+            CarState::decode(extra)?
+        };
         let f = |i: usize| {
             let mut b = [0u8; 4];
             b.copy_from_slice(&bytes[i * 4..i * 4 + 4]);
@@ -178,6 +198,7 @@ impl VehicleState {
             gait: tail[0],
             flags: tail[1],
             last_buttons: tail[2],
+            car,
         })
     }
 }
@@ -203,6 +224,7 @@ mod tests {
             gait: 3,
             flags: FLAG_GROUNDED | FLAG_EXHAUSTED,
             last_buttons: 5,
+            ..VehicleState::default()
         };
         let bytes = s.encode();
         assert_eq!(bytes.len(), STATE_BYTES);

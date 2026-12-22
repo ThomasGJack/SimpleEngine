@@ -73,7 +73,13 @@ fn main() -> Result<()> {
             ]);
         }
     }
-    let ktx2 = se_assetpipe::textures::rgba_to_ktx2(w, h, &rgba)?;
+    let (ktx2, _) = se_assetpipe::textures::rgba_to_ktx2(
+        (w, h),
+        &rgba,
+        se_assetpipe::TextureTarget::Pc,
+        se_assetpipe::TextureUsage::Color,
+        false,
+    )?;
     let decoded = se_render::ImageData::from_ktx2_bytes(&ktx2, "demo.ktx2")?;
     let src_png = se_assetpipe::encode_png(w, h, &rgba)?;
     std::fs::write(out.join("bc7_source.png"), &src_png)?;
