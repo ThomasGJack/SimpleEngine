@@ -169,7 +169,7 @@ fn ray_tracing_activates_on_capable_gpu_and_turns_off_cleanly_elsewhere() {
             bounces: 1,
         },
     );
-    if support.vertex_return {
+    if support.ray_query {
         let image = path.unwrap();
         save("rt_path_tracing", &image);
         let lit = image

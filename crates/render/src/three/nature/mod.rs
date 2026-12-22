@@ -342,30 +342,33 @@ fn nature_pipeline(
         write_mask: wgpu::ColorWrites::empty(),
     });
     let targets = [color, normals];
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(label),
-        layout: Some(layout),
-        vertex: wgpu::VertexState {
-            module: shader,
-            entry_point: Some(vs),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            buffers: &[],
+    crate::three::pipelines::render(
+        device,
+        &wgpu::RenderPipelineDescriptor {
+            label: Some(label),
+            layout: Some(layout),
+            vertex: wgpu::VertexState {
+                module: shader,
+                entry_point: Some(vs),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: depth,
+            multisample: wgpu::MultisampleState {
+                count: samples,
+                ..Default::default()
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: shader,
+                entry_point: Some(fs),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: if scene { &targets } else { &targets[..1] },
+            }),
+            multiview_mask: None,
+            cache: None,
         },
-        primitive: wgpu::PrimitiveState::default(),
-        depth_stencil: depth,
-        multisample: wgpu::MultisampleState {
-            count: samples,
-            ..Default::default()
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: shader,
-            entry_point: Some(fs),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            targets: if scene { &targets } else { &targets[..1] },
-        }),
-        multiview_mask: None,
-        cache: None,
-    })
+    )
 }
 
 /// Dessine le ciel, l'herbe et les effets d'après-rendu.
@@ -382,6 +385,8 @@ pub struct NatureRenderer {
     item_layout: wgpu::BindGroupLayout,
     depth_layout: wgpu::BindGroupLayout,
     items: Vec<(wgpu::Buffer, wgpu::BindGroup)>,
+    /// Empreinte du ciel (image de référence, phase 149).
+    sky_key: u64,
 }
 
 fn source(main: &str) -> String {
@@ -487,6 +492,7 @@ impl NatureRenderer {
             item_layout,
             depth_layout,
             items: Vec::new(),
+            sky_key: 0,
         }
     }
 
@@ -522,6 +528,16 @@ impl NatureRenderer {
         };
         gpu.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
+    }
+
+    /// Uniforme partagé des shaders de nature.
+    pub(crate) fn uniform(&self) -> &wgpu::Buffer {
+        &self.uniform
+    }
+
+    /// Change quand le ciel change (heure, nuages, vent, position de la caméra).
+    pub(crate) fn sky_key(&self) -> u64 {
+        self.sky_key
     }
 
     /// Prépare l'image : uniformes du ciel et de chaque zone d'herbe.
@@ -571,6 +587,8 @@ impl NatureRenderer {
         };
         gpu.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
+        // Tout sauf les matrices : ce qui change le ciel vu dans une direction donnée.
+        self.sky_key = super::reference::hash_words(1, &bytemuck::bytes_of(&uniform)[128..]);
         let mut bytes: Vec<Vec<u8>> = Vec::new();
         for g in grass {
             let (spacing, side) = g.grid();

@@ -77,9 +77,10 @@ pub use lights::{PointLight, ReflectionProbe};
 pub use liquid::{LiquidLayer, LiquidOutlet, LiquidTank, WetFilm};
 pub use maille::Maille;
 pub use material::{
-    AdvancedRendering, Decal3d, DecalShape, EmitterShape, GpuCapabilities, Material3d,
-    MaterialStyle, ParticleBlend, ParticleEmitter, PathTraceRequest, Pattern, PresentMode,
-    RayTracing, RenderStyle, Shading, Style, Upscaler,
+    AdvancedRendering, Decal3d, DecalShape, EmitterShape, GpuCapabilities, GpuLossRequest,
+    GpuRecoveries, Material3d, MaterialStyle, ParticleBlend, ParticleEmitter, PathTraceRequest,
+    Pattern, PresentMode, RayTracing, ReferenceComparison, ReferenceRegion, RenderStyle, Shading,
+    Style, Upscaler,
 };
 pub use material_text::{Parsed, effect_from_text, material_from_text};
 pub use player_view::PlayerView;

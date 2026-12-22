@@ -91,14 +91,17 @@ fn reduce_pipeline(
         bind_group_layouts: &[Some(layout)],
         immediate_size: 0,
     });
-    device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-        label: Some("se_render.maille_hzb_reduce"),
-        layout: Some(&pipeline_layout),
-        module: &module,
-        entry_point: Some("reduce_main"),
-        compilation_options: wgpu::PipelineCompilationOptions::default(),
-        cache: None,
-    })
+    crate::three::pipelines::compute(
+        device,
+        &wgpu::ComputePipelineDescriptor {
+            label: Some("se_render.maille_hzb_reduce"),
+            layout: Some(&pipeline_layout),
+            module: &module,
+            entry_point: Some("reduce_main"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            cache: None,
+        },
+    )
 }
 
 fn hzb_texture(device: &wgpu::Device, size: (u32, u32), mips: u32) -> wgpu::Texture {

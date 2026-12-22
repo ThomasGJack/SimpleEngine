@@ -6,6 +6,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::three::PathTraceSettings;
+
 /// Niveau de qualité global.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -1267,8 +1269,8 @@ impl PostSettings {
         rt.reflection_roughness = finite_or(rt.reflection_roughness, 0.6).clamp(0.0, 1.0);
         rt.ao_radius = finite_or(rt.ao_radius, 1.0).clamp(0.05, 20.0);
         rt.ao_samples = rt.ao_samples.clamp(1, 8);
-        rt.path_bounces = rt.path_bounces.min(8);
-        rt.path_max_samples = rt.path_max_samples.clamp(16, 16384);
+        rt.path_bounces = rt.path_bounces.min(PathTraceSettings::MAX_BOUNCES);
+        rt.path_max_samples = rt.path_max_samples.clamp(1, PathTraceSettings::MAX_SAMPLES);
         s.myriade.shadow_rays = s.myriade.shadow_rays.min(4);
         s.myriade.ray_steps = s.myriade.ray_steps.clamp(8, 64);
         s.myriade.shadow_maps = s.myriade.shadow_maps.min(16);
