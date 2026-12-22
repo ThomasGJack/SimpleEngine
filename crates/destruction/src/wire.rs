@@ -461,10 +461,12 @@ mod tests {
         let land = (2.0_f32 * 4.9 / 9.81).sqrt();
         let (p, _) = f.at(0.5, 9.81);
         assert!((p.y - (5.0 - 0.5 * 9.81 * 0.25)).abs() < 1e-4);
-        for t in [land + 0.1, 10.0] {
+        // Il glisse un peu en se freinant, puis s'arrête.
+        let slide = 2.0 * 2.0 / (2.0 * SLIDING * 9.81);
+        for t in [land + 0.5, 10.0] {
             let (p, _) = f.at(t, 9.81);
             assert!(
-                (p.y - 0.1).abs() < 1e-3 && (p.x - 2.0 * land).abs() < 1e-3,
+                (p.y - 0.1).abs() < 1e-3 && (p.x - 2.0 * land - slide).abs() < 1e-3,
                 "{p}"
             );
         }

@@ -240,7 +240,7 @@ pub(crate) fn heat_volumes(world: &mut World, wind: Vec3, time: f32) -> Vec<Volu
     for f in &fires {
         let mut fire = f.effect();
         let (radius, size) = (fire.effective_radius(), fire.effective_size());
-        let fits = |kept: f32, need: f32| need <= kept && need > 0.3 * kept;
+        let fits = |kept: f32, need: f32| need <= kept && need > 0.15 * kept;
         let kept = shown
             .get(&f.key)
             .map(|(v, _)| (v.params.radius, v.params.size.to_array()))

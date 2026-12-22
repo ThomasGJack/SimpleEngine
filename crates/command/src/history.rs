@@ -1,11 +1,13 @@
 //! Exécution des commandes avec historique undo/redo.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 
 use bevy_ecs::world::World;
 use se_ecs::ComponentRegistry;
 
-use crate::{Command, CommandError, CommandOutput, CommandSource, Journal, JournalAction};
+use crate::{
+    Command, CommandError, CommandOutput, CommandSource, EntityId, Journal, JournalAction,
+};
 
 /// Nombre de pas d'annulation gardés par défaut.
 pub const DEFAULT_HISTORY_LIMIT: usize = 1_000;
@@ -60,18 +62,39 @@ pub struct CommandHistory {
 /// qui n'est plus là (source de chaleur épuisée), une entité à supprimer qui a disparu (jet
 /// d'eau vide). Le reste de l'annulation s'applique normalement.
 fn without_done(command: Command, world: &mut World, registry: &ComponentRegistry) -> Command {
-    let keep = |command: &Command, world: &mut World| match command {
-        Command::RemoveComponent { id, name } => crate::entity_by_id(world, *id)
-            .map_or(true, |e| !matches!(registry.get(world, e, name), Ok(None))),
-        Command::DeleteEntity { id } => crate::entity_by_id(world, *id).is_ok(),
-        _ => true,
+    // Entités que le lot aura lui-même créées ou modifiées avant d'en arriver à la commande.
+    fn touched(command: &Command, ids: &mut HashSet<EntityId>) {
+        match command {
+            Command::CreateEntity { id, .. } => ids.extend(*id),
+            Command::SetComponent { id, .. } => {
+                ids.insert(*id);
+            }
+            Command::Batch { commands, .. } => commands.iter().for_each(|c| touched(c, ids)),
+            _ => {}
+        }
+    }
+    let mut ids = HashSet::new();
+    let mut keep = |command: &Command| {
+        let keep = match command {
+            Command::RemoveComponent { id, name } => {
+                ids.contains(id)
+                    || crate::entity_by_id(world, *id)
+                        .map_or(true, |e| !matches!(registry.get(world, e, name), Ok(None)))
+            }
+            Command::DeleteEntity { id } => {
+                ids.contains(id) || crate::entity_by_id(world, *id).is_ok()
+            }
+            _ => true,
+        };
+        touched(command, &mut ids);
+        keep
     };
     match command {
         Command::Batch { label, commands } => Command::Batch {
             label,
-            commands: commands.into_iter().filter(|c| keep(c, world)).collect(),
+            commands: commands.into_iter().filter(|c| keep(c)).collect(),
         },
-        single if !keep(&single, world) => Command::Batch {
+        single if !keep(&single) => Command::Batch {
             label: "déjà fait".to_owned(),
             commands: Vec::new(),
         },
