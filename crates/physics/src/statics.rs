@@ -186,6 +186,7 @@ impl Physics3d {
             .rapier_mut()
             .insert(body.user_data(data), collider.user_data(data));
         self.body_added(handle);
+        self.newborn += 1;
         self.statics_changed = true;
         handle
     }
@@ -248,14 +249,19 @@ impl Physics3d {
             .position(pose_at(collider.position, collider.rotation))
             .friction(collider.friction.into())
             .restitution(collider.restitution.into())
-            .collision_groups(CollisionMask::ALL.groups(collider.layer))
-            .user_data(part_data(owner, key));
+            .collision_groups(CollisionMask::ALL.groups(collider.layer));
+        self.insert_built_static(owner, key, built);
+        Ok(())
+    }
+
+    /// Comme [`Physics3d::insert_static`], la forme, la place et la couche étant déjà prêtes.
+    pub fn insert_built_static(&mut self, owner: Entity, key: u64, collider: rp::ColliderBuilder) {
         self.remove_static(owner, key);
+        let built = collider.user_data(part_data(owner, key));
         let handle = self.rapier_mut().insert_collider(built, None);
         self.statics_changed = true;
         self.scenery_revision += 1;
         self.statics.entry(owner).or_default().insert(key, handle);
-        Ok(())
     }
 
     /// Retire un morceau ; `false` s'il n'existait pas.

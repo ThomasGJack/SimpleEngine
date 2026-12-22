@@ -262,6 +262,9 @@ fn cube_root(x: f32) -> f32 {
     r
 }
 
+/// Morceaux découpés d'affilée par un même cœur.
+const CELLS_PER_TASK: usize = 16;
+
 /// Cellules de Voronoï de `solid` : `(forme, numéro du germe)`.
 fn cells(solid: &Convex, sites: &[Vec3], first: u32, metric: Vec3) -> Vec<Convex> {
     let reach = |cell: &Convex, site: Vec3| {
@@ -272,36 +275,29 @@ fn cells(solid: &Convex, sites: &[Vec3], first: u32, metric: Vec3) -> Vec<Convex
             .fold(0.0, f32::max)
             .sqrt()
     };
-    let mut order: Vec<(f32, u32)> = Vec::with_capacity(sites.len());
-    sites
-        .iter()
-        .enumerate()
-        .map(|(i, &site)| {
-            order.clear();
-            order.extend(
-                sites
-                    .iter()
-                    .enumerate()
-                    .filter(|(j, _)| *j != i)
-                    .map(|(j, q)| (((*q - site) * metric).length_squared(), j as u32)),
-            );
-            order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-            let mut cell = solid.clone();
-            let mut radius = reach(&cell, site);
-            for &(d2, j) in &order {
-                // Plus loin que deux rayons, un germe ne coupe plus rien.
-                if d2 > 4.0 * radius * radius {
-                    break;
-                }
-                let other = sites[j as usize];
-                let normal = (other - site) * metric * metric;
-                let offset = normal.dot((other + site) * 0.5);
-                cell.clip(normal, offset, first + j);
-                radius = reach(&cell, site);
+    se_core::par_map(sites, CELLS_PER_TASK, |i, &site| {
+        let mut order: Vec<(f32, u32)> = sites
+            .iter()
+            .enumerate()
+            .filter(|(j, _)| *j != i)
+            .map(|(j, q)| (((*q - site) * metric).length_squared(), j as u32))
+            .collect();
+        order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let mut cell = solid.clone();
+        let mut radius = reach(&cell, site);
+        for &(d2, j) in &order {
+            // Plus loin que deux rayons, un germe ne coupe plus rien.
+            if d2 > 4.0 * radius * radius {
+                break;
             }
-            cell
-        })
-        .collect()
+            let other = sites[j as usize];
+            let normal = (other - site) * metric * metric;
+            let offset = normal.dot((other + site) * 0.5);
+            cell.clip(normal, offset, first + j);
+            radius = reach(&cell, site);
+        }
+        cell
+    })
 }
 
 fn anchored(cell: &Convex, boxy: bool, (half, foot): (Vec3, f32), anchors: Anchors) -> bool {

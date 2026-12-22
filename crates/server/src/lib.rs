@@ -51,6 +51,9 @@ pub use mcp::{ServerMcp, server_tool_defs};
 pub use metrics::{ServerMetrics, TickMetrics};
 pub use persistence::{PersistMetrics, Persistence};
 
+/// Ticks joués par [`GameServer::settle`] : le vent attend que la physique ait lu la scène.
+const SETTLE_TICKS: usize = 2;
+
 /// Options de démarrage de [`GameServer::with_setup`].
 #[derive(Default)]
 pub struct ServerSetup<'a> {
@@ -464,6 +467,18 @@ impl GameServer {
             next_tick: now,
             last_receive: now,
         })
+    }
+
+    /// Finit le chargement avant d'accueillir les joueurs : au premier tick la physique lit la
+    /// scène et les gravats se découpent, au deuxième le vent calcule sa carte d'abri. Le monde
+    /// avance de ces deux ticks, comme il l'aurait fait en attendant le premier joueur.
+    pub fn settle(&mut self) {
+        for _ in 0..SETTLE_TICKS {
+            self.tick();
+        }
+        self.ticks = TickMetrics::new(1.0 / self.engine.step().as_secs_f64());
+        self.last_receive = Instant::now();
+        self.next_tick = self.last_receive + self.engine.step();
     }
 
     /// Un tick logique complet : entrées, logique, réplication. Mesuré.
