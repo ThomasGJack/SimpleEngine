@@ -145,7 +145,8 @@ pub fn ray_shape(
     }
     let ray = rp::Ray::new(v(query.origin), v(dir));
     shape
-        .shared(Vec3::ONE)
+        .build(Vec3::ONE)
+        .ok()?
         .cast_ray(&pose_of(at, rotation), &ray, query.max_distance, true)
 }
 
@@ -267,7 +268,7 @@ impl Physics3d {
             stop_at_penetration: false,
             ..ShapeCastOptions::default()
         };
-        let shape = shape.shared(Vec3::ONE);
+        let shape = shape.build(Vec3::ONE).ok()?;
         let start = pose_of(from, rotation);
         let (handle, hit) = filter.with(&|_| true, |f| {
             self.rapier()
@@ -292,7 +293,9 @@ impl Physics3d {
         rotation: Quat,
         filter: &QueryFilter3d,
     ) -> Vec<Entity> {
-        let shape = shape.shared(Vec3::ONE);
+        let Ok(shape) = shape.build(Vec3::ONE) else {
+            return Vec::new();
+        };
         let mut found: Vec<Entity> = filter.with(&|_| true, |f| {
             self.rapier()
                 .intersect_shape(pose_of(at, rotation), &*shape, f)
@@ -315,7 +318,9 @@ impl Physics3d {
         walkable_y: f32,
         filter: &QueryFilter3d,
     ) -> Vec3 {
-        let shape = shape.shared(Vec3::ONE);
+        let Ok(shape) = shape.build(Vec3::ONE) else {
+            return at;
+        };
         let mut p = at;
         // Un coin entre deux murs demande quelques passes.
         for _ in 0..6 {

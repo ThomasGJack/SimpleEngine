@@ -147,6 +147,7 @@ impl HeadlessEditor {
             &mut self.state.engine,
             (scaled(width), scaled(height)),
             game_camera,
+            self.state.game.ui.as_mut(),
         )?;
         let rendered = std::time::Instant::now();
         self.time += FRAME.as_secs_f64();

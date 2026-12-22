@@ -20,12 +20,36 @@ $depot = Split-Path -Parent $PSScriptRoot
 Set-Location $depot
 
 if (-not $SansCompiler) {
-    cargo build --profile dist -p client --no-default-features
-    if ($LASTEXITCODE -ne 0) { throw "compilation du client impossible" }
+    # Sans cela, l'exécutable contient les dossiers de la machine qui compile, donc le nom du
+    # compte Windows. Le séparateur \x1f accepte les espaces dans les chemins.
+    $cargo = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE ".cargo" }
+    $anciens = $env:CARGO_ENCODED_RUSTFLAGS
+    $env:CARGO_ENCODED_RUSTFLAGS = @(
+        "--remap-path-prefix=$env:USERPROFILE=/compte",
+        "--remap-path-prefix=$cargo=/cargo",
+        "--remap-path-prefix=$depot=/simpleengine",
+        "-Clink-arg=/PDBALTPATH:%_PDB%"
+    ) -join [char]0x1f
+    $env:SE_SOURCE_DIR = "."
+    try {
+        cargo build --profile dist -p client --no-default-features
+        if ($LASTEXITCODE -ne 0) { throw "compilation du client impossible" }
+    } finally {
+        $env:CARGO_ENCODED_RUSTFLAGS = $anciens
+        $env:SE_SOURCE_DIR = $null
+    }
 }
 $cible = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { "target" }
 $exe = Join-Path $cible "dist\client.exe"
 if (-not (Test-Path $exe)) { throw "« $exe » introuvable : relancer sans -SansCompiler" }
+
+# Un exécutable distribué ne dit rien de la machine qui l'a compilé.
+$contenu = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes((Resolve-Path $exe)))
+foreach ($prive in "\$env:USERNAME\", "/$env:USERNAME/", "$depot") {
+    if ($contenu.IndexOf($prive, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+        throw "l'exécutable contient un chemin de cette machine : recompiler sans -SansCompiler"
+    }
+}
 
 $jeu = Join-Path $Sortie "VilleRP"
 if (Test-Path $jeu) { Remove-Item -Recurse -Force $jeu }

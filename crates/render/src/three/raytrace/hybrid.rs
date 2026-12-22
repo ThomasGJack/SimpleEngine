@@ -15,6 +15,7 @@
 use glam::{Mat4, Vec3};
 use serde::Serialize;
 
+use super::SceneTlas;
 use crate::GpuContext;
 use crate::three::reference::{ReferenceTracer, TraceRequest};
 
@@ -132,8 +133,10 @@ pub struct RayTracingStats {
     pub denoise: bool,
     /// Taille des textures tracées (mi-résolution ou pleine).
     pub trace_size: [u32; 2],
-    /// Instances dans la TLAS.
+    /// Instances dans les TLAS (décor immobile et objets mobiles).
     pub instances: u32,
+    /// Reconstructions depuis le début : TLAS du décor, TLAS des objets mobiles.
+    pub rebuilds: [u64; 2],
     /// Échantillons accumulés par pixel (path tracing).
     pub path_samples: u32,
     /// Replis utilisés à la place (carte d'ombre, SSAO, SSR…).
@@ -268,28 +271,29 @@ pub(crate) fn hybrid_source(vertex_return: bool) -> String {
         )
         .replacen(
             "//#tlas_binding",
-            "@group(0) @binding(1) var tlas: acceleration_structure<vertex_return>;",
+            "@group(0) @binding(1) var tlas: acceleration_structure<vertex_return>;\n\
+             @group(0) @binding(10) var tlas_moving: acceleration_structure<vertex_return>;",
             1,
         )
         .replace("RAY_QUERY_TYPE", "ray_query<vertex_return>")
-        .replacen(
+        .replace(
             "//#hit_normal",
             "let v = getCommittedHitVertexPositions(&rq);\n    \
              var nn = normalize(h.object_to_world * vec4<f32>(cross(v[1] - v[0], v[2] - v[0]), 0.0));\n    \
              if dot(nn, dir) > 0.0 {\n        nn = -nn;\n    }\n    \
              out.normal = nn;",
-            1,
         )
     } else {
         src.replacen("//#vertex_return_enable", "", 1)
             .replacen(
                 "//#tlas_binding",
-                "@group(0) @binding(1) var tlas: acceleration_structure;",
+                "@group(0) @binding(1) var tlas: acceleration_structure;\n\
+                 @group(0) @binding(10) var tlas_moving: acceleration_structure;",
                 1,
             )
             .replace("RAY_QUERY_TYPE", "ray_query")
             // Sans les sommets : la normale est approchée par la direction d'arrivée.
-            .replacen("//#hit_normal", "out.normal = -dir;", 1)
+            .replace("//#hit_normal", "out.normal = -dir;")
     }
 }
 
@@ -359,6 +363,12 @@ impl HybridTracer {
                 uniform(0, false),
                 wgpu::BindGroupLayoutEntry {
                     binding: 1,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::AccelerationStructure { vertex_return },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 10,
                     visibility: wgpu::ShaderStages::COMPUTE,
                     ty: wgpu::BindingType::AccelerationStructure { vertex_return },
                     count: None,
@@ -580,7 +590,7 @@ impl HybridTracer {
     fn trace_group(
         &self,
         device: &wgpu::Device,
-        tlas: &wgpu::Tlas,
+        tlas: SceneTlas<'_>,
         g: &GBuffer<'_>,
         t: &Targets,
     ) -> wgpu::BindGroup {
@@ -594,7 +604,11 @@ impl HybridTracer {
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::AccelerationStructure(tlas),
+                    resource: wgpu::BindingResource::AccelerationStructure(tlas.still),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 10,
+                    resource: wgpu::BindingResource::AccelerationStructure(tlas.moving),
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
@@ -720,7 +734,7 @@ impl HybridTracer {
         &mut self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
-        (tlas, colors): (&wgpu::Tlas, &[[f32; 4]]),
+        (tlas, colors): (SceneTlas<'_>, &[[f32; 4]]),
         g: &GBuffer<'_>,
         f: &RtFrame,
         req: &HybridRequest,
@@ -816,7 +830,7 @@ impl HybridTracer {
         &mut self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
-        (tlas, reference): (&wgpu::Tlas, &ReferenceTracer),
+        (tlas, reference): (SceneTlas<'_>, &ReferenceTracer),
         g: &GBuffer<'_>,
         f: &RtFrame,
         req: &PathRequest,
@@ -917,7 +931,7 @@ impl HybridTracer {
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         reference: &ReferenceTracer,
-        tlas: &wgpu::Tlas,
+        tlas: SceneTlas<'_>,
         samples: u32,
     ) -> bool {
         let (Some(view), Some((key, done)), Some(t)) =

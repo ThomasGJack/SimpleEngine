@@ -120,6 +120,13 @@ pub fn create_project(
     let template = template(template_id)?;
     let name = name.trim();
     let dir = planned_dir(name, parent)?;
+    let generated = match template.generate {
+        Some(generate) => generate(name).map_err(StarterError::Generate)?,
+        None => Vec::new(),
+    };
+    for (path, content) in &generated {
+        write(&dir.join("assets").join(path), content)?;
+    }
     for file in template.files {
         write(&dir.join(file.path), file.content)?;
     }

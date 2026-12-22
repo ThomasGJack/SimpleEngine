@@ -236,14 +236,16 @@ impl Renderer3d {
             let support = gpu.ray_tracing();
             support.ray_query.then(|| {
                 let mut entries = scene_entries();
-                entries.push(wgpu::BindGroupLayoutEntry {
-                    binding: RT_TLAS_BINDING,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::AccelerationStructure {
-                        vertex_return: false,
-                    },
-                    count: None,
-                });
+                for binding in [RT_TLAS_BINDING, RT_TLAS_MOVING_BINDING] {
+                    entries.push(wgpu::BindGroupLayoutEntry {
+                        binding,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::AccelerationStructure {
+                            vertex_return: false,
+                        },
+                        count: None,
+                    });
+                }
                 entries.push(wgpu::BindGroupLayoutEntry {
                     binding: RT_SHADOW_PARAMS_BINDING,
                     visibility: wgpu::ShaderStages::FRAGMENT,
@@ -340,13 +342,15 @@ impl Renderer3d {
             custom: HashMap::new(),
             overrides,
             override_capacity,
-            effects: EffectsRenderer::new(gpu, target_format),
+            effects: EffectsRenderer::new(gpu, target_format, vitrail.glass_layout()),
             style_target: None,
             upscaler: Upscaler::new(gpu, target_format),
             shadow_pipeline,
             skinned_shadow_pipeline,
             pbr_morph_layout: morph_pipeline_layout,
             pbr_glass_layout: glass_pipeline_layout,
+            volumes: crate::three::volume::VolumeRenderer::new(gpu, vitrail.glass_layout()),
+            volume_lights: Vec::new(),
             vitrail,
             morph_layout,
             morph_weights,
@@ -537,6 +541,7 @@ impl Renderer3d {
             self.occluder_pipelines.push((samples, pipeline));
         }
         self.effects.ensure_samples(device, samples);
+        self.volumes.ensure_samples(device, samples);
         self.massive.ensure_samples(device, samples);
         self.maille.ensure_samples(device, samples);
         if let Some(crowd) = self.crowd.as_mut() {

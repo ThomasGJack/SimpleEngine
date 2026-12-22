@@ -190,6 +190,7 @@ pub fn render_texture(
         &models.asset_root,
         (scene.settings.as_ref(), scene.quality.as_ref()),
     );
+    scene.gather_solids(world, three);
     let movers = scene.movers();
     // La vue de l'éditeur a sa propre caméra : jamais d'écran partagé.
     let views = [(se_render::ViewRect::FULL, camera)];
@@ -198,12 +199,16 @@ pub fn render_texture(
         post,
         dt,
         continuous: true,
+        ahead: alpha.clamp(0.0, 1.0)
+            * world
+                .get_resource::<se_core::FixedStep>()
+                .map_or(0.0, |s| s.0),
         upscaling: models.upscaling_for(scene.quality.as_ref()),
     };
     for frame in &scene.frames(&views, &instances, (&agents, &movers), &settings) {
         three.draw(gpu, encoder, view, size, frame)?;
     }
-    publish_lueur(world, three);
+    publish_lueur(world, gpu, three);
     let revision = models.only_models(&scene).then(|| models.model_revision());
     drop(instances);
     let moved = revision.and_then(|_| models.moved_since(known));

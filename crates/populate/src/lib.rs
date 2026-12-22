@@ -37,8 +37,8 @@ pub use kit::{
 };
 pub use tower::{Tower, TowerParams, TowerPart, TowerPartKind};
 pub use traffic::{
-    Aircraft, Axis, CAR_LENGTH, Car, Flight, LIGHT_CYCLE, Light, Pedestrian, Pose, Street,
-    TrafficCar, TrafficNetwork, TrafficParams, TrafficSim, TrafficStats, install_traffic,
+    Aircraft, Axis, CAR_LENGTH, CROSSWALK, Car, Flight, LIGHT_CYCLE, Light, Pedestrian, Pose,
+    Street, TrafficCar, TrafficNetwork, TrafficParams, TrafficSim, TrafficStats, install_traffic,
     traffic_step,
 };
 pub use vegetation::{
