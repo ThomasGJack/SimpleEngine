@@ -1,258 +1,218 @@
-//! Aile, empennage ou dérive, découpés en bandes le long de l'envergure.
+//! Aile, gouverne ou dérive, découpée en bandes le long de l'envergure.
 //!
-//! Chaque bande sent sa propre vitesse d'air (roulis, lacet, souffle de l'hélice, rafale). C'est
-//! ce qui donne, sans réglage à la main, l'amortissement du roulis, l'aile basse qui décroche la
+//! Chaque bande sent sa propre vitesse d'air (roulis, lacet, souffle de l'hélice). C'est ce qui
+//! donne, sans réglage à la main, l'amortissement du roulis, l'aile basse qui décroche la
 //! première et la vrille.
 //!
 //! Repère du véhicule : X à droite, Y en haut, −Z devant, origine au centre de gravité.
 
 use glam::Vec3;
 
-use super::foil::{Foil, FoilSetting, ground_effect};
+use super::foil::{Foil, FoilSetting, control_effect, ground_effect, lift_slope};
 
-/// Bandes par demi-aile.
-const STRIPS: usize = 4;
+/// Traînée de profil d'une aile.
+pub const WING_DRAG: f32 = 0.012;
+/// Rendement d'envergure d'Oswald d'une aile ordinaire.
+const OSWALD: f32 = 0.8;
+/// Rapport entre la portance prolongée en ligne droite jusqu'au décrochage et la portance
+/// maximale : la courbe s'arrondit.
+const ROUNDING: f32 = 1.15;
+/// Début des ailerons sur un panneau qui porte aussi des volets, en part de sa longueur.
+const AILERONS_FROM: f32 = 0.5;
 
-/// Aile entière (deux demi-ailes si `mirrored`), en unités réelles.
+/// Panneau d'aile : une demi-aile, un demi-empennage ou une dérive.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Wing {
-    /// Quart de corde au milieu de l'aile, ou au pied d'une dérive (m).
-    pub root: Vec3,
-    /// Envergure totale, ou hauteur d'une dérive (m).
-    pub span: f32,
-    /// Corde au milieu (m).
-    pub root_chord: f32,
-    /// Corde au bout (m).
-    pub tip_chord: f32,
-    /// Calage (rad), positif à cabrer.
-    pub incidence: f32,
-    /// Vrillage du bout par rapport au milieu (rad), souvent négatif : le bout décroche après.
-    pub twist: f32,
-    /// Dièdre (rad), positif vers le haut.
-    pub dihedral: f32,
-    /// Flèche du quart de corde (rad), positive vers l'arrière.
-    pub sweep: f32,
-    /// Dérive : dressée vers le haut au lieu de s'étendre de chaque côté.
-    pub vertical: bool,
-    /// Profil.
-    pub foil: Foil,
-    /// Part de la corde en gouverne (ailerons, profondeur, direction).
-    pub control_chord: f32,
-    /// Début de la gouverne, en part de la demi-envergure (0,6 pour des ailerons).
-    pub control_from: f32,
-    /// Part de la corde en volets, entre le milieu de l'aile et le début des ailerons.
-    pub flap_chord: f32,
-}
-
-/// Bande d'aile.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Strip {
-    /// Quart de corde (m).
-    pub at: Vec3,
-    /// Direction de la corde, vers l'avant.
-    pub chord: Vec3,
-    /// Direction de la portance à angle nul.
-    pub normal: Vec3,
-    /// Direction de l'envergure.
-    pub span: Vec3,
     /// Surface (m²).
     pub area: f32,
-    /// Longueur de la corde (m).
-    pub length: f32,
-    /// −1 à gauche, +1 à droite ou sur une dérive.
-    pub side: f32,
-    /// La bande porte la gouverne ; sinon les volets.
-    pub control: bool,
+    /// Allongement de ce panneau.
+    pub aspect: f32,
+    /// 2 si un panneau symétrique prolonge celui-ci.
+    pub pair: f32,
+    /// Vers le bord d'attaque.
+    pub along: Vec3,
+    /// Vers l'extrados.
+    pub normal: Vec3,
+    /// Calage (rad).
+    pub incidence: f32,
+    /// Portance sans incidence.
+    pub camber: f32,
+    /// Part mobile de la corde : aileron, profondeur ou direction.
+    pub control: f32,
+    /// Part de la corde en volets, sur la moitié du panneau proche du fuselage.
+    pub flap: f32,
+    /// Décrochage (rad).
+    pub stall: f32,
+    /// Nombre de bandes.
+    pub strips: u8,
 }
 
-/// Air et commandes d'une aile à un instant.
+/// Air et commandes d'un panneau à un instant.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct StripAir {
+pub struct WingAir {
     /// Vitesse du véhicule dans l'air, dans son repère (m/s).
     pub velocity: Vec3,
     /// Vitesse de rotation, dans son repère (rad/s).
     pub spin: Vec3,
-    /// Densité de l'air (kg/m³).
+    /// Densité (kg/m³).
     pub density: f32,
-    /// Braquage de la gouverne (rad), positif vers le bas. Des ailerons s'opposent : la valeur
-    /// est celle de l'aile gauche, l'inverse à droite.
+    /// Braquage de la gouverne (rad), positif quand il augmente la portance.
     pub control: f32,
-    /// La gouverne se braque en sens opposé de chaque côté.
-    pub aileron: bool,
     /// Braquage des volets (rad).
     pub flaps: f32,
     /// Givre, de 0 à 1.
     pub ice: f32,
-    /// Hauteur au-dessus du sol (m).
+    /// Hauteur du panneau au-dessus du sol (m).
     pub height: f32,
-    /// Déflexion vers le bas de l'air par une aile située devant (rad).
+    /// Angle dont une aile placée devant rabat l'air (rad).
     pub downwash: f32,
-    /// Vitesse d'air ajoutée vers l'arrière par une hélice (m/s).
-    pub slipstream: f32,
 }
 
-impl Default for StripAir {
+impl Default for WingAir {
     fn default() -> Self {
         Self {
             velocity: Vec3::ZERO,
             spin: Vec3::ZERO,
             density: 1.225,
             control: 0.0,
-            aileron: false,
             flaps: 0.0,
             ice: 0.0,
             height: f32::INFINITY,
             downwash: 0.0,
-            slipstream: 0.0,
         }
     }
 }
 
-/// Effort d'une aile sur le véhicule.
+/// Effort d'un panneau sur le véhicule.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct WingLoad {
     /// Force (N).
     pub force: Vec3,
-    /// Couple autour du centre de gravité (N·m).
-    pub torque: Vec3,
+    /// Moment autour du centre de gravité (N·m).
+    pub moment: Vec3,
     /// Coefficient de portance moyen.
     pub lift: f32,
-    /// Part décollée de la demi-aile gauche, de 0 à 1.
-    pub stalled_left: f32,
-    /// Part décollée de la demi-aile droite, de 0 à 1.
-    pub stalled_right: f32,
-}
-
-impl WingLoad {
-    /// Part décollée de l'aile entière.
-    pub fn stalled(&self) -> f32 {
-        0.5 * (self.stalled_left + self.stalled_right)
-    }
+    /// Part décrochée, de 0 à 1.
+    pub stalled: f32,
 }
 
 impl Wing {
-    /// Surface (m²).
-    pub fn area(&self) -> f32 {
-        0.5 * (self.root_chord + self.tip_chord) * self.span
+    /// Allongement de la voilure entière.
+    #[must_use]
+    pub fn whole_aspect(&self) -> f32 {
+        (self.aspect * self.pair).max(0.1)
     }
 
-    /// Allongement. Une dérive posée sur le fuselage se comporte comme si elle était 1,5 fois
-    /// plus haute.
-    pub fn aspect(&self) -> f32 {
-        let geometric = self.span * self.span / self.area().max(1e-4);
-        if self.vertical {
-            1.5 * geometric
-        } else {
-            geometric
+    /// Pente de portance (par radian) : aile droite, formule de Helmbold.
+    #[must_use]
+    pub fn slope(&self) -> f32 {
+        lift_slope(self.whole_aspect())
+    }
+
+    /// Longueur du panneau (m).
+    #[must_use]
+    pub fn length(&self) -> f32 {
+        (self.area * self.aspect).max(0.0).sqrt()
+    }
+
+    /// Profil.
+    #[must_use]
+    pub fn foil(&self) -> Foil {
+        Foil {
+            camber_lift: self.camber,
+            max_lift: ((self.slope() * self.stall + self.camber) / ROUNDING).max(0.05),
+            drag: WING_DRAG,
+            oswald: OSWALD,
         }
     }
 
-    /// Angle dont l'air est dévié derrière l'aile : `2 Cz / (π A)`.
-    pub fn downwash(&self, lift: f32) -> f32 {
-        2.0 * lift / (std::f32::consts::PI * self.aspect())
-    }
-
-    /// Bandes de l'aile, de la gauche vers la droite ou du pied vers le haut.
-    pub fn strips(&self) -> impl Iterator<Item = Strip> + '_ {
-        let sides: &[f32] = if self.vertical { &[1.0] } else { &[-1.0, 1.0] };
-        let half = if self.vertical {
-            self.span
-        } else {
-            0.5 * self.span
+    /// Coefficient de portance maximal, volets braqués de `flaps` (rad).
+    #[must_use]
+    pub fn lift_max(&self, flaps: f32) -> f32 {
+        let foil = self.foil();
+        let clean = FoilSetting {
+            aspect: self.whole_aspect(),
+            ..FoilSetting::default()
         };
-        sides.iter().flat_map(move |&side| {
-            (0..STRIPS).map(move |i| {
-                let along = (i as f32 + 0.5) / STRIPS as f32;
-                let length = self.root_chord + (self.tip_chord - self.root_chord) * along;
-                let (sin_d, cos_d) = self.dihedral.sin_cos();
-                // Vers la droite pour les deux côtés, afin que la normale reste vers le haut.
-                let span = if self.vertical {
-                    // Une dérive braquée positivement pousse l'arrière vers la droite.
-                    Vec3::NEG_Y
-                } else {
-                    Vec3::new(cos_d, side * sin_d, 0.0)
-                };
-                let pitch = self.incidence + self.twist * along;
-                let flat = Vec3::NEG_Z;
-                let up = span.cross(flat);
-                let chord = flat * pitch.cos() + up * pitch.sin();
-                let out = if self.vertical { Vec3::Y } else { span * side };
-                let reach = half * along;
-                Strip {
-                    at: self.root + out * reach + Vec3::Z * reach * self.sweep.tan(),
-                    chord,
-                    normal: span.cross(chord),
-                    span,
-                    area: length * half / STRIPS as f32,
-                    length,
-                    side,
-                    control: along >= self.control_from,
-                }
-            })
-        })
+        let flapped = FoilSetting {
+            flap_chord: self.flap,
+            flap_angle: flaps,
+            ..clean
+        };
+        let part = if self.flap > 0.0 { AILERONS_FROM } else { 0.0 };
+        foil.max_lift + (foil.max_lift_with(&flapped) - foil.max_lift) * part
     }
 
-    /// Effort de l'air sur l'aile.
-    pub fn load(&self, air: &StripAir) -> WingLoad {
+    /// Portance gagnée par radian de gouverne, rapportée à la pression dynamique (m²).
+    #[must_use]
+    pub fn control_lift(&self) -> f32 {
+        let part = if self.flap > 0.0 {
+            1.0 - AILERONS_FROM
+        } else {
+            1.0
+        };
+        self.area * part * self.slope() * control_effect(self.control)
+    }
+
+    /// Angle dont l'air est rabattu loin derrière l'aile : `2 Cz / (π A)`.
+    #[must_use]
+    pub fn downwash(&self, lift: f32) -> f32 {
+        2.0 * lift / (std::f32::consts::PI * self.whole_aspect())
+    }
+
+    /// Effort de l'air sur le panneau dont le quart de corde est en `at`.
+    #[must_use]
+    pub fn load(&self, at: Vec3, air: &WingAir) -> WingLoad {
         let mut load = WingLoad::default();
-        let (mut lift, mut area) = (0.0, 0.0);
-        let aspect = self.aspect();
-        for strip in self.strips() {
-            let velocity = air.velocity + air.spin.cross(strip.at) + Vec3::NEG_Z * air.slipstream;
-            let ahead = velocity.dot(strip.chord);
-            let above = velocity.dot(strip.normal);
+        let foil = self.foil();
+        let out = self.along.cross(self.normal);
+        let length = self.length();
+        let chord = self.area / length.max(1e-4);
+        let n = f32::from(self.strips.max(1));
+        let area = self.area / n;
+        // Le côté de l'aile qui s'éloigne du fuselage.
+        let outward = if at.dot(out) < 0.0 { -out } else { out };
+        let lies_flat = self.normal.y.abs() > 0.5;
+        let induced = if lies_flat {
+            ground_effect(air.height, length * self.pair)
+        } else {
+            1.0
+        };
+        for i in 0..self.strips.max(1) {
+            let along = (f32::from(i) + 0.5) / n;
+            let place = at + outward * ((along - 0.5) * length);
+            let v = air.velocity + air.spin.cross(place);
+            let (ahead, above) = (v.dot(self.along), v.dot(self.normal));
             let speed2 = ahead * ahead + above * above;
-            area += strip.area;
             if speed2 < 1e-4 || !speed2.is_finite() {
                 continue;
             }
-            let (chord_part, turn) = if strip.control {
-                let turn = if air.aileron {
-                    -strip.side * air.control
-                } else {
-                    air.control
-                };
-                (self.control_chord, turn)
+            let (flap_chord, flap_angle) = if self.flap > 0.0 && along < AILERONS_FROM {
+                (self.flap, air.flaps)
             } else {
-                (self.flap_chord, air.flaps)
+                (self.control, air.control)
             };
             let setting = FoilSetting {
-                aspect,
-                flap_chord: chord_part,
-                flap_angle: turn,
+                aspect: self.whole_aspect(),
+                flap_chord,
+                flap_angle,
                 ice: air.ice,
-                induced: if self.vertical {
-                    1.0
-                } else {
-                    ground_effect(air.height + strip.at.y, self.span)
-                },
+                induced,
             };
-            // L'air défléchi arrive sous un angle plus faible.
-            let angle = (-above).atan2(ahead) - air.downwash;
-            let c = self.foil.coefficients(angle, &setting);
-            let press = 0.5 * air.density * speed2 * strip.area;
-            let along = (strip.chord * ahead + strip.normal * above) / speed2.sqrt();
-            let across = strip.span.cross(along);
-            // La portance est perpendiculaire à l'air que la bande reçoit, donc penchée en
-            // arrière par la déflexion.
-            let (sin, cos) = air.downwash.sin_cos();
-            let across = across * cos - along * sin;
-            let force = (across * c.lift - along * c.drag) * press;
+            let angle = (-above).atan2(ahead) + self.incidence - air.downwash;
+            let c = foil.coefficients(crate::physics::wrap_angle(angle), &setting);
+            let press = 0.5 * air.density * speed2 * area;
+            let speed = speed2.sqrt();
+            let back = -(self.along * ahead + self.normal * above) / speed;
+            let up = (self.normal * ahead - self.along * above) / speed;
+            // La portance est perpendiculaire à l'air reçu, que l'aile de devant a rabattu.
+            let up = up + back * air.downwash;
+            let force = (up * c.lift + back * c.drag) * press;
             load.force += force;
-            load.torque += strip.at.cross(force) + strip.span * (c.moment * press * strip.length);
-            lift += c.lift * strip.area;
-            let half = if self.vertical { 1.0 } else { 0.5 };
-            let part = c.stalled * strip.area / (half * self.area());
-            if strip.side < 0.0 {
-                load.stalled_left += part;
-            } else {
-                load.stalled_right += part;
-            }
+            load.moment += place.cross(force) + out * (c.moment * press * chord);
+            load.lift += c.lift / n;
+            load.stalled += c.stalled / n;
         }
-        if self.vertical {
-            load.stalled_left = load.stalled_right;
-        }
-        load.lift = lift / area.max(1e-6);
         load
     }
 }
@@ -260,135 +220,134 @@ impl Wing {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::flight::foil::lift_slope;
 
-    /// Aile rectangulaire d'un Cessna 172 : 11 m, 16,2 m².
-    fn wing() -> Wing {
+    const RIGHT: Vec3 = Vec3::new(2.75, 0.0, 0.0);
+
+    /// Demi-aile droite d'un Cessna 172 : 11 m d'envergure, 16,2 m² en tout.
+    fn half() -> Wing {
         Wing {
-            root: Vec3::ZERO,
-            span: 11.0,
-            root_chord: 1.47,
-            tip_chord: 1.47,
+            area: 8.1,
+            aspect: 5.5 * 5.5 / 8.1,
+            pair: 2.0,
+            along: Vec3::NEG_Z,
+            normal: Vec3::Y,
             incidence: 0.0,
-            twist: 0.0,
-            dihedral: 0.0,
-            sweep: 0.0,
-            vertical: false,
-            foil: Foil::default(),
-            control_chord: 0.25,
-            control_from: 0.6,
-            flap_chord: 0.25,
+            camber: 0.25,
+            control: 0.25,
+            flap: 0.0,
+            stall: 0.28,
+            strips: 4,
+        }
+    }
+
+    fn both(air: &WingAir) -> WingLoad {
+        let (r, l) = (half().load(RIGHT, air), half().load(-RIGHT, air));
+        WingLoad {
+            force: r.force + l.force,
+            moment: r.moment + l.moment,
+            lift: 0.5 * (r.lift + l.lift),
+            stalled: 0.5 * (r.stalled + l.stalled),
         }
     }
 
     /// Air reçu à 50 m/s sous un angle d'attaque (rad).
-    fn flying(angle: f32) -> StripAir {
-        StripAir {
+    fn flying(angle: f32) -> WingAir {
+        WingAir {
             velocity: Vec3::new(0.0, -50.0 * angle.sin(), -50.0 * angle.cos()),
-            ..StripAir::default()
+            ..WingAir::default()
         }
     }
 
     #[test]
     fn level_flight_gives_the_lift_and_drag_of_the_formula() {
-        let (w, a) = (wing(), 0.05_f32);
-        let load = w.load(&flying(a));
-        let cl = 0.25 + lift_slope(w.aspect()) * a;
-        let q = 0.5 * 1.225 * 2500.0 * w.area();
-        let cd = 0.009 + cl * cl / (std::f32::consts::PI * 0.8 * w.aspect());
-        // Portance vers le haut, traînée vers l'arrière, perpendiculaires à l'air reçu.
+        let a = 0.05_f32;
+        let load = both(&flying(a));
+        let cl = 0.25 + half().slope() * a;
+        let q = 0.5 * 1.225 * 2500.0 * 16.2;
+        let cd = WING_DRAG + cl * cl / (std::f32::consts::PI * OSWALD * half().whole_aspect());
         let up = load.force.y * a.cos() - load.force.z * a.sin();
         let back = load.force.z * a.cos() + load.force.y * a.sin();
-        // `up` est mesuré le long de la portance (0, cos α, −sin α).
         assert!((up / (q * cl) - 1.0).abs() < 0.001, "{up} {}", q * cl);
         assert!((back / (q * cd) - 1.0).abs() < 0.001, "{back} {}", q * cd);
-        assert!(load.force.x.abs() < 0.01 && load.torque.y.abs() < 0.01);
+        assert!(load.force.x.abs() < 0.01 && load.moment.y.abs() < 0.01);
     }
 
     #[test]
     fn roll_is_damped_as_the_formula_says_until_the_wing_stalls() {
-        let w = wing();
-        let roll = |angle: f32, p: f32| {
-            // Autour de −Z : positif à droite.
-            let air = StripAir {
+        // Autour de −Z : positif à droite.
+        let p = 0.2;
+        let roll = |angle: f32| {
+            let air = WingAir {
                 spin: Vec3::NEG_Z * p,
                 ..flying(angle)
             };
-            w.load(&air).torque.dot(Vec3::NEG_Z)
+            both(&air).moment.dot(Vec3::NEG_Z)
         };
         // Aile rectangulaire : Clp = −(a + Cx) / 6 pour p b / 2V, en théorie des bandes.
-        let p = 0.2;
-        let expected = -(lift_slope(w.aspect()) + 0.013) / 6.0
+        let expected = -(half().slope() + WING_DRAG) / 6.0
             * (p * 11.0 / 100.0)
-            * 0.5
-            * 1.225
-            * 2500.0
-            * w.area()
-            * 11.0;
-        let got = roll(0.0, p);
+            * (0.5 * 1.225 * 2500.0 * 16.2 * 11.0);
+        let got = roll(0.0);
         assert!((got / expected - 1.0).abs() < 0.03, "{got} {expected}");
         // Décrochée, l'aile qui descend porte moins : le roulis s'entretient, c'est la vrille.
-        let stall = w.foil.stall_angle(&FoilSetting {
-            aspect: w.aspect(),
-            ..FoilSetting::default()
-        });
-        assert!(roll(stall + 0.05, p) > 0.0, "{}", roll(stall + 0.05, p));
+        assert!(roll(0.34) > 0.0, "{}", roll(0.34));
     }
 
     #[test]
-    fn controls_turn_the_expected_way() {
-        let w = wing();
-        let right = w.load(&StripAir {
-            control: 0.2,
-            aileron: true,
-            ..flying(0.03)
-        });
-        assert!(right.torque.dot(Vec3::NEG_Z) > 1000.0, "roulis à droite");
-        let tail = Wing {
-            root: Vec3::new(0.0, 0.0, 4.5),
-            span: 3.4,
-            root_chord: 1.0,
-            tip_chord: 1.0,
-            control_from: 0.0,
-            foil: Foil {
-                camber_lift: 0.0,
-                ..Foil::default()
+    fn controls_flaps_and_downwash_push_the_expected_way() {
+        let plain = half().load(RIGHT, &flying(0.03));
+        let down = half().load(
+            RIGHT,
+            &WingAir {
+                control: 0.2,
+                ..flying(0.03)
             },
-            ..w
+        );
+        assert!(down.force.y > plain.force.y + 1000.0);
+        // La mesure suit l'efficacité annoncée (petits angles).
+        let small = half().load(
+            RIGHT,
+            &WingAir {
+                control: 0.02,
+                ..flying(0.0)
+            },
+        );
+        let rate = (small.force.y - half().load(RIGHT, &flying(0.0)).force.y) / 0.02;
+        let told = half().control_lift() * 0.5 * 1.225 * 2500.0;
+        assert!((rate / told - 1.0).abs() < 0.02, "{rate} {told}");
+        let flapped = Wing {
+            flap: 0.25,
+            ..half()
         };
-        let up = tail.load(&StripAir {
-            control: -0.2,
-            ..flying(0.0)
-        });
-        assert!(up.torque.x > 100.0, "gouverne levée : le nez monte");
-        let fin = Wing {
-            vertical: true,
-            span: 1.5,
-            ..tail
-        };
-        let push = fin.load(&StripAir {
-            control: 0.2,
-            ..flying(0.0)
-        });
-        assert!(push.force.x > 50.0 && push.torque.y > 50.0, "{push:?}");
-        // Dérapage à droite : la dérive ramène le nez dans le vent.
-        let slip = fin.load(&StripAir {
-            velocity: Vec3::new(5.0, 0.0, -50.0),
-            ..StripAir::default()
-        });
-        assert!(slip.torque.y < -50.0, "{slip:?}");
+        assert!(flapped.lift_max(0.6) > flapped.lift_max(0.0) + 0.1);
+        let behind = half().load(
+            RIGHT,
+            &WingAir {
+                downwash: 0.05,
+                ..flying(0.05)
+            },
+        );
+        assert!(behind.lift < half().load(RIGHT, &flying(0.05)).lift - 0.1);
     }
 
     #[test]
-    fn dihedral_raises_the_wing_you_slip_towards() {
-        let w = Wing {
-            dihedral: 0.1,
-            ..wing()
+    fn a_fin_turns_the_nose_into_the_wind() {
+        // Dérive : l'extrados regarde à gauche.
+        let fin = Wing {
+            area: 1.5,
+            aspect: 1.3,
+            pair: 1.0,
+            normal: Vec3::NEG_X,
+            camber: 0.0,
+            ..half()
         };
-        let slip = w.load(&StripAir {
-            velocity: Vec3::new(5.0, 0.0, -50.0),
-            ..StripAir::default()
-        });
-        assert!(slip.torque.dot(Vec3::NEG_Z) < -100.0, "{slip:?}");
+        let slip = fin.load(
+            Vec3::new(0.0, 0.8, 4.5),
+            &WingAir {
+                velocity: Vec3::new(5.0, 0.0, -50.0),
+                ..WingAir::default()
+            },
+        );
+        assert!(slip.moment.y < -50.0, "{slip:?}");
     }
 }

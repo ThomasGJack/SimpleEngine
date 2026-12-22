@@ -8,12 +8,16 @@
 
 use std::f32::consts::PI;
 
+use super::air::Air;
+
 /// Pente de portance d'une pale (par radian).
 const BLADE_SLOPE: f32 = 5.73;
 /// Surcoût de la puissance induite d'un vrai rotor (pertes en bout, répartition inégale).
 const INDUCED_LOSS: f32 = 1.15;
 /// Charge de pale (Ct/σ) où les pales décrochent.
 const BLADE_STALL: f32 = 0.16;
+/// Charge de pale à la poussée maximale d'un rotor bien dimensionné.
+const DESIGN_LOADING: f32 = 0.11;
 /// Temps (s) que met l'air à prendre sa nouvelle vitesse.
 const INFLOW_LAG: f32 = 0.08;
 
@@ -125,6 +129,32 @@ pub fn ground_cushion(height: f32, radius: f32, edge_ratio: f32) -> f32 {
 }
 
 impl Rotor {
+    /// Rotor qui donne la poussée `thrust` (N) avec la figure de mérite `merit` au niveau de la
+    /// mer, pales à mi-chemin du décrochage. `tip` : vitesse du bout des pales (m/s) ; `mass` :
+    /// masse des pales (kg).
+    pub fn sized(radius: f32, thrust: f32, merit: f32, tip: f32, mass: f32) -> Self {
+        let density = Air::standard(0.0).density;
+        let disc = PI * radius * radius;
+        let press = density * disc * tip * tip;
+        let solidity = (thrust / (DESIGN_LOADING * press)).clamp(0.005, 0.5);
+        let inflow = (thrust / (2.0 * density * disc)).sqrt();
+        // La figure de mérite dit ce que coûte le frottement des pales, la perte induite mise
+        // à part.
+        let friction = thrust * inflow * (1.0 / merit.clamp(0.1, 1.0) - INDUCED_LOSS);
+        let drag = (friction * 8.0 / (solidity * press * tip)).clamp(0.004, 0.2);
+        let blades = 2.0;
+        Self {
+            radius,
+            blades,
+            chord: solidity * PI * radius / blades,
+            twist: -0.14,
+            drag,
+            speed: tip / radius,
+            // Des barres tournant autour d'un bout.
+            inertia: (mass * radius * radius / 3.0).max(1e-7),
+        }
+    }
+
     /// Surface du disque (m²).
     pub fn disc(&self) -> f32 {
         PI * self.radius * self.radius
@@ -168,7 +198,8 @@ impl Rotor {
         let press = air.density * self.disc() * tip * tip;
         let thrust = loading * sigma * press;
         // Pales décrochées : traînée de profil multipliée.
-        let profile = sigma * self.drag / 8.0 * press * tip * (1.0 + 4.0 * (stall / (1.0 + stall)).powi(2));
+        let profile =
+            sigma * self.drag / 8.0 * press * tip * (1.0 + 4.0 * (stall / (1.0 + stall)).powi(2));
         let induced = thrust * (air.climb + INDUCED_LOSS * state.inflow);
         RotorLoad {
             thrust,
@@ -227,13 +258,18 @@ impl Rotor {
 
     /// Pas collectif (rad) qui donne une poussée (N) à un régime, à l'équilibre.
     pub fn collective_for(&self, thrust: f32, speed: f32, air: &RotorAir) -> f32 {
+        self.pitch_for(thrust, speed, self.inflow_for(thrust, air), air)
+    }
+
+    /// Comme [`Self::collective_for`], la vitesse induite étant connue.
+    pub fn pitch_for(&self, thrust: f32, speed: f32, inflow: f32, air: &RotorAir) -> f32 {
         let tip = (speed * self.radius).max(1.0);
         let wanted = thrust / (air.density * self.disc() * tip * tip * self.solidity()).max(1e-6);
         // Inverse du plafond de décrochage.
         let share = (wanted.abs() / BLADE_STALL).min(0.98).powi(6);
         let wanted =
             wanted.clamp(-0.98 * BLADE_STALL, 0.98 * BLADE_STALL) / (1.0 - share).powf(1.0 / 6.0);
-        let lambda = (air.climb + self.inflow_for(thrust, air)) / tip;
+        let lambda = (air.climb + inflow) / tip;
         let mu2 = (air.edge / tip).min(1.0).powi(2);
         3.0 * (2.0 * wanted / BLADE_SLOPE + 0.5 * lambda - 0.25 * self.twist * (1.0 + mu2))
             / (1.0 + 1.5 * mu2)

@@ -22,4 +22,4 @@ pub use air::Air;
 pub use foil::{Foil, FoilCoefficients, FoilSetting};
 pub use rotor::{Rotor, RotorAir, RotorLoad, RotorState};
 pub use thrust::{Jet, Propeller};
-pub use wing::{Strip, StripAir, Wing, WingLoad};
+pub use wing::{Wing, WingAir, WingLoad};

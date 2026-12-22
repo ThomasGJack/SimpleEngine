@@ -192,7 +192,7 @@ fn built_input(
             };
             fly(ai, state, error, stall * 1.2)
         }
-        VehicleKind::Helicopter | VehicleKind::Spaceship => {
+        VehicleKind::Helicopter | VehicleKind::Spaceship | VehicleKind::Aerostat => {
             let missing = ai.cruise_altitude - state.position.y;
             let buttons = if missing > 3.0 {
                 BUTTON_THROTTLE_UP

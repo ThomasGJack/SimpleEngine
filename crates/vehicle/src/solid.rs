@@ -171,6 +171,7 @@ pub fn mass(kind: VehicleKind) -> f32 {
         VehicleKind::Helicopter => 1000.0,
         VehicleKind::Submarine => 24_000.0,
         VehicleKind::Spaceship => 5000.0,
+        VehicleKind::Aerostat => 600.0,
     }
 }
 

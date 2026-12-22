@@ -66,6 +66,18 @@ pub trait Ground: Send + Sync {
         self.surface(x, z)
     }
 
+    /// Écart de température de l'air (K) avec l'atmosphère standard, en `at` (phase 169).
+    fn warmth(&self, at: Vec3) -> f32 {
+        let _ = at;
+        0.0
+    }
+
+    /// Humidité (0 à 1) qui givre une aile quand il gèle, en `at`. Par défaut : air sec.
+    fn icing(&self, at: Vec3) -> f32 {
+        let _ = at;
+        0.0
+    }
+
     /// Premier mur sur le trajet d'une boule de `radius` m, de `from` à `from + delta` :
     /// part du trajet parcourue et normale du mur. Par défaut : rien.
     fn sweep(&self, from: Vec3, delta: Vec3, radius: f32) -> Option<(f32, Vec3)> {
@@ -99,6 +111,14 @@ impl Ground for AtLevel<'_> {
 
     fn sweep(&self, from: Vec3, delta: Vec3, radius: f32) -> Option<(f32, Vec3)> {
         self.ground.sweep(from, delta, radius)
+    }
+
+    fn warmth(&self, at: Vec3) -> f32 {
+        self.ground.warmth(at)
+    }
+
+    fn icing(&self, at: Vec3) -> f32 {
+        self.ground.icing(at)
     }
 }
 

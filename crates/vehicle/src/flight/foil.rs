@@ -50,7 +50,7 @@ impl Default for Foil {
 pub struct FoilSetting {
     /// Allongement de l'aile entière (envergure² / surface).
     pub aspect: f32,
-    /// Part de la corde occupée par la gouverne ou le volet (0 à 0,5).
+    /// Part de la corde occupée par la gouverne ou le volet (0 à 1).
     pub flap_chord: f32,
     /// Braquage vers le bas (rad), positif quand il augmente la portance.
     pub flap_angle: f32,
@@ -110,6 +110,13 @@ pub fn flap_effectiveness(chord: f32) -> f32 {
     1.0 - (theta - theta.sin()) / PI
 }
 
+/// Effet d'une vraie gouverne : la fente et le frottement en prennent une part, sauf quand
+/// toute la surface tourne.
+pub fn control_effect(chord: f32) -> f32 {
+    let chord = chord.clamp(0.0, 1.0);
+    flap_effectiveness(chord) * (FLAP_EFFICIENCY + (1.0 - FLAP_EFFICIENCY) * chord * chord)
+}
+
 fn smooth(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
@@ -119,7 +126,7 @@ impl Foil {
     /// Coefficient maximal d'une aile ainsi réglée.
     pub fn max_lift_with(&self, setting: &FoilSetting) -> f32 {
         let ice = 1.0 - ICE_LIFT_LOSS * setting.ice.clamp(0.0, 1.0);
-        (self.max_lift + FLAP_AT_STALL * self.flap_lift(setting)).max(0.05) * ice
+        (self.max_lift + self.stall_gain(setting)).max(0.05) * ice
     }
 
     /// Portance ajoutée par la gouverne, à angle égal.
@@ -131,9 +138,13 @@ impl Foil {
         // Au-delà d'une vingtaine de degrés, l'air se décolle de la gouverne.
         let useful = 0.45 * (turn / 0.45).tanh();
         lift_slope(setting.aspect / setting.induced.max(0.1))
-            * flap_effectiveness(setting.flap_chord)
-            * FLAP_EFFICIENCY
+            * control_effect(setting.flap_chord)
             * useful
+    }
+
+    /// Gain au coefficient maximal : aucun si toute la surface tourne.
+    fn stall_gain(&self, setting: &FoilSetting) -> f32 {
+        FLAP_AT_STALL * (1.0 - setting.flap_chord.clamp(0.0, 1.0)) * self.flap_lift(setting)
     }
 
     /// Angle d'attaque (rad) où la portance est maximale.

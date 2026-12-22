@@ -37,11 +37,6 @@ impl Propeller {
         }
         (k * v * (speed + v), v)
     }
-
-    /// Traînée (N) d'une hélice qui tourne à vide, poussée par l'air ; 0 en drapeau.
-    pub fn windmill_drag(&self, speed: f32, density: f32) -> f32 {
-        0.5 * density * 0.1 * self.disc() * speed * speed.abs()
-    }
 }
 
 /// Part de la puissance d'un moteur à pistons sans compresseur, selon la densité rapportée à
@@ -55,10 +50,6 @@ pub fn piston_power(density_ratio: f32) -> f32 {
 pub struct Jet {
     /// Poussée au sol, à l'arrêt (N).
     pub thrust: f32,
-    /// Temps de montée en régime (s).
-    pub spool: f32,
-    /// Consommation (kg de carburant par newton et par seconde).
-    pub burn: f32,
 }
 
 impl Jet {
@@ -68,11 +59,6 @@ impl Jet {
         let mach = (speed / air.sound_speed()).clamp(0.0, 1.2);
         let ram = 0.568 + 0.25 * (1.2 - mach).powi(3);
         self.thrust * level.clamp(0.0, 1.0) * ram * air.density_ratio().powf(0.6)
-    }
-
-    /// Régime après `dt` secondes, vers celui que demande la manette.
-    pub fn spooled(&self, level: f32, wanted: f32, dt: f32) -> f32 {
-        level + (wanted.clamp(0.0, 1.0) - level) * (1.0 - (-dt / self.spool.max(0.01)).exp())
     }
 }
 
@@ -103,16 +89,11 @@ mod tests {
         let ratio = Air::standard(3_000.0).density_ratio();
         // Un moteur atmosphérique garde environ 70 % de sa puissance à 3 000 m.
         assert!((piston_power(ratio) - 0.71).abs() < 0.03);
-        let jet = Jet {
-            thrust: 120_000.0,
-            spool: 3.0,
-            burn: 1.0e-5,
-        };
+        let jet = Jet { thrust: 120_000.0 };
         let ground = jet.thrust(1.0, 0.0, &Air::standard(0.0));
         assert!((ground / 120_000.0 - 1.0).abs() < 0.001);
         let high = Air::standard(11_000.0);
         let cruise = jet.thrust(1.0, 0.8 * high.sound_speed(), &high);
         assert!((0.2..0.4).contains(&(cruise / ground)), "{cruise}");
-        assert!((jet.spooled(0.0, 1.0, 3.0) - 0.632).abs() < 0.001);
     }
 }
