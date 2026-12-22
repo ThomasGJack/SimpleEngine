@@ -8,16 +8,22 @@ apks=$1
 out=$2
 mkdir -p "$out"
 export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+# avdmanager et emulator ne choisissent pas toujours le même dossier par défaut.
+export ANDROID_AVD_HOME="$HOME/.android/avd"
+mkdir -p "$ANDROID_AVD_HOME"
 outils=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
 image="system-images;android-34;google_apis;x86_64"
 
 if ! adb get-state >/dev/null 2>&1; then
-  yes 2>/dev/null | sdkmanager --install "$image" emulator platform-tools >/dev/null || true
+  { yes 2>/dev/null || true; } | sdkmanager --install "$image" emulator platform-tools | tail -3
   echo no | avdmanager create avd --force --name se --package "$image" --device pixel_6 >/dev/null
   emulator -avd se -no-window -no-audio -no-boot-anim -no-snapshot -accel on -memory 4096 \
     -gpu swiftshader_indirect >"$out/emulateur.txt" 2>&1 &
-  timeout 300 adb wait-for-device
-  timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
+  if ! timeout 480 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 2; done'; then
+    echo "ÉCHEC : l'émulateur n'a pas démarré"
+    tail -60 "$out/emulateur.txt"
+    exit 1
+  fi
 fi
 adb shell settings put global window_animation_scale 0
 adb shell input keyevent KEYCODE_WAKEUP

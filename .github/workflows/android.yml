@@ -91,8 +91,57 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - name: Jouer
         run: bash scripts/essai-android.sh apk captures
+      # Petites copies lisibles dans le journal, pour qui ne peut pas télécharger les captures.
+      - name: Captures dans le journal
+        if: always()
+        run: |
+          pip install --quiet --break-system-packages pillow
+          for image in captures/*.png; do
+            [ -s "$image" ] || continue
+            echo "CAPTURE $image"
+            python3 -c "import sys,io,base64;from PIL import Image;i=Image.open(sys.argv[1]).convert('RGB');i.thumbnail((960,960));b=io.BytesIO();i.save(b,'JPEG',quality=70);print(base64.encodebytes(b.getvalue()).decode())" "$image"
+            echo "FIN"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: captures-android
+          path: captures
+
+  emulateur-precedent:
+    name: Émulateur (APK du passage précédent)
+    permissions:
+      actions: read
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk-x86_64
+          path: apk
+          run-id: 50976606022
+          github-token: ${{ github.token }}
+      - name: Accès à la virtualisation
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Jouer
+        run: bash scripts/essai-android.sh apk captures
+      # Petites copies lisibles dans le journal, pour qui ne peut pas télécharger les captures.
+      - name: Captures dans le journal
+        if: always()
+        run: |
+          pip install --quiet --break-system-packages pillow
+          for image in captures/*.png; do
+            [ -s "$image" ] || continue
+            echo "CAPTURE $image"
+            python3 -c "import sys,io,base64;from PIL import Image;i=Image.open(sys.argv[1]).convert('RGB');i.thumbnail((960,960));b=io.BytesIO();i.save(b,'JPEG',quality=70);print(base64.encodebytes(b.getvalue()).decode())" "$image"
+            echo "FIN"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: captures-android-precedent
           path: captures
