@@ -2222,7 +2222,7 @@ Pour plus tard :
 - la liste des coups d'une voiture repart en entier à chaque choc (7,7 Ko/s au pire) : n'envoyer que le nouveau coup ;
 - un événement Luau `on_vehicle_damage` ; aujourd'hui, le message `vehicle_damage` reçu par `message.on` ;
 - le temps déjà brûlé d'un moteur en feu n'est pas gardé dans la sauvegarde ;
-- la forme de collision ne se creuse pas avec la tôle ;
+- la forme de collision raccourcit avec l'avant et l'arrière écrasés, mais ne se creuse pas localement (trace d'un poteau, flanc enfoncé) ;
 - les véhicules de l'atelier plient, mais n'ont pas de portières ni de pare-chocs à perdre ;
 - coût d'affichage à mesurer sur une vraie carte graphique ;
 - `longue_route::every_vehicle_drives_for_hours` échoue aussi sans la déformation (trains et voilier immobiles).
