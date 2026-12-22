@@ -1139,6 +1139,17 @@ impl ScriptHost {
                     self.queue_global_event("on_arrive", &all, calls);
                     self.queue_entity_event(targets, entity, "on_arrive", vec![done], calls);
                 }
+                Signal::Served { queue, entity } => {
+                    let all = [EventArg::Id(queue), EventArg::Id(entity)];
+                    self.queue_global_event("on_served", &all, calls);
+                    self.queue_entity_event(
+                        targets,
+                        queue,
+                        "on_served",
+                        vec![EventArg::Id(entity)],
+                        calls,
+                    );
+                }
                 Signal::Sense {
                     entity,
                     event,

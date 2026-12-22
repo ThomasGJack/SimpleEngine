@@ -354,6 +354,12 @@ pub const API_EVENTS: &[ApiEvent] = &[
         example: "function on_arrive(self: EntityId, reached: boolean)\n    log.info(if reached then \"arrivé\" else \"pas de chemin\")\nend",
     },
     ApiEvent {
+        name: "on_served",
+        params: &[("self", "EntityId"), ("other", "EntityId")],
+        doc: "Quelqu'un en tête de la file d'attente de l'entité (crowd.queue) vient d'être servi.",
+        example: "function on_served(self: EntityId, other: EntityId)\n    log.info(\"au suivant !\", other)\nend",
+    },
+    ApiEvent {
         name: "on_see",
         params: &[("self", "EntityId"), ("other", "EntityId?")],
         doc: "L'entité, qui porte des sens (composant Senses), vient de repérer quelqu'un.",
@@ -1152,6 +1158,10 @@ pub const API_MODULES: &[(&str, &str)] = &[
     ("police", "Police"),
     ("medic", "Médecins"),
     ("life", "Simulation de vie"),
+    (
+        "crowd",
+        "Foules : files d'attente, groupes, abris au combat, évitement",
+    ),
     (
         "lives",
         "Vies des habitants : logement, travail, souvenirs, rumeurs, alertes",

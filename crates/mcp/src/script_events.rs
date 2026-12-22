@@ -19,6 +19,7 @@ const EVENTS: [&str; 16] = [
     "exit",
     "contact",
     "contact_end",
+    "served",
     "anim_event",
     "hurt",
     "break",
@@ -157,6 +158,10 @@ impl ToolContext<'_> {
                 a: need(id, "id")?,
                 b: need(other, "other")?,
                 started: event == "contact",
+            },
+            "served" => Signal::Served {
+                queue: need(id, "id")?,
+                entity: need(other, "other")?,
             },
             "anim_event" => Signal::Anim {
                 entity: need(id, "id")?,
