@@ -1108,6 +1108,27 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Dépendance | `se_gameplay` dépend de `se_brain` et de `se_physics` | Les souvenirs alimentent les dialogues et la ville a des murs ; aucune dépendance externe de plus |
 | Limites connues | Le découpage d'une carte en tuiles (`WorldId`) ne garde pas encore ces liens ; une ville vivante se met dans une scène entière | Hors du sujet de la phase, à traiter avec le monde ouvert |
 
+<<<<<<< HEAD
+## Foules naturelles (phase 139)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Évitement | Évitement réciproque ORCA (van den Berg, Guy, Lin, Manocha, 2011), réécrit en Rust d'après l'article, sur les 12 voisins les plus proches à moins de 3,5 m, 2 s d'avance | Chacun fait la moitié de l'effort : pas d'hésitation face à face, résultat déterministe, calcul réparti sur les cœurs |
+| Choix d'une file | Une carte du sens de marche par case de 1 m ; chaque PNJ compare sept files devant lui sur 9 m et tient sa droite | L'évitement seul créait un embouteillage de 390 personnes entre deux foules de 500 ; avec les files, 3 au plus s'arrêtent un instant |
+| Aucun chevauchement | Quatre passes d'écartement après le déplacement, corps de 25 cm de rayon | Quand la foule est trop dense, aucune vitesse sûre n'existe : la règle dure reste vraie |
+| Actif par défaut | Tous les PNJ existants en profitent ; `avoidance = false` rend l'ancienne poussée au contact | Un débutant n'a rien à régler |
+| Mesure | Critère : 1000 PNJ dans une rue de 12 m, écart minimal 0,499 m entre deux centres, aucun abandon, 122 s pour un trajet qui en demande 117 sans personne en face, 2,2 ms par tick en moyenne (4 cœurs) | Vérifié par un test, puis refait par MCP |
+| Laisser passer | Quelqu'un à l'arrêt fait un pas de côté quand un autre est coincé derrière lui depuis une demi-seconde | Un groupe de badauds ne ferme pas une rue |
+| Isolé dans la foule d'en face | Celui que la foule emporte à reculons, sans personne de son côté autour de lui, compte comme arrêté : on le contourne | Tenir sa place dès qu'on recule créait des embouteillages ; le critère tient sur 16 placements de départ différents |
+| Choix de la file | Refait tous les quatre ticks, ou tout de suite si l'on est freiné | Même résultat, calcul divisé par deux |
+| Tourner en rond | Sans se rapprocher du but pendant 3 s, un PNJ va droit devant et les gens à l'arrêt s'écartent ; tout près d'un but occupé, il s'arrête | Pièce bondée, sortie d'ascenseur |
+| Nouvelles du quartier (phase 163) | On parle plus entre voisins, et d'abord à ceux près de chez qui le fait s'est produit | « Le vol est connu du voisinage le lendemain » ne tenait que dans certaines villes (38 à 86 % selon la graine) ; il tient maintenant dans les huit villes essayées |
+| Ville `lives.town` | Un poste par personne sur son lieu de travail, 45 élèves par école au plus | Les corps ne se traversent plus : 94 élèves ne tenaient pas dans une pièce de 8 m sur 7 |
+| Files d'attente | L'état est dans l'ECS (`NavQueueTicket` sur chaque personne) ; 1,1 m entre deux personnes par défaut | Survit à un redémarrage ; un passant peut encore couper la file |
+| Groupes | Le chef a un vrai chemin, les autres visent une place autour de lui sans calcul de chemin tant qu'ils la voient ; la place revient au plus proche | Peu coûteux, et personne ne se croise pour changer de côté |
+| Abris | Cherchés par rayons dans le monde physique, quatre recherches par tick au plus, revérifiés deux fois par seconde | Un abri arrête vraiment les tirs, quel que soit le décor ; un obstacle sans collider n'en est pas un |
+| Limites connues | L'état « caché » est dans `NavCover`, mais aucune posture accroupie n'est jouée d'office | À relier avec les personnages (phase 127) |
+=======
 ## Son en relief (phase 129) — 2026-12-22
 
 | Sujet | Décision | Pourquoi |
@@ -1123,6 +1144,7 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Porte | 12 kg/m² (porte intérieure alvéolaire) et 2 mm de jour dessous, réglable par `gap` | Une porte en chêne massif laisserait surtout passer le son par le jour, donc toutes les bandes pareil |
 | Coût | Premiers échos pour les 4 sources les plus proches ; 48 voix réelles au plus | 4,0 ms de calcul par image de 16,7 ms sur le conteneur de test, sous le quart du temps réel |
 | Ouïe des PNJ | Même calcul que pour le joueur, sur les mêmes murs | Un garde n'entend pas ce que le joueur, à sa place, n'entendrait pas |
+>>>>>>> d157f0d24fca36e974b678869029f70e08a6b0a6
 
 ## Image finale (phase 124) — 2026-12-22
 

@@ -221,6 +221,23 @@ function on_arrive(self: EntityId, reached: boolean)
 end
 ```
 
+### Files d'attente, groupes et abris
+
+Les PNJ s'évitent tout seuls. `crowd.*` leur donne en plus une conduite de groupe :
+
+```lua
+-- Une boutique avec une file d'attente
+function on_start(self: EntityId)
+    crowd.queue({ entity = self, serve_s = 4 })
+end
+
+function on_served(self: EntityId, client: EntityId)
+    log.info("au suivant !", client)
+end
+```
+
+`crowd.join` envoie des PNJ dans une file, `crowd.group` les fait marcher ensemble derrière le premier, `crowd.take_cover` les met à l'abri d'un adversaire et `crowd.leave` les libère.
+
 ### Serveur et joueurs
 
 `net.to_server` envoie une demande au serveur, `net.send` répond à un joueur et `net.broadcast` prévient tout le monde. Le script qui a appelé `net.on` reçoit le message :
