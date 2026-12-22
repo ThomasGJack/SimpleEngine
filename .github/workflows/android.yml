@@ -60,10 +60,7 @@ jobs:
             ~/.cargo/git
             target
           key: android-v2-${{ matrix.abi }}-${{ hashFiles('Cargo.lock') }}
-          # Seconde ligne : cache d'avant ce découpage, relu à la première exécution.
-          restore-keys: |
-            android-v2-${{ matrix.abi }}-
-            android-${{ matrix.abi }}-
+          restore-keys: android-v2-${{ matrix.abi }}-
       - name: Fabriquer les APK
         run: |
           export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"

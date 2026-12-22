@@ -798,6 +798,7 @@ fn main() -> Result<()> {
     let mut chatter: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
     // Ctrl+C, `docker stop`, `systemctl stop` : sortie de boucle puis sauvegarde complète.
     let stop = server::shutdown::StopSignal::install();
+    println!("serveur prêt");
     loop {
         if stop.requested() {
             say!("arrêt demandé par le système : sauvegarde puis arrêt");
