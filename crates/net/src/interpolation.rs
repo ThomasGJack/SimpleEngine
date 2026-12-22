@@ -6,6 +6,8 @@ use std::collections::VecDeque;
 
 use se_ecs::Transform;
 
+use crate::protocol::POSITION_STEP;
+
 /// Nombre d'échantillons gardés par entité (≈ 1,6 s à 20 Hz).
 const MAX_SAMPLES: usize = 32;
 /// Écart (ticks) au-delà duquel l'entité est considérée immobile entre deux échantillons :
@@ -29,6 +31,38 @@ impl NetPose {
         Self {
             transform,
             height: 0.0,
+        }
+    }
+
+    /// Position en un vecteur : plan, puis hauteur.
+    #[must_use]
+    pub fn point(&self) -> glam::Vec3 {
+        self.transform.translation.extend(self.height)
+    }
+
+    /// Déplace la pose de `by` (plan, puis hauteur).
+    pub fn shift(&mut self, by: glam::Vec3) {
+        self.transform.translation += by.truncate();
+        self.height += by.z;
+    }
+
+    /// Rend la pose exacte `rest` si `self` n'en est que la version arrondie d'un instantané :
+    /// un obstacle immobile est alors au même endroit, au bit près, chez le client et au
+    /// serveur, et la marche prédite contre lui n'est jamais corrigée.
+    #[must_use]
+    pub fn settled(self, rest: Option<&Self>) -> Self {
+        // Un arrondi vaut un demi-pas ; la marge couvre l'imprécision du calcul.
+        const MARGIN: f32 = 0.6;
+        let Some(rest) = rest else {
+            return self;
+        };
+        let gap = (self.point() - rest.point()).abs().max_element();
+        let turn = self.transform.rotation - rest.transform.rotation;
+        let turn = turn.sin().atan2(turn.cos()).abs();
+        if gap <= MARGIN * POSITION_STEP && turn <= MARGIN * std::f32::consts::TAU / 256.0 {
+            *rest
+        } else {
+            self
         }
     }
 

@@ -26,6 +26,7 @@ fn a_shot_is_heard_and_a_refused_one_is_not() {
         client_id: 0,
         seq: 1,
         aim: Vec2::new(3.0, 5.0),
+        aim_height: None,
         render_tick: 19.0,
         received_tick: 0,
     };

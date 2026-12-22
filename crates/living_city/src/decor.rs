@@ -7,6 +7,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_ecs::{ComponentRegistry, Model3d, Name, Transform3d};
+use se_physics::Physics3d;
 use se_populate::{Flight, TrafficParams, TrafficSim, default_kit_models};
 use se_vehicle::GroundResource;
 
@@ -110,6 +111,10 @@ impl Decor {
                 (entity, flight)
             })
             .collect();
+        // Mêmes murs et même sol que le serveur : la prédiction donne le même résultat.
+        let solid = world.spawn(Name("Ville solide".to_owned())).id();
+        entities.push(solid);
+        ground.make_solid(world, solid)?;
         world.insert_resource(GroundResource(Arc::new(SharedGround(ground.clone()))));
         Ok(Self {
             plan,
@@ -149,6 +154,9 @@ impl Decor {
             .into_iter()
             .chain(self.planes.into_iter().map(|(e, _)| e))
         {
+            if let Some(mut physics) = world.get_resource_mut::<Physics3d>() {
+                physics.remove_statics(entity);
+            }
             world.despawn(entity);
         }
         world.remove_resource::<GroundResource>();

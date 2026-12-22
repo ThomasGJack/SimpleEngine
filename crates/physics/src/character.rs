@@ -1,0 +1,654 @@
+//! Contrôleur de personnage (phase 115) : murs, pentes, marches, saut, position accroupie,
+//! plateformes mobiles, en 3D et en 2D.
+//!
+//! [`Physics3d::move_character`] et [`crate::Physics::move_character`] calculent un pas à
+//! partir de la position, de l'[`CharacterState`] et de l'entrée, sans rien garder : le
+//! serveur (autorité), les bots et la prédiction du client appellent la même fonction et
+//! obtiennent le même résultat sur le même décor.
+//!
+//! La méthode est celle des jeux de tir classiques : la capsule glisse le long de ce qu'elle
+//! touche, essaie de passer au-dessus de ce qui l'arrête (une marche), puis se repose au sol.
+//! Les balayages viennent de `rapier`.
+
+use bevy_ecs::entity::Entity;
+use glam::Vec3;
+use serde::{Deserialize, Serialize};
+
+/// Écart gardé entre la capsule et le décor (m).
+const SKIN: f32 = 0.01;
+/// Petite poussée hors d'une surface touchée : le balayage suivant n'y reste pas collé.
+const NUDGE: f32 = 5e-4;
+/// Glissades au plus par déplacement (un coin en demande deux ou trois).
+const MAX_SLIDES: usize = 5;
+/// Vitesse de chute maximale (m/s), celle d'un corps humain dans l'air.
+const MAX_FALL_SPEED: f32 = 55.0;
+/// Profondeur (m) où l'on cherche un sol avant de conclure qu'il n'y en a pas.
+const GROUND_SEARCH: f32 = 1000.0;
+
+/// Point de vue d'un jeu 2D.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CharacterView {
+    /// Vue de dessus : on marche dans les deux directions, sans gravité.
+    #[default]
+    TopDown,
+    /// Vue de côté (jeu de plateformes) : gravité, saut, pentes et marches.
+    Side,
+}
+
+/// Réglages d'un personnage. Section `[character]` du `.seserver`, champ `config` du
+/// composant `CharacterController`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CharacterConfig {
+    /// Rayon de la capsule (m).
+    pub radius: f32,
+    /// Taille debout (m).
+    pub height: f32,
+    /// Taille accroupi (m).
+    pub crouch_height: f32,
+    /// Hauteur de marche franchie sans sauter (m).
+    pub step_height: f32,
+    /// Pente la plus raide où l'on tient debout (degrés).
+    pub max_slope: f32,
+    /// Hauteur d'un saut (m).
+    pub jump_height: f32,
+    /// Gravité (m/s², positive vers le bas).
+    pub gravity: f32,
+    /// Part de la vitesse gardée en position accroupie (0 à 1).
+    pub crouch_speed: f32,
+    /// Force de poussée sur les objets (N).
+    pub push_force: f32,
+    /// Vue d'un jeu 2D (sans effet en 3D).
+    pub view: CharacterView,
+}
+
+impl Default for CharacterConfig {
+    fn default() -> Self {
+        Self {
+            radius: 0.3,
+            height: 1.8,
+            crouch_height: 1.2,
+            step_height: 0.35,
+            max_slope: 50.0,
+            jump_height: 1.0,
+            gravity: 9.81,
+            crouch_speed: 0.5,
+            push_force: 400.0,
+            view: CharacterView::TopDown,
+        }
+    }
+}
+
+impl CharacterConfig {
+    /// Réglages d'un personnage de jeu 2D : 1 m de haut, saut de 2 m.
+    #[must_use]
+    pub fn flat(view: CharacterView) -> Self {
+        Self {
+            height: 1.0,
+            crouch_height: 0.7,
+            step_height: 0.25,
+            jump_height: 2.0,
+            view,
+            ..Self::default()
+        }
+    }
+
+    /// Vérifie les tailles et les limites.
+    ///
+    /// # Errors
+    /// Le réglage fautif, sa valeur et ce qui est attendu.
+    pub fn validate(&self) -> Result<(), String> {
+        let check = |ok: bool, name: &str, value: f32, expected: &str| {
+            if ok && value.is_finite() {
+                Ok(())
+            } else {
+                Err(format!("personnage : {name} = {value} ({expected})"))
+            }
+        };
+        check(
+            self.radius > SKIN,
+            "radius",
+            self.radius,
+            "doit dépasser 0.01 m",
+        )?;
+        check(
+            self.crouch_height >= 2.0 * self.radius,
+            "crouch_height",
+            self.crouch_height,
+            "au moins deux fois radius",
+        )?;
+        check(
+            self.height >= self.crouch_height,
+            "height",
+            self.height,
+            "au moins crouch_height",
+        )?;
+        check(
+            (0.0..self.height).contains(&self.step_height),
+            "step_height",
+            self.step_height,
+            "entre 0 et height",
+        )?;
+        check(
+            (0.0..90.0).contains(&self.max_slope),
+            "max_slope",
+            self.max_slope,
+            "entre 0 et 90 degrés",
+        )?;
+        check(
+            self.jump_height >= 0.0,
+            "jump_height",
+            self.jump_height,
+            "doit être ≥ 0",
+        )?;
+        check(
+            self.gravity > 0.0,
+            "gravity",
+            self.gravity,
+            "doit être > 0 (vers le bas)",
+        )?;
+        check(
+            (0.0..=1.0).contains(&self.crouch_speed),
+            "crouch_speed",
+            self.crouch_speed,
+            "entre 0 et 1",
+        )?;
+        check(
+            self.push_force >= 0.0,
+            "push_force",
+            self.push_force,
+            "doit être ≥ 0",
+        )
+    }
+
+    /// Taille actuelle (m).
+    #[must_use]
+    pub fn height_of(&self, crouched: bool) -> f32 {
+        if crouched {
+            self.crouch_height
+        } else {
+            self.height
+        }
+    }
+
+    /// Capsule de collision (demi-hauteur du cylindre, rayon, hauteur du centre) : elle
+    /// commence à `SKIN` du sol pour que les pieds soient exactement dessus.
+    pub(crate) fn capsule(&self, crouched: bool) -> (f32, f32, f32) {
+        let height = self.height_of(crouched) - SKIN;
+        let half = (height * 0.5 - self.radius).max(0.0);
+        (half, self.radius, SKIN + half + self.radius)
+    }
+
+    fn walkable_y(&self) -> f32 {
+        self.max_slope.to_radians().cos()
+    }
+}
+
+/// Ce que le personnage garde d'un pas à l'autre.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CharacterState {
+    /// Vitesse verticale (m/s), nulle au sol.
+    pub vertical_speed: f32,
+    /// Debout sur un sol praticable.
+    pub grounded: bool,
+    /// Accroupi (le reste tant que le plafond empêche de se relever).
+    pub crouched: bool,
+    /// Le bouton de saut était tenu : un appui = un saut.
+    pub jump_held: bool,
+    /// Le premier pas a eu lieu (voir `floor`).
+    pub settled: bool,
+    /// Sol de secours : hauteur de départ dans un monde sans sol physique sous le joueur
+    /// (scène dont le sol n'est qu'un modèle). Sans objet dès qu'un vrai sol existe dessous.
+    pub floor: Option<f32>,
+    /// Vitesse du sol porteur (plateforme, véhicule), en m/s.
+    pub ground_velocity: Vec3,
+    /// Entité sous les pieds. Propre à chaque machine.
+    #[serde(skip)]
+    pub ground: Option<Entity>,
+}
+
+/// Ce que veut le personnage pendant un pas.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CharacterInput {
+    /// Vitesse voulue dans le plan du sol (m/s) ; en vue de dessus 2D : (x, y, 0).
+    pub wish: Vec3,
+    /// Bouton de saut tenu.
+    pub jump: bool,
+    /// Bouton « accroupi » tenu.
+    pub crouch: bool,
+}
+
+/// Objet poussé pendant un pas (à appliquer là où la physique fait autorité).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CharacterPush {
+    /// Entité poussée.
+    pub entity: Entity,
+    /// Point de contact.
+    pub point: Vec3,
+    /// Vitesse voulue dans le sens de la poussée (m/s).
+    pub velocity: Vec3,
+    /// Impulsion la plus forte permise ce pas (N·s).
+    pub max_impulse: f32,
+}
+
+/// Résultat d'un pas.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CharacterStep {
+    /// Nouvelle position (celle des pieds en 3D, du centre en 2D).
+    pub position: Vec3,
+    /// Nouvel état.
+    pub state: CharacterState,
+    /// Objets dynamiques poussés.
+    pub pushes: Vec<CharacterPush>,
+}
+
+/// Contact trouvé par un balayage.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Touch {
+    /// Part du déplacement parcourue (1 au plus ; un peu négative si l'on était trop près).
+    pub fraction: f32,
+    pub point: Vec3,
+    pub normal: Vec3,
+    pub entity: Entity,
+    /// Vitesse de l'objet touché au point de contact.
+    pub velocity: Vec3,
+    /// Corps dynamique (se pousse).
+    pub dynamic: bool,
+}
+
+/// Capsule à tester : demi-hauteur, rayon, hauteur du centre au-dessus de la position.
+pub(crate) type Capsule = (f32, f32, f32);
+
+/// Requêtes dont le contrôleur a besoin, en 3D ou en 2D.
+pub(crate) trait Space {
+    /// Balaye la capsule de `from` à `from + delta`, en gardant `skin` d'écart.
+    fn sweep(&self, capsule: Capsule, from: Vec3, delta: Vec3, skin: f32) -> Option<Touch>;
+    /// Hauteur et normale du sol sous `from`, sur `depth` mètres.
+    fn ray_down(&self, from: Vec3, depth: f32) -> Option<(f32, Vec3)>;
+    /// Correction qui sort la capsule de l'obstacle où elle est le plus enfoncée.
+    fn penetration(&self, capsule: Capsule, at: Vec3) -> Option<Vec3>;
+}
+
+struct Mover<'a, S: Space> {
+    space: &'a S,
+    config: &'a CharacterConfig,
+    capsule: Capsule,
+    dt: f32,
+    pushes: Vec<CharacterPush>,
+}
+
+struct Slide {
+    position: Vec3,
+    /// Une paroi trop raide a arrêté le déplacement.
+    wall: bool,
+    /// Un plafond l'a arrêté.
+    ceiling: bool,
+}
+
+fn flat(v: Vec3) -> Vec3 {
+    Vec3::new(v.x, 0.0, v.z)
+}
+
+/// Retire de `v` ce qui entre dans la surface de normale `n`.
+fn clip(v: Vec3, n: Vec3) -> Vec3 {
+    v - n * v.dot(n).min(0.0)
+}
+
+impl<S: Space> Mover<'_, S> {
+    fn walkable(&self, touch: &Touch) -> bool {
+        let limit = self.config.walkable_y();
+        if touch.normal.y >= limit {
+            return true;
+        }
+        // Le bas arrondi de la capsule touche l'arête d'une marche de biais : c'est le dessus
+        // de la marche, un peu plus loin, qui dit si l'on y tient.
+        let outward = flat(touch.normal);
+        if touch.normal.y <= 0.0 || outward == Vec3::ZERO {
+            return false;
+        }
+        let from = touch.point - outward.normalize() * 0.02 + Vec3::Y * 0.05;
+        self.space
+            .ray_down(from, 0.1)
+            .is_some_and(|(_, n)| n.y >= limit)
+    }
+
+    fn push(&mut self, touch: &Touch, wish: Vec3) {
+        if !touch.dynamic {
+            return;
+        }
+        let into = flat(-touch.normal).normalize_or_zero();
+        let speed = wish.dot(into);
+        if speed > 0.0 && !self.pushes.iter().any(|p| p.entity == touch.entity) {
+            self.pushes.push(CharacterPush {
+                entity: touch.entity,
+                point: touch.point,
+                velocity: into * speed,
+                max_impulse: self.config.push_force * self.dt,
+            });
+        }
+    }
+
+    /// Déplace la capsule de `delta` en glissant le long des obstacles. `on_ground` : garde
+    /// la vitesse horizontale sur une pente praticable et ne grimpe jamais une paroi.
+    fn slide(&mut self, from: Vec3, delta: Vec3, on_ground: bool) -> Slide {
+        let mut out = Slide {
+            position: from,
+            wall: false,
+            ceiling: false,
+        };
+        let mut rest = delta;
+        let mut walls: [Vec3; MAX_SLIDES] = [Vec3::ZERO; MAX_SLIDES];
+        for i in 0..MAX_SLIDES {
+            if rest.length_squared() < 1e-10 {
+                break;
+            }
+            let Some(touch) = self.space.sweep(self.capsule, out.position, rest, SKIN) else {
+                out.position += rest;
+                break;
+            };
+            out.position += rest * touch.fraction + touch.normal * NUDGE;
+            rest *= 1.0 - touch.fraction.max(0.0);
+            let n = touch.normal;
+            let steep = n.y < self.config.walkable_y();
+            if !steep {
+                if on_ground {
+                    // Pente praticable : même vitesse au sol, la hauteur suit.
+                    let h = flat(rest);
+                    rest = Vec3::new(h.x, -h.dot(n) / n.y, h.z);
+                } else {
+                    rest = clip(rest, n);
+                }
+                continue;
+            }
+            self.push(&touch, delta / self.dt);
+            out.ceiling |= n.y < -0.1;
+            // Une paroi raide arrête la marche comme un mur vertical ; seule la chute la suit.
+            let wall = flat(n).normalize_or_zero();
+            if wall == Vec3::ZERO {
+                rest = clip(rest, n);
+                continue;
+            }
+            out.wall = true;
+            walls[i] = wall;
+            let mut h = clip(flat(rest), wall);
+            for other in &walls[..i] {
+                if *other != Vec3::ZERO && h.dot(*other) < -1e-6 {
+                    // Coin rentrant : il ne reste que l'arête commune aux deux murs.
+                    let edge = wall.cross(*other).normalize_or_zero();
+                    h = flat(edge * h.dot(edge));
+                }
+            }
+            let v = clip(Vec3::Y * rest.y, n);
+            rest = if on_ground { h } else { h + v };
+        }
+        out
+    }
+
+    /// Descend de `depth` au plus. `Some` avec le contact si un sol arrête la capsule.
+    fn drop(&self, from: Vec3, depth: f32) -> Option<(Vec3, Touch)> {
+        let touch = self
+            .space
+            .sweep(self.capsule, from, Vec3::NEG_Y * depth, SKIN)?;
+        Some((from - Vec3::Y * depth * touch.fraction, touch))
+    }
+
+    fn walk(&mut self, from: Vec3, delta: Vec3) -> Vec3 {
+        let straight = self.slide(from, delta, true);
+        if !straight.wall {
+            return straight.position;
+        }
+        let step = self.config.step_height;
+        let raise = self
+            .space
+            .sweep(self.capsule, from, Vec3::Y * step, SKIN)
+            .map_or(step, |t| step * t.fraction);
+        if raise < SKIN {
+            return straight.position;
+        }
+        let pushes = self.pushes.len();
+        let above = self.slide(from + Vec3::Y * raise, delta, true);
+        self.pushes.truncate(pushes);
+        let dir = delta.normalize_or_zero();
+        let gained = (above.position - straight.position).dot(dir);
+        if gained <= 1e-3 {
+            return straight.position;
+        }
+        let depth = above.position.y - from.y + SKIN;
+        match self.drop(above.position, depth) {
+            Some((position, touch))
+                if touch.point.y - from.y <= step + SKIN && self.walkable(&touch) =>
+            {
+                position
+            }
+            _ => straight.position,
+        }
+    }
+}
+
+/// Place libre pour `capsule` la plus proche de `wanted` : sortie des murs, ou point voisin
+/// (spirale de 25 m dans le plan `side`) si l'endroit est plein. `settle` pose au sol.
+pub(crate) fn free_place<S: Space>(
+    space: &S,
+    capsule: Capsule,
+    wanted: Vec3,
+    side: Vec3,
+    settle: impl Fn(Vec3) -> Vec3,
+) -> Vec3 {
+    let free = |from: Vec3| {
+        let mut p = from;
+        for _ in 0..16 {
+            match space.penetration(capsule, p) {
+                Some(out) => p += out * 1.02,
+                None => {
+                    let p = settle(p);
+                    return space.penetration(capsule, p).is_none().then_some(p);
+                }
+            }
+        }
+        None
+    };
+    (0..400)
+        .find_map(|i| {
+            // Spirale de Fermat : points répartis également, du plus proche au plus loin.
+            let (sin, cos) = (i as f32 * 2.399_963).sin_cos();
+            free(wanted + (Vec3::X * cos + side * sin) * 1.25 * (i as f32).sqrt())
+        })
+        .unwrap_or_else(|| settle(wanted))
+}
+
+/// Un pas de `dt` secondes. `position` : pieds du personnage (centre en vue de dessus).
+pub(crate) fn step<S: Space>(
+    space: &S,
+    config: &CharacterConfig,
+    position: Vec3,
+    state: &CharacterState,
+    input: &CharacterInput,
+    dt: f32,
+    top_down: bool,
+) -> CharacterStep {
+    let mut s = *state;
+    let mut p = position;
+    let mut mover = Mover {
+        space,
+        config,
+        capsule: if top_down {
+            (0.0, config.radius, 0.0)
+        } else {
+            config.capsule(s.crouched)
+        },
+        dt,
+        pushes: Vec::new(),
+    };
+    // Le sol ne montera (ou ne descendra) qu'au pas de physique qui suit : on y sera déjà,
+    // sinon le personnage flotte ou s'enfonce d'un tick de trajet.
+    let lift = s.ground_velocity.y * dt;
+    let carrier = (!top_down && s.grounded && lift != 0.0)
+        .then(|| mover.drop(p, config.step_height + SKIN))
+        .flatten()
+        .map(|(_, touch)| touch.entity);
+    // La vitesse portée par le sol reste celle du sol, sans faire tomber.
+    if s.grounded && s.ground_velocity != Vec3::ZERO {
+        p = mover.slide(p, s.ground_velocity * dt, false).position;
+        mover.pushes.clear();
+    }
+    // Un obstacle est venu sur nous (porte, véhicule, plateforme).
+    for _ in 0..4 {
+        let Some(out) = space.penetration(mover.capsule, p) else {
+            break;
+        };
+        p += out.clamp_length_max(config.radius);
+    }
+    if top_down {
+        let moved = mover.slide_flat(p, input.wish * dt);
+        return CharacterStep {
+            position: moved,
+            state: CharacterState::default(),
+            pushes: mover.pushes,
+        };
+    }
+
+    let has_ground = |p: Vec3| {
+        space
+            .ray_down(p + Vec3::Y * config.step_height, GROUND_SEARCH)
+            .is_some()
+    };
+    if !s.settled {
+        s.settled = true;
+        s.floor = (!has_ground(p)).then_some(p.y);
+    }
+
+    // Accroupi : tout de suite ; debout : s'il y a la place.
+    if input.crouch {
+        s.crouched = true;
+    } else if s.crouched
+        && space
+            .penetration(config.capsule(false), p + Vec3::Y * NUDGE)
+            .is_none()
+    {
+        s.crouched = false;
+    }
+    mover.capsule = config.capsule(s.crouched);
+    let mut wish = flat(input.wish);
+    if s.crouched {
+        wish *= config.crouch_speed;
+    }
+
+    if input.jump && !s.jump_held && s.grounded && !s.crouched {
+        s.vertical_speed = (2.0 * config.gravity * config.jump_height).sqrt();
+        s.grounded = false;
+    }
+    s.jump_held = input.jump;
+
+    let mut support: Option<Touch> = None;
+    let start = p;
+    if s.grounded {
+        p = mover.walk(p, wish * dt);
+        s.grounded = false;
+        if let Some((landed, touch)) = mover.drop(p, config.step_height + SKIN)
+            && mover.walkable(&touch)
+        {
+            p = landed;
+            support = Some(touch);
+        }
+    } else {
+        // Trajectoire exacte d'un corps en chute libre.
+        let fall = s.vertical_speed * dt - 0.5 * config.gravity * dt * dt;
+        s.vertical_speed = (s.vertical_speed - config.gravity * dt).max(-MAX_FALL_SPEED);
+        // L'élan d'une plateforme quittée reste.
+        let drift = flat(s.ground_velocity) * dt;
+        let moved = mover.slide(p, wish * dt + drift + Vec3::Y * fall, false);
+        p = moved.position;
+        let climbed = p.y - start.y;
+        if s.vertical_speed > 0.0 && moved.ceiling {
+            s.vertical_speed = 0.0;
+        }
+        if fall < 0.0 {
+            match mover.drop(p, 2.0 * SKIN) {
+                Some((landed, touch)) if mover.walkable(&touch) => {
+                    p = landed;
+                    support = Some(touch);
+                }
+                // Coincé entre deux parois raides : on y tient.
+                Some((_, touch)) if climbed > 0.1 * fall => support = Some(touch),
+                // Glisse le long d'une paroi : la chute n'accélère pas dans le vide.
+                Some(_) => s.vertical_speed = s.vertical_speed.max(climbed / dt),
+                None => {}
+            }
+        }
+    }
+
+    if let Some(touch) = support {
+        // Contre une dalle de plusieurs centaines de mètres, le balayage peut finir deux
+        // centimètres trop bas ; le rayon, lui, est exact.
+        if let Some((ground, _)) =
+            space.ray_down(p + Vec3::Y * config.step_height, config.step_height)
+        {
+            p.y = p.y.max(ground);
+        }
+        if carrier == Some(touch.entity) {
+            p = if lift > 0.0 {
+                mover.slide(p, Vec3::Y * lift, false).position
+            } else {
+                p + Vec3::Y * lift
+            };
+        }
+        s.grounded = true;
+        s.vertical_speed = 0.0;
+        s.ground_velocity = touch.velocity;
+        s.ground = Some(touch.entity);
+    } else {
+        s.ground = None;
+        // Monde sans sol : la hauteur de départ en tient lieu.
+        if let Some(floor) = s.floor
+            && s.vertical_speed <= 0.0
+            && p.y <= floor + config.step_height
+            && (p.y <= floor || start.y <= floor)
+            && !has_ground(p)
+        {
+            p.y = floor;
+            s.grounded = true;
+            s.vertical_speed = 0.0;
+            s.ground_velocity = Vec3::ZERO;
+        }
+    }
+    CharacterStep {
+        position: p,
+        state: s,
+        pushes: mover.pushes,
+    }
+}
+
+impl<S: Space> Mover<'_, S> {
+    /// Glissade d'une vue de dessus : toutes les surfaces sont des murs.
+    fn slide_flat(&mut self, from: Vec3, delta: Vec3) -> Vec3 {
+        let (mut p, mut rest) = (from, delta);
+        let mut previous: Option<Vec3> = None;
+        for _ in 0..MAX_SLIDES {
+            if rest.length_squared() < 1e-10 {
+                break;
+            }
+            let Some(touch) = self.space.sweep(self.capsule, p, rest, SKIN) else {
+                return p + rest;
+            };
+            if touch.dynamic {
+                let into = -touch.normal;
+                self.pushes.push(CharacterPush {
+                    entity: touch.entity,
+                    point: touch.point,
+                    velocity: into * (delta / self.dt).dot(into).max(0.0),
+                    max_impulse: self.config.push_force * self.dt,
+                });
+            }
+            p += rest * touch.fraction + touch.normal * NUDGE;
+            rest = clip(rest * (1.0 - touch.fraction.max(0.0)), touch.normal);
+            if previous.is_some_and(|n| rest.dot(n) < -1e-6) {
+                break;
+            }
+            previous = Some(touch.normal);
+        }
+        p
+    }
+}

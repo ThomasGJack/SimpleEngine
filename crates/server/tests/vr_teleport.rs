@@ -4,10 +4,9 @@
 #![allow(clippy::unwrap_used)]
 
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use glam::{Vec2, Vec3};
+use glam::Vec3;
 use se_ecs::Transform3d;
 use se_net::{ClientOptions, ClientState, MoveInput, NetClient, ServerConfig};
 use se_xr::{RIG_MESSAGE_KIND, RigMessage};
@@ -60,10 +59,13 @@ fn a_vr_teleport_respects_walls_ground_and_anticheat() {
     config.bind = [127, 0, 0, 1].into();
     config.port = 0;
     let mut game = GameServer::new(&config).unwrap();
-    // Un mur : personne ne dépasse z = -10 (y = 10 dans le plan réseau).
-    game.net.set_walk_rule(Some(Arc::new(|_, to: Vec2| {
-        Vec2::new(to.x, to.y.min(10.0))
-    })));
+    // Un mur : personne ne dépasse z = -10 (face du mur à -10,3, rayon du joueur 0,3).
+    game.engine.world.spawn((
+        Transform3d::from_xyz(0.0, 2.0, -10.8),
+        se_physics::Collider3d::new(se_physics::ColliderShape3d::Box {
+            half_extents: Vec3::new(100.0, 2.0, 0.5),
+        }),
+    ));
     let options = ClientOptions::new(game.net.local_addr().unwrap(), "Vera");
     let mut play = Play {
         game,

@@ -33,6 +33,17 @@ image, Luau…) sont compilées optimisées, une seule fois, puis restent en cac
 incrémentale de nos crates ne change pas, mais les tests et l'éditeur lancé en debug vont
 beaucoup plus vite. Le premier build complet est un peu plus long.
 
+### Briques non Rust
+
+Le moteur est en Rust (phase 148). Le test `native_deps` de `se_build`, lancé avec les autres,
+lit tout l'arbre des dépendances (toutes plateformes, toutes features) et échoue si un paquet
+qui compile du C ou du C++, se lie à une bibliothèque extérieure ou livre des binaires n'est pas
+inscrit dans [`docs/briques-non-rust.toml`](briques-non-rust.toml) avec sa raison. Il refuse
+aussi les lignes devenues inutiles. En local : `cargo test -p se_build --test native_deps`.
+
+Une brique ouverte au lancement sans aucun paquet de liaison (`libloading` appelé depuis notre
+code) n'est pas vue par ce test : c'est à la relecture de la PR de la repérer.
+
 ### Cache
 
 Sur les machines GitHub, `Swatinem/rust-cache` garde les dépendances compilées. Seul `main`

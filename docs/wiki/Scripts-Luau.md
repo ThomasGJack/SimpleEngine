@@ -176,7 +176,9 @@ La [référence de l'API](API-Luau) liste chaque fonction avec ses types, une ex
 | `lives` | Créer une ville vivante, signaler ce qui se passe, lire une vie et ses souvenirs |
 | `senses` | Donner la vue et l'ouïe à un personnage, savoir ce qu'il perçoit, faire du bruit |
 | `net` | Échanger des messages entre le serveur et les joueurs |
-| `input`, `audio`, `i18n`, `log` | Actions du joueur, sons, traductions, console |
+| `input` | Actions de `input.toml` (clavier, souris, manette) de chaque joueur, visée, contextes, touches modifiables, vibrations |
+| `audio` | Sons, musique, volumes des bus et mixages (`set_mix`) |
+| `i18n`, `log` | Traductions, console |
 
 Les ressources officielles (inventaire, quêtes, économie, survie…) ajoutent leurs propres modules, décrits sur la même page.
 
@@ -223,3 +225,23 @@ Pour écrire tes scripts dans VS Code, donne le fichier `assets/types/simpleengi
 - Enregistre un `.luau` : il est rechargé immédiatement, sans redémarrer ni déconnecter les joueurs.
 - Une erreur Luau s'affiche dans la **console** de l'éditeur et dans l'outil MCP `get_logs`, avec le **fichier et la ligne**.
 - En multijoueur, `restart <ressource>` recharge les scripts d'une ressource sur le serveur et tous les clients.
+
+## Mixer le son
+
+La musique baisse déjà quand on joue un son sur le bus `voice`, et le son ne sature pas, quel que soit le nombre d'effets. Pour changer d'ambiance sonore selon l'état du jeu :
+
+```lua
+audio.set_mix("pause", 0.3)  -- game, menu, pause, cinematic, ou un mixage du projet
+audio.set_mix(nil)           -- retour au mixage par défaut
+```
+
+Un projet ajoute ses bus et ses mixages dans `assets/audio/mixer.toml`, à la main ou en le demandant à l'IA (« ajoute un volume à part pour les pas ») :
+
+```toml
+version = 1
+
+[[buses]]
+name = "footsteps"
+parent = "effects"   # suit aussi le volume des effets
+volume = 0.6
+```

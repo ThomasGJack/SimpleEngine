@@ -596,10 +596,7 @@ fn walk_unseen(world: &mut World, me: &Person, metres: f32) {
     {
         return;
     }
-    let Some(goal) = world
-        .get::<NavAgent>(me.entity)
-        .and_then(|a| a.destination)
-    else {
+    let Some(goal) = world.get::<NavAgent>(me.entity).and_then(|a| a.destination) else {
         return;
     };
     let Some(mut t) = world.get_mut::<Transform3d>(me.entity) else {
