@@ -1989,7 +1989,7 @@ Démo en ligne : `assets/ville_rp.seserver` + `assets/scenes/ville_rp.sescene`.
 | `sight` | `crates/camera/src/sight.rs` | `blocked` | Rayon dans le monde physique : décor et relief, ni personnages ni véhicules |
 | `solo` | `crates/camera/src/solo.rs` | `install`, `HeldByGame`, `HiddenBody`, `VIEW_ACTION`, `LOOK_ACTIONS`, `look_of`, `apply_blur`, `vehicle_kind`, `show_vehicle`, `stage` | Système à pas fixe d'un jeu en solo |
 
-Test : `crates/camera/tests/solo.rs` (vrai mur, première personne, caméra désactivée).
+Tests : `crates/camera/tests/solo.rs` (vrai mur, première personne, voiture cachée, caméra désactivée). Captures de toutes les vues : `cargo run -p client --example cameras -- DOSSIER`.
 
 ### race (`se_race`) — phase 171
 
