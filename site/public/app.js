@@ -321,7 +321,7 @@ const calme = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 function apparitions() {
   if (calme || !("IntersectionObserver" in window)) return;
   document.documentElement.classList.add("anim");
-  const cibles = ".section__tete, .grille > *, .galerie figure, .maison article, .archi, .regles, .tableau-bord > *, .progres, .dl > *, .wiki__groupe, .licence li, .clip, .demo, .temps__carte, .domaine, .horizon";
+  const cibles = ".section__tete, .grille > *, .galerie figure, .maison article, .archi, .regles, .tableau-bord > *, .progres, .dl > *, .wiki__groupe, .licence li, .clip, .demo, .temps__carte, .domaine, .horizon, .mesure";
   const obs = new IntersectionObserver((entrees) => {
     for (const e of entrees) if (e.isIntersecting) { e.target.classList.add("visible"); obs.unobserve(e.target); }
   }, { rootMargin: "0px 0px -8% 0px", threshold: 0.08 });
@@ -382,6 +382,80 @@ function videoHero() {
   new IntersectionObserver(([e]) => { if (e.isIntersecting) v.play().catch(() => {}); else v.pause(); }, { threshold: 0.25 }).observe(v);
 }
 
+/* Performances mesurées (public/perfs.json) : la section reste cachée sans vraies mesures */
+const nombreFr = (v, dec) => v.toLocaleString("fr-FR", { minimumFractionDigits: dec, maximumFractionDigits: dec });
+function perfs(p) {
+  const zone = $("[data-perfs]");
+  const liste = p && Array.isArray(p.mesures) ? p.mesures.filter((m) => m && typeof m.valeur === "number" && m.titre) : [];
+  if (!zone || !liste.length) return;
+  const machines = new Map((p.machines || []).map((m) => [m.id, m]));
+  const cartes = [];
+  for (const m of liste) {
+    const dec = Number.isInteger(m.decimales) ? m.decimales : (Number.isInteger(m.valeur) ? 0 : 1);
+    const mach = machines.get(m.machine);
+    const unite = m.unite ? ` ${m.unite}` : "";
+    let gain = null;
+    if (typeof m.avant === "number" && m.avant > 0 && m.valeur > 0) {
+      const r = m.sens === "bas" ? m.avant / m.valeur : m.valeur / m.avant;
+      if (r >= 1.05) gain = m.gain || `×${nombreFr(r, r < 10 ? 1 : 0)}${m.sens === "bas" ? " plus rapide" : ""}`;
+    }
+    const chiffre = el("strong", { class: "mesure__chiffre", "data-valeur": String(m.valeur), "data-decimales": String(dec) }, nombreFr(calme ? m.valeur : 0, dec));
+    const reglage = m.reglage || (mach && mach.reglage) || "";
+    const carte = el("article", { class: "mesure", "data-machine": m.machine || "" },
+      el("p", { class: "mesure__titre", text: m.titre }),
+      el("div", { class: "mesure__valeur" }, chiffre, m.unite ? el("span", { class: "mesure__unite", text: m.unite }) : null),
+      typeof m.avant === "number"
+        ? el("p", { class: "mesure__avant" }, el("span", { text: `Avant : ${nombreFr(m.avant, dec)}${unite}` }), gain ? el("b", { text: gain }) : null)
+        : null,
+      m.phrase ? el("p", { class: "mesure__phrase", text: m.phrase }) : null,
+      el("p", { class: "mesure__machine" },
+        el("span", { class: "mesure__puce", text: mach ? mach.nom : (m.machine || "") }),
+        reglage ? el("span", { text: reglage }) : null,
+        m.techno ? el("span", { text: m.techno }) : null));
+    cartes.push(carte);
+    zone.append(carte);
+  }
+  const filtres = $("[data-perfs-filtres]");
+  const ids = [...new Set(liste.map((m) => m.machine).filter(Boolean))];
+  if (filtres && ids.length > 1) {
+    const boutons = [["", "Toutes"], ...ids.map((id) => [id, (machines.get(id) || {}).nom || id])].map(([id, nom]) => {
+      const b = el("button", { type: "button", "aria-pressed": String(id === ""), text: nom });
+      b.addEventListener("click", () => {
+        boutons.forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+        cartes.forEach((c) => { c.hidden = id !== "" && c.dataset.machine !== id; });
+      });
+      return b;
+    });
+    filtres.append(...boutons);
+  }
+  const pied = [];
+  for (const m of machines.values()) pied.push(`${m.nom} : ${m.detail}${m.reglage ? `, ${m.reglage}` : ""}`);
+  if (p.mesure_le) pied.push(`Mesuré le ${new Date(p.mesure_le).toLocaleDateString("fr-FR", { dateStyle: "long" })}`);
+  $("[data-perfs-pied]").textContent = pied.join(" · ");
+  $("[data-section-perfs]").hidden = false;
+  $$("[data-nav-perfs]").forEach((a) => { a.hidden = false; });
+  const ancien = $(".perfs#performances");
+  if (ancien) ancien.hidden = true;
+  if (calme || !("IntersectionObserver" in window)) {
+    $$(".mesure__chiffre", zone).forEach((n) => { n.textContent = nombreFr(+n.dataset.valeur, +n.dataset.decimales); });
+    return;
+  }
+  const obs = new IntersectionObserver((entrees) => {
+    for (const e of entrees) {
+      if (!e.isIntersecting) continue;
+      obs.unobserve(e.target);
+      const n = e.target, fin = +n.dataset.valeur, dec = +n.dataset.decimales, t0 = performance.now(), duree = 1100;
+      const pas = (t) => {
+        const k = Math.min(1, (t - t0) / duree);
+        n.textContent = nombreFr(k < 1 ? fin * (1 - Math.pow(1 - k, 3)) : fin, dec);
+        if (k < 1) requestAnimationFrame(pas);
+      };
+      requestAnimationFrame(pas);
+    }
+  }, { threshold: 0.4 });
+  $$(".mesure__chiffre", zone).forEach((n) => obs.observe(n));
+}
+
 /* Clips et démos (public/medias.json) : rien n'est affiché tant que la liste est vide */
 function medias(m, suivre) {
   if (!m) return;
@@ -433,11 +507,12 @@ document.addEventListener("DOMContentLoaded", async () => {
   if (!$("[data-blocs]")) { depot(await lire("depot.json")); return; } // page secondaire (Aider)
   compteurs();
   videoHero();
-  const lireMedias = async () => { try { const r = await fetch("/medias.json", { cache: "no-cache" }); return r.ok ? await r.json() : null; } catch { return null; } };
-  const [r, rel, d, m] = await Promise.all([lire("roadmap.json"), lire("releases.json"), lire("depot.json"), lireMedias()]);
+  const lirePublic = async (nom) => { try { const r = await fetch(`/${nom}`, { cache: "no-cache" }); return r.ok ? await r.json() : null; } catch { return null; } };
+  const [r, rel, d, m, pf] = await Promise.all([lire("roadmap.json"), lire("releases.json"), lire("depot.json"), lirePublic("medias.json"), lirePublic("perfs.json")]);
   roadmap(r);
   telechargements(rel);
   depot(d);
   medias(m, suivre);
+  perfs(pf);
   if (suivre) suivre();
 });
