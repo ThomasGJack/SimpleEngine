@@ -10,7 +10,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use client::view3d_texture::ModelBox;
 use se_command::{EntityId, entity_by_id};
 use se_mcp::{McpRequest, Permission, ToolContent, ToolDef};
 use serde_json::{Map, Value, json};
@@ -378,16 +377,16 @@ fn number(args: &Map<String, Value>, key: &str) -> Result<Option<f32>, String> {
 }
 
 /// `[x, y]` ou `[x, y, z]`.
-fn vector(args: &Map<String, Value>, key: &str) -> Result<Option<glam::Vec3>, String> {
+fn vector(args: &Map<String, Value>, key: &str) -> Result<Option<glam::DVec3>, String> {
     let Some(value) = args.get(key).filter(|v| !v.is_null()) else {
         return Ok(None);
     };
-    let axes: Option<Vec<f32>> = value
+    let axes: Option<Vec<f64>> = value
         .as_array()
-        .and_then(|list| list.iter().map(|v| v.as_f64().map(|v| v as f32)).collect());
+        .and_then(|list| list.iter().map(Value::as_f64).collect());
     match axes.as_deref() {
-        Some([x, y]) => Ok(Some(glam::Vec3::new(*x, *y, 0.0))),
-        Some([x, y, z]) => Ok(Some(glam::Vec3::new(*x, *y, *z))),
+        Some([x, y]) => Ok(Some(glam::DVec3::new(*x, *y, 0.0))),
+        Some([x, y, z]) => Ok(Some(glam::DVec3::new(*x, *y, *z))),
         _ => Err(format!("« {key} » attend [x, y] ou [x, y, z], en mètres")),
     }
 }
@@ -572,7 +571,8 @@ impl EditorState {
             .and_then(Value::as_array)
             .filter(|list| (1..=500).contains(&list.len()))
             .ok_or("argument « items » requis : 1 à 500 objets {asset, at}")?;
-        let boxes = self.scene_boxes();
+        let mut origin = glam::DVec3::ZERO;
+        let mut boxes = self.scene_boxes(origin);
         let empty = self.entity_count() == 0;
         let has_3d = client::view3d::has_3d(&mut self.engine.world);
         let models = list.iter().any(|item| {
@@ -584,9 +584,21 @@ impl EditorState {
         // Les objets déjà posés par cet appel portent les suivants.
         let mut new = Vec::new();
         for (rank, item) in list.iter().enumerate() {
-            let placed = self.placing_of(item, three, &boxes, &new);
+            // Loin du centre, les calculs se font dans un repère proche de l'objet.
+            let near = item.as_object().map(|args| self.asked_origin(args, &new));
+            if let Some(near) = near.filter(|near| *near != origin) {
+                origin = near;
+                boxes = self.scene_boxes(origin);
+            }
+            let around = Around {
+                origin,
+                boxes: &boxes,
+                skip: &[],
+                new: &new,
+            };
+            let placed = self.placing_of(item, three, around);
             let (placing, shape) = placed.map_err(|e| format!("items[{rank}] : {e}"))?;
-            new.push((placing.place.matrix(), shape));
+            new.push((placing.place, shape));
             items.push(placing);
         }
         let ids = self.place(&items, three)?;
@@ -594,7 +606,8 @@ impl EditorState {
             .iter()
             .zip(&items)
             .map(|(id, item)| {
-                let at = item.place.translation.to_array().map(decimal);
+                let at = item.place.position().to_array();
+                let at = at.map(|v| (v * 1e4).round() / 1e4);
                 json!({
                     "id": id.0,
                     "name": self.name_of(*id),
@@ -618,8 +631,7 @@ impl EditorState {
         &mut self,
         item: &Value,
         three: bool,
-        boxes: &[(EntityId, ModelBox)],
-        new: &[(glam::Mat4, std::sync::Arc<Shape>)],
+        around: Around,
     ) -> Result<(Placing, std::sync::Arc<Shape>), String> {
         let args = item.as_object().ok_or("un objet {asset, at} est attendu")?;
         let asset = required(args, "asset")?.to_owned();
@@ -629,15 +641,10 @@ impl EditorState {
         }
         let shape = self.asset_shape(&asset);
         let place = if three {
-            let around = Around {
-                boxes,
-                skip: &[],
-                new,
-            };
             self.asked_place(args, around, &shape)?
         } else {
             let mut place = se_ecs::Transform3d::IDENTITY;
-            place.translation = vector(args, "at")?.ok_or("« at » requis : [x, y]")?;
+            place.set_position(vector(args, "at")?.ok_or("« at » requis : [x, y]")?);
             place.rotation.z = number(args, "rotation")?.unwrap_or(0.0);
             place.scale = glam::Vec3::splat(number(args, "scale")?.unwrap_or(1.0));
             place
@@ -716,7 +723,7 @@ impl EditorState {
                 if copies == 0 || copies as usize * ids.len() > 1000 {
                     return Err("« copies » : de 1 à 1000 objets créés en une fois".into());
                 }
-                let by = vector(args, "offset")?.unwrap_or(glam::Vec3::X);
+                let by = vector(args, "offset")?.unwrap_or(glam::DVec3::X);
                 let created = self.duplicate(&ids, copies, by);
                 if created.is_empty() {
                     return Err("duplication refusée : voir read_console".into());
@@ -1266,7 +1273,7 @@ mod tests {
         }
 
         // Rien n'est perdu sans accord.
-        s.create_object(crate::state::ObjectKind::Text, glam::Vec3::ZERO);
+        s.create_object(crate::state::ObjectKind::Text, glam::DVec3::ZERO);
         let first = dir.join("Essai plateforme-2d");
         let e = answer(&mut s, "open_project", json!({ "path": first })).unwrap_err();
         assert!(e.contains("save_scene"), "{e}");

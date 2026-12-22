@@ -10,7 +10,9 @@ use glam::Vec3;
 use se_ecs::Transform3d;
 use serde::Serialize;
 
-use crate::{BodyKind, Collider3d, ColliderShape3d, Physics3d, Physics3dConfig, RigidBody3d};
+use crate::{
+    BodyKind, Collider3d, ColliderShape3d, ContactKnocks, Physics3d, Physics3dConfig, RigidBody3d,
+};
 
 /// Durée d'un tick du moteur (s).
 const TICK: f32 = 0.05;
@@ -35,6 +37,9 @@ pub struct LoadScene {
     pub warmup: usize,
     /// Ticks mesurés.
     pub ticks: usize,
+    /// Relève aussi les chocs et les frottements, comme dans un jeu qui a du son. Ils comptent
+    /// dans l'empreinte.
+    pub sounds: bool,
 }
 
 impl Default for LoadScene {
@@ -44,6 +49,7 @@ impl Default for LoadScene {
             active: 5_000,
             warmup: 60,
             ticks: 60,
+            sounds: false,
         }
     }
 }
@@ -85,6 +91,10 @@ pub fn run(scene: &LoadScene, config: &Physics3dConfig) -> LoadReport {
     let mut world = World::new();
     let mut physics = Physics3d::default();
     let (bodies, paddles) = spawn(&mut world, scene);
+    if scene.sounds {
+        world.init_resource::<ContactKnocks>();
+    }
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
     let mut samples: Vec<[f32; 4]> = Vec::with_capacity(scene.ticks);
     for tick in 0..scene.warmup + scene.ticks {
         for (i, paddle) in paddles.iter().enumerate() {
@@ -94,6 +104,16 @@ pub fn run(scene: &LoadScene, config: &Physics3dConfig) -> LoadReport {
             }
         }
         physics.step(&mut world, TICK, *config);
+        if let Some(mut heard) = world.get_resource_mut::<ContactKnocks>() {
+            for k in heard.take() {
+                mix(&mut hash, k.position);
+                mix(&mut hash, Vec3::new(k.speed, k.impulse, k.mass));
+            }
+            for r in heard.rubs() {
+                mix(&mut hash, r.position);
+                mix(&mut hash, Vec3::new(r.slip, r.roll, r.force));
+            }
+        }
         if tick >= scene.warmup {
             let s = physics.stats();
             samples.push([
@@ -130,20 +150,22 @@ pub fn run(scene: &LoadScene, config: &Physics3dConfig) -> LoadReport {
         sync_ms: at(&sorted(1), 0.5),
         step_ms: at(&sorted(2), 0.5),
         write_back_ms: at(&sorted(3), 0.5),
-        fingerprint: format!("{:016x}", fingerprint(&world, &bodies)),
+        fingerprint: format!("{:016x}", fingerprint(&world, &bodies, hash)),
     }
 }
 
-/// Empreinte FNV-1a des poses et vitesses de `entities`, au bit près.
-fn fingerprint(world: &World, entities: &[Entity]) -> u64 {
-    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
-    let mut add = |v: Vec3| {
-        for x in v.to_array() {
-            for byte in x.to_bits().to_le_bytes() {
-                hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
-            }
+/// Ajoute `v` à une empreinte FNV-1a, au bit près.
+fn mix(hash: &mut u64, v: Vec3) {
+    for x in v.to_array() {
+        for byte in x.to_bits().to_le_bytes() {
+            *hash = (*hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
         }
-    };
+    }
+}
+
+/// Continue `hash` avec les poses et les vitesses de `entities`.
+fn fingerprint(world: &World, entities: &[Entity], mut hash: u64) -> u64 {
+    let mut add = |v: Vec3| mix(&mut hash, v);
     for e in entities {
         if let (Some(t), Some(b)) = (world.get::<Transform3d>(*e), world.get::<RigidBody3d>(*e)) {
             add(t.translation);

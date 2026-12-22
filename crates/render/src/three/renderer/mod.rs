@@ -9,11 +9,13 @@ mod lights;
 mod materials;
 mod model;
 mod occlusion_pass;
+mod origin;
 pub(in crate::three) mod parallel;
 mod passes;
 mod rays;
 mod reference_pass;
 mod setup;
+mod sky_alone;
 mod streaming;
 mod velocity;
 mod views;
@@ -23,7 +25,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::num::NonZeroU64;
 use std::sync::Arc;
 
-use glam::{Mat3, Mat4, Vec3};
+use glam::{DVec3, Mat3, Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
 use crate::three::budget::{BudgetController, apply_level, far_update_period};
@@ -57,6 +59,7 @@ use crate::three::simplify::{LodBuild, build_lods};
 use crate::three::volume::VolumeSystem;
 
 use crate::error::format_ids;
+use crate::three::clouds::{CloudRenderer, CloudScene, data_source};
 use crate::three::maille::{MailleModelId, MailleRenderer, MailleView};
 use crate::three::massive::{FieldId, FieldSettings, MassiveRenderer, ScatterInstance};
 use crate::three::nature::{
@@ -94,6 +97,7 @@ use crate::three::{
 };
 use crate::{GpuContext, ImageData, RenderError};
 
+pub(crate) use bindings::CLOUD_BINDINGS;
 use bindings::*;
 pub use frame::*;
 use instances::WantedPose;
@@ -103,11 +107,13 @@ use materials::*;
 pub use model::MAX_MORPH_TARGETS;
 pub(crate) use model::upload_rgba_format;
 use model::*;
+pub use origin::{ORIGIN_REACH, ORIGIN_STEP, render_origin};
 pub(crate) use parallel::BackgroundJob;
 use parallel::*;
 use passes::*;
 use rays::*;
 pub(crate) use reference_pass::reference_batch;
+pub use sky_alone::SkyRender;
 pub use velocity::Mover;
 use velocity::VelocityPass;
 pub(crate) use velocity::{MotionHistory, VELOCITY_FORMAT};
@@ -253,6 +259,8 @@ pub struct Renderer3d {
     /// Phase 73 : doubles des modèles Maille (champ de Lueur, géométrie du ray tracing).
     maille_proxies: BTreeMap<u32, MailleRays>,
     nature: NatureRenderer,
+    /// Phase 159 : nuages du ciel vivant et leur ombre.
+    clouds: CloudRenderer,
     /// Vent local (phase 158).
     wind: WindBuffer,
     /// Phase 153 : créé à la première image qui contient un liquide.
@@ -313,6 +321,8 @@ pub struct Renderer3d {
     view_histories: Vec<ViewHistory>,
     /// Phase 124 : passe de vitesse des objets.
     velocity: Option<VelocityPass>,
+    /// Phase 113 : origine de la dernière image.
+    origin: DVec3,
 }
 
 impl Renderer3d {

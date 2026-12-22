@@ -1,5 +1,6 @@
 //! Modèles intégrés au moteur, utilisables sans fichier : `@sapin`, `@arbre`, `@cube`, `@plan`,
-//! `@sphere`, `@bouteille` (de gaz), `@cylindre`, et les meubles de [`super::furniture`].
+//! `@sphere`, `@bouteille` (de gaz), `@cylindre`, les meubles de [`super::furniture`], les
+//! plantes et les animaux de [`super::wildlife`].
 //! Pratiques pour l'IA (forêt de test en une ligne) et pour les tests.
 
 use std::f32::consts::TAU;
@@ -7,11 +8,12 @@ use std::f32::consts::TAU;
 use glam::Vec3;
 
 use super::furniture::{self, FURNITURE};
+use super::wildlife::{WILDLIFE, wildlife};
 use super::{MaterialData, MeshData, ModelData, Vertex3d};
 
 /// Noms des modèles intégrés acceptés par [`ModelData::builtin`].
-pub const BUILTIN_MODELS: [&str; 31] = {
-    let mut names = ["@sapin"; 31];
+pub const BUILTIN_MODELS: [&str; 49] = {
+    let mut names = ["@sapin"; 49];
     names[1] = "@arbre";
     names[2] = "@feuillu";
     names[3] = "@cube";
@@ -22,6 +24,11 @@ pub const BUILTIN_MODELS: [&str; 31] = {
     let mut i = 0;
     while i < FURNITURE.len() {
         names[8 + i] = FURNITURE[i].0;
+        i += 1;
+    }
+    let mut i = 0;
+    while i < WILDLIFE.len() {
+        names[8 + FURNITURE.len() + i] = WILDLIFE[i].0;
         i += 1;
     }
     names
@@ -45,7 +52,7 @@ impl ModelData {
             MISSING_MODEL => Some(Self::cube(1.0, [1.0, 0.0, 0.8, 1.0])),
             "@bouteille" => Some(Self::turned(name, &gas_bottle())),
             "@cylindre" | "@cylinder" => Some(Self::cylinder(0.5, 1.0, 32, [0.8, 0.8, 0.8, 1.0])),
-            _ => furniture::furniture(name),
+            _ => furniture::furniture(name).or_else(|| wildlife(name)),
         }
     }
 

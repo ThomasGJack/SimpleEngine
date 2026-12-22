@@ -378,6 +378,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Tissu | Composant `Cloth` (données) ; `ClothSystem` côté client charge le vêtement une 2e fois sans skinning et le calcul WGSL écrit directement dans son tampon de sommets ; épingles = sommets du haut skinnés, corps = 9 capsules sur les os | Purement visuel, jamais répliqué (budget réseau, serveur autoritaire) |
 | WGSL tissu | Au plus 4 tampons de stockage par étape (limite par défaut de `wgpu`) : entiers, flottants (bits) et poids du réseau réunis dans un seul tampon en lecture ; pas d'atomiques flottantes (rassemblement par listes d'adjacence) | iGPU AMD de Thomas, lavapipe |
 | Cible partagée | Plusieurs worktrees dans une même `CARGO_TARGET_DIR` produisent des artefacts de même empreinte ; en cas d'erreur « introuvable » incohérente, `cargo clean -p <paquet>` | Constaté pendant la phase 32 |
+
 ## Animation avancée (phase 31)
 
 | Sujet | Décision | Raison |
@@ -395,6 +396,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Réplication | Composants répliqués ajoutés par le serveur : `AnimGraph`, `Emote`, `Interaction`, `Ragdoll` ; champs locaux (`LOCAL_FIELDS`) : phase/état/fondu des graphes, temps des émotes et interactions, points du ragdoll ; **retrait d'un composant** envoyé comme `null` dans `Update` (version de protocole inchangée : un ancien client ignore le `null`) | Pas de renvoi à chaque tick ; fin d'interaction visible chez les clients |
 | MCP | Module `crates/mcp/src/anim.rs` (2 lignes dans `tools.rs`/`dispatch.rs`) : `anim_graph_create`, `anim_graph_set` (`Command::WriteFile`, confirmation avant écrasement), `anim_inspect`, `anim_set_param`, `anim_play_emote`, `anim_ragdoll`, `anim_foot_ik`, `anim_start_interaction`, `anim_retarget` ; `list_players` donne `entity_id` | Un outil = une action ; tout annulable |
 | Luau | `anim.set_param`, `anim.trigger`, `anim.play_emote`, `anim.ragdoll`, `anim.start_interaction` : raccourcis vers `Command::SetComponent` (aucune dépendance de `se_script` vers `se_anim`) | L'état reste dans l'ECS |
+
 ## Sharding et zones multi-serveurs (phase 34) — 2026-12-19
 
 | Sujet | Décision | Raison |
@@ -410,6 +412,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Couches | Composant `Layer(u32)` (0 = monde commun) ; l'AOI filtre par couche ; outil `set_layer` | Intérieurs, phases de quête, instances légères sans changer de serveur |
 | Instances | `create_instance` lance un serveur dédié (port choisi par le système, scène optionnelle) sur son fil ; `close_instance` renvoie les occupants vers `return_to` ; une instance vide depuis `idle_close_secs` se ferme seule | Donjons à la demande pilotables par l'IA |
 | Validation | `LockstepCluster` : zones en pas synchronisés sur un fil (mesure de chaque zone séparée) ; en release, 3 × 1000 bots dans 3 bandes de 600 × 1500 m (densité du test de charge de la phase 9) | Vérifie « chaque bot dans exactement un shard à chaque tick », sans dépendre de l'ordonnancement des fils |
+
 ## Bande passante et combat (phase 35) — 2026-12-19
 
 | Sujet | Décision | Raison |
@@ -425,6 +428,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Combat | Crate `se_combat` : historique ≈ 1 s des positions (entités `NetId` + `Health`), rembobinage au tick affiché par le tireur (`render_tick` envoyé avec `fire`), plafond 300 ms ; validation serveur : tireur vivant, cadence (ticks), munitions, portée, tick ni futur ni trop ancien, ligne de vue (`Collider` immobiles), cible vivante | Combat juste jusqu'à ≈ 150 ms de RTT + 100 ms d'interpolation, sans laisser un tricheur tirer dans le passé lointain |
 | État | `Health` et `Weapon` sont des composants ECS (enregistrés, `Health` répliqué) ; `CombatEvent` envoyé au tireur et aux joueurs qui voient la cible ou le tireur | Le client ne décide jamais d'une touche (CLAUDE.md §2.3) |
 | Coût CPU | Dans la foule extrême du test (1000 × 1000 entités vues par tick), le tick moyen passe d'environ 55 à 75 ms sur la machine de CI partagée ; avec des bots répartis (test de la phase 9), il reste sous 25 ms | À optimiser plus tard si une foule aussi dense devient un cas réel |
+
 ## Voix et chat (phase 36) — 2026-12-19
 
 | Sujet | Décision | Raison |
@@ -439,6 +443,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Traduction IA | Chaque message destiné à un joueur d'une autre langue (`/lang`) crée une tâche ; l'IA la traite par MCP (`chat_pending_translations` → `chat_submit_translation`) ou un `Translator` branché dans le serveur | Aucune clé d'API ni appel réseau dans le moteur ; l'IA qui pilote le serveur fait la traduction |
 | Bulles | Côté client, une bulle par entité (la plus récente), dessinée avec `se_ui` au-dessus de la position interpolée | egui réservé à l'éditeur |
 | Bots | `voice_bots_talk` : sinus par bot, une trame par 20 ms | Test de charge de la voix sans micro |
+
 ## Comptes, liste de serveurs, file d'attente (phase 37, 2026-12-19)
 
 | Sujet | Décision | Raison |
@@ -468,6 +473,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Branches | Copies de scène dans `.simpleengine/branches/` ; fusion à trois voies par entité (clé `Name`) et composant ; conflit = rien n'est écrit | Pas de dépendance à Git pour les scènes |
 | Mode nuit | `night.toml` ; un fil par agent, une branche `nuit-<agent>` ; fusion seulement si la vérification passe, puis revérification de `main` (retour arrière sinon) ; rapport du matin en Markdown | « Rien ne casse pendant la nuit » |
 | MCP distant | Passerelle de flotte : jetons OAuth 2 `client_credentials` (secrets hachés SHA-256, durée limitée, portée = permissions, révocables). Elle écoute **uniquement sur 127.0.0.1** comme le serveur du moteur ; l'accès depuis une autre machine passe par un tunnel choisi par l'exploitant | `CLAUDE.md` interdit d'exposer le MCP hors localhost : à rediscuter avec Thomas si besoin |
+
 ## Génération de contenu (phase 46)
 
 | Sujet | Décision | Raison |
@@ -1008,6 +1014,8 @@ Limites connues : pas de condensateur, de bobine ni de décalage de phase ; une 
 | Drapeaux, vêtements | Simulés à l'écran par `se_cloth`, avec la force d'une plaque inclinée ; le battement est une onde de travers qui descend le vent | Une surface seule ne bat pas : son sillage n'est pas calculé. L'amplitude est donc approchée, pas prédite |
 | Fluides et vent | `se_liquid` ajoute sa force au lieu d'écraser celle des autres | Un bateau reçoit l'eau et le vent |
 | Son | Fabriqué par calcul : pression en `U³` (Curle), sifflement à la fréquence de Strouhal | Aucun fichier à fournir, et le son suit la rafale |
+| Orages (phase 159) | Chaque averse étale au sol un air froid, fort au bord de la pluie (environ 15 m/s sous 50 mm/h), le plus rapide vers 50 m, nul au-dessus de 1 500 m ; il s'ajoute au vent, freiné par les mêmes abris | Fonction pure du ciel : tous les clients le sentent au même endroit. Sans averse, rien n'est calculé |
+| Altitude (phase 159) | Loi logarithmique jusqu'à 300 m, puis passage continu, à 1 000 m, au vent qui pousse les nuages | Un avion dans un nuage avance avec lui |
 | Personnages | `F = ½ ρ S v²` avec `S` = 0,75 m² (adulte habillé), retenue par les semelles `G = µ m g` ; au-delà, glissade à `(F − G) / m` ; inclinaison `tan θ = F / (m g)` | Lois vérifiées par formule ; un adulte de 75 kg glisse à 34 m/s, l'ordre de grandeur observé en ouragan |
 | Marche contre le vent | Vitesse réduite de la part `F / G` que les semelles emploient déjà, `F` étant comptée en plus du frein de l'air calme (de même pendant un saut) | Simple et continue jusqu'à l'arrêt ; dans le dos, le vent ne fait pas marcher plus vite |
 | Joueurs en ligne | Vent moyen, sans rafales ; l'élan donné par le vent voyage dans l'état de marche | Aucune correction mesurée à 62 m/s avec 100 ms de latence. Le client navigateur calcule le même champ ; sans fil à part, la carte des abris avance par morceaux de quelques millisecondes à chaque image. Le temps de ce calcul, après le chargement, les pas peuvent être corrigés |
@@ -1017,7 +1025,7 @@ Limites connues : pas de condensateur, de bobine ni de décalage de phase ; une 
 
 Une « caisse légère » du critère est un carton vide de 1 m et 4,5 kg : à force 11, il est emporté sur plus de 100 m par petits bonds d'environ 15 cm. Une caisse de 8 kg glisse sans presque décoller.
 
-Limites connues : derrière un mur, l'air est calme au lieu de tourbillonner ; un objet mobile n'abrite pas ; la carte des abris s'arrête à 4 km ; un tir instantané ne dévie pas ; les vagues et les nuages suivent le vent général ; un client n'abrite que derrière le décor qu'il a reçu ; seuls les 12 tissus les plus proches sont simulés à chaque image. Les flammes et la fumée (phase 123) suivent le vent moyen du lieu, sans les rafales, pour qu'une image isolée soit toujours la même. La propagation du feu (phase 154) lira `WindField::mean_at`.
+Limites connues : derrière un mur, l'air est calme au lieu de tourbillonner ; un objet mobile n'abrite pas ; la carte des abris s'arrête à 4 km ; un tir instantané ne dévie pas ; les vagues suivent le vent général ; un client n'abrite que derrière le décor qu'il a reçu ; seuls les 12 tissus les plus proches sont simulés à chaque image. Les flammes et la fumée (phase 123) suivent le vent moyen du lieu, sans les rafales, pour qu'une image isolée soit toujours la même. La propagation du feu (phase 154) lira `WindField::mean_at`.
 
 ## Navigation à étages (phase 137)
 
@@ -1230,7 +1238,7 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Budget dépassé | Deux tiers des sous-pas, puis un tiers au double du seuil (10 000 corps par défaut) ; un ragdoll garde la cadence de ses muscles | Les sous-pas portent tout le coût ; réduire les itérations du solveur n'en touche qu'un tiers |
 | Contacts au-delà du budget | Leur fermeté baisse avec le nombre de sous-pas (45 Hz à 60 sous-pas par seconde, 15 Hz à 20) | Trop fermes pour le rythme, ils faisaient trembler les piles : elles ne s'endormaient jamais et la scène restait bloquée au-dessus de son budget |
 | Boîte contre boîte | Calcul du moteur (`boxes.rs`), branché sur `rapier3d` par son aiguilleur ; `parry3d` garde les autres formes | Le cas le plus courant, plus de deux fois plus rapide ; mêmes points, mêmes numéros et même ordre que `parry3d`, vérifié sur 60 000 paires |
-| Copie de Rapier | `vendor/rapier` remplace `rapier2d` et `rapier3d` 0.36.1 de crates.io ; trois parcours corrigés, listés dans son `LISEZ-MOI.md`, et aucune règle de simulation touchée | Trois opérations relisaient tout le monde à chaque pas : le coût d'un objet qui tombe grandissait avec le nombre d'objets endormis. Rien ne permettait de l'éviter de l'extérieur. Même état au bit près qu'avec l'original ; Rapier reste sous licence Apache 2.0, compatible avec la nôtre |
+| Copie de Rapier | `vendor/rapier` remplace `rapier2d` et `rapier3d-f64` 0.36.1 de crates.io ; trois parcours corrigés, listés dans son `LISEZ-MOI.md`, et aucune règle de simulation touchée | Trois opérations relisaient tout le monde à chaque pas : le coût d'un objet qui tombe grandissait avec le nombre d'objets endormis. Rien ne permettait de l'éviter de l'extérieur. Même état au bit près qu'avec l'original, hors contacts 3D (phase 113) ; Rapier reste sous licence Apache 2.0, compatible avec la nôtre |
 | Réutilisation des contacts | Toujours coupée | Plus rapide, mais les piles glissent (phase 150) : juste d'abord |
 | Mesure du critère | PC fixe (8 cœurs, 16 fils), 20 000 corps dont 5 000 actifs : 9,33 ms par tick en médiane, 95 % des ticks sous 9,94 ms, 39,2 ms sur un seul fil, même empreinte de 1 à 16 fils | Le critère demandait moins de 10 ms ; la marge est mince, à remesurer avec le calcul en 64 bits de la phase 113 |
 
@@ -1330,6 +1338,7 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Groupes | Le chef a un vrai chemin, les autres visent une place autour de lui sans calcul de chemin tant qu'ils la voient ; la place revient au plus proche | Peu coûteux, et personne ne se croise pour changer de côté |
 | Abris | Cherchés par rayons dans le monde physique, quatre recherches par tick au plus, revérifiés deux fois par seconde | Un abri arrête vraiment les tirs, quel que soit le décor ; un obstacle sans collider n'en est pas un |
 | Limites connues | L'état « caché » est dans `NavCover`, mais aucune posture accroupie n'est jouée d'office | À relier avec les personnages (phase 127) |
+
 ## Son en relief (phase 129) — 2026-12-22
 
 | Sujet | Décision | Pourquoi |
@@ -1345,6 +1354,7 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Porte | 12 kg/m² (porte intérieure alvéolaire) et 2 mm de jour dessous, réglable par `gap` | Une porte en chêne massif laisserait surtout passer le son par le jour, donc toutes les bandes pareil |
 | Coût | Premiers échos pour les 4 sources les plus proches ; 48 voix réelles au plus | 4,0 ms de calcul par image de 16,7 ms sur le conteneur de test, sous le quart du temps réel |
 | Ouïe des PNJ | Même calcul que pour le joueur, sur les mêmes murs | Un garde n'entend pas ce que le joueur, à sa place, n'entendrait pas |
+
 ## Textures pour chaque machine (phase 134)
 
 | Sujet | Décision | Pourquoi |
@@ -1506,6 +1516,23 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Décor | `Collider3d`, terrain, et à défaut les modèles qui remplissent 60 % de leur boîte | Une scène sans collision réglée marche, et un arbre n'arrête pas la fumée comme un mur |
 | Nombre d'effets | 8 simulés au plus, les plus proches de la caméra | Mémoire et temps bornés ; les petits effets nombreux restent des particules |
 
+## Nuages et météo vivants (phase 159) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| État du ciel | Un composant léger, `LivingSky` ; nuages, pluie et éclairs s'en déduisent par des fonctions pures (`se_sky`) | Le serveur n'envoie que quelques octets, et un joueur arrivé pendant l'orage voit exactement le même |
+| Altitude des nuages | Calculée : une bulle d'air monte, se refroidit et condense (température, humidité, instabilité) | Pas d'altitude à régler, et un air sec donne des nuages hauts, comme en vrai |
+| Anciennes scènes | Elles gardent le ciel simple ; `set_sky` ou `add_weather` ajoutent le ciel vivant, et un environnement créé par l'IA l'a d'office | Aucun jeu existant ne change d'aspect tout seul |
+| Lumière dans le nuage | Première diffusion exacte (gouttes, glace, pluie), puis diffusion entre les sorties du nuage : haut, bas, soleil, opposé, côtés | C'est la théorie de la diffusion sans absorption ; quinze lectures de densité par point, sans volume à tenir à jour |
+| Écart avec la référence | 10,8 % en moyenne sur six vues (8,4 à 13,4 %), lumière totale juste à 3,3 % près ; l'objectif de 10 % reste à atteindre | Mesuré zone par zone face à une image calculée goutte à goutte. Tableau et cause dans `docs/lumiere.md`. Une lumière diffuse résolue en volume a été essayée : 10,6 % seulement, pour des passes de calcul en plus ; non retenue |
+| Bord des nuages | Cherché par moitiés, puis pas réglés sur l'opacité traversée | Plus de grain au loin, et la même lumière à toutes les qualités |
+| Air du ciel vivant | Même physique que le ciel simple, en tronçons serrés près de l'œil | Des tronçons égaux rendaient l'horizon jaune en plein jour ; le ciel simple n'est pas touché, pour ne changer aucun jeu |
+| Halo et arc-en-ciel | Issus des fonctions de phase : cristaux hexagonaux (22°), gouttes de Descartes (42° et 51°) | Ils apparaissent là où il faut sans être dessinés |
+| Tonnerre | Son calculé : une onde de choc par morceau d'éclair, qui arrive selon sa distance (Few, 1969) | Claquement près, roulement au loin, sans fichier de son |
+| Eau au sol | 0,5 mm retenus, évaporation de Penman ; couleur mouillée d'après Twomey (1986) | Un bitume sèche en trente à soixante minutes au soleil |
+| Limites | La pluie mouille aussi un sol couvert par un toit, comme la neige de la phase 22 ; l'adhérence des roues n'en dépend pas encore | À reprendre avec l'abri du vent (158) et les voitures (118) |
+| Coût du ciel | Mesure sur le PC fixe à faire ; la phase 106 reste réservée au mainteneur | Le PC est occupé par la CI du lot 5 |
+
 ## Animation légère (phase 126)
 
 | Sujet | Choix | Raison |
@@ -1531,10 +1558,30 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Racine du moteur | Cherchée au démarrage (`se_starter::engine_root`), jamais écrite avec `env!("CARGO_MANIFEST_DIR")` hors debug | Aucune option du compilateur ne remplace cette valeur ; un test le vérifie |
 | Compilation à la main | `cargo build --release` seul garde les chemins | Les options dépendent du compte et ne peuvent pas être écrites dans le dépôt ; passer par `sebuild` pour distribuer |
 
-## Débit des apparitions et anti-triche (chasse aux bugs) — 2026-12-22
+## Très grands mondes (phase 113) — 2026-12-22
 
-| Sujet | Choix | Raison |
+| Sujet | Décision | Pourquoi |
 |---|---|---|
+| Position exacte | `Transform3d.translation` reste en simple précision, complétée par un petit reste (`fine`) au-delà de 1 024 m du centre ; JSON, MCP et Luau ne voient qu'un nombre précis | Les composants et les scripts existants marchent sans changement, et les petites scènes gardent les mêmes valeurs au bit près |
+| Image | Mesurée depuis une origine proche de la caméra, multiple de 1 024 m sur X et Z, zéro à moins de 2 048 m du centre | La carte graphique calcule en 32 bits : à 100 km, un point y saute de 8 mm |
+| Déplacement de l'origine | L'historique du rendu est décalé, pas effacé ; les ombres sont redessinées sur la même grille du monde | Le joueur ne voit rien passer |
+| Son | Mesuré depuis l'auditeur | Même raison, et même code au centre |
+| Physique 3D | Rapier en double précision (`rapier3d-f64`, même famille que `rapier3d`), conversions réunies dans `se_physics::convert` ; la 2D reste en simple précision | Une seule physique pour tous les joueurs, où qu'ils soient : décaler l'origine n'aide pas un serveur dont les joueurs sont à 200 km les uns des autres |
+| Prix de la double précision | Rapier tel quel : 39 % de temps en plus sur la scène de la phase 117 (un cœur, conteneur) | Un vecteur du processeur porte deux fois moins de nombres en 64 bits qu'en 32 |
+| Une seule physique, en 64 bits | Sur le PC fixe, scène de la phase 117 à 16 fils : 9,37 ms en simple précision, 10,75 ms après la fusion, 9,56 ms ensuite (médiane de trois passages, tous sous 10 ms ; 46,7 ms sur un fil). Contrôle de la version entrée dans le lot 7, PC un peu plus occupé : 9,34, 9,87 et 9,94 ms, contre 10,04 à 10,76 pour la version précédente relancée au même moment ; la marge est mince, on ne compare que des passages de la même session. On garde le 64 bits partout, et le temps manquant s'est gagné sur ce que Rapier faisait encore sur un seul cœur (enregistrement des paires, couleurs de peu de contacts, statistiques, tampons), sans changer le résultat au bit près | Deux physiques, une près du centre et une au loin, doubleraient les essais et feraient changer un objet de règles en route |
+| Compilation de la physique | `rapier3d-f64`, `parry3d-f64` et `se_physics` en une seule unité de code, en `release` comme en `dist` | Sur le PC fixe, 5 % de temps en moins par tick ; seules ces trois compilations s'allongent |
+| Fils gardés éveillés entre deux boucles | Essayé et écarté : aucun gain mesuré sur le PC fixe | Des cœurs occupés à attendre pour rien |
+| Contacts 3D en précision mixte | Dans notre copie de Rapier, les efforts de contact se résolvent en 32 bits dans un repère centré sur l'un des deux corps ; positions, vitesses, recherche des contacts et articulations restent en 64 bits | Seules les positions ont besoin de 64 bits. Le surcoût tombe à 19 % ; le résultat reste identique quel que soit le nombre de cœurs, et une scène à 100 km se joue comme au centre |
+| Relevé trop à l'étroit | Entre un mur et un objet mobile, la place du personnage relevé s'écarte du mur, même si elle recouvre l'objet | L'objet peut être poussé, pas le mur |
+| Lecture anticipée | La recherche des contacts demande d'avance à la mémoire les objets des paires suivantes | Environ 10 % de temps en moins par pas, même résultat au bit près |
+| Repères locaux | `se_ecs::local_origin` : multiple de 1 024 m sur X et Z, le centre du monde à moins de 1 024 m. Marche, véhicules, débris, corps mous, animations et ragdolls calculent en simple précision depuis lui ; `QueryFilter3d::measured_from` interroge le monde dans ce repère | Le même calcul au millimètre partout, sans tout passer en double précision |
+| Repère d'un véhicule | Multiple de 16 m, tout près de lui | Il avance de moins d'un millimètre par sous-pas : à 500 m de l'origine, les arrondis s'ajoutaient (2 mm par seconde de virage) |
+| Chutes | Un ragdoll garde le repère de son départ | Le changer pendant la chute déplacerait ses os d'un arrondi |
+| Sensibilité d'une chute ou d'un choc | À 100 km, la même chute à moins d'un millimètre pendant la première seconde (0,14 mm mesuré, moins d'un micron avant le premier choc), puis les mêmes étapes | Un corps articulé qui heurte un escalier amplifie toute différence, au centre aussi |
+| Réseau | Protocole 23 : le reste exact de la position voyage en 12 octets, seulement loin du centre | Aucun octet de plus dans un petit monde |
+| Terrain du navigateur | Demandé par `WebSession::wanted_files`, limité au dossier des assets ; la hauteur du serveur sert de sol jusqu'à son arrivée | Même sol que le client de bureau, donc même prédiction |
+| Limite connue | Le point d'impact d'un tir et le point visé par une main ou un regard restent en simple précision (4 mm d'écart au plus à 100 km) | Sous l'épaisseur d'une peau ; un seul point, sans accumulation |
+| Herbe, vagues et nuages | Numérotés depuis le centre du monde | Une prairie ne change pas de dessin quand on la traverse |
 | Apparitions en ligne | Compte à part : un quart des octets libres du tick (trois quarts au-delà de 100 en attente), lots d'environ 1 200 octets | Une apparition par tick, même en dette, privait les positions de débit pendant 10 s |
 | Dette de débit | Une seconde de budget au plus, et un quart du tick toujours gardé pour les positions | Un afflux de mises à jour ne doit jamais figer le monde |
 | Vitesse contrôlée par l'anti-triche | Le trajet marché par le joueur ; portée, poussée et chute sont retirées, un joueur conduit par une animation n'est pas suivi | Le serveur décide de ces mouvements, le joueur n'y peut rien |
@@ -1547,6 +1594,21 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Vent d'une scène | Limité à 150 m/s par axe, rafales à 3 fois celles du terrain, sources à 200 m/s et 2 km de rayon, quel que soit le chemin (scène, script, MCP) | Au-delà, il n'y a plus de sens physique et tous les objets partent à l'infini |
 | Horloge d'un monde restauré | Le tick est écrit dans `world.tick`, à côté de l'instantané | Des composants et des scripts notent des numéros de tick ; un moteur plus ancien relit toujours la même sauvegarde |
 | Biens d'un joueur absent | Les joueurs ne sont pas dans l'instantané : après un redémarrage, un logement ou une enchère qui les citait ne désigne plus personne | Leur numéro d'entité change à chaque connexion ; garder l'ancien donnerait le bien à un inconnu. Un lien par compte reste à faire |
+
+## Saisons et cycle de vie (phase 162) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Plantes | Calculées par générations (même espèce, même âge) dans des zones de 64 m ; la place et la robustesse de chacune viennent de la graine | Un million de plantes tient en quelques kilo-octets et chacune reste à sa place |
+| Pas de temps | Le jour entier, avec un temps qu'il fait calculé depuis la graine et la date | Une zone quittée puis retrouvée refait exactement les mêmes jours : aucun écart avec un calcul continu |
+| Références | Eau et évaporation : FAO-56 ; croissance : lumière captée (Monteith) ; glace : loi de Stefan ; bois : Chave et al. | Lois publiées, ordres de grandeur vérifiables (rendement du maïs, épaisseur de glace) |
+| Date et heure | Deux vitesses séparées : `year_minutes` pour les saisons, `day_length` pour le soleil | Une année en dix minutes ne doit pas faire clignoter le jour et la nuit |
+| Réglages de départ | Climat tempéré, 15 avril, un jour en 24 minutes ; une scène sans `season_set` ne change pas | Beau et vivant du premier coup, sans toucher aux jeux existants |
+| Réseau | `Planting` et `Water` sont connus à toute distance ; les clients reçoivent un état compact par zone, une fois par seconde au plus | Une forêt se voit de loin, et envoyer les plantes une par une serait impossible |
+| Année accélérée | La météo reste claire quand un jour dure moins d'une minute, et la neige garde un fondu d'au moins cinq secondes | Sans cela, pluie et neige clignotent |
+| Herbe et cultures de loin | Passage direct à l'image, sans maillage simplifié | Des brins regroupés deviennent de grosses lames |
+| Glace | Porteuse à partir de 10 cm | Recommandation courante pour une personne à pied |
+| Fonte et rivières | `Climate.runoff` donne l'eau rendue chaque jour ; la phase 161 la lira | L'eau à grande échelle n'existe pas encore |
 
 ## Véhicules réalistes (phase 118) — 2026-12-22
 
@@ -1578,6 +1640,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Verre | Chaque face laisse (1 − reflet) × (1 − opacité) × √couleur, partout : ombres par rayons, carte de teinte du soleil sans ray tracing, fond vu à travers | Même calcul que la référence ; la carte de teinte et la passe de filtre n'existent que si la scène montre du verre |
 | Lissage entre images | En ultra, vue immobile : vraie moyenne ; ailleurs, un point très lumineux pèse moins | La moyenne pondérée perdait jusqu'à un quart de la lumière des petites lampes, mais elle évite le scintillement en mouvement |
 | Sonde de réflexion | Posée seule hors des objets quand la scène n'en choisit pas la place | Un métal reflétait l'intérieur de l'objet où la sonde tombait |
+| Sondes de Lueur | Place arrondie au quart de voxel ; une sonde à égale distance de deux murs ne bouge pas | Les cartes graphiques ne lisent pas une texture avec la même finesse : une sonde décalée d'un rien voyait d'autres voxels, et la façade changeait de teinte d'une carte à l'autre |
 | Préréglage bas | Garde sa lumière ambiante uniforme : une pièce fermée et éteinte n'y est pas noire | Aucun calcul d'éclairage indirect sur les petites machines |
 
 ## Atelier de véhicules (phase 166) — 2026-12-22
@@ -1644,6 +1707,17 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Mouvement réduit | Coupe les transitions et le flou de mouvement | Les deux causes de gêne que l'interface et le rendu ajoutent d'eux-mêmes |
 | Coût | Calcul mesuré sur le HUD complet, minimap et cent repères : 0,37 ms par image sans optimisation du compilateur | Critère de la phase : moins de 1 ms par image. Le dessin par la carte graphique reste à mesurer sur le PC fixe |
 | Hors de cette phase | Lecteur d'écran, maintenir ou basculer, alerte de flashs | Phase 165 |
+
+## Débit des apparitions et anti-triche (chasse aux bugs) — 2026-12-22
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Apparitions en ligne | Compte à part : un quart des octets libres du tick (trois quarts au-delà de 100 en attente), lots d'environ 1 200 octets | Une apparition par tick, même en dette, privait les positions de débit pendant 10 s |
+| Dette de débit | Une seconde de budget au plus, et un quart du tick toujours gardé pour les positions | Un afflux de mises à jour ne doit jamais figer le monde |
+| Vitesse contrôlée par l'anti-triche | Le trajet marché par le joueur ; portée, poussée et chute sont retirées, un joueur conduit par une animation n'est pas suivi | Le serveur décide de ces mouvements, le joueur n'y peut rien |
+| Joueur téléporté par le jeu | Tout déplacement fait pendant la logique du serveur (scripts, physique) ou par un appel MCP est retiré de la même façon | Une mesure d'ensemble couvre toutes les fonctions Luau, présentes et à venir ; un joueur ne passe jamais par là |
+| Tracé d'un circuit | 30 km au plus, points à moins de 50 km du centre, 4 à 40 m de large, dévers de 45° au plus | La route est échantillonnée tous les quelques mètres : un point à un milliard de mètres épuisait la mémoire |
+| Taille d'une forme physique | 1 000 km au plus par dimension, refusée à la lecture | Au-delà, les calculs de Rapier débordent et la physique de tout le monde s'arrête |
 
 ## Déplacer un objet dans une grande scène 3D (suite des phases 65 et 146)
 

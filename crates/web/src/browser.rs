@@ -241,6 +241,13 @@ impl App {
 
     fn frame(&mut self, time: f64) {
         let dt = self.step(time);
+        self.renderer.request_files(self.session.wanted_files());
+        for (path, content) in self.renderer.take_files() {
+            if let Err(e) = &content {
+                log(&format!("Toile : {e}"));
+            }
+            self.session.give_file(&path, content);
+        }
         let scene = self.session.scene();
         self.renderer.draw(&scene, dt.as_secs_f32());
         self.frames += 1;

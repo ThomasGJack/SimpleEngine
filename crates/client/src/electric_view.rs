@@ -5,7 +5,7 @@
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{Or, With};
 use bevy_ecs::world::World;
-use glam::{Mat4, Quat, Vec3};
+use glam::{DVec3, Mat4, Quat, Vec3};
 use se_ecs::{Bolt, BulbKind, Cable, Device, Electric, EntityId, Model3d, Power, Transform3d};
 use se_render::{HEAT_POINTS, HeatLook, MaterialOverride, ModelId, ModelInstance, PointLight};
 
@@ -64,10 +64,15 @@ fn stick(a: Vec3, b: Vec3, width: f32) -> Mat4 {
     Mat4::from_scale_rotation_translation(size, turn, (a + b) / 2.0)
 }
 
-/// Points par où passe un câble. Plus long que son chemin direct, il pend.
-fn course(cable: &Cable, from: Vec3, to: Vec3) -> Vec<Vec3> {
+/// Point du monde `p`, mesuré depuis `origin`.
+fn near(p: [f32; 3], origin: DVec3) -> Vec3 {
+    (Vec3::from_array(p).as_dvec3() - origin).as_vec3()
+}
+
+/// Points par où passe un câble, mesurés depuis `origin`. Plus long que son chemin direct, il pend.
+fn course(cable: &Cable, from: Vec3, to: Vec3, origin: DVec3) -> Vec<Vec3> {
     let mut points = vec![from];
-    points.extend(cable.path.iter().map(|p| Vec3::from_array(*p)));
+    points.extend(cable.path.iter().map(|p| near(*p, origin)));
     points.push(to);
     let span = from.distance(to);
     let slack = cable.length.unwrap_or(0.0) - span;
@@ -110,10 +115,12 @@ fn wire_look(cable: &Cable, power: Option<&Power>) -> MaterialOverride {
 /// Câble à dessiner : distance à l'œil, entité, points de passage, réglages, mesures.
 type Seen<'a> = (f32, Entity, Vec<Vec3>, &'a Cable, Option<Power>);
 
-/// Câbles et éclairs de la scène, faits du modèle `cube`.
+/// Câbles et éclairs de la scène, faits du modèle `cube`. `eye` et le résultat sont mesurés depuis
+/// `origin`.
 pub(crate) fn wires_and_bolts(
     world: &mut World,
     eye: Vec3,
+    origin: DVec3,
     cube: ModelId,
 ) -> (Vec<ModelInstance>, Vec<PointLight>) {
     let mut instances = Vec::new();
@@ -132,14 +139,14 @@ pub(crate) fn wires_and_bolts(
         let places: std::collections::HashMap<u64, Vec3> = query
             .iter(world)
             .filter(|(id, _)| ends.contains(&id.0))
-            .map(|(id, t)| (id.0, t.translation))
+            .map(|(id, t)| (id.0, t.seen_from(origin).translation))
             .collect();
         let mut seen: Vec<Seen<'_>> = cables
             .iter()
             .filter_map(|(e, cable, power)| {
                 let ends = (places.get(&cable.from.id)?, places.get(&cable.to.id)?);
-                let points = course(cable, *ends.0, *ends.1);
-                let near = points
+                let points = course(cable, *ends.0, *ends.1, origin);
+                let distance = points
                     .windows(2)
                     .map(|p| {
                         let along = p[1] - p[0];
@@ -147,7 +154,7 @@ pub(crate) fn wires_and_bolts(
                         eye.distance(p[0] + along * t.clamp(0.0, 1.0))
                     })
                     .fold(f32::MAX, f32::min);
-                Some((near, *e, points, cable, *power))
+                Some((distance, *e, points, cable, *power))
             })
             .collect();
         seen.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
@@ -177,11 +184,11 @@ pub(crate) fn wires_and_bolts(
     }
     let mut query = world.query::<(Entity, &Bolt, &Transform3d)>();
     for (entity, bolt, t) in query.iter(world) {
-        let Some(to) = bolt.to.map(Vec3::from_array) else {
+        let Some(to) = bolt.to.map(|to| near(to, origin)) else {
             continue;
         };
         strike(
-            (t.translation, to),
+            (t.seen_from(origin).translation, to),
             bolt,
             entity.to_bits(),
             cube,
@@ -309,10 +316,31 @@ mod tests {
             ..serde_json::from_value(serde_json::json!({ "from": { "id": 1 }, "to": { "id": 2 } }))
                 .unwrap()
         };
-        let points = course(&cable, Vec3::ZERO, Vec3::X * 10.0);
+        let points = course(&cable, Vec3::ZERO, Vec3::X * 10.0, DVec3::ZERO);
         let length: f32 = points.windows(2).map(|p| p[0].distance(p[1])).sum();
         assert!((length - 11.0).abs() < 0.2, "{length}");
         assert!(points[SAG / 2].y < -1.5);
+    }
+
+    /// À 100 km du centre, un câble est dessiné au même endroit devant l'œil qu'au centre.
+    #[test]
+    fn a_far_cable_is_drawn_in_front_of_the_eye() {
+        let far = DVec3::new(100_000.0, 0.0, -100_000.0);
+        let drawn = |origin: DVec3| {
+            let path = (origin + DVec3::new(2.0, 1.0, 0.5)).as_vec3().to_array();
+            let cable: Cable = serde_json::from_value(serde_json::json!({
+                "from": { "id": 1 }, "to": { "id": 2 }, "path": [path] }))
+            .unwrap();
+            let end = |at: DVec3| {
+                let mut t = Transform3d::IDENTITY;
+                t.set_position(origin + at);
+                t.seen_from(origin).translation
+            };
+            course(&cable, end(DVec3::ZERO), end(DVec3::X * 4.0), origin)
+        };
+        for (a, b) in drawn(DVec3::ZERO).iter().zip(drawn(far)) {
+            assert!(a.distance(b) < 0.01, "{a} et {b}");
+        }
     }
 
     #[test]

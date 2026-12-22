@@ -287,6 +287,7 @@ fn compose3(parent: &Transform3d, child: &Transform3d) -> Transform3d {
         translation,
         rotation: Vec3::new(x.to_degrees(), y.to_degrees(), z.to_degrees()),
         scale,
+        ..Transform3d::IDENTITY
     }
 }
 

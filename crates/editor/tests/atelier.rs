@@ -161,7 +161,7 @@ fn a_beginner_builds_tunes_and_drives_a_car() {
     let far = (state.position - start.position).length();
     assert!(far > 20.0, "{far} m parcourus");
     let chase = desk.viewport.chase.unwrap();
-    assert!((chase.target - state.position).length() < 5.0);
+    assert!((chase.target - state.exact()).length() < 5.0);
     desk.key(Key::ArrowUp, false);
     desk.key(Key::Space, true);
     desk.play(100);

@@ -8,9 +8,10 @@
 
 use std::collections::VecDeque;
 
-use se_ecs::Transform;
+use se_ecs::{Transform, Transform3d};
 use serde::{Deserialize, Serialize};
 
+use crate::movement::{from_plane, plane_of};
 use crate::protocol::POSITION_STEP;
 
 /// Nombre d'échantillons gardés par entité (≈ 1,6 s à 20 Hz).
@@ -115,6 +116,9 @@ pub struct NetPose {
     pub transform: Transform,
     /// Hauteur (m).
     pub height: f32,
+    /// Reste perdu par l'arrondi de la position (plan, puis hauteur) loin du centre du monde
+    /// (phase 113) ; nul près du centre et en 2D. Voir [`Self::exact`].
+    pub fine: glam::Vec3,
 }
 
 impl NetPose {
@@ -123,8 +127,59 @@ impl NetPose {
     pub fn flat(transform: Transform) -> Self {
         Self {
             transform,
-            height: 0.0,
+            ..Self::default()
         }
+    }
+
+    /// Pose d'une entité 3D, projetée au sol ([`plane_of`]) sans perdre de précision.
+    #[must_use]
+    pub fn from_3d(t: &Transform3d) -> Self {
+        let (transform, height) = plane_of(t);
+        Self {
+            transform,
+            height,
+            fine: glam::Vec3::new(t.fine.x, -t.fine.z, t.fine.y),
+        }
+    }
+
+    /// Inverse de [`Self::from_3d`] : pose appliquée à `base` ([`from_plane`]).
+    #[must_use]
+    pub fn on_3d(&self, base: &Transform3d) -> Transform3d {
+        let mut out = from_plane(base, &self.transform, self.height);
+        out.fine = glam::Vec3::new(self.fine.x, self.fine.z, -self.fine.y);
+        out
+    }
+
+    /// Position exacte en un vecteur : plan, puis hauteur.
+    #[must_use]
+    pub fn exact(&self) -> glam::DVec3 {
+        se_ecs::join_position(self.point(), self.fine)
+    }
+
+    /// Place la pose (plan, puis hauteur) sans perdre de précision.
+    pub fn set_exact(&mut self, at: glam::DVec3) {
+        let (point, fine) = se_ecs::split_position(at);
+        self.transform.translation = point.truncate();
+        self.height = point.z;
+        self.fine = fine;
+    }
+
+    /// Position exacte des pieds dans le monde 3D (Y vers le haut).
+    #[must_use]
+    pub fn feet(&self) -> glam::DVec3 {
+        let p = self.exact();
+        glam::DVec3::new(p.x, p.z, -p.y)
+    }
+
+    /// Place les pieds dans le monde 3D (Y vers le haut).
+    pub fn set_feet(&mut self, feet: glam::DVec3) {
+        self.set_exact(glam::DVec3::new(feet.x, -feet.z, feet.y));
+    }
+
+    /// Écart de position depuis `other` : plan, puis hauteur.
+    #[must_use]
+    pub fn since(&self, other: &Self) -> glam::Vec3 {
+        (self.exact() - other.exact()).as_vec3()
     }
 
     /// Position en un vecteur : plan, puis hauteur.
@@ -135,8 +190,7 @@ impl NetPose {
 
     /// Déplace la pose de `by` (plan, puis hauteur).
     pub fn shift(&mut self, by: glam::Vec3) {
-        self.transform.translation += by.truncate();
-        self.height += by.z;
+        self.set_exact(self.exact() + by.as_dvec3());
     }
 
     /// Rend la pose exacte `rest` si `self` n'en est que la version arrondie d'un instantané :
@@ -149,10 +203,12 @@ impl NetPose {
         let Some(rest) = rest else {
             return self;
         };
-        let gap = (self.point() - rest.point()).abs().max_element();
+        let gap = self.since(rest).abs().max_element();
+        // Très loin du centre, l'instantané lui-même est arrondi à la précision d'un `f32`.
+        let step = POSITION_STEP.max(self.point().abs().max_element() * f32::EPSILON);
         let turn = self.transform.rotation - rest.transform.rotation;
         let turn = turn.sin().atan2(turn.cos()).abs();
-        if gap <= MARGIN * POSITION_STEP && turn <= MARGIN * std::f32::consts::TAU / 256.0 {
+        if gap <= MARGIN * step && turn <= MARGIN * std::f32::consts::TAU / 256.0 {
             *rest
         } else {
             self
@@ -162,10 +218,16 @@ impl NetPose {
     /// Mélange linéaire (rotation par le plus court chemin, comme `Transform::lerp`).
     #[must_use]
     pub fn lerp(&self, next: &Self, alpha: f32) -> Self {
-        Self {
+        let mut out = Self {
             transform: self.transform.lerp(&next.transform, alpha),
             height: self.height + (next.height - self.height) * alpha,
+            fine: glam::Vec3::ZERO,
+        };
+        // Loin du centre, l'arrondi d'un `f32` se verrait d'une image à l'autre.
+        if out.point().abs().max_element() >= se_ecs::FINE_FROM {
+            out.set_exact(self.exact().lerp(next.exact(), f64::from(alpha)));
         }
+        out
     }
 }
 
@@ -306,7 +368,7 @@ impl InterpolationBuffer {
         let Some(after) = self.path(shown) else {
             return;
         };
-        let gap = before.point() - after.point();
+        let gap = before.since(&after);
         let turn = wrap_angle(before.transform.rotation - after.transform.rotation);
         if gap.length() > plausible {
             self.blend = None;
@@ -393,7 +455,7 @@ impl InterpolationBuffer {
         let (Some((_, b)), Some((_, a))) = (recent.next(), recent.next()) else {
             return false;
         };
-        a.point().distance(b.point()) > 1e-4
+        a.since(b).length() > 1e-4
             || wrap_angle(b.transform.rotation - a.transform.rotation).abs() > 1e-4
     }
 
@@ -403,7 +465,7 @@ impl InterpolationBuffer {
         let (Some((t1, b)), Some((t0, a))) = (recent.next(), recent.next()) else {
             return 0.0;
         };
-        let step = a.point().distance(b.point()) / (t1 - t0) as f32;
+        let step = a.since(b).length() / (t1 - t0) as f32;
         if step > TELEPORT_DISTANCE { 0.0 } else { step }
     }
 
@@ -416,12 +478,12 @@ impl InterpolationBuffer {
             return None;
         }
         let (newer, older) = ((t2 - t1) as f32, (t1 - t0) as f32);
-        let speed = (c.point() - b.point()) / newer;
-        let previous = (b.point() - a.point()) / older;
+        let speed = c.since(&b) / newer;
+        let previous = b.since(&a) / older;
         let spin = wrap_angle(c.transform.rotation - b.transform.rotation) / newer;
         let previous_spin = wrap_angle(b.transform.rotation - a.transform.rotation) / older;
         // Déplacée d'un coup : la suite est inconnue.
-        if self.last_step() == 0.0 && c.point().distance(b.point()) > TELEPORT_DISTANCE {
+        if self.last_step() == 0.0 && c.since(&b).length() > TELEPORT_DISTANCE {
             return None;
         }
         // Au plus la vitesse du pas le plus lent : une entité qui accélère ou freine continue

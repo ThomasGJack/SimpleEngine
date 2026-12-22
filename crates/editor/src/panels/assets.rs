@@ -187,6 +187,7 @@ impl Viewer<'_> {
             keep.rotation.y = turn;
             let ray = self.viewport.ray(rect, pos);
             let around = Around {
+                origin: self.viewport.origin,
                 boxes: &self.viewport.last_models,
                 ..Around::default()
             };
@@ -194,6 +195,7 @@ impl Viewer<'_> {
                 // Rien sous la souris : le sol, ou ce que la caméra regarde.
                 let ground = on_plane(ray, Vec3::ZERO, Vec3::Y);
                 let target = self.viewport.orbit.unwrap_or_default().target;
+                let target = (target - self.viewport.origin).as_vec3();
                 Surface {
                     id: None,
                     point: ground.unwrap_or(target.with_y(0.0)),
@@ -261,9 +263,10 @@ impl Viewer<'_> {
         let turn = self.ui_state.place_turn;
         let (place, shape) = self.spot(asset, rect, pos, turn);
         if self.viewport.is_3d {
-            let matrix = place.matrix();
+            let local = place.seen_from(self.viewport.origin);
+            let matrix = local.matrix();
             let corners = corners(shape.min, shape.max).map(|c| matrix.transform_point3(c));
-            self.draw_floor_grid(&painter, rect, place.translation);
+            self.draw_floor_grid(&painter, rect, local.translation);
             self.draw_box(&painter, rect, corners);
             hint(
                 &painter,

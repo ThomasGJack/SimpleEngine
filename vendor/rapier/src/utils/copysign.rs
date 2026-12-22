@@ -2,6 +2,8 @@
 
 use crate::math::Real;
 use crate::math::SimdReal;
+#[cfg(all(feature = "dim3", feature = "f64"))]
+use crate::utils::SolverSimd;
 #[cfg(not(target_arch = "spirv"))]
 use na::{Scalar, Vector2, Vector3};
 use simba::simd::SimdRealField;
@@ -59,6 +61,14 @@ impl<N: Scalar + Copy + CopySign<N>> CopySign<Vector3<N>> for Vector3<N> {
 
 impl CopySign<SimdReal> for SimdReal {
     fn copy_sign_to(self, to: SimdReal) -> SimdReal {
+        to.simd_copysign(self)
+    }
+}
+
+// SimpleEngine : voir `utils::solver_simd`.
+#[cfg(all(feature = "dim3", feature = "f64"))]
+impl CopySign<SolverSimd> for SolverSimd {
+    fn copy_sign_to(self, to: SolverSimd) -> SolverSimd {
         to.simd_copysign(self)
     }
 }

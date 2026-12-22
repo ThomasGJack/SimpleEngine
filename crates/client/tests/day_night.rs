@@ -200,6 +200,8 @@ fn shadows_gi_reflections_and_point_lights_change_the_image() {
         json!({"effect": "lueur", "settings": {"enabled": false}}),
     );
     s.ok("set_time_of_day", json!({"hour": 16, "day_length": 0}));
+    // Sans nuage : à l'ombre d'un cumulus, il n'y a plus d'ombres portées à voir.
+    s.ok("set_sky", json!({"cumulus": 0, "stratus": 0, "cirrus": 0}));
     let Some(reference) = s.screenshot("ec_00_moyen") else {
         return;
     };

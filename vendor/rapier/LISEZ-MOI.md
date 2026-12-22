@@ -2,11 +2,12 @@
 
 Copie de [Rapier](https://github.com/dimforge/rapier) 0.36.1 (Dimforge, licence Apache 2.0, voir
 [`LICENSE`](LICENSE)), avec des corrections pour les grands mondes. `src/` sert aux deux paquets,
-`rapier2d` et `rapier3d`, comme dans le dépôt d'origine ; `[patch.crates-io]` du `Cargo.toml`
-principal les substitue à ceux de crates.io.
+`rapier2d` et `rapier3d-f64` (3D en double précision, phase 113), comme dans le dépôt d'origine ;
+`[patch.crates-io]` du `Cargo.toml` principal les substitue à ceux de crates.io.
 
 Règle : le résultat de la simulation reste identique, au bit près, à celui de Rapier 0.36.1. Seul
-le temps de calcul change. Chaque endroit modifié porte un commentaire « SimpleEngine ».
+le temps de calcul change. Une exception, voulue et mesurée : la résolution des contacts en 3D,
+décrite plus bas. Chaque endroit modifié porte un commentaire « SimpleEngine ».
 
 ## Ce qui change
 
@@ -15,13 +16,39 @@ le temps de calcul change. Chaque endroit modifié porte un commentaire « Simpl
 | `src/data/graph.rs` | Ajouter ou retirer une paire parcourait toutes les paires du sol, donc tous les objets du monde | On parcourt les paires des deux objets à la fois et on s'arrête à la plus courte liste |
 | `src/geometry/narrow_phase/mod.rs` | La liste des paires à revoir se faisait sur un seul fil, puis se triait | Chaque fil parcourt une partie des corps éveillés, et un tableau de bits remplace le tri |
 | `src/pipeline/physics_pipeline/substep.rs` | Une plateforme mobile faisait relire tous les objets du monde à chaque pas dès qu'un objet allait vite | La liste des décors fixes n'est refaite que si un décor fixe change |
+| `src/geometry/narrow_phase/contacts.rs`, `src/data/arena.rs` | Chaque paire attendait que la mémoire lui apporte ses deux objets | Les objets des paires suivantes sont demandés d'avance : environ 10 % de temps en moins par pas |
+| `src/geometry/broad_phase_bvh/`, `src/pipeline/physics_pipeline/solve.rs` | Les paires qui apparaissent ou disparaissent étaient notées deux fois à la suite, par la recherche des voisins puis par celle des contacts | Les deux carnets se remplissent en même temps |
+| `src/geometry/narrow_phase/pair_management.rs`, `src/geometry/interaction_graph.rs` | Chaque paire ajoutée ou retirée était cherchée sur un seul fil | Tous les fils les cherchent d'avance ; une place qui a bougé depuis est revérifiée |
+| `src/dynamics/solver/staged_island_solver/` | Les couleurs de peu de contacts se résolvaient sur un seul fil, à chaque passe | Elles se partagent à partir de 8 paquets, dans le même ordre |
+| `src/dynamics/solver/staged_island_solver/`, `src/dynamics/solver/solver_body.rs` | À chaque pas, un seul fil relisait tous les contacts pour les compter et remettait à zéro des tampons aussitôt réécrits | Les fils comptent les contacts en les préparant, et les tampons réécrits ne sont plus effacés |
+
+## Contacts 3D : positions en 64 bits, efforts en 32 bits
+
+En double précision, un vecteur du processeur porte moitié moins de nombres, et la physique 3D
+coûtait 39 % de plus qu'en simple précision. Or seules les positions ont besoin de 64 bits. Avec le
+modèle de frottement par défaut (`FrictionModel::Simplified`), les contacts sont donc résolus en
+32 bits, quatre à la fois, dans un repère centré sur l'un des deux corps : les nombres y restent
+petits, donc précis, à 100 km du centre du monde comme au centre. Les positions, les vitesses
+gardées d'un pas à l'autre, la recherche des contacts et les articulations restent en 64 bits. Le
+surcoût passe de 39 % à environ 19 %.
+
+- `src/utils/solver_simd.rs` : les types de ce calcul (`SolverReal`, `SolverSimd`). En 2D et en
+  simple précision, ce sont les types d'origine : rien n'y change.
+- `src/utils/` : les mêmes opérations que pour les autres types, pour ces vecteurs.
+- `src/dynamics/solver/solver_body.rs` : lecture des corps dans le repère du contact, écriture des
+  vitesses.
+- `src/dynamics/solver/contact_constraint/contact_with_twist_friction.rs` : le calcul lui-même.
+
+Le résultat ne dépend toujours pas du nombre de fils. Il diffère de l'original par les arrondis.
 
 ## Changer de version
 
-1. Remplacer `src/` par celui de la nouvelle version de `rapier3d` sur crates.io (le même dans
+1. Remplacer `src/` par celui de la nouvelle version de `rapier3d-f64` sur crates.io (le même dans
    les deux paquets) et reporter les dépendances dans les deux `Cargo.toml`.
 2. Reprendre les modifications ci-dessus, si la nouvelle version ne les contient pas.
 3. Lancer les tests d'origine sur cette copie : copier `tests/` et les `[dev-dependencies]` du
    paquet de crates.io dans un dossier à part, puis `cargo test --features
-   parallel,enhanced-determinism`.
+   parallel,enhanced-determinism`. Pour `rapier3d-f64`, partir des tests de `rapier3d` et y
+   remplacer `f32` par `f64` ; seul `simd_backend_determinism` échoue alors, car il compare à une
+   empreinte calculée en simple précision.
 4. Lancer `cargo test -p se_physics` et `cargo run --release -p se_physics --example banc_physique`.
