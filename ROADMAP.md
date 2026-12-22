@@ -416,7 +416,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** sélection multiple, grille et aimantation, glisser un asset dans la scène, arbre parent / enfant (phase 110), recherche.
 - **Validé si :** une pièce meublée de 50 objets se construit à la souris en moins de 10 minutes.
 
-### [ ] Phase 146 — Éditeur testé
+### [x] Phase 146 — Éditeur testé
 - **Vague :** 2
 - **Livrables :** parcours complets rejoués automatiquement, grands projets fluides.
 - **Validé si :** 20 parcours (créer, annuler, jouer, sauver, builder) passent en CI ; 100 000 objets à 60 FPS sur le PC fixe.
