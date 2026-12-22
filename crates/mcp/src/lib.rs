@@ -15,6 +15,7 @@ mod anim;
 mod asset_links;
 mod assetpipe;
 mod audio;
+mod bounds;
 mod brain;
 mod brain_live;
 mod brain_train;
@@ -84,6 +85,7 @@ mod world;
 
 pub use asset_links::plan_command;
 pub use assetpipe::prefab_commands;
+pub use bounds::check_bounds;
 pub use bridge::{McpRequest, ToolContent, ToolReply};
 pub use build::{
     BuildJobs, BuildRuntime, BuiltGame, build_running, last_build, last_build_output, start_build,

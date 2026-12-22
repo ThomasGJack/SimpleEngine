@@ -135,6 +135,7 @@ pub struct EditorState {
     pub autosave_interval: Duration,
     /// Sauvegarde automatique plus récente que la scène ouverte, proposée à la restauration.
     pub autosave_offer: Option<PathBuf>,
+    scene_jumps: Vec<SceneJump>,
     /// Projet ouvert (phase 108) ; `None` : aucun (écran d'accueil) ou simple dossier d'assets.
     pub project: Option<crate::project::OpenProject>,
     /// Augmente à chaque changement de projet : la fenêtre recrée alors son viewport.
@@ -145,7 +146,6 @@ pub struct EditorState {
     pub tutorial: Option<crate::tutorial::Tutorial>,
     /// Partie à plusieurs lancée par l'éditeur (phase 108).
     pub(crate) local_match: Option<crate::multiplayer::LocalMatch>,
-    scene_jumps: Vec<SceneJump>,
 }
 
 /// Objet courant créé par la hiérarchie.
@@ -278,12 +278,12 @@ impl EditorState {
             last_autosave: Instant::now(),
             autosave_interval: AUTOSAVE_INTERVAL,
             autosave_offer: None,
+            scene_jumps: Vec::new(),
             project: None,
             project_generation: 0,
             recent_file: se_starter::RecentProjects::default_file(),
             tutorial: None,
             local_match: None,
-            scene_jumps: Vec::new(),
         };
         state.flush_game_messages();
         if let Some(e) = matter_error {

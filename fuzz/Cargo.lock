@@ -3181,6 +3181,7 @@ dependencies = [
  "bevy_ecs",
  "se_core",
  "se_ecs",
+ "se_matter",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3266,6 +3267,16 @@ dependencies = [
  "tokio",
  "toml",
  "ureq",
+]
+
+[[package]]
+name = "se_matter"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "toml",
 ]
 
 [[package]]
@@ -3376,12 +3387,14 @@ name = "se_script"
 version = "0.1.0"
 dependencies = [
  "bevy_ecs",
+ "glam 0.34.4",
  "mlua",
  "notify",
  "se_command",
  "se_core",
  "se_ecs",
  "se_i18n",
+ "se_matter",
  "serde",
  "serde_json",
  "sha2 0.10.9",

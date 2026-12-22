@@ -22,6 +22,15 @@ struct Done {
     after: u64,
 }
 
+/// Commande réellement appliquée, avec celle qui la défait ([`CommandHistory::take_applied`]).
+#[derive(Debug, Clone)]
+pub struct AppliedCommand {
+    /// Commande, IDs résolus.
+    pub command: Command,
+    /// Son inverse.
+    pub inverse: Command,
+}
+
 /// Piles d'annulation et de rétablissement à un instant donné ([`CommandHistory::stacks`]).
 #[derive(Debug, Clone)]
 pub struct HistoryStacks {
@@ -42,7 +51,7 @@ pub struct CommandHistory {
     /// Phase 58 : garder les commandes réellement appliquées (IDs résolus), pour les
     /// diffuser aux autres éditeurs (édition à plusieurs).
     record_applied: bool,
-    applied: Vec<Command>,
+    applied: Vec<AppliedCommand>,
     /// Compteur de modifications du monde (exécution, annulation, rétablissement réussis,
     /// hors écriture de fichiers seule) :
     /// l'éditeur le compare à celui de la dernière sauvegarde pour savoir s'il reste des
@@ -95,7 +104,10 @@ impl CommandHistory {
         match command.clone().apply(world, registry) {
             Ok((output, inverse)) => {
                 if self.record_applied {
-                    self.applied.push(command.clone());
+                    self.applied.push(AppliedCommand {
+                        command: command.clone(),
+                        inverse: inverse.clone(),
+                    });
                 }
                 self.journal.push(
                     source.clone(),
@@ -150,7 +162,10 @@ impl CommandHistory {
         match done.inverse.clone().apply(world, registry) {
             Ok((output, inverse)) => {
                 if self.record_applied {
-                    self.applied.push(done.inverse.clone());
+                    self.applied.push(AppliedCommand {
+                        command: done.inverse.clone(),
+                        inverse: inverse.clone(),
+                    });
                 }
                 self.journal.push(
                     source,
@@ -195,7 +210,10 @@ impl CommandHistory {
         match done.inverse.clone().apply(world, registry) {
             Ok((output, inverse)) => {
                 if self.record_applied {
-                    self.applied.push(done.inverse.clone());
+                    self.applied.push(AppliedCommand {
+                        command: done.inverse.clone(),
+                        inverse: inverse.clone(),
+                    });
                 }
                 self.journal.push(
                     source,
@@ -253,10 +271,10 @@ impl CommandHistory {
                     commands,
                 };
                 Done {
+                    serial: first.serial,
                     command: batch(vec![first.command, added.command]),
                     inverse: batch(vec![added.inverse, first.inverse]),
                     source: first.source,
-                    serial: first.serial,
                     before: first.before,
                     after: added.after,
                 }
@@ -276,7 +294,7 @@ impl CommandHistory {
 
     /// Commandes appliquées (exécutions, annulations, rétablissements) depuis le dernier
     /// appel, dans l'ordre, IDs compris. Vide si l'enregistrement est coupé.
-    pub fn take_applied(&mut self) -> Vec<Command> {
+    pub fn take_applied(&mut self) -> Vec<AppliedCommand> {
         std::mem::take(&mut self.applied)
     }
 

@@ -476,7 +476,7 @@ fn entity_name(state: &mut EditorState, id: EntityId) -> String {
 
 /// Composants gérés par le moteur pendant la partie (ou par l'arbre de la Hiérarchie) : les ajouter
 /// à la main n'a pas de sens, le menu ne les propose pas.
-const ENGINE_COMPONENTS: [&str; 17] = [
+const ENGINE_COMPONENTS: [&str; 20] = [
     "CameraFollow",
     "Combatant",
     "Crafting",
@@ -487,11 +487,14 @@ const ENGINE_COMPONENTS: [&str; 17] = [
     "Held",
     "Interaction",
     "Job",
+    "JointLine",
     "LifeActivity",
     "Monster",
     "NavTrip",
     "Parent",
     "Party",
+    "Seated",
+    "Seats",
     "Terrain",
     "WetFilm",
 ];
@@ -510,6 +513,8 @@ fn default_component(name: &str) -> Value {
         "HitBody" => {
             json!({"zones": [{"part": "head", "a": [0, 1.6, 0], "b": [0, 1.6, 0], "radius": 0.15}]})
         }
+        "Joints2d" | "Joints3d" => json!({"links": []}),
+        "Vehicle" => json!({"params": {"car": {}}}),
         "LiquidTank" => json!({"size": [1, 1, 1]}),
         "Health" => json!({"current": 100, "max": 100}),
         "Weapon" => json!({"damage": 25, "range": 30, "cooldown_ticks": 4, "ammo": 30}),
