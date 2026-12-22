@@ -52,7 +52,7 @@ pub mod forge {
     /// Alerte.
     pub const WARN: u32 = 0xf2_c1_4e;
     /// Erreur.
-    pub const ERROR: u32 = 0xff_7b_72;
+    pub const ERROR: u32 = 0xff_a5_9e;
     /// Fond du viewport de l'éditeur.
     pub const VIEWPORT: u32 = 0x15_16_1a;
     /// Bleu des informations (manette X, mana).

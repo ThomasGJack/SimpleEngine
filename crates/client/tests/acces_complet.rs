@@ -216,7 +216,10 @@ fn the_menu_is_read_aloud_and_the_controls_adapt() {
             json!({ "values": { "toggle": ["voler"] } }),
         )
         .unwrap_err();
-    assert!(refused.contains("voler") && refused.contains("sprint"), "{refused}");
+    assert!(
+        refused.contains("voler") && refused.contains("sprint"),
+        "{refused}"
+    );
     rig.ok("undo", json!({}));
     let back = rig.ok("get_input_assist", json!({}));
     assert_eq!(back["assist"]["one_hand"], "both");

@@ -17,8 +17,8 @@ use se_ui::taffy::{
     style_helpers::{auto, length},
 };
 use se_ui::{
-    AccessibilitySettings, DrawCmd, Font, PanelStyle, Rect, Subtitles, TextStyle, TextureLoader, Ui, UiRenderer,
-    hex, srgb,
+    AccessibilitySettings, DrawCmd, Font, PanelStyle, Rect, Subtitles, TextStyle, TextureLoader,
+    Ui, UiRenderer, hex, srgb,
 };
 
 use crate::split_view::{self, PlacedLabel};
@@ -142,7 +142,7 @@ impl Hud {
             };
             out.push(DrawCmd::RoundRect {
                 rect,
-                color: hex(0x14_14_18, if sets.second { 0.95 } else { 0.8 }),
+                color: hex(0x14_14_18, if sets.second { 1.0 } else { 0.94 }),
                 radius: 8.0,
             });
             out.push(DrawCmd::Text {
@@ -181,7 +181,7 @@ impl Hud {
             let (left, top) = (view.x * width, view.y * height);
             let mut style = PanelStyle::column(0.0);
             if label.background {
-                style = style.with_background(hex(0x14_14_18, 0.72), 10.0);
+                style = style.with_background(hex(UiLabel::BACK.0, UiLabel::BACK.1), 10.0);
             }
             let inset = |left: f32, top: f32| taffy::Rect {
                 left: length(left),

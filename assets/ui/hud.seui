@@ -7,7 +7,7 @@
     "children": [
       {
         "type": "panel",
-        "background": "bg@0.85",
+        "background": "bg@0.96",
         "radius": 16,
         "border": "border",
         "absolute": true,
@@ -189,7 +189,7 @@
             "children": [
               {
                 "type": "panel",
-                "background": "ok@0.14",
+                "background": "ok@0.1",
                 "radius": 10,
                 "padding": [
                   4,
@@ -208,7 +208,7 @@
               },
               {
                 "type": "panel",
-                "background": "error@0.14",
+                "background": "error@0.1",
                 "radius": 10,
                 "padding": [
                   4,
@@ -238,7 +238,7 @@
         "height": 30,
         "align": "center",
         "justify": "center",
-        "background": "bg@0.85",
+        "background": "bg@0.96",
         "radius": 10,
         "children": [
           {
@@ -250,13 +250,26 @@
         ]
       },
       {
-        "type": "text",
-        "text": "→ Port de pêche · 142 m",
-        "size": 12,
-        "color": "text",
+        "type": "panel",
         "absolute": true,
         "left": 565,
-        "top": 52
+        "top": 52,
+        "padding": [
+          4,
+          10,
+          4,
+          10
+        ],
+        "radius": 8,
+        "background": "bg@0.96",
+        "children": [
+          {
+            "type": "text",
+            "text": "→ Port de pêche · 142 m",
+            "size": 12,
+            "color": "text"
+          }
+        ]
       },
       {
         "type": "minimap",
@@ -280,7 +293,7 @@
           10
         ],
         "radius": 8,
-        "background": "bg@0.85",
+        "background": "bg@0.96",
         "children": [
           {
             "type": "text",
@@ -293,7 +306,7 @@
       },
       {
         "type": "panel",
-        "background": "bg@0.85",
+        "background": "bg@0.96",
         "radius": 16,
         "border": "border",
         "absolute": true,
@@ -306,7 +319,7 @@
           {
             "type": "text",
             "text": "QUÊTE · LE PREMIER POISSON",
-            "size": 11,
+            "size": 12,
             "color": "text_muted"
           },
           {
@@ -545,14 +558,27 @@
         ]
       },
       {
-        "type": "text",
-        "text": "Canne à pêche · durabilité 84 %",
-        "size": 13,
-        "color": "text",
+        "type": "panel",
         "absolute": true,
         "left": 544,
         "bottom": 92,
-        "id": "hud.held"
+        "padding": [
+          4,
+          10,
+          4,
+          10
+        ],
+        "radius": 8,
+        "background": "bg@0.96",
+        "children": [
+          {
+            "type": "text",
+            "text": "Canne à pêche · durabilité 84 %",
+            "size": 13,
+            "color": "text",
+            "id": "hud.held"
+          }
+        ]
       },
       {
         "type": "panel",
@@ -561,7 +587,7 @@
         "bottom": 20,
         "padding": 6,
         "radius": 12,
-        "background": "bg@0.85",
+        "background": "bg@0.96",
         "children": [
           {
             "type": "slots",
@@ -624,7 +650,7 @@
           10
         ],
         "radius": 10,
-        "background": "bg@0.85",
+        "background": "bg@0.96",
         "children": [
           {
             "type": "text",
@@ -646,7 +672,7 @@
           12
         ],
         "radius": 8,
-        "background": "bg@0.85",
+        "background": "bg@0.96",
         "children": [
           {
             "type": "text",

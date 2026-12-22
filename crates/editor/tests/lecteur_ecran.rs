@@ -20,9 +20,9 @@ fn unnamed(update: &TreeUpdate) -> BTreeSet<String> {
         let said = |t: Option<&str>| t.is_some_and(|t| t.chars().any(char::is_alphanumeric));
         // Un nombre ou un texte saisi ne dit pas de quoi il s'agit.
         said(n.label())
-            || n.labelled_by().iter().any(|id| {
-                find(update, *id).is_some_and(|l| said(l.label()) || said(l.value()))
-            })
+            || n.labelled_by()
+                .iter()
+                .any(|id| find(update, *id).is_some_and(|l| said(l.label()) || said(l.value())))
     };
     update
         .nodes
@@ -102,5 +102,9 @@ fn every_control_of_the_editor_has_a_name() {
             wrong.push(format!("{} : {control}", tab.map_or("éditeur", Tab::title)));
         }
     }
-    assert!(wrong.is_empty(), "contrôles sans nom :\n{}", wrong.join("\n"));
+    assert!(
+        wrong.is_empty(),
+        "contrôles sans nom :\n{}",
+        wrong.join("\n")
+    );
 }

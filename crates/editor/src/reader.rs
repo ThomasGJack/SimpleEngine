@@ -115,12 +115,8 @@ impl ReaderLink {
 
     /// Transmet à l'interface ce que le lecteur a demandé.
     pub fn obey(&self, state: &mut egui_winit::State) {
-        let requests = std::mem::take(
-            &mut *self
-                .actions
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner),
-        );
+        let requests =
+            std::mem::take(&mut *self.actions.lock().unwrap_or_else(PoisonError::into_inner));
         for request in requests {
             state.on_accesskit_action_request(request);
         }

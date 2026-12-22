@@ -396,12 +396,7 @@ mod tests {
             .0;
         flow.set_theme(Theme::forge_doux()).unwrap();
         let ui = flow.top().unwrap();
-        let (_, key) = target(
-            "options.accessibility",
-            ui,
-            &ReaderAction::Press(node.0),
-        )
-        .unwrap();
+        let (_, key) = target("options.accessibility", ui, &ReaderAction::Press(node.0)).unwrap();
         assert_eq!(key.as_deref(), Some("options.accessibility.contrast"));
     }
 
@@ -410,7 +405,11 @@ mod tests {
         let mut hud = SpokenHud::default();
         let mut last = Vec::new();
         for second in 0..10 {
-            let objective = if second < 5 { "Trouve la clé" } else { "Ouvre la porte" };
+            let objective = if second < 5 {
+                "Trouve la clé"
+            } else {
+                "Ouvre la porte"
+            };
             last = hud.update(&[format!("0:{second:02}"), objective.to_owned()], 1.0);
         }
         assert!(!last[0].1, "chrono");
@@ -420,7 +419,13 @@ mod tests {
     #[test]
     fn every_option_of_the_engine_is_named() {
         let mut flow = options();
-        for screen in ["options.accessibility", "options.assist", "options.audio", "options.graphics", "options.controls"] {
+        for screen in [
+            "options.accessibility",
+            "options.assist",
+            "options.audio",
+            "options.graphics",
+            "options.controls",
+        ] {
             flow.reset(screen).unwrap();
             let said = speech(screen, flow.top().unwrap());
             assert_eq!(said.unnamed, Vec::<String>::new(), "{screen}");

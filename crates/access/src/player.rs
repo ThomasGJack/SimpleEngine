@@ -31,19 +31,8 @@ pub struct CommandSets {
 
 /// Mots des actions qu'on tient d'habitude, et de celles qu'on martèle.
 const HOLDS: &[&str] = &[
-    "sprint",
-    "run",
-    "courir",
-    "aim",
-    "viser",
-    "crouch",
-    "accroupi",
-    "block",
-    "parer",
-    "zoom",
-    "throttle",
-    "sneak",
-    "guard",
+    "sprint", "run", "courir", "aim", "viser", "crouch", "accroupi", "block", "parer", "zoom",
+    "throttle", "sneak", "guard",
 ];
 const REPEATS: &[&str] = &[
     "fire", "shoot", "tirer", "tir", "attack", "attaque", "hit", "frapper", "mine", "miner",

@@ -11,12 +11,12 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use bevy_ecs::world::World;
+use se_access::{CommandSets, PlayerAssist};
 use se_audio::{
     AudioEmitter, AudioEngine, MIXER_CONFIG_FILE, MUSIC_CONFIG_FILE, MixDirector, MusicDirector,
     MusicTrigger, SpatialAudio, load_mix_director, load_music_director,
 };
 use se_i18n::Translator;
-use se_access::{CommandSets, PlayerAssist};
 use se_input::{
     Binding, Capture, Gamepads, InputDevice, InputMap, InputState, LocalPlayers, PadChange,
 };
@@ -489,10 +489,8 @@ impl GameIo {
             let Some(state) = input.players.player(player) else {
                 continue;
             };
-            let moves: Vec<(String, f32)> = names
-                .iter()
-                .map(|n| (n.clone(), state.motion(n)))
-                .collect();
+            let moves: Vec<(String, f32)> =
+                names.iter().map(|n| (n.clone(), state.motion(n))).collect();
             let help = se_access::aim_moves(
                 world,
                 state.map(),

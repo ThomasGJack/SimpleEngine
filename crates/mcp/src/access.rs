@@ -1,9 +1,7 @@
 //! Outils MCP de l'accessibilité complète (phase 165) : vérifier un projet et ses flashs, lire
 //! l'écran comme un lecteur d'écran, voir les sons, régler les commandes adaptées.
 
-use se_access::{
-    FlashAnalyzer, Severity, SoundRadar, audit_project, hold_actions, repeat_actions,
-};
+use se_access::{FlashAnalyzer, Severity, SoundRadar, audit_project, hold_actions, repeat_actions};
 use se_ecs::UiLabel;
 use se_input::{Hand, InputAssist, InputMap};
 use se_script::ScriptI18n;
@@ -222,21 +220,19 @@ impl ToolContext<'_> {
                 (None, None) => None,
             }
         };
-        let labels: Vec<String> = se_core::scene_entities(
-            &mut self.engine.world,
-            &self.engine.registry,
-        )
-        .into_iter()
-        .filter_map(|e| self.engine.world.get::<UiLabel>(e))
-        .filter(|l| l.visible && !l.text.is_empty())
-        .map(|l| {
-            if l.rich {
-                se_ui::RichText::parse(&l.text).to_plain()
-            } else {
-                l.text.clone()
-            }
-        })
-        .collect();
+        let labels: Vec<String> =
+            se_core::scene_entities(&mut self.engine.world, &self.engine.registry)
+                .into_iter()
+                .filter_map(|e| self.engine.world.get::<UiLabel>(e))
+                .filter(|l| l.visible && !l.text.is_empty())
+                .map(|l| {
+                    if l.rich {
+                        se_ui::RichText::parse(&l.text).to_plain()
+                    } else {
+                        l.text.clone()
+                    }
+                })
+                .collect();
         let summary = match &screen {
             Some(s) => format!(
                 "« {} » : {} élément(s) lus, {} sans nom",
@@ -247,7 +243,9 @@ impl ToolContext<'_> {
             None => format!("aucun écran ouvert ; {} texte(s) du jeu", labels.len()),
         };
         Ok((
-            vec![json_text(&json!({ "screen": screen, "game_texts": labels }))],
+            vec![json_text(
+                &json!({ "screen": screen, "game_texts": labels }),
+            )],
             summary,
         ))
     }

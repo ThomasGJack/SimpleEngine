@@ -8,10 +8,8 @@
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use accesskit::{ActionHandler, ActionRequest, ActivationHandler, DeactivationHandler, TreeUpdate};
 use accesskit_winit::Adapter;
-use accesskit::{
-    ActionHandler, ActionRequest, ActivationHandler, DeactivationHandler, TreeUpdate,
-};
 use bevy_ecs::world::World;
 use se_access::screen_reader::{self, ReaderView};
 use se_access::{ReaderAction, ReaderActions, SpokenHud};
@@ -143,9 +141,7 @@ impl ScreenReader {
         let title = window.title();
         let tree = screen_reader::tree(&ReaderView {
             game: &title,
-            language: world
-                .get_resource::<ScriptI18n>()
-                .map(|t| t.0.language()),
+            language: world.get_resource::<ScriptI18n>().map(|t| t.0.language()),
             screen: flow.and_then(|f| f.current().zip(f.top())),
             hud: &hud,
             scale: window.inner_size().height.max(1) as f32 / se_ui::DEFAULT_VIRTUAL_HEIGHT,
@@ -211,7 +207,8 @@ mod tests {
     impl Blind {
         fn frame(&mut self) {
             let (world, registry) = (&mut self.world, &self.registry);
-            self.ui.frame(world, registry, (1280, 720), None::<Vec2>, false);
+            self.ui
+                .frame(world, registry, (1280, 720), None::<Vec2>, false);
         }
 
         fn key(&mut self, key: KeyCode) {
@@ -283,8 +280,7 @@ mod tests {
     fn a_request_of_the_reader_acts_like_the_player() {
         let mut world = World::new();
         crate::accessibility::load(&mut world, Path::new("absent"));
-        let (ui, _) =
-            GameUi::with_screens(&mut world, Path::new("absent"), &[]).unwrap();
+        let (ui, _) = GameUi::with_screens(&mut world, Path::new("absent"), &[]).unwrap();
         world
             .get_non_send_mut::<UiFlow>()
             .unwrap()

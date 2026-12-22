@@ -509,7 +509,7 @@ impl Audit {
             .into_iter()
             .map(|scene| {
                 if label.background {
-                    over(hex(0x14_14_18, 0.72), scene)
+                    over(hex(UiLabel::BACK.0, UiLabel::BACK.1), scene)
                 } else {
                     scene
                 }

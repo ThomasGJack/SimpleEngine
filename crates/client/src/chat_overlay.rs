@@ -236,7 +236,7 @@ impl ChatOverlay {
         }
         // Journal en bas à gauche.
         if !self.log.is_empty() || self.typing.is_some() {
-            let mut style = PanelStyle::column(4.0).with_background(hex(0x14_14_18, 0.7), 12.0);
+            let mut style = PanelStyle::column(4.0).with_background(hex(0x14_14_18, 0.94), 12.0);
             style.layout.align_items = se_ui::taffy::AlignItems::FLEX_START;
             style.layout.position = se_ui::taffy::Position::Absolute;
             style.layout.inset = se_ui::taffy::Rect {

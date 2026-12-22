@@ -2209,7 +2209,10 @@ impl Ui {
                     let size = style.text_size * 0.8 * scale;
                     let (hw, hh) = self.font.measure(hint, size);
                     let mut c = fg;
-                    c[3] *= 0.75;
+                    // Un texte sombre sur un bouton de couleur ne supporte pas d'être pâli.
+                    if c[0].max(c[1]).max(c[2]) > 0.5 {
+                        c[3] *= 0.75;
+                    }
                     out.push(DrawCmd::Text {
                         rect: Rect {
                             x: rect.x + rect.w - style.padding.0 - hw,
@@ -2511,7 +2514,7 @@ impl Ui {
                     });
                 }
                 if let Some(l) = label {
-                    let (w, h) = self.font.measure(l, 10.0 * scale);
+                    let (w, h) = self.font.measure(l, 12.0 * scale);
                     out.push(DrawCmd::Text {
                         rect: Rect {
                             x: rect.x + 5.0,
@@ -2520,7 +2523,7 @@ impl Ui {
                             h,
                         },
                         text: l.clone(),
-                        size: 10.0 * scale,
+                        size: 12.0 * scale,
                         color: t.text_muted,
                     });
                 }

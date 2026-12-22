@@ -8,7 +8,10 @@ fn main() {
     };
     let found = se_access::audit_project(std::path::Path::new(&path));
     for f in &found {
-        println!("{:?} [{}] {}\n    {}\n    → {}", f.severity, f.rule, f.place, f.problem, f.fix);
+        println!(
+            "{:?} [{}] {}\n    {}\n    → {}",
+            f.severity, f.rule, f.place, f.problem, f.fix
+        );
     }
     println!("{} défaut(s)", found.len());
 }
