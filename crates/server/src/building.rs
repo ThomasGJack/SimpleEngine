@@ -378,7 +378,8 @@ fn object_of(r: WorldObjectRecord) -> ObjectData {
     }
 }
 
-/// Les objets affichables (avec un modèle) sont répliqués vers les clients.
+/// Les objets affichables (avec un modèle) sont répliqués vers les clients, comme ceux qui
+/// sont attachés à une entité répliquée.
 pub fn mark_replicated(world: &mut World) {
     let mut query = world.query_filtered::<Entity, (
         With<WorldObject>,
@@ -388,6 +389,26 @@ pub fn mark_replicated(world: &mut World) {
     let new: Vec<Entity> = query.iter(world).collect();
     for e in new {
         world.entity_mut(e).insert(Replicated);
+    }
+    // Phase 127 : un objet attaché à ce que voient les joueurs (épée en main, lampe posée sur
+    // une voiture…) est vu lui aussi, même créé en cours de partie.
+    let mut query = world.query_filtered::<Entity, (
+        With<se_ecs::Parent>,
+        With<se_ecs::Model3d>,
+        Without<Replicated>,
+    )>();
+    let attached: Vec<Entity> = query.iter(world).collect();
+    for e in attached {
+        let mut above = se_ecs::parent_of(world, e);
+        // Chaîne d'attaches courte ; bornée au cas où une scène en ferait une boucle.
+        for _ in 0..16 {
+            let Some(p) = above else { break };
+            if world.get::<Replicated>(p).is_some() {
+                world.entity_mut(e).insert(Replicated);
+                break;
+            }
+            above = se_ecs::parent_of(world, p);
+        }
     }
 }
 
