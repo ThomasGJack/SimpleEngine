@@ -49,6 +49,12 @@ Un objet qui regroupe plusieurs pièces (`vitres`, `phares`, `feux`, `roues`) es
 
 La vitre d'une portière la suit : `window_fl` s'ouvre et tombe avec `door_fl`.
 
+## Les collisions
+
+La forme de collision est calculée à partir du modèle : il n'y a rien à dessiner en plus. Elle suit la tôle à 3 cm près, sans les roues (`wheel_…`) ni les rétroviseurs (`mirror_…`), d'où l'importance de leurs noms. Un modèle réexporté est relu en quelques secondes.
+
+**F9**, en jeu ou dans l'éditeur, la dessine par-dessus la voiture. Avec l'IA : « montre les collisions ». Pour imposer une autre forme, donner un composant `VehicleHull` au véhicule.
+
 ## Le maillage
 
 - **Tôle** (caisse, capot, portières, ailes, coffre) : arêtes de 4 à 6 cm, carreaux presque carrés. Un pli ne peut pas être plus fin que les carreaux. Resserrer à 3 cm sur les 60 premiers centimètres à l'avant et à l'arrière si le budget le permet.

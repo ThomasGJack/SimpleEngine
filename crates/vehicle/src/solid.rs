@@ -151,9 +151,10 @@ impl<'a> WorldGround<'a> {
         (x as f32, z as f32)
     }
 
-    /// Écart du sol de repli, qui compte depuis le centre du monde.
+    /// Notre origine, vue par le sol de repli.
     fn shift(&self) -> Vec2 {
-        Vec2::new(self.origin.x as f32, self.origin.z as f32)
+        let (x, z) = self.in_base(0.0, 0.0);
+        Vec2::new(x as f32, z as f32)
     }
 
     fn in_world<'b>(&self, body: &Placed<'b>) -> Placed<'b> {
@@ -369,10 +370,9 @@ impl Ground for WorldGround<'_> {
             ..w
         });
         let here = self.physics.and_then(|physics| {
-            let solids = body.hull.solids(body.lost)?;
             let wall = physics.wall_contact(
-                &solids.around,
-                &solids.parts,
+                body.hull.around()?,
+                &|| body.hull.solids(body.lost),
                 (body.position, body.rotation),
                 WALKABLE_Y,
                 &self.filter(solid_layers()),
@@ -402,16 +402,15 @@ impl Ground for WorldGround<'_> {
                 (t, Wall { at, ..w })
             });
         let here = self.physics.and_then(|physics| {
-            let solids = body.hull.solids(body.lost)?;
             let filter = self.filter(solid_layers());
             let sweep = |shape: &SolidShape, delta: Vec3| {
                 let from = (body.position, body.rotation);
                 physics.sweep_to_wall(shape, from, delta, WALKABLE_Y, &filter)
             };
             // Toute la caisse d'abord : presque toujours, la route est libre.
-            sweep(&solids.around, delta)?;
-            let hit = solids
-                .parts
+            sweep(body.hull.around()?, delta)?;
+            let parts = body.hull.solids(body.lost);
+            let hit = parts
                 .iter()
                 .filter_map(|part| sweep(part, delta))
                 .min_by(|a, b| a.fraction.total_cmp(&b.fraction))?;

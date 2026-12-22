@@ -2002,3 +2002,15 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Planète vue de l'espace | Celle qui paraît la plus grande est calculée au pixel dans le ciel ; les autres sont des globes dessinés plus près et plus petits dans la même proportion | Net à toute altitude, et pas de plan lointain à des millions de mètres |
 | Origine de l'image | Elle monte aussi avec la caméra au-dessus de 8 km | À 400 km de haut, la profondeur manquait de précision et des pièces se traversaient |
 | Exposition dans l'espace | Jamais plus forte qu'en plein jour | Le ciel noir faisait paraître la Terre toute blanche |
+
+## Collisions des véhicules à la forme du modèle — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Forme d'un véhicule | 7 à 12 contours convexes empilés, tirés de la tôle du `.glb` | Épouse capot, pare-brise et toit à 3 cm près pour quelques microsecondes par choc ; la caisse entière en triangles coûterait bien plus et accrocherait les arêtes |
+| Roues et rétroviseurs | Hors de la forme (sauf les roues d'une moto) | Les roues ont leur propre contact avec le sol ; un rétroviseur plie sans arrêter la voiture |
+| Creux à une même hauteur | Remplis (espace entre la cabine et la caisse d'un camion) | Un contour convexe se teste vite et ne coince jamais deux voitures |
+| Envoi aux joueurs | Le serveur envoie la forme (`VehicleHull`) avec le véhicule | Le joueur prédit avec la même forme, même s'il n'a pas encore le modèle |
+| Décor de course | Contours calculés du modèle entre 15 cm et 1,35 m, feuillage exclu | C'est la hauteur d'une caisse : on passe sous les branches et sous une arche |
+| Autres voitures en ligne | Avancées jusqu'à l'instant où le serveur jugera nos entrées, 0,35 s au plus, seulement quand on conduit | On voit le choc là où il a lieu ; au-delà, on inventerait leur route |
+| Voir les collisions | Touche F9 et outil `physics_show`, jamais enregistré dans la scène | C'est un outil de vérification, pas un réglage du jeu |

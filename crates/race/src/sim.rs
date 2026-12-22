@@ -432,7 +432,8 @@ mod tests {
                         panic!("{style:?} : véhicule de secours");
                     };
                     assert_eq!(b.land.bike.is_some(), style.family() == Family::Bike);
-                    assert!(r.off_road_s < 6.0, "{style:?} {handling:?} : {r:?}");
+                    // Un long hors-bord qui dérape frotte les bouées de toute sa coque.
+                    assert!(r.off_road_s < 7.0, "{style:?} {handling:?} : {r:?}");
                 }
             }
         }

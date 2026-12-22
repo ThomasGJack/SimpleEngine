@@ -14,9 +14,9 @@ use std::collections::HashMap;
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use glam::{DVec3, Vec3};
+use glam::{DVec3, Quat, Vec3};
 use se_ecs::Transform3d;
-use se_net::{ControlHook, ControlState, MoveInput, NetClient, NetId, NetServer};
+use se_net::{ControlHook, ControlState, FLAG_AVATAR, MoveInput, NetClient, NetId, NetServer};
 
 use crate::components::{DriverLink, InputEdge, ScriptedMotion, Seated, Vehicle, VehicleControls};
 use crate::controls::BUTTON_USE;
@@ -458,6 +458,9 @@ impl VehicleClient {
     ) {
         let dt = dt.max(1e-4);
         let mut seen = Vec::new();
+        let ahead = self.lead(client);
+        // Déplacement de chaque véhicule avancé et milieu de sa rotation, pour ses occupants.
+        let mut led: Vec<Lead> = Vec::new();
         for (net_id, remote) in client.entities() {
             if Some(*net_id) == self.vehicle {
                 continue;
@@ -503,8 +506,16 @@ impl VehicleClient {
             let smooth = 1.0 - (-8.0 * dt).exp();
             let velocity = (position - entry.position).as_vec3() / dt;
             let yaw_rate = wrap_angle(yaw - entry.yaw) / dt;
-            entry.velocity += (velocity - entry.velocity) * smooth;
-            entry.yaw_rate += (yaw_rate - entry.yaw_rate) * smooth;
+            // Un choc change la vitesse d'un coup : la suivre sans attendre, sinon le véhicule
+            // avancé continuerait sur sa lancée.
+            let shock = (velocity - entry.velocity).length() > SHOCK;
+            let follow = if shock {
+                1.0 - (-40.0 * dt).exp()
+            } else {
+                smooth
+            };
+            entry.velocity += (velocity - entry.velocity) * follow;
+            entry.yaw_rate += (yaw_rate - entry.yaw_rate) * follow;
             entry.position = position;
             entry.yaw = yaw;
             let horizontal = Vec3::new(entry.velocity.x, 0.0, entry.velocity.z).length();
@@ -549,11 +560,97 @@ impl VehicleClient {
             entry.roll += (roll - entry.roll) * smooth;
             t.rotation.x = entry.pitch.to_degrees();
             t.rotation.z = entry.roll.to_degrees();
+            if ahead > 0.0 && kind != VehicleKind::Train {
+                let turn = entry.yaw_rate.clamp(-MAX_TURN, MAX_TURN) * ahead;
+                // La route tourne avec la voiture : la corde de l'arc, et non la tangente.
+                let way = Quat::from_rotation_y(turn * 0.5) * entry.velocity * ahead;
+                let hull = world.get::<VehicleHull>(entity);
+                let (low, high) = hull.map_or(MOUNT, VehicleHull::bounds);
+                led.push(Lead {
+                    pivot: position,
+                    way,
+                    turn,
+                    yaw,
+                    low,
+                    high,
+                });
+                t.set_position(position + way.as_dvec3());
+                t.rotation.y += turn.to_degrees();
+            }
             if let Some(mut shown) = world.get_mut::<Transform3d>(entity) {
                 *shown = t;
             }
         }
         self.visuals.retain(|id, _| seen.contains(id));
+        if !led.is_empty() {
+            lead_occupants(client, world, &led);
+        }
+    }
+
+    /// Avance (s) à donner aux autres véhicules pendant que l'on conduit. Le nôtre est montré à
+    /// l'instant où le serveur jugera nos entrées, les autres avec le retard du réseau : à
+    /// 100 km/h, plusieurs mètres d'écart, et des chocs dans le vide.
+    fn lead(&self, client: &NetClient) -> f32 {
+        let (Some((seq, _)), Some(control), Some(shown)) =
+            (self.predicted, client.control(), client.display_tick())
+        else {
+            return 0.0;
+        };
+        let waiting = seq.saturating_sub(control.ack_input);
+        let mine = f64::from(control.tick) + f64::from(waiting) + f64::from(client.tick_alpha());
+        // La pose prédite est affichée entre l'avant-dernier et le dernier tick.
+        let ticks = (mine - 1.0 - shown) as f32;
+        (ticks * client.step_seconds()).clamp(0.0, MAX_LEAD)
+    }
+}
+
+/// Avance maximale (s) donnée aux autres véhicules : au-delà, on inventerait leur route.
+const MAX_LEAD: f32 = 0.35;
+/// Écart de vitesse (m/s) d'une image à l'autre qui ne peut venir que d'un choc.
+const SHOCK: f32 = 4.0;
+/// Lacet le plus vif (rad/s) prolongé.
+const MAX_TURN: f32 = 2.5;
+
+/// Place des occupants d'un engin sans forme propre (cheval, avion léger).
+const MOUNT: (Vec3, Vec3) = (Vec3::new(-1.0, -1.0, -2.5), Vec3::new(1.0, 2.0, 2.5));
+
+/// Avance donnée à un véhicule.
+struct Lead {
+    pivot: DVec3,
+    way: Vec3,
+    turn: f32,
+    yaw: f32,
+    /// Boîte de la caisse, dans le repère du véhicule.
+    low: Vec3,
+    high: Vec3,
+}
+
+/// Emmène les occupants des véhicules avancés. Le serveur n'envoie pas qui est assis où : un
+/// personnage dont la place est dans la caisse, ou sur la selle, est du voyage.
+fn lead_occupants(client: &NetClient, world: &mut World, led: &[Lead]) {
+    /// Un cavalier dépasse de sa monture (m).
+    const ABOVE: f32 = 1.5;
+    for (net_id, remote) in client.entities() {
+        if remote.flags & FLAG_AVATAR == 0 || client.player() == Some(*net_id) {
+            continue;
+        }
+        let Some(mut t) = client
+            .mirror_entity(*net_id)
+            .and_then(|e| world.get_mut::<Transform3d>(e))
+        else {
+            continue;
+        };
+        let at = t.position();
+        let aboard = led.iter().find(|lead| {
+            let arm = Quat::from_rotation_y(-lead.yaw) * (at - lead.pivot).as_vec3();
+            arm.cmpge(lead.low - 0.2).all()
+                && arm.cmple(lead.high + Vec3::new(0.0, ABOVE, 0.0)).all()
+        });
+        if let Some(lead) = aboard {
+            let arm = Quat::from_rotation_y(lead.turn) * (at - lead.pivot).as_vec3();
+            t.set_position(lead.pivot + (arm + lead.way).as_dvec3());
+            t.rotation.y += lead.turn.to_degrees();
+        }
     }
 }
 

@@ -1,6 +1,8 @@
 //! Murs vus par un gros corps en plusieurs morceaux (caisse d'un véhicule) : balayage,
 //! dégagement et point de contact, d'après toute la surface touchée et non un seul point.
 
+use std::sync::Arc;
+
 use glam::{Quat, Vec3};
 use rapier3d::parry::query::{ContactManifold, DefaultQueryDispatcher, PersistentQueryDispatcher};
 use rapier3d::prelude as rp;
@@ -69,23 +71,24 @@ impl Physics3d {
     }
 
     /// Mur le plus enfoncé dans le corps fait de `parts`, posé en `at`. `around` englobe tous
-    /// les morceaux : loin de tout, lui seul est essayé.
+    /// les morceaux : loin de tout, lui seul est essayé et ils ne sont pas demandés.
     #[must_use]
     pub fn wall_contact(
         &self,
         around: &SolidShape,
-        parts: &[SolidShape],
+        parts: &dyn Fn() -> Arc<Vec<SolidShape>>,
         (at, rotation): (Vec3, Quat),
         walkable_y: f32,
         filter: &QueryFilter3d,
     ) -> Option<WallContact> {
         let here = pose_at(filter.place(at), rotation);
+        let mut ready = None;
         let mut found: Vec<(Vec3, Vec3)> = Vec::new();
         let mut manifolds: Vec<ContactManifold<(), ()>> = Vec::new();
         filter.with(&|_| true, |f| {
             for (_, c) in self.rapier().intersect_shape(here, &*around.0, f) {
                 let between = c.position().inv_mul(&here);
-                for part in parts {
+                for part in ready.get_or_insert_with(parts).iter() {
                     manifolds.clear();
                     let known = DefaultQueryDispatcher.contact_manifolds(
                         &between,

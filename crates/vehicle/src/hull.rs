@@ -6,7 +6,7 @@
 //! reçoit avec le véhicule : tous deux se heurtent à la même forme.
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::SystemTime;
 
 use bevy_ecs::component::Component;
@@ -178,25 +178,24 @@ impl PartialEq for VehicleHull {
 type Lost = (u32, u32);
 
 /// Ce qui est gardé : pour quel écrasement, et les formes.
-type Kept = Option<(Lost, Arc<Solids>)>;
+type Kept = BTreeMap<Lost, Arc<Vec<SolidShape>>>;
 
 /// Formes déjà construites pour le monde physique, avec la carrosserie écrasée d'autant.
 #[derive(Clone, Default)]
-struct Ready(Arc<Mutex<Kept>>);
+struct Ready(Arc<Mutex<Kept>>, Arc<OnceLock<Whole>>);
+
+/// Ce que l'on demande sans cesse à une forme, calculé une fois.
+struct Whole {
+    outline: [Vec2; SIDES],
+    bounds: (Vec3, Vec3),
+    reach: f32,
+    around: Option<SolidShape>,
+}
 
 impl std::fmt::Debug for Ready {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("Ready")
     }
-}
-
-/// Enveloppe prête pour le monde physique.
-#[derive(Debug)]
-pub struct Solids {
-    /// Tout le véhicule, bosses et creux confondus.
-    pub around: SolidShape,
-    /// Un morceau convexe entre deux contours.
-    pub parts: Vec<SolidShape>,
 }
 
 impl VehicleHull {
@@ -363,10 +362,31 @@ impl VehicleHull {
     /// Coins de la boîte qui l'entoure.
     #[must_use]
     pub fn bounds(&self) -> (Vec3, Vec3) {
-        self.rings
-            .iter()
-            .flat_map(|r| r.points.iter().map(|p| Vec3::new(p.x, r.y, p.y)))
-            .fold((Vec3::MAX, Vec3::MIN), |(l, h), p| (l.min(p), h.max(p)))
+        self.whole().bounds
+    }
+
+    fn whole(&self) -> &Whole {
+        self.ready.1.get_or_init(|| {
+            let all: Vec<Vec2> = self.rings.iter().flat_map(|r| r.points).collect();
+            let far = all.iter().map(|p| p.length_squared());
+            Whole {
+                outline: Ring::around(0.0, &all).map_or([Vec2::ZERO; SIDES], |r| r.points),
+                bounds: self
+                    .rings
+                    .iter()
+                    .flat_map(|r| r.points.iter().map(|p| Vec3::new(p.x, r.y, p.y)))
+                    .fold((Vec3::MAX, Vec3::MIN), |(l, h), p| (l.min(p), h.max(p))),
+                reach: far.fold(0.0, f32::max).sqrt(),
+                around: SolidShape::new(&ColliderShape3d::Convex {
+                    points: self
+                        .rings
+                        .iter()
+                        .flat_map(|r| r.points.iter().map(|p| Vec3::new(p.x, r.y, p.y)))
+                        .collect(),
+                })
+                .ok(),
+            }
+        })
     }
 
     /// Bas et haut (m).
@@ -397,9 +417,7 @@ impl VehicleHull {
     /// Contour de toute la caisse vue de dessus.
     #[must_use]
     pub fn outline(&self, lost: (f32, f32)) -> [Vec2; SIDES] {
-        let all: Vec<Vec2> = self.rings.iter().flat_map(|r| r.points).collect();
-        let ring = Ring::around(0.0, &all).map_or([Vec2::ZERO; SIDES], |r| r.points);
-        self.shortened(ring, lost)
+        self.shortened(self.whole().outline, lost)
     }
 
     /// Ce qui dépasse des tôles écrasées revient à leur niveau.
@@ -417,8 +435,7 @@ impl VehicleHull {
     /// Rayon du disque centré sur le véhicule qui le contient.
     #[must_use]
     pub fn reach(&self) -> f32 {
-        let far = self.rings.iter().flat_map(|r| r.points.iter());
-        far.map(|p| p.length_squared()).fold(0.0, f32::max).sqrt()
+        self.whole().reach
     }
 
     /// Morceaux convexes, du bas vers le haut.
@@ -455,34 +472,37 @@ impl VehicleHull {
         Collider3d::new(ColliderShape3d::Compound { parts }).in_layer(CollisionLayer::Vehicle)
     }
 
-    /// La même, prête pour les requêtes. `None` si un morceau n'a pas de volume.
+    /// Enveloppe de toute la caisse, creux remplis et tôle intacte : si elle ne touche rien, la
+    /// caisse non plus. `None` sans volume.
     #[must_use]
-    pub fn solids(&self, lost: (f32, f32)) -> Option<Arc<Solids>> {
+    pub fn around(&self) -> Option<&SolidShape> {
+        self.whole().around.as_ref()
+    }
+
+    /// Morceaux de [`Self::collider`], prêts pour les requêtes.
+    #[must_use]
+    pub fn solids(&self, lost: (f32, f32)) -> Arc<Vec<SolidShape>> {
+        /// Voitures froissées d'un même modèle dont on garde la forme.
+        const KEPT: usize = 256;
         let key = (lost.0.to_bits(), lost.1.to_bits());
-        let mut ready = self.ready.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((k, solids)) = ready.as_ref()
-            && *k == key
-        {
-            return Some(solids.clone());
+        let kept = || self.ready.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(parts) = kept().get(&key) {
+            return parts.clone();
         }
-        let shapes = self.parts(lost);
-        let all: Shared<Vec3> = shapes
-            .iter()
-            .filter_map(|s| match s {
-                ColliderShape3d::Convex { points } => Some(points.iter().copied()),
-                _ => None,
-            })
-            .flatten()
-            .collect();
-        let solids = Arc::new(Solids {
-            around: SolidShape::new(&ColliderShape3d::Convex { points: all }).ok()?,
-            parts: shapes
+        // Hors du verrou : les autres voitures du même modèle n'attendent pas.
+        let parts = self.parts(lost);
+        let parts: Arc<Vec<SolidShape>> = Arc::new(
+            parts
                 .iter()
                 .filter_map(|s| SolidShape::new(s).ok())
                 .collect(),
-        });
-        *ready = Some((key, solids.clone()));
-        Some(solids)
+        );
+        let mut ready = kept();
+        if ready.len() >= KEPT {
+            ready.clear();
+        }
+        ready.insert(key, parts.clone());
+        parts
     }
 }
 

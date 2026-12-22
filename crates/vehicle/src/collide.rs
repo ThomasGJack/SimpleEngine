@@ -79,22 +79,32 @@ struct Contact {
     outlines: (Outline, Outline),
 }
 
+/// Vide (m) d'au moins cette largeur entre les caisses vues de dessus tout entières, `back`
+/// secondes avant la fin du pas ; zéro si elles se touchent peut-être. `way` : direction qui les
+/// séparait la dernière fois.
+fn gap(a: &Car, b: &Car, back: f32, way: &mut Vec2) -> f32 {
+    let (pa, pb) = (a.pose(back), b.pose(back));
+    let discs = pa.0.distance(pb.0) - a.reach - b.reach;
+    if discs > 0.0 {
+        return discs;
+    }
+    let (la, lb) = (crushed(&a.params, &a.state), crushed(&b.params, &b.state));
+    let found = flat::apart(
+        &turned(a.hull.outline(la), pa.1, pa.0),
+        &turned(b.hull.outline(lb), pb.1, pb.0),
+        *way,
+    );
+    found.map_or(0.0, |(axis, wide)| {
+        *way = axis;
+        wide.max(f32::MIN_POSITIVE)
+    })
+}
+
 /// Caisses de `a` et `b`, `back` secondes avant la fin du pas, entre les hauteurs `low` et
 /// `high`.
 fn touch(a: &Car, b: &Car, back: f32, (low, high): (f32, f32)) -> Option<Contact> {
     let (pa, pb) = (a.pose(back), b.pose(back));
     let (la, lb) = (crushed(&a.params, &a.state), crushed(&b.params, &b.state));
-    let near = (pa.0 - pb.0).length_squared() < (a.reach + b.reach).powi(2);
-    // Vues de dessus tout entières d'abord : presque toujours, elles ne se touchent pas.
-    if !near
-        || flat::overlap(
-            &turned(a.hull.outline(la), pa.1, pa.0),
-            &turned(b.hull.outline(lb), pb.1, pb.0),
-        )
-        .is_none()
-    {
-        return None;
-    }
     let (ya, yb) = (a.state.position.y, b.state.position.y);
     // Entre deux contours, une caisse varie droit : le pire est à l'une de ces hauteurs.
     let mut heights: Vec<f32> = [low, high]
@@ -231,12 +241,21 @@ fn meet(a: &mut Car, b: &mut Car, dt: f32, look_back: bool, band: (f32, f32)) ->
     let travel = (a.state.velocity - b.state.velocity).length() * back
         + (a.state.yaw_rate.abs() * a.reach + b.state.yaw_rate.abs() * b.reach) * back;
     let steps = (travel / TRAVEL).ceil().clamp(1.0, 64.0);
-    for k in 0..=steps as u32 {
-        let left = back * (1.0 - k as f32 / steps);
-        if let Some(contact) = touch(a, b, left, band) {
+    let mut way = Vec2::ZERO;
+    let mut k = 0.0;
+    while k <= steps {
+        let left = back * (1.0 - k / steps);
+        let free = gap(a, b, left, &mut way);
+        if free == 0.0
+            && let Some(contact) = touch(a, b, left, band)
+        {
             found = Some((left, contact));
             break;
         }
+        // Elles ne peuvent pas se toucher avant d'avoir parcouru le vide qui les sépare. Le
+        // dernier instant, celui où elles s'arrêtent, est toujours essayé.
+        let next = k + (free * steps / travel.max(1e-6)).floor().max(1.0);
+        k = if k < steps { next.min(steps) } else { next };
     }
     let (left, contact) = found?;
     let (normal, point, band) = (contact.normal, contact.point, contact.band);
@@ -278,7 +297,9 @@ fn meet(a: &mut Car, b: &mut Car, dt: f32, look_back: bool, band: (f32, f32)) ->
         (a.state.position.y + a.span.0).max(b.state.position.y + b.span.0),
         (a.state.position.y + a.span.1).min(b.state.position.y + b.span.1),
     );
-    if let Some(Contact { normal, depth, .. }) = touch(a, b, 0.0, common) {
+    if gap(a, b, 0.0, &mut way) == 0.0
+        && let Some(Contact { normal, depth, .. }) = touch(a, b, 0.0, common)
+    {
         let (wa, wb) = (x.inv_mass, y.inv_mass);
         let total = wa + wb;
         if total > 0.0 {
@@ -332,9 +353,19 @@ pub fn vehicle_collisions(world: &mut World, dt: f32) {
         found.sort_unstable_by_key(|(id, _)| *id);
         let mut cars: Vec<Car> = found.into_iter().map(|(_, car)| car).collect();
         let pairs = near_pairs(&cars, dt);
+        // Tour où chaque voiture a bougé pour la dernière fois, et où chaque paire a été vue :
+        // deux voitures immobiles depuis ne se touchent toujours pas.
+        let mut stirred = vec![0usize; cars.len()];
+        let mut seen = vec![0usize; pairs.len()];
+        let mut turn = 0;
         for pass in 0..PASSES {
             let mut touched = false;
-            for &(i, j) in &pairs {
+            for (&(i, j), seen) in pairs.iter().zip(&mut seen) {
+                if pass > 0 && stirred[i].max(stirred[j]) <= *seen {
+                    continue;
+                }
+                turn += 1;
+                *seen = turn;
                 let Some((a, b)) = pair(&mut cars, i, j) else {
                     continue;
                 };
@@ -359,6 +390,9 @@ pub fn vehicle_collisions(world: &mut World, dt: f32) {
                     continue;
                 };
                 touched = true;
+                // Remise à plus tard que cet essai : la paire elle-même sera revue.
+                turn += 1;
+                (stirred[i], stirred[j]) = (turn, turn);
                 if let Some((ca, cb)) = felt {
                     crashes.extend([(a.entity, ca), (b.entity, cb)]);
                 }

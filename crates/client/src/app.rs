@@ -2486,6 +2486,12 @@ impl ApplicationHandler for App {
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 let event = back_as_escape(event);
+                if event.logical_key == Key::Named(NamedKey::F9)
+                    && event.state == ElementState::Pressed
+                    && !event.repeat
+                {
+                    se_physics::CollisionView::toggle(&mut self.engine.world);
+                }
                 self.game_io.handle_key_event(&event);
                 if let Some(ui) = &mut self.game_ui {
                     ui.handle_key_event(&event);

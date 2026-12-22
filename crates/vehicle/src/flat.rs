@@ -54,6 +54,19 @@ fn normals(shape: &[Vec2]) -> impl Iterator<Item = Vec2> + '_ {
     edges(shape).filter_map(|(a, b)| (b - a).perp().try_normalize())
 }
 
+/// Vide entre deux contours disjoints : sa direction, de `a` vers `b` ou l'inverse, et une largeur
+/// qu'il a au moins. `None` s'ils se touchent. `hint` est essayée d'abord : d'un instant à
+/// l'autre, la même direction les sépare encore.
+#[must_use]
+pub fn apart(a: &[Vec2], b: &[Vec2], hint: Vec2) -> Option<(Vec2, f32)> {
+    let hint = hint.try_normalize().into_iter();
+    hint.chain(normals(a)).chain(normals(b)).find_map(|axis| {
+        let ((a0, a1), (b0, b1)) = (span(a, axis), span(b, axis));
+        let gap = (b0 - a1).max(a0 - b1);
+        (gap >= 0.0).then_some((axis, gap))
+    })
+}
+
 /// Recouvrement de deux contours : normale de `a` vers `b`, profondeur. `None` s'ils sont
 /// disjoints.
 #[must_use]

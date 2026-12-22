@@ -1,6 +1,8 @@
 //! La forme de collision d'un véhicule colle à son modèle 3D : écart mesuré sur la surface, et
 //! chocs avant, arrière, côté et toit au centimètre près.
 
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use bevy_ecs::prelude::*;
 use glam::{Quat, Vec2, Vec3};
 use se_command::EntityId;
@@ -186,12 +188,6 @@ fn crash(
     for _ in 0..12 {
         let ground = WorldGround::new(&world, None).noting(&log);
         state = step_hull(params, hull, &state, MoveInput::default(), &ground, 0.05);
-        if std::env::var("SE_VOIR").is_ok() {
-            println!(
-                "{} v {} yaw {} {}",
-                state.position, state.velocity, state.yaw, state.yaw_rate
-            );
-        }
     }
     (state, log.into_inner())
 }

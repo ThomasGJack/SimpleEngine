@@ -20,6 +20,7 @@ pub mod rides;
 pub mod scene;
 pub mod settings;
 pub mod sim;
+pub mod solid;
 pub mod sounds;
 pub mod state;
 pub mod systems;

@@ -37,6 +37,8 @@ On peut aussi relier soi-même deux objets : charnière, glissière, rotule, res
 
 La logique du jeu se répartit sur les cœurs du processeur sans rien changer à la partie : demande « est-ce que mon jeu donne le même résultat sur un seul cœur ? » (outil `tick_threads`).
 
+**F9**, en jeu ou dans l'éditeur, dessine les formes de collision par-dessus les modèles (outil `physics_show`) : pratique quand un choc semble avoir lieu dans le vide.
+
 Quand beaucoup d'objets bougent, le calcul se répartit sur les cœurs du processeur, avec toujours le même résultat. Demande « combien d'objets ma machine peut-elle simuler ? » (outil `physics_load`), et règle la limite d'une scène avec le composant `PhysicsBudget`.
 
 ## Et aussi

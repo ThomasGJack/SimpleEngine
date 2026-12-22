@@ -13,6 +13,7 @@
 //!   --loss P              pertes simulées (0 à 1)
 //!   --interp-ms N         retard d'affichage fixe des autres joueurs (défaut : adapté à la connexion)
 //!   --net-graph           affiche le graphique réseau (touche F8 en jeu)
+//!   (en jeu)              F9 : formes de collision par-dessus les modèles
 //!   --bot carre|pilote|aucun  déplacement automatique ; « pilote » : l'IA conduit la voiture
 //!                         du joueur dans un jeu de voiture (démo, tests)
 //!   --protocol-version N  annonce une autre version de protocole (test du refus)
@@ -1189,6 +1190,7 @@ impl NetSession {
                 self.actions.interact(&mut self.net, &mut self.engine.world);
             }
             KeyCode::KeyH => self.city.toggle_help(),
+            KeyCode::F9 => se_physics::CollisionView::toggle(&mut self.engine.world),
             KeyCode::KeyM => crate::city_view::toggle_map(&mut self.engine.world),
             KeyCode::Digit1 => self.city.buy(&mut self.net, 0),
             KeyCode::Digit2 => self.city.buy(&mut self.net, 1),
