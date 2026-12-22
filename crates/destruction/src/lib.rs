@@ -8,6 +8,7 @@
 pub mod components;
 pub mod geometry;
 pub mod pattern;
+pub mod step;
 pub mod strength;
 
 pub use components::{
@@ -15,4 +16,7 @@ pub use components::{
     SoftBody, SoftShape, register_destruction_components,
 };
 pub use pattern::{Pattern, Shard, half_extents, thinnest};
+pub use step::{
+    BreakReport, RuinStats, Ruins, install_physics_with_destruction, resistance_of, weaken,
+};
 pub use strength::{Brittle, Failure, Impact, Resistance};

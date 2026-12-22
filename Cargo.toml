@@ -200,7 +200,7 @@ libloading = "0.8"
 # Phase 84 (Immersion) : casques VR par OpenXR ; `ash` est déjà dans l'arbre par wgpu
 openxr = { version = "0.22", default-features = false, features = ["loaded"] }
 ash = { version = "0.38", default-features = false, features = ["loaded", "std"] }
-rapier3d = { version = "0.36", features = ["enhanced-determinism"] }
+rapier3d = { version = "0.36", features = ["enhanced-determinism", "fem"] }
 # Phase 16 : build et Steam
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs", "zstd"] }
 steamworks = { version = "0.13", default-features = false }

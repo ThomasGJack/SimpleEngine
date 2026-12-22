@@ -176,7 +176,11 @@ fn anchored(cell: &Convex, solid: &Convex, half: Vec3, anchors: Anchors) -> bool
     let low = -half.y + eps.max(0.02 * half.y);
     match anchors {
         Anchors::None => false,
-        Anchors::Bottom => cell.faces.iter().flat_map(|f| &f.points).any(|p| p.y <= low),
+        Anchors::Bottom => cell
+            .faces
+            .iter()
+            .flat_map(|f| &f.points)
+            .any(|p| p.y <= low),
         Anchors::Edges => {
             // Tranches de la plaque : toutes les faces sauf les deux grandes.
             let thin = thinnest(half);
@@ -185,7 +189,11 @@ fn anchored(cell: &Convex, solid: &Convex, half: Vec3, anchors: Anchors) -> bool
                     f.tag >= OUTER && f.tag < OUTER + 6 && (f.tag - OUTER) as usize / 2 != thin
                 })
                 || solid.faces.len() != 6
-                    && cell.faces.iter().flat_map(|f| &f.points).any(|p| p.y <= low)
+                    && cell
+                        .faces
+                        .iter()
+                        .flat_map(|f| &f.points)
+                        .any(|p| p.y <= low)
         }
     }
 }

@@ -65,11 +65,23 @@ fn value(
         all.sort_by(f64::total_cmp);
         all.get(all.len() / 2).copied()
     };
+    // Carrelage, porcelaine et terre cuite n'ont rien des céramiques techniques (alumine…) qui
+    // font la médiane de leur famille : leur pâte vitreuse casse comme du verre.
+    if material.family == "ceramic" {
+        let v = library.material("glass").ok()?.value(property)?;
+        notes.push(format!(
+            "{} : jamais mesurée pour « {} », valeur du verre ({v:.4} {})",
+            property.label(),
+            material.name_fr,
+            property.unit()
+        ));
+        return Some(v);
+    }
     // Une matière minérale sans mesure ressemble plus à du béton qu'à rien.
     let (v, from) = median(&material.family)
         .map(|v| (v, material.family.clone()))
         .or_else(|| {
-            matches!(material.family.as_str(), "ice" | "soil" | "stone" | "ceramic")
+            matches!(material.family.as_str(), "ice" | "soil" | "stone")
                 .then(|| median("concrete").map(|v| (v, "concrete".to_owned())))?
         })?;
     notes.push(format!(
@@ -196,6 +208,8 @@ pub struct Failure {
     pub radius: f32,
     /// Énergie disponible pour les fissures (J).
     pub energy: f32,
+    /// Énergie prise au corps qui frappe avant la rupture (J).
+    pub absorbed: f32,
 }
 
 /// Coefficients β (contrainte) et α (flèche) de Roark selon grand côté / petit côté.
@@ -227,6 +241,11 @@ fn equivalent_radius(r0: f64, thick: f64) -> f64 {
     } else {
         r0
     }
+}
+
+/// Énergie (J) emmagasinée sous une force `f` : flexion et écrasement du contact (Hertz).
+fn absorbed(f: f64, (stiffness, contact): (f64, f64)) -> f64 {
+    f * f / (2.0 * stiffness) + 0.4 * f.powf(5.0 / 3.0) / contact.powf(2.0 / 3.0)
 }
 
 impl Resistance {
@@ -313,7 +332,10 @@ impl Resistance {
                 3.0 * force / (2.0 * PI * thick * thick)
                     * ((1.0 + nu) * (2.0 * short / (PI * r)).ln() + beta).max(0.2)
             }
-            Form::Block { height, depth } => 2.0 * force / (PI * height * depth),
+            // Le bois se fend dans le sens des fibres, bien avant de rompre en flexion.
+            Form::Block { height, depth } => {
+                2.0 * force / (PI * height * depth) * (self.limit / self.shear.max(1.0)).max(1.0)
+            }
         }
     }
 
@@ -336,9 +358,37 @@ impl Resistance {
         bending.min(punch).min(toppling)
     }
 
+    /// La même matière prise par la tranche : une plaque ne plie pas dans son plan, elle se
+    /// fend.
+    #[must_use]
+    pub fn edgewise(&self) -> Self {
+        let mut out = self.clone();
+        if let Form::Plate { short, thick, .. } = self.form {
+            out.form = Form::Block {
+                height: short,
+                depth: thick,
+            };
+            out.cantilever = None;
+        }
+        out
+    }
+
+    /// Axe de flexion : `true` pour une plaque (mur, vitre), qui ne casse pas pareil de face
+    /// et par la tranche.
+    #[must_use]
+    pub fn is_plate(&self) -> bool {
+        matches!(self.form, Form::Plate { .. })
+    }
+
     /// Force maximale (N) d'un choc, et rayon du contact (m).
     #[must_use]
     pub fn impact_force(&self, impact: &Impact) -> (f64, f64) {
+        let (force, patch, _) = self.impact_details(impact);
+        (force, patch)
+    }
+
+    /// Force maximale, rayon du contact, et raideurs (flexion, contact).
+    fn impact_details(&self, impact: &Impact) -> (f64, f64, (f64, f64)) {
         let m = f64::from(impact.mass.max(0.0));
         let v = f64::from(impact.speed.max(0.0));
         let radius = f64::from(impact.radius.max(1e-4));
@@ -357,9 +407,7 @@ impl Resistance {
             Form::Block { .. } => (f64::MAX, f64::MAX),
         };
         let energy = 0.5 * m * v * v;
-        let absorbed = |f: f64| {
-            f * f / (2.0 * stiffness) + 0.4 * f.powf(5.0 / 3.0) / contact.powf(2.0 / 3.0)
-        };
+        let absorbed = |f: f64| absorbed(f, (stiffness, contact));
         let (mut lo, mut hi) = (0.0_f64, 1.0_f64);
         while absorbed(hi) < energy && hi < 1e15 {
             hi *= 2.0;
@@ -382,10 +430,10 @@ impl Resistance {
             wave * (hi / wave).powf(slow)
         };
         let patch = (0.75 * force * radius / modulus).cbrt().min(radius);
-        (force, patch)
+        (force, patch, (stiffness, contact))
     }
 
-    fn failure(&self, force: f64, r0: f64, energy: f64) -> Failure {
+    fn failure(&self, force: f64, r0: f64, energy: f64, absorbed: f64) -> Failure {
         let radius = match self.form {
             Form::Block { .. } => f64::MAX,
             Form::Plate { short, thick, .. } => {
@@ -400,16 +448,20 @@ impl Resistance {
             force: force as f32,
             radius: radius.min(1e6) as f32,
             energy: energy as f32,
+            absorbed: absorbed as f32,
         }
     }
 
     /// Ce que fait un choc à la hauteur `height` au-dessus du pied : `None` si l'objet tient.
     #[must_use]
     pub fn hit(&self, impact: &Impact, height: f32) -> Option<Failure> {
-        let (force, r0) = self.impact_force(impact);
+        let (force, r0, stiffness) = self.impact_details(impact);
         let energy = 0.5 * f64::from(impact.mass) * f64::from(impact.speed).powi(2);
-        (force >= self.breaking_force(r0, f64::from(height)) && force > 0.0)
-            .then(|| self.failure(force, r0, energy))
+        let limit = self.breaking_force(r0, f64::from(height));
+        (force >= limit && force > 0.0).then(|| {
+            let taken = absorbed(limit, stiffness).min(energy);
+            self.failure(force, r0, energy, taken)
+        })
     }
 
     /// Ce que fait une charge posée (N) sur un rond de rayon `r0` : `None` si l'objet tient.
@@ -427,8 +479,31 @@ impl Resistance {
                 }
                 Form::Block { .. } => 0.0,
             };
-            self.failure(force, r0, energy)
+            let mut failure = self.failure(force, r0, energy, 0.0);
+            if let Form::Plate { short, .. } = self.form {
+                // La charge reste là : fissurée, la plaque ne porte plus rien autour d'elle.
+                failure.radius = failure.radius.max(short as f32);
+            }
+            failure
         })
+    }
+
+    /// `true` si l'objet ne tient plus sous son propre poids (`facing` : part du poids qui
+    /// plie une plaque, 1 pour une dalle à plat).
+    #[must_use]
+    pub fn crumbles(&self, gravity: f32, facing: f32) -> bool {
+        let g = f64::from(gravity);
+        match self.form {
+            // Dalle sous charge répartie, Roark table 11.4 cas 1a : 0,15 fois l'effet du même
+            // poids au centre. Mur debout : son pied porte toute la hauteur, et ces matières
+            // tiennent environ dix fois mieux en compression.
+            Form::Plate { short, .. } => {
+                let weight = self.matter.density * self.volume * g * f64::from(facing);
+                self.stress(0.15 * weight, 0.25 * short) > self.limit
+                    || self.matter.density * g * short > 10.0 * self.limit
+            }
+            Form::Block { height, .. } => self.matter.density * g * height > 10.0 * self.limit,
+        }
     }
 
     /// Vitesse (m/s) à laquelle ce corps commence à casser l'objet, `None` au-delà de 1 km/s.
@@ -456,9 +531,7 @@ impl Resistance {
         let area = CRACK_SHARE * f64::from(energy) / self.matter.crack_energy;
         let count = match self.form {
             // Longueur des fissures d'un pavage de N cellules sur une aire S : 2·√(N·S).
-            Form::Plate { short, long, thick } => {
-                (area / (2.0 * thick)).powi(2) / (short * long)
-            }
+            Form::Plate { short, long, thick } => (area / (2.0 * thick)).powi(2) / (short * long),
             // Fissures entre N blocs dans un volume V : 3·N^⅓·V^⅔.
             Form::Block { .. } => (area / (3.0 * self.volume.powf(2.0 / 3.0))).powi(3),
         };

@@ -138,8 +138,44 @@ impl ColliderShape3d {
         }
     }
 
+    /// La même forme à l'échelle `scale`, comme la voit la physique.
+    #[must_use]
+    pub fn scaled(&self, scale: Vec3) -> Self {
+        let scale = scale.abs();
+        match *self {
+            Self::Box { half_extents } => Self::Box {
+                half_extents: half_extents * scale,
+            },
+            Self::Sphere { radius } => Self::Sphere {
+                radius: radius * scale.max_element(),
+            },
+            Self::Capsule {
+                half_height,
+                radius,
+            } => Self::Capsule {
+                half_height: half_height * scale.y,
+                radius: radius * scale.x.max(scale.z),
+            },
+        }
+    }
+
+    /// Volume (m³).
+    #[must_use]
+    pub fn volume(&self) -> f32 {
+        use std::f32::consts::PI;
+        match *self {
+            Self::Box { half_extents: h } => 8.0 * h.x * h.y * h.z,
+            Self::Sphere { radius: r } => 4.0 / 3.0 * PI * r * r * r,
+            Self::Capsule {
+                half_height,
+                radius: r,
+            } => PI * r * r * (2.0 * half_height + 4.0 / 3.0 * r),
+        }
+    }
+
     /// Forme `rapier3d`, à l'échelle `scale` (positive).
-    pub(crate) fn shared(&self, scale: Vec3) -> rp::SharedShape {
+    #[must_use]
+    pub fn shared(&self, scale: Vec3) -> rp::SharedShape {
         match *self {
             Self::Box { half_extents } => {
                 let h = half_extents * scale;
@@ -694,6 +730,20 @@ impl Physics3d {
             link.collider,
             link.collider_settings.offset * link.scale,
         ))
+    }
+
+    /// Collider `rapier3d` de l'objet entier `entity`.
+    #[must_use]
+    pub fn collider_of(&self, entity: Entity) -> Option<rp::ColliderHandle> {
+        self.links.get(&entity).map(|l| l.collider)
+    }
+
+    /// Corps ajouté hors de l'ECS : éveillé au prochain pas, mêmes réglages de sommeil.
+    pub(crate) fn body_added(&mut self, handle: rp::RigidBodyHandle) {
+        self.new_bodies = true;
+        if let (Some(config), Some(rb)) = (self.applied, self.world.bodies.get_mut(handle)) {
+            config.apply_activation(rb);
+        }
     }
 
     /// Entité d'un collider `rapier3d` (résultat d'une requête avancée).
@@ -1377,6 +1427,12 @@ impl Physics3d {
         true
     }
 }
+
+/// Masse (kg) d'un corps cinématique quand il en heurte un autre : `rapier3d` lui donne une
+/// masse infinie. Posé par le système qui le pilote (véhicules) ; ce n'est pas un composant de
+/// scène.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct KinematicMass(pub f32);
 
 /// Force extérieure sur un corps dynamique (liquide, vent…), valable pour le prochain pas et
 /// ajoutée au poids. À réécrire à chaque tick : ce n'est pas un composant de scène.

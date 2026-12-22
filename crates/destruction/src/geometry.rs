@@ -316,9 +316,15 @@ pub const SEAM: u32 = 1 << 22;
 pub fn sphere_point(p: Vec3) -> Vec3 {
     let q = p * p;
     Vec3::new(
-        p.x * (1.0 - q.y / 2.0 - q.z / 2.0 + q.y * q.z / 3.0).max(0.0).sqrt(),
-        p.y * (1.0 - q.z / 2.0 - q.x / 2.0 + q.z * q.x / 3.0).max(0.0).sqrt(),
-        p.z * (1.0 - q.x / 2.0 - q.y / 2.0 + q.x * q.y / 3.0).max(0.0).sqrt(),
+        p.x * (1.0 - q.y / 2.0 - q.z / 2.0 + q.y * q.z / 3.0)
+            .max(0.0)
+            .sqrt(),
+        p.y * (1.0 - q.z / 2.0 - q.x / 2.0 + q.z * q.x / 3.0)
+            .max(0.0)
+            .sqrt(),
+        p.z * (1.0 - q.x / 2.0 - q.y / 2.0 + q.x * q.y / 3.0)
+            .max(0.0)
+            .sqrt(),
     )
 }
 
@@ -373,7 +379,11 @@ mod tests {
         assert!(low.faces.iter().any(|f| f.tag == 7));
         // Chaque face regarde dehors.
         let (_, c) = low.volume();
-        assert!(low.faces.iter().all(|f| f.normal().dot(f.points[0] - c) > 0.0));
+        assert!(
+            low.faces
+                .iter()
+                .all(|f| f.normal().dot(f.points[0] - c) > 0.0)
+        );
     }
 
     #[test]
@@ -385,14 +395,17 @@ mod tests {
                     half_height: 1.0,
                     radius: 0.5,
                 },
-                0.5236 + 1.5708,
+                std::f32::consts::PI * (1.0 / 6.0 + 0.5),
             ),
         ] {
             let c = Convex::of_shape(&shape);
             let area: Vec3 = c.faces.iter().map(Face::normal).sum();
             assert!(area.length() < 1e-4, "{shape:?} ouverte : {area}");
             let v = c.volume().0;
-            assert!(v < exact && v > 0.88 * exact, "{shape:?} : {v} contre {exact}");
+            assert!(
+                v < exact && v > 0.88 * exact,
+                "{shape:?} : {v} contre {exact}"
+            );
         }
     }
 
