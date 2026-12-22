@@ -280,6 +280,17 @@ getrandom = "0.2"
 # Phase 107 : dans le serveur et les règles d'argent et d'objets, un dépassement d'entier
 # s'arrête au lieu de donner en silence un montant faux. Les calculs prévus passent par
 # `checked_*` / `saturating_*` ; ceci est le dernier filet. `dist` en hérite.
+# Phase 113 : le calcul de la physique tient dans ces crates ; compilés d'un seul tenant, comme
+# dans `dist`, ils vont plus vite.
+[profile.release.package.rapier3d-f64]
+codegen-units = 1
+
+[profile.release.package.parry3d-f64]
+codegen-units = 1
+
+[profile.release.package.se_physics]
+codegen-units = 1
+
 [profile.release.package.se_gameplay]
 overflow-checks = true
 

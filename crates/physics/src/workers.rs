@@ -50,11 +50,75 @@ impl Workers {
             self.pool = pool(count);
         }
         match &self.pool {
-            Some(pool) => (pool.install(work), pool.current_num_threads()),
+            Some(pool) => (
+                pool.install(|| awake(active, work)),
+                pool.current_num_threads(),
+            ),
             // La machine refuse de créer des fils : réserve commune du moteur.
             None => (work(), rayon::current_num_threads()),
         }
     }
+}
+
+/// Lance `work` en gardant éveillés les autres fils de la réserve. Le calcul enchaîne des
+/// dizaines de petites boucles parallèles par tick : endormir puis réveiller les fils entre deux
+/// coûtait autant que certaines d'entre elles. Un fil qui attend prend le travail des autres ou
+/// laisse sa place ; il se rendort dès que `work` est fini.
+#[cfg(not(target_arch = "wasm32"))]
+fn awake<R>(active: usize, work: impl FnOnce() -> R) -> R {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    /// Plus personne n'entre : un fil arrivé en retard pourrait être au milieu d'un calcul
+    /// que tout le monde attend.
+    const CLOSED: usize = 1 << 30;
+    const DONE: usize = 1 << 31;
+    /// Attente la plus longue pour que tous les fils arrivent.
+    const GATHERING: std::time::Duration = std::time::Duration::from_micros(100);
+    /// Tours sans travail avant de laisser la place aux autres programmes.
+    const PATIENCE: u32 = 200;
+
+    /// Un seul monde à la fois : deux mondes qui partagent la réserve retiendraient chacun le
+    /// fil dont l'autre attend la fin.
+    static BUSY: AtomicBool = AtomicBool::new(false);
+
+    /// Prévient les fils à la fin, même si `work` panique.
+    struct End(Arc<AtomicUsize>);
+    impl Drop for End {
+        fn drop(&mut self) {
+            self.0.fetch_or(DONE, Ordering::AcqRel);
+            BUSY.store(false, Ordering::Release);
+        }
+    }
+
+    let threads = rayon::current_num_threads();
+    if threads < 2 || active < WORTH_IT || BUSY.swap(true, Ordering::AcqRel) {
+        return work();
+    }
+    let state = End(Arc::new(AtomicUsize::new(0)));
+    let (seen, caller) = (Arc::clone(&state.0), rayon::current_thread_index());
+    rayon::spawn_broadcast(move |context| {
+        if Some(context.index()) == caller || seen.fetch_add(1, Ordering::AcqRel) >= CLOSED {
+            return;
+        }
+        let mut idle = 0;
+        while seen.load(Ordering::Acquire) < DONE {
+            if rayon::yield_now() == Some(rayon::Yield::Executed) {
+                idle = 0;
+            } else if idle < PATIENCE {
+                idle += 1;
+                std::hint::spin_loop();
+            } else {
+                std::thread::yield_now();
+            }
+        }
+    });
+    let started = std::time::Instant::now();
+    while state.0.load(Ordering::Acquire) < threads - 1 && started.elapsed() < GATHERING {
+        std::hint::spin_loop();
+    }
+    state.0.fetch_or(CLOSED, Ordering::AcqRel);
+    work()
 }
 
 /// Réserve de `count` fils, partagée par tous les mondes du programme. Celle d'un seul fil

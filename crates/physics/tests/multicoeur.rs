@@ -44,6 +44,28 @@ fn a_crowd_of_crates_is_the_same_on_any_number_of_threads() {
     }
 }
 
+/// Les mondes d'un même programme partagent leurs fils : aucun ne doit retenir celui qu'un
+/// autre attend, et chacun garde son résultat.
+#[test]
+fn worlds_that_share_their_threads_never_wait_for_each_other() {
+    let scene = LoadScene {
+        bodies: 1400,
+        active: 1200,
+        warmup: 10,
+        ticks: 20,
+        sounds: false,
+    };
+    let alone = run(&scene, &threads(1)).fingerprint;
+    std::thread::scope(|s| {
+        let worlds: Vec<_> = (0..4)
+            .map(|_| s.spawn(|| run(&scene, &threads(4)).fingerprint))
+            .collect();
+        for world in worlds {
+            assert_eq!(world.join().unwrap(), alone);
+        }
+    });
+}
+
 /// Tout ce que la physique sait faire en même temps : cordes, charnières, formes composées,
 /// rebonds, projectiles rapides, capteur, contacts signalés aux scripts.
 fn everything(config: Physics3dConfig) -> (String, Vec<Signal>) {
