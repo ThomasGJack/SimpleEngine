@@ -626,7 +626,7 @@ mod tests {
         }
         // Même serveur MCP et mêmes jetons d'un projet à l'autre.
         assert_eq!(s.mcp_config.clients[0].token, token);
-        assert_eq!(s.project_generation, 3);
+        assert_eq!(s.project_generation, se_starter::TEMPLATES.len() as u64);
 
         let list = answer(&mut s, "list_projects", json!({})).unwrap();
         for template in se_starter::TEMPLATES {

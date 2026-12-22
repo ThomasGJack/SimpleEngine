@@ -73,6 +73,7 @@ members = [
     "crates/walk",
     "crates/action",
     "crates/senses",
+    "crates/race",
     "crates/compat",
     "crates/zstd",
 ]
@@ -137,6 +138,7 @@ se_proc = { path = "crates/proc" }
 se_vehicle = { path = "crates/vehicle" }
 se_trail = { path = "crates/trail" }
 se_living_city = { path = "crates/living_city" }
+se_race = { path = "crates/race" }
 se_xr = { path = "crates/xr" }
 se_openxr = { path = "crates/openxr" }
 se_shader = { path = "crates/shader" }
@@ -327,6 +329,10 @@ opt-level = 2
 
 # Navmesh à étages (phase 137) : balayage des solides et A*, même raison.
 [profile.dev.package.se_nav]
+opt-level = 2
+
+# Jeux de voiture (phase 171) : maillage du terrain, textures et essais du circuit.
+[profile.dev.package.se_race]
 opt-level = 2
 
 [workspace.lints.rust]

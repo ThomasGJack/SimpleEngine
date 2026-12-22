@@ -326,6 +326,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::script_events::defs());
     // Phase 114 : un seul monde physique.
     defs.extend(crate::physics::defs());
+    defs.extend(crate::joints::defs());
     defs.extend(crate::audio::audio_tool_defs());
     defs.extend(crate::mixer::mixer_tool_defs());
     defs.extend(crate::generation::defs());
@@ -334,6 +335,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::terrain::terrain_tool_defs());
     defs.extend(crate::building::defs());
     defs.extend(crate::vehicle::vehicle_tool_defs());
+    defs.extend(crate::race::race_tool_defs());
     defs.extend(crate::trail::trail_tool_defs());
     // Phase 42 : édition manquante + catalogue.
     defs.extend(crate::editing::defs());

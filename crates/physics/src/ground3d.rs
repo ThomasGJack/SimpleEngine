@@ -38,14 +38,20 @@ pub fn ground_height_3d(world: &World, from: Vec3) -> Option<f32> {
         if collider.sensor {
             continue;
         }
-        let hit = match collider.shape {
+        let hit = match &collider.shape {
             ColliderShape3d::Box { half_extents } => {
-                ray_down_box(&transform.matrix(), half_extents, from)
+                ray_down_box(&transform.matrix(), *half_extents, from)
             }
             ColliderShape3d::Sphere { radius } => {
                 ray_down_sphere(transform.translation, radius * max_scale(transform), from)
             }
             ColliderShape3d::Capsule { .. } => None,
+            // Sans monde physique, la boîte qui contient la forme suffit.
+            other => {
+                let (low, high) = other.bounds();
+                let center = Mat4::from_translation((low + high) * 0.5);
+                ray_down_box(&(transform.matrix() * center), (high - low) * 0.5, from)
+            }
         };
         if let Some(y) = hit
             && y <= from.y + 1e-4

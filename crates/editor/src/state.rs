@@ -107,6 +107,8 @@ pub struct EditorState {
     deploy_seen: u64,
     /// Actions (`input.toml`), audio et traductions des scripts (phase 7).
     pub game_io: client::game_io::GameIo,
+    /// Écrans du jeu pendant la lecture (phase 171 : jeux de voiture).
+    pub game: crate::game_view::GameView,
     /// Profileur CPU/GPU (phase 63), aussi ressource du monde pour les outils MCP.
     pub profiler: se_debug::ProfilerHandle,
     /// Phase 58 : session d'édition à plusieurs (voir [`crate::collab`]).
@@ -184,6 +186,8 @@ impl EditorState {
         se_audio::register_audio_components(&mut engine.registry)?;
         // Phase 84 : objets à prendre à la main en VR.
         se_xr::register_xr_components(&mut engine.registry)?;
+        // Jeux de voiture (phase 171) : véhicules, règles de course, compteur.
+        se_race::install(&mut engine)?;
         // Phase 141 : objets à ramasser, armes et corps touchables.
         se_action::register_action_components(&mut engine.registry)?;
         se_mcp::install_populate(&mut engine)?;
@@ -234,6 +238,7 @@ impl EditorState {
             .insert_resource(se_mcp::AppTools(crate::mcp_tools::editor_tool_defs()));
         let mut state = Self {
             game_io,
+            game: crate::game_view::GameView::default(),
             profiler,
             engine,
             history: CommandHistory::default(),
@@ -959,6 +964,11 @@ impl EditorState {
         }
     }
 
+    /// Une scène est mémorisée : la lecture est lancée ou en pause.
+    pub(crate) fn snapshot_taken(&self) -> bool {
+        self.snapshot.is_some()
+    }
+
     /// Lance (ou reprend) la simulation. Au premier lancement, la scène est mémorisée.
     pub fn play(&mut self) {
         self.remember_scene();
@@ -1031,6 +1041,7 @@ impl EditorState {
         for message in errors {
             self.say(Severity::Error, message);
         }
+        self.close_game_screens();
         // Ce qui s'est passé pendant la partie est effacé : la scène redevient celle du
         // lancement, enregistrée ou non.
         if snapshot.was_saved {
@@ -1058,7 +1069,9 @@ impl EditorState {
             self.game_io.before_ticks(&mut self.engine.world, elapsed);
             self.engine.advance(elapsed);
             self.game_io.after_ticks(&mut self.engine.world);
+            self.game_screens();
         }
+        self.refresh_road();
         self.flush_game_messages();
         for fault in self.engine.take_new_faults() {
             self.say(Severity::Error, fault.to_string());

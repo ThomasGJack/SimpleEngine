@@ -31,13 +31,13 @@ pub fn defs() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "list_game_templates",
-            description: "Modèles de projets (MMO, survie, RP, life, ferme), décors et métiers connus, à utiliser avec create_game.",
+            description: "Modèles de projets (MMO, survie, RP, life, ferme), décors et métiers connus, à utiliser avec create_game. Pour un jeu de voiture (course, dérapage, poursuite) : race_create.",
             schema: object(json!({}), &[]),
             permission: Read,
         },
         ToolDef {
             name: "create_game",
-            description: "Une phrase → un jeu multijoueur complet dans games/<nom>/ : .seproj, niveau, PNJ employeurs, quêtes, économie équilibrée, serveur .seserver et script serveur Luau. Ex. « un serveur RP sur la côte avec policier, médecin et pêcheur ». Renvoie le résumé et la commande pour lancer le serveur.",
+            description: "Une phrase → un jeu multijoueur complet dans games/<nom>/ : .seproj, niveau, PNJ employeurs, quêtes, économie équilibrée, serveur .seserver et script serveur Luau. Ex. « un serveur RP sur la côte avec policier, médecin et pêcheur ». Renvoie le résumé et la commande pour lancer le serveur. Pour un jeu de voiture : race_create.",
             schema: object(
                 json!({ "description": { "type": "string", "description": "Le jeu en une phrase (genre, lieu, métiers, nombre de joueurs)" }, "template": { "type": "string", "description": "Force le modèle : mmo, survie, rp, life, ferme" }, "seed": seed, "confirm": confirm }),
                 &["description"],

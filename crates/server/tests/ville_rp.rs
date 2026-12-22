@@ -8,6 +8,7 @@
 
 #![allow(clippy::unwrap_used)]
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -203,8 +204,29 @@ fn a_player_walks_buys_and_drives_in_the_shared_city() {
         1
     );
 
-    // Conduite : à côté d'une voiture garée, F puis avancer.
+    // À pied, on bute contre une voiture garée, sans correction de la prédiction.
     let spot = plan.parked[0];
+    let to_car = spot.position - plan.spawn_point();
+    let toward = if to_car.x.abs() > to_car.y.abs() {
+        MoveInput::new(to_car.x.signum() as i8, 0)
+    } else {
+        MoveInput::new(0, -to_car.y.signum() as i8)
+    };
+    play.teleport(plan.spawn_point());
+    play.run(0.6, MoveInput::default(), |_| {});
+    let before = play.session.net.stats().corrections;
+    play.run(2.0, toward, |play| {
+        let p = play.server_position();
+        let d = Vec2::new(p.x, p.z).distance(spot.position);
+        assert!(d > 1.0, "dans la voiture garée, à {d} m de son centre");
+    });
+    let corrections = play.session.net.stats().corrections - before;
+    assert!(
+        corrections <= 1,
+        "{corrections} corrections contre une voiture"
+    );
+
+    // Conduite : à côté d'une voiture garée, F puis avancer.
     play.teleport(plan.spawn_point());
     play.run(0.3, MoveInput::default(), |_| {});
     play.run(0.2, MoveInput::default().with_buttons(BUTTON_USE), |_| {});
@@ -229,4 +251,53 @@ fn public_city_tick_time() {
     let metrics = serde_json::to_string_pretty(&play.game.metrics()).unwrap();
     println!("{metrics}");
     println!("{}", play.session.status());
+}
+
+/// Vingt minutes de ville sans attendre : aucune voiture ne reste bloquée, et les piétons
+/// continuent de circuler (feux, passages piétons, voitures garées).
+#[test]
+#[ignore = "long, à lancer en release"]
+fn traffic_and_walkers_never_jam() {
+    use bevy_ecs::entity::Entity;
+    use se_nav::NavAgent;
+    use se_populate::TrafficSim;
+    let mut game = start(None, "");
+    let mut still: Vec<f32> = Vec::new();
+    let mut before: HashMap<Entity, Vec3> = HashMap::new();
+    for tick in 1..=(20 * 60 * 20) {
+        game.engine.tick();
+        let sim = game.engine.world.resource::<TrafficSim>();
+        still.resize(sim.cars.len(), 0.0);
+        for (t, car) in still.iter_mut().zip(&sim.cars) {
+            *t = if car.speed < 0.5 { *t + 0.05 } else { 0.0 };
+        }
+        let longest = still.iter().copied().fold(0.0, f32::max);
+        assert!(longest < 90.0, "voiture arrêtée {longest:.0} s");
+        if tick % (20 * 120) == 0 {
+            let stats = sim.stats;
+            let world = &mut game.engine.world;
+            let mut agents = world.query::<(Entity, &NavAgent, &Transform3d)>();
+            let now: HashMap<Entity, Vec3> = agents
+                .iter(world)
+                .map(|(e, _, t)| (e, t.translation))
+                .collect();
+            let idle = now
+                .iter()
+                .filter(|(e, p)| before.get(e).is_some_and(|b| b.distance(**p) < 2.0))
+                .count();
+            println!(
+                "{:4} s : {} voitures arrêtées (au plus {longest:.0} s), {:.1} m/s, {idle} piétons sur place",
+                tick / 20,
+                stats.stopped,
+                stats.mean_speed,
+            );
+            assert!(stats.mean_speed > 2.5, "{stats:?}");
+            assert!(
+                idle * 10 < now.len(),
+                "{idle} piétons bloqués sur {}",
+                now.len()
+            );
+            before = now;
+        }
+    }
 }

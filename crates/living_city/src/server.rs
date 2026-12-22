@@ -18,7 +18,7 @@ use se_nav::{
     NavMode, NavWander, NavWorld, Rng,
 };
 use se_net::{NetServer, NoticeKind, Player, Replicated, ServerConfig, ServerEvent};
-use se_populate::{Pedestrian, TrafficCar, TrafficParams, TrafficSim};
+use se_populate::{CROSSWALK, Pedestrian, TrafficCar, TrafficParams, TrafficSim};
 use se_vehicle::{GroundResource, Seated, Seats, Vehicle, VehicleKind, VehicleState};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -142,9 +142,9 @@ struct Detour {
     clear: f32,
 }
 
-/// Un piéton attend au plus ce temps (s) devant une voiture arrêtée dans la circulation, puis
-/// la contourne.
-const MAX_WAIT: f32 = 8.0;
+/// Un piéton attend au plus ce temps (s) devant une voiture arrêtée sur son passage, puis
+/// passe : elle l'attend elle aussi.
+const MAX_WAIT: f32 = 4.0;
 /// Voiture vue par les piétons : centre, avant, et `true` si elle est garée.
 type CarSpot = (Vec2, Vec2, bool);
 /// Demi-tailles (largeur, longueur) d'une voiture, marge comprise (m).
@@ -185,9 +185,18 @@ fn slide_around(
     (at + side * moved.x + forward * moved.y, sense)
 }
 
-/// Les piétons s'arrêtent devant une voiture de la circulation et contournent les voitures
-/// garées (les voitures, elles, freinent devant eux : [`se_populate::traffic_step`]).
+/// Les piétons traversent au feu, s'arrêtent devant une voiture de la circulation et
+/// contournent les voitures garées (les voitures, elles, freinent devant ceux qui sont sur la
+/// chaussée : [`se_populate::traffic_step`]).
 fn hold_walkers(world: &mut World, dt: f32) {
+    let traffic = world.remove_resource::<TrafficSim>();
+    hold_walkers_with(world, traffic.as_ref(), dt);
+    if let Some(traffic) = traffic {
+        world.insert_resource(traffic);
+    }
+}
+
+fn hold_walkers_with(world: &mut World, traffic: Option<&TrafficSim>, dt: f32) {
     const CELL: f32 = 8.0;
     let cell = |p: Vec2| ((p.x / CELL).floor() as i32, (p.y / CELL).floor() as i32);
     let ahead = |yaw_degrees: f32| {
@@ -231,9 +240,9 @@ fn hold_walkers(world: &mut World, dt: f32) {
     for (entity, mut t, mut agent, mut animator, waiting, detour) in walkers.iter_mut(world) {
         let p = Vec2::new(t.translation.x, t.translation.z);
         let heading = ahead(t.rotation.y);
-        // Au contact d'une voiture : il la longe au lieu de la traverser.
+        // Au contact d'une voiture garée : il la longe au lieu de la traverser.
         let touching = car_at(p);
-        if let Some((at, forward, _)) = touching {
+        if let Some((at, forward, true)) = touching {
             let sense = detour.as_ref().map(|d| d.sense);
             let (to, sense) = slide_around((at, forward), p, heading, agent.speed * dt, sense);
             t.translation.x = to.x;
@@ -249,9 +258,15 @@ fn hold_walkers(world: &mut World, dt: f32) {
             }
         }
         let inside = touching.is_some();
-        let hold = !inside && car_at(p + heading * 0.9).is_some_and(|(_, _, parked)| !parked);
+        let next = p + heading * 0.9;
+        let hold = !inside && car_at(next).is_some_and(|(_, _, parked)| !parked);
+        // Du trottoir, il ne s'engage que si les voitures ont le rouge assez longtemps.
+        let walking = waiting.as_ref().map_or(agent.speed, |w| w.speed);
+        let red_man = traffic.is_some_and(|sim| {
+            sim.network.crosswalk_at(p).is_none() && !sim.can_cross(next, walking)
+        });
         match waiting {
-            None if hold => {
+            None if hold || red_man => {
                 stop.push((
                     entity,
                     Waiting {
@@ -263,13 +278,18 @@ fn hold_walkers(world: &mut World, dt: f32) {
                 "repos".clone_into(&mut animator.clip);
             }
             Some(mut w) => {
-                w.since += dt;
-                if agent.speed == 0.0 && (!hold || w.since > MAX_WAIT) {
+                // Au feu, le temps d'attente devant une voiture ne court pas.
+                w.since = if red_man { 0.0 } else { w.since + dt };
+                if red_man && agent.speed != 0.0 {
+                    agent.speed = 0.0;
+                    "repos".clone_into(&mut animator.clip);
+                }
+                if agent.speed == 0.0 && !red_man && (!hold || w.since > MAX_WAIT) {
                     agent.speed = w.speed;
                     "marche".clone_into(&mut animator.clip);
                 }
                 // Gardé tant qu'il contourne la voiture : il ne s'arrête pas deux fois.
-                if !hold && !inside {
+                if !hold && !red_man && !inside {
                     go.push(entity);
                 }
             }
@@ -458,12 +478,13 @@ fn spawn_walkers(
         return Ok(0);
     }
     let bounds = plan.city.bounds;
-    // Chaussées interdites hors des passages : on marche sur les trottoirs et on traverse
-    // aux carrefours, où les voitures s'arrêtent.
+    // Chaussées et centres des carrefours interdits : on marche sur les trottoirs et on
+    // traverse sur les passages, au feu.
     let roads = plan
         .network
-        .road_segments(3.0)
+        .road_segments(CROSSWALK)
         .into_iter()
+        .chain(plan.network.crossroads())
         .map(|(center, half)| Footprint::rect(center, half));
     let parked = plan
         .parked

@@ -60,7 +60,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "physics_sweep",
-            description: "Déplace une forme de `from` à `to` dans le monde physique 3D et renvoie le premier contact : part du trajet parcourue (0 à 1), position atteinte, point, normale, couche et entité ; `hit: null` si le passage est libre. `shape` comme dans Collider3d : {\"capsule\": {\"half_height\": 0.6, \"radius\": 0.3}} (un personnage), {\"sphere\": {\"radius\": 0.5}} ou {\"box\": {\"half_extents\": [1, 1, 1]}}. Sert à vérifier qu'un personnage ou un véhicule passe.",
+            description: "Déplace une forme de `from` à `to` dans le monde physique 3D et renvoie le premier contact : part du trajet parcourue (0 à 1), position atteinte, point, normale, couche et entité ; `hit: null` si le passage est libre. `shape` comme dans Collider3d : {\"capsule\": {\"half_height\": 0.6, \"radius\": 0.3}} (un personnage), {\"sphere\": {\"radius\": 0.5}} {\"box\": {\"half_extents\": [1, 1, 1]}} ou {\"convex\": {\"points\": [[x, y, z], …]}}. Sert à vérifier qu'un personnage ou un véhicule passe.",
             schema: object(
                 json!({
                     "shape": { "type": "object" },

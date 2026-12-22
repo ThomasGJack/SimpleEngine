@@ -377,12 +377,10 @@ impl Renderer3d {
                     ),
                     |s| s.diffuse_light() / 0.883,
                 ),
-                points: frame
-                    .point_lights
-                    .iter()
-                    .filter(|p| p.intensity > 0.0 && p.range > 0.0 && p.position.is_finite())
+                points: important_lights(frame.point_lights, frame.shared_camera().position)
+                    .into_iter()
                     .take(MAX_POINT_LIGHTS)
-                    .map(|p| (p.position, p.range, p.color * p.intensity))
+                    .map(|(_, p)| (p.position, p.range, p.color * p.intensity))
                     .collect(),
             };
             let tlas = if lueur_hw && tlas_built {
