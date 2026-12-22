@@ -9,8 +9,13 @@ use super::{
     BLADE_TIP_SPEED, Built, Element, Machine, Sail, WATER_DENSITY, Waves, Wheel, Wing, disc_thrust,
     works,
 };
-use crate::controls::{BUTTON_THROTTLE_DOWN, BUTTON_THROTTLE_UP};
+use crate::controls::{
+    BUTTON_HANDBRAKE, BUTTON_THROTTLE_DOWN, BUTTON_THROTTLE_UP, BUTTON_YAW_LEFT, BUTTON_YAW_RIGHT,
+};
 use crate::ground::Ground;
+use crate::land::arm::MAX_LINKS;
+use crate::land::tracks::{ROLLERS, Track, belt_step, belts, contact, shear};
+use crate::land::trailer::{Convoy, Pull};
 use crate::params::VehicleKind;
 use crate::physics::GRAVITY;
 use crate::real::params::AIR_DENSITY;
@@ -377,7 +382,7 @@ impl Machine {
                         out.moment.y += d.turn.y * thrust * 0.05 * arm.length();
                     }
                 }
-                Element::Wheel(_) => {}
+                Element::Wheel(_) | Element::Track(_) => {}
             }
         }
         out.moment.y += reaction;
@@ -428,6 +433,10 @@ struct Spot {
 
 struct Road {
     normal: Vec3,
+    /// Sol sous les galets de chaque chenille.
+    tracks: Vec<[Spot; ROLLERS]>,
+    /// Sol sous le bout du bras (m).
+    tip: f32,
     wheels: Vec<Spot>,
     floor: Spot,
 }
@@ -494,6 +503,46 @@ fn roll(
         across *= most / total;
     }
     Some((normal * load + ahead * along + side * across, contact))
+}
+
+/// Chenille au sol : force, moment (repère du véhicule), retenue de la bande (N) et part du
+/// poids portée.
+fn crawl(
+    m: &Machine,
+    t: &Track,
+    at: Vec3,
+    body: &Motion,
+    (spots, normal, time): (&[Spot; ROLLERS], Vec3, f32),
+    belt: f32,
+    k: f32,
+) -> (Vec3, Vec3, f32, f32) {
+    let mut out = (Vec3::ZERO, Vec3::ZERO, 0.0, 0.0);
+    let mass = m.mass * t.load / ROLLERS as f32;
+    let omega = std::f32::consts::TAU * t.frequency;
+    let ahead = body.rotation * Vec3::NEG_Z;
+    let ahead = (ahead - normal * ahead.dot(normal)).normalize_or(ahead);
+    let right = ahead.cross(normal);
+    for (i, spot) in spots.iter().enumerate() {
+        let arm = at + contact(t, i);
+        let turned = body.rotation * arm;
+        let v = body.velocity + body.rotation * body.spin.cross(arm);
+        let squash = (spot.height + spot.climb * time - body.at.y - turned.y) * normal.y;
+        let sink = spot.climb * normal.y - v.dot(normal);
+        let hard = 10.0 * omega * omega * (squash - 0.1).max(0.0);
+        let load = mass * (GRAVITY + omega * omega * squash + hard + 1.2 * omega * sink);
+        let load = load.clamp(0.0, 6.0 * m.mass * GRAVITY);
+        if load <= 0.0 {
+            continue;
+        }
+        let slide = Vec2::new(v.dot(ahead) - belt, v.dot(right));
+        let rub = shear(slide, spot.grip * t.grip * (0.4 + 0.6 * k), load);
+        let push = body.rotation.inverse() * (normal * load + ahead * rub.x + right * rub.y);
+        out.0 += push;
+        out.1 += arm.cross(push);
+        out.2 += rub.x;
+        out.3 += t.load / ROLLERS as f32;
+    }
+    out
 }
 
 fn grip_left(m: &Machine, most: f32) -> f32 {
@@ -573,7 +622,13 @@ pub fn step(
         },
         waves,
     };
-    let road = survey(m, &body, s, ground, dt);
+    let tip = built
+        .land
+        .arm
+        .as_ref()
+        .and_then(|arm| arm.tip(&s.land.arm))
+        .map(|p| p - m.cg);
+    let road = survey(m, &body, s, tip, ground, dt);
     let dry = m.endurance > 0.0 && state.used >= 1.0;
     // Compartiments pleins : le moteur se noie.
     let drowned = floats && m.flooded(&state.water) > 0.6 * m.displacement() * WATER_DENSITY;
@@ -609,6 +664,45 @@ pub fn step(
     ) {
         o.gas = state.gas;
     }
+
+    // Frein à main serré, les commandes passent au bras.
+    let working = built.land.arm.is_some() && input.pressed(BUTTON_HANDBRAKE);
+    if let Some(arm) = &built.land.arm {
+        let key = |plus: u8, minus: u8| {
+            f32::from(i8::from(input.pressed(plus)) - i8::from(input.pressed(minus)))
+        };
+        let mut ask = [0.0; MAX_LINKS + 1];
+        if working {
+            ask = [
+                -f32::from(input.x),
+                f32::from(input.y),
+                key(BUTTON_THROTTLE_UP, BUTTON_THROTTLE_DOWN),
+                key(BUTTON_YAW_LEFT, BUTTON_YAW_RIGHT),
+                0.0,
+            ];
+            o.gas = 0.0;
+            o.steer = 0.0;
+            o.brake = 1.0;
+        }
+        let down = body.rotation.inverse() * Vec3::NEG_Y;
+        if power > 0.0 {
+            n.land.arm = arm.step(&s.land.arm, &ask, down, dt);
+        }
+    }
+    let track = m.elements.iter().find_map(|(at, _, e)| match e {
+        Element::Track(t) => Some((at.x.abs() * 2.0, t.top)),
+        _ => None,
+    });
+    let goals = track.map_or([0.0; 2], |(apart, top)| {
+        // Sur place, un tour en douze secondes environ ; en marche, un virage plus doux.
+        let quickest = (2.0 * top / apart.max(0.5)).min(0.6);
+        let speed = if o.brake > 0.0 && o.gas == 0.0 {
+            0.0
+        } else {
+            o.gas.max(-0.7) * top
+        };
+        belts(speed, o.steer * quickest, apart, top)
+    });
 
     if m.balance && m.assist >= 0.3 {
         // Ni cabrage ni bascule vers l'avant : gaz et freins se relâchent quand une roue lève.
@@ -711,7 +805,12 @@ pub fn step(
     let water_mass = tanks * state.ballast * WATER_DENSITY;
     let burst = floats && m.flood(&body, &flow, state, dt);
     let flooded = m.flooded(&state.water);
-    let whole = mass + water_mass + flooded;
+    let hung = built.land.arm.as_ref().map(|arm| {
+        let now = &n.land.arm;
+        let tip = arm.tip(now).unwrap_or_default() - m.cg;
+        (arm.weights(now), tip, now.payload)
+    });
+    let whole = mass + water_mass + flooded + hung.as_ref().map_or(0.0, |h| h.2);
     let scale = whole / m.mass;
 
     // Braquage : la vitesse de virage que les pneus tiennent, corrigée par l'écart mesuré.
@@ -739,6 +838,18 @@ pub fn step(
     let authority = m.authority(&body, flow, &drive, &state.health, power);
     let steps = (dt / SUBSTEP).ceil().max(1.0);
     let h = dt / steps;
+    let trailers = &built.land.trailers;
+    let mut convoy = (!trailers.is_empty()).then(|| {
+        Convoy::start(
+            trailers,
+            &s.land.tows,
+            (s.position, rotation, built.land.hook),
+            (s.velocity, rotation * s.machine.spin),
+            ground,
+            (s.car.wet, s.car.snow),
+            dt,
+        )
+    });
     let mut touching = 0.0f32;
     let mut lost = 0.0f32;
     for i in 0..steps as u32 {
@@ -769,8 +880,42 @@ pub fn step(
         if flooded > 0.0 {
             m.bilge(&state.water, down, &mut loads);
         }
+        if let Some((weights, tip, payload)) = &hung {
+            // La masse comprend déjà le bras au repos : seul son déplacement compte.
+            for (rest, now, weight) in weights {
+                let pull = down * (weight * GRAVITY);
+                loads.push(*now - m.cg, pull);
+                loads.push(*rest - m.cg, -pull);
+            }
+            loads.push(*tip, down * (payload * GRAVITY));
+            // Le bout du bras posé au sol porte une partie de l'engin.
+            let place = body.at + body.rotation * *tip;
+            let deep = road.tip - place.y;
+            if deep > 0.0 {
+                let v = body.velocity + body.rotation * body.spin.cross(*tip);
+                let press = m.mass * (120.0 * deep - 6.0 * v.y).clamp(0.0, 0.8 * GRAVITY);
+                let flat = Vec3::new(v.x, 0.0, v.z);
+                let rub = flat * (-0.5 * press / flat.length().max(0.2));
+                loads.push(*tip, body.rotation.inverse() * (Vec3::Y * press + rub));
+            }
+        }
         touching = 0.0;
         let mut wheel = 0;
+        let mut crawler = 0;
+        for (at, part, e) in &m.elements {
+            let Element::Track(t) = e else { continue };
+            let spots = road.tracks.get(crawler).copied().unwrap_or_default();
+            crawler += 1;
+            let k = m.health(&state.health, *part);
+            let side = usize::from(at.x > 0.0);
+            let belt = n.land.wheels[side];
+            let (force, moment, drag, carried) =
+                crawl(m, t, *at, &body, (&spots, road.normal, time), belt, k);
+            loads.force += force;
+            loads.moment += moment;
+            touching += carried;
+            n.land.wheels[side] = belt_step(t, belt, goals[side] * k, drag, power * k, h);
+        }
         for (at, part, e) in &m.elements {
             let Element::Wheel(w) = e else { continue };
             let spot = road.wheels.get(wheel).copied().unwrap_or_default();
@@ -805,6 +950,22 @@ pub fn step(
             lost += (hit - 1.5 * GRAVITY * h).max(0.0);
             touching = touching.max(0.5);
         }
+        if let Some(convoy) = &mut convoy {
+            let pull = Pull {
+                com: body.at,
+                rotation: body.rotation,
+                velocity: body.velocity,
+                omega: body.rotation * body.spin,
+                mass: whole,
+                inertia: m.inertia * scale,
+                force: body.rotation * loads.force,
+                moment: body.rotation * loads.moment,
+                hook: built.land.hook - m.cg,
+            };
+            let (force, moment) = convoy.substep(h, time, &pull, o.brake);
+            loads.force += body.rotation.inverse() * force;
+            loads.moment += body.rotation.inverse() * moment;
+        }
         body.spin += m.accelerate(body.spin, loads.moment, scale) * h;
         body.spin = body.spin.clamp_length_max(20.0);
         body.velocity += body.rotation * loads.force / whole * h;
@@ -818,6 +979,9 @@ pub fn step(
     built.age(state, work, dt);
     if m.endurance > 0.0 && !dry {
         state.used = (state.used + work * dt / m.endurance).min(1.0);
+    }
+    if let Some(convoy) = &convoy {
+        convoy.finish(body.rotation, &mut n.land.tows);
     }
     state.spin = body.spin;
     (n.yaw, n.pitch, n.roll) = body.rotation.to_euler(EulerRot::YXZ);
@@ -865,7 +1029,14 @@ fn rider(m: &Machine, body: &Motion, turn: f32, scale: f32) -> f32 {
 }
 
 /// Sol sous les roues et sous la structure, lu une fois par pas.
-fn survey(m: &Machine, body: &Motion, s: &VehicleState, ground: &dyn Ground, dt: f32) -> Road {
+fn survey(
+    m: &Machine,
+    body: &Motion,
+    s: &VehicleState,
+    tip: Option<Vec3>,
+    ground: &dyn Ground,
+    dt: f32,
+) -> Road {
     let turn = Quat::from_rotation_y(s.yaw_rate * dt);
     let look = |at: Vec3, rubber: Option<&Wheel>| {
         let arm = body.rotation * at;
@@ -889,6 +1060,8 @@ fn survey(m: &Machine, body: &Motion, s: &VehicleState, ground: &dyn Ground, dt:
         // En l'air : rien à lire sous les roues.
         return Road {
             normal: Vec3::Y,
+            tracks: Vec::new(),
+            tip: f32::MIN,
             wheels: Vec::new(),
             floor: Spot {
                 height: f32::MIN / 2.0,
@@ -898,6 +1071,32 @@ fn survey(m: &Machine, body: &Motion, s: &VehicleState, ground: &dyn Ground, dt:
     }
     Road {
         normal: ground.normal(body.at.x, body.at.z),
+        tracks: m
+            .elements
+            .iter()
+            .filter_map(|(at, _, e)| match e {
+                Element::Track(t) => Some(std::array::from_fn(|i| {
+                    let arm = body.rotation * (*at + contact(t, i));
+                    let (a, b) = (body.at + arm, body.at + body.velocity * dt + turn * arm);
+                    let height = ground.height(a.x, a.z);
+                    Spot {
+                        height,
+                        climb: (ground.height(b.x, b.z) - height) / dt,
+                        grip: ground
+                            .surface(a.x, a.z)
+                            .grip(s.car.wet, s.car.snow, 0.5)
+                            .grip
+                            // Les patins mordent mieux qu'un pneu dans la terre.
+                            .max(0.55),
+                    }
+                })),
+                _ => None,
+            })
+            .collect(),
+        tip: tip.map_or(f32::MIN, |tip| {
+            let place = body.at + body.rotation * tip;
+            ground.height(place.x, place.z)
+        }),
         wheels: m
             .elements
             .iter()

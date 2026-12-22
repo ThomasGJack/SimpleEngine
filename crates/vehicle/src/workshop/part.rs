@@ -46,6 +46,16 @@ pub enum PartKind {
     Sail,
     /// Sonar : entend et repère sous l'eau.
     Sonar,
+    /// Attelage : à l'arrière il tire, à l'avant d'une remorque il est tiré.
+    Hitch,
+    /// Chenille.
+    Track,
+    /// Tourelle : tourne avec les bras et les charges qu'elle porte.
+    Turret,
+    /// Segment de bras hydraulique : son axe est à l'arrière de la pièce, son bout à l'avant.
+    Arm,
+    /// Bogie ferroviaire : ses roues suivent les rails.
+    Bogie,
 }
 
 /// Réglage d'une pièce.
@@ -72,7 +82,7 @@ const fn set(name: &'static str, default: f32, range: (f32, f32), help: &'static
 
 impl PartKind {
     /// Toutes les sortes.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 22] = [
         Self::Chassis,
         Self::Body,
         Self::Engine,
@@ -90,6 +100,11 @@ impl PartKind {
         Self::Load,
         Self::Sail,
         Self::Sonar,
+        Self::Hitch,
+        Self::Track,
+        Self::Turret,
+        Self::Arm,
+        Self::Bogie,
     ];
 
     /// Nom dans les fichiers.
@@ -113,6 +128,11 @@ impl PartKind {
             Self::Load => "load",
             Self::Sail => "sail",
             Self::Sonar => "sonar",
+            Self::Hitch => "hitch",
+            Self::Track => "track",
+            Self::Turret => "turret",
+            Self::Arm => "arm",
+            Self::Bogie => "bogie",
         }
     }
 
@@ -137,6 +157,11 @@ impl PartKind {
             Self::Load => "Charge",
             Self::Sail => "Voile",
             Self::Sonar => "Sonar",
+            Self::Hitch => "Attelage",
+            Self::Track => "Chenille",
+            Self::Turret => "Tourelle",
+            Self::Arm => "Bras hydraulique",
+            Self::Bogie => "Bogie",
         }
     }
 
@@ -166,8 +191,8 @@ impl PartKind {
                     set(
                         "drag",
                         0.32,
-                        (0.02, 2.0),
-                        "coefficient de traînée vu de face (Cx)",
+                        (0.02, 5.0),
+                        "coefficient de traînée vu de face (Cx), rapporté à la face de la pièce",
                     ),
                     set(
                         "drag_side",
@@ -187,6 +212,12 @@ impl PartKind {
                         "puissance maximale (kW ; 1 ch = 0,736 kW)",
                     ),
                     set("electric", 0.0, (0.0, 1.0), "1 = électrique, 0 = thermique"),
+                    set(
+                        "limit_kmh",
+                        0.0,
+                        (0.0, 2000.0),
+                        "vitesse bridée (km/h) : engin de chantier, poids lourd ; 0 = libre",
+                    ),
                     set(
                         "redline_rpm",
                         6500.0,
@@ -441,6 +472,72 @@ impl PartKind {
                 ];
                 S
             }
+            Self::Hitch => {
+                const S: &[Setting] = &[
+                    set(
+                        "saddle",
+                        0.0,
+                        (0.0, 1.0),
+                        "1 = sellette de semi-remorque, qui la tient droite ; 0 = boule",
+                    ),
+                    set(
+                        "damping",
+                        0.0,
+                        (0.0, 200_000.0),
+                        "stabilisateur : frottement en lacet (N·m par rad/s)",
+                    ),
+                    set("slack", 0.04, (0.0, 0.3), "train : jeu de l'attelage (m)"),
+                ];
+                S
+            }
+            Self::Track => {
+                const S: &[Setting] = &[
+                    set("drive", 1.0, (0.0, 1.0), "1 = entraînée par le moteur"),
+                    set("grip", 0.8, (0.1, 2.0), "adhérence sur sol dur"),
+                    set("top_kmh", 6.0, (0.5, 80.0), "vitesse maximale (km/h)"),
+                    set("frequency", 3.5, (1.0, 8.0), "raideur des galets (Hz)"),
+                ];
+                S
+            }
+            Self::Turret => {
+                const S: &[Setting] = &[set(
+                    "speed",
+                    40.0,
+                    (1.0, 180.0),
+                    "vitesse de rotation (degrés par seconde)",
+                )];
+                S
+            }
+            Self::Arm => {
+                const S: &[Setting] = &[
+                    set("low", -60.0, (-170.0, 0.0), "angle le plus bas (degrés)"),
+                    set("high", 60.0, (0.0, 170.0), "angle le plus haut (degrés)"),
+                    set("bore", 100.0, (10.0, 600.0), "diamètre du piston (mm)"),
+                    set("cylinders", 1.0, (1.0, 4.0), "nombre de vérins"),
+                    set("lever", 0.6, (0.05, 5.0), "bras de levier du vérin (m)"),
+                    set("pressure", 300.0, (10.0, 700.0), "pression maximale (bar)"),
+                    set("flow", 150.0, (1.0, 2000.0), "débit de la pompe (L/min)"),
+                ];
+                S
+            }
+            Self::Bogie => {
+                const S: &[Setting] = &[
+                    set("drive", 0.0, (0.0, 1.0), "1 = entraîné par le moteur"),
+                    set(
+                        "brake",
+                        0.09,
+                        (0.0, 0.3),
+                        "freinage, en part du poids du véhicule qu'il porte",
+                    ),
+                    set(
+                        "fill_time",
+                        5.0,
+                        (0.5, 60.0),
+                        "montée du frein à air (s) : 5 voyageurs, 25 marchandises",
+                    ),
+                ];
+                S
+            }
             Self::Thruster => {
                 const S: &[Setting] = &[
                     set(
@@ -483,6 +580,11 @@ impl PartKind {
             Self::Seat | Self::Load => ("water", 0.2),
             Self::Sail => ("cotton_curtain", 0.01),
             Self::Sonar => ("steel", 0.3),
+            Self::Hitch => ("steel", 0.5),
+            Self::Track => ("steel", 0.2),
+            Self::Turret => ("steel", 0.12),
+            Self::Arm => ("steel", 0.15),
+            Self::Bogie => ("steel", 0.25),
         }
     }
 
@@ -493,7 +595,7 @@ impl PartKind {
             Self::Engine | Self::Thruster => 2000.0,
             Self::Wheel => 400.0,
             Self::Brake => 300.0,
-            Self::Suspension => 1500.0,
+            Self::Suspension | Self::Track | Self::Arm => 1500.0,
             Self::Propeller | Self::Rotor => 1500.0,
             _ => 20_000.0,
         }

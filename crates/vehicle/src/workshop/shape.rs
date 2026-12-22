@@ -11,7 +11,7 @@ use crate::params::VehicleKind;
 type Color = [f32; 4];
 
 const RUBBER: Color = [0.02, 0.02, 0.022, 1.0];
-const METAL: Color = [0.42, 0.43, 0.45, 1.0];
+pub(crate) const METAL: Color = [0.42, 0.43, 0.45, 1.0];
 const DARK: Color = [0.07, 0.07, 0.08, 1.0];
 const GLASS: Color = [0.03, 0.05, 0.08, 1.0];
 const CLOTH: Color = [0.85, 0.84, 0.8, 1.0];
@@ -29,25 +29,26 @@ fn paint(family: VehicleKind) -> Color {
         VehicleKind::Helicopter => [0.6, 0.25, 0.02, 1.0],
         VehicleKind::Submarine => [0.7, 0.45, 0.02, 1.0],
         VehicleKind::Spaceship => [0.5, 0.52, 0.56, 1.0],
+        VehicleKind::Train => [0.32, 0.04, 0.03, 1.0],
         VehicleKind::Horse => [0.32, 0.17, 0.07, 1.0],
     }
 }
 
 /// Position et orientation d'un exemplaire.
 #[derive(Clone, Copy)]
-struct Pose {
-    at: Vec3,
-    turn: Quat,
+pub(crate) struct Pose {
+    pub at: Vec3,
+    pub turn: Quat,
 }
 
 /// Maillages regroupés par couleur.
 #[derive(Default)]
-struct Sketch {
-    groups: Vec<(Mesh, Color)>,
+pub(crate) struct Sketch {
+    pub groups: Vec<(Mesh, Color)>,
 }
 
 impl Sketch {
-    fn mesh(&mut self, color: Color) -> &mut Mesh {
+    pub fn mesh(&mut self, color: Color) -> &mut Mesh {
         let i = self
             .groups
             .iter()
@@ -95,7 +96,7 @@ impl Sketch {
     }
 
     /// Boîte aux coins à peine arrondis.
-    fn block(&mut self, pose: Pose, size: Vec3, color: Color) {
+    pub fn block(&mut self, pose: Pose, size: Vec3, color: Color) {
         let h = size * 0.5;
         let ends = [(-h.z, h.x, -h.y, h.y), (h.z, h.x, -h.y, h.y)];
         self.loft(pose, &ends, 0.05, color);
@@ -111,7 +112,7 @@ impl Sketch {
     }
 
     /// Tube entre deux points.
-    fn rod(&mut self, from: Vec3, to: Vec3, radius: f32, color: Color) {
+    pub fn rod(&mut self, from: Vec3, to: Vec3, radius: f32, color: Color) {
         let along = to - from;
         if along.length() < 1e-3 {
             return;
@@ -124,7 +125,7 @@ impl Sketch {
     }
 }
 
-fn quad(mesh: &mut Mesh, c: [Vec3; 4]) {
+pub(crate) fn quad(mesh: &mut Mesh, c: [Vec3; 4]) {
     triangle(mesh, [c[0], c[1], c[2]]);
     triangle(mesh, [c[0], c[2], c[3]]);
 }
@@ -146,7 +147,7 @@ fn triangle(mesh: &mut Mesh, c: [Vec3; 3]) {
 pub fn glb(name: &str, design: &Design) -> Vec<u8> {
     let mut sketch = Sketch::default();
     let color = paint(design.family);
-    for part in &design.parts {
+    for part in super::land::drawn(design) {
         let at = Vec3::from_array(part.position);
         let q = part.quat();
         draw(&mut sketch, design, part, Pose { at, turn: q }, color);
@@ -331,6 +332,131 @@ fn draw(k: &mut Sketch, design: &Design, part: &Part, pose: Pose, color: Color) 
         }
         PartKind::Chassis | PartKind::Engine | PartKind::Load => k.block(pose, s, DARK),
         PartKind::Tank | PartKind::Ballast | PartKind::Brake => k.block(pose, s, METAL),
+        PartKind::Hitch => {
+            // Barre et boule.
+            let back = pose.turn * Vec3::Z * h.z;
+            k.rod(
+                pose.at - back,
+                pose.at + back,
+                h.x.min(h.y).max(0.015),
+                DARK,
+            );
+            k.drum(pose, h.x.min(h.y).max(0.02) * 1.6, 0.06, METAL);
+        }
+        PartKind::Track => track(k, pose, h),
+        PartKind::Turret => {
+            // Socle tournant, puis cabine vitrée à gauche et capot moteur.
+            let ring = Pose {
+                at: pose.at - pose.turn * Vec3::Y * (h.y * 0.97),
+                turn: pose.turn * Quat::from_rotation_x(std::f32::consts::FRAC_PI_2),
+            };
+            k.drum(ring, h.x.min(h.z) * 0.8, h.y * 0.12, DARK);
+            let at = |x: f32, y: f32, z: f32| Pose {
+                at: pose.at + pose.turn * Vec3::new(x * h.x, y * h.y, z * h.z),
+                ..pose
+            };
+            let yellow = [0.75, 0.38, 0.01, 1.0];
+            k.block(at(0.0, -0.45, 0.25), Vec3::new(s.x, h.y, h.z * 1.5), yellow);
+            k.block(
+                at(-0.5, 0.0, -0.55),
+                Vec3::new(h.x, s.y, h.z * 0.88),
+                yellow,
+            );
+            k.block(
+                at(-0.5, 0.35, -0.56),
+                Vec3::new(h.x * 1.02, h.y, h.z * 0.86),
+                GLASS,
+            );
+            k.block(
+                at(0.0, -0.3, 0.92),
+                Vec3::new(s.x * 0.98, h.y * 1.2, h.z * 0.16),
+                DARK,
+            );
+        }
+        PartKind::Arm => {
+            // Poutre bombée, axes et vérin au-dessus.
+            let yellow = [0.75, 0.38, 0.01, 1.0];
+            let spine = [
+                (-h.z, h.x * 0.6, -h.y * 0.5, h.y * 0.2),
+                (0.0, h.x, -h.y * 0.6, h.y),
+                (h.z, h.x * 0.8, -h.y * 0.5, h.y * 0.3),
+            ];
+            k.loft(pose, &spine, 0.1, yellow);
+            let across = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
+            for z in [-h.z, h.z] {
+                let pin = Pose {
+                    at: pose.at + pose.turn * Vec3::Z * z,
+                    turn: pose.turn * across,
+                };
+                k.drum(pin, h.y * 0.45, s.x * 1.15, DARK);
+            }
+            let place = |y: f32, z: f32| pose.at + pose.turn * Vec3::new(0.0, y * h.y, z * h.z);
+            k.rod(place(1.25, -0.5), place(1.15, 0.2), h.x * 0.35, METAL);
+            k.rod(place(1.15, 0.2), place(0.9, 0.8), h.x * 0.5, DARK);
+        }
+        PartKind::Bogie => {
+            // Longerons et deux essieux à roues d'acier.
+            let radius = h.y;
+            let across = pose.turn * Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
+            for z in [-1.0, 1.0] {
+                let axle = pose.at + pose.turn * Vec3::Z * (z * (h.z - radius));
+                let at = |x: f32| Pose {
+                    at: axle + pose.turn * Vec3::X * x,
+                    turn: across,
+                };
+                k.drum(at(0.0), 0.07, 1.5, METAL);
+                for side in [-0.75, 0.75] {
+                    k.drum(at(side), radius, 0.13, METAL);
+                }
+            }
+            for side in [-1.0, 1.0] {
+                let beam = Pose {
+                    at: pose.at + pose.turn * Vec3::new(side * h.x * 0.9, radius * 0.35, 0.0),
+                    ..pose
+                };
+                k.block(beam, Vec3::new(0.12, radius * 0.6, s.z), DARK);
+            }
+        }
+    }
+}
+
+/// Chenille : bande, barbotins et galets.
+fn track(k: &mut Sketch, pose: Pose, h: Vec3) {
+    let r = h.y;
+    let flat = (h.z - r).max(0.0);
+    let across = pose.turn * Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
+    let at = |y: f32, z: f32, turn: Quat| Pose {
+        at: pose.at + pose.turn * Vec3::new(0.0, y, z),
+        turn,
+    };
+    for z in [-flat, flat] {
+        k.drum(at(0.0, z, across), r * 0.98, h.x * 2.0, DARK);
+        k.drum(at(0.0, z, across), r * 0.55, h.x * 2.04, METAL);
+    }
+    let rollers = 5;
+    for i in 0..rollers {
+        let z = flat * (2.0 * (i as f32 + 0.5) / rollers as f32 - 1.0);
+        k.drum(at(-r * 0.5, z, across), r * 0.38, h.x * 2.02, METAL);
+    }
+    // Patins : un pas régulier tout autour.
+    let around = 4.0 * flat + std::f32::consts::TAU * r;
+    let count = (around / 0.18).round().clamp(12.0, 160.0) as u32;
+    let pad = Vec3::new(h.x * 2.06, 0.05, around / count as f32 * 0.82);
+    for i in 0..count {
+        let mut d = around * i as f32 / count as f32;
+        let (y, z, a) = if d < 2.0 * flat {
+            (-r, d - flat, 0.0)
+        } else if d < 2.0 * flat + std::f32::consts::PI * r {
+            d = (d - 2.0 * flat) / r;
+            (-r * d.cos(), flat + r * d.sin(), -d)
+        } else if d < 4.0 * flat + std::f32::consts::PI * r {
+            d -= 2.0 * flat + std::f32::consts::PI * r;
+            (r, flat - d, 0.0)
+        } else {
+            d = (d - 4.0 * flat - std::f32::consts::PI * r) / r;
+            (r * d.cos(), -flat - r * d.sin(), -d)
+        };
+        k.block(at(y, z, pose.turn * Quat::from_rotation_x(a)), pad, RUBBER);
     }
 }
 

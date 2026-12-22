@@ -8,14 +8,18 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use bevy_ecs::prelude::*;
-use glam::Vec2;
+use glam::{Quat, Vec2, Vec3};
 use se_command::{Command, EntityId, IdAllocator};
 use se_ecs::{Model3d, Name, SerializedComponents, Transform3d};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::Design;
+use super::{Design, PartKind};
 use crate::components::{Seats, Vehicle};
+use crate::land::drive::set_on_rail;
+use crate::land::rail::{Rail, RailTrack, Rails};
+use crate::land::train::{CarOnRail, MAX_CARS, RailState, Train};
+use crate::land::{lay, refresh_rails};
 use crate::machine::Built;
 use crate::params::{VehicleKind, VehicleParams};
 use crate::seats::vehicle_of;
@@ -42,7 +46,7 @@ pub fn model_path(design: &Design) -> String {
         }
     };
     eat(design.family.name().as_bytes());
-    for part in &design.parts {
+    for part in super::land::drawn(design) {
         eat(part.kind.name().as_bytes());
         eat(&[u8::from(part.mirror)]);
         for v in part.position.iter().chain(&part.rotation).chain(&part.size) {
@@ -63,6 +67,9 @@ pub fn model_path(design: &Design) -> String {
 /// Modèle `.glb` de `path` (`@atelier/…`), s'il a été vu dans ce programme.
 #[must_use]
 pub fn model_glb(path: &str) -> Option<Vec<u8>> {
+    if let Some(piece) = path.strip_prefix(crate::land::view::RAIL_PREFIX) {
+        return crate::land::view::rail_glb(path, piece);
+    }
     let shapes = SHAPES.lock().unwrap_or_else(PoisonError::into_inner);
     shapes.get(path).map(|design| super::glb(path, design))
 }
@@ -83,6 +90,8 @@ pub struct Wish {
     pub assist: Option<f32>,
     /// Vitesse d'usure (1 réelle, 0 jamais).
     pub wear: Option<f32>,
+    /// Remorques ou wagons : noms (« caravane ») ou objets (`example`, `count`, `parts`).
+    pub trailers: Option<Value>,
 }
 
 impl Wish {
@@ -108,6 +117,9 @@ impl Wish {
         let mut patch = Map::new();
         if let Some(parts) = &self.parts {
             patch.insert("parts".into(), parts.clone());
+        }
+        if let Some(trailers) = &self.trailers {
+            patch.insert("trailers".into(), trailers.clone());
         }
         for (key, v) in [("assist", self.assist), ("wear", self.wear)] {
             if let Some(v) = v {
@@ -135,24 +147,34 @@ fn to_value<T: Serialize>(v: &T) -> Result<Value, String> {
     serde_json::to_value(v).map_err(|e| e.to_string())
 }
 
-/// Composants d'un véhicule posé, et son état de départ.
+/// Composants d'un véhicule posé, son état de départ, et la voie à créer d'abord pour un
+/// train posé loin de toute voie.
 ///
 /// # Errors
 /// Composant non sérialisable.
 pub fn components_at(
-    world: &World,
+    world: &mut World,
     vehicle: &Vehicle,
     model: &str,
     place: &Place,
-) -> Result<(SerializedComponents, VehicleState), String> {
+) -> Result<(SerializedComponents, VehicleState, Option<Command>), String> {
+    let (on_rail, rails) = match vehicle.params.built().and_then(|b| b.land.train.as_ref()) {
+        Some(train) => put_on_rails(world, train, place)?,
+        None => (None, None),
+    };
     let ground = crate::WorldGround::new(world, None);
-    let state = crate::initial_state(
+    let mut state = crate::initial_state(
         &vehicle.params,
         &ground,
         place.at,
         place.altitude,
         place.yaw,
     );
+    if let Some((rail, at, turn)) = on_rail {
+        state.land.rail = rail;
+        state.position = at;
+        (state.yaw, state.pitch, state.roll) = turn.to_euler(glam::EulerRot::YXZ);
+    }
     let mut c = SerializedComponents::new();
     c.insert("Name".into(), to_value(&Name(place.name.clone()))?);
     c.insert(
@@ -166,7 +188,248 @@ pub fn components_at(
         "Seats".into(),
         to_value(&Seats::empty(vehicle.seat_count()))?,
     );
-    Ok((c, state))
+    Ok((c, state, rails))
+}
+
+type OnRail = Option<(RailState, Vec3, Quat)>;
+
+/// Pose un train sur la voie la plus proche ; sans voie à portée, en trace une en ovale.
+fn put_on_rails(
+    world: &mut World,
+    train: &Train,
+    place: &Place,
+) -> Result<(OnRail, Option<Command>), String> {
+    refresh_rails(world);
+    let near = Vec3::new(place.at.x, 0.0, place.at.y);
+    let mut rails = world.get_resource::<Rails>().cloned().unwrap_or_default();
+    let mut create = None;
+    if lay::snap(&rails, near, place.yaw).is_none() {
+        let points = lay::oval(place.at, place.yaw, train.length());
+        let track = lay::on_ground(world, &points, true, lay::STANDARD_GAUGE)?;
+        rails = Rails(vec![Arc::new(Rail::new(&track))]);
+        create = Some(rails_create(world, "Voie ferrée", &track)?.0);
+    }
+    let Some((at, yaw)) = lay::snap(&rails, near, place.yaw) else {
+        return Ok((None, create));
+    };
+    let at = at + Vec3::Y * lay::rise(train);
+    let turn = Quat::from_rotation_y(yaw);
+    Ok((set_on_rail(train, &rails.0, at, turn), create))
+}
+
+fn rails_create(
+    world: &mut World,
+    name: &str,
+    track: &RailTrack,
+) -> Result<(Command, EntityId), String> {
+    let mut c = SerializedComponents::new();
+    c.insert("Name".into(), to_value(&Name(name.to_owned()))?);
+    let start = Transform3d {
+        translation: track.points[0],
+        ..Transform3d::IDENTITY
+    };
+    c.insert("Transform3d".into(), to_value(&start)?);
+    c.insert("RailTrack".into(), to_value(track)?);
+    let id = world
+        .get_resource_or_insert_with(IdAllocator::default)
+        .allocate();
+    let command = Command::CreateEntity {
+        id: Some(id),
+        components: c,
+        scene_order: None,
+    };
+    Ok((command, id))
+}
+
+/// Voie voulue : points (x, z) posés sur le terrain, ou (x, y, z) où `y` est le dessus du
+/// rail.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RailWish {
+    /// Points de passage.
+    pub points: Vec<Vec<f32>>,
+    /// La voie boucle.
+    pub closed: bool,
+    /// Écartement (m) ; 0 = 1,435.
+    pub gauge: f32,
+    /// Nom de l'entité.
+    pub name: String,
+}
+
+/// Crée une voie, ou retrace la voie `id`. Renvoie aussi son identifiant et la voie.
+///
+/// # Errors
+/// Points mal formés ou trop peu nombreux, entité inconnue.
+pub fn rails_command(
+    world: &mut World,
+    id: Option<EntityId>,
+    wish: &RailWish,
+) -> Result<(Command, EntityId, Rail), String> {
+    let gauge = if wish.gauge > 0.0 {
+        wish.gauge
+    } else {
+        lay::STANDARD_GAUGE
+    };
+    let flat: Vec<Vec2> = wish
+        .points
+        .iter()
+        .filter_map(|p| match p[..] {
+            [x, z] => Some(Vec2::new(x, z)),
+            _ => None,
+        })
+        .collect();
+    let track = if flat.len() == wish.points.len() {
+        lay::on_ground(world, &flat, wish.closed, gauge)?
+    } else {
+        let points = wish
+            .points
+            .iter()
+            .map(|p| match p[..] {
+                [x, y, z] => Ok(Vec3::new(x, y, z)),
+                _ => Err(format!(
+                    "point {p:?} : tous les points sont [x, z] (posés sur le terrain), ou tous [x, y, z]"
+                )),
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        RailTrack::new(points, wish.closed, gauge)?
+    };
+    let rail = Rail::new(&track);
+    if let Some(id) = id {
+        let known = se_command::entity_by_id(world, id).map_err(|e| e.to_string())?;
+        if world.get::<RailTrack>(known).is_none() {
+            return Err(format!("l'entité {id} n'est pas une voie ferrée"));
+        }
+        let command = Command::SetComponent {
+            id,
+            name: "RailTrack".into(),
+            value: to_value(&track)?,
+        };
+        return Ok((command, id, rail));
+    }
+    let name = if wish.name.is_empty() {
+        "Voie ferrée"
+    } else {
+        &wish.name
+    };
+    let (command, id) = rails_create(world, name, &track)?;
+    Ok((command, id, rail))
+}
+
+/// Attelle `trailers` au véhicule `id`, à la place de ceux qu'il a ; une liste vide dételle.
+///
+/// # Errors
+/// Véhicule ou remorque inconnus, remorque impossible.
+pub fn trailers_command(
+    world: &mut World,
+    id: EntityId,
+    trailers: &Value,
+) -> Result<(Command, Arc<Built>), String> {
+    let (old, mut state) = built_of(world, id)?;
+    let patch = Map::from_iter([("trailers".to_owned(), trailers.clone())]);
+    let built = Arc::new(old.design.merged(&patch)?.assemble()?);
+    let label = format!("remorques du véhicule {id}");
+    let mut command = refit_command(world, id, built.clone(), label)?;
+    // Attelées droit derrière ; un train garde sa place et sa vitesse.
+    state.land.tows = Default::default();
+    state.land.rail.cars = [CarOnRail::default(); MAX_CARS];
+    if let Command::Batch { commands, .. } = &mut command {
+        for c in commands {
+            if let Command::SetComponent { name, value, .. } = c
+                && name == "VehicleState"
+            {
+                let mut fresh: VehicleState =
+                    serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
+                fresh.land = state.land;
+                *value = to_value(&fresh)?;
+            }
+        }
+    }
+    Ok((command, built))
+}
+
+/// Place la tourelle et les segments du bras (degrés, par nom de pièce, 0 = comme sur le
+/// plan) et charge le bout du bras de `payload` kg. Ce qui n'est pas dit ne change pas.
+///
+/// # Errors
+/// Véhicule sans bras, pièce inconnue, angle hors des butées, charge négative.
+pub fn arm_command(
+    world: &mut World,
+    id: EntityId,
+    angles: &Map<String, Value>,
+    payload: Option<f32>,
+) -> Result<(Command, ArmReport), String> {
+    let (built, mut state) = built_of(world, id)?;
+    let Some(arm) = &built.land.arm else {
+        return Err(format!(
+            "le véhicule {id} n'a ni tourelle ni bras : ajouter des pièces « turret » ou « arm », ou partir de l'exemple « pelleteuse »"
+        ));
+    };
+    let named = |kind: PartKind| -> Vec<&str> {
+        let parts = built.design.parts.iter();
+        parts
+            .filter(|p| p.kind == kind)
+            .map(|p| p.name.as_str())
+            .collect()
+    };
+    let (turrets, links) = (named(PartKind::Turret), named(PartKind::Arm));
+    for (name, value) in angles {
+        let degrees = value
+            .as_f64()
+            .ok_or_else(|| format!("angle de « {name} » : nombre de degrés attendu"))?
+            as f32;
+        let angle = degrees.to_radians();
+        if turrets.contains(&name.as_str()) {
+            state.land.arm.slew = crate::physics::wrap_angle(angle);
+        } else if let Some(i) = links.iter().position(|l| l == name) {
+            let [low, high] = arm.links[i].range;
+            if !(low - 1e-3..=high + 1e-3).contains(&angle) {
+                return Err(format!(
+                    "« {name} » : {degrees}°, {:.0} à {:.0} permis par ses vérins",
+                    low.to_degrees(),
+                    high.to_degrees()
+                ));
+            }
+            state.land.arm.links[i] = angle;
+        } else {
+            return Err(format!(
+                "« {name} » n'est pas une pièce du bras ; pièces : {}",
+                turrets
+                    .iter()
+                    .chain(&links)
+                    .copied()
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+    }
+    if let Some(kg) = payload {
+        if !(0.0..=1e6).contains(&kg) {
+            return Err(format!("`payload` vaut {kg}, 0 à 1 000 000 kg attendu"));
+        }
+        state.land.arm.payload = kg;
+    }
+    let report = ArmReport {
+        tip: arm.tip(&state.land.arm).unwrap_or_default().to_array(),
+        payload: state.land.arm.payload,
+        lift_limit: arm.lift_limit(&state.land.arm),
+    };
+    let command = Command::SetComponent {
+        id,
+        name: "VehicleState".into(),
+        value: to_value(&state)?,
+    };
+    Ok((command, report))
+}
+
+/// Ce que peut un bras dans sa pose actuelle.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct ArmReport {
+    /// Bout du bras (m, repère du véhicule).
+    pub tip: [f32; 3],
+    /// Charge portée (kg).
+    pub payload: f32,
+    /// Charge que les vérins lèvent encore dans cette pose (kg).
+    pub lift_limit: f32,
 }
 
 /// Pose le véhicule `design` dans la scène, sans fichier : la commande et l'identifiant de
@@ -185,7 +448,7 @@ pub fn create_command(
         params: VehicleParams::Built(Arc::new(design.assemble()?)),
         seats: 0,
     };
-    let (components, _) = components_at(world, &vehicle, &model, place)?;
+    let (components, _, rails) = components_at(world, &vehicle, &model, place)?;
     let id = world
         .get_resource_or_insert_with(IdAllocator::default)
         .allocate();
@@ -193,6 +456,13 @@ pub fn create_command(
         id: Some(id),
         components,
         scene_order: None,
+    };
+    let command = match rails {
+        None => command,
+        Some(rails) => Command::Batch {
+            label: "train et sa voie".into(),
+            commands: vec![rails, command],
+        },
     };
     Ok((command, id))
 }

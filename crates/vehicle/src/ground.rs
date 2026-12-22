@@ -14,6 +14,7 @@ use bevy_ecs::resource::Resource;
 use glam::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
+use crate::land::rail::Rail;
 use crate::surface::Surface;
 
 /// Sol interrogé par la physique des véhicules (coordonnées monde, Y vers le haut).
@@ -78,6 +79,11 @@ pub trait Ground: Send + Sync {
         self.surface(x, z)
     }
 
+    /// Voies ferrées de la scène (phase 167). Par défaut : aucune.
+    fn rails(&self) -> &[Arc<Rail>] {
+        &[]
+    }
+
     /// Premier mur sur le trajet d'une boule de `radius` m, de `from` à `from + delta` :
     /// part du trajet parcourue et normale du mur. Par défaut : rien.
     fn sweep(&self, from: Vec3, delta: Vec3, radius: f32) -> Option<(f32, Vec3)> {
@@ -115,6 +121,10 @@ impl Ground for AtLevel<'_> {
 
     fn surface(&self, x: f32, z: f32) -> Surface {
         self.ground.surface_from(x, z, self.level)
+    }
+
+    fn rails(&self) -> &[Arc<Rail>] {
+        self.ground.rails()
     }
 
     fn sweep(&self, from: Vec3, delta: Vec3, radius: f32) -> Option<(f32, Vec3)> {

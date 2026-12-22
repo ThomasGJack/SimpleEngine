@@ -461,6 +461,8 @@ impl SceneModels {
     /// Chemins `Model3d` de la scène pas encore chargés, triés et sans doublon (`None` si le
     /// nombre d'entités `Model3d` n'a pas changé depuis le dernier appel : rien à faire).
     pub fn missing_models(&mut self, world: &mut World) -> Option<Vec<String>> {
+        // Remorques, wagons, bras et voies : des modèles déduits de l'état (phase 167).
+        se_vehicle::land::refresh(world);
         let mut query = world.query::<&Model3d>();
         let count = query.iter(world).len();
         if self.preload_seen == Some(count) {

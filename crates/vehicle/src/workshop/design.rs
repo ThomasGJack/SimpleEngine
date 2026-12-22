@@ -9,7 +9,9 @@ use se_matter::{Library, Property};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::land::{Towed, read_trailers};
 use super::part::{Part, PartKind};
+use crate::land::tracks::Track;
 use crate::machine::hull::{HullForm, MAX_CELLS};
 use crate::machine::{
     Built, Core, Element, Fitted, Hull, Machine, Propeller, Rotor, Sail, Thruster, WATER_DENSITY,
@@ -36,6 +38,9 @@ pub struct Design {
     pub wear: f32,
     /// Pièces.
     pub parts: Vec<Part>,
+    /// Remorques ou wagons, dans l'ordre (phase 167).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trailers: Vec<Towed>,
 }
 
 fn one() -> f32 {
@@ -62,23 +67,23 @@ fn library() -> Result<&'static Library, String> {
 }
 
 /// Une pièce réelle : les pièces symétriques en font deux.
-struct Piece<'a> {
-    part: &'a Part,
-    at: Vec3,
+pub(super) struct Piece<'a> {
+    pub part: &'a Part,
+    pub at: Vec3,
     /// −1 pour l'exemplaire symétrique.
-    side: f32,
-    mass: f32,
-    fuel: f32,
+    pub side: f32,
+    pub mass: f32,
+    pub fuel: f32,
 }
 
 impl Piece<'_> {
-    fn quat(&self) -> glam::Quat {
+    pub fn quat(&self) -> glam::Quat {
         let q = self.part.quat();
         // Symétrie par rapport au plan X = 0.
         glam::Quat::from_xyzw(q.x, q.y * self.side, q.z * self.side, q.w)
     }
 
-    fn radius(&self) -> f32 {
+    pub fn radius(&self) -> f32 {
         self.part.dims().max_element() * 0.5
     }
 }
@@ -102,6 +107,7 @@ impl Design {
             assist: 1.0,
             wear: 1.0,
             parts,
+            trailers: Vec::new(),
         }
     }
 
@@ -143,6 +149,7 @@ impl Design {
             match key.as_str() {
                 "assist" => next.assist = number()?,
                 "wear" => next.wear = number()?,
+                "trailers" => next.trailers = read_trailers(&self.trailers, value)?,
                 "parts" => {
                     let Some(parts) = value.as_object() else {
                         return Err(
@@ -155,7 +162,7 @@ impl Design {
                 }
                 _ => {
                     return Err(format!(
-                        "champ « {key} » inconnu pour un véhicule assemblé ; champs : assist, wear, parts"
+                        "champ « {key} » inconnu pour un véhicule assemblé ; champs : assist, wear, parts, trailers"
                     ));
                 }
             }
@@ -265,6 +272,12 @@ impl Design {
         if !(0.0..=1.0e6).contains(&self.wear) {
             return Err(format!("`wear` vaut {}, 0 à 1 000 000 attendu", self.wear));
         }
+        if let Some(t) = self.trailers.iter().find(|t| t.count == 0 || t.count > 64) {
+            return Err(format!(
+                "`count` d'une remorque vaut {}, 1 à 64 attendu",
+                t.count
+            ));
+        }
         for (i, part) in self.parts.iter().enumerate() {
             part.check()?;
             if self.parts[..i].iter().any(|p| p.name == part.name) {
@@ -340,12 +353,15 @@ impl Design {
                 masses.center.x
             ));
         }
+        let mut land_warnings = Vec::new();
         let (low, high) = bounds(&pieces);
         let core = if is_car(self.family, &pieces) {
             Core::Car(Box::new(car(self, &pieces, &masses, low, high)?))
         } else {
             Core::Machine(machine(self, &pieces, &masses, &mut warnings)?)
         };
+        let land = super::land::assemble(self, &core, &pieces, &mut land_warnings)?;
+        warnings.extend(land_warnings);
         Ok(Built {
             design: self.clone(),
             masses,
@@ -362,7 +378,16 @@ impl Design {
                 })
                 .collect(),
             core,
+            land,
         })
+    }
+
+    /// Corps rigide et pièces d'une remorque : ni moteur ni famille à vérifier.
+    pub(super) fn as_trailer(&self) -> Result<(Machine, Vec<Piece<'_>>), String> {
+        let masses = self.masses()?;
+        let pieces = self.pieces(library()?)?;
+        let machine = rigid(self, &pieces, &masses)?;
+        Ok((machine, pieces))
     }
 }
 
@@ -434,7 +459,7 @@ fn weigh(pieces: &[Piece]) -> MassReport {
 }
 
 /// Boîte qui contient toutes les pièces.
-fn bounds(pieces: &[Piece]) -> (Vec3, Vec3) {
+pub(super) fn bounds(pieces: &[Piece]) -> (Vec3, Vec3) {
     let mut low = Vec3::splat(f32::MAX);
     let mut high = Vec3::splat(f32::MIN);
     for p in pieces {
@@ -465,6 +490,10 @@ fn is_car(family: VehicleKind, pieces: &[Piece]) -> bool {
         PartKind::Ballast,
         PartKind::Sail,
         PartKind::Thruster,
+        PartKind::Track,
+        PartKind::Turret,
+        PartKind::Arm,
+        PartKind::Bogie,
     ];
     let front = wheels.iter().filter(|w| w.z < mid(&wheels)).count();
     family == VehicleKind::Car
@@ -741,13 +770,9 @@ fn gear_for(p: &mut RealCarParams, gears: f32, limit_kmh: f32) {
     p.reverse_gear = (p.gear_1 * 0.95).max(0.1);
 }
 
+/// Corps rigide et pièces actives, sans se demander si l'ensemble peut avancer.
 #[allow(clippy::too_many_lines)]
-fn machine(
-    design: &Design,
-    pieces: &[Piece],
-    m: &MassReport,
-    warnings: &mut Vec<String>,
-) -> Result<Machine, String> {
+fn rigid(design: &Design, pieces: &[Piece], m: &MassReport) -> Result<Machine, String> {
     let cg = m.center;
     let power: f32 = of(pieces, PartKind::Engine)
         .map(|e| e.part.get("power_kw") * 1000.0)
@@ -757,13 +782,14 @@ fn machine(
     let share = |p: &Piece| match p.part.kind {
         PartKind::Propeller => 1.0,
         PartKind::Rotor => p.radius(),
-        PartKind::Wheel => p.part.get("drive"),
+        PartKind::Wheel | PartKind::Track | PartKind::Bogie => p.part.get("drive"),
         _ => 0.0,
     };
     let shares: f32 = pieces.iter().map(share).sum();
-    if shares > 0.0 && power <= 0.0 {
+    let bare = design.family == VehicleKind::Train;
+    if shares > 0.0 && power <= 0.0 && !bare {
         return Err(
-            "hélices, rotors et roues motrices ont besoin d'un moteur (pièce « engine »)".into(),
+            "hélices, rotors, chenilles et roues motrices ont besoin d'un moteur (pièce « engine »)".into(),
         );
     }
     let part_power = |p: &Piece| {
@@ -865,6 +891,30 @@ fn machine(
                     gimbal: p.part.get("gimbal").to_radians(),
                 })
             }
+            PartKind::Track => Element::Track(Track {
+                length: s.z,
+                width: s.x,
+                radius: s.y * 0.5,
+                frequency: p.part.get("frequency"),
+                top: p.part.get("top_kmh") / 3.6,
+                power: part_power(p),
+                grip: p.part.get("grip"),
+                load: 0.0,
+            }),
+            PartKind::Bogie => Element::Wheel(Wheel {
+                radius: s.y * 0.5,
+                frequency: 2.0,
+                bump: 0.4,
+                rebound: 0.6,
+                travel: 0.05,
+                steer: 0.0,
+                power: part_power(p),
+                brake: p.part.get("brake"),
+                abs: true,
+                grip: 0.3,
+                winter: 0.0,
+                load: 0.0,
+            }),
             PartKind::Wheel => {
                 let radius = p.radius();
                 let spring = serving(pieces, PartKind::Suspension, p.at, radius);
@@ -902,7 +952,6 @@ fn machine(
     let balance = !wheels.is_empty() && wheels.iter().all(|w| w.x.abs() < 0.12);
     let base = wheels.iter().map(|w| w.z).fold(f32::MIN, f32::max)
         - wheels.iter().map(|w| w.z).fold(f32::MAX, f32::min);
-    let count = |k: PartKind| of(pieces, k).count();
     let engines = |name: &str| -> f32 {
         of(pieces, PartKind::Engine)
             .map(|e| e.part.get(name) * e.part.get("power_kw"))
@@ -959,6 +1008,19 @@ fn machine(
         hydro: None,
     };
     machine.hydro = machine.hydrostatics();
+    Ok(machine)
+}
+
+fn machine(
+    design: &Design,
+    pieces: &[Piece],
+    m: &MassReport,
+    warnings: &mut Vec<String>,
+) -> Result<Machine, String> {
+    let machine = rigid(design, pieces, m)?;
+    let wheels: Vec<Vec3> = of(pieces, PartKind::Wheel).map(|p| p.at).collect();
+    let balance = machine.balance;
+    let count = |k: PartKind| of(pieces, k).count();
     // Ce que chaque famille doit avoir, dit avant le premier essai.
     let missing = |what: &str, fix: &str| Err(format!("{what} : {fix}"));
     match design.family {
@@ -968,10 +1030,10 @@ fn machine(
                 "placer les roues à x = 0",
             );
         }
-        VehicleKind::Car if wheels.len() < 3 => {
+        VehicleKind::Car if wheels.len() < 3 && count(PartKind::Track) == 0 => {
             return missing(
-                "il faut trois roues au moins",
-                "ajouter des pièces « wheel »",
+                "il faut trois roues au moins, ou des chenilles",
+                "ajouter des pièces « wheel » ou « track »",
             );
         }
         VehicleKind::Boat if count(PartKind::Hull) == 0 => {
@@ -996,6 +1058,12 @@ fn machine(
             return missing(
                 "un hélicoptère a besoin d'un rotor",
                 "ajouter une pièce « rotor »",
+            );
+        }
+        VehicleKind::Train if count(PartKind::Bogie) < 2 => {
+            return missing(
+                "un train roule sur deux bogies au moins",
+                "ajouter des pièces « bogie »",
             );
         }
         VehicleKind::Horse => {
@@ -1042,7 +1110,7 @@ fn crush(p: &Piece, form: &HullForm) -> Result<f32, String> {
 fn share_load(elements: &mut [(Vec3, u8, Element)]) {
     let wheels: Vec<f32> = elements
         .iter()
-        .filter(|(_, _, e)| matches!(e, Element::Wheel(_)))
+        .filter(|(_, _, e)| matches!(e, Element::Wheel(_) | Element::Track(_)))
         .map(|(at, _, _)| at.z)
         .collect();
     if wheels.is_empty() {
@@ -1052,14 +1120,14 @@ fn share_load(elements: &mut [(Vec3, u8, Element)]) {
     let mean = wheels.iter().sum::<f32>() / n;
     let spread = wheels.iter().map(|z| (z - mean).powi(2)).sum::<f32>();
     for (at, _, e) in elements {
-        if let Element::Wheel(w) = e {
+        if let Element::Wheel(Wheel { load, .. }) | Element::Track(Track { load, .. }) = e {
             // Droite des moindres carrés : exacte pour deux essieux.
             let tilt = if spread > 1e-3 {
                 -mean * (at.z - mean) / spread
             } else {
                 0.0
             };
-            w.load = (1.0 / n + tilt).max(0.02);
+            *load = (1.0 / n + tilt).max(0.02);
         }
     }
 }

@@ -493,7 +493,7 @@ fn entity_name(state: &mut EditorState, id: EntityId) -> String {
 
 /// Composants gérés par le moteur pendant la partie (ou par l'arbre de la Hiérarchie) : les ajouter
 /// à la main n'a pas de sens, le menu ne les propose pas.
-const ENGINE_COMPONENTS: [&str; 25] = [
+const ENGINE_COMPONENTS: [&str; 26] = [
     "CameraFollow",
     "Combatant",
     "Crafting",
@@ -518,6 +518,7 @@ const ENGINE_COMPONENTS: [&str; 25] = [
     "Seats",
     "SoftShape",
     "Terrain",
+    "VehicleRigging",
     "WetFilm",
 ];
 
@@ -548,6 +549,7 @@ fn default_component(name: &str) -> Value {
         "GrassField" => json!({"area": [20, 20]}),
         "Landmark" => json!({"kind": "mairie"}),
         "LifeObject" => json!({"activities": ["s'asseoir"]}),
+        "RailTrack" => json!({"points": [[0, 0.7, 0], [0, 0.7, -200]]}),
         "Maille" | "Model3d" => json!({"model": "@cube"}),
         "MusicTrigger" => json!({"state": "exploration"}),
         "Name" => json!("entité"),

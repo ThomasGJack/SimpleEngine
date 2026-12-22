@@ -27,6 +27,8 @@ use crate::controls::{
 };
 use crate::ground::{AtLevel, Ground, water_depth};
 use crate::impact::hit_wall;
+use crate::land::drive::{step_bike, step_train};
+use crate::land::trailer::Trailer;
 use crate::machine::Core;
 use crate::params::{
     BoatParams, CarParams, HorseParams, MotoParams, PlaneParams, VehicleKind, VehicleParams,
@@ -52,28 +54,46 @@ pub fn step(
     };
     let mut next = match params {
         VehicleParams::Car(p) => step_wheeled(&Wheeled::car(p), state, input, ground, dt),
-        VehicleParams::RealCar(p) => step_real(p, state, input, ground, dt),
+        VehicleParams::RealCar(p) => step_real(p, None, state, input, ground, dt),
         VehicleParams::Moto(p) => step_wheeled(&Wheeled::moto(p), state, input, ground, dt),
         VehicleParams::Boat(p) => step_boat(p, state, input, ground, dt),
         VehicleParams::Plane(p) => step_plane(p, state, input, ground, dt),
         VehicleParams::Horse(p) => step_horse(p, state, input, ground, dt),
-        VehicleParams::Built(b) => match &b.core {
-            Core::Car(p) => {
-                let worn = b.worn_car(p, &state.machine.health);
-                let mut next = step_real(&worn, state, input, ground, dt);
-                let load = next.car.gas.max(next.car.brake);
-                b.age(&mut next.machine, load, dt);
-                next
+        VehicleParams::Built(b) => {
+            // Bridage : le moteur coupe, le véhicule continue sur sa lancée.
+            let mut input = input;
+            if b.land.limit > 0.0 && input.y > 0 && state.speed >= b.land.limit {
+                input.y = 0;
             }
-            Core::Machine(m) => crate::machine::step(b, m, state, input, ground, dt),
-        },
+            match &b.core {
+                Core::Car(p) => {
+                    let worn = b.worn_car(p, &state.machine.health);
+                    let tow = (!b.land.trailers.is_empty())
+                        .then_some((b.land.trailers.as_slice(), b.land.hook));
+                    let mut next = step_real(&worn, tow, state, input, ground, dt);
+                    let load = next.car.gas.max(next.car.brake);
+                    b.age(&mut next.machine, load, dt);
+                    next
+                }
+                Core::Machine(m) => {
+                    if let Some(p) = &b.land.bike {
+                        step_bike(b, m, p, state, input, ground, dt)
+                    } else if let Some(train) = &b.land.train {
+                        step_train(b, m, train, state, input, ground, dt)
+                    } else {
+                        crate::machine::step(b, m, state, input, ground, dt)
+                    }
+                }
+            }
+        }
     };
     let driven = input.x != 0 || input.y != 0;
     crate::wind::blow(params, &mut next, driven, ground, dt);
     next.last_buttons = input.buttons;
     if let VehicleParams::Plane(_) = params {
         crash_on_walls(params, state, &mut next, ground);
-    } else {
+    } else if params.kind() != VehicleKind::Train {
+        // Un train reste sur sa voie, tracée hors des murs.
         stop_at_walls(params, state, &mut next, ground);
         hit_walls(params, &mut next, ground);
     }
@@ -83,12 +103,13 @@ pub fn step(
 /// Voiture réaliste, mêlée au modèle « arcade » selon `RealCarParams::arcade`.
 fn step_real(
     p: &RealCarParams,
+    tow: Option<(&[Trailer], Vec3)>,
     state: &VehicleState,
     input: MoveInput,
     ground: &dyn Ground,
     dt: f32,
 ) -> VehicleState {
-    let mut real = crate::real::sim::step(p, state, input, ground, dt);
+    let mut real = crate::real::sim::step_towing(p, tow, state, input, ground, dt);
     let mix = p.arcade.clamp(0.0, 1.0);
     if mix > 0.0 {
         let wheeled = Wheeled::car(&p.as_arcade(p.top_speed()));

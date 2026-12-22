@@ -21,7 +21,7 @@ pub(crate) const FUNCTIONS: Functions = &[
             "create",
             &[(
                 "args",
-                "{text: string?, example: string?, family: string?, parts: any?, assist: number?, wear: number?, position: {number}?, yaw: number?, name: string?}",
+                "{text: string?, example: string?, family: string?, parts: any?, trailers: any?, assist: number?, wear: number?, position: {number}?, yaw: number?, name: string?}",
             )],
             "EntityId",
             "Crée un véhicule d'une phrase, d'un exemple ou de pièces, et le pose dans la scène.",
@@ -76,6 +76,46 @@ pub(crate) const FUNCTIONS: Functions = &[
             "local auto = vehicle.create({ example = \"berline\", position = { 20, 0, 0 } })\nvehicle.set_part(auto, \"coffre\", { kind = \"load\", size = { 1, 0.4, 0.6 }, mass = 60 })\nvehicle.remove_part(auto, \"coffre\")",
         ),
         remove_part,
+    ),
+    (
+        api(
+            "vehicle",
+            "set_trailers",
+            &[("vehicle", "EntityId"), ("trailers", "any")],
+            "number",
+            "Attelle des remorques ou des wagons (noms, ou tables example, count, parts), et renvoie leur nombre. Une table vide dételle.",
+            "local auto = vehicle.create({ example = \"tout-terrain\", position = { 20, 0, 0 } })\nlog.info(vehicle.set_trailers(auto, { \"caravane\" }), \"remorque attelée\")\nvehicle.set_trailers(auto, {})",
+        ),
+        set_trailers,
+    ),
+    (
+        api(
+            "vehicle",
+            "set_arm",
+            &[
+                ("vehicle", "EntityId"),
+                ("angles", "any"),
+                ("payload", "number?"),
+            ],
+            "{tip: {number}, payload: number, lift_limit: number}",
+            "Place tourelle et bras hydraulique (degrés par nom de pièce) et charge le bout du bras (kg). Renvoie le bout du bras et la charge que les vérins lèvent encore.",
+            "local pelle = vehicle.create({ example = \"pelleteuse\", position = { 20, 0, 0 } })\nlocal bras = vehicle.set_arm(pelle, { [\"flèche\"] = 10, tourelle = 45 }, 800)\nlog.info(\"charge maximale\", bras.lift_limit)",
+        ),
+        set_arm,
+    ),
+    (
+        api(
+            "vehicle",
+            "rails",
+            &[(
+                "args",
+                "{points: {{number}}, closed: boolean?, gauge: number?, name: string?}",
+            )],
+            "EntityId",
+            "Trace une voie ferrée : points {x, z} posés sur le terrain, ou {x, y, z}.",
+            "vehicle.rails({ points = { { 0, 0 }, { 0, -200 }, { 60, -400 } } })\nvehicle.create({ example = \"train\", position = { 0, 0, -180 } })",
+        ),
+        rails,
     ),
     (
         api(
@@ -255,4 +295,49 @@ fn repair(world: &mut World, registry: &ComponentRegistry, a: &Args<'_>) -> Resu
     let (command, repaired) = edit::repair_command(world, a.id("vehicle")?, part)?;
     run(world, registry, command)?;
     json(repaired)
+}
+
+fn set_trailers(
+    world: &mut World,
+    registry: &ComponentRegistry,
+    a: &Args<'_>,
+) -> Result<Value, String> {
+    let list = match a.value("trailers") {
+        Some(v @ Value::Array(_)) => v.clone(),
+        // En Luau, une table vide est aussi un objet vide.
+        Some(Value::Object(o)) if o.is_empty() => json!([]),
+        _ => return Err("« trailers » : table attendue, ex. { \"caravane\" }".into()),
+    };
+    let (command, built) = edit::trailers_command(world, a.id("vehicle")?, &list)?;
+    run(world, registry, command)?;
+    json(
+        built
+            .design
+            .trailers
+            .iter()
+            .map(|t| u32::from(t.count))
+            .sum::<u32>(),
+    )
+}
+
+fn set_arm(world: &mut World, registry: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
+    let empty = Map::new();
+    let angles = a
+        .value("angles")
+        .and_then(Value::as_object)
+        .unwrap_or(&empty);
+    #[allow(clippy::cast_possible_truncation)]
+    let payload = a.value("payload").and_then(Value::as_f64).map(|v| v as f32);
+    let (command, report) = edit::arm_command(world, a.id("vehicle")?, angles, payload)?;
+    run(world, registry, command)?;
+    json(report)
+}
+
+fn rails(world: &mut World, registry: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
+    let wish: edit::RailWish =
+        serde_json::from_value(a.value("args").cloned().unwrap_or(json!({})))
+            .map_err(|e| e.to_string())?;
+    let (command, id, _) = edit::rails_command(world, None, &wish)?;
+    run(world, registry, command)?;
+    json(id)
 }

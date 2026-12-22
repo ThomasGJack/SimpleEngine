@@ -7,7 +7,7 @@ use glam::Vec3;
 use se_command::EntityId;
 use se_core::{Engine, FixedStep, SimLod};
 use se_ecs::{ComponentRegistry, EcsError, Environment, Transform3d, Weather};
-use se_net::{Bot, MoveInput, Player, Replicated};
+use se_net::{Bot, Everywhere, MoveInput, Player, Replicated};
 use se_physics::{Physics3d, Physics3dConfig, install_physics3d};
 
 use crate::bots::ai_input;
@@ -16,6 +16,8 @@ use crate::components::{
     ScriptedMotion, Seated, Seats, Vehicle, VehicleAi, VehicleControls, register_vehicle_components,
 };
 use crate::ground::GroundResource;
+use crate::land::rail::RailTrack;
+use crate::land::{Rigging, refresh, refresh_rails};
 use crate::params::VehicleParams;
 use crate::physics::step;
 use crate::seats::{ensure_id, seat_transform};
@@ -70,6 +72,11 @@ pub fn apply_step(world: &mut World, entity: Entity, input: MoveInput, dt: f32) 
     ) {
         // Dans l'état, donc envoyée au conducteur : il prédit avec la même route mouillée.
         (state.car.wet, state.car.snow) = road_weather(world);
+        if let VehicleParams::Built(b) = &vehicle.params
+            && b.land.bike.is_some()
+        {
+            state.land.road = [state.car.wet, state.car.snow];
+        }
     }
     let ground = WorldGround::new(world, Some(entity));
     let next = step(&vehicle.params, &state, input, &ground, dt);
@@ -83,6 +90,7 @@ pub fn apply_step(world: &mut World, entity: Entity, input: MoveInput, dt: f32) 
 /// puis les passagers sont posés à leur place. Les places d'occupants disparus sont libérées.
 pub fn vehicle_step_system(world: &mut World) {
     let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
+    refresh_rails(world);
     ensure_vehicle_bodies(world);
     // Véhicules sans identifiant (bots créés par le serveur) : on leur en donne un.
     let missing: Vec<Entity> = world
@@ -162,6 +170,7 @@ pub fn vehicle_step_system(world: &mut World) {
     }
     vehicle_collisions(world, dt);
     place_passengers(world);
+    refresh(world);
 }
 
 /// Pose chaque passager (`Seated`) à sa place dans son véhicule ; un passager dont le
@@ -208,6 +217,38 @@ pub fn replicate_vehicles(world: &mut World) {
     for entity in new {
         world.entity_mut(entity).insert(Replicated);
     }
+    // Une voie sert à la prédiction du conducteur : il la lui faut tout entière.
+    let rails: Vec<Entity> = world
+        .query_filtered::<Entity, (With<RailTrack>, Without<Everywhere>)>()
+        .iter(world)
+        .collect();
+    for entity in rails {
+        world.entity_mut(entity).insert((Replicated, Everywhere));
+    }
+    replicate_rigging(world);
+}
+
+/// Pose des remorques, du bras et des motos cabrées, pour ceux qui ne conduisent pas.
+fn replicate_rigging(world: &mut World) {
+    let changed: Vec<(Entity, Rigging)> = world
+        .query::<(Entity, &Vehicle, &VehicleState, Option<&Rigging>)>()
+        .iter(world)
+        .filter_map(|(e, v, s, old)| {
+            let VehicleParams::Built(b) = &v.params else {
+                return None;
+            };
+            let land = &b.land;
+            if land.units.is_empty() && land.bike.is_none() {
+                return None;
+            }
+            let links = land.arm.as_ref().map_or(0, |a| a.links.len());
+            let now = Rigging::of(&s.land, land.trailers.len(), links, (s.pitch, s.roll));
+            (old.map_or(!now.is_rest(), |old| *old != now)).then_some((e, now))
+        })
+        .collect();
+    for (entity, rigging) in changed {
+        world.entity_mut(entity).insert(rigging);
+    }
 }
 
 /// Installe les véhicules dans un moteur local (client, éditeur, tests) : composants, sol
@@ -253,7 +294,7 @@ pub fn install_server(engine: &mut Engine) -> Result<(), EcsError> {
 }
 
 /// Composants de véhicule répliqués vers les clients (le conducteur relit les paramètres).
-pub const REPLICATED_COMPONENTS: &[&str] = &["Vehicle"];
+pub const REPLICATED_COMPONENTS: &[&str] = &["Vehicle", "VehicleRigging", "RailTrack"];
 
 /// Ajoute les composants de véhicule à la réplication.
 ///

@@ -28,8 +28,33 @@ const WORDS: &[(&str, &str)] = &[
     ("vedette", "bateau"),
     ("hors-bord", "bateau"),
     ("boat", "bateau"),
+    ("semi-remorque", "camion-remorque"),
+    ("camion remorque", "camion-remorque"),
+    ("camion avec remorque", "camion-remorque"),
+    ("train de marchandises", "train-marchandises"),
+    ("train", "train"),
+    ("locomotive", "train"),
+    ("tgv", "train"),
+    ("pelleteuse", "pelleteuse"),
+    ("pelle", "pelleteuse"),
+    ("excavator", "pelleteuse"),
+    ("bulldozer", "bulldozer"),
+    ("bouteur", "bulldozer"),
+    ("chargeuse", "chargeuse"),
+    ("chargeur", "chargeuse"),
+    ("caravane", "voiture-caravane"),
+    ("quad", "quad"),
+    ("moto sport", "moto-sport"),
+    ("moto de course", "moto-sport"),
+    ("moto-cross", "moto-cross"),
+    ("motocross", "moto-cross"),
+    ("moto cross", "moto-cross"),
+    ("scooter", "scooter"),
     ("moto", "moto"),
-    ("scooter", "moto"),
+    ("vtt", "vtt"),
+    ("velo", "velo"),
+    ("bicyclette", "velo"),
+    ("bicycle", "velo"),
     ("camionnette", "camionnette"),
     ("fourgon", "camionnette"),
     ("utilitaire", "camionnette"),
@@ -146,7 +171,7 @@ pub fn describe(text: &str) -> Result<Described, String> {
         .iter()
         .filter_map(|(word, base)| {
             // Un mot court se cherche entier : « car » n'est pas dans « carburant ».
-            let found = if word.len() <= 4 && !word.contains(' ') {
+            let found = if word.len() <= 5 && !word.contains(' ') {
                 words.iter().any(|w| w == word || *w == format!("{word}s"))
             } else {
                 text.contains(word)
