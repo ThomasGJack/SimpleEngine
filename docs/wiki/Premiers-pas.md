@@ -1,44 +1,65 @@
 # Premiers pas
 
-Le tutoriel intégré à l'éditeur te fait jouer, créer un objet, écrire un script et compiler un petit jeu. Il ne demande aucune connaissance. Compte environ 15 minutes.
+Le tutoriel intégré à l'éditeur te fait jouer, créer un objet, écrire un script et fabriquer un petit jeu à partager. Il ne demande aucune connaissance et dure environ 15 minutes.
+
+> [!NOTE]
+> Il te faut l'éditeur de la branche `main` : la version 0.1.0 n'a pas ce tutoriel. Voir [Installer SimpleEngine](Installer-SimpleEngine).
 
 ## 1. Commencer le tutoriel
 
-1. Lance **SimpleEngine** depuis le menu Démarrer. L'écran d'accueil s'affiche.
-2. Clique sur **Commencer le tutoriel**.
+Lance l'éditeur. L'écran d'accueil propose des modèles de jeu à gauche. À droite, sous « Première fois ? », clique sur **Commencer le tutoriel**.
 
-Un panneau s'ouvre à droite. Il décrit une seule action à la fois, un cadre orange entoure le bouton à utiliser, et l'étape suivante apparaît quand l'action est faite.
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/editeur-accueil.jpg" alt="L'écran d'accueil : quatre modèles de jeu à gauche, le tutoriel et les exemples à droite" width="760"></p>
+
+L'éditeur crée un projet nommé « Mon premier jeu » dans `Documents/SimpleEngine`. C'est un jeu de plateforme déjà jouable. Un panneau s'ouvre à droite et décrit une seule action à la fois. Un cadre orange entoure le bouton à utiliser quand il y en a un, et l'étape suivante apparaît dès que l'action est faite.
 
 | Étape | Ce que tu fais |
 |---|---|
-| 1 et 2 | Tu joues au jeu, puis tu reviens à l'édition |
-| 3 à 5 | Tu crées un objet, tu le places et tu choisis sa couleur |
-| 6 à 8 | Tu lui ajoutes un script, tu changes un nombre et tu regardes l'effet |
-| 9 et 10 | Tu enregistres et tu compiles le jeu |
+| 1. Joue à ton jeu | Clique sur **Play**, place la souris sur la vue et joue au moins 8 secondes. Flèches pour marcher, Espace pour sauter |
+| 2. Reviens à l'édition | Clique sur **Stop**. La scène revient comme avant **Play** |
+| 3. Crée ton premier objet | Clique sur **+ Entité**, à gauche. Un carré blanc apparaît |
+| 4. Place l'objet | Fais glisser le carré dans le niveau |
+| 5. Choisis sa couleur | À droite, dans « Sprite », clique sur le carré de couleur |
+| 6. Ajoute ton premier script | En bas de l'inspecteur, clique sur **Ajouter un script** |
+| 7. Modifie le script | Dans l'onglet **Code**, trouve `local DISTANCE`, remplace 1 par 3, puis clique sur **Enregistrer le script** |
+| 8. Regarde le résultat | **Play** : ton carré va et vient. Puis **Stop** |
+| 9. Enregistre | Menu **Fichier**, **Enregistrer**, ou Ctrl+S |
+| 10. Compile ton jeu | Clique sur **Build** et attends la fin |
 
-À la fin, **Ouvrir le dossier du jeu** montre un jeu complet, que tu peux copier sur un autre ordinateur.
+À la dernière étape, le premier **Build** est long si tu as compilé l'éditeur toi-même, car il prépare aussi le programme qui fait tourner les jeux.
 
-**Passer cette étape** avance sans faire l'action. **Quitter le tutoriel** garde ton avancement : pour reprendre, menu **Aide → Reprendre le tutoriel**.
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/tutoriel-jeu-compile.jpg" alt="Le jeu du tutoriel, avec ses plateformes, ses pièces et un carré turquoise ajouté par le joueur" width="760"></p>
+<p align="center"><em>Le jeu obtenu à la fin. Le carré turquoise est l'objet créé pendant le tutoriel.</em></p>
 
-## 2. Les zones de l'éditeur
+**Lancer le jeu compilé** ouvre ton jeu. **Ouvrir le dossier du jeu** montre ses fichiers : copie le dossier entier sur un autre ordinateur du même système, il se lance sans SimpleEngine.
+
+**Passer cette étape** avance sans faire l'action. **Quitter le tutoriel** garde ton avancement : pour continuer plus tard, ouvre le menu **Aide** et clique sur **Reprendre le tutoriel**.
+
+## 2. Se repérer dans l'éditeur
+
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/editeur-projet.jpg" alt="L'éditeur ouvert sur un jeu de plateforme" width="760"></p>
 
 | Zone | Rôle |
 |---|---|
-| **Hiérarchie** (gauche) | La liste des objets de la scène, appelés entités |
-| **Viewport** (centre) | La scène, et le jeu quand il tourne |
-| **Inspecteur** (droite) | Les réglages de l'objet sélectionné |
-| **Console** (bas) | Les messages et les erreurs, avec le fichier et la ligne |
-| **Assets** (bas) | Les fichiers du projet : scènes, images, sons, scripts |
+| **Hiérarchie**, à gauche | La liste des objets de la scène, appelés entités |
+| **Viewport**, au centre | La scène, et le jeu quand il tourne |
+| **Inspecteur**, à droite | Les réglages de l'objet sélectionné |
+| **Console**, en bas | Les messages et les erreurs, avec le fichier et la ligne |
+| **Assets**, en bas | Les fichiers du projet : scènes, images, sons, scripts |
 
-Trois raccourcis suffisent pour commencer : **Ctrl+Z** annule, **Ctrl+S** enregistre, **F5** lance le jeu.
+Trois raccourcis suffisent pour commencer : **Ctrl+Z** annule, **Ctrl+S** enregistre, **F5** lance le jeu. **F1** affiche tous les autres.
 
-## 3. Continuer
+## 3. Créer ton propre projet
 
-Choisis un modèle et suis son tutoriel :
+Dans le menu **Fichier**, clique sur **Nouveau projet ou ouvrir…** pour revenir à l'écran d'accueil. Choisis un modèle, donne un nom, puis clique sur **Créer le projet**.
 
-- [Jeu de plateforme 2D](Tutoriel-jeu-de-plateforme-2D), le plus simple ;
-- [Aventure 3D](Tutoriel-aventure-3D) ;
-- [Jeu de voiture](Tutoriel-jeu-de-voiture), à créer en une phrase ;
-- [Arène multijoueur](Tutoriel-arene-multijoueur), à plusieurs.
+| Modèle | Pour apprendre |
+|---|---|
+| [Jeu de plateforme 2D](Tutoriel-jeu-de-plateforme-2D) | Les bases, avec les scripts les plus courts |
+| [Aventure 3D](Tutoriel-aventure-3D) | Un personnage animé, une caméra, des objets à pousser |
+| [Arène multijoueur](Tutoriel-arene-multijoueur) | Un serveur et plusieurs joueurs |
+| [Jeu de voiture](Tutoriel-jeu-de-voiture) | Une course complète, à modifier avec une IA |
 
-Pour partir d'une page blanche : [Créer son jeu de zéro](Creer-son-jeu-de-zero). En cas de problème : [Ça ne marche pas](Ca-ne-marche-pas).
+L'écran d'accueil propose aussi des exemples. L'éditeur en ouvre une copie : tu peux tout y changer.
+
+**Suite** : [Créer son jeu de zéro](Creer-son-jeu-de-zero), [Ton premier jeu avec l'IA](Premier-jeu-avec-l-IA), ou [Ça ne marche pas](Ca-ne-marche-pas) si tu es bloqué.

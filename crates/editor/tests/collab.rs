@@ -394,3 +394,146 @@ fn random_edits_of_three_editors_end_the_same() {
         }
     }
 }
+
+/// Outils qui changent de scène ou de projet : la session s'arrête avec eux.
+const LEAVES: &[&str] = &[
+    "collab_leave",
+    "create_project",
+    "create_scene",
+    "load_scene",
+    "new_scene",
+    "open_example",
+    "open_project",
+    "tutorial_start",
+];
+
+/// Une hôte et une invitée qui partagent une petite scène.
+fn pair(part: usize) -> [Host; 2] {
+    const NAMES: [[&str; 2]; 4] = [
+        ["outils_hote1", "outils_ia1"],
+        ["outils_hote2", "outils_ia2"],
+        ["outils_hote3", "outils_ia3"],
+        ["outils_hote4", "outils_ia4"],
+    ];
+    let host = Host::named(NAMES[part][0]);
+    let (address, token) = host.run(|s| {
+        for k in 1..=4 {
+            let place = json!({ "translation": [f64::from(k), 1.0, 0.0] });
+            let mut parts = json!({ "Name": "essai", "Transform3d": place,
+                "Model3d": { "model": "@cube" } });
+            if k == 4 {
+                parts["Parent"] = json!({ "id": 1 });
+            }
+            tool(s, "create_entity", json!({ "components": parts }));
+        }
+        s.collab_host(0, false, "hôte").unwrap();
+        let status = s.collab_status();
+        let text = |k: &str| status[k].as_str().unwrap().to_owned();
+        (text("address"), text("token"))
+    });
+    let guest = Host::named(NAMES[part][1]);
+    guest
+        .run(move |s| s.collab_join(&address, &token, "ia", se_collab::PeerKind::Ai))
+        .unwrap();
+    [host, guest]
+}
+
+/// Écarts entre les deux scènes une fois le calme revenu.
+fn difference(pair: &[Host; 2]) -> Vec<String> {
+    let start = Instant::now();
+    let mut calm = 0;
+    loop {
+        let shots = [pair[0].run(hasard::shot), pair[1].run(hasard::shot)];
+        let mut found = Vec::new();
+        hasard::gaps_beyond(&shots[0], &shots[1], 1e-4, "", &mut found);
+        calm = if found.is_empty() { calm + 1 } else { 0 };
+        if calm == 3 || start.elapsed() > Duration::from_secs(2) {
+            return found;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Chaque outil de l'IA, appelé dans une scène partagée puis annulé, laisse la même scène à
+/// tout le monde. `SE_OUTIL=<nom>` limite à un outil.
+fn reach(part: usize) {
+    let only = std::env::var("SE_OUTIL").ok();
+    let mut editors = pair(part);
+    let tools = editors[0].run(|s| se_mcp::all_tools(&s.engine.world));
+    let mut problems = Vec::new();
+    for tool in tools.into_iter().skip(part).step_by(4) {
+        let name = tool.name;
+        if hasard::SKIPPED.contains(&name)
+            || LEAVES.contains(&name)
+            || tool.permission == se_mcp::Permission::Read
+            || only.as_ref().is_some_and(|o| o != name)
+        {
+            continue;
+        }
+        let start = Instant::now();
+        for seed in hasard::seeds(6) {
+            if only.is_none() && start.elapsed().as_secs_f32() > 0.5 {
+                break;
+            }
+            // L'hôte et l'invitée essaient chacune leur tour.
+            let who = usize::try_from(seed % 2).unwrap();
+            let schema = tool.schema.clone();
+            let (changed, steps, args) = editors[who].run(move |s| {
+                let mut rng = hasard::Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+                let ids: Vec<u64> = se_command::existing_ids(&mut s.engine.world)
+                    .iter()
+                    .map(|id| id.0)
+                    .collect();
+                let args = hasard::arguments(&schema, &ids, &mut rng);
+                let (before, steps) = (hasard::shot(s), s.history.undo_len());
+                let _ = s.run_tool(name, args.clone());
+                s.stop();
+                let steps = s.history.undo_len().saturating_sub(steps);
+                (hasard::shot(s) != before, steps, args)
+            });
+            if !changed {
+                continue;
+            }
+            let mut gaps = difference(&editors);
+            let mut when = "après l'appel";
+            if gaps.is_empty() {
+                editors[who].run(move |s| (0..steps).for_each(|_| s.undo()));
+                gaps = difference(&editors);
+                when = "après l'annulation";
+            }
+            if !gaps.is_empty() {
+                let gaps = gaps.join("\n    ").chars().take(600).collect::<String>();
+                let args = args.to_string().chars().take(300).collect::<String>();
+                problems.push(format!("{name} {when}, graine {seed}, {args}\n    {gaps}"));
+                editors = pair(part);
+                break;
+            }
+        }
+    }
+    assert!(
+        problems.is_empty(),
+        "{} outil(s)\n{}",
+        problems.len(),
+        problems.join("\n")
+    );
+}
+
+#[test]
+fn every_tool_reaches_the_other_editor_1() {
+    reach(0);
+}
+
+#[test]
+fn every_tool_reaches_the_other_editor_2() {
+    reach(1);
+}
+
+#[test]
+fn every_tool_reaches_the_other_editor_3() {
+    reach(2);
+}
+
+#[test]
+fn every_tool_reaches_the_other_editor_4() {
+    reach(3);
+}

@@ -25,6 +25,8 @@ L'éditeur cherche ces logiciels sur ton ordinateur et dit lesquels sont install
 
 L'assistant montre le texte exact qu'il va ajouter aux réglages du logiciel, et dans quel fichier. Rien n'est écrit avant que tu coches **J'accepte ce changement** et que tu cliques sur **Brancher**. Le reste du fichier ne change pas, et une copie de l'ancien est gardée à côté, avec `avant-simpleengine` dans son nom.
 
+<p align="center"><img src="https://raw.githubusercontent.com/ThomasGJack/SimpleEngine/main/docs/wiki/images/brancher-une-ia.jpg" alt="Fenêtre Brancher une IA : la commande montrée, la case pour accepter et le bouton Brancher" width="720"></p>
+
 Tu préfères le faire à la main ? Clique sur **Copier et autoriser**, puis colle le texte dans ce fichier :
 
 | Logiciel | Où coller |
