@@ -6,12 +6,15 @@
 //! nuage se trouvait. Les nuages devant le décor sont calculés pour un pixel sur quatre, puis
 //! ramenés à l'écran en suivant la profondeur.
 //!
+//! Le ciel reflété par l'eau suit le même chemin : une seconde couche, vue par l'image de la
+//! caméra dans l'eau.
+//!
 //! Une image isolée (capture) n'a pas de précédente : elle garde le calcul complet.
 
 use glam::{DVec2, DVec3, Mat4, Vec2, Vec3};
 
 use crate::three::clouds::{CloudScene, living_source};
-use crate::three::nature::{NatureTargets, Sky};
+use crate::three::nature::{NatureTargets, Sky, exact_inverse};
 use crate::three::pipelines;
 use crate::three::post::SkyVault;
 use crate::{Camera3d, GpuContext};
@@ -26,6 +29,9 @@ const REACH: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 const FRESH: f32 = 0.35;
 /// Chemin de la caméra (m) en une image au-delà duquel c'est un autre point de vue.
 const JUMP: f64 = 150.0;
+/// Champ de la couche des reflets, par rapport à celui de la caméra : les vagues penchent les
+/// reflets au-delà de ce que montrerait un miroir. Plus loin encore, l'eau calcule le ciel.
+const MIRROR_FIELD: f32 = 1.4;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -35,6 +41,9 @@ struct VaultUniform {
     travel: [f32; 4],
     sizes: [f32; 4],
     block: [f32; 4],
+    view_proj: [[f32; 4]; 4],
+    inv_view_proj: [[f32; 4]; 4],
+    eye: [f32; 4],
 }
 
 /// Ce que l'image montre du ciel, vu par la Voûte.
@@ -50,6 +59,17 @@ pub(crate) struct VaultInput<'a> {
     pub settings: SkyVault,
     /// Point de vue : écran partagé ou œil d'un casque.
     pub view: usize,
+    /// De l'eau est à l'écran : le ciel qu'elle reflète est préparé aussi.
+    pub mirror: bool,
+}
+
+/// Ce que les liquides lisent de la Voûte : uniforme de la couche des reflets, table de l'air,
+/// couche, et comment les lire.
+pub(crate) struct SkyMirror<'a> {
+    pub uniform: &'a wgpu::Buffer,
+    pub air: &'a [wgpu::TextureView; 2],
+    pub layer: &'a wgpu::TextureView,
+    pub sampler: &'a wgpu::Sampler,
 }
 
 /// Groupes communs du ciel et des nuages.
@@ -57,6 +77,21 @@ pub(crate) struct VaultInput<'a> {
 pub(crate) struct SkyGroups<'a> {
     pub nature: &'a wgpu::BindGroup,
     pub clouds: &'a wgpu::BindGroup,
+}
+
+impl SkyGroups<'_> {
+    fn draw(
+        self,
+        mut pass: wgpu::RenderPass<'_>,
+        pipeline: &wgpu::RenderPipeline,
+        own: &wgpu::BindGroup,
+    ) {
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, self.nature, &[]);
+        pass.set_bind_group(1, self.clouds, &[]);
+        pass.set_bind_group(2, own, &[]);
+        pass.draw(0..3, 0..1);
+    }
 }
 
 /// Ce qui permet de retrouver un nuage de l'image précédente.
@@ -75,13 +110,27 @@ struct Before {
 }
 
 impl Before {
-    fn new(input: &VaultInput<'_>) -> Self {
+    fn new(input: &VaultInput<'_>, mirror: bool) -> Self {
         let camera = input.camera;
         let aspect = input.size.0 as f32 / input.size.1.max(1) as f32;
+        let mut view_proj = camera.view_projection(aspect);
+        let mut eye = camera.position;
+        if mirror {
+            // Œil des reflets : celui de `environment` dans `liquid.wgsl`.
+            if input.clouds.is_some() {
+                eye.y = 0.0;
+            }
+            let wider = Vec3::new(1.0 / MIRROR_FIELD, 1.0 / MIRROR_FIELD, 1.0);
+            view_proj = Mat4::from_scale(wider)
+                * view_proj
+                * Mat4::from_translation(camera.position)
+                * Mat4::from_scale(Vec3::new(1.0, -1.0, 1.0))
+                * Mat4::from_translation(-eye);
+        }
         Self {
-            view_proj: camera.view_projection(aspect),
-            eye: camera.position,
-            world_eye: input.origin + camera.position.as_dvec3(),
+            view_proj,
+            eye,
+            world_eye: input.origin + eye.as_dvec3(),
             forward: (camera.target - camera.position).normalize_or(Vec3::NEG_Z),
             fov: camera.fov_y,
             to_sun: input.sky.to_sun(),
@@ -120,8 +169,9 @@ impl Before {
     }
 }
 
-/// Images d'un point de vue.
+/// Images d'un point de vue, ou de son reflet.
 struct View {
+    uniform: wgpu::Buffer,
     layer_size: (u32, u32),
     ray_size: (u32, u32),
     /// Côté d'un bloc de la couche dont un seul pixel est refait par image.
@@ -165,6 +215,7 @@ struct OverPipelines {
 pub(crate) struct Vault {
     layout: wgpu::BindGroupLayout,
     pipeline_layout: wgpu::PipelineLayout,
+    /// Uniforme nul : table de l'air, et liquides sans couche de reflets.
     uniform: wgpu::Buffer,
     sampler: wgpu::Sampler,
     dummy: wgpu::TextureView,
@@ -176,6 +227,8 @@ pub(crate) struct Vault {
     pipelines: [Option<Pipelines>; 2],
     over: Option<OverPipelines>,
     views: Vec<Option<View>>,
+    /// Ciel reflété, par point de vue ; `None` sans eau à l'écran.
+    mirrors: Vec<Option<View>>,
     half: Option<Half>,
     /// Point de vue et sorte de ciel de l'image en cours.
     active: Option<(usize, bool)>,
@@ -226,6 +279,7 @@ fn source(living: bool, more: &str) -> String {
     [
         include_str!("../nature/common.wgsl"),
         &living_source(1),
+        include_str!("air.wgsl"),
         &vault,
         more,
     ]
@@ -312,6 +366,15 @@ fn turn(count: u32, block: u32) -> (u32, u32) {
     (x, y)
 }
 
+fn uniform_buffer(device: &wgpu::Device) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("se_render.vault_uniform"),
+        size: std::mem::size_of::<VaultUniform>() as u64,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
 impl Vault {
     pub(crate) fn new(
         gpu: &GpuContext,
@@ -345,12 +408,7 @@ impl Vault {
             bind_group_layouts: &[Some(nature), Some(clouds), Some(&layout)],
             immediate_size: 0,
         });
-        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("se_render.vault_uniform"),
-            size: std::mem::size_of::<VaultUniform>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let uniform = uniform_buffer(device);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("se_render.vault"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -372,6 +430,7 @@ impl Vault {
             pipelines: [None, None],
             over: None,
             views: Vec::new(),
+            mirrors: Vec::new(),
             half: None,
             active: None,
         }
@@ -461,12 +520,14 @@ impl Vault {
     pub(crate) fn rest(&mut self) {
         self.active = None;
         self.views.clear();
+        self.mirrors.clear();
         self.half = None;
     }
 
     /// Garde les images de `count` points de vue au plus.
     pub(crate) fn keep_views(&mut self, count: usize) {
         self.views.truncate(count);
+        self.mirrors.truncate(count);
     }
 
     /// `true` si l'image en cours montre la Voûte.
@@ -474,20 +535,29 @@ impl Vault {
         self.active.is_some()
     }
 
-    fn view(&mut self, device: &wgpu::Device, input: &VaultInput<'_>) {
+    /// Crée au besoin les images du point de vue `input.view`, ou de son reflet.
+    fn view(&mut self, device: &wgpu::Device, input: &VaultInput<'_>, mirror: bool) {
         let divisor = input.settings.resolution.clamp(1, 4);
         let part = |n: u32, by: u32| n.max(1).div_ceil(by);
-        let layer_size = (part(input.size.0, divisor), part(input.size.1, divisor));
+        // Un champ plus large demande plus de pixels pour la même finesse.
+        let field = if mirror { MIRROR_FIELD } else { 1.0 };
+        let wide = |n: u32| part((n as f32 * field) as u32, divisor);
+        let layer_size = (wide(input.size.0), wide(input.size.1));
         let block = match input.settings.refresh {
             0 | 1 => 1,
             2..=4 => 2,
             _ => 4,
         };
         let living = input.clouds.is_some();
-        if self.views.len() <= input.view {
-            self.views.resize_with(input.view + 1, || None);
+        let views = if mirror {
+            &mut self.mirrors
+        } else {
+            &mut self.views
+        };
+        if views.len() <= input.view {
+            views.resize_with(input.view + 1, || None);
         }
-        let slot = &mut self.views[input.view];
+        let slot = &mut views[input.view];
         if slot
             .as_ref()
             .is_some_and(|v| (v.layer_size, v.block, v.living) == (layer_size, block, living))
@@ -500,7 +570,8 @@ impl Vault {
             target(device, "se_render.vault_rays", ray_size, COLOR),
             target(device, "se_render.vault_far", ray_size, FAR),
         ];
-        let own = (&self.uniform, &self.sampler);
+        let uniform = uniform_buffer(device);
+        let own = (&uniform, &self.sampler);
         let [r, m] = &self.air;
         let groups = [0, 1].map(|k: usize| {
             let (new, old) = (&layers[k], &layers[1 - k]);
@@ -512,6 +583,7 @@ impl Vault {
             .map(|textures| bind(device, &self.layout, own, textures))
         });
         *slot = Some(View {
+            uniform,
             layer_size,
             ray_size,
             block,
@@ -535,16 +607,47 @@ impl Vault {
         input: &VaultInput<'_>,
     ) {
         let living = input.clouds.is_some();
-        self.view(&gpu.device, input);
         self.active = Some((input.view, living));
+        let key = Some((input.sky.to_sun(), living));
+        if self.air_key != key
+            && let Some(pipelines) = &self.pipelines[usize::from(living)]
+        {
+            self.air_key = key;
+            let [r, m] = &self.air;
+            let table = pass(encoder, "se_render.vault_air", [r, m]);
+            shared.draw(table, &pipelines.air, &self.air_group);
+        }
+        self.advance(gpu, encoder, shared, input, false);
+        if input.mirror {
+            self.advance(gpu, encoder, shared, input, true);
+        } else if let Some(mirror) = self.mirrors.get_mut(input.view) {
+            *mirror = None;
+        }
+    }
+
+    /// Met à jour la couche du point de vue, ou celle de son reflet dans l'eau.
+    fn advance(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        shared: SkyGroups<'_>,
+        input: &VaultInput<'_>,
+        mirror: bool,
+    ) {
+        let living = input.clouds.is_some();
+        self.view(&gpu.device, input, mirror);
+        let views = if mirror {
+            &mut self.mirrors
+        } else {
+            &mut self.views
+        };
         let (Some(pipelines), Some(Some(view))) = (
             &self.pipelines[usize::from(living)],
-            self.views.get_mut(input.view),
+            views.get_mut(input.view),
         ) else {
-            self.active = None;
             return;
         };
-        let now = Before::new(input);
+        let now = Before::new(input, mirror);
         // Un éclair dure quelques centièmes de seconde : repris d'une image à l'autre, il
         // laisserait une traînée.
         let flashing = input
@@ -571,34 +674,37 @@ impl Vault {
                 view.ray_size.1 as f32,
             ],
             block: [x as f32, y as f32, view.block as f32, FRESH],
+            view_proj: now.view_proj.to_cols_array_2d(),
+            inv_view_proj: exact_inverse(now.view_proj).to_cols_array_2d(),
+            eye: now.eye.extend(f32::from(u8::from(mirror))).to_array(),
         };
         gpu.queue
-            .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
-        let draw = |mut pass: wgpu::RenderPass<'_>, pipeline, own: &wgpu::BindGroup| {
-            pass.set_pipeline(pipeline);
-            pass.set_bind_group(0, shared.nature, &[]);
-            pass.set_bind_group(1, shared.clouds, &[]);
-            pass.set_bind_group(2, own, &[]);
-            pass.draw(0..3, 0..1);
-        };
-        let key = Some((now.to_sun, living));
-        if self.air_key != key {
-            self.air_key = key;
-            let [r, m] = &self.air;
-            let table = pass(encoder, "se_render.vault_air", [r, m]);
-            draw(table, &pipelines.air, &self.air_group);
-        }
+            .write_buffer(&view.uniform, 0, bytemuck::bytes_of(&uniform));
         let layer = &view.layers[view.current];
         let [ray_group, blend_group, _] = &view.groups[view.current];
         if travel.is_some() {
             let [color, far] = &view.rays;
             let rays = pass(encoder, "se_render.vault_rays", [color, far]);
-            draw(rays, &pipelines.rays, ray_group);
+            shared.draw(rays, &pipelines.rays, ray_group);
             let blend = pass(encoder, "se_render.vault_blend", [layer]);
-            draw(blend, &pipelines.blend, blend_group);
+            shared.draw(blend, &pipelines.blend, blend_group);
         } else {
             let whole = pass(encoder, "se_render.vault_whole", [layer]);
-            draw(whole, &pipelines.whole, ray_group);
+            shared.draw(whole, &pipelines.whole, ray_group);
+        }
+    }
+
+    /// Ciel reflété, pour les liquides de l'image en cours. Sans couche de reflets, l'uniforme
+    /// est nul et les liquides calculent le ciel eux-mêmes.
+    pub(crate) fn mirror(&self) -> SkyMirror<'_> {
+        let view = self
+            .active
+            .and_then(|(view, _)| self.mirrors.get(view)?.as_ref());
+        SkyMirror {
+            uniform: view.map_or(&self.uniform, |v| &v.uniform),
+            air: &self.air,
+            layer: view.map_or(&self.dummy, |v| &v.layers[v.current]),
+            sampler: &self.sampler,
         }
     }
 

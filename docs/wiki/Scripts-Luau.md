@@ -55,7 +55,7 @@ Vérifier quelque chose 20 fois par seconde est rarement utile. Écris plutôt u
 | `on_click(self, button, by)` | on clique dessus (`"left"`, `"right"`, `"middle"`) ; en 3D, il lui faut un `Collider3d` |
 | `on_arrive(self, reached)` | un trajet lancé par `nav.go_to` se termine |
 | `on_hurt(self, damage, by)` | l'objet, qui porte `Health`, est blessé par le coup d'une animation |
-| `on_break(self, by, pieces, position, energy)` | l'objet, qui porte `Breakable`, se brise |
+| `on_break(self, by, pieces, position, energy)` | l'objet, qui porte `Breakable`, se brise ; reçu une seule fois, sauf s'il est réparé. Brisé, il porte `Rubble` |
 | `on_ui_action(self, action, screen)` | le joueur active un bouton de l'interface |
 | `on_player_join(self, player, name)`, `on_player_leave(…)` | un joueur arrive sur le serveur, ou part |
 | `on_fire(self, burning, position)` | l'objet prend feu, ou son feu s'éteint |

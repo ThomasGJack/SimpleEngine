@@ -6,6 +6,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use glam::{DVec3, Mat4, Vec3};
 use se_render::ModelInstance;
+use se_vehicle::occupants::OpenDoors;
 use se_vehicle::sway::Sway;
 use se_vehicle::{Ground, ShownDrive, VehicleParams, VehicleState, WorldGround};
 
@@ -31,6 +32,9 @@ pub(crate) struct Rolling {
     pub(crate) seat: Vec3,
 }
 
+/// Angle d'une portière grande ouverte (rad).
+const DOOR_SWING: f32 = 1.13;
+
 impl Rolling {
     /// Placement du modèle de la roue.
     pub(crate) fn pose(hub: &Mat4, turn: f64, seat: Vec3) -> Mat4 {
@@ -47,6 +51,8 @@ pub(super) struct Motion {
     pub(super) turn: [f64; 4],
     pub(super) steer: f32,
     pub(super) sink: [f32; 4],
+    /// Ouverture des portières (rad).
+    pub(super) doors: [f32; 4],
     sway: Sway,
 }
 
@@ -73,6 +79,15 @@ impl Motion {
         self.last = Some((position, yaw, scene.instant));
         let moved = (position - last).as_vec3();
         let dt = (scene.instant - then) as f32;
+        let open = world.get::<OpenDoors>(entity).map_or([0.0; 4], |d| d.0);
+        for (door, wanted) in self.doors.iter_mut().zip(open) {
+            let follow = if dt == 0.0 {
+                1.0
+            } else {
+                1.0 - (-14.0 * dt.abs()).exp()
+            };
+            *door += (wanted * DOOR_SWING - *door) * follow;
+        }
         // Ce programme simule la voiture, ou la conduit : ses roues sont connues.
         let driven = world
             .get_resource::<ShownDrive>()

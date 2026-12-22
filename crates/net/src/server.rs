@@ -3004,6 +3004,8 @@ impl NetServer {
         let tick = self.tick;
         // Portée au-delà des instantanés, zone d'intérêt ordinaire comprise.
         let far = reach_cells(replicate::SNAPSHOT_RANGE, self.grid.cell_size()) - ENTER_RADIUS;
+        // De grandes cellules (`aoi_cell_size`) font voir n'importe quel objet au-delà.
+        let wide = self.grid.cell_size() * (LEAVE_RADIUS + 1) as f32 > replicate::SNAPSHOT_RANGE;
         // Tout ce qui est écrit après cette ligne portera un tick plus récent.
         let read_at = world.increment_change_tick();
         let world: &World = world;
@@ -3016,7 +3018,8 @@ impl NetServer {
             let resting = tracked.still_ticks >= MOVING_HOLD_TICKS
                 && !tracked.turning
                 && tracked.tilting.is_none_or(|t| t >= MOVING_HOLD_TICKS);
-            let far_away = tracked.reach > far && tick.wrapping_add(*net_id) % FAR_POSE_TICKS == 0;
+            let far_away =
+                (wide || tracked.reach > far) && tick.wrapping_add(*net_id) % FAR_POSE_TICKS == 0;
             let exact = resting || first || far_away;
             // Un décor immobile n'est pas relu : mettre en JSON des milliers d'objets qui n'ont
             // pas changé coûtait plus cher que tout le reste de ce passage.
@@ -3044,6 +3047,7 @@ impl NetServer {
                 || has_pose(&tracked.components)
                 || tracked.tilting.is_some()
                 || tracked.reach > 0
+                || wide
             {
                 for name in ["Transform3d", "Transform"] {
                     // Un frémissement ne renvoie pas la pose.

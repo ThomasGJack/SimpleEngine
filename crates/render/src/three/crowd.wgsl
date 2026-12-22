@@ -37,6 +37,7 @@ fn fs_crowd(in: MeshOut, @builtin(front_facing) front: bool) -> FragmentOut {
     // placé dans une condition qui dépend du pixel.
     let uv_dx = dpdx(in.uv);
     let uv_dy = dpdy(in.uv);
+    let footprint = mat2x3<f32>(dpdx(in.world_pos), dpdy(in.world_pos));
     // Fondu tramé vers l'imposteur : le maillage garde les pixels au-dessus du seuil.
     if in.fade > 0.0 && dither_threshold(in.clip.xy) < in.fade {
         discard;
@@ -73,8 +74,12 @@ fn fs_crowd(in: MeshOut, @builtin(front_facing) front: bool) -> FragmentOut {
     }
     let l = normalize(-scene.light_dir.xyz);
     let sun = brdf_eval(m, n, v, l);
-    let shadow = sun_shadow(in.world_pos, n, max(dot(n, l), 0.0), in.clip.xy)
-        * cloud_shadow(in.world_pos);
+    // Dos au soleil, `sun` est nul : l'ombre n'est pas cherchée.
+    var shadow = vec3<f32>(0.0);
+    if dot(n, l) > 0.0 {
+        shadow = sun_shadow_over(in.world_pos, n, dot(n, l), in.clip.xy, footprint)
+            * cloud_shadow(in.world_pos);
+    }
     let sunlight = (sun.diffuse + sun.specular) * scene.light_color.rgb * shadow;
     direct += sunlight;
     direct += mapped_point_lights(in.world_pos, n, v, m, clustered);
