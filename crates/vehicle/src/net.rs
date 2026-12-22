@@ -306,13 +306,7 @@ impl VehicleClient {
 
     /// À appeler après `NetClient::sync_world` : pose le véhicule local prédit (et son
     /// conducteur à sa place), et donne aux véhicules distants un tangage / roulis visuel.
-    pub fn sync_world(
-        &mut self,
-        client: &NetClient,
-        world: &mut World,
-        ground: &dyn Ground,
-        dt: f32,
-    ) {
+    pub fn sync_world(&mut self, client: &NetClient, world: &mut World, dt: f32) {
         if let (Some(net_id), Some(shown)) = (self.vehicle, self.display_transform(client))
             && let Some(entity) = client.mirror_entity(net_id)
         {
@@ -342,16 +336,10 @@ impl VehicleClient {
                 }
             }
         }
-        self.remote_visuals(client, world, ground, dt);
+        self.remote_visuals(client, world, dt);
     }
 
-    fn remote_visuals(
-        &mut self,
-        client: &NetClient,
-        world: &mut World,
-        ground: &dyn Ground,
-        dt: f32,
-    ) {
+    fn remote_visuals(&mut self, client: &NetClient, world: &mut World, dt: f32) {
         let dt = dt.max(1e-4);
         let mut seen = Vec::new();
         for (net_id, remote) in client.entities() {
@@ -369,7 +357,7 @@ impl VehicleClient {
             let Some(entity) = client.mirror_entity(*net_id) else {
                 continue;
             };
-            let Some(mut t) = world.get_mut::<Transform3d>(entity) else {
+            let Some(mut t) = world.get::<Transform3d>(entity).copied() else {
                 continue;
             };
             seen.push(*net_id);
@@ -411,7 +399,8 @@ impl VehicleClient {
                     let (sin, cos) = yaw.sin_cos();
                     let fwd = Vec3::new(-sin, 0.0, -cos);
                     let right = Vec3::new(cos, 0.0, -sin);
-                    let h = |p: Vec3| ground.height(p.x, p.z);
+                    let ground = crate::WorldGround::new(world, Some(entity));
+                    let h = |p: Vec3| ground.height_from(p.x, p.z, position.y);
                     (
                         (h(position + fwd * 1.3) - h(position - fwd * 1.3)).atan2(2.6),
                         (h(position + right * 0.8) - h(position - right * 0.8)).atan2(1.6),
@@ -422,6 +411,9 @@ impl VehicleClient {
             entry.roll += (roll - entry.roll) * smooth;
             t.rotation.x = entry.pitch.to_degrees();
             t.rotation.z = entry.roll.to_degrees();
+            if let Some(mut shown) = world.get_mut::<Transform3d>(entity) {
+                *shown = t;
+            }
         }
         self.visuals.retain(|id, _| seen.contains(id));
     }
@@ -441,7 +433,7 @@ pub fn set_local_controls(world: &mut World, driver: Entity, controls: VehicleCo
     }
 }
 
-/// Sol partagé du monde, ou le sol plat par défaut.
+/// Sol de repli du monde, ou le sol plat par défaut (voir [`crate::WorldGround`]).
 #[must_use]
 pub fn world_ground(world: &World) -> GroundResource {
     world

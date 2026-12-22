@@ -42,6 +42,7 @@ mod liquid;
 mod maille;
 mod material;
 mod material_text;
+mod player_view;
 mod real_material;
 mod registry;
 mod render_settings;
@@ -55,7 +56,7 @@ pub use components2d::{
     ParallaxLayer, PixelStyle, SpriteNormal, TILE_FLIP_D, TILE_FLIP_H, TILE_FLIP_V, TILE_ID_MASK,
     TileShape, Tilemap, Weather2d, Weather2dKind,
 };
-pub use components3d::{Animator, Camera3d, DirectionalLight, Model3d, Transform3d};
+pub use components3d::{Animator, Camera3d, DirectionalLight, Model3d, MoveLock, Transform3d};
 pub use crowd::{
     CROWD_SETTINGS_FILE, CROWD_SETTINGS_VERSION, CrowdLook, CrowdOutfit, CrowdPriority,
     CrowdPriorityLevel, CrowdSettings, CrowdStats, LOOK_SLOTS,
@@ -81,6 +82,7 @@ pub use material::{
     RayTracing, RenderStyle, Shading, Style, Upscaler,
 };
 pub use material_text::{Parsed, effect_from_text, material_from_text};
+pub use player_view::PlayerView;
 pub use real_material::RealMaterial;
 pub use registry::{ComponentRegistry, DecodedComponent, SerializedComponents};
 pub use render_settings::{
@@ -92,4 +94,4 @@ pub use render_settings::{
     TonemapMode, TransparencyModeOption, TransparencyOverride, VignetteOverride,
 };
 pub use scatter::ScatterField;
-pub use ui_label::UiLabel;
+pub use ui_label::{LabelAnchor, UiLabel};

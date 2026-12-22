@@ -1,0 +1,9 @@
+# Quête de démo (phase 43) : l'IA joue avec les mêmes actions qu'un joueur.
+version = 1
+
+[actions]
+move_left = ["Key:ArrowLeft", "Key:KeyA", "Pad:DPadLeft", "PadAxis:LeftStickX-"]
+move_right = ["Key:ArrowRight", "Key:KeyD", "Pad:DPadRight", "PadAxis:LeftStickX+"]
+move_up = ["Key:ArrowUp", "Key:KeyW", "Pad:DPadUp", "PadAxis:LeftStickY+"]
+move_down = ["Key:ArrowDown", "Key:KeyS", "Pad:DPadDown", "PadAxis:LeftStickY-"]
+interact = ["Key:KeyE", "Key:Space", "Pad:South"]

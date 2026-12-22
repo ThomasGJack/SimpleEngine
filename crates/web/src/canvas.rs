@@ -553,7 +553,8 @@ impl Renderer {
                 label: Some("toile.frame"),
             });
         let size = (self.config.width, self.config.height);
-        let result = if scene.is_3d && matches!(self.three, Some(Ok(_))) {
+        let scene_3d = scene.is_3d && matches!(self.three, Some(Ok(_)));
+        let result = if scene_3d {
             self.draw_3d(scene, dt, &mut encoder, &target, size)
         } else {
             self.draw_2d(scene, &mut encoder, &target, size)
@@ -565,7 +566,13 @@ impl Renderer {
             && self.capture.is_none()
             && capture_wanted())
         .then(|| self.copy_frame(&mut encoder, &frame.texture));
-        self.gpu.queue.submit([encoder.finish()]);
+        match self.three.as_mut() {
+            // Le temps d'envoi compte dans le profil de l'image 3D (phase 105).
+            Some(Ok(three)) if scene_3d => three.submit(&self.gpu, encoder),
+            _ => {
+                self.gpu.queue.submit([encoder.finish()]);
+            }
+        }
         self.gpu.queue.present(frame);
         if let Some(readback) = readback {
             let slot = Rc::new(RefCell::new(Some(readback)));

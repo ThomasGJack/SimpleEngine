@@ -10,6 +10,7 @@
 //!   lissée (client), habillage des véhicules distants interpolés.
 //! - [`bots`] : bots conducteurs pour la charge.
 //! - [`ground`] : trait [`Ground`] (hauteur, normale, eau), à brancher sur le terrain.
+//! - [`solid`] : sol, murs et chocs dans le monde physique commun (phase 114).
 //! - [`models`] : modèles `.glb` simples générés sans dépendance.
 
 pub mod bots;
@@ -23,6 +24,7 @@ pub mod net;
 pub mod params;
 pub mod physics;
 pub mod seats;
+pub mod solid;
 pub mod state;
 pub mod systems;
 
@@ -46,6 +48,7 @@ pub use seats::{
     ENTER_REACH, EnterPlan, ExitPlan, MAX_EXIT_SPEED, ensure_id, enter_vehicle, entity_of,
     exit_vehicle, nearest_free_vehicle, plan_enter, plan_exit, seat_transform, vehicle_of,
 };
+pub use solid::{WorldGround, default_collider, ensure_vehicle_bodies, mass, recoil};
 pub use state::{
     FLAG_CRASHED, FLAG_EXHAUSTED, FLAG_GROUNDED, FLAG_IN_WATER, STATE_BYTES, VehicleState,
 };

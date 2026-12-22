@@ -188,6 +188,26 @@ declare nav: {
     random_point: (center: Vec3, radius: number) -> Vec3?,
 }
 
+-- Vue, ouïe et mémoire des PNJ
+declare senses: {
+    -- Donne la vue et l'ouïe à une entité, ou règle les siennes : portée en mètres (25), angle de vue en degrés (120), composants guettés ({ "Player" }).
+    give: (id: EntityId, range: number?, angle: number?, detects: {string}?) -> (),
+    -- État d'esprit : calme, curieux (a entendu un bruit), en alerte (voit sa cible) ou en pleine recherche.
+    mood: (id: EntityId) -> "calm" | "curious" | "alert" | "searching",
+    -- Ce qui occupe l'entité : dernière position connue, ancienneté en secondes, visible ou non, certitude de 0 à 1. nil si tout est calme.
+    perceived: (id: EntityId) -> { entity: EntityId?, by: "sight" | "hearing", kind: string, position: Vec3, age: number, visible: boolean, certainty: number }?,
+    -- Tous ses souvenirs, le plus important d'abord.
+    all: (id: EntityId) -> {{ entity: EntityId?, by: "sight" | "hearing", kind: string, position: Vec3, age: number, visible: boolean }},
+    -- Un lieu calculé par les sens : dernière position de la cible, prochain endroit à fouiller, poste de départ ou point de ronde. nil s'il n'y en a pas.
+    place: (id: EntityId, name: "@perceived" | "@search" | "@home" | "@patrol") -> Vec3?,
+    -- L'entité peut-elle voir cette autre entité en ce moment : portée, angle et obstacles compris.
+    can_see: (id: EntityId, other: EntityId) -> boolean,
+    -- Fait un bruit que les PNJ peuvent entendre, sans rien jouer. Niveau en décibels à 1 m : pas 50, conversation 60 (défaut), cri 85, coup de feu 140.
+    noise: (position: Vec2 | Vec3, loudness: number?, kind: string?, source: EntityId?) -> (),
+    -- L'entité oublie tout ce qu'elle a perçu et redevient calme.
+    forget: (id: EntityId) -> (),
+}
+
 -- Messages entre le serveur et les joueurs
 declare net: {
     -- S'abonne aux messages reçus par le réseau : la fonction reçoit (self, donnée, joueur) ; joueur vaut nil chez le client.
@@ -214,23 +234,53 @@ declare net: {
 declare input: {
     -- Touche physique enfoncée ("w", "space"…).
     key_down: (key: string) -> boolean,
-    -- Action de input.toml enfoncée.
-    pressed: (action: string) -> boolean,
+    -- Action de input.toml enfoncée (joueur 1 par défaut).
+    pressed: (action: string, player: number?) -> boolean,
     -- Action enfoncée pendant ce tick.
-    just_pressed: (action: string) -> boolean,
+    just_pressed: (action: string, player: number?) -> boolean,
     -- Action relâchée pendant ce tick.
-    just_released: (action: string) -> boolean,
+    just_released: (action: string, player: number?) -> boolean,
     -- Valeur analogique d'une action (0 à 1).
-    value: (action: string) -> number,
+    value: (action: string, player: number?) -> number,
     -- Axe de -1 à 1 à partir de deux actions.
-    axis: (negative: string, positive: string) -> number,
+    axis: (negative: string, positive: string, player: number?) -> number,
+    -- Visée depuis le tick précédent, en degrés (souris ou stick) ; crans pour la molette.
+    motion: (negative: string, positive: string, player: number?) -> number,
     -- Noms des actions connues (input.toml).
     actions: () -> {string},
+    -- Contexte d'entrées du joueur (à pied, en voiture, menu…), ou nil.
+    context: (player: number?) -> string?,
+    -- Change le contexte d'entrées du joueur (`[contexts.menu]` de input.toml) : seules ses actions répondent, avec celles valables partout.
+    set_context: (name: string, player: number?) -> (),
+    -- Nombre de joueurs sur cet écran.
+    players: () -> number,
+    -- Change le nombre de joueurs sur cet écran (1 à 8).
+    set_players: (count: number) -> (),
+    -- Appareil du joueur : "keyboard", "gamepad" ou "none".
+    device: (player: number?) -> string,
+    -- Fait vibrer la manette du joueur (forces de 0 à 1).
+    rumble: (strong: number, weak: number, seconds: number, player: number?) -> (),
+    -- Cache et garde la souris dans la fenêtre ; sans argument, le contexte décide.
+    capture_mouse: (on: boolean?) -> (),
+    -- Touches actuelles d'une action, à afficher dans un menu.
+    bindings: (action: string) -> {string},
+    -- Attend la prochaine touche du joueur pour cette action (Échap annule).
+    rebind: (action: string, player: number?) -> (),
+    -- Action dont on attend la nouvelle touche, ou nil.
+    rebinding: () -> string?,
+    -- Abandonne le choix de touche en cours.
+    cancel_rebind: () -> (),
+    -- Revient aux touches prévues par le jeu.
+    reset_bindings: () -> (),
+    -- Sensibilité de la souris.
+    mouse_sensitivity: () -> number,
+    -- Règle la sensibilité de la souris (0 à 10).
+    set_mouse_sensitivity: (value: number) -> (),
 }
 
 -- Sons et musique
 declare audio: {
-    -- Joue un son sur un bus : "music", "effects" ou "ui".
+    -- Joue un son sur un bus : "music", "effects", "ui", "voice", "ambience", "radio" ou un bus du jeu.
     play: (bus: string, sound: string) -> (),
     -- Lance une musique en boucle.
     music: (sound: string) -> (),
@@ -244,6 +294,12 @@ declare audio: {
     set_volume: (bus: string, volume: number) -> (),
     -- Volume actuel d'un bus.
     volume: (bus: string) -> number,
+    -- Noms des bus du jeu.
+    buses: () -> {string},
+    -- Passe à un mixage ("game", "menu", "pause", "cinematic"…) ; nil revient à celui par défaut.
+    set_mix: (mix: string?, fade: number?) -> (),
+    -- Mixage demandé, ou nil.
+    mix: () -> string?,
 }
 
 -- Traductions
@@ -609,13 +665,13 @@ declare npc: {
     -- Crée `count` PNJ (20 000 au plus) d'un cerveau, répartis dans un disque (x, y, radius), variables de départ variées (±20). Arguments : brain = cerveau ; count = nombre ; x = centre X ; y = centre Y ; radius = rayon (m, défaut 50).
     spawn_many: (args: {brain: string, count: number, x: number?, y: number?, radius: number?}) -> {brain: string, count: number, first: EntityId?},
     -- Cerveau, variables, action, plan GOAP, niveau de détail, position, actions terminées. Arguments : npc = PNJ.
-    status: (args: {npc: EntityId}) -> {brain: string, vars: {[string]: number}, action: string?, plan: {string}, lod: number, target: Vec2?, position: Vec2?, done: number},
+    status: (args: {npc: EntityId}) -> {brain: string, vars: {[string]: number}, action: string?, plan: {string}, lod: number, target: Vec2?, position: (Vec2 | Vec3)?, mood: string?, done: number},
     -- Pose une variable (0 à 100) et force une nouvelle réflexion. Arguments : npc = PNJ ; var = variable ; value = valeur.
     set_var: (args: {npc: EntityId, var: string, value: number}) -> {npc: EntityId, var: string, value: number},
     -- Marque une entité (joueur, caméra) comme observateur : les PNJ proches passent au niveau de détail 0. Arguments : entity = ID ; enabled = défaut vrai.
     observe: (args: {entity: EntityId, enabled: boolean?}) -> {entity: EntityId},
-    -- Crée un lieu étiqueté (taverne, forge, lit…) où les actions `goto` envoient les PNJ. Arguments : tag = étiquette ; x = X ; y = Y.
-    place: (args: {tag: string, x: number?, y: number?}) -> {entity: EntityId, tag: string},
+    -- Crée un lieu étiqueté (taverne, forge, lit…) où les actions `goto` envoient les PNJ. Arguments : tag = étiquette ; x = X ; y = Y ; z = Z, pour un monde 3D.
+    place: (args: {tag: string, x: number?, y: number?, z: number?}) -> {entity: EntityId, tag: string},
     -- Simulation des PNJ : nombre, répartition par niveau de détail, réflexions, actions terminées par cerveau et par action.
     stats: (args: {[string]: any}?) -> {npcs: number, lod: {number}, thinks: number, done_by_brain: {[string]: number}, done_by_action: {[string]: number}},
     -- Ajoute un souvenir à un PNJ (importance 1 à 10). Arguments : npc = PNJ ; text = souvenir ; importance = 1 à 10 (défaut 5).

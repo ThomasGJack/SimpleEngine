@@ -32,6 +32,12 @@ pub struct Tick(pub u64);
 #[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
 pub struct PressedKeys(pub std::collections::BTreeSet<String>);
 
+/// Copie du registre des composants (ressource ECS), pour les systèmes qui reconnaissent un
+/// composant par son nom. Tenue à jour par [`Engine::tick`] : l'ordre d'installation des
+/// briques du moteur ne compte pas.
+#[derive(Resource, Clone, Default)]
+pub struct KnownComponents(pub ComponentRegistry);
+
 /// Durée d'un tick logique en secondes (ressource ECS), pour les systèmes de déplacement.
 #[derive(Resource, Debug, Clone, Copy, PartialEq)]
 pub struct FixedStep(pub f32);
@@ -418,6 +424,11 @@ impl Engine {
     /// Un système qui panique n'arrête pas le tick : il est signalé dans [`SystemFaults`] et
     /// désactivé (phase 111).
     pub fn tick(&mut self) {
+        let known = self.world.get_resource::<KnownComponents>();
+        if known.is_none_or(|k| k.0.len() != self.registry.len()) {
+            self.world
+                .insert_resource(KnownComponents(self.registry.clone()));
+        }
         self.record_before();
         self.apply_disabled();
         // Rien ne doit rester d'un autre moteur sur ce fil.

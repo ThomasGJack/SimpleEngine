@@ -1,0 +1,18 @@
+# Remplacements annoncés de l'API publique (phase 157). Règle : docs/compatibilite.md.
+#
+# Une fonction Luau, un outil MCP ou un composant publié ne disparaît jamais d'un coup : on
+# ajoute ici une entrée, le moteur garde l'ancienne écriture jusqu'à `removed_in`, avertit, et
+# « Mettre le projet à jour » la réécrit. L'entrée reste après le retrait : l'erreur donne
+# encore la nouvelle écriture.
+#
+# [[replaced]]
+# kind = "luau"                      # luau, mcp ou component
+# old = "entity.find"                # ancienne écriture
+# new = "world.find"                 # fonction, outil ou composant qui la remplace
+# since = "0.3.0"                    # version où l'ancienne écriture devient dépassée
+# removed_in = "0.5.0"               # au plus tôt deux versions mineures plus tard
+# write = "world.find(nom)"          # facultatif : la nouvelle écriture, montrée telle quelle
+# note = "renvoie une liste"         # facultatif
+# adapter = "function(new, id) return new({ id = id }) end"
+#                                    # luau, facultatif : si les arguments ont changé
+# params = { id = "entity" }         # mcp, facultatif : arguments renommés
