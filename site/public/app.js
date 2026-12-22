@@ -402,7 +402,7 @@ function medias(m, suivre) {
       v.muted = true;
       if (c.affiche) v.poster = c.affiche;
       const controles = calme || !obs;
-      if (controles) { v.controls = true; v.preload = "metadata"; v.src = c.fichier; } else { v.dataset.src = c.fichier; obs.observe(v); }
+      if (controles) { v.controls = true; v.preload = c.affiche ? "none" : "metadata"; v.src = c.fichier; } else { v.dataset.src = c.fichier; obs.observe(v); }
       zone.append(el("figure", { class: `clip${c.vertical ? " clip--vertical" : ""}${controles ? " clip--controles" : ""}` }, v,
         el("figcaption", {}, c.titre ? el("b", { text: c.titre }) : null, c.legende || null)));
     }
