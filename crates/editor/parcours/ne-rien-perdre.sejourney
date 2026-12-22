@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "description": "Une scène modifiée ne se ferme pas sans confirmation.",
+  "project": "plateforme-2d",
+  "steps": [
+    {"click": {"entity": "caisse"}},
+    {"key": "Suppr"},
+    {"expect": {"unsaved": true}},
+    {"key": "Ctrl+N"},
+    {"expect": {"widget": "Modifications non enregistrées"}},
+    {"click": {"label": "Annuler", "nth": 1}},
+    {"expect": {"no_widget": "Ne pas enregistrer", "entities": 25}},
+    {"key": "Ctrl+N"},
+    {"click": {"label": "Enregistrer"}},
+    {"expect": {"no_widget": "Ne pas enregistrer", "no_entity": "heros", "unsaved": false}},
+    {"click": "Assets"},
+    {"double_click": "scenes/niveau1.sescene"},
+    {"expect": {"entity": "heros", "no_entity": "caisse"}}
+  ]
+}

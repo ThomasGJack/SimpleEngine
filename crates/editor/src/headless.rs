@@ -1,0 +1,383 @@
+//! Éditeur complet sans fenêtre (phase 146) : même état, même interface et même viewport que
+//! l'éditeur affiché, avec une souris et un clavier simulés.
+//!
+//! Chaque élément de l'interface est retrouvé par son libellé dans l'arbre d'accessibilité
+//! d'egui : un bouton déplacé reste trouvé, un bouton renommé ou disparu fait échouer le
+//! parcours. Le temps avance d'un soixantième de seconde par image, quelle que soit la machine.
+
+use std::path::Path;
+use std::time::Duration;
+
+use anyhow::{Context as _, Result};
+use egui::accesskit::{Node, Role, Toggled};
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2, vec2};
+use se_render::{GpuContext, ImageData};
+
+use crate::gfx::{draw_egui, update_textures};
+use crate::panels::EditorUi;
+use crate::state::{EditorState, PlayMode};
+use crate::viewport::Viewport;
+
+/// Durée d'une image simulée.
+pub const FRAME: Duration = Duration::from_nanos(16_666_667);
+
+/// Format de l'image de l'interface (egui attend une cible non sRGB).
+const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+
+/// Élément visible de l'interface.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Widget {
+    /// Texte affiché.
+    pub label: String,
+    /// Nature (bouton, texte, champ…).
+    pub role: Role,
+    /// Place à l'écran.
+    pub rect: Rect,
+    /// `false` : grisé.
+    pub enabled: bool,
+    /// Coché ou choisi, si l'élément peut l'être.
+    pub on: Option<bool>,
+    /// Contenu d'un champ de saisie.
+    pub value: Option<String>,
+}
+
+/// Durée des étapes de la dernière image.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct FrameTimes {
+    /// Logique (MCP, simulation, console).
+    pub update: Duration,
+    /// Viewport, commandes GPU comprises.
+    pub viewport: Duration,
+    /// Interface (egui et ses triangles).
+    pub interface: Duration,
+}
+
+impl FrameTimes {
+    /// Temps processeur de l'image.
+    #[must_use]
+    pub fn total(&self) -> Duration {
+        self.update + self.viewport + self.interface
+    }
+}
+
+/// Éditeur piloté par le code.
+pub struct HeadlessEditor {
+    /// État (scène, historique, console).
+    pub state: EditorState,
+    /// Interface.
+    pub ui: EditorUi,
+    /// Vue de la scène.
+    pub viewport: Viewport,
+    /// GPU.
+    pub gpu: GpuContext,
+    egui: egui::Context,
+    renderer: egui_wgpu::Renderer,
+    size: Vec2,
+    time: f64,
+    events: Vec<Event>,
+    modifiers: Modifiers,
+    pointer: Pos2,
+    project_generation: u64,
+    widgets: Vec<Widget>,
+    jobs: Vec<egui::ClippedPrimitive>,
+    /// Temps de la dernière image.
+    pub times: FrameTimes,
+}
+
+impl HeadlessEditor {
+    /// Interface de `size` points pour `state`.
+    ///
+    /// # Errors
+    /// Aucun GPU utilisable (sans carte graphique : Vulkan logiciel, `lavapipe`).
+    pub fn new(state: EditorState, size: (u32, u32)) -> Result<Self> {
+        let gpu = GpuContext::new_headless().context("éditeur sans fenêtre")?;
+        let egui = egui::Context::default();
+        crate::theme::apply(&egui);
+        egui.enable_accesskit();
+        let renderer =
+            egui_wgpu::Renderer::new(&gpu.device, FORMAT, egui_wgpu::RendererOptions::default());
+        let viewport = Viewport::new(&gpu, &state.assets_root);
+        Ok(Self {
+            project_generation: state.project_generation,
+            state,
+            ui: EditorUi::default(),
+            viewport,
+            gpu,
+            egui,
+            renderer,
+            size: vec2(size.0 as f32, size.1 as f32),
+            time: 0.0,
+            events: Vec::new(),
+            modifiers: Modifiers::NONE,
+            pointer: Pos2::ZERO,
+            widgets: Vec::new(),
+            jobs: Vec::new(),
+            times: FrameTimes::default(),
+        })
+    }
+
+    /// Une image : logique, viewport, interface, comme la boucle de la fenêtre.
+    ///
+    /// # Errors
+    /// Le viewport n'a pas pu être dessiné.
+    pub fn frame(&mut self) -> Result<(), String> {
+        let start = std::time::Instant::now();
+        self.state.update(FRAME);
+        if self.project_generation != self.state.project_generation {
+            self.project_generation = self.state.project_generation;
+            self.viewport
+                .change_project(&self.gpu, &self.state.assets_root);
+        }
+        let updated = std::time::Instant::now();
+        let game_camera = self.state.mode() == PlayMode::Playing;
+        self.viewport.render(
+            &self.gpu,
+            &mut self.renderer,
+            &mut self.state.engine,
+            self.ui.viewport_pixels,
+            game_camera,
+        )?;
+        let rendered = std::time::Instant::now();
+        self.time += FRAME.as_secs_f64();
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
+            time: Some(self.time),
+            predicted_dt: FRAME.as_secs_f32(),
+            events: std::mem::take(&mut self.events),
+            focused: true,
+            ..Default::default()
+        };
+        let (ui, state, viewport) = (&mut self.ui, &mut self.state, &mut self.viewport);
+        let mut output = self
+            .egui
+            .run_ui(input, |root| ui.show(root, state, viewport));
+        if let Some(tree) = output.platform_output.accesskit_update.take() {
+            self.widgets = widgets_of(&tree.nodes, Rect::from_min_size(Pos2::ZERO, self.size));
+        }
+        let unused = update_textures(&self.gpu, &mut self.renderer, &mut output.textures_delta);
+        self.jobs = self
+            .egui
+            .tessellate(std::mem::take(&mut output.shapes), 1.0);
+        for id in &unused {
+            self.renderer.free_texture(id);
+        }
+        self.times = FrameTimes {
+            update: updated - start,
+            viewport: rendered - updated,
+            interface: rendered.elapsed(),
+        };
+        Ok(())
+    }
+
+    /// `count` images.
+    ///
+    /// # Errors
+    /// Voir [`Self::frame`].
+    pub fn frames(&mut self, count: u32) -> Result<(), String> {
+        (0..count).try_for_each(|_| self.frame())
+    }
+
+    /// Éléments visibles de la dernière image, de haut en bas puis de gauche à droite.
+    #[must_use]
+    pub fn widgets(&self) -> &[Widget] {
+        &self.widgets
+    }
+
+    /// Image de toute la fenêtre.
+    ///
+    /// # Errors
+    /// Lecture de l'image impossible.
+    pub fn screenshot(&mut self) -> Result<ImageData, String> {
+        let size = [self.size.x as u32, self.size.y as u32];
+        let texture = self.gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("editor.headless"),
+            size: wgpu::Extent3d {
+                width: size[0],
+                height: size[1],
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let screen = egui_wgpu::ScreenDescriptor {
+            size_in_pixels: size,
+            pixels_per_point: 1.0,
+        };
+        draw_egui(&self.gpu, &mut self.renderer, &view, &self.jobs, &screen);
+        se_render::read_texture(&self.gpu, &texture).map_err(|e| e.to_string())
+    }
+
+    /// Écrit [`Self::screenshot`] en PNG.
+    ///
+    /// # Errors
+    /// Image ou fichier impossible à écrire.
+    pub fn save_screenshot(&mut self, path: &Path) -> Result<(), String> {
+        let png = self.screenshot()?.to_png().map_err(|e| e.to_string())?;
+        std::fs::write(path, png).map_err(|e| format!("« {} » : {e}", path.display()))
+    }
+
+    // ----- Souris et clavier -----
+
+    /// Déplace la souris.
+    ///
+    /// # Errors
+    /// Voir [`Self::frame`].
+    pub fn move_to(&mut self, pos: Pos2) -> Result<(), String> {
+        self.pointer = pos;
+        self.events.push(Event::PointerMoved(pos));
+        self.frame()
+    }
+
+    /// Appuie ou relâche un bouton de la souris, là où elle est.
+    ///
+    /// # Errors
+    /// Voir [`Self::frame`].
+    pub fn button(&mut self, button: PointerButton, pressed: bool) -> Result<(), String> {
+        self.events.push(Event::PointerButton {
+            pos: self.pointer,
+            button,
+            pressed,
+            modifiers: self.modifiers,
+        });
+        self.frame()
+    }
+
+    /// Clique en `pos`.
+    ///
+    /// # Errors
+    /// Voir [`Self::frame`].
+    pub fn click_at(&mut self, pos: Pos2, button: PointerButton, count: u32) -> Result<(), String> {
+        self.move_to(pos)?;
+        for _ in 0..count {
+            self.button(button, true)?;
+            self.button(button, false)?;
+        }
+        if count == 1 {
+            // Laisse passer le délai du double-clic : deux clics voulus restent deux clics.
+            self.time += 0.4;
+        }
+        // L'effet du clic (menu, fenêtre, sélection) se voit à l'image suivante.
+        self.frame()
+    }
+
+    /// Glisse de `from` à `to` avec le bouton gauche, en `steps` mouvements.
+    ///
+    /// # Errors
+    /// Voir [`Self::frame`].
+    pub fn drag(&mut self, from: Pos2, to: Pos2, steps: u32) -> Result<(), String> {
+        self.move_to(from)?;
+        self.button(PointerButton::Primary, true)?;
+        let steps = steps.max(2);
+        for i in 1..=steps {
+            self.move_to(from + (to - from) * (i as f32 / steps as f32))?;
+        }
+        // Une image immobile : la cible du dépôt est survolée avant le relâchement.
+        self.frame()?;
+        self.button(PointerButton::Primary, false)?;
+        self.time += 0.4;
+        self.frame()
+    }
+
+    /// Molette, en points (positif : vers le haut).
+    ///
+    /// # Errors
+    /// Voir [`Self::frame`].
+    pub fn scroll(&mut self, pos: Pos2, amount: f32) -> Result<(), String> {
+        self.move_to(pos)?;
+        self.events.push(Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, amount),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: self.modifiers,
+        });
+        // egui étale le défilement sur quelques images.
+        self.frames(12)
+    }
+
+    /// Touches maintenues pendant les clics et glissers suivants.
+    ///
+    /// # Errors
+    /// Voir [`Self::frame`].
+    pub fn hold(&mut self, modifiers: Modifiers) -> Result<(), String> {
+        self.modifiers = modifiers;
+        self.events.push(Event::ModifiersChanged(modifiers));
+        self.frame()
+    }
+
+    /// Appuie sur une touche avec `modifiers`, puis la relâche.
+    ///
+    /// # Errors
+    /// Voir [`Self::frame`].
+    pub fn key(&mut self, key: Key, modifiers: Modifiers) -> Result<(), String> {
+        let before = self.modifiers;
+        self.hold(modifiers)?;
+        for pressed in [true, false] {
+            self.events.push(Event::Key {
+                key,
+                physical_key: Some(key),
+                pressed,
+                repeat: false,
+                modifiers,
+            });
+            self.frame()?;
+        }
+        self.hold(before)
+    }
+
+    /// Écrit du texte dans le champ actif.
+    ///
+    /// # Errors
+    /// Voir [`Self::frame`].
+    pub fn type_text(&mut self, text: &str) -> Result<(), String> {
+        self.events.push(Event::Text(text.to_owned()));
+        self.frame()
+    }
+}
+
+/// Éléments nommés de l'arbre d'accessibilité dont le centre est dans `screen`.
+fn widgets_of(nodes: &[(egui::accesskit::NodeId, Node)], screen: Rect) -> Vec<Widget> {
+    let mut list: Vec<Widget> = nodes
+        .iter()
+        .filter_map(|(_, node)| {
+            let b = node.bounds()?;
+            let rect = Rect::from_min_max(
+                Pos2::new(b.x0 as f32, b.y0 as f32),
+                Pos2::new(b.x1 as f32, b.y1 as f32),
+            );
+            let role = node.role();
+            let field = matches!(
+                role,
+                Role::TextInput | Role::MultilineTextInput | Role::SpinButton
+            );
+            let label = if role == Role::Label {
+                node.value()
+            } else {
+                node.label().or(node.placeholder())
+            };
+            let label = label.unwrap_or_default();
+            if (label.is_empty() && !field) || !screen.contains(rect.center()) {
+                return None;
+            }
+            Some(Widget {
+                label: label.to_owned(),
+                role,
+                rect,
+                enabled: !node.is_disabled(),
+                on: node.toggled().map(|t| t == Toggled::True),
+                value: field.then(|| node.value().unwrap_or_default().to_owned()),
+            })
+        })
+        .collect();
+    list.sort_by(|a, b| {
+        (a.rect.top(), a.rect.left())
+            .partial_cmp(&(b.rect.top(), b.rect.left()))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    list
+}

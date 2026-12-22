@@ -53,6 +53,14 @@ impl Default for WelcomePage {
     }
 }
 
+impl WelcomePage {
+    /// Dossier proposé pour les nouveaux projets et les copies d'exemples.
+    pub fn set_parent(&mut self, parent: &Path) {
+        self.parent = parent.display().to_string();
+        self.name = free_name(parent);
+    }
+}
+
 /// Premier nom libre dans `parent` : « Mon jeu », « Mon jeu 2 »…
 fn free_name(parent: &Path) -> String {
     (1..100)

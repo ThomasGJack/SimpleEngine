@@ -271,6 +271,10 @@ pub struct EditorUi {
     journal_view_commands: bool,
     /// Taille voulue du viewport en pixels physiques (pour le prochain rendu).
     pub viewport_pixels: (u32, u32),
+    /// Place de chaque panneau dessiné à la dernière image.
+    tab_rects: Vec<(Tab, egui::Rect)>,
+    /// Place du viewport dans sa fenêtre (points d'écran).
+    pub viewport_rect: egui::Rect,
     /// Le viewport a le focus clavier du jeu (survolé pendant la lecture).
     pub game_focus: bool,
     fps: f32,
@@ -391,6 +395,8 @@ impl Default for EditorUi {
             copied: None,
             journal_view_commands: false,
             viewport_pixels: (960, 540),
+            tab_rects: Vec::new(),
+            viewport_rect: egui::Rect::ZERO,
             game_focus: false,
             fps: 0.0,
             frame_times: std::collections::VecDeque::new(),
@@ -461,6 +467,7 @@ impl EditorUi {
         self.fps = self.frame_times.len() as f32;
 
         self.current_window = None;
+        self.tab_rects.clear();
         if self.seen_project != state.project_generation {
             // Projet ouvert par l'IA (outils `create_project`, `open_project`…).
             self.project_changed(state);
@@ -717,6 +724,15 @@ impl EditorUi {
         if self.os_windows.len() != before && self.dock.find_tab(&tab).is_none() {
             self.dock.push_to_first_leaf(tab);
         }
+    }
+
+    /// Place du panneau `tab` dans la fenêtre principale, `None` s'il n'est pas visible.
+    #[must_use]
+    pub fn tab_rect(&self, tab: Tab) -> Option<egui::Rect> {
+        self.tab_rects
+            .iter()
+            .find(|(t, _)| *t == tab)
+            .map(|(_, rect)| *rect)
     }
 
     fn focus_tab(&mut self, tab: Tab) {
@@ -1436,6 +1452,7 @@ impl TabViewer for Viewer<'_> {
             self.pixel_open(&rel);
             self.ui_state.pixel.focus_tab = true;
         }
+        self.ui_state.tab_rects.push((*tab, ui.clip_rect()));
         match tab {
             Tab::Viewport => self.viewport_ui(ui),
             Tab::Hierarchy => self.hierarchy_ui(ui),
@@ -1499,6 +1516,7 @@ impl Viewer<'_> {
             (rect.width() * ppp).round().max(1.0) as u32,
             (rect.height() * ppp).round().max(1.0) as u32,
         );
+        self.ui_state.viewport_rect = rect;
         let response = ui.allocate_rect(rect, Sense::click_and_drag());
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, CornerRadius::same(4), color::VIEWPORT);

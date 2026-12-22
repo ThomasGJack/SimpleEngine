@@ -120,13 +120,7 @@ impl WindowGfx {
         let jobs = self
             .egui
             .tessellate(std::mem::take(&mut output.shapes), ppp);
-        for (id, deltas) in output.textures_delta.set.drain() {
-            for delta in &deltas {
-                self.renderer
-                    .update_texture(&gpu.device, &gpu.queue, id, delta);
-            }
-        }
-        let to_free: Vec<egui::TextureId> = output.textures_delta.free.drain().collect();
+        let to_free = update_textures(gpu, &mut self.renderer, &mut output.textures_delta);
         self.draw(gpu, &jobs, ppp);
         for id in &to_free {
             self.renderer.free_texture(id);
@@ -150,43 +144,66 @@ impl WindowGfx {
             size_in_pixels: [self.config.width, self.config.height],
             pixels_per_point: ppp,
         };
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("editor.egui"),
-            });
-        let extra =
-            self.renderer
-                .update_buffers(&gpu.device, &gpu.queue, &mut encoder, jobs, &screen);
-        {
-            let bg = crate::theme::color::APP_BG;
-            let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("editor.egui_pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
-                    resolve_target: None,
-                    depth_slice: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: f64::from(bg.r()) / 255.0,
-                            g: f64::from(bg.g()) / 255.0,
-                            b: f64::from(bg.b()) / 255.0,
-                            a: 1.0,
-                        }),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            let mut pass = pass.forget_lifetime();
-            self.renderer.render(&mut pass, jobs, &screen);
-        }
-        gpu.queue
-            .submit(extra.into_iter().chain([encoder.finish()]));
+        draw_egui(gpu, &mut self.renderer, &view, jobs, &screen);
         self.window.pre_present_notify();
         gpu.queue.present(frame);
     }
+}
+
+/// Envoie au GPU les textures d'egui changées ; rend celles à libérer après le dessin.
+pub(crate) fn update_textures(
+    gpu: &GpuContext,
+    renderer: &mut egui_wgpu::Renderer,
+    delta: &mut egui::TexturesDelta,
+) -> Vec<egui::TextureId> {
+    for (id, deltas) in delta.set.drain() {
+        for delta in &deltas {
+            renderer.update_texture(&gpu.device, &gpu.queue, id, delta);
+        }
+    }
+    delta.free.drain().collect()
+}
+
+/// Dessine l'interface dans `view`, sur le fond de l'éditeur.
+pub(crate) fn draw_egui(
+    gpu: &GpuContext,
+    renderer: &mut egui_wgpu::Renderer,
+    view: &wgpu::TextureView,
+    jobs: &[egui::ClippedPrimitive],
+    screen: &egui_wgpu::ScreenDescriptor,
+) {
+    let mut encoder = gpu
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("editor.egui"),
+        });
+    let extra = renderer.update_buffers(&gpu.device, &gpu.queue, &mut encoder, jobs, screen);
+    {
+        let bg = crate::theme::color::APP_BG;
+        let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("editor.egui_pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view,
+                resolve_target: None,
+                depth_slice: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color {
+                        r: f64::from(bg.r()) / 255.0,
+                        g: f64::from(bg.g()) / 255.0,
+                        b: f64::from(bg.b()) / 255.0,
+                        a: 1.0,
+                    }),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        let mut pass = pass.forget_lifetime();
+        renderer.render(&mut pass, jobs, screen);
+    }
+    gpu.queue
+        .submit(extra.into_iter().chain([encoder.finish()]));
 }

@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "description": "Construire le jeu distribuable depuis le bouton Build.",
+  "project": "plateforme-2d",
+  "steps": [
+    {"click": "Build"},
+    {"expect": {"seconds": 180, "file": "dist/game/data.sepak", "console": "build"}},
+    {"expect": {"file": "dist/game/Parcours*"}}
+  ]
+}

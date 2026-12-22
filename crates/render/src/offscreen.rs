@@ -485,6 +485,21 @@ pub(crate) fn record_readback(
     buffer
 }
 
+/// Lit les pixels d'une texture RGBA 8 bits créée avec `COPY_SRC` (attend le GPU).
+///
+/// # Errors
+/// GPU perdu ou lecture impossible.
+pub fn read_texture(gpu: &GpuContext, texture: &wgpu::Texture) -> Result<ImageData, RenderError> {
+    let mut encoder = gpu
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("se_render.read_texture"),
+        });
+    let buffer = record_readback(gpu, &mut encoder, texture);
+    gpu.queue.submit([encoder.finish()]);
+    finish_readback(gpu, &buffer, (texture.width(), texture.height()))
+}
+
 /// Attend la copie soumise et rend les pixels de `buffer` (voir [`record_readback`]).
 pub(crate) fn finish_readback(
     gpu: &GpuContext,

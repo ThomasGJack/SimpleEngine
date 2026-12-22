@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "description": "Dupliquer, supprimer, et récupérer un objet supprimé par erreur.",
+  "project": "plateforme-2d",
+  "steps": [
+    {"click": {"entity": "caisse"}},
+    {"expect": {"entities": 26, "selected": "caisse"}},
+    {"key": "Ctrl+D"},
+    {"expect": {"entities": 27, "selected": "caisse (copie)"}},
+    {"key": "Suppr"},
+    {"expect": {"entities": 26, "no_entity": "caisse (copie)"}},
+    {"key": "Ctrl+Z"},
+    {"expect": {"entities": 27, "entity": "caisse (copie)"}},
+    {"click": {"label": "caisse", "in": "Hiérarchie"}},
+    {"click": "Supprimer"},
+    {"expect": {"no_entity": "caisse", "entities": 26}},
+    {"key": "Ctrl+Z"},
+    {"expect": {"entity": "caisse", "component": "Transform", "path": "/translation/0", "value": -2.5, "within": 0.02}}
+  ]
+}

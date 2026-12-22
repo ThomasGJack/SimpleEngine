@@ -8,6 +8,8 @@
 pub mod actions;
 pub mod collab;
 pub mod gfx;
+pub mod headless;
+pub mod journey;
 pub mod mcp_tools;
 pub mod multiplayer;
 pub mod orbit;

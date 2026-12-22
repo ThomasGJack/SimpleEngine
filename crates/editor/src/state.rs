@@ -339,6 +339,39 @@ impl EditorState {
         entity_by_id(&mut self.engine.world, id).ok()
     }
 
+    /// Nom de l'entité `id`.
+    pub fn name_of(&mut self, id: EntityId) -> Option<String> {
+        let entity = self.entity(id)?;
+        let name = self.engine.world.get::<se_ecs::Name>(entity)?;
+        Some(name.0.clone())
+    }
+
+    /// Première entité (dans l'ordre des identifiants) qui porte ce nom.
+    pub fn id_by_name(&mut self, name: &str) -> Option<EntityId> {
+        let world = &mut self.engine.world;
+        let mut query = world.query::<(&se_ecs::Name, &EntityId)>();
+        query
+            .iter(world)
+            .filter(|(n, _)| n.0 == name)
+            .map(|(_, id)| *id)
+            .min()
+    }
+
+    /// Noms des entités, triés.
+    pub fn entity_names(&mut self) -> Vec<String> {
+        let world = &mut self.engine.world;
+        let mut query = world.query_filtered::<&se_ecs::Name, bevy_ecs::query::With<EntityId>>();
+        let mut names: Vec<String> = query.iter(world).map(|n| n.0.clone()).collect();
+        names.sort();
+        names
+    }
+
+    /// Nombre d'entités de la scène.
+    pub fn entity_count(&mut self) -> usize {
+        let world = &mut self.engine.world;
+        world.query::<&EntityId>().iter(world).count()
+    }
+
     /// Reprend les numéros de build et de déploiement déjà annoncés de `other`.
     pub(crate) fn keep_job_counters(&mut self, other: &Self) {
         self.build_seen = other.build_seen;
