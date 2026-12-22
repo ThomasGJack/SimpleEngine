@@ -157,6 +157,9 @@ pub fn render_texture(
     let mut load =
         |path: &Path| load_model_data(path).and_then(|model| three.load_model(gpu, &model));
     let mut scene = collect_3d(world, registry, alpha, models, &mut load)?;
+    models
+        .rubble
+        .extract(&mut scene, world, (gpu, &mut *three), alpha)?;
     let agents = models.crowd.extract(&mut scene, world, gpu, three);
     for error in resolve_shaders(&mut scene, models, &mut Host { gpu, three }) {
         eprintln!("[rendu] {error}");
@@ -183,6 +186,7 @@ pub fn render_texture(
         morph_weights: &scene.morph_weights,
         sky: scene.sky,
         water: &scene.water,
+        tanks: &scene.tanks,
         grass: &scene.grass,
         crowd: &agents,
         point_lights: &scene.point_lights,

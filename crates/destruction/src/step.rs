@@ -412,7 +412,10 @@ pub fn before_physics(world: &mut World, any: &mut QueryState<(), AnyBreakable>)
         ruins.problems.clear();
         sync(world, physics, ruins);
         for (target, by, impact) in std::mem::take(&mut ruins.strikes) {
-            apply_strike(world, physics, ruins, &limits, (target, by, None), &impact);
+            let done = apply_strike(world, physics, ruins, &limits, (target, by, None), &impact);
+            if let Some((failure, _)) = done {
+                carry(physics, ruins, target, &impact, &failure);
+            }
         }
         predict(world, physics, ruins, &limits, dt, gravity);
         push_shards(world, physics, ruins, dt, gravity);
@@ -1091,6 +1094,49 @@ fn look_of(world: &World, ruins: &Ruins, entity: Entity) -> Option<Material3d> {
         .into_iter()
         .find(|(name, _)| *name == "Material3d")?;
     serde_json::from_value(value).ok()
+}
+
+/// Élan donné par un choc que personne ne simule (balle de fusil, `destruction_hit`) : une fois
+/// l'objet rompu, le projectile emporte les morceaux devant lui (choc mou).
+fn carry(
+    physics: &mut Physics3d,
+    ruins: &Ruins,
+    target: Entity,
+    impact: &Impact,
+    failure: &Failure,
+) {
+    let Some(live) = ruins.live.get(&target) else {
+        return;
+    };
+    let direction = impact.direction.normalize_or_zero();
+    let left = 1.0 - (failure.absorbed / failure.energy.max(f32::MIN_POSITIVE)).clamp(0.0, 1.0);
+    let bodies = &mut physics.rapier_mut().bodies;
+    let near = |i: usize, p: &rp::Vector| {
+        let away = (Vec3::new(p.x, p.y, p.z) - impact.point).reject_from_normalized(direction);
+        away.length() - 0.7 * live.pattern.shards[i].radius
+    };
+    let mut path: Vec<(f32, rp::RigidBodyHandle)> = live
+        .bodies
+        .iter()
+        .enumerate()
+        .filter_map(|(i, h)| Some((near(i, &bodies.get((*h)?)?.translation()), (*h)?)))
+        .collect();
+    path.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // Le morceau touché, et tous ceux que le projectile rencontre.
+    let count = path.iter().take_while(|(d, _)| *d < impact.radius).count();
+    path.truncate(count.max(1));
+    let mass: f32 = path
+        .iter()
+        .filter_map(|(_, h)| Some(bodies.get(*h)?.mass()))
+        .sum();
+    let speed = impact.speed * left.sqrt() * impact.mass / (impact.mass + mass).max(1e-6);
+    let push = direction * speed;
+    for (_, h) in path {
+        if let Some(body) = bodies.get_mut(h) {
+            let v = body.linvel() + rp::Vector::new(push.x, push.y, push.z);
+            body.set_linvel(v, true);
+        }
+    }
 }
 
 /// Emporte les morceaux devant un corps qui passe à travers.

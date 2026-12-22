@@ -27,6 +27,8 @@ pub struct SceneModels {
     by_path: HashMap<String, ModelId>,
     /// Chemin foule (phase 33) : personnages animés, réglages `crowd.toml`.
     pub crowd: crate::crowd_view::CrowdView,
+    /// Objets brisés et corps mous (phase 119).
+    pub rubble: crate::rubble_view::RubbleViews,
     /// Catalogue des pièces de personnage (phase 32), lu à la première demande.
     catalog: Option<se_character::Catalog>,
     /// Champs `ScatterField` envoyés au moteur 3D : entité → (description, champ).
@@ -423,6 +425,7 @@ impl SceneModels {
         let asset_root = asset_root.into();
         Self {
             crowd: crate::crowd_view::CrowdView::new(asset_root.clone()),
+            rubble: crate::rubble_view::RubbleViews::default(),
             shaders: crate::effects3d::ShaderCache::new(asset_root.clone()),
             asset_root,
             by_path: HashMap::new(),
@@ -943,6 +946,11 @@ pub fn has_3d(world: &mut World) -> bool {
             bevy_ecs::query::With<se_ecs::GrassField>,
             bevy_ecs::query::With<se_ecs::ParticleEmitter>,
             bevy_ecs::query::With<se_ecs::Decal3d>,
+            bevy_ecs::query::Or<(
+                bevy_ecs::query::With<se_destruction::Breakable>,
+                bevy_ecs::query::With<se_destruction::Rubble>,
+                bevy_ecs::query::With<se_destruction::SoftBody>,
+            )>,
         )>>()
         .iter(world)
         .next()
@@ -1514,6 +1522,9 @@ pub fn render_window(
     let mut scene = collect_3d(world, registry, alpha, models, &mut window_loader(renderer))?;
     let agents = {
         let (gpu, three) = renderer.gpu_and_3d()?;
+        models
+            .rubble
+            .extract(&mut scene, world, (gpu, &mut *three), alpha)?;
         models.crowd.extract(&mut scene, world, gpu, three)
     };
     for error in resolve_shaders(&mut scene, models, renderer) {
@@ -1768,6 +1779,9 @@ fn offscreen_frame<T>(
     )?;
     let agents = {
         let (gpu, three) = renderer.gpu_and_3d()?;
+        models
+            .rubble
+            .extract(&mut scene, &mut engine.world, (gpu, &mut *three), alpha)?;
         models.crowd.extract(&mut scene, &engine.world, gpu, three)
     };
     let shader_errors = resolve_shaders(&mut scene, models, renderer);

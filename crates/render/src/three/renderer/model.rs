@@ -87,6 +87,9 @@ pub(super) struct GpuModel {
     /// (voir [`Renderer3d::rank_models`]).
     pub(super) rank: u32,
     pub(super) origin: String,
+    /// Change quand la géométrie change sous le même numéro (phase 119) : les ombres gardées
+    /// en cache sont alors redessinées.
+    pub(super) revision: u32,
     pub(super) meshes: Vec<GpuMesh>,
     /// Niveaux de détail simplifiés, du plus fin au plus grossier (phase 92).
     pub(super) lods: Vec<GpuLod>,
@@ -109,6 +112,8 @@ pub(super) enum UploadKind {
     Normal,
     /// Carré fusionné (HLOD), dans l'emplacement donné s'il y en a un.
     Hlod(Option<ModelId>, [f32; 4]),
+    /// Géométrie calculée par le jeu (phase 119), dans l'emplacement donné s'il y en a un.
+    Dynamic(Option<ModelId>),
 }
 
 impl GpuModel {
@@ -581,6 +586,21 @@ impl Renderer3d {
         self.upload_model(gpu, model, UploadKind::Normal)
     }
 
+    /// Phase 119 : envoie une géométrie calculée par le jeu (morceaux d'un mur, corps mou),
+    /// sans niveaux de détail ni copie en mémoire vive. `slot` : modèle dynamique qui ne sert
+    /// plus, remplacé par celui-ci.
+    ///
+    /// # Errors
+    /// Voir [`Self::load_model`].
+    pub fn load_dynamic_model(
+        &mut self,
+        gpu: &GpuContext,
+        model: &ModelData,
+        slot: Option<ModelId>,
+    ) -> Result<ModelId, RenderError> {
+        self.upload_model(gpu, model, UploadKind::Dynamic(slot))
+    }
+
     /// Envoie un modèle au GPU. Un modèle fusionné (HLOD, phase 92) n'a ni niveaux de
     /// détail ni champ de Lueur, et peut réutiliser un emplacement ; il a une structure de
     /// rayons, sinon ses objets manqueraient dans les ombres et reflets ray tracés ;
@@ -625,7 +645,11 @@ impl Renderer3d {
             (textures, materials, meshes)
         };
         let id = match kind {
-            UploadKind::Hlod(Some(slot), _) if (slot.0 as usize) < self.models.len() => slot,
+            UploadKind::Hlod(Some(slot), _) | UploadKind::Dynamic(Some(slot))
+                if (slot.0 as usize) < self.models.len() =>
+            {
+                slot
+            }
             _ => ModelId(self.models.len() as u32),
         };
         if let Some(rt) = self.rt.as_mut() {
@@ -689,7 +713,12 @@ impl Renderer3d {
             })
             .collect();
         let bounds = model.bounds().unwrap_or((Vec3::ZERO, Vec3::ZERO));
+        let revision = self
+            .models
+            .get(id.0 as usize)
+            .map_or(0, |old| old.revision.wrapping_add(1));
         let gpu_model = GpuModel {
+            revision,
             // Carrés fusionnés : après tous les modèles du jeu.
             rank: HLOD_RANK | id.0,
             origin: if normal {
@@ -801,6 +830,13 @@ impl Renderer3d {
         }
         gpu.queue
             .write_buffer(&gpu_mesh.vertices, 0, bytemuck::cast_slice(vertices));
+        // Phase 119 : ombres et rayons suivent la nouvelle forme.
+        if let Some(model) = self.models.get_mut(id.0 as usize) {
+            model.revision = model.revision.wrapping_add(1);
+        }
+        if let Some(rt) = self.rt.as_mut() {
+            rt.tracer.mesh_changed((id.0, mesh));
+        }
         Ok(())
     }
 

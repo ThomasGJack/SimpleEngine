@@ -624,6 +624,11 @@ struct SoftView {
     age: f32,
 }
 
+/// Présente dans un monde miroir : les poses changent à chaque image, déjà lissées. L'affichage
+/// ne les interpole pas entre deux ticks.
+#[derive(Resource, Debug, Clone, Copy, Default)]
+pub struct SmoothMotion;
+
 /// Morceaux et corps mous reçus du serveur (à garder par le client).
 #[derive(Default)]
 pub struct DestructionReceiver {
@@ -639,6 +644,7 @@ impl DestructionReceiver {
     /// `SoftShape` et le décor solide du monde miroir. `dt` : temps depuis la dernière image.
     pub fn update(&mut self, net: &mut NetClient, world: &mut World, dt: f32) {
         let frames = net.drain_frames_of(FRAME_KIND);
+        world.init_resource::<SmoothMotion>();
         let known: BTreeMap<u32, Entity> = net.mirror_entities().collect();
         self.follow(world, &known);
         for (frame, wait) in std::mem::take(&mut self.early) {

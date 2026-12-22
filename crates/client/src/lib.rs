@@ -34,6 +34,7 @@ pub mod keys;
 mod liquid_view;
 #[cfg(feature = "mcp")]
 pub mod mcp_runtime;
+pub mod rubble_view;
 // Build de distribution (sans MCP) : même interface, mais le type ne peut pas être construit.
 #[cfg(not(feature = "mcp"))]
 #[path = "mcp_runtime_off.rs"]

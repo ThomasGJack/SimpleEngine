@@ -408,3 +408,53 @@ fn the_same_break_gives_the_same_shards_twice() {
     };
     assert_eq!(run(), run());
 }
+
+#[test]
+fn a_shot_gives_its_momentum_to_the_shards_and_makes_a_hole() {
+    let mut e = engine();
+    e.world.resource_mut::<Physics3dConfig>().gravity = Vec3::ZERO;
+    let w = wall(
+        &mut e,
+        Vec3::new(0.6, 0.6, 0.003),
+        "glass",
+        Breakable {
+            anchors: Anchors::Edges,
+            ..Breakable::default()
+        },
+    );
+    e.run_ticks(1);
+    let (mass, speed) = (0.5, 20.0);
+    e.world.resource_mut::<Ruins>().strike(
+        w,
+        None,
+        se_destruction::Impact {
+            point: Vec3::new(0.1, 0.7, 0.003),
+            direction: Vec3::NEG_Z,
+            speed,
+            mass,
+            radius: 0.04,
+            young: 2.1e11,
+        },
+    );
+    e.run_ticks(1);
+    let ruins = e.world.resource::<Ruins>();
+    let pattern = ruins.pattern(w).unwrap().clone();
+    let density = e.world.get::<Rubble>(w).unwrap().density;
+    let shards = e.world.get::<RubbleShards>(w).unwrap();
+    let given: f32 = shards
+        .loose
+        .iter()
+        .map(|s| -s.velocity.z * density * pattern.shards[usize::from(s.shard)].volume)
+        .sum();
+    // Jamais plus que l'élan du projectile, et des éclats partis presque à sa vitesse.
+    assert!(given > 0.0 && given < mass * speed, "{given}");
+    let fastest = shards
+        .loose
+        .iter()
+        .map(|s| -s.velocity.z)
+        .fold(0.0, f32::max);
+    assert!(fastest > 0.5 * speed && fastest <= speed, "{fastest}");
+    e.run_ticks(10);
+    let shards = e.world.get::<RubbleShards>(w).unwrap();
+    assert!(shards.loose.iter().any(|s| s.position.z < -3.0));
+}

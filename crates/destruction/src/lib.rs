@@ -32,5 +32,5 @@ pub use soft_mesh::SoftMesh;
 pub use step::{
     BreakReport, RuinStats, Ruins, install_physics_with_destruction, resistance_of, weaken,
 };
-pub use stream::{DestructionReceiver, DestructionStream};
+pub use stream::{DestructionReceiver, DestructionStream, SmoothMotion};
 pub use strength::{Brittle, Failure, Impact, Resistance};
