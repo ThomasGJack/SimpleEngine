@@ -25,7 +25,7 @@ struct Nature {
     params: vec4<f32>,
     // xy : vent (X, Z) en m/s ; z : 1 s'il neige ; w : éclair (0..1).
     wind: vec4<f32>,
-    // rgb : teinte saisonnière du feuillage.
+    // rgb : teinte saisonnière du feuillage ; w : éclat des étoiles (0 le jour et au crépuscule).
     tint: vec4<f32>,
     // rgb : couleur du brouillard (horizon) ; w : hauteur caractéristique du brouillard.
     fog_color: vec4<f32>,
@@ -207,9 +207,10 @@ fn sky_parts(rd: vec3<f32>, disk: f32) -> vec3<f32> {
     // Nuit : un peu de bleu nuit et des étoiles.
     let night = nature.sun.w;
     sky += vec3<f32>(0.004, 0.006, 0.014) * night;
-    if night > 0.01 && rd.y > 0.0 {
+    let stars = nature.tint.w;
+    if stars > 0.0 && rd.y > 0.0 {
         let cell = floor(rd * 300.0);
-        let star = step(0.9975, hash31(cell)) * night * (1.0 - nature.params.x);
+        let star = step(0.9975, hash31(cell)) * stars * (1.0 - nature.params.x);
         sky += vec3<f32>(star * 2.0);
     }
     // Disque du soleil.

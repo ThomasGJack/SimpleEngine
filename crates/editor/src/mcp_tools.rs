@@ -1116,6 +1116,8 @@ impl EditorState {
         else {
             return Some(request);
         };
+        let mut request = request;
+        let understood = se_mcp::understand(&mut self.engine.world, def.name, &mut request.args);
         let ignored = se_mcp::unknown_args(def.name, &def.schema, &request.args);
         let McpRequest {
             client,
@@ -1131,7 +1133,7 @@ impl EditorState {
                 .push(&client, &tool, Value::Object(args), started);
             return None;
         }
-        let result = self.editor_tool(&tool, &args);
+        let result = understood.and_then(|()| self.editor_tool(&tool, &args));
         let result = match (result, ignored) {
             (Ok(text), Some(ignored)) => Ok(format!("{text}\n{ignored}")),
             (Err(text), Some(ignored)) => Err(format!("{text}. {ignored}")),

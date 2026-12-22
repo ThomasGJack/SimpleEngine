@@ -306,7 +306,7 @@ impl ToolContext<'_> {
             .collect();
         let events: Vec<Value> = se_script::API_EVENTS
             .iter()
-            .filter(|e| module.is_none() && matches(e.name, e.doc))
+            .filter(|e| module.is_none_or(|m| e.module() == Some(m)) && matches(e.name, e.doc))
             .map(event)
             .collect();
         let summary = format!("{} fonction(s), {} événement(s)", found.len(), events.len());

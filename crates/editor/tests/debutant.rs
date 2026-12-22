@@ -345,3 +345,63 @@ fn a_scene_without_camera_shows_the_playground() {
     );
     assert!(!text(&bench.tool("screenshot", size)).contains("Aucune Camera2d"));
 }
+
+/// Un jeu tout en boutons : la réponse aux clics se trouve dans l'aide du module `ui`, un texte
+/// garde ses mots autour de la valeur, et une entité se désigne par son nom.
+#[test]
+fn a_clicker_game_is_made_in_a_few_calls() {
+    let mut bench = Bench::new("plateforme-2d");
+    let help = text(&bench.tool("script_api", json!({ "module": "ui" })));
+    assert!(help.contains("on_ui_action"), "{help}");
+    let early = bench.state.run_tool("ui_list", json!({})).unwrap_err();
+    assert!(
+        early.contains("ui_write_screen") && early.contains("run"),
+        "{early}"
+    );
+
+    bench.tool("create_entity", json!({ "name": "Boulangerie" }));
+    bench
+        .tool(
+            "set_component",
+            json!({ "id": "boulangerie", "component": "Data", "value": { "pains": 0, "temps": 1.234_567 } }),
+        );
+    let missing = bench
+        .state
+        .run_tool(
+            "get_component",
+            json!({ "id": "Boucherie", "name": "Data" }),
+        )
+        .unwrap_err();
+    assert!(missing.contains("Boulangerie"), "{missing}");
+    bench
+        .tool(
+            "write_script",
+            json!({ "path": "four.luau", "source": "function on_start(self: EntityId)\n  ui.open(\"four\")\nend\nfunction on_ui_action(self: EntityId, action: string, screen: string)\n  local d = entity.get(self, \"Data\")\n  d.pains += 1\n  entity.set(self, \"Data\", d)\nend\n" }),
+        );
+    bench.tool(
+        "set_component",
+        json!({ "id": "Boulangerie", "name": "Script", "value": { "path": "four.luau" } }),
+    );
+    bench
+        .tool(
+            "ui_write_screen",
+            json!({ "screen": { "version": 1, "name": "four", "focus": "cuire", "root": { "type": "panel", "children": [
+                { "type": "text", "id": "pains", "text": "Pains : {}", "bind": "Boulangerie.Data.pains" },
+                { "type": "text", "id": "temps", "text": "{} s", "bind": "Boulangerie.Data.temps" },
+                { "type": "button", "id": "cuire", "text": "Cuire", "action": "cuire", "align": "center" }
+            ] } } }),
+        );
+    bench.tool("run", json!({}));
+    for _ in 0..10 {
+        bench.state.update(std::time::Duration::from_millis(50));
+    }
+    for _ in 0..2 {
+        bench.tool("ui_click", json!({ "id": "cuire" }));
+        for _ in 0..5 {
+            bench.state.update(std::time::Duration::from_millis(50));
+        }
+    }
+    let widgets = text(&bench.tool("ui_list", json!({})));
+    assert!(widgets.contains("Pains : 2"), "{widgets}");
+    assert!(widgets.contains("1.23 s"), "{widgets}");
+}

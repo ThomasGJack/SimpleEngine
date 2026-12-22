@@ -117,6 +117,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ### Corrigé
 - **Règles d'un jeu en ligne.** L'IA de l'éditeur peut enfin les lire et les changer : `read_script` donne le texte de n'importe quel script du projet, `write_script` écrit aussi dans les ressources du serveur, et la partie en cours les recharge aussitôt. La console de l'éditeur n'est plus remplie par les mesures du serveur pendant **Jouer à plusieurs**.
 - **Jeu 2D sans caméra.** Le jeu exporté faisait un gros plan du seul héros et tout se passait hors champ. Il montre maintenant 10 m de haut autour du centre, ou tout le décor de départ ; l'éditeur et la capture de l'IA montrent la même vue, et la capture signale la caméra absente.
+- **Demandes presque justes par le MCP.** Une entité se désigne par son nom aussi bien que par son numéro, `create_entity` accepte un simple `name`, et les mots voisins d'un paramètre sont compris. L'aide du module `ui` montre comment répondre au clic sur un bouton.
+- **Textes liés à une valeur.** Un texte garde ses mots autour de la valeur (« Pains : {} ») et n'affiche que deux décimales. Le libellé d'un bouton se centre avec `"align": "center"`.
+- **Étoiles au coucher du soleil.** Elles se voyaient dans un ciel encore clair, avant même que le soleil se couche. Les premières apparaissent maintenant quand il est à 5° sous l'horizon.
 - **Petits textes sombres.** Un texte noir sur un bouton clair, comme « Jouer » sur l'orange du thème, s'affichait pâle et trop fin. Il a maintenant le même poids qu'un texte clair.
 - **Jeu 2D essayé dans l'éditeur.** La vue 2D montre enfin les cartes de tuiles, les lumières, les plans de décor et la météo, comme le jeu exporté. Pendant la lecture, elle suit la caméra du jeu, et les menus et le HUD (`.seui`) s'affichent et se cliquent.
 - À la taille d'ouverture de l'éditeur, le bouton du tutoriel de l'écran d'accueil et le bouton **Déployer** ne sont plus coupés.

@@ -221,8 +221,9 @@ impl ToolContext<'_> {
     }
 
     fn create_entity(&mut self, client: &str, args: &Map<String, Value>) -> Out {
-        let components: SerializedComponents = match args.get("components") {
+        let mut components: SerializedComponents = match args.get("components") {
             Some(Value::Object(map)) => map.clone().into_iter().collect(),
+            None if args.contains_key("name") => SerializedComponents::default(),
             _ => {
                 return Err(format!(
                     "argument « components » manquant (objet attendu) ; composants connus : {}",
@@ -230,6 +231,11 @@ impl ToolContext<'_> {
                 ));
             }
         };
+        if let Some(name) = args.get("name") {
+            components
+                .entry("Name".to_owned())
+                .or_insert_with(|| name.clone());
+        }
         let out = self.execute(
             client,
             "create_entity",
@@ -1255,14 +1261,16 @@ pub fn handle_request(ctx: &mut ToolContext<'_>, request: McpRequest) {
     let McpRequest {
         client,
         tool,
-        args,
+        mut args,
         reply,
     } = request;
+    let understood = crate::wording::understand(&mut ctx.engine.world, &tool, &mut args);
     let app = ctx.engine.world.get_resource::<crate::AppTools>();
     let ignored = crate::bounds::schema_of(&tool)
         .or_else(|| app?.0.iter().find(|d| d.name == tool).map(|d| &d.schema))
         .and_then(|schema| crate::bounds::unknown_args(&tool, schema, &args));
-    let result: ToolReply = match crate::bounds::check_tool(&tool, &args)
+    let result: ToolReply = match understood
+        .and_then(|()| crate::bounds::check_tool(&tool, &args))
         .and_then(|()| ctx.call(&client, &tool, &args))
     {
         Ok((mut content, summary)) => {
