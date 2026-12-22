@@ -53,7 +53,8 @@ pub fn two_bone_ik(
     let t = c.lerp(target, weight.clamp(0.0, 1.0));
     let l1 = (b - a).length();
     let l2 = (c - b).length();
-    if l1 < 1e-6 || l2 < 1e-6 {
+    // Os trop court (ou abîmé) pour plier : la marge du `clamp` ci-dessous n'y tient pas.
+    if !(l1 > 2e-4 && l2 > 2e-4 && (l1 + l2).is_finite()) {
         return (c - t).length();
     }
     let to_target = t - a;

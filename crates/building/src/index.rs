@@ -107,6 +107,9 @@ impl ObjectKind {
     }
 }
 
+/// Plus grand uid suivi par le compteur (entier exact en Luau et en JSON).
+const MAX_UID: u64 = (1 << 53) - 1;
+
 /// Résumé d'une pièce dans l'index.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PieceInfo {
@@ -284,6 +287,15 @@ impl WorldObjects {
         uid
     }
 
+    /// Les prochains uid seront plus grands que `uid`. Un uid démesuré (écrit à la main dans
+    /// une scène) ne compte pas : la suite repartirait d'un nombre que ni la base ni Luau ne
+    /// savent garder exactement.
+    pub(crate) fn skip_uids(&mut self, uid: u64) {
+        if uid <= MAX_UID {
+            self.next_uid = self.next_uid.max(uid + 1);
+        }
+    }
+
     /// Prochain uid libre.
     #[must_use]
     pub fn next_uid(&self) -> u64 {
@@ -331,7 +343,7 @@ impl WorldObjects {
     fn index(&mut self, world: &World, uid: u64, entity: Entity) {
         self.unindex(uid);
         self.by_uid.insert(uid, entity);
-        self.next_uid = self.next_uid.max(uid + 1);
+        self.skip_uids(uid);
         let kind = ObjectKind::of(world, entity);
         self.kinds.insert(uid, kind);
         match kind {

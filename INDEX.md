@@ -7,7 +7,7 @@ Dernière mise à jour : phase 68 (dialogues IA maison), après la phase 67, pui
 
 Fichiers racine : `README.md` (présentation), `LICENSE` (GNU GPL v3), `EXCEPTION-JEUX.md` (exception « Jeux libres » : jeux vendables sans redevance, attribution obligatoire), `TRADEMARK.md` (nom et logo réservés au projet officiel ; fichiers du logo dans `assets/branding/`), `CONTRIBUTING.md` (issues, PR, licence des contributions), `CHANGELOG.md` (journal des versions), `SECURITY.md` (signaler une faille), `CODE_OF_CONDUCT.md`. Dépôt : `.github/` (CODEOWNERS, modèles d'issues et de PR, workflows `ci.yml`, `release.yml`, `release-windows.yml`), guide `docs/depot.md`, CI et runners `docs/ci.md` (config nextest `.config/nextest.toml`), wiki `docs/wiki/` (publié par `scripts/publish-wiki.ps1`).
 
-Fuzzing : `fuzz/` (hors workspace ; cibles `net_server`, `net_client`, `sescene`, `semod`), mode d'emploi dans `docs/fuzzing.md`. Alertes `cargo audit` acceptées et justifiées : `.cargo/audit.toml`.
+Fuzzing : `fuzz/` (hors workspace ; cibles `net_server`, `net_client`, `sescene`, `semod`), mode d'emploi dans `docs/fuzzing.md`. Valeurs extrêmes dans tous les composants : `crates/server/tests/common/extremes.rs`, utilisé par les tests `valeurs_extremes` du serveur et de l'éditeur. Alertes `cargo audit` acceptées et justifiées : `.cargo/audit.toml`.
 
 ---
 
