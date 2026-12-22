@@ -33,6 +33,11 @@
 //! - [`Library::gas`], [`GasMix::state`] : pression d'un mélange réel et part condensée ;
 //! - [`GasMix::burn`] : combustion à volume constant.
 //!
+//! ## Chaleur et feu (phase 154)
+//!
+//! - [`Library::thermal`] : chaleur massique, conductivité, changements d'état et combustion ;
+//! - [`Thermal::strength`] : résistance qui reste à chaud ; [`blackbody`] : couleur du métal rouge.
+//!
 //! Chaque nombre est un [`Sourced`] : [`Origin`] dit s'il est mesuré, calculé ou choisi
 //! par défaut. Un jeu ajoute ses matériaux dans `assets/materials/*.semat`.
 
@@ -45,6 +50,7 @@ mod finish;
 mod fluid;
 mod fluid_optics;
 mod gas;
+mod heat;
 mod library;
 mod material;
 mod objects;
@@ -64,6 +70,10 @@ pub use finish::Finish;
 pub use fluid::{Fluid, PipeFlow, Regime, drag_coefficient, pipe_flow};
 pub use fluid_optics::{LiquidOptics, fresnel, fresnel_absorbing, refracted_cosine};
 pub use gas::{AIR_OXYGEN_SHARE, Combustion, GAS_CONSTANT, Gas, GasFuel, GasMix, GasState};
+pub use heat::{
+    AIR_OXYGEN, CELSIUS, Fuel, HEAT_PER_OXYGEN, STEFAN_BOLTZMANN, Thermal, Weakening,
+    air_convection, blackbody, flame_height,
+};
 pub use library::{Library, Source};
 pub use material::{BandAbsorption, Coefficients, Color, Material};
 pub use objects::{ObjectPlan, REAL_MATERIAL, plan_object};

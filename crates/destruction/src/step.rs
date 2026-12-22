@@ -19,7 +19,7 @@ use glam::{Quat, Vec3};
 use se_audio::contact::{BodySpec, Broken, Burst, Outline, SoundParts, WorldSounds};
 use se_command::{EntityId, MatterLibrary, Signal, Signals};
 use se_core::{Engine, FixedStep};
-use se_ecs::{Material3d, Model3d, RealMaterial, Transform3d};
+use se_ecs::{Heat, Material3d, Model3d, RealMaterial, Transform3d};
 use se_liquid::{Basins, Solid};
 use se_matter::{Library, Property};
 use se_physics::rapier3d::parry::query::ShapeCastOptions;
@@ -260,12 +260,18 @@ fn matter_name(world: &World, entity: Entity) -> String {
 }
 
 fn resistance(world: &World, entity: Entity, matter: Brittle) -> Option<Resistance> {
+    // Le feu et la chaleur (phase 154) retirent une part de la résistance, sans toucher au
+    // réglage : un acier qui refroidit la retrouve.
+    let heated = world.get::<Heat>(entity).map_or(1.0, |h| h.strength);
     if let Some(rubble) = world.get::<Rubble>(entity) {
-        return Some(Resistance::cracked(matter, rubble));
+        let mut rubble = rubble.clone();
+        rubble.strength *= heated;
+        return Some(Resistance::cracked(matter, &rubble));
     }
     let breakable = world.get::<Breakable>(entity)?;
     let frame = Frame::of(world, entity)?;
     let mut breakable = breakable.clone();
+    breakable.strength *= heated;
     if frame.kind != BodyKind::Fixed {
         breakable.anchors = Anchors::None;
     }

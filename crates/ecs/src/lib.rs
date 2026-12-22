@@ -36,6 +36,7 @@ mod crowd;
 mod environment;
 mod error;
 mod gas;
+mod heat;
 mod hierarchy;
 mod id;
 mod layers;
@@ -73,6 +74,7 @@ pub use error::EcsError;
 pub use gas::{
     GasBlast, GasFlame, GasLink, GasPart, GasPiston, GasPump, GasShape, GasShell, GasVolume,
 };
+pub use heat::{Face, Heat, HeatSource, HeatState, RoomAir, Spray, SprayAgent};
 pub use hierarchy::{
     AttachedTo, Attachments, KeepWhenParentRemoved, LocalTransform, PARENT, Parent, attach,
     check_attach, children_of, descendants_of, detach, parent_id, parent_of, parents_first,

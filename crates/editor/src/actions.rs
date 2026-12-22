@@ -517,6 +517,31 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["liquid_tank"]),
     },
     EditorAction {
+        label: "Allumer",
+        place: "Inspecteur (Chaleur et feu)",
+        mcp: tools(&["heat_object"]),
+    },
+    EditorAction {
+        label: "Éteindre",
+        place: "Inspecteur (Chaleur et feu)",
+        mcp: tools(&["heat_spray"]),
+    },
+    EditorAction {
+        label: "Chauffer",
+        place: "Inspecteur (Chaleur et feu)",
+        mcp: tools(&["heat_object", "heat_state"]),
+    },
+    EditorAction {
+        label: "Arrêter",
+        place: "Inspecteur (Chaleur et feu)",
+        mcp: tools(&["heat_object"]),
+    },
+    EditorAction {
+        label: "Remettre à 20 °C",
+        place: "Inspecteur (Chaleur et feu)",
+        mcp: tools(&["heat_object"]),
+    },
+    EditorAction {
         label: "×",
         place: "Inspecteur (retirer le composant)",
         mcp: tools(&["remove_component"]),

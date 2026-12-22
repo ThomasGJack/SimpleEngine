@@ -47,6 +47,7 @@ mod gamegen;
 mod gameplay;
 mod gas;
 mod generation;
+mod heat;
 mod inputs;
 mod joints;
 mod journal;

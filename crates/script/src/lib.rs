@@ -43,6 +43,7 @@ mod flow;
 mod game;
 mod gas;
 mod gestures;
+mod heat;
 mod host;
 mod liquid;
 mod log;

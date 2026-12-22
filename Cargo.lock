@@ -841,6 +841,7 @@ dependencies = [
  "se_ecs",
  "se_gameplay",
  "se_gas",
+ "se_heat",
  "se_i18n",
  "se_input",
  "se_liquid",
@@ -1581,6 +1582,7 @@ dependencies = [
  "se_ecs",
  "se_gameplay",
  "se_gas",
+ "se_heat",
  "se_input",
  "se_liquid",
  "se_matter",
@@ -5543,6 +5545,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_heat"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_liquid",
+ "se_matter",
+ "se_physics",
+ "se_wind",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "se_i18n"
 version = "0.1.0"
 dependencies = [
@@ -5659,6 +5678,7 @@ dependencies = [
  "se_gameplay",
  "se_gas",
  "se_gen",
+ "se_heat",
  "se_i18n",
  "se_input",
  "se_liquid",
@@ -5981,6 +6001,7 @@ dependencies = [
  "se_destruction",
  "se_ecs",
  "se_gas",
+ "se_heat",
  "se_i18n",
  "se_liquid",
  "se_matter",
@@ -6430,6 +6451,7 @@ dependencies = [
  "se_ecs",
  "se_gameplay",
  "se_gas",
+ "se_heat",
  "se_input",
  "se_liquid",
  "se_living_city",
