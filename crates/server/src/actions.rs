@@ -14,8 +14,8 @@ use se_action::{
 use se_combat::{Health, Weapon};
 use se_command::EntityId;
 use se_ecs::{
-    Bolt, Cable, Electric, GasVolume, HerdMember, LiquidTank, Magnet, Model3d, Planting, SmokeFire,
-    Spray, Transform3d, Water,
+    Bolt, Cable, EffectStart, Electric, GasVolume, HerdMember, LiquidTank, Magnet, Model3d,
+    Planting, SmokeFire, Spray, Transform3d, Water,
 };
 use se_mcp::{McpRequest, Permission, ToolContent, ToolDef};
 use se_nav::NavDoor;
@@ -63,6 +63,30 @@ pub fn mark_replicated(world: &mut World) {
     let new: Vec<Entity> = query.iter(world).collect();
     for entity in new {
         world.entity_mut(entity).insert(Replicated);
+    }
+}
+
+/// Éteint les explosions finies : un joueur qui arrive plus tard ne les revoit pas.
+pub fn end_explosions(world: &mut World) {
+    /// Durée (s) d'une boule de feu et de sa fumée.
+    const OVER: f32 = 30.0;
+    let now = se_core::effect_time(world);
+    let mut query = world.query::<(Entity, &SmokeFire, &EffectStart)>();
+    let over: Vec<(Entity, SmokeFire)> = query
+        .iter(world)
+        .filter(|(_, fire, effect)| {
+            fire.enabled
+                && fire.burst > 0.0
+                && fire.power <= 0.0
+                && fire.smoke <= 0.0
+                && fire.repeat <= 0.0
+                && now - effect.start > OVER
+        })
+        .map(|(entity, fire, _)| (entity, *fire))
+        .collect();
+    for (entity, mut fire) in over {
+        fire.enabled = false;
+        world.entity_mut(entity).insert(fire);
     }
 }
 

@@ -1,30 +1,79 @@
 # Contribuer à SimpleEngine
 
-Merci de vouloir aider ! Les contributions sont les bienvenues, que ce soit pour signaler un bug, proposer une idée ou envoyer du code.
+Merci de vouloir aider ! Il y a de la place pour tout le monde, y compris si tu ne codes pas : essayer le moteur sur ta machine, traduire, écrire de la documentation, créer un petit jeu d'exemple ou corriger un bug.
+
+*English speakers are welcome: issues and pull requests can be written in English.*
+
+## Par où commencer
+
+1. Choisis une tâche dans la liste [« good first issue »](https://github.com/ThomasGJack/SimpleEngine/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22). Celles qui portent aussi l'étiquette [« sans code »](https://github.com/ThomasGJack/SimpleEngine/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22sans%20code%22) ne demandent pas de programmer.
+2. Écris un commentaire dans l'issue pour dire que tu t'en occupes. Tu n'as pas à attendre de réponse.
+3. Bloqué ? Pose ta question dans l'issue ou sur [Discord](https://discord.gg/WWAdCtxHwz). Il n'y a pas de question bête.
+
+Si tu changes d'avis, dis-le simplement dans l'issue : quelqu'un d'autre pourra la reprendre.
 
 ## Ouvrir une issue
 
-- **Bug** : dis ce que tu as fait, ce qui s'est passé, ce que tu attendais, ton système (Windows / Linux / macOS, carte graphique) et, si possible, les logs ou une capture d'écran.
-- **Idée** : explique le besoin (quel jeu, quel usage) avant la solution.
-- **Question** : pas de souci, une issue suffit.
+Le bouton [**New issue**](https://github.com/ThomasGJack/SimpleEngine/issues/new/choose) propose trois formulaires :
 
-Vérifie d'abord qu'une issue similaire n'existe pas déjà.
+- **Signaler un bug** : ce que tu as fait, ce qui s'est passé, ce que tu attendais, ton système et ta carte graphique.
+- **Proposer une idée** : le besoin (quel jeu, quel usage) avant la solution.
+- **Demander de l'aide** : pour tout le reste.
 
-## Proposer une pull request
+Vérifie d'abord qu'une issue similaire n'existe pas déjà. Une faille de sécurité se signale [en privé](SECURITY.md).
 
-1. Pour un changement important, ouvre d'abord une issue pour en discuter : ça évite de coder quelque chose qui ne sera pas fusionné.
-2. Lis [`CLAUDE.md`](CLAUDE.md) (règles d'architecture), [`INDEX.md`](INDEX.md) (où est quoi) et [`ROADMAP.md`](ROADMAP.md) (phase en cours).
-3. Fais un fork, puis crée une branche depuis `main` : `feat/<sujet>`, `fix/<sujet>` ou `docs/<sujet>` (voir [`docs/depot.md`](docs/depot.md)). Fais des commits clairs.
-4. Avant d'envoyer, vérifie que tout passe :
+## Modifier un texte, sans rien installer
+
+Pour la documentation et les traductions, un navigateur suffit :
+
+1. Ouvre le fichier sur GitHub et clique sur le crayon, en haut à droite. GitHub crée ta copie du dépôt (un *fork*).
+2. Fais ta modification et regarde l'onglet **Preview**.
+3. Clique sur **Commit changes**, puis sur **Create pull request**.
+
+Les pages du wiki sont dans [`docs/wiki/`](docs/wiki). Tu n'as aucune commande à lancer.
+
+## Modifier le code
+
+### Préparer sa machine
+
+- [rustup](https://rustup.rs) : il installe tout seul la bonne version de Rust.
+- **Windows** : [Visual Studio Build Tools](https://visualstudio.microsoft.com/fr/visual-cpp-build-tools/), avec « Développement Desktop en C++ ».
+- **Linux** (Debian, Ubuntu) : `sudo apt install build-essential libasound2-dev libudev-dev`.
+
+Fais un fork sur GitHub, puis :
+
+```bash
+git clone https://github.com/<ton-compte>/SimpleEngine.git
+cd SimpleEngine
+git switch -c fix/mon-sujet
+cargo run -p editor
+```
+
+La première compilation est longue. Les suivantes ne refont que ce qui a changé.
+
+### Trouver son chemin
+
+[`INDEX.md`](INDEX.md) dit où se trouve chaque partie du moteur : cherches-y un mot de ta tâche au lieu de tout lire. Les règles d'architecture sont dans [`CLAUDE.md`](CLAUDE.md). Pour un changement important, ou qui touche une phase de [`ROADMAP.md`](ROADMAP.md), ouvre d'abord une issue pour en discuter : ça évite de coder quelque chose qui ne sera pas fusionné.
+
+### Avant d'envoyer
+
+1. Vérifie la partie que tu as modifiée. Pour `crates/i18n`, le paquet s'appelle `se_i18n` (le nom est dans son `Cargo.toml`) :
+
+   ```bash
+   cargo fmt --all
+   cargo clippy -p se_i18n --all-targets -- -D warnings
+   cargo test -p se_i18n
    ```
-   cargo fmt
-   cargo clippy -- -D warnings
-   cargo test
-   ```
-   (ou `scripts/ci.sh` / `scripts/ci.ps1`).
-5. Si tu ajoutes ou déplaces un module ou une fonction publique, mets à jour `INDEX.md` dans la même PR.
-6. Ajoute une ligne dans la section **Non publié** de [`CHANGELOG.md`](CHANGELOG.md).
-7. Ouvre la PR vers `main` (le modèle de PR se remplit tout seul) en expliquant ce qu'elle change et pourquoi.
+
+   La vérification complète (`scripts/ci.sh` ou `scripts/ci.ps1`) prend longtemps : GitHub la fera pour toi.
+2. Si tu ajoutes ou déplaces un module ou une fonction publique, mets à jour `INDEX.md`.
+3. Ajoute une ligne dans la section **Non publié** de [`CHANGELOG.md`](CHANGELOG.md).
+
+### Ouvrir la pull request
+
+Ouvre-la vers `main` et explique ce qu'elle change et pourquoi. Écris « Corrige #12 » pour la relier à son issue. Tu peux l'ouvrir en brouillon pour avoir un avis avant d'avoir fini.
+
+Branches : `feat/<sujet>`, `fix/<sujet>` ou `docs/<sujet>`. Pour ta première pull request, GitHub attend l'accord du mainteneur avant de lancer les vérifications : c'est normal si rien ne démarre tout de suite.
 
 ### Conventions
 
