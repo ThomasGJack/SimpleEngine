@@ -4,17 +4,14 @@ SimpleEngine embarque un serveur **MCP** (Model Context Protocol) : un assistant
 
 ## 1. Démarrer le moteur avec le MCP
 
-L'éditeur démarre automatiquement le serveur MCP sur `127.0.0.1:7878` (ta machine uniquement, jamais sur le réseau). Le jeton secret est créé dans `<ton projet>/.simpleengine/mcp.toml`.
+1. Lance **SimpleEngine** et crée un projet ([Premiers pas](Premiers-pas)).
+2. En haut à droite, **MCP actif** confirme que le serveur est démarré.
 
-Sans éditeur, le client peut aussi l'ouvrir :
-
-```bash
-client examples/quete/assets/scenes/quete.sescene --mcp --paused
-```
+Il écoute sur `127.0.0.1:7878` : ta machine uniquement, jamais le réseau. Son jeton secret est dans un fichier `mcp.toml`, à ne pas partager.
 
 ## 2. Brancher ton assistant IA
 
-Dans l'éditeur, **Paramètres → IA** affiche l'adresse et le jeton à copier. Ajoute ce serveur MCP dans ton client (Claude Code, Claude Desktop ou tout client compatible MCP Streamable HTTP), avec le jeton dans l'en-tête `Authorization: Bearer <jeton>`.
+Dans l'éditeur, **Paramètres → IA (MCP)…** affiche l'adresse et le jeton à copier. Ajoute ce serveur MCP dans ton client (Claude Code, Claude Desktop ou tout client compatible MCP Streamable HTTP), avec le jeton dans l'en-tête `Authorization: Bearer <jeton>`.
 
 Permissions par client : `read` (lire), `scenes` (modifier les scènes), `scripts` (écrire des scripts), `run` (lancer, mettre en pause). Avant une suppression ou un écrasement, le moteur demande confirmation.
 

@@ -3,14 +3,14 @@
 //!
 //! L'outil MCP `read_ui` lit les mêmes composants : l'IA lit ce que voit le joueur.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use se_core::Engine;
 use se_ecs::UiLabel;
 use se_render::{Camera2d, Sprite};
 use se_ui::taffy::{self, style_helpers::length};
-use se_ui::{Font, PanelStyle, TextStyle, TextureLoader, Ui, UiRenderer, hex, srgb};
+use se_ui::{DEFAULT_FONT, Font, PanelStyle, TextStyle, TextureLoader, Ui, UiRenderer, hex, srgb};
 
 /// Textes à l'écran, dans l'ordre de la scène.
 #[must_use]
@@ -31,6 +31,23 @@ pub struct Hud {
     shown: Vec<UiLabel>,
 }
 
+/// Police des textes d'un jeu : `<assets>/fonts/Manrope.ttf`, ou celle du moteur si le projet
+/// n'en a pas (cas d'un projet créé depuis un modèle).
+///
+/// # Errors
+/// Police du projet illisible.
+pub fn project_font(assets: &Path) -> Result<Font> {
+    let own = assets.join(DEFAULT_FONT);
+    if own.exists() {
+        return Font::default_with_fallbacks(assets)
+            .with_context(|| format!("police « {} » illisible", own.display()));
+    }
+    Ok(Font::from_bytes(
+        include_bytes!("../../../assets/fonts/Manrope.ttf").to_vec(),
+        "Manrope.ttf (moteur)",
+    )?)
+}
+
 impl Hud {
     /// HUD dont la police est cherchée dans `<asset_root>/fonts/Manrope.ttf` (ou celle du
     /// moteur si le projet n'en a pas).
@@ -45,21 +62,9 @@ impl Hud {
         }
     }
 
-    fn font(&self) -> Result<Font> {
-        let own = self.asset_root.join("fonts/Manrope.ttf");
-        if own.exists() {
-            return Font::from_file(&own)
-                .with_context(|| format!("police « {} » illisible", own.display()));
-        }
-        Ok(Font::from_bytes(
-            include_bytes!("../../../assets/fonts/Manrope.ttf").to_vec(),
-            "Manrope.ttf (moteur)",
-        )?)
-    }
-
     fn rebuild(&mut self, labels: &[UiLabel]) -> Result<()> {
         if self.ui.is_none() {
-            self.ui = Some(Ui::new(self.font()?));
+            self.ui = Some(Ui::new(project_font(&self.asset_root)?));
         }
         let Some(ui) = self.ui.as_mut() else {
             return Ok(());
@@ -77,11 +82,14 @@ impl Hud {
             };
             let panel = ui.panel(root, style);
             let [r, g, b, a] = label.color;
-            ui.text(
-                panel,
-                label.text.clone(),
-                TextStyle::new(label.size).color(srgb(r, g, b, a)),
-            );
+            // Une ligne de texte par ligne du composant (tableau des scores, liste d'objectifs).
+            for line in label.text.lines() {
+                ui.text(
+                    panel,
+                    line.to_owned(),
+                    TextStyle::new(label.size).color(srgb(r, g, b, a)),
+                );
+            }
         }
         Ok(())
     }

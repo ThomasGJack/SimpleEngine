@@ -21,6 +21,9 @@ pub struct ProjectFile {
     pub version: u32,
     /// Nom affiché du jeu (titre de la fenêtre).
     pub name: String,
+    /// Phase 108 : ce que contient le projet, en une phrase (liste des exemples).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
     /// Version du jeu (libre, ex. « 0.1.0 »).
     #[serde(default = "default_game_version")]
     pub game_version: String,
@@ -53,6 +56,25 @@ pub struct ProjectFile {
     /// par défaut.
     #[serde(default, skip_serializing_if = "ModsSettings::is_default")]
     pub mods: ModsSettings,
+    /// Phase 108 : jeu en ligne, section `[multiplayer]` (absente : jeu solo).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub multiplayer: Option<MultiplayerSettings>,
+}
+
+/// Section `[multiplayer]` d'un `.seproj` : le serveur lancé par « Jouer à plusieurs » et
+/// rejoint par le jeu compilé (phase 108).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MultiplayerSettings {
+    /// Configuration `.seserver`, relative au dossier des assets.
+    pub server: String,
+    /// Adresse que rejoint le jeu compilé (`IP:PORT` ou `nom.de.domaine:port`).
+    #[serde(default = "default_address")]
+    pub address: String,
+}
+
+fn default_address() -> String {
+    "127.0.0.1:5000".to_owned()
 }
 
 /// Section `[pipeline]` d'un `.seproj` (phase 60). Tout est activé par défaut.
@@ -239,6 +261,25 @@ impl ProjectFile {
         if let Err(reason) = self.mods.validate() {
             return fail(reason);
         }
+        if let Some(multiplayer) = &self.multiplayer {
+            if !is_safe_relative(&multiplayer.server) {
+                return fail(format!(
+                    "multiplayer.server = « {} » doit être un fichier .seserver relatif au \
+                     dossier des assets, sans « .. »",
+                    multiplayer.server
+                ));
+            }
+            if !multiplayer
+                .address
+                .rsplit_once(':')
+                .is_some_and(|(host, port)| !host.is_empty() && port.parse::<u16>().is_ok())
+            {
+                return fail(format!(
+                    "multiplayer.address = « {} » ; attendu : adresse:port, ex. 127.0.0.1:5000",
+                    multiplayer.address
+                ));
+            }
+        }
         if self.steam.is_some_and(|s| s.app_id == 0) {
             return fail(
                 "steam.app_id ne peut pas valoir 0 (480 = application de test)".to_owned(),
@@ -325,6 +366,19 @@ mod tests {
         assert!(p.vr);
         let again = ProjectFile::from_toml(&p.to_toml().unwrap(), "test").unwrap();
         assert_eq!(again, p);
+    }
+
+    #[test]
+    fn multiplayer_section_is_checked() {
+        let read = |section: &str| {
+            ProjectFile::from_toml(&format!("{MINIMAL}[multiplayer]\n{section}"), "test")
+        };
+        let ok = read("server = \"serveur.seserver\"\n").unwrap();
+        assert_eq!(ok.multiplayer.unwrap().address, "127.0.0.1:5000");
+        let err = read("server = \"../x.seserver\"\n").unwrap_err();
+        assert!(err.to_string().contains("multiplayer.server"), "{err}");
+        let err = read("server = \"a.seserver\"\naddress = \"localhost\"\n").unwrap_err();
+        assert!(err.to_string().contains("adresse:port"), "{err}");
     }
 
     #[test]

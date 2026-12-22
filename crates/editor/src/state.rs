@@ -125,6 +125,29 @@ pub struct EditorState {
     /// Sauvegarde automatique plus récente que la scène ouverte, proposée à la restauration.
     pub autosave_offer: Option<PathBuf>,
     scene_jumps: Vec<SceneJump>,
+    /// Projet ouvert (phase 108) ; `None` : aucun (écran d'accueil) ou simple dossier d'assets.
+    pub project: Option<crate::project::OpenProject>,
+    /// Augmente à chaque changement de projet : la fenêtre recrée alors son viewport.
+    pub project_generation: u64,
+    /// Liste des projets récents.
+    pub recent_file: PathBuf,
+    /// Tutoriel interactif en cours (phase 109).
+    pub tutorial: Option<crate::tutorial::Tutorial>,
+    /// Partie à plusieurs lancée par l'éditeur (phase 108).
+    pub(crate) local_match: Option<crate::multiplayer::LocalMatch>,
+}
+
+/// Objet courant créé par la hiérarchie.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ObjectKind {
+    /// Carré blanc 2D.
+    Square,
+    /// Cube 3D.
+    Cube,
+    /// Texte affiché à l'écran.
+    Text,
+    /// Lumière ponctuelle 3D.
+    Light,
 }
 
 /// Intervalle par défaut de la sauvegarde automatique de la scène.
@@ -225,6 +248,11 @@ impl EditorState {
             autosave_interval: AUTOSAVE_INTERVAL,
             autosave_offer: None,
             scene_jumps: Vec::new(),
+            project: None,
+            project_generation: 0,
+            recent_file: se_starter::RecentProjects::default_file(),
+            tutorial: None,
+            local_match: None,
         };
         state.flush_game_messages();
         if let Some(e) = matter_error {
@@ -312,6 +340,46 @@ impl EditorState {
     /// Entité ECS de `id`, si elle existe.
     pub fn entity(&mut self, id: EntityId) -> Option<Entity> {
         entity_by_id(&mut self.engine.world, id).ok()
+    }
+
+    /// Reprend les numéros de build et de déploiement déjà annoncés de `other`.
+    pub(crate) fn keep_job_counters(&mut self, other: &Self) {
+        self.build_seen = other.build_seen;
+        self.deploy_seen = other.deploy_seen;
+    }
+
+    /// Crée un objet courant en `at` et le sélectionne (annulable).
+    pub fn create_object(&mut self, kind: ObjectKind, at: glam::Vec3) {
+        use serde_json::json;
+        let round = |v: f32| (f64::from(v) * 100.0).round() / 100.0;
+        let place = json!({ "translation": [round(at.x), round(at.y), round(at.z)] });
+        let components = match kind {
+            ObjectKind::Square => return self.create_entity("carré", [at.x, at.y]),
+            ObjectKind::Cube => json!({
+                "Name": "cube",
+                "Transform3d": place,
+                "Model3d": { "model": "@cube" },
+            }),
+            ObjectKind::Text => json!({
+                "Name": "texte",
+                "UiLabel": { "text": "Bonjour", "position": [40, 40], "size": 32 },
+            }),
+            ObjectKind::Light => json!({
+                "Name": "lumière",
+                "Transform3d": place,
+                "PointLight": {},
+            }),
+        };
+        let serde_json::Value::Object(map) = components else {
+            return;
+        };
+        if let Some(out) = self.execute(Command::CreateEntity {
+            id: None,
+            components: map.into_iter().collect(),
+            scene_order: None,
+        }) {
+            self.selected = out.entity;
+        }
     }
 
     /// Crée une entité vide nommée, la sélectionne.
@@ -932,7 +1000,9 @@ impl EditorState {
         self.collect_script_logs();
         self.collect_build_result();
         self.collect_deploy_result();
+        self.multiplayer_frame();
         self.autosave_tick();
+        self.update_tutorial();
     }
 
     /// Bouton « Déployer » (phase 40) : même chemin que l'outil MCP `deploy_server`.
