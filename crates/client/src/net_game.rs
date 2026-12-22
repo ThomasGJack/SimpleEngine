@@ -581,6 +581,7 @@ impl NetScripts {
             self.accumulator -= step;
             self.host.run_tick(world, step.as_secs_f32());
             se_script_api::camera_step(world, step.as_secs_f32());
+            se_script_api::ui::subtitles_step(world, step.as_secs_f32());
             ticks += 1;
         }
         if let Some(mut outbox) = world.get_resource_mut::<se_script_api::NetOutbox>() {
@@ -693,6 +694,9 @@ impl NetSession {
             PathBuf::from(".simpleengine/resource_cache").join(safe)
         });
         let scripts = NetScripts::new(cache, &engine)?;
+        if let Some(error) = crate::accessibility::load(&mut engine.world, &options.assets) {
+            eprintln!("{error}");
+        }
         let chat = ChatOverlay::new(options.assets.clone());
         let city = CityView::new(options.assets.clone(), options.quality);
         let race = RaceView::new(options.assets.clone(), options.quality);
@@ -855,9 +859,17 @@ impl NetSession {
             .net
             .display_tick()
             .map(|t| t / se_core::DEFAULT_TICK_RATE);
-        let in_city = self
-            .city
-            .update(&mut self.engine, dt, server_time, player, vehicle_yaw);
+        let id = self.net.player();
+        let body = (
+            id.and_then(|id| self.net.mirror_entity(id)),
+            vehicle_yaw.or_else(|| {
+                let pose = self.net.display_pose(id?)?;
+                Some(pose.transform.rotation)
+            }),
+        );
+        let in_city =
+            self.city
+                .update(&mut self.engine, dt, server_time, player, vehicle_yaw, body);
         let car = self.vehicles.display_transform(&self.net);
         let in_race = self.race.update(&mut self.engine.world, dt, car);
         let (transform, camera) = in_city.or(in_race).unwrap_or_else(|| {
@@ -1136,7 +1148,10 @@ struct NetApp {
     pressed: HashSet<KeyCode>,
     /// Phase 171 : commandes, sons et écrans d'un jeu de voiture.
     race_io: Option<GameIo>,
-    race_ui: Option<GameUi>,
+    /// Écrans du jeu : course, ville, panneaux posés dans la scène.
+    game_ui: Option<GameUi>,
+    /// Les écrans n'ont pas pu être chargés : dit une fois.
+    ui_failed: Option<()>,
     race_held: (bool, bool),
     cursor: Option<Vec2>,
     cursor_moved: bool,
@@ -1240,7 +1255,8 @@ impl NetApp {
 
     /// Un écran à boutons du jeu de voiture est ouvert : Entrée valide au lieu d'ouvrir le chat.
     fn race_menu(&self) -> bool {
-        self.race_ui.is_some()
+        self.game_ui.is_some()
+            && self.session.race.active()
             && self
                 .session
                 .engine
@@ -1255,13 +1271,13 @@ impl NetApp {
         let session = &mut self.session;
         let world = &mut session.engine.world;
         let assets = session.options.assets.clone();
-        for message in crate::race_view::ensure_ui(&mut self.race_ui, world, &assets) {
+        for message in crate::race_view::ensure_ui(&mut self.game_ui, world, &assets) {
             println!("{message}");
         }
         if let Some(io) = &mut self.race_io {
             io.after_ticks(world);
         }
-        let Some(ui) = &mut self.race_ui else {
+        let Some(ui) = &mut self.game_ui else {
             return false;
         };
         let pointer = self.cursor.filter(|_| self.cursor_moved || self.click);
@@ -1272,6 +1288,85 @@ impl NetApp {
             println!("{message}");
         }
         session.race.on_ui(world, &events)
+    }
+
+    /// Phase 144 : écrans d'un jeu en ligne. Une ville a sa minimap et sa carte ; les écrans
+    /// posés dans la scène d'un autre jeu répondent aussi.
+    fn game_frame(&mut self, size: (u32, u32)) {
+        let session = &mut self.session;
+        let world = &mut session.engine.world;
+        let assets = &session.options.assets;
+        let city = session.city.decor().is_some();
+        if self.game_ui.is_none() {
+            if city {
+                match GameUi::with_screens(world, assets, &crate::city_view::SCREENS) {
+                    Ok((mut ui, messages)) => {
+                        ui.messages.extend(messages);
+                        if let Some(mut flow) = world.get_non_send_mut::<se_ui::UiFlow>()
+                            && let Err(e) = flow.reset(crate::city_view::HUD_SCREEN)
+                        {
+                            ui.messages.push(e.to_string());
+                        }
+                        self.game_ui = Some(ui);
+                    }
+                    Err(e) => {
+                        if self.ui_failed.replace(()).is_none() {
+                            eprintln!("écrans de la ville : {e:#}");
+                        }
+                    }
+                }
+            } else if world
+                .query::<&se_ecs::WorldPanel>()
+                .iter(world)
+                .next()
+                .is_some()
+            {
+                let (loaded, messages) = GameUi::load(world, assets, None);
+                for message in messages {
+                    if self.ui_failed.is_none() {
+                        println!("{message}");
+                    }
+                }
+                if loaded.is_none() {
+                    self.ui_failed = Some(());
+                }
+                self.game_ui = loaded;
+            }
+        }
+        let Some(ui) = &mut self.game_ui else {
+            return;
+        };
+        let pointer = self.cursor.filter(|_| self.cursor_moved || self.click);
+        ui.frame(world, &session.engine.registry, size, pointer, self.click);
+        self.cursor_moved = false;
+        self.click = false;
+        for message in ui.messages.drain(..) {
+            println!("{message}");
+        }
+    }
+
+    /// Ouvre ou ferme la carte de la ville.
+    fn toggle_map(&mut self) {
+        use crate::city_view::{HUD_SCREEN, MAP_SCREEN};
+        let world = &mut self.session.engine.world;
+        if let Some(mut flow) = world.get_non_send_mut::<se_ui::UiFlow>() {
+            if flow.current() == Some(MAP_SCREEN) {
+                flow.back();
+            } else if flow.current() == Some(HUD_SCREEN)
+                && let Err(e) = flow.open(MAP_SCREEN)
+            {
+                eprintln!("carte : {e}");
+            }
+        }
+    }
+
+    /// La carte de la ville est ouverte : Échap la ferme au lieu de quitter.
+    fn map_open(&self) -> bool {
+        self.session
+            .engine
+            .world
+            .get_non_send::<se_ui::UiFlow>()
+            .is_some_and(|f| f.current() == Some(crate::city_view::MAP_SCREEN))
     }
 
     /// Agit sur ce qui est à portée : porte, objet à ramasser ou à prendre, objet porté à
@@ -1353,10 +1448,14 @@ impl NetApp {
             self.shoot();
         }
         self.session.frame(dt, keys);
-        if let Some(size) = self.renderer.as_ref().filter(|_| racing).map(|r| r.size())
-            && self.race_frame(size)
-        {
-            event_loop.exit();
+        if let Some(size) = self.renderer.as_ref().map(WindowRenderer::size) {
+            if racing {
+                if self.race_frame(size) {
+                    event_loop.exit();
+                }
+            } else {
+                self.game_frame(size);
+            }
         }
         self.session.play_voice(&mut self.audio, dt);
         if let Some(position) = self.session.player_position() {
@@ -1380,7 +1479,7 @@ impl NetApp {
                 self.admin_panel.gpu_lost();
                 self.update_screen.gpu_lost();
                 self.session.chat.gpu_lost();
-                if let Some(ui) = &mut self.race_ui {
+                if let Some(ui) = &mut self.game_ui {
                     ui.gpu_lost();
                 }
             }
@@ -1403,6 +1502,12 @@ impl NetApp {
         let Some(renderer) = &mut self.renderer else {
             return Ok(());
         };
+        let world = &self.session.engine.world;
+        self.hud.sync(world);
+        let access = crate::accessibility::current(world);
+        self.admin_panel.set_accessibility(&access);
+        self.update_screen.set_accessibility(&access);
+        self.session.chat.set_accessibility(&access);
         let mut labels = self.session.city.labels(self.session.player_position_3d());
         labels.extend(self.session.action_labels());
         if self.session.net.state() != &ClientState::Connected {
@@ -1426,7 +1531,7 @@ impl NetApp {
             let size = renderer.size();
             let session = &mut self.session;
             let mut sprites = self.hud.sprites(&labels, renderer, &camera, size)?;
-            if let Some(ui) = &mut self.race_ui {
+            if let Some(ui) = &mut self.game_ui {
                 sprites.extend(ui.sprites(&session.engine.world, renderer, &camera, size)?);
             }
             sprites.extend(session.chat.sprites(renderer, &camera, size, &|_| None)?);
@@ -1465,6 +1570,8 @@ impl NetApp {
             &mut load,
         )?;
         let size = renderer.size();
+        renderer.sprites_mut().color_matrix =
+            crate::accessibility::color_matrix(&self.session.engine.world);
         sprites.extend(self.hud.sprites(&labels, renderer, &self.camera, size)?);
         sprites.extend(self.admin_panel.sprites(
             &self.session.net,
@@ -1534,7 +1641,7 @@ impl ApplicationHandler for NetApp {
                 Entry::Taken => return,
                 Entry::Other => {}
             }
-        } else if self.race_ui.is_some()
+        } else if self.game_ui.is_some()
             && crate::game_ui::GameUi::handle_text_event(&mut self.session.engine.world, &event)
         {
             return;
@@ -1545,7 +1652,7 @@ impl ApplicationHandler for NetApp {
             if let Some(io) = &mut self.race_io {
                 io.handle_key_event(event);
             }
-            if let Some(ui) = &mut self.race_ui {
+            if let Some(ui) = &mut self.game_ui {
                 ui.handle_key_event(event);
             }
         }
@@ -1564,7 +1671,9 @@ impl ApplicationHandler for NetApp {
                         ..
                     },
                 ..
-            } if self.session.chat.typing() || (code == KeyCode::Enter && !self.race_menu()) => {
+            } if self.session.chat.typing()
+                || (code == KeyCode::Enter && !self.race_menu() && !self.map_open()) =>
+            {
                 // Phase 36 : saisie du chat (Entrée ouvre / envoie, Échap annule).
                 if state == ElementState::Pressed {
                     match code {
@@ -1593,7 +1702,10 @@ impl ApplicationHandler for NetApp {
                 ..
             } => match state {
                 // Les écrans du jeu de voiture s'occupent d'Échap (pause, quitter).
-                ElementState::Pressed if code == KeyCode::Escape && self.race_ui.is_some() => {}
+                ElementState::Pressed
+                    if code == KeyCode::Escape
+                        && self.game_ui.is_some()
+                        && (self.session.race.active() || self.map_open()) => {}
                 ElementState::Pressed if code == KeyCode::Escape => event_loop.exit(),
                 ElementState::Pressed => {
                     if !self.admin_panel.key(code, &mut self.session.net)
@@ -1607,6 +1719,7 @@ impl ApplicationHandler for NetApp {
                             }
                             // Au volant, E est le palonnier ; à pied, il prend ou donne.
                             KeyCode::KeyE => self.use_object(),
+                            KeyCode::KeyM => self.toggle_map(),
                             KeyCode::KeyH => session.city.toggle_help(),
                             KeyCode::Digit1 => session.city.buy(&mut session.net, 0),
                             KeyCode::Digit2 => session.city.buy(&mut session.net, 1),
@@ -1637,7 +1750,7 @@ impl ApplicationHandler for NetApp {
                 if let Some(io) = &mut self.race_io {
                     io.release_all(&mut self.session.engine.world);
                 }
-                if let Some(ui) = &mut self.race_ui {
+                if let Some(ui) = &mut self.game_ui {
                     ui.release_all();
                 }
             }
@@ -1689,7 +1802,8 @@ fn run_window(options: NetOptions) -> Result<()> {
         camera: Camera2d::new(Vec2::ZERO, VIEW_HEIGHT),
         pressed: HashSet::new(),
         race_io: None,
-        race_ui: None,
+        game_ui: None,
+        ui_failed: None,
         race_held: (false, false),
         cursor: None,
         cursor_moved: false,

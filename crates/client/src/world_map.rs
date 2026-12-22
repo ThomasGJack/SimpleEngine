@@ -111,9 +111,7 @@ pub fn set_focus(world: &mut World, focus: Option<MapFocus>) {
     if focus.is_none() && !world.contains_resource::<WorldMap>() {
         return;
     }
-    world
-        .get_resource_or_insert_with(WorldMap::default)
-        .focus = focus;
+    world.get_resource_or_insert_with(WorldMap::default).focus = focus;
 }
 
 // ───────────── Dessin du fond ─────────────
@@ -286,9 +284,18 @@ fn scenery(world: &mut World, assets: &Path) -> (u64, Scenery) {
         water: Vec::new(),
     };
     let mut h = std::hash::DefaultHasher::new();
-    let mut models =
-        world.query_filtered::<(&Transform3d, &Model3d, Option<&RigidBody3d>), Fixed>();
-    for (t, m, body) in models.iter(world) {
+    // Morceaux cuits d'un terrain : le terrain lui-même est dessiné, avec son relief.
+    let terrains: Vec<String> = world
+        .query_filtered::<&Name, With<se_terrain::TerrainComponent>>()
+        .iter(world)
+        .map(|n| format!("{} / ", n.0))
+        .collect();
+    let mut models = world
+        .query_filtered::<(&Transform3d, &Model3d, Option<&RigidBody3d>, Option<&Name>), Fixed>();
+    for (t, m, body, name) in models.iter(world) {
+        if name.is_some_and(|n| terrains.iter().any(|t| n.0.starts_with(t))) {
+            continue;
+        }
         if body.is_some_and(|b| b.kind != BodyKind::Fixed) || m.tint[3] < 0.05 {
             continue;
         }
@@ -359,7 +366,11 @@ fn footprint(shape: &Shape, bounds: (Vec3, Vec3)) -> Option<Footprint> {
     let mut y = (f32::MAX, f32::MIN);
     for i in 0..8 {
         let pick = |bit: u32, a: f32, b: f32| if i >> bit & 1 == 0 { a } else { b };
-        let p = Vec3::new(pick(0, lo.x, hi.x), pick(1, lo.y, hi.y), pick(2, lo.z, hi.z));
+        let p = Vec3::new(
+            pick(0, lo.x, hi.x),
+            pick(1, lo.y, hi.y),
+            pick(2, lo.z, hi.z),
+        );
         let p = shape.matrix.transform_point3(p);
         y = (y.0.min(p.y), y.1.max(p.y));
     }
@@ -481,7 +492,9 @@ fn draw_scenery(scenery: &Scenery) -> Option<MapGround> {
             // Liseré sombre d'un pixel : deux objets voisins restent distincts.
             let c = f.corners.iter().sum::<Vec2>() / 4.0;
             let px = 1.0 / canvas.scale;
-            let inner = f.corners.map(|p| p + (c - p).normalize_or_zero() * px * 1.4);
+            let inner = f
+                .corners
+                .map(|p| p + (c - p).normalize_or_zero() * px * 1.4);
             canvas.polygon(&inner, color, 1.0);
         }
     }
@@ -574,7 +587,8 @@ fn pose(world: &World, entity: Entity) -> Option<(Vec2, f32)> {
 }
 
 /// Cap d'une direction de la carte : 0 = nord, sens horaire.
-fn heading_of(direction: Vec2) -> f32 {
+#[must_use]
+pub fn heading_of(direction: Vec2) -> f32 {
     if direction.length_squared() < 1.0e-8 {
         0.0
     } else {
@@ -735,10 +749,11 @@ fn view_of(world: &mut World, flow: &UiFlow, request: &MapRequest<'_>) -> MapVie
     let (mut center, mut range) = (focus.position, request.range / zoom);
     if request.range <= 0.0 {
         // Monde entier ; agrandi, la carte suit le joueur sans sortir du monde.
-        let (lo, hi) = ground.as_ref().map_or(
-            (focus.position - 100.0, focus.position + 100.0),
-            |g| (g.min, g.max),
-        );
+        let (lo, hi) = ground
+            .as_ref()
+            .map_or((focus.position - 100.0, focus.position + 100.0), |g| {
+                (g.min, g.max)
+            });
         let half = (hi - lo) * 0.5;
         range = half.max_element().max(1.0) / zoom;
         let slack = (half - range).max(Vec2::ZERO);
@@ -788,10 +803,7 @@ pub(crate) fn update_layer(world: &mut World, flow: &UiFlow, layer: &mut Layer) 
 /// Remplit les cartes des écrans ouverts. `now` : fond dessiné tout de suite (capture, serveur
 /// sans fenêtre). Ne coûte rien sans carte à l'écran.
 pub fn update(world: &mut World, assets: &Path, now: bool) {
-    if !world
-        .get_non_send::<UiFlow>()
-        .is_some_and(UiFlow::has_map)
-    {
+    if !world.get_non_send::<UiFlow>().is_some_and(UiFlow::has_map) {
         return;
     }
     refresh_ground(world, assets, now);
@@ -868,7 +880,9 @@ mod tests {
             )
         };
         world.spawn(cube(-20.0));
-        let walker = world.spawn((cube(20.0), CharacterController::default())).id();
+        let walker = world
+            .spawn((cube(20.0), CharacterController::default()))
+            .id();
         let (first, s) = scenery(&mut world, Path::new("."));
         assert_eq!(s.shapes.len(), 1);
         let ground = draw_scenery(&s).unwrap();

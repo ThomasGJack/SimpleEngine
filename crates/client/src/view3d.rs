@@ -1928,10 +1928,9 @@ fn offscreen_frame<T>(
     renderer.sprites_mut().color_matrix = crate::accessibility::color_matrix(&engine.world);
     crate::world_panels::sync(&mut engine.world, &engine.registry, &models.asset_root);
     let cameras: Vec<Camera3d> = views.iter().map(|(_, c)| *c).collect();
-    let panels =
-        models
-            .panels
-            .prepare(&mut engine.world, &models.asset_root, renderer, &cameras);
+    let panels = models
+        .panels
+        .prepare(&mut engine.world, &models.asset_root, renderer, &cameras);
     let frames = scene.frames(&views, &instances, (&agents, &movers), &panels, &frame);
     let rects: Vec<_> = views.iter().map(|(rect, _)| *rect).collect();
     let image = render(renderer, &rects, &frames)?;

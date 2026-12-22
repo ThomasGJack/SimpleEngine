@@ -16,7 +16,10 @@ use se_chat::{Bubble, BubbleBoard, ChatMessage};
 use se_net::NetClient;
 use se_render::{Camera2d, Sprite};
 use se_ui::taffy::style_helpers::{auto, length};
-use se_ui::{LineEditor, PanelStyle, TextEdit, TextStyle, TextureLoader, Ui, UiRenderer, hex};
+use se_ui::{
+    AccessibilitySettings, LineEditor, PanelStyle, TextEdit, TextStyle, TextureLoader, Ui,
+    UiRenderer, hex,
+};
 use se_voice::{HeardVoice, SAMPLE_RATE, VoiceMixer};
 
 /// Lignes de chat gardées à l'écran.
@@ -31,6 +34,7 @@ const INPUT_WIDTH: f32 = 460.0;
 pub struct ChatOverlay {
     asset_root: PathBuf,
     ui: Option<Ui>,
+    access: AccessibilitySettings,
     renderer: UiRenderer,
     bubbles: BubbleBoard,
     log: VecDeque<String>,
@@ -50,6 +54,7 @@ impl ChatOverlay {
             renderer: UiRenderer::new(&asset_root),
             asset_root,
             ui: None,
+            access: AccessibilitySettings::default(),
             bubbles: BubbleBoard::new(),
             log: VecDeque::new(),
             mixer: VoiceMixer::new(),
@@ -57,6 +62,14 @@ impl ChatOverlay {
             clock: 0.0,
             owed_samples: 0.0,
             received: 0,
+        }
+    }
+
+    /// Réglages d'accessibilité du joueur (taille des textes, contraste).
+    pub fn set_accessibility(&mut self, settings: &AccessibilitySettings) {
+        if self.access != *settings {
+            self.access = settings.clone();
+            self.ui = None;
         }
     }
 
@@ -182,7 +195,9 @@ impl ChatOverlay {
     ) -> Result<()> {
         if self.ui.is_none() {
             let font = crate::hud::project_font(&self.asset_root)?;
-            self.ui = Some(Ui::new(font));
+            let mut ui = Ui::new(font);
+            self.access.apply_to_ui(&mut ui);
+            self.ui = Some(ui);
         }
         let bubbles = self.bubbles.active(self.clock);
         let Some(ui) = self.ui.as_mut() else {

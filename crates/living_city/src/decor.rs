@@ -6,7 +6,7 @@ use std::sync::Arc;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
-use se_ecs::{ComponentRegistry, Model3d, Name, Transform3d};
+use se_ecs::{ComponentRegistry, MapMarker, Model3d, Name, Transform3d};
 use se_physics::Physics3d;
 use se_populate::{Flight, TrafficParams, TrafficSim, default_kit_models};
 use se_vehicle::GroundResource;
@@ -87,6 +87,14 @@ impl Decor {
                     ..Model3d::new("@cube")
                 },
                 shop.sign(),
+                // Phase 144 : sur la minimap et la carte.
+                MapMarker {
+                    label: shop.name.clone(),
+                    color: [0.96, 0.72, 0.24, 1.0],
+                    size: 7.0,
+                    category: "shops".to_owned(),
+                    ..MapMarker::default()
+                },
             );
             entities.push(world.spawn(sign).id());
         }

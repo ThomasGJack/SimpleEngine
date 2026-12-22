@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "name": "ville_carte",
+  "focus": "ville_carte.layer.shops",
+  "overlay": true,
+  "transition": "zoom",
+  "root": {
+    "type": "panel",
+    "children": [
+      {
+        "type": "panel",
+        "absolute": true,
+        "left": 0,
+        "top": 0,
+        "width": "100%",
+        "height": "100%",
+        "background": "scrim"
+      },
+      {
+        "type": "map",
+        "id": "ville_carte.carte",
+        "value": 0,
+        "absolute": true,
+        "right": 40,
+        "top": 40,
+        "width": 640,
+        "height": 640
+      },
+      {
+        "type": "panel",
+        "background": "panel",
+        "radius": 16,
+        "border": "border",
+        "absolute": true,
+        "left": 40,
+        "top": 40,
+        "width": 340,
+        "padding": 20,
+        "gap": 10,
+        "children": [
+          {
+            "type": "text",
+            "text": "Carte",
+            "size": 24
+          },
+          {
+            "type": "setting",
+            "text": "Commerces",
+            "width": 130,
+            "control": {
+              "type": "toggle",
+              "id": "ville_carte.layer.shops",
+              "value": true
+            }
+          },
+          {
+            "type": "setting",
+            "text": "Joueurs",
+            "width": 130,
+            "control": {
+              "type": "toggle",
+              "id": "ville_carte.layer.players",
+              "value": true
+            }
+          },
+          {
+            "type": "setting",
+            "text": "Zoom",
+            "width": 130,
+            "control": {
+              "type": "slider",
+              "id": "ville_carte.zoom",
+              "value": 100,
+              "min": 100,
+              "max": 800,
+              "step": 50,
+              "suffix": " %"
+            }
+          },
+          {
+            "type": "text",
+            "text": "Clique sur la carte pour poser un repère, et dessus pour l'enlever.",
+            "size": 13,
+            "color": "text_muted",
+            "width": 300
+          },
+          {
+            "type": "button",
+            "id": "ville_carte.clear",
+            "text": "Enlever le repère",
+            "action": "map_clear",
+            "width": 300
+          },
+          {
+            "type": "button",
+            "id": "ville_carte.close",
+            "text": "Fermer",
+            "action": "back",
+            "variant": "primary",
+            "width": 300
+          }
+        ]
+      }
+    ]
+  }
+}

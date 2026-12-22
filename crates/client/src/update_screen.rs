@@ -9,12 +9,13 @@ use anyhow::{Context, Result};
 use se_i18n::{SUPPORTED_LANGUAGES, Translator, detect_language, engine_translator};
 use se_net::UpdateNotice;
 use se_render::{Camera2d, Sprite};
-use se_ui::{PanelStyle, TextStyle, TextureLoader, Ui, UiRenderer, hex};
+use se_ui::{AccessibilitySettings, PanelStyle, TextStyle, TextureLoader, Ui, UiRenderer, hex};
 
 /// Construit et dessine l'écran de mise à jour avec l'UI en jeu (`se_ui`).
 pub struct UpdateScreen {
     asset_root: PathBuf,
     ui: Option<Ui>,
+    access: AccessibilitySettings,
     renderer: UiRenderer,
     shown: Option<(bool, String)>,
     tr: Option<Translator>,
@@ -29,8 +30,18 @@ impl UpdateScreen {
             renderer: UiRenderer::new(&asset_root),
             asset_root,
             ui: None,
+            access: AccessibilitySettings::default(),
             shown: None,
             tr: None,
+        }
+    }
+
+    /// Réglages d'accessibilité du joueur (taille des textes, contraste).
+    pub fn set_accessibility(&mut self, settings: &AccessibilitySettings) {
+        if self.access != *settings {
+            self.access = settings.clone();
+            self.ui = None;
+            self.shown = None;
         }
     }
 
@@ -63,7 +74,9 @@ impl UpdateScreen {
     fn rebuild(&mut self, notice: &UpdateNotice) -> Result<()> {
         if self.ui.is_none() {
             let font = crate::hud::project_font(&self.asset_root)?;
-            self.ui = Some(Ui::new(font));
+            let mut ui = Ui::new(font);
+            self.access.apply_to_ui(&mut ui);
+            self.ui = Some(ui);
         }
         let tr = self.translator()?.clone();
         let Some(ui) = self.ui.as_mut() else {

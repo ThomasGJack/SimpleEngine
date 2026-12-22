@@ -1341,6 +1341,7 @@ impl App {
         };
         let size = renderer.size();
         let labels = client::hud::visible_labels(&mut self.engine);
+        self.hud.sync(&self.engine.world);
         let mut sprites = self.hud.sprites(&labels, renderer, camera, size)?;
         if let Some(ui) = &mut self.game_ui {
             sprites.extend(ui.sprites(&self.engine.world, renderer, camera, size)?);
@@ -1369,6 +1370,8 @@ impl App {
             self.last_reload_check = now;
             scene.reload_changed(r2d, renderer.gpu());
         }
+        r2d.color_matrix = client::accessibility::color_matrix(&self.engine.world);
+        renderer.sprites_mut().color_matrix = r2d.color_matrix;
         let time = client::view2d::scene_time(&self.engine);
         let script_view = se_script_api::camera::view_2d(&mut self.engine.world, alpha);
         let content = scene.collect(

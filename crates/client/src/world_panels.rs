@@ -165,7 +165,12 @@ pub fn sync(world: &mut World, registry: &ComponentRegistry, assets: &Path) {
 
 /// Panneau visé par un rayon : entité et point touché, de (0, 0) en haut à gauche à (1, 1).
 #[must_use]
-pub fn hit(world: &mut World, camera: &Camera3d, origin: Vec3, dir: Vec3) -> Option<(Entity, Vec2)> {
+pub fn hit(
+    world: &mut World,
+    camera: &Camera3d,
+    origin: Vec3,
+    dir: Vec3,
+) -> Option<(Entity, Vec2)> {
     let (entity, at, distance) = panels_of(world)
         .into_iter()
         .filter(|(_, t, p)| p.interactive && t.translation.distance(origin) <= p.range)

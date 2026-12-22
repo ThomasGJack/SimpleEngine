@@ -11,6 +11,8 @@ struct Params {
     ambient: vec4<f32>,
     // x : nombre de lumières ; y : 1 si ombres actives ; z, w : inutilisés.
     counts: vec4<f32>,
+    // Matrice de couleur du joueur (daltonisme), en RGB linéaire.
+    color_matrix: mat3x3<f32>,
 };
 
 struct Light {
@@ -110,7 +112,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // Normale en espace texture (rouge = droite, vert = haut), tournée avec le sprite.
     let n_tex = textureSample(normal_texture, sprite_sampler, in.uv).xyz * 2.0 - vec3<f32>(1.0);
     if params.ambient.w < 0.5 || in.flags.x < 0.5 {
-        return albedo;
+        return vec4<f32>(params.color_matrix * albedo.rgb, albedo.a);
     }
     let nl = vec2<f32>(n_tex.x * in.flip.x, n_tex.y * in.flip.y);
     let c = in.rotation.x;
@@ -147,5 +149,5 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         }
         light_sum += light.color.rgb * atten * n_dot_l * vis;
     }
-    return vec4<f32>(albedo.rgb * light_sum, albedo.a);
+    return vec4<f32>(params.color_matrix * (albedo.rgb * light_sum), albedo.a);
 }

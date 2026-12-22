@@ -87,7 +87,10 @@ pub(crate) fn sync(world: &World, flow: &mut UiFlow) {
         .find(|(_, f)| *f == s.color_filter)
         .map_or("Aucun", |(name, _)| name);
     for (key, value) in [
-        ("text", UiValue::Number(f64::from(s.text_scale * 100.0).round())),
+        (
+            "text",
+            UiValue::Number(f64::from(s.text_scale * 100.0).round()),
+        ),
         ("contrast", UiValue::Bool(s.high_contrast)),
         ("motion", UiValue::Bool(s.reduced_motion)),
         ("subtitles", UiValue::Bool(s.subtitles)),

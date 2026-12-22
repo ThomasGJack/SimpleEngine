@@ -173,6 +173,8 @@ struct Params {
     view_proj: [[f32; 4]; 4],
     ambient: [f32; 4],
     counts: [f32; 4],
+    /// Colonnes complétées à 4 (alignement WGSL `mat3x3`).
+    color_matrix: [[f32; 4]; 3],
 }
 
 #[repr(C)]
@@ -298,6 +300,9 @@ pub struct Renderer2d {
     groups: HashMap<(u32, u32, usize), wgpu::BindGroup>,
     default_filter: TextureFilter,
     stats: DrawStats,
+    /// Matrice de couleur appliquée à toute l'image (lignes, RGB linéaire) : filtre
+    /// daltonisme du joueur. Identité par défaut.
+    pub color_matrix: [[f32; 3]; 3],
 }
 
 impl Renderer2d {
@@ -520,6 +525,7 @@ impl Renderer2d {
             groups: HashMap::new(),
             default_filter: TextureFilter::default(),
             stats: DrawStats::default(),
+            color_matrix: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
         };
         // Textures intégrées : la création d'une image 1×1 valide ne peut pas échouer.
         if let Ok(white) = ImageData::from_rgba(1, 1, vec![255; 4]) {
@@ -743,6 +749,7 @@ impl Renderer2d {
         let use_shadows =
             frame.lighting && frame.shadows && lights.iter().any(|l| l.color[3] > 0.5);
         let [ar, ag, ab] = frame.ambient;
+        let m = &self.color_matrix;
         let params = Params {
             view_proj: frame.camera.view_projection(aspect).to_cols_array_2d(),
             ambient: [ar, ag, ab, if frame.lighting { 1.0 } else { 0.0 }],
@@ -752,6 +759,7 @@ impl Renderer2d {
                 0.0,
                 0.0,
             ],
+            color_matrix: [0, 1, 2].map(|c| [m[0][c], m[1][c], m[2][c], 0.0]),
         };
         gpu.queue
             .write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
@@ -838,6 +846,8 @@ impl Renderer2d {
             self.texture_group(gpu, batch.key);
         }
         let [r, g, b, a] = frame.clear_color;
+        let m = self.color_matrix.map(|row| row.map(f64::from));
+        let [r, g, b] = m.map(|row| row[0] * r + row[1] * g + row[2] * b);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("se_render2d.sprite_pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {

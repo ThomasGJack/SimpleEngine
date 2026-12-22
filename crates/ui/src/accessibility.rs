@@ -193,7 +193,7 @@ pub struct SubtitleLine {
 }
 
 /// File de sous-titres : les plus récents en bas, 3 lignes au plus.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, bevy_ecs::resource::Resource)]
 pub struct Subtitles {
     lines: Vec<SubtitleLine>,
 }
@@ -257,6 +257,17 @@ impl Subtitles {
                 SubtitleKind::Sound => settings.sound_captions,
             })
             .collect()
+    }
+
+    /// Mêmes lignes, sans regarder le temps restant.
+    #[must_use]
+    pub fn same_text(&self, other: &Self) -> bool {
+        self.lines.len() == other.lines.len()
+            && self
+                .lines
+                .iter()
+                .zip(&other.lines)
+                .all(|(a, b)| a.text == b.text && a.speaker == b.speaker && a.kind == b.kind)
     }
 
     /// Vide la file.

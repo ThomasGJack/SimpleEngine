@@ -121,7 +121,8 @@ mod tests {
 
     #[test]
     fn short_descriptions_are_enough() {
-        let m: MapMarker = serde_json::from_str(r#"{"label": "Port", "shape": "diamond"}"#).unwrap();
+        let m: MapMarker =
+            serde_json::from_str(r#"{"label": "Port", "shape": "diamond"}"#).unwrap();
         assert!(m.visible && m.shape == MarkerShape::Diamond);
         let p: WorldPanel = serde_json::from_str(r#"{"screen": "borne", "size": [2, 1]}"#).unwrap();
         assert_eq!(p.virtual_size(), [720.0, 360.0]);

@@ -212,6 +212,43 @@ impl GameUi {
         if !loaded {
             return (None, messages);
         }
+        let (ui, more) = Self::new(assets);
+        messages.extend(more);
+        (Some(ui), messages)
+    }
+
+    /// UI d'un jeu en ligne : écrans du projet s'il en a, plus ceux livrés avec le moteur
+    /// (`screens`, textes `.seui`) qu'il n'a pas redéfinis.
+    ///
+    /// # Errors
+    /// Police illisible ou écran livré invalide.
+    pub fn with_screens(
+        world: &mut World,
+        assets: &Path,
+        screens: &[&str],
+    ) -> anyhow::Result<(Self, Vec<String>)> {
+        if world.get_non_send::<UiFlow>().is_none() {
+            let font = crate::hud::project_font(assets)?;
+            let flow = UiFlow::new(assets.join(UI_DIR), font, Theme::forge_doux())?;
+            world.insert_non_send(flow);
+        }
+        if let Some(mut flow) = world.get_non_send_mut::<UiFlow>() {
+            for text in screens {
+                let doc = se_ui::ScreenDoc::parse(text, "écran du moteur")?;
+                if flow.doc(&doc.name).is_err() {
+                    flow.insert(doc)?;
+                }
+            }
+        }
+        if !world.contains_resource::<se_ui::AccessibilitySettings>() {
+            crate::accessibility::load(world, assets);
+        }
+        sync_settings(world);
+        Ok(Self::new(assets))
+    }
+
+    fn new(assets: &Path) -> (Self, Vec<String>) {
+        let mut messages = Vec::new();
         let input = match InputMap::from_toml_str(UI_INPUT, Path::new("ui (défaut)")) {
             Ok(map) => InputState::new(map),
             Err(e) => {
@@ -228,7 +265,7 @@ impl GameUi {
             last_frame: Instant::now(),
             messages: Vec::new(),
         };
-        (Some(ui), messages)
+        (ui, messages)
     }
 
     /// Le GPU a été perdu : les textures seront recréées au prochain dessin (phase 120).
@@ -350,9 +387,7 @@ impl GameUi {
             events.extend(panel_pointer(world, screen, cursor, click));
         }
         self.messages.extend(on_events(world, &events));
-        if let Some(mut panels) =
-            world.get_non_send_mut::<crate::world_panels::WorldPanels>()
-        {
+        if let Some(mut panels) = world.get_non_send_mut::<crate::world_panels::WorldPanels>() {
             self.messages.append(&mut panels.messages);
         }
         se_script_api::ui::report_events(world, &events);

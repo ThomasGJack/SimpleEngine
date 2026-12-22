@@ -22,6 +22,7 @@ pub const SOURCE_DIR: &str = match option_env!("SE_SOURCE_DIR") {
     None => env!("CARGO_MANIFEST_DIR"),
 };
 
+pub mod accessibility;
 pub mod admin_panel;
 pub mod capture;
 pub mod character_view;
@@ -36,15 +37,14 @@ pub mod effects3d;
 pub mod game;
 pub mod game_io;
 pub mod game_ui;
-pub mod accessibility;
-pub mod world_map;
-pub mod world_panels;
 pub mod gpu_recovery;
 pub mod hud;
 pub mod keys;
 mod liquid_view;
 #[cfg(feature = "mcp")]
 pub mod mcp_runtime;
+pub mod world_map;
+pub mod world_panels;
 // Build de distribution (sans MCP) : même interface, mais le type ne peut pas être construit.
 #[cfg(not(feature = "mcp"))]
 #[path = "mcp_runtime_off.rs"]

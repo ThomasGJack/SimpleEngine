@@ -231,6 +231,10 @@ impl UiFlow {
 
     fn files(&self) -> Result<Vec<PathBuf>, UiError> {
         let mut out = Vec::new();
+        if !self.dir.exists() {
+            // Jeu sans écrans à lui : ceux du moteur sont ajoutés avec `insert`.
+            return Ok(out);
+        }
         let mut stack = vec![self.dir.clone()];
         while let Some(d) = stack.pop() {
             let entries = std::fs::read_dir(&d).map_err(|e| UiError::Screen {
