@@ -1066,6 +1066,10 @@ pub const API_MODULES: &[(&str, &str)] = &[
     ("police", "Police"),
     ("medic", "Médecins"),
     ("life", "Simulation de vie"),
+    (
+        "lives",
+        "Vies des habitants : logement, travail, souvenirs, rumeurs, alertes",
+    ),
     ("mmo", "Classes et combat de groupe"),
     ("party", "Groupes"),
     ("dungeon", "Donjons"),

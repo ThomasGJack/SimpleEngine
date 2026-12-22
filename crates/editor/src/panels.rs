@@ -23,6 +23,7 @@ mod collab;
 mod deploy;
 mod layers;
 mod liquid;
+mod lives;
 mod matter;
 mod particles;
 mod pixel;
@@ -33,6 +34,7 @@ pub use cine::CinePanel;
 pub use collab::CollabWindow;
 pub use deploy::DeployWindow;
 pub use layers::LayersPanel;
+pub use lives::LivesPanel;
 pub use particles::ParticlesPanel;
 pub use talk::TalkPanel;
 mod reflection;
@@ -312,6 +314,10 @@ pub struct EditorUi {
     pub talk: TalkPanel,
     /// Instinct : vue dialogue (sinon cerveaux).
     pub brain_dialogue: bool,
+    /// Onglet « Vies » du panneau Instinct (phase 163), devant les deux autres.
+    pub brain_lives: bool,
+    /// Vies des habitants.
+    pub lives: LivesPanel,
     /// Éditeur d'UI (écrans `.seui`).
     pub ui_editor: UiEditorPanel,
     /// Panneau « Semis » (phase 82).
@@ -424,6 +430,8 @@ impl Default for EditorUi {
             collab: CollabWindow::default(),
             talk: TalkPanel::default(),
             brain_dialogue: false,
+            brain_lives: false,
+            lives: LivesPanel::default(),
             ui_editor: UiEditorPanel::default(),
             semis: SemisPanel::default(),
             pantin: PantinPanel::default(),
@@ -1521,20 +1529,21 @@ impl TabViewer for Viewer<'_> {
             Tab::Mods => self.mods_ui(ui),
             Tab::Brains => {
                 ui.horizontal(|ui| {
-                    if ui
-                        .selectable_label(!self.ui_state.brain_dialogue, "Cerveaux")
-                        .clicked()
-                    {
-                        self.ui_state.brain_dialogue = false;
-                    }
-                    if ui
-                        .selectable_label(self.ui_state.brain_dialogue, "Dialogue")
-                        .clicked()
-                    {
-                        self.ui_state.brain_dialogue = true;
+                    let u = &mut self.ui_state;
+                    for (label, dialogue, lives) in [
+                        ("Cerveaux", false, false),
+                        ("Dialogue", true, false),
+                        ("Vies", false, true),
+                    ] {
+                        let on = (u.brain_dialogue, u.brain_lives) == (dialogue, lives);
+                        if ui.selectable_label(on, label).clicked() {
+                            (u.brain_dialogue, u.brain_lives) = (dialogue, lives);
+                        }
                     }
                 });
-                if self.ui_state.brain_dialogue {
+                if self.ui_state.brain_lives {
+                    self.lives_ui(ui);
+                } else if self.ui_state.brain_dialogue {
                     self.talk_ui(ui);
                 } else {
                     self.brain_ui(ui);
