@@ -38,8 +38,16 @@ declare entity: {
     remove: (id: EntityId, component: string) -> (),
     -- Crée une entité et renvoie son numéro.
     create: (components: {[string]: any}?) -> EntityId,
-    -- Supprime une entité.
+    -- Supprime une entité et celles qui lui sont attachées.
     delete: (id: EntityId) -> (),
+    -- Attache une entité à une autre, qu'elle suit alors. place = position dans le repère du parent ; sans elle, l'entité reste où elle est.
+    attach: (id: EntityId, parent: EntityId, place: {translation: Vec3?, rotation: Vec3?, scale: Vec3?}?) -> (),
+    -- Détache une entité, laissée en place ; faux si elle n'était pas attachée.
+    detach: (id: EntityId) -> boolean,
+    -- Entité suivie par celle-ci, ou nil.
+    parent: (id: EntityId) -> EntityId?,
+    -- Entités attachées directement à celle-ci.
+    children: (id: EntityId) -> {EntityId},
     -- Vrai si l'entité existe.
     exists: (id: EntityId) -> boolean,
 }

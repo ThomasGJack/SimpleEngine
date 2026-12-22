@@ -402,6 +402,27 @@ fn gravity(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Val
     }
 }
 
+/// Gravités 2D et 3D, pour rejouer une partie.
+pub(crate) fn read_gravity(world: &mut World) -> Option<Value> {
+    let flat = world.get_resource::<PhysicsConfig>().map(|c| c.gravity);
+    let space = world.get_resource::<Physics3dConfig>().map(|c| c.gravity);
+    (flat.is_some() || space.is_some()).then(|| json!([flat, space]))
+}
+
+/// Remet les gravités relevées par [`read_gravity`].
+pub(crate) fn write_gravity(world: &mut World, value: &Value) -> Result<(), String> {
+    let recorded: Option<(Option<Vec2>, Option<Vec3>)> =
+        serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
+    let (flat, space) = recorded.unwrap_or_default();
+    if let (Some(g), Some(mut c)) = (flat, world.get_resource_mut::<PhysicsConfig>()) {
+        c.gravity = g;
+    }
+    if let (Some(g), Some(mut c)) = (space, world.get_resource_mut::<Physics3dConfig>()) {
+        c.gravity = g;
+    }
+    Ok(())
+}
+
 fn set_gravity(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
     match a.point("gravity")? {
         Point::Plane(g) => {

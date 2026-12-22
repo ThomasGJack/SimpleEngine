@@ -25,7 +25,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_command::{Command, EntityId, entity_by_id};
-use se_core::Engine;
+use se_core::{Engine, SessionHooks};
 use se_ecs::{ComponentRegistry, EcsError};
 use se_script::{ApiSpec, ScriptExtensions};
 use serde::Serialize;
@@ -161,6 +161,9 @@ pub fn install_world(world: &mut World, registry: &mut ComponentRegistry) -> Res
     if !registry.contains("CameraFollow") {
         registry.register::<CameraFollow>("CameraFollow")?;
     }
+    if !registry.contains("NavTrip") {
+        registry.register::<nav::NavTrip>("NavTrip")?;
+    }
     se_nav::register_nav_components(registry)?;
     world.get_resource_or_insert_with(NetRole::default);
     world.get_resource_or_insert_with(NetOutbox::default);
@@ -187,7 +190,18 @@ pub fn install_world(world: &mut World, registry: &mut ComponentRegistry) -> Res
         );
     }
     world.insert_resource(ext);
+    add_session_hooks(world);
     Ok(())
+}
+
+/// Parties rejouables (phase 111) : gravité choisie par un script et tirages de `nav`.
+fn add_session_hooks(world: &mut World) {
+    let mut hooks = world
+        .get_resource_or_insert_with(SessionHooks::default)
+        .clone();
+    hooks.channel("gravity", physics::read_gravity, physics::write_gravity);
+    hooks.reset("nav_random", nav::seed_random);
+    world.insert_resource(hooks);
 }
 
 /// Installe l'API sur un moteur, avec ses systèmes (caméra qui suit, arrivées de `nav`). À

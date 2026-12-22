@@ -7,12 +7,12 @@ use std::path::{Path, PathBuf};
 
 use glam::Vec3;
 use se_command::{EntityId, Signal, Signals, entity_by_id};
-use se_core::Engine;
+use se_core::{Engine, ReplayOptions};
 use se_ecs::{Transform, Transform3d};
 use se_physics::{BodyKind, Collider, Collider3d, ColliderShape3d, RigidBody, RigidBody3d};
 use se_script::{
     Data, GlobalScriptStates, LogLevel, Player, Script, ScriptHost, ScriptState, Zone,
-    register_script_component, run_scripts,
+    add_session_hooks, register_script_component, run_scripts,
 };
 use serde_json::json;
 
@@ -418,4 +418,65 @@ fn a_new_script_starts_from_a_clean_state() {
     rig.engine.world.entity_mut(e).insert(Script::new("b.luau"));
     rig.ticks(1);
     assert_eq!(rig.state(1), ScriptState::new("b.luau"));
+}
+
+#[test]
+fn signals_and_global_timers_are_replayed() {
+    let lamp = with_note(
+        r#"
+function on_start(self: number)
+    message.on("allume", "lit")
+end
+function lit(self: number, data: any)
+    note(self, "allume " .. tostring(data.force))
+end
+"#,
+    );
+    let global = r#"
+function on_start()
+    timer.every(0.2, "pulse")
+end
+function pulse()
+    message.broadcast("allume", { force = world.tick() })
+end
+"#;
+    let mut rig = Rig::new(
+        "relecture",
+        &[("lampe.luau", &lamp), ("rythme.luau", global)],
+    );
+    add_session_hooks(&mut rig.engine.world);
+    rig.engine.world.spawn((
+        EntityId(1),
+        Transform::default(),
+        Data::default(),
+        Script::new("lampe.luau"),
+    ));
+    rig.host(|h| h.load_global("rythme.luau")).unwrap();
+    rig.ticks(7);
+    rig.engine.start_recording(100, 5).unwrap();
+    rig.ticks(9);
+    // Un signal venu du dehors (interface, réseau) pendant l'enregistrement.
+    rig.push(Signal::Message {
+        name: "allume".to_owned(),
+        data: json!({ "force": "dehors" }),
+        from: None,
+        to: None,
+    });
+    rig.ticks(11);
+    let session = rig.engine.stop_recording().unwrap();
+    let recorded = rig.seen(1);
+    assert!(
+        recorded.contains(&"allume dehors".to_owned()),
+        "{recorded:?}"
+    );
+    assert!(recorded.len() > 5, "{recorded:?}");
+    let options = ReplayOptions {
+        keep: true,
+        ..ReplayOptions::default()
+    };
+    let report = rig.engine.replay_session(&session, options).unwrap();
+    assert!(report.identical, "{:?}", report.divergence);
+    assert_eq!(report.ticks, 20);
+    assert_eq!(rig.seen(1), recorded);
+    assert_eq!(rig.errors(), Vec::<String>::new());
 }

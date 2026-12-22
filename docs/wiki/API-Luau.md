@@ -6,7 +6,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 
 ## Modules
 
-- [entity](#entity) : Entités et composants (7)
+- [entity](#entity) : Entités et composants (11)
 - [world](#world) : Requêtes sur le monde (2)
 - [timer](#timer) : Attendre, répéter (4)
 - [message](#message) : Messages entre scripts (4)
@@ -264,11 +264,58 @@ log.info("créée", caisse)
 
 `entity.delete(id: EntityId)`
 
-Supprime une entité.
+Supprime une entité et celles qui lui sont attachées.
 
 ```lua
 local caisse = entity.create({ Name = "Caisse" })
 entity.delete(caisse)
+```
+
+### entity.attach
+
+`entity.attach(id: EntityId, parent: EntityId, place: {translation: Vec3?, rotation: Vec3?, scale: Vec3?}?)`
+
+Attache une entité à une autre, qu'elle suit alors. place = position dans le repère du parent ; sans elle, l'entité reste où elle est.
+
+```lua
+local chapeau = entity.create({ Name = "Chapeau", Transform3d = { translation = { 0, 0, 0 } } })
+entity.attach(chapeau, self, { translation = { 0, 1.8, 0 } })
+```
+
+### entity.detach
+
+`entity.detach(id: EntityId): boolean`
+
+Détache une entité, laissée en place ; faux si elle n'était pas attachée.
+
+```lua
+local sac = entity.create({ Name = "Sac", Transform3d = { translation = { 0, 0, 0 } } })
+entity.attach(sac, self)
+if entity.detach(sac) then log.info("sac posé") end
+```
+
+### entity.parent
+
+`entity.parent(id: EntityId): EntityId?`
+
+Entité suivie par celle-ci, ou nil.
+
+```lua
+local sac = entity.create({ Name = "Sac", Transform3d = { translation = { 0, 0, 0 } } })
+entity.attach(sac, self)
+if entity.parent(sac) == self then log.info("sac porté") end
+```
+
+### entity.children
+
+`entity.children(id: EntityId): {EntityId}`
+
+Entités attachées directement à celle-ci.
+
+```lua
+for _, objet in entity.children(self) do
+    log.info("porte", objet)
+end
 ```
 
 ### entity.exists
@@ -3343,7 +3390,7 @@ log.info(math.sqrt2)
 
 `math.huge: number`
 
-Infini.
+Le nombre infini.
 
 ```lua
 local plus_proche = math.huge

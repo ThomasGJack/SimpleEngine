@@ -196,7 +196,7 @@ impl ScriptState {
 }
 
 /// États des scripts globaux (scripts de ressource, sans entité), par nom de script.
-#[derive(Resource, Debug, Clone, Default, PartialEq)]
+#[derive(Resource, Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct GlobalScriptStates(pub BTreeMap<String, ScriptState>);
 
 #[cfg(test)]

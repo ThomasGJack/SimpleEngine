@@ -9,6 +9,7 @@ use se_command::{EntityId, Signal, Signals};
 use se_ecs::{ComponentRegistry, Transform3d};
 use se_nav::{CrowdSettings, NavAgent, NavConfig, NavState, NavWorld, Rng, build_nav_world};
 use se_script::api;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::{Args, Functions, find, json, set_component};
@@ -99,7 +100,8 @@ pub(crate) const FUNCTIONS: Functions = &[
 ];
 
 /// Trajet demandé par un script : `on_arrive` est appelé quand il se termine.
-#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct NavTrip {
     /// Arrivées de l'agent au départ du trajet.
     arrivals: u32,
@@ -108,6 +110,11 @@ pub struct NavTrip {
 /// Tirage au sort de `nav.random_point`, le même à chaque partie.
 #[derive(Resource)]
 struct NavRandom(Rng);
+
+/// Même suite de tirages pour l'enregistrement et la relecture d'une partie.
+pub(crate) fn seed_random(world: &mut World, seed: u64) {
+    world.insert_resource(NavRandom(Rng::new(seed)));
+}
 
 fn flat(v: Vec3) -> Vec2 {
     Vec2::new(v.x, v.z)

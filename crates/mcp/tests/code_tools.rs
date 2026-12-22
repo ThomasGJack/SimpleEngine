@@ -130,7 +130,7 @@ fn ai_reads_the_whole_script_api() {
     let events = index["events"].as_array().unwrap();
     assert!(events.iter().any(|e| {
         let signature = e["signature"].as_str().unwrap();
-        signature.starts_with("on_contact(")
+        signature.starts_with("function on_contact(")
     }));
     let modules = index["modules"].as_array().unwrap().clone();
     assert!(modules.iter().any(|m| m["module"] == "physics"), "{index}");

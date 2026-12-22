@@ -103,6 +103,7 @@ La [référence de l'API](API-Luau) liste chaque fonction avec ses types, une ex
 | Module | Rôle |
 |---|---|
 | `entity`, `world` | Lire, écrire et chercher les composants (chaque écriture est une commande annulable) |
+| `entity.attach`, `entity.detach`, `entity.parent`, `entity.children` | Faire suivre un objet par un autre : une roue suit sa voiture |
 | `timer`, `message`, `zone` | Attendre, parler aux autres scripts, savoir qui est là |
 | `physics` | Lancer un rayon, trouver ce qui est autour d'un point, pousser, changer une vitesse ou la gravité |
 | `camera` | Placer la caméra, lui faire suivre un personnage, zoomer |

@@ -437,7 +437,12 @@ fn every_function_is_described() {
     let gone: Vec<&String> = described.difference(&live).collect();
     assert!(gone.is_empty(), "décrites mais absentes : {gone:?}");
 
-    let reserved: BTreeSet<&str> = se_script::KEYWORDS.iter().copied().collect();
+    // `type` n'est réservé qu'en tête d'une déclaration : la fonction s'appelle normalement.
+    let reserved: BTreeSet<&str> = se_script::KEYWORDS
+        .iter()
+        .copied()
+        .filter(|k| *k != "type")
+        .collect();
     for f in &functions {
         let name = f.full_name();
         assert!(!reserved.contains(f.name.as_str()), "{name} : mot de Luau");

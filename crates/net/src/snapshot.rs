@@ -7,7 +7,7 @@
 use std::path::Path;
 
 use bevy_ecs::world::World;
-use se_core::{SCENE_VERSION, SceneEntity, SceneFile, scene_entities};
+use se_core::{scene_entities, scene_of_entities};
 use se_ecs::ComponentRegistry;
 
 use crate::{NetError, Player, Replicated};
@@ -35,21 +35,10 @@ pub fn save_world_snapshot(
 ) -> Result<usize, NetError> {
     std::fs::create_dir_all(dir).map_err(|e| io(dir, &e))?;
     let path = dir.join(WORLD_SAVE_FILE);
-    let mut entities = Vec::new();
-    for entity in scene_entities(world, registry) {
-        if world.get::<Player>(entity).is_some() {
-            continue;
-        }
-        let components = registry
-            .serialize_entity(world, entity)
-            .map_err(|e| io(&path, &e))?;
-        entities.push(SceneEntity { components });
-    }
+    let mut entities = scene_entities(world, registry);
+    entities.retain(|e| world.get::<Player>(*e).is_none());
     let count = entities.len();
-    let scene = SceneFile {
-        version: SCENE_VERSION,
-        entities,
-    };
+    let scene = scene_of_entities(world, registry, &entities).map_err(|e| io(&path, &e))?;
     let text = serde_json::to_string_pretty(&scene).map_err(|e| io(&path, &e))?;
     // Écriture atomique : un arrêt brutal pendant la sauvegarde ne corrompt pas l'ancienne.
     let tmp = dir.join(format!("{WORLD_SAVE_FILE}.tmp"));

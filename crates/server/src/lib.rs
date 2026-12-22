@@ -268,6 +268,7 @@ impl GameServer {
         se_vehicle::install_net_server(&mut net);
         net.set_join_filter(admin.join_filter());
         net.assign_net_ids(&mut engine.world);
+        se_net::add_session_hooks(&mut engine.world);
         if let Some(p) = &persistence {
             net.set_session_loader(p.loader());
         }
@@ -338,6 +339,10 @@ impl GameServer {
             let _s = profiler.scope("logique");
             self.building.act(&mut self.engine);
             self.engine.tick();
+            for fault in self.engine.take_new_faults() {
+                eprintln!("{fault}");
+                se_debug::crash::note(fault.to_string());
+            }
         }
         building::mark_replicated(&mut self.engine.world);
         self.net.assign_net_ids(&mut self.engine.world);
