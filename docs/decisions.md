@@ -920,6 +920,7 @@ Règle publique : [`compatibilite.md`](compatibilite.md).
 | Fusion HLOD du début | Cellules fusionnées en parallèle ; au-delà de 20 000 objets, ceux qui attendent leur première fusion restent hors de la structure de rayons | La structure n'est plus refaite avec 200 000 objets à chaque image ; au loin, reflets et ombres tracées arrivent quelques images plus tard |
 | Reprojection temporelle | Matrice « image courante vers précédente » calculée en `f64` sur le CPU | En `f32`, l'erreur loin de l'origine décalait l'historique et dentelait les arêtes |
 | Lueur sans sonde visible | Six rayons fixes en cosinus depuis la surface | Une façade de ruelle ne tombe plus au noir |
+| Ombres fines par rayons | Deux rayons par pixel (un avant), répartis dans la surface que le pixel voit et décalés à chaque image | D'un seul point par pixel, l'ombre d'un poteau plus fine qu'un pixel passait entre deux rayons. Les bords d'ombre sont plus lisses : images de référence `soleil`, `metal` et `verre` refaites après contrôle à l'œil |
 | Boucles parallèles du rendu | Réserve de fils `rayon`, comme `se_core::par`, au lieu de fils lancés à chaque boucle | Une image de 200 000 objets en compte une vingtaine, et lancer des fils coûte cher, surtout sous Windows. Avec les autres changements du lot 6, l'image passe de 14,3 à 8,0 ms après la fusion sur le PC fixe ; la part de chacun n'est pas mesurée. `rayon` était déjà dans le moteur |
 
 ## Liquides et gaz réels (phase 153) — 2026-12-22
