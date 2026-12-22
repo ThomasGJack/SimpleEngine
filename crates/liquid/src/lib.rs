@@ -20,6 +20,7 @@
 
 mod authoring;
 mod body;
+pub mod bulk;
 mod drops;
 mod flow;
 mod flow_authoring;
