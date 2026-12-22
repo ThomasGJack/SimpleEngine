@@ -48,7 +48,7 @@ Un lac gèle quand le froid dure. À partir de 10 cm, on marche dessus ; au dég
 
 ## Un grand monde sans ralentir
 
-Seules les zones proches d'un joueur sont calculées chaque jour. Les autres attendent, puis rattrapent les jours manqués quand quelqu'un revient : le résultat est le même que si elles n'avaient jamais cessé de vivre. Un million de plantes tient dans une fraction de milliseconde par tick.
+Seules les zones proches d'un joueur sont calculées chaque jour. Les autres attendent, puis rattrapent les jours manqués quand quelqu'un revient : le résultat est le même que si elles n'avaient jamais cessé de vivre. Un million de plantes calculées chaque jour coûte environ 0,2 ms par tick, dans une année de 30 minutes.
 
 Tout s'écrit aussi en Luau : `season.set`, `plants.create`, `animals.add`… Voir l'[API Luau](API-Luau).
 

@@ -480,7 +480,7 @@ fn entity_name(state: &mut EditorState, id: EntityId) -> String {
 
 /// Composants gérés par le moteur pendant la partie (ou par l'arbre de la Hiérarchie) : les ajouter
 /// à la main n'a pas de sens, le menu ne les propose pas.
-const ENGINE_COMPONENTS: [&str; 22] = [
+const ENGINE_COMPONENTS: [&str; 26] = [
     "CameraFollow",
     "Combatant",
     "Crafting",
@@ -489,6 +489,8 @@ const ENGINE_COMPONENTS: [&str; 22] = [
     "DungeonInstance",
     "Emote",
     "Held",
+    "HerdMember",
+    "IceCover",
     "Interaction",
     "Job",
     "JointLine",
@@ -499,6 +501,8 @@ const ENGINE_COMPONENTS: [&str; 22] = [
     "NavTrip",
     "Parent",
     "Party",
+    "PlantLife",
+    "PlantView",
     "Seated",
     "Seats",
     "Terrain",
@@ -530,6 +534,10 @@ fn default_component(name: &str) -> Value {
         "Crop" => json!({"kind": "blé", "growth": 0}),
         "Estate" => json!({"name": "Maison", "price": 1000}),
         "GrassField" => json!({"area": [20, 20]}),
+        "Planting" => {
+            json!({"area": [60, 60], "plants": [{"species": "oak", "density": 0.05}]})
+        }
+        "Herd" => json!({"species": "deer", "ages": [2, 3, 3, 2, 1], "home": [0, 0]}),
         "Landmark" => json!({"kind": "mairie"}),
         "LifeObject" => json!({"activities": ["s'asseoir"]}),
         "Maille" | "Model3d" => json!({"model": "@cube"}),
