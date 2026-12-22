@@ -323,6 +323,7 @@ const GROUPS: &[(&str, &[&str])] = &[
             "read_ui",
             "observe",
             "press_action",
+            "touch_play",
             "playtest_report",
             "bot_goto",
         ],

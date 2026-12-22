@@ -157,6 +157,8 @@ struct Options {
     no_mods: bool,
     /// Phase 147 : dit si le système a détruit l'application en arrière-plan.
     closed: Option<Box<dyn Fn() -> bool>>,
+    /// Phase 132 : gyroscope du téléphone.
+    motion: Option<crate::game_io::MotionSource>,
     /// Phase 89 : profil de mods, dépôt, modpack (code court) et mise à jour.
     profile: Option<String>,
     depot: Option<PathBuf>,
@@ -219,6 +221,7 @@ impl Default for Options {
             mods: None,
             no_mods: false,
             closed: None,
+            motion: None,
             profile: None,
             depot: None,
             modpack: None,
@@ -1178,7 +1181,7 @@ type View2d = (crate::split_view::ActiveView, Camera2d);
 
 impl App {
     fn new(
-        options: Options,
+        mut options: Options,
         mut engine: Engine,
         mcp: Option<McpRuntime>,
         streamer: Option<(AssetStreamer, SyncReport)>,
@@ -1191,6 +1194,7 @@ impl App {
             .unwrap_or_else(|| find_asset_root(&options.scene));
         let now = Instant::now();
         let mut game_io = crate::game_io::GameIo::load(&mut engine.world, &asset_root);
+        game_io.motion = options.motion.take();
         if let Some(game) = &options.game {
             let dir = se_platform::paths::user_data_dir(&game.project.executable_name());
             game_io.messages.clear();
@@ -1587,8 +1591,9 @@ impl App {
         if let Some(ui) = &mut self.game_ui {
             sprites.extend(ui.sprites(&self.engine.world, renderer, camera, size)?);
         }
-        if !crate::game_ui::GameUi::is_open(&self.engine.world) {
-            let shapes = self.game_io.touch.shapes(size);
+        if !crate::game_ui::GameUi::is_open(&self.engine.world) || self.game_io.touch.is_editing() {
+            let touch = &self.game_io.touch;
+            let shapes = (touch.shapes(size), touch.opacity());
             sprites.extend(self.touch_overlay.sprites(shapes, renderer, camera, size)?);
         }
         Ok(sprites)
@@ -2564,6 +2569,7 @@ fn run_local() -> Result<()> {
 #[cfg(target_os = "android")]
 pub fn run_android(
     android: winit::platform::android::activity::AndroidApp,
+    motion: crate::game_io::MotionSource,
     closed: impl Fn() -> bool + 'static,
 ) -> Result<()> {
     use std::io::Read;
@@ -2602,6 +2608,7 @@ pub fn run_android(
     let mut options = Options {
         no_mods: true,
         closed: Some(Box::new(closed)),
+        motion: Some(motion),
         ..Options::default()
     };
     options.use_game(Some(game))?;

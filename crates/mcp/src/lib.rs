@@ -40,6 +40,7 @@ mod dispatch;
 mod editing;
 mod environment;
 mod figure;
+mod fingers;
 mod fire;
 mod flow_tools;
 mod game_data;
