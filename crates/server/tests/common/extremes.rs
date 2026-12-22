@@ -256,7 +256,7 @@ fn liquids() -> impl Iterator<Item = Components> {
     .map(|sample| sample.as_object().unwrap().clone())
 }
 
-/// Corps en chute libre, loin de l'entité étudiée.
+/// Boule d'acier en chute libre, loin de l'entité étudiée : même un ouragan ne la porte pas.
 const WITNESS: &str = "témoin";
 
 /// Le témoin tombe comme si de rien n'était : une valeur absurde ailleurs n'a pas gagné tout
@@ -289,7 +289,7 @@ fn load(engine: &mut Engine, components: &Components) -> Result<(), String> {
         { "components": components },
         { "components": neighbour },
         { "components": { "Name": WITNESS, "Transform3d": {"translation": [60.0, 500.0, 60.0]},
-            "RigidBody3d": {}, "Collider3d": {"shape": {"sphere": {"radius": 0.5}}} } },
+            "RigidBody3d": {}, "Collider3d": {"shape": {"sphere": {"radius": 0.5}}, "density": 8000} } },
     ]});
     se_core::load_scene_str(
         &mut engine.world,
