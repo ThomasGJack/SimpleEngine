@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 use se_assetpipe::atlas::{AtlasTable, atlas_png, build_atlas_from_files, rewrite_sprites};
 use se_assetpipe::ids::plan_import;
 use se_assetpipe::refs::{RefKind, list_files};
-use se_assetpipe::textures::{ktx2_path, rgba_to_ktx2};
-use se_assetpipe::{PipelineOptions, TextureMode, analyze, optimize};
+use se_assetpipe::textures::{describe, encode_source, ktx2_path};
+use se_assetpipe::{PipelineOptions, TextureMode, TextureTarget, TextureUsage, analyze, optimize};
 use se_command::{Command, EntityId, IdAllocator, assign_ids, entity_by_id, existing_ids};
 use se_core::{
     PREFAB_VERSION, Placement, PrefabEntity, PrefabFile, place, resolve_prefab, resolve_prefab_file,
@@ -37,9 +37,9 @@ pub(crate) fn assetpipe_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "asset_report",
-            description: "Simule le pipeline de build sur une copie temporaire (assets inutilisés exclus, atlas, textures KTX2 BC7, JSON compactés) et renvoie les tailles avant/après, étape par étape. `textures` : auto (défaut), bc7 ou png. Ne modifie rien.",
+            description: "Simule le pipeline de build sur une copie temporaire (assets inutilisés exclus, atlas, textures KTX2, JSON compactés) et renvoie les tailles avant/après, étape par étape. `textures` : auto (défaut), compressed ou png ; `target` : pc (défaut : BC7, BC5, BC6H), mobile (ASTC) ou mobile_etc2 (ETC2, tout Android). Chaque texture convertie est listée avec son format et sa mémoire vidéo. Ne modifie rien.",
             schema: object(
-                json!({ "roots": roots, "textures": { "type": "string", "enum": ["auto", "bc7", "png"] }, "atlas": { "type": "boolean" } }),
+                json!({ "roots": roots, "textures": { "type": "string", "enum": ["auto", "compressed", "bc7", "png"] }, "target": { "type": "string", "enum": TextureTarget::NAMES }, "atlas": { "type": "boolean" } }),
                 &[],
             ),
             permission: Read,
@@ -60,10 +60,12 @@ pub(crate) fn assetpipe_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "compress_textures",
-            description: "Convertit des PNG (`images`) en KTX2 BC7 + zstd à côté (même nom, .ktx2) : 4× moins de mémoire vidéo, lu directement par le GPU (repli CPU sinon). Côtés multiples de 4 obligatoires. `rewrite: true` remplace aussi les références dans scènes, prefabs et .seanim (sinon le build le fera tout seul). Évitez le pixel art (artefacts). Annulable.",
+            description: "Convertit des images PNG ou .hdr (`images`) en KTX2 + zstd à côté (même nom, .ktx2) : 4× moins de mémoire vidéo, lu directement par le GPU (repli CPU sinon). `target` : pc (défaut : BC7, BC6H pour .hdr), mobile (ASTC) ou mobile_etc2 (ETC2) ; `usage` : color (défaut) ou normal (normal map : BC5, ASTC ou EAC). Le build choisit tout seul le bon format pour chaque machine : cet outil sert à voir le résultat. Côtés multiples de 4 obligatoires. `rewrite: true` remplace aussi les références dans scènes, prefabs et .seanim (sinon le build le fera tout seul). Évitez le pixel art (artefacts). Annulable.",
             schema: object(
                 json!({
                     "images": { "type": "array", "items": { "type": "string" } },
+                    "target": { "type": "string", "enum": TextureTarget::NAMES },
+                    "usage": { "type": "string", "enum": ["color", "normal"] },
                     "rewrite": { "type": "boolean" },
                     "confirm": { "type": "boolean" }
                 }),
@@ -127,6 +129,15 @@ pub(crate) fn assetpipe_tool_defs() -> Vec<ToolDef> {
             permission: Scenes,
         },
     ]
+}
+
+/// Argument `target` : machine visée par les textures (défaut : pc).
+fn target_arg(args: &Map<String, Value>) -> Result<TextureTarget, String> {
+    args.get("target")
+        .and_then(Value::as_str)
+        .map_or(Ok(TextureTarget::Pc), |t| {
+            TextureTarget::parse(t).map_err(|e| e.to_string())
+        })
 }
 
 /// Chemin relatif sûr dont l'extension est dans `allowed`.
@@ -251,10 +262,15 @@ impl ToolContext<'_> {
         if let Some(t) = args.get("textures").and_then(Value::as_str) {
             options.textures = TextureMode::parse(t).map_err(|e| e.to_string())?;
         }
+        options.target = target_arg(args)?;
         if let Some(a) = args.get("atlas").and_then(Value::as_bool) {
             options.atlas = a;
         }
-        let tmp = std::env::temp_dir().join(format!("se_asset_report_{}", std::process::id()));
+        // Un dossier par appel : deux rapports peuvent se faire en même temps.
+        static CALLS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp =
+            std::env::temp_dir().join(format!("se_asset_report_{}_{call}", std::process::id()));
         let result = optimize(self.assets_root, &tmp, &options);
         let _ = std::fs::remove_dir_all(&tmp);
         let report = result.map_err(|e| e.to_string())?;
@@ -379,18 +395,27 @@ impl ToolContext<'_> {
         let images = str_list(args, "images")?.unwrap_or_default();
         if images.is_empty() {
             return Err(
-                "argument « images » manquant (liste de PNG relatifs aux assets)".to_owned(),
+                "argument « images » manquant (liste de PNG ou de .hdr relatifs aux assets)"
+                    .to_owned(),
             );
         }
+        let target = target_arg(args)?;
+        let usage = match args.get("usage").and_then(Value::as_str) {
+            None | Some("color") => TextureUsage::Color,
+            Some("normal") => TextureUsage::Normal,
+            Some(other) => {
+                return Err(format!(
+                    "« usage » : « {other} » inconnu ; valeurs acceptées : color, normal"
+                ));
+            }
+        };
         let mut commands = Vec::new();
         let mut results = Vec::new();
         for rel in &images {
-            let path = safe_path(self.assets_root, rel, "png")?;
-            let img = image::open(&path)
-                .map_err(|e| format!("« {rel} » illisible : {e}"))?
-                .into_rgba8();
-            let (w, h) = img.dimensions();
-            let bytes = rgba_to_ktx2(w, h, img.as_raw()).map_err(|e| format!("« {rel} » : {e}"))?;
+            let path = safe_any(self.assets_root, rel, &["png", "hdr"])?;
+            let source = std::fs::read(&path).map_err(|e| format!("« {rel} » illisible : {e}"))?;
+            let (bytes, _) =
+                encode_source(rel, &source, target, usage).map_err(|e| e.to_string())?;
             let out_rel = ktx2_path(rel);
             let out_path = self.assets_root.join(&out_rel);
             if out_path.exists() && !confirmed(args) {
@@ -398,11 +423,8 @@ impl ToolContext<'_> {
                     "confirmation requise : « {out_rel} » existe déjà. Rappelez compress_textures avec \"confirm\": true"
                 ));
             }
-            let png_bytes = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-            results.push(json!({
-                "source": rel, "output": out_rel, "png_bytes": png_bytes, "ktx2_bytes": bytes.len(),
-                "vram_rgba": u64::from(w) * u64::from(h) * 4, "vram_bc7": u64::from(w) * u64::from(h)
-            }));
+            let done = describe(rel, source.len() as u64, &bytes).map_err(|e| e.to_string())?;
+            results.push(done);
             commands.push(write_cmd(&out_path, bytes));
         }
         let mut rewritten = 0;
@@ -442,8 +464,9 @@ impl ToolContext<'_> {
             },
         )?;
         let summary = format!(
-            "{} texture(s) en KTX2 BC7, {rewritten} fichier(s) réécrit(s)",
-            images.len()
+            "{} texture(s) en KTX2 pour {}, {rewritten} fichier(s) réécrit(s)",
+            images.len(),
+            target.name()
         );
         Ok((
             vec![
@@ -650,49 +673,23 @@ impl ToolContext<'_> {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_owned();
-        let mut entities =
-            resolve_prefab(self.assets_root, &rel, &instance).map_err(|e| e.to_string())?;
-        if let Some(t) = args.get("transform") {
-            let placement = Placement::from_json(t)?;
-            for e in &mut entities {
-                place(&mut e.components, &placement)
-                    .map_err(|err| format!("« {} » : {err}", e.name))?;
-            }
-        }
         assign_ids(&mut self.engine.world, &self.engine.registry);
         let before = existing_ids(&mut self.engine.world);
-        // Parents d'abord : chaque enfant cite l'ID déjà réservé de son parent.
         let mut alloc = self
             .engine
             .world
             .get_resource::<IdAllocator>()
             .copied()
             .unwrap_or_default();
-        let ids: std::collections::BTreeMap<String, EntityId> = entities
-            .iter()
-            .map(|e| (e.name.clone(), alloc.allocate()))
-            .collect();
-        let id_of = |name: &str| ids.get(name).copied();
-        let ordered = se_ecs::parents_first(entities.clone(), |e| {
-            (
-                id_of(&e.name).map(|i| i.0),
-                e.parent.as_deref().and_then(id_of).map(|i| i.0),
-            )
-        });
-        let mut commands = Vec::with_capacity(ordered.len());
-        for e in ordered {
-            let mut components = e.components;
-            if let Some(id) = e.parent.as_deref().and_then(id_of) {
-                let parent = serde_json::to_value(se_ecs::Parent { id, local: e.local })
-                    .map_err(|e| e.to_string())?;
-                components.insert(se_ecs::PARENT.to_owned(), parent);
-            }
-            commands.push(Command::CreateEntity {
-                id: id_of(&e.name),
-                components,
-                scene_order: None,
-            });
-        }
+        let mut commands = Vec::new();
+        let names = prefab_commands(
+            self.assets_root,
+            &rel,
+            &instance,
+            args.get("transform"),
+            &mut || alloc.allocate(),
+            &mut commands,
+        )?;
         self.execute(
             client,
             "prefab_instantiate",
@@ -707,7 +704,6 @@ impl ToolContext<'_> {
             .map(|id| id.0)
             .collect();
         let summary = format!("prefab « {rel} » instancié : {} entité(s)", created.len());
-        let names: Vec<&str> = entities.iter().map(|e| e.name.as_str()).collect();
         Ok((
             vec![
                 ToolContent::Text(summary.clone()),
@@ -732,4 +728,52 @@ fn replace_all(value: &mut Value, from: &str, to: &str) -> bool {
             .fold(false, |acc, v| replace_all(v, from, to) | acc),
         _ => false,
     }
+}
+
+/// Ajoute à `commands` la création de toutes les entités d'un prefab (parents d'abord), placées
+/// par `transform`, avec des identifiants pris dans `new_id`. Renvoie leurs noms.
+///
+/// # Errors
+/// Prefab introuvable ou invalide, transformation invalide.
+pub fn prefab_commands(
+    assets_root: &Path,
+    rel: &str,
+    instance: &str,
+    transform: Option<&Value>,
+    new_id: &mut dyn FnMut() -> EntityId,
+    commands: &mut Vec<Command>,
+) -> Result<Vec<String>, String> {
+    let mut entities = resolve_prefab(assets_root, rel, instance).map_err(|e| e.to_string())?;
+    if let Some(t) = transform {
+        let placement = Placement::from_json(t)?;
+        for e in &mut entities {
+            place(&mut e.components, &placement)
+                .map_err(|err| format!("« {} » : {err}", e.name))?;
+        }
+    }
+    let names: Vec<String> = entities.iter().map(|e| e.name.clone()).collect();
+    // Parents d'abord : chaque enfant cite l'ID déjà réservé de son parent.
+    let ids: std::collections::BTreeMap<String, EntityId> =
+        names.iter().map(|n| (n.clone(), new_id())).collect();
+    let id_of = |name: &str| ids.get(name).copied();
+    let ordered = se_ecs::parents_first(entities, |e| {
+        (
+            id_of(&e.name).map(|i| i.0),
+            e.parent.as_deref().and_then(id_of).map(|i| i.0),
+        )
+    });
+    for e in ordered {
+        let mut components = e.components;
+        if let Some(id) = e.parent.as_deref().and_then(id_of) {
+            let parent = serde_json::to_value(se_ecs::Parent { id, local: e.local })
+                .map_err(|e| e.to_string())?;
+            components.insert(se_ecs::PARENT.to_owned(), parent);
+        }
+        commands.push(Command::CreateEntity {
+            id: id_of(&e.name),
+            components,
+            scene_order: None,
+        });
+    }
+    Ok(names)
 }

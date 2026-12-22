@@ -26,6 +26,7 @@
 //!   --size LxH            taille de la fenêtre et des captures (défaut 960x540)
 //!   --position X,Y        coin haut gauche de la fenêtre, en pixels de l'écran
 //!   --fullscreen          plein écran sans bordure
+//!   --project F.seproj    jeu en cours de création (sinon data.sepak à côté de l'exécutable)
 //!   --assets DOSSIER, --filter nearest|linear, --no-vsync
 //!   --resource-cache D    cache des scripts client reçus du serveur
 //!                         (défaut : .simpleengine/resource_cache/<nom>)
@@ -46,6 +47,9 @@
 //! dans une ville, `A` et `E` tournent la caméra), clic gauche pour tirer si le joueur a une
 //! arme, `Échap` quitte. Gestes et tirs se voient à l'image suivante (phase 141).
 //!
+//! Phase 122 : quand la réception et la prédiction prennent trop longtemps, l'image continue sur
+//! son propre fil (voir [`crate::render_thread`]). `--logic-cost MS` simule une logique lourde.
+//!
 //! Phase 84 : les options `--vr…` ([`crate::vr`]) jouent la même partie dans un casque.
 
 use std::collections::HashSet;
@@ -61,7 +65,7 @@ use se_core::{ENGINE_NAME, Engine};
 use se_ecs::{Animator, Camera3d, Transform3d};
 use se_net::{ClientOptions, ClientState, LagSettings, MoveInput, NetClient, PROTOCOL_VERSION};
 use se_render::ScreenshotRequest;
-use se_render::{Camera2d, TextureFilter, WindowRenderer};
+use se_render::{Camera2d, FrameStatus, Sprite, TextureFilter, WindowRenderer};
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
 use winit::event::{ElementState, KeyEvent, MouseButton, WindowEvent};
@@ -76,24 +80,30 @@ use crate::admin_panel::AdminPanel;
 use crate::capture::Capturer;
 use crate::chat_overlay::ChatOverlay;
 use crate::city_view::CityView;
+use crate::frame_blend::{Picture, Shown, View2dState};
 use crate::game_io::GameIo;
 use crate::game_ui::GameUi;
 use crate::gpu_recovery::{GpuRecovery, GpuState};
 use crate::hud::Hud;
+use crate::player_data::{self, PlayerScreens};
 use crate::race_net::RaceView;
+use crate::render_thread::{DisplayClock, run_beside};
 use crate::update_screen::UpdateScreen;
 use crate::view::{SceneTextures, collect_sprites};
 use crate::view3d::{self, SceneModels};
 use crate::vr::VrDisplay;
 use crate::vr::net::NetVr;
 
-const NET_OPTIONS: &str = "--connect, --name, --latency-ms, --jitter-ms, --loss, --interp-ms, \
+const NET_OPTIONS: &str = "--connect, --name, --project, --latency-ms, --jitter-ms, --loss, --interp-ms, \
                            --bot, --protocol-version, --token, --connect-token, --seconds, \
                            --headless, \
                            --screenshot, --assets, --filter, --no-vsync, --resource-cache, \
                            --view-height, --admin-token, --mods-url, --quality, --size, \
-                           --position, --title, --fullscreen, --vr, --vr-simulated, --no-vr, --vr-no-mirror, \
+                           --position, --title, --fullscreen, --logic-cost, --vr, --vr-simulated, --no-vr, --vr-no-mirror, \
                            --vr-screenshot";
+
+/// Phase 164 : dans le chat, rouvre l'écran de l'accord ; jamais envoyé au serveur.
+const PRIVACY_COMMAND: &str = "/vieprivee";
 
 /// Hauteur visible de la caméra qui suit le joueur (m).
 const VIEW_HEIGHT: f32 = 14.0;
@@ -152,6 +162,8 @@ pub struct NetOptions {
     pub screenshot: Option<PathBuf>,
     /// Dossier des assets.
     pub assets: PathBuf,
+    /// Projet du jeu : dit à qui vont les données que le joueur accepte d'envoyer (phase 164).
+    pub project: Option<se_build::ProjectFile>,
     /// Filtrage par défaut.
     pub filter: TextureFilter,
     /// Titre de la fenêtre (`None` : nom du moteur et état de la connexion).
@@ -170,6 +182,8 @@ pub struct NetOptions {
     pub position: Option<(i32, i32)>,
     /// Plein écran sans bordure.
     pub fullscreen: bool,
+    /// Durée ajoutée à la logique de chaque image (essai d'une logique lourde, phase 122).
+    pub logic_cost: Duration,
     /// Jeton d'administrateur (panneau d'admin en jeu, F10) ; défaut : `SE_ADMIN_TOKEN`.
     pub admin_token: Option<String>,
     /// Phase 88 : URL des mods du serveur (`mods_url` du navigateur de serveurs) ; les mods
@@ -228,7 +242,10 @@ pub fn launch_args(dir: &Path) -> Result<Option<Vec<String>>> {
 ///
 /// # Errors
 /// Fichier illisible, ou jeu sans adresse de serveur.
-pub fn online_args(game: Option<&crate::game::GameSource>) -> Result<Vec<String>> {
+pub fn online_args(
+    game: Option<&crate::game::GameSource>,
+    project: Option<&Path>,
+) -> Result<Vec<String>> {
     let beside = std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(Path::to_path_buf));
@@ -244,7 +261,7 @@ pub fn online_args(game: Option<&crate::game::GameSource>) -> Result<Vec<String>
             game.project.name
         )
     })?;
-    Ok([
+    let mut args = [
         "--connect",
         &settings.address,
         "--name",
@@ -255,7 +272,14 @@ pub fn online_args(game: Option<&crate::game::GameSource>) -> Result<Vec<String>
         &game.assets.to_string_lossy(),
     ]
     .map(str::to_owned)
-    .to_vec())
+    .to_vec();
+    if let Some(project) = project {
+        args.extend([
+            "--project".to_owned(),
+            project.to_string_lossy().into_owned(),
+        ]);
+    }
+    Ok(args)
 }
 
 /// Nom d'un joueur qui n'en a pas choisi.
@@ -302,6 +326,15 @@ fn read_launch_file(dir: &Path) -> Result<Option<(Vec<String>, bool)>> {
         args.push("--fullscreen".to_owned());
     }
     Ok(Some((args, file.menu)))
+}
+
+/// Projet du jeu compilé posé à côté de l'exécutable.
+fn default_project() -> Option<se_build::ProjectFile> {
+    let pak = crate::game::GameSource::pak_next_to_exe()?;
+    // Une archive illisible est déjà signalée par la recherche des assets.
+    crate::game::GameSource::from_pak(&pak)
+        .ok()
+        .map(|game| game.project)
 }
 
 /// Dossier d'assets par défaut : `assets/` à côté de l'exécutable (jeu distribué), sinon
@@ -355,6 +388,7 @@ impl NetOptions {
             headless: false,
             screenshot: None,
             assets: default_assets(),
+            project: default_project(),
             filter: TextureFilter::Nearest,
             title: None,
             vsync: true,
@@ -364,6 +398,7 @@ impl NetOptions {
             size: (960, 540),
             position: None,
             fullscreen: false,
+            logic_cost: Duration::ZERO,
             admin_token: std::env::var("SE_ADMIN_TOKEN").ok(),
             mods_url: None,
             mods: Vec::new(),
@@ -459,7 +494,16 @@ impl NetOptions {
                             })?,
                     );
                 }
+                "--project" => {
+                    let path = PathBuf::from(value("--project", args.next())?);
+                    options.project =
+                        Some(se_build::ProjectFile::load(&path).map_err(anyhow::Error::from)?);
+                }
                 "--fullscreen" => options.fullscreen = true,
+                "--logic-cost" => {
+                    let ms: f64 = number("--logic-cost", args.next())?;
+                    options.logic_cost = Duration::from_secs_f64((ms / 1000.0).clamp(0.0, 1.0));
+                }
                 "--quality" => {
                     let text = value("--quality", args.next())?;
                     options.quality =
@@ -605,6 +649,7 @@ pub struct NetSession {
     options: NetOptions,
     started: Instant,
     last_state: ClientState,
+    wind: crate::wind_sound::WindVoices,
     last_notice: Option<(bool, u32)>,
     /// Phase 36 : chat reçu (journal, bulles) et voix mixée.
     pub chat: ChatOverlay,
@@ -613,6 +658,8 @@ pub struct NetSession {
     /// Véhicule conduit (phase 30) : prédiction et réconciliation lissée, habillage des
     /// véhicules distants.
     pub vehicles: se_vehicle::VehicleClient,
+    /// Phase 119 : morceaux et corps mous du serveur.
+    destruction: se_destruction::DestructionReceiver,
     /// Ville vivante (phase 65) : décor, caméra, achats.
     pub city: CityView,
     /// Jeu de voiture (phase 171) : route, écrans, caméra.
@@ -621,6 +668,14 @@ pub struct NetSession {
     pub actions: se_action::ActionClient,
     /// Obstacles prêtés à la prédiction du joueur (phase 115).
     walk: se_walk::ClientCharacters,
+    /// Phase 130 : chocs, frottements et pas envoyés par le serveur.
+    world_sounds: se_audio::contact::WorldSoundFeed,
+    spatial: se_audio::SpatialAudio,
+    /// Problèmes de son déjà écrits.
+    audio_warnings: std::collections::BTreeSet<String>,
+    /// Phase 164 : accord du joueur, dans une fenêtre seulement.
+    pub player: Option<PlayerScreens>,
+    script_errors: u64,
 }
 
 /// Position de la caméra 3D par rapport au joueur (m) : derrière (+Z) et au-dessus.
@@ -667,6 +722,7 @@ impl NetSession {
         // Phase 114 : obstacles et terrain du serveur, dans un monde physique miroir.
         se_physics::register_physics3d_components(&mut engine.registry)?;
         se_physics::register_physics_components(&mut engine.registry)?;
+        se_destruction::register_destruction_components(&mut engine.registry)?;
         se_terrain::register_terrain_components(&mut engine.registry)?;
         engine
             .world
@@ -674,6 +730,11 @@ impl NetSession {
         engine
             .world
             .insert_resource(se_physics::Physics3d::default());
+        // Phase 158 : le même vent que le serveur, sans pousser les objets reçus.
+        engine.world.insert_resource(se_wind::WindConfig {
+            trust_marks: true,
+            ..se_wind::WindConfig::default()
+        });
         se_script_api::install_world(&mut engine.world, &mut engine.registry)?;
         engine.world.insert_resource(se_script_api::NetRole::Client);
         // Phase 84 : mains des joueurs VR et objets tenus.
@@ -700,17 +761,62 @@ impl NetSession {
             city,
             race,
             walk,
+            world_sounds: se_audio::contact::WorldSoundFeed::default(),
+            spatial: se_audio::SpatialAudio::new(),
+            audio_warnings: std::collections::BTreeSet::new(),
+            player: None,
+            script_errors: 0,
             net,
             engine,
             scripts,
             options,
             started: Instant::now(),
             last_state: ClientState::Connecting,
+            wind: crate::wind_sound::WindVoices::default(),
             last_notice: None,
             camera3d: None,
             vehicles: se_vehicle::VehicleClient::new(),
+            destruction: se_destruction::DestructionReceiver::default(),
             actions: se_action::ActionClient::new(),
         })
+    }
+
+    /// Phase 164 : ouvre l'accord du joueur de ce PC, le même qu'en solo. `true` : la question
+    /// n'a jamais été posée, l'écran doit s'ouvrir. Rien pour un robot ni un jeu sans projet.
+    pub fn open_player(&mut self, user_dir: &Path) -> bool {
+        let Some(project) = &self.options.project else {
+            return false;
+        };
+        if self.options.bot != BotPattern::None {
+            return false;
+        }
+        let world = &mut self.engine.world;
+        let (player, messages) = player_data::open_online(world, project, user_dir);
+        for message in messages {
+            println!("données du joueur : {message}");
+        }
+        let ask = player.must_ask(world);
+        self.player = Some(player);
+        ask
+    }
+
+    /// Suit les écrans de l'accord et les erreurs de script de cette image.
+    pub fn follow_player(&mut self, events: &[se_ui::FlowEvent]) {
+        let Some(player) = &mut self.player else {
+            return;
+        };
+        let world = &mut self.engine.world;
+        for line in player.frame(world, &self.engine.registry, events) {
+            println!("{line}");
+        }
+        for log in self.scripts.host.logs.since(self.script_errors) {
+            self.script_errors = log.seq;
+            if log.level == se_script::LogLevel::Error {
+                let line = log.line.map_or(String::new(), |l| format!(":{l}"));
+                let error = format!("{}{line} : {}", log.file, log.message);
+                player_data::script_error(world, &error);
+            }
+        }
     }
 
     /// Une image : réseau + miroir. `keys` = entrée clavier (ignorée en mode bot).
@@ -752,6 +858,8 @@ impl NetSession {
             .sync_world(&mut self.engine.world, &self.engine.registry);
         self.vehicles
             .sync_world(&self.net, &mut self.engine.world, dt.as_secs_f32());
+        self.destruction
+            .update(&mut self.net, &mut self.engine.world, dt.as_secs_f32());
         // Phase 141 : gestes en cours, par-dessus l'état du serveur et avant le miroir physique.
         self.actions
             .apply(&mut self.net, &mut self.engine.world, dt.as_secs_f32());
@@ -761,9 +869,29 @@ impl NetSession {
         }
         se_terrain::terrain_solids_system(&mut self.engine.world);
         se_walk::ClientCharacters::mirror(&mut self.engine.world);
+        se_wind::refresh_field(&mut self.engine.world);
+        if let Some(tick) = self.net.display_tick() {
+            let now = tick / self.net.tick_rate();
+            self.engine
+                .world
+                .insert_resource(crate::flag_view::DisplayClock(now));
+        }
         self.scripts
             .frame(&mut self.net, &mut self.engine.world, dt);
         self.chat.receive(&mut self.net, dt.as_secs_f64());
+        for message in self
+            .net
+            .drain_extensions_of(se_audio::contact::WORLD_SOUND_KIND)
+        {
+            if let Err(e) = self.world_sounds.receive(message) {
+                eprintln!("message du serveur ignoré : {e}");
+            }
+        }
+        self.world_sounds.release(
+            &mut self.engine.world,
+            self.net.display_tick(),
+            dt.as_secs_f32(),
+        );
         self.update_3d(dt);
         let notice = self
             .net
@@ -798,18 +926,46 @@ impl NetSession {
         }
     }
 
-    /// Joue la voix reçue (`audio` est créé à la première voix).
-    pub fn play_voice(&mut self, audio: &mut Option<se_audio::AudioEngine>, dt: Duration) {
+    /// Joue la voix reçue et les sons du monde (`audio` est créé au premier son).
+    pub fn play_audio(&mut self, audio: &mut Option<se_audio::AudioEngine>, dt: Duration) {
         let voice = self.chat.voice_samples(dt.as_secs_f64());
-        if voice.is_empty() {
+        let world = &mut self.engine.world;
+        let spatial = crate::game_io::has_spatial_audio(world) || self.spatial.has_voices();
+        if voice.is_empty() && !spatial {
+            return;
+        }
+        if audio.is_none() {
+            *audio = se_audio::AudioEngine::new_or_silent().ok();
+        }
+        let Some(audio) = audio else {
+            return;
+        };
+        if !voice.is_empty() {
+            // Carte son saturée : le bloc de voix est perdu, le suivant repart.
+            let _ = audio.play_pcm(se_audio::Bus::Voice, &voice, se_voice::SAMPLE_RATE);
+        }
+        if spatial {
+            let step = dt.as_secs_f32().min(0.25);
+            let report = self.spatial.sync(world, audio, &self.options.assets, step);
+            for warning in report.warnings {
+                if self.audio_warnings.insert(warning.clone()) {
+                    eprintln!("son : {warning}");
+                }
+            }
+        }
+    }
+
+    /// Fait entendre le vent du lieu (phase 158 ; `audio` est créé au premier souffle).
+    pub fn play_wind(&mut self, audio: &mut Option<se_audio::AudioEngine>) {
+        if !self.wind.listen(&mut self.engine.world) {
             return;
         }
         if audio.is_none() {
             *audio = se_audio::AudioEngine::new_or_silent().ok();
         }
         if let Some(audio) = audio {
-            // Carte son saturée : le bloc de voix est perdu, le suivant repart.
-            let _ = audio.play_pcm(se_audio::Bus::Voice, &voice, se_voice::SAMPLE_RATE);
+            // Carte son saturée : le vent réessaie à l'image suivante.
+            let _ = self.wind.play(audio);
         }
     }
 
@@ -1132,7 +1288,8 @@ struct NetApp {
     hud: Hud,
     camera: Camera2d,
     pressed: HashSet<KeyCode>,
-    /// Phase 171 : commandes, sons et écrans d'un jeu de voiture.
+    /// Phase 171 : commandes, sons et écrans d'un jeu de voiture. `race_ui` sert aussi à
+    /// l'écran de l'accord du joueur (phase 164).
     race_io: Option<GameIo>,
     race_ui: Option<GameUi>,
     race_held: (bool, bool),
@@ -1140,11 +1297,22 @@ struct NetApp {
     cursor_moved: bool,
     click: bool,
     last_frame: Instant,
+    /// Phase 122 : dernière image montrée, redessinée pendant une logique longue ; retard
+    /// d'affichage ; origine des positions (secondes) ; début et position de la dernière image.
+    shown: Option<Shown>,
+    clock: DisplayClock,
+    /// Durée du tour précédent, s'il était long.
+    heavy: Duration,
+    epoch: Instant,
+    last_drawn: Instant,
+    drawn_at: f64,
+    refresh: Duration,
     last_title: Instant,
     /// Rythme des images (phase 97).
     pacing: crate::pacing::Pacing,
     /// Durées des images (s) quand la partie est bornée par `--seconds` : bilan en sortie.
     frame_times: Vec<f32>,
+    last_image: Option<Instant>,
     error: Option<anyhow::Error>,
 }
 
@@ -1164,6 +1332,12 @@ fn frame_report(times: &[f32]) -> Option<String> {
         1.0 / mean.max(1e-6),
         slow * 1000.0
     ))
+}
+
+/// Position montrée à l'instant `at` (secondes depuis `epoch`). La logique qui a commencé à `t`
+/// n'est prête qu'un tour plus tard, et sert pendant le tour suivant : deux tours de retard.
+fn display_position(epoch: Instant, at: Instant, lag: Duration) -> f64 {
+    at.saturating_duration_since(epoch + lag * 2).as_secs_f64()
 }
 
 impl NetApp {
@@ -1236,6 +1410,30 @@ impl NetApp {
         input
     }
 
+    /// Pose la question de l'accord, ou la rouvre (`/vieprivee` dans le chat).
+    fn ask_player(&mut self) {
+        let world = &mut self.session.engine.world;
+        let Some(player) = &self.session.player else {
+            println!("vie privée : ce jeu n'envoie rien à son créateur");
+            return;
+        };
+        if self.race_ui.is_none() {
+            let (ui, messages) = GameUi::load_empty(world, &self.session.options.assets);
+            self.race_ui = ui;
+            for message in messages {
+                println!("{message}");
+            }
+        }
+        if let Err(e) = player.ask(world) {
+            println!("données du joueur : {e:#}");
+        }
+    }
+
+    /// Un écran est ouvert hors d'un jeu de voiture : il prend le clavier.
+    fn screen_open(&self) -> bool {
+        self.race_ui.is_some() && GameUi::is_open(&self.session.engine.world)
+    }
+
     /// Un écran à boutons du jeu de voiture est ouvert : Entrée valide au lieu d'ouvrir le chat.
     fn race_menu(&self) -> bool {
         self.race_ui.is_some()
@@ -1269,7 +1467,9 @@ impl NetApp {
         for message in ui.messages.drain(..) {
             println!("{message}");
         }
-        session.race.on_ui(world, &events)
+        let quit = session.race.on_ui(world, &events);
+        session.follow_player(&events);
+        quit
     }
 
     /// Agit sur ce qui est à portée : porte, objet à ramasser ou à prendre, objet porté à
@@ -1284,10 +1484,7 @@ impl NetApp {
     }
 
     /// Bouton gauche tenu : tire vers le viseur, si le joueur a une arme (`Weapon`).
-    fn shoot(&mut self) {
-        let Some(size) = self.renderer.as_ref().map(WindowRenderer::size) else {
-            return;
-        };
+    fn shoot(&mut self, size: (u32, u32)) {
         if !self.trigger || self.session.vehicles.vehicle().is_some() {
             return;
         }
@@ -1323,6 +1520,24 @@ impl NetApp {
         renderer
             .sprites_mut()
             .set_default_filter(self.session.options.filter);
+        self.refresh = window
+            .current_monitor()
+            .and_then(|m| m.refresh_rate_millihertz())
+            .filter(|hz| *hz >= 20_000)
+            .map_or(self.refresh, |hz| {
+                Duration::from_secs_f64(1000.0 / f64::from(hz))
+            });
+        if let Some(link) = self
+            .session
+            .engine
+            .world
+            .get_resource_mut::<se_script_api::creator::PlayerData>()
+            .as_mut()
+            .and_then(|p| p.link.as_mut())
+        {
+            let (w, h) = renderer.size();
+            link.set_machine(&renderer.gpu().adapter_summary(), [w, h]);
+        }
         self.window = Some(window);
         self.renderer = Some(renderer);
         self.last_frame = Instant::now();
@@ -1333,37 +1548,8 @@ impl NetApp {
         let now = Instant::now();
         let dt = (now - self.last_frame).min(Duration::from_millis(250));
         self.last_frame = now;
-        if self.session.options.seconds.is_some() {
-            self.frame_times.push(dt.as_secs_f32());
-        }
-        let keys = if self.session.chat.typing() {
-            MoveInput::default()
-        } else {
-            self.keys()
-        };
-        let racing = self.session.race.active();
-        let keys = if racing && !self.session.chat.typing() {
-            self.race_input(keys, dt)
-        } else {
-            keys
-        };
-        if !racing {
-            self.shoot();
-        }
-        self.session.frame(dt, keys);
-        if let Some(size) = self.renderer.as_ref().filter(|_| racing).map(|r| r.size())
-            && self.race_frame(size)
-        {
+        if self.advance(now, dt) {
             event_loop.exit();
-        }
-        self.session.play_voice(&mut self.audio, dt);
-        if let Some(position) = self.session.player_position() {
-            self.camera = Camera2d::new(position, self.session.options.view_height);
-        }
-        if let Some((center, height)) =
-            se_script_api::camera::view_2d(&mut self.session.engine.world, 1.0)
-        {
-            self.camera = Camera2d::new(center, height);
         }
         // GPU perdu : la partie et la connexion continuent, le rendu est recréé (phase 120).
         match self
@@ -1372,6 +1558,7 @@ impl NetApp {
         {
             GpuState::Ready => {}
             GpuState::Restored => {
+                self.shown = None;
                 self.textures.gpu_lost();
                 self.models.gpu_lost();
                 self.hud.gpu_lost();
@@ -1383,6 +1570,7 @@ impl NetApp {
                 }
             }
             GpuState::Waiting => {
+                self.shown = None;
                 std::thread::sleep(Duration::from_millis(5));
                 if self.session.finished() {
                     event_loop.exit();
@@ -1390,14 +1578,134 @@ impl NetApp {
                 return Ok(());
             }
         }
-        let drawn = self.draw_window(event_loop, dt);
+        let drawn = self.draw_window(event_loop, now, dt);
         if drawn.is_err() && GpuRecovery::explains_failure(self.renderer.as_ref()) {
             return Ok(());
         }
         drawn
     }
 
-    fn draw_window(&mut self, event_loop: &ActiveEventLoop, dt: Duration) -> Result<()> {
+    /// Phase 122 : logique d'une image (réseau, prédiction, scripts). Quand elle est longue, le
+    /// rendu avance pendant ce temps sur un autre fil, entre les deux derniers états reçus :
+    /// l'affichage a donc deux tours de retard. Renvoie `true` si le joueur quitte.
+    fn advance(&mut self, now: Instant, dt: Duration) -> bool {
+        let Some(size) = self.renderer.as_ref().map(WindowRenderer::size) else {
+            return self.logic((1, 1), dt);
+        };
+        let lag = self.clock.lag();
+        let gap = self.pacing.interval(self.refresh);
+        if lag.is_zero() || !self.pacing.render_thread() || self.shown.is_none() {
+            let quit = self.logic(size, dt);
+            self.note_logic(now.elapsed(), Duration::ZERO, gap);
+            return quit;
+        }
+        let (Some(mut renderer), Some(mut shown)) = (self.renderer.take(), self.shown.take())
+        else {
+            return self.logic(size, dt);
+        };
+        let epoch = self.epoch;
+        let (mut last, mut drawn_at) = (self.last_drawn, self.drawn_at);
+        let (quit, images) = run_beside(
+            last + gap,
+            gap,
+            || self.logic(size, dt),
+            |at| {
+                let position = display_position(epoch, at, lag).max(drawn_at);
+                let dt = at.duration_since(last).as_secs_f32();
+                let status = shown.draw(&mut renderer, None, position, dt);
+                let drawn = matches!(status, Ok(FrameStatus::Presented));
+                if drawn {
+                    (last, drawn_at) = (at, position);
+                }
+                drawn
+            },
+        );
+        self.renderer = Some(renderer);
+        self.shown = Some(shown);
+        for at in &images {
+            self.count_image(*at);
+        }
+        (self.last_drawn, self.drawn_at) = (last, drawn_at);
+        if let Some(at) = images.last() {
+            self.models.image_shown(*at);
+        }
+        self.pacing.shown_during_tick(&images, last, lag * 2);
+        self.note_logic(now.elapsed(), dt, gap);
+        quit
+    }
+
+    /// Règle le retard d'affichage : aucun tant que la logique laisse le temps de dessiner.
+    /// `turn` : durée du tour précédent, préparation de l'image comprise (zéro : inconnue).
+    fn note_logic(&mut self, spent: Duration, turn: Duration, gap: Duration) {
+        if !self.pacing.render_thread() {
+            self.clock = DisplayClock::default();
+            return;
+        }
+        let heavy = if spent < gap / 2 {
+            Duration::ZERO
+        } else {
+            spent.max(turn)
+        };
+        // Un tour long isolé (chargement) ne compte pas : il en faut deux de suite.
+        let steady = heavy.min(std::mem::replace(&mut self.heavy, heavy));
+        self.clock.ticked(steady, Duration::from_millis(250));
+    }
+
+    /// Durée depuis l'image précédente, pour le bilan de `--seconds` et les statistiques.
+    fn count_image(&mut self, at: Instant) {
+        let last = self.last_image.replace(at).unwrap_or(at);
+        let seconds = at.saturating_duration_since(last).as_secs_f32();
+        player_data::image_shown(&mut self.session.engine.world, seconds);
+        if self.session.options.seconds.is_some() {
+            self.frame_times.push(seconds);
+        }
+    }
+
+    /// Entrées, réseau, prédiction et caméra d'une image. Renvoie `true` si le joueur quitte.
+    fn logic(&mut self, size: (u32, u32), dt: Duration) -> bool {
+        let racing = self.session.race.active();
+        let screen = !racing && self.screen_open();
+        let keys = if self.session.chat.typing() || screen {
+            MoveInput::default()
+        } else {
+            self.keys()
+        };
+        let keys = if racing && !self.session.chat.typing() {
+            self.race_input(keys, dt)
+        } else {
+            keys
+        };
+        if !racing && !screen {
+            self.shoot(size);
+        }
+        self.session.frame(dt, keys);
+        let quit = (racing || self.race_ui.is_some()) && self.race_frame(size);
+        self.session.follow_player(&[]);
+        self.session.play_audio(&mut self.audio, dt);
+        self.session.play_wind(&mut self.audio);
+        if let Some(position) = self.session.player_position() {
+            self.camera = Camera2d::new(position, self.session.options.view_height);
+        }
+        if let Some((center, height)) =
+            se_script_api::camera::view_2d(&mut self.session.engine.world, 1.0)
+        {
+            self.camera = Camera2d::new(center, height);
+        }
+        let cost = self.session.options.logic_cost;
+        if !cost.is_zero() {
+            std::thread::sleep(cost);
+        }
+        quit
+    }
+
+    /// Prépare l'image de l'état reçu à `now`, puis la dessine, ou la laisse au fil de rendu
+    /// quand la logique est longue.
+    fn draw_window(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        now: Instant,
+        dt: Duration,
+    ) -> Result<()> {
         let Some(renderer) = &mut self.renderer else {
             return Ok(());
         };
@@ -1438,8 +1746,16 @@ impl NetApp {
                 &camera,
                 size,
             )?);
-            renderer.set_overlay(camera, sprites);
-            view3d::render_window(
+            // La liste de modèles de l'image d'avant resert ; en logique longue, cette image est
+            // encore à l'écran et n'en prête qu'une copie.
+            if self.clock.lag().is_zero() {
+                if let Some(shown) = self.shown.take() {
+                    shown.recycle(&mut self.models);
+                }
+            } else if let Some(shown) = &self.shown {
+                shown.lend_copy(&mut self.models);
+            }
+            let frame = view3d::extract_window(
                 renderer,
                 &mut self.session.engine.world,
                 &self.session.engine.registry,
@@ -1447,6 +1763,8 @@ impl NetApp {
                 &mut self.models,
                 dt.as_secs_f32(),
             )?;
+            let picture = Picture::Scene3d(Box::new(frame));
+            self.show(picture, Some((camera, sprites)), now)?;
             self.finish_frame(event_loop);
             return Ok(());
         }
@@ -1455,15 +1773,18 @@ impl NetApp {
             let size = (img.width(), img.height());
             renderer.load_texture(&img).map(|id| (id, size))
         };
-        let mut sprites = collect_sprites(
+        let content = collect_sprites(
             &mut self.session.engine.world,
-            &self.session.engine.registry,
             1.0,
             &mut self.textures,
             &mut load,
         )?;
         let size = renderer.size();
-        sprites.extend(self.hud.sprites(&labels, renderer, &self.camera, size)?);
+        let mut sprites = self.hud.sprites(&labels, renderer, &self.camera, size)?;
+        if let Some(ui) = &mut self.race_ui {
+            let world = &self.session.engine.world;
+            sprites.extend(ui.sprites(world, renderer, &self.camera, size)?);
+        }
         sprites.extend(self.admin_panel.sprites(
             &self.session.net,
             renderer,
@@ -1483,21 +1804,86 @@ impl NetApp {
                 .chat
                 .sprites(renderer, &self.camera, size, &position_of)?,
         );
-        renderer.render(&self.camera, &sprites)?;
+        let picture = Picture::Sprites {
+            now: View2dState {
+                content,
+                camera: self.camera,
+                views: Vec::new(),
+            },
+            ui: sprites,
+            next: None,
+        };
+        self.show(picture, None, now)?;
         self.finish_frame(event_loop);
         Ok(())
     }
 
-    fn finish_frame(&mut self, event_loop: &ActiveEventLoop) {
-        self.gpu.frame_shown(&mut self.session.engine.world);
-        if let Some(renderer) = &mut self.renderer {
-            self.pacing.after_frame(
+    /// Montre le nouvel état `picture`, reçu à `now`. Logique courte : dessiné tout de suite,
+    /// sans retard. Logique longue : l'affichage y va depuis l'image précédente ; dessinée ici
+    /// seulement si le fil de rendu n'a pas pu le faire.
+    fn show(
+        &mut self,
+        picture: Picture,
+        overlay: Option<(Camera2d, Vec<Sprite>)>,
+        now: Instant,
+    ) -> Result<()> {
+        let Some(renderer) = &mut self.renderer else {
+            return Ok(());
+        };
+        let goal = now.saturating_duration_since(self.epoch).as_secs_f64();
+        let at = Instant::now();
+        let lag = self.clock.lag();
+        let position = match &mut self.shown {
+            Some(shown) if !lag.is_zero() => {
+                shown.advance(picture, overlay, self.drawn_at, goal);
+                if at < self.last_drawn + self.pacing.interval(self.refresh) {
+                    // Le fil de rendu s'en charge à l'heure de l'image suivante.
+                    self.pacing.refresh(
+                        renderer,
+                        &mut self.session.engine.world,
+                        false,
+                        self.session.options.vsync,
+                    );
+                    return Ok(());
+                }
+                display_position(self.epoch, at, lag).max(self.drawn_at)
+            }
+            shown => {
+                *shown = Some(Shown {
+                    picture,
+                    at: goal,
+                    goal: None,
+                    overlay,
+                });
+                goal
+            }
+        };
+        let Some(shown) = &mut self.shown else {
+            return Ok(());
+        };
+        let dt = at.saturating_duration_since(self.last_drawn).as_secs_f32();
+        shown.draw(renderer, None, position, dt)?;
+        (self.last_drawn, self.drawn_at) = (at, position);
+        if let Picture::Scene3d(frame) = &shown.picture {
+            view3d::publish_window(
                 renderer,
                 &mut self.session.engine.world,
-                true,
-                self.session.options.vsync,
-            );
+                &self.models,
+                frame,
+            )?;
         }
+        self.gpu.frame_shown(&mut self.session.engine.world);
+        self.pacing.after_frame(
+            renderer,
+            &mut self.session.engine.world,
+            true,
+            self.session.options.vsync,
+        );
+        self.count_image(at);
+        Ok(())
+    }
+
+    fn finish_frame(&mut self, event_loop: &ActiveEventLoop) {
         if self.last_title.elapsed() >= Duration::from_millis(250) {
             if let Some(window) = &self.window {
                 window.set_title(&self.session.window_title());
@@ -1554,8 +1940,12 @@ impl ApplicationHandler for NetApp {
                     match code {
                         KeyCode::Enter | KeyCode::NumpadEnter => {
                             if self.session.chat.typing() {
-                                if let Some(line) = self.session.chat.submit() {
-                                    self.session.net.send_chat(&line);
+                                match self.session.chat.submit() {
+                                    Some(line) if line == PRIVACY_COMMAND => self.ask_player(),
+                                    Some(line) => {
+                                        self.session.net.send_chat(&line);
+                                    }
+                                    None => {}
                                 }
                             } else {
                                 self.pressed.clear();
@@ -1582,7 +1972,10 @@ impl ApplicationHandler for NetApp {
                 ..
             } => match state {
                 // Les écrans du jeu de voiture s'occupent d'Échap (pause, quitter).
-                ElementState::Pressed if code == KeyCode::Escape && self.race_ui.is_some() => {}
+                ElementState::Pressed
+                    if code == KeyCode::Escape
+                        && (self.session.race.active() && self.race_ui.is_some()
+                            || self.screen_open()) => {}
                 ElementState::Pressed if code == KeyCode::Escape => event_loop.exit(),
                 ElementState::Pressed => {
                     if !self.admin_panel.key(code, &mut self.session.net)
@@ -1677,12 +2070,32 @@ fn run_window(options: NetOptions) -> Result<()> {
         cursor_moved: false,
         click: false,
         last_frame: now,
+        shown: None,
+        clock: DisplayClock::default(),
+        heavy: Duration::ZERO,
+        epoch: now,
+        last_drawn: now,
+        drawn_at: 0.0,
+        refresh: Duration::from_micros(16_667),
         last_title: now,
         pacing: crate::pacing::Pacing::new(crate::pacing::PacingOptions::default()),
         frame_times: Vec::new(),
+        last_image: None,
         error: None,
     };
+    let user_dir = app
+        .session
+        .options
+        .project
+        .as_ref()
+        .map(|p| se_platform::paths::user_data_dir(&p.executable_name()));
+    if user_dir.is_some_and(|dir| app.session.open_player(&dir)) {
+        app.ask_player();
+    }
     event_loop.run_app(&mut app)?;
+    if let Err(e) = player_data::close(&mut app.session.engine.world) {
+        println!("données du joueur : {e}");
+    }
     if let Some(err) = app.error.take() {
         return Err(err);
     }
@@ -1690,6 +2103,7 @@ fn run_window(options: NetOptions) -> Result<()> {
         && let Some(report) = frame_report(&app.frame_times)
     {
         println!("{report}");
+        println!("{}", app.pacing.report());
     }
     if let Some(path) = &screenshot {
         app.session.screenshot(path)?;
@@ -1716,6 +2130,29 @@ pub fn public_mods_url(url: &str, server: SocketAddr) -> String {
 #[cfg(test)]
 mod launch_tests {
     use super::{LAUNCH_FILE, NetOptions, launch_args};
+
+    /// Tours de 45 ms, image toutes les 16,7 ms : ce qu'on montre est toujours entre les deux
+    /// derniers états prêts, et avance à la vitesse du temps réel.
+    #[test]
+    fn a_long_logic_shows_what_is_already_received() {
+        use super::display_position;
+        use std::time::{Duration, Instant};
+
+        let epoch = Instant::now();
+        let turn = Duration::from_millis(45);
+        let mut last = None;
+        for image in 12..400u32 {
+            let t = Duration::from_micros(16_667) * image;
+            // Le tour en cours a commencé à `start` ; l'état prêt est celui du tour d'avant.
+            let start = turn * (t.as_micros() / turn.as_micros()) as u32;
+            let ready = (start - turn).as_secs_f64();
+            let shown = display_position(epoch, epoch + t, turn);
+            assert!(shown <= ready + 1e-9 && shown >= ready - turn.as_secs_f64() - 1e-9);
+            if let Some(last) = last.replace(shown) {
+                assert!((shown - last - 0.016_667).abs() < 1e-6);
+            }
+        }
+    }
 
     #[test]
     fn a_distributed_game_joins_its_server() {

@@ -22,12 +22,13 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::BuildError;
+use crate::android::{self, Abi, ApkContent, SigningKey};
 use crate::pak::{PakCompression, PakReport, write_pak, write_pak_with};
 use crate::platforms::{DistPlatform, finish_platform};
 use crate::private_paths::PrivatePaths;
 use crate::project::{ProjectFile, SteamSettings};
 use crate::resources::{RESOURCES_DIR, TALK_DIR, stage_resources};
-use se_assetpipe::{PipelineReport, TextureMode};
+use se_assetpipe::{PipelineReport, TextureMode, TextureTarget};
 
 /// Nom de l'archive dans le dossier du jeu (cherchée par le runtime à côté de l'exécutable).
 pub const DIST_PAK_NAME: &str = "data.sepak";
@@ -39,6 +40,9 @@ pub const RUNTIME_PACKAGE: &str = "client";
 /// Profil Cargo du runtime distribué (phase 103, `Cargo.toml` : LTO fin, une seule unité de
 /// code, symboles retirés).
 pub const DIST_PROFILE: &str = "dist";
+
+/// Dossier des clés de signature Android, dans les données de l'utilisateur.
+const SIGNING_KEYS: &str = "signatures-android";
 
 /// Paramètres d'un build.
 #[derive(Debug, Clone)]
@@ -92,6 +96,9 @@ pub struct BuildReport {
     pub steam_files: Vec<PathBuf>,
     /// Bilan du pipeline d'assets (`None` si désactivé).
     pub pipeline: Option<PipelineReport>,
+    /// Phase 147 : dossier de la clé qui signe l'application, et `true` si elle vient d'être
+    /// créée.
+    pub signing_key: Option<(PathBuf, bool)>,
     /// Phase 86 : kit de mod exporté dans `game/modkit/` (`None` si les mods sont désactivés).
     pub modkit: Option<crate::mods::ModKitReport>,
 }
@@ -159,6 +166,25 @@ impl BuildReport {
                 kit.components.len()
             );
         }
+        if let Some((dir, created)) = &self.signing_key {
+            let _ = writeln!(
+                s,
+                "application : {} (version {}), à installer avec « adb install -r » ou en \
+                 ouvrant le fichier sur le téléphone",
+                self.project.application_id(),
+                self.project.version_code()
+            );
+            let _ = writeln!(
+                s,
+                "clé de signature{} : {} ; en garder une copie : sans elle, plus de mise à \
+                 jour possible du jeu",
+                if *created { " créée" } else { "" },
+                dir.display()
+            );
+        }
+        if self.platform == DistPlatform::Android {
+            return s;
+        }
         if self.steam_files.is_empty() {
             let _ = writeln!(s, "Steam : aucune section [steam] dans le projet");
         } else {
@@ -197,23 +223,73 @@ pub fn bundled_runtime(root: &Path) -> Option<PathBuf> {
     Some(root.join("bin/runtime").join(name)).filter(|p| p.is_file())
 }
 
+fn project_dir(project: &Path) -> PathBuf {
+    project
+        .parent()
+        .map_or_else(|| PathBuf::from("."), Path::to_path_buf)
+}
+
+/// Lit un projet et donne son dossier d'assets.
+pub(crate) fn load_project(path: &Path) -> Result<(ProjectFile, PathBuf), BuildError> {
+    let mut project = ProjectFile::load(path)?;
+    let assets_dir = project.assets_dir(&project_dir(path));
+    // Phase 133 : la scène de départ a pu être déplacée depuis.
+    if let Ok(scene) =
+        se_core::asset_path(&assets_dir, &project.start_scene).strip_prefix(&assets_dir)
+    {
+        project.start_scene = scene.to_string_lossy().replace('\\', "/");
+    }
+    Ok((project, assets_dir))
+}
+
+/// Passe les assets dans le pipeline (dossier temporaire dans `out`) et écrit l'archive.
+fn optimized_pak(
+    project: &ProjectFile,
+    assets_dir: &Path,
+    out: &Path,
+    pak_path: &Path,
+    target: TextureTarget,
+) -> Result<(PakReport, PipelineReport), BuildError> {
+    let staging = out.join(PIPELINE_STAGING);
+    let result = run_pipeline(project, assets_dir, &staging, target)
+        .and_then(|report| Ok((write_pak(project, &staging, pak_path)?, report)));
+    let _ = std::fs::remove_dir_all(&staging);
+    result
+}
+
+/// Assets d'un paquet sans exécutable : ressources embarquées comprises, optimisés pour
+/// `target`, dans l'archive `pak_path`.
+pub(crate) fn write_assets(
+    project: &ProjectFile,
+    assets_dir: &Path,
+    workspace: &Path,
+    out: &Path,
+    pak_path: &Path,
+    target: TextureTarget,
+) -> Result<(PakReport, PipelineReport), BuildError> {
+    if project.resources.is_empty() {
+        return optimized_pak(project, assets_dir, out, pak_path, target);
+    }
+    let staged = out.join(RESOURCES_STAGING);
+    let result = stage_resources(project, assets_dir, &workspace.join("assets"), &staged)
+        .and_then(|_| optimized_pak(project, &staged, out, pak_path, target));
+    let _ = std::fs::remove_dir_all(&staged);
+    result
+}
+
 /// Construit le dossier de distribution.
 ///
 /// # Errors
 /// Projet invalide, compilation échouée, dossier de sortie non vide et inconnu, écriture
 /// impossible.
 pub fn build(options: &BuildOptions) -> Result<BuildReport, BuildError> {
-    let mut project = ProjectFile::load(&options.project)?;
-    let project_dir = options
-        .project
-        .parent()
-        .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
-    let assets_dir = project.assets_dir(&project_dir);
-    // Phase 133 : la scène de départ a pu être déplacée depuis.
-    if let Ok(scene) =
-        se_core::asset_path(&assets_dir, &project.start_scene).strip_prefix(&assets_dir)
-    {
-        project.start_scene = scene.to_string_lossy().replace('\\', "/");
+    let (project, assets_dir) = load_project(&options.project)?;
+    let project_dir = project_dir(&options.project);
+    if options.steam && options.platform == Some(DistPlatform::Android) {
+        return Err(BuildError::Project {
+            path: options.project.display().to_string(),
+            reason: "Steam ne distribue pas de jeu Android : construire sans Steam".to_owned(),
+        });
     }
     if options.steam && project.steam.is_none() {
         return Err(BuildError::Project {
@@ -233,6 +309,9 @@ pub fn build(options: &BuildOptions) -> Result<BuildReport, BuildError> {
                 .and_then(DistPlatform::from_target)
         })
         .unwrap_or_else(DistPlatform::current);
+    if platform == DistPlatform::Android {
+        return build_android(options, project, &assets_dir);
+    }
     // Cible explicite, sinon celle de la plateforme quand elle n'est pas la machine actuelle.
     let target = options.target.clone().or_else(|| {
         let native = DistPlatform::current();
@@ -279,33 +358,8 @@ pub fn build(options: &BuildOptions) -> Result<BuildReport, BuildError> {
     let executable = game_dir.join(format!("{}{exe_ext}", project.executable_name()));
     copy(&runtime, &executable)?;
 
-    // Phase 69 : ressources (et leurs cerveaux) + modèles de dialogue embarqués.
-    let resource_staging = options.out.join(RESOURCES_STAGING);
-    let assets_dir = if project.resources.is_empty() {
-        assets_dir
-    } else {
-        stage_resources(
-            &project,
-            &assets_dir,
-            &options.workspace.join("assets"),
-            &resource_staging,
-        )?;
-        resource_staging.clone()
-    };
     let pak_path = game_dir.join(DIST_PAK_NAME);
-    let (pak, pipeline) = if options.optimize {
-        let staging = options.out.join(PIPELINE_STAGING);
-        let result = run_pipeline(&project, &assets_dir, &staging)
-            .and_then(|report| Ok((write_pak(&project, &staging, &pak_path)?, report)));
-        let _ = std::fs::remove_dir_all(&staging);
-        let (pak, report) = result?;
-        (pak, Some(report))
-    } else {
-        (
-            write_pak_with(&project, &assets_dir, &pak_path, PakCompression::Deflate)?,
-            None,
-        )
-    };
+    let (assets_dir, pak, pipeline) = write_game_pak(options, &project, assets_dir, &pak_path)?;
 
     // Phase 86 : kit de mod à côté du .sepak (le .sepak lui-même ne change pas).
     let modkit = if project.mods.enabled {
@@ -317,7 +371,7 @@ pub fn build(options: &BuildOptions) -> Result<BuildReport, BuildError> {
     } else {
         None
     };
-    let _ = std::fs::remove_dir_all(&resource_staging);
+    let _ = std::fs::remove_dir_all(options.out.join(RESOURCES_STAGING));
     if options.steam {
         copy_steam_runtime_lib(&runtime, &game_dir)?;
     }
@@ -368,10 +422,120 @@ pub fn build(options: &BuildOptions) -> Result<BuildReport, BuildError> {
         steam_files,
         pipeline,
         modkit,
+        signing_key: None,
     };
-    let report_path = options.out.join("build_report.txt");
-    std::fs::write(&report_path, report.summary()).map_err(|e| BuildError::io(&report_path, &e))?;
+    write_report(&options.out, &report)?;
     Ok(report)
+}
+
+/// Réunit assets et ressources, les optimise et écrit l'archive. Renvoie le dossier d'assets
+/// complet (dans [`RESOURCES_STAGING`] si le jeu a des ressources : à effacer après usage).
+fn write_game_pak(
+    options: &BuildOptions,
+    project: &ProjectFile,
+    assets_dir: PathBuf,
+    pak_path: &Path,
+) -> Result<(PathBuf, PakReport, Option<PipelineReport>), BuildError> {
+    // Phase 69 : ressources (et leurs cerveaux) + modèles de dialogue embarqués.
+    let resource_staging = options.out.join(RESOURCES_STAGING);
+    let assets_dir = if project.resources.is_empty() {
+        assets_dir
+    } else {
+        stage_resources(
+            project,
+            &assets_dir,
+            &options.workspace.join("assets"),
+            &resource_staging,
+        )?;
+        resource_staging.clone()
+    };
+    let (pak, pipeline) = if options.optimize {
+        let target = if options.platform == Some(DistPlatform::Android) {
+            crate::mobile::texture_target(&project.pipeline.mobile_textures).map_err(|reason| {
+                BuildError::Project {
+                    path: options.project.display().to_string(),
+                    reason,
+                }
+            })?
+        } else {
+            TextureTarget::Pc
+        };
+        let (pak, report) = optimized_pak(project, &assets_dir, &options.out, pak_path, target)?;
+        (pak, Some(report))
+    } else {
+        (
+            write_pak_with(project, &assets_dir, pak_path, PakCompression::Deflate)?,
+            None,
+        )
+    };
+    Ok((assets_dir, pak, pipeline))
+}
+
+/// Phase 147 : `game/<Jeu>.apk`, signé.
+fn build_android(
+    options: &BuildOptions,
+    project: ProjectFile,
+    assets_dir: &Path,
+) -> Result<BuildReport, BuildError> {
+    // Le client en ligne n'existe pas encore sur téléphone ; un jeu qui a un mode solo passe.
+    if project.multiplayer.as_ref().is_some_and(|m| !m.menu) {
+        return Err(BuildError::Project {
+            path: options.project.display().to_string(),
+            reason: "un jeu qui rejoint son serveur au lancement ne tourne pas encore sur \
+                     Android ; un jeu avec un mode solo ([multiplayer] menu = true), oui"
+                .to_owned(),
+        });
+    }
+    let abi = Abi::from_target(options.target.as_deref())?;
+    let icon = android::icon(&project, assets_dir, &options.workspace)?;
+    let runtime = match &options.runtime {
+        Some(path) => path.clone(),
+        None => android::runtime(&options.workspace, abi)?,
+    };
+    prepare_out_dir(&options.out)?;
+    let game_dir = options.out.join("game");
+    create_dir(&game_dir)?;
+    let pak_path = options.out.join(DIST_PAK_NAME);
+    let (_, pak, pipeline) =
+        write_game_pak(options, &project, assets_dir.to_path_buf(), &pak_path)?;
+    let _ = std::fs::remove_dir_all(options.out.join(RESOURCES_STAGING));
+    let store = se_platform::paths::user_data_dir(SIGNING_KEYS);
+    let key = SigningKey::load_or_create(&store, &project.application_id())?;
+    let apk = game_dir.join(format!("{}.apk", project.executable_name()));
+    let content = ApkContent {
+        project: &project,
+        runtime: (&runtime, abi),
+        pak: &pak_path,
+        pak_hash: &pak.hash,
+        icon: &icon,
+    };
+    android::write_apk(&content, &key, &apk)?;
+    // L'archive est dans l'APK.
+    std::fs::remove_file(&pak_path).map_err(|e| BuildError::io(&pak_path, &e))?;
+    let apk_bytes = dir_size(&game_dir);
+    let report = BuildReport {
+        project,
+        game_dir,
+        executable: apk,
+        executable_bytes: apk_bytes,
+        game_bytes: apk_bytes,
+        platform: DistPlatform::Android,
+        platform_files: Vec::new(),
+        launch_file: None,
+        server_dir: None,
+        pak,
+        steam_files: Vec::new(),
+        pipeline,
+        modkit: None,
+        signing_key: Some((key.dir, key.created)),
+    };
+    write_report(&options.out, &report)?;
+    Ok(report)
+}
+
+fn write_report(out: &Path, report: &BuildReport) -> Result<(), BuildError> {
+    let path = out.join("build_report.txt");
+    std::fs::write(&path, report.summary()).map_err(|e| BuildError::io(&path, &e))
 }
 
 /// Taille totale des fichiers d'un dossier (récursif), en octets ; les entrées illisibles
@@ -396,7 +560,8 @@ pub const RESOURCES_STAGING: &str = ".ressources";
 /// Dossier temporaire (dans la sortie) où le pipeline écrit la copie optimisée des assets.
 pub const PIPELINE_STAGING: &str = ".assets-optimises";
 
-/// Applique le pipeline d'assets du projet sur une copie de `assets_dir` écrite dans `staging`.
+/// Applique le pipeline d'assets du projet sur une copie de `assets_dir` écrite dans
+/// `staging`, avec les textures de la machine `target`.
 ///
 /// # Errors
 /// Erreur du pipeline (racine introuvable, image illisible, référence cassée…).
@@ -404,6 +569,7 @@ pub fn run_pipeline(
     project: &ProjectFile,
     assets_dir: &Path,
     staging: &Path,
+    target: TextureTarget,
 ) -> Result<PipelineReport, BuildError> {
     let settings = &project.pipeline;
     let mut roots = vec![project.start_scene.clone()];
@@ -441,6 +607,7 @@ pub fn run_pipeline(
             path: project.name.clone(),
             reason: e.to_string(),
         })?,
+        target,
         linear_filter: project.filter == "linear",
         minify_json: settings.minify_json,
         asset_compression: !moddable_assets,
@@ -546,7 +713,7 @@ fn compile_runtime(options: &BuildOptions, target: Option<&str>) -> Result<PathB
 }
 
 /// Refuse de vider un dossier non vide qui ne vient pas de `sebuild`.
-fn prepare_out_dir(out: &Path) -> Result<(), BuildError> {
+pub(crate) fn prepare_out_dir(out: &Path) -> Result<(), BuildError> {
     if out.exists() {
         let marker = out.join(DIST_MARKER);
         let empty = std::fs::read_dir(out)

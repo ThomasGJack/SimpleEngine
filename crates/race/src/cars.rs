@@ -4,7 +4,6 @@
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 use se_gen::{Material, Mesh, Model, shapes};
-use se_vehicle::CarParams;
 
 use crate::RaceError;
 use crate::mesh::{glowing, material};
@@ -130,8 +129,7 @@ fn shape(style: CarStyle) -> Shape {
 pub fn car_model(spec: &CarSpec) -> Result<Model, RaceError> {
     let rgb = spec.rgb()?;
     let params = spec.params();
-    let default = CarParams::default();
-    let car = car_of(&params).unwrap_or(&default);
+    let car = car_of(&params).unwrap_or_default();
     let (length, width) = (car.length, car.width);
     let shape = shape(spec.style);
     let paint = Material {

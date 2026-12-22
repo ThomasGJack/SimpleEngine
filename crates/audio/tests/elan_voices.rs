@@ -21,7 +21,7 @@ fn hearing(gain: f32) -> Hearing {
         transmission: 1.0,
         cutoff_hz: 20_000.0,
         reverb_send: 0.1,
-        source_zone: None,
+        ..Hearing::default()
     }
 }
 

@@ -413,6 +413,11 @@ pub enum AudioRequest {
         /// Durée du fondu ; `None` = celle de la console.
         fade_secs: Option<f32>,
     },
+    /// Casque (`headphones`), enceintes (`speakers`) ou choix automatique (`auto`).
+    Listening {
+        /// Choix, vérifié par [`AUDIO_LISTENING`].
+        mode: String,
+    },
     /// Change le volume d'un bus (0 à 1).
     Volume {
         /// Bus.
@@ -430,6 +435,9 @@ pub const AUDIO_BUSES: [&str; 6] = ["music", "effects", "ui", "voice", "ambience
 
 /// Mixages présents tant que le projet n'en définit pas d'autres.
 pub const AUDIO_MIXES: [&str; 4] = ["game", "menu", "pause", "cinematic"];
+
+/// Façons d'écouter les sons placés dans le monde.
+pub const AUDIO_LISTENING: [&str; 3] = ["auto", "headphones", "speakers"];
 
 /// File des demandes audio des scripts + volumes demandés (lisibles par `audio.volume`).
 #[derive(Resource, Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]

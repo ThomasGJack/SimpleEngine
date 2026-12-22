@@ -64,6 +64,13 @@ pub enum Signal {
         /// `true` : but atteint ; `false` : inaccessible ou abandonné.
         reached: bool,
     },
+    /// Quelqu'un en tête d'une file d'attente vient d'être servi (phase 139).
+    Served {
+        /// Entité qui porte la file.
+        queue: EntityId,
+        /// Personne servie.
+        entity: EntityId,
+    },
     /// Un PNJ perçoit quelque chose, le perd ou abandonne ses recherches (phase 138).
     Sense {
         /// PNJ.
@@ -87,6 +94,19 @@ pub enum Signal {
         clip: String,
         /// Données de l'événement.
         data: Value,
+    },
+    /// Objet qui vient de se briser (phase 119).
+    Break {
+        /// Objet brisé.
+        entity: EntityId,
+        /// Ce qui l'a frappé, s'il a un ID.
+        by: Option<EntityId>,
+        /// Nombre de morceaux.
+        pieces: u32,
+        /// Point d'impact.
+        position: [f32; 3],
+        /// Énergie du choc (J).
+        energy: f32,
     },
     /// Personnage blessé par un coup.
     Hurt {

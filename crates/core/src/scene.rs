@@ -29,6 +29,7 @@ use std::path::Path;
 
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
+use bevy_ecs::query::With;
 use bevy_ecs::world::World;
 use se_ecs::{
     ComponentRegistry, DecodedComponent, EntityId, IdAllocator, Name, Parent, SerializedComponents,
@@ -106,6 +107,19 @@ pub fn scene_entities(world: &mut World, registry: &ComponentRegistry) -> Vec<En
         .map(|(entity, order)| (order.map_or(u64::MAX, |o| o.0), entity.index_u32(), entity))
         .collect();
     entities.retain(|(_, _, entity)| registry.has_any(world, *entity));
+    entities.sort_unstable();
+    entities.into_iter().map(|(_, _, entity)| entity).collect()
+}
+
+/// Entités qui portent le composant `C`, dans l'ordre de [`scene_entities`]. Ne parcourt que
+/// celles-ci : à préférer à chaque image ou à chaque tick dans un monde très peuplé.
+#[must_use]
+pub fn scene_entities_with<C: Component>(world: &mut World) -> Vec<Entity> {
+    let mut query = world.query_filtered::<(Entity, Option<&SceneOrder>), With<C>>();
+    let mut entities: Vec<(u64, u32, Entity)> = query
+        .iter(world)
+        .map(|(entity, order)| (order.map_or(u64::MAX, |o| o.0), entity.index_u32(), entity))
+        .collect();
     entities.sort_unstable();
     entities.into_iter().map(|(_, _, entity)| entity).collect()
 }
@@ -477,6 +491,7 @@ pub fn load_scene_str(
         links.push((entity.id, entity.parent.map(|p| p.id.0)));
         entities.push(entity);
     }
+    number_by_rank(registry, &mut entities, &mut links);
     // Les parents reçoivent un vrai ID du monde, et leurs enfants le citent.
     let linked = links.iter().any(|(id, _)| id.is_some());
     let ids = if linked || links.iter().any(|(_, parent)| parent.is_some()) {
@@ -528,6 +543,35 @@ pub fn load_scene_str(
         se_ecs::propagate_attachments(world);
     }
     Ok(spawned)
+}
+
+/// Scène sans aucun « id » (ancienne, ou écrite à la main) dont un composant cite pourtant une
+/// entité : le numéro cité est son rang dans le fichier, à partir de 1. C'est l'ID qu'elle
+/// recevait dans un monde neuf.
+fn number_by_rank(
+    registry: &ComponentRegistry,
+    entities: &mut [LoadedEntity],
+    links: &mut [(Option<u64>, Option<u64>)],
+) {
+    if links.iter().any(|(id, _)| id.is_some()) {
+        return;
+    }
+    let mut cited = std::collections::BTreeSet::new();
+    for (name, value) in entities.iter().flat_map(|e| &e.links) {
+        if let Some(read) = registry.entity_links(name) {
+            read(&mut value.clone(), &mut |id| {
+                cited.insert(id);
+                Some(id)
+            });
+        }
+    }
+    for id in cited {
+        let rank = usize::try_from(id).ok().and_then(|i| i.checked_sub(1));
+        if let Some(rank) = rank.filter(|r| *r < entities.len()) {
+            entities[rank].id = Some(id);
+            links[rank].0 = Some(id);
+        }
+    }
 }
 
 /// Allocateur d'IDs du monde (créé après le plus grand ID présent s'il n'y en a pas).
@@ -722,6 +766,18 @@ mod tests {
         load_scene_str(&mut world, &registry, &text, "test").unwrap();
         assert_eq!(scene_entities(&mut world, &registry).len(), 50);
         assert_eq!(scene_to_string(&mut world, &registry).unwrap(), text);
+    }
+
+    #[test]
+    fn entities_with_a_component_keep_the_scene_order() {
+        let (mut world, registry) = sample_world(20);
+        world.spawn(Name::new("sans position"));
+        let expected: Vec<Entity> = scene_entities(&mut world, &registry)
+            .into_iter()
+            .filter(|e| world.get::<Transform>(*e).is_some())
+            .collect();
+        assert_eq!(expected.len(), 20);
+        assert_eq!(scene_entities_with::<Transform>(&mut world), expected);
     }
 
     #[test]

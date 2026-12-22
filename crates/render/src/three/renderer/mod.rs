@@ -9,7 +9,7 @@ mod lights;
 mod materials;
 mod model;
 mod occlusion_pass;
-mod parallel;
+pub(in crate::three) mod parallel;
 mod passes;
 mod rays;
 mod reference_pass;
@@ -84,6 +84,7 @@ use crate::three::shadow_cache::{
     CachePolicy, ShadowCache, ShadowDecision, ShadowKind, ShadowRequest, Signature,
 };
 use crate::three::upscale::{UpscaleMode, Upscaler, Upscaling};
+use crate::three::wind_map::{WindBuffer, WindMap};
 use crate::three::{
     Camera3d, CrowdAgent, CrowdModelId, DirectionalLight, ModelData, Skeleton, SkinVertex, Vertex3d,
 };
@@ -91,6 +92,7 @@ use crate::{GpuContext, ImageData, RenderError};
 
 use bindings::*;
 pub use frame::*;
+use instances::WantedPose;
 use lights::*;
 pub(crate) use materials::pbr_source;
 use materials::*;
@@ -225,6 +227,7 @@ pub struct Renderer3d {
     hlod: HlodCache,
     /// Phase 105 : tampons du tri des instances, gardés d'une image à l'autre.
     instance_scratch: InstanceScratch,
+    sort_scratch: SortScratch,
     /// Phase 92 : carrés fusionnés dessinés et objets qu'ils remplacent (dernière image).
     hlod_stats: (u32, u32),
     /// Phase 92 : données HLOD par instance, mémoire gardée d'une image à l'autre.
@@ -234,6 +237,8 @@ pub struct Renderer3d {
     /// Phase 73 : doubles des modèles Maille (champ de Lueur, géométrie du ray tracing).
     maille_proxies: BTreeMap<u32, MailleRays>,
     nature: NatureRenderer,
+    /// Vent local (phase 158).
+    wind: WindBuffer,
     /// Phase 153 : créé à la première image qui contient un liquide.
     liquid: Option<LiquidRenderer>,
     /// Phase 70 : éclairage global dynamique.

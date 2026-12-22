@@ -204,6 +204,7 @@ pub fn seat_offset(params: &VehicleParams, seat: usize) -> Vec3 {
     let side = if seat.is_multiple_of(2) { -1.0 } else { 1.0 };
     match params {
         VehicleParams::Car(p) => Vec3::new(side * 0.4, -p.ride_height + 0.15, 0.1 + row * 0.9),
+        VehicleParams::RealCar(p) => Vec3::new(side * 0.4, -p.ride_height + 0.15, 0.1 + row * 0.9),
         VehicleParams::Moto(_) => Vec3::new(0.0, 0.15, 0.1 + seat as f32 * 0.5),
         VehicleParams::Boat(p) => Vec3::new(side * 0.5, 0.1, p.length * 0.15 - row * 1.2),
         VehicleParams::Plane(_) => Vec3::new(0.0, -0.2, -0.6 + seat as f32 * 1.0),
@@ -224,6 +225,14 @@ pub fn register_vehicle_components(registry: &mut ComponentRegistry) -> Result<(
     registry.register::<VehicleState>("VehicleState")?;
     registry.register::<Seats>("Seats")?;
     registry.register::<Seated>("Seated")?;
+    registry.link_entities("Seats", |v, map| {
+        for place in se_ecs::each(v.get_mut("occupants")) {
+            se_ecs::link_id(Some(place), map);
+        }
+    });
+    registry.link_entities("Seated", |v, map| {
+        se_ecs::link_id_or_zero(v.get_mut("vehicle"), map);
+    });
     registry.register::<VehicleControls>("VehicleControls")?;
     registry.register::<VehicleAi>("VehicleAi")?;
     Ok(())

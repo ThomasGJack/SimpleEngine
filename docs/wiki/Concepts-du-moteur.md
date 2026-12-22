@@ -35,6 +35,10 @@ Une porte, un treuil ou un pont ne sont pas des animations : ce sont des objets 
 
 On peut aussi relier soi-même deux objets : charnière, glissière, rotule, ressort, corde ou soudure, avec des butées, un moteur et une force de rupture. Dans un script : `physics.join`, `physics.motor`, `physics.unjoin` (voir [API Luau](API-Luau#physics)).
 
+La logique du jeu se répartit sur les cœurs du processeur sans rien changer à la partie : demande « est-ce que mon jeu donne le même résultat sur un seul cœur ? » (outil `tick_threads`).
+
+Quand beaucoup d'objets bougent, le calcul se répartit sur les cœurs du processeur, avec toujours le même résultat. Demande « combien d'objets ma machine peut-elle simuler ? » (outil `physics_load`), et règle la limite d'une scène avec le composant `PhysicsBudget`.
+
 ## Et aussi
 
 - **Headless** : le moteur tourne sans fenêtre (`--headless`) pour le serveur, les tests et l'IA.

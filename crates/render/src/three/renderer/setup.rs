@@ -306,7 +306,7 @@ impl Renderer3d {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let white_texture = upload_rgba(
+        let white_texture = upload_color(
             gpu,
             "se_render.white",
             &ImageData::from_rgba(1, 1, vec![255; 4])?,
@@ -334,7 +334,8 @@ impl Renderer3d {
         let outlines = vec![(1, outline_set(device, &pipeline_layout, &shader, 1))];
         let capture_pipelines = capture_set(device, &pipeline_layout, &shader);
         let post = PostProcessor::new(gpu, target_format)?;
-        let maille = MailleRenderer::new(gpu, &scene_layout, &shadow_layout);
+        let wind = WindBuffer::new(device);
+        let maille = MailleRenderer::new(gpu, &scene_layout, &shadow_layout, wind.buffer());
         Ok(Self {
             base_module: shader,
             base,
@@ -403,15 +404,17 @@ impl Renderer3d {
             reference_hold: false,
             reference_error: None,
             early_submitted: false,
-            massive: MassiveRenderer::new(gpu),
+            massive: MassiveRenderer::new(gpu, wind.buffer()),
             maille,
             maille_proxies: BTreeMap::new(),
             ranks_dirty: false,
             hlod: HlodCache::default(),
             instance_scratch: InstanceScratch::default(),
+            sort_scratch: SortScratch::default(),
             hlod_stats: (0, 0),
             hlod_scratch: Vec::new(),
-            nature: NatureRenderer::new(gpu),
+            nature: NatureRenderer::new(gpu, wind.buffer()),
+            wind,
             liquid: None,
             lueur,
             timer: GpuTimer::new(&gpu.device, &gpu.queue),
@@ -508,6 +511,43 @@ impl Renderer3d {
                 layers_and_style: true,
             },
         );
+    }
+
+    /// Phase 147 : dessine `frame` hors écran et attend le GPU. Les shaders sont ensuite
+    /// compilés et les données envoyées : l'image suivante, à l'écran, ne fait plus attendre.
+    ///
+    /// # Errors
+    /// Voir [`Self::draw`].
+    pub fn warm_up(
+        &mut self,
+        gpu: &GpuContext,
+        size: (u32, u32),
+        frame: &Frame3d<'_>,
+    ) -> Result<(), RenderError> {
+        let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("se_render.warm_up"),
+            size: wgpu::Extent3d {
+                width: size.0.max(1),
+                height: size.1.max(1),
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: self.target_format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("se_render.warm_up_encoder"),
+            });
+        self.select_view(0, 1);
+        self.draw(gpu, &mut encoder, &view, size, frame)?;
+        self.submit(gpu, encoder);
+        gpu.wait_idle()
     }
 
     /// Crée au besoin les pipelines PBR d'une variante (moteur, shaders de matériau, ombres

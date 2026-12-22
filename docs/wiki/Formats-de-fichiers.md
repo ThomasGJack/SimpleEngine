@@ -23,9 +23,10 @@ Tous les fichiers SimpleEngine commencent par **`.se`**, sont en **JSON ou TOML 
 | `.seproc` | Semis : graphe de génération procédurale (terrain, forêt, labyrinthe, donjon…) | JSON |
 | `.setrail` | Sillage : trajet enregistré ou généré (position, rotation, vitesse, entrées par tick) pour poursuites, PNJ, hélicoptères, caméras | JSON |
 | `.sesession` | Partie rejouable : état de départ, entrées et empreinte de l'état à chaque tick, pour reproduire un bug | JSON |
+| `.sesave` | Partie enregistrée par un joueur : scène, état des scripts, données du jeu, titre et temps de jeu | JSON |
 | `.luau` | Script | Luau |
 
-Assets standards : `.png` (images), `.ogg` (sons), `.glb` (modèles 3D).
+Assets standards : `.png` (images), `.hdr` (images en lumière réelle), `.ogg` (sons), `.glb` (modèles 3D).
 
 ## Déplacer ses fichiers sans rien casser
 
@@ -37,12 +38,30 @@ id = "a593ce4f792402b3"
 path = "2d/ciel.png"
 
 [import]
-compress = "png"     # auto, bc7 ou png
+compress = "png"     # auto, compressed ou png
 max_size = 1024      # plus grand côté, en pixels
 filter = "nearest"   # nearest ou linear
 ```
 
 Sans l'éditeur : `sebuild <projet>.seproj --sync-assets` répare les liens et liste ceux qui restent cassés. Une IA utilise `asset_sync` et `asset_move`.
+
+## Des textures pour chaque machine
+
+Dans le projet, gardez vos PNG. Au build, SimpleEngine les convertit dans le format que lit la machine visée : 4 à 8 fois moins de mémoire vidéo. Le pixel art reste en PNG.
+
+| | PC | Mobile | Vieux Android |
+|---|---|---|---|
+| Couleur | BC7 | ASTC | ETC2 |
+| Normales | BC5 | ASTC | EAC |
+| HDR (`.hdr`) | BC6H | RGB9E5 | RGB9E5 |
+
+```
+sebuild mon_jeu.seproj                                               # paquet PC
+sebuild mon_jeu.seproj --platform mobile                             # paquet mobile (ASTC)
+sebuild mon_jeu.seproj --platform mobile --mobile-textures etc2      # tout Android
+```
+
+Le paquet mobile contient les assets seuls ; pour une application à installer, voir [Android](Publier-et-vendre-son-jeu#android). Le réglage `mobile_textures = "etc2"` de la section `[pipeline]` vaut aussi pour elle. Une image dont un côté n'est pas un multiple de 4 pixels reste en PNG. Une IA fait la même chose avec `build_game`, et compare les formats avec `asset_report`.
 
 ## Exemple : une entité dans une scène
 
@@ -66,12 +85,44 @@ Depuis la version 2 des scènes, une entité peut en suivre une autre. Le parent
 
 Déplacer la voiture déplace la roue ; la supprimer supprime la roue. Les scènes en version 1 s'ouvrent toujours.
 
-Les composants qui désignent d'autres entités (la maison ou la famille d'un habitant dans `Resident`, les relations dans `Relationships`) emploient ces mêmes `id` : les liens restent justes quand la scène est rechargée.
+Les composants qui désignent d'autres entités (la maison ou la famille d'un habitant dans `Resident`, les relations dans `Relationships`, le chef d'un `NavGroup`) emploient ces mêmes `id` : les liens restent justes quand la scène est rechargée.
 
 ## Conventions
 
 - **Y vers le haut**, **1 unité = 1 mètre**.
 - Filtrage 2D : `filter = "nearest"` (pixel art net) ou `"linear"` (HD lissé) dans le `.seproj`, surchargeable par asset.
+
+## Projet sur téléphone
+
+Section facultative du `.seproj` :
+
+```toml
+[mobile]
+application_id = "com.monstudio.monjeu"  # à choisir avant de publier, ne change plus ensuite
+orientation = "landscape"                # landscape, portrait ou auto
+icon = "icone.png"                       # PNG, dans assets/
+version_code = 3                         # facultatif, calculé depuis game_version
+```
+
+Les commandes à l'écran sont dans `assets/touch.toml`. Positions de 0 à 1 depuis le coin en haut à gauche, tailles en part de la hauteur :
+
+```toml
+version = 1
+
+[[control]]
+kind = "stick"
+zone = [0.0, 0.3, 0.45, 1.0]   # gauche, haut, droite, bas
+left = "PadAxis:LeftStickX-"
+right = "PadAxis:LeftStickX+"
+
+[[control]]
+kind = "button"
+at = [0.9, 0.78]
+label = "Sauter"
+binding = "Key:Space"
+```
+
+Sans ce fichier, elles sont déduites des liaisons de manette d'`input.toml`.
 
 ## Projet en ligne
 
@@ -84,3 +135,14 @@ address = "127.0.0.1:5000"      # adresse que le jeu rejoint au lancement
 ```
 
 Le build contient alors le fichier `multijoueur.toml`, où changer l'adresse sans recompiler, et le dossier `serveur/`.
+
+## Données des joueurs
+
+La section `[creator]` du `.seproj` relie le jeu au serveur de son créateur (voir [Suivre son jeu](Suivre-son-jeu)). Sans elle, le jeu n'envoie rien :
+
+```toml
+[creator]
+url = "https://stats.monjeu.example"   # https obligatoire hors de ce PC
+game = "mon_jeu"                       # nom du jeu sur le serveur
+cloud_saves = true                     # propose les parties en ligne
+```

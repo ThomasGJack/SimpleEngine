@@ -147,16 +147,28 @@ impl Renderer3d {
         let mut active: Vec<(i32, i32)> = Vec::new();
         let mut to_build: Vec<(i32, i32)> = Vec::new();
         for (key, (signature, lo, hi, count)) in &seen {
+            let fresh = !cells.contains_key(key);
             let cell = cells.entry(*key).or_default();
             if cell.signature == *signature {
                 cell.stable = cell.stable.saturating_add(1);
             } else {
                 cell.signature = *signature;
                 cell.stable = 0;
+                cell.changed |= !fresh;
             }
             cell.bounds = (*lo, *hi);
             let d = eye.clamp(*lo, *hi).distance(eye);
-            if d <= distance || *count < 2 || cell.stable < hlod::STABLE_FRAMES {
+            if d <= distance || *count < 2 {
+                continue;
+            }
+            if cell.stable < hlod::STABLE_FRAMES {
+                // Décor tout juste apparu : il sera fusionné dans quelques images, ses objets
+                // attendent déjà hors de la structure des rayons (y mettre 200 000 objets pour
+                // huit images donnait les images les plus lentes). Un carré dont le contenu
+                // bouge garde les siens.
+                if !cell.changed {
+                    pending.set(*key, true);
+                }
                 continue;
             }
             match cell.built {
@@ -216,9 +228,9 @@ impl Renderer3d {
                     self.hlod.free.extend(old);
                     hlod::EMPTY
                 }
-                Some((merged, color)) => {
+                Some((merged, parts)) => {
                     let slot = old.or_else(|| self.hlod.free.pop());
-                    self.upload_model(gpu, &merged, UploadKind::Hlod(slot, color))?
+                    self.upload_model(gpu, &merged, UploadKind::Hlod(slot, parts))?
                 }
             };
             if let Some(cell) = self.hlod.cells.get_mut(&key) {
@@ -232,15 +244,22 @@ impl Renderer3d {
         // Nouvelles fusions sur les fils libres.
         to_build.retain(|key| running.iter().all(|m| m.cell != *key));
         to_build.truncate(hlod::MERGES_AT_ONCE.saturating_sub(running.len()));
-        // Objets des carrés choisis, en un seul parcours.
+        // Objets des carrés choisis, en un seul parcours, dans l'ordre de la scène.
         let mut members: Vec<Vec<ModelInstance>> = vec![Vec::new(); to_build.len()];
         if !to_build.is_empty() {
-            for (i, instance) in info.iter().zip(frame.instances) {
-                if let Some(i) = i
-                    && let Some(k) = to_build.iter().position(|key| *key == i.0)
-                {
-                    members[k].push(*instance);
+            let found = par_chunks(&info, |part, start| {
+                let mut found: Vec<(usize, usize)> = Vec::new();
+                for (index, i) in part.iter().enumerate() {
+                    if let Some(i) = i
+                        && let Some(k) = to_build.iter().position(|key| *key == i.0)
+                    {
+                        found.push((k, start + index));
+                    }
                 }
+                found
+            });
+            for (k, index) in found.into_iter().flatten() {
+                members[k].push(frame.instances[index]);
             }
         }
         let min_screen_px = settings.culling.min_screen_px;
@@ -273,6 +292,7 @@ impl Renderer3d {
                     sources.insert(m.model, source);
                 }
             }
+            let (device, rays) = (gpu.device.clone(), self.rt.is_some());
             running.push(hlod::Merge {
                 cell: key,
                 signature: cell.signature,
@@ -281,8 +301,17 @@ impl Renderer3d {
                 result: BackgroundJob::spawn(move || {
                     let merged =
                         hlod::merge_cell(&members, |id| sources.get(&id).cloned(), origin, sizes)?;
-                    let color = hlod::mean_color(&merged);
-                    Some((merged, color))
+                    let parts = hlod::MergedParts {
+                        color: hlod::mean_color(&merged),
+                        buffers: merged
+                            .meshes
+                            .iter()
+                            .filter(|m| !m.indices.is_empty())
+                            .map(|m| mesh_buffers(&device, m, rays))
+                            .collect(),
+                        bounds: merged.bounds().unwrap_or((Vec3::ZERO, Vec3::ZERO)),
+                    };
+                    Some((merged, parts))
                 }),
             });
         }

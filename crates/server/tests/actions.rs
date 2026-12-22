@@ -321,6 +321,111 @@ fn one_object_two_hands_and_no_copy() {
     );
 }
 
+/// Une caisse à la fois saisissable et ramassable, dans les bras d'Ana : Bob ne peut pas la
+/// mettre dans son sac. Ana, si.
+#[test]
+fn an_object_in_someone_s_arms_cannot_be_pocketed_by_another() {
+    let mut s = Stage::new(&["Ana", "Bob"]);
+    let between = (s.stand(0) + s.stand(1)) * 0.5 + Vec3::Y * 0.8;
+    let bread = Pickup {
+        item: "pain".to_owned(),
+        count: 1,
+        reach: 10.0,
+    };
+    let grab = Grabbable { reach: 10.0 };
+    let (crate_, id) = s.place((model(between), bread, grab));
+    s.players[0].perform(Action::Grab { target: id });
+    s.run(1.0, MoveInput::default());
+    assert!(s.game.engine.world.get::<Held>(crate_).is_some());
+
+    // Le jeu ne le propose pas ; un client modifié qui insiste est refusé.
+    assert_eq!(s.players[1].interact(), None);
+    s.players[1].perform(Action::Take { target: id });
+    s.run(1.0, MoveInput::default());
+    assert!(
+        s.players[1]
+            .outcomes()
+            .iter()
+            .any(|o| o.refused("déjà porté"))
+    );
+    assert_eq!(s.players[1].inventory("pain"), 0);
+    assert!(s.game.engine.world.get::<Held>(crate_).is_some());
+
+    s.players[0].perform(Action::Take { target: id });
+    s.run(1.0, MoveInput::default());
+    assert_eq!(s.players[0].inventory("pain"), 1);
+    // Ses bras sont libres.
+    let ana = s.players[0].id();
+    assert!(se_xr::XrServer::carried(&mut s.game.engine.world, ana).is_none());
+    assert_eq!(s.players[0].interact(), None);
+}
+
+/// Un objet lourd porté quelques secondes puis lâché tombe de la hauteur des bras, sans
+/// l'élan d'une chute qu'il n'a pas faite. Celui d'un mort tombe aussi, et un autre peut le
+/// prendre.
+#[test]
+fn a_heavy_object_falls_gently_and_leaves_dead_hands() {
+    use se_physics::{Collider3d, ColliderShape3d, RigidBody3d};
+    let mut s = Stage::new(&["Ana", "Bob"]);
+    let half = Vec3::splat(0.2);
+    let collider = Collider3d::new(ColliderShape3d::Box { half_extents: half });
+    let ground = Vec3::new(s.stand(0).x, s.stand(0).y - 0.5, s.stand(0).z);
+    let slab = Collider3d::new(ColliderShape3d::Box {
+        half_extents: Vec3::new(20.0, 0.5, 20.0),
+    });
+    s.place((
+        model(ground),
+        RigidBody3d::new(se_physics::BodyKind::Fixed),
+        slab,
+    ));
+    let grab = Grabbable { reach: 10.0 };
+    let front = s.stand(0) + Vec3::new(0.0, 0.5, -1.0);
+    let body = RigidBody3d::new(se_physics::BodyKind::Dynamic);
+    let (crate_, id) = s.place((model(front), grab, body, collider));
+    let height = |s: &Stage| {
+        let t = s.game.engine.world.get::<Transform3d>(crate_).unwrap();
+        t.translation.y
+    };
+    s.players[0].perform(Action::Grab { target: id });
+    s.run(4.0, MoveInput::default());
+    assert!(s.game.engine.world.get::<Held>(crate_).is_some());
+    let floor = s.stand(0).y;
+    let from = height(&s);
+    s.players[0].perform(Action::Drop {});
+    let (mut last, mut last_at) = (from, Instant::now());
+    let mut fastest = 0.0_f32;
+    for _ in 0..40 {
+        s.run(0.05, MoveInput::default());
+        let now = height(&s);
+        if now < last {
+            fastest = fastest.max((last - now) / last_at.elapsed().as_secs_f32());
+            (last, last_at) = (now, Instant::now());
+        }
+    }
+    println!("lâché à {from:.2} m, posé à {last:.2} m, sol {floor:.2} m, {fastest:.1} m/s");
+    assert!(last > floor, "passé à travers le sol : {last}");
+    assert!(fastest < 9.0, "tombe trop vite : {fastest} m/s");
+
+    s.players[0].perform(Action::Grab { target: id });
+    s.run(0.6, MoveInput::default());
+    let ana = s.game.net.entity_of(s.players[0].id()).unwrap();
+    let world = &mut s.game.engine.world;
+    assert!(world.get::<Held>(crate_).is_some());
+    world.entity_mut(ana).insert(Health {
+        current: 0.0,
+        max: 100.0,
+    });
+    s.run(0.6, MoveInput::default());
+    assert!(
+        s.game.engine.world.get::<Held>(crate_).is_none(),
+        "resté dans les bras d'un mort"
+    );
+    s.players[1].perform(Action::Grab { target: id });
+    s.run(0.6, MoveInput::default());
+    let held = s.game.engine.world.get::<Held>(crate_).unwrap();
+    assert_eq!(held.holder, s.players[1].id());
+}
+
 #[test]
 fn carried_object_follows_without_delay_and_stays_where_it_is_dropped() {
     let mut s = Stage::new(&["Ana"]);

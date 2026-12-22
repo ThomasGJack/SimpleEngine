@@ -63,6 +63,66 @@ pub struct ProjectFile {
     /// Phase 108 : jeu en ligne, section `[multiplayer]` (absente : jeu solo).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub multiplayer: Option<MultiplayerSettings>,
+    /// Phase 164 : serveur du créateur (plantages, statistiques, sauvegardes en ligne), section
+    /// `[creator]`. Absente : rien n'est demandé au joueur ni envoyé.
+    #[serde(default, skip_serializing_if = "se_creator::CreatorConfig::is_empty")]
+    pub creator: se_creator::CreatorConfig,
+    /// Phase 147 : jeu sur téléphone, section `[mobile]`.
+    #[serde(default, skip_serializing_if = "MobileSettings::is_default")]
+    pub mobile: MobileSettings,
+}
+
+/// Section `[mobile]` d'un `.seproj` (phase 147). Tout est facultatif.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct MobileSettings {
+    /// Identifiant unique de l'application (« com.monstudio.monjeu »). À choisir avant de
+    /// publier : il ne pourra plus changer. Absent : dérivé du nom de l'exécutable.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub application_id: Option<String>,
+    /// Sens de l'écran.
+    pub orientation: MobileOrientation,
+    /// Icône PNG, relative au dossier des assets (absente : celle du moteur).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// Numéro de version pour la boutique, plus grand à chaque publication (absent : calculé
+    /// depuis `game_version`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version_code: Option<u32>,
+}
+
+impl MobileSettings {
+    /// `true` si tous les réglages ont leur valeur par défaut (section omise à l'écriture).
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// Sens de l'écran d'un jeu sur téléphone.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MobileOrientation {
+    /// Couché (les deux sens).
+    #[default]
+    Landscape,
+    /// Debout.
+    Portrait,
+    /// Celui que tient le joueur.
+    Auto,
+}
+
+/// Plus grand numéro de version accepté par Google Play.
+const MAX_VERSION_CODE: u32 = 2_100_000_000;
+
+/// `true` pour un identifiant d'application valide : au moins deux mots séparés par des points,
+/// chacun commençant par une lettre.
+fn is_application_id(id: &str) -> bool {
+    id.split('.').count() >= 2
+        && id.split('.').all(|word| {
+            word.starts_with(|c: char| c.is_ascii_alphabetic())
+                && word.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        })
 }
 
 /// Section `[multiplayer]` d'un `.seproj` : le serveur lancé par « Jouer à plusieurs » et
@@ -97,11 +157,18 @@ pub struct PipelineSettings {
     pub strip_unused: bool,
     /// Regroupe les petites images de sprites dans un atlas.
     pub atlas: bool,
-    /// Compression des textures : `auto` (BC7 hors pixel art), `bc7` ou `png`.
+    /// Compression des textures : `auto` (tout sauf le pixel art), `compressed` (ou `bc7`,
+    /// son nom d'avant la phase 134) ou `png`. Le format vient de la machine visée.
     pub textures: String,
+    /// Format des textures du paquet mobile : `astc` (appareils récents) ou `etc2` (tout
+    /// Android).
+    pub mobile_textures: String,
     /// Compacte les JSON de données (scènes, prefabs, animations).
     pub minify_json: bool,
 }
+
+/// Valeurs de [`PipelineSettings::mobile_textures`].
+pub const MOBILE_TEXTURES: [&str; 2] = ["astc", "etc2"];
 
 impl Default for PipelineSettings {
     fn default() -> Self {
@@ -110,6 +177,7 @@ impl Default for PipelineSettings {
             strip_unused: true,
             atlas: true,
             textures: "auto".to_owned(),
+            mobile_textures: "astc".to_owned(),
             minify_json: true,
         }
     }
@@ -269,10 +337,20 @@ impl ProjectFile {
                 sanitize_file_name(exe)
             ));
         }
-        if !matches!(self.pipeline.textures.as_str(), "auto" | "bc7" | "png") {
+        if se_assetpipe::TextureMode::parse(&self.pipeline.textures).is_err() {
             return fail(format!(
-                "pipeline.textures = « {} » ; valeurs possibles : auto, bc7, png",
+                "pipeline.textures = « {} » ; valeurs possibles : auto, compressed, png",
                 self.pipeline.textures
+            ));
+        }
+        if let Err(e) = self.creator.check() {
+            return fail(format!("[creator] : {e}"));
+        }
+        if !MOBILE_TEXTURES.contains(&self.pipeline.mobile_textures.as_str()) {
+            return fail(format!(
+                "pipeline.mobile_textures = « {} » ; valeurs possibles : {}",
+                self.pipeline.mobile_textures,
+                MOBILE_TEXTURES.join(", ")
             ));
         }
         if let Some(bad) = self
@@ -311,6 +389,28 @@ impl ProjectFile {
                 ));
             }
         }
+        if let Some(id) = &self.mobile.application_id
+            && !is_application_id(id)
+        {
+            return fail(format!(
+                "mobile.application_id = « {id} » ; attendu : des mots séparés par des points, \
+                 sans espace ni accent, ex. com.monstudio.monjeu"
+            ));
+        }
+        if let Some(icon) = &self.mobile.icon
+            && !is_safe_relative(icon)
+        {
+            return fail(format!(
+                "mobile.icon = « {icon} » doit être relatif au dossier des assets, sans « .. »"
+            ));
+        }
+        if let Some(code) = self.mobile.version_code
+            && !(1..=MAX_VERSION_CODE).contains(&code)
+        {
+            return fail(format!(
+                "mobile.version_code = {code} ; valeurs possibles : 1 à {MAX_VERSION_CODE}"
+            ));
+        }
         if self.steam.is_some_and(|s| s.app_id == 0) {
             return fail(
                 "steam.app_id ne peut pas valoir 0 (480 = application de test)".to_owned(),
@@ -325,6 +425,43 @@ impl ProjectFile {
         self.executable
             .clone()
             .unwrap_or_else(|| sanitize_file_name(&self.name))
+    }
+
+    /// Identifiant de l'application sur téléphone (`[mobile] application_id`, sinon dérivé du
+    /// nom de l'exécutable).
+    #[must_use]
+    pub fn application_id(&self) -> String {
+        if let Some(id) = &self.mobile.application_id {
+            return id.clone();
+        }
+        let word: String = self
+            .executable_name()
+            .chars()
+            .filter(char::is_ascii_alphanumeric)
+            .collect::<String>()
+            .to_lowercase();
+        // Un mot commence par une lettre (« 2048 », nom sans lettre latine).
+        if word.starts_with(|c: char| c.is_ascii_alphabetic()) {
+            format!("fr.simplegames.{word}")
+        } else {
+            format!("fr.simplegames.jeu{word}")
+        }
+    }
+
+    /// Numéro de version sur téléphone : `[mobile] version_code`, sinon 1.2.3 → 1 002 003.
+    #[must_use]
+    pub fn version_code(&self) -> u32 {
+        self.mobile.version_code.unwrap_or_else(|| {
+            let mut parts = self.game_version.split(['.', '-', '+']).map(|p| {
+                p.chars()
+                    .take_while(char::is_ascii_digit)
+                    .collect::<String>()
+                    .parse::<u32>()
+                    .unwrap_or(0)
+            });
+            let mut next = |max: u32| parts.next().unwrap_or(0).min(max);
+            (next(2_000) * 1_000_000 + next(999) * 1_000 + next(999)).max(1)
+        })
     }
 
     /// Identifiant du jeu pour les mods (`[mods] game_id`, sinon dérivé du nom).

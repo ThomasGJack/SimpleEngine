@@ -14,13 +14,17 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [physics](#physics) : Rayons, vitesses, poussées, articulations (13)
 - [material](#material) : Matériaux réels : poids, frottement, son, aspect (5)
 - [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (4)
+- [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (5)
+- [wind](#wind) : Vent réel : force, abris, ventilateurs, drapeaux (5)
 - [camera](#camera) : Caméra du jeu (5)
 - [ui](#ui) : Écrans et menus du jeu (6)
 - [nav](#nav) : Déplacement des personnages (7)
 - [senses](#senses) : Vue, ouïe et mémoire des PNJ (8)
 - [net](#net) : Messages entre le serveur et les joueurs (9)
+- [save](#save) : Parties enregistrées (5)
+- [stats](#stats) : Niveaux suivis par le créateur du jeu (2)
 - [input](#input) : Actions du joueur (input.toml) (22)
-- [audio](#audio) : Sons et musique (10)
+- [audio](#audio) : Sons et musique (11)
 - [i18n](#i18n) : Traductions (4)
 - [anim](#anim) : Animation des personnages (12)
 - [log](#log) : Console (3)
@@ -43,6 +47,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [police](#police) : Police (4)
 - [medic](#medic) : Médecins (2)
 - [life](#life) : Simulation de vie (10)
+- [crowd](#crowd) : Foules : files d'attente, groupes, abris au combat, évitement (9)
 - [lives](#lives) : Vies des habitants : logement, travail, souvenirs, rumeurs, alertes (15)
 - [mmo](#mmo) : Classes et combat de groupe (4)
 - [party](#party) : Groupes (4)
@@ -168,6 +173,16 @@ function on_arrive(self: EntityId, reached: boolean)
 end
 ```
 
+### on_served
+
+Quelqu'un en tête de la file d'attente de l'entité (crowd.queue) vient d'être servi.
+
+```lua
+function on_served(self: EntityId, other: EntityId)
+    log.info("au suivant !", other)
+end
+```
+
 ### on_see
 
 L'entité, qui porte des sens (composant Senses), vient de repérer quelqu'un.
@@ -220,6 +235,16 @@ function on_anim_event(self: EntityId, name: string, data: any, clip: string)
 end
 ```
 
+### on_break
+
+L'entité (composant Breakable) vient de se briser : ce qui l'a frappée, son nombre de morceaux, le point d'impact et l'énergie du choc (J).
+
+```lua
+function on_break(self: EntityId, by: EntityId?, pieces: number, position: Vec3, energy: number)
+    log.info("brisé en", pieces, "morceaux")
+end
+```
+
 ### on_hurt
 
 L'entité (composant Health) vient d'être blessée par le coup d'une animation ; sa vie est déjà à jour.
@@ -260,6 +285,7 @@ end
 | `Vec2` | `{number}` | Point ou vecteur 2D : { x, y }, en mètres. |
 | `Vec3` | `{number}` | Point ou vecteur 3D : { x, y, z }, en mètres, Y vers le haut. |
 | `RayHit` | `{entity: EntityId, distance: number, point: Vec2 \| Vec3, normal: Vec2 \| Vec3}` | Premier objet touché par un rayon : entité, distance, point touché et direction de la surface. |
+| `SaveInfo` | `{slot: string, title: string, saved_at: number, played: number}` | Partie enregistrée : emplacement, titre, date (secondes Unix) et temps de jeu (s). |
 | `JointMotor` | `{speed: number?, position: number?, max_force: number?}` | Moteur d'une articulation. speed seul : tourne sans fin (°/s ou m/s) ; position : va s'y mettre (° ou m ; pour une corde, longueur de câble) ; max_force : couple (N·m) ou force (N) au-delà duquel il cale. |
 | `Joint` | `{kind: string, to: EntityId?, at: (Vec2 \| Vec3)?, to_at: (Vec2 \| Vec3)?, axis: (Vec2 \| Vec3)?, limits: {number}?, motor: JointMotor?, friction: number?, length: number?, stiffness: number?, damping: number?, break_force: number?, collide: boolean?}` | Articulation à créer : kind = "hinge" (charnière), "slider" (glissière), "ball" (rotule), "spring" (ressort), "rope" (corde) ou "fixed" (soudure) ; to = l'autre entité, ou rien pour le monde ; at, to_at et axis dans le monde. |
 | `JointState` | `{kind: string, to: EntityId?, position: number, force: number, error: number}` | Articulation en jeu : angle (°), déplacement ou longueur (m), force transmise (N) et écart à la position parfaite (m). |
@@ -832,6 +858,138 @@ local eau = liquid.optics({ liquid = "eau", angles = { 0, 80 } })
 log.info("reflet de face", eau.reflectance_by_angle["0"])
 ```
 
+## destruction
+
+Casse et corps mous : murs, vitres, caisses, objets déformables.
+
+### destruction.object
+
+`destruction.object(args: {id: EntityId?, kind: string?, name: string?, position: {number}?, size: {number}?, yaw: number?, material: string?, finish: string?, pieces: number?, shell: number?, anchors: string?, strength: number?, joint: number?, seed: number?, movable: boolean?, repair: boolean?}): EntityId`
+
+Crée un objet cassable (wall, pane, floor, crate, vase, block), rend cassable un objet existant ou le répare. Sa résistance est celle de sa matière réelle.
+
+```lua
+local mur = destruction.object({ kind = "wall", position = { 0, 0, -5 }, size = { 4, 2.5, 0.2 } })
+destruction.object({ id = mur, pieces = 80 })
+```
+
+### destruction.hit
+
+`destruction.hit(args: {id: EntityId, point: {number}?, direction: {number}?, speed: number?, mass: number?, radius: number?, material: string?, by: EntityId?}): boolean`
+
+Frappe un objet cassable au prochain tick ; renvoie vrai s'il va céder.
+
+```lua
+local vase = destruction.object({ kind = "vase", position = { 0, 1, 0 } })
+if destruction.hit({ id = vase, speed = 12, mass = 1 }) then
+    log.info("cassé !")
+end
+```
+
+### destruction.soft
+
+`destruction.soft(args: {id: EntityId?, name: string?, shape: string?, size: {number}?, position: {number}?, material: string?, young: number?, poisson: number?, density: number?, friction: number?, damping: number?, strength: number?, cells: number?, pinned: boolean?}): EntityId`
+
+Crée un objet mou (box, ball, capsule, cylinder) ou rend mou un objet existant. Il se déforme selon la rigidité réelle de sa matière, ou young (MPa).
+
+```lua
+local gelee = destruction.soft({ shape = "box", size = { 0.6, 0.6, 0.6 }, position = { 0, 2, 0 }, young = 0.03 })
+log.info("gelée", gelee)
+```
+
+### destruction.state
+
+`destruction.state(args: {id: EntityId?}): {breakable: {any}, broken: {any}, soft: {any}, breaks: {any}, problems: {any}, totals: any}`
+
+Résistance des objets cassables, morceaux des objets brisés, forme des objets mous, dernières cassures.
+
+```lua
+for _, objet in destruction.state({}).broken do
+    log.info(objet.id, objet.loose, "morceaux tombés")
+end
+```
+
+### destruction.settings
+
+`destruction.settings(args: {max_debris: number?, max_pieces: number?, network_kb: number?}): EntityId`
+
+Limite les débris gardés, les morceaux par objet et le débit par joueur.
+
+```lua
+destruction.settings({ max_debris = 400 })
+```
+
+## wind
+
+Vent réel : force, abris, ventilateurs, drapeaux.
+
+### wind.set
+
+`wind.set(args: {beaufort: number?, from: string?, speed: number?, x: number?, z: number?, gusts: number?, ground: string?}): EntityId`
+
+Règle le vent : force de 0 à 12 (Beaufort) et point cardinal d'où il vient, ou vitesse en m/s.
+
+```lua
+wind.set({ beaufort = 7, from = "ouest", ground = "plaine" })
+```
+
+### wind.source
+
+`wind.source(args: {id: EntityId?, name: string?, kind: string?, position: {number}?, direction: {number}?, radius: number?, speed: number?, height: number?, on: boolean?}): EntityId`
+
+Crée ou modifie un vent local : "fan" (ventilateur), "rotor" (hélicoptère) ou "tornado".
+
+```lua
+local ventilo = wind.source({ kind = "fan", position = { 0, 1, 0 }, direction = { 0, 0, 1 }, speed = 12 })
+wind.source({ id = ventilo, on = false })
+```
+
+### wind.cloth
+
+`wind.cloth(args: {id: EntityId?, name: string?, position: {number}?, yaw: number?, size: {number}?, pins: string?, density: number?, colors: {{number}}?}): EntityId`
+
+Crée ou modifie un tissu dans le vent : "side" (drapeau), "top" (rideau) ou "corners" (voile).
+
+```lua
+local drapeau = wind.cloth({ position = { 0, 6, 0 }, size = { 1.8, 1.2 }, colors = { { 0, 0.1, 0.5 }, { 1, 1, 1 }, { 0.8, 0, 0.05 } } })
+log.info("drapeau", drapeau)
+```
+
+### wind.at
+
+`wind.at(position: {number}): {speed: number, wind: {number}, mean_speed: number, mean_wind: {number}, beaufort: number, exposure: number, height: number, position: {number}, sound: {roar: number, whistle: number, whistle_hz: number, leaves: number}}`
+
+Vent en un point (m/s) ; exposure vaut 1 à découvert et 0 à l'abri, sound donne la force du souffle, du sifflement et du feuillage (0 à 1).
+
+```lua
+function on_start(self: EntityId)
+    wind.set({ beaufort = 5, from = "nord" })
+    timer.after(0.5, "mesurer")
+end
+function mesurer(self: EntityId)
+    log.info("vent", wind.at({ 0, 2, 0 }).speed)
+end
+```
+
+### wind.push
+
+`wind.push(id: EntityId): {newtons: number, weight: number, force: {number}, wind: {number}, velocity: {number}, id: EntityId}`
+
+Poussée du vent sur un objet, en newtons, avec son poids pour comparer.
+
+```lua
+function on_start(self: EntityId)
+    wind.set({ beaufort = 10, from = "ouest" })
+    timer.after(0.5, "mesurer")
+end
+function mesurer(self: EntityId)
+    local vent = wind.push(self)
+    if vent.newtons > vent.weight then
+        log.warn("il s'envole")
+    end
+end
+```
+
 ## camera
 
 Caméra du jeu.
@@ -1241,6 +1399,104 @@ local numero = net.id(self)
 if numero then log.info("c'est", net.entity(numero)) end
 ```
 
+## save
+
+Parties enregistrées.
+
+### save.write
+
+`save.write(slot: string, title: string?, data: any?)`
+
+Enregistre la partie : toute la scène, l'état des scripts et `data`, au tick suivant. L'emplacement s'écrit en minuscules, chiffres, « - » et « _ ».
+
+```lua
+save.write("partie-1", "Forêt, niveau 12", { pieces = 40 })
+```
+
+### save.load
+
+`save.load(slot: string): boolean`
+
+Reprend une partie au tick suivant ; faux si l'emplacement est vide. Les scripts abonnés reçoivent ensuite le message « save_loaded » avec les données de save.write.
+
+```lua
+function on_start(self: EntityId)
+    message.on("save_loaded", "reprise")
+    if not save.load("partie-1") then
+        log.info("nouvelle partie")
+    end
+end
+function reprise(self: EntityId, data: any)
+    log.info("partie reprise", data)
+end
+```
+
+### save.list
+
+`save.list(): {SaveInfo}`
+
+Parties enregistrées, la plus récente d'abord.
+
+```lua
+for _, partie in save.list() do
+    log.info(partie.slot, partie.title, partie.played)
+end
+```
+
+### save.delete
+
+`save.delete(slot: string): boolean`
+
+Efface une partie de ce PC ; faux si l'emplacement est vide. Une copie en ligne se supprime depuis l'écran des parties.
+
+```lua
+save.delete("partie-1")
+```
+
+### save.data
+
+`save.data(): any`
+
+Données de la dernière partie enregistrée ou reprise, ou nil.
+
+```lua
+function on_start(self: EntityId)
+    save.write("partie-1", "Forêt", { pieces = 40 })
+    timer.after(0.5, "relire")
+end
+function relire(self: EntityId)
+    local data = save.data()
+    if data then
+        log.info("pièces", data.pieces)
+    end
+end
+```
+
+## stats
+
+Niveaux suivis par le créateur du jeu.
+
+### stats.level
+
+`stats.level(name: string)`
+
+Le joueur entre dans un niveau. Le créateur voit alors où les joueurs s'arrêtent, si le joueur a accepté l'envoi. Sans appel, le niveau est le nom de la scène.
+
+```lua
+stats.level("foret")
+```
+
+### stats.level_done
+
+`stats.level_done()`
+
+Le joueur a fini le niveau en cours.
+
+```lua
+stats.level("foret")
+stats.level_done()
+```
+
 ## input
 
 Actions du joueur (input.toml).
@@ -1577,6 +1833,16 @@ Mixage demandé, ou nil.
 ```lua
 audio.set_mix("pause")
 log.info("mixage", audio.mix() or "par défaut")
+```
+
+### audio.set_listening
+
+`audio.set_listening(mode: string)`
+
+Écoute du joueur : "headphones" (son en relief tout autour de la tête), "speakers" (gauche et droite) ou "auto" (d'après le périphérique branché).
+
+```lua
+audio.set_listening("headphones")
 ```
 
 ## i18n
@@ -3016,6 +3282,111 @@ Active ou coupe l'autonomie d'un personnage. Arguments : entity = personnage ; e
 ```lua
 life.spawn({ entity = self, autonomy = false })
 life.set_autonomy({ entity = self, enabled = true })
+```
+
+## crowd
+
+Foules : files d'attente, groupes, abris au combat, évitement.
+
+### crowd.queue
+
+`crowd.queue(args: {entity: EntityId?, x: number?, y: number?, z: number?, yaw: number?, name: string?, spacing: number?, serve_s: number?, places: number?, exit: {any}?}?): {queue: EntityId}`
+
+Crée une file d'attente (guichet, comptoir, arrêt de bus), ou en pose une sur une entité. La file part derrière la tête et se replie contre un mur. Ensuite : crowd.join. Arguments : entity = ID d'une entité existante ; x = position X de la tête de file ; y = hauteur du sol ; z = position Z ; yaw = où regarde la tête, en degrés (0 : vers −Z ; la file part à l'opposé) ; name = nom (défaut « file ») ; spacing = écart entre deux personnes (défaut 1,1 m) ; serve_s = temps pour servir une personne (défaut 5 s ; 0 : attendre crowd.serve) ; places = places (défaut 30) ; exit = [x, y, z] où aller une fois servi (défaut : reprendre sa route).
+
+```lua
+local file = crowd.queue({ x = 4, z = 2, serve_s = 3, name = "guichet" }).queue
+crowd.join({ queue = file, entities = { self } })
+```
+
+### crowd.join
+
+`crowd.join(args: {queue: EntityId, entities: {any}}): {queue: EntityId, joined: number}`
+
+Envoie des PNJ faire la queue : ils prennent place dans l'ordre d'arrivée, avancent, sont servis (on_served) puis reprennent leur route. Arguments : queue = ID de la file ; entities = IDs des PNJ.
+
+```lua
+local file = crowd.queue({ x = 4, z = 2 }).queue
+crowd.join({ queue = file, entities = { self } })
+```
+
+### crowd.serve
+
+`crowd.serve(args: {queue: EntityId}): {served: EntityId?, total: number}`
+
+Sert tout de suite la personne en tête de la file. Arguments : queue = ID de la file.
+
+```lua
+local file = crowd.queue({ x = 4, z = 2, serve_s = 0 }).queue
+local suivant = crowd.serve({ queue = file })
+if suivant.served then log.info("servi", suivant.served) end
+```
+
+### crowd.line
+
+`crowd.line(args: {queue: EntityId}): {waiting: {EntityId}, coming: {EntityId}, served: number}`
+
+État d'une file : personnes dans l'ordre, celles qui arrivent, nombre de servis. Arguments : queue = ID de la file.
+
+```lua
+local file = crowd.queue({ x = 4, z = 2 }).queue
+log.info("personnes en attente", #crowd.line({ queue = file }).waiting)
+```
+
+### crowd.group
+
+`crowd.group(args: {entities: {any}, abreast: number?, gap: number?}): {leader: EntityId, members: number}`
+
+Fait marcher des PNJ ensemble : le premier mène, les autres l'entourent, passent en file dans un passage étroit, et il attend les retardataires. Diriger le chef suffit. Arguments : entities = IDs, le chef d'abord ; abreast = personnes de front (défaut 3) ; gap = écart entre deux membres (défaut 0,9 m).
+
+```lua
+local ami = entity.create({ Transform3d = { translation = { 1, 0, 0 } } })
+crowd.group({ entities = { self, ami }, abreast = 2 })
+```
+
+### crowd.take_cover
+
+`crowd.take_cover(args: {entities: {any}, from: {any}, radius: number?, hide_s: number?, peek_s: number?}): {entities: number}`
+
+Met des PNJ à l'abri d'adversaires, derrière un mur, une caisse ou un talus. Ils se cachent, se montrent par moments (l'instant de tirer) et changent de place si on les contourne. Arguments : entities = IDs des PNJ ; from = IDs des adversaires ; radius = distance maximale de l'abri (défaut 20 m) ; hide_s = temps caché entre deux sorties (défaut 3 s) ; peek_s = durée d'une sortie (défaut 1,5 s ; 0 : ne jamais se montrer).
+
+```lua
+local ennemi = entity.create({ Transform3d = { translation = { 12, 0, 0 } } })
+crowd.take_cover({ entities = { self }, from = { ennemi } })
+```
+
+### crowd.find_cover
+
+`crowd.find_cover(args: {entity: EntityId, from: {any}, radius: number?}): {found: boolean, position: Vec3?, peek: Vec3?, low: boolean?}`
+
+Cherche le meilleur abri autour d'une entité, face à des adversaires, sans la déplacer. Arguments : entity = ID de celui qui se cache ; from = IDs des adversaires ; radius = distance maximale (défaut 20 m).
+
+```lua
+local ennemi = entity.create({ Transform3d = { translation = { 12, 0, 0 } } })
+nav.build(20)
+local abri = crowd.find_cover({ entity = self, from = { ennemi } })
+if abri.found then nav.go_to(self, abri.position) end
+```
+
+### crowd.leave
+
+`crowd.leave(args: {entities: {any}}): {left: number}`
+
+Libère des PNJ : ils quittent leur file, leur groupe et leur abri, et reprennent leur allure. Arguments : entities = IDs des PNJ.
+
+```lua
+crowd.group({ entities = { self } })
+crowd.leave({ entities = { self } })
+```
+
+### crowd.style
+
+`crowd.style(args: {avoidance: boolean?, horizon: number?, body_radius: number?, keep_side: number?}?): {avoidance: boolean, horizon: number, body_radius: number, keep_side: number}`
+
+Règle la façon dont les foules s'évitent, pour tout le monde. Sans argument : valeurs d'origine. Arguments : avoidance = s'écarter avant de se toucher (défaut vrai) ; horizon = secondes d'avance (défaut 2) ; body_radius = rayon d'un corps (défaut 0,25 m) ; keep_side = côté tenu face à quelqu'un : 1 à droite, -1 à gauche, 0 aucun (défaut 1).
+
+```lua
+crowd.style({ keep_side = -1 }) -- on se croise par la gauche
 ```
 
 ## lives

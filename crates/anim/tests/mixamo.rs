@@ -39,7 +39,7 @@ fn mixamo_wave_plays_on_engine_character() {
         )
         .unwrap();
     let bg = target.node_index("bras.G").unwrap();
-    for c in clip.channels.iter().filter(|c| c.node == bg) {
+    for c in clip.channels().iter().filter(|c| c.node == bg) {
         println!(
             "canal bras.G {:?} : {:?} … {:?}",
             c.property,

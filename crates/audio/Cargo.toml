@@ -13,19 +13,22 @@ device = ["dep:cpal"]
 
 [dependencies]
 se_core.workspace = true
+se_command.workspace = true
 se_ecs.workspace = true
+se_matter.workspace = true
+se_physics.workspace = true
 bevy_ecs.workspace = true
 cpal = { workspace = true, optional = true }
 glam.workspace = true
 image.workspace = true
 kira.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 toml.workspace = true
 
 [dev-dependencies]
 se_core.workspace = true
-serde_json.workspace = true
 anyhow.workspace = true
 
 [lints]

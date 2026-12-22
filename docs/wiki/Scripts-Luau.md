@@ -41,6 +41,7 @@ end
 | `on_contact(self, other)` / `on_contact_end(self, other)` | les colliders se touchent, ou se séparent |
 | `on_click(self, button, by)` | on clique sur l'entité (`"left"`, `"right"`, `"middle"`) ; en 3D, il lui faut un `Collider3d` |
 | `on_anim_event(self, name, data, clip)` | l'animation de l'entité atteint un événement posé sur sa timeline |
+| `on_break(self, by, pieces, position, energy)` | l'entité (composant `Breakable`) vient de se briser |
 | `on_hurt(self, damage, by)` | l'entité (composant `Health`) est blessée par un coup |
 | `on_see(self, other)` / `on_lose(self, other, position)` | l'entité (composant `Senses`) voit quelqu'un, ou le perd de vue |
 | `on_hear(self, kind, position, source)` | elle entend un bruit : un pas, un tir, un son du jeu |
@@ -127,7 +128,7 @@ Les personnages guidés par la navigation ouvrent déjà seuls les portes battan
 
 ### Un garde qui voit et qui entend
 
-Le composant **`Senses`** donne la vue, l'ouïe et une mémoire à un personnage. Un mur cache ce qui est derrière et étouffe les sons ; une porte ouverte les laisse passer. Quand il perd quelqu'un, le garde se souvient du dernier endroit, y va, fouille autour, puis abandonne.
+Le composant **`Senses`** donne la vue, l'ouïe et une mémoire à un personnage. Un mur cache ce qui est derrière et étouffe les sons ; une porte ouverte les laisse passer. Quand il perd quelqu'un, le garde se souvient du dernier endroit, y va, fouille autour, puis abandonne. Sa tête se tourne d'elle-même vers ce qu'il voit ou entend ; un regard donné par un script (`anim.look_at`) passe avant.
 
 ```lua
 --!strict
@@ -220,6 +221,23 @@ function on_arrive(self: EntityId, reached: boolean)
     if reached then physics.push(self, { 0, 4, 0 }) end
 end
 ```
+
+### Files d'attente, groupes et abris
+
+Les PNJ s'évitent tout seuls. `crowd.*` leur donne en plus une conduite de groupe :
+
+```lua
+-- Une boutique avec une file d'attente
+function on_start(self: EntityId)
+    crowd.queue({ entity = self, serve_s = 4 })
+end
+
+function on_served(self: EntityId, client: EntityId)
+    log.info("au suivant !", client)
+end
+```
+
+`crowd.join` envoie des PNJ dans une file, `crowd.group` les fait marcher ensemble derrière le premier, `crowd.take_cover` les met à l'abri d'un adversaire et `crowd.leave` les libère.
 
 ### Serveur et joueurs
 

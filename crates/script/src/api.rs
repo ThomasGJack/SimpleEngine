@@ -16,8 +16,8 @@ use se_ecs::{ComponentRegistry, SerializedComponents};
 
 use crate::convert::{json_to_lua, lua_to_json};
 use crate::game::{
-    AudioRequest, InputRequest, MAX_SCRIPT_PLAYERS, PlayerActions, RumbleRequest, ScriptActions,
-    ScriptAudio, ScriptI18n,
+    AUDIO_LISTENING, AudioRequest, InputRequest, MAX_SCRIPT_PLAYERS, PlayerActions, RumbleRequest,
+    ScriptActions, ScriptAudio, ScriptI18n,
 };
 use crate::{LogLevel, ScriptLogs};
 
@@ -707,6 +707,19 @@ pub(crate) fn with_api<R>(
         audio.set(
             "mix",
             scope.create_function(|_, ()| Ok(with_audio(ctx, |a| a.mix().map(str::to_owned))))?,
+        )?;
+        audio.set(
+            "set_listening",
+            scope.create_function(|_, mode: String| {
+                if !AUDIO_LISTENING.contains(&mode.as_str()) {
+                    return Err(runtime(format!(
+                        "écoute « {mode} » inconnue ; choix : {}",
+                        AUDIO_LISTENING.join(", ")
+                    )));
+                }
+                push_audio(ctx, AudioRequest::Listening { mode });
+                Ok(())
+            })?,
         )?;
         audio.set_readonly(true);
 

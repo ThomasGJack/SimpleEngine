@@ -39,6 +39,11 @@ fn extremes() -> [Value; 9] {
     ]
 }
 
+/// Les plus grands nombres que les champs entiers acceptent, essayés en plus sur eux.
+fn whole_extremes() -> [Value; 3] {
+    [json!(u8::MAX), json!(u16::MAX), json!(u32::MAX)]
+}
+
 fn scene_files(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -158,7 +163,18 @@ fn samples(target: &mut impl Target, root: &Path) -> Vec<Components> {
             }
         }
     }
-    let extra = target.extra_samples();
+    let extra: Vec<Components> = target
+        .extra_samples()
+        .into_iter()
+        .chain(joints())
+        .chain(liquids())
+        .chain(broken())
+        .collect();
+    for sample in &extra {
+        if let Err(e) = load(target.engine(), sample) {
+            panic!("exemple refusé : {e}\n{}", json!(sample));
+        }
+    }
     let known: BTreeSet<String> = extra.iter().flat_map(|c| c.keys().cloned()).collect();
     found.extend(extra);
     let mut unknown = Vec::new();
@@ -196,12 +212,113 @@ fn samples(target: &mut impl Target, root: &Path) -> Vec<Components> {
         .collect()
 }
 
-/// L'entité étudiée et une voisine.
+/// Un corps mobile et son articulation, de chaque genre, avec tous les réglages permis.
+fn joints() -> impl Iterator<Item = Components> {
+    let options = json!({
+        "fixed": { "break_force": 500 },
+        "hinge": { "limits": [-90, 90], "motor": { "speed": 90, "position": 10, "max_force": 50 } },
+        "slider": { "limits": [0, 1], "friction": 2, "collide": true },
+        "ball": { "rest": [0, 10, 0] },
+        "spring": { "length": 1, "stiffness": 20, "damping": 1 },
+        "rope": { "length": 1, "motor": { "speed": -1 } },
+    });
+    let kinds = options.as_object().unwrap().clone();
+    kinds.into_iter().flat_map(|(kind, options)| {
+        [("3d", json!([1, 0, 0])), ("", json!([1, 0]))]
+            .into_iter()
+            // Pas de rotule en 2D.
+            .filter(|(d, _)| kind != "ball" || *d == "3d")
+            .map(|(d, at)| {
+                let list = if d == "3d" { "Joints3d" } else { "Joints2d" };
+                let mut joint = json!({ "kind": kind, "anchor": at, "to_anchor": at });
+                let map = joint.as_object_mut().unwrap();
+                map.extend(options.as_object().unwrap().clone());
+                let sample = json!({
+                    "Transform": { "translation": [0, 0] },
+                    "Transform3d": { "translation": [0, 1, 0] },
+                    format!("RigidBody{d}"): {},
+                    list: { "links": [joint] },
+                });
+                sample.as_object().unwrap().clone()
+            })
+            .collect::<Vec<_>>()
+    })
+}
+
+/// Une cuve à deux liquides qui se vide, un lac qui coule et un objet mouillé qui flotte.
+fn liquids() -> impl Iterator<Item = Components> {
+    let at = json!({ "translation": [0, 1, 0] });
+    [
+        json!({ "Transform3d": at, "LiquidTank": { "size": [1, 1, 1],
+            "layers": [{ "liquid": "water", "volume": 0.4 },
+                       { "liquid": "sunflower_oil", "volume": 0.2 }],
+            "outlet": { "diameter": 0.02, "length": 0.1, "height": 0.1, "into": 2 } } }),
+        json!({ "Transform3d": at, "Water": { "size": [20, 20], "flow": [1, 0], "depth": 3,
+            "color": [0.1, 0.2, 0.3] } }),
+        json!({ "Transform3d": at, "RigidBody3d": {}, "WetFilm": { "liquid": "honey", "seconds": 5 },
+            "Collider3d": { "shape": { "box": { "half_extents": [0.2, 0.2, 0.2] } } } }),
+    ]
+    .into_iter()
+    .map(|sample| sample.as_object().unwrap().clone())
+}
+
+/// Un mur brisé, une caisse creuse en morceaux et un coussin.
+fn broken() -> impl Iterator<Item = Components> {
+    let at = json!({ "translation": [0, 1, 0] });
+    let whole = json!({ "box": { "half_extents": [1, 1, 0.1] } });
+    let rubble = |shell: Value| {
+        json!({ "shape": whole, "offset": [0, 0, 0], "pieces": 12, "origin": [0.1, 0.1, 0],
+            "seed": 3, "shell": shell, "anchors": "bottom", "strength": 1, "joint": 0.5,
+            "density": 2000, "friction": 0.6, "broken_at": 1, "tint": [1, 1, 1, 1],
+            "movable": true })
+    };
+    [
+        json!({ "Transform3d": at, "Rubble": rubble(json!(null)), "RubbleShards": { "loose": [
+            { "shard": 2, "position": [0, 2, 0], "rotation": [0, 0, 0, 1],
+              "velocity": [1, 0, 0], "spin": [0, 1, 0], "resting": false }], "gone": [3] } }),
+        json!({ "Transform3d": at, "Rubble": rubble(json!(0.02)) }),
+        json!({ "Transform3d": at, "RealMaterial": { "material": "flexible_foam" },
+            "SoftBody": { "shape": whole, "cells": 4, "young": 0.1, "poisson": 0.3,
+                "density": 40, "friction": 0.5, "damping": 0.2, "strength": 1, "pinned": false } }),
+    ]
+    .into_iter()
+    .map(|sample| sample.as_object().unwrap().clone())
+}
+
+/// Boule d'acier en chute libre, loin de l'entité étudiée : même un ouragan ne la porte pas.
+const WITNESS: &str = "témoin";
+
+/// Le témoin tombe comme si de rien n'était : une valeur absurde ailleurs n'a pas gagné tout
+/// le monde physique.
+fn witness_falls(engine: &mut Engine, ticks: u16) -> bool {
+    let fallen = 5.0 * (f32::from(ticks + 2) / 20.0).powi(2);
+    let world = &mut engine.world;
+    let mut query = world.query::<(&se_ecs::Name, &se_ecs::Transform3d)>();
+    let mut found = query.iter(world).filter(|(n, _)| n.0 == WITNESS);
+    found.next().is_some_and(|(_, t)| {
+        t.translation.is_finite() && (499.0 - fallen..500.0).contains(&t.translation.y)
+    })
+}
+
+/// L'entité étudiée, une voisine et le témoin.
 fn load(engine: &mut Engine, components: &Components) -> Result<(), String> {
+    let mut neighbour = json!({ "Name": "voisin", "Transform": {"translation": [1.0, 0.0]},
+        "Transform3d": {"translation": [1.0, 1.0, 0.0]} });
+    // Un liquide ne calcule presque rien si aucun objet n'y trempe.
+    if ["LiquidTank", "Water"]
+        .iter()
+        .any(|c| components.contains_key(*c))
+    {
+        neighbour["Transform3d"] = components.get("Transform3d").cloned().unwrap_or_default();
+        neighbour["RigidBody3d"] = json!({});
+        neighbour["Collider3d"] =
+            json!({"shape": {"cylinder": {"half_height": 0.2, "radius": 0.1}}, "density": 500});
+    }
     let scene = json!({ "version": se_core::SCENE_VERSION, "entities": [
         { "components": components },
-        { "components": { "Name": "voisin", "Transform": {"translation": [1.0, 0.0]},
-            "Transform3d": {"translation": [1.0, 1.0, 0.0]} } },
+        { "components": neighbour },
+        { "components": { "Name": WITNESS, "Transform3d": {"translation": [60.0, 500.0, 60.0]},
+            "RigidBody3d": {}, "Collider3d": {"shape": {"sphere": {"radius": 0.5}}, "density": 8000} } },
     ]});
     se_core::load_scene_str(
         &mut engine.world,
@@ -214,21 +331,28 @@ fn load(engine: &mut Engine, components: &Components) -> Result<(), String> {
 }
 
 /// Essaie toutes les valeurs dans tous les nombres. `SE_EXTREMES_COMPOSANT=<nom>` limite à un
-/// composant, `SE_EXTREMES_VERBEUX=1` écrit chaque cas avant de l'essayer.
+/// composant, `SE_EXTREMES_TICKS=40` joue chaque cas plus longtemps, `SE_EXTREMES_VERBEUX=1`
+/// écrit chaque cas avant de l'essayer.
 pub fn check(mut target: impl Target) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let only = std::env::var("SE_EXTREMES_COMPOSANT").ok();
+    let ticks = std::env::var("SE_EXTREMES_TICKS")
+        .ok()
+        .and_then(|t| t.parse().ok())
+        .unwrap_or(3_u16);
     let mut tried = BTreeSet::new();
     let mut failures = Vec::new();
-    let mut cases = 0_u32;
+    let (mut cases, mut accepted) = (0_u32, 0_u32);
     for sample in samples(&mut target, &root) {
         for (component, value) in &sample {
             if only.as_ref().is_some_and(|o| o != component) {
                 continue;
             }
-            // Les réglages d'une voiture et d'un avion passent par un calcul différent.
+            // Les réglages d'une voiture et d'un avion passent par un calcul différent, ceux
+            // d'une charnière et d'une corde aussi.
             let kind = value
                 .pointer("/params/kind")
+                .or_else(|| value.pointer("/links/0/kind"))
                 .map_or_else(String::new, |k| format!(" ({k})"));
             let mut paths = Vec::new();
             numbers(value, "", &mut paths);
@@ -237,7 +361,14 @@ pub fn check(mut target: impl Target) {
                 if !tried.insert(format!("{component}{kind}{path}")) {
                     continue;
                 }
-                for extreme in extremes() {
+                let whole = value
+                    .pointer(&path)
+                    .is_some_and(|v| v.is_u64() || v.is_i64());
+                let mut tried_values = extremes().to_vec();
+                if whole {
+                    tried_values.extend(whole_extremes());
+                }
+                for extreme in tried_values {
                     let mut changed = sample.clone();
                     let Some(leaf) = changed
                         .get_mut(component)
@@ -252,21 +383,27 @@ pub fn check(mut target: impl Target) {
                     }
                     cases += 1;
                     let start = Instant::now();
+                    let mut loaded = false;
                     let outcome = catch_unwind(AssertUnwindSafe(|| {
-                        if load(target.engine(), &changed).is_ok() {
+                        loaded = load(target.engine(), &changed).is_ok();
+                        if loaded {
                             target.loaded();
-                            for _ in 0..3 {
+                            for _ in 0..ticks {
                                 target.tick();
                             }
                         }
                     }));
                     let took = start.elapsed();
+                    accepted += u32::from(loaded);
                     if outcome.is_err() {
                         failures.push(format!("panique : {case}"));
                         target = target.fresh();
                     } else if let Some(fault) = target.engine().take_new_faults().first() {
                         // Phase 111 : une panique arrête le système au lieu de remonter ici.
                         failures.push(format!("{fault} : {case}"));
+                        target = target.fresh();
+                    } else if loaded && !witness_falls(target.engine(), ticks) {
+                        failures.push(format!("le témoin ne tombe plus : {case}"));
                         target = target.fresh();
                     } else if took > Duration::from_secs(5) {
                         failures.push(format!("{} s : {case}", took.as_secs()));
@@ -276,7 +413,11 @@ pub fn check(mut target: impl Target) {
             }
         }
     }
-    assert!(only.is_some() || cases > 1000, "{cases} cas seulement");
+    eprintln!("{cases} cas, dont {accepted} scènes acceptées");
+    assert!(
+        only.is_some() || accepted > 1000,
+        "{accepted} scènes acceptées seulement"
+    );
     assert!(
         failures.is_empty(),
         "{} échec(s) sur {cases} cas :\n{}",

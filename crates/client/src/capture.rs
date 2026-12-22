@@ -53,6 +53,12 @@ impl Capturer {
         self.models.overlay = overlay;
     }
 
+    /// Périphérique de rendu, une fois la première capture faite.
+    #[must_use]
+    pub fn gpu(&self) -> Option<&se_render::GpuContext> {
+        self.renderer.as_ref().map(|(_, _, r)| r.gpu())
+    }
+
     /// Temps GPU (ms) de la dernière capture, si l'adaptateur sait horodater (phase 63).
     #[must_use]
     pub fn gpu_frame_ms(&self) -> Option<f64> {
@@ -265,14 +271,8 @@ impl Capturer {
             renderer.load_texture(&img).map(|id| (id, size))
         };
         let alpha = engine.alpha();
-        let mut sprites = collect_sprites(
-            &mut engine.world,
-            &engine.registry,
-            alpha,
-            &mut self.textures,
-            &mut load,
-        )
-        .map_err(|e| format!("{e:#}"))?;
+        let mut sprites = collect_sprites(&mut engine.world, alpha, &mut self.textures, &mut load)
+            .map_err(|e| format!("{e:#}"))?;
         if !views.is_empty() {
             let rects: Vec<_> = views.iter().map(|(v, _)| v.rect).collect();
             let image = renderer

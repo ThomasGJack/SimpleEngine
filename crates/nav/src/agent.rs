@@ -13,7 +13,10 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Instant;
 
-use bevy_ecs::prelude::{Component, Entity, Resource, World};
+use bevy_ecs::change_detection::Mut;
+use bevy_ecs::prelude::{
+    Component, DetectChanges, Entity, Query, Ref, RemovedComponents, ResMut, Resource, World,
+};
 use bevy_ecs::query::{Changed, Has, Or, QueryState, With, Without};
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use glam::{Vec2, Vec3};
@@ -23,6 +26,8 @@ use se_ecs::{ComponentRegistry, EcsError, HandTarget, MoveLock, Reach, Transform
 use se_physics::{BodyKind, Collider3d, RigidBody3d};
 use serde::{Deserialize, Serialize};
 
+use crate::avoid::{Currents, Nearest, Neighbor, avoid, separate};
+use crate::cover::{NavCover, nav_step_cover};
 use crate::levels::NavSolid;
 use crate::links::{
     CrossPhase, DoorMotion, ElevatorPhase, LinkMask, MAX_CABIN, NavAbilities, NavCrossing, NavDoor,
@@ -30,9 +35,10 @@ use crate::links::{
     collect_solids,
 };
 use crate::mesh::CLIMB_COST;
+use crate::social::{NavGroup, NavQueue, NavQueueTicket, nav_step_groups, nav_step_queues};
 use crate::{
-    FlatGround, FlowCache, Footprint, Ground, NavConfig, NavError, NavMesh, NavRoute, NavStats,
-    ObstacleShape, Rng, RouteLink,
+    FlatGround, FlowCache, FlowField, Footprint, Ground, NavConfig, NavError, NavMesh, NavRoute,
+    NavStats, ObstacleShape, Rng, RouteLink,
 };
 
 /// Les clés d'obstacles ajoutés hors ECS (API Rust) ont ce bit : la synchronisation avec
@@ -206,9 +212,48 @@ pub struct NavPath {
     pub goal: Option<Vec3>,
     /// Version du navmesh d'un échec (ne pas réessayer avant qu'il change).
     pub failed_version: Option<u64>,
+    /// Vitesse au dernier tick (m/s) : les autres anticipent d'après elle.
+    pub velocity: Vec2,
+    /// Plus courte distance restante atteinte (m), et ticks écoulés sans la réduire.
+    pub best_left: f32,
+    /// File suivie (m, à droite du chemin).
+    pub lane: f32,
+    /// Seul au milieu d'une foule qui va en sens inverse.
+    pub swept: bool,
+    pub stale_ticks: u32,
 }
 
 impl NavPath {
+    /// Suit les progrès vers le but : quelqu'un qui tourne en rond devant une foule arrêtée
+    /// bouge sans avancer.
+    fn track(&mut self, pos: Vec2, ticks: u32) {
+        // Une mesure tous les quatre ticks suffit.
+        if self.best_left > 0.0 && !self.stale_ticks.is_multiple_of(4) {
+            self.stale_ticks += ticks;
+            return;
+        }
+        let Some(ahead) = self.points.get(self.next..).filter(|p| !p.is_empty()) else {
+            return;
+        };
+        let left =
+            pos.distance(ahead[0]) + ahead.windows(2).map(|w| w[0].distance(w[1])).sum::<f32>();
+        // Après un long moment, on repart de la distance actuelle (détour, porte fermée).
+        if self.best_left <= 0.0
+            || left < self.best_left - 0.25
+            || self.stale_ticks > INSIST_TICKS * 3
+        {
+            self.best_left = left;
+            self.stale_ticks = 0;
+        } else {
+            self.stale_ticks += ticks;
+        }
+    }
+
+    /// Ne progresse plus : il insiste, et ceux qui sont arrêtés devant lui s'écartent.
+    fn insists(&self) -> bool {
+        self.stale_ticks > INSIST_TICKS
+    }
+
     fn clear(&mut self) {
         self.points.clear();
         self.heights.clear();
@@ -286,6 +331,15 @@ pub struct CrowdSettings {
     pub stuck_repath_ticks: u32,
     /// Ticks sans avancer avant d'abandonner la destination (promeneurs : nouvelle cible).
     pub give_up_ticks: u32,
+    /// Évitement anticipé : les PNJ s'écartent avant de se toucher, forment des files qui se
+    /// croisent et ne se chevauchent pas. `false` : simple poussée au contact.
+    pub avoidance: bool,
+    /// Secondes d'avance prises pour éviter quelqu'un.
+    pub horizon: f32,
+    /// Rayon du corps d'un PNJ de taille par défaut (m) : deux centres restent à deux rayons.
+    pub body_radius: f32,
+    /// Côté tenu face à quelqu'un qui arrive : 1 à droite, −1 à gauche, 0 sans préférence.
+    pub keep_side: f32,
 }
 
 impl Default for CrowdSettings {
@@ -296,8 +350,92 @@ impl Default for CrowdSettings {
             flow_cache: 64,
             stuck_repath_ticks: 30,
             give_up_ticks: 200,
+            avoidance: true,
+            horizon: 2.0,
+            body_radius: 0.25,
+            keep_side: 1.0,
         }
     }
+}
+
+/// Façon de s'éviter, enregistrée avec la scène : une seule entité la porte et elle remplace
+/// les valeurs de [`CrowdSettings`].
+#[derive(Component, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct NavCrowd {
+    /// Voir [`CrowdSettings::avoidance`].
+    pub avoidance: bool,
+    /// Voir [`CrowdSettings::horizon`].
+    pub horizon: f32,
+    /// Voir [`CrowdSettings::body_radius`].
+    pub body_radius: f32,
+    /// Voir [`CrowdSettings::keep_side`].
+    pub keep_side: f32,
+}
+
+impl Default for NavCrowd {
+    fn default() -> Self {
+        let s = CrowdSettings::default();
+        Self {
+            avoidance: s.avoidance,
+            horizon: s.horizon,
+            body_radius: s.body_radius,
+            keep_side: s.keep_side,
+        }
+    }
+}
+
+/// Écart entre les corps de la foule : plus petite distance entre deux centres (m ; `None`
+/// s'il y a moins de deux PNJ proches) et paires qui se chevauchent de plus de 5 cm. Ceux qui
+/// traversent une échelle ou un ascenseur ne comptent pas.
+#[must_use]
+pub fn crowd_gaps(world: &mut World) -> (Option<f32>, usize) {
+    let body = world
+        .get_resource::<NavWorld>()
+        .map_or(0.25, |n| n.settings.body_radius);
+    let mut all: Vec<Vec3> = world
+        .query::<(&NavAgent, &Transform3d)>()
+        .iter(world)
+        .filter(|(a, _)| a.crossing.is_none() && a.size.is_empty())
+        .map(|(_, t)| t.translation)
+        .collect();
+    all.sort_by(|a, b| a.x.total_cmp(&b.x));
+    let reach = (body * 2.0).max(1.0);
+    let (mut min, mut overlaps) = (None, 0);
+    for (i, a) in all.iter().enumerate() {
+        for b in all[i + 1..].iter().take_while(|b| b.x - a.x < reach) {
+            if (a.y - b.y).abs() > 1.5 {
+                continue;
+            }
+            let d = Vec2::new(a.x - b.x, a.z - b.z).length();
+            if d < reach && min.is_none_or(|m| d < m) {
+                min = Some(d);
+            }
+            overlaps += usize::from(d < body * 2.0 - 0.05);
+        }
+    }
+    (min, overlaps)
+}
+
+/// Système : applique le [`NavCrowd`] de la scène ; retiré (annulation), tout revient à
+/// l'origine.
+fn nav_read_style(
+    styles: Query<Ref<NavCrowd>>,
+    mut removed: RemovedComponents<NavCrowd>,
+    nav: Option<ResMut<NavWorld>>,
+) {
+    let gone = removed.read().count() > 0;
+    let Some(mut nav) = nav else { return };
+    let style = match styles.iter().next() {
+        Some(style) if style.is_changed() || nav.is_added() => *style,
+        None if gone => NavCrowd::default(),
+        _ => return,
+    };
+    let s = &mut nav.settings;
+    s.avoidance = style.avoidance;
+    s.horizon = style.horizon;
+    s.body_radius = style.body_radius;
+    s.keep_side = style.keep_side;
 }
 
 /// Mesures de la foule (dernier tick et cumuls).
@@ -463,13 +601,17 @@ pub fn build_nav_world_sizes(
 }
 
 /// Enregistre les composants de navigation (`NavAgent`, `NavWander`, `NavObstacle`,
-/// `NavSurface`, `NavLink`, `NavDoor`, `NavElevator` ; ignore ceux déjà enregistrés).
+/// `NavSurface`, `NavLink`, `NavDoor`, `NavElevator`, `NavQueue`, `NavQueueTicket`,
+/// `NavGroup`, `NavCover`, `NavCrowd` ; ignore ceux déjà enregistrés).
 ///
 /// # Errors
 /// Erreur du registre.
 pub fn register_nav_components(registry: &mut ComponentRegistry) -> Result<(), EcsError> {
     if !registry.contains("NavAgent") {
         registry.register::<NavAgent>("NavAgent")?;
+        registry.link_entities("NavAgent", |v, map| {
+            se_ecs::link_id_or_zero(v.pointer_mut("/crossing/link"), map);
+        });
     }
     if !registry.contains("NavWander") {
         registry.register::<NavWander>("NavWander")?;
@@ -488,6 +630,32 @@ pub fn register_nav_components(registry: &mut ComponentRegistry) -> Result<(), E
     }
     if !registry.contains("NavElevator") {
         registry.register::<NavElevator>("NavElevator")?;
+    }
+    if !registry.contains("NavCrowd") {
+        registry.register::<NavCrowd>("NavCrowd")?;
+    }
+    if !registry.contains("NavQueue") {
+        registry.register::<NavQueue>("NavQueue")?;
+    }
+    if !registry.contains("NavQueueTicket") {
+        registry.register::<NavQueueTicket>("NavQueueTicket")?;
+        registry.link_entities("NavQueueTicket", |v, map| {
+            se_ecs::link_id_or_zero(v.get_mut("queue"), map);
+        });
+    }
+    if !registry.contains("NavGroup") {
+        registry.register::<NavGroup>("NavGroup")?;
+        registry.link_entities("NavGroup", |v, map| {
+            se_ecs::link_id_or_zero(v.get_mut("leader"), map);
+        });
+    }
+    if !registry.contains("NavCover") {
+        registry.register::<NavCover>("NavCover")?;
+        registry.link_entities("NavCover", |v, map| {
+            for t in se_ecs::each(v.get_mut("threats")) {
+                se_ecs::link_id_or_zero(Some(t), map);
+            }
+        });
     }
     Ok(())
 }
@@ -516,7 +684,17 @@ pub fn install_nav(engine: &mut Engine) -> Result<(), EcsError> {
                     nav.dirty_tiles.clear();
                 }
             });
-        engine.add_fixed_systems((nav_sync_obstacles, nav_step_agents).chain());
+        engine.add_fixed_systems(
+            (
+                nav_read_style,
+                nav_sync_obstacles,
+                nav_step_queues,
+                nav_step_groups,
+                nav_step_cover,
+                nav_step_agents,
+            )
+                .chain(),
+        );
     }
     Ok(())
 }
@@ -707,6 +885,7 @@ fn sync_obstacles(world: &mut World) {
     nav.dirty_tiles.extend(dirty);
 }
 
+#[derive(Clone, Copy)]
 struct Snap {
     entity: Entity,
     id: u64,
@@ -716,7 +895,54 @@ struct Snap {
     crossing: bool,
     /// Ticks à simuler ce tick (LOD de simulation, phase 99) : 0 = attendre.
     ticks: u32,
+    /// Vitesse au tick précédent (m/s).
+    velocity: Vec2,
+    /// Rayon du corps (m).
+    radius: f32,
+    /// Coincé : direction dans laquelle il voudrait passer.
+    blocked: Option<Vec2>,
+    /// Tourne en rond : il va droit vers les gens à l'arrêt au lieu de les contourner.
+    insists: bool,
+    /// File gardée (rien : il est temps d'en choisir une).
+    lane: Option<f32>,
 }
+
+impl Snap {
+    /// Corps immobile, sans taille.
+    fn new(entity: Entity, id: u64) -> Self {
+        Self {
+            entity,
+            id,
+            pos: Vec2::ZERO,
+            y: 0.0,
+            crossing: false,
+            ticks: 0,
+            velocity: Vec2::ZERO,
+            radius: 0.0,
+            blocked: None,
+            insists: false,
+            lane: None,
+        }
+    }
+}
+
+/// Corps que la foule contourne sans le diriger : joueur, animal, robot… Écrits par
+/// l'application avant [`nav_step_agents`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CrowdBody {
+    /// Identifiant (départage deux corps au même endroit).
+    pub id: u64,
+    /// Position au sol (m).
+    pub position: Vec3,
+    /// Vitesse dans le plan XZ (m/s).
+    pub velocity: Vec2,
+    /// Rayon (m).
+    pub radius: f32,
+}
+
+/// Corps à contourner ce tick (ressource).
+#[derive(Resource, Debug, Clone, Default)]
+pub struct CrowdBodies(pub Vec<CrowdBody>);
 
 /// Grille de hachage spatial triée (déterministe) pour la séparation.
 #[derive(Default)]
@@ -731,7 +957,9 @@ impl Neighbors {
     }
 
     fn pack((x, z): (i32, i32)) -> u64 {
-        (u64::from(x as u32) << 32) | u64::from(z as u32)
+        // Bit de signe inversé : les clés d'une colonne se suivent, zéro compris.
+        let up = |v: i32| u64::from(v as u32 ^ 0x8000_0000);
+        (up(x) << 32) | up(z)
     }
 
     /// Reconstruit la grille dans le même tampon (aucune allocation une fois chaud).
@@ -749,16 +977,16 @@ impl Neighbors {
 
     fn for_each(&self, p: Vec2, mut f: impl FnMut(usize)) {
         let (cx, cz) = Self::key(self.cell, p);
-        for dz in -1..=1 {
-            for dx in -1..=1 {
-                let k = Self::pack((cx + dx, cz + dz));
-                let start = self.keys.partition_point(|(key, _)| *key < k);
-                for &(key, i) in &self.keys[start..] {
-                    if key != k {
-                        break;
-                    }
-                    f(i);
+        // Trois colonnes de trois cases voisines dans la liste triée.
+        for x in cx.saturating_sub(1)..=cx.saturating_add(1) {
+            let first = Self::pack((x, cz.saturating_sub(1)));
+            let last = Self::pack((x, cz.saturating_add(1)));
+            let start = self.keys.partition_point(|(key, _)| *key < first);
+            for &(key, i) in &self.keys[start..] {
+                if key > last {
+                    break;
                 }
+                f(i);
             }
         }
     }
@@ -836,9 +1064,9 @@ fn pick_level_destination(mesh: &NavMesh, wander: &mut NavWander, pos: Vec3) -> 
     Some(wander.targets[order[wander.rng.below(order.len())].1])
 }
 
-/// Déplacement prévu d'un agent (passe 4).
+/// Déplacement prévu d'un agent.
+#[derive(Clone, Copy)]
 struct Step {
-    index: usize,
     dir: Vec2,
     speed: f32,
     separation: f32,
@@ -929,23 +1157,249 @@ fn follow_levels(
 }
 
 /// Ce que le tick prévoit pour un agent après la phase de décision.
+#[derive(Clone, Copy)]
 enum Plan {
     /// Rien à faire ce tick (pas de destination, en attente, injoignable).
     Skip,
     /// Avance ce tick ; `goal` = but final recalé sur le navmesh.
-    Move { goal: Vec2 },
+    Move { goal: Vec2, step: Step },
     /// Avance sans pouvoir arriver ni être bloqué : attente devant une porte ou un ascenseur,
     /// passage traversé.
-    Hold,
+    Hold { step: Step },
 }
 
-/// Résultat du déplacement d'un agent (calculé en parallèle, appliqué dans l'ordre).
+/// Résultat du déplacement d'un agent.
 #[derive(Clone, Copy, Default)]
 struct Moved {
     new: Vec2,
     /// Hauteur, sur une carte à étages ou dans un passage.
     y: Option<f32>,
     moved: f32,
+    /// Personne à portée : rien à écarter ce tick.
+    alone: bool,
+    /// File choisie (m, à droite du chemin).
+    lane: f32,
+    /// Seul au milieu d'une foule qui va en sens inverse.
+    swept: bool,
+}
+
+/// Distance à laquelle un PNJ en voit un autre venir (m).
+const VIEW_M: f32 = 3.5;
+/// Passes d'écartement par tick.
+const SEPARATE_PASSES: usize = 4;
+
+/// Ticks sans avancer avant que ceux qui gênent s'écartent.
+const POLITE_TICKS: u32 = 10;
+
+/// Ticks entre deux choix de file.
+const LANE_TICKS: u64 = 4;
+
+/// Ticks sans se rapprocher du but avant d'insister (3 s).
+const INSIST_TICKS: u32 = 60;
+
+/// Pas de côté d'un agent à l'arrêt qui barre la route à quelqu'un de coincé.
+fn step_aside(grid: &Neighbors, snaps: &[Snap], i: usize) -> Option<Vec2> {
+    let me = &snaps[i];
+    let mut found: Option<(f32, u64, Vec2)> = None;
+    grid.for_each(me.pos, |j| {
+        let other = &snaps[j];
+        let Some(way) = other.blocked.filter(|_| j != i) else {
+            return;
+        };
+        let offset = me.pos - other.pos;
+        let dist = offset.length();
+        if dist > me.radius + other.radius + 0.3
+            || offset.dot(way) < 0.0
+            || (other.y - me.y).abs() > 1.5
+        {
+            return;
+        }
+        let lateral = offset.dot(way.perp());
+        let side = if lateral.abs() > 0.05 {
+            lateral.signum()
+        } else if me.id.is_multiple_of(2) {
+            1.0
+        } else {
+            -1.0
+        };
+        if found.is_none_or(|(d, id, _)| (dist, other.id) < (d, id)) {
+            found = Some((dist, other.id, way.perp() * side));
+        }
+    });
+    found.map(|(.., dir)| dir)
+}
+
+/// Vitesse d'un agent qui anticipe (phase 139) : suit son chemin, tient son côté face à ceux
+/// qui arrivent et évite les collisions à venir.
+fn foresee(
+    settings: &CrowdSettings,
+    mesh: &NavMesh,
+    (view, currents): (&Neighbors, &Currents),
+    snaps: &[Snap],
+    yields: &[bool],
+    (index, m): (usize, &Step),
+) -> (Vec2, f32, bool) {
+    let levels = mesh.has_levels();
+    let me = &snaps[index];
+    let speed = m.speed.max(0.0);
+    let mut near = Nearest::default();
+    let mut against = 0;
+    let mut allies = 0;
+    view.for_each(me.pos, |j| {
+        let other = &snaps[j];
+        if j == index || other.crossing || (levels && (other.y - me.y).abs() > 1.5) {
+            return;
+        }
+        // Ceux qui sont arrêtés s'écarteront : inutile de les contourner encore.
+        if me.insists && !yields[j] && other.ticks > 0 && other.velocity == Vec2::ZERO {
+            return;
+        }
+        let offset = other.pos - me.pos;
+        let dist = offset.length();
+        if dist > view.cell {
+            return;
+        }
+        let along = other.velocity.dot(m.dir);
+        against += u32::from(along < -0.3);
+        allies += u32::from(along > 0.3);
+        near.push(
+            other.id,
+            Neighbor {
+                offset,
+                velocity: other.velocity,
+                radius: me.radius + other.radius + 0.02,
+                share: if yields[j] { 0.5 } else { 1.0 },
+            },
+        );
+    });
+    let open = |p: Vec2| {
+        if levels {
+            mesh.walk(me.y, p).is_some()
+        } else {
+            mesh.is_walkable(p)
+        }
+    };
+    // Contre un coin de mur, ou quand il insiste : il suit son chemin sans changer de file.
+    let lane = if me.insists || !open(me.pos + m.dir * 0.2) {
+        0.0
+    } else if let Some(lane) = me.lane {
+        lane
+    } else {
+        currents.lane(me.pos, me.y, m.dir, me.velocity, settings.keep_side, open)
+    };
+    let wanted = (m.dir * 2.0 + m.dir.perp() * lane).normalize_or_zero();
+    let velocity = avoid(
+        me.velocity,
+        wanted * speed,
+        speed * 1.15,
+        &near,
+        settings.horizon.max(0.1),
+        m.dt,
+    );
+    let swept = against >= 3 && allies == 0;
+    (velocity, lane, swept)
+}
+
+/// Avance de `step` depuis la position de l'agent, en glissant le long des murs.
+fn walk_to(mesh: &NavMesh, snap: &Snap, step: Vec2, reach: f32) -> Moved {
+    let pos = snap.pos;
+    let candidates = [
+        pos + step,
+        Vec2::new(pos.x + step.x, pos.y),
+        Vec2::new(pos.x, pos.y + step.y),
+    ];
+    let done = |new: Vec2, y| Moved {
+        new,
+        y,
+        moved: new.distance(pos),
+        alone: false,
+        lane: 0.0,
+        swept: false,
+    };
+    if mesh.has_levels() {
+        if mesh.walk(snap.y, pos).is_some() {
+            return candidates
+                .into_iter()
+                .find_map(|c| mesh.walk(snap.y, c).map(|y| done(c, Some(y))))
+                .unwrap_or_else(|| done(pos, Some(snap.y)));
+        }
+        let from = Vec3::new(pos.x, snap.y, pos.y);
+        return mesh
+            .locate(from, 8.0)
+            .map_or(done(pos, Some(snap.y)), |out| {
+                let p = from + (out.world() - from).clamp_length_max(reach * 2.0);
+                done(Vec2::new(p.x, p.z), Some(p.y))
+            });
+    }
+    if mesh.is_walkable(pos) {
+        let new = candidates.into_iter().find(|c| mesh.is_walkable(*c));
+        done(new.unwrap_or(pos), None)
+    } else {
+        let out = mesh.nearest_walkable(pos, 8.0);
+        done(
+            out.map_or(pos, |out| pos + (out - pos).clamp_length_max(reach * 2.0)),
+            None,
+        )
+    }
+}
+
+/// Une passe d'écartement pour l'agent `index`, d'après les positions `spots`.
+fn push_apart(
+    mesh: &NavMesh,
+    grid: &Neighbors,
+    snaps: &[Snap],
+    spots: &[Vec2],
+    yields: &[bool],
+    index: usize,
+    now: Moved,
+) -> Moved {
+    let levels = mesh.has_levels();
+    let me = &snaps[index];
+    let mut push = Vec2::ZERO;
+    let mut alone = true;
+    grid.for_each(me.pos, |j| {
+        let other = &snaps[j];
+        if j == index || other.crossing || (levels && (other.y - me.y).abs() > 1.5) {
+            return;
+        }
+        // Marge : ce que deux corps peuvent encore se rapprocher pendant les passes suivantes.
+        alone &= now.new.distance_squared(spots[j]) > (me.radius + other.radius + 0.4).powi(2);
+        push += separate(
+            now.new,
+            spots[j],
+            me.radius + other.radius,
+            if yields[j] { 0.5 } else { 1.0 },
+            me.id < other.id,
+        );
+    });
+    if push == Vec2::ZERO {
+        return Moved { alone, ..now };
+    }
+    let push = push.clamp_length_max(me.radius);
+    let candidates = [
+        now.new + push,
+        Vec2::new(now.new.x + push.x, now.new.y),
+        Vec2::new(now.new.x, now.new.y + push.y),
+    ];
+    let found = if levels {
+        let y = now.y.unwrap_or(me.y);
+        candidates
+            .into_iter()
+            .find_map(|c| mesh.walk(y, c).map(|y| (c, Some(y))))
+    } else {
+        candidates
+            .into_iter()
+            .find(|c| mesh.is_walkable(*c))
+            .map(|c| (c, None))
+    };
+    found.map_or(now, |(new, y)| Moved {
+        new,
+        y,
+        moved: new.distance(me.pos),
+        alone: false,
+        lane: now.lane,
+        swept: now.swept,
+    })
 }
 
 /// Déplacement d'un agent : séparation (positions du début du tick), vitesse bornée,
@@ -1030,6 +1484,9 @@ fn step_agent(
             new,
             y: Some(y),
             moved: new.distance(pos),
+            alone: false,
+            lane: 0.0,
+            swept: false,
         };
     }
     let new = if mesh.is_walkable(pos) {
@@ -1047,6 +1504,9 @@ fn step_agent(
         new,
         y: None,
         moved: new.distance(pos),
+        alone: false,
+        lane: 0.0,
+        swept: false,
     }
 }
 
@@ -1096,15 +1556,17 @@ struct DoorView {
 
 /// Distance à laquelle un PNJ demande l'ouverture d'une porte (m).
 const DOOR_SENSE: f32 = 1.6;
-/// Distance à laquelle il lève la main vers la poignée (m).
-const DOOR_REACH: f32 = 1.1;
+/// Distance à laquelle il prépare ses mains : l'une vers la poignée, l'autre écarte ce qu'elle
+/// tient (m).
+const DOOR_REACH: f32 = 1.35;
 /// Marge devant une porte coulissante, puis devant une porte battante, à bout de bras (m).
 const DOOR_GAP: f32 = 0.35;
 const HANDLE_GAP: f32 = 0.08;
 /// Où pousse une main opposée à la poignée, en part de la distance entre le milieu de la porte et la poignée.
 const PUSH_INSET: f32 = 0.25;
 /// Main qui tient un objet pendant que l'autre ouvre, dans le repère du personnage (m).
-const ASIDE: Vec3 = Vec3::new(0.3, 0.72, 0.16);
+/// À portée d'un bras tendu quand le bassin monte sur la jambe d'appui.
+const ASIDE: Vec3 = Vec3::new(0.3, 0.8, 0.16);
 
 impl DoorView {
     /// Position de `p` dans le repère de la porte : le long du battant, puis en travers.
@@ -1112,6 +1574,13 @@ impl DoorView {
         let d = p - Vec2::new(self.center.x, self.center.z);
         let (s, c) = self.yaw;
         Vec2::new(d.x * c - d.y * s, d.x * s + d.y * c)
+    }
+
+    /// Position de `p` en travers du battant, et `true` s'il est contre la porte.
+    fn close(&self, p: Vec2, radius: f32) -> (f32, bool) {
+        let across = self.local(p).y;
+        let gap = if self.by_hand { HANDLE_GAP } else { DOOR_GAP };
+        (across, across.abs() < self.half.z + radius + gap)
     }
 
     /// L'agent en `p`, qui avance vers `dir`, va passer par cette porte.
@@ -1240,23 +1709,32 @@ impl Passages {
             .all(|(_, from, elapsed)| from.distance(link.from) < 0.5 && *elapsed > 2.0)
     }
 
-    /// Porte fermée juste devant l'agent ; toute porte sur son passage est demandée.
-    fn door_blocks(&mut self, who: Entity, p: Vec2, y: f32, dir: Vec2, radius: f32) -> bool {
-        if self.doors.is_empty() {
-            return false;
-        }
+    /// Portes fermées ou ouvertes à portée de `p`, dans l'ordre.
+    fn doors_near(&self, p: Vec2) -> std::ops::Range<usize> {
         let first = self.doors.partition_point(|d| d.center.x < p.x - 4.0);
-        let mut blocked = false;
-        for door in self.doors[first..]
-            .iter_mut()
-            .take_while(|d| d.center.x <= p.x + 4.0)
-        {
+        let len = self.doors[first..].partition_point(|d| d.center.x <= p.x + 4.0);
+        first..first + len
+    }
+
+    /// Ce que l'agent trouve devant lui : [`None`] sans porte sur son passage, sinon `true` si
+    /// une porte fermée l'arrête.
+    fn door_ahead(&self, p: Vec2, y: f32, dir: Vec2, radius: f32) -> Option<bool> {
+        self.doors[self.doors_near(p)]
+            .iter()
+            .filter(|door| door.ahead(p, y, dir))
+            .map(|door| door.open < 0.8 && door.close(p, radius).1)
+            .reduce(|a, b| a | b)
+    }
+
+    /// Demande les portes sur le passage d'un agent, et note la main qu'il tend. À appeler dans
+    /// l'ordre des agents : le premier choisit le sens d'ouverture.
+    fn knock(&mut self, who: Entity, p: Vec2, y: f32, dir: Vec2, radius: f32) {
+        let near = self.doors_near(p);
+        for door in &mut self.doors[near] {
             if !door.ahead(p, y, dir) {
                 continue;
             }
-            let across = door.local(p).y;
-            let gap = if door.by_hand { HANDLE_GAP } else { DOOR_GAP };
-            let close = across.abs() < door.half.z + radius + gap;
+            let (across, close) = door.close(p, radius);
             if close || !door.by_hand || door.open > 0.0 {
                 door.wanted = true;
                 if door.side == 0.0 {
@@ -1266,9 +1744,7 @@ impl Passages {
             if across.abs() < DOOR_REACH {
                 self.hands.push((who, door.entity, across.signum()));
             }
-            blocked |= door.open < 0.8 && close;
         }
-        blocked
     }
 
     /// Avance un agent dans son passage. Renvoie sa position, ou `None` s'il continue à
@@ -1446,7 +1922,6 @@ impl Passages {
         world: &mut World,
         elevators: &mut ElevatorQuery,
         doors: &mut DoorQuery,
-        agents: &mut AgentQuery,
         snaps: &[Snap],
         dt: f32,
     ) {
@@ -1490,7 +1965,7 @@ impl Passages {
             })
             .collect();
         for snap in snaps {
-            let Ok((agent, _, _, _)) = agents.get_mut(world, snap.entity) else {
+            let Some(agent) = world.get::<NavAgent>(snap.entity) else {
                 continue;
             };
             let Some(c) = agent.crossing.filter(|c| c.kind == NavLinkKind::Elevator) else {
@@ -1535,8 +2010,6 @@ struct Request {
     from: Vec3,
     to: Vec3,
     allowed: LinkMask,
-    /// Rang de la taille d'agent (`None` : taille par défaut).
-    mesh: Option<usize>,
 }
 
 /// Premier ascenseur emprunté par un chemin.
@@ -1558,22 +2031,100 @@ fn follows_flow(agent: &NavAgent, mesh: &NavMesh, at: Vec3, dest: Vec3) -> bool 
 }
 
 type MissingPathQuery = QueryState<Entity, (With<NavAgent>, Without<NavPath>)>;
-type SnapQuery = QueryState<
-    (
-        Entity,
-        &'static EntityId,
-        &'static Transform3d,
-        Option<&'static SimLod>,
-        Has<MoveLock>,
-    ),
-    With<NavAgent>,
->;
 type AgentQuery = QueryState<(
+    Entity,
+    &'static EntityId,
     &'static mut NavAgent,
     &'static mut Transform3d,
     &'static mut NavPath,
     Option<&'static mut NavWander>,
+    Option<&'static SimLod>,
+    Has<MoveLock>,
 )>;
+
+/// Un agent pendant le tick : ses composants, et ce que chaque passe laisse à la suivante.
+///
+/// Tous les agents sont rangés dans un tableau trié par `EntityId` : chaque passe parallèle
+/// n'écrit que dans sa ligne, donc le résultat ne dépend pas du nombre de fils.
+struct Row<'w> {
+    snap: Snap,
+    agent: Mut<'w, NavAgent>,
+    transform: Mut<'w, Transform3d>,
+    path: Mut<'w, NavPath>,
+    wander: Option<Mut<'w, NavWander>>,
+    /// Navmesh de sa taille ([`None`] : taille que `nav_build` n'a pas construite).
+    mesh: Option<&'w NavMesh>,
+    /// Destination du tick.
+    dest: Option<Vec2>,
+    /// Flow field à suivre.
+    flow: FlowAnswer,
+    plan: Plan,
+    /// Où le mène son déplacement, avant puis après l'écartement.
+    moved: Moved,
+    /// Direction prise devant une porte : à demander dans l'ordre des agents.
+    door: Option<Vec2>,
+    marks: Marks,
+}
+
+/// Réponse du cache de flow fields.
+#[derive(Default)]
+enum FlowAnswer {
+    /// Suit un chemin, pas un flow field.
+    #[default]
+    None,
+    Field(Arc<FlowField>),
+    /// Budget épuisé ce tick.
+    Later,
+    Unreachable,
+}
+
+/// Ce qu'une passe parallèle signale à la partie séquentielle qui la suit.
+#[derive(Clone, Copy, Default)]
+struct Marks {
+    /// Emprunte (ou va emprunter) un passage : à compter.
+    passage: bool,
+    /// Demande un chemin.
+    route: bool,
+    /// Décision qui dépend des autres agents (ascenseur, échelle) : à prendre dans l'ordre.
+    shared: bool,
+    invalidated: bool,
+    /// Destinations injoignables rencontrées pendant ce tick.
+    unreachable: u8,
+    waiting: bool,
+    /// Écarté par un voisin pendant la dernière passe.
+    pushed: bool,
+    moving: bool,
+    arrived: bool,
+    gave_up: bool,
+}
+
+/// Rend le tampon des lignes, vidé, pour un autre emprunt du monde : l'allocation est gardée
+/// d'un tick à l'autre (collecte en place de la bibliothèque standard).
+fn recycle<'b>(mut rows: Vec<Row<'_>>) -> Vec<Row<'b>> {
+    rows.clear();
+    rows.into_iter().map_while(|_| None).collect()
+}
+
+/// Agents traités d'un bloc par un fil : en dessous, un seul fil va plus vite.
+const AGENT_CHUNK: usize = 128;
+
+/// La foule au début du tick, telle que chaque agent la voit : les agents dans l'ordre des
+/// lignes, puis les corps qu'ils contournent sans les diriger.
+#[derive(Default)]
+struct Crowd {
+    /// Corps écrits par l'application ([`CrowdBodies`]).
+    outside: Vec<Snap>,
+    snaps: Vec<Snap>,
+    grid: Neighbors,
+    /// Même grille, à plus grandes cases : voisins vus d'avance.
+    view: Neighbors,
+    /// Sens de marche de la foule, par case.
+    currents: Currents,
+    /// Agents qui évitent ce tick (même ordre que `snaps`).
+    yields: Vec<bool>,
+    /// Positions de tous pendant l'écartement (même ordre que `snaps`).
+    spots: Vec<Vec2>,
+}
 
 /// Tampons et requêtes de [`nav_step_agents`], gardés d'un tick à l'autre (phase 101 : aucune
 /// allocation par tick une fois chaud, hors chemins A* nouvellement calculés).
@@ -1581,16 +2132,10 @@ type AgentQuery = QueryState<(
 struct NavScratch {
     world: Option<bevy_ecs::world::WorldId>,
     missing: Option<MissingPathQuery>,
-    snap_query: Option<SnapQuery>,
     agents: Option<AgentQuery>,
-    snaps: Vec<Snap>,
-    grid: Neighbors,
-    dests: Vec<Option<Vec2>>,
+    rows: Vec<Row<'static>>,
+    crowd: Crowd,
     requests: Vec<Request>,
-    mesh_index: Vec<Option<usize>>,
-    plans: Vec<Plan>,
-    moves: Vec<Step>,
-    results: Vec<Moved>,
     passages: Passages,
     elevators: Option<ElevatorQuery>,
     doors: Option<DoorQuery>,
@@ -1602,7 +2147,6 @@ impl NavScratch {
         if self.world != Some(world.id()) {
             self.world = Some(world.id());
             self.missing = Some(world.query_filtered());
-            self.snap_query = Some(world.query_filtered());
             self.agents = Some(world.query());
             self.elevators = Some(world.query());
             self.doors = Some(world.query_filtered());
@@ -1613,12 +2157,10 @@ impl NavScratch {
 /// Système : déplace les agents d'un tick (chemins, flow fields, séparation, glissement
 /// le long des obstacles, arrivées, détection de blocage).
 ///
-/// Phase 98 : le tick se fait en cinq passes. Les décisions (budget de chemins, tirages,
-/// flow fields) restent séquentielles, dans l'ordre des `EntityId` ; les calculs coûteux
-/// et indépendants (A* des agents servis, déplacements) passent sur tous les cœurs
-/// ([`se_core::par_map`]) puis sont appliqués dans l'ordre. Résultat identique, au bit
-/// près, quel que soit le nombre de fils.
-#[allow(clippy::too_many_lines)]
+/// Phase 112 : chaque passe traite les agents sur tous les cœurs, chacun n'écrivant que dans
+/// sa ligne ([`Row`]). Ce qui dépend des autres (budget de chemins, cache de flow fields,
+/// places d'ascenseur, sens d'une échelle) se décide entre deux passes, dans l'ordre des
+/// `EntityId`. Résultat identique, au bit près, quel que soit le nombre de fils.
 pub fn nav_step_agents(world: &mut World) {
     let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
     if world.get_resource::<NavWorld>().is_none() {
@@ -1642,29 +2184,21 @@ fn step_doors_alone(world: &mut World, dt: f32) {
     }
 }
 
-#[allow(clippy::too_many_lines)]
 fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt: f32) {
     scratch.prepare(world);
     let NavScratch {
         missing,
-        snap_query,
         agents,
-        snaps,
-        grid,
-        dests,
+        rows: kept_rows,
+        crowd,
         requests,
-        mesh_index,
-        plans,
-        moves,
-        results,
         passages,
         elevators,
         doors,
         ..
     } = scratch;
-    let (Some(missing), Some(snap_query), Some(query), Some(elevators), Some(doors)) = (
+    let (Some(missing), Some(query), Some(elevators), Some(doors)) = (
         missing.as_mut(),
-        snap_query.as_mut(),
         agents.as_mut(),
         elevators.as_mut(),
         doors.as_mut(),
@@ -1676,140 +2210,259 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
     for e in missing {
         world.entity_mut(e).insert(NavPath::default());
     }
-    snaps.clear();
-    snaps.extend(
-        snap_query
-            .iter(world)
-            .map(|(entity, id, t, lod, held)| Snap {
-                entity,
-                id: id.0,
-                pos: Vec2::new(t.translation.x, t.translation.z),
-                y: t.translation.y,
-                crossing: false,
-                // Tenu par une animation qui le déplace (phase 125) : il reprendra sa route après.
-                ticks: if held { 0 } else { se_core::sim_ticks(lod) },
-            }),
-    );
-    // Tri sans tampon ; l'entité départage deux `EntityId` en double.
-    snaps.sort_unstable_by_key(|s| (s.id, s.entity.to_bits()));
+    crowd.outside.clear();
+    if let Some(bodies) = world.get_resource::<CrowdBodies>() {
+        crowd.outside.extend(bodies.0.iter().map(|b| Snap {
+            pos: Vec2::new(b.position.x, b.position.z),
+            y: b.position.y,
+            velocity: b.velocity,
+            radius: b.radius,
+            ..Snap::new(Entity::PLACEHOLDER, b.id)
+        }));
+        crowd.outside.sort_by_key(|b| b.id);
+    }
+    let tick = world.get_resource::<se_core::Tick>().map_or(0, |t| t.0);
     passages.read(world, elevators, doors);
-    for snap in snaps.iter_mut() {
-        if let Ok((agent, _, path, _)) = query.get_mut(world, snap.entity) {
-            snap.crossing = agent.crossing.is_some_and(|c| c.phase != CrossPhase::Queue);
-            if agent.crossing.is_some() || !path.links.is_empty() {
-                passages.count(&agent, &path);
+    world.resource_scope::<NavWorld, _>(|world, mut nav| {
+        let nav = &mut *nav;
+        let mut rows = recycle(std::mem::take(kept_rows));
+        rows.extend(query.iter_mut(world).map(
+            |(entity, id, agent, transform, path, wander, lod, held)| Row {
+                snap: Snap {
+                    pos: Vec2::new(transform.translation.x, transform.translation.z),
+                    y: transform.translation.y,
+                    // Tenu par une animation qui le déplace (phase 125) : il reprendra sa
+                    // route après.
+                    ticks: if held { 0 } else { se_core::sim_ticks(lod) },
+                    ..Snap::new(entity, id.0)
+                },
+                agent,
+                transform,
+                path,
+                wander,
+                mesh: None,
+                dest: None,
+                flow: FlowAnswer::None,
+                plan: Plan::Skip,
+                moved: Moved::default(),
+                door: None,
+                marks: Marks::default(),
+            },
+        ));
+        // Tri sans tampon ; l'entité départage deux `EntityId` en double.
+        rows.sort_unstable_by_key(|r| (r.snap.id, r.snap.entity.to_bits()));
+        let stats = move_crowd(nav, &mut rows, crowd, requests, passages, (tick, dt));
+        *kept_rows = recycle(rows);
+        nav.stats = stats;
+        passages.step(world, elevators, doors, &crowd.snaps, dt);
+        nav.dirty_tiles.clear();
+        nav.stats.last_step_ms = started.elapsed().as_secs_f32() * 1000.0;
+    });
+}
+
+/// Passes du tick de foule, sur les lignes déjà triées.
+fn move_crowd<'w>(
+    nav: &'w mut NavWorld,
+    rows: &mut [Row<'w>],
+    crowd: &mut Crowd,
+    requests: &mut Vec<Request>,
+    passages: &mut Passages,
+    (tick, dt): (u64, f32),
+) -> CrowdStats {
+    let NavWorld {
+        mesh: main,
+        sizes,
+        flows,
+        settings,
+        stats: last,
+        dirty_tiles,
+        ..
+    } = nav;
+    let (main, sizes, settings, dirty_tiles) = (&*main, &*sizes, *settings, &*dirty_tiles);
+    let mut stats = CrowdStats {
+        arrivals: last.arrivals,
+        paths_computed: last.paths_computed,
+        paths_invalidated: last.paths_invalidated,
+        gave_up: last.gave_up,
+        agents: rows.len(),
+        ..CrowdStats::default()
+    };
+
+    // Destinations et chemins périmés. Qui est dans un passage passe après : l'ascenseur
+    // compte ses passagers et sa file avant que quelqu'un change d'avis.
+    se_core::par_for_each_mut(rows, AGENT_CHUNK, |_, row| {
+        row.mesh = mesh_in(main, sizes, &row.agent.size);
+        let radius = sizes
+            .iter()
+            .find(|(size, _)| size.name == row.agent.size)
+            .map_or(settings.body_radius, |(size, _)| size.radius * 0.8);
+        row.look(radius, tick);
+        row.marks.passage = row.agent.crossing.is_some() || !row.path.links.is_empty();
+        if !row.marks.passage {
+            row.aim(dirty_tiles);
+        }
+    });
+    for row in rows.iter_mut().filter(|r| r.marks.passage) {
+        passages.count(&row.agent, &row.path);
+        row.aim(dirty_tiles);
+    }
+    let Crowd {
+        outside,
+        snaps,
+        grid,
+        view,
+        currents,
+        yields,
+        spots,
+    } = crowd;
+    snaps.clear();
+    snaps.extend(rows.iter().map(|r| r.snap));
+    snaps.extend_from_slice(outside);
+    let snaps = &*snaps;
+    let widest = snaps
+        .iter()
+        .fold(settings.body_radius, |r, s| r.max(s.radius));
+    let around = Around {
+        main,
+        settings: &settings,
+        radius: main.config().agent_radius,
+        dt,
+    };
+
+    // Les grilles de voisins ne lisent que l'état du début du tick : elles se rangent pendant
+    // que les agents choisissent leur direction.
+    let cell = (around.radius * 2.0 + 0.2).max(1.0).max(widest * 2.0 + 0.4);
+    se_core::par_join(
+        || {
+            se_core::par_join(
+                || grid.rebuild(cell, snaps),
+                || {
+                    if settings.avoidance {
+                        view.rebuild(VIEW_M.max(widest * 2.0 + 1.0), snaps);
+                        let walking = snaps.iter().filter(|s| !s.crossing);
+                        currents.rebuild(walking.map(|s| (s.pos, s.y, s.velocity)));
+                    }
+                },
+            )
+        },
+        || head_off(rows, &around, flows, requests, passages, &mut stats),
+    );
+    let grid = &*grid;
+
+    // À l'arrêt devant quelqu'un de coincé : un pas de côté pour le laisser passer.
+    if settings.avoidance && snaps.iter().any(|s| s.blocked.is_some()) {
+        se_core::par_for_each_mut(rows, AGENT_CHUNK, |i, row| {
+            let still = row.dest.is_none() && row.snap.ticks == 1 && !row.snap.crossing;
+            if still && let Some(dir) = step_aside(grid, snaps, i) {
+                row.plan = Plan::Hold {
+                    step: Step {
+                        dir,
+                        speed: row.agent.speed.min(1.0),
+                        separation: row.agent.separation,
+                        dt,
+                        caught_up: None,
+                    },
+                };
+            }
+        });
+    }
+    yields.clear();
+    if settings.avoidance {
+        yields.extend(rows.iter().map(Row::yields));
+    }
+    yields.resize(snaps.len(), false);
+
+    // Déplacement voulu, d'après l'état du début du tick.
+    let sight = Sight {
+        snaps,
+        grid,
+        view,
+        currents,
+        yields,
+    };
+    se_core::par_for_each_mut(rows, AGENT_CHUNK, |i, row| {
+        row.moved = row.advance(&around, &sight, i);
+    });
+
+    // Écartement : les corps qui se touchent encore se partagent ce qui manque.
+    if yields.contains(&true) {
+        spots.clear();
+        spots.extend(snaps.iter().map(|s| s.pos));
+        for _ in 0..SEPARATE_PASSES {
+            se_core::par_fill(rows, spots, AGENT_CHUNK * 4, |_, row| row.moved.new);
+            let spots = &*spots;
+            se_core::par_for_each_mut(rows, AGENT_CHUNK, |i, row| {
+                row.marks.pushed = false;
+                if !yields[i] || row.moved.alone {
+                    return;
+                }
+                let mesh = row.mesh.unwrap_or(main);
+                let moved = push_apart(mesh, grid, snaps, spots, yields, i, row.moved);
+                row.marks.pushed = moved.new != row.moved.new;
+                row.moved = moved;
+            });
+            if !rows.iter().any(|r| r.marks.pushed) {
+                break;
             }
         }
     }
-    let snaps = &*snaps;
-    world.resource_scope::<NavWorld, _>(|world, mut nav| {
-        let nav = &mut *nav;
-        let radius = nav.mesh.config().agent_radius;
-        let contact = radius * 2.0 + 0.2;
-        grid.rebuild(contact.max(1.0), snaps);
-        let grid = &*grid;
-        let mut repath_budget = nav.settings.repath_budget;
-        let mut flow_budget = nav.settings.flow_budget;
-        let settings = nav.settings;
-        let mut stats = CrowdStats {
-            arrivals: nav.stats.arrivals,
-            paths_computed: nav.stats.paths_computed,
-            paths_invalidated: nav.stats.paths_invalidated,
-            gave_up: nav.stats.gave_up,
-            agents: snaps.len(),
-            ..CrowdStats::default()
+
+    // Application, blocages et arrivées.
+    se_core::par_for_each_mut(rows, AGENT_CHUNK, |_, row| row.settle(&around));
+    for row in rows.iter() {
+        let m = row.marks;
+        stats.unreachable += usize::from(m.unreachable);
+        stats.waiting += usize::from(m.waiting);
+        stats.moving += usize::from(m.moving);
+        stats.arrivals += u64::from(m.arrived);
+        stats.gave_up += u64::from(m.gave_up);
+    }
+    stats
+}
+
+/// Chemins, flow fields et direction de chaque agent.
+fn head_off(
+    rows: &mut [Row<'_>],
+    around: &Around<'_>,
+    flows: &mut FlowCache,
+    requests: &mut Vec<Request>,
+    passages: &mut Passages,
+    stats: &mut CrowdStats,
+) {
+    let (main, settings) = (around.main, around.settings);
+    // Budget A*, attribué dans l'ordre.
+    requests.clear();
+    let mut repath_budget = settings.repath_budget;
+    for (index, row) in rows.iter_mut().enumerate() {
+        stats.paths_invalidated += u64::from(row.marks.invalidated);
+        if !row.marks.route {
+            continue;
+        }
+        let (Some(dest), Some(to)) = (row.dest, row.agent.destination) else {
+            continue;
         };
-
-        // Passe 1 (séquentielle) : destinations, invalidations, attribution du budget A*.
-        // `dests[i]` = destination du tick ; `requests` = agents servis (index, départ, but).
-        dests.clear();
-        dests.resize(snaps.len(), None);
-        requests.clear();
-        mesh_index.clear();
-        if !nav.sizes.is_empty() {
-            mesh_index.extend(snaps.iter().map(|snap| {
-                let (agent, ..) = query.get_mut(world, snap.entity).ok()?;
-                nav.sizes.iter().position(|(s, _)| s.name == agent.size)
-            }));
+        if repath_budget == 0 {
+            row.agent.state = NavState::Waiting;
+            continue;
         }
-        for (i, snap) in snaps.iter().enumerate() {
-            if snap.ticks == 0 {
-                // LOD : pas son tour ce tick (il rattrapera le temps à son prochain passage).
-                continue;
-            }
-            let Ok((mut agent, _, mut path, mut wander)) = query.get_mut(world, snap.entity) else {
-                continue;
-            };
-            let pos = snap.pos;
-            let Some(mesh) = mesh_in(&nav.mesh, &nav.sizes, &agent.size) else {
-                // Taille inconnue du navmesh (nav_build ne l'a pas construite).
-                agent.state = NavState::Unreachable;
-                stats.unreachable += 1;
-                continue;
-            };
-            if agent.destination.is_none()
-                && let Some(w) = wander.as_deref_mut()
-            {
-                agent.destination = pick_destination(mesh, w, pos, snap.y);
-            }
-            if agent.crossing.is_some_and(|c| {
-                c.phase == CrossPhase::Queue
-                    && agent.destination != path.goal
-                    && path.goal.is_some()
-            }) {
-                // Nouvelle destination : on quitte la file.
-                agent.crossing = None;
-            }
-            if agent.crossing.is_some() && agent.destination.is_none() {
-                // On finit toujours le passage commencé.
-                dests[i] = Some(pos);
-                continue;
-            }
-            let Some(dest3) = agent.destination else {
-                if agent.state != NavState::Arrived {
-                    agent.state = NavState::Idle;
-                }
-                continue;
-            };
-            let dest = Vec2::new(dest3.x, dest3.z);
-            dests[i] = Some(dest);
-            // Chemin invalidé par une reconstruction de tuiles ?
-            if !path.tiles.is_empty() && path.tiles.iter().any(|t| nav.dirty_tiles.contains(t)) {
-                path.clear();
-                stats.paths_invalidated += 1;
-            }
-            if agent.crossing.is_some() {
-                continue;
-            }
-            if !follows_flow(&agent, mesh, Vec3::new(pos.x, snap.y, pos.y), dest3) {
-                let stale = path.goal != Some(dest3)
-                    || (path.points.is_empty() && path.failed_version != Some(mesh.version()));
-                if stale {
-                    if repath_budget == 0 {
-                        agent.state = NavState::Waiting;
-                    } else {
-                        repath_budget = repath_budget.saturating_sub(path_cost(pos, dest));
-                        stats.paths_computed += 1;
-                        path.goal = Some(dest3);
-                        requests.push(Request {
-                            index: i,
-                            from: Vec3::new(pos.x, snap.y, pos.y),
-                            to: dest3,
-                            allowed: agent.abilities.mask(),
-                            mesh: mesh_index.get(i).copied().flatten(),
-                        });
-                    }
-                }
-            }
-        }
+        let pos = row.snap.pos;
+        repath_budget = repath_budget.saturating_sub(path_cost(pos, dest));
+        stats.paths_computed += 1;
+        row.path.goal = Some(to);
+        requests.push(Request {
+            index,
+            from: Vec3::new(pos.x, row.snap.y, pos.y),
+            to,
+            allowed: row.agent.abilities.mask(),
+        });
+    }
 
-        // Passe 2 (parallèle) : A* des agents servis. Le navmesh ne change pas pendant le tick.
-        let sizes = &nav.sizes;
-        let main = &nav.mesh;
-        let mesh_at = |size: Option<usize>| size.map_or(main, |s| &sizes[s].1);
-        // Aucun chemin à calculer : liste vide, aucune allocation.
-        let routes = se_core::par_map(requests, 4, |_, r| {
-            let mesh = mesh_at(r.mesh);
+    // A* des agents servis. Le navmesh ne change pas pendant le tick.
+    // Aucun chemin à calculer : liste vide, aucune allocation.
+    let routes = {
+        let rows = &*rows;
+        se_core::par_map(requests, 1, |_, r| {
+            let mesh = rows[r.index].mesh.unwrap_or(main);
             let find = |allowed| {
                 if mesh.has_levels() || !mesh.links().is_empty() {
                     mesh.find_path_3d(r.from, r.to, allowed)
@@ -1826,391 +2479,567 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
                 _ => None,
             };
             (route, other)
-        });
-        for (request, (route, other)) in requests.iter().zip(routes) {
-            let Ok((mut agent, _, mut path, _)) = query.get_mut(world, snaps[request.index].entity)
-            else {
-                continue;
-            };
-            let mesh = mesh_at(request.mesh);
-            match route {
-                Ok(route) => {
-                    let crowding = lift_of(&route)
-                        .and_then(|key| passages.lift(key))
-                        .map_or(0.0, |lift| lift.crowding());
-                    let route = match other {
-                        Some(other) if other.cost < route.cost + crowding => other,
-                        _ => route,
-                    };
-                    if let Some(lift) = lift_of(&route).and_then(|key| passages.lift(key)) {
-                        lift.load += 1;
-                    }
-                    path.follow(route);
-                    agent.state = NavState::Moving;
+        })
+    };
+    for (request, (route, other)) in requests.iter().zip(routes) {
+        let row = &mut rows[request.index];
+        match route {
+            Ok(route) => {
+                let crowding = lift_of(&route)
+                    .and_then(|key| passages.lift(key))
+                    .map_or(0.0, |lift| lift.crowding());
+                let route = match other {
+                    Some(other) if other.cost < route.cost + crowding => other,
+                    _ => route,
+                };
+                if let Some(lift) = lift_of(&route).and_then(|key| passages.lift(key)) {
+                    lift.load += 1;
                 }
-                Err(_) => {
-                    path.clear();
-                    path.failed_version = Some(mesh.version());
-                    agent.state = NavState::Unreachable;
-                }
+                row.path.follow(route);
+                row.agent.state = NavState::Moving;
+            }
+            Err(_) => {
+                row.path.clear();
+                row.path.failed_version = Some(row.mesh.unwrap_or(main).version());
+                row.agent.state = NavState::Unreachable;
             }
         }
+    }
 
-        // Passe 3 (séquentielle) : direction de chaque agent (suivi de chemin, flow fields).
-        plans.clear();
-        moves.clear();
-        for (i, snap) in snaps.iter().enumerate() {
-            let Some(dest) = dests[i] else {
-                plans.push(Plan::Skip);
-                continue;
+    // Flow fields : le cache et son budget sont communs, chaque agent reçoit le sien.
+    let mut flow_budget = settings.flow_budget;
+    for row in rows.iter_mut() {
+        if row.agent.mode != NavMode::Flow || row.agent.crossing.is_some() {
+            continue;
+        }
+        let (Some(dest), Some(mesh)) = (row.dest, row.mesh) else {
+            continue;
+        };
+        let at = Vec3::new(row.snap.pos.x, row.snap.y, row.snap.pos.y);
+        if follows_flow(
+            &row.agent,
+            mesh,
+            at,
+            row.agent.destination.unwrap_or_default(),
+        ) {
+            row.flow = match flows.get(main, dest, &mut flow_budget) {
+                Ok(Some(field)) => FlowAnswer::Field(field),
+                Ok(None) => FlowAnswer::Later,
+                Err(_) => FlowAnswer::Unreachable,
             };
-            let Ok((mut agent, _, mut path, mut wander)) = query.get_mut(world, snap.entity) else {
-                plans.push(Plan::Skip);
-                continue;
-            };
-            let pos = snap.pos;
-            let agent_dt = dt * snap.ticks as f32;
-            let Some(mesh) = mesh_in(&nav.mesh, &nav.sizes, &agent.size) else {
-                plans.push(Plan::Skip);
-                continue;
-            };
-            let levels = mesh.has_levels();
-            if let Some(mut crossing) = agent.crossing {
-                let at = Vec3::new(pos.x, snap.y, pos.y);
-                let (moved, done) = passages.cross(&mut crossing, at, agent.speed, agent_dt);
-                agent.state = match crossing.kind {
-                    NavLinkKind::Ladder => NavState::Climbing,
-                    NavLinkKind::Jump => NavState::Jumping,
-                    NavLinkKind::Elevator if crossing.phase == CrossPhase::Queue => {
-                        NavState::Queuing
-                    }
-                    NavLinkKind::Elevator => NavState::Riding,
-                };
-                agent.crossing = (!done).then_some(crossing);
-                if done {
-                    // Le chemin reprend au point d'après ; le point d'arrivée est atteint.
-                    if let Some(link) = path.links.first().copied()
-                        && link.link.key == crossing.link
-                    {
-                        path.links.remove(0);
-                        path.next = link.at + 2;
-                    } else {
-                        path.clear();
-                    }
-                    agent.state = NavState::Moving;
-                }
-                // En file : on avance vers la porte sans pousser.
-                let gate = Vec2::new(crossing.from.x, crossing.from.z);
-                let gap = pos.distance(gate) - 0.6;
-                moves.push(Step {
-                    index: i,
-                    dir: (gate - pos).normalize_or_zero(),
-                    speed: if gap > 0.0 {
-                        agent.speed.max(0.0).min(gap / agent_dt.max(1e-3))
-                    } else {
-                        0.0
-                    },
-                    separation: agent.separation,
-                    dt: agent_dt,
-                    caught_up: moved.map(|p| (Vec2::new(p.x, p.z), Some(p.y))),
-                });
-                plans.push(Plan::Hold);
-                continue;
+        }
+    }
+
+    // Direction de chaque agent ; ascenseurs et échelles ensuite, dans l'ordre.
+    {
+        let passages = &*passages;
+        se_core::par_for_each_mut(rows, AGENT_CHUNK, |_, row| {
+            if let (Some(dest), Some(mesh)) = (row.dest, row.mesh) {
+                row.plan = row.steer(around, mesh, dest, passages);
             }
-            let flow = follows_flow(
-                &agent,
-                mesh,
-                Vec3::new(pos.x, snap.y, pos.y),
-                agent.destination.unwrap_or_default(),
-            );
-            let mut dir = None;
-            // Rattrapage (LOD) : position calculée d'un bloc, sans séparation.
-            let mut caught_up = None;
-            // But recalé sur le navmesh (une place dont le centre est une fontaine).
-            let mut goal = dest;
-            match if flow { NavMode::Flow } else { NavMode::Path } {
-                NavMode::Path => {
-                    if !path.points.is_empty() {
-                        // Point suivant seulement s'il est en vue : un coin frôlé ne
-                        // fait pas viser le point d'après à travers un obstacle (phase 102).
-                        let gate = path.links.first().map(|l| l.at);
-                        while path.next + 1 < path.points.len()
-                            && gate != Some(path.next)
-                            && path.points[path.next].distance(pos) < 0.3
-                            && if levels {
-                                mesh.walkable_from(pos, snap.y, path.points[path.next + 1])
-                            } else {
-                                mesh.segment_walkable(pos, path.points[path.next + 1])
-                            }
-                        {
-                            path.next += 1;
+        });
+    }
+    for row in rows.iter() {
+        if let Some(dir) = row.door {
+            let Snap { entity, pos, y, .. } = row.snap;
+            passages.knock(entity, pos, y, dir, around.radius);
+        }
+    }
+    for row in rows.iter_mut().filter(|r| r.marks.shared) {
+        row.plan = row.take_passage(passages, around.dt);
+    }
+}
+
+/// La foule du début du tick, prête à être lue par tous les fils.
+struct Sight<'a> {
+    snaps: &'a [Snap],
+    grid: &'a Neighbors,
+    view: &'a Neighbors,
+    currents: &'a Currents,
+    yields: &'a [bool],
+}
+
+/// Ce qui est commun à tous les agents pendant une passe.
+struct Around<'a> {
+    main: &'a NavMesh,
+    settings: &'a CrowdSettings,
+    /// Rayon de l'agent par défaut.
+    radius: f32,
+    dt: f32,
+}
+
+impl Row<'_> {
+    /// Relit ce que l'agent montre aux autres : son allure, sa taille, et s'il est gêné.
+    fn look(&mut self, radius: f32, tick: u64) {
+        let (agent, path, snap) = (&*self.agent, &*self.path, &mut self.snap);
+        let way = path
+            .points
+            .get(path.next)
+            .map(|p| (*p - snap.pos).normalize_or_zero());
+        snap.radius = radius;
+        snap.velocity = path.velocity;
+        snap.crossing = agent.crossing.is_some_and(|c| c.phase != CrossPhase::Queue);
+        snap.blocked = way.filter(|_| agent.stuck_ticks > POLITE_TICKS || path.insists());
+        snap.insists = agent.destination.is_some() && path.insists();
+        // Une décision tous les quatre ticks (0,2 s), chacun son tour. Celui qui est freiné
+        // cherche tout de suite.
+        let slowed = path.velocity.length() < agent.speed * 0.6;
+        snap.lane = (!slowed && !(snap.id + tick).is_multiple_of(LANE_TICKS)).then_some(path.lane);
+        // Emporté par la foule d'en face, il ne se laisse plus porter : aux yeux de tous (et
+        // aux siens) il s'arrête, donc on le contourne et il recule moins vite que les autres.
+        if path.swept
+            && let Some(way) = way
+        {
+            snap.velocity -= way * snap.velocity.dot(way).min(0.0);
+        }
+    }
+
+    /// Évite les autres ce tick : en route, ou en train de faire un pas de côté.
+    fn yields(&self) -> bool {
+        let step = match &self.plan {
+            Plan::Move { step, .. } => step,
+            Plan::Hold { step } if self.dest.is_none() => step,
+            _ => return false,
+        };
+        step.caught_up.is_none() && step.separation > 0.0
+    }
+
+    /// Choisit la destination du tick et dit si un chemin est à calculer.
+    fn aim(&mut self, dirty_tiles: &BTreeSet<u32>) {
+        if self.snap.ticks == 0 {
+            // LOD : pas son tour ce tick (il rattrapera le temps à son prochain passage).
+            return;
+        }
+        let (pos, y) = (self.snap.pos, self.snap.y);
+        let (agent, path) = (&mut self.agent, &mut self.path);
+        let Some(mesh) = self.mesh else {
+            agent.state = NavState::Unreachable;
+            self.marks.unreachable += 1;
+            return;
+        };
+        if agent.destination.is_none()
+            && let Some(w) = self.wander.as_deref_mut()
+        {
+            agent.destination = pick_destination(mesh, w, pos, y);
+        }
+        if agent.crossing.is_some_and(|c| {
+            c.phase == CrossPhase::Queue && agent.destination != path.goal && path.goal.is_some()
+        }) {
+            // Nouvelle destination : on quitte la file.
+            agent.crossing = None;
+        }
+        if agent.crossing.is_some() && agent.destination.is_none() {
+            // On finit toujours le passage commencé.
+            self.dest = Some(pos);
+            return;
+        }
+        let Some(dest) = agent.destination else {
+            if agent.state != NavState::Arrived {
+                agent.state = NavState::Idle;
+            }
+            return;
+        };
+        self.dest = Some(Vec2::new(dest.x, dest.z));
+        // Chemin invalidé par une reconstruction de tuiles ?
+        if !path.tiles.is_empty() && path.tiles.iter().any(|t| dirty_tiles.contains(t)) {
+            path.clear();
+            self.marks.invalidated = true;
+        }
+        if agent.crossing.is_some() {
+            return;
+        }
+        self.marks.route = !follows_flow(agent, mesh, Vec3::new(pos.x, y, pos.y), dest)
+            && (path.goal != Some(dest)
+                || (path.points.is_empty() && path.failed_version != Some(mesh.version())));
+    }
+
+    /// Direction de l'agent (suivi de chemin, flow field) d'après ce qu'il est seul à changer.
+    /// Un passage partagé avec d'autres agents est laissé à [`Row::take_passage`].
+    fn steer(
+        &mut self,
+        around: &Around<'_>,
+        mesh: &NavMesh,
+        dest: Vec2,
+        passages: &Passages,
+    ) -> Plan {
+        let snap = self.snap;
+        let pos = snap.pos;
+        let dt = around.dt;
+        let settings = around.settings;
+        let (agent, path) = (&mut self.agent, &mut self.path);
+        let agent_dt = dt * snap.ticks as f32;
+        let levels = mesh.has_levels();
+        if agent.crossing.is_some() {
+            self.marks.shared = true;
+            return Plan::Skip;
+        }
+        let mut dir = None;
+        // Rattrapage (LOD) : position calculée d'un bloc, sans séparation.
+        let mut caught_up = None;
+        // But recalé sur le navmesh (une place dont le centre est une fontaine).
+        let mut goal = dest;
+        match &self.flow {
+            FlowAnswer::None => {
+                if !path.points.is_empty() {
+                    // Point suivant seulement s'il est en vue : un coin frôlé ne
+                    // fait pas viser le point d'après à travers un obstacle (phase 102).
+                    let gate = path.links.first().map(|l| l.at);
+                    while path.next + 1 < path.points.len()
+                        && gate != Some(path.next)
+                        && path.points[path.next].distance(pos) < 0.3
+                        && if levels {
+                            mesh.walkable_from(pos, snap.y, path.points[path.next + 1])
+                        } else {
+                            mesh.segment_walkable(pos, path.points[path.next + 1])
                         }
-                        // Au pied d'un passage : on l'emprunte, ou on attend son tour.
-                        if let Some(link) = path.links.first().copied()
-                            && link.at == path.next
+                    {
+                        path.next += 1;
+                    }
+                    // Au pied d'un passage : on l'emprunte, ou on attend son tour.
+                    if let Some(link) = path.links.first().copied()
+                        && link.at == path.next
+                    {
+                        let near = path.points[link.at].distance(pos);
+                        let lift = link.link.kind == NavLinkKind::Elevator;
+                        let reach = if lift { 4.0 } else { 0.35 };
+                        let same = (snap.y - link.link.from.y).abs() < 1.0;
+                        if near < reach
+                            && same
+                            && (near < 0.5
+                                || !levels
+                                || mesh.walkable_from(pos, snap.y, path.points[link.at]))
                         {
-                            let near = path.points[link.at].distance(pos);
-                            let lift = link.link.kind == NavLinkKind::Elevator;
-                            let reach = if lift { 4.0 } else { 0.35 };
-                            let same = (snap.y - link.link.from.y).abs() < 1.0;
-                            if near < reach
-                                && same
-                                && (near < 0.5
-                                    || !levels
-                                    || mesh.walkable_from(pos, snap.y, path.points[link.at]))
-                            {
-                                if link.link.kind == NavLinkKind::Ladder {
-                                    if !passages.ladder_free(&link.link) {
-                                        agent.state = NavState::Climbing;
-                                        agent.stuck_ticks = 0;
-                                        plans.push(Plan::Skip);
-                                        continue;
-                                    }
-                                    passages.ladders.push((link.link.key, link.link.from, 0.0));
-                                }
+                            if link.link.kind == NavLinkKind::Ladder {
+                                self.marks.shared = true;
+                            } else {
                                 agent.crossing = Some(NavCrossing::begin(&link.link));
                                 agent.stuck_ticks = 0;
-                                plans.push(Plan::Skip);
-                                continue;
                             }
+                            return Plan::Skip;
                         }
-                        if let Some(last) = path.points.last() {
-                            goal = *last;
-                        }
-                        if let Some(target) = path.points.get(path.next) {
-                            dir = Some((*target - pos).normalize_or_zero());
-                            agent.state = NavState::Moving;
-                            if snap.ticks > 1 {
-                                let distance = agent.speed.max(0.0) * agent_dt;
-                                caught_up = Some(if levels || !path.links.is_empty() {
-                                    let (p, y) = follow_levels(
-                                        mesh,
-                                        &mut path,
-                                        pos,
-                                        snap.y,
-                                        distance,
-                                        agent.arrive_radius,
-                                    );
-                                    (p, Some(y))
-                                } else {
-                                    let p =
-                                        follow_path(&mut path, pos, distance, agent.arrive_radius);
-                                    (p, None)
-                                });
-                            }
+                    }
+                    if let Some(last) = path.points.last() {
+                        goal = *last;
+                    }
+                    if let Some(target) = path.points.get(path.next) {
+                        dir = Some((*target - pos).normalize_or_zero());
+                        agent.state = NavState::Moving;
+                        if snap.ticks > 1 {
+                            let distance = agent.speed.max(0.0) * agent_dt;
+                            caught_up = Some(if levels || !path.links.is_empty() {
+                                let (p, y) = follow_levels(
+                                    mesh,
+                                    path,
+                                    pos,
+                                    snap.y,
+                                    distance,
+                                    agent.arrive_radius,
+                                );
+                                (p, Some(y))
+                            } else {
+                                (follow_path(path, pos, distance, agent.arrive_radius), None)
+                            });
                         }
                     }
                 }
-                NavMode::Flow => match nav.flows.get(&nav.mesh, dest, &mut flow_budget) {
-                    Ok(Some(field)) => match field.direction(pos) {
-                        Some(d) => {
-                            goal = field.goal();
-                            dir = Some(d);
-                            agent.state = NavState::Moving;
-                            if snap.ticks > 1 {
-                                let step = agent.speed.max(0.0) * dt;
-                                let mut p = pos;
-                                for _ in 0..snap.ticks {
-                                    let Some(d) = field.direction(p) else { break };
-                                    let next = p + d * step;
-                                    if p.distance(goal) <= agent.arrive_radius
-                                        || !nav.mesh.is_walkable(next)
-                                    {
-                                        break;
-                                    }
-                                    p = next;
-                                }
-                                caught_up = Some((p, None));
+            }
+            FlowAnswer::Field(field) => match field.direction(pos) {
+                Some(d) => {
+                    goal = field.goal();
+                    dir = Some(d);
+                    agent.state = NavState::Moving;
+                    if snap.ticks > 1 {
+                        let step = agent.speed.max(0.0) * dt;
+                        let mut p = pos;
+                        for _ in 0..snap.ticks {
+                            let Some(d) = field.direction(p) else { break };
+                            let next = p + d * step;
+                            if p.distance(goal) <= agent.arrive_radius
+                                || !around.main.is_walkable(next)
+                            {
+                                break;
                             }
+                            p = next;
                         }
-                        None => agent.state = NavState::Unreachable,
-                    },
-                    Ok(None) => agent.state = NavState::Waiting,
-                    Err(_) => agent.state = NavState::Unreachable,
-                },
-            }
-            if agent.state == NavState::Unreachable {
-                stats.unreachable += 1;
-                if let Some(w) = wander.as_deref_mut() {
-                    // Promeneur : on tente ailleurs au prochain tick.
-                    agent.destination = pick_destination(mesh, w, pos, snap.y);
+                        caught_up = Some((p, None));
+                    }
                 }
-                plans.push(Plan::Skip);
-                continue;
+                None => agent.state = NavState::Unreachable,
+            },
+            FlowAnswer::Later => agent.state = NavState::Waiting,
+            FlowAnswer::Unreachable => agent.state = NavState::Unreachable,
+        }
+        if agent.state == NavState::Unreachable {
+            self.marks.unreachable += 1;
+            if let Some(w) = self.wander.as_deref_mut() {
+                // Promeneur : on tente ailleurs au prochain tick.
+                agent.destination = pick_destination(mesh, w, pos, snap.y);
             }
-            let Some(mut dir) = dir else {
-                stats.waiting += 1;
-                plans.push(Plan::Skip);
-                continue;
-            };
-            // Porte fermée devant : on attend qu'elle s'efface.
-            if snap.ticks == 1 && passages.door_blocks(snap.entity, pos, snap.y, dir, radius) {
+            return Plan::Skip;
+        }
+        let Some(mut dir) = dir else {
+            self.marks.waiting = true;
+            return Plan::Skip;
+        };
+        // Porte fermée devant : on attend qu'elle s'efface.
+        if snap.ticks == 1
+            && let Some(blocked) = passages.door_ahead(pos, snap.y, dir, around.radius)
+        {
+            self.door = Some(dir);
+            if blocked {
                 agent.state = NavState::Opening;
-                plans.push(Plan::Skip);
-                continue;
+                return Plan::Skip;
             }
-            // Bloqué : contourner par le côté (alterne toutes les `stuck_repath_ticks`).
-            if agent.stuck_ticks > settings.stuck_repath_ticks {
-                let side = if (agent.stuck_ticks / settings.stuck_repath_ticks.max(1)
-                    + snap.id as u32)
-                    .is_multiple_of(2)
-                {
-                    1.0
-                } else {
-                    -1.0
-                };
-                dir = (dir + dir.perp() * side).normalize_or_zero();
-            }
-            // Escalier, rampe : même ralentissement que dans le coût des chemins.
-            let mut speed = agent.speed;
-            if levels
-                && caught_up.is_none()
-                && let Some(ahead) = mesh.walk(snap.y, pos + dir * 0.3)
+        }
+        // Bloqué : contourner par le côté (alterne toutes les `stuck_repath_ticks`).
+        if agent.stuck_ticks > settings.stuck_repath_ticks {
+            let side = if (agent.stuck_ticks / settings.stuck_repath_ticks.max(1) + snap.id as u32)
+                .is_multiple_of(2)
             {
-                let slope = (ahead - snap.y).abs() / 0.3;
-                speed /= 1.0 + CLIMB_COST * slope.min(1.0);
-            }
-            moves.push(Step {
-                index: i,
+                1.0
+            } else {
+                -1.0
+            };
+            dir = (dir + dir.perp() * side).normalize_or_zero();
+        }
+        // Escalier, rampe : même ralentissement que dans le coût des chemins.
+        let mut speed = agent.speed;
+        if levels
+            && caught_up.is_none()
+            && let Some(ahead) = mesh.walk(snap.y, pos + dir * 0.3)
+        {
+            let slope = (ahead - snap.y).abs() / 0.3;
+            speed /= 1.0 + CLIMB_COST * slope.min(1.0);
+        }
+        Plan::Move {
+            goal,
+            step: Step {
                 dir,
                 speed,
                 separation: agent.separation,
                 dt: agent_dt,
                 caught_up,
-            });
-            plans.push(Plan::Move { goal });
+            },
         }
+    }
 
-        // Passe 4 (parallèle) : séparation et glissement, d'après les positions du début du tick.
-        let step_mesh: &[(AgentSize, NavMesh)] = &nav.sizes;
-        let main = &nav.mesh;
-        let single = step_mesh.is_empty();
-        let size_of = |index: usize| -> &NavMesh {
-            if single {
-                return main;
+    /// Avance dans un passage, ou prend l'échelle si elle est libre (dans l'ordre des agents).
+    fn take_passage(&mut self, passages: &mut Passages, dt: f32) -> Plan {
+        let snap = self.snap;
+        let pos = snap.pos;
+        let (agent, path) = (&mut self.agent, &mut self.path);
+        let Some(mut crossing) = agent.crossing else {
+            let Some(link) = path.links.first() else {
+                return Plan::Skip;
+            };
+            agent.stuck_ticks = 0;
+            if passages.ladder_free(&link.link) {
+                passages.ladders.push((link.link.key, link.link.from, 0.0));
+                agent.crossing = Some(NavCrossing::begin(&link.link));
+            } else {
+                agent.state = NavState::Climbing;
             }
-            mesh_index[index].map_or(main, |s| &step_mesh[s].1)
+            return Plan::Skip;
         };
-        results.clear();
-        results.resize(moves.len(), Moved::default());
-        se_core::par_fill(moves, results, 256, |_, m| match m.caught_up {
-            Some((new, y)) => Moved {
+        let agent_dt = dt * snap.ticks as f32;
+        let at = Vec3::new(pos.x, snap.y, pos.y);
+        let (moved, done) = passages.cross(&mut crossing, at, agent.speed, agent_dt);
+        agent.state = match crossing.kind {
+            NavLinkKind::Ladder => NavState::Climbing,
+            NavLinkKind::Jump => NavState::Jumping,
+            NavLinkKind::Elevator if crossing.phase == CrossPhase::Queue => NavState::Queuing,
+            NavLinkKind::Elevator => NavState::Riding,
+        };
+        agent.crossing = (!done).then_some(crossing);
+        if done {
+            // Le chemin reprend au point d'après ; le point d'arrivée est atteint.
+            if let Some(link) = path.links.first().copied()
+                && link.link.key == crossing.link
+            {
+                path.links.remove(0);
+                path.next = link.at + 2;
+            } else {
+                path.clear();
+            }
+            agent.state = NavState::Moving;
+        }
+        // En file : on avance vers la porte sans pousser.
+        let gate = Vec2::new(crossing.from.x, crossing.from.z);
+        let gap = pos.distance(gate) - 0.6;
+        Plan::Hold {
+            step: Step {
+                dir: (gate - pos).normalize_or_zero(),
+                speed: if gap > 0.0 {
+                    agent.speed.max(0.0).min(gap / agent_dt.max(1e-3))
+                } else {
+                    0.0
+                },
+                separation: agent.separation,
+                dt: agent_dt,
+                caught_up: moved.map(|p| (Vec2::new(p.x, p.z), Some(p.y))),
+            },
+        }
+    }
+
+    /// Où l'agent veut aller ce tick, d'après la foule du début du tick.
+    fn advance(&self, around: &Around<'_>, sight: &Sight<'_>, index: usize) -> Moved {
+        let snap = self.snap;
+        let still = Moved {
+            new: snap.pos,
+            ..Moved::default()
+        };
+        let (Plan::Hold { step } | Plan::Move { step, .. }) = &self.plan else {
+            return still;
+        };
+        let Some(mesh) = self.mesh else {
+            return still;
+        };
+        if let Some((new, y)) = step.caught_up {
+            return Moved {
                 new,
                 y,
-                moved: new.distance(snaps[m.index].pos),
-            },
-            None => step_agent(
-                size_of(m.index),
-                grid,
-                snaps,
-                m.index,
-                m.dir,
-                m.speed,
-                m.separation,
-                if single {
-                    contact
-                } else {
-                    radius + size_of(m.index).config().agent_radius + 0.2
-                },
-                m.dt,
-            ),
-        });
+                moved: new.distance(snap.pos),
+                ..still
+            };
+        }
+        if sight.yields[index] {
+            let (velocity, lane, swept) = foresee(
+                around.settings,
+                mesh,
+                (sight.view, sight.currents),
+                sight.snaps,
+                sight.yields,
+                (index, step),
+            );
+            return Moved {
+                lane,
+                swept,
+                ..walk_to(mesh, &snap, velocity * step.dt, step.speed * step.dt)
+            };
+        }
+        step_agent(
+            mesh,
+            sight.grid,
+            sight.snaps,
+            index,
+            step.dir,
+            step.speed,
+            step.separation,
+            around.radius + mesh.config().agent_radius + 0.2,
+            step.dt,
+        )
+    }
 
-        // Passe 5 (séquentielle) : application, blocages, arrivées (tirages dans l'ordre).
-        let mut next_result = results.iter().copied();
-        for (i, snap) in snaps.iter().enumerate() {
-            let goal = match plans[i] {
-                Plan::Skip => continue,
-                Plan::Hold => None,
-                Plan::Move { goal } => Some(goal),
-            };
-            let Some(Moved { new, y, moved }) = next_result.next() else {
-                break;
-            };
-            let Ok((mut agent, mut transform, mut path, mut wander)) =
-                query.get_mut(world, snap.entity)
-            else {
-                continue;
-            };
-            let pos = snap.pos;
-            let mesh = size_of(i);
-            let Some(goal) = goal else {
-                transform.translation = Vec3::new(new.x, y.unwrap_or(snap.y), new.y);
-                // Vers l'avant, ou face au passage pour qui grimpe droit.
-                let mut v = new - pos;
-                if let Some(c) = agent.crossing
-                    && v.length_squared() < 1e-6
-                    && c.kind == NavLinkKind::Ladder
-                {
-                    let up = if c.to.y >= c.from.y { 1.0 } else { -1.0 };
-                    v = Vec2::new(c.to.x - c.from.x, c.to.z - c.from.z) * up;
+    /// Applique le déplacement, puis constate l'arrivée ou le blocage.
+    fn settle(&mut self, around: &Around<'_>) {
+        let snap = self.snap;
+        let pos = snap.pos;
+        let settings = around.settings;
+        let (agent, transform, path) = (&mut self.agent, &mut self.transform, &mut self.path);
+        let goal = match self.plan {
+            Plan::Skip => {
+                // À l'arrêt (sauf si le LOD ne fait que sauter son tour).
+                if snap.ticks > 0 && path.velocity != Vec2::ZERO {
+                    path.velocity = Vec2::ZERO;
                 }
-                if v.length_squared() > 1e-6 {
-                    transform.rotation.y = (-v.x).atan2(-v.y).to_degrees();
-                }
-                stats.moving += 1;
-                continue;
-            };
-            let speed = agent.speed.max(0.0);
-            // Sur un escalier, on avance moins vite sans être bloqué.
-            let slow = if mesh.has_levels() { 0.1 } else { 0.25 };
-            if moved < speed * dt * snap.ticks as f32 * slow {
-                agent.stuck_ticks += 1;
-            } else {
-                agent.stuck_ticks = 0;
+                return;
             }
-            if agent.stuck_ticks > 0 && agent.stuck_ticks % settings.stuck_repath_ticks.max(1) == 0
+            Plan::Hold { .. } => None,
+            Plan::Move { goal, .. } => Some(goal),
+        };
+        let Some(mesh) = self.mesh else { return };
+        let Moved {
+            new,
+            y,
+            moved,
+            lane,
+            swept,
+            ..
+        } = self.moved;
+        path.lane = lane;
+        path.swept = swept;
+        path.velocity = (new - pos) / (around.dt * snap.ticks.max(1) as f32);
+        let Some(goal) = goal else {
+            transform.translation = Vec3::new(new.x, y.unwrap_or(snap.y), new.y);
+            // Vers l'avant, ou face au passage pour qui grimpe droit.
+            let mut v = new - pos;
+            if let Some(c) = agent.crossing
+                && v.length_squared() < 1e-6
+                && c.kind == NavLinkKind::Ladder
             {
-                // Recalcul du chemin depuis la position actuelle.
-                path.clear();
-                path.goal = None;
+                let up = if c.to.y >= c.from.y { 1.0 } else { -1.0 };
+                v = Vec2::new(c.to.x - c.from.x, c.to.z - c.from.z) * up;
             }
-            transform.translation = Vec3::new(new.x, y.unwrap_or_else(|| mesh.height(new)), new.y);
-            if moved > 1e-4 {
-                let v = new - pos;
+            if v.length_squared() > 1e-6 {
                 transform.rotation.y = (-v.x).atan2(-v.y).to_degrees();
             }
-            let mut remaining = new.distance(goal);
-            if let Some(y) = y
-                && let Some(end) = path.heights.last()
-                && (end - y).abs() > 1.2
-            {
-                // À la verticale du but, mais pas au bon étage.
-                remaining = f32::INFINITY;
-            }
-            // Arrivée, y compris « dans la foule » : bloqué tout près du but.
-            let crowded = agent.stuck_ticks > settings.stuck_repath_ticks
-                && remaining < agent.arrive_radius * 4.0 + contact;
-            if remaining <= agent.arrive_radius || crowded {
-                agent.arrivals += 1;
-                stats.arrivals += 1;
-                agent.stuck_ticks = 0;
-                agent.destination = None;
-                agent.state = NavState::Arrived;
-                path.clear();
-                path.goal = None;
-                if let Some(w) = wander.as_deref_mut() {
-                    agent.destination = pick_destination(mesh, w, new, transform.translation.y);
-                    if agent.destination.is_some() {
-                        agent.state = NavState::Moving;
-                    }
+            self.marks.moving = true;
+            return;
+        };
+        let speed = agent.speed.max(0.0);
+        // Sur un escalier, on avance moins vite sans être bloqué.
+        let slow = if mesh.has_levels() { 0.1 } else { 0.25 };
+        if moved < speed * around.dt * snap.ticks as f32 * slow {
+            agent.stuck_ticks += 1;
+        } else {
+            agent.stuck_ticks = 0;
+        }
+        path.track(new, snap.ticks);
+        if agent.stuck_ticks > 0
+            && agent
+                .stuck_ticks
+                .is_multiple_of(settings.stuck_repath_ticks.max(1))
+        {
+            // Recalcul du chemin depuis la position actuelle.
+            path.clear();
+            path.goal = None;
+        }
+        transform.translation = Vec3::new(new.x, y.unwrap_or_else(|| mesh.height(new)), new.y);
+        if moved > 1e-4 {
+            let v = new - pos;
+            transform.rotation.y = (-v.x).atan2(-v.y).to_degrees();
+        }
+        let mut remaining = new.distance(goal);
+        // Un chemin effacé pour être recalculé ne dit plus la hauteur : reste la destination.
+        let end = path.heights.last().copied().or_else(|| {
+            let d = agent.destination.filter(|_| mesh.has_levels())?;
+            Some(d.y)
+        });
+        if let Some(y) = y
+            && let Some(end) = end
+            && (end - y).abs() > 1.2
+        {
+            // À la verticale du but, mais pas au bon étage.
+            remaining = f32::INFINITY;
+        }
+        // Arrivée, y compris « dans la foule » : bloqué tout près du but.
+        let crowded = (agent.stuck_ticks > settings.stuck_repath_ticks || path.insists())
+            && remaining < agent.arrive_radius * 4.0 + (around.radius * 2.0 + 0.2);
+        if remaining <= agent.arrive_radius || crowded {
+            agent.arrivals += 1;
+            self.marks.arrived = true;
+            agent.stuck_ticks = 0;
+            agent.destination = None;
+            agent.state = NavState::Arrived;
+            path.best_left = 0.0;
+            path.stale_ticks = 0;
+            path.clear();
+            path.goal = None;
+            if let Some(w) = self.wander.as_deref_mut() {
+                agent.destination = pick_destination(mesh, w, new, transform.translation.y);
+                if agent.destination.is_some() {
+                    agent.state = NavState::Moving;
                 }
-            } else if agent.stuck_ticks >= settings.give_up_ticks {
-                stats.gave_up += 1;
-                agent.stuck_ticks = 0;
-                path.clear();
-                path.goal = None;
-                if let Some(w) = wander.as_deref_mut() {
-                    agent.destination = pick_destination(mesh, w, new, transform.translation.y);
-                }
             }
-            if agent.state == NavState::Moving {
-                stats.moving += 1;
+        } else if agent.stuck_ticks >= settings.give_up_ticks {
+            self.marks.gave_up = true;
+            agent.stuck_ticks = 0;
+            path.clear();
+            path.goal = None;
+            if let Some(w) = self.wander.as_deref_mut() {
+                agent.destination = pick_destination(mesh, w, new, transform.translation.y);
             }
         }
-        passages.step(world, elevators, doors, query, snaps, dt);
-        nav.dirty_tiles.clear();
-        stats.last_step_ms = started.elapsed().as_secs_f32() * 1000.0;
-        nav.stats = stats;
-    });
+        self.marks.moving = agent.state == NavState::Moving;
+    }
 }

@@ -6,13 +6,18 @@
 
 #![allow(clippy::unwrap_used)]
 
+use std::cell::RefCell;
+
 use glam::Vec2;
 use se_voice::{
-    AdpcmCodec, FLAG_RADIO, UpFrame, VoiceConfig, VoiceMixer, VoiceMode, VoiceRouter, bot_pitch,
-    rms, tone_frame,
+    BotVoices, FLAG_RADIO, UpFrame, VoiceConfig, VoiceMixer, VoiceMode, VoiceRouter, rms,
 };
 
 const TICK_HZ: u32 = 20;
+
+thread_local! {
+    static BOTS: RefCell<BotVoices> = RefCell::default();
+}
 
 /// Trames d'un tick de 50 ms (2 ou 3 trames de 20 ms selon le tick) pour chaque orateur.
 fn tick_frames(tick: u64, speakers: &[u32], radio: &[u32]) -> Vec<(u32, UpFrame)> {
@@ -21,12 +26,17 @@ fn tick_frames(tick: u64, speakers: &[u32], radio: &[u32]) -> Vec<(u32, UpFrame)
     let mut out = Vec::new();
     for seq in first..last {
         for id in speakers {
+            // Voix installée : la mise en route du codec n'est pas ce que l'on mesure.
+            let audio = BOTS.with_borrow_mut(|b| {
+                b.frame(*id, 0).unwrap();
+                b.frame(*id, seq + 50).unwrap()
+            });
             out.push((
                 *id,
                 UpFrame {
                     seq: seq as u16,
                     flags: if radio.contains(id) { FLAG_RADIO } else { 0 },
-                    audio: AdpcmCodec::encode_frame(&tone_frame(bot_pitch(*id), 0.3, seq)),
+                    audio,
                 },
             ));
         }
@@ -190,14 +200,14 @@ fn routing_cost_and_bandwidth_with_1000_listeners() {
         s.capped
     );
     println!(
-        "débit voix par auditeur : moyenne {:.1} Ko/s, max {:.1} Ko/s (limite {} voix × 50 trames × 92 o)",
+        "débit voix par auditeur : moyenne {:.1} Ko/s, max {:.1} Ko/s (limite {} voix × 50 trames × 54 o)",
         s.bytes_per_listener_avg / 1000.0,
         s.bytes_per_listener_max / 1000.0,
         router.config().max_streams_per_listener
     );
-    // Débit borné par la limite de voix : 4 × 50 × 92 o = 18,4 Ko/s.
-    assert!(s.bytes_per_listener_max <= 4.0 * 50.0 * 92.0 + 1.0, "{s:?}");
-    assert!(s.bytes_per_listener_max > 10_000.0, "{s:?}");
+    // Débit borné par la limite de voix : 4 × 50 × 54 o = 10,8 Ko/s.
+    assert!(s.bytes_per_listener_max <= 4.0 * 50.0 * 54.0 + 1.0, "{s:?}");
+    assert!(s.bytes_per_listener_max > 5_000.0, "{s:?}");
     if !cfg!(debug_assertions) {
         assert!(avg_ms < 5.0, "routage trop lent : {avg_ms} ms");
     }

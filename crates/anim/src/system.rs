@@ -29,6 +29,7 @@ use crate::action::{self, AnimEvent, AnimEvents, Place, RootMotionRule, Span};
 use crate::active_ragdoll::{self, ActiveRagdoll, RagdollSims};
 use crate::allure::{self, Allure, AllureRoots, MotionDbCache, RootState, StepContext};
 use crate::assets::AnimAssets;
+use crate::clip_store::next_clip_frame;
 use crate::emote::{Emote, EmoteClock};
 use crate::eval::base_pose;
 use crate::foot_ik::{self, FlatGround, FootIk, GroundProvider, GroundQuery, WorldGround};
@@ -63,6 +64,9 @@ pub fn register_anim_components(registry: &mut ComponentRegistry) -> Result<(), 
     registry.register::<FootIk>("FootIk")?;
     registry.register::<Ragdoll>("Ragdoll")?;
     registry.register::<Interaction>("Interaction")?;
+    registry.link_entities("Interaction", |v, map| {
+        se_ecs::link_id_or_zero(v.get_mut("partner"), map);
+    });
     registry.register::<ActiveRagdoll>("ActiveRagdoll")?;
     registry.register::<Allure>("Allure")?;
     registry.register::<crate::cohue::CrowdGait>("CrowdGait")?;
@@ -86,15 +90,25 @@ pub fn install_anim(
         engine.world.insert_resource(AnimAssets::new(assets_root));
     }
     engine.world.insert_resource(AnimSettings { authority });
-    engine
+    let mut hooks = engine
         .world
-        .get_resource_or_insert_with(se_core::SessionHooks::default)
-        .reset("gestes", crate::body::reset_body);
+        .get_resource_or_insert_with(se_core::SessionHooks::default);
+    hooks.reset("gestes", crate::body::reset_body);
+    // Un corps en pleine chute renaît de ses os, à l'enregistrement comme à la relecture.
+    hooks.reset("ragdolls", |world, _| {
+        let sims = world.remove_resource::<RagdollSims>().unwrap_or_default();
+        if let Some(mut physics) = world.get_resource_mut::<Physics3d>() {
+            for sim in sims.0.values() {
+                sim.forget(&mut physics);
+            }
+        }
+    });
     // Les corps des ragdolls actifs vivent dans le monde physique commun (phase 114).
     if authority && !engine.world.contains_resource::<Physics3d>() {
         add_physics3d_systems(engine, Physics3dConfig::default());
     }
-    engine.add_fixed_systems(anim_step);
+    // Après la physique : un corps qui naît trouve le sol déjà en place.
+    engine.add_fixed_systems(anim_step.after(se_physics::physics3d_step));
     engine.add_fixed_systems(crate::cohue::cohue_step);
     // Après le temps des `Animator` et tout ce qui change une pose.
     engine.add_fixed_systems(
@@ -117,6 +131,9 @@ type Animated = Or<(
 
 /// Événements de clip qui posent un pied au sol.
 const STEP_EVENTS: [&str; 3] = ["pas", "step", "footstep"];
+
+/// Poses calculées par morceau de travail : en dessous, un seul cœur va plus vite.
+const POSES_PER_JOB: usize = 8;
 
 /// Entités animées (avec `Model3d`), dans l'ordre des `EntityId`.
 fn animated_entities(world: &mut World) -> Vec<Entity> {
@@ -607,6 +624,7 @@ fn advance_emote(emote: &mut Emote, dt: f32, authority: bool, tick: Option<f64>)
 fn step_world(world: &mut World, dt: f32, authority: bool, tick: Option<f64>) {
     if let Some(assets) = world.get_resource::<AnimAssets>() {
         assets.refresh();
+        next_clip_frame();
     } else {
         return;
     }
@@ -743,62 +761,14 @@ fn step_world(world: &mut World, dt: f32, authority: bool, tick: Option<f64>) {
     let mut feet: Vec<(Entity, FootIk)> = Vec::new();
     let mut rags: Vec<(Entity, Ragdoll)> = Vec::new();
     if let Some(assets) = world.get_resource::<AnimAssets>() {
-        for &e in &entities {
-            let Ok(entity) = world.get_entity(e) else {
-                continue;
-            };
-            let Some(model) = entity.get::<Model3d>() else {
-                continue;
-            };
-            let Ok(skeleton) = assets.skeleton(&model.model) else {
-                continue;
-            };
-            let root = root_of(world, e);
-            let flat = FlatGround(root.w_axis.y);
-            let world_ground = OrFlat {
-                world: WorldGround { world, provider },
-                flat,
-            };
-            let ground: &dyn GroundQuery = if provider.is_some() {
-                &world_ground
-            } else {
-                &flat
-            };
-            if let Some(rag) = entity.get::<Ragdoll>() {
-                let mut next = rag.clone();
-                if next.active {
-                    if next.points.len() != skeleton.nodes.len() {
-                        // Départ depuis la pose animée du moment (sans le ragdoll).
-                        let pose = base_pose(assets, &model.model, &skeleton, &entity, 0.0);
-                        ragdoll::start(&mut next, &pose.globals(&skeleton, root), dt);
-                    }
-                    ragdoll::step(&mut next, &skeleton, ground, dt);
-                } else {
-                    next.points.clear();
-                    next.previous.clear();
-                }
-                if next != *rag {
-                    rags.push((e, next));
-                }
-                if rag.active {
-                    continue;
-                }
-            }
-            if authority
-                && entity
-                    .get::<ActiveRagdoll>()
-                    .is_some_and(ActiveRagdoll::drives_pose)
-            {
-                continue;
-            }
-            if let Some(fik) = entity.get::<FootIk>() {
-                let base = base_pose(assets, &model.model, &skeleton, &entity, 0.0);
-                let mut next = fik.clone();
-                foot_ik::update(&mut next, &skeleton, &base, root, ground, dt);
-                if next != *fik {
-                    feet.push((e, next));
-                }
-            }
+        // Poses calculées sur tous les cœurs, puis appliquées dans l'ordre (phase 126).
+        let shared: &World = world;
+        let done = se_core::par_map(&entities, POSES_PER_JOB, |_, &e| {
+            step_feet(shared, assets, provider, e, authority, dt)
+        });
+        for (&e, (foot, rag)) in entities.iter().zip(done) {
+            feet.extend(foot.map(|f| (e, f)));
+            rags.extend(rag.map(|r| (e, r)));
         }
     }
     for (e, f) in feet {
@@ -820,39 +790,102 @@ fn step_world(world: &mut World, dt: f32, authority: bool, tick: Option<f64>) {
     }
 }
 
+/// IK des pieds et ragdoll simple d'une entité, d'après sa pose de ce tick. Lecture seule :
+/// renvoie les composants à remplacer.
+fn step_feet(
+    world: &World,
+    assets: &AnimAssets,
+    provider: Option<GroundProvider>,
+    e: Entity,
+    authority: bool,
+    dt: f32,
+) -> (Option<FootIk>, Option<Ragdoll>) {
+    let mut done = (None, None);
+    let Ok(entity) = world.get_entity(e) else {
+        return done;
+    };
+    if !entity.contains::<FootIk>() && !entity.contains::<Ragdoll>() {
+        return done;
+    }
+    let Some(model) = entity.get::<Model3d>() else {
+        return done;
+    };
+    let Ok(skeleton) = assets.skeleton(&model.model) else {
+        return done;
+    };
+    let root = root_of(world, e);
+    let flat = FlatGround(root.w_axis.y);
+    let world_ground = OrFlat {
+        world: WorldGround { world, provider },
+        flat,
+    };
+    let ground: &dyn GroundQuery = if provider.is_some() {
+        &world_ground
+    } else {
+        &flat
+    };
+    if let Some(rag) = entity.get::<Ragdoll>() {
+        let mut next = rag.clone();
+        if next.active {
+            if next.points.len() != skeleton.nodes.len() {
+                // Départ depuis la pose animée du moment (sans le ragdoll).
+                let pose = base_pose(assets, &model.model, &skeleton, &entity, 0.0);
+                ragdoll::start(&mut next, &pose.globals(&skeleton, root), dt);
+            }
+            ragdoll::step(&mut next, &skeleton, ground, dt);
+        } else {
+            next.points.clear();
+            next.previous.clear();
+        }
+        let active = rag.active;
+        done.1 = (next != *rag).then_some(next);
+        if active {
+            return done;
+        }
+    }
+    if authority
+        && entity
+            .get::<ActiveRagdoll>()
+            .is_some_and(ActiveRagdoll::drives_pose)
+    {
+        return done;
+    }
+    if let Some(fik) = entity.get::<FootIk>() {
+        let base = base_pose(assets, &model.model, &skeleton, &entity, 0.0);
+        let mut next = fik.clone();
+        foot_ik::update(&mut next, &skeleton, &base, root, ground, dt);
+        done.0 = (next != *fik).then_some(next);
+    }
+    done
+}
+
 /// Ragdolls actifs : lit leurs os dans le monde physique, décide, règle le pas suivant.
 fn step_active_ragdolls(world: &mut World, entities: &[Entity], dt: f32) {
     let mut inputs = Vec::new();
     if let Some(assets) = world.get_resource::<AnimAssets>() {
-        for &e in entities {
-            let Ok(entity) = world.get_entity(e) else {
-                continue;
-            };
-            let (Some(model), Some(rag)) = (entity.get::<Model3d>(), entity.get::<ActiveRagdoll>())
-            else {
-                continue;
-            };
+        let shared: &World = world;
+        inputs = se_core::par_map(entities, POSES_PER_JOB, |_, &e| {
+            let entity = shared.get_entity(e).ok()?;
+            let (model, rag) = (entity.get::<Model3d>()?, entity.get::<ActiveRagdoll>()?);
             // Le ragdoll simple (« Ragdoll ») a la main sur le corps.
             if entity.get::<Ragdoll>().is_some_and(|r| r.active) {
-                continue;
+                return None;
             }
-            let Ok(skeleton) = assets.skeleton(&model.model) else {
-                continue;
-            };
+            let skeleton = assets.skeleton(&model.model).ok()?;
             let pose = base_pose(assets, &model.model, &skeleton, &entity, 0.0);
-            let root = root_of(world, e);
+            let root = root_of(shared, e);
             let targets = pose.globals(&skeleton, root);
-            inputs.push((e, rag.clone(), skeleton, targets, root));
-        }
+            Some((e, rag.clone(), skeleton, targets, root))
+        });
     }
     let mut sims = world.remove_resource::<RagdollSims>().unwrap_or_default();
-    if inputs.is_empty() && sims.0.is_empty() {
+    if inputs.iter().all(Option::is_none) && sims.0.is_empty() {
         return;
     }
     let mut kept = RagdollSims::default();
     world.get_resource_or_insert_with(Physics3d::default);
     world.resource_scope(|world, mut physics: Mut<Physics3d>| {
-        for (e, rag, skeleton, targets, root) in inputs {
+        for (e, rag, skeleton, targets, root) in inputs.into_iter().flatten() {
             let mut next = rag.clone();
             let mut sim = sims.0.remove(&e);
             let outcome = active_ragdoll::step(

@@ -105,6 +105,52 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Inspecteur",
         mcp: tools(&["add_script"]),
     },
+    // Construire vite (phase 145)
+    EditorAction {
+        label: "Grouper",
+        place: "Inspecteur, Hiérarchie (Ctrl+G)",
+        mcp: tools(&["group_entities"]),
+    },
+    EditorAction {
+        label: "Dégrouper",
+        place: "Hiérarchie (Ctrl+Maj+G)",
+        mcp: tools(&["ungroup_entities"]),
+    },
+    EditorAction {
+        label: "Dupliquer",
+        place: "Inspecteur, Hiérarchie",
+        mcp: tools(&["duplicate_entities"]),
+    },
+    EditorAction {
+        label: "Poser dessous",
+        place: "Inspecteur, Hiérarchie (Fin)",
+        mcp: tools(&["drop_entities"]),
+    },
+    EditorAction {
+        label: "(Ctrl ou Maj + clic, cadre, Ctrl+A) sélection multiple",
+        place: "Viewport, Hiérarchie",
+        mcp: tools(&["select_entities", "get_selection"]),
+    },
+    EditorAction {
+        label: "(glisser) déplacer, tourner, redimensionner la sélection",
+        place: "Viewport",
+        mcp: tools(&["move_entities"]),
+    },
+    EditorAction {
+        label: "(glisser un asset) poser dans la scène",
+        place: "Assets, Viewport",
+        mcp: tools(&["place_assets"]),
+    },
+    EditorAction {
+        label: "(recherche) assets",
+        place: "Assets",
+        mcp: tools(&["search_assets"]),
+    },
+    EditorAction {
+        label: "(menu Aimant) grille et pas de rotation",
+        place: "barre d'outils",
+        mcp: tools(&["set_snap"]),
+    },
     // Partie à plusieurs (phase 108)
     EditorAction {
         label: "Jouer à plusieurs",
@@ -307,6 +353,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["build_game"]),
     },
     EditorAction {
+        label: "Build Android",
+        place: "Barre d'outils (phase 147, téléphones)",
+        mcp: tools(&["build_game"]),
+    },
+    EditorAction {
         label: "(libellé calculé) Déployer / Déployer…",
         place: "barre d'outils",
         mcp: tools(&["deploy_server", "deploy_status"]),
@@ -322,6 +373,27 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Déploiement",
         mcp: tools(&["deploy_server"]),
     },
+    // Fenêtre Joueurs et plantages (phase 164)
+    EditorAction {
+        label: "Joueurs et plantages…",
+        place: "Fichier",
+        mcp: tools(&["creator_dashboard", "creator_crashes"]),
+    },
+    EditorAction {
+        label: "Relire les chiffres",
+        place: "Joueurs et plantages",
+        mcp: tools(&["creator_dashboard", "creator_crashes"]),
+    },
+    EditorAction {
+        label: "Démarrer un serveur d'essai",
+        place: "Joueurs et plantages",
+        mcp: tools(&["creator_setup"]),
+    },
+    EditorAction {
+        label: "Marquer corrigé",
+        place: "Joueurs et plantages",
+        mcp: tools(&["creator_crash_fixed"]),
+    },
     // Hiérarchie
     EditorAction {
         label: "+ Entité",
@@ -329,14 +401,34 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["create_entity"]),
     },
     EditorAction {
-        label: "+ Cuve d'eau",
+        label: "Cuve d'eau",
         place: "Hiérarchie",
         mcp: tools(&["liquid_tank"]),
     },
     EditorAction {
-        label: "+ Étendue d'eau",
+        label: "Étendue d'eau",
         place: "Hiérarchie",
         mcp: tools(&["liquid_surface"]),
+    },
+    EditorAction {
+        label: "Objet cassable",
+        place: "Hiérarchie",
+        mcp: tools(&["destruction_object"]),
+    },
+    EditorAction {
+        label: "Objet mou",
+        place: "Hiérarchie",
+        mcp: tools(&["soft_body"]),
+    },
+    EditorAction {
+        label: "Ventilateur, Tornade",
+        place: "Hiérarchie",
+        mcp: tools(&["wind_source"]),
+    },
+    EditorAction {
+        label: "Drapeau",
+        place: "Hiérarchie",
+        mcp: tools(&["wind_cloth"]),
     },
     EditorAction {
         label: "(clic) sélectionner une entité",
@@ -353,6 +445,41 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "(nom d'un liquide réel), litres à verser et Robinet ouvert",
         place: "Inspecteur (Liquide réel)",
         mcp: tools(&["matter_list", "liquid_tank", "liquid_surface"]),
+    },
+    EditorAction {
+        label: "Rendre cassable",
+        place: "Inspecteur (Casse et corps mous)",
+        mcp: tools(&["destruction_object", "destruction_state"]),
+    },
+    EditorAction {
+        label: "Réparer",
+        place: "Inspecteur (Casse et corps mous)",
+        mcp: tools(&["destruction_object", "destruction_state"]),
+    },
+    EditorAction {
+        label: "Résistance et nombre de morceaux",
+        place: "Inspecteur (Casse et corps mous)",
+        mcp: tools(&["destruction_object", "destruction_state"]),
+    },
+    EditorAction {
+        label: "Rendre mou",
+        place: "Inspecteur (Casse et corps mous)",
+        mcp: tools(&["soft_body"]),
+    },
+    EditorAction {
+        label: "Rigidité et Dessous fixé",
+        place: "Inspecteur (Casse et corps mous)",
+        mcp: tools(&["soft_body"]),
+    },
+    EditorAction {
+        label: "Frapper",
+        place: "Inspecteur (Casse et corps mous)",
+        mcp: tools(&["destruction_hit"]),
+    },
+    EditorAction {
+        label: "Force, Vient de…, Sol…, Rafales et En marche",
+        place: "Inspecteur (Vent)",
+        mcp: tools(&["set_wind", "wind_source", "wind_state"]),
     },
     EditorAction {
         label: "Vider",

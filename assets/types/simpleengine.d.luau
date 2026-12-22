@@ -9,6 +9,8 @@ export type Vec2 = {number}
 export type Vec3 = {number}
 -- Premier objet touché par un rayon : entité, distance, point touché et direction de la surface.
 export type RayHit = {entity: EntityId, distance: number, point: Vec2 | Vec3, normal: Vec2 | Vec3}
+-- Partie enregistrée : emplacement, titre, date (secondes Unix) et temps de jeu (s).
+export type SaveInfo = {slot: string, title: string, saved_at: number, played: number}
 -- Moteur d'une articulation. speed seul : tourne sans fin (°/s ou m/s) ; position : va s'y mettre (° ou m ; pour une corde, longueur de câble) ; max_force : couple (N·m) ou force (N) au-delà duquel il cale.
 export type JointMotor = {speed: number?, position: number?, max_force: number?}
 -- Articulation à créer : kind = "hinge" (charnière), "slider" (glissière), "ball" (rotule), "spring" (ressort), "rope" (corde) ou "fixed" (soudure) ; to = l'autre entité, ou rien pour le monde ; at, to_at et axis dans le monde.
@@ -154,6 +156,34 @@ declare liquid: {
     optics: (args: {liquid: string, angles: {number}?, meters: {number}?}) -> any,
 }
 
+-- Casse et corps mous : murs, vitres, caisses, objets déformables
+declare destruction: {
+    -- Crée un objet cassable (wall, pane, floor, crate, vase, block), rend cassable un objet existant ou le répare. Sa résistance est celle de sa matière réelle.
+    object: (args: {id: EntityId?, kind: string?, name: string?, position: {number}?, size: {number}?, yaw: number?, material: string?, finish: string?, pieces: number?, shell: number?, anchors: string?, strength: number?, joint: number?, seed: number?, movable: boolean?, repair: boolean?}) -> EntityId,
+    -- Frappe un objet cassable au prochain tick ; renvoie vrai s'il va céder.
+    hit: (args: {id: EntityId, point: {number}?, direction: {number}?, speed: number?, mass: number?, radius: number?, material: string?, by: EntityId?}) -> boolean,
+    -- Crée un objet mou (box, ball, capsule, cylinder) ou rend mou un objet existant. Il se déforme selon la rigidité réelle de sa matière, ou young (MPa).
+    soft: (args: {id: EntityId?, name: string?, shape: string?, size: {number}?, position: {number}?, material: string?, young: number?, poisson: number?, density: number?, friction: number?, damping: number?, strength: number?, cells: number?, pinned: boolean?}) -> EntityId,
+    -- Résistance des objets cassables, morceaux des objets brisés, forme des objets mous, dernières cassures.
+    state: (args: {id: EntityId?}) -> {breakable: {any}, broken: {any}, soft: {any}, breaks: {any}, problems: {any}, totals: any},
+    -- Limite les débris gardés, les morceaux par objet et le débit par joueur.
+    settings: (args: {max_debris: number?, max_pieces: number?, network_kb: number?}) -> EntityId,
+}
+
+-- Vent réel : force, abris, ventilateurs, drapeaux
+declare wind: {
+    -- Règle le vent : force de 0 à 12 (Beaufort) et point cardinal d'où il vient, ou vitesse en m/s.
+    set: (args: {beaufort: number?, from: string?, speed: number?, x: number?, z: number?, gusts: number?, ground: string?}) -> EntityId,
+    -- Crée ou modifie un vent local : "fan" (ventilateur), "rotor" (hélicoptère) ou "tornado".
+    source: (args: {id: EntityId?, name: string?, kind: string?, position: {number}?, direction: {number}?, radius: number?, speed: number?, height: number?, on: boolean?}) -> EntityId,
+    -- Crée ou modifie un tissu dans le vent : "side" (drapeau), "top" (rideau) ou "corners" (voile).
+    cloth: (args: {id: EntityId?, name: string?, position: {number}?, yaw: number?, size: {number}?, pins: string?, density: number?, colors: {{number}}?}) -> EntityId,
+    -- Vent en un point (m/s) ; exposure vaut 1 à découvert et 0 à l'abri, sound donne la force du souffle, du sifflement et du feuillage (0 à 1).
+    at: (position: {number}) -> {speed: number, wind: {number}, mean_speed: number, mean_wind: {number}, beaufort: number, exposure: number, height: number, position: {number}, sound: {roar: number, whistle: number, whistle_hz: number, leaves: number}},
+    -- Poussée du vent sur un objet, en newtons, avec son poids pour comparer.
+    push: (id: EntityId) -> {newtons: number, weight: number, force: {number}, wind: {number}, velocity: {number}, id: EntityId},
+}
+
 -- Caméra du jeu
 declare camera: {
     -- Caméra du jeu, ou nil s'il n'y en a pas encore.
@@ -244,6 +274,28 @@ declare net: {
     entity: (net_id: number) -> EntityId?,
 }
 
+-- Parties enregistrées
+declare save: {
+    -- Enregistre la partie : toute la scène, l'état des scripts et `data`, au tick suivant. L'emplacement s'écrit en minuscules, chiffres, « - » et « _ ».
+    write: (slot: string, title: string?, data: any?) -> (),
+    -- Reprend une partie au tick suivant ; faux si l'emplacement est vide. Les scripts abonnés reçoivent ensuite le message « save_loaded » avec les données de save.write.
+    load: (slot: string) -> boolean,
+    -- Parties enregistrées, la plus récente d'abord.
+    list: () -> {SaveInfo},
+    -- Efface une partie de ce PC ; faux si l'emplacement est vide. Une copie en ligne se supprime depuis l'écran des parties.
+    delete: (slot: string) -> boolean,
+    -- Données de la dernière partie enregistrée ou reprise, ou nil.
+    data: () -> any,
+}
+
+-- Niveaux suivis par le créateur du jeu
+declare stats: {
+    -- Le joueur entre dans un niveau. Le créateur voit alors où les joueurs s'arrêtent, si le joueur a accepté l'envoi. Sans appel, le niveau est le nom de la scène.
+    level: (name: string) -> (),
+    -- Le joueur a fini le niveau en cours.
+    level_done: () -> (),
+}
+
 -- Actions du joueur (input.toml)
 declare input: {
     -- Touche physique enfoncée ("w", "space"…).
@@ -314,6 +366,8 @@ declare audio: {
     set_mix: (mix: string?, fade: number?) -> (),
     -- Mixage demandé, ou nil.
     mix: () -> string?,
+    -- Écoute du joueur : "headphones" (son en relief tout autour de la tête), "speakers" (gauche et droite) ou "auto" (d'après le périphérique branché).
+    set_listening: (mode: string) -> (),
 }
 
 -- Traductions
@@ -632,6 +686,28 @@ declare life: {
     add_moodlet: (args: {entity: EntityId, moodlet: string}) -> {entity: EntityId, moodlet: string},
     -- Active ou coupe l'autonomie d'un personnage. Arguments : entity = personnage ; enabled = défaut vrai.
     set_autonomy: (args: {entity: EntityId, enabled: boolean?}) -> {entity: EntityId, autonomy: boolean},
+}
+
+-- Foules : files d'attente, groupes, abris au combat, évitement
+declare crowd: {
+    -- Crée une file d'attente (guichet, comptoir, arrêt de bus), ou en pose une sur une entité. La file part derrière la tête et se replie contre un mur. Ensuite : crowd.join. Arguments : entity = ID d'une entité existante ; x = position X de la tête de file ; y = hauteur du sol ; z = position Z ; yaw = où regarde la tête, en degrés (0 : vers −Z ; la file part à l'opposé) ; name = nom (défaut « file ») ; spacing = écart entre deux personnes (défaut 1,1 m) ; serve_s = temps pour servir une personne (défaut 5 s ; 0 : attendre crowd.serve) ; places = places (défaut 30) ; exit = [x, y, z] où aller une fois servi (défaut : reprendre sa route).
+    queue: (args: {entity: EntityId?, x: number?, y: number?, z: number?, yaw: number?, name: string?, spacing: number?, serve_s: number?, places: number?, exit: {any}?}?) -> {queue: EntityId},
+    -- Envoie des PNJ faire la queue : ils prennent place dans l'ordre d'arrivée, avancent, sont servis (on_served) puis reprennent leur route. Arguments : queue = ID de la file ; entities = IDs des PNJ.
+    join: (args: {queue: EntityId, entities: {any}}) -> {queue: EntityId, joined: number},
+    -- Sert tout de suite la personne en tête de la file. Arguments : queue = ID de la file.
+    serve: (args: {queue: EntityId}) -> {served: EntityId?, total: number},
+    -- État d'une file : personnes dans l'ordre, celles qui arrivent, nombre de servis. Arguments : queue = ID de la file.
+    line: (args: {queue: EntityId}) -> {waiting: {EntityId}, coming: {EntityId}, served: number},
+    -- Fait marcher des PNJ ensemble : le premier mène, les autres l'entourent, passent en file dans un passage étroit, et il attend les retardataires. Diriger le chef suffit. Arguments : entities = IDs, le chef d'abord ; abreast = personnes de front (défaut 3) ; gap = écart entre deux membres (défaut 0,9 m).
+    group: (args: {entities: {any}, abreast: number?, gap: number?}) -> {leader: EntityId, members: number},
+    -- Met des PNJ à l'abri d'adversaires, derrière un mur, une caisse ou un talus. Ils se cachent, se montrent par moments (l'instant de tirer) et changent de place si on les contourne. Arguments : entities = IDs des PNJ ; from = IDs des adversaires ; radius = distance maximale de l'abri (défaut 20 m) ; hide_s = temps caché entre deux sorties (défaut 3 s) ; peek_s = durée d'une sortie (défaut 1,5 s ; 0 : ne jamais se montrer).
+    take_cover: (args: {entities: {any}, from: {any}, radius: number?, hide_s: number?, peek_s: number?}) -> {entities: number},
+    -- Cherche le meilleur abri autour d'une entité, face à des adversaires, sans la déplacer. Arguments : entity = ID de celui qui se cache ; from = IDs des adversaires ; radius = distance maximale (défaut 20 m).
+    find_cover: (args: {entity: EntityId, from: {any}, radius: number?}) -> {found: boolean, position: Vec3?, peek: Vec3?, low: boolean?},
+    -- Libère des PNJ : ils quittent leur file, leur groupe et leur abri, et reprennent leur allure. Arguments : entities = IDs des PNJ.
+    leave: (args: {entities: {any}}) -> {left: number},
+    -- Règle la façon dont les foules s'évitent, pour tout le monde. Sans argument : valeurs d'origine. Arguments : avoidance = s'écarter avant de se toucher (défaut vrai) ; horizon = secondes d'avance (défaut 2) ; body_radius = rayon d'un corps (défaut 0,25 m) ; keep_side = côté tenu face à quelqu'un : 1 à droite, -1 à gauche, 0 aucun (défaut 1).
+    style: (args: {avoidance: boolean?, horizon: number?, body_radius: number?, keep_side: number?}?) -> {avoidance: boolean, horizon: number, body_radius: number, keep_side: number},
 }
 
 -- Vies des habitants : logement, travail, souvenirs, rumeurs, alertes

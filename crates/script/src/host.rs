@@ -259,6 +259,12 @@ fn readonly_hint(message: String) -> String {
 }
 
 impl ScriptHost {
+    /// Registre de composants des scripts.
+    #[must_use]
+    pub fn registry(&self) -> &ComponentRegistry {
+        &self.registry
+    }
+
     /// Hôte pour les scripts du dossier `root`, avec le registre de composants du moteur
     /// (il doit contenir `Script`, voir [`crate::register_script_component`]).
     ///
@@ -1139,6 +1145,17 @@ impl ScriptHost {
                     self.queue_global_event("on_arrive", &all, calls);
                     self.queue_entity_event(targets, entity, "on_arrive", vec![done], calls);
                 }
+                Signal::Served { queue, entity } => {
+                    let all = [EventArg::Id(queue), EventArg::Id(entity)];
+                    self.queue_global_event("on_served", &all, calls);
+                    self.queue_entity_event(
+                        targets,
+                        queue,
+                        "on_served",
+                        vec![EventArg::Id(entity)],
+                        calls,
+                    );
+                }
                 Signal::Sense {
                     entity,
                     event,
@@ -1176,6 +1193,24 @@ impl ScriptHost {
                     all.extend(rest.iter().cloned());
                     self.queue_global_event("on_anim_event", &all, calls);
                     self.queue_entity_event(targets, entity, "on_anim_event", rest, calls);
+                }
+                Signal::Break {
+                    entity,
+                    by,
+                    pieces,
+                    position,
+                    energy,
+                } => {
+                    let rest = vec![
+                        EventArg::id_or_nil(by),
+                        EventArg::Json(pieces.into()),
+                        EventArg::Json(serde_json::json!(position)),
+                        EventArg::Json(energy.into()),
+                    ];
+                    let mut all = vec![EventArg::Id(entity)];
+                    all.extend(rest.iter().cloned());
+                    self.queue_global_event("on_break", &all, calls);
+                    self.queue_entity_event(targets, entity, "on_break", rest, calls);
                 }
                 Signal::Hurt { target, damage, by } => {
                     let rest = vec![EventArg::Json(damage.into()), EventArg::id_or_nil(by)];

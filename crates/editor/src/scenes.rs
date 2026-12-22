@@ -176,6 +176,13 @@ impl EditorState {
     pub fn run_built_game(&self) -> Result<String, String> {
         let game = se_mcp::last_build_output(&self.engine.world)
             .ok_or("aucun jeu compilé depuis l'ouverture de l'éditeur : lancer un build d'abord")?;
+        if game.executable.extension().is_some_and(|e| e == "apk") {
+            return Err(format!(
+                "« {} » se joue sur un téléphone Android : y copier ce fichier et l'ouvrir, ou \
+                 « adb install -r » avec le téléphone branché",
+                game.executable.display()
+            ));
+        }
         std::process::Command::new(&game.executable)
             .current_dir(&game.dir)
             .spawn()

@@ -508,3 +508,68 @@ fn a_guard_opens_a_door_falls_downstairs_and_gets_up() {
     assert!(e.contains("5 à 500"), "{e}");
     let _ = std::fs::remove_dir_all(&s.assets);
 }
+
+/// « Le garde me suit des yeux quand il me voit, et se retourne vers un bruit. »
+#[test]
+fn a_guard_looks_at_what_he_sees_and_hears() {
+    let mut s = session();
+    let guard = s.create(person("garde", [0.0, 0.0, 0.0], 0.0));
+    s.ok(
+        "senses_set",
+        json!({"id": guard, "range": 20, "notice_seconds": 0.2}),
+    );
+    let gaze = |s: &mut Session| s.ok("body_state", json!({"id": guard}))["pose"]["gaze"].clone();
+    s.ok("step", json!({"n": 10}));
+    assert_eq!(s.component(guard, "LookAt"), Value::Null, "rien à regarder");
+
+    // Un joueur devant lui, à sa droite : la tête le suit.
+    let mut hero = person("joueur", [2.0, 0.0, -4.0], 0.0);
+    hero["Player"] = json!({});
+    let hero = s.create(hero);
+    s.ok("step", json!({"n": 40}));
+    let look = s.component(guard, "LookAt");
+    assert_eq!(look["target"], json!(hero), "{look}");
+    let right = gaze(&mut s);
+    assert!(right["weight"].as_f64().unwrap() > 0.95, "{right}");
+    let yaw = right["yaw"].as_f64().unwrap();
+    assert!(
+        (yaw.abs() - 26.6).abs() < 3.0,
+        "atan(2/4) attendu : {right}"
+    );
+    let mut moved = s.component(hero, "Transform3d");
+    moved["translation"] = json!([-2.0, 0.0, -4.0]);
+    s.ok(
+        "set_component",
+        json!({"id": hero, "name": "Transform3d", "value": moved}),
+    );
+    s.ok("step", json!({"n": 40}));
+    let left = gaze(&mut s)["yaw"].as_f64().unwrap();
+    assert!((left + yaw).abs() < 3.0, "{yaw} puis {left}");
+
+    // Un regard demandé passe avant ; sans regard ni joueur, la tête revient.
+    s.ok(
+        "anim_look_at",
+        json!({"id": guard, "point": [0.0, 1.5, -5.0]}),
+    );
+    s.ok("step", json!({"n": 40}));
+    assert!(gaze(&mut s)["yaw"].as_f64().unwrap().abs() < 2.0);
+    s.ok("anim_look_at", json!({"id": guard, "stop": true}));
+    s.ok("delete_entity", json!({"id": hero, "confirm": true}));
+    s.ok("step", json!({"n": 500}));
+    assert_eq!(s.component(guard, "LookAt"), Value::Null, "calmé");
+    assert!(gaze(&mut s).is_null() || gaze(&mut s)["weight"].as_f64().unwrap() < 0.05);
+
+    // Un bruit sur le côté.
+    s.ok(
+        "senses_noise",
+        json!({"position": [3.0, 0.0, -3.0], "loudness": 90}),
+    );
+    s.ok("step", json!({"n": 20}));
+    let look = s.component(guard, "LookAt");
+    assert_eq!(look["auto"], json!(true), "{look}");
+    assert!(gaze(&mut s)["weight"].as_f64().unwrap() > 0.8);
+    s.ok("senses_set", json!({"id": guard, "gaze": false}));
+    s.ok("step", json!({"n": 2}));
+    assert_eq!(s.component(guard, "LookAt"), Value::Null, "regard coupé");
+    let _ = std::fs::remove_dir_all(&s.assets);
+}

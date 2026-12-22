@@ -12,7 +12,7 @@ use rapier3d::prelude as rp;
 
 use crate::PhysicsError;
 use crate::layers::{CollisionLayer, CollisionMask};
-use crate::physics3d::{Physics3d, pose_of};
+use crate::physics3d::{Physics3d, from_v, pose_of, v};
 
 /// Forme d'un morceau de décor.
 #[derive(Debug, Clone, PartialEq)]
@@ -42,6 +42,11 @@ pub enum StaticShape3d {
         size: [f32; 2],
         /// Cases percées (entrées de grottes), `(columns − 1) × (rows − 1)`, ou vide.
         holes: Vec<bool>,
+    },
+    /// Enveloppe convexe de points (morceau d'un mur cassé).
+    Convex {
+        /// Points (m).
+        points: Vec<Vec3>,
     },
     /// Triangles quelconques (grottes, relief volumique).
     TriMesh {
@@ -137,6 +142,11 @@ impl StaticCollider3d {
                 }
                 rp::ColliderBuilder::new(rp::SharedShape::new(field))
             }
+            StaticShape3d::Convex { points } => {
+                let points: Vec<rp::Vector> = points.iter().copied().map(v).collect();
+                rp::ColliderBuilder::convex_hull(&points)
+                    .ok_or_else(|| format!("décor fixe : {} points sans volume", points.len()))?
+            }
             StaticShape3d::TriMesh {
                 vertices,
                 triangles,
@@ -156,7 +166,68 @@ impl StaticCollider3d {
     }
 }
 
+/// `user_data` du morceau `part` de `owner` : l'entité dans les 64 bits du bas.
+fn part_data(owner: Entity, part: u64) -> u128 {
+    u128::from(owner.to_bits()) | (u128::from(part) << 64)
+}
+
 impl Physics3d {
+    /// Ajoute un corps qui appartient à `owner` sans être une entité (débris). Retiré avec
+    /// [`Physics3d::remove_part`] : la simulation ne le fait pas toute seule.
+    pub fn insert_part(
+        &mut self,
+        owner: Entity,
+        part: u64,
+        body: rp::RigidBodyBuilder,
+        collider: rp::ColliderBuilder,
+    ) -> rp::RigidBodyHandle {
+        let data = part_data(owner, part);
+        let (handle, _) = self
+            .rapier_mut()
+            .insert(body.user_data(data), collider.user_data(data));
+        self.body_added(handle);
+        self.statics_changed = true;
+        handle
+    }
+
+    /// Retire un corps posé par [`Physics3d::insert_part`].
+    pub fn remove_part(&mut self, handle: rp::RigidBodyHandle) {
+        self.rapier_mut().remove_body(handle);
+        self.statics_changed = true;
+    }
+
+    /// Ajoute un corps mou qui appartient à `owner`. Retiré avec [`Physics3d::remove_soft`].
+    pub fn insert_soft(
+        &mut self,
+        owner: Entity,
+        body: rp::SoftBodyBuilder,
+        surface: rp::ColliderBuilder,
+    ) -> rp::SoftBodyHandle {
+        let data = part_data(owner, 0);
+        let handle = self.rapier_mut().insert_soft_body(
+            body.surface_collider(surface.user_data(data))
+                .user_data(data),
+        );
+        if let Some(root) = self.rapier().soft_bodies.get(handle).map(|b| b.root_body()) {
+            self.body_added(root);
+        }
+        self.statics_changed = true;
+        handle
+    }
+
+    /// Retire un corps posé par [`Physics3d::insert_soft`].
+    pub fn remove_soft(&mut self, handle: rp::SoftBodyHandle) {
+        let _ = self.rapier_mut().remove_soft_body(handle);
+        self.statics_changed = true;
+    }
+
+    /// Entité et numéro de morceau d'un collider (0 pour un objet entier).
+    #[must_use]
+    pub fn part_of_collider(&self, handle: rp::ColliderHandle) -> Option<(Entity, u64)> {
+        let data = self.rapier().colliders.get(handle)?.user_data;
+        Some((Entity::from_bits(data as u64), (data >> 64) as u64))
+    }
+
     /// Pose (ou remplace) le morceau `key` du décor de `owner`. Visible par les requêtes au
     /// prochain pas, ou après [`Physics3d::refresh_queries`].
     ///
@@ -178,10 +249,11 @@ impl Physics3d {
             .friction(collider.friction)
             .restitution(collider.restitution)
             .collision_groups(CollisionMask::ALL.groups(collider.layer))
-            .user_data(u128::from(owner.to_bits()));
+            .user_data(part_data(owner, key));
         self.remove_static(owner, key);
         let handle = self.rapier_mut().insert_collider(built, None);
         self.statics_changed = true;
+        self.scenery_revision += 1;
         self.statics.entry(owner).or_default().insert(key, handle);
         Ok(())
     }
@@ -199,6 +271,7 @@ impl Physics3d {
         }
         self.rapier_mut().remove_collider(handle);
         self.statics_changed = true;
+        self.scenery_revision += 1;
         true
     }
 
@@ -211,6 +284,7 @@ impl Physics3d {
             self.rapier_mut().remove_collider(*handle);
         }
         self.statics_changed = true;
+        self.scenery_revision += 1;
         parts.len()
     }
 
@@ -226,6 +300,29 @@ impl Physics3d {
     #[must_use]
     pub fn static_count(&self) -> usize {
         self.statics.values().map(|p| p.len()).sum()
+    }
+
+    /// Boîtes du décor fixe : propriétaire, centre, demi-tailles et orientation (murs du son,
+    /// phase 129).
+    pub fn static_boxes(&self) -> impl Iterator<Item = (Entity, Vec3, Vec3, Quat)> + '_ {
+        self.statics.iter().flat_map(move |(owner, parts)| {
+            parts.values().filter_map(move |handle| {
+                let collider = self.rapier().colliders.get(*handle)?;
+                let half = collider.shape().as_cuboid()?.half_extents;
+                let pose = collider.position();
+                Some((
+                    *owner,
+                    from_v(pose.translation),
+                    from_v(half),
+                    Quat::from_xyzw(
+                        pose.rotation.x,
+                        pose.rotation.y,
+                        pose.rotation.z,
+                        pose.rotation.w,
+                    ),
+                ))
+            })
+        })
     }
 
     /// Monde neuf avec le même décor fixe : une partie rejouée repart de l'ECS, et le décor

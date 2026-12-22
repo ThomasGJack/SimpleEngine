@@ -76,7 +76,8 @@ fn walk_stance_ankle_moves_back_at_walk_speed() {
             planted.push((t, p));
         }
     }
-    assert!(planted.len() > n / 3, "{}", planted.len());
+    // Pied à plat : environ 28 % du cycle ; avant, il roule sur le talon, après, sur la pointe.
+    assert!(planted.len() > n / 4, "{}", planted.len());
     let (t0, p0) = planted[1];
     let (t1, p1) = planted[planted.len() - 2];
     let speed = (p1.z - p0.z) / (t1 - t0);

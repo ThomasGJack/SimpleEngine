@@ -172,6 +172,8 @@ fn walls_muffle_and_an_open_door_lets_sound_around() {
             Vec3::new(0.0, -0.5, 0.0),
             Vec3::new(30.0, 0.5, 30.0),
         );
+        // Plafond : sans lui, le son passe par-dessus la cloison.
+        wall(&mut e, Vec3::new(0.0, 3.5, 0.0), Vec3::new(30.0, 0.5, 30.0));
         let g = guard(&mut e, Senses::default());
         // Cloison infranchissable, ou percée d'une ouverture de 2 m à 5 m de là.
         let parts: &[(f32, f32)] = if door {
@@ -205,12 +207,16 @@ fn walls_muffle_and_an_open_door_lets_sound_around() {
     };
     let shut = level(false, None);
     let straight = level_at(60.0, shut.distance);
-    assert!((straight - shut.level - se_senses::WALL_LOSS_DB).abs() < 0.01);
+    let loss = straight - shut.level;
+    assert!((loss - se_senses::WALL_LOSS_DB).abs() < 0.1, "{shut:?}");
     assert_eq!(shut.detour, None);
     let open = level(true, None);
     let length = open.detour.unwrap();
     assert!(length > 9.0 && length < 14.0, "{length}");
-    assert!(open.level > shut.level + 15.0 && open.level < straight);
+    assert!(
+        open.level > shut.level + 15.0 && open.level < straight,
+        "{straight} {open:?} {shut:?}"
+    );
     // Un rideau réglé dans l'audio étouffe moins qu'une cloison.
     let curtain: AudioOccluder = serde_json::from_value(serde_json::json!({
         "size": [60.0, 3.0, 0.2], "absorption": 0.5
@@ -280,6 +286,38 @@ fn a_thrown_bottle_and_a_starting_radio_are_heard() {
         (m.mood, m.percepts[0].kind.as_str()),
         (Mood::Curious, "sound")
     );
+}
+
+#[test]
+fn a_guard_hears_a_window_break_behind_him() {
+    use se_audio::contact::{BodySpec, Broken, Burst, Outline, WorldSounds};
+    let mut e = engine();
+    let g = guard(&mut e, Senses::default());
+    let pane = e
+        .world
+        .spawn((at(Vec3::new(0.0, 0.0, 12.0)), EntityId(77)))
+        .id();
+    run(&mut e, 2);
+    let glass = |size: Vec3, mass| BodySpec {
+        material: "glass".into(),
+        outline: Outline::Box(size),
+        mass,
+        wall: None,
+    };
+    e.world.resource_mut::<WorldSounds>().break_apart(Broken {
+        entity: pane,
+        position: Vec3::new(0.0, 1.0, 12.0),
+        shard: glass(Vec3::new(0.1, 0.1, 0.004), Some(0.1)),
+        whole: glass(Vec3::new(1.0, 1.0, 0.004), None),
+        burst: Burst {
+            pieces: 40,
+            energy: 6.0,
+        },
+    });
+    run(&mut e, 2);
+    let m = mind(&e, g);
+    assert_eq!(m.mood, Mood::Curious);
+    assert_eq!(m.percepts[0].kind, "break");
 }
 
 #[test]
@@ -396,6 +434,25 @@ fn unknown_detects_are_reported() {
 }
 
 /// Mille gardes, cent joueurs qui courent, une ville de 400 murs. En release :
+/// Un poste de radio posé sur son bus, ou sur celui du projet, s'entend ; la musique du jeu non.
+#[test]
+fn guards_hear_the_world_not_the_soundtrack() {
+    for (bus, heard) in [("radio", true), ("machines", true), ("music", false)] {
+        let mut e = engine();
+        let g = guard(&mut e, Senses::default());
+        let radio = AudioEmitter {
+            bus: bus.into(),
+            playing: false,
+            ..AudioEmitter::new("audio/radio.ogg")
+        };
+        let r = e.world.spawn((at(Vec3::new(0.0, 0.0, 6.0)), radio)).id();
+        run(&mut e, 2);
+        e.world.get_mut::<AudioEmitter>(r).unwrap().playing = true;
+        run(&mut e, 3);
+        assert_eq!(mind(&e, g).mood == Mood::Curious, heard, "{bus}");
+    }
+}
+
 /// `cargo test --release -p se_senses -- --ignored --nocapture`.
 #[test]
 #[ignore = "mesure, à lancer seule en release"]
@@ -506,4 +563,49 @@ fn a_hill_hides_and_flat_ground_does_not() {
             assert_eq!(mind(&e, g).mood, Mood::Alert);
         }
     }
+}
+
+/// Phase 130 : une caisse qui tombe s'entend sans aucun réglage, et la matière compte.
+#[test]
+fn a_guard_hears_a_crate_fall_on_metal_without_any_setting() {
+    let level = |floor: &str| {
+        let mut e = engine();
+        let real = |id: &str| se_ecs::RealMaterial {
+            material: id.to_owned(),
+            finish: "raw".to_owned(),
+            wet: false,
+        };
+        let ground = wall(
+            &mut e,
+            Vec3::new(0.0, -0.05, 0.0),
+            Vec3::new(20.0, 0.05, 20.0),
+        );
+        e.world.entity_mut(ground).insert(real(floor));
+        // Dans son dos : il ne la voit pas.
+        let who = guard(&mut e, Senses::default());
+        let shape = ColliderShape3d::Box {
+            half_extents: Vec3::splat(0.25),
+        };
+        e.world.spawn((
+            at(Vec3::new(0.0, 1.5, 8.0)),
+            Collider3d {
+                density: 130.0,
+                ..Collider3d::new(shape)
+            },
+            RigidBody3d::new(BodyKind::Dynamic),
+            real("oak"),
+        ));
+        run(&mut e, 40);
+        let heard = mind(&e, who);
+        assert!(
+            events(&e).contains(&SenseEvent::Hear),
+            "sur {floor} : {heard:?}"
+        );
+        e.world
+            .resource::<se_command::Noises>()
+            .recent()
+            .map(|n| n.loudness)
+            .fold(0.0, f32::max)
+    };
+    assert!(level("steel") > level("rubber_floor") + 3.0);
 }

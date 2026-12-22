@@ -6,6 +6,7 @@ use bevy_ecs::query::{Or, With};
 use bevy_ecs::world::World;
 use glam::Vec3;
 use se_audio::AudioEmitter;
+use se_audio::contact::{WorldSoundKind, WorldSounds, step_on};
 use se_command::{EntityId, Noise, Noises, SOUND_DB};
 use se_ecs::{Transform, Transform3d, parent_of};
 use se_physics::{BodyKind, RigidBody, RigidBody3d};
@@ -29,6 +30,10 @@ const IMPACT_SPEED: f32 = 3.0;
 const ANIMATED_MEMORY: f32 = 1.5;
 /// Changement de vitesse sous lequel un choc ne s'entend pas (m/s).
 const MIN_IMPACT: f32 = 1.0;
+
+/// Bus qui n'existent que pour le joueur : un PNJ n'entend ni la musique ni les menus. La voix
+/// des joueurs passe par le réseau, l'ambiance fait partie du décor.
+const UNHEARD_BUSES: [&str; 4] = ["music", "ui", "voice", "ambience"];
 
 /// Suivi d'une entité bruyante (cache non enregistré, remis à zéro par les parties rejouables).
 #[derive(Component, Debug, Clone, Copy, Default)]
@@ -86,6 +91,8 @@ pub(crate) fn make_noises(world: &mut World, dt: f32) {
         .filter_map(|n| Some((n.source?, n.position)))
         .collect();
     let mut noises = Vec::new();
+    // Pas de ce tick, pour leur donner le son du sol : entité, position, vitesse.
+    let mut footsteps = Vec::new();
     let mut tracks = Vec::new();
     for (entity, id, flat, deep, maker, player, body2, body3, emitter, track) in query.iter(world) {
         let Some((position, is_flat)) = place(flat, deep) else {
@@ -124,6 +131,7 @@ pub(crate) fn make_noises(world: &mut World, dt: f32) {
             for (_, foot) in feet.iter().filter(|f| f.0 == *id) {
                 now.animated = ANIMATED_MEMORY;
                 let speed = speed.clamp(MIN_SPEED, MAX_SPEED);
+                footsteps.push((entity, *foot, speed));
                 noises.push(Noise {
                     position: *foot,
                     loudness: step_level(settings.steps, speed).max(0.1),
@@ -139,6 +147,9 @@ pub(crate) fn make_noises(world: &mut World, dt: f32) {
                 if now.travelled >= stride {
                     now.travelled = (now.travelled - stride).min(stride);
                     push(&mut noises, "step", step_level(settings.steps, speed));
+                    if !is_flat {
+                        footsteps.push((entity, position, speed));
+                    }
                 }
             } else {
                 now.travelled = 0.0;
@@ -157,7 +168,7 @@ pub(crate) fn make_noises(world: &mut World, dt: f32) {
         if let Some(e) = emitter {
             // Une source en boucle déjà en marche au départ fait partie du décor.
             let was = now.playing.unwrap_or(e.looping);
-            if e.playing && !was && e.bus == "effects" && e.volume > 0.0 {
+            if e.playing && !was && !UNHEARD_BUSES.contains(&e.bus.as_str()) && e.volume > 0.0 {
                 push(&mut noises, "sound", SOUND_DB + 20.0 * e.volume.log10());
             }
             now.playing = Some(e.playing);
@@ -166,12 +177,53 @@ pub(crate) fn make_noises(world: &mut World, dt: f32) {
         now.velocity = velocity;
         tracks.push((entity, now));
     }
+    noises.extend(knocks(world));
     noises.sort_by_key(|n| n.source);
     world.insert_batch(tracks);
+    footsteps.sort_by_key(|f| f.0);
+    let tick = world.get_resource::<se_core::Tick>().map_or(0, |t| t.0);
+    for (entity, position, speed) in footsteps {
+        #[allow(clippy::cast_possible_truncation)]
+        let seed = (tick as u32).wrapping_mul(7) ^ entity.index().index();
+        step_on(world, entity, position, speed, seed);
+    }
     let mut journal = world.get_resource_or_insert_with(Noises::default);
     for noise in noises {
         journal.push(noise);
     }
+}
+
+/// Objets qui se sont cognés ou ont cassé à ce tick, au niveau calculé d'après leur matière. Un objet dont
+/// [`NoiseMaker::impact`] est réglé garde ce réglage.
+fn knocks(world: &mut World) -> Vec<Noise> {
+    let heard: Vec<Noise> = world
+        .get_resource::<WorldSounds>()
+        .map(WorldSounds::this_tick)
+        .unwrap_or_default()
+        .iter()
+        .filter(|s| s.kind != WorldSoundKind::Step)
+        .map(|s| Noise {
+            position: s.position,
+            loudness: s.level,
+            kind: if s.kind == WorldSoundKind::Break {
+                "break"
+            } else {
+                "impact"
+            }
+            .to_owned(),
+            source: s.source,
+            flat: false,
+        })
+        .collect();
+    heard
+        .into_iter()
+        .filter(|n| {
+            n.source
+                .and_then(|id| se_ecs::find_entity(world, id))
+                .and_then(|e| world.get::<NoiseMaker>(e))
+                .is_none_or(|m| m.impact <= 0.0)
+        })
+        .collect()
 }
 
 #[cfg(test)]

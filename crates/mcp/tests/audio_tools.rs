@@ -262,3 +262,153 @@ fn ai_mixes_the_game_and_proves_it() {
     );
     std::fs::remove_dir_all(&h.assets).unwrap();
 }
+
+/// Phase 129, critère refait par l'IA : la mesure est conforme, et une radio placée à droite,
+/// puis derrière une porte qu'on ferme, s'entend bien là où elle est.
+#[test]
+fn ai_places_sounds_around_the_player_and_proves_it() {
+    let mut h = Harness::new("relief-sonore");
+    let check = json_of(&h.ok("audio_space_check", json!({ "size": [6, 3, 5] })));
+    assert_eq!(check["ok"], true, "{check}");
+
+    let wall = |h: &mut Harness, name: &str, at: [f64; 3], size: [f64; 3], material: &str| {
+        let made = h.ok(
+            "create_entity",
+            json!({ "name": name, "components": {
+                "Transform3d": { "translation": at },
+                "AudioOccluder": { "size": size, "material": material }
+            }}),
+        );
+        json_of(&made)["id"].as_u64().unwrap()
+    };
+    h.ok(
+        "create_entity",
+        json!({ "name": "radio", "components": {
+            "Transform3d": { "translation": [4, 1.5, 0] },
+            "AudioEmitter": { "sound": "audio/radio.ogg", "looping": true, "max_distance": 30 }
+        }}),
+    );
+    let record = |h: &mut Harness, x: f64| {
+        let r = json_of(&h.ok(
+            "audio_record",
+            json!({ "secs": 1, "listener": [x, 1.5, 0], "look_at": [x, 1.5, -5] }),
+        ));
+        assert_eq!(r["sources"], 1, "{r}");
+        let db = |ear: &str| r[ear][1].as_f64().unwrap();
+        (db("left_db"), db("right_db"))
+    };
+    let (left, right) = record(&mut h, 0.0);
+    assert!(right > left + 3.0, "à droite : {left} / {right}");
+    let (left, right) = record(&mut h, 8.0);
+    assert!(left > right + 3.0, "à gauche : {left} / {right}");
+    let bytes = std::fs::read(h.assets.join("captures/ecoute.wav")).unwrap();
+    assert!(bytes.starts_with(b"RIFF") && bytes.len() > 180_000);
+
+    // Deux pièces fermées, une porte entre elles.
+    for z in [-3.0, 3.0] {
+        wall(&mut h, "mur", [2.0, 1.5, z], [12.0, 3.0, 0.2], "brick");
+    }
+    for x in [-4.0, 8.0] {
+        wall(&mut h, "pignon", [x, 1.5, 0.0], [0.2, 3.0, 6.2], "brick");
+    }
+    for y in [-0.1, 3.1] {
+        wall(&mut h, "dalle", [2.0, y, 0.0], [12.4, 0.2, 6.4], "concrete");
+    }
+    wall(
+        &mut h,
+        "cloison",
+        [2.0, 1.5, -1.8],
+        [0.2, 3.0, 2.4],
+        "brick",
+    );
+    wall(&mut h, "cloison", [2.0, 1.5, 1.8], [0.2, 3.0, 2.4], "brick");
+    let hear = |h: &mut Harness| json_of(&h.ok("audio_probe", json!({ "listener": [0, 1.5, 2] })));
+    let open = hear(&mut h);
+    assert!(
+        open["listener"]["room"]["t60"][3].as_f64().unwrap() > 0.5,
+        "{open}"
+    );
+    wall(&mut h, "porte", [2.0, 1.5, 0.0], [0.05, 3.0, 1.2], "door");
+    let shut = hear(&mut h);
+    let of = |v: &Value, what: &str| v["emitters"][0]["hearing"][what].as_f64().unwrap();
+    assert!(of(&shut, "gain") < of(&open, "gain") * 0.4, "{open} {shut}");
+    assert!(of(&shut, "cutoff_hz") < 2000.0, "{shut}");
+
+    // L'essai à l'aveugle est prêt à écouter, et l'écoute se choisit.
+    let kit = json_of(&h.ok("audio_blind_test", json!({ "count": 6 })));
+    assert_eq!(kit["sounds"].as_array().unwrap().len(), 6);
+    assert!(h.assets.join("captures/ecoute/06.wav").exists());
+    h.ok("set_audio_listening", json!({ "mode": "headphones" }));
+    let choice = h.engine.world.resource::<se_audio::ListeningChoice>();
+    assert_eq!(choice.0, se_audio::Listening::Headphones);
+    let err = h
+        .call("set_audio_listening", json!({ "mode": "casque" }))
+        .unwrap_err();
+    assert!(err.contains("headphones"), "{err}");
+    std::fs::remove_dir_all(&h.assets).unwrap();
+}
+
+/// Phase 130, critère refait par l'IA : la caisse en bois sur du métal sonne juste sans script,
+/// deux matières s'essaient, les volumes se règlent et s'annulent.
+#[test]
+fn ai_checks_and_tunes_the_sounds_of_the_world() {
+    let mut h = Harness::new("sons-du-monde");
+    let check = json_of(&h.ok("world_sound_check", json!({})));
+    assert_eq!(check["ok"], true, "{check}");
+    assert_eq!(check["drop"]["quiet_at_rest"], true);
+
+    let level = |v: &Value| v["knocks"][0]["level"].as_f64().unwrap();
+    let mut fall = |height: f64| {
+        json_of(&h.ok(
+            "world_sound_check",
+            json!({ "object": "glass", "floor": "granite", "side": 0.3, "height": height }),
+        ))
+    };
+    let (low, high) = (fall(0.2), fall(2.0));
+    assert!(level(&high) > level(&low) + 5.0, "{low} {high}");
+    let err = h
+        .call("world_sound_check", json!({ "object": "kryptonite" }))
+        .unwrap_err();
+    assert!(err.contains("kryptonite"), "{err}");
+
+    h.ok("set_world_sounds", json!({ "steps": 0.5 }));
+    let console = json_of(&h.ok("audio_console", json!({})));
+    assert_eq!(console["world"]["steps"], 0.5, "{console}");
+    assert_eq!(console["world"]["impacts"], 1.0);
+    h.ok("undo", json!({}));
+    let console = json_of(&h.ok("audio_console", json!({})));
+    assert_eq!(console["world"]["steps"], 1.0);
+    std::fs::remove_dir_all(&h.assets).unwrap();
+}
+
+/// Bruit de la casse, refait par l'IA : une vitre créée, frappée puis écoutée, sans script.
+#[test]
+fn ai_breaks_a_window_and_hears_it() {
+    let mut h = Harness::new("casse");
+    se_physics::register_physics3d_components(&mut h.engine.registry).unwrap();
+    se_destruction::register_destruction_components(&mut h.engine.registry).unwrap();
+    se_liquid::install_liquids(&mut h.engine);
+    se_destruction::install_physics_with_destruction(
+        &mut h.engine,
+        se_physics::Physics3dConfig::default(),
+    );
+    se_audio::contact::install_world_sounds(&mut h.engine).unwrap();
+    let made = json_of(&h.ok("destruction_object", json!({ "kind": "pane" })));
+    let id = made["id"].as_u64().unwrap();
+    h.engine.run_ticks(2);
+    h.ok(
+        "destruction_hit",
+        json!({ "id": id, "speed": 12, "mass": 5 }),
+    );
+    h.engine.run_ticks(3);
+    let sounds = json_of(&h.ok("world_sounds", json!({ "limit": 64 })));
+    let list = sounds["latest_first"].as_array().unwrap();
+    let broken = list.iter().find(|s| s["kind"] == "break").unwrap();
+    assert_eq!(broken["bodies"][0]["material"], "glass", "{broken}");
+    assert!(broken["burst"]["pieces"].as_u64().unwrap() > 1, "{broken}");
+    assert!(broken["level"].as_f64().unwrap() > 80.0, "{broken}");
+    h.ok("set_world_sounds", json!({ "breaks": 0.5 }));
+    let console = json_of(&h.ok("audio_console", json!({})));
+    assert_eq!(console["world"]["breaks"], 0.5, "{console}");
+    std::fs::remove_dir_all(&h.assets).unwrap();
+}

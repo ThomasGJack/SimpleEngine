@@ -104,17 +104,27 @@ fn ssr(uv: vec2<f32>, depth: f32, n_world: vec3<f32>, roughness: f32) -> vec4<f3
 }
 
 // Ombres de contact : petit rayon en espace écran vers la lumière (détails que la carte
-// d'ombre rate : pieds, objets posés). Renvoie 1 si éclairé, 0 si occulté.
-fn contact_shadow(uv: vec2<f32>, depth: f32) -> f32 {
+// d'ombre rate : pieds, objets posés). Renvoie la part cachée (0 = éclairé, 1 = occulté).
+// Chaque pas compte plus ou moins selon son enfoncement derrière la surface vue, sans seuil
+// net : deux pixels voisins, décalés par le bruit, donnent presque le même résultat.
+fn contact_shadow(uv: vec2<f32>, depth: f32, n: vec3<f32>) -> f32 {
     let p = view_pos(uv, depth);
+    let reach = post.extra.x;
+    // Rayon de quelques pixels seulement : il ne lirait que des bords d'objets.
+    let pixels = reach * post.proj[1][1] * 0.5 * post.size.y / max(-p.z, 0.05);
+    let near = smoothstep(2.0, 6.0, pixels);
+    if near <= 0.0 {
+        return 0.0;
+    }
     let to_light = -normalize(post.light.xyz);
-    let steps = 12;
-    let step_len = post.extra.x / f32(steps);
+    let steps = 16;
     let jitter = ign(uv * post.size.xy);
-    // Départ légèrement décollé de la surface (pas d'auto-ombrage).
-    let start = p + to_light * step_len * 0.5;
+    // Écart ignoré : précision de la profondeur, qui baisse avec la distance.
+    let bias = 0.005 - 0.001 * p.z;
+    var hidden = 0.0;
     for (var i = 0; i < steps; i++) {
-        let q = start + to_light * step_len * (f32(i) + jitter);
+        let t = (f32(i) + 0.5 + jitter) / f32(steps);
+        let q = p + to_light * reach * t;
         if q.z > -0.05 {
             break;
         }
@@ -126,14 +136,19 @@ fn contact_shadow(uv: vec2<f32>, depth: f32) -> f32 {
         if scene_depth >= 1.0 {
             continue;
         }
-        let scene_z = view_z(proj.xy, scene_depth);
-        // Occulté si la surface est devant le rayon, sur une épaisseur limitée.
-        let delta = scene_z - q.z;
-        if delta > 0.02 && delta < 0.2 {
-            return 1.0 - smoothstep(0.6, 1.0, f32(i) / f32(steps));
+        // Enfoncement derrière la surface vue ; au-delà de l'épaisseur supposée d'un objet,
+        // le rayon passe derrière lui sans le toucher.
+        let behind = view_z(proj.xy, scene_depth) - q.z;
+        // Un point du plan éclairé lui-même (sol vu de biais, pixel voisin) ne cache rien.
+        let center = (floor(proj.xy * post.size.xy) + 0.5) / post.size.xy;
+        let above = dot(n, view_pos(center, scene_depth) - p);
+        if above < 2.0 * bias {
+            continue;
         }
+        let inside = smoothstep(bias, 4.0 * bias, behind) * (1.0 - smoothstep(0.1, 0.25, behind));
+        hidden = max(hidden, inside * (1.0 - smoothstep(0.5, 1.0, t)));
     }
-    return 1.0;
+    return hidden * near;
 }
 
 // Phase 96 : AO en demi-résolution ramenée à pleine résolution. Les 4 texels voisins sont
@@ -216,12 +231,13 @@ fn fs_lighting(in: FsIn) -> @location(0) vec4<f32> {
         }
     }
     if shaded && post.light.w > 0.5 {
-        let nr = normal_at(in.uv);
-        let n = normalize((post.view * vec4<f32>(nr.xyz, 0.0)).xyz);
-        // Seulement les surfaces tournées vers la lumière (les autres sont déjà dans l'ombre).
-        let facing = clamp(dot(n, -normalize(post.light.xyz)) * 4.0, 0.0, 1.0);
-        let lit = contact_shadow(in.uv, depth);
-        color *= 1.0 - post.extra.z * (1.0 - lit) * facing;
+        // Part du soleil dans la couleur, rangée dans la longueur de la normale : une surface
+        // déjà à l'ombre ou tournée à l'opposé n'a plus rien à perdre.
+        let share = clamp(length(normal_at(in.uv).xyz) - 1.0, 0.0, 1.0);
+        if share > 0.004 {
+            let n = normalize((post.view * vec4<f32>(n_world, 0.0)).xyz);
+            color *= 1.0 - post.extra.z * share * contact_shadow(in.uv, depth, n);
+        }
     }
     if rt_flag(1u) {
         let hit = rt_fetch(aux2_tex, in.uv, z, n_world);

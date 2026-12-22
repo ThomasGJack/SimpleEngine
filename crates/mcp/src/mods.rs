@@ -61,7 +61,7 @@ pub fn call(assets_root: &Path, tool: &str, args: &Map<String, Value>) -> Option
     })
 }
 
-fn find_project(root: &Path, args: &Map<String, Value>) -> Result<PathBuf, String> {
+pub(crate) fn find_project(root: &Path, args: &Map<String, Value>) -> Result<PathBuf, String> {
     let mut found: Vec<String> = std::fs::read_dir(root)
         .map(|entries| {
             entries
@@ -176,30 +176,47 @@ fn set(root: &Path, args: &Map<String, Value>) -> Out {
     Ok((vec![text(&settings_json(&mods))], summary))
 }
 
+/// Remplace (ou ajoute, ou retire sans `body`) la section `[name]` d'un texte TOML : le reste,
+/// commentaires compris, ne bouge pas.
+pub(crate) fn replace_section(text: &str, name: &str, body: Option<&str>) -> String {
+    let header = format!("[{name}]");
+    let mut kept = Vec::new();
+    let mut inside = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') {
+            inside = trimmed == header;
+        }
+        if !inside {
+            kept.push(line);
+        }
+    }
+    let mut out = kept.join("\n").trim_end().to_owned();
+    if let Some(body) = body {
+        out.push_str(&format!("\n\n{header}\n{}", body.trim_end()));
+    }
+    out.push('\n');
+    out
+}
+
 /// Remplace (ou ajoute) la section `[mods]` du fichier projet, sans toucher au reste.
 ///
 /// # Errors
 /// Fichier illisible ou résultat invalide.
 pub fn write_mods_section(path: &Path, mods: &ModsSettings) -> Result<(), String> {
+    let body = if mods.is_default() {
+        None
+    } else {
+        Some(toml::to_string_pretty(mods).map_err(|e| e.to_string())?)
+    };
+    write_section(path, "mods", body.as_deref())
+}
+
+/// Remplace la section `[name]` du fichier projet par `body` (`None` : la retire), sans toucher
+/// au reste.
+pub(crate) fn write_section(path: &Path, name: &str, body: Option<&str>) -> Result<(), String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut kept = Vec::new();
-    let mut in_mods = false;
-    for line in text.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with('[') {
-            in_mods = trimmed == "[mods]";
-        }
-        if !in_mods {
-            kept.push(line);
-        }
-    }
-    let mut out = kept.join("\n").trim_end().to_owned();
-    if !mods.is_default() {
-        let body = toml::to_string_pretty(mods).map_err(|e| e.to_string())?;
-        out.push_str("\n\n[mods]\n");
-        out.push_str(body.trim_end());
-    }
-    out.push('\n');
+    let out = replace_section(&text, name, body);
     ProjectFile::from_toml(&out, &path.display().to_string()).map_err(|e| e.to_string())?;
     std::fs::write(path, out).map_err(|e| format!("{}: {e}", path.display()))
 }

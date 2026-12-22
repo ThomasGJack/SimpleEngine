@@ -7,13 +7,17 @@
 //!
 //! - [`upgrade`] (phase 157) : mise à jour d'un projet, avec aperçu et retour arrière.
 //! - [`private_paths`] : aucun chemin personnel dans les exécutables distribués.
+//! - [`android`] (phase 147) : `<Jeu>.apk` pour téléphones et tablettes.
+//! - [`mobile`] (phase 134) : paquet d'assets pour téléphone, textures ASTC ou ETC2.
 //! - [`platforms`] (phase 61) : Windows, Linux, macOS (`.app`), Steam Deck.
 //!
 //! Le binaire `sebuild` expose [`dist::build`] en ligne de commande ; le bouton « Build » de
 //! l'éditeur appellera la même fonction.
 
+pub mod android;
 pub mod dist;
 mod error;
+pub mod mobile;
 pub mod mods;
 mod multiplayer;
 pub mod pak;
@@ -29,17 +33,20 @@ pub use dist::{
     installed_root,
 };
 pub use error::BuildError;
+pub use mobile::{MobileBuildOptions, MobileBuildReport, build_mobile};
 pub use mods::{
     MODKIT_DIR, MODKIT_FILE, MODKIT_VERSION, ModKitManifest, ModKitReport, ModdableKind,
     ModsSettings, engine_version, export_modkit, matches_any, matches_pattern,
 };
-pub use pak::{MountedPak, PakCompression, PakReport, mount_pak, write_pak, write_pak_with};
+pub use pak::{
+    MountedPak, PakCompression, PakReport, mount_pak, mounted_pak, write_pak, write_pak_with,
+};
 pub use platforms::DistPlatform;
 pub use private_paths::PrivatePaths;
 pub use project::{
-    MultiplayerSettings, PROJECT_EXTENSION, PROJECT_VERSION, PipelineSettings, ProjectFile,
-    SteamSettings,
+    MobileOrientation, MobileSettings, MultiplayerSettings, PROJECT_EXTENSION, PROJECT_VERSION,
+    PipelineSettings, ProjectFile, SteamSettings,
 };
 pub use resources::{RESOURCES_DIR, TALK_DIR, stage_resources};
-pub use se_assetpipe::{PipelineReport, TextureMode};
+pub use se_assetpipe::{PipelineReport, TextureMode, TextureTarget};
 pub use web::{WebBuildOptions, WebBuildReport, build_web, copy_web_assets};

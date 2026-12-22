@@ -214,24 +214,40 @@ fn hundred_vehicles_smooth_at_150_ms() {
         tx.send(("ready", json!({"car": car["id"], "horse": horse["id"]})))
             .unwrap();
         thread::sleep(Duration::from_millis(4500));
-        // 98 véhicules conduits par des bots.
+        // 98 véhicules conduits par des bots. Depuis la phase 118, les véhicules se percutent :
+        // chacun de ceux qui roulent a sa case autour des joueurs, pour mesurer ici la
+        // fluidité du réseau seule. Les chocs : `voitures_realistes.rs`.
         let mut spawned = 2;
         let fleet: [(&str, usize, [f64; 2], [f64; 2]); 5] = [
-            ("car", 36, [0.0, 0.0], [60.0, 60.0]),
-            ("moto", 16, [0.0, 0.0], [60.0, 60.0]),
+            ("car", 36, [0.0, 0.0], [8.0, 8.0]),
+            ("moto", 16, [0.0, 0.0], [8.0, 8.0]),
             ("boat", 14, [-105.0, 0.0], [35.0, 35.0]),
             ("plane", 12, [40.0, 0.0], [80.0, 80.0]),
-            ("horse", 20, [20.0, 20.0], [40.0, 40.0]),
+            ("horse", 20, [0.0, 0.0], [8.0, 8.0]),
         ];
         let mut seed = 0u32;
+        // Cases de 28 m, de la plus proche à la plus lointaine, hors du centre et du lac.
+        let mut cells: Vec<[f64; 2]> = (-1..=12)
+            .flat_map(|i| (-12..=12).map(move |j| [f64::from(i) * 28.0, f64::from(j) * 28.0]))
+            .filter(|[x, z]| x.hypot(*z) > 68.0)
+            .collect();
+        cells.sort_by(|a, b| a[0].hypot(a[1]).total_cmp(&b[0].hypot(b[1])));
+        let mut cells = cells.into_iter();
         for (kind, count, centre, area) in fleet {
             for _ in 0..count {
                 seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
                 let fx = f64::from(seed >> 16) / 65_536.0 - 0.5;
                 seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
                 let fz = f64::from(seed >> 16) / 65_536.0 - 0.5;
-                let x = centre[0] + fx * area[0] * 1.6;
-                let z = centre[1] + fz * area[1] * 1.6;
+                let (x, z) = if matches!(kind, "boat" | "plane") {
+                    (
+                        centre[0] + fx * area[0] * 1.6,
+                        centre[1] + fz * area[1] * 1.6,
+                    )
+                } else {
+                    let cell = cells.next().unwrap();
+                    (cell[0] + fx * 6.0, cell[1] + fz * 6.0)
+                };
                 let out = ai.call(
                     "vehicle_spawn",
                     json!({"kind": kind, "position": [x, 120.0, z], "yaw": fx * 360.0,
@@ -268,6 +284,7 @@ fn hundred_vehicles_smooth_at_150_ms() {
     let mut predicted_response: [Option<Duration>; 2] = [None, None];
     let mut server_response: [Option<Duration>; 2] = [None, None];
     let mut drive_start: [Option<Instant>; 2] = [None, None];
+    let mut late_frames = 0;
     while !ai.is_finished() {
         game.poll();
         let now = Instant::now();
@@ -308,11 +325,12 @@ fn hundred_vehicles_smooth_at_150_ms() {
                     if t < 0.3 {
                         MoveInput::default()
                     } else {
-                        // Le conducteur reste au milieu de la flotte : il vise un point qui
-                        // tourne autour de l'origine (rayon 40 m), à vitesse modérée.
+                        // Chaque conducteur reste au milieu de la flotte, sur son propre
+                        // cercle (rayon 12 m), à vitesse modérée.
                         let state = vehicles[i].predicted_state().unwrap_or_default();
                         let angle = t * 0.15 + i as f32 * 3.0;
-                        let goal = Vec2::new(angle.cos(), angle.sin()) * 40.0;
+                        let goal = Vec2::new(angle.cos(), angle.sin()) * 12.0
+                            + Vec2::new(0.0, if i == 0 { 32.0 } else { -32.0 });
                         let here = Vec2::new(state.position.x, state.position.z);
                         let to = goal - here;
                         let desired = (-to.x).atan2(-to.y);
@@ -361,6 +379,14 @@ fn hundred_vehicles_smooth_at_150_ms() {
             }
         }
         if now - last_frame >= FRAME {
+            // Fil du banc arrêté le temps de plusieurs images : tous les véhicules avancent
+            // d'autant à l'image suivante, sans que le réseau y soit pour rien.
+            if now - last_frame > 3 * FRAME {
+                late_frames += 1;
+                for s in smooth.iter_mut().chain(&mut arriving) {
+                    s.last.clear();
+                }
+            }
             last_frame = now;
             for (i, p) in players.iter_mut().enumerate() {
                 p.sync_world(&mut mirrors[i], &registry);
@@ -386,6 +412,11 @@ fn hundred_vehicles_smooth_at_150_ms() {
     let metrics = &results["metrics"];
     let humans = &results["humans"];
     let status = &results["status"];
+    println!("images du banc en retard : {late_frames}");
+    assert!(
+        late_frames < 20,
+        "machine trop chargée : {late_frames} images en retard"
+    );
     println!("latence simulée : {ONE_WAY:?} par sens, RTT ≈ 150 ms (± 5 ms de gigue)");
     println!("serveur : {metrics}");
     println!("joueurs : {humans}");

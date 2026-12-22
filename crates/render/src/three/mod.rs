@@ -31,7 +31,9 @@ mod crowd;
 mod crowd_gpu;
 mod cull;
 mod effects;
+mod furniture;
 mod hlod;
+mod keyed;
 mod light;
 mod lighting;
 mod lights_gpu;
@@ -55,6 +57,7 @@ mod simplify;
 mod upscale;
 mod vitrail;
 mod volume;
+mod wind_map;
 
 pub use animation::{
     AnimChannel, AnimProperty, AnimationClip, Interpolation, NodeData, Skeleton, SkinData,
@@ -75,6 +78,7 @@ pub use effects::{
     MAX_EFFECT_OBSTACLES, Obstacle, ObstacleShape, ParticleParams, ParticleReport, ParticleSystem,
     StyleMode, StyleSettings,
 };
+pub use furniture::FURNITURE;
 pub use hlod::{HLOD_CELL, hlod_cell};
 pub use light::DirectionalLight;
 pub use lighting::{
@@ -98,7 +102,7 @@ pub use material::{
     MAX_SURFACE_LAYERS, MaterialOverride, NprStyle, ShaderId, ShadingModel, SurfaceLayer,
     SurfaceLayerKind, SurfaceLayerMask, SurfacePattern,
 };
-pub use model::{MaterialData, MeshData, ModelData, MorphTarget, SkinVertex, Vertex3d};
+pub use model::{KTX2_MIME, MaterialData, MeshData, ModelData, MorphTarget, SkinVertex, Vertex3d};
 pub use myriade::{
     CLUSTER_COUNT, CLUSTER_INDEX_CAPACITY, CLUSTER_X, CLUSTER_Y, CLUSTER_Z, ClusterLight, Clusters,
     MAX_LIGHTS_PER_CLUSTER, MAX_MYRIADE_LIGHTS, MAX_SHADOW_RAYS, MyriadeStats, build_clusters,
@@ -135,3 +139,4 @@ pub use volume::{
     VolumeParams, VolumeRenderer, VolumeReport, VolumeSystem, black_body_luminance, fireball,
     flame_height, plume_velocity,
 };
+pub use wind_map::WindMap;

@@ -71,6 +71,14 @@ pub enum PaletteAction {
     Delete,
     /// Dupliquer l'entité sélectionnée.
     Duplicate,
+    /// Sélectionner tous les objets.
+    SelectAll,
+    /// Réunir la sélection sous un même parent.
+    Group,
+    /// Défaire le groupe sélectionné.
+    Ungroup,
+    /// Faire descendre la sélection sur ce qui est dessous.
+    DropDown,
     /// Nouvelle entité au centre de la vue.
     NewEntity,
     /// Cadrer la scène.
@@ -138,6 +146,15 @@ pub const SHORTCUTS: &[(&str, &str, &str)] = &[
     ("Ctrl+D", "Dupliquer l'entité", "Édition"),
     ("Suppr", "Supprimer l'entité", "Édition"),
     ("Inser", "Nouvelle entité", "Édition"),
+    ("Ctrl+A", "Tout sélectionner", "Édition"),
+    (
+        "Ctrl ou Maj + clic",
+        "Ajouter à la sélection, ou en retirer",
+        "Édition",
+    ),
+    ("Ctrl+G", "Grouper la sélection", "Édition"),
+    ("Ctrl+Maj+G", "Dégrouper", "Édition"),
+    ("Fin", "Poser sur ce qui est dessous", "Édition"),
     ("Échap", "Désélectionner", "Édition"),
     (
         "Page suiv. / Page préc.",
@@ -151,6 +168,17 @@ pub const SHORTCUTS: &[(&str, &str, &str)] = &[
     (
         "Flèches",
         "Déplacer / tourner / redimensionner (Maj : fin)",
+        "Viewport",
+    ),
+    ("Alt + glisser", "Poser une copie", "Viewport"),
+    (
+        "Ctrl + glisser",
+        "Déplacer sans l'aimant (ou avec)",
+        "Viewport",
+    ),
+    (
+        "R (asset tenu)",
+        "Tourner l'asset d'un quart de tour",
         "Viewport",
     ),
     ("F", "Cadrer la scène", "Viewport"),
@@ -225,6 +253,10 @@ pub fn base_entries() -> Vec<PaletteEntry> {
         entry("Annuler", "Édition", A::Undo),
         entry("Rétablir", "Édition", A::Redo),
         entry("Dupliquer l'entité", "Édition", A::Duplicate),
+        entry("Tout sélectionner", "Édition", A::SelectAll),
+        entry("Grouper la sélection", "Édition", A::Group),
+        entry("Dégrouper", "Édition", A::Ungroup),
+        entry("Poser sur ce qui est dessous", "Édition", A::DropDown),
         entry("Supprimer l'entité", "Édition", A::Delete),
         entry("Nouvelle entité", "Édition", A::NewEntity),
         entry("Cadrer la scène", "Viewport", A::Frame),
@@ -292,61 +324,97 @@ pub fn base_entries() -> Vec<PaletteEntry> {
 /// casse), bonus pour les débuts de mot et les lettres consécutives. `None` si absent.
 #[must_use]
 pub fn fuzzy_score(query: &str, label: &str) -> Option<i32> {
-    let q: Vec<char> = fold(query).chars().filter(|c| !c.is_whitespace()).collect();
-    if q.is_empty() {
-        return Some(0);
-    }
-    let l: Vec<char> = fold(label).chars().collect();
-    let mut score = 0;
-    let mut qi = 0;
-    let mut prev: Option<usize> = None;
-    for (i, c) in l.iter().enumerate() {
-        if qi < q.len() && *c == q[qi] {
-            score += 1;
-            if i == 0 || !l[i - 1].is_alphanumeric() {
-                score += 8;
-            }
-            if prev.is_some_and(|p| p + 1 == i) {
-                score += 5;
-            }
-            prev = Some(i);
-            qi += 1;
-        }
-    }
-    (qi == q.len()).then(|| score - (l.len() as i32) / 8)
+    score(&query_letters(query), label.chars())
 }
 
-fn fold(s: &str) -> String {
-    s.chars()
-        .map(|c| match c {
-            'à' | 'â' | 'ä' => 'a',
-            'é' | 'è' | 'ê' | 'ë' => 'e',
-            'î' | 'ï' => 'i',
-            'ô' | 'ö' => 'o',
-            'ù' | 'û' | 'ü' => 'u',
-            'ç' => 'c',
-            other => other,
-        })
-        .flat_map(char::to_lowercase)
+/// Lettres cherchées, sans accents, majuscules ni espaces.
+fn query_letters(query: &str) -> Vec<char> {
+    query
+        .chars()
+        .flat_map(fold)
+        .filter(|c| !c.is_whitespace())
         .collect()
+}
+
+/// Sans allocation : la palette note jusqu'à 100 000 entités à chaque lettre tapée.
+fn score(query: &[char], label: impl Iterator<Item = char>) -> Option<i32> {
+    if query.is_empty() {
+        return Some(0);
+    }
+    let mut score = 0;
+    let mut found = 0;
+    let mut length = 0;
+    // Dernière lettre trouvée juste avant, et caractère précédent.
+    let mut follows = false;
+    let mut previous = ' ';
+    for c in label.flat_map(fold) {
+        if query.get(found) == Some(&c) {
+            score += 1;
+            if !previous.is_alphanumeric() {
+                score += 8;
+            }
+            if follows {
+                score += 5;
+            }
+            follows = true;
+            found += 1;
+        } else {
+            follows = false;
+        }
+        previous = c;
+        length += 1;
+    }
+    (found == query.len()).then(|| score - length / 8)
+}
+
+fn fold(c: char) -> impl Iterator<Item = char> {
+    let plain = match c {
+        'à' | 'â' | 'ä' => 'a',
+        'é' | 'è' | 'ê' | 'ë' => 'e',
+        'î' | 'ï' => 'i',
+        'ô' | 'ö' => 'o',
+        'ù' | 'û' | 'ü' => 'u',
+        'ç' => 'c',
+        other => other,
+    };
+    plain.to_lowercase()
 }
 
 /// Entrées triées par pertinence pour une recherche.
 #[must_use]
 pub fn filter<'a>(entries: &'a [PaletteEntry], query: &str) -> Vec<&'a PaletteEntry> {
-    let mut scored: Vec<(i32, usize, &PaletteEntry)> = entries
+    best(entries, query, usize::MAX)
+        .into_iter()
+        .filter_map(|i| entries.get(i))
+        .collect()
+}
+
+/// Rang des `count` meilleures entrées pour `query`.
+fn best(entries: &[PaletteEntry], query: &str, count: usize) -> Vec<usize> {
+    let letters = query_letters(query);
+    let mut scored: Vec<(std::cmp::Reverse<i32>, usize)> = entries
         .iter()
         .enumerate()
         .filter_map(|(i, e)| {
-            let haystack = format!("{} {}", e.label, e.group);
-            fuzzy_score(query, &e.label)
-                .or_else(|| fuzzy_score(query, &haystack).map(|s| s - 20))
-                .map(|s| (s, i, e))
+            let label = e.label.chars();
+            score(&letters, label.clone())
+                .or_else(|| {
+                    let whole = label.chain([' ']).chain(e.group.chars());
+                    score(&letters, whole).map(|s| s - 20)
+                })
+                .map(|s| (std::cmp::Reverse(s), i))
         })
         .collect();
-    scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
-    scored.into_iter().map(|(_, _, e)| e).collect()
+    if count < scored.len() {
+        scored.select_nth_unstable(count);
+        scored.truncate(count);
+    }
+    scored.sort_unstable();
+    scored.into_iter().map(|(_, i)| i).collect()
 }
+
+/// Résultats affichés au plus.
+const SHOWN: usize = 60;
 
 /// État de la palette.
 #[derive(Debug, Default)]
@@ -358,6 +426,9 @@ pub struct CommandPalette {
     /// Ligne choisie.
     pub selected: usize,
     focus_pending: bool,
+    entries: Vec<PaletteEntry>,
+    /// Dernière recherche et rang de ses résultats.
+    matches: Option<(String, Vec<usize>)>,
 }
 
 impl CommandPalette {
@@ -369,13 +440,28 @@ impl CommandPalette {
         self.focus_pending = true;
     }
 
+    /// Remplace les entrées cherchées.
+    pub fn set_entries(&mut self, entries: Vec<PaletteEntry>) {
+        self.entries = entries;
+        self.matches = None;
+    }
+
     /// Dessine la palette ; renvoie l'action choisie.
-    pub fn show(&mut self, ctx: &egui::Context, entries: &[PaletteEntry]) -> Option<PaletteAction> {
+    pub fn show(&mut self, ctx: &egui::Context) -> Option<PaletteAction> {
         use crate::theme::color;
         if !self.open {
             return None;
         }
-        let matches = filter(entries, &self.query);
+        if self.matches.as_ref().is_none_or(|(q, _)| *q != self.query) {
+            let found = best(&self.entries, &self.query, SHOWN);
+            self.matches = Some((self.query.clone(), found));
+        }
+        let matches: Vec<&PaletteEntry> = self
+            .matches
+            .iter()
+            .flat_map(|(_, found)| found)
+            .filter_map(|i| self.entries.get(*i))
+            .collect();
         let (up, down, enter, escape) = ctx.input(|i| {
             (
                 i.key_pressed(egui::Key::ArrowUp),
@@ -433,7 +519,7 @@ impl CommandPalette {
                         egui::ScrollArea::vertical()
                             .max_height(360.0)
                             .show(ui, |ui| {
-                                for (i, e) in matches.iter().enumerate().take(60) {
+                                for (i, e) in matches.iter().enumerate() {
                                     let selected = i == self.selected;
                                     let r = ui.add(
                                         egui::Button::selectable(
