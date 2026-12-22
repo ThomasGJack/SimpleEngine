@@ -158,7 +158,12 @@ fn samples(target: &mut impl Target, root: &Path) -> Vec<Components> {
             }
         }
     }
-    let extra: Vec<Components> = target.extra_samples().into_iter().chain(joints()).collect();
+    let extra: Vec<Components> = target
+        .extra_samples()
+        .into_iter()
+        .chain(joints())
+        .chain(liquids())
+        .collect();
     for sample in &extra {
         if let Err(e) = load(target.engine(), sample) {
             panic!("exemple refusé : {e}\n{}", json!(sample));
@@ -234,6 +239,23 @@ fn joints() -> impl Iterator<Item = Components> {
     })
 }
 
+/// Une cuve à deux liquides qui se vide, un lac qui coule et un objet mouillé qui flotte.
+fn liquids() -> impl Iterator<Item = Components> {
+    let at = json!({ "translation": [0, 1, 0] });
+    [
+        json!({ "Transform3d": at, "LiquidTank": { "size": [1, 1, 1],
+            "layers": [{ "liquid": "water", "volume": 0.4 },
+                       { "liquid": "sunflower_oil", "volume": 0.2 }],
+            "outlet": { "diameter": 0.02, "length": 0.1, "height": 0.1, "into": 2 } } }),
+        json!({ "Transform3d": at, "Water": { "size": [20, 20], "flow": [1, 0], "depth": 3,
+            "color": [0.1, 0.2, 0.3] } }),
+        json!({ "Transform3d": at, "RigidBody3d": {}, "WetFilm": { "liquid": "honey", "seconds": 5 },
+            "Collider3d": { "shape": { "box": { "half_extents": [0.2, 0.2, 0.2] } } } }),
+    ]
+    .into_iter()
+    .map(|sample| sample.as_object().unwrap().clone())
+}
+
 /// Corps en chute libre, loin de l'entité étudiée.
 const WITNESS: &str = "témoin";
 
@@ -251,10 +273,21 @@ fn witness_falls(engine: &mut Engine, ticks: u16) -> bool {
 
 /// L'entité étudiée, une voisine et le témoin.
 fn load(engine: &mut Engine, components: &Components) -> Result<(), String> {
+    let mut neighbour = json!({ "Name": "voisin", "Transform": {"translation": [1.0, 0.0]},
+        "Transform3d": {"translation": [1.0, 1.0, 0.0]} });
+    // Un liquide ne calcule presque rien si aucun objet n'y trempe.
+    if ["LiquidTank", "Water"]
+        .iter()
+        .any(|c| components.contains_key(*c))
+    {
+        neighbour["Transform3d"] = components.get("Transform3d").cloned().unwrap_or_default();
+        neighbour["RigidBody3d"] = json!({});
+        neighbour["Collider3d"] =
+            json!({"shape": {"cylinder": {"half_height": 0.2, "radius": 0.1}}, "density": 500});
+    }
     let scene = json!({ "version": se_core::SCENE_VERSION, "entities": [
         { "components": components },
-        { "components": { "Name": "voisin", "Transform": {"translation": [1.0, 0.0]},
-            "Transform3d": {"translation": [1.0, 1.0, 0.0]} } },
+        { "components": neighbour },
         { "components": { "Name": WITNESS, "Transform3d": {"translation": [60.0, 500.0, 60.0]},
             "RigidBody3d": {}, "Collider3d": {"shape": {"sphere": {"radius": 0.5}}} } },
     ]});
@@ -269,7 +302,8 @@ fn load(engine: &mut Engine, components: &Components) -> Result<(), String> {
 }
 
 /// Essaie toutes les valeurs dans tous les nombres. `SE_EXTREMES_COMPOSANT=<nom>` limite à un
-/// composant, `SE_EXTREMES_TICKS=40` joue chaque cas plus longtemps, `SE_EXTREMES_VERBEUX=1` écrit chaque cas avant de l'essayer.
+/// composant, `SE_EXTREMES_TICKS=40` joue chaque cas plus longtemps, `SE_EXTREMES_VERBEUX=1`
+/// écrit chaque cas avant de l'essayer.
 pub fn check(mut target: impl Target) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let only = std::env::var("SE_EXTREMES_COMPOSANT").ok();
