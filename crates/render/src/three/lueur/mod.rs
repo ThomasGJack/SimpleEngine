@@ -27,13 +27,14 @@ use glam::{IVec2, IVec3, Mat4, Vec3};
 
 pub use field::{FIELD_MAX_RES, MeshField};
 
-use super::hlod::instance_hash;
 use super::keyed::KeyMap;
 use super::maille::NearInstance;
 use super::post::{Lueur, LueurMode};
 use super::raytrace::SceneTlas;
 use super::renderer::ModelInstance;
 use crate::GpuContext;
+use crate::three::renderer::parallel::par_chunks;
+use crate::three::shadow_cache::Signature;
 
 /// Voxels d'un volume de la scène (x, y, z).
 pub const LUEUR_FIELD_DIMS: [u32; 3] = [64, 32, 64];
@@ -1199,48 +1200,62 @@ impl LueurRenderer {
             let near = center.clamp(reach.0, reach.1);
             near.distance_squared(center) <= radius * radius
         };
-        for (k, instance) in instances.iter().enumerate() {
-            // Phase 91 : test rapide sur la sphère déjà calculée par le tri des vues.
-            if let Some(s) = spheres.get(k)
-                && s.radius >= 0.0
-                && s.center.clamp(reach.0, reach.1).distance_squared(s.center) > s.radius * s.radius
-            {
-                continue;
+        // Phase 105 : un bloc par fil ; l'empreinte ne dépend que des objets gardés, dans l'ordre.
+        let fields = &self.fields;
+        let near = par_chunks(instances, |part, start| {
+            let mut near: Vec<Included<'_>> = Vec::new();
+            for (k, instance) in part.iter().enumerate() {
+                // Phase 91 : test rapide sur la sphère déjà calculée par le tri des vues.
+                if let Some(s) = spheres.get(start + k)
+                    && s.radius >= 0.0
+                    && s.center.clamp(reach.0, reach.1).distance_squared(s.center)
+                        > s.radius * s.radius
+                {
+                    continue;
+                }
+                if instance
+                    .material
+                    .as_ref()
+                    .is_some_and(super::material::MaterialOverride::is_transparent)
+                {
+                    continue;
+                }
+                let Some(slot) = fields
+                    .get(instance.model.0 as usize)
+                    .and_then(Option::as_ref)
+                else {
+                    continue;
+                };
+                if !instance.transform.is_finite() {
+                    continue;
+                }
+                if !in_reach(&slot.field, &instance.transform) {
+                    continue;
+                }
+                let t = instance.tint;
+                let color = instance
+                    .material
+                    .as_ref()
+                    .map_or([1.0; 4], |m| m.base_color);
+                let mut sig = Signature::default();
+                sig.add(instance.model.0);
+                sig.add_matrix(&instance.transform.to_cols_array_2d());
+                for v in t.iter().chain(&color) {
+                    sig.add(v.to_bits());
+                }
+                near.push(Included {
+                    transform: &instance.transform,
+                    slot,
+                    tint: [t[0] * color[0], t[1] * color[1], t[2] * color[2]],
+                    hash: sig.finish().max(1),
+                });
             }
-            if instance
-                .material
-                .as_ref()
-                .is_some_and(super::material::MaterialOverride::is_transparent)
-            {
-                continue;
-            }
-            let Some(slot) = self
-                .fields
-                .get(instance.model.0 as usize)
-                .and_then(Option::as_ref)
-            else {
-                continue;
-            };
-            if !instance.transform.is_finite() {
-                continue;
-            }
-            if !in_reach(&slot.field, &instance.transform) {
-                continue;
-            }
-            let hash = instance_hash(instance).max(1);
-            scene_hash = scene_hash.rotate_left(5) ^ hash;
-            scene_hash = scene_hash.wrapping_mul(0x9E37_79B9_7F4A_7C15);
-            let tint = instance
-                .material
-                .as_ref()
-                .map_or([1.0; 4], |m| m.base_color);
-            let t = instance.tint;
-            included.push(Included {
-                transform: &instance.transform,
-                slot,
-                tint: [t[0] * tint[0], t[1] * tint[1], t[2] * tint[2]],
-                hash,
-            });
+            near
+        });
+        for instance in near.into_iter().flatten() {
+            scene_hash =
+                (scene_hash.rotate_left(5) ^ instance.hash).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            included.push(instance);
         }
         // Phase 73 : modèles Maille. La version suffit à l'empreinte : la liste proche suit la
         // caméra, mais ce que contient chaque volume ne dépend que de sa position.

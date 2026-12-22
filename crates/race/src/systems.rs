@@ -18,7 +18,8 @@ use se_ecs::{Camera3d, EcsError, Transform3d};
 use se_net::{Bot, Player};
 use se_script::{AudioRequest, ScriptActions, ScriptAudio};
 use se_vehicle::{
-    Ground, GroundResource, Seats, Vehicle, VehicleControls, VehicleParams, VehicleState,
+    Ground, GroundResource, Seats, Surface, Vehicle, VehicleControls, VehicleHits, VehicleParams,
+    VehicleState,
 };
 
 use crate::driver::{Driver, Traffic, drive};
@@ -26,7 +27,7 @@ use crate::ground::RaceGround;
 use crate::hud::{clock_text, update_hud};
 use crate::scene::{SceneTrack, read_track};
 use crate::settings::{RaceGame, RaceMode};
-use crate::sim::{car_of, grid_place, lap_length, start_line, state_at};
+use crate::sim::{car_on_road, grid_place, lap_length, start_line, state_at};
 use crate::state::{
     CameraView, Phase, RaceCamera, RaceCar, RaceProgress, RaceState, register_race_components,
 };
@@ -99,6 +100,9 @@ impl Ground for Shared {
     }
     fn push_out(&self, center: Vec2, radius: f32) -> Vec2 {
         self.0.push_out(center, radius)
+    }
+    fn surface(&self, x: f32, z: f32) -> Surface {
+        self.0.surface(x, z)
     }
 }
 
@@ -400,7 +404,7 @@ fn race_before(world: &mut World) {
         progress.human = human && local.is_some();
         let controls = if human {
             local.unwrap_or_default()
-        } else if let Some(car) = car_of(&view.params) {
+        } else if let Some(car) = car_on_road(&view.params, &view.state) {
             let at = track.project(Vec2::new(view.state.position.x, view.state.position.z));
             let traffic: Vec<Traffic> = others
                 .iter()
@@ -423,7 +427,7 @@ fn race_before(world: &mut World) {
             let input = drive(
                 track,
                 &at,
-                car,
+                &car,
                 &view.state,
                 &driver,
                 // Un poursuivant vise le joueur au lieu de l'éviter.
@@ -597,66 +601,21 @@ fn rows(list: &[CarView]) -> Vec<Row> {
     rows
 }
 
-/// Chocs entre voitures : deux disques chacune, repoussés à parts égales, sans interpénétration.
+/// Son d'un choc qui touche la voiture du joueur.
 fn bump(world: &mut World) {
-    let list = cars(world);
-    let mut states: Vec<VehicleState> = list.iter().map(|v| v.state).collect();
-    let discs = |v: &CarView, s: &VehicleState| {
-        let radius = v.params.width() * 0.5;
-        let reach = v.params.length() * 0.5 - radius;
-        let forward = Vec2::new(-s.yaw.sin(), -s.yaw.cos());
-        let c = Vec2::new(s.position.x, s.position.z);
-        ([c + forward * reach, c, c - forward * reach], radius)
-    };
-    let mut touched = false;
-    let mut hit = 0.0f32;
-    for i in 0..list.len() {
-        for j in i + 1..list.len() {
-            if states[i].position.distance_squared(states[j].position) > 60.0 {
-                continue;
-            }
-            let (a, ra) = discs(&list[i], &states[i]);
-            let (b, rb) = discs(&list[j], &states[j]);
-            let deepest = a
-                .iter()
-                .flat_map(|p| b.iter().map(move |q| *p - *q))
-                .map(|d| (ra + rb - d.length(), d))
-                .max_by(|x, y| x.0.total_cmp(&y.0));
-            let Some((depth, d)) = deepest.filter(|(depth, _)| *depth > 0.0) else {
-                continue;
-            };
-            touched = true;
-            let normal = d.normalize_or(Vec2::X);
-            let push = normal * (depth * 0.5);
-            let flat = |v: Vec3| Vec2::new(v.x, v.z);
-            let closing = (flat(states[i].velocity) - flat(states[j].velocity)).dot(normal);
-            if list[i].car.slot == 0 && !list[i].car.traffic {
-                hit = hit.max(-closing);
-            }
-            // Choc mou entre masses égales : 20 % de rebond.
-            let impulse = if closing < 0.0 {
-                normal * (-closing * 0.6)
-            } else {
-                Vec2::ZERO
-            };
-            for (k, sign) in [(i, 1.0f32), (j, -1.0)] {
-                states[k].position += Vec3::new(push.x, 0.0, push.y) * sign;
-                states[k].velocity += Vec3::new(impulse.x, 0.0, impulse.y) * sign;
-            }
-        }
-    }
-    if !touched {
-        return;
-    }
-    if hit > 2.5 {
+    let loud = world
+        .get_resource::<VehicleHits>()
+        .into_iter()
+        .flat_map(|hits| &hits.0)
+        .filter(|hit| hit.speed > 2.5)
+        .flat_map(|hit| [hit.a, hit.b])
+        .any(|e| {
+            world
+                .get::<RaceCar>(e)
+                .is_some_and(|c| c.slot == 0 && !c.traffic)
+        });
+    if loud {
         play(world, "choc");
-    }
-    for (view, state) in list.iter().zip(states) {
-        if state != view.state {
-            let mut e = world.entity_mut(view.entity);
-            let base = e.get::<Transform3d>().copied().unwrap_or_default();
-            e.insert((state, state.transform(&base)));
-        }
     }
 }
 
