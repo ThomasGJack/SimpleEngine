@@ -226,7 +226,7 @@ jobs:
         run: |
           mkdir -p durees
           for profil in ci ci-calme; do
-            cp "${CARGO_TARGET_DIR:-target}/nextest/$profil/junit.xml" "durees/$profil.xml" || true
+            cp "target/nextest/$profil/junit.xml" "durees/$profil.xml" || true
           done
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && steps.compiler.outcome == 'success' }}

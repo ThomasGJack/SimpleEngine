@@ -7,7 +7,6 @@ on:
   workflow_dispatch:
   # Sur main : garnit le cache lu par les PR, sans refaire l'essai dans l'émulateur.
   push:
-    branches: [main, chore/ci-plus-rapide]
     paths:
       - "Cargo.lock"
       - "crates/**"
