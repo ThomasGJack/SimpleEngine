@@ -89,6 +89,7 @@ fn impostor_looks_like_the_mesh_from_far_away() {
         position: Vec3::ZERO,
         yaw: 0.4,
         scale: 1.0,
+        ..Default::default()
     }];
     let near = FieldSettings {
         lod1_distance: Some(1000.0),

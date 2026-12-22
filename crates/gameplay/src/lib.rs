@@ -32,6 +32,7 @@ mod progression;
 mod quests;
 mod rng;
 mod rp;
+mod seasons;
 mod service;
 mod survival;
 mod tx;
@@ -84,6 +85,7 @@ pub use rp::{
     CriminalRecord, Dispatch, EmergencyCall, Estate, MEDIC_JOB, POLICE_JOB, Phone, PhoneMessage,
     rp_system,
 };
+pub use seasons::{herd_members_system, ice_collider, ice_system, season_viewers_system};
 pub use service::{
     Args, Param, ServiceDef, ServiceKind, ServiceRun, call_direct, find_service,
     install_script_services, opt, req, run_direct, run_for_command, services,
@@ -173,6 +175,7 @@ pub fn register_gameplay_components(registry: &mut ComponentRegistry) -> Result<
     reg::<LifePlace>(registry)?;
     reg::<Town>(registry)?;
     lives::link(registry);
+    seasons::link(registry);
     link_entities(registry);
     se_nav::register_nav_components(registry)?;
     Ok(())
@@ -242,6 +245,7 @@ pub fn install(
     engine.world.insert_resource(data);
     engine.world.init_resource::<GameEvents>();
     engine.world.init_resource::<se_nav::CrowdBodies>();
+    engine.world.init_resource::<se_seasons::SeasonViewers>();
     engine
         .world
         .insert_resource(GameplayRegistry(engine.registry.clone()));
@@ -254,6 +258,9 @@ pub fn install(
         .get_resource_or_insert_with(se_core::SessionHooks::default);
     hooks.reset("mini vies", |world, _| {
         world.insert_resource(life::LifeRng::default());
+    });
+    hooks.reset("saisons", |world, _| {
+        world.insert_resource(se_seasons::SeasonStats::default());
     });
     hooks.reset("vies de PNJ", |world, _| {
         world.insert_resource(lives::LivesCursor::default());
@@ -272,6 +279,15 @@ pub fn install(
             director_system,
             quest_system,
             crowd::crowd_players_system,
+        )
+            .chain(),
+    );
+    engine.add_fixed_systems(
+        (
+            seasons::season_viewers_system,
+            se_seasons::seasons_system,
+            seasons::ice_system,
+            seasons::herd_members_system,
         )
             .chain(),
     );

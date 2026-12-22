@@ -67,22 +67,22 @@ const USUAL: &[(&str, &str)] = &[
 
 /// Composants gérés par le moteur pendant la partie (ou par l'arbre de la Hiérarchie) : les ajouter
 /// à la main n'a pas de sens, le menu ne les propose pas.
-pub const ENGINE_COMPONENTS: [&str; 33] = [
+pub const ENGINE_COMPONENTS: [&str; 37] = [
     "Bolt",
     "Cable",
-    "ElectricState",
-    "Power",
-    "Shock",
     "CameraFollow",
     "Combatant",
     "Crafting",
     "CrowdOutfit",
     "DialogueState",
     "DungeonInstance",
+    "ElectricState",
     "Emote",
     "Fallen",
     "GasPiston",
     "Held",
+    "HerdMember",
+    "IceCover",
     "Interaction",
     "Job",
     "JointLine",
@@ -93,10 +93,14 @@ pub const ENGINE_COMPONENTS: [&str; 33] = [
     "NavTrip",
     "Parent",
     "Party",
+    "PlantLife",
+    "PlantView",
+    "Power",
     "Rubble",
     "RubbleShards",
     "Seated",
     "Seats",
+    "Shock",
     "SoftShape",
     "StructureWear",
     "Terrain",
@@ -135,6 +139,10 @@ pub fn starting_value(name: &str) -> Value {
             json!({"size": [4, 2.5, 4], "shape": "box", "contents": [{"gas": "air", "mass": 48.2}]})
         }
         "GrassField" => json!({"area": [20, 20]}),
+        "Planting" => {
+            json!({"area": [60, 60], "plants": [{"species": "oak", "density": 0.05}]})
+        }
+        "Herd" => json!({"species": "deer", "ages": [2, 3, 3, 2, 1], "home": [0, 0]}),
         "Landmark" => json!({"kind": "mairie"}),
         "LifeObject" => json!({"activities": ["s'asseoir"]}),
         "Maille" | "Model3d" => json!({"model": "@cube"}),
