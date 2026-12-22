@@ -90,6 +90,15 @@ fn main() -> Result<()> {
         let at = |q: usize| ms(times[(times.len() - 1) * q / 100]);
         println!("  {name:<28} {:7.2} / {:7.2}", at(50), at(99));
     }
+    if let Some(profile) = editor.viewport.render_profile() {
+        println!(
+            "  moteur 3D : {:.2} ms de CPU, {:.2} ms de GPU",
+            profile.cpu_ms, profile.gpu_ms
+        );
+        for stage in &profile.cpu_stages {
+            println!("    {:<26} {:7.2}", stage.name, stage.ms);
+        }
+    }
     if let Some(path) = value("--capture") {
         editor
             .save_screenshot(std::path::Path::new(path))

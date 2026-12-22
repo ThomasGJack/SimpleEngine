@@ -826,9 +826,13 @@ pub fn resolve_shaders(
 }
 
 impl Scene3d {
-    /// Modèles + sprites 2.5D tournés vers une caméra placée en `eye`.
+    /// Modèles + sprites 2.5D tournés vers une caméra placée en `eye`. Sans sprite 2.5D, la
+    /// liste n'est pas recopiée.
     #[must_use]
-    pub fn all_instances(&self, eye: Vec3) -> Vec<ModelInstance> {
+    pub fn all_instances(&self, eye: Vec3) -> std::borrow::Cow<'_, [ModelInstance]> {
+        if self.billboards.is_empty() {
+            return self.instances.as_slice().into();
+        }
         let mut out = self.instances.clone();
         out.extend(self.billboards.iter().map(|b| ModelInstance {
             model: b.model,
@@ -839,7 +843,7 @@ impl Scene3d {
             material: None,
             morph_weights: None,
         }));
-        out
+        out.into()
     }
 }
 

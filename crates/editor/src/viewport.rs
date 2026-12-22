@@ -114,6 +114,12 @@ impl Viewport {
         self.egui_view.as_ref()
     }
 
+    /// Mesures du moteur 3D pour la dernière image, si la scène est en 3D.
+    #[must_use]
+    pub fn render_profile(&self) -> Option<&se_render::RenderProfile> {
+        self.three.as_ref().map(|three| three.renderer.profile())
+    }
+
     /// Temps GPU (ms) du rendu de la scène, si l'adaptateur sait horodater.
     #[must_use]
     pub fn gpu_frame_ms(&self) -> Option<f64> {
@@ -293,8 +299,8 @@ impl Viewport {
             &mut three.models,
             dt,
             |scene| {
-                let free = orbit.get_or_insert_with(|| Orbit::from_camera(&scene));
-                if game_camera { scene } else { free.camera() }
+                let free = orbit.get_or_insert_with(|| Orbit::from_camera(&scene()));
+                if game_camera { scene() } else { free.camera() }
             },
         )
         .map_err(|e| format!("{e:#}"))?;

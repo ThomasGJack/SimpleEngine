@@ -130,8 +130,9 @@ pub struct TextureTarget<'a> {
     pub size: (u32, u32),
 }
 
-/// Dessine la scène 3D du monde dans une texture. `choose` reçoit la caméra de la scène (ou
-/// un cadrage de l'ensemble s'il n'y en a pas) et rend celle à utiliser.
+/// Dessine la scène 3D du monde dans une texture. `choose` reçoit de quoi
+/// calculer la caméra de la scène (ou un cadrage de l'ensemble s'il n'y en a pas, plus long) et
+/// rend celle à utiliser.
 ///
 /// # Errors
 /// Modèle introuvable, erreur GPU.
@@ -142,7 +143,7 @@ pub fn render_texture(
     alpha: f32,
     models: &mut SceneModels,
     dt: f32,
-    choose: impl FnOnce(Camera3d) -> Camera3d,
+    choose: impl FnOnce(&dyn Fn() -> Camera3d) -> Camera3d,
 ) -> Result<DrawnView> {
     let TextureTarget {
         gpu,
@@ -165,7 +166,7 @@ pub fn render_texture(
     let _ = scene.apply_animations(three);
     scene.simulate_cloth(world, gpu, three);
     let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
-    let camera = choose(scene.camera_or_framing(three, aspect));
+    let camera = choose(&|| scene.camera_or_framing(three, aspect));
     let post = prepare_post(
         world,
         gpu,
