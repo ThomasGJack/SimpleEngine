@@ -158,6 +158,9 @@ fn cs_plan(@builtin(global_invocation_id) id: vec3<u32>) {
     textureStore(state_out, p, vec4<f32>(turn_of(p), 0.0, 0.0, 0.0));
 }
 
+// Grain relatif sous lequel un pixel n'est plus calculé qu'à son tour.
+const CALM_GRAIN: f32 = 0.12;
+
 fn turn_of(p: vec2<i32>) -> f32 {
     let depth = textureLoad(depth_tex, p, 0).r;
     if params.camera.w > 0.5 || depth >= 1.0 {
@@ -184,7 +187,16 @@ fn turn_of(p: vec2<i32>) -> f32 {
     }
     let state = textureLoad(past_state, q, 0);
     let count = min(state.x, state.y);
-    if count < 4.0 {
+    if count < 8.0 {
+        return 1.0;
+    }
+    // Grain qui reste dans la moyenne, rapporté à la lumière du pixel : trop fort, le pixel a
+    // encore besoin de tous ses tirages.
+    let d = textureLoad(past_diffuse, q, 0);
+    let s = textureLoad(past_specular, q, 0);
+    let l = vec2<f32>(luminance(d.rgb), luminance(s.rgb));
+    let spread = sqrt(max(vec2<f32>(d.a, s.a) - l * l, vec2<f32>(0.0)) / state.xy);
+    if spread.x + spread.y > CALM_GRAIN * (l.x + l.y) + 1e-4 {
         return 1.0;
     }
     let turn = params.pace.x;
