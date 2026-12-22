@@ -70,6 +70,10 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Tests instables en CI.** Les tests qui mesurent un temps (charge serveur, combat avec latence simulée, voix à 100 bots, anti-triche, sharding, admin, gain FSR, budget Luau) tournent seuls dans nextest ; les tests GPU tournent au plus deux à la fois (groupe `gpu`, lavapipe plantait sous forte concurrence) et sont relancés une fois en CI, affichés « FLAKY » s'ils passent au second essai. Pic du tick social toléré à 100 ms sous `CI` (moyenne du routage vérifiée à part) ; l'avertissement de budget « script lent » ne fait plus échouer le test Luau du gameplay. Sur le PC fixe, chaque runner installe nextest dans son propre dossier (deux installations simultanées se gênaient).
 
 ### Corrigé
+- **Robots conducteurs.** Ils braquaient à l'envers et s'éloignaient de leur point visé, jusqu'à percuter les joueurs. Voitures, motos, camions et chevaux vont maintenant de point en point, ralentissent avant le bord et restent dans leur zone, même petite.
+- Deux véhicules garés l'un contre l'autre ne signalent plus un choc à chaque tick.
+- Deux rapports `asset_report` demandés en même temps ne se gênent plus.
+- **Course : plus de bouchon au départ.** Les pilotes de l'IA se rabattaient sur la voiture d'à côté pour prendre leur trajectoire ; depuis que les voitures se heurtent vraiment, le peloton se bloquait dans le premier virage. Chacun garde sa file tant qu'une voiture roule à sa hauteur.
 - **Déplacer un objet dans une grande scène 3D.** Bouger un seul cube faisait refaire la structure de rayons de tous les cubes et tout le champ de lumière de Lueur. Seul l'objet déplacé est refait maintenant, et seule la partie du champ qu'il quitte ou rejoint ; l'image est la même au bit près.
 - **Cônes intégrés.** Le disque du dessous des cônes (sapins) était tourné vers l'intérieur et ne se voyait pas.
 - **Copies numérotées.** Une copie s'appelle « chaise 2 », « chaise 3 » au lieu de « chaise (copie) (copie) ».
