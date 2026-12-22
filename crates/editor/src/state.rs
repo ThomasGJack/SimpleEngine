@@ -160,6 +160,7 @@ impl EditorState {
         std::fs::create_dir_all(&scripts)?;
         let mut host = ScriptHost::new(scripts, engine.registry.clone())?;
         let watch_error = host.watch().err();
+        let matter_error = se_script::install_matter(&mut engine.world, &assets_root).err();
         engine.world.insert_non_send(host);
         se_script::add_session_hooks(&mut engine.world);
         engine.add_fixed_systems(run_scripts);
@@ -208,6 +209,9 @@ impl EditorState {
             autosave_offer: None,
         };
         state.flush_game_messages();
+        if let Some(e) = matter_error {
+            state.say(Severity::Warn, format!("matériaux du projet : {e}"));
+        }
         if let Some(e) = watch_error {
             state.say(
                 Severity::Warn,

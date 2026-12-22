@@ -631,6 +631,10 @@ fn build_engine(options: &Options) -> Result<Engine> {
     se_brain::install_brains(&mut engine, brain_root)?;
     se_brain::living::install_living(&mut engine)?;
     se_brain::talk::ecs::install_talk_engine(&mut engine, &asset_root(options))?;
+    // Matériaux réels (phase 152) : `material.*` et les `.semat` du projet.
+    if let Err(e) = se_script::install_matter(&mut engine.world, &asset_root(options)) {
+        say!("matériaux du projet : {e}");
+    }
     se_terrain::register_terrain_components(&mut engine.registry)?;
     engine
         .world
