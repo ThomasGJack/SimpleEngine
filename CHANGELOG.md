@@ -121,6 +121,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Phase 135 — événements et minuteries des scripts.** Un script réagit au lieu de tout surveiller à chaque tick : `on_enter` / `on_exit` (nouveau composant `Zone`), `on_contact` / `on_contact_end` (2D et 3D), `on_click`, `on_player_join` / `on_player_leave`, et `on_start(self)` pour les scripts d'entité. Attente avec `timer.after` et `timer.every`, messages entre scripts avec `message.on`, `send` et `broadcast`, `entity.patch` pour ne changer que quelques champs. Abonnements et minuteries sont dans l'ECS (composant `ScriptState`) : ils continuent après un rechargement et se sauvegardent avec la scène. Une porte automatique tient en 9 lignes (`assets/scripts/porte_auto.luau`). Outils MCP `script_events` (qui attend quoi) et `send_script_event` (provoquer un événement pour essayer).
 
 ### Modifié
+- **README et wiki refaits.** Le README est plus court et montre le moteur en images. Le wiki est rangé par besoin (débuter, créer, travailler avec une IA, coder, mettre en ligne) et gagne une vingtaine de pages : lumière, monde, physique, personnages, PNJ, son, interface, plateformes, performances, liste des outils MCP… Les chiffres indiquent leur machine et leur test.
 - **Incendie entre de grands murs :** la chaleur reçue par chaque face se calcule sur tous les cœurs, avec le même résultat (environ 20 % de temps en moins sur 4 cœurs).
 
 - **Jeu web plus léger :** 12,1 Mo au lieu de 18,9 (4 Mo compressés au lieu de 5,5), avec un profil de compilation à part (`--profile web`).
