@@ -6,7 +6,9 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
 use bevy_ecs::world::World;
-use se_ecs::{AdvancedRendering, GpuLossRequest, GpuRecoveries, HdrMode, HdrOutput};
+use se_ecs::{
+    AdvancedRendering, GpuLossRequest, GpuRecoveries, GpuRecoveryStep, HdrMode, HdrOutput,
+};
 use se_render::{HdrChoice, HdrRequest, WindowRecovery, WindowRenderer};
 
 /// Délai entre deux essais tant que le pilote n'est pas revenu.
@@ -39,12 +41,37 @@ struct Pending {
     next_try: Instant,
 }
 
+/// Étapes chronométrées d'une reprise.
+pub(crate) struct Steps {
+    last: Instant,
+    list: Vec<GpuRecoveryStep>,
+}
+
+impl Steps {
+    pub(crate) fn since(start: Instant) -> Self {
+        Self {
+            last: start,
+            list: Vec::new(),
+        }
+    }
+
+    /// Fin de l'étape en cours.
+    pub(crate) fn done(&mut self, name: &'static str) {
+        let now = Instant::now();
+        self.list.push(GpuRecoveryStep {
+            name,
+            seconds: now.duration_since(self.last).as_secs_f32(),
+        });
+        self.last = now;
+    }
+}
+
 /// Reprise du rendu d'une fenêtre.
 #[derive(Default)]
 pub struct GpuRecovery {
     pending: Option<Pending>,
     /// Reprise faite, première image pas encore affichée : début de la perte et raison.
-    showing: Option<(Instant, String)>,
+    showing: Option<(Instant, String, Steps)>,
     losses: Vec<Instant>,
     /// Dernière lecture de l'écran et des réglages HDR.
     hdr_checked: Option<Instant>,
@@ -112,7 +139,10 @@ impl GpuRecovery {
         match pending.recovery.restore() {
             Ok(restored) => {
                 if pending.loss {
-                    self.showing = Some((pending.since, pending.recovery.reason().to_owned()));
+                    let mut steps = Steps::since(pending.since);
+                    steps.done("carte graphique rouverte");
+                    let reason = pending.recovery.reason().to_owned();
+                    self.showing = Some((pending.since, reason, steps));
                 }
                 publish_hdr(world, &restored);
                 self.pending = None;
@@ -141,8 +171,9 @@ impl GpuRecovery {
 
     /// Une image est affichée : la reprise en cours est finie, sa durée est publiée.
     pub fn frame_shown(&mut self, world: &mut World) {
-        if let Some((since, reason)) = self.showing.take() {
-            record(world, since, reason);
+        if let Some((since, reason, mut steps)) = self.showing.take() {
+            steps.done("première image");
+            record(world, since, reason, steps);
         }
     }
 }
@@ -184,11 +215,20 @@ pub(crate) fn forget_in_world(world: &mut World) {
 }
 
 /// Publie une reprise réussie (console et ressource [`GpuRecoveries`]).
-pub(crate) fn record(world: &mut World, since: Instant, reason: String) {
+pub(crate) fn record(world: &mut World, since: Instant, reason: String, steps: Steps) {
     let seconds = since.elapsed().as_secs_f32();
-    eprintln!("[gpu] rendu revenu en {seconds:.2} s");
+    let detail: Vec<String> = steps
+        .list
+        .iter()
+        .map(|s| format!("{} {:.2} s", s.name, s.seconds))
+        .collect();
+    eprintln!(
+        "[gpu] rendu revenu en {seconds:.2} s ({})",
+        detail.join(", ")
+    );
     let mut recoveries = world.get_resource_or_insert_with(GpuRecoveries::default);
     recoveries.count += 1;
     recoveries.last_seconds = seconds;
     recoveries.last_reason = reason;
+    recoveries.last_steps = steps.list;
 }

@@ -116,9 +116,9 @@ pub use living_sky::{
 pub use maille::Maille;
 pub use material::{
     AdvancedRendering, Decal3d, DecalShape, EmitterShape, GpuCapabilities, GpuLossRequest,
-    GpuRecoveries, HdrMode, HdrOutput, Material3d, MaterialStyle, ParticleBlend, ParticleEmitter,
-    PathTraceRequest, Pattern, PresentMode, RayTracing, ReferenceComparison, ReferenceRegion,
-    RenderStyle, Shading, Style, Upscaler,
+    GpuRecoveries, GpuRecoveryStep, HdrMode, HdrOutput, Material3d, MaterialStyle, ParticleBlend,
+    ParticleEmitter, PathTraceRequest, Pattern, PresentMode, RayTracing, ReferenceComparison,
+    ReferenceRegion, RenderStyle, Shading, Style, Upscaler,
 };
 pub use material_text::{Parsed, effect_from_text, material_from_text};
 pub use player_view::PlayerView;
