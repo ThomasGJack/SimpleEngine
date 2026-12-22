@@ -77,6 +77,10 @@ pub struct PlayerCamera {
     pub hood: [f32; 3],
     /// Yeux du conducteur au-dessus de son siège (m) : droite, haut, arrière.
     pub driver_eyes: [f32; 3],
+    /// Poste de conduite : rien n'est dessiné plus près que cette distance (m). 1,05 efface le
+    /// pare-brise opaque et le toit d'un modèle fermé ; 0,05 montre un habitacle modélisé, dont
+    /// le pare-brise doit alors être ouvert.
+    pub interior_near: f32,
 
     /// Degrés ajoutés au champ de vision à la vitesse maximale.
     pub speed_fov: f32,
@@ -125,6 +129,7 @@ impl Default for PlayerCamera {
             drive_fov: 58.0,
             hood: [0.0, 0.62, -0.35],
             driver_eyes: [0.0, 1.0, 0.05],
+            interior_near: 1.05,
             speed_fov: 14.0,
             shake: 0.5,
             motion_blur: None,

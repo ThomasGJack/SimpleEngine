@@ -1963,5 +1963,6 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Marcher vers le regard | `MoveInput.turn`, un octet (1/256 de tour) ; les deux axes tiennent dans un seul, le paquet garde sa taille | Huit directions fixes ne suffisent pas quand la caméra tourne librement ; le serveur calcule toujours le déplacement |
 | Accident au ralenti | Seule l'image de sa propre voiture est retardée (`ShownPose`) ; la simulation et le réseau n'en savent rien | Le serveur reste seul juge, et l'image rattrape avant la fin de la vue |
 | Ce qui arrête la caméra | Décor fixe et mobile piloté ; ni personnages, ni véhicules, ni objets qui roulent, ni troncs fins | Un objet qui passe ferait bondir l'image |
+| Vue intérieure | Ce qui est à moins de 1,05 m n'est pas dessiné (`interior_near`) | Les vitres d'un modèle sont opaques dans le moteur ; ce réglage marche avec toutes les voitures, et un habitacle modélisé s'affiche en le baissant |
 | Champ choisi par le joueur | Horizontal, en 16:9, de 60 à 100° | C'est l'habitude des réglages de jeu |
 | Touche C en aéronef | Reste aux volets ; V change toujours de vue | La touche servait déjà |

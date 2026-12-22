@@ -622,7 +622,7 @@ impl CameraRig {
                     eye: place + (subject.rotation * at).as_dvec3(),
                     rotation: angles(subject.rotation * turned),
                     fov: fov + 4.0,
-                    near: 0.05,
+                    near: sane(settings.interior_near, 1.05).clamp(0.02, 3.0),
                     hide_body: true,
                     shown_vehicle: None,
                 }
