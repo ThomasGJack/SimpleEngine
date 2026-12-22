@@ -169,7 +169,7 @@ impl Talker {
         }
         let mut frames = Vec::new();
         let whole = self.pending.len() / FRAME_SAMPLES * FRAME_SAMPLES;
-        for block in self.pending[..whole].chunks_exact(FRAME_SAMPLES) {
+        for block in self.pending[..whole].as_chunks::<FRAME_SAMPLES>().0 {
             self.level = rms(block);
             if self.level >= VOICE_THRESHOLD {
                 self.hang = HANG_MS / FRAME_MS;
