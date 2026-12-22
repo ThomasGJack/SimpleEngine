@@ -31,6 +31,7 @@ sha2.workspace = true
 glam.workspace = true
 anyhow.workspace = true
 se_anim.workspace = true
+se_physics.workspace = true
 
 [lints]
 workspace = true

@@ -29,7 +29,7 @@ final-status-level = "flaky"
 gpu = { max-threads = 2 }
 
 [[profile.default.overrides]]
-filter = 'package(se_render) | package(se_render2d) | (package(se_cloth) & binary(solver)) | (package(client) & (binary(character_creator) | binary(character_cloth) | binary(render_scene) | binary(scene3d) | binary(materials) | binary(matter152) | binary(layers) | binary(trait_styles) | binary(terrain26) | binary(asset_streaming) | binary(resources_demo) | binary(update_screen)))'
+filter = 'package(se_render) | package(se_render2d) | (package(se_cloth) & binary(solver)) | (package(client) & (binary(character_creator) | binary(character_cloth) | binary(render_scene) | binary(scene3d) | binary(materials) | binary(matter152) | binary(liquid153) | binary(layers) | binary(trait_styles) | binary(terrain26) | binary(asset_streaming) | binary(resources_demo) | binary(update_screen)))'
 test-group = "gpu"
 
 [[profile.default.overrides]]
@@ -37,7 +37,7 @@ filter = '(package(server) & (binary(load) | binary(combat) | binary(voice_chat)
 threads-required = "num-test-threads"
 
 [[profile.ci.overrides]]
-filter = 'package(se_render) | package(se_render2d) | (package(se_cloth) & binary(solver)) | (package(client) & (binary(character_creator) | binary(character_cloth) | binary(render_scene) | binary(scene3d) | binary(materials) | binary(matter152) | binary(layers) | binary(trait_styles) | binary(terrain26) | binary(asset_streaming) | binary(resources_demo) | binary(update_screen)))'
+filter = 'package(se_render) | package(se_render2d) | (package(se_cloth) & binary(solver)) | (package(client) & (binary(character_creator) | binary(character_cloth) | binary(render_scene) | binary(scene3d) | binary(materials) | binary(matter152) | binary(liquid153) | binary(layers) | binary(trait_styles) | binary(terrain26) | binary(asset_streaming) | binary(resources_demo) | binary(update_screen)))'
 test-group = "gpu"
 retries = 1
 

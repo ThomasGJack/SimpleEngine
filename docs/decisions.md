@@ -773,6 +773,21 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Couleur des autres matériaux | Mesurée quand elle existe, sinon estimée et signalée | Peu de matériaux courants ont un indice publié |
 | Sources | Données libres, avec licence notée par source ; MatWeb et compilations du NIST exclus | Redistribution interdite |
 
+## Liquides et gaz réels (phase 153) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Ordre | Phase faite avant les phases 119 et 121, sur ce qui n'en dépend pas | Les données, les lois et le rendu des liquides tiennent seuls |
+| Emplacement | Données et lois dans `se_matter` (pur), simulation dans un crate `se_liquid` | Les lois se testent sans moteur ; la simulation dépend de la physique et des commandes |
+| Sources | CoolProp, `chemicals` et `thermo` (MIT), refractiveindex.info (CC0), pbrt-v3 (BSD) et publications citées ; les formules prédictives de `thermo` sont refusées | Une prédiction n'est pas une mesure |
+| Forces | `ExternalForce3d`, appliquée par Rapier pendant son pas, plutôt qu'une vitesse corrigée | Corriger la vitesse faussait l'équilibre : Rapier répartit la gravité sur ses sous-pas |
+| Volume immergé | Calcul exact par découpe du collider, surface plane | La fraction immergée est un critère ; les vagues qui portent les objets relèvent de la phase 161 |
+| Cuve | Couches horizontales triées par densité, qui ne se mélangent pas ; écoulement par tube (Poiseuille puis turbulent) | Rapport des viscosités respecté, sans simulation de fluide (phase 161) |
+| Couleur de l'eau | `Water.color` devient facultative ; sans elle, la couleur vient des spectres d'absorption et de diffusion | Une seule valeur donne l'eau bleue en profondeur et claire dans un verre |
+| Réfraction et reflet | Tracé dans l'image déjà dessinée, ciel en secours | Marche sans matériel de ray tracing ; ce qui est hors de l'écran n'est pas vu |
+
+Limites connues, à reprendre par la phase indiquée : destruction et corps mous dans l'eau (119) ; ombres et caustiques dans le liquide (121) ; incandescence de la lave et changements d'état (154) ; poussée et pression des gaz (156) ; vagues, mélange et éclaboussures (161). Un objet mouillé prend le frottement « mouillé » même s'il sort de l'huile, et le tube de vidange ignore la tension de surface.
+
 ## Navigation à étages (phase 137)
 
 | Sujet | Décision | Pourquoi |

@@ -194,6 +194,16 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["create_entity"]),
     },
     EditorAction {
+        label: "+ Cuve d'eau",
+        place: "Hiérarchie",
+        mcp: tools(&["liquid_tank"]),
+    },
+    EditorAction {
+        label: "+ Étendue d'eau",
+        place: "Hiérarchie",
+        mcp: tools(&["liquid_surface"]),
+    },
+    EditorAction {
         label: "(clic) sélectionner une entité",
         place: "Hiérarchie, Viewport",
         mcp: tools(&["select_entity", "query_entities"]),
@@ -203,6 +213,16 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "(nom d'un matériau réel), finition et Mouillé",
         place: "Inspecteur (Matière réelle)",
         mcp: tools(&["matter_list", "matter_info", "matter_apply"]),
+    },
+    EditorAction {
+        label: "(nom d'un liquide réel), litres à verser et Robinet ouvert",
+        place: "Inspecteur (Liquide réel)",
+        mcp: tools(&["matter_list", "liquid_tank", "liquid_surface"]),
+    },
+    EditorAction {
+        label: "Vider",
+        place: "Inspecteur (Liquide réel)",
+        mcp: tools(&["liquid_tank"]),
     },
     EditorAction {
         label: "×",
