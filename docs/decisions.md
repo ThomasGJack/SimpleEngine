@@ -1183,6 +1183,7 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Groupes | Le chef a un vrai chemin, les autres visent une place autour de lui sans calcul de chemin tant qu'ils la voient ; la place revient au plus proche | Peu coûteux, et personne ne se croise pour changer de côté |
 | Abris | Cherchés par rayons dans le monde physique, quatre recherches par tick au plus, revérifiés deux fois par seconde | Un abri arrête vraiment les tirs, quel que soit le décor ; un obstacle sans collider n'en est pas un |
 | Limites connues | L'état « caché » est dans `NavCover`, mais aucune posture accroupie n'est jouée d'office | À relier avec les personnages (phase 127) |
+
 ## Son en relief (phase 129) — 2026-12-22
 
 | Sujet | Décision | Pourquoi |
@@ -1278,6 +1279,22 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | Fumée côté serveur | Calculée par le client seul, jamais utilisée pour décider d'un résultat | Elle est décorative ; les dégâts du feu viennent de la phase 154 |
 | Décor | `Collider3d`, terrain, et à défaut les modèles qui remplissent 60 % de leur boîte | Une scène sans collision réglée marche, et un arbre n'arrête pas la fumée comme un mur |
 | Nombre d'effets | 8 simulés au plus, les plus proches de la caméra | Mémoire et temps bornés ; les petits effets nombreux restent des particules |
+
+## Nuages et météo vivants (phase 159) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| État du ciel | Un composant léger, `LivingSky` ; nuages, pluie et éclairs s'en déduisent par des fonctions pures (`se_sky`) | Le serveur n'envoie que quelques octets, et un joueur arrivé pendant l'orage voit exactement le même |
+| Altitude des nuages | Calculée : une bulle d'air monte, se refroidit et condense (température, humidité, instabilité) | Pas d'altitude à régler, et un air sec donne des nuages hauts, comme en vrai |
+| Anciennes scènes | Elles gardent le ciel simple ; `set_sky` ou `add_weather` ajoutent le ciel vivant, et un environnement créé par l'IA l'a d'office | Aucun jeu existant ne change d'aspect tout seul |
+| Lumière dans le nuage | Première diffusion exacte (gouttes, glace, pluie), puis diffusion entre les sorties du nuage : haut, bas, soleil, opposé, côtés | C'est la théorie de la diffusion sans absorption ; elle tient en neuf lectures de densité au lieu d'un volume précalculé |
+| Écart avec la référence | 10,0 % de face, 9,3 % de côté, 8,6 % à contre-jour, 5,1 % sous une couche grise ; 8,3 % en moyenne | Mesuré par carrés de 2,3°, face à une image calculée goutte à goutte (256 rayons par pixel), hasard de la référence déduit |
+| Halo et arc-en-ciel | Issus des fonctions de phase : cristaux hexagonaux (22°), gouttes de Descartes (42° et 51°) | Ils apparaissent là où il faut sans être dessinés |
+| Tonnerre | Son calculé : une onde de choc par morceau d'éclair, qui arrive selon sa distance (Few, 1969) | Claquement près, roulement au loin, sans fichier de son |
+| Eau au sol | 0,5 mm retenus, évaporation de Penman ; couleur mouillée d'après Twomey (1986) | Un bitume sèche en trente à soixante minutes au soleil |
+| Limites | La pluie mouille aussi un sol couvert par un toit, comme la neige de la phase 22 ; l'adhérence des roues n'en dépend pas encore | À reprendre avec l'abri du vent (158) et les voitures (118) |
+| Coût du ciel | Mesure sur le PC fixe à faire ; la phase 106 reste réservée au mainteneur | Le PC est occupé par la CI du lot 5 |
+
 ## Vie privée des programmes distribués
 
 | Sujet | Décision | Pourquoi |

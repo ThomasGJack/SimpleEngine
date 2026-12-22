@@ -12,9 +12,10 @@ use std::time::{Duration, Instant};
 
 use common::Ai;
 use se_command::CommandHistory;
-use se_ecs::{Environment, Season, Weather};
+use se_ecs::{Environment, LivingSky, Season, Weather, WeatherSystem, WeatherSystemKind};
 use se_mcp::{McpConfig, McpLog, McpServer, RunState};
 use se_net::{ClientOptions, ClientState, MoveInput, NetClient, ServerConfig};
+use se_sky::SkyNow;
 use serde_json::{Value, json};
 use server::{GameServer, ServerMcp, server_tool_defs};
 
@@ -156,4 +157,77 @@ fn hundred_clients_share_weather_and_time() {
         assert_eq!(c.state(), &ClientState::Connected);
     }
     println!("{CLIENTS} clients : même météo, même heure, même saison ({checks} vérifications)");
+}
+
+/// Phase 159 : un orage est au même endroit, avec les mêmes éclairs, pour un joueur présent
+/// depuis le début et pour un autre arrivé pendant l'averse.
+#[test]
+fn a_storm_is_the_same_for_everyone_even_latecomers() {
+    let assets = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let mut config = ServerConfig::load(assets.join("server.seserver")).unwrap();
+    config.bind = [127, 0, 0, 1].into();
+    config.port = 0;
+    let mut game = GameServer::new(&config).unwrap();
+    let mut sky = LivingSky {
+        speed: 60.0,
+        ..LivingSky::default()
+    };
+    sky.add(WeatherSystem {
+        velocity: Some([15.0, 0.0]),
+        life: 0.0,
+        ..WeatherSystem::of_kind(WeatherSystemKind::Storm, [-9000.0, 0.0])
+    });
+    game.engine.world.spawn((Environment::default(), sky));
+    let udp = game.net.local_addr().unwrap();
+    let join = |name: &str| {
+        let client = NetClient::connect(ClientOptions::new(udp, name.to_owned())).unwrap();
+        // Chaque joueur a son monde, où le ciel avance tout seul entre deux nouvelles.
+        (client, se_core::Engine::new(20.0).unwrap())
+    };
+    let mut players = vec![join("présent")];
+    let start = Instant::now();
+    let mut last = start;
+    while start.elapsed() < Duration::from_secs(9) {
+        game.poll();
+        let now = Instant::now();
+        let dt = now - last;
+        last = now;
+        if players.len() == 1 && start.elapsed() > Duration::from_secs(5) {
+            players.push(join("retardataire"));
+        }
+        for (client, engine) in &mut players {
+            client.update(dt, MoveInput::default());
+            client.sync_world(&mut engine.world, &engine.registry);
+            engine.advance(dt);
+        }
+        thread::sleep(game.until_next_tick().min(Duration::from_millis(1)));
+    }
+    let look = |world: &mut bevy_ecs::world::World| {
+        let mut query = world.query::<(&Environment, &LivingSky)>();
+        let (env, sky) = query.iter(world).next().unwrap();
+        (*env, sky.clone())
+    };
+    let (env, truth) = look(&mut game.engine.world);
+    assert!(truth.clock > 400.0, "{}", truth.clock);
+    let strikes =
+        |sky: &LivingSky, env: &Environment| SkyNow::new(sky, env).strikes(0.0, truth.clock - 60.0);
+    let rain = |sky: &LivingSky, env: &Environment| SkyNow::new(sky, env).sample(-3000.0, 0.0).rain;
+    let told = strikes(&truth, &env);
+    assert!(!told.is_empty());
+    for (_, engine) in &mut players {
+        let (env, sky) = look(&mut engine.world);
+        // 60 s de ciel passent en une seconde : un cinquième de seconde d'écart au plus.
+        assert!(
+            (sky.clock - truth.clock).abs() < 12.0,
+            "{} {}",
+            sky.clock,
+            truth.clock
+        );
+        let seen = strikes(&sky, &env);
+        assert_eq!(seen.len(), told.len());
+        for (a, b) in seen.iter().zip(&told) {
+            assert!(a.at == b.at && a.position.distance(b.position) < 0.5);
+        }
+        assert!((rain(&sky, &env) - rain(&truth, &env)).abs() < 3.0);
+    }
 }

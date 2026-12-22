@@ -174,15 +174,16 @@ fn wind_offset(base: vec3<f32>, height: f32) -> vec3<f32> {
     return vec3<f32>(wind.x, 0.0, wind.y) * sway;
 }
 
-fn shade(albedo_in: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
-    let albedo = nature_albedo(albedo_in, n);
+// `at` : point éclairé.
+fn shade(albedo_in: vec3<f32>, n: vec3<f32>, at: vec3<f32>) -> vec3<f32> {
+    let albedo = nature_albedo(wet_surface(at, n, albedo_in, 0.9, 0.0).base, n);
     let l = normalize(-scene.light_dir.xyz);
     let n_dot_l = dot(n, l);
     // Feuillage : un peu de lumière traverse les feuilles (même règle que Maille Sylve, pour
     // que la frontière vraie géométrie / imposteurs ne se voie pas).
     let foliage = select(0.0, 0.35, albedo.g > albedo.r && albedo.g > albedo.b);
     let wrap = max(n_dot_l, 0.0) + foliage * max(-n_dot_l, 0.0);
-    let direct = albedo / PI * scene.light_color.rgb * wrap;
+    let direct = albedo / PI * scene.light_color.rgb * wrap * cloud_shadow(at);
     let ambient = scene.ambient.rgb * (0.75 + 0.25 * n.y) * albedo;
     // Couleur linéaire HDR : le tone mapping est fait par le post-traitement (phase 19).
     return direct + ambient;
@@ -198,6 +199,7 @@ struct MeshOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) normal: vec3<f32>,
     @location(1) color: vec4<f32>,
+    @location(2) world: vec3<f32>,
 };
 
 @vertex
@@ -210,6 +212,7 @@ fn vs_mesh(in: MeshIn, @builtin(instance_index) ii: u32) -> MeshOut {
     out.clip = scene.view_proj * vec4<f32>(world, 1.0);
     out.normal = rotate_y(in.normal, yaw);
     out.color = in.color;
+    out.world = world;
     return out;
 }
 
@@ -219,7 +222,7 @@ fn fs_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4
     if !front {
         n = -n;
     }
-    return vec4<f32>(shade(in.color.rgb, n), 1.0);
+    return vec4<f32>(shade(in.color.rgb, n, in.world), 1.0);
 }
 
 struct ImpostorOut {
@@ -227,6 +230,7 @@ struct ImpostorOut {
     @location(0) uv: vec2<f32>,
     @location(1) @interpolate(flat) right: vec3<f32>,
     @location(2) @interpolate(flat) to_cam: vec3<f32>,
+    @location(3) world: vec3<f32>,
 };
 
 @vertex
@@ -264,6 +268,7 @@ fn vs_impostor(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32)
     out.uv = vec2<f32>((f32(tile) + u) / tiles, 1.0 - v);
     out.right = right;
     out.to_cam = to_cam;
+    out.world = world;
     return out;
 }
 
@@ -275,5 +280,5 @@ fn fs_impostor(in: ImpostorOut) -> @location(0) vec4<f32> {
     }
     let t = textureSample(atlas_normal, atlas_sampler, in.uv).xyz * 2.0 - 1.0;
     let n = normalize(in.right * t.x + vec3<f32>(0.0, 1.0, 0.0) * t.y + in.to_cam * t.z);
-    return vec4<f32>(shade(albedo.rgb, n), 1.0);
+    return vec4<f32>(shade(albedo.rgb, n, in.world), 1.0);
 }

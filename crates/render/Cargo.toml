@@ -24,6 +24,8 @@ se_color.workspace = true
 ab_glyph.workspace = true
 
 [dev-dependencies]
+se_ecs.workspace = true
+se_sky.workspace = true
 naga.workspace = true
 texture2ddecoder.workspace = true
 anyhow.workspace = true

@@ -6,7 +6,7 @@
 //! Sur un serveur, le changement part chez tous les clients au tick suivant.
 
 use se_command::{Command, EntityId, assign_ids, id_of};
-use se_ecs::{Environment, Season, Weather};
+use se_ecs::{Environment, LivingSky, Season, Weather};
 use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, arg_str, json_text};
@@ -74,7 +74,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
     ]
 }
 
-fn number(args: &Map<String, Value>, key: &str) -> Result<Option<f32>, String> {
+pub(crate) fn number(args: &Map<String, Value>, key: &str) -> Result<Option<f32>, String> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(v) => v
@@ -101,7 +101,7 @@ fn describe(env: &Environment) -> Value {
 
 impl ToolContext<'_> {
     /// Entité qui porte l'environnement (et sa valeur), s'il y en a une.
-    fn environment(&mut self) -> Option<(EntityId, Environment)> {
+    pub(crate) fn environment(&mut self) -> Option<(EntityId, Environment)> {
         assign_ids(&mut self.engine.world, &self.engine.registry);
         let world = &mut self.engine.world;
         let mut query = world.query::<(bevy_ecs::entity::Entity, &Environment)>();
@@ -138,6 +138,12 @@ impl ToolContext<'_> {
                 let components = [
                     ("Name".to_owned(), json!("environnement")),
                     ("Environment".to_owned(), value),
+                    // Une scène neuve reçoit un ciel vivant (phase 159) ; les anciennes gardent
+                    // le leur jusqu'à `set_sky` ou `add_weather`.
+                    (
+                        "LivingSky".to_owned(),
+                        serde_json::to_value(LivingSky::default()).map_err(|e| e.to_string())?,
+                    ),
                 ]
                 .into_iter()
                 .collect();

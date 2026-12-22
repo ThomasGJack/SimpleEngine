@@ -209,6 +209,7 @@ impl Renderer3d {
         let morph_weights = weight_buffer(device, morph_weight_capacity);
         let lueur = LueurRenderer::new(gpu, gpu.ray_tracing().ray_query);
         let myriade = MyriadeGpu::new(device);
+        let clouds = CloudRenderer::new(gpu);
         let groups = make_groups(
             device,
             &GroupInputs {
@@ -230,6 +231,7 @@ impl Renderer3d {
                 env_sampler: &env_sampler,
                 lueur: lueur.bindings(),
                 myriade: &myriade,
+                clouds: clouds.shade(),
             },
         );
         let rt = {
@@ -403,7 +405,7 @@ impl Renderer3d {
             reference_hold: false,
             reference_error: None,
             early_submitted: false,
-            massive: MassiveRenderer::new(gpu),
+            massive: MassiveRenderer::new(gpu, clouds.shared().0),
             maille,
             maille_proxies: BTreeMap::new(),
             ranks_dirty: false,
@@ -412,7 +414,8 @@ impl Renderer3d {
             sort_scratch: SortScratch::default(),
             hlod_stats: (0, 0),
             hlod_scratch: Vec::new(),
-            nature: NatureRenderer::new(gpu),
+            nature: NatureRenderer::new(gpu, clouds.shared().0),
+            clouds,
             liquid: None,
             lueur,
             timer: GpuTimer::new(&gpu.device, &gpu.queue),
@@ -473,6 +476,7 @@ impl Renderer3d {
             env_sampler: &self.env_sampler,
             lueur: self.lueur.bindings(),
             myriade: &self.myriade,
+            clouds: self.clouds.shade(),
         }
     }
 
@@ -492,8 +496,9 @@ impl Renderer3d {
         });
         self.velocity
             .get_or_insert_with(|| VelocityPass::new(&gpu.device));
-        self.liquid
-            .get_or_insert_with(|| LiquidRenderer::new(gpu, self.nature.shared().0));
+        self.liquid.get_or_insert_with(|| {
+            LiquidRenderer::new(gpu, self.nature.shared().0, self.clouds.shared().0)
+        });
         for samples in [msaa, 1] {
             self.ensure_samples(&gpu.device, samples);
             self.nature.ensure_samples(&gpu.device, samples);

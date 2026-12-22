@@ -281,12 +281,18 @@ fn frustum_planes(view_proj: Mat4) -> [[f32; 4]; 6] {
 impl MassiveRenderer {
     /// Crée les pipelines. Les champs sont dessinés dans la passe HDR de la scène (phase 19 :
     /// couleur linéaire `Rgba16Float` + normales, profondeur `Depth32Float`), sans tone mapping.
+    /// `clouds` : disposition du groupe des nuages, pour leur ombre (phase 159).
     #[must_use]
-    pub fn new(gpu: &GpuContext) -> Self {
+    pub fn new(gpu: &GpuContext, clouds: &wgpu::BindGroupLayout) -> Self {
         let device = &gpu.device;
+        let source = [
+            include_str!("massive.wgsl"),
+            &crate::three::clouds::shade_source(3),
+        ]
+        .concat();
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("se_render.massive_shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("massive.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
         });
         let bake_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("se_render.impostor_bake_shader"),
@@ -352,12 +358,17 @@ impl MassiveRenderer {
         );
         let mesh_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("se_render.massive_mesh_layout"),
-            bind_group_layouts: &[Some(&scene_layout), Some(&draw_layout)],
+            bind_group_layouts: &[Some(&scene_layout), Some(&draw_layout), None, Some(clouds)],
             immediate_size: 0,
         });
         let impostor_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("se_render.massive_impostor_layout"),
-            bind_group_layouts: &[Some(&scene_layout), Some(&draw_layout), Some(&atlas_layout)],
+            bind_group_layouts: &[
+                Some(&scene_layout),
+                Some(&draw_layout),
+                Some(&atlas_layout),
+                Some(clouds),
+            ],
             immediate_size: 0,
         });
         let draw_pipelines = draw_pipelines(device, &shader, (&mesh_layout, &impostor_layout), 1);
@@ -920,8 +931,8 @@ impl MassiveRenderer {
     }
 
     /// Dessine les champs dans la passe HDR de la scène (`samples` échantillons, préparés par
-    /// [`Self::ensure_samples`]).
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, samples: u32) {
+    /// [`Self::ensure_samples`]). `clouds` : groupe des nuages.
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, clouds: &wgpu::BindGroup, samples: u32) {
         let Some((_, mesh_pipeline, impostor_pipeline)) =
             self.pipelines.iter().find(|(n, _, _)| *n == samples)
         else {
@@ -931,6 +942,7 @@ impl MassiveRenderer {
             return;
         }
         pass.set_bind_group(0, &self.scene_group, &[]);
+        pass.set_bind_group(3, clouds, &[]);
         pass.set_pipeline(mesh_pipeline);
         for (_, field) in &self.fields {
             for (level, lod) in field.lods.iter().enumerate() {

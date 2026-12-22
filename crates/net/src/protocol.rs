@@ -57,8 +57,9 @@ pub struct AccountProof {
 /// 18 = phase 115 (réglages du personnage dans `welcome`, état de marche exact du joueur dans
 /// son instantané, pose exacte des obstacles à l'arrêt) ;
 /// 19 = phase 141 (partie du corps et point d'arrivée dans un résultat de tir, portes, objets et
-/// armes répliqués, gestes confirmés par le serveur).
-pub const PROTOCOL_VERSION: u32 = 19;
+/// armes répliqués, gestes confirmés par le serveur) ; 20 = phase 159 (`environment.sky` : ciel
+/// vivant du serveur, mêmes nuages, averses et éclairs pour tous).
+pub const PROTOCOL_VERSION: u32 = 20;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -427,6 +428,9 @@ pub enum ServerMessage {
     Environment {
         /// État complet.
         environment: se_ecs::Environment,
+        /// Ciel vivant (phase 159), s'il y en a un.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sky: Option<Box<se_ecs::LivingSky>>,
     },
     /// Phase 65 : message d'un module de gameplay du serveur (ex. `living_city` : réglages de
     /// la ville, dont le client génère le décor), opaque pour le réseau.

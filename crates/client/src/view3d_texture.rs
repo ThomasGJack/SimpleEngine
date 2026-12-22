@@ -191,6 +191,11 @@ pub fn render_texture(
         (scene.settings.as_ref(), scene.quality.as_ref()),
     );
     scene.gather_solids(world, three);
+    let ahead = alpha.clamp(0.0, 1.0)
+        * world
+            .get_resource::<se_core::FixedStep>()
+            .map_or(0.0, |s| s.0);
+    scene.look_up(models, &camera, (ahead, true));
     let movers = scene.movers();
     // La vue de l'éditeur a sa propre caméra : jamais d'écran partagé.
     let views = [(se_render::ViewRect::FULL, camera)];
@@ -199,10 +204,7 @@ pub fn render_texture(
         post,
         dt,
         continuous: true,
-        ahead: alpha.clamp(0.0, 1.0)
-            * world
-                .get_resource::<se_core::FixedStep>()
-                .map_or(0.0, |s| s.0),
+        ahead,
         upscaling: models.upscaling_for(scene.quality.as_ref()),
     };
     for frame in &scene.frames(&views, &instances, (&agents, &movers), &settings) {

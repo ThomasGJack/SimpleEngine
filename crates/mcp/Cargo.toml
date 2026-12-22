@@ -12,6 +12,7 @@ se_compat.workspace = true
 se_anim.workspace = true
 se_combat.workspace = true
 se_ecs.workspace = true
+se_sky.workspace = true
 se_shader.workspace = true
 se_command.workspace = true
 se_liquid.workspace = true

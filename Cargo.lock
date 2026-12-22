@@ -841,6 +841,7 @@ dependencies = [
  "se_script",
  "se_script_api",
  "se_shader",
+ "se_sky",
  "se_starter",
  "se_terrain",
  "se_tilemap",
@@ -5139,6 +5140,7 @@ dependencies = [
  "se_ecs",
  "se_matter",
  "se_physics",
+ "se_sky",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -5418,6 +5420,7 @@ dependencies = [
  "se_physics",
  "se_script",
  "se_senses",
+ "se_sky",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -5574,6 +5577,7 @@ dependencies = [
  "se_script_api",
  "se_senses",
  "se_shader",
+ "se_sky",
  "se_store",
  "se_terrain",
  "se_tilemap",
@@ -5822,7 +5826,9 @@ dependencies = [
  "pollster",
  "se_anim",
  "se_color",
+ "se_ecs",
  "se_shader",
+ "se_sky",
  "serde",
  "serde_json",
  "texture2ddecoder",
@@ -5938,6 +5944,16 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "toml",
+]
+
+[[package]]
+name = "se_sky"
+version = "0.1.0"
+dependencies = [
+ "glam 0.34.3",
+ "se_ecs",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -6315,6 +6331,7 @@ dependencies = [
  "se_script",
  "se_script_api",
  "se_shard",
+ "se_sky",
  "se_starter",
  "se_terrain",
  "se_vehicle",

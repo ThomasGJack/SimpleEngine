@@ -27,6 +27,7 @@ mod brdf_table;
 mod budget;
 mod builtin;
 mod camera;
+mod clouds;
 mod crowd;
 mod crowd_gpu;
 mod cull;
@@ -63,6 +64,7 @@ pub use animation::{
 pub use budget::{BudgetController, BudgetStats, MAX_BUDGET_LEVEL, apply_level, far_update_period};
 pub use builtin::BUILTIN_MODELS;
 pub use camera::Camera3d;
+pub use clouds::{CloudFlash, CloudMap, CloudScene, MAX_FLASHES, StratusLayer};
 pub use crowd::{
     BAKE_FPS, BakedAnimation, BakedClip, CROWD_LEVELS, CrowdAgent, CrowdConfig, CrowdFrameStats,
     CrowdModelId, CrowdPlanner, CrowdShape, DEBUG_FRIEND_COLOR, DEBUG_LEVEL_COLORS,
@@ -123,7 +125,7 @@ pub use reference::{PathTraceSettings, ReferenceStats};
 pub(crate) use renderer::reference_batch;
 pub use renderer::{
     AnimationPose, Frame3d, MAX_MORPH_TARGETS, ModelId, ModelInstance, Mover, Renderer3d,
-    SHADOW_MAP_SIZE, StereoEye,
+    SHADOW_MAP_SIZE, SkyRender, StereoEye,
 };
 pub use residency::{
     MIN_STREAMED_SIDE, ModelNeed, ResidencyAction, ResidencyLimits, ResidencyPlanner,
