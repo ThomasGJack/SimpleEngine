@@ -68,7 +68,10 @@ fn entity(components: Value) -> SceneEntity {
         Value::Object(m) => m.into_iter().collect(),
         _ => Default::default(),
     };
-    SceneEntity { components: map }
+    SceneEntity {
+        components: map,
+        ..SceneEntity::default()
+    }
 }
 
 /// Petit générateur déterministe.

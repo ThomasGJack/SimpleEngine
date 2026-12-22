@@ -84,7 +84,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 *(Ajouté le 21 décembre 2026 : la v0.2 vise les débutants. Aujourd'hui, créer un projet ou ouvrir un exemple demande un terminal.)*
 
-### [ ] Phase 108 — Nouveau projet et modèles de jeu
+### [x] Phase 108 — Nouveau projet et modèles de jeu
 - **Livrables :** assistant « Nouveau projet » dans l'éditeur et le hub (nom, dossier, modèle), modèles 2D, 3D et multijoueur jouables dès la création ; liste des projets récents ; bouton « Ouvrir un exemple » ; un `.seproj` à double-cliquer pour chaque exemple ; création de projet par MCP.
 - **Validé si :** sans terminal, depuis une installation neuve, un débutant crée un projet à partir de chacun des trois modèles, le lance et le modifie en moins de 5 minutes.
 
@@ -96,12 +96,12 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 *(Un objet attachable à un autre, un serveur qui survit à un plantage, plusieurs cœurs, de très grands mondes.)*
 
-### [ ] Phase 110 — Objets attachés
+### [x] Phase 110 — Objets attachés
 - **Vague :** 1
 - **Livrables :** lien parent / enfant dans l'ECS, les scènes, les prefabs, l'éditeur, Luau, MCP et la réplication ; transform local et transform monde ; supprimer un parent traite ses enfants, annulable.
 - **Validé si :** une voiture avec 4 roues, 2 phares et un passager se déplace, se sauvegarde et se réplique d'un bloc.
 
-### [ ] Phase 111 — Cœur increvable
+### [x] Phase 111 — Cœur increvable
 - **Vague :** 1
 - **Livrables :** un système qui panique est isolé, signalé et désactivé sans arrêter le serveur ; conversion automatique des anciens fichiers (`.sescene`, `.seprefab`…) vers la version courante ; enregistrement des entrées et empreinte de l'état pour rejouer un bug.
 - **Validé si :** une panique provoquée n'arrête pas le serveur ; une partie rejouée donne la même empreinte à chaque tick ; une scène d'une version antérieure s'ouvre.
@@ -135,7 +135,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** banc de scènes au résultat connu par la formule (chute libre, pendule, plan incliné, rebond, choc entre deux masses, pile de caisses, corps articulé), lancé par les tests et par MCP ; mesure de l'énergie, de la quantité de mouvement, de la pénétration et du tremblement ; masses, frottements et rebonds tirés de la bibliothèque de matériaux (phase 152) ; réglages du solveur choisis d'après ces mesures.
 - **Validé si :** chute, pendule et rebond à 1 % près de la formule ; une caisse glisse à l'angle prévu à 1° près ; quantité de mouvement conservée à 0,1 % près dans un choc sans frottement ; une pile de 10 caisses reste immobile 60 s ; pénétration au repos sous 5 mm.
 
-### [ ] Phase 152 — Matériaux réels
+### [x] Phase 152 — Matériaux réels
 - **Vague :** 1 (sert aux phases 116, 119, 121, 130, 149 et 150)
 - **Livrables :** une seule bibliothèque de matériaux pour la lumière, la physique, le son et la destruction, à la place des réglages séparés d'aujourd'hui :
   - **tableau périodique complet** : les 118 éléments, avec masse atomique, densité, état, points de fusion et d'ébullition, conductivités et indice optique quand ils ont été mesurés ;
@@ -260,7 +260,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 *(Relier l'animation au reste du jeu.)*
 
-### [ ] Phase 125 — Animation qui agit
+### [x] Phase 125 — Animation qui agit
 - **Vague :** 2
 - **Livrables :** événements posés sur la timeline, déplacement porté par le clip (« root motion »), exposés à Luau, MCP et au réseau.
 - **Validé si :** un coup d'épée blesse à la bonne image et avance le personnage, à l'identique sur deux clients.
@@ -279,10 +279,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 *(Un vrai mixage et une écoute en relief, écrits en Rust.)*
 
-### [ ] Phase 128 — Vrai mixage
+### [x] Phase 128 — Vrai mixage
 - **Vague :** 2
 - **Livrables :** bus libres (voix, ambiance, radio), réglages par état du jeu, musique qui baisse sous la voix, limiteur, reprise si le périphérique change ou apparaît après le lancement.
 - **Validé si :** casque débranché puis rebranché en partie : le son revient seul ; 200 sons simultanés ne saturent jamais.
+- **Résultat :** 200 notes à pleine échelle sortent sous −1 dBFS sans déformation ; carte son simulée débranchée, changée, figée ou branchée après le lancement, et vrai serveur de son arrêté puis relancé : le son revient seul (`crates/audio/tests/mixer.rs`). Critère refait par MCP avec `audio_mix_check` (`crates/mcp/tests/audio_tools.rs`).
 
 ### [ ] Phase 129 — Son en relief
 - **Vague :** 3
@@ -298,10 +299,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 *(Aujourd'hui, `se_input` ne connaît que le clavier et la manette.)*
 
-### [ ] Phase 131 — Entrées complètes
+### [x] Phase 131 — Entrées complètes
 - **Vague :** 2
 - **Livrables :** souris et molette dans les actions, contextes (à pied, en voiture, menu), touches modifiables en jeu, vibrations, une manette par joueur local et écran partagé.
 - **Validé si :** un jeu de tir se joue à la souris ou à la manette, et 4 joueurs jouent sur un même écran.
+- **Résultat :** `examples/arene`, joué à la souris, à la manette et à 4 sur un écran, puis refait par MCP (`crates/client/tests/arene.rs`).
 
 ### [ ] Phase 132 — Tactile et gyroscope
 - **Vague :** 4
@@ -312,7 +314,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 *(Des liens qui ne cassent plus et des textures pour chaque machine.)*
 
-### [ ] Phase 133 — Assets sans lien cassé
+### [x] Phase 133 — Assets sans lien cassé
 - **Vague :** 2
 - **Livrables :** identifiant stable par asset, lisible dans un fichier texte à côté, chemins toujours acceptés ; réglages d'import par asset ; réimport du seul fichier modifié.
 - **Validé si :** déplacer 100 fichiers du projet de démo ne casse aucune scène.
@@ -324,33 +326,33 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 ## Bloc AH — Scripts Luau
 
-*(Aujourd'hui, un script n'a que `on_start` et `on_tick`.)*
+*(Avant la phase 135, un script n'avait que `on_start` et `on_tick`.)*
 
-### [ ] Phase 135 — Événements et minuteries
+### [x] Phase 135 — Événements et minuteries
 - **Vague :** 1
 - **Livrables :** contact, zone, clic, arrivée et départ d'un joueur, attente, messages entre scripts ; abonnements et minuteries rangés dans l'ECS, jamais dans Luau.
 - **Validé si :** une porte automatique s'écrit en moins de 10 lignes et survit à un rechargement du script.
 
-### [ ] Phase 136 — API complète et typée
+### [x] Phase 136 — API complète et typée
 - **Vague :** 2
 - **Livrables :** physique, caméra, interface, navigation, réseau ; types, documentation et auto-complétion produits depuis une seule source.
 - **Validé si :** un test vérifie que chaque fonction a son type, sa documentation et un exemple qui tourne.
 
-### [ ] Phase 157 — Compatibilité dans le temps
+### [x] Phase 157 — Compatibilité dans le temps
 - **Vague :** 2 (après les phases 111 et 136)
 - **Livrables :** version du moteur inscrite dans chaque projet ; règle publique sur ce qui peut changer entre deux versions ; fonction Luau, outil MCP ou format remplacé gardé pendant une période annoncée, avec un avertissement qui donne la nouvelle écriture ; outil qui met un projet à jour, avec aperçu et retour arrière ; plusieurs versions du moteur installables côte à côte ; projets témoins des anciennes versions rejoués avant chaque sortie.
 - **Validé si :** les projets d'exemple de chaque version publiée depuis la 0.2 s'ouvrent, se jouent et se compilent avec la version courante sans modification à la main ; retirer une fonction publique sans période de remplacement fait échouer la CI.
 
 ## Bloc AI — IA et navigation
 
-*(Aujourd'hui, le navmesh n'a qu'un niveau et les PNJ ne perçoivent rien par eux-mêmes.)*
+*(Aujourd'hui, les PNJ ne perçoivent rien par eux-mêmes.)*
 
-### [ ] Phase 137 — Navigation à étages
+### [x] Phase 137 — Navigation à étages
 - **Vague :** 2
 - **Livrables :** navmesh à plusieurs niveaux, échelles, sauts, portes, ascenseurs, tailles d'agent différentes.
 - **Validé si :** 100 PNJ rejoignent le 5e étage d'un immeuble par l'escalier et l'ascenseur.
 
-### [ ] Phase 138 — Sens des PNJ
+### [x] Phase 138 — Sens des PNJ
 - **Vague :** 3
 - **Livrables :** vue avec obstacles, ouïe reliée aux sons du jeu, mémoire de ce qui a été perçu ; utilisables par Instinct et les arbres de comportement.
 - **Validé si :** un garde entend un pas, cherche, perd le joueur caché derrière un mur, puis abandonne.

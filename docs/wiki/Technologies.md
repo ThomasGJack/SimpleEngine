@@ -24,7 +24,7 @@ SimpleEngine assemble des bibliothèques libres reconnues, chacune choisie pour 
 |---|---|---|
 | [`bevy_ecs`](https://bevyengine.org) | Stocke les entités et composants, exécute les systèmes | L'ECS le plus abouti en Rust, utilisé seul sans le reste de Bevy |
 | [`rapier2d` / `rapier3d`](https://rapier.rs) | Physique (collisions, corps rigides, articulations) | Mode « déterminisme renforcé » : mêmes calculs au bit près sur tous les PC |
-| [`kira`](https://github.com/tesselode/kira) | Audio : bus musique / effets / UI, spatialisation | Pensé pour les jeux, mixage précis |
+| [`kira`](https://github.com/tesselode/kira) | Audio : console de mixage à bus libres, spatialisation | Pensé pour les jeux, mixage précis |
 | [`taffy`](https://github.com/DioxusLabs/taffy) + [`ab_glyph`](https://github.com/alexheretic/ab-glyph) | Mise en page (flexbox) et texte de l'UI en jeu | L'UI en jeu est faite maison : légère et pilotable par l'IA |
 
 ## Scripts
@@ -72,8 +72,13 @@ Les systèmes qui n'existaient pas sous une forme adaptée ont été développé
 | **Lueur** | Éclairage global dynamique, sans précalcul | Disponible |
 | **Myriade** | Jusqu'à 4096 lumières par image, ombrées par cartes d'ombre ou lancer de rayons | Disponible |
 | **Maille** | Géométrie virtualisée : clusters de 128 triangles, niveaux de détail continus, choix fait par le GPU | Disponible |
+| **Maille Sylve** | Forêts denses : feuillage et vent, en géométrie virtualisée | Disponible |
+| **Alliage** | Matériaux en couches : vernis, rouille, poussière, neige | Disponible |
+| **Vitrail** | Transparence exacte, sans tri des objets | Disponible |
+| **Trait** | Rendu stylisé par objet : encre, aquarelle, hachures, toon | Disponible |
+| **Immersion** | Réalité virtuelle OpenXR ([détails](Realite-virtuelle)), testée sur casque simulé | Disponible |
 | **Rayons** | Ray tracing matériel : ombres douces, reflets, occlusion ambiante, path tracing temps réel | Disponible |
-| **Tamis** | Optimisation des scènes chargées : rendu piloté par le GPU, occlusion Hi-Z, LOD et HLOD, ombres en cache, upscaling temporel | En grande partie disponible |
+| **Tamis** | Optimisation des scènes chargées : tri par vue, rendu piloté par le GPU, occlusion Hi-Z, LOD et HLOD, ombres en cache, upscaling temporel | Disponible |
 | **Élan** | Optimisation CPU : profil du tick, parallélisme, LOD de simulation, réseau, chargement, Luau natif, build | Disponible |
 | **Figure** et **Miroir** | Créateur de personnage réaliste et capture faciale locale (vidéo, webcam ou voix) | Disponible |
 | **Cohue** | Foules de personnages tous différents, en quelques appels de dessin | Disponible |

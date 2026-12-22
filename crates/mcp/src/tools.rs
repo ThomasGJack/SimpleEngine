@@ -44,12 +44,33 @@ pub fn tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "delete_entity",
-            description: "Supprime une entité. Demande `confirm: true` (suppression). Annulable.",
+            description: "Supprime une entité et toutes celles qui lui sont attachées. `keep_children: true` détache d'abord les enfants directs, qui restent en place. Demande `confirm: true` (suppression). Annulable.",
             schema: object(
-                json!({ "id": id_prop(), "confirm": { "type": "boolean" } }),
+                json!({ "id": id_prop(), "keep_children": { "type": "boolean" }, "confirm": { "type": "boolean" } }),
                 &["id"],
             ),
             permission: Scenes,
+        },
+        ToolDef {
+            name: "attach_entity",
+            description: "Attache une entité à une autre : `id` suit alors `parent` (roue → voiture, phare → voiture, chapeau → personnage). Sans `local`, elle reste là où elle est ; `local` la place dans le repère du parent ({\"translation\": [x, y, z], \"rotation\": [degrés], \"scale\": [1, 1, 1]} en 3D, {\"translation\": [x, y]} en 2D). Rappeler l'outil avec un autre `local` la déplace (faire tourner une roue). Les enfants sont sauvegardés, répliqués et supprimés avec leur parent. Son Transform / Transform3d reste sa position dans le monde. Annulable.",
+            schema: object(
+                json!({ "id": id_prop(), "parent": id_prop(), "local": { "type": "object" } }),
+                &["id", "parent"],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "detach_entity",
+            description: "Détache une entité de son parent ; elle reste où elle est dans le monde. Annulable.",
+            schema: object(json!({ "id": id_prop() }), &["id"]),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "get_hierarchy",
+            description: "Arbre des objets attachés : pour chaque entité, son ID, son nom, sa place dans le repère du parent (`local`) et ses `children`. `id` : seulement cette entité et ses enfants ; sans `id` : toutes les entités qui ont des enfants (200 racines au plus).",
+            schema: object(json!({ "id": id_prop() }), &[]),
+            permission: Read,
         },
         ToolDef {
             name: "set_component",
@@ -195,7 +216,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "write_script",
-            description: "Écrit un script Luau (chemin relatif au dossier scripts, extension .luau), vérifie sa syntaxe puis le recharge à chaud. Écraser un script existant demande `confirm: true`. Un script attaché à une entité par le composant {\"Script\": {\"path\": \"x.luau\"}} définit `function on_tick(self: number, dt: number)` ; API : entity.get/set/create/delete/exists, world.query/tick, input.pressed/just_pressed/just_released/value/axis(action) (actions d'input.toml, clavier + manette) et input.key_down(touche), audio.play(bus, chemin)/music(chemin)/stop_music()/set_volume(bus, v) (bus : music, effects, ui), i18n.t(clé, {arguments})/language()/set_language(code), log.info/warn/error.",
+            description: "Écrit un script Luau (chemin relatif au dossier scripts, extension .luau), vérifie sa syntaxe puis le recharge à chaud. Écraser un script existant demande `confirm: true`. Un script attaché à une entité par le composant {\"Script\": {\"path\": \"x.luau\"}} définit `function on_tick(self: number, dt: number)` et, s'il en a besoin, `on_start(self)`, `on_enter(self, other)` / `on_exit(self, other)` (composant Zone : {\"size\": [4, 3, 4]}), `on_contact(self, other)` / `on_contact_end(self, other)` (colliders), `on_click(self, button, by)`, `on_player_join(self, player, name)` / `on_player_leave(self, player, name)`. Attendre : timer.after(secondes, \"fonction\", donnée?), timer.every, timer.cancel ; parler à un autre script : message.on(nom, \"fonction\"), message.send(id, nom, donnée?), message.broadcast(nom, donnée?) ; zone.inside(id)/count(id). La fonction est désignée par son nom (globale, sans `local`) : tout survit au rechargement. API : entity.get/set/patch/create/delete/exists, world.query/tick, input.pressed/just_pressed/just_released/value/axis(action, joueur?) (actions d'input.toml, clavier, souris et manette), input.motion(négatif, positif) (visée en degrés), input.set_context(nom) et input.key_down(touche), audio.play(bus, chemin)/music(chemin)/stop_music()/set_volume(bus, v) (bus : music, effects, ui, voice, ambience, radio, ou un bus créé avec set_audio_bus)/set_mix(mixage) (game, menu, pause, cinematic…), i18n.t(clé, {arguments})/language()/set_language(code), log.info/warn/error.",
             schema: object(
                 json!({
                     "path": { "type": "string" },
@@ -255,7 +276,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "create_resource",
-            description: "Crée une ressource vide (dossiers server/, client/, shared/ + manifeste .seres), arrêtée. Les scripts globaux listés (ex. server_scripts: [\"server/main.luau\"]) définissent `function on_start()` et `function on_tick(dt: number)` ; les autres .luau sont des scripts d'entité (composant {\"Script\": {\"path\": \"<nom>/server/x.luau\"}}). Écrire ensuite les scripts avec write_script (chemin « <nom>/server/main.luau ») puis appeler restart_resource.",
+            description: "Crée une ressource vide (dossiers server/, client/, shared/ + manifeste .seres), arrêtée. Les scripts globaux listés (ex. server_scripts: [\"server/main.luau\"]) définissent `function on_start()`, `function on_tick(dt: number)` et les mêmes événements que les scripts d'entité, sans `self` (ex. `on_player_join(player, name)`) ; les autres .luau sont des scripts d'entité (composant {\"Script\": {\"path\": \"<nom>/server/x.luau\"}}). Écrire ensuite les scripts avec write_script (chemin « <nom>/server/main.luau ») puis appeler restart_resource.",
             schema: object(
                 json!({
                     "name": { "type": "string", "description": "minuscules, chiffres, _ ou -" },
@@ -289,6 +310,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
         },
     ];
     // Phase 7 : actions d'entrée, traductions, sons.
+    defs.extend(crate::inputs::defs());
     defs.extend(crate::game_data::defs());
     defs.extend(crate::pixel::pixel_tool_defs());
     defs.extend(crate::ui::defs());
@@ -301,7 +323,9 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::twod::defs());
     defs.extend(crate::code::code_tool_defs());
     defs.extend(crate::debugger::debugger_tool_defs());
+    defs.extend(crate::script_events::defs());
     defs.extend(crate::audio::audio_tool_defs());
+    defs.extend(crate::mixer::mixer_tool_defs());
     defs.extend(crate::generation::defs());
     defs.extend(crate::gamegen::defs());
     defs.extend(crate::world::world_tool_defs());
@@ -319,11 +343,16 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::deploy::defs());
     // Phase 59 : cinématiques, mode photo, replays.
     defs.extend(crate::cine::cine_tool_defs());
+    // Phase 111 : cœur increvable.
+    defs.extend(crate::reliability::defs());
     // Phase 60 : pipeline d'assets et prefabs.
     defs.extend(crate::assetpipe::assetpipe_tool_defs());
+    defs.extend(crate::asset_links::asset_link_tool_defs());
+    defs.extend(crate::upgrade::upgrade_tool_defs());
     // Phase 44 : voir la réflexion de l'IA.
     defs.extend(crate::flow_tools::defs());
     defs.extend(crate::populate::defs());
+    defs.extend(crate::senses::defs());
     // Phase 82 : Semis, génération procédurale par graphes.
     defs.extend(crate::proc::defs());
     // Phase 77 : Figure, personnages réalistes.
@@ -339,6 +368,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     // Phase 68 : dialogues IA maison.
     defs.extend(crate::talk::defs());
     defs.extend(crate::materials::defs());
+    defs.extend(crate::matter::defs());
     // Phase 42 : lumières et réglage fin des matériaux.
     defs.extend(crate::lights::defs());
     defs.extend(crate::quality::defs());

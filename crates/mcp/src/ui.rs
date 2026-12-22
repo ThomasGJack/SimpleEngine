@@ -141,6 +141,25 @@ fn key_label(key: &str) -> String {
     }
 }
 
+/// Bouton, mouvement ou molette de souris lisible.
+fn mouse_label(binding: &Binding) -> String {
+    match binding.to_string().as_str() {
+        "Mouse:Left" => "Clic gauche",
+        "Mouse:Right" => "Clic droit",
+        "Mouse:Middle" => "Clic molette",
+        "Mouse:Back" => "Souris 4",
+        "Mouse:Forward" => "Souris 5",
+        "MouseAxis:X+" => "Souris →",
+        "MouseAxis:X-" => "Souris ←",
+        "MouseAxis:Y+" => "Souris ↑",
+        "MouseAxis:Y-" => "Souris ↓",
+        "Wheel:Up" => "Molette ↑",
+        "Wheel:Down" => "Molette ↓",
+        other => return other.to_owned(),
+    }
+    .to_owned()
+}
+
 /// Bouton de manette lisible (disposition Xbox : `South` → « A »).
 fn pad_label(binding: &Binding) -> Option<String> {
     let text = binding.to_string();
@@ -182,12 +201,15 @@ fn control_row(map: &InputMap, action: &str, label: Option<&str>) -> ControlRow 
         .iter()
         .find_map(|b| match b {
             Binding::Key(k) => Some(key_label(k)),
+            Binding::MouseButton(_) | Binding::MouseAxis { .. } | Binding::Wheel(_) => {
+                Some(mouse_label(b))
+            }
             _ => None,
         })
         .unwrap_or_default();
     let pad = bindings
         .iter()
-        .filter(|b| !matches!(b, Binding::Key(_)))
+        .filter(|b| b.is_gamepad())
         .find_map(pad_label)
         .unwrap_or_default();
     ControlRow {

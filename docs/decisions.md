@@ -38,6 +38,9 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 |---|---|---|
 | Langage | Luau via `mlua` | Syntaxe Lua connue, typage optionnel, sandbox intégrée, très connu des IA |
 | Règle | L'état vit dans l'ECS, jamais dans Luau | Hot reload sans perte |
+| Événements (phase 135) | Fonctions nommées (`on_enter`, `timer.after(2, "close")`), jamais de fonction Luau gardée ; pas de `wait()` qui suspend un script | Une fonction ou une coroutine en attente serait perdue au rechargement et ne se sauvegarde pas |
+| Zones | Composant `Zone` testé sur la position des entités, sans rapier | Les joueurs réseau n'ont pas de corps physique ; marche en 2D, en 3D et sans physique |
+| Ordre d'un tick de scripts | `on_start`, événements et messages, minuteries, `on_tick` ; un message est reçu au tick suivant | Déterministe, aucune boucle infinie de messages |
 
 ## Éditeur et IA
 
@@ -78,12 +81,12 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Sujet | Décision |
 |---|---|
 | Input | Système d'actions (`input.toml`), `winit` + `gilrs` |
-| Audio | `kira`, bus musique / effets / UI |
+| Audio | `kira`, console de mixage à bus libres (phase 128) |
 | Physique 2D | AABB maison, puis `rapier2d` côté serveur |
 | UI en jeu | Maison + `taffy` (egui réservé à l'éditeur) |
 | Texte de l'UI en jeu | `ab_glyph` (rastérisation, police variable) + police Manrope (OFL, celle du thème Forge). Ajouté en phase 7 : `taffy` ne dessine pas le texte |
 | Résolution de l'UI | Virtuelle (720 de haut), mise à l'échelle de l'écran ; texte rastérisé à la taille réelle |
-| Sortie audio absente | Moteur muet (backend factice kira) : le jeu tourne, sans son |
+| Sortie audio absente | Le mixage avance en silence et la sortie est reprise dès qu'un périphérique apparaît (phase 128) |
 | Localisation | Clés + JSON par langue, import/export CSV |
 | Sauvegardes | Serveur : PostgreSQL. Client : réglages locaux en JSON versionné |
 | Build | Runtime release + `.sepak` (zip), bouton « Build » dans l'éditeur |
@@ -430,7 +433,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Transport | Voix sur le canal non fiable de `renet2`, 1er octet `KIND_VOICE_UP` (6) / `KIND_VOICE_DOWN` (7) ; chat en JSON fiable : `ClientMessage::Chat` de la phase 41 (modération : sourdine, spam, toxicité) puis `se_chat` (commandes, canaux, portée), renvoyé par `ServerMessage::ChatMessage` avec le message `se_chat` opaque ; `PROTOCOL_VERSION` 12 | Une voix en retard ne vaut rien : pas de renvoi ; une seule entrée du chat, modérée avant d'être routée ; le réseau ne dépend pas du chat |
 | Routage | Serveur : chaque trame repart vers les auditeurs dans le rayon (25 m, grille), avec un **gain calculé par le serveur** (courbe `inverse` par défaut, plein volume sous 1,5 m, 0 au rayon) ; radio = même fréquence, pleine voix sans limite de distance ; téléphone 1 à 1 ; canaux nommés (`/vc`) | Serveur autoritaire : un client ne peut pas s'entendre « de loin » ; le client n'a qu'à appliquer le gain |
 | Débit | Au plus **4 voix par auditeur** et par tick (les plus fortes, radio/téléphone d'abord), voix sous 1 % non transmises → ≤ 18,4 Ko/s de voix par joueur même dans une foule | Objectif < 20 Ko/s par joueur (CLAUDE.md §9) |
-| Mixage client | `VoiceMixer` (effet radio passe-bande + saturation, téléphone passe-haut, limiteur doux) → blocs PCM 8 kHz joués sur le bus **effets** via `AudioEngine::play_pcm` (kira `StaticSoundData`) | Pas de nouvelle API audio bas niveau ; réglable par le volume du bus |
+| Mixage client | `VoiceMixer` (effet radio passe-bande + saturation, téléphone passe-haut, limiteur doux) → blocs PCM 8 kHz joués sur le bus **voix** (phase 128) via `AudioEngine::play_pcm` (kira `StaticSoundData`) | Pas de nouvelle API audio bas niveau ; réglable par le volume du bus |
 | Chat | Canaux proximité (20 m), global, guilde, privé, système ; `/me`, `/do` = proximité avec bulle ; filtre de mots entiers (`chat_filter.json` v1, écrasement confirmé) ; seau à jetons 5 messages puis 1/s ; historique 500 | Rythme RP lent ; IA capable de modérer par MCP |
 | Traduction IA | Chaque message destiné à un joueur d'une autre langue (`/lang`) crée une tâche ; l'IA la traite par MCP (`chat_pending_translations` → `chat_submit_translation`) ou un `Translator` branché dans le serveur | Aucune clé d'API ni appel réseau dans le moteur ; l'IA qui pilote le serveur fait la traduction |
 | Bulles | Côté client, une bulle par entité (la plus récente), dessinée avec `se_ui` au-dessus de la position interpolée | egui réservé à l'éditeur |
@@ -717,6 +720,34 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Instantané `--restore` | Les entités de la ville sont recréées à chaque démarrage, seul le composant `LivingCity` compte | Une ville corrigée ou agrandie s'applique au redémarrage |
 | Refus de version | « Installe la dernière version. » au lieu de « Mets à jour via Steam. » | Les jeux du moteur ne sont pas tous sur Steam |
 
+## Compatibilité dans le temps (phase 157)
+
+Règle publique : [`compatibilite.md`](compatibilite.md).
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Période d'annonce | Deux versions mineures avant la 1.0, puis jusqu'à la majeure suivante | Assez long pour corriger, assez court pour ne pas figer un moteur jeune |
+| Formats de fichiers | Lisibles pour toujours | Un vieux projet vaut plus que quelques lignes de conversion |
+| Table des remplacements | Un fichier TOML ; le code de l'ancienne fonction disparaît tout de suite | Une seule implémentation à maintenir, et la même table sert à avertir, à traduire et à réécrire |
+| Contrôle en CI | Un test qui relève l'API sur un vrai serveur et un vrai éditeur | Rien à déclarer : une fonction ajoutée est suivie dès sa publication |
+| Témoins | Depuis la 0.1.0, alors que la roadmap demande la 0.2 | Seule la 0.1.0 est publiée : sans elle, le contrôle ne vérifierait rien aujourd'hui |
+| Ouvrir un ancien projet | Jamais de mise à jour automatique des scripts | Un aperçu d'abord ; l'ancienne écriture marche en attendant |
+| Version d'ouverture (double-clic) | Celle du projet si elle est installée, sinon une plus récente | Pas de surprise au milieu d'un projet |
+| Crate `se_compat` | Nouveau, sans dépendance nouvelle | Lu par l'ECS, les scripts, le MCP et le build |
+
+## Assets sans lien cassé (phase 133)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Où vit l'identifiant | Une fiche `.semeta` (TOML) à côté de chaque asset, suivie par Git | Lisible, déplacée avec le fichier, sans base centrale à fusionner |
+| Ce qu'écrivent les scènes | Toujours des chemins ; `id:…` est accepté mais jamais imposé | Une scène reste lisible par un humain et par une IA |
+| Fichier déplacé sans sa fiche | Retrouvé par son contenu, sinon par son nom s'il est unique | L'explorateur ne déplace pas la fiche tout seul |
+| Ancienne place reprise par un autre fichier | Le lien désigne le nouveau fichier | C'est ce que fait quelqu'un qui remplace une image |
+| Réparation dans l'éditeur | Automatique et hors historique ; par MCP, annulable | Annuler dans l'éditeur remettrait des liens aussitôt réparés |
+| Fichiers à nom fixe, `resources/`, `i18n/` | Pas de fiche | Le moteur les cherche à un endroit précis |
+| Jeu distribué | Pas de fiches ; un petit `asset_index.json` seulement si un lien en dépend | Rien d'inutile à télécharger |
+| Dépendances | `sha2` et `toml` (déjà utilisées) entrent dans `se_core` | Aucune nouvelle brique |
+
 ## Roadmap par système (phases 110 à 171) — 2026-12-21
 
 | Sujet | Décision | Raison |
@@ -736,3 +767,150 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Voix | Opus par une bibliothèque Rust (phase 130), à la place de l'ADPCM maison | Moins de débit à qualité égale |
 | Texte | Mise en forme par une bibliothèque Rust (phase 143) | Écritures arabe, hébraïque et indiennes |
 | Mobile | Android et iOS deviennent des plateformes officielles (phase 147) | Objectif du moteur |
+| API Luau | Une seule table décrit chaque fonction (types, explication, exemple) ; complétion, fichier `.d.luau`, wiki, MCP et tests en sortent. Les nouvelles fonctions prennent des arguments à la suite, contrôlés avant l'appel ; les services de gameplay gardent leur table d'arguments, partagée avec le MCP (phase 136) | Une documentation écrite à part finit fausse ; un débutant lit `camera.follow(self)` sans aide |
+| Réseau des scripts | Messages `net.*` sur le canal d'extension existant, expéditeur donné par la connexion, 32 messages par joueur et par tick ; rien ne passe par `message.*` (préfixe `net:` réservé) (phase 136) | Un client ne peut ni usurper un joueur ni déclencher un message interne du serveur |
+| Poussée et impulsion | `physics.push` ajoute une vitesse, quelle que soit la masse ; `physics.impulse` donne une quantité de mouvement (N·s) (phase 136) | Un débutant règle un saut en m/s ; la version physique reste disponible |
+| Navigation des scripts | `nav.go_to` construit seul le maillage des chemins s'il n'existe pas (phase 136) | Marche dès le premier essai, sans réglage |
+
+## Entrées et écran partagé (phase 131)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Contextes | Un seul contexte actif par joueur, plus les actions de `[actions]`, valables partout | Plus simple à comprendre qu'une pile de priorités ; un menu et une voiture ne sont jamais actifs ensemble |
+| Visée | `input.motion` renvoie des degrés, à la souris (`mouse_sensitivity`) comme au stick (`stick_speed`) | Le même script marche avec les deux, quel que soit le nombre d'images par seconde |
+| Contexte changé touche enfoncée | La touche ne compte dans le nouveau contexte qu'après avoir été relâchée | Le clic qui ferme un menu ne tire pas |
+| Manettes | Seul : toutes les manettes commandent le joueur. À plusieurs : une chacun, le premier garde clavier et souris ; une place ne change plus de main | On branche et on joue, sans écran de choix obligatoire |
+| Touches du joueur | Écarts avec le jeu gardés dans `input_user.toml` (dossier du joueur), pas de copie complète | Une mise à jour du jeu peut ajouter ou changer des actions sans effacer ses choix |
+| Écran partagé | Chaque vue est rendue dans sa texture avec son propre historique, puis posée à l'écran | Image identique à la caméra seule ; aucun mélange entre les vues |
+| Lumière à plusieurs vues | Sondes à la place de Lueur, sans cache d'ombres, budget de temps divisé par le nombre de vues | Lueur garde un seul historique de caméra ; l'éclairage reste cohérent entre les vues |
+| Éditeur | La souris et la molette vont au jeu en lecture ; l'écran partagé se voit dans la capture et le client, pas dans la vue de l'éditeur | La vue de l'éditeur garde sa propre caméra (phases 145 à 147) |
+
+## Mixage (phase 128)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Console | `assets/audio/mixer.toml` facultatif : sans lui, six bus, quatre mixages, la musique qui baisse sous la voix et le limiteur existent déjà | Un débutant n'a rien à régler ; un fichier court ne décrit que ce qui change |
+| Volumes | Total d'un bus = joueur × console × mixage, multiplié par celui de ses parents | Le réglage du joueur n'est jamais écrasé par un état du jeu |
+| Choix du mixage | Demande explicite, sinon mixage lié à l'état musical, sinon celui par défaut | Un combat change la musique et le mixage d'un coup, une pause reste prioritaire |
+| Atténuation | Calculée sur le fil audio, sur le niveau réellement entendu du bus déclencheur ; deux déclencheurs ne s'ajoutent pas | Ne dépend pas des images par seconde ; une voix coupée par le joueur ne baisse pas la musique |
+| Limiteur | Maison, à anticipation (4 ms de retard), plafond −1 dBFS, dernier traitement avant le volume général | Le plafond est garanti par le calcul sans écrêter ; le compresseur de kira laisse passer les attaques |
+| Carte son | `se_audio` ouvre `cpal` lui-même au lieu de passer par la sortie de kira ; `cpal` devient une dépendance directe (il était déjà compilé avec kira) | La sortie de kira abandonne pour de bon si aucun périphérique ne reste quand le casque est débranché, et refuse de démarrer sans carte son |
+| Pendant la coupure | Le mixage continue en silence | La musique et les sons reprennent là où ils en seraient, sans rien relancer |
+| Carte figée | Sans appel de la carte pendant 2 s, elle est rouverte | Certains pilotes s'arrêtent sans signaler d'erreur (vu avec un serveur de son arrêté) |
+| Client multijoueur | La voix des joueurs passe sur le bus `voice` ; ce mode a son propre moteur audio, sans musique pour l'instant | La baisse de la musique y servira quand il jouera les sons de la scène |
+
+## Nouveau projet et modèles de jeu (phase 108)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Crate `se_starter` | Création de projet, modèles, projets récents et exemples dans un crate léger, sans moteur | L'éditeur, les outils MCP et l'installeur partagent le même code |
+| Modèles | Trois modèles embarqués dans les programmes, scripts commentés, réglages dans le composant `Data` | Un débutant règle son jeu depuis l'inspecteur avant de lire le code |
+| Projet sans fenêtre dédiée | L'écran d'accueil occupe toute la fenêtre ; sans projet, l'éditeur travaille dans un brouillon du dossier de données | L'éditeur et le serveur MCP restent disponibles avant le premier projet |
+| Changement de projet | La disposition des panneaux, le serveur MCP, ses jetons et les builds en cours sont gardés | Un client IA n'a pas à se reconnecter |
+| Exemples | Toujours ouverts dans une copie | Une mise à jour du moteur ne peut pas effacer le travail de l'utilisateur |
+| Vue 3D de l'éditeur | Rendu du jeu avec une caméra orbitale ; caméra de la scène pendant Play | Ce qu'on voit dans l'éditeur est ce que verra le joueur |
+| Déplacement en 3D | Seul l'objet déjà sélectionné se déplace ; glisser à côté tourne la caméra | Pas de déplacement involontaire |
+| `UiLabel` | Répliqué et dessiné partout où le jeu s'affiche | Un tableau des scores écrit par le serveur est visible sans script client |
+| « Jouer à plusieurs » | Serveur sur `127.0.0.1` et deux clients, lancés comme programmes séparés | Même code que le jeu publié, rien d'exposé sur le réseau |
+| Build sans Rust | Runtime précompilé dans `bin/runtime/`, livré par l'installeur ; compilation gardée dans le dépôt | Un débutant n'installe pas de chaîne de compilation |
+| Travail non enregistré | Les outils MCP de changement de projet refusent, sauf `discard: true` | Règle de confirmation avant écrasement |
+| Écran « Projets » du hub | Crée le projet lui-même puis lance l'éditeur avec `--project` | Fonctionne avec toutes les versions installées |
+| Dépendances | `image` dans l'éditeur, `wgpu` dans le client | Déjà dans la stack validée |
+
+## Tutoriels et aide aux débutants (phase 109)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Tutoriel | Il regarde l'état de l'éditeur et n'agit jamais à la place de l'utilisateur | Les gestes appris servent ensuite ; l'IA peut suivre le même parcours par MCP |
+| Projet du tutoriel | Un vrai projet, créé depuis le modèle de plateforme 2D | L'utilisateur termine avec un jeu compilé qu'il peut continuer |
+| Avancement | `tutoriel.json` dans le dossier de données de l'éditeur | Reprise possible, projet non modifié |
+| « Ajouter un script » | Script de départ commenté, qui bouge l'objet tout de suite | Un résultat visible avant d'écrire du code |
+| Nouvelle scène | Nom demandé à la création, option « scène de départ » cochée | Pas de fichier `sans_titre`, pas d'édition du `.seproj` à la main |
+| Erreur au démarrage | Message dans une fenêtre du système (PowerShell, `osascript`, `zenity` ou `kdialog`), sans dépendance | Un programme lancé d'un double-clic n'a pas de console |
+| Exemples | Attrape-étoiles (2D), circuit (3D, voiture), loup (en ligne), survie | Un exemple commenté par genre demandé dans la roadmap |
+| Code du wiki | Identique aux scripts de l'exemple, vérifié par un test | Un tutoriel ne peut pas se périmer sans que les tests le disent |
+| Validation | Phase non cochée tant qu'une personne qui n'a jamais codé n'a pas terminé le tutoriel | Critère de la roadmap |
+
+## Objets attachés (phase 110)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Position | `Transform` et `Transform3d` restent la position dans le monde ; la place locale est dans `Parent.local` | Rendu, physique, réseau et scripts existants marchent sans changement |
+| Écriture d'un enfant | Écrire sa position monde recalcule sa place locale par rapport au parent | Un passager marche sur un bateau qui avance sans code particulier |
+| Échelle | Position, rotation et échelle se combinent séparément, sans cisaillement | Un transform reste toujours lisible et inversible ; même choix que la plupart des moteurs |
+| Suppression | Supprimer un parent supprime ses enfants, sauf les joueurs, détachés sur place ; `keep_children` les garde tous | Pas de roue orpheline, et un joueur ne disparaît jamais avec sa voiture |
+| Réseau | La zone d'intérêt d'une famille est celle de son ancêtre ; un enfant ne reçoit aucun instantané tant que le client connaît son parent | Apparition d'un bloc, aucune pièce en retard, moins de débit |
+| Physique | Un corps dynamique attaché est piloté par son parent (cinématique) ; les formes composées restent à la phase 114 | Un objet porté ne doit pas tomber des mains de son porteur |
+
+## Cœur increvable (phase 111)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Panique d'un système | Attrapée, signalée, système désactivé jusqu'à `system_enable` ; pas de nouvel essai automatique | Un système cassé qui repanique à chaque tick coûterait plus cher que son absence |
+| Désactivation | Par la ressource `Stepping` de `bevy_ecs` (feature `bevy_debug_stepping`), posée seulement s'il y a un système à arrêter | Aucun coût quand tout va bien, aucun fork de `bevy_ecs` |
+| Profil de compilation | `panic = "unwind"` reste obligatoire (défaut de Rust) | Avec `abort`, une panique arrêterait le programme sans rien isoler |
+| Anciens fichiers | Convertis en mémoire à l'ouverture, écrits dans la nouvelle version à l'enregistrement ; `upgrade_files` pour tout un projet | Ouvrir un fichier ne le modifie jamais |
+| Partie rejouable | État de départ, entrées, modifications venues de l'extérieur du tick et empreinte par tick, en JSON (`.sesession`) | Un bug se partage par un fichier lisible, et l'écart est daté et nommé |
+| Relecture | Refusée tant que des joueurs sont connectés | Elle remplace le monde |
+| Démarrage de l'enregistrement | Le monde est reposé à neuf, sauf si des joueurs sont connectés | Les caches (physique, scripts) repartent du même point qu'à la relecture |
+
+## Matériaux réels (phase 152) — 2026-12-21
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Emplacement | Un crate pur `se_matter`, sans dépendance au moteur ; données TOML embarquées, complétées par les `.semat` du projet | Lumière, physique, son et destruction lisent la même source |
+| Valeur inconnue | Absente du fichier et listée comme inconnue ; si un système a besoin d'un nombre, il prend une valeur marquée `estimated` ou `engine_default`, et la commande le dit | Ne jamais faire passer une hypothèse pour une mesure |
+| Valeurs théoriques | Densités calculées d'éléments jamais pesés écartées | Ce ne sont pas des mesures |
+| Seconde source | Une confirmation doit être indépendante : les lignes d'une base qui recopient la première source ne comptent pas. En cas de désaccord, la marge couvre les deux et une note le dit | Une copie ne confirme rien |
+| Frottement et rebond d'un objet seul | Frottement du matériau contre lui-même, rebond contre du béton ; `Library::contact` donne la valeur du couple | Rapier n'a qu'un coefficient par collider ; le couple réel arrive avec les phases 116 et 150 |
+| Couleur des métaux | Calculée depuis l'indice optique complexe et l'œil standard CIE 1931, jamais réglée à la main | Critère de la phase |
+| Couleur des autres matériaux | Mesurée quand elle existe, sinon estimée et signalée | Peu de matériaux courants ont un indice publié |
+| Sources | Données libres, avec licence notée par source ; MatWeb et compilations du NIST exclus | Redistribution interdite |
+
+## Captures et occlusion fidèles (phase 105) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Image isolée (`screenshot`, images de référence) | Aucun historique, aucune fusion lointaine (HLOD) en attente, aucun niveau de qualité automatique ; 32 rayons d'ombre par pixel | La même scène donne la même image, et l'ombre n'a pas d'images suivantes pour se lisser |
+| Ordre de dessin | Par nom de modèle, pas par ordre de chargement | Recharger une scène ne change plus un seul pixel |
+| Fusion HLOD du début | Cellules fusionnées en parallèle ; au-delà de 20 000 objets, ceux qui attendent leur première fusion restent hors de la structure de rayons | La structure n'est plus refaite avec 200 000 objets à chaque image ; au loin, reflets et ombres tracées arrivent quelques images plus tard |
+| Reprojection temporelle | Matrice « image courante vers précédente » calculée en `f64` sur le CPU | En `f32`, l'erreur loin de l'origine décalait l'historique et dentelait les arêtes |
+| Lueur sans sonde visible | Six rayons fixes en cosinus depuis la surface | Une façade de ruelle ne tombe plus au noir |
+
+## Navigation à étages (phase 137)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Source des étages | Les colliders fixes (et `NavSurface` pour un décor sans collision) sont lus comme des solides ; aucun maillage de navigation à dessiner | Un débutant pose ses murs et ses dalles, les PNJ suivent |
+| Couche du sol | Inchangée ; les étages s'ajoutent tuile par tuile, là où il y a des solides | Une ville sans étage garde ses chemins et ses temps de calcul |
+| Tailles d'agent | Un maillage par taille déclarée (`AgentSize`) | Exact et simple à lire ; un seul maillage avec des largeurs par portail serait plus court en mémoire, mais plus lent à chaque recherche |
+| Escalier ou ascenseur | Chaque agent compare la durée : 1 m de montée coûte 2,2 m de marche, l'attente dépend du nombre de personnes devant la cabine | La foule se répartit sans règle écrite à la main |
+| Portes et cabines | Corps cinématiques dont l'état est dans des composants, pilotés à pas fixe par la navigation | Même résultat à chaque exécution, sauvegarde et réplication gratuites |
+| Dépendances | `se_nav` dépend de `se_physics` pour lire `Collider3d` | Une seule description de la forme d'un objet |
+
+## Animation qui agit (phase 125)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Où vivent les événements et le déplacement | Dans le `.seclip`, à côté des clés ; un `.glb` exporté les perd et l'outil le dit | Une seule timeline à éditer ; glTF n'a pas de place standard pour eux |
+| Instant d'un événement | Instant exact du clip et place exacte du personnage à cet instant, même entre deux ticks | Un coup a la même portée à 10, 20 ou 60 Hz |
+| Émotes sur le réseau | Ancrées sur un tick du serveur (`EmoteClock`), plus sur l'horloge de chaque client | Même image au même tick chez tous ; écart mesuré entre deux clients : 0 m |
+| Clients | Ils retrouvent seuls les événements dans le clip, pour les sons et les effets ; seul le serveur déplace et blesse | Aucun message réseau de plus, serveur autoritaire |
+| Joueur qui frappe | `MoveLock` tant que son clip le déplace : les touches sont lues mais ne le font pas marcher, et il se voit à la place du serveur | Prédire une marche que le serveur refuse le ferait trembler |
+| Coup qui blesse | Événement `hit` appliqué au même tick par `se_combat` : portée, ouverture, hauteur, décor fixe entre les deux | Une épée marche sans script ; un autre nom d'événement laisse la règle au jeu |
+| Obstacles | Rayons à deux hauteurs et glissement le long du mur (`stop_at_walls`) | Suffisant pour un pas ; le personnage solide de la phase 115 pourra remplacer cette règle, branchée par `RootMotionRule` |
+| Pieds du geste « coup d'épée » | Cibles IK calculées à partir de l'avancée du corps | Un pied posé ne glisse pas pendant que le personnage avance |
+
+## Sens des PNJ (phase 138)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Niveau d'un bruit | En décibels à 1 m, moins 6 dB à chaque doublement de la distance (loi de l'inverse du carré) | Loi physique, et des valeurs que l'on trouve partout : pas 50, voix 60, cri 85, tir 140 |
+| Murs et sons | Un mur retire 30 dB ; le son peut aussi faire le tour par le chemin le plus court du navmesh, et le plus fort des deux est entendu | Une porte ouverte change ce qu'on entend, sans simuler l'onde ; la phase 129 (propagation du son) pourra remplacer cette règle |
+| Source des bruits | Journal `se_command::Noises`, rempli par les pas, les chocs, les tirs, les émetteurs et `audio.play` ; consommé au tick suivant | Un seul endroit pour tous les systèmes, sans dépendance du son vers l'IA ; rejoué à l'identique (phase 111) |
+| Pas | Ceux de l'animation s'il y en a (événement `pas`, `step` ou `footstep` du clip), sinon déduits de la distance parcourue ; niveau selon la vitesse | Un personnage sans animation s'entend aussi, un personnage animé s'entend quand son pied touche le sol |
+| Vue | Portée, angle, et trois rayons (tête, torse, jambes) vers tout collider solide ; la certitude monte plus lentement de loin ou à demi caché | Une tête qui dépasse se remarque, mais pas tout de suite ; une porte fermée cache |
+| Mémoire | Dans le composant `Perception` : huit souvenirs, endroits déjà fouillés, patience | État dans l'ECS : sauvegardé, rejoué, lisible par MCP |
+| Recherche | Dernier endroit perçu, puis cachettes proches que le garde ne voit pas de là où il est | Il fouille derrière les murs au lieu de tourner au hasard |
+| Bruits entre gardes | Un garde n'écoute que ce que `detects` désigne et les bruits sans auteur | Deux gardes ne s'alertent pas l'un l'autre avec leurs pas |
+| Reste à relier | Console audio (128), forme du terrain et colliders composés (114), regard vers ce qui est perçu (127) | Phases non finies ; rien à changer dans les scènes quand elles arriveront |

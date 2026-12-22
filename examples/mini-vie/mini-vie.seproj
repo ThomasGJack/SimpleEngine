@@ -1,5 +1,7 @@
 version = 1
+engine = "0.1.0"
 name = "Mini vie"
+description = "Un village dont les habitants vivent seuls grâce à de petites IA locales."
 game_version = "0.1.0"
 executable = "MiniVie"
 assets = "assets"

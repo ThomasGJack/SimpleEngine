@@ -129,6 +129,8 @@ fn apply_snapshot(world: &mut World, registry: &ComponentRegistry, snap: Snapsho
         world.despawn(e);
     }
     let mut n = 0;
+    // Objets attachés : chaque parent existe avant ses enfants.
+    let snap = se_ecs::parents_first(snap, |(id, c)| (Some(id.0), se_ecs::parent_id(c)));
     for (id, components) in snap {
         let create = Command::CreateEntity {
             id: Some(id),
@@ -497,7 +499,9 @@ impl CollabSession {
                         );
                     }
                     (Msg::Commands { commands }, Some(peer)) => {
-                        for command in commands {
+                        // Une commande reçue ne touche jamais aux fichiers de cette machine,
+                        // même si l'autre éditeur a oublié (ou contourné) le filtre d'envoi.
+                        for command in commands.into_iter().filter_map(shareable) {
                             let kind = command.kind();
                             match command.clone().apply(world, registry) {
                                 Ok(_) => {
@@ -569,7 +573,9 @@ impl CollabSession {
                     }
                 } else {
                     let kind = command.kind();
-                    let _ = command.apply(world, registry);
+                    if let Some(command) = shareable(command) {
+                        let _ = command.apply(world, registry);
+                    }
                     self.foreign_count += 1;
                     events.push(CollabEvent::Applied { origin, kind });
                 }

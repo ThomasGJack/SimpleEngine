@@ -47,7 +47,7 @@ pub fn standard_components() -> Vec<Component> {
         c("editor", "Éditeur", true, true),
         c("client", "Runtime client", true, true),
         c("server", "Serveur headless", false, true),
-        c("examples", "Exemples (Pong, Quête)", false, true),
+        c("examples", "Exemples", false, true),
         c("blender", "Outils Blender", false, false),
     ]
 }

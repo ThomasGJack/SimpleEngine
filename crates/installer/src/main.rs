@@ -140,12 +140,7 @@ fn real_main() -> Result<()> {
     }
     if let Some(project) = &args.open {
         let state = InstallState::load(&root)?.context("SimpleEngine n'est pas installé")?;
-        let dir = system::project_dir_for(project);
-        system::launch(
-            &root,
-            &state,
-            &["--project".into(), dir.display().to_string()],
-        )?;
+        system::launch_project(&root, &state, project)?;
         return Ok(());
     }
     if args.info {

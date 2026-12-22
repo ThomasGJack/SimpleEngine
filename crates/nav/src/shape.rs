@@ -28,6 +28,8 @@ pub struct Footprint {
     pub shape: ObstacleShape,
     /// Lacet en radians (rotation autour de Y).
     pub yaw: f32,
+    /// Bas et haut de l'obstacle (m) ; `None` : il bloque tous les étages.
+    pub vertical: Option<[f32; 2]>,
 }
 
 impl Footprint {
@@ -40,7 +42,16 @@ impl Footprint {
                 half_extents: [half.x, half.y],
             },
             yaw: 0.0,
+            vertical: None,
         }
+    }
+
+    /// `true` si l'obstacle gêne un agent haut de `tall` debout à la hauteur `y`, qui
+    /// enjambe `step` mètres.
+    #[must_use]
+    pub fn blocks_height(&self, y: f32, tall: f32, step: f32) -> bool {
+        self.vertical
+            .is_none_or(|[low, high]| low < y + tall && high > y + step)
     }
 
     /// `true` si `p` est dans la forme agrandie de `inflate` mètres.
@@ -97,6 +108,7 @@ mod tests {
             center: Vec2::ZERO,
             shape: ObstacleShape::Circle { radius: 1.0 },
             yaw: 0.0,
+            vertical: None,
         };
         assert!(c.contains(Vec2::new(0.7, 0.7), 0.0));
         assert!(!c.contains(Vec2::new(0.8, 0.8), 0.0));

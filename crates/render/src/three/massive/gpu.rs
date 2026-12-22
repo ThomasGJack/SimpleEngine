@@ -801,10 +801,10 @@ impl MassiveRenderer {
         &mut self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
-        camera: &Camera3d,
-        aspect: f32,
+        (camera, aspect): (&Camera3d, f32),
         light: &DirectionalLight,
         foliage: Option<crate::FoliageParams>,
+        continuous: bool,
     ) {
         if self.fields.is_empty() {
             return;
@@ -832,7 +832,12 @@ impl MassiveRenderer {
             let (uploads, changed) = field.grid.update(
                 cam2,
                 draw + field.radius * 2.0,
-                field.settings.upload_budget,
+                // Image isolée : pas d'image suivante, tout ce qui est à portée part d'un coup.
+                if continuous {
+                    field.settings.upload_budget
+                } else {
+                    usize::MAX
+                },
             );
             for upload in &uploads {
                 let packed: Vec<GpuInstance> = field.grid.instances[upload.range.clone()]

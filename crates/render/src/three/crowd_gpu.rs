@@ -269,7 +269,12 @@ impl CrowdRenderer {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("se_render.crowd_shader"),
             source: wgpu::ShaderSource::Wgsl(
-                format!("{common}\n{}", include_str!("crowd.wgsl")).into(),
+                format!(
+                    "{}\n{common}\n{}",
+                    super::renderer::pbr_source(None, false),
+                    include_str!("crowd.wgsl")
+                )
+                .into(),
             ),
         });
         let shadow_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -462,6 +467,11 @@ impl CrowdRenderer {
     #[must_use]
     pub fn config(&self) -> &CrowdConfig {
         &self.config
+    }
+
+    /// Phase 105 : la prochaine image choisit ses niveaux sans regarder la précédente.
+    pub(crate) fn forget_levels(&mut self) {
+        self.planner.forget_levels();
     }
 
     /// Change les réglages (pris en compte à la prochaine image).

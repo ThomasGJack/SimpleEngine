@@ -464,7 +464,9 @@ pub fn write_project(
     let scene_rel = format!("scenes/{name}.sescene");
     let seproj = ProjectFile {
         version: 1,
+        engine: Some(se_core::ENGINE_VERSION.to_owned()),
         name: project.spec.title.clone(),
+        description: String::new(),
         game_version: "0.1.0".to_owned(),
         executable: Some(name.clone()),
         assets: "assets".to_owned(),
@@ -475,6 +477,7 @@ pub fn write_project(
         pipeline: se_build::PipelineSettings::default(),
         resources: Vec::new(),
         mods: se_build::ModsSettings::default(),
+        multiplayer: None,
     };
     let seproj_text = seproj
         .to_toml()

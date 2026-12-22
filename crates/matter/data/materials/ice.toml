@@ -1,0 +1,92 @@
+# Fichier produit par tools/materials/import_sources.py : ne pas l'éditer à la main.
+version = 1
+family = "ice"
+temperature = 293.15
+
+[[material]]
+id = "ice"
+name_fr = "Glace"
+name_en = "Ice"
+tags = ["ice"]
+temperature = 273.15
+finish = "polished"
+shading = "glass"
+spectrum = "ice"
+density = { value = 900.0, unit = "kg/m3", source = "en-12524", range = [900.0, 916.7], check = { value = 916.7, source = "wikipedia-density" } }
+compressive_strength = { value = 15.0, unit = "MPa", source = "wikipedia-compressive", range = [5.0, 25.0] }
+specific_heat = { value = 2000.0, unit = "J/(kg.K)", source = "en-12524", range = [2000.0, 2050.0], check = { value = 2050.0, source = "wikipedia-heat" }, note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 2.2, unit = "W/(m.K)", source = "en-12524" }
+emissivity = { value = 0.98, unit = "1", source = "wikipedia-emissivity", range = [0.97, 0.99] }
+ior = { value = 1.31, unit = "1", source = "refractiveindex", note = "à 590 nm" }
+
+[[material]]
+id = "ice_cold"
+name_fr = "Glace à -10 °C"
+name_en = "Ice at -10 °C"
+tags = ["ice"]
+temperature = 263.15
+finish = "polished"
+shading = "glass"
+spectrum = "ice"
+density = { value = 920.0, unit = "kg/m3", source = "en-12524" }
+specific_heat = { value = 2000.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 2.3, unit = "W/(m.K)", source = "en-12524" }
+ior = { value = 1.31, unit = "1", source = "refractiveindex", note = "à 590 nm" }
+
+[[material]]
+id = "snow_fresh"
+name_fr = "Neige fraîche"
+name_en = "Fresh snow"
+aliases = ["neige", "snow"]
+tags = ["snow"]
+temperature = 273.15
+finish = "raw"
+shading = "subsurface"
+color = { value = [0.85, 0.85, 0.85], unit = "sRGB linear", source = "physicallybased" }
+density = { value = 100.0, unit = "kg/m3", source = "en-12524" }
+specific_heat = { value = 2000.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 0.05, unit = "W/(m.K)", source = "en-12524", range = [0.05, 0.15], check = { value = 0.15, source = "wikipedia-conductivity" } }
+emissivity = { value = 0.85, unit = "1", source = "wikipedia-emissivity", range = [0.8, 0.9] }
+ior = { value = 1.31, unit = "1", source = "physicallybased" }
+
+[[material]]
+id = "snow_soft"
+name_fr = "Neige molle"
+name_en = "Soft snow"
+tags = ["snow"]
+temperature = 273.15
+finish = "raw"
+shading = "subsurface"
+color = { value = [0.85, 0.85, 0.85], unit = "sRGB linear", source = "physicallybased" }
+density = { value = 200.0, unit = "kg/m3", source = "en-12524" }
+specific_heat = { value = 2000.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 0.12, unit = "W/(m.K)", source = "en-12524" }
+ior = { value = 1.31, unit = "1", source = "physicallybased" }
+
+[[material]]
+id = "snow_settled"
+name_fr = "Neige tassée"
+name_en = "Settled snow"
+tags = ["snow"]
+temperature = 273.15
+finish = "raw"
+shading = "subsurface"
+color = { value = [0.85, 0.85, 0.85], unit = "sRGB linear", source = "physicallybased" }
+density = { value = 300.0, unit = "kg/m3", source = "en-12524" }
+specific_heat = { value = 2000.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 0.23, unit = "W/(m.K)", source = "en-12524" }
+ior = { value = 1.31, unit = "1", source = "physicallybased" }
+
+[[material]]
+id = "snow_compacted"
+name_fr = "Neige compactée"
+name_en = "Compacted snow"
+tags = ["snow"]
+temperature = 273.15
+finish = "raw"
+shading = "subsurface"
+color = { value = [0.85, 0.85, 0.85], unit = "sRGB linear", source = "physicallybased" }
+density = { value = 500.0, unit = "kg/m3", source = "en-12524" }
+specific_heat = { value = 2000.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 0.6, unit = "W/(m.K)", source = "en-12524" }
+ior = { value = 1.31, unit = "1", source = "physicallybased" }

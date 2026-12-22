@@ -15,6 +15,8 @@
 //! - [`pantin`] : clips créés dans l'éditeur (`.seclip`, phase 80) : clés, courbes, couches,
 //!   IK/FK, miroir, poses, retarget en un clic, export `.glb`, création depuis un texte.
 //! - [`retarget`] : correspondance des noms d'os (Mixamo) et correction des proportions.
+//! - [`action`] : animation qui agit (phase 125) : événements de la timeline et déplacement
+//!   porté par le clip.
 //! - [`emote`] : clips ponctuels par-dessus ([`Emote`]).
 //! - [`interaction`] : interactions à deux, ex. poignée de main ([`Interaction`]).
 //! - [`cohue`] : démarche des foules (phase 81), un « Allure simplifié » : clip et vitesse
@@ -25,6 +27,7 @@
 //!
 //! L'état vit dans l'ECS (composants sérialisables) et avance à pas fixe : déterministe.
 
+pub mod action;
 pub mod active_ragdoll;
 pub mod allure;
 pub mod assets;
@@ -44,6 +47,7 @@ pub mod retarget;
 pub mod skeleton;
 pub mod system;
 
+pub use action::{AnimEvent, AnimEvents, ClipEvent, RootKey, RootMotion, RootMotionRule, RootPose};
 pub use active_ragdoll::{ActiveRagdoll, RagdollState};
 pub use allure::{
     ALLURE_LOCAL_FIELDS, Allure, AllureTrack, MotionDatabase, MotionDbCache, Playhead,
@@ -52,7 +56,7 @@ pub use allure::{
 pub use assets::AnimAssets;
 pub use blend_tree::{weights_1d, weights_2d};
 pub use cohue::{CrowdGait, Stroll, cohue_step, natural_speed};
-pub use emote::Emote;
+pub use emote::{Emote, EmoteClock};
 pub use error::AnimError;
 pub use eval::{
     PoseResult, advanced_anim_entities, entity_joint_positions, entity_palette, evaluate_entity,

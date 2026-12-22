@@ -8,8 +8,8 @@ use std::time::{Duration, Instant, SystemTime};
 use bevy_ecs::entity::Entity;
 use client::capture::Capturer;
 use se_command::{
-    Command, CommandError, CommandHistory, CommandOutput, CommandSource, EntityId, assign_ids,
-    entity_by_id, existing_ids,
+    Command, CommandError, CommandHistory, CommandOutput, CommandSource, EntityId, IdAllocator,
+    assign_ids, entity_by_id, existing_ids,
 };
 use se_core::{Engine, SceneOrder};
 use se_ecs::SerializedComponents;
@@ -112,6 +112,29 @@ pub struct EditorState {
     pub autosave_interval: Duration,
     /// Sauvegarde automatique plus récente que la scène ouverte, proposée à la restauration.
     pub autosave_offer: Option<PathBuf>,
+    /// Projet ouvert (phase 108) ; `None` : aucun (écran d'accueil) ou simple dossier d'assets.
+    pub project: Option<crate::project::OpenProject>,
+    /// Augmente à chaque changement de projet : la fenêtre recrée alors son viewport.
+    pub project_generation: u64,
+    /// Liste des projets récents.
+    pub recent_file: PathBuf,
+    /// Tutoriel interactif en cours (phase 109).
+    pub tutorial: Option<crate::tutorial::Tutorial>,
+    /// Partie à plusieurs lancée par l'éditeur (phase 108).
+    pub(crate) local_match: Option<crate::multiplayer::LocalMatch>,
+}
+
+/// Objet courant créé par la hiérarchie.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ObjectKind {
+    /// Carré blanc 2D.
+    Square,
+    /// Cube 3D.
+    Cube,
+    /// Texte affiché à l'écran.
+    Text,
+    /// Lumière ponctuelle 3D.
+    Light,
 }
 
 /// Intervalle par défaut de la sauvegarde automatique de la scène.
@@ -134,6 +157,7 @@ impl EditorState {
         mcp_config_path: impl Into<PathBuf>,
     ) -> anyhow::Result<Self> {
         let assets_root = assets_root.into();
+        se_core::register_asset_root(&assets_root);
         let mut engine = Engine::new(se_core::DEFAULT_TICK_RATE)?;
         register_script_component(&mut engine.registry)?;
         se_physics::register_physics_components(&mut engine.registry)?;
@@ -156,11 +180,15 @@ impl EditorState {
             &mut engine,
             se_gameplay::GameplayConfig::new(assets_root.join("resources")),
         )?;
+        // Phase 136 : physique, caméra, interface, navigation et réseau dans les scripts.
+        se_script_api::install(&mut engine)?;
         let scripts = assets_root.join("scripts");
         std::fs::create_dir_all(&scripts)?;
         let mut host = ScriptHost::new(scripts, engine.registry.clone())?;
         let watch_error = host.watch().err();
+        let matter_error = se_script::install_matter(&mut engine.world, &assets_root).err();
         engine.world.insert_non_send(host);
+        se_script::add_session_hooks(&mut engine.world);
         engine.add_fixed_systems(run_scripts);
         // Après les scripts, comme dans le client (phase 15).
         se_physics::add_physics_systems(&mut engine, se_physics::PhysicsConfig::default());
@@ -170,6 +198,11 @@ impl EditorState {
         engine
             .world
             .insert_resource(se_anim::GroundProvider(se_physics::ground_height_3d));
+        // Phase 125 : déplacement porté par les clips arrêté par les murs, coups qui blessent.
+        engine
+            .world
+            .insert_resource(se_anim::RootMotionRule(se_physics::stop_at_walls));
+        se_combat::install_melee(&mut engine)?;
         let mcp_config_path = mcp_config_path.into();
         let mcp_config = McpConfig::load_or_create(&mcp_config_path)?;
         let game_io = client::game_io::GameIo::load(&mut engine.world, &assets_root);
@@ -205,8 +238,16 @@ impl EditorState {
             last_autosave: Instant::now(),
             autosave_interval: AUTOSAVE_INTERVAL,
             autosave_offer: None,
+            project: None,
+            project_generation: 0,
+            recent_file: se_starter::RecentProjects::default_file(),
+            tutorial: None,
+            local_match: None,
         };
         state.flush_game_messages();
+        if let Some(e) = matter_error {
+            state.say(Severity::Warn, format!("matériaux du projet : {e}"));
+        }
         if let Some(e) = watch_error {
             state.say(
                 Severity::Warn,
@@ -289,6 +330,46 @@ impl EditorState {
         entity_by_id(&mut self.engine.world, id).ok()
     }
 
+    /// Reprend les numéros de build et de déploiement déjà annoncés de `other`.
+    pub(crate) fn keep_job_counters(&mut self, other: &Self) {
+        self.build_seen = other.build_seen;
+        self.deploy_seen = other.deploy_seen;
+    }
+
+    /// Crée un objet courant en `at` et le sélectionne (annulable).
+    pub fn create_object(&mut self, kind: ObjectKind, at: glam::Vec3) {
+        use serde_json::json;
+        let round = |v: f32| (f64::from(v) * 100.0).round() / 100.0;
+        let place = json!({ "translation": [round(at.x), round(at.y), round(at.z)] });
+        let components = match kind {
+            ObjectKind::Square => return self.create_entity("carré", [at.x, at.y]),
+            ObjectKind::Cube => json!({
+                "Name": "cube",
+                "Transform3d": place,
+                "Model3d": { "model": "@cube" },
+            }),
+            ObjectKind::Text => json!({
+                "Name": "texte",
+                "UiLabel": { "text": "Bonjour", "position": [40, 40], "size": 32 },
+            }),
+            ObjectKind::Light => json!({
+                "Name": "lumière",
+                "Transform3d": place,
+                "PointLight": {},
+            }),
+        };
+        let serde_json::Value::Object(map) = components else {
+            return;
+        };
+        if let Some(out) = self.execute(Command::CreateEntity {
+            id: None,
+            components: map.into_iter().collect(),
+            scene_order: None,
+        }) {
+            self.selected = out.entity;
+        }
+    }
+
     /// Crée une entité vide nommée, la sélectionne.
     pub fn create_entity(&mut self, name: &str, at: [f32; 2]) {
         let components = [
@@ -322,35 +403,121 @@ impl EditorState {
         let Some(entity) = self.entity(id) else {
             return;
         };
-        let mut components = match self
+        // Phase 110 : l'entité et tout ce qui y est attaché, parents d'abord.
+        let mut family = vec![entity];
+        family.extend(se_ecs::descendants_of(&self.engine.world, entity));
+        assign_ids(&mut self.engine.world, &self.engine.registry);
+        let mut alloc = self
             .engine
-            .registry
-            .serialize_entity(&self.engine.world, entity)
-        {
-            Ok(c) => c,
-            Err(e) => {
-                self.say(Severity::Error, format!("Dupliquer : {e}"));
-                return;
+            .world
+            .get_resource::<IdAllocator>()
+            .copied()
+            .unwrap_or_default();
+        let mut copies = std::collections::BTreeMap::new();
+        let mut commands = Vec::with_capacity(family.len());
+        for (i, source) in family.into_iter().enumerate() {
+            let mut components = match self
+                .engine
+                .registry
+                .serialize_entity(&self.engine.world, source)
+            {
+                Ok(c) => c,
+                Err(e) => {
+                    self.say(Severity::Error, format!("Dupliquer : {e}"));
+                    return;
+                }
+            };
+            let copy = alloc.allocate();
+            if let Some(source) = self.engine.world.get::<EntityId>(source) {
+                copies.insert(source.0, copy);
             }
-        };
-        if let Some(serde_json::Value::String(name)) = components.get_mut("Name") {
-            name.push_str(" (copie)");
+            if i == 0 {
+                if let Some(serde_json::Value::String(name)) = components.get_mut("Name") {
+                    name.push_str(" (copie)");
+                }
+                // Décalée d'un mètre : la position monde, ou locale si elle est attachée.
+                let translation = if components.contains_key(se_ecs::PARENT) {
+                    components
+                        .get_mut(se_ecs::PARENT)
+                        .and_then(|p| p.get_mut("local"))
+                } else if components.contains_key("Transform3d") {
+                    components.get_mut("Transform3d")
+                } else {
+                    components.get_mut("Transform")
+                };
+                if let Some(t) = translation
+                    .and_then(|t| t.get_mut("translation"))
+                    .and_then(|t| t.get_mut(0))
+                    && let Some(x) = t.as_f64()
+                {
+                    *t = serde_json::json!(x + 1.0);
+                }
+            } else if let Some(parent) = se_ecs::parent_id(&components) {
+                se_ecs::set_parent_id(&mut components, copies.get(&parent).map(|id| id.0));
+            }
+            commands.push(Command::CreateEntity {
+                id: Some(copy),
+                components,
+                scene_order: None,
+            });
         }
-        if let Some(t) = components
-            .get_mut("Transform")
-            .and_then(|t| t.get_mut("translation"))
-            .and_then(|t| t.get_mut(0))
-            && let Some(x) = t.as_f64()
+        let copy = copies.get(&id.0).copied();
+        if self
+            .execute(Command::Batch {
+                label: "dupliquer".to_owned(),
+                commands,
+            })
+            .is_some()
         {
-            *t = serde_json::json!(x + 1.0);
+            self.selected = copy;
         }
-        if let Some(out) = self.execute(Command::CreateEntity {
-            id: None,
-            components,
-            scene_order: None,
-        }) {
-            self.selected = out.entity;
+    }
+
+    /// Attache `child` à `parent` sans la déplacer, ou la détache (`None`). Annulable.
+    pub fn attach_entity(&mut self, child: EntityId, parent: Option<EntityId>) {
+        let attached = self
+            .entity(child)
+            .is_some_and(|e| self.engine.world.get::<se_ecs::Parent>(e).is_some());
+        let name = se_ecs::PARENT.to_owned();
+        match parent {
+            Some(parent) => {
+                self.execute(Command::SetComponent {
+                    id: child,
+                    name,
+                    value: serde_json::json!({ "id": parent.0 }),
+                });
+            }
+            None if attached => {
+                self.execute(Command::RemoveComponent { id: child, name });
+            }
+            None => {}
         }
+    }
+
+    /// Lignes de l'arbre de la hiérarchie : `(entité, profondeur)`, chaque enfant sous son
+    /// parent, le reste dans l'ordre des identifiants.
+    pub fn hierarchy_rows(&mut self) -> Vec<(EntityId, usize)> {
+        let ids = existing_ids(&mut self.engine.world);
+        let world = &mut self.engine.world;
+        let mut rows = Vec::with_capacity(ids.len());
+        let mut stack = Vec::new();
+        for id in ids {
+            let Ok(entity) = entity_by_id(world, id) else {
+                continue;
+            };
+            if se_ecs::parent_of(world, entity).is_some() {
+                continue;
+            }
+            stack.push((entity, 0));
+            while let Some((entity, depth)) = stack.pop() {
+                if let Some(id) = world.get::<EntityId>(entity) {
+                    rows.push((*id, depth));
+                }
+                let children = se_ecs::children_of(world, entity);
+                stack.extend(children.into_iter().rev().map(|c| (c, depth + 1)));
+            }
+        }
+        rows
     }
 
     /// Supprime l'entité sélectionnée.
@@ -437,21 +604,56 @@ impl EditorState {
                 self.scene_path = Some(path);
                 self.mark_saved();
                 self.discard_autosave();
+                // Phase 157 : le projet porte la version du moteur qui l'a enregistré.
+                if let Ok(file) = self.project_file()
+                    && let Err(e) = se_build::upgrade::stamp(&file)
+                {
+                    self.say(Severity::Warn, e.to_string());
+                }
             }
             Err(e) => self.say(Severity::Error, e.to_string()),
         }
     }
 
-    /// Nouvelle scène : `scenes/empty.sescene` si elle existe, sans fichier associé.
-    pub fn new_scene(&mut self) {
-        self.stop();
-        let path = self.assets_root.join("scenes/empty.sescene");
-        if path.exists() {
-            self.open_scene(&path);
+    /// Fichier `.seproj` du projet ouvert (phase 157).
+    ///
+    /// # Errors
+    /// Aucun projet, ou plusieurs dans le même dossier.
+    pub fn project_file(&self) -> Result<PathBuf, String> {
+        if let Some(project) = &self.project {
+            return Ok(project.file.clone());
         }
-        self.autosave_offer = None;
-        self.scene_path = None;
-        self.mark_saved();
+        let dir = self
+            .assets_root
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        se_build::upgrade::find_project(dir, None).map_err(|e| e.to_string())
+    }
+
+    /// Mise à jour proposée pour le projet ouvert (phase 157), sans rien écrire.
+    ///
+    /// # Errors
+    /// Projet absent ou illisible.
+    pub fn upgrade_plan(&self) -> Result<se_build::upgrade::UpgradePlan, String> {
+        let file = self.project_file()?;
+        se_build::upgrade::plan(&file).map_err(|e| e.to_string())
+    }
+
+    /// À l'ouverture : prévient si le projet vient d'une autre version du moteur (phase 157).
+    pub fn announce_compat(&mut self) {
+        if self.project_file().is_err() {
+            return;
+        }
+        match self.upgrade_plan() {
+            Ok(plan) if plan.newer => self.say(Severity::Error, plan.summary()),
+            Ok(plan) if !plan.is_empty() || !plan.manual.is_empty() => {
+                let text = format!("{} — Fichier > Mettre à jour le projet…", plan.summary());
+                self.say(Severity::Info, text);
+            }
+            Ok(_) => {}
+            Err(e) => self.say(Severity::Warn, e),
+        }
     }
 
     /// `true` si la scène a été modifiée depuis son ouverture ou son dernier enregistrement.
@@ -602,7 +804,13 @@ impl EditorState {
             self.take_snapshot();
         }
         self.run.paused = true;
-        self.game_io.before_ticks(&mut self.engine.world);
+        let step = self
+            .engine
+            .world
+            .get_resource::<se_core::FixedStep>()
+            .map_or(0.05, |s| s.0);
+        let elapsed = Duration::from_secs_f32(step * n as f32);
+        self.game_io.before_ticks(&mut self.engine.world, elapsed);
         self.engine.run_ticks(n);
         self.game_io.after_ticks(&mut self.engine.world);
         self.flush_game_messages();
@@ -627,7 +835,11 @@ impl EditorState {
                 world.despawn(e);
             }
         }
-        for (id, order, components) in snapshot.entities {
+        // Parents d'abord : un enfant ne peut être recréé qu'après son parent.
+        let entities = se_ecs::parents_first(snapshot.entities, |(id, _, components)| {
+            (Some(id.0), se_ecs::parent_id(components))
+        });
+        for (id, order, components) in entities {
             let _ = Command::CreateEntity {
                 id: Some(id),
                 components,
@@ -663,15 +875,20 @@ impl EditorState {
                 // Lancé par l'IA (outil `run`) : on mémorise aussi la scène.
                 self.take_snapshot();
             }
-            self.game_io.before_ticks(&mut self.engine.world);
+            self.game_io.before_ticks(&mut self.engine.world, elapsed);
             self.engine.advance(elapsed);
             self.game_io.after_ticks(&mut self.engine.world);
         }
         self.flush_game_messages();
+        for fault in self.engine.take_new_faults() {
+            self.say(Severity::Error, fault.to_string());
+        }
         self.collect_script_logs();
         self.collect_build_result();
         self.collect_deploy_result();
+        self.multiplayer_frame();
         self.autosave_tick();
+        self.update_tutorial();
     }
 
     /// Bouton « Déployer » (phase 40) : même chemin que l'outil MCP `deploy_server`.

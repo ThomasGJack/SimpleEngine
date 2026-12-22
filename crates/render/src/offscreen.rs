@@ -2,7 +2,7 @@
 
 use crate::{
     Camera2d, Frame3d, GpuContext, GpuTimer, ImageData, ModelData, ModelId, RenderError,
-    Renderer3d, Sprite, SpriteRenderer,
+    Renderer3d, SplitDraw, Sprite, SpriteRenderer, ViewRect, split::SplitScreen,
 };
 
 /// Format de la cible hors écran (sRGB, comme une fenêtre classique).
@@ -13,6 +13,10 @@ pub struct OffscreenRenderer {
     gpu: GpuContext,
     sprites: SpriteRenderer,
     three: Option<Renderer3d>,
+    /// Écran partagé (phase 131).
+    split: Option<SplitScreen>,
+    /// Interface dessinée par-dessus la prochaine image (comme `WindowRenderer`).
+    overlay: Option<(Camera2d, Vec<Sprite>)>,
     timer: Option<GpuTimer>,
     target: wgpu::Texture,
     width: u32,
@@ -58,6 +62,8 @@ impl OffscreenRenderer {
             gpu,
             sprites,
             three: None,
+            split: None,
+            overlay: None,
             timer,
             target,
             width,
@@ -137,7 +143,7 @@ impl OffscreenRenderer {
             camera,
             sprites,
         )?;
-        self.read_back(encoder)
+        self.read_back(encoder, false)
     }
 
     /// Contexte GPU et moteur 3D à la fois (calculs GPU qui écrivent dans les maillages,
@@ -186,7 +192,8 @@ impl OffscreenRenderer {
                 label: Some("se_render.offscreen_encoder_custom"),
             });
         draw(&self.gpu, &mut encoder, &view, (self.width, self.height))?;
-        self.read_back(encoder)
+        self.draw_overlay(&mut encoder, &view)?;
+        self.read_back(encoder, false)
     }
 
     /// Moteur 3D, créé à la première demande.
@@ -293,6 +300,7 @@ impl OffscreenRenderer {
             timer.begin(&mut encoder);
         }
         if let Some(three) = self.three.as_mut() {
+            three.select_view(0, 1);
             three.draw(
                 &self.gpu,
                 &mut encoder,
@@ -301,13 +309,85 @@ impl OffscreenRenderer {
                 frame,
             )?;
         }
-        let image = self.read_back(encoder)?;
+        self.draw_overlay(&mut encoder, &view)?;
+        let image = self.read_back(encoder, true)?;
         // Phase 91 : la relecture a déjà attendu le GPU ; les temps de cette capture sont
         // prêts, on les range tout de suite dans le profil (sinon deux images de retard).
         if let Some(three) = self.three.as_mut() {
             three.collect_profile(&self.gpu);
         }
         Ok(image)
+    }
+
+    /// Interface (HUD, menus) à dessiner par-dessus la **prochaine** image 3D, partagée ou
+    /// [`Self::render_custom`].
+    pub fn set_overlay(&mut self, camera: Camera2d, sprites: Vec<Sprite>) {
+        self.overlay = Some((camera, sprites));
+    }
+
+    fn draw_overlay(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        view: &wgpu::TextureView,
+    ) -> Result<(), RenderError> {
+        let size = (self.width, self.height);
+        match self.overlay.take() {
+            Some((camera, sprites)) => self
+                .sprites
+                .draw_over(&self.gpu, encoder, view, size, &camera, &sprites),
+            None => Ok(()),
+        }
+    }
+
+    /// Écran partagé (phase 131) : `draw` dessine chaque vue de `rects`, puis l'interface de
+    /// [`Self::set_overlay`] passe par-dessus l'ensemble ; renvoie les pixels.
+    ///
+    /// # Errors
+    /// Erreur renvoyée par `draw`, ou [`RenderError::Readback`].
+    pub fn render_split(
+        &mut self,
+        rects: &[ViewRect],
+        draw: &mut SplitDraw<'_>,
+    ) -> Result<ImageData, RenderError> {
+        let view = self
+            .target
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = self
+            .gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("se_render.offscreen_encoder_split"),
+            });
+        if let Some(timer) = &self.timer {
+            timer.begin(&mut encoder);
+        }
+        let size = (self.width, self.height);
+        self.split
+            .get_or_insert_with(|| SplitScreen::new(&self.gpu, OFFSCREEN_FORMAT))
+            .draw(
+                &self.gpu,
+                &mut self.sprites,
+                self.three.as_mut(),
+                &mut encoder,
+                (&view, size),
+                rects,
+                draw,
+            )?;
+        self.draw_overlay(&mut encoder, &view)?;
+        self.read_back(encoder, false)
+    }
+
+    /// Écran partagé 3D : une image par rectangle (mêmes modèles, caméras différentes).
+    ///
+    /// # Errors
+    /// Voir [`Self::render_3d`].
+    pub fn render_split_3d(
+        &mut self,
+        rects: &[ViewRect],
+        frames: &[Frame3d<'_>],
+    ) -> Result<ImageData, RenderError> {
+        self.renderer_3d()?;
+        self.render_split(rects, &mut |view| crate::split::draw_frame(view, frames))
     }
 
     /// Phase 24 : rend une image 3D en path tracing (GPU à ray tracing matériel seulement).
@@ -330,6 +410,7 @@ impl OffscreenRenderer {
                 label: Some("se_render.offscreen_path_trace"),
             });
         if let Some(three) = self.three.as_mut() {
+            three.select_view(0, 1);
             three.path_trace(
                 &self.gpu,
                 &mut encoder,
@@ -338,7 +419,7 @@ impl OffscreenRenderer {
                 settings,
             )?;
         }
-        self.read_back(encoder)
+        self.read_back(encoder, false)
     }
 
     /// Rend une image 3D et la soumet au GPU sans relire les pixels (mesures de
@@ -358,6 +439,7 @@ impl OffscreenRenderer {
                 label: Some("se_render.offscreen_encoder_3d"),
             });
         if let Some(three) = self.three.as_mut() {
+            three.select_view(0, 1);
             three.draw(
                 &self.gpu,
                 &mut encoder,
@@ -365,8 +447,8 @@ impl OffscreenRenderer {
                 (self.width, self.height),
                 frame,
             )?;
+            three.submit(&self.gpu, encoder);
         }
-        self.gpu.queue.submit([encoder.finish()]);
         Ok(())
     }
 
@@ -389,8 +471,8 @@ impl OffscreenRenderer {
             });
         if let Some(three) = self.three.as_mut() {
             three.draw(&self.gpu, &mut encoder, &eye.view, eye.size(), frame)?;
+            three.submit(&self.gpu, encoder);
         }
-        self.gpu.queue.submit([encoder.finish()]);
         Ok(())
     }
 
@@ -404,13 +486,23 @@ impl OffscreenRenderer {
         self.gpu.wait_idle()
     }
 
-    /// Copie la cible dans un tampon, soumet `encoder` et relit les pixels.
-    fn read_back(&mut self, mut encoder: wgpu::CommandEncoder) -> Result<ImageData, RenderError> {
+    /// Copie la cible dans un tampon, soumet `encoder` et relit les pixels. `scene_3d` : il
+    /// porte une image du moteur 3D, dont le profil compte le temps d'envoi.
+    fn read_back(
+        &mut self,
+        mut encoder: wgpu::CommandEncoder,
+        scene_3d: bool,
+    ) -> Result<ImageData, RenderError> {
         if let Some(timer) = self.timer.as_mut() {
             timer.end(&mut encoder);
         }
         let buffer = record_readback(&self.gpu, &mut encoder, &self.target);
-        self.gpu.queue.submit([encoder.finish()]);
+        match self.three.as_mut().filter(|_| scene_3d) {
+            Some(three) => three.submit(&self.gpu, encoder),
+            None => {
+                self.gpu.queue.submit([encoder.finish()]);
+            }
+        }
         if let Some(timer) = self.timer.as_mut() {
             timer.after_submit();
         }

@@ -6,14 +6,17 @@
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use se_ecs::{ComponentRegistry, SerializedComponents};
+use se_ecs::{ComponentRegistry, PARENT, SerializedComponents};
 
-use crate::NetError;
+use crate::{NetError, NetId};
 
 /// Nom du composant transmis par instantanés.
 pub const TRANSFORM: &str = "Transform";
 /// Nom du composant 3D transmis par instantanés (phase 18).
 pub const TRANSFORM3D: &str = "Transform3d";
+
+/// Composant qui remplace la prédiction du joueur local par la position du serveur.
+pub(crate) const MOVE_LOCK: &str = "MoveLock";
 
 /// Champs calculés par chaque client et jamais envoyés (composant, champ) : le temps d'une
 /// animation avance à chaque tick ; l'envoyer ferait renvoyer le composant sans cesse.
@@ -52,7 +55,8 @@ pub struct ReplicationRegistry {
 
 impl ReplicationRegistry {
     /// Composants de base : `Name`, `Sprite`, `Transform` et, en 3D, `Transform3d`,
-    /// `Model3d`, `Animator`, `DirectionalLight` (le soleil de la carte). La caméra 3D reste
+    /// `Model3d`, `Animator`, `Parent`, `DirectionalLight` (le soleil de la carte), et `UiLabel`
+    /// (scores, consignes ; phase 108). La caméra 3D reste
     /// locale : chaque client suit son joueur.
     #[must_use]
     pub fn base() -> Self {
@@ -60,10 +64,13 @@ impl ReplicationRegistry {
             "Animator",
             "DirectionalLight",
             "Model3d",
+            MOVE_LOCK,
             "Name",
+            PARENT,
             "Sprite",
             TRANSFORM,
             TRANSFORM3D,
+            "UiLabel",
         ]
         .map(String::from)
         .to_vec();
@@ -133,6 +140,12 @@ impl ReplicationRegistry {
                 Self::strip_local(name, &mut value);
                 out.insert(name.clone(), value);
             }
+        }
+        // Phase 110 : sur le réseau, le parent est cité par son identifiant réseau. Un parent
+        // non répliqué est inconnu des clients : l'enfant voyage alors comme une entité libre.
+        if out.contains_key(PARENT) {
+            let net_id = se_ecs::parent_of(world, entity).and_then(|p| world.get::<NetId>(p));
+            se_core::set_parent_id(&mut out, net_id.map(|id| u64::from(id.0)));
         }
         out
     }

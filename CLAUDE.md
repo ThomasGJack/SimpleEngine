@@ -53,7 +53,7 @@ SimpleEngine est le moteur de jeu de **SimpleGames** : 2D et 3D, écrit en Rust,
 | Async | `tokio`, uniquement dans les threads réseau et MCP |
 | Réseau | `renet2` (UDP) + réplication par composants |
 | Persistance | PostgreSQL via `sqlx` |
-| Audio | `kira` (bus musique, effets, UI) |
+| Audio | `kira` (console : bus standard et bus du projet, limiteur), sortie `cpal` |
 | Réalité virtuelle | OpenXR par `openxr` et `ash`, uniquement dans `crates/openxr` |
 | Physique | `rapier2d` / `rapier3d` |
 | Données | `serde`, `serde_json`, `toml` ; hot reload `notify` ; images `image` ; 3D `gltf` (.glb) |
@@ -86,6 +86,7 @@ Extension préfixée par **`.se`**, contenu toujours lisible (sauf `.sepak`).
 | `.seprefab` | Modèle d'entité réutilisable | JSON |
 | `.seres` | Manifeste d'une ressource | TOML |
 | `.sepak` | Archive d'assets pour la distribution | Zip |
+| `.semeta` | Fiche d'un asset, à côté de lui : identifiant stable, anciens chemins, réglages d'import | TOML |
 | `.semanifest` | Liste des assets + hash pour le streaming | JSON |
 | `.seserver` | Config serveur (port, slots, tick, `respawn_mode`, `[brain_learning]`) | TOML |
 | `.sesprite` / `.seanim` / `.sepalette` | Pixel art : sprite éditable, animations, palette | JSON |
@@ -95,6 +96,7 @@ Extension préfixée par **`.se`**, contenu toujours lisible (sauf `.sepak`).
 | `.setalk` | Modèle de dialogue maison : architecture, fiche du PNJ, lore, versions notées (+ `.setalk.bin` : tokeniseur et poids) | TOML |
 | `.seflow` | Déroulé expliqué d'un script, à côté du `.luau` | JSON |
 | `.setrail` | Trajet enregistré ou généré Sillage (un échantillon par tick : position, rotation, vitesse, entrées) | JSON |
+| `.sesession` | Partie rejouable : état de départ, entrées et empreinte de l'état à chaque tick (reproduire un bug) | JSON |
 | `.seproc` | Graphe de génération procédurale Semis (nœuds, graine) | JSON |
 | `.seface` | Clip de capture faciale Miroir (canaux du visage par image) | JSON |
 | `.sefigure` | Personnage réaliste Figure (corps, visage, peau, cheveux, yeux, dents, tenue) | JSON |
@@ -102,6 +104,7 @@ Extension préfixée par **`.se`**, contenu toujours lisible (sauf `.sepak`).
 | `.semodpack` | Modpack : liste de mods épinglés par version et empreinte, partageable par fichier ou code court | TOML |
 | `.semod` | Mod d'un jeu : dossier ou archive avec manifeste `mod.toml` (id, semver, compatibilité, dépendances, permissions, signature), `assets/`, `patches/` | Zip + TOML |
 | `.serelief` | Terrain volumique Relief (région, sol de base, sculptures) | JSON |
+| `.semat` | Matériaux réels ajoutés par un jeu ou un mod (`materials/` des assets) : grandeurs avec unité et source, couleur, finitions | TOML |
 
 Scripts : `.luau`. Filtrage 2D : `filter = "nearest" | "linear"` dans le `.seproj`, surchargeable par asset.
 

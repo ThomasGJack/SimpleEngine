@@ -74,7 +74,8 @@ pub enum Precision {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Target {
-    /// Entité nommée.
+    /// Entité nommée, ou lieu donné par les sens du PNJ (`se_senses`) : `@perceived`,
+    /// `@search`, `@home`, `@patrol`.
     Named(String),
     /// Point du monde.
     Point([f32; 3]),
@@ -113,6 +114,12 @@ impl Target {
             }
             other => other,
         }
+    }
+
+    /// Lieu donné par les sens du PNJ (« @… »), différent pour chacun.
+    #[must_use]
+    pub fn is_place(&self) -> bool {
+        matches!(self, Self::Named(n) if n.starts_with('@'))
     }
 
     /// Cibles simples (nom ou point) que peut viser cette cible.
@@ -205,6 +212,13 @@ pub enum Sense {
         #[serde(default = "default_period")]
         period_s: f32,
     },
+    /// Ce que le PNJ perçoit (composant `Senses`) : direction (x, z), distance / `scale`,
+    /// visible (0 ou 1) et certitude (0 à 1) : 5 entrées (0, 0, 4, 0, 0 si tout est calme).
+    Perceived {
+        /// Distance qui vaut 1 (m).
+        #[serde(default = "default_scale")]
+        scale: f32,
+    },
     /// Valeur constante 1 (biais explicite) : 1 entrée.
     Bias,
 }
@@ -219,6 +233,7 @@ impl Sense {
         "nearby",
         "var",
         "clock",
+        "perceived",
         "bias",
     ];
 
@@ -230,6 +245,7 @@ impl Sense {
             Self::NavDistance { .. } | Self::Var { .. } | Self::Bias => 1,
             Self::Rays { count, .. } => *count,
             Self::Clock { .. } | Self::NavDirection { .. } => 2,
+            Self::Perceived { .. } => 5,
         }
     }
 
@@ -244,6 +260,7 @@ impl Sense {
             Self::Nearby { .. } => "nearby",
             Self::Var { .. } => "var",
             Self::Clock { .. } => "clock",
+            Self::Perceived { .. } => "perceived",
             Self::Bias => "bias",
         }
     }
@@ -584,6 +601,20 @@ impl BrainSpec {
                     sense.kind()
                 )));
             }
+            if let Some(target) = sense.target() {
+                self.check_places(target)?;
+                // Un flow field par PNJ coûterait trop cher.
+                if matches!(
+                    sense,
+                    Sense::NavDistance { .. } | Sense::NavDirection { .. }
+                ) && target.leaves().into_iter().any(Target::is_place)
+                {
+                    return Err(self.invalid(format!(
+                        "sens {} : les lieux « @… » ne sont permis que dans le sens target et l'action move_to",
+                        sense.kind()
+                    )));
+                }
+            }
             match sense {
                 Sense::Rays { count, range } => {
                     if *count == 0 || *count > MAX_RAYS || *range <= 0.0 {
@@ -594,6 +625,7 @@ impl BrainSpec {
                 }
                 Sense::Target { scale, .. }
                 | Sense::NavDistance { scale, .. }
+                | Sense::Perceived { scale }
                 | Sense::Var { scale, .. } => {
                     if *scale == 0.0 {
                         return Err(self.invalid(format!(
@@ -613,6 +645,11 @@ impl BrainSpec {
         }
         let mut names = BTreeSet::new();
         for action in &self.actions {
+            if let Action::MoveTo { targets } = action {
+                for target in targets {
+                    self.check_places(target)?;
+                }
+            }
             if action.width() == 0 {
                 return Err(self.invalid(format!(
                     "action {} sans option (liste vide)",
@@ -645,13 +682,32 @@ impl BrainSpec {
         Ok(())
     }
 
+    /// Refuse un lieu « @… » inconnu.
+    fn check_places(&self, target: &Target) -> BrainResult<()> {
+        for leaf in target.leaves() {
+            if let Target::Named(n) = leaf
+                && leaf.is_place()
+                && !se_senses::place_names().iter().any(|(k, _)| k == n)
+            {
+                let known: Vec<&str> = se_senses::place_names().iter().map(|(k, _)| *k).collect();
+                return Err(self.invalid(format!(
+                    "lieu « {n} » inconnu ; lieux donnés par les sens : {}",
+                    known.join(", ")
+                )));
+            }
+        }
+        Ok(())
+    }
+
     /// Cibles nommées utilisées par les sens et les actions.
     #[must_use]
     pub fn named_targets(&self) -> BTreeSet<String> {
         let mut out = BTreeSet::new();
         let mut add = |t: &Target| {
             for leaf in t.leaves() {
-                if let Target::Named(n) = leaf {
+                if let Target::Named(n) = leaf
+                    && !leaf.is_place()
+                {
                     out.insert(n.clone());
                 }
             }

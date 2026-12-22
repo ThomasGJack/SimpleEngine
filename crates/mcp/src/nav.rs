@@ -1,5 +1,5 @@
 //! Outils MCP de la navigation (phase 28) : `nav_build`, `nav_path`, `nav_add_obstacle`,
-//! `crowd_spawn`, `crowd_status`.
+//! `crowd_spawn`, `crowd_status` ; étages, échelles, portes et ascenseurs : `nav_levels`.
 //!
 //! Le navmesh et les flow fields sont des caches recalculés depuis l'ECS (sol, entités
 //! `NavObstacle`) : `nav_build` ne modifie pas la scène. Obstacles et PNJ sont des entités
@@ -11,19 +11,20 @@ use glam::{Vec2, Vec3};
 use se_command::{Command, EntityId};
 use se_ecs::{SerializedComponents, Transform3d};
 use se_nav::{
-    CrowdSettings, NavAgent, NavConfig, NavMode, NavObstacle, NavState, NavWander, NavWorld, Rng,
-    build_nav_world, nav_sync_obstacles,
+    AgentSize, CrowdSettings, LinkMask, NavAgent, NavConfig, NavElevator, NavLinkKind, NavMode,
+    NavObstacle, NavState, NavWander, NavWorld, Rng, build_nav_world_sizes, nav_sync_obstacles,
 };
 use se_populate::{CityPiece, Landmark};
 use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, json_text};
+use crate::nav_levels::{arg_position, position_schema};
 use crate::populate::{arg_f32, arg_xz, missing_default_models, require_xz, vec2_schema};
 use crate::tools::object;
 use crate::{Permission, ToolContent, ToolDef};
 
 /// Modèle des PNJ par défaut (kit par défaut).
-const NPC_MODEL: &str = "models/kit/pnj.glb";
+pub(crate) const NPC_MODEL: &str = "models/kit/pnj.glb";
 /// Modèle des barrières par défaut (kit par défaut).
 const BARRIER_MODEL: &str = "models/kit/barriere.glb";
 /// Plafond de PNJ créés par appel.
@@ -33,13 +34,16 @@ pub(crate) fn defs() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "nav_build",
-            description: "Construit le navmesh automatique depuis le sol et les entités NavObstacle (bâtiments, troncs, barrières) : grille marchable (rayon des agents, pente max), régions convexes, portails ; sert à A* et aux flow fields. `min` / `max` [x, z] : zone couverte (défaut : emprise de la ville / des obstacles + 8 m). Réglages : cell_size (m, défaut 0,5), agent_radius (0,4), tile_cells (32), max_slope_degrees (35), flow_factor (2). Ne modifie pas la scène (cache recalculable) ; ensuite les obstacles ajoutés, déplacés ou supprimés ne reconstruisent que leurs tuiles.",
+            description: "Construit le navmesh automatique depuis le sol et les entités NavObstacle (bâtiments, troncs, barrières) : grille marchable (rayon des agents, pente max), régions convexes, portails ; sert à A* et aux flow fields. `min` / `max` [x, z] : zone couverte (défaut : emprise de la ville / des obstacles + 8 m). Les colliders fixes (dalles, marches, rampes, murs) et les NavSurface donnent les étages ; échelles, sauts et ascenseurs (nav_link_add, nav_elevator_add) les relient. Réglages : cell_size (m, défaut 0,5 ; 0,25 si la scène a des étages), agent_radius (0,4 ; 0,3 avec des étages), agent_height (1,8), max_step (plus haute marche, 0,4), tile_cells (32), max_slope_degrees (35), flow_factor (2). `sizes` : autres tailles d'agent [{name, radius, height, max_step, max_slope_degrees}], à reprendre dans NavAgent.size (une grosse créature ne passe pas les portes). Ne modifie pas la scène (cache recalculable) ; ensuite les obstacles ajoutés, déplacés ou supprimés ne reconstruisent que leurs tuiles.",
             schema: object(
                 json!({
                     "min": vec2_schema(),
                     "max": vec2_schema(),
                     "cell_size": { "type": "number", "exclusiveMinimum": 0 },
                     "agent_radius": { "type": "number", "minimum": 0 },
+                    "agent_height": { "type": "number", "exclusiveMinimum": 0 },
+                    "max_step": { "type": "number", "minimum": 0 },
+                    "sizes": { "type": "array", "items": { "type": "object" } },
                     "tile_cells": { "type": "integer", "minimum": 4, "maximum": 45 },
                     "max_slope_degrees": { "type": "number", "minimum": 0, "maximum": 89 },
                     "flow_factor": { "type": "integer", "minimum": 1, "maximum": 8 }
@@ -50,19 +54,24 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "nav_path",
-            description: "Chemin le plus court sur le navmesh de `from` à `to` ([x, z] ou [x, y, z]) : A* sur les régions puis entonnoir. Renvoie les points [x, y, z], la longueur et les régions traversées, ou une erreur claire (hors zone, dans un obstacle, non relié). Lecture seule.",
+            description: "Chemin le plus court sur le navmesh de `from` à `to` ([x, z] ou [x, y, z]) : A* sur les régions puis entonnoir ; `y` choisit l'étage. Renvoie les points [x, y, z], la longueur, le coût, les régions traversées et les passages empruntés (échelle, saut, ascenseur), ou une erreur claire (hors zone, dans un obstacle, non relié). Lecture seule.",
             schema: object(
-                json!({ "from": vec2_schema(), "to": vec2_schema() }),
+                json!({
+                    "from": position_schema(),
+                    "to": position_schema(),
+                    "elevators": { "type": "boolean" }
+                }),
                 &["from", "to"],
             ),
             permission: Permission::Read,
         },
         ToolDef {
             name: "nav_add_obstacle",
-            description: "Pose un obstacle dynamique (entité NavObstacle + barrière visible) en `position` [x, z] ou [x, y, z] : `half_extents` [x, z] (rectangle, défaut [1, 1]) ou `radius` (disque), `yaw` en degrés. Le navmesh est réparé tout de suite sur les tuiles touchées ; les PNJ dont le chemin les traverse recalculent. `visible: false` : sans modèle. Annulable (undo retire l'obstacle et répare le navmesh).",
+            description: "Pose un obstacle dynamique (entité NavObstacle + barrière visible) en `position` [x, z] ou [x, y, z] : `half_extents` [x, z] (rectangle, défaut [1, 1]) ou `radius` (disque), `yaw` en degrés. Le navmesh est réparé tout de suite sur les tuiles touchées ; les PNJ dont le chemin les traverse recalculent. `visible: false` : sans modèle. `height` (m) : ne bloque que son étage (défaut : 2 m si `position` a un y et que la scène a des étages, sinon toute la hauteur). Annulable (undo retire l'obstacle et répare le navmesh).",
             schema: object(
                 json!({
-                    "position": vec2_schema(),
+                    "position": position_schema(),
+                    "height": { "type": "number", "minimum": 0 },
                     "half_extents": vec2_schema(),
                     "radius": { "type": "number", "exclusiveMinimum": 0 },
                     "yaw": { "type": "number" },
@@ -75,7 +84,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "crowd_spawn",
-            description: "Fait apparaître `count` PNJ (1 à 5000) sur les rues de la ville (ou dans `min`/`max` [x, z]), qui marchent seuls à 20 Hz : `mode` « path » (A* individuel), « flow » (flow fields partagés par destination, pour les foules) ou « mixed » (moitié-moitié, défaut). Destinations : lieux remarquables (Landmark) les plus proches (`nearest`, défaut 3) si la scène en a, sinon promenade dans un rayon `wander_radius` (défaut 60 m). `speed` [min, max] m/s (défaut [1,2, 1,8]), `seed`, `model` (.glb, défaut le PNJ du kit). Demande un navmesh (nav_build). Annulable d'un undo.",
+            description: "Fait apparaître `count` PNJ (1 à 5000) sur les rues de la ville (ou dans `min`/`max` [x, z]), qui marchent seuls à 20 Hz : `mode` « path » (A* individuel), « flow » (flow fields partagés par destination, pour les foules) ou « mixed » (moitié-moitié, défaut). Destinations : lieux remarquables (Landmark) les plus proches (`nearest`, défaut 3) si la scène en a, sinon promenade dans un rayon `wander_radius` (défaut 60 m). `speed` [min, max] m/s (défaut [1,2, 1,8]), `seed`, `model` (.glb, défaut le PNJ du kit). `y` : étage où ils apparaissent (hauteur du sol). `wander: false` : ils attendent sur place un crowd_goto. `size` : taille d'agent donnée à nav_build. Demande un navmesh (nav_build). Annulable d'un undo.",
             schema: object(
                 json!({
                     "count": { "type": "integer", "minimum": 1, "maximum": MAX_SPAWN },
@@ -86,6 +95,9 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                     "wander_radius": { "type": "number", "exclusiveMinimum": 0 },
                     "speed": vec2_schema(),
                     "seed": { "type": "integer", "minimum": 0 },
+                    "y": { "type": "number" },
+                    "wander": { "type": "boolean" },
+                    "size": { "type": "string" },
                     "model": { "type": "string" }
                 }),
                 &["count"],
@@ -94,7 +106,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "crowd_status",
-            description: "État de la foule : PNJ par état (moving, waiting, arrived, unreachable, idle) et par mode, bloqués (sans avancer depuis plus de 30 ticks), arrivées cumulées, chemins calculés / invalidés, abandons, durée du dernier pas de foule (ms), flow fields en cache, statistiques du navmesh. Lecture seule.",
+            description: "État de la foule : PNJ par état (moving, waiting, arrived, unreachable, idle, climbing, jumping, queuing, riding, opening), par hauteur (`by_height`), ascenseurs (étage, phase, passagers transportés) et par mode, bloqués (sans avancer depuis plus de 30 ticks), arrivées cumulées, chemins calculés / invalidés, abandons, durée du dernier pas de foule (ms), flow fields en cache, statistiques du navmesh. Lecture seule.",
             schema: object(json!({}), &[]),
             permission: Permission::Read,
         },
@@ -110,7 +122,14 @@ impl ToolContext<'_> {
     fn nav_build(&mut self, args: &Map<String, Value>) -> Out {
         crate::populate::install_populate(self.engine).map_err(|e| e.to_string())?;
         se_command::assign_ids(&mut self.engine.world, &self.engine.registry);
+        let sizes: Vec<AgentSize> = args
+            .get("sizes")
+            .cloned()
+            .map(|v| serde_json::from_value(v).map_err(|e| format!("argument « sizes » : {e}")))
+            .transpose()?
+            .unwrap_or_default();
         let world = &mut self.engine.world;
+        let solids = se_nav::collect_solids(world);
         let (min, max) = match (arg_xz(args, "min")?, arg_xz(args, "max")?) {
             (Some(a), Some(b)) => (a, b),
             (None, None) => {
@@ -133,17 +152,31 @@ impl ToolContext<'_> {
                     lo = lo.min(p - half);
                     hi = hi.max(p + half);
                 }
+                for (_, solid) in &solids {
+                    let (a, b) = solid.aabb();
+                    lo = lo.min(Vec2::new(a.x, a.z));
+                    hi = hi.max(Vec2::new(b.x, b.z));
+                }
                 if lo.x > hi.x {
-                    return Err("zone du navmesh inconnue : aucune entité CityPiece ni NavObstacle ; donnez « min » et « max » [x, z]".to_owned());
+                    return Err("zone du navmesh inconnue : aucune entité CityPiece, NavObstacle ni collider fixe ; donnez « min » et « max » [x, z]".to_owned());
                 }
                 (lo - Vec2::splat(8.0), hi + Vec2::splat(8.0))
             }
             _ => return Err("donnez « min » ET « max » [x, z], ou aucun des deux".to_owned()),
         };
-        let d = NavConfig::default();
+        // Escaliers et portes demandent une grille fine : par défaut dès que la scène a des
+        // solides, tant que la carte reste raisonnable.
+        let mut d = NavConfig::default();
+        let area = (max - min).element_product();
+        if !solids.is_empty() && area / (0.25 * 0.25) <= 4_000_000.0 {
+            d.cell_size = 0.25;
+            d.agent_radius = 0.3;
+        }
         let config = NavConfig {
             cell_size: arg_f32(args, "cell_size", d.cell_size),
             agent_radius: arg_f32(args, "agent_radius", d.agent_radius),
+            agent_height: arg_f32(args, "agent_height", d.agent_height),
+            max_step: arg_f32(args, "max_step", d.max_step),
             tile_cells: args
                 .get("tile_cells")
                 .and_then(Value::as_u64)
@@ -160,9 +193,17 @@ impl ToolContext<'_> {
             .get_resource::<NavWorld>()
             .map_or_else(CrowdSettings::default, |n| n.settings);
         let started = Instant::now();
-        let stats = build_nav_world(world, config, settings).map_err(|e| e.to_string())?;
+        let stats =
+            build_nav_world_sizes(world, config, &sizes, settings).map_err(|e| e.to_string())?;
         let ms = started.elapsed().as_secs_f32() * 1000.0;
-        let s = format!(
+        let broken: Vec<Value> = world
+            .get_resource::<NavWorld>()
+            .map(|n| n.mesh.broken_links())
+            .unwrap_or_default()
+            .iter()
+            .map(|l| json!({"id": l.key, "from": l.from, "to": l.to}))
+            .collect();
+        let mut s = format!(
             "navmesh construit en {ms:.0} ms : {} régions convexes, {} tuiles, {} obstacles, {:.0} % marchable (x {:.0}..{:.0}, z {:.0}..{:.0})",
             stats.regions,
             stats.tiles,
@@ -173,7 +214,21 @@ impl ToolContext<'_> {
             min.y,
             max.y
         );
+        if stats.solids > 0 {
+            s = format!(
+                "{s} ; étages : {} régions sur {} solides, {} passages utilisables",
+                stats.level_regions, stats.solids, stats.links
+            );
+        }
+        if !broken.is_empty() {
+            s = format!(
+                "{s} ; {} passage(s) sans sol à un bout (voir broken_links)",
+                broken.len()
+            );
+        }
         let value = json!({
+            "broken_links": broken,
+            "sizes": sizes,
             "stats": serde_json::to_value(stats).unwrap_or_default(),
             "config": serde_json::to_value(config).unwrap_or_default(),
             "build_ms": ms,
@@ -182,27 +237,56 @@ impl ToolContext<'_> {
     }
 
     fn nav_path(&mut self, args: &Map<String, Value>) -> Out {
-        let (from, to) = (require_xz(args, "from")?, require_xz(args, "to")?);
+        let position = |key: &str| {
+            arg_position(args, key)?
+                .ok_or_else(|| format!("argument « {key} » manquant ([x, y, z] attendu)"))
+        };
+        let (from, to) = (position("from")?, position("to")?);
         let nav = self
             .engine
             .world
             .get_resource::<NavWorld>()
             .ok_or_else(no_navmesh)?;
-        let route = nav.mesh.find_path(from, to).map_err(|e| e.to_string())?;
+        let mesh = &nav.mesh;
+        let ground = |(p, has_y): (Vec3, bool)| {
+            let y = if has_y {
+                p.y
+            } else {
+                mesh.height(Vec2::new(p.x, p.z))
+            };
+            Vec3::new(p.x, y, p.z)
+        };
+        let allowed = if args.get("elevators").and_then(Value::as_bool) == Some(false) {
+            LinkMask::ALL.without(NavLinkKind::Elevator)
+        } else {
+            LinkMask::ALL
+        };
+        let route = mesh
+            .find_path_3d(ground(from), ground(to), allowed)
+            .map_err(|e| e.to_string())?;
         let points: Vec<[f32; 3]> = route
             .points
             .iter()
-            .map(|p| [p.x, nav.mesh.height(*p), p.y])
+            .zip(&route.heights)
+            .map(|(p, y)| [p.x, *y, p.y])
             .collect();
         let length = route.length();
+        let links: Vec<Value> = route
+            .links
+            .iter()
+            .map(|l| json!({"kind": l.link.kind, "id": l.link.key, "from": l.link.from, "to": l.link.to}))
+            .collect();
         let s = format!(
-            "chemin de {length:.1} m, {} points, {} régions traversées",
+            "chemin de {length:.1} m, {} points, {} régions traversées, {} passage(s)",
             points.len(),
-            route.polys.len()
+            route.polys.len(),
+            links.len()
         );
         let value = json!({
             "points": points,
             "length": length,
+            "cost": route.cost,
+            "links": links,
             "regions": route.polys.len(),
             "tiles": route.tiles(),
         });
@@ -227,6 +311,13 @@ impl ToolContext<'_> {
                 |y| y as f32,
             );
         let yaw = arg_f32(args, "yaw", 0.0);
+        let on_floor = arg_position(args, "position")?.is_some_and(|(_, has_y)| has_y)
+            && self
+                .engine
+                .world
+                .get_resource::<NavWorld>()
+                .is_some_and(|n| n.mesh.has_levels());
+        let height = arg_f32(args, "height", if on_floor { 2.0 } else { 0.0 });
         let (shape, scale) = if let Some(r) = args.get("radius").and_then(Value::as_f64) {
             let r = r as f32;
             (json!({"circle": {"radius": 0.5}}), [r * 2.0, 1.0, r * 2.0])
@@ -255,7 +346,10 @@ impl ToolContext<'_> {
             "Transform3d".into(),
             json!({"translation": [pos.x, y, pos.y], "rotation": [0.0, yaw, 0.0], "scale": scale}),
         );
-        c.insert("NavObstacle".into(), json!({ "shape": shape }));
+        c.insert(
+            "NavObstacle".into(),
+            json!({ "shape": shape, "height": height }),
+        );
         let mut commands = Vec::new();
         if visible {
             c.insert("Model3d".into(), json!({ "model": BARRIER_MODEL }));
@@ -385,6 +479,14 @@ impl ToolContext<'_> {
                     && p.cmple(hi + Vec2::splat(wander_radius)).all()
             });
         }
+        let level = args.get("y").and_then(Value::as_f64).map(|y| y as f32);
+        let size = args.get("size").and_then(Value::as_str).unwrap_or("");
+        let Some(mesh) = nav.mesh_for(size) else {
+            let names: Vec<&str> = nav.sizes.iter().map(|(s, _)| s.name.as_str()).collect();
+            return Err(format!(
+                "taille d'agent « {size} » inconnue ; tailles du navmesh : {names:?} (nav_build, argument « sizes »)"
+            ));
+        };
         let mut rng = Rng::new(seed);
         let mut spawns = Vec::new();
         let mut tries = 0;
@@ -392,14 +494,17 @@ impl ToolContext<'_> {
             tries += 1;
             let (lo, hi) = zones[rng.below(zones.len())];
             let p = lo + Vec2::new(rng.next_f32(), rng.next_f32()) * (hi - lo);
-            if mesh.is_walkable(p) {
-                spawns.push(p);
+            let y = match level {
+                Some(level) => mesh.floors(p).into_iter().find(|y| (y - level).abs() < 1.0),
+                None => mesh.is_walkable(p).then(|| mesh.height(p)),
+            };
+            if let Some(y) = y {
+                spawns.push(Vec3::new(p.x, y, p.y));
             }
         }
         if spawns.is_empty() {
             return Err("aucun point marchable trouvé pour faire apparaître les PNJ : vérifiez la zone (min/max) et le navmesh (nav_build)".to_owned());
         }
-        let heights: Vec<f32> = spawns.iter().map(|p| mesh.height(*p)).collect();
         let first_id = self
             .engine
             .world
@@ -407,8 +512,9 @@ impl ToolContext<'_> {
             .iter(&self.engine.world)
             .count();
         let mut commands = missing_default_models(self.assets_root);
+        let wanders = args.get("wander").and_then(Value::as_bool) != Some(false);
         let created = spawns.len();
-        for (i, (p, y)) in spawns.iter().zip(heights).enumerate() {
+        for (i, p) in spawns.iter().enumerate() {
             let flow = match mode {
                 "flow" => true,
                 "path" => false,
@@ -417,6 +523,7 @@ impl ToolContext<'_> {
             let agent = NavAgent {
                 mode: if flow { NavMode::Flow } else { NavMode::Path },
                 speed: rng.range(speed.x, speed.y.max(speed.x)),
+                size: size.to_owned(),
                 ..NavAgent::default()
             };
             let wander = NavWander {
@@ -429,7 +536,7 @@ impl ToolContext<'_> {
             c.insert("Name".into(), json!(format!("pnj {}", first_id + i)));
             c.insert(
                 "Transform3d".into(),
-                json!({"translation": [p.x, y, p.y], "rotation": [0.0, rng.range(0.0, 360.0), 0.0]}),
+                json!({"translation": p, "rotation": [0.0, rng.range(0.0, 360.0), 0.0]}),
             );
             c.insert(
                 "Model3d".into(),
@@ -439,10 +546,12 @@ impl ToolContext<'_> {
                 "NavAgent".into(),
                 serde_json::to_value(&agent).unwrap_or_default(),
             );
-            c.insert(
-                "NavWander".into(),
-                serde_json::to_value(&wander).unwrap_or_default(),
-            );
+            if wanders {
+                c.insert(
+                    "NavWander".into(),
+                    serde_json::to_value(&wander).unwrap_or_default(),
+                );
+            }
             commands.push(Command::CreateEntity {
                 id: None,
                 components: c,
@@ -457,7 +566,9 @@ impl ToolContext<'_> {
                 commands,
             },
         )?;
-        let dest = if targets.is_empty() {
+        let dest = if !wanders {
+            "aucune, ils attendent crowd_goto".to_owned()
+        } else if targets.is_empty() {
             format!("promenade à moins de {wander_radius:.0} m")
         } else {
             format!("{} lieux remarquables", targets.len())
@@ -483,14 +594,26 @@ impl ToolContext<'_> {
             .map_or(30, |n| n.settings.stuck_repath_ticks);
         let mut stuck = 0;
         let mut max_stuck = 0;
-        let mut q = world.query::<&NavAgent>();
-        for a in q.iter(world) {
+        let mut by_height: std::collections::BTreeMap<i32, usize> = Default::default();
+        let mut q = world.query::<(&NavAgent, Option<&Transform3d>)>();
+        for (a, t) in q.iter(world) {
+            if let Some(t) = t {
+                // Par demi-mètre : assez fin pour séparer les étages.
+                *by_height
+                    .entry((t.translation.y * 2.0).round() as i32)
+                    .or_default() += 1;
+            }
             let state = match a.state {
                 NavState::Idle => "idle",
                 NavState::Moving => "moving",
                 NavState::Waiting => "waiting",
                 NavState::Arrived => "arrived",
                 NavState::Unreachable => "unreachable",
+                NavState::Climbing => "climbing",
+                NavState::Jumping => "jumping",
+                NavState::Queuing => "queuing",
+                NavState::Riding => "riding",
+                NavState::Opening => "opening",
             };
             *by_state.entry(state).or_default() += 1;
             match a.mode {
@@ -506,10 +629,29 @@ impl ToolContext<'_> {
             max_stuck = max_stuck.max(a.stuck_ticks);
         }
         let total = path + flow;
+        let mut elevators: Vec<(u64, Value)> = world
+            .query::<(&EntityId, &NavElevator)>()
+            .iter(world)
+            .map(|(id, e)| {
+                let v = json!({
+                    "id": id.0, "stop": e.stop, "target": e.target,
+                    "phase": e.phase, "carried": e.carried,
+                });
+                (id.0, v)
+            })
+            .collect();
+        elevators.sort_by_key(|(id, _)| *id);
+        let elevators: Vec<Value> = elevators.into_iter().map(|(_, v)| v).collect();
+        let by_height: Vec<Value> = by_height
+            .into_iter()
+            .map(|(y, n)| json!({"y": y as f32 * 0.5, "agents": n}))
+            .collect();
         let nav = world.get_resource::<NavWorld>();
         let value = json!({
             "agents": total,
             "by_state": by_state,
+            "by_height": by_height,
+            "elevators": elevators,
             "by_mode": {"path": path, "flow": flow},
             "arrived_at_least_once": arrived_once,
             "stuck": stuck,
@@ -541,7 +683,7 @@ impl ToolContext<'_> {
             "nav_add_obstacle" => self.nav_add_obstacle(client, args),
             "crowd_spawn" => self.crowd_spawn(client, args),
             "crowd_status" => self.crowd_status(),
-            _ => return None,
+            other => return self.call_nav_levels(client, other, args),
         })
     }
 }

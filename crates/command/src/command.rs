@@ -2,7 +2,10 @@
 
 use bevy_ecs::world::World;
 use se_core::SceneOrder;
-use se_ecs::{ComponentRegistry, SerializedComponents};
+use se_ecs::{
+    AttachedTo, ComponentRegistry, KeepWhenParentRemoved, PARENT, Parent, SerializedComponents,
+    check_attach, children_of, descendants_of, ensure_id, find_entity, refresh_attachments,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -29,7 +32,7 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         scene_order: Option<u64>,
     },
-    /// Supprime une entité et tous ses composants.
+    /// Supprime une entité, tous ses composants et ses enfants (voir `se_ecs::Parent`).
     DeleteEntity {
         /// Entité visée.
         id: EntityId,
@@ -60,6 +63,14 @@ pub enum Command {
         #[serde(default, with = "crate::file_bytes")]
         contents: Option<Vec<u8>>,
     },
+    /// Déplace ou renomme un fichier (phase 133). La destination ne doit pas exister ;
+    /// l'inverse le remet à sa place. Le contenu n'est ni lu ni gardé en mémoire.
+    MoveFile {
+        /// Chemin actuel (déjà résolu et vérifié par l'appelant).
+        from: String,
+        /// Nouveau chemin.
+        to: String,
+    },
     /// Plusieurs commandes exécutées (et annulées) d'un bloc, tout ou rien.
     Batch {
         /// Description affichée dans l'historique.
@@ -88,6 +99,7 @@ impl Command {
             Self::SetComponent { .. } => "set_component",
             Self::RemoveComponent { .. } => "remove_component",
             Self::WriteFile { .. } => "write_file",
+            Self::MoveFile { .. } => "move_file",
             Self::Batch { .. } => "batch",
         }
     }
@@ -113,6 +125,7 @@ impl Command {
             Self::SetComponent { id, name, value } => set(world, registry, id, name, value),
             Self::RemoveComponent { id, name } => remove(world, registry, id, name),
             Self::WriteFile { path, contents } => write_file(path, contents),
+            Self::MoveFile { from, to } => move_file(from, to),
             Self::Batch { label, commands } => batch(world, registry, label, commands),
         }
     }
@@ -129,9 +142,12 @@ impl Command {
         registry: &ComponentRegistry,
     ) -> Result<CommandOutput, CommandError> {
         match self {
-            Self::SetComponent { id, name, value } => {
+            Self::SetComponent { id, name, value } if name != PARENT => {
                 let entity = entity_by_id(world, id)?;
                 registry.insert(&mut world.entity_mut(entity), &name, value)?;
+                if is_transform(&name) {
+                    refresh_attachments(world, entity);
+                }
                 Ok(CommandOutput {
                     entity: Some(id),
                     summary: format!("composant « {name} » de l'entité {id} modifié"),
@@ -163,6 +179,34 @@ pub fn resolve_ids(command: &mut Command, world: &mut World) {
     }
 }
 
+fn is_transform(name: &str) -> bool {
+    name == "Transform" || name == "Transform3d"
+}
+
+/// Vérifie le [`Parent`] demandé pour `child` (`None` : entité pas encore créée).
+fn check_parent(
+    world: &mut World,
+    child: Option<bevy_ecs::entity::Entity>,
+    value: &Value,
+) -> Result<(), CommandError> {
+    let parent: Parent =
+        serde_json::from_value(value.clone()).map_err(|e| se_ecs::EcsError::InvalidComponent {
+            name: PARENT.to_owned(),
+            message: e.to_string(),
+        })?;
+    let Some(target) = find_entity(world, parent.id) else {
+        return Err(se_ecs::EcsError::ParentNotFound {
+            id: parent.id.0,
+            existing: crate::id::format_ids(&crate::existing_ids(world)),
+        }
+        .into());
+    };
+    if let Some(child) = child {
+        check_attach(world, child, target)?;
+    }
+    Ok(())
+}
+
 fn create(
     world: &mut World,
     registry: &ComponentRegistry,
@@ -179,6 +223,9 @@ fn create(
             }
             .into());
         }
+    }
+    if let Some(parent) = components.get(PARENT) {
+        check_parent(world, None, parent)?;
     }
     let id = match id {
         Some(id) => {
@@ -204,6 +251,8 @@ fn create(
             return Err(e.into());
         }
     }
+    let entity = entity.id();
+    refresh_attachments(world, entity);
     Ok((
         CommandOutput {
             entity: Some(id),
@@ -219,19 +268,63 @@ fn delete(
     id: EntityId,
 ) -> Result<(CommandOutput, Command), CommandError> {
     let entity = entity_by_id(world, id)?;
-    let components = registry.serialize_entity(world, entity)?;
-    let scene_order = world.get::<SceneOrder>(entity).map(|o| o.0);
+    // Un parent emporte ses enfants : l'inverse les recrée tous, parents d'abord.
+    let mut doomed = vec![entity];
+    let mut detached = Vec::new();
+    let mut next = 0;
+    while next < doomed.len() {
+        for child in children_of(world, doomed[next]) {
+            if world.get::<KeepWhenParentRemoved>(child).is_some() {
+                detached.push(child);
+            } else {
+                doomed.push(child);
+            }
+        }
+        next += 1;
+    }
+    let mut restore = Vec::with_capacity(doomed.len() + detached.len());
+    for e in &doomed {
+        // Entité interne du moteur (aucun composant enregistré) : rien à restaurer.
+        if *e != entity && !registry.has_any(world, *e) {
+            continue;
+        }
+        let components = registry.serialize_entity(world, *e)?;
+        let scene_order = world.get::<SceneOrder>(*e).map(|o| o.0);
+        restore.push(Command::CreateEntity {
+            id: ensure_id(world, *e),
+            components,
+            scene_order,
+        });
+    }
+    for e in &detached {
+        if let (Some(id), Some(value)) = (ensure_id(world, *e), registry.get(world, *e, PARENT)?) {
+            restore.push(Command::SetComponent {
+                id,
+                name: PARENT.to_owned(),
+                value,
+            });
+        }
+    }
     world.despawn(entity);
+    let children = doomed.len() - 1;
+    let summary = match children {
+        0 => format!("entité {id} supprimée"),
+        n => format!("entité {id} supprimée avec {n} entité(s) attachée(s)"),
+    };
+    let inverse = if restore.len() == 1 {
+        restore.remove(0)
+    } else {
+        Command::Batch {
+            label: format!("restaurer l'entité {id} et ses enfants"),
+            commands: restore,
+        }
+    };
     Ok((
         CommandOutput {
             entity: Some(id),
-            summary: format!("entité {id} supprimée"),
+            summary,
         },
-        Command::CreateEntity {
-            id: Some(id),
-            components,
-            scene_order,
-        },
+        inverse,
     ))
 }
 
@@ -243,12 +336,48 @@ fn set(
     value: Value,
 ) -> Result<(CommandOutput, Command), CommandError> {
     let entity = entity_by_id(world, id)?;
+    if name == PARENT {
+        check_parent(world, Some(entity), &value)?;
+    }
     let previous = registry.get(world, entity, &name)?;
+    // Placement d'une entité attachée : la position locale fait foi, c'est elle que
+    // l'annulation remet (la position monde en découle, au bit près).
+    let local = if is_transform(&name) && world.get::<AttachedTo>(entity).is_some() {
+        registry.get(world, entity, PARENT)?
+    } else {
+        None
+    };
+    // Première attache : l'annulation remet aussi la position d'origine.
+    let mut place = None;
+    if name == PARENT && previous.is_none() {
+        for transform in ["Transform3d", "Transform"] {
+            if let Some(value) = registry.get(world, entity, transform)? {
+                place = Some(Command::SetComponent {
+                    id,
+                    name: transform.to_owned(),
+                    value,
+                });
+                break;
+            }
+        }
+    }
     registry.insert(&mut world.entity_mut(entity), &name, value)?;
+    if name == PARENT || is_transform(&name) {
+        refresh_attachments(world, entity);
+    }
     let summary = format!("composant « {name} » de l'entité {id} modifié");
-    let inverse = match previous {
-        Some(value) => Command::SetComponent { id, name, value },
-        None => Command::RemoveComponent { id, name },
+    let inverse = match (previous, local, place) {
+        (Some(_), Some(value), _) => Command::SetComponent {
+            id,
+            name: PARENT.to_owned(),
+            value,
+        },
+        (Some(value), None, _) => Command::SetComponent { id, name, value },
+        (None, _, Some(place)) => Command::Batch {
+            label: format!("détacher l'entité {id}"),
+            commands: vec![Command::RemoveComponent { id, name }, place],
+        },
+        (None, _, None) => Command::RemoveComponent { id, name },
     };
     Ok((
         CommandOutput {
@@ -326,6 +455,35 @@ fn write_file(
     ))
 }
 
+fn move_file(from: String, to: String) -> Result<(CommandOutput, Command), CommandError> {
+    let (src, dst) = (std::path::Path::new(&from), std::path::Path::new(&to));
+    if !src.is_file() {
+        return Err(CommandError::Io(format!(
+            "fichier à déplacer « {from} » introuvable"
+        )));
+    }
+    if dst.exists() {
+        return Err(CommandError::Io(format!(
+            "déplacement de « {from} » : « {to} » existe déjà"
+        )));
+    }
+    if let Some(dir) = dst.parent()
+        && !dir.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(dir)
+            .map_err(|e| CommandError::Io(format!("dossier « {} » : {e}", dir.display())))?;
+    }
+    std::fs::rename(src, dst)
+        .map_err(|e| CommandError::Io(format!("déplacement de « {from} » vers « {to} » : {e}")))?;
+    Ok((
+        CommandOutput {
+            entity: None,
+            summary: format!("fichier « {from} » déplacé vers « {to} »"),
+        },
+        Command::MoveFile { from: to, to: from },
+    ))
+}
+
 fn batch(
     world: &mut World,
     registry: &ComponentRegistry,
@@ -335,7 +493,19 @@ fn batch(
     let count = commands.len();
     let mut inverses = Vec::with_capacity(count);
     let mut last = None;
+    // Enfants emportés par la suppression de leur parent plus tôt dans le lot : un lot qui
+    // liste le parent puis l'enfant (« vider la scène ») reste valable.
+    let mut cascaded = std::collections::HashSet::new();
     for (index, command) in commands.into_iter().enumerate() {
+        if let Command::DeleteEntity { id } = command {
+            if cascaded.contains(&id) && find_entity(world, id).is_none() {
+                continue;
+            }
+            if let Some(entity) = find_entity(world, id) {
+                let children = descendants_of(world, entity);
+                cascaded.extend(children.iter().filter_map(|e| crate::id_of(world, *e)));
+            }
+        }
         match command.apply(world, registry) {
             Ok((output, inverse)) => {
                 last = output.entity.or(last);
@@ -404,6 +574,29 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), b"un");
         undo_create.apply(&mut world, &registry).unwrap();
         assert!(!std::path::Path::new(&path).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn move_file_undoes_and_never_overwrites() {
+        let dir = std::env::temp_dir().join(format!("se_move_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = |n: &str| dir.join(n).to_string_lossy().into_owned();
+        std::fs::write(p("a"), "a").unwrap();
+        std::fs::write(p("b"), "b").unwrap();
+        let mut world = World::new();
+        let registry = ComponentRegistry::with_base_components();
+        let mv = |from: &str, to: &str| Command::MoveFile {
+            from: p(from),
+            to: p(to),
+        };
+        let e = mv("a", "b").apply(&mut world, &registry).unwrap_err();
+        assert!(e.to_string().contains("existe déjà"), "{e}");
+        assert!(mv("z", "c").apply(&mut world, &registry).is_err());
+        let (_, undo) = mv("a", "x/y").apply(&mut world, &registry).unwrap();
+        assert_eq!(std::fs::read(p("x/y")).unwrap(), b"a");
+        undo.apply(&mut world, &registry).unwrap();
+        assert_eq!(std::fs::read(p("a")).unwrap(), b"a");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
