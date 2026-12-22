@@ -21,7 +21,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "set_wind",
-            description: "Règle le vent de la scène, mesuré à 10 m du sol. Le plus simple : `beaufort` (0 calme, 3 petite brise, 7 grand frais, 10 tempête, 12 ouragan) et `from`, d'où il vient (nord, nord-est, est, sud-est, sud, sud-ouest, ouest, nord-ouest ; nord = −Z, est = +X). Ou `speed` en m/s, ou `x` et `z` en m/s (vers où il souffle). `gusts` : rafales (1 = naturelles, 0 = aucune). `ground` : mer, plaine, campagne, foret ou ville, qui freine le vent près du sol. Il pousse les objets selon leur forme et leur poids, contourne murs, immeubles et collines, et penche herbe, arbres, tissus, pluie et particules. Seuls les champs donnés changent. Annulable.",
+            description: "Règle le vent de la scène, mesuré à 10 m du sol. Le plus simple : `beaufort` (0 calme, 3 petite brise, 7 grand frais, 10 tempête, 12 ouragan) et `from`, d'où il vient (nord, nord-est, est, sud-est, sud, sud-ouest, ouest, nord-ouest ; nord = −Z, est = +X). Ou `speed` en m/s, ou `x` et `z` en m/s (vers où il souffle). `gusts` : rafales (1 = naturelles, 0 = aucune). `ground` : mer, plaine, campagne, foret ou ville, qui freine le vent près du sol. Il pousse les objets selon leur forme et leur poids, contourne murs, immeubles et collines, et penche herbe, arbres, tissus, cheveux longs, jupes, capes, pluie et particules. Un personnage marche moins vite contre le vent, se penche, puis glisse et tombe au-delà de 34 m/s (réglages `mass`, `grip`, `wind_area` du personnage). Seuls les champs donnés changent. Annulable.",
             schema: object(
                 json!({
                     "x": { "type": "number", "minimum": -150, "maximum": 150 },
@@ -75,7 +75,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "wind_state",
-            description: "Mesure le vent au dernier tick. `at` : jusqu'à 64 points [x, y, z], avec pour chacun la vitesse instantanée et moyenne (m/s), la force de Beaufort et `exposure` (1 = à découvert, 0 = à l'abri), et `sound` : volumes de 0 à 1 du souffle, du sifflement et du feuillage entendus là. `id` : force en newtons reçue par un objet, comparée à son poids. Sans argument : vent général, sources, coût par tick. Avancez le jeu avec `step` avant de mesurer.",
+            description: "Mesure le vent au dernier tick. `at` : jusqu'à 64 points [x, y, z], avec pour chacun la vitesse instantanée et moyenne (m/s), la force de Beaufort et `exposure` (1 = à découvert, 0 = à l'abri), et `sound` : volumes de 0 à 1 du souffle, du sifflement et du feuillage entendus là. `id` : force en newtons reçue par un objet, comparée à son poids ; pour un personnage, `body` dit ce que ses semelles retiennent (`hold`), le vent qui l'emporte (`slip_speed`), son inclinaison et sa glissade (`blown`). Sans argument : vent général, sources, coût par tick. Avancez le jeu avec `step` avant de mesurer.",
             schema: object(
                 json!({
                     "at": { "type": "array", "items": vec3, "minItems": 1, "maxItems": 64 },
@@ -107,7 +107,14 @@ impl ToolContext<'_> {
     fn wind_state(&mut self, args: &Map<String, Value>) -> Out {
         let id = args.get("id").and_then(Value::as_u64).map(EntityId);
         let world = &mut self.engine.world;
-        let mut out = describe_state(world, id)?;
+        let body = id
+            .map(|id| se_command::entity_by_id(world, id).map_err(|e| e.to_string()))
+            .transpose()?
+            .and_then(|e| se_anim::gale::wind_report(world, e));
+        let mut out = describe_state(world, id.filter(|_| body.is_none()))?;
+        if let Some(body) = body {
+            out["body"] = body;
+        }
         if let Some(points) = args.get("at") {
             let points: Vec<[f32; 3]> = serde_json::from_value(points.clone())
                 .map_err(|e| format!("« at » : liste de points [x, y, z] attendue ({e})"))?;

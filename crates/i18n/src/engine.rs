@@ -1,5 +1,5 @@
 //! Textes du moteur (écran de mise à jour, réseau, menus communs, accessibilité), livrés dans
-//! les 10 langues et intégrés au binaire : toujours disponibles, même sans dossier d'assets.
+//! les 13 langues et intégrés au binaire : toujours disponibles, même sans dossier d'assets.
 //!
 //! Sources : `crates/i18n/locales/<code>.json`. Un jeu peut les compléter ou les surcharger
 //! avec ses propres fichiers ([`Translator::merge_missing`]).
@@ -9,11 +9,14 @@ use std::path::Path;
 use crate::{I18nError, LocaleFile, Translator};
 
 /// Fichiers de langue du moteur (code, JSON).
-pub const ENGINE_LOCALES: [(&str, &str); 10] = [
+pub const ENGINE_LOCALES: [(&str, &str); 13] = [
+    ("ar", include_str!("../locales/ar.json")),
     ("de", include_str!("../locales/de.json")),
     ("en", include_str!("../locales/en.json")),
     ("es", include_str!("../locales/es.json")),
     ("fr", include_str!("../locales/fr.json")),
+    ("he", include_str!("../locales/he.json")),
+    ("hi", include_str!("../locales/hi.json")),
     ("it", include_str!("../locales/it.json")),
     ("ja", include_str!("../locales/ja.json")),
     ("pl", include_str!("../locales/pl.json")),
@@ -98,6 +101,9 @@ mod tests {
         assert_eq!(ru.t_count("engine.players", 21, &[]), "21 игрок");
         ru.set_language("ja").unwrap();
         assert_eq!(ru.t_count("engine.players", 1, &[]), "1 人のプレイヤー");
+        ru.set_language("ar").unwrap();
+        assert_eq!(ru.t_count("engine.players", 3, &[]), "3 لاعبين");
+        assert_eq!(ru.t_count("engine.players", 11, &[]), "11 لاعبًا");
         assert_eq!(engine_translator("xx").unwrap().language(), "en");
     }
 }

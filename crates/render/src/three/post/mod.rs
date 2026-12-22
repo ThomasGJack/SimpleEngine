@@ -71,6 +71,9 @@ pub(crate) struct PostUniform {
     /// Phase 96 : taille de sortie du post-traitement (l, h, 1/l, 1/h) ; plus grande que
     /// `size` quand l'upscaling temporel agrandit l'image.
     post_size: [f32; 4],
+    /// Phase 144 : filtre de couleur du joueur, une ligne de la matrice par vecteur ; le `w`
+    /// de la première dit s'il est actif.
+    vision: [[f32; 4]; 3],
 }
 
 /// Matrices et temps d'une image, fournis par [`super::Renderer3d`].
@@ -975,6 +978,11 @@ impl PostProcessor {
                 [length, f.gi_strength, intensity, rt_flags]
             },
             post_size: sz(post_size),
+            vision: {
+                let [r, g, b] = s.color_matrix;
+                let active = s.color_matrix != se_color::IDENTITY;
+                [tone(r, flag(active)), tone(g, 0.0), tone(b, 0.0)]
+            },
         }
     }
 
@@ -1402,8 +1410,8 @@ mod tests {
 
     #[test]
     fn uniform_matches_wgsl_size() {
-        // 6 matrices + 21 vecteurs, comme `struct Post` dans common.wgsl.
-        assert_eq!(std::mem::size_of::<PostUniform>(), 6 * 64 + 21 * 16);
+        // 6 matrices + 24 vecteurs, comme `struct Post` dans common.wgsl.
+        assert_eq!(std::mem::size_of::<PostUniform>(), 6 * 64 + 24 * 16);
     }
 
     #[test]

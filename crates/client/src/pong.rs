@@ -448,6 +448,8 @@ impl Pong {
     /// Reconstruit l'UI de l'écran courant (changement d'écran, de langue ou de valeur).
     fn build_screen(&mut self, keep_focus: Option<usize>) {
         self.ui.clear();
+        self.ui
+            .set_right_to_left(se_i18n::is_right_to_left(self.tr.language()));
         self.items.clear();
         let root = self.ui.root();
         let tr = &self.tr;

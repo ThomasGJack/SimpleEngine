@@ -31,6 +31,9 @@ pub enum UiError {
     /// Réglages d'accessibilité invalides (valeur hors bornes, TOML illisible…).
     #[error("réglages d'accessibilité : {0}")]
     Accessibility(String),
+    /// Thème invalide (`ui/theme.toml`).
+    #[error("thème de l'interface : {0}")]
+    Theme(String),
     /// Erreur de rendu (texture).
     #[cfg(feature = "render")]
     #[error(transparent)]
