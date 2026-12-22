@@ -198,6 +198,12 @@ impl GameServer {
             ..se_wind::WindConfig::default()
         });
         se_wind::install_wind(&mut engine);
+        // Phase 170 : vaisseaux, connus de tous même en orbite.
+        engine.world.insert_resource(se_space::SpaceRules {
+            solo: true,
+            share: Some(share_ship),
+        });
+        se_space::install_space(&mut engine)?;
         se_destruction::register_destruction_components(&mut engine.registry)?;
         // Phase 119 : la casse et les corps mous entourent le pas de physique.
         se_destruction::install_physics_with_destruction(
@@ -305,6 +311,9 @@ impl GameServer {
             replication.add(name, &engine.registry)?;
         }
         // Phase 158 : de quoi refaire le même vent chez chaque client.
+        for name in se_space::REPLICATED {
+            replication.add(name, &engine.registry)?;
+        }
         for name in ["WindBlocker", "WindCloth", "WindSource"] {
             replication.add(name, &engine.registry)?;
         }
@@ -782,4 +791,17 @@ pub fn load_replicated_scene(engine: &mut Engine, scene: &Path) -> Result<usize>
         engine.world.entity_mut(entity).insert(Replicated);
     }
     Ok(count)
+}
+
+/// Phase 170 : une pièce de vaisseau part vers les clients, le vaisseau lui-même même de loin.
+fn share_ship(world: &mut World, entity: Entity, far: bool) {
+    let Ok(mut entity) = world.get_entity_mut(entity) else {
+        return;
+    };
+    if !entity.contains::<se_net::Replicated>() {
+        entity.insert(se_net::Replicated);
+    }
+    if far && !entity.contains::<se_net::Everywhere>() {
+        entity.insert(se_net::Everywhere);
+    }
 }

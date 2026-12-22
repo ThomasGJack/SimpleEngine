@@ -185,6 +185,8 @@ pub struct ShipState {
     pub landed: bool,
     /// Température de la face exposée (K).
     pub temperature: f64,
+    /// Masse amarrée qu'il porte (kg).
+    pub cargo: f64,
     /// Détruit par un choc ou par la chaleur ; dit pourquoi.
     pub destroyed: Option<String>,
 }
@@ -201,6 +203,7 @@ impl Default for ShipState {
             separating: false,
             landed: false,
             temperature: COLD,
+            cargo: 0.0,
             destroyed: None,
         }
     }
@@ -279,7 +282,8 @@ impl ShipPlan {
     pub fn mass(&self, state: &ShipState) -> f64 {
         (self.stages.iter().enumerate().skip(state.dropped))
             .map(|(i, s)| s.mass + state.fuel.get(i).copied().unwrap_or(0.0))
-            .sum()
+            .sum::<f64>()
+            + state.cargo
     }
 
     /// Longueur (m) dans l'état `state`.

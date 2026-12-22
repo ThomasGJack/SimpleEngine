@@ -102,6 +102,18 @@ fn intent(input: MoveInput, speed: f32, three_d: bool) -> CharacterInput {
     }
 }
 
+/// Le même personnage, avec la pesanteur du lieu (intérieur d'un vaisseau, phase 170).
+fn weighed(
+    config: &CharacterConfig,
+    zones: &se_physics::GravityZones,
+    feet: glam::DVec3,
+) -> CharacterConfig {
+    CharacterConfig {
+        gravity: zones.at(feet).unwrap_or(config.gravity).max(0.1),
+        ..*config
+    }
+}
+
 /// Position 3D (pieds) d'une pose réseau, au `f32` près : visée, arrivée, sondage du sol. La
 /// marche elle-même part de [`NetPose::feet`].
 fn feet_of(pose: &NetPose) -> Vec3 {

@@ -5,10 +5,10 @@ use glam::Vec3;
 use se_net::{NetId, NetPose, ServerWalker, WalkMove, WalkState};
 use se_physics::{
     CharacterConfig, CharacterInput, CharacterPush, CharacterState, CharacterView, Collider3d,
-    ColliderShape3d, CollisionLayer, Physics, Physics3d,
+    ColliderShape3d, CollisionLayer, GravityZones, Physics, Physics3d,
 };
 
-use crate::{WalkConfig, face, feet_of, from_state, intent, to_state};
+use crate::{WalkConfig, face, feet_of, from_state, intent, to_state, weighed};
 
 /// Identifiant d'une plateforme qui n'est pas répliquée : elle porte, mais le client ne peut
 /// pas la montrer.
@@ -37,7 +37,14 @@ impl ServerCharacters {
         Self { config }
     }
 
-    fn walk_3d(&self, physics: &Physics3d, walk: &WalkMove, dt: f32, speed: f32) -> Walked {
+    fn walk_3d(
+        &self,
+        (physics, zones): (&Physics3d, &GravityZones),
+        walk: &WalkMove,
+        dt: f32,
+        speed: f32,
+    ) -> Walked {
+        let config = weighed(&self.config.character, zones, walk.pose.feet());
         let mut out = Walked {
             pose: walk.pose,
             state: to_state(&walk.state),
@@ -46,7 +53,7 @@ impl ServerCharacters {
         };
         for input in &walk.inputs[..walk.count] {
             let (step, feet) = physics.move_character_exact(
-                &self.config.character,
+                &config,
                 out.pose.feet(),
                 &out.state,
                 &intent(*input, speed, true),
@@ -128,8 +135,13 @@ impl ServerWalker for ServerCharacters {
             if physics.is_fresh() {
                 physics.mirror(world);
             }
-            let walked =
-                se_core::par_map(moves, 16, |_, walk| self.walk_3d(&physics, walk, dt, speed));
+            let zones = world
+                .get_resource::<GravityZones>()
+                .cloned()
+                .unwrap_or_default();
+            let walked = se_core::par_map(moves, 16, |_, walk| {
+                self.walk_3d((&physics, &zones), walk, dt, speed)
+            });
             for (walk, walked) in moves.iter_mut().zip(&walked) {
                 let crouched = walk.state.crouched;
                 store(world, walk, walked);

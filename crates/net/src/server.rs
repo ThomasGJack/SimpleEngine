@@ -54,7 +54,8 @@ use crate::interest::{InterestLayer, NetAudible, ViewPoint};
 use crate::interpolation::NetPose;
 use crate::layer::{DEFAULT_LAYER, Layer};
 use crate::movement::{
-    MoveInput, NetId, Player, Replicated, apply_input, plane_of, player_color, walk_freely,
+    Everywhere, MoveInput, NetId, Player, Replicated, apply_input, plane_of, player_color,
+    walk_freely,
 };
 use crate::priority::{NetImportance, default_importance, priority_gain_sq};
 use crate::protocol::{
@@ -136,13 +137,13 @@ const DECOR_REFRESH_TICKS: u32 = 200;
 const MAX_CAPTURE: usize = 200_000;
 
 /// Entité répliquée relevée à un tick : `(entité, NetId, Transform du plan, hauteur,
-/// avatar 3D ?, joueur ?, importance imposée, couche, portée sonore)`.
+/// avatar 3D ?, (joueur ?, connue partout ?), importance imposée, couche, portée sonore)`.
 type FoundEntity = (
     Entity,
     Option<NetId>,
     NetPose,
     bool,
-    bool,
+    (bool, bool),
     Option<f32>,
     u32,
     Option<f32>,
@@ -446,6 +447,8 @@ struct Tracked {
     cell: Cell,
     /// Couche (phase 34).
     layer: u32,
+    /// Connue de tous, même au loin ([`Everywhere`], phase 167).
+    everywhere: bool,
     /// Importance réseau (phase 35).
     importance: f32,
     /// Ticks depuis le dernier mouvement (priorité, phase 35).
@@ -2558,7 +2561,12 @@ impl NetServer {
         let mut entering: Vec<u32> = Vec::new();
         if viewer.cell == Some(cell) {
             for (net_id, entity_cell) in &changes.moved {
-                let distance = AoiGrid::cell_distance(*entity_cell, cell);
+                let everywhere = self.tracked.get(net_id).is_some_and(|t| t.everywhere);
+                let distance = if everywhere {
+                    0
+                } else {
+                    AoiGrid::cell_distance(*entity_cell, cell)
+                };
                 let other_layer = self
                     .tracked
                     .get(net_id)
@@ -2577,7 +2585,7 @@ impl NetServer {
             viewer.known.retain(|net_id, _| {
                 let keep = tracked.get(net_id).is_some_and(|t| {
                     *net_id == viewer_id
-                        || (AoiGrid::cell_distance(t.cell, cell) <= LEAVE_RADIUS
+                        || ((t.everywhere || AoiGrid::cell_distance(t.cell, cell) <= LEAVE_RADIUS)
                             && t.layer == my_layer)
                 });
                 if !keep {
@@ -2586,10 +2594,18 @@ impl NetServer {
                 keep
             });
             viewer.pending.retain(|net_id| {
-                tracked
-                    .get(net_id)
-                    .is_some_and(|t| AoiGrid::cell_distance(t.cell, cell) <= LEAVE_RADIUS)
+                tracked.get(net_id).is_some_and(|t| {
+                    t.everywhere || AoiGrid::cell_distance(t.cell, cell) <= LEAVE_RADIUS
+                })
             });
+            entering.extend(
+                tracked
+                    .iter()
+                    .filter(|(id, t)| {
+                        t.everywhere && t.layer == my_layer && !viewer.known.contains_key(id)
+                    })
+                    .map(|(id, _)| *id),
+            );
             entering.extend(
                 self.grid
                     .around(cell, ENTER_RADIUS)
@@ -2622,7 +2638,7 @@ impl NetServer {
             f64::MAX
         };
         let control_len = control.as_ref().map_or(0, |c| {
-            c.data.len().min(crate::protocol::CONTROL_STATE_MAX) + 6
+            c.data.len().min(crate::protocol::CONTROL_STATE_MAX) + 7
         });
         let far = self
             .tracked
@@ -2832,7 +2848,9 @@ impl NetServer {
         viewer.pending.retain(|id| {
             !known.contains_key(id)
                 && tracked.get(id).is_some_and(|t| {
-                    *id == viewer_id || AoiGrid::cell_distance(t.cell, cell) <= LEAVE_RADIUS
+                    *id == viewer_id
+                        || t.everywhere
+                        || AoiGrid::cell_distance(t.cell, cell) <= LEAVE_RADIUS
                 })
         });
         let mut by_distance: Vec<(f32, u32)> = viewer
@@ -2842,6 +2860,8 @@ impl NetServer {
                 let t = tracked.get(id)?;
                 let d = if *id == viewer_id {
                     -1.0
+                } else if t.everywhere {
+                    -0.5
                 } else {
                     t.position.distance(my_position)
                 };
@@ -3207,7 +3227,7 @@ impl NetServer {
             SNAPSHOT_HEADER_BYTES
         };
         debug_assert!(
-            snapshot.len() <= header + SNAPSHOT_BUDGET + 5 + crate::protocol::CONTROL_STATE_MAX
+            snapshot.len() <= header + SNAPSHOT_BUDGET + 6 + crate::protocol::CONTROL_STATE_MAX
         );
         let len = snapshot.len();
         (snapshot, len, count, len.saturating_sub(header))
@@ -3226,7 +3246,10 @@ impl NetServer {
             Option<&NetId>,
             Option<&Transform>,
             Option<&Transform3d>,
-            bevy_ecs::query::Has<Player>,
+            (
+                bevy_ecs::query::Has<Player>,
+                bevy_ecs::query::Has<Everywhere>,
+            ),
             Option<&NetImportance>,
             Option<&Layer>,
             Option<&NetAudible>,
@@ -3234,25 +3257,27 @@ impl NetServer {
         let mut any_3d = self.config.is_3d();
         let found: Vec<FoundEntity> = query
             .iter(world)
-            .map(|(e, _, id, t, t3, player, importance, layer, audible)| {
-                let pose = match t3 {
-                    Some(t3) => {
-                        any_3d = true;
-                        NetPose::from_3d(t3)
-                    }
-                    None => NetPose::flat(t.copied().unwrap_or_default()),
-                };
-                (
-                    e,
-                    id.copied(),
-                    pose,
-                    player && t3.is_some(),
-                    player,
-                    importance.map(|i| i.0),
-                    layer.map_or(DEFAULT_LAYER, |l| l.0),
-                    audible.map(|a| a.0),
-                )
-            })
+            .map(
+                |(e, _, id, t, t3, (player, everywhere), importance, layer, audible)| {
+                    let pose = match t3 {
+                        Some(t3) => {
+                            any_3d = true;
+                            NetPose::from_3d(t3)
+                        }
+                        None => NetPose::flat(t.copied().unwrap_or_default()),
+                    };
+                    (
+                        e,
+                        id.copied(),
+                        pose,
+                        player && t3.is_some(),
+                        (player, everywhere),
+                        importance.map(|i| i.0),
+                        layer.map_or(DEFAULT_LAYER, |l| l.0),
+                        audible.map(|a| a.0),
+                    )
+                },
+            )
             .collect();
         self.dimension = if any_3d {
             SNAPSHOT_DIMENSION_3D
@@ -3262,7 +3287,8 @@ impl NetServer {
         let mut alive = HashSet::with_capacity(found.len());
         let mut moved = Vec::new();
         let mut attached: Vec<(u32, Entity)> = Vec::new();
-        for (entity, id, pose, avatar, is_player, forced, layer, audible) in found {
+        for (entity, id, pose, avatar, kind, forced, layer, audible) in found {
+            let (is_player, everywhere) = kind;
             let net_id = match id {
                 Some(id) => id.0,
                 None => {
@@ -3308,10 +3334,12 @@ impl NetServer {
                     let flags = avatar_flag | if moving { FLAG_MOVING } else { 0 };
                     let key = key_of(transform.translation, height, transform.rotation, flags);
                     // Un changement de couche est traité comme un changement de cellule.
-                    if entry.cell != cell || entry.layer != layer {
+                    if entry.cell != cell || entry.layer != layer || entry.everywhere != everywhere
+                    {
                         moved.push((net_id, cell));
                     }
                     entry.layer = layer;
+                    entry.everywhere = everywhere;
                     entry.anchor = anchor;
                     entry.audible = audible;
                     if (entry.key.0, entry.key.1) == (key.0, key.1) {
@@ -3354,6 +3382,7 @@ impl NetServer {
                             key,
                             cell,
                             layer,
+                            everywhere,
                             importance: forced.unwrap_or_else(|| default_importance(is_player, 0)),
                             idle_ticks: 0,
                             audible,

@@ -245,6 +245,22 @@ impl Transform3d {
             }
             from + delta * alpha
         };
+        // Près du nez en l'air, une petite rotation change beaucoup plusieurs angles à la fois :
+        // l'interpolation passe alors par le plus court arc.
+        let turned = (next.rotation - self.rotation)
+            .abs()
+            .cmpgt(Vec3::splat(5.0));
+        let rotation = if turned.bitmask().count_ones() > 1 {
+            let q = self.quat().slerp(next.quat(), alpha);
+            let (y, x, z) = q.to_euler(glam::EulerRot::YXZ);
+            Vec3::new(x, y, z).map(f32::to_degrees)
+        } else {
+            Vec3::new(
+                shortest(self.rotation.x, next.rotation.x),
+                shortest(self.rotation.y, next.rotation.y),
+                shortest(self.rotation.z, next.rotation.z),
+            )
+        };
         let (translation, fine) = if self.fine == Vec3::ZERO && next.fine == Vec3::ZERO {
             (self.translation.lerp(next.translation, alpha), Vec3::ZERO)
         } else {
@@ -253,11 +269,7 @@ impl Transform3d {
         Self {
             translation,
             fine,
-            rotation: Vec3::new(
-                shortest(self.rotation.x, next.rotation.x),
-                shortest(self.rotation.y, next.rotation.y),
-                shortest(self.rotation.z, next.rotation.z),
-            ),
+            rotation,
             scale: self.scale.lerp(next.scale, alpha),
         }
     }

@@ -744,6 +744,7 @@ fn build_engine(options: &Options) -> Result<Engine> {
     add_physics_systems(&mut engine, PhysicsConfig::default());
     se_liquid::install_liquids(&mut engine);
     se_wind::install_wind(&mut engine);
+    se_space::install_space(&mut engine)?;
     se_destruction::register_destruction_components(&mut engine.registry)?;
     // Phase 119 : la casse et les corps mous entourent le pas de physique.
     se_destruction::install_physics_with_destruction(

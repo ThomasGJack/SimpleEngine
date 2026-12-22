@@ -730,6 +730,7 @@ impl NetSession {
         engine
             .world
             .insert_resource(se_physics::Physics3d::default());
+        se_space::register_space_components(&mut engine.registry)?;
         // Phase 158 : le même vent que le serveur, sans pousser les objets reçus.
         engine.world.insert_resource(se_wind::WindConfig {
             trust_marks: true,
@@ -852,6 +853,10 @@ impl NetSession {
         self.vehicles.update(&self.net, &ground, dt.as_secs_f32());
         self.net
             .sync_world(&mut self.engine.world, &self.engine.registry);
+        // Phase 170 : vaisseaux sur leur trajectoire exacte, avec leurs pièces.
+        if let Some(tick) = self.net.display_tick() {
+            se_space::view::follow_tracks(&mut self.engine.world, tick);
+        }
         self.vehicles
             .sync_world(&self.net, &mut self.engine.world, dt.as_secs_f32());
         self.destruction

@@ -78,6 +78,7 @@ mod replaced;
 mod script_events;
 mod senses;
 mod server;
+mod space;
 mod talk;
 mod terrain;
 mod tools;

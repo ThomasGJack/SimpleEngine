@@ -47,6 +47,7 @@ mod liquid;
 mod log;
 mod luatype;
 mod matter;
+mod space;
 mod spec;
 mod spec_std;
 mod state;

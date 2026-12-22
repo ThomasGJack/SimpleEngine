@@ -589,6 +589,10 @@ pub struct Physics3d {
     material_changes: Vec<Entity>,
     fast: Vec<rp::RigidBodyHandle>,
     handles: Vec<rp::RigidBodyHandle>,
+    /// Corps qui ont reçu au dernier tick la pesanteur d'une zone.
+    weighed: Vec<rp::RigidBodyHandle>,
+    /// Ticks pendant lesquels un corps neuf peut manquer à la liste des corps éveillés.
+    unweighed: u8,
     gone: Vec<Entity>,
     /// Corps à réécrire dans la scène.
     moved: Vec<Option<Moved>>,
@@ -647,6 +651,8 @@ impl Default for Physics3d {
             material_changes: Default::default(),
             fast: Default::default(),
             handles: Default::default(),
+            weighed: Default::default(),
+            unweighed: 0,
             gone: Default::default(),
             moved: Default::default(),
             pushed: Default::default(),
@@ -900,6 +906,7 @@ impl Physics3d {
     /// Corps ajouté hors de l'ECS : éveillé au prochain pas, mêmes réglages de sommeil.
     pub(crate) fn body_added(&mut self, handle: rp::RigidBodyHandle) {
         self.new_bodies = true;
+        self.unweighed = 3;
         if let (Some(config), Some(rb)) = (self.applied, self.world.bodies.get_mut(handle)) {
             config.apply_activation(rb);
         }
@@ -1178,6 +1185,7 @@ impl Physics3d {
         // Malgré son nom, `Simplified` rend exactement le frottement demandé (banc de
         // référence) ; `Coulomb` laisse glisser 6 à 14 % trop facilement selon la forme.
         p.friction_model = rp::FrictionModel::Simplified;
+        self.weigh(world, config.gravity);
         self.push_external_forces(world);
         let active = self.handles.len();
         let mut workers = std::mem::take(&mut self.workers);
@@ -1189,6 +1197,44 @@ impl Physics3d {
         self.report_contacts(world);
         let broken = self.joints.report_broken(world);
         crate::contacts::report_broken(world, &broken);
+    }
+
+    /// Donne aux corps des [`GravityZones`] la pesanteur du lieu (phase 170). Sans zone, rien à
+    /// faire.
+    fn weigh(&mut self, world: &World, outside: Vec3) {
+        let own = |world: &World, body: &rp::RigidBody| {
+            Entity::try_from_bits(body.user_data as u64)
+                .and_then(|e| world.get::<RigidBody3d>(e))
+                .map_or(1.0, |b| rp::Real::from(b.gravity_scale))
+        };
+        for handle in std::mem::take(&mut self.weighed) {
+            if let Some(body) = self.world.bodies.get_mut(handle) {
+                let scale = own(world, body);
+                body.set_gravity_scale(scale, false);
+            }
+        }
+        let Some(zones) = (world.get_resource::<crate::GravityZones>())
+            .filter(|z| !z.0.is_empty() && outside.y != 0.0)
+        else {
+            return;
+        };
+        let mut waiting = Vec::new();
+        if self.unweighed > 0 {
+            self.unweighed -= 1;
+            waiting.extend(self.links.values().filter_map(|l| l.body));
+        }
+        for handle in self.handles.iter().chain(&waiting) {
+            let Some(body) = self.world.bodies.get_mut(*handle) else {
+                continue;
+            };
+            let place = body.translation();
+            let Some(gravity) = zones.at(DVec3::new(place.x, place.y, place.z)) else {
+                continue;
+            };
+            let scale = own(world, body) * rp::Real::from(gravity / -outside.y);
+            body.set_gravity_scale(scale, false);
+            self.weighed.push(*handle);
+        }
     }
 
     /// `rapier3d` → ECS, corps éveillés avant ou après le pas. Renvoie leur nombre.
@@ -1694,6 +1740,7 @@ impl Physics3d {
                 let shape = shape.translation(v(collider.offset * t.scale));
                 let (b, c) = self.world.insert(builder, shape);
                 self.new_bodies = true;
+                self.unweighed = 3;
                 if body.kind == BodyKind::Dynamic
                     && let Some(rb) = self.world.bodies.get_mut(b)
                 {

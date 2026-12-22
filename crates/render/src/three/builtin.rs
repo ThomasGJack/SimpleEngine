@@ -1,5 +1,5 @@
 //! Modèles intégrés au moteur, utilisables sans fichier : `@sapin`, `@arbre`, `@cube`, `@plan`,
-//! `@sphere`, et les meubles de [`super::furniture`].
+//! `@sphere`, `@cylindre`, `@cone`, `@planete` (sphère très fine), et les meubles de [`super::furniture`].
 //! Pratiques pour l'IA (forêt de test en une ligne) et pour les tests.
 
 use std::f32::consts::TAU;
@@ -10,16 +10,19 @@ use super::furniture::{self, FURNITURE};
 use super::{MaterialData, MeshData, ModelData, Vertex3d};
 
 /// Noms des modèles intégrés acceptés par [`ModelData::builtin`].
-pub const BUILTIN_MODELS: [&str; 29] = {
-    let mut names = ["@sapin"; 29];
+pub const BUILTIN_MODELS: [&str; 32] = {
+    let mut names = ["@sapin"; 32];
     names[1] = "@arbre";
     names[2] = "@feuillu";
     names[3] = "@cube";
     names[4] = "@plan";
     names[5] = "@sphere";
+    names[6] = "@cylindre";
+    names[7] = "@cone";
+    names[8] = "@planete";
     let mut i = 0;
     while i < FURNITURE.len() {
-        names[6 + i] = FURNITURE[i].0;
+        names[9 + i] = FURNITURE[i].0;
         i += 1;
     }
     names
@@ -36,7 +39,59 @@ impl ModelData {
             "@cube" => Some(Self::cube(1.0, [0.8, 0.8, 0.8, 1.0])),
             "@plan" => Some(Self::plane(1.0, [0.8, 0.8, 0.8, 1.0])),
             "@sphere" => Some(Self::sphere(1.0, [0.8, 0.8, 0.8, 1.0])),
+            "@cylindre" => Some(Self::tapered("@cylindre", 0.5)),
+            "@cone" => Some(Self::tapered("@cone", 0.0)),
+            "@planete" => Some(Self::globe(
+                "@planete",
+                1.0,
+                [0.8, 0.8, 0.8, 1.0],
+                (256, 512),
+            )),
             _ => furniture::furniture(name),
+        }
+    }
+
+    /// Cylindre ou cône de 1 m de haut et de diamètre, centré sur l'origine, faces fermées.
+    fn tapered(name: &str, top: f32) -> Self {
+        const SIDES: u32 = 48;
+        let mut mesh = MeshData::empty(&name[1..], 0);
+        mesh.add_cone(Vec3::NEG_Y * 0.5, 0.5, top, 1.0, SIDES);
+        for (y, radius, up) in [(-0.5, 0.5, -1.0f32), (0.5, top, 1.0)] {
+            if radius <= 0.0 {
+                continue;
+            }
+            let center = mesh.vertices.len() as u32;
+            let mut point = |x: f32, z: f32| {
+                mesh.vertices.push(Vertex3d {
+                    position: [x * radius, y, z * radius],
+                    normal: [0.0, up, 0.0],
+                    uv: [x * 0.5 + 0.5, z * 0.5 + 0.5],
+                });
+            };
+            point(0.0, 0.0);
+            for i in 0..=SIDES {
+                let (s, c) = (i as f32 / SIDES as f32 * TAU).sin_cos();
+                point(c, s);
+            }
+            for i in 1..=SIDES {
+                let (a, b) = if up > 0.0 { (i + 1, i) } else { (i, i + 1) };
+                mesh.indices.extend([center, center + a, center + b]);
+            }
+        }
+        Self::single_mesh(name, mesh, [0.8, 0.8, 0.8, 1.0])
+    }
+
+    fn single_mesh(name: &str, mesh: MeshData, color: [f32; 4]) -> Self {
+        Self {
+            origin: name.to_owned(),
+            meshes: vec![mesh],
+            materials: vec![MaterialData {
+                name: name.to_owned(),
+                base_color: color,
+                ..MaterialData::default()
+            }],
+            images: Vec::new(),
+            skeleton: super::Skeleton::default(),
         }
     }
 
