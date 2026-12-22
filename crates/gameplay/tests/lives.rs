@@ -152,6 +152,9 @@ fn activity(engine: &mut Engine) -> String {
     format!("{} {}", o["hour"], o["doing"])
 }
 
+/// Une seule grande ville à la fois : l'une d'elles mesure la durée d'un tick.
+static ONE_TOWN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Une ville au matin, un vol à la bijouterie vu par un collègue : `(moteur, marchand, voleur,
 /// fait, côté de la ville)`.
 fn town_with_a_theft(seed: u64) -> (Engine, EntityId, EntityId, Value, f32) {
@@ -241,6 +244,7 @@ fn neighbours_aware(engine: &mut Engine, fact: &Value) -> f64 {
 
 #[test]
 fn news_reaches_the_neighbours_in_other_towns_too() {
+    let _alone = ONE_TOWN.lock().unwrap_or_else(|e| e.into_inner());
     for seed in [8, 10] {
         let (mut engine, _, _, fact, _) = town_with_a_theft(seed);
         until(&mut engine, 1, 11.0);
@@ -251,6 +255,7 @@ fn news_reaches_the_neighbours_in_other_towns_too() {
 
 #[test]
 fn a_town_of_a_thousand_lives_one_story() {
+    let _alone = ONE_TOWN.lock().unwrap_or_else(|e| e.into_inner());
     let (mut engine, merchant, thief, fact, side) = town_with_a_theft(7);
     let ms = until(&mut engine, 0, 21.0);
     if !cfg!(debug_assertions) {
