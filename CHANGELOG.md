@@ -139,6 +139,11 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ### Corrigé
 - **Objet ramassé sur une connexion lente** : il ne saute plus un instant en arrière entre l'accord du serveur et sa mise à jour.
 - **Une vieille explosion ne se rejoue plus chez un joueur qui arrive.** L'explosion terminée s'éteint sur le serveur au bout de 30 s ; un joueur entré plus tard ne la voit plus partir à son arrivée.
+- **Jeu en ligne exporté sans ses images.** Décor et objets s'affichaient en carrés roses chez les joueurs : le jeu garde maintenant chaque image sous le nom que le serveur emploie, y compris celles que seuls ses scripts citent.
+- **« Jouer en ligne » rouvrait une fenêtre plus petite.** La partie garde la taille, la place et le plein écran du jeu solo.
+- **Le serveur affiche l'adresse à donner aux joueurs du même réseau.** Il n'écrivait que `127.0.0.1`, même ouvert à tous.
+- **La pause d'une course arrêtait les voitures.** À la reprise, chacune repart à la vitesse qu'elle avait.
+- Rapport de build : un paquet plus gros que ses sources n'affiche plus « −-99 % ».
 - **Reprise après une perte de la carte graphique.** Le pilote reste chargé pendant la reprise, et `get_gpu_recovery` donne le temps de chaque étape (`last_steps`).
 - **Corps mous.** Une balle de mousse lancée au sol roule puis s'arrête, au lieu de se balancer plus d'une minute, et un corps mou posé coûte près de trois fois moins de calcul.
 - **Un jeu 3D s'ouvre plus vite.** Le moteur prépare d'abord les effets que montre la première image ; les autres se préparent pendant que le jeu tourne. En attendant, la fenêtre montre une barre et répond, sur ordinateur aussi. La console dit en combien de temps vient la première image.
@@ -177,6 +182,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Balle arrêtée par un objet visible.** Le message d'un tir bloqué citait l'identifiant réseau de l'objet, que les outils MCP ne connaissent pas ; il cite de nouveau celui de la scène.
 - **Client en ligne plus léger.** À chaque image, il comparait tous les composants de tous les objets reçus et relisait leur position depuis leur texte. Il ne le fait plus que pour les objets qui changent.
 - **Pieds et corps au sol en ligne.** Chez les joueurs d'un serveur, un corps qui tombe ou un pied qui se pose cherchait un sol plat à hauteur du personnage : il trouve maintenant le vrai plancher, l'escalier ou le terrain. Les réglages `FootIk` et les cibles de l'aide à la visée (`AimTarget`) arrivent aussi aux joueurs.
+- **Premier son sans à-coup.** Sous Windows, le premier son d'une partie figeait l'image jusqu'à une demi-seconde, le temps d'ouvrir la carte son ; elle s'ouvre maintenant à part, au lancement du jeu.
 - **Reprise après un gel du serveur.** Quand le serveur se figeait un court instant, l'écran des joueurs prenait plusieurs ticks d'avance et devinait les mouvements pendant trois secondes ; il attend maintenant le serveur en moins d'une seconde.
 - **Journal des joueurs sous Windows.** Le serveur ne pouvait pas vider son journal de sauvegarde (« Accès refusé ») ni empêcher un second serveur d'utiliser le même dossier.
 - **Android : jeu lent fermé par le système.** À 2 images par seconde, quitter puis rouvrir un jeu plusieurs fois le faisait déclarer bloqué. Après une image lente, il lit maintenant toutes les commandes du téléphone avant de dessiner la suivante.
