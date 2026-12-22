@@ -253,3 +253,31 @@ fn a_car_driven_into_a_wall_is_wrecked() {
     s.step(60);
     s.shot("9_feu", [-7.0, 2.6, -17.0], [0.0, 1.2, -14.5]);
 }
+
+/// Une voiture assemblée à l'atelier, sans fichier de modèle, plie aussi.
+#[test]
+fn a_workshop_car_bends_too() {
+    let Some(mut s) = Session::new("atelier") else {
+        return;
+    };
+    s.json(
+        "vehicle_design",
+        json!({ "name": "maison", "text": "une berline de 1500 kg" }),
+    );
+    let car = s.json(
+        "vehicle_spawn",
+        json!({ "type": "vehicles/maison.sevehicle", "position": [0, 0, 0], "yaw": 25 }),
+    );
+    let id = car["id"].clone();
+    s.step(20);
+    let view = ([-3.0, 1.9, -5.0], [0.0, 0.4, 0.0]);
+    let whole = s.shot("10_atelier", view.0, view.1);
+    let out = s.json(
+        "vehicle_crash",
+        json!({ "id": id, "side": "front", "speed_kmh": 60 }),
+    );
+    println!("{out}");
+    s.step(40);
+    let hurt = s.shot("11_atelier_casse", view.0, view.1);
+    assert!(change(&whole, &hurt) > 0.01, "{}", change(&whole, &hurt));
+}
