@@ -49,6 +49,7 @@ struct Town {
     walls: Vec<u64>,
     valves: Vec<u64>,
     cars: Vec<u64>,
+    tanks: Vec<u64>,
 }
 
 struct Play {
@@ -286,12 +287,12 @@ fn build(p: &mut Play) -> Town {
             "gas_link",
             json!({ "from": bottle, "diameter": 0.004, "open": 0 }),
         ));
-        p.tool(
+        town.tanks.push(p.id(
             "liquid_tank",
             json!({ "position": [x, 0, z + 4.5], "size": [1, 1, 1],
                 "contents": [{ "liquid": "eau", "liters": 800 }],
                 "outlet": { "diameter": 0.02, "open": house % 2 == 0 } }),
-        );
+        ));
     }
     cost(p, "maisons");
     p.tool(
@@ -436,6 +437,13 @@ fn a_whole_town_in_trouble_stays_the_same_for_everyone() {
         }
     }
     println!("refus : {:#?}", p.refused);
+    // Une cuve qui se vide change à chaque tick : un joueur a toujours un instant de retard.
+    for tank in &town.tanks {
+        p.tool(
+            "liquid_tank",
+            json!({ "id": tank, "outlet": { "diameter": 0.02, "open": false } }),
+        );
+    }
     // Le calme : plus d'accident, chacun doit finir par voir le même monde.
     let mut wrong = Vec::new();
     for _ in 0..15 {
