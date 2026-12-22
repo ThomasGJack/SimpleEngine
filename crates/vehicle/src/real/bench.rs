@@ -72,6 +72,17 @@ pub struct Compared {
     pub law: f32,
 }
 
+/// Angles de la caisse sur ses ressorts (degrés).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Lean {
+    /// Plongée du nez, freinage à fond.
+    pub dive: f32,
+    /// Nez qui se lève, pleins gaz depuis l'arrêt.
+    pub squat: f32,
+    /// Roulis vers l'extérieur, virage à fond.
+    pub roll: f32,
+}
+
 /// Résultat complet du banc d'essai.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct BenchReport {
@@ -89,6 +100,8 @@ pub struct BenchReport {
     pub corner_g: Compared,
     /// Rayon de ce virage (m) ; loi : `v² / a`, `a` étant l'accélération d'au-dessus.
     pub corner_radius_m: Compared,
+    /// Caisse qui plonge, se cabre et penche, une fois l'appui établi.
+    pub body_deg: Lean,
     /// Freinages de suite.
     pub repeated_stops: Vec<Stop>,
     /// Courbe du freinage : temps (s), distance (m), vitesse (km/h).
@@ -240,6 +253,28 @@ impl Bench {
         }
     }
 
+    /// Angles de la caisse au freinage, à l'accélération et en virage, à fond depuis `kmh`.
+    #[must_use]
+    pub fn lean(&self, kmh: f32) -> Lean {
+        // Moyenne de la 0,6e à la 1,2e seconde : l'appui est établi, la voiture roule encore.
+        let mean = |mut s: VehicleState, throttle: i8, steer: i8| {
+            let (mut pitch, mut roll) = (0.0, 0.0);
+            for tick in 0..24 {
+                s = self.advance(&s, throttle, steer);
+                if tick >= 12 {
+                    pitch += s.pitch / 12.0;
+                    roll += s.roll / 12.0;
+                }
+            }
+            (pitch.to_degrees(), roll.to_degrees())
+        };
+        Lean {
+            dive: -mean(self.rolling(kmh), -1, 0).0,
+            squat: mean(self.at_rest(), 1, 0).0,
+            roll: mean(self.rolling(kmh), 0, 1).1.abs(),
+        }
+    }
+
     /// `count` freinages de suite depuis `kmh`, la voiture repartant pleins gaz entre deux.
     #[must_use]
     pub fn repeated_stops(&self, kmh: f32, count: usize) -> Vec<Stop> {
@@ -291,6 +326,7 @@ impl Bench {
                 measured: corner.radius,
                 law: v * v / (hold * GRAVITY),
             },
+            body_deg: self.lean(kmh),
             repeated_stops: self.repeated_stops(kmh, stops),
             brake_curve: brake.curve,
         }

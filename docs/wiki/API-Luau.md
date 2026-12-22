@@ -19,7 +19,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [electric](#electric) : Électricité : brancher, couper, réparer, mesurer (5)
 - [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (15)
 - [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (5)
-- [space](#space) : Vaisseaux spatiaux : orbites, amarrage, passagers (7)
+- [space](#space) : Vaisseaux spatiaux : orbites, amarrage, passagers (8)
 - [structure](#structure) : Bâtiments qui portent une charge et s'effondrent, explosions, débris (3)
 - [wind](#wind) : Vent réel : force, abris, ventilateurs, drapeaux (5)
 - [camera](#camera) : Caméra du jeu (5)
@@ -1456,7 +1456,7 @@ log.info("fusée", fusee)
 
 ### space.fly
 
-`space.fly(args: {id: EntityId, goal: string?, altitude: number?, target: EntityId?, at: {number}?, throttle: number?, slide: {number}?, turn: {number}?, hold: string?, heading: {number}?, separate: boolean?}): EntityId`
+`space.fly(args: {id: EntityId, goal: string?, altitude: number?, target: EntityId?, at: {number}?, throttle: number?, slide: {number}?, turn: {number}?, hold: string?, heading: {number}?, separate: boolean?, keys: {string}?}): EntityId`
 
 Pilote un vaisseau : but de l'ordinateur de bord ("orbit", "dock", "land" au point de départ ou à `at`, "undock", "stop") ou commandes à la main.
 
@@ -1475,6 +1475,21 @@ Fait monter une entité à bord ; elle y marche normalement, en vol aussi.
 function on_start(self: EntityId)
     local navette = space.ship({ kind = "shuttle" })
     space.board(self, navette)
+end
+```
+
+### space.pilot
+
+`space.pilot(who: EntityId, on: boolean?): EntityId`
+
+Donne les commandes du vaisseau à quelqu'un déjà à bord, ou les lui retire avec false. Un joueur connecté pilote alors au clavier, à la manette ou au doigt.
+
+```lua
+function on_start(self: EntityId)
+    local navette = space.ship({ kind = "shuttle" })
+    space.board(self, navette)
+    space.pilot(self)
+    space.pilot(self, false)
 end
 ```
 
@@ -1512,7 +1527,7 @@ end
 
 `space.state(ship: EntityId): {[string]: any}`
 
-Mesures d'un vaisseau : altitude, speed, orbit, fuel, delta_v, landed, docked_to, computer…
+Mesures d'un vaisseau : altitude, speed, orbit, fuel, delta_v, landed, docked_to, computer, helm (pilote)…
 
 ```lua
 local fusee = space.ship({ kind = "rocket" })

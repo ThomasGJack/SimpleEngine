@@ -413,6 +413,7 @@ const SERVER_ONLY: &[&str] = &[
     "GroundEdit",
     "HeatSource",
     "HeatState",
+    "HelmKeys",
     "Herd",
     "HerdMember",
     "Inventory",
