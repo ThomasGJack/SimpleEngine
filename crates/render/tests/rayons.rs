@@ -223,16 +223,19 @@ fn ray_traced_reflections_ao_and_shadows_or_clean_fallback() {
     );
 
     // Occlusion : le pied du coin (mur du fond + mur de gauche + sol) s'assombrit, à
-    // reflets égaux (seule l'AO change entre les deux images).
-    let mut no_ao = settings(true);
+    // reflets et exposition égaux (seule l'AO change entre les deux images).
+    let mut with_ao = settings(true);
+    with_ao.exposure.auto = false;
+    let mut no_ao = with_ao.clone();
     no_ao.ray_tracing.ao = false;
+    let occluded = settle(&mut renderer, &frame(&s.instances, with_ao, camera()), 12);
     let without = settle(&mut renderer, &frame(&s.instances, no_ao, camera()), 12);
     let corner = (0.39, 0.45, 0.45, 0.5);
     let c_off = luma(mean(&without, corner.0, corner.1, corner.2, corner.3));
-    let c_on = luma(mean(&on, corner.0, corner.1, corner.2, corner.3));
+    let c_on = luma(mean(&occluded, corner.0, corner.1, corner.2, corner.3));
     let open = (0.75, 0.62, 0.85, 0.7);
     let o_off = luma(mean(&without, open.0, open.1, open.2, open.3));
-    let o_on = luma(mean(&on, open.0, open.1, open.2, open.3));
+    let o_on = luma(mean(&occluded, open.0, open.1, open.2, open.3));
     println!("coin : sans AO {c_off:.1}, avec AO {c_on:.1} ; sol dégagé {o_off:.1} → {o_on:.1}");
     // L'occlusion ne retire que la lumière rebondie : le soleil garde ses propres ombres.
     assert!(
