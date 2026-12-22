@@ -204,7 +204,7 @@ pub fn encode_delta(snapshot: &Snapshot) -> Vec<u8> {
             let len = control.data.len().min(CONTROL_STATE_MAX);
             w.bool(true);
             w.gamma(control.net_id.saturating_add(1));
-            w.bits(len as u32, 8);
+            w.bits(len as u32, 16);
             for byte in &control.data[..len] {
                 w.bits(u32::from(*byte), 8);
             }
@@ -314,8 +314,8 @@ pub fn decode_delta(bytes: &[u8]) -> Result<Snapshot, NetError> {
     };
     let control = if r.bool()? {
         let net_id = r.gamma()? - 1;
-        let len = r.bits(8)? as usize;
-        let mut data = Vec::with_capacity(len);
+        let len = r.bits(16)? as usize;
+        let mut data = Vec::with_capacity(len.min(CONTROL_STATE_MAX));
         for _ in 0..len {
             data.push(r.bits(8)? as u8);
         }

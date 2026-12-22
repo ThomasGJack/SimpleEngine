@@ -61,7 +61,8 @@ pub struct AccountProof {
 /// 20 = phase 119 (objets brisés et corps mous, trames de module binaires) ;
 /// 21 = phase 130 (voix en Opus, chocs et frottements du monde envoyés aux joueurs proches) ;
 /// 22 = phase 158 (élan donné par le vent dans l'état de marche) ;
-/// 23 = phase 113 (reste exact de la position du joueur, loin du centre du monde).
+/// 23 = phase 113 (reste exact de la position du joueur, loin du centre du monde ;
+/// état du véhicule conduit jusqu'à 512 octets).
 pub const PROTOCOL_VERSION: u32 = 23;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.
@@ -712,12 +713,12 @@ pub struct ControlState {
     /// Identifiant réseau de l'entité pilotée. Celui du joueur lui-même quand il est à pied :
     /// `data` est alors son [`crate::WalkState`] (phase 115).
     pub net_id: u32,
-    /// État encodé (au plus 255 octets).
+    /// État encodé (au plus [`CONTROL_STATE_MAX`] octets).
     pub data: Vec<u8>,
 }
 
 /// Taille maximale de [`ControlState::data`].
-pub const CONTROL_STATE_MAX: usize = 255;
+pub const CONTROL_STATE_MAX: usize = 512;
 
 /// Instantané envoyé à un client à chaque tick : seulement les entités de sa zone
 /// d'intérêt **qui ont changé** (delta), positions quantifiées sur 16 bits autour de
@@ -864,7 +865,7 @@ impl Snapshot {
                 let len = control.data.len().min(CONTROL_STATE_MAX);
                 w.u8(1);
                 w.u32(control.net_id);
-                w.u8(len as u8);
+                w.u16(len as u16);
                 for byte in &control.data[..len] {
                     w.u8(*byte);
                 }
@@ -956,8 +957,8 @@ impl Snapshot {
         }
         let control = if r.u8()? == 1 {
             let net_id = r.u32()?;
-            let len = r.u8()?;
-            let mut data = Vec::with_capacity(usize::from(len));
+            let len = r.u16()?;
+            let mut data = Vec::with_capacity(usize::from(len).min(CONTROL_STATE_MAX));
             for _ in 0..len {
                 data.push(r.u8()?);
             }
