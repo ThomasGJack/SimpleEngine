@@ -15,8 +15,8 @@ use se_ecs::{
     detach,
 };
 use se_net::{
-    ClientOptions, ClientState, MoveInput, NetClient, NetServer, Replicated, ReplicationRegistry,
-    ServerConfig,
+    ClientOptions, ClientState, MoveInput, NetClient, NetReach, NetServer, Replicated,
+    ReplicationRegistry, ServerConfig,
 };
 
 const PARTS: [(&str, [f32; 3]); 7] = [
@@ -231,4 +231,113 @@ fn a_car_with_its_parts_moves_saves_and_replicates_as_one() {
     game.until("retour du passager", |g| {
         pose(&mut g.mirror, "passager").is_some()
     });
+}
+
+/// Un passager change de véhicule au tick où le premier disparaît : il reste affiché, sur le
+/// second, et le jeu du joueur ne s'arrête pas.
+#[test]
+fn riders_survive_when_their_old_carrier_disappears() {
+    let mut game = Game::new();
+    let carrier = |world: &mut World, name: &str, x: f32| {
+        world
+            .spawn((
+                Name::new(name),
+                Transform3d::from_xyz(x, 0.0, 0.0),
+                Replicated,
+            ))
+            .id()
+    };
+    let old = carrier(&mut game.world, "ancien", 5.0);
+    let new = carrier(&mut game.world, "nouveau", -5.0);
+    let riders: Vec<Entity> = (0..24)
+        .map(|i| {
+            let rider = carrier(&mut game.world, &format!("passager {i}"), 0.0);
+            attach(&mut game.world, rider, old, Some(local([0.0, 1.0, 0.0]))).unwrap();
+            rider
+        })
+        .collect();
+    let place = |g: &mut Game, x: f32| {
+        (0..24).all(|i| {
+            pose(&mut g.mirror, &format!("passager {i}"))
+                .is_some_and(|t| t.translation.distance(Vec3::new(x, 1.0, 0.0)) < 0.05)
+        })
+    };
+    game.until("passagers à bord", |g| place(g, 5.0));
+    let seen = |g: &mut Game| {
+        let mut list: Vec<Entity> = g
+            .mirror
+            .query_filtered::<Entity, bevy_ecs::query::With<Parent>>()
+            .iter(&g.mirror)
+            .collect();
+        list.sort_unstable();
+        list
+    };
+    let before = seen(&mut game);
+    for rider in riders {
+        attach(&mut game.world, rider, new, Some(local([0.0, 1.0, 0.0]))).unwrap();
+    }
+    game.world.despawn(old);
+    // Une saccade chez le joueur : il reçoit le changement et la disparition d'un seul coup.
+    for _ in 0..8 {
+        std::thread::sleep(STEP);
+        game.server.receive(STEP, &mut game.world);
+        game.server.send(&mut game.world, &game.registry);
+    }
+    game.until("passagers sur l'autre", |g| {
+        pose(&mut g.mirror, "ancien").is_none() && place(g, -5.0) && seen(g).len() == 24
+    });
+    assert_eq!(before, seen(&mut game), "les mêmes entités, pas des copies");
+}
+
+/// Un objet visible de loin sort de la portée des instantanés (250 m) et s'arrête, ou se détache
+/// là-bas : le joueur le voit à sa vraie place, pas là où il était en partant.
+#[test]
+fn an_object_that_stops_far_away_is_shown_where_it_is() {
+    let mut game = Game::new();
+    let far = |world: &mut World, name: &str, z: f32| {
+        world
+            .spawn((
+                Name::new(name),
+                Transform3d::from_xyz(0.0, 0.0, z),
+                NetReach(1000.0),
+                Replicated,
+            ))
+            .id()
+    };
+    let ball = far(&mut game.world, "ballon", 0.0);
+    let balloon = far(&mut game.world, "montgolfière", 40.0);
+    let basket = far(&mut game.world, "nacelle", 40.0);
+    attach(
+        &mut game.world,
+        basket,
+        balloon,
+        Some(local([0.0, -2.0, 0.0])),
+    )
+    .unwrap();
+    let at = |g: &mut Game, name: &str, wanted: Vec3| {
+        pose(&mut g.mirror, name).is_some_and(|t| t.translation.distance(wanted) < 0.05)
+    };
+    game.until("objets affichés", |g| {
+        at(g, "ballon", Vec3::ZERO) && at(g, "nacelle", Vec3::new(0.0, -2.0, 40.0))
+    });
+    // Tous deux avancent puis passent la limite en un pas.
+    for x in [2.0, 4.0, 6.0, 8.0, 10.0, 400.0] {
+        for (entity, z) in [(ball, 0.0), (balloon, 40.0)] {
+            *game.world.get_mut::<Transform3d>(entity).unwrap() = Transform3d::from_xyz(x, 0.0, z);
+        }
+        let mut stepped = false;
+        while !stepped {
+            game.frame(|_| stepped = true);
+        }
+    }
+    detach(&mut game.world, basket);
+    let place = Vec3::new(380.0, -30.0, 40.0);
+    game.world
+        .get_mut::<Transform3d>(basket)
+        .unwrap()
+        .translation = place;
+    game.until("ballon arrêté au loin", |g| {
+        at(g, "ballon", Vec3::new(400.0, 0.0, 0.0))
+    });
+    game.until("nacelle posée au loin", |g| at(g, "nacelle", place));
 }

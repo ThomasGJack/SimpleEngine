@@ -170,7 +170,7 @@ fn lift(plan: &[Vec2], request: &TrackRequest, game: &RaceGame, calm: f32) -> Ve
         .iter()
         .zip(heights)
         .map(|(p, y)| Node {
-            position: Vec3::new(p.x, y, p.y),
+            position: Vec3::new(p.x, y, p.y).as_dvec3(),
             width: game.width,
             bank: None,
         })

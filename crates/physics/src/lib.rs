@@ -55,6 +55,7 @@ pub mod touch;
 mod walls;
 mod workers;
 pub mod world;
+pub mod zones;
 
 pub use aabb::{Aabb, AabbHits, SlideResult};
 pub use bullets::{BulletImpact, BulletImpacts};
@@ -93,6 +94,7 @@ pub use world::{
     DEFAULT_GRAVITY, Physics, PhysicsConfig, add_physics_systems, install_physics, physics_step,
     register_physics_components,
 };
+pub use zones::{GravityZone, GravityZones};
 
 /// Ré-export de `rapier2d` pour les requêtes avancées.
 pub use rapier2d;

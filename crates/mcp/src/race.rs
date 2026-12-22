@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::With;
-use glam::Vec3;
+use glam::DVec3;
 use se_command::{Command, EntityId, assign_ids, existing_ids};
 use se_ecs::{Environment, Transform3d};
 use se_race::brief::{self, Brief, color_of};
@@ -216,7 +216,7 @@ struct TrackArgs {
     twisty: Option<f32>,
     relief: Option<f32>,
     seed: Option<u64>,
-    points: Option<Vec<[f32; 3]>>,
+    points: Option<Vec<[f64; 3]>>,
     width: Option<f32>,
     banking: Option<f32>,
     barriers: Option<bool>,
@@ -228,8 +228,8 @@ struct TrackArgs {
 struct PointArgs {
     index: usize,
     action: Option<String>,
-    position: Option<[f32; 3]>,
-    offset: Option<[f32; 3]>,
+    position: Option<[f64; 3]>,
+    offset: Option<[f64; 3]>,
     width: Option<f32>,
     bank: Option<f32>,
 }
@@ -316,7 +316,7 @@ fn under_the_sea(game: &RaceGame, nodes: &[Node]) -> Option<usize> {
         return None;
     }
     let sea = sea_level(game.landscape)?;
-    let height = |n: &Node| n.position.y;
+    let height = |n: &Node| n.position.y as f32;
     let (index, low) = nodes
         .iter()
         .enumerate()
@@ -330,7 +330,7 @@ fn lift_above_sea(game: &RaceGame, nodes: &mut [Node]) -> bool {
     let (Some(sea), Some(low)) = (sea_level(game.landscape), under_the_sea(game, nodes)) else {
         return false;
     };
-    let lift = sea + DRY - nodes[low].position.y;
+    let lift = f64::from(sea + DRY) - nodes[low].position.y;
     for node in nodes {
         node.position.y += lift;
     }
@@ -812,7 +812,7 @@ impl ToolContext<'_> {
             let mut nodes: Vec<Node> = points
                 .into_iter()
                 .map(|p| Node {
-                    position: Vec3::from(p),
+                    position: DVec3::from(p),
                     width: game.width,
                     bank: None,
                 })
@@ -828,7 +828,12 @@ impl ToolContext<'_> {
                 relief: a.relief.unwrap_or(0.45),
                 seed: a.seed.unwrap_or(game.seed),
             };
-            project::rounded(generate_nodes(&request, &game).map_err(|e| e.to_string())?)
+            let mut nodes = generate_nodes(&request, &game).map_err(|e| e.to_string())?;
+            // Le nouveau tracé reste dans la même région du monde.
+            for node in &mut nodes {
+                node.position += old.track.origin;
+            }
+            project::rounded(nodes)
         } else if a.width.is_none()
             && a.banking.is_none()
             && a.barriers.is_none()
@@ -847,7 +852,7 @@ impl ToolContext<'_> {
         // Points gardés : les réglages de chacun aussi.
         let kept = !drawn && nodes.len() == open.points.len() && {
             let same = |(n, (_, _, t)): (&Node, &(EntityId, TrackPoint, Transform3d))| {
-                n.position == t.translation
+                n.position == t.position()
             };
             nodes.iter().zip(&open.points).all(same)
         };
@@ -896,10 +901,10 @@ impl ToolContext<'_> {
             "move" => {
                 let mut t = transform;
                 if let Some(p) = a.position {
-                    t.translation = Vec3::from(p);
+                    t.set_position(DVec3::from(p));
                 }
                 if let Some(o) = a.offset {
-                    t.translation += Vec3::from(o);
+                    t.set_position(t.position() + DVec3::from(o));
                 }
                 let p = TrackPoint {
                     index: point.index,
@@ -932,17 +937,14 @@ impl ToolContext<'_> {
                 } else {
                     (nodes[a.index].position + next.position) * 0.5
                 };
-                let position =
-                    a.position.map_or(middle, Vec3::from) + a.offset.map_or(Vec3::ZERO, Vec3::from);
+                let position = a.position.map_or(middle, DVec3::from)
+                    + a.offset.map_or(DVec3::ZERO, DVec3::from);
                 let p = TrackPoint {
                     index: a.index as u32 + 1,
                     width: a.width,
                     bank: a.bank,
                 };
-                let t = Transform3d {
-                    translation: position,
-                    ..Transform3d::default()
-                };
+                let t = Transform3d::at(position);
                 nodes.insert(a.index + 1, node_of(&open.game, &p, &t));
                 renumber(&mut extra, a.index + 1, 1);
                 let point = json!({
@@ -1213,10 +1215,8 @@ impl ToolContext<'_> {
         let mut nodes = open.nodes();
         if lift_above_sea(&game, &mut nodes) {
             for ((id, _, t), node) in open.points.iter().zip(&nodes) {
-                let t = Transform3d {
-                    translation: node.position,
-                    ..*t
-                };
+                let mut t = *t;
+                t.set_position(node.position);
                 extra.push(set(
                     *id,
                     "Transform3d",

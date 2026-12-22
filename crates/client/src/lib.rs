@@ -69,6 +69,7 @@ pub mod race_view;
 pub mod reader;
 pub mod render_thread;
 mod smoke_fire;
+pub mod space_view;
 pub mod split_view;
 pub mod text_entry;
 pub mod touch_view;

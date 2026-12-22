@@ -133,7 +133,8 @@ pub struct ServerConfig {
     /// Vitesse des joueurs (m/s).
     #[serde(default = "ServerConfig::default_player_speed")]
     pub player_speed: f32,
-    /// Point d'apparition (m).
+    /// Point d'apparition (m), vu de dessus : `[x, y]`. Dans un monde 3D, `y` va vers le fond,
+    /// donc `z = -y` : `[10.0, 20.0]` fait naître les joueurs en x = 10, z = -20.
     #[serde(default)]
     pub spawn: Vec2,
     /// Adresses publiques supplémentaires (IP:port) par lesquelles les clients joignent le
@@ -482,10 +483,11 @@ impl ServerConfig {
     pub fn load(path: impl AsRef<Path>) -> Result<Self, NetError> {
         let path = path.as_ref();
         let shown = path.display().to_string();
-        let text = std::fs::read_to_string(path).map_err(|e| NetError::Config {
-            path: shown.clone(),
-            reason: format!("lecture impossible : {e}"),
-        })?;
+        let text =
+            se_core::read_text(path, "un fichier .seserver").map_err(|e| NetError::Config {
+                path: shown.clone(),
+                reason: format!("lecture impossible : {e}"),
+            })?;
         let mut config = Self::from_toml(&text, &shown)?;
         if let (Some(scene), Some(dir)) = (&config.scene, path.parent())
             && scene.is_relative()
