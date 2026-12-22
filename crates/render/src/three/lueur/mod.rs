@@ -29,7 +29,7 @@ use glam::{IVec2, IVec3, Mat4, Vec3};
 
 pub use field::{FIELD_MAX_RES, MeshField};
 
-use super::lamp::LAMP_WGSL;
+use super::lamp::{LAMP_WGSL, LampRows};
 use super::maille::NearInstance;
 use super::post::{Lueur, LueurMode};
 use super::renderer::ModelInstance;
@@ -309,6 +309,7 @@ struct SplatRaw {
     inv: [[f32; 4]; 4],
     fwd: [[f32; 4]; 4],
     dims: [u32; 4],
+    /// x : taille d'un voxel du champ (m), négative quand la teinte remplace la couleur du modèle.
     scale_tint: [f32; 4],
     box_min: [i32; 4],
     box_size: [i32; 4],
@@ -321,8 +322,9 @@ struct SplatRaw {
 struct Included<'a> {
     transform: &'a Mat4,
     slot: &'a FieldSlot,
-    /// Teinte (multiplie la couleur du champ).
+    /// Teinte (multiplie la couleur du champ, ou la remplace : `own_color`).
     tint: [f32; 3],
+    own_color: bool,
     /// Lumière émise par toute la surface ; `None` : celle du modèle.
     emission: Option<[f32; 3]>,
 }
@@ -333,12 +335,15 @@ struct FieldSlot {
     offset: u32,
     /// Premier mot du champ d'émission (0 : le modèle n'émet pas).
     emission: u32,
+    /// Couleur qui multiplie la texture du modèle ; `None` : modèle sans texture.
+    under_texture: Option<[f32; 3]>,
 }
 
 impl FieldSlot {
-    fn new(field: MeshField) -> Self {
+    fn new(field: MeshField, under_texture: Option<[f32; 3]>) -> Self {
         Self {
             field,
+            under_texture,
             offset: 0,
             emission: 0,
         }
@@ -353,7 +358,7 @@ pub(crate) struct LueurLamp {
     /// Couleur × intensité.
     pub color: Vec3,
     /// Forme et profil moyen (`lamp::lueur_rows`) ; `None` : ampoule simple.
-    pub shape: Option<([[f32; 4]; 3], [[f32; 4]; 4])>,
+    pub shape: Option<LampRows>,
 }
 
 /// Lumière de l'image utile à Lueur (fournie par le moteur de rendu).
@@ -1076,7 +1081,13 @@ impl LueurRenderer {
         if self.fields.len() <= index {
             self.fields.resize_with(index + 1, || None);
         }
-        self.fields[index] = MeshField::from_model(data).map(FieldSlot::new);
+        let under_texture = data
+            .materials
+            .iter()
+            .find(|m| m.base_color_texture.is_some())
+            .map(|m| [m.base_color[0], m.base_color[1], m.base_color[2]]);
+        self.fields[index] =
+            MeshField::from_model(data).map(|field| FieldSlot::new(field, under_texture));
         self.fields_dirty = true;
     }
 
@@ -1084,7 +1095,8 @@ impl LueurRenderer {
     pub fn set_maille_field(&mut self, model: u32, field: Option<MeshField>) {
         match field {
             Some(field) => {
-                self.maille_fields.insert(model, FieldSlot::new(field));
+                self.maille_fields
+                    .insert(model, FieldSlot::new(field, None));
             }
             None => {
                 self.maille_fields.remove(&model);
@@ -1260,10 +1272,21 @@ impl LueurRenderer {
             for v in emission.iter().flatten() {
                 v.to_bits().hash(&mut hasher);
             }
+            // Un matériau posé sur l'objet remplace la couleur du modèle (et garde sa texture).
+            let replaced = instance
+                .material
+                .as_ref()
+                .is_some_and(|m| !m.keep_model_color);
+            replaced.hash(&mut hasher);
+            let mut tint = [t[0] * tint[0], t[1] * tint[1], t[2] * tint[2]];
+            if let (true, Some(under)) = (replaced, slot.under_texture) {
+                tint = std::array::from_fn(|k| tint[k] / under[k].max(0.01));
+            }
             included.push(Included {
                 transform: &instance.transform,
                 slot,
-                tint: [t[0] * tint[0], t[1] * tint[1], t[2] * tint[2]],
+                tint,
+                own_color: replaced && slot.under_texture.is_none(),
                 emission,
             });
         }
@@ -1278,6 +1301,7 @@ impl LueurRenderer {
                     transform: &instance.transform,
                     slot,
                     tint: [1.0; 3],
+                    own_color: false,
                     emission: None,
                 });
             }
@@ -1309,6 +1333,7 @@ impl LueurRenderer {
                 transform,
                 slot,
                 tint,
+                own_color,
                 emission,
             } in &included
             {
@@ -1354,7 +1379,12 @@ impl LueurRenderer {
                         inv: to_field.to_cols_array_2d(),
                         fwd: to_field.inverse().to_cols_array_2d(),
                         dims: [f.dims[0], f.dims[1], f.dims[2], slot.offset],
-                        scale_tint: [min_scale(transform) * f.voxel, tint[0], tint[1], tint[2]],
+                        scale_tint: [
+                            min_scale(transform) * f.voxel * if *own_color { -1.0 } else { 1.0 },
+                            tint[0],
+                            tint[1],
+                            tint[2],
+                        ],
                         box_min: [a.x, a.y, a.z, c as i32],
                         box_size: [box_size.x, box_size.y, box_size.z, total as i32],
                         emission: emission.unwrap_or([0.0; 3]),

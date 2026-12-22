@@ -116,7 +116,7 @@ fn instances_hash(instances: &[TraceInstance]) -> u64 {
     for i in instances {
         mix(i.model);
         mix(i.mesh as u32);
-        mix(i.through.map_or(2.0_f32, |t| t).to_bits());
+        mix(i.through.unwrap_or(2.0).to_bits());
         mix(u32::from(i.lamp));
         for v in i.transform.to_cols_array() {
             mix(v.to_bits());

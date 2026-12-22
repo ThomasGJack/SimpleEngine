@@ -1,5 +1,8 @@
 // Phase 70 — Lueur : rayons logiciels (marche dans le champ de distance), sans RT matériel.
 
+// La marche s'arrête un peu avant la surface : le cache monde se lit un demi-voxel plus loin.
+const HIT_DEPTH: f32 = 0.5;
+
 // Départ et fin (en voxels) d'un rayon d'ombre entre une surface et une lampe.
 const LAMP_RAY_START: f32 = 1.0;
 const LAMP_RAY_END: f32 = 1.0;

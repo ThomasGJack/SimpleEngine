@@ -324,11 +324,11 @@ impl RayLamps {
     }
 }
 
+/// Forme (3 lignes) et profil moyen (4 lignes) d'une lampe.
+pub(crate) type LampRows = ([[f32; 4]; 3], [[f32; 4]; 4]);
+
 /// Lignes d'une lampe pour Lueur : sa forme (3), puis son profil moyen autour de l'axe (4).
-pub(crate) fn lueur_rows(
-    shape: &LampShape,
-    profiles: &[LightProfile],
-) -> ([[f32; 4]; 3], [[f32; 4]; 4]) {
+pub(crate) fn lueur_rows(shape: &LampShape, profiles: &[LightProfile]) -> LampRows {
     let words = shape.words(|_| None);
     let mut rows = [[0.0; 4]; 3];
     rows.copy_from_slice(words.as_chunks::<4>().0);
