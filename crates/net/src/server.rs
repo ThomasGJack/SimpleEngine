@@ -898,7 +898,7 @@ fn now_since_epoch() -> Duration {
         .unwrap_or_default()
 }
 
-fn new_token() -> SessionToken {
+pub(crate) fn new_token() -> SessionToken {
     generate_random_bytes::<16>()
         .iter()
         .fold(String::with_capacity(32), |mut out, b| {
@@ -982,7 +982,14 @@ fn environment_of(
         .query::<(&se_ecs::Environment, Option<&se_ecs::LivingSky>)>()
         .iter(world)
         .next()
-        .map(|(env, sky)| (*env, sky.cloned().map(Box::new)))
+        .map(|(env, sky)| {
+            // Le reste de l'arrondi ne sert qu'à ce serveur.
+            let env = se_ecs::Environment {
+                time_rest: 0.0,
+                ..*env
+            };
+            (env, sky.cloned().map(Box::new))
+        })
 }
 
 impl NetServer {

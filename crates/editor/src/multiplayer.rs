@@ -68,6 +68,14 @@ fn command(program: PathBuf, project: &std::path::Path) -> Command {
     command
 }
 
+/// Mesure régulière du serveur ou d'une fenêtre de jeu : elle cacherait les messages du jeu.
+fn is_measure(line: &str) -> bool {
+    line.starts_with("tick ")
+        || line
+            .split_once(" FPS — tick ")
+            .is_some_and(|(fps, _)| fps.trim().parse::<f64>().is_ok())
+}
+
 /// Envoie les lignes de `child` à la console de l'éditeur, préfixées par `who`.
 fn forward(child: &mut Child, who: &str, tx: &Sender<(Severity, String)>) {
     let streams: [(Option<Box<dyn std::io::Read + Send>>, Severity); 2] = [
@@ -85,8 +93,7 @@ fn forward(child: &mut Child, who: &str, tx: &Sender<(Severity, String)>) {
         let (tx, who) = (tx.clone(), who.to_owned());
         std::thread::spawn(move || {
             for line in BufReader::new(stream).lines().map_while(Result::ok) {
-                // Mesures régulières du serveur : elles cacheraient les messages du jeu.
-                if line.starts_with("tick ") {
+                if is_measure(&line) {
                     continue;
                 }
                 if tx.send((severity, format!("[{who}] {line}"))).is_err() {
@@ -105,11 +112,142 @@ fn free_port() -> Result<u16, String> {
         .map_err(|e| format!("aucun port réseau libre : {e}"))
 }
 
+/// La scène en ligne est gardée au build, avec ses images.
+fn settings_keep(state: &EditorState, scene: &str) -> bool {
+    state
+        .project
+        .as_ref()
+        .is_some_and(|p| p.settings.pipeline.keep.iter().any(|k| k == scene))
+}
+
 impl EditorState {
     /// Vrai pendant une partie locale à plusieurs.
     #[must_use]
     pub fn multiplayer_running(&self) -> bool {
         self.local_match.is_some()
+    }
+
+    /// Prépare la partie en ligne du jeu solo ouvert, à partir de la scène affichée : scène du
+    /// serveur, réglages, règles et section `[multiplayer]`. Un seul Ctrl+Z annule tout ; la
+    /// scène et les scripts du jeu en solo ne changent pas.
+    ///
+    /// # Errors
+    /// Aucun projet, scène hors du projet, personnage introuvable, fichiers déjà présents.
+    pub fn make_multiplayer(
+        &mut self,
+        hero: Option<&str>,
+        keep_solo: bool,
+    ) -> Result<String, String> {
+        let project = self.project.clone().ok_or("aucun projet ouvert")?;
+        if self.mode() != PlayMode::Edit {
+            self.stop();
+        }
+        if self.has_unsaved_changes() {
+            self.save_scene();
+        }
+        let assets = self.assets_root.clone();
+        let scene_file = self
+            .scene_path
+            .clone()
+            .ok_or("enregistrer la scène dans le projet d'abord")?;
+        let scene_path = scene_file
+            .strip_prefix(&assets)
+            .map_err(|_| "la scène ouverte n'est pas dans ce projet")?
+            .display()
+            .to_string()
+            .replace('\\', "/");
+        let read = |path: &std::path::Path| {
+            std::fs::read_to_string(path).map_err(|e| format!("« {} » : {e}", path.display()))
+        };
+        let scene = serde_json::from_str(&read(&scene_file)?)
+            .map_err(|e| format!("« {scene_path} » illisible : {e}"))?;
+        let project_text = read(&project.file)?;
+        let online = se_starter::make_online(&se_starter::SoloGame {
+            name: &project.settings.name,
+            project_text: &project_text,
+            scene_path: &scene_path,
+            scene: &scene,
+            hero,
+            keep_solo,
+            script: &|name| std::fs::read_to_string(assets.join("scripts").join(name)).ok(),
+        })
+        .map_err(|e| e.to_string())?;
+        let taken: Vec<&str> = online
+            .files
+            .iter()
+            .map(|(path, _)| path.as_str())
+            .filter(|path| assets.join(path).exists())
+            .collect();
+        if !taken.is_empty() {
+            return Err(format!(
+                "rien n'a été changé : {} existe déjà ; le renommer ou le supprimer, puis \
+                 recommencer",
+                taken.join(", ")
+            ));
+        }
+        let shown = project.file.display().to_string();
+        let settings = se_build::ProjectFile::from_toml(&online.project_text, &shown)
+            .map_err(|e| e.to_string())?;
+        let mut commands: Vec<se_command::Command> = online
+            .files
+            .into_iter()
+            .map(|(path, text)| se_command::Command::WriteFile {
+                path: assets.join(path).display().to_string(),
+                contents: Some(text.into_bytes()),
+            })
+            .collect();
+        commands.push(se_command::Command::WriteFile {
+            path: shown.clone(),
+            contents: Some(online.project_text.into_bytes()),
+        });
+        self.execute(se_command::Command::Batch {
+            label: "Rendre jouable à plusieurs".to_owned(),
+            commands,
+        })
+        .ok_or_else(|| format!("« {shown} » : écriture impossible"))?;
+        if let Some(open) = &mut self.project {
+            open.settings = settings;
+        }
+
+        let mut out = format!(
+            "« {} » se joue maintenant à plusieurs ({}). Chaque joueur a l'apparence de « {} ». \
+             Essai sur cet ordinateur : play_multiplayer, ou le bouton « Jouer à plusieurs ».\n\
+             Scène en ligne : {} (décor copié ; la scène en solo n'a pas changé).\n\
+             Règles, à modifier même pendant la partie : {}.",
+            project.settings.name,
+            online.view.label(),
+            online.hero,
+            online.scene,
+            se_starter::ONLINE_RULES,
+        );
+        if !online.pickup.is_empty() {
+            out.push_str(&format!(
+                "\nLes objets « {}… » rapportent un point et reviennent après 5 s.",
+                online.pickup
+            ));
+        }
+        if !online.idle_scripts.is_empty() {
+            out.push_str(&format!(
+                "\nCes scripts ne tournent pas en ligne, car le serveur décide de tout : {}. Ce \
+                 qu'ils faisaient se réécrit dans les règles ; les déplacements sont déjà faits.",
+                online.idle_scripts.join(", ")
+            ));
+        }
+        out.push_str(if keep_solo {
+            "\nLe jeu compilé s'ouvre en solo : ajouter à un écran un bouton d'action « online » \
+             pour rejoindre le serveur."
+        } else {
+            "\nLe jeu compilé rejoint directement le serveur ; pour garder la partie solo, ajouter \
+             « menu = true » à la section [multiplayer] du .seproj."
+        });
+        if !settings_keep(self, &online.scene) {
+            out.push_str(&format!(
+                "\nAjouter « {} » à la liste keep de la section [pipeline] du .seproj, pour que \
+                 ses images restent dans le jeu compilé.",
+                online.scene
+            ));
+        }
+        Ok(out)
     }
 
     /// Enregistre la scène, lance le serveur du projet et ouvre `players` fenêtres de jeu.
@@ -120,9 +258,9 @@ impl EditorState {
         let project = self.project.clone().ok_or("aucun projet ouvert")?;
         let settings = project.settings.multiplayer.as_ref().ok_or_else(|| {
             format!(
-                "« {} » n'est pas un jeu en ligne : ajouter « [multiplayer] » et \
-                 « server = \"serveur.seserver\" » à son .seproj, ou partir du modèle \
-                 « arene-multijoueur »",
+                "« {} » se joue seul (pas de section [multiplayer]) : l'outil make_multiplayer, ou \
+                 le bouton « Rendre jouable à plusieurs », prépare le jeu en ligne à partir de la \
+                 scène ouverte",
                 project.settings.name
             )
         })?;
@@ -234,5 +372,18 @@ impl EditorState {
             }
             self.stop_multiplayer();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_measure;
+
+    #[test]
+    fn measures_do_not_hide_the_messages_of_the_game() {
+        assert!(is_measure("tick 400 : 1.2 ms"));
+        assert!(is_measure("247.8 FPS — tick 0 — Joueur 1 | 3 entités"));
+        assert!(!is_measure("connecté : entité 3"));
+        assert!(!is_measure("règles : 30 FPS — tick 2"));
     }
 }

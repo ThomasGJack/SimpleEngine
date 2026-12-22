@@ -11,6 +11,8 @@ use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
 use serde::{Deserialize, Serialize};
 
+use crate::ComponentRegistry;
+
 /// Identifiant stable d'une entité (commandes, MCP, journal). Jamais réutilisé.
 #[derive(
     Component, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
@@ -60,6 +62,30 @@ impl IdAllocator {
     pub fn reserve(&mut self, id: EntityId) {
         self.next = self.next.max(id.0.saturating_add(1));
     }
+}
+
+/// Donne un [`EntityId`] à chaque entité de scène (au moins un composant enregistré) qui n'en
+/// a pas encore, ex. après un chargement de scène. Renvoie le nombre d'IDs attribués.
+pub fn assign_ids(world: &mut World, registry: &ComponentRegistry) -> usize {
+    let mut query = world.query::<(Entity, Option<&EntityId>)>();
+    let mut max = 0;
+    let mut missing = Vec::new();
+    for (entity, id) in query.iter(world) {
+        match id {
+            Some(id) => max = max.max(id.0),
+            None => missing.push(entity),
+        }
+    }
+    missing.retain(|e| registry.has_any(world, *e));
+    missing.sort_unstable_by_key(|e| e.index_u32());
+    let mut alloc = *world.get_resource_or_insert_with(IdAllocator::default);
+    alloc.reserve(EntityId(max));
+    for entity in &missing {
+        let id = alloc.allocate();
+        world.entity_mut(*entity).insert(id);
+    }
+    world.insert_resource(alloc);
+    missing.len()
 }
 
 /// Phase 102 : index `EntityId` → `Entity` (ressource ECS tenue par [`find_entity`]).
