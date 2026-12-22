@@ -475,6 +475,14 @@ impl ModelData {
         sum / n.max(1.0)
     }
 
+    /// Faux si la texture de couleur de la matière `index` a un pixel qui n'est pas opaque.
+    pub(crate) fn has_opaque_texture(&self, index: usize) -> bool {
+        let image = (self.materials.get(index))
+            .and_then(|m| m.base_color_texture)
+            .and_then(|i| self.images.get(i));
+        image.is_none_or(|i| i.rgba().as_chunks::<4>().0.iter().all(|p| p[3] == 255))
+    }
+
     /// Matière `index` résumée (voir [`AverageMaterial`]).
     #[must_use]
     pub fn average_material(&self, index: usize) -> AverageMaterial {

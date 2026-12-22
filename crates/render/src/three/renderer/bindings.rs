@@ -63,7 +63,8 @@ pub(super) fn depth(
     texture_entry(binding, wgpu::TextureSampleType::Depth, view_dimension)
 }
 
-/// Liaisons du groupe 0 de la passe PBR (la variante RT ajoute la TLAS en liaison 12).
+/// Liaisons du groupe 0 de la passe PBR : 16 textures au plus par étape,
+/// verre et cartes glTF compris, et la place est prise (la variante RT ajoute la TLAS en liaison 12).
 pub(super) fn scene_entries() -> Vec<wgpu::BindGroupLayoutEntry> {
     let mut entries = vec![
         dynamic_entry(

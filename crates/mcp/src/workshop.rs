@@ -55,6 +55,7 @@ pub fn workshop_tool_defs() -> Vec<ToolDef> {
                     "instruments": { "type": "boolean" },
                     "color": { "type": "string", "description": "Carrosserie : rouge, bleu… ou #rrggbb" },
                     "seats": { "type": "integer", "minimum": 1, "maximum": 16 },
+                    "model": { "type": "string", "description": "Ton propre modèle .glb (relatif aux assets, avant vers −z, à la place exacte des pièces) au lieu de celui dessiné d'après les pièces" },
                     "position": vec3,
                     "yaw": { "type": "number" },
                     "bot": { "type": "boolean" },
@@ -413,18 +414,30 @@ impl ToolContext<'_> {
             wish.design()?
         };
         let built = Arc::new(design.assemble()?);
+        let own = args.get("model").and_then(Value::as_str);
+        if let Some(model) = own
+            && !safe_path(self.assets_root, model, "glb")?.is_file()
+        {
+            return Err(format!(
+                "modèle « {model} » introuvable dans les assets : l'y copier d'abord, ou retirer `model` pour dessiner le véhicule d'après ses pièces"
+            ));
+        }
         let ty = VehicleType {
             cabin: Default::default(),
             version: VEHICLE_TYPE_VERSION,
             name: name.clone(),
-            model: Some(format!("models/vehicles/{name}.glb")),
+            model: Some(own.map_or_else(|| format!("models/vehicles/{name}.glb"), str::to_owned)),
             seats: match arg_between(args, "seats", 0.0, 1.0..=16.0)? as u8 {
                 0 => wish.seats(),
                 seats => seats,
             },
             params: VehicleParams::Built(built.clone()),
         };
-        let files = self.design_files(&ty, confirmed(args))?;
+        let mut files = self.design_files(&ty, confirmed(args))?;
+        if own.is_some() {
+            // Le modèle est à l'auteur : seul le fichier du véhicule s'écrit.
+            files.truncate(1);
+        }
         let bench = trial(&built, 0.0);
         let mut value = json!({
             "name": name,

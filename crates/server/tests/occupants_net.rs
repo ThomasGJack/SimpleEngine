@@ -153,6 +153,7 @@ fn two_players_see_the_same_driver_and_the_same_crash() {
     let mut top = 0.0f32;
     let mut states: [[Vec<RagdollState>; 2]; 2] = Default::default();
     let mut locked = false;
+    let mut standing: Option<Instant> = None;
     loop {
         game.poll();
         let now = Instant::now();
@@ -240,7 +241,11 @@ fn two_players_see_the_same_driver_and_the_same_crash() {
                         .is_some_and(|r| r.falls == 1 && r.state == RagdollState::Standing)
                         && game.engine.world.get::<MoveLock>(*e).is_none()
                 });
-                if up && since > 15.0 {
+                // Les écrans montrent le serveur avec un peu de retard.
+                let up_since = *standing.get_or_insert(now);
+                if !up {
+                    standing = None;
+                } else if since > 15.0 && now - up_since > Duration::from_millis(700) {
                     let mut apart = 0.0f32;
                     for (screen, mirror) in mirrors.iter().enumerate() {
                         for (name, e) in NAMES.iter().zip(&truth) {

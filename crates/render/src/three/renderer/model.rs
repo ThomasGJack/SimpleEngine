@@ -153,6 +153,10 @@ pub(super) struct GpuMesh {
     pub(super) see_through: bool,
     /// Matière découpée par l'alpha de sa texture.
     pub(super) cut: bool,
+    /// Rien ne se voit à travers la matière.
+    pub(super) opaque: bool,
+    /// Pareil sans les pipelines des cartes, où l'alpha de la texture compte toujours.
+    pub(super) opaque_texture: bool,
     /// Blend shapes du maillage (groupe de liaison 2 des pipelines « morph »).
     pub(super) morph: Option<wgpu::BindGroup>,
     /// Couleur de base vue par les reflets ray tracés (phase 24), sans la texture.
@@ -611,6 +615,8 @@ struct RaySurfaces {
     average: Vec<AverageMaterial>,
     /// Part couverte par chaque matière découpée ou mélangée (moyenne de l'alpha).
     cover: Vec<f32>,
+    /// Matières dont la texture de couleur est opaque partout.
+    opaque: Vec<bool>,
 }
 
 impl RaySurfaces {
@@ -619,7 +625,8 @@ impl RaySurfaces {
         Self {
             uses: MapUses::new(model),
             average: count.clone().map(|i| model.average_material(i)).collect(),
-            cover: count.map(|i| model.alpha_cover(i)).collect(),
+            cover: count.clone().map(|i| model.alpha_cover(i)).collect(),
+            opaque: count.map(|i| model.has_opaque_texture(i)).collect(),
         }
     }
 
@@ -671,6 +678,8 @@ impl RaySurfaces {
             detail: detail_buffer(device, mesh),
             see_through,
             cut,
+            opaque: m.base_color[3] >= 1.0 && !see_through && !cut,
+            opaque_texture: self.opaque.get(mesh.material).copied().unwrap_or(true),
             morph: None,
             base_color: m.base_color,
             texture_color: texture,
