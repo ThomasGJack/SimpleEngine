@@ -455,7 +455,6 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Liste blanche | Fichier TOML versionné (`[lobby] whitelist`), modifié par MCP (`whitelist_add/remove`) ; refus clair avec le compte présenté | Pilotable par l'IA |
 | Steam Datagram Relay | `SdrServerSocket` / `SdrClientSocket` (feature `steam`) = sockets `renet2_netcode` au-dessus de `ISteamNetworkingMessages`, pairs adressés par une IPv6 privée dérivée du SteamID ; `[lobby] transport = "udp" \| "steam_relay" \| "both"` ; compilé et vérifié par clippy, **non testé en réel** (il faut deux clients Steam connectés) | Même protocole `netcode` au-dessus des deux transports |
 
-
 ## Agents IA et autonomie (phase 45)
 
 | Sujet | Décision | Raison |
@@ -1313,3 +1312,12 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | Aide au clavier | Le braquage est limité à ce que les pneus tiennent (`steer_help`), correcteur de trajectoire coupable | Une touche vaut « tout à fond » : sans aide, une voiture réaliste part en tête-à-queue |
 | Camions | Deux essieux ; remorques et essieux multiples en phase 166 | Suffit au critère, et l'attelage est un sujet à part |
 | Rallye et piste | Sans ABS ni correcteur de trajectoire | Comme les vraies ; un réglage les remet |
+
+## Déplacer un objet dans une grande scène 3D (suite des phases 65 et 146)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Structure de rayons | Le partage entre décor et objets mobiles se fait objet par objet, par empreinte, et non plus par modèle | Dans l'éditeur, déplacer un cube faisait passer tous les cubes parmi les mobiles, refaits à chaque image |
+| Objets nouveaux | Jusqu'à 64 à la fois, ils entrent parmi les mobiles ; au-delà, le décor est refait avec eux ; un mobile immobile pendant 600 images rejoint le décor | Poser un objet ne coûte pas une reconstruction, charger une cellule n'encombre pas les mobiles |
+| Liste des modèles dans la fenêtre du jeu | L'image montrée prend la liste à la scène au lieu de la copier ; les images intermédiaires de la phase 122 la déplacent, puis elle est remise en place au bit près et rendue. Un numéro de révision empêche une liste plus ancienne de resservir | Sans cela, une scène de 100 000 objets immobiles était relue et recopiée à chaque image |
+| Champ de Lueur | Seule la boîte qui contient l'ancienne et la nouvelle place des objets changés est effacée puis réassemblée ; tout est refait au-delà de 256 changements, pour une image isolée, ou si le dernier assemblage a manqué de place | Résultat identique au bit près à une reconstruction complète (test `partial_updates_give_the_same_field_as_a_full_build`) |
