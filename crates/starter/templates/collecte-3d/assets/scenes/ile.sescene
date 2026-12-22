@@ -1,0 +1,250 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "components": {
+        "Name": "camera",
+        "Transform3d": { "translation": [0, 7, 18] },
+        "Camera3d": { "fov": 50, "far": 300, "target": [0, 1, 8] }
+      }
+    },
+    {
+      "components": {
+        "Name": "soleil",
+        "DirectionalLight": { "direction": [-0.45, -1, -0.35], "intensity": 3.2 }
+      }
+    },
+    {
+      "components": {
+        "Name": "sol",
+        "Transform3d": { "translation": [0, -0.5, 0], "scale": [40, 1, 40] },
+        "Model3d": { "model": "@cube", "tint": [0.32, 0.62, 0.3, 1] },
+        "Collider3d": { "shape": {"box": {"half_extents": [0.5, 0.5, 0.5]}} }
+      }
+    },
+    {
+      "components": {
+        "Name": "plateforme 1",
+        "Transform3d": { "translation": [-7, 0.4, -3], "scale": [4, 0.8, 4] },
+        "Model3d": { "model": "@cube", "tint": [0.75, 0.62, 0.45, 1] },
+        "Collider3d": { "shape": {"box": {"half_extents": [0.5, 0.5, 0.5]}} }
+      }
+    },
+    {
+      "components": {
+        "Name": "plateforme 2",
+        "Transform3d": { "translation": [-7, 1.0, -8], "scale": [4, 2, 4] },
+        "Model3d": { "model": "@cube", "tint": [0.75, 0.62, 0.45, 1] },
+        "Collider3d": { "shape": {"box": {"half_extents": [0.5, 0.5, 0.5]}} }
+      }
+    },
+    {
+      "components": {
+        "Name": "plateforme 3",
+        "Transform3d": { "translation": [-1, 1.5, -10], "scale": [5, 3, 4] },
+        "Model3d": { "model": "@cube", "tint": [0.75, 0.62, 0.45, 1] },
+        "Collider3d": { "shape": {"box": {"half_extents": [0.5, 0.5, 0.5]}} }
+      }
+    },
+    {
+      "components": {
+        "Name": "plateforme 4",
+        "Transform3d": { "translation": [8, 0.6, -6], "scale": [4, 1.2, 4] },
+        "Model3d": { "model": "@cube", "tint": [0.75, 0.62, 0.45, 1] },
+        "Collider3d": { "shape": {"box": {"half_extents": [0.5, 0.5, 0.5]}} }
+      }
+    },
+    {
+      "components": {
+        "Name": "arbre 1",
+        "Transform3d": { "translation": [-15, 0, -14], "scale": [1.2, 1.2, 1.2] },
+        "Model3d": { "model": "@arbre" },
+        "Collider3d": { "shape": {"box": {"half_extents": [0.3, 2, 0.3]}} }
+      }
+    },
+    {
+      "components": {
+        "Name": "arbre 2",
+        "Transform3d": { "translation": [-12, 0, 8], "scale": [1.2, 1.2, 1.2] },
+        "Model3d": { "model": "@arbre" },
+        "Collider3d": { "shape": {"box": {"half_extents": [0.3, 2, 0.3]}} }
+      }
+    },
+    {
+      "components": {
+        "Name": "arbre 3",
+        "Transform3d": { "translation": [13, 0, -13], "scale": [1.2, 1.2, 1.2] },
+        "Model3d": { "model": "@arbre" },
+        "Collider3d": { "shape": {"box": {"half_extents": [0.3, 2, 0.3]}} }
+      }
+    },
+    {
+      "components": {
+        "Name": "arbre 4",
+        "Transform3d": { "translation": [15, 0, 4], "scale": [1.2, 1.2, 1.2] },
+        "Model3d": { "model": "@arbre" },
+        "Collider3d": { "shape": {"box": {"half_extents": [0.3, 2, 0.3]}} }
+      }
+    },
+    {
+      "components": {
+        "Name": "arbre 5",
+        "Transform3d": { "translation": [5, 0, -16], "scale": [1.2, 1.2, 1.2] },
+        "Model3d": { "model": "@arbre" },
+        "Collider3d": { "shape": {"box": {"half_extents": [0.3, 2, 0.3]}} }
+      }
+    },
+    {
+      "components": {
+        "Name": "arbre 6",
+        "Transform3d": { "translation": [-16, 0, -3], "scale": [1.2, 1.2, 1.2] },
+        "Model3d": { "model": "@arbre" },
+        "Collider3d": { "shape": {"box": {"half_extents": [0.3, 2, 0.3]}} }
+      }
+    },
+    {
+      "components": {
+        "Name": "arbre 7",
+        "Transform3d": { "translation": [11, 0, 13], "scale": [1.2, 1.2, 1.2] },
+        "Model3d": { "model": "@arbre" },
+        "Collider3d": { "shape": {"box": {"half_extents": [0.3, 2, 0.3]}} }
+      }
+    },
+    {
+      "components": {
+        "Name": "arbre 8",
+        "Transform3d": { "translation": [-9, 0, 15], "scale": [1.2, 1.2, 1.2] },
+        "Model3d": { "model": "@arbre" },
+        "Collider3d": { "shape": {"box": {"half_extents": [0.3, 2, 0.3]}} }
+      }
+    },
+    {
+      "components": {
+        "Name": "caisse 1",
+        "Transform3d": { "translation": [4, 0.5, 2], "scale": [1, 1, 1] },
+        "Model3d": { "model": "@cube", "tint": [0.72, 0.45, 0.22, 1] },
+        "RigidBody3d": { "kind": "dynamic" },
+        "Collider3d": { "shape": {"box": {"half_extents": [0.5, 0.5, 0.5]}}, "density": 0.3 }
+      }
+    },
+    {
+      "components": {
+        "Name": "caisse 2",
+        "Transform3d": { "translation": [5.2, 0.5, 2.3], "scale": [1, 1, 1] },
+        "Model3d": { "model": "@cube", "tint": [0.72, 0.45, 0.22, 1] },
+        "RigidBody3d": { "kind": "dynamic" },
+        "Collider3d": { "shape": {"box": {"half_extents": [0.5, 0.5, 0.5]}}, "density": 0.3 }
+      }
+    },
+    {
+      "components": {
+        "Name": "caisse 3",
+        "Transform3d": { "translation": [4.5, 0.5, -1], "scale": [1, 1, 1] },
+        "Model3d": { "model": "@cube", "tint": [0.72, 0.45, 0.22, 1] },
+        "RigidBody3d": { "kind": "dynamic" },
+        "Collider3d": { "shape": {"box": {"half_extents": [0.5, 0.5, 0.5]}}, "density": 0.3 }
+      }
+    },
+    {
+      "components": {
+        "Name": "cristal 1",
+        "Transform3d": { "translation": [-3, 0.9, 3], "scale": [0.5, 0.5, 0.5] },
+        "Model3d": { "model": "@cube", "tint": [0.25, 0.75, 1, 1] },
+        "Script": { "path": "cristal.luau" },
+        "Data": { "taken": false }
+      }
+    },
+    {
+      "components": {
+        "Name": "cristal 2",
+        "Transform3d": { "translation": [3, 0.9, -4], "scale": [0.5, 0.5, 0.5] },
+        "Model3d": { "model": "@cube", "tint": [0.25, 0.75, 1, 1] },
+        "Script": { "path": "cristal.luau" },
+        "Data": { "taken": false }
+      }
+    },
+    {
+      "components": {
+        "Name": "cristal 3",
+        "Transform3d": { "translation": [12, 0.9, 8], "scale": [0.5, 0.5, 0.5] },
+        "Model3d": { "model": "@cube", "tint": [0.25, 0.75, 1, 1] },
+        "Script": { "path": "cristal.luau" },
+        "Data": { "taken": false }
+      }
+    },
+    {
+      "components": {
+        "Name": "cristal 4",
+        "Transform3d": { "translation": [-13, 0.9, 2], "scale": [0.5, 0.5, 0.5] },
+        "Model3d": { "model": "@cube", "tint": [0.25, 0.75, 1, 1] },
+        "Script": { "path": "cristal.luau" },
+        "Data": { "taken": false }
+      }
+    },
+    {
+      "components": {
+        "Name": "cristal 5",
+        "Transform3d": { "translation": [-7, 1.7, -3], "scale": [0.5, 0.5, 0.5] },
+        "Model3d": { "model": "@cube", "tint": [0.25, 0.75, 1, 1] },
+        "Script": { "path": "cristal.luau" },
+        "Data": { "taken": false }
+      }
+    },
+    {
+      "components": {
+        "Name": "cristal 6",
+        "Transform3d": { "translation": [-7, 2.9, -8], "scale": [0.5, 0.5, 0.5] },
+        "Model3d": { "model": "@cube", "tint": [0.25, 0.75, 1, 1] },
+        "Script": { "path": "cristal.luau" },
+        "Data": { "taken": false }
+      }
+    },
+    {
+      "components": {
+        "Name": "cristal 7",
+        "Transform3d": { "translation": [-1, 3.9, -10], "scale": [0.5, 0.5, 0.5] },
+        "Model3d": { "model": "@cube", "tint": [0.25, 0.75, 1, 1] },
+        "Script": { "path": "cristal.luau" },
+        "Data": { "taken": false }
+      }
+    },
+    {
+      "components": {
+        "Name": "cristal 8",
+        "Transform3d": { "translation": [8, 2.1, -6], "scale": [0.5, 0.5, 0.5] },
+        "Model3d": { "model": "@cube", "tint": [0.25, 0.75, 1, 1] },
+        "Script": { "path": "cristal.luau" },
+        "Data": { "taken": false }
+      }
+    },
+    {
+      "components": {
+        "Name": "heros",
+        "Transform3d": { "translation": [0, 0, 8], "scale": [1, 1, 1] },
+        "Model3d": { "model": "models/personnage.glb" },
+        "Animator": { "clip": "repos" },
+        "Data": { "speed": 6, "jump": 7, "start": [0, 0, 8] },
+        "Script": { "path": "heros.luau" }
+      }
+    },
+    {
+      "components": {
+        "Name": "score",
+        "UiLabel": { "text": "Cristaux : 0 / 8", "position": [24, 24], "size": 28, "role": "score" },
+        "Data": { "crystals": 0, "won": false },
+        "Script": { "path": "partie.luau" }
+      }
+    },
+    {
+      "components": {
+        "Name": "consigne",
+        "UiLabel": {
+          "text": "Flèches ou ZQSD pour bouger, Espace pour sauter",
+          "position": [24, 660],
+          "size": 20,
+          "role": "consigne"
+        }
+      }
+    }
+  ]
+}

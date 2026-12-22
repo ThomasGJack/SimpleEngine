@@ -1516,6 +1516,15 @@ impl App {
         let alpha = self.engine.alpha();
         let render_scope = profiler.scope("rendu");
         let status = if view3d::has_3d(&mut self.engine.world) {
+            // Textes du jeu (score, consignes) et UI en jeu par-dessus la 3D.
+            let camera = Camera2d::new(Vec2::ZERO, 10.0);
+            let size = renderer.size();
+            let labels = client::hud::visible_labels(&mut self.engine);
+            let mut overlay = self.hud.sprites(&labels, renderer, &camera, size)?;
+            if let Some(ui) = &mut self.game_ui {
+                overlay.extend(ui.sprites(&self.engine.world, renderer, &camera, size)?);
+            }
+            renderer.set_overlay(camera, overlay);
             let (status, count) = view3d::render_window(
                 renderer,
                 &mut self.engine.world,

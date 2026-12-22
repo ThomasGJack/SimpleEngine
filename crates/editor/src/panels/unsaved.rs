@@ -19,13 +19,40 @@ pub enum DiscardAction {
     NewScene,
     /// Ouvrir une autre scène.
     Open(PathBuf),
+    /// Changer de projet (phase 108).
+    Project(ProjectAction),
+}
+
+/// Projet à ouvrir à la place du projet actuel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProjectAction {
+    /// Dossier ou fichier `.seproj`.
+    Open(PathBuf),
+    /// Nouveau projet : nom, dossier parent, modèle.
+    Create {
+        /// Nom affiché.
+        name: String,
+        /// Dossier qui contiendra le projet.
+        parent: PathBuf,
+        /// Identifiant du modèle.
+        template: String,
+    },
+    /// Copie d'un exemple : identifiant, dossier parent.
+    Example(String, PathBuf),
+}
+
+impl DiscardAction {
+    /// Le script ouvert dans le panneau Code serait perdu aussi.
+    fn closes_code(&self) -> bool {
+        matches!(self, Self::Quit | Self::Project(_))
+    }
 }
 
 impl EditorUi {
     /// Demande `action` : exécutée tout de suite s'il n'y a rien à perdre, sinon une fenêtre
     /// propose d'enregistrer d'abord.
     pub fn request_discard(&mut self, action: DiscardAction, state: &mut EditorState) {
-        let code_dirty = action == DiscardAction::Quit && self.code.is_dirty();
+        let code_dirty = action.closes_code() && self.code.is_dirty();
         if state.has_unsaved_changes() || code_dirty {
             self.confirm_discard = Some(action);
         } else {
@@ -43,7 +70,9 @@ impl EditorUi {
             DiscardAction::Open(path) => {
                 state.open_scene(&path);
                 self.want_frame_all = true;
+                self.want_scene_view = true;
             }
+            DiscardAction::Project(action) => self.change_project(action, state),
         }
     }
 
@@ -102,9 +131,10 @@ impl EditorUi {
             DiscardAction::Quit => "avant de quitter",
             DiscardAction::NewScene => "avant de créer une nouvelle scène",
             DiscardAction::Open(_) => "avant d'ouvrir une autre scène",
+            DiscardAction::Project(_) => "avant de changer de projet",
         };
         let scene_dirty = state.has_unsaved_changes();
-        let code_dirty = action == DiscardAction::Quit && self.code.is_dirty();
+        let code_dirty = action.closes_code() && self.code.is_dirty();
         let mut choice = None;
         egui::Window::new("Modifications non enregistrées")
             .collapsible(false)
@@ -155,7 +185,7 @@ impl EditorUi {
                     .code_save();
                 }
                 // Échec d'enregistrement (disque plein…) : la fenêtre reste, rien n'est perdu.
-                let code_left = action == DiscardAction::Quit && self.code.is_dirty();
+                let code_left = action.closes_code() && self.code.is_dirty();
                 if !state.has_unsaved_changes() && !code_left {
                     self.confirm_discard = None;
                     self.perform_discard(action, state);

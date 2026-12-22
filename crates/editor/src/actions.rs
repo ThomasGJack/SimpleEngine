@@ -38,6 +38,74 @@ const fn tools(names: &'static [&'static str]) -> Mcp {
 
 /// Toutes les actions de l'éditeur.
 pub const EDITOR_ACTIONS: &[EditorAction] = &[
+    // Écran d'accueil (phase 108)
+    EditorAction {
+        label: "Nouveau projet ou ouvrir…",
+        place: "Fichier",
+        mcp: tools(&["list_project_templates", "list_projects", "list_examples"]),
+    },
+    EditorAction {
+        label: "Créer le projet",
+        place: "Écran d'accueil",
+        mcp: tools(&["create_project"]),
+    },
+    EditorAction {
+        label: "Parcourir…",
+        place: "Écran d'accueil (dossier du nouveau projet)",
+        mcp: tools(&["create_project"]),
+    },
+    EditorAction {
+        label: "Ouvrir un projet…",
+        place: "Écran d'accueil",
+        mcp: tools(&["open_project"]),
+    },
+    EditorAction {
+        label: "(clic) ouvrir un projet récent",
+        place: "Écran d'accueil",
+        mcp: tools(&["list_projects", "open_project"]),
+    },
+    EditorAction {
+        label: "(clic) ouvrir un exemple",
+        place: "Écran d'accueil",
+        mcp: tools(&["list_examples", "open_example"]),
+    },
+    EditorAction {
+        label: "Revenir au projet",
+        place: "Écran d'accueil",
+        mcp: Mcp::UiOnly("disposition : ferme l'écran d'accueil, le projet ouvert ne change pas"),
+    },
+    // Partie à plusieurs (phase 108)
+    EditorAction {
+        label: "Jouer à plusieurs",
+        place: "barre d'outils",
+        mcp: tools(&["play_multiplayer", "read_console"]),
+    },
+    EditorAction {
+        label: "Arrêter la partie",
+        place: "barre d'outils",
+        mcp: tools(&["stop_multiplayer"]),
+    },
+    // Hiérarchie > Autre (phase 108)
+    EditorAction {
+        label: "Carré 2D",
+        place: "Hiérarchie > Autre",
+        mcp: tools(&["create_entity"]),
+    },
+    EditorAction {
+        label: "Cube 3D",
+        place: "Hiérarchie > Autre",
+        mcp: tools(&["create_entity"]),
+    },
+    EditorAction {
+        label: "Texte à l'écran",
+        place: "Hiérarchie > Autre",
+        mcp: tools(&["create_entity"]),
+    },
+    EditorAction {
+        label: "Lumière",
+        place: "Hiérarchie > Autre",
+        mcp: tools(&["create_entity"]),
+    },
     // Menu Fichier
     EditorAction {
         label: "Nouvelle scène",
@@ -296,7 +364,7 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
     EditorAction {
         label: "(lecture) console et journal IA",
         place: "Console, Journal IA",
-        mcp: tools(&["get_logs"]),
+        mcp: tools(&["get_logs", "read_console"]),
     },
     // Assets
     EditorAction {

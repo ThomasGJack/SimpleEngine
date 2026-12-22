@@ -55,6 +55,10 @@ impl GizmoTool {
 /// Ce que fait une entrée de la palette.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PaletteAction {
+    /// Écran d'accueil : nouveau projet, projets récents, exemples.
+    Welcome,
+    /// Serveur local et fenêtres de jeu.
+    PlayMultiplayer,
     /// Nouvelle scène vide.
     NewScene,
     /// Enregistrer la scène.
@@ -213,6 +217,8 @@ fn entry(label: &str, group: &'static str, action: PaletteAction) -> PaletteEntr
 pub fn base_entries() -> Vec<PaletteEntry> {
     use PaletteAction as A;
     let mut v = vec![
+        entry("Nouveau projet ou ouvrir…", "Fichier", A::Welcome),
+        entry("Jouer à plusieurs", "Lecture", A::PlayMultiplayer),
         entry("Nouvelle scène", "Fichier", A::NewScene),
         entry("Enregistrer", "Fichier", A::Save),
         entry("Build", "Fichier", A::Build),
