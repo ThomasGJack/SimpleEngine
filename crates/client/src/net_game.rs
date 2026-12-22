@@ -85,6 +85,7 @@ use crate::capture::Capturer;
 use crate::chat_overlay::ChatOverlay;
 use crate::city_view::CityView;
 use crate::frame_blend::{Picture, Shown, View2dState};
+use crate::frame_gap::FrameGap;
 use crate::game_io::{GameIo, USER_TOUCH_FILE};
 use crate::game_ui::GameUi;
 use crate::gpu_recovery::{GpuRecovery, GpuState};
@@ -1408,6 +1409,7 @@ struct NetApp {
     /// application, et application détruite par le système.
     warmup: Option<Warmup>,
     background: bool,
+    frame_gap: FrameGap,
     closed: Option<Rc<dyn Fn() -> bool>>,
     /// Images montrées depuis le dernier relevé de la console.
     fps: (Instant, u32),
@@ -2412,6 +2414,7 @@ impl ApplicationHandler for NetApp {
                     self.error = Some(err);
                     event_loop.exit();
                 }
+                self.frame_gap.frame_done(Instant::now());
             }
             _ => {}
         }
@@ -2421,12 +2424,17 @@ impl ApplicationHandler for NetApp {
         if self.background && self.closed.as_ref().is_some_and(|closed| closed()) {
             event_loop.exit();
         }
+        let pause = self.frame_gap.wait_until(Instant::now());
         event_loop.set_control_flow(if self.background {
             ControlFlow::WaitUntil(Instant::now() + BACKGROUND_NAP)
         } else {
-            ControlFlow::Poll
+            pause.map_or(ControlFlow::Poll, ControlFlow::WaitUntil)
         });
-        if let Some(window) = self.window.as_ref().filter(|_| !self.background) {
+        if let Some(window) = self
+            .window
+            .as_ref()
+            .filter(|_| !self.background && pause.is_none())
+        {
             let session = &self.session;
             let caret = session
                 .chat
@@ -2525,6 +2533,7 @@ pub fn run_session(
         error: None,
         warmup: crate::warmup::like_a_phone().then(Warmup::default),
         background: false,
+        frame_gap: FrameGap::new(),
         closed,
         fps: (Instant::now(), 0),
         follows_solo,
