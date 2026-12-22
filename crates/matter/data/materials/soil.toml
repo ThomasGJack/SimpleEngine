@@ -1,0 +1,82 @@
+# Fichier produit par tools/materials/import_sources.py : ne pas l'éditer à la main.
+version = 1
+family = "soil"
+temperature = 293.15
+
+[[material]]
+id = "sand"
+name_fr = "Sable sec"
+name_en = "Dry sand"
+aliases = ["sable"]
+tags = ["soil"]
+finish = "raw"
+color = { value = [0.44, 0.386, 0.231], unit = "sRGB linear", source = "physicallybased" }
+density = { value = 1700.0, unit = "kg/m3", source = "pnnl-15870", range = [1700.0, 1800.0], check = { value = 1800.0, source = "psu-geol615" } }
+young_modulus = { value = 0.03, unit = "GPa", source = "psu-geol615", range = [0.01, 0.05] }
+poisson_ratio = { value = 0.325, unit = "1", source = "psu-geol615", range = [0.25, 0.4], check = { value = 0.3275, source = "wikipedia-poisson" } }
+specific_heat = { value = 835.0, unit = "J/(kg.K)", source = "wikipedia-heat" }
+ior = { value = 1.5, unit = "1", source = "physicallybased" }
+
+[[material]]
+id = "gravel"
+name_fr = "Gravier"
+name_en = "Gravel"
+tags = ["soil"]
+finish = "raw"
+color = { value = [0.266, 0.246, 0.216], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1950.0, unit = "kg/m3", source = "en-12524", range = [1950.0, 2000.0], check = { value = 2000.0, source = "psu-geol615" } }
+young_modulus = { value = 0.12, unit = "GPa", source = "psu-geol615", range = [0.07, 0.17] }
+poisson_ratio = { value = 0.25, unit = "1", source = "psu-geol615", range = [0.15, 0.35] }
+specific_heat = { value = 1045.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 2.0, unit = "W/(m.K)", source = "en-12524" }
+
+[[material]]
+id = "silt"
+name_fr = "Limon"
+name_en = "Silt"
+tags = ["soil"]
+finish = "raw"
+color = { value = [0.275, 0.198, 0.112], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 2100.0, unit = "kg/m3", source = "psu-geol615" }
+
+[[material]]
+id = "clay"
+name_fr = "Argile"
+name_en = "Clay"
+tags = ["soil"]
+finish = "raw"
+color = { value = [0.323, 0.144, 0.0685], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 2200.0, unit = "kg/m3", source = "pnnl-15870", range = [1900.0, 2200.0], note = "sources en désaccord, marge élargie (psu-geol615)" }
+young_modulus = { value = 0.105, unit = "GPa", source = "psu-geol615", range = [0.01, 0.2] }
+poisson_ratio = { value = 0.375, unit = "1", source = "wikipedia-poisson", range = [0.3, 0.45] }
+
+[[material]]
+id = "earth"
+name_fr = "Terre"
+name_en = "Soil"
+aliases = ["terre végétale", "soil", "dirt"]
+tags = ["soil"]
+finish = "raw"
+color = { value = [0.107, 0.0578, 0.0307], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1520.0, unit = "kg/m3", source = "pnnl-15870" }
+specific_heat = { value = 800.0, unit = "J/(kg.K)", source = "wikipedia-heat" }
+
+[[material]]
+id = "vermiculite"
+name_fr = "Vermiculite expansée"
+name_en = "Exfoliated vermiculite"
+tags = ["soil"]
+finish = "raw"
+color = { value = [0.474, 0.328, 0.125], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 85.0, unit = "kg/m3", source = "pnnl-15870", range = [80.0, 85.0], check = { value = 80.0, source = "ashrae" } }
+thermal_conductivity = { value = 0.063, unit = "W/(m.K)", source = "ashrae" }
+
+[[material]]
+id = "perlite"
+name_fr = "Perlite expansée"
+name_en = "Expanded perlite"
+tags = ["soil"]
+finish = "raw"
+color = { value = [0.855, 0.839, 0.791], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 100.0, unit = "kg/m3", source = "ashrae" }
+thermal_conductivity = { value = 0.0485, unit = "W/(m.K)", source = "ashrae" }

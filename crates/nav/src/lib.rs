@@ -7,25 +7,37 @@
 //! - [`FlowField`] / [`FlowCache`] : champs de directions partagés par destination (foules).
 //! - Composants [`NavAgent`], [`NavWander`], [`NavObstacle`] et systèmes à pas fixe
 //!   ([`install_nav`], [`build_nav_world`]) : 500 PNJ à 20 Hz, déterministe.
+//! - Phase 137 : étages lus dans les solides du décor ([`NavSolid`]), échelles et sauts
+//!   ([`NavLink`]), portes ([`NavDoor`]), ascenseurs ([`NavElevator`]), tailles d'agent
+//!   ([`AgentSize`]).
 
 mod agent;
 mod error;
 mod flow;
 mod ground;
 mod hier;
+mod levels;
+mod links;
 mod mesh;
 mod rng;
 mod shape;
 
 pub use agent::{
-    CrowdSettings, CrowdStats, EXTERNAL_OBSTACLE_BIT, NavAgent, NavGroundSource, NavMode,
-    NavObstacle, NavPath, NavState, NavWander, NavWorld, build_nav_world, collect_obstacles,
-    install_nav, nav_step_agents, nav_sync_obstacles, register_nav_components,
+    AgentSize, CrowdSettings, CrowdStats, EXTERNAL_OBSTACLE_BIT, NavAgent, NavGroundSource,
+    NavMode, NavObstacle, NavPath, NavState, NavWander, NavWorld, build_nav_world,
+    build_nav_world_sizes, collect_obstacles, install_nav, nav_step_agents, nav_sync_obstacles,
+    register_nav_components,
 };
 pub use error::NavError;
 pub use flow::{FlowCache, FlowField};
 pub use ground::{FlatGround, Ground, HeightGrid};
 pub use hier::{DEFAULT_CORRIDOR_CACHE, NavHierarchy, PathCacheStats};
-pub use mesh::{CellRect, NavConfig, NavMesh, NavRoute, NavStats, PolyId};
+pub use levels::{NavPoint, NavSolid};
+pub use links::{
+    CrossPhase, DoorMotion, ElevatorPhase, LinkMask, MAX_CABIN, NavAbilities, NavCrossing, NavDoor,
+    NavElevator, NavLink, NavLinkDef, NavLinkKind, NavSurface, collect_links, collect_solids,
+    jump_flight, jump_position, ladder_position,
+};
+pub use mesh::{CLIMB_COST, CellRect, NavConfig, NavMesh, NavRoute, NavStats, PolyId, RouteLink};
 pub use rng::Rng;
 pub use shape::{Footprint, ObstacleShape};

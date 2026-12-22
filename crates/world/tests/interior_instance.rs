@@ -23,6 +23,7 @@ fn scene(prefix: &str, n: usize, area: f32, origin: [f32; 2]) -> SceneFile {
         version: 1,
         entities: (0..n)
             .map(|i| SceneEntity {
+                id: None,
                 components: serde_json::from_value(json!({
                     "Name": format!("{prefix}_{i}"),
                     "Transform3d": { "translation": [

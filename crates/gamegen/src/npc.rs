@@ -104,6 +104,7 @@ impl Npc {
         };
         SceneEntity {
             components: map.into_iter().collect(),
+            ..SceneEntity::default()
         }
     }
 }

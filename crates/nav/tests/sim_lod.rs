@@ -38,6 +38,7 @@ fn run(mode: NavMode, lod: bool, ticks: usize) -> Run {
             Transform3d::from_xyz(c[0], 0.0, c[1]),
             NavObstacle {
                 shape: ObstacleShape::Box { half_extents: h },
+                height: 0.0,
             },
         ));
     }

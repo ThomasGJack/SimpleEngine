@@ -64,6 +64,19 @@ pub enum CoreError {
     #[error(transparent)]
     Ecs(#[from] se_ecs::EcsError),
 
+    /// Enregistrement ou relecture d'une partie (phase 111).
+    #[error("partie enregistrée : {0}")]
+    Session(String),
+
+    /// Système inconnu (phase 111).
+    #[error("système « {name} » inconnu ; systèmes de ce programme : {known}")]
+    UnknownSystem {
+        /// Nom demandé.
+        name: String,
+        /// Noms connus.
+        known: String,
+    },
+
     /// Fréquence de tick hors limites.
     #[error("fréquence de tick {0} Hz invalide : attendu un nombre entre 1 et 1000")]
     InvalidTickRate(f64),
