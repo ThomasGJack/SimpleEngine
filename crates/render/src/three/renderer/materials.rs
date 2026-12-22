@@ -1,6 +1,7 @@
 //! Pipelines des matières : passe PBR, transparence, contours et shaders d'un jeu.
 
 use super::*;
+use crate::three::pipelines::both;
 
 /// Pipelines PBR d'un shader (celui du moteur ou un shader de matériau personnalisé).
 pub(super) struct PbrSet {
@@ -155,6 +156,7 @@ pub(crate) fn pbr_source(surface: Option<&str>, ray_traced: bool) -> String {
         &lueur::pbr_block(),
         1,
     );
+    let composed = composed.replacen("//#clouds", &data_source(0, CLOUD_BINDINGS), 1);
     if ray_traced {
         format!(
             "enable wgpu_ray_query;\n{}",
@@ -244,18 +246,44 @@ pub(super) fn pbr_set(
             )
         }
     };
+    let ((opaque, skinned), ((glass, glass_skinned), (morph, morph_skinned))) = both(
+        || {
+            both(
+                || make("se_render.pbr", "vs_main", false, false),
+                || make("se_render.pbr_skinned", "vs_skinned", true, false),
+            )
+        },
+        || {
+            both(
+                || {
+                    both(
+                        || make("se_render.pbr_glass", "vs_main", false, true),
+                        || make("se_render.pbr_glass_skinned", "vs_skinned", true, true),
+                    )
+                },
+                || {
+                    both(
+                        || make("se_render.pbr_morph", "vs_morph", false, false),
+                        || {
+                            make(
+                                "se_render.pbr_morph_skinned",
+                                "vs_morph_skinned",
+                                true,
+                                false,
+                            )
+                        },
+                    )
+                },
+            )
+        },
+    );
     PbrSet {
-        opaque: make("se_render.pbr", "vs_main", false, false),
-        skinned: make("se_render.pbr_skinned", "vs_skinned", true, false),
-        glass: make("se_render.pbr_glass", "vs_main", false, true),
-        glass_skinned: make("se_render.pbr_glass_skinned", "vs_skinned", true, true),
-        morph: make("se_render.pbr_morph", "vs_morph", false, false),
-        morph_skinned: make(
-            "se_render.pbr_morph_skinned",
-            "vs_morph_skinned",
-            true,
-            false,
-        ),
+        opaque,
+        skinned,
+        glass,
+        glass_skinned,
+        morph,
+        morph_skinned,
     }
 }
 

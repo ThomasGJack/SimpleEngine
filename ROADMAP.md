@@ -183,27 +183,32 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Validé si :** le reflet de l'eau suit Fresnel à 1 % près à tous les angles ; la glace flotte avec environ 90 % de son volume sous l'eau et l'acier coule, sans réglage à la main ; l'huile reste au-dessus de l'eau ; le miel coule nettement moins vite que l'eau, dans le rapport de leurs viscosités ; l'eau profonde est bleutée et un verre d'eau reste clair avec les mêmes valeurs.
 - **Reste pour d'autres phases :** destruction et corps mous dans l'eau (119), ombres et caustiques dans le liquide (121), lave incandescente (154), poussée et pression des gaz (156), vagues qui portent, mélange et éclaboussures (161).
 
-### [ ] Phase 154 — Chaleur et feu
+### [x] Phase 154 — Chaleur et feu
 - **Vague :** 3 (après les phases 119 et 152)
 - **Livrables :** température par objet et par zone ; échanges par conduction, convection et rayonnement, tirés des valeurs réelles des matériaux (chaleur massique, conductivité, points de fusion et d'ébullition, température d'inflammation, pouvoir calorifique, ajoutés à la bibliothèque de la phase 152) ; fusion, ébullition, gel ; feu qui se propage selon la matière, l'humidité, le vent et l'oxygène disponible, consomme son combustible, affaiblit les structures et s'éteint (eau, mousse, manque d'air) ; métal chauffé qui rougit selon sa température (corps noir) ; décidé au serveur, calculé seulement là où la température change ; fumée et flammes affichées par la phase 123.
 - **Validé si :** une barre d'acier chauffée à un bout suit la solution connue de l'équation de la chaleur à 5 % près ; un litre d'eau chauffé à 1 kW passe de 20 à 100 °C dans le temps calculé, à 5 % près ; un feu passe d'une table en bois à un rideau, pas à un mur en béton, et l'eau l'éteint ; 10 clients voient le même incendie, sous 20 Ko/s par joueur.
+- **Reste pour d'autres phases :** lumière du métal chaud sur les objets voisins (121) ; poussée des gaz chauds et explosion d'une cuve fermée (156) ; métal fondu qui s'étale (161).
 
-### [ ] Phase 155 — Électricité
+### [x] Phase 155 — Électricité
 - **Vague :** 3 (après les phases 152 et 154)
 - **Livrables :** circuits en jeu (piles, générateurs, câbles, interrupteurs, lampes, moteurs, batteries, fusibles) calculés par les lois d'Ohm et de Kirchhoff ; résistance réelle des matériaux ; échauffement des câbles, court-circuit et départ de feu (phase 154) ; courant dans l'eau et dans les objets conducteurs, électrocution, foudre, aimants et électroaimants ; pose des câbles dans l'éditeur, en jeu, par Luau et par MCP.
 - **Validé si :** tensions et courants de 10 circuits de référence justes à 1 % près ; un câble trop fin chauffe puis fait sauter le fusible ; une ville de 10 000 appareils se met à jour en moins de 2 ms par tick sur le PC fixe ; une coupure éteint le quartier de la même façon chez tous les clients.
+- **État :** validé le 2026-12-22, par MCP compris (`crates/electric/tests/criterion.rs`, `crates/client/tests/electric155.rs`, `crates/server/tests/electric_net.rs`). Sur le PC fixe, 10 000 appareils : 0,09 ms par tick en régime établi, 0,79 ms avec un quartier coupé ou rallumé toutes les 0,5 s.
+- **Reste pour d'autres phases :** les orages de la phase 159 ne déclenchent pas encore la vraie foudre (`se_electric::strike_command`) ; le tout premier tick d'une ville de 10 000 appareils prend 65 ms, le temps de monter le réseau.
 
-### [ ] Phase 156 — Gaz, pression et pneumatique
+### [x] Phase 156 — Gaz, pression et pneumatique
 - **Vague :** 3 (après les phases 153 et 154)
 - **Livrables :** pression, température et composition du gaz par volume fermé (pièce, réservoir, pneu, cabine), par la loi des gaz parfaits, corrigée aux fortes pressions ; écoulement par les ouvertures, tuyaux, vannes et pompes ; vérins pneumatiques et hydrauliques, compresseurs, pneus qui se gonflent et crèvent (utilisés par la phase 118) ; fuite de gaz, explosion et onde de choc ; réservoir qui éclate selon la résistance de sa matière ; pression de l'eau avec la profondeur, pression de l'air avec l'altitude, décompression ; portance des ballons.
 - **Validé si :** un réservoir chauffé voit sa pression monter comme prévu par la formule, à 2 % près ; un vérin de 5 cm de diamètre à 6 bars pousse avec environ 1 180 N ; deux pièces reliées s'équilibrent sans perte de gaz (moins de 0,1 %) ; un ballon d'hélium monte, le même rempli d'air ne monte pas ; un pneu crevé change la tenue de route.
+- **État :** validé le 2026-12-22 par MCP seul (`crates/client/tests/gaz156.rs`, `voitures_realistes_mcp.rs`).
+- **Reste pour d'autres phases :** eau qui entre par les trous (161).
 
-### [ ] Phase 158 — Vent réel
+### [x] Phase 158 — Vent réel
 - **Vague :** 3 (après les phases 114 et 152)
 - **Livrables :** aujourd'hui, le vent est une seule valeur pour toute la carte et ne change que l'image (herbe, arbres, eau, nuages, pluie) ; il devient un champ calculé au serveur, identique pour tous : force et direction selon le lieu et l'altitude, rafales, turbulence, abri derrière un mur ou une colline, accélération entre les immeubles, courants d'air par les ouvertures ; il pousse les objets, véhicules, projectiles, voiles, drapeaux, vêtements, cheveux, fumée et particules par la loi de la traînée ; il attise et oriente le feu (phase 154) ; il s'entend (sifflement, feuillage) ; ventilateurs, souffle d'hélicoptère et tornades posés comme sources locales ; lisible et réglable dans l'éditeur, par Luau et par MCP (`set_wind` étendu).
 - **Validé si :** un panneau de 1 m² face à un vent de 20 m/s reçoit environ 290 N, à 5 % près ; une caisse légère s'envole en tempête et une caisse lourde ne bouge pas, sans réglage à la main ; derrière un mur, le vent mesuré baisse d'au moins moitié ; herbe, drapeau, fumée et particules penchent du même côté au même moment ; deux clients voient la même rafale ; moins de 0,5 ms par tick pour une ville de 1 km sur le PC fixe.
-- **État :** tout est fait et vérifié par MCP, cheveux, vêtements et personnages compris, sauf la mesure sur le PC fixe (0,30 ms par tick dans un conteneur de 4 cœurs).
-- **Reste pour d'autres phases :** feu attisé et orienté (154), vagues levées par le vent (161).
+- **État :** validé le 2026-12-22 par MCP, cheveux, vêtements et personnages compris ; sur le PC fixe, 0,09 ms par tick pour une ville de 1 km (pire tick 0,30 ms).
+- **Reste pour d'autres phases :** vagues levées par le vent (161).
 
 ### [ ] Phase 160 — Effondrement et fracture réels
 - **Vague :** 3 (après les phases 119 et 152)
@@ -251,11 +256,14 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 3 (après les phases 121 et 158)
 - **Livrables :** plusieurs types de nuages (cumulus, stratus, cirrus, cumulonimbus) à leur altitude réelle, qui naissent, grossissent, se déforment et se dissipent, poussés par le vent de leur altitude (phase 158) ; météo locale qui se déplace sur la carte (averse visible au loin, front orageux) au lieu d'une météo unique partout ; ombres des nuages au sol, lumière diffusée dans le nuage, halo autour du soleil, arc-en-ciel ; éclairs qui illuminent le nuage et tonnerre retardé selon la distance ; pluie qui mouille les surfaces puis sèche ; état des nuages décidé au serveur ; coût du ciel traité par la phase 106 si le mainteneur la lance.
 - **Validé si :** un cumulus se forme et se dissipe en accéléré sans saut visible ; un orage traverse la carte et arrose une ville avant l'autre, au même moment pour tous les clients ; le tonnerre arrive 3 s après un éclair situé à 1 km, à 0,2 s près ; l'éclairage d'un nuage reste sous 10 % d'écart avec l'image de référence (phase 149, étendue aux volumes) ; 60 FPS en « moyen » sur le PC fixe.
+- **État :** livrée pour le lot 7, pas encore validée en entier. Rejoué par MCP seul (`crates/client/tests/ciel_mcp.rs`) : cumulus sans saut, orage qui arrose une ville puis l'autre, sol mouillé puis sec ; même ciel pour un joueur arrivé en retard (`crates/server/tests/environment.rs`) ; tonnerre à 1 km (`crates/audio/tests/thunder.rs`).
+- **Reste :** l'éclairage des nuages est à 10,8 % d'écart en moyenne, 13,4 % au pire, pour un but de 10 % (`docs/lumiere.md`, « Nuages ») ; mesure des 60 FPS sur le PC fixe ; ombre des nuages dans les rayons et Lueur (phase 121).
 
-### [ ] Phase 162 — Saisons et cycle de vie
+### [x] Phase 162 — Saisons et cycle de vie
 - **Vague :** 3 (après les phases 73 et 159)
 - **Livrables :** la phase 22 ne fait que teinter la végétation et accumuler la neige ; ici, les plantes germent, poussent, fleurissent, donnent des fruits, vieillissent et meurent selon l'eau, la lumière, la température et le sol ; feuilles qui changent de couleur, tombent et s'accumulent ; neige qui se tasse, fond et gonfle les rivières (phase 161) ; gel des lacs ; cultures et forêts qui repoussent après une coupe ou un incendie ; animaux qui naissent, migrent et meurent ; vitesse du temps réglable ; calcul par zones, rattrapé d'un coup quand un joueur revient.
 - **Validé si :** en une année accélérée, une même forêt passe par les quatre saisons sans saut visible ; un champ sans eau meurt, le même arrosé donne une récolte ; une zone quittée puis retrouvée après 30 jours est dans le même état que si elle avait été calculée en continu, à 5 % près ; 1 million de plantes sous 1 ms par tick en moyenne.
+- **Reste :** la fonte de la neige gonflera les rivières avec la phase 161 (l'eau rendue chaque jour est déjà calculée, `Climate.runoff`).
 
 ### [ ] Phase 124 — Image finale
 - **Vague :** 3
@@ -438,6 +446,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 2
 - **Livrables :** parcours complets rejoués automatiquement, grands projets fluides.
 - **Validé si :** 20 parcours (créer, annuler, jouer, sauver, builder) passent en CI ; 100 000 objets à 60 FPS sur le PC fixe.
+- **État (2026-12-22) :** mesuré sur le PC fixe, en déplaçant un objet dans une scène 3D de 100 000 objets : 3,9 ms par image (médiane), 5,0 ms au 99e centile au plus sur trois essais, pour 16,6 ms permises.
 
 ### [x] Phase 164 — Outils pour les créateurs
 - **Vague :** 4
@@ -478,10 +487,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** flottaison calculée sur la vraie forme de la coque, stabilité, roulis et chavirement ; résistance de l'eau, hélice, gouvernail, voile poussée par le vent (phase 158) ; voie d'eau et compartiments qui se remplissent jusqu'au naufrage ; sous-marins : ballasts, barres de plongée, pression selon la profondeur et rupture de la coque (phase 156), sonar.
 - **Validé si :** le tirant d'eau d'une coque simple suit Archimède à 2 % près ; un bateau trop chargé en hauteur chavire ; en eau profonde, le sillage s'ouvre d'environ 19,5° de chaque côté ; un sous-marin équilibré garde sa profondeur, puis sa coque cède sous la limite calculée.
 
-### [ ] Phase 169 — Avions et hélicoptères
+### [x] Phase 169 — Avions et hélicoptères
 - **Vague :** 3 (après les phases 158 et 166)
 - **Livrables :** forces calculées aile par aile selon l'angle, la vitesse et la densité de l'air ; décrochage, vrille, volets, train d'atterrissage, hélices et réacteurs, effet de sol, givre ; hélicoptères et drones : rotor principal et de queue, vol stationnaire, souffle au sol, autorotation ; planeurs, parachutes, montgolfières ; pilotage assisté ou réaliste, instruments de bord.
 - **Validé si :** un avion décroche à la vitesse prévue par la formule, à 5 % près ; moteur coupé, il plane selon sa finesse ; un hélicoptère en panne se pose en autorotation ; un vent de travers le fait dériver, comme calculé ; 100 aéronefs en réseau restent fluides à 150 ms de latence.
+- **État (2026-12-22) :** fait. Au banc, avion léger, planeur et avion de ligne décrochent à moins de 5 % de la formule et planent à moins de 15 % de leur finesse calculée. Moteur en panne, des hélicoptères de 0,8 à 6 tonnes touchent le sol sous 3 m/s. Vent de travers de 10 m/s : la dérive suit le calcul à 5 % près. En réseau, 100 aéronefs simulés pièce par pièce à 150 ms de latence : aucune image figée, aucun saut. Six aéronefs créés, pilotés et mesurés par MCP. Suite : essai avec un casque VR et une manette.
 
 ### [ ] Phase 170 — Vaisseaux spatiaux
 - **Vague :** 4 (après les phases 113 et 169)

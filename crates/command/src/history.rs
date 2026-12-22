@@ -1,11 +1,13 @@
 //! Exécution des commandes avec historique undo/redo.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 
 use bevy_ecs::world::World;
 use se_ecs::ComponentRegistry;
 
-use crate::{Command, CommandError, CommandOutput, CommandSource, Journal, JournalAction};
+use crate::{
+    Command, CommandError, CommandOutput, CommandSource, EntityId, Journal, JournalAction,
+};
 
 /// Nombre de pas d'annulation gardés par défaut.
 pub const DEFAULT_HISTORY_LIMIT: usize = 1_000;
@@ -62,6 +64,50 @@ pub struct CommandHistory {
     /// Numéro de l'état du monde : une annulation revient au numéro d'avant la commande.
     state: u64,
     next_serial: u64,
+}
+
+/// Retire d'une annulation ce que la simulation a déjà fait elle-même : un composant à enlever
+/// qui n'est plus là (source de chaleur épuisée), une entité à supprimer qui a disparu (jet
+/// d'eau vide). Le reste de l'annulation s'applique normalement.
+fn without_done(command: Command, world: &mut World, registry: &ComponentRegistry) -> Command {
+    // Entités que le lot aura lui-même créées ou modifiées avant d'en arriver à la commande.
+    fn touched(command: &Command, ids: &mut HashSet<EntityId>) {
+        match command {
+            Command::CreateEntity { id, .. } => ids.extend(*id),
+            Command::SetComponent { id, .. } => {
+                ids.insert(*id);
+            }
+            Command::Batch { commands, .. } => commands.iter().for_each(|c| touched(c, ids)),
+            _ => {}
+        }
+    }
+    let mut ids = HashSet::new();
+    let mut keep = |command: &Command| {
+        let keep = match command {
+            Command::RemoveComponent { id, name } => {
+                ids.contains(id)
+                    || crate::entity_by_id(world, *id)
+                        .map_or(true, |e| !matches!(registry.get(world, e, name), Ok(None)))
+            }
+            Command::DeleteEntity { id } => {
+                ids.contains(id) || crate::entity_by_id(world, *id).is_ok()
+            }
+            _ => true,
+        };
+        touched(command, &mut ids);
+        keep
+    };
+    match command {
+        Command::Batch { label, commands } => Command::Batch {
+            label,
+            commands: commands.into_iter().filter(|c| keep(c)).collect(),
+        },
+        single if !keep(&single) => Command::Batch {
+            label: "déjà fait".to_owned(),
+            commands: Vec::new(),
+        },
+        single => single,
+    }
 }
 
 impl Default for CommandHistory {
@@ -162,7 +208,7 @@ impl CommandHistory {
             .undo
             .pop_back()
             .ok_or(CommandError::NothingTo("rien à annuler"))?;
-        match done.inverse.clone().apply(world, registry) {
+        match without_done(done.inverse.clone(), world, registry).apply(world, registry) {
             Ok((output, inverse)) => {
                 if self.record_applied {
                     self.applied.push(AppliedCommand {
@@ -218,7 +264,7 @@ impl CommandHistory {
             .pop()
             .ok_or(CommandError::NothingTo("rien à rétablir"))?;
         // `done.inverse` est ici la commande d'origine, avec les IDs déjà attribués.
-        match done.inverse.clone().apply(world, registry) {
+        match without_done(done.inverse.clone(), world, registry).apply(world, registry) {
             Ok((output, inverse)) => {
                 if self.record_applied {
                     self.applied.push(AppliedCommand {

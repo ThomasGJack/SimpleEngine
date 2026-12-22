@@ -18,7 +18,10 @@ se_net = { workspace = true, features = ["web"] }
 se_action.workspace = true
 se_combat.workspace = true
 se_lobby.workspace = true
+se_heat.workspace = true
+se_electric.workspace = true
 se_liquid.workspace = true
+se_gas.workspace = true
 se_wind.workspace = true
 se_physics.workspace = true
 se_terrain.workspace = true
@@ -58,6 +61,7 @@ se_assets.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+se_sky.workspace = true
 # Phase 144 : minimap de la ville vue par un client.
 se_ui.workspace = true
 se_input.workspace = true

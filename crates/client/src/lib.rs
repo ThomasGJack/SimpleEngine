@@ -14,6 +14,8 @@
 //! Phase 84 : jeu dans un casque VR ([`vr`] : OpenXR, casque simulé).
 //! Phase 16 : jeu distribué (`data.sepak` à côté de l'exécutable), services Steam.
 
+pub use winit;
+
 pub mod accessibility;
 pub mod admin_panel;
 pub mod app;
@@ -27,6 +29,7 @@ pub mod creator;
 pub mod crowd_view;
 pub mod demo;
 pub mod effects3d;
+mod electric_view;
 pub mod flag_view;
 pub mod frame_blend;
 pub mod game;
@@ -37,8 +40,10 @@ pub mod hud;
 pub mod keys;
 pub mod lamp_view;
 mod liquid_view;
+pub mod living_view;
 #[cfg(feature = "mcp")]
 pub mod mcp_runtime;
+pub mod plants_view;
 pub mod rubble_view;
 // Build de distribution (sans MCP) : même interface, mais le type ne peut pas être construit.
 #[cfg(not(feature = "mcp"))]
@@ -48,6 +53,8 @@ pub mod mod_browser;
 mod model_cache;
 pub mod net_game;
 pub mod net_graph;
+pub mod net_input;
+pub mod net_pad;
 pub mod pacing;
 pub mod pick;
 pub mod player_data;

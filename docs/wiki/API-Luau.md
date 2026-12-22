@@ -14,10 +14,14 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [physics](#physics) : Rayons, vitesses, poussées, articulations (13)
 - [material](#material) : Matériaux réels : poids, frottement, son, aspect (5)
 - [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (4)
-- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (6)
+- [gas](#gas) : Gaz réels : pression, fuites, vérins, explosions (7)
+- [heat](#heat) : Chaleur et feu : allumer, éteindre, mesurer (6)
+- [electric](#electric) : Électricité : brancher, couper, réparer, mesurer (5)
+- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (8)
 - [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (5)
 - [wind](#wind) : Vent réel : force, abris, ventilateurs, drapeaux (5)
 - [camera](#camera) : Caméra du jeu (5)
+- [scene](#scene) : Niveau suivant, recommencer, retour au menu (4)
 - [ui](#ui) : Écrans et menus du jeu (8)
 - [nav](#nav) : Déplacement des personnages (7)
 - [senses](#senses) : Vue, ouïe et mémoire des PNJ (8)
@@ -50,6 +54,9 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [life](#life) : Simulation de vie (10)
 - [crowd](#crowd) : Foules : files d'attente, groupes, abris au combat, évitement (9)
 - [lives](#lives) : Vies des habitants : logement, travail, souvenirs, rumeurs, alertes (15)
+- [season](#season) : Saisons : date, climat, prévisions, neige et glace (5)
+- [plants](#plants) : Plantes vivantes : forêts, champs, arrosage, récolte, coupe (9)
+- [animals](#animals) : Troupeaux et animaux sauvages (4)
 - [mmo](#mmo) : Classes et combat de groupe (4)
 - [party](#party) : Groupes (4)
 - [dungeon](#dungeon) : Donjons (3)
@@ -174,6 +181,30 @@ function on_arrive(self: EntityId, reached: boolean)
 end
 ```
 
+### on_fire
+
+L'objet prend feu (true) ou s'éteint (false) ; position : centre des flammes. Un objet entièrement brûlé a déjà disparu : seuls les scripts globaux reçoivent alors l'extinction.
+
+```lua
+function on_fire(self: EntityId, burning: boolean, position: Vec3)
+    if burning then
+        log.warn("au feu !", position)
+    end
+end
+```
+
+### on_power
+
+Un appareil électrique se met en marche (true) ou s'arrête (false) ; fault : la panne en clair (fusible fondu, court-circuit, grillé…), sinon nil.
+
+```lua
+function on_power(self: EntityId, on: boolean, fault: string?)
+    if fault then
+        log.warn("panne :", fault)
+    end
+end
+```
+
 ### on_served
 
 Quelqu'un en tête de la file d'attente de l'entité (crowd.queue) vient d'être servi.
@@ -181,6 +212,16 @@ Quelqu'un en tête de la file d'attente de l'entité (crowd.queue) vient d'être
 ```lua
 function on_served(self: EntityId, other: EntityId)
     log.info("au suivant !", other)
+end
+```
+
+### on_burst
+
+Le volume de gaz ou la charge de l'entité vient d'exploser ; kind : explosion, burst (la paroi cède) ou implosion ; energy en joules.
+
+```lua
+function on_burst(self: EntityId, kind: string, position: Vec3, energy: number)
+    log.info(kind, energy)
 end
 ```
 
@@ -859,13 +900,232 @@ local eau = liquid.optics({ liquid = "eau", angles = { 0, 80 } })
 log.info("reflet de face", eau.reflectance_by_angle["0"])
 ```
 
+## gas
+
+Gaz réels : pression, fuites, vérins, explosions.
+
+### gas.volume
+
+`gas.volume(args: {id: EntityId?, name: string?, kind: string?, position: {number}?, size: {number}?, shape: string?, gas: string?, mix: {{gas: string, share: number?, mass: number?}}?, add: {{gas: string, share: number?, mass: number?}}?, pressure: number?, mass: number?, temperature: number?, heating: number?, insulated: boolean?, shell: {material: string?, thickness_mm: number?}?, breakable: boolean?, movable: boolean?}): EntityId`
+
+Crée ou règle un volume de gaz réel : kind = "room", "tank", "balloon" ou "cabin" ; pression en bars au-dessus de l'air, température en °C.
+
+```lua
+local ballon = gas.volume({ kind = "balloon", gas = "hélium", position = { 0, 2, 0 } })
+log.info("il s'envole", ballon)
+```
+
+### gas.link
+
+`gas.link(args: {id: EntityId?, name: string?, from: EntityId?, to: EntityId?, position: {number}?, diameter: number?, length: number?, open: number?, one_way: boolean?, pump: {flow: number?, max_pressure: number?, on: boolean?}?}): EntityId`
+
+Relie deux volumes de gaz (trou, porte, tuyau, vanne, pompe) ; sans « to », le gaz fuit dans l'air autour.
+
+```lua
+local cuve = gas.volume({ kind = "tank" })
+local vanne = gas.link({ from = cuve, diameter = 0.01, open = 0 })
+gas.link({ id = vanne, open = 1 })
+```
+
+### gas.piston
+
+`gas.piston(args: {id: EntityId?, name: string?, position: {number}?, direction: {number}?, diameter: number?, rod: number?, stroke: number?, chamber: EntityId?, pressure: number?, flow: number?, drive: number?}): EntityId`
+
+Crée un vérin et renvoie sa tige, ou la commande : drive = 1 la sort, -1 la rentre, 0 l'arrête. « flow » (L/min) en fait un vérin hydraulique.
+
+```lua
+function on_start(self: EntityId)
+    local verin = gas.piston({ position = { 0, 0, 0 }, pressure = 6 })
+    timer.after(2, "rentrer", verin)
+end
+function rentrer(self: EntityId, verin: EntityId)
+    gas.piston({ id = verin, drive = -1 })
+end
+```
+
+### gas.ignite
+
+`gas.ignite(args: {id: EntityId}): EntityId`
+
+Allume une étincelle dans un volume ; erreur si le mélange ne peut pas brûler.
+
+```lua
+local piece = gas.volume({ mix = { { gas = "air", share = 90 }, { gas = "méthane", share = 10 } } })
+gas.ignite({ id = piece })
+```
+
+### gas.blast
+
+`gas.blast(args: {name: string?, position: {number}?, tnt: number?}): EntityId`
+
+Fait exploser une charge (kg de TNT) : onde de choc, objets projetés, boule de feu.
+
+```lua
+gas.blast({ position = { 0, 1, 0 }, tnt = 0.5 })
+```
+
+### gas.state
+
+`gas.state(args: {id: EntityId?}): {volumes: {any}, openings: {any}, pistons: {any}, blasts: {any}, problems: {string}}`
+
+Pressions, températures, débits, forces et explosions du dernier tick.
+
+```lua
+for _, volume in gas.state({}).volumes do
+    log.info(volume.id, volume.pressure_bars)
+end
+```
+
+### gas.pressure
+
+`gas.pressure(args: {point: {number}}): {point: {number}, absolute_bars: number, temperature_celsius: number, density: number, depth: number, liquid: string?, inside: EntityId?}`
+
+Pression en un point : altitude, profondeur sous l'eau ou intérieur d'un volume.
+
+```lua
+local plongeur = gas.pressure({ point = { 0, -30, 0 } })
+log.info(plongeur.absolute_bars)
+```
+
+## heat
+
+Chaleur et feu : allumer, éteindre, mesurer.
+
+### heat.object
+
+`heat.object(args: {id: EntityId, ignite: boolean?, watts: number?, celsius: number?, face: string?, insulated: boolean?, seconds: number?, start_celsius: number?, stop: boolean?}): EntityId`
+
+Allume, chauffe ou refroidit un objet en vraie matière ou une cuve ; renvoie son identifiant.
+
+```lua
+local caisse = entity.create({ Transform3d = { translation = { 0, 1, 0 } } })
+material.apply({ entity = caisse, material = "pin" })
+heat.object({ id = caisse, ignite = true })
+```
+
+### heat.room
+
+`heat.room(args: {id: EntityId?, name: string?, position: {number}?, size: {number}?, opening: {number}?, open: boolean?}): EntityId`
+
+Crée ou modifie l'air d'une pièce fermée : chaleur, oxygène et fumée.
+
+```lua
+local piece = heat.room({ position = { 0, 0, 0 }, size = { 4, 2.5, 4 } })
+heat.room({ id = piece, open = false })
+```
+
+### heat.spray
+
+`heat.spray(args: {id: EntityId?, name: string?, target: EntityId?, position: {number}?, agent: string?, liters_per_minute: number?, radius: number?, liters: number?, on: boolean?}): EntityId`
+
+Verse de l'eau ("water") ou de la mousse ("foam") sur un objet ou un endroit.
+
+```lua
+heat.spray({ position = { 0, 1, 0 }, radius = 2, liters = 30, agent = "foam" })
+```
+
+### heat.state
+
+`heat.state(args: {id: EntityId?}): {objects: {any}, rooms: {any}, computed: number, problems: {string}}`
+
+Températures en °C, flammes, combustible et résistance restants de tout ce qui est chaud.
+
+```lua
+for _, objet in heat.state({}).objects do
+    log.info(objet.id, objet.celsius, objet.burning)
+end
+```
+
+### heat.at
+
+`heat.at(position: {number}): {air_celsius: number, oxygen_percent: number, smoke_g_per_m3: number, radiation_kw_per_m2: number, in_flames: boolean, danger: string}`
+
+Ce que subit quelqu'un à cet endroit ; danger : "aucun", "douloureux" ou "mortel".
+
+```lua
+local ici = heat.at({ 0, 1, 0 })
+if ici.danger ~= "aucun" then
+    log.warn("trop chaud", ici.radiation_kw_per_m2)
+end
+```
+
+### heat.glow
+
+`heat.glow(celsius: number): {celsius: number, color: {number}, luminance_cd_per_m2: number, visible: boolean}`
+
+Couleur d'un objet chauffé à cette température (loi de Planck).
+
+```lua
+local rouge = heat.glow(800).color
+log.info(rouge[1], rouge[2], rouge[3])
+```
+
+## electric
+
+Électricité : brancher, couper, réparer, mesurer.
+
+### electric.device
+
+`electric.device(args: {id: EntityId?, name: string?, position: {number}?, kind: string?, sealed: boolean?, repair: boolean?, volts: number?, watts: number?, watt_hours: number?, charge: number?, rechargeable: boolean?, ohms: number?, on: boolean?, earthed: boolean?, lamp: string?, rpm: number?, load: number?, blocked: boolean?, closed: boolean?, amps: number?, differential: number?, primary: number?, secondary: number?, turns: number?, pole: number?}): EntityId`
+
+Crée, règle ou répare un appareil : battery, generator, lamp, motor, heater, resistor, appliance, switch, fuse, breaker, transformer, electromagnet ou socket.
+
+```lua
+local bouton = electric.device({ kind = "switch", position = { 0, 1, 0 } })
+electric.device({ id = bouton, closed = true })
+```
+
+### electric.cable
+
+`electric.cable(args: {id: EntityId?, name: string?, from: EntityId?, to: EntityId?, from_pole: string?, to_pole: string?, material: string?, section: number?, wires: number?, length: number?, path: {{number}}?, insulated: boolean?, cut: boolean?}): EntityId`
+
+Relie deux appareils (deux fils : aller et retour) ou règle un câble ; section en mm².
+
+```lua
+local secteur = electric.device({ kind = "generator" })
+local lampe = electric.device({ kind = "lamp", position = { 3, 2, 0 } })
+electric.cable({ from = secteur, to = lampe, section = 1.5 })
+```
+
+### electric.magnet
+
+`electric.magnet(args: {id: EntityId?, name: string?, position: {number}?, tesla: number?, size: {number}?}): EntityId`
+
+Crée un aimant permanent ou aimante un objet : il tire le fer, l'acier et les autres aimants.
+
+```lua
+electric.magnet({ position = { 0, 2, 0 }, tesla = 1.3 })
+```
+
+### electric.strike
+
+`electric.strike(args: {position: {number}, kiloamps: number?}): EntityId`
+
+Fait tomber la foudre autour d'un point, sur ce qui dépasse le plus ; renvoie l'éclair.
+
+```lua
+electric.strike({ position = { 10, 0, 5 } })
+```
+
+### electric.state
+
+`electric.state(args: {id: EntityId?}): {devices: {any}, cables: {any}, faults: {any}, shocked: {any}, problems: {string}, total: any, listed: boolean, active_circuits: number, last_strike: any}`
+
+Tensions, courants, puissances, températures et pannes de tous les circuits, ou d'un seul appareil.
+
+```lua
+for _, panne in electric.state({}).faults do
+    log.warn(panne.id, panne.why)
+end
+```
+
 ## vehicle
 
 Atelier de véhicules : créer, régler, réparer pièce par pièce.
 
 ### vehicle.create
 
-`vehicle.create(args: {text: string?, example: string?, family: string?, parts: any?, assist: number?, wear: number?, position: {number}?, yaw: number?, name: string?}): EntityId`
+`vehicle.create(args: {text: string?, example: string?, family: string?, parts: any?, assist: number?, wear: number?, instruments: boolean?, color: string?, position: {number}?, yaw: number?, name: string?}): EntityId`
 
 Crée un véhicule d'une phrase, d'un exemple ou de pièces, et le pose dans la scène.
 
@@ -908,6 +1168,29 @@ Règle une pièce pendant la partie, ou en ajoute une (kind, size), et renvoie l
 local auto = vehicle.create({ example = "sportive", position = { 20, 0, 0 } })
 vehicle.set_part(auto, "moteur", { power_kw = 300 })
 vehicle.set_part(auto, "coffre", { kind = "load", position = { 0, 0.2, 1.4 }, size = { 1, 0.4, 0.6 }, mass = 60 })
+```
+
+### vehicle.instruments
+
+`vehicle.instruments(vehicle: EntityId): {airspeed_kmh: number, ground_speed_kmh: number, altitude_m: number, height_m: number, climb_ms: number, heading_deg: number, pitch_deg: number, bank_deg: number, throttle_percent: number, engine_on: boolean?, rotor_percent: number?, flaps_percent: number?, gear_percent: number?, canopy_percent: number?, stall_kmh: number?, ice_percent: number, energy_percent: number, alerts: {string}}`
+
+Instruments de bord d'un aéronef : vitesse dans l'air, hauteur, montée, assiette, volets, train, rotor et alertes.
+
+```lua
+local avion = vehicle.create({ example = "avion", position = { 0, 300, 0 } })
+local bord = vehicle.instruments(avion)
+log.info(bord.airspeed_kmh, bord.height_m, table.concat(bord.alerts, ", "))
+```
+
+### vehicle.drive
+
+`vehicle.drive(vehicle: EntityId, controls: {throttle: number?, steer: number?, buttons: {string}?})`
+
+Tient les commandes d'un véhicule sans joueur, jusqu'au prochain appel : throttle et steer valent -1, 0 ou 1 ; boutons d'un aéronef : throttle_up, throttle_down, yaw_left, yaw_right, config (volets, train, parachute), engine.
+
+```lua
+local helico = vehicle.create({ example = "helicoptere", position = { 0, 60, 0 } })
+vehicle.drive(helico, { throttle = 1, buttons = { "throttle_up" } })
 ```
 
 ### vehicle.remove_part
@@ -1033,7 +1316,7 @@ log.info("drapeau", drapeau)
 
 ### wind.at
 
-`wind.at(position: {number}): {speed: number, wind: {number}, mean_speed: number, mean_wind: {number}, beaufort: number, exposure: number, height: number, position: {number}, sound: {roar: number, whistle: number, whistle_hz: number, leaves: number}}`
+`wind.at(position: {number}): {speed: number, wind: {number}, mean_speed: number, mean_wind: {number}, beaufort: number, exposure: number, storm_outflow: number, height: number, position: {number}, sound: {roar: number, whistle: number, whistle_hz: number, leaves: number}}`
 
 Vent en un point (m/s) ; exposure vaut 1 à découvert et 0 à l'abri, sound donne la force du souffle, du sifflement et du feuillage (0 à 1).
 
@@ -1122,6 +1405,50 @@ Angle de vue en degrés (3D) ou hauteur visible en mètres (2D) : plus petit = p
 ```lua
 camera.place({ 0, 5, 10 }, { 0, 0, 0 })
 camera.zoom(35)
+```
+
+## scene
+
+Niveau suivant, recommencer, retour au menu.
+
+### scene.load
+
+`scene.load(path: string, keep: {EntityId}?)`
+
+Passe à une autre scène au tick suivant. keep = entités à emporter (le score, le héros…) ; les autres disparaissent.
+
+```lua
+if #scene.list() > 0 then scene.load(scene.list()[1], { self }) end
+```
+
+### scene.restart
+
+`scene.restart()`
+
+Recommence la scène en cours depuis le début, au tick suivant.
+
+```lua
+if scene.current() then scene.restart() end
+```
+
+### scene.current
+
+`scene.current(): string?`
+
+Scène en cours (« scenes/niveau1.sescene »), ou nil si elle n'est pas enregistrée.
+
+```lua
+log.info("scène", scene.current())
+```
+
+### scene.list
+
+`scene.list(): {string}`
+
+Scènes du jeu, triées par nom.
+
+```lua
+log.info(table.concat(scene.list(), ", "))
 ```
 
 ## ui
@@ -3714,6 +4041,226 @@ local ville = lives.town({ residents = 4, buildings = false })
 lives.report({ kind = "theft", victim = ville.first_resident, what = "un collier" })
 for _, souvenir in lives.recall({ entity = ville.first_resident }).memories do
     log.info(souvenir.sentence)
+end
+```
+
+## season
+
+Saisons : date, climat, prévisions, neige et glace.
+
+### season.set
+
+`season.set(args: {climate: string?, month: number?, day: number?, year_minutes: number?, latitude: number?, temperature: number?, rain: number?, weather: boolean?, active_radius: number?, seed: number?}?): {environment: EntityId, date: string, season: string, year_minutes: number, latitude: number, temperature: number, rain: number}`
+
+Fait vivre les saisons : date, climat, vitesse du temps. Au premier appel, crée tout avec des valeurs qui marchent (climat tempéré, 15 avril) ; ensuite, ne change que ce qui est donné. Soleil, neige, glace, plantes et animaux suivent la date. Arguments : climate = temperate, oceanic, continental, mediterranean, mountain, boreal ou tropical ; month = mois, de 1 à 12 ; day = jour du mois (défaut 1 si le mois est donné) ; year_minutes = minutes réelles pour une année entière (ex. 30) ; 0 : date figée ; défaut 8760, soit un jour en 24 minutes ; latitude = de -66 à 66 ; négative au sud ; temperature = moyenne de l'année (°C) ; rain = pluie d'une année (mm) ; weather = le climat choisit aussi la météo (défaut vrai) ; faux : seules les pluies de la scène arrosent ; active_radius = distance aux joueurs où les plantes vivent chaque jour (défaut 300 m) ; plus loin, elles rattrapent au retour ; seed = graine du temps qu'il fait.
+
+```lua
+-- Une année entière passe en deux heures de jeu.
+season.set({ climate = "temperate", month = 4, year_minutes = 120 })
+```
+
+### season.state
+
+`season.state(args: {[string]: any}?): {date: string, year: number, season: string, year_minutes: number, daylight_hours: number, temperature: {low: number, mean: number, high: number}, rain_mm: number, snow_cm: number, runoff_mm: number, ice: {{water: EntityId, thickness_cm: number, walkable: boolean}}, plants: number, zones: number, zones_waiting: number, animals: number}`
+
+Date, saison, temps du jour, neige au sol, glace des lacs, nombre de plantes et d'animaux.
+
+```lua
+season.set({ month = 1 })
+local jour = season.state()
+log.info(jour.date, jour.temperature.mean, "°C")
+```
+
+### season.skip
+
+`season.skip(args: {days: number}): {date: string, season: string}`
+
+Avance la date d'un coup : plantes, animaux, neige et glace rattrapent le temps passé, comme s'il s'était écoulé. Arguments : days = jours à passer (365 : un an ; 3650 au plus).
+
+```lua
+season.set({ month = 5 })
+log.info("trois mois plus tard :", season.skip({ days = 90 }).date)
+```
+
+### season.forecast
+
+`season.forecast(args: {days: number?}?): {days: {{date: string, low: number, high: number, rain_mm: number, snow: boolean}}}`
+
+Temps des prochains jours : températures, pluie ou neige. Arguments : days = nombre de jours (défaut 7, 60 au plus).
+
+```lua
+season.set({ month = 5 })
+for _, jour in season.forecast({ days = 3 }).days do
+    log.info(jour.date, jour.low, jour.high, jour.rain_mm)
+end
+```
+
+### season.stop
+
+`season.stop(args: {[string]: any}?): {season: string}`
+
+Arrête les saisons : la scène garde sa saison actuelle, figée.
+
+```lua
+season.set({ month = 5 })
+season.stop()
+```
+
+## plants
+
+Plantes vivantes : forêts, champs, arrosage, récolte, coupe.
+
+### plants.create
+
+`plants.create(args: {kind: string?, x: number?, y: number?, z: number?, width: number?, length: number?, species: {any}?, density: number?, soil: string?, irrigation: number?, maturity: number?, rows: number?, regrows: boolean?, seed: number?, name: string?}?): {entity: EntityId, plants: number, species: {string}, zones: number}`
+
+Crée une forêt, un champ, un verger, une prairie ou un potager vivants : une seule entité, jusqu'à des millions de plantes. Elles germent, poussent, fleurissent, donnent, jaunissent et meurent selon l'eau, la lumière, la température et le sol. Lancer les saisons avec season.set. Arguments : kind = forest (défaut), field, orchard, meadow, garden ; x = centre X ; y = hauteur (défaut : le sol) ; z = centre Z ; width = taille sur X (m) ; length = taille sur Z (m) ; species = espèces, ex. ["oak", "birch"] (défaut selon kind et climat ; liste : plants.species) ; density = multiplie la densité habituelle (défaut 1) ; soil = sand, loam (défaut), clay ou rocky ; irrigation = arrosage par jour (mm, défaut 0) ; maturity = âge au départ : 0 semis, 1 adulte (défaut selon kind) ; rows = écart entre les rangs (m) ; 0 : naturel ; regrows = repousse seule après une coupe ou un incendie (défaut : vrai, sauf champ et potager) ; seed = graine des emplacements ; name = nom de l'entité.
+
+```lua
+local foret = plants.create({ kind = "forest", width = 120 })
+log.info(foret.plants, "plantes")
+```
+
+### plants.set
+
+`plants.set(args: {entity: EntityId, irrigation: number?, soil: string?, regrows: boolean?, draw_distance: number?}): {irrigation: number, soil: string, regrows: boolean, draw_distance: number}`
+
+Change l'arrosage, le sol, la repousse ou la distance d'affichage d'une plantation. Arguments : entity = ID de la plantation ; irrigation = arrosage par jour (mm) ; soil = sand, loam, clay ou rocky ; regrows = repousse seule ; draw_distance = distance d'affichage (m).
+
+```lua
+local champ = plants.create({ kind = "field", species = { "corn" }, width = 40 })
+plants.set({ entity = champ.entity, irrigation = 5 })
+```
+
+### plants.state
+
+`plants.state(args: {entity: EntityId, x: number?, z: number?, radius: number?}): {entity: EntityId, species: {{species: string, label: string, plants: number, height_m: number, green: number, stage: string, product: string, harvest_kg: number}}, soil_water_percent: number, snow_cm: number, dead_leaves_g_m2: number, grass_g_m2: number, irrigation: number, zones: number}`
+
+Santé d'une plantation, à jour : par espèce, nombre, taille, étape (seed, growing, flowering, ripe, leafy, autumn, bare, dry), récolte possible ; eau du sol, neige, feuilles mortes. Arguments : entity = ID de la plantation ; x = limiter autour de ce point (X) ; z = limiter autour de ce point (Z) ; radius = rayon (m).
+
+```lua
+local champ = plants.create({ kind = "field", species = { "corn" }, width = 40 })
+for _, plante in plants.state({ entity = champ.entity }).species do
+    log.info(plante.label, plante.stage)
+end
+```
+
+### plants.water
+
+`plants.water(args: {entity: EntityId, mm: number?, x: number?, z: number?, radius: number?}): {litres: number, zones: number}`
+
+Arrose une plantation, en entier ou autour d'un point. Arguments : entity = ID de la plantation ; mm = eau versée (1 mm = 1 litre par m² ; défaut 20) ; x = centre X ; z = centre Z ; radius = rayon (m).
+
+```lua
+local champ = plants.create({ kind = "field", species = { "corn" }, width = 40 })
+plants.water({ entity = champ.entity, mm = 15 })
+```
+
+### plants.harvest
+
+`plants.harvest(args: {entity: EntityId, x: number?, z: number?, radius: number?}): {products: {[string]: number}, total_kg: number}`
+
+Récolte ce qui est mûr, en entier ou autour d'un point, et rend les kilos par produit. Les plantes d'un an sont coupées, les arbres restent. Arguments : entity = ID de la plantation ; x = centre X ; z = centre Z ; radius = rayon (m).
+
+```lua
+season.set({ month = 5 })
+local champ = plants.create({ kind = "field", species = { "corn" }, width = 40 })
+season.skip({ days = 120 })
+log.info("récolte :", plants.harvest({ entity = champ.entity }).total_kg, "kg")
+```
+
+### plants.cut
+
+`plants.cut(args: {entity: EntityId, species: string?, x: number?, z: number?, radius: number?}): {plants: number, wood_kg: number}`
+
+Coupe des plantes, en entier ou autour d'un point. Une forêt ou une prairie repousse aux printemps suivants. Rend le nombre et le bois (kg). Arguments : entity = ID de la plantation ; species = seulement cette espèce ; x = centre X ; z = centre Z ; radius = rayon (m).
+
+```lua
+local foret = plants.create({ kind = "forest", width = 60 })
+log.info("bois :", plants.cut({ entity = foret.entity }).wood_kg, "kg")
+```
+
+### plants.burn
+
+`plants.burn(args: {entity: EntityId, x: number?, z: number?, radius: number?}): {burnt: number}`
+
+Brûle une plantation, en entier ou autour d'un point : certaines espèces résistent, le reste repousse aux printemps suivants. Arguments : entity = ID de la plantation ; x = centre X ; z = centre Z ; radius = rayon (m).
+
+```lua
+local foret = plants.create({ kind = "forest", width = 60 })
+plants.burn({ entity = foret.entity, x = 0, z = 0, radius = 15 })
+```
+
+### plants.sow
+
+`plants.sow(args: {entity: EntityId, species: {any}?, density: number?}): {plants: number, species: {string}}`
+
+Ressème une plantation à la date du jour : mêmes espèces, ou d'autres. Ce qui poussait est retourné. Arguments : entity = ID de la plantation ; species = espèces, ex. ["corn"] ; density = multiplie la densité habituelle (défaut 1).
+
+```lua
+local champ = plants.create({ kind = "field", species = { "corn" }, width = 40 })
+plants.sow({ entity = champ.entity, species = { "wheat" } })
+```
+
+### plants.species
+
+`plants.species(args: {[string]: any}?): {species: {{name: string, label: string, lives: string, height_m: number, per_m2: number, years_to_grow: number, frost_c: number, drought_days: number, product: string}}}`
+
+Liste des espèces : nom, taille, densité, besoins en eau, gel supporté, produit.
+
+```lua
+for _, espece in plants.species().species do
+    log.info(espece.name, espece.label)
+end
+```
+
+## animals
+
+Troupeaux et animaux sauvages.
+
+### animals.add
+
+`animals.add(args: {species: string, x: number?, y: number?, z: number?, count: number?, range: number?, winter_x: number?, winter_z: number?, seed: number?, name: string?}): {entity: EntityId, species: string, count: number}`
+
+Ajoute un groupe d'animaux sauvages ou d'élevage. Il broute les plantations, a des petits au printemps, souffre du froid et de la faim, migre s'il a un quartier d'hiver ; les loups chassent les autres groupes. Les animaux apparaissent autour des joueurs. Arguments : species = deer, sheep, cow, horse, rabbit, wolf ou goose ; x = centre X du domaine ; y = hauteur (défaut : le sol) ; z = centre Z du domaine ; count = animaux (défaut 12) ; range = rayon du domaine (défaut 400 m) ; winter_x = quartier d'hiver, X : le groupe y passe la mauvaise saison ; winter_z = quartier d'hiver, Z ; seed = graine ; name = nom du groupe.
+
+```lua
+animals.add({ species = "deer", count = 12 })
+```
+
+### animals.state
+
+`animals.state(args: {entity: EntityId?}?): {groups: {{entity: EntityId, species: string, count: number, young: number, health: number, born: number, died: number, position: Vec3}}}`
+
+État d'un groupe, ou de tous : nombre, petits, santé, naissances, morts, position. Arguments : entity = ID d'un groupe (défaut : tous).
+
+```lua
+animals.add({ species = "sheep", count = 20 })
+for _, groupe in animals.state().groups do
+    log.info(groupe.species, groupe.count)
+end
+```
+
+### animals.hunt
+
+`animals.hunt(args: {entity: EntityId, count: number?}): {killed: number, left: number, meat_kg: number, group: EntityId}`
+
+Tue des animaux : un animal visible (son ID), ou plusieurs d'un groupe. Rend la viande (kg). Arguments : entity = ID d'un animal visible ou d'un groupe ; count = nombre, pour un groupe (défaut 1).
+
+```lua
+local cerfs = animals.add({ species = "deer", count = 12 })
+log.info("viande :", animals.hunt({ entity = cerfs.entity }).meat_kg, "kg")
+```
+
+### animals.species
+
+`animals.species(args: {[string]: any}?): {species: {{name: string, label: string, lifespan_years: number, young_per_year: number, food_kg_per_day: number, cold_c: number, meat_kg: number, hunts: boolean}}}`
+
+Liste des animaux : durée de vie, petits par an, nourriture, froid supporté.
+
+```lua
+for _, espece in animals.species().species do
+    log.info(espece.name, espece.label)
 end
 ```
 

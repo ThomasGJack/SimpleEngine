@@ -7,6 +7,9 @@ members = [
     "crates/destruction",
     "crates/liquid",
     "crates/wind",
+    "crates/gas",
+    "crates/heat",
+    "crates/electric",
     "crates/anim",
     "crates/core",
     "crates/ecs",
@@ -54,6 +57,8 @@ members = [
     "crates/character",
     "crates/cloth",
     "crates/shader",
+    "crates/seasons",
+    "crates/sky",
     "crates/brain",
     "crates/installer",
     "crates/vcs",
@@ -149,6 +154,8 @@ se_race = { path = "crates/race" }
 se_xr = { path = "crates/xr" }
 se_openxr = { path = "crates/openxr" }
 se_shader = { path = "crates/shader" }
+se_seasons = { path = "crates/seasons" }
+se_sky = { path = "crates/sky" }
 se_vcs = { path = "crates/vcs" }
 se_collab = { path = "crates/collab" }
 se_store = { path = "crates/store" }
@@ -160,9 +167,12 @@ se_portal = { path = "crates/portal" }
 se_walk = { path = "crates/walk" }
 se_starter = { path = "crates/starter" }
 se_matter = { path = "crates/matter" }
+se_heat = { path = "crates/heat" }
+se_electric = { path = "crates/electric" }
 se_destruction = { path = "crates/destruction" }
 se_liquid = { path = "crates/liquid" }
 se_wind = { path = "crates/wind" }
+se_gas = { path = "crates/gas" }
 
 # Phase 1 : fenêtre, rendu, maths, images
 winit = "0.30"
@@ -188,7 +198,7 @@ thiserror = "2"
 # tant que tous les systèmes sont actifs.
 bevy_ecs = { version = "0.20", default-features = false, features = ["std", "debug", "bevy_debug_stepping"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order", "raw_value"] }
+serde_json = { version = "1", features = ["arbitrary_precision", "float_roundtrip", "preserve_order", "raw_value"] }
 
 # Phase 4 : scripts Luau, hot reload
 mlua = { version = "0.12", features = ["luau", "send"] }
@@ -353,6 +363,12 @@ opt-level = 2
 
 # Phase 158 : la carte des abris d'une ville (1,6 million de cases) arrêtait 13 s le premier tick
 # d'un serveur de développement.
+[profile.dev.package.se_matter]
+opt-level = 2
+
+[profile.dev.package.se_gas]
+opt-level = 2
+
 [profile.dev.package.se_wind]
 opt-level = 2
 

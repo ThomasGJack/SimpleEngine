@@ -81,7 +81,10 @@ impl ScriptLogs {
 
     /// Ajoute une erreur Luau : fichier et ligne sont extraits du message.
     pub fn push_lua_error(&mut self, default_file: &str, message: &str) {
-        let (file, line, text) = split_location(message, default_file);
+        let (file, line, mut text) = split_location(message, default_file);
+        if let Some(hint) = explain(&text) {
+            text = format!("{text}. {hint}");
+        }
         self.push(LogLevel::Error, &file, line, text);
     }
 
@@ -152,6 +155,34 @@ fn split_location(message: &str, default_file: &str) -> (String, Option<u32>, St
         }
     }
     (default_file.to_owned(), None, message.to_owned())
+}
+
+/// Ce que veut dire une erreur courante de Luau, et quoi faire.
+fn explain(message: &str) -> Option<&'static str> {
+    const HINTS: &[(&str, &str)] = &[
+        (
+            "attempt to modify a readonly table",
+            "Une variable créée sans « local » ne peut pas changer dans un script : ranger ce qui \
+             doit durer (score, vies…) dans un composant, avec entity.set(self, \"Data\", …)",
+        ),
+        (
+            "attempt to index nil",
+            "La valeur lue est vide (nil) : l'entité ou le composant n'existe pas. Tester avec \
+             « if valeur then … end »",
+        ),
+        (
+            "attempt to call a nil value",
+            "Cette fonction n'existe pas : vérifier son nom (outil script_api, page API Luau)",
+        ),
+        (
+            "attempt to perform arithmetic",
+            "Un des deux termes du calcul n'est pas un nombre : souvent un champ absent (nil)",
+        ),
+    ];
+    HINTS
+        .iter()
+        .find(|(error, _)| message.contains(error))
+        .map(|(_, hint)| *hint)
 }
 
 #[cfg(test)]

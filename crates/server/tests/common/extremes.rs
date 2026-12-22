@@ -168,6 +168,7 @@ fn samples(target: &mut impl Target, root: &Path) -> Vec<Components> {
         .into_iter()
         .chain(joints())
         .chain(liquids())
+        .chain(gases())
         .chain(broken())
         .collect();
     for sample in &extra {
@@ -257,6 +258,34 @@ fn liquids() -> impl Iterator<Item = Components> {
             "color": [0.1, 0.2, 0.3] } }),
         json!({ "Transform3d": at, "RigidBody3d": {}, "WetFilm": { "liquid": "honey", "seconds": 5 },
             "Collider3d": { "shape": { "box": { "half_extents": [0.2, 0.2, 0.2] } } } }),
+    ]
+    .into_iter()
+    .map(|sample| sample.as_object().unwrap().clone())
+}
+
+/// Un réservoir qui fuit, sa fuite, un ballon, un vérin et une charge.
+fn gases() -> impl Iterator<Item = Components> {
+    let at = json!({ "translation": [0, 1, 0] });
+    let slider = json!({ "links": [{ "kind": "slider", "axis": [0, 1, 0], "limits": [0, 0.3] }] });
+    [
+        json!({ "Transform3d": at, "GasVolume": { "size": [1, 1, 1], "shape": "cylinder",
+            "contents": [{ "gas": "air", "mass": 5 }, { "gas": "propane", "mass": 0.2 }],
+            "temperature": 300, "heating": 100, "pressure": 5e5,
+            "shell": { "material": "steel", "thickness": 0.003 },
+            "flame": { "burnt": 0.1, "yield_share": 0.8, "expansion": 7 } } }),
+        json!({ "Transform3d": at, "RigidBody3d": {},
+            "Collider3d": { "shape": { "sphere": { "radius": 0.5 } }, "density": 0.3 },
+            "GasVolume": { "size": [1, 1, 1], "shape": "sphere", "flexible": true,
+                "contents": [{ "gas": "helium_gas", "mass": 0.05 }] } }),
+        json!({ "Transform3d": at, "GasVolume": { "size": [1, 1, 1] }, "GasLink": { "from": 1,
+            "diameter": 0.1, "length": 1, "open": 0.5,
+            "pump": { "flow": 0.1, "max_pressure": 1e5 } } }),
+        json!({ "Transform3d": at, "RigidBody3d": {}, "Joints3d": slider,
+            "Collider3d": { "shape": { "box": { "half_extents": [0.2, 0.2, 0.2] } } },
+            "GasPiston": { "diameter": 0.05, "rod": 0.02, "stroke": 0.3, "pressure": 6e5,
+                "flow": 0.001, "drive": 1 } }),
+        json!({ "Transform3d": at, "GasVolume": { "size": [1, 1, 1],
+            "contents": [{ "gas": "air", "mass": 5 }] }, "GasBlast": { "tnt": 1 } }),
     ]
     .into_iter()
     .map(|sample| sample.as_object().unwrap().clone())

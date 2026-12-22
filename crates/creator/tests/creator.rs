@@ -479,3 +479,62 @@ fn one_player_cannot_disturb_the_server_of_the_others() {
     stores[1].go_offline(&api, true).unwrap();
     stores[2].link_with(&api, &code).unwrap();
 }
+
+/// Une partie abîmée est reprise en ligne et s'efface ; celle d'une version plus récente du jeu
+/// garde sa place.
+#[test]
+fn a_damaged_save_comes_back_from_the_server_and_can_be_erased() {
+    let bench = Bench::new("reprise");
+    let pc = bench.dir.join("pc");
+    let store = SaveStore::new(&pc);
+    let api = bench.player();
+    store.save("aventure", save("Forêt", 3)).unwrap();
+    store.go_online(&api).unwrap();
+    store.sync(&api).unwrap();
+    std::fs::write(pc.join("aventure.sesave"), "{ \"vers").unwrap();
+    assert_eq!(store.sync(&api).unwrap()["aventure"], SlotSync::Received);
+    assert_eq!(store.load("aventure").unwrap().data["niveau"], 3);
+    assert_eq!(
+        std::fs::read_to_string(pc.join("aventure.sesave.abime")).unwrap(),
+        "{ \"vers"
+    );
+
+    let newer = r#"{ "version": 99, "nouveau": true }"#;
+    std::fs::write(pc.join("aventure.sesave"), newer).unwrap();
+    assert!(!matches!(
+        store.sync(&api).map(|mut s| s.remove("aventure")),
+        Ok(Some(SlotSync::Received))
+    ));
+    assert_eq!(
+        std::fs::read_to_string(pc.join("aventure.sesave")).unwrap(),
+        newer
+    );
+    assert!(store.list().is_empty() && store.is_taken("aventure"));
+    store.delete("aventure", Some(&api)).unwrap();
+    assert!(!store.is_taken("aventure"));
+    assert!(store.sync(&api).unwrap().is_empty());
+    let e = store.delete("aventure", None).unwrap_err().to_string();
+    assert!(e.contains("introuvable"), "{e}");
+}
+
+/// Un fichier de compte occupé ou abîmé ne fait pas perdre la clé des parties en ligne.
+#[test]
+fn an_unreadable_account_file_is_not_replaced() {
+    let bench = Bench::new("cle");
+    let pc = bench.dir.join("pc");
+    let store = SaveStore::new(&pc);
+    let api = bench.player();
+    // Un dossier du même nom : illisible sur tous les systèmes.
+    std::fs::create_dir_all(pc.join("synchro.json")).unwrap();
+    let e = store.go_online(&api).unwrap_err().to_string();
+    assert!(e.contains("synchro.json"), "{e}");
+    std::fs::remove_dir(pc.join("synchro.json")).unwrap();
+
+    std::fs::write(pc.join("synchro.json"), "{ \"account\": \"cle").unwrap();
+    store.go_online(&api).unwrap();
+    assert!(store.is_online());
+    assert_eq!(
+        std::fs::read_to_string(pc.join("synchro.json.abime")).unwrap(),
+        "{ \"account\": \"cle"
+    );
+}

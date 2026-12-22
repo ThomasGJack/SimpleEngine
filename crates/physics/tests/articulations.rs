@@ -203,6 +203,7 @@ fn motors_reach_their_speed_and_their_position_and_stall() {
         position: Some(-45.0),
         speed: Some(60.0),
         max_force: None,
+        stiffness: None,
     });
     join(&mut engine, arm, joint);
     run(&mut engine, 1.0);
@@ -230,6 +231,7 @@ fn motors_reach_their_speed_and_their_position_and_stall() {
                     position: Some(2.0),
                     speed: None,
                     max_force: Some(force),
+                    stiffness: None,
                 }),
                 ..Joint3d::new(JointKind::Slider, None)
             },
@@ -319,6 +321,7 @@ fn a_rope_carries_exactly_the_weight_and_breaks_beyond() {
         position: Some(1.0),
         speed: Some(0.5),
         max_force: None,
+        stiffness: None,
     });
     join(&mut engine, load, winch);
     run(&mut engine, 4.0);

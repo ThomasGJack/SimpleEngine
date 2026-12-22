@@ -206,6 +206,19 @@ pub(super) fn absorb(
             true
         }
         None => {
+            if memory.known.len() >= MAX_KNOWN {
+                // Le vécu reste ; pour le reste, le plus ancien laisse sa place. Une rumeur plus
+                // vieille que tout le reste n'entre pas : répétée, elle pèserait chaque fois sur
+                // l'opinion comme une nouvelle.
+                let rank = |k: &Known| (k.via == Via::Lived, k.fact);
+                let oldest = memory.known.iter().enumerate().min_by_key(|(_, k)| rank(k));
+                if let Some((i, old)) = oldest {
+                    if rank(&news) < rank(old) {
+                        return false;
+                    }
+                    memory.known.remove(i);
+                }
+            }
             memory.known.push(news.clone());
             false
         }
@@ -240,16 +253,6 @@ pub(super) fn absorb(
             0.0
         };
         life.grief_until = life.grief_until.max(news.at + days * 24.0);
-    }
-    if memory.known.len() > MAX_KNOWN
-        && let Some(worst) = memory
-            .known
-            .iter()
-            .enumerate()
-            .min_by(|a, b| a.1.certainty.total_cmp(&b.1.certainty).then(a.0.cmp(&b.0)))
-            .map(|(i, _)| i)
-    {
-        memory.known.remove(worst);
     }
     true
 }
