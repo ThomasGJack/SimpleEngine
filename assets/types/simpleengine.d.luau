@@ -9,6 +9,12 @@ export type Vec2 = {number}
 export type Vec3 = {number}
 -- Premier objet touché par un rayon : entité, distance, point touché et direction de la surface.
 export type RayHit = {entity: EntityId, distance: number, point: Vec2 | Vec3, normal: Vec2 | Vec3}
+-- Moteur d'une articulation. speed seul : tourne sans fin (°/s ou m/s) ; position : va s'y mettre (° ou m ; pour une corde, longueur de câble) ; max_force : couple (N·m) ou force (N) au-delà duquel il cale.
+export type JointMotor = {speed: number?, position: number?, max_force: number?}
+-- Articulation à créer : kind = "hinge" (charnière), "slider" (glissière), "ball" (rotule), "spring" (ressort), "rope" (corde) ou "fixed" (soudure) ; to = l'autre entité, ou rien pour le monde ; at, to_at et axis dans le monde.
+export type Joint = {kind: string, to: EntityId?, at: (Vec2 | Vec3)?, to_at: (Vec2 | Vec3)?, axis: (Vec2 | Vec3)?, limits: {number}?, motor: JointMotor?, friction: number?, length: number?, stiffness: number?, damping: number?, break_force: number?, collide: boolean?}
+-- Articulation en jeu : angle (°), déplacement ou longueur (m), force transmise (N) et écart à la position parfaite (m).
+export type JointState = {kind: string, to: EntityId?, position: number, force: number, error: number}
 -- Caméra du jeu : position, point regardé (3D), zoom (angle de vue en degrés en 3D, hauteur visible en mètres en 2D) et entité suivie.
 export type CameraView = {entity: EntityId, position: Vec2 | Vec3, target: Vec3?, zoom: number, following: EntityId?}
 -- Valeur d'un élément d'interface : interrupteur, curseur, texte ou emplacement d'inventaire.
@@ -92,7 +98,7 @@ declare zone: {
     count: (id: EntityId) -> number,
 }
 
--- Rayons, vitesses, poussées
+-- Rayons, vitesses, poussées, articulations
 declare physics: {
     -- Premier objet touché en partant d'un point dans une direction, ou nil. Deux nombres : monde 2D, trois : monde 3D. ignore = entité à ne pas voir (souvent self).
     raycast: (origin: Vec2 | Vec3, direction: Vec2 | Vec3, distance: number?, ignore: EntityId?) -> RayHit?,
@@ -108,6 +114,14 @@ declare physics: {
     impulse: (id: EntityId, impulse: Vec2 | Vec3) -> (),
     -- Masse d'un corps en kg ; nil s'il est immobile ou pas encore simulé (il l'est dès le tick suivant).
     mass: (id: EntityId) -> number?,
+    -- Relie un objet à un autre, ou au monde, et rend le rang de l'articulation (1 pour la première).
+    join: (id: EntityId, joint: Joint) -> number,
+    -- Commande une articulation : ouvrir une porte, lever une charge ; nil coupe le moteur.
+    motor: (id: EntityId, motor: JointMotor?, index: number?) -> (),
+    -- Angle, longueur et force de chaque articulation de l'objet ; vide avant le premier tick.
+    joints: (id: EntityId) -> {JointState},
+    -- Détache un objet : une articulation, ou toutes sans index.
+    unjoin: (id: EntityId, index: number?) -> (),
     -- Gravité du monde 3D, ou du monde 2D avec true (m/s²).
     gravity: (flat: boolean?) -> Vec2 | Vec3,
     -- Change la gravité : deux nombres pour le monde 2D, trois pour le monde 3D.

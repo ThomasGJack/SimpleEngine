@@ -11,7 +11,7 @@ use se_command::{EntityId, Noise, Noises, SenseEvent, Signal, Signals};
 use se_core::{Engine, FixedStep, KnownComponents, SessionHooks, Tick};
 use se_ecs::{ComponentRegistry, EcsError, Transform, Transform3d, find_entity, root_of};
 use se_nav::{LinkMask, NavAgent, NavWorld};
-use se_physics::{Collider, Collider3d, ColliderShape, ColliderShape3d};
+use se_physics::{Collider, Collider3d, ColliderShape3d};
 use serde::Serialize;
 
 use crate::component::{
@@ -84,13 +84,14 @@ impl Body {
         let remembered = world.get::<Perception>(entity).map(|p| p.facing);
         if let Some(t) = world.get::<Transform3d>(entity) {
             let scale = t.scale.abs();
-            let half = world.get::<Collider3d>(entity).map(|c| match c.shape {
+            let half = world.get::<Collider3d>(entity).map(|c| match &c.shape {
                 ColliderShape3d::Box { half_extents } => half_extents.y * scale.y,
                 ColliderShape3d::Sphere { radius } => radius * scale.max_element(),
                 ColliderShape3d::Capsule {
                     half_height,
                     radius,
                 } => half_height * scale.y + radius * scale.x.max(scale.z),
+                other => other.half_size().y * scale.y,
             });
             // Un agent de navigation est posé sur le sol ; un collider est centré.
             let on_ground = half.is_none() || world.get::<NavAgent>(entity).is_some();
@@ -111,10 +112,7 @@ impl Body {
         let t = world.get::<Transform>(entity)?;
         let height = world
             .get::<Collider>(entity)
-            .map_or(0.8, |c| match c.shape {
-                ColliderShape::Box { half_extents } => half_extents.min_element() * 2.0,
-                ColliderShape::Circle { radius } => radius * 2.0,
-            });
+            .map_or(0.8, |c| c.shape.half_size().min_element() * 2.0);
         Some(Self {
             entity,
             feet: t.translation.extend(0.0),

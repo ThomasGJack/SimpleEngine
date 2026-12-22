@@ -67,7 +67,7 @@ fn obstacles(game: &mut GameServer) -> World {
         .world
         .query_filtered::<(&Transform3d, &Collider3d), Without<Player>>();
     for (t, c) in query.iter(&game.engine.world) {
-        world.spawn((*t, *c));
+        world.spawn((*t, c.clone()));
     }
     ClientCharacters::mirror(&mut world);
     world
