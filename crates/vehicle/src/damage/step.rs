@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 
+use bevy_ecs::change_detection::{DetectChanges, Tick};
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::prelude::{Resource, With, Without};
@@ -21,8 +22,9 @@ use se_physics::{
 };
 
 use super::parts::{Layout, Parts, Role};
-use super::shape::bent;
+use super::shape::{bent, dents_on};
 use super::strike::{Frame, Outcome, blast, pierce, strike, torn_by_wind};
+use super::tools::announce;
 use super::{Crash, EngineTrouble, VehicleDamage, VehicleDebris, VehicleShell};
 use crate::components::Vehicle;
 use crate::hull::VehicleHull;
@@ -38,24 +40,49 @@ pub struct Crashes(pub Vec<(Entity, Crash)>);
 pub const MAX_DEBRIS: usize = 80;
 
 /// Temps du feu et mémoire des dégâts de conduite, sur le serveur seul.
-#[derive(Component, Debug, Clone, Copy, Default)]
+#[derive(Component, Debug, Clone, Copy, Default, PartialEq)]
 struct Wear {
     /// Secondes de feu.
     burning: f32,
     /// Dégâts de conduite au dernier pas : revenus à zéro, la voiture a été réparée.
     felt: f32,
+    /// Dernier changement connu de la tôle : un outil qui vient de l'écrire a déjà décidé.
+    seen: Option<Tick>,
 }
 
 /// Âge d'une pièce tombée.
 #[derive(Component, Debug, Clone, Copy)]
 struct Age {
+    /// Temps qui lui reste (s).
     left: f32,
+    /// Temps depuis sa chute, une poussée ou le dernier coup de frein (s).
+    lying: f32,
     order: u64,
 }
+
+/// Temps laissé à une pièce pour rouler et rebondir (s).
+const LYING: f32 = 2.0;
+/// Freinage (1/s) de celle qui ne bouge presque plus, au début et au plus fort.
+const BRAKE: f32 = 3.0;
+const MOST_BRAKE: f32 = 48.0;
 
 /// Compteur des pièces tombées.
 #[derive(Resource, Debug, Default)]
 struct Dropped(u64);
+
+/// Explosion déjà vue, et combien de ses victimes ont été comptées. [`GasReport`] garde les
+/// dernières explosions bien après leur souffle : chaque véhicule n'est frappé qu'une fois.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Heard {
+    id: EntityId,
+    position: [f32; 3],
+    energy: f64,
+    hits: usize,
+}
+
+/// Explosions du dernier rapport, dans son ordre.
+#[derive(Resource, Debug, Default)]
+struct Blasts(Vec<Heard>);
 
 /// Impacts de balles laissés à la destruction, au plus.
 const MAX_WAITING_SHOTS: usize = 512;
@@ -79,13 +106,13 @@ pub fn metal(world: &World, name: &str) -> Result<(f32, f32), String> {
         Some(mpa) => Ok((ratio(mpa), 0.5)),
         None => Err(format!(
             "la matière « {name} » n'a ni limite élastique ni résistance à la traction \
-             connues ; essayer « steel » ou « aluminium »"
+             connues ; essayer « steel » ou « aluminium_alloy »"
         )),
     }
 }
 
-/// Une carrosserie se plie : ni cheval, ni ballon.
-fn bends(params: &VehicleParams) -> bool {
+/// Une carrosserie se plie : ni cheval, ni ballon, ni train.
+pub(super) fn bends(params: &VehicleParams) -> bool {
     !matches!(
         params.kind(),
         VehicleKind::Horse | VehicleKind::Aerostat | VehicleKind::Train
@@ -104,19 +131,27 @@ pub fn body_box(params: &VehicleParams) -> (Vec3, Vec3) {
     (shape.offset - half, shape.offset + half)
 }
 
+/// [`metal`] de cette carrosserie ; une matière inconnue vaut l'acier.
+fn metal_of(world: &World, shell: &VehicleShell) -> (f32, f32) {
+    if shell.material == "steel" {
+        return (1.0, 1.0);
+    }
+    metal(world, &shell.material).unwrap_or((1.0, 1.0))
+}
+
 /// Ce que la casse sait d'un véhicule le temps d'un pas.
-struct Subject {
+pub(super) struct Subject {
     entity: Entity,
     shell: VehicleShell,
-    low: Vec3,
-    high: Vec3,
+    pub(super) low: Vec3,
+    pub(super) high: Vec3,
     layout: std::sync::Arc<Layout>,
     stiffness: f32,
     hold: f32,
 }
 
 impl Subject {
-    fn of(world: &World, entity: Entity) -> Option<Self> {
+    pub(super) fn of(world: &World, entity: Entity) -> Option<Self> {
         let vehicle = world.get::<Vehicle>(entity)?;
         let shell = world
             .get::<VehicleShell>(entity)
@@ -139,11 +174,7 @@ impl Subject {
         let layout = world
             .get::<Model3d>(entity)
             .map_or_else(Default::default, |m| Layout::of_model(&m.model));
-        let (stiffness, hold) = if shell.material == "steel" {
-            (1.0, 1.0)
-        } else {
-            metal(world, &shell.material).unwrap_or((1.0, 1.0))
-        };
+        let (stiffness, hold) = metal_of(world, &shell);
         Some(Self {
             entity,
             low,
@@ -155,7 +186,7 @@ impl Subject {
         })
     }
 
-    fn frame(&self) -> Frame<'_> {
+    pub(super) fn frame(&self) -> Frame<'_> {
         Frame {
             low: self.low,
             high: self.high,
@@ -244,27 +275,80 @@ fn gather(world: &mut World) -> BTreeMap<(EntityId, Entity), Vec<Blow>> {
             .retain(|b| !crowded && world.get::<Vehicle>(b.entity).is_none());
         world.insert_resource(shots);
     }
-    let blasts: Vec<(EntityId, [f32; 3], f32)> = world
-        .get_resource::<GasReport>()
-        .into_iter()
-        .flat_map(|r| &r.blasts)
-        .flat_map(|b| b.hits.iter().map(|h| (h.id, b.position, h.pressure)))
-        .collect();
-    if !blasts.is_empty() {
-        let vehicles: BTreeMap<EntityId, (Entity, Transform3d)> = world
-            .query_filtered::<(Entity, &EntityId, &Transform3d), With<Vehicle>>()
-            .iter(world)
-            .map(|(e, id, t)| (*id, (e, *t)))
-            .collect();
-        for (id, from, pressure) in blasts {
-            if let Some((entity, t)) = vehicles.get(&id) {
-                let from = t.quat().inverse() * (Vec3::from_array(from) - t.translation);
-                let blow = Blow::Blast(from, pressure);
-                found.entry((id, *entity)).or_default().push(blow);
-            }
+    for (id, from, pressure) in new_blasts(world) {
+        let Some(entity) = se_ecs::find_entity(world, id) else {
+            continue;
+        };
+        if let (Some(t), Some(_)) = (
+            world.get::<Transform3d>(entity),
+            world.get::<Vehicle>(entity),
+        ) {
+            let from = t.quat().inverse() * (Vec3::from_array(from) - t.translation);
+            let blow = Blow::Blast(from, pressure);
+            found.entry((id, entity)).or_default().push(blow);
         }
     }
     found
+}
+
+/// Objets que les explosions viennent d'atteindre : qui, d'où, quelle surpression (Pa).
+fn new_blasts(world: &mut World) -> Vec<(EntityId, [f32; 3], f32)> {
+    let Some(report) = world
+        .get_resource::<GasReport>()
+        .filter(|r| !r.blasts.is_empty())
+    else {
+        if world
+            .get_resource::<Blasts>()
+            .is_some_and(|b| !b.0.is_empty())
+        {
+            world.insert_resource(Blasts::default());
+        }
+        return Vec::new();
+    };
+    let now: Vec<Heard> = report
+        .blasts
+        .iter()
+        .map(|b| Heard {
+            id: b.id,
+            position: b.position,
+            energy: b.energy,
+            hits: b.hits.len(),
+        })
+        .collect();
+    let before = world
+        .get_resource::<Blasts>()
+        .map_or(&[][..], |b| b.0.as_slice());
+    if before == now {
+        return Vec::new();
+    }
+    // Le rapport oublie les plus anciennes et ajoute les nouvelles à la fin ; une explosion en
+    // cours atteint toujours plus d'objets.
+    let follows = |old: &Heard, new: &Heard| {
+        (old.id, old.position) == (new.id, new.position)
+            && old.energy == new.energy
+            && old.hits <= new.hits
+    };
+    let gone = (0..before.len())
+        .find(|k| {
+            let kept = &before[*k..];
+            kept.len() <= now.len() && kept.iter().zip(&now).all(|(o, n)| follows(o, n))
+        })
+        .unwrap_or(before.len());
+    let counted = before[gone..]
+        .iter()
+        .map(|h| h.hits)
+        .chain(std::iter::repeat(0));
+    let fresh = report
+        .blasts
+        .iter()
+        .zip(counted)
+        .flat_map(|(b, seen)| {
+            let hits = b.hits.iter().skip(seen);
+            hits.map(|h| (h.id, b.position, h.pressure))
+        })
+        .collect();
+    world.insert_resource(Blasts(now));
+    fresh
 }
 
 /// Applique les coups d'un pas à un véhicule.
@@ -277,9 +361,13 @@ fn suffer(world: &mut World, subject: &Subject, blows: Vec<Blow>) {
         .unwrap_or_default();
     let mut all = Outcome::default();
     let mut holes = Vec::new();
+    let mut jolt = 0.0f32;
     for blow in blows {
         let out = match blow {
-            Blow::Crash(crash) => strike(&frame, &mut damage, &crash),
+            Blow::Crash(crash) => {
+                jolt = jolt.max(crash.jolt);
+                strike(&frame, &mut damage, &crash)
+            }
             Blow::Bullet(at, way, energy, radius) => {
                 let (out, wheel) = pierce(&frame, &mut damage, at, way, energy);
                 holes.extend(wheel.map(|w| (w, radius)));
@@ -301,24 +389,31 @@ fn suffer(world: &mut World, subject: &Subject, blows: Vec<Blow>) {
         }
     }
     if all.changed {
-        settle(world, subject, damage, &all.fallen);
+        settle(world, subject, damage, &all.fallen, jolt);
     }
 }
 
-/// Écrit les dégâts et fait tomber les pièces.
-fn settle(world: &mut World, subject: &Subject, damage: VehicleDamage, fallen: &[Role]) {
-    let entity = subject.entity;
-    if let Some(mut state) = world.get_mut::<VehicleState>(entity) {
-        for role in fallen {
-            if let Some(wheel) = role.wheel() {
-                state.car.lose_wheel(wheel);
-            }
-        }
-        if damage.engine == EngineTrouble::Fire {
-            // Ne tourne plus que sur sa lancée.
-            state.car.damage[0] = state.car.damage[0].max(1.0);
+/// La conduite suit la casse : roues arrachées, moteur en feu.
+pub(super) fn feel(state: &mut VehicleState, damage: &VehicleDamage, fallen: &[Role]) {
+    for role in fallen {
+        if let Some(wheel) = role.wheel() {
+            state.car.lose_wheel(wheel);
         }
     }
+    if damage.engine == EngineTrouble::Fire {
+        // Ne tourne plus que sur sa lancée.
+        state.car.damage[0] = state.car.damage[0].max(1.0);
+    }
+}
+
+/// Écrit les dégâts, fait tomber les pièces et prévient les scripts.
+fn settle(world: &mut World, subject: &Subject, damage: VehicleDamage, fallen: &[Role], jolt: f32) {
+    let entity = subject.entity;
+    if let Some(mut state) = world.get_mut::<VehicleState>(entity) {
+        feel(&mut state, &damage, fallen);
+    }
+    let before = world.get::<VehicleDamage>(entity).cloned();
+    announce(world, entity, &before.unwrap_or_default(), &damage, jolt);
     for role in fallen {
         drop_piece(world, subject, &damage, *role);
     }
@@ -333,17 +428,40 @@ fn settle(world: &mut World, subject: &Subject, damage: VehicleDamage, fallen: &
 
 /// Une pièce quitte le véhicule et devient un objet de la scène.
 fn drop_piece(world: &mut World, subject: &Subject, damage: &VehicleDamage, role: Role) {
-    let entity = subject.entity;
-    if subject.shell.debris_seconds <= 0.0 || !subject.layout.has(role) {
-        return;
-    }
-    let (Some(place), Some(at), Some(model)) = (
-        subject.layout.places.get(&role),
-        world.get::<Transform3d>(entity).copied(),
-        world.get::<Model3d>(entity).cloned(),
-    ) else {
+    let Some(piece) = fallen_piece(world, subject, damage, role) else {
         return;
     };
+    let order = next_order(world);
+    let left = subject.shell.debris_seconds;
+    let age = Age {
+        left,
+        lying: 0.0,
+        order,
+    };
+    world.spawn((piece, age, Replicated));
+}
+
+fn next_order(world: &mut World) -> u64 {
+    let mut dropped = world.get_resource_or_insert_with(Dropped::default);
+    dropped.0 += 1;
+    dropped.0
+}
+
+/// Pièce tombée, prête à être posée dans la scène ; `None` : le modèle ne l'a pas, ou les
+/// pièces ne restent pas au sol.
+pub(super) fn fallen_piece(
+    world: &World,
+    subject: &Subject,
+    damage: &VehicleDamage,
+    role: Role,
+) -> Option<(VehicleDebris, Transform3d, Collider3d, RigidBody3d)> {
+    let entity = subject.entity;
+    if subject.shell.debris_seconds <= 0.0 {
+        return None;
+    }
+    let place = subject.layout.places.get(&role)?;
+    let at = world.get::<Transform3d>(entity).copied()?;
+    let model = world.get::<Model3d>(entity).cloned()?;
     let state = world
         .get::<VehicleState>(entity)
         .copied()
@@ -351,11 +469,31 @@ fn drop_piece(world: &mut World, subject: &Subject, damage: &VehicleDamage, role
     let center = subject.frame().center();
     let wheel = role.wheel().is_some();
     let rest = place.center();
-    let seat = if wheel {
-        rest
+    let mut missing = Parts::NONE;
+    // Boîte de ce qui tombe : la pièce et ce qu'elle porte encore.
+    let (mut low, mut high) = (place.low, place.high);
+    // Sans origine à elle, sa place dans le modèle n'est qu'habituelle (`parts::usual_place`).
+    let mut known = place.pivot.is_some();
+    for other in Role::ALL {
+        if other.carrier() != Some(role) {
+            continue;
+        }
+        if damage.gone.has(other) || damage.broken.has(other) {
+            missing.add(other);
+        } else if let Some(p) = subject.layout.places.get(&other) {
+            (low, high) = (low.min(p.low), high.max(p.high));
+            known &= p.pivot.is_some();
+        }
+    }
+    // Une roue ne plie pas ; ailleurs, seuls partent les enfoncements qui plient la pièce.
+    let dents = if wheel {
+        Vec::new()
+    } else if known {
+        dents_on(&damage.dents, low, high)
     } else {
-        bent(rest, &damage.dents, center)
+        damage.dents.clone()
     };
+    let seat = (bent(rest, &dents, center) * 1000.0).round() / 1000.0;
     let half = ((place.high - place.low) * 0.5).max(Vec3::splat(0.03));
     let q = at.quat();
     let out = q * Vec3::new((seat - center).x, 0.4, (seat - center).z).normalize_or(Vec3::Y);
@@ -388,12 +526,6 @@ fn drop_piece(world: &mut World, subject: &Subject, damage: &VehicleDamage, role
         } => std::f32::consts::TAU * radius * radius * half_height,
         _ => 8.0 * half.x * half.y * half.z,
     };
-    let mut missing = Parts::NONE;
-    for other in Role::ALL {
-        if other.carrier() == Some(role) && (damage.gone.has(other) || damage.broken.has(other)) {
-            missing.add(other);
-        }
-    }
     let spin = q * Vec3::new(seat.z.signum() * 3.0, 1.0, -seat.x.signum() * 2.5);
     let spin = if wheel {
         // Elle continue de rouler.
@@ -413,11 +545,6 @@ fn drop_piece(world: &mut World, subject: &Subject, damage: &VehicleDamage, role
     for layer in [CollisionLayer::Vehicle, CollisionLayer::Character] {
         mask = mask.without(layer);
     }
-    let order = {
-        let mut dropped = world.get_resource_or_insert_with(Dropped::default);
-        dropped.0 += 1;
-        dropped.0
-    };
     let mut collider = Collider3d::new(shape).in_layer(CollisionLayer::Debris);
     collider.collides_with = mask;
     collider.friction = if wheel { 0.8 } else { 0.45 };
@@ -426,26 +553,24 @@ fn drop_piece(world: &mut World, subject: &Subject, damage: &VehicleDamage, role
     let mut body = RigidBody3d::new(BodyKind::Dynamic);
     body.velocity = velocity;
     body.angular_velocity = spin;
-    body.angular_damping = if wheel { 0.05 } else { 0.4 };
-    let mut piece = world.spawn((
+    // Un pneu qui roule perd peu à peu son élan.
+    body.linear_damping = if wheel { 0.1 } else { 0.0 };
+    body.angular_damping = if wheel { 0.1 } else { 0.4 };
+    Some((
         VehicleDebris {
             model: model.model,
             tint: model.tint,
             part: role,
             missing,
             seat,
-            dents: damage.dents.clone(),
+            dents,
             center,
+            owner: world.get::<EntityId>(entity).copied(),
         },
         pose,
         collider,
         body,
-        Age {
-            left: subject.shell.debris_seconds,
-            order,
-        },
-    ));
-    piece.insert(Replicated);
+    ))
 }
 
 /// Rotation d'une roue tombée : son axe (X du modèle) devient celui du cylindre (Y).
@@ -468,25 +593,35 @@ fn live_on(world: &mut World, dt: f32) {
         };
         let (engine, hangs) = (old.engine, !old.loose.is_none());
         let state = world.get::<VehicleState>(entity).copied();
-        let mut wear = world.get::<Wear>(entity).copied().unwrap_or_default();
+        let known = world.get::<Wear>(entity).copied();
+        let mut wear = known.unwrap_or_default();
         let now: f32 = state.map_or(0.0, |s| s.car.damage.iter().sum());
-        if wear.felt > 0.0 && now == 0.0 {
+        let changed = |world: &World| {
+            let damage = world.entity(entity).get_ref::<VehicleDamage>();
+            damage.map(|d| d.last_changed())
+        };
+        if wear.felt > 0.0 && now == 0.0 && wear.seen == changed(world) {
             // Réparée ou remise en piste par une autre voie : la tôle suit.
             world.entity_mut(entity).remove::<(VehicleDamage, Wear)>();
             continue;
         }
+        if engine != EngineTrouble::Fire {
+            wear.burning = 0.0;
+        }
         let speed = state.map_or(0.0, |s| s.velocity.length());
-        if hangs
-            && speed > 10.0
-            && let Some(subject) = Subject::of(world, entity)
-        {
+        if hangs && speed > 10.0 {
             let mut damage = world
                 .get::<VehicleDamage>(entity)
                 .cloned()
                 .unwrap_or_default();
-            let out = torn_by_wind(&mut damage, speed, subject.hold);
-            if out.changed {
-                settle(world, &subject, damage, &out.fallen);
+            let hold = world
+                .get::<VehicleShell>(entity)
+                .map_or(1.0, |s| metal_of(world, s).1 * s.hold);
+            let out = torn_by_wind(&mut damage, speed, hold);
+            if out.changed
+                && let Some(subject) = Subject::of(world, entity)
+            {
+                settle(world, &subject, damage, &out.fallen, 0.0);
             }
         }
         if engine == EngineTrouble::Fire {
@@ -500,7 +635,11 @@ fn live_on(world: &mut World, dt: f32) {
             }
         }
         wear.felt = now;
-        world.entity_mut(entity).insert(wear);
+        wear.seen = changed(world);
+        // Une épave garée ne fait rien écrire.
+        if known != Some(wear) {
+            world.entity_mut(entity).insert(wear);
+        }
     }
 }
 
@@ -515,6 +654,7 @@ fn burn_out(world: &mut World, entity: Entity) {
     if let (Some(capacity), Some(mut state)) = (capacity, world.get_mut::<VehicleState>(entity)) {
         state.car.fuel_used = capacity;
     }
+    let before = world.get::<VehicleDamage>(entity).cloned();
     if let Some(mut damage) = world.get_mut::<VehicleDamage>(entity) {
         damage.engine = EngineTrouble::Burnt;
         if subject.shell.glass {
@@ -523,23 +663,59 @@ fn burn_out(world: &mut World, entity: Entity) {
             }
         }
     }
+    if let (Some(before), Some(after)) = (before, world.get::<VehicleDamage>(entity).cloned()) {
+        announce(world, entity, &before, &after, 0.0);
+    }
 }
 
 /// Les pièces tombées disparaissent avec le temps, les plus anciennes d'abord.
 fn age_debris(world: &mut World, dt: f32) {
-    // Relues d'une sauvegarde : elles repartent pour un tour.
+    // Relues d'une sauvegarde, ou posées par un outil : elles repartent pour un tour.
     let lost: Vec<Entity> = world
         .query_filtered::<Entity, (With<VehicleDebris>, Without<Age>)>()
         .iter(world)
         .collect();
     for entity in lost {
-        let left = VehicleShell::default().debris_seconds;
-        world.entity_mut(entity).insert(Age { left, order: 0 });
+        let owner = world.get::<VehicleDebris>(entity).and_then(|d| d.owner);
+        let left = owner
+            .and_then(|id| crate::seats::entity_of(world, id))
+            .and_then(|e| world.get::<VehicleShell>(e))
+            .map_or(VehicleShell::default().debris_seconds, |s| s.debris_seconds);
+        let order = next_order(world);
+        world.entity_mut(entity).insert((
+            Age {
+                left,
+                lying: 0.0,
+                order,
+            },
+            Replicated,
+        ));
     }
     let mut old: Vec<(u64, Entity)> = Vec::new();
     let mut ended = Vec::new();
-    for (entity, mut age) in world.query::<(Entity, &mut Age)>().iter_mut(world) {
+    let mut pieces = world.query::<(Entity, &mut Age, Option<&mut RigidBody3d>)>();
+    for (entity, mut age, body) in pieces.iter_mut(world) {
         age.left -= dt;
+        age.lying += dt;
+        if let Some(mut body) = body
+            && age.lying > LYING
+        {
+            let (v, w) = (body.velocity, body.angular_velocity);
+            let slow = v.length() < 1.0 && w.length() < 4.0;
+            let awake = v != Vec3::ZERO || w != Vec3::ZERO;
+            if !slow && body.linear_damping >= BRAKE {
+                // Poussée : elle repart librement.
+                (body.linear_damping, body.angular_damping) = (0.0, 0.4);
+                age.lying = 0.0;
+            } else if slow && awake && body.linear_damping < MOST_BRAKE {
+                // Un pneu lent s'arrête en quelques mètres ; une pièce posée de travers sur une
+                // autre se balancerait sans fin, et ses poses coûteraient du débit à tous les
+                // joueurs : freinée de plus en plus, elle finit par s'endormir.
+                body.linear_damping = (2.0 * body.linear_damping).clamp(BRAKE, MOST_BRAKE);
+                body.angular_damping = 2.0 * body.linear_damping;
+                age.lying = LYING - 1.0;
+            }
+        }
         if age.left <= 0.0 {
             ended.push(entity);
         } else {

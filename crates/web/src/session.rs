@@ -16,15 +16,15 @@ use glam::Vec3;
 use renet2::RenetClient;
 use se_ecs::{
     Animator, Camera3d, Decal3d, DirectionalLight, EffectStart, Environment, GrassField, Heat,
-    LocalTransform, Material3d, Model3d, ParticleEmitter, PointLight, RenderStyle,
+    LivingSky, LocalTransform, Material3d, Model3d, ParticleEmitter, PointLight, RenderStyle,
     SerializedComponents, SmokeFire, Sprite, Transform, Transform3d,
 };
 use se_net::ClientWalker;
 use se_net::attach::{self, Follow, parent_link};
 use se_net::protocol::FIELDS_ALL;
 use se_net::protocol::{
-    CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, KIND_MODULE_DOWN, KIND_VOICE_DOWN, decode_json,
-    encode_json,
+    CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, KIND_MODULE_DOWN, KIND_VOICE_DOWN, SCRIPT_MESSAGE_KIND,
+    decode_json, encode_json,
 };
 use se_net::tilt::{self, Tilt, TiltBuffer};
 use se_net::{
@@ -276,6 +276,8 @@ pub struct WebScene {
     pub sun: Option<DirectionalLight>,
     /// Heure et météo du serveur.
     pub environment: Option<Environment>,
+    /// Ciel vivant : nuages, averses et orages.
+    pub living_sky: Option<LivingSky>,
     /// Vent autour du décor.
     pub wind: Option<WindField>,
     /// Temps du jeu (s) à l'instant affiché.
@@ -342,6 +344,8 @@ pub struct Note {
     topic: Option<&'static str>,
 }
 
+/// Ordres d'écrans gardés entre deux images.
+const MAX_ORDERS: usize = 64;
 /// Messages montrés en même temps.
 const MAX_NOTES: usize = 6;
 
@@ -391,6 +395,8 @@ pub struct WebSession {
     new_city: Option<serde_json::Value>,
     /// Heure et météo reçues, avancées entre deux messages.
     environment: Option<Environment>,
+    /// Ciel vivant reçu, et le tick du serveur où il était ainsi.
+    living_sky: Option<(Box<LivingSky>, u32)>,
     /// Messages du serveur au joueur, le plus récent à la fin.
     notes: VecDeque<Note>,
     /// Jeton de la partie en cours, à redonner pour la reprendre.
@@ -400,6 +406,8 @@ pub struct WebSession {
     far_poses: Vec<(u32, f64)>,
     /// Terrains de la carte, dans le monde des obstacles.
     terrains: BTreeMap<u32, Entity>,
+    /// Écrans commandés par les scripts du serveur, pas encore pris.
+    screen_orders: Vec<serde_json::Value>,
 }
 
 impl WebSession {
@@ -413,8 +421,10 @@ impl WebSession {
             .insert_resource(TerrainSolids::delivered());
         Self {
             terrains: BTreeMap::new(),
+            screen_orders: Vec::new(),
             far_poses: Vec::new(),
             environment: None,
+            living_sky: None,
             notes: VecDeque::new(),
             token: None,
             previous: None,
@@ -488,6 +498,48 @@ impl WebSession {
     /// Temps du jeu (s) au dernier tick reçu.
     fn game_time(&self) -> f32 {
         self.last_tick as f32 * self.step()
+    }
+
+    /// Écrans que les scripts du serveur ouvrent, remplissent ou ferment, dans l'ordre reçu.
+    pub fn take_screen_orders(&mut self) -> Vec<serde_json::Value> {
+        std::mem::take(&mut self.screen_orders)
+    }
+
+    /// Envoie un message aux scripts du serveur (`net.on`).
+    pub fn tell_scripts(&mut self, payload: serde_json::Value) {
+        let kind = SCRIPT_MESSAGE_KIND.to_owned();
+        self.send(&ClientMessage::Extension { kind, payload });
+    }
+
+    /// Envoie une ligne de chat ou une commande (`/aide`).
+    pub fn send_chat(&mut self, text: &str) {
+        let text = text.trim().to_owned();
+        if !text.is_empty() {
+            self.send(&ClientMessage::Chat { text });
+        }
+    }
+
+    fn send(&mut self, message: &ClientMessage) {
+        if self.state == SessionState::Connected {
+            self.client
+                .send_message(CHANNEL_RELIABLE, encode_json(message));
+        }
+    }
+
+    /// Valeur répliquée `Entité.Composant.champ` pour les écrans ; `@joueur` désigne le joueur de
+    /// ce navigateur.
+    #[must_use]
+    pub fn resolve(&self, path: &str) -> Option<serde_json::Value> {
+        let mut parts = path.split('.');
+        let (name, component) = (parts.next()?, parts.next()?);
+        let entity = if name == se_ui::orders::PLAYER {
+            self.entities.get(&self.player()?)?
+        } else {
+            self.entities
+                .values()
+                .find(|e| e.name.as_deref() == Some(name))?
+        };
+        se_ui::field_at(entity.components.get(component)?, parts).cloned()
     }
 
     /// État actuel.
@@ -942,19 +994,35 @@ impl WebSession {
                 }
                 self.apply_smoothing();
             }
+            ServerMessage::Character(config) => {
+                self.walker.configure(&config);
+            }
             ServerMessage::Despawn { net_id } => {
                 self.colliders.remove(net_id);
                 self.remove_terrain(net_id);
                 self.entities.remove(&net_id);
             }
-            ServerMessage::Environment { environment, .. } => {
+            ServerMessage::Environment {
+                environment,
+                tick,
+                sky,
+            } => {
                 self.environment = Some(environment);
-                self.colliders.set_environment(environment);
+                self.colliders
+                    .set_environment(environment, sky.as_deref().cloned());
+                self.living_sky = sky.map(|sky| (sky, tick));
             }
             ServerMessage::Extension { kind, payload }
                 if kind == se_living_city::CITY_MESSAGE_KIND =>
             {
                 self.new_city = Some(payload);
+            }
+            ServerMessage::Extension { kind, payload }
+                if kind == SCRIPT_MESSAGE_KIND
+                    && se_ui::orders::is_order(&payload)
+                    && self.screen_orders.len() < MAX_ORDERS =>
+            {
+                self.screen_orders.push(payload);
             }
             ServerMessage::Notice { kind, message } => {
                 if matches!(kind, NoticeKind::Kick | NoticeKind::Ban) {
@@ -1246,6 +1314,17 @@ impl WebSession {
             .collect()
     }
 
+    /// Ciel vivant au tick affiché : le même nuage au même endroit que chez les joueurs PC.
+    fn living_sky(&self) -> Option<LivingSky> {
+        let (sky, tick) = self.living_sky.as_ref()?;
+        let mut sky = LivingSky::clone(sky);
+        if let Some(shown) = self.clock.render() {
+            let age = (shown - f64::from(*tick)) as f32 * self.step();
+            sky.advance(age, &self.environment?);
+        }
+        Some(sky)
+    }
+
     /// Tout ce qu'il faut dessiner : poses affichées (joueur local prédit, autres
     /// interpolés) et composants visibles répliqués (`Sprite`, `Model3d`, `Animator`,
     /// `DirectionalLight`).
@@ -1255,6 +1334,7 @@ impl WebSession {
         let time = self.clock.render().map_or(0.0, |tick| tick as f32) * self.step();
         let mut scene = WebScene {
             environment: self.environment,
+            living_sky: self.living_sky(),
             wind: self.colliders.wind(),
             time,
             ..WebScene::default()

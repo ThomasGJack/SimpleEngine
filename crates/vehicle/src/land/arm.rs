@@ -2,6 +2,8 @@
 //!
 //! Un vérin pousse avec `F = p × A` sur un bras de levier : il soulève tant que ce moment
 //! dépasse celui des poids, sinon il cale. Sa vitesse vient du débit de la pompe : `v = Q / A`.
+//! Tous les vérins se partagent la puissance du moteur : `Σ p × Q ≤ P`. Chargés, ou menés
+//! ensemble, ils ralentissent donc ; le débit seul ne limite qu'un bras peu chargé.
 //! Le clapet anti-retour tient la charge quand le conducteur lâche la commande.
 //! Le poids du bras et de sa charge appuie sur le véhicule là où il se trouve vraiment :
 //! trop loin ou trop lourd, l'engin bascule.
@@ -14,6 +16,10 @@ use crate::physics::GRAVITY;
 
 /// Segments d'un bras, au plus.
 pub const MAX_LINKS: usize = 4;
+
+/// Part de la puissance du moteur qui arrive aux vérins : pompe à pistons (0,90) et pertes des
+/// distributeurs et des tuyaux.
+const HYDRAULICS: f32 = 0.8;
 
 /// Position du bras.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
@@ -235,8 +241,18 @@ impl Arm {
             .max(0.0)
     }
 
+    /// Pression (Pa) dans le vérin de chaque segment pour tenir la pose.
+    #[must_use]
+    pub fn pressures(&self, s: &ArmState) -> Vec<f32> {
+        self.links
+            .iter()
+            .enumerate()
+            .map(|(i, l)| self.needed(s, i, Vec3::NEG_Y).abs() / (l.area * l.lever).max(1e-6))
+            .collect()
+    }
+
     /// Avance le bras. `orders` : tourelle puis segments (−1 à 1). `soil` : ce que le sol
-    /// oppose à l'outil.
+    /// oppose à l'outil. `power` : puissance du moteur (W).
     #[must_use]
     pub fn step(
         &self,
@@ -244,12 +260,15 @@ impl Arm {
         orders: &[f32; MAX_LINKS + 1],
         down: Vec3,
         soil: Resistance,
+        power: f32,
         dt: f32,
     ) -> ArmState {
         let mut n = *s;
         if let Some((_, rate)) = self.turret {
             n.slew = crate::physics::wrap_angle(s.slew + orders[0].clamp(-1.0, 1.0) * rate * dt);
         }
+        let mut rates = [0.0f32; MAX_LINKS];
+        let mut asked = 0.0;
         for (i, link) in self.links.iter().enumerate().take(MAX_LINKS) {
             let order = orders[i + 1].clamp(-1.0, 1.0);
             if order == 0.0 {
@@ -270,8 +289,12 @@ impl Arm {
             }
             // Il ralentit à l'approche de sa limite, puis cale.
             let spare = (1.0 - needed / link.torque().max(1.0)).clamp(0.0, 1.0);
-            let rate = link.rate() * order * (spare * 5.0).min(1.0);
-            n.links[i] = (n.links[i] + rate * dt).clamp(link.range[0], link.range[1]);
+            rates[i] = link.rate() * order * (spare * 5.0).min(1.0);
+            asked += needed.max(0.0) * rates[i].abs();
+        }
+        let share = (HYDRAULICS * power.max(0.0) / asked.max(1e-3)).min(1.0);
+        for ((angle, link), rate) in n.links.iter_mut().zip(&self.links).zip(rates) {
+            *angle = (*angle + rate * share * dt).clamp(link.range[0], link.range[1]);
         }
         n
     }
@@ -315,7 +338,7 @@ mod tests {
         let raise = |payload: f32| {
             let mut s = ArmState { payload, ..s };
             for _ in 0..20 {
-                s = arm.step(&s, &up, Vec3::NEG_Y, Resistance::default(), 0.05);
+                s = arm.step(&s, &up, Vec3::NEG_Y, Resistance::default(), 1.0e6, 0.05);
             }
             s.links[0]
         };
@@ -324,6 +347,32 @@ mod tests {
         // À vide, la vitesse vient du débit : Q / (A × levier).
         let free = 0.004 / (0.012 * 0.7);
         assert!((raise(0.0) / free - 1.0).abs() < 0.02, "{}", raise(0.0));
+    }
+
+    #[test]
+    fn the_engine_power_is_shared_between_the_cylinders() {
+        let arm = arm();
+        let s = ArmState {
+            payload: 800.0,
+            ..ArmState::default()
+        };
+        let speeds = |orders: [f32; MAX_LINKS + 1], power: f32| {
+            let n = arm.step(&s, &orders, Vec3::NEG_Y, Resistance::default(), power, 0.01);
+            [n.links[0] / 0.01, n.links[1] / 0.01]
+        };
+        let load = [0, 1].map(|i| arm.needed(&s, i, Vec3::NEG_Y));
+        let both = [0.0, 1.0, 1.0, 0.0, 0.0];
+        // 40 kW au moteur : 32 kW aux vérins, quel que soit le nombre de vérins menés.
+        for orders in [[0.0, 1.0, 0.0, 0.0, 0.0], both] {
+            let v = speeds(orders, 40_000.0);
+            let work = load[0] * v[0] + load[1] * v[1];
+            assert!((work / 32_000.0 - 1.0).abs() < 0.01, "{work}");
+        }
+        assert!(speeds(both, 40_000.0)[0] < speeds([0.0, 1.0, 0.0, 0.0, 0.0], 40_000.0)[0]);
+        // Moteur coupé, les clapets tiennent la charge ; elle ne monte plus.
+        assert_eq!(speeds(both, 0.0), [0.0; 2]);
+        let p = arm.pressures(&s)[0];
+        assert!((p * 0.012 * 0.7 / load[0] - 1.0).abs() < 1e-3);
     }
 
     #[test]

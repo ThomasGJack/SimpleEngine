@@ -4,6 +4,7 @@
 //! Tout passe par `Command` (annulable) : les réglages par `WriteFile` (le client relit le
 //! fichier à chaud), la foule et les amis par des lots de `CreateEntity` / `SetComponent`.
 
+use glam::Vec2;
 use se_command::{Command, EntityId, entity_by_id};
 use se_ecs::{CROWD_SETTINGS_FILE, CrowdPriority, CrowdSettings, CrowdStats};
 use serde_json::{Map, Value, json};
@@ -26,6 +27,60 @@ fn bring_model(assets: &std::path::Path, path: &str) -> Result<(), String> {
     Ok(())
 }
 
+impl ToolContext<'_> {
+    /// Démarche d'un modèle animé, ses clips reconnus d'après leur nom. `None` : pas de clip de
+    /// marche, ou pas d'animation dans ce moteur.
+    pub(crate) fn walking_gait(
+        &mut self,
+        model: &str,
+    ) -> Result<Option<se_anim::CrowdGait>, String> {
+        crate::dispatch::safe_path(self.assets_root, model, "glb")?;
+        // Le modèle du kit est écrit avec la foule : il peut manquer encore.
+        if model == crate::nav::NPC_MODEL || !self.engine.registry.contains("CrowdGait") {
+            return Ok(None);
+        }
+        bring_model(self.assets_root, model)?;
+        let skeleton = self
+            .anim_assets()
+            .skeleton(model)
+            .map_err(|e| format!("modèle « {model} » : {e}"))?;
+        let names: Vec<&str> = skeleton.clips.iter().map(|c| c.name.as_str()).collect();
+        Ok(gait_of(&names))
+    }
+}
+
+fn gait_of(clips: &[&str]) -> Option<se_anim::CrowdGait> {
+    let find = |words: &[&str]| {
+        let low = |c: &str| c.to_lowercase();
+        words
+            .iter()
+            .find_map(|w| clips.iter().find(|c| low(c) == *w))
+            .or_else(|| {
+                words
+                    .iter()
+                    .find_map(|w| clips.iter().find(|c| low(c).contains(w)))
+            })
+            .map(|c| (*c).to_owned())
+    };
+    let walk = find(&["marche", "walk"])?;
+    Some(se_anim::CrowdGait {
+        idle: find(&["repos", "idle", "stand"]).unwrap_or_else(|| walk.clone()),
+        run: find(&["course", "run", "sprint"]).unwrap_or_else(|| walk.clone()),
+        walk,
+        ..se_anim::CrowdGait::default()
+    })
+}
+
+/// Marche et apparence propres au passant de graine `seed`.
+pub(crate) fn walker_components(gait: &se_anim::CrowdGait, seed: u64) -> Map<String, Value> {
+    let mut state = seed ^ 0x2545_F491_4F6C_DD1D;
+    object_of(json!({
+        "Animator": { "clip": gait.idle, "time": unit(&mut state) * 2.0, "speed": 1.0, "looping": true },
+        "CrowdGait": gait,
+        "CrowdLook": se_ecs::CrowdLook::generate(seed),
+    }))
+}
+
 /// Définitions des outils de ce module.
 #[must_use]
 pub fn defs() -> Vec<ToolDef> {
@@ -33,7 +88,7 @@ pub fn defs() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "crowd_settings_get",
-            description: "Réglages du rendu de foule (assets/crowd.toml, valeurs par défaut s'il manque) : lod_distances [LOD1, LOD2] et impostor_distance (m, pour 1,8 m vu à 50°), hysteresis, fade_band, detailed_budget (personnages au LOD 0 hors amis), anim_rates (Hz par niveau, 0 = chaque image), max_distance, impostors, shadows, debug_colors (vert LOD 0, jaune LOD 1, orange LOD 2, rouge imposteur, bleu ami), enabled.",
+            description: "Réglages du rendu de foule (assets/crowd.toml, valeurs par défaut s'il manque) : lod_distances [LOD1, LOD2] et impostor_distance (m, pour 1,8 m vu à 50°), hysteresis, fade_band, detailed_budget (personnages au LOD 0 hors amis), full_distance et full_budget (m et nombre de personnages proches dessinés avec le relief, la rugosité et les images complètes de leur modèle ; 0 = jamais), anim_rates (Hz par niveau, 0 = chaque image), max_distance, impostors, shadows, debug_colors (vert LOD 0, jaune LOD 1, orange LOD 2, rouge imposteur, bleu ami), enabled.",
             schema: object(json!({}), &[]),
             permission: Read,
         },
@@ -83,7 +138,7 @@ pub fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "crowd_spawn_unique",
-            description: "Phase 81 (Cohue) : crée une foule de `count` personnages tous différents (défaut 1000, max 5000) qui se promènent : apparence propre à chacun (CrowdLook : teinte de peau, cheveux, couleurs du haut et du bas, taille, carrure, tirées de `seed`), tenues variées (avec ou sans chapeau, sac), boucles de promenade de vitesses différentes (certains s'arrêtent), démarche CrowdGait (clip repos / marche / course et vitesse de lecture choisis d'après le déplacement, sans glissement). Rendu sur le chemin foule (GPU, LOD, imposteurs recolorés). Ajoute caméra, sol et soleil si la scène est vide. Un seul lot annulable.",
+            description: "Phase 81 (Cohue) : crée une foule de `count` personnages tous différents (défaut 1000, max 5000) qui se promènent : apparence propre à chacun (CrowdLook : teinte de peau, cheveux, couleurs du haut et du bas, taille, carrure, tirées de `seed`), tenues variées (avec ou sans chapeau, sac), boucles de promenade de vitesses différentes (certains s'arrêtent), démarche CrowdGait (clip repos / marche / course et vitesse de lecture choisis d'après le déplacement, sans glissement). Avec un navmesh (nav_build), ils marchent dessus en évitant les obstacles (NavAgent, NavWander) et obéissent à crowd_goto ; sans navmesh, ils suivent des boucles à travers tout. Rendu sur le chemin foule (GPU, LOD, imposteurs recolorés). Ajoute caméra, sol et soleil si la scène est vide. Un seul lot annulable.",
             schema: object(
                 json!({
                     "count": { "type": "integer", "minimum": 1, "maximum": 5000 },
@@ -467,6 +522,7 @@ fn unique_components(
     area: f32,
     model: &str,
     outfits: &[Vec<String>],
+    gait: &se_anim::CrowdGait,
 ) -> Map<String, Value> {
     let mut state = seed.wrapping_mul(0x2545_F491_4F6C_DD1D) ^ u64::from(index);
     let mut r = || unit(&mut state);
@@ -489,9 +545,9 @@ fn unique_components(
             "rotation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]
         },
         "Model3d": { "model": model },
-        "Animator": { "clip": if speed > 0.0 { "marche" } else { "repos" }, "time": r() * 2.0, "speed": 1.0, "looping": true },
+        "Animator": { "clip": if speed > 0.0 { &gait.walk } else { &gait.idle }, "time": r() * 2.0, "speed": 1.0, "looping": true },
         "CrowdLook": serde_json::to_value(look).unwrap_or_default(),
-        "CrowdGait": {},
+        "CrowdGait": gait,
         "Stroll": { "center": center, "radius": radius, "speed": speed, "angle": angle,
                     "direction": direction, "pause": pause },
     });
@@ -499,6 +555,47 @@ fn unique_components(
         components["CrowdOutfit"] = json!({ "parts": outfit });
     }
     object_of(components)
+}
+
+/// Remplace la boucle d'un passant par une vraie marche sur le navmesh, à partir d'un point
+/// libre de la place, ou de tout le navmesh si la place n'en a pas.
+fn walk_on_mesh(components: &mut Map<String, Value>, mesh: &se_nav::NavMesh, area: f32, seed: u64) {
+    let mut rng = se_nav::Rng::new(seed);
+    let half = area * 0.5;
+    let c = mesh.config();
+    let zones = [
+        (Vec2::new(-half, -area), Vec2::new(half, 0.0)),
+        (Vec2::from(c.min), Vec2::from(c.max)),
+    ];
+    let free = zones.into_iter().find_map(|(low, high)| {
+        (0..60).find_map(|_| {
+            let p = low + Vec2::new(rng.next_f32(), rng.next_f32()) * (high - low);
+            mesh.is_walkable(p).then_some(p)
+        })
+    });
+    let Some(p) = free else {
+        return;
+    };
+    let speed = components
+        .remove("Stroll")
+        .and_then(|s| s["speed"].as_f64())
+        .unwrap_or(0.0);
+    components["Transform3d"]["translation"] = json!([p.x, mesh.height(p), p.y]);
+    let agent = se_nav::NavAgent {
+        speed: if speed > 0.0 { speed as f32 } else { 1.3 },
+        ..se_nav::NavAgent::default()
+    };
+    components.insert("NavAgent".into(), json!(agent));
+    // Les immobiles attendent sur place un ordre (crowd_goto).
+    if speed > 0.0 {
+        let wander = se_nav::NavWander {
+            targets: Vec::new(),
+            radius: half.max(10.0),
+            nearest: 0,
+            rng,
+        };
+        components.insert("NavWander".into(), json!(wander));
+    }
 }
 
 fn spawn_unique(ctx: &mut ToolContext<'_>, client: &str, args: &Map<String, Value>) -> Out {
@@ -546,15 +643,24 @@ fn spawn_unique(ctx: &mut ToolContext<'_>, client: &str, args: &Map<String, Valu
             ));
         }
     }
+    let gait = ctx.walking_gait(&model)?.unwrap_or_default();
+    let mesh = (ctx.engine.world)
+        .get_resource::<se_nav::NavWorld>()
+        .map(|n| &n.mesh);
     let mut commands: Vec<Command> = (0..count)
-        .map(|i| Command::CreateEntity {
-            id: None,
-            components: unique_components(i, seed, area, &model, &outfits)
-                .into_iter()
-                .collect(),
-            scene_order: None,
+        .map(|i| {
+            let mut components = unique_components(i, seed, area, &model, &outfits, &gait);
+            if let Some(mesh) = mesh {
+                walk_on_mesh(&mut components, mesh, area, seed.wrapping_add(u64::from(i)));
+            }
+            Command::CreateEntity {
+                id: None,
+                components: components.into_iter().collect(),
+                scene_order: None,
+            }
         })
         .collect();
+    let on_mesh = mesh.is_some();
     let world = &mut ctx.engine.world;
     let has_camera = world
         .query::<&se_ecs::Camera3d>()
@@ -616,9 +722,14 @@ fn spawn_unique(ctx: &mut ToolContext<'_>, client: &str, args: &Map<String, Valu
     text(
         format!(
             "{count} personnages tous différents créés (graine {seed}, place de {area:.0} m) ; \
-             run quelques ticks, screenshot puis crowd_stats et crowd_uniqueness"
+             {} ; run quelques ticks, screenshot puis crowd_stats et crowd_uniqueness",
+            if on_mesh {
+                "ils marchent sur le navmesh (NavAgent)"
+            } else {
+                "sans navmesh ils suivent des boucles : nav_build avant cet outil pour qu'ils évitent les obstacles"
+            }
         ),
-        &json!({ "count": count, "seed": seed, "area": area, "outfits": outfits.len(), "batch": out }),
+        &json!({ "count": count, "seed": seed, "area": area, "outfits": outfits.len(), "navigation": on_mesh, "batch": out }),
     )
 }
 
@@ -707,6 +818,21 @@ fn uniqueness(ctx: &mut ToolContext<'_>) -> Out {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn walking_clips_are_found_by_name() {
+        let gait = gait_of(&["Idle", "Walk", "Sprint"]).unwrap();
+        assert_eq!(
+            (&*gait.idle, &*gait.walk, &*gait.run),
+            ("Idle", "Walk", "Sprint")
+        );
+        let gait = gait_of(&["course", "marche", "marche_arriere", "repos"]).unwrap();
+        assert_eq!(
+            (&*gait.idle, &*gait.walk, &*gait.run),
+            ("repos", "marche", "course")
+        );
+        assert!(gait_of(&["ouvrir"]).is_none());
+    }
 
     #[test]
     fn grid_components_are_complete() {

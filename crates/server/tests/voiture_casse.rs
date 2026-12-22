@@ -177,7 +177,11 @@ fn une_voiture_lancee_casse_le_decor_devant_tous_les_joueurs() {
         peak = peak.max(live(&mut table, &mut screens, 0.05));
         for ((_, id), (before, since, after)) in placed.iter().zip(&mut speeds) {
             let car = state(&mut table, *id);
-            assert!(car.speed > -0.2, "le décor renvoie la voiture : {car:?}");
+            // Plus loin, le frein à main peut la mettre en travers.
+            assert!(
+                *since > 12 || car.speed > -0.2,
+                "le décor renvoie la voiture : {car:?}"
+            );
             // L'avant à 1 m de l'obstacle, cabane comprise.
             if car.position.z > Z + 5.0 {
                 *before = car.speed;

@@ -31,7 +31,7 @@ use se_vehicle::{EngineTrouble, Vehicle, VehicleDamage, VehicleDebris};
 
 use crate::model_cache::ModelCache;
 use crate::view3d::Scene3d;
-use pieces::{CarModel, Slot, Wreck};
+use pieces::{CarModel, DOORS, Slot, Wreck};
 use wheels::Motion;
 pub(crate) use wheels::Rolling;
 
@@ -221,12 +221,20 @@ impl CarViews {
             }
             keep
         });
+        let riders: Vec<(Entity, usize, f32)> = se_vehicle::occupants::riders(world)
+            .into_iter()
+            .filter_map(|(rider, vehicle, aboard)| {
+                Some((vehicle, seen.kept.place(rider, &scene.entities)?, aboard))
+            })
+            .collect();
         let mut rolling = 0;
         let mut fires = 0;
         for row in rows {
             let near = row.distance < ROLL_DISTANCE && rolling < MAX_ROLLING;
             rolling += usize::from(near);
-            self.show(scene, world, &mut gpu, &seen, &look, &row, near, &mut fires);
+            self.show(
+                scene, world, &mut gpu, &seen, &look, &row, &riders, near, &mut fires,
+            );
         }
         self.show_fallen(scene, world, &mut gpu, &seen, &look);
         let now = scene.instant;
@@ -296,6 +304,7 @@ impl CarViews {
         seen: &Seen<'_>,
         look: &Look,
         row: &Row,
+        riders: &[(Entity, usize, f32)],
         near: bool,
         fires: &mut usize,
     ) {
@@ -406,11 +415,24 @@ impl CarViews {
                     ),
             )
             * view.motion.lean();
+        // Une portière tourne sur sa charnière.
+        let part_at = |slot: Slot| match slot {
+            Slot::Door { index, .. } => {
+                let Some((point, axis)) = car.hinge(DOORS[index], wreck) else {
+                    return body_at;
+                };
+                body_at
+                    * Mat4::from_translation(point)
+                    * Mat4::from_axis_angle(axis, view.motion.doors[index])
+                    * Mat4::from_translation(-point)
+            }
+            _ => body_at,
+        };
         let mut body = None;
         for (slot, id) in models {
             match *slot {
                 Slot::Body => body = Some(*id),
-                Slot::Glass => {
+                Slot::Glass | Slot::Door { glass: true, .. } => {
                     let glass = car
                         .glass_color()
                         .filter(|_| base.material.is_none() && row.distance < GLASS_DISTANCE)
@@ -423,7 +445,10 @@ impl CarViews {
                             ..MaterialOverride::default()
                         });
                     let tint = if glass.is_some() { [1.0; 4] } else { base.tint };
-                    add(*id, body_at, tint, glass.or(base.material));
+                    add(*id, part_at(*slot), tint, glass.or(base.material));
+                }
+                Slot::Door { .. } => {
+                    add(*id, part_at(*slot), base.tint, base.material);
                 }
                 Slot::Hanging(role) => {
                     let Some((point, axis)) = car.hinge(role, wreck) else {
@@ -486,6 +511,14 @@ impl CarViews {
             }
         }
         scene.wheels.append(&mut wheels);
+        // Ceux qui sont à bord penchent avec la caisse.
+        let shift = body_at * car_at.inverse();
+        for (_, place, aboard) in riders.iter().filter(|r| r.0 == row.entity) {
+            if let Some(rider) = scene.instances.get_mut(*place) {
+                let moved = shift * rider.transform;
+                rider.transform = rider.transform + (moved - rider.transform) * *aboard;
+            }
+        }
         if let (Some(id), Some(slot)) = (body, scene.instances.get_mut(row.place)) {
             slot.model = id;
             slot.tint = base.tint;

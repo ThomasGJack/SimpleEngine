@@ -7,7 +7,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 ## Modules
 
 - [entity](#entity) : Entités et composants (11)
-- [world](#world) : Requêtes sur le monde (2)
+- [world](#world) : Requêtes sur le monde (4)
 - [timer](#timer) : Attendre, répéter (4)
 - [message](#message) : Messages entre scripts (4)
 - [zone](#zone) : Qui est dans une zone (2)
@@ -17,7 +17,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [gas](#gas) : Gaz réels : pression, fuites, vérins, explosions (7)
 - [heat](#heat) : Chaleur et feu : allumer, éteindre, mesurer (6)
 - [electric](#electric) : Électricité : brancher, couper, réparer, mesurer (5)
-- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (15)
+- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (18)
 - [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (5)
 - [space](#space) : Vaisseaux spatiaux : orbites, amarrage, passagers (8)
 - [structure](#structure) : Bâtiments qui portent une charge et s'effondrent, explosions, débris (3)
@@ -281,7 +281,7 @@ end
 
 ### on_break
 
-L'entité (composant Breakable) vient de se briser : ce qui l'a frappée, son nombre de morceaux, le point d'impact et l'énergie du choc (J).
+L'entité (composant Breakable) vient de se briser : ce qui l'a frappée, son nombre de morceaux, le point d'impact et l'énergie du choc (J). Reçu une seule fois par objet, même si la brèche s'agrandit ; un objet réparé peut se briser de nouveau. Un objet brisé porte Rubble au lieu de Breakable : world.query("Rubble") le retrouve pour le réparer.
 
 ```lua
 function on_break(self: EntityId, by: EntityId?, pieces: number, position: Vec3, energy: number)
@@ -480,6 +480,29 @@ Numéros des entités qui ont tous ces composants, triés.
 ```lua
 for _, id in world.query("Transform3d", "Name") do
     log.info(entity.get(id, "Name"))
+end
+```
+
+### world.find
+
+`world.find(name: string): EntityId?`
+
+Entité qui porte ce nom, ou nil. S'il y en a plusieurs, la première.
+
+```lua
+local joueur = world.find("Joueur")
+if joueur ~= nil then log.info("trouvé", joueur) end
+```
+
+### world.find_all
+
+`world.find_all(name: string): {EntityId}`
+
+Entités de ce nom, numérotées ou non : « piece », « piece 2 », « piece 3 ».
+
+```lua
+for _, piece in world.find_all("piece") do
+    log.info(entity.get(piece, "Name"))
 end
 ```
 
@@ -1313,12 +1336,54 @@ log.info("vers le garage", vehicle.switch_rails(garage, true))
 
 `vehicle.repair(vehicle: EntityId, part: string?): {string}`
 
-Répare une pièce, ou tout le véhicule et son plein, et renvoie les pièces réparées.
+Répare une pièce, ou tout le véhicule et son plein, et renvoie les pièces réparées. Pièces de l'atelier (« moteur ») ou de carrosserie, en anglais ou en français : hood, door_fl, « portière avant gauche », « vitres », body pour la tôle.
 
 ```lua
 local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
 vehicle.repair(auto, "moteur")
 log.info(#vehicle.repair(auto), "pièces remises à neuf")
+```
+
+### vehicle.damage
+
+`vehicle.damage(vehicle: EntityId): {intact: boolean, unbreakable: string?, dents: {{face: string, depth_cm: number, width_cm: number, height_cm: number, at: {number}}}, broken: {string}, hanging: {string}, fallen: {string}, cracks: number, engine: string, driving_percent: {front: number, rear: number, left: number, right: number}, known_parts: {string}, on_ground: {{id: EntityId, part: string, position: {number}}}, shell: {enabled: boolean, material: string, stiffness: number, hold: number, glass: boolean, fire: boolean, fire_seconds: number, debris_seconds: number}}`
+
+Carrosserie d'un véhicule : enfoncements (cm), vitres et feux cassés, pièces qui pendent ou tombées, moteur (none, smoke, fire, burnt) et effet sur la conduite (%).
+
+```lua
+local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
+vehicle.crash(auto, { side = "left", speed_kmh = 40 })
+for _, choc in vehicle.damage(auto).dents do
+    log.info(choc.face, choc.depth_cm, "cm")
+end
+```
+
+### vehicle.crash
+
+`vehicle.crash(vehicle: EntityId, args: {side: string?, point: {number}?, direction: {number}?, speed_kmh: number?, energy_kj: number?, width: number?}?): {speed_kmh: number, energy_kj: number, face: string, depth_cm: number, broken: {string}, hanging: {string}, fallen: {string}, engine: string, jolt_kmh: number, driving_percent: {front: number, rear: number, left: number, right: number}}`
+
+Frappe un véhicule comme un vrai choc, sans le déplacer, et renvoie ce qui a cassé. side : front, rear, left, right, roof, front_left, front_right, rear_left, rear_right ; width : 4 m un mur, 0.3 un poteau. Chaque choc, vrai ou d'essai, envoie aussi le message « vehicle_damage ».
+
+```lua
+function on_start(self: EntityId)
+    message.on("vehicle_damage", "choc")
+    local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
+    vehicle.crash(auto, { side = "front", speed_kmh = 60, width = 0.3 })
+end
+function choc(self: EntityId, info: any, auto: EntityId?)
+    log.info("véhicule", auto, "moteur", info.engine, "pièces tombées", #info.fallen)
+end
+```
+
+### vehicle.shell
+
+`vehicle.shell(vehicle: EntityId, settings: {enabled: boolean?, material: string?, stiffness: number?, hold: number?, glass: boolean?, fire: boolean?, fire_seconds: number?, debris_seconds: number?})`
+
+Règle la casse d'un véhicule : matière et raideur de la tôle (3 : blindée, 0.3 : tôle de cinéma), tenue des pièces, verre, feu, durée des pièces au sol. Un réglage absent ne change pas.
+
+```lua
+local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
+vehicle.shell(auto, { material = "aluminium_alloy", stiffness = 3, fire = false })
 ```
 
 ### vehicle.naval
@@ -1751,19 +1816,22 @@ log.info(table.concat(scene.list(), ", "))
 
 ### ui.open
 
-`ui.open(screen: string, replace: boolean?)`
+`ui.open(screen: string, replace: boolean?, player: EntityId?)`
 
-Ouvre un écran .seui par-dessus les autres, ou à la place de l'écran courant.
+Ouvre un écran .seui par-dessus les autres, ou à la place de l'écran courant. Depuis le serveur, donner le joueur : l'écran s'ouvre chez lui, et net.on("ui.action", …) dit quels boutons il presse.
 
 ```lua
 ui.open("pause")
+for _, joueur in net.players() do
+    ui.open("shop", false, joueur.entity)
+end
 ```
 
 ### ui.close
 
-`ui.close(): boolean`
+`ui.close(player: EntityId?): boolean`
 
-Ferme l'écran du dessus ; faux s'il n'y en avait pas.
+Ferme l'écran du dessus ; faux s'il n'y en avait pas. Depuis le serveur, donner le joueur.
 
 ```lua
 ui.open("pause")
@@ -1804,9 +1872,9 @@ log.info("volume", ui.get("options.audio.master"))
 
 ### ui.set
 
-`ui.set(key: string, value: UiValue)`
+`ui.set(key: string, value: UiValue, player: EntityId?)`
 
-Change la valeur d'un élément de l'écran du dessus.
+Change la valeur d'un élément de l'écran du dessus. Depuis le serveur, donner le joueur.
 
 ```lua
 ui.open("options.audio")

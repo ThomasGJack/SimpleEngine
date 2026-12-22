@@ -45,6 +45,24 @@ pub struct Upload<'a> {
     pub rows: u32,
 }
 
+/// Rôle d'une image dans une matière.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum MapRole {
+    /// Couleur ou émission (sRGB).
+    Color,
+    /// Relief.
+    Normal,
+    /// Occlusion, rugosité, métal : valeurs brutes.
+    Data,
+}
+
+/// Texture d'une carte de matière, tous niveaux à la suite.
+pub(crate) struct MapUpload {
+    pub format: wgpu::TextureFormat,
+    pub levels: u32,
+    pub data: Vec<u8>,
+}
+
 impl ImageData {
     /// Construit une image à partir de pixels RGBA bruts.
     ///
@@ -197,12 +215,7 @@ impl ImageData {
     /// couleur.
     #[must_use]
     pub fn upload(&self, features: wgpu::Features, normal: bool) -> Upload<'_> {
-        if let Some((format, level)) = self
-            .compressed
-            .as_ref()
-            .filter(|c| c.format.is_normal() == normal && c.format.supported(features))
-            .and_then(|c| Some((c.format, c.levels.first()?)))
-        {
+        if let Some((format, level)) = self.compressed_level(features, normal, 0) {
             let (bytes_per_row, rows) = format.rows(self.width, self.height);
             return Upload {
                 format: format.wgpu(),
@@ -223,7 +236,106 @@ impl ImageData {
         }
     }
 
-    /// Décode un PNG en mémoire. `origin` sert uniquement aux messages d'erreur.
+    /// Niveau `level` des données compressées, si ce GPU les lit.
+    fn compressed_level(
+        &self,
+        features: wgpu::Features,
+        normal: bool,
+        level: usize,
+    ) -> Option<(Format, &Vec<u8>)> {
+        self.compressed
+            .as_ref()
+            .filter(|c| c.format.is_normal() == normal && c.format.supported(features))
+            .and_then(|c| Some((c.format, c.levels.get(level)?)))
+    }
+
+    /// Texture à envoyer pour une carte de matière, avec ses images de moitié en moitié (sans
+    /// elles, le relief et les reflets scintillent au loin). `smaller` : ces images quand le
+    /// fichier ne les a pas.
+    pub(crate) fn upload_map(
+        &self,
+        features: wgpu::Features,
+        role: MapRole,
+        smaller: &[Self],
+    ) -> MapUpload {
+        let normal = role == MapRole::Normal;
+        let linear = |f: wgpu::TextureFormat| {
+            if role == MapRole::Data {
+                f.remove_srgb_suffix()
+            } else {
+                f
+            }
+        };
+        if let Some(c) = self
+            .compressed
+            .as_ref()
+            .filter(|_| self.compressed_level(features, normal, 0).is_some())
+        {
+            let mut levels: Vec<&[u8]> = c.levels.iter().map(Vec::as_slice).collect();
+            if levels.len() == 1 {
+                // Image déjà réduite par le streaming : les suivantes sont à part.
+                let next = smaller.iter().map_while(|s| s.compressed.as_ref());
+                levels.extend(
+                    next.filter(|n| n.format == c.format)
+                        .filter_map(|n| n.levels.first())
+                        .map(Vec::as_slice),
+                );
+            }
+            return MapUpload {
+                format: linear(c.format.wgpu()),
+                levels: levels.len() as u32,
+                data: levels.concat(),
+            };
+        }
+        let mut data = self.rgba.clone();
+        let mut last: std::borrow::Cow<'_, Self> = std::borrow::Cow::Borrowed(self);
+        let mut levels = 1;
+        while last.width > 1 || last.height > 1 {
+            let (w, h) = ((last.width / 2).max(1), (last.height / 2).max(1));
+            last = match smaller.get(levels as usize - 1) {
+                Some(ready) if (ready.width, ready.height) == (w, h) => {
+                    std::borrow::Cow::Borrowed(ready)
+                }
+                _ => std::borrow::Cow::Owned(last.halved()),
+            };
+            data.extend_from_slice(&last.rgba);
+            levels += 1;
+        }
+        MapUpload {
+            format: linear(self.upload(wgpu::Features::empty(), normal).format),
+            levels,
+            data,
+        }
+    }
+
+    /// Moyenne de 2×2 pixels, côtés impairs arrondis au-dessous (taille des images réduites
+    /// d'une texture du GPU).
+    fn halved(&self) -> Self {
+        let (width, height) = ((self.width / 2).max(1), (self.height / 2).max(1));
+        let at = |x: u32, y: u32| {
+            4 * (y.min(self.height - 1) as usize * self.width as usize
+                + x.min(self.width - 1) as usize)
+        };
+        let mut rgba = Vec::with_capacity(4 * width as usize * height as usize);
+        for y in 0..height {
+            for x in 0..width {
+                let corners =
+                    [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(a, b)| at(2 * x + a, 2 * y + b));
+                for k in 0..4 {
+                    let sum: u32 = corners.iter().map(|c| u32::from(self.rgba[c + k])).sum();
+                    rgba.push(((sum + 2) / 4) as u8);
+                }
+            }
+        }
+        Self {
+            width,
+            height,
+            rgba,
+            compressed: None,
+        }
+    }
+
+    /// Décode un PNG (ou un JPEG, courant dans les `.glb`) en mémoire. `origin` sert uniquement aux messages d'erreur.
     ///
     /// Passe par le cache des assets préparés s'il est actif (phase 101, voir
     /// [`crate::set_prepared_cache_dir`]) : même résultat, plus rapide au second chargement.
@@ -236,7 +348,12 @@ impl ImageData {
 
     /// Décode un PNG sans passer par le cache.
     pub(crate) fn decode_png(bytes: &[u8], origin: &str) -> Result<Self, RenderError> {
-        let decoded = image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
+        let format = if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+            image::ImageFormat::Jpeg
+        } else {
+            image::ImageFormat::Png
+        };
+        let decoded = image::load_from_memory_with_format(bytes, format)
             .map_err(|e| RenderError::DecodeImage {
                 origin: origin.to_owned(),
                 message: e.to_string(),

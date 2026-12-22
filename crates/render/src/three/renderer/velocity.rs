@@ -9,7 +9,7 @@
 use super::*;
 
 /// Format de la vitesse : écart en UV.
-pub(crate) const VELOCITY_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
+pub(crate) const VELOCITY_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// Objets suivis au plus dans une image (les plus proches d'abord).
 const MAX_MOVERS: usize = 8192;
 /// Au-delà (m), un objet à squelette suit son mouvement d'ensemble, sans ses membres.

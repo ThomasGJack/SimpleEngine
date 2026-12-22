@@ -245,10 +245,12 @@ fn model(vertices: Vec<Vertex3d>) -> ModelData {
             vertices,
             material: 0,
             skin: Vec::new(),
+            detail: Vec::new(),
             morph_targets: Vec::new(),
         }],
         materials: vec![MaterialData::default()],
         images: Vec::new(),
+        notes: Vec::new(),
         skeleton: se_render::Skeleton::default(),
     }
 }

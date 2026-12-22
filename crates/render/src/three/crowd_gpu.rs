@@ -25,7 +25,7 @@ const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// Taille d'une case de l'atlas d'imposteurs (largeur, hauteur), en pixels.
 pub const IMPOSTOR_TILE: (u32, u32) = (48, 96);
 /// Côté des couches de texture des matériaux de foule.
-const MATERIAL_TEXTURE_SIZE: u32 = 256;
+pub const CROWD_TEXTURE_SIZE: u32 = 256;
 /// Nombre de niveaux en maillage.
 const MESH_LEVELS: usize = 3;
 
@@ -598,21 +598,28 @@ impl CrowdRenderer {
         for (level, model) in levels.iter().enumerate() {
             let layer_offset = layer_count;
             for image in &model.images {
-                layers.extend(resize_layer(image, MATERIAL_TEXTURE_SIZE));
+                layers.extend(resize_layer(image, CROWD_TEXTURE_SIZE));
                 layer_count += 1;
             }
             let material_offset = materials.len() as u32;
-            materials.extend(model.materials.iter().map(|m| {
+            materials.extend(model.materials.iter().enumerate().map(|(index, m)| {
+                // De loin, chaque carte compte pour sa moyenne.
+                let average = model.average_material(index);
                 CrowdMaterialRaw {
                     base_color: m.base_color,
                     emissive: [
-                        m.emissive[0],
-                        m.emissive[1],
-                        m.emissive[2],
+                        average.emissive[0],
+                        average.emissive[1],
+                        average.emissive[2],
                         m.base_color_texture
                             .map_or(-1.0, |i| (layer_offset + i as u32) as f32),
                     ],
-                    params: [m.metallic, m.roughness, look_slot_of(&m.name) as f32, 0.0],
+                    params: [
+                        average.metallic,
+                        average.roughness,
+                        look_slot_of(&m.name) as f32,
+                        0.0,
+                    ],
                 }
             }));
             let (vertices, indices) = flatten_lod(model, material_offset)?;
@@ -632,7 +639,7 @@ impl CrowdRenderer {
             });
         }
         if layer_count == 0 {
-            layers = vec![255; (MATERIAL_TEXTURE_SIZE * MATERIAL_TEXTURE_SIZE * 4) as usize];
+            layers = vec![255; (CROWD_TEXTURE_SIZE * CROWD_TEXTURE_SIZE * 4) as usize];
             layer_count = 1;
         }
         let layer_limit = device.limits().max_texture_array_layers;
@@ -666,8 +673,8 @@ impl CrowdRenderer {
             &wgpu::TextureDescriptor {
                 label: Some("se_render.crowd_material_textures"),
                 size: wgpu::Extent3d {
-                    width: MATERIAL_TEXTURE_SIZE,
-                    height: MATERIAL_TEXTURE_SIZE,
+                    width: CROWD_TEXTURE_SIZE,
+                    height: CROWD_TEXTURE_SIZE,
                     depth_or_array_layers: layer_count,
                 },
                 mip_level_count: 1,

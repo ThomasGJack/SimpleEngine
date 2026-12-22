@@ -1,6 +1,7 @@
 //! Voitures qui se cassent, du choc à la pièce sur la route, dans une vraie partie.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use bevy_ecs::change_detection::DetectChanges;
 use bevy_ecs::entity::Entity;
 use glam::{Vec2, Vec3};
 use se_command::EntityId;
@@ -8,6 +9,7 @@ use se_core::Engine;
 use se_ecs::{Model3d, Transform3d};
 use se_physics::{BodyKind, Collider3d, ColliderShape3d, CollisionLayer, RigidBody3d};
 use se_vehicle::damage::parts::usual_place;
+use se_vehicle::damage::tools::{CrashWish, DAMAGE_MESSAGE, crash_command};
 use se_vehicle::damage::{Role, step::body_box};
 use se_vehicle::{
     EngineTrouble, RealCarParams, Vehicle, VehicleControls, VehicleDamage, VehicleDebris,
@@ -288,4 +290,146 @@ fn a_car_without_damage_stays_whole() {
     });
     run(&mut e, 30);
     assert!(e.world.get::<VehicleDamage>(c).is_none());
+}
+
+/// Le rapport de gaz montre une explosion longtemps après son souffle : elle ne frappe qu'une
+/// fois, et la suivante compte aussi.
+#[test]
+fn a_blast_strikes_once() {
+    let mut e = game();
+    let c = car(&mut e, 1, Vec2::ZERO, 0.0, 0.0);
+    run(&mut e, 5);
+    let blast = |x: f32, hit: bool| se_gas::BlastReport {
+        id: EntityId(50),
+        kind: "explosion",
+        position: [x, 0.5, 0.0],
+        energy: 1e7,
+        pressure: 0.0,
+        hits: hit
+            .then_some(se_gas::BlastHit {
+                id: EntityId(1),
+                distance: x.abs(),
+                pressure: 120_000.0,
+                speed: 0.0,
+                sheltered: false,
+            })
+            .into_iter()
+            .collect(),
+    };
+    let mut show = |list: Vec<se_gas::BlastReport>| {
+        for _ in 0..3 {
+            e.world.insert_resource(se_gas::GasReport {
+                blasts: list.clone(),
+                ..se_gas::GasReport::default()
+            });
+            se_vehicle::damage_system(&mut e.world);
+        }
+        let d = e.world.get::<VehicleDamage>(c);
+        d.map_or(0.0, |d| d.dents.iter().map(|d| d.depth).sum::<f32>())
+    };
+    // L'onde n'a pas encore atteint la voiture.
+    assert_eq!(show(vec![blast(6.0, false)]), 0.0);
+    let once = show(vec![blast(6.0, true)]);
+    assert!(once > 0.02, "{once}");
+    assert_eq!(show(vec![blast(6.0, true)]), once);
+    let twice = show(vec![blast(6.0, true), blast(-6.0, true)]);
+    assert!(twice > 1.5 * once, "{once} {twice}");
+    // La première est oubliée du rapport.
+    assert_eq!(show(vec![blast(-6.0, true)]), twice);
+}
+
+/// Le réseau et les sauvegardes relisent ce qui est marqué écrit : une épave garée ne l'est
+/// jamais, même quand une pièce pend ou que le moteur brûle.
+#[test]
+fn a_parked_wreck_is_never_written() {
+    let mut e = game();
+    let c = car(&mut e, 1, Vec2::ZERO, 0.0, 0.0);
+    let mut d = VehicleDamage {
+        engine: EngineTrouble::Fire,
+        ..VehicleDamage::default()
+    };
+    d.loose.add(Role::Hood);
+    e.world.entity_mut(c).insert(d);
+    run(&mut e, 5);
+    let written = |e: &Engine| {
+        let car = e.world.entity(c);
+        car.get_ref::<VehicleDamage>().unwrap().last_changed()
+    };
+    let before = written(&e);
+    run(&mut e, 100);
+    assert_eq!(written(&e), before);
+}
+
+/// Une pièce qui se balance sans fin coûterait du débit à tous les joueurs.
+#[test]
+fn every_piece_comes_to_rest() {
+    let mut e = game();
+    wall(
+        &mut e,
+        Vec3::new(50.0, -0.5, 0.0),
+        Vec3::new(200.0, 0.5, 80.0),
+    );
+    for i in 0..12 {
+        let x = i as f32 * 9.0;
+        wall(&mut e, Vec3::new(x, 1.5, -11.0), Vec3::new(3.5, 1.5, 1.0));
+        car(&mut e, i + 1, Vec2::new(x, 0.0), 0.0, 50.0 + i as f32 * 8.0);
+    }
+    run(&mut e, 400);
+    let mut pieces = e.world.query::<(&VehicleDebris, &RigidBody3d)>();
+    let awake: Vec<_> = pieces
+        .iter(&e.world)
+        .filter(|(_, b)| b.velocity != Vec3::ZERO)
+        .map(|(d, b)| (d.part, b.velocity))
+        .collect();
+    assert!(pieces.iter(&e.world).count() > 40);
+    assert!(awake.is_empty(), "{awake:?}");
+}
+
+/// Le choc d'essai des outils casse autant que le même mur pris en roulant.
+#[test]
+fn a_test_crash_matches_the_real_one() {
+    let mut e = game();
+    wall(&mut e, Vec3::new(0.0, 1.5, -11.0), Vec3::new(6.0, 1.5, 1.0));
+    let real = car(&mut e, 1, Vec2::ZERO, 0.0, 60.0);
+    let still = car(&mut e, 2, Vec2::new(40.0, 0.0), 0.7, 0.0);
+    run(&mut e, 20);
+    let wish = CrashWish {
+        speed_kmh: Some(60.0),
+        ..CrashWish::default()
+    };
+    let (command, report) = crash_command(&mut e.world, EntityId(2), &wish).unwrap();
+    command.apply(&mut e.world, &e.registry).unwrap();
+    let deep = |c: Entity| {
+        let d = e.world.get::<VehicleDamage>(c).unwrap();
+        d.dents.iter().map(|d| d.depth).fold(0.0, f32::max)
+    };
+    let (a, b) = (deep(real), deep(still));
+    assert!((a / b - 1.0).abs() < 0.12, "{a} {b} {report:?}");
+    let front = |c: Entity| e.world.get::<VehicleState>(c).unwrap().car.damage[0];
+    assert!((front(real) - front(still)).abs() < 0.12, "{report:?}");
+}
+
+/// Un vrai choc prévient les scripts, avec le véhicule comme expéditeur.
+#[test]
+fn a_crash_is_told_to_scripts() {
+    let mut e = game();
+    wall(&mut e, Vec3::new(0.0, 1.5, -11.0), Vec3::new(6.0, 1.5, 1.0));
+    car(&mut e, 7, Vec2::ZERO, 0.0, 60.0);
+    run(&mut e, 20);
+    let signals = e.world.resource::<se_command::Signals>();
+    let told: Vec<_> = signals
+        .since(0)
+        .0
+        .filter_map(|s| match s {
+            se_command::Signal::Message {
+                name, data, from, ..
+            } if name == DAMAGE_MESSAGE => Some((data.clone(), *from)),
+            _ => None,
+        })
+        .collect();
+    let (data, from) = told.first().expect("un message");
+    assert_eq!(*from, Some(EntityId(7)));
+    let fallen = data["fallen"].as_array().unwrap();
+    assert!(fallen.contains(&"bumper_front".into()), "{data}");
+    assert!(data["jolt_kmh"].as_f64().unwrap() > 40.0, "{data}");
 }

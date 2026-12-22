@@ -118,6 +118,7 @@ pub fn server_tool_defs() -> Vec<ToolDef> {
     // Phase 141 : portes, objets, corps touchable, essai à latence donnée.
     defs.extend(crate::actions::tool_defs());
     defs.extend(crate::smoothing::tool_defs());
+    defs.extend(crate::walking::tool_defs());
     // Phase 142 : ce que les joueurs gardent.
     defs.extend(crate::player_state::tool_defs());
     defs.extend(crate::endurance::tool_defs());
@@ -271,6 +272,9 @@ pub fn call(game: &mut GameServer, tool: &str, args: &Map<String, Value>) -> Out
         return out;
     }
     if let Some(out) = crate::player_state::call(game, tool, args) {
+        return out;
+    }
+    if let Some(out) = crate::walking::call(game, tool, args) {
         return out;
     }
     if let Some(out) = crate::smoothing::call(game, tool, args) {

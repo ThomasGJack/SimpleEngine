@@ -12,8 +12,9 @@ use se_command::{EntityId, IdAllocator};
 use se_ecs::Transform3d;
 
 use crate::VehicleError;
-use crate::components::{Seated, Seats, Vehicle, VehicleAi, seat_offset};
+use crate::components::{Seated, Seats, Vehicle, VehicleAi};
 use crate::ground::Ground;
+use crate::occupants::CameFrom;
 use crate::state::VehicleState;
 
 /// Vitesse (m/s) au-delà de laquelle on ne peut pas descendre (sauf `force`).
@@ -174,7 +175,7 @@ fn list(free: &[usize]) -> String {
 /// Pose d'un passager assis à la place `seat`.
 #[must_use]
 pub fn seat_transform(vehicle: &Vehicle, state: &VehicleState, seat: usize) -> Transform3d {
-    let offset = seat_offset(&vehicle.params, seat);
+    let offset = vehicle.seat_place(seat).offset;
     let mut pose = state.transform(&Transform3d::IDENTITY);
     pose.translate(state.rotation() * offset);
     pose
@@ -225,7 +226,12 @@ pub fn plan_exit(
     let side = if seated.seat % 2 == 0 { -1.0 } else { 1.0 };
     let (sin, cos) = state.yaw.sin_cos();
     let right = Vec3::new(cos, 0.0, -sin);
-    let mut at = state.position + right * side * (v.params.width() * 0.5 + 0.8);
+    // À la hauteur de son siège, sans dépasser le nez ni la queue.
+    let along = v.seat_place(usize::from(seated.seat)).offset.z;
+    let half = v.params.length() * 0.45;
+    let mut at = state.position
+        + right * side * (v.params.width() * 0.5 + 0.8)
+        + Vec3::new(sin, 0.0, cos) * along.clamp(-half, half);
     at.y = ground.height_from(at.x, at.z, at.y);
     // Jamais dans un mur ni dans la voiture d'à côté (phase 114).
     if let Some(physics) = world.get_resource::<se_physics::Physics3d>() {
@@ -262,6 +268,9 @@ pub fn enter_vehicle(
     world.entity_mut(vehicle).insert(plan.seats);
     let mut p = world.entity_mut(passenger);
     p.insert(plan.seated);
+    if let Some(t) = p.get::<Transform3d>().copied() {
+        p.insert(CameFrom(t));
+    }
     if let Some(mut t) = p.get_mut::<Transform3d>() {
         t.set_position(plan.transform.position());
         t.rotation = Vec3::new(0.0, plan.transform.rotation.y, 0.0);

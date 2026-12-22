@@ -98,3 +98,64 @@ bpy.ops.export_scene.gltf(
     export_animations=False,
 )
 ```
+
+## Régler, essayer, réparer
+
+Tout se fait sans conduire, avec l'IA (MCP) ou dans un script. Chaque changement fait par l'IA s'annule avec `undo`.
+
+| Outil MCP | Luau | Rôle |
+|---|---|---|
+| `vehicle_damage` | `vehicle.damage(id)` | enfoncements en cm, vitres et feux cassés, pièces qui pendent ou tombées, moteur, effet sur la conduite, pièces reconnues dans le modèle |
+| `vehicle_damage_settings` | `vehicle.shell(id, { … })` | règle la tôle, les pièces, le verre et le feu ; l'outil MCP sans `id` règle tous les véhicules |
+| `vehicle_crash` | `vehicle.crash(id, { … })` | frappe le véhicule sur place et dit ce qui a cassé |
+| `vehicle_repair` | `vehicle.repair(id, piece)` | répare tout, ou une pièce |
+
+### Vérifier un modèle
+
+`vehicle_damage` sur la voiture posée dans la scène : `known_parts` liste les pièces dont le nom est reconnu. Une pièce absente de la liste est mal nommée dans Blender. Une liste vide : le modèle est d'un seul bloc.
+
+### Essayer un choc
+
+`vehicle_crash` avec `side` : `front`, `rear`, `left`, `right`, `roof`, `front_left`, `front_right`, `rear_left` ou `rear_right`. `speed_kmh` est la vitesse contre un obstacle fixe (50 par défaut). `width` est la largeur de l'obstacle : 4 m pour un mur (par défaut), 0,3 m pour un poteau, qui enfonce plus. Le calcul est celui des vrais chocs : la conduite s'abîme aussi, et les pièces tombent sur la route.
+
+Pour viser : `point` et `direction` dans le repère de la voiture (x à droite, y en haut, −z devant). Pour fixer l'énergie plutôt que la vitesse : `energy_kj`.
+
+### Régler la casse
+
+Composant `VehicleShell`, aussi dans l'Inspecteur (« Ajouter un composant »). Sans lui, la voiture est une voiture de série en acier.
+
+| Réglage | Défaut | Effet |
+|---|---|---|
+| `enabled` | `true` | la voiture se déforme |
+| `material` | `steel` | matière de la carrosserie (`aluminium_alloy`, `titanium_grade_5`…) : sa limite élastique donne la raideur |
+| `stiffness` | 1 | 3 : blindée ; 0,3 : tôle de cinéma |
+| `hold` | 1 | 2 : pièces deux fois plus dures à arracher ; 0,5 : elles volent vite |
+| `glass` | `true` | vitres et feux se cassent |
+| `fire` | `true` | le moteur peut fumer et prendre feu |
+| `fire_seconds` | 45 | durée du feu |
+| `debris_seconds` | 90 | temps que les pièces restent sur la route ; 0 : aucune pièce au sol |
+
+### Réparer
+
+`vehicle_repair` sans `part` remet tout à neuf, fait le plein et enlève de la route les pièces de cette voiture. `vehicle_set_params` avec `repair: true` fait de même. `part` prend les noms de cette page, en anglais ou en français : `hood`, `door_fl`, « portière avant gauche », `vitres` (toutes), `body` pour redresser la tôle.
+
+### Réagir dans un script
+
+Chaque choc envoie le message `vehicle_damage`, avec le véhicule comme expéditeur :
+
+```lua
+function on_start(self: EntityId)
+    message.on("vehicle_damage", "choc")
+end
+
+function choc(self: EntityId, info: any, auto: EntityId?)
+    if info.engine == "fire" then
+        log.info("la voiture", auto, "brûle")
+    end
+    for _, piece in info.fallen do
+        log.info("pièce tombée :", piece)
+    end
+end
+```
+
+`info` contient ce qui vient de casser : `broken`, `hanging`, `fallen`, `engine`, `jolt_kmh` (0 pour le vent, une balle, un souffle ou le feu) et `driving_percent` (`front`, `rear`, `left`, `right`).

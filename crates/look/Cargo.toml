@@ -11,6 +11,7 @@ description = "Composants visibles vers le moteur de rendu, communs au bureau et
 glam.workspace = true
 se_ecs.workspace = true
 se_render.workspace = true
+se_sky.workspace = true
 
 [lints]
 workspace = true

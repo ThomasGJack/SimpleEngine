@@ -113,6 +113,14 @@ pub enum PaletteAction {
     Settings,
     /// Formes de collision par-dessus les modèles.
     Collisions,
+    /// Panneau « Apprendre ».
+    Learn,
+    /// Article d'aide.
+    Help(&'static str),
+    /// Parcours guidé.
+    Guide(&'static str),
+    /// Assistant « Brancher une IA ».
+    AiAssistant,
     /// Liste des raccourcis.
     Shortcuts,
     /// Outil de transformation.
@@ -274,6 +282,8 @@ pub fn base_entries() -> Vec<PaletteEntry> {
         entry("Step (un tick)", "Lecture", A::Step),
         entry("Stop", "Lecture", A::Stop),
         entry("Paramètres", "Général", A::Settings),
+        entry("Brancher une IA", "Aide", A::AiAssistant),
+        entry("Apprendre et chercher de l'aide", "Aide", A::Learn),
         entry("Liste des raccourcis", "Général", A::Shortcuts),
         entry("Réinitialiser la disposition", "Fenêtre", A::ResetLayout),
         entry("Détacher le panneau actif", "Fenêtre", A::DetachActive),
@@ -287,6 +297,13 @@ pub fn base_entries() -> Vec<PaletteEntry> {
             A::MoveScreen(-1) => e.shortcut = "Ctrl+Maj+←",
             _ => {}
         }
+    }
+    for guide in crate::guides::paths::GUIDES {
+        let label = format!("Parcours guidé : {}", guide.title);
+        v.push(entry(&label, "Aide", A::Guide(guide.id)));
+    }
+    for article in crate::guides::help::ARTICLES {
+        v.push(entry(article.title, "Aide", A::Help(article.id)));
     }
     for tool in GizmoTool::ALL {
         let mut e = entry(

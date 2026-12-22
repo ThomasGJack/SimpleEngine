@@ -26,9 +26,12 @@ const RT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// Format de l'accumulation du path tracing (précision sur des milliers d'échantillons).
 const ACCUM_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 /// Écart entre deux tranches d'uniformes du débruitage (alignement des décalages dynamiques).
-const DENOISE_SLOT: u64 = 256;
+const DENOISE_SLOT: u64 = 512;
 /// Lampes vues dans les reflets, les plus proches de la caméra.
 pub(crate) const MAX_LAMPS: usize = 256;
+/// Rugosité sous laquelle un reflet montre des détails : tracé à pleine résolution, même quand le
+/// reste est à mi-résolution.
+const SMOOTH: f32 = 0.4;
 /// Tranches d'uniformes : 1 temporelle + 4 passes à trous au plus.
 const DENOISE_SLOTS: u64 = 5;
 
@@ -52,7 +55,11 @@ struct TraceParams {
 struct DenoiseParams {
     inv_view_proj: [[f32; 4]; 4],
     view_proj: [[f32; 4]; 4],
+    steady_view_proj: [[f32; 4]; 4],
     prev_view_proj: [[f32; 4]; 4],
+    inv_prev_view_proj: [[f32; 4]; 4],
+    camera: [f32; 4],
+    prev_camera: [f32; 4],
     size: [u32; 4],
     tune: [f32; 4],
     full: [u32; 4],
@@ -64,6 +71,8 @@ pub(crate) struct HybridRequest {
     pub reflections: bool,
     pub ao: bool,
     pub half_resolution: bool,
+    /// Reflets des seules surfaces lisses ([`SMOOTH`]).
+    pub smooth_only: bool,
     pub denoise: bool,
     pub ao_radius: f32,
     pub ao_samples: u32,
@@ -90,6 +99,10 @@ pub(crate) struct PathRequest {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct RtFrame {
     pub view_proj: Mat4,
+    /// La même sans la gigue TAA : suivi des points d'une image à l'autre.
+    pub steady_view_proj: Mat4,
+    /// Écart d'un modèle simplifié affiché, en part de la distance à la caméra.
+    pub lod_gap: f32,
     pub camera: Vec3,
     pub sun_dir: Vec3,
     pub sun_color: Vec3,
@@ -108,6 +121,8 @@ pub(crate) struct GBuffer<'a> {
     pub normal: &'a wgpu::TextureView,
     pub hdr: &'a wgpu::TextureView,
     pub specular: &'a wgpu::TextureView,
+    /// Vitesse des objets (phase 124), si l'image précédente est connue.
+    pub velocity: Option<&'a wgpu::TextureView>,
     pub size: (u32, u32),
 }
 
@@ -130,6 +145,8 @@ pub(crate) struct HybridOutput {
     pub ao: Option<wgpu::TextureView>,
     pub meta: wgpu::TextureView,
     pub half: bool,
+    /// À mi-résolution : reflets des surfaces lisses, à pleine résolution.
+    pub smooth: Option<wgpu::TextureView>,
 }
 
 /// État lisible du ray tracing après la dernière image (outil MCP `get_ray_tracing`).
@@ -293,9 +310,20 @@ pub(super) fn view_entry(binding: u32, view: &wgpu::TextureView) -> wgpu::BindGr
     }
 }
 
+/// [`SMOOTH`] en WGSL.
+pub(crate) fn smooth_source() -> String {
+    format!("const SMOOTH: f32 = {SMOOTH:?};")
+}
+
+/// Source WGSL du débruitage.
+fn denoise_source() -> String {
+    include_str!("denoise.wgsl").replacen("//#smooth", &smooth_source(), 1)
+}
+
 /// Source WGSL de la passe de tracé selon la lecture des sommets touchés.
 pub(crate) fn hybrid_source(vertex_return: bool) -> String {
     let src = &include_str!("hybrid.wgsl")
+        .replacen("//#smooth", &smooth_source(), 1)
         .replacen("//#falloff", brdf::FALLOFF_WGSL, 1)
         .replacen("//#lamp", LAMP_WGSL, 1)
         .replacen("//#transmission", super::TRANSMISSION_WGSL, 1)
@@ -335,6 +363,38 @@ pub(crate) fn hybrid_source(vertex_return: bool) -> String {
     }
 }
 
+/// Textures, uniformes et historique d'un tracé et de son débruitage.
+struct Stage {
+    params: wgpu::Buffer,
+    denoise_params: wgpu::Buffer,
+    targets: Option<Targets>,
+    prev_view_proj: Option<Mat4>,
+    hist_cur: usize,
+}
+
+impl Stage {
+    fn new(device: &wgpu::Device) -> Self {
+        let uniform = |label: &str, size: u64| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        };
+        Self {
+            params: uniform(
+                "se_render.rt_hybrid_params",
+                std::mem::size_of::<TraceParams>() as u64,
+            ),
+            denoise_params: uniform("se_render.rt_denoise_params", DENOISE_SLOT * DENOISE_SLOTS),
+            targets: None,
+            prev_view_proj: None,
+            hist_cur: 0,
+        }
+    }
+}
+
 /// Passes ray tracées temps réel (reflets, AO, path tracing) et leur débruitage.
 pub(crate) struct HybridTracer {
     vertex_return: bool,
@@ -345,12 +405,11 @@ pub(crate) struct HybridTracer {
     atrous: wgpu::ComputePipeline,
     blit_layout: wgpu::BindGroupLayout,
     blit: wgpu::RenderPipeline,
-    params: wgpu::Buffer,
     lamps: wgpu::Buffer,
-    denoise_params: wgpu::Buffer,
-    targets: Option<Targets>,
-    prev_view_proj: Option<Mat4>,
-    hist_cur: usize,
+    /// Reflets et occlusion (ou path tracing).
+    stage: Stage,
+    /// Reflets des surfaces lisses à pleine résolution, quand `stage` est à mi-résolution.
+    smooth: Stage,
     frame: u32,
     /// Path tracing : (empreinte de la vue et de la scène, échantillons accumulés).
     path_state: Option<(u64, u32)>,
@@ -442,7 +501,7 @@ impl HybridTracer {
         );
         let denoise_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("se_render.rt_denoise"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("denoise.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(denoise_source().into()),
         });
         let denoise_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.rt_denoise_layout"),
@@ -458,6 +517,7 @@ impl HybridTracer {
                 storage(8, RT_FORMAT),
                 storage(9, RT_FORMAT),
                 storage(10, RT_FORMAT),
+                tex(11),
             ],
         });
         let temporal = compute(
@@ -516,18 +576,6 @@ impl HybridTracer {
                 cache: None,
             },
         );
-        let params = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("se_render.rt_hybrid_params"),
-            size: std::mem::size_of::<TraceParams>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let denoise_params = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("se_render.rt_denoise_params"),
-            size: DENOISE_SLOT * DENOISE_SLOTS,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
         Self {
             vertex_return,
             lamps: lamp_buffer(device, 4096),
@@ -538,11 +586,8 @@ impl HybridTracer {
             atrous,
             blit_layout,
             blit,
-            params,
-            denoise_params,
-            targets: None,
-            prev_view_proj: None,
-            hist_cur: 0,
+            stage: Stage::new(device),
+            smooth: Stage::new(device),
             frame: 0,
             path_state: None,
             path_view: None,
@@ -558,23 +603,27 @@ impl HybridTracer {
 
     /// Phase 113 : l'origine de l'image s'est déplacée de `delta`.
     pub(crate) fn move_origin(&mut self, delta: glam::DVec3) {
-        crate::three::post::move_view(&mut self.prev_view_proj, delta);
+        for stage in [&mut self.stage, &mut self.smooth] {
+            crate::three::post::move_view(&mut stage.prev_view_proj, delta);
+        }
     }
 
     /// Oublie l'historique (effets coupés : la prochaine activation repart de zéro).
     pub(crate) fn idle(&mut self) {
-        self.prev_view_proj = None;
+        self.stage.prev_view_proj = None;
+        self.smooth.prev_view_proj = None;
         self.path_state = None;
     }
 
     fn ensure(&mut self, device: &wgpu::Device, size: (u32, u32), half: bool, path: bool) {
         if self
+            .stage
             .targets
             .as_ref()
             .is_none_or(|t| t.size != size || t.half != half || t.path != path)
         {
-            self.targets = Some(Targets::new(device, size, half, path));
-            self.prev_view_proj = None;
+            self.stage.targets = Some(Targets::new(device, size, half, path));
+            self.stage.prev_view_proj = None;
             self.path_state = None;
         }
     }
@@ -616,7 +665,7 @@ impl HybridTracer {
         let mut entries = vec![
             wgpu::BindGroupEntry {
                 binding: 0,
-                resource: self.params.as_entire_binding(),
+                resource: self.stage.params.as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: 1,
@@ -670,7 +719,7 @@ impl HybridTracer {
                 wgpu::BindGroupEntry {
                     binding: 0,
                     resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: &self.denoise_params,
+                        buffer: &self.stage.denoise_params,
                         offset: 0,
                         size: wgpu::BufferSize::new(std::mem::size_of::<DenoiseParams>() as u64),
                     }),
@@ -685,6 +734,7 @@ impl HybridTracer {
                 view_entry(8, refl_out),
                 view_entry(9, ao_out),
                 view_entry(10, meta_out),
+                view_entry(11, g.velocity.unwrap_or(g.depth)),
             ],
         })
     }
@@ -716,12 +766,23 @@ impl HybridTracer {
         f: &RtFrame,
         t: &Targets,
         g: &GBuffer<'_>,
-        // Historique à oublier, taches isolées à retirer (image unique).
-        (reset, still): (bool, bool),
+        // Historique à oublier, taches isolées à retirer (image unique), surfaces lisses seules.
+        (reset, still, smooth): (bool, bool, bool),
         path: bool,
         accumulate: bool,
     ) {
-        let prev = self.prev_view_proj.unwrap_or(f.view_proj);
+        let prev = self.stage.prev_view_proj.unwrap_or(f.steady_view_proj);
+        let inv_prev = prev.inverse();
+        // L'œil est le point que la projection envoie à l'infini.
+        let eye = inv_prev * glam::Vec4::Z;
+        let eye = if eye.w.abs() > 1e-6 {
+            (eye.truncate() / eye.w).extend(1.0)
+        } else {
+            glam::Vec4::ZERO
+        };
+        // Largeur d'un texel à 1 m : la 2e ligne de la projection donne l'ouverture verticale.
+        let zoom = f.steady_view_proj.row(1).truncate().length().max(1e-4);
+        let texel = 2.0 / (zoom * t.size.1 as f32);
         let mut data = vec![0u8; (DENOISE_SLOT * DENOISE_SLOTS) as usize];
         for slot in 0..DENOISE_SLOTS {
             let step = if slot == 0 {
@@ -734,7 +795,11 @@ impl HybridTracer {
             let p = DenoiseParams {
                 inv_view_proj: f.view_proj.inverse().to_cols_array_2d(),
                 view_proj: f.view_proj.to_cols_array_2d(),
+                steady_view_proj: f.steady_view_proj.to_cols_array_2d(),
                 prev_view_proj: prev.to_cols_array_2d(),
+                inv_prev_view_proj: inv_prev.to_cols_array_2d(),
+                camera: f.camera.extend(texel).to_array(),
+                prev_camera: eye.to_array(),
                 size: [
                     t.size.0,
                     t.size.1,
@@ -742,26 +807,62 @@ impl HybridTracer {
                     u32::from(reset) | (u32::from(still && accumulate) << 1),
                 ],
                 tune: [step, max_refl, max_ao, if path { 1.0 } else { 0.0 }],
-                full: [g.size.0, g.size.1, 0, 0],
+                full: [
+                    g.size.0,
+                    g.size.1,
+                    u32::from(g.velocity.is_some()),
+                    u32::from(smooth),
+                ],
             };
             let start = (slot * DENOISE_SLOT) as usize;
             let bytes = bytemuck::bytes_of(&p);
             data[start..start + bytes.len()].copy_from_slice(bytes);
         }
-        gpu.queue.write_buffer(&self.denoise_params, 0, &data);
+        gpu.queue.write_buffer(&self.stage.denoise_params, 0, &data);
     }
 
     /// Phase 105 : oublie les images précédentes (tirage des rayons). L'accumulation de
     /// l'image de référence repart déjà de zéro d'elle-même, sauf quand elle est tenue.
     pub(crate) fn forget(&mut self) {
         self.frame = 0;
-        self.hist_cur = 0;
-        self.prev_view_proj = None;
+        for stage in [&mut self.stage, &mut self.smooth] {
+            stage.hist_cur = 0;
+            stage.prev_view_proj = None;
+        }
     }
 
     /// Reflets et occlusion ray tracés, débruités. `None` si rien n'est demandé.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn run_hybrid(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        scene: &RayScene<'_>,
+        g: &GBuffer<'_>,
+        f: &RtFrame,
+        req: &HybridRequest,
+    ) -> Option<HybridOutput> {
+        let mut out = self.run_stage(gpu, encoder, scene, g, f, req)?;
+        if req.half_resolution && req.reflections {
+            // Une carrosserie ou une vitre montre des détails d'un pixel.
+            std::mem::swap(&mut self.stage, &mut self.smooth);
+            let sharp = HybridRequest {
+                ao: false,
+                half_resolution: false,
+                smooth_only: true,
+                ..*req
+            };
+            out.smooth = self
+                .run_stage(gpu, encoder, scene, g, f, &sharp)
+                .and_then(|o| o.reflections);
+            std::mem::swap(&mut self.stage, &mut self.smooth);
+        }
+        Some(out)
+    }
+
+    /// Un tracé et son débruitage, à la résolution demandée.
+    #[allow(clippy::too_many_arguments)]
+    fn run_stage(
         &mut self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
@@ -784,7 +885,9 @@ impl HybridTracer {
         self.frame = self.frame.wrapping_add(1);
         let flags = u32::from(req.reflections)
             | (u32::from(req.ao) << 1)
-            | (u32::from(req.half_resolution) << 2);
+            | (u32::from(req.half_resolution) << 2)
+            | (u32::from(req.smooth_only) << 3)
+            | (u32::from(req.half_resolution) << 4);
         let lamps = &scene.lamps.rows;
         let bytes = std::mem::size_of_val(lamps.as_slice()) as u64;
         if bytes > self.lamps.size() {
@@ -802,7 +905,7 @@ impl HybridTracer {
                 req.ao_radius,
                 req.reflection_roughness,
                 req.ao_samples as f32,
-                0.0,
+                f.lod_gap,
             ],
             [
                 g.size.0,
@@ -812,15 +915,23 @@ impl HybridTracer {
             ],
         );
         gpu.queue
-            .write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
-        let t = self.targets.as_ref()?;
+            .write_buffer(&self.stage.params, 0, bytemuck::bytes_of(&params));
+        let t = self.stage.targets.as_ref()?;
         let trace = self.trace_group(device, scene, g, t);
         Self::dispatch(encoder, &self.hybrid, &trace, None, size);
 
-        let reset = f.reset || self.prev_view_proj.is_none();
+        let reset = f.reset || self.stage.prev_view_proj.is_none();
         let still = req.rays_multiplier > 1;
-        self.write_denoise(gpu, f, t, g, (reset, still), false, req.denoise);
-        let prev = self.hist_cur;
+        self.write_denoise(
+            gpu,
+            f,
+            t,
+            g,
+            (reset, still, req.smooth_only),
+            false,
+            req.denoise,
+        );
+        let prev = self.stage.hist_cur;
         let cur = 1 - prev;
         let temporal = self.denoise_group(
             device,
@@ -862,9 +973,10 @@ impl HybridTracer {
             ao: req.ao.then_some(ao),
             meta: t.meta[cur].clone(),
             half: req.half_resolution,
+            smooth: None,
         };
-        self.hist_cur = cur;
-        self.prev_view_proj = Some(f.view_proj);
+        self.stage.hist_cur = cur;
+        self.stage.prev_view_proj = Some(f.steady_view_proj);
         Some(out)
     }
 
@@ -884,7 +996,7 @@ impl HybridTracer {
         let device = &gpu.device;
         let size = (g.size.0.max(1), g.size.1.max(1));
         self.ensure(device, size, false, true);
-        self.prev_view_proj = None;
+        self.stage.prev_view_proj = None;
         let key = hash_view(
             f.view_proj,
             [req.bounces as f32, req.clamp],
@@ -911,7 +1023,7 @@ impl HybridTracer {
         self.path_max = req.max_samples.max(1);
         self.accumulate(gpu, encoder, reference, tlas, req.samples_per_frame);
         let accumulated = self.path_samples();
-        let Some(t) = self.targets.as_ref() else {
+        let Some(t) = self.stage.targets.as_ref() else {
             return false;
         };
         // Débruitage décroissant : 3 passes au début, aucune une fois l'image convergée.
@@ -924,7 +1036,7 @@ impl HybridTracer {
         };
         let mut shown = t.accum[self.accum_cur].clone();
         if passes > 0 {
-            self.write_denoise(gpu, f, t, g, (true, false), true, false);
+            self.write_denoise(gpu, f, t, g, (true, false, false), true, false);
             let mut ping = 0;
             for pass in 1..=passes as u64 {
                 let group = self.denoise_group(
@@ -984,7 +1096,7 @@ impl HybridTracer {
         samples: u32,
     ) -> bool {
         let (Some(view), Some((key, done)), Some(t)) =
-            (self.path_view, self.path_state, self.targets.as_ref())
+            (self.path_view, self.path_state, self.stage.targets.as_ref())
         else {
             return false;
         };
@@ -1012,7 +1124,8 @@ impl HybridTracer {
     /// Image de référence accumulée (HDR linéaire, RGBA32F).
     pub(crate) fn accumulated(&self) -> Option<&wgpu::Texture> {
         self.path_state?;
-        self.targets
+        self.stage
+            .targets
             .as_ref()
             .filter(|t| t.path)
             .map(|t| t.accum[self.accum_cur].texture())
@@ -1082,7 +1195,7 @@ mod tests {
             );
             validate(&src);
         }
-        validate(include_str!("denoise.wgsl"));
+        validate(&denoise_source());
         validate(BLIT);
         validate(&crate::three::renderer::pbr_source(None, true));
         validate(&crate::three::renderer::pbr_source(None, false));

@@ -7,15 +7,6 @@ local DAY: number = 30 -- durée du jour, en secondes
 local NIGHT: number = 20 -- durée de la nuit, en secondes
 local DARK: number = 0.72 -- opacité du voile de la nuit
 
-local function find(name: string): number?
-    for _, id in world.query("Name") do
-        if entity.get(id, "Name") == name then
-            return id
-        end
-    end
-    return nil
-end
-
 local function delete_all(name: string)
     for _, id in world.query("Name") do
         if entity.get(id, "Name") == name then
@@ -50,7 +41,7 @@ end
 
 function on_tick(self: number, dt: number)
     local state = entity.get(self, "Data")
-    local hero = find("heros")
+    local hero = world.find("heros")
     if hero == nil then
         return
     end
@@ -75,7 +66,7 @@ function on_tick(self: number, dt: number)
     local night = state.time >= DAY
 
     -- Voile sombre : il apparaît et disparaît en douceur.
-    local veil = find("nuit")
+    local veil = world.find("nuit")
     if veil ~= nil then
         local sprite = entity.get(veil, "Sprite")
         local wanted = if night then DARK else 0

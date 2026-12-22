@@ -43,6 +43,7 @@ fn every_vehicle_drives_for_hours() {
     ];
     let moving = EXAMPLES.iter().filter(|e| !still.contains(&e.name));
     types.extend(moving.map(|e| VehicleType {
+        cabin: Default::default(),
         name: e.name.to_owned(),
         params: VehicleParams::Built(std::sync::Arc::new(
             example(e.name).unwrap().assemble().unwrap(),

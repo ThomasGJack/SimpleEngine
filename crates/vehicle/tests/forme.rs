@@ -289,6 +289,7 @@ fn cars_touch_where_they_are_drawn() {
                         type_name: String::new(),
                         params: params.clone(),
                         seats: 0,
+                        cabin: Default::default(),
                     },
                     VehicleState {
                         position,

@@ -1864,6 +1864,7 @@ dependencies = [
  "se_xr",
  "serde",
  "serde_json",
+ "toml",
  "wgpu",
  "winit",
 ]
@@ -5635,6 +5636,7 @@ dependencies = [
 name = "se_assetpipe"
 version = "0.1.0"
 dependencies = [
+ "glam 0.34.3",
  "image 0.25.9",
  "psd",
  "se_core",
@@ -5718,6 +5720,7 @@ dependencies = [
  "se_platform",
  "se_render",
  "se_starter",
+ "se_ui",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -6167,6 +6170,7 @@ dependencies = [
  "glam 0.34.3",
  "se_ecs",
  "se_render",
+ "se_sky",
 ]
 
 [[package]]
@@ -6255,6 +6259,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "toml",
+ "ureq",
 ]
 
 [[package]]
@@ -6766,6 +6771,7 @@ dependencies = [
  "glam 0.34.3",
  "gltf",
  "se_anim",
+ "se_audio",
  "se_command",
  "se_core",
  "se_ecs",
@@ -6828,7 +6834,9 @@ dependencies = [
  "se_look",
  "se_net",
  "se_render",
+ "se_sky",
  "se_terrain",
+ "se_ui",
  "se_walk",
  "se_wind",
  "serde",

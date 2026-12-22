@@ -242,6 +242,9 @@ impl Default for PhysicsBudget {
     }
 }
 
+/// Voisins par corps éveillé au-delà desquels un tas est emmêlé.
+const TANGLED: usize = 16;
+
 /// Sous-pas gardés sur `count` quand `active` corps bougent.
 fn affordable(count: usize, active: usize, full_detail: usize) -> usize {
     if full_detail == 0 || active <= full_detail {
@@ -697,6 +700,8 @@ pub struct Physics3d {
     entries: Vec<(SortKey, Entry)>,
     /// Corps créés depuis le dernier pas.
     new_bodies: bool,
+    /// Morceaux ajoutés depuis le dernier pas.
+    pub(crate) newborn: usize,
     family_changes: Vec<Entity>,
     material_changes: Vec<Entity>,
     fast: Vec<rp::RigidBodyHandle>,
@@ -795,6 +800,7 @@ impl Default for Physics3d {
             stats: Default::default(),
             entries: Default::default(),
             new_bodies: Default::default(),
+            newborn: 0,
             family_changes: Default::default(),
             material_changes: Default::default(),
             fast: Default::default(),
@@ -1118,7 +1124,9 @@ impl Physics3d {
         self.prepare(world, &config);
         let active = self.handles.len();
         let mut workers = std::mem::take(&mut self.workers);
-        let ((stepped, written), threads) = workers.run(config.threads, active, || {
+        // Des morceaux encore emboîtés se touchent tous : leur premier pas est le plus lourd.
+        let load = active + 3 * std::mem::take(&mut self.newborn);
+        let ((stepped, written), threads) = workers.run(config.threads, load, || {
             self.advance(world, dt, active, &config);
             let stepped = std::time::Instant::now();
             (stepped, self.write_back_all(world))
@@ -1521,7 +1529,16 @@ impl Physics3d {
         // 50 ms à 60 Hz tombe juste : l'arrondi ne doit pas ajouter un sous-pas.
         let steps = |rate: f32| ((dt * rate - 1e-3).ceil() as usize).clamp(1, 64);
         let full = steps(config.substep_rate);
-        let kept = affordable(full, active, config.full_detail_bodies);
+        // Des éclats emmêlés ont dix fois plus de voisins que des caisses empilées : ce sont alors
+        // les voisinages qui coûtent, pas les corps.
+        let pairs = self.world.narrow_phase.contact_graph().raw_graph();
+        let pairs = pairs.raw_edges().len();
+        let busy = if pairs > TANGLED * active {
+            active.max(pairs)
+        } else {
+            active
+        };
+        let kept = affordable(full, busy, config.full_detail_bodies);
         // Un ragdoll garde la cadence de ses muscles.
         let needed = self.drivers.values().map(|d| d.rate()).fold(0.0, f32::max);
         let count = kept.max(steps(needed));

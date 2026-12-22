@@ -22,6 +22,9 @@ pub const TRANSFORM3D: &str = "Transform3d";
 /// Composant qui remplace la prédiction du joueur local par la position du serveur.
 pub(crate) const MOVE_LOCK: &str = "MoveLock";
 
+/// Composant d'une entité assise dans un véhicule (`se_vehicle`) : un passager ne marche pas.
+pub(crate) const SEATED: &str = "Seated";
+
 /// Champs calculés par chaque client et jamais envoyés (composant, champ) : le temps d'une
 /// animation avance à chaque tick ; l'envoyer ferait renvoyer le composant sans cesse.
 /// Le client garde sa propre valeur (voir [`ReplicationRegistry::strip_local`]).
@@ -66,7 +69,7 @@ pub fn is_snapshot_component(name: &str) -> bool {
 
 /// Composants qui citent une autre entité : leur JSON peut changer sans qu'ils soient écrits,
 /// quand l'entité citée reçoit ou perd son identifiant réseau.
-const LINKED: [&str; 3] = [se_ecs::REACH, se_ecs::LOOK_AT, "LiquidTank"];
+const LINKED: [&str; 4] = [se_ecs::REACH, se_ecs::LOOK_AT, "LiquidTank", SEATED];
 
 /// Surveillance des composants répliqués pendant un tick ([`ReplicationRegistry::watch`]).
 #[cfg(feature = "native")]

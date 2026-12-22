@@ -1,6 +1,7 @@
 //! Chocs entre véhicules, une fois que tous ont avancé (phase 118).
 //!
-//! Le serveur seul les calcule : chaque joueur reçoit le même résultat. L'ordre des
+//! Le serveur décide : chaque joueur reçoit le même résultat. Un conducteur en ligne prédit
+//! les siens avec le même calcul ([`bump`]) et ne traverse pas la voiture qu'il touche. L'ordre des
 //! `EntityId` rend le calcul reproductible. Deux véhicules rapides se croisent en moins d'un
 //! tick : le moment du premier contact est cherché le long du pas, puis la fin du pas est
 //! refaite avec les vitesses d'après le choc.
@@ -49,11 +50,12 @@ pub struct VehicleHit {
 pub struct VehicleHits(pub Vec<VehicleHit>);
 
 /// Un véhicule pendant le calcul.
-struct Car {
+#[derive(Debug, Clone)]
+pub(crate) struct Car {
     entity: Entity,
-    params: VehicleParams,
-    state: VehicleState,
-    hull: VehicleHull,
+    pub params: VehicleParams,
+    pub state: VehicleState,
+    pub hull: VehicleHull,
     /// Rayon du disque qui contient la caisse (m).
     reach: f32,
     /// Bas et haut de la carrosserie autour de la position (m).
@@ -145,6 +147,31 @@ fn touch(a: &Car, b: &Car, back: f32, (low, high): (f32, f32)) -> Option<Contact
 }
 
 impl Car {
+    pub fn new(
+        entity: Entity,
+        params: VehicleParams,
+        hull: VehicleHull,
+        state: VehicleState,
+        driven: bool,
+    ) -> Self {
+        Self {
+            entity,
+            params,
+            state,
+            reach: hull.reach(),
+            span: hull.span(),
+            hull,
+            driven,
+            moved: false,
+            stiffness: 1.0,
+        }
+    }
+
+    /// Rayon (m) du disque qui contient la caisse, vue de dessus.
+    pub fn radius(&self) -> f32 {
+        self.reach
+    }
+
     /// Position à plat et lacet, `back` secondes avant la fin du pas.
     fn pose(&self, back: f32) -> (Vec2, f32) {
         let s = &self.state;
@@ -315,6 +342,48 @@ fn meet(a: &mut Car, b: &mut Car, dt: f32, look_back: bool, band: (f32, f32)) ->
     })
 }
 
+/// Un choc entre deux véhicules, dans le repère du monde.
+struct Encounter {
+    point: Vec3,
+    speed: f32,
+    crashes: Option<(Crash, Crash)>,
+}
+
+/// [`meet`] entre deux véhicules à la même hauteur, calculé depuis un point proche d'eux.
+fn encounter(a: &mut Car, b: &mut Car, dt: f32, look_back: bool) -> Option<Encounter> {
+    let low = (a.state.position.y + a.span.0).max(b.state.position.y + b.span.0);
+    let high = (a.state.position.y + a.span.1).min(b.state.position.y + b.span.1);
+    if low >= high || a.driven && b.driven {
+        return None;
+    }
+    let origin = local_origin(a.state.exact());
+    a.state = a.state.seen_from(origin);
+    b.state = b.state.seen_from(origin);
+    let met = meet(a, b, dt, look_back, (low, high));
+    a.state = a.state.placed_from(origin);
+    b.state = b.state.placed_from(origin);
+    met.map(|met| Encounter {
+        point: Vec3::new(met.point.x, (low + high) * 0.5, met.point.y) + origin.as_vec3(),
+        speed: met.speed,
+        crashes: met.crashes,
+    })
+}
+
+/// Chocs de `own` contre ses voisins, qui viennent tous d'avancer d'un pas : la prédiction du
+/// conducteur, comme [`vehicle_collisions`] au serveur.
+pub(crate) fn bump<'a>(own: &mut Car, others: impl Iterator<Item = &'a mut Car>, dt: f32) {
+    let mut others: Vec<&mut Car> = others.collect();
+    for pass in 0..PASSES {
+        let mut touched = false;
+        for other in &mut others {
+            touched |= encounter(own, other, dt, pass == 0).is_some();
+        }
+        if !touched {
+            break;
+        }
+    }
+}
+
 /// Calcule les chocs entre tous les véhicules du monde, dans l'ordre des `EntityId`, et
 /// remplit [`VehicleHits`].
 pub fn vehicle_collisions(world: &mut World, dt: f32) {
@@ -333,17 +402,8 @@ pub fn vehicle_collisions(world: &mut World, dt: f32) {
             let hull = hull
                 .cloned()
                 .unwrap_or_else(|| VehicleHull::of_params(&v.params));
-            let car = Car {
-                entity,
-                params: v.params.clone(),
-                state: *state,
-                reach: hull.reach(),
-                span: hull.span(),
-                hull,
-                driven: driven.is_some(),
-                moved: false,
-                stiffness: shell.map_or(1.0, |s| s.stiffness),
-            };
+            let mut car = Car::new(entity, v.params.clone(), hull, *state, driven.is_some());
+            car.stiffness = shell.map_or(1.0, |s| s.stiffness);
             (*id, car)
         })
         .collect();
@@ -369,39 +429,22 @@ pub fn vehicle_collisions(world: &mut World, dt: f32) {
                 let Some((a, b)) = pair(&mut cars, i, j) else {
                     continue;
                 };
-                let low = (a.state.position.y + a.span.0).max(b.state.position.y + b.span.0);
-                let high = (a.state.position.y + a.span.1).min(b.state.position.y + b.span.1);
-                if low >= high || a.driven && b.driven {
-                    continue;
-                }
-                // Loin du centre, le choc se calcule depuis un point proche.
-                let origin = local_origin(a.state.exact());
-                a.state = a.state.seen_from(origin);
-                b.state = b.state.seen_from(origin);
-                let met = meet(a, b, dt, pass == 0, (low, high));
-                a.state = a.state.placed_from(origin);
-                b.state = b.state.placed_from(origin);
-                let Some(Met {
-                    point,
-                    speed,
-                    crashes: felt,
-                }) = met
-                else {
+                let Some(met) = encounter(a, b, dt, pass == 0) else {
                     continue;
                 };
                 touched = true;
                 // Remise à plus tard que cet essai : la paire elle-même sera revue.
                 turn += 1;
                 (stirred[i], stirred[j]) = (turn, turn);
-                if let Some((ca, cb)) = felt {
+                if let Some((ca, cb)) = met.crashes {
                     crashes.extend([(a.entity, ca), (b.entity, cb)]);
                 }
-                if speed > HIT_SPEED {
+                if met.speed > HIT_SPEED {
                     hits.push(VehicleHit {
                         a: a.entity,
                         b: b.entity,
-                        point: Vec3::new(point.x, (low + high) * 0.5, point.y) + origin.as_vec3(),
-                        speed,
+                        point: met.point,
+                        speed: met.speed,
                     });
                 }
             }
@@ -480,6 +523,7 @@ mod tests {
         };
         let vehicle = Vehicle {
             type_name: String::new(),
+            cabin: Default::default(),
             params,
             seats: 0,
         };
