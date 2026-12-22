@@ -43,6 +43,8 @@ pub struct DeviceRequest {
     pub position: Option<[f32; 3]>,
     /// Genre, parmi [`KINDS`].
     pub kind: Option<String>,
+    /// Sorte de lampe : `led` ou `filament`.
+    pub lamp: Option<String>,
     /// Étanche.
     pub sealed: Option<bool>,
     /// Répare : fusible remplacé, disjoncteur réarmé, appareil grillé changé.
@@ -309,6 +311,16 @@ fn check(device: &Device) -> Result<(), String> {
     }
 }
 
+/// Nom d'un appareil, avec sa majuscule (« Électroaimant »).
+#[must_use]
+pub fn title(device: &Device) -> String {
+    let mut letters = device.label().chars();
+    letters
+        .next()
+        .map(|c| c.to_uppercase().chain(letters).collect())
+        .unwrap_or_default()
+}
+
 /// Lumière (lm) d'une lampe à sa tension prévue.
 fn lumens(watts: f32, kind: LampKind) -> f32 {
     watts
@@ -403,6 +415,12 @@ pub fn device_command(world: &mut World, request: &DeviceRequest) -> Result<Plan
         (Some(other), true) => other.clone(),
         _ => usual(&kind)?,
     };
+    if let Some(lamp) = &request.lamp {
+        let Some(map) = values.as_object_mut().filter(|_| kind == "lamp") else {
+            return Err(format!("« lamp » ne concerne pas « {kind} »"));
+        };
+        map.insert("kind".to_owned(), json!(lamp));
+    }
     if !request.values.is_empty() {
         let Some(map) = values.as_object_mut() else {
             return Err(format!("« {kind} » n'a pas de réglage"));
@@ -431,18 +449,21 @@ pub fn device_command(world: &mut World, request: &DeviceRequest) -> Result<Plan
     };
     let device: Device = serde_json::from_value(value).map_err(|e| format!("« {kind} » : {e}"))?;
     check(&device)?;
+    // Une résistance posée dans une cuve est faite pour l'eau.
+    let plunged = matches!(device, Device::Heater { .. })
+        && request
+            .id
+            .and_then(|id| entity_by_id(world, id).ok())
+            .is_some_and(|e| world.get::<se_ecs::LiquidTank>(e).is_some());
     let electric = Electric {
         device,
         sealed: request
             .sealed
-            .unwrap_or_else(|| known.is_some_and(|e| e.sealed)),
+            .unwrap_or_else(|| known.map_or(plunged, |e| e.sealed)),
         burnt: !request.repair && known.is_some_and(|e| e.burnt),
     };
     let label = device.label();
-    let mut start = label.to_owned();
-    if let Some(first) = start.get_mut(0..1) {
-        first.make_ascii_uppercase();
-    }
+    let start = title(&device);
     let mut components = vec![("Electric", json_of(&electric)?)];
     let state = request.id.and_then(|id| {
         let entity = entity_by_id(world, id).ok()?;

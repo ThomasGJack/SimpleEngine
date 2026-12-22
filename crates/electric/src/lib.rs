@@ -38,7 +38,7 @@ use se_physics::{ExternalForce3d, Joints3d};
 
 pub use authoring::{
     CableRequest, DeviceRequest, KINDS, MagnetRequest, Plan, StrikeRequest, cable_command,
-    describe_circuit, device_command, magnet_command, strike_command,
+    describe_circuit, device_command, magnet_command, strike_command, title,
 };
 pub use circuit::Circuit;
 use circuit::{Event, NewWire, Unit};

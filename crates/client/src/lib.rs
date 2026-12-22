@@ -26,6 +26,7 @@ pub mod creator;
 pub mod crowd_view;
 pub mod demo;
 pub mod effects3d;
+mod electric_view;
 pub mod flag_view;
 pub mod frame_blend;
 pub mod game;

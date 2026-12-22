@@ -369,6 +369,16 @@ pub const API_EVENTS: &[ApiEvent] = &[
         example: "function on_fire(self: EntityId, burning: boolean, position: Vec3)\n    if burning then\n        log.warn(\"au feu !\", position)\n    end\nend",
     },
     ApiEvent {
+        name: "on_power",
+        params: &[
+            ("self", "EntityId"),
+            ("on", "boolean"),
+            ("fault", "string?"),
+        ],
+        doc: "Un appareil électrique se met en marche (true) ou s'arrête (false) ; fault : la panne en clair (fusible fondu, court-circuit, grillé…), sinon nil.",
+        example: "function on_power(self: EntityId, on: boolean, fault: string?)\n    if fault then\n        log.warn(\"panne :\", fault)\n    end\nend",
+    },
+    ApiEvent {
         name: "on_served",
         params: &[("self", "EntityId"), ("other", "EntityId")],
         doc: "Quelqu'un en tête de la file d'attente de l'entité (crowd.queue) vient d'être servi.",

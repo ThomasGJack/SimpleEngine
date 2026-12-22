@@ -1404,6 +1404,27 @@ where
         });
         scene.entities.push(Entity::PLACEHOLDER);
     }
+    // Phase 155 : une lampe éclaire selon sa tension.
+    for (entity, part) in crate::electric_view::lamps(world) {
+        if let Some(place) = models.kept.place(entity, &scene.entities)
+            && let Some(instance) = scene.instances.get_mut(place)
+            && let Some(look) = world.get::<se_ecs::Material3d>(entity)
+        {
+            let mut look = crate::effects3d::material_override(look);
+            look.emissive = (Vec3::from(look.emissive) * part).to_array();
+            instance.material = Some(look);
+        }
+    }
+    if crate::electric_view::any(world) {
+        let cube = models.get_or_load("@cube", load)?;
+        let eye = scene.camera.map_or(Vec3::ZERO, |c| c.position);
+        let (wires, lights) = crate::electric_view::wires_and_bolts(world, eye, cube);
+        scene
+            .entities
+            .extend(std::iter::repeat_n(Entity::PLACEHOLDER, wires.len()));
+        scene.instances.extend(wires);
+        scene.point_lights.extend(lights);
+    }
     // Composants rares (personnages, caméra, lumières, effets…), dans l'ordre de la scène.
     let rare = rare_entities(world, registry);
     let (mut waters, mut tanks) = (Vec::new(), Vec::new());
@@ -1537,9 +1558,10 @@ where
             });
         }
         if let Some(light) = entity_ref.get::<se_ecs::PointLight>() {
+            let part = crate::electric_view::lamp_light(entity_ref.get(), entity_ref.get());
             scene.point_lights.push(PointLight {
                 position: transform.translation,
-                color: Vec3::from(light.color),
+                color: Vec3::from(light.color) * part.unwrap_or(Vec3::ONE),
                 intensity: light.intensity,
                 range: light.range,
                 shadows: light.shadows,

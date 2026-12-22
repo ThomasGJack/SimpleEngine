@@ -38,6 +38,7 @@ mod deploy;
 mod destruction;
 mod dispatch;
 mod editing;
+mod electric;
 mod environment;
 mod figure;
 mod fire;

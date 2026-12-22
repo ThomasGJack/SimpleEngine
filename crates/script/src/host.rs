@@ -1209,6 +1209,16 @@ impl ScriptHost {
                     self.queue_global_event("on_fire", &all, calls);
                     self.queue_entity_event(targets, entity, "on_fire", rest, calls);
                 }
+                Signal::Power { entity, on, fault } => {
+                    let rest = vec![
+                        EventArg::Json(on.into()),
+                        EventArg::Json(fault.map_or(serde_json::Value::Null, |f| f.label().into())),
+                    ];
+                    let mut all = vec![EventArg::Id(entity)];
+                    all.extend(rest.iter().cloned());
+                    self.queue_global_event("on_power", &all, calls);
+                    self.queue_entity_event(targets, entity, "on_power", rest, calls);
+                }
                 Signal::Break {
                     entity,
                     by,
