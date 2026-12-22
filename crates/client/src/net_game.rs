@@ -957,7 +957,7 @@ impl NetSession {
         };
         if !voice.is_empty() {
             // Carte son saturée : le bloc de voix est perdu, le suivant repart.
-            let _ = audio.play_pcm(se_audio::Bus::Voice, &voice, se_voice::SAMPLE_RATE);
+            let _ = audio.stream_pcm(se_audio::Bus::Voice, &voice, se_voice::SAMPLE_RATE);
         }
         if spatial {
             let step = dt.as_secs_f32().min(0.25);

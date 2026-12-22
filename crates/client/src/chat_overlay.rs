@@ -131,10 +131,10 @@ impl ChatOverlay {
         self.owed_samples += dt * f64::from(SAMPLE_RATE);
         let count = self.owed_samples.floor() as usize;
         self.owed_samples -= count as f64;
-        if self.mixer.buffered() == 0 {
-            return Vec::new();
-        }
-        self.mixer.mix(count)
+        let silent = self.mixer.buffered() == 0;
+        // Mixé même en silence : une voix partie finit par être oubliée.
+        let mixed = self.mixer.mix(count);
+        if silent { Vec::new() } else { mixed }
     }
 
     /// `true` pendant la saisie d'une ligne (les touches ne déplacent plus le joueur).
