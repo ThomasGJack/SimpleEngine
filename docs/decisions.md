@@ -1135,3 +1135,11 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Fumée côté serveur | Calculée par le client seul, jamais utilisée pour décider d'un résultat | Elle est décorative ; les dégâts du feu viennent de la phase 154 |
 | Décor | `Collider3d`, terrain, et à défaut les modèles qui remplissent 60 % de leur boîte | Une scène sans collision réglée marche, et un arbre n'arrête pas la fumée comme un mur |
 | Nombre d'effets | 8 simulés au plus, les plus proches de la caméra | Mémoire et temps bornés ; les petits effets nombreux restent des particules |
+
+## Débit des apparitions et anti-triche (chasse aux bugs) — 2026-12-22
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Apparitions en ligne | Compte à part : un quart des octets libres du tick (trois quarts au-delà de 100 en attente), lots d'environ 1 200 octets | Une apparition par tick, même en dette, privait les positions de débit pendant 10 s |
+| Dette de débit | Une seconde de budget au plus, et un quart du tick toujours gardé pour les positions | Un afflux de mises à jour ne doit jamais figer le monde |
+| Vitesse contrôlée par l'anti-triche | Le trajet marché par le joueur ; portée, poussée et chute sont retirées, un joueur conduit par une animation n'est pas suivi | Le serveur décide de ces mouvements, le joueur n'y peut rien |
