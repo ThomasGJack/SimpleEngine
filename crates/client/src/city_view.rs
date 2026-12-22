@@ -75,6 +75,20 @@ pub fn rotate_input(input: MoveInput, eighths: i32) -> MoveInput {
     MoveInput { x, y, ..input }
 }
 
+/// Ouvre ou ferme la carte de la ville, si les écrans de la ville sont là.
+pub fn toggle_map(world: &mut bevy_ecs::world::World) {
+    let Some(mut flow) = world.get_non_send_mut::<se_ui::UiFlow>() else {
+        return;
+    };
+    if flow.current() == Some(MAP_SCREEN) {
+        flow.back();
+    } else if flow.current() == Some(HUD_SCREEN)
+        && let Err(e) = flow.open(MAP_SCREEN)
+    {
+        eprintln!("carte : {e}");
+    }
+}
+
 impl CityView {
     /// Vue inactive ; `assets` reçoit les modèles du kit de ville qui y manquent.
     #[must_use]

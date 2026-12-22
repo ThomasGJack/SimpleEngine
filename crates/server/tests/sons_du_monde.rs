@@ -215,6 +215,22 @@ fn a_player_hears_the_crate_that_falls_on_the_server() {
     let broken = s.heard(WorldSoundKind::Break).remove(0);
     assert_eq!(broken.bodies[0].material, "glass");
     assert!(broken.burst.unwrap().pieces > 1, "{broken:?}");
+
+    // Une charge explose à 400 m : bien au-delà d'un choc, le joueur l'entend quand même.
+    let at = at + Vec3::X * 400.0;
+    s.game.engine.world.spawn((
+        se_ecs::EntityId(9_999_001),
+        se_ecs::GasBlast { tnt: 1.0 },
+        Transform3d::from_xyz(at.x, at.y, at.z),
+    ));
+    assert!(
+        s.run(5.0, MoveInput::default(), |s| {
+            !s.heard(WorldSoundKind::Blast).is_empty()
+        }),
+        "l'explosion est muette"
+    );
+    let blast = s.heard(WorldSoundKind::Blast).remove(0);
+    assert!(blast.position.distance(at) < 0.1, "{blast:?}");
     // Tout est joué au fur et à mesure.
     let mut sounds = s.session.engine.world.resource_mut::<WorldSounds>();
     assert!(sounds.take().is_empty());
