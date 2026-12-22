@@ -714,6 +714,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn traffic_cars_stand_on_their_wheels() {
+        let mut engine = Engine::new(20.0).unwrap();
+        install_server(&mut engine).unwrap();
+        engine.world.spawn(LivingCity::default());
+        populate_from_scene(&mut engine).unwrap().unwrap();
+        engine.tick();
+        let world = &mut engine.world;
+        let ground = world.resource::<CityGroundResource>().0.clone();
+        let above = |t: &Transform3d| {
+            let at = t.translation;
+            at.y - ground.height(at.x, at.z)
+        };
+        // Même modèle, même hauteur : les voitures à conduire sont posées par leur suspension.
+        let parked = world
+            .query_filtered::<&Transform3d, With<ParkedCar>>()
+            .iter(world)
+            .next()
+            .map(above)
+            .unwrap();
+        let mut cars = world.query_filtered::<&Transform3d, With<TrafficCar>>();
+        assert!(cars.iter(world).count() > 0);
+        for car in cars.iter(world).map(above) {
+            assert!(
+                (car - parked).abs() < 0.05,
+                "voiture à {car} m du sol, voitures garées à {parked} m"
+            );
+        }
+    }
+
+    #[test]
     fn a_walker_waits_for_a_stopped_car_then_goes_on() {
         let mut world = World::new();
         // Voiture en travers du chemin d'un piéton qui marche vers −Z.
