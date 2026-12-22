@@ -396,6 +396,14 @@ impl WindowRenderer {
         }
     }
 
+    /// Shaders compilés en pleine partie par le moteur 3D (0 = tout était prêt d'avance).
+    #[must_use]
+    pub fn late_pipelines(&self) -> u32 {
+        self.three
+            .as_ref()
+            .map_or(0, |three| three.profile().pipeline_stutters)
+    }
+
     /// Moteur 3D, créé à la première demande.
     ///
     /// # Errors

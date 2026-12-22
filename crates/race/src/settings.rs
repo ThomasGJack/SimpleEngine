@@ -4,7 +4,7 @@
 //! mêmes valeurs, et tout le reste (route, relief, comportement) en est recalculé.
 
 use bevy_ecs::component::Component;
-use se_vehicle::{CarParams, VehicleParams};
+use se_vehicle::{CarParams, RealCarParams, VehicleParams};
 use serde::{Deserialize, Serialize};
 
 use crate::RaceError;
@@ -125,6 +125,8 @@ choices!(
         Normal = "normale",
         /// Glissante : pour les dérapages.
         Slippery = "glissante",
+        /// Réaliste : pneus, suspension, freins, moteur et boîte simulés, dégâts compris.
+        Realistic = "realiste",
     }
 );
 
@@ -186,6 +188,9 @@ impl CarSpec {
             ride_height,
             ..CarParams::default()
         };
+        if self.handling == Handling::Realistic {
+            return VehicleParams::RealCar(self.real(length, width, ride_height));
+        }
         VehicleParams::Car(match self.handling {
             Handling::Easy => CarParams {
                 grip: 8.0,
@@ -208,7 +213,46 @@ impl CarSpec {
                 steer_rate: 3.2,
                 ..base
             },
+            Handling::Realistic => base,
         })
+    }
+
+    /// Voiture réaliste de ce style, aux dimensions de sa carrosserie.
+    fn real(&self, length: f32, width: f32, ride_height: f32) -> RealCarParams {
+        let base = RealCarParams::default();
+        let preset = |name: &str| RealCarParams::preset(name).unwrap_or(base);
+        let mut p = match self.style {
+            CarStyle::Sport | CarStyle::Gt => preset("sportive"),
+            CarStyle::Rally => preset("rallye"),
+            CarStyle::City => preset("citadine"),
+            CarStyle::Muscle => preset("muscle"),
+            CarStyle::Police => RealCarParams {
+                mass: 1650.0,
+                power_kw: 190.0,
+                torque_nm: 380.0,
+                clutch_torque: 600.0,
+                disc_front: 9.0,
+                disc_rear: 6.5,
+                brake_fade_temp: 380.0,
+                ..base
+            },
+        };
+        p.length = length;
+        p.width = width;
+        p.wheelbase = length * 0.6;
+        p.track = width - 0.25;
+        p.ride_height = ride_height;
+        if let Some(kmh) = self.max_speed_kmh {
+            // La puissance qu'il faut contre l'air croît comme le cube de la vitesse.
+            for _ in 0..4 {
+                let change = (kmh / 3.6 / p.top_speed().max(1.0)).clamp(0.5, 2.0);
+                p.power_kw = (p.power_kw * change.powi(3)).clamp(20.0, 1200.0);
+                p.torque_nm = (p.torque_nm * change.powi(2)).clamp(40.0, 1500.0);
+                p.clutch_torque = p.torque_nm * 1.6;
+                p.final_drive = (p.final_drive / change).clamp(1.5, 12.0);
+            }
+        }
+        p
     }
 
     /// Couleur en valeurs sRGB.

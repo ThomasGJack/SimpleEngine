@@ -8,6 +8,7 @@
 
 #![allow(clippy::unwrap_used)]
 
+use se_assetpipe::textures::{TextureTarget, TextureUsage, rgba_to_ktx2};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -228,17 +229,18 @@ fn formats(assets: &Path, scratch: &Path) -> Vec<Format> {
     let pixels: Vec<u8> = (0..32 * 32 * 4).map(|i| (i * 7) as u8).collect();
     add(
         "ktx2",
-        vec![
-            se_assetpipe::textures::rgba_to_ktx2(
-                (32, 32),
-                &pixels,
-                se_assetpipe::TextureTarget::Pc,
-                se_assetpipe::TextureUsage::Color,
-                true,
-            )
-            .unwrap()
-            .0,
-        ],
+        // Phase 134 : formats du PC et des téléphones, avec les images réduites.
+        [
+            TextureTarget::Pc,
+            TextureTarget::Mobile,
+            TextureTarget::MobileEtc2,
+        ]
+        .map(|target| {
+            rgba_to_ktx2((32, 32), &pixels, target, TextureUsage::Color, true)
+                .unwrap()
+                .0
+        })
+        .to_vec(),
         Box::new(|b| {
             se_render::ImageData::from_ktx2_bytes(b, "essai.ktx2")
                 .map(|_| ())

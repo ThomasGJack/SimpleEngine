@@ -14,6 +14,8 @@ use bevy_ecs::resource::Resource;
 use glam::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
+use crate::surface::Surface;
+
 /// Sol interrogé par la physique des véhicules (coordonnées monde, Y vers le haut).
 pub trait Ground: Send + Sync {
     /// Hauteur du sol (fond de l'eau compris) en (x, z).
@@ -52,6 +54,18 @@ pub trait Ground: Send + Sync {
         self.push_out(center, radius)
     }
 
+    /// Revêtement en (x, z). Par défaut : asphalte.
+    fn surface(&self, x: f32, z: f32) -> Surface {
+        let _ = (x, z);
+        Surface::Asphalt
+    }
+
+    /// Comme [`Ground::surface`], pour un véhicule à l'altitude `level`.
+    fn surface_from(&self, x: f32, z: f32, level: f32) -> Surface {
+        let _ = level;
+        self.surface(x, z)
+    }
+
     /// Premier mur sur le trajet d'une boule de `radius` m, de `from` à `from + delta` :
     /// part du trajet parcourue et normale du mur. Par défaut : rien.
     fn sweep(&self, from: Vec3, delta: Vec3, radius: f32) -> Option<(f32, Vec3)> {
@@ -77,6 +91,10 @@ impl Ground for AtLevel<'_> {
 
     fn push_out(&self, center: Vec2, radius: f32) -> Vec2 {
         self.ground.push_out_from(center, radius, self.level)
+    }
+
+    fn surface(&self, x: f32, z: f32) -> Surface {
+        self.ground.surface_from(x, z, self.level)
     }
 
     fn sweep(&self, from: Vec3, delta: Vec3, radius: f32) -> Option<(f32, Vec3)> {
@@ -117,6 +135,9 @@ pub struct SimpleGround {
     /// Lacs (prioritaires sur les collines).
     #[serde(default)]
     pub lakes: Vec<Lake>,
+    /// Revêtement.
+    #[serde(default)]
+    pub surface: Surface,
 }
 
 fn default_wavelength() -> f32 {
@@ -137,6 +158,13 @@ impl SimpleGround {
     #[must_use]
     pub fn with_lake(mut self, lake: Lake) -> Self {
         self.lakes.push(lake);
+        self
+    }
+
+    /// Change le revêtement.
+    #[must_use]
+    pub fn with_surface(mut self, surface: Surface) -> Self {
+        self.surface = surface;
         self
     }
 
@@ -171,6 +199,10 @@ impl Ground for SimpleGround {
 
     fn water_level(&self, x: f32, z: f32) -> Option<f32> {
         self.lake_at(x, z).map(|l| l.level)
+    }
+
+    fn surface(&self, _x: f32, _z: f32) -> Surface {
+        self.surface
     }
 }
 
@@ -218,6 +250,10 @@ impl Ground for se_terrain::Terrain {
 
     fn water_level(&self, x: f32, z: f32) -> Option<f32> {
         self.water_surface_at(x, z)
+    }
+
+    fn surface(&self, x: f32, z: f32) -> Surface {
+        Surface::of_material(self.layers.dominant_at(&self.heights, x, z)).unwrap_or_default()
     }
 }
 

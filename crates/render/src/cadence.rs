@@ -116,6 +116,15 @@ impl FrameLimiter {
         Some(due)
     }
 
+    /// Phase 122 : une image a été montrée à `at` sans passer par le limiteur ; attend une
+    /// période après elle (sans limite : rien).
+    pub fn wait_after(&mut self, at: Instant) {
+        if let Some(period) = self.period {
+            self.next = Some(at + period);
+            self.wait();
+        }
+    }
+
     /// Attend l'échéance de l'image suivante (sans limite : rend la main tout de suite).
     /// Dort jusqu'à un peu avant l'échéance, puis attend activement la fin.
     pub fn wait(&mut self) {
