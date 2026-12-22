@@ -489,7 +489,7 @@ pub fn write_project(
         .map_err(|e| GameGenError::Request(e.to_string()))?;
     put(&format!("assets/{scene_rel}"), &(scene_text + "\n"))?;
     let server = format!(
-        "# Serveur généré par SimpleEngine depuis : « {desc} »\nversion = 1\nname = {title:?}\nbind = \"127.0.0.1\"\nport = 5000\nslots = {slots}\ntick_rate = {TICK_RATE:.1}\nscene = {scene:?}\nplayer_sprite = {PLAYER_SPRITE:?}\nplayer_speed = 5.0\nspawn = [{sx:.1}, {sy:.1}]\nrespawn_mode = \"last_position\"\n",
+        "# Serveur généré par SimpleEngine depuis : « {desc} »\nversion = 1\nname = {title:?}\nbind = \"127.0.0.1\"\nport = 5000\nslots = {slots}\ntick_rate = {TICK_RATE:.1}\nscene = {scene:?}\nplayer_sprite = {PLAYER_SPRITE:?}\nplayer_speed = 5.0\nspawn = [{sx:.1}, {sy:.1}]\nrespawn_mode = \"last_position\"\n\n# Joueurs dans un navigateur (build_game, platform = \"web\").\n[web]\nwebsocket_port = 5001\n",
         desc = project.spec.description.replace('\n', " "),
         title = project.spec.title,
         slots = project.spec.slots,

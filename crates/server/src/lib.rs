@@ -256,8 +256,10 @@ impl GameServer {
         let resources = resources.is_some();
         // Animation avancée (phase 31) : interactions à deux décidées ici, graphes, émotes.
         se_anim::install_anim(&mut engine, asset_root_of(config), true)?;
-        // Phase 141 : les tirs sont jugés sur la pose animée du modèle.
+        // Phase 141 : les tirs sont jugés sur la pose animée du modèle. Une forme intégrée
+        // (`@cube`…) n'a ni fichier ni os : le corps droit est le bon.
         if let Some(model) = &config.player_model
+            && !model.starts_with('@')
             && let Err(e) = engine
                 .world
                 .resource::<se_anim::AnimAssets>()

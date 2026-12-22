@@ -1,0 +1,723 @@
+//! Phase 106 — Voûte : le ciel et ses nuages, moins cher et sans changer l'image.
+//!
+//! La lumière de l'air est rangée dans une petite table, refaite quand le soleil bouge. Les
+//! nuages sont calculés dans une image plus petite que l'écran (la couche), dont une part
+//! seulement est refaite à chaque image ; le reste est repris de l'image précédente, là où le
+//! nuage se trouvait. Les nuages devant le décor sont calculés pour un pixel sur quatre, puis
+//! ramenés à l'écran en suivant la profondeur.
+//!
+//! Une image isolée (capture) n'a pas de précédente : elle garde le calcul complet.
+
+use glam::{DVec2, DVec3, Mat4, Vec2, Vec3};
+
+use crate::three::clouds::{CloudScene, living_source};
+use crate::three::nature::{NatureTargets, Sky};
+use crate::three::pipelines;
+use crate::three::post::SkyVault;
+use crate::{Camera3d, GpuContext};
+
+/// Table de l'air : angle avec le soleil, hauteur du regard.
+const AIR_SIZE: (u32, u32) = (96, 128);
+const COLOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+const FAR: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
+/// Longueur d'un rayon devant le décor. Sur 32 bits : l'arrondi se verrait aux bords.
+const REACH: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
+/// Part du nouveau calcul dans un pixel refait : le reste lisse le grain des rayons.
+const FRESH: f32 = 0.35;
+/// Chemin de la caméra (m) en une image au-delà duquel c'est un autre point de vue.
+const JUMP: f64 = 150.0;
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct VaultUniform {
+    before_view_proj: [[f32; 4]; 4],
+    before_eye: [f32; 4],
+    travel: [f32; 4],
+    sizes: [f32; 4],
+    block: [f32; 4],
+}
+
+/// Ce que l'image montre du ciel, vu par la Voûte.
+pub(crate) struct VaultInput<'a> {
+    pub sky: &'a Sky,
+    /// Ciel vivant ; `None` : ciel simple.
+    pub clouds: Option<&'a CloudScene>,
+    pub camera: &'a Camera3d,
+    /// Origine de l'image (phase 113).
+    pub origin: DVec3,
+    /// Taille de l'image, en pixels.
+    pub size: (u32, u32),
+    pub settings: SkyVault,
+    /// Point de vue : écran partagé ou œil d'un casque.
+    pub view: usize,
+}
+
+/// Groupes communs du ciel et des nuages.
+#[derive(Clone, Copy)]
+pub(crate) struct SkyGroups<'a> {
+    pub nature: &'a wgpu::BindGroup,
+    pub clouds: &'a wgpu::BindGroup,
+}
+
+/// Ce qui permet de retrouver un nuage de l'image précédente.
+#[derive(Debug, Clone, Copy)]
+struct Before {
+    view_proj: Mat4,
+    /// Caméra, depuis l'origine de cette image-là et depuis le centre du monde.
+    eye: Vec3,
+    world_eye: DVec3,
+    forward: Vec3,
+    fov: f32,
+    to_sun: Vec3,
+    /// Chemin de l'air, et temps du ciel simple (s).
+    drift: DVec2,
+    time: f32,
+}
+
+impl Before {
+    fn new(input: &VaultInput<'_>) -> Self {
+        let camera = input.camera;
+        let aspect = input.size.0 as f32 / input.size.1.max(1) as f32;
+        Self {
+            view_proj: camera.view_projection(aspect),
+            eye: camera.position,
+            world_eye: input.origin + camera.position.as_dvec3(),
+            forward: (camera.target - camera.position).normalize_or(Vec3::NEG_Z),
+            fov: camera.fov_y,
+            to_sun: input.sky.to_sun(),
+            // La dérive de la scène est comptée depuis l'origine de l'image.
+            drift: input.clouds.map_or(DVec2::ZERO, |c| {
+                c.drift[0].as_dvec2() + DVec2::new(input.origin.x, input.origin.z)
+            }),
+            time: input.sky.time,
+        }
+    }
+
+    /// Chemin de la caméra vers `now`, vu d'un nuage que le vent pousse ; `None` si les deux
+    /// images ne se suivent pas.
+    fn travel(&self, now: &Self, sky: &Sky, living: bool) -> Option<Vec3> {
+        let eye = now.world_eye - self.world_eye;
+        let turned = self.forward.dot(now.forward) < (0.35 * now.fov).cos();
+        let sun = self.to_sun.dot(now.to_sun) < 0.999_9;
+        let zoomed = (self.fov / now.fov - 1.0).abs() > 0.1;
+        if !eye.is_finite() || eye.length() > JUMP || turned || sun || zoomed {
+            return None;
+        }
+        let air = if living {
+            // La dérive se replie parfois : ce pas-là est ignoré, il ne vaut que quelques
+            // centimètres.
+            let step = (self.drift - now.drift).as_vec2();
+            if step.length() < 20.0 {
+                step
+            } else {
+                Vec2::ZERO
+            }
+        } else {
+            // Vitesse des nuages dans `common.wgsl`.
+            sky.wind * 3.0 * (now.time - self.time).clamp(0.0, 1.0)
+        };
+        Some(eye.as_vec3() + Vec3::new(air.x, 0.0, air.y))
+    }
+}
+
+/// Images d'un point de vue.
+struct View {
+    layer_size: (u32, u32),
+    ray_size: (u32, u32),
+    /// Côté d'un bloc de la couche dont un seul pixel est refait par image.
+    block: u32,
+    living: bool,
+    layers: [wgpu::TextureView; 2],
+    rays: [wgpu::TextureView; 2],
+    /// Par couche écrite : groupe des rayons, de la reprise et de l'écran.
+    groups: [[wgpu::BindGroup; 3]; 2],
+    current: usize,
+    /// Images faites depuis la création.
+    count: u32,
+    before: Option<Before>,
+    flashing: bool,
+}
+
+/// Nuages devant le décor, à demi-taille.
+struct Half {
+    size: (u32, u32),
+    color: wgpu::TextureView,
+    reach: wgpu::TextureView,
+}
+
+struct Pipelines {
+    air: wgpu::RenderPipeline,
+    rays: wgpu::RenderPipeline,
+    whole: wgpu::RenderPipeline,
+    blend: wgpu::RenderPipeline,
+    shader: wgpu::ShaderModule,
+    /// Ciel à l'écran, par nombre d'échantillons.
+    sky: Vec<(u32, wgpu::RenderPipeline)>,
+}
+
+struct OverPipelines {
+    half: wgpu::RenderPipeline,
+    over: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+}
+
+/// Ciel et nuages en images continues.
+pub(crate) struct Vault {
+    layout: wgpu::BindGroupLayout,
+    pipeline_layout: wgpu::PipelineLayout,
+    uniform: wgpu::Buffer,
+    sampler: wgpu::Sampler,
+    dummy: wgpu::TextureView,
+    air: [wgpu::TextureView; 2],
+    air_group: wgpu::BindGroup,
+    /// Soleil et sorte de ciel de la table.
+    air_key: Option<(Vec3, bool)>,
+    /// Ciel simple, ciel vivant.
+    pipelines: [Option<Pipelines>; 2],
+    over: Option<OverPipelines>,
+    views: Vec<Option<View>>,
+    half: Option<Half>,
+    /// Point de vue et sorte de ciel de l'image en cours.
+    active: Option<(usize, bool)>,
+}
+
+fn target(
+    device: &wgpu::Device,
+    label: &str,
+    size: (u32, u32),
+    format: wgpu::TextureFormat,
+) -> wgpu::TextureView {
+    device
+        .create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size: wgpu::Extent3d {
+                width: size.0,
+                height: size.1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        })
+        .create_view(&wgpu::TextureViewDescriptor::default())
+}
+
+fn texture_entry(binding: u32, filterable: bool) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        },
+        count: None,
+    }
+}
+
+fn source(living: bool, more: &str) -> String {
+    let vault = include_str!("vault.wgsl")
+        .replace("= LIVING;", &format!("= {living};"))
+        .replace("AIR_WIDTH", &AIR_SIZE.0.to_string())
+        .replace("AIR_HEIGHT", &AIR_SIZE.1.to_string());
+    [
+        include_str!("../nature/common.wgsl"),
+        &living_source(1),
+        &vault,
+        more,
+    ]
+    .join("\n")
+}
+
+fn module(device: &wgpu::Device, label: &str, source: String) -> wgpu::ShaderModule {
+    device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some(label),
+        source: wgpu::ShaderSource::Wgsl(source.into()),
+    })
+}
+
+/// Pipeline plein écran vers des images de la Voûte.
+fn full_screen(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    (shader, entry): (&wgpu::ShaderModule, &str),
+    formats: &[wgpu::TextureFormat],
+) -> wgpu::RenderPipeline {
+    let targets: Vec<_> = formats.iter().map(|f| Some((*f).into())).collect();
+    pipelines::render(
+        device,
+        &wgpu::RenderPipelineDescriptor {
+            label: Some(entry),
+            layout: Some(layout),
+            vertex: wgpu::VertexState {
+                module: shader,
+                entry_point: Some("vs_vault"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: shader,
+                entry_point: Some(entry),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &targets,
+            }),
+            multiview_mask: None,
+            cache: None,
+        },
+    )
+}
+
+fn pass<'e, const N: usize>(
+    encoder: &'e mut wgpu::CommandEncoder,
+    label: &str,
+    targets: [&wgpu::TextureView; N],
+) -> wgpu::RenderPass<'e> {
+    encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some(label),
+        color_attachments: &targets.map(|view| {
+            Some(wgpu::RenderPassColorAttachment {
+                view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })
+        }),
+        depth_stencil_attachment: None,
+        timestamp_writes: None,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    })
+}
+
+/// Pixel refait dans un bloc de côté `block` à l'image `count` : des pixels éloignés à la suite.
+fn turn(count: u32, block: u32) -> (u32, u32) {
+    let (mut x, mut y, mut n) = (0, 0, count);
+    let mut side = block;
+    while side > 1 {
+        side /= 2;
+        let (a, b) = [(0, 0), (1, 1), (1, 0), (0, 1)][(n % 4) as usize];
+        x += a * side;
+        y += b * side;
+        n /= 4;
+    }
+    (x, y)
+}
+
+impl Vault {
+    pub(crate) fn new(
+        gpu: &GpuContext,
+        nature: &wgpu::BindGroupLayout,
+        clouds: &wgpu::BindGroupLayout,
+    ) -> Self {
+        let device = &gpu.device;
+        let mut entries = vec![wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        }];
+        entries.extend((1..=5).map(|i| texture_entry(i, true)));
+        entries.push(wgpu::BindGroupLayoutEntry {
+            binding: 6,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+            count: None,
+        });
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("se_render.vault_layout"),
+            entries: &entries,
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("se_render.vault"),
+            bind_group_layouts: &[Some(nature), Some(clouds), Some(&layout)],
+            immediate_size: 0,
+        });
+        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("se_render.vault_uniform"),
+            size: std::mem::size_of::<VaultUniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("se_render.vault"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..wgpu::SamplerDescriptor::default()
+        });
+        let dummy = target(device, "se_render.vault_empty", (1, 1), COLOR);
+        let air = [(); 2].map(|()| target(device, "se_render.vault_air", AIR_SIZE, COLOR));
+        let air_group = bind(device, &layout, (&uniform, &sampler), [&dummy; 5]);
+        Self {
+            layout,
+            pipeline_layout,
+            uniform,
+            sampler,
+            dummy,
+            air,
+            air_group,
+            air_key: None,
+            pipelines: [None, None],
+            over: None,
+            views: Vec::new(),
+            half: None,
+            active: None,
+        }
+    }
+
+    /// Crée au besoin les pipelines d'une sorte de ciel, pour `samples` échantillons à l'écran.
+    pub(crate) fn wake(&mut self, device: &wgpu::Device, living: bool, samples: u32) {
+        let layout = &self.pipeline_layout;
+        let set = self.pipelines[usize::from(living)].get_or_insert_with(|| {
+            let shader = module(device, "se_render.vault", source(living, ""));
+            let make =
+                |entry, formats: &[_]| full_screen(device, layout, (&shader, entry), formats);
+            let ((air, rays), (whole, blend)) = pipelines::both(
+                || {
+                    pipelines::both(
+                        || make("fs_air", &[COLOR, COLOR]),
+                        || make("fs_rays", &[COLOR, FAR]),
+                    )
+                },
+                || pipelines::both(|| make("fs_whole", &[COLOR]), || make("fs_blend", &[COLOR])),
+            );
+            Pipelines {
+                air,
+                rays,
+                whole,
+                blend,
+                shader,
+                sky: Vec::new(),
+            }
+        });
+        if !set.sky.iter().any(|(n, _)| *n == samples) {
+            let pipeline = NatureTargets::sky_pipeline(
+                device,
+                ("se_render.vault_sky", layout),
+                (&set.shader, "vs_far", "fs_sky"),
+                samples,
+            );
+            set.sky.push((samples, pipeline));
+        }
+    }
+
+    /// Crée au besoin les pipelines des nuages devant le décor (ciel vivant).
+    pub(crate) fn wake_over(
+        &mut self,
+        device: &wgpu::Device,
+        [nature, clouds]: [&wgpu::BindGroupLayout; 2],
+    ) {
+        if self.over.is_some() {
+            return;
+        }
+        let depth = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("se_render.vault_over_layout"),
+            entries: &[
+                texture_entry(0, false),
+                texture_entry(1, true),
+                texture_entry(2, false),
+            ],
+        });
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("se_render.vault_over"),
+            bind_group_layouts: &[Some(nature), Some(clouds), Some(&self.layout), Some(&depth)],
+            immediate_size: 0,
+        });
+        let shader = module(
+            device,
+            "se_render.vault_over",
+            source(true, include_str!("over.wgsl")),
+        );
+        let (half, over) = pipelines::both(
+            || full_screen(device, &layout, (&shader, "fs_half"), &[COLOR, REACH]),
+            || {
+                NatureTargets::veil_pipeline(
+                    device,
+                    ("se_render.vault_over", &layout),
+                    (&shader, "vs_vault", "fs_over"),
+                )
+            },
+        );
+        self.over = Some(OverPipelines {
+            half,
+            over,
+            layout: depth,
+        });
+    }
+
+    /// Image sans Voûte : rien à reprendre à la suivante.
+    pub(crate) fn rest(&mut self) {
+        self.active = None;
+        self.views.clear();
+        self.half = None;
+    }
+
+    /// Garde les images de `count` points de vue au plus.
+    pub(crate) fn keep_views(&mut self, count: usize) {
+        self.views.truncate(count);
+    }
+
+    /// `true` si l'image en cours montre la Voûte.
+    pub(crate) fn active(&self) -> bool {
+        self.active.is_some()
+    }
+
+    fn view(&mut self, device: &wgpu::Device, input: &VaultInput<'_>) {
+        let divisor = input.settings.resolution.clamp(1, 4);
+        let part = |n: u32, by: u32| n.max(1).div_ceil(by);
+        let layer_size = (part(input.size.0, divisor), part(input.size.1, divisor));
+        let block = match input.settings.refresh {
+            0 | 1 => 1,
+            2..=4 => 2,
+            _ => 4,
+        };
+        let living = input.clouds.is_some();
+        if self.views.len() <= input.view {
+            self.views.resize_with(input.view + 1, || None);
+        }
+        let slot = &mut self.views[input.view];
+        if slot
+            .as_ref()
+            .is_some_and(|v| (v.layer_size, v.block, v.living) == (layer_size, block, living))
+        {
+            return;
+        }
+        let ray_size = (part(layer_size.0, block), part(layer_size.1, block));
+        let layers = [(); 2].map(|()| target(device, "se_render.vault_layer", layer_size, COLOR));
+        let rays = [
+            target(device, "se_render.vault_rays", ray_size, COLOR),
+            target(device, "se_render.vault_far", ray_size, FAR),
+        ];
+        let own = (&self.uniform, &self.sampler);
+        let [r, m] = &self.air;
+        let groups = [0, 1].map(|k: usize| {
+            let (new, old) = (&layers[k], &layers[1 - k]);
+            [
+                [r, m, &self.dummy, &self.dummy, old],
+                [r, m, &rays[0], &rays[1], old],
+                [r, m, &rays[0], &rays[1], new],
+            ]
+            .map(|textures| bind(device, &self.layout, own, textures))
+        });
+        *slot = Some(View {
+            layer_size,
+            ray_size,
+            block,
+            living,
+            layers,
+            rays,
+            groups,
+            current: 0,
+            count: 0,
+            before: None,
+            flashing: false,
+        });
+    }
+
+    /// Calcule l'air et les nuages de l'image. Les uniformes du ciel et des nuages sont prêts.
+    pub(crate) fn prepare(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        shared: SkyGroups<'_>,
+        input: &VaultInput<'_>,
+    ) {
+        let living = input.clouds.is_some();
+        self.view(&gpu.device, input);
+        self.active = Some((input.view, living));
+        let (Some(pipelines), Some(Some(view))) = (
+            &self.pipelines[usize::from(living)],
+            self.views.get_mut(input.view),
+        ) else {
+            self.active = None;
+            return;
+        };
+        let now = Before::new(input);
+        // Un éclair dure quelques centièmes de seconde : repris d'une image à l'autre, il
+        // laisserait une traînée.
+        let flashing = input
+            .clouds
+            .is_some_and(|c| c.flashes.iter().any(|f| f.power > 0.0));
+        let calm = !(flashing || view.flashing) && view.block > 1;
+        view.flashing = flashing;
+        let travel = view
+            .before
+            .filter(|_| calm)
+            .and_then(|b| b.travel(&now, input.sky, living));
+        let before = view.before.replace(now).unwrap_or(now);
+        view.current = 1 - view.current;
+        view.count = view.count.wrapping_add(1);
+        let (x, y) = turn(view.count, view.block);
+        let uniform = VaultUniform {
+            before_view_proj: before.view_proj.to_cols_array_2d(),
+            before_eye: before.eye.extend(0.0).to_array(),
+            travel: travel.unwrap_or_default().extend(0.0).to_array(),
+            sizes: [
+                view.layer_size.0 as f32,
+                view.layer_size.1 as f32,
+                view.ray_size.0 as f32,
+                view.ray_size.1 as f32,
+            ],
+            block: [x as f32, y as f32, view.block as f32, FRESH],
+        };
+        gpu.queue
+            .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
+        let draw = |mut pass: wgpu::RenderPass<'_>, pipeline, own: &wgpu::BindGroup| {
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, shared.nature, &[]);
+            pass.set_bind_group(1, shared.clouds, &[]);
+            pass.set_bind_group(2, own, &[]);
+            pass.draw(0..3, 0..1);
+        };
+        let key = Some((now.to_sun, living));
+        if self.air_key != key {
+            self.air_key = key;
+            let [r, m] = &self.air;
+            let table = pass(encoder, "se_render.vault_air", [r, m]);
+            draw(table, &pipelines.air, &self.air_group);
+        }
+        let layer = &view.layers[view.current];
+        let [ray_group, blend_group, _] = &view.groups[view.current];
+        if travel.is_some() {
+            let [color, far] = &view.rays;
+            let rays = pass(encoder, "se_render.vault_rays", [color, far]);
+            draw(rays, &pipelines.rays, ray_group);
+            let blend = pass(encoder, "se_render.vault_blend", [layer]);
+            draw(blend, &pipelines.blend, blend_group);
+        } else {
+            let whole = pass(encoder, "se_render.vault_whole", [layer]);
+            draw(whole, &pipelines.whole, ray_group);
+        }
+    }
+
+    /// Dessine le ciel dans la passe de la scène.
+    pub(crate) fn draw(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        shared: SkyGroups<'_>,
+        samples: u32,
+    ) {
+        let Some((view, living)) = self.active else {
+            return;
+        };
+        let pipeline = self.pipelines[usize::from(living)]
+            .iter()
+            .flat_map(|p| &p.sky)
+            .find(|(n, _)| *n == samples);
+        if let (Some((_, pipeline)), Some(Some(view))) = (pipeline, self.views.get(view)) {
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, shared.nature, &[]);
+            pass.set_bind_group(1, shared.clouds, &[]);
+            pass.set_bind_group(2, &view.groups[view.current][2], &[]);
+            pass.draw(0..3, 0..1);
+        }
+    }
+
+    /// Nuages et rideaux de pluie devant le décor, par-dessus `targets` (image, lumière
+    /// indirecte, reflet). `depth` : profondeur de la scène, de `size` pixels.
+    pub(crate) fn draw_over(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        shared: SkyGroups<'_>,
+        targets: [&wgpu::TextureView; 3],
+        (depth, size): (&wgpu::TextureView, (u32, u32)),
+    ) {
+        let Some((view, true)) = self.active else {
+            return;
+        };
+        let (Some(over), Some(Some(view))) = (&self.over, self.views.get(view)) else {
+            return;
+        };
+        let device = &gpu.device;
+        let size = (size.0.max(1).div_ceil(2), size.1.max(1).div_ceil(2));
+        if self.half.as_ref().is_some_and(|h| h.size != size) {
+            self.half = None;
+        }
+        let half = self.half.get_or_insert_with(|| Half {
+            size,
+            color: target(device, "se_render.vault_over", size, COLOR),
+            reach: target(device, "se_render.vault_reach", size, REACH),
+        });
+        let group = |color, reach| {
+            let entry = |binding, view| wgpu::BindGroupEntry {
+                binding,
+                resource: wgpu::BindingResource::TextureView(view),
+            };
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("se_render.vault_over"),
+                layout: &over.layout,
+                entries: &[entry(0, depth), entry(1, color), entry(2, reach)],
+            })
+        };
+        let draw = |mut pass: wgpu::RenderPass<'_>, pipeline, own: &wgpu::BindGroup| {
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, shared.nature, &[]);
+            pass.set_bind_group(1, shared.clouds, &[]);
+            pass.set_bind_group(2, &view.groups[view.current][2], &[]);
+            pass.set_bind_group(3, own, &[]);
+            pass.draw(0..3, 0..1);
+        };
+        let rays = pass(encoder, "se_render.vault_half", [&half.color, &half.reach]);
+        draw(rays, &over.half, &group(&self.dummy, &self.dummy));
+        let veil = NatureTargets::over_pass(encoder, targets);
+        draw(veil, &over.over, &group(&half.color, &half.reach));
+    }
+}
+
+fn bind(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    (uniform, sampler): (&wgpu::Buffer, &wgpu::Sampler),
+    textures: [&wgpu::TextureView; 5],
+) -> wgpu::BindGroup {
+    let mut entries = vec![wgpu::BindGroupEntry {
+        binding: 0,
+        resource: uniform.as_entire_binding(),
+    }];
+    entries.extend(
+        (1..)
+            .zip(textures)
+            .map(|(binding, view)| wgpu::BindGroupEntry {
+                binding,
+                resource: wgpu::BindingResource::TextureView(view),
+            }),
+    );
+    entries.push(wgpu::BindGroupEntry {
+        binding: 6,
+        resource: wgpu::BindingResource::Sampler(sampler),
+    });
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("se_render.vault"),
+        layout,
+        entries: &entries,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_pixel_of_a_block_gets_its_turn() {
+        for block in [1, 2, 4] {
+            let mut seen: Vec<_> = (0..block * block).map(|i| turn(i, block)).collect();
+            seen.sort_unstable();
+            seen.dedup();
+            assert_eq!(seen.len() as u32, block * block);
+            assert!(seen.iter().all(|(x, y)| *x < block && *y < block));
+        }
+    }
+}
