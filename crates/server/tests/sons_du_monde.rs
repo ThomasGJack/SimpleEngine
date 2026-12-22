@@ -20,6 +20,8 @@ struct Stage {
     session: NetSession,
     audio: Option<se_audio::AudioEngine>,
     last: Instant,
+    /// Plus long arrêt entre deux images depuis la dernière remise à zéro.
+    longest: Duration,
 }
 
 impl Stage {
@@ -50,6 +52,7 @@ impl Stage {
             session: NetSession::new(options).unwrap(),
             audio: None,
             last: Instant::now(),
+            longest: Duration::ZERO,
         }
     }
 
@@ -66,6 +69,7 @@ impl Stage {
             if self.last.elapsed() >= Duration::from_millis(16) {
                 let dt = self.last.elapsed();
                 self.last = Instant::now();
+                self.longest = self.longest.max(dt);
                 self.session.advance(dt, input);
                 self.session.play_audio(&mut self.audio, dt);
                 if done(self) {
@@ -95,8 +99,13 @@ fn made_of(material: &str) -> RealMaterial {
     }
 }
 
-#[test]
-fn a_player_hears_the_crate_that_falls_on_the_server() {
+/// Machine figée plus longtemps que le retard d'affichage : l'écran a sauté des instants, on ne
+/// peut plus comparer l'image et le son.
+const FROZEN: Duration = Duration::from_millis(80);
+
+/// Un joueur sur un sol d'acier et une caisse qui tombe, jusqu'au bruit du choc. Renvoie aussi
+/// l'entité du joueur et la hauteur affichée de la caisse à cet instant.
+fn drop_a_crate() -> (Stage, bevy_ecs::entity::Entity, f32) {
     let mut s = Stage::new();
     assert!(s.run(10.0, MoveInput::default(), |s| {
         let net = &s.session.net;
@@ -142,13 +151,13 @@ fn a_player_hears_the_crate_that_falls_on_the_server() {
             Replicated,
         ))
         .id();
+    s.longest = Duration::ZERO;
     assert!(
         s.run(8.0, MoveInput::default(), |s| !s
             .heard(WorldSoundKind::Impact)
             .is_empty()),
         "aucun choc entendu"
     );
-    // Le choc s'entend quand la caisse affichée touche le sol, pas avant.
     let net_id = s.game.engine.world.get::<NetId>(falling).unwrap().0;
     let shown = s.session.net.mirror_entity(net_id).unwrap();
     let height = s
@@ -160,6 +169,23 @@ fn a_player_hears_the_crate_that_falls_on_the_server() {
         .translation
         .y
         - (stand.y + 0.01);
+    (s, player, height)
+}
+
+#[test]
+fn a_player_hears_the_crate_that_falls_on_the_server() {
+    let (mut s, mut player, mut height) = drop_a_crate();
+    for _ in 0..4 {
+        if s.longest < FROZEN {
+            break;
+        }
+        eprintln!(
+            "machine figée {:?} pendant la chute : on recommence",
+            s.longest
+        );
+        (s, player, height) = drop_a_crate();
+    }
+    // Le choc s'entend quand la caisse affichée touche le sol, pas avant.
     assert!(height < 0.6, "caisse affichée à {height} m du sol");
     let sound = s.heard(WorldSoundKind::Impact).remove(0);
     let mut names = sound.bodies.clone().map(|b| b.material);
@@ -215,6 +241,22 @@ fn a_player_hears_the_crate_that_falls_on_the_server() {
     let broken = s.heard(WorldSoundKind::Break).remove(0);
     assert_eq!(broken.bodies[0].material, "glass");
     assert!(broken.burst.unwrap().pieces > 1, "{broken:?}");
+
+    // Une charge explose à 400 m : bien au-delà d'un choc, le joueur l'entend quand même.
+    let at = at + Vec3::X * 400.0;
+    s.game.engine.world.spawn((
+        se_ecs::EntityId(9_999_001),
+        se_ecs::GasBlast { tnt: 1.0 },
+        Transform3d::from_xyz(at.x, at.y, at.z),
+    ));
+    assert!(
+        s.run(5.0, MoveInput::default(), |s| {
+            !s.heard(WorldSoundKind::Blast).is_empty()
+        }),
+        "l'explosion est muette"
+    );
+    let blast = s.heard(WorldSoundKind::Blast).remove(0);
+    assert!(blast.position.distance(at) < 0.1, "{blast:?}");
     // Tout est joué au fur et à mesure.
     let mut sounds = s.session.engine.world.resource_mut::<WorldSounds>();
     assert!(sounds.take().is_empty());

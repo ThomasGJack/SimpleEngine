@@ -11,16 +11,23 @@ se_destruction.workspace = true
 se_gameplay.workspace = true
 se_core.workspace = true
 se_ecs.workspace = true
+se_color.workspace = true
 se_render.workspace = true
 se_anim.workspace = true
 se_script.workspace = true
 se_script_api.workspace = true
 se_command.workspace = true
 se_matter.workspace = true
+se_sky.workspace = true
+se_seasons.workspace = true
+se_heat.workspace = true
+se_electric.workspace = true
 se_liquid.workspace = true
+se_gas.workspace = true
 se_wind.workspace = true
 se_physics.workspace = true
 se_input.workspace = true
+se_access.workspace = true
 se_audio = { workspace = true, features = ["device"] }
 se_terrain.workspace = true
 se_walk.workspace = true
@@ -60,8 +67,11 @@ se_brain.workspace = true
 bevy_ecs.workspace = true
 serde_json.workspace = true
 glam.workspace = true
+bytemuck.workspace = true
 wgpu.workspace = true
 winit.workspace = true
+accesskit.workspace = true
+accesskit_winit.workspace = true
 anyhow.workspace = true
 
 # Phase 147 : le jeu tourne dans l'activité fournie par le système (`NativeActivity`), sans Java.
@@ -98,6 +108,11 @@ required-features = ["mcp"]
 # Phase 171 : un jeu de voiture complet créé, retouché et joué par MCP.
 [[test]]
 name = "race_mcp"
+required-features = ["mcp"]
+
+# Phase 165 : la vérification et les réglages par MCP.
+[[test]]
+name = "acces_complet"
 required-features = ["mcp"]
 
 [lints]

@@ -11,7 +11,8 @@ use se_matter::Library;
 
 use super::world::WorldRub;
 use super::{
-    BodySpec, Burst, RATE, Rendered, RubKind, WorldSound, WorldSoundKind, scrape, shatter, strike,
+    BodySpec, Burst, RATE, Rendered, RubKind, WorldSound, WorldSoundKind, blast, hiss, scrape,
+    shatter, strike,
 };
 use crate::acoustics::{Acoustics, HearOptions, Listener, Source};
 use crate::engine::pcm;
@@ -22,6 +23,8 @@ use crate::{AudioEngine, Bus, VoiceId};
 const KEPT: usize = 192;
 /// Façons différentes de frapper le même objet : deux chocs de suite ne sont pas identiques.
 const TAKES: u32 = 4;
+/// Un choc prend la place du plus faible s'il s'entend au moins autant de fois plus fort.
+const LOUDER: f32 = 1.5;
 /// Chocs lancés au plus par image, et à la fois.
 const STARTS: usize = 8;
 const MAX_SHOTS: usize = 32;
@@ -34,6 +37,10 @@ const SQUEEZE: f32 = 50.0;
 const INAUDIBLE: f32 = 25.0;
 /// Plus grande portée (m).
 const FARTHEST: f32 = 150.0;
+/// Une explosion s'entend de bien plus loin (m), et reste à plein volume jusqu'à cette
+/// distance au plus (m).
+const BLAST_FARTHEST: f32 = 1500.0;
+const BLAST_NEAR: f32 = 60.0;
 /// Arrêt d'un frottement après ce silence de la physique (s) : entre deux ticks, rien ne coupe.
 const LINGER: f32 = 0.12;
 
@@ -78,9 +85,32 @@ pub(crate) fn playback_gain(level: f32) -> f32 {
 
 /// Distance à laquelle un son de ce niveau ne s'entend plus (m).
 pub(crate) fn reach(level: f32) -> f32 {
+    reach_within(level, FARTHEST)
+}
+
+fn reach_within(level: f32, farthest: f32) -> f32 {
     10.0_f32
         .powf((level - INAUDIBLE) / 20.0)
-        .clamp(3.0, FARTHEST)
+        .clamp(3.0, farthest)
+}
+
+/// Même distance, selon le genre du son.
+pub(crate) fn reach_of(sound: &WorldSound) -> f32 {
+    match sound.kind {
+        WorldSoundKind::Blast => reach_within(sound.level, BLAST_FARTHEST),
+        _ => reach(sound.level),
+    }
+}
+
+/// Source d'une explosion. Son niveau dépasse le plein volume : l'excédent, resserré comme les
+/// autres niveaux, repousse la distance où elle commence à faiblir.
+fn blast_source(sound: &WorldSound, volume: f32) -> Source {
+    let excess = 10.0_f32.powf((sound.level - FULL_LEVEL) / SQUEEZE);
+    Source {
+        min_distance: excess.clamp(1.0, BLAST_NEAR),
+        max_distance: reach_of(sound),
+        ..source(sound.position, sound.level, volume)
+    }
 }
 
 fn source(position: Vec3, level: f32, volume: f32) -> Source {
@@ -156,7 +186,13 @@ impl ContactVoices {
     ) -> Vec<String> {
         self.clock += 1;
         let mut warnings = Vec::new();
-        self.shots.retain(|s| !engine.voice_finished(s.voice));
+        self.shots.retain(|s| {
+            let playing = !engine.voice_finished(s.voice);
+            if !playing {
+                engine.stop_voice(s.voice);
+            }
+            playing
+        });
         let options = HearOptions::default();
         let hear = |source: &Source, detour: Option<Detour>| {
             acoustics.hear_by(listener, source, &options, |crossing| {
@@ -183,17 +219,37 @@ impl ContactVoices {
                 let volume = match s.kind {
                     WorldSoundKind::Impact => world.impacts,
                     WorldSoundKind::Step => world.steps,
-                    WorldSoundKind::Break => world.breaks,
+                    WorldSoundKind::Break | WorldSoundKind::Blast => world.breaks,
                 };
-                let source = source(s.position, s.level, volume);
+                let source = match s.kind {
+                    WorldSoundKind::Blast => blast_source(&s, volume),
+                    _ => source(s.position, s.level, volume),
+                };
                 let away = source.position.distance(listener.position);
                 let heard = s.level - 20.0 * away.max(1.0).log10();
                 (volume > 0.0 && away < source.max_distance).then_some((s, source, heard))
             })
             .collect();
         audible.sort_by(|a, b| b.2.total_cmp(&a.2));
-        audible.truncate(STARTS.min(MAX_SHOTS.saturating_sub(self.shots.len())));
+        audible.truncate(STARTS);
         for (sound, source, _) in audible {
+            let detour = around(&source);
+            let hearing = hear(&source, detour);
+            // Trop de chocs à la fois : le plus faible laisse sa place, ou celui-ci attendra.
+            let quietest = (self.shots.len() >= MAX_SHOTS)
+                .then(|| {
+                    let gain = |s: &Shot| {
+                        engine
+                            .voice_hearing(s.voice)
+                            .map_or(0.0, |heard| heard.gain)
+                    };
+                    let gains = self.shots.iter().map(gain).enumerate();
+                    gains.min_by(|a, b| a.1.total_cmp(&b.1))
+                })
+                .flatten();
+            if quietest.is_some_and(|(_, gain)| hearing.gain < LOUDER * gain) {
+                continue;
+            }
             let take = sound.seed % TAKES;
             // Le niveau suit l'énergie ; seul le nombre d'éclats change le son lui-même.
             let burst = sound.burst.map(|b| Burst {
@@ -201,11 +257,26 @@ impl ContactVoices {
                 energy: 1.0,
             });
             let extra = (step_of(sound.speed), take, burst.map(|b| b.pieces));
-            let Some(key) = key(&sound.bodies, library, extra) else {
+            // Explosions de même ordre d'énergie : même son, le niveau reste le leur.
+            let explosion = (sound.kind == WorldSoundKind::Blast)
+                .then(|| step_of(sound.burst.map_or(0.0, |b| b.energy)));
+            let key = match explosion {
+                Some(step) => {
+                    let mut hasher = DefaultHasher::new();
+                    ("blast", step, take).hash(&mut hasher);
+                    Some(hasher.finish())
+                }
+                None => key(&sound.bodies, library, extra),
+            };
+            let Some(key) = key else {
                 continue;
             };
             let data = match self.cached(key) {
                 Some(data) => data,
+                None if explosion.is_some() => {
+                    let energy = 2.0_f32.powf(explosion.unwrap_or(0) as f32 / 2.0);
+                    self.keep(key, blast(energy, take + 1))
+                }
                 None => {
                     let [Some(a), Some(b)] = [0, 1].map(|i: usize| sound.bodies[i].body(library))
                     else {
@@ -219,8 +290,10 @@ impl ContactVoices {
                     self.keep(key, made.render())
                 }
             };
-            let detour = around(&source);
-            match engine.place(Bus::Effects, data.0, false, &hear(&source, detour)) {
+            if let Some((i, _)) = quietest {
+                engine.stop_voice(self.shots.swap_remove(i).voice);
+            }
+            match engine.place(Bus::Effects, data.0, false, &hearing) {
                 Ok(voice) => self.shots.push(Shot {
                     voice,
                     source,
@@ -253,7 +326,8 @@ impl ContactVoices {
             let source = source(l.rub.position, l.level, l.volume);
             // Plus vite, les mêmes aspérités passent plus souvent.
             let base = 2.0_f32.powf(step_of(l.rub.speed) as f32 / 2.0);
-            let pitch = (l.rub.speed.max(1e-3) / base).powf(0.3).clamp(0.8, 1.25);
+            let power = if l.rub.jet { 1.0 } else { 0.3 };
+            let pitch = (l.rub.speed.max(1e-3) / base).powf(power).clamp(0.8, 1.25);
             if let Some(voice) = l.voice {
                 engine.move_voice(voice, &hear(&source, l.detour), dt, false);
                 engine.set_voice_pitch(voice, pitch);
@@ -274,7 +348,7 @@ impl ContactVoices {
     fn follow(&mut self, rub: &WorldRub, library: &Library, volume: f32) {
         // Garder le son en cours tant que la vitesse n'a pas changé d'une octave.
         if let Some(l) = self.loops.get_mut(&rub.key)
-            && l.rub.rolling == rub.rolling
+            && (l.rub.rolling, l.rub.jet) == (rub.rolling, rub.jet)
             && (step_of(rub.speed) - step_of(l.rub.speed)).abs() < 2
         {
             let speed = l.rub.speed;
@@ -288,16 +362,25 @@ impl ContactVoices {
         }
         let step = step_of(rub.speed);
         let kind = RubKind::of(rub.rolling);
-        let Some(sound) = key(&rub.bodies, library, (step, kind, "rub")) else {
+        let sound = if rub.jet {
+            let mut hasher = DefaultHasher::new();
+            ("jet", step).hash(&mut hasher);
+            Some(hasher.finish())
+        } else {
+            key(&rub.bodies, library, (step, kind, "rub"))
+        };
+        let Some(sound) = sound else {
             return;
         };
         if self.cached(sound).is_none() && !self.pending.contains_key(&sound) {
-            let [Some(a), Some(b)] = [0, 1].map(|i: usize| rub.bodies[i].body(library)) else {
-                return;
-            };
             let speed = 2.0_f32.powf(step as f32 / 2.0);
-            let force = rub.force;
-            let make = move || scrape(&a, &b, kind, speed, force, 7).render();
+            let bodies = [0, 1].map(|i: usize| rub.bodies[i].body(library));
+            let (jet, level, force) = (rub.jet, rub.level, rub.force);
+            let make = move || match bodies {
+                _ if jet => hiss(speed, level, 7),
+                [Some(a), Some(b)] => scrape(&a, &b, kind, speed, force, 7).render(),
+                _ => silence(),
+            };
             let (sender, _) = self.workshop.get_or_insert_with(channel);
             let sender = sender.clone();
             let work = std::thread::Builder::new()
@@ -310,7 +393,7 @@ impl ContactVoices {
                 self.pending.insert(sound, ());
             } else {
                 // Pas de fil d'exécution (navigateur) : calcul sur place.
-                self.keep(sound, make_here(&rub.bodies, library, kind, speed, force));
+                self.keep(sound, make());
             }
         }
         // L'ancienne boucle s'éteint d'elle-même, sous une clé qui ne sera plus suivie.
@@ -346,18 +429,9 @@ impl ContactVoices {
     }
 }
 
-fn make_here(
-    bodies: &[BodySpec; 2],
-    library: &Library,
-    kind: RubKind,
-    speed: f32,
-    force: f32,
-) -> Rendered {
-    match [0, 1].map(|i: usize| bodies[i].body(library)) {
-        [Some(a), Some(b)] => scrape(&a, &b, kind, speed, force, 7).render(),
-        _ => Rendered {
-            samples: vec![0.0; 480],
-            level: 0.0,
-        },
+fn silence() -> Rendered {
+    Rendered {
+        samples: vec![0.0; 480],
+        level: 0.0,
     }
 }

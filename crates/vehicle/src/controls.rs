@@ -31,6 +31,11 @@ pub const BUTTON_YAW_LEFT: u8 = 16;
 /// Avion : palonnier à droite.
 pub const BUTTON_YAW_RIGHT: u8 = 32;
 
+/// Aéronef : volets et train, ou ouverture du parachute (front montant).
+pub const BUTTON_CONFIG: u8 = 64;
+/// Aéronef : couper ou relancer le moteur (front montant).
+pub const BUTTON_ENGINE: u8 = 128;
+
 /// Noms des boutons (outils MCP `vehicle_drive`) → bit.
 pub const BUTTON_NAMES: &[(&str, u8)] = &[
     ("use", BUTTON_USE),
@@ -42,6 +47,8 @@ pub const BUTTON_NAMES: &[(&str, u8)] = &[
     ("throttle_down", BUTTON_THROTTLE_DOWN),
     ("yaw_left", BUTTON_YAW_LEFT),
     ("yaw_right", BUTTON_YAW_RIGHT),
+    ("config", BUTTON_CONFIG),
+    ("engine", BUTTON_ENGINE),
 ];
 
 /// Bit d'un bouton d'après son nom.

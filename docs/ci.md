@@ -11,7 +11,7 @@ chaque push sur `main` et sur demande (« Run workflow ») :
 | Job | Machine | Contenu |
 |---|---|---|
 | Format | GitHub (ubuntu) | `cargo fmt --all -- --check` |
-| Clippy et tests | runner interne ou GitHub (voir plus bas) | `cargo clippy -D warnings`, `cargo nextest run --profile ci`, `cargo test --doc` |
+| Clippy et tests | runner interne ou GitHub (voir plus bas) | `cargo clippy -D warnings`, `scripts/ci-essais.sh charge`, `cargo test --doc`, `scripts/ci-essais.sh calme` |
 
 ### Pourquoi nextest
 
@@ -23,8 +23,39 @@ son propre processus et remplit tous les cœurs, quels que soient les binaires.
 Profil `ci` (`.config/nextest.toml`) : pas d'arrêt au premier échec (tous les tests cassés sont
 listés d'un coup), un test bloqué plus de 10 minutes est tué. Les tests de documentation ne
 passent pas par nextest : `cargo test --doc` les lance à part.
-Les tests qui mesurent un temps (charge du serveur, gain FPS du FSR) tournent seuls, sans autre
-test en parallèle (`threads-required`), pour que la charge des voisins ne fausse pas la mesure.
+
+### Deux passages : seuls les tests chronométrés demandent le calme
+
+`scripts/ci-essais.sh` lance les tests en deux fois :
+
+| Passage | Profil nextest | Contenu | Machine |
+|---|---|---|---|
+| `charge` | `ci` | tout, sauf les tests chronométrés, sur tous les cœurs | peut servir à autre chose |
+| `calme` | `ci-calme` | tests qui mesurent un temps ou jouent une partie en temps réel | **au calme** |
+
+Le premier passage est l'exact contraire du second : un test est forcément dans l'un des deux. La
+compilation et le premier passage n'ont pas besoin d'un PC au repos ; on ne demande le calme que
+pour l'étape « Tests chronométrés (machine au calme) », la dernière du job.
+
+Ces tests passaient un par un. Mesure du 22 décembre 2026 (4 cœurs, 64 tests serveur et réseau) :
+634 s l'un après l'autre, 156 s par quatre, car ils attendent l'horloge et n'occupent en moyenne
+qu'un cinquième de cœur. Ils réservent donc deux cœurs chacun, et non plus toute la machine. Ceux
+qui la chargent vraiment, ou qui échouent avec des voisins, restent seuls (`threads-required =
+"num-test-threads"` dans le profil `ci-calme`).
+
+**Tests ratés, rejoués seuls** (`scripts/ci-essais.sh rejouer`, dernière étape) : chaque test raté dans
+l'un des deux passages est rejoué une fois, seul, machine libre. S'il rate encore, la CI est rouge.
+S'il réussit, elle passe et GitHub affiche un avertissement avec son nom : ce test dépend de la
+charge ou échoue par moments, il est à corriger. Au-delà de dix ratés, rien n'est rejoué. Avant
+cela, un seul test gêné par ses voisins coûtait une CI entière : la dernière CI du lot 7 a été
+relancée quatre fois, dont deux pour un seul test sur 2593.
+
+**Nouveau test en temps réel** : rien à faire dans `crates/server/tests` et `crates/net/tests`, ils
+sont tous chronométrés d'office. Ailleurs, l'ajouter au filtre des tests chronométrés de
+`.config/nextest.toml`, aux deux endroits (le script refuse de démarrer s'ils diffèrent). Mieux :
+faire avancer le jeu tick par tick sans regarder l'horloge ; le test n'a alors besoin de rien.
+
+La durée de chaque test est gardée avec la CI (artefact `durees-des-tests`).
 
 ### Dépendances optimisées en debug
 
@@ -44,6 +75,13 @@ Pour un débogueur : `CARGO_PROFILE_DEV_DEBUG=full cargo build`.
 Un nouveau push annule la CI précédente d'une PR, jamais celle de `main` : chaque fusion garde
 son propre résultat.
 
+Quand `main` reçoit exactement le contenu que la CI de la PR d'intégration vient de réussir, le job
+« Clippy et tests » n'est pas refait : il occuperait le PC fixe 30 minutes pour le même résultat.
+`scripts/ci-deja-teste.sh` exige que le commit soit une fusion, que son arbre git soit celui de la
+PR, que `main` ait déjà été dans la PR et que la CI de cette PR soit réussie, depuis une branche
+`chore/integration-lot-*` de ce dépôt. Une seule condition manquante, et la CI complète tourne. Le
+format, l'audit des failles et le client navigateur tournent toujours.
+
 ### Briques non Rust
 
 Le moteur est en Rust (phase 148). Le test `native_deps` de `se_build`, lancé avec les autres,
@@ -57,9 +95,13 @@ code) n'est pas vue par ce test : c'est à la relecture de la PR de la repérer.
 
 ### Cache
 
-Sur les machines GitHub, `Swatinem/rust-cache` garde les dépendances compilées. Seul `main`
-écrit le cache ; les PR le relisent, ce qui évite que vingt PR se chassent les unes les autres
-dans la limite de 10 Go.
+Sur les machines GitHub, « Clippy et tests » utilise `Swatinem/rust-cache`, écrit par `main` seul.
+
+Les builds Windows, Linux, Steam Deck, macOS et Android recompilaient tout à chaque lot (37 minutes
+sous Windows) : une PR ne voit que son propre cache et celui de `main`, et `main` n'en écrivait pas.
+Ces workflows tournent donc aussi à chaque fusion dans `main`, pour garnir le cache que la PR du lot
+suivant relit. `scripts/ci-alleger-target.sh` en retire nos crates, qui changent à chaque lot, et
+garde les dépendances.
 
 ## Flux de travail : une PR d'intégration, une CI à la fin
 
@@ -84,8 +126,8 @@ d'intégration ouverte à la fois** (branche `chore/integration-lot-<N>`, PR en 
    l'historique de chaque piste. On supprime la branche et on ouvre le lot suivant.
 
 Un correctif urgent peut encore passer par sa propre petite PR, marquée prête tout de suite.
-Après la fusion, la CI repasse une fois sur `main` (elle remplit le cache et vérifie le
-résultat de la fusion).
+Après la fusion, la CI repasse sur `main`, sans refaire les tests si le contenu est exactement
+celui de la PR d'intégration (voir « Une CI par fusion dans main »).
 
 ## Android
 
@@ -107,6 +149,10 @@ incrémentale).
   mais toutes les PR en parallèle.
 - **Essai sans changer la variable** : Actions → CI → Run workflow, champ « runner » =
   `se-interne` (ou `gh workflow run CI --ref <branche> -f runner=se-interne`).
+- **Vérification Vulkan coupée** (`WGPU_VALIDATION=0`, `WGPU_DEBUG=0` dans `ci.yml`) : le SDK Vulkan
+  est installé sur le PC fixe, et wgpu charge sa couche de validation en version de
+  développement. Aucun test ne lit ses messages, et elle porte à 7 s la première compilation des
+  shaders. Pour chercher une erreur Vulkan : lancer le test à la main, sans ces variables.
 - **PC éteint** : les jobs attendent qu'un runner revienne. Vider `SE_RUNNER` renvoie tout chez
   GitHub.
 
@@ -128,9 +174,9 @@ avec le même label : même environnement que la CI GitHub, aucune fenêtre sur 
 ### Place sur le disque
 
 Cargo garde tous les anciens binaires de test : le dossier `se-target` d'un runner grossit
-d'environ 15 Go par version testée. Au début de chaque job, la CI le mesure et le vide s'il
-atteint 60 Go (`SE_TARGET_MAX_GB` dans `ci.yml`). Ce job recompile alors tout, soit quelques
-minutes de plus. Compter environ 75 Go par runner au maximum.
+d'environ 15 Go par version testée. Au début de chaque job, la CI le mesure et l'allège s'il
+atteint 60 Go (`SE_TARGET_MAX_GB` dans `ci.yml`) : nos crates partent, les dépendances restent
+(`scripts/ci-alleger-target.sh`). Si elles pèsent encore 30 Go, le dossier est vidé en entier. Compter environ 75 Go par runner au maximum.
 
 ### Ajouter un runner
 

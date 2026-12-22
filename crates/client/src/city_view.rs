@@ -5,11 +5,24 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use glam::{Vec2, Vec3};
+use bevy_ecs::entity::Entity;
+use glam::{DVec3, Vec2, Vec3};
 use se_core::Engine;
 use se_ecs::{Camera3d, RenderQuality, RenderSettings, Transform3d, UiLabel};
-use se_living_city::{BUY_MESSAGE_KIND, CITY_MESSAGE_KIND, Decor, LivingCity};
+use se_living_city::{BUY_MESSAGE_KIND, CITY_MESSAGE_KIND, Decor, LivingCity, ShopSpot};
 use se_net::{MoveInput, NetClient};
+
+use crate::world_map::MapFocus;
+
+/// Écrans de la ville, livrés avec le moteur : minimap, et carte ouverte avec `M`.
+pub const SCREENS: [&str; 2] = [
+    include_str!("../screens/ville.seui"),
+    include_str!("../screens/ville_carte.seui"),
+];
+/// Affichage permanent et carte.
+pub const HUD_SCREEN: &str = "ville";
+/// Voir [`SCREENS`].
+pub const MAP_SCREEN: &str = "ville_carte";
 
 /// Durée d'affichage de l'aide au début (s) ; `H` la remontre.
 const HELP_SECONDS: f32 = 25.0;
@@ -19,7 +32,7 @@ const FAR: f32 = 3500.0;
 const HELP: &str = "ZQSD : marcher      A / E : tourner la caméra\n\
                     F : monter dans une voiture ou en descendre\n\
                     Espace : frein à main      1, 2, 3 : acheter devant un commerce\n\
-                    Entrée : discuter      H : afficher ou masquer l'aide";
+                    Entrée : discuter      M : carte      H : afficher ou masquer l'aide";
 
 /// Ville affichée par une session réseau (inactive tant que le serveur n'en annonce pas).
 pub struct CityView {
@@ -60,6 +73,20 @@ pub fn rotate_input(input: MoveInput, eighths: i32) -> MoveInput {
     };
     let (x, y) = DIRECTIONS[(index as i32 + eighths).rem_euclid(8) as usize];
     MoveInput { x, y, ..input }
+}
+
+/// Ouvre ou ferme la carte de la ville, si les écrans de la ville sont là.
+pub fn toggle_map(world: &mut bevy_ecs::world::World) {
+    let Some(mut flow) = world.get_non_send_mut::<se_ui::UiFlow>() else {
+        return;
+    };
+    if flow.current() == Some(MAP_SCREEN) {
+        flow.back();
+    } else if flow.current() == Some(HUD_SCREEN)
+        && let Err(e) = flow.open(MAP_SCREEN)
+    {
+        eprintln!("carte : {e}");
+    }
 }
 
 impl CityView {
@@ -115,6 +142,10 @@ impl CityView {
                 ..RenderSettings::default()
             });
         }
+        crate::world_map::set_ground(
+            &mut engine.world,
+            crate::world_map::city_ground(&decor.plan),
+        );
         self.settings = Some(settings);
         self.decor = Some(decor);
         Ok(())
@@ -153,14 +184,16 @@ impl CityView {
     }
 
     /// Avance avions et caméra. `player` : position affichée ; `vehicle_yaw` : lacet (rad) du
-    /// véhicule conduit. Renvoie la caméra, `None` hors d'une ville.
+    /// véhicule conduit ; `entity` et `facing` : entité du joueur et lacet (rad) de son corps, pour
+    /// la minimap. Renvoie la caméra, `None` hors d'une ville.
     pub fn update(
         &mut self,
         engine: &mut Engine,
         dt: Duration,
         server_time: Option<f64>,
-        player: Vec3,
+        player: DVec3,
         vehicle_yaw: Option<f32>,
+        (entity, facing): (Option<Entity>, Option<f32>),
     ) -> Option<(Transform3d, Camera3d)> {
         let decor = self.decor.as_ref()?;
         let dt = dt.as_secs_f32();
@@ -182,15 +215,30 @@ impl CityView {
             (5.5, 2.9, 1.5)
         };
         let forward = Vec3::new(-self.yaw.sin(), 0.0, -self.yaw.cos());
-        let target = player + Vec3::Y * look;
-        let eye = player - forward * back + Vec3::Y * height;
+        // Phase 144 : la minimap suit le joueur et regarde comme la caméra.
+        let heading = crate::world_map::heading_of(Vec2::new(forward.x, -forward.z));
+        crate::world_map::set_focus(
+            &mut engine.world,
+            Some(MapFocus {
+                position: crate::world_map::on_map(player.as_vec3()),
+                heading: facing.map_or(heading, |yaw| -yaw),
+                view: heading,
+                entity,
+            }),
+        );
+        // Tout se mesure depuis le joueur : exact même loin du centre du monde.
+        let target = Vec3::Y * look;
+        let eye = Vec3::Y * height - forward * back;
         // Un mur entre la caméra et le joueur : elle s'avance.
-        let free = decor.ground.free_fraction(target, eye).max(0.12);
+        let at = player.as_vec3();
+        let free = decor.ground.free_fraction(at + target, at + eye).max(0.12);
         let eye = target.lerp(eye, free);
         Some((
-            Transform3d::from_xyz(eye.x, eye.y, eye.z),
+            Transform3d {
+                rotation: se_ecs::look_rotation(target + forward * 2.0 - eye),
+                ..Transform3d::at(player + eye.as_dvec3())
+            },
             Camera3d {
-                target: Some(target + forward * 2.0),
                 far: FAR,
                 fov: 60.0,
                 ..Camera3d::default()
@@ -198,22 +246,27 @@ impl CityView {
         ))
     }
 
+    /// Commerce à portée d'un joueur à pied.
+    #[must_use]
+    pub fn shop(&self, player: Option<Vec3>) -> Option<&ShopSpot> {
+        let at = player.filter(|_| !self.driving)?;
+        self.decor.as_ref()?.shop_near(Vec2::new(at.x, at.z))
+    }
+
     /// Textes à afficher : aide et commerce à portée (les réponses du serveur passent par les
     /// notifications, voir [`crate::admin_panel`]).
     #[must_use]
     pub fn labels(&self, player: Option<Vec3>) -> Vec<UiLabel> {
-        let Some(decor) = &self.decor else {
+        if self.decor.is_none() {
             return Vec::new();
-        };
+        }
         let mut out = Vec::new();
         if self.help_left > 0.0 {
             for (i, line) in HELP.lines().enumerate() {
                 out.push(label(line, [24.0, 24.0 + 34.0 * i as f32], 17.0, "aide"));
             }
         }
-        if !self.driving
-            && let Some(shop) = player.and_then(|p| decor.shop_near(Vec2::new(p.x, p.z)))
-        {
+        if let Some(shop) = self.shop(player) {
             let [a, b, c] = shop.items;
             out.push(label(
                 &format!("{}      1 : {a}      2 : {b}      3 : {c}", shop.name),

@@ -79,7 +79,7 @@ fn every_declared_tool_is_implemented() {
         let out = rig.call(def.name, json!({}));
         if let Err(e) = &out {
             assert!(
-                !e.contains("inconnu ; outils"),
+                !e.contains("à find_tools"),
                 "l'outil « {} » est déclaré mais pas exécuté : {e}",
                 def.name
             );
@@ -128,6 +128,75 @@ fn find_tools_and_coverage() {
     let coverage = rig.call("tool_coverage", json!({})).unwrap();
     assert!(coverage.contains("domaines couverts"), "{coverage}");
     assert!(coverage.contains("\"build\""), "{coverage}");
+}
+
+/// Ce qu'un débutant demande, dans ses mots.
+#[test]
+fn tools_are_found_with_everyday_words() {
+    let mut rig = Rig::new("mots");
+    for (query, tool) in [
+        ("ajouter un son", "audio"),
+        ("ajouter un ennemi", "npc"),
+        ("je veux dessiner un sprite", "sprite_"),
+        ("exporter mon jeu", "build_game"),
+        ("changer le niveau de la scène", "scene"),
+        ("ajouter une voiture", "vehicle"),
+        ("créer un menu", "ui"),
+    ] {
+        let found = rig.call("find_tools", json!({ "query": query })).unwrap();
+        let found: Value = serde_json::from_str(&found).unwrap();
+        let names: Vec<&str> = found["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|t| t["name"].as_str())
+            .collect();
+        assert!(names.len() <= 15);
+        assert!(
+            names.iter().take(6).any(|n| n.contains(tool)),
+            "« {query} » : {names:?}"
+        );
+    }
+}
+
+/// Les composants s'expliquent sans lire le code du moteur.
+#[test]
+fn components_are_described() {
+    let mut rig = Rig::new("composants");
+    let all = rig.call("describe_component", json!({})).unwrap();
+    assert!(all.contains("Sprite") && all.contains("others"), "{all}");
+    let one = rig
+        .call("describe_component", json!({ "name": "Camera3d" }))
+        .unwrap();
+    assert!(one.contains("fov") && one.contains("target"), "{one}");
+    let sprite = rig
+        .call("describe_component", json!({ "name": "Sprite" }))
+        .unwrap();
+    assert!(sprite.contains("@white"), "{sprite}");
+    let err = rig
+        .call("describe_component", json!({ "name": "Camera4d" }))
+        .unwrap_err();
+    assert!(err.contains("Camera3d"), "{err}");
+    let err = rig.call("get_components", json!({})).unwrap_err();
+    assert!(
+        err.contains("get_component,") || err.contains("get_component ;"),
+        "{err}"
+    );
+}
+
+/// Une faute de frappe dans un paramètre se voit, que l'outil réussisse ou non.
+#[test]
+fn unknown_parameters_are_reported() {
+    let mut rig = Rig::new("inconnus");
+    let done = rig.call("step", json!({ "ticks": 3 })).unwrap();
+    assert!(done.contains("« ticks »"), "{done}");
+    assert!(done.contains("Paramètres acceptés : n"), "{done}");
+    let err = rig
+        .call("get_component", json!({ "entity": 1 }))
+        .unwrap_err();
+    assert!(err.contains("« entity »") && err.contains("id"), "{err}");
+    let clean = rig.call("step", json!({ "n": 1 })).unwrap();
+    assert!(!clean.contains("inconnu"), "{clean}");
 }
 
 #[test]
@@ -307,6 +376,69 @@ fn light_and_material_tools() {
     assert!(list.contains("Light2d"), "{list}");
     let lights: Value = serde_json::from_str(&list).unwrap();
     assert_eq!(lights["lights"].as_array().unwrap().len(), 3, "{list}");
+
+    // Phase 121 : projecteur en lumens, tourné vers sa cible, et luminaire mesuré.
+    let mut lamps = Rig::new("lamps");
+    let spot = lamps
+        .call(
+            "light_add",
+            json!({ "kind": "spot", "position": [0, 3, 0], "lumens": 1500, "angle": 30, "direction": [1, -1, 0] }),
+        )
+        .unwrap();
+    let spot: Value = serde_json::from_str(&spot).unwrap();
+    assert_eq!(spot["values"]["kind"], "spot", "{spot}");
+    assert!(spot["values"]["range"].as_f64().unwrap() > 50.0, "{spot}");
+    let world = &mut lamps.engine.world;
+    let forward = world
+        .query::<&se_ecs::Transform3d>()
+        .iter(world)
+        .next()
+        .unwrap()
+        .forward();
+    assert!((forward.x - 0.5f32.sqrt()).abs() < 1e-3, "{forward}");
+    assert!((forward.y + 0.5f32.sqrt()).abs() < 1e-3, "{forward}");
+    lamps
+        .call(
+            "light_set",
+            json!({ "id": 1, "values": { "direction": [0, 0, 1], "angle": 50 } }),
+        )
+        .unwrap();
+    let list = lamps.call("light_list", json!({})).unwrap();
+    assert!(
+        list.contains("\"kind\":\"spot\"") || list.contains("\"kind\": \"spot\""),
+        "{list}"
+    );
+    let err = lamps
+        .call(
+            "light_add",
+            json!({ "kind": "point", "position": [0, 3, 0], "ies": "rue.ies" }),
+        )
+        .unwrap_err();
+    assert!(err.contains("rue.ies"), "{err}");
+    std::fs::write(
+        lamps.assets.join("rue.ies"),
+        "IESNA:LM-63-2002\nTILT=NONE\n1 1000 1 3 1 1 2 0 0 0\n1 1 100\n0 45 90\n0\n400 900 0\n",
+    )
+    .unwrap();
+    let street = lamps
+        .call(
+            "light_add",
+            json!({ "kind": "point", "position": [0, 6, 0], "ies": "rue.ies" }),
+        )
+        .unwrap();
+    let street: Value = serde_json::from_str(&street).unwrap();
+    // Portée automatique : là où un faisceau de 900 candelas ne donne plus qu'un lux.
+    let range = street["values"]["range"].as_f64().unwrap();
+    assert!((range - 30.0).abs() < 0.5, "{street}");
+    lamps
+        .call(
+            "lights_add",
+            json!({ "lights": [
+                { "position": [0, 2, 0], "kind": "panel", "size": [1.2, 0.3], "lumens": 3600 },
+                { "position": [1, 2, 0], "kind": "tube" }
+            ] }),
+        )
+        .unwrap();
 
     // Seuls les champs donnés changent.
     let set = rig

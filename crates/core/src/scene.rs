@@ -25,11 +25,13 @@
 //! flottants écrits au plus court sans perte) : sauvegarder, recharger puis resauvegarder
 //! donne un fichier identique octet pour octet.
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::With;
+use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
 use se_ecs::{
     ComponentRegistry, DecodedComponent, EntityId, IdAllocator, Name, Parent, SerializedComponents,
@@ -87,6 +89,18 @@ impl SceneFile {
         let mut value: Value = serde_json::from_str(text).map_err(error)?;
         crate::upgrade(FileKind::Scene, &mut value, origin)?;
         serde_json::from_value(value).map_err(error)
+    }
+}
+
+/// Nombre de fois où la scène de ce monde a été remplacée (chargement, Stop de l'éditeur). Un système qui garde en mémoire quelque chose sans
+/// entité (une onde de choc en route) l'oublie quand ce nombre change.
+#[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SceneLoads(u64);
+
+impl SceneLoads {
+    /// À appeler quand toutes les entités de la scène sont remplacées d'un coup.
+    pub fn bump(world: &mut World) {
+        world.get_resource_or_insert_with(Self::default).0 += 1;
     }
 }
 
@@ -425,13 +439,32 @@ pub fn load_scene(
     registry: &ComponentRegistry,
     path: impl AsRef<Path>,
 ) -> Result<usize, CoreError> {
+    load_scene_keeping(world, registry, path, &HashSet::new())
+}
+
+/// Comme [`load_scene`], mais les entités `keep` de la scène actuelle restent dans le monde.
+///
+/// # Errors
+/// Voir [`load_scene`].
+pub fn load_scene_keeping(
+    world: &mut World,
+    registry: &ComponentRegistry,
+    path: impl AsRef<Path>,
+    keep: &HashSet<Entity>,
+) -> Result<usize, CoreError> {
     let path = path.as_ref();
     let text = std::fs::read_to_string(path).map_err(|source| CoreError::Io {
         action: "de lire",
         path: path.to_owned(),
         source,
     })?;
-    load_scene_str(world, registry, &text, &format!("« {} »", path.display()))
+    load_scene_str_keeping(
+        world,
+        registry,
+        &text,
+        &format!("« {} »", path.display()),
+        keep,
+    )
 }
 
 /// Comme [`load_scene`], depuis un texte JSON. `origin` sert dans les messages d'erreur.
@@ -447,6 +480,20 @@ pub fn load_scene_str(
     registry: &ComponentRegistry,
     text: &str,
     origin: &str,
+) -> Result<usize, CoreError> {
+    load_scene_str_keeping(world, registry, text, origin, &HashSet::new())
+}
+
+/// Comme [`load_scene_str`], mais les entités `keep` restent dans le monde.
+///
+/// # Errors
+/// Voir [`load_scene`].
+pub fn load_scene_str_keeping(
+    world: &mut World,
+    registry: &ComponentRegistry,
+    text: &str,
+    origin: &str,
+    keep: &HashSet<Entity>,
 ) -> Result<usize, CoreError> {
     let format_error = |message: String| CoreError::SceneFormat {
         origin: origin.to_owned(),
@@ -472,7 +519,7 @@ pub fn load_scene_str(
         let mut value: Value =
             serde_json::from_str(text).map_err(|e| format_error(e.to_string()))?;
         crate::upgrade(FileKind::Scene, &mut value, origin)?;
-        return load_scene_str(world, registry, &value.to_string(), origin);
+        return load_scene_str_keeping(world, registry, &value.to_string(), origin, keep);
     }
     if let Some(field) = raw.unknown {
         return Err(format_error(format!(
@@ -515,7 +562,9 @@ pub fn load_scene_str(
         }
     }
 
-    let previous = scene_entities(world, registry);
+    SceneLoads::bump(world);
+    let mut previous = scene_entities(world, registry);
+    previous.retain(|entity| !keep.contains(entity));
     let mut spawned = 0;
     for (index, loaded) in entities.into_iter().enumerate() {
         let mut entity = world.spawn(SceneOrder(index as u64));

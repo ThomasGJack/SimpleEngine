@@ -39,6 +39,12 @@ params_struct!(
         wheel_radius: 0.32,
         /// Inertie d'une roue (kg·m²).
         wheel_inertia: 1.1,
+        /// Inertie de tangage (kg·m²) ; 0 = celle d'une boîte des dimensions de la voiture.
+        inertia_pitch: 0.0,
+        /// Inertie de lacet (kg·m²) ; 0 = celle d'une boîte.
+        inertia_yaw: 0.0,
+        /// Inertie de roulis (kg·m²) ; 0 = celle d'une boîte.
+        inertia_roll: 0.0,
         /// Braquage maximal (rad).
         max_steer: 0.6,
         /// Vitesse de braquage (rad/s).
@@ -663,7 +669,7 @@ impl RealCarParams {
             ("track", self.track, 0.5, 4.0),
             ("wheel_radius", self.wheel_radius, 0.1, 1.5),
             ("cg_height", self.cg_height, 0.05, 4.0),
-            ("wheel_inertia", self.wheel_inertia, 0.05, 200.0),
+            ("wheel_inertia", self.wheel_inertia, 0.05, 1000.0),
             ("max_steer", self.max_steer, 0.05, 1.2),
             ("spring_front", self.spring_front, 0.5, 6.0),
             ("spring_rear", self.spring_rear, 0.5, 6.0),

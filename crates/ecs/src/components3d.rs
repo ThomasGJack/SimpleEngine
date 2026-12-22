@@ -6,22 +6,137 @@
 //! roulis), plus simples à écrire pour un humain ou une IA qu'un quaternion.
 
 use bevy_ecs::component::Component;
-use glam::{EulerRot, Mat4, Quat, Vec3};
+use glam::{DVec3, EulerRot, Mat4, Quat, Vec3};
 use serde::{Deserialize, Serialize};
 
 /// Position, rotation et échelle d'une entité dans le monde 3D.
+///
+/// Un `f32` ne place un objet qu'à 8 mm près à 100 km du centre. La position exacte est
+/// `translation` plus un petit reste, `fine` : [`Self::position`] les réunit en `f64`,
+/// [`Self::set_position`] et [`Self::translate`] les tiennent à jour. Le JSON, le MCP et Luau
+/// ne voient qu'un nombre précis dans `translation`. Un code qui n'écrit que `translation`
+/// reste juste : un reste qui ne va plus avec elle est ignoré.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[component(summary_tick)]
-#[serde(deny_unknown_fields)]
+#[serde(from = "Transform3dText", into = "Transform3dText")]
 pub struct Transform3d {
-    /// Position en mètres.
+    /// Position en mètres, arrondie au `f32` le plus proche.
     pub translation: Vec3,
     /// Rotation en degrés autour de X, Y, Z (appliquée dans l'ordre Y, X, Z).
-    #[serde(default)]
     pub rotation: Vec3,
     /// Échelle.
-    #[serde(default = "Transform3d::default_scale")]
     pub scale: Vec3,
+    /// Ce qui manque à `translation` pour être exacte. Nul à moins de [`FINE_FROM`] m du
+    /// centre.
+    pub fine: Vec3,
+}
+
+/// Distance au centre (m), par axe, à partir de laquelle [`Transform3d::fine`] sert. En deçà,
+/// un `f32` est précis au dixième de millimètre.
+pub const FINE_FROM: f32 = 1024.0;
+
+/// [`Transform3d`] tel qu'écrit dans les fichiers, par le MCP et dans le journal.
+#[derive(Serialize, Deserialize)]
+#[serde(rename = "Transform3d", deny_unknown_fields)]
+struct Transform3dText {
+    #[serde(default)]
+    translation: ExactPosition,
+    #[serde(default)]
+    rotation: Vec3,
+    #[serde(default = "Transform3d::default_scale")]
+    scale: Vec3,
+}
+
+/// Position lue en `f64`, écrite en `f32` quand il suffit (0.1 et non 0.10000000149).
+#[derive(Default)]
+struct ExactPosition(Vec3, Vec3);
+
+impl Serialize for ExactPosition {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        if self.1 == Vec3::ZERO {
+            self.0.serialize(serializer)
+        } else {
+            join_position(self.0, self.1).serialize(serializer)
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for ExactPosition {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let (rounded, fine) = split_position(DVec3::deserialize(deserializer)?);
+        Ok(Self(rounded, fine))
+    }
+}
+
+impl From<Transform3dText> for Transform3d {
+    fn from(t: Transform3dText) -> Self {
+        Self {
+            translation: t.translation.0,
+            rotation: t.rotation,
+            scale: t.scale,
+            fine: t.translation.1,
+        }
+    }
+}
+
+impl From<Transform3d> for Transform3dText {
+    fn from(t: Transform3d) -> Self {
+        let fine = if t.is_fine() { t.fine } else { Vec3::ZERO };
+        Self {
+            translation: ExactPosition(t.translation, fine),
+            rotation: t.rotation,
+            scale: t.scale,
+        }
+    }
+}
+
+/// Pas (m) des repères locaux loin du centre du monde ([`local_origin`]).
+pub const LOCAL_STEP: f64 = 1024.0;
+
+/// Phase 113 : origine d'un repère proche de `position`, où un calcul en simple précision reste
+/// exact. C'est le centre du monde près de lui, sinon un multiple de 1 024 m sur X et Z.
+#[must_use]
+pub fn local_origin(position: DVec3) -> DVec3 {
+    let flat = position.with_y(0.0);
+    if !flat.is_finite() || flat.abs().max_element() < f64::from(FINE_FROM) {
+        return DVec3::ZERO;
+    }
+    (flat / LOCAL_STEP).round() * LOCAL_STEP
+}
+
+/// Coupe une position en un `f32` arrondi et son reste ([`Transform3d::fine`]).
+#[must_use]
+pub fn split_position(position: DVec3) -> (Vec3, Vec3) {
+    let rounded = position.as_vec3();
+    let rest = (position - rounded.as_dvec3()).as_vec3();
+    let far = rounded.abs().cmpge(Vec3::splat(FINE_FROM));
+    (rounded, Vec3::select(far, rest, Vec3::ZERO))
+}
+
+/// Réunit une position et son reste, axe par axe ; un reste périmé (la position a changé sans
+/// lui) est ignoré.
+#[must_use]
+pub fn join_position(rounded: Vec3, fine: Vec3) -> DVec3 {
+    let base = rounded.as_dvec3();
+    if fine == Vec3::ZERO {
+        return base;
+    }
+    let exact = base + fine.as_dvec3();
+    DVec3::select(exact.as_vec3().cmpeq(rounded), exact, base)
+}
+
+/// Angles (degrés, pour [`Transform3d::rotation`]) qui tournent l'avant (−Z) vers `direction`.
+/// Une caméra qui suit s'oriente ainsi : un point regardé, en `f32`, sauterait loin du centre.
+#[must_use]
+pub fn look_rotation(direction: Vec3) -> Vec3 {
+    let d = direction.normalize_or(Vec3::NEG_Z);
+    let pitch = d.y.clamp(-1.0, 1.0).asin();
+    let yaw = if d.x.hypot(d.z) < 1e-6 {
+        0.0
+    } else {
+        (-d.x).atan2(-d.z)
+    };
+    Vec3::new(pitch.to_degrees(), yaw.to_degrees(), 0.0)
 }
 
 impl Default for Transform3d {
@@ -36,6 +151,7 @@ impl Transform3d {
         translation: Vec3::ZERO,
         rotation: Vec3::ZERO,
         scale: Vec3::ONE,
+        fine: Vec3::ZERO,
     };
 
     fn default_scale() -> Vec3 {
@@ -48,6 +164,50 @@ impl Transform3d {
         Self {
             translation: Vec3::new(x, y, z),
             ..Self::IDENTITY
+        }
+    }
+
+    /// Transform placé en `position`, exacte même loin du centre.
+    #[must_use]
+    pub fn at(position: DVec3) -> Self {
+        let mut t = Self::IDENTITY;
+        t.set_position(position);
+        t
+    }
+
+    /// Position exacte (m).
+    #[must_use]
+    pub fn position(&self) -> DVec3 {
+        join_position(self.translation, self.fine)
+    }
+
+    /// Place l'entité, sans perdre de précision loin du centre.
+    pub fn set_position(&mut self, position: DVec3) {
+        (self.translation, self.fine) = split_position(position);
+    }
+
+    /// Déplace l'entité de `delta` (m) : un petit pas compte, même à 100 km du centre.
+    pub fn translate(&mut self, delta: Vec3) {
+        self.set_position(self.position() + delta.as_dvec3());
+    }
+
+    /// Vrai si la position a un reste valable, donc plus de précision qu'un `f32`.
+    #[must_use]
+    pub fn is_fine(&self) -> bool {
+        self.fine != Vec3::ZERO && self.position() != self.translation.as_dvec3()
+    }
+
+    /// Le même placement vu depuis `origin` : petits nombres, donc précis, pour le rendu, la
+    /// physique et le son.
+    #[must_use]
+    pub fn seen_from(&self, origin: DVec3) -> Self {
+        if origin == DVec3::ZERO {
+            return *self;
+        }
+        Self {
+            translation: (self.position() - origin).as_vec3(),
+            fine: Vec3::ZERO,
+            ..*self
         }
     }
 
@@ -87,8 +247,14 @@ impl Transform3d {
             }
             from + delta * alpha
         };
+        let (translation, fine) = if self.fine == Vec3::ZERO && next.fine == Vec3::ZERO {
+            (self.translation.lerp(next.translation, alpha), Vec3::ZERO)
+        } else {
+            split_position(self.position().lerp(next.position(), f64::from(alpha)))
+        };
         Self {
-            translation: self.translation.lerp(next.translation, alpha),
+            translation,
+            fine,
             rotation: Vec3::new(
                 shortest(self.rotation.x, next.rotation.x),
                 shortest(self.rotation.y, next.rotation.y),
@@ -188,6 +354,10 @@ pub struct DirectionalLight {
     /// Ombres portées.
     #[serde(default = "DirectionalLight::default_shadows")]
     pub shadows: bool,
+    /// Éclairement en lux (plein soleil : 100 000 ; ciel couvert : 10 000 ; pleine lune : 0,25) ;
+    /// remplace `intensity`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lux: Option<f32>,
 }
 
 impl Default for DirectionalLight {
@@ -198,6 +368,7 @@ impl Default for DirectionalLight {
             intensity: Self::default_intensity(),
             ambient: Self::default_ambient(),
             shadows: true,
+            lux: None,
         }
     }
 }
@@ -305,6 +476,53 @@ mod tests {
         let mid = a.lerp(&b, 0.5);
         assert!((mid.rotation.y - 360.0).abs() < 1e-4, "{}", mid.rotation.y);
         assert_eq!(mid.translation, Vec3::new(1.0, 0.0, 0.0));
+    }
+
+    #[test]
+    fn small_steps_count_far_from_the_centre() {
+        let mut t = Transform3d::from_xyz(100_000.0, 0.0, -100_000.0);
+        for _ in 0..1000 {
+            t.translate(Vec3::new(0.001, 0.002, 0.001));
+        }
+        let error = t.position() - DVec3::new(100_001.0, 2.0, -99_999.0);
+        assert!(error.length() < 1e-4, "{error}");
+        // Interpolation de deux poses proches : au dixième de millimètre.
+        let mut next = t;
+        next.translate(Vec3::X * 0.004);
+        let mid = t.lerp(&next, 0.25).position() - t.position();
+        assert!((mid.x - 0.001).abs() < 1e-6, "{mid}");
+    }
+
+    #[test]
+    fn exact_position_survives_text_and_ignores_a_stale_rest() {
+        let json = r#"{"translation":[100000.003,2.0,-54321.00625]}"#;
+        let t: Transform3d = serde_json::from_str(json).unwrap();
+        assert!((t.position().x - 100_000.003).abs() < 1e-9);
+        let back: Transform3d = serde_json::from_value(serde_json::to_value(t).unwrap()).unwrap();
+        assert_eq!(t, back);
+        // Un code qui ne connaît que `translation` : pas de décalage oublié.
+        let mut moved = t;
+        moved.translation = Vec3::new(1.5, 2.0, 3.0);
+        assert_eq!(moved.position(), DVec3::new(1.5, 2.0, 3.0));
+        assert!(!moved.is_fine());
+    }
+
+    #[test]
+    fn near_the_centre_nothing_changes() {
+        let t: Transform3d = serde_json::from_str(r#"{"translation":[0.1,900.7,-3.3]}"#).unwrap();
+        assert_eq!(t, Transform3d::from_xyz(0.1, 900.7, -3.3));
+        assert_eq!(
+            serde_json::to_string(&t).unwrap(),
+            serde_json::to_string(&Transform3d::from_xyz(0.1, 900.7, -3.3)).unwrap()
+        );
+        assert!(
+            serde_json::to_string(&t)
+                .unwrap()
+                .contains("[0.1,900.7,-3.3]")
+        );
+        let mut a = t;
+        a.translate(Vec3::splat(0.3));
+        assert_eq!(a.translation, t.translation + Vec3::splat(0.3));
     }
 
     #[test]

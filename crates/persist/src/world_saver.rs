@@ -235,6 +235,21 @@ impl<S: WorldStore> Worker<S> {
     }
 
     fn write_pending(&mut self) -> Result<(), PersistError> {
+        // Un objet illisible empêcherait tous les autres d'être sauvegardés : il est écarté.
+        let mut rejected = 0;
+        self.pending.retain(|_, change| {
+            let error = change.as_ref().and_then(|r| r.validate().err());
+            if let Some(e) = &error {
+                eprintln!("persistance : objet écarté de la sauvegarde : {e}");
+                rejected += 1;
+            }
+            error.is_none()
+        });
+        if rejected > 0
+            && let Ok(mut stats) = self.stats.lock()
+        {
+            stats.rejected += rejected;
+        }
         if self.pending.is_empty() {
             return Ok(());
         }

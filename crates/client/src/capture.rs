@@ -13,7 +13,8 @@ use se_render2d::Renderer2d;
 
 /// Rend la scène dans une image, avec son propre contexte GPU (indépendant de la fenêtre).
 pub struct Capturer {
-    renderer: Option<(u32, u32, OffscreenRenderer)>,
+    // En boîte : le moteur 3D pèse lourd sur la pile de ce qui contient le `Capturer`.
+    renderer: Option<(u32, u32, Box<OffscreenRenderer>)>,
     textures: SceneTextures,
     models: SceneModels,
     /// Phase 25 : rendu 2D éclairé (créé à la première scène 2D avancée).
@@ -138,7 +139,7 @@ impl Capturer {
             let mut renderer = OffscreenRenderer::new(size.0, size.1)
                 .map_err(|e| format!("capture impossible : {e}"))?;
             renderer.sprites_mut().set_default_filter(self.filter);
-            self.renderer = Some((size.0, size.1, renderer));
+            self.renderer = Some((size.0, size.1, Box::new(renderer)));
             // Nouveau contexte GPU : les textures doivent être rechargées.
             self.textures = SceneTextures::new(self.asset_root.clone());
             self.models.gpu_lost();
@@ -185,8 +186,15 @@ impl Capturer {
             }
         }
         if (is_3d && request.eye.is_none() && !traced) || advanced || !views.is_empty() {
-            let sprites =
-                interface_sprites(&mut self.hud, &mut self.ui, engine, renderer, &screen, size)?;
+            let sprites = interface_sprites(
+                &self.asset_root,
+                &mut self.hud,
+                &mut self.ui,
+                engine,
+                renderer,
+                &screen,
+                size,
+            )?;
             if !sprites.is_empty() {
                 renderer.set_overlay(screen, sprites);
             }
@@ -237,6 +245,7 @@ impl Capturer {
                 r2d.set_default_filter(self.filter);
                 (r2d, Scene2d::new(self.asset_root.clone()))
             });
+            r2d.color_matrix = crate::accessibility::color_matrix(&engine.world);
             let alpha = engine.alpha();
             let time = view2d::scene_time(engine);
             let image = view2d::render_offscreen(
@@ -289,6 +298,10 @@ impl Capturer {
             (None, None) if let Some((center, height)) = script_view => {
                 Camera2d::new(center, height)
             }
+            // Comme en jeu.
+            (None, None) => {
+                crate::view2d::default_view(sprite_bounds(&sprites[..scene_sprites]), aspect)
+            }
             (Some(c), Some(h)) => Camera2d::new(Vec2::from(c), h),
             _ => {
                 let (min, max) = sprite_bounds(&sprites[..scene_sprites])
@@ -302,6 +315,7 @@ impl Capturer {
             }
         };
         sprites.extend(interface_sprites(
+            &self.asset_root,
             &mut self.hud,
             &mut self.ui,
             engine,
@@ -353,6 +367,7 @@ fn reference_comparison(
 /// Textes `UiLabel` et écrans `.seui` ouverts, vus par `camera` : l'IA voit ce que voit le
 /// joueur.
 fn interface_sprites(
+    assets: &std::path::Path,
     hud: &mut crate::hud::Hud,
     ui: &mut se_ui::UiRenderer,
     engine: &mut Engine,
@@ -360,7 +375,12 @@ fn interface_sprites(
     camera: &Camera2d,
     size: (u32, u32),
 ) -> Result<Vec<se_render::Sprite>, String> {
+    crate::game_ui::sync_settings(&mut engine.world);
+    crate::world_map::update(&mut engine.world, assets, true);
     let labels = crate::hud::visible_labels(engine);
+    crate::hud::listen(&mut engine.world, 0.0);
+    hud.sync(&engine.world);
+    renderer.sprites_mut().color_matrix = crate::accessibility::color_matrix(&engine.world);
     let mut sprites = hud
         .sprites(&labels, renderer, camera, size)
         .map_err(|e| format!("HUD : {e:#}"))?;

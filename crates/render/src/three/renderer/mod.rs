@@ -9,11 +9,13 @@ mod lights;
 mod materials;
 mod model;
 mod occlusion_pass;
+mod origin;
 pub(in crate::three) mod parallel;
 mod passes;
 mod rays;
 mod reference_pass;
 mod setup;
+mod sky_alone;
 mod streaming;
 mod velocity;
 mod views;
@@ -23,7 +25,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::num::NonZeroU64;
 use std::sync::Arc;
 
-use glam::{Mat3, Mat4, Vec3};
+use glam::{DVec3, Mat3, Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
 use crate::three::budget::{BudgetController, apply_level, far_update_period};
@@ -34,14 +36,17 @@ use crate::three::effects::{
     StyleSettings,
 };
 use crate::three::hlod::{self, HlodCache, HlodSource, PendingGrid};
+use crate::three::ies::LightProfile;
+use crate::three::lamp::{LampTable, LightProfileId, MAX_PROFILES};
 use crate::three::lighting::{
     self, CascadeAnchors, MAX_CASCADES, MAX_GI_PROBES, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS,
     PointLight, ProbeGrid, ReflectionProbe,
 };
 use crate::three::lights_gpu::{
     DepthArray, ENV_VIEW_BASE, EnvCube, GI_CAPTURE_SIZE, GI_CHUNK, GiCapture, LightsUniform,
-    MAIN_VIEW, OCCLUDER_SLOT, PointLightRaw, SH_FORMAT, SHADOW_SLOTS, SLOT_STRIDE, VIEW_SLOTS,
-    fullscreen_pipeline, gi_view_slot, point_shadow_slot, slot_buffer, write_slots,
+    MAIN_VIEW, OCCLUDER_SLOT, PointLightRaw, SH_FORMAT, SHADOW_SLOTS, SLOT_STRIDE, SUN_TINT_FORMAT,
+    TintArray, VIEW_SLOTS, fullscreen_pipeline, gi_view_slot, point_shadow_slot, slot_buffer,
+    write_slots,
 };
 use crate::three::lueur::{
     self, LueurBindings, LueurLayout, LueurLight, LueurRenderer, LueurStats,
@@ -54,6 +59,7 @@ use crate::three::simplify::{LodBuild, build_lods};
 use crate::three::volume::VolumeSystem;
 
 use crate::error::format_ids;
+use crate::three::clouds::{CloudRenderer, CloudScene, data_source};
 use crate::three::maille::{MailleModelId, MailleRenderer, MailleView};
 use crate::three::massive::{FieldId, FieldSettings, MassiveRenderer, ScatterInstance};
 use crate::three::nature::{
@@ -64,18 +70,19 @@ use crate::three::occlusion::{
     self, ArgEntry, Candidate, INSTANCE_BYTES, Occlusion, OcclusionCounts, OcclusionInput,
 };
 use crate::three::post::{
-    AntiAliasing, HDR_FORMAT, NORMAL_FORMAT, PostFrame, PostProcessor, PostSettings, Quality,
-    ShadowFilter, TargetLayout, ViewHistory, taa_jitter,
+    AntiAliasing, HDR_FORMAT, PostFrame, PostProcessor, PostSettings, Quality, SceneWrite,
+    ShadowFilter, TargetLayout, ViewHistory, scene_targets, taa_jitter,
 };
 use crate::three::profile::{
     CpuTimer, EARLY_SUBMIT_STAGE, GpuTimer, PassTime, RenderProfile, SUBMIT_STAGE,
 };
 use crate::three::raytrace::{
-    GBuffer, HybridOutput, HybridRequest, HybridTracer, NO_SOURCE, PathRequest, RayTracer,
+    HybridOutput, HybridRequest, HybridTracer, NO_SOURCE, PathRequest, RayScene, RayTracer,
     RayTracingStats, RtFrame, TraceInstance,
 };
 use crate::three::reference::{
     Background, MeshSurface, ReferenceStats, ReferenceTracer, SceneInstance, SceneLight, SceneMesh,
+    SkyTable,
 };
 use crate::three::residency::{
     ModelNeed, ResidencyAction, ResidencyLimits, ResidencyPlanner, StreamingStats, image_pyramid,
@@ -90,6 +97,7 @@ use crate::three::{
 };
 use crate::{GpuContext, ImageData, RenderError};
 
+pub(crate) use bindings::CLOUD_BINDINGS;
 use bindings::*;
 pub use frame::*;
 use instances::WantedPose;
@@ -99,11 +107,13 @@ use materials::*;
 pub use model::MAX_MORPH_TARGETS;
 pub(crate) use model::upload_rgba_format;
 use model::*;
+pub use origin::{ORIGIN_REACH, ORIGIN_STEP, render_origin};
 pub(crate) use parallel::BackgroundJob;
 use parallel::*;
 use passes::*;
 use rays::*;
 pub(crate) use reference_pass::reference_batch;
+pub use sky_alone::SkyRender;
 pub use velocity::Mover;
 use velocity::VelocityPass;
 pub(crate) use velocity::{MotionHistory, VELOCITY_FORMAT};
@@ -146,6 +156,8 @@ pub struct Renderer3d {
     overrides: wgpu::Buffer,
     override_capacity: usize,
     effects: EffectsRenderer,
+    /// Phase 144 : créé au premier panneau d'interface placé dans la scène.
+    panels: Option<crate::three::PanelRenderer>,
     style_target: Option<StyleTarget>,
     upscaler: Upscaler,
     shadow_pipeline: wgpu::RenderPipeline,
@@ -177,6 +189,9 @@ pub struct Renderer3d {
     groups: Groups,
     groups_dirty: bool,
     sun_shadows: DepthArray,
+    /// Teinte du soleil derrière les objets transparents (1×1 : aucun, ou ombres par rayons).
+    sun_tint: TintArray,
+    sun_tint_pipelines: [wgpu::RenderPipeline; 2],
     /// Cascades du soleil dans `sun_shadows`. Avec les ombres par rayons, autant de couches
     /// suivent : les objets animés seuls, que les rayons ne voient pas.
     sun_cascades: u32,
@@ -197,8 +212,15 @@ pub struct Renderer3d {
     env_mip: wgpu::RenderPipeline,
     env_mip_layout: wgpu::BindGroupLayout,
     gi_grid: Option<ProbeGrid>,
+    /// Phase 121 : numéro de forme de chaque lampe de l'image.
+    lamp_shapes: Vec<u32>,
+    /// Profils mesurés chargés.
+    light_profiles: Vec<LightProfile>,
     gi_cursor: u32,
     env_position: Option<Vec3>,
+    /// Place demandée pour la sonde, avant de l'écarter des objets, et boîtes qui la contiennent.
+    env_wanted: Vec3,
+    env_boxes: u32,
     env_cursor: usize,
     sampler: wgpu::Sampler,
     white: wgpu::TextureView,
@@ -237,6 +259,8 @@ pub struct Renderer3d {
     /// Phase 73 : doubles des modèles Maille (champ de Lueur, géométrie du ray tracing).
     maille_proxies: BTreeMap<u32, MailleRays>,
     nature: NatureRenderer,
+    /// Phase 159 : nuages du ciel vivant et leur ombre.
+    clouds: CloudRenderer,
     /// Vent local (phase 158).
     wind: WindBuffer,
     /// Phase 153 : créé à la première image qui contient un liquide.
@@ -297,9 +321,46 @@ pub struct Renderer3d {
     view_histories: Vec<ViewHistory>,
     /// Phase 124 : passe de vitesse des objets.
     velocity: Option<VelocityPass>,
+    /// Phase 113 : origine de la dernière image.
+    origin: DVec3,
 }
 
 impl Renderer3d {
+    /// Phase 121 : charge la répartition de lumière d'un luminaire (fichier IES) ; `None` quand
+    /// [`MAX_PROFILES`] profils sont déjà chargés.
+    pub fn add_light_profile(
+        &mut self,
+        gpu: &GpuContext,
+        profile: LightProfile,
+    ) -> Option<LightProfileId> {
+        let id = LightProfileId(self.light_profiles.len() as u32);
+        if self.light_profiles.len() == MAX_PROFILES {
+            return None;
+        }
+        self.myriade.write_profile(&gpu.queue, id, &profile.table);
+        self.light_profiles.push(profile);
+        Some(id)
+    }
+
+    /// Remplace un profil déjà chargé (fichier modifié).
+    pub fn set_light_profile(
+        &mut self,
+        gpu: &GpuContext,
+        id: LightProfileId,
+        profile: LightProfile,
+    ) {
+        if let Some(slot) = self.light_profiles.get_mut(id.0 as usize) {
+            self.myriade.write_profile(&gpu.queue, id, &profile.table);
+            *slot = profile;
+        }
+    }
+
+    /// Profil chargé par [`Self::add_light_profile`].
+    #[must_use]
+    pub fn light_profile(&self, id: LightProfileId) -> Option<&LightProfile> {
+        self.light_profiles.get(id.0 as usize)
+    }
+
     /// Phase 71 : état de Myriade après la dernière image (lumières, grappes, ombres).
     #[must_use]
     pub fn myriade_stats(&self) -> &MyriadeStats {
@@ -365,6 +426,26 @@ impl Renderer3d {
             self.shadow_cache.clear();
         }
         self.split = (index, count);
+    }
+
+    /// Phase 144 : dessine le contenu d'un panneau placé dans la scène (nouveau si `id` est
+    /// absent). À appeler quand il change ; il est ensuite posé par
+    /// [`super::Frame3d::panels`]. `renderer` : moteur de sprites de la même cible.
+    ///
+    /// # Errors
+    /// [`RenderError::UnknownTexture`] si un sprite référence une texture non chargée.
+    pub fn update_panel(
+        &mut self,
+        gpu: &GpuContext,
+        renderer: &mut crate::SpriteRenderer,
+        id: Option<crate::three::PanelId>,
+        size: (u32, u32),
+        content: (&crate::Camera2d, &[crate::Sprite]),
+    ) -> Result<crate::three::PanelId, RenderError> {
+        let format = self.target_format;
+        self.panels
+            .get_or_insert_with(|| crate::three::PanelRenderer::new(&gpu.device, format))
+            .update(gpu, renderer, id, size, content)
     }
 
     /// Réglages de post-traitement réellement appliqués à la dernière image (après bornage
@@ -479,6 +560,9 @@ impl Renderer3d {
         self.env_position = None;
         if let Some(rt) = self.rt.as_mut() {
             rt.hybrid.forget();
+            if let Some(light) = rt.light.as_mut() {
+                light.forget();
+            }
         }
         if let Some(crowd) = self.crowd.as_mut() {
             crowd.forget_levels();

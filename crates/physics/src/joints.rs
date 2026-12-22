@@ -15,6 +15,8 @@ use se_ecs::ComponentRegistry;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::physics3d::single;
+
 /// Vitesse de correction (1/s) d'un moteur qui vise une position.
 const APPROACH: f32 = 10.0;
 
@@ -112,6 +114,10 @@ pub struct JointMotor {
     /// Couple (N·m) ou force (N) maximal. Sans lui, le moteur ne cale jamais.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_force: Option<f32>,
+    /// Fermeté (N/m ou N·m/rad) avec laquelle il tient `position`, comme un ressort ou un gaz
+    /// comprimé. Sans elle, il s'y rend à vitesse réglée et la tient fermement.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stiffness: Option<f32>,
 }
 
 impl JointMotor {
@@ -124,6 +130,12 @@ impl JointMotor {
                 return Err(format!("motor.{name} : valeur non finie"));
             }
         }
+        if self.stiffness.is_some() && self.position.is_none() {
+            return Err(
+                "motor.stiffness : donner aussi « position », celle qu'il tient".to_owned(),
+            );
+        }
+        optional_positive("motor.stiffness", self.stiffness)?;
         optional_positive("motor.max_force", self.max_force)
     }
 
@@ -329,6 +341,9 @@ macro_rules! joint_components {
                 }
                 if let Some(motor) = &self.motor {
                     motor.validate()?;
+                    if motor.stiffness.is_some() && !turns {
+                        return Err("motor.stiffness ne sert qu'à hinge et slider".to_owned());
+                    }
                 }
                 optional_positive("length", self.length)?;
                 optional_positive("stiffness", self.stiffness)?;
@@ -539,7 +554,10 @@ macro_rules! joint_set {
                 };
                 let before = joint;
                 complete(&mut joint, &place, &other, target.is_some(), || {
-                    rapier.bodies.get(own).map_or(1.0, |b| b.mass().max(1e-3))
+                    rapier
+                        .bodies
+                        .get(own)
+                        .map_or(1.0, |b| single(b.mass()).max(1e-3))
                 })?;
                 if let (JointKind::Rope, Some(motor), Some(length)) =
                     (joint.kind, joint.motor, joint.length)
@@ -590,7 +608,7 @@ macro_rules! joint_set {
                             if let Some(j) = rapier.impulse_joints.get_mut(link.handle, true) {
                                 j.data = build(&joint, &ends);
                                 if joint.kind == JointKind::Rope {
-                                    j.data.set_limits(axis(joint.kind), [0.0, link.reel]);
+                                    j.data.set_limits(axis(joint.kind), [0.0, link.reel.into()]);
                                 }
                             }
                             link.settings = joint;
@@ -609,8 +627,9 @@ macro_rules! joint_set {
                     if let Some(b) = rapier.bodies.get_mut(end.body) {
                         let a = b.activation_mut();
                         // Un sommeil désactivé (seuil négatif) le reste.
-                        a.normalized_linear_threshold = a.normalized_linear_threshold.min(STILL);
-                        a.angular_threshold = a.angular_threshold.min(STILL);
+                        a.normalized_linear_threshold =
+                            a.normalized_linear_threshold.min(STILL.into());
+                        a.angular_threshold = a.angular_threshold.min(STILL.into());
                     }
                 }
                 self.links.insert(
@@ -638,12 +657,15 @@ macro_rules! joint_set {
                         if link.reel != length {
                             link.reel += (length - link.reel) / left.max(1) as f32;
                             if let Some(j) = rapier.impulse_joints.get_mut(link.handle, true) {
-                                j.data.set_limits(axis(kind), [0.0, link.reel]);
+                                j.data.set_limits(axis(kind), [0.0, link.reel.into()]);
                             }
                         }
                         continue;
                     }
-                    let Some(motor) = link.settings.motor.filter(|_| kind != JointKind::Rope)
+                    let Some(motor) = link
+                        .settings
+                        .motor
+                        .filter(|m| kind != JointKind::Rope && m.stiffness.is_none())
                     else {
                         continue;
                     };
@@ -658,7 +680,8 @@ macro_rules! joint_set {
                     }
                     link.speed = speed;
                     if let Some(j) = rapier.impulse_joints.get_mut(link.handle, true) {
-                        j.data.set_motor_velocity(axis(kind), speed, MOTOR_GAIN);
+                        j.data
+                            .set_motor_velocity(axis(kind), speed.into(), MOTOR_GAIN.into());
                     }
                 }
             }
@@ -675,7 +698,7 @@ macro_rules! joint_set {
                 let p = &rapier.integration_parameters;
                 // Les impulsions rendues sont celles du dernier pas interne.
                 let steps = p.num_solver_iterations.max(1) + crate::reference::JOINT_ITERATIONS;
-                let inner = p.dt / steps as f32;
+                let inner = single(p.dt) / steps as f32;
                 for link in self.links.values_mut() {
                     let Some(j) = rapier.impulse_joints.get(link.handle) else {
                         continue;
@@ -768,7 +791,7 @@ macro_rules! joint_set {
                     b.set_additional_solver_iterations(0);
                     b.set_additional_pgs_iterations(0);
                     let a = b.activation_mut();
-                    [a.normalized_linear_threshold, a.angular_threshold] = calm;
+                    [a.normalized_linear_threshold, a.angular_threshold] = calm.map(Into::into);
                 }
             }
         }
@@ -785,9 +808,9 @@ macro_rules! joint_set {
             let gap = b.translation - a.translation;
             Some(match link.settings.kind {
                 JointKind::Hinge => angle(&a, &b),
-                JointKind::Slider => (a.rotation.inverse() * gap).x,
+                JointKind::Slider => single((a.rotation.inverse() * gap).x),
                 JointKind::Fixed | JointKind::Ball | JointKind::Spring | JointKind::Rope => {
-                    gap.length()
+                    single(gap.length())
                 }
             })
         }
@@ -800,13 +823,15 @@ macro_rules! joint_set {
             let mut gap = b.translation - a.translation;
             match link.settings.kind {
                 JointKind::Spring => 0.0,
-                JointKind::Rope => (gap.length() - link.settings.length.unwrap_or(0.0)).max(0.0),
+                JointKind::Rope => {
+                    (single(gap.length()) - link.settings.length.unwrap_or(0.0)).max(0.0)
+                }
                 JointKind::Slider => {
                     gap = a.rotation.inverse() * gap;
                     gap.x = 0.0;
-                    gap.length()
+                    single(gap.length())
                 }
-                JointKind::Fixed | JointKind::Hinge | JointKind::Ball => gap.length(),
+                JointKind::Fixed | JointKind::Hinge | JointKind::Ball => single(gap.length()),
             }
         }
 
@@ -834,29 +859,42 @@ macro_rules! joint_set {
             match kind {
                 JointKind::Hinge | JointKind::Slider => {
                     if let Some([low, high]) = joint.limits {
-                        out.set_limits(axis, [low * kind.unit(), high * kind.unit()]);
+                        out.set_limits(
+                            axis,
+                            [(low * kind.unit()).into(), (high * kind.unit()).into()],
+                        );
                     }
                     if let Some(motor) = joint.motor {
-                        out.set_motor_velocity(axis, 0.0, MOTOR_GAIN);
-                        out.set_motor_max_force(axis, motor.max_force.unwrap_or(f32::MAX));
+                        if let (Some(stiffness), Some(at)) = (motor.stiffness, motor.position) {
+                            out.set_motor_model(axis, rp::MotorModel::ForceBased);
+                            out.set_motor_position(
+                                axis,
+                                (at * kind.unit()).into(),
+                                stiffness.into(),
+                                0.0,
+                            );
+                        } else {
+                            out.set_motor_velocity(axis, 0.0, MOTOR_GAIN.into());
+                        }
+                        out.set_motor_max_force(axis, motor.max_force.unwrap_or(f32::MAX).into());
                     } else if joint.friction > 0.0 {
-                        out.set_motor_velocity(axis, 0.0, MOTOR_GAIN);
-                        out.set_motor_max_force(axis, joint.friction);
+                        out.set_motor_velocity(axis, 0.0, MOTOR_GAIN.into());
+                        out.set_motor_max_force(axis, joint.friction.into());
                     }
                 }
                 JointKind::Rope => {
-                    out.set_limits(axis, [0.0, joint.length.unwrap_or(1.0)]);
+                    out.set_limits(axis, [0.0, joint.length.unwrap_or(1.0).into()]);
                     if joint.motor.is_some() {
-                        out.softness = rp::SpringCoefficients::new(WINCH_HZ, 1.0);
+                        out.softness = rp::SpringCoefficients::new(WINCH_HZ.into(), 1.0);
                     }
                 }
                 JointKind::Spring => {
                     out.set_motor_model(axis, rp::MotorModel::ForceBased);
                     out.set_motor_position(
                         axis,
-                        joint.length.unwrap_or(1.0),
-                        joint.stiffness.unwrap_or(1.0),
-                        joint.damping.unwrap_or(0.0),
+                        joint.length.unwrap_or(1.0).into(),
+                        joint.stiffness.unwrap_or(1.0).into(),
+                        joint.damping.unwrap_or(0.0).into(),
                     );
                 }
                 JointKind::Fixed | JointKind::Ball => {}
@@ -958,7 +996,7 @@ mod deep {
 
     use super::*;
     use crate::PhysicsError;
-    use crate::physics3d::{degrees, from_v, pose_of};
+    use crate::physics3d::{degrees, from_exact, from_v, pose, pose_of};
 
     joint_components!(Joint3d, Joints3d, Vec3, Vec3, Vec3::Y, true, "0.5, 0, 0");
     joint_set!(JointSet3d, Joint3d, Joints3d, rapier3d, Transform3d, Vec3);
@@ -1004,12 +1042,13 @@ mod deep {
                 };
                 let next = match ends.get(&(line.joint.0, line.index)) {
                     Some([a, b]) => {
-                        let (a, b) = (from_v(a.translation), from_v(b.translation));
-                        let turn = Quat::from_rotation_arc(Vec3::Y, (b - a).normalize_or(Vec3::Y));
+                        let line_of = from_v(b.translation - a.translation);
+                        let turn = Quat::from_rotation_arc(Vec3::Y, line_of.normalize_or(Vec3::Y));
+                        let middle = (a.translation + b.translation) * 0.5;
                         Transform3d {
-                            translation: (a + b) * 0.5,
                             rotation: degrees(turn),
-                            scale: Vec3::new(line.thickness, a.distance(b), line.thickness),
+                            scale: Vec3::new(line.thickness, line_of.length(), line.thickness),
+                            ..Transform3d::at(from_exact(middle))
                         }
                     }
                     // Câble rompu : plus rien à voir.
@@ -1035,10 +1074,6 @@ mod deep {
         }
     }
 
-    fn pose(t: &Transform3d) -> rp::Pose {
-        pose_of(t.translation, t.quat())
-    }
-
     fn quat(degrees: Vec3) -> Quat {
         let r = degrees * (std::f32::consts::PI / 180.0);
         Quat::from_euler(EulerRot::YXZ, r.y, r.x, r.z)
@@ -1052,6 +1087,8 @@ mod deep {
         has_target: bool,
         mass: impl Fn() -> f32,
     ) -> Result<(), String> {
+        // Mesuré depuis l'autre objet : exact aussi loin du centre du monde.
+        let place = &place.seen_from(other.position());
         let at = place.translation + place.quat() * (joint.anchor * place.scale.abs());
         let back = other.quat().inverse();
         if joint.to_anchor.is_none() {
@@ -1064,7 +1101,7 @@ mod deep {
                 }
                 Vec3::ZERO
             } else {
-                back * (at - other.translation) / other.scale.abs()
+                back * at / other.scale.abs()
             });
         }
         if joint.rest.is_none()
@@ -1076,7 +1113,7 @@ mod deep {
             joint.rest = Some(degrees(back * place.quat()));
         }
         let end = joint.to_anchor.unwrap_or_default() * other.scale.abs();
-        let far = other.translation + other.quat() * end;
+        let far = other.quat() * end;
         length_and_spring(joint, at.distance(far), mass);
         Ok(())
     }
@@ -1102,7 +1139,7 @@ mod deep {
     fn angle(a: &rp::Pose, b: &rp::Pose) -> f32 {
         let q = a.rotation.inverse() * b.rotation;
         let full = std::f32::consts::TAU;
-        let angle = 2.0 * q.x.atan2(q.w);
+        let angle = single(2.0 * q.x.atan2(q.w));
         angle - (angle / full).round() * full
     }
 
@@ -1110,16 +1147,18 @@ mod deep {
         let i = &joint.impulses;
         let x = rp::JointAxis::LinX as usize;
         match kind {
-            JointKind::Rope => joint.data.limits[x].impulse.abs(),
-            JointKind::Spring => joint.data.motors[x].impulse.abs(),
-            JointKind::Slider => Vec3::new(
-                joint.data.limits[x].impulse + joint.data.motors[x].impulse,
-                i[1],
-                i[2],
-            )
-            .length(),
+            JointKind::Rope => single(joint.data.limits[x].impulse.abs()),
+            JointKind::Spring => single(joint.data.motors[x].impulse.abs()),
+            JointKind::Slider => single(
+                rp::Vector::new(
+                    joint.data.limits[x].impulse + joint.data.motors[x].impulse,
+                    i[1],
+                    i[2],
+                )
+                .length(),
+            ),
             JointKind::Fixed | JointKind::Hinge | JointKind::Ball => {
-                Vec3::new(i[0], i[1], i[2]).length()
+                single(rp::Vector::new(i[0], i[1], i[2]).length())
             }
         }
     }
@@ -1212,8 +1251,8 @@ mod flat {
         let i = &joint.impulses;
         let x = rp::JointAxis::LinX as usize;
         match kind {
-            JointKind::Rope => joint.data.limits[x].impulse.abs(),
-            JointKind::Spring => joint.data.motors[x].impulse.abs(),
+            JointKind::Rope => single(joint.data.limits[x].impulse.abs()),
+            JointKind::Spring => single(joint.data.motors[x].impulse.abs()),
             JointKind::Slider => Vec2::new(
                 joint.data.limits[x].impulse + joint.data.motors[x].impulse,
                 i[1],

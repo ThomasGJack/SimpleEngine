@@ -8,14 +8,19 @@
 
 #![allow(clippy::unwrap_used)]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use client::net_game::{NetOptions, NetSession};
+use client::net_input::{NetTouch, move_input};
+use client::net_pad::NetPad;
+use client::winit::event::TouchPhase;
 use glam::{Vec2, Vec3};
 use se_ecs::Transform3d;
 use se_gameplay::{Inventory, Wallet};
+use se_input::TouchShape;
+use se_input::gilrs::Button;
 use se_living_city::LivingCity;
 use se_net::{MoveInput, ServerConfig};
 use se_vehicle::controls::BUTTON_USE;
@@ -114,6 +119,116 @@ fn join(game: GameServer) -> Play {
     }
     play.run(0.6, MoveInput::default(), |_| {});
     play
+}
+
+/// Phase 144 : la minimap de la ville suit le joueur pas à pas, montre les commerces, et la
+/// grande carte s'ouvre. `SE_INTERFACE_PNG=<dossier>` garde les captures.
+#[test]
+fn the_minimap_follows_the_player_in_the_demo_city() {
+    let city = LivingCity {
+        size: [240.0, 240.0],
+        walkers: 20,
+        cars: 10,
+        parked: 6,
+        shops: 12,
+        trees: 200,
+        ..LivingCity::default()
+    };
+    let mut play = join(start(Some(city), "se_ville_carte"));
+    let kit = std::env::temp_dir().join(format!("se_ville_client_{}", std::process::id()));
+    let world = &mut play.session.engine.world;
+    client::game_ui::GameUi::with_screens(world, &kit, &client::city_view::SCREENS).unwrap();
+    world
+        .get_non_send_mut::<se_ui::UiFlow>()
+        .unwrap()
+        .reset(client::city_view::HUD_SCREEN)
+        .unwrap();
+    let shot = |play: &mut Play, name: &str| {
+        if let Ok(dir) = std::env::var("SE_INTERFACE_PNG") {
+            std::fs::create_dir_all(&dir).unwrap();
+            // Modèles que le serveur enverrait à un vrai joueur.
+            for folder in ["models", "models/vehicles"] {
+                std::fs::create_dir_all(kit.join(folder)).unwrap();
+                for file in std::fs::read_dir(assets().join(folder)).unwrap() {
+                    let file = file.unwrap();
+                    if file.path().is_file() {
+                        let to = kit.join(folder).join(file.file_name());
+                        std::fs::copy(file.path(), to).unwrap();
+                    }
+                }
+            }
+            play.session
+                .screenshot(&std::path::Path::new(&dir).join(name))
+                .unwrap();
+        }
+    };
+    let center = |play: &mut Play| {
+        let world = &mut play.session.engine.world;
+        client::world_map::update(world, &kit, true);
+        let flow = world.get_non_send::<se_ui::UiFlow>().unwrap();
+        let (_, view) = flow.map_views().pop().unwrap();
+        assert!(view.ground.is_some(), "plan de la ville");
+        (view.center, view.points.len())
+    };
+    let mut walked = 0.0;
+    let mut last = center(&mut play).0;
+    shot(&mut play, "ville_minimap_0.png");
+    for (x, y) in [(1, 0), (0, 1), (-1, 0), (0, -1)] {
+        play.run(1.5, MoveInput::new(x, y), |_| {});
+        let (now, _) = center(&mut play);
+        let player = play.session.player_position_3d().unwrap();
+        assert!(
+            now.distance(Vec2::new(player.x, -player.z)) < 0.3,
+            "carte {now}, joueur {player}"
+        );
+        walked += now.distance(last);
+        last = now;
+    }
+    assert!(walked > 5.0, "la carte n'a pas bougé : {walked} m");
+    shot(&mut play, "ville_minimap_1.png");
+
+    // Grande carte : toute la ville, avec ses commerces. La manette l'ouvre et la ferme, puis le
+    // doigt l'ouvre avec le bouton « Carte ».
+    let shown = |play: &Play| {
+        let flow = play.session.engine.world.get_non_send::<se_ui::UiFlow>();
+        flow.unwrap().current() == Some(client::city_view::MAP_SCREEN)
+    };
+    let mut pad = NetPad::new().unwrap();
+    for open in [true, false] {
+        for pressed in [true, false] {
+            pad.players.pad_button(0, Button::Select, pressed);
+            pad.play(&mut play.session, true, 0.016);
+        }
+        assert_eq!(shown(&play), open, "manette");
+    }
+    let screen = (2400, 1080);
+    let mut touch = NetTouch::load(&kit).0;
+    let mut pressed = HashSet::new();
+    // Les commandes n'apparaissent qu'après un premier doigt.
+    for phase in [TouchPhase::Started, TouchPhase::Ended] {
+        let _ = touch
+            .input
+            .handle(9, phase, Vec2::splat(500.0), screen, false);
+    }
+    touch.play(&mut play.session, &mut pressed, 0.016);
+    let at = touch
+        .input
+        .shapes(screen)
+        .into_iter()
+        .find_map(|s| match s {
+            TouchShape::Button { label, at, .. } if label == "Carte" => {
+                Some(Vec2::new(at[0] * 2400.0, at[1] * 1080.0))
+            }
+            _ => None,
+        });
+    touch
+        .input
+        .handle(1, TouchPhase::Started, at.unwrap(), screen, false);
+    touch.play(&mut play.session, &mut pressed, 0.016);
+    assert!(shown(&play), "doigt");
+    let (_, points) = center(&mut play);
+    assert!(points >= 12, "{points} repères");
+    shot(&mut play, "ville_carte.png");
 }
 
 #[test]
@@ -226,13 +341,27 @@ fn a_player_walks_buys_and_drives_in_the_shared_city() {
         "{corrections} corrections contre une voiture"
     );
 
-    // Conduite : à côté d'une voiture garée, F puis avancer.
+    // Conduite à la manette : à côté d'une voiture garée, Y puis la gâchette droite.
     play.teleport(plan.spawn_point());
     play.run(0.3, MoveInput::default(), |_| {});
-    play.run(0.2, MoveInput::default().with_buttons(BUTTON_USE), |_| {});
-    play.run(0.4, MoveInput::default(), |_| {});
+    let mut pad = NetPad::new().unwrap();
+    let mut press = |play: &mut Play, button: Option<Button>| {
+        pad.release_all();
+        if let Some(button) = button {
+            pad.players.pad_button(0, button, true);
+        }
+        pad.play(&mut play.session, true, 0.016);
+        move_input(pad.held())
+    };
+    let get_in = press(&mut play, Some(Button::North));
+    assert_eq!(get_in, MoveInput::default().with_buttons(BUTTON_USE));
+    play.run(0.2, get_in, |_| {});
+    let rest = press(&mut play, None);
+    play.run(0.4, rest, |_| {});
     assert!(play.session.vehicles.vehicle().is_some(), "pas au volant");
-    play.run(3.0, MoveInput::new(0, 1), |_| {});
+    let go = press(&mut play, Some(Button::RightTrigger2));
+    assert_eq!(go, MoveInput::new(0, 1));
+    play.run(3.0, go, |_| {});
     let p = play.server_position();
     let moved = Vec2::new(p.x, p.z).distance(spot.position);
     assert!(moved > 5.0, "la voiture n'a avancé que de {moved} m");

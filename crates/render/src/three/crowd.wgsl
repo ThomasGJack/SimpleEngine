@@ -31,14 +31,8 @@ fn vs_crowd(v: CrowdVertexIn, inst: CrowdInstance) -> MeshOut {
     return out;
 }
 
-struct CrowdOut {
-    @location(0) color: vec4<f32>,
-    // xyz : normale monde, w : rugosité (SSAO / SSR, phase 19).
-    @location(1) normal: vec4<f32>,
-};
-
 @fragment
-fn fs_crowd(in: MeshOut, @builtin(front_facing) front: bool) -> CrowdOut {
+fn fs_crowd(in: MeshOut, @builtin(front_facing) front: bool) -> FragmentOut {
     // Fondu tramé vers l'imposteur : le maillage garde les pixels au-dessus du seuil.
     if in.fade > 0.0 && dither_threshold(in.clip.xy) < in.fade {
         discard;
@@ -75,19 +69,14 @@ fn fs_crowd(in: MeshOut, @builtin(front_facing) front: bool) -> CrowdOut {
     }
     let l = normalize(-scene.light_dir.xyz);
     let sun = brdf_eval(m, n, v, l);
-    let shadow = sun_shadow(in.world_pos, n, max(dot(n, l), 0.0), in.clip.xy);
+    let shadow = sun_shadow(in.world_pos, n, max(dot(n, l), 0.0), in.clip.xy)
+        * cloud_shadow(in.world_pos);
     let sunlight = (sun.diffuse + sun.specular) * scene.light_color.rgb * shadow;
     direct += sunlight;
     direct += mapped_point_lights(in.world_pos, n, v, m, clustered);
     let indirect = indirect_light(in.world_pos, n, v, m, base.rgb, metallic, roughness);
-    let ambient_specular = indirect.env * m.specular_albedo;
-    let color = direct + indirect.diffuse + ambient_specular + material.emissive.rgb;
     // Couleur linéaire HDR : le tone mapping est fait par le post-traitement.
-    var out: CrowdOut;
-    out.color = vec4<f32>(color, base.a);
-    // Part du soleil dans la longueur de la normale, comme les autres objets.
-    out.normal = vec4<f32>(n * (1.0 + sun_share(sunlight, color)), roughness);
-    return out;
+    return scene_out_lit(direct + material.emissive.rgb, sunlight, base.a, n, m, indirect, 1.0);
 }
 
 struct ImpostorOut {
@@ -143,7 +132,7 @@ fn vs_impostor(@builtin(vertex_index) index: u32, inst: CrowdInstance) -> Impost
 }
 
 @fragment
-fn fs_impostor(in: ImpostorOut) -> @location(0) vec4<f32> {
+fn fs_impostor(in: ImpostorOut) -> FlatOut {
     // L'imposteur garde les pixels sous le seuil : complémentaire du maillage.
     if in.fade < 1.0 && dither_threshold(in.clip.xy) >= in.fade {
         discard;
@@ -155,7 +144,8 @@ fn fs_impostor(in: ImpostorOut) -> @location(0) vec4<f32> {
     // L'atlas est déjà éclairé (soleil par défaut) ; on module par la lumière de la scène.
     // 5,196 = longueur de la couleur du soleil par défaut (blanc × 3) utilisé pour l'atlas.
     let light = clamp(length(scene.light_color.rgb) / 5.196, 0.3, 1.5);
-    let shadow = sun_shadow(in.world_pos, vec3<f32>(0.0, 1.0, 0.0), 1.0, in.clip.xy);
+    let shadow = sun_shadow(in.world_pos, vec3<f32>(0.0, 1.0, 0.0), 1.0, in.clip.xy)
+        * cloud_shadow(in.world_pos);
     var color = texel.rgb * in.tint.rgb;
     // Phase 81 : le masque dit quel emplacement recolorer ; l'éclairage pré-calculé est gardé
     // (luminance du pixel ramenée à celle de la couleur d'origine).
@@ -178,5 +168,5 @@ fn fs_impostor(in: ImpostorOut) -> @location(0) vec4<f32> {
     if in.tint.a > 1.5 {
         color = in.tint.rgb * (0.35 + 0.8 * dot(texel.rgb, vec3<f32>(0.3, 0.5, 0.2)));
     }
-    return vec4<f32>(color * light * (0.6 + 0.4 * shadow), 1.0);
+    return flat_out(vec4<f32>(color * light * (0.6 + 0.4 * shadow), 1.0));
 }

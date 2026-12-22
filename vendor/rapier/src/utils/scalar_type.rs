@@ -4,6 +4,8 @@ use crate::math::SimdReal;
 use crate::math::{AngularInertia, Matrix, Pose, Real, Rotation, Vector};
 #[cfg(feature = "dim3")]
 use crate::utils::SimdSelect;
+#[cfg(all(feature = "dim3", feature = "f64"))]
+use crate::utils::SolverSimd;
 use crate::utils::{
     AngularInertiaOps, ComponentMul, CrossProduct, CrossProductMatrix, DIM_MINUS_ONE, DotProduct,
     MatrixColumn, OrthonormalBasis, PoseOps, RotationOps,
@@ -18,7 +20,7 @@ use na::SimdRealField;
 /// This trait is mostly for internal use only. No other implementations of this trait
 /// is expected.
 pub trait ScalarType:
-    SimdRealField<Element = Real>
+    SimdRealField<Element: na::Scalar>
     + Copy
     + CrossProduct<Self::Vector, Result = Self::Vector>
     + DotProduct<Self, Result = Self>
@@ -125,6 +127,17 @@ impl ScalarType for SimdReal {
     type Matrix = na::Matrix3<SimdReal>;
     type AngInertia = parry::utils::SdpMatrix3<SimdReal>;
     type Rotation = na::UnitQuaternion<SimdReal>;
+}
+
+// SimpleEngine : voir `utils::solver_simd`.
+#[cfg(all(feature = "dim3", feature = "f64"))]
+impl ScalarType for SolverSimd {
+    type Pose = na::Isometry3<SolverSimd>;
+    type Vector = na::Vector3<SolverSimd>;
+    type AngVector = na::Vector3<SolverSimd>;
+    type Matrix = na::Matrix3<SolverSimd>;
+    type AngInertia = parry::utils::SdpMatrix3<SolverSimd>;
+    type Rotation = na::UnitQuaternion<SolverSimd>;
 }
 
 #[cfg(feature = "dim2")]

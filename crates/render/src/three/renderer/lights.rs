@@ -22,6 +22,7 @@ pub(super) fn important_lights(lights: &[PointLight], camera: Vec3) -> Vec<(usiz
                     range: p.range,
                     color: p.color * p.intensity,
                     ray_shadows: p.shadows,
+                    shape: 0,
                 },
                 camera,
             )
@@ -186,7 +187,58 @@ pub(super) struct LightingPlan {
     pub(super) shadow_mapped: Vec<usize>,
 }
 
+/// Distance (m) laissée entre la sonde de réflexion et la boîte d'un objet.
+const PROBE_MARGIN: f32 = 0.3;
+
 impl Renderer3d {
+    /// Nombre d'objets dont la boîte contient `p`.
+    fn boxes_around(&self, instances: &[ModelInstance], p: Vec3) -> u32 {
+        let mut count = 0;
+        for i in instances {
+            let Some(model) = self.models.get(i.model.0 as usize) else {
+                continue;
+            };
+            let (scale, _, origin) = i.transform.to_scale_rotation_translation();
+            let reach = model.radius * scale.abs().max_element() + PROBE_MARGIN;
+            let (lo, hi) = model.bounds;
+            let center = i.transform.transform_point3((lo + hi) * 0.5);
+            if !origin.is_finite() || center.distance_squared(p) > reach * reach {
+                continue;
+            }
+            let local = i.transform.inverse().transform_point3(p);
+            let margin = Vec3::splat(PROBE_MARGIN) / scale.abs().max(Vec3::splat(1e-4));
+            if local.cmpge(lo - margin).all() && local.cmple(hi + margin).all() {
+                count += 1;
+            }
+        }
+        count
+    }
+
+    /// Point libre le plus proche de `wanted` : celui que le moins de boîtes d'objets contiennent
+    /// (une pièce d'un seul maillage contient tous les points, elle ne change rien au choix).
+    fn free_point(&self, instances: &[ModelInstance], wanted: Vec3) -> (Vec3, u32) {
+        let mut best = (wanted, self.boxes_around(instances, wanted));
+        for ring in [0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0] {
+            if best.1 == 0 {
+                break;
+            }
+            for k in 0..8 {
+                let (sin, cos) = (k as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
+                let p = wanted + Vec3::new(cos * ring, 0.0, sin * ring);
+                let boxes = self.boxes_around(instances, p);
+                if boxes < best.1 {
+                    best = (p, boxes);
+                }
+            }
+            let up = wanted + Vec3::Y * ring;
+            let boxes = self.boxes_around(instances, up);
+            if boxes < best.1 {
+                best = (up, boxes);
+            }
+        }
+        best
+    }
+
     /// Phase 71 : range les lumières dans les grappes de la caméra et envoie le tout au GPU.
     pub(super) fn prepare_myriade(
         &mut self,
@@ -210,11 +262,12 @@ impl Renderer3d {
             .iter()
             .copied()
             .filter(|(i, _)| !shadow_mapped.contains(i))
-            .map(|(_, p)| ClusterLight {
+            .map(|(i, p)| ClusterLight {
                 position: p.position,
                 range: p.range,
                 color: p.color * p.intensity,
                 ray_shadows: p.shadows,
+                shape: self.lamp_shapes.get(i).copied().unwrap_or(0),
             })
             .collect();
         let camera = frame.camera.position;
@@ -283,7 +336,7 @@ impl Renderer3d {
         gpu: &GpuContext,
         frame: &Frame3d<'_>,
         settings: &PostSettings,
-        (aspect, bounds, empty): (f32, Option<(Vec3, Vec3)>, bool),
+        (aspect, bounds, [empty, glass]): (f32, Option<(Vec3, Vec3)>, [bool; 2]),
     ) -> LightingPlan {
         let device = &gpu.device;
         let light = &frame.light;
@@ -311,6 +364,7 @@ impl Renderer3d {
         } else {
             self.cascade_anchors = CascadeAnchors::default();
         }
+        self.cascade_anchors.origin = self.origin;
         let cascades = if sun_on {
             lighting::cascades_anchored(
                 frame.shared_camera(),
@@ -334,6 +388,19 @@ impl Renderer3d {
         if (self.sun_shadows.size, self.sun_shadows.layers) != sun_size {
             self.sun_shadows =
                 DepthArray::new(device, "se_render.sun_shadows", sun_size.0, sun_size.1);
+            self.groups_dirty = true;
+            self.shadow_cache.clear();
+        }
+
+        // Teinte du soleil derrière le verre : les rayons la calculent eux-mêmes.
+        let tinted = sun_on && !ray_traced && glass;
+        let tint_size = if tinted {
+            ((sh.resolution / 2).max(2), sh.cascades)
+        } else {
+            (1, 1)
+        };
+        if (self.sun_tint.size, self.sun_tint.layers) != tint_size {
+            self.sun_tint = TintArray::new(device, tint_size.0, tint_size.1);
             self.groups_dirty = true;
             self.shadow_cache.clear();
         }
@@ -365,8 +432,17 @@ impl Renderer3d {
             Vec::new()
         };
         let shadow_mapped: Vec<usize> = shadowed.iter().map(|&(i, _)| points[i].0).collect();
+        // Phase 121 : projecteurs, panneaux, tubes et profils.
+        let lamps = LampTable::new(
+            frame.point_lights,
+            self.rt.is_some()
+                && settings.ray_tracing.wants_hybrid()
+                && settings.ray_tracing.reflections,
+        );
+        self.myriade.write_shapes(&gpu.queue, &lamps.words);
+        self.lamp_shapes = lamps.index;
         let mut raw_points = [PointLightRaw::default(); MAX_POINT_LIGHTS];
-        for (i, (_, p)) in points.iter().enumerate() {
+        for (i, (index, p)) in points.iter().enumerate() {
             let slot = shadowed
                 .iter()
                 .position(|&(index, _)| index == i)
@@ -374,6 +450,7 @@ impl Renderer3d {
             raw_points[i] = PointLightRaw {
                 pos_range: p.position.extend(p.range).to_array(),
                 color_shadow: (p.color * p.intensity).extend(slot).to_array(),
+                shape: [self.lamp_shapes[*index] as f32, 0.0, 0.0, 0.0],
             };
         }
         let point_size = if shadowed.is_empty() {
@@ -453,14 +530,28 @@ impl Renderer3d {
                 self.env = Some(EnvCube::new(device, size));
                 self.groups_dirty = true;
             }
-            let position = frame
+            let wanted = frame
                 .reflection_probe
                 .map_or(Vec3::new(center.x, min.y + 1.5, center.z), |p| p.position);
-            let moved = self
+            // Phase 121 : une sonde placée d'office sort des objets ; elle ne bouge que si la
+            // scène change de place ou si un objet vient sur elle.
+            let kept = self
                 .env_position
-                .is_none_or(|old| old.distance(position) > 0.25);
+                .filter(|_| self.env_wanted.distance(wanted) <= 0.25)
+                .filter(|p| {
+                    frame.reflection_probe.is_some()
+                        || self.boxes_around(frame.instances, *p) <= self.env_boxes
+                });
+            let moved = kept.is_none();
             if moved {
+                self.env_wanted = wanted;
+                let (position, boxes) = if frame.reflection_probe.is_some() {
+                    (wanted, 0)
+                } else {
+                    self.free_point(frame.instances, wanted)
+                };
                 self.env_position = Some(position);
+                self.env_boxes = boxes;
             }
             let all_captured = self
                 .env
@@ -611,6 +702,13 @@ impl Renderer3d {
                 sig.add(instance.model.0);
                 sig.add(model.map_or(0, |m| m.revision));
                 sig.add_matrix(&instance.transform.to_cols_array_2d());
+                let through = instance
+                    .material
+                    .as_ref()
+                    .and_then(|m| m.let_through(instance.tint));
+                if let Some(through) = through {
+                    through.iter().for_each(|c| sig.add(c.to_bits()));
+                }
             }
             Some(sig.finish())
         });

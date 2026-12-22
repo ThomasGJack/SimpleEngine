@@ -3,18 +3,28 @@
 //! La boucle du serveur appelle [`BatchSaver::queue`] (non bloquant) à chaque tick ou
 //! presque ; le fil regroupe les enregistrements par jeton (le plus récent gagne) et les
 //! écrit toutes les `interval`. [`BatchSaver::save_now`] (déconnexion) passe devant.
-//! En cas d'échec, les enregistrements restent en attente et sont retentés au lot suivant.
+//! En cas d'échec, les enregistrements restent en attente et sont retentés chaque seconde.
+//!
+//! Phase 142 : avec un journal local ([`BatchSaver::open_journal`]), un changement confié à
+//! [`BatchSaver::commit`] est à l'abri dès le retour de l'appel, base coupée ou non.
 
 use std::collections::BTreeMap;
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex};
+use std::path::Path;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use crate::journal::Journal;
 use crate::{PersistError, PlayerRecord, PlayerStore, PostgresStore};
 
 /// Intervalle par défaut entre deux lots.
 pub const DEFAULT_BATCH_INTERVAL: Duration = Duration::from_secs(5);
+
+/// Attente avant de réessayer quand la base ne répond plus.
+const RETRY_INTERVAL: Duration = Duration::from_secs(1);
+/// Le journal est forcé sur le disque à ce rythme.
+const SYNC_INTERVAL: Duration = Duration::from_secs(1);
 
 /// Compteurs du fil de sauvegarde (métriques serveur, tests).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -27,13 +37,17 @@ pub struct SaverStats {
     pub pending: usize,
     /// Écritures échouées.
     pub failures: u64,
+    /// Enregistrements refusés par la base (illisibles), écartés pour ne pas bloquer les autres.
+    pub rejected: u64,
+    /// Changements gardés dans le journal local, pas encore confirmés par la base.
+    pub journaled: usize,
     /// Dernière erreur, effacée à la prochaine écriture réussie.
     pub last_error: Option<String>,
 }
 
 enum Msg {
-    Queue(PlayerRecord),
-    SaveNow(PlayerRecord),
+    Queue(PlayerRecord, u64),
+    SaveNow(PlayerRecord, u64),
     Load(String, Sender<Result<Option<PlayerRecord>, PersistError>>),
     Delete(String, Sender<Result<bool, PersistError>>),
     Flush(Sender<Result<(), PersistError>>),
@@ -44,7 +58,26 @@ enum Msg {
 pub struct BatchSaver {
     tx: Sender<Msg>,
     stats: Arc<Mutex<SaverStats>>,
+    journal: SharedJournal,
     handle: Option<JoinHandle<()>>,
+}
+
+type SharedJournal = Arc<Mutex<Option<Journal>>>;
+
+/// Lecture d'un joueur en cours, voir [`BatchSaver::load_later`].
+#[derive(Debug)]
+pub struct PendingLoad(Receiver<Result<Option<PlayerRecord>, PersistError>>);
+
+impl PendingLoad {
+    /// Résultat, ou `None` si la base n'a pas encore répondu.
+    #[must_use]
+    pub fn poll(&self) -> Option<Result<Option<PlayerRecord>, PersistError>> {
+        match self.0.try_recv() {
+            Ok(result) => Some(result),
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Disconnected) => Some(Err(stopped())),
+        }
+    }
 }
 
 impl std::fmt::Debug for BatchSaver {
@@ -94,6 +127,8 @@ impl BatchSaver {
         let (ready_tx, ready_rx) = mpsc::channel();
         let stats = Arc::new(Mutex::new(SaverStats::default()));
         let thread_stats = Arc::clone(&stats);
+        let journal = SharedJournal::default();
+        let thread_journal = Arc::clone(&journal);
         let interval = interval.max(Duration::from_millis(10));
         let handle = std::thread::Builder::new()
             .name("se-persist".to_owned())
@@ -104,6 +139,9 @@ impl BatchSaver {
                         store,
                         pending: BTreeMap::new(),
                         stats: thread_stats,
+                        journal: thread_journal,
+                        retry_at: None,
+                        synced: Instant::now(),
                     }
                     .run(&rx, interval);
                 }
@@ -116,6 +154,7 @@ impl BatchSaver {
             Ok(Ok(())) => Ok(Self {
                 tx,
                 stats,
+                journal,
                 handle: Some(handle),
             }),
             Ok(Err(e)) => {
@@ -129,14 +168,77 @@ impl BatchSaver {
         }
     }
 
-    /// Met un joueur en attente du prochain lot (non bloquant).
+    /// Ouvre le journal local `path` et remet en attente les joueurs qu'il contient et que la
+    /// base n'a pas reçus (serveur tué, base coupée). Renvoie leur nombre.
+    ///
+    /// # Errors
+    /// [`PersistError::Journal`] si le fichier est inutilisable, ou base injoignable.
+    pub fn open_journal(&self, path: &Path) -> Result<usize, PersistError> {
+        let mut journal = Journal::open(path)?;
+        let mut recovered = 0;
+        for (seq, record) in journal.unconfirmed() {
+            // Un autre serveur a pu sauvegarder ce joueur depuis.
+            let newer = self
+                .load(&record.token)?
+                .is_some_and(|stored| stored.updated_at > record.updated_at);
+            if newer {
+                journal.confirm(&record.token, seq);
+            } else {
+                let _ = self.tx.send(Msg::Queue(record, seq));
+                recovered += 1;
+            }
+        }
+        journal.tidy()?;
+        *self.lock_journal() = Some(journal);
+        Ok(recovered)
+    }
+
+    fn lock_journal(&self) -> MutexGuard<'_, Option<Journal>> {
+        self.journal.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Numéro du dernier changement de ce joueur au journal (0 : tout est confirmé).
+    fn seq_of(&self, token: &str) -> u64 {
+        self.lock_journal().as_ref().map_or(0, |j| j.seq_of(token))
+    }
+
+    /// Met des changements à l'abri dans le journal local, puis en attente du prochain lot.
+    /// Au retour, ils survivent à la mort du serveur. Sans journal : comme
+    /// [`BatchSaver::queue`].
+    ///
+    /// # Errors
+    /// Journal impossible à écrire (disque plein) ; les changements restent en attente en
+    /// mémoire.
+    pub fn commit(&self, records: Vec<PlayerRecord>) -> Result<(), PersistError> {
+        let (seqs, result) = match self.lock_journal().as_mut() {
+            None => (Vec::new(), Ok(())),
+            Some(journal) => match journal.append(&records) {
+                Ok(seqs) => (seqs, Ok(())),
+                // Le journal les garde en mémoire : la base doit pouvoir les confirmer.
+                Err(e) => (
+                    records.iter().map(|r| journal.seq_of(&r.token)).collect(),
+                    Err(e),
+                ),
+            },
+        };
+        for (i, record) in records.into_iter().enumerate() {
+            let seq = seqs.get(i).copied().unwrap_or(0);
+            let _ = self.tx.send(Msg::Queue(record, seq));
+        }
+        result
+    }
+
+    /// Met un joueur en attente du prochain lot (non bloquant). Ses changements confiés à
+    /// [`BatchSaver::commit`] doivent s'y trouver.
     pub fn queue(&self, record: PlayerRecord) {
-        let _ = self.tx.send(Msg::Queue(record));
+        let seq = self.seq_of(&record.token);
+        let _ = self.tx.send(Msg::Queue(record, seq));
     }
 
     /// Demande l'écriture immédiate d'un joueur (déconnexion), sans attendre (non bloquant).
     pub fn save_now(&self, record: PlayerRecord) {
-        let _ = self.tx.send(Msg::SaveNow(record));
+        let seq = self.seq_of(&record.token);
+        let _ = self.tx.send(Msg::SaveNow(record, seq));
     }
 
     /// Charge un joueur (bloquant). Voit les enregistrements encore en attente.
@@ -144,11 +246,16 @@ impl BatchSaver {
     /// # Errors
     /// Erreur du stockage ou fil arrêté.
     pub fn load(&self, token: &str) -> Result<Option<PlayerRecord>, PersistError> {
+        self.load_later(token).0.recv().map_err(|_| stopped())?
+    }
+
+    /// Demande un joueur sans attendre la base : la boucle du serveur ne bloque jamais.
+    #[must_use]
+    pub fn load_later(&self, token: &str) -> PendingLoad {
         let (reply, rx) = mpsc::channel();
-        self.tx
-            .send(Msg::Load(token.to_owned(), reply))
-            .map_err(|_| stopped())?;
-        rx.recv().map_err(|_| stopped())?
+        // Fil arrêté : `reply` est perdu et `poll` renvoie l'erreur.
+        let _ = self.tx.send(Msg::Load(token.to_owned(), reply));
+        PendingLoad(rx)
     }
 
     /// Supprime un joueur (bloquant), y compris son enregistrement encore en attente
@@ -157,6 +264,9 @@ impl BatchSaver {
     /// # Errors
     /// Erreur du stockage ou fil arrêté.
     pub fn delete(&self, token: &str) -> Result<bool, PersistError> {
+        if let Some(journal) = self.lock_journal().as_mut() {
+            journal.forget(token)?;
+        }
         let (reply, rx) = mpsc::channel();
         self.tx
             .send(Msg::Delete(token.to_owned(), reply))
@@ -185,7 +295,9 @@ impl BatchSaver {
     /// Compteurs actuels.
     #[must_use]
     pub fn stats(&self) -> SaverStats {
-        self.stats.lock().map(|s| s.clone()).unwrap_or_default()
+        let mut stats = self.stats.lock().map(|s| s.clone()).unwrap_or_default();
+        stats.journaled = self.lock_journal().as_ref().map_or(0, Journal::len);
+        stats
     }
 
     fn stop(&mut self) -> Result<(), PersistError> {
@@ -211,35 +323,36 @@ impl Drop for BatchSaver {
 
 struct Worker<S> {
     store: S,
-    pending: BTreeMap<String, PlayerRecord>,
+    /// Dernier état de chaque joueur et son numéro au journal.
+    pending: BTreeMap<String, (PlayerRecord, u64)>,
     stats: Arc<Mutex<SaverStats>>,
+    journal: SharedJournal,
+    /// Base coupée : rien n'est tenté avant cet instant.
+    retry_at: Option<Instant>,
+    synced: Instant,
 }
 
 impl<S: PlayerStore> Worker<S> {
     fn run(mut self, rx: &Receiver<Msg>, interval: Duration) {
         let mut deadline = Instant::now() + interval;
         loop {
-            let wait = deadline.saturating_duration_since(Instant::now());
-            match rx.recv_timeout(wait) {
-                Ok(Msg::Queue(record)) => {
-                    self.pending.insert(record.token.clone(), record);
+            let wake = deadline.min(self.synced + SYNC_INTERVAL);
+            let message = rx.recv_timeout(wake.saturating_duration_since(Instant::now()));
+            match message {
+                Ok(Msg::Queue(record, seq)) => {
+                    self.pending.insert(record.token.clone(), (record, seq));
                     self.update_pending();
                 }
-                Ok(Msg::SaveNow(record)) => {
-                    self.pending.remove(&record.token);
-                    let result = self.store.save_now(&record);
-                    if result.is_err() {
-                        // Retenté au prochain lot.
-                        self.pending.insert(record.token.clone(), record);
+                Ok(Msg::SaveNow(record, seq)) => {
+                    let token = record.token.clone();
+                    self.pending.insert(token.clone(), (record, seq));
+                    self.update_pending();
+                    if !self.is_down() {
+                        let _ = self.write(vec![token]);
                     }
-                    self.record_result(result, 1);
                 }
                 Ok(Msg::Load(token, reply)) => {
-                    let result = match self.pending.get(&token) {
-                        Some(record) => Ok(Some(record.clone())),
-                        None => self.store.load(&token),
-                    };
-                    let _ = reply.send(result);
+                    let _ = reply.send(self.load(&token));
                 }
                 Ok(Msg::Delete(token, reply)) => {
                     let pending = self.pending.remove(&token).is_some();
@@ -252,31 +365,156 @@ impl<S: PlayerStore> Worker<S> {
                 }
                 Ok(Msg::Shutdown(reply)) => {
                     let _ = reply.send(self.write_pending());
+                    self.sync_journal();
                     return;
                 }
-                Err(RecvTimeoutError::Timeout) => {
-                    let _ = self.write_pending();
-                    deadline = Instant::now() + interval;
-                }
+                Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => {
                     let _ = self.write_pending();
+                    self.sync_journal();
                     return;
+                }
+            }
+            // Vérifié aussi après un message : une file toujours pleine ne repousse rien.
+            if Instant::now() >= deadline {
+                let failed = self.write_pending().is_err();
+                let pause = if failed {
+                    interval.min(RETRY_INTERVAL)
+                } else {
+                    interval
+                };
+                deadline = Instant::now() + pause;
+            }
+            if self.synced.elapsed() >= SYNC_INTERVAL {
+                self.sync_journal();
+            }
+        }
+    }
+
+    fn is_down(&self) -> bool {
+        self.retry_at.is_some_and(|at| Instant::now() < at)
+    }
+
+    fn load(&mut self, token: &str) -> Result<Option<PlayerRecord>, PersistError> {
+        if let Some((record, _)) = self.pending.get(token) {
+            return Ok(Some(record.clone()));
+        }
+        if self.is_down()
+            && let Some(e) = self.last_failure()
+        {
+            // Répondre tout de suite : chaque essai sur une base coupée coûte des secondes.
+            return Err(e);
+        }
+        let result = self.store.load(token);
+        self.note_health(&result);
+        result
+    }
+
+    fn last_failure(&self) -> Option<PersistError> {
+        let reason = self.stats.lock().ok()?.last_error.clone()?;
+        Some(PersistError::Query {
+            query: "charger le joueur".to_owned(),
+            reason,
+        })
+    }
+
+    fn note_health<T>(&mut self, result: &Result<T, PersistError>) {
+        match result {
+            Ok(_) => self.retry_at = None,
+            Err(e) => {
+                self.retry_at = Some(Instant::now() + RETRY_INTERVAL);
+                if let Ok(mut stats) = self.stats.lock() {
+                    stats.last_error = Some(e.to_string());
                 }
             }
         }
     }
 
     fn write_pending(&mut self) -> Result<(), PersistError> {
-        if self.pending.is_empty() {
+        let tokens: Vec<String> = self.pending.keys().cloned().collect();
+        self.write(tokens)
+    }
+
+    /// Écrit ces joueurs en un lot. Un enregistrement que la base refuse est écarté : il
+    /// empêcherait sinon tous les autres d'être sauvegardés, pour toujours.
+    fn write(&mut self, tokens: Vec<String>) -> Result<(), PersistError> {
+        let mut batch = Vec::with_capacity(tokens.len());
+        for token in tokens {
+            let Some((record, _)) = self.pending.get(&token) else {
+                continue;
+            };
+            match record.validate() {
+                Ok(()) => batch.push(record.clone()),
+                Err(e) => self.reject(&token, &e),
+            }
+        }
+        if batch.is_empty() {
             return Ok(());
         }
-        let batch: Vec<PlayerRecord> = self.pending.values().cloned().collect();
-        let result = self.store.save_batch(&batch);
-        if result.is_ok() {
-            self.pending.clear();
+        let mut result = self.store.save_batch(&batch);
+        self.note_health(&result);
+        if result.is_err() && batch.len() > 1 && self.store.count().is_ok() {
+            // La base répond : un des joueurs du lot pose problème, on les écrit un par un.
+            result = Ok(());
+            let mut written = Vec::with_capacity(batch.len());
+            for record in batch {
+                match self.store.save_batch(std::slice::from_ref(&record)) {
+                    Ok(()) => written.push(record),
+                    Err(e) if self.store.count().is_ok() => self.reject(&record.token, &e),
+                    Err(e) => {
+                        result = Err(e);
+                        break;
+                    }
+                }
+            }
+            batch = written;
+            self.note_health(&result);
+            self.confirm(&batch);
+        } else if result.is_ok() {
+            self.confirm(&batch);
         }
         self.record_result(result.clone(), batch.len());
         result
+    }
+
+    fn reject(&mut self, token: &str, error: &PersistError) {
+        eprintln!("persistance : joueur écarté de la sauvegarde : {error}");
+        self.pending.remove(token);
+        if let Ok(mut stats) = self.stats.lock() {
+            stats.rejected += 1;
+        }
+    }
+
+    /// Ces joueurs sont en base : ils quittent l'attente et le journal.
+    fn confirm(&mut self, written: &[PlayerRecord]) {
+        let mut journal = self.journal.lock().unwrap_or_else(PoisonError::into_inner);
+        for record in written {
+            if let Some((_, seq)) = self.pending.remove(&record.token)
+                && let Some(journal) = journal.as_mut()
+            {
+                journal.confirm(&record.token, seq);
+            }
+        }
+        if let Some(journal) = journal.as_mut()
+            && let Err(e) = journal.tidy()
+        {
+            eprintln!("persistance : {e}");
+        }
+    }
+
+    fn sync_journal(&mut self) {
+        self.synced = Instant::now();
+        let file = self
+            .journal
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_mut()
+            .and_then(Journal::take_sync);
+        if let Some(file) = file
+            && let Err(e) = file.sync_data()
+        {
+            eprintln!("persistance : journal non forcé sur le disque : {e}");
+        }
     }
 
     fn update_pending(&self) {
@@ -415,5 +653,114 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(err, PersistError::Schema("boum".into()));
+    }
+
+    /// Stockage qui refuse un joueur précis, ou tout quand la base est « coupée ».
+    #[derive(Clone)]
+    struct Picky {
+        inner: MemoryStore,
+        down: Arc<Mutex<bool>>,
+    }
+
+    impl Picky {
+        fn new() -> Self {
+            Self {
+                inner: MemoryStore::new(),
+                down: Arc::default(),
+            }
+        }
+
+        fn check(&self) -> Result<(), PersistError> {
+            if *self.down.lock().unwrap() {
+                return Err(PersistError::Query {
+                    query: "test".into(),
+                    reason: "base coupée".into(),
+                });
+            }
+            Ok(())
+        }
+    }
+
+    impl PlayerStore for Picky {
+        fn load(&mut self, token: &str) -> Result<Option<PlayerRecord>, PersistError> {
+            self.check()?;
+            self.inner.load(token)
+        }
+        fn save_batch(&mut self, records: &[PlayerRecord]) -> Result<(), PersistError> {
+            self.check()?;
+            if records.iter().any(|r| r.name == "refusé") {
+                return Err(PersistError::Query {
+                    query: "test".into(),
+                    reason: "valeur refusée".into(),
+                });
+            }
+            self.inner.save_batch(records)
+        }
+        fn count(&mut self) -> Result<u64, PersistError> {
+            self.check()?;
+            self.inner.count()
+        }
+    }
+
+    fn journal_path(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("se-saver-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir.join("players.journal")
+    }
+
+    #[test]
+    fn one_refused_player_does_not_block_the_others() {
+        let store = Picky::new();
+        let saver = BatchSaver::new(store.clone(), Duration::from_secs(3600)).unwrap();
+        saver.queue(PlayerRecord::new("a", "Ana", Vec2::ONE));
+        saver.queue(PlayerRecord::new("b", "refusé", Vec2::ONE));
+        saver.queue(PlayerRecord::new("c", "Cléo", Vec2::new(f32::NAN, 0.0)));
+        saver.queue(PlayerRecord::new("d", "Dan", Vec2::ONE));
+        saver.flush().unwrap();
+        let tokens: Vec<String> = store
+            .inner
+            .snapshot()
+            .into_iter()
+            .map(|r| r.token)
+            .collect();
+        assert_eq!(tokens, ["a", "d"]);
+        let stats = saver.stats();
+        assert_eq!((stats.rejected, stats.pending), (2, 0), "{stats:?}");
+    }
+
+    #[test]
+    fn committed_changes_survive_a_cut_database_and_a_killed_server() {
+        let path = journal_path("killed");
+        let store = Picky::new();
+        let saver = BatchSaver::new(store.clone(), Duration::from_millis(20)).unwrap();
+        assert_eq!(saver.open_journal(&path).unwrap(), 0);
+        *store.down.lock().unwrap() = true;
+        let mut record = PlayerRecord::new("a", "Ana", Vec2::ONE);
+        record.data = serde_json::json!({ "Wallet": { "coins": 12 } });
+        saver.commit(vec![record.clone()]).unwrap();
+        // Une base coupée répond vite, sans inventer un joueur inconnu.
+        let start = Instant::now();
+        while saver.stats().failures == 0 {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(saver.load("inconnu").is_err());
+        assert_eq!(saver.load("a").unwrap().unwrap().data, record.data);
+        assert_eq!(saver.stats().journaled, 1);
+        // Serveur tué pendant la coupure : ce fil n'écrira plus jamais rien en base.
+        // Le système rend ses fichiers et leur verrou.
+        *saver.lock_journal() = None;
+        std::mem::forget(saver);
+
+        let fresh = Picky::new();
+        let saver = BatchSaver::new(fresh.clone(), Duration::from_secs(3600)).unwrap();
+        assert_eq!(saver.open_journal(&path).unwrap(), 1);
+        saver.flush().unwrap();
+        assert_eq!(fresh.inner.snapshot()[0].data, record.data);
+        assert_eq!(saver.stats().journaled, 0);
+        // Relu une seconde fois : plus rien à reprendre.
+        drop(saver);
+        let saver = BatchSaver::new(fresh, Duration::from_secs(3600)).unwrap();
+        assert_eq!(saver.open_journal(&path).unwrap(), 0);
     }
 }

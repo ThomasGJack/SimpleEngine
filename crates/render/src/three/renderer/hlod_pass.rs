@@ -37,9 +37,10 @@ impl Renderer3d {
         let mut info = std::mem::take(&mut self.hlod_scratch);
         par_fill(&mut info, frame.instances.len(), |index| {
             let i = &frame.instances[index];
-            let (transparent, layers_and_style, shader, outline, _) = draw_key(i);
+            let (transparent, layers_and_style, shader, outline, _, lamp) = draw_key(i);
             let model = models.get(i.model.0 as usize)?;
             if transparent
+                || lamp
                 || layers_and_style
                 || shader.is_some()
                 || outline
@@ -126,6 +127,17 @@ impl Renderer3d {
                 (cell, *e)
             })
             .collect();
+        // Phase 113 : l'origine a changé, pas les objets : les fusions restent bonnes.
+        for (key, (signature, ..)) in &seen {
+            let moved = self
+                .hlod
+                .cells
+                .get_mut(key)
+                .is_some_and(|c| std::mem::take(&mut c.moved));
+            if moved {
+                self.hlod.renew(*key, *signature);
+            }
+        }
         // Carrés disparus : leurs modèles fusionnés sont libérés.
         let HlodCache {
             cells,

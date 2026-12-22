@@ -11,6 +11,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::prelude::{Changed, Or, Query, With};
 use bevy_ecs::system::SystemState;
 use bevy_ecs::world::{World, WorldId};
+use glam::DVec3;
 use se_core::{PreviousTransform3d, SceneOrder, interpolated_transform3d};
 use se_ecs::{Animator, EntityId, Material3d, Model3d, Transform3d};
 use se_render::ModelInstance;
@@ -55,6 +56,8 @@ pub(crate) struct ModelCache {
     /// Objets entre deux positions : leur place dépend de l'instant affiché.
     moving: Vec<Entity>,
     hidden: Option<Entity>,
+    /// Point du monde d'où les places sont mesurées (`SceneModels::origin`).
+    origin: DVec3,
     revision: u64,
     /// Places recalculées à la dernière révision ; `None` : toute la liste a changé.
     moved: Option<Vec<u32>>,
@@ -73,6 +76,11 @@ impl ModelCache {
             .flatten()
     }
 
+    /// La liste sera refaite à la prochaine image.
+    pub(crate) fn forget(&mut self) {
+        self.ready = false;
+    }
+
     /// Objets entre deux positions dans la liste prêtée.
     pub(crate) fn moving(&self) -> &[Entity] {
         &self.moving
@@ -83,13 +91,24 @@ impl ModelCache {
         self.len
     }
 
+    /// Place de `entity` dans la liste de l'image en cours.
+    pub(crate) fn place(&mut self, entity: Entity, list: &[Entity]) -> Option<usize> {
+        if self.places.is_empty() {
+            self.places = (0_u32..)
+                .zip(list.iter().take(self.len))
+                .map(|(i, e)| (*e, i))
+                .collect();
+        }
+        self.places.get(&entity).map(|i| *i as usize)
+    }
+
     /// Prête la liste à jour pour l'instant `alpha`, ou `None` s'il faut la refaire
     /// ([`Self::remember`]). À appeler une fois par image.
     pub(crate) fn lend(
         &mut self,
         world: &mut World,
         alpha: f32,
-        hidden: Option<Entity>,
+        (hidden, origin): (Option<Entity>, DVec3),
     ) -> Option<(Vec<ModelInstance>, Vec<Entity>)> {
         let watch = match &mut self.watch {
             Some((id, watch)) if *id == world.id() => watch,
@@ -98,8 +117,9 @@ impl ModelCache {
                 &mut slot.insert((world.id(), SystemState::new(world))).1
             }
         };
-        let usable = std::mem::take(&mut self.ready) && self.hidden == hidden;
-        self.hidden = hidden;
+        let usable =
+            std::mem::take(&mut self.ready) && self.hidden == hidden && self.origin == origin;
+        (self.hidden, self.origin) = (hidden, origin);
         let mut touched = std::mem::take(&mut self.moving);
         let Ok((moved, remade, models, a, b, c, d, e, f)) = watch.get(world) else {
             return self.refuse();
@@ -150,6 +170,7 @@ impl ModelCache {
             }
             slot.transform = interpolated_transform3d(&entity_ref, alpha)
                 .unwrap_or_default()
+                .seen_from(origin)
                 .matrix();
             if is_moving(
                 entity_ref.get::<Transform3d>(),

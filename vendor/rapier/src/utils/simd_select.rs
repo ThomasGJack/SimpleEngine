@@ -2,6 +2,8 @@
 
 use crate::math::SimdReal;
 use crate::math::{Real, Vector};
+#[cfg(all(feature = "dim3", feature = "f64"))]
+use crate::utils::SolverSimd;
 use simba::simd::SimdValue;
 
 /// Trait for conditional selection between two values.
@@ -21,6 +23,15 @@ impl SimdSelect<Real> for Vector {
 impl SimdSelect<SimdReal> for na::Vector3<SimdReal> {
     #[inline]
     fn select(self, condition: <SimdReal as SimdValue>::SimdBool, if_false: Self) -> Self {
+        SimdValue::select(self, condition, if_false)
+    }
+}
+
+// SimpleEngine : voir `utils::solver_simd`.
+#[cfg(all(feature = "dim3", feature = "f64"))]
+impl SimdSelect<SolverSimd> for na::Vector3<SolverSimd> {
+    #[inline]
+    fn select(self, condition: <SolverSimd as SimdValue>::SimdBool, if_false: Self) -> Self {
         SimdValue::select(self, condition, if_false)
     }
 }

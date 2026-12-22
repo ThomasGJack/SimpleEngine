@@ -27,7 +27,10 @@ use crate::controls::{
 };
 use crate::ground::{AtLevel, Ground, water_depth};
 use crate::impact::hit_wall;
-use crate::params::{BoatParams, CarParams, HorseParams, MotoParams, PlaneParams, VehicleParams};
+use crate::machine::Core;
+use crate::params::{
+    BoatParams, CarParams, HorseParams, MotoParams, PlaneParams, VehicleKind, VehicleParams,
+};
 use crate::real::RealCarParams;
 use crate::state::{FLAG_CRASHED, FLAG_EXHAUSTED, FLAG_GROUNDED, FLAG_IN_WATER, VehicleState};
 
@@ -43,6 +46,9 @@ pub fn step(
     ground: &dyn Ground,
     dt: f32,
 ) -> VehicleState {
+    // Phase 113 : le calcul se fait dans le repère du sol, puis revient dans celui du monde.
+    let origin = ground.origin();
+    let state = &state.seen_from(origin);
     let ground: &dyn Ground = &AtLevel {
         ground,
         level: state.position.y,
@@ -54,6 +60,16 @@ pub fn step(
         VehicleParams::Boat(p) => step_boat(p, state, input, ground, dt),
         VehicleParams::Plane(p) => step_plane(p, state, input, ground, dt),
         VehicleParams::Horse(p) => step_horse(p, state, input, ground, dt),
+        VehicleParams::Built(b) => match &b.core {
+            Core::Car(p) => {
+                let worn = b.worn_car(p, &state.machine.health);
+                let mut next = step_real(&worn, state, input, ground, dt);
+                let load = next.car.gas.max(next.car.brake);
+                b.age(&mut next.machine, load, dt);
+                next
+            }
+            Core::Machine(m) => crate::machine::step(b, m, state, input, ground, dt),
+        },
     };
     let driven = input.x != 0 || input.y != 0;
     crate::wind::blow(params, &mut next, driven, ground, dt);
@@ -64,7 +80,7 @@ pub fn step(
         stop_at_walls(params, state, &mut next, ground);
         hit_walls(params, &mut next, ground);
     }
-    next
+    next.placed_from(origin)
 }
 
 /// Voiture réaliste, mêlée au modèle « arcade » selon `RealCarParams::arcade`.
@@ -131,7 +147,7 @@ fn stop_at_walls(
         next.position.x = before.position.x + delta.x * fraction;
         next.position.z = before.position.z + delta.z * fraction;
         let normal = Vec2::new(normal.x, normal.z).normalize_or_zero();
-        if let VehicleParams::RealCar(_) = params {
+        if params.breaks() {
             let nose = next.position + lead;
             let at = Vec2::new(nose.x, nose.z) - normal * (radius * 0.5);
             hit_wall(params, next, at, normal);
@@ -176,7 +192,7 @@ fn hit_walls(params: &VehicleParams, state: &mut VehicleState, ground: &dyn Grou
         state.position.x += push.x;
         state.position.z += push.y;
         let normal = push.normalize_or_zero();
-        if let VehicleParams::RealCar(_) = params {
+        if params.breaks() {
             hit_wall(params, state, at + push - normal * radius, normal);
         } else {
             lose_speed_into(state, normal);
@@ -786,10 +802,17 @@ pub fn resting_height(params: &VehicleParams, ground: &dyn Ground, at: Vec2) -> 
             ground.water_level(at.x, at.y).map_or(h, |w| w.max(h)) + p.gear_height
         }
         VehicleParams::Horse(_) => h,
+        VehicleParams::Built(b) => {
+            let water = ground.water_level(at.x, at.y).filter(|w| *w > h);
+            match (b.afloat(), water) {
+                (Some(above), Some(water)) => (water + above).max(h + b.rest()),
+                _ => water.map_or(h, |w| w.max(h)) + b.rest(),
+            }
+        }
     }
 }
 
-/// État initial posé au sol en (x, z), orienté `yaw`. Un avion placé à plus de 10 m du sol
+/// État initial posé au sol en (x, z), mesurés depuis [`Ground::origin`], orienté `yaw`. Un avion placé à plus de 10 m du sol
 /// (`altitude`) apparaît en vol, gaz à 70 %, à 1,3 × la vitesse de portance.
 #[must_use]
 pub fn initial_state(
@@ -802,7 +825,7 @@ pub fn initial_state(
     let rest = resting_height(params, ground, at);
     let mut state = VehicleState::at(Vec3::new(at.x, rest, at.y), yaw);
     state.flags = FLAG_GROUNDED;
-    if let VehicleParams::RealCar(p) = params {
+    if let Some(p) = params.real_car() {
         // Posée à plat sur une pente, ses suspensions la feraient bondir.
         let on = AtLevel {
             ground,
@@ -819,10 +842,28 @@ pub fn initial_state(
         state.flags = 0;
         state.velocity = plane_forward(yaw, 0.0) * state.speed;
     }
+    if let (Some(b), Some(alt)) = (params.built().filter(|b| b.flies()), altitude)
+        && let Core::Machine(m) = &b.core
+        && alt > rest + 10.0
+    {
+        state.position.y = alt;
+        state.flags = 0;
+        if b.family == VehicleKind::Plane {
+            state.throttle = 0.7;
+            state.machine.gas = 0.7;
+            // Train rentré s'il rentre : il vole déjà.
+            state.machine.flight.gear = 0.0;
+            state.speed = m.stall_speed().unwrap_or(20.0) * 1.5;
+            // Il vole depuis un moment : la masse d'air l'emporte déjà.
+            state.velocity = plane_forward(yaw, 0.0) * state.speed + ground.wind(state.position);
+        } else {
+            state.throttle = (1.0 / (1.0 + m.hover_margin())).clamp(0.0, 1.0);
+        }
+    }
     if water_depth(ground, at.x, at.y) > 0.05 {
         state.flags |= FLAG_IN_WATER;
     }
-    state
+    state.placed_from(ground.origin())
 }
 
 #[cfg(test)]

@@ -1,6 +1,7 @@
 //! Partie GPU de Maille : tampons par modèle, parcours hiérarchique en compute, rastérisation
 //! logicielle des petits triangles, dessin indirect des gros clusters, streaming des niveaux.
 
+use crate::three::renderer::CLOUD_BINDINGS;
 use std::sync::Arc;
 
 use glam::{Mat4, Vec3, Vec4};
@@ -10,7 +11,7 @@ use super::hzb::Hzb;
 use super::proxy::{NearCache, NearGrid, NearInstance};
 use super::{MailleMesh, NEAR_LIMIT};
 use crate::error::format_ids;
-use crate::three::post::{HDR_FORMAT, NORMAL_FORMAT};
+use crate::three::post::{SceneWrite, scene_targets};
 use crate::{Camera3d, DirectionalLight, GpuContext, RenderError};
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -557,8 +558,9 @@ impl MailleRenderer {
             device,
             "se_render.maille_draw",
             &format!(
-                "{}\n{}\n{}\n{}",
+                "{}\n{}\n{}\n{}\n{}",
                 super::super::lueur::pbr_block(),
+                crate::three::clouds::data_source(0, CLOUD_BINDINGS),
                 wind_block(1, 7),
                 include_str!("draw.wgsl"),
                 include_str!("vertex.wgsl")
@@ -637,18 +639,7 @@ impl MailleRenderer {
         if self.draw_pipelines.iter().any(|(n, _)| *n == samples) {
             return;
         }
-        let targets = [
-            Some(wgpu::ColorTargetState {
-                format: HDR_FORMAT,
-                blend: None,
-                write_mask: wgpu::ColorWrites::ALL,
-            }),
-            Some(wgpu::ColorTargetState {
-                format: NORMAL_FORMAT,
-                blend: None,
-                write_mask: wgpu::ColorWrites::empty(),
-            }),
-        ];
+        let targets = scene_targets(None, SceneWrite::Surface);
         let depth = wgpu::DepthStencilState {
             format: DEPTH_FORMAT,
             depth_write_enabled: Some(true),
@@ -1170,6 +1161,17 @@ impl MailleRenderer {
         }
         drop(pass);
         self.active = true;
+    }
+
+    /// Phase 113 : l'origine de l'image s'est déplacée de `delta`.
+    pub(crate) fn move_origin(&mut self, delta: glam::DVec3) {
+        let moved = glam::DMat4::from_translation(delta);
+        self.frame_view_proj = (self.frame_view_proj.as_dmat4() * moved).as_mat4();
+        for model in self.models.iter_mut().map(|(_, m)| m) {
+            if let Some((from, _)) = model.streamed_from.as_mut() {
+                *from -= delta.as_vec3();
+            }
+        }
     }
 
     /// La pyramide ne sert plus : modèles changés, ou image suivante vue d'ailleurs (VR, écran partagé).

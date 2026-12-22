@@ -40,7 +40,8 @@ En ligne de commande : `sebuild mon_jeu.seproj --platform android`.
 - **Garde une copie de ta clé de signature.** Elle est créée au premier build, et le bilan du build indique son dossier. Sans elle, tes joueurs ne pourront plus mettre ton jeu à jour. Ne la mets pas dans ton projet.
 - Choisis l'identifiant de l'application avant de publier : voir [Projet sur téléphone](Formats-de-fichiers#projet-sur-téléphone).
 - Il faut Android 9 ou plus récent.
-- Un jeu qui se joue seulement en ligne n'est pas encore accepté. Google Play demande un autre format (`.aab`), pas encore produit.
+- Un jeu en ligne rejoint le serveur de son `[multiplayer]` : `address` doit être l'adresse de ce serveur, pas `127.0.0.1`, qui désigne le téléphone lui-même.
+- Google Play demande un autre format (`.aab`), pas encore produit.
 
 ## Steam
 

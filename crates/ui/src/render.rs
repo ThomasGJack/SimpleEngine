@@ -7,7 +7,11 @@ use se_render::{
     WindowRenderer,
 };
 
-use crate::{DrawCmd, Rect, Ui, UiError};
+use crate::draw::Color;
+use crate::font::Ink;
+use crate::shape::TextRequest;
+use crate::transition::Effect;
+use crate::{DrawCmd, Picture, Rect, RichText, Ui, UiError};
 
 /// Ce qui sait envoyer une image au GPU (fenêtre ou rendu hors écran).
 pub trait TextureLoader {
@@ -16,11 +20,22 @@ pub trait TextureLoader {
     /// # Errors
     /// [`RenderError`] si l'envoi au GPU échoue.
     fn load_texture(&mut self, image: &ImageData) -> Result<TextureId, RenderError>;
+
+    /// Remplace l'image d'une texture déjà chargée (textes et cartes qui changent : la mémoire
+    /// vidéo ne grossit pas).
+    ///
+    /// # Errors
+    /// [`RenderError`] si l'envoi au GPU échoue.
+    fn replace_texture(&mut self, id: TextureId, image: &ImageData) -> Result<(), RenderError>;
 }
 
 impl TextureLoader for WindowRenderer {
     fn load_texture(&mut self, image: &ImageData) -> Result<TextureId, RenderError> {
         WindowRenderer::load_texture(self, image)
+    }
+
+    fn replace_texture(&mut self, id: TextureId, image: &ImageData) -> Result<(), RenderError> {
+        WindowRenderer::replace_texture(self, id, image)
     }
 }
 
@@ -28,24 +43,82 @@ impl TextureLoader for OffscreenRenderer {
     fn load_texture(&mut self, image: &ImageData) -> Result<TextureId, RenderError> {
         OffscreenRenderer::load_texture(self, image)
     }
+
+    fn replace_texture(&mut self, id: TextureId, image: &ImageData) -> Result<(), RenderError> {
+        OffscreenRenderer::replace_texture(self, id, image)
+    }
 }
+
+/// Texte, pixels par unité (bits) et couleur de base.
+type TextKey = (TextRequest, u32, Ink);
 
 #[derive(Clone, Copy)]
 struct CachedText {
     texture: TextureId,
+    /// Coin de l'image par rapport au coin du texte (pixels).
+    origin: Vec2,
     size_px: Vec2,
     used: bool,
+}
+
+impl CachedText {
+    /// Sprite de ce texte, dont le coin haut gauche est celui de `rect`.
+    fn sprite(
+        &self,
+        rect: &Rect,
+        px_per_unit: f32,
+        color: Color,
+        world_center: &dyn Fn(&Rect) -> Vec2,
+        to_world: Vec2,
+    ) -> Sprite {
+        let (origin, size) = (self.origin / px_per_unit, self.size_px / px_per_unit);
+        let zone = Rect {
+            x: rect.x + origin.x,
+            y: rect.y + origin.y,
+            w: size.x,
+            h: size.y,
+        };
+        let mut s = Sprite::new(self.texture, world_center(&zone), size * to_world);
+        s.color = color;
+        s.filter = Some(TextureFilter::Linear);
+        s
+    }
+}
+
+/// Couleur linéaire → sRGB sur 8 bits (pixels d'une image).
+/// Image blanche, teintée de `color` au dessin.
+fn tinted(color: Color) -> Ink {
+    Ink {
+        dark: Ink::is_dark(to_srgb8(color)),
+        ..Ink::WHITE
+    }
+}
+
+fn to_srgb8([r, g, b, _]: Color) -> [u8; 3] {
+    [r, g, b].map(|c| {
+        let c = c.clamp(0.0, 1.0);
+        let s = if c <= 0.003_130_8 {
+            c * 12.92
+        } else {
+            1.055 * c.powf(1.0 / 2.4) - 0.055
+        };
+        (s * 255.0).round() as u8
+    })
 }
 
 /// Transforme la liste de dessin d'un [`Ui`] en sprites, par-dessus la scène.
 ///
 /// Le texte est rastérisé à la taille réelle en pixels (net à toute résolution) et mis en cache ;
-/// les textes non affichés pendant une image sont oubliés du cache (leurs textures restent sur le GPU
-/// jusqu'à la fermeture : acceptable pour des menus, à revoir avec un atlas plus tard).
+/// la texture d'un texte qui n'est plus affiché sert au texte suivant. Appeler
+/// [`UiRenderer::sprites_layers`] une fois par image dessinée, et prendre un `UiRenderer` par
+/// cible (écran, panneau dans la 3D).
 pub struct UiRenderer {
     white: Option<TextureId>,
-    disc: Option<TextureId>,
-    texts: HashMap<(String, u32), CachedText>,
+    /// Textures de textes disparus, à réutiliser.
+    free: Vec<TextureId>,
+    /// Cartes : numéro de la carte → (texture, révision affichée).
+    pictures: HashMap<u64, (TextureId, u64)>,
+    texts: HashMap<TextKey, CachedText>,
     images: HashMap<String, (TextureId, Vec2)>,
     asset_root: PathBuf,
 }
@@ -56,7 +129,8 @@ impl UiRenderer {
     pub fn new(asset_root: impl Into<PathBuf>) -> Self {
         Self {
             white: None,
-            disc: None,
+            free: Vec::new(),
+            pictures: HashMap::new(),
             texts: HashMap::new(),
             images: HashMap::new(),
             asset_root: asset_root.into(),
@@ -67,7 +141,8 @@ impl UiRenderer {
     /// perdu, phase 120). Elles sont recréées au prochain dessin.
     pub fn forget_textures(&mut self) {
         self.white = None;
-        self.disc = None;
+        self.free.clear();
+        self.pictures.clear();
         self.texts.clear();
         self.images.clear();
     }
@@ -109,9 +184,20 @@ impl UiRenderer {
         }
         let mut sprites = Vec::new();
         for ui in layers {
+            let start = sprites.len();
             self.layer_sprites(loader, ui, camera, screen_size, &mut sprites)?;
+            let effect = ui.effect();
+            if effect != Effect::NONE {
+                apply_effect(&mut sprites[start..], effect, ui, camera, screen_size);
+            }
         }
-        self.texts.retain(|_, c| c.used);
+        let free = &mut self.free;
+        self.texts.retain(|_, c| {
+            if !c.used {
+                free.push(c.texture);
+            }
+            c.used
+        });
         Ok(sprites)
     }
 
@@ -157,22 +243,15 @@ impl UiRenderer {
                     radius,
                 } => {
                     let white = self.white(loader)?;
-                    let disc = self.disc(loader)?;
-                    for (r, uv, round) in round_rect_parts(&rect, radius) {
-                        let mut s = Sprite::new(
-                            if round { disc } else { white },
-                            world_center(&r),
-                            Vec2::new(r.w, r.h) * to_world,
-                        );
-                        s.color = color;
-                        s.uv = uv;
-                        s.filter = Some(if round {
-                            TextureFilter::Linear
-                        } else {
-                            TextureFilter::Nearest
-                        });
-                        sprites.push(s);
-                    }
+                    let mut s = Sprite::new(
+                        white,
+                        world_center(&rect),
+                        Vec2::new(rect.w, rect.h) * to_world,
+                    );
+                    s.color = color;
+                    s.radius = radius.max(0.0) * to_world.y;
+                    s.filter = Some(TextureFilter::Nearest);
+                    sprites.push(s);
                 }
                 DrawCmd::Text {
                     rect,
@@ -183,13 +262,96 @@ impl UiRenderer {
                     if text.is_empty() {
                         continue;
                     }
-                    let size_px = (size * px_per_unit).round().max(1.0) as u32;
-                    let cached = self.text(loader, ui, &text, size_px)?;
-                    // La texture a 1 pixel de marge : on la centre sur la zone du texte.
-                    let size_world = cached.size_px / px_per_unit * to_world;
-                    let mut s = Sprite::new(cached.texture, world_center(&rect), size_world);
-                    s.color = color;
+                    let request = TextRequest::line(RichText::plain(text), size);
+                    let cached = self.text(loader, ui, request, px_per_unit, tinted(color))?;
+                    sprites.push(cached.sprite(&rect, px_per_unit, color, &world_center, to_world));
+                }
+                DrawCmd::Paragraph {
+                    rect,
+                    text,
+                    size,
+                    color,
+                    wrap,
+                    right,
+                } => {
+                    let colored = text.spans.iter().any(|s| s.color.is_some());
+                    let request = TextRequest::paragraph(text, size, wrap.then_some(rect.w + 0.5))
+                        .right(right && wrap);
+                    // Une seule couleur : l'image est blanche et teintée, comme un texte simple.
+                    let (base, tint) = if colored {
+                        (
+                            Ink {
+                                base: to_srgb8(color),
+                                dark: false,
+                            },
+                            [1.0, 1.0, 1.0, color[3]],
+                        )
+                    } else {
+                        (tinted(color), color)
+                    };
+                    let layout = ui.font().layout(&request);
+                    if !layout.glyphs.is_empty() {
+                        let cached = self.text(loader, ui, request, px_per_unit, base)?;
+                        sprites.push(cached.sprite(
+                            &rect,
+                            px_per_unit,
+                            tint,
+                            &world_center,
+                            to_world,
+                        ));
+                    }
+                    for (path, x, y, side) in &layout.icons {
+                        let (texture, px) = self.image(loader, path)?;
+                        // L'icône garde ses proportions dans son carré.
+                        let fit = px / px.max_element().max(1.0) * *side;
+                        let zone = Rect {
+                            x: rect.x + x + (side - fit.x) * 0.5,
+                            y: rect.y + y + (side - fit.y) * 0.5,
+                            w: fit.x,
+                            h: fit.y,
+                        };
+                        let mut s = Sprite::new(texture, world_center(&zone), fit * to_world);
+                        s.color = [1.0, 1.0, 1.0, color[3]];
+                        sprites.push(s);
+                    }
+                }
+                DrawCmd::Picture {
+                    rect,
+                    picture,
+                    uv,
+                    rotation,
+                    radius,
+                } => {
+                    let texture = self.picture(loader, &picture)?;
+                    let mut s = Sprite::new(
+                        texture,
+                        world_center(&rect),
+                        Vec2::new(rect.w, rect.h) * to_world,
+                    );
+                    s.uv = uv;
+                    s.uv_rotation = rotation;
+                    s.radius = radius.max(0.0) * to_world.y;
                     s.filter = Some(TextureFilter::Linear);
+                    sprites.push(s);
+                }
+                DrawCmd::Shape {
+                    center,
+                    size,
+                    rotation,
+                    color,
+                } => {
+                    let white = self.white(loader)?;
+                    let zone = Rect {
+                        x: center.x - size.x * 0.5,
+                        y: center.y - size.y * 0.5,
+                        w: size.x,
+                        h: size.y,
+                    };
+                    let mut s = Sprite::new(white, world_center(&zone), size * to_world);
+                    s.color = color;
+                    // Écran : sens horaire (Y vers le bas) ; monde : sens anti-horaire.
+                    s.rotation = -rotation;
+                    s.filter = Some(TextureFilter::Nearest);
                     sprites.push(s);
                 }
                 DrawCmd::Image { rect, path, tint } => {
@@ -216,31 +378,57 @@ impl UiRenderer {
         Ok(id)
     }
 
-    fn disc(&mut self, loader: &mut dyn TextureLoader) -> Result<TextureId, UiError> {
-        if let Some(id) = self.disc {
-            return Ok(id);
+    /// Texture d'une carte ; renvoyée au GPU seulement si son contenu a changé.
+    fn picture(
+        &mut self,
+        loader: &mut dyn TextureLoader,
+        picture: &Picture,
+    ) -> Result<TextureId, UiError> {
+        let known = self.pictures.get(&picture.id()).copied();
+        if let Some((texture, revision)) = known
+            && revision == picture.revision()
+        {
+            return Ok(texture);
         }
-        let id = loader.load_texture(&disc_image()?)?;
-        self.disc = Some(id);
-        Ok(id)
+        let (w, h) = picture.size();
+        let image = ImageData::from_rgba(w, h, picture.rgba().to_vec())?;
+        let texture = match known {
+            Some((texture, _)) => {
+                loader.replace_texture(texture, &image)?;
+                texture
+            }
+            None => loader.load_texture(&image)?,
+        };
+        self.pictures
+            .insert(picture.id(), (texture, picture.revision()));
+        Ok(texture)
     }
 
     fn text(
         &mut self,
         loader: &mut dyn TextureLoader,
         ui: &Ui,
-        text: &str,
-        size_px: u32,
+        request: TextRequest,
+        px_per_unit: f32,
+        ink: Ink,
     ) -> Result<CachedText, UiError> {
-        let key = (text.to_owned(), size_px);
+        let key = (request, px_per_unit.to_bits(), ink);
         if let Some(cached) = self.texts.get_mut(&key) {
             cached.used = true;
             return Ok(*cached);
         }
-        let image = ui.font().rasterize(text, size_px as f32)?;
+        let drawn = ui.font().draw(&key.0, ink, px_per_unit)?;
+        let texture = match self.free.pop() {
+            Some(id) => {
+                loader.replace_texture(id, &drawn.image)?;
+                id
+            }
+            None => loader.load_texture(&drawn.image)?,
+        };
         let cached = CachedText {
-            texture: loader.load_texture(&image)?,
-            size_px: Vec2::new(image.width() as f32, image.height() as f32),
+            texture,
+            origin: drawn.origin.into(),
+            size_px: Vec2::new(drawn.image.width() as f32, drawn.image.height() as f32),
             used: true,
         };
         self.texts.insert(key, cached);
@@ -265,126 +453,21 @@ impl UiRenderer {
     }
 }
 
-/// Taille (pixels) de la texture de disque utilisée pour les coins arrondis.
-const DISC_SIZE: u32 = 128;
-
-/// Disque blanc anticrénelé (l'alpha porte la couverture), dont on découpe les quarts.
-fn disc_image() -> Result<ImageData, UiError> {
-    let n = DISC_SIZE;
-    let c = n as f32 * 0.5;
-    let mut rgba = Vec::with_capacity((n * n * 4) as usize);
-    for y in 0..n {
-        for x in 0..n {
-            let dx = x as f32 + 0.5 - c;
-            let dy = y as f32 + 0.5 - c;
-            let d = (dx * dx + dy * dy).sqrt();
-            let a = (c - d + 0.5).clamp(0.0, 1.0);
-            rgba.extend_from_slice(&[255, 255, 255, (a * 255.0).round() as u8]);
-        }
-    }
-    Ok(ImageData::from_rgba(n, n, rgba)?)
-}
-
-/// Découpe un rectangle arrondi en morceaux : (zone, uv, coin arrondi ?).
-/// Les coins utilisent un quart du disque ; le reste, des rectangles pleins sans chevauchement.
-pub(crate) fn round_rect_parts(rect: &Rect, radius: f32) -> Vec<(Rect, [f32; 4], bool)> {
-    let r = radius.min(rect.w * 0.5).min(rect.h * 0.5).max(0.0);
-    if r < 0.5 {
-        return vec![(*rect, se_render::Sprite::FULL_UV, false)];
-    }
-    let full = se_render::Sprite::FULL_UV;
-    let mut parts = Vec::with_capacity(7);
-    let (x, y, w, h) = (rect.x, rect.y, rect.w, rect.h);
-    // Colonne centrale (pleine hauteur).
-    if w - 2.0 * r > 0.01 {
-        parts.push((
-            Rect {
-                x: x + r,
-                y,
-                w: w - 2.0 * r,
-                h,
-            },
-            full,
-            false,
-        ));
-    }
-    // Bandes gauche et droite entre les coins.
-    if h - 2.0 * r > 0.01 {
-        parts.push((
-            Rect {
-                x,
-                y: y + r,
-                w: r,
-                h: h - 2.0 * r,
-            },
-            full,
-            false,
-        ));
-        parts.push((
-            Rect {
-                x: x + w - r,
-                y: y + r,
-                w: r,
-                h: h - 2.0 * r,
-            },
-            full,
-            false,
-        ));
-    }
-    // Quatre coins.
-    parts.push((Rect { x, y, w: r, h: r }, [0.0, 0.0, 0.5, 0.5], true));
-    parts.push((
-        Rect {
-            x: x + w - r,
-            y,
-            w: r,
-            h: r,
-        },
-        [0.5, 0.0, 1.0, 0.5],
-        true,
-    ));
-    parts.push((
-        Rect {
-            x,
-            y: y + h - r,
-            w: r,
-            h: r,
-        },
-        [0.0, 0.5, 0.5, 1.0],
-        true,
-    ));
-    parts.push((
-        Rect {
-            x: x + w - r,
-            y: y + h - r,
-            w: r,
-            h: r,
-        },
-        [0.5, 0.5, 1.0, 1.0],
-        true,
-    ));
-    parts
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn round_rect_parts_cover_area_once() {
-        let rect = Rect {
-            x: 10.0,
-            y: 20.0,
-            w: 100.0,
-            h: 40.0,
-        };
-        let parts = round_rect_parts(&rect, 8.0);
-        let area: f32 = parts.iter().map(|(r, _, _)| r.w * r.h).sum();
-        assert!((area - 4000.0).abs() < 0.01, "{area}");
-        assert_eq!(parts.iter().filter(|p| p.2).count(), 4);
-        // Rayon plus grand que la moitié de la hauteur : pastille.
-        let pill = round_rect_parts(&rect, 99.0);
-        assert!(pill.iter().all(|(r, _, _)| r.h <= 40.0));
-        assert_eq!(round_rect_parts(&rect, 0.0).len(), 1);
+/// Applique l'effet d'une transition (opacité, décalage, taille) aux sprites d'un écran.
+fn apply_effect(
+    sprites: &mut [Sprite],
+    effect: Effect,
+    ui: &Ui,
+    camera: &Camera2d,
+    screen_size: (u32, u32),
+) {
+    let aspect = screen_size.0.max(1) as f32 / screen_size.1.max(1) as f32;
+    let to_world = camera.visible_size(aspect) / ui.size();
+    let shift = Vec2::new(effect.offset.x, -effect.offset.y) * to_world;
+    for s in sprites {
+        s.position = camera.position + (s.position - camera.position) * effect.scale + shift;
+        s.size *= effect.scale;
+        s.radius *= effect.scale;
+        s.color[3] *= effect.alpha;
     }
 }

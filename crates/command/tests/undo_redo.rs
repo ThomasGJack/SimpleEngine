@@ -260,3 +260,63 @@ fn revision_counts_only_successful_changes() {
     history.clear();
     assert_eq!(history.revision(), 3);
 }
+
+/// Un sprite est un lot de fichiers : sa retouche ne rend pas la scène « non enregistrée » et
+/// survit à la fin de la simulation. Si un fichier est bloqué, l'annulation peut être refaite.
+#[test]
+fn a_file_batch_can_be_undone_again_after_a_disk_error() {
+    let dir = std::env::temp_dir().join(format!("se_cmd_bloque_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (a, b) = (dir.join("a.png"), dir.join("b.png"));
+    let registry = ComponentRegistry::with_base_components();
+    let mut world = World::new();
+    let mut history = CommandHistory::default();
+    let write = |text: &str| Command::Batch {
+        label: "sprite".into(),
+        commands: [&a, &b]
+            .map(|p| Command::WriteFile {
+                path: p.to_string_lossy().into_owned(),
+                contents: Some(text.into()),
+            })
+            .into(),
+    };
+    let mut run = |history: &mut CommandHistory, text| {
+        let command = write(text);
+        history
+            .execute(&mut world, &registry, CommandSource::Editor, command)
+            .unwrap();
+    };
+    run(&mut history, "un");
+    let (state, stacks) = (history.state(), history.stacks());
+    run(&mut history, "deux");
+    assert_eq!(history.state(), state, "la scène n'a pas changé");
+    history.restore_stacks(stacks);
+    assert_eq!(history.undo_len(), 2, "le sprite retouché reste annulable");
+
+    // Un dossier à la place du fichier : l'écriture échoue, tout reste comme avant.
+    let undo = |history: &mut CommandHistory| {
+        history.undo(&mut World::new(), &registry, CommandSource::Editor)
+    };
+    let block = |file: &std::path::Path| {
+        std::fs::remove_file(file).unwrap();
+        std::fs::create_dir(file).unwrap();
+    };
+    block(&a);
+    let e = undo(&mut history).unwrap_err().to_string();
+    assert!(e.contains("réessayer"), "{e}");
+    assert_eq!(std::fs::read_to_string(&b).unwrap(), "deux");
+    std::fs::remove_dir(&a).unwrap();
+    std::fs::write(&a, "deux").unwrap();
+    undo(&mut history).unwrap();
+    assert_eq!(std::fs::read_to_string(&a).unwrap(), "un");
+    assert_eq!(std::fs::read_to_string(&b).unwrap(), "un");
+
+    // Bloqué pour de bon : au second échec, les commandes d'avant redeviennent accessibles.
+    block(&a);
+    assert!(undo(&mut history).is_err());
+    assert_eq!(history.undo_len(), 1);
+    assert!(undo(&mut history).is_err());
+    assert_eq!(history.undo_len(), 0);
+    let _ = std::fs::remove_dir_all(&dir);
+}

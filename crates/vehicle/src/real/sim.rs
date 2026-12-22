@@ -11,7 +11,9 @@ use se_net::MoveInput;
 use super::engine::{FUEL_DENSITY, RPM, full_torque, shift, total_ratio};
 use super::params::{AIR_DENSITY, RealCarParams};
 use super::state::{AIR_TEMPERATURE, CarState, WHEELS};
-use super::tyre::{BURST_TEMPERATURE, Tyre, heat_and_wear};
+use super::tyre::{
+    BURST_TEMPERATURE, FLAT_DROP, Tyre, flatness, heat_and_wear, leak, over_inflated,
+};
 use crate::controls::BUTTON_HANDBRAKE;
 use crate::ground::{Ground, water_depth};
 use crate::physics::{GRAVITY, wrap_angle};
@@ -177,6 +179,7 @@ pub fn step(
     let mut climb = [0.0f32; WHEELS];
     let mut at = [Vec3::ZERO; WHEELS];
     let mut tyres = [None; WHEELS];
+    let mut flat = [0.0f32; WHEELS];
     let speed = s.ground_speed();
     let axle_load = |i: usize, m: f32| {
         let share = if i < 2 {
@@ -194,6 +197,14 @@ pub fn step(
         climb[i] = (ground.height(b.x, b.z) - before[i]) / dt;
         at[i] = a;
         let surface = ground.surface(a.x, a.z);
+        let (air, load) = (s.car.tyre_air[i], axle_load(i, p.mass));
+        flat[i] = if s.car.is_burst(i) {
+            1.0
+        } else {
+            flatness(p, air, s.car.tyre_temp[i], load)
+        };
+        // Un pneu éclaté garde les réglages d'un pneu plein : `flat` dit déjà tout.
+        let air = if s.car.is_burst(i) { 1.0 } else { air };
         tyres[i] = Some(Tyre::new(
             p,
             surface.grip(s.car.wet, s.car.snow, p.tyre_winter),
@@ -201,8 +212,8 @@ pub fn step(
             speed,
             s.car.tyre_temp[i],
             s.car.tyre_wear[i],
-            s.car.is_burst(i),
-            axle_load(i, p.mass),
+            (air, flat[i]),
+            load,
         ));
     }
     let normal = if (q * Vec3::Y).y < 0.5 {
@@ -230,11 +241,7 @@ pub fn step(
     let demand = driver(p, &mut n, input, local, grip, peak, dt);
     let car = &mut n.car;
 
-    let inertia = Vec3::new(
-        p.length * p.length + p.height * p.height,
-        p.length * p.length + p.width * p.width,
-        p.width * p.width + p.height * p.height,
-    ) * (mass / 12.0);
+    let inertia = inertia(p, mass);
     let spring = |i: usize| {
         let f = if i < 2 { p.spring_front } else { p.spring_rear };
         let w = std::f32::consts::TAU * f;
@@ -279,12 +286,8 @@ pub fn step(
         let mut arm = [Vec3::ZERO; WHEELS];
         for i in 0..WHEELS {
             let rest = origin + q * wheel_at(p, i);
-            let flat = if car.is_burst(i) {
-                0.25 * p.wheel_radius
-            } else {
-                0.0
-            };
-            squash[i] = (before[i] + climb[i] * time - rest.y) * up.y.max(0.0) - flat;
+            let drop = FLAT_DROP * p.wheel_radius * flat[i];
+            squash[i] = (before[i] + climb[i] * time - rest.y) * up.y.max(0.0) - drop;
             arm[i] = rest - com;
             rate[i] = climb[i] - (velocity + omega.cross(arm[i])).y;
         }
@@ -485,7 +488,14 @@ pub fn step(
         );
         car.tyre_temp[i] = temp;
         car.tyre_wear[i] = wear;
-        if temp > BURST_TEMPERATURE || wear >= 1.0 {
+        car.tyre_air[i] = leak(
+            p,
+            car.tyre_air[i],
+            f32::from(car.tyre_hole[i]) * 0.1,
+            temp,
+            dt,
+        );
+        if temp > BURST_TEMPERATURE || wear >= 1.0 || over_inflated(p, car.tyre_air[i], temp) {
             car.burst |= 1 << i;
         }
         let drum = i >= 2 && p.drum_rear > 0.5;
@@ -600,10 +610,21 @@ fn hull(
     }
 }
 
+/// Inertie autour de X, Y et Z (kg·m²) : donnée, sinon celle d'une boîte.
+fn inertia(p: &RealCarParams, mass: f32) -> Vec3 {
+    let of_box = Vec3::new(
+        p.length * p.length + p.height * p.height,
+        p.length * p.length + p.width * p.width,
+        p.width * p.width + p.height * p.height,
+    ) * (mass / 12.0);
+    let given = Vec3::new(p.inertia_pitch, p.inertia_yaw, p.inertia_roll);
+    Vec3::select(given.cmpgt(Vec3::ZERO), given, of_box)
+}
+
 /// Inertie autour de la verticale (kg·m²).
 #[must_use]
 pub fn yaw_inertia(p: &RealCarParams, mass: f32) -> f32 {
-    mass / 12.0 * (p.length * p.length + p.width * p.width)
+    inertia(p, mass).y
 }
 
 /// Dégâts d'un choc : `change` est le changement de vitesse subi (m/s, à plat, dans le

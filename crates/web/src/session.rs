@@ -21,16 +21,15 @@ use se_net::protocol::{
 };
 use se_net::{
     ClientMessage, FLAG_AVATAR, FLAG_MOVING, InputFrame, InterpolationBuffer, MoveInput, NetPose,
-    PROTOCOL_VERSION, PacketCodec, Ride, RideView, ServerClock, ServerMessage, Snapshot,
-    SnapshotEntity, WalkState, connection_config, from_plane, plane_of,
+    PROTOCOL_VERSION, PacketCodec, Ride, RideView, ServerClock, ServerMessage, SmoothingSettings,
+    Snapshot, SnapshotEntity, WalkState, connection_config,
 };
+use se_terrain::{TerrainComponent, TerrainSolids, terrain_solids_system};
 use se_walk::Colliders;
 use serde::Serialize;
 
 /// Entrées non confirmées gardées pour la prédiction.
 const MAX_PENDING: usize = 64;
-/// Retard d'affichage des autres entités (ticks) : de quoi interpoler entre deux instantanés.
-const INTERPOLATION_TICKS: f64 = 2.0;
 /// Écart (m) au-delà duquel l'affichage est recalé d'un coup sur le serveur.
 const SNAP_DISTANCE: f32 = 3.0;
 /// Temps (s) au bout duquel il ne reste que 37 % d'un écart de prédiction à l'écran.
@@ -176,6 +175,8 @@ struct Welcome {
     /// Avatars 3D : clips de marche et de repos.
     walk_clip: Option<String>,
     idle_clip: Option<String>,
+    /// Fluidité demandée par le serveur (phase 140).
+    smoothing: SmoothingSettings,
 }
 
 /// Partie en cours côté navigateur.
@@ -211,6 +212,8 @@ pub struct WebSession {
     city: Option<Entity>,
     /// Réglages de ville reçus, bâtie à l'image suivante.
     new_city: Option<serde_json::Value>,
+    /// Terrains de la carte, dans le monde des obstacles.
+    terrains: BTreeMap<u32, Entity>,
 }
 
 impl WebSession {
@@ -218,8 +221,12 @@ impl WebSession {
     /// déjà l'ordre et la livraison (WebSocket) ; `false` pour UDP et WebTransport.
     #[must_use]
     pub fn new(name: impl Into<String>, reliable_transport: bool) -> Self {
-        let colliders = Colliders::new();
+        let mut colliders = Colliders::new();
+        colliders
+            .world_mut()
+            .insert_resource(TerrainSolids::delivered());
         Self {
+            terrains: BTreeMap::new(),
             previous: None,
             correction: Vec3::ZERO,
             max_correction: 0.0,
@@ -260,6 +267,19 @@ impl WebSession {
         self.welcome.as_ref().map(|w| w.player)
     }
 
+    /// `true` quand la carte est prête : joueur accueilli, murs en place, vent calculé autour.
+    #[must_use]
+    pub fn is_ready(&self) -> bool {
+        self.has_walls() && !self.colliders.is_settling()
+    }
+
+    /// `true` quand le joueur est là et que les murs de la ville sont bâtis. Le plan de la ville
+    /// part juste après l'accueil, avant l'apparition du joueur : l'avatar reçu, le plan l'est
+    /// aussi.
+    fn has_walls(&self) -> bool {
+        self.state == SessionState::Connected && self.predicted.is_some() && self.new_city.is_none()
+    }
+
     /// La connexion est perdue (à appeler quand le transport tombe).
     pub fn lost(&mut self, reason: impl Into<String>) {
         if !matches!(self.state, SessionState::Rejected(_)) {
@@ -269,7 +289,7 @@ impl WebSession {
 
     /// Une image : messages reçus, puis entrées à envoyer. À appeler après la mise à jour
     /// du transport et avant l'envoi de ses paquets.
-    pub fn update(&mut self, dt: Duration, input: MoveInput) {
+    pub fn update(&mut self, dt: Duration, mut input: MoveInput) {
         self.client.update(dt);
         if self.client.is_connected() && !self.hello_sent {
             let hello = ClientMessage::Hello {
@@ -291,6 +311,11 @@ impl WebSession {
             eprintln!("ville : {e}");
         }
         self.place_obstacles();
+        self.place_terrains();
+        // Un pas fait avant que les murs existent ici les traverserait, puis serait corrigé.
+        if !self.has_walls() {
+            input = MoveInput::default();
+        }
         self.colliders.lend();
         self.receive(dt, input);
         self.colliders.take_back();
@@ -321,8 +346,8 @@ impl WebSession {
     /// Pose d'une autre entité à l'écran, avec le retard d'interpolation.
     fn late_pose(&self, entity: &WebEntity) -> Option<NetPose> {
         self.clock
-            .now()
-            .and_then(|now| entity.buffer.sample_pose(now - INTERPOLATION_TICKS))
+            .render()
+            .and_then(|tick| entity.buffer.sample_pose(tick))
     }
 
     /// Pose affichée du joueur local.
@@ -348,6 +373,68 @@ impl WebSession {
                 self.colliders.set_pose(id, &pose, &entity.components);
             }
         }
+    }
+
+    /// Sol des terrains de la carte, dès que leurs fichiers sont là.
+    fn place_terrains(&mut self) {
+        // Un grand relief n'est solide qu'autour de ce qui bouge : ici, le joueur.
+        let player = self.predicted.map(|pose| pose.feet().as_vec3());
+        let world = self.colliders.world_mut();
+        if let Some(mut terrains) = world.get_resource_mut::<TerrainSolids>() {
+            terrains.set_focus(player);
+        }
+        terrain_solids_system(world);
+    }
+
+    /// Terrain apparu, changé ou retiré (`null`).
+    fn on_terrain(&mut self, net_id: u32, components: &SerializedComponents) {
+        let Some(value) = components.get(se_terrain::TERRAIN_COMPONENT) else {
+            return;
+        };
+        self.remove_terrain(net_id);
+        if value.is_null() {
+            return;
+        }
+        match serde_json::from_value::<TerrainComponent>(value.clone()) {
+            Ok(terrain) => {
+                let entity = self.colliders.world_mut().spawn(terrain).id();
+                self.terrains.insert(net_id, entity);
+            }
+            Err(e) => eprintln!("terrain : {e}"),
+        }
+    }
+
+    fn remove_terrain(&mut self, net_id: u32) {
+        if let Some(entity) = self.terrains.remove(&net_id) {
+            self.colliders.world_mut().despawn(entity);
+        }
+    }
+
+    /// Fichiers de terrain à télécharger (relatifs au dossier d'assets) ; répondre par
+    /// [`Self::give_file`].
+    pub fn wanted_files(&mut self) -> Vec<String> {
+        self.colliders
+            .world_mut()
+            .get_resource_mut::<TerrainSolids>()
+            .map(|mut t| t.wanted())
+            .unwrap_or_default()
+    }
+
+    /// Donne un fichier de [`Self::wanted_files`], ou la raison de son absence.
+    pub fn give_file(&mut self, path: &str, content: Result<Vec<u8>, String>) {
+        if let Some(mut t) = self
+            .colliders
+            .world_mut()
+            .get_resource_mut::<TerrainSolids>()
+        {
+            t.give(path, content);
+        }
+    }
+
+    /// Hauteur du sol sous `at` dans le monde des obstacles (outils, tests).
+    #[must_use]
+    pub fn ground(&self, at: Vec3) -> Option<f32> {
+        self.colliders.ground(at)
     }
 
     /// Murs, trottoirs et poteaux de la ville vivante : même plan que le serveur.
@@ -464,6 +551,25 @@ impl WebSession {
         pose
     }
 
+    /// Durée (ticks) pendant laquelle un mouvement est prolongé faute de nouvelles.
+    fn reach_ticks(&self) -> f64 {
+        self.welcome
+            .as_ref()
+            .map_or(0.0, |w| w.smoothing.reach_ticks(w.tick_rate))
+    }
+
+    /// Applique les réglages de fluidité du serveur.
+    fn apply_smoothing(&mut self) {
+        let Some(welcome) = &self.welcome else {
+            return;
+        };
+        self.clock.configure(&welcome.smoothing, welcome.tick_rate);
+        let reach = self.reach_ticks();
+        for entity in self.entities.values_mut() {
+            entity.buffer.set_reach(reach);
+        }
+    }
+
     fn on_reliable(&mut self, bytes: &[u8]) {
         let Ok(message) = decode_json::<ServerMessage>(bytes, "message serveur") else {
             return;
@@ -476,6 +582,7 @@ impl WebSession {
                 walk_clip,
                 idle_clip,
                 character,
+                smoothing,
                 ..
             } => {
                 if let Err(message) = se_net::protocol::check_welcome(tick_rate, player_speed) {
@@ -492,7 +599,9 @@ impl WebSession {
                     speed: player_speed,
                     walk_clip,
                     idle_clip,
+                    smoothing: smoothing.unwrap_or_default(),
                 });
+                self.apply_smoothing();
                 self.state = SessionState::Connected;
             }
             ServerMessage::Reject { message, .. } => {
@@ -502,7 +611,7 @@ impl WebSession {
             ServerMessage::Spawn { net_id, components } => {
                 let mut entity = WebEntity {
                     name: name_of(&components),
-                    buffer: InterpolationBuffer::default(),
+                    buffer: InterpolationBuffer::with_reach(self.reach_ticks()),
                     components: SerializedComponents::new(),
                     rest: pose_of(&components),
                     flags: 0,
@@ -517,11 +626,13 @@ impl WebSession {
                     }
                 }
                 self.colliders.receive(net_id, &components);
+                self.on_terrain(net_id, &components);
                 entity.components = components;
                 self.entities.insert(net_id, entity);
             }
             ServerMessage::Update { net_id, components } => {
                 self.colliders.receive(net_id, &components);
+                self.on_terrain(net_id, &components);
                 if let Some(entity) = self.entities.get_mut(&net_id) {
                     if let Some(name) = name_of(&components) {
                         entity.name = Some(name);
@@ -538,6 +649,7 @@ impl WebSession {
                 }
             }
             ServerMessage::Patch { net_id, components } => {
+                let patched = components.contains_key(se_terrain::TERRAIN_COMPONENT);
                 if let Some(entity) = self.entities.get_mut(&net_id) {
                     for (name, patch) in components {
                         let target = entity
@@ -551,11 +663,25 @@ impl WebSession {
                     }
                     entity.rest = pose_of(&entity.components);
                     self.colliders.receive(net_id, &entity.components);
+                    if patched {
+                        let components = entity.components.clone();
+                        self.on_terrain(net_id, &components);
+                    }
                 }
+            }
+            ServerMessage::Smoothing(settings) => {
+                if let Some(welcome) = &mut self.welcome {
+                    welcome.smoothing = settings;
+                }
+                self.apply_smoothing();
             }
             ServerMessage::Despawn { net_id } => {
                 self.colliders.remove(net_id);
+                self.remove_terrain(net_id);
                 self.entities.remove(&net_id);
+            }
+            ServerMessage::Environment { environment, .. } => {
+                self.colliders.set_environment(environment);
             }
             ServerMessage::Extension { kind, payload }
                 if kind == se_living_city::CITY_MESSAGE_KIND =>
@@ -570,6 +696,8 @@ impl WebSession {
         if snapshot.tick <= self.last_tick {
             return;
         }
+        let previous = (self.last_tick > 0).then(|| f64::from(self.last_tick));
+        let shown = self.clock.render();
         self.last_tick = snapshot.tick;
         self.snapshots += 1;
         let tick = f64::from(snapshot.tick);
@@ -597,8 +725,11 @@ impl WebSession {
                 fields: FIELDS_ALL,
             }));
             entity.last = Some(e);
-            let pose = snapshot_pose(&e);
-            entity.buffer.push_pose(tick, pose);
+            let mut pose = snapshot_pose(&e);
+            if Some(e.net_id) == player {
+                pose.fine = snapshot.own_fine;
+            }
+            entity.buffer.push_pose_after(tick, pose, previous, shown);
             entity.flags = e.flags;
             if Some(e.net_id) == player {
                 own = Some(pose);
@@ -645,7 +776,7 @@ impl WebSession {
             pose = self.step_input(pose, input, dt, speed);
         }
         if let Some(old) = self.predicted.replace(pose) {
-            let delta = pose.point() - old.point();
+            let delta = pose.since(&old);
             if let Some(previous) = &mut self.previous {
                 previous.shift(delta);
             }
@@ -718,7 +849,7 @@ impl WebSession {
             };
             let transform3d = e
                 .component::<Transform3d>("Transform3d")
-                .map(|base| from_plane(&base, &pose.transform, pose.height));
+                .map(|base| pose.on_3d(&base));
             let model = e.component::<Model3d>("Model3d");
             scene.is_3d |= transform3d.is_some() || model.is_some();
             let animation = self
@@ -763,6 +894,7 @@ fn snapshot_pose(e: &SnapshotEntity) -> NetPose {
             ..Transform::default()
         },
         height: e.height,
+        ..NetPose::default()
     }
 }
 
@@ -801,8 +933,7 @@ fn pose_of(components: &SerializedComponents) -> Option<NetPose> {
         .get("Transform3d")
         .and_then(|v| serde_json::from_value::<Transform3d>(v.clone()).ok())
     {
-        let (transform, height) = plane_of(&t3);
-        return Some(NetPose { transform, height });
+        return Some(NetPose::from_3d(&t3));
     }
     components
         .get("Transform")

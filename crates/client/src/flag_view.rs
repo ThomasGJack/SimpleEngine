@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use anyhow::{Context, Result};
 use bevy_ecs::entity::Entity;
 use bevy_ecs::resource::Resource;
-use glam::{Mat4, Vec3};
+use glam::{DVec3, Mat4, Vec3};
 use se_cloth::{ClothAir, ClothModel, ClothParams, GpuCloth, SolverKind};
 use se_ecs::{ClothPins, WindCloth};
 use se_render::{
@@ -56,7 +56,7 @@ struct FlagState {
     pins: Vec<usize>,
     rest: Vec<Vec3>,
     /// Origine de la simulation dans le monde.
-    anchor: Option<Vec3>,
+    anchor: Option<DVec3>,
     time: f64,
 }
 
@@ -182,7 +182,12 @@ impl FlagSystem {
         };
         let anchor = state.anchor.unwrap_or_default();
         let local = state.cloth.positions(gpu)?;
-        Ok(Some(local.into_iter().map(|p| p + anchor).collect()))
+        Ok(Some(
+            local
+                .into_iter()
+                .map(|p| (p.as_dvec3() + anchor).as_vec3())
+                .collect(),
+        ))
     }
 
     fn create(
@@ -249,7 +254,8 @@ impl FlagSystem {
     }
 
     /// Avance les tissus jusqu'à l'instant `time` (s) et les ajoute à l'image. `eye` : les plus
-    /// proches passent d'abord. `capture` : image isolée, qui rattrape tout le temps écoulé.
+    /// proches passent d'abord ; `origin` : point du monde d'où sont mesurés `eye`, les tissus et
+    /// l'image. `capture` : image isolée, qui rattrape tout le temps écoulé.
     #[allow(clippy::too_many_arguments)]
     pub fn simulate(
         &mut self,
@@ -257,7 +263,7 @@ impl FlagSystem {
         renderer: &mut Renderer3d,
         flags: &[Flag],
         wind: Option<&WindField>,
-        (time, eye): (f64, Option<Vec3>),
+        (time, eye, origin): (f64, Option<Vec3>, DVec3),
         capture: bool,
         out: &mut Vec<ModelInstance>,
     ) {
@@ -306,9 +312,9 @@ impl FlagSystem {
             };
             let due = capture || rank < ALWAYS || (rank + self.frame).is_multiple_of(8);
             if due || state.anchor.is_none() {
-                state.advance(gpu, flag, wind, time, capture);
+                state.advance(gpu, flag, (wind, origin), time, capture);
             }
-            let anchor = state.anchor.unwrap_or_default();
+            let anchor = (state.anchor.unwrap_or(origin) - origin).as_vec3();
             let hoist = flag.placement.transform_point3(Vec3::ZERO) - anchor;
             let reach = Vec3::splat(glam::Vec2::from(flag.cloth.size).length() * 1.05);
             renderer.set_model_bounds(state.model, (hoist - reach, hoist + reach));
@@ -353,21 +359,24 @@ impl FlagState {
         &mut self,
         gpu: &GpuContext,
         flag: &Flag,
-        wind: Option<&WindField>,
+        (wind, origin): (Option<&WindField>, DVec3),
         time: f64,
         capture: bool,
     ) {
         let place = |p: Vec3| flag.placement.transform_point3(p);
         let [w, h] = flag.cloth.size;
         let middle = place(Vec3::new(w, -h, 0.0) * 0.5);
-        let blow = wind.map_or(Vec3::ZERO, |field| field.at(middle));
+        let blow = wind.map_or(Vec3::ZERO, |field| field.at(middle + origin.as_vec3()));
         let corner = place(Vec3::ZERO);
         // Un tissu emporté très loin d'un coup (téléportation) se remet en place.
-        let far = self.anchor.is_none_or(|a| a.distance(corner) > 500.0) || time < self.time;
+        let far = self
+            .anchor
+            .is_none_or(|a| a.distance(origin + corner.as_dvec3()) > 500.0)
+            || time < self.time;
         let step = f64::from(self.cloth.params().dt);
         let mut steps = ((time - self.time) / step).round().max(0.0) as u32;
         if far {
-            self.anchor = Some(corner);
+            self.anchor = Some(origin + corner.as_dvec3());
             self.cloth
                 .set_positions(gpu, &self.first_shape(flag, blow, corner));
             self.time = time;
@@ -384,7 +393,7 @@ impl FlagState {
         if steps == 0 {
             return;
         }
-        let anchor = self.anchor.unwrap_or(corner);
+        let anchor = self.anchor.map_or(corner, |a| (a - origin).as_vec3());
         let pins: Vec<Vec3> = self
             .pins
             .iter()
@@ -399,6 +408,7 @@ impl FlagState {
                 wind: blow,
                 flutter: free_length(&flag.cloth),
                 time: self.time - f64::from(left) * step,
+                ..ClothAir::default()
             }));
             self.cloth.step(gpu, now, &pins, &[]);
         }

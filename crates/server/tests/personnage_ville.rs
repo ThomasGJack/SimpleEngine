@@ -8,10 +8,10 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use bevy_ecs::query::Without;
+use bevy_ecs::query::{Has, Without};
 use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
-use se_ecs::Transform3d;
+use se_ecs::{Environment, Transform3d, WindBlocker};
 use se_living_city::LivingCity;
 use se_living_city::decor::Decor;
 use se_net::{
@@ -65,9 +65,23 @@ fn obstacles(game: &mut GameServer) -> World {
     let mut query = game
         .engine
         .world
-        .query_filtered::<(&Transform3d, &Collider3d), Without<Player>>();
-    for (t, c) in query.iter(&game.engine.world) {
-        world.spawn((*t, c.clone()));
+        .query_filtered::<(&Transform3d, &Collider3d, Has<WindBlocker>), Without<Player>>();
+    for (t, c, blocks_wind) in query.iter(&game.engine.world) {
+        let mut object = world.spawn((*t, c.clone()));
+        if blocks_wind {
+            object.insert(WindBlocker {});
+        }
+    }
+    // Le même vent que le serveur, comme dans le jeu.
+    world.insert_resource(se_wind::WindConfig {
+        trust_marks: true,
+        ..se_wind::WindConfig::default()
+    });
+    let mut environment = game.engine.world.query::<&Environment>();
+    world.spawn(*environment.single(&game.engine.world).unwrap());
+    // Un client reçoit l'environnement et recalcule le même vent.
+    if let Some(wind) = game.engine.world.get_resource::<se_wind::WindField>() {
+        world.insert_resource(wind.clone());
     }
     ClientCharacters::mirror(&mut world);
     world
@@ -120,6 +134,13 @@ fn machine(
     connected: &AtomicUsize,
     stop: &AtomicBool,
 ) -> Vec<PredictionStats> {
+    // Le joueur marche une fois la carte chargée, abris du vent compris.
+    while {
+        se_wind::refresh_field(&mut world);
+        se_wind::is_settling(&world)
+    } {
+        std::thread::sleep(Duration::from_millis(4));
+    }
     let characters = ClientCharacters::new();
     let mut players: Vec<(NetClient, Pilot)> = Vec::new();
     let mut last = Instant::now();
@@ -139,6 +160,11 @@ fn machine(
         let now = Instant::now();
         let dt = now - last;
         last = now;
+        if let Some(sent) = players.iter().find_map(|(net, _)| net.environment()) {
+            let mut environment = world.query::<&mut Environment>();
+            *environment.single_mut(&mut world).unwrap() = sent;
+        }
+        se_wind::refresh_field(&mut world);
         characters.lend(&mut world, []);
         for (net, pilot) in &mut players {
             net.update(dt, pilot.decide(now));
@@ -270,27 +296,34 @@ fn le_client_navigateur_predit_la_meme_marche() {
                 user_data: None,
                 protocol_id: se_net::NETCODE_PROTOCOL_ID,
             };
-            let socket = se_net::lag::LaggySocket::new(udp, lag).unwrap();
+            let socket = se_net::lag::LaggySocket::new(udp, lag, Default::default()).unwrap();
             let transport = renet2_netcode::NetcodeClientTransport::new(clock(), auth, socket);
             (
                 se_web::WebSession::new(format!("Web {i}"), false),
                 transport.unwrap(),
                 Pilot::new(77 + i),
+                false,
             )
         })
         .collect();
     let begin = Instant::now();
     let mut last = begin;
-    while begin.elapsed() < Duration::from_secs(15) {
+    while begin.elapsed() < Duration::from_secs(20) {
         game.poll();
         let now = Instant::now();
         let dt = now - last;
         last = now;
-        for (session, transport, pilot) in &mut players {
+        for (session, transport, pilot, checked) in &mut players {
             transport.update(dt, &mut session.client).unwrap();
-            // Le plan de la ville arrive juste après l'accueil.
-            let walking = now - begin > Duration::from_secs(2);
-            let input = if walking {
+            // Dès la carte prête, sans attendre : les premiers pas comptent aussi.
+            let input = if session.is_ready() {
+                if !*checked {
+                    let own = session.view().into_iter().find(|e| e.own).unwrap();
+                    let [x, y] = own.position;
+                    let floor = session.ground(Vec3::new(x, 2.0, -y));
+                    assert!(floor.is_some(), "carte annoncée prête sans sol ni murs");
+                    *checked = true;
+                }
                 pilot.decide(now)
             } else {
                 MoveInput::default()

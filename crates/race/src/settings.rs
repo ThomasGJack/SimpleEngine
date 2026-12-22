@@ -260,22 +260,13 @@ impl CarSpec {
     /// # Errors
     /// Couleur qui n'est pas de la forme `#rrggbb`.
     pub fn rgb(&self) -> Result<[u8; 3], RaceError> {
-        parse_color(&self.color).ok_or_else(|| {
+        se_vehicle::paint::parse_color(&self.color).ok_or_else(|| {
             RaceError::Settings(format!(
                 "couleur « {} » de la voiture « {} » illisible (attendu : #rrggbb)",
                 self.color, self.name
             ))
         })
     }
-}
-
-fn parse_color(text: &str) -> Option<[u8; 3]> {
-    let hex = text.strip_prefix('#')?;
-    if hex.len() != 6 || !hex.is_ascii() {
-        return None;
-    }
-    let byte = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok();
-    Some([byte(0)?, byte(2)?, byte(4)?])
 }
 
 /// Réglages du jeu de voiture. Une scène en contient un, sur l'entité nommée [`crate::HUD_NAME`].

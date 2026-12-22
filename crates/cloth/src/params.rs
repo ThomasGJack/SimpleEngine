@@ -51,7 +51,7 @@ pub struct ClothParams {
 /// frottement le long du tissu, `v` étant la vitesse de l'air par rapport au tissu. Un tissu
 /// parallèle au vent serait stable avec ces seules forces : le battement vient du sillage, que
 /// la simulation ne calcule pas. Il est approché par une onde de travers qui descend le vent.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ClothAir {
     /// Vitesse de l'air (m/s).
     pub wind: Vec3,
@@ -59,6 +59,20 @@ pub struct ClothAir {
     pub flutter: f32,
     /// Temps (s), pour la phase du battement.
     pub time: f64,
+    /// Coefficient de frottement le long du tissu, ses deux faces comprises : 0,05 pour une
+    /// étoffe, 0,4 pour des cheveux que l'air traverse.
+    pub friction: f32,
+}
+
+impl Default for ClothAir {
+    fn default() -> Self {
+        Self {
+            wind: Vec3::ZERO,
+            flutter: 0.0,
+            time: 0.0,
+            friction: 0.05,
+        }
+    }
 }
 
 impl ClothAir {
@@ -66,8 +80,6 @@ impl ClothAir {
     const DENSITY: f32 = 1.204_58;
     /// Plaque de face au vent.
     const NORMAL: f32 = 1.2;
-    /// Frottement sur les deux faces d'un tissu qui bat.
-    const ALONG: f32 = 0.05;
     /// Vitesse de travers du sillage, en part du vent.
     const SWAY: f32 = 0.15;
     /// Vitesse à laquelle les tourbillons descendent le vent, en part du vent.
@@ -90,7 +102,7 @@ impl ClothAir {
         [
             self.wind.extend(half * Self::NORMAL).to_array(),
             across.extend(phase).to_array(),
-            wave.extend(half * Self::ALONG).to_array(),
+            wave.extend(half * self.friction).to_array(),
         ]
     }
 }
@@ -114,6 +126,10 @@ impl Default for ClothParams {
 }
 
 impl ClothParams {
+    /// Déplacement maximal (m) d'un sommet par itération du solveur classique : une facette
+    /// écrasée donne une énergie sans borne.
+    pub const CLASSIC_REACH: f64 = 0.0085;
+
     /// (bulk, slope) de l'énergie d'étirement, comme `_stretching_coefficients` de NeDO :
     /// prolongement C¹ sous det = 1e-20.
     #[must_use]

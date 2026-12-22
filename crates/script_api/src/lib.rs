@@ -5,9 +5,11 @@
 //!
 //! - `physics` : rayons, zones de recherche, vitesses, poussées, gravité ;
 //! - `camera` : placer la caméra, suivre une entité, zoomer ;
+//! - `scene` : niveau suivant, recommencer, retour au menu ;
 //! - `ui` : ouvrir un écran `.seui`, lire et changer ses valeurs ;
 //! - `nav` : envoyer un personnage quelque part, chercher un chemin ;
 //! - `senses` : ce que les PNJ voient, entendent et retiennent ;
+//! - `vehicle` : créer un véhicule pièce par pièce, le régler, le réparer.
 //! - `save` et `stats` : parties enregistrées, niveaux suivis par le créateur (phase 164) ;
 //! - `net` : messages entre le serveur et les joueurs.
 //!
@@ -20,8 +22,10 @@ pub mod creator;
 pub mod nav;
 pub mod net;
 mod physics;
+pub mod scene;
 mod senses;
 pub mod ui;
+mod vehicle;
 
 use std::sync::Arc;
 
@@ -38,6 +42,7 @@ use serde_json::{Map, Value};
 pub use camera::{Camera2d, CameraFollow, camera_step};
 pub use nav::NavTrip;
 pub use net::{NetOutbox, NetRole, OutgoingMessage, receive};
+pub use scene::{GameScenes, start_scenes};
 
 /// Implémentation d'une fonction : monde, registre, arguments déjà contrôlés.
 pub(crate) type Call = fn(&mut World, &ComponentRegistry, &Args<'_>) -> Result<Value, String>;
@@ -182,10 +187,12 @@ pub fn install_world(world: &mut World, registry: &mut ComponentRegistry) -> Res
     for (spec, call) in [
         physics::FUNCTIONS,
         camera::FUNCTIONS,
+        scene::FUNCTIONS,
         ui::FUNCTIONS,
         nav::FUNCTIONS,
         senses::FUNCTIONS,
         net::FUNCTIONS,
+        vehicle::FUNCTIONS,
         creator::FUNCTIONS,
     ]
     .into_iter()
@@ -211,6 +218,7 @@ fn add_session_hooks(world: &mut World) {
         .get_resource_or_insert_with(SessionHooks::default)
         .clone();
     hooks.channel("gravity", physics::read_gravity, physics::write_gravity);
+    hooks.channel("scene", scene::read_state, scene::write_state);
     hooks.reset("nav_random", nav::seed_random);
     world.insert_resource(hooks);
 }
@@ -223,6 +231,8 @@ fn add_session_hooks(world: &mut World) {
 pub fn install(engine: &mut Engine) -> Result<(), EcsError> {
     install_world(&mut engine.world, &mut engine.registry)?;
     se_senses::install(engine)?;
+    engine.add_fixed_systems(scene::switch_system);
+    se_vehicle::install(engine)?;
     engine.add_fixed_systems((nav::report_arrivals, camera::follow_system));
     engine.add_fixed_systems(creator::step);
     Ok(())
@@ -238,10 +248,12 @@ mod tests {
         for (spec, _) in [
             physics::FUNCTIONS,
             camera::FUNCTIONS,
+            scene::FUNCTIONS,
             ui::FUNCTIONS,
             nav::FUNCTIONS,
             senses::FUNCTIONS,
             net::FUNCTIONS,
+            vehicle::FUNCTIONS,
             creator::FUNCTIONS,
         ]
         .into_iter()

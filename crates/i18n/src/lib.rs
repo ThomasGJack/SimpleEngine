@@ -8,7 +8,7 @@
 //!   "context": { "menu.play": "Bouton du menu principal, 12 caractères max." } }
 //! ```
 //!
-//! Phase 64 : 10 langues livrées ([`SUPPORTED_LANGUAGES`]), pluriels ([`plural_category`]),
+//! Phase 64 : langues livrées (13 depuis la phase 143) ([`SUPPORTED_LANGUAGES`]), pluriels ([`plural_category`]),
 //! nombres et dates ([`format_number`], [`format_date`]), détection de la langue du système
 //! ([`detect_language`]), rapport de couverture ([`Translator::coverage`]) et textes du moteur
 //! ([`engine_translator`]).
@@ -37,8 +37,8 @@ pub use engine::{ENGINE_LOCALES, engine_locales, engine_translator};
 pub use error::I18nError;
 pub use format::{format_date, format_integer, format_number, format_percent};
 pub use languages::{
-    LanguageInfo, SUPPORTED_LANGUAGES, detect_from_tags, detect_language, language_info,
-    match_language, system_language_tags,
+    LanguageInfo, SUPPORTED_LANGUAGES, detect_from_tags, detect_language, is_right_to_left,
+    language_info, match_language, system_language_tags,
 };
 pub use plural::{PluralCategory, plural_categories, plural_category};
 pub use translator::{LOCALE_EXTENSION, LOCALE_VERSION, LocaleFile, Translator};

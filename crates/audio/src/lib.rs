@@ -39,6 +39,7 @@ mod reverb;
 mod room;
 mod settings;
 mod spatial;
+mod stream;
 mod strip;
 mod surface;
 mod voice;
@@ -56,8 +57,9 @@ pub use check::{
 };
 pub use components::{
     AUTO_PRESET, AudioEmitter, AudioListener, AudioOccluder, MusicTrigger, OCCLUDER_MATERIALS,
-    ReverbZone, collect_acoustics, entity_pose, find_listener, find_listener_entity, is_wall,
-    refresh_acoustics, register_audio_components,
+    ReverbZone, collect_acoustics, entity_pose, entity_pose_from, find_listener,
+    find_listener_entity, is_wall, local_listener, refresh_acoustics, refresh_acoustics_from,
+    register_audio_components,
 };
 pub use engine::{
     AudioEngine, AudioOutput, BusLevel, DEFAULT_MAX_REAL_VOICES, Listening, MixLevels, VoiceId,

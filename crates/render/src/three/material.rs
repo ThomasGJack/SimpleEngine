@@ -1,6 +1,8 @@
 //! Matériaux d'instance (phase 23) : modèles d'éclairage étendus (peau, tissu, cheveux,
 //! verre, sans éclairage), motifs procéduraux, toon + contour, shader WGSL personnalisé.
 
+use glam::Vec3;
+
 /// Identifiant d'un shader de matériau chargé ([`super::Renderer3d::set_material_shader`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ShaderId(pub u32);
@@ -172,6 +174,55 @@ pub struct MaterialOverride {
     pub keep_model_color: bool,
     /// Couches empilées de bas en haut (phase 74) ; `None` = emplacement vide.
     pub layers: [Option<SurfaceLayer>; MAX_SURFACE_LAYERS],
+    /// Objet chaud ou brûlé (phase 154).
+    pub heat: Option<HeatLook>,
+    /// Phase 121 : surface d'une lampe (panneau, tube) dont une [`crate::PointLight`] calcule déjà
+    /// la lumière ; elle n'éclaire que du côté de ses normales.
+    pub lamp: bool,
+}
+
+/// Points de mesure d'un [`HeatLook`].
+pub const HEAT_POINTS: usize = 8;
+
+/// Aspect d'un objet chaud (phase 154) : lumière du corps noir selon sa température, bois
+/// noirci.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HeatLook {
+    /// Axe du modèle (0 : X, 1 : Y, 2 : Z) le long duquel la température est donnée.
+    pub axis: usize,
+    /// Températures (K) à intervalles égaux, du bout négatif au bout positif.
+    pub kelvin: [f32; HEAT_POINTS],
+    /// Part de la surface noircie (0 à 1).
+    pub char: f32,
+}
+
+/// Luminance (cd/m²) d'une unité de lumière du moteur : un mur blanc éclairé à 300 lux.
+pub const NITS_PER_UNIT: f32 = 100.0;
+/// Émissivité d'un métal oxydé ou d'une matière minérale.
+const GLOW_EMISSIVITY: f32 = 0.85;
+/// Au-delà, l'image est saturée : la limite évite les pixels aberrants du halo.
+const BRIGHTEST_GLOW: f32 = 400.0;
+
+/// Lumière (RVB linéaire, unités du moteur) d'une surface à `kelvin`. Même calcul que
+/// `heat_glow` dans `pbr.wgsl` : ajustement, à 2 % près, de la loi de Planck vue par l'œil
+/// standard.
+#[must_use]
+pub fn heat_glow(kelvin: f32) -> [f32; 3] {
+    if kelvin < 700.0 {
+        return [0.0; 3];
+    }
+    let u = 1000.0 / kelvin.min(3600.0);
+    let fit = |c: [f32; 4]| c[0] + u * (c[1] + u * (c[2] + u * c[3]));
+    let red = fit([25.390_794, -22.629_852, -0.658_117, 0.356_112]).exp() * GLOW_EMISSIVITY
+        / NITS_PER_UNIT;
+    let green = fit([1.372_45, -3.784_332, 3.838_051, -1.395_37]).max(0.0);
+    let blue = if kelvin > 1900.0 {
+        fit([2.279_202, -12.830_973, 24.975_487, -16.806_55]).max(0.0)
+    } else {
+        0.0
+    };
+    let red = red.min(BRIGHTEST_GLOW);
+    [red, red * green, red * blue]
 }
 
 impl Default for MaterialOverride {
@@ -200,6 +251,8 @@ impl Default for MaterialOverride {
             npr_amount: 1.0,
             keep_model_color: false,
             layers: [None; MAX_SURFACE_LAYERS],
+            heat: None,
+            lamp: false,
         }
     }
 }
@@ -209,6 +262,38 @@ impl MaterialOverride {
     #[must_use]
     pub fn is_transparent(&self) -> bool {
         self.shading == ShadingModel::Glass || self.base_color[3] < 0.999
+    }
+
+    /// Verre qui ne laisse pas passer toutes les couleurs également.
+    pub(crate) fn is_tinted_glass(&self, tint: [f32; 4]) -> bool {
+        let [r, g, b, _]: [f32; 4] = std::array::from_fn(|k| self.base_color[k] * tint[k]);
+        self.shading == ShadingModel::Glass && (r != g || g != b)
+    }
+
+    /// Part de chaque couleur laissée par une face de ce matériau, vue droit devant ; `None` :
+    /// opaque. Un objet fermé en a deux : le verre y teinte de √couleur à chaque fois.
+    pub(crate) fn let_through(&self, tint: [f32; 4]) -> Option<[f32; 3]> {
+        if !self.is_transparent() {
+            return None;
+        }
+        let [r, g, b, a] = std::array::from_fn(|k| (self.base_color[k] * tint[k]).clamp(0.0, 1.0));
+        if self.shading != ShadingModel::Glass {
+            return Some([1.0 - a; 3]);
+        }
+        let r0 = ((self.ior - 1.0) / (self.ior + 1.0)).powi(2);
+        let kept = (1.0 - r0) * (1.0 - self.opacity).clamp(0.0, 1.0);
+        Some([r, g, b].map(|c| kept * c.sqrt()))
+    }
+
+    /// Lumière émise par toute la surface, aplats compris ; `None` : celle du modèle.
+    pub(crate) fn emitted(&self, tint: [f32; 4]) -> Option<[f32; 3]> {
+        if self.keep_model_color {
+            return None;
+        }
+        let unlit = f32::from(u8::from(self.shading == ShadingModel::Unlit));
+        Some(std::array::from_fn(|k| {
+            (self.emissive[k] + unlit * self.base_color[k] * tint[k]).max(0.0)
+        }))
     }
 
     /// L'image de référence (phase 149) rend exactement ce matériau ; sinon elle prend le
@@ -224,12 +309,13 @@ impl MaterialOverride {
             )
     }
 
-    /// Couches (phase 74) ou style par objet (phase 76) : l'aspect ne tient pas dans une
+    /// Couches (phase 74), style par objet (phase 76) ou objet chaud (phase 154) : l'aspect ne tient pas dans une
     /// seule couleur, l'objet n'est donc jamais fusionné dans un HLOD (phase 92).
     #[must_use]
     pub fn has_layers_or_style(&self) -> bool {
         self.keep_model_color
             || self.npr != NprStyle::None
+            || self.heat.is_some()
             || self.layers.iter().any(Option::is_some)
     }
 }
@@ -336,7 +422,7 @@ impl OverrideGpu {
     /// seulement s'il y a des couches ou un style.
     pub(crate) fn push(
         m: &MaterialOverride,
-        extent: impl FnOnce() -> (f32, f32),
+        extent: impl FnOnce() -> (Vec3, Vec3),
         out: &mut Vec<Self>,
     ) {
         let mut base = Self::from(m);
@@ -357,8 +443,8 @@ impl OverrideGpu {
             ];
             count += 1;
         }
-        let (min_y, max_y) = extent();
-        rows[8] = [min_y, max_y.max(min_y + 1e-3), 0.0, 0.0];
+        let (min, max) = extent();
+        rows[8] = [min.y, max.y.max(min.y + 1e-3), 0.0, 0.0];
         let [r, g, b] = m.npr_color;
         rows[9] = [r, g, b, m.npr_scale.clamp(0.1, 10.0)];
         rows[10] = [
@@ -368,7 +454,21 @@ impl OverrideGpu {
             0.0,
         ];
         let styled = m.npr != NprStyle::None || m.keep_model_color;
-        base.outline[3] = (1 + count + if styled { 8 } else { 0 }) as f32;
+        if let Some(heat) = &m.heat {
+            let axis = heat.axis.min(2);
+            let length = (max[axis] - min[axis]).max(1e-4);
+            rows[11] = [
+                min[axis],
+                1.0 / length,
+                axis as f32,
+                heat.char.clamp(0.0, 1.0),
+            ];
+            let (low, high) = heat.kelvin.split_at(4);
+            rows[12].copy_from_slice(low);
+            rows[13].copy_from_slice(high);
+        }
+        base.outline[3] =
+            (1 + count + if styled { 8 } else { 0 } + if m.heat.is_some() { 16 } else { 0 }) as f32;
         out.push(base);
         out.extend_from_slice(bytemuck::cast_slice(&rows));
     }
@@ -415,7 +515,7 @@ mod tests {
             scale: 1.0,
             softness: 0.25,
         });
-        OverrideGpu::push(&layered, || (-1.0, 2.0), &mut out);
+        OverrideGpu::push(&layered, || (Vec3::splat(-1.0), Vec3::splat(2.0)), &mut out);
         assert_eq!((out.len(), out[2].outline[3]), (5, 2.0));
         let rows: &[[f32; 4]] = bytemuck::cast_slice(&out[3..5]);
         assert_eq!(rows[0], [0.1, 0.2, 0.3, 0.5]);
@@ -426,9 +526,23 @@ mod tests {
             npr: NprStyle::Ink,
             ..MaterialOverride::default()
         };
-        OverrideGpu::push(&styled, || (0.0, 1.0), &mut out);
+        OverrideGpu::push(&styled, || (Vec3::ZERO, Vec3::ONE), &mut out);
         assert_eq!((out.len(), out[5].outline[3]), (8, 9.0));
         let rows: &[[f32; 4]] = bytemuck::cast_slice(&out[6..8]);
         assert_eq!(rows[10], [3.0, 1.0, 0.0, 0.0]);
+
+        let hot = MaterialOverride {
+            heat: Some(HeatLook {
+                axis: 0,
+                kelvin: [300.0, 400.0, 500.0, 600.0, 700.0, 800.0, 900.0, 1000.0],
+                char: 0.5,
+            }),
+            ..MaterialOverride::default()
+        };
+        OverrideGpu::push(&hot, || (Vec3::splat(-1.0), Vec3::ONE), &mut out);
+        assert_eq!((out.len(), out[8].outline[3]), (11, 17.0));
+        let rows: &[[f32; 4]] = bytemuck::cast_slice(&out[9..11]);
+        assert_eq!(rows[11], [-1.0, 0.5, 0.0, 0.5]);
+        assert_eq!(rows[13][3], 1000.0);
     }
 }

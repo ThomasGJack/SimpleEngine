@@ -1,7 +1,8 @@
 //! Éclairage de la phase 20, côté CPU : lumières ponctuelles, cascades d'ombre du soleil,
 //! faces des ombres ponctuelles, grille de sondes de GI, et modèle jour / nuit.
 
-use glam::{Mat4, Vec3};
+use super::lamp::LampShape;
+use glam::{DVec3, Mat4, Vec3};
 
 use super::Camera3d;
 
@@ -16,7 +17,8 @@ pub const MAX_CASCADES: usize = 4;
 /// Nombre maximal de sondes de GI.
 pub const MAX_GI_PROBES: u32 = 256;
 
-/// Lumière ponctuelle (ampoule, torche) : rayonne dans toutes les directions.
+/// Lampe : ampoule qui rayonne partout, ou projecteur, panneau, tube et profil mesuré selon
+/// `shape` (phase 121).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PointLight {
     /// Position dans le monde.
@@ -29,6 +31,11 @@ pub struct PointLight {
     pub range: f32,
     /// Ombres portées (cubemap d'ombre).
     pub shadows: bool,
+    /// Forme et orientation.
+    pub shape: LampShape,
+    /// Un objet lumineux montre déjà cette lampe dans la scène (panneau, tube) : l'image de
+    /// référence et « ultra » prennent sa lumière au lieu de celle-ci.
+    pub modelled: bool,
 }
 
 impl Default for PointLight {
@@ -39,6 +46,8 @@ impl Default for PointLight {
             intensity: 8.0,
             range: 8.0,
             shadows: true,
+            shape: LampShape::default(),
+            modelled: false,
         }
     }
 }
@@ -78,6 +87,9 @@ pub struct CascadeAnchors {
     pub from: usize,
     /// Agrandissement des cartes stabilisées (1 = aucun).
     pub margin: f32,
+    /// Phase 113 : origine de l'image. Les cartes restent calées sur la même grille du monde
+    /// quand elle se déplace.
+    pub origin: DVec3,
 }
 
 impl Default for CascadeAnchors {
@@ -86,6 +98,7 @@ impl Default for CascadeAnchors {
             centers: [None; MAX_CASCADES],
             from: MAX_CASCADES,
             margin: 1.0,
+            origin: DVec3::ZERO,
         }
     }
 }
@@ -191,6 +204,13 @@ pub fn cascades_anchored(
             // comprise : la matrice ne bouge que par pas entiers).
             let light_view = glam::camera::rh::view::look_at_mat4(Vec3::ZERO, dir, up);
             let mut ls = light_view.transform_point3(center);
+            // Place de l'origine de l'image dans une case de la grille du monde.
+            let far = light_view
+                .as_dmat4()
+                .transform_vector3(anchors.origin)
+                .rem_euclid(DVec3::splat(f64::from(step)))
+                .as_vec3();
+            ls += far;
             if stable {
                 ls.x = (ls.x / step).round() * step;
                 ls.y = (ls.y / step).round() * step;
@@ -200,6 +220,7 @@ pub fn cascades_anchored(
                 ls.y = (ls.y / texel).floor() * texel;
                 ls.z = (ls.z / texel).floor() * texel;
             }
+            ls -= far;
             let center = light_view.inverse().transform_point3(ls);
             anchors.centers[i] = stable.then_some(center);
             // Recul vers le soleil arrondi au rayon : un objet qui bouge au bord de la scène
@@ -294,16 +315,14 @@ impl ProbeGrid {
         let extent = max - min;
         let mut spacing = spacing.max(0.5);
         loop {
-            let counts = [extent.x, extent.y, extent.z]
-                .map(|e| ((e / spacing).ceil() as u32 + 1).clamp(2, 16));
+            let counts =
+                [extent.x, extent.y, extent.z].map(|e| ((e / spacing).ceil() as u32).clamp(2, 16));
             if counts.iter().product::<u32>() <= MAX_GI_PROBES {
-                let step = Vec3::new(
-                    extent.x / (counts[0] - 1) as f32,
-                    extent.y / (counts[1] - 1) as f32,
-                    extent.z / (counts[2] - 1) as f32,
-                );
+                let step = extent / Vec3::from(counts.map(|c| c as f32));
+                // Au centre des cellules : posées sur les bords, les sondes d'une pièce fermée
+                // seraient toutes dans ses murs ou dehors.
                 return Self {
-                    origin: min,
+                    origin: min + step * 0.5,
                     spacing: step,
                     counts,
                 };
@@ -428,8 +447,9 @@ mod tests {
         let g = ProbeGrid::fit(Vec3::splat(-100.0), Vec3::splat(100.0), 1.0);
         assert!(g.len() <= MAX_GI_PROBES && g.len() >= 8);
         let last = g.position(g.len() - 1);
+        let edge = last + g.spacing * 0.5;
         assert!(
-            (last - Vec3::new(100.0, 101.0, 100.0)).length() < 1e-3,
+            (edge - Vec3::new(100.0, 101.0, 100.0)).length() < 1e-3,
             "{last}"
         );
     }

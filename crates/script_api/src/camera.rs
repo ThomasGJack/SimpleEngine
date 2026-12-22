@@ -302,18 +302,6 @@ fn zoom(world: &mut World, registry: &ComponentRegistry, a: &Args<'_>) -> Result
     Ok(Value::Null)
 }
 
-/// Rotation (degrés) d'une caméra qui regarde dans `direction` (avant = −Z).
-fn look_rotation(direction: Vec3) -> Vec3 {
-    let d = direction.normalize_or(Vec3::NEG_Z);
-    let pitch = d.y.clamp(-1.0, 1.0).asin();
-    let yaw = if d.x.hypot(d.z) < 1e-6 {
-        0.0
-    } else {
-        (-d.x).atan2(-d.z)
-    };
-    Vec3::new(pitch.to_degrees(), yaw.to_degrees(), 0.0)
-}
-
 /// Rapproche la caméra de sa place ; `dt` absent : place exacte.
 fn move_camera(world: &mut World, camera: Entity, follow: CameraFollow, dt: Option<f32>) {
     let Ok(target) = entity_by_id(world, follow.target) else {
@@ -325,16 +313,18 @@ fn move_camera(world: &mut World, camera: Entity, follow: CameraFollow, dt: Opti
         _ => 1.0,
     };
     if world.get::<Camera3d>(camera).is_some() {
-        let Some(at) = world.get::<Transform3d>(target).map(|t| t.translation) else {
+        let Some(at) = world.get::<Transform3d>(target).map(Transform3d::position) else {
             return;
         };
         if let Some(mut t) = world.get_mut::<Transform3d>(camera) {
-            t.translation = t.translation.lerp(at + follow.offset, part);
+            let wanted = at + follow.offset.as_dvec3();
+            let place = t.position().lerp(wanted, f64::from(part));
+            t.set_position(place);
         }
         // Direction donnée par la rotation, que le rendu interpole entre deux ticks (un
         // `target` avancerait par saccades).
         if let Some(mut t) = world.get_mut::<Transform3d>(camera) {
-            t.rotation = look_rotation(Vec3::Y - follow.offset);
+            t.rotation = se_ecs::look_rotation(Vec3::Y - follow.offset);
         }
         if let Some(mut c) = world.get_mut::<Camera3d>(camera)
             && c.target.is_some()
@@ -363,6 +353,7 @@ pub fn camera_step(world: &mut World, dt: f32) {
 pub(crate) fn follow_system(world: &mut World) {
     let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
     camera_step(world, dt);
+    crate::ui::subtitles_step(world, dt);
 }
 
 /// Caméra 2D choisie par le jeu : centre (interpolé entre deux ticks) et hauteur visible.
@@ -416,7 +407,7 @@ mod tests {
             Vec3::new(-3.0, -1.0, 4.0),
         ] {
             let t = Transform3d {
-                rotation: look_rotation(d),
+                rotation: se_ecs::look_rotation(d),
                 ..Transform3d::default()
             };
             assert!(

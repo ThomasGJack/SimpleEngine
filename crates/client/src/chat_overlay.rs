@@ -16,7 +16,10 @@ use se_chat::{Bubble, BubbleBoard, ChatMessage};
 use se_net::NetClient;
 use se_render::{Camera2d, Sprite};
 use se_ui::taffy::style_helpers::{auto, length};
-use se_ui::{PanelStyle, TextStyle, TextureLoader, Ui, UiRenderer, hex};
+use se_ui::{
+    AccessibilitySettings, LineEditor, PanelStyle, TextEdit, TextStyle, TextureLoader, Ui,
+    UiRenderer, hex,
+};
 use se_voice::{HeardVoice, SAMPLE_RATE, VoiceMixer};
 
 /// Lignes de chat gardées à l'écran.
@@ -24,15 +27,19 @@ pub const CHAT_LOG_LINES: usize = 8;
 /// Longueur maximale d'une bulle affichée (caractères).
 pub const BUBBLE_MAX_CHARS: usize = 48;
 
+/// Largeur du champ de saisie (unités virtuelles).
+const INPUT_WIDTH: f32 = 460.0;
+
 /// Chat + voix du client.
 pub struct ChatOverlay {
     asset_root: PathBuf,
     ui: Option<Ui>,
+    access: AccessibilitySettings,
     renderer: UiRenderer,
     bubbles: BubbleBoard,
     log: VecDeque<String>,
     mixer: VoiceMixer,
-    typing: Option<String>,
+    typing: Option<LineEditor>,
     clock: f64,
     owed_samples: f64,
     received: u64,
@@ -47,6 +54,7 @@ impl ChatOverlay {
             renderer: UiRenderer::new(&asset_root),
             asset_root,
             ui: None,
+            access: AccessibilitySettings::default(),
             bubbles: BubbleBoard::new(),
             log: VecDeque::new(),
             mixer: VoiceMixer::new(),
@@ -54,6 +62,14 @@ impl ChatOverlay {
             clock: 0.0,
             owed_samples: 0.0,
             received: 0,
+        }
+    }
+
+    /// Réglages d'accessibilité du joueur (taille des textes, contraste).
+    pub fn set_accessibility(&mut self, settings: &AccessibilitySettings) {
+        if self.access != *settings {
+            self.access = settings.clone();
+            self.ui = None;
         }
     }
 
@@ -115,10 +131,10 @@ impl ChatOverlay {
         self.owed_samples += dt * f64::from(SAMPLE_RATE);
         let count = self.owed_samples.floor() as usize;
         self.owed_samples -= count as f64;
-        if self.mixer.buffered() == 0 {
-            return Vec::new();
-        }
-        self.mixer.mix(count)
+        let silent = self.mixer.buffered() == 0;
+        // Mixé même en silence : une voix partie finit par être oubliée.
+        let mixed = self.mixer.mix(count);
+        if silent { Vec::new() } else { mixed }
     }
 
     /// `true` pendant la saisie d'une ligne (les touches ne déplacent plus le joueur).
@@ -129,7 +145,7 @@ impl ChatOverlay {
 
     /// Ouvre la ligne de saisie.
     pub fn start_typing(&mut self) {
-        self.typing.get_or_insert_with(String::new);
+        self.typing.get_or_insert_with(LineEditor::default);
     }
 
     /// Annule la saisie.
@@ -140,21 +156,34 @@ impl ChatOverlay {
     /// Ajoute du texte tapé (les caractères de contrôle sont ignorés).
     pub fn type_text(&mut self, text: &str) {
         if let Some(line) = &mut self.typing {
-            line.extend(text.chars().filter(|c| !c.is_control()));
+            line.apply(&TextEdit::Insert(text.to_owned()));
         }
     }
 
-    /// Efface le dernier caractère tapé.
-    pub fn backspace(&mut self) {
+    /// Applique une modification venue du clavier ou de l'IME (japonais, chinois…).
+    pub fn edit(&mut self, edit: &TextEdit) {
         if let Some(line) = &mut self.typing {
-            line.pop();
+            line.apply(edit);
         }
+    }
+
+    /// Vrai pendant que l'IME compose un mot.
+    #[must_use]
+    pub fn composing(&self) -> bool {
+        self.typing.as_ref().is_some_and(LineEditor::composing)
+    }
+
+    /// Curseur de la saisie à l'écran (unités virtuelles), pour la fenêtre de l'IME.
+    #[must_use]
+    pub fn caret(&self) -> Option<se_ui::Rect> {
+        self.typing.as_ref()?;
+        self.ui.as_ref()?.caret_rect()
     }
 
     /// Ferme la saisie et rend la ligne à envoyer (`None` si vide).
     pub fn submit(&mut self) -> Option<String> {
         let line = self.typing.take()?;
-        let line = line.trim().to_owned();
+        let line = line.text().trim().to_owned();
         (!line.is_empty()).then_some(line)
     }
 
@@ -166,7 +195,9 @@ impl ChatOverlay {
     ) -> Result<()> {
         if self.ui.is_none() {
             let font = crate::hud::project_font(&self.asset_root)?;
-            self.ui = Some(Ui::new(font));
+            let mut ui = Ui::new(font);
+            self.access.apply_to_ui(&mut ui);
+            self.ui = Some(ui);
         }
         let bubbles = self.bubbles.active(self.clock);
         let Some(ui) = self.ui.as_mut() else {
@@ -186,7 +217,7 @@ impl ChatOverlay {
                 virtual_size.y * 0.5 - offset.y,
             );
             let text: String = bubble.text.chars().take(BUBBLE_MAX_CHARS).collect();
-            let width = text.chars().count() as f32 * 11.0 + 24.0;
+            let width = ui.font().measure(&text, 20.0).0 + 16.0;
             let mut style =
                 PanelStyle::column(0.0).with_background(hex(0xf8_f4_ea, 0.9 * bubble.alpha), 8.0);
             style.layout.position = se_ui::taffy::Position::Absolute;
@@ -205,7 +236,7 @@ impl ChatOverlay {
         }
         // Journal en bas à gauche.
         if !self.log.is_empty() || self.typing.is_some() {
-            let mut style = PanelStyle::column(4.0).with_background(hex(0x14_14_18, 0.7), 12.0);
+            let mut style = PanelStyle::column(4.0).with_background(hex(0x14_14_18, 0.94), 12.0);
             style.layout.align_items = se_ui::taffy::AlignItems::FLEX_START;
             style.layout.position = se_ui::taffy::Position::Absolute;
             style.layout.inset = se_ui::taffy::Rect {
@@ -219,11 +250,11 @@ impl ChatOverlay {
                 ui.text(panel, line.clone(), TextStyle::new(18.0));
             }
             if let Some(line) = &self.typing {
-                ui.text(
-                    panel,
-                    format!("> {line}_"),
-                    TextStyle::new(18.0).color(hex(0xf0_8a_3c, 1.0)),
-                );
+                let input = ui.input(panel, line.clone(), "", 18.0);
+                let mut layout = ui.layout_of(input);
+                layout.size.width = length(INPUT_WIDTH);
+                ui.set_layout(input, layout);
+                ui.set_focus(Some(input));
             }
         }
         Ok(())
@@ -263,7 +294,7 @@ mod tests {
         assert!(overlay.submit().is_none());
         overlay.start_typing();
         overlay.type_text("/me salue\r");
-        overlay.backspace();
+        overlay.edit(&TextEdit::Key(se_ui::EditKey::Backspace));
         overlay.type_text("e");
         assert_eq!(overlay.submit().as_deref(), Some("/me salue"));
         assert!(!overlay.typing());

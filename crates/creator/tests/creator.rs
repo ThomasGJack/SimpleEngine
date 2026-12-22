@@ -82,7 +82,7 @@ fn report(n: u32) -> CrashReport {
         message: format!("coffre {n} introuvable dans /home/marie/jeu"),
         location: Some("crates/jeu/src/coffre.rs:42:18".into()),
         backtrace: "   0: mon_jeu::ouvrir\n             at /home/marie/jeu/crates/jeu/src/coffre.rs:42:18\n".into(),
-        recent_logs: vec!["Marie : mon mot de passe est 1234".into()],
+        recent_logs: vec!["Marie : mon mot de passe est tournesol".into()],
         scene: Some("/home/marie/jeu/scenes/cave.sescene".into()),
         game: Some("coffres".into()),
     }
@@ -117,14 +117,15 @@ fn a_hundred_crashes_from_ten_players_make_one_card() {
     assert_eq!(cards[0]["count"], 100);
     assert_eq!(cards[0]["players"], 10);
     assert_eq!(cards[0]["line"], "crates/jeu/src/coffre.rs:42");
-    // Rien de personnel n'est arrivé.
+    // Rien de personnel n'est arrivé. (Un mot de passe sans chiffres : « 1234 » pouvait sortir par
+    // hasard dans un identifiant.)
     let full = bench
         .creator()
         .crash(cards[0]["id"].as_str().unwrap())
         .unwrap();
     assert_eq!(full["scenes"]["cave.sescene"], 100);
     let files = std::fs::read_to_string(bench.dir.join("serveur/coffres/plantages.json")).unwrap();
-    for private in ["marie", "Marie", "1234"] {
+    for private in ["marie", "Marie", "tournesol"] {
         assert!(!files.contains(private), "« {private} » envoyé");
     }
 }
@@ -478,4 +479,63 @@ fn one_player_cannot_disturb_the_server_of_the_others() {
     let code = stores[0].link_code(&api).unwrap();
     stores[1].go_offline(&api, true).unwrap();
     stores[2].link_with(&api, &code).unwrap();
+}
+
+/// Une partie abîmée est reprise en ligne et s'efface ; celle d'une version plus récente du jeu
+/// garde sa place.
+#[test]
+fn a_damaged_save_comes_back_from_the_server_and_can_be_erased() {
+    let bench = Bench::new("reprise");
+    let pc = bench.dir.join("pc");
+    let store = SaveStore::new(&pc);
+    let api = bench.player();
+    store.save("aventure", save("Forêt", 3)).unwrap();
+    store.go_online(&api).unwrap();
+    store.sync(&api).unwrap();
+    std::fs::write(pc.join("aventure.sesave"), "{ \"vers").unwrap();
+    assert_eq!(store.sync(&api).unwrap()["aventure"], SlotSync::Received);
+    assert_eq!(store.load("aventure").unwrap().data["niveau"], 3);
+    assert_eq!(
+        std::fs::read_to_string(pc.join("aventure.sesave.abime")).unwrap(),
+        "{ \"vers"
+    );
+
+    let newer = r#"{ "version": 99, "nouveau": true }"#;
+    std::fs::write(pc.join("aventure.sesave"), newer).unwrap();
+    assert!(!matches!(
+        store.sync(&api).map(|mut s| s.remove("aventure")),
+        Ok(Some(SlotSync::Received))
+    ));
+    assert_eq!(
+        std::fs::read_to_string(pc.join("aventure.sesave")).unwrap(),
+        newer
+    );
+    assert!(store.list().is_empty() && store.is_taken("aventure"));
+    store.delete("aventure", Some(&api)).unwrap();
+    assert!(!store.is_taken("aventure"));
+    assert!(store.sync(&api).unwrap().is_empty());
+    let e = store.delete("aventure", None).unwrap_err().to_string();
+    assert!(e.contains("introuvable"), "{e}");
+}
+
+/// Un fichier de compte occupé ou abîmé ne fait pas perdre la clé des parties en ligne.
+#[test]
+fn an_unreadable_account_file_is_not_replaced() {
+    let bench = Bench::new("cle");
+    let pc = bench.dir.join("pc");
+    let store = SaveStore::new(&pc);
+    let api = bench.player();
+    // Un dossier du même nom : illisible sur tous les systèmes.
+    std::fs::create_dir_all(pc.join("synchro.json")).unwrap();
+    let e = store.go_online(&api).unwrap_err().to_string();
+    assert!(e.contains("synchro.json"), "{e}");
+    std::fs::remove_dir(pc.join("synchro.json")).unwrap();
+
+    std::fs::write(pc.join("synchro.json"), "{ \"account\": \"cle").unwrap();
+    store.go_online(&api).unwrap();
+    assert!(store.is_online());
+    assert_eq!(
+        std::fs::read_to_string(pc.join("synchro.json.abime")).unwrap(),
+        "{ \"account\": \"cle"
+    );
 }

@@ -20,6 +20,25 @@ Le rendu de SimpleEngine repose sur **wgpu** (Vulkan et DirectX 12 sous Windows,
 - Shaders **WGSL** validés hors GPU par `naga` : l'IA peut écrire un shader et vérifier qu'il compile.
 - Upscaling pour les petites cartes graphiques : **temporel** (TAAU maison, le plus fidèle) ou FSR 1.
 
+### Nuages et météo vivants
+
+Le ciel vivant remplace la météo unique par de vrais nuages et des averses qui se déplacent. Dites à l'IA « fais passer un orage de la ville vers le port » ou « des petits nuages de beau temps », ou ouvrez **Ciel et météo** dans l'inspecteur de l'environnement.
+
+- On voit l'averse arriver de loin ; elle arrose un endroit puis un autre, au même moment pour tous les joueurs.
+- L'éclair illumine le nuage, le tonnerre suit : 3 secondes par kilomètre.
+- La pluie assombrit le sol et laisse des flaques, puis tout sèche.
+- Halo autour du soleil sous un voile de glace, arc-en-ciel quand le soleil est dans le dos et l'averse devant.
+
+| Outil | Rôle |
+|---|---|
+| `add_weather` | averse (`shower`), orage (`storm`) ou front (`front`) : départ, arrivée, vitesse, pluie, éclairs |
+| `set_sky` | part de chaque sorte de nuages, température, humidité, vitesse du ciel (`speed` 60 = une heure en une minute) |
+| `get_sky` | nuages et phénomènes en cours, et temps qu'il fait en un lieu |
+| `sky_forecast` | quand il pleuvra à chaque lieu, combien, et les prochains éclairs, sans lancer le jeu |
+| `remove_weather` | retirer un phénomène |
+
+Une scène d'avant garde son ciel simple jusqu'au premier `set_sky` ou `add_weather`. Scène d'exemple : `scenes/orage.sescene`.
+
 ### Fumée, feu et explosions
 
 Un feu se décrit par sa puissance, une explosion par sa masse de combustible ; le moteur simule le gaz chaud, l'oxygène, la suie et la lumière. Dites à l'IA « ajoute un feu de camp devant la maison » ou « une explosion avec des étincelles toutes les 8 secondes », ou utilisez les boutons de l'onglet **Particules**.
@@ -38,6 +57,14 @@ Un feu se décrit par sa puissance, une explosion par sa masse de combustible ; 
 | `duration`, `repeat` | durée et répétition (s) | 0 = sans fin, une seule fois |
 
 Côté IA : `fire_create`, `fire_set`, `fire_measure` (image et mesures à l'âge voulu, sans lancer le jeu). Huit effets simulés au plus par image, les plus proches de la caméra ; pour des dizaines de petits effets, préférer `effect_from_text`. Scène d'exemple : `scenes/explosion_nuit.sescene`.
+
+### Lampes réalistes
+
+Quatre lampes : ampoule (`point`), projecteur (`spot`), panneau (`panel`) et tube (`tube`), plus le soleil. Leur puissance s'écrit en **lumens**, comme sur l'emballage, et celle du soleil en **lux**. Dites à l'IA « ajoute un néon rose de 2 mètres au-dessus de la porte » ou « mets une lampe torche de 1000 lumens dans la main du joueur » : elle utilise `light_add` (`kind`, `lumens`, `angle`, `size`, `direction`), puis `light_set` pour ajuster.
+
+- Un fichier **IES** d'un fabricant de luminaires, déposé dans les assets et nommé dans `ies`, donne la vraie forme de sa lumière.
+- Un objet au matériau lumineux (`emissive`) éclaire vraiment ce qui l'entoure, à partir du préréglage moyen.
+- « Vérifie que la lumière de ma scène est juste » : `compare_with_reference` compare l'image du jeu à une image calculée rayon par rayon et montre les écarts.
 
 ### Image finale : mouvement, couleurs, HDR
 
@@ -84,6 +111,12 @@ Côté IA : `set_raytracing` (`auto`, `off`, `shadows`, `full`, `path_tracing`),
 - **Terrain** sculptable avec grottes, **streaming** par tuiles autour du joueur.
 - **Peuplement** automatique (végétation, villes, rues) et **navigation** des PNJ.
 - **Construction** par les joueurs (murs, meubles, cultures), **véhicules**.
+
+### Très grands mondes
+
+Une carte peut s'étendre sur plus de 100 km. À cette distance du centre, l'image ne tremble pas et la physique donne le même résultat qu'au centre, à moins d'un millimètre près. Il n'y a rien à activer : placez vos objets où vous voulez, dans l'éditeur, par le MCP ou en Luau.
+
+Les positions données par les outils et les scripts sont exactes partout. Dans un script, gardez-les telles quelles : arrondir une coordonnée de 100 000 m fait perdre des millimètres.
 
 ## Personnages
 

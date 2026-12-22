@@ -126,6 +126,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                     "stretch": { "type": "number" },
                     "bend": { "type": "number" },
                     "pin_height": { "type": "number" },
+                    "friction": { "type": "number" },
                     "enabled": { "type": "boolean" }
                 }),
                 &["id"],
@@ -155,6 +156,7 @@ fn invalid(e: impl std::fmt::Display) -> String {
 
 impl ToolContext<'_> {
     fn catalog(&self) -> Result<Catalog, String> {
+        crate::dispatch::bring(self.assets_root, "characters")?;
         Catalog::load(self.assets_root).map_err(invalid)
     }
 
@@ -393,6 +395,7 @@ impl ToolContext<'_> {
             "stretch",
             "bend",
             "pin_height",
+            "friction",
             "enabled",
         ] {
             if let Some(v) = args.get(key) {

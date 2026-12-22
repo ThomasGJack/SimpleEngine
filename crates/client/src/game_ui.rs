@@ -10,11 +10,14 @@ use std::time::{Duration, Instant};
 
 use bevy_ecs::world::World;
 use glam::Vec2;
+use se_access::{ReaderAction, ReaderActions};
 use se_ecs::{ComponentRegistry, Name};
 use se_input::{Gamepads, InputMap, InputState};
 use se_render::{Camera2d, Sprite};
-use se_ui::{FlowEvent, TextureLoader, Theme, UiFlow, UiInput, UiRenderer};
+use se_ui::{FlowEvent, TextureLoader, Theme, UiFlow, UiInput, UiRenderer, UiValue};
 use winit::event::KeyEvent;
+
+use crate::text_entry;
 
 /// Dossier des écrans, relatif aux assets.
 pub const UI_DIR: &str = "ui";
@@ -104,12 +107,54 @@ pub fn insert_flow(world: &mut World, assets: &Path, start: Option<&str>) -> (bo
     {
         messages.push(e.to_string());
     }
+    if !world.contains_resource::<se_ui::AccessibilitySettings>() {
+        messages.extend(crate::accessibility::load(world, assets));
+    }
     world.insert_non_send(flow);
+    sync_settings(world);
     (true, messages)
+}
+
+/// Traductions déjà données aux écrans ([`se_i18n::Translator::revision`]).
+#[derive(bevy_ecs::resource::Resource)]
+struct ShownLanguage(u64);
+
+/// Donne aux écrans la langue du jeu et l'accessibilité choisie par le joueur.
+pub fn sync_settings(world: &mut World) {
+    sync_language(world);
+    if let Some(mut flow) = world.remove_non_send::<UiFlow>() {
+        crate::accessibility::sync(world, &mut flow);
+        world.insert_non_send(flow);
+    }
+}
+
+/// Donne aux écrans la langue du jeu : textes `@clé` traduits, interface en miroir pour l'arabe
+/// et l'hébreu. Ne fait rien si les traductions n'ont pas changé.
+fn sync_language(world: &mut World) {
+    let Some(i18n) = world.get_resource::<se_script::ScriptI18n>() else {
+        return;
+    };
+    let revision = i18n.0.revision();
+    if world
+        .get_resource::<ShownLanguage>()
+        .is_some_and(|s| s.0 == revision)
+    {
+        return;
+    }
+    let (strings, rtl) = (
+        i18n.0.strings(),
+        se_i18n::is_right_to_left(i18n.0.language()),
+    );
+    if let Some(mut flow) = world.get_non_send_mut::<UiFlow>() {
+        // Un écran devenu invalide garde son ancienne version ; `scan` signale déjà l'erreur.
+        let _ = flow.set_language(strings, rtl);
+        world.insert_resource(ShownLanguage(revision));
+    }
 }
 
 /// Donne aux widgets liés (`bind`) la valeur actuelle de l'ECS.
 pub fn apply_bindings(world: &mut World, registry: &ComponentRegistry) {
+    sync_settings(world);
     let Some(mut flow) = world.remove_non_send::<UiFlow>() else {
         return;
     };
@@ -124,6 +169,33 @@ pub fn apply_bindings(world: &mut World, registry: &ComponentRegistry) {
     world.insert_non_send(flow);
 }
 
+/// Souris du joueur sur les écrans posés dans la scène.
+fn panel_pointer(
+    world: &mut World,
+    screen: (u32, u32),
+    cursor: Option<Vec2>,
+    click: bool,
+) -> Vec<FlowEvent> {
+    let (Some(cursor), true) = (
+        cursor,
+        world.contains_non_send::<crate::world_panels::WorldPanels>(),
+    ) else {
+        return Vec::new();
+    };
+    let size = Vec2::new(screen.0 as f32, screen.1 as f32);
+    let Some(view) = crate::pick::camera_view(world, cursor, size) else {
+        return Vec::new();
+    };
+    crate::world_panels::pointer(world, &view, click).1
+}
+
+/// Ce que le moteur fait lui-même des événements des écrans : accessibilité et repère de la
+/// carte. Renvoie les lignes pour la console.
+pub fn on_events(world: &mut World, events: &[FlowEvent]) -> Option<String> {
+    crate::world_map::on_events(world, events);
+    crate::accessibility::on_events(world, events)
+}
+
 /// UI en jeu d'un client.
 pub struct GameUi {
     assets: PathBuf,
@@ -131,6 +203,7 @@ pub struct GameUi {
     input: InputState,
     gamepads: Gamepads,
     last_check: Instant,
+    last_frame: Instant,
     /// Messages pour la console (écrans invalides, actions…).
     pub messages: Vec<String>,
 }
@@ -143,23 +216,58 @@ impl GameUi {
         assets: &Path,
         start: Option<&str>,
     ) -> (Option<Self>, Vec<String>) {
-        let (loaded, messages) = load_flow(world, assets, start);
+        let (loaded, mut messages) = load_flow(world, assets, start);
         if !loaded {
             return (None, messages);
         }
-        Self::with_flow(assets, messages)
+        let (ui, more) = Self::new(assets);
+        messages.extend(more);
+        (Some(ui), messages)
+    }
+
+    /// UI d'un jeu en ligne : écrans du projet s'il en a, plus ceux livrés avec le moteur
+    /// (`screens`, textes `.seui`) qu'il n'a pas redéfinis.
+    ///
+    /// # Errors
+    /// Police illisible ou écran livré invalide.
+    pub fn with_screens(
+        world: &mut World,
+        assets: &Path,
+        screens: &[&str],
+    ) -> anyhow::Result<(Self, Vec<String>)> {
+        if world.get_non_send::<UiFlow>().is_none() {
+            let font = crate::hud::project_font(assets)?;
+            let flow = UiFlow::new(assets.join(UI_DIR), font, Theme::forge_doux())?;
+            world.insert_non_send(flow);
+        }
+        if let Some(mut flow) = world.get_non_send_mut::<UiFlow>() {
+            for text in screens {
+                let doc = se_ui::ScreenDoc::parse(text, "écran du moteur")?;
+                if flow.doc(&doc.name).is_err() {
+                    flow.insert(doc)?;
+                }
+            }
+        }
+        if !world.contains_resource::<se_ui::AccessibilitySettings>() {
+            crate::accessibility::load(world, assets);
+        }
+        sync_settings(world);
+        Ok(Self::new(assets))
     }
 
     /// Comme [`Self::load`], même si le jeu n'a pas d'écrans à lui.
     pub fn load_empty(world: &mut World, assets: &Path) -> (Option<Self>, Vec<String>) {
-        let (loaded, messages) = insert_flow(world, assets, None);
+        let (loaded, mut messages) = insert_flow(world, assets, None);
         if !loaded {
             return (None, messages);
         }
-        Self::with_flow(assets, messages)
+        let (ui, more) = Self::new(assets);
+        messages.extend(more);
+        (Some(ui), messages)
     }
 
-    fn with_flow(assets: &Path, mut messages: Vec<String>) -> (Option<Self>, Vec<String>) {
+    fn new(assets: &Path) -> (Self, Vec<String>) {
+        let mut messages = Vec::new();
         let input = match InputMap::from_toml_str(UI_INPUT, Path::new("ui (défaut)")) {
             Ok(map) => InputState::new(map),
             Err(e) => {
@@ -173,9 +281,10 @@ impl GameUi {
             input,
             gamepads: Gamepads::new(),
             last_check: Instant::now(),
+            last_frame: Instant::now(),
             messages: Vec::new(),
         };
-        (Some(ui), messages)
+        (ui, messages)
     }
 
     /// Le GPU a été perdu : les textures seront recréées au prochain dessin (phase 120).
@@ -202,9 +311,106 @@ impl GameUi {
         self.input.handle_key_event(event);
     }
 
+    /// Saisie dans le champ de texte qui a le focus : vrai si l'événement est pour lui (il ne
+    /// doit alors ni piloter le jeu, ni naviguer dans l'écran).
+    pub fn handle_text_event(world: &mut World, event: &winit::event::WindowEvent) -> bool {
+        let Some(mut flow) = world.get_non_send_mut::<UiFlow>() else {
+            return false;
+        };
+        let Some(composing) = flow
+            .top()
+            .and_then(|ui| ui.focused_input())
+            .map(|(_, e)| e.composing())
+        else {
+            return false;
+        };
+        match text_entry::translate(event, composing) {
+            text_entry::Entry::Edit(edit) => flow.edit_text(&edit),
+            text_entry::Entry::Taken => true,
+            text_entry::Entry::Other => false,
+        }
+    }
+
+    /// Curseur du champ de texte actif (unités virtuelles), pour la fenêtre de l'IME.
+    #[must_use]
+    pub fn caret(world: &World) -> Option<se_ui::Rect> {
+        world.get_non_send::<UiFlow>()?.top()?.caret_rect()
+    }
+
     /// Relâche tout (fenêtre inactive).
     pub fn release_all(&mut self) {
         self.input.release_all();
+    }
+
+    /// Exécute une demande du lecteur d'écran (une par image, comme un appui du joueur).
+    fn obey_reader(
+        &mut self,
+        world: &mut World,
+        flow: &mut UiFlow,
+        mut input: UiInput,
+    ) -> (UiInput, Vec<FlowEvent>) {
+        let mut events = Vec::new();
+        let Some(mut actions) = world.get_resource_mut::<ReaderActions>() else {
+            return (input, events);
+        };
+        if actions.0.is_empty() {
+            return (input, events);
+        }
+        let action = actions.0.remove(0);
+        let found = flow
+            .current()
+            .zip(flow.top())
+            .and_then(|(name, ui)| se_access::screen_reader::target(name, ui, &action));
+        // L'écran a changé entre-temps : la demande n'a plus d'objet.
+        let Some((widget, key)) = found else {
+            return (input, events);
+        };
+        if let Some(ui) = flow.top_mut() {
+            ui.set_focus(Some(widget));
+        }
+        match action {
+            ReaderAction::Focus(_) => {}
+            ReaderAction::Press(_) => input.accept = true,
+            ReaderAction::Increase(_) => input.right = true,
+            ReaderAction::Decrease(_) => input.left = true,
+            ReaderAction::Set(_, value) => {
+                if let Some(key) = key {
+                    match flow.set_value(&key, UiValue::Number(value)) {
+                        Ok(event) => events.push(event),
+                        Err(e) => self.messages.push(e.to_string()),
+                    }
+                }
+            }
+        }
+        // La souris immobile ne reprend pas le focus.
+        input.pointer = None;
+        (input, events)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn press_for_test(&mut self, key: winit::keyboard::KeyCode, down: bool) {
+        let input = se_input::PhysicalInput::Key(format!("{key:?}"));
+        if down {
+            self.input.press(input);
+        } else {
+            self.input.release(&input);
+        }
+    }
+
+    /// Les menus se parcourent aussi d'une seule main.
+    fn use_hand(&mut self, world: &World) {
+        let hand = world
+            .get_resource::<se_access::PlayerAssist>()
+            .map(|a| a.settings.one_hand)
+            .unwrap_or_default();
+        let mut map = self.input.map().clone();
+        let mut assist = map.assist();
+        if assist.one_hand != hand {
+            assist.one_hand = hand;
+            if map.set_assist(assist).is_ok() {
+                self.input.set_map(map);
+            }
+        }
     }
 
     /// Une image : entrées, rechargement à chaud, liaisons ECS. `pointer` est en pixels écran.
@@ -216,6 +422,7 @@ impl GameUi {
         pointer: Option<Vec2>,
         click: bool,
     ) -> Vec<FlowEvent> {
+        self.use_hand(world);
         self.gamepads.poll(&mut self.input);
         self.input.update();
         let Some(mut flow) = world.remove_non_send::<UiFlow>() else {
@@ -234,7 +441,12 @@ impl GameUi {
                 Err(e) => self.messages.push(e.to_string()),
             }
         }
+        let now = Instant::now();
+        // Une image très longue (chargement) ne saute pas les transitions.
+        flow.advance((now - self.last_frame).as_secs_f32().min(0.1));
+        self.last_frame = now;
         let size = ui_size(screen);
+        let cursor = pointer;
         let pointer = pointer.and_then(|p| {
             flow.top()
                 .map(|ui| ui.screen_to_ui(p, Vec2::new(screen.0 as f32, screen.1 as f32)))
@@ -249,15 +461,28 @@ impl GameUi {
             pointer,
             click,
         };
-        let events = match flow.frame(&input, size) {
+        let (input, asked) = self.obey_reader(world, &mut flow, input);
+        let mut events = match flow.frame(&input, size) {
             Ok(e) => e,
             Err(e) => {
                 self.messages.push(e.to_string());
                 Vec::new()
             }
         };
+        events.extend(asked);
+        // Un menu ouvert garde la souris ; un simple affichage la laisse aux écrans du monde.
+        let menu = flow.top().is_some_and(|ui| !ui.focusables().is_empty());
         world.insert_non_send(flow);
         apply_bindings(world, registry);
+        crate::world_map::update(world, &self.assets, false);
+        crate::world_panels::sync(world, registry, &self.assets);
+        if !menu {
+            events.extend(panel_pointer(world, screen, cursor, click));
+        }
+        self.messages.extend(on_events(world, &events));
+        if let Some(mut panels) = world.get_non_send_mut::<crate::world_panels::WorldPanels>() {
+            self.messages.append(&mut panels.messages);
+        }
         se_script_api::ui::report_events(world, &events);
         for e in &events {
             if let FlowEvent::Action { action, screen, .. } = e {

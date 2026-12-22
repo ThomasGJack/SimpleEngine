@@ -1,6 +1,7 @@
 //! Création du moteur de rendu et préparation des pipelines.
 
 use super::*;
+use crate::three::pipelines::both;
 
 impl Renderer3d {
     /// Crée les pipelines pour une cible de couleur au format `target_format`.
@@ -62,6 +63,7 @@ impl Renderer3d {
             entries: &[
                 dynamic_entry(0, wgpu::ShaderStages::VERTEX, 64),
                 storage_entry(1),
+                storage_entry(2),
             ],
         });
         let gi_project_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -71,6 +73,11 @@ impl Renderer3d {
                 texture_entry(
                     1,
                     wgpu::TextureSampleType::Float { filterable: false },
+                    wgpu::TextureViewDimension::D2Array,
+                ),
+                texture_entry(
+                    2,
+                    wgpu::TextureSampleType::Depth,
                     wgpu::TextureViewDimension::D2Array,
                 ),
             ],
@@ -142,6 +149,51 @@ impl Renderer3d {
             None,
             (shadow_bias, true, None),
         );
+        // Teinte du soleil : produit des faces traversées, profondeur de la plus proche du soleil.
+        let sun_tint_target = [Some(wgpu::ColorTargetState {
+            format: SUN_TINT_FORMAT,
+            blend: Some(wgpu::BlendState {
+                color: wgpu::BlendComponent {
+                    src_factor: wgpu::BlendFactor::Dst,
+                    dst_factor: wgpu::BlendFactor::Zero,
+                    operation: wgpu::BlendOperation::Add,
+                },
+                alpha: wgpu::BlendComponent {
+                    src_factor: wgpu::BlendFactor::One,
+                    dst_factor: wgpu::BlendFactor::One,
+                    operation: wgpu::BlendOperation::Min,
+                },
+            }),
+            write_mask: wgpu::ColorWrites::ALL,
+        })];
+        let sun_tint_pipelines = ["vs_tint", "vs_tint_skinned"].map(|entry| {
+            let layouts = vertex_layouts();
+            let skinned = entry.ends_with("skinned");
+            crate::three::pipelines::render(
+                device,
+                &wgpu::RenderPipelineDescriptor {
+                    label: Some("se_render.sun_tint_pipeline"),
+                    layout: Some(&shadow_pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module: &shadow_shader,
+                        entry_point: Some(entry),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        buffers: if skinned { &layouts[..] } else { &layouts[..2] },
+                    },
+                    primitive: wgpu::PrimitiveState::default(),
+                    depth_stencil: None,
+                    multisample: wgpu::MultisampleState::default(),
+                    fragment: Some(wgpu::FragmentState {
+                        module: &shadow_shader,
+                        entry_point: Some("fs_tint"),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        targets: &sun_tint_target,
+                    }),
+                    multiview_mask: None,
+                    cache: None,
+                },
+            )
+        });
         // Hystérésis : nouvelle valeur × (1 − h) + ancienne × h, h = constante de mélange.
         let hysteresis = wgpu::BlendComponent {
             src_factor: wgpu::BlendFactor::OneMinusConstant,
@@ -184,6 +236,7 @@ impl Renderer3d {
             mapped_at_creation: false,
         });
         let sun_shadows = DepthArray::new(device, "se_render.sun_shadows", 1, 1);
+        let sun_tint = TintArray::new(device, 1, 1);
         let point_shadows = DepthArray::new(device, "se_render.point_shadows", 1, 6);
         let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("se_render.shadow_sampler"),
@@ -207,32 +260,14 @@ impl Renderer3d {
         let overrides = override_buffer(device, override_capacity);
         let morph_weight_capacity = 1024;
         let morph_weights = weight_buffer(device, morph_weight_capacity);
-        let lueur = LueurRenderer::new(gpu, gpu.ray_tracing().ray_query);
-        let myriade = MyriadeGpu::new(device);
-        let groups = make_groups(
-            device,
-            &GroupInputs {
-                scene_layout: &scene_layout,
-                shadow_layout: &shadow_layout,
-                view_buffer: &view_buffer,
-                lights_buffer: &lights_buffer,
-                shadow_buffer: &shadow_buffer,
-                joints: &joints,
-                morph_weights: &morph_weights,
-                overrides: &overrides,
-                sun_shadows: &sun_shadows,
-                sun_cascades: 1,
-                point_shadows: &point_shadows.view,
-                shadow_sampler: &shadow_sampler,
-                sh: &sh_view,
-                env: &dummy_cube,
-                dummy_cube: &dummy_cube,
-                env_sampler: &env_sampler,
-                lueur: lueur.bindings(),
-                myriade: &myriade,
-            },
-        );
-        let rt = {
+        let clouds = CloudRenderer::new(gpu);
+        // Phase 151 : chaque famille de pipelines se crée sur son cœur.
+        let wind = WindBuffer::new(device);
+        let variant = PbrVariant {
+            samples: 1,
+            layers_and_style: false,
+        };
+        let ray_traced = || {
             let support = gpu.ray_tracing();
             support.ray_query.then(|| {
                 let mut entries = scene_entries();
@@ -246,6 +281,10 @@ impl Renderer3d {
                         count: None,
                     });
                 }
+                entries.push(storage_entry_for(
+                    RT_MATERIALS_BINDING,
+                    wgpu::ShaderStages::FRAGMENT,
+                ));
                 entries.push(wgpu::BindGroupLayoutEntry {
                     binding: RT_SHADOW_PARAMS_BINDING,
                     visibility: wgpu::ShaderStages::FRAGMENT,
@@ -288,7 +327,9 @@ impl Renderer3d {
                     pipelines: Vec::new(),
                     scene_layout: rt_scene,
                     reference: None,
+                    sky: SkyTable::new(device),
                     hybrid: HybridTracer::new(gpu, support.vertex_return, HDR_FORMAT),
+                    light: None,
                     shadow_params: device.create_buffer(&wgpu::BufferDescriptor {
                         label: Some("se_render.rt_shadow_params"),
                         size: 16,
@@ -298,6 +339,118 @@ impl Renderer3d {
                 }
             })
         };
+        let pbr = || {
+            let layouts = (
+                &pipeline_layout,
+                &morph_pipeline_layout,
+                &glass_pipeline_layout,
+            );
+            both(
+                || pbr_set(device, layouts, &shader, variant),
+                || {
+                    both(
+                        || outline_set(device, &pipeline_layout, &shader, 1),
+                        || capture_set(device, &pipeline_layout, &shader),
+                    )
+                },
+            )
+        };
+        let ((lueur, rt), ((base, (outlines, capture_pipelines)), others)) = both(
+            || {
+                both(
+                    || LueurRenderer::new(gpu, gpu.ray_tracing().ray_query),
+                    ray_traced,
+                )
+            },
+            || {
+                both(pbr, || {
+                    both(
+                        || {
+                            both(
+                                || PostProcessor::new(gpu, target_format),
+                                || EffectsRenderer::new(gpu, target_format, vitrail.glass_layout()),
+                            )
+                        },
+                        || {
+                            both(
+                                || {
+                                    both(
+                                        || {
+                                            MailleRenderer::new(
+                                                gpu,
+                                                &scene_layout,
+                                                &shadow_layout,
+                                                wind.buffer(),
+                                            )
+                                        },
+                                        || {
+                                            MassiveRenderer::new(
+                                                gpu,
+                                                clouds.shared().0,
+                                                wind.buffer(),
+                                            )
+                                        },
+                                    )
+                                },
+                                || {
+                                    both(
+                                        || {
+                                            NatureRenderer::new(
+                                                gpu,
+                                                clouds.shared().0,
+                                                wind.buffer(),
+                                            )
+                                        },
+                                        || {
+                                            both(
+                                                || Upscaler::new(gpu, target_format),
+                                                || {
+                                                    crate::three::volume::VolumeRenderer::new(
+                                                        gpu,
+                                                        vitrail.glass_layout(),
+                                                    )
+                                                },
+                                            )
+                                        },
+                                    )
+                                },
+                            )
+                        },
+                    )
+                })
+            },
+        );
+        let ((post, effects), ((maille, massive), (nature, (upscaler, volumes)))) = others;
+        let post = post?;
+        let base = vec![(variant, base)];
+        let outlines = vec![(1, outlines)];
+        let myriade = MyriadeGpu::new(device);
+        myriade.write_lobes(&gpu.queue);
+        let groups = make_groups(
+            device,
+            &GroupInputs {
+                scene_layout: &scene_layout,
+                shadow_layout: &shadow_layout,
+                view_buffer: &view_buffer,
+                lights_buffer: &lights_buffer,
+                shadow_buffer: &shadow_buffer,
+                joints: &joints,
+                morph_weights: &morph_weights,
+                overrides: &overrides,
+                sun_shadows: &sun_shadows,
+                sun_tint: &sun_tint.view,
+                sun_cascades: 1,
+                point_shadows: &point_shadows.view,
+                shadow_sampler: &shadow_sampler,
+                sh: &sh_view,
+                env: &dummy_cube,
+                dummy_cube: &dummy_cube,
+                env_sampler: &env_sampler,
+                lueur: lueur.bindings(),
+                myriade: &myriade,
+                clouds: clouds.shade(),
+            },
+        );
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("se_render.material_sampler"),
             address_mode_u: wgpu::AddressMode::Repeat,
@@ -314,28 +467,6 @@ impl Renderer3d {
         let white = white_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let instance_capacity = 64;
         let instances = Self::create_instance_buffer(device, instance_capacity);
-        let variant = PbrVariant {
-            samples: 1,
-            layers_and_style: false,
-        };
-        let base = vec![(
-            variant,
-            pbr_set(
-                device,
-                (
-                    &pipeline_layout,
-                    &morph_pipeline_layout,
-                    &glass_pipeline_layout,
-                ),
-                &shader,
-                variant,
-            ),
-        )];
-        let outlines = vec![(1, outline_set(device, &pipeline_layout, &shader, 1))];
-        let capture_pipelines = capture_set(device, &pipeline_layout, &shader);
-        let post = PostProcessor::new(gpu, target_format)?;
-        let wind = WindBuffer::new(device);
-        let maille = MailleRenderer::new(gpu, &scene_layout, &shadow_layout, wind.buffer());
         Ok(Self {
             base_module: shader,
             base,
@@ -347,14 +478,15 @@ impl Renderer3d {
             custom: HashMap::new(),
             overrides,
             override_capacity,
-            effects: EffectsRenderer::new(gpu, target_format, vitrail.glass_layout()),
+            effects,
             style_target: None,
-            upscaler: Upscaler::new(gpu, target_format),
+            panels: None,
+            upscaler,
             shadow_pipeline,
             skinned_shadow_pipeline,
             pbr_morph_layout: morph_pipeline_layout,
             pbr_glass_layout: glass_pipeline_layout,
-            volumes: crate::three::volume::VolumeRenderer::new(gpu, vitrail.glass_layout()),
+            volumes,
             volume_lights: Vec::new(),
             vitrail,
             morph_layout,
@@ -372,6 +504,8 @@ impl Renderer3d {
             groups,
             groups_dirty: false,
             sun_shadows,
+            sun_tint,
+            sun_tint_pipelines,
             sun_cascades: 1,
             point_shadows,
             sh_view,
@@ -388,8 +522,12 @@ impl Renderer3d {
             env_mip,
             env_mip_layout,
             gi_grid: None,
+            lamp_shapes: Vec::new(),
+            light_profiles: Vec::new(),
             gi_cursor: 0,
             env_position: None,
+            env_wanted: Vec3::ZERO,
+            env_boxes: 0,
             env_cursor: 0,
             sampler,
             white,
@@ -404,7 +542,7 @@ impl Renderer3d {
             reference_hold: false,
             reference_error: None,
             early_submitted: false,
-            massive: MassiveRenderer::new(gpu, wind.buffer()),
+            massive,
             maille,
             maille_proxies: BTreeMap::new(),
             ranks_dirty: false,
@@ -413,7 +551,8 @@ impl Renderer3d {
             sort_scratch: SortScratch::default(),
             hlod_stats: (0, 0),
             hlod_scratch: Vec::new(),
-            nature: NatureRenderer::new(gpu, wind.buffer()),
+            nature,
+            clouds,
             wind,
             liquid: None,
             lueur,
@@ -432,6 +571,7 @@ impl Renderer3d {
             split: (0, 1),
             view_histories: Vec::new(),
             velocity: None,
+            origin: DVec3::ZERO,
             shadow_cache: ShadowCache::default(),
             cascade_anchors: CascadeAnchors::default(),
             point_slots: [None; MAX_SHADOWED_POINT_LIGHTS],
@@ -466,6 +606,7 @@ impl Renderer3d {
             morph_weights: &self.morph_weights,
             overrides: &self.overrides,
             sun_shadows: &self.sun_shadows,
+            sun_tint: &self.sun_tint.view,
             sun_cascades: self.sun_cascades,
             point_shadows: &self.point_shadows.view,
             shadow_sampler: &self.shadow_sampler,
@@ -475,6 +616,7 @@ impl Renderer3d {
             env_sampler: &self.env_sampler,
             lueur: self.lueur.bindings(),
             myriade: &self.myriade,
+            clouds: self.clouds.shade(),
         }
     }
 
@@ -494,8 +636,9 @@ impl Renderer3d {
         });
         self.velocity
             .get_or_insert_with(|| VelocityPass::new(&gpu.device));
-        self.liquid
-            .get_or_insert_with(|| LiquidRenderer::new(gpu, self.nature.shared().0));
+        self.liquid.get_or_insert_with(|| {
+            LiquidRenderer::new(gpu, self.nature.shared().0, self.clouds.shared().0)
+        });
         for samples in [msaa, 1] {
             self.ensure_samples(&gpu.device, samples);
             self.nature.ensure_samples(&gpu.device, samples);
@@ -606,13 +749,32 @@ impl Renderer3d {
             );
             self.occluder_pipelines.push((samples, pipeline));
         }
-        self.effects.ensure_samples(device, samples);
-        self.volumes.ensure_samples(device, samples);
-        self.massive.ensure_samples(device, samples);
-        self.maille.ensure_samples(device, samples);
-        if let Some(crowd) = self.crowd.as_mut() {
-            crowd.ensure_samples(device, samples);
-        }
+        let (effects, volumes) = (&mut self.effects, &mut self.volumes);
+        let (massive, maille) = (&mut self.massive, &mut self.maille);
+        let crowd = &mut self.crowd;
+        both(
+            || {
+                both(
+                    || effects.ensure_samples(device, samples),
+                    || volumes.ensure_samples(device, samples),
+                )
+            },
+            || {
+                both(
+                    || massive.ensure_samples(device, samples),
+                    || {
+                        both(
+                            || maille.ensure_samples(device, samples),
+                            || {
+                                if let Some(crowd) = crowd {
+                                    crowd.ensure_samples(device, samples);
+                                }
+                            },
+                        )
+                    },
+                )
+            },
+        );
     }
 
     pub(super) fn create_instance_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {

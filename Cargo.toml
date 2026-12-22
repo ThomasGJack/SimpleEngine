@@ -3,9 +3,13 @@ exclude = ["vendor"]
 resolver = "3"
 members = [
     "crates/matter",
+    "crates/access",
     "crates/destruction",
     "crates/liquid",
     "crates/wind",
+    "crates/gas",
+    "crates/heat",
+    "crates/electric",
     "crates/anim",
     "crates/core",
     "crates/ecs",
@@ -53,6 +57,8 @@ members = [
     "crates/character",
     "crates/cloth",
     "crates/shader",
+    "crates/seasons",
+    "crates/sky",
     "crates/brain",
     "crates/installer",
     "crates/vcs",
@@ -95,6 +101,7 @@ se_anim = { path = "crates/anim" }
 se_core = { path = "crates/core" }
 se_render = { path = "crates/render" }
 se_color = { path = "crates/color" }
+se_access = { path = "crates/access" }
 se_ecs = { path = "crates/ecs" }
 se_command = { path = "crates/command" }
 se_script = { path = "crates/script" }
@@ -147,6 +154,8 @@ se_race = { path = "crates/race" }
 se_xr = { path = "crates/xr" }
 se_openxr = { path = "crates/openxr" }
 se_shader = { path = "crates/shader" }
+se_seasons = { path = "crates/seasons" }
+se_sky = { path = "crates/sky" }
 se_vcs = { path = "crates/vcs" }
 se_collab = { path = "crates/collab" }
 se_store = { path = "crates/store" }
@@ -158,12 +167,18 @@ se_portal = { path = "crates/portal" }
 se_walk = { path = "crates/walk" }
 se_starter = { path = "crates/starter" }
 se_matter = { path = "crates/matter" }
+se_heat = { path = "crates/heat" }
+se_electric = { path = "crates/electric" }
 se_destruction = { path = "crates/destruction" }
 se_liquid = { path = "crates/liquid" }
 se_wind = { path = "crates/wind" }
+se_gas = { path = "crates/gas" }
 
 # Phase 1 : fenêtre, rendu, maths, images
 winit = "0.30"
+# Lecteurs d'écran du système (phase 165) : Narrateur et NVDA (UI Automation), VoiceOver, Orca.
+accesskit = "0.25"
+accesskit_winit = "0.34"
 wgpu = "30"
 glam = { version = "0.34", features = ["bytemuck", "serde"] }
 # Tests seulement : décodeur indépendant qui contrôle nos encodeurs de textures (phase 134).
@@ -183,7 +198,7 @@ thiserror = "2"
 # tant que tous les systèmes sont actifs.
 bevy_ecs = { version = "0.20", default-features = false, features = ["std", "debug", "bevy_debug_stepping"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order", "raw_value"] }
+serde_json = { version = "1", features = ["arbitrary_precision", "float_roundtrip", "preserve_order", "raw_value"] }
 
 # Phase 4 : scripts Luau, hot reload
 mlua = { version = "0.12", features = ["luau", "send"] }
@@ -200,7 +215,7 @@ toml = "1"
 # Phase 6 : éditeur
 egui = "0.38"
 egui-wgpu = { version = "0.38", default-features = false }
-egui-winit = { version = "0.38", default-features = false, features = ["clipboard", "links", "wayland", "x11"] }
+egui-winit = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "links", "wayland", "x11"] }
 egui_dock = "0.23"
 
 # Phase 15 : physique, déterministe d'une plateforme à l'autre ; `parallel` (phase 117) est ajouté par `se_physics`
@@ -215,7 +230,7 @@ libloading = "0.8"
 # Phase 84 (Immersion) : casques VR par OpenXR ; `ash` est déjà dans l'arbre par wgpu
 openxr = { version = "0.22", default-features = false, features = ["loaded"] }
 ash = { version = "0.38", default-features = false, features = ["loaded", "std"] }
-rapier3d = { version = "0.36", features = ["enhanced-determinism", "fem"] }
+rapier3d = { package = "rapier3d-f64", version = "0.36", features = ["enhanced-determinism", "fem"] }
 # Phase 16 : build et Steam
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs", "zstd"] }
 steamworks = { version = "0.13", default-features = false }
@@ -227,6 +242,10 @@ cpal = "0.18"
 kira = { version = "0.12", default-features = false, features = ["ogg", "vorbis", "wav", "pcm"] }
 taffy = { version = "0.17", default-features = false, features = ["std", "taffy_tree", "flexbox", "block_layout", "content_size"] }
 ab_glyph = "0.2"
+# Mise en forme de toutes les écritures (arabe, hébreu, hindi…), sens de lecture et coupure des
+# lignes. 0.13 : mêmes HarfRust et Skrifa que l'éditeur (egui), rien en double.
+parley = { version = "0.13", default-features = false, features = ["std"] }
+unicode-segmentation = "1.14"
 
 # Installeur SimpleEngine : fenêtre en rendu logiciel (aucun GPU requis pour installer)
 softbuffer = "0.4"
@@ -276,6 +295,17 @@ getrandom = "0.2"
 # Phase 107 : dans le serveur et les règles d'argent et d'objets, un dépassement d'entier
 # s'arrête au lieu de donner en silence un montant faux. Les calculs prévus passent par
 # `checked_*` / `saturating_*` ; ceci est le dernier filet. `dist` en hérite.
+# Phase 113 : le calcul de la physique tient dans ces crates ; compilés d'un seul tenant, comme
+# dans `dist`, ils vont plus vite.
+[profile.release.package.rapier3d-f64]
+codegen-units = 1
+
+[profile.release.package.parry3d-f64]
+codegen-units = 1
+
+[profile.release.package.se_physics]
+codegen-units = 1
+
 [profile.release.package.se_gameplay]
 overflow-checks = true
 
@@ -344,6 +374,12 @@ opt-level = 2
 
 # Phase 158 : la carte des abris d'une ville (1,6 million de cases) arrêtait 13 s le premier tick
 # d'un serveur de développement.
+[profile.dev.package.se_matter]
+opt-level = 2
+
+[profile.dev.package.se_gas]
+opt-level = 2
+
 [profile.dev.package.se_wind]
 opt-level = 2
 
@@ -359,6 +395,12 @@ opt-level = 2
 [profile.dev.package.se_race]
 opt-level = 2
 
+# Phase 143 : en debug, ce crate écrit une ligne par mot japonais ou chinois mesuré (« No
+# segmentation model » : les dictionnaires, inutiles ici, ne sont pas embarqués).
+[profile.dev.package.icu_provider]
+opt-level = 2
+debug-assertions = false
+
 [workspace.lints.rust]
 unsafe_code = "deny"
 
@@ -373,4 +415,4 @@ zstd = { path = "crates/zstd" }
 # Phase 117 : Rapier corrigé pour les grands mondes, même résultat au bit près
 # (vendor/rapier/LISEZ-MOI.md).
 rapier2d = { path = "vendor/rapier/rapier2d" }
-rapier3d = { path = "vendor/rapier/rapier3d" }
+rapier3d-f64 = { path = "vendor/rapier/rapier3d-f64" }

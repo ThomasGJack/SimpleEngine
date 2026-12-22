@@ -9,7 +9,7 @@ use glam::{Mat4, Vec3};
 
 use super::budget::far_update_period;
 use super::camera::Camera3d;
-use super::post::{HDR_FORMAT, NORMAL_FORMAT};
+use super::post::{HDR_FORMAT, SceneWrite, scene_targets};
 use crate::GpuContext;
 
 pub use obstacles::{
@@ -420,6 +420,8 @@ struct GpuEmitter {
     params: ParticleParams,
     /// Position de l'émetteur.
     center: Vec3,
+    /// Phase 113 : déplacement de l'origine de l'image pas encore appliqué aux particules.
+    shift: Vec3,
 }
 
 /// Pipelines du tri des particules.
@@ -686,18 +688,7 @@ pub(crate) fn effect_pipeline(
     scene: Option<u32>,
 ) -> wgpu::RenderPipeline {
     let targets = match scene {
-        Some(_) => vec![
-            Some(wgpu::ColorTargetState {
-                format: HDR_FORMAT,
-                blend,
-                write_mask: wgpu::ColorWrites::ALL,
-            }),
-            Some(wgpu::ColorTargetState {
-                format: NORMAL_FORMAT,
-                blend: None,
-                write_mask: wgpu::ColorWrites::empty(),
-            }),
-        ],
+        Some(_) => scene_targets(blend, SceneWrite::Overlay).to_vec(),
         None => vec![Some(wgpu::ColorTargetState {
             format,
             blend,
@@ -1149,6 +1140,7 @@ impl EffectsRenderer {
             draw_group,
             capacity,
             center: Vec3::ZERO,
+            shift: Vec3::ZERO,
             cursor: 0,
             accumulator: 0.0,
             last_time: time,
@@ -1174,6 +1166,14 @@ impl EffectsRenderer {
     }
 
     /// Simule les particules jusqu'à l'instant de l'image, les trie, et prépare les décals.
+    /// Phase 113 : l'origine de l'image s'est déplacée de `delta`. Les particules sont décalées
+    /// au prochain pas de simulation.
+    pub(crate) fn move_origin(&mut self, delta: Vec3) {
+        for emitter in self.emitters.values_mut() {
+            emitter.shift += delta;
+        }
+    }
+
     pub(crate) fn prepare(
         &mut self,
         gpu: &GpuContext,
@@ -1290,7 +1290,8 @@ impl EffectsRenderer {
         emitter.done = false;
         emitter.center = system.transform.w_axis.truncate();
         // Phase 94 : émetteur lointain simulé à 15 Hz puis 7,5 Hz (pas de temps cumulé).
-        if !recreate && far_update > 0.0 {
+        let shift = std::mem::take(&mut emitter.shift);
+        if !recreate && far_update > 0.0 && shift == Vec3::ZERO {
             let distance = input
                 .camera
                 .position
@@ -1361,7 +1362,7 @@ impl EffectsRenderer {
                     p.size[0],
                     p.size[1],
                     if p.additive { 1.0 } else { 0.0 },
-                    0.0,
+                    if slot == 0 { shift.x } else { 0.0 },
                 ],
                 color_start: p.color_start,
                 color_end: p.color_end,
@@ -1392,7 +1393,7 @@ impl EffectsRenderer {
                     if p.lit { 1.0 } else { 0.0 },
                     p.streak.clamp(0.0, 1.0),
                     p.soft.max(0.0),
-                    0.0,
+                    if slot == 0 { shift.z } else { 0.0 },
                 ],
             };
             emitter.cursor = (emitter.cursor + count) % emitter.capacity;

@@ -46,6 +46,10 @@ pub struct CarState {
     pub gear: i8,
     /// Pneus éclatés (un bit par roue).
     pub burst: u8,
+    /// Part de l'air de départ encore dans chaque pneu (1 = pression réglée).
+    pub tyre_air: [f32; WHEELS],
+    /// Trou de chaque pneu, en dixièmes de millimètre (0 = intact).
+    pub tyre_hole: [u8; WHEELS],
 }
 
 impl Default for CarState {
@@ -68,14 +72,16 @@ impl Default for CarState {
             snow: 0.0,
             gear: 1,
             burst: 0,
+            tyre_air: [1.0; WHEELS],
+            tyre_hole: [0; WHEELS],
         }
     }
 }
 
-const FLOATS: usize = 2 + 4 * WHEELS + 4 + 8;
+const FLOATS: usize = 2 + 5 * WHEELS + 4 + 8;
 
 /// Taille de [`CarState::encode`] (octets).
-pub const CAR_STATE_BYTES: usize = FLOATS * 4 + 2;
+pub const CAR_STATE_BYTES: usize = FLOATS * 4 + 2 + WHEELS;
 
 impl CarState {
     /// `true` si le pneu `wheel` est éclaté.
@@ -102,6 +108,7 @@ impl CarState {
                 self.wet,
                 self.snow,
             ])
+            .chain(self.tyre_air)
     }
 
     /// Ajoute l'encodage exact à `out`.
@@ -111,6 +118,7 @@ impl CarState {
         }
         out.push(self.gear.to_le_bytes()[0]);
         out.push(self.burst);
+        out.extend_from_slice(&self.tyre_hole);
     }
 
     /// Relit [`Self::encode`]. `None` si la taille ne correspond pas.
@@ -141,8 +149,10 @@ impl CarState {
             fuel_used: one(),
             wet: one(),
             snow: one(),
+            tyre_air: [one(), one(), one(), one()],
             gear: i8::from_le_bytes([bytes[FLOATS * 4]]),
             burst: bytes[FLOATS * 4 + 1],
+            tyre_hole: std::array::from_fn(|i| bytes[FLOATS * 4 + 2 + i]),
         })
     }
 }
@@ -171,6 +181,8 @@ mod tests {
             snow: 0.1,
             gear: -1,
             burst: 0b0101,
+            tyre_air: [1.0, 0.5, 0.25, 1.2],
+            tyre_hole: [0, 12, 3, 255],
         };
         let mut bytes = Vec::new();
         s.encode(&mut bytes);

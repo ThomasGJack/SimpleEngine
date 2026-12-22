@@ -25,6 +25,9 @@
 //! `ville_rp_bench.json` puis quitte), `--offscreen`, `--size LxH`, `--vsync`,
 //! `--out f.json`, `--png f.png` (hors écran : dernière image), `--seed S`.
 //!
+//! La nuit, les phares, les enseignes et une lampe torche (vue de la rue) s'allument ; `--bench`
+//! suit alors une voiture puis marche dans la rue, et le rapport donne le temps de chaque passe.
+//!
 //! Fenêtre : `C` ou `Espace` change de caméra (survol, poursuite d'une voiture, rue,
 //! avion), Échap quitte. Les FPS et les compteurs sont dans le titre.
 
@@ -33,11 +36,15 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
+use bevy_ecs::prelude::{With, World};
 use client::view3d::{self, SceneModels};
 use glam::Vec3;
 use se_command::CommandHistory;
 use se_core::Engine;
-use se_ecs::{Animator, Camera3d, CrowdStats, Model3d, Name, Transform3d};
+use se_ecs::{
+    Animator, Camera3d, CrowdStats, EntityId, LampKind, LocalTransform, Model3d, Name, Parent,
+    PointLight, RenderInfo, Transform3d,
+};
 use se_gameplay::{Shop, ShopEntry};
 use se_living_city::{LivingPlan, spawn_forest};
 use se_mcp::{McpLog, McpRequest, RunState, ToolContent, ToolContext, handle_request};
@@ -82,6 +89,16 @@ const CAR_COLORS: [[f32; 4]; 8] = [
     [0.12, 0.42, 0.22, 1.0],
     [0.95, 0.80, 0.15, 1.0],
 ];
+/// Phares : 1500 lumens chacun, comme de vrais feux de croisement, un peu inclinés vers la route.
+const HEADLIGHT_LUMENS: f32 = 1500.0;
+/// Couleurs des tubes des enseignes.
+const NEON_COLORS: [[f32; 3]; 4] = [
+    [1.0, 0.18, 0.32],
+    [0.15, 0.75, 1.0],
+    [1.0, 0.62, 0.18],
+    [0.45, 1.0, 0.4],
+];
+
 struct Options {
     city: f32,
     walkers: u32,
@@ -99,6 +116,13 @@ struct Options {
     out: PathBuf,
     png: Option<PathBuf>,
     repo_assets: PathBuf,
+}
+
+impl Options {
+    /// Heure où les lampes sont allumées.
+    fn night(&self) -> bool {
+        !(6.5..=19.5).contains(&self.hour)
+    }
 }
 
 fn parse_options() -> Result<Options> {
@@ -223,6 +247,7 @@ struct Counts {
     cars: usize,
     planes: usize,
     trees: u64,
+    lamps: usize,
 }
 
 impl Counts {
@@ -385,6 +410,10 @@ fn build(engine: &mut Engine, options: &Options) -> Result<(bevy_ecs::entity::En
         ))
         .id();
     se_command::assign_ids(&mut engine.world, &engine.registry);
+    if options.night() {
+        counts.lamps = light_up(&mut engine.world);
+        se_command::assign_ids(&mut engine.world, &engine.registry);
+    }
 
     ai.call(
         engine,
@@ -453,6 +482,84 @@ fn spawn_shops(engine: &mut Engine, city: &City, kit: &Kit, wanted: u32) -> usiz
     made
 }
 
+/// Lampe torche tenue par le passant de la vue « rue ».
+#[derive(bevy_ecs::component::Component)]
+struct Torch;
+
+/// Allume la ville : deux phares par voiture, un tube au-dessus de chaque enseigne et une lampe
+/// torche, tous avec leurs ombres. Renvoie le nombre de lampes.
+fn light_up(world: &mut World) -> usize {
+    let cars: Vec<EntityId> = world
+        .query_filtered::<&EntityId, With<TrafficCar>>()
+        .iter(world)
+        .copied()
+        .collect();
+    let headlight = PointLight {
+        kind: LampKind::Spot,
+        color: [1.0, 0.93, 0.82],
+        lumens: Some(HEADLIGHT_LUMENS),
+        angle: 60.0,
+        blend: 0.6,
+        range: 45.0,
+        ..PointLight::default()
+    };
+    for car in &cars {
+        for side in [-0.62, 0.62] {
+            let local = Transform3d {
+                translation: Vec3::new(side, 0.05, -2.3),
+                rotation: Vec3::new(-2.0, 0.0, 0.0),
+                ..Transform3d::IDENTITY
+            };
+            world.spawn((
+                Name("Phare".to_owned()),
+                headlight.clone(),
+                local,
+                Parent {
+                    id: *car,
+                    local: Some(LocalTransform::D3(local)),
+                },
+            ));
+        }
+    }
+    let signs: Vec<Transform3d> = world
+        .query_filtered::<&Transform3d, With<Shop>>()
+        .iter(world)
+        .copied()
+        .collect();
+    for (k, sign) in signs.iter().enumerate() {
+        world.spawn((
+            Name("Néon".to_owned()),
+            PointLight {
+                kind: LampKind::Tube,
+                color: NEON_COLORS[k % NEON_COLORS.len()],
+                lumens: Some(2500.0),
+                range: 14.0,
+                size: Some([2.4, 0.04]),
+                ..PointLight::default()
+            },
+            Transform3d {
+                translation: sign.translation + Vec3::Y * 0.5,
+                scale: Vec3::ONE,
+                ..*sign
+            },
+        ));
+    }
+    world.spawn((
+        Name("Lampe torche".to_owned()),
+        Torch,
+        PointLight {
+            kind: LampKind::Spot,
+            lumens: Some(800.0),
+            angle: 32.0,
+            blend: 0.5,
+            range: 40.0,
+            ..PointLight::default()
+        },
+        Transform3d::IDENTITY,
+    ));
+    cars.len() * 2 + signs.len() + 1
+}
+
 /// Caméras de la démo.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum View {
@@ -471,6 +578,15 @@ impl View {
             Self::Chase => "voiture",
             Self::Street => "rue",
             Self::Plane => "avion",
+        }
+    }
+
+    /// Vue du banc à une image donnée : survol puis poursuite ; la nuit, au ras des lampes.
+    fn of_bench(frame: u32, frames: u32, night: bool) -> Self {
+        match (frame < WARMUP + frames / 2, night) {
+            (true, false) => Self::Aerial,
+            (false, true) => Self::Street,
+            _ => Self::Chase,
         }
     }
 
@@ -549,6 +665,20 @@ fn place_camera(engine: &mut Engine, cam: bevy_ecs::entity::Entity, view: View, 
             c.target = Some(target);
         }
     }
+    // Lampe tenue à la main, un peu à droite et plus bas que les yeux.
+    let forward = (target - eye).normalize_or_zero();
+    let right = forward.cross(Vec3::Y).normalize_or_zero();
+    let mut torches = engine
+        .world
+        .query_filtered::<&mut Transform3d, With<Torch>>();
+    for mut torch in torches.iter_mut(&mut engine.world) {
+        torch.translation = eye + forward * 0.4 + right * 0.3 - Vec3::Y * 0.35;
+        torch.rotation = Vec3::new(
+            forward.y.clamp(-1.0, 1.0).asin().to_degrees() - 4.0,
+            (-forward.x).atan2(-forward.z).to_degrees(),
+            0.0,
+        );
+    }
 }
 
 #[derive(Default)]
@@ -596,6 +726,11 @@ impl Bench {
             "frame_ms_worst": self.worst.as_secs_f64() * 1000.0,
             "fps_avg": 1000.0 / total_ms.max(1e-6),
             "logic_ms_per_frame": Self::ms(self.tick, self.frames),
+            "lamps": counts.lamps,
+            "gpu": engine
+                .world
+                .get_resource::<RenderInfo>()
+                .map(|i| json!({ "gpu_ms": i.profile["gpu_ms"], "passes": i.profile["passes"] })),
             "crowd": crowd,
             "traffic": traffic,
         });
@@ -628,14 +763,9 @@ fn run_offscreen(
     let frames = o.bench.unwrap_or(60);
     let mut bench = Bench::default();
     let step = engine.step();
-    // La moitié des images en survol, l'autre au ras des rues.
     for i in 0..WARMUP + frames {
         let t = i as f32 * step.as_secs_f32();
-        let view = if i < WARMUP + frames / 2 {
-            View::Aerial
-        } else {
-            View::Chase
-        };
+        let view = View::of_bench(i, frames, o.night());
         let logic = Instant::now();
         engine.advance(step);
         let logic = logic.elapsed();
@@ -719,14 +849,8 @@ impl App {
         let logic = logic.elapsed();
         self.last_frame = now;
         let t = self.started.elapsed().as_secs_f32();
-        if self.options.bench.is_some() {
-            // Banc : survol puis poursuite, comme hors écran.
-            let half = WARMUP + self.options.bench.unwrap_or(0) / 2;
-            self.view = if self.frame_index < half {
-                View::Aerial
-            } else {
-                View::Chase
-            };
+        if let Some(frames) = self.options.bench {
+            self.view = View::of_bench(self.frame_index, frames, self.options.night());
         }
         place_camera(&mut self.engine, self.cam, self.view, t, self.options.city);
         let Some(renderer) = &mut self.renderer else {

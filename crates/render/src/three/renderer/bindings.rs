@@ -6,6 +6,10 @@ use super::*;
 pub(super) const RT_TLAS_BINDING: u32 = 12;
 /// TLAS des objets qui bougent, au même groupe.
 pub(super) const RT_TLAS_MOVING_BINDING: u32 = 31;
+/// Matériaux des objets touchés par les rayons (teinte du verre).
+pub(super) const RT_MATERIALS_BINDING: u32 = 32;
+/// Carte de teinte du soleil derrière les objets transparents.
+pub(super) const SUN_TINT_BINDING: u32 = 33;
 /// Phase 104 : réglages des ombres RT douces (cône du soleil, rayons, image).
 pub(super) const RT_SHADOW_PARAMS_BINDING: u32 = 30;
 
@@ -37,6 +41,9 @@ pub(super) fn vertex_layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 3]
         }),
     ]
 }
+
+/// Phase 159 : état des nuages, leur ombre et son échantillonneur dans le groupe de la scène.
+pub(crate) const CLOUD_BINDINGS: [u32; 3] = [24, 25, 26];
 
 /// Entrée de texture de profondeur.
 pub(super) fn depth(
@@ -74,11 +81,27 @@ pub(super) fn scene_entries() -> Vec<wgpu::BindGroupLayoutEntry> {
             wgpu::TextureViewDimension::Cube,
         ),
         sampler_entry(11, wgpu::SamplerBindingType::Filtering),
+        texture_entry(
+            SUN_TINT_BINDING,
+            wgpu::TextureSampleType::Float { filterable: true },
+            wgpu::TextureViewDimension::D2Array,
+        ),
     ];
     // Phase 70 : Lueur.
-    entries.extend(lueur::pbr_layout_entries());
+    entries.extend(lueur::pbr_layout_entries(wgpu::ShaderStages::FRAGMENT));
     // Phase 71 : Myriade.
     entries.extend(myriade::layout_entries());
+    // Phase 159 : ombre des nuages.
+    let [data, shadow, edge] = CLOUD_BINDINGS;
+    entries.extend([
+        uniform_entry(data, wgpu::ShaderStages::FRAGMENT),
+        texture_entry(
+            shadow,
+            wgpu::TextureSampleType::Float { filterable: true },
+            wgpu::TextureViewDimension::D2,
+        ),
+        sampler_entry(edge, wgpu::SamplerBindingType::Filtering),
+    ]);
     entries
 }
 
@@ -198,6 +221,7 @@ pub(super) struct GroupInputs<'a> {
     pub(super) morph_weights: &'a wgpu::Buffer,
     pub(super) overrides: &'a wgpu::Buffer,
     pub(super) sun_shadows: &'a DepthArray,
+    pub(super) sun_tint: &'a wgpu::TextureView,
     /// Cascades du soleil (les couches suivantes ne servent qu'aux ombres par rayons).
     pub(super) sun_cascades: u32,
     pub(super) point_shadows: &'a wgpu::TextureView,
@@ -210,6 +234,8 @@ pub(super) struct GroupInputs<'a> {
     pub(super) lueur: LueurBindings<'a>,
     /// Phase 71 : Myriade (liaisons 20 à 22).
     pub(super) myriade: &'a MyriadeGpu,
+    /// Phase 159 : ombre des nuages (liaisons 24 à 26).
+    pub(super) clouds: (&'a wgpu::Buffer, &'a wgpu::TextureView, &'a wgpu::Sampler),
 }
 
 /// Liaisons du groupe 0 de la passe PBR (`env` : cubemap de la sonde de réflexion).
@@ -274,39 +300,27 @@ pub(super) fn scene_group_entries<'a>(
             resource: wgpu::BindingResource::Sampler(i.env_sampler),
         },
         wgpu::BindGroupEntry {
-            binding: 13,
-            resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                buffer: i.lueur.params,
-                offset: 0,
-                size: wgpu::BufferSize::new(std::mem::size_of::<lueur::LueurParams>() as u64),
-            }),
-        },
-        wgpu::BindGroupEntry {
-            binding: 14,
-            resource: texture(i.lueur.field),
-        },
-        wgpu::BindGroupEntry {
-            binding: 15,
-            resource: texture(i.lueur.cache),
-        },
-        wgpu::BindGroupEntry {
-            binding: 16,
-            resource: texture(i.lueur.irr),
-        },
-        wgpu::BindGroupEntry {
-            binding: 17,
-            resource: texture(i.lueur.vis),
-        },
-        wgpu::BindGroupEntry {
-            binding: 18,
-            resource: i.lueur.probes.as_entire_binding(),
-        },
-        wgpu::BindGroupEntry {
-            binding: 19,
-            resource: wgpu::BindingResource::Sampler(i.lueur.sampler),
+            binding: SUN_TINT_BINDING,
+            resource: texture(i.sun_tint),
         },
     ];
+    entries.extend(i.lueur.entries());
     entries.extend(i.myriade.bind_entries());
+    let [data, shadow, edge] = CLOUD_BINDINGS;
+    entries.extend([
+        wgpu::BindGroupEntry {
+            binding: data,
+            resource: i.clouds.0.as_entire_binding(),
+        },
+        wgpu::BindGroupEntry {
+            binding: shadow,
+            resource: texture(i.clouds.1),
+        },
+        wgpu::BindGroupEntry {
+            binding: edge,
+            resource: wgpu::BindingResource::Sampler(i.clouds.2),
+        },
+    ]);
     entries
 }
 
@@ -330,6 +344,10 @@ pub(super) fn make_groups(device: &wgpu::Device, i: &GroupInputs<'_>) -> Groups 
             wgpu::BindGroupEntry {
                 binding: 1,
                 resource: i.joints.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: i.overrides.as_entire_binding(),
             },
         ],
     });
@@ -363,13 +381,14 @@ pub(super) fn dummy_cube(device: &wgpu::Device) -> (wgpu::Texture, wgpu::Texture
     (texture, view)
 }
 
-/// Texture des harmoniques sphériques des sondes (colonne = sonde, 3 lignes R, G, B).
+/// Texture des harmoniques sphériques des sondes (colonne = sonde ; lignes R, G, B, puis
+/// profondeur libre vers +X +Y +Z et vers −X −Y −Z).
 pub(super) fn sh_texture(device: &wgpu::Device) -> (wgpu::Texture, wgpu::TextureView) {
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("se_render.gi_sh"),
         size: wgpu::Extent3d {
             width: MAX_GI_PROBES,
-            height: 3,
+            height: 5,
             depth_or_array_layers: 1,
         },
         mip_level_count: 1,
