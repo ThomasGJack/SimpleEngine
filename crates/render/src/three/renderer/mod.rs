@@ -15,6 +15,7 @@ mod rays;
 mod reference_pass;
 mod setup;
 mod streaming;
+mod velocity;
 mod views;
 
 use std::collections::{BTreeMap, HashMap};
@@ -93,6 +94,9 @@ use parallel::*;
 use passes::*;
 use rays::*;
 pub(crate) use reference_pass::reference_batch;
+pub use velocity::Mover;
+use velocity::VelocityPass;
+pub(crate) use velocity::{MotionHistory, VELOCITY_FORMAT};
 use views::*;
 
 /// Format du tampon de profondeur (caméra et carte d'ombre).
@@ -272,6 +276,8 @@ pub struct Renderer3d {
     split: (usize, usize),
     /// Phase 131 : historique des vues qui ne sont pas en cours (vide sans écran partagé).
     view_histories: Vec<ViewHistory>,
+    /// Phase 124 : passe de vitesse des objets.
+    velocity: Option<VelocityPass>,
 }
 
 impl Renderer3d {

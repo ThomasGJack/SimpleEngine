@@ -115,6 +115,10 @@ pub struct Frame3d<'a> {
     pub point_lights: &'a [PointLight],
     /// Position de la sonde de réflexion (phase 20) ; `None` : au centre de la scène.
     pub reflection_probe: Option<ReflectionProbe>,
+    /// Phase 124 : objets de `instances` qui bougent ou s'animent, avec une identité stable.
+    /// L'anticrénelage temporel et le flou de mouvement les suivent ; sans eux, ils
+    /// laisseraient une traînée. Utile seulement en images continues.
+    pub movers: &'a [Mover],
     /// Phase 84 : œil d'un rendu stéréo (`None` : image ordinaire).
     pub stereo: Option<StereoEye>,
 }
@@ -152,6 +156,7 @@ impl<'a> Frame3d<'a> {
             point_lights: &[],
             reflection_probe: None,
             stereo: None,
+            movers: &[],
         }
     }
 }

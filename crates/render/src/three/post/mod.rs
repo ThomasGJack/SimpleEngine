@@ -20,6 +20,7 @@ pub use settings::{
 use glam::{Mat4, Vec3, Vec4};
 
 use super::profile::GpuTimer;
+use super::renderer::{MotionHistory, VELOCITY_FORMAT};
 use crate::{GpuContext, ImageData, RenderError};
 
 /// Format du tampon HDR de la scène.
@@ -32,6 +33,9 @@ const AO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
 const AO_BLUR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
 const EXPOSURE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
 const DEPTH_COPY_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
+/// Phase 124 : carrés de vitesse dans la largeur de l'image. Un carré fait 2 % de la largeur,
+/// la moitié du flou le plus long.
+const MOTION_TILES: u32 = 50;
 const COMMON: &str = include_str!("common.wgsl");
 
 #[repr(C)]
@@ -144,6 +148,8 @@ pub(crate) struct TargetLayout {
     pub bloom_levels: u32,
     /// SSAO et SSR calculés en demi-résolution.
     pub half_res: bool,
+    /// Phase 124 : vitesse des objets (TAA, flou de mouvement).
+    pub motion: bool,
 }
 
 impl TargetLayout {
@@ -191,6 +197,10 @@ pub(crate) struct Targets {
     weights: wgpu::TextureView,
     bloom_mips: Vec<wgpu::TextureView>,
     exposure: [wgpu::TextureView; 2],
+    /// Phase 124 : vitesse des objets (image en cours et précédente), à la taille interne.
+    velocity: Option<[wgpu::TextureView; 2]>,
+    /// Phase 124 : plus grande vitesse par carré de l'image (flou de mouvement).
+    velocity_tiles: Option<wgpu::TextureView>,
     _textures: Vec<wgpu::Texture>,
 }
 
@@ -272,6 +282,22 @@ impl Targets {
             make("se_render.exposure_a", (1, 1), EXPOSURE_FORMAT, 1, 1),
             make("se_render.exposure_b", (1, 1), EXPOSURE_FORMAT, 1, 1),
         ];
+        let velocity = layout.motion.then(|| {
+            [
+                make("se_render.velocity_a", size, VELOCITY_FORMAT, 1, 1),
+                make("se_render.velocity_b", size, VELOCITY_FORMAT, 1, 1),
+            ]
+        });
+        let velocity_tiles = layout.motion.then(|| {
+            let rows = (MOTION_TILES * size.1).div_ceil(size.0.max(1));
+            make(
+                "se_render.velocity_tiles",
+                (MOTION_TILES, rows),
+                VELOCITY_FORMAT,
+                1,
+                1,
+            )
+        });
         // Bloom à mi-résolution (de la sortie du post-traitement), un niveau de mip par étage.
         let half = ((post_size.0 / 2).max(1), (post_size.1 / 2).max(1));
         let levels = layout.bloom_mips();
@@ -304,6 +330,8 @@ impl Targets {
             weights,
             bloom_mips,
             exposure,
+            velocity,
+            velocity_tiles,
             _textures: keep,
         }
     }
@@ -320,6 +348,7 @@ struct Pipelines {
     taa: wgpu::RenderPipeline,
     dof: wgpu::RenderPipeline,
     motion: wgpu::RenderPipeline,
+    motion_tiles: wgpu::RenderPipeline,
     exposure: wgpu::RenderPipeline,
     bloom_prefilter: wgpu::RenderPipeline,
     bloom_down: wgpu::RenderPipeline,
@@ -357,6 +386,7 @@ pub(crate) struct ViewHistory {
     prev_view_proj: Option<Mat4>,
     exposure_cur: usize,
     history_cur: usize,
+    motion: MotionHistory,
 }
 
 /// Chaîne de post-traitement et tampons de la scène.
@@ -382,6 +412,8 @@ pub(crate) struct PostProcessor {
     prev_view_proj: Option<Mat4>,
     exposure_cur: usize,
     history_cur: usize,
+    /// Phase 124 : objets suivis d'une image à l'autre.
+    pub(crate) motion: MotionHistory,
     msaa_supported: Vec<u32>,
     /// Derniers réglages effectivement appliqués (après bornage).
     pub last_settings: PostSettings,
@@ -493,6 +525,7 @@ impl PostProcessor {
             taa: pipe(&taa, "fs_taa", HDR_FORMAT, None),
             dof: pipe(&dof, "fs_dof", HDR_FORMAT, None),
             motion: pipe(&motion, "fs_motion", HDR_FORMAT, None),
+            motion_tiles: pipe(&motion, "fs_tiles", VELOCITY_FORMAT, None),
             exposure: pipe(&exposure, "fs_exposure", EXPOSURE_FORMAT, None),
             bloom_prefilter: pipe(&bloom, "fs_prefilter", HDR_FORMAT, None),
             bloom_down: pipe(&bloom, "fs_down", HDR_FORMAT, None),
@@ -610,6 +643,7 @@ impl PostProcessor {
             prev_view_proj: None,
             exposure_cur: 0,
             history_cur: 0,
+            motion: MotionHistory::default(),
             msaa_supported,
             last_settings: PostSettings::default(),
             rt: None,
@@ -646,6 +680,21 @@ impl PostProcessor {
         swap(&mut self.prev_view_proj, &mut other.prev_view_proj);
         swap(&mut self.exposure_cur, &mut other.exposure_cur);
         swap(&mut self.history_cur, &mut other.history_cur);
+        swap(&mut self.motion, &mut other.motion);
+    }
+
+    /// Phase 124 : caméra de l'image précédente, si un historique existe.
+    pub(crate) fn previous_view_proj(&self) -> Option<Mat4> {
+        self.prev_view_proj
+    }
+
+    /// Phase 124 : texture de vitesse `index` et profondeur lisible de la scène.
+    pub(crate) fn velocity_target(
+        &self,
+        index: usize,
+    ) -> Option<(&wgpu::TextureView, &wgpu::TextureView)> {
+        let targets = self.targets.as_ref()?;
+        Some((&targets.velocity.as_ref()?[index], targets.post_depth()))
     }
 
     /// Clé de la LUT chargée (chemin), `None` sans LUT.
@@ -691,6 +740,7 @@ impl PostProcessor {
             self.targets = Some(Targets::new(device, layout));
             // Historique neuf : la TAA repart de l'image courante.
             self.prev_view_proj = None;
+            self.motion.clear();
         }
     }
 
@@ -1066,6 +1116,17 @@ impl PostProcessor {
             slot = Slot::Hdr(1);
             mark(encoder, "post : éclairage écran (AO, SSR, contact)");
         }
+        // Phase 124 : vitesse des objets de cette image et de la précédente (texture neutre,
+        // nulle, si rien ne bouge).
+        let velocity_of = |index: usize| {
+            targets
+                .velocity
+                .as_ref()
+                .filter(|_| self.motion.live[index])
+                .map(|v| &v[index])
+        };
+        let velocity = velocity_of(self.motion.current);
+        let past_velocity = velocity_of(1 - self.motion.current);
         if settings.anti_aliasing == AntiAliasing::Taa {
             let prev = history_cur;
             let cur = 1 - prev;
@@ -1076,8 +1137,8 @@ impl PostProcessor {
                 u_in,
                 &src,
                 Some(&targets.history[prev]),
-                None,
-                None,
+                velocity,
+                past_velocity,
             );
             Self::pass(encoder, &p.taa, &targets.history[cur], &g, false);
             history_cur = cur;
@@ -1105,10 +1166,15 @@ impl PostProcessor {
             Self::pass(encoder, &p.dof, &view_of(&targets, out), &g, false);
             slot = out;
         }
-        if settings.motion_blur.enabled && !reset {
+        if let (true, Some(tiles)) = (
+            settings.motion_blur.enabled && !reset,
+            targets.velocity_tiles.as_ref(),
+        ) {
             let src = view_of(&targets, slot);
             let out = free_after(slot);
-            let g = self.group(device, &targets, u_after, &src, None, None, None);
+            let g = self.group(device, &targets, u_after, &src, None, velocity, None);
+            Self::pass(encoder, &p.motion_tiles, tiles, &g, false);
+            let g = self.group(device, &targets, u_after, &src, Some(tiles), velocity, None);
             Self::pass(encoder, &p.motion, &view_of(&targets, out), &g, false);
             slot = out;
         }
