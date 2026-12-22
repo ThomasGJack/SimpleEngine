@@ -300,7 +300,7 @@ impl GameServer {
         }
         let admin = ServerAdmin::start(&admin, &config.name)?;
         // Monde modifiable (phase 29) : installé, rechargé depuis la base (qui fait foi).
-        let building = BuildingState::start(&mut engine, world_persistence)?;
+        let building = BuildingState::start(&mut engine, world_persistence, &scene_name(config))?;
         let mut replication = ReplicationRegistry::base();
         replication.add("Health", &engine.registry)?;
         // Phase 31 : animation avancée décidée par le serveur (phase 79 : Allure).
@@ -596,6 +596,8 @@ impl GameServer {
             step,
         );
         se_destruction::stream::send(&mut self.net, &mut self.engine.world);
+        // Phase 161 : lacs, cuves et eau qui coule.
+        se_liquid::stream::send(&mut self.net, &mut self.engine.world);
         let step = self.engine.step().as_secs_f32();
         self.net.sync_environment(&mut self.engine.world, step);
         // Positions du tick qui vient de partir : base de la compensation de lag.
@@ -860,6 +862,12 @@ pub struct UpdateShutdown {
     pub entities: usize,
     /// Chemin de l'instantané.
     pub snapshot: std::path::PathBuf,
+}
+
+/// Nom de la scène du serveur, sans son dossier : les ruines gardées en base lui appartiennent.
+fn scene_name(config: &ServerConfig) -> String {
+    let file = config.scene.as_ref().and_then(|s| s.file_name());
+    file.map_or_else(String::new, |f| f.to_string_lossy().into_owned())
 }
 
 /// Charge `scene` et marque toutes ses entités comme répliquées.

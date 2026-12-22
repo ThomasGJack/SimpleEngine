@@ -19,6 +19,9 @@ final-status-level = "flaky"
 # tournait en même temps). Leurs seuils ne sont PAS relâchés par ce réglage : une vraie
 # régression échoue toujours.
 #
+# La reprise après une perte du GPU (`gpu_loss`) mesure aussi un temps : moins de 5 s pour tout
+# recréer, shaders compris, sur une machine que rien d'autre n'occupe.
+#
 # Tests GPU : sur les machines GitHub, ils passent par lavapipe (Vulkan logiciel), qui plante
 # parfois (SIGSEGV) quand beaucoup de processus l'utilisent en même temps. Ils tournent donc au
 # plus deux à la fois (groupe `gpu`), et en CI un test GPU qui échoue est relancé une fois :
@@ -29,20 +32,29 @@ final-status-level = "flaky"
 gpu = { max-threads = 2 }
 
 [[profile.default.overrides]]
-filter = 'package(se_render) | package(se_render2d) | (package(se_cloth) & binary(solver)) | (package(client) & (binary(character_creator) | binary(saisons_mcp) | binary(character_cloth) | binary(render_scene) | binary(heat154) | binary(electric155) | binary(gaz156) | binary(vent158) | binary(scene3d) | binary(materials) | binary(matter152) | binary(liquid153) | binary(lumiere_reference) | binary(gpu_loss) | binary(net_graph) | binary(images_reference) | binary(layers) | binary(trait_styles) | binary(terrain26) | binary(asset_streaming) | binary(resources_demo) | binary(update_screen))) | (package(editor) & (binary(modeles) | binary(exemples) | binary(parcours) | binary(singe)))'
+filter = 'package(client) & binary(gpu_loss)'
+threads-required = "num-test-threads"
+
+[[profile.default.overrides]]
+filter = 'package(se_render) | package(se_render2d) | (package(se_cloth) & binary(solver)) | (package(client) & (binary(character_creator) | binary(saisons_mcp) | binary(character_cloth) | binary(render_scene) | binary(heat154) | binary(electric155) | binary(gaz156) | binary(casse119) | binary(effondrement160) | binary(vent158) | binary(scene3d) | binary(materials) | binary(matter152) | binary(liquid153) | binary(lumiere_reference) | binary(net_graph) | binary(images_reference) | binary(layers) | binary(trait_styles) | binary(terrain26) | binary(asset_streaming) | binary(resources_demo) | binary(update_screen))) | (package(editor) & (binary(modeles) | binary(exemples) | binary(parcours) | binary(singe)))'
 test-group = "gpu"
 
 [[profile.default.overrides]]
-filter = '(package(server) & (binary(load) | binary(personnage_ville) | binary(sword_net) | binary(ville_rp) | binary(actions) | binary(actions_mcp) | binary(smoothing_mcp) | binary(endurance) | binary(player_save) | binary(combat) | binary(voice_chat) | binary(sons_du_monde) | binary(anticheat) | binary(shard) | binary(admin) | binary(vehicles) | binary(queue) | binary(vr_teleport))) | (package(se_net) & (binary(two_clients) | binary(smoothing))) | (package(se_lobby) & binary(master)) | (package(se_voice) & binary(hundred_bots)) | (package(se_render) & binary(upscaling)) | (package(se_gameplay) & binary(luau_api))'
+filter = '(package(server) & (binary(load) | binary(personnage_ville) | binary(sword_net) | binary(ville_rp) | binary(actions) | binary(actions_mcp) | binary(smoothing_mcp) | binary(endurance) | binary(player_save) | binary(combat) | binary(voice_chat) | binary(sons_du_monde) | binary(anticheat) | binary(shard) | binary(admin) | binary(vehicles) | binary(queue) | binary(vr_teleport) | binary(effondrement) | binary(effondrement_liens) | binary(mur_200_morceaux))) | (package(se_net) & (binary(two_clients) | binary(smoothing))) | (package(se_lobby) & binary(master)) | (package(se_voice) & binary(hundred_bots)) | (package(se_render) & binary(upscaling)) | (package(se_gameplay) & binary(luau_api))'
 threads-required = "num-test-threads"
 
 [[profile.ci.overrides]]
-filter = 'package(se_render) | package(se_render2d) | (package(se_cloth) & binary(solver)) | (package(client) & (binary(character_creator) | binary(saisons_mcp) | binary(character_cloth) | binary(render_scene) | binary(heat154) | binary(electric155) | binary(gaz156) | binary(vent158) | binary(scene3d) | binary(materials) | binary(matter152) | binary(liquid153) | binary(lumiere_reference) | binary(gpu_loss) | binary(net_graph) | binary(images_reference) | binary(layers) | binary(trait_styles) | binary(terrain26) | binary(asset_streaming) | binary(resources_demo) | binary(update_screen))) | (package(editor) & (binary(modeles) | binary(exemples) | binary(parcours) | binary(singe)))'
+filter = 'package(client) & binary(gpu_loss)'
+threads-required = "num-test-threads"
+retries = 1
+
+[[profile.ci.overrides]]
+filter = 'package(se_render) | package(se_render2d) | (package(se_cloth) & binary(solver)) | (package(client) & (binary(character_creator) | binary(saisons_mcp) | binary(character_cloth) | binary(render_scene) | binary(heat154) | binary(electric155) | binary(gaz156) | binary(casse119) | binary(effondrement160) | binary(vent158) | binary(scene3d) | binary(materials) | binary(matter152) | binary(liquid153) | binary(lumiere_reference) | binary(net_graph) | binary(images_reference) | binary(layers) | binary(trait_styles) | binary(terrain26) | binary(asset_streaming) | binary(resources_demo) | binary(update_screen))) | (package(editor) & (binary(modeles) | binary(exemples) | binary(parcours) | binary(singe)))'
 test-group = "gpu"
 retries = 1
 
 [[profile.ci.overrides]]
-filter = '(package(server) & (binary(load) | binary(personnage_ville) | binary(sword_net) | binary(ville_rp) | binary(actions) | binary(actions_mcp) | binary(smoothing_mcp) | binary(endurance) | binary(player_save) | binary(combat) | binary(voice_chat) | binary(sons_du_monde) | binary(anticheat) | binary(shard) | binary(admin) | binary(vehicles) | binary(queue) | binary(vr_teleport))) | (package(se_net) & (binary(two_clients) | binary(smoothing))) | (package(se_lobby) & binary(master)) | (package(se_voice) & binary(hundred_bots)) | (package(se_render) & binary(upscaling)) | (package(se_gameplay) & binary(luau_api))'
+filter = '(package(server) & (binary(load) | binary(personnage_ville) | binary(sword_net) | binary(ville_rp) | binary(actions) | binary(actions_mcp) | binary(smoothing_mcp) | binary(endurance) | binary(player_save) | binary(combat) | binary(voice_chat) | binary(sons_du_monde) | binary(anticheat) | binary(shard) | binary(admin) | binary(vehicles) | binary(queue) | binary(vr_teleport) | binary(effondrement) | binary(effondrement_liens) | binary(mur_200_morceaux))) | (package(se_net) & (binary(two_clients) | binary(smoothing))) | (package(se_lobby) & binary(master)) | (package(se_voice) & binary(hundred_bots)) | (package(se_render) & binary(upscaling)) | (package(se_gameplay) & binary(luau_api))'
 threads-required = "num-test-threads"
 
 # Une année entière de forêt : 140 images. 2 min 30 seul sur 4 cœurs sans carte graphique, plus de

@@ -274,9 +274,16 @@ fn built_input(
     steer: i8,
 ) -> MoveInput {
     match b.family {
+        // Un train suit sa voie : il avance.
+        VehicleKind::Train => drive_input(1, 0, 0),
         VehicleKind::Car | VehicleKind::Moto | VehicleKind::Horse => {
             let here = Vec2::new(state.position.x, state.position.z);
-            roll_on(ai, state, here, error, steer)
+            let input = roll_on(ai, state, here, error, steer);
+            // Une moto freine court toute droite, long quand elle penche.
+            if b.land.bike.is_some() && input.y < 0 {
+                return drive_input(-1, 0, 0);
+            }
+            input
         }
         VehicleKind::Boat | VehicleKind::Submarine => {
             let here = Vec2::new(state.position.x, state.position.z);

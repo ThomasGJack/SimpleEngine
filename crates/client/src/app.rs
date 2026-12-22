@@ -13,7 +13,8 @@
 //!   --save FICHIER    sauvegarde la scène en sortant
 //!   --demo-spin       fait tourner la scène (montre l'interpolation)
 //!   --seconds N       ferme la fenêtre après N secondes
-//!   --filter nearest|linear, --no-vsync, --assets DOSSIER
+//!   --filter nearest|linear, --no-vsync, --window-size 1920x1080, --quality medium,
+//!   --assets DOSSIER
 //!   --fps-limit N     limite d'images par seconde (0 = aucune ; phase 97)
 //!   --present MODE    vsync (défaut), fast (mailbox) ou immediate (phase 97)
 //!   --latency N       images en attente d'affichage au plus, 1 à 3 (défaut 2 ; phase 97)
@@ -56,11 +57,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-#[cfg(feature = "mcp")]
 use crate::capture::Capturer;
 use crate::console::Console;
 use crate::demo::spin_scene;
 use crate::frame_blend::{Picture, Shown, View2dState};
+use crate::frame_gap::FrameGap;
+#[cfg(feature = "mcp")]
 use crate::game::{GameSource, PlayerSettings, SETTINGS_FILE};
 use crate::gpu_recovery::{GpuRecovery, GpuState};
 use crate::mcp_runtime::McpRuntime;
@@ -101,7 +103,7 @@ mod local_vr;
 const TEXTURE_RELOAD_INTERVAL: Duration = Duration::from_millis(500);
 
 const OPTIONS_LIST: &str = "--headless, --ticks, --fast, --tick-rate, --tick-cost, --save, \
-                            --demo-spin, --seconds, --filter, --no-vsync, --assets, --scripts, --mcp, \
+                            --demo-spin, --seconds, --filter, --no-vsync, --window-size, --quality, --assets, --scripts, --mcp, \
                             --mcp-config, --mcp-port, --mcp-stdio, --paused, --serve-assets, \
                             --asset-server, --asset-cache, --zones, --resources, --pak, \
                             --project, --achievement, --ui, --mods, --no-mods, --fps-limit, \
@@ -135,6 +137,10 @@ struct Options {
     seconds: Option<f64>,
     filter: TextureFilter,
     vsync: bool,
+    /// Taille de la fenêtre en pixels ; celle de l'appareil par défaut.
+    window_size: Option<(u32, u32)>,
+    /// Qualité imposée à la scène, pour comparer deux machines.
+    quality: Option<se_ecs::RenderQuality>,
     /// Rythme des images (phase 97) : `--fps-limit`, `--present`, `--latency`.
     pacing: crate::pacing::PacingOptions,
     scripts: Option<PathBuf>,
@@ -203,6 +209,8 @@ impl Default for Options {
             seconds: None,
             filter: TextureFilter::Nearest,
             vsync: true,
+            window_size: None,
+            quality: None,
             pacing: crate::pacing::PacingOptions::default(),
             scripts: None,
             resources: None,
@@ -266,6 +274,28 @@ impl Options {
                     options.filter_explicit = true;
                 }
                 "--no-vsync" => options.vsync = false,
+                "--window-size" => {
+                    let text = args.next().context("--window-size attend 1920x1080")?;
+                    let size = text
+                        .split_once('x')
+                        .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
+                        .filter(|(w, h)| (64..=8192).contains(w) && (64..=8192).contains(h));
+                    options.window_size = Some(size.with_context(|| {
+                        format!(
+                            "--window-size : « {text} » illisible, attendu LARGEURxHAUTEUR de 64 à 8192, ex. 1920x1080"
+                        )
+                    })?);
+                }
+                "--quality" => {
+                    let text = args.next().context("--quality attend un niveau")?;
+                    options.quality =
+                        Some(se_ecs::RenderQuality::parse(&text).with_context(|| {
+                            format!(
+                                "--quality : « {text} » inconnue ; niveaux : {}",
+                                se_ecs::RenderQuality::NAMES
+                            )
+                        })?);
+                }
                 "--fps-limit" | "--present" | "--latency" => {
                     let value = args.next();
                     options
@@ -785,6 +815,9 @@ fn build_engine(options: &Options) -> Result<Engine> {
     } else {
         engine.load_scene(&options.scene)?
     };
+    if let Some(quality) = options.quality {
+        force_quality(&mut engine.world, quality);
+    }
     assign_ids(&mut engine.world, &engine.registry);
     se_script_api::start_scenes(
         &mut engine.world,
@@ -800,6 +833,42 @@ fn build_engine(options: &Options) -> Result<Engine> {
         options.tick_rate
     );
     Ok(engine)
+}
+
+/// Impose `quality` aux réglages de rendu de la scène, ou lui en donne.
+fn force_quality(world: &mut bevy_ecs::world::World, quality: se_ecs::RenderQuality) {
+    let mut settings = world.query::<&mut se_ecs::RenderSettings>();
+    let mut found = false;
+    for mut settings in settings.iter_mut(world) {
+        settings.quality = Some(quality);
+        found = true;
+    }
+    if !found {
+        world.spawn(se_ecs::RenderSettings {
+            quality: Some(quality),
+            ..se_ecs::RenderSettings::default()
+        });
+    }
+}
+
+/// Temps GPU de la dernière image 3D, passe par passe.
+fn gpu_report(world: &bevy_ecs::world::World) -> Option<String> {
+    let profile = &world.get_resource::<se_ecs::RenderInfo>()?.profile;
+    let passes: Vec<String> = profile
+        .get("passes")?
+        .as_array()?
+        .iter()
+        .filter_map(|pass| Some((pass.get("name")?.as_str()?, pass.get("ms")?.as_f64()?)))
+        .filter(|(_, ms)| *ms >= 0.05)
+        .map(|(name, ms)| format!("{name} {ms:.2}"))
+        .collect();
+    let total = profile.get("gpu_ms")?.as_f64()?;
+    (total > 0.0).then(|| {
+        format!(
+            "GPU, dernière image : {total:.2} ms ({})",
+            passes.join(", ")
+        )
+    })
 }
 
 fn asset_root(options: &Options) -> PathBuf {
@@ -1107,7 +1176,9 @@ struct App {
     gpu: GpuRecovery,
     /// Phase 147 : préparation du moteur 3D sur un autre fil ; vide sur un ordinateur, sauf
     /// avec la variable `SE_WARMUP` (essais).
-    warmup: Option<crate::warmup::Warmup>,
+    warmup: crate::warmup::Warmup,
+    /// Lancement du programme, pour dire en combien de temps vient la première image.
+    launched: Instant,
     /// Partie en ligne à ouvrir dans cette fenêtre quand le jeu en solo s'arrête (téléphone).
     online: Option<Box<crate::net_game::NetSession>>,
     /// Recherche de l'adresse du serveur, sur un autre fil : un téléphone sans réseau peut y
@@ -1163,6 +1234,7 @@ struct App {
     mouse_captured: bool,
     /// Phase 147 : le téléphone affiche une autre application.
     background: bool,
+    frame_gap: FrameGap,
     /// Le joueur a repris sa souris avec Échap (un clic la rend au jeu).
     mouse_freed: bool,
     cursor: Option<Vec2>,
@@ -1269,6 +1341,7 @@ impl App {
             ime: crate::text_entry::ImeWindow::default(),
             mouse_captured: false,
             background: false,
+            frame_gap: FrameGap::new(),
             mouse_freed: false,
             cursor: None,
             cursor_moved: false,
@@ -1284,7 +1357,8 @@ impl App {
             window: None,
             renderer: None,
             gpu: GpuRecovery::default(),
-            warmup: crate::warmup::like_a_phone().then(crate::warmup::Warmup::default),
+            warmup: crate::warmup::Warmup::default(),
+            launched: now,
             online: None,
             joining: None,
             shown: None,
@@ -1333,7 +1407,10 @@ impl App {
             });
         let mut attributes = Window::default_attributes()
             .with_title(title)
-            .with_inner_size(PhysicalSize::new(profile.width, profile.height))
+            .with_inner_size(self.options.window_size.map_or_else(
+                || PhysicalSize::new(profile.width, profile.height),
+                |(width, height)| PhysicalSize::new(width, height),
+            ))
             .with_visible(false);
         if real_deck && profile.fullscreen {
             attributes = attributes.with_fullscreen(Some(Fullscreen::Borderless(None)));
@@ -2206,9 +2283,7 @@ impl App {
                 self.lit2d = None;
                 self.hud.gpu_lost();
                 self.touch_overlay.gpu_lost();
-                if let Some(warmup) = &mut self.warmup {
-                    warmup.gpu_lost();
-                }
+                self.warmup.gpu_lost();
                 if let Some(ui) = &mut self.game_ui {
                     ui.gpu_lost();
                 }
@@ -2230,9 +2305,10 @@ impl App {
     /// Phase 147 : prépare la première image 3D sur un autre fil. `true` tant que le jeu
     /// attend : la fenêtre répond, la partie n'a pas commencé.
     fn warming_up(&mut self, elapsed: Duration) -> Result<bool> {
-        let (Some(warmup), Some(renderer)) = (&mut self.warmup, &mut self.renderer) else {
+        let Some(renderer) = &mut self.renderer else {
             return Ok(false);
         };
+        let warmup = &mut self.warmup;
         if !view3d::has_3d(&mut self.engine.world) {
             return Ok(false);
         }
@@ -2345,6 +2421,12 @@ impl App {
             self.gpu.frame_shown(&mut self.engine.world);
             crate::player_data::image_shown(&mut self.engine.world, dt);
             self.total_frames += 1;
+            if self.total_frames == 1 {
+                say!(
+                    "première image {:.1} s après le lancement",
+                    self.launched.elapsed().as_secs_f32()
+                );
+            }
             self.fps_frames += 1;
             let window = self.fps_window.elapsed();
             if window >= Duration::from_secs(1) {
@@ -2468,6 +2550,7 @@ impl ApplicationHandler for App {
                     self.error = Some(err);
                     event_loop.exit();
                 }
+                self.frame_gap.frame_done(Instant::now());
             }
             _ => {}
         }
@@ -2487,13 +2570,18 @@ impl ApplicationHandler for App {
         if self.background && self.options.closed.as_ref().is_some_and(|closed| closed()) {
             event_loop.exit();
         }
+        let pause = self.frame_gap.wait_until(Instant::now());
         // En arrière-plan, rien à dessiner : ne pas user la batterie.
         event_loop.set_control_flow(if self.background {
             ControlFlow::WaitUntil(Instant::now() + BACKGROUND_NAP)
         } else {
-            ControlFlow::Poll
+            pause.map_or(ControlFlow::Poll, ControlFlow::WaitUntil)
         });
-        if let Some(window) = self.window.as_ref().filter(|_| !self.background) {
+        if let Some(window) = self
+            .window
+            .as_ref()
+            .filter(|_| !self.background && pause.is_none())
+        {
             let caret = crate::game_ui::GameUi::caret(&self.engine.world);
             self.ime.update(window, caret);
             window.request_redraw();
@@ -2514,6 +2602,7 @@ fn run_with_window(
     mut options: Options,
     open_event_loop: impl FnOnce() -> Result<EventLoop<()>>,
 ) -> Result<()> {
+    let launched = Instant::now();
     let Ok(platform) = start_platform(&mut options) else {
         return Ok(());
     };
@@ -2540,6 +2629,7 @@ fn run_with_window(
     let mut event_loop = open_event_loop()?;
     event_loop.set_control_flow(ControlFlow::Poll);
     let mut app = App::new(options, engine, mcp, streamer, asset_server);
+    app.launched = launched;
     event_loop.run_app_on_demand(&mut app)?;
     if let Err(e) = crate::player_data::close(&mut app.engine.world) {
         say!("données du joueur : {e}");
@@ -2566,6 +2656,9 @@ fn run_with_window(
         app.models.len()
     );
     say!("{}", app.pacing.report());
+    if let Some(gpu) = gpu_report(&app.engine.world) {
+        say!("{gpu}");
+    }
     if let Some(session) = app.online.take() {
         let closed = app.options.closed.clone();
         // La fenêtre et la carte graphique sont rendues avant que la partie en ligne les prenne.

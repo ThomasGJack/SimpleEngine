@@ -238,7 +238,7 @@ fn a_car_with_its_parts_moves_saves_and_replicates_as_one() {
 #[test]
 fn riders_survive_when_their_old_carrier_disappears() {
     let mut game = Game::new();
-    let mut carrier = |world: &mut World, name: &str, x: f32| {
+    let carrier = |world: &mut World, name: &str, x: f32| {
         world
             .spawn((
                 Name::new(name),
