@@ -73,10 +73,12 @@ path = "junit.xml"
 filter = 'package(client) & binary(gpu_loss)'
 retries = 1
 
-# Ceux-là chargent vraiment la machine, ou ont échoué avec trois voisins : toujours seuls.
+# Ceux-là chargent vraiment la machine, ou ont échoué avec trois voisins : toujours seuls,
+# et regroupés à la fin (priorité basse) : chacun attend que la machine se vide avant de partir.
 [[profile.ci-calme.overrides]]
-filter = '(package(server) & (binary(load) | binary(personnage_ville) | binary(sons_du_monde) | binary(effondrement))) | (package(se_voice) & binary(hundred_bots)) | (package(se_render) & binary(upscaling)) | (package(se_gameplay) & binary(luau_api)) | (package(client) & binary(gpu_loss))'
+filter = '(package(server) & (binary(load) | binary(personnage_ville) | binary(sons_du_monde))) | (package(se_voice) & binary(hundred_bots)) | (package(se_render) & binary(upscaling)) | (package(se_gameplay) & binary(luau_api)) | (package(client) & binary(gpu_loss))'
 threads-required = "num-test-threads"
+priority = -10
 
 [[profile.ci-calme.overrides]]
 filter = 'all()'
