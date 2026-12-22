@@ -1671,7 +1671,7 @@ impl Viewer<'_> {
         if std::mem::take(&mut self.ui_state.want_frame_selection) {
             self.state.focus_request = Some(self.state.selected);
         }
-        if self.ui_state.want_frame_all && !self.viewport.last_sprites.is_empty() {
+        if self.ui_state.want_frame_all && self.viewport.has_content_2d() {
             self.viewport
                 .frame_all(rect.width() / rect.height().max(1.0));
             self.ui_state.want_frame_all = false;

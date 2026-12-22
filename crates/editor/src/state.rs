@@ -929,6 +929,7 @@ impl EditorState {
                 self.scene_path.as_deref(),
                 unsaved,
             );
+            self.open_game_screens();
         }
     }
 
@@ -1029,10 +1030,8 @@ impl EditorState {
         }
         let _s = profiler.scope("logique");
         if !self.run.paused {
-            if self.snapshot.is_none() {
-                // Lancé par l'IA (outil `run`) : on mémorise aussi la scène.
-                self.take_snapshot();
-            }
+            // Lancé par l'IA (outil `run`) : on mémorise aussi la scène.
+            self.remember_scene();
             self.game_io.before_ticks(&mut self.engine.world, elapsed);
             self.engine.advance(elapsed);
             self.game_io.after_ticks(&mut self.engine.world);

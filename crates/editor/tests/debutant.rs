@@ -5,7 +5,8 @@
 mod commun;
 
 use commun::Bench;
-use editor::state::Severity;
+use editor::headless::HeadlessEditor;
+use editor::state::{EditorState, Severity};
 use se_mcp::ToolContent;
 use serde_json::json;
 
@@ -168,4 +169,83 @@ fn a_new_project_can_have_characters() {
     );
     bench.tool("screenshot", json!({ "width": 320, "height": 180 }));
     assert_eq!(errors(&mut bench), Vec::<String>::new());
+}
+
+/// Un menu ouvert par un script s'essaie dans l'éditeur, sans exporter le jeu.
+#[test]
+fn a_menu_opens_while_playing_in_the_editor() {
+    let mut bench = Bench::new("plateforme-2d");
+    let screen = json!({
+        "version": 1, "name": "accueil",
+        "root": { "type": "panel", "children": [{ "type": "text", "text": "Mon jeu", "size": 40 }] },
+    });
+    bench.tool("ui_write_screen", json!({ "screen": screen }));
+    bench.tool(
+        "write_script",
+        json!({ "path": "accueil.luau", "source": "function on_start(self: number) ui.open(\"accueil\") end\n" }),
+    );
+    bench.tool(
+        "create_entity",
+        json!({ "components": { "Name": "accueil", "Script": { "path": "accueil.luau" } } }),
+    );
+    bench.tool("step", json!({ "n": 2 }));
+    let current = bench
+        .state
+        .engine
+        .world
+        .get_non_send::<se_ui::UiFlow>()
+        .and_then(|flow| flow.current().map(str::to_owned));
+    assert_eq!(current.as_deref(), Some("accueil"));
+    assert_eq!(errors(&mut bench), Vec::<String>::new());
+}
+
+/// Pendant la lecture, la vue 2D suit la caméra du jeu ; Stop rend celle de l'éditeur. Une
+/// carte de tuiles se voit.
+#[test]
+fn the_2d_view_shows_tiles_and_follows_the_game_camera() {
+    let mut bench = Bench::new("plateforme-2d");
+    bench.tool("new_scene", json!({ "confirm": true }));
+    bench.tool(
+        "create_entity",
+        json!({ "components": {
+            "Name": "carte", "Transform": { "translation": [40, 0] },
+            "Tilemap": { "width": 2, "height": 2, "cell_size": [4, 4], "tileset": "@white", "tile_px": [4, 4], "columns": 1, "tiles": [1, 1, 1, 1] },
+        } }),
+    );
+    bench.tool(
+        "create_entity",
+        json!({ "components": { "Name": "camera", "Transform": { "translation": [44, 4] }, "Camera2d": { "height": 6 } } }),
+    );
+    // Le banc garde le dossier jusqu'à la fin.
+    let other = bench.dir.join("autre");
+    let state = std::mem::replace(
+        &mut bench.state,
+        EditorState::new(other.join("brouillon"), other.join("mcp.toml")).unwrap(),
+    );
+    let mut editor = HeadlessEditor::new(state, (1440, 900)).unwrap();
+    editor.set_render_scale(1.0);
+    editor.ui.welcome.open = false;
+    editor.frame().unwrap();
+    let edit = glam::Vec2::new(-3.0, 1.0);
+    editor.viewport.camera.position = edit;
+    editor.state.play();
+    for _ in 0..3 {
+        editor.frame().unwrap();
+    }
+    let shown = editor.viewport.camera;
+    assert_eq!(shown.position, glam::Vec2::new(44.0, 4.0));
+    assert!((shown.view_height - 6.0).abs() < 1e-3);
+    let image = editor.screenshot().unwrap();
+    let white = image
+        .rgba()
+        .chunks_exact(4)
+        .filter(|p| p[..3].iter().all(|c| *c > 240))
+        .count();
+    assert!(
+        white > 100_000,
+        "la carte de tuiles ne se voit pas : {white} pixels"
+    );
+    editor.state.stop();
+    editor.frame().unwrap();
+    assert_eq!(editor.viewport.camera.position, edit);
 }
