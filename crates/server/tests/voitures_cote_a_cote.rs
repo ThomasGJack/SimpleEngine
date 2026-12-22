@@ -27,6 +27,21 @@ fn at(world: &World, entity: Entity) -> DVec3 {
 
 #[test]
 fn each_driver_sees_the_other_where_the_hit_is_judged() {
+    side_by_side(false);
+}
+
+/// Une image sur quatre dure trois fois plus que la durée annoncée à l'affichage : la voiture
+/// d'à côté ne doit pas sembler accélérer, ni sauter en avant.
+#[test]
+fn a_long_frame_does_not_throw_the_other_car_forward() {
+    side_by_side(true);
+}
+
+/// Image annoncée à l'affichage quand elles sont irrégulières.
+const FRAME: Duration = Duration::from_millis(16);
+
+/// `uneven` : images irrégulières, toutes annoncées comme durant [`FRAME`].
+fn side_by_side(uneven: bool) {
     let assets = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
     let mut config = ServerConfig::load(assets.join("server3d.seserver")).unwrap();
     config.bind = [127, 0, 0, 1].into();
@@ -55,6 +70,7 @@ fn each_driver_sees_the_other_where_the_hit_is_judged() {
     let mut inside = 0.0f64;
     let mut started = Instant::now();
     let mut last = Instant::now();
+    let (mut frame, mut last_frame) = (0u32, Instant::now());
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
         game.poll();
@@ -93,6 +109,12 @@ fn each_driver_sees_the_other_where_the_hit_is_judged() {
             truth.insert(game.net.tick(), [at(world, cars[0]), at(world, cars[1])]);
         }
         let since = (now - started).as_secs_f32();
+        let long = if frame.is_multiple_of(4) { 3 } else { 1 };
+        let show = !uneven || now - last_frame >= FRAME * long;
+        if show {
+            (frame, last_frame) = (frame + 1, now);
+        }
+        let shown_for = if uneven { FRAME } else { dt };
         for i in 0..2 {
             let gas = i8::from(!cars.is_empty() && since > 1.0);
             players[i].update(dt, drive_input(gas, 0, 0));
@@ -104,13 +126,16 @@ fn each_driver_sees_the_other_where_the_hit_is_judged() {
                 &WorldGround::new(&mirrors[i], own),
                 dt.as_secs_f32(),
             );
+            if !show {
+                continue;
+            }
             players[i].sync_world(&mut mirrors[i], &registry);
             let other = cars
                 .get(1 - i)
                 .and_then(|car| game.engine.world.get::<NetId>(*car))
                 .and_then(|id| players[i].mirror_entity(id.0));
             let raw = other.map(|e| at(&mirrors[i], e));
-            wheels[i].sync_world(&players[i], &mut mirrors[i], dt.as_secs_f32());
+            wheels[i].sync_world(&players[i], &mut mirrors[i], shown_for.as_secs_f32());
             // Une fois lancés ; la dernière seconde n'a pas encore sa vérité.
             if let (Some(raw), Some(other), Some(control)) = (raw, other, players[i].control())
                 && (4.0..8.0).contains(&since)

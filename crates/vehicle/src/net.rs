@@ -168,6 +168,8 @@ pub struct VehicleClient {
     visuals: HashMap<u32, Visual>,
     /// Avance (s) donnée aux autres véhicules.
     ahead: f32,
+    /// Tick du serveur montré à l'image précédente.
+    shown_tick: Option<f64>,
 }
 
 /// Un voisin que le conducteur peut toucher.
@@ -698,6 +700,7 @@ impl VehicleClient {
         shown: &mut ShownLand,
     ) {
         let dt = dt.max(1e-4);
+        let elapsed = self.shown_time(client, dt);
         let mut seen = Vec::new();
         // Les entrées arrivent au serveur par à-coups : l'avance, elle, ne saute pas.
         self.ahead += (self.lead(client) - self.ahead) * (1.0 - (-2.0 * dt).exp());
@@ -749,8 +752,12 @@ impl VehicleClient {
             // Vitesse et lacet lissés d'après la pose interpolée (aucune donnée en plus sur
             // le réseau : les instantanés ne portent que le plan, la hauteur et le lacet).
             let smooth = 1.0 - (-8.0 * dt).exp();
-            let velocity = (position - entry.position).as_vec3() / dt;
-            let yaw_rate = wrap_angle(yaw - entry.yaw) / dt;
+            let (velocity, yaw_rate) = elapsed.map_or((entry.velocity, entry.yaw_rate), |time| {
+                (
+                    (position - entry.position).as_vec3() / time,
+                    wrap_angle(yaw - entry.yaw) / time,
+                )
+            });
             // Un choc change la vitesse d'un coup : la suivre sans attendre, sinon le véhicule
             // avancé continuerait sur sa lancée.
             let shock =
@@ -836,6 +843,20 @@ impl VehicleClient {
         if !led.is_empty() {
             lead_occupants(client, world, &led);
         }
+    }
+
+    /// Temps du serveur (s) passé à l'écran depuis l'image précédente ; `None` s'il n'a pas
+    /// avancé. Les autres véhicules suivent cette horloge, qui ralentit quand la connexion
+    /// faiblit : diviser leur déplacement par la durée de l'image `dt` leur prêterait une
+    /// vitesse fausse, et l'avance qu'on en tire les ferait sauter.
+    fn shown_time(&mut self, client: &NetClient, dt: f32) -> Option<f32> {
+        let now = client.display_tick();
+        let elapsed = match (self.shown_tick, now) {
+            (Some(before), Some(now)) => (now - before) as f32 * client.step_seconds(),
+            _ => dt,
+        };
+        self.shown_tick = now;
+        (elapsed > 1e-4).then_some(elapsed)
     }
 
     /// Avance (s) à donner aux autres véhicules pendant que l'on conduit. Le nôtre est montré à
