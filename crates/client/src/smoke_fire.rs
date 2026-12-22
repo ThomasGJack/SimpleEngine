@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use se_ecs::{
     EffectPreview, EffectStart, SmokeFire, SmokeFireReport, SmokeFireReports, SparksReport,
 };
@@ -143,17 +143,23 @@ pub(crate) fn gather_solids(
             && !zones.iter().any(|(_, c, _)| o.distance(*c) < -0.02)
     };
     let mut obstacles = Vec::new();
+    let mut parts = Vec::new();
     let mut solid = std::collections::HashSet::new();
     let mut colliders = world.query::<(Entity, &Collider3d, &se_ecs::Transform3d)>();
     for (entity, collider, transform) in colliders.iter(world) {
-        solid.insert(entity);
+        // Un maillage peut être creux : c'est alors le modèle qui dit s'il remplit sa boîte.
+        if !collider.shape.is_surface() || collider.sensor {
+            solid.insert(entity);
+        }
         if collider.sensor {
             continue;
         }
-        let o = collider_obstacle(collider, transform);
-        if useful(&o) {
-            obstacles.push(o);
-        }
+        let scale = transform.scale.abs();
+        let rotation = transform.quat();
+        let center = transform.translation + rotation * (collider.offset * scale);
+        parts.clear();
+        shape_obstacles(&collider.shape, (center, rotation), scale, &mut parts);
+        obstacles.extend(parts.iter().copied().filter(&useful));
     }
     // Sans collision réglée, un modèle plein arrête quand même la fumée.
     for (entity, instance) in scene.entities.iter().zip(&scene.instances) {
@@ -189,21 +195,68 @@ pub(crate) fn gather_solids(
     (obstacles, grounds)
 }
 
-fn collider_obstacle(collider: &Collider3d, t: &se_ecs::Transform3d) -> Obstacle {
-    Obstacle {
-        center: t.translation,
-        rotation: t.quat(),
-        shape: match collider.shape {
-            ColliderShape3d::Box { half_extents } => ObstacleShape::Box(half_extents),
-            ColliderShape3d::Sphere { radius } => ObstacleShape::Sphere(radius),
-            ColliderShape3d::Capsule {
-                half_height,
-                radius,
-            } => ObstacleShape::Capsule {
-                half_height,
-                radius,
+/// Volumes pleins d'une forme de collision, à l'échelle `scale` ; `at` place le centre de la
+/// forme. Une forme sans équivalent simple est approchée par une boîte.
+fn shape_obstacles(
+    shape: &ColliderShape3d,
+    (center, rotation): (Vec3, Quat),
+    scale: Vec3,
+    out: &mut Vec<Obstacle>,
+) {
+    let mut push = |center, shape| {
+        out.push(Obstacle {
+            center,
+            rotation,
+            shape,
+        });
+    };
+    let across = scale.x.max(scale.z);
+    match shape {
+        ColliderShape3d::Box { half_extents } => {
+            push(center, ObstacleShape::Box(*half_extents * scale));
+        }
+        ColliderShape3d::Sphere { radius } => {
+            push(center, ObstacleShape::Sphere(radius * scale.max_element()));
+        }
+        ColliderShape3d::Capsule {
+            half_height,
+            radius,
+        } => push(
+            center,
+            ObstacleShape::Capsule {
+                half_height: half_height * scale.y,
+                radius: radius * across,
             },
-        },
+        ),
+        ColliderShape3d::Cylinder {
+            half_height,
+            radius,
+        } => {
+            // Même hauteur et même section.
+            let side = radius * std::f32::consts::PI.sqrt() * 0.5;
+            push(
+                center,
+                ObstacleShape::Box(Vec3::new(side, *half_height, side) * scale),
+            );
+        }
+        ColliderShape3d::Convex { .. } => {
+            let (min, max) = shape.bounds();
+            push(
+                center + rotation * ((min + max) * 0.5 * scale),
+                ObstacleShape::Box((max - min) * 0.5 * scale),
+            );
+        }
+        // Une surface peut être creuse (maison) : voir `gather_solids`.
+        ColliderShape3d::Mesh { .. } => {}
+        ColliderShape3d::Compound { parts } => {
+            for part in parts.iter() {
+                let place = (
+                    center + rotation * (part.offset * scale),
+                    rotation * part.quat(),
+                );
+                shape_obstacles(&part.shape, place, scale, out);
+            }
+        }
     }
 }
 
@@ -295,5 +348,33 @@ mod tests {
         assert_eq!((off.params.duration, off.params.prewarm), (6.0, 0.0));
         assert!(volume_system(at, &fire, (0.0, Some(0.0)), Vec3::ZERO).is_none());
         assert!(volume_system(at, &SmokeFire::default(), (0.0, None), Vec3::ZERO).is_none());
+    }
+
+    #[test]
+    fn colliders_stop_the_smoke_at_their_real_size() {
+        let at = Vec3::new(1.0, 2.0, 3.0);
+        let of = |json: &str, scale| {
+            let shape: ColliderShape3d = serde_json::from_str(json).unwrap();
+            let mut out = Vec::new();
+            shape_obstacles(&shape, (at, Quat::IDENTITY), scale, &mut out);
+            out
+        };
+        let unit = r#"{"box": {"half_extents": [0.5, 0.5, 0.5]}}"#;
+        let wall = of(unit, Vec3::new(4.0, 3.0, 0.4));
+        assert_eq!(wall[0].shape, ObstacleShape::Box(Vec3::new(2.0, 1.5, 0.2)));
+        let barrel = of(
+            r#"{"cylinder": {"half_height": 0.45, "radius": 0.3}}"#,
+            Vec3::ONE,
+        );
+        assert!(barrel[0].distance(at) < -0.2 && barrel[0].distance(at + Vec3::X * 0.4) > 0.0);
+        // Une chaise : deux morceaux, décalés à l'échelle.
+        let chair = of(
+            &format!(
+                r#"{{"compound": {{"parts": [{{"shape": {unit}}}, {{"shape": {unit}, "offset": [0, 1, 0]}}]}}}}"#
+            ),
+            Vec3::splat(2.0),
+        );
+        assert_eq!(chair.len(), 2);
+        assert_eq!(chair[1].center, at + Vec3::Y * 2.0);
     }
 }

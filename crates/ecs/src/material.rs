@@ -792,6 +792,19 @@ named_enum!(
     }
 );
 
+named_enum!(
+    /// Phase 124 : sortie HDR de la fenêtre.
+    HdrMode, "sortie HDR", {
+        /// Image ordinaire (sRGB), sur tous les écrans.
+        #[default]
+        Off = "off",
+        /// HDR si le système dit que l'écran est en mode HDR.
+        Auto = "auto",
+        /// HDR même si le système ne dit rien de l'écran.
+        On = "on",
+    }
+);
+
 /// Phase 24 : qualité et performance du rendu (une seule entité en porte un).
 #[derive(Component, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -827,6 +840,17 @@ pub struct AdvancedRendering {
     /// 3 = débit maximal).
     #[serde(default = "AdvancedRendering::default_latency")]
     pub frame_latency: u32,
+    /// Phase 124 : sortie HDR (`off`, `auto`, `on`).
+    #[serde(default)]
+    pub hdr: HdrMode,
+    /// Phase 124 : luminance du blanc de l'interface en HDR, en cd/m² (0 = réglage du
+    /// système, sinon 80 à 1000).
+    #[serde(default)]
+    pub hdr_paper_white: f32,
+    /// Phase 124 : luminance la plus forte en HDR, en cd/m² (0 = celle de l'écran, sinon 100
+    /// à 10000).
+    #[serde(default)]
+    pub hdr_peak: f32,
 }
 
 impl Default for AdvancedRendering {
@@ -841,6 +865,9 @@ impl Default for AdvancedRendering {
             fps_limit: 0.0,
             present: None,
             frame_latency: Self::default_latency(),
+            hdr: HdrMode::Off,
+            hdr_paper_white: 0.0,
+            hdr_peak: 0.0,
         }
     }
 }
@@ -898,6 +925,18 @@ impl AdvancedRendering {
             return Err(format!(
                 "« frame_latency » doit être 1, 2 ou 3 (reçu {})",
                 self.frame_latency
+            ));
+        }
+        if !(self.hdr_paper_white == 0.0 || (80.0..=1000.0).contains(&self.hdr_paper_white)) {
+            return Err(format!(
+                "« hdr_paper_white » doit être 0 (réglage du système) ou entre 80 et 1000 cd/m² (reçu {})",
+                self.hdr_paper_white
+            ));
+        }
+        if !(self.hdr_peak == 0.0 || (100.0..=10_000.0).contains(&self.hdr_peak)) {
+            return Err(format!(
+                "« hdr_peak » doit être 0 (celle de l'écran) ou entre 100 et 10000 cd/m² (reçu {})",
+                self.hdr_peak
             ));
         }
         Ok(())
@@ -985,6 +1024,11 @@ pub struct ReferenceRegion {
 /// la fenêtre du jeu, ou par la capture sans fenêtre.
 #[derive(bevy_ecs::resource::Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct GpuLossRequest;
+
+/// Phase 124 : état de la sortie HDR de la fenêtre (JSON de `se_render::HdrStatus`), pour
+/// l'outil MCP `get_hdr_output` ; absent hors fenêtre.
+#[derive(bevy_ecs::resource::Resource, Debug, Clone, Default, PartialEq)]
+pub struct HdrOutput(pub serde_json::Value);
 
 /// Phase 120 : reprises du rendu après une perte du GPU.
 #[derive(bevy_ecs::resource::Resource, Debug, Clone, Default, PartialEq, serde::Serialize)]

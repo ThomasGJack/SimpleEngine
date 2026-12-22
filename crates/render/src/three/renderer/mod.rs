@@ -15,6 +15,7 @@ mod rays;
 mod reference_pass;
 mod setup;
 mod streaming;
+mod velocity;
 mod views;
 mod volumes;
 
@@ -101,6 +102,9 @@ use parallel::*;
 use passes::*;
 use rays::*;
 pub(crate) use reference_pass::reference_batch;
+pub use velocity::Mover;
+use velocity::VelocityPass;
+pub(crate) use velocity::{MotionHistory, VELOCITY_FORMAT};
 use views::*;
 
 /// Format du tampon de profondeur (caméra et carte d'ombre).
@@ -286,6 +290,8 @@ pub struct Renderer3d {
     split: (usize, usize),
     /// Phase 131 : historique des vues qui ne sont pas en cours (vide sans écran partagé).
     view_histories: Vec<ViewHistory>,
+    /// Phase 124 : passe de vitesse des objets.
+    velocity: Option<VelocityPass>,
 }
 
 impl Renderer3d {
@@ -361,6 +367,12 @@ impl Renderer3d {
     #[must_use]
     pub fn last_post_settings(&self) -> &PostSettings {
         &self.post.last_settings
+    }
+
+    /// Phase 124 : marge des hautes lumières sur un écran HDR, en multiples du blanc de
+    /// l'interface. Sans effet si le moteur n'a pas été créé pour une cible `Rgba16Float`.
+    pub fn set_hdr_headroom(&mut self, headroom: f32) {
+        self.post.set_headroom(headroom);
     }
 
     /// Chemin de la LUT d'étalonnage chargée.

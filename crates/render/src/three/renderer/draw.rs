@@ -107,6 +107,7 @@ impl Renderer3d {
                 msaa,
                 bloom_levels: settings.bloom.levels,
                 half_res: settings.half_res_effects,
+                motion: settings.anti_aliasing == AntiAliasing::Taa || settings.motion_blur.enabled,
             },
         );
         // Tout ce qui précède est du chargement ; la suite ne doit plus rien compiler.
@@ -371,12 +372,10 @@ impl Renderer3d {
                     ),
                     |s| s.diffuse_light() / 0.883,
                 ),
-                points: frame
-                    .point_lights
-                    .iter()
-                    .filter(|p| p.intensity > 0.0 && p.range > 0.0 && p.position.is_finite())
+                points: important_lights(frame.point_lights, frame.shared_camera().position)
+                    .into_iter()
                     .take(MAX_POINT_LIGHTS)
-                    .map(|p| (p.position, p.range, p.color * p.intensity))
+                    .map(|(_, p)| (p.position, p.range, p.color * p.intensity))
                     .collect(),
             };
             let tlas = if lueur_hw && tlas_built {
@@ -764,6 +763,22 @@ impl Renderer3d {
             // Fond transparent (`clear_color` d'alpha < 1, sans ciel) : l'alpha est gardé.
             keep_alpha: frame.clear_color[3] < 1.0 && frame.sky.is_none(),
         };
+        // Phase 124 : vitesse des objets, pour la TAA et le flou de mouvement.
+        self.velocity_pass(
+            gpu,
+            encoder,
+            frame,
+            (view, proj, jitter_ndc),
+            (
+                LodMetric::Perspective {
+                    eye: frame.camera.position,
+                    focal,
+                    tolerance: settings.culling.lod_error_px,
+                },
+                frame.continuous && (taa || settings.motion_blur.enabled),
+            ),
+        );
+        self.timer.mark(encoder, "vitesse des objets");
         // Sortie du style (image finale avant style) ; avec FSR 1, le post-traitement
         // s'arrête à la taille de rendu et l'agrandissement écrit vers cette sortie.
         let styled_out = match (&self.style_target, styled) {

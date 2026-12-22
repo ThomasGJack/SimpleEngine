@@ -39,6 +39,13 @@ Un feu se décrit par sa puissance, une explosion par sa masse de combustible ; 
 
 Côté IA : `fire_create`, `fire_set`, `fire_measure` (image et mesures à l'âge voulu, sans lancer le jeu). Huit effets simulés au plus par image, les plus proches de la caméra ; pour des dizaines de petits effets, préférer `effect_from_text`. Scène d'exemple : `scenes/explosion_nuit.sescene`.
 
+### Image finale : mouvement, couleurs, HDR
+
+- **Mouvement net** : l'anticrénelage temporel suit chaque objet. Rien à régler : une voiture qui passe ne laisse pas de traînée. Le flou de mouvement (`motion_blur`) suit la caméra et les objets.
+- **Ambiances toutes prêtes** : `apply_color_look` avec `cinema`, `warm`, `cold`, `vivid`, `noir`, `night`, `vintage`, `horror` ou `neutral`, et `strength` (0 à 1) pour doser.
+- **Réglage fin** : effet `color_grading`, avec une couleur pour les ombres (`shadows`), les tons moyens (`midtones`) et les hautes lumières (`highlights`), `vibrance` et `hue`, en plus du contraste, de la saturation, de la température et d'une LUT.
+- **Sortie HDR** : `set_hdr_output {"mode": "auto"}` l'active si l'écran est en mode HDR ; `get_hdr_output` dit si elle marche, et sinon pourquoi. Elle est coupée par défaut, car elle n'a pas encore été vérifiée sur un écran HDR réel.
+
 ### Ray tracing matériel (« Rayons »)
 
 Sur une carte qui le permet (NVIDIA RTX, AMD Radeon RX 6000 et plus, Intel Arc, avec un pilote Vulkan ou DirectX 12 récent), le moteur trace des rayons pour :

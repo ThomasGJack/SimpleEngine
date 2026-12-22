@@ -4,6 +4,8 @@ use super::*;
 
 /// Liaison de la TLAS dans le groupe 0 des pipelines à ombres RT (après celles de la scène).
 pub(super) const RT_TLAS_BINDING: u32 = 12;
+/// TLAS des objets qui bougent, au même groupe.
+pub(super) const RT_TLAS_MOVING_BINDING: u32 = 31;
 /// Phase 104 : réglages des ombres RT douces (cône du soleil, rayons, image).
 pub(super) const RT_SHADOW_PARAMS_BINDING: u32 = 30;
 

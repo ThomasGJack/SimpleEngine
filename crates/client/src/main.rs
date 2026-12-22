@@ -178,7 +178,7 @@ fn parse_number<T: std::str::FromStr>(flag: &str, value: Option<String>) -> Resu
 impl Options {
     fn parse() -> Result<Self> {
         let mut options = Self {
-            scene: PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            scene: PathBuf::from(client::SOURCE_DIR)
                 .join("../../assets/scenes/sprites_1000.sescene"),
             assets: None,
             headless: false,
@@ -716,6 +716,8 @@ fn build_engine(options: &Options) -> Result<Engine> {
     engine
         .world
         .insert_resource(se_anim::GroundProvider(se_physics::ground_height_3d));
+    // Phase 171 : jeux de voiture (circuit, pilotes, règles).
+    se_race::install(&mut engine)?;
     // Phase 125 : déplacement porté par les clips arrêté par les murs, coups qui blessent.
     engine
         .world
@@ -943,6 +945,13 @@ fn run_headless_mcp(
         last = now;
         if !mcp.run.paused {
             engine.advance(elapsed);
+        }
+        let assets = mcp.assets_root.clone();
+        let size = client::game_ui::ui_size((1280, 720));
+        for line in
+            client::race_view::headless_ui(&mut engine.world, &engine.registry, &assets, size)
+        {
+            say!("{line}");
         }
         print_script_logs(&mut engine, &mut log_seq);
         if options.ticks.is_some_and(|max| engine.tick_count() >= max) {
@@ -1480,6 +1489,11 @@ impl App {
     /// UI en jeu : entrées, liaisons ECS, actions (« quit » ferme le client).
     /// Renvoie `true` si elle a réagi (le clic est pour elle, pas pour le monde).
     fn frame_ui(&mut self, event_loop: &ActiveEventLoop) -> bool {
+        let assets = self.game_io.assets().to_path_buf();
+        let world = &mut self.engine.world;
+        for message in client::race_view::ensure_ui(&mut self.game_ui, world, &assets) {
+            say!("{message}");
+        }
         let (Some(ui), Some(renderer)) = (&mut self.game_ui, &self.renderer) else {
             return false;
         };
@@ -1496,11 +1510,27 @@ impl App {
         for message in ui.messages.drain(..) {
             say!("{message}");
         }
+        for error in client::race_view::after_ui(&mut self.engine.world, &events) {
+            say!("jeu de voiture : {error}");
+        }
         if events
             .iter()
             .any(|e| matches!(e, se_ui::FlowEvent::Action { action, .. } if action == "quit"))
         {
             event_loop.exit();
+        }
+        // Phase 171 : le menu rejoint la partie en ligne, dans une nouvelle fenêtre.
+        let online = |e: &se_ui::FlowEvent| matches!(e, se_ui::FlowEvent::Action { action, .. } if action == "online");
+        if events.iter().any(online) {
+            let joined = client::net_game::online_args(self.options.game.as_ref()).and_then(|a| {
+                let exe = std::env::current_exe()?;
+                std::process::Command::new(exe).args(a).spawn()?;
+                Ok(())
+            });
+            match joined {
+                Ok(()) => event_loop.exit(),
+                Err(e) => say!("partie en ligne : {e:#}"),
+            }
         }
         for e in &events {
             // Écran des touches : l'action « rebind:sauter » attend la nouvelle touche.

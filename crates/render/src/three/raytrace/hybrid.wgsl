@@ -54,7 +54,7 @@ struct Hit {
     color: vec3<f32>,
 };
 
-fn trace(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> Hit {
+fn trace_static(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> Hit {
     var out: Hit;
     out.found = false;
     var rq: RAY_QUERY_TYPE;
@@ -72,12 +72,46 @@ fn trace(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> Hit {
     return out;
 }
 
+fn trace_moving(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> Hit {
+    var out: Hit;
+    out.found = false;
+    var rq: RAY_QUERY_TYPE;
+    rayQueryInitialize(&rq, tlas_moving, RayDesc(1u, 0xFFu, 0.001, t_max, origin, dir));
+    rayQueryProceed(&rq);
+    let h = rayQueryGetCommittedIntersection(&rq);
+    if h.kind == RAY_QUERY_INTERSECTION_NONE {
+        return out;
+    }
+    out.found = true;
+    out.t = h.t;
+    // Normale géométrique du triangle touché (sommets lus si le GPU le permet).
+    //#hit_normal
+    out.color = colors[h.instance_custom_data].rgb;
+    return out;
+}
+
+// Point touché le plus proche, décor immobile et objets qui bougent confondus.
+fn trace(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> Hit {
+    let still = trace_static(origin, dir, t_max);
+    let moving = trace_moving(origin, dir, max(select(t_max, still.t, still.found), 0.002));
+    if moving.found && (!still.found || moving.t < still.t) {
+        return moving;
+    }
+    return still;
+}
+
 fn occluded(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> bool {
     var rq: RAY_QUERY_TYPE;
     // 1 opaque | 4 arrêt au premier obstacle.
     rayQueryInitialize(&rq, tlas, RayDesc(5u, 0xFFu, 0.001, t_max, origin, dir));
     rayQueryProceed(&rq);
-    return rayQueryGetCommittedIntersection(&rq).kind != RAY_QUERY_INTERSECTION_NONE;
+    if rayQueryGetCommittedIntersection(&rq).kind != RAY_QUERY_INTERSECTION_NONE {
+        return true;
+    }
+    var moving: RAY_QUERY_TYPE;
+    rayQueryInitialize(&moving, tlas_moving, RayDesc(5u, 0xFFu, 0.001, t_max, origin, dir));
+    rayQueryProceed(&moving);
+    return rayQueryGetCommittedIntersection(&moving).kind != RAY_QUERY_INTERSECTION_NONE;
 }
 
 fn sky(dir: vec3<f32>) -> vec3<f32> {
