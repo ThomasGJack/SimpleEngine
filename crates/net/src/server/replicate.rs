@@ -65,9 +65,6 @@ pub(super) struct Replicator<'a> {
 /// origine. Plus loin, une entité de grande portée garde la dernière pose exacte reçue.
 pub(super) const SNAPSHOT_RANGE: f32 = 250.0;
 
-/// Portée (cellules) d'une entité que tous connaissent, où qu'ils soient.
-const KNOWN_EVERYWHERE: i32 = 1_000_000;
-
 fn in_snapshot_range(position: Vec2, origin: Vec2) -> bool {
     (position - origin).abs().max_element() < SNAPSHOT_RANGE
 }
@@ -408,9 +405,11 @@ impl Replicator<'_> {
                 let t = tracked.get(id)?;
                 let d = if *id == viewer_id {
                     -1.0
-                } else if t.reach >= KNOWN_EVERYWHERE {
-                    // Le vaisseau d'un passager, à l'écart de sa cabine, passe avant le décor.
-                    -0.5
+                } else if self.world.get::<crate::Everywhere>(t.entity).is_some() {
+                    // Une voie ferrée sert à prédire le train qu'on conduit, un vaisseau porte
+                    // la cabine où l'on marche : ils passent avant
+                    // le décor, même si leur repère est loin.
+                    0.0
                 } else {
                     t.position.distance(my_position)
                 };

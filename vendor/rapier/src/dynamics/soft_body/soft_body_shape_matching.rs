@@ -41,11 +41,22 @@ pub(crate) fn extract_rotation(a: Matrix, warm: Rotation) -> Rotation {
                 omega += rc.cross(ac);
                 denom += rc.dot(ac);
             }
-            let omega = omega * (1.0 / (denom.abs() + 1.0e-9));
+            // SimpleEngine: the exact Newton step `(tr(P) I - P)⁻¹ τ`, `P = A Rᵀ`, while the matrix
+            // stays near a rotation: two or three iterations. The scalar step below only takes
+            // two thirds of the way each time, and used all its iterations in double precision.
+            let p = a * r.transpose();
+            let k = Matrix::from_diagonal(Vector::splat(denom)) - (p + p.transpose()) * 0.5;
+            let omega = if denom > 0.0 && k.determinant() > 0.1 * denom * denom * denom {
+                k.inverse() * omega
+            } else {
+                omega * (1.0 / (denom.abs() + 1.0e-9))
+            };
             let w = omega.length();
             // Converged once the correction is at the rounding noise of the cross products (a
             // few ulps): a tolerance below that never triggers and runs every iteration.
-            if w < 16.0 * Real::EPSILON {
+            // SimpleEngine: a billionth of a radian is enough in double precision, where the ulps
+            // cost several more iterations.
+            if w < (16.0 * Real::EPSILON).max(1.0e-9) {
                 break;
             }
             // The exact update `exp(ω/2) q` for a large step; a small one takes the

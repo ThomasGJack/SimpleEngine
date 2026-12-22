@@ -70,7 +70,7 @@ const USUAL: &[(&str, &str)] = &[
 
 /// Composants gérés par le moteur pendant la partie (ou par l'arbre de la Hiérarchie) : les ajouter
 /// à la main n'a pas de sens, le menu ne les propose pas.
-pub const ENGINE_COMPONENTS: [&str; 41] = [
+pub const ENGINE_COMPONENTS: [&str; 45] = [
     "Bolt",
     "Cable",
     "CameraFollow",
@@ -82,6 +82,7 @@ pub const ENGINE_COMPONENTS: [&str; 41] = [
     "ElectricState",
     "Emote",
     "Fallen",
+    "FlowField",
     "GasPiston",
     "Held",
     "HerdMember",
@@ -90,6 +91,7 @@ pub const ENGINE_COMPONENTS: [&str; 41] = [
     "Job",
     "JointLine",
     "LifeActivity",
+    "LiquidDrops",
     "Monster",
     "NavGroup",
     "NavQueueTicket",
@@ -111,6 +113,8 @@ pub const ENGINE_COMPONENTS: [&str; 41] = [
     "SpaceTrack",
     "StructureWear",
     "Terrain",
+    "TerrainWear",
+    "VehicleRigging",
     "WetFilm",
 ];
 
@@ -132,6 +136,9 @@ pub fn starting_value(name: &str) -> Value {
         "BoneSocket" => json!({"bone": "main_droite"}),
         "Joints2d" | "Joints3d" => json!({"links": []}),
         "Vehicle" => json!({"params": {"car": {}}}),
+        "LiquidFlow" => json!({"size": [100, 100], "cell": 0.5}),
+        "LiquidGate" => json!({"width": 4, "height": 3}),
+        "LiquidSource" => json!({"rate": 0.01}),
         "LiquidTank" => json!({"size": [1, 1, 1]}),
         "Health" => json!({"current": 100, "max": 100}),
         "Weapon" => json!({"damage": 25, "range": 30, "cooldown_ticks": 4, "ammo": 30}),
@@ -163,6 +170,7 @@ pub fn starting_value(name: &str) -> Value {
         "Phone" => json!({"number": "0600000000"}),
         "RoomAir" => json!({"size": [4, 2.5, 4], "opening": [0.9, 2.0]}),
         "Spray" => json!({"liters_per_minute": 100, "radius": 1.0}),
+        "RailTrack" => json!({"points": [[0, 0.7, 0], [0, 0.7, -200]]}),
         "RealMaterial" => json!({"material": "acier"}),
         "ResourceNode" => json!({"kind": "arbre", "charges": 5}),
         "ScatterField" => json!({"model": "@cube", "count": 50, "area": [20, 20]}),

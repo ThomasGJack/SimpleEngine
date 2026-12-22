@@ -7,6 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+base64.workspace = true
 bevy_ecs.workspace = true
 glam.workspace = true
 se_command.workspace = true
@@ -14,8 +15,15 @@ se_core.workspace = true
 se_ecs.workspace = true
 se_matter.workspace = true
 se_physics.workspace = true
+se_sky.workspace = true
+se_terrain.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+zstd.workspace = true
+
+# Envoi de l'eau aux joueurs : le client navigateur n'a ni serveur ni client natif.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+se_net.workspace = true
 
 [lints]
 workspace = true

@@ -25,6 +25,12 @@ pub struct NetId(pub u32);
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Replicated;
 
+/// Marque une entité [`Replicated`] que tous les joueurs de sa couche connaissent, même très
+/// loin d'elle : une voie ferrée longue de plusieurs kilomètres, par exemple. Elle est envoyée
+/// avant le décor à celui qui arrive. À garder rare.
+#[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Everywhere;
+
 /// Sur un joueur : il voit aussi ce qui se trouve autour de ce point du monde, en plus de ce qui
 /// l'entoure. Un passager marche à l'écart, dans la cabine immobile de son vaisseau, et regarde
 /// par le hublot (phase 170).

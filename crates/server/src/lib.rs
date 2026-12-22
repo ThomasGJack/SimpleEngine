@@ -631,6 +631,8 @@ impl GameServer {
             step,
         );
         se_destruction::stream::send(&mut self.net, &mut self.engine.world);
+        // Phase 161 : lacs, cuves et eau qui coule.
+        se_liquid::stream::send(&mut self.net, &mut self.engine.world);
         let step = self.engine.step().as_secs_f32();
         self.net.sync_environment(&mut self.engine.world, step);
         // Positions du tick qui vient de partir : base de la compensation de lag.
@@ -912,9 +914,6 @@ pub fn load_replicated_scene(engine: &mut Engine, scene: &Path) -> Result<usize>
     Ok(count)
 }
 
-/// Portée réseau (m) d'un vaisseau : il se voit d'une planète à l'autre.
-const SHIP_REACH: f32 = 1.0e12;
-
 /// Phase 170 : une pièce de vaisseau part vers les clients, le vaisseau lui-même même de loin.
 fn share_ship(world: &mut World, entity: Entity, far: bool) {
     let Ok(mut entity) = world.get_entity_mut(entity) else {
@@ -923,7 +922,7 @@ fn share_ship(world: &mut World, entity: Entity, far: bool) {
     if !entity.contains::<se_net::Replicated>() {
         entity.insert(se_net::Replicated);
     }
-    if far && !entity.contains::<se_net::NetReach>() {
-        entity.insert(se_net::NetReach(SHIP_REACH));
+    if far && !entity.contains::<se_net::Everywhere>() {
+        entity.insert(se_net::Everywhere);
     }
 }

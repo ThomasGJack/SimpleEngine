@@ -1147,6 +1147,18 @@ density = { value = 2350.0, unit = "kg/m3", source = "lesher-spera" }
 viscosity = { value = 1.2e10, unit = "Pa.s", source = "lesher-spera", note = "rhyolite sèche à 900 °C" }
 
 [[material]]
+id = "mud"
+name_fr = "Boue liquide"
+name_en = "Mud"
+aliases = ["boue", "coulée de boue", "mudflow"]
+tags = ["earth", "liquid"]
+finish = "polished"
+color = { value = [0.11, 0.066, 0.036], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "terre mouillée, choisie" }
+density = { value = 1601.0, unit = "kg/m3", source = "jin-fread", note = "calculée depuis le poids volumique, 15 700 N/m³" }
+viscosity = { value = 2.1, unit = "Pa.s", source = "jin-fread", note = "viscosité plastique (loi de Bingham), rupture de la digue d'Anhui" }
+yield_stress = { value = 38.0, unit = "Pa", source = "jin-fread" }
+
+[[material]]
 id = "molten_iron"
 name_fr = "Fer fondu"
 name_en = "Molten iron"
