@@ -51,10 +51,11 @@ fn command(rng: &mut Rng, depth: u32) -> Command {
         0..=2 => {
             let mut components: se_ecs::SerializedComponents =
                 [("Name".to_owned(), json!(format!("e{}", rng.below(100))))].into();
-            // Toujours placée : ajouter un premier placement à un parent déplace ses enfants,
-            // et l'annulation ne les remet pas (cas rare, connu).
-            let (name, value) = transform(rng);
-            components.insert(name.to_owned(), value);
+            // Parfois sans place : un dossier, un objet logique.
+            if rng.below(4) != 0 {
+                let (name, value) = transform(rng);
+                components.insert(name.to_owned(), value);
+            }
             if rng.below(3) == 0 {
                 components.insert("Parent".to_owned(), parent(rng));
             }
@@ -84,7 +85,7 @@ fn command(rng: &mut Rng, depth: u32) -> Command {
         },
         9 => Command::RemoveComponent {
             id,
-            name: "Name".to_owned(),
+            name: ["Name", "Transform", "Transform3d"][rng.below(3) as usize].to_owned(),
         },
         _ => Command::Batch {
             label: "lot".to_owned(),
@@ -214,4 +215,134 @@ fn undoing_a_move_restores_a_flat_child_of_a_solid_parent() {
         .unwrap();
     let entity = &state(&mut world, &registry)[&EntityId(2)];
     assert_eq!(entity["Transform"]["translation"], json!([4.0, 5.0]));
+}
+
+/// Après une annulation, un enfant se déplace comme avant.
+#[test]
+fn a_child_still_moves_after_an_undo() {
+    let mut world = World::new();
+    let registry = ComponentRegistry::with_base_components();
+    let mut history = CommandHistory::default();
+    for (id, at) in [(1, [1, 2, 3]), (2, [4, 5, 6])] {
+        let components = json!({"Transform3d": {"translation": at}});
+        Command::CreateEntity {
+            id: Some(EntityId(id)),
+            components: serde_json::from_value(components).unwrap(),
+            scene_order: None,
+        }
+        .apply(&mut world, &registry)
+        .unwrap();
+    }
+    let mut run = |world: &mut World, undo: bool, name: &str, value: Option<Value>| {
+        let (id, name) = (EntityId(2), name.to_owned());
+        let command = match value {
+            Some(value) => Command::SetComponent { id, name, value },
+            None => Command::RemoveComponent { id, name },
+        };
+        history
+            .execute(world, &registry, CommandSource::Editor, command)
+            .unwrap();
+        if undo {
+            history
+                .undo(world, &registry, CommandSource::Editor)
+                .unwrap();
+        }
+    };
+    run(&mut world, false, "Parent", Some(json!({"id": 1})));
+    run(&mut world, true, "Transform3d", None);
+    let there = json!({"translation": [9, 9, 9]});
+    run(&mut world, false, "Transform3d", Some(there));
+    let entity = &state(&mut world, &registry)[&EntityId(2)];
+    assert_eq!(entity["Transform3d"]["translation"], json!([9.0, 9.0, 9.0]));
+}
+
+/// Écart entre deux valeurs, à un arrondi près.
+fn near(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Object(x), Value::Object(y)) => {
+            x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| near(v, w)))
+        }
+        (Value::Array(x), Value::Array(y)) => {
+            x.len() == y.len() && x.iter().zip(y).all(|(v, w)| near(v, w))
+        }
+        (Value::Number(x), Value::Number(y)) => {
+            let (x, y) = (x.as_f64().unwrap(), y.as_f64().unwrap());
+            (x - y).abs() <= 1e-2 * x.abs().max(1.0)
+        }
+        _ => a == b,
+    }
+}
+
+/// Une commande ne dépend que de ce qui s'enregistre : sur la scène et sur une copie fraîche,
+/// elle donne le même résultat, annulation comprise. Sans cela, deux éditeurs d'une même
+/// session finiraient avec des scènes différentes.
+#[test]
+fn commands_do_the_same_on_a_fresh_copy() {
+    let seeds = std::env::var("SE_GRAINE").map_or(0..400, |s| {
+        let seed: u64 = s.parse().unwrap();
+        seed..seed + 1
+    });
+    let registry = ComponentRegistry::with_base_components();
+    for seed in seeds {
+        // Sans rotation : les angles d'Euler ont plusieurs écritures.
+        let mut rng = Rng(0x9E37_79B9_7F4A_7C15 ^ (seed + 1), seed % 2 == 0);
+        let mut world = World::new();
+        let mut inverses: Vec<Command> = Vec::new();
+        for step in 0..80 {
+            let undo = !inverses.is_empty() && rng.below(4) == 0;
+            let next = if undo {
+                inverses.remove(rng.below(inverses.len() as u64) as usize)
+            } else {
+                without_rotation(command(&mut rng, 0))
+            };
+            let before = state(&mut world, &registry);
+            let mut copy = World::new();
+            let entities =
+                se_ecs::parents_first(before.clone().into_iter().collect::<Vec<_>>(), |(id, c)| {
+                    (Some(id.0), se_ecs::parent_id(c))
+                });
+            for (id, components) in entities {
+                Command::CreateEntity {
+                    id: Some(id),
+                    components,
+                    scene_order: None,
+                }
+                .apply(&mut copy, &registry)
+                .unwrap_or_else(|e| panic!("graine {seed}, pas {step} : copie impossible : {e}"));
+            }
+            let what = format!("graine {seed}, pas {step} : {next:?}");
+            let same = |a: &State, b: &State, when: &str| {
+                if !near(&json!(a), &json!(b)) {
+                    compare(a, b, &format!("{when}, {what}"));
+                }
+            };
+            same(&before, &state(&mut copy, &registry), "copie");
+            let here = next.clone().apply(&mut world, &registry);
+            let there = next.apply(&mut copy, &registry);
+            assert_eq!(here.is_ok(), there.is_ok(), "{what}");
+            let after = state(&mut world, &registry);
+            same(&after, &state(&mut copy, &registry), "après");
+            if let (Ok((_, inverse)), Ok((_, other))) = (here, there) {
+                other.apply(&mut copy, &registry).unwrap();
+                same(&before, &state(&mut copy, &registry), "annulée");
+                inverses.push(inverse);
+            }
+        }
+    }
+}
+
+fn without_rotation(command: Command) -> Command {
+    fn walk(value: &mut Value) {
+        match value {
+            Value::Object(map) => {
+                map.remove("rotation");
+                map.values_mut().for_each(walk);
+            }
+            Value::Array(list) => list.iter_mut().for_each(walk),
+            _ => {}
+        }
+    }
+    let mut value = serde_json::to_value(command).unwrap();
+    walk(&mut value);
+    serde_json::from_value(value).unwrap()
 }

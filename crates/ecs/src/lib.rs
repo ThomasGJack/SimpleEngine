@@ -77,7 +77,7 @@ pub use error::EcsError;
 pub use hierarchy::{
     AttachedTo, Attachments, KeepWhenParentRemoved, LocalTransform, PARENT, Parent, attach,
     check_attach, children_of, descendants_of, detach, parent_id, parent_of, parents_first,
-    propagate_attachments, refresh_attachments, refresh_children, root_of, set_parent_id,
+    propagate_attachments, refresh_attachments, refresh_children, relink, root_of, set_parent_id,
     world_transform,
 };
 pub use id::{EntityId, EntityIndex, IdAllocator, ensure_id, find_entity, peek_entity};

@@ -17,7 +17,7 @@ mod matter;
 mod noise;
 mod signals;
 
-pub use command::{Command, CommandOutput, resolve_ids};
+pub use command::{Command, CommandOutput, Placement, resolve_ids};
 pub use error::CommandError;
 pub use history::{AppliedCommand, CommandHistory, DEFAULT_HISTORY_LIMIT, HistoryStacks};
 pub use id::{assign_ids, entity_by_id, existing_ids, id_of, world_snapshot};

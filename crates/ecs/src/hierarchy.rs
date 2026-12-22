@@ -410,6 +410,21 @@ fn link(world: &mut World, child: Entity) -> bool {
 }
 
 /// Recalcule un enfant relié d'après le placement monde de son parent.
+/// Une position locale n'a de sens qu'entre deux entités placées dans la même dimension : sans
+/// cela, l'enfant garde sa place et n'est plus que rangé sous son parent. S'il en retrouve
+/// une, l'attache se refait sur place.
+fn forget_local(world: &mut World, child: Entity) {
+    if let Some(mut link) = world.get_mut::<Parent>(child) {
+        link.set_if_neq(Parent {
+            id: link.id,
+            local: None,
+        });
+    }
+    if world.get::<AttachState>(child).is_some() {
+        world.entity_mut(child).remove::<AttachState>();
+    }
+}
+
 fn update_child(world: &mut World, child: Entity) {
     let Ok(entity) = world.get_entity(child) else {
         return;
@@ -428,6 +443,11 @@ fn update_child(world: &mut World, child: Entity) {
     let current = world_transform(world, child);
     // Parent sans placement (dossier, objet logique) : simple lien de regroupement.
     let Some(parent_world) = world_transform(world, parent) else {
+        if current.is_some() {
+            forget_local(world, child);
+        } else if state.is_some() {
+            world.entity_mut(child).remove::<AttachState>();
+        }
         return;
     };
     // Phase 127 : l'enfant suit un os du parent.
@@ -443,7 +463,10 @@ fn update_child(world: &mut World, child: Entity) {
     }
     let local = match (given, &state, &current) {
         // Placement monde retiré à la main : l'enfant n'est plus qu'un lien logique.
-        (Some(_), Some(_), None) => return,
+        (Some(_), Some(_), None) => {
+            forget_local(world, child);
+            return;
+        }
         // L'enfant a bougé dans le monde (physique, script) : son local suit. Référence =
         // le parent tel qu'il était, pour qu'un passager qui marche sur un bateau en
         // mouvement avance avec lui.
@@ -459,9 +482,17 @@ fn update_child(world: &mut World, child: Entity) {
             Some(local) => local,
             None => return,
         },
-        (None, _, None) => return,
+        (None, _, None) => {
+            forget_local(world, child);
+            return;
+        }
     };
     let Some(pose) = parent_world.compose(&local) else {
+        if current.is_some() {
+            forget_local(world, child);
+        } else if state.is_some() {
+            world.entity_mut(child).remove::<AttachState>();
+        }
         return;
     };
     write_world(world, child, pose);
@@ -513,6 +544,89 @@ pub fn refresh_attachments(world: &mut World, entity: Entity) {
     if has_children {
         update_subtree(world, entity, &mut Vec::new());
     }
+}
+
+/// Refait les liens de ces entités après avoir remis leur [`Parent`] et leur position tels
+/// quels (annulation). Rien n'est recalculé, sauf la place d'un enfant dont le parent a bougé
+/// depuis (autre éditeur).
+pub fn relink(world: &mut World, entities: &[Entity]) {
+    for entity in entities {
+        world.entity_mut(*entity).remove::<AttachState>();
+    }
+    // Un ancien lien pas encore refait peut faire croire à une boucle : on y revient.
+    let mut left = entities.to_vec();
+    loop {
+        let before = left.len();
+        left.retain(|entity| {
+            let linked = link(world, *entity);
+            if !linked {
+                world.entity_mut(*entity).remove::<AttachedTo>();
+            }
+            !linked && world.get::<Parent>(*entity).is_some()
+        });
+        if left.is_empty() || left.len() == before {
+            break;
+        }
+    }
+    for entity in entities {
+        if !keep_in_place(world, *entity) {
+            refresh_attachments(world, *entity);
+        }
+    }
+    // Enfants attachés depuis : eux suivent leur parent.
+    for entity in entities {
+        refresh_children(world, *entity);
+    }
+}
+
+/// Note que `entity` est à sa place, si sa position est bien, à un arrondi près, celle que
+/// donne son parent (ou ne dépend de personne). Sans cette note, son prochain déplacement
+/// serait pris pour un écart à corriger.
+fn keep_in_place(world: &mut World, entity: Entity) -> bool {
+    let (Some(parent), Some(link)) = (
+        world.get::<AttachedTo>(entity).map(|a| a.0),
+        world.get::<Parent>(entity).copied(),
+    ) else {
+        return true;
+    };
+    if world.get::<crate::BoneSocket>(entity).is_some() {
+        return false;
+    }
+    let current = world_transform(world, entity);
+    match (world_transform(world, parent), link.local, current) {
+        (None, Some(_), Some(_)) => false,
+        (None, ..) | (_, None, None) => true,
+        (Some(_), None, Some(_)) | (Some(_), Some(_), None) => false,
+        (Some(parent_world), Some(local), Some(current)) => {
+            let Some(wanted) = parent_world.compose(&local) else {
+                return true;
+            };
+            if !nearly(&wanted, &current) {
+                return false;
+            }
+            world.entity_mut(entity).insert(AttachState {
+                parent,
+                parent_world,
+                local,
+                world: current,
+            });
+            true
+        }
+    }
+}
+
+fn nearly(a: &LocalTransform, b: &LocalTransform) -> bool {
+    let columns = |t: &LocalTransform| match t {
+        LocalTransform::D3(t) => t.matrix(),
+        LocalTransform::D2(t) => glam::Mat4::from_scale_rotation_translation(
+            t.scale.extend(1.0),
+            glam::Quat::from_rotation_z(t.rotation),
+            t.translation.extend(0.0),
+        ),
+    };
+    let (a, b) = (columns(a), columns(b));
+    let size = a.w_axis.length().max(a.x_axis.length()).max(1.0);
+    a.abs_diff_eq(b, 1e-3 * size)
 }
 
 /// Replace seulement les descendants de `entity` (aperçu d'un déplacement dans l'éditeur :
