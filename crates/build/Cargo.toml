@@ -13,6 +13,7 @@ path = "src/main.rs"
 
 [dependencies]
 se_assetpipe.workspace = true
+se_patine.workspace = true
 se_core.workspace = true
 se_compat.workspace = true
 se_creator.workspace = true

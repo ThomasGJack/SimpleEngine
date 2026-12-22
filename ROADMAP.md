@@ -4,7 +4,7 @@ La ligne directrice du moteur : rendre chaque système de base plus stable, plus
 
 **Phases terminées** (entre 0 et 104) : [`docs/roadmap-archive.md`](docs/roadmap-archive.md).
 
-**Une phase = une tâche.** Une phase est cochée `[x]` quand son critère est rempli, testé et commité ; elle reste ici jusqu'à la fin de sa vague, puis rejoint l'archive. Les numéros ne changent jamais. **Prochain numéro libre : 179** (172 est réservé au créateur de matières).
+**Une phase = une tâche.** Une phase est cochée `[x]` quand son critère est rempli, testé et commité ; elle reste ici jusqu'à la fin de sa vague, puis rejoint l'archive. Les numéros ne changent jamais. **Prochain numéro libre : 179**.
 
 Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à réussir.
 
@@ -29,7 +29,7 @@ On avance par vagues, pas par numéro. Les phases déjà ouvertes passent d'abor
 |---|---|
 | En cours — finir l'existant | 65, 74, 75, 76, 105, 107, 108, 109 |
 | 1 — socle | 110, 111, 114, 115, 120, 135, 149, 150, 152 |
-| 2 — création | 116, 125, 128, 131, 133, 136, 137, 145, 146, 148, 157, 171 |
+| 2 — création | 116, 125, 128, 131, 133, 136, 137, 145, 146, 148, 157, 171, 172 |
 | 3 — réalisme | 118, 119, 121, 123, 124, 127, 129, 130, 138, 141, 153, 154, 155, 156, 158, 159, 160, 161, 162, 163, 166, 167, 168, 169 |
 | 4 — échelle et plateformes | 112, 113, 117, 122, 126, 132, 134, 139, 140, 142, 143, 144, 147, 151, 164, 165, 170 |
 | 5 — nouvelle génération | 173, 174, 175, 176, 177 |
@@ -347,6 +347,12 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 2
 - **Livrables :** identifiant stable par asset, lisible dans un fichier texte à côté, chemins toujours acceptés ; réglages d'import par asset ; réimport du seul fichier modifié.
 - **Validé si :** déplacer 100 fichiers du projet de démo ne casse aucune scène.
+
+### [x] Phase 172 — Créateur de matières (Patine)
+- **Vague :** 2
+- **Livrables :** matières par graphe de nœuds calculées sur la carte graphique (couleur, relief, occlusion, rugosité, métal, émission, hauteur), ouverture et export des `.ptex` de Material Maker, création d'une phrase, réglages simples modifiables pendant la partie, pose à taille réelle, outils MCP `patine_*`, panneau de l'éditeur.
+- **Validé si :** « un mur de briques mouillé » par MCP habille un mur visible dans une capture ; un réglage changé pendant la partie change l'image sans arrêt ; un graphe construit nœud par nœud par MCP donne l'image attendue ; plus de 35 des 43 exemples de Material Maker s'ouvrent.
+- **À faire plus tard :** version navigateur, éclats des objets brisés, foules.
 
 ### [x] Phase 134 — Textures pour chaque machine
 - **Vague :** 4

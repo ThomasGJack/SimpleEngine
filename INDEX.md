@@ -88,6 +88,7 @@ Fuzzing : `fuzz/` (hors workspace ; cibles `net_server`, `net_client`, `sescene`
 | `living_city` (paquet `se_living_city`) | Ville vivante en réseau : plan partagé, acteurs du serveur, décor calculé par le client | 65 | Démo publique |
 | `race` (paquet `se_race`) | Jeux de voiture depuis une phrase : circuit, relief, décor, voitures, pilotes, règles, compteur, sons, partie en réseau | 171 | Phase 171 faite (conduite « arcade » ou réaliste, phase 118) |
 | `proc` (paquet `se_proc`) | **Semis** : génération procédurale par graphes `.seproc` (terrain, forêt, labyrinthe 2D/3D, donjon à clés, grottes, rivières et routes, village, niveaux 2D), déterministe, texte → graphe, aperçu de dessus | 82 | Phase 82 faite (île + forêt + labyrinthe + donjon depuis une phrase, même graine = même monde) |
+| `patine` (paquet `se_patine`) | **Patine** : matières par graphes de nœuds `.sepatine` (et `.ptex` de Material Maker), calculées sur la carte graphique, texte → matière | 172 | Phase 172 |
 | `mods` (paquet `se_mods`) | **Greffe** : mods des jeux (`.semod` signé, ordre par dépendances, patchs JSON Merge Patch / JSON Patch, système de fichiers en couches) | 86–90 | Phase 86 faite (voiture ajoutée et texture remplacée sur le jeu compilé, `.sepak` intact, asset fermé refusé) ; phase 87 faite (API Luau des mods : 3 mods qui s'appellent, permission refusée, bissection) ; phase 88 faite (200 bots téléchargent les 10 mods d'un serveur et jouent, mod modifié refusé et nommé) ; phase 89 faite (l'IA crée, teste et publie un mod par le MCP, un joueur installe le modpack par code court) ; phase 90 faite (mod du portail installé en jeu, DLL chargée après confirmation, refusée par un serveur avec anti-triche) |
 | `native_mods` (paquet `se_native_mods`, + `native_mods/fixture` = `se_native_fixture`) | **Greffe 5** : mods natifs (DLL) chargés par `libloading` après confirmation du joueur ; seul crate avec une exception à `unsafe` pour charger une bibliothèque | 90 | Phase 90 faite |
 | `zstd` (paquet `zstd`) | zstd en Rust : même nom et même API utile que le paquet de crates.io (bibliothèque C), qu'il remplace dans tout l'arbre par `[patch.crates-io]`, `zip` compris ; codec `structured-zstd` | 148 | Phase 148 faite |
@@ -1497,6 +1498,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `new_scene`, `remove_component`, `find_tools`, `tool_coverage` | `crates/mcp/src/editing.rs`, `catalog.rs` | 42 |
 | `city_generate`, `vegetation_scatter`, `vegetation_brush` | `crates/mcp/src/populate.rs` | 28 |
 | `proc_terrain`, `proc_forest`, `proc_maze`, `proc_dungeon`, `proc_caves`, `proc_rivers_roads`, `proc_village`, `proc_level_2d`, `proc_graph_run` (groupe « génération procédurale » ; graphe de zone `semis/<zone>.seproc` rejoué à chaque appel, un undo, aperçu PNG, points de vue suggérés) | `crates/mcp/src/proc.rs` | 82 |
+| `patine_from_text`, `patine_import`, `patine_nodes`, `patine_read`, `patine_edit`, `patine_apply`, `patine_preview`, `patine_export` (groupe « matières (Patine) ») | `crates/mcp/src/patine.rs` | Phase 172 : créer, poser, régler et modifier une matière ; un seul undo par appel, aperçu PNG |
 | `mod_create`, `mod_check`, `mod_test`, `mod_translate`, `mod_publish` (groupe « Greffe : création de mods » ; mods dans `<projet>/mods/`, dépôt `<projet>/depot/`, clé de l'auteur `<projet>/.simpleengine/cle_mods.txt`) | `crates/mcp/src/mod_tools.rs` | 89 |
 | `mod_moddable_list`, `mod_set_moddable` (groupe « Greffe (mods) » ; case « moddable » du `.seproj`, seule la section `[mods]` est réécrite ; aussi panneau « Mods » de l'éditeur) | `crates/mcp/src/mods.rs` | 86 |
 | `nav_build`, `nav_path`, `nav_add_obstacle`, `crowd_spawn`, `crowd_status` | `crates/mcp/src/nav.rs` | 28 |
@@ -1602,6 +1604,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `.semod` (mod : dossier ou zip, manifeste `mod.toml` TOML `version`) | `se_mods::ModPackage::open`, `ModManifest::load` | `se_mods::write_semod`, `sign_mod` | `crates/mods/src/package.rs`, `manifest.rs` |
 | `modkit.toml` (kit de mod exporté au build, TOML `version`) | `se_build::ModKitManifest::load` | `se_build::export_modkit` | `crates/build/src/mods.rs` |
 | `.seproc` (graphe Semis, JSON, `version`) | `se_proc::ProcGraph::from_json` | `ProcGraph::to_json` (outils `proc_*`, panneau Semis) | `crates/proc/src/graph.rs` |
+| `.sepatine` (matière Patine, JSON, `version`) | `se_patine::document::Document::read` (lit aussi `.ptex`) | `Document::write` (outils `patine_*`, panneau Patine) | `crates/patine/src/document.rs` |
 | `.seinstances` (instances de végétation, JSON, `version`) | `se_populate::InstancesFile::from_json` | `InstancesFile::to_json` | `crates/populate/src/vegetation.rs` |
 
 ### starter (`se_starter`) — phase 108
@@ -2108,6 +2111,20 @@ Démo en ligne : `assets/ville_rp.seserver` + `assets/scenes/ville_rp.sescene`.
 Tests : `crates/race/tests/race.rs` (course à 8, déterminisme, tous les modes, motos et bateaux), `crates/client/tests/race_mcp.rs` (**validation phase 171** : la phrase et cinq retouches par MCP), `crates/server/tests/course.rs` (quatre joueurs et l'IA sur le vrai serveur, en voiture, à moto et en bateau), `crates/editor/tests/course.rs` (modèle, menu à la souris, route qui suit les points). Captures : `cargo run -p client --example course -- DOSSIER "course de nuit en ville"`.
 
 Test `crates/race/tests/hostile.rs` : tracés et réglages absurdes, construits vite ou refusés (`SE_COURSE_GRAINE` change le tirage). Bornes du tracé en tête de `track.rs`.
+
+### patine (`se_patine`) — phase 172 (Patine)
+
+| Module | Chemin | Principales fonctions | Rôle |
+|---|---|---|---|
+| `document` | `crates/patine/src/document.rs` | `Document` (`read`, `write`, `check`, `empty`, `graph`, `live_values`, `fingerprint`, `to_ptex`, `add_node`, `move_node`, `remove_node`, `connect`, `disconnect`, `set_param`, `positions`), `Control`, `Target`, `find` | Fichier `.sepatine` et ses modifications |
+| `recipes` | `crates/patine/src/recipes.rs` | `from_text`, `list`, `Made` | Phrase FR/EN → matière (29 familles) |
+| `files` | `crates/patine/src/files.rs` | `bake`, `Baked`, `write`, `sheet`, `folder`, `refresh`, `refresh_all`, `list`, `request`, `finished`, `failure`, `with_gpu`, `project_image` | Calcul, mémoire des images, dossier `.patine` |
+| `library` | `crates/patine/src/library.rs` | `library`, `Library` (`get`, `describe`, `search`, `missing`) | Nœuds : `data/nodes.json` (Material Maker, `tools/patine/import_nodes.py`) et `data/se_nodes.toml` (SE) |
+| `graph`, `model`, `values`, `shader`, `text` | `crates/patine/src/` | `Graph` (`load`, `find`, `params`, `inputs`, `outputs`, `resolve`), `Model`, `Param`, `Gradient`, `Curve` | Lecture des graphes |
+| `generate`, `program` | `crates/patine/src/` | `Program` (`material`, `preview`), `Map` | Graphe → étapes de calcul GLSL |
+| `gpu`, `preview` | `crates/patine/src/` | `Baker` (`run`) ; `lit`, `png` | Exécution sur la carte graphique ; plaque éclairée |
+
+Pose sur les objets : `Patine`, `PatineSheet` (`crates/ecs/src/patine.rs`), `ModelData::dress` (`crates/render/src/three/dress.rs`), `patine_images` et `patine_scale` (`crates/look/src/patine.rs`), `patine_view` (`crates/client/src/patine_view.rs`). Panneau : `crates/editor/src/panels/patine.rs`. Tests : `crates/client/tests/patine.rs`.
 
 ### proc (`se_proc`) — phase 82 (Semis)
 | Module | Fichier | Éléments publics | Rôle |

@@ -847,7 +847,7 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["find_tools"]),
     },
     EditorAction {
-        label: "Ctrl+K",
+        label: "Chercher une commande",
         place: "Barre d'outils (palette de commandes)",
         mcp: tools(&["find_tools"]),
     },
@@ -1193,6 +1193,72 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "Voir un essai",
         place: "Instinct",
         mcp: tools(&["brain_eval"]),
+    },
+    // Patine (phase 172)
+    EditorAction {
+        label: "Créer la matière",
+        place: "Patine",
+        mcp: tools(&["patine_from_text"]),
+    },
+    EditorAction {
+        label: "Poser sur la sélection",
+        place: "Patine",
+        mcp: tools(&["patine_apply"]),
+    },
+    EditorAction {
+        label: "Retirer de la sélection",
+        place: "Patine",
+        mcp: tools(&["patine_apply"]),
+    },
+    EditorAction {
+        label: "Ajouter ce nœud",
+        place: "Patine",
+        mcp: tools(&["patine_edit"]),
+    },
+    EditorAction {
+        label: "Retirer ce nœud",
+        place: "Patine",
+        mcp: tools(&["patine_edit"]),
+    },
+    EditorAction {
+        label: "Relier deux nœuds (glisser d'une sortie à une entrée)",
+        place: "Patine",
+        mcp: tools(&["patine_edit"]),
+    },
+    EditorAction {
+        label: "Débrancher une entrée (clic droit)",
+        place: "Patine",
+        mcp: tools(&["patine_edit"]),
+    },
+    EditorAction {
+        label: "Régler un nœud ou un réglage simple",
+        place: "Patine",
+        mcp: tools(&["patine_edit"]),
+    },
+    EditorAction {
+        label: "Entrer dans le sous-graphe",
+        place: "Patine",
+        mcp: tools(&["patine_read"]),
+    },
+    EditorAction {
+        label: "Remonter",
+        place: "Patine",
+        mcp: tools(&["patine_read"]),
+    },
+    EditorAction {
+        label: "Voir ce nœud",
+        place: "Patine",
+        mcp: tools(&["patine_preview"]),
+    },
+    EditorAction {
+        label: "Exporter en .ptex",
+        place: "Patine",
+        mcp: tools(&["patine_export"]),
+    },
+    EditorAction {
+        label: "Importer un .ptex",
+        place: "Patine",
+        mcp: tools(&["patine_import"]),
     },
     EditorAction {
         label: "Charger",
