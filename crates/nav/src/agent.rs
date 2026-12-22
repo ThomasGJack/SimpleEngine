@@ -1325,7 +1325,8 @@ impl Passages {
         for view in &self.doors {
             if let Ok((_, mut t, mut door)) = doors.get_mut(world, view.entity) {
                 // Porte au repos et sans demande : rien à écrire (détection de changement).
-                if view.wanted || door.request || door.open > 0.0 || door.hold > 0.0 {
+                if view.wanted || door.request || door.latched || door.open > 0.0 || door.hold > 0.0
+                {
                     door.step(&mut t, view.wanted, dt);
                 }
             }
@@ -1482,15 +1483,26 @@ impl NavScratch {
 /// près, quel que soit le nombre de fils.
 #[allow(clippy::too_many_lines)]
 pub fn nav_step_agents(world: &mut World) {
+    let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
     if world.get_resource::<NavWorld>().is_none() {
+        step_doors_alone(world, dt);
         return;
     }
     let started = Instant::now();
-    let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
     world.get_resource_or_insert_with(NavScratch::default);
     world.resource_scope::<NavScratch, _>(|world, mut scratch| {
         step_agents(world, &mut scratch, started, dt);
     });
+}
+
+/// Portes d'une scène sans navmesh (phase 141) : elles s'ouvrent à la demande des joueurs.
+fn step_doors_alone(world: &mut World, dt: f32) {
+    let mut doors = world.query::<(&mut Transform3d, &mut NavDoor)>();
+    for (mut t, mut door) in doors.iter_mut(world) {
+        if door.request || door.latched && door.open < 1.0 || door.open > 0.0 || door.hold > 0.0 {
+            door.step(&mut t, false, dt);
+        }
+    }
 }
 
 #[allow(clippy::too_many_lines)]

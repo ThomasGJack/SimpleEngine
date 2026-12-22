@@ -39,6 +39,7 @@ se_chat = { path = "crates/chat" }
 se_voice = { path = "crates/voice" }
 se_shard = { path = "crates/shard" }
 se_gameplay = { path = "crates/gameplay" }
+se_action = { path = "crates/action" }
 se_combat = { path = "crates/combat" }
 se_lobby = { path = "crates/lobby" }
 se_tilemap = { path = "crates/tilemap" }

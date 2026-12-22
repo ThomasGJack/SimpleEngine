@@ -17,6 +17,12 @@ SimpleEngine est conçu pour les jeux en ligne **massifs à rythme lent** : jusq
 
 Les composants envoyés aux clients sont **marqués explicitement** (registre de réplication) : rien ne part sur le réseau par accident.
 
+## Des gestes sans attente
+
+Ouvrir une porte, ramasser un objet (touche E) ou tirer (clic gauche) se voit **dès l'image suivante**, même à 150 ms de latence. Le serveur vérifie ensuite et confirme ; s'il refuse, tout revient en douceur. En 3D, un tir touche la tête, le torse, les bras ou les jambes, là où le tireur les voyait.
+
+Rien à programmer : demandez à l'IA de poser une porte (`nav_door_add`) ou un objet (`action_object_add`). Sur un serveur en marche, `action_probe` mesure ce que ressent un joueur à la latence de votre choix.
+
 ## Persistance
 
 Les joueurs et le monde sont sauvegardés dans **PostgreSQL** par lots, et à chaque déconnexion. Un joueur coupé se **reconnecte par jeton** et retrouve sa position.
@@ -29,7 +35,7 @@ Les joueurs et le monde sont sauvegardés dans **PostgreSQL** par lots, et à ch
 
 ## Sécurité et exploitation
 
-- **Anti-triche** : 12 types de triche détectés (test `crates/server/tests/anticheat.rs`).
+- **Anti-triche** : 13 types de triche détectés (test `crates/server/tests/anticheat.rs`).
 - **Administration web** (joueurs, bannissements, métriques), outils RGPD.
 - Voir [Déployer un serveur](Deployer-un-serveur).
 

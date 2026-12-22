@@ -33,7 +33,7 @@ filter = 'package(se_render) | package(se_render2d) | (package(se_cloth) & binar
 test-group = "gpu"
 
 [[profile.default.overrides]]
-filter = '(package(server) & (binary(load) | binary(personnage_ville) | binary(combat) | binary(voice_chat) | binary(anticheat) | binary(shard) | binary(admin) | binary(vehicles) | binary(queue) | binary(vr_teleport))) | (package(se_net) & binary(two_clients)) | (package(se_lobby) & binary(master)) | (package(se_voice) & binary(hundred_bots)) | (package(se_render) & binary(upscaling)) | (package(se_gameplay) & binary(luau_api))'
+filter = '(package(server) & (binary(load) | binary(personnage_ville) | binary(actions) | binary(combat) | binary(voice_chat) | binary(anticheat) | binary(shard) | binary(admin) | binary(vehicles) | binary(queue) | binary(vr_teleport))) | (package(se_net) & binary(two_clients)) | (package(se_lobby) & binary(master)) | (package(se_voice) & binary(hundred_bots)) | (package(se_render) & binary(upscaling)) | (package(se_gameplay) & binary(luau_api))'
 threads-required = "num-test-threads"
 
 [[profile.ci.overrides]]
@@ -42,5 +42,5 @@ test-group = "gpu"
 retries = 1
 
 [[profile.ci.overrides]]
-filter = '(package(server) & (binary(load) | binary(personnage_ville) | binary(combat) | binary(voice_chat) | binary(anticheat) | binary(shard) | binary(admin) | binary(vehicles) | binary(queue) | binary(vr_teleport))) | (package(se_net) & binary(two_clients)) | (package(se_lobby) & binary(master)) | (package(se_voice) & binary(hundred_bots)) | (package(se_render) & binary(upscaling)) | (package(se_gameplay) & binary(luau_api))'
+filter = '(package(server) & (binary(load) | binary(personnage_ville) | binary(actions) | binary(combat) | binary(voice_chat) | binary(anticheat) | binary(shard) | binary(admin) | binary(vehicles) | binary(queue) | binary(vr_teleport))) | (package(se_net) & binary(two_clients)) | (package(se_lobby) & binary(master)) | (package(se_voice) & binary(hundred_bots)) | (package(se_render) & binary(upscaling)) | (package(se_gameplay) & binary(luau_api))'
 threads-required = "num-test-threads"

@@ -620,6 +620,8 @@ fn build_engine(options: &Options) -> Result<Engine> {
     se_audio::register_audio_components(&mut engine.registry)?;
     // Phase 84 : objets à prendre à la main.
     se_xr::register_xr_components(&mut engine.registry)?;
+    // Phase 141 : objets à ramasser, armes et corps touchables.
+    se_action::register_action_components(&mut engine.registry)?;
     // Phase 28 : PNJ (navigation), villes et végétation.
     se_nav::install_nav(&mut engine)?;
     // Phase 136 : physique, caméra, interface, navigation et réseau dans les scripts.
