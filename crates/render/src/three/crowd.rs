@@ -782,7 +782,7 @@ mod tests {
             clips: vec![AnimationClip {
                 name: "lever".into(),
                 duration: 1.0,
-                channels: vec![AnimChannel {
+                keys: vec![AnimChannel {
                     node: 0,
                     property: AnimProperty::Rotation,
                     interpolation: Interpolation::Linear,
@@ -791,7 +791,8 @@ mod tests {
                         Vec4::from(Quat::IDENTITY),
                         Vec4::from(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
                     ],
-                }],
+                }]
+                .into(),
                 ..AnimationClip::default()
             }],
         }

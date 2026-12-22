@@ -92,6 +92,7 @@ use crate::{GpuContext, ImageData, RenderError};
 
 use bindings::*;
 pub use frame::*;
+use instances::WantedPose;
 use lights::*;
 pub(crate) use materials::pbr_source;
 use materials::*;

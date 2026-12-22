@@ -61,6 +61,8 @@ fn mix_camera(a: &Camera3d, b: &Camera3d, t: f32) -> Camera3d {
 /// Ce qui bouge entre une image 3D et l'état suivant.
 pub(crate) struct Blend3d {
     objects: Vec<(usize, Placement, Placement)>,
+    /// Matrice exacte de chaque objet de `objects` dans l'image lue ([`Self::put_back`]).
+    exact: Vec<Mat4>,
     /// Objet, temps dans le clip au départ et à l'arrivée.
     poses: Vec<(usize, f32, f32)>,
     palette: Vec<(Mat4, Mat4)>,
@@ -75,16 +77,18 @@ pub(crate) struct Blend3d {
 impl Blend3d {
     /// `None` si la scène a changé d'objets entre les deux : l'image garde son état.
     pub(crate) fn new(
-        (a, agents_a, cameras): (&Scene3d, &[CrowdAgent], &[Camera3d]),
+        (a, objects_a, agents_a, cameras): (&Scene3d, &[ModelInstance], &[CrowdAgent], &[Camera3d]),
         (b, agents_b): (&Scene3d, &[CrowdAgent]),
     ) -> Option<Self> {
-        if a.entities != b.entities || a.instances.len() != b.instances.len() {
+        if a.entities != b.entities || objects_a.len() != b.instances.len() {
             return None;
         }
         let mut objects = Vec::new();
+        let mut exact = Vec::new();
         let mut poses = Vec::new();
-        for (i, (x, y)) in a.instances.iter().zip(&b.instances).enumerate() {
+        for (i, (x, y)) in objects_a.iter().zip(&b.instances).enumerate() {
             if x.transform != y.transform {
+                exact.push(x.transform);
                 objects.push((
                     i,
                     Placement::new(&x.transform),
@@ -130,7 +134,7 @@ impl Blend3d {
             .zip(&b.billboards)
             .enumerate()
             .filter(|(_, (x, y))| x.entity == y.entity)
-            .map(|(i, (x, y))| (a.instances.len() + i, x.position, y.position))
+            .map(|(i, (x, y))| (objects_a.len() + i, x.position, y.position))
             .collect();
         let lights = if a.point_lights.len() == b.point_lights.len() {
             a.point_lights
@@ -159,6 +163,7 @@ impl Blend3d {
             .collect();
         Some(Self {
             objects,
+            exact,
             poses,
             palette,
             morphs,
@@ -178,7 +183,12 @@ impl Blend3d {
             &[CrowdAgent],
             &[Camera3d],
         ),
-        (b, agents_b, cameras_b): (&Scene3d, &[CrowdAgent], &[Camera3d]),
+        (b, objects_b, agents_b, cameras_b): (
+            &Scene3d,
+            &[ModelInstance],
+            &[CrowdAgent],
+            &[Camera3d],
+        ),
     ) -> Self {
         // État montré : les listes des vues, que `apply` déplace.
         let shown = shown.first().unwrap_or(&a.instances);
@@ -193,10 +203,11 @@ impl Blend3d {
         }
         seen.clear();
         let mut objects = Vec::new();
+        let mut exact = Vec::new();
         let mut poses = Vec::new();
         let mut palette = pairs(&b.joint_palette, &b.joint_palette);
         let mut morphs = pairs(&b.morph_weights, &b.morph_weights);
-        for (i, (&entity, y)) in b.entities.iter().zip(&b.instances).enumerate() {
+        for (i, (&entity, y)) in b.entities.iter().zip(objects_b).enumerate() {
             let rank = seen.entry(entity).or_default();
             let key = (entity, *rank);
             *rank += 1;
@@ -207,6 +218,7 @@ impl Blend3d {
                 continue;
             }
             if x.transform != y.transform {
+                exact.push(y.transform);
                 objects.push((
                     i,
                     Placement::new(&x.transform),
@@ -259,9 +271,7 @@ impl Blend3d {
             .billboards
             .iter()
             .enumerate()
-            .filter_map(|(i, y)| {
-                Some((b.instances.len() + i, *sprites.get(&y.entity)?, y.position))
-            })
+            .filter_map(|(i, y)| Some((objects_b.len() + i, *sprites.get(&y.entity)?, y.position)))
             .collect();
         let lights = if a.point_lights.len() == b.point_lights.len() {
             a.point_lights
@@ -279,6 +289,7 @@ impl Blend3d {
         };
         Self {
             objects,
+            exact,
             poses,
             palette,
             morphs,
@@ -286,6 +297,15 @@ impl Blend3d {
             billboards,
             lights,
             cameras,
+        }
+    }
+
+    /// Remet dans `list` la place exacte des objets, telle que lue dans le monde.
+    pub(crate) fn put_back(&self, list: &mut [ModelInstance]) {
+        for ((i, ..), exact) in self.objects.iter().zip(&self.exact) {
+            if let Some(o) = list.get_mut(*i) {
+                o.transform = *exact;
+            }
         }
     }
 
@@ -493,6 +513,20 @@ pub struct Shown {
 }
 
 impl Shown {
+    /// Rend l'image avant de lire la suivante : sa liste de modèles 3D resservira.
+    pub fn recycle(self, models: &mut crate::view3d::SceneModels) {
+        if let Picture::Scene3d(frame) = self.picture {
+            frame.recycle(models);
+        }
+    }
+
+    /// Comme [`Self::recycle`], en gardant l'image à l'écran.
+    pub(crate) fn lend_copy(&self, models: &mut crate::view3d::SceneModels) {
+        if let Picture::Scene3d(frame) = &self.picture {
+            frame.lend_copy(models);
+        }
+    }
+
     /// Phase 122, jeu en réseau : `picture` est le nouvel état du monde, à la position `goal`.
     /// L'affichage y va depuis la position `drawn`, où l'image a été dessinée en dernier.
     pub fn advance(
@@ -670,7 +704,7 @@ mod tests {
         };
         let (mut shown, next, wanted) = (at(0.2), at(1.0), at(0.6));
         let cameras = [shown.camera.unwrap()];
-        let blend = Blend3d::new((&shown, &[], &cameras), (&next, &[])).unwrap();
+        let blend = Blend3d::new((&shown, &shown.instances, &[], &cameras), (&next, &[])).unwrap();
         assert_eq!(blend.objects.len(), 1, "un seul objet bouge");
         let mut views = vec![(se_render::ViewRect::FULL, cameras[0])];
         let mut instances = vec![shown.instances.clone()];
@@ -678,6 +712,8 @@ mod tests {
         for (got, want) in instances[0].iter().zip(&wanted.instances) {
             assert!(got.transform.abs_diff_eq(want.transform, 1e-3), "{got:?}");
         }
+        blend.put_back(&mut instances[0]);
+        assert_eq!(instances[0], shown.instances, "remise en place exacte");
         let camera = wanted.camera.unwrap();
         assert!(views[0].1.position.abs_diff_eq(camera.position, 1e-3));
         assert!(views[0].1.target.abs_diff_eq(camera.target, 1e-2));
@@ -689,7 +725,7 @@ mod tests {
         };
         let more =
             crate::view3d::collect_3d(&mut world, &registry, 1.0, &mut models, &mut load).unwrap();
-        assert!(Blend3d::new((&shown, &[], &cameras), (&more, &[])).is_none());
+        assert!(Blend3d::new((&shown, &shown.instances, &[], &cameras), (&more, &[])).is_none());
     }
 
     /// Jeu en réseau : la liste d'objets change d'un état à l'autre ; chacun repart de l'endroit
@@ -726,7 +762,10 @@ mod tests {
                 o.transform.w_axis.x = 2.0;
             }
         }
-        let blend = Blend3d::following((&shown, &drawn, &[], &[]), (&next, &[], &[]));
+        let blend = Blend3d::following(
+            (&shown, &drawn, &[], &[]),
+            (&next, &next.instances, &[], &[]),
+        );
         let mut instances = vec![next.instances.clone()];
         let mut place = |t: f32| {
             blend.apply(t, &mut next, &mut [], &mut [], &mut instances);
