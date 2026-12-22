@@ -15,6 +15,7 @@ pub mod mcp;
 pub mod metrics;
 pub mod mods;
 pub mod persistence;
+pub mod phone;
 pub mod player_state;
 pub mod resources;
 pub mod script_net;
