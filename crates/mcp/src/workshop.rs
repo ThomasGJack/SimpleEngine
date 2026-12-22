@@ -169,7 +169,7 @@ pub fn workshop_tool_defs() -> Vec<ToolDef> {
 }
 
 /// Arguments qui décrivent le véhicule voulu.
-const WISH: [&str; 8] = [
+const WISH: [&str; 9] = [
     "text",
     "example",
     "family",
