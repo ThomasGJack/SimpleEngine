@@ -112,6 +112,12 @@ Côté IA : `set_raytracing` (`auto`, `off`, `shadows`, `full`, `path_tracing`),
 - **Peuplement** automatique (végétation, villes, rues) et **navigation** des PNJ.
 - **Construction** par les joueurs (murs, meubles, cultures), **véhicules**.
 
+### Très grands mondes
+
+Une carte peut s'étendre sur plus de 100 km. À cette distance du centre, l'image ne tremble pas et la physique donne le même résultat qu'au centre, à moins d'un millimètre près. Il n'y a rien à activer : placez vos objets où vous voulez, dans l'éditeur, par le MCP ou en Luau.
+
+Les positions données par les outils et les scripts sont exactes partout. Dans un script, gardez-les telles quelles : arrondir une coordonnée de 100 000 m fait perdre des millimètres.
+
 ## Personnages
 
 - Animation avancée : graphes d'animation, IK (pieds qui suivent les marches), retargeting, émotes.

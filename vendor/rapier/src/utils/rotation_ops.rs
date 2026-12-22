@@ -7,6 +7,8 @@ use crate::math::{Matrix, Real, Rotation, Vector};
 #[cfg(feature = "dim3")]
 use crate::utils::CrossProductMatrix;
 use crate::utils::ScalarType;
+#[cfg(all(feature = "dim3", feature = "f64"))]
+use crate::utils::SolverSimd;
 use core::fmt::Debug;
 use core::ops::Mul;
 #[cfg(feature = "dim3")]
@@ -102,6 +104,61 @@ impl RotationOps<SimdReal> for UnitQuaternion<SimdReal> {
 
     #[inline]
     fn mul_assign_unchecked(&mut self, rhs: SimdReal) {
+        *self.as_mut_unchecked() *= rhs;
+    }
+}
+
+// SimpleEngine : voir `utils::solver_simd`.
+#[cfg(all(feature = "dim3", feature = "f64"))]
+impl RotationOps<SolverSimd> for UnitQuaternion<SolverSimd> {
+    #[inline]
+    fn to_mat(self) -> na::Matrix3<SolverSimd> {
+        self.to_rotation_matrix().into_inner()
+    }
+
+    #[inline]
+    fn inverse(self) -> Self {
+        self.conjugate()
+    }
+
+    #[inline]
+    fn diff_conj1_2(&self, rhs: &Self) -> Matrix3<SolverSimd> {
+        use crate::na::SimdValue;
+        let half = SolverSimd::splat(0.5);
+        let v1 = self.imag();
+        let v2 = rhs.imag();
+        let w1 = self.w;
+        let w2 = rhs.w;
+
+        // TODO: this can probably be optimized a lot by unrolling the ops.
+        (v1 * v2.transpose() + Matrix3::from_diagonal_element(w1 * w2)
+            - (v1 * w2 + v2 * w1).cross_matrix()
+            + v1.cross_matrix() * v2.cross_matrix())
+            * half
+    }
+
+    #[inline]
+    fn diff_conj1_2_tr(&self, rhs: &Self) -> Matrix3<SolverSimd> {
+        self.diff_conj1_2(rhs).transpose()
+    }
+
+    #[inline]
+    fn dot(&self, rhs: &Self) -> SolverSimd {
+        self.coords.dot(&rhs.coords)
+    }
+
+    #[inline]
+    fn imag(&self) -> na::Vector3<SolverSimd> {
+        (**self).imag()
+    }
+
+    #[inline]
+    fn real(&self) -> SolverSimd {
+        self.w
+    }
+
+    #[inline]
+    fn mul_assign_unchecked(&mut self, rhs: SolverSimd) {
         *self.as_mut_unchecked() *= rhs;
     }
 }

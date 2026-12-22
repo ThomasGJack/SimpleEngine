@@ -6,7 +6,7 @@
 use std::time::{Duration, Instant};
 
 use bevy_ecs::entity::Entity;
-use glam::Vec3;
+use glam::{DVec3, Vec2, Vec3};
 use se_core::Engine;
 use se_ecs::Transform3d;
 use se_net::{
@@ -28,14 +28,16 @@ struct Game {
     player: NetClient,
     characters: ClientCharacters,
     platform: Entity,
+    origin: DVec3,
     ticks: u32,
     /// Tick où la plateforme commence à monter et descendre.
     lift_from: u32,
 }
 
 impl Game {
-    /// `z` : place de la plateforme sur l'axe qu'elle ne parcourt pas.
-    fn new(z: f32) -> Self {
+    /// `z` : place de la plateforme sur l'axe qu'elle ne parcourt pas ; `origin` : où tout le
+    /// monde est posé.
+    fn new(z: f32, origin: DVec3) -> Self {
         let mut server = Engine::new(20.0).unwrap();
         install_physics3d(&mut server, Physics3dConfig::default()).unwrap();
         let solid = |size: Vec3| {
@@ -44,14 +46,14 @@ impl Game {
             })
         };
         server.world.spawn((
-            Transform3d::from_xyz(0.0, -0.5, 0.0),
+            Transform3d::at(origin + DVec3::new(0.0, -0.5, 0.0)),
             solid(Vec3::new(60.0, 1.0, 60.0)),
             Replicated,
         ));
         let platform = server
             .world
             .spawn((
-                Transform3d::from_xyz(3.0, 0.1, z),
+                Transform3d::at(origin + DVec3::new(3.0, 0.1, f64::from(z))),
                 RigidBody3d::new(BodyKind::Kinematic),
                 solid(Vec3::new(3.0, 0.2, 3.0)),
                 Replicated,
@@ -66,6 +68,7 @@ impl Game {
             port: 0,
             player_model: Some("models/avatar.glb".into()),
             character: Some(serde_json::json!({})),
+            spawn: Vec2::new(origin.x as f32, -origin.z as f32),
             ..ServerConfig::default()
         };
         let walk = WalkConfig::from_section(config.character.as_ref(), true).unwrap();
@@ -88,6 +91,7 @@ impl Game {
             player,
             characters,
             platform,
+            origin,
             ticks: 0,
             lift_from: u32::MAX,
         }
@@ -115,8 +119,10 @@ impl Game {
             .world
             .get_mut::<Transform3d>(self.platform)
             .unwrap();
-        at.translation.x = 3.0 + 3.0 * (t * 0.5).sin();
-        at.translation.y = 0.1 + 0.5 * (1.0 - lift.cos());
+        let mut place = at.position();
+        place.x = self.origin.x + f64::from(3.0 + 3.0 * (t * 0.5).sin());
+        place.y = f64::from(0.1 + 0.5 * (1.0 - lift.cos()));
+        at.set_position(place);
         self.net.receive(STEP, &mut self.server.world);
         self.net.apply_inputs(&mut self.server.world, 0.05);
         self.server.tick();
@@ -168,6 +174,7 @@ impl Game {
             .world
             .get::<Transform3d>(entity)
             .unwrap()
+            .seen_from(self.origin)
             .translation
     }
 
@@ -187,16 +194,28 @@ fn platform_pose(g: &Game) -> Option<NetPose> {
     })
 }
 
+/// Un point à une centaine de kilomètres du centre du monde (phase 113).
+const FAR: DVec3 = DVec3::new(100_000.3, 0.0, -73_210.7);
+
 #[test]
 fn une_plateforme_mobile_porte_le_joueur_sans_correction_visible() {
-    let mut game = Game::new(0.0);
+    ride(DVec3::ZERO);
+}
+
+#[test]
+fn une_plateforme_porte_aussi_bien_a_cent_kilometres() {
+    ride(FAR);
+}
+
+fn ride(origin: DVec3) {
+    let mut game = Game::new(0.0, origin);
     game.join();
     // Marche vers la plateforme, monte dessus, puis se laisse porter.
     let stay = |g: &Game| {
         let Some(platform) = platform_pose(g) else {
             return MoveInput::default();
         };
-        let gap = platform.transform.translation - g.shown().transform.translation;
+        let gap = platform.since(&g.shown());
         let axis = |d: f32| {
             if d.abs() < 0.5 { 0 } else { d.signum() as i8 }
         };
@@ -210,7 +229,7 @@ fn une_plateforme_mobile_porte_le_joueur_sans_correction_visible() {
     let (mut slip, mut gap) = (0.0f32, 0.0f32);
     game.run(140, true, |g| {
         if let Some(platform) = platform_pose(g) {
-            let local = g.shown().point() - platform.point();
+            let local = g.shown().since(&platform);
             if let Some(previous) = previous.replace(local) {
                 slip = slip.max(previous.distance(local));
             }
@@ -230,6 +249,7 @@ fn une_plateforme_mobile_porte_le_joueur_sans_correction_visible() {
         .world
         .get::<Transform3d>(game.platform)
         .unwrap()
+        .seen_from(origin)
         .translation;
     let gap = ridden - platform;
     assert!(
@@ -240,7 +260,37 @@ fn une_plateforme_mobile_porte_le_joueur_sans_correction_visible() {
 
 #[test]
 fn une_coupure_en_plein_saut_ne_corrige_rien() {
-    let mut game = Game::new(20.0);
+    jump_offline(DVec3::ZERO);
+}
+
+#[test]
+fn ni_a_cent_kilometres_du_centre() {
+    jump_offline(FAR);
+}
+
+/// À l'écran, un pas vaut un pas : la marche en ligne droite avance régulièrement, au
+/// dixième de millimètre près, là où un `f32` sauterait de 8 mm en 8 mm.
+#[test]
+fn la_marche_avance_regulierement_a_cent_kilometres() {
+    let mut game = Game::new(20.0, FAR);
+    game.join();
+    game.run(10, true, |_| MoveInput::new(1, 0));
+    let before = game.player.stats().corrections;
+    let start = game.at_server();
+    game.run(20, true, |_| MoveInput::new(1, 0));
+    let walked = game.at_server() - start;
+    println!("marche : {walked} en 20 ticks, {:?}", game.player.stats());
+    // Un pas par entrée reçue : le nombre exact dépend du rythme des paquets.
+    let step = ServerConfig::default().player_speed * 0.05;
+    let steps = (walked.x / step).round();
+    assert!(steps >= 15.0, "{walked}");
+    assert!((walked.x - steps * step).abs() < 1e-4, "{walked}");
+    assert!(walked.z.abs() < 1e-4 && walked.y.abs() < 1e-3, "{walked}");
+    assert_eq!(game.player.stats().corrections, before);
+}
+
+fn jump_offline(origin: DVec3) {
+    let mut game = Game::new(20.0, origin);
     game.join();
     let mut held = 0;
     game.run(9, true, |_| {
@@ -260,7 +310,16 @@ fn une_coupure_en_plein_saut_ne_corrige_rien() {
 
 #[test]
 fn le_vent_emporte_le_joueur_sans_correction() {
-    let mut game = Game::new(20.0);
+    storm(DVec3::ZERO);
+}
+
+#[test]
+fn le_vent_emporte_aussi_sans_correction_a_cent_kilometres() {
+    storm(FAR);
+}
+
+fn storm(origin: DVec3) {
+    let mut game = Game::new(20.0, origin);
     game.storm(62.0);
     game.join();
     let start = game.at_server();

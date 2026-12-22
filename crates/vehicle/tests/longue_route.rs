@@ -31,7 +31,10 @@ fn every_vehicle_drives_for_hours() {
     .map(VehicleType::builtin)
     .into();
     types.extend(se_vehicle::PRESETS.map(|(name, _)| VehicleType::preset(name).unwrap()));
-    types.extend(EXAMPLES.iter().map(|e| VehicleType {
+    // Sans eau ni moteur, ceux-là restent posés.
+    let still = ["bateau", "sous-marin", "planeur", "parachute"];
+    let moving = EXAMPLES.iter().filter(|e| !still.contains(&e.name));
+    types.extend(moving.map(|e| VehicleType {
         name: e.name.to_owned(),
         params: VehicleParams::Built(std::sync::Arc::new(
             example(e.name).unwrap().assemble().unwrap(),

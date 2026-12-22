@@ -19,7 +19,7 @@ use bevy_ecs::query::{Or, With, Without};
 use bevy_ecs::resource::Resource;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::world::{Mut, World};
-use glam::Mat4;
+use glam::{DVec3, Mat4};
 use se_command::{EntityId, Noise, Noises, Signal, Signals};
 use se_core::{Engine, FixedStep, SimLod, Tick};
 use se_ecs::{Animator, ComponentRegistry, EcsError, Model3d, MoveLock, Transform3d};
@@ -32,7 +32,9 @@ use crate::assets::AnimAssets;
 use crate::clip_store::next_clip_frame;
 use crate::emote::{Emote, EmoteClock};
 use crate::eval::base_pose;
-use crate::foot_ik::{self, FlatGround, FootIk, GroundProvider, GroundQuery, WorldGround};
+use crate::foot_ik::{
+    self, FlatGround, FootIk, GroundFrom, GroundProvider, GroundQuery, WorldGround,
+};
 use crate::gale;
 use crate::graph::AnimGraph;
 use crate::interaction::{Interaction, step_interactions, sync_interaction_clock};
@@ -148,10 +150,14 @@ fn animated_entities(world: &mut World) -> Vec<Entity> {
     out.into_iter().map(|(_, e)| e).collect()
 }
 
-fn root_of(world: &World, entity: Entity) -> Mat4 {
+/// Point proche de `entity`, et sa matrice mesurée depuis lui.
+pub(crate) fn frame_of(world: &World, entity: Entity) -> (DVec3, Mat4) {
     world
         .get::<Transform3d>(entity)
-        .map_or(Mat4::IDENTITY, Transform3d::matrix)
+        .map_or((DVec3::ZERO, Mat4::IDENTITY), |t| {
+            let origin = se_ecs::local_origin(t.position());
+            (origin, t.seen_from(origin).matrix())
+        })
 }
 
 /// Un tick d'animation (système exclusif). Sans [`AnimAssets`] : ne fait rien.
@@ -291,27 +297,41 @@ fn step_allure(world: &mut World, tick: u64, dt: f32) {
                 .get::<ActiveRagdoll>()
                 .is_none_or(|r| !r.drives_pose())
                 && !entity.contains::<MoveLock>();
+            let origin = se_ecs::local_origin(transform.position());
+            let place = (transform.position() - origin).as_vec3();
             let mut root = roots.0.remove(&e).unwrap_or(RootState {
+                origin,
                 contact: None,
-                anchor: transform.translation,
+                anchor: place,
                 velocity: glam::Vec3::ZERO,
                 simulated: glam::Vec3::ZERO,
-                last: transform.translation,
+                last: place,
             });
+            root.measure_from(origin);
             let mut next = allure.clone();
+            let shift = |locks: &mut [Option<[f32; 3]>; 2], by: DVec3| {
+                for lock in locks.iter_mut().flatten() {
+                    *lock = (glam::Vec3::from(*lock).as_dvec3() + by)
+                        .as_vec3()
+                        .to_array();
+                }
+            };
+            shift(&mut next.locks, -origin);
             let ctx = StepContext {
                 db: &db,
                 skeleton: &skeleton,
                 clips: &clips,
                 tick,
                 dt,
-                translation: transform.translation,
+                translation: place,
                 yaw_degrees: transform.rotation.y,
                 move_root,
             };
             let out = allure::step(&mut next, &mut root, &ctx);
+            shift(&mut next.locks, origin);
             kept.0.insert(e, root);
-            updates.push((e, next, out.translation, out.yaw_degrees));
+            let moved = out.translation.map(|p| origin + p.as_dvec3());
+            updates.push((e, next, moved, out.yaw_degrees));
         }
     }
     world.insert_resource(kept);
@@ -322,7 +342,7 @@ fn step_allure(world: &mut World, tick: u64, dt: f32) {
                 && let Some(mut t) = entity.get_mut::<Transform3d>()
             {
                 if let Some(p) = translation {
-                    t.translation = p;
+                    t.set_position(p);
                 }
                 if let Some(y) = yaw {
                     t.rotation.y = y;
@@ -520,20 +540,23 @@ fn act(world: &mut World, mut acting: Vec<Acting>, authority: bool, tick: u64) {
         let Some(transform) = world.get::<Transform3d>(a.entity).copied() else {
             continue;
         };
+        let origin = se_ecs::local_origin(transform.position());
         let at = Place {
-            position: transform.translation,
+            position: (transform.position() - origin).as_vec3(),
             yaw: transform.rotation.y,
         };
         let (mut next, mut reached) = action::advance(&a.clip, a.span, at, a.moves && authority);
         if next != at {
             if let Some(RootMotionRule(rule)) = rule {
-                next.position = rule(world, a.entity, at.position, next.position);
+                let far = origin.as_vec3();
+                let from = at.position + far;
+                next.position = rule(world, a.entity, from, next.position + far) - far;
                 for (_, place) in &mut reached {
-                    place.position = rule(world, a.entity, at.position, place.position);
+                    place.position = rule(world, a.entity, from, place.position + far) - far;
                 }
             }
             if let Some(mut t) = world.get_mut::<Transform3d>(a.entity) {
-                t.translation = next.position;
+                t.set_position(origin + next.position.as_dvec3());
                 t.rotation.y = next.yaw;
             }
         }
@@ -837,7 +860,7 @@ fn step_feet(
     let Ok(skeleton) = assets.skeleton(&model.model) else {
         return done;
     };
-    let root = root_of(world, e);
+    let (origin, root) = frame_of(world, e);
     let flat = FlatGround(root.w_axis.y);
     let world_ground = OrFlat {
         world: WorldGround { world, provider },
@@ -854,9 +877,14 @@ fn step_feet(
             if next.points.len() != skeleton.nodes.len() {
                 // Départ depuis la pose animée du moment (sans le ragdoll).
                 let pose = base_pose(assets, &model.model, &skeleton, &entity, 0.0);
+                next.origin = origin;
                 ragdoll::start(&mut next, &pose.globals(&skeleton, root), dt);
             }
-            ragdoll::step(&mut next, &skeleton, ground, dt);
+            let ground = GroundFrom {
+                ground,
+                origin: next.origin,
+            };
+            ragdoll::step(&mut next, &skeleton, &ground, dt);
         } else {
             next.points.clear();
             next.previous.clear();
@@ -877,7 +905,8 @@ fn step_feet(
     if let Some(fik) = entity.get::<FootIk>() {
         let base = base_pose(assets, &model.model, &skeleton, &entity, 0.0);
         let mut next = fik.clone();
-        foot_ik::update(&mut next, &skeleton, &base, root, ground, dt);
+        let ground = GroundFrom { ground, origin };
+        foot_ik::update(&mut next, &skeleton, &base, root, &ground, dt, origin);
         done.0 = (next != *fik).then_some(next);
     }
     done
@@ -897,11 +926,14 @@ fn step_active_ragdolls(world: &mut World, entities: &[Entity], dt: f32) {
             }
             let skeleton = assets.skeleton(&model.model).ok()?;
             let pose = base_pose(assets, &model.model, &skeleton, &entity, 0.0);
-            let root = root_of(shared, e);
+            let transform = entity.get::<Transform3d>().copied().unwrap_or_default();
+            let mut rag = rag.clone();
+            rag.follow(transform.position());
+            let root = transform.seen_from(rag.origin).matrix();
             let mut targets = pose.globals(&skeleton, root);
-            gale::lean_pose(shared, e, &root, &mut targets);
-            let air = gale::air_around(shared, root.w_axis.truncate());
-            Some((e, rag.clone(), skeleton, targets, (root, air)))
+            gale::lean_pose(shared, e, (&root, rag.origin), &mut targets);
+            let air = gale::air_around(shared, transform.translation);
+            Some((e, rag, skeleton, targets, (root, air)))
         });
     }
     let mut sims = world.remove_resource::<RagdollSims>().unwrap_or_default();
@@ -934,7 +966,7 @@ fn step_active_ragdolls(world: &mut World, entities: &[Entity], dt: f32) {
             if let Some(root) = outcome.new_root
                 && let Some(mut t) = entity.get_mut::<Transform3d>()
             {
-                t.translation = root;
+                t.set_position(next.origin + root.as_dvec3());
                 if let Some(yaw) = outcome.new_yaw {
                     t.rotation = glam::Vec3::new(0.0, yaw, 0.0);
                 }

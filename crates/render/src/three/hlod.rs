@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use glam::{Mat3, Vec3};
+use glam::{DVec3, Mat3, Vec3};
 
 use super::model::{MaterialData, MeshData, ModelData, Vertex3d};
 use super::renderer::{BackgroundJob, ModelId, ModelInstance};
@@ -206,6 +206,8 @@ pub(crate) struct HlodCell {
     /// cette distance ont été laissés de côté. Le carré est refait si la caméra s'en
     /// rapproche nettement (ils redeviendraient visibles) ou s'en éloigne beaucoup.
     pub built_distance: f32,
+    /// Phase 113 : l'origine vient de changer. Les mêmes objets n'ont plus la même signature.
+    pub moved: bool,
 }
 
 impl HlodCell {
@@ -274,6 +276,45 @@ pub(crate) struct HlodCache {
     pub pending: PendingGrid,
     /// Fusions en cours sur d'autres fils.
     pub merges: Vec<Merge>,
+}
+
+impl HlodCache {
+    /// Phase 113 : l'origine de l'image s'est déplacée de `delta`, un nombre entier de carrés.
+    pub fn move_origin(&mut self, delta: DVec3) {
+        let steps = delta / f64::from(HLOD_CELL);
+        let (x, z) = (steps.x.round() as i32, steps.z.round() as i32);
+        self.cells = std::mem::take(&mut self.cells)
+            .into_iter()
+            .map(|((cx, cz), cell)| {
+                (
+                    (cx - x, cz - z),
+                    HlodCell {
+                        moved: true,
+                        ..cell
+                    },
+                )
+            })
+            .collect();
+        for merge in &mut self.merges {
+            merge.cell = (merge.cell.0 - x, merge.cell.1 - z);
+        }
+    }
+
+    /// Reprend sous sa nouvelle signature un carré dont seule l'origine a changé.
+    pub fn renew(&mut self, key: (i32, i32), signature: u64) {
+        let Some(cell) = self.cells.get_mut(&key) else {
+            return;
+        };
+        let before = std::mem::replace(&mut cell.signature, signature);
+        if let Some((built, _)) = cell.built.as_mut().filter(|(built, _)| *built == before) {
+            *built = signature;
+        }
+        for merge in &mut self.merges {
+            if merge.cell == key && merge.signature == before {
+                merge.signature = signature;
+            }
+        }
+    }
 }
 
 /// Fusion d'un carré en cours sur un autre fil.

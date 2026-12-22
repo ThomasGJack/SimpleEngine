@@ -32,6 +32,7 @@ fn a_crowd_of_crates_is_the_same_on_any_number_of_threads() {
         active: 700,
         warmup: 30,
         ticks: 30,
+        sounds: true,
     };
     let one = run(&scene, &threads(1));
     assert_eq!(one.threads_used, 1);
@@ -41,6 +42,28 @@ fn a_crowd_of_crates_is_the_same_on_any_number_of_threads() {
         assert_eq!(many.threads_used, n);
         assert_eq!(many.fingerprint, one.fingerprint, "{n} fils");
     }
+}
+
+/// Les mondes d'un même programme partagent leurs fils : aucun ne doit retenir celui qu'un
+/// autre attend, et chacun garde son résultat.
+#[test]
+fn worlds_that_share_their_threads_never_wait_for_each_other() {
+    let scene = LoadScene {
+        bodies: 1400,
+        active: 1200,
+        warmup: 10,
+        ticks: 20,
+        sounds: false,
+    };
+    let alone = run(&scene, &threads(1)).fingerprint;
+    std::thread::scope(|s| {
+        let worlds: Vec<_> = (0..4)
+            .map(|_| s.spawn(|| run(&scene, &threads(4)).fingerprint))
+            .collect();
+        for world in worlds {
+            assert_eq!(world.join().unwrap(), alone);
+        }
+    });
 }
 
 /// Tout ce que la physique sait faire en même temps : cordes, charnières, formes composées,
@@ -184,6 +207,7 @@ fn sleeping_regions_cost_nothing() {
         active: 0,
         warmup: 60,
         ticks: 20,
+        ..LoadScene::default()
     };
     let few = run(&scene(500), &threads(0));
     let many = run(&scene(8000), &threads(0));
@@ -251,6 +275,7 @@ fn stacks_still_fall_asleep_over_budget() {
         active: 0,
         warmup: 60,
         ticks: 1,
+        ..LoadScene::default()
     };
     let config = Physics3dConfig {
         full_detail_bodies: 100,

@@ -157,7 +157,10 @@ pub(crate) fn look_after(
     if ai.ticks >= GIVE_UP_TICKS && up < 0.3 && state.velocity.length() < 5.0 {
         let at = Vec2::new(state.position.x, state.position.z);
         let y = crate::physics::resting_height(params, ground, at);
+        // Loin du centre, la partie fine de sa place est gardée.
+        let fine = Vec3::new(state.fine.x, 0.0, state.fine.z);
         *state = VehicleState::at(Vec3::new(at.x, y, at.y), state.yaw);
+        state.fine = fine;
     }
 }
 

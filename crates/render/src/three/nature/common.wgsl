@@ -31,6 +31,8 @@ struct Nature {
     fog_color: vec4<f32>,
     // rgb : lumière ambiante (ciel) ; w : 0 sans ciel (fond uni, dans `fog_color`).
     ambient: vec4<f32>,
+    // xyz : origine de l'image dans le monde (phase 113) ; les positions en partent.
+    origin: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> nature: Nature;
@@ -53,7 +55,12 @@ fn hash21(p: vec2<f32>) -> f32 {
 }
 
 fn noise3(p: vec3<f32>) -> f32 {
-    let i = floor(p);
+    return noise3_from(p, vec3<f32>(0.0));
+}
+
+// Bruit au point `base` + `p` : `base` entier, aussi grand qu'on veut, sans perte de finesse.
+fn noise3_from(p: vec3<f32>, base: vec3<f32>) -> f32 {
+    let i = floor(p) + base;
     let f = fract(p);
     let u = f * f * (3.0 - 2.0 * f);
     let n000 = hash31(i);
@@ -72,12 +79,19 @@ fn noise3(p: vec3<f32>) -> f32 {
 }
 
 fn fbm(p: vec3<f32>) -> f32 {
+    return fbm_from(p, vec3<f32>(0.0));
+}
+
+fn fbm_from(p: vec3<f32>, from_base: vec3<f32>) -> f32 {
     var sum = 0.0;
     var amp = 0.5;
     var q = p;
+    var base = from_base;
     for (var i = 0; i < 4; i++) {
-        sum += noise3(q) * amp;
-        q = q * 2.03 + vec3<f32>(1.7, 9.2, 3.1);
+        sum += noise3_from(q, base) * amp;
+        let next = base * 2.03;
+        base = floor(next);
+        q = q * 2.03 + vec3<f32>(1.7, 9.2, 3.1) + (next - base);
         amp *= 0.5;
     }
     return sum;
@@ -156,7 +170,8 @@ fn clouds(ro: vec3<f32>, rd: vec3<f32>) -> vec4<f32> {
     let t1 = (top - ro.y) / rd.y;
     let steps = 20;
     let seg = (t1 - t0) / f32(steps);
-    let drift = vec3<f32>(nature.wind.x, 0.0, nature.wind.y) * nature.camera.w * 3.0;
+    let drift = vec3<f32>(nature.wind.x, 0.0, nature.wind.y) * nature.camera.w * 3.0
+        + nature.origin.xyz;
     let sun = nature.sun.xyz;
     let sun_light = nature.sun_color.rgb * nature.sun_color.w;
     let sky_light = nature.ambient.rgb * 2.5;
@@ -164,7 +179,9 @@ fn clouds(ro: vec3<f32>, rd: vec3<f32>) -> vec4<f32> {
     var color = vec3<f32>(0.0);
     // Éclat autour du soleil (diffusion vers l'avant).
     let forward = 1.0 + 1.5 * pow(max(dot(rd, sun), 0.0), 8.0);
-    let jitter = hash21(rd.xz * 4000.0) * seg;
+    // Direction arrondie : le hasard ne change pas avec le dernier chiffre de `rd`, qui dépend du
+    // point d'où l'image est mesurée (phase 113).
+    let jitter = hash21(floor(rd.xz * 4000.0)) * seg;
     for (var i = 0; i < steps; i++) {
         let p = ro + rd * (t0 + jitter + seg * f32(i));
         let h = (p.y - bottom) / (top - bottom);

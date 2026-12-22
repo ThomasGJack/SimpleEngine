@@ -348,6 +348,13 @@ impl VolumeRenderer {
         }
     }
 
+    /// Phase 113 : l'origine de l'image s'est déplacée de `delta`.
+    pub(crate) fn move_origin(&mut self, delta: Vec3) {
+        for volume in self.volumes.values_mut() {
+            volume.move_origin(delta);
+        }
+    }
+
     pub(crate) fn ensure_samples(&mut self, device: &wgpu::Device, samples: u32) {
         self.pipelines.ensure_samples(device, samples);
     }
