@@ -50,6 +50,19 @@ impl InstanceRaw {
     }
 }
 
+/// Phase 105 : listes de la préparation des instances, gardées d'une image à l'autre.
+#[derive(Default)]
+pub(super) struct SortScratch {
+    /// Clé, sphère et boîte de chaque instance, dans l'ordre de la scène.
+    pub(super) prepared: Vec<Prepared>,
+    /// Indices des instances dans l'ordre de dessin.
+    pub(super) sorted: Vec<u32>,
+    /// Clés de tri, dans l'ordre de dessin.
+    pub(super) keys: Vec<u128>,
+    /// Sphères, dans l'ordre de dessin.
+    pub(super) spheres: Vec<Sphere>,
+}
+
 /// Phase 105 : tampons du tri des instances, gardés d'une image à l'autre.
 #[derive(Default)]
 pub(super) struct InstanceScratch {
@@ -57,8 +70,8 @@ pub(super) struct InstanceScratch {
     pub(super) slot_of: Vec<u32>,
     /// Données des instances vues au moins une fois.
     pub(super) base: Vec<InstanceRaw>,
-    /// Contenu du tampon du GPU, un segment par vue.
-    pub(super) raw: Vec<InstanceRaw>,
+    /// Contenu du tampon du GPU (places dans `base`), un segment par vue.
+    pub(super) raw: Vec<u32>,
 }
 
 pub(super) struct GpuMesh {
@@ -86,6 +99,8 @@ pub(super) struct GpuModel {
     /// Phase 105 : rang de dessin, tiré du nom du modèle et non de son ordre de chargement
     /// (voir [`Renderer3d::rank_models`]).
     pub(super) rank: u32,
+    /// Carré de décor lointain fusionné (HLOD).
+    pub(super) merged: bool,
     pub(super) origin: String,
     pub(super) meshes: Vec<GpuMesh>,
     /// Niveaux de détail simplifiés, du plus fin au plus grossier (phase 92).
@@ -692,6 +707,7 @@ impl Renderer3d {
         let gpu_model = GpuModel {
             // Carrés fusionnés : après tous les modèles du jeu.
             rank: HLOD_RANK | id.0,
+            merged: !normal,
             origin: if normal {
                 model.origin.clone()
             } else {

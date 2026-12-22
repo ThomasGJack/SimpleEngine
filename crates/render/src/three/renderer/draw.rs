@@ -154,23 +154,29 @@ impl Renderer3d {
         cpu.mark("cibles et réglages");
         // Instances triées : opaques puis transparentes, par shader, contour, modèle.
         // Phase 91 : une seule passe (en parallèle sur les grosses scènes) calcule la clé
-        // compacte, la sphère et la boîte de chaque instance ; puis tri instable avec
-        // l'indice : même ordre qu'un tri stable, bien plus rapide.
+        // compacte, la sphère et la boîte de chaque instance ; puis elles sont rangées par clé,
+        // dans l'ordre de la scène à clé égale.
         // Phase 92 : les objets immobiles des carrés lointains cèdent la place à leur HLOD.
         let focal = out_size.1 as f32 * 0.5 / (frame.camera.fov_y * 0.5).tan().max(1e-4);
         let (kept, hlod_instances) = self.hlod_pass(gpu, frame, &settings, focal)?;
         let all: Vec<&ModelInstance> = match &kept {
-            Some(kept) => kept
-                .iter()
-                .map(|&i| &frame.instances[i as usize])
-                .chain(hlod_instances.iter())
-                .collect(),
-            None => frame.instances.iter().collect(),
+            Some(kept) => par_map(kept.len() + hlod_instances.len(), |k| match kept.get(k) {
+                Some(&i) => &frame.instances[i as usize],
+                None => &hlod_instances[k - kept.len()],
+            }),
+            None => par_map(frame.instances.len(), |k| &frame.instances[k]),
         };
         cpu.mark("HLOD");
         self.rank_models();
+        // Phase 105 : ces listes gardent leur mémoire d'une image à l'autre.
+        let SortScratch {
+            mut prepared,
+            mut sorted,
+            mut keys,
+            mut spheres,
+        } = std::mem::take(&mut self.sort_scratch);
         let models = &self.models;
-        let prepared: Vec<Prepared> = par_map(all.len(), |index| {
+        par_fill(&mut prepared, all.len(), |index| {
             let i = all[index];
             let model = models.get(i.model.0 as usize);
             let key = pack_key(draw_key(i), model.map_or(u32::MAX, |m| m.rank));
@@ -182,21 +188,11 @@ impl Renderer3d {
                 None => (key, Sphere::unknown(), None),
             }
         });
-        let mut keyed: Vec<(u128, u32)> = prepared
-            .iter()
-            .enumerate()
-            .map(|(index, p)| (p.0 | index as u128, index as u32))
-            .collect();
-        par_sort_by_key(&mut keyed, |k| k.0);
-        let order: Vec<&ModelInstance> = keyed
-            .iter()
-            .map(|&(_, index)| all[index as usize])
-            .collect();
-        let keys: Vec<u128> = keyed.iter().map(|k| k.0 >> 32).collect();
-        let spheres: Vec<Sphere> = keyed
-            .iter()
-            .map(|&(_, index)| prepared[index as usize].1)
-            .collect();
+        group_by_key(prepared.len(), |i| prepared[i].0, &mut sorted, &mut keys);
+        let order: Vec<&ModelInstance> = par_map(sorted.len(), |k| all[sorted[k] as usize]);
+        par_fill(&mut spheres, sorted.len(), |k| {
+            prepared[sorted[k] as usize].1
+        });
         // Phase 93 : en pause, l'occlusion reste active pour les captures isolées.
         if frame.continuous {
             self.occlusion_pause = self.occlusion_pause.saturating_sub(1);
@@ -205,13 +201,15 @@ impl Renderer3d {
             && settings.culling.occlusion
             && self.occlusion.is_some()
             && (self.occlusion_pause == 0 || !frame.continuous);
-        let mut bounds: Option<(Vec3, Vec3)> = None;
-        for (_, _, aabb) in &prepared {
-            if let Some((a, b)) = *aabb {
-                bounds = Some(bounds.map_or((a, b), |(lo, hi)| (lo.min(a), hi.max(b))));
-            }
-        }
-        drop(prepared);
+        let merge = |a: Option<(Vec3, Vec3)>, b: Option<(Vec3, Vec3)>| match (a, b) {
+            (Some((lo, hi)), Some((a, b))) => Some((lo.min(a), hi.max(b))),
+            (a, b) => a.or(b),
+        };
+        let mut bounds = par_chunks(&prepared, |part, _| {
+            part.iter().fold(None, |sum, p| merge(sum, p.2))
+        })
+        .into_iter()
+        .fold(None, merge);
         cpu.mark("tri des instances et bornes");
 
         let aspect = out_size.0 as f32 / out_size.1 as f32;
@@ -331,8 +329,7 @@ impl Renderer3d {
                     &order,
                     &spheres,
                     reach,
-                    // Le path tracing dessine la scène avec ces rayons : rien n'y manque.
-                    !rt_path,
+                    rt_path,
                 )
                 .is_some();
         if rt_shadows && let Some(rt) = self.rt.as_ref() {
@@ -805,6 +802,12 @@ impl Renderer3d {
         self.profile.early_submit = self.early_submitted;
         self.profile.lueur_cascades_updated = self.lueur.stats().cascades_updated;
         self.profile.far_particles_skipped = self.effects.far_skipped();
+        self.sort_scratch = SortScratch {
+            prepared,
+            sorted,
+            keys,
+            spheres,
+        };
         Ok(())
     }
 }

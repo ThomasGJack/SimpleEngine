@@ -11,7 +11,7 @@ impl Renderer3d {
         (order, keys, spheres): (&[&ModelInstance], &[u128], &[Sphere]),
         (list, groups): (&[u32], &[DrawGroup]),
         (eye, focal): (Vec3, f32),
-        (raw, base, slot_of): (&mut Vec<InstanceRaw>, &[InstanceRaw], &[u32]),
+        (raw, slot_of): (&mut Vec<u32>, &[u32]),
         max_raw: usize,
     ) -> MainOcclusion {
         let mut first_entry = Vec::with_capacity(groups.len());
@@ -101,11 +101,7 @@ impl Renderer3d {
         occluder_list.sort_unstable_by_key(|&(i, lod)| (keys[i as usize], lod, i));
         let (occluder_list, occluder_lods): (Vec<u32>, Vec<u8>) = occluder_list.into_iter().unzip();
         let start = raw.len() as u32;
-        raw.extend(
-            occluder_list
-                .iter()
-                .map(|&i| base[slot_of[i as usize] as usize]),
-        );
+        raw.extend(occluder_list.iter().map(|&i| slot_of[i as usize]));
         MainOcclusion {
             first_entry,
             candidates,

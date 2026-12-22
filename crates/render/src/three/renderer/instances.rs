@@ -2,6 +2,89 @@
 
 use super::*;
 
+/// Phase 105 : matériaux déjà écrits à cette image, retrouvés par leur couleur : une ville de
+/// 200 000 objets n'a que quelques dizaines de matériaux différents. Une collision écrit
+/// simplement le matériau une fois de plus.
+struct OverrideCache {
+    /// Indice dans le tampon des matériaux (0 : case libre).
+    slots: [u32; 256],
+}
+
+impl Default for OverrideCache {
+    fn default() -> Self {
+        Self { slots: [0; 256] }
+    }
+}
+
+impl OverrideCache {
+    /// Indice de `material` dans `out`, où il est ajouté s'il n'y est pas déjà.
+    fn place(
+        &mut self,
+        material: &MaterialOverride,
+        extent: impl FnOnce() -> (f32, f32),
+        out: &mut Vec<OverrideGpu>,
+    ) -> u32 {
+        let next = out.len() as u32;
+        if material.has_layers_or_style() {
+            OverrideGpu::push(material, extent, out);
+            return next;
+        }
+        let entry = OverrideGpu::from(material);
+        let hash = [
+            entry.base_color()[0],
+            entry.base_color()[1],
+            entry.base_color()[2],
+            material.roughness,
+        ]
+        .iter()
+        .fold(0u32, |h, v| {
+            (h.rotate_left(5) ^ v.to_bits()).wrapping_mul(0x9E37_79B9)
+        });
+        let slot = &mut self.slots[(hash >> 24) as usize];
+        if *slot != 0 && bytemuck::bytes_of(&out[*slot as usize]) == bytemuck::bytes_of(&entry) {
+            return *slot;
+        }
+        out.push(entry);
+        *slot = next;
+        next
+    }
+}
+
+/// Écrit `base[k]` pour chaque `k` de `list` dans le tampon d'instances, directement dans la
+/// mémoire de transfert et en parallèle : les dizaines de mégaoctets d'une grosse scène ne sont
+/// copiés qu'une fois.
+fn write_instances(gpu: &GpuContext, buffer: &wgpu::Buffer, base: &[InstanceRaw], list: &[u32]) {
+    const SIZE: usize = std::mem::size_of::<InstanceRaw>();
+    let Some(size) = wgpu::BufferSize::new((list.len() * SIZE) as u64) else {
+        return;
+    };
+    let Some(mut view) = gpu.queue.write_buffer_with(buffer, 0, size) else {
+        return; // taille refusée : l'erreur est déjà signalée par wgpu
+    };
+    // Pages de taille fixe : wgpu n'autorise qu'elles à passer d'un fil à l'autre.
+    const PAGE: usize = 256;
+    let bytes = |k: &u32| bytemuck::cast::<InstanceRaw, [u8; SIZE]>(base[*k as usize]);
+    let (pages, rest) = view.slice(..).into_chunks::<SIZE>().0.into_chunks::<PAGE>();
+    let (full, last) = list.as_chunks::<PAGE>();
+    rest.write_iter(last.iter().map(bytes));
+    let mut pages = pages.into_iter().zip(full);
+    let per_thread = chunk_for(list.len()).div_ceil(PAGE);
+    let mut parts = Vec::new();
+    loop {
+        let part: Vec<_> = pages.by_ref().take(per_thread).collect();
+        if part.is_empty() {
+            break;
+        }
+        parts.push(part);
+    }
+    par_each(parts, |part| {
+        for (out, ids) in part {
+            let out: wgpu::WriteOnly<'_, [[u8; SIZE]]> = out.into();
+            out.write_iter(ids.iter().map(bytes));
+        }
+    });
+}
+
 impl Renderer3d {
     /// Phase 91 — Tamis : trie les instances pour chaque vue, prépare leurs données
     /// (poses, matériaux, blend shapes) une seule fois, et écrit le tampon d'instances :
@@ -29,7 +112,18 @@ impl Renderer3d {
         slot_of.clear();
         slot_of.resize(order.len(), u32::MAX);
         raw.clear();
-        for (list, _) in &lists {
+        // Phase 95 : cartes d'ombre inchangées gardées de l'image précédente ; leurs objets
+        // n'ont pas besoin de données d'instance.
+        let reused = self.decide_shadows(
+            frame,
+            order,
+            (&lists, views),
+            (settings, plan, crowd_shadows),
+        );
+        for ((list, _), v) in lists.iter().zip(views) {
+            if v.kind == ViewKind::Shadow && reused.contains_key(&v.slot) {
+                continue;
+            }
             for &i in list {
                 slot_of[i as usize] = 0;
             }
@@ -53,6 +147,7 @@ impl Renderer3d {
             shared: HashMap::new(),
             hits: 0,
         };
+        let mut recent = OverrideCache::default();
         for (k, &index) in needed.iter().enumerate() {
             slot_of[index as usize] = k as u32;
             self.finish_instance_raw(
@@ -60,7 +155,7 @@ impl Renderer3d {
                 order[index as usize],
                 frame,
                 (&mut pose, &mut poses),
-                &mut overrides,
+                (&mut overrides, &mut recent),
             );
         }
         let poses_shared = poses.hits;
@@ -91,13 +186,6 @@ impl Renderer3d {
         gpu.queue
             .write_buffer(&self.overrides, 0, bytemuck::cast_slice(&overrides));
 
-        // Phase 95 : cartes d'ombre inchangées gardées de l'image précédente.
-        let reused = self.decide_shadows(
-            frame,
-            (order, &base, &slot_of),
-            (&lists, views),
-            (settings, plan, crowd_shadows),
-        );
         // Un segment par vue dans le tampon d'instances.
         let total: usize = lists
             .iter()
@@ -170,7 +258,7 @@ impl Renderer3d {
                 }
                 None => {
                     let start = raw.len() as u32;
-                    raw.extend(list.iter().map(|&i| base[slot_of[i as usize] as usize]));
+                    raw.extend(list.iter().map(|&i| slot_of[i as usize]));
                     written.push((index, start));
                     start
                 }
@@ -204,7 +292,7 @@ impl Renderer3d {
                             (order, keys, spheres),
                             (list, &groups),
                             (frame.camera.position, focal),
-                            (&mut raw, &base, &slot_of),
+                            (&mut raw, &slot_of),
                             max_raw,
                         );
                         profile.occlusion = true;
@@ -236,10 +324,7 @@ impl Renderer3d {
             self.instance_capacity = raw.len().next_power_of_two();
             self.instances = Self::create_instance_buffer(&gpu.device, self.instance_capacity);
         }
-        if !raw.is_empty() {
-            gpu.queue
-                .write_buffer(&self.instances, 0, bytemuck::cast_slice(&raw));
-        }
+        write_instances(gpu, &self.instances, &base, &raw);
         self.instance_scratch = InstanceScratch { slot_of, base, raw };
         self.profile = profile;
         culled
@@ -247,23 +332,22 @@ impl Renderer3d {
 
     /// Complète les données GPU d'une instance : os (ajoutés à `pose`), matériau (ajouté à
     /// `overrides`), blend shapes.
-    pub(super) fn finish_instance_raw(
+    fn finish_instance_raw(
         &self,
         r: &mut InstanceRaw,
         instance: &ModelInstance,
         frame: &Frame3d<'_>,
         (pose, poses): (&mut Vec<Mat4>, &mut PoseCache),
-        overrides: &mut Vec<OverrideGpu>,
+        (overrides, recent): (&mut Vec<OverrideGpu>, &mut OverrideCache),
     ) {
         if let Some(material) = &instance.material {
-            r.joints[2] = overrides.len() as u32;
             let extent = || {
                 let (lo, hi) = self
                     .model_bounds(instance.model)
                     .unwrap_or((Vec3::ZERO, Vec3::ONE));
                 (lo.y, hi.y)
             };
-            OverrideGpu::push(material, extent, overrides);
+            r.joints[2] = recent.place(material, extent, overrides);
         }
         let model = self.models.get(instance.model.0 as usize);
         let morph_count = model.map_or(0, |m| m.morph_names.len());
