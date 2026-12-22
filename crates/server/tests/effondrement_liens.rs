@@ -218,3 +218,62 @@ fn les_pnj_contournent_ce_qui_vient_de_tomber() {
     }
     same_for_all(&mut table, &screens);
 }
+
+/// La dalle tombe avec un joueur dessus et une voiture garée dessous : le joueur descend avec
+/// elle et peut repartir, la voiture ne s'enfonce pas dans le sol et sort du tas.
+#[test]
+fn un_joueur_sur_le_toit_et_une_voiture_dessous() {
+    let (mut table, mut screens) = start(2);
+    // Les joueurs arrivent en (0, 0), sur la dalle qui se construit sous leurs pieds.
+    live(&mut table, &mut screens, 1.0);
+    let (posts, slab) = shelter(&mut table, "concrete", 0.2, [0.0, -8.0]);
+    let car = table.call(
+        "vehicle_spawn",
+        json!({ "preset": "berline", "position": [0, 0, -8], "yaw": 0 }),
+    );
+    let car = id(&car);
+    let on_top: Vec<u32> = screens.iter().map(|s| s.net.player().unwrap()).collect();
+    let world = &mut table.game.engine.world;
+    let mut query = world.query::<(&EntityId, &se_net::NetId)>();
+    let rider = query
+        .iter(world)
+        .find(|(_, n)| n.0 == on_top[0])
+        .map(|(e, _)| *e)
+        .unwrap();
+    table.call(
+        "set_component",
+        json!({ "id": rider, "name": "Transform3d", "value": { "translation": [0.5, 3.1, -8] } }),
+    );
+    live(&mut table, &mut screens, 2.0);
+    let high = spots(&mut table, &screens)[0];
+    println!("sur le toit : {high}");
+    assert!(high.y > 2.9, "le joueur n'est pas sur la dalle : {high}");
+    for post in &posts {
+        table.call("delete_entity", json!({ "id": post, "confirm": true }));
+    }
+    let mut lowest = f32::MAX;
+    let mut peak = 0;
+    for _ in 0..80 {
+        peak = peak.max(live(&mut table, &mut screens, 0.1));
+        lowest = lowest.min(spots(&mut table, &screens)[0].y);
+    }
+    let rest = spots(&mut table, &screens)[0];
+    let parked = place(&mut table, car);
+    println!("après : joueur {rest}, au plus bas {lowest}, voiture {parked}");
+    assert!(down(&mut table, slab), "la dalle tient sans poteaux");
+    assert!(lowest > -0.2, "le joueur passe sous le sol : {lowest}");
+    assert!(rest.y < high.y - 0.5, "le joueur flotte en {rest}");
+    assert!(parked.y.abs() < 0.8, "voiture en {parked}");
+    screens[0].input = MoveInput::new(1, 0);
+    table.call("vehicle_drive", json!({ "id": car, "throttle": 1 }));
+    peak = peak.max(live(&mut table, &mut screens, 5.0));
+    let gone = spots(&mut table, &screens)[0];
+    let driven = place(&mut table, car);
+    println!(
+        "puis : joueur {gone}, voiture {driven}, {:.1} Ko/s",
+        peak as f32 / 1024.0
+    );
+    assert!(gone.distance(rest) > 3.0, "joueur coincé en {gone}");
+    assert!(driven.distance(parked) > 3.0, "voiture coincée en {driven}");
+    assert!(peak < LIMIT);
+}
