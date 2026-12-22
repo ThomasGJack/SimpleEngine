@@ -6,7 +6,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::query::With;
 use bevy_ecs::world::World;
 use se_combat::Health;
-use se_ecs::ComponentRegistry;
+use se_ecs::{ComponentRegistry, MoveLock};
 use se_gameplay::{Inventory, ItemStack, Tx, give};
 
 use se_nav::NavDoor;
@@ -106,6 +106,9 @@ pub struct ActionServer {
     suspicions: Vec<Suspicion>,
 }
 
+/// Qui pose le verrou de marche d'un joueur mort.
+const DEAD_LOCK: &str = "dead";
+
 impl ActionServer {
     /// Compteurs depuis le démarrage.
     #[must_use]
@@ -175,6 +178,30 @@ impl ActionServer {
             .collect();
         for player in dead {
             xr.drop_carried(world, player);
+        }
+    }
+
+    /// Un joueur mort ne marche plus, d'où que vienne sa mort (tir, foudre, chute, script). Il
+    /// repart dès que sa vie remonte. À appeler à chaque tick, avant les entrées.
+    pub fn hold_dead_players(world: &mut World) {
+        let changes: Vec<(Entity, bool)> = world
+            .query_filtered::<(Entity, &Health, Option<&MoveLock>), With<Player>>()
+            .iter(world)
+            .filter_map(|(e, health, lock)| match lock {
+                None if !health.alive() => Some((e, true)),
+                Some(lock) if health.alive() && lock.by == DEAD_LOCK => Some((e, false)),
+                _ => None,
+            })
+            .collect();
+        for (player, dead) in changes {
+            let mut player = world.entity_mut(player);
+            if dead {
+                player.insert(MoveLock {
+                    by: DEAD_LOCK.to_owned(),
+                });
+            } else {
+                player.remove::<MoveLock>();
+            }
         }
     }
 
@@ -252,6 +279,33 @@ impl ActionServer {
         result
     }
 
+    /// Comme [`Self::resolve`], pour un essai demandé par un outil : mêmes vérifications, mais
+    /// un refus n'est pas reproché au joueur, qui n'a rien demandé.
+    #[allow(clippy::too_many_arguments)]
+    pub fn rehearse(
+        &mut self,
+        world: &mut World,
+        registry: &ComponentRegistry,
+        xr: &mut XrServer,
+        player: u32,
+        action: Action,
+        tick: u32,
+        rate: f32,
+    ) -> ActionResult {
+        let (known, count) = (self.suspicions.len(), self.stats.suspicious);
+        let budget = self.budgets.get(&player).copied();
+        let request = ActionRequest { seq: 0, action };
+        let result = self.resolve(world, registry, xr, player, request, tick, rate);
+        self.suspicions.truncate(known);
+        self.stats.suspicious = count;
+        // Les essais n'entament pas la cadence du vrai joueur.
+        match budget {
+            Some(budget) => self.budgets.insert(player, budget),
+            None => self.budgets.remove(&player),
+        };
+        result
+    }
+
     /// Signale un geste impossible jugé ailleurs (un tir, par `se_combat`).
     pub fn report(&mut self, player: u32, detail: String) {
         self.suspect(player, detail);
@@ -305,6 +359,14 @@ impl ActionServer {
                 Ok(())
             }
             Action::Take { target } => {
+                if entity_of(world, target).is_some_and(|e| {
+                    world.get::<Pickup>(e).is_none() && world.get::<Grabbable>(e).is_some()
+                }) {
+                    return Err(format!(
+                        "l'objet {target} se porte dans les bras, il ne se ramasse pas : action « grab »"
+                    )
+                    .into());
+                }
                 let entity = find::<Pickup>(world, target, "objet à ramasser")?;
                 let Some(pickup) = world.get::<Pickup>(entity).cloned() else {
                     return Err(format!("objet {target} introuvable").into());

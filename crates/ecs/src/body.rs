@@ -4,6 +4,8 @@
 //!   la main) au lieu de suivre le personnage entier.
 //! - [`Reach`] : mains posées sur un objet ou un point (poignée de porte, volant, rampe).
 //! - [`LookAt`] : tête et buste tournés vers une entité ou un point.
+//! - [`Sitting`] : corps assis à une place de véhicule, ou en train d'y monter ou d'en descendre.
+//! - [`Thrown`] : corps lancé par un choc, que la physique reprend.
 //!
 //! Ces composants ne portent que l'intention ; la pose est calculée par `se_anim`. Ils sont
 //! ici pour que la navigation, l'IA et les véhicules puissent les poser sans dépendre de
@@ -130,6 +132,79 @@ impl LookAt {
         }
     }
 }
+
+/// Façon de tenir à une place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SeatStyle {
+    /// Assis dans un siège, dos appuyé, pieds devant.
+    #[default]
+    Chair,
+    /// À califourchon : moto, vélo, cheval.
+    Saddle,
+    /// Rien : l'animation du personnage reste seule (debout sur un pont de bateau).
+    Free,
+}
+
+/// Volant ou guidon, dans le repère de la place.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HandWheel {
+    /// Centre.
+    pub center: Vec3,
+    /// Rayon ; pour un guidon, la moitié de sa largeur.
+    pub radius: f32,
+    /// Inclinaison (rad) : 0 debout face au conducteur, π/2 à plat.
+    pub tilt: f32,
+}
+
+/// Place d'un corps assis. Tout est mesuré dans le repère de la place : l'origine est aux pieds
+/// du passager, −Z vers l'avant du véhicule.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct SeatSpace {
+    /// Façon de s'y tenir.
+    pub style: SeatStyle,
+    /// Dessus du coussin, sous les hanches.
+    pub cushion: Vec3,
+    /// Inclinaison du dossier vers l'arrière (rad) ; négative : penché en avant.
+    pub recline: f32,
+    /// Hauteur du plancher, ou des repose-pieds et des étriers.
+    pub floor: f32,
+    /// Place devant les hanches (m), pointe des pieds comprise.
+    pub legroom: f32,
+    /// Dessous du toit, s'il y en a un.
+    pub roof: Option<f32>,
+    /// Volant ou guidon, pour qui conduit.
+    pub wheel: Option<HandWheel>,
+    /// Où l'on se tient debout pour monter, au sol.
+    pub door: Vec3,
+}
+
+/// Corps assis dans un véhicule, qui y monte ou qui en descend. Calculé par chaque machine à
+/// partir de la place occupée : jamais sauvegardé ni envoyé.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct Sitting {
+    /// Place.
+    pub space: SeatSpace,
+    /// 0 : debout au sol ; 1 : assis.
+    pub progress: f32,
+    /// Variation de `progress` par seconde jusqu'au prochain calcul (0 s'il a lieu à chaque
+    /// image).
+    pub rate: f32,
+    /// Part de `progress` passée à marcher jusqu'à la portière.
+    pub approach: f32,
+    /// D'où il vient, dans le repère de la place : pieds et lacet (rad).
+    pub from: (Vec3, f32),
+    /// Repère de la place dans le monde quand il ne la suit plus (il descend). Assis, sa propre
+    /// position en tient lieu.
+    pub frame: Option<Transform3d>,
+    /// Rotation du volant (rad, positive vers la gauche) et sa vitesse.
+    pub turn: (f32, f32),
+}
+
+/// Corps lancé à cette vitesse (m/s) par un choc : l'animation en fait une chute physique, puis
+/// retire le composant.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct Thrown(pub Vec3);
 
 /// Remplace les identifiants d'entités cités par la valeur JSON du composant `name` (`Reach`
 /// ou `LookAt`, les autres sont laissés). Une cible inconnue de `id` est retirée.

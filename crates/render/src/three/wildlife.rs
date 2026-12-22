@@ -77,6 +77,7 @@ fn model(origin: &str, parts: Vec<(MeshData, &str, [f32; 3])>) -> ModelData {
         .filter(|(m, ..)| !m.indices.is_empty())
         .collect();
     ModelData {
+        notes: Vec::new(),
         origin: origin.to_owned(),
         materials: parts
             .iter()

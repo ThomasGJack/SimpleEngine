@@ -5636,6 +5636,7 @@ dependencies = [
 name = "se_assetpipe"
 version = "0.1.0"
 dependencies = [
+ "glam 0.34.3",
  "image 0.25.9",
  "psd",
  "se_core",

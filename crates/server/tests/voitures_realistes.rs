@@ -1,6 +1,6 @@
 //! Validation de la phase 118 en réseau, réglée et lancée par le MCP :
 //! - deux joueurs se percutent de front : chacun voit le même choc et le même résultat que
-//!   le serveur, avec 100 ms de latence ;
+//!   le serveur, avec 100 ms de latence, et les deux conducteurs sont éjectés ;
 //! - 100 voitures réalistes, chocs compris, tiennent dans un tick de 50 ms.
 
 #![allow(clippy::unwrap_used)]
@@ -168,7 +168,7 @@ fn two_players_crash_the_same_way_on_both_screens() {
 
     println!("vitesse au choc : {:.0} km/h", top * 3.6);
     assert!(top > 10.0, "les voitures ont roulé : {top} m/s");
-    // Position de chaque voiture sur chaque écran : prédite pour la sienne, reçue pour l'autre.
+    // Position de chaque voiture sur chaque écran : reçue du serveur pour les deux.
     for (i, status) in told.iter().enumerate() {
         println!("voiture {i} (serveur, MCP) : {status}");
         let p = &status["position"];
@@ -177,7 +177,9 @@ fn two_players_crash_the_same_way_on_both_screens() {
             p[1].as_f64().unwrap() as f32,
             p[2].as_f64().unwrap() as f32,
         );
-        let own = wheels[i].vehicle().unwrap();
+        // Le choc a éjecté les conducteurs : plus personne n'est au volant.
+        assert!(wheels[i].vehicle().is_none());
+        let own = u32::try_from(status["id"].as_u64().unwrap()).unwrap();
         for screen in 0..2 {
             let entity = players[screen].mirror_entity(own).unwrap();
             let t = mirrors[screen].get::<Transform3d>(entity).unwrap();

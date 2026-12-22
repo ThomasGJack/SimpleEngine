@@ -70,11 +70,7 @@ Tu n'as pas besoin de les connaître : l'IA les choisit d'après ta phrase. Le M
 | `race_create` | Crée un jeu complet à partir d'une phrase |
 | `race_track`, `race_track_point` | Tracé, longueur, relief, largeur, virages relevés, barrières |
 | `race_rules` | Titre, mode, tours, difficulté, circulation, musique |
-<<<<<<< HEAD
-| `race_cars` | Nombre, style, couleur, conduite, vitesse, modèle |
-=======
 | `race_cars` | Nombre, style (voitures, motos, bateaux), couleur, conduite, suspension, vitesse, modèle, bruit du moteur (`engine`) |
->>>>>>> origin/chore/integration-lot-8
 | `race_scenery` | Paysage, décor, heure, météo |
 | `race_test_drive` | L'IA conduit et dit où ça coince |
 | `race_control`, `race_status` | Lancer, mettre en pause, finir la course ; état et classement |

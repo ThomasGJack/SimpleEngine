@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use glam::Vec3;
 use se_render::{MeshData, ModelData, Skeleton, Vertex3d};
-use se_vehicle::damage::parts::named;
+use se_vehicle::damage::parts::{Place, hinge, named};
 use se_vehicle::damage::{Named, Role};
 
 /// Ce que devient une pièce dans l'image.
@@ -18,6 +18,9 @@ pub(super) enum Slot {
     Wheel(usize),
     /// Étrier ou moyeu, qui braque.
     Hub(usize),
+    /// Portière (avant gauche, avant droite, arrière gauche, arrière droite), avec son
+    /// rétroviseur ; `glass` : sa vitre.
+    Door { index: usize, glass: bool },
 }
 
 struct Piece {
@@ -40,7 +43,12 @@ pub(super) struct CarModel {
     data: ModelData,
     glass: Vec<bool>,
     pub(super) wheels: [Option<Wheel>; 4],
+    /// Charnière et axe d'ouverture de chaque portière.
+    pub(super) doors: [Option<(Vec3, Vec3)>; 4],
 }
+
+/// Portières, dans l'ordre des places.
+const DOORS: [Role; 4] = [Role::DoorFl, Role::DoorFr, Role::DoorRl, Role::DoorRr];
 
 fn bounds(vertices: &[Vertex3d]) -> Option<(Vec3, Vec3)> {
     vertices
@@ -92,6 +100,7 @@ fn split(mesh: &MeshData, which: impl Fn(Vec3) -> Role) -> Vec<(Role, MeshData)>
                 indices: Vec::new(),
                 skin: Vec::new(),
                 morph_targets: Vec::new(),
+                detail: Vec::new(),
                 name: mesh.name.clone(),
                 material: mesh.material,
             };
@@ -102,6 +111,7 @@ fn split(mesh: &MeshData, which: impl Fn(Vec3) -> Role) -> Vec<(Role, MeshData)>
         for i in t {
             let new = *seen.entry(*i).or_insert_with(|| {
                 out.vertices.push(mesh.vertices[*i as usize]);
+                out.detail.extend(mesh.detail.get(*i as usize));
                 out.vertices.len() as u32 - 1
             });
             out.indices.push(new);
@@ -158,6 +168,18 @@ impl CarModel {
         if wheels.iter().all(Option::is_none) {
             return None;
         }
+        let doors = DOORS.map(|role| {
+            let own = pieces.iter().filter(|p| p.role == role);
+            let (low, high) = own
+                .filter_map(|p| bounds(&p.mesh.vertices))
+                .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))?;
+            let place = Place {
+                low,
+                high,
+                pivot: None,
+            };
+            Some(hinge(role, &place))
+        });
         let glass = data
             .materials
             .iter()
@@ -168,6 +190,7 @@ impl CarModel {
             data,
             glass,
             wheels,
+            doors,
         })
     }
 
@@ -195,31 +218,37 @@ impl CarModel {
             return Slot::Wheel(i);
         }
         let clear = self.glass.get(p.mesh.material).copied().unwrap_or(false);
+        let door = DOORS
+            .iter()
+            .position(|d| p.role == *d || p.role.carrier() == Some(*d));
+        if let Some(index) = door.filter(|i| self.doors[*i].is_some()) {
+            return Slot::Door {
+                index,
+                glass: clear,
+            };
+        }
         if clear { Slot::Glass } else { Slot::Body }
     }
 
-    /// Voiture intacte : caisse, verre, roues, étriers. La première forme porte les images.
+    /// Voiture intacte : caisse, verre, roues, étriers. Seules les images de la première forme
+    /// sont envoyées ; les autres donnent leur moyenne aux reflets.
     pub(super) fn whole(&self) -> Vec<(Slot, ModelData)> {
         let mut out: Vec<(Slot, Vec<MeshData>)> = vec![(Slot::Body, Vec::new())];
         for p in &self.pieces {
             add(&mut out, self.slot(p), p.mesh.clone());
         }
-        (0..)
-            .zip(out)
-            .map(|(i, (slot, meshes))| (slot, self.model(meshes, i == 0)))
+        out.into_iter()
+            .map(|(slot, meshes)| (slot, self.model(meshes)))
             .collect()
     }
 
-    fn model(&self, meshes: Vec<MeshData>, images: bool) -> ModelData {
+    fn model(&self, meshes: Vec<MeshData>) -> ModelData {
         ModelData {
             origin: self.data.origin.clone(),
             meshes,
             materials: self.data.materials.clone(),
-            images: if images {
-                self.data.images.clone()
-            } else {
-                Vec::new()
-            },
+            images: self.data.images.clone(),
+            notes: Vec::new(),
             skeleton: Skeleton::default(),
         }
     }
@@ -229,10 +258,14 @@ fn add(list: &mut Vec<(Slot, Vec<MeshData>)>, slot: Slot, mesh: MeshData) {
     match list.iter_mut().find(|(s, _)| *s == slot) {
         Some((_, meshes)) => {
             // Un maillage par matériau : autant d'appels de dessin en moins.
-            match meshes.iter_mut().find(|m| m.material == mesh.material) {
+            let alike = |m: &&mut MeshData| {
+                m.material == mesh.material && m.detail.is_empty() == mesh.detail.is_empty()
+            };
+            match meshes.iter_mut().find(alike) {
                 Some(m) => {
                     let first = m.vertices.len() as u32;
                     m.vertices.extend(mesh.vertices);
+                    m.detail.extend(mesh.detail);
                     m.indices.extend(mesh.indices.iter().map(|i| i + first));
                 }
                 None => meshes.push(mesh),
@@ -330,6 +363,28 @@ mod tests {
         let slots: Vec<Slot> = car.whole().into_iter().map(|(s, _)| s).collect();
         assert_eq!(slots.len(), 6, "{slots:?}");
         assert!(slots.contains(&Slot::Glass));
+    }
+
+    /// Relief et couleurs de sommets suivent chaque pièce, découpée ou regroupée.
+    #[test]
+    fn every_piece_keeps_its_map_data() {
+        let mut car = car();
+        for p in &mut car.pieces {
+            let at = p.mesh.vertices.iter().map(|v| {
+                let [x, y, _] = v.position;
+                se_render::DetailVertex::new(Vec3::X, 1.0, [1.0; 4], [x, y])
+            });
+            p.mesh.detail = at.collect();
+            p.mesh = split(&p.mesh, |_| p.role).remove(0).1;
+        }
+        for (_, model) in car.whole() {
+            for m in &model.meshes {
+                assert_eq!(m.detail.len(), m.vertices.len());
+                for (d, v) in m.detail.iter().zip(&m.vertices) {
+                    assert_eq!(d.uv, [v.position[0], v.position[1]]);
+                }
+            }
+        }
     }
 
     #[test]
