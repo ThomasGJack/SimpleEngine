@@ -301,7 +301,7 @@ Composants dans `crates/ecs/src/gas.rs` (`GasVolume`, `GasLink`, `GasPiston`, `G
 | `flow` | `crates/wind/src/flow.rs` | `FlowLimits` | Carte des abris : écoulement autour du décor immobile, calculé sur un fil à part |
 | `source` | `crates/wind/src/source.rs` | `RotorWash`, `RotorWashes` (phase 169) | Ventilateur, souffle d'hélicoptère, tornade |
 | `drag` | `crates/wind/src/drag.rs` | `Airfoil`, `AirPush`, `AIR_DENSITY` | Traînée, soulèvement et couple selon la forme de collision |
-| `system` | `crates/wind/src/system.rs` | `install_wind`, `wind_step`, `refresh_field`, `WindConfig`, `WindReport` | Système à pas fixe, avant la physique 3D |
+| `system` | `crates/wind/src/system.rs` | `install_wind`, `wind_step`, `refresh_field`, `is_settling` (carte des abris pas encore prête), `WindConfig`, `WindReport` | Système à pas fixe, avant la physique 3D |
 | `patch` | `crates/wind/src/patch.rs` | `WindPatch` | Vent autour de la caméra pour l'herbe, les arbres et la pluie |
 | `sound` | `crates/wind/src/sound.rs` | `WindSound`, `leaves_near`, `WindField::sound` | Souffle, sifflement et feuillage entendus en un point |
 | `authoring` | `crates/wind/src/authoring.rs` | `WindRequest`, `SourceRequest`, `ClothRequest`, `Plan`, `*_command`, `describe_at`, `describe_state` | Commandes annulables communes au MCP, à Luau et à l'éditeur |
@@ -619,6 +619,7 @@ Validation : `crates/openxr/tests/monado.rs` (vrai runtime Monado, casque simul�
 
 ### vehicle (`se_vehicle`)
 | `real` (phase 118) | `crates/vehicle/src/real/` | `RealCarParams` (`preset`), `PRESETS`, `CarState`, `CAR_STATE_BYTES`, `WHEELS` ; `sim.rs` `step`, `damage`, `current_mass`, `brake_heat_factor` ; `tyre.rs` `Tyre`, `TyreForce`, `hot_pressure`, `heat_factor`, `aquaplaning_speed`, `heat_and_wear` ; `engine.rs` `full_torque`, `gears`, `shift` | Voiture simulée pièce par pièce, déterministe, petits pas dans le tick ; `arcade` mélange avec l'ancien modèle |
+| `paint` | `crates/vehicle/src/paint.rs` | `COLORS`, `color_word`, `color_of`, `parse_color`, `linear` | Couleurs nommées en français et en anglais, partagées avec `se_race` |
 | `real/bench` (phase 118) | `crates/vehicle/src/real/bench.rs` | `Bench` (`accelerate`, `brake`, `corner`, `repeated_stops`, `ideal_stop`, `ideal_corner`, `report`), `Road`, `BenchReport` | Banc d'essai comparé aux lois du mouvement (`cargo run -p se_vehicle --example banc`, outil `vehicle_bench`) |
 | `surface` (phase 118) | `crates/vehicle/src/surface.rs` | `Surface`, `SurfaceGrip` | Adhérence selon le sol, l'eau et la neige |
 | `impact`, `collide` (phase 118) | `crates/vehicle/src/impact.rs`, `collide.rs` | `Body`, `collide`, `hit_wall`, `restitution`, `BODY_FRICTION` ; `vehicle_collisions`, `VehicleHits`, `VehicleHit` | Chocs entre véhicules et contre le décor ; la liste des chocs du tick sert aux sons |
@@ -1012,7 +1013,7 @@ Tests et démo :
 |---|---|---|---|
 | racine (phase 115) | `crates/walk/src/lib.rs` | `WalkConfig` (`from_section`) | Section `[character]` du `.seserver`, envoyée aux clients |
 | `server` | `crates/walk/src/server.rs` | `ServerCharacters` | Branche la règle de marche sur `NetServer::set_walker` |
-| `client` | `crates/walk/src/client.rs` | `ClientCharacters` (`walker`, `lend`, `take_back`, `mirror`), `Colliders` | La même règle dans la prédiction ; `Colliders` : obstacles d'un client sans moteur (navigateur) |
+| `client` | `crates/walk/src/client.rs` | `ClientCharacters` (`walker`, `lend`, `take_back`, `mirror`), `Colliders` | La même règle dans la prédiction ; `Colliders` : obstacles et vent d'un client sans moteur (navigateur ; `set_environment`, `is_settling`) |
 
 ### net (`se_net`)
 
@@ -1472,7 +1473,7 @@ Tests : `crates/build/tests/pak_dist.rs` (aller-retour build → montage, déter
 
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
-| `session` | `crates/web/src/session.rs` | `WebSession` (`new(nom, transport_fiable)`, `update`, `view`, `scene`, `status`, `state`, `player`, `lost`, champ `client`), `WebScene` (`own`, `own_position_3d`), `DrawEntity`, `DrawAnimation`, `SessionState`, `SessionStatus`, `ViewEntity` | Partie vue du navigateur, indépendante du transport : `hello`, apparitions, composants répliqués (`Sprite`, `Model3d`, `Animator`, `DirectionalLight`), instantanés, entrées redondantes, prédiction du joueur local, interpolation des autres, clips marche / repos des avatars |
+| `session` | `crates/web/src/session.rs` | `WebSession` (`new(nom, transport_fiable)`, `update`, `is_ready` (carte et vent prêts), `view`, `scene`, `status`, `state`, `player`, `lost`, champ `client`), `WebScene` (`own`, `own_position_3d`), `DrawEntity`, `DrawAnimation`, `SessionState`, `SessionStatus`, `ViewEntity` | Partie vue du navigateur, indépendante du transport : `hello`, apparitions, composants répliqués (`Sprite`, `Model3d`, `Animator`, `DirectionalLight`), instantanés, entrées redondantes, prédiction du joueur local, interpolation des autres, clips marche / repos des avatars |
 | `browser` (wasm32) | `crates/web/src/browser.rs` | `start` (`#[wasm_bindgen(start)]`) | Adresse de la page (`wt`, `wt_socket`, `cert`, `ws`, `ws_socket`, `name`, `backend=webgl`, `assets` ; mode sécurisé : `wt_token` ou `ws_token`, jeton qui porte l'adresse du serveur), WebTransport sinon WebSocket, clavier, `requestAnimationFrame`, état JSON dans `window.__toile` (dont `render`), paniques dans la console |
 | `canvas` (wasm32) | `crates/web/src/canvas.rs` | `Renderer` (`new`, `draw`, `report`), `RenderReport` | Rendu par `se_render` : `SpriteRenderer` (2D) et `Renderer3d` (3D, caméra qui suit le joueur, qualité basse), vue sRGB ; PNG et `.glb` téléchargés à la demande (repère de couleur en attendant) ; erreurs GPU relevées ; capture `window.__toile_want_capture` → `window.__toile_capture` (PNG) |
 
@@ -1891,7 +1892,7 @@ Démo en ligne : `assets/ville_rp.seserver` + `assets/scenes/ville_rp.sescene`.
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
 | racine | `crates/race/src/lib.rs` | `HUD_NAME` (entité `Course`), `install`, `start_race`, `return_to_menu`, `race_report` | Installe les règles dans un moteur (client, éditeur, serveur) |
-| `brief` | `crates/race/src/brief.rs` | `Brief` (`from_text`), `COLORS`, `color_of` | Phrase en français → réglages du jeu |
+| `brief` | `crates/race/src/brief.rs` | `Brief` (`from_text`, `notes` = ce qui n'est pas suivi), `title`, `COLORS`, `color_of` (de `se_vehicle::paint`) | Phrase en français → réglages du jeu |
 | `settings` | `crates/race/src/settings.rs` | composants `RaceGame`, `TrackPoint` ; `RaceMode`, `Difficulty`, `Landscape`, `CarSpec`, `CarStyle`, `Handling`, `default_cars` | Tout ce qui se règle, avec bornes vérifiées |
 | `layout`, `track` | `crates/race/src/layout.rs`, `track.rs` | `generate_nodes` ; `Track` (`build`, `sample`, `project`, `advance`), `Node`, `Sample`, `Projection` | Tracé tiré au sort ou dessiné, courbe de la route, virages relevés |
 | `ground` | `crates/race/src/ground.rs` | `RaceGround` (`Ground` des véhicules) | Relief, mer, barrières et décor solide |

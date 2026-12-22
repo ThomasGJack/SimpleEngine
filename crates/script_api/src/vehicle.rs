@@ -19,7 +19,7 @@ pub(crate) const FUNCTIONS: Functions = &[
             "create",
             &[(
                 "args",
-                "{text: string?, example: string?, family: string?, parts: any?, assist: number?, wear: number?, instruments: boolean?, position: {number}?, yaw: number?, name: string?}",
+                "{text: string?, example: string?, family: string?, parts: any?, assist: number?, wear: number?, instruments: boolean?, color: string?, position: {number}?, yaw: number?, name: string?}",
             )],
             "EntityId",
             "Crée un véhicule d'une phrase, d'un exemple ou de pièces, et le pose dans la scène.",
