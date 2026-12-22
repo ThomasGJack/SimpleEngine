@@ -84,6 +84,14 @@ impl Replicator<'_> {
             viewer.cell = None;
         }
         let cell = self.grid.cell_of(my_position);
+        let second = self.world.get::<AlsoSees>(viewer.entity).map(|s| {
+            let at = NetPose::from_3d(&Transform3d::at(s.0));
+            self.grid.cell_of(at.transform.translation)
+        });
+        if viewer.second != second {
+            viewer.second = second;
+            viewer.cell = None;
+        }
         let origin = self.grid.cell_center(cell);
         let mut reliable: Vec<Vec<u8>> = Vec::new();
         let despawn = |net_id: u32| encode_json(&ServerMessage::Despawn { net_id });
@@ -104,11 +112,15 @@ impl Replicator<'_> {
                 };
                 let other_layer = t.layer != my_layer;
                 if viewer.known.contains_key(net_id) {
-                    if (!t.in_view(cell, LEAVE_RADIUS) || other_layer) && *net_id != viewer_id {
+                    if (!t.in_view(cell, second, LEAVE_RADIUS) || other_layer)
+                        && *net_id != viewer_id
+                    {
                         viewer.known.remove(net_id);
                         reliable.push(despawn(*net_id));
                     }
-                } else if (t.in_view(cell, ENTER_RADIUS) && !other_layer) || *net_id == viewer_id {
+                } else if (t.in_view(cell, second, ENTER_RADIUS) && !other_layer)
+                    || *net_id == viewer_id
+                {
                     entering.push(*net_id);
                 }
             }
@@ -116,7 +128,8 @@ impl Replicator<'_> {
             let tracked = self.tracked;
             viewer.known.retain(|net_id, _| {
                 let keep = tracked.get(net_id).is_some_and(|t| {
-                    *net_id == viewer_id || (t.in_view(cell, LEAVE_RADIUS) && t.layer == my_layer)
+                    *net_id == viewer_id
+                        || (t.in_view(cell, second, LEAVE_RADIUS) && t.layer == my_layer)
                 });
                 if !keep {
                     reliable.push(despawn(*net_id));
@@ -126,17 +139,18 @@ impl Replicator<'_> {
             viewer.pending.retain(|net_id| {
                 tracked
                     .get(net_id)
-                    .is_some_and(|t| t.in_view(cell, LEAVE_RADIUS))
+                    .is_some_and(|t| t.in_view(cell, second, LEAVE_RADIUS))
             });
             entering.extend(
-                self.grid
-                    .around(cell, ENTER_RADIUS)
+                std::iter::once(cell)
+                    .chain(second)
+                    .flat_map(|c| self.grid.around(c, ENTER_RADIUS))
                     .map(|(id, _)| id)
                     .chain(self.far_reaching.iter().copied())
                     .filter(|id| {
                         tracked
                             .get(id)
-                            .is_some_and(|t| t.in_view(cell, ENTER_RADIUS))
+                            .is_some_and(|t| t.in_view(cell, second, ENTER_RADIUS))
                     })
                     .filter(|id| !viewer.known.contains_key(id))
                     .filter(|id| tracked.get(id).is_some_and(|t| t.layer == my_layer)),
@@ -163,7 +177,7 @@ impl Replicator<'_> {
             f64::MAX
         };
         let control_len = control.as_ref().map_or(0, |c| {
-            c.data.len().min(crate::protocol::CONTROL_STATE_MAX) + 6
+            c.data.len().min(crate::protocol::CONTROL_STATE_MAX) + 7
         });
         let far = self
             .tracked
@@ -377,11 +391,12 @@ impl Replicator<'_> {
         }
         let tracked = self.tracked;
         let known = &viewer.known;
+        let second = viewer.second;
         viewer.pending.retain(|id| {
             !known.contains_key(id)
                 && tracked
                     .get(id)
-                    .is_some_and(|t| *id == viewer_id || t.in_view(cell, LEAVE_RADIUS))
+                    .is_some_and(|t| *id == viewer_id || t.in_view(cell, second, LEAVE_RADIUS))
         });
         let mut by_distance: Vec<(f32, u32)> = viewer
             .pending
@@ -391,8 +406,9 @@ impl Replicator<'_> {
                 let d = if *id == viewer_id {
                     -1.0
                 } else if self.world.get::<crate::Everywhere>(t.entity).is_some() {
-                    // Une voie ferrée sert à prédire le train qu'on conduit : elle passe avant
-                    // le décor, même si son repère est loin.
+                    // Une voie ferrée sert à prédire le train qu'on conduit, un vaisseau porte
+                    // la cabine où l'on marche : ils passent avant
+                    // le décor, même si leur repère est loin.
                     0.0
                 } else {
                     t.position.distance(my_position)
@@ -768,7 +784,7 @@ impl Replicator<'_> {
             SNAPSHOT_HEADER_BYTES
         };
         debug_assert!(
-            snapshot.len() <= header + SNAPSHOT_BUDGET + 5 + crate::protocol::CONTROL_STATE_MAX
+            snapshot.len() <= header + SNAPSHOT_BUDGET + 6 + crate::protocol::CONTROL_STATE_MAX
         );
         let len = snapshot.len();
         (snapshot, len, count, len.saturating_sub(header))

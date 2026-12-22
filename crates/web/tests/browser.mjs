@@ -85,7 +85,7 @@ async function waitFor(what, fn, ms = 20000) {
 }
 
 const types = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm",
-                ".png": "image/png", ".glb": "model/gltf-binary" };
+                ".png": "image/png", ".glb": "model/gltf-binary", ".ogg": "audio/ogg", ".wav": "audio/wav" };
 const http = createServer((req, res) => {
   const url = decodeURIComponent(new URL(req.url, "http://x").pathname);
   const [root, rel] = url.startsWith("/assets/") ? [assetsDir, url.slice(7)] : [webDir, url];
@@ -259,7 +259,7 @@ token_sha256 = "${createHash("sha256").update(LOGIN_TOKEN).digest("hex")}"
   pc.kill();
 }
 
-const only = process.env.SE_ONLY; // « 2d », « 3d » ou « secure » : un seul scénario
+const only = process.env.SE_ONLY; // « 2d », « 3d », « 3d-webgl » ou « secure » : un seul scénario
 try {
   if (!only || only === "2d") await scenario({
     label: "2d",
@@ -281,6 +281,17 @@ idle_clip = "repos"
     // La carte et les deux joueurs en modèles, les joueurs animés, sans erreur.
     check: (r) => r.mode === "3d" && r.models >= 3 && r.animated >= 2 && r.markers === 0 &&
       r.errors.length === 0,
+  });
+  // Jeu 3D sur un navigateur sans WebGPU : vue simplifiée et raison publiée, pas d'écran vide.
+  if (!only || only === "3d-webgl") await scenario({
+    label: "3d-webgl",
+    udp: 5670,
+    extra: `scene = "${join(assetsDir, "scenes/monde3d.sescene").replaceAll("\\", "/")}"
+spawn = [0.0, -6.0]
+player_model = "models/personnage.glb"
+`,
+    transports: ["ws"],
+    check: (r) => r.mode === "2d" && r.markers >= 2 && r.errors.some((e) => e.includes("WebGPU")),
   });
   if (!only || only === "secure") await scenario({
     label: "secure",

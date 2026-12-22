@@ -4,9 +4,11 @@
 @group(2) @binding(0) var shadow_out: texture_storage_2d<rgba16float, write>;
 
 @compute @workgroup_size(8, 8)
-fn cs_shadow(@builtin(global_invocation_id) id: vec3<u32>) {
+fn cs_shadow(@builtin(global_invocation_id) call: vec3<u32>) {
+    // Une bande de la carte par image (phase 106).
+    let id = call.xy + vec2<u32>(0u, u32(cloud_data.wet_map.w));
     let side = vec2<f32>(textureDimensions(shadow_out));
-    let at = cloud_data.near_map.xy + ((vec2<f32>(id.xy) + 0.5) / side - 0.5) * 2.0 * cloud_data.near_map.z;
+    let at = cloud_data.near_map.xy + ((vec2<f32>(id) + 0.5) / side - 0.5) * 2.0 * cloud_data.near_map.z;
     let sun = cloud_data.toward.xyz;
     let low = select(cloud_data.near_map.w, min(cloud_data.near_map.w, cloud_data.stratus.y), cloud_data.stratus.x > 0.003);
     let start = vec3<f32>(at.x, cloud_data.near_map.w, at.y);
@@ -26,5 +28,5 @@ fn cs_shadow(@builtin(global_invocation_id) id: vec3<u32>) {
     // Ici, la place de la carte d'ombre est prise par le sol mouillé (`clouds::bind`).
     let wet_uv = (at - cloud_data.wet_map.xy) / (2.0 * cloud_data.wet_map.z) + 0.5;
     let wet = textureSampleLevel(cloud_shadow_tex, cloud_edge, wet_uv, 0.0).r;
-    textureStore(shadow_out, id.xy, vec4<f32>(passed, tau, wet, 1.0));
+    textureStore(shadow_out, id, vec4<f32>(passed, tau, wet, 1.0));
 }

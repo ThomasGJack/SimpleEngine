@@ -11,6 +11,8 @@ cargo clippy --workspace --all-targets -- -D warnings
 echo "==> cargo clippy, client navigateur (wasm32)"
 rustup target add wasm32-unknown-unknown
 cargo clippy -p se_web --target wasm32-unknown-unknown -- -D warnings
+echo "==> cargo check, jeu distribué (sans MCP)"
+cargo check -p client --no-default-features
 echo "==> cargo build"
 cargo build --workspace
 # Les tests écrivent des centaines de dossiers : ils vont dans un dossier à part, effacé à la

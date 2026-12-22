@@ -45,6 +45,9 @@ pub(super) fn vertex_layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 3]
 /// Phase 159 : état des nuages, leur ombre et son échantillonneur dans le groupe de la scène.
 pub(crate) const CLOUD_BINDINGS: [u32; 3] = [24, 25, 26];
 
+/// Abri de la pluie : carte vue de dessus et sa place dans le groupe de la scène.
+pub(crate) const COVER_BINDINGS: [u32; 2] = [34, 35];
+
 /// Entrée de texture de profondeur.
 pub(super) fn depth(
     binding: u32,
@@ -101,6 +104,8 @@ pub(super) fn scene_entries() -> Vec<wgpu::BindGroupLayoutEntry> {
             wgpu::TextureViewDimension::D2,
         ),
         sampler_entry(edge, wgpu::SamplerBindingType::Filtering),
+        depth(COVER_BINDINGS[0], wgpu::TextureViewDimension::D2),
+        uniform_entry(COVER_BINDINGS[1], wgpu::ShaderStages::FRAGMENT),
     ]);
     entries
 }
@@ -236,6 +241,8 @@ pub(super) struct GroupInputs<'a> {
     pub(super) myriade: &'a MyriadeGpu,
     /// Phase 159 : ombre des nuages (liaisons 24 à 26).
     pub(super) clouds: (&'a wgpu::Buffer, &'a wgpu::TextureView, &'a wgpu::Sampler),
+    /// Abri de la pluie (liaisons 34 et 35).
+    pub(super) cover: (&'a wgpu::TextureView, &'a wgpu::Buffer),
 }
 
 /// Liaisons du groupe 0 de la passe PBR (`env` : cubemap de la sonde de réflexion).
@@ -319,6 +326,14 @@ pub(super) fn scene_group_entries<'a>(
         wgpu::BindGroupEntry {
             binding: edge,
             resource: wgpu::BindingResource::Sampler(i.clouds.2),
+        },
+        wgpu::BindGroupEntry {
+            binding: COVER_BINDINGS[0],
+            resource: texture(i.cover.0),
+        },
+        wgpu::BindGroupEntry {
+            binding: COVER_BINDINGS[1],
+            resource: i.cover.1.as_entire_binding(),
         },
     ]);
     entries
