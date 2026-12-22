@@ -6,12 +6,16 @@
 // Le système cherche `android_main` par son nom : c'est la seule raison du `no_mangle`.
 #![allow(unsafe_code)]
 
+mod gyro;
+
 use winit::platform::android::activity::AndroidApp;
 
 // SAFETY : `android_main` n'est définie qu'ici, avec la signature qu'attend android-activity.
 #[unsafe(no_mangle)]
 fn android_main(app: AndroidApp) {
-    let failed = match client::app::run_android(app.clone(), move || is_destroyed(&app)) {
+    let failed = match client::app::run_android(app.clone(), gyro::source(app.clone()), move || {
+        is_destroyed(&app)
+    }) {
         Ok(()) => false,
         Err(err) => {
             // stderr va dans le journal du téléphone (`adb logcat -s RustStdoutStderr`).
