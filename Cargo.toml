@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/anim", "crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script", "crates/mcp", "crates/physics", "crates/input", "crates/audio", "crates/ui", "crates/i18n", "crates/net", "crates/server", "crates/assets", "crates/pixel", "crates/build", "crates/platform", "crates/resources", "crates/persist", "crates/cine", "crates/assetpipe", "crates/agents", "crates/deploy", "crates/tilemap", "crates/render2d", "crates/admin", "crates/gen", "crates/gamegen", "crates/world", "crates/lobby", "crates/nav", "crates/populate", "crates/terrain", "crates/building", "crates/combat", "crates/gameplay", "crates/vehicle", "crates/shard", "crates/chat", "crates/voice", "crates/character", "crates/cloth", "crates/shader", "crates/brain", "crates/installer", "crates/vcs", "crates/collab", "crates/proc", "crates/xr", "crates/openxr", "crates/mods", "crates/color", "crates/debug", "crates/store", "crates/community", "crates/launcher", "crates/trail", "crates/web", "crates/native_mods", "crates/native_mods/fixture", "crates/portal", "crates/living_city"]
+members = ["crates/matter", "crates/anim", "crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script", "crates/mcp", "crates/physics", "crates/input", "crates/audio", "crates/ui", "crates/i18n", "crates/net", "crates/server", "crates/assets", "crates/pixel", "crates/build", "crates/platform", "crates/resources", "crates/persist", "crates/cine", "crates/assetpipe", "crates/agents", "crates/deploy", "crates/tilemap", "crates/render2d", "crates/admin", "crates/gen", "crates/gamegen", "crates/world", "crates/lobby", "crates/nav", "crates/populate", "crates/terrain", "crates/building", "crates/combat", "crates/gameplay", "crates/vehicle", "crates/shard", "crates/chat", "crates/voice", "crates/character", "crates/cloth", "crates/shader", "crates/brain", "crates/installer", "crates/vcs", "crates/collab", "crates/proc", "crates/xr", "crates/openxr", "crates/mods", "crates/color", "crates/debug", "crates/store", "crates/community", "crates/launcher", "crates/trail", "crates/web", "crates/native_mods", "crates/native_mods/fixture", "crates/portal", "crates/living_city"]
 
 [workspace.package]
 version = "0.1.0"
@@ -68,6 +68,7 @@ se_community = { path = "crates/community" }
 se_mods = { path = "crates/mods" }
 se_native_mods = { path = "crates/native_mods" }
 se_portal = { path = "crates/portal" }
+se_matter = { path = "crates/matter" }
 
 # Phase 1 : fenêtre, rendu, maths, images
 winit = "0.30"
@@ -84,7 +85,9 @@ thiserror = "2"
 
 # Phase 2 : ECS, scènes
 # Phase 98 : `debug` donne le vrai nom des systèmes (profil du tick, messages d'erreur).
-bevy_ecs = { version = "0.20", default-features = false, features = ["std", "debug"] }
+# `bevy_debug_stepping` : sert à ne plus lancer un système qui a paniqué (phase 111) ; aucun coût
+# tant que tous les systèmes sont actifs.
+bevy_ecs = { version = "0.20", default-features = false, features = ["std", "debug", "bevy_debug_stepping"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order", "raw_value"] }
 
@@ -200,6 +203,10 @@ opt-level = 2
 opt-level = 2
 
 [profile.dev.package.se_brain]
+opt-level = 2
+
+# Navmesh à étages (phase 137) : balayage des solides et A*, même raison.
+[profile.dev.package.se_nav]
 opt-level = 2
 
 [workspace.lints.rust]

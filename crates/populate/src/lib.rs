@@ -8,6 +8,7 @@
 //! - Villes procédurales : [`City::generate`] (routes, îlots, parcelles, bâtiments du kit,
 //!   parcs, places), converties en entités par [`City::entities`] (obstacles de navigation
 //!   compris).
+//! - Immeubles à étages (phase 137) : [`Tower`] (dalles, escalier, ascenseur, portes).
 //! - Circulation (phase 65) : [`TrafficSim`] (voitures, feux, avions en circuit) et le
 //!   système [`traffic_step`] ([`install_traffic`]).
 //!
@@ -18,6 +19,7 @@ mod city;
 mod error;
 mod glb;
 mod kit;
+mod tower;
 mod traffic;
 mod vegetation;
 
@@ -33,6 +35,7 @@ pub use kit::{
     BuildingPlan, DEFAULT_KIT_DIR, KIT_EXTENSION, KIT_VERSION, Kit, KitPiece, PieceKind, Placement,
     Side, Style, assemble_building, default_kit, default_kit_models,
 };
+pub use tower::{Tower, TowerParams, TowerPart, TowerPartKind};
 pub use traffic::{
     Aircraft, Axis, CAR_LENGTH, Car, Flight, LIGHT_CYCLE, Light, Pedestrian, Pose, Street,
     TrafficCar, TrafficNetwork, TrafficParams, TrafficSim, TrafficStats, install_traffic,

@@ -9,7 +9,7 @@ use std::cell::RefCell;
 
 use bevy_ecs::world::World;
 use mlua::{Lua, Table, Value as LuaValue, Variadic};
-use se_command::{Command, EntityId, entity_by_id, existing_ids};
+use se_command::{Command, EntityId, entity_by_id, existing_ids, id_of};
 use se_core::{PressedKeys, Tick};
 use se_ecs::{ComponentRegistry, SerializedComponents};
 
@@ -209,6 +209,7 @@ pub(crate) fn with_api<R>(
                             && crate::fast::set_fast(fast_keys, &mut world, e, &name, &value)
                                 .is_some()
                         {
+                            se_ecs::refresh_attachments(&mut world, e);
                             return Ok(());
                         }
                     }
@@ -271,6 +272,58 @@ pub(crate) fn with_api<R>(
             scope.create_function(|_, id: LuaValue| {
                 let id = to_id(&id)?;
                 Ok(entity_by_id(&mut ctx.world.borrow_mut(), id).is_ok())
+            })?,
+        )?;
+        // Phase 110 : objets attachés.
+        entity.set(
+            "attach",
+            scope.create_function(
+                |_, (id, parent, local): (LuaValue, LuaValue, Option<Table>)| {
+                    let id = to_id(&id)?;
+                    let mut value = serde_json::json!({ "id": to_id(&parent)?.0 });
+                    if let Some(local) = local {
+                        value["local"] = lua_to_json(&LuaValue::Table(local), 0)?;
+                    }
+                    apply(
+                        ctx,
+                        Command::SetComponent {
+                            id,
+                            name: se_ecs::PARENT.to_owned(),
+                            value,
+                        },
+                    )?;
+                    Ok(())
+                },
+            )?,
+        )?;
+        entity.set(
+            "detach",
+            scope.create_function(|_, id: LuaValue| {
+                let mut world = ctx.world.borrow_mut();
+                let e = entity_by_id(&mut world, to_id(&id)?).map_err(runtime)?;
+                Ok(se_ecs::detach(&mut world, e))
+            })?,
+        )?;
+        entity.set(
+            "parent",
+            scope.create_function(|_, id: LuaValue| {
+                let mut world = ctx.world.borrow_mut();
+                let e = entity_by_id(&mut world, to_id(&id)?).map_err(runtime)?;
+                let parent = se_ecs::parent_of(&world, e);
+                Ok(parent.and_then(|p| id_of(&world, p)).map(|i| i.0))
+            })?,
+        )?;
+        entity.set(
+            "children",
+            scope.create_function(|_, id: LuaValue| {
+                let mut world = ctx.world.borrow_mut();
+                let e = entity_by_id(&mut world, to_id(&id)?).map_err(runtime)?;
+                let children = se_ecs::children_of(&world, e);
+                Ok(children
+                    .into_iter()
+                    .filter_map(|c| se_ecs::ensure_id(&mut world, c))
+                    .map(|i| i.0)
+                    .collect::<Vec<_>>())
             })?,
         )?;
         entity.set_readonly(true);

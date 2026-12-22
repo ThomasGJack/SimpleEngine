@@ -86,6 +86,16 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Hiérarchie",
         mcp: tools(&["delete_entity"]),
     },
+    EditorAction {
+        label: "glisser une entité sur une autre : l'attacher",
+        place: "Hiérarchie",
+        mcp: tools(&["attach_entity", "get_hierarchy"]),
+    },
+    EditorAction {
+        label: "Détacher",
+        place: "Hiérarchie, clic droit",
+        mcp: tools(&["detach_entity"]),
+    },
     // Menu Affichage
     EditorAction {
         label: "Cadrer la scène",
@@ -189,6 +199,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["select_entity", "query_entities"]),
     },
     // Inspecteur
+    EditorAction {
+        label: "(nom d'un matériau réel), finition et Mouillé",
+        place: "Inspecteur (Matière réelle)",
+        mcp: tools(&["matter_list", "matter_info", "matter_apply"]),
+    },
     EditorAction {
         label: "×",
         place: "Inspecteur (retirer le composant)",

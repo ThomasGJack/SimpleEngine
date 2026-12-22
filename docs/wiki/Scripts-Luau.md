@@ -35,6 +35,7 @@ end
 | Module | Fonctions | Rôle |
 |---|---|---|
 | `entity` | `get(id, "Composant")`, `set(id, "Composant", valeur)`, `remove`, `create({...})`, `delete`, `exists` | Lire et écrire les composants (chaque écriture est une commande annulable) |
+| `entity` (objets attachés) | `attach(enfant, parent, local?)`, `detach(enfant)`, `parent(id)`, `children(id)` | Faire suivre un objet par un autre : une roue suit sa voiture |
 | `world` | `query("Composant", ...)`, `tick()` | Parcourir les entités qui ont certains composants |
 | `input` | `pressed(action, joueur?)`, `just_pressed`, `just_released`, `value`, `axis(négatif, positif, joueur?)`, `motion(négatif, positif, joueur?)`, `set_context(nom, joueur?)`, `players()`, `set_players(n)`, `rumble(fort, léger, secondes, joueur?)`, `rebind(action)`, `key_down(touche)` | Lire les actions définies dans `input.toml` (clavier, souris, manette) |
 | `audio` | `play(bus, son)`, `music(piste)`, `set_volume(bus, v)`, `set_mix(mixage, fondu)` | Sons, musique et mixage (bus `music`, `effects`, `ui`, `voice`, `ambience`, `radio`, ou les vôtres) |

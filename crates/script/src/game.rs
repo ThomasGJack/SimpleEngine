@@ -10,7 +10,8 @@ use bevy_ecs::resource::Resource;
 use se_i18n::Translator;
 
 /// Actions d'un joueur vues par les scripts (voir [`ScriptActions`]).
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct PlayerActions {
     pressed: BTreeSet<String>,
     values: BTreeMap<String, f32>,
@@ -133,7 +134,8 @@ const MAX_PENDING_INPUT: usize = 64;
 /// Les fronts (`just_pressed`, `just_released`) et les mouvements sont gardés jusqu'au tick de
 /// scripts suivant : un appui court entre deux ticks n'est jamais perdu, et n'est vu qu'une fois.
 /// Les méthodes sans joueur concernent le premier.
-#[derive(Resource, Debug, Clone, PartialEq)]
+#[derive(Resource, Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct ScriptActions {
     known: BTreeSet<String>,
     contexts: BTreeSet<String>,
@@ -147,7 +149,9 @@ pub struct ScriptActions {
     pub capture_mouse: Option<bool>,
     /// Action dont le joueur choisit la touche en ce moment.
     pub rebinding: Option<String>,
+    #[serde(skip)]
     rumbles: Vec<RumbleRequest>,
+    #[serde(skip)]
     requests: Vec<InputRequest>,
 }
 
@@ -428,8 +432,10 @@ pub const AUDIO_BUSES: [&str; 6] = ["music", "effects", "ui", "voice", "ambience
 pub const AUDIO_MIXES: [&str; 4] = ["game", "menu", "pause", "cinematic"];
 
 /// File des demandes audio des scripts + volumes demandés (lisibles par `audio.volume`).
-#[derive(Resource, Debug, Clone, PartialEq)]
+#[derive(Resource, Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct ScriptAudio {
+    #[serde(skip)]
     requests: Vec<AudioRequest>,
     volumes: BTreeMap<String, f32>,
     buses: Vec<String>,
@@ -470,6 +476,13 @@ impl ScriptAudio {
     pub fn volume(&self, bus: &str) -> Option<f32> {
         self.check_bus(bus).ok()?;
         Some(self.volumes.get(bus).copied().unwrap_or(1.0))
+    }
+
+    /// Reprend l'état lisible par les scripts (partie rejouée) ; les demandes déjà en attente
+    /// restent.
+    pub fn restore(&mut self, state: Self) {
+        let requests = std::mem::take(&mut self.requests);
+        *self = Self { requests, ..state };
     }
 
     /// Bus et mixages de la console du projet.
@@ -589,6 +602,29 @@ mod tests {
         assert!(err.contains("driving, on_foot"), "{err}");
         a.reset_session();
         assert_eq!(a.player(2).unwrap().context.as_deref(), Some("on_foot"));
+    }
+
+    /// Phase 111 : une partie rejouée retrouve tous les joueurs, leur contexte et le mixage.
+    #[test]
+    fn state_survives_a_session_file() {
+        let mut a = ScriptActions::new(["fire".to_owned()]);
+        a.set_player_count(2);
+        a.player_mut(2).unwrap().record("fire", true, 1.0);
+        a.player_mut(2).unwrap().record_motion("fire", 2.5);
+        let text = serde_json::to_string(&a).unwrap();
+        assert_eq!(serde_json::from_str::<ScriptActions>(&text).unwrap(), a);
+
+        let mut q = ScriptAudio::default();
+        q.push(AudioRequest::Mix {
+            mix: Some("pause".into()),
+            fade_secs: None,
+        });
+        let text = serde_json::to_string(&q).unwrap();
+        let mut replayed = ScriptAudio::default();
+        replayed.push(AudioRequest::StopMusic);
+        replayed.restore(serde_json::from_str(&text).unwrap());
+        assert_eq!(replayed.mix(), Some("pause"));
+        assert_eq!(replayed.pending(), [AudioRequest::StopMusic]);
     }
 
     #[test]

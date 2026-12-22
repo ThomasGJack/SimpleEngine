@@ -8,6 +8,6 @@ struct ShadowUniform {
 
 @vertex
 fn vs_crowd_shadow(v: CrowdVertexIn, inst: CrowdInstance) -> @builtin(position) vec4<f32> {
-    let skinned = skin_matrix(v, inst) * vec4<f32>(v.position, 1.0);
+    let skinned = crowd_skin_matrix(v, inst) * vec4<f32>(v.position, 1.0);
     return shadow_pass.light_view_proj * instance_matrix(inst) * skinned;
 }

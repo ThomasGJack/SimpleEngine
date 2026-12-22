@@ -19,7 +19,10 @@ use glam::Vec2;
 use renet2::RenetClient;
 use renet2_netcode::{ClientAuthentication, NetcodeClientTransport, generate_random_bytes};
 use se_core::SceneOrder;
-use se_ecs::{Animator, ComponentRegistry, SerializedComponents, Transform, Transform3d};
+use se_ecs::{
+    Animator, ComponentRegistry, LocalTransform, PARENT, Parent, SerializedComponents, Transform,
+    Transform3d,
+};
 
 use crate::NetError;
 use crate::compress::PacketCodec;
@@ -206,6 +209,36 @@ pub struct RemoteEntity {
     /// Phase 100 : dernier état reçu champ par champ (les instantanés n'envoient que les
     /// champs qui changent).
     last: Option<SnapshotEntity>,
+    /// Phase 110 : placement affiché dans le repère du parent.
+    follow: Option<Follow>,
+}
+
+/// Entité attachée : passage progressif d'un placement local au suivant.
+#[derive(Debug, Clone, Copy)]
+struct Follow {
+    from: LocalTransform,
+    to: LocalTransform,
+    since: f64,
+    /// Dernière position affichée dans le monde : point de départ si l'entité est détachée.
+    shown: Option<NetPose>,
+}
+
+/// Durée du passage vers un nouveau placement local (ticks) : le serveur compare les
+/// composants tous les 4 ticks, le mouvement d'une roue reste continu entre deux envois.
+const FOLLOW_TICKS: f64 = 4.0;
+
+impl Follow {
+    fn at(&self, tick: f64) -> LocalTransform {
+        let alpha = ((tick - self.since) / FOLLOW_TICKS).clamp(0.0, 1.0);
+        self.from.lerp(&self.to, alpha as f32)
+    }
+}
+
+/// Parent (identifiant réseau) et placement local reçus du serveur.
+fn parent_link(components: &SerializedComponents) -> Option<(u32, LocalTransform)> {
+    let id = se_core::parent_id(components)?;
+    let local = components.get(PARENT)?.get("local")?.clone();
+    Some((u32::try_from(id).ok()?, serde_json::from_value(local).ok()?))
 }
 
 #[derive(Debug, Clone)]
@@ -1029,12 +1062,25 @@ impl NetClient {
                         buffer,
                         flags: 0,
                         last: None,
+                        follow: None,
                     },
                 );
             }
             ServerMessage::Update { net_id, components } => {
                 if let Some(entity) = self.entities.get_mut(&net_id) {
                     entity.components.extend(components);
+                    if parent_link(&entity.components).is_none()
+                        && let Some(follow) = entity.follow.take()
+                    {
+                        // Détachée : repart de l'endroit où elle est affichée, pas de sa
+                        // position d'avant l'attache.
+                        entity.buffer = InterpolationBuffer::default();
+                        if let Some(pose) = follow.shown {
+                            entity
+                                .buffer
+                                .push_pose(f64::from(self.last_snapshot_tick), pose);
+                        }
+                    }
                 }
             }
             ServerMessage::Patch { net_id, components } => {
@@ -1387,7 +1433,7 @@ impl NetClient {
                 continue;
             };
             for (name, value) in &remote.components {
-                if name == TRANSFORM || name == TRANSFORM3D {
+                if name == TRANSFORM || name == TRANSFORM3D || name == PARENT {
                     continue;
                 }
                 // `null` : composant retiré par le serveur (phase 31).
@@ -1423,7 +1469,13 @@ impl NetClient {
                     entity_mut.insert(Animator::new(clip.clone()));
                 }
             }
-            if let Some(pose) = display {
+            // Attachée à une entité connue : placée plus bas, d'après son parent.
+            let follows = parent_link(&remote.components)
+                .is_some_and(|(parent, _)| self.entities.contains_key(&parent));
+            if !follows && entity_mut.contains::<Parent>() {
+                entity_mut.remove::<Parent>();
+            }
+            if let Some(pose) = display.filter(|_| !follows) {
                 match transform3d_of(&remote.components) {
                     Some(base) => {
                         entity_mut.insert(from_plane(&base, &pose.transform, pose.height));
@@ -1434,6 +1486,76 @@ impl NetClient {
                 }
             }
         }
+        self.sync_attached(world);
+    }
+
+    /// Phase 110 : relie les entités attachées à leur parent du monde miroir et les place.
+    fn sync_attached(&mut self, world: &mut World) {
+        let tick = self.render_tick().unwrap_or_default();
+        let links: Vec<(u32, u32, LocalTransform)> = self
+            .entities
+            .iter()
+            .filter_map(|(id, remote)| {
+                let (parent, local) = parent_link(&remote.components)?;
+                self.mirror
+                    .contains_key(&parent)
+                    .then_some((*id, parent, local))
+            })
+            .collect();
+        if links.is_empty() {
+            return;
+        }
+        for (net_id, parent, local) in &links {
+            let (Some(entity), Some(parent), Some(remote)) = (
+                self.mirror.get(net_id),
+                self.mirror.get(parent),
+                self.entities.get_mut(net_id),
+            ) else {
+                continue;
+            };
+            let follow = remote.follow.get_or_insert(Follow {
+                from: *local,
+                to: *local,
+                since: tick,
+                shown: None,
+            });
+            if follow.to != *local {
+                follow.from = follow.at(tick);
+                follow.to = *local;
+                follow.since = tick;
+            }
+            let shown = follow.at(tick);
+            let Some(id) = se_ecs::ensure_id(world, *parent) else {
+                continue;
+            };
+            let link = Parent {
+                id,
+                local: Some(shown),
+            };
+            if world.get::<Parent>(*entity) != Some(&link) {
+                world.entity_mut(*entity).insert(link);
+            }
+        }
+        se_ecs::propagate_attachments(world);
+        for (net_id, ..) in &links {
+            if let Some(entity) = self.mirror.get(net_id)
+                && let Some(follow) = self
+                    .entities
+                    .get_mut(net_id)
+                    .and_then(|r| r.follow.as_mut())
+            {
+                follow.shown = se_ecs::world_transform(world, *entity).map(|t| match t {
+                    LocalTransform::D3(t) => {
+                        let (transform, height) = plane_of(&t);
+                        NetPose { transform, height }
+                    }
+                    LocalTransform::D2(transform) => NetPose {
+                        transform,
+                        height: 0.0,
+                    },
+                });
+            }
+        }
     }
 
     /// Ferme la connexion proprement.
@@ -1441,6 +1563,14 @@ impl NetClient {
         self.transport.disconnect();
         self.reconnect_since = None;
         self.state = ClientState::Disconnected("déconnecté par le joueur".into());
+    }
+}
+
+/// Fermer le jeu prévient le serveur : la place et l'avatar sont libérés tout de suite, sans
+/// attendre l'expiration de la connexion.
+impl Drop for NetClient {
+    fn drop(&mut self) {
+        self.transport.disconnect();
     }
 }
 

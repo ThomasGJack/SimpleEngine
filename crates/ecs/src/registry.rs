@@ -147,12 +147,15 @@ impl ComponentRegistry {
         let _ = registry.register::<crate::Water>("Water");
         let _ = registry.register::<crate::GrassField>("GrassField");
         let _ = registry.register::<crate::Material3d>("Material3d");
+        let _ = registry.register::<crate::RealMaterial>("RealMaterial");
         let _ = registry.register::<crate::Decal3d>("Decal3d");
         let _ = registry.register::<crate::ParticleEmitter>("ParticleEmitter");
         let _ = registry.register::<crate::RenderStyle>("RenderStyle");
         let _ = registry.register::<crate::AdvancedRendering>("AdvancedRendering");
         let _ = registry.register::<PointLight>("PointLight");
         let _ = registry.register::<ReflectionProbe>("ReflectionProbe");
+        // Phase 110 : objets attachés.
+        let _ = registry.register::<crate::Parent>(crate::PARENT);
         registry
     }
 
