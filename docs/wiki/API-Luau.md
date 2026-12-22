@@ -17,7 +17,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [gas](#gas) : Gaz réels : pression, fuites, vérins, explosions (7)
 - [heat](#heat) : Chaleur et feu : allumer, éteindre, mesurer (6)
 - [electric](#electric) : Électricité : brancher, couper, réparer, mesurer (5)
-- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (8)
+- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (11)
 - [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (5)
 - [wind](#wind) : Vent réel : force, abris, ventilateurs, drapeaux (5)
 - [camera](#camera) : Caméra du jeu (5)
@@ -1125,7 +1125,7 @@ Atelier de véhicules : créer, régler, réparer pièce par pièce.
 
 ### vehicle.create
 
-`vehicle.create(args: {text: string?, example: string?, family: string?, parts: any?, assist: number?, wear: number?, instruments: boolean?, color: string?, position: {number}?, yaw: number?, name: string?}): EntityId`
+`vehicle.create(args: {text: string?, example: string?, family: string?, parts: any?, trailers: any?, assist: number?, wear: number?, instruments: boolean?, color: string?, position: {number}?, yaw: number?, name: string?}): EntityId`
 
 Crée un véhicule d'une phrase, d'un exemple ou de pièces, et le pose dans la scène.
 
@@ -1203,6 +1203,41 @@ Retire une pièce et renvoie la masse du véhicule (kg).
 local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
 vehicle.set_part(auto, "coffre", { kind = "load", size = { 1, 0.4, 0.6 }, mass = 60 })
 vehicle.remove_part(auto, "coffre")
+```
+
+### vehicle.set_trailers
+
+`vehicle.set_trailers(vehicle: EntityId, trailers: any): number`
+
+Attelle des remorques ou des wagons (noms, ou tables example, count, parts), et renvoie leur nombre. Une table vide dételle.
+
+```lua
+local auto = vehicle.create({ example = "tout-terrain", position = { 20, 0, 0 } })
+log.info(vehicle.set_trailers(auto, { "caravane" }), "remorque attelée")
+vehicle.set_trailers(auto, {})
+```
+
+### vehicle.set_arm
+
+`vehicle.set_arm(vehicle: EntityId, angles: any, payload: number?): {tip: {number}, payload: number, lift_limit: number}`
+
+Place tourelle et bras hydraulique (degrés par nom de pièce) et charge le bout du bras (kg). Renvoie le bout du bras et la charge que les vérins lèvent encore.
+
+```lua
+local pelle = vehicle.create({ example = "pelleteuse", position = { 20, 0, 0 } })
+local bras = vehicle.set_arm(pelle, { ["flèche"] = 10, tourelle = 45 }, 800)
+log.info("charge maximale", bras.lift_limit)
+```
+
+### vehicle.rails
+
+`vehicle.rails(args: {points: {{number}}, closed: boolean?, gauge: number?, name: string?}): EntityId`
+
+Trace une voie ferrée : points {x, z} posés sur le terrain, ou {x, y, z}.
+
+```lua
+vehicle.rails({ points = { { 0, 0 }, { 0, -200 }, { 60, -400 } } })
+vehicle.create({ example = "train", position = { 0, 0, -180 } })
 ```
 
 ### vehicle.repair

@@ -207,7 +207,7 @@ declare electric: {
 -- Atelier de véhicules : créer, régler, réparer pièce par pièce
 declare vehicle: {
     -- Crée un véhicule d'une phrase, d'un exemple ou de pièces, et le pose dans la scène.
-    create: (args: {text: string?, example: string?, family: string?, parts: any?, assist: number?, wear: number?, instruments: boolean?, color: string?, position: {number}?, yaw: number?, name: string?}) -> EntityId,
+    create: (args: {text: string?, example: string?, family: string?, parts: any?, trailers: any?, assist: number?, wear: number?, instruments: boolean?, color: string?, position: {number}?, yaw: number?, name: string?}) -> EntityId,
     -- Noms des exemples de l'atelier : un ou plusieurs par famille de véhicule.
     examples: () -> {string},
     -- Masse (kg), vitesse, énergie restante (0 à 1) et état de chaque pièce (0 à 100).
@@ -220,6 +220,12 @@ declare vehicle: {
     drive: (vehicle: EntityId, controls: {throttle: number?, steer: number?, buttons: {string}?}) -> (),
     -- Retire une pièce et renvoie la masse du véhicule (kg).
     remove_part: (vehicle: EntityId, part: string) -> number,
+    -- Attelle des remorques ou des wagons (noms, ou tables example, count, parts), et renvoie leur nombre. Une table vide dételle.
+    set_trailers: (vehicle: EntityId, trailers: any) -> number,
+    -- Place tourelle et bras hydraulique (degrés par nom de pièce) et charge le bout du bras (kg). Renvoie le bout du bras et la charge que les vérins lèvent encore.
+    set_arm: (vehicle: EntityId, angles: any, payload: number?) -> {tip: {number}, payload: number, lift_limit: number},
+    -- Trace une voie ferrée : points {x, z} posés sur le terrain, ou {x, y, z}.
+    rails: (args: {points: {{number}}, closed: boolean?, gauge: number?, name: string?}) -> EntityId,
     -- Répare une pièce, ou tout le véhicule et son plein, et renvoie les pièces réparées.
     repair: (vehicle: EntityId, part: string?) -> {string},
 }
