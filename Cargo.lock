@@ -838,6 +838,7 @@ dependencies = [
  "se_ui",
  "se_vehicle",
  "se_voice",
+ "se_walk",
  "se_xr",
  "serde",
  "serde_json",
@@ -5877,6 +5878,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_walk"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_core",
+ "se_ecs",
+ "se_net",
+ "se_physics",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "se_web"
 version = "0.1.0"
 dependencies = [
@@ -6097,8 +6112,10 @@ dependencies = [
  "se_resources",
  "se_script",
  "se_shard",
+ "se_terrain",
  "se_vehicle",
  "se_voice",
+ "se_walk",
  "se_xr",
  "serde",
  "serde_json",

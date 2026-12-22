@@ -26,8 +26,7 @@ use crate::compress::PacketCodec;
 use crate::interpolation::{InterpolationBuffer, NetPose, ServerClock};
 use crate::lag::{LagSettings, LaggySocket};
 use crate::movement::{
-    DEFAULT_PLAYER_SPEED, MoveInput, WalkRule, apply_input, apply_input_facing, constrain_walk,
-    from_plane, plane_of,
+    DEFAULT_PLAYER_SPEED, MoveInput, apply_input, apply_input_facing, from_plane, plane_of,
 };
 use crate::protocol::{
     CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, CombatEvent, ControlState, FIELDS_ALL,
@@ -37,6 +36,7 @@ use crate::protocol::{
 };
 use crate::replication::TRANSFORM;
 use crate::replication::{ReplicationRegistry, TRANSFORM3D};
+use crate::walk::{ClientWalker, Ride, WalkState};
 
 /// Retard d'affichage des entités distantes par défaut.
 pub const DEFAULT_INTERPOLATION_DELAY: Duration = Duration::from_millis(100);
@@ -217,6 +217,8 @@ struct Welcome {
     player_speed: f32,
     /// Animations des avatars 3D (marche, repos).
     avatar_clips: Option<(String, String)>,
+    /// Réglages du personnage (phase 115).
+    character: Option<serde_json::Value>,
 }
 
 /// Dernier état reçu de l'entité pilotée par ce client (phase 30 : véhicule, monture).
@@ -247,6 +249,29 @@ pub struct PredictionStats {
     pub pending_inputs: usize,
 }
 
+/// Affichage de la plateforme qui porte (ou vient de porter) le joueur local.
+#[derive(Debug, Clone, Copy)]
+struct RideView {
+    net_id: u32,
+    /// Écart entre la pose prédite et la pose affichée d'ordinaire.
+    offset: Vec3,
+    /// Part de l'écart appliquée (0 à 1).
+    weight: f32,
+}
+
+/// Durée du passage d'une plateforme de son affichage retardé à son affichage prédit (s).
+const RIDE_BLEND_SECONDS: f32 = 0.3;
+
+/// Position réseau en un vecteur : plan, puis hauteur.
+fn spot(pose: &NetPose) -> Vec3 {
+    pose.transform.translation.extend(pose.height)
+}
+
+fn shift(pose: &mut NetPose, by: Vec3) {
+    pose.transform.translation += by.truncate();
+    pose.height += by.z;
+}
+
 /// Client réseau.
 pub struct NetClient {
     client: RenetClient,
@@ -261,11 +286,15 @@ pub struct NetClient {
     accumulator: Duration,
     input_seq: u32,
     pending: VecDeque<(u32, MoveInput)>,
-    predicted: Option<Transform>,
-    previous_predicted: Option<Transform>,
-    correction: Vec2,
-    /// Hauteur du joueur local au dernier instantané (3D).
-    own_height: f32,
+    predicted: Option<NetPose>,
+    previous_predicted: Option<NetPose>,
+    /// Écart entre l'affichage et la prédiction, résorbé en quelques images (plan, hauteur).
+    correction: Vec3,
+    /// Phase 115 : état de marche au tick prédit, plateforme porteuse, règle du serveur.
+    walk: WalkState,
+    ride: Option<Ride>,
+    ride_view: Option<RideView>,
+    walker: Option<Box<dyn ClientWalker>>,
     /// Le serveur envoie des instantanés 3D (prédiction orientée vers la marche).
     three_d: bool,
     stats: PredictionStats,
@@ -319,8 +348,6 @@ pub struct NetClient {
     social: SocialInbox,
     /// Phase 65 : messages de module du serveur, pas encore lus (sorte, contenu).
     extensions: Vec<(String, serde_json::Value)>,
-    /// Phase 65 : obstacles de la marche, les mêmes que ceux du serveur.
-    walk_rule: Option<WalkRule>,
 }
 
 /// Phase 36 : chat et voix reçus par le client.
@@ -456,8 +483,11 @@ impl NetClient {
             control: None,
             predicted: None,
             previous_predicted: None,
-            correction: Vec2::ZERO,
-            own_height: 0.0,
+            correction: Vec3::ZERO,
+            walk: WalkState::STANDING,
+            ride: None,
+            ride_view: None,
+            walker: None,
             three_d: false,
             stats: PredictionStats::default(),
             mirror: HashMap::new(),
@@ -485,7 +515,6 @@ impl NetClient {
             combat: Vec::new(),
             queue: None,
             extensions: Vec::new(),
-            walk_rule: None,
             notices: VecDeque::new(),
             chat: VecDeque::new(),
         })
@@ -847,6 +876,7 @@ impl NetClient {
         }
         let decay = (-CORRECTION_RATE * dt.as_secs_f32()).exp();
         self.correction *= decay;
+        self.follow_ride(dt.as_secs_f32());
         if self.transport.is_disconnected() {
             let reason = self
                 .transport
@@ -893,6 +923,8 @@ impl NetClient {
         // ne marche pas.
         if self.control.is_none() {
             self.predicted = Some(self.step_input(predicted, input, dt, speed));
+        } else {
+            self.ride = None;
         }
         // Après un transfert : toutes les entrées non confirmées, pour que le nouveau shard
         // reprenne la suite exacte.
@@ -919,21 +951,80 @@ impl NetClient {
         }
     }
 
-    /// Règle de déplacement partagée avec le serveur (3D : l'avatar regarde où il va).
-    fn step_input(&self, transform: Transform, input: MoveInput, dt: f32, speed: f32) -> Transform {
-        let next = if self.three_d {
-            apply_input_facing(transform, input, dt, speed)
+    /// Rejoue une entrée avec la règle du serveur et avance d'autant l'état de marche et la
+    /// plateforme porteuse.
+    fn step_input(&mut self, mut pose: NetPose, input: MoveInput, dt: f32, speed: f32) -> NetPose {
+        if let Some(walker) = &mut self.walker {
+            walker.walk(
+                &mut pose,
+                &mut self.walk,
+                input,
+                dt,
+                speed,
+                self.ride.as_ref(),
+            );
+            if let Some(ride) = &mut self.ride {
+                ride.advance(dt);
+            }
+        } else if self.three_d {
+            pose.transform = apply_input_facing(pose.transform, input, dt, speed);
         } else {
-            apply_input(transform, input, dt, speed)
-        };
-        constrain_walk(self.walk_rule.as_ref(), transform, next)
+            pose.transform = apply_input(pose.transform, input, dt, speed);
+        }
+        pose
     }
 
-    /// Branche les obstacles de la marche (phase 65). Ce doit être la règle du serveur
-    /// ([`crate::NetServer::set_walk_rule`]), sinon la prédiction est corrigée à chaque
-    /// instantané près d'un mur.
-    pub fn set_walk_rule(&mut self, rule: Option<WalkRule>) {
-        self.walk_rule = rule;
+    /// Branche la marche solide (phase 115). Ce doit être la règle du serveur
+    /// ([`crate::NetServer::set_walker`]), sinon la prédiction est corrigée à chaque
+    /// instantané près d'un obstacle. Les réglages du personnage suivent à la connexion.
+    pub fn set_walker(&mut self, mut walker: Box<dyn ClientWalker>) {
+        if let Some(config) = self.welcome.as_ref().and_then(|w| w.character.as_ref()) {
+            walker.configure(config);
+        }
+        self.walker = Some(walker);
+    }
+
+    /// État de marche prédit du joueur local (au sol, accroupi, vitesse de chute).
+    #[must_use]
+    pub fn walk_state(&self) -> WalkState {
+        self.walk
+    }
+
+    /// La plateforme qui porte le joueur est affichée là où il est prédit, pas avec le retard
+    /// des autres entités ; passage de l'un à l'autre en douceur.
+    fn follow_ride(&mut self, dt: f32) {
+        let riding = self.ride.map(|r| r.net_id);
+        let mut view = match self.ride_view.take() {
+            Some(view) if riding.is_none() || riding == Some(view.net_id) => view,
+            _ => match riding {
+                Some(net_id) => RideView {
+                    net_id,
+                    offset: Vec3::ZERO,
+                    weight: 0.0,
+                },
+                None => return,
+            },
+        };
+        if let Some(ride) = self.ride
+            && let Some(late) = self.remote_pose(view.net_id)
+        {
+            let alpha = (self.accumulator.as_secs_f64() * self.tick_rate()) as f32;
+            let mut now = ride;
+            now.advance(-self.step().as_secs_f32() * (1.0 - alpha.clamp(0.0, 1.0)));
+            view.offset = spot(&now.pose) - spot(&late) + self.correction;
+        }
+        let goal = if riding.is_some() { 1.0 } else { 0.0 };
+        let change = dt / RIDE_BLEND_SECONDS;
+        view.weight += (goal - view.weight).clamp(-change, change);
+        self.ride_view = (view.weight > 0.0 || riding.is_some()).then_some(view);
+    }
+
+    fn remote_pose(&self, net_id: u32) -> Option<NetPose> {
+        let entity = self.entities.get(&net_id)?;
+        match self.render_tick() {
+            Some(tick) => entity.buffer.sample_pose(tick),
+            None => pose_of(&entity.components),
+        }
     }
 
     /// Messages de module du serveur de la sorte `kind`, dans l'ordre d'arrivée (les autres
@@ -963,6 +1054,7 @@ impl NetClient {
                 player_speed,
                 walk_clip,
                 idle_clip,
+                character,
                 ..
             } => {
                 if self.transferring.take().is_some() {
@@ -989,10 +1081,16 @@ impl NetClient {
                     self.input_seq = 0;
                     self.predicted = None;
                     self.previous_predicted = None;
-                    self.correction = Vec2::ZERO;
+                    self.correction = Vec3::ZERO;
+                    self.walk = WalkState::STANDING;
+                    self.ride = None;
                     self.control = None;
                 }
+                if let (Some(walker), Some(config)) = (&mut self.walker, &character) {
+                    walker.configure(config);
+                }
                 self.welcome = Some(Welcome {
+                    character,
                     client_id,
                     player,
                     session_token,
@@ -1219,12 +1317,23 @@ impl NetClient {
         let shown = self.render_tick();
         self.clock.observe(tick);
         self.three_d = snapshot.dimension == SNAPSHOT_DIMENSION_3D;
-        self.control = snapshot.control.clone().map(|state| ControlUpdate {
+        let player = self.player();
+        // L'état joint est celui du joueur à pied (son propre identifiant) ou du véhicule
+        // qu'il conduit.
+        let (walking, driving): (Option<ControlState>, Option<ControlState>) =
+            match snapshot.control.clone() {
+                Some(state) if Some(state.net_id) == player => (Some(state), None),
+                other => (None, other),
+            };
+        self.control = driving.map(|state| ControlUpdate {
             tick: snapshot.tick,
             ack_input: snapshot.ack_input,
             state,
         });
-        let player = self.player();
+        let walk = walking
+            .and_then(|s| WalkState::decode(&s.data))
+            .unwrap_or(WalkState::STANDING);
+        let mut own = None;
         for e in snapshot.own.iter().chain(&snapshot.entities) {
             let Some(entity) = self.entities.get_mut(&e.net_id) else {
                 continue; // apparition pas encore reçue (canal fiable)
@@ -1248,13 +1357,37 @@ impl NetClient {
             entity.buffer.push_pose_after(tick, pose, previous, shown);
             entity.flags = e.flags;
             if Some(e.net_id) == player {
-                self.own_height = e.height;
-                self.reconcile(pose.transform, snapshot.ack_input);
+                own = Some(pose);
             }
+        }
+        if let Some(pose) = own {
+            // Plateforme porteuse : à sa place dans cet instantané, avancée ensuite d'un pas
+            // par entrée rejouée.
+            self.ride = walk.ride.and_then(|(net_id, velocity)| {
+                let e = self.entities.get(&net_id)?;
+                let pose = match e.last {
+                    Some(last) => NetPose {
+                        transform: Transform {
+                            translation: last.position,
+                            rotation: last.rotation,
+                            ..Transform::IDENTITY
+                        },
+                        height: last.height,
+                    },
+                    None => pose_of(&e.components)?,
+                };
+                Some(Ride {
+                    net_id,
+                    pose,
+                    velocity,
+                })
+            });
+            self.walk = walk;
+            self.reconcile(pose, snapshot.ack_input);
         }
     }
 
-    fn reconcile(&mut self, server: Transform, ack: u32) {
+    fn reconcile(&mut self, server: NetPose, ack: u32) {
         let speed = self
             .welcome
             .as_ref()
@@ -1265,8 +1398,9 @@ impl NetClient {
         let dt = self.step().as_secs_f32();
         let mut replayed = server;
         if self.control.is_none() {
-            for (_, input) in &self.pending {
-                replayed = self.step_input(replayed, *input, dt, speed);
+            for i in 0..self.pending.len() {
+                let input = self.pending[i].1;
+                replayed = self.step_input(replayed, input, dt, speed);
             }
         }
         match self.predicted {
@@ -1275,7 +1409,7 @@ impl NetClient {
                 self.previous_predicted = Some(replayed);
             }
             Some(old) => {
-                let delta = replayed.translation - old.translation;
+                let delta = spot(&replayed) - spot(&old);
                 let error = delta.length();
                 if error > 1e-3 {
                     self.stats.corrections += 1;
@@ -1283,7 +1417,7 @@ impl NetClient {
                 }
                 self.predicted = Some(replayed);
                 if let Some(previous) = &mut self.previous_predicted {
-                    previous.translation += delta;
+                    shift(previous, delta);
                 }
                 // L'affichage ne saute pas : l'écart est résorbé en quelques images.
                 self.correction -= delta;
@@ -1308,17 +1442,21 @@ impl NetClient {
         {
             let alpha = (self.accumulator.as_secs_f64() * self.tick_rate()) as f32;
             let mut shown = previous.lerp(&current, alpha.clamp(0.0, 1.0));
-            shown.translation += self.correction;
-            return Some(NetPose {
-                transform: shown,
-                height: self.own_height,
-            });
+            shift(&mut shown, self.correction);
+            return Some(shown);
         }
-        let entity = self.entities.get(&net_id)?;
-        match self.render_tick() {
-            Some(tick) => entity.buffer.sample_pose(tick),
-            None => pose_of(&entity.components),
+        let mut pose = self.remote_pose(net_id)?;
+        if let Some(view) = &self.ride_view
+            && view.net_id == net_id
+        {
+            shift(&mut pose, view.offset * view.weight);
         }
+        Some(pose)
+    }
+
+    /// Entités du monde miroir, par identifiant réseau.
+    pub fn mirror_entities(&self) -> impl Iterator<Item = (u32, Entity)> + '_ {
+        self.mirror.iter().map(|(id, e)| (*id, *e))
     }
 
     /// Tick serveur (fractionnaire) affiché pour les entités interpolées : horloge serveur

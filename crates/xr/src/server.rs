@@ -5,9 +5,9 @@ use std::collections::BTreeMap;
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use glam::{Vec2, Vec3};
-use se_ecs::Transform3d;
-use se_net::{ExtensionMessage, NetId, NetServer};
+use glam::Vec3;
+use se_ecs::{Transform, Transform3d};
+use se_net::{ExtensionMessage, NetId, NetPose, NetServer};
 
 use crate::grab::{
     GIVE_REACH, Grabbable, Held, HoldSlot, USE_REACH, carry_position, nearest_within,
@@ -122,8 +122,16 @@ impl XrServer {
             *spent -= regained;
             *spent > 0.0
         });
-        let path = |from: Vec3, to: Vec3| {
-            let end = net.walk_towards(Vec2::new(from.x, -from.z), Vec2::new(to.x, -to.z));
+        // Trajet à la hauteur du départ ; le serveur pose ensuite le joueur au sol.
+        let path = |world: &World, from: Vec3, to: Vec3| {
+            let pose = |p: Vec3| NetPose {
+                transform: Transform::from_xy(p.x, -p.z),
+                height: from.y,
+            };
+            let end = net
+                .walk_towards(world, pose(from), pose(to))
+                .transform
+                .translation;
             Vec3::new(end.x, to.y, -end.y)
         };
         // Dernier message de pose de chaque joueur (ordre d'arrivée).
@@ -154,7 +162,7 @@ impl XrServer {
     /// que sur un serveur.
     pub fn tick_local(&mut self, world: &mut World, avatar: Entity, rig: &RigMessage) {
         self.spent.clear();
-        self.apply_rig(world, LOCAL_PLAYER, avatar, rig, &|_, to| to);
+        self.apply_rig(world, LOCAL_PLAYER, avatar, rig, &|_, _, to| to);
         self.follow(world, &BTreeMap::from([(LOCAL_PLAYER, avatar)]));
     }
 
@@ -168,7 +176,7 @@ impl XrServer {
         player: u32,
         avatar: Entity,
         rig: &RigMessage,
-        path: &dyn Fn(Vec3, Vec3) -> Vec3,
+        path: &dyn Fn(&World, Vec3, Vec3) -> Vec3,
     ) {
         let Some(mut base) = world.get::<Transform3d>(avatar).copied() else {
             return;
@@ -193,7 +201,7 @@ impl XrServer {
             let flat = Vec3::new(to.x - from.x, 0.0, to.z - from.z);
             let spent = self.spent.get(&player).copied().unwrap_or_default();
             if to.is_finite() && flat.length() <= self.teleport_range - spent {
-                let to = path(from, to);
+                let to = path(world, from, to);
                 self.spent.insert(player, spent + flat.length());
                 base.translation = to;
                 world.entity_mut(avatar).insert(base);
@@ -403,7 +411,7 @@ mod tests {
         let mut xr = XrServer::default();
         let x = |world: &World| world.get::<Transform3d>(avatar).unwrap().translation.x;
         // Un mur en x = 11 : le trajet s'arrête devant.
-        let path = |_: Vec3, to: Vec3| Vec3::new(to.x.min(11.0), to.y, to.z);
+        let path = |_: &World, _: Vec3, to: Vec3| Vec3::new(to.x.min(11.0), to.y, to.z);
         xr.apply_rig(&mut world, 7, avatar, &jump(8.0), &path);
         assert_eq!(x(&world), 8.0);
         // Il reste 4 m : une deuxième téléportation de 5 m est refusée, une de 4 m passe.

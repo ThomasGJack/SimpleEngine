@@ -199,9 +199,64 @@ impl Physics {
         found
     }
 
+    /// Corps `rapier2d` de `entity`, s'il en a un.
+    pub(crate) fn body_mut(&mut self, entity: Entity) -> Option<&mut rp::RigidBody> {
+        let handle = self.links.get(&entity)?.body?;
+        self.world.bodies.get_mut(handle)
+    }
+
+    pub(crate) fn teleport(&mut self, entity: Entity, at: Vec2) {
+        let Some(link) = self.links.get(&entity) else {
+            return;
+        };
+        let at = rp::Vector::new(at.x, at.y);
+        if let Some(body) = link.body.and_then(|h| self.world.bodies.get_mut(h)) {
+            let mut pose = *body.position();
+            pose.translation = at;
+            body.set_position(pose, false);
+        } else if let Some(c) = self.world.colliders.get_mut(link.collider) {
+            let mut pose = *c.position();
+            pose.translation = at;
+            c.set_position(pose);
+        }
+        self.world.detect_collisions(&(), &());
+    }
+
+    /// Recopie l'ECS sans avancer la simulation : les requêtes voient aussitôt les entités de
+    /// `world` (monde miroir d'un client réseau, premier tick d'un serveur).
+    pub fn mirror(&mut self, world: &mut World) {
+        let config = world
+            .get_resource::<PhysicsConfig>()
+            .copied()
+            .unwrap_or_default();
+        if self.sync(world, config) {
+            // Les corps cinématiques sont posés tout de suite, sans balayage.
+            for (_, body) in self.world.bodies.iter_mut() {
+                if body.is_kinematic() {
+                    let next = *body.next_position();
+                    body.set_position(next, false);
+                }
+            }
+            self.world.detect_collisions(&(), &());
+        }
+        self.since = Some(world.increment_change_tick());
+    }
+
+    /// `true` avant la première synchronisation.
+    #[must_use]
+    pub fn is_fresh(&self) -> bool {
+        self.since.is_none()
+    }
+
     /// Calcule un tick : ECS → `rapier2d` (entités modifiées), un pas de `dt` secondes,
     /// `rapier2d` → ECS (corps éveillés).
     pub fn step(&mut self, world: &mut World, dt: f32, config: PhysicsConfig) {
+        self.sync(world, config);
+        self.advance(world, dt, config);
+    }
+
+    /// ECS → `rapier2d`. `true` si quelque chose a changé.
+    fn sync(&mut self, world: &mut World, config: PhysicsConfig) -> bool {
         let since = if config.incremental_sync {
             self.since
         } else {
@@ -258,6 +313,7 @@ impl Physics {
             self.known.remove(&entity);
             self.skipped.remove(&entity);
         }
+        let changed = !gone.is_empty() || !entries.is_empty();
         gone.clear();
         self.gone = gone;
 
@@ -289,6 +345,11 @@ impl Physics {
         self.warnings
             .extend(list.into_iter().map(|(_, e)| e.clone()));
 
+        changed
+    }
+
+    /// Un pas de simulation, puis `rapier2d` → ECS.
+    fn advance(&mut self, world: &mut World, dt: f32, config: PhysicsConfig) {
         // 3. Un pas de simulation.
         self.handles.clear();
         self.handles.extend(self.world.islands.active_bodies());
@@ -544,6 +605,7 @@ pub fn physics_step(world: &mut World) {
         .map_or(1.0 / se_core::DEFAULT_TICK_RATE as f32, |s| s.0);
     let config = *world.get_resource_or_insert_with(PhysicsConfig::default);
     world.get_resource_or_insert_with(Physics::default);
+    crate::controller::step_2d(world, dt);
     world.resource_scope(|world, mut physics: Mut<Physics>| {
         physics.step(world, dt, config);
     });
@@ -555,7 +617,16 @@ pub fn physics_step(world: &mut World) {
 /// [`EcsError::DuplicateName`] si l'un d'eux est déjà enregistré.
 pub fn register_physics_components(registry: &mut ComponentRegistry) -> Result<(), EcsError> {
     registry.register::<RigidBody>("RigidBody")?;
-    registry.register::<Collider>("Collider")
+    registry.register::<Collider>("Collider")?;
+    register_controller(registry)
+}
+
+/// « CharacterController », commun à la 2D et à la 3D.
+pub(crate) fn register_controller(registry: &mut ComponentRegistry) -> Result<(), EcsError> {
+    if registry.contains("CharacterController") {
+        return Ok(());
+    }
+    registry.register::<crate::CharacterController>("CharacterController")
 }
 
 /// Ajoute les ressources et le système [`physics_step`] à la logique à pas fixe.

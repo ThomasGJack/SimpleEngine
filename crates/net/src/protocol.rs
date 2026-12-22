@@ -52,8 +52,9 @@ pub struct AccountProof {
 /// venu de `se_chat`, trames de voix binaires) ; 13 = phase 84 (`extension`) ; 14 = phase 100
 /// (instantanés à delta par champ type 8, message `patch`, dictionnaire zstd entraîné) ;
 /// 15 = phase 88 (`hello.mods` : mods du client, refus `mods`) ; 16 = phase 65 (`extension`
-/// du serveur vers le client : décor de la ville vivante).
-pub const PROTOCOL_VERSION: u32 = 16;
+/// du serveur vers le client : décor de la ville vivante) ; 17 = phase 115 (réglages du
+/// personnage dans `welcome`, état de marche exact du joueur dans son instantané).
+pub const PROTOCOL_VERSION: u32 = 17;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -338,6 +339,9 @@ pub enum ServerMessage {
         /// Monde 3D : animation des avatars immobiles (ex. « repos »).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         idle_clip: Option<String>,
+        /// Réglages du personnage (phase 115), pour une prédiction identique au serveur.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        character: Option<serde_json::Value>,
     },
     /// Handshake refusé ; le serveur coupe la connexion juste après.
     Reject {
@@ -617,7 +621,8 @@ pub const FLAG_MOVING: u8 = 2;
 /// le relit, en pleine précision, pour rejouer les entrées pas encore confirmées.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ControlState {
-    /// Identifiant réseau de l'entité pilotée.
+    /// Identifiant réseau de l'entité pilotée. Celui du joueur lui-même quand il est à pied :
+    /// `data` est alors son [`crate::WalkState`] (phase 115).
     pub net_id: u32,
     /// État encodé (au plus 255 octets).
     pub data: Vec<u8>,

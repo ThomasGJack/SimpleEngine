@@ -50,10 +50,11 @@ use crate::config::RespawnMode;
 use crate::delta::{self, DELTA_HEADER_BYTES};
 use crate::idhash::IdMap;
 use crate::interest::{InterestLayer, NetAudible, ViewPoint};
+use crate::interpolation::NetPose;
 use crate::layer::{DEFAULT_LAYER, Layer};
 use crate::movement::{
-    MoveInput, NetId, Player, Replicated, WalkRule, apply_input, apply_input_facing,
-    constrain_walk, from_plane, plane_of, player_color,
+    MoveInput, NetId, Player, Replicated, apply_input, apply_input_facing, from_plane, plane_of,
+    player_color,
 };
 use crate::priority::{NetImportance, default_importance, priority_gain_sq};
 use crate::protocol::{
@@ -64,6 +65,7 @@ use crate::protocol::{
     connection_config, decode_json, encode_json, entry_size_for, quantize_angle, quantize_coord,
 };
 use crate::replication::ReplicationRegistry;
+use crate::walk::{ServerWalker, WalkMove, WalkState};
 use crate::{NetError, ServerConfig};
 
 pub mod handoff;
@@ -80,6 +82,8 @@ const REJECT_GRACE: Duration = Duration::from_millis(500);
 /// Entrées en attente au-delà desquelles le serveur en applique deux par tick (rattrapage).
 /// Assez haut pour absorber la gigue (≈ 400 ms) sans accélérer le joueur pour les autres.
 const INPUT_BACKLOG: usize = 8;
+/// Ticks sans entrée avant de finir la chute d'un joueur dont la connexion s'est tue (0,5 s).
+const STARVED_TICKS: u32 = 10;
 /// Entrées gardées au maximum par client.
 const MAX_QUEUED_INPUTS: usize = 64;
 /// Budget d'octets des entités d'un instantané (≈ 15 Ko/s à 20 Hz, en-têtes compris).
@@ -502,6 +506,8 @@ struct Viewer {
     kind: ViewerKind,
     inputs: BTreeMap<u32, MoveInput>,
     last_applied: u32,
+    /// Ticks de suite sans entrée reçue.
+    starved: u32,
     known: IdMap<Known>,
     /// Cellule au tick précédent (`None` : zone d'intérêt à recalculer entièrement).
     cell: Option<Cell>,
@@ -532,6 +538,7 @@ impl Viewer {
             kind,
             inputs: BTreeMap::new(),
             last_applied: 0,
+            starved: 0,
             known: IdMap::default(),
             cell: None,
             bytes: vec![0; ring.max(1)],
@@ -583,8 +590,10 @@ pub struct NetServer {
     compress_snapshots: bool,
     fire_requests: Vec<FireRequest>,
     extensions: Vec<ExtensionMessage>,
-    /// Phase 65 : obstacles de la marche (bâtiments), rejoués par la prédiction du client.
-    walk_rule: Option<WalkRule>,
+    /// Phase 115 : marche solide des joueurs et des bots, si elle est branchée.
+    walker: Option<Box<dyn ServerWalker>>,
+    /// Marches du tick (tampon réutilisé).
+    moves: Vec<WalkMove>,
     /// Phase 37 : file d'attente, liste blanche, comptes.
     lobby: lobby::LobbyState,
     join_filter: Option<JoinFilter>,
@@ -709,13 +718,25 @@ fn plane_pose(world: &World, entity: Entity) -> Option<(Transform, f32)> {
     world.get::<Transform>(entity).map(|t| (*t, 0.0))
 }
 
-/// Écrit la pose du plan dans l'entité (`Transform3d` si elle en a un, sinon `Transform`).
-fn set_plane_pose(world: &mut World, entity: Entity, plane: Transform) {
+/// État de marche à joindre à l'instantané d'un joueur à pied ; rien pour l'état ordinaire.
+fn walking_state(world: &World, net_id: u32, avatar: Entity) -> Option<ControlState> {
+    let state = world.get::<WalkState>(avatar)?;
+    (*state != WalkState::STANDING).then(|| ControlState {
+        net_id,
+        data: state.encode(),
+    })
+}
+
+fn pose_in(world: &World, entity: Entity) -> Option<NetPose> {
+    plane_pose(world, entity).map(|(transform, height)| NetPose { transform, height })
+}
+
+/// Écrit la pose dans l'entité (`Transform3d` si elle en a un, sinon `Transform`).
+fn set_pose(world: &mut World, entity: Entity, pose: &NetPose) {
     if let Some(mut t3) = world.get_mut::<Transform3d>(entity) {
-        let height = t3.translation.y;
-        *t3 = from_plane(&t3, &plane, height);
+        *t3 = from_plane(&t3, &pose.transform, pose.height);
     } else if let Some(mut t) = world.get_mut::<Transform>(entity) {
-        *t = plane;
+        *t = pose.transform;
     }
 }
 
@@ -877,7 +898,8 @@ impl NetServer {
             compress_snapshots: true,
             fire_requests: Vec::new(),
             extensions: Vec::new(),
-            walk_rule: None,
+            walker: None,
+            moves: Vec::new(),
             social: SocialInbox::default(),
             capture: None,
             lobby,
@@ -925,34 +947,21 @@ impl NetServer {
         self.control_hook = Some(hook);
     }
 
-    /// Branche les obstacles de la marche des joueurs et des bots (phase 65). Le client doit
-    /// brancher la même règle ([`crate::NetClient::set_walk_rule`]).
-    pub fn set_walk_rule(&mut self, rule: Option<WalkRule>) {
-        self.walk_rule = rule;
+    /// Branche la marche solide des joueurs et des bots (phase 115). Le client doit brancher
+    /// la même règle ([`crate::NetClient::set_walker`]).
+    pub fn set_walker(&mut self, walker: Option<Box<dyn ServerWalker>>) {
+        self.walker = walker;
     }
 
-    /// Où mène une marche en ligne droite de `from` vers `to` (plan réseau `(x, −z)`) : au
-    /// but, ou contre le premier mur. Sert aux déplacements rapides décidés par le serveur
-    /// (téléportation VR), qui ne traversent rien.
+    /// Où mène une ligne droite de `from` vers `to` : au but, ou contre le premier mur. Sert
+    /// aux déplacements rapides décidés par le serveur (téléportation VR), qui ne traversent
+    /// rien. Sans marche solide : au but.
     #[must_use]
-    pub fn walk_towards(&self, from: Vec2, to: Vec2) -> Vec2 {
-        /// Pas du trajet (m), plus fin que le rayon d'un joueur.
-        const STEP: f32 = 0.2;
-        let Some(rule) = &self.walk_rule else {
-            return to;
-        };
-        let steps = (from.distance(to) / STEP).ceil().max(1.0);
-        let stride = (to - from) / steps;
-        let mut at = from;
-        for _ in 0..steps as u32 {
-            let wanted = at + stride;
-            let next = rule(at, wanted);
-            if next.distance(wanted) > STEP * 0.5 {
-                break;
-            }
-            at = next;
+    pub fn walk_towards(&self, world: &World, from: NetPose, to: NetPose) -> NetPose {
+        match &self.walker {
+            Some(walker) => walker.reach(world, from, to),
+            None => to,
         }
-        at
     }
 
     /// Entité de l'avatar d'un joueur ou d'un bot en jeu.
@@ -1538,6 +1547,15 @@ impl NetServer {
         client_id: u64,
     ) -> (u32, Entity) {
         let net_id = self.alloc_net_id();
+        // Jamais d'arrivée dans un mur ni sous le sol (point décalé, monde qui a changé).
+        let mut pose = NetPose::flat(Transform::from_xy(position.x, position.y));
+        let mut state = None;
+        if let Some(walker) = &mut self.walker {
+            let (free, standing) = walker.place(world, pose, self.config.is_3d());
+            pose = free;
+            state = Some(standing);
+        }
+        let position = pose.transform.translation;
         let common = (
             Name::new(name),
             Player {
@@ -1556,7 +1574,7 @@ impl NetServer {
                 let mut model = Model3d::new(model.clone());
                 model.tint = color;
                 let plane = Transform::from_xy(position.x, position.y);
-                let transform = from_plane(&Transform3d::IDENTITY, &plane, 0.0);
+                let transform = from_plane(&Transform3d::IDENTITY, &plane, pose.height);
                 world.spawn((transform, model, common)).id()
             }
             None => {
@@ -1566,6 +1584,9 @@ impl NetServer {
                 world.spawn((transform, sprite, common)).id()
             }
         };
+        if let Some(state) = state {
+            world.entity_mut(entity).insert(state);
+        }
         (net_id, entity)
     }
 
@@ -1658,11 +1679,7 @@ impl NetServer {
         if resumed && self.config.respawn_mode == RespawnMode::Spawn {
             session.position = spawn_point(spawn, session.color_index);
         }
-        let (mut position, color) = (session.position, player_color(session.color_index));
-        // Phase 65 : jamais d'arrivée dans un mur (point décalé, ville qui a changé).
-        if let Some(rule) = &self.walk_rule {
-            position = rule(position, position);
-        }
+        let (position, color) = (session.position, player_color(session.color_index));
         let (net_id, entity) = self.spawn_avatar(world, &name, position, color, client_id);
         let ring = self.ring_len();
         self.viewers.insert(
@@ -1691,6 +1708,7 @@ impl NetServer {
             resumed,
             walk_clip: self.config.is_3d().then(|| self.config.walk_clip.clone()),
             idle_clip: self.config.is_3d().then(|| self.config.idle_clip.clone()),
+            character: self.walker.as_ref().map(|w| w.config()),
         };
         self.send_reliable(client_id, &welcome);
         self.events.push(ServerEvent::PlayerJoined {
@@ -2054,16 +2072,20 @@ impl NetServer {
     pub fn apply_inputs(&mut self, world: &mut World, dt: f32) {
         let speed = self.config.player_speed;
         let three_d = self.config.is_3d();
-        let step = if three_d {
-            apply_input_facing
-        } else {
-            apply_input
-        };
+        let mut moves = std::mem::take(&mut self.moves);
+        moves.clear();
         for viewer in self.viewers.values_mut() {
-            let Some((mut start, _)) = plane_pose(world, viewer.entity) else {
+            let Some(pose) = pose_in(world, viewer.entity) else {
                 continue;
             };
-            let mut transform = start;
+            let state = world.get::<WalkState>(viewer.entity).copied();
+            let mut walk = WalkMove {
+                avatar: viewer.entity,
+                pose,
+                state: state.unwrap_or_default(),
+                inputs: [MoveInput::default(); 2],
+                count: 0,
+            };
             match &mut viewer.kind {
                 ViewerKind::Remote { .. } => {
                     let count = if viewer.inputs.len() > INPUT_BACKLOG {
@@ -2073,32 +2095,89 @@ impl NetServer {
                     };
                     for _ in 0..count {
                         let Some((seq, input)) = viewer.inputs.pop_first() else {
+                            // Plus d'entrée depuis un moment : le personnage finit sa chute au
+                            // lieu de rester en l'air.
+                            viewer.starved = viewer.starved.saturating_add(1);
+                            if viewer.starved > STARVED_TICKS
+                                && walk.count == 0
+                                && !walk.state.grounded
+                            {
+                                walk.count = 1;
+                            }
                             break;
                         };
+                        viewer.starved = 0;
                         viewer.last_applied = seq;
                         if let Some(hook) = self.control_hook.as_mut()
                             && hook.apply_input(world, viewer.entity, input, dt)
                         {
                             // Entrée consommée (conduite) : l'avatar a pu être déplacé par le
                             // crochet (descente du véhicule), on repart de sa pose réelle.
-                            if let Some((now, _)) = plane_pose(world, viewer.entity) {
-                                start = now;
-                                transform = now;
+                            walk.count = 0;
+                            walk.state = WalkState::default();
+                            if let Some(now) = pose_in(world, viewer.entity) {
+                                walk.pose = now;
+                            }
+                            if state != Some(walk.state) {
+                                world.entity_mut(viewer.entity).insert(walk.state);
                             }
                             continue;
                         }
-                        let next = step(transform, input, dt, speed);
-                        transform = constrain_walk(self.walk_rule.as_ref(), transform, next);
+                        walk.inputs[walk.count] = input;
+                        walk.count += 1;
                     }
                 }
                 ViewerKind::Bot { brain } => {
-                    let input = brain.next_input(transform.translation);
-                    let next = step(transform, input, dt, speed);
-                    transform = constrain_walk(self.walk_rule.as_ref(), transform, next);
+                    walk.inputs[0] = brain.next_input(pose.transform.translation);
+                    walk.count = 1;
                 }
             }
-            if transform != start {
-                set_plane_pose(world, viewer.entity, transform);
+            if walk.count > 0 {
+                moves.push(walk);
+            }
+        }
+        self.walk(world, &mut moves, dt, speed, three_d);
+        moves.clear();
+        self.moves = moves;
+    }
+
+    /// Fait marcher les avatars et écrit leur nouvelle pose.
+    fn walk(
+        &mut self,
+        world: &mut World,
+        moves: &mut [WalkMove],
+        dt: f32,
+        speed: f32,
+        three_d: bool,
+    ) {
+        if moves.is_empty() {
+            return;
+        }
+        if let Some(walker) = &mut self.walker {
+            walker.walk(world, moves, dt, speed);
+        } else {
+            let step = if three_d {
+                apply_input_facing
+            } else {
+                apply_input
+            };
+            for walk in &mut *moves {
+                for input in &walk.inputs[..walk.count] {
+                    walk.pose.transform = step(walk.pose.transform, *input, dt, speed);
+                }
+            }
+        }
+        for walk in moves {
+            if pose_in(world, walk.avatar) != Some(walk.pose) {
+                set_pose(world, walk.avatar, &walk.pose);
+            }
+            if self.walker.is_some() && world.get::<WalkState>(walk.avatar) != Some(&walk.state) {
+                match world.get_mut::<WalkState>(walk.avatar) {
+                    Some(mut state) => *state = walk.state,
+                    None => {
+                        world.entity_mut(walk.avatar).insert(walk.state);
+                    }
+                }
             }
         }
     }
@@ -2160,7 +2239,10 @@ impl NetServer {
         // Entité pilotée (véhicule, phase 30) : état complet pour la prédiction, et pas de
         // doublon quantifié dans les entités de l'instantané.
         let control = match (&viewer.kind, self.control_hook.as_mut()) {
-            (ViewerKind::Remote { .. }, Some(hook)) => hook.control_state(world, viewer.entity),
+            (ViewerKind::Remote { .. }, Some(hook)) => hook
+                .control_state(world, viewer.entity)
+                .or_else(|| walking_state(world, viewer_id, viewer.entity)),
+            (ViewerKind::Remote { .. }, None) => walking_state(world, viewer_id, viewer.entity),
             _ => None,
         };
         let cell = self.grid.cell_of(my_position);

@@ -7,7 +7,6 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_nav::{Footprint, ObstacleShape};
-use se_net::WalkRule;
 use se_physics::{CollisionLayer, Physics3d, StaticCollider3d, StaticShape3d};
 use se_populate::{Rect, SIDEWALK_HEIGHT};
 
@@ -18,8 +17,6 @@ const CELL: f32 = 16.0;
 /// Plus grand rayon de recherche (m) : les murs sont rangés dans toutes les cases à cette
 /// distance, une seule case suffit donc à la lecture.
 const MAX_RADIUS: f32 = 3.0;
-/// Rayon d'un joueur à pied (m).
-pub const PLAYER_RADIUS: f32 = 0.35;
 /// Distance (m) au-delà du bord de la ville où les joueurs sont arrêtés (avant la forêt).
 const EDGE: f32 = 30.0;
 /// Épaisseur et hauteur (m) du mur invisible au bord.
@@ -235,29 +232,6 @@ impl CityGround {
         Ok(())
     }
 
-    /// `true` si un disque de `radius` m en `p` touche un mur (à 1 cm près).
-    fn blocked(&self, p: Vec2, radius: f32) -> bool {
-        self.wall_grid.get(&key(p)).is_some_and(|ids| {
-            ids.iter().any(|i| {
-                let out = push_out_of(&self.walls[*i as usize], p, radius);
-                out.distance_squared(p) > 1e-4
-            })
-        })
-    }
-
-    /// Règle de marche des joueurs, dans le plan réseau `(x, −z)`. Dans un passage plus
-    /// étroit que le joueur, il n'avance pas.
-    #[must_use]
-    pub fn walk_rule(self: &Arc<Self>) -> WalkRule {
-        let ground = Arc::clone(self);
-        Arc::new(move |from, to| {
-            let p = ground.push_out(Vec2::new(to.x, -to.y), PLAYER_RADIUS);
-            let stuck = ground.blocked(p, PLAYER_RADIUS)
-                && !ground.blocked(Vec2::new(from.x, -from.y), PLAYER_RADIUS);
-            if stuck { from } else { Vec2::new(p.x, -p.y) }
-        })
-    }
-
     /// Part (0 à 1) du segment `from` → `to` parcourue avant d'entrer dans un bâtiment : la
     /// caméra s'arrête devant les murs.
     #[must_use]
@@ -355,19 +329,30 @@ mod tests {
     #[test]
     fn walking_into_a_wall_slides_and_never_enters() {
         let (plan, ground) = setup();
-        let rule = ground.walk_rule();
+        let mut world = World::new();
+        let owner = world.spawn_empty().id();
+        ground.make_solid(&mut world, owner).unwrap();
+        let mut physics = world.resource_mut::<Physics3d>();
+        physics.refresh_queries();
+        let config = se_physics::CharacterConfig::default();
         let footprints = plan.city.building_footprints(&plan.kit);
         for (door, center) in doors(&plan) {
             // Pas de 20 cm vers le bâtiment, dans huit directions autour de la porte.
             for k in 0..8 {
                 let turn = Vec2::from_angle(k as f32 * 0.4 - 1.4);
                 let dir = turn.rotate((center - door).normalize());
-                let mut p = Vec2::new(door.x, -door.y);
+                let mut feet = physics.stand_at(&config, Vec3::new(door.x, 0.0, door.y));
+                let mut state = se_physics::CharacterState::default();
+                let input = se_physics::CharacterInput {
+                    wish: Vec3::new(dir.x, 0.0, dir.y) * 4.0,
+                    ..Default::default()
+                };
                 for _ in 0..200 {
-                    p = rule(p, p + Vec2::new(dir.x, -dir.y) * 0.2);
-                    let at = Vec2::new(p.x, -p.y);
-                    // `contains` agrandit la boîte sans arrondir ses coins : 0,24 = 0,35 / √2.
-                    let inside = footprints.iter().any(|b| b.contains(at, 0.24));
+                    let step = physics.move_character(&config, feet, &state, &input, 0.05, None);
+                    (feet, state) = (step.position, step.state);
+                    let at = Vec2::new(feet.x, feet.z);
+                    // `contains` agrandit la boîte sans arrondir ses coins : 0,2 < 0,3 / √2.
+                    let inside = footprints.iter().any(|b| b.contains(at, 0.2));
                     assert!(!inside, "dans un mur : {at}");
                 }
             }
@@ -398,7 +383,7 @@ mod tests {
         let filter = se_physics::QueryFilter3d::fixed();
         for i in 0..2000 {
             let p = Vec2::new((i % 50) as f32 * 6.0 - 150.0, (i / 50) as f32 * 7.0 - 140.0);
-            let inside = ground.blocked(p, 0.05);
+            let inside = ground.push_out(p, 0.05).distance_squared(p) > 1e-4;
             let hit = physics
                 .ground_below(Vec3::new(p.x, 200.0, p.y), 300.0, &filter)
                 .expect("sol partout");

@@ -1,0 +1,281 @@
+//! Prédiction du client : la règle du serveur, rejouée dans le monde miroir.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use bevy_ecs::entity::Entity;
+use bevy_ecs::world::World;
+use glam::Vec3;
+use se_ecs::{ComponentRegistry, SerializedComponents, Transform, Transform3d};
+use se_net::{ClientWalker, MoveInput, NetPose, Ride, WalkState, from_plane};
+use se_physics::{Collider, Collider3d, Physics, Physics3d};
+
+use crate::{WalkConfig, face, feet_of, from_state, intent, set_feet, to_state};
+
+/// Mondes physiques prêtés à la prédiction le temps d'une mise à jour du réseau.
+#[derive(Default)]
+struct Shared {
+    three: Option<Physics3d>,
+    two: Option<Physics>,
+    /// Entités miroir par identifiant réseau (plateformes).
+    ids: HashMap<u32, Entity>,
+}
+
+/// Obstacles connus d'un client. Chaque image : [`Self::lend`] avant la mise à jour du
+/// réseau, [`Self::take_back`] après.
+#[derive(Clone, Default)]
+pub struct ClientCharacters {
+    shared: Arc<Mutex<Shared>>,
+}
+
+impl ClientCharacters {
+    /// Sans monde physique prêté, le joueur marche sans obstacle.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn shared(&self) -> MutexGuard<'_, Shared> {
+        self.shared.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Règle à brancher avec `NetClient::set_walker`. Plusieurs clients d'un même monde
+    /// (bots de test) peuvent se partager les obstacles.
+    #[must_use]
+    pub fn walker(&self) -> Box<dyn ClientWalker> {
+        Box::new(Predictor {
+            shared: Arc::clone(&self.shared),
+            config: None,
+        })
+    }
+
+    /// Prête les mondes physiques de `world` à la prédiction. `ids` : entités miroir par
+    /// identifiant réseau.
+    pub fn lend(&self, world: &mut World, ids: impl IntoIterator<Item = (u32, Entity)>) {
+        let mut shared = self.shared();
+        shared.three = world.remove_resource::<Physics3d>();
+        shared.two = world.remove_resource::<Physics>();
+        shared.ids.clear();
+        shared.ids.extend(ids);
+    }
+
+    /// Rend à `world` ses mondes physiques.
+    pub fn take_back(&self, world: &mut World) {
+        let mut shared = self.shared();
+        if let Some(physics) = shared.three.take() {
+            world.insert_resource(physics);
+        }
+        if let Some(physics) = shared.two.take() {
+            world.insert_resource(physics);
+        }
+    }
+
+    /// Recopie les colliders de `world` dans ses mondes physiques (créés au besoin), après la
+    /// recopie des entités reçues.
+    pub fn mirror(world: &mut World) {
+        let mut three = world.remove_resource::<Physics3d>().unwrap_or_default();
+        three.mirror(world);
+        world.insert_resource(three);
+        let mut two = world.remove_resource::<Physics>().unwrap_or_default();
+        two.mirror(world);
+        world.insert_resource(two);
+    }
+}
+
+struct Predictor {
+    shared: Arc<Mutex<Shared>>,
+    config: Option<WalkConfig>,
+}
+
+impl ClientWalker for Predictor {
+    fn configure(&mut self, config: &serde_json::Value) {
+        match serde_json::from_value(config.clone()) {
+            Ok(config) => self.config = Some(config),
+            Err(e) => eprintln!("marche : réglages du serveur illisibles : {e}"),
+        }
+    }
+
+    fn walk(
+        &mut self,
+        pose: &mut NetPose,
+        state: &mut WalkState,
+        input: MoveInput,
+        dt: f32,
+        speed: f32,
+        ride: Option<&Ride>,
+    ) {
+        let mut shared = self.shared.lock().unwrap_or_else(PoisonError::into_inner);
+        let shared = &mut *shared;
+        let three_d = self.config.is_none_or(|c| c.three_d);
+        let intent = intent(input, speed, three_d);
+        let Some(config) = self.config.map(|c| c.character) else {
+            set_feet(pose, feet_of(pose) + intent.wish * dt);
+            face(pose, input);
+            return;
+        };
+        let carrier = ride.and_then(|r| shared.ids.get(&r.net_id).copied());
+        let before = to_state(state);
+        let step = if three_d {
+            face(pose, input);
+            let Some(physics) = &mut shared.three else {
+                set_feet(pose, feet_of(pose) + intent.wish * dt);
+                return;
+            };
+            if let (Some(ride), Some(entity)) = (ride, carrier) {
+                physics.place(entity, feet_of(&ride.pose));
+            }
+            let step = physics.move_character(&config, feet_of(pose), &before, &intent, dt, None);
+            set_feet(pose, step.position);
+            step
+        } else {
+            let center = pose.transform.translation;
+            let Some(physics) = &mut shared.two else {
+                pose.transform.translation = center + intent.wish.truncate() * dt;
+                return;
+            };
+            if let (Some(ride), Some(entity)) = (ride, carrier) {
+                physics.place(entity, ride.pose.transform.translation);
+            }
+            let step = physics.move_character(&config, center, &before, &intent, dt, None);
+            pose.transform.translation = step.position.truncate();
+            step
+        };
+        // Le miroir ne connaît pas la vitesse des plateformes : celle de l'instantané vaut
+        // tant que le joueur reste dessus.
+        let still_on = ride
+            .filter(|_| carrier.is_some() && step.state.ground == carrier)
+            .map(|r| (r.net_id, r.velocity));
+        *state = from_state(&step.state, still_on);
+    }
+}
+
+/// Obstacles d'un client sans moteur (navigateur) : tient un petit monde avec les colliders
+/// reçus du serveur.
+pub struct Colliders {
+    world: World,
+    registry: ComponentRegistry,
+    ids: HashMap<u32, Entity>,
+    characters: ClientCharacters,
+}
+
+impl Default for Colliders {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Colliders {
+    /// Monde vide.
+    #[must_use]
+    pub fn new() -> Self {
+        let mut registry = ComponentRegistry::default();
+        // Registre neuf : aucun nom ne peut être déjà pris.
+        let _ = registry.register::<Collider3d>("Collider3d");
+        let _ = registry.register::<Collider>("Collider");
+        Self {
+            world: World::new(),
+            registry,
+            ids: HashMap::new(),
+            characters: ClientCharacters::new(),
+        }
+    }
+
+    /// Règle à utiliser pour la prédiction.
+    #[must_use]
+    pub fn walker(&self) -> Box<dyn ClientWalker> {
+        self.characters.walker()
+    }
+
+    /// Monde des obstacles (décor généré par le client).
+    pub fn world_mut(&mut self) -> &mut World {
+        &mut self.world
+    }
+
+    /// Entité apparue ou modifiée ; `null` retire un composant.
+    pub fn receive(&mut self, net_id: u32, components: &SerializedComponents) {
+        for name in ["Collider3d", "Collider"] {
+            let Some(value) = components.get(name) else {
+                continue;
+            };
+            let entity = *self
+                .ids
+                .entry(net_id)
+                .or_insert_with(|| self.world.spawn_empty().id());
+            let Ok(mut entity) = self.world.get_entity_mut(entity) else {
+                continue;
+            };
+            let result = if value.is_null() {
+                self.registry.remove(&mut entity, name).map(|_| ())
+            } else {
+                self.registry.insert(&mut entity, name, value.clone())
+            };
+            if let Err(e) = result {
+                eprintln!("marche : {e}");
+            }
+        }
+    }
+
+    /// Entité disparue.
+    pub fn remove(&mut self, net_id: u32) {
+        if let Some(entity) = self.ids.remove(&net_id) {
+            self.world.despawn(entity);
+        }
+    }
+
+    /// Entités suivies.
+    pub fn ids(&self) -> impl Iterator<Item = u32> + '_ {
+        self.ids.keys().copied()
+    }
+
+    /// Place l'obstacle `net_id` à la pose affichée. `base` : composants reçus (échelle,
+    /// inclinaison).
+    pub fn set_pose(&mut self, net_id: u32, pose: &NetPose, base: &SerializedComponents) {
+        let Some(mut entity) = self
+            .ids
+            .get(&net_id)
+            .and_then(|e| self.world.get_entity_mut(*e).ok())
+        else {
+            return;
+        };
+        let read = |name: &str| base.get(name).cloned();
+        if let Some(value) = read("Transform3d") {
+            let base = serde_json::from_value::<Transform3d>(value).unwrap_or_default();
+            let next = from_plane(&base, &pose.transform, pose.height);
+            if entity.get::<Transform3d>() != Some(&next) {
+                entity.insert(next);
+            }
+        } else {
+            let scale = read("Transform")
+                .and_then(|v| serde_json::from_value::<Transform>(v).ok())
+                .map_or(glam::Vec2::ONE, |t| t.scale);
+            let next = Transform {
+                scale,
+                ..pose.transform
+            };
+            if entity.get::<Transform>() != Some(&next) {
+                entity.insert(next);
+            }
+        }
+    }
+
+    /// Met les obstacles à jour puis les prête à la prédiction, jusqu'à [`Self::take_back`].
+    pub fn lend(&mut self) {
+        ClientCharacters::mirror(&mut self.world);
+        let ids: Vec<(u32, Entity)> = self.ids.iter().map(|(id, e)| (*id, *e)).collect();
+        self.characters.lend(&mut self.world, ids);
+    }
+
+    /// Reprend les obstacles après la mise à jour du réseau.
+    pub fn take_back(&mut self) {
+        self.characters.take_back(&mut self.world);
+    }
+
+    /// Hauteur du sol sous `at` (outils, tests).
+    #[must_use]
+    pub fn ground(&self, at: Vec3) -> Option<f32> {
+        self.world
+            .get_resource::<Physics3d>()?
+            .ground_below(at, 1000.0, &se_physics::QueryFilter3d::solid_ground())
+            .map(|hit| hit.point.y)
+    }
+}

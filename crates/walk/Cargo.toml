@@ -1,0 +1,21 @@
+[package]
+name = "se_walk"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Marche solide des joueurs : la même règle au serveur, chez les bots et dans la prédiction des clients"
+
+[dependencies]
+se_core.workspace = true
+se_ecs.workspace = true
+se_net = { path = "../net", default-features = false }
+se_physics.workspace = true
+bevy_ecs.workspace = true
+glam.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

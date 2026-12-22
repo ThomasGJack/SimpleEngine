@@ -11,7 +11,7 @@
 //! - **Client** ([`decor`]) : bâtiments, enseignes, forêt et avions, créés dans le monde
 //!   miroir quand le message [`CITY_MESSAGE_KIND`] arrive.
 //! - **Murs** : [`CityGround`] donne la hauteur du sol et les murs au serveur comme à la
-//!   prédiction du client ([`CityGround::walk_rule`], `se_vehicle::Ground`).
+//!   prédiction du client ([`CityGround::solids`], monde physique commun).
 
 pub mod decor;
 mod ground;

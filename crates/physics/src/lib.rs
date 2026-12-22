@@ -12,11 +12,19 @@
 //! ([`CollisionLayer`]) ; [`query3d`] est la seule API de rayons et de balayages, [`statics`]
 //! reçoit le décor généré.
 //!
+//! Phase 115 : contrôleur de personnage ([`character`]) commun au serveur, aux bots et à la
+//! prédiction des clients, en 3D ([`Physics3d::move_character`]) et en 2D
+//! ([`Physics::move_character`]).
+//!
 //! Utilisation : `se_physics::install_physics(&mut engine, PhysicsConfig::default())?`.
 
 pub mod aabb;
+pub mod character;
+mod character2d;
+mod character3d;
 pub mod components;
 mod contacts;
+pub mod controller;
 pub mod error;
 pub mod ground3d;
 pub mod layers;
@@ -26,7 +34,12 @@ pub mod statics;
 pub mod world;
 
 pub use aabb::{Aabb, AabbHits, SlideResult};
+pub use character::{
+    CharacterConfig, CharacterInput, CharacterPush, CharacterState, CharacterStep, CharacterView,
+};
+pub use character3d::character_blockers;
 pub use components::{BodyKind, Collider, ColliderShape, RigidBody};
+pub use controller::CharacterController;
 pub use error::PhysicsError;
 pub use ground3d::ground_height_3d;
 pub use layers::{CollisionLayer, CollisionMask};

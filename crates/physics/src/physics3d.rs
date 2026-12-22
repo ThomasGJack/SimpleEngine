@@ -580,6 +580,19 @@ impl Physics3d {
         self.links.get(&entity)?.body
     }
 
+    /// Corps, collider et décalage local de `entity`.
+    pub(crate) fn handles_of(
+        &self,
+        entity: Entity,
+    ) -> Option<(Option<rp::RigidBodyHandle>, rp::ColliderHandle, Vec3)> {
+        let link = self.links.get(&entity)?;
+        Some((
+            link.body,
+            link.collider,
+            link.collider_settings.offset * link.scale,
+        ))
+    }
+
     /// Entité d'un collider `rapier3d` (résultat d'une requête avancée).
     #[must_use]
     pub fn entity_of_collider(&self, handle: rp::ColliderHandle) -> Option<Entity> {
@@ -627,6 +640,12 @@ impl Physics3d {
         if synced + removed > 0 || self.statics_changed {
             self.refresh_queries();
         }
+    }
+
+    /// `true` avant la première synchronisation.
+    #[must_use]
+    pub fn is_fresh(&self) -> bool {
+        self.since.is_none()
     }
 
     /// ECS → `rapier3d`. Renvoie les nombres d'entités relues et retirées.
@@ -1181,6 +1200,7 @@ pub fn physics3d_step(world: &mut World) {
         .map_or(1.0 / se_core::DEFAULT_TICK_RATE as f32, |s| s.0);
     let config = *world.get_resource_or_insert_with(Physics3dConfig::default);
     world.get_resource_or_insert_with(Physics3d::default);
+    crate::controller::step_3d(world, dt);
     world.resource_scope(|world, mut physics: Mut<Physics3d>| {
         physics.step(world, dt, config);
     });
@@ -1196,7 +1216,8 @@ pub fn register_physics3d_components(registry: &mut ComponentRegistry) -> Result
         return Ok(());
     }
     registry.register::<RigidBody3d>("RigidBody3d")?;
-    registry.register::<Collider3d>("Collider3d")
+    registry.register::<Collider3d>("Collider3d")?;
+    crate::world::register_controller(registry)
 }
 
 /// Installe la physique 3D : composants + système à pas fixe (après les scripts). Peut être

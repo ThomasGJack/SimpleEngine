@@ -338,3 +338,21 @@ pub fn terrain_solids_system(world: &mut World) {
         });
     });
 }
+
+/// Rend le terrain solide dans `engine` : composant `Terrain`, sol lu dans `root` (dossier
+/// d'assets), tenu à jour à chaque tick. À appeler avant d'installer la physique, pour que le
+/// sol du tick soit en place quand elle avance. Sans effet s'il l'est déjà.
+///
+/// # Errors
+/// Nom « Terrain » pris par un autre composant.
+pub fn install_terrain_solids(
+    engine: &mut se_core::Engine,
+    root: impl Into<PathBuf>,
+) -> Result<(), se_ecs::EcsError> {
+    crate::register_terrain_components(&mut engine.registry)?;
+    if !engine.world.contains_resource::<TerrainSolids>() {
+        engine.world.insert_resource(TerrainSolids::new(root));
+        engine.add_fixed_systems(terrain_solids_system);
+    }
+    Ok(())
+}

@@ -106,7 +106,7 @@ pub fn install_server(engine: &mut Engine) -> Result<(), LivingCityError> {
     Ok(())
 }
 
-/// Système exclusif : hauteur des joueurs à pied, obstacles vus par la circulation, retour
+/// Système exclusif : obstacles vus par la circulation, retour
 /// des voitures abandonnées, réapprovisionnement.
 fn city_step(world: &mut World) {
     let Some(CityGroundResource(ground)) = world.get_resource::<CityGroundResource>().cloned()
@@ -114,13 +114,6 @@ fn city_step(world: &mut World) {
         return;
     };
     let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
-    let mut players = world.query_filtered::<&mut Transform3d, (With<Player>, Without<Seated>)>();
-    for mut transform in players.iter_mut(world) {
-        let y = ground.height(transform.translation.x, transform.translation.z);
-        if transform.translation.y != y {
-            transform.translation.y = y;
-        }
-    }
     let new: Vec<Entity> = world
         .query_filtered::<Entity, (With<Player>, Without<Pedestrian>)>()
         .iter(world)
@@ -436,11 +429,6 @@ impl CityServer {
             let p = self.plan.spawn_point();
             config.spawn = Vec2::new(p.x, -p.y);
         }
-    }
-
-    /// Branche les murs sur le déplacement des joueurs.
-    pub fn attach(&self, net: &mut NetServer) {
-        net.set_walk_rule(Some(self.ground.walk_rule()));
     }
 
     /// Arrivées : réglages du décor pour le client, porte-monnaie et sac pour l'avatar.
