@@ -1613,3 +1613,15 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Fusion d'un lot dans `main` | « Clippy et tests » sauté si `main` a le même arbre git que la PR d'intégration, dont la CI est réussie | Même contenu, même machine : 30 minutes de PC fixe pour le même résultat |
 | En cas de doute | La CI complète tourne (contenu différent, `main` avancé entre-temps, autre branche, dépôt dérivé, API muette) | Un contrôle qui se trompe doit coûter du temps, jamais laisser passer un défaut |
 | Toujours refaits | Format, audit des failles, client navigateur | Courts, et une faille peut être publiée entre-temps |
+
+## Lumière optimisée à fond (phase 151) — 2026-12-22
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Mesure | Banc `banc_lumiere` : écart à la référence à l'arrêt, écart à l'arrivée d'un trajet de 32 images, grain entre deux trajets, temps GPU par passe | Une caméra immobile ne montre ni traînée ni scintillement |
+| Images de référence | 4096 tirages au moins | Avec 1024, le grain de la référence cache des écarts de 0,002 |
+| Éclairage ordinaire en ultra | Coupé quand les rayons connaissent toute la scène, remis dès qu'un personnage, de l'herbe, de l'eau ou une particule apparaît | Chacun de ses pixels serait remplacé |
+| Tirages | Suite de Sobol mélangée par arbre (Owen, Burley 2020), un rang par pixel et par tirage réellement fait | Sans ce rang, un pixel éclairé une image sur deux ne verrait que la moitié des directions |
+| Cache de lumière | Table de hachage du monde (Binder 2019, Gautron 2020), lue à partir du premier rebond, sur les surfaces rugueuses non métalliques et loin du point précédent ; un chemin sur huit continue pour la tenir à jour | Un chemin s'arrête sur une moyenne déjà connue : moins de rayons et moins de grain |
+| Pixels à tour de rôle | Un pixel n'est sauté que si sa moyenne a au moins 8 tirages et un grain relatif sous 12 % | Sauter la moitié des pixels sans condition augmentait l'écart en mouvement |
+| Réglages | `path_skip_covered`, `path_stratified`, `path_adaptive`, `path_cache` dans `ray_tracing`, tous actifs par défaut | Chaque technique se coupe seule pour mesurer son gain |
