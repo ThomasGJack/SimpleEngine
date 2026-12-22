@@ -131,23 +131,52 @@ fn unlink(mut world: DeferredWorld<'_>, ctx: HookContext) {
         .try_remove::<(AttachedTo, AttachState)>();
 }
 
+/// Enfants à supprimer ou à détacher, pendant que [`remove_family`] tourne.
+#[derive(Resource, Default)]
+struct Orphans(Vec<Entity>);
+
+/// Suppression en file, jamais l'une dans l'autre : une chaîne de milliers d'objets ferait
+/// déborder la pile.
 fn remove_children(mut world: DeferredWorld<'_>, ctx: HookContext) {
-    let children: Vec<(Entity, bool)> = world
+    let children: Vec<Entity> = world
         .get::<Attachments>(ctx.entity)
-        .map(|a| {
-            a.0.iter()
-                .map(|c| (*c, world.get::<KeepWhenParentRemoved>(*c).is_some()))
-                .collect()
-        })
+        .map(|a| a.0.clone())
         .unwrap_or_default();
-    let mut commands = world.commands();
-    for (child, keep) in children {
-        if keep {
-            commands.entity(child).try_remove::<Parent>();
-        } else {
-            commands.entity(child).try_despawn();
+    if children.is_empty() {
+        return;
+    }
+    if let Some(mut orphans) = world.get_resource_mut::<Orphans>() {
+        orphans.0.extend(children);
+    } else {
+        world
+            .commands()
+            .queue(move |world: &mut World| remove_family(world, children));
+    }
+}
+
+fn remove_family(world: &mut World, mut next: Vec<Entity>) {
+    // Deux suppressions lancées dans la même commande : la première s'occupe de tout.
+    if let Some(mut orphans) = world.get_resource_mut::<Orphans>() {
+        orphans.0.extend(next);
+        return;
+    }
+    world.init_resource::<Orphans>();
+    while !next.is_empty() {
+        for child in next.drain(..) {
+            let Ok(mut entity) = world.get_entity_mut(child) else {
+                continue;
+            };
+            if entity.contains::<KeepWhenParentRemoved>() {
+                entity.remove::<Parent>();
+            } else {
+                entity.despawn();
+            }
+        }
+        if let Some(mut orphans) = world.get_resource_mut::<Orphans>() {
+            std::mem::swap(&mut next, &mut orphans.0);
         }
     }
+    world.remove_resource::<Orphans>();
 }
 
 fn euler(q: Quat) -> Vec3 {
@@ -973,5 +1002,36 @@ mod tests {
         assert_eq!(ids, [4, 3, 1, 2, 5]);
         let cycle = parents_first(vec![(1, Some(2)), (2, Some(1))], |(id, p)| (Some(*id), *p));
         assert_eq!(cycle.len(), 2);
+    }
+
+    /// Bevy supprime les enfants l'un dans l'autre : une longue file débordait de la pile.
+    #[test]
+    fn a_long_chain_is_removed_on_a_small_stack() {
+        std::thread::Builder::new()
+            .stack_size(256 * 1024)
+            .spawn(|| {
+                let mut world = World::new();
+                let mut chain = vec![world.spawn(Transform3d::IDENTITY).id()];
+                for _ in 1..20_000 {
+                    let child = world.spawn(Transform3d::IDENTITY).id();
+                    attach(&mut world, child, chain[chain.len() - 1], None).unwrap();
+                    chain.push(child);
+                }
+                let passenger = chain[10_000];
+                world.entity_mut(passenger).insert(KeepWhenParentRemoved);
+                world.despawn(chain[0]);
+                assert!(
+                    chain[..10_000]
+                        .iter()
+                        .all(|e| world.get_entity(*e).is_err())
+                );
+                assert!(chain[10_000..].iter().all(|e| world.get_entity(*e).is_ok()));
+                assert!(world.get::<Parent>(passenger).is_none());
+                world.despawn(passenger);
+                assert!(chain.iter().all(|e| world.get_entity(*e).is_err()));
+            })
+            .unwrap()
+            .join()
+            .unwrap();
     }
 }
