@@ -210,10 +210,9 @@ fn a_spring_and_a_pump_keep_the_books() {
         .id();
     engine.world.insert_resource(IdAllocator::default());
     let source = |rate, into| LiquidSource {
-        rate,
         radius: 1.0,
-        open: true,
         into,
+        ..LiquidSource::new(rate)
     };
     engine.world.spawn((source(0.1, None), at(-5.0, 0.0, 0.0)));
     run(&mut engine, 60.0);

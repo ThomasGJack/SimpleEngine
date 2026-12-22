@@ -63,6 +63,8 @@ pub struct FlowField {
     gates: BTreeMap<Entity, Placed>,
     /// Corps plongés.
     afloat: wake::Afloat,
+    /// Reste des gouttes reçues (m³).
+    late: f64,
 }
 
 /// Ce que le liquide fait en un point.
@@ -202,6 +204,7 @@ impl FlowField {
             sky: 0.0,
             gates: BTreeMap::new(),
             afloat: BTreeMap::new(),
+            late: 0.0,
         }
     }
 
@@ -331,6 +334,17 @@ impl FlowField {
                 .pour(*x, *z, left / (cells.len() - i) as f64);
         }
         volume - left
+    }
+
+    /// `true` si le sol est connu : l'eau peut arriver.
+    pub(crate) fn is_ready(&self) -> bool {
+        self.revision.is_some()
+    }
+
+    /// Reçoit une goutte ; ce qui est plus petit qu'une unité de hauteur attend la suivante.
+    pub(crate) fn receive(&mut self, at: Vec3, volume: f64) {
+        let owed = self.late + volume;
+        self.late = owed - self.pour(at, 0.0, owed);
     }
 
     /// Pose ou déplace les vannes.
@@ -483,7 +497,7 @@ fn changed(old: &[[u32; 6]], new: &[[u32; 6]]) -> Vec<Bounds> {
     out
 }
 
-type Source = (Entity, Option<EntityId>, LiquidSource, Vec3);
+type Source<'a> = (Entity, Option<EntityId>, &'a LiquidSource, Vec3);
 
 /// Un pas de toutes les étendues.
 pub(crate) fn step_flows(
@@ -518,9 +532,10 @@ pub(crate) fn step_flows(
     flows.sort_by_key(|(e, id, ..)| (id.map_or(u64::MAX, |i| i.0), *e));
 
     let mut query = world.query::<(Entity, Option<&EntityId>, &LiquidSource, &Transform3d)>();
-    let mut sources: Vec<Source> = query
+    let mut sources: Vec<_> = query
         .iter(world)
-        .map(|(e, id, s, t)| (e, id.copied(), *s, t.translation))
+        .filter(|(_, _, s, _)| s.jet.is_none())
+        .map(|(e, id, s, t)| (e, id.copied(), s.clone(), t.translation))
         .collect();
     sources.sort_by_key(|(e, id, ..)| (id.map_or(u64::MAX, |i| i.0), *e));
     let mut query = world.query::<(Entity, Option<&EntityId>, &LiquidGate, &Transform3d)>();
@@ -577,7 +592,7 @@ pub(crate) fn step_flows(
         for (source, id, settings, at) in &sources {
             run_source(
                 &mut field,
-                (*source, *id, *settings, *at),
+                (*source, *id, settings, *at),
                 &flow.liquid,
                 dt,
                 &mut sent,
@@ -635,7 +650,7 @@ fn lift_plates(world: &mut World, gates: &[(Entity, LiquidGate, Transform3d)]) {
 
 fn run_source(
     field: &mut FlowField,
-    (entity, _, source, at): Source,
+    (entity, _, source, at): Source<'_>,
     liquid: &str,
     dt: f32,
     sent: &mut Vec<(EntityId, String, f64)>,

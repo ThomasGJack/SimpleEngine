@@ -123,7 +123,7 @@ impl LiquidFlow {
 }
 
 /// Source, tuyau percé ou pompe posée dans une étendue [`LiquidFlow`].
-#[derive(Component, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LiquidSource {
     /// Débit (m³/s) : positif, elle verse ; négatif, elle pompe.
@@ -138,9 +138,34 @@ pub struct LiquidSource {
     /// qu'elle aspire quitte le monde.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub into: Option<EntityId>,
+    /// Le liquide sort en jet à cette vitesse (X, Y, Z en m/s) : robinet, tuyau percé, gouttière.
+    /// Il tombe en gouttes, puis rejoint ce qu'il touche. Absent : il arrive droit au sol.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jet: Option<[f32; 3]>,
+    /// Cuve percée d'où sort le jet : la hauteur du liquide au-dessus du trou donne le débit et
+    /// la vitesse, `jet` seulement la direction.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<EntityId>,
+    /// Liquide d'un jet (eau par défaut).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub liquid: Option<String>,
 }
 
 impl LiquidSource {
+    /// Source de `rate` m³/s, ouverte.
+    #[must_use]
+    pub fn new(rate: f32) -> Self {
+        Self {
+            rate,
+            radius: Self::default_radius(),
+            open: true,
+            into: None,
+            jet: None,
+            from: None,
+            liquid: None,
+        }
+    }
+
     fn default_radius() -> f32 {
         0.5
     }

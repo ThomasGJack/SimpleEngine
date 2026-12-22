@@ -110,7 +110,8 @@ pub use myriade::{
 };
 pub use nature::{
     FlowMesh, FlowVertex, FlowingSurface, FoliageParams, GrassPatch, LiquidLook, MAX_TANK_LAYERS,
-    NatureRenderer, Sky, TankLayer, TankSurface, WaterSurface, sky_radiance_cpu, sun_transmittance,
+    NatureRenderer, Sky, TankLayer, TankSurface, WaterSurface, fold_normal, sky_radiance_cpu,
+    sun_transmittance,
 };
 pub use post::{
     AntiAliasing, Bloom, Cadence, ColorGrading, ContactShadows, Culling, DepthOfField,

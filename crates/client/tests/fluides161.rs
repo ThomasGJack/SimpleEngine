@@ -232,3 +232,42 @@ fn swell_breaks_white_on_the_beach() {
     let state = s.json("liquid_state", json!({ "id": sea["id"] }));
     println!("{state}");
 }
+
+/// Un seau d'eau et un de miel lâchés, une cuve percée, un seau qui se remplit.
+#[test]
+fn drops_fall_splash_and_fill() {
+    let mut s = Session::new("gouttes");
+    if !s.gpu() {
+        return;
+    }
+    s.create(json!({ "Environment": { "time_of_day": 10.0 } }));
+    s.block("sol", [0.0, -0.5, 0.0], [20.0, 1.0, 20.0], "beton");
+    s.block("table", [0.0, 0.35, -1.6], [2.4, 0.7, 0.8], "chene");
+    let tank = s.json(
+        "liquid_tank",
+        json!({ "position": [-0.7, 0.7, -1.6], "size": [0.4, 0.5, 0.4],
+                "contents": [{ "liquid": "eau", "liters": 60 }] }),
+    );
+    let hole = s.json(
+        "liquid_source",
+        json!({ "from": tank["id"], "jet": [0, 0, 1], "radius": 0.008 }),
+    );
+    s.step(0.2);
+    s.json(
+        "liquid_pour",
+        json!({ "position": [0.6, 1.2, 0.2], "liters": 8, "velocity": [-1.0, 0.0, 0.0] }),
+    );
+    s.json(
+        "liquid_pour",
+        json!({ "position": [1.6, 0.9, 0.2], "liters": 3, "liquid": "miel" }),
+    );
+    let size = [960, 540];
+    let (eye, at) = (json!([0.9, 1.3, 2.6]), json!([0.2, 0.45, -0.4]));
+    s.shot("gouttes_0", eye.clone(), at.clone(), size);
+    for i in 1..=5 {
+        s.step([0.25, 0.15, 0.2, 0.5, 2.0][i - 1]);
+        s.shot(&format!("gouttes_{i}"), eye.clone(), at.clone(), size);
+    }
+    let state = s.json("liquid_state", json!({}));
+    println!("{hole} {state}");
+}

@@ -324,6 +324,7 @@ impl LiquidRenderer {
             self.waters.push(shape);
             let row = self.row(&w.look);
             let (kind, lag, foams) = match &w.flowing {
+                Some(f) if f.drops => (3.0, f.lag, 0.0),
                 Some(f) => (2.0, f.lag, if f.foams { 1.0 } else { 0.0 }),
                 None if w.river => (1.0, 0.0, 1.0),
                 None => (0.0, 0.0, 1.0),

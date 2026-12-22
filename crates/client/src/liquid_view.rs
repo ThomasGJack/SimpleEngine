@@ -114,6 +114,7 @@ pub(crate) fn surfaces(
             depth,
             look,
             flowing: Some(FlowingSurface {
+                drops: flow.drops,
                 meshes: flow.meshes,
                 lag: flow.lag,
                 foams,

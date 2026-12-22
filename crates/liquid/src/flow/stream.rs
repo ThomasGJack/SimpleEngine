@@ -13,7 +13,7 @@ use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_core::FixedStep;
-use se_ecs::{LiquidTank, Transform3d, Water};
+use se_ecs::{LiquidSource, LiquidTank, Transform3d, Water};
 use se_net::{NetClient, NetServer};
 use serde::{Deserialize, Serialize};
 
@@ -21,6 +21,7 @@ use super::field::FlowView;
 use super::sheet::{FlowSheet, PATCH_SIDE, Patch, PatchKey, is_moving, read_patch, select};
 use super::wire::{FRAME_KIND, News, Rounded, decode, encode, tolerance};
 use crate::Basins;
+use crate::drops::{LiquidDrops, Thrown, seen_jet};
 
 /// Débit par défaut de l'eau, par joueur (octets/s).
 pub const RATE: f32 = 8.0 * 1024.0;
@@ -40,6 +41,8 @@ const SIGHT: f32 = 0.0007;
 const TANK_REACH: f32 = 120.0;
 
 type Address = (u16, PatchKey);
+/// Une entité, et laquelle de ses eaux.
+type Named = (Entity, u32);
 
 /// Entité d'eau annoncée aux clients.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -47,6 +50,13 @@ type Address = (u16, PatchKey);
 enum Kind {
     Water(Water),
     Tank(LiquidTank),
+    /// Robinet, tuyau percé : le client refait les gouttes.
+    Jet(LiquidSource),
+    /// Seau versé d'un coup.
+    Spill {
+        liquid: String,
+        thrown: Thrown,
+    },
     Flow {
         size: [u32; 2],
         cell: f32,
@@ -95,7 +105,7 @@ struct Viewer {
 pub struct FlowStream {
     /// Débit permis par joueur (octets/s).
     pub rate: f32,
-    numbers: HashMap<Entity, u16>,
+    numbers: HashMap<Named, u16>,
     next: u16,
     bodies: BTreeMap<u16, Announced>,
     patches: BTreeMap<Address, Published>,
@@ -139,18 +149,18 @@ impl FlowStream {
 
     /// Relève les étendues, lacs et cuves de la scène.
     fn survey(&mut self, world: &mut World) {
-        let mut found: Vec<(Entity, Vec3, Kind, Option<FlowView>)> = Vec::new();
+        let mut found: Vec<(Named, Vec3, Kind, Option<FlowView>)> = Vec::new();
         let mut waters = world.query::<(Entity, &Water, &Transform3d)>();
         found.extend(
             waters
                 .iter(world)
-                .map(|(e, w, t)| (e, t.translation, Kind::Water(w.clone()), None)),
+                .map(|(e, w, t)| ((e, 0), t.translation, Kind::Water(w.clone()), None)),
         );
         let mut tanks = world.query::<(Entity, &LiquidTank, &Transform3d)>();
         found.extend(
             tanks
                 .iter(world)
-                .map(|(e, tank, t)| (e, t.translation, Kind::Tank(tank.clone()), None)),
+                .map(|(e, tank, t)| ((e, 0), t.translation, Kind::Tank(tank.clone()), None)),
         );
         if let Some(basins) = world.get_resource::<Basins>() {
             found.extend(basins.views().map(|(entity, liquid, view)| {
@@ -159,10 +169,35 @@ impl FlowStream {
                     cell: view.grid().cell(),
                     liquid: liquid.to_owned(),
                 };
-                (entity, view.origin(), kind, Some(view.clone()))
+                ((entity, 0), view.origin(), kind, Some(view.clone()))
+            }));
+        }
+        let mut sources = world.query::<(Entity, &LiquidSource, &Transform3d)>();
+        let jets: Vec<(Entity, LiquidSource, Vec3)> = sources
+            .iter(world)
+            .filter(|(_, s, _)| s.jet.is_some())
+            .map(|(e, s, t)| (e, s.clone(), t.translation))
+            .collect();
+        for (entity, source, at) in jets {
+            if let Some(seen) = seen_jet(world, &source, at) {
+                found.push(((entity, 1), at, Kind::Jet(seen), None));
+            }
+        }
+        let mut blobs = world.query::<(Entity, &LiquidDrops)>();
+        for (entity, drops) in blobs.iter(world) {
+            // Deux seaux versés au même endroit restent deux annonces.
+            found.extend(drops.thrown.iter().map(|thrown| {
+                let liquid = drops.liquid.clone();
+                // L'âge n'est pas une nouvelle.
+                let thrown = thrown.fresh();
+                let name = (thrown.at.x.to_bits() ^ thrown.at.z.to_bits()) | 2;
+                let name = name.wrapping_add((thrown.volume * 1e7) as u32);
+                let kind = Kind::Spill { liquid, thrown };
+                ((entity, name), thrown.at, kind, None)
             }));
         }
         found.sort_by_key(|(e, ..)| *e);
+        found.dedup_by_key(|(e, ..)| *e);
         let mut seen = Vec::with_capacity(found.len());
         for (entity, at, kind, view) in found {
             let id = *self.numbers.entry(entity).or_insert_with(|| {
@@ -261,8 +296,12 @@ impl FlowStream {
         let mut out = Vec::new();
         for (id, body) in &self.bodies {
             let known = viewer.bodies.get(id);
-            let far =
-                matches!(body.body.kind, Kind::Tank(_)) && body.body.at.distance(eye) > TANK_REACH;
+            let away = body.body.at.distance(eye);
+            let far = matches!(body.body.kind, Kind::Tank(_)) && away > TANK_REACH;
+            let small = matches!(body.body.kind, Kind::Jet(_) | Kind::Spill { .. });
+            if small && known.is_none() && away > TANK_REACH {
+                continue;
+            }
             if known != Some(&body.version) && !(known.is_some() && far) {
                 let news = Told::Body(*id);
                 // Un carré n'a de sens qu'une fois son étendue connue.
@@ -550,6 +589,8 @@ struct Received {
 #[derive(Default)]
 pub struct FlowReceiver {
     bodies: BTreeMap<u16, Received>,
+    /// Dernières gouttes de ce que le serveur n'annonce plus.
+    falling: Vec<Entity>,
 }
 
 impl FlowReceiver {
@@ -563,7 +604,7 @@ impl FlowReceiver {
 
     /// Comme [`Self::update`], avec des trames déjà lues.
     pub fn receive(&mut self, frames: &[Vec<u8>], world: &mut World, dt: f32) {
-        if frames.is_empty() && self.bodies.is_empty() {
+        if frames.is_empty() && self.bodies.is_empty() && self.falling.is_empty() {
             return;
         }
         for frame in frames {
@@ -576,7 +617,16 @@ impl FlowReceiver {
             received.advance(dt);
             received.show(world);
         }
-        crate::share_received(world);
+        self.falling.retain(|entity| {
+            let over = world
+                .get::<LiquidDrops>(*entity)
+                .is_none_or(|d| d.drops.is_empty());
+            if over && let Ok(e) = world.get_entity_mut(*entity) {
+                e.despawn();
+            }
+            !over
+        });
+        crate::share_received(world, dt);
     }
 
     fn read(&mut self, news: News, world: &mut World) {
@@ -600,7 +650,23 @@ impl FlowReceiver {
                 Err(e) => eprintln!("réseau : étendue d'eau illisible : {e}"),
             },
             News::Gone(body) => {
-                if let Some(entity) = self.bodies.remove(&body).and_then(|r| r.entity) {
+                let gone = self.bodies.remove(&body);
+                if let Some(Received {
+                    entity: Some(entity),
+                    body:
+                        Body {
+                            kind: Kind::Jet(_) | Kind::Spill { .. },
+                            ..
+                        },
+                    ..
+                }) = gone
+                {
+                    // Le robinet se ferme, ses dernières gouttes finissent leur chute.
+                    if let Ok(mut e) = world.get_entity_mut(entity) {
+                        e.remove::<LiquidSource>();
+                    }
+                    self.falling.push(entity);
+                } else if let Some(entity) = gone.and_then(|r| r.entity) {
                     world.despawn(entity);
                 }
             }
@@ -651,6 +717,8 @@ fn place(world: &mut World, old: Option<Entity>, body: &Body) -> Option<Entity> 
         Kind::Water(water) => e.insert(water.clone()),
         Kind::Tank(tank) => e.insert(tank.clone()),
         Kind::Flow { .. } => e.insert(FlowSheet::default()),
+        Kind::Jet(source) => e.insert(source.clone()),
+        Kind::Spill { liquid, thrown } => e.insert(LiquidDrops::replay(liquid, thrown)),
     };
     Some(entity)
 }

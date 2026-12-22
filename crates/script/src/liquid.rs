@@ -12,8 +12,8 @@ use bevy_ecs::world::World;
 use se_command::EntityId;
 use se_ecs::ComponentRegistry;
 use se_liquid::{
-    Plan, SpillRequest, describe_flows, describe_optics, describe_state, flow_command,
-    gate_command, source_command, spill_command, surface_command, tank_command,
+    Plan, SpillRequest, describe_drops, describe_flows, describe_optics, describe_state,
+    flow_command, gate_command, source_command, spill_command, surface_command, tank_command,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -79,6 +79,7 @@ fn state(world: &mut World, _: &ComponentRegistry, args: Value) -> Result<Value,
     let id = args.get("id").and_then(Value::as_u64).map(EntityId);
     let mut state = describe_state(world, id);
     state["flows"] = describe_flows(world, id, &[])["flows"].clone();
+    state["drops"] = describe_drops(world, id);
     Ok(state)
 }
 
@@ -157,7 +158,7 @@ const SOURCE: ApiSpec = api(
     "source",
     &[(
         "args",
-        "{id: EntityId?, name: string?, position: {number}?, liters_per_second: number?, radius: number?, open: boolean?, into: EntityId?}",
+        "{id: EntityId?, name: string?, position: {number}?, liters_per_second: number?, radius: number?, open: boolean?, into: EntityId?, jet: {number}?, from: EntityId?, liquid: string?}",
     )],
     "EntityId",
     "Crée ou modifie une source ; un débit négatif pompe, vers la cuve ou l'entité « into ».",
@@ -181,7 +182,7 @@ const POUR: ApiSpec = api(
     "pour",
     &[(
         "args",
-        "{position: {number}, liters: number, radius: number?, liquid: string?}",
+        "{position: {number}, liters: number, radius: number?, liquid: string?, velocity: {number}?}",
     )],
     "EntityId",
     "Verse un seau (ou en retire, si négatif) et renvoie l'étendue qui l'a reçu.",
