@@ -321,6 +321,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::cine::cine_tool_defs());
     // Phase 60 : pipeline d'assets et prefabs.
     defs.extend(crate::assetpipe::assetpipe_tool_defs());
+    defs.extend(crate::asset_links::asset_link_tool_defs());
     // Phase 44 : voir la réflexion de l'IA.
     defs.extend(crate::flow_tools::defs());
     defs.extend(crate::populate::defs());

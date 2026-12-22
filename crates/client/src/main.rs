@@ -671,6 +671,7 @@ fn build_engine(options: &Options) -> Result<Engine> {
         engine.world.insert_non_send(manager);
         engine.add_fixed_systems(run_scripts);
     } else {
+        se_core::register_asset_root(asset_root(options));
         let scripts = options
             .scripts
             .clone()

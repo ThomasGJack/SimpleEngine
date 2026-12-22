@@ -115,6 +115,11 @@ const GROUPS: &[(&str, &[&str])] = &[
             "build_atlas",
             "compress_textures",
             "import_asset",
+            "asset_info",
+            "asset_sync",
+            "asset_move",
+            "asset_import_settings",
+            "asset_reimport",
         ],
     ),
     (

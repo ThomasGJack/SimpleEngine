@@ -83,6 +83,7 @@ required-features = ["mcp"]
 workspace = true
 
 [dev-dependencies]
+se_assetpipe.workspace = true
 se_mcp.workspace = true
 se_populate.workspace = true
 se_nav.workspace = true

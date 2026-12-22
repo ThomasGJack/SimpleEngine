@@ -86,6 +86,7 @@ Extension préfixée par **`.se`**, contenu toujours lisible (sauf `.sepak`).
 | `.seprefab` | Modèle d'entité réutilisable | JSON |
 | `.seres` | Manifeste d'une ressource | TOML |
 | `.sepak` | Archive d'assets pour la distribution | Zip |
+| `.semeta` | Fiche d'un asset, à côté de lui : identifiant stable, anciens chemins, réglages d'import | TOML |
 | `.semanifest` | Liste des assets + hash pour le streaming | JSON |
 | `.seserver` | Config serveur (port, slots, tick, `respawn_mode`, `[brain_learning]`) | TOML |
 | `.sesprite` / `.seanim` / `.sepalette` | Pixel art : sprite éditable, animations, palette | JSON |

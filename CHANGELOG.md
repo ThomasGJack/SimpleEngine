@@ -6,6 +6,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ## [Non publié]
 
+### Ajouté
+- **Assets sans lien cassé (phase 133).** Chaque asset a une fiche texte à côté de lui (`arbre.png.semeta`) avec un identifiant qui ne change jamais. On peut ranger, renommer et déplacer ses fichiers, dans l'explorateur ou par l'IA : le moteur les retrouve et l'éditeur réécrit les scènes, prefabs, scripts et `.seproj` qui les désignent. `id:<identifiant>` est accepté partout où un chemin l'est. Réglages d'import par asset (compression, taille maximale, filtre, calques d'un `.psd`), et seule la source modifiée est réimportée. Outils MCP `asset_info`, `asset_sync`, `asset_move`, `asset_import_settings`, `asset_reimport` ; `sebuild --sync-assets`. Un build ne recompresse que les textures modifiées.
+
 ### Modifié
 - **Nouvelle ligne directrice.** `ROADMAP.md` ne contient plus que les règles, l'ordre et les phases à faire ; les phases terminées sont dans `docs/roadmap-archive.md`.
 - **Roadmap par système.** 62 nouvelles phases (110 à 171) pour rendre chaque système de base plus stable, plus optimisé, plus fonctionnel et plus réaliste, en 4 vagues. Nouvelles règles : tout se crée par le MCP ; tout en Rust, sauf exceptions listées dans `docs/decisions.md` ; lumière et physique calculées juste d'abord, puis optimisées à résultat identique.
@@ -20,6 +23,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Tests instables en CI.** Les tests qui mesurent un temps (charge serveur, combat avec latence simulée, voix à 100 bots, anti-triche, sharding, admin, gain FSR, budget Luau) tournent seuls dans nextest ; les tests GPU tournent au plus deux à la fois (groupe `gpu`, lavapipe plantait sous forte concurrence) et sont relancés une fois en CI, affichés « FLAKY » s'ils passent au second essai. Pic du tick social toléré à 100 ms sous `CI` (moyenne du routage vérifiée à part) ; l'avertissement de budget « script lent » ne fait plus échouer le test Luau du gameplay. Sur le PC fixe, chaque runner installe nextest dans son propre dossier (deux installations simultanées se gênaient).
 
 ### Corrigé
+- Édition à plusieurs : un éditeur invité ne peut plus écrire de fichier sur la machine des autres. Le filtre n'existait qu'à l'envoi.
+- Build : un script désigné par une scène (`Script.path`, relatif à `scripts/`) n'est plus pris pour un fichier inutilisé et retiré du jeu.
 - Une scène de serveur peut contenir des objets `Grabbable` : le composant n'était connu qu'après le chargement de la scène, qui échouait. `xr.toml` est toujours gardé dans un jeu exporté.
 - **Téléportation VR sûre en ligne.** Le serveur la traite comme une marche rapide : elle s'arrête aux murs, arrive sur le sol et se recharge avec le temps (en moyenne, au plus deux fois la vitesse de marche). L'anti-triche ne la confond plus avec une triche.
 - **Anti-triche : plus de bannissement d'innocents.** Deux joueurs du même nom étaient suivis comme un seul, qui semblait se téléporter : le serveur donne maintenant un nom distinct à chacun (« Ana », « Ana (2) »). Le rattrapage après une coupure réseau ne passe plus pour de la triche : la vitesse est jugée en moyenne sur 8 s, ou sur un seul relevé au-delà de 2,5 fois la vitesse du joueur. Un joueur n'arrive plus dans un mur.

@@ -11,6 +11,7 @@
 //!   avec la source `Mcp { client, tool }`). Chaque appel est aussi noté dans [`McpLog`].
 
 mod anim;
+mod asset_links;
 mod assetpipe;
 mod audio;
 mod brain;
@@ -65,6 +66,7 @@ mod ui;
 mod vehicle;
 mod world;
 
+pub use asset_links::plan_command;
 pub use bridge::{McpRequest, ToolContent, ToolReply};
 pub use build::{BuildJobs, build_running, last_build, start_build, start_web_build};
 pub use catalog::{AppTools, DOMAINS, Domain, all_tools, domain_coverage, tool_group};

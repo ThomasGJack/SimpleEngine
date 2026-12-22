@@ -17,9 +17,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
+use editor::asset_watch::AssetWatch;
 use editor::gfx::{Gfx, WindowGfx};
 use editor::panels::{EditorUi, Tab, WindowRequest};
-use editor::state::{EditorState, PlayMode};
+use editor::state::{EditorState, PlayMode, Severity};
 use editor::viewport::Viewport;
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition};
@@ -119,6 +120,8 @@ struct App {
     last: Instant,
     started: Instant,
     error: Option<anyhow::Error>,
+    /// Fichiers déplacés ou modifiés hors de l'éditeur (phase 133).
+    assets: Option<AssetWatch>,
 }
 
 impl App {
@@ -302,6 +305,9 @@ impl App {
         self.last = now;
         let profiler = self.state.profiler.clone();
         profiler.begin_frame();
+        if let Some(watch) = &self.assets {
+            watch.poll(&mut self.state);
+        }
         self.state.update(elapsed);
         let rendered = {
             let _s = profiler.scope("rendu");
@@ -525,6 +531,19 @@ fn main() -> Result<()> {
             );
         }
     }
+    // Seulement un vrai projet : ouvert sur un dossier quelconque, l'éditeur n'y sème pas de
+    // fiches.
+    let assets = if options.project.join("assets").is_dir() {
+        match AssetWatch::start(assets_root) {
+            Ok(watch) => Some(watch),
+            Err(e) => {
+                state.say(Severity::Warn, format!("veille des assets inactive : {e}"));
+                None
+            }
+        }
+    } else {
+        None
+    };
     let event_loop = EventLoop::new().context("boucle d'événements impossible")?;
     event_loop.set_control_flow(ControlFlow::Poll);
     let now = Instant::now();
@@ -538,6 +557,7 @@ fn main() -> Result<()> {
         last: now,
         started: now,
         error: None,
+        assets,
     };
     event_loop.run_app(&mut app)?;
     app.state.stop_mcp();

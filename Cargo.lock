@@ -803,6 +803,7 @@ dependencies = [
  "glam 0.34.3",
  "image 0.25.9",
  "se_anim",
+ "se_assetpipe",
  "se_assets",
  "se_audio",
  "se_brain",
@@ -1532,6 +1533,7 @@ dependencies = [
  "glam 0.34.3",
  "pollster",
  "se_anim",
+ "se_assetpipe",
  "se_audio",
  "se_brain",
  "se_build",
@@ -5118,6 +5120,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "se_assetpipe",
+ "se_core",
  "se_render",
  "serde",
  "serde_json",
@@ -5262,7 +5265,9 @@ dependencies = [
  "se_ecs",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "thiserror 2.0.21",
+ "toml",
 ]
 
 [[package]]
@@ -5820,6 +5825,7 @@ dependencies = [
  "bevy_ecs",
  "glam 0.34.3",
  "se_color",
+ "se_core",
  "se_render",
  "serde",
  "serde_json",

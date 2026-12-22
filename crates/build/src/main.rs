@@ -10,6 +10,7 @@
 //!   --runtime FICHIER runtime déjà compilé (saute cargo build)
 //!   --no-optimize     sans pipeline d'assets (tous les assets, archive deflate)
 //!   --web             build navigateur (WebGPU, phase 38) : index.html + client wasm
+//!   --sync-assets     ne construit rien : crée les fiches .semeta et répare les liens (phase 133)
 //!   --server PARAMS   (avec --web) serveur par défaut de la page, ex. ws=ws://1.2.3.4:5001
 //! ```
 
@@ -20,7 +21,7 @@ use se_build::{BuildOptions, DistPlatform, ProjectFile, build};
 
 const USAGE: &str = "usage : sebuild <projet.seproj> [--out DOSSIER] [--steam] \
                      [--platform windows|linux|macos|steamdeck] [--target CIBLE] [--runtime FICHIER] \
-                     [--no-optimize] [--web [--server PARAMS]]";
+                     [--no-optimize] [--sync-assets] [--web [--server PARAMS]]";
 
 fn main() -> Result<()> {
     let workspace = se_build::default_workspace();
@@ -32,6 +33,7 @@ fn main() -> Result<()> {
     let mut runtime = None;
     let mut optimize = true;
     let mut web = false;
+    let mut sync = false;
     let mut server = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -44,6 +46,7 @@ fn main() -> Result<()> {
             "--steam" => steam = true,
             "--no-optimize" => optimize = false,
             "--web" => web = true,
+            "--sync-assets" => sync = true,
             "--server" => server = Some(args.next().context("--server attend des paramètres")?),
             "--platform" => {
                 let name = args.next().context("--platform attend un nom")?;
@@ -80,6 +83,17 @@ fn main() -> Result<()> {
     let Some(project) = project else {
         bail!("aucun fichier .seproj donné ; {USAGE}");
     };
+    if sync {
+        let dir = project.parent().map(PathBuf::from).unwrap_or_default();
+        let assets = ProjectFile::load(&project)?.assets_dir(&dir);
+        let report = se_assetpipe::plan_sync(&assets, false)?;
+        report.plan.apply()?;
+        println!("{}", report.summary());
+        for link in se_assetpipe::ids::broken_links(&assets)? {
+            println!("lien cassé : {} → « {} »", link.file, link.link);
+        }
+        return Ok(());
+    }
     let out = match out {
         Some(out) => out,
         None => PathBuf::from("dist").join(ProjectFile::load(&project)?.executable_name()),

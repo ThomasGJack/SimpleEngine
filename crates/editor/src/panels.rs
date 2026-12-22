@@ -2154,7 +2154,10 @@ fn list_files(root: &std::path::Path) -> Vec<PathBuf> {
             let path = entry.path();
             if path.is_dir() {
                 stack.push(path);
-            } else {
+            } else if path
+                .extension()
+                .is_none_or(|e| e != se_core::META_EXTENSION)
+            {
                 out.push(path);
             }
             if out.len() > 2000 {

@@ -60,6 +60,14 @@ pub enum Command {
         #[serde(default, with = "crate::file_bytes")]
         contents: Option<Vec<u8>>,
     },
+    /// Déplace ou renomme un fichier (phase 133). La destination ne doit pas exister ;
+    /// l'inverse le remet à sa place. Le contenu n'est ni lu ni gardé en mémoire.
+    MoveFile {
+        /// Chemin actuel (déjà résolu et vérifié par l'appelant).
+        from: String,
+        /// Nouveau chemin.
+        to: String,
+    },
     /// Plusieurs commandes exécutées (et annulées) d'un bloc, tout ou rien.
     Batch {
         /// Description affichée dans l'historique.
@@ -88,6 +96,7 @@ impl Command {
             Self::SetComponent { .. } => "set_component",
             Self::RemoveComponent { .. } => "remove_component",
             Self::WriteFile { .. } => "write_file",
+            Self::MoveFile { .. } => "move_file",
             Self::Batch { .. } => "batch",
         }
     }
@@ -113,6 +122,7 @@ impl Command {
             Self::SetComponent { id, name, value } => set(world, registry, id, name, value),
             Self::RemoveComponent { id, name } => remove(world, registry, id, name),
             Self::WriteFile { path, contents } => write_file(path, contents),
+            Self::MoveFile { from, to } => move_file(from, to),
             Self::Batch { label, commands } => batch(world, registry, label, commands),
         }
     }
@@ -326,6 +336,35 @@ fn write_file(
     ))
 }
 
+fn move_file(from: String, to: String) -> Result<(CommandOutput, Command), CommandError> {
+    let (src, dst) = (std::path::Path::new(&from), std::path::Path::new(&to));
+    if !src.is_file() {
+        return Err(CommandError::Io(format!(
+            "fichier à déplacer « {from} » introuvable"
+        )));
+    }
+    if dst.exists() {
+        return Err(CommandError::Io(format!(
+            "déplacement de « {from} » : « {to} » existe déjà"
+        )));
+    }
+    if let Some(dir) = dst.parent()
+        && !dir.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(dir)
+            .map_err(|e| CommandError::Io(format!("dossier « {} » : {e}", dir.display())))?;
+    }
+    std::fs::rename(src, dst)
+        .map_err(|e| CommandError::Io(format!("déplacement de « {from} » vers « {to} » : {e}")))?;
+    Ok((
+        CommandOutput {
+            entity: None,
+            summary: format!("fichier « {from} » déplacé vers « {to} »"),
+        },
+        Command::MoveFile { from: to, to: from },
+    ))
+}
+
 fn batch(
     world: &mut World,
     registry: &ComponentRegistry,
@@ -404,6 +443,29 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), b"un");
         undo_create.apply(&mut world, &registry).unwrap();
         assert!(!std::path::Path::new(&path).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn move_file_undoes_and_never_overwrites() {
+        let dir = std::env::temp_dir().join(format!("se_move_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = |n: &str| dir.join(n).to_string_lossy().into_owned();
+        std::fs::write(p("a"), "a").unwrap();
+        std::fs::write(p("b"), "b").unwrap();
+        let mut world = World::new();
+        let registry = ComponentRegistry::with_base_components();
+        let mv = |from: &str, to: &str| Command::MoveFile {
+            from: p(from),
+            to: p(to),
+        };
+        let e = mv("a", "b").apply(&mut world, &registry).unwrap_err();
+        assert!(e.to_string().contains("existe déjà"), "{e}");
+        assert!(mv("z", "c").apply(&mut world, &registry).is_err());
+        let (_, undo) = mv("a", "x/y").apply(&mut world, &registry).unwrap();
+        assert_eq!(std::fs::read(p("x/y")).unwrap(), b"a");
+        undo.apply(&mut world, &registry).unwrap();
+        assert_eq!(std::fs::read(p("a")).unwrap(), b"a");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -166,12 +166,18 @@ pub fn default_workspace() -> PathBuf {
 /// Projet invalide, compilation échouée, dossier de sortie non vide et inconnu, écriture
 /// impossible.
 pub fn build(options: &BuildOptions) -> Result<BuildReport, BuildError> {
-    let project = ProjectFile::load(&options.project)?;
+    let mut project = ProjectFile::load(&options.project)?;
     let project_dir = options
         .project
         .parent()
         .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
     let assets_dir = project.assets_dir(&project_dir);
+    // Phase 133 : la scène de départ a pu être déplacée depuis.
+    if let Ok(scene) =
+        se_core::asset_path(&assets_dir, &project.start_scene).strip_prefix(&assets_dir)
+    {
+        project.start_scene = scene.to_string_lossy().replace('\\', "/");
+    }
     if options.steam && project.steam.is_none() {
         return Err(BuildError::Project {
             path: options.project.display().to_string(),
@@ -368,6 +374,7 @@ pub fn run_pipeline(
         })?,
         linear_filter: project.filter == "linear",
         minify_json: settings.minify_json,
+        asset_compression: !moddable_assets,
     };
     se_assetpipe::optimize(assets_dir, staging, &options).map_err(|e| BuildError::Pak {
         path: staging.display().to_string(),

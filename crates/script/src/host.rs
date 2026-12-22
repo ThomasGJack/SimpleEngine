@@ -491,7 +491,7 @@ impl ScriptHost {
         let mut ok = 0;
         let mut errors = Vec::new();
         for name in names {
-            let path = self.root.join(name);
+            let path = se_core::asset_path(&self.root, name);
             match std::fs::read_to_string(&path) {
                 Ok(source) => match self.bytecode.get_or_compile(&source, options) {
                     Ok(_) => ok += 1,
@@ -663,7 +663,7 @@ impl ScriptHost {
             self.failed.insert(name.to_owned(), message.to_string());
             return Err(message);
         }
-        let path = self.root.join(name);
+        let path = se_core::asset_path(&self.root, name);
         let result = std::fs::read_to_string(&path)
             .map_err(|e| ScriptError::Io {
                 path: path.display().to_string(),
@@ -941,7 +941,7 @@ impl ScriptHost {
         if let Some(loaded) = self.scripts.get(name) {
             return Ok(loaded.source.clone());
         }
-        let path = self.root.join(name);
+        let path = se_core::asset_path(&self.root, name);
         std::fs::read_to_string(&path).map_err(|e| ScriptError::Io {
             path: path.display().to_string(),
             message: e.to_string(),

@@ -311,7 +311,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 *(Des liens qui ne cassent plus et des textures pour chaque machine.)*
 
-### [ ] Phase 133 — Assets sans lien cassé
+### [x] Phase 133 — Assets sans lien cassé
 - **Vague :** 2
 - **Livrables :** identifiant stable par asset, lisible dans un fichier texte à côté, chemins toujours acceptés ; réglages d'import par asset ; réimport du seul fichier modifié.
 - **Validé si :** déplacer 100 fichiers du projet de démo ne casse aucune scène.
