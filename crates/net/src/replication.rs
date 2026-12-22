@@ -39,6 +39,11 @@ pub const LOCAL_FIELDS: &[(&str, &str)] = &[
     ("Allure", "predicted"),
     ("Allure", "predicted_tick"),
     ("Allure", "predicted_from"),
+    // Phase 141 : le battant voyage dans les instantanés, son avancement ne sert qu'au serveur.
+    ("NavDoor", "request"),
+    ("NavDoor", "open"),
+    ("NavDoor", "hold"),
+    ("Weapon", "last_fire_tick"),
 ];
 
 /// `true` si `name` voyage dans les instantanés binaires plutôt qu'en JSON.

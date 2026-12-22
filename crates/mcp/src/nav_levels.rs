@@ -100,12 +100,13 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "nav_door_set",
-            description: "Change une porte NavDoor existante (`id`) : `locked` true ou false (verrouillée, elle devient un mur pour la navigation), `open: true` demande une ouverture (elle se referme ensuite seule). Annulable.",
+            description: "Change une porte NavDoor existante (`id`) : `locked` true ou false (verrouillée, elle devient un mur pour la navigation), `open: true` l'ouvre (elle se referme ensuite seule, sauf avec `stay: true`), `open: false` la ferme. En jeu, un joueur l'ouvre et la ferme avec E. Annulable.",
             schema: object(
                 json!({
                     "id": { "type": "integer", "minimum": 0 },
                     "locked": { "type": "boolean" },
-                    "open": { "type": "boolean" }
+                    "open": { "type": "boolean" },
+                    "stay": { "type": "boolean" }
                 }),
                 &["id"],
             ),
@@ -153,7 +154,7 @@ pub(crate) fn cube_if_missing(root: &std::path::Path) -> Option<Command> {
     })
 }
 
-fn create(components: SerializedComponents) -> Command {
+pub(crate) fn create(components: SerializedComponents) -> Command {
     Command::CreateEntity {
         id: None,
         components,
@@ -162,7 +163,7 @@ fn create(components: SerializedComponents) -> Command {
 }
 
 /// Boîte affichée par le cube unité.
-fn box_entity(
+pub(crate) fn box_entity(
     name: &str,
     center: Vec3,
     yaw: f32,
@@ -182,7 +183,7 @@ fn box_entity(
     c
 }
 
-fn text_arg<'a>(args: &'a Map<String, Value>, key: &str, default: &'a str) -> &'a str {
+pub(crate) fn text_arg<'a>(args: &'a Map<String, Value>, key: &str, default: &'a str) -> &'a str {
     args.get(key).and_then(Value::as_str).unwrap_or(default)
 }
 
@@ -196,7 +197,7 @@ fn pair_arg(args: &Map<String, Value>, key: &str) -> Result<Option<[f32; 2]>, St
         .transpose()
 }
 
-fn reply(value: &Value, text: String) -> Out {
+pub(crate) fn reply(value: &Value, text: String) -> Out {
     Ok((
         vec![json_text(value), ToolContent::Text(text.clone())],
         text,
@@ -227,7 +228,7 @@ impl ToolContext<'_> {
             .ok_or_else(|| format!("argument « {key} » manquant ([x, y, z] attendu)"))
     }
 
-    fn install_levels(&mut self) -> Result<(), String> {
+    pub(crate) fn install_levels(&mut self) -> Result<(), String> {
         crate::populate::install_populate(self.engine).map_err(|e| e.to_string())?;
         // Le serveur et l'éditeur ont déjà la physique 3D ; un outil seul, non.
         if !self.engine.registry.contains("Collider3d") {
@@ -471,7 +472,11 @@ impl ToolContext<'_> {
         if let Some(locked) = args.get("locked").and_then(Value::as_bool) {
             door.locked = locked;
         }
-        door.request = args.get("open").and_then(Value::as_bool) == Some(true);
+        let flag = |key: &str| args.get(key).and_then(Value::as_bool);
+        if let Some(open) = flag("open") {
+            door.set_open(open && flag("stay") == Some(true));
+            door.request = open;
+        }
         self.execute(
             client,
             "nav_door_set",
@@ -670,7 +675,7 @@ impl ToolContext<'_> {
             "nav_door_set" => self.nav_door_set(client, args),
             "nav_elevator_add" => self.nav_elevator_add(client, args),
             "crowd_goto" => self.crowd_goto(client, args),
-            _ => return None,
+            _ => return self.call_action(client, tool, args),
         })
     }
 }
