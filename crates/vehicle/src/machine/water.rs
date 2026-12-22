@@ -490,6 +490,7 @@ impl Machine {
         let still = |v: Vec3| Vec3::select(v.abs().cmpgt(Vec3::splat(1e-6)), v, Vec3::ZERO);
         // Rien ne porte en marche arrière.
         let plane = near * planing(-local.z, size.z) * PLANING_SLOPE;
+        let skid = near * planing(local.x.abs(), size.x) * PLANING_SLOPE;
         let stream = Stream {
             at,
             local: still(local),
@@ -500,6 +501,7 @@ impl Machine {
             skin,
             heave: 0.5 * heave,
             plane,
+            skid,
         };
         for panels in &form.panels {
             stream.push(panels, &depth, !sunk, out, slow);
@@ -564,6 +566,9 @@ struct Stream {
     heave: f32,
     /// Portance de glissement par radian d'attaque.
     plane: f32,
+    /// La même quand la coque dérape de côté : son fond en V la soulève au lieu de la laisser
+    /// trébucher sur son flanc.
+    skid: f32,
 }
 
 impl Stream {
@@ -587,7 +592,7 @@ impl Stream {
             if press {
                 self.press(f, &d, &whole, out);
             }
-            if self.plane > 0.0 {
+            if self.plane > 0.0 || self.skid > 0.0 {
                 self.drag::<true>(f, &whole, slow);
             } else {
                 self.drag::<false>(f, &whole, slow);
@@ -631,7 +636,8 @@ impl Stream {
         let ahead = (-v.z).max(0.0);
         let attack = (ahead * PLANING_TRIM + (v.x * n.x + v.y * n.y) / area).max(0.0);
         let press = 0.5 * WATER_DENSITY * self.plane * ahead * attack;
-        Vec3::new(-n.x, -n.y, -n.y * PLANING_TRIM) * press
+        let aside = 0.5 * WATER_DENSITY * self.skid * v.x.abs() * (v.x * n.x / area).max(0.0);
+        Vec3::new(-n.x, -n.y, -n.y * PLANING_TRIM) * press - Vec3::Y * (n.y * aside)
     }
 
     fn press(&self, f: &Panels, d: &[Lane; 3], whole: &Lane, out: &mut Loads) {
@@ -685,18 +691,23 @@ impl Stream {
             let rise = (v[0] * up.x + v[1] * up.y + v[2] * up.z) * self.heave * n[1];
             // Voir `glide`.
             let [nx, ny] = [f.normal[0][k], f.normal[1][k]];
-            let press = if GLIDE {
+            let (press, aside) = if GLIDE {
                 let ahead = (-v[2]).max(0.0);
                 let attack = ahead * PLANING_TRIM + (v[0] * nx + v[1] * ny) / f.area[k].max(1e-9);
                 let under = f32::from(u8::from(ny < 0.0));
-                HALF * self.plane * ahead * attack.max(0.0) * under
+                let skid = (v[0] * nx / f.area[k].max(1e-9)).max(0.0);
+                (
+                    HALF * self.plane * ahead * attack.max(0.0) * under,
+                    HALF * self.skid * v[0].abs() * skid * under,
+                )
             } else {
-                0.0
+                (0.0, 0.0)
             };
             let x =
                 (v[0] * v[0].abs() * n[0] * self.side * HALF - up.x * rise + press * nx) * whole[k];
-            let y =
-                (v[1] * v[1].abs() * n[1] * self.side * HALF - up.y * rise + press * ny) * whole[k];
+            let y = (v[1] * v[1].abs() * n[1] * self.side * HALF - up.y * rise
+                + (press + aside) * ny)
+                * whole[k];
             let z = (v[2] * v[2].abs() * (n[2] * self.front + f.area[k] * self.skin) * HALF
                 - up.z * rise
                 + press * ny * PLANING_TRIM)

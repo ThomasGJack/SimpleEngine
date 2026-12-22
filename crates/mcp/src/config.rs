@@ -186,20 +186,33 @@ impl McpConfig {
     /// # Errors
     /// [`McpConfigError`] si le fichier est illisible, invalide, ou ne peut être créé.
     pub fn load_or_create(path: &Path) -> Result<Self, McpConfigError> {
+        Self::load_or_create_on(path, None)
+    }
+
+    /// Comme [`Self::load_or_create`], avec un port choisi au lancement (`--mcp-port`). Un
+    /// fichier créé ici le porte, pour que l'IA qui le lit trouve le serveur ; un fichier
+    /// existant n'est pas modifié, un autre programme peut s'en servir.
+    ///
+    /// # Errors
+    /// [`McpConfigError`] si le fichier est illisible, invalide, ou ne peut être créé.
+    pub fn load_or_create_on(path: &Path, port: Option<u16>) -> Result<Self, McpConfigError> {
         let io = |e: std::io::Error| McpConfigError::Io {
             path: path.display().to_string(),
             message: e.to_string(),
         };
         if !path.exists() {
-            let config = Self::with_client("claude-code");
+            let mut config = Self::with_client("claude-code");
+            config.port = port.unwrap_or(config.port);
             config.save(path)?;
             return Ok(config);
         }
         let text = std::fs::read_to_string(path).map_err(io)?;
-        toml::from_str(&text).map_err(|e| McpConfigError::Parse {
+        let mut config: Self = toml::from_str(&text).map_err(|e| McpConfigError::Parse {
             path: path.display().to_string(),
             message: e.to_string(),
-        })
+        })?;
+        config.port = port.unwrap_or(config.port);
+        Ok(config)
     }
 
     /// Écrit la configuration en TOML.
@@ -228,6 +241,24 @@ mod tests {
         let a = generate_token();
         assert_eq!(a.len(), 64);
         assert_ne!(a, generate_token());
+    }
+
+    #[test]
+    fn a_new_file_names_the_port_in_use() {
+        let dir = std::env::temp_dir().join(format!("se_mcp_port_{}", std::process::id()));
+        let path = dir.join("mcp.toml");
+        let made = McpConfig::load_or_create_on(&path, Some(7899)).unwrap();
+        assert_eq!(made.port, 7899);
+        assert_eq!(McpConfig::load_or_create(&path).unwrap(), made);
+        // Le fichier d'un autre programme garde son port.
+        assert_eq!(
+            McpConfig::load_or_create_on(&path, Some(7900))
+                .unwrap()
+                .port,
+            7900
+        );
+        assert_eq!(McpConfig::load_or_create(&path).unwrap().port, 7899);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

@@ -491,6 +491,7 @@ const SERVER_ONLY: &[&str] = &[
     "SimViewer",
     "Skills",
     "SoftShape",
+    "SpaceFlight",
     "Stroll",
     "StructurePart",
     "StructureWear",

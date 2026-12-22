@@ -70,7 +70,7 @@ const USUAL: &[(&str, &str)] = &[
 
 /// Composants gérés par le moteur pendant la partie (ou par l'arbre de la Hiérarchie) : les ajouter
 /// à la main n'a pas de sens, le menu ne les propose pas.
-pub const ENGINE_COMPONENTS: [&str; 43] = [
+pub const ENGINE_COMPONENTS: [&str; 47] = [
     "Bolt",
     "Cable",
     "CameraFollow",
@@ -107,6 +107,10 @@ pub const ENGINE_COMPONENTS: [&str; 43] = [
     "Seats",
     "Shock",
     "SoftShape",
+    "SpaceClock",
+    "SpaceFlight",
+    "SpacePart",
+    "SpaceTrack",
     "StructureWear",
     "Terrain",
     "TerrainWear",

@@ -85,3 +85,39 @@ fn bad_scene_gives_readable_error() {
         "{stderr}"
     );
 }
+
+/// Un projet neuf, sans scène : son dossier suffit, la partie s'ouvre vide pour l'IA, et le
+/// fichier MCP créé porte le bon port.
+#[test]
+fn an_empty_project_opens_for_an_ai() {
+    let dir = std::env::temp_dir().join(format!("se_projet_vide_{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("assets")).unwrap();
+    std::fs::write(
+        dir.join("jeu.seproj"),
+        "version = 1\nname = \"Neuf\"\nstart_scene = \"scenes/a.sescene\"\n",
+    )
+    .unwrap();
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let config = dir.join("mcp.toml");
+    let (port, project) = (port.to_string(), dir.to_str().unwrap());
+    let args = ["--project", project, "--headless", "--ticks", "5", "--fast"];
+    let mut with_ai = args.to_vec();
+    with_ai.extend(["--mcp", "--mcp-port", &port, "--mcp-config"]);
+    with_ai.push(config.to_str().unwrap());
+    let stdout = run_client(&with_ai);
+    assert!(stdout.contains("la partie commence vide"), "{stdout}");
+    let written = std::fs::read_to_string(&config).unwrap();
+    assert!(written.contains(&format!("port = {port}")), "{written}");
+
+    // Sans IA pour la construire, la scène manquante reste une erreur.
+    let output = Command::new(env!("CARGO_BIN_EXE_client"))
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let _ = std::fs::remove_dir_all(dir);
+}

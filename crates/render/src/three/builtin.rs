@@ -1,6 +1,6 @@
 //! Modèles intégrés au moteur, utilisables sans fichier : `@sapin`, `@arbre`, `@cube`, `@plan`,
-//! `@sphere`, `@bouteille` (de gaz), `@cylindre`, les meubles de [`super::furniture`], les
-//! plantes et les animaux de [`super::wildlife`].
+//! `@sphere`, `@bouteille` (de gaz), `@cylindre`, `@cone`, `@planete_bleue`, `@planete_grise`,
+//! les meubles de [`super::furniture`], les plantes et les animaux de [`super::wildlife`].
 //! Pratiques pour l'IA (forêt de test en une ligne) et pour les tests.
 
 use std::f32::consts::TAU;
@@ -12,8 +12,8 @@ use super::wildlife::{WILDLIFE, wildlife};
 use super::{MaterialData, MeshData, ModelData, Vertex3d};
 
 /// Noms des modèles intégrés acceptés par [`ModelData::builtin`].
-pub const BUILTIN_MODELS: [&str; 49] = {
-    let mut names = ["@sapin"; 49];
+pub const BUILTIN_MODELS: [&str; 52] = {
+    let mut names = ["@sapin"; 52];
     names[1] = "@arbre";
     names[2] = "@feuillu";
     names[3] = "@cube";
@@ -21,14 +21,17 @@ pub const BUILTIN_MODELS: [&str; 49] = {
     names[5] = "@sphere";
     names[6] = "@bouteille";
     names[7] = "@cylindre";
+    names[8] = "@cone";
+    names[9] = "@planete_bleue";
+    names[10] = "@planete_grise";
     let mut i = 0;
     while i < FURNITURE.len() {
-        names[8 + i] = FURNITURE[i].0;
+        names[11 + i] = FURNITURE[i].0;
         i += 1;
     }
     let mut i = 0;
     while i < WILDLIFE.len() {
-        names[8 + FURNITURE.len() + i] = WILDLIFE[i].0;
+        names[11 + FURNITURE.len() + i] = WILDLIFE[i].0;
         i += 1;
     }
     names
@@ -51,9 +54,19 @@ impl ModelData {
             // Remplace un modèle introuvable ; absent de la liste, car personne ne le choisit.
             MISSING_MODEL => Some(Self::cube(1.0, [1.0, 0.0, 0.8, 1.0])),
             "@bouteille" => Some(Self::turned(name, &gas_bottle())),
-            "@cylindre" | "@cylinder" => Some(Self::cylinder(0.5, 1.0, 32, [0.8, 0.8, 0.8, 1.0])),
+            "@cylindre" | "@cylinder" => Some(Self::cylinder(0.5, 1.0, 48, [0.8, 0.8, 0.8, 1.0])),
+            "@cone" => Some(Self::cone()),
+            "@planete_bleue" => Some(super::planet::planet(name, true)),
+            "@planete_grise" => Some(super::planet::planet(name, false)),
             _ => furniture::furniture(name).or_else(|| wildlife(name)),
         }
+    }
+
+    /// Cône de 1 m de haut et de diamètre, centré sur l'origine, pointe en haut.
+    fn cone() -> Self {
+        let mut mesh = MeshData::empty("cone", 0);
+        mesh.add_cone(Vec3::NEG_Y * 0.5, 0.5, 0.0, 1.0, 48);
+        Self::single("@cone", mesh.vertices, mesh.indices, [0.8, 0.8, 0.8, 1.0])
     }
 
     /// Cylindre vertical fermé, centré sur l'origine.
