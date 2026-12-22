@@ -1,71 +1,137 @@
-# Mods (Greffe)
+# Mods
 
-A game made with SimpleEngine can accept **mods** if its creator wants it. Mods are **off by default**: the game creator chooses what is moddable, the player chooses what to install, and in multiplayer the server enforces its own mods. *Version française : [Mods](Mods).*
+This page shows how to open your game to mods, write one and install one. A **mod** is an addition made by a player: a car, a translation, a rule. *Version française : [Mods](Mods).*
 
-## For the game creator
+Mods are off by default. The creator decides what can change, players decide what they install and, online, the server enforces its own mods.
 
-1. Open what is moddable in the `[mods]` section of the `.seproj` (the editor's "Mods" panel or the MCP tool `mod_set_moddable`):
+<p align="center"><img src="https://raw.githubusercontent.com/ThomasGJack/SimpleEngine/main/docs/images/navigateur_mods.jpg" alt="In-game Mods screen: list, sorting, Install and Uninstall buttons" width="760"></p>
+
+## Open your game to mods
+
+In the editor, the **Mods** tab lets you tick what can be changed. An AI does the same with `mod_set_moddable`. The result is stored in the `.seproj`:
 
 ```toml
 [mods]
 enabled = true
 components = ["Name", "Sprite", "Transform"]   # components a mod may add or change
-data = ["donnees/*.json"]                      # patchable data
-replaceable = ["voitures/*.png"]               # replaceable assets
-hooks = ["on_vehicle_spawn"]                   # open Luau hooks
-permissions = ["entities", "ui"]               # API tables granted to mod scripts
-total_conversion = false                       # total conversions refused by default
+data = ["donnees/*.json"]                      # data a mod may patch
+replaceable = ["voitures/*.png"]               # images, sounds or models it may replace
+hooks = ["on_vehicle_spawn"]                   # moments when a mod script may act
+permissions = ["entities", "ui", "hooks"]      # parts of the API granted to scripts
+total_conversion = false                       # a mod may not replace the whole game
 ```
 
-2. The build exports a **mod kit** (`game/modkit/`: open data and assets, component schemas, hook list, generated docs) that the editor opens with `--modkit`.
+Available permissions: `entities`, `ui`, `audio`, `input`, `render`, `net_events`, `db`, `hooks`, `exports`. Purely visual mods need none of them.
 
-## For modders
+The build adds a **mod kit** to the game, in `game/modkit/`. It only holds what you opened, with its documentation. Modders open it like this:
 
-A mod is a folder or a `.semod` archive:
-
-```
-author.my_mod/
-  mod.toml            # id, name, version (semver), license, compatibility, dependencies, permissions
-  assets/             # adds or replaces files (replaceable ones only)
-  patches/            # donnees/vehicules.json.patch (JSON Merge Patch) or .jsonpatch (JSON Patch)
-  server/ client/ shared/   # Luau scripts
-  i18n/fr.json, i18n/en.json
+```bash
+cargo run --release -p editor -- --modkit path/to/game/modkit
 ```
 
-- **Patches**: JSON Merge Patch; arrays of objects are merged by `id` (`"_remove": true` removes an item).
-- **Scripts**: Luau sandbox; `export(name, fn)` / `exports["author.mod"].name()` between mods, `events.on/emit` (namespace = mod id), `hooks.on("on_vehicle_spawn", fn)`, `mod.set/get` for data (stored in the ECS under `<id>:Name`). Touching an API table that was not granted stops the mod; 3 crashes disable it.
-- **Load order**: dependencies only. Two unrelated mods changing the same key block the launch with a message naming both.
+## Write a mod
 
-### With AI (MCP)
+A mod is a folder, or a `.semod` archive:
+
+```
+alex.yellow-taxi/
+  mod.toml                    mod manifest
+  assets/                     added or replaced files
+  patches/                    data changes
+    donnees/vehicules.json.patch
+  server/  client/  shared/   Luau scripts
+  i18n/en.json                translatable texts
+```
+
+The identifier is `author.name`, using lowercase letters, digits and hyphens. A minimal manifest:
+
+```toml
+version = 1
+id = "alex.yellow-taxi"
+name = "Yellow taxi"
+mod_version = "1.0.0"
+license = "CC-BY-4.0"
+
+[compat]
+game = "my-town"           # game identifier, given by the mod kit
+game_version = ">=0.1"
+
+[dependencies]
+"lib.common-ui" = "^2.0"   # optional
+
+[permissions]
+requests = ["entities"]
+```
+
+**Change data.** A `.patch` file uses JSON Merge Patch: it only holds what changes. Objects in a list are matched by `id`, and `"_remove": true` removes one. JSON Patch is accepted too, with the `.jsonpatch` extension.
+
+**Add a script.** It runs in a sandbox, with no access to files or the Internet. It can:
+
+- act at a moment opened by the game: `hooks.on("on_vehicle_spawn", fn)`;
+- keep a value on an object: `mod.set(e, "Turbo", v)` and `mod.get(e, "Turbo")`;
+- offer a function to other mods: `export("name", fn)`, called with `exports["alex.yellow-taxi"].name()`.
+
+A script that uses a permission it was not granted is stopped at once. After three crashes, the mod is disabled.
+
+**Load order.** It follows dependencies. If two unrelated mods change the same value, the game does not start and names both.
+
+### With an AI
+
+"Create a mod that adds a yellow taxi, then check it" is enough.
 
 | Tool | Purpose |
 |---|---|
-| `mod_create` | Creates the skeleton (`donnees` data, `script` or `asset`) |
-| `mod_check` | Manifest, compatibility, permissions, dependency graph, applying it on the game |
-| `mod_test` | Runs the server scripts headless: errors, crashes, created entities, ms per tick |
-| `mod_translate` | Lists keys to translate, then writes the texts translated by the AI |
-| `mod_publish` | Signs (the author's key stays outside the mod), publishes to the depot, creates a modpack and its short code |
+| `mod_create` | creates the folder and the manifest |
+| `mod_check` | checks the manifest, compatibility, permissions and conflicts |
+| `mod_test` | runs the server scripts without a window and times them |
+| `mod_translate` | lists the texts to translate, then writes the translation |
+| `mod_publish` | signs the mod and adds it to the project depot; can create a modpack |
 
-## For players
+Signing uses a key created on the first call and kept outside the mod. Back it up: it proves that later versions come from you.
 
-- `client --mods FOLDER` or the `mods/` folder next to the game; `--no-mods` to play without.
-- **Profiles**: `--profile NAME` keeps a separate set of mods (`profils/<name>/mods/` in the player's data).
-- **Modpacks**: `--depot FOLDER --modpack CODE` installs every mod of a modpack from its short code (8 characters; dashes and lower case accepted).
-- **Updates**: `--mods-update` updates the profile's mods and prints the changelog.
-- **Safe mode**: if a launch with mods crashes, the next one starts without mods.
+## Install mods
+
+Put mods in a `mods/` folder next to the game, or use the **Mods** button in the main menu. Changes apply on the next launch. If the game crashes with mods, the following launch runs without them.
+
+| Game option | Effect |
+|---|---|
+| `--mods FOLDER` | uses another folder |
+| `--no-mods` | plays without mods |
+| `--profile NAME` | keeps a separate set of mods |
+| `--depot FOLDER --modpack CODE` | installs a set from its 8-character code |
+| `--depot FOLDER --mods-update` | updates the profile's mods and shows what changed |
+| `--portal URL --install author.mod` | installs from an online portal |
+
+A **depot** is a plain folder of mods to share. A **modpack** is a list of mods with their exact versions.
 
 ## Multiplayer
 
-The server enforces its mods (`[mods]` section of the `.seserver`): players see "moddé" (modded) or "vanilla" and the download size, the client downloads the mods by hash (`--mods-url`), and the server refuses a missing, modified or killed mod with a message naming it. By default only signed mods are accepted; optional client mods go through a whitelist, and none are allowed in ranked games.
+The server picks its mods in its `.seserver`:
 
-## The se.simplegames.fr portal
+```toml
+[mods]
+dir = "mods"            # mods folder, next to the .seserver
+verified_only = true    # signed mods only (default)
+ranked = false          # true: no personal mods accepted
+```
 
-The portal publishes mods after an automatic analysis and a **human review**. It has modder profiles, comments, ratings, bug tracking, badges and game jams. A mod reported three times goes back to review; adult content is hidden by default. SimpleEngine takes **no commission**; a mod can be paid only if the game creator allows it. In game: `client --portal URL --install author.mod`.
+The game downloads them before joining, with `--mods-url`, and checks their hash. They use the TCP port with the same number as the game's UDP port: open both. A player with a missing or modified mod is refused, with a message naming it. `client_whitelist` allows specific personal mods.
 
-## Native mods (DLL)
+## Share online
 
-A mod may ship a native library (`[native]` section of `mod.toml`). This code is **outside the sandbox**: it is installed by hand only, the game asks the player before loading it (and asks again if the mod changes), and servers with anti-cheat refuse it.
+**Portal.** The `se_portal` program hosts mods with profiles, ratings, comments and bug tracking. Every upload is analysed, then reviewed by a person before it is published. SimpleEngine takes no commission, and a mod can only be paid if the game's creator agrees. The portal is planned at se.simplegames.fr; until then, use a shared folder or your own portal.
 
-## In-game browser and Steam Workshop
+**Steam Workshop.** A game built with Steam installs, at startup, the signed mods the player is subscribed to. To publish:
 
-The main menu has a **Mods** button: browse the depot (`--depot`) or the portal (`--portal`), filter by tag, sort, and install or uninstall in one click (applies on next launch). Mods you subscribe to on the **Steam Workshop** are installed at startup into the active profile if they are signed. To publish: `client --project game.seproj --workshop-publish my_mod.semod`.
+```bash
+client --project game.seproj --workshop-publish my-mod.semod
+```
+
+## Native mods
+
+A mod may ship a compiled library (`[native]` section). It runs outside the script sandbox, with the same rights as the game on your computer.
+
+> [!WARNING]
+> Only install a native mod if you know its author. It has to be copied by hand, and the game asks for your consent, again after every change. Servers with anti-cheat refuse it.
+
+**Next (in French):** [Luau scripts](Scripts-Luau) · [Multiplayer](Multijoueur) · [Publish and sell your game](Publier-et-vendre-son-jeu)
