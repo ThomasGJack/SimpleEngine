@@ -22,7 +22,7 @@ Le **MCP** (Model Context Protocol) est un protocole ouvert qui permet à un ass
 | Ressources | `list_resources`, `restart_resource`, `push_assets` |
 | Serveur | `list_players`, `server_metrics`, `spawn_bots`, `kick_bots` |
 | Physique | `mechanism_create` (porte, pont de corde, grue), `joint_create`, `joint_set`, `collider_fit`, `physics_raycast` |
-| Véhicules | `vehicle_spawn`, `vehicle_set_params`, `vehicle_bench`, `vehicle_status` ([Voitures réalistes](Voitures-realistes)) |
+| Véhicules | `vehicle_design`, `vehicle_part`, `vehicle_repair` ([Atelier de véhicules](Atelier-de-vehicules)), `vehicle_spawn`, `vehicle_set_params`, `vehicle_bench`, `vehicle_status` ([Voitures réalistes](Voitures-realistes)) |
 | Pixel art | `sprite_create`, `sprite_draw`, `sprite_recolor`, `sprite_preview`, `anim_add_frame`, `anim_generate` |
 | Build | `build_game`, `build_status` |
 | Fiabilité | `system_list`, `system_enable`, `tick_threads`, `test_panic`, `upgrade_files`, `session_record`, `session_stop`, `session_replay` |
@@ -39,6 +39,26 @@ L'IA peut aussi **jouer** à ton jeu : lire l'interface, appuyer sur les actions
 ## Réflexion IA
 
 Chaque script peut avoir un fichier `.seflow` à côté : le déroulé du script expliqué étape par étape, avec les lignes concernées et des liens vers le journal IA. L'éditeur l'affiche dans la vue **Réflexion IA** : tu comprends ce que fait un script sans lire le code.
+
+## Textes et langues
+
+« Traduis le menu de mon jeu en arabe et en hindi » suffit. Dans un écran `.seui`, un texte écrit `@menu.play` prend la traduction de cette clé ; l'IA remplit les langues avec `set_translations`, change celle du jeu avec `set_language`, puis vérifie sur une capture. En arabe et en hébreu, l'écran se met en miroir tout seul.
+
+Avec `"rich": true`, une phrase mélange les styles et les icônes : `Appuie sur [icon=ui/e.png] pour [b]ouvrir[/b] [color=#f2782a]la porte[/color]`. Le même réglage existe sur le composant `UiLabel`.
+
+Un nœud `input` est un champ de texte : nom du joueur, recherche, message. Il accepte toutes les écritures, claviers japonais et chinois compris. L'IA y écrit avec `ui_type`.
+
+## Interface reliée au monde
+
+- « Ajoute une minimap » : `ui_add_minimap` la pose et elle suit le joueur, sans autre réglage. Avec `full_map`, le jeu reçoit aussi une grande carte, avec légende et zoom ; un script l'ouvre par `ui.open("carte")`.
+- « Montre la boulangerie sur la carte » : `add_map_marker`. Avec `edge`, le repère reste au bord quand le lieu est loin, comme un objectif de quête.
+- « Pose un panneau "Ouvert" devant la porte » ou « affiche son nom au-dessus du marchand » : `add_world_panel`. Un écran `.seui` avec des boutons devient un écran cliquable dans la scène.
+- « Je veux un style parchemin » : `ui_set_theme` change tous les écrans d'un coup et prévient si un texte devient peu lisible. Thèmes livrés : `forge`, `light`, `midnight`, `parchment`, `arcade`.
+- « Fais arriver l'inventaire par le bas » : `ui_set_transition`.
+
+L'accessibilité vient avec le moteur : importe l'écran d'options (`ui_import_template options`), et la taille du texte, le contraste, les sous-titres, le mouvement réduit et le filtre pour daltoniens agissent sur tout le jeu, 3D comprise.
+
+Pour aller plus loin, voir [Un jeu accessible à tous](Accessibilite).
 
 ## Génération procédurale (Semis)
 

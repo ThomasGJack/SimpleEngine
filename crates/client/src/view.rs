@@ -285,9 +285,6 @@ where
             se_render::Sprite::uv_from_pixels(rect, texture_size)
         });
         sprites.push(se_render::Sprite {
-            texture,
-            position: transform.translation,
-            size: sprite.size * transform.scale,
             rotation: transform.rotation,
             color: sprite.color,
             filter: sprite
@@ -295,6 +292,11 @@ where
                 .map(to_render_filter)
                 .or_else(|| textures.filter_of(&sprite.image)),
             uv,
+            ..se_render::Sprite::new(
+                texture,
+                transform.translation,
+                sprite.size * transform.scale,
+            )
         });
     }
     Ok(sprites)

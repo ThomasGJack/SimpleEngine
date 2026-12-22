@@ -156,38 +156,24 @@ declare liquid: {
     optics: (args: {liquid: string, angles: {number}?, meters: {number}?}) -> any,
 }
 
--- Chaleur et feu : allumer, éteindre, mesurer
-declare heat: {
-    -- Allume, chauffe ou refroidit un objet en vraie matière ou une cuve ; renvoie son identifiant.
-    object: (args: {id: EntityId, ignite: boolean?, watts: number?, celsius: number?, face: string?, insulated: boolean?, seconds: number?, start_celsius: number?, stop: boolean?}) -> EntityId,
-    -- Crée ou modifie l'air d'une pièce fermée : chaleur, oxygène et fumée.
-    room: (args: {id: EntityId?, name: string?, position: {number}?, size: {number}?, opening: {number}?, open: boolean?}) -> EntityId,
-    -- Verse de l'eau ("water") ou de la mousse ("foam") sur un objet ou un endroit.
-    spray: (args: {id: EntityId?, name: string?, target: EntityId?, position: {number}?, agent: string?, liters_per_minute: number?, radius: number?, liters: number?, on: boolean?}) -> EntityId,
-    -- Températures en °C, flammes, combustible et résistance restants de tout ce qui est chaud.
-    state: (args: {id: EntityId?}) -> {objects: {any}, rooms: {any}, computed: number, problems: {string}},
-    -- Ce que subit quelqu'un à cet endroit ; danger : "aucun", "douloureux" ou "mortel".
-    at: (position: {number}) -> {air_celsius: number, oxygen_percent: number, smoke_g_per_m3: number, radiation_kw_per_m2: number, in_flames: boolean, danger: string},
-    -- Couleur d'un objet chauffé à cette température (loi de Planck).
-    glow: (celsius: number) -> {celsius: number, color: {number}, luminance_cd_per_m2: number, visible: boolean},
-}
-
--- Gaz réels : pression, fuites, vérins, explosions
-declare gas: {
-    -- Crée ou règle un volume de gaz réel : kind = "room", "tank", "balloon" ou "cabin" ; pression en bars au-dessus de l'air, température en °C.
-    volume: (args: {id: EntityId?, name: string?, kind: string?, position: {number}?, size: {number}?, shape: string?, gas: string?, mix: {{gas: string, share: number?, mass: number?}}?, add: {{gas: string, share: number?, mass: number?}}?, pressure: number?, mass: number?, temperature: number?, heating: number?, insulated: boolean?, shell: {material: string?, thickness_mm: number?}?, breakable: boolean?, movable: boolean?}) -> EntityId,
-    -- Relie deux volumes de gaz (trou, porte, tuyau, vanne, pompe) ; sans « to », le gaz fuit dans l'air autour.
-    link: (args: {id: EntityId?, name: string?, from: EntityId?, to: EntityId?, position: {number}?, diameter: number?, length: number?, open: number?, one_way: boolean?, pump: {flow: number?, max_pressure: number?, on: boolean?}?}) -> EntityId,
-    -- Crée un vérin et renvoie sa tige, ou la commande : drive = 1 la sort, -1 la rentre, 0 l'arrête. « flow » (L/min) en fait un vérin hydraulique.
-    piston: (args: {id: EntityId?, name: string?, position: {number}?, direction: {number}?, diameter: number?, rod: number?, stroke: number?, chamber: EntityId?, pressure: number?, flow: number?, drive: number?}) -> EntityId,
-    -- Allume une étincelle dans un volume ; erreur si le mélange ne peut pas brûler.
-    ignite: (args: {id: EntityId}) -> EntityId,
-    -- Fait exploser une charge (kg de TNT) : onde de choc, objets projetés, boule de feu.
-    blast: (args: {name: string?, position: {number}?, tnt: number?}) -> EntityId,
-    -- Pressions, températures, débits, forces et explosions du dernier tick.
-    state: (args: {id: EntityId?}) -> {volumes: {any}, openings: {any}, pistons: {any}, blasts: {any}, problems: {string}},
-    -- Pression en un point : altitude, profondeur sous l'eau ou intérieur d'un volume.
-    pressure: (args: {point: {number}}) -> {point: {number}, absolute_bars: number, temperature_celsius: number, density: number, depth: number, liquid: string?, inside: EntityId?},
+-- Atelier de véhicules : créer, régler, réparer pièce par pièce
+declare vehicle: {
+    -- Crée un véhicule d'une phrase, d'un exemple ou de pièces, et le pose dans la scène.
+    create: (args: {text: string?, example: string?, family: string?, parts: any?, assist: number?, wear: number?, instruments: boolean?, position: {number}?, yaw: number?, name: string?}) -> EntityId,
+    -- Noms des exemples de l'atelier : un ou plusieurs par famille de véhicule.
+    examples: () -> {string},
+    -- Masse (kg), vitesse, énergie restante (0 à 1) et état de chaque pièce (0 à 100).
+    state: (vehicle: EntityId) -> {family: string, mass: number, speed_kmh: number, energy_left: number, parts: {{name: string, kind: string, state: number}}},
+    -- Règle une pièce pendant la partie, ou en ajoute une (kind, size), et renvoie la masse du véhicule (kg).
+    set_part: (vehicle: EntityId, part: string, settings: any) -> number,
+    -- Instruments de bord d'un aéronef : vitesse dans l'air, hauteur, montée, assiette, volets, train, rotor et alertes.
+    instruments: (vehicle: EntityId) -> {airspeed_kmh: number, ground_speed_kmh: number, altitude_m: number, height_m: number, climb_ms: number, heading_deg: number, pitch_deg: number, bank_deg: number, throttle_percent: number, engine_on: boolean?, rotor_percent: number?, flaps_percent: number?, gear_percent: number?, canopy_percent: number?, stall_kmh: number?, ice_percent: number, energy_percent: number, alerts: {string}},
+    -- Tient les commandes d'un véhicule sans joueur, jusqu'au prochain appel : throttle et steer valent -1, 0 ou 1 ; boutons d'un aéronef : throttle_up, throttle_down, yaw_left, yaw_right, config (volets, train, parachute), engine.
+    drive: (vehicle: EntityId, controls: {throttle: number?, steer: number?, buttons: {string}?}) -> (),
+    -- Retire une pièce et renvoie la masse du véhicule (kg).
+    remove_part: (vehicle: EntityId, part: string) -> number,
+    -- Répare une pièce, ou tout le véhicule et son plein, et renvoie les pièces réparées.
+    repair: (vehicle: EntityId, part: string?) -> {string},
 }
 
 -- Casse et corps mous : murs, vitres, caisses, objets déformables
@@ -256,6 +242,10 @@ declare ui: {
     get: (key: string) -> UiValue,
     -- Change la valeur d'un élément de l'écran du dessus.
     set: (key: string, value: UiValue) -> (),
+    -- Affiche la réplique d'un personnage en sous-titre, si le joueur les a gardés. Sans durée : le temps de la lire.
+    subtitle: (text: string, speaker: string?, seconds: number?) -> (),
+    -- Décrit un son important pour les joueurs qui n'entendent pas : montré si le joueur a demandé les légendes des sons.
+    caption: (text: string, seconds: number?) -> (),
 }
 
 -- Déplacement des personnages

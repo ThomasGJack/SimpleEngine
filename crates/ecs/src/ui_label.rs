@@ -39,6 +39,10 @@ pub struct UiLabel {
     /// Fond sombre derrière le texte (à couper pour un viseur).
     #[serde(default = "yes", skip_serializing_if = "Clone::clone")]
     pub background: bool,
+    /// Phase 143 : lit les balises de `text` : `[b]gras[/b]`, `[u]souligné[/u]`,
+    /// `[color=#f2782a]couleur[/color]`, `[icon=ui/piece.png]` (`[[` pour un crochet).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub rich: bool,
 }
 
 /// Point de départ de la position d'un [`UiLabel`].
@@ -70,6 +74,10 @@ fn yes() -> bool {
 }
 
 impl UiLabel {
+    /// Fond derrière le texte (couleur sRGB et opacité) : assez opaque pour rester lisible
+    /// devant un décor blanc.
+    pub const BACK: (u32, f32) = (0x14_14_18, 0.94);
+
     /// Texte visible en haut à gauche, taille et couleur par défaut.
     #[must_use]
     pub fn new(text: impl Into<String>) -> Self {
@@ -82,6 +90,7 @@ impl UiLabel {
             visible: true,
             player: 0,
             anchor: LabelAnchor::TopLeft,
+            rich: false,
             background: true,
         }
     }

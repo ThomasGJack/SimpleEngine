@@ -83,7 +83,8 @@ fn drive(frame: &XrFrame) -> MoveInput {
 }
 
 /// Boutons du gameplay : A saute (ou frein à main), X monte et descend d'un véhicule, clic
-/// du stick gauche court, Y et B pour le palonnier d'un avion.
+/// du stick gauche court, Y et B pour le palonnier d'un avion, clic du stick droit
+/// pour ses volets ou un parachute.
 fn buttons(frame: &XrFrame) -> u8 {
     use se_vehicle::controls as c;
     let [left, right] = [frame.hand(Hand::Left), frame.hand(Hand::Right)];
@@ -93,6 +94,7 @@ fn buttons(frame: &XrFrame) -> u8 {
         (left.buttons & BUTTON_STICK != 0, c::BUTTON_SPRINT),
         (left.buttons & BUTTON_SECONDARY != 0, c::BUTTON_YAW_LEFT),
         (right.buttons & BUTTON_SECONDARY != 0, c::BUTTON_YAW_RIGHT),
+        (right.buttons & BUTTON_STICK != 0, c::BUTTON_CONFIG),
         (left.trigger > PRESS_THRESHOLD, c::BUTTON_SLOW),
     ]
     .into_iter()

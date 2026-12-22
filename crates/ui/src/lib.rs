@@ -4,7 +4,11 @@
 //! - widgets minimaux : panneau, texte, image, bouton ;
 //! - focus au clavier / à la manette (navigation spatiale) et à la souris ;
 //! - rendu par sprites `se_render` (texte rastérisé par `ab_glyph`, mis en cache) ;
-//! - polices de secours (japonais, chinois : [`Font::default_with_fallbacks`]) ;
+//! - toutes les écritures (arabe, hébreu, hindi, japonais…) mises en forme par Parley, avec
+//!   des polices de secours ([`Font::default_with_fallbacks`]) et une interface en miroir
+//!   ([`Ui::set_right_to_left`]) ;
+//! - gras, couleurs et icônes dans une phrase ([`RichText`]) ;
+//! - thèmes ([`ThemeFile`]), transitions entre écrans ([`Transition`]), cartes ([`MapView`]) ;
 //! - accessibilité : taille des textes, contraste élevé, filtres daltonisme, sous-titres
 //!   ([`AccessibilitySettings`], [`Subtitles`]).
 //!
@@ -25,31 +29,45 @@
 
 mod accessibility;
 mod draw;
+mod edit;
 mod error;
 mod flow;
 mod font;
+mod map;
+pub mod reader;
 #[cfg(feature = "render")]
 mod render;
+mod rich;
 mod seui;
+mod shape;
 pub mod templates;
 mod theme;
+mod transition;
 mod tree;
 
 pub use accessibility::{
     ACCESSIBILITY_FILE, ACCESSIBILITY_VERSION, AccessibilitySettings, MAX_SUBTITLE_LINES,
-    SUBTITLE_SCALE_RANGE, SubtitleKind, SubtitleLine, Subtitles,
+    SUBTITLE_SCALE_RANGE, SubtitleKind, SubtitleLine, Subtitles, reading_time,
 };
-pub use draw::{Color, DrawCmd, Rect, hex, srgb};
+pub use draw::{Color, DrawCmd, Picture, Rect, hex, srgb};
+pub use edit::{DEFAULT_MAX_CHARS, EditKey, LineEditor, TextEdit};
 pub use error::UiError;
-pub use flow::{FlowEvent, FlowSnapshot, Layer, UiFlow};
-pub use font::{CJK_FALLBACK_FONT, DEFAULT_FONT, Font};
+pub use flow::{FlowEvent, FlowSnapshot, Layer, MapRequest, UiFlow};
+pub use font::{CJK_FALLBACK_FONT, DEFAULT_FONT, FALLBACK_FONTS, Font};
+pub use map::{MapGround, MapLook, MapPoint, MapShape, MapView};
+pub use reader::{AccessNode, AccessRole};
 #[cfg(feature = "render")]
 pub use render::{TextureLoader, UiRenderer};
+pub use rich::{RichText, Span};
 pub use seui::{
-    Bindings, Node, NodeType, SEUI_EXTENSION, SEUI_VERSION, ScreenDoc, build_screen, parse_color,
+    Bindings, MapSource, Node, NodeType, SEUI_EXTENSION, SEUI_VERSION, ScreenDoc, build_screen,
+    parse_color,
 };
 pub use taffy;
-pub use theme::{Theme, forge};
+pub use theme::{MIN_CONTRAST, THEME_FILE, THEME_VERSION, Theme, ThemeFile, contrast_ratio, forge};
+pub use transition::{
+    DEFAULT_TRANSITION_SECONDS, Effect, MAX_TRANSITION_SECONDS, Transition, TransitionKind,
+};
 pub use tree::{
     ButtonStyle, DEFAULT_VIRTUAL_HEIGHT, Nav, PanelStyle, TEXT_SCALE_RANGE, TextStyle, Ui, UiInput,
     UiResponse, UiValue, WidgetId, WidgetInfo,

@@ -1,4 +1,4 @@
-//! Validation phase 64 : 10 langues affichables (latin, cyrillique, japonais, chinois),
+//! Validation phase 64 : langues livrées affichables (latin, cyrillique, japonais, chinois),
 //! écran Accessibilité utilisable au clavier et à la manette, réglages appliqués et
 //! enregistrés, légendes des sons en jeu.
 
@@ -41,9 +41,13 @@ fn key(p: &mut Pong, name: &str) {
 }
 
 #[test]
-fn every_text_of_the_ten_languages_has_glyphs() {
+fn every_text_of_every_language_has_glyphs() {
     let font = Font::default_with_fallbacks(assets()).unwrap();
-    assert_eq!(font.font_count(), 2, "Manrope + Noto Sans CJK");
+    assert_eq!(
+        font.font_count(),
+        5,
+        "Manrope, Noto Sans CJK, arabe, hébreu et devanagari"
+    );
     let manrope = Font::from_file(assets().join("fonts/Manrope.ttf")).unwrap();
     assert!(
         !manrope.missing_glyphs("日本語").is_empty(),
@@ -176,10 +180,7 @@ fn sound_captions_appear_in_game() {
     let texts: Vec<String> =
         p.ui.draw_list()
             .into_iter()
-            .filter_map(|c| match c {
-                se_ui::DrawCmd::Text { text, .. } => Some(text),
-                _ => None,
-            })
+            .filter_map(|c| c.text())
             .collect();
     assert!(
         texts.iter().any(|t| t.starts_with('[') && t.ends_with(']')),

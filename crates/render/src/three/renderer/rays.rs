@@ -1,6 +1,14 @@
 //! Rayons matériels : structure d'accélération et passes hybrides.
 
 use super::*;
+use crate::three::lamp::RayLamps;
+use crate::three::raytrace::{HitMaterial, LightRequest, MAX_LAMPS, PathLight};
+
+/// Images entre deux calculs du ciel vu dans les reflets, quand il change.
+const SKY_REFRESH: u32 = 16;
+
+/// Phase 121 : tirages par pixel d'une capture en ultra, au moins.
+const STILL_LIGHT_SAMPLES: u32 = 16;
 
 /// Phase 73 : distance (m) jusqu'à laquelle les modèles Maille entrent dans les ombres, les
 /// reflets et le path tracing par rayons.
@@ -29,8 +37,12 @@ pub(super) struct RtState {
     pub(super) pipelines: PbrSets,
     /// Phase 149 : path tracer de référence, créé à la première demande.
     pub(super) reference: Option<ReferenceTracer>,
+    /// Ciel vu par les rayons (référence et reflets).
+    pub(super) sky: SkyTable,
     /// Phase 104 : reflets, AO, path tracing temps réel et débruitage.
     pub(super) hybrid: HybridTracer,
+    /// Phase 121 : éclairage du préréglage ultra, créé à la première demande.
+    pub(super) light: Option<PathLight>,
     /// Phase 104 : uniforme des ombres RT douces.
     pub(super) shadow_params: wgpu::Buffer,
 }
@@ -130,7 +142,7 @@ impl Renderer3d {
             // la BLAS) ne sont cherchés qu'une fois par suite.
             let mut current = None;
             let mut merged = false;
-            let mut meshes: Vec<(usize, [f32; 4], u64)> = Vec::new();
+            let mut meshes: Vec<(usize, [f32; 4], MeshSurface, u64)> = Vec::new();
             for (k, instance) in part.iter().enumerate() {
                 let k = start + k;
                 if let (Some((lo, hi)), Some(s)) = (reach, spheres.get(k))
@@ -152,31 +164,46 @@ impl Renderer3d {
                         merged = model.merged;
                         meshes.extend(model.meshes.iter().enumerate().filter_map(|(index, m)| {
                             let version = tracer.mesh_version((instance.model.0, index))?;
-                            Some((index, m.base_color, version))
+                            Some((index, m.base_color, m.surface, version))
                         }));
                     }
                 }
                 if !instance.transform.is_finite() {
                     continue;
                 }
-                for &(mesh, base_color, version) in &meshes {
-                    let base = instance
-                        .material
-                        .as_ref()
-                        .map_or(base_color, |m| m.base_color);
+                for &(mesh, base_color, surface, version) in &meshes {
                     let t = instance.tint;
+                    let over = instance.material.as_ref();
+                    let own = over.filter(|m| !m.keep_model_color);
+                    let base = own.map_or(base_color, |m| m.base_color);
+                    let (metallic, roughness) = own
+                        .map_or((surface.metallic, surface.roughness), |m| {
+                            (m.metallic, m.roughness)
+                        });
+                    let lamp = over.is_some_and(|m| m.lamp);
+                    let mut emission = over.and_then(|m| m.emitted(t)).unwrap_or(surface.emissive);
+                    if lamp {
+                        // Signe lu par `hybrid.wgsl` : surface d'une lampe.
+                        emission = emission.map(|e| -e.max(1e-6));
+                    }
+                    let through = over.and_then(|m| m.let_through(t));
                     list.push(
                         TraceInstance {
                             model: instance.model.0,
                             mesh,
                             transform: instance.transform,
-                            color: [base[0] * t[0], base[1] * t[1], base[2] * t[2], 1.0],
-                            transparent: instance
-                                .material
-                                .as_ref()
-                                .is_some_and(MaterialOverride::is_transparent),
-                            merged,
+                            material: HitMaterial {
+                                color: std::array::from_fn(|c| base[c] * t[c]),
+                                metallic,
+                                emission,
+                                roughness,
+                                through: through.unwrap_or_default(),
+                                pad: 0.0,
+                            },
+                            through: through.is_some(),
+                            lamp,
                             source: k as u32,
+                            merged,
                             hash: 0,
                         }
                         .hashed(version),
@@ -198,14 +225,21 @@ impl Renderer3d {
             else {
                 continue;
             };
-            let [r, g, b] = rays.color;
             list.push(
                 TraceInstance {
                     model,
                     mesh: 0,
                     transform: near.transform,
-                    color: [r, g, b, 1.0],
-                    transparent: false,
+                    material: HitMaterial {
+                        color: rays.color,
+                        metallic: 0.0,
+                        emission: [0.0; 3],
+                        roughness: 1.0,
+                        through: [0.0; 3],
+                        pad: 0.0,
+                    },
+                    through: false,
+                    lamp: false,
                     merged: false,
                     source: NO_SOURCE,
                     hash: 0,
@@ -215,7 +249,7 @@ impl Renderer3d {
         }
         let proxies = &self.maille_proxies;
         rt.tracer.build(
-            &gpu.device,
+            gpu,
             encoder,
             &list,
             |m, i| {
@@ -236,7 +270,7 @@ impl Renderer3d {
     /// Groupe 0 des pipelines à ombres RT (liaisons de la scène + TLAS).
     pub(super) fn rt_scene_group(&self, gpu: &GpuContext) -> Option<wgpu::BindGroup> {
         let rt = self.rt.as_ref()?;
-        let tlas = rt.tracer.tlas()?;
+        let (tlas, materials) = rt.tracer.scene()?;
         let inputs = self.group_inputs();
         let mut entries = scene_group_entries(&inputs, inputs.env);
         entries.push(wgpu::BindGroupEntry {
@@ -250,6 +284,10 @@ impl Renderer3d {
         entries.push(wgpu::BindGroupEntry {
             binding: RT_SHADOW_PARAMS_BINDING,
             resource: rt.shadow_params.as_entire_binding(),
+        });
+        entries.push(wgpu::BindGroupEntry {
+            binding: RT_MATERIALS_BINDING,
+            resource: materials.as_entire_binding(),
         });
         Some(gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("se_render.scene3d_rt_group"),
@@ -268,18 +306,11 @@ impl Renderer3d {
         (hybrid, path): (bool, bool),
         frame: &Frame3d<'_>,
     ) -> (Option<HybridOutput>, bool) {
-        let (Some(rt), Some((depth, normal, hdr, size))) = (self.rt.as_mut(), self.post.gbuffer())
-        else {
+        let (Some(rt), Some(g)) = (self.rt.as_mut(), self.post.gbuffer()) else {
             return (None, false);
         };
-        let Some(tlas) = rt.tracer.tlas() else {
+        let Some(scene) = rt.tracer.scene() else {
             return (None, false);
-        };
-        let g = GBuffer {
-            depth,
-            normal,
-            hdr,
-            size,
         };
         // Capture (image unique) : plus de rayons d'un coup, faute d'historique.
         let capture = !frame.continuous;
@@ -288,7 +319,7 @@ impl Renderer3d {
                 bounces: rts.path_bounces,
                 max_samples: rts.path_max_samples,
                 denoise: rts.denoise,
-                samples_per_frame: if capture { reference_batch(size) } else { 1 },
+                samples_per_frame: if capture { reference_batch(g.size) } else { 1 },
                 // En temps réel, un échantillon très lumineux isolé reste visible longtemps :
                 // il est borné. L'image de référence ne l'est jamais.
                 clamp: if capture { 0.0 } else { 64.0 },
@@ -299,7 +330,7 @@ impl Renderer3d {
             };
             let done = rt
                 .hybrid
-                .run_path(gpu, encoder, (tlas, reference), &g, f, &req, hdr);
+                .run_path(gpu, encoder, (scene.0, reference), &g, f, &req, g.hdr);
             return (None, done);
         }
         if !hybrid {
@@ -313,12 +344,93 @@ impl Renderer3d {
             ao_radius: rts.ao_radius,
             ao_samples: rts.ao_samples,
             reflection_roughness: rts.reflection_roughness,
-            rays_multiplier: if capture { 8 } else { 1 },
+            rays_multiplier: if capture { 32 } else { 1 },
         };
-        let out = rt
-            .hybrid
-            .run_hybrid(gpu, encoder, (tlas, &rt.tracer.colors), &g, f, &req);
+        if frame.sky.is_some() {
+            // Des nuages qui avancent : la table suit de temps en temps.
+            let every = if capture { 0 } else { SKY_REFRESH };
+            let sky = (self.nature.uniform(), self.nature.sky_key());
+            rt.sky.update(gpu, encoder, sky, every);
+        }
+        let mut near: Vec<_> = frame
+            .point_lights
+            .iter()
+            .filter(|p| p.intensity > 0.0 && p.range > 0.0 && p.position.is_finite())
+            .collect();
+        near.sort_by(|a, b| {
+            let d = |p: &PointLight| p.position.distance(f.camera) - p.range;
+            d(a).total_cmp(&d(b))
+        });
+        near.truncate(MAX_LAMPS);
+        let lamps = RayLamps::new(near.into_iter(), &self.light_profiles);
+        let scene = RayScene {
+            tlas: scene.0,
+            materials: scene.1,
+            sky: &rt.sky.buffer,
+            lamps: &lamps,
+            lueur: self.lueur.bindings(),
+        };
+        let out = rt.hybrid.run_hybrid(gpu, encoder, &scene, &g, f, &req);
         (out, false)
+    }
+
+    /// Phase 121 : éclairage complet par rayons, posé dans l'image de la scène.
+    pub(super) fn run_path_light(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        rts: &crate::three::post::RayTracingSettings,
+        f: &RtFrame,
+        steady_view_proj: Mat4,
+        capture: bool,
+    ) -> bool {
+        let Some(rt) = self.rt.as_mut() else {
+            return false;
+        };
+        let (Some(reference), Some(tlas), Some(g)) =
+            (rt.reference.as_ref(), rt.tracer.tlas(), self.post.gbuffer())
+        else {
+            return false;
+        };
+        let motion = &self.post.motion;
+        let velocity = self
+            .post
+            .velocity_target(motion.current)
+            .filter(|_| motion.live[motion.current])
+            .map(|(view, _)| view);
+        let light = rt
+            .light
+            .get_or_insert_with(|| PathLight::new(gpu, DEPTH_FORMAT));
+        let samples = if capture {
+            reference_batch(g.size).max(STILL_LIGHT_SAMPLES)
+        } else {
+            1
+        };
+        let request = LightRequest {
+            bounces: rts.path_bounces,
+            samples,
+            denoise: rts.denoise,
+            still: capture,
+            steady_view_proj,
+        };
+        light.run(
+            gpu,
+            encoder,
+            (tlas, reference),
+            (g.depth, g.size),
+            velocity,
+            f,
+            &request,
+        );
+        let (Some(attachments), Some(targets), Some(light)) = (
+            self.scene_attachments(None, true),
+            self.post.targets.as_ref(),
+            self.rt.as_ref().and_then(|rt| rt.light.as_ref()),
+        ) else {
+            return false;
+        };
+        light.compose(gpu, encoder, &attachments, &targets.depth, rts.denoise);
+        true
     }
 
     /// Phase 104 : ce que le ray tracing a fait à cette image, et les replis utilisés.

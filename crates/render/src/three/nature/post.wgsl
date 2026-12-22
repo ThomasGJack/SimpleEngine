@@ -3,6 +3,14 @@
 
 @group(1) @binding(0) var depth_tex: texture_2d<f32>;
 
+// Couleur, puis opacité : la lumière indirecte et le reflet de la scène s'effacent dans le
+// brouillard comme sa couleur.
+struct Veil {
+    @location(0) color: vec4<f32>,
+    @location(1) indirect: vec4<f32>,
+    @location(2) specular: vec4<f32>,
+};
+
 struct PostOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) ndc: vec2<f32>,
@@ -64,7 +72,7 @@ fn precip_layer(rd: vec3<f32>, wind: vec2<f32>, d: f32, scene_dist: f32, snowing
 }
 
 @fragment
-fn fs_post(in: PostOut) -> @location(0) vec4<f32> {
+fn fs_post(in: PostOut) -> Veil {
     let coord = vec2<i32>(in.clip.xy);
     let depth = textureLoad(depth_tex, coord, 0).r;
     let far = nature.inv_view_proj * vec4<f32>(in.ndc, 1.0, 1.0);
@@ -111,5 +119,5 @@ fn fs_post(in: PostOut) -> @location(0) vec4<f32> {
     var a = 1.0 - (1.0 - f) * (1.0 - pa);
     rgb = rgb * (1.0 - flash) + vec3<f32>(flash);
     a = 1.0 - (1.0 - a) * (1.0 - flash);
-    return vec4<f32>(rgb, a);
+    return Veil(vec4<f32>(rgb, a), vec4<f32>(a), vec4<f32>(a));
 }
