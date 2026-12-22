@@ -50,6 +50,8 @@ pub struct SceneModels {
     pub overlay: Vec<OverlayModel>,
     /// Phase 84 : entité à ne pas dessiner (son propre corps, vu depuis sa tête).
     pub hidden: Option<Entity>,
+    /// Modèles de l'image précédente (phase 146).
+    kept: crate::model_cache::ModelCache,
 }
 
 /// Modèle dessiné en plus de la scène (voir [`SceneModels::overlay`]).
@@ -426,6 +428,7 @@ impl SceneModels {
             shaders: crate::effects3d::ShaderCache::new(asset_root.clone()),
             asset_root,
             by_path: HashMap::new(),
+            kept: crate::model_cache::ModelCache::default(),
             catalog: None,
             fields: HashMap::new(),
             maille_meshes: HashMap::new(),
@@ -549,6 +552,23 @@ impl SceneModels {
     #[must_use]
     pub fn len(&self) -> usize {
         self.by_path.len()
+    }
+
+    /// Rend la scène après le dessin : sa liste de modèles resservira à l'image suivante si rien
+    /// ne change (phase 146). Facultatif : sans cet appel, la liste est refaite.
+    pub fn recycle(&mut self, scene: Scene3d) {
+        self.kept.give_back(scene.instances, scene.entities);
+    }
+
+    /// Change chaque fois qu'un `Model3d` de la scène change ou bouge.
+    #[must_use]
+    pub fn model_revision(&self) -> u64 {
+        self.kept.revision()
+    }
+
+    /// `true` si `scene` ne contient que des `Model3d` (ni personnage, ni modèle ajouté).
+    pub(crate) fn only_models(&self, scene: &Scene3d) -> bool {
+        scene.entities.len() == self.kept.len()
     }
 
     /// `true` si aucun modèle n'est chargé.
@@ -924,10 +944,15 @@ where
     let advanced = se_anim::advanced_anim_entities(world);
     // Lignes en colonnes ; seul l'ordre (16 octets par ligne) est trié. Matériaux et
     // animations, rares dans une grande scène, sont rangés à part.
+    // Phase 146 : une liste qui n'a pas changé resert.
+    let lent = models.kept.lend(world, alpha, models.hidden);
+    let collected = lent.is_none();
+    let mut moving = Vec::new();
+    (scene.instances, scene.entities) = lent.unwrap_or_else(|| models.kept.buffers());
     let mut order: Vec<((u64, u32), u32)> = Vec::new();
     let mut rows: Vec<(Entity, ModelId, Transform3d, [f32; 4], u32)> = Vec::new();
     let mut extras: Vec<ModelExtras> = Vec::new();
-    {
+    if collected {
         let mut q = world.query::<(
             Entity,
             Option<&se_core::SceneOrder>,
@@ -952,6 +977,9 @@ where
                 (Some(c), None) => *c,
                 _ => Transform3d::default(),
             };
+            if crate::model_cache::is_moving(current, previous) {
+                moving.push(entity);
+            }
             let id = match ids.get(model.model.as_str()) {
                 Some(id) => *id,
                 None => {
@@ -1025,6 +1053,14 @@ where
                 .animations
                 .push((scene.instances.len() - 1, clip, time, looping));
         }
+    }
+    if collected {
+        // Une animation ou un shader change l'image sans changer de composant.
+        let reusable =
+            advanced.is_empty() && scene.animations.is_empty() && scene.shader_requests.is_empty();
+        models
+            .kept
+            .remember(scene.instances.len(), moving, reusable);
     }
     for extra in std::mem::take(&mut models.overlay) {
         let id = models.get_or_load(&extra.model, load)?;
@@ -1467,7 +1503,10 @@ pub fn render_window(
         let stats = models.crowd.stats(renderer.renderer_3d()?, None);
         world.insert_resource(stats);
     }
-    Ok((status, instances.len() + agents.len()))
+    let drawn = instances.len() + agents.len();
+    drop(instances);
+    models.recycle(scene);
+    Ok((status, drawn))
 }
 
 /// Rend la scène 3D du monde hors écran (capture MCP).

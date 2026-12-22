@@ -112,8 +112,11 @@ impl ModelBox {
 pub struct DrawnView {
     /// Caméra de l'image.
     pub camera: Camera3d,
-    /// Un élément par modèle, dans l'ordre de la scène.
-    pub boxes: Vec<ModelBox>,
+    /// Un élément par modèle, dans l'ordre de la scène ; `None` : les mêmes qu'à l'image
+    /// `known`.
+    pub boxes: Option<Vec<ModelBox>>,
+    /// À redonner à l'image suivante ([`TextureTarget::known`]).
+    pub revision: Option<u64>,
 }
 
 /// Où et comment dessiner.
@@ -128,6 +131,8 @@ pub struct TextureTarget<'a> {
     pub view: &'a wgpu::TextureView,
     /// Taille en pixels.
     pub size: (u32, u32),
+    /// [`DrawnView::revision`] des boîtes que l'appelant a encore ; `None` : aucune.
+    pub known: Option<u64>,
 }
 
 /// Dessine la scène 3D du monde dans une texture. `choose` reçoit de quoi
@@ -151,6 +156,7 @@ pub fn render_texture(
         encoder,
         view,
         size,
+        known,
     } = target;
     sync_fields(world, models, &mut Host { gpu, three })?;
     models.preload(world, |model| three.load_model(gpu, model));
@@ -197,6 +203,16 @@ pub fn render_texture(
     };
     three.draw(gpu, encoder, view, size, &frame)?;
     publish_lueur(world, three);
+    let revision = models.only_models(&scene).then(|| models.model_revision());
+    if revision.is_some() && revision == known {
+        drop(instances);
+        models.recycle(scene);
+        return Ok(DrawnView {
+            camera,
+            boxes: None,
+            revision,
+        });
+    }
     let boxes = scene
         .entities
         .iter()
@@ -211,7 +227,13 @@ pub fn render_texture(
             })
         })
         .collect();
-    Ok(DrawnView { camera, boxes })
+    drop(instances);
+    models.recycle(scene);
+    Ok(DrawnView {
+        camera,
+        boxes: Some(boxes),
+        revision,
+    })
 }
 
 #[cfg(test)]

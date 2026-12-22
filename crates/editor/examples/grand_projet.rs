@@ -1,7 +1,7 @@
 //! Phase 146 : temps d'une image de l'éditeur sur un grand projet.
 //!
 //! `cargo run --release -p editor --example grand_projet -- [--objects 100000] [--3d]
-//! [--frames 300] [--capture image.png]`
+//! [--move] [--frames 300] [--capture image.png]`
 
 use std::time::{Duration, Instant};
 
@@ -25,6 +25,8 @@ fn main() -> Result<()> {
     };
     let objects = number("--objects", 100_000)?;
     let frames = number("--frames", 300)?.max(1);
+    // Un objet déplacé à chaque image, comme en le tirant à la souris.
+    let moving = args.iter().any(|a| a == "--move");
     let in_3d = args.iter().any(|a| a == "--3d");
 
     let dir = std::env::temp_dir().join(format!("se_grand_projet_{}", std::process::id()));
@@ -67,6 +69,15 @@ fn main() -> Result<()> {
     for i in 0..frames {
         // Une sélection qui change et une liste qui défile : le pire cas pour l'interface.
         editor.state.selected = Some(se_command::EntityId(u64::from(i % objects.max(1)) + 1));
+        if moving && let Some(e) = editor.state.entity(se_command::EntityId(1)) {
+            let world = &mut editor.state.engine.world;
+            if let Some(mut t) = world.get_mut::<Transform3d>(e) {
+                t.translation.y = i as f32 * 0.01;
+            }
+            if let Some(mut t) = world.get_mut::<Transform>(e) {
+                t.translation.y = i as f32 * 0.01;
+            }
+        }
         let start = Instant::now();
         editor.frame().map_err(error)?;
         editor.wait_gpu().map_err(error)?;

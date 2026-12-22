@@ -67,6 +67,8 @@ pub struct Viewport {
     pub camera3d: Camera3d,
     /// Modèles de la dernière image 3D (sélection à la souris).
     pub last_models: Vec<(EntityId, ModelBox)>,
+    /// Révision des modèles de `last_models`.
+    models_revision: Option<u64>,
 }
 
 impl Viewport {
@@ -93,6 +95,7 @@ impl Viewport {
             orbit: None,
             camera3d: Camera3d::default(),
             last_models: Vec::new(),
+            models_revision: None,
         }
     }
 
@@ -184,6 +187,7 @@ impl Viewport {
             return self.render_3d(gpu, engine, game_camera);
         }
         self.last_models.clear();
+        self.models_revision = None;
         // Rechargement à chaud des images modifiées (spritesheets du pixel art, PNG externes).
         if self
             .last_reload_check
@@ -292,6 +296,7 @@ impl Viewport {
                 encoder: &mut encoder,
                 view,
                 size: *size,
+                known: self.models_revision,
             },
             &mut engine.world,
             &engine.registry,
@@ -327,11 +332,15 @@ impl Viewport {
             timer.after_submit();
         }
         self.camera3d = drawn.camera;
-        self.last_models = drawn
-            .boxes
-            .into_iter()
-            .filter_map(|b| Some((*engine.world.get::<EntityId>(b.entity)?, b)))
-            .collect();
+        self.models_revision = drawn.revision;
+        if let Some(boxes) = drawn.boxes {
+            self.last_models.clear();
+            self.last_models.extend(
+                boxes
+                    .into_iter()
+                    .filter_map(|b| Some((*engine.world.get::<EntityId>(b.entity)?, b))),
+            );
+        }
         Ok(())
     }
 

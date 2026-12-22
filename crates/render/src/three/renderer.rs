@@ -3138,10 +3138,12 @@ impl Renderer3d {
     }
 
     fn check_models(&self, instances: &[ModelInstance]) -> Result<(), RenderError> {
-        if let Some(bad) = instances
-            .iter()
-            .find(|i| i.model.0 as usize >= self.models.len())
-        {
+        let count = self.models.len();
+        // En parallèle : ce seul parcours prenait plusieurs millisecondes pour 100 000 objets.
+        let bad = par_chunks(instances, |part, _| {
+            part.iter().find(|i| i.model.0 as usize >= count).copied()
+        });
+        if let Some(bad) = bad.into_iter().flatten().next() {
             return Err(RenderError::UnknownModel {
                 requested: bad.model.0,
                 existing: format_ids(0..self.models.len() as u32),
@@ -6349,10 +6351,17 @@ impl Renderer3d {
     }
 
     fn check_shaders(&self, instances: &[ModelInstance]) -> Result<(), RenderError> {
-        for instance in instances {
-            if let Some(id) = instance.material.and_then(|m| m.shader)
-                && !self.custom.contains_key(&id)
-            {
+        let used = par_chunks(instances, |part, _| {
+            let mut ids: Vec<ShaderId> = part
+                .iter()
+                .filter_map(|i| i.material.as_ref()?.shader)
+                .collect();
+            ids.sort_unstable();
+            ids.dedup();
+            ids
+        });
+        for id in used.into_iter().flatten() {
+            if !self.custom.contains_key(&id) {
                 let mut names: Vec<&str> = self.custom.values().map(|c| c.name.as_str()).collect();
                 names.sort_unstable();
                 return Err(RenderError::Shader {
