@@ -840,6 +840,16 @@ Règle publique : [`compatibilite.md`](compatibilite.md).
 | Couleur des autres matériaux | Mesurée quand elle existe, sinon estimée et signalée | Peu de matériaux courants ont un indice publié |
 | Sources | Données libres, avec licence notée par source ; MatWeb et compilations du NIST exclus | Redistribution interdite |
 
+## Captures et occlusion fidèles (phase 105) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Image isolée (`screenshot`, images de référence) | Aucun historique, aucune fusion lointaine (HLOD) en attente, aucun niveau de qualité automatique ; 32 rayons d'ombre par pixel | La même scène donne la même image, et l'ombre n'a pas d'images suivantes pour se lisser |
+| Ordre de dessin | Par nom de modèle, pas par ordre de chargement | Recharger une scène ne change plus un seul pixel |
+| Fusion HLOD du début | Cellules fusionnées en parallèle ; au-delà de 20 000 objets, ceux qui attendent leur première fusion restent hors de la structure de rayons | La structure n'est plus refaite avec 200 000 objets à chaque image ; au loin, reflets et ombres tracées arrivent quelques images plus tard |
+| Reprojection temporelle | Matrice « image courante vers précédente » calculée en `f64` sur le CPU | En `f32`, l'erreur loin de l'origine décalait l'historique et dentelait les arêtes |
+| Lueur sans sonde visible | Six rayons fixes en cosinus depuis la surface | Une façade de ruelle ne tombe plus au noir |
+
 ## Navigation à étages (phase 137)
 
 | Sujet | Décision | Pourquoi |
