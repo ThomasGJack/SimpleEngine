@@ -11,7 +11,7 @@ use rapier3d::parry::query::{ShapeCastOptions, contact};
 use rapier3d::prelude as rp;
 
 use crate::layers::{CollisionLayer, CollisionMask, layer_of};
-use crate::physics3d::{ColliderShape3d, Physics3d, from_v, pose_of, v};
+use crate::physics3d::{ColliderShape3d, Physics3d, from_v, pose_of, single, v};
 
 /// Rayon pour [`Physics3d::cast_ray`] et [`Physics3d::cast_rays`].
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -147,7 +147,13 @@ pub fn ray_shape(
     shape
         .build(Vec3::ONE)
         .ok()?
-        .cast_ray(&pose_of(at, rotation), &ray, query.max_distance, true)
+        .cast_ray(
+            &pose_of(at, rotation),
+            &ray,
+            query.max_distance.into(),
+            true,
+        )
+        .map(single)
 }
 
 /// Rayon dans un monde `rapier3d` (utilisable pendant un pas, par un pilote).
@@ -172,13 +178,13 @@ fn ray_where(
     }
     let ray = rp::Ray::new(v(query.origin), v(dir));
     let (handle, hit) = filter.with(accept, |f| {
-        world.cast_ray_and_get_normal(&ray, query.max_distance, true, f)
+        world.cast_ray_and_get_normal(&ray, query.max_distance.into(), true, f)
     })?;
     let collider = world.colliders.get(handle)?;
     Some(RayHit3d {
         entity: owner(collider),
-        distance: hit.time_of_impact,
-        point: query.origin + dir * hit.time_of_impact,
+        distance: single(hit.time_of_impact),
+        point: query.origin + dir * single(hit.time_of_impact),
         normal: from_v(hit.normal),
         layer: layer_of(collider),
     })
@@ -277,7 +283,7 @@ impl Physics3d {
         let collider = self.rapier().colliders.get(handle)?;
         Some(SweepHit3d {
             entity: owner(collider),
-            fraction: hit.time_of_impact.clamp(0.0, 1.0),
+            fraction: single(hit.time_of_impact).clamp(0.0, 1.0),
             point: from_v(hit.witness1),
             normal: from_v(hit.normal1),
             layer: layer_of(collider),
@@ -342,7 +348,7 @@ impl Physics3d {
                         continue;
                     }
                     // Distance à parcourir à plat pour sortir d'une paroi inclinée.
-                    let push = flat / along * (-hit.dist / along);
+                    let push = flat / along * (-single(hit.dist) / along);
                     if push.length_squared() > deepest.length_squared() {
                         deepest = push;
                     }

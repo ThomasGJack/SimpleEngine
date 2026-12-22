@@ -17,7 +17,7 @@ use bevy_ecs::query::{Changed, Or, QueryState, With};
 use bevy_ecs::resource::Resource;
 use bevy_ecs::system::SystemState;
 use bevy_ecs::world::{Mut, World, WorldId};
-use glam::{EulerRot, Quat, Vec3};
+use glam::{DVec3, EulerRot, Quat, Vec3};
 use rapier3d::prelude as rp;
 use se_command::EntityId;
 use se_core::{Engine, FixedStep};
@@ -257,8 +257,10 @@ impl Default for Physics3dConfig {
             gravity: DEFAULT_GRAVITY_3D,
             incremental_sync: true,
             sleep: true,
-            sleep_linear_threshold: rp::RigidBodyActivation::default_normalized_linear_threshold(),
-            sleep_angular_threshold: rp::RigidBodyActivation::default_angular_threshold(),
+            sleep_linear_threshold: single(
+                rp::RigidBodyActivation::default_normalized_linear_threshold(),
+            ),
+            sleep_angular_threshold: single(rp::RigidBodyActivation::default_angular_threshold()),
             // Une demi-seconde figeait un objet qui commence à glisser doucement.
             time_until_sleep: 1.0,
             solver_iterations: 4,
@@ -283,9 +285,9 @@ impl Physics3dConfig {
     fn apply_activation(&self, rb: &mut rp::RigidBody) {
         let a = rb.activation_mut();
         if self.sleep {
-            a.normalized_linear_threshold = self.sleep_linear_threshold;
-            a.angular_threshold = self.sleep_angular_threshold;
-            a.time_until_sleep = self.time_until_sleep;
+            a.normalized_linear_threshold = self.sleep_linear_threshold.into();
+            a.angular_threshold = self.sleep_angular_threshold.into();
+            a.time_until_sleep = self.time_until_sleep.into();
         } else {
             a.normalized_linear_threshold = -1.0;
             a.angular_threshold = -1.0;
@@ -403,10 +405,10 @@ impl rp::PhysicsHooks for ContactRules {
         if let Some(pair) = pair {
             if pair.use_friction {
                 let slip = (relative - normal * approach).length();
-                *manifold.friction = pair.friction_at(slip);
+                *manifold.friction = pair.friction_at(single(slip)).into();
             }
             if pair.use_restitution {
-                *manifold.restitution = pair.restitution;
+                *manifold.restitution = pair.restitution.into();
             }
         }
         let e = *manifold.restitution;
@@ -417,7 +419,7 @@ impl rp::PhysicsHooks for ContactRules {
         }
         // Le solveur avance vitesse puis position : la vitesse qu'il garde est celle d'un
         // demi-pas interne plus tôt.
-        let lag = pull * self.half_step;
+        let lag = pull * rp::Real::from(self.half_step);
         // Travail de la gravité entre maintenant et le contact exact : positif s'il reste un
         // écart à parcourir, négatif si le corps est déjà enfoncé.
         let work = 2.0 * pull * contact.dist;
@@ -462,7 +464,7 @@ struct Link {
     scale: Vec3,
     /// Plus petite épaisseur (m).
     thickness: f32,
-    translation: Vec3,
+    position: DVec3,
     rotation: Vec3,
     velocity: Vec3,
     angular_velocity: Vec3,
@@ -573,25 +575,51 @@ impl Queries3d {
 }
 
 pub(crate) fn v(x: Vec3) -> rp::Vector {
-    rp::Vector::new(x.x, x.y, x.z)
+    rp::Vector::new(x.x.into(), x.y.into(), x.z.into())
 }
 
 pub(crate) fn from_v(x: rp::Vector) -> Vec3 {
-    Vec3::new(x.x, x.y, x.z)
+    Vec3::new(x.x as f32, x.y as f32, x.z as f32)
+}
+
+/// Nombre de rapier 3D (double précision, phase 113) ramené à celui du moteur.
+pub(crate) fn single(x: impl Into<f64>) -> f32 {
+    x.into() as f32
+}
+
+/// Position exacte du monde, pour rapier (phase 113).
+pub(crate) fn exact(p: DVec3) -> rp::Vector {
+    rp::Vector::new(p.x, p.y, p.z)
+}
+
+pub(crate) fn from_exact(p: rp::Vector) -> DVec3 {
+    DVec3::new(p.x, p.y, p.z)
 }
 
 pub(crate) fn pose_of(translation: Vec3, q: Quat) -> rp::Pose {
-    rp::Pose::from_parts(v(translation), rp::Rotation::from_xyzw(q.x, q.y, q.z, q.w))
+    pose_at(translation.as_dvec3(), q)
 }
 
-fn pose(t: &Transform3d) -> rp::Pose {
-    pose_of(t.translation, t.quat())
+pub(crate) fn pose_at(place: DVec3, q: Quat) -> rp::Pose {
+    rp::Pose::from_parts(exact(place), rotation(q))
+}
+
+pub(crate) fn rotation(q: Quat) -> rp::Rotation {
+    rp::Rotation::from_xyzw(q.x.into(), q.y.into(), q.z.into(), q.w.into())
+}
+
+pub(crate) fn from_q(q: rp::Rotation) -> Quat {
+    Quat::from_xyzw(q.x as f32, q.y as f32, q.z as f32, q.w as f32)
+}
+
+pub(crate) fn pose(t: &Transform3d) -> rp::Pose {
+    pose_at(t.position(), t.quat())
 }
 
 /// Pose d'un collider sans corps, décalé de `offset` dans le repère de l'entité.
 fn collider_pose(t: &Transform3d, offset: Vec3) -> rp::Pose {
     let q = t.quat();
-    pose_of(t.translation + q * (offset * t.scale), q)
+    pose_at(t.position() + (q * (offset * t.scale)).as_dvec3(), q)
 }
 
 /// Ce corps saute-t-il plus de la moitié de son épaisseur en un sous-pas de `h` secondes ?
@@ -745,7 +773,7 @@ impl Physics3d {
     pub fn mass_of(&self, entity: Entity) -> Option<f32> {
         let body = self.links.get(&entity)?.body?;
         let mass = self.world.bodies.get(body)?.mass();
-        (mass > 0.0).then_some(mass)
+        (mass > 0.0).then_some(single(mass))
     }
 
     /// Calcule un tick : ECS → `rapier3d` (entités modifiées seulement), un pas de `dt`
@@ -995,9 +1023,10 @@ impl Physics3d {
         self.world.gravity = v(config.gravity);
         self.world.integration_parameters.num_solver_iterations = config.solver_iterations.max(1);
         let p = &mut self.world.integration_parameters;
-        p.contact_softness.natural_frequency = config.contact_frequency;
+        p.contact_softness.natural_frequency = config.contact_frequency.into();
         // Contre un support fixe, deux fois plus ferme (rapport d'origine de `rapier3d`).
-        p.static_contact_softness.natural_frequency = 2.0 * config.contact_frequency;
+        p.static_contact_softness.natural_frequency =
+            2.0 * rp::Real::from(config.contact_frequency);
         p.contact_recycling = config.recycle_contacts;
         // Malgré son nom, `Simplified` rend exactement le frottement demandé (banc de
         // référence) ; `Coulomb` laisse glisser 6 à 14 % trop facilement selon la forme.
@@ -1037,7 +1066,7 @@ impl Physics3d {
             families: self.families.clone(),
             pairs: self.pairs.clone(),
             gravity: self.world.gravity,
-            half_step: p.dt * 0.5 / p.num_solver_iterations.max(1) as f32,
+            half_step: single(p.dt) * 0.5 / p.num_solver_iterations.max(1) as f32,
         }
     }
 
@@ -1066,7 +1095,7 @@ impl Physics3d {
             if !body.is_dynamic() {
                 continue;
             }
-            let speed = body.linvel().length();
+            let speed = single(body.linvel().length());
             let fast = speed > FAST
                 && self
                     .links
@@ -1094,7 +1123,7 @@ impl Physics3d {
         let count = kept.max(steps(needed));
         self.stats.reduced = count < full;
         let h = dt / count as f32;
-        self.world.integration_parameters.dt = h;
+        self.world.integration_parameters.dt = h.into();
         self.reactions.clear();
         let rules = self.contact_rules();
         let mut drivers = std::mem::take(&mut self.drivers);
@@ -1108,8 +1137,8 @@ impl Physics3d {
                         m.to
                     } else {
                         rp::Pose::from_parts(
-                            m.from.translation.lerp(m.to.translation, t),
-                            m.from.rotation.slerp(m.to.rotation, t),
+                            m.from.translation.lerp(m.to.translation, t.into()),
+                            m.from.rotation.slerp(m.to.rotation, t.into()),
                         )
                     };
                     rb.set_next_kinematic_position(next);
@@ -1376,7 +1405,7 @@ impl Physics3d {
         let Some(link) = self.links.get_mut(&entry.entity) else {
             return Ok(());
         };
-        let moved = link.translation != t.translation || link.rotation != t.rotation;
+        let moved = link.position != t.position() || link.rotation != t.rotation;
         match (link.body, entry.body) {
             (Some(handle), Some(body)) => {
                 let Some(rb) = self.world.bodies.get_mut(handle) else {
@@ -1385,7 +1414,7 @@ impl Physics3d {
                 if body.kind == BodyKind::Kinematic {
                     if moved {
                         let (from, to) = (*rb.position(), pose(t));
-                        let jump = from_v(from.translation).distance(t.translation);
+                        let jump = single((from.translation - to.translation).length());
                         if jump > TELEPORT_SPEED * self.tick_dt {
                             rb.set_position(to, true);
                         } else {
@@ -1415,7 +1444,7 @@ impl Physics3d {
             }
         }
         link.id = entry.id;
-        link.translation = t.translation;
+        link.position = t.position();
         link.rotation = t.rotation;
         if let Some(body) = entry.body {
             link.velocity = body.velocity;
@@ -1432,7 +1461,7 @@ impl Physics3d {
         scale: Vec3,
         config: &Physics3dConfig,
     ) {
-        let thickness = shape.ccd_thickness();
+        let thickness = single(shape.ccd_thickness());
         let has_matter = self.pairs.contains(entry.entity);
         let t = &entry.transform;
         let mut hooks = rp::ActiveHooks::empty();
@@ -1444,9 +1473,9 @@ impl Physics3d {
             self.families.contains(entry.entity),
         );
         let shape = rp::ColliderBuilder::new(shape)
-            .friction(collider.friction)
-            .restitution(collider.restitution)
-            .density(collider.density)
+            .friction(collider.friction.into())
+            .restitution(collider.restitution.into())
+            .density(collider.density.into())
             .sensor(collider.sensor)
             .collision_groups(collider.collides_with.groups(collider.layer))
             .user_data(u128::from(entry.entity.to_bits()))
@@ -1469,11 +1498,15 @@ impl Physics3d {
                     .pose(pose(t))
                     .linvel(v(body.velocity))
                     .angvel(v(body.angular_velocity))
-                    .gravity_scale(body.gravity_scale)
+                    .gravity_scale(body.gravity_scale.into())
                     // Voit un choc un sous-pas à l'avance, avant tout enfoncement.
-                    .soft_ccd_prediction(if special { BOUNCE_LOOKAHEAD } else { 0.0 })
-                    .linear_damping(body.linear_damping)
-                    .angular_damping(body.angular_damping)
+                    .soft_ccd_prediction(if special {
+                        BOUNCE_LOOKAHEAD.into()
+                    } else {
+                        0.0
+                    })
+                    .linear_damping(body.linear_damping.into())
+                    .angular_damping(body.angular_damping.into())
                     // Un tir touche dès son premier tick.
                     .ccd_enabled(too_fast(
                         body.velocity.length(),
@@ -1515,7 +1548,7 @@ impl Physics3d {
                 collider_settings: collider.clone(),
                 scale,
                 thickness,
-                translation: t.translation,
+                position: t.position(),
                 rotation: t.rotation,
                 velocity: entry.body.map_or(Vec3::ZERO, |b| b.velocity),
                 angular_velocity: entry.body.map_or(Vec3::ZERO, |b| b.angular_velocity),
@@ -1540,18 +1573,21 @@ impl Physics3d {
             return false;
         }
         let p = rb.position();
-        let translation = from_v(p.translation);
+        // Au grain du composant : relue telle quelle, elle ne passe pas pour un déplacement.
+        let place = Transform3d::at(from_exact(p.translation));
+        let translation = place.translation;
         let r = p.rotation;
-        let rotation = degrees(Quat::from_xyzw(r.x, r.y, r.z, r.w));
+        let rotation = degrees(from_q(r));
         let velocity = from_v(rb.linvel());
         let angular_velocity = from_v(rb.angvel());
         let Ok(mut e) = world.get_entity_mut(entity) else {
             return false;
         };
         if let Some(mut t) = e.get_mut::<Transform3d>()
-            && (t.translation != translation || t.rotation != rotation)
+            && (t.translation != translation || t.fine != place.fine || t.rotation != rotation)
         {
             t.translation = translation;
+            t.fine = place.fine;
             t.rotation = rotation;
         }
         if let Some(mut b) = e.get_mut::<RigidBody3d>()
@@ -1560,7 +1596,7 @@ impl Physics3d {
             b.velocity = velocity;
             b.angular_velocity = angular_velocity;
         }
-        link.translation = translation;
+        link.position = place.position();
         link.rotation = rotation;
         link.velocity = velocity;
         link.angular_velocity = angular_velocity;

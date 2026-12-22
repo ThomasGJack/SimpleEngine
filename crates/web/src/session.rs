@@ -22,7 +22,7 @@ use se_net::protocol::{
 use se_net::{
     ClientMessage, FLAG_AVATAR, FLAG_MOVING, InputFrame, InterpolationBuffer, MoveInput, NetPose,
     PROTOCOL_VERSION, PacketCodec, Ride, RideView, ServerClock, ServerMessage, Snapshot,
-    SnapshotEntity, WalkState, connection_config, from_plane, plane_of,
+    SnapshotEntity, WalkState, connection_config,
 };
 use se_walk::Colliders;
 use serde::Serialize;
@@ -597,7 +597,10 @@ impl WebSession {
                 fields: FIELDS_ALL,
             }));
             entity.last = Some(e);
-            let pose = snapshot_pose(&e);
+            let mut pose = snapshot_pose(&e);
+            if Some(e.net_id) == player {
+                pose.fine = snapshot.own_fine;
+            }
             entity.buffer.push_pose(tick, pose);
             entity.flags = e.flags;
             if Some(e.net_id) == player {
@@ -645,7 +648,7 @@ impl WebSession {
             pose = self.step_input(pose, input, dt, speed);
         }
         if let Some(old) = self.predicted.replace(pose) {
-            let delta = pose.point() - old.point();
+            let delta = pose.since(&old);
             if let Some(previous) = &mut self.previous {
                 previous.shift(delta);
             }
@@ -718,7 +721,7 @@ impl WebSession {
             };
             let transform3d = e
                 .component::<Transform3d>("Transform3d")
-                .map(|base| from_plane(&base, &pose.transform, pose.height));
+                .map(|base| pose.on_3d(&base));
             let model = e.component::<Model3d>("Model3d");
             scene.is_3d |= transform3d.is_some() || model.is_some();
             let animation = self
@@ -763,6 +766,7 @@ fn snapshot_pose(e: &SnapshotEntity) -> NetPose {
             ..Transform::default()
         },
         height: e.height,
+        ..NetPose::default()
     }
 }
 
@@ -801,8 +805,7 @@ fn pose_of(components: &SerializedComponents) -> Option<NetPose> {
         .get("Transform3d")
         .and_then(|v| serde_json::from_value::<Transform3d>(v.clone()).ok())
     {
-        let (transform, height) = plane_of(&t3);
-        return Some(NetPose { transform, height });
+        return Some(NetPose::from_3d(&t3));
     }
     components
         .get("Transform")

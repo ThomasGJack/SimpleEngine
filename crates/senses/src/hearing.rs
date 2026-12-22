@@ -160,13 +160,13 @@ fn wall_loss(
             return loss;
         };
         let ray = rp::Ray::new(
-            rp::Vector::new(a.x, a.y, a.z),
-            rp::Vector::new(direction.x, direction.y, direction.z),
+            a.to_array().map(f64::from).into(),
+            direction.to_array().map(f64::from).into(),
         );
         let filter = rp::QueryFilter::exclude_dynamic().exclude_sensors();
         physics
             .rapier()
-            .intersect_ray(ray, length, true, filter)
+            .intersect_ray(ray, length.into(), true, filter)
             .filter(|(_, c, _)| counts(c.user_data))
             .map(|(_, c, _)| entity_from(c.user_data))
             .collect()

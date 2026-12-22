@@ -127,6 +127,7 @@ impl XrServer {
             let pose = |p: Vec3| NetPose {
                 transform: Transform::from_xy(p.x, -p.z),
                 height: from.y,
+                ..NetPose::default()
             };
             let end = net
                 .walk_towards(world, pose(from), pose(to))

@@ -87,6 +87,20 @@ impl From<Transform3d> for Transform3dText {
     }
 }
 
+/// Pas (m) des repères locaux loin du centre du monde ([`local_origin`]).
+const LOCAL_STEP: f64 = 1024.0;
+
+/// Phase 113 : origine d'un repère proche de `position`, où un calcul en simple précision reste
+/// exact. C'est le centre du monde près de lui, sinon un multiple de 1 024 m sur X et Z.
+#[must_use]
+pub fn local_origin(position: DVec3) -> DVec3 {
+    let flat = position.with_y(0.0);
+    if !flat.is_finite() || flat.abs().max_element() < f64::from(FINE_FROM) {
+        return DVec3::ZERO;
+    }
+    (flat / LOCAL_STEP).round() * LOCAL_STEP
+}
+
 /// Coupe une position en un `f32` arrondi et son reste ([`Transform3d::fine`]).
 #[must_use]
 pub fn split_position(position: DVec3) -> (Vec3, Vec3) {

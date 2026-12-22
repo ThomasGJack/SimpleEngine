@@ -78,7 +78,10 @@ impl Place {
                 json!([unscale(p.x, t.scale.x), unscale(p.y, t.scale.y)])
             }
             Self::Space(t) => {
-                let p = t.quat().inverse() * (space_point(value, what)? - t.translation);
+                let p = t.quat().inverse() * {
+                    let point = space_point(value, what)?.as_dvec3() - t.position();
+                    point.as_vec3()
+                };
                 json!([
                     unscale(p.x, t.scale.x),
                     unscale(p.y, t.scale.y),

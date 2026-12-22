@@ -2,7 +2,7 @@
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use glam::{Quat, Vec3};
+use glam::{DVec3, Quat, Vec3};
 use rapier3d::parry::query::{ShapeCastOptions, contact};
 use rapier3d::prelude as rp;
 
@@ -11,7 +11,7 @@ use crate::character::{
     Touch, free_place, step,
 };
 use crate::layers::{CollisionLayer, CollisionMask, layer_of};
-use crate::physics3d::{Physics3d, RigidBody3d, from_v, pose_of, v};
+use crate::physics3d::{Physics3d, RigidBody3d, exact, from_v, pose_of, single, v};
 use crate::query3d::owner;
 
 /// Couches qui arrêtent un personnage : ni les autres personnages (deux joueurs se croisent
@@ -25,8 +25,16 @@ pub fn character_blockers() -> CollisionMask {
         .without(CollisionLayer::Debris)
 }
 
+/// Phase 113 : point du monde d'où mesurer les positions d'un personnage placé en `feet`. Il ne
+/// dépend que d'elles : serveur et client font le même calcul.
+fn frame(feet: DVec3) -> DVec3 {
+    se_ecs::local_origin(feet)
+}
+
 struct Space3d<'a> {
     world: &'a rp::PhysicsWorld,
+    /// Point du monde d'où sont mesurées les positions.
+    origin: rp::Vector,
     exclude: Option<Entity>,
 }
 
@@ -47,11 +55,15 @@ impl Space3d<'_> {
 }
 
 fn shape(capsule: Capsule) -> rp::Capsule {
-    rp::Capsule::new_y(capsule.0, capsule.1)
+    rp::Capsule::new_y(capsule.0.into(), capsule.1.into())
 }
 
-fn at(capsule: Capsule, p: Vec3) -> rp::Pose {
-    pose_of(p + Vec3::Y * capsule.2, Quat::IDENTITY)
+impl Space3d<'_> {
+    fn at(&self, capsule: Capsule, p: Vec3) -> rp::Pose {
+        let mut pose = pose_of(p + Vec3::Y * capsule.2, Quat::IDENTITY);
+        pose.translation += self.origin;
+        pose
+    }
 }
 
 impl Space for Space3d<'_> {
@@ -60,35 +72,35 @@ impl Space for Space3d<'_> {
         let length = delta.length();
         let dir = delta.normalize_or_zero();
         let options = ShapeCastOptions {
-            max_time_of_impact: length,
-            target_distance: skin,
+            max_time_of_impact: length.into(),
+            target_distance: skin.into(),
             // Déjà au contact : on peut s'en éloigner ou glisser le long.
             stop_at_penetration: false,
             compute_impact_geometry_on_penetration: true,
         };
         let shape = shape(capsule);
-        let start = at(capsule, from);
+        let start = self.at(capsule, from);
         let (handle, hit) =
             self.with(|f| self.world.cast_shape(&start, v(dir), &shape, options, f))?;
         let collider = self.world.colliders.get(handle)?;
         let body = collider.parent().and_then(|h| self.world.bodies.get(h));
         // Le balayage s'arrête à un ou deux centimètres près quand il part du contact : la
         // distance exacte à l'arrivée donne la vraie normale et la vraie longueur.
-        let mut travel = hit.time_of_impact;
-        let (mut point, mut normal) = (from_v(hit.witness1), from_v(hit.normal1));
-        let there = at(capsule, from + dir * travel);
+        let mut travel = single(hit.time_of_impact);
+        let (mut point, mut normal) = (from_v(hit.witness1 - self.origin), from_v(hit.normal1));
+        let there = self.at(capsule, from + dir * travel);
         if let Ok(Some(near)) = contact(
             collider.position(),
             collider.shape(),
             &there,
             &shape,
-            2.0 * skin,
+            (2.0 * skin).into(),
         ) {
             let n = from_v(near.normal1);
             let closing = -dir.dot(n);
-            (point, normal) = (from_v(near.point1), n);
+            (point, normal) = (from_v(near.point1 - self.origin), n);
             if closing > 1e-3 {
-                travel += ((near.dist - skin) / closing).min(0.0);
+                travel += ((single(near.dist) - skin) / closing).min(0.0);
             }
         }
         Some(Touch {
@@ -96,25 +108,30 @@ impl Space for Space3d<'_> {
             point,
             normal,
             entity: owner(collider),
-            velocity: body.map_or(Vec3::ZERO, |b| from_v(b.velocity_at_point(v(point)))),
+            velocity: body.map_or(Vec3::ZERO, |b| {
+                from_v(b.velocity_at_point(v(point) + self.origin))
+            }),
             dynamic: body.is_some_and(rp::RigidBody::is_dynamic),
         })
     }
 
     fn ray_down(&self, from: Vec3, depth: f32) -> Option<(f32, Vec3)> {
-        let ray = rp::Ray::new(v(from), v(Vec3::NEG_Y));
-        self.with(|f| self.world.cast_ray_and_get_normal(&ray, depth, true, f))
-            .map(|(_, hit)| (from.y - hit.time_of_impact, from_v(hit.normal)))
+        let ray = rp::Ray::new(v(from) + self.origin, v(Vec3::NEG_Y));
+        self.with(|f| {
+            self.world
+                .cast_ray_and_get_normal(&ray, depth.into(), true, f)
+        })
+        .map(|(_, hit)| (from.y - single(hit.time_of_impact), from_v(hit.normal)))
     }
 
     fn penetration(&self, capsule: Capsule, p: Vec3) -> Option<Vec3> {
         let shape = shape(capsule);
-        let here = at(capsule, p);
+        let here = self.at(capsule, p);
         let mut deepest = Vec3::ZERO;
         self.with(|f| {
             for (_, c) in self.world.intersect_shape(here, &shape, f) {
                 if let Ok(Some(hit)) = contact(c.position(), c.shape(), &here, &shape, 0.0) {
-                    let out = from_v(hit.normal1) * -hit.dist;
+                    let out = from_v(hit.normal1) * -single(hit.dist);
                     if hit.dist < -1e-3 && out.length_squared() > deepest.length_squared() {
                         deepest = out;
                     }
@@ -141,9 +158,36 @@ impl Physics3d {
     ) -> CharacterStep {
         let space = Space3d {
             world: self.rapier(),
+            origin: rp::Vector::ZERO,
             exclude,
         };
         step(&space, config, feet, state, input, dt, false)
+    }
+
+    /// Comme [`Physics3d::move_character`], position exacte même à 100 km du centre du monde
+    /// (phase 113) : elle est renvoyée à part, [`CharacterStep::position`] n'en est que
+    /// l'arrondi.
+    #[must_use]
+    pub fn move_character_exact(
+        &self,
+        config: &CharacterConfig,
+        feet: DVec3,
+        state: &CharacterState,
+        input: &CharacterInput,
+        dt: f32,
+        exclude: Option<Entity>,
+    ) -> (CharacterStep, DVec3) {
+        let origin = frame(feet);
+        let space = Space3d {
+            world: self.rapier(),
+            origin: exact(origin),
+            exclude,
+        };
+        let feet = (feet - origin).as_vec3();
+        let mut out = step(&space, config, feet, state, input, dt, false);
+        let place = out.position.as_dvec3() + origin;
+        out.position = place.as_vec3();
+        (out, place)
     }
 
     /// Pousse les objets rencontrés par un personnage : chacun prend au plus la vitesse de
@@ -158,7 +202,7 @@ impl Physics3d {
             };
             let dir = push.velocity.normalize_or_zero();
             let missing = push.velocity.length() - from_v(body.linvel()).dot(dir);
-            let impulse = (missing * body.mass()).clamp(0.0, push.max_impulse);
+            let impulse = (missing * single(body.mass())).clamp(0.0, push.max_impulse);
             if body.is_dynamic() && impulse > 0.0 {
                 // Au centre de masse : un appui ne fait pas basculer une caisse.
                 body.apply_impulse(v(dir * impulse), true);
@@ -185,6 +229,7 @@ impl Physics3d {
     pub fn glide(&self, config: &CharacterConfig, from: Vec3, to: Vec3) -> Vec3 {
         let space = Space3d {
             world: self.rapier(),
+            origin: rp::Vector::ZERO,
             exclude: None,
         };
         let raised = Vec3::Y * config.step_height;
@@ -201,17 +246,22 @@ impl Physics3d {
     /// Pose le collider de `entity` ailleurs, sans toucher à l'ECS, et met les requêtes à
     /// jour (plateforme avancée par la prédiction d'un client).
     pub fn place(&mut self, entity: Entity, at: Vec3) {
+        self.place_exact(entity, at.as_dvec3());
+    }
+
+    /// Comme [`Self::place`], sans perdre de précision loin du centre du monde.
+    pub fn place_exact(&mut self, entity: Entity, at: DVec3) {
         let Some((body, collider, offset)) = self.handles_of(entity) else {
             return;
         };
         let world = self.rapier_mut();
         if let Some(body) = body.and_then(|h| world.bodies.get_mut(h)) {
             let mut pose = *body.position();
-            pose.translation = v(at);
+            pose.translation = exact(at);
             body.set_position(pose, false);
         } else if let Some(c) = world.colliders.get_mut(collider) {
             let mut pose = *c.position();
-            pose.translation = v(at) + pose.rotation * v(offset);
+            pose.translation = exact(at) + pose.rotation * v(offset);
             c.set_position(pose);
         }
         self.refresh_queries();
@@ -223,6 +273,7 @@ impl Physics3d {
     pub fn stand_at(&self, config: &CharacterConfig, feet: Vec3) -> Vec3 {
         let space = Space3d {
             world: self.rapier(),
+            origin: rp::Vector::ZERO,
             exclude: None,
         };
         let capsule = config.capsule(false);
@@ -230,7 +281,7 @@ impl Physics3d {
             let ray = rp::Ray::new(v(from), v(Vec3::NEG_Y));
             space
                 .with(|f| self.rapier().cast_ray(&ray, 4000.0, true, f))
-                .map(|(_, toi)| from.y - toi)
+                .map(|(_, toi)| from.y - single(toi))
         };
         free_place(&space, capsule, feet, Vec3::Z, |p| {
             let y = down(p + Vec3::Y * config.step_height)

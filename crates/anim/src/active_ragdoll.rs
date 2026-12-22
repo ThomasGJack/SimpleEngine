@@ -237,19 +237,19 @@ fn smoothstep(t: f32) -> f32 {
 }
 
 fn rv(v: Vec3) -> rp::Vector {
-    rp::Vector::new(v.x, v.y, v.z)
+    rp::Vector::new(v.x.into(), v.y.into(), v.z.into())
 }
 
 fn gv(v: rp::Vector) -> Vec3 {
-    Vec3::new(v.x, v.y, v.z)
+    Vec3::new(v.x as f32, v.y as f32, v.z as f32)
 }
 
 fn rq(q: Quat) -> rp::Rotation {
-    rp::Rotation::from_xyzw(q.x, q.y, q.z, q.w)
+    rp::Rotation::from_xyzw(q.x.into(), q.y.into(), q.z.into(), q.w.into())
 }
 
 fn gq(q: rp::Rotation) -> Quat {
-    Quat::from_xyzw(q.x, q.y, q.z, q.w)
+    Quat::from_xyzw(q.x as f32, q.y as f32, q.z as f32, q.w as f32)
 }
 
 fn pose(t: Vec3, q: Quat) -> rp::Pose {
@@ -506,12 +506,18 @@ impl RagdollSim {
             let (_, rest_rot, rest_pos) = rest[i].to_scale_rotation_translation();
             let to_local = |p: Vec3| rest_rot.inverse() * (p - rest_pos);
             let collider = match shape_of(role, i, skeleton, &rest) {
-                Shape::Capsule(a, b, r) => {
-                    rp::ColliderBuilder::capsule_from_endpoints(rv(to_local(a)), rv(to_local(b)), r)
+                Shape::Capsule(a, b, r) => rp::ColliderBuilder::capsule_from_endpoints(
+                    rv(to_local(a)),
+                    rv(to_local(b)),
+                    r.into(),
+                ),
+                Shape::Cuboid(c, h) => {
+                    rp::ColliderBuilder::cuboid(h.x.into(), h.y.into(), h.z.into())
+                        .position(pose(to_local(c), rest_rot.inverse()))
                 }
-                Shape::Cuboid(c, h) => rp::ColliderBuilder::cuboid(h.x, h.y, h.z)
-                    .position(pose(to_local(c), rest_rot.inverse())),
-                Shape::Ball(c, r) => rp::ColliderBuilder::ball(r).translation(rv(to_local(c))),
+                Shape::Ball(c, r) => {
+                    rp::ColliderBuilder::ball(r.into()).translation(rv(to_local(c)))
+                }
             };
             let collider = bone_collider(entity, collider);
             let (_, rot, pos) = globals[i].to_scale_rotation_translation();
@@ -540,7 +546,7 @@ impl RagdollSim {
             let axis = child.map_or(Vec3::NEG_Y, |c| {
                 to_local(rest[c].w_axis.truncate()).normalize_or(Vec3::NEG_Y)
             });
-            let mass = world.bodies.get(handle).map_or(1.0, rp::RigidBody::mass);
+            let mass = world.bodies.get(handle).map_or(1.0, |b| b.mass() as f32);
             of_node[i] = Some(parts.len());
             parts.push(Part {
                 node: i,
@@ -563,7 +569,7 @@ impl RagdollSim {
                     None => rp::JointAxesMask::LOCKED_REVOLUTE_AXES,
                     Some(_) => rp::JointAxesMask::LOCKED_SPHERICAL_AXES,
                 };
-                let rad = |l: [f32; 2]| [l[0].to_radians(), l[1].to_radians()];
+                let rad = |l: [f32; 2]| l.map(|a| f64::from(a.to_radians()));
                 let mut joint = rp::GenericJointBuilder::new(locked)
                     .local_frame1(pose(prot.inverse() * (rest_pos - ppos), prot.inverse()))
                     .local_frame2(pose(Vec3::ZERO, rest_rot.inverse()))
@@ -1091,16 +1097,17 @@ fn apply_muscles(s: &Rig, world: &mut rp::PhysicsWorld, goal: &[Quat], t: &Tone,
         if q.w < 0.0 {
             q = -q;
         }
-        let angle = |c: f32| 2.0 * c.clamp(-1.0, 1.0).asin();
+        let angle = |c: f32| f64::from(2.0 * c.clamp(-1.0, 1.0).asin());
+        let (stiffness, damping) = (f64::from(w * w), f64::from(2.0 * w));
         let hinge = part.role.limits().1.is_none();
         if let Some(j) = world.impulse_joints.get_mut(jh, true) {
             j.data
-                .set_motor_position(rp::JointAxis::AngX, angle(q.x), w * w, 2.0 * w);
+                .set_motor_position(rp::JointAxis::AngX, angle(q.x), stiffness, damping);
             if !hinge {
                 j.data
-                    .set_motor_position(rp::JointAxis::AngY, angle(q.y), w * w, 2.0 * w);
+                    .set_motor_position(rp::JointAxis::AngY, angle(q.y), stiffness, damping);
                 j.data
-                    .set_motor_position(rp::JointAxis::AngZ, angle(q.z), w * w, 2.0 * w);
+                    .set_motor_position(rp::JointAxis::AngZ, angle(q.z), stiffness, damping);
             }
         }
     }

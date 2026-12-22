@@ -29,7 +29,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use glam::Vec2;
+use glam::{Vec2, Vec3};
 use renet2::RenetServer;
 use renet2_netcode::{
     BoxedSocket, NativeSocket, NetcodeServerTransport, ServerAuthentication, ServerSetupConfig,
@@ -47,14 +47,13 @@ use crate::bitpack::{bits_needed, gamma_len, zigzag};
 use crate::bots::BotBrain;
 use crate::compress::PacketCodec;
 use crate::config::RespawnMode;
-use crate::delta::{self, DELTA_HEADER_BYTES};
+use crate::delta::{self, DELTA_HEADER_BYTES, OWN_FINE_BYTES};
 use crate::idhash::IdMap;
 use crate::interest::{InterestLayer, NetAudible, ViewPoint};
 use crate::interpolation::NetPose;
 use crate::layer::{DEFAULT_LAYER, Layer};
 use crate::movement::{
-    MoveInput, NetId, Player, Replicated, apply_input, apply_input_facing, from_plane, plane_of,
-    player_color,
+    MoveInput, NetId, Player, Replicated, apply_input, plane_of, player_color, walk_freely,
 };
 use crate::priority::{NetImportance, default_importance, priority_gain_sq};
 use crate::protocol::{
@@ -143,8 +142,7 @@ const MAX_CAPTURE: usize = 200_000;
 type FoundEntity = (
     Entity,
     Option<NetId>,
-    Transform,
-    f32,
+    NetPose,
     bool,
     bool,
     Option<f32>,
@@ -436,6 +434,8 @@ struct Tracked {
     rotation: f32,
     /// Hauteur (Y) d'une entité 3D, 0 en 2D.
     height: f32,
+    /// Reste exact de la position ([`NetPose::fine`]).
+    fine: Vec3,
     /// Drapeaux 3D (avatar, en mouvement).
     flags: u8,
     /// Ticks consécutifs sans déplacement.
@@ -845,13 +845,16 @@ fn walking_state(world: &World, net_id: u32, viewer: &Viewer) -> Option<ControlS
 }
 
 fn pose_in(world: &World, entity: Entity) -> Option<NetPose> {
-    plane_pose(world, entity).map(|(transform, height)| NetPose { transform, height })
+    if let Some(t3) = world.get::<Transform3d>(entity) {
+        return Some(NetPose::from_3d(t3));
+    }
+    world.get::<Transform>(entity).copied().map(NetPose::flat)
 }
 
 /// Écrit la pose dans l'entité (`Transform3d` si elle en a un, sinon `Transform`).
 fn set_pose(world: &mut World, entity: Entity, pose: &NetPose) {
     if let Some(mut t3) = world.get_mut::<Transform3d>(entity) {
-        *t3 = from_plane(&t3, &pose.transform, pose.height);
+        *t3 = pose.on_3d(&t3);
     } else if let Some(mut t) = world.get_mut::<Transform>(entity) {
         *t = pose.transform;
     }
@@ -1724,7 +1727,11 @@ impl NetServer {
                 let mut model = Model3d::new(model.clone());
                 model.tint = color;
                 let plane = Transform::from_xy(position.x, position.y);
-                let transform = from_plane(&Transform3d::IDENTITY, &plane, pose.height);
+                let transform = NetPose {
+                    transform: plane,
+                    ..pose
+                }
+                .on_3d(&Transform3d::IDENTITY);
                 world.spawn((transform, model, common)).id()
             }
             None => {
@@ -2333,14 +2340,13 @@ impl NetServer {
         if let Some(walker) = &mut self.walker {
             walker.walk(world, moves, dt, speed);
         } else {
-            let step = if three_d {
-                apply_input_facing
-            } else {
-                apply_input
-            };
             for walk in &mut *moves {
                 for input in &walk.inputs[..walk.count] {
-                    walk.pose.transform = step(walk.pose.transform, *input, dt, speed);
+                    if three_d {
+                        walk.pose = walk_freely(walk.pose, *input, dt, speed);
+                    } else {
+                        walk.pose.transform = apply_input(walk.pose.transform, *input, dt, speed);
+                    }
                 }
             }
         }
@@ -2639,8 +2645,13 @@ impl NetServer {
             let control_len = control.as_ref().map_or(0, |c| {
                 c.data.len().min(crate::protocol::CONTROL_STATE_MAX) + 6
             });
-            available = available
-                .saturating_sub(wire_bytes + PACKET_OVERHEAD + DELTA_HEADER_BYTES + control_len);
+            let far = self
+                .tracked
+                .get(&viewer_id)
+                .is_some_and(|t| t.fine != Vec3::ZERO);
+            let header = DELTA_HEADER_BYTES + if far { OWN_FINE_BYTES } else { 0 };
+            available =
+                available.saturating_sub(wire_bytes + PACKET_OVERHEAD + header + control_len);
             self.delta_snapshot(
                 viewer_id,
                 viewer,
@@ -2765,6 +2776,7 @@ impl NetServer {
             .tracked
             .get(&viewer_id)
             .map_or((0.0, 0, 0.0), |t| (t.height, t.flags, t.rotation));
+        let my_fine = self.tracked.get(&viewer_id).map_or(Vec3::ZERO, |t| t.fine);
         let my_position = view.position;
         let mut candidates: Vec<Candidate> = Vec::new();
         let mut max_coord = 0u32;
@@ -2964,6 +2976,7 @@ impl NetServer {
                 flags: my_flags,
                 fields: allowed,
             }),
+            own_fine: my_fine,
             entities,
             control,
         });
@@ -3000,6 +3013,7 @@ impl NetServer {
             .tracked
             .get(&viewer_id)
             .map_or((0.0, 0), |t| (t.height, t.flags));
+        let my_fine = self.tracked.get(&viewer_id).map_or(Vec3::ZERO, |t| t.fine);
         let mut candidates: Vec<(f32, u32)> = Vec::new();
         for (net_id, known) in &viewer.known {
             if *net_id == viewer_id || Some(*net_id) == controlled {
@@ -3070,12 +3084,13 @@ impl NetServer {
                 height: viewer.forgiven().map_or(my_height, |fall| fall.pose.height),
                 flags: my_flags,
             }),
+            own_fine: my_fine,
             entities,
             control,
         }
         .encode();
         let header = if dimension == SNAPSHOT_DIMENSION_3D {
-            SNAPSHOT_HEADER_BYTES_3D
+            SNAPSHOT_HEADER_BYTES_3D + OWN_FINE_BYTES
         } else {
             SNAPSHOT_HEADER_BYTES
         };
@@ -3108,18 +3123,17 @@ impl NetServer {
         let found: Vec<FoundEntity> = query
             .iter(world)
             .map(|(e, _, id, t, t3, player, importance, layer, audible)| {
-                let (plane, height) = match t3 {
+                let pose = match t3 {
                     Some(t3) => {
                         any_3d = true;
-                        plane_of(t3)
+                        NetPose::from_3d(t3)
                     }
-                    None => (t.copied().unwrap_or_default(), 0.0),
+                    None => NetPose::flat(t.copied().unwrap_or_default()),
                 };
                 (
                     e,
                     id.copied(),
-                    plane,
-                    height,
+                    pose,
                     player && t3.is_some(),
                     player,
                     importance.map(|i| i.0),
@@ -3136,7 +3150,7 @@ impl NetServer {
         let mut alive = HashSet::with_capacity(found.len());
         let mut moved = Vec::new();
         let mut attached: Vec<(u32, Entity)> = Vec::new();
-        for (entity, id, transform, height, avatar, is_player, forced, layer, audible) in found {
+        for (entity, id, pose, avatar, is_player, forced, layer, audible) in found {
             let net_id = match id {
                 Some(id) => id.0,
                 None => {
@@ -3146,6 +3160,11 @@ impl NetServer {
                 }
             };
             alive.insert(net_id);
+            let NetPose {
+                transform,
+                height,
+                fine,
+            } = pose;
             let mut anchor = transform.translation;
             let mut layer = layer;
             if se_ecs::parent_of(world, entity).is_some() {
@@ -3163,8 +3182,9 @@ impl NetServer {
             let avatar_flag = if avatar { FLAG_AVATAR } else { 0 };
             match self.tracked.get_mut(&net_id) {
                 Some(entry) => {
-                    let moved_now =
-                        entry.position != transform.translation || entry.height != height;
+                    let moved_now = entry.position != transform.translation
+                        || entry.height != height
+                        || entry.fine != fine;
                     entry.still_ticks = if moved_now {
                         0
                     } else {
@@ -3194,6 +3214,7 @@ impl NetServer {
                     entry.position = transform.translation;
                     entry.rotation = transform.rotation;
                     entry.height = height;
+                    entry.fine = fine;
                     entry.flags = flags;
                     entry.key = key;
                     entry.cell = cell;
@@ -3214,6 +3235,7 @@ impl NetServer {
                             position: transform.translation,
                             rotation: transform.rotation,
                             height,
+                            fine,
                             flags: avatar_flag,
                             still_ticks: MOVING_HOLD_TICKS,
                             turning: false,

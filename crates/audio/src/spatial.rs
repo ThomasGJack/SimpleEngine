@@ -11,7 +11,7 @@ use bevy_ecs::world::World;
 use glam::DVec3;
 use serde::Serialize;
 
-use crate::acoustics::{Hearing, Listener, Source};
+use crate::acoustics::{Hearing, Source};
 use crate::components::{
     AudioEmitter, MusicTrigger, collect_acoustics_from, entity_pose_from, local_listener,
 };
