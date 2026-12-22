@@ -183,8 +183,11 @@ fn follow_race(world: &mut World) {
 
 /// Voiture de course du joueur : celle qu'il conduit ou que suit la caméra.
 fn own_car(world: &mut World, near: Vec2) -> Option<Entity> {
+    if !world.contains_resource::<DrawnRace>() {
+        return None;
+    }
     world
-        .query_filtered::<(Entity, &Transform3d), With<se_race::state::RaceCar>>()
+        .query_filtered::<(Entity, &Transform3d), With<se_vehicle::Vehicle>>()
         .iter(world)
         .map(|(e, t)| (e, on_map(t.translation).distance(near)))
         .filter(|(_, d)| *d < 15.0)
@@ -809,11 +812,15 @@ fn points(world: &mut World, focus: &MapFocus) -> Vec<(String, MapPoint)> {
         }
     }
     let mine = own_car(world, focus.position);
+    // En ligne, une voiture arrive sans son composant de course.
+    let racing = world.contains_resource::<DrawnRace>();
     let cars: Vec<(Entity, String)> = world
-        .query::<(Entity, &se_race::state::RaceCar)>()
+        .query_filtered::<(Entity, Option<&se_race::state::RaceCar>), With<se_vehicle::Vehicle>>()
         .iter(world)
-        .filter(|(e, c)| !c.traffic && Some(*e) != mine && !seen.contains(e))
-        .map(|(e, c)| (e, c.name.clone()))
+        .filter(|(e, c)| {
+            racing && !c.is_some_and(|c| c.traffic) && Some(*e) != mine && !seen.contains(e)
+        })
+        .map(|(e, c)| (e, c.map_or_else(String::new, |c| c.name.clone())))
         .collect();
     for (entity, label) in cars {
         if let Some((position, heading)) = pose(world, entity) {
