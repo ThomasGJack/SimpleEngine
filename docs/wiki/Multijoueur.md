@@ -37,6 +37,23 @@ Ouvrir une porte, ramasser un objet (touche E) ou tirer (clic gauche) se voit **
 
 Rien à programmer : demandez à l'IA de poser une porte (`nav_door_add`) ou un objet (`action_object_add`). Sur un serveur en marche, `action_probe` mesure ce que ressent un joueur à la latence de votre choix.
 
+## Fluide même sur une mauvaise connexion
+
+En Wi-Fi ou en 4G, des paquets se perdent et d'autres arrivent en retard. Les autres joueurs continuent pourtant d'avancer sans à-coups : leur retard d'affichage s'allonge juste ce qu'il faut, et leur mouvement est prolongé un court instant quand le serveur se tait.
+
+En jeu, **F8** affiche l'état de la connexion : aller-retour, pertes, débit et une barre par dixième de seconde (rouge : une mise à jour du serveur manque).
+
+Tout marche sans réglage. La section `[smoothing]` du `.seserver`, ou l'outil MCP `net_smoothing` en cours de partie, change les limites :
+
+```toml
+[smoothing]
+min_delay_ms = 100   # retard sur une bonne connexion
+max_delay_ms = 200   # retard maximal quand elle se dégrade
+extend_ms = 250      # durée du mouvement prolongé
+```
+
+`net_probe` connecte deux joueurs témoins avec les pertes et la variation de votre choix, puis compte les sauts et les arrêts visibles.
+
 ## Persistance
 
 Les joueurs et le monde sont sauvegardés dans **PostgreSQL** par lots, et à chaque déconnexion. Un joueur coupé se **reconnecte par jeton** et retrouve sa position.

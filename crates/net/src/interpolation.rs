@@ -1,10 +1,15 @@
-//! Interpolation des entités distantes : on affiche le passé récent (≈ 2 ticks) en
+//! Interpolation des entités distantes : on affiche le passé récent (2 ticks et plus) en
 //! mélangeant les deux instantanés qui l'encadrent, d'où un mouvement fluide malgré la
 //! latence, la gigue et les pertes.
+//!
+//! Phase 140 : le retard suit la connexion ([`ServerClock`]) ; si les instantanés manquent
+//! quand même, le mouvement est prolongé un court instant, puis l'écart avec la vraie
+//! position se résorbe sans saut ([`InterpolationBuffer`]).
 
 use std::collections::VecDeque;
 
 use se_ecs::Transform;
+use serde::{Deserialize, Serialize};
 
 use crate::protocol::POSITION_STEP;
 
@@ -13,6 +18,89 @@ const MAX_SAMPLES: usize = 32;
 /// Écart (ticks) au-delà duquel l'entité est considérée immobile entre deux échantillons :
 /// le serveur n'envoie que les changements (delta), et au loin un tick sur deux.
 const MAX_GAP_TICKS: f64 = 3.0;
+/// Prolongement par défaut d'un mouvement sans nouvelles (ticks).
+const DEFAULT_REACH_TICKS: f64 = 5.0;
+/// Part du prolongement faite à pleine vitesse ; le reste ralentit jusqu'à l'arrêt.
+const FULL_SPEED_REACH: f64 = 0.4;
+/// Durée (ticks) pour résorber l'écart entre le mouvement prolongé et le vrai.
+const BLEND_TICKS: f64 = 5.0;
+/// Écart (m) au-delà duquel l'entité est replacée d'un coup : elle a été téléportée.
+const TELEPORT_DISTANCE: f32 = 8.0;
+
+/// Réglages de la fluidité sur mauvaise connexion : section `[smoothing]` d'un `.seserver`,
+/// envoyée à chaque client à son arrivée.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct SmoothingSettings {
+    /// Retard d'affichage des autres entités sur une bonne connexion (ms).
+    pub min_delay_ms: f32,
+    /// Retard maximal quand la gigue et les pertes augmentent (ms). Égal au minimum : retard
+    /// fixe.
+    pub max_delay_ms: f32,
+    /// Durée pendant laquelle un mouvement est prolongé faute de nouvelles (ms ; 0 : jamais).
+    pub extend_ms: f32,
+}
+
+impl Default for SmoothingSettings {
+    fn default() -> Self {
+        Self {
+            min_delay_ms: 100.0,
+            max_delay_ms: 200.0,
+            extend_ms: 250.0,
+        }
+    }
+}
+
+impl SmoothingSettings {
+    /// Plus grande valeur acceptée pour chaque réglage (ms).
+    pub const MAX_MS: f32 = 1000.0;
+
+    /// Retard d'affichage fixe, sans adaptation.
+    #[must_use]
+    pub fn fixed(delay_ms: f32) -> Self {
+        Self {
+            min_delay_ms: delay_ms,
+            max_delay_ms: delay_ms,
+            ..Self::default()
+        }
+    }
+
+    /// `true` si la section a ses valeurs par défaut.
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Vérifie les bornes.
+    ///
+    /// # Errors
+    /// Phrase qui dit quelle valeur est fausse et ce qui est attendu.
+    pub fn check(&self) -> Result<(), String> {
+        let max = Self::MAX_MS;
+        for (name, value) in [
+            ("min_delay_ms", self.min_delay_ms),
+            ("max_delay_ms", self.max_delay_ms),
+            ("extend_ms", self.extend_ms),
+        ] {
+            if !(0.0..=max).contains(&value) {
+                return Err(format!("{name} = {value} hors limites (0 à {max} ms)"));
+            }
+        }
+        if self.max_delay_ms < self.min_delay_ms {
+            return Err(format!(
+                "max_delay_ms = {} plus petit que min_delay_ms = {}",
+                self.max_delay_ms, self.min_delay_ms
+            ));
+        }
+        Ok(())
+    }
+
+    /// Durée du mouvement prolongé, en ticks.
+    #[must_use]
+    pub fn reach_ticks(&self, tick_rate: f64) -> f64 {
+        f64::from(self.extend_ms) * tick_rate / 1000.0
+    }
+}
 
 /// État réseau d'une entité : `Transform` du plan (2D, ou projection au sol en 3D) et
 /// hauteur (Y en 3D, 0 en 2D).
@@ -76,13 +164,60 @@ impl NetPose {
     }
 }
 
+/// Angle ramené entre −π et π.
+fn wrap_angle(angle: f32) -> f32 {
+    angle.sin().atan2(angle.cos())
+}
+
+/// Écart entre l'affichage et les échantillons, en cours de résorption.
+#[derive(Debug, Clone, Copy)]
+struct Blend {
+    offset: glam::Vec3,
+    turn: f32,
+    since: f64,
+}
+
+impl Blend {
+    /// Ce qu'il reste de l'écart au tick `tick`.
+    fn at(&self, tick: f64) -> (glam::Vec3, f32) {
+        let t = ((tick - self.since) / BLEND_TICKS).clamp(0.0, 1.0) as f32;
+        let left = 1.0 - t * t * (3.0 - 2.0 * t);
+        (self.offset * left, self.turn * left)
+    }
+}
+
 /// Positions reçues d'une entité, indexées par tick serveur.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct InterpolationBuffer {
     samples: VecDeque<(f64, NetPose)>,
+    /// Durée (ticks) pendant laquelle un mouvement est prolongé sans nouvelles.
+    reach: f64,
+    blend: Option<Blend>,
+}
+
+impl Default for InterpolationBuffer {
+    fn default() -> Self {
+        Self::with_reach(DEFAULT_REACH_TICKS)
+    }
 }
 
 impl InterpolationBuffer {
+    /// Tampon vide qui prolonge un mouvement `ticks` ticks au plus quand les instantanés
+    /// manquent (0 : l'entité s'arrête sur sa dernière position connue).
+    #[must_use]
+    pub fn with_reach(ticks: f64) -> Self {
+        Self {
+            samples: VecDeque::new(),
+            reach: ticks.max(0.0),
+            blend: None,
+        }
+    }
+
+    /// Change la durée du prolongement (ticks).
+    pub fn set_reach(&mut self, ticks: f64) {
+        self.reach = ticks.max(0.0);
+    }
+
     /// Ajoute l'état au tick `tick` (ignoré s'il est plus ancien que le dernier reçu).
     pub fn push(&mut self, tick: f64, transform: Transform) {
         self.push_pose_after(tick, NetPose::flat(transform), None, None);
@@ -108,7 +243,8 @@ impl InterpolationBuffer {
     /// changements (delta) : une entité immobile ne reçoit plus d'échantillon, puis repart.
     ///
     /// - `shown` : tick affiché à l'écran juste avant. S'il a dépassé le dernier
-    ///   échantillon, l'entité y est affichée immobile : le mouvement repart de là, sans saut.
+    ///   échantillon, une entité immobile repart de là ; une entité en mouvement, prolongée
+    ///   entre-temps, rejoint sa vraie position en quelques images. Aucun saut.
     /// - `seen_without` : tick du dernier instantané reçu (sans cette entité). Après un long
     ///   silence (> `MAX_GAP_TICKS`), elle était immobile jusque-là ; sans ce point,
     ///   l'interpolation étalerait le nouveau mouvement sur toute la durée d'immobilité. Si
@@ -127,7 +263,11 @@ impl InterpolationBuffer {
         if last_tick >= tick {
             return;
         }
-        let mut hold = shown.filter(|&t| t > last_tick && t < tick);
+        let before = shown.and_then(|t| self.path(t));
+        // Immobile à l'écran, avec assez de temps pour rejoindre l'échantillon reçu.
+        let mut hold = shown
+            .filter(|&t| t > last_tick && t <= tick - 1.0)
+            .filter(|_| self.velocity().is_none());
         if let Some(seen) = seen_without
             && tick - last_tick > MAX_GAP_TICKS
             && seen > last_tick.max(hold.unwrap_or(last_tick))
@@ -142,12 +282,38 @@ impl InterpolationBuffer {
         while self.samples.len() > MAX_SAMPLES {
             self.samples.pop_front();
         }
+        if let (Some(shown), Some(before)) = (shown, before) {
+            self.absorb(shown, &before);
+        }
+    }
+
+    /// Les échantillons ont changé alors que le tick `shown` montrait `before` : l'écart
+    /// s'ajoute à celui qui se résorbe déjà.
+    fn absorb(&mut self, shown: f64, before: &NetPose) {
+        let Some(after) = self.path(shown) else {
+            return;
+        };
+        let gap = before.point() - after.point();
+        let turn = wrap_angle(before.transform.rotation - after.transform.rotation);
+        if gap.length() > TELEPORT_DISTANCE {
+            self.blend = None;
+            return;
+        }
+        if gap.length() < 1e-4 && turn.abs() < 1e-4 {
+            return;
+        }
+        let (offset, rest) = self.blend.map_or((glam::Vec3::ZERO, 0.0), |b| b.at(shown));
+        self.blend = Some(Blend {
+            offset: offset + gap,
+            turn: wrap_angle(rest + turn),
+            since: shown,
+        });
     }
 
     /// État à afficher au tick (fractionnaire) `render_tick`.
     ///
-    /// Avant le premier échantillon : le premier ; après le dernier : le dernier (pas
-    /// d'extrapolation, un arrêt est plus agréable qu'un saut en arrière).
+    /// Avant le premier échantillon : le premier ; après le dernier : le mouvement est
+    /// prolongé un court instant ([`Self::with_reach`]) puis s'arrête en douceur.
     #[must_use]
     pub fn sample(&self, render_tick: f64) -> Option<Transform> {
         self.sample_pose(render_tick).map(|p| p.transform)
@@ -156,6 +322,25 @@ impl InterpolationBuffer {
     /// Comme [`InterpolationBuffer::sample`], avec la hauteur.
     #[must_use]
     pub fn sample_pose(&self, render_tick: f64) -> Option<NetPose> {
+        let mut pose = self.path(render_tick)?;
+        if let Some(blend) = &self.blend {
+            let (offset, turn) = blend.at(render_tick);
+            pose.shift(offset);
+            pose.transform.rotation += turn;
+        }
+        Some(pose)
+    }
+
+    /// Le mouvement affiché au tick `render_tick` est-il prolongé, faute de nouvelles ?
+    #[must_use]
+    pub fn is_extended(&self, render_tick: f64) -> bool {
+        self.latest_tick().is_some_and(|last| render_tick > last)
+            && self.reach > 0.0
+            && self.velocity().is_some()
+    }
+
+    /// Position d'après les seuls échantillons, prolongée après le dernier.
+    fn path(&self, render_tick: f64) -> Option<NetPose> {
         let (first_tick, first) = self.samples.front()?;
         if render_tick <= *first_tick {
             return Some(*first);
@@ -167,7 +352,47 @@ impl InterpolationBuffer {
                 return Some(a.lerp(b, alpha));
             }
         }
-        self.samples.back().map(|(_, t)| *t)
+        let (last_tick, last) = self.samples.back()?;
+        let mut pose = *last;
+        if let Some((speed, spin)) = self.velocity() {
+            let ahead = self.ahead(render_tick - last_tick);
+            pose.shift(speed * ahead);
+            pose.transform.rotation += spin * ahead;
+        }
+        Some(pose)
+    }
+
+    /// Ticks de mouvement parcourus `ticks` après le dernier échantillon : pleine vitesse,
+    /// puis ralentissement régulier jusqu'à l'arrêt au bout de `reach`.
+    fn ahead(&self, ticks: f64) -> f32 {
+        let full = self.reach * FULL_SPEED_REACH;
+        let ticks = ticks.clamp(0.0, self.reach);
+        if ticks <= full {
+            return ticks as f32;
+        }
+        let slowing = ticks - full;
+        (ticks - slowing * slowing / (2.0 * (self.reach - full))) as f32
+    }
+
+    /// Vitesse (m et radians par tick) au dernier échantillon, si l'entité avait un mouvement
+    /// établi : un départ, un arrêt ou un objet déplacé d'un coup ne se prolongent pas.
+    fn velocity(&self) -> Option<(glam::Vec3, f32)> {
+        let mut recent = self.samples.iter().rev();
+        let (&(t2, c), &(t1, b), &(t0, a)) = (recent.next()?, recent.next()?, recent.next()?);
+        if t2 - t1 > MAX_GAP_TICKS || t1 - t0 > MAX_GAP_TICKS {
+            return None;
+        }
+        let (newer, older) = ((t2 - t1) as f32, (t1 - t0) as f32);
+        let speed = (c.point() - b.point()) / newer;
+        let previous = (b.point() - a.point()) / older;
+        let spin = wrap_angle(c.transform.rotation - b.transform.rotation) / newer;
+        let previous_spin = wrap_angle(b.transform.rotation - a.transform.rotation) / older;
+        // Deux pas de même longueur : un mouvement établi, même en plein virage. Rien si l'un
+        // vaut moins de la moitié de l'autre.
+        let trust = |a: f32, b: f32| (2.0 * a.min(b) / a.max(b).max(1e-6) - 1.0).max(0.0);
+        let speed = speed * trust(speed.length(), previous.length());
+        let spin = spin * trust(spin.abs(), previous_spin.abs());
+        (speed.length() > 1e-4 || spin.abs() > 1e-4).then_some((speed, spin))
     }
 
     /// Dernier tick reçu.
@@ -189,41 +414,197 @@ impl InterpolationBuffer {
     }
 }
 
-/// Estimation du tick serveur courant, lissée pour absorber la gigue.
-#[derive(Debug, Clone, Default)]
+/// Arrivées gardées pour mesurer la connexion (≈ 3 s à 20 Hz).
+const CLOCK_WINDOW: usize = 60;
+/// Arrivées les plus défavorables ignorées dans la fenêtre : le mouvement prolongé suffit à
+/// ces cas rares, et le retard reste court pour tous les autres instants.
+const IGNORED_ARRIVALS: usize = 2;
+/// Marge (ticks) entre l'échantillon attendu et son affichage : une image et demie environ.
+const DELAY_MARGIN: f64 = 0.5;
+
+/// Arrivée d'un instantané, sur l'horloge locale (ticks).
+#[derive(Debug, Clone, Copy)]
+struct Arrival {
+    /// Avance du tick reçu sur l'horloge locale.
+    lead: f64,
+    /// Avance du tick reçu juste avant : ce qu'on avait encore à montrer.
+    covered: f64,
+}
+
+/// Horloge du serveur vue du client : tick courant ([`Self::now`]) et tick à afficher
+/// ([`Self::render`]).
+///
+/// Le retard d'affichage suit la connexion (phase 140) : il couvre l'attente mesurée entre
+/// deux instantanés, gigue et pertes comprises, entre un minimum et un maximum. Les deux
+/// horloges ne sautent pas et ne reculent pas : elles accélèrent ou ralentissent de quelques
+/// pour cent.
+#[derive(Debug, Clone)]
 pub struct ServerClock {
-    estimate: Option<f64>,
+    local: f64,
+    arrivals: VecDeque<Arrival>,
+    last_tick: Option<f64>,
+    now: Option<f64>,
+    render: Option<f64>,
+    /// Instantanés de suite très en retard sur l'horloge.
+    late: u32,
+    min_delay: f64,
+    max_delay: f64,
+}
+
+impl Default for ServerClock {
+    fn default() -> Self {
+        Self::with_delay(2.0, 4.0)
+    }
 }
 
 impl ServerClock {
     /// Écart (ticks) au-delà duquel l'horloge est recalée d'un coup.
     const SNAP_TICKS: f64 = 10.0;
+    /// Instantanés de suite aussi en retard avant de reculer : un seul peut être un accident.
+    const SNAP_AFTER: u32 = 3;
+    /// Accélération ou ralentissement maximal, invisible à l'œil.
+    const SLEW: f64 = 0.1;
+    /// Accélération quand la connexion s'améliore : rien ne presse.
+    const RELAX: f64 = 0.03;
+
+    /// Horloge dont le retard d'affichage reste entre `min` et `max` (ticks).
+    #[must_use]
+    pub fn with_delay(min: f64, max: f64) -> Self {
+        let mut clock = Self {
+            local: 0.0,
+            arrivals: VecDeque::new(),
+            last_tick: None,
+            now: None,
+            render: None,
+            late: 0,
+            min_delay: 0.0,
+            max_delay: 0.0,
+        };
+        clock.set_delay(min, max);
+        clock
+    }
+
+    /// Change les bornes du retard d'affichage (ticks).
+    pub fn set_delay(&mut self, min: f64, max: f64) {
+        self.min_delay = min.max(0.0);
+        self.max_delay = max.max(self.min_delay);
+    }
+
+    /// Applique les réglages du serveur, à sa fréquence `tick_rate` (Hz).
+    pub fn configure(&mut self, settings: &SmoothingSettings, tick_rate: f64) {
+        let ticks = |ms: f32| f64::from(ms) * tick_rate / 1000.0;
+        self.set_delay(ticks(settings.min_delay_ms), ticks(settings.max_delay_ms));
+    }
+
+    /// Variation mesurée du temps d'arrivée des instantanés (± ticks).
+    #[must_use]
+    pub fn jitter(&self) -> f64 {
+        let lowest = self.arrivals.iter().map(|a| a.lead).reduce(f64::min);
+        match (self.best_lead(), lowest) {
+            (Some(best), Some(lowest)) => (best - lowest) * 0.5,
+            _ => 0.0,
+        }
+    }
 
     /// Fait avancer l'horloge de `ticks` (temps réel écoulé × fréquence).
     pub fn advance(&mut self, ticks: f64) {
-        if let Some(estimate) = &mut self.estimate {
-            *estimate += ticks;
+        self.local += ticks;
+        let Some(target) = self.best_lead().map(|lead| self.local + lead) else {
+            return;
+        };
+        let target_render = target - self.wanted_delay();
+        if let Some(now) = &mut self.now {
+            *now += ticks;
+            *now += (target - *now).clamp(-Self::SLEW * ticks, Self::SLEW * ticks);
+        }
+        if let Some(render) = &mut self.render {
+            *render += ticks;
+            *render += (target_render - *render).clamp(-Self::SLEW * ticks, Self::RELAX * ticks);
         }
     }
 
     /// Un instantané du tick `tick` vient d'arriver.
     pub fn observe(&mut self, tick: f64) {
-        match &mut self.estimate {
-            Some(estimate) if (tick - *estimate).abs() < Self::SNAP_TICKS => {
-                // Correction douce : les instantanés en avance tirent l'horloge un peu
-                // plus vite que ceux en retard ne la freinent (on suit le plus récent).
-                let error = tick - *estimate;
-                let gain = if error > 0.0 { 0.1 } else { 0.02 };
-                *estimate += error * gain;
+        let lead = tick - self.local;
+        match self.now {
+            None => self.reset_at(tick),
+            Some(now) if tick - now >= Self::SNAP_TICKS => self.reset_at(tick),
+            Some(now) if now - tick >= Self::SNAP_TICKS => {
+                self.late += 1;
+                if self.late >= Self::SNAP_AFTER {
+                    self.reset_at(tick);
+                }
             }
-            _ => self.estimate = Some(tick),
+            Some(_) => {
+                self.late = 0;
+                let covered = self.last_tick.map_or(lead - 1.0, |last| last - self.local);
+                self.arrivals.push_back(Arrival { lead, covered });
+                while self.arrivals.len() > CLOCK_WINDOW {
+                    self.arrivals.pop_front();
+                }
+            }
         }
+        self.last_tick = Some(tick);
+    }
+
+    fn reset_at(&mut self, tick: f64) {
+        let lead = tick - self.local;
+        self.arrivals.clear();
+        self.arrivals.push_back(Arrival {
+            lead,
+            covered: lead - 1.0,
+        });
+        self.late = 0;
+        self.now = Some(tick);
+        self.render = Some(tick - self.min_delay);
+    }
+
+    /// Avance de l'instantané le plus direct : la gigue ne fait que retarder les autres.
+    fn best_lead(&self) -> Option<f64> {
+        self.arrivals.iter().map(|a| a.lead).reduce(f64::max)
+    }
+
+    /// Retard d'affichage (ticks) qu'il faut à cette connexion, dans les bornes réglées.
+    #[must_use]
+    pub fn wanted_delay(&self) -> f64 {
+        let Some(best) = self.best_lead() else {
+            return self.min_delay;
+        };
+        let mut lowest = [f64::INFINITY; IGNORED_ARRIVALS + 1];
+        for arrival in &self.arrivals {
+            if let Some(slot) = lowest.iter().position(|v| arrival.covered < *v) {
+                lowest[slot..].rotate_right(1);
+                lowest[slot] = arrival.covered;
+            }
+        }
+        let covered = lowest
+            .into_iter()
+            .rev()
+            .find(|v| v.is_finite())
+            .unwrap_or(best);
+        (best - covered + DELAY_MARGIN).clamp(self.min_delay, self.max_delay)
     }
 
     /// Tick serveur estimé, `None` avant le premier instantané.
     #[must_use]
     pub fn now(&self) -> Option<f64> {
-        self.estimate
+        self.now
+    }
+
+    /// Tick (fractionnaire) à afficher pour les autres entités, `None` avant le premier
+    /// instantané. Il avance toujours.
+    #[must_use]
+    pub fn render(&self) -> Option<f64> {
+        self.render
+    }
+
+    /// Retard d'affichage actuel (ticks).
+    #[must_use]
+    pub fn delay(&self) -> f64 {
+        match (self.now, self.render) {
+            (Some(now), Some(render)) => now - render,
+            _ => self.min_delay,
+        }
     }
 }
 
@@ -280,9 +661,169 @@ mod tests {
         clock.observe(100.0);
         clock.advance(1.0);
         clock.observe(101.5);
+        assert_eq!(clock.now().unwrap(), 101.0, "aucun saut");
+        clock.advance(1.0);
         let now = clock.now().unwrap();
-        assert!(now > 101.0 && now < 101.5, "{now}");
+        assert!(now > 102.0 && now < 102.5, "{now}");
         clock.observe(500.0);
         assert_eq!(clock.now().unwrap(), 500.0);
+    }
+
+    /// Générateur pseudo-aléatoire reproductible, entre 0 et 1.
+    struct Rng(u64);
+
+    impl Rng {
+        fn next(&mut self) -> f64 {
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
+            (self.0 >> 40) as f64 / (1u64 << 24) as f64
+        }
+    }
+
+    /// Ce que voit un joueur d'un marcheur qui tourne en carré, à 60 images par seconde.
+    #[derive(Debug)]
+    struct Watch {
+        /// Vitesse apparente la plus forte et la plus faible, vitesse réelle = 1.
+        fastest: f64,
+        slowest: f64,
+        /// Plus grand écart avec la vraie position au même tick (m).
+        error: f32,
+        /// Retard d'affichage à la fin (ticks).
+        delay: f64,
+    }
+
+    /// Marcheur à 0,2 m par tick (4 m/s) qui prend un virage à angle droit toutes les 2 s.
+    fn walker(tick: f64) -> glam::Vec2 {
+        let side = tick.rem_euclid(160.0) / 40.0;
+        let along = (side.fract() * 8.0) as f32;
+        match side as u32 {
+            0 => glam::Vec2::new(along, 0.0),
+            1 => glam::Vec2::new(8.0, along),
+            2 => glam::Vec2::new(8.0 - along, 8.0),
+            _ => glam::Vec2::new(0.0, 8.0 - along),
+        }
+    }
+
+    fn watch(seed: u64, jitter: f64, loss: f64, mut clock: ServerClock, reach: f64) -> Watch {
+        let mut rng = Rng(seed);
+        let mut arrivals: Vec<(f64, f64)> = (0..1200)
+            .map(f64::from)
+            .filter_map(|tick| {
+                let late = 1.0 + jitter * (rng.next() * 2.0 - 1.0);
+                (rng.next() >= loss).then_some((tick + late, tick))
+            })
+            .collect();
+        arrivals.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut arrivals = arrivals.into_iter().peekable();
+        let mut buffer = InterpolationBuffer::with_reach(reach);
+        let mut seen = Watch {
+            fastest: 0.0,
+            slowest: f64::INFINITY,
+            error: 0.0,
+            delay: 0.0,
+        };
+        let (frame, mut last, mut last_tick) = (0.32, None::<glam::Vec2>, 0.0);
+        for i in 0..3600 {
+            let time = f64::from(i) * frame;
+            while let Some((_, tick)) = arrivals.next_if(|a| a.0 <= time) {
+                if clock.now().is_some() && tick <= last_tick {
+                    continue;
+                }
+                let shown = clock.render();
+                clock.observe(tick);
+                let at = Transform {
+                    translation: walker(tick),
+                    ..Transform::IDENTITY
+                };
+                buffer.push_after(tick, at, (last_tick > 0.0).then_some(last_tick), shown);
+                last_tick = tick;
+            }
+            clock.advance(frame);
+            let Some(shown) = clock.render().and_then(|t| buffer.sample(t)) else {
+                continue;
+            };
+            // Les 3 premières secondes servent à mesurer la connexion.
+            if let Some(last) = last.replace(shown.translation)
+                && i > 190
+            {
+                let speed = f64::from(shown.translation.distance(last)) / (0.2 * frame);
+                seen.fastest = seen.fastest.max(speed);
+                seen.slowest = seen.slowest.min(speed);
+                let truth = walker(clock.render().unwrap_or_default());
+                seen.error = seen.error.max(shown.translation.distance(truth));
+            }
+        }
+        seen.delay = clock.delay();
+        seen
+    }
+
+    #[test]
+    fn bad_connection_stays_smooth() {
+        // 50 ms de variation (1 tick) et 5 % de pertes, sur 40 tirages d'une minute.
+        for seed in 1..=40 {
+            let seen = watch(seed, 1.0, 0.05, ServerClock::default(), 5.0);
+            // Un angle droit coupé en diagonale va à 0,7 de la vitesse du marcheur.
+            assert!(
+                seen.fastest < 1.6 && seen.slowest > 0.5 && seen.error < 0.5,
+                "tirage {seed} : {seen:?}"
+            );
+            assert!(seen.delay > 2.5 && seen.delay <= 4.05, "{seen:?}");
+        }
+        // Sans la phase 140 : retard fixe et arrêt net à chaque trou.
+        let old = watch(1, 1.0, 0.05, ServerClock::with_delay(2.0, 2.0), 0.0);
+        assert!(old.fastest > 1.9 && old.slowest < 0.01, "{old:?}");
+    }
+
+    #[test]
+    fn good_connection_keeps_the_short_delay() {
+        let seen = watch(1, 0.05, 0.0, ServerClock::default(), 5.0);
+        assert!((seen.delay - 2.0).abs() < 1e-6, "{seen:?}");
+        assert!(seen.fastest < 1.05 && seen.error < 0.1, "{seen:?}");
+    }
+
+    #[test]
+    fn lost_news_extend_the_motion_then_stop() {
+        let mut buffer = InterpolationBuffer::default();
+        for tick in 0..=10 {
+            buffer.push(f64::from(tick), Transform::from_xy(tick as f32, 0.0));
+        }
+        let x = |b: &InterpolationBuffer, t: f64| b.sample(t).unwrap().translation.x;
+        assert!((x(&buffer, 11.5) - 11.5).abs() < 1e-4, "pleine vitesse");
+        assert!(buffer.is_extended(11.5) && !buffer.is_extended(9.5));
+        // Puis ralentit et s'arrête : 2 ticks pleins et 3 en freinage.
+        assert!((x(&buffer, 15.0) - 13.5).abs() < 1e-4);
+        assert_eq!(x(&buffer, 15.0), x(&buffer, 60.0));
+        // L'entité s'était arrêtée au tick 11 : elle y revient sans saut.
+        buffer.push_after(13.0, Transform::from_xy(11.0, 0.0), Some(12.0), Some(12.0));
+        assert!((x(&buffer, 12.0) - 12.0).abs() < 1e-4, "aucun saut");
+        assert!(x(&buffer, 14.0) < 12.0);
+        buffer.push_after(14.0, Transform::from_xy(11.0, 0.0), Some(13.0), Some(12.5));
+        buffer.push_after(18.0, Transform::from_xy(11.0, 0.0), Some(17.0), Some(16.0));
+        assert!((x(&buffer, 18.0) - 11.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_moved_object_is_not_extended() {
+        let mut buffer = InterpolationBuffer::default();
+        buffer.push(1.0, Transform::from_xy(0.0, 0.0));
+        buffer.push(2.0, Transform::from_xy(0.0, 0.0));
+        buffer.push(3.0, Transform::from_xy(5.0, 0.0));
+        assert_eq!(buffer.sample(4.0).unwrap().translation.x, 5.0);
+        // Téléportée pendant un trou : replacée d'un coup, sans glisser à travers la carte.
+        buffer.push_after(4.0, Transform::from_xy(500.0, 0.0), Some(3.0), Some(4.5));
+        assert_eq!(buffer.sample(4.5).unwrap().translation.x, 500.0);
+    }
+
+    #[test]
+    fn settings_are_checked() {
+        assert!(SmoothingSettings::default().check().is_ok());
+        let wrong = SmoothingSettings {
+            max_delay_ms: 50.0,
+            ..SmoothingSettings::default()
+        };
+        assert!(wrong.check().unwrap_err().contains("min_delay_ms"));
+        assert!(SmoothingSettings::fixed(f32::NAN).check().is_err());
     }
 }

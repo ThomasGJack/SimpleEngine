@@ -40,6 +40,7 @@ pub mod mcp_runtime;
 pub mod mcp_runtime;
 pub mod mod_browser;
 pub mod net_game;
+pub mod net_graph;
 pub mod pacing;
 pub mod pick;
 pub mod pong;

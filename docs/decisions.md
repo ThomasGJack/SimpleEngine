@@ -280,7 +280,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Réplication | Marqueur `Replicated` + `ReplicationRegistry` (défaut `Name`, `Sprite`, `Transform`) ; `NetId` jamais réutilisé ; `Transform` par instantanés, autres composants en JSON à l'apparition puis s'ils changent | Règle CLAUDE.md §9 (« registre équivalent ») ; mêmes noms et JSON que les scènes |
 | Entrées | Une entrée numérotée par tick client (20 Hz), les 8 dernières renvoyées à chaque paquet ; serveur : une par tick, deux si plus de 8 en attente | Résiste aux pertes ; le rattrapage tardif évite que la gigue accélère le joueur vu par les autres |
 | Prédiction | `apply_input` partagé ; à chaque instantané : position serveur + rejeu des entrées non confirmées ; l'écart est résorbé à l'affichage (exponentielle, 12/s) | Prédiction exacte en pratique (0 correction dans les tests) |
-| Interpolation | Autres entités affichées 100 ms (2 ticks) dans le passé, horloge serveur lissée, pas d'extrapolation | Fluide avec gigue et pertes ; mieux vaut un arrêt qu'un retour en arrière |
+| Interpolation | Autres entités affichées 100 ms (2 ticks) dans le passé, horloge serveur lissée, pas d'extrapolation (remplacé en phase 140 : retard adapté, mouvement prolongé) | Fluide avec gigue et pertes ; mieux vaut un arrêt qu'un retour en arrière |
 | Connexion | Relance automatique si `netcode` reste « en connexion » 2 s (5 tentatives) | Si la première confirmation du serveur est perdue, `renetcode2` reste bloqué (le serveur n'envoie plus de *keep-alive* tant qu'il envoie autre chose) |
 | Latence simulée | `LaggySocket` côté client : latence dans chaque sens, gigue, pertes | Test de validation « 100 ms » sans outil externe ; `client --latency-ms 100` |
 | Client | Mode `client --connect` séparé (`net_game`) avec monde miroir jamais « tické » | Le client ne décide rien ; le mode solo reste intact |
@@ -1041,3 +1041,20 @@ donne les mêmes fichiers.
 | Triche | Seuls les gestes qu'un client honnête ne peut pas envoyer sont signalés (très loin de l'objet, tir dans le futur ou hors de portée) ; alerte au-delà de 5 par minute | Un refus ordinaire (porte verrouillée, objet déjà pris) n'est pas une triche |
 | Essai par l'IA | `action_probe` connecte un vrai client sur un fil à part, avec une porte et une cible temporaires | Le chiffre vient du même code que celui des joueurs |
 | Hors de cette phase | Portes de `se_building` (aucune action réseau du joueur aujourd'hui) et fonctions Luau pour déclencher un geste | À reprendre quand ces systèmes seront ouverts aux joueurs |
+
+## Fluide sur mauvaise connexion (phase 140)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Lecture du critère | 5 % de pertes et ± 50 ms de variation dans chaque sens, 120 ms d'aller-retour ; jugé image par image sur un joueur qui marche en carré | Le cas le plus dur de l'énoncé : avec un instantané toutes les 50 ms, un sur huit arrive après son successeur |
+| Saut et arrêt visibles | Saut : plus de 1,7 fois la vitesse de marche entre deux images. Arrêt : trois images de suite presque immobile alors que le joueur marche | Mesurable par un test et par une IA |
+| Retard d'affichage | Attente réellement mesurée entre deux instantanés sur 3 s, gigue et pertes comprises, sans les deux pires cas ; entre 100 et 200 ms | Une bonne connexion garde le retard d'avant ; une mauvaise ne paie que ce qu'il lui faut |
+| Horloge | L'horloge ralentit de 10 % ou accélère de 3 % au plus, elle ne saute et ne recule jamais | L'ancienne correction, à chaque instantané, se voyait comme un tremblement |
+| Mouvement prolongé | 250 ms au plus : 100 ms à pleine vitesse, puis freinage. Seulement un mouvement établi (deux pas semblables) | Un départ, un arrêt ou un objet déplacé d'un coup ne doit pas être inventé |
+| Retour à la vraie position | L'écart se résorbe en 250 ms ; au-delà de 8 m, l'entité est replacée d'un coup | Une téléportation reste une téléportation |
+| Tirs | Rembobinage permis : 200 ms d'aller-retour plus le retard maximal, soit 400 ms (300 avant) | Sinon, tous les tirs d'un joueur en mauvaise connexion seraient refusés. Contrepartie : on peut être touché un peu plus tard après s'être abrité ; `max_delay_ms` plus petit la réduit |
+| Protocole | Reste en version 19 : un champ facultatif à l'accueil et un message envoyé seulement quand le réglage change | Un client de la version 19 sans la phase 140 continue de jouer |
+| Annulation | `net_smoothing` renvoie les valeurs d'avant (`previous`), à renvoyer pour annuler | Le réglage du serveur ne vit pas dans la scène, donc pas dans son historique |
+| Textures des textes | Celles des textes qui ne s'affichent plus servent aux suivants (`se_ui`) | Des chiffres qui changent sans cesse remplissaient la mémoire vidéo |
+
+Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 740 images, vitesse apparente au plus 1,07 fois la vraie, écart maximal 10 cm, retard 184 ms. Même connexion avec l'ancien réglage : 8 sauts, 5 arrêts, 60 cm.

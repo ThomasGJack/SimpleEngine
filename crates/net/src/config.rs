@@ -37,6 +37,11 @@
 //! websocket_port = 5001               # 0 = désactivé
 //! webtransport_port = 5002            # 0 = désactivé (certificat autosigné, 14 jours)
 //! websocket_tls_proxy = false         # true si un proxy (Caddy, nginx) sert le WebSocket en wss://
+//!
+//! [smoothing]                         # phase 140 : fluidité sur mauvaise connexion
+//! min_delay_ms = 100                  # retard d'affichage des autres, bonne connexion
+//! max_delay_ms = 200                  # retard maximal quand gigue et pertes augmentent
+//! extend_ms = 250                     # mouvement prolongé faute de nouvelles
 //! ```
 
 use std::net::IpAddr;
@@ -46,6 +51,7 @@ use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
 use crate::NetError;
+use crate::interpolation::SmoothingSettings;
 use crate::movement::DEFAULT_PLAYER_SPEED;
 
 /// Version actuelle du format `.seserver`.
@@ -199,6 +205,9 @@ pub struct ServerConfig {
     /// par `se_walk` ; les champs absents gardent leur valeur par défaut.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub character: Option<serde_json::Value>,
+    /// Phase 140 : fluidité des autres joueurs sur mauvaise connexion (section `[smoothing]`).
+    #[serde(default, skip_serializing_if = "SmoothingSettings::is_default")]
+    pub smoothing: SmoothingSettings,
 }
 
 /// Phase 88 : section `[mods]` d'un `.seserver`.
@@ -314,6 +323,7 @@ impl Default for ServerConfig {
             mods: ModsServerConfig::default(),
             web: WebConfig::default(),
             character: None,
+            smoothing: SmoothingSettings::default(),
         }
     }
 }
@@ -421,6 +431,10 @@ impl ServerConfig {
                 config.slots
             )));
         }
+        config
+            .smoothing
+            .check()
+            .map_err(|e| err(format!("[smoothing] {e}")))?;
         config.lobby.validate().map_err(|e| err(e.to_string()))?;
         Ok(config)
     }

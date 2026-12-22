@@ -30,10 +30,13 @@ pub mod interpolation;
 #[cfg(feature = "native")]
 pub mod lag;
 pub mod layer;
+pub mod monitor;
 pub mod movement;
 pub mod packed;
 pub mod patch;
 pub mod priority;
+#[cfg(feature = "native")]
+pub mod probe;
 pub mod protocol;
 pub mod replication;
 #[cfg(feature = "native")]
@@ -61,10 +64,11 @@ pub use config::{
 };
 pub use error::NetError;
 pub use interest::{InterestLayer, NetAudible, ViewPoint};
-pub use interpolation::{InterpolationBuffer, NetPose, ServerClock};
+pub use interpolation::{InterpolationBuffer, NetPose, ServerClock, SmoothingSettings};
 #[cfg(feature = "native")]
 pub use lag::{LagSettings, LaggySocket};
 pub use layer::{DEFAULT_LAYER, Layer};
+pub use monitor::{ConnectionMonitor, NetHealth, NetQuality, NetSample};
 pub use movement::{
     DEFAULT_PLAYER_SPEED, MoveInput, NetId, Player, Replicated, add_session_hooks, apply_input,
     apply_input_facing, from_plane, plane_of, player_color, yaw_towards,

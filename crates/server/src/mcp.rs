@@ -19,6 +19,9 @@ fn object(properties: Value, required: &[&str]) -> Value {
     json!({ "type": "object", "properties": properties, "required": required })
 }
 
+/// Outils qui répondent quand leur essai est fini, sans arrêter le serveur.
+const DEFERRED: [&str; 2] = ["action_probe", "net_probe"];
+
 /// Outils propres au serveur.
 #[must_use]
 pub fn server_tool_defs() -> Vec<ToolDef> {
@@ -114,6 +117,7 @@ pub fn server_tool_defs() -> Vec<ToolDef> {
     ];
     // Phase 141 : portes, objets, corps touchable, essai à latence donnée.
     defs.extend(crate::actions::tool_defs());
+    defs.extend(crate::smoothing::tool_defs());
     // Phase 39 : administration (kick, ban, mute, rollback, annonces…).
     defs.extend(se_admin::admin_tool_defs());
     // Phase 34 : sharding.
@@ -149,7 +153,11 @@ impl ServerMcp {
                 .world
                 .insert_resource(se_mcp::AppTools(server_tool_defs()));
         }
-        if let Some(answer) = crate::actions::advance_probe(game) {
+        let finished = [
+            crate::actions::advance_probe(game),
+            crate::smoothing::advance_probe(game),
+        ];
+        for answer in finished.into_iter().flatten() {
             println!(
                 "[mcp] {} → {} : fini",
                 answer.request.client, answer.request.tool
@@ -158,7 +166,7 @@ impl ServerMcp {
         }
         while let Ok(request) = self.server.requests.try_recv() {
             let line = format!("[mcp] {} → {}", request.client, request.tool);
-            if request.tool == "action_probe" {
+            if DEFERRED.contains(&request.tool.as_str()) {
                 println!("{line} : essai demandé");
                 self.handle_server_tool(game, request);
                 handled += 1;
@@ -191,8 +199,13 @@ impl ServerMcp {
 
     fn handle_server_tool(&mut self, game: &mut GameServer, request: McpRequest) {
         // Répond quand l'essai est fini, sans arrêter le serveur.
-        if request.tool == "action_probe" {
-            if let Some(refused) = crate::actions::start_probe(game, request) {
+        if DEFERRED.contains(&request.tool.as_str()) {
+            let refused = if request.tool == "net_probe" {
+                crate::smoothing::start_probe(game, request)
+            } else {
+                crate::actions::start_probe(game, request)
+            };
+            if let Some(refused) = refused {
                 self.answer(refused.request, refused.result);
             }
             return;
@@ -242,6 +255,9 @@ fn arg_count(args: &Map<String, Value>, required: bool) -> Result<Option<u64>, S
 /// Message lisible : outil inconnu, argument manquant ou invalide.
 pub fn call(game: &mut GameServer, tool: &str, args: &Map<String, Value>) -> Out {
     if let Some(out) = crate::social::call(game, tool, args) {
+        return out;
+    }
+    if let Some(out) = crate::smoothing::call(game, tool, args) {
         return out;
     }
     if let Some(out) = crate::actions::call(game, tool, args) {

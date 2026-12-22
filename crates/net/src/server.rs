@@ -1790,6 +1790,7 @@ impl NetServer {
             walk_clip: self.config.is_3d().then(|| self.config.walk_clip.clone()),
             idle_clip: self.config.is_3d().then(|| self.config.idle_clip.clone()),
             character: self.walker.as_ref().map(|w| w.config()),
+            smoothing: Some(self.config.smoothing),
         };
         self.send_reliable(client_id, &welcome);
         self.events.push(ServerEvent::PlayerJoined {
@@ -3356,6 +3357,23 @@ impl NetServer {
                 Ok(self.viewers.len())
             }
         }
+    }
+
+    /// Phase 140 : change la fluidité (retard d'affichage, mouvement prolongé) de tous les
+    /// joueurs, présents et à venir. Renvoie le nombre de joueurs prévenus.
+    ///
+    /// # Errors
+    /// Réglage hors limites.
+    pub fn set_smoothing(
+        &mut self,
+        settings: crate::interpolation::SmoothingSettings,
+    ) -> Result<usize, NetError> {
+        settings.check().map_err(|reason| NetError::InvalidValue {
+            what: "fluidité".into(),
+            reason,
+        })?;
+        self.config.smoothing = settings;
+        Ok(self.broadcast(&ServerMessage::Smoothing(settings)))
     }
 
     /// Phase 35 : revient à la réplication de la phase 9 (format type 3, budget fixe de

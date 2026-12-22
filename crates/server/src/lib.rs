@@ -19,6 +19,7 @@ pub mod script_net;
 pub mod script_players;
 pub mod shard_tools;
 pub mod shutdown;
+pub mod smoothing;
 pub mod social;
 
 use std::path::{Path, PathBuf};
@@ -102,6 +103,8 @@ pub struct GameServer {
     pub actions: se_action::ActionServer,
     /// Phase 141 : essai `action_probe` en cours.
     pub probe: Option<actions::ProbeRun>,
+    /// Phase 140 : essai `net_probe` en cours.
+    pub net_probe: Option<smoothing::NetProbeRun>,
     /// Phase 65 : ville vivante, si la scène contient un `LivingCity`.
     pub city: Option<se_living_city::CityServer>,
     /// Phase 135 : joueurs annoncés aux scripts.
@@ -316,6 +319,8 @@ impl GameServer {
             net.set_session_loader(p.loader());
         }
         let mut combat = Combat::new(CombatConfig::new(config.tick_rate));
+        // Phase 140 : un tireur est jugé sur ce qu'il a vu, retard d'affichage compris.
+        combat.config.max_rewind_ms = smoothing::max_rewind_ms(&config.smoothing);
         // Phase 141 : la pose jugée est celle que les joueurs voient.
         combat.avatar_clips = Some([config.walk_clip.clone(), config.idle_clip.clone()]);
         let now = Instant::now();
@@ -338,6 +343,7 @@ impl GameServer {
             xr: se_xr::XrServer::default(),
             actions: se_action::ActionServer::default(),
             probe: None,
+            net_probe: None,
             city,
             script_players: script_players::ScriptPlayers::default(),
             next_tick: now,

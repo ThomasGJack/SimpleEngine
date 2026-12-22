@@ -16,17 +16,31 @@ pub trait TextureLoader {
     /// # Errors
     /// [`RenderError`] si l'envoi au GPU échoue.
     fn load_texture(&mut self, image: &ImageData) -> Result<TextureId, RenderError>;
+
+    /// Remplace l'image d'une texture qui ne sert plus.
+    ///
+    /// # Errors
+    /// [`RenderError`] si l'envoi au GPU échoue.
+    fn replace_texture(&mut self, id: TextureId, image: &ImageData) -> Result<(), RenderError>;
 }
 
 impl TextureLoader for WindowRenderer {
     fn load_texture(&mut self, image: &ImageData) -> Result<TextureId, RenderError> {
         WindowRenderer::load_texture(self, image)
     }
+
+    fn replace_texture(&mut self, id: TextureId, image: &ImageData) -> Result<(), RenderError> {
+        WindowRenderer::replace_texture(self, id, image)
+    }
 }
 
 impl TextureLoader for OffscreenRenderer {
     fn load_texture(&mut self, image: &ImageData) -> Result<TextureId, RenderError> {
         OffscreenRenderer::load_texture(self, image)
+    }
+
+    fn replace_texture(&mut self, id: TextureId, image: &ImageData) -> Result<(), RenderError> {
+        OffscreenRenderer::replace_texture(self, id, image)
     }
 }
 
@@ -40,12 +54,14 @@ struct CachedText {
 /// Transforme la liste de dessin d'un [`Ui`] en sprites, par-dessus la scène.
 ///
 /// Le texte est rastérisé à la taille réelle en pixels (net à toute résolution) et mis en cache ;
-/// les textes non affichés pendant une image sont oubliés du cache (leurs textures restent sur le GPU
-/// jusqu'à la fermeture : acceptable pour des menus, à revoir avec un atlas plus tard).
+/// les textes non affichés pendant une image sont oubliés, et leurs textures servent aux textes
+/// suivants : un nombre qui change sans cesse n'occupe pas plus de mémoire vidéo.
 pub struct UiRenderer {
     white: Option<TextureId>,
     disc: Option<TextureId>,
     texts: HashMap<(String, u32), CachedText>,
+    /// Textures de textes oubliés, à réemployer.
+    spare: Vec<TextureId>,
     images: HashMap<String, (TextureId, Vec2)>,
     asset_root: PathBuf,
 }
@@ -58,6 +74,7 @@ impl UiRenderer {
             white: None,
             disc: None,
             texts: HashMap::new(),
+            spare: Vec::new(),
             images: HashMap::new(),
             asset_root: asset_root.into(),
         }
@@ -69,6 +86,7 @@ impl UiRenderer {
         self.white = None;
         self.disc = None;
         self.texts.clear();
+        self.spare.clear();
         self.images.clear();
     }
 
@@ -111,7 +129,13 @@ impl UiRenderer {
         for ui in layers {
             self.layer_sprites(loader, ui, camera, screen_size, &mut sprites)?;
         }
-        self.texts.retain(|_, c| c.used);
+        let spare = &mut self.spare;
+        self.texts.retain(|_, c| {
+            if !c.used {
+                spare.push(c.texture);
+            }
+            c.used
+        });
         Ok(sprites)
     }
 
@@ -238,8 +262,15 @@ impl UiRenderer {
             return Ok(*cached);
         }
         let image = ui.font().rasterize(text, size_px as f32)?;
+        let texture = match self.spare.pop() {
+            Some(id) => {
+                loader.replace_texture(id, &image)?;
+                id
+            }
+            None => loader.load_texture(&image)?,
+        };
         let cached = CachedText {
-            texture: loader.load_texture(&image)?,
+            texture,
             size_px: Vec2::new(image.width() as f32, image.height() as f32),
             used: true,
         };
