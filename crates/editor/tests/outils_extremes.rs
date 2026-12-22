@@ -32,6 +32,24 @@ const SKIPPED: &[&str] = &[
 /// image prend plus de 20 s sur une machine chargée.
 const TOO_SLOW: Duration = Duration::from_secs(60);
 
+/// Images de référence (path tracing, 256 échantillons par défaut) calculées par le processeur :
+/// plus d'une minute sur 4 cœurs. Avec une vraie carte graphique, [`TOO_SLOW`] s'applique.
+const TOO_SLOW_REFERENCE: Duration = Duration::from_secs(240);
+const REFERENCE_TOOLS: &[&str] = &["compare_with_reference", "screenshot_path_traced"];
+
+fn too_slow(tool: &str, state: &EditorState) -> Duration {
+    let software = state
+        .engine
+        .world
+        .get_resource::<se_ecs::GpuCapabilities>()
+        .is_some_and(|gpu| gpu.adapter.contains("llvmpipe"));
+    if software && REFERENCE_TOOLS.contains(&tool) {
+        TOO_SLOW_REFERENCE
+    } else {
+        TOO_SLOW
+    }
+}
+
 /// Temps passé au plus sur chaque outil, sauf avec `SE_EXTREMES=tout`.
 const BUDGET: Duration = Duration::from_millis(100);
 
@@ -251,7 +269,7 @@ fn check_part(part: usize) {
                 // Phase 111 : une panique de système ne remonte plus jusqu'ici.
                 failures.push(format!("{fault} : {} {shown}", tool.name));
                 rig = Rig::new(&rig.dir);
-            } else if start.elapsed() > TOO_SLOW {
+            } else if start.elapsed() > too_slow(tool.name, &rig.state) {
                 eprintln!("LENT {} s", start.elapsed().as_secs());
                 failures.push(format!(
                     "{} s : {} {shown}",

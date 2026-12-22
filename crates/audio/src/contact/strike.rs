@@ -8,7 +8,7 @@ use super::{Burst, SoundBody};
 /// Fréquence d'échantillonnage des sons calculés (Hz).
 pub const RATE: u32 = 48_000;
 /// Pression de référence des décibels (Pa).
-const QUIET: f32 = 2e-5;
+pub(super) const QUIET: f32 = 2e-5;
 /// Durée sur laquelle l'oreille juge un niveau (s) : pondération « Fast » des sonomètres.
 const FAST: f32 = 0.125;
 /// Durée maximale d'un son de choc (s).
@@ -56,17 +56,17 @@ pub struct Rendered {
 }
 
 /// Suite de nombres au hasard, la même pour la même graine.
-struct Dice(u32);
+pub(super) struct Dice(pub(super) u32);
 
 impl Dice {
-    fn next(&mut self) -> f32 {
+    pub(super) fn next(&mut self) -> f32 {
         // xorshift32
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 17;
         self.0 ^= self.0 << 5;
         self.0 as f32 / u32::MAX as f32
     }
-    fn signed(&mut self) -> f32 {
+    pub(super) fn signed(&mut self) -> f32 {
         self.next() * 2.0 - 1.0
     }
 }
@@ -353,7 +353,7 @@ fn add_grains(samples: &mut [f32], dice: &mut Dice, hz: f32, secs: f32, pressure
     }
 }
 
-fn normalize(mut samples: Vec<f32>, level: f32) -> Rendered {
+pub(super) fn normalize(mut samples: Vec<f32>, level: f32) -> Rendered {
     let peak = samples.iter().fold(1e-12_f32, |m, s| m.max(s.abs()));
     for s in &mut samples {
         *s /= peak;

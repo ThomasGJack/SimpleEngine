@@ -8,8 +8,8 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::play::reach;
-use super::{BodySpec, Burst, WorldRub, WorldSound, WorldSoundKind, WorldSounds};
+use super::play::{reach, reach_of};
+use super::{BodySpec, Burst, Explosion, WorldRub, WorldSound, WorldSoundKind, WorldSounds};
 
 /// Sorte des messages « sons du monde ».
 pub const WORLD_SOUND_KIND: &str = "world_sound";
@@ -37,6 +37,8 @@ struct Packet {
     s: Vec<SmallSound>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     k: Vec<SmallBreak>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    e: Vec<SmallBlast>,
     /// Frottements en cours ; absent si rien n'a changé.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     r: Option<Vec<SmallRub>>,
@@ -50,6 +52,10 @@ struct SmallSound(bool, [i32; 3], [u8; 2], u32, u16, u8, u8);
 /// niveau (dB), tirage.
 #[derive(Debug, Serialize, Deserialize)]
 struct SmallBreak([i32; 3], [u8; 2], u16, u32, u16, u8, u8);
+
+/// Explosion : position (cm), énergie (J), volume (%), tirage.
+#[derive(Debug, Serialize, Deserialize)]
+struct SmallBlast([i32; 3], f32, u16, u8);
 
 /// Frottement : numéro, position (cm), objets, roulement, vitesse (cm/s), appui (N),
 /// volume (%), niveau (dB).
@@ -96,10 +102,10 @@ impl Packet {
     }
 }
 
-/// Niveau à l'oreille (dB), ou `None` hors de portée.
-fn heard(ear: Vec3, position: Vec3, level: f32) -> Option<f32> {
+/// Niveau à l'oreille (dB), ou `None` au-delà de `reach` m.
+fn heard(ear: Vec3, position: Vec3, level: f32, reach: f32) -> Option<f32> {
     let away = ear.distance(position);
-    (away < reach(level)).then(|| level - 20.0 * away.max(1.0).log10())
+    (away < reach).then(|| level - 20.0 * away.max(1.0).log10())
 }
 
 /// Côté serveur : ce que chaque joueur a déjà reçu.
@@ -142,7 +148,7 @@ impl WorldSoundSender {
         let mut near: Vec<(f32, &WorldSound)> = sounds
             .this_tick()
             .iter()
-            .filter_map(|s| Some((heard(ear, s.position, s.level)?, s)))
+            .filter_map(|s| Some((heard(ear, s.position, s.level, reach_of(s))?, s)))
             .collect();
         near.sort_by(|a, b| b.0.total_cmp(&a.0));
         let mut packet = Packet {
@@ -150,6 +156,20 @@ impl WorldSoundSender {
             ..Packet::default()
         };
         for (_, s) in near {
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            if s.kind == WorldSoundKind::Blast {
+                packet.e.push(SmallBlast(
+                    cm(s.position),
+                    s.burst.map_or(0.0, |b| b.energy).round(),
+                    hundredths(s.volume) as u16,
+                    (s.seed % 251) as u8,
+                ));
+                if packet.size() > state.bytes {
+                    packet.e.pop();
+                    break;
+                }
+                continue;
+            }
             let known = packet.b.len();
             let Some(bodies) = packet.pair(&s.bodies) else {
                 break;
@@ -192,7 +212,7 @@ impl WorldSoundSender {
             state.rubs_in = RUB_EVERY;
             let mut rubs = Vec::new();
             for r in sounds.rubs() {
-                if heard(ear, r.position, r.level).is_none() {
+                if heard(ear, r.position, r.level, reach(r.level)).is_none() {
                     continue;
                 }
                 let Some(bodies) = packet.pair(&r.bodies) else {
@@ -216,7 +236,7 @@ impl WorldSoundSender {
                 packet.r = Some(rubs);
             }
         }
-        if packet.s.is_empty() && packet.k.is_empty() && packet.r.is_none() {
+        if packet.s.is_empty() && packet.k.is_empty() && packet.e.is_empty() && packet.r.is_none() {
             return None;
         }
         state.bytes -= packet.size();
@@ -295,6 +315,21 @@ impl WorldSoundFeed {
                     }),
                 },
             ));
+        }
+        for SmallBlast(position, energy, volume, seed) in &packet.e {
+            if !energy.is_finite() || *energy < 0.0 {
+                return Err(format!("sons du monde : énergie impossible ({energy} J)"));
+            }
+            let explosion = Explosion {
+                position: meters(*position),
+                energy: *energy,
+                source: None,
+            };
+            let sound = WorldSound {
+                volume: part(u32::from(*volume)),
+                ..explosion.sound(u32::from(*seed))
+            };
+            self.waiting.push_back((packet.t, sound));
         }
         let extra = self.waiting.len().saturating_sub(MAX_WAITING);
         self.waiting.drain(..extra);
