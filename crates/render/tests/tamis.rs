@@ -364,7 +364,7 @@ fn layered_and_styled_objects_stay_out_of_the_hlod() {
         for _ in 0..20 {
             r.render_3d(&Frame3d {
                 post: post.clone(),
-                // Une image isolée ne fusionne rien (phase 105).
+                // Une image isolée ne fusionne rien (phase 105) : HLOD = images continues.
                 continuous: true,
                 ..Frame3d::new(camera, &instances)
             })

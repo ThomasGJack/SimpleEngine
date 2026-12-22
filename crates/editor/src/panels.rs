@@ -1615,7 +1615,9 @@ impl Viewer<'_> {
         }
 
         // Zoom (molette) autour du curseur, déplacement (clic droit / milieu).
-        if response.hovered() {
+        // La molette va au jeu en lecture, s'il s'en sert (phase 131).
+        let wheel_to_game = playing && self.state.game_io.uses_wheel();
+        if response.hovered() && !wheel_to_game {
             let scroll = ui.input(|i| i.smooth_scroll_delta.y);
             if scroll != 0.0 {
                 let factor = (-scroll * 0.002).exp();

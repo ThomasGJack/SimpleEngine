@@ -10,7 +10,7 @@ use bevy_ecs::change_detection::DetectChangesMut;
 use bevy_ecs::world::World;
 use mlua::thread::ThreadStatus;
 use mlua::{Function, IntoLuaMulti, Lua, LuaOptions, MultiValue, StdLib, Table, Thread, VmState};
-use se_command::{EntityId, Signal, Signals, assign_ids, entity_by_id};
+use se_command::{EntityId, SenseEvent, Signal, Signals, assign_ids, entity_by_id};
 use se_core::FixedStep;
 use se_ecs::ComponentRegistry;
 
@@ -1139,6 +1139,28 @@ impl ScriptHost {
                     self.queue_global_event("on_arrive", &all, calls);
                     self.queue_entity_event(targets, entity, "on_arrive", vec![done], calls);
                 }
+                Signal::Sense {
+                    entity,
+                    event,
+                    other,
+                    kind,
+                    position,
+                } => {
+                    let position = EventArg::Json(serde_json::json!(position));
+                    let (name, rest) = match event {
+                        SenseEvent::See => ("on_see", vec![EventArg::id_or_nil(other)]),
+                        SenseEvent::Lose => ("on_lose", vec![EventArg::id_or_nil(other), position]),
+                        SenseEvent::Hear => (
+                            "on_hear",
+                            vec![EventArg::Text(kind), position, EventArg::id_or_nil(other)],
+                        ),
+                        SenseEvent::GiveUp => ("on_give_up", Vec::new()),
+                    };
+                    let mut all = vec![EventArg::Id(entity)];
+                    all.extend(rest.iter().cloned());
+                    self.queue_global_event(name, &all, calls);
+                    self.queue_entity_event(targets, entity, name, rest, calls);
+                }
                 Signal::Anim {
                     entity,
                     name,
@@ -1680,10 +1702,11 @@ pub fn run_scripts(world: &mut World) {
     });
 }
 
-/// Branche les scripts sur les parties rejouables (phase 111) : actions d'`input.toml`,
-/// signaux (clics, joueurs, interface…), minuteries des scripts globaux et graine de `math.random`.
+/// Branche les scripts sur les parties rejouables (phase 111) : actions d'`input.toml` de chaque
+/// joueur, volumes et mixage lus par les scripts, signaux (clics, joueurs, interface…),
+/// minuteries des scripts globaux et graine de `math.random`.
 pub fn add_session_hooks(world: &mut World) {
-    use crate::ScriptActions;
+    use crate::{ScriptActions, ScriptAudio};
     let mut hooks = world
         .get_resource_or_insert_with(se_core::SessionHooks::default)
         .clone();
@@ -1698,6 +1721,20 @@ pub fn add_session_hooks(world: &mut World) {
                 None => {
                     world.remove_resource::<ScriptActions>();
                 }
+            }
+            Ok(())
+        },
+    );
+    hooks.channel(
+        "audio",
+        |world| serde_json::to_value(world.get_resource::<ScriptAudio>()?).ok(),
+        |world, value| {
+            let audio: Option<ScriptAudio> =
+                serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
+            if let Some(audio) = audio {
+                world
+                    .get_resource_or_insert_with(ScriptAudio::default)
+                    .restore(audio);
             }
             Ok(())
         },

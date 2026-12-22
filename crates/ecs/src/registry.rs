@@ -147,6 +147,7 @@ impl ComponentRegistry {
         let _ = registry.register::<Tilemap>("Tilemap");
         let _ = registry.register::<Billboard>("Billboard");
         let _ = registry.register::<crate::UiLabel>("UiLabel");
+        let _ = registry.register::<crate::PlayerView>("PlayerView");
         let _ = registry.register::<crate::Environment>("Environment");
         let _ = registry.register::<crate::Water>("Water");
         let _ = registry.register::<crate::GrassField>("GrassField");
@@ -183,6 +184,18 @@ impl ComponentRegistry {
             decode: decode_component::<T>,
         });
         Ok(())
+    }
+
+    /// Nombre de composants enregistrés.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// `true` si aucun composant n'est enregistré.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
     }
 
     /// Noms enregistrés, dans l'ordre alphabétique.

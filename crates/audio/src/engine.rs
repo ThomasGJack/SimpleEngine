@@ -1,10 +1,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::str::FromStr;
-
-#[cfg(feature = "device")]
-use kira::DefaultBackend;
-use kira::backend::mock::{MockBackend, MockBackendSettings};
+use std::sync::Arc;
 use std::time::Duration;
 
 use kira::effect::filter::{FilterBuilder, FilterHandle, FilterMode};
@@ -13,65 +9,26 @@ use kira::sound::FromFileError;
 use kira::sound::PlaybackState;
 use kira::sound::static_sound::{StaticSoundData, StaticSoundHandle};
 use kira::sound::streaming::{StreamingSoundData, StreamingSoundHandle};
-use kira::track::{SendTrackBuilder, SendTrackHandle, TrackBuilder, TrackHandle};
-use kira::{AudioManager, AudioManagerSettings, Decibels, Mix, Panning, PlaybackRate, Tween};
+use kira::track::{MainTrackBuilder, SendTrackBuilder, SendTrackHandle, TrackBuilder, TrackHandle};
+use kira::{
+    AudioManager, AudioManagerSettings, Capacities, Decibels, Mix, Panning, PlaybackRate, Tween,
+};
 
-use crate::AudioError;
 use crate::acoustics::{Hearing, ReverbParams, reverb_preset};
-
-/// Bus de mixage. Chaque bus a son propre volume.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Bus {
-    /// Musique (une seule piste à la fois, en boucle).
-    Music,
-    /// Effets du jeu (rebonds, impacts…).
-    Effects,
-    /// Sons d'interface (navigation, validation).
-    Ui,
-}
-
-impl Bus {
-    /// Tous les bus, dans l'ordre.
-    pub const ALL: [Bus; 3] = [Bus::Music, Bus::Effects, Bus::Ui];
-
-    /// Nom texte du bus (`music`, `effects`, `ui`).
-    #[must_use]
-    pub fn name(self) -> &'static str {
-        match self {
-            Bus::Music => "music",
-            Bus::Effects => "effects",
-            Bus::Ui => "ui",
-        }
-    }
-
-    fn index(self) -> usize {
-        match self {
-            Bus::Music => 0,
-            Bus::Effects => 1,
-            Bus::Ui => 2,
-        }
-    }
-}
-
-impl FromStr for Bus {
-    type Err = AudioError;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s {
-            "music" => Ok(Bus::Music),
-            "effects" => Ok(Bus::Effects),
-            "ui" => Ok(Bus::Ui),
-            other => Err(AudioError::UnknownBus {
-                name: other.to_owned(),
-            }),
-        }
-    }
-}
+use crate::limiter::{LimiterBuilder, LimiterMeter, LimiterShared, db_to_gain, gain_to_db};
+use crate::mixer::{MixConfig, MixerConfig};
+use crate::output::{
+    DeviceStatus, OFFLINE_BLOCK, OfflineBackend, OutputFactory, OutputTimings, SupervisedBackend,
+    SupervisedSettings,
+};
+use crate::strip::{DuckRule, StripBuilder, StripShared};
+use crate::{AudioError, Bus};
 
 /// Où part le son.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AudioOutput {
-    /// Vraie carte son (cpal).
+    /// Vraie carte son (cpal), même si aucune n'est branchée pour l'instant : le son arrive
+    /// dès qu'un périphérique apparaît (phase 128).
     Device,
     /// Moteur muet (serveur, tests, PC sans sortie audio) : tout fonctionne, rien n'est entendu.
     Silent,
@@ -79,15 +36,13 @@ pub enum AudioOutput {
 
 /// Le gestionnaire kira dépend du backend ; on garde l'un ou l'autre.
 enum Manager {
-    #[cfg(feature = "device")]
-    Device(Box<AudioManager<DefaultBackend>>),
-    Silent(Box<AudioManager<MockBackend>>),
+    Device(Box<AudioManager<SupervisedBackend>>),
+    Silent(Box<AudioManager<OfflineBackend>>),
 }
 
 impl Manager {
     fn main_track(&mut self) -> &mut kira::track::MainTrackHandle {
         match self {
-            #[cfg(feature = "device")]
             Manager::Device(m) => m.main_track(),
             Manager::Silent(m) => m.main_track(),
         }
@@ -95,7 +50,6 @@ impl Manager {
 
     fn add_sub_track(&mut self, builder: TrackBuilder) -> Result<TrackHandle, AudioError> {
         match self {
-            #[cfg(feature = "device")]
             Manager::Device(m) => m.add_sub_track(builder),
             Manager::Silent(m) => m.add_sub_track(builder),
         }
@@ -104,7 +58,6 @@ impl Manager {
 
     fn add_send_track(&mut self, builder: SendTrackBuilder) -> Result<SendTrackHandle, AudioError> {
         match self {
-            #[cfg(feature = "device")]
             Manager::Device(m) => m.add_send_track(builder),
             Manager::Silent(m) => m.add_send_track(builder),
         }
@@ -181,6 +134,48 @@ pub struct VoiceStats {
     pub revived: u64,
 }
 
+/// Sons simultanés acceptés par bus (kira en prévoit 128).
+const SOUNDS_PER_BUS: usize = 1024;
+/// Fondu d'un réglage de volume fait à la main (évite les clics).
+const VOLUME_FADE_SECS: f32 = 0.01;
+
+/// Un bus en service : sa piste kira et sa tranche de console.
+struct BusTrack {
+    name: String,
+    /// `false` : retiré de la console, ses sons finissent mais on ne peut plus le nommer.
+    active: bool,
+    track: TrackHandle,
+    strip: Arc<StripShared>,
+    /// Volume choisi par le joueur (0 à 1).
+    volume: f32,
+    /// Volume total envoyé à la tranche.
+    gain: f32,
+}
+
+/// Niveau d'un bus depuis la lecture précédente (MCP, éditeur).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct BusLevel {
+    /// Nom du bus.
+    pub name: String,
+    /// Crête en dBFS après volume (−120 = silence).
+    pub peak_db: f32,
+    /// Volume total : joueur × console × mixage × parents.
+    pub gain: f32,
+    /// Atténuation en cours sous un autre bus (dB, 0 = aucune).
+    pub ducking_db: f32,
+}
+
+/// Mesures du mixage depuis la lecture précédente.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct MixLevels {
+    /// Mixage appliqué.
+    pub mix: String,
+    /// Niveaux par bus.
+    pub buses: Vec<BusLevel>,
+    /// Limiteur de sortie.
+    pub limiter: LimiterMeter,
+}
+
 /// Tween court pour les changements continus (déplacements, portes) : évite les clics.
 fn smooth() -> Tween {
     Tween {
@@ -207,15 +202,20 @@ pub fn volume_to_decibels(volume: f32) -> Decibels {
     }
 }
 
-/// Moteur audio : un gestionnaire kira, trois bus, un cache de sons.
+/// Moteur audio : un gestionnaire kira, la console (bus, atténuations, limiteur), un cache de
+/// sons.
 pub struct AudioEngine {
     manager: Manager,
-    tracks: Vec<TrackHandle>,
-    volumes: [f32; 3],
+    /// Dans l'ordre de [`Bus::index`] ; on n'en retire jamais, pour garder les numéros.
+    buses: Vec<BusTrack>,
+    mixer: MixerConfig,
+    /// Mixage appliqué.
+    mix: String,
+    limiter: Arc<LimiterShared>,
     master: f32,
     cache: HashMap<PathBuf, StaticSoundData>,
     music: Option<(PathBuf, MusicHandle)>,
-    played: [u64; 3],
+    played: Vec<u64>,
     output: AudioOutput,
     reverb_send: SendTrackHandle,
     reverb: ReverbHandle,
@@ -227,17 +227,32 @@ pub struct AudioEngine {
     revived: u64,
 }
 
+/// Piste principale : le limiteur est le dernier traitement avant le volume général.
+fn main_track() -> (MainTrackBuilder, Arc<LimiterShared>) {
+    let limiter = LimiterShared::new(&crate::LimiterConfig::default());
+    let track = MainTrackBuilder::new().with_effect(LimiterBuilder(limiter.clone()));
+    (track, limiter)
+}
+
+fn capacities() -> Capacities {
+    Capacities {
+        // Les bus retirés gardent leur piste : de la marge pour les rechargements à chaud.
+        sub_track_capacity: 4 * crate::mixer::MAX_BUSES,
+        ..Capacities::default()
+    }
+}
+
 impl AudioEngine {
-    /// Ouvre la carte son par défaut.
+    /// Ouvre la carte son par défaut. Sans périphérique, le moteur démarre quand même et le
+    /// son arrive dès qu'il en apparaît un ; un casque débranché puis rebranché, ou un autre
+    /// périphérique choisi dans le système, est repris tout seul (phase 128).
     ///
     /// # Errors
-    /// [`AudioError::Device`] si aucun périphérique n'est disponible.
+    /// [`AudioError::Device`] si `se_audio` est compilé sans « device ».
     pub fn new() -> Result<Self, AudioError> {
         #[cfg(feature = "device")]
         {
-            let manager = AudioManager::<DefaultBackend>::new(AudioManagerSettings::default())
-                .map_err(|e| AudioError::Device(e.to_string()))?;
-            Self::with_manager(Manager::Device(Box::new(manager)), AudioOutput::Device)
+            Self::with_output(crate::device::system_output(), OutputTimings::default())
         }
         #[cfg(not(feature = "device"))]
         Err(AudioError::Device(
@@ -245,20 +260,42 @@ impl AudioEngine {
         ))
     }
 
+    /// Moteur branché sur une autre sortie (carte simulée des tests et des vérifications).
+    ///
+    /// # Errors
+    /// [`AudioError::Device`] si le fil de sortie ne démarre pas.
+    pub fn with_output(factory: OutputFactory, timings: OutputTimings) -> Result<Self, AudioError> {
+        let (main, limiter) = main_track();
+        let manager = AudioManager::<SupervisedBackend>::new(AudioManagerSettings {
+            capacities: capacities(),
+            main_track_builder: main,
+            internal_buffer_size: 128,
+            backend_settings: SupervisedSettings { factory, timings },
+        })?;
+        Self::with_manager(
+            Manager::Device(Box::new(manager)),
+            limiter,
+            AudioOutput::Device,
+        )
+    }
+
     /// Moteur muet : mêmes fonctions, aucun son émis (serveur headless, tests).
     ///
     /// # Errors
     /// [`AudioError::Limit`] si kira refuse de créer les bus (ne devrait pas arriver).
     pub fn new_silent() -> Result<Self, AudioError> {
-        let settings = AudioManagerSettings {
-            backend_settings: MockBackendSettings {
-                sample_rate: 48_000,
-            },
-            ..AudioManagerSettings::default()
-        };
-        let manager = AudioManager::<MockBackend>::new(settings)
-            .map_err(|e| AudioError::Device(format!("{e:?}")))?;
-        Self::with_manager(Manager::Silent(Box::new(manager)), AudioOutput::Silent)
+        let (main, limiter) = main_track();
+        let manager = AudioManager::<OfflineBackend>::new(AudioManagerSettings {
+            capacities: capacities(),
+            main_track_builder: main,
+            internal_buffer_size: OFFLINE_BLOCK,
+            backend_settings: (),
+        })?;
+        Self::with_manager(
+            Manager::Silent(Box::new(manager)),
+            limiter,
+            AudioOutput::Silent,
+        )
     }
 
     /// Ouvre la carte son, ou se rabat sur un moteur muet (avec un message sur `stderr`).
@@ -272,11 +309,11 @@ impl AudioEngine {
         })
     }
 
-    fn with_manager(mut manager: Manager, output: AudioOutput) -> Result<Self, AudioError> {
-        let mut tracks = Vec::with_capacity(3);
-        for _ in Bus::ALL {
-            tracks.push(manager.add_sub_track(TrackBuilder::new())?);
-        }
+    fn with_manager(
+        mut manager: Manager,
+        limiter: Arc<LimiterShared>,
+        output: AudioOutput,
+    ) -> Result<Self, AudioError> {
         // Réverbération partagée : chaque voix spatiale y envoie une part de son signal.
         let ambience = reverb_preset(crate::acoustics::OUTDOOR_PRESET)?;
         let mut send = SendTrackBuilder::new();
@@ -287,14 +324,17 @@ impl AudioEngine {
                 .mix(Mix::WET),
         );
         let reverb_send = manager.add_send_track(send)?;
+        let mixer = MixerConfig::default();
         let mut engine = Self {
             manager,
-            tracks,
-            volumes: [1.0; 3],
+            buses: Vec::new(),
+            mix: mixer.default_mix.clone(),
+            mixer: mixer.clone(),
+            limiter,
             master: 1.0,
             cache: HashMap::new(),
             music: None,
-            played: [0; 3],
+            played: Vec::new(),
             output,
             reverb_send,
             reverb,
@@ -305,8 +345,214 @@ impl AudioEngine {
             virtualized: 0,
             revived: 0,
         };
+        for bus in Bus::ALL {
+            engine.add_bus(bus.name())?;
+        }
+        engine.set_mixer(&mixer)?;
         engine.set_master_volume(1.0);
         Ok(engine)
+    }
+
+    fn add_bus(&mut self, name: &str) -> Result<(), AudioError> {
+        let strip = StripShared::new();
+        let builder = TrackBuilder::new()
+            .sound_capacity(SOUNDS_PER_BUS)
+            .with_effect(StripBuilder(strip.clone()));
+        self.buses.push(BusTrack {
+            name: name.to_owned(),
+            active: true,
+            track: self.manager.add_sub_track(builder)?,
+            strip,
+            volume: 1.0,
+            gain: 1.0,
+        });
+        self.played.push(0);
+        Ok(())
+    }
+
+    /// Applique une console (`audio/mixer.toml`) : bus, filtres, atténuations, limiteur. Les
+    /// sons en cours et les volumes du joueur sont gardés ; un bus retiré finit ses sons.
+    ///
+    /// # Errors
+    /// [`AudioError::Limit`] si la console est incohérente ou si kira refuse un bus.
+    pub fn set_mixer(&mut self, config: &MixerConfig) -> Result<(), AudioError> {
+        config.validate().map_err(AudioError::Limit)?;
+        for bus in &config.buses {
+            if !self.buses.iter().any(|b| b.name == bus.name) {
+                self.add_bus(&bus.name)?;
+            }
+        }
+        for bus in &mut self.buses {
+            let settings = config.bus(&bus.name);
+            bus.active = settings.is_some();
+            bus.strip.set_band(
+                settings.map_or(0.0, |b| b.low_cut_hz),
+                settings.map_or(0.0, |b| b.high_cut_hz),
+            );
+        }
+        for bus in &self.buses {
+            let mut rules = Vec::new();
+            for d in &config.ducking {
+                if !d.targets.iter().any(|t| config.is_inside(&bus.name, t)) {
+                    continue;
+                }
+                let triggers = self
+                    .buses
+                    .iter()
+                    .filter(|b| config.is_inside(&b.name, &d.trigger));
+                rules.extend(triggers.map(|b| DuckRule {
+                    trigger: b.strip.clone(),
+                    threshold: db_to_gain(d.threshold_db),
+                    amount: db_to_gain(d.amount_db),
+                    attack_secs: d.attack_secs,
+                    hold_secs: d.hold_secs,
+                    release_secs: d.release_secs,
+                    gain: 1.0,
+                    hold_left: 0.0,
+                }));
+            }
+            bus.strip.set_rules(rules);
+        }
+        self.limiter.set(&config.limiter);
+        self.mixer = config.clone();
+        if self.mixer.mix(&self.mix).is_none() {
+            self.mix = self.mixer.default_mix.clone();
+        }
+        self.apply_gains(VOLUME_FADE_SECS);
+        Ok(())
+    }
+
+    /// Console en place.
+    #[must_use]
+    pub fn mixer(&self) -> &MixerConfig {
+        &self.mixer
+    }
+
+    /// Passe à un mixage de la console (menu, pause…) en `fade_secs` secondes, ou avec le
+    /// fondu prévu par la console.
+    ///
+    /// # Errors
+    /// [`AudioError::UnknownMix`] avec la liste des mixages.
+    pub fn set_mix(&mut self, name: &str, fade_secs: Option<f32>) -> Result<(), AudioError> {
+        let Some(mix) = self.mixer.mix(name) else {
+            return Err(AudioError::UnknownMix {
+                name: name.to_owned(),
+                known: self.mixer.mix_names(),
+            });
+        };
+        let fade = fade_secs.unwrap_or(mix.fade_secs).max(VOLUME_FADE_SECS);
+        self.mix = name.to_owned();
+        self.apply_gains(fade);
+        Ok(())
+    }
+
+    /// Mixage appliqué.
+    #[must_use]
+    pub fn mix(&self) -> &str {
+        &self.mix
+    }
+
+    /// Recalcule le volume total de chaque bus : joueur × console × mixage, pour lui et ses
+    /// parents.
+    fn apply_gains(&mut self, fade_secs: f32) {
+        let user: HashMap<&str, f32> = self
+            .buses
+            .iter()
+            .map(|b| (b.name.as_str(), b.volume))
+            .collect();
+        let mix: Option<&MixConfig> = self.mixer.mix(&self.mix);
+        let gains: Vec<f32> = self
+            .buses
+            .iter()
+            .map(|bus| {
+                if !bus.active {
+                    return bus.volume;
+                }
+                self.mixer
+                    .chain(&bus.name)
+                    .map(|b| {
+                        let state = mix.and_then(|m| m.volumes.get(&b.name)).unwrap_or(&1.0);
+                        b.volume * state * user.get(b.name.as_str()).unwrap_or(&1.0)
+                    })
+                    .product()
+            })
+            .collect();
+        let mut changed = Vec::new();
+        for (i, (bus, gain)) in self.buses.iter_mut().zip(gains).enumerate() {
+            if bus.gain != gain {
+                bus.gain = gain;
+                bus.strip.set_gain(gain, fade_secs);
+                changed.push(i);
+            }
+        }
+        // L'écho des voix suit le volume de leur bus.
+        let send_id = self.reverb_send.id();
+        for voice in self.voices.values_mut() {
+            if changed.contains(&voice.bus.index())
+                && let Some(real) = &mut voice.real
+                && let Some(bus) = self.buses.get(voice.bus.index())
+            {
+                let send = volume_to_decibels(voice.hearing.reverb_send * bus.gain);
+                let _ = real.track.set_send(send_id, send, fade(fade_secs));
+            }
+        }
+    }
+
+    /// Bus par nom, standard ou défini par la console du projet.
+    ///
+    /// # Errors
+    /// [`AudioError::UnknownBus`] avec la liste des bus.
+    pub fn bus(&self, name: &str) -> Result<Bus, AudioError> {
+        self.buses
+            .iter()
+            .position(|b| b.active && b.name == name)
+            .map(Bus::from_index)
+            .ok_or_else(|| AudioError::UnknownBus {
+                name: name.to_owned(),
+                known: self.mixer.bus_names(),
+            })
+    }
+
+    /// Nom d'un bus, y compris ceux du projet.
+    #[must_use]
+    pub fn bus_name(&self, bus: Bus) -> &str {
+        self.buses
+            .get(bus.index())
+            .map_or(bus.name(), |b| b.name.as_str())
+    }
+
+    fn unknown_bus(&self, bus: Bus) -> AudioError {
+        AudioError::UnknownBus {
+            name: self.bus_name(bus).to_owned(),
+            known: self.mixer.bus_names(),
+        }
+    }
+
+    /// Niveaux et limiteur depuis l'appel précédent (les crêtes repartent de zéro).
+    pub fn take_levels(&mut self) -> MixLevels {
+        MixLevels {
+            mix: self.mix.clone(),
+            buses: self
+                .buses
+                .iter()
+                .filter(|b| b.active)
+                .map(|b| BusLevel {
+                    name: b.name.clone(),
+                    peak_db: gain_to_db(b.strip.take_peak()),
+                    gain: b.gain,
+                    ducking_db: gain_to_db(b.strip.duck()),
+                })
+                .collect(),
+            limiter: self.limiter.take_meter(),
+        }
+    }
+
+    /// État de la carte son ; `None` pour un moteur muet.
+    pub fn device_status(&mut self) -> Option<DeviceStatus> {
+        match &mut self.manager {
+            Manager::Device(m) => Some(m.backend_mut().status()),
+            Manager::Silent(_) => None,
+        }
     }
 
     /// Sortie utilisée (carte son ou muet).
@@ -315,19 +561,19 @@ impl AudioEngine {
         self.output
     }
 
-    /// Règle le volume d'un bus (0.0 à 1.0, linéaire). Effet immédiat, y compris sur les sons en cours.
+    /// Règle le volume d'un bus (0.0 à 1.0, linéaire), et donc de ses sous-bus. Effet immédiat,
+    /// y compris sur les sons en cours.
     pub fn set_volume(&mut self, bus: Bus, volume: f32) {
-        let volume = volume.clamp(0.0, 1.0);
-        self.volumes[bus.index()] = volume;
-        if let Some(track) = self.tracks.get_mut(bus.index()) {
-            track.set_volume(volume_to_decibels(volume), Tween::default());
+        if let Some(b) = self.buses.get_mut(bus.index()) {
+            b.volume = volume.clamp(0.0, 1.0);
+            self.apply_gains(VOLUME_FADE_SECS);
         }
     }
 
-    /// Volume actuel d'un bus.
+    /// Volume réglé sur un bus (celui du joueur, sans la console ni le mixage).
     #[must_use]
     pub fn volume(&self, bus: Bus) -> f32 {
-        self.volumes[bus.index()]
+        self.buses.get(bus.index()).map_or(0.0, |b| b.volume)
     }
 
     /// Volume général (appliqué après les bus).
@@ -411,13 +657,10 @@ impl AudioEngine {
         bus: Bus,
         data: StaticSoundData,
     ) -> Result<StaticSoundHandle, AudioError> {
-        let track = self
-            .tracks
-            .get_mut(bus.index())
-            .ok_or_else(|| AudioError::UnknownBus {
-                name: bus.name().to_owned(),
-            })?;
-        let handle = track
+        let unknown = self.unknown_bus(bus);
+        let target = self.buses.get_mut(bus.index()).ok_or(unknown)?;
+        let handle = target
+            .track
             .play(data)
             .map_err(|e| AudioError::Limit(e.to_string()))?;
         self.played[bus.index()] += 1;
@@ -441,13 +684,10 @@ impl AudioEngine {
         if let Some(t) = fade_in {
             data = data.fade_in_tween(t);
         }
-        let track =
-            self.tracks
-                .get_mut(Bus::Music.index())
-                .ok_or_else(|| AudioError::UnknownBus {
-                    name: Bus::Music.name().to_owned(),
-                })?;
-        let handle = track
+        let unknown = self.unknown_bus(Bus::Music);
+        let target = self.buses.get_mut(Bus::Music.index()).ok_or(unknown)?;
+        let handle = target
+            .track
             .play(data)
             .map_err(|e| AudioError::Limit(e.to_string()))?;
         self.played[Bus::Music.index()] += 1;
@@ -554,10 +794,8 @@ impl AudioEngine {
         if looping {
             data = data.loop_region(..);
         }
-        if self.tracks.get(bus.index()).is_none() {
-            return Err(AudioError::UnknownBus {
-                name: bus.name().to_owned(),
-            });
+        if self.buses.get(bus.index()).is_none() {
+            return Err(self.unknown_bus(bus));
         }
         self.played[bus.index()] += 1;
         let id = VoiceId(self.next_voice);
@@ -593,21 +831,19 @@ impl AudioEngine {
             .volume(volume_to_decibels(hearing.gain))
             .panning(Panning(hearing.pan))
             .playback_rate(PlaybackRate(f64::from(voice.pitch)));
-        let parent =
-            self.tracks
-                .get_mut(voice.bus.index())
-                .ok_or_else(|| AudioError::UnknownBus {
-                    name: voice.bus.name().to_owned(),
-                })?;
-        let mut builder = TrackBuilder::new()
-            .sound_capacity(4)
-            .with_send(send_id, volume_to_decibels(hearing.reverb_send));
+        let unknown = self.unknown_bus(voice.bus);
+        let parent = self.buses.get_mut(voice.bus.index()).ok_or(unknown)?;
+        let mut builder = TrackBuilder::new().sound_capacity(4).with_send(
+            send_id,
+            volume_to_decibels(hearing.reverb_send * parent.gain),
+        );
         let filter = builder.add_effect(
             FilterBuilder::new()
                 .mode(FilterMode::LowPass)
                 .cutoff(f64::from(hearing.cutoff_hz)),
         );
         let mut track = parent
+            .track
             .add_sub_track(builder)
             .map_err(|e| AudioError::Limit(e.to_string()))?;
         let sound = track
@@ -695,16 +931,20 @@ impl AudioEngine {
     /// le ferait une carte son (bancs : coût réel du mixage ; tests : avance des sons).
     /// Renvoie `false` avec une vraie carte son (elle mixe toute seule).
     pub fn render_silent(&mut self, blocks: usize) -> bool {
+        self.render_offline(blocks, |_| ())
+    }
+
+    /// Comme [`Self::render_silent`], en donnant chaque bloc stéréo entrelacé à `listen` :
+    /// exactement ce qu'une carte son recevrait.
+    pub fn render_offline(&mut self, blocks: usize, mut listen: impl FnMut(&[f32])) -> bool {
         match &mut self.manager {
             Manager::Silent(m) => {
                 let backend = m.backend_mut();
                 for _ in 0..blocks {
-                    backend.on_start_processing();
-                    backend.process();
+                    listen(&backend.render());
                 }
                 true
             }
-            #[cfg(feature = "device")]
             Manager::Device(_) => false,
         }
     }
@@ -750,13 +990,13 @@ impl AudioEngine {
         };
         if voice.hearing != *hearing {
             if let Some(real) = &mut voice.real {
+                let bus_gain = self.buses.get(voice.bus.index()).map_or(1.0, |b| b.gain);
                 let t = smooth();
                 real.sound.set_volume(volume_to_decibels(hearing.gain), t);
                 real.sound.set_panning(Panning(hearing.pan), t);
                 real.filter.set_cutoff(f64::from(hearing.cutoff_hz), t);
-                let _ = real
-                    .track
-                    .set_send(send_id, volume_to_decibels(hearing.reverb_send), t);
+                let send = volume_to_decibels(hearing.reverb_send * bus_gain);
+                let _ = real.track.set_send(send_id, send, t);
             }
             voice.hearing = hearing.clone();
         }
@@ -823,7 +1063,7 @@ impl AudioEngine {
     /// Nombre de sons lancés sur un bus depuis le démarrage (tests, métriques).
     #[must_use]
     pub fn played_count(&self, bus: Bus) -> u64 {
-        self.played[bus.index()]
+        self.played.get(bus.index()).copied().unwrap_or(0)
     }
 }
 
@@ -837,14 +1077,5 @@ mod tests {
         assert_eq!(volume_to_decibels(0.0), Decibels::SILENCE);
         assert!((volume_to_decibels(0.5).0 + 6.02).abs() < 0.01);
         assert_eq!(volume_to_decibels(3.0), Decibels(0.0));
-    }
-
-    #[test]
-    fn bus_names_roundtrip() {
-        for bus in Bus::ALL {
-            assert_eq!(bus.name().parse::<Bus>().unwrap(), bus);
-        }
-        let err = "voix".parse::<Bus>().unwrap_err().to_string();
-        assert!(err.contains("music, effects, ui"), "{err}");
     }
 }

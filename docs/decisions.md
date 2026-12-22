@@ -81,12 +81,12 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Sujet | Décision |
 |---|---|
 | Input | Système d'actions (`input.toml`), `winit` + `gilrs` |
-| Audio | `kira`, bus musique / effets / UI |
+| Audio | `kira`, console de mixage à bus libres (phase 128) |
 | Physique 2D | AABB maison, puis `rapier2d` côté serveur |
 | UI en jeu | Maison + `taffy` (egui réservé à l'éditeur) |
 | Texte de l'UI en jeu | `ab_glyph` (rastérisation, police variable) + police Manrope (OFL, celle du thème Forge). Ajouté en phase 7 : `taffy` ne dessine pas le texte |
 | Résolution de l'UI | Virtuelle (720 de haut), mise à l'échelle de l'écran ; texte rastérisé à la taille réelle |
-| Sortie audio absente | Moteur muet (backend factice kira) : le jeu tourne, sans son |
+| Sortie audio absente | Le mixage avance en silence et la sortie est reprise dès qu'un périphérique apparaît (phase 128) |
 | Localisation | Clés + JSON par langue, import/export CSV |
 | Sauvegardes | Serveur : PostgreSQL. Client : réglages locaux en JSON versionné |
 | Build | Runtime release + `.sepak` (zip), bouton « Build » dans l'éditeur |
@@ -413,7 +413,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 
 | Sujet | Décision | Raison |
 |---|---|---|
-| Dépendance | `zstd` 0.14 (sans fonctionnalités par défaut) dans `se_net` | Compression rapide avec dictionnaire (petits messages JSON) ; compile la libzstd C avec `cc` : fonctionne sous Windows MSVC avec les Build Tools déjà requis pour Luau |
+| Dépendance | `zstd` 0.14 (sans fonctionnalités par défaut) dans `se_net` | Compression rapide avec dictionnaire (petits messages JSON) ; compilait la libzstd C avec `cc` ; codec en Rust depuis la phase 148 |
 | Instantanés | Nouveau format bit à bit (type 4) : écarts d'id en codes gamma, coordonnées sur la largeur minimale de l'instantané (même pas 1/128 m qu'en phase 9), rotation nulle = 1 bit ; `PROTOCOL_VERSION` = 5 | 4,5 o par entité au lieu de 6,9 ; le bit-packing gagne plus que zstd sur des données déjà denses |
 | zstd | Lots de messages fiables d'un tick (apparitions, mises à jour, disparitions) compressés avec un dictionnaire intégré ; instantanés compressés seulement si gain ≥ 5 % (sinon pause de 20 ticks pour ce client) | Le JSON se compresse bien ; les instantanés compacts presque pas : on n'y gaspille pas de CPU |
 | Rotations 3D | Quaternions « smallest three » (2 + 3 × 10 bits) prêts dans `bitpack` | Utilisés quand la réplication 3D arrivera ; la 2D garde un angle sur 8 bits |
@@ -433,7 +433,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Transport | Voix sur le canal non fiable de `renet2`, 1er octet `KIND_VOICE_UP` (6) / `KIND_VOICE_DOWN` (7) ; chat en JSON fiable : `ClientMessage::Chat` de la phase 41 (modération : sourdine, spam, toxicité) puis `se_chat` (commandes, canaux, portée), renvoyé par `ServerMessage::ChatMessage` avec le message `se_chat` opaque ; `PROTOCOL_VERSION` 12 | Une voix en retard ne vaut rien : pas de renvoi ; une seule entrée du chat, modérée avant d'être routée ; le réseau ne dépend pas du chat |
 | Routage | Serveur : chaque trame repart vers les auditeurs dans le rayon (25 m, grille), avec un **gain calculé par le serveur** (courbe `inverse` par défaut, plein volume sous 1,5 m, 0 au rayon) ; radio = même fréquence, pleine voix sans limite de distance ; téléphone 1 à 1 ; canaux nommés (`/vc`) | Serveur autoritaire : un client ne peut pas s'entendre « de loin » ; le client n'a qu'à appliquer le gain |
 | Débit | Au plus **4 voix par auditeur** et par tick (les plus fortes, radio/téléphone d'abord), voix sous 1 % non transmises → ≤ 18,4 Ko/s de voix par joueur même dans une foule | Objectif < 20 Ko/s par joueur (CLAUDE.md §9) |
-| Mixage client | `VoiceMixer` (effet radio passe-bande + saturation, téléphone passe-haut, limiteur doux) → blocs PCM 8 kHz joués sur le bus **effets** via `AudioEngine::play_pcm` (kira `StaticSoundData`) | Pas de nouvelle API audio bas niveau ; réglable par le volume du bus |
+| Mixage client | `VoiceMixer` (effet radio passe-bande + saturation, téléphone passe-haut, limiteur doux) → blocs PCM 8 kHz joués sur le bus **voix** (phase 128) via `AudioEngine::play_pcm` (kira `StaticSoundData`) | Pas de nouvelle API audio bas niveau ; réglable par le volume du bus |
 | Chat | Canaux proximité (20 m), global, guilde, privé, système ; `/me`, `/do` = proximité avec bulle ; filtre de mots entiers (`chat_filter.json` v1, écrasement confirmé) ; seau à jetons 5 messages puis 1/s ; historique 500 | Rythme RP lent ; IA capable de modérer par MCP |
 | Traduction IA | Chaque message destiné à un joueur d'une autre langue (`/lang`) crée une tâche ; l'IA la traite par MCP (`chat_pending_translations` → `chat_submit_translation`) ou un `Translator` branché dans le serveur | Aucune clé d'API ni appel réseau dans le moteur ; l'IA qui pilote le serveur fait la traduction |
 | Bulles | Côté client, une bulle par entité (la plus récente), dessinée avec `se_ui` au-dessus de la position interpolée | egui réservé à l'éditeur |
@@ -761,7 +761,7 @@ Règle publique : [`compatibilite.md`](compatibilite.md).
 | Données des joueurs | Rapports et statistiques envoyés seulement avec l'accord du joueur (phase 164) | Respect du RGPD |
 | Création par MCP | Chaque nouveauté des phases 110 et suivantes est utilisable par MCP dès sa sortie, et son critère est rejoué par l'IA | Un débutant crée son jeu en le décrivant |
 | Exceptions non Rust | Luau (C++) pour les scripts ; DLL Steam et Tracy en option ; pilotes et bibliothèques du système | Pas d'équivalent Rust éprouvé pour Luau ; Valve ne fournit que sa DLL |
-| Briques C à remplacer | `zstd`, `ring` / `aws-lc` : phase 148, seulement si l'équivalent Rust est aussi rapide et aussi sûr | La règle ne doit pas coûter en débit ni en sécurité |
+| Briques C à remplacer | `zstd` : fait en phase 148. `ring` / `aws-lc` : gardés, voir « Tout Rust (phase 148) » | La règle ne doit pas coûter en débit ni en sécurité |
 | Moteur physique | `rapier` gardé, modifié si besoin : réglages et points d'extension d'abord, copie modifiée ensuite, chaque changement noté ici | Rust, déterministe, multicœur depuis 0.35 ; une copie oblige à reporter les mises à jour |
 | Logique multicœur | Autorisée par les phases 112 et 117 si le résultat reste identique au bit près avec 1 ou N fils ; d'ici là, un seul fil | Garde la règle du déterminisme |
 | Voix | Opus par une bibliothèque Rust (phase 130), à la place de l'ADPCM maison | Moins de débit à qualité égale |
@@ -771,6 +771,33 @@ Règle publique : [`compatibilite.md`](compatibilite.md).
 | Réseau des scripts | Messages `net.*` sur le canal d'extension existant, expéditeur donné par la connexion, 32 messages par joueur et par tick ; rien ne passe par `message.*` (préfixe `net:` réservé) (phase 136) | Un client ne peut ni usurper un joueur ni déclencher un message interne du serveur |
 | Poussée et impulsion | `physics.push` ajoute une vitesse, quelle que soit la masse ; `physics.impulse` donne une quantité de mouvement (N·s) (phase 136) | Un débutant règle un saut en m/s ; la version physique reste disponible |
 | Navigation des scripts | `nav.go_to` construit seul le maillage des chemins s'il n'existe pas (phase 136) | Marche dès le premier essai, sans réglage |
+
+## Entrées et écran partagé (phase 131)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Contextes | Un seul contexte actif par joueur, plus les actions de `[actions]`, valables partout | Plus simple à comprendre qu'une pile de priorités ; un menu et une voiture ne sont jamais actifs ensemble |
+| Visée | `input.motion` renvoie des degrés, à la souris (`mouse_sensitivity`) comme au stick (`stick_speed`) | Le même script marche avec les deux, quel que soit le nombre d'images par seconde |
+| Contexte changé touche enfoncée | La touche ne compte dans le nouveau contexte qu'après avoir été relâchée | Le clic qui ferme un menu ne tire pas |
+| Manettes | Seul : toutes les manettes commandent le joueur. À plusieurs : une chacun, le premier garde clavier et souris ; une place ne change plus de main | On branche et on joue, sans écran de choix obligatoire |
+| Touches du joueur | Écarts avec le jeu gardés dans `input_user.toml` (dossier du joueur), pas de copie complète | Une mise à jour du jeu peut ajouter ou changer des actions sans effacer ses choix |
+| Écran partagé | Chaque vue est rendue dans sa texture avec son propre historique, puis posée à l'écran | Image identique à la caméra seule ; aucun mélange entre les vues |
+| Lumière à plusieurs vues | Sondes à la place de Lueur, sans cache d'ombres, budget de temps divisé par le nombre de vues | Lueur garde un seul historique de caméra ; l'éclairage reste cohérent entre les vues |
+| Éditeur | La souris et la molette vont au jeu en lecture ; l'écran partagé se voit dans la capture et le client, pas dans la vue de l'éditeur | La vue de l'éditeur garde sa propre caméra (phases 145 à 147) |
+
+## Mixage (phase 128)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Console | `assets/audio/mixer.toml` facultatif : sans lui, six bus, quatre mixages, la musique qui baisse sous la voix et le limiteur existent déjà | Un débutant n'a rien à régler ; un fichier court ne décrit que ce qui change |
+| Volumes | Total d'un bus = joueur × console × mixage, multiplié par celui de ses parents | Le réglage du joueur n'est jamais écrasé par un état du jeu |
+| Choix du mixage | Demande explicite, sinon mixage lié à l'état musical, sinon celui par défaut | Un combat change la musique et le mixage d'un coup, une pause reste prioritaire |
+| Atténuation | Calculée sur le fil audio, sur le niveau réellement entendu du bus déclencheur ; deux déclencheurs ne s'ajoutent pas | Ne dépend pas des images par seconde ; une voix coupée par le joueur ne baisse pas la musique |
+| Limiteur | Maison, à anticipation (4 ms de retard), plafond −1 dBFS, dernier traitement avant le volume général | Le plafond est garanti par le calcul sans écrêter ; le compresseur de kira laisse passer les attaques |
+| Carte son | `se_audio` ouvre `cpal` lui-même au lieu de passer par la sortie de kira ; `cpal` devient une dépendance directe (il était déjà compilé avec kira) | La sortie de kira abandonne pour de bon si aucun périphérique ne reste quand le casque est débranché, et refuse de démarrer sans carte son |
+| Pendant la coupure | Le mixage continue en silence | La musique et les sons reprennent là où ils en seraient, sans rien relancer |
+| Carte figée | Sans appel de la carte pendant 2 s, elle est rouverte | Certains pilotes s'arrêtent sans signaler d'erreur (vu avec un serveur de son arrêté) |
+| Client multijoueur | La voix des joueurs passe sur le bus `voice` ; ce mode a son propre moteur audio, sans musique pour l'instant | La baisse de la musique y servira quand il jouera les sons de la scène |
 
 ## Nouveau projet et modèles de jeu (phase 108)
 
@@ -861,6 +888,41 @@ Règle publique : [`compatibilite.md`](compatibilite.md).
 | Portes et cabines | Corps cinématiques dont l'état est dans des composants, pilotés à pas fixe par la navigation | Même résultat à chaque exécution, sauvegarde et réplication gratuites |
 | Dépendances | `se_nav` dépend de `se_physics` pour lire `Collider3d` | Une seule description de la forme d'un objet |
 
+## Tout Rust (phase 148) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Codec zstd | `structured-zstd` 0.5 (Apache-2.0) à la place de la bibliothèque C, nouvelle dépendance utilisée par un seul crate | Seul des cinq codecs Rust essayés à tenir nos trois usages (dictionnaire réseau, niveau 1 des textures, niveau 19 des archives) à la taille de la bibliothèque C, à 0,3 % près |
+| Codecs écartés | `zrip` : s'arrête au niveau 4, messages isolés 9 % plus gros. `zenzstd` : ne relit pas nos trames à dictionnaire telles quelles, version de trois semaines. `zstd-rs` 0.1 : lecture jusqu'à 43 % plus lente. Feature `rust-backend` du paquet `zstd` : préversion, demande encore un compilateur C sous Linux x86-64 | Mesures ci-dessous |
+| Branchement | `crates/zstd` reprend le nom et l'API du paquet `zstd`, et le remplace dans tout l'arbre par `[patch.crates-io]` | `zip` demande ce paquet pour les `.sepak` ; une dépendance future ne ramènera pas la bibliothèque C. Changer de codec ne touche qu'un crate |
+| Sûreté du décodeur | `structured-zstd` contient du code `unsafe` (SIMD) et n'a pas d'audit connu : la taille décompressée est bornée avant toute allocation, et `survives_damaged_frames` lui donne des trames abîmées à chaque CI ; 10 millions d'essais sous AddressSanitizer le 22 décembre sans erreur, passe à refaire à chaque mise à jour | Un paquet réseau vient de l'extérieur |
+| Format | Inchangé : fichiers et paquets déjà écrits restent lisibles, dictionnaire réseau et `PROTOCOL_VERSION` gardés | Testé sur des trames écrites par la bibliothèque C 1.6.0 |
+| Chiffrement | **Blocage : `aws-lc-rs` et `ring` restent.** `rustls-rustcrypto` demande lui-même de ne pas l'utiliser en production et se dit incomplet. `graviola` se dit « très nouveau », n'a pas d'audit connu, repose sur de l'assembleur (vérifié formellement) et exige AVX2, ADX et BMI2 : il exclut des PC anciens | La sécurité passe avant la règle « tout en Rust » |
+| Deux bibliothèques de chiffrement | Gardées toutes les deux : `renet2_netcode` impose `ring` (par `quinn`) et active `aws-lc-rs` (par `rustls`) | N'en garder qu'une demande de modifier `renet2_netcode` ; `aws-lc-rs` apporte en plus l'échange de clés post-quantique |
+| Où reste ce chiffrement | Serveur, éditeur, installeur et client de développement. Le client distribué d'un jeu (sans la feature `mcp`) n'en contient pas | Vérifié par `cargo tree` |
+| À réexaminer | Quand un fournisseur Rust pour `rustls` aura été audité, ou à chaque mise à jour majeure de `rustls` | Le blocage tient à la maturité, pas à l'architecture |
+| Liste des exceptions | `docs/briques-non-rust.toml`, exacte dans les deux sens et vérifiée par le test `native_deps` de `se_build` | Une brique C n'entre plus sans raison écrite, et la liste ne garde pas de ligne morte |
+| Création par MCP | Aucun outil ajouté | La phase ne crée rien dans un jeu |
+
+Mesures du 22 décembre 2026, machine Linux à 4 cœurs, meilleur temps de plusieurs passes. Réseau :
+1586 vrais messages capturés sur le serveur. Textures : 3 images du dépôt en RGBA.
+
+| Usage | Taille, C → Rust | Écriture, C → Rust | Lecture, C → Rust |
+|---|---|---|---|
+| Messages isolés, dictionnaire | 66 840 → 66 837 o | 469 → 332 Mo/s | 1191 → 1029 Mo/s |
+| Lots de 10 messages, dictionnaire | 41 378 → 41 509 o | 949 → 804 Mo/s | 1889 → 1962 Mo/s |
+| Lots de 100 messages, dictionnaire | 37 144 → 37 144 o | 854 → 1053 Mo/s | 2437 → 2943 Mo/s |
+| Textures, niveau 1 | 844 269 → 843 220 o | 804 → 701 Mo/s | 1601 → 1698 Mo/s |
+| Scènes JSON, niveau 19 | 32 752 → 32 764 o | 1,6 → 3,4 Mo/s | 3734 → 4599 Mo/s |
+| Textures, niveau 19 | 80 252 → 80 190 o | 3,3 → 4,4 Mo/s | 2455 → 2543 Mo/s |
+
+Un message isolé (264 octets en moyenne) coûte 0,2 µs de plus à écrire : sans effet visible sur le
+tick. Serveur à 1000 bots : 8,0 Ko/s par joueur avant et après, tick moyen de 64 ms avant et 62 ms
+après sur cette machine, trop lente pour tenir les 50 ms avec l'une ou l'autre version.
+Textures relues depuis le cache (`banc_chargement`) : 36,1 ms avant, 35,7 ms après. Archive de tous les
+assets du dépôt : 24,0 → 24,2 Mo, ouverte en 63 ms dans les deux cas ; celle écrite par la bibliothèque C
+donne les mêmes fichiers.
+
 ## Animation qui agit (phase 125)
 
 | Sujet | Décision | Pourquoi |
@@ -891,3 +953,39 @@ Règle publique : [`compatibilite.md`](compatibilite.md).
 | Nuit | La route s'éclaire toute seule (`RaceGame.lit`) : lampadaires avec une vraie lumière, fenêtres allumées. Pas de phares qui éclairent : le moteur n'a pas encore de projecteur | On voit la route sans rien régler |
 | Plus de 16 lumières sans Myriade | Les plus importantes vues de la caméra, au lieu des premières de la scène | Une longue rue garde ses lampadaires proches |
 | Moto, bateau, avion | Pas encore : les outils s'étendront avec les phases 167 à 169 | Prévu par la roadmap |
+
+## Un seul monde physique, personnage solide, physique de référence (phases 114, 115 et 150) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Moteur physique | `rapier` gardé, sans copie modifiée : ses points d'extension (`PhysicsHooks`, réglages du solveur) ont suffi | Mises à jour gratuites ; une copie modifiée reste permise si un défaut l'exige |
+| Décor fixe | Terrain, Relief et ville entrent comme colliders fixes rattachés à une entité (`insert_static`), sans entité par morceau | Des dizaines de milliers de pièces sans alourdir l'ECS |
+| Sous-pas | 60 Hz, 4 itérations, quel que soit le tick du jeu | Pile de 10 caisses immobile 60 s, pénétration au repos sous 5 mm |
+| Frottement | Modèle `Simplified` de `rapier` | Le modèle `Coulomb` donnait 6 à 14 % de frottement en moins sur une pente |
+| Rebond | Vitesse de rebond corrigée de la part de chute que le sous-pas ajoute avant le choc | Sans cela, le rebond dépend de l'instant du choc dans le sous-pas |
+| Contacts | Raideur 45 Hz, pas de réutilisation des contacts d'un pas à l'autre, sommeil après 1 s immobile | Un objet posé près de son angle de glissement s'endormait avant de partir |
+| Objets attachés | Les membres d'une famille (`Parent`) ne se cognent pas ; détachés, ils sont réveillés | Un coffre fixé sur un camion ne doit pas le pousser |
+| Contrôleur de personnage | Maison, sur les requêtes de `rapier`, le même code au serveur, chez le client et dans le navigateur | Prédiction identique au bit près |
+| Repère | En 3D, la position d'un personnage est celle de ses pieds | C'est l'origine des modèles, et rien ne bouge quand il s'accroupit |
+| Joueurs entre eux | Ils ne se bloquent pas | Le client ne connaît les autres qu'avec retard : les bloquer ferait trembler |
+| Monde sans sol | La hauteur de départ sert de sol | Les scènes d'exemple sans collision restent jouables |
+| Plateformes | Le personnage est posé là où la plateforme sera après le pas de physique ; à l'écran, elle est montrée là où le joueur est prédit | Écart sous les pieds ramené de 25 mm à 1 mm à 0,5 m/s |
+| Entrées perdues | Chaque paquet porte toutes les entrées non confirmées (3 octets chacune) | Une rafale de paquets perdus ne coûte aucune correction |
+| Coupure en l'air | Après 0,5 s de silence, le serveur termine la chute ; si le joueur revient dans les 1,5 s, il reprend où il en était | Ni joueur suspendu, ni correction au retour |
+| Obstacle au repos | Sa pose exacte est envoyée une fois, en plus des instantanés arrondis à 8 mm | Un mur décalé de 8 mm suffit à créer une correction |
+| Protocole | `PROTOCOL_VERSION` 18 | État de marche dans l'instantané, réglages du personnage dans `welcome` |
+| Terrain dans le navigateur | Les fichiers de terrain n'y sont pas chargés : la hauteur du serveur sert de sol | À lever quand Toile saura charger les terrains |
+
+## Sens des PNJ (phase 138)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Niveau d'un bruit | En décibels à 1 m, moins 6 dB à chaque doublement de la distance (loi de l'inverse du carré) | Loi physique, et des valeurs que l'on trouve partout : pas 50, voix 60, cri 85, tir 140 |
+| Murs et sons | Un mur retire 30 dB ; le son peut aussi faire le tour par le chemin le plus court du navmesh, et le plus fort des deux est entendu | Une porte ouverte change ce qu'on entend, sans simuler l'onde ; la phase 129 (propagation du son) pourra remplacer cette règle |
+| Source des bruits | Journal `se_command::Noises`, rempli par les pas, les chocs, les tirs, les émetteurs et `audio.play` ; consommé au tick suivant | Un seul endroit pour tous les systèmes, sans dépendance du son vers l'IA ; rejoué à l'identique (phase 111) |
+| Pas | Ceux de l'animation s'il y en a (événement `pas`, `step` ou `footstep` du clip), sinon déduits de la distance parcourue ; niveau selon la vitesse | Un personnage sans animation s'entend aussi, un personnage animé s'entend quand son pied touche le sol |
+| Vue | Portée, angle, et trois rayons (tête, torse, jambes) vers tout collider solide ; la certitude monte plus lentement de loin ou à demi caché | Une tête qui dépasse se remarque, mais pas tout de suite ; une porte fermée cache |
+| Mémoire | Dans le composant `Perception` : huit souvenirs, endroits déjà fouillés, patience | État dans l'ECS : sauvegardé, rejoué, lisible par MCP |
+| Recherche | Dernier endroit perçu, puis cachettes proches que le garde ne voit pas de là où il est | Il fouille derrière les murs au lieu de tourner au hasard |
+| Bruits entre gardes | Un garde n'écoute que ce que `detects` désigne et les bruits sans auteur | Deux gardes ne s'alertent pas l'un l'autre avec leurs pas |
+| Reste à relier | Console audio (128), forme du terrain et colliders composés (114), regard vers ce qui est perçu (127) | Phases non finies ; rien à changer dans les scènes quand elles arriveront |

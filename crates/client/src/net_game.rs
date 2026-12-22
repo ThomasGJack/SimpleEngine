@@ -615,6 +615,8 @@ pub struct NetSession {
     pub city: CityView,
     /// Jeu de voiture (phase 171) : route, écrans, caméra.
     pub race: RaceView,
+    /// Obstacles prêtés à la prédiction du joueur (phase 115).
+    walk: se_walk::ClientCharacters,
 }
 
 /// Position de la caméra 3D par rapport au joueur (m) : derrière (+Z) et au-dessus.
@@ -631,7 +633,9 @@ impl NetSession {
         {
             println!("{line}");
         }
-        let net = NetClient::connect(options.client_options())?;
+        let mut net = NetClient::connect(options.client_options())?;
+        let walk = se_walk::ClientCharacters::new();
+        net.set_walker(walk.walker());
         println!(
             "{ENGINE_NAME} — connexion à {} en tant que « {} » (protocole {}{})",
             options.server,
@@ -656,6 +660,16 @@ impl NetSession {
             .world
             .insert_resource(se_anim::AnimAssets::new(options.assets.clone()));
         se_vehicle::register_vehicle_components(&mut engine.registry)?;
+        // Phase 114 : obstacles et terrain du serveur, dans un monde physique miroir.
+        se_physics::register_physics3d_components(&mut engine.registry)?;
+        se_physics::register_physics_components(&mut engine.registry)?;
+        se_terrain::register_terrain_components(&mut engine.registry)?;
+        engine
+            .world
+            .insert_resource(se_terrain::TerrainSolids::new(options.assets.clone()));
+        engine
+            .world
+            .insert_resource(se_physics::Physics3d::default());
         se_script_api::install_world(&mut engine.world, &mut engine.registry)?;
         engine.world.insert_resource(se_script_api::NetRole::Client);
         // Phase 84 : mains des joueurs VR et objets tenus.
@@ -679,6 +693,7 @@ impl NetSession {
             chat,
             city,
             race,
+            walk,
             net,
             engine,
             scripts,
@@ -708,25 +723,30 @@ impl NetSession {
     /// Une image avec une entrée déjà dans les axes du monde (casque VR : la direction vient
     /// du regard, pas de la caméra de rue).
     pub fn advance(&mut self, dt: Duration, input: MoveInput) {
+        // Phase 115 : la prédiction du joueur se heurte aux obstacles du monde miroir.
+        self.walk
+            .lend(&mut self.engine.world, self.net.mirror_entities());
         self.net.update(dt, input);
+        self.walk.take_back(&mut self.engine.world);
         if let Err(e) = self.city.receive(&mut self.net, &mut self.engine) {
             eprintln!("ville : {e:#}");
         }
         if let Err(e) = self.race.receive(&mut self.net, &mut self.engine) {
             eprintln!("jeu de voiture : {e:#}");
         }
-        // Sol partagé avec le serveur (plat par défaut ; la ville et le terrain s'y branchent).
-        let ground = se_vehicle::world_ground(&self.engine.world);
-        self.vehicles
-            .update(&self.net, ground.0.as_ref(), dt.as_secs_f32());
+        // Même monde physique que le serveur (phase 114) : décor, terrain, obstacles reçus.
+        let own = self
+            .net
+            .control()
+            .and_then(|c| self.net.mirror_entity(c.state.net_id));
+        let ground = se_vehicle::WorldGround::new(&self.engine.world, own);
+        self.vehicles.update(&self.net, &ground, dt.as_secs_f32());
         self.net
             .sync_world(&mut self.engine.world, &self.engine.registry);
-        self.vehicles.sync_world(
-            &self.net,
-            &mut self.engine.world,
-            ground.0.as_ref(),
-            dt.as_secs_f32(),
-        );
+        self.vehicles
+            .sync_world(&self.net, &mut self.engine.world, dt.as_secs_f32());
+        se_terrain::terrain_solids_system(&mut self.engine.world);
+        se_walk::ClientCharacters::mirror(&mut self.engine.world);
         self.scripts
             .frame(&mut self.net, &mut self.engine.world, dt);
         self.chat.receive(&mut self.net, dt.as_secs_f64());
@@ -775,7 +795,7 @@ impl NetSession {
         }
         if let Some(audio) = audio {
             // Carte son saturée : le bloc de voix est perdu, le suivant repart.
-            let _ = audio.play_pcm(se_audio::Bus::Effects, &voice, se_voice::SAMPLE_RATE);
+            let _ = audio.play_pcm(se_audio::Bus::Voice, &voice, se_voice::SAMPLE_RATE);
         }
     }
 
@@ -1094,12 +1114,12 @@ impl NetApp {
 
     /// Phase 171 : commandes du jeu de voiture (`input.toml` : clavier et manette) ; `keys`
     /// reste utilisé si le jeu n'en a pas.
-    fn race_input(&mut self, keys: MoveInput) -> MoveInput {
+    fn race_input(&mut self, keys: MoveInput, dt: Duration) -> MoveInput {
         let world = &mut self.session.engine.world;
         let io = self
             .race_io
             .get_or_insert_with(|| GameIo::load(world, &self.session.options.assets));
-        io.before_ticks(world);
+        io.before_ticks(world, dt);
         for message in io.messages.drain(..) {
             println!("{message}");
         }
@@ -1226,7 +1246,7 @@ impl NetApp {
         };
         let racing = self.session.race.active();
         let keys = if racing && !self.session.chat.typing() {
-            self.race_input(keys)
+            self.race_input(keys, dt)
         } else {
             keys
         };
@@ -1249,8 +1269,6 @@ impl NetApp {
             return Ok(());
         };
         let mut labels = self.session.city.labels(self.session.player_position_3d());
-        // Phase 108 : textes du jeu répliqués par le serveur (scores, consignes).
-        labels.extend(crate::hud::visible_labels(&mut self.session.engine));
         if self.session.net.state() != &ClientState::Connected {
             // Connexion en cours, refusée ou perdue : dit à l'écran, pas seulement au titre.
             labels.push(se_ecs::UiLabel {
@@ -1259,6 +1277,9 @@ impl NetApp {
                 ..se_ecs::UiLabel::new(self.session.status())
             });
         }
+        let mut labels = crate::split_view::place_labels(labels, &[]);
+        // Phase 108 : textes du jeu répliqués par le serveur (scores, consignes).
+        labels.extend(crate::hud::visible_labels(&mut self.session.engine));
         if view3d::has_3d(&mut self.session.engine.world) {
             // Phase 84 : mains et casque des joueurs VR.
             self.models.overlay =

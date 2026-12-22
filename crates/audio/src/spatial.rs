@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use bevy_ecs::entity::Entity;
+use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
 use serde::Serialize;
 
@@ -13,8 +14,9 @@ use crate::acoustics::{Hearing, Listener, Source};
 use crate::components::{
     AudioEmitter, MusicTrigger, collect_acoustics, entity_pose, find_listener,
 };
+use crate::mixer::MixDirector;
 use crate::music::{MUSIC_CONFIG_FILE, MusicChange, MusicConfig, MusicDirector};
-use crate::{AudioEngine, AudioError, Bus, VoiceId};
+use crate::{AudioEngine, AudioError, Bus, DeviceStatus, MixLevels, VoiceId, VoiceStats};
 
 /// Compte rendu d'une mise à jour (journal, outils MCP, tests).
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -45,6 +47,24 @@ pub struct SpatialAudio {
     voices: BTreeMap<Entity, ActiveVoice>,
     /// Sons non bouclés déjà joués (rejoués si `playing` repasse à vrai ou si le son change).
     played_once: BTreeMap<Entity, String>,
+    /// Révision de la console déjà appliquée (une console refusée n'est pas réessayée).
+    mixer_revision: Option<u64>,
+    monitor_age: f32,
+}
+
+/// Intervalle entre deux publications des mesures (s).
+const MONITOR_SECS: f32 = 0.5;
+
+/// Dernières mesures du son en cours de jeu : carte son, niveaux, voix (outil MCP
+/// `audio_status`, éditeur).
+#[derive(Resource, Debug, Clone, Serialize)]
+pub struct AudioMonitor {
+    /// État de la carte son ; `None` = moteur muet.
+    pub device: Option<DeviceStatus>,
+    /// Niveaux de la dernière demi-seconde.
+    pub levels: MixLevels,
+    /// Voix spatiales.
+    pub voices: VoiceStats,
 }
 
 /// Source décrite par un émetteur et sa position.
@@ -167,7 +187,7 @@ impl SpatialAudio {
                 self.played_once.remove(&e.id());
                 continue;
             }
-            let bus = match emitter.bus.parse::<Bus>() {
+            let bus = match engine.bus(&emitter.bus) {
                 Ok(bus) => bus,
                 Err(err) => {
                     warnings.push(format!("AudioEmitter {:?} : {err}", e.id()));
@@ -251,6 +271,8 @@ impl SpatialAudio {
             }
         }
 
+        warnings.extend(self.sync_mix(world, engine, dt));
+
         SpatialReport {
             listener_zone: ambience.zone,
             voices: engine.voice_count(),
@@ -261,6 +283,63 @@ impl SpatialAudio {
             music_change,
             warnings,
         }
+    }
+
+    /// Applique la console du projet si elle a changé : à faire avant de jouer un son sur un
+    /// de ses bus. Renvoie les problèmes.
+    pub fn sync_console(&mut self, world: &World, engine: &mut AudioEngine) -> Vec<String> {
+        let Some(director) = world.get_resource::<MixDirector>() else {
+            return Vec::new();
+        };
+        // Le numéro évite de réessayer à chaque image une console refusée.
+        let seen = self.mixer_revision.replace(director.revision());
+        if seen == Some(director.revision()) || engine.mixer() == director.config() {
+            return Vec::new();
+        }
+        engine
+            .set_mixer(director.config())
+            .err()
+            .map(|e| e.to_string())
+            .into_iter()
+            .collect()
+    }
+
+    /// Mixage seulement (phase 128) : applique le mixage demandé dans le monde et publie les
+    /// mesures ([`AudioMonitor`]). Fait aussi partie de [`Self::sync`]. Renvoie les problèmes.
+    pub fn sync_mix(
+        &mut self,
+        world: &mut World,
+        engine: &mut AudioEngine,
+        dt: f32,
+    ) -> Vec<String> {
+        let mut warnings = self.sync_console(world, engine);
+        if let Some(director) = world.get_resource::<MixDirector>() {
+            let music = world
+                .get_resource::<MusicDirector>()
+                .and_then(MusicDirector::current);
+            if let Some((mix, fade)) = director.desired(music)
+                && engine.mix() != mix
+                && let Err(err) = engine.set_mix(mix, Some(fade))
+            {
+                warnings.push(err.to_string());
+            }
+        }
+        self.monitor_age += dt;
+        if self.monitor_age >= MONITOR_SECS || !world.contains_resource::<AudioMonitor>() {
+            self.monitor_age = 0.0;
+            world.insert_resource(AudioMonitor {
+                device: engine.device_status(),
+                levels: engine.take_levels(),
+                voices: engine.voice_stats(),
+            });
+        }
+        warnings
+    }
+
+    /// `true` si des voix placées dans le monde sont en cours.
+    #[must_use]
+    pub fn has_voices(&self) -> bool {
+        !self.voices.is_empty()
     }
 
     /// Arrête toutes les voix (changement de scène, arrêt du jeu).

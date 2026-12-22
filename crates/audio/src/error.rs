@@ -15,8 +15,14 @@ pub enum AudioError {
     #[error("limite kira atteinte : {0}")]
     Limit(String),
     /// Nom de bus inconnu.
-    #[error("bus audio « {name} » inconnu ; bus existants : music, effects, ui")]
-    UnknownBus { name: String },
+    #[error("bus audio « {name} » inconnu ; bus existants : {known}")]
+    UnknownBus { name: String, known: String },
+    /// Mixage inconnu.
+    #[error("mixage « {name} » inconnu ; mixages existants : {known}")]
+    UnknownMix { name: String, known: String },
+    /// Console de mixage invalide.
+    #[error("console de mixage « {path} » : {reason}")]
+    Mixer { path: PathBuf, reason: String },
     /// Fichier de réglages invalide.
     #[error("réglages audio « {path} » : {reason}")]
     Settings { path: PathBuf, reason: String },
