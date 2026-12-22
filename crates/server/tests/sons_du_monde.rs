@@ -248,7 +248,10 @@ fn a_player_hears_the_crate_that_falls_on_the_server() {
     for i in 0..5_usize {
         s.game.engine.world.spawn((
             se_ecs::EntityId(9_999_001 + i as u64),
-            se_ecs::GasBlast { tnt: 1.0 },
+            se_ecs::GasBlast {
+                tnt: 1.0,
+                vanish: false,
+            },
             Transform3d::from_xyz(at.x, at.y, at.z),
         ));
         assert!(
