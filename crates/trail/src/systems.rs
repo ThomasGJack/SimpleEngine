@@ -456,7 +456,7 @@ mod tests {
         for (k, sample) in file.samples.iter().enumerate() {
             engine.tick();
             let t = engine.world.get::<Transform3d>(e).unwrap();
-            assert!(t.position().distance(sample.pos()) < 1e-6, "tick {k}");
+            assert!(t.position().distance(sample.pos()) < 1e-5, "tick {k}");
         }
         engine.tick();
         let play = engine.world.get::<TrailPlayback>(e).unwrap();

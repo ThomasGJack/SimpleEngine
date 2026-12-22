@@ -6,7 +6,6 @@
 //! `se_trail` (installé au premier appel) rejoue au pas fixe, dans l'éditeur comme au
 //! serveur.
 
-use glam::Vec3;
 use se_command::{Command, EntityId, entity_by_id};
 use se_trail::{
     TRAIL_EXTENSION, TrailFile, TrailKind, TrailLibrary, TrailMode, TrailPlayback, TrailRecorder,
@@ -218,11 +217,7 @@ impl ToolContext<'_> {
             .map(|(i, p)| {
                 let c: Vec<f64> = p
                     .as_array()
-                    .map(|a| {
-                        a.iter()
-                            .filter_map(Value::as_f64)
-                            .collect()
-                    })
+                    .map(|a| a.iter().filter_map(Value::as_f64).collect())
                     .unwrap_or_default();
                 match c.as_slice() {
                     [x, y, z] => Ok(glam::DVec3::new(*x, *y, *z)),

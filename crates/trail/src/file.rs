@@ -179,12 +179,7 @@ impl TrailFile {
             ));
         }
         for (i, s) in self.samples.iter().enumerate() {
-            let finite = s
-                .position
-                .iter()
-                .chain(&s.rotation)
-                .chain(std::iter::once(&s.speed))
-                .all(|v| v.is_finite());
+            let finite = s.pos().is_finite() && s.rot().is_finite() && s.speed.is_finite();
             if !finite {
                 return Err(TrailError::Invalid(format!(
                     "échantillon {i} : nombre non fini (NaN ou infini)"

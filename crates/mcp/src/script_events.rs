@@ -13,7 +13,7 @@ use crate::dispatch::{Out, ToolContext, arg_str, json_text};
 use crate::tools::object;
 use crate::{Permission, ToolContent, ToolDef};
 
-const EVENTS: [&str; 16] = [
+const EVENTS: [&str; 17] = [
     "click",
     "enter",
     "exit",

@@ -126,7 +126,12 @@ fn play(origin: DVec3) -> Played {
         names.push(name);
         ids.push(ai.create(json!({
             "Name": name, "RigidBody3d": {},
-            "Transform3d": { "translation": at(-10.0, 0.75 + 1.25 * k as f64, 0.0) },
+            // Posées un peu de travers : des arêtes parfaitement alignées laisseraient le dernier
+            // chiffre d'un arrondi choisir le coin qui touche en premier.
+            "Transform3d": {
+                "translation": at(-10.0 + 0.02 * k as f64, 0.75 + 1.25 * k as f64, 12.0),
+                "rotation": [0.4, 7.0 * k as f64, 0.3]
+            },
             "Collider3d": { "shape": { "box": { "half_extents": [0.5, 0.5, 0.5] } }, "density": 200 }
         })));
     }
@@ -153,7 +158,15 @@ fn play(origin: DVec3) -> Played {
 fn la_physique_est_la_meme_a_cent_kilometres() {
     let (near, far) = (play(DVec3::ZERO), play(FAR));
     let mut worst = vec![0.0f64; near.names.len()];
-    for (a, b) in near.track.iter().zip(&far.track) {
+    for (n, (a, b)) in near.track.iter().zip(&far.track).enumerate() {
+        println!(
+            "Z {n} {:?} {:?}",
+            a,
+            a.iter()
+                .zip(b)
+                .map(|(a, b)| (a.distance(*b) * 1000.) as f32)
+                .collect::<Vec<_>>()
+        );
         for (k, (a, b)) in a.iter().zip(b).enumerate() {
             worst[k] = worst[k].max(a.distance(*b));
         }

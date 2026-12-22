@@ -205,7 +205,7 @@ fn recorded_chase_is_identical_on_two_clients_with_an_obstacle_avoided() {
         last: Instant::now(),
         truth: Vec::new(),
     };
-    let start = file.samples[0].pos();
+    let start = file.samples[0].pos().as_vec3();
     let fugitive = server
         .world
         .spawn((
@@ -252,7 +252,7 @@ fn recorded_chase_is_identical_on_two_clients_with_an_obstacle_avoided() {
         .entity_mut(fugitive)
         .insert(TrailPlayback::new(TRAIL, TrailMode::Exact));
     let mid = file.samples[file.samples.len() / 2];
-    let obstacle_at = mid.pos() + Vec3::new(0.4, 0.0, 0.0);
+    let obstacle_at = mid.pos().as_vec3() + Vec3::new(0.4, 0.0, 0.0);
     let mut ticks = 0u32;
     let mut obstacle = None;
     let mut traces: [(Trace, Trace); 2] = Default::default();
@@ -307,7 +307,7 @@ fn recorded_chase_is_identical_on_two_clients_with_an_obstacle_avoided() {
     }
 
     // Les deux relectures sont terminées, au bout du trajet.
-    let end = file.samples.last().unwrap().pos();
+    let end = file.samples.last().unwrap().pos().as_vec3();
     let play_f = server.world.get::<TrailPlayback>(fugitive).unwrap().clone();
     let play_p = server.world.get::<TrailPlayback>(pursuer).unwrap().clone();
     assert_eq!(play_f.status, TrailStatus::Finished);
@@ -328,7 +328,7 @@ fn recorded_chase_is_identical_on_two_clients_with_an_obstacle_avoided() {
         let found = server
             .truth
             .iter()
-            .any(|(_, f, _)| f.distance(s.pos()) < 1e-5);
+            .any(|(_, f, _)| f.distance(s.pos().as_vec3()) < 1e-5);
         assert!(found, "échantillon {k} jamais rejoué à l'identique");
     }
 

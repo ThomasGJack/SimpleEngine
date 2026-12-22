@@ -60,7 +60,7 @@ impl<'a> WorldGround<'a> {
     #[must_use]
     pub fn around(world: &'a World, vehicle: Option<Entity>, position: DVec3) -> Self {
         Self {
-            origin: local_origin(position),
+            origin: near_origin(position),
             ..Self::new(world, vehicle)
         }
     }
@@ -96,6 +96,19 @@ impl<'a> WorldGround<'a> {
         self.physics?
             .ground_below(Vec3::new(x, from, z), depth, &self.filter(layers))
     }
+}
+
+/// Pas (m) du repère d'un véhicule loin du centre. Une voiture réaliste avance de moins d'un
+/// millimètre par sous-pas : à 500 m de l'origine, l'arrondi de chacun s'accumulerait (2 mm par
+/// seconde de virage).
+const NEAR_STEP: f64 = 16.0;
+
+/// Origine tout près de `position`, zéro près du centre du monde comme [`local_origin`].
+fn near_origin(position: DVec3) -> DVec3 {
+    if local_origin(position) == DVec3::ZERO {
+        return DVec3::ZERO;
+    }
+    (position.with_y(0.0) / NEAR_STEP).round() * NEAR_STEP
 }
 
 /// Couches sur lesquelles un véhicule roule et contre lesquelles il bute.

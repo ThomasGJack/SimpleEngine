@@ -476,6 +476,7 @@ mod tests {
         // Sous son appui dès le départ : il ne bouge pas.
         let low = Flight {
             place: Vec3::ZERO,
+            velocity: Vec3::ZERO,
             ..f
         };
         assert!(low.at(1.0, 9.81).0.length() < 1e-3);
