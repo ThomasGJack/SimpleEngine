@@ -45,6 +45,84 @@ pub enum SurfacePattern {
     Marble,
 }
 
+/// Nombre maximal de couches par matériau (phase 74, Alliage).
+pub const MAX_SURFACE_LAYERS: usize = 4;
+
+/// Nature d'une couche (phase 74).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum SurfaceLayerKind {
+    /// Peinture opaque.
+    #[default]
+    Paint,
+    /// Vernis brillant (clear coat).
+    Varnish,
+    /// Rouille.
+    Rust,
+    /// Poussière.
+    Dust,
+    /// Neige.
+    Snow,
+    /// Peinture écaillée (éclats qui révèlent la base).
+    ChippedPaint,
+    /// Mouillé.
+    Wet,
+    /// Boue.
+    Dirt,
+}
+
+/// Où une couche se pose (phase 74).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum SurfaceLayerMask {
+    /// Partout.
+    #[default]
+    Uniform,
+    /// Sur la part `scale` (0 à 1) du bas de l'objet.
+    Bottom,
+    /// Faces tournées vers le ciel.
+    Top,
+    /// Taches de bruit (`scale` par mètre).
+    Noise,
+    /// Arêtes et zones courbes.
+    Edges,
+    /// Au-dessus de la part `scale` (0 à 1) de la hauteur de l'objet.
+    Above,
+}
+
+/// Une couche d'un matériau en couches (phase 74).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SurfaceLayer {
+    /// Nature.
+    pub kind: SurfaceLayerKind,
+    /// Couleur RGB linéaire.
+    pub color: [f32; 3],
+    /// Quantité (0 à 1).
+    pub amount: f32,
+    /// Masque.
+    pub mask: SurfaceLayerMask,
+    /// Part de la hauteur (`Bottom`, `Above`, 0 à 1) ou fréquence (par m) du masque.
+    pub scale: f32,
+    /// Douceur du bord (0 à 1).
+    pub softness: f32,
+}
+
+/// Style non photoréaliste d'un objet (phase 76, Trait), mélangeable avec le PBR.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum NprStyle {
+    /// Aucun (PBR ou toon selon `toon`).
+    #[default]
+    None,
+    /// Hachures au crayon.
+    Hatching,
+    /// Aquarelle.
+    Watercolor,
+    /// Encre noir et blanc.
+    Ink,
+    /// Rétro 32 bits (couleurs réduites, tramage).
+    Ps1,
+    /// Touches de peinture.
+    Painted,
+}
+
 /// Matériau qui remplace ceux du modèle pour une instance.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MaterialOverride {
@@ -82,6 +160,18 @@ pub struct MaterialOverride {
     pub outline_color: [f32; 3],
     /// Shader personnalisé.
     pub shader: Option<ShaderId>,
+    /// Style non photoréaliste (phase 76).
+    pub npr: NprStyle,
+    /// Couleur de l'encre / des hachures (phase 76).
+    pub npr_color: [f32; 3],
+    /// Finesse des traits et du grain (phase 76).
+    pub npr_scale: f32,
+    /// Part du style mélangée au PBR (phase 76).
+    pub npr_amount: f32,
+    /// Garde couleur, métal et rugosité du modèle (phase 76).
+    pub keep_model_color: bool,
+    /// Couches empilées de bas en haut (phase 74) ; `None` = emplacement vide.
+    pub layers: [Option<SurfaceLayer>; MAX_SURFACE_LAYERS],
 }
 
 impl Default for MaterialOverride {
@@ -104,6 +194,12 @@ impl Default for MaterialOverride {
             outline: 0.0,
             outline_color: [0.0; 3],
             shader: None,
+            npr: NprStyle::None,
+            npr_color: [0.03, 0.03, 0.05],
+            npr_scale: 1.0,
+            npr_amount: 1.0,
+            keep_model_color: false,
+            layers: [None; MAX_SURFACE_LAYERS],
         }
     }
 }
@@ -120,15 +216,32 @@ impl MaterialOverride {
     #[must_use]
     pub fn matches_reference(&self) -> bool {
         self.shader.is_none()
+            && !self.has_layers_or_style()
             && !self.toon
             && matches!(
                 self.shading,
                 ShadingModel::Standard | ShadingModel::Glass | ShadingModel::Unlit
             )
     }
+
+    /// Couches (phase 74) ou style par objet (phase 76) : l'aspect ne tient pas dans une
+    /// seule couleur, l'objet n'est donc jamais fusionné dans un HLOD (phase 92).
+    #[must_use]
+    pub fn has_layers_or_style(&self) -> bool {
+        self.keep_model_color
+            || self.npr != NprStyle::None
+            || self.layers.iter().any(Option::is_some)
+    }
 }
 
-/// Matériau d'instance tel que lu par `pbr.wgsl` (`Override`).
+/// Vec4 par entrée du tampon des matériaux d'instance.
+const ROWS_PER_ENTRY: usize = std::mem::size_of::<OverrideGpu>() / 16;
+// Les compléments (couches, hauteurs, encre, style) tiennent dans deux entrées.
+const _: () = assert!(ROWS_PER_ENTRY == 7 && 2 * MAX_SURFACE_LAYERS == 8);
+
+/// Matériau d'instance tel que lu par `pbr.wgsl` (`Override`, 7 vec4). Les couches et le
+/// style tiennent dans deux entrées de plus, écrites seulement s'il y en a (voir
+/// [`OverrideGpu::push`]) : un matériau ordinaire garde sa petite taille.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct OverrideGpu {
@@ -177,12 +290,89 @@ impl From<&MaterialOverride> for OverrideGpu {
                 if m.toon { 1.0 } else { 0.0 },
                 m.outline,
             ],
-            outline: [or, og, ob, 1.0],
+            outline: [or, og, ob, 0.0],
         }
     }
 }
 
+fn npr_code(style: NprStyle) -> f32 {
+    match style {
+        NprStyle::None => 0.0,
+        NprStyle::Hatching => 1.0,
+        NprStyle::Watercolor => 2.0,
+        NprStyle::Ink => 3.0,
+        NprStyle::Ps1 => 4.0,
+        NprStyle::Painted => 5.0,
+    }
+}
+
+fn layer_kind_code(kind: SurfaceLayerKind) -> f32 {
+    match kind {
+        SurfaceLayerKind::Paint => 0.0,
+        SurfaceLayerKind::Varnish => 1.0,
+        SurfaceLayerKind::Rust => 2.0,
+        SurfaceLayerKind::Dust => 3.0,
+        SurfaceLayerKind::Snow => 4.0,
+        SurfaceLayerKind::ChippedPaint => 5.0,
+        SurfaceLayerKind::Wet => 6.0,
+        SurfaceLayerKind::Dirt => 7.0,
+    }
+}
+
+fn layer_mask_code(mask: SurfaceLayerMask) -> f32 {
+    match mask {
+        SurfaceLayerMask::Uniform => 0.0,
+        SurfaceLayerMask::Bottom => 1.0,
+        SurfaceLayerMask::Top => 2.0,
+        SurfaceLayerMask::Noise => 3.0,
+        SurfaceLayerMask::Edges => 4.0,
+        SurfaceLayerMask::Above => 5.0,
+    }
+}
+
 impl OverrideGpu {
+    /// Ajoute le matériau `m` à `out`, suivi de ses couches et de son style s'il en a.
+    /// `extent` : bas et haut du modèle (masques « bas » et « haut » des couches), demandé
+    /// seulement s'il y a des couches ou un style.
+    pub(crate) fn push(
+        m: &MaterialOverride,
+        extent: impl FnOnce() -> (f32, f32),
+        out: &mut Vec<Self>,
+    ) {
+        let mut base = Self::from(m);
+        if !m.has_layers_or_style() {
+            out.push(base);
+            return;
+        }
+        let mut rows = [[0.0f32; 4]; 2 * ROWS_PER_ENTRY];
+        let mut count = 0usize;
+        for layer in m.layers.iter().flatten() {
+            let [r, g, b] = layer.color;
+            rows[2 * count] = [r, g, b, layer.amount.clamp(0.0, 1.0)];
+            rows[2 * count + 1] = [
+                layer_kind_code(layer.kind),
+                layer_mask_code(layer.mask),
+                layer.scale.max(1e-3),
+                layer.softness.clamp(0.0, 1.0),
+            ];
+            count += 1;
+        }
+        let (min_y, max_y) = extent();
+        rows[8] = [min_y, max_y.max(min_y + 1e-3), 0.0, 0.0];
+        let [r, g, b] = m.npr_color;
+        rows[9] = [r, g, b, m.npr_scale.clamp(0.1, 10.0)];
+        rows[10] = [
+            npr_code(m.npr),
+            m.npr_amount.clamp(0.0, 1.0),
+            if m.keep_model_color { 1.0 } else { 0.0 },
+            0.0,
+        ];
+        let styled = m.npr != NprStyle::None || m.keep_model_color;
+        base.outline[3] = (1 + count + if styled { 8 } else { 0 }) as f32;
+        out.push(base);
+        out.extend_from_slice(bytemuck::cast_slice(&rows));
+    }
+
     /// Entrée 0 : « aucun matériau d'instance ».
     pub(crate) fn none() -> Self {
         bytemuck::Zeroable::zeroed()
@@ -201,5 +391,44 @@ impl OverrideGpu {
     /// Matériau sans éclairage (`ShadingModel::Unlit`).
     pub(crate) fn is_unlit(&self) -> bool {
         self.emissive[3] > 4.5
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Seuls les matériaux à couches ou stylisés prennent deux entrées de plus.
+    #[test]
+    fn plain_materials_do_not_pay_for_layers_and_styles() {
+        let mut out = vec![OverrideGpu::none()];
+        let no_extent = || panic!("un matériau ordinaire ne demande pas la hauteur du modèle");
+        OverrideGpu::push(&MaterialOverride::default(), no_extent, &mut out);
+        assert_eq!((out.len(), out[1].outline[3]), (2, 0.0));
+
+        let mut layered = MaterialOverride::default();
+        layered.layers[1] = Some(SurfaceLayer {
+            kind: SurfaceLayerKind::Dust,
+            color: [0.1, 0.2, 0.3],
+            amount: 0.5,
+            mask: SurfaceLayerMask::Top,
+            scale: 1.0,
+            softness: 0.25,
+        });
+        OverrideGpu::push(&layered, || (-1.0, 2.0), &mut out);
+        assert_eq!((out.len(), out[2].outline[3]), (5, 2.0));
+        let rows: &[[f32; 4]] = bytemuck::cast_slice(&out[3..5]);
+        assert_eq!(rows[0], [0.1, 0.2, 0.3, 0.5]);
+        assert_eq!(rows[1], [3.0, 2.0, 1.0, 0.25]);
+        assert_eq!(rows[8][..2], [-1.0, 2.0]);
+
+        let styled = MaterialOverride {
+            npr: NprStyle::Ink,
+            ..MaterialOverride::default()
+        };
+        OverrideGpu::push(&styled, || (0.0, 1.0), &mut out);
+        assert_eq!((out.len(), out[5].outline[3]), (8, 9.0));
+        let rows: &[[f32; 4]] = bytemuck::cast_slice(&out[6..8]);
+        assert_eq!(rows[10], [3.0, 1.0, 0.0, 0.0]);
     }
 }

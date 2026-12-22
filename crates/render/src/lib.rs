@@ -26,11 +26,13 @@ mod clock;
 mod color_filter;
 mod compare;
 mod error;
+mod eye;
 mod filter;
 mod gpu;
 mod gpu_health;
 mod gpu_timer;
 pub mod ktx2;
+mod mirror;
 mod offscreen;
 mod perf_overlay;
 mod prepared;
@@ -45,10 +47,12 @@ pub use camera::Camera2d;
 pub use color_filter::filter_image;
 pub use compare::{CompareSettings, Comparison, DiffRegion, HdrImage, compare_images};
 pub use error::RenderError;
+pub use eye::EyeImage;
 pub use filter::TextureFilter;
 pub use gpu::{GpuContext, RayTracingSupport};
 pub use gpu_health::{GPU_STRICT_ENV, GpuHealth, GpuHealthReport, MAX_LOGGED_ERRORS};
 pub use gpu_timer::GpuTimer;
+pub use mirror::MirrorWindow;
 pub use offscreen::{OffscreenRenderer, ReferenceImage, ReferenceReport};
 pub use perf_overlay::{
     ENV_VAR as PERF_OVERLAY_ENV, FrameClock, OverlayImage, PerfOverlay, PerfSample, overlay_font,
@@ -71,13 +75,14 @@ pub use three::{
     DirectionalLight, EFFECT_NAMES, EffectsRenderer, EmitterKind, Exposure, FieldId, FieldSettings,
     FoliageParams, Frame3d, Gi, GrassPatch, Interpolation, LodChain, LodMesh, LodVertex,
     MAX_CASCADES, MAX_GI_PROBES, MAX_MORPH_TARGETS, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS,
-    MassiveRenderer, MassiveStats, MaterialData, MaterialOverride, MeshData, ModelData, ModelId,
-    ModelInstance, MorphTarget, MotionBlur, NatureRenderer, NodeData, ParticleParams,
-    ParticleSystem, PointLight, PostSettings, ProbeGrid, Quality, RayTracingSettings,
-    RayTracingStats, ReflectionProbe, Reflections, Renderer3d, SHADOW_MAP_SIZE, ScatterInstance,
-    ScatterSettings, ShaderId, ShadingModel, ShadowFilter, Shadows, SimpleEffect, Skeleton,
-    SkinData, SkinVertex, Sky, Ssao, Ssr, StyleMode, StyleSettings, SurfacePattern, Tonemap,
-    Vertex3d, Vignette, WaterSurface, sky_radiance_cpu, sun_transmittance,
+    MAX_SURFACE_LAYERS, MassiveRenderer, MassiveStats, MaterialData, MaterialOverride, MeshData,
+    ModelData, ModelId, ModelInstance, MorphTarget, MotionBlur, NatureRenderer, NodeData, NprStyle,
+    ParticleParams, ParticleSystem, PointLight, PostSettings, ProbeGrid, Quality,
+    RayTracingSettings, RayTracingStats, ReflectionProbe, Reflections, Renderer3d, SHADOW_MAP_SIZE,
+    ScatterInstance, ScatterSettings, ShaderId, ShadingModel, ShadowFilter, Shadows, SimpleEffect,
+    Skeleton, SkinData, SkinVertex, Sky, Ssao, Ssr, StereoEye, StyleMode, StyleSettings,
+    SurfaceLayer, SurfaceLayerKind, SurfaceLayerMask, SurfacePattern, Tonemap, Vertex3d, Vignette,
+    WaterSurface, sky_radiance_cpu, sun_transmittance,
 };
 pub use three::{
     BAKE_FPS, BakedAnimation, BakedClip, CROWD_LEVELS, CrowdAgent, CrowdConfig, CrowdFrameStats,
@@ -103,11 +108,12 @@ pub use three::{
 };
 pub use three::{
     DynamicResolution, PathTraceSettings, ReferenceStats, UpscaleMode, Upscaler, Upscaling,
+    VitrailStats,
 };
 pub use three::{
     FIELD_MAX_RES, LUEUR_CAPTURE_ITERATIONS, LUEUR_FIELD_DIMS, LUEUR_MAX_CASCADES, LUEUR_MAX_RAYS,
     LUEUR_PROBE_DIMS, LUEUR_PROBE_STEP, Lueur, LueurCascade, LueurLayout, LueurMode, LueurStats,
-    MeshField,
+    MeshField, Transparency, TransparencyMode,
 };
 pub use three::{HLOD_CELL, LodBuild, LodLevel, build_lods, hlod_cell, simplify_mesh};
 pub use window::{FrameStatus, WindowRenderer};

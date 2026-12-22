@@ -12,6 +12,7 @@ struct Override {
     pattern: vec4<f32>,
     // x : motif ; y : répétitions par mètre ; z : 1 si toon ; w : contour (m).
     info: vec4<f32>,
-    // rgb : couleur du contour.
+    // rgb : couleur du contour ; w : compléments (0 aucun ; sinon 1 + nombre de couches,
+    // + 8 si l'objet a un style) : voir `override_extra`.
     outline: vec4<f32>,
 };
