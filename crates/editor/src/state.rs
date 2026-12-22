@@ -959,6 +959,14 @@ impl EditorState {
         }
     }
 
+    /// Bouton « Build Android » (phase 147) : `<Jeu>.apk` signé dans `dist/android`.
+    pub fn build_android(&mut self) {
+        match se_mcp::start_android_build(&mut self.engine.world, &self.assets_root) {
+            Ok(summary) => self.say(Severity::Info, summary),
+            Err(e) => self.say(Severity::Error, e),
+        }
+    }
+
     /// `true` pendant un build.
     #[must_use]
     pub fn build_running(&self) -> bool {

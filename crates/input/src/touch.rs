@@ -123,7 +123,13 @@ impl TouchLayout {
                 layout.version
             )));
         }
-        for control in &layout.controls {
+        for (index, control) in layout.controls.iter().enumerate() {
+            if !control.on_screen() {
+                return Err(invalid(format!(
+                    "commande {} hors de l'écran : positions entre 0 et 1, zone dans l'ordre gauche, haut, droite, bas, taille positive",
+                    index + 1
+                )));
+            }
             for text in control.binding_texts() {
                 text.parse::<Binding>()
                     .map_err(|e| invalid(e.to_string()))?;
@@ -241,6 +247,17 @@ impl TouchControl {
             Self::Button { binding, .. } => ([None; 4], Some(binding.as_str())),
         };
         sides.into_iter().flatten().chain(button)
+    }
+
+    /// `true` si la commande tient dans l'écran.
+    fn on_screen(&self) -> bool {
+        let inside = |v: &f32| (0.0..=1.0).contains(v);
+        match self {
+            Self::Stick { zone, .. } => {
+                zone.iter().all(inside) && zone[0] < zone[2] && zone[1] < zone[3]
+            }
+            Self::Button { at, size, .. } => at.iter().all(inside) && *size > 0.0 && *size <= 1.0,
+        }
     }
 
     /// Distance du doigt au bouton (0 au centre, 1 au bord), ou présence dans la zone.

@@ -102,6 +102,7 @@ pub(crate) fn start(world: &mut World, assets_root: &Path, args: &Map<String, Va
     let root = assets_root.parent().unwrap_or(Path::new(".")).to_path_buf();
     let projects = list_projects(&root);
     let web = args.get("platform").and_then(Value::as_str) == Some("web");
+    let android = args.get("platform").and_then(Value::as_str) == Some("android");
     let rel = match args.get("project").and_then(Value::as_str) {
         Some(p) => Some(p.to_owned()),
         None => match projects.as_slice() {
@@ -142,6 +143,8 @@ pub(crate) fn start(world: &mut World, assets_root: &Path, args: &Map<String, Va
     let out_rel = match args.get("out").and_then(Value::as_str) {
         Some(o) => o.to_owned(),
         None if web => "dist/web".to_owned(),
+        // À côté de la version PC, pas à sa place.
+        None if android => "dist/android".to_owned(),
         None => match &loaded {
             Some((_, project)) => format!("dist/{}", project.executable_name()),
             None => "dist/jeu".to_owned(),
@@ -263,7 +266,13 @@ pub(crate) fn start(world: &mut World, assets_root: &Path, args: &Map<String, Va
     let summary = format!(
         "build {}de « {name} » lancé vers « {out_rel} »{} ; compilation release de quelques \
          minutes, suivre avec build_status",
-        if web { "navigateur (WebGPU) " } else { "" },
+        if web {
+            "navigateur (WebGPU) "
+        } else if android {
+            "Android "
+        } else {
+            ""
+        },
         if steam && !web { " (avec Steam)" } else { "" }
     );
     Ok((vec![ToolContent::Text(summary.clone())], summary))
@@ -290,6 +299,18 @@ pub fn start_web_build(world: &mut World, assets_root: &Path) -> Result<String, 
     let mut args = Map::new();
     args.insert("confirm".into(), json!(true));
     args.insert("platform".into(), json!("web"));
+    start(world, assets_root, &args).map(|(_, summary)| summary)
+}
+
+/// Bouton « Build Android » de l'éditeur (phase 147) : `build_game` avec
+/// `platform: "android"`, sortie `dist/android` remplacée.
+///
+/// # Errors
+/// Projet invalide, build déjà en cours.
+pub fn start_android_build(world: &mut World, assets_root: &Path) -> Result<String, String> {
+    let mut args = Map::new();
+    args.insert("confirm".into(), json!(true));
+    args.insert("platform".into(), json!("android"));
     start(world, assets_root, &args).map(|(_, summary)| summary)
 }
 

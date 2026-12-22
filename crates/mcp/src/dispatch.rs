@@ -1066,6 +1066,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_community(client, other, args) => out,
             other if let Some(out) = self.call_debug(client, other, args) => out,
             other if let Some(out) = self.call_inputs(client, other, args) => out,
+            other if let Some(out) = self.call_mobile(client, other, args) => out,
             other
                 if let Some(out) =
                     crate::locale::call(&mut self.engine.world, self.assets_root, other, args) =>
