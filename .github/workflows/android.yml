@@ -6,7 +6,7 @@ name: Android
 on:
   workflow_dispatch:
   push:
-    branches: ["phase-132-tactile-gyroscope"]
+    branches: ["phase-147-builds-mobiles"]
     paths-ignore: ["docs/**", "**.md"]
   pull_request:
     branches: [main]
@@ -28,7 +28,7 @@ env:
 jobs:
   apk:
     name: APK ${{ matrix.abi }}
-    if: false
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     strategy:
       fail-fast: false
       matrix:
@@ -76,6 +76,7 @@ jobs:
 
   emulateur:
     name: Émulateur
+    needs: apk
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -84,14 +85,12 @@ jobs:
         with:
           name: apk-x86_64
           path: apk
-          run-id: 51012200161
-          github-token: ${{ github.token }}
       - name: Accès à la virtualisation
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - name: Jouer
-        run: rm apk/[CP]*.apk && bash scripts/essai-android.sh apk captures
+        run: bash scripts/essai-android.sh apk captures
       # Petites copies lisibles dans le journal, pour qui ne peut pas télécharger les captures.
       - name: Captures dans le journal
         if: always()
