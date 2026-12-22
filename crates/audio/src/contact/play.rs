@@ -11,7 +11,8 @@ use se_matter::Library;
 
 use super::world::WorldRub;
 use super::{
-    BodySpec, Burst, RATE, Rendered, RubKind, WorldSound, WorldSoundKind, scrape, shatter, strike,
+    BodySpec, Burst, RATE, Rendered, RubKind, WorldSound, WorldSoundKind, blast, scrape, shatter,
+    strike,
 };
 use crate::acoustics::{Acoustics, HearOptions, Listener, Source};
 use crate::engine::pcm;
@@ -36,6 +37,10 @@ const SQUEEZE: f32 = 50.0;
 const INAUDIBLE: f32 = 25.0;
 /// Plus grande portée (m).
 const FARTHEST: f32 = 150.0;
+/// Une explosion s'entend de bien plus loin (m), et reste à plein volume jusqu'à cette
+/// distance au plus (m).
+const BLAST_FARTHEST: f32 = 1500.0;
+const BLAST_NEAR: f32 = 60.0;
 /// Arrêt d'un frottement après ce silence de la physique (s) : entre deux ticks, rien ne coupe.
 const LINGER: f32 = 0.12;
 
@@ -80,9 +85,32 @@ pub(crate) fn playback_gain(level: f32) -> f32 {
 
 /// Distance à laquelle un son de ce niveau ne s'entend plus (m).
 pub(crate) fn reach(level: f32) -> f32 {
+    reach_within(level, FARTHEST)
+}
+
+fn reach_within(level: f32, farthest: f32) -> f32 {
     10.0_f32
         .powf((level - INAUDIBLE) / 20.0)
-        .clamp(3.0, FARTHEST)
+        .clamp(3.0, farthest)
+}
+
+/// Même distance, selon le genre du son.
+pub(crate) fn reach_of(sound: &WorldSound) -> f32 {
+    match sound.kind {
+        WorldSoundKind::Blast => reach_within(sound.level, BLAST_FARTHEST),
+        _ => reach(sound.level),
+    }
+}
+
+/// Source d'une explosion. Son niveau dépasse le plein volume : l'excédent, resserré comme les
+/// autres niveaux, repousse la distance où elle commence à faiblir.
+fn blast_source(sound: &WorldSound, volume: f32) -> Source {
+    let excess = 10.0_f32.powf((sound.level - FULL_LEVEL) / SQUEEZE);
+    Source {
+        min_distance: excess.clamp(1.0, BLAST_NEAR),
+        max_distance: reach_of(sound),
+        ..source(sound.position, sound.level, volume)
+    }
 }
 
 fn source(position: Vec3, level: f32, volume: f32) -> Source {
@@ -191,9 +219,12 @@ impl ContactVoices {
                 let volume = match s.kind {
                     WorldSoundKind::Impact => world.impacts,
                     WorldSoundKind::Step => world.steps,
-                    WorldSoundKind::Break => world.breaks,
+                    WorldSoundKind::Break | WorldSoundKind::Blast => world.breaks,
                 };
-                let source = source(s.position, s.level, volume);
+                let source = match s.kind {
+                    WorldSoundKind::Blast => blast_source(&s, volume),
+                    _ => source(s.position, s.level, volume),
+                };
                 let away = source.position.distance(listener.position);
                 let heard = s.level - 20.0 * away.max(1.0).log10();
                 (volume > 0.0 && away < source.max_distance).then_some((s, source, heard))
@@ -226,11 +257,26 @@ impl ContactVoices {
                 energy: 1.0,
             });
             let extra = (step_of(sound.speed), take, burst.map(|b| b.pieces));
-            let Some(key) = key(&sound.bodies, library, extra) else {
+            // Explosions de même ordre d'énergie : même son, le niveau reste le leur.
+            let explosion = (sound.kind == WorldSoundKind::Blast)
+                .then(|| step_of(sound.burst.map_or(0.0, |b| b.energy)));
+            let key = match explosion {
+                Some(step) => {
+                    let mut hasher = DefaultHasher::new();
+                    ("blast", step, take).hash(&mut hasher);
+                    Some(hasher.finish())
+                }
+                None => key(&sound.bodies, library, extra),
+            };
+            let Some(key) = key else {
                 continue;
             };
             let data = match self.cached(key) {
                 Some(data) => data,
+                None if explosion.is_some() => {
+                    let energy = 2.0_f32.powf(explosion.unwrap_or(0) as f32 / 2.0);
+                    self.keep(key, blast(energy, take + 1))
+                }
                 None => {
                     let [Some(a), Some(b)] = [0, 1].map(|i: usize| sound.bodies[i].body(library))
                     else {

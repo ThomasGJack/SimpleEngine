@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use client::net_game::{NetOptions, NetSession};
-use client::net_input::NetTouch;
+use client::net_input::{NetTouch, move_input};
 use client::net_pad::NetPad;
 use client::winit::event::TouchPhase;
 use glam::{Vec2, Vec3};
@@ -341,13 +341,27 @@ fn a_player_walks_buys_and_drives_in_the_shared_city() {
         "{corrections} corrections contre une voiture"
     );
 
-    // Conduite : à côté d'une voiture garée, F puis avancer.
+    // Conduite à la manette : à côté d'une voiture garée, Y puis la gâchette droite.
     play.teleport(plan.spawn_point());
     play.run(0.3, MoveInput::default(), |_| {});
-    play.run(0.2, MoveInput::default().with_buttons(BUTTON_USE), |_| {});
-    play.run(0.4, MoveInput::default(), |_| {});
+    let mut pad = NetPad::new().unwrap();
+    let mut press = |play: &mut Play, button: Option<Button>| {
+        pad.release_all();
+        if let Some(button) = button {
+            pad.players.pad_button(0, button, true);
+        }
+        pad.play(&mut play.session, true, 0.016);
+        move_input(pad.held())
+    };
+    let get_in = press(&mut play, Some(Button::North));
+    assert_eq!(get_in, MoveInput::default().with_buttons(BUTTON_USE));
+    play.run(0.2, get_in, |_| {});
+    let rest = press(&mut play, None);
+    play.run(0.4, rest, |_| {});
     assert!(play.session.vehicles.vehicle().is_some(), "pas au volant");
-    play.run(3.0, MoveInput::new(0, 1), |_| {});
+    let go = press(&mut play, Some(Button::RightTrigger2));
+    assert_eq!(go, MoveInput::new(0, 1));
+    play.run(3.0, go, |_| {});
     let p = play.server_position();
     let moved = Vec2::new(p.x, p.z).distance(spot.position);
     assert!(moved > 5.0, "la voiture n'a avancé que de {moved} m");

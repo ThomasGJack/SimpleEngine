@@ -202,4 +202,16 @@ fn an_online_game_is_played_with_a_gamepad() {
     player.run(0.6);
     let bag = player.session.actions.inventory().map(|i| i.count("pain"));
     assert_eq!(bag, Some(1));
+
+    // Le stick droit vise, la gâchette tire de ce côté de l'écran.
+    let screen = Vec2::new(1280.0, 720.0);
+    assert_eq!(player.pad.fires_at(screen), None);
+    player.pad.players.pad_axis(0, Axis::RightStickX, 1.0);
+    player
+        .pad
+        .players
+        .pad_button(0, Button::RightTrigger2, true);
+    player.run(0.1);
+    let aimed = player.pad.fires_at(screen).unwrap();
+    assert!(aimed.x > 800.0 && (aimed.y - 360.0).abs() < 1.0, "{aimed}");
 }
