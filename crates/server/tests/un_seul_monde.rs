@@ -83,11 +83,8 @@ impl Ai {
 
     /// Position d'une entité, [x, y, z].
     fn position(&mut self, id: u64) -> [f64; 3] {
-        let t = self.call(
-            "get_component",
-            json!({ "id": id, "component": "Transform3d" }),
-        );
-        let at = t.pointer("/Transform3d/translation");
+        let t = self.call("get_component", json!({ "id": id, "name": "Transform3d" }));
+        let at = t.pointer("/translation");
         serde_json::from_value(at.unwrap_or_else(|| panic!("{t}")).clone()).unwrap()
     }
 }

@@ -86,8 +86,7 @@ impl Ai {
     }
 
     fn component(&mut self, id: u64, name: &str) -> Value {
-        let c = self.call("get_component", json!({ "id": id, "component": name }));
-        c[name].clone()
+        self.call("get_component", json!({ "id": id, "name": name }))
     }
 
     fn position(&mut self, id: u64) -> glam::Vec3 {
