@@ -122,7 +122,22 @@ label = "Sauter"
 binding = "Key:Space"
 ```
 
-Sans ce fichier, elles sont déduites des liaisons de manette d'`input.toml`.
+Une zone de visée fait tourner la vue comme la souris, et `[settings]` donne les réglages de départ, que le joueur peut changer :
+
+```toml
+[[control]]
+kind = "look"
+zone = [0.45, 0.0, 1.0, 1.0]
+tap = "Mouse:Left"             # un toucher bref tire
+
+[settings]
+gyro = "touching"              # off, on, ou touching : tant qu'un doigt vise
+scale = 1.0                    # taille des commandes
+```
+
+Sans ce fichier, elles sont déduites des liaisons d'`input.toml`.
+
+Un geste hors des commandes se lie à une action dans `input.toml` : `Touch:Tap`, `Touch:DoubleTap`, `Touch:Hold`, `Touch:SwipeLeft`, `Touch:SwipeRight`, `Touch:SwipeUp`, `Touch:SwipeDown`, `Touch:PinchIn`, `Touch:PinchOut`.
 
 ## Projet en ligne
 

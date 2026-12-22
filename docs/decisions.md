@@ -280,7 +280,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Réplication | Marqueur `Replicated` + `ReplicationRegistry` (défaut `Name`, `Sprite`, `Transform`) ; `NetId` jamais réutilisé ; `Transform` par instantanés, autres composants en JSON à l'apparition puis s'ils changent | Règle CLAUDE.md §9 (« registre équivalent ») ; mêmes noms et JSON que les scènes |
 | Entrées | Une entrée numérotée par tick client (20 Hz), les 8 dernières renvoyées à chaque paquet ; serveur : une par tick, deux si plus de 8 en attente | Résiste aux pertes ; le rattrapage tardif évite que la gigue accélère le joueur vu par les autres |
 | Prédiction | `apply_input` partagé ; à chaque instantané : position serveur + rejeu des entrées non confirmées ; l'écart est résorbé à l'affichage (exponentielle, 12/s) | Prédiction exacte en pratique (0 correction dans les tests) |
-| Interpolation | Autres entités affichées 100 ms (2 ticks) dans le passé, horloge serveur lissée, pas d'extrapolation | Fluide avec gigue et pertes ; mieux vaut un arrêt qu'un retour en arrière |
+| Interpolation | Autres entités affichées 100 ms (2 ticks) dans le passé, horloge serveur lissée, pas d'extrapolation (remplacé en phase 140 : retard adapté, mouvement prolongé) | Fluide avec gigue et pertes ; mieux vaut un arrêt qu'un retour en arrière |
 | Connexion | Relance automatique si `netcode` reste « en connexion » 2 s (5 tentatives) | Si la première confirmation du serveur est perdue, `renetcode2` reste bloqué (le serveur n'envoie plus de *keep-alive* tant qu'il envoie autre chose) |
 | Latence simulée | `LaggySocket` côté client : latence dans chaque sens, gigue, pertes | Test de validation « 100 ms » sans outil externe ; `client --latency-ms 100` |
 | Client | Mode `client --connect` séparé (`net_game`) avec monde miroir jamais « tické » | Le client ne décide rien ; le mode solo reste intact |
@@ -952,11 +952,16 @@ Limites connues, à reprendre par la phase indiquée : destruction et corps mous
 | Drapeaux, vêtements | Simulés à l'écran par `se_cloth`, avec la force d'une plaque inclinée ; le battement est une onde de travers qui descend le vent | Une surface seule ne bat pas : son sillage n'est pas calculé. L'amplitude est donc approchée, pas prédite |
 | Fluides et vent | `se_liquid` ajoute sa force au lieu d'écraser celle des autres | Un bateau reçoit l'eau et le vent |
 | Son | Fabriqué par calcul : pression en `U³` (Curle), sifflement à la fréquence de Strouhal | Aucun fichier à fournir, et le son suit la rafale |
+| Personnages | `F = ½ ρ S v²` avec `S` = 0,75 m² (adulte habillé), retenue par les semelles `G = µ m g` ; au-delà, glissade à `(F − G) / m` ; inclinaison `tan θ = F / (m g)` | Lois vérifiées par formule ; un adulte de 75 kg glisse à 34 m/s, l'ordre de grandeur observé en ouragan |
+| Marche contre le vent | Vitesse réduite de la part `F / G` que les semelles emploient déjà | Simple et continue jusqu'à l'arrêt ; dans le dos, le vent ne fait pas marcher plus vite |
+| Joueurs en ligne | Vent moyen, sans rafales ; l'élan donné par le vent voyage dans l'état de marche | Aucune correction mesurée à 62 m/s avec 100 ms de latence. Le client navigateur, qui n'a pas le champ de vent, est corrigé par le serveur |
+| Cheveux, jupes, capes | Pièces « souples » du catalogue (`soft`), simulées à l'écran pour les 12 personnages les plus proches, à moins de 30 m et dès 1 m/s | Aucun réglage pour un débutant ; sans vent, l'image et le coût ne changent pas |
+| PNJ de navigation | Ils se penchent et tombent, mais gardent leur vitesse de marche | Freiner une foule demanderait de lire le vent pour chaque agent |
 | Dépendances | Aucune nouvelle | |
 
 Une « caisse légère » du critère est un carton vide de 1 m et 4,5 kg : à force 11, il est emporté sur plus de 100 m par petits bonds d'environ 15 cm. Une caisse de 8 kg glisse sans presque décoller.
 
-Limites connues : derrière un mur, l'air est calme au lieu de tourbillonner ; un objet mobile n'abrite pas ; la carte des abris s'arrête à 4 km ; les personnages ne sont pas poussés ; un tir instantané ne dévie pas ; les cheveux ne bougent pas ; les vagues et les nuages suivent le vent général ; un client n'abrite que derrière le décor qu'il a reçu ; seuls les 12 tissus les plus proches sont simulés à chaque image. Les flammes et la fumée (phase 123) suivent le vent moyen du lieu, sans les rafales, pour qu'une image isolée soit toujours la même. La propagation du feu (phase 154) lira `WindField::mean_at`.
+Limites connues : derrière un mur, l'air est calme au lieu de tourbillonner ; un objet mobile n'abrite pas ; la carte des abris s'arrête à 4 km ; un tir instantané ne dévie pas ; les vagues et les nuages suivent le vent général ; un client n'abrite que derrière le décor qu'il a reçu ; seuls les 12 tissus les plus proches sont simulés à chaque image. Les flammes et la fumée (phase 123) suivent le vent moyen du lieu, sans les rafales, pour qu'une image isolée soit toujours la même. La propagation du feu (phase 154) lira `WindField::mean_at`.
 
 ## Navigation à étages (phase 137)
 
@@ -1233,6 +1238,20 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Google Play | Un `.apk` seulement ; le format `.aab` exigé par la boutique reste à faire | Le premier but est de jouer sur son téléphone |
 | Reste à faire | 30 images par seconde sur un téléphone réel ; iOS (Mac et compte développeur Apple) | Matériel et compte absents |
 
+## Doigts et gyroscope (phase 132)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Visée au doigt | Zone de visée au lieu d'un manche : la vue suit le doigt, 140° par hauteur d'écran | Un manche donne une vitesse, le doigt donne un angle : on vise juste du premier coup |
+| Gestes | Des liaisons comme les autres (`Touch:SwipeLeft`, `Touch:PinchIn`…), hors des commandes affichées | Un jeu lit une action, sans savoir d'où elle vient |
+| Gyroscope | Rotation autour de la verticale réelle, donnée par la pesanteur, et non autour d'un axe du téléphone ; tremblement de la main atténué sans retard | Tourner à droite vise à droite, téléphone droit ou penché. Méthode publiée par Jibb Smart, réécrite |
+| Gyroscope au départ | Coupé, sauf si le jeu choisit `on` ou `touching` ; le joueur a le dernier mot | Une vue qui bouge seule surprend ; `touching` permet de se recaler en levant le doigt |
+| Réglages du joueur | Taille, opacité, gaucher, vitesses, place des boutons, gardés dans `touch_user.toml` à côté de ses touches | Un téléphone et une main ne se ressemblent pas |
+| Commandes affichées | Seulement celles qui servent dans le contexte en cours | Un bouton de tir n'a rien à faire dans un menu |
+| Lecture du capteur | `ASensorManager` par `ndk-sys` (déjà tiré par `android-activity`), dans `crates/android`, sur son propre fil ; capteur éteint quand il ne sert pas | winit ne le donne pas ; 200 mesures par seconde sans dépendre de l'image, et sans vider la batterie |
+| Essai par une IA | `touch_play` pose des doigts sur la disposition du jeu, sans téléphone | Même code que l'écran tactile : ce que l'IA vérifie est ce que le joueur aura |
+| Limites connues | Le client en ligne n'a pas de commandes tactiles ; le gyroscope d'une manette n'est pas lu (`gilrs` ne le donne pas) ; précision du gyroscope pas encore mesurée sur un téléphone réel : dans l'émulateur, à 3 images par seconde, la vue a tourné de 35° pour environ 46° simulés | Phase 147 pour le jeu en ligne et le téléphone réel |
+
 ## Foules naturelles (phase 139)
 
 | Sujet | Décision | Pourquoi |
@@ -1338,6 +1357,41 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | Essai par l'IA | `action_probe` connecte un vrai client sur un fil à part, avec une porte et une cible temporaires | Le chiffre vient du même code que celui des joueurs |
 | Hors de cette phase | Portes de `se_building` (aucune action réseau du joueur aujourd'hui) et fonctions Luau pour déclencher un geste | À reprendre quand ces systèmes seront ouverts aux joueurs |
 
+## Fluide sur mauvaise connexion (phase 140)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Lecture du critère | 5 % de pertes et ± 50 ms de variation dans chaque sens, 120 ms d'aller-retour ; jugé image par image sur un joueur qui marche en carré | Le cas le plus dur de l'énoncé : avec un instantané toutes les 50 ms, un sur huit arrive après son successeur |
+| Saut et arrêt visibles | Saut : plus de 1,7 fois la vitesse de marche entre deux images. Arrêt : trois images de suite presque immobile alors que le joueur marche | Mesurable par un test et par une IA |
+| Retard d'affichage | Attente réellement mesurée entre deux instantanés sur 3 s, gigue et pertes comprises, sans les deux pires cas ; entre 100 et 200 ms | Une bonne connexion garde le retard d'avant ; une mauvaise ne paie que ce qu'il lui faut |
+| Horloge | L'horloge ralentit de 10 % ou accélère de 3 % au plus, elle ne saute et ne recule jamais | L'ancienne correction, à chaque instantané, se voyait comme un tremblement |
+| Mouvement prolongé | 250 ms au plus : 100 ms à pleine vitesse, puis freinage. Seulement un mouvement établi (deux pas semblables) | Un départ, un arrêt ou un objet déplacé d'un coup ne doit pas être inventé |
+| Retour à la vraie position | L'écart se résorbe en 250 ms ; au-delà de 8 m, l'entité est replacée d'un coup | Une téléportation reste une téléportation |
+| Tirs | Rembobinage permis : 200 ms d'aller-retour plus le retard maximal, soit 400 ms (300 avant) | Sinon, tous les tirs d'un joueur en mauvaise connexion seraient refusés. Contrepartie : on peut être touché un peu plus tard après s'être abrité ; `max_delay_ms` plus petit la réduit |
+| Protocole | Pas de nouvelle version : un champ facultatif à l'accueil et un message envoyé seulement quand le réglage change | Un client d'avant la phase 140 continue de jouer |
+| Entité moins souvent envoyée | Ses deux derniers échantillons diffèrent : elle bougeait encore, son mouvement est étalé sur le silence (1 s au plus). Le serveur répète toujours la position d'une entité qui s'arrête | Un silence voulait dire « immobile » : à court de débit, les véhicules s'arrêtaient puis repartaient d'un coup |
+| Envoi à 1000 joueurs | Un spectateur = une tâche sur `se_core::par`, état du monde en lecture seule, envoi dans l'ordre sur le fil du serveur | Le coût est par spectateur ; mêmes octets avec 1 ou N fils (test `parallel`) |
+| Annulation | `net_smoothing` renvoie les valeurs d'avant (`previous`), à renvoyer pour annuler | Le réglage du serveur ne vit pas dans la scène, donc pas dans son historique |
+| Textures des textes | Celles des textes qui ne s'affichent plus servent aux suivants (`se_ui`) | Des chiffres qui changent sans cesse remplissaient la mémoire vidéo |
+
+Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 740 images, vitesse apparente au plus 1,07 fois la vraie, écart maximal 10 cm, retard 184 ms. Même connexion avec l'ancien réglage : 8 sauts, 5 arrêts, 60 cm.
+
+## Endurance (phase 142)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Ce que garde un joueur | `Inventory`, `Wallet`, `Skills`, `QuestLog` dès qu'ils changent ; `Job`, `CriminalRecord`, `Data` une fois par seconde. Liste réglable (`[player_save]`) | Ce qui a de la valeur ne doit jamais reculer ; les états qui changent sans arrêt peuvent perdre une seconde |
+| Ordre d'écriture | Journal local d'abord, envoi au joueur ensuite, base par lots enfin | Ce que le joueur a vu existe déjà sur le disque : tuer le serveur ou couper la base ne lui retire rien |
+| Étendue de la garantie | Processus tué ou base coupée. Une panne de courant peut coûter les derniers instants écrits par le système | Forcer le disque à chaque tick arrêterait le serveur |
+| Base injoignable | Requête abandonnée après 10 s, nouvel essai chaque seconde ; un joueur dont la sauvegarde est illisible attend en étant prévenu | Entrer avec un inventaire vide effacerait le vrai à la sauvegarde suivante |
+| Enregistrement refusé par la base | Isolé et signalé, les autres passent | Un seul joueur abîmé bloquait la sauvegarde de tous |
+| Réseau coupé quelques secondes | Un joueur qui revient avec son jeton reprend sa place si l'ancienne connexion se tait depuis 800 ms | Il recevait une session neuve tant que le serveur ne l'avait pas cru parti (15 s) |
+| Essai | 1000 bots et 50 vrais joueurs témoins, qui gagnent un objet et une pièce par seconde ; tout recul est une perte, et la base est relue à la fin | Les bots n'ont pas d'inventaire à perdre : seul un vrai client dit ce qu'un joueur voit |
+| Coupures | Par un relais TCP devant la base et un interrupteur dans le client ; le serveur témoin est un processus à part | Rien d'autre sur la machine n'est touché |
+| Tick sous 50 ms | Un tick sur 10 000 peut dépasser, plus deux par démarrage du serveur | Le système d'exploitation prend parfois la main ; au démarrage et à l'arrêt, le monde se charge ou s'enregistre en entier pendant que les joueurs attendent |
+| Mémoire stable | Sur chaque vie du serveur d'au moins 90 minutes, 45 minutes de mise en route écartées : hausse de 5 % ou 16 Mo au plus | Une fuite se voit sur la durée ; le démarrage remplit des caches, et l'historique des joueurs met 30 minutes à se remplir |
+| Historique des joueurs (`admin_rollback`) | Seuls les composants changés depuis l'état précédent sont gardés, en texte ; un joueur parti est oublié après la durée de l'historique | Un état complet toutes les 5 s pour 1000 joueurs montait à plus de 1 Go en 30 minutes, et les joueurs partis n'étaient jamais oubliés |
+
 ## Destruction, corps mous et eau (phase 119) — 2026-12-22
 
 | Sujet | Décision | Pourquoi |
@@ -1428,6 +1482,7 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | Taille d'une forme physique | 1 000 km au plus par dimension, refusée à la lecture | Au-delà, les calculs de Rapier débordent et la physique de tout le monde s'arrête |
 | Composant qui cite une autre entité | Il déclare son lien avec `link_entities` et s'ajoute au test `components_keep_pointing_at_the_same_entity` ; une cible disparue donne `null`, 0 ou sort de la liste | Une scène rechargée renumérote ses entités : sans lien déclaré, le composant désigne un autre objet |
 | Scène sans aucun « id » | Un numéro cité est le rang de l'entité dans le fichier, à partir de 1 | C'est ce qu'il valait déjà dans un monde neuf : les scènes écrites à la main continuent de marcher |
+| Annulation qui échoue sur un fichier | Elle reste dans la pile au premier échec et en sort au second | Un antivirus libère vite un fichier ; un fichier bloqué pour de bon ne doit pas empêcher d'annuler le reste |
 | Vent d'une scène | Limité à 150 m/s par axe, rafales à 3 fois celles du terrain, sources à 200 m/s et 2 km de rayon, quel que soit le chemin (scène, script, MCP) | Au-delà, il n'y a plus de sens physique et tous les objets partent à l'infini |
 | Horloge d'un monde restauré | Le tick est écrit dans `world.tick`, à côté de l'instantané | Des composants et des scripts notent des numéros de tick ; un moteur plus ancien relit toujours la même sauvegarde |
 | Biens d'un joueur absent | Les joueurs ne sont pas dans l'instantané : après un redémarrage, un logement ou une enchère qui les citait ne désigne plus personne | Leur numéro d'entité change à chaque connexion ; garder l'ancien donnerait le bien à un inconnu. Un lien par compte reste à faire |
@@ -1490,3 +1545,22 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | Conflit | Rien n'est écrasé : garder celle de ce PC, celle en ligne, ou les deux | Le joueur seul sait laquelle compte |
 | Contenu d'une partie | Toute la scène et l'état des scripts, au tick suivant l'appel | L'état vit dans l'ECS : rien à lister pour un débutant |
 | Multijoueur | `save.*` refusé sur un serveur et en ligne ; l'accord est demandé aussi en rejoignant une partie, et la réponse vaut pour le solo ; `/vieprivee` dans le chat rouvre l'écran ; ni robot, ni casque VR | Les personnages y sont gardés par la persistance du serveur ; un jeu en ligne n'a pas toujours de menu de pause |
+
+## Joueur modifié qui envoie sans arrêt (chasse aux bugs) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Voix | 55 trames par seconde et par orateur, une demi-seconde d'avance ; le reste est oublié et compté (`flooded`) | Chaque trame part vers tous ceux qui entendent : 7 000 trames par seconde arrivaient chez le voisin |
+| Tir refusé | Réponse au seul tireur | Diffusé sur le canal fiable, il remplissait celui des voisins jusqu'à les déconnecter |
+| Messages fiables | 64 lus par tick et par joueur, 16 tirs ; les suivants attendent dans son canal | La mémoire du canal est bornée : seul celui qui inonde est déconnecté |
+| Signalements | 5 par joueur en 5 minutes, 2 000 gardés | Un joueur ne doit pas enterrer les signalements des autres |
+| Joueur muet | Son micro est coupé aussi | Une sanction qui se contourne par la voix ne sert à rien |
+| Journal du serveur | 40 lignes par joueur toutes les 10 secondes, sans caractère de contrôle | Sinon il remplit le disque ou fabrique de fausses lignes |
+
+## Tests de main non refaits quand le contenu est déjà testé — 2026-12-22
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Fusion d'un lot dans `main` | « Clippy et tests » sauté si `main` a le même arbre git que la PR d'intégration, dont la CI est réussie | Même contenu, même machine : 30 minutes de PC fixe pour le même résultat |
+| En cas de doute | La CI complète tourne (contenu différent, `main` avancé entre-temps, autre branche, dépôt dérivé, API muette) | Un contrôle qui se trompe doit coûter du temps, jamais laisser passer un défaut |
+| Toujours refaits | Format, audit des failles, client navigateur | Courts, et une faille peut être publiée entre-temps |

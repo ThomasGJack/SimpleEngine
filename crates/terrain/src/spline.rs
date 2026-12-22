@@ -4,7 +4,7 @@
 //! la couche `road` ; la rivière creuse un lit sous un niveau d'eau qui ne remonte jamais
 //! vers l'aval, et peint ses berges en sable.
 
-use glam::Vec2;
+use glam::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
 use crate::{Heightmap, Layers, TerrainError};
@@ -39,6 +39,36 @@ pub struct TerrainSpline {
     /// (calculé au creusement, sert au maillage de l'eau).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub water_levels: Vec<f32>,
+}
+
+/// Longueur maximale d'une route ou d'une rivière (m) : un peu plus que le plus grand terrain.
+const MAX_LENGTH: f32 = 300_000.0;
+
+/// Refuse un tracé qui passe par un point infini ou plus long que `max` : il est parcouru pas à
+/// pas et remplirait la mémoire.
+pub(crate) fn check_length(
+    what: &str,
+    points: impl Iterator<Item = Vec3>,
+    max: f32,
+) -> Result<(), TerrainError> {
+    let mut length = 0.0;
+    let mut last: Option<Vec3> = None;
+    for point in points {
+        if !point.is_finite() {
+            return Err(TerrainError::Invalid(format!(
+                "{what} : point {point} invalide"
+            )));
+        }
+        length += last.map_or(0.0, |p| p.distance(point));
+        last = Some(point);
+    }
+    if length <= max {
+        Ok(())
+    } else {
+        Err(TerrainError::Invalid(format!(
+            "{what} de {length:.0} m : {max:.0} m au plus"
+        )))
+    }
 }
 
 /// Point d'une courbe Catmull-Rom uniforme entre `p1` et `p2` (`t` de 0 à 1).
@@ -179,7 +209,8 @@ impl TerrainSpline {
                 self.depth
             )));
         }
-        Ok(())
+        let points = self.points.iter().map(|[x, z]| Vec3::new(*x, 0.0, *z));
+        check_length("spline", points, MAX_LENGTH)
     }
 
     /// Courbe échantillonnée tous les `step` mètres.
