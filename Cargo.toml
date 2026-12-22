@@ -329,6 +329,11 @@ opt-level = 2
 [profile.dev.package.se_net]
 opt-level = 2
 
+# Phase 158 : la carte des abris d'une ville (1,6 million de cases) arrêtait 13 s le premier tick
+# d'un serveur de développement.
+[profile.dev.package.se_wind]
+opt-level = 2
+
 # Navmesh à étages (phase 137) : balayage des solides et A*, même raison.
 [profile.dev.package.se_nav]
 opt-level = 2
