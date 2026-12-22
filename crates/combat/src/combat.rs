@@ -658,12 +658,14 @@ impl Combat {
                     radius: BULLET.2,
                 });
             }
+            // Un objet du monde visible des joueurs porte les deux identifiants : c'est celui de
+            // la scène que connaissent les outils de l'éditeur et du MCP.
             let name = match (
                 world.get::<NetId>(hit.entity),
                 world.get::<EntityId>(hit.entity),
             ) {
-                (Some(id), _) => format!("entité {}", id.0),
-                (None, Some(id)) => format!("entité de scène {}", id.0),
+                (_, Some(id)) => format!("entité de scène {}", id.0),
+                (Some(id), None) => format!("entité {}", id.0),
                 (None, None) => format!("couche « {} »", hit.layer.name()),
             };
             event.reason = Some(format!("balle arrêtée par {name} à {:.2} m", hit.distance));

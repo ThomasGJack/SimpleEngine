@@ -26,7 +26,7 @@ use se_net::{
 };
 use se_terrain::{TerrainComponent, TerrainSolids, terrain_solids_system};
 use se_walk::Colliders;
-use serde::Serialize;
+use serde::{Deserialize as _, Serialize};
 
 /// Entrées non confirmées gardées pour la prédiction.
 const MAX_PENDING: usize = 64;
@@ -72,7 +72,7 @@ impl WebEntity {
     fn component<T: serde::de::DeserializeOwned>(&self, name: &str) -> Option<T> {
         self.components
             .get(name)
-            .and_then(|v| serde_json::from_value(v.clone()).ok())
+            .and_then(|v| T::deserialize(v).ok())
     }
 }
 
@@ -704,7 +704,7 @@ impl WebSession {
             let Some(entity) = self.entities.get_mut(&e.net_id) else {
                 continue; // apparition pas encore reçue
             };
-            let start = pose_of(&entity.components).unwrap_or_default();
+            let start = entity.rest.unwrap_or_default();
             let e = e.complete(&entity.last.unwrap_or(SnapshotEntity {
                 net_id: e.net_id,
                 position: start.transform.translation,
@@ -728,11 +728,7 @@ impl WebSession {
             let before = self.predicted.zip(self.ride);
             self.ride = walk.ride.and_then(|(net_id, velocity)| {
                 let entity = self.entities.get(&net_id)?;
-                let pose = entity
-                    .last
-                    .as_ref()
-                    .map(snapshot_pose)
-                    .or_else(|| pose_of(&entity.components))?;
+                let pose = entity.last.as_ref().map(snapshot_pose).or(entity.rest)?;
                 Some(Ride {
                     net_id,
                     pose,
@@ -920,12 +916,12 @@ fn name_of(components: &SerializedComponents) -> Option<String> {
 fn pose_of(components: &SerializedComponents) -> Option<NetPose> {
     if let Some(t3) = components
         .get("Transform3d")
-        .and_then(|v| serde_json::from_value::<Transform3d>(v.clone()).ok())
+        .and_then(|v| Transform3d::deserialize(v).ok())
     {
         return Some(NetPose::from_3d(&t3));
     }
     components
         .get("Transform")
-        .and_then(|v| serde_json::from_value::<Transform>(v.clone()).ok())
+        .and_then(|v| Transform::deserialize(v).ok())
         .map(NetPose::flat)
 }
