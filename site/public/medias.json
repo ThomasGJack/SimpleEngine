@@ -1,0 +1,24 @@
+{
+  "_note": "Clips et démos affichés sur le site. Une liste vide cache la section. Fichiers des clips : site/media/clips/ (servis sous /media/clips/).",
+  "clips": [
+    {
+      "fichier": "/media/clips/course-pluie.mp4",
+      "affiche": "/media/clips/course-pluie.jpg",
+      "titre": "Course de nuit sous la pluie",
+      "legende": "Un jeu de course complet, créé avec une seule phrase : circuit, voitures, pilotes et météo."
+    },
+    {
+      "fichier": "/media/clips/ile-semis.mp4",
+      "affiche": "/media/clips/ile-semis.jpg",
+      "titre": "Une île générée par Semis",
+      "legende": "Relief, forêt, chemins et labyrinthe sortent d’une phrase et d’une graine."
+    },
+    {
+      "fichier": "/media/clips/mur-briques.mp4",
+      "affiche": "/media/clips/mur-briques.jpg",
+      "titre": "Un mur qui casse pour de vrai",
+      "legende": "200 morceaux, chacun avec sa masse et ses chocs, calculés par la physique."
+    }
+  ],
+  "demos": []
+}

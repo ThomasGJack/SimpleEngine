@@ -1850,6 +1850,15 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | En cas de doute | La CI complète tourne (contenu différent, `main` avancé entre-temps, autre branche, dépôt dérivé, API muette) | Un contrôle qui se trompe doit coûter du temps, jamais laisser passer un défaut |
 | Toujours refaits | Format, audit des failles, client navigateur | Courts, et une faille peut être publiée entre-temps |
 
+## Heure du jeu et foules — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Une seule heure | Quand la scène a un ciel (`Environment`), `DayCycle` suit son heure et sa durée du jour ; `survival.set_time` règle les deux. Sans ciel (2D), `DayCycle` tourne seul | Deux horloges se contredisaient à l'écran |
+| Soleil figé (`day_length` 0) | L'heure reste, les jours passent quand même (un jour toutes les `DayCycle.day_length` secondes) | Une alerte ou un deuil comptés en heures doivent finir |
+| `crowd_spawn` | Les clips de repos, marche et course sont reconnus à leur nom (français ou anglais) ; sans clip de marche, le PNJ reste une figurine teintée | Aucun réglage à faire pour un modèle importé |
+| `crowd_spawn_unique` | Avec un navmesh : `NavAgent` et `NavWander` ; sans navmesh : boucles `Stroll`, comme avant | Une foule de décor marche tout de suite, une vraie ville a des passants qui contournent les murs |
+
 ## Motos et engins terrestres (phase 167) — 2026-12-22
 
 | Sujet | Décision | Pourquoi |
@@ -1974,6 +1983,9 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Réseau | Le client recalcule la découpe, seules les poses voyagent ; pendant un effondrement, les morceaux attendent que les éléments entiers soient passés | 17,8 Ko/s au plus fort par joueur, 10 joueurs |
 | Constructions des joueurs | Porteuses sur demande (`structure_object` avec `kind: "pieces"`), puis toute pièce posée contre une pièce porteuse l'est aussi. Les portes ne portent rien | Un jeu de construction existant ne doit pas s'effondrer après une mise à jour |
 | Limites connues | Une pièce qui tombe ne pousse pas encore les gaz ni l'eau ; un élément porteur doit être une boîte | Fluides en phase 161 |
+| Objets creux | Leur masse est celle des parois (masse volumique moyenne posée à la création) ; leurs éclats gardent celle de la matière | Une caisse pesait 200 kg et cassait sous deux autres |
+| Beaucoup d'objets cassés au même tick | Le budget de débris est partagé entre les objets soufflés (16 morceaux au moins chacun) et appliqué avant le pas de physique | 19 murs : 3 800 morceaux créés pour en garder 800, 600 ms ; 87 ms ensuite |
+| Annonce d'une cassure | `on_break` une fois par objet, de nouveau après réparation ; un objet brisé porte `Rubble`, plus `Breakable` | Un script compte des objets, pas des coups ; `world.query("Rubble")` retrouve les brisés |
 
 ## Petits jeux 2D : menus, pause et parties enregistrées (chasse aux bugs) — 2026-12-22
 
@@ -2104,6 +2116,16 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Grosse américaine | Ressorts à 1,25 et 1,35 Hz, barres plus fines : 3,6° de roulis à fond | Elle penchait autant qu'une berline |
 | Réglage simple | `suspension` souple, normale ou ferme : raideur × 0,62, 1 ou 1,7 | Un mot suffit ; chaque ressort reste réglable un par un |
 | Distance | Roues animées jusqu'à 70 m, 24 voitures au plus | Au-delà, le mouvement ne se voit plus et la voiture reste un seul modèle |
+
+### Conducteur et passagers (lot 8)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Réseau | Seule la place occupée est envoyée ; chaque écran calcule la même pose à partir du véhicule affiché | Rien de plus sur le réseau, et le corps ne glisse pas dans la voiture |
+| Tête et toit | Le corps se tasse, puis incline le dossier, jusqu'à 3 cm sous le toit | Un grand gabarit tient dans une voiture basse sans traverser le pavillon |
+| Volant trop loin | Le siège avance de 18 cm au plus, puis le buste se penche | C'est ce que fait un vrai conducteur |
+| Éjection | Perte de vitesse de 13 m/s en voiture, 5 m/s à moto et à cheval, 11 m/s en bateau ; en voiture, seulement les places avant et sur un choc de face | On sort par le pare-brise ; un choc latéral garde les occupants à bord |
+| Pendant la chute | Le joueur ne marche pas tant qu'il n'est pas relevé | Un corps à terre ne se déplace pas |
 
 ## Micro du joueur en ligne (2026-12-22)
 

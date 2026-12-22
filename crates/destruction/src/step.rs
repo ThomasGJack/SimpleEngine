@@ -64,6 +64,8 @@ const SUPPORT: (f32, f32) = (0.01, 0.999);
 const ABYSS: f32 = -2000.0;
 /// Un morceau plus loin que cela de son objet (m) disparaît : le réseau ne décrit pas plus loin.
 const FAR: f32 = 127.0;
+/// Morceaux d'un mur soufflé avec beaucoup d'autres, au moins.
+const FEWEST: usize = 16;
 /// Vitesse (m/s) sous laquelle l'air ne freine plus un morceau.
 const BREEZE: f32 = 1.0;
 /// Cassures gardées pour les outils.
@@ -185,6 +187,8 @@ pub struct Ruins {
     /// Morceaux découpés pendant ce tick.
     cut: usize,
     met: HashSet<Entity>,
+    /// Objets brisés déjà annoncés aux scripts.
+    announced: HashSet<Entity>,
     problems: BTreeMap<Entity, (Option<EntityId>, String)>,
     history: VecDeque<BreakReport>,
     /// Chocs demandés par d'autres systèmes (tirs, explosions, scripts).
@@ -197,6 +201,12 @@ pub struct Ruins {
 }
 
 impl Ruins {
+    /// `true` la première fois qu'un objet casse : les scripts ne reçoivent qu'un `on_break`,
+    /// même si la brèche s'agrandit ensuite. Un objet réparé peut être annoncé de nouveau.
+    pub(crate) fn announce(&mut self, entity: Entity) -> bool {
+        self.announced.insert(entity)
+    }
+
     /// Dernières cassures, de la plus ancienne à la plus récente.
     pub fn history(&self) -> impl Iterator<Item = &BreakReport> {
         self.history.iter()
@@ -562,18 +572,24 @@ pub fn before_physics(world: &mut World, any: &mut QueryState<(), AnyBreakable>)
                 carry(physics, ruins, target, &impact, &failure);
             }
         }
+        // Une explosion brise tout au même tick : des morceaux plus gros valent mieux que des
+        // murs qui s'effacent aussitôt pour tenir dans le budget.
+        let share = limits.max_debris as usize / ruins.blows.len().max(1);
+        let blast = DestructionSettings {
+            max_pieces: limits.max_pieces.min(share.clamp(FEWEST, 1000) as u16),
+            ..limits
+        };
         // L'onde met du temps à arriver : au-delà d'un certain nombre d'éclats, les objets
         // suivants cassent au tick d'après.
         let mut blows = std::mem::take(&mut ruins.blows).into_iter();
         while ruins.cut < CUT_PER_TICK
             && let Some((target, by, blow)) = blows.next()
         {
-            apply_blow(world, physics, ruins, &limits, (target, by), &blow);
+            apply_blow(world, physics, ruins, &blast, (target, by), &blow);
         }
         ruins.blows.extend(blows);
         predict(world, physics, ruins, &limits, dt, gravity);
-        // Avant le pas : plusieurs vitres brisées ensemble dépasseraient le budget d'un tick, le
-        // plus chargé de tous.
+        // Avant le pas : les morceaux en trop ne doivent pas être simulés, même un tick.
         enforce_budget(world, physics, ruins, limits.max_debris as usize);
         push_shards(world, physics, ruins, dt, gravity);
         if gravity != Vec3::ZERO {
@@ -618,6 +634,11 @@ fn sync(world: &mut World, physics: &mut Physics3d, ruins: &mut Ruins) {
     for entity in gone {
         drop_live(physics, ruins, entity);
     }
+    ruins.announced.retain(|e| {
+        world
+            .get_entity(*e)
+            .is_ok_and(|e| e.contains::<Rubble>() || e.contains::<Fallen>())
+    });
     let mut query = world.query_filtered::<Entity, With<Rubble>>();
     let mut stale: Vec<Entity> = query
         .iter(world)
@@ -640,6 +661,8 @@ fn sync(world: &mut World, physics: &mut Physics3d, ruins: &mut Ruins) {
         .zip(uncut.drain(..).map(|(e, _)| e))
         .peekable();
     for entity in stale {
+        // Il est arrivé déjà brisé (scène chargée, annulation) : rien ne vient de casser.
+        ruins.announced.insert(entity);
         let pattern = cut
             .next_if(|(_, e)| *e == entity)
             .map(|(pattern, _)| Arc::new(pattern));
@@ -1139,8 +1162,10 @@ fn predict(
         whole.extend(query.iter(world));
         let mut broke = false;
         for s in &strikers {
-            if ruins.cut >= CUT_PER_TICK {
-                break;
+            // Assez d'éclats pour ce tick : ceux qui volent frapperont la suite au prochain. Une
+            // voiture ou une balle, elle, passe à travers sans attendre.
+            if s.shard.is_some() && ruins.cut >= CUT_PER_TICK {
+                continue;
             }
             let target = |e: Entity, c: &rp::Collider| {
                 whole.contains(&e)
@@ -1177,8 +1202,7 @@ fn predict(
             };
             broke |= collide(world, physics, ruins, limits, s, &hit);
         }
-        // Assez d'éclats pour ce tick : ceux qui volent frapperont la suite au prochain.
-        if !broke || ruins.cut >= CUT_PER_TICK {
+        if !broke {
             return;
         }
         physics.refresh_queries();
@@ -1516,7 +1540,9 @@ fn report(
         pieces,
         detached,
     });
-    if let (Some(entity), Some(mut signals)) = (id, world.get_resource_mut::<Signals>()) {
+    if let (Some(entity), Some(mut signals)) = (id, world.get_resource_mut::<Signals>())
+        && ruins.announce(target)
+    {
         signals.push(Signal::Break {
             entity,
             by,
@@ -1612,6 +1638,13 @@ pub(crate) fn break_up(
         cut,
         rebar: world.get::<StructurePart>(entity).map_or(0.0, |p| p.rebar),
     };
+    let mut rubble = rubble;
+    if rubble.shell.is_some()
+        && let Ok(matter) = ruins.brittle(&matter_name(world, entity))
+    {
+        // La boîte creuse avait la masse volumique moyenne ; ses éclats ont celle de la matière.
+        rubble.density = matter.density as f32;
+    }
     let look = look_of(world, ruins, entity);
     let mut e = world.entity_mut(entity);
     e.remove::<(Breakable, Collider3d, RigidBody3d, Model3d)>();

@@ -7,6 +7,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Conducteur et passagers à leur place.** Dans une voiture, sur une moto, à cheval ou aux commandes d'un avion, chacun est assis selon le siège et la hauteur du toit : tête dans l'habitacle, mains sur le volant qui tourne, pieds au plancher, quelle que soit sa taille. On monte et on descend par la portière, qui s'ouvre et se referme. Un gros choc éjecte et le corps tombe par la physique, puis se relève. Tous les joueurs voient la même chose. Rien à régler ; `vehicle_cabin` (IA) ou `cabin` dans le `.sevehicle` ajuste sièges, volant, toit et force d'éjection pour un modèle particulier.
 - **Les modèles Blender gardent toutes leurs textures.** Relief, rugosité, métal, occlusion, émission, couleurs de sommets, vernis, verre et découpe d'un `.glb` s'affichent, sur les objets, les véhicules et les personnages animés, dans l'éditeur, le jeu et les reflets. Avant, seule l'image de couleur était lue. Rien à régler : réexporter le modèle suffit. Les textures JPEG sont acceptées.
 - **Savoir ce qu'un modèle perd.** Ce que le moteur n'affiche pas (velouté, irisation…) est dit une fois dans la console, et `inspect_model` liste les cartes de chaque matière avec ses avertissements.
 - **Toutes les textures d'un modèle sont compressées à l'export** (relief en BC5, ASTC ou EAC), au lieu de la seule couleur.
@@ -130,6 +131,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - Un personnage animé vu à moins de 20 m se dessine avec toutes les images de son modèle, en pleine taille. Avant, même au premier plan, il gardait des textures de foule réduites à 256 pixels. Réglages `full_distance` et `full_budget` de `crowd.toml` (`crowd_settings_set`).
 - Un `.glb` qui avait déjà des cartes de relief, de rugosité ou d'émission change d'aspect : elles étaient ignorées. Dans les reflets, un objet texturé prend la couleur moyenne de son image, et plus seulement celle de sa matière.
 - **README et wiki refaits.** Le README est plus court et montre le moteur en images. Le wiki est rangé par besoin (débuter, créer, travailler avec une IA, coder, mettre en ligne) et gagne une vingtaine de pages : lumière, monde, physique, personnages, PNJ, son, interface, plateformes, performances, liste des outils MCP… Les chiffres indiquent leur machine et leur test.
+- **Site : refonte visuelle.** Fond animé du hero, vidéo d'intro encadrée, apparition des sections au défilement, compteurs, halo au survol des cartes ; tout s'arrête si le système demande moins d'animations. Emplacements « En action » (clips vidéo, chargés seulement à l'écran) et « Démos techniques » (jouables dans le navigateur), remplis par `site/public/medias.json` et invisibles tant que la liste est vide.
 - **Incendie entre de grands murs :** la chaleur reçue par chaque face se calcule sur tous les cœurs, avec le même résultat (environ 20 % de temps en moins sur 4 cœurs).
 
 - **Jeu web plus léger :** 12,1 Mo au lieu de 18,9 (4 Mo compressés au lieu de 5,5), avec un profil de compilation à part (`--profile web`).
@@ -170,6 +172,11 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Pas d'à-coup après une reprise.** Le serveur finit son chargement (physique, gravats, carte du vent) avant d'accueillir les joueurs : le tick le plus long après une reprise passe de 104 à 15 ms.
 - **Objets lointains à leur vraie place en ligne.** Avec de grandes cellules d'intérêt (`aoi_cell_size`), un objet à plus de 256 m d'un joueur lui apparaissait ramené à 256 m.
 - **Vitres et murs qui éclatent ensemble.** Découpe et formes des éclats réparties entre les cœurs, budget de débris (`max_debris`) tenu dès le choc, et nombre de fils de la physique choisi aussi selon la durée du tick précédent.
+- **Une seule heure dans le jeu.** Les habitants, la survie et les PNJ avaient leur propre horloge : ils parlaient de « cette nuit » ou allaient dormir en plein soleil. Ils suivent maintenant le soleil affiché, et `survival.set_time` déplace aussi le soleil.
+- **Foules créées par l'IA.** `crowd_spawn` avec un modèle animé donne à chaque PNJ une vraie marche et sa propre apparence, au lieu de copies qui glissent. `crowd_spawn_unique` place les passants sur le navmesh quand il existe : ils évitent les murs et obéissent à `crowd_goto`.
+- **Caisses empilées.** Une caisse en bois pesait autant qu'un bloc plein (200 kg) et se brisait sous deux autres : elle pèse maintenant une trentaine de kilos. Pour une caisse déjà posée dans une scène, rappeler `destruction_object` avec son `id` et `shell`.
+- **Vingt murs qui explosent ensemble.** Ce choc bloquait le serveur une demi-seconde : il coûte six fois moins, avec des morceaux plus gros quand beaucoup d'objets cassent d'un coup.
+- **`on_break` reçu une seule fois par objet**, même quand la brèche s'agrandit. Un objet réparé peut casser de nouveau.
 - **Le micro marche en ligne.** Le chat vocal était prêt au serveur, mais le jeu ne lisait jamais le micro : aucun joueur ne pouvait parler. On tient T pour parler autour de soi ou au téléphone (stick gauche enfoncé à la manette), B pour la radio et son canal. Le micro reste fermé sinon ; l'écran dit quand la voix part, ou pourquoi elle ne part pas. Le réglage « Chat vocal » des options audio (touche, activation vocale, désactivé) est maintenant suivi.
 - **Éteindre une source de chaleur déjà éteinte n'arrête plus le script.** `heat.object{ id = …, stop = true }` et `heat_object` ne signalent plus d'erreur : l'objet est déjà dans l'état demandé.
 - **`check_script` dit quels scripts existent** quand le chemin est faux, et sa description annonce les scripts des ressources.
@@ -209,6 +216,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Corps mous.** Une balle de mousse lancée au sol roule puis s'arrête, au lieu de se balancer plus d'une minute, et un corps mou posé coûte près de trois fois moins de calcul.
 - **Un objet posé reste droit chez tous les joueurs.** Un corps au repos frémit de quelques microns : le serveur le croyait en mouvement et n'envoyait jamais sa pose exacte. Un objet accroché à 100 m de son support pouvait s'afficher 20 cm à côté. Ces frémissements ne coûtent plus de débit non plus.
 - **Moins de débit sous la pluie.** Le séchage de chaque surface mouillée n'est plus renvoyé cinq fois par seconde aux joueurs.
+- **Un essai de l'IA ne fait plus bannir un joueur.** `action_perform` garde toutes ses vérifications, mais un refus n'est plus reproché au joueur par l'anti-triche.
+- **Un objet lâché tombe au sol.** Porté puis lâché, un objet sans corps physique restait suspendu à hauteur de main.
+- **Un joueur mort ne marche plus**, quelle que soit la cause (tir, foudre, script), et repart dès que sa vie remonte.
 - **Fumée, flammes et particules vivantes en ligne.** Chez les joueurs connectés à un serveur, tous les effets restaient figés à leur premier instant.
 - **Un joueur en train d'entrer survit à un redémarrage du serveur.** Celui qui attendait sa place ou la lecture de sa sauvegarde restait bloqué sur « connexion perdue » ; il entre maintenant tout seul, comme un joueur déjà en jeu.
 - **Aucune progression perdue quand la base hésite.** Un joueur dont la base refusait l'écriture un instant pouvait revenir avec une ancienne sauvegarde. Sa dernière version est gardée, relue à son retour et retentée.
