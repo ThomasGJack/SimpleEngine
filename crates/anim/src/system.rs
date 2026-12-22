@@ -17,11 +17,12 @@ use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{Or, With, Without};
 use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
+use bevy_ecs::world::{Mut, World};
 use glam::Mat4;
 use se_command::{EntityId, Signal, Signals};
 use se_core::{Engine, FixedStep, SimLod, Tick};
 use se_ecs::{Animator, ComponentRegistry, EcsError, Model3d, MoveLock, Transform3d};
+use se_physics::{Physics3d, Physics3dConfig, add_physics3d_systems, ground_height_3d};
 
 use crate::action::{self, AnimEvent, AnimEvents, Place, RootMotionRule, Span};
 use crate::active_ragdoll::{self, ActiveRagdoll, RagdollSims};
@@ -84,6 +85,10 @@ pub fn install_anim(
         engine.world.insert_resource(AnimAssets::new(assets_root));
     }
     engine.world.insert_resource(AnimSettings { authority });
+    // Les corps des ragdolls actifs vivent dans le monde physique commun (phase 114).
+    if authority && !engine.world.contains_resource::<Physics3d>() {
+        add_physics3d_systems(engine, Physics3dConfig::default());
+    }
     engine.add_fixed_systems(anim_step);
     engine.add_fixed_systems(crate::cohue::cohue_step);
     Ok(())
@@ -693,14 +698,20 @@ fn step_world(world: &mut World, dt: f32, authority: bool, tick: Option<f64>) {
         lock_movement(world, &driven);
     }
 
-    // 3. IK des pieds et ragdoll, d'après la pose de ce tick.
-    let provider = world.get_resource::<GroundProvider>().copied();
+    // 3. Ragdolls actifs : décidés par l'autorité seule, les clients affichent la réplique.
+    if authority {
+        step_active_ragdolls(world, &entities, dt);
+    }
+
+    // 4. IK des pieds et ragdoll, d'après la pose de ce tick. Le sol est celui du monde
+    // physique commun, sauf fournisseur choisi par l'application.
+    let provider = world.get_resource::<GroundProvider>().copied().or_else(|| {
+        world
+            .contains_resource::<Physics3d>()
+            .then_some(GroundProvider(ground_height_3d))
+    });
     let mut feet: Vec<(Entity, FootIk)> = Vec::new();
     let mut rags: Vec<(Entity, Ragdoll)> = Vec::new();
-    let mut actives: Vec<(Entity, ActiveRagdoll, Option<glam::Vec3>)> = Vec::new();
-    // Simulations physiques des ragdolls actifs (autorité) : sorties du monde le temps du pas.
-    let mut sims = world.remove_resource::<RagdollSims>().unwrap_or_default();
-    let mut kept = RagdollSims::default();
     if let Some(assets) = world.get_resource::<AnimAssets>() {
         for &e in &entities {
             let Ok(entity) = world.get_entity(e) else {
@@ -743,23 +754,12 @@ fn step_world(world: &mut World, dt: f32, authority: bool, tick: Option<f64>) {
                     continue;
                 }
             }
-            // Ragdoll actif : décidé par l'autorité seule, les clients affichent la réplique.
-            if authority && let Some(rag) = entity.get::<ActiveRagdoll>() {
-                let pose = base_pose(assets, &model.model, &skeleton, &entity, 0.0);
-                let targets = pose.globals(&skeleton, root);
-                let mut next = rag.clone();
-                let mut sim = sims.0.remove(&e);
-                let outcome =
-                    active_ragdoll::step(&mut next, &mut sim, &skeleton, &targets, ground, dt);
-                if let Some(sim) = sim {
-                    kept.0.insert(e, sim);
-                }
-                if next != *rag || outcome.new_root.is_some() {
-                    actives.push((e, next.clone(), outcome.new_root));
-                }
-                if next.drives_pose() {
-                    continue;
-                }
+            if authority
+                && entity
+                    .get::<ActiveRagdoll>()
+                    .is_some_and(ActiveRagdoll::drives_pose)
+            {
+                continue;
             }
             if let Some(fik) = entity.get::<FootIk>() {
                 let base = base_pose(assets, &model.model, &skeleton, &entity, 0.0);
@@ -771,9 +771,6 @@ fn step_world(world: &mut World, dt: f32, authority: bool, tick: Option<f64>) {
             }
         }
     }
-    // Les entités disparues ou revenues debout perdent leur simulation.
-    drop(sims);
-    world.insert_resource(kept);
     for (e, f) in feet {
         if let Ok(mut entity) = world.get_entity_mut(e) {
             entity.insert(f);
@@ -784,14 +781,70 @@ fn step_world(world: &mut World, dt: f32, authority: bool, tick: Option<f64>) {
             entity.insert(r);
         }
     }
-    for (e, r, new_root) in actives {
-        if let Ok(mut entity) = world.get_entity_mut(e) {
-            if let Some(root) = new_root
+}
+
+/// Ragdolls actifs : lit leurs os dans le monde physique, décide, règle le pas suivant.
+fn step_active_ragdolls(world: &mut World, entities: &[Entity], dt: f32) {
+    let mut inputs = Vec::new();
+    if let Some(assets) = world.get_resource::<AnimAssets>() {
+        for &e in entities {
+            let Ok(entity) = world.get_entity(e) else {
+                continue;
+            };
+            let (Some(model), Some(rag)) = (entity.get::<Model3d>(), entity.get::<ActiveRagdoll>())
+            else {
+                continue;
+            };
+            // Le ragdoll simple (« Ragdoll ») a la main sur le corps.
+            if entity.get::<Ragdoll>().is_some_and(|r| r.active) {
+                continue;
+            }
+            let Ok(skeleton) = assets.skeleton(&model.model) else {
+                continue;
+            };
+            let pose = base_pose(assets, &model.model, &skeleton, &entity, 0.0);
+            let targets = pose.globals(&skeleton, root_of(world, e));
+            inputs.push((e, rag.clone(), skeleton, targets));
+        }
+    }
+    let mut sims = world.remove_resource::<RagdollSims>().unwrap_or_default();
+    if inputs.is_empty() && sims.0.is_empty() {
+        return;
+    }
+    let mut kept = RagdollSims::default();
+    world.get_resource_or_insert_with(Physics3d::default);
+    world.resource_scope(|world, mut physics: Mut<Physics3d>| {
+        for (e, rag, skeleton, targets) in inputs {
+            let mut next = rag.clone();
+            let mut sim = sims.0.remove(&e);
+            let outcome = active_ragdoll::step(
+                &mut next,
+                &mut sim,
+                &skeleton,
+                &targets,
+                &mut physics,
+                e,
+                dt,
+            );
+            if let Some(sim) = sim {
+                kept.0.insert(e, sim);
+            }
+            let Ok(mut entity) = world.get_entity_mut(e) else {
+                continue;
+            };
+            if let Some(root) = outcome.new_root
                 && let Some(mut t) = entity.get_mut::<Transform3d>()
             {
                 t.translation = root;
             }
-            entity.insert(r);
+            if next != rag {
+                entity.insert(next);
+            }
         }
-    }
+        // Les entités disparues perdent leur corps physique.
+        for sim in sims.0.into_values() {
+            sim.remove(&mut physics);
+        }
+    });
+    world.insert_resource(kept);
 }

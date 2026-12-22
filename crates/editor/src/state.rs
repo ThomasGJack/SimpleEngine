@@ -194,6 +194,8 @@ impl EditorState {
         engine.world.insert_non_send(host);
         se_script::add_session_hooks(&mut engine.world);
         engine.add_fixed_systems(run_scripts);
+        // Terrain solide (phase 114), avant la physique du même tick.
+        se_terrain::install_terrain_solids(&mut engine, assets_root.clone())?;
         // Après les scripts, comme dans le client (phase 15).
         se_physics::add_physics_systems(&mut engine, se_physics::PhysicsConfig::default());
         se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());

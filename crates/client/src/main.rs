@@ -702,6 +702,8 @@ fn build_engine(options: &Options) -> Result<Engine> {
             say!("{line}");
         }
     }
+    // Terrain solide (phase 114), avant la physique du même tick.
+    se_terrain::install_terrain_solids(&mut engine, asset_root(options))?;
     // Après les scripts : la physique voit leurs déplacements dans le même tick.
     add_physics_systems(&mut engine, PhysicsConfig::default());
     se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());

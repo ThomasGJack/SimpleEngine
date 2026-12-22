@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TerrainComponent {
-    /// Chemin du `.seterrain`, relatif au dossier d'assets.
+    /// Chemin du `.seterrain` (ou du `.serelief`, phase 83), relatif au dossier d'assets.
     pub path: String,
     /// Taille des morceaux cuits (m).
     #[serde(default = "default_chunk")]

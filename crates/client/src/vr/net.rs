@@ -104,12 +104,12 @@ impl VrHost for NetVr {
     fn frame(&mut self, xr: &mut XrClient, image: &XrFrame, dt: Duration) -> Result<VrFrame> {
         self.turn_with_vehicle(xr);
         let avatar = self.session.player_position_3d().unwrap_or_default();
-        let ground = se_vehicle::world_ground(&self.session.engine.world);
+        let ground = se_vehicle::WorldGround::new(&self.session.engine.world, None);
         let mut update = xr.update(
             image,
             None,
             avatar,
-            &|x, z| ground.0.height(x, z),
+            &|x, z| se_vehicle::Ground::height_from(&ground, x, z, avatar.y),
             dt.as_secs_f32(),
         );
         let driving = self.vehicle_yaw.is_some();

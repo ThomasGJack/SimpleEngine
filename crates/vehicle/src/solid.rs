@@ -1,0 +1,204 @@
+//! Véhicules dans le monde physique commun (phase 114) : sol et murs lus par rayons et
+//! balayages, corps cinématiques qui poussent les objets, choc reçu en retour.
+
+use bevy_ecs::entity::Entity;
+use bevy_ecs::query::{With, Without};
+use bevy_ecs::world::World;
+use glam::{Quat, Vec2, Vec3};
+use se_physics::{
+    BodyKind, Collider3d, ColliderShape3d, CollisionLayer, CollisionMask, Physics3d, QueryFilter3d,
+    RayHit3d, RigidBody3d,
+};
+
+use crate::components::Vehicle;
+use crate::ground::{Ground, GroundResource};
+use crate::params::{VehicleKind, VehicleParams};
+
+/// Une surface dont la normale monte plus que cela se roule, les autres arrêtent.
+const WALKABLE_Y: f32 = 0.6;
+/// Hauteur (m) au-dessus de la position du véhicule d'où partent les rayons vers le sol.
+const STEP_UP: f32 = 0.5;
+/// Seconde chance quand le premier rayon part sous une pente raide (m).
+const STEEP_UP: f32 = 4.0;
+/// Profondeur des rayons (m).
+const DEPTH: f32 = 4000.0;
+/// Bas de la carrosserie au-dessus de la position du véhicule (m).
+const CLEARANCE: f32 = 0.1;
+
+/// Sol et murs du monde physique commun, vus par un véhicule. Là où il n'y a rien, le sol de
+/// repli ([`GroundResource`]) prend le relais, eau comprise.
+pub struct WorldGround<'a> {
+    physics: Option<&'a Physics3d>,
+    terrains: Option<&'a se_terrain::TerrainSolids>,
+    base: GroundResource,
+    exclude: Option<Entity>,
+}
+
+impl<'a> WorldGround<'a> {
+    /// Sol de `world`, vu par `vehicle` (qui ne se heurte pas lui-même).
+    #[must_use]
+    pub fn new(world: &'a World, vehicle: Option<Entity>) -> Self {
+        Self {
+            physics: world.get_resource::<Physics3d>(),
+            terrains: world.get_resource::<se_terrain::TerrainSolids>(),
+            base: world
+                .get_resource::<GroundResource>()
+                .cloned()
+                .unwrap_or_default(),
+            exclude: vehicle,
+        }
+    }
+
+    fn filter(&self, layers: CollisionMask) -> QueryFilter3d {
+        QueryFilter3d {
+            layers,
+            fixed_only: true,
+            exclude: self.exclude,
+        }
+    }
+
+    fn hit(
+        &self,
+        x: f32,
+        z: f32,
+        from: f32,
+        depth: f32,
+        layers: CollisionMask,
+    ) -> Option<RayHit3d> {
+        self.physics?
+            .ground_below(Vec3::new(x, from, z), depth, &self.filter(layers))
+    }
+}
+
+/// Couches sur lesquelles un véhicule roule et contre lesquelles il bute.
+fn solid_layers() -> CollisionMask {
+    CollisionMask::of(&[
+        CollisionLayer::Object,
+        CollisionLayer::Terrain,
+        CollisionLayer::Building,
+    ])
+}
+
+impl Ground for WorldGround<'_> {
+    /// Sans altitude de référence, seul le terrain compte (pas le toit des bâtiments).
+    fn height(&self, x: f32, z: f32) -> f32 {
+        let terrain = CollisionMask::of(&[CollisionLayer::Terrain]);
+        self.hit(x, z, DEPTH, 2.0 * DEPTH, terrain)
+            .map_or_else(|| self.base.0.height(x, z), |h| h.point.y)
+    }
+
+    fn height_from(&self, x: f32, z: f32, level: f32) -> f32 {
+        let fallback = || self.base.0.height_from(x, z, level);
+        let Some(hit) = self
+            .hit(x, z, level + STEP_UP, DEPTH, solid_layers())
+            .or_else(|| self.hit(x, z, level + STEEP_UP, STEEP_UP, solid_layers()))
+        else {
+            return fallback();
+        };
+        if hit.layer == CollisionLayer::Terrain {
+            return hit.point.y;
+        }
+        // Posé sur un objet ou un plancher : le sol de repli ne compte que s'il n'y a pas de
+        // vrai terrain dessous.
+        let terrain = CollisionMask::of(&[CollisionLayer::Terrain]);
+        if self.hit(x, z, hit.point.y, DEPTH, terrain).is_some() {
+            hit.point.y
+        } else {
+            hit.point.y.max(fallback())
+        }
+    }
+
+    fn water_level(&self, x: f32, z: f32) -> Option<f32> {
+        self.terrains
+            .and_then(|t| t.water_at(x, z))
+            .or_else(|| self.base.0.water_level(x, z))
+    }
+
+    fn push_out_from(&self, center: Vec2, radius: f32, level: f32) -> Vec2 {
+        let center = self.base.0.push_out_from(center, radius, level);
+        let Some(physics) = self.physics else {
+            return center;
+        };
+        let at = Vec3::new(center.x, level + CLEARANCE + radius, center.y);
+        let shape = ColliderShape3d::Sphere { radius };
+        let filter = self.filter(solid_layers());
+        let out = physics.push_out(&shape, at, Quat::IDENTITY, WALKABLE_Y, &filter);
+        Vec2::new(out.x, out.z)
+    }
+
+    fn sweep(&self, from: Vec3, delta: Vec3, radius: f32) -> Option<(f32, Vec3)> {
+        let shape = ColliderShape3d::Sphere { radius };
+        let at = from + Vec3::Y * (CLEARANCE + radius);
+        let filter = self.filter(solid_layers());
+        let hit = self
+            .physics?
+            .sweep(&shape, at, Quat::IDENTITY, delta, &filter)?;
+        (hit.normal.y.abs() <= WALKABLE_Y && hit.normal.dot(delta) < 0.0)
+            .then_some((hit.fraction, hit.normal))
+    }
+}
+
+/// Masse (kg) d'un véhicule de cette sorte, conducteur compris : sert aux chocs.
+#[must_use]
+pub fn mass(kind: VehicleKind) -> f32 {
+    match kind {
+        VehicleKind::Car => 1400.0,
+        VehicleKind::Moto => 220.0,
+        VehicleKind::Boat => 1200.0,
+        VehicleKind::Plane => 900.0,
+        VehicleKind::Horse => 500.0,
+    }
+}
+
+/// Forme de collision par défaut : une boîte de la longueur et de la largeur du véhicule,
+/// dont le bas laisse passer un trottoir.
+#[must_use]
+pub fn default_collider(params: &VehicleParams) -> Collider3d {
+    // (bas, haut) de la carrosserie autour de la position du véhicule.
+    let (bottom, top) = match params {
+        VehicleParams::Car(p) => (0.25 - p.ride_height, 1.5 - p.ride_height),
+        VehicleParams::Moto(p) => (0.2 - p.ride_height, 1.2 - p.ride_height),
+        VehicleParams::Boat(p) => (-p.draft, 1.0),
+        VehicleParams::Plane(p) => (0.3 - p.gear_height, 1.2),
+        VehicleParams::Horse(_) => (0.3, 1.7),
+    };
+    // Le fuselage seul : les ailes d'un avion passent au-dessus des petits objets.
+    let width = match params {
+        VehicleParams::Plane(_) => 1.4,
+        _ => params.width().max(0.4),
+    };
+    Collider3d::new(ColliderShape3d::Box {
+        half_extents: Vec3::new(width, (top - bottom).max(0.2), params.length().max(0.5)) * 0.5,
+    })
+    .in_layer(CollisionLayer::Vehicle)
+    .at_offset(Vec3::Y * (top + bottom) * 0.5)
+}
+
+/// Donne un corps cinématique et une forme aux véhicules qui n'en ont pas.
+pub fn ensure_vehicle_bodies(world: &mut World) {
+    let bare: Vec<(Entity, Collider3d)> = world
+        .query_filtered::<(Entity, &Vehicle), (With<Vehicle>, Without<Collider3d>)>()
+        .iter(world)
+        .map(|(e, v)| (e, default_collider(&v.params)))
+        .collect();
+    for (entity, collider) in bare {
+        let mut e = world.entity_mut(entity);
+        e.insert(collider);
+        if !e.contains::<RigidBody3d>() {
+            e.insert(RigidBody3d::new(BodyKind::Kinematic));
+        }
+    }
+}
+
+/// Changement de vitesse d'un véhicule de masse `mass` qui reçoit `impulse` (N·s) : jamais
+/// plus que sa propre vitesse (un objet coincé l'arrête, il ne le renvoie pas).
+#[must_use]
+pub fn recoil(velocity: Vec3, impulse: Vec3, mass: f32) -> Vec3 {
+    let dv = Vec3::new(impulse.x, 0.0, impulse.z) / mass.max(1.0);
+    let flat = Vec3::new(velocity.x, 0.0, velocity.z);
+    let into = -flat.dot(dv.normalize_or_zero());
+    if into <= 0.0 {
+        return Vec3::ZERO;
+    }
+    dv.clamp_length_max(into)
+}

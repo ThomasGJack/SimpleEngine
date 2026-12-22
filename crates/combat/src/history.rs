@@ -2,16 +2,35 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use glam::Vec2;
+use glam::{Vec2, Vec3};
+
+/// Position interpolable : [`Vec2`] dans un monde 2D, [`Vec3`] dans un monde 3D.
+pub trait Position: Copy {
+    /// Mélange linéaire de `self` (0) à `to` (1).
+    #[must_use]
+    fn mix(self, to: Self, t: f32) -> Self;
+}
+
+impl Position for Vec2 {
+    fn mix(self, to: Self, t: f32) -> Self {
+        self.lerp(to, t)
+    }
+}
+
+impl Position for Vec3 {
+    fn mix(self, to: Self, t: f32) -> Self {
+        self.lerp(to, t)
+    }
+}
 
 /// Positions des entités combattantes à chacun des derniers ticks (≈ 1 s).
 #[derive(Debug, Clone, Default)]
-pub struct PositionHistory {
-    frames: VecDeque<(u32, HashMap<u32, Vec2>)>,
+pub struct PositionHistory<P = Vec2> {
+    frames: VecDeque<(u32, HashMap<u32, P>)>,
     capacity: usize,
 }
 
-impl PositionHistory {
+impl<P: Position> PositionHistory<P> {
     /// Historique de `capacity` ticks.
     #[must_use]
     pub fn new(capacity: usize) -> Self {
@@ -23,7 +42,7 @@ impl PositionHistory {
 
     /// Enregistre les positions du tick `tick` (un tick plus ancien ou égal au dernier
     /// remplace l'historique à partir de lui).
-    pub fn record(&mut self, tick: u32, positions: impl IntoIterator<Item = (u32, Vec2)>) {
+    pub fn record(&mut self, tick: u32, positions: impl IntoIterator<Item = (u32, P)>) {
         while self.frames.back().is_some_and(|(t, _)| *t >= tick) {
             self.frames.pop_back();
         }
@@ -67,8 +86,8 @@ impl PositionHistory {
     /// encadrants (comme l'interpolation du client). Hors historique : la valeur la plus
     /// proche. `None` si l'entité n'y figure pas.
     #[must_use]
-    pub fn sample(&self, id: u32, tick: f64) -> Option<Vec2> {
-        let mut before: Option<(f64, Vec2)> = None;
+    pub fn sample(&self, id: u32, tick: f64) -> Option<P> {
+        let mut before: Option<(f64, P)> = None;
         for (t, frame) in &self.frames {
             let Some(p) = frame.get(&id) else {
                 continue;
@@ -76,7 +95,7 @@ impl PositionHistory {
             let t = f64::from(*t);
             if t >= tick {
                 return Some(match before {
-                    Some((t0, p0)) if t > t0 => p0.lerp(*p, ((tick - t0) / (t - t0)) as f32),
+                    Some((t0, p0)) if t > t0 => p0.mix(*p, ((tick - t0) / (t - t0)) as f32),
                     _ => *p,
                 });
             }

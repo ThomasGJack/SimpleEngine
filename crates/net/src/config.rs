@@ -194,6 +194,11 @@ pub struct ServerConfig {
     /// navigateur (section `[web]`), fermés par défaut.
     #[serde(default, skip_serializing_if = "WebConfig::is_default")]
     pub web: WebConfig,
+    /// Phase 115 : personnage des joueurs et des bots (section `[character]` : `radius`,
+    /// `height`, `step_height`, `max_slope`, `jump_height`, `view = "side"`…). Lu et vérifié
+    /// par `se_walk` ; les champs absents gardent leur valeur par défaut.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub character: Option<serde_json::Value>,
 }
 
 /// Phase 88 : section `[mods]` d'un `.seserver`.
@@ -308,6 +313,7 @@ impl Default for ServerConfig {
             brain_learning: BrainLearningConfig::default(),
             mods: ModsServerConfig::default(),
             web: WebConfig::default(),
+            character: None,
         }
     }
 }

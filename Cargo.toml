@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/matter", "crates/anim", "crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script", "crates/script_api", "crates/mcp", "crates/physics", "crates/input", "crates/audio", "crates/ui", "crates/i18n", "crates/net", "crates/server", "crates/assets", "crates/pixel", "crates/build", "crates/platform", "crates/resources", "crates/persist", "crates/cine", "crates/assetpipe", "crates/agents", "crates/deploy", "crates/tilemap", "crates/render2d", "crates/admin", "crates/gen", "crates/gamegen", "crates/world", "crates/lobby", "crates/nav", "crates/populate", "crates/terrain", "crates/building", "crates/combat", "crates/gameplay", "crates/vehicle", "crates/shard", "crates/chat", "crates/voice", "crates/character", "crates/cloth", "crates/shader", "crates/brain", "crates/installer", "crates/vcs", "crates/collab", "crates/proc", "crates/xr", "crates/openxr", "crates/mods", "crates/color", "crates/debug", "crates/store", "crates/community", "crates/launcher", "crates/trail", "crates/web", "crates/native_mods", "crates/native_mods/fixture", "crates/portal", "crates/living_city", "crates/starter", "crates/race", "crates/compat"]
+members = ["crates/matter", "crates/anim", "crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script", "crates/script_api", "crates/mcp", "crates/physics", "crates/input", "crates/audio", "crates/ui", "crates/i18n", "crates/net", "crates/server", "crates/assets", "crates/pixel", "crates/build", "crates/platform", "crates/resources", "crates/persist", "crates/cine", "crates/assetpipe", "crates/agents", "crates/deploy", "crates/tilemap", "crates/render2d", "crates/admin", "crates/gen", "crates/gamegen", "crates/world", "crates/lobby", "crates/nav", "crates/populate", "crates/terrain", "crates/building", "crates/combat", "crates/gameplay", "crates/vehicle", "crates/shard", "crates/chat", "crates/voice", "crates/character", "crates/cloth", "crates/shader", "crates/brain", "crates/installer", "crates/vcs", "crates/collab", "crates/proc", "crates/xr", "crates/openxr", "crates/mods", "crates/color", "crates/debug", "crates/store", "crates/community", "crates/launcher", "crates/trail", "crates/web", "crates/native_mods", "crates/native_mods/fixture", "crates/portal", "crates/living_city", "crates/starter", "crates/race", "crates/compat", "crates/walk"]
 
 [workspace.package]
 version = "0.1.0"
@@ -71,6 +71,7 @@ se_community = { path = "crates/community" }
 se_mods = { path = "crates/mods" }
 se_native_mods = { path = "crates/native_mods" }
 se_portal = { path = "crates/portal" }
+se_walk = { path = "crates/walk" }
 se_starter = { path = "crates/starter" }
 se_matter = { path = "crates/matter" }
 
@@ -205,6 +206,17 @@ opt-level = 2
 opt-level = 2
 
 [profile.dev.package.se_brain]
+opt-level = 2
+
+# Phase 115 : 200 joueurs simulés dans un test ; la prédiction rejoue une dizaine d'entrées par
+# instantané et par client.
+[profile.dev.package.se_physics]
+opt-level = 2
+
+[profile.dev.package.se_walk]
+opt-level = 2
+
+[profile.dev.package.se_net]
 opt-level = 2
 
 # Navmesh à étages (phase 137) : balayage des solides et A*, même raison.
