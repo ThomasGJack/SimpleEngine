@@ -222,7 +222,7 @@ struct Life {
 // Hachage d'un point du modèle, par petites cases : une feuille tombe d'un bloc.
 fn grain_at(p: vec3<f32>, rank: f32) -> f32 {
     let c = vec3<i32>(floor(p * 9.0));
-    let h = u32(c.x) * 73856093u ^ u32(c.y) * 19349663u ^ u32(c.z) * 83492791u;
+    let h = (u32(c.x) * 73856093u) ^ (u32(c.y) * 19349663u) ^ (u32(c.z) * 83492791u);
     return fract(hash_u32(h) + rank * 7.31);
 }
 

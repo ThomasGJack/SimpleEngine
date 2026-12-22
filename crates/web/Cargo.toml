@@ -14,6 +14,7 @@ crate-type = ["cdylib", "rlib"]
 se_net = { path = "../net", default-features = false }
 se_ecs.workspace = true
 se_walk.workspace = true
+se_wind.workspace = true
 se_terrain.workspace = true
 se_living_city = { path = "../living_city", default-features = false }
 renet2.workspace = true
@@ -31,19 +32,32 @@ getrandom02 = { package = "getrandom", version = "0.2", features = ["js"] }
 renet2_netcode = { workspace = true, features = ["ws_client_transport", "wt_client_transport"] }
 wgpu = { workspace = true, features = ["webgl"] }
 se_render.workspace = true
+se_look.workspace = true
 url = "2"
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
 web-sys = { version = "0.3", features = [
+    "AudioBuffer",
+    "AudioBufferSourceNode",
+    "AudioContext",
+    "AudioDestinationNode",
+    "AudioNode",
+    "AudioParam",
+    "AudioScheduledSourceNode",
+    "BaseAudioContext",
     "console",
     "Document",
     "Element",
+    "GainNode",
     "HtmlCanvasElement",
     "KeyboardEvent",
     "Location",
     "Performance",
+    "PointerEvent",
     "Response",
+    "StereoPannerNode",
+    "Storage",
     "UrlSearchParams",
     "Window",
 ] }
