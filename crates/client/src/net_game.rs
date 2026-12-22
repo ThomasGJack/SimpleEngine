@@ -950,10 +950,11 @@ impl NetSession {
         if self.net.state() != &self.last_state {
             self.last_state = self.net.state().clone();
             match &self.last_state {
+                // Le jeton de session n'est jamais affiché : il suffit pour prendre la place du
+                // joueur, et une console se copie ou se filme.
                 ClientState::Connected => println!(
-                    "connecté : entité {}, jeton de session {}{}",
+                    "connecté : entité {}{}",
                     self.net.player().unwrap_or_default(),
-                    self.net.session_token().unwrap_or("?"),
                     if self.net.reconnects() > 0 {
                         format!(" (reconnexion n° {})", self.net.reconnects())
                     } else {
