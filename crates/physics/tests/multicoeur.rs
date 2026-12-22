@@ -32,6 +32,7 @@ fn a_crowd_of_crates_is_the_same_on_any_number_of_threads() {
         active: 700,
         warmup: 30,
         ticks: 30,
+        sounds: true,
     };
     let one = run(&scene, &threads(1));
     assert_eq!(one.threads_used, 1);
@@ -184,6 +185,7 @@ fn sleeping_regions_cost_nothing() {
         active: 0,
         warmup: 60,
         ticks: 20,
+        ..LoadScene::default()
     };
     let few = run(&scene(500), &threads(0));
     let many = run(&scene(8000), &threads(0));
@@ -251,6 +253,7 @@ fn stacks_still_fall_asleep_over_budget() {
         active: 0,
         warmup: 60,
         ticks: 1,
+        ..LoadScene::default()
     };
     let config = Physics3dConfig {
         full_detail_bodies: 100,

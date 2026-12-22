@@ -115,6 +115,23 @@ impl Hasher for HandleHasher {
 
 type Pair = (rp::ColliderHandle, rp::ColliderHandle);
 
+/// Contacts lus d'affilée par un même fil.
+const TOUCH_CHUNK: usize = 512;
+
+/// Ce qu'on entend d'un contact.
+#[derive(Clone, Copy)]
+enum Heard {
+    Knock(Knock),
+    Rub(Rub),
+}
+
+/// Un contact qui appuie, à un sous-pas.
+struct Touch {
+    key: Pair,
+    impulse: f32,
+    heard: Option<Heard>,
+}
+
 /// Relevé d'un tick.
 #[derive(Default)]
 pub(crate) struct KnockRecorder {
@@ -126,6 +143,8 @@ pub(crate) struct KnockRecorder {
     before: Vec<(u32, Vec3, Vec3)>,
     knocks: BTreeMap<[(Entity, u64); 2], Knock>,
     rubs: Vec<Rub>,
+    /// Tampon gardé d'un sous-pas à l'autre : un contact de la physique par case.
+    touches: Vec<Option<Touch>>,
 }
 
 impl KnockRecorder {
@@ -159,107 +178,143 @@ impl KnockRecorder {
     }
 
     /// Relève les contacts du sous-pas de `h` secondes qui vient de finir. Les frottements ne
-    /// sont lus qu'au `last` sous-pas du tick.
+    /// sont lus qu'au `last` sous-pas du tick. Chaque fil lit une partie des contacts ; ce
+    /// qu'ils ont trouvé est rangé ensuite dans l'ordre des contacts.
     pub(crate) fn record(&mut self, world: &rp::PhysicsWorld, h: f32, last: bool) {
         self.rubs.clear();
-        let gravity = single(world.gravity.length());
-        for pair in world.contact_pairs() {
-            let impulse = single(pair.total_impulse_magnitude());
-            if impulse <= 0.0 {
-                continue;
-            }
-            let (Some(one), Some(two)) = (
-                world.colliders.get(pair.collider1),
-                world.colliders.get(pair.collider2),
-            ) else {
-                continue;
-            };
-            let body = |c: &rp::Collider| c.parent().and_then(|p| world.bodies.get(p));
-            let bodies = [body(one), body(two)];
-            let awake =
-                |b: &Option<&rp::RigidBody>| b.is_some_and(|b| !b.is_sleeping() && !b.is_fixed());
-            if !bodies.iter().any(awake) {
-                continue;
-            }
-            let key = (pair.collider1, pair.collider2);
-            let before = self
-                .rest
-                .insert(key, (impulse, self.stamp))
-                .map_or(0.0, |(j, _)| j);
-            let Some((place, normal)) = contact_point(pair, one) else {
-                continue;
-            };
-            let inverse: f32 = bodies
-                .iter()
-                .flatten()
-                .filter(|b| b.is_dynamic())
-                .map(|b| inverse_mass_at(b, place, normal))
-                .sum();
-            if inverse <= 0.0 {
-                continue;
-            }
-            let mut touching = [one, two].map(|c| {
-                let part = (c.user_data >> 64) as u64;
-                (Entity::from_bits(c.user_data as u64), part)
-            });
-            // Vitesse d'approche au point de contact, et jamais plus que n'en explique l'élan
-            // reçu ici : le reste vient d'un autre contact du même objet.
-            let approach = |c: &rp::Collider| {
-                let handle = c.parent()?;
-                let body = world.bodies.get(handle)?;
-                let slot = handle.into_raw_parts().0 as usize;
-                let (_, linear, angular) = *self
-                    .before
-                    .get(slot)
-                    .filter(|(stamp, ..)| *stamp == self.stamp)?;
-                let arm = from_v(place - body.mass_properties().world_com);
-                Some((linear + angular.cross(arm)).dot(normal))
-            };
-            let closing = approach(one).unwrap_or(0.0) - approach(two).unwrap_or(0.0);
-            let push = (impulse - before * 1.2) * inverse;
-            let speed = closing.min(push) - 1.5 * gravity * h;
-            touching.sort_unstable();
-            let between = touching.map(|(entity, _)| entity);
-            let parts = touching.map(|(_, part)| part);
-            let position = from_v(place);
-            if speed > MIN_KNOCK {
-                let knock = Knock {
-                    between,
-                    parts,
-                    position,
-                    speed,
-                    impulse: speed / inverse,
-                    mass: 1.0 / inverse,
-                };
-                let kept = self.knocks.entry(touching).or_insert(knock);
-                if kept.speed < speed {
-                    *kept = knock;
+        let edges = world.narrow_phase.contact_graph().raw_graph().raw_edges();
+        let mut touches = std::mem::take(&mut self.touches);
+        touches.clear();
+        touches.resize_with(edges.len(), || None);
+        se_core::par_fill(edges, &mut touches, TOUCH_CHUNK, |_, edge| {
+            self.read(world, &edge.weight, h, last)
+        });
+        for touch in touches.iter().flatten() {
+            self.rest.insert(touch.key, (touch.impulse, self.stamp));
+            match touch.heard {
+                Some(Heard::Knock(knock)) => {
+                    let ([a, b], [i, j]) = (knock.between, knock.parts);
+                    let kept = self.knocks.entry([(a, i), (b, j)]).or_insert(knock);
+                    if kept.speed < knock.speed {
+                        *kept = knock;
+                    }
                 }
-                continue;
-            }
-            if !last {
-                continue;
-            }
-            let velocity = |b: Option<&rp::RigidBody>| {
-                b.map_or(Vec3::ZERO, |b| from_v(b.velocity_at_point(place)))
-            };
-            let along = |v: Vec3| (v - normal * v.dot(normal)).length();
-            let slip = along(velocity(bodies[0]) - velocity(bodies[1]));
-            let centre = |b: Option<&rp::RigidBody>| b.map_or(Vec3::ZERO, |b| from_v(b.linvel()));
-            let roll = along(centre(bodies[0]) - centre(bodies[1])) - slip;
-            if slip > MIN_SLIDE || roll > MIN_SLIDE {
-                self.rubs.push(Rub {
-                    between,
-                    parts,
-                    position,
-                    slip,
-                    roll: roll.max(0.0),
-                    force: impulse / h,
-                });
+                Some(Heard::Rub(rub)) => self.rubs.push(rub),
+                None => {}
             }
         }
+        self.touches = touches;
         let stamp = self.stamp;
         self.rest.retain(|_, (_, seen)| *seen == stamp);
+    }
+
+    /// Un contact qui appuie entre deux objets dont l'un au moins est éveillé, et le bruit
+    /// qu'il fait.
+    fn read(
+        &self,
+        world: &rp::PhysicsWorld,
+        pair: &rp::ContactPair,
+        h: f32,
+        last: bool,
+    ) -> Option<Touch> {
+        let impulse = single(pair.total_impulse_magnitude());
+        if impulse <= 0.0 {
+            return None;
+        }
+        let one = world.colliders.get(pair.collider1)?;
+        let two = world.colliders.get(pair.collider2)?;
+        let body = |c: &rp::Collider| c.parent().and_then(|p| world.bodies.get(p));
+        let bodies = [body(one), body(two)];
+        let awake =
+            |b: &Option<&rp::RigidBody>| b.is_some_and(|b| !b.is_sleeping() && !b.is_fixed());
+        if !bodies.iter().any(awake) {
+            return None;
+        }
+        let key = (pair.collider1, pair.collider2);
+        Some(Touch {
+            key,
+            impulse,
+            heard: self.hear(world, pair, ([one, two], bodies), (impulse, h, last)),
+        })
+    }
+
+    /// Bruit d'un contact d'élan `impulse` : un choc, ou un frottement au `last` sous-pas.
+    fn hear(
+        &self,
+        world: &rp::PhysicsWorld,
+        pair: &rp::ContactPair,
+        ([one, two], bodies): ([&rp::Collider; 2], [Option<&rp::RigidBody>; 2]),
+        (impulse, h, last): (f32, f32, bool),
+    ) -> Option<Heard> {
+        let before = self
+            .rest
+            .get(&(pair.collider1, pair.collider2))
+            .map_or(0.0, |(j, _)| *j);
+        let (place, normal) = contact_point(pair, one)?;
+        let inverse: f32 = bodies
+            .iter()
+            .flatten()
+            .filter(|b| b.is_dynamic())
+            .map(|b| inverse_mass_at(b, place, normal))
+            .sum();
+        if inverse <= 0.0 {
+            return None;
+        }
+        let mut touching = [one, two].map(|c| {
+            let part = (c.user_data >> 64) as u64;
+            (Entity::from_bits(c.user_data as u64), part)
+        });
+        // Vitesse d'approche au point de contact, et jamais plus que n'en explique l'élan
+        // reçu ici : le reste vient d'un autre contact du même objet.
+        let approach = |c: &rp::Collider| {
+            let handle = c.parent()?;
+            let body = world.bodies.get(handle)?;
+            let slot = handle.into_raw_parts().0 as usize;
+            let (_, linear, angular) = *self
+                .before
+                .get(slot)
+                .filter(|(stamp, ..)| *stamp == self.stamp)?;
+            let arm = from_v(place - body.mass_properties().world_com);
+            Some((linear + angular.cross(arm)).dot(normal))
+        };
+        let closing = approach(one).unwrap_or(0.0) - approach(two).unwrap_or(0.0);
+        let push = (impulse - before * 1.2) * inverse;
+        let gravity = single(world.gravity.length());
+        let speed = closing.min(push) - 1.5 * gravity * h;
+        touching.sort_unstable();
+        let between = touching.map(|(entity, _)| entity);
+        let parts = touching.map(|(_, part)| part);
+        let position = from_v(place);
+        if speed > MIN_KNOCK {
+            return Some(Heard::Knock(Knock {
+                between,
+                parts,
+                position,
+                speed,
+                impulse: speed / inverse,
+                mass: 1.0 / inverse,
+            }));
+        }
+        if !last {
+            return None;
+        }
+        let velocity = |b: Option<&rp::RigidBody>| {
+            b.map_or(Vec3::ZERO, |b| from_v(b.velocity_at_point(place)))
+        };
+        let along = |v: Vec3| (v - normal * v.dot(normal)).length();
+        let slip = along(velocity(bodies[0]) - velocity(bodies[1]));
+        let centre = |b: Option<&rp::RigidBody>| b.map_or(Vec3::ZERO, |b| from_v(b.linvel()));
+        let roll = along(centre(bodies[0]) - centre(bodies[1])) - slip;
+        (slip > MIN_SLIDE || roll > MIN_SLIDE).then(|| {
+            Heard::Rub(Rub {
+                between,
+                parts,
+                position,
+                slip,
+                roll: roll.max(0.0),
+                force: impulse / h,
+            })
+        })
     }
 }
 

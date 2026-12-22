@@ -339,6 +339,23 @@ fn solid(entity: Entity, origin: DVec3) -> QueryFilter3d {
         .measured_from(origin)
 }
 
+/// Place libre la plus proche de `at`. Trop à l'étroit entre un mur et une caisse, c'est la caisse
+/// qui cède : elle peut bouger, pas le mur.
+fn clear_of(
+    physics: &Physics3d,
+    shape: &ColliderShape3d,
+    (at, facing): (Vec3, Quat),
+    walkable_y: f32,
+    filter: &QueryFilter3d,
+) -> Vec3 {
+    let free = physics.push_out(shape, at, facing, walkable_y, filter);
+    let walls = QueryFilter3d {
+        fixed_only: true,
+        ..*filter
+    };
+    physics.push_out(shape, free, facing, walkable_y, &walls)
+}
+
 fn v3(p: &[f32; 3]) -> Vec3 {
     Vec3::from(*p)
 }
@@ -1396,6 +1413,7 @@ pub fn step(
         .torso
         .map_or(com_now, |i| globals[i].w_axis.truncate());
     let lean_now = horizontal(upper_now - feet_center).length();
+    let rag_origin = rag.origin;
     // Racine du personnage pour que l'animation reprenne sous les pieds actuels.
     let under_feet = |physics: &Physics3d| {
         let gy = floor_below(physics, feet_center);
@@ -1407,8 +1425,14 @@ pub fn step(
             radius: 0.3,
         };
         let lift = Vec3::Y * 0.9;
-        let filter = QueryFilter3d::solid_ground().excluding(entity);
-        let free = physics.push_out(&standing, at + lift, Quat::IDENTITY, 0.4, &filter);
+        let filter = solid(entity, rag_origin);
+        let free = clear_of(
+            physics,
+            &standing,
+            (at + lift, Quat::IDENTITY),
+            0.4,
+            &filter,
+        );
         Vec3::new(free.x, gy, free.z)
     };
     match rag.state {
@@ -2350,7 +2374,7 @@ impl Bed {
             };
             at.y = floor.point.y;
             let lift = Vec3::Y * (hip * 0.55 + 0.32 * scale.x + 0.1);
-            at = physics.push_out(&standing, at + lift, facing, 0.7, &filter) - lift;
+            at = clear_of(physics, &standing, (at + lift, facing), 0.7, &filter) - lift;
             let place = Place::new(
                 skeleton,
                 physics,
