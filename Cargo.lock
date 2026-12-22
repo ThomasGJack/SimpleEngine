@@ -5473,6 +5473,7 @@ dependencies = [
  "se_platform",
  "se_populate",
  "se_proc",
+ "se_race",
  "se_render",
  "se_resources",
  "se_script",

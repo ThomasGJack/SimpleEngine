@@ -887,13 +887,6 @@ fn run_headless_console(options: &Options, mut engine: Engine, console: &Console
         } else {
             engine.advance(elapsed);
         }
-        let assets = mcp.assets_root.clone();
-        let size = client::game_ui::ui_size((1280, 720));
-        for line in
-            client::race_view::headless_ui(&mut engine.world, &engine.registry, &assets, size)
-        {
-            say!("{line}");
-        }
         print_script_logs(&mut engine, &mut log_seq);
         if options.ticks.is_some_and(|max| engine.tick_count() >= max) {
             break;
@@ -1424,6 +1417,19 @@ impl App {
             .any(|e| matches!(e, se_ui::FlowEvent::Action { action, .. } if action == "quit"))
         {
             event_loop.exit();
+        }
+        // Phase 171 : le menu rejoint la partie en ligne, dans une nouvelle fenêtre.
+        let online = |e: &se_ui::FlowEvent| matches!(e, se_ui::FlowEvent::Action { action, .. } if action == "online");
+        if events.iter().any(online) {
+            let joined = client::net_game::online_args(self.options.game.as_ref()).and_then(|a| {
+                let exe = std::env::current_exe()?;
+                std::process::Command::new(exe).args(a).spawn()?;
+                Ok(())
+            });
+            match joined {
+                Ok(()) => event_loop.exit(),
+                Err(e) => say!("partie en ligne : {e:#}"),
+            }
         }
         for e in &events {
             if let se_ui::FlowEvent::Action { action, .. } = e

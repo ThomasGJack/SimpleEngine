@@ -127,6 +127,7 @@ pub fn menu_screen(game: &RaceGame) -> String {
     children.extend([
         json!({ "type": "panel", "height": 14 }),
         json!({ "type": "button", "id": "race.play", "text": "Jouer", "action": "race.start", "variant": "primary", "width": 380 }),
+        json!({ "type": "button", "id": "race.online", "text": "Jouer en ligne", "action": "online", "width": 380 }),
         json!({ "type": "button", "id": "race.quit", "text": "Quitter", "action": "quit", "width": 380 }),
         json!({ "type": "panel", "height": 10 }),
         json!({ "type": "text", "size": 13, "color": "text_muted", "text": "Flèches ou ZQSD : conduire · Espace : frein à main" }),
@@ -147,6 +148,31 @@ pub fn menu_screen(game: &RaceGame) -> String {
         },
     });
     pretty(&doc)
+}
+
+/// Fichiers cités par aucune scène, à garder dans le jeu compilé.
+pub const KEEP: [&str; 2] = ["ui", "audio/race"];
+
+/// Sections du `.seproj` propres au jeu : fichiers gardés, partie en ligne.
+#[must_use]
+pub fn project_sections() -> String {
+    format!(
+        "# Écrans et sons, lus par le moteur : gardés dans le jeu compilé.\n\
+         [pipeline]\nkeep = [\"{}\", \"{}\"]\n\n\
+         # Partie en ligne, proposée par le menu du jeu : réglages du serveur et adresse.\n\
+         [multiplayer]\nserver = \"{SERVER_FILE}\"\naddress = \"127.0.0.1:5000\"\nmenu = true\n",
+        KEEP[0], KEEP[1]
+    )
+}
+
+/// Fichier `.seproj` d'un jeu dont les assets sont dans `assets`.
+#[must_use]
+pub fn project_text(title: &str, assets: &str) -> String {
+    format!(
+        "version = 1\nname = {title:?}\ngame_version = \"0.1.0\"\nassets = {assets:?}\n\
+         start_scene = \"{SCENE_FILE}\"\nfilter = \"linear\"\n\n{}",
+        project_sections()
+    )
 }
 
 /// Difficultés et leur nom au menu.

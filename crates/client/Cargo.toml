@@ -81,6 +81,11 @@ required-features = ["mcp"]
 name = "vehicles_capture"
 required-features = ["mcp"]
 
+# Phase 171 : un jeu de voiture complet créé, retouché et joué par MCP.
+[[test]]
+name = "race_mcp"
+required-features = ["mcp"]
+
 [lints]
 workspace = true
 

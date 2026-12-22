@@ -71,6 +71,10 @@ pub struct MultiplayerSettings {
     /// Adresse que rejoint le jeu compilé (`IP:PORT` ou `nom.de.domaine:port`).
     #[serde(default = "default_address")]
     pub address: String,
+    /// Phase 171 : le jeu s'ouvre sur sa scène en solo et ne rejoint le serveur que par un
+    /// bouton d'écran `online`. Absent ou faux : il le rejoint au lancement.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub menu: bool,
 }
 
 fn default_address() -> String {

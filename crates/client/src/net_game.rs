@@ -197,13 +197,65 @@ struct LaunchFile {
     /// Plein écran sans bordure.
     #[serde(default)]
     fullscreen: bool,
+    /// Phase 171 : le jeu s'ouvre en solo, son menu rejoint le serveur (action `online`).
+    #[serde(default)]
+    menu: bool,
 }
 
-/// Options lues dans `dir/multijoueur.toml`, `None` si le fichier n'existe pas.
+/// Options lues dans `dir/multijoueur.toml` pour rejoindre le serveur au lancement ; `None`
+/// si le fichier n'existe pas ou si c'est le menu du jeu qui propose la partie en ligne.
 ///
 /// # Errors
 /// Fichier illisible ou d'une autre version.
 pub fn launch_args(dir: &Path) -> Result<Option<Vec<String>>> {
+    Ok(read_launch_file(dir)?.and_then(|(args, menu)| (!menu).then_some(args)))
+}
+
+/// Options pour rejoindre le serveur depuis le menu du jeu (action d'écran `online`) :
+/// `multijoueur.toml` à côté de l'exécutable, sinon la section `[multiplayer]` du projet
+/// ouvert.
+///
+/// # Errors
+/// Fichier illisible, ou jeu sans adresse de serveur.
+pub fn online_args(game: Option<&crate::game::GameSource>) -> Result<Vec<String>> {
+    let beside = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf));
+    if let Some(dir) = beside
+        && let Some((args, _)) = read_launch_file(&dir)?
+    {
+        return Ok(args);
+    }
+    let game = game.context("partie en ligne : lancer le jeu avec --project ou le jeu compilé")?;
+    let settings = game.project.multiplayer.as_ref().with_context(|| {
+        format!(
+            "« {} » n'a pas de section [multiplayer] dans son .seproj",
+            game.project.name
+        )
+    })?;
+    Ok([
+        "--connect",
+        &settings.address,
+        "--name",
+        &visitor_name(),
+        "--title",
+        &game.project.name,
+        "--assets",
+        &game.assets.to_string_lossy(),
+    ]
+    .map(str::to_owned)
+    .to_vec())
+}
+
+/// Nom d'un joueur qui n'en a pas choisi.
+fn visitor_name() -> String {
+    let number = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_micros() % 9000 + 1000);
+    format!("Visiteur {number}")
+}
+
+fn read_launch_file(dir: &Path) -> Result<Option<(Vec<String>, bool)>> {
     let path = dir.join(LAUNCH_FILE);
     if !path.is_file() {
         return Ok(None);
@@ -219,12 +271,7 @@ pub fn launch_args(dir: &Path) -> Result<Option<Vec<String>>> {
             file.version
         );
     }
-    let name = file.name.unwrap_or_else(|| {
-        let number = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.subsec_micros() % 9000 + 1000);
-        format!("Visiteur {number}")
-    });
+    let name = file.name.unwrap_or_else(visitor_name);
     let mut args = vec![
         "--connect".to_owned(),
         file.connect,
@@ -243,7 +290,7 @@ pub fn launch_args(dir: &Path) -> Result<Option<Vec<String>>> {
     if file.fullscreen {
         args.push("--fullscreen".to_owned());
     }
-    Ok(Some(args))
+    Ok(Some((args, file.menu)))
 }
 
 /// Dossier d'assets par défaut : `assets/` à côté de l'exécutable (jeu distribué), sinon
