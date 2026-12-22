@@ -31,7 +31,7 @@ fn call(engine: &mut Engine, tool: &str, args: Value) -> Value {
 
 fn run(engine: &mut Engine, ticks: u32) {
     for _ in 0..ticks {
-        engine.step();
+        engine.tick();
     }
 }
 
@@ -41,7 +41,7 @@ fn poured(celsius: f64) -> (f32, Engine, u64) {
     se_physics::register_physics_components(&mut engine.registry).unwrap();
     se_physics::register_physics3d_components(&mut engine.registry).unwrap();
     se_liquid::install_liquids(&mut engine);
-    se_physics::install_physics3d(&mut engine, se_physics::Physics3dConfig::default());
+    se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());
     engine
         .world
         .insert_resource(LiquidDetail::Full { cells: 6000 });
