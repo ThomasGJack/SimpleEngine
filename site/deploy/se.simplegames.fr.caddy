@@ -22,6 +22,13 @@ se.simplegames.fr, se.217-182-175-155.sslip.io {
 		file_server
 	}
 
+	# Démo Ville RP à télécharger : dossier à part, que install.sh ne remplace pas
+	handle_path /demo/* {
+		header Cache-Control "no-cache"
+		root * /var/lib/se-demo
+		file_server
+	}
+
 	# Données en direct (releases, feuille de route), écrites par se-site-sync.timer
 	handle_path /data/* {
 		header Cache-Control "no-cache"

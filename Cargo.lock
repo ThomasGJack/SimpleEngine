@@ -802,6 +802,7 @@ dependencies = [
  "bevy_ecs",
  "glam 0.34.3",
  "image 0.25.9",
+ "mlua",
  "se_anim",
  "se_assets",
  "se_audio",
@@ -832,6 +833,7 @@ dependencies = [
  "se_render2d",
  "se_resources",
  "se_script",
+ "se_script_api",
  "se_shader",
  "se_terrain",
  "se_tilemap",
@@ -1552,6 +1554,7 @@ dependencies = [
  "se_proc",
  "se_render",
  "se_script",
+ "se_script_api",
  "se_starter",
  "se_terrain",
  "se_ui",
@@ -5467,6 +5470,7 @@ dependencies = [
  "se_matter",
  "se_mods",
  "se_nav",
+ "se_physics",
  "se_pixel",
  "se_platform",
  "se_populate",
@@ -5474,6 +5478,7 @@ dependencies = [
  "se_render",
  "se_resources",
  "se_script",
+ "se_script_api",
  "se_shader",
  "se_store",
  "se_terrain",
@@ -5539,6 +5544,7 @@ dependencies = [
  "se_command",
  "se_core",
  "se_ecs",
+ "se_physics",
  "se_terrain",
  "serde",
  "serde_json",
@@ -5645,6 +5651,7 @@ dependencies = [
  "se_core",
  "se_ecs",
  "se_nav",
+ "se_physics",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -5748,10 +5755,29 @@ dependencies = [
  "se_ecs",
  "se_i18n",
  "se_matter",
+ "se_physics",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "se_script_api"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_nav",
+ "se_net",
+ "se_physics",
+ "se_script",
+ "se_ui",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -6120,6 +6146,7 @@ dependencies = [
  "se_render",
  "se_resources",
  "se_script",
+ "se_script_api",
  "se_shard",
  "se_starter",
  "se_vehicle",

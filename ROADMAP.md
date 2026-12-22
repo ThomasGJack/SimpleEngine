@@ -324,14 +324,14 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 ## Bloc AH — Scripts Luau
 
-*(Aujourd'hui, un script n'a que `on_start` et `on_tick`.)*
+*(Avant la phase 135, un script n'avait que `on_start` et `on_tick`.)*
 
-### [ ] Phase 135 — Événements et minuteries
+### [x] Phase 135 — Événements et minuteries
 - **Vague :** 1
 - **Livrables :** contact, zone, clic, arrivée et départ d'un joueur, attente, messages entre scripts ; abonnements et minuteries rangés dans l'ECS, jamais dans Luau.
 - **Validé si :** une porte automatique s'écrit en moins de 10 lignes et survit à un rechargement du script.
 
-### [ ] Phase 136 — API complète et typée
+### [x] Phase 136 — API complète et typée
 - **Vague :** 2
 - **Livrables :** physique, caméra, interface, navigation, réseau ; types, documentation et auto-complétion produits depuis une seule source.
 - **Validé si :** un test vérifie que chaque fonction a son type, sa documentation et un exemple qui tourne.
@@ -343,9 +343,9 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 ## Bloc AI — IA et navigation
 
-*(Aujourd'hui, le navmesh n'a qu'un niveau et les PNJ ne perçoivent rien par eux-mêmes.)*
+*(Aujourd'hui, les PNJ ne perçoivent rien par eux-mêmes.)*
 
-### [ ] Phase 137 — Navigation à étages
+### [x] Phase 137 — Navigation à étages
 - **Vague :** 2
 - **Livrables :** navmesh à plusieurs niveaux, échelles, sauts, portes, ascenseurs, tailles d'agent différentes.
 - **Validé si :** 100 PNJ rejoignent le 5e étage d'un immeuble par l'escalier et l'ascenseur.

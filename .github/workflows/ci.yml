@@ -101,6 +101,26 @@ jobs:
         # À côté du dépôt : le checkout nettoie le dépôt, pas ce dossier. Un dossier par
         # instance de runner, pour que deux jobs simultanés ne se bloquent pas.
         run: echo 'CARGO_TARGET_DIR=${{ runner.workspace }}/se-target' >> "$GITHUB_ENV"
+      - name: Limite de taille du dossier target (runner interne)
+        if: runner.environment == 'self-hosted'
+        # Cargo ne retire jamais les anciens binaires de test : environ 15 Go de plus par
+        # version testée (280 Go pour deux runners en 7 h). Au-delà de la limite, on repart
+        # d'un dossier vide : la compilation complète ne coûte que quelques minutes.
+        env:
+          SE_TARGET_MAX_GB: 60
+        run: |
+          dir='${{ runner.workspace }}/se-target'
+          dir="$(cygpath -u "$dir" 2>/dev/null || echo "$dir")"
+          if [ ! -f "$dir/CACHEDIR.TAG" ]; then
+            echo "Pas de dossier target Cargo dans $dir : rien à vérifier."
+            exit 0
+          fi
+          size_gb=$(( $(du -sm "$dir" | cut -f1) / 1024 ))
+          echo "Dossier target : $size_gb Go (limite : $SE_TARGET_MAX_GB Go)"
+          if [ "$size_gb" -ge "$SE_TARGET_MAX_GB" ]; then
+            rm -rf "${dir:?}"
+            echo "Limite atteinte : dossier vidé, compilation complète."
+          fi
       - name: Dépendances système
         if: runner.environment == 'github-hosted'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libxkbcommon-x11-0 mesa-vulkan-drivers

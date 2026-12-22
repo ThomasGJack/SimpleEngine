@@ -14,6 +14,7 @@ mod history;
 mod id;
 mod journal;
 mod matter;
+mod signals;
 
 pub use command::{Command, CommandOutput, resolve_ids};
 pub use error::CommandError;
@@ -22,3 +23,4 @@ pub use id::{assign_ids, entity_by_id, existing_ids, id_of, world_snapshot};
 pub use journal::{CommandSource, DEFAULT_JOURNAL_LIMIT, Journal, JournalAction, JournalEntry};
 pub use matter::{MatterLibrary, MatterRequest, matter_command};
 pub use se_ecs::{EntityId, EntityIndex, IdAllocator};
+pub use signals::{SIGNAL_CAPACITY, Signal, Signals};

@@ -108,6 +108,13 @@ incrémentale).
 Plus tard, après un redémarrage (WSL2 installé), des runners Linux dans WSL pourront s'ajouter
 avec le même label : même environnement que la CI GitHub, aucune fenêtre sur le bureau.
 
+### Place sur le disque
+
+Cargo garde tous les anciens binaires de test : le dossier `se-target` d'un runner grossit
+d'environ 15 Go par version testée. Au début de chaque job, la CI le mesure et le vide s'il
+atteint 60 Go (`SE_TARGET_MAX_GB` dans `ci.yml`). Ce job recompile alors tout, soit quelques
+minutes de plus. Compter environ 75 Go par runner au maximum.
+
 ### Ajouter un runner
 
 1. Settings → Actions → Runners → New self-hosted runner (ou
