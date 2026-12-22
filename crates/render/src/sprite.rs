@@ -581,8 +581,8 @@ mod tests {
 
     #[test]
     fn instance_layout_matches_shader() {
-        // 2 + 2 + 4 + 2 flottants, sans rembourrage.
-        assert_eq!(std::mem::size_of::<SpriteInstance>(), 56);
+        // 2 + 2 + 4 + 2 + 4 + 4 flottants, sans rembourrage.
+        assert_eq!(std::mem::size_of::<SpriteInstance>(), 72);
         // mat4x4 (64) + mat3x3 WGSL (3 colonnes de 16 octets).
         assert_eq!(std::mem::size_of::<CameraUniform>(), 112);
     }
