@@ -377,10 +377,11 @@ fn wakes_at(p: vec2<f32>, pixel: f32) -> WakeAt {
         // Eau brassée par la coque et l'hélice : une bande qui s'élargit lentement, et dont
         // les bulles remontent en quelques secondes.
         let stern = behind - 0.8 * hull.y;
-        let strip = 0.5 * hull.z * pow(1.0 + max(stern, 0.0) / hull.y, 0.25);
+        let strip = max(0.5 * hull.z, 0.01) * pow(1.0 + max(stern, 0.0) / hull.y, 0.25);
         let inside = 1.0 - smoothstep(0.6 * strip, 1.1 * strip, abs(side));
         let age = max(stern, 0.0) / speed;
-        out.foam += inside * smoothstep(-0.2 * hull.y, 0.1 * hull.y, stern) * exp(-age / 5.0)
+        // Une coque sous l'eau n'en brasse pas la surface.
+        out.foam += inside * smoothstep(0.02, 0.2, hull.z / hull.y) * smoothstep(-0.2 * hull.y, 0.1 * hull.y, stern) * exp(-age / 5.0)
             * smoothstep(1.0, 6.0, speed) * end;
     }
     // Une vague ne dépasse pas la pente où elle déferle (Stokes, 0,44) : le surplus écume.
@@ -531,7 +532,7 @@ fn fs_water(in: WaterOut) -> LiquidOut {
         if wake.foam > 0.01 {
             let q = vec3<f32>(in.world.x, time * 0.3, in.world.z);
             let holes = 0.6 * fbm(q * 1.7) + 0.4 * fbm(q * 6.0);
-            churned = (1.0 - smoothstep(0.25, 0.75, holes + 0.6 * (0.6 - wake.foam)))
+            churned = (1.0 - smoothstep(0.25, 0.75, holes + 0.6 * (0.8 - wake.foam)))
                 * min(wake.foam * 2.0, 1.0);
         }
     }
@@ -628,18 +629,11 @@ fn fs_water(in: WaterOut) -> LiquidOut {
             let path = thick / max(-down.y, 0.05) + thick;
             body = ground * transmission(layer, path) + glow(layer, thick) * light;
         } else {
-            // Le rayon est sorti de l'image avant le fond : ce qui est dessiné droit derrière l'eau.
-            let straight = to_uv(nature.view_proj * vec4<f32>(in.world, 1.0));
-            let depth = load_depth(straight);
-            if depth < 1.0 {
-                let floor_point = drawn_point(straight, depth);
-                let under = in.world.y - floor_point.y;
-                if under > 0.0 {
-                    let ground = textureSampleLevel(background, linear_sampler, straight, 0.0).rgb;
-                    let path = under / max(-down.y, 0.05) + under;
-                    body = ground * transmission(layer, path) + glow(layer, under) * light;
-                }
-            }
+            // Le rayon est sorti de l'image, ou passé derrière un objet : ce fond n'est dessiné nulle
+            // part. Un fond de terre moyen, à la profondeur de l'étendue ; recopier un autre endroit
+            // de l'image y montrerait les objets deux fois.
+            let path = liquid.size.y / max(-down.y, 0.05) + liquid.size.y;
+            body += 0.25 * light * transmission(layer, path);
         }
         color += body * (1.0 - f);
         // Une crête ne blanchit que si la vague est assez haute pour déferler : un clapot de

@@ -125,7 +125,7 @@ Chaque pièce a un état, de 100 % à 0. Elle s'use en servant, et un choc abîm
 
 | Outil | Rôle |
 |---|---|
-| `vehicle_design` | crée un véhicule d'une phrase, d'un exemple ou de pièces, et l'essaie |
+| `vehicle_design` | crée un véhicule d'une phrase, d'un exemple ou de pièces, et l'essaie ; `model` : votre propre `.glb` |
 | `vehicle_catalog` | liste pièces, réglages et bornes |
 | `vehicle_part` | change, ajoute ou retire une pièce |
 | `vehicle_trailers` | accroche, charge ou détache des remorques et des wagons |
