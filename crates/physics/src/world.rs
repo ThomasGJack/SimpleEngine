@@ -615,7 +615,7 @@ impl Physics {
                     });
                 }
             }
-            self.joints.drive(&mut self.world);
+            self.joints.drive(&mut self.world, count + 1 - i);
             self.world.step_with_events(&rules, &self.contacts);
             self.joints.measure(&mut self.world);
         }

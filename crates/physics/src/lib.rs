@@ -30,8 +30,10 @@ mod contacts;
 pub mod controller;
 pub mod error;
 mod family;
+pub mod fit;
 pub mod glide;
 pub mod ground3d;
+pub mod join;
 pub mod joints;
 pub mod layers;
 mod pairs;
@@ -52,9 +54,13 @@ pub use character3d::character_blockers;
 pub use components::{BodyKind, Collider, RigidBody};
 pub use controller::CharacterController;
 pub use error::PhysicsError;
+pub use fit::{FitKind, fit_shape};
 pub use glide::{clear_between, stop_at_walls};
 pub use ground3d::ground_height_3d;
-pub use joints::{Joint2d, Joint3d, JointKind, JointMotor, JointState, Joints2d, Joints3d};
+pub use join::{JointEdit, add_joint, change_joint, joint_states, remove_joint};
+pub use joints::{
+    Joint2d, Joint3d, JointKind, JointLine, JointMotor, JointState, Joints2d, Joints3d,
+};
 pub use layers::{CollisionLayer, CollisionMask};
 pub use physics3d::{
     Collider3d, DEFAULT_GRAVITY_3D, Physics3d, Physics3dConfig, Physics3dStats, PhysicsDriver,

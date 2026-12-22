@@ -1,4 +1,5 @@
-//! `physics.*` : rayons, recherche autour d'un point, vitesses, poussées, gravité. Deux
+//! `physics.*` : rayons, recherche autour d'un point, vitesses, poussées, articulations,
+//! gravité. Deux
 //! nombres = physique 2D, trois nombres = physique 3D.
 
 use bevy_ecs::entity::Entity;
@@ -7,7 +8,7 @@ use glam::{Vec2, Vec3};
 use se_command::EntityId;
 use se_ecs::ComponentRegistry;
 use se_physics::{
-    Collider, Collider3d, Physics, Physics3d, Physics3dConfig, PhysicsConfig, RigidBody,
+    Collider, Collider3d, JointEdit, Physics, Physics3d, Physics3dConfig, PhysicsConfig, RigidBody,
     RigidBody3d,
 };
 use se_script::api;
@@ -105,6 +106,54 @@ pub(crate) const FUNCTIONS: Functions = &[
             "log.info(\"masse\", physics.mass(self), \"kg\")",
         ),
         mass,
+    ),
+    (
+        api(
+            "physics",
+            "join",
+            &[("id", "EntityId"), ("joint", "Joint")],
+            "number",
+            "Relie un objet à un autre, ou au monde, et rend le rang de l'articulation (1 pour la première).",
+            "local place = entity.get(self, \"Transform3d\").translation\nphysics.join(self, {\n    kind = \"hinge\",\n    at = { place[1] - 0.5, place[2], place[3] },\n    axis = { 0, 1, 0 },\n    limits = { 0, 110 },\n})",
+        ),
+        join,
+    ),
+    (
+        api(
+            "physics",
+            "motor",
+            &[
+                ("id", "EntityId"),
+                ("motor", "JointMotor?"),
+                ("index", "number?"),
+            ],
+            "",
+            "Commande une articulation : ouvrir une porte, lever une charge ; nil coupe le moteur.",
+            "physics.join(self, { kind = \"hinge\", axis = { 0, 1, 0 } })\nphysics.motor(self, { position = 90, speed = 45 }) -- s'ouvre à 90° en deux secondes",
+        ),
+        motor,
+    ),
+    (
+        api(
+            "physics",
+            "joints",
+            &[("id", "EntityId")],
+            "{JointState}",
+            "Angle, longueur et force de chaque articulation de l'objet ; vide avant le premier tick.",
+            "for _, lien in physics.joints(self) do\n    log.info(lien.kind, lien.position, lien.force, \"N\")\nend",
+        ),
+        joints,
+    ),
+    (
+        api(
+            "physics",
+            "unjoin",
+            &[("id", "EntityId"), ("index", "number?")],
+            "",
+            "Détache un objet : une articulation, ou toutes sans index.",
+            "physics.join(self, { kind = \"rope\", at = { 0, 1, 0 }, to_at = { 0, 3, 0 } })\nphysics.unjoin(self) -- lâche la corde",
+        ),
+        unjoin,
     ),
     (
         api(
@@ -385,6 +434,59 @@ fn impulse(world: &mut World, registry: &ComponentRegistry, a: &Args<'_>) -> Res
         )
     })?;
     change_velocity(world, registry, id, value, |now, v| now + v / mass)?;
+    Ok(Value::Null)
+}
+
+fn apply(
+    world: &mut World,
+    registry: &ComponentRegistry,
+    id: EntityId,
+    edit: JointEdit,
+) -> Result<(), String> {
+    for (name, value) in edit.components {
+        set_component(world, registry, id, name, &value)?;
+    }
+    Ok(())
+}
+
+/// Rang donné par un script : 1 pour la première articulation, comme toute liste Luau.
+fn rank(a: &Args<'_>) -> Result<Option<usize>, String> {
+    match a.number("index") {
+        None => Ok(None),
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        Some(n) if n >= 1.0 && n.fract() == 0.0 => Ok(Some(n as usize - 1)),
+        Some(n) => Err(format!(
+            "index = {n} (entier attendu, 1 pour la première articulation)"
+        )),
+    }
+}
+
+fn join(world: &mut World, registry: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
+    let id = a.id("id")?;
+    let fields = a.value("joint").and_then(Value::as_object);
+    let edit = se_physics::add_joint(world, id, fields.ok_or("joint : table attendue")?)?;
+    let index = edit.index + 1;
+    apply(world, registry, id, edit)?;
+    Ok(json!(index))
+}
+
+fn motor(world: &mut World, registry: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
+    let id = a.id("id")?;
+    let motor = a.value("motor").cloned().unwrap_or(Value::Null);
+    let fields = [("motor".to_owned(), motor)].into_iter().collect();
+    let edit = se_physics::change_joint(world, id, rank(a)?.unwrap_or(0), &fields)?;
+    apply(world, registry, id, edit)?;
+    Ok(Value::Null)
+}
+
+fn joints(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
+    Ok(json!(se_physics::joint_states(world, a.id("id")?)?))
+}
+
+fn unjoin(world: &mut World, registry: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
+    let id = a.id("id")?;
+    let edit = se_physics::remove_joint(world, id, rank(a)?)?;
+    apply(world, registry, id, edit)?;
     Ok(Value::Null)
 }
 

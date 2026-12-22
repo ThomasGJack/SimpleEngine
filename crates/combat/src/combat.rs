@@ -10,8 +10,8 @@ use se_command::{EntityId, Noise, Noises};
 use se_ecs::{Transform, Transform3d};
 use se_net::{CombatEvent, FireRequest, NetId};
 use se_physics::{
-    Aabb, Collider, Collider3d, ColliderShape3d, CollisionLayer, CollisionMask,
-    Physics3d, QueryFilter3d, RayQuery3d, RigidBody, ray_shape,
+    Aabb, Collider, Collider3d, ColliderShape3d, CollisionLayer, CollisionMask, Physics3d,
+    QueryFilter3d, RayQuery3d, RigidBody, ray_shape,
 };
 use serde::Serialize;
 

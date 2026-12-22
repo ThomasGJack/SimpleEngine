@@ -26,13 +26,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::contacts::ContactRecorder3d;
 use crate::family::Families;
-use crate::joints::JointSet3d;
+use crate::joints::{JointSet3d, Lines};
 use crate::layers::{CollisionLayer, CollisionMask};
 use crate::pairs::{Pairs, library_changed};
 use crate::query3d::owner;
 pub use crate::shape3d::ColliderShape3d;
 use crate::shape3d::{SHAPES_3D, positive};
-use crate::{BodyKind, JointState, Joints3d, PhysicsError};
+use crate::{BodyKind, JointLine, JointState, Joints3d, PhysicsError};
 
 /// Gravité 3D par défaut (m/s²), Y vers le haut.
 pub const DEFAULT_GRAVITY_3D: Vec3 = Vec3::new(0.0, -9.81, 0.0);
@@ -489,6 +489,7 @@ pub struct Physics3d {
     pairs: Pairs,
     /// Articulations (phase 116).
     joints: JointSet3d,
+    lines: Lines,
     /// Colliders des véhicules cinématiques, qui encaissent les chocs.
     pushers: BTreeMap<Entity, rp::ColliderHandle>,
     /// Impulsions reçues au dernier pas par ces véhicules (N·s).
@@ -703,6 +704,7 @@ impl Physics3d {
         self.advance(world, dt, &config);
         let stepped = std::time::Instant::now();
         let written = self.write_back_all(world);
+        self.lines.stretch(world, &self.joints, &self.world);
         let done = std::time::Instant::now();
         self.stats = Physics3dStats {
             bodies: self.body_count(),
@@ -1040,7 +1042,7 @@ impl Physics3d {
             for driver in drivers.values_mut() {
                 driver.before_substep(&mut self.world, h);
             }
-            self.joints.drive(&mut self.world);
+            self.joints.drive(&mut self.world, (count + 1 - i) as usize);
             self.world.step_with_events(&rules, &self.contacts);
             self.joints.measure(&mut self.world);
             self.new_bodies = false;
@@ -1515,6 +1517,7 @@ pub fn register_physics3d_components(registry: &mut ComponentRegistry) -> Result
     registry.register::<RigidBody3d>("RigidBody3d")?;
     registry.register::<Collider3d>("Collider3d")?;
     registry.register::<Joints3d>("Joints3d")?;
+    registry.register::<JointLine>("JointLine")?;
     crate::world::register_controller(registry)
 }
 

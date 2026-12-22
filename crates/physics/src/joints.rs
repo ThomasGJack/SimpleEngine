@@ -31,6 +31,15 @@ const SPRING_DAMPING: f32 = 0.1;
 /// resterait figé en l'air.
 const STILL: f32 = 0.01;
 
+/// Passages en plus du solveur sur les corps articulés, à chaque pas interne : l'effort
+/// remonte d'un maillon par passage. Sans eux, un pont de 39 planches s'étire de 7 mm par
+/// corde et rebondit sans fin ; avec eux, 0,6 mm.
+const EXTRA_SWEEPS: usize = 7;
+
+/// Fermeté (Hz) d'un câble de treuil : il cède de quelques millimètres sous la charge. Tout à
+/// fait raide, chaque centimètre enroulé serait rattrapé d'un coup sec et la charge sauterait.
+const WINCH_HZ: f32 = 30.0;
+
 /// Genre d'articulation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -211,9 +220,10 @@ macro_rules! joint_components {
             /// Force (N) au-delà de laquelle l'articulation casse et disparaît.
             #[serde(default, skip_serializing_if = "Option::is_none")]
             pub break_force: Option<f32>,
-            /// Les deux objets reliés se cognent entre eux.
-            #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-            pub collide: bool,
+            /// Les deux objets reliés se cognent entre eux. Absent : oui pour une corde ou un
+            /// ressort, non pour les autres.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub collide: Option<bool>,
         }
 
         fn default_axis() -> $vec {
@@ -242,7 +252,7 @@ macro_rules! joint_components {
                     stiffness: None,
                     damping: None,
                     break_force: None,
-                    collide: false,
+                    collide: None,
                 }
             }
 
@@ -362,6 +372,9 @@ macro_rules! joint_set {
             handle: rp::ImpulseJointHandle,
             /// Vitesse donnée au moteur (rad/s ou m/s).
             speed: f32,
+            /// Longueur de corde donnée au calcul : elle rejoint celle du composant en
+            /// quelques sous-pas quand un treuil tourne.
+            reel: f32,
             /// Force la plus forte du dernier tick (N).
             force: f32,
             broken: bool,
@@ -574,6 +587,9 @@ macro_rules! joint_set {
                         if link.settings != joint || link.ends != ends {
                             if let Some(j) = rapier.impulse_joints.get_mut(link.handle, true) {
                                 j.data = build(&joint, &ends);
+                                if joint.kind == JointKind::Rope {
+                                    j.data.set_limits(axis(joint.kind), [0.0, link.reel]);
+                                }
                             }
                             link.settings = joint;
                             link.ends = ends;
@@ -603,6 +619,7 @@ macro_rules! joint_set {
                         ends,
                         handle,
                         speed: 0.0,
+                        reel: joint.length.unwrap_or(0.0),
                         force: 0.0,
                         broken: false,
                     },
@@ -610,10 +627,20 @@ macro_rules! joint_set {
                 Ok(())
             }
 
-            /// Avant un sous-pas : les moteurs qui visent une position ajustent leur vitesse.
-            pub(crate) fn drive(&mut self, rapier: &mut rp::PhysicsWorld) {
+            /// Avant un sous-pas, `left` restant à faire dans ce tick : les moteurs qui visent
+            /// une position ajustent leur vitesse, les treuils enroulent leur part de câble.
+            pub(crate) fn drive(&mut self, rapier: &mut rp::PhysicsWorld, left: usize) {
                 for link in self.links.values_mut() {
                     let kind = link.settings.kind;
+                    if let (JointKind::Rope, Some(length)) = (kind, link.settings.length) {
+                        if link.reel != length {
+                            link.reel += (length - link.reel) / left.max(1) as f32;
+                            if let Some(j) = rapier.impulse_joints.get_mut(link.handle, true) {
+                                j.data.set_limits(axis(kind), [0.0, link.reel]);
+                            }
+                        }
+                        continue;
+                    }
                     let Some(motor) = link.settings.motor.filter(|_| kind != JointKind::Rope)
                     else {
                         continue;
@@ -737,6 +764,7 @@ macro_rules! joint_set {
                     .is_none();
                 if free && let Some(b) = rapier.bodies.get_mut(end.body) {
                     b.set_additional_solver_iterations(0);
+                    b.set_additional_pgs_iterations(0);
                     let a = b.activation_mut();
                     [a.normalized_linear_threshold, a.angular_threshold] = calm;
                 }
@@ -798,7 +826,7 @@ macro_rules! joint_set {
                 })
                 .local_frame1(ends[0].frame)
                 .local_frame2(ends[1].frame)
-                .contacts_enabled(joint.collide)
+                .contacts_enabled(joint.collide.unwrap_or(kind.by_distance()))
                 .build();
             let axis = axis(kind);
             match kind {
@@ -816,6 +844,9 @@ macro_rules! joint_set {
                 }
                 JointKind::Rope => {
                     out.set_limits(axis, [0.0, joint.length.unwrap_or(1.0)]);
+                    if joint.motor.is_some() {
+                        out.softness = rp::SpringCoefficients::new(WINCH_HZ, 1.0);
+                    }
                 }
                 JointKind::Spring => {
                     out.set_motor_model(axis, rp::MotorModel::ForceBased);
@@ -847,6 +878,27 @@ macro_rules! joint_set {
     };
 }
 
+/// Câble visible : l'entité (un modèle d'un mètre de côté, comme le cube) s'étire à chaque tick
+/// entre les deux points d'attache d'une articulation 3D.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JointLine {
+    /// Entité qui porte l'articulation.
+    pub joint: EntityId,
+    /// Rang de l'articulation dans `Joints3d`.
+    #[serde(default)]
+    pub index: usize,
+    /// Épaisseur (m).
+    #[serde(default = "JointLine::default_thickness")]
+    pub thickness: f32,
+}
+
+impl JointLine {
+    fn default_thickness() -> f32 {
+        0.03
+    }
+}
+
 /// Articulation cassée pendant un tick.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Broken {
@@ -867,7 +919,13 @@ fn rapier3d(
     b: rapier3d::prelude::RigidBodyHandle,
     joint: rapier3d::prelude::GenericJoint,
 ) -> rapier3d::prelude::ImpulseJointHandle {
-    crate::reference::join(world, a, b, joint)
+    let handle = crate::reference::join(world, a, b, joint);
+    for h in [a, b] {
+        if let Some(body) = world.bodies.get_mut(h) {
+            body.set_additional_pgs_iterations(EXTRA_SWEEPS);
+        }
+    }
+    handle
 }
 
 /// Insère une articulation 2D, même réglage qu'en 3D.
@@ -880,6 +938,7 @@ fn rapier2d(
     for h in [a, b] {
         if let Some(body) = world.bodies.get_mut(h) {
             body.set_additional_solver_iterations(crate::reference::JOINT_ITERATIONS);
+            body.set_additional_pgs_iterations(EXTRA_SWEEPS);
         }
     }
     world.impulse_joints.insert(a, b, joint, true)
@@ -897,10 +956,72 @@ mod deep {
 
     use super::*;
     use crate::PhysicsError;
-    use crate::physics3d::{degrees, pose_of};
+    use crate::physics3d::{degrees, from_v, pose_of};
 
     joint_components!(Joint3d, Joints3d, Vec3, Vec3, Vec3::Y, true, "0.5, 0, 0");
     joint_set!(JointSet3d, Joint3d, Joints3d, rapier3d, Transform3d, Vec3);
+
+    /// Câbles visibles à tendre après chaque tick.
+    #[derive(Default)]
+    pub(crate) struct Lines {
+        query: Option<(WorldId, QueryState<(Entity, &'static JointLine)>)>,
+        list: Vec<(Entity, JointLine)>,
+    }
+
+    impl Lines {
+        /// Tend chaque [`JointLine`] entre les deux points d'attache de son articulation.
+        pub(crate) fn stretch(
+            &mut self,
+            world: &mut World,
+            joints: &JointSet3d,
+            rapier: &rp::PhysicsWorld,
+        ) {
+            if joints.links.is_empty() && self.list.is_empty() {
+                return;
+            }
+            let id = world.id();
+            let mut query = match self.query.take() {
+                Some((w, q)) if w == id => q,
+                _ => world.query(),
+            };
+            self.list.clear();
+            self.list.extend(query.iter(world).map(|(e, l)| (e, *l)));
+            self.query = Some((id, query));
+            if self.list.is_empty() {
+                return;
+            }
+            let ends: HashMap<(u64, usize), [rp::Pose; 2]> = joints
+                .links
+                .iter()
+                .filter(|(((unknown, _), _, _), _)| *unknown == 0)
+                .filter_map(|(((_, id), _, index), l)| Some(((*id, *index), placed(rapier, l)?)))
+                .collect();
+            for (entity, line) in &self.list {
+                let Some(mut t) = world.get_mut::<Transform3d>(*entity) else {
+                    continue;
+                };
+                let next = match ends.get(&(line.joint.0, line.index)) {
+                    Some([a, b]) => {
+                        let (a, b) = (from_v(a.translation), from_v(b.translation));
+                        let turn = Quat::from_rotation_arc(Vec3::Y, (b - a).normalize_or(Vec3::Y));
+                        Transform3d {
+                            translation: (a + b) * 0.5,
+                            rotation: degrees(turn),
+                            scale: Vec3::new(line.thickness, a.distance(b), line.thickness),
+                        }
+                    }
+                    // Câble rompu : plus rien à voir.
+                    None => Transform3d {
+                        scale: Vec3::ZERO,
+                        ..*t
+                    },
+                };
+                if *t != next {
+                    *t = next;
+                }
+            }
+        }
+    }
 
     fn locked(kind: JointKind) -> rp::JointAxesMask {
         match kind {
@@ -1101,7 +1222,7 @@ mod flat {
     }
 }
 
-pub(crate) use deep::JointSet3d;
 pub use deep::{Joint3d, Joints3d};
+pub(crate) use deep::{JointSet3d, Lines};
 pub(crate) use flat::JointSet2d;
 pub use flat::{Joint2d, Joints2d};

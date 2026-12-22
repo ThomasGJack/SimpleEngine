@@ -145,7 +145,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
     ]
 }
 
-fn cube_if_missing(root: &std::path::Path) -> Option<Command> {
+pub(crate) fn cube_if_missing(root: &std::path::Path) -> Option<Command> {
     let path = root.join(se_building::CUBE_MODEL);
     (!path.exists()).then(|| Command::WriteFile {
         path: path.to_string_lossy().into_owned(),
@@ -217,7 +217,11 @@ impl ToolContext<'_> {
         Vec3::new(p.x, y, p.z)
     }
 
-    fn required_position(&self, args: &Map<String, Value>, key: &str) -> Result<Vec3, String> {
+    pub(crate) fn required_position(
+        &self,
+        args: &Map<String, Value>,
+        key: &str,
+    ) -> Result<Vec3, String> {
         arg_position(args, key)?
             .map(|p| self.on_ground(p))
             .ok_or_else(|| format!("argument « {key} » manquant ([x, y, z] attendu)"))
