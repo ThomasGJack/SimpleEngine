@@ -1147,6 +1147,16 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["vehicle_trailers"]),
     },
     EditorAction {
+        label: "Vider l'eau",
+        place: "Atelier",
+        mcp: tools(&["vehicle_leak"]),
+    },
+    EditorAction {
+        label: "Émettre au sonar",
+        place: "Atelier",
+        mcp: tools(&["vehicle_sonar"]),
+    },
+    EditorAction {
         label: "Dételer",
         place: "Atelier",
         mcp: tools(&["vehicle_trailers"]),

@@ -358,6 +358,7 @@ pub fn install(engine: &mut Engine) -> Result<(), EcsError> {
         .unwrap_or_default();
     install_physics3d(engine, physics)?;
     engine.add_fixed_systems(vehicle_step_system);
+    engine.add_fixed_systems(crate::wake::wake_system);
     Ok(())
 }
 
