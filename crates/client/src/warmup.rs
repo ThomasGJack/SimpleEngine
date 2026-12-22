@@ -1,7 +1,8 @@
 //! Phase 147 : prépare le moteur 3D sans bloquer la fenêtre.
 //!
-//! La première image 3D compile tous les shaders : plusieurs secondes sur un téléphone. Android
-//! ferme un jeu qui ne lit pas ses événements pendant 5 secondes. Le moteur 3D est donc créé,
+//! La première image 3D compile ses shaders : une à plusieurs secondes selon la machine. Android
+//! ferme un jeu qui ne lit pas ses événements pendant 5 secondes, et Windows annonce qu'il ne
+//! répond pas. Le moteur 3D est donc créé,
 //! puis dessine une première image hors écran, sur un autre fil ; pendant ce temps la fenêtre
 //! montre une barre d'attente et répond.
 

@@ -1462,7 +1462,7 @@ struct NetApp {
     error: Option<anyhow::Error>,
     /// Phase 147 : première image 3D préparée sans bloquer la fenêtre, jeu caché par une autre
     /// application, et application détruite par le système.
-    warmup: Option<Warmup>,
+    warmup: Warmup,
     background: bool,
     frame_gap: FrameGap,
     closed: Option<Rc<dyn Fn() -> bool>>,
@@ -1832,9 +1832,7 @@ impl NetApp {
                 self.models.gpu_lost();
                 self.hud.gpu_lost();
                 self.touch_overlay.gpu_lost();
-                if let Some(warmup) = &mut self.warmup {
-                    warmup.gpu_lost();
-                }
+                self.warmup.gpu_lost();
                 self.admin_panel.gpu_lost();
                 self.net_graph.gpu_lost();
                 self.update_screen.gpu_lost();
@@ -1868,9 +1866,10 @@ impl NetApp {
     /// Phase 147 : prépare la première image 3D sur un autre fil. `true` tant qu'elle n'est pas
     /// prête : la fenêtre répond et la connexion vit.
     fn warming_up(&mut self, dt: Duration) -> Result<bool> {
-        let (Some(warmup), Some(renderer)) = (&mut self.warmup, &mut self.renderer) else {
+        let Some(renderer) = &mut self.renderer else {
             return Ok(false);
         };
+        let warmup = &mut self.warmup;
         let world = &mut self.session.engine.world;
         if !view3d::has_3d(world) {
             return Ok(false);
@@ -2620,7 +2619,7 @@ pub fn run_session(
         frame_times: Vec::new(),
         last_image: None,
         error: None,
-        warmup: crate::warmup::like_a_phone().then(Warmup::default),
+        warmup: Warmup::default(),
         background: false,
         frame_gap: FrameGap::new(),
         closed,
