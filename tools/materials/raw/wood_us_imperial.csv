@@ -1,0 +1,112 @@
+species,sg,mor,moe,cpar,hard
+Alder red,0.41,9800,1.38,5820,590
+Ash black,0.49,12600,1.60,5970,850
+Ash blue,0.58,13800,1.40,6980,
+Ash green,0.56,14100,1.66,7080,1200
+Ash Oregon,0.55,12700,1.36,6040,1160
+Ash white,0.60,15000,1.74,7410,1320
+Aspen bigtooth,0.39,9100,1.43,5300,
+Aspen quaking,0.38,8400,1.18,4250,350
+Basswood American,0.37,8700,1.46,4730,410
+Beech American,0.64,14900,1.72,7300,1300
+Birch paper,0.55,12300,1.59,5690,910
+Birch sweet,0.65,16900,2.17,8540,1470
+Birch yellow,0.62,16600,2.01,8170,1260
+Butternut,0.38,8100,1.18,5110,490
+Cherry black,0.50,12300,1.49,7110,950
+Chestnut American,0.43,8600,1.23,5320,540
+Cottonwood balsam poplar,0.34,6800,1.10,4020,
+Cottonwood black,0.35,8500,1.27,4500,350
+Cottonwood eastern,0.40,8500,1.37,4910,430
+Elm American,0.50,11800,1.34,5520,830
+Elm rock,0.63,14800,1.54,7050,1320
+Elm slippery,0.53,13000,1.49,6360,860
+Hackberry,0.53,11000,1.19,5440,880
+Hickory bitternut,0.66,17100,1.79,9040,
+Hickory nutmeg,0.60,16600,1.70,6910,
+Hickory pecan,0.66,13700,1.73,7850,1820
+Hickory water,0.62,17800,2.02,8600,
+Hickory mockernut,0.72,19200,2.22,8940,1970
+Hickory pignut,0.75,20100,2.26,9190,2140
+Hickory shagbark,0.72,20200,2.16,9210,1880
+Hickory shellbark,0.69,18100,1.89,8000,1810
+Honeylocust,,14700,1.63,7500,1580
+Locust black,0.69,19400,2.05,10180,1700
+Magnolia cucumbertree,0.48,12300,1.82,6310,700
+Magnolia southern,0.50,11200,1.40,5460,1020
+Maple bigleaf,0.48,10700,1.45,5950,850
+Maple black,0.57,13300,1.62,6680,1180
+Maple red,0.54,13400,1.64,6540,950
+Maple silver,0.47,8900,1.14,5220,700
+Maple sugar,0.63,15800,1.83,7830,1450
+Oak red black,0.61,13900,1.64,6520,1210
+Oak red cherrybark,0.68,18100,2.28,8740,1480
+Oak red laurel,0.63,12600,1.69,6980,1210
+Oak red northern,0.63,14300,1.82,6760,1290
+Oak red pin,0.63,14000,1.73,6820,1510
+Oak red scarlet,0.67,17400,1.91,8330,1400
+Oak red southern,0.59,10900,1.49,6090,1060
+Oak red water,0.63,15400,2.02,6770,1190
+Oak red willow,0.69,14500,1.90,7040,1460
+Oak white bur,0.64,10300,1.03,6060,1370
+Oak white chestnut,0.66,13300,1.59,6830,1130
+Oak white live,0.88,18400,1.98,8900,
+Oak white overcup,0.63,12600,1.42,6200,1190
+Oak white post,0.67,13200,1.51,6600,1360
+Oak white swamp chestnut,0.67,13900,1.77,7270,1240
+Oak white swamp white,0.72,17700,2.05,8600,1620
+Oak white white,0.68,15200,1.78,7440,1360
+Sassafras,0.46,9000,1.12,4760,
+Sweetgum,0.52,12500,1.64,6320,850
+Sycamore American,0.49,10000,1.42,5380,770
+Tupelo black,0.50,9600,1.20,5520,810
+Tupelo water,0.50,9600,1.26,5920,880
+Walnut black,0.55,14600,1.68,7580,1010
+Willow black,0.39,7800,1.01,4100,
+Yellow-poplar,0.42,10100,1.58,5540,540
+Baldcypress,0.46,10600,1.44,6360,510
+Cedar Atlantic white,0.32,6800,0.93,4700,350
+Cedar eastern redcedar,0.47,8800,0.88,6020,
+Cedar incense,0.37,8000,1.04,5200,470
+Cedar northern white,0.31,6500,0.80,3960,320
+Cedar Port-Orford,0.43,12700,1.70,6250,630
+Cedar western redcedar,0.32,7500,1.11,4560,350
+Cedar yellow,0.44,11100,1.42,6310,580
+Douglas-fir coast,0.48,12400,1.95,7230,710
+Douglas-fir interior west,0.50,12600,1.83,7430,660
+Douglas-fir interior north,0.48,13100,1.79,6900,600
+Douglas-fir interior south,0.46,11900,1.49,6230,510
+Fir balsam,0.35,9200,1.45,5280,380
+Fir California red,0.38,10500,1.50,5460,500
+Fir grand,0.37,8900,1.57,5290,490
+Fir noble,0.39,10700,1.72,6100,410
+Fir Pacific silver,0.43,11000,1.76,6410,430
+Fir subalpine,0.32,8600,1.29,4860,350
+Fir white,0.39,9800,1.50,5800,480
+Hemlock eastern,0.40,8900,1.20,5410,500
+Hemlock mountain,0.45,11500,1.33,6440,680
+Hemlock western,0.45,11300,1.63,7200,540
+Larch western,0.52,13000,1.87,7620,830
+Pine eastern white,0.35,8600,1.24,4800,380
+Pine jack,0.43,9900,1.35,5660,570
+Pine loblolly,0.51,12800,1.79,7130,690
+Pine lodgepole,0.41,9400,1.34,5370,480
+Pine longleaf,0.59,14500,1.98,8470,870
+Pine pitch,0.52,10800,1.43,5940,
+Pine pond,0.56,11600,1.75,7540,
+Pine ponderosa,0.40,9400,1.29,5320,460
+Pine red,0.46,11000,1.63,6070,560
+Pine sand,0.48,11600,1.41,6920,
+Pine shortleaf,0.51,13100,1.75,7270,690
+Pine slash,0.59,16300,1.98,8140,
+Pine sugar,0.36,8200,1.19,4460,380
+Pine Virginia,0.48,13000,1.52,6710,740
+Pine western white,0.38,9700,1.46,5040,420
+Redwood old-growth,0.40,10000,1.34,6150,480
+Redwood young-growth,0.35,7900,1.10,5220,420
+Spruce black,0.42,10800,1.61,5960,530
+Spruce Engelmann,0.35,9300,1.30,4480,390
+Spruce red,0.40,10800,1.66,5540,530
+Spruce Sitka,0.40,10200,1.57,5610,510
+Spruce white,0.36,9400,1.43,5180,410
+Tamarack,0.53,11600,1.64,7160,590

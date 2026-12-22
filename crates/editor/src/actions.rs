@@ -268,6 +268,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
     },
     // Inspecteur
     EditorAction {
+        label: "(nom d'un matériau réel), finition et Mouillé",
+        place: "Inspecteur (Matière réelle)",
+        mcp: tools(&["matter_list", "matter_info", "matter_apply"]),
+    },
+    EditorAction {
         label: "×",
         place: "Inspecteur (retirer le composant)",
         mcp: tools(&["remove_component"]),
