@@ -278,7 +278,15 @@ fn check_part(part: usize) {
             let before = shot(&mut state);
             let shelf = files.shot(&assets);
             let steps = state.history.undo_len();
+            if verbose {
+                eprintln!("? {} {args}", tool.name);
+            }
+            let call = Instant::now();
             let done = state.run_tool(tool.name, args.clone());
+            // Un outil qui fige l'éditeur se voit à ce message, même si le test est coupé.
+            if verbose && call.elapsed().as_secs_f32() > 5.0 {
+                eprintln!("lent {:?} : {} {args}", call.elapsed(), tool.name);
+            }
             // Une partie lancée n'est pas une modification de la scène.
             let elsewhere = state.mode() != PlayMode::Edit || state.scene_path != file;
             let after = shot(&mut state);
