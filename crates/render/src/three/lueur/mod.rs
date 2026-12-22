@@ -869,7 +869,10 @@ impl Resources {
             (fx, fy * LUEUR_MAX_CASCADES, fz),
             wgpu::TextureDimension::D3,
             FIELD_FORMAT,
-            wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+            // COPY_SRC : relu par les tests.
+            wgpu::TextureUsages::STORAGE_BINDING
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
         );
         let (cache, cache_view) = make_texture(
             device,
@@ -1881,6 +1884,127 @@ fn world_box(m: &Mat4, lo: Vec3, hi: Vec3) -> (Vec3, Vec3) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Champ assemblé (toutes les cascades), tel que les rayons le lisent.
+    fn read_field(gpu: &GpuContext, lueur: &LueurRenderer) -> Vec<u8> {
+        let (x, y, z) = (
+            LUEUR_FIELD_DIMS[0],
+            LUEUR_FIELD_DIMS[1] * LUEUR_MAX_CASCADES,
+            LUEUR_FIELD_DIMS[2],
+        );
+        let read = buffer(
+            &gpu.device,
+            "test",
+            u64::from(x * y * z * 8),
+            wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        );
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            lueur.res.as_ref().unwrap()._field.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &read,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(x * 8),
+                    rows_per_image: Some(y),
+                },
+            },
+            wgpu::Extent3d {
+                width: x,
+                height: y,
+                depth_or_array_layers: z,
+            },
+        );
+        gpu.queue.submit([encoder.finish()]);
+        read.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        gpu.wait_idle().unwrap();
+        read.slice(..).get_mapped_range().unwrap().to_vec()
+    }
+
+    /// Objets déplacés, tournés, ajoutés et retirés : le champ mis à jour par parties est au
+    /// bit près celui qu'on obtient en refaisant tout.
+    #[test]
+    fn partial_updates_give_the_same_field_as_a_full_build() {
+        let Ok(gpu) = GpuContext::new_headless() else {
+            eprintln!("pas de GPU : test ignoré");
+            return;
+        };
+        let new = || {
+            let mut lueur = LueurRenderer::new(&gpu, false);
+            lueur.add_model(0, &crate::ModelData::cube(1.0, [0.8, 0.2, 0.1, 1.0]));
+            lueur
+        };
+        let settings = Lueur {
+            enabled: true,
+            mode: LueurMode::Software,
+            cascades: 3,
+            ..Lueur::default()
+        };
+        let light = LueurLight {
+            sun_dir: Vec3::NEG_Y,
+            sun_color: Vec3::ONE,
+            sun_on: true,
+            sky: Vec3::ONE,
+            points: Vec::new(),
+        };
+        let draw = |lueur: &mut LueurRenderer, eye: Vec3, objects: &[Mat4]| {
+            let instances: Vec<ModelInstance> = objects
+                .iter()
+                .map(|t| ModelInstance::new(crate::ModelId(0), *t))
+                .collect();
+            let refs: Vec<&ModelInstance> = instances.iter().collect();
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            lueur.prepare(
+                &gpu,
+                &mut encoder,
+                &settings,
+                eye,
+                &light,
+                (&refs, &[]),
+                (&[], 0),
+                (1.0 / 60.0, true, false),
+                None,
+            );
+            gpu.queue.submit([encoder.finish()]);
+            lueur.stats().splat_voxels
+        };
+        // Des cubes qui se touchent : effacer l'un doit rendre la place à ses voisins.
+        let mut objects: Vec<Mat4> = (0..25)
+            .map(|i| Mat4::from_translation(Vec3::new((i % 5) as f32, 0.0, (i / 5) as f32)))
+            .collect();
+        objects.push(Mat4::from_scale_rotation_translation(
+            Vec3::new(9.0, 0.5, 2.0),
+            glam::Quat::from_rotation_y(0.4),
+            Vec3::new(1.0, -1.0, 1.0),
+        ));
+        let (mut kept, mut eye) = (new(), Vec3::new(2.0, 2.0, 2.0));
+        let full = draw(&mut kept, eye, &objects);
+        for step in 0..6 {
+            match step {
+                0 => objects[7] = Mat4::from_translation(Vec3::new(2.3, 1.2, 1.1)),
+                1 => objects[7] = Mat4::from_rotation_z(0.7) * objects[7],
+                2 => drop(objects.remove(12)),
+                3 => objects.push(Mat4::from_translation(Vec3::new(-3.0, 0.5, 4.0))),
+                // La caméra avance en même temps : la cascade fine glisse.
+                4 => {
+                    eye.x += 3.0;
+                    objects[3] = Mat4::from_translation(Vec3::new(3.0, 0.4, 0.0));
+                }
+                _ => objects[25] = Mat4::from_translation(Vec3::new(40.0, 0.0, 0.0)),
+            }
+            let voxels = draw(&mut kept, eye, &objects);
+            println!("étape {step} : {voxels} voxels au lieu de {full}");
+            assert!(
+                step >= 4 || voxels * 2 < full,
+                "étape {step} : {voxels} / {full}"
+            );
+            let mut fresh = new();
+            draw(&mut fresh, eye, &objects);
+            let (a, b) = (read_field(&gpu, &kept), read_field(&gpu, &fresh));
+            let differing = a.iter().zip(&b).filter(|(x, y)| x != y).count();
+            assert_eq!(differing, 0, "étape {step} : champ différent");
+        }
+    }
 
     #[test]
     fn params_match_wgsl_layout() {
