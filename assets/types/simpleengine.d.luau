@@ -600,6 +600,40 @@ declare life: {
     set_autonomy: (args: {entity: EntityId, enabled: boolean?}) -> {entity: EntityId, autonomy: boolean},
 }
 
+-- Vies des habitants : logement, travail, souvenirs, rumeurs, alertes
+declare lives: {
+    -- Crée une ville vivante : maisons, commerces, école, places, refuge, et des familles qui y habitent, y travaillent et se connaissent (5000 habitants au plus). Même graine, même ville. Arguments : residents = habitants (défaut 40) ; x = centre X ; y = hauteur du sol ; z = centre Z ; seed = graine (défaut 1) ; name = nom de la ville ; buildings = murs et modèles 3D (défaut vrai) ; ground = dalle de sol sous la ville (défaut vrai).
+    town: (args: {residents: number?, x: number?, y: number?, z: number?, seed: number?, name: string?, buildings: boolean?, ground: boolean?}?) -> {town: EntityId, residents: number, places: {[string]: number}, first_place: EntityId, first_resident: EntityId, side: number},
+    -- Fait d'une entité un lieu de vie, ou en crée un à (x, y, z) : `home`, `work`, `leisure` ou `shelter`. Arguments : kind = home, work, leisure ou shelter ; name = nom avec son article, ex. « la bijouterie » ; entity = ID d'une entité existante ; x = position X ; y = position Y ; z = position Z ; capacity = lits ou postes (défaut 4) ; job = métier exercé ici ; open = heure d'ouverture (défaut 8 au travail, 0 ailleurs) ; close = heure de fermeture (défaut 18 au travail, 24 ailleurs) ; covered = à l'abri de la pluie (défaut vrai).
+    place: (args: {kind: string, name: string, entity: EntityId?, x: number?, y: number?, z: number?, capacity: number?, job: string?, open: number?, close: number?, covered: boolean?}) -> {place: EntityId, kind: string},
+    -- Fait d'une entité un habitant (sens, mémoire, relations, dialogue, cerveau `habitant`), ou change son logement, son travail ou son métier. Arguments : entity = ID ; home = ID du logement ; work = ID du lieu de travail ; job = métier (défaut : celui du lieu de travail) ; brain = cerveau (défaut `habitant`).
+    settle: (args: {entity: EntityId, home: EntityId?, work: EntityId?, job: string?, brain: string?}) -> {resident: EntityId, home: EntityId?, work: EntityId?, job: string},
+    -- Relie deux habitants, dans les deux sens : `b` est l'ami, le conjoint, l'enfant, le parent ou la fratrie de `a`. Arguments : a = habitant ; b = l'autre ; tie = ami, conjoint, enfant, parent ou fratrie.
+    tie: (args: {a: EntityId, b: EntityId, tie: string}) -> {a: EntityId, b: EntityId, tie: string},
+    -- Signale ce qui vient de se passer (vol, aide, cadeau, mort…). Les habitants qui le voient s'en souviennent, en parlent autour d'eux et changent d'avis sur l'auteur. Arguments : kind = theft, assault, murder, death, help, gift, fire, outage ou other ; who = ID de l'auteur ; victim = ID de la victime ou du bénéficiaire ; what = objet, ex. « un collier » ; pour other, la phrase ; x = position X (défaut : celle de l'auteur) ; y = position Y ; z = position Z ; gravity = gravité de 1 à 10 ; secret = personne ne l'a vu (défaut faux).
+    report: (args: {kind: string, who: EntityId?, victim: EntityId?, what: string?, x: number?, y: number?, z: number?, gravity: number?, secret: boolean?}) -> {fact: number, witnesses: {EntityId}},
+    -- Fait raconter un fait à un habitant par un autre (ou par un joueur). Arguments : to = ID de celui qui écoute ; fact = numéro du fait ; from = ID de celui qui raconte.
+    tell: (args: {to: EntityId, fact: number, from: EntityId?}) -> {fact: number, to: EntityId, learned: boolean},
+    -- Déclenche un incendie (`fire` : les habitants fuient, les lieux touchés brûlent) ou une panne (`outage` : les lieux touchés ferment). Arguments : kind = fire ou outage ; place = ID d'un lieu touché (sinon x, y, z) ; x = position X ; y = position Y ; z = position Z ; radius = rayon en mètres (défaut 8) ; hours = durée en heures de jeu (défaut : jusqu'à lives.end_alert).
+    alert: (args: {kind: string, place: EntityId?, x: number?, y: number?, z: number?, radius: number?, hours: number?}) -> {alert: number, fact: number},
+    -- Termine une alerte : le feu s'éteint et ceux qui ont perdu leur toit se relogent, ou le courant revient. Arguments : alert = numéro de l'alerte.
+    end_alert: (args: {alert: number}) -> {alert: number},
+    -- Répare un lieu détruit : il rouvre. Arguments : place = ID du lieu.
+    repair: (args: {place: EntityId}) -> {place: EntityId, name: string},
+    -- Vie d'un habitant : logement, travail, proches, besoins, activité, opinions et souvenirs en clair. Arguments : entity = ID.
+    status: (args: {entity: EntityId}) -> {id: EntityId, name: string, job: string, position: Vec3?, home: any, work: any, lost_home: any, family: {{id: EntityId, name: string, tie: string}}, friends: {{id: EntityId, name: string}}, needs: {[string]: number}, doing: string, doing_text: string, dead: boolean, grieving: boolean, opinions: {{id: EntityId, name: string, opinion: number}}, memories: {string}, known_facts: {any}},
+    -- Vue d'ensemble : habitants par activité, sans-abri, lieux par état, alertes, derniers faits, activité du moteur.
+    overview: (args: {[string]: any}?) -> {town: string, day: number, hour: number, residents: number, dead: number, homeless: number, doing: {[string]: number}, places: {[string]: number}, damaged: {any}, alerts: {any}, facts: number, latest: {any}, engine: any},
+    -- Chronique de la ville, du plus récent au plus ancien, avec le nombre d'habitants au courant. Arguments : kind = seulement ce genre de fait ; limit = nombre de faits (défaut 20).
+    facts: (args: {kind: string?, limit: number?}?) -> {facts: {{fact: number, kind: string, who: EntityId?, who_name: string, victim: EntityId?, victim_name: string, what: string, place: EntityId?, place_name: string, position: Vec3, gravity: number, day: number, hour: number, known_by: number}}, total: number},
+    -- Qui est au courant d'un fait, d'où il le tient, et quelle part du voisinage. Arguments : fact = numéro du fait ; radius = rayon du voisinage, en mètres (défaut 40) ; limit = habitants listés (défaut 50).
+    who_knows: (args: {fact: number, radius: number?, limit: number?}) -> {fact: {fact: number, kind: string, who: EntityId?, who_name: string, victim: EntityId?, victim_name: string, what: string, place: EntityId?, place_name: string, position: Vec3, gravity: number, day: number, hour: number}, residents: number, known_by: number, neighbours: number, neighbours_aware: number, sources: {[string]: number}, who: {{id: EntityId, name: string?, via: any, knows_who: boolean, certainty: number}}},
+    -- Ce que la ville pense de quelqu'un : moyenne de -100 à 100, et combien l'apprécient ou s'en méfient. Arguments : entity = ID.
+    reputation: (args: {entity: EntityId}) -> {entity: EntityId, name: string, known_by: number, liked_by: number, distrusted_by: number, average: number},
+    -- Phrases exactes qu'un habitant peut raconter à quelqu'un, la plus marquante d'abord. Arguments : entity = ID ; listener = ID de celui qui écoute ; limit = nombre de phrases (défaut 5).
+    recall: (args: {entity: EntityId, listener: EntityId?, limit: number?}) -> {entity: EntityId, memories: {{kind: string, sentence: string, days_ago: number}}},
+}
+
 -- Classes et combat de groupe
 declare mmo: {
     -- Donne une classe (données `classes` : points de vie, dégâts, soins, provocation) ; hors donjon. Arguments : entity = joueur ; class = classe.
@@ -708,38 +742,4 @@ declare talk: {
     reload: (args: {prefix: string?}?) -> {reloaded: {string}},
     -- Règle les dialogues générés. tier : "auto", "petit", "micro" ou "ecrit" (répliques écrites seulement).
     configure: (args: {micro_model: string?, min_words_per_s: number?, enabled: boolean?, tier: string?}) -> {micro_model: string, tier: string},
-}
-
--- Fonctions globales
-declare lives: {
-    -- Crée une ville vivante : maisons, commerces, école, places, refuge, et des familles qui y habitent, y travaillent et se connaissent (5000 habitants au plus). Même graine, même ville. Arguments : residents = habitants (défaut 40) ; x = centre X ; y = hauteur du sol ; z = centre Z ; seed = graine (défaut 1) ; name = nom de la ville ; buildings = murs et modèles 3D (défaut vrai) ; ground = dalle de sol sous la ville (défaut vrai).
-    town: (args: {residents: number?, x: number?, y: number?, z: number?, seed: number?, name: string?, buildings: boolean?, ground: boolean?}?) -> {town: EntityId, residents: number, places: {[string]: number}, first_place: EntityId, first_resident: EntityId, side: number},
-    -- Fait d'une entité un lieu de vie, ou en crée un à (x, y, z) : `home`, `work`, `leisure` ou `shelter`. Arguments : kind = home, work, leisure ou shelter ; name = nom avec son article, ex. « la bijouterie » ; entity = ID d'une entité existante ; x = position X ; y = position Y ; z = position Z ; capacity = lits ou postes (défaut 4) ; job = métier exercé ici ; open = heure d'ouverture (défaut 8 au travail, 0 ailleurs) ; close = heure de fermeture (défaut 18 au travail, 24 ailleurs) ; covered = à l'abri de la pluie (défaut vrai).
-    place: (args: {kind: string, name: string, entity: EntityId?, x: number?, y: number?, z: number?, capacity: number?, job: string?, open: number?, close: number?, covered: boolean?}) -> {place: EntityId, kind: string},
-    -- Fait d'une entité un habitant (sens, mémoire, relations, dialogue, cerveau `habitant`), ou change son logement, son travail ou son métier. Arguments : entity = ID ; home = ID du logement ; work = ID du lieu de travail ; job = métier (défaut : celui du lieu de travail) ; brain = cerveau (défaut `habitant`).
-    settle: (args: {entity: EntityId, home: EntityId?, work: EntityId?, job: string?, brain: string?}) -> {resident: EntityId, home: EntityId?, work: EntityId?, job: string},
-    -- Relie deux habitants, dans les deux sens : `b` est l'ami, le conjoint, l'enfant, le parent ou la fratrie de `a`. Arguments : a = habitant ; b = l'autre ; tie = ami, conjoint, enfant, parent ou fratrie.
-    tie: (args: {a: EntityId, b: EntityId, tie: string}) -> {a: EntityId, b: EntityId, tie: string},
-    -- Signale ce qui vient de se passer (vol, aide, cadeau, mort…). Les habitants qui le voient s'en souviennent, en parlent autour d'eux et changent d'avis sur l'auteur. Arguments : kind = theft, assault, murder, death, help, gift, fire, outage ou other ; who = ID de l'auteur ; victim = ID de la victime ou du bénéficiaire ; what = objet, ex. « un collier » ; pour other, la phrase ; x = position X (défaut : celle de l'auteur) ; y = position Y ; z = position Z ; gravity = gravité de 1 à 10 ; secret = personne ne l'a vu (défaut faux).
-    report: (args: {kind: string, who: EntityId?, victim: EntityId?, what: string?, x: number?, y: number?, z: number?, gravity: number?, secret: boolean?}) -> {fact: number, witnesses: {EntityId}},
-    -- Fait raconter un fait à un habitant par un autre (ou par un joueur). Arguments : to = ID de celui qui écoute ; fact = numéro du fait ; from = ID de celui qui raconte.
-    tell: (args: {to: EntityId, fact: number, from: EntityId?}) -> {fact: number, to: EntityId, learned: boolean},
-    -- Déclenche un incendie (`fire` : les habitants fuient, les lieux touchés brûlent) ou une panne (`outage` : les lieux touchés ferment). Arguments : kind = fire ou outage ; place = ID d'un lieu touché (sinon x, y, z) ; x = position X ; y = position Y ; z = position Z ; radius = rayon en mètres (défaut 8) ; hours = durée en heures de jeu (défaut : jusqu'à lives.end_alert).
-    alert: (args: {kind: string, place: EntityId?, x: number?, y: number?, z: number?, radius: number?, hours: number?}) -> {alert: number, fact: number},
-    -- Termine une alerte : le feu s'éteint et ceux qui ont perdu leur toit se relogent, ou le courant revient. Arguments : alert = numéro de l'alerte.
-    end_alert: (args: {alert: number}) -> {alert: number},
-    -- Répare un lieu détruit : il rouvre. Arguments : place = ID du lieu.
-    repair: (args: {place: EntityId}) -> {place: EntityId, name: string},
-    -- Vie d'un habitant : logement, travail, proches, besoins, activité, opinions et souvenirs en clair. Arguments : entity = ID.
-    status: (args: {entity: EntityId}) -> {id: EntityId, name: string, job: string, position: Vec3?, home: any, work: any, lost_home: any, family: {{id: EntityId, name: string, tie: string}}, friends: {{id: EntityId, name: string}}, needs: {[string]: number}, doing: string, doing_text: string, dead: boolean, grieving: boolean, opinions: {{id: EntityId, name: string, opinion: number}}, memories: {string}, known_facts: {any}},
-    -- Vue d'ensemble : habitants par activité, sans-abri, lieux par état, alertes, derniers faits, activité du moteur.
-    overview: (args: {[string]: any}?) -> {town: string, day: number, hour: number, residents: number, dead: number, homeless: number, doing: {[string]: number}, places: {[string]: number}, damaged: {any}, alerts: {any}, facts: number, latest: {any}, engine: any},
-    -- Chronique de la ville, du plus récent au plus ancien, avec le nombre d'habitants au courant. Arguments : kind = seulement ce genre de fait ; limit = nombre de faits (défaut 20).
-    facts: (args: {kind: string?, limit: number?}?) -> {facts: {{fact: number, kind: string, who: EntityId?, who_name: string, victim: EntityId?, victim_name: string, what: string, place: EntityId?, place_name: string, position: Vec3, gravity: number, day: number, hour: number, known_by: number}}, total: number},
-    -- Qui est au courant d'un fait, d'où il le tient, et quelle part du voisinage. Arguments : fact = numéro du fait ; radius = rayon du voisinage, en mètres (défaut 40) ; limit = habitants listés (défaut 50).
-    who_knows: (args: {fact: number, radius: number?, limit: number?}) -> {fact: {fact: number, kind: string, who: EntityId?, who_name: string, victim: EntityId?, victim_name: string, what: string, place: EntityId?, place_name: string, position: Vec3, gravity: number, day: number, hour: number}, residents: number, known_by: number, neighbours: number, neighbours_aware: number, sources: {[string]: number}, who: {{id: EntityId, name: string?, via: any, knows_who: boolean, certainty: number}}},
-    -- Ce que la ville pense de quelqu'un : moyenne de -100 à 100, et combien l'apprécient ou s'en méfient. Arguments : entity = ID.
-    reputation: (args: {entity: EntityId}) -> {entity: EntityId, name: string, known_by: number, liked_by: number, distrusted_by: number, average: number},
-    -- Phrases exactes qu'un habitant peut raconter à quelqu'un, la plus marquante d'abord. Arguments : entity = ID ; listener = ID de celui qui écoute ; limit = nombre de phrases (défaut 5).
-    recall: (args: {entity: EntityId, listener: EntityId?, limit: number?}) -> {entity: EntityId, memories: {{kind: string, sentence: string, days_ago: number}}},
 }

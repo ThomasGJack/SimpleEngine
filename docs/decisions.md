@@ -970,7 +970,8 @@ donne les mêmes fichiers.
 | Mémoire | Dans le composant `Perception` : huit souvenirs, endroits déjà fouillés, patience | État dans l'ECS : sauvegardé, rejoué, lisible par MCP |
 | Recherche | Dernier endroit perçu, puis cachettes proches que le garde ne voit pas de là où il est | Il fouille derrière les murs au lieu de tourner au hasard |
 | Bruits entre gardes | Un garde n'écoute que ce que `detects` désigne et les bruits sans auteur | Deux gardes ne s'alertent pas l'un l'autre avec leurs pas |
-| Reste à relier | Console audio (128), forme du terrain et colliders composés (114), regard vers ce qui est perçu (127) | Phases non finies ; rien à changer dans les scènes quand elles arriveront |
+| Relié depuis | Terrain et colliders composés (114) : une colline cache le joueur sans réglage, car tout partage le même monde physique ; mémoire durable (163) | Vérifié par un test |
+| Reste à relier | Propagation du son (129, dans sa propre phase), regard vers ce qui est perçu (127) | Phases non finies ; rien à changer dans les scènes quand elles arriveront |
 
 ## Vies de PNJ reliées (phase 163)
 
@@ -981,6 +982,8 @@ donne les mêmes fichiers.
 | Rumeurs | Un fait passe de bouche en bouche entre habitants proches et éveillés, plus vite entre parents et amis, et perd 10 % de certitude à chaque fois ; on ne le répète plus sous 30 % | La rumeur s'éteint d'elle-même, sans jamais inventer |
 | Qui parle | Le coupable ne raconte pas son crime et personne ne le raconte devant lui ; un témoin va prévenir la victime qui ignore le voleur | Comportement attendu, et la victime finit par savoir |
 | Dialogue | Un sujet « souvenir » a été ajouté à l'entraînement de la mini IA ; si sa réplique ne contient pas le fait exact, la phrase juste, construite par le moteur, la remplace | Le modèle choisit le ton, jamais les faits ; tout reste local |
+| Modèle `base` inchangé | Un modèle réentraîné avec les souvenirs note mieux (0,84 contre 0,73 au départ ; 0,89 contre 0,86 une fois affiné sur le forgeron), mais sa note ne monte plus à la troisième itération d'affinage : il ne passe pas le test de la phase 67 et n'est pas livré | On ne relâche pas un critère pour faire passer un modèle ; les faits sont exacts sans lui |
+| Mesure | 1000 habitants en optimisé, conteneur à 4 cœurs : 1,5 à 1,8 ms par tick en moyenne, 2,8 ms pendant un incendie. Le tick au 99e centile monte à 6 à 9 ms quand beaucoup partent en même temps (recherches de chemin) | Le critère de 5 ms est tenu en moyenne, pas sur chaque tick |
 | Sans modèle | Un PNJ sans modèle de dialogue raconte quand même ses souvenirs avec ces phrases | Un projet débutant marche sans rien entraîner |
 | Incendie | `raise_alert` et `clear_alert`, appelés par le jeu, par Luau ou par MCP ; les lieux touchés brûlent, puis sont détruits jusqu'à `lives.repair` | Point de branchement du feu simulé (phase 154), qui appellera ces deux fonctions |
 | Relogement | D'abord là où un parent a déjà un lit, puis le logement libre le plus proche qui accueille toute la famille ; sinon le refuge | Les familles restent ensemble |

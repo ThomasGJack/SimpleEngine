@@ -11,8 +11,8 @@ use se_ecs::{Transform, Transform3d};
 use se_nav::{CrowdSettings, NavConfig, build_nav_world};
 use se_physics::{
     BodyKind, Collider, Collider3d, ColliderShape3d, CollisionLayer, Physics3d, Physics3dConfig,
-    PhysicsConfig, RigidBody3d, StaticCollider3d, StaticShape3d,
-    install_physics, install_physics3d,
+    PhysicsConfig, RigidBody3d, StaticCollider3d, StaticShape3d, install_physics,
+    install_physics3d,
 };
 use se_script::Player;
 use se_senses::{
@@ -497,7 +497,11 @@ fn a_hill_hides_and_flat_ground_does_not() {
         let g = guard(&mut e, Senses::default());
         player(&mut e, Vec3::new(0.0, 0.0, -18.0));
         run(&mut e, 40);
-        assert_eq!(events(&e).contains(&SenseEvent::See), seen, "crête {height} m");
+        assert_eq!(
+            events(&e).contains(&SenseEvent::See),
+            seen,
+            "crête {height} m"
+        );
         if seen {
             assert_eq!(mind(&e, g).mood, Mood::Alert);
         }

@@ -88,10 +88,7 @@ fn player(engine: &mut Engine, at: Vec3, name: &str) -> EntityId {
                 ..Transform3d::default()
             },
             Name(name.into()),
-            Player {
-                name: name.into(),
-                ..Player::default()
-            },
+            Player { name: name.into() },
         ))
         .id();
     assign_ids(&mut engine.world, &engine.registry);
@@ -151,11 +148,12 @@ fn activity(engine: &mut Engine) -> String {
 
 #[test]
 fn a_town_of_a_thousand_lives_one_story() {
-    // `SE_LIVES=120` : version courte pendant une mise au point.
+    // Critère complet (1000 habitants) en optimisé ; 150 en debug, où il durerait 6 minutes.
+    // `SE_LIVES=1000` force la version complète.
     let people: u64 = std::env::var("SE_LIVES")
         .ok()
         .and_then(|v| v.parse().ok())
-        .unwrap_or(1000);
+        .unwrap_or(if cfg!(debug_assertions) { 150 } else { 1000 });
     let mut engine = engine();
     let town = call(
         &mut engine,
