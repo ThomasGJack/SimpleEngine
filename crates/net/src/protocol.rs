@@ -64,8 +64,9 @@ pub struct AccountProof {
 /// 23 = phase 159 (`environment.sky` : ciel vivant du serveur, mêmes nuages, averses et éclairs
 /// pour tous) et phase 162 (date dans `environment`, plantations et étendues d'eau connues à toute
 /// distance, glace) et phase 113 (reste exact de la position du joueur, loin du centre du monde ;
-/// état du véhicule conduit jusqu'à 512 octets).
-pub const PROTOCOL_VERSION: u32 = 23;
+/// état du véhicule conduit jusqu'à 512 octets) ;
+/// 24 = lot 8 (trame de rotation complète et de taille des objets, [`crate::tilt`]).
+pub const PROTOCOL_VERSION: u32 = 24;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -90,6 +90,21 @@ impl extremes::Target for Server {
 }
 
 #[test]
-fn extreme_numbers_never_crash_a_server() {
-    extremes::check(Server::new());
+fn extreme_numbers_never_crash_a_server_0() {
+    extremes::check_part(Server::new(), 0, 4);
+}
+
+#[test]
+fn extreme_numbers_never_crash_a_server_1() {
+    extremes::check_part(Server::new(), 1, 4);
+}
+
+#[test]
+fn extreme_numbers_never_crash_a_server_2() {
+    extremes::check_part(Server::new(), 2, 4);
+}
+
+#[test]
+fn extreme_numbers_never_crash_a_server_3() {
+    extremes::check_part(Server::new(), 3, 4);
 }
