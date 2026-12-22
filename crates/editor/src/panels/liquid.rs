@@ -275,7 +275,7 @@ impl Viewer<'_> {
         }
         if found.is_empty() {
             let text = RichText::new("aucun liquide de ce nom").small();
-            ui.label(text.color(color::MUTED));
+            ui.label(text.color(color::muted()));
         }
         picked
     }

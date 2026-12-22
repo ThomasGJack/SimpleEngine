@@ -118,6 +118,7 @@ pub fn server_tool_defs() -> Vec<ToolDef> {
     // Phase 141 : portes, objets, corps touchable, essai à latence donnée.
     defs.extend(crate::actions::tool_defs());
     defs.extend(crate::smoothing::tool_defs());
+    defs.extend(crate::walking::tool_defs());
     // Phase 142 : ce que les joueurs gardent.
     defs.extend(crate::player_state::tool_defs());
     defs.extend(crate::endurance::tool_defs());
@@ -161,9 +162,10 @@ impl ServerMcp {
             crate::smoothing::advance_probe(game),
         ];
         for answer in finished.into_iter().flatten() {
-            println!(
+            say!(
                 "[mcp] {} → {} : fini",
-                answer.request.client, answer.request.tool
+                answer.request.client,
+                answer.request.tool
             );
             self.answer(answer.request, answer.result);
         }
@@ -176,7 +178,7 @@ impl ServerMcp {
                 let probe = DEFERRED.contains(&request.tool.as_str());
                 self.handle_server_tool(game, &def, request);
                 if probe {
-                    println!("{line} : essai demandé");
+                    say!("{line} : essai demandé");
                     handled += 1;
                     continue;
                 }
@@ -194,8 +196,8 @@ impl ServerMcp {
             }
             if let Some(entry) = self.log.entries().last() {
                 match &entry.result {
-                    Ok(s) => println!("{line} : {s}"),
-                    Err(e) => println!("{line} : erreur : {e}"),
+                    Ok(s) => say!("{line} : {s}"),
+                    Err(e) => say!("{line} : erreur : {e}"),
                 }
             }
             handled += 1;
@@ -271,6 +273,9 @@ pub fn call(game: &mut GameServer, tool: &str, args: &Map<String, Value>) -> Out
         return out;
     }
     if let Some(out) = crate::player_state::call(game, tool, args) {
+        return out;
+    }
+    if let Some(out) = crate::walking::call(game, tool, args) {
         return out;
     }
     if let Some(out) = crate::smoothing::call(game, tool, args) {

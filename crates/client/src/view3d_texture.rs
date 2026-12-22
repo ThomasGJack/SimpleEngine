@@ -199,8 +199,11 @@ pub fn render_texture(
         .rubble
         .extract(&mut scene.rubble(), world, (gpu, &mut *three), alpha)?;
     let near = eye.map(|e| (e - origin).as_vec3());
-    let look = crate::damage_view::Look::of(&scene, near, false);
+    let look = crate::damage_view::Look::of(&scene, near, alpha, false);
     models.dress_cars(&mut scene, world, (gpu, &mut *three), look);
+    models
+        .collisions
+        .extract(&mut scene, world, (gpu, &mut *three), (near, alpha))?;
     let agents = models.crowd.extract(&mut scene, world, gpu, three);
     for error in resolve_shaders(&mut scene, models, &mut Host { gpu, three }) {
         eprintln!("[rendu] {error}");

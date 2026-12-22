@@ -160,7 +160,7 @@ impl Demo {
         let scene = WebScene::of_world(world, (time + (alpha - 1.0) * step).max(0.0), alpha);
         let (rubble, person, files) = (&mut self.rubble, &mut self.person, &self.files);
         self.renderer
-            .draw_with(&scene, dt, &mut |extra: Extra3d<'_>| {
+            .draw_with(&scene, dt, None, &mut |extra: Extra3d<'_>| {
                 let mut broken = RubbleScene {
                     origin: extra.origin,
                     instances: &mut *extra.instances,

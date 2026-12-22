@@ -14,6 +14,7 @@
 pub mod bench;
 pub mod local;
 pub mod retry;
+pub mod screens;
 pub mod session;
 
 #[cfg(all(target_arch = "wasm32", feature = "online"))]

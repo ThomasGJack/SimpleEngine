@@ -17,6 +17,8 @@ use crate::movement::MoveInput;
 pub const BUTTON_WALK_JUMP: u8 = 2;
 /// À pied : accroupi (même bit que « au pas » : touche Ctrl).
 pub const BUTTON_WALK_CROUCH: u8 = 8;
+/// À pied : courir (même bit que le sprint d'un véhicule : touche Maj).
+pub const BUTTON_WALK_SPRINT: u8 = 4;
 
 /// État d'un personnage entre deux ticks. Composant de l'avatar côté serveur.
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq)]
@@ -37,6 +39,12 @@ pub struct WalkState {
     pub ride: Option<(u32, Vec3)>,
     /// Vitesse horizontale donnée par le vent (m/s).
     pub blown: Vec3,
+    /// Vitesse prise par ses jambes (m/s), quand le jeu règle une accélération.
+    pub moving: Vec3,
+    /// Endurance dépensée (s de course).
+    pub effort: f32,
+    /// Essoufflé : il ne court plus tant qu'il n'a pas récupéré.
+    pub winded: bool,
 }
 
 const GROUNDED: u8 = 1;
@@ -47,6 +55,10 @@ const FALLING: u8 = 16;
 const FLOOR: u8 = 32;
 const RIDE: u8 = 64;
 const BLOWN: u8 = 128;
+/// Second octet, présent seulement si l'un d'eux sert (jeux où l'on court).
+const MOVING: u8 = 1;
+const EFFORT: u8 = 2;
+const WINDED: u8 = 4;
 
 impl WalkState {
     /// Debout sur un sol immobile : l'état ordinaire, qui ne voyage pas.
@@ -59,9 +71,12 @@ impl WalkState {
         floor: None,
         ride: None,
         blown: Vec3::ZERO,
+        moving: Vec3::ZERO,
+        effort: 0.0,
+        winded: false,
     };
 
-    /// Octets de l'état (1 à 33), nombres en pleine précision.
+    /// Octets de l'état (1 à 50), nombres en pleine précision.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut flags = 0;
@@ -95,6 +110,27 @@ impl WalkState {
         if self.blown != Vec3::ZERO {
             out.extend(self.blown.x.to_le_bytes());
             out.extend(self.blown.z.to_le_bytes());
+        }
+        let mut run = 0;
+        for (on, bit) in [
+            (self.moving != Vec3::ZERO, MOVING),
+            (self.effort != 0.0, EFFORT),
+            (self.winded, WINDED),
+        ] {
+            if on {
+                run |= bit;
+            }
+        }
+        if run != 0 {
+            out.push(run);
+            if run & MOVING != 0 {
+                for x in self.moving.to_array() {
+                    out.extend(x.to_le_bytes());
+                }
+            }
+            if run & EFFORT != 0 {
+                out.extend(self.effort.to_le_bytes());
+            }
         }
         out
     }
@@ -131,6 +167,24 @@ impl WalkState {
         if has(BLOWN) {
             let mut number = || word().map(f32::from_le_bytes).filter(|x| x.is_finite());
             state.blown = Vec3::new(number()?, 0.0, number()?);
+        }
+        if let Some((&run, tail)) = rest.split_first() {
+            rest = tail;
+            if run == 0 || run & !(MOVING | EFFORT | WINDED) != 0 {
+                return None;
+            }
+            let mut number = || {
+                let (head, tail) = rest.split_first_chunk::<4>()?;
+                rest = tail;
+                Some(f32::from_le_bytes(*head)).filter(|x| x.is_finite())
+            };
+            if run & MOVING != 0 {
+                state.moving = Vec3::new(number()?, number()?, number()?);
+            }
+            if run & EFFORT != 0 {
+                state.effort = number()?;
+            }
+            state.winded = run & WINDED != 0;
         }
         rest.is_empty().then_some(state)
     }
@@ -169,6 +223,11 @@ pub trait ServerWalker: Send {
 
     /// Réglages envoyés aux clients à l'arrivée.
     fn config(&self) -> serde_json::Value;
+
+    /// Vitesse de course, en multiple de la vitesse de marche.
+    fn sprint(&self) -> f32 {
+        1.0
+    }
 }
 
 /// Plateforme sous les pieds du joueur local, avancée au même rythme que la prédiction.
@@ -307,6 +366,12 @@ mod tests {
                 ride: Some((77, Vec3::new(1.0, -2.0, 0.5))),
                 blown: Vec3::new(0.5, 0.0, -1.25),
                 ..WalkState::default()
+            },
+            WalkState {
+                moving: Vec3::new(3.0, 0.0, -4.5),
+                effort: 2.75,
+                winded: true,
+                ..WalkState::STANDING
             },
         ];
         for s in states {

@@ -309,3 +309,50 @@ fn stop_unloads_and_dependencies_start_first() {
     let cycle = manager.start("jeu", &mut host).unwrap_err().to_string();
     assert!(cycle.contains("circulaires"), "{cycle}");
 }
+
+/// Un projet a ses scripts libres à côté de ceux des ressources : le filtre des ressources ne
+/// les bloque pas, et ils se rechargent aussi à chaud.
+#[test]
+fn project_scripts_run_beside_the_resources() {
+    let base = temp_dir("libres");
+    let (resources, scripts) = (base.join("resources"), base.join("scripts"));
+    std::fs::create_dir_all(resources.join("demo/server")).unwrap();
+    std::fs::create_dir_all(scripts.join("ennemis")).unwrap();
+    std::fs::write(
+        resources.join("demo/demo.seres"),
+        "version = 1\nname = \"demo\"\n",
+    )
+    .unwrap();
+    let text = "function on_tick(self, dt) end\n";
+    for file in [
+        resources.join("demo/server/porte.luau"),
+        scripts.join("heros.luau"),
+        scripts.join("ennemis/loup.luau"),
+    ] {
+        std::fs::write(file, text).unwrap();
+    }
+    let mut manager = ResourceManager::scan(&resources, Side::Local).unwrap();
+    let registry = se_ecs::ComponentRegistry::with_base_components();
+    let mut host = ScriptHost::new(resources.clone(), registry).unwrap();
+    host.set_loose_folder(scripts.clone());
+    host.watch().unwrap();
+    manager.install_filter(&mut host);
+
+    // Ressource pas encore démarrée : ses scripts seuls attendent.
+    host.reload("heros.luau").unwrap();
+    host.reload("ennemis/loup.luau").unwrap();
+    assert!(host.reload("demo/server/porte.luau").is_err());
+    manager.start_all(&mut host);
+    host.reload("demo/server/porte.luau").unwrap();
+    // Un script absent est cherché, et annoncé, dans le dossier du projet.
+    let error = host.reload("fantome.luau").unwrap_err().to_string();
+    assert!(error.contains("scripts"), "{error}");
+
+    std::fs::write(scripts.join("heros.luau"), format!("-- v2\n{text}")).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !host.poll_changes().contains(&"heros.luau".to_owned()) {
+        assert!(std::time::Instant::now() < deadline, "pas de rechargement");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let _ = std::fs::remove_dir_all(&base);
+}

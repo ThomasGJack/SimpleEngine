@@ -25,7 +25,7 @@ Créer une entité, changer un composant, écrire un fichier : chaque modificati
 
 - Dans l'éditeur, **Ctrl+Z** annule aussi ce qu'a fait l'IA.
 - Le **Journal IA** garde la liste des appels de l'IA, avec leurs paramètres et leur résultat.
-- Pendant une partie, les scripts modifient le jeu des dizaines de fois par seconde. Ces changements ne vont pas dans l'historique : le bouton **Stop** remet la scène comme elle était avant **Play**.
+- Pendant une partie, les scripts modifient le jeu des dizaines de fois par seconde. Ces changements ne vont pas dans l'historique : le bouton **Arrêter** remet la scène comme elle était avant **Jouer**.
 
 ## 3. Un temps découpé en ticks
 
@@ -54,6 +54,8 @@ Une unité vaut **un mètre** et l'axe **Y pointe vers le haut**. La masse est e
 - **Ressource** : un morceau de jeu indépendant (l'inventaire, les quêtes), que l'on recharge sans arrêter la partie. Voir [Ressources et mises à jour à chaud](Ressources-et-mises-a-jour-a-chaud).
 - **Headless** : lancer le moteur sans fenêtre, pour un serveur ou des tests.
 - **MCP** : le protocole par lequel une IA pilote le moteur. Voir [Connecter une IA](Connecter-une-IA).
+
+**F9**, en jeu ou dans l'éditeur, dessine les formes de collision par-dessus les modèles : pratique quand un choc semble avoir lieu dans le vide.
 
 Les erreurs du moteur disent ce qui manque et ce qui existe, par exemple « entité 42 introuvable ; IDs existants : 1, 2, 7 ». Lis-les en entier : la solution y est souvent.
 

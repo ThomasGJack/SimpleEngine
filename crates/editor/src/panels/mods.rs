@@ -48,7 +48,7 @@ impl Viewer<'_> {
     pub(super) fn mods_ui(&mut self, ui: &mut Ui) {
         ui.label(
             RichText::new("Greffe : ce que les mods ont le droit de toucher dans ce jeu. Rien n'est ouvert par défaut.")
-                .color(color::MUTED),
+                .color(color::muted()),
         );
         if self.ui_state.mods.settings.is_none() && self.ui_state.mods.message.is_empty() {
             self.mods_call("mod_moddable_list", json!({}));
@@ -79,7 +79,7 @@ impl Viewer<'_> {
                     })
                     .unwrap_or_default();
                 if items.is_empty() {
-                    ui.label(RichText::new("(rien)").color(color::MUTED));
+                    ui.label(RichText::new("(rien)").color(color::muted()));
                 }
                 for item in items {
                     let mut on = true;
@@ -109,7 +109,7 @@ impl Viewer<'_> {
             });
         }
         if !p.message.is_empty() {
-            ui.label(RichText::new(&p.message).color(color::ERROR));
+            ui.label(RichText::new(&p.message).color(color::error()));
         }
         if ui.button("Relire le projet").clicked() {
             self.mods_call("mod_moddable_list", json!({}));

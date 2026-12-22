@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "description": "Parcours guidé « Jeu de voiture » : rouler, puis déplacer un virage.",
+  "project": "plateforme-2d",
+  "steps": [
+    {"tool": {"name": "tutorial_start", "args": {"guide": "jeu-de-voiture"}}},
+    {"expect": {"widget": "Fais un tour", "seconds": 60}},
+    {"click": "Jouer"},
+    {"expect": {"widget": "Arrête la partie", "seconds": 240}},
+    {"click": "Arrêter"},
+    {"expect": {"widget": "Trouve le circuit"}},
+    {"fill": {"field": "Chercher un objet…", "text": "Point 3"}},
+    {"click": {"label": "Point 3", "in": "Objets"}},
+    {"expect": {"widget": "Déplace un virage"}},
+    {"fill": {"field": {"field": "Position"}, "text": "40"}},
+    {"expect": {"widget": "Essaie ton virage", "seconds": 60}},
+    {"click": "Jouer"},
+    {"expect": {"widget": "Arrête la partie", "seconds": 240}},
+    {"click": "Arrêter"},
+    {"expect": {"widget": "Enregistre"}},
+    {"key": "Ctrl+S"},
+    {"expect": {"widget": "Bravo !", "seconds": 30}}
+  ]
+}

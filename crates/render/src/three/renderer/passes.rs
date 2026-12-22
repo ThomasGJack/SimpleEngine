@@ -741,7 +741,7 @@ impl Renderer3d {
 
     /// Branche les instances du groupe `index` : compactées par le tri sur le GPU (phase 93, le
     /// dessin est alors indirect) ou telles quelles. `compacted` : ce qui est déjà branché.
-    fn group_source<'a>(
+    pub(super) fn group_source<'a>(
         &'a self,
         pass: &mut wgpu::RenderPass<'_>,
         (index, g): (usize, &DrawGroup),
@@ -762,7 +762,7 @@ impl Renderer3d {
     }
 
     /// Dessine un maillage d'un groupe, avec les instances de [`Self::group_source`].
-    fn draw_mesh(
+    pub(super) fn draw_mesh(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         g: &DrawGroup,

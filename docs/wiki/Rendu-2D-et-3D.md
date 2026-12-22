@@ -6,7 +6,7 @@ Le rendu, c'est tout ce qui transforme ta scène en image. Après cette page, tu
 
 ## Un jeu en 2D
 
-Une image posée dans la scène s'appelle un **sprite**. Glisse un PNG du panneau **Assets** dans la vue, ou dis à l'IA : « crée un donjon en 2D avec des torches ».
+Une image posée dans la scène s'appelle un **sprite**. Glisse un PNG du panneau **Fichiers** dans la vue, ou dis à l'IA : « crée un donjon en 2D avec des torches ».
 
 | Besoin | Composant | Outil MCP |
 |---|---|---|
@@ -43,7 +43,7 @@ Un décor 3D peut aussi accueillir des images qui font face à la caméra, avec 
 
 ## Un jeu en 3D
 
-Le moteur lit les modèles `.glb`, le format que Blender exporte directement. Glisse le fichier depuis **Assets**, ou utilise une forme intégrée comme `@cube`, `@sphere`, `@arbre` ou un des meubles.
+Le moteur lit les modèles `.glb`, le format que Blender exporte directement. Glisse le fichier depuis **Fichiers**, ou utilise une forme intégrée comme `@cube`, `@sphere`, `@arbre` ou un des meubles.
 
 | Besoin | Composant | Outil MCP |
 |---|---|---|

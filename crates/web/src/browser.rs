@@ -21,7 +21,9 @@ use renet2_netcode::{
     WebServerDestination, WebSocketClient, WebSocketClientConfig, WebTransportClient,
     WebTransportClientConfig, webtransport_is_available,
 };
-use se_net::{BUTTON_WALK_CROUCH, BUTTON_WALK_JUMP, MoveInput, NETCODE_PROTOCOL_ID};
+use se_net::{
+    BUTTON_WALK_CROUCH, BUTTON_WALK_JUMP, BUTTON_WALK_SPRINT, MoveInput, NETCODE_PROTOCOL_ID,
+};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
@@ -30,6 +32,7 @@ use crate::bench::Bench;
 use crate::canvas::Renderer;
 use crate::log;
 use crate::retry::Retry;
+use crate::screens::Screens;
 use crate::session::WebSession;
 use crate::sound::Sounds;
 
@@ -82,14 +85,75 @@ fn set_messages(text: &str) {
     }
 }
 
+/// Ligne de saisie du chat (`<input id="chat">`).
+fn chat_line() -> Option<web_sys::HtmlInputElement> {
+    let document = web_sys::window()?.document()?;
+    document.get_element_by_id("chat")?.dyn_into().ok()
+}
+
+/// Entrée envoie la ligne, Échap l'abandonne ; pendant la saisie, aucune touche ne va au jeu.
+fn listen_chat(gestures: &Rc<RefCell<Gestures>>) -> Result<(), JsValue> {
+    let Some(line) = chat_line() else {
+        return Ok(());
+    };
+    let (gestures, field) = (gestures.clone(), line.clone());
+    let closure =
+        Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(move |e: web_sys::KeyboardEvent| {
+            e.stop_propagation();
+            // Entrée choisit aussi un mot dans la liste d'un clavier japonais ou chinois.
+            let send = e.key() == "Enter" && !e.is_composing();
+            if send {
+                gestures.borrow_mut().chat.push(field.value());
+            }
+            if send || e.key() == "Escape" {
+                field.set_value("");
+                let _ = field.blur();
+            }
+        });
+    line.add_event_listener_with_callback("keydown", closure.as_ref().unchecked_ref())?;
+    closure.forget();
+    Ok(())
+}
+
 /// Mémoire de l'onglet : elle survit à un rechargement, sans être partagée entre deux onglets
 /// (deux joueurs du même ordinateur ne se volent pas leur partie).
 fn storage() -> Option<web_sys::Storage> {
     web_sys::window()?.session_storage().ok()?
 }
 
+/// Mémoire du navigateur pour ce site : réglages du joueur, gardés d'une partie à l'autre.
+fn settings() -> Option<web_sys::Storage> {
+    web_sys::window()?.local_storage().ok()?
+}
+
+/// Place des réglages du joueur dans [`settings`].
+const SETTINGS_KEY: &str = "se-reglages";
+
 /// Glissement (px) d'un doigt à partir duquel le joueur avance.
 const TOUCH_DEAD_ZONE: f32 = 18.0;
+
+/// Geste de la souris ou d'un doigt.
+struct Pointer {
+    kind: &'static str,
+    id: i32,
+    /// Place dans la page (px CSS).
+    at: glam::Vec2,
+    touch: bool,
+}
+
+/// Ce que le joueur a fait depuis la dernière image.
+#[derive(Default)]
+struct Gestures {
+    /// Touches pressées : place sur le clavier, texte.
+    pressed: Vec<(String, String)>,
+    pointers: Vec<Pointer>,
+    /// Lignes de chat à envoyer.
+    chat: Vec<String>,
+    /// La page a perdu le clavier et les doigts.
+    released: bool,
+    /// Un menu est ouvert : la page ne garde aucune touche pour elle.
+    menu: bool,
+}
 
 /// Doigts posés : le premier glisse pour marcher, un second doigt fait sauter.
 #[derive(Default)]
@@ -265,7 +329,11 @@ struct App {
     attempt: Option<Attempt>,
     renderer: Renderer,
     keys: Rc<RefCell<HashSet<String>>>,
-    touch: Rc<RefCell<Touch>>,
+    touch: Touch,
+    gestures: Rc<RefCell<Gestures>>,
+    screens: Screens,
+    /// Le joueur a choisi « Quitter ».
+    quit: bool,
     sounds: Rc<RefCell<Sounds>>,
     /// Place du jeton de la partie dans la mémoire de l'onglet.
     token_key: String,
@@ -312,6 +380,9 @@ fn drive(
 
 impl App {
     fn input(&self) -> MoveInput {
+        if self.screens.takes_input() {
+            return MoveInput::default();
+        }
         let keys = self.keys.borrow();
         let held = |codes: &[&str]| codes.iter().any(|c| keys.contains(*c));
         let x = i8::from(held(&["ArrowRight", "KeyD"])) - i8::from(held(&["ArrowLeft", "KeyA"]));
@@ -323,7 +394,10 @@ impl App {
         if held(&["ControlLeft", "KeyC"]) {
             buttons |= BUTTON_WALK_CROUCH;
         }
-        let touch = self.touch.borrow();
+        if held(&["ShiftLeft", "ShiftRight"]) {
+            buttons |= BUTTON_WALK_SPRINT;
+        }
+        let touch = &self.touch;
         if touch.jump.is_some() {
             buttons |= BUTTON_WALK_JUMP;
         }
@@ -342,7 +416,9 @@ impl App {
         self.last = time;
         let input = self.input();
         drive(&mut self.session, &mut self.transport, dt, input);
-        self.reconnect(time, dt);
+        if !self.quit {
+            self.reconnect(time, dt);
+        }
         dt
     }
 
@@ -403,16 +479,23 @@ impl App {
     }
 
     fn frame(&mut self, time: f64) {
+        self.play_gestures();
         let dt = self.step(time);
         self.renderer.request_files(self.session.wanted_files());
+        self.renderer.request_files(self.screens.wanted());
         for (path, content) in self.renderer.take_files() {
+            if self.screens.give(&path, &content) {
+                continue;
+            }
             if let Err(e) = &content {
                 log(&format!("Toile : {e}"));
             }
             self.session.give_file(&path, content);
         }
         let scene = self.session.scene();
-        self.renderer.draw(&scene, dt.as_secs_f32());
+        self.play_screens(dt.as_secs_f32());
+        self.renderer
+            .draw(&scene, dt.as_secs_f32(), self.screens.flow());
         self.frames += 1;
         self.sounds.borrow_mut().update(&scene.sounds());
         if self.frames % 10 == 1 {
@@ -422,6 +505,13 @@ impl App {
             json["backend"] = self.renderer.backend.clone().into();
             json["render"] = serde_json::to_value(&self.renderer.report).unwrap_or_default();
             json["frames"] = self.frames.into();
+            json["widgets"] = serde_json::json!(self.screens.widgets());
+            json["screens"] = self
+                .screens
+                .flow()
+                .map(|f| f.stack())
+                .unwrap_or_default()
+                .into();
             json["sounds"] = self.sounds.borrow().playing().into();
             json["notes"] = self.session.notes().map(|n| n.text.clone()).collect();
             publish(&json.to_string());
@@ -431,6 +521,84 @@ impl App {
         }
         self.show_text(scene.entities.len(), dt.as_secs_f32());
         self.measure(time, scene.own().is_some());
+    }
+
+    /// Touches et gestes depuis la dernière image : d'abord pour les écrans, sinon pour le jeu.
+    fn play_gestures(&mut self) {
+        let (pressed, pointers, chat, released) = {
+            let mut gestures = self.gestures.borrow_mut();
+            (
+                std::mem::take(&mut gestures.pressed),
+                std::mem::take(&mut gestures.pointers),
+                std::mem::take(&mut gestures.chat),
+                std::mem::take(&mut gestures.released),
+            )
+        };
+        if released {
+            self.touch = Touch::default();
+        }
+        for line in chat {
+            self.session.send_chat(&line);
+        }
+        for (code, key) in pressed {
+            if self.screens.key(&code, &key) {
+                // Une touche prise par un menu ne fait pas avancer le joueur quand il se ferme.
+                self.keys.borrow_mut().remove(&code);
+            } else if code == "Enter" {
+                // Comme sur PC : Entrée ouvre le chat.
+                if let Some(line) = chat_line() {
+                    let _ = line.focus();
+                }
+            }
+        }
+        for pointer in pointers {
+            let down = pointer.kind == "pointerdown";
+            let taken = self
+                .screens
+                .pointer(pointer.at / self.renderer.page_size(), down);
+            // Un doigt déjà posé sur le jeu se lève aussi pour lui.
+            if pointer.touch && !(taken && down) {
+                self.touch.event(pointer.kind, pointer.id, pointer.at);
+            }
+        }
+        if self.screens.takes_input() {
+            self.touch = Touch::default();
+        }
+    }
+
+    /// Écrans du jeu : ordres du serveur, valeurs liées, boutons du joueur.
+    fn play_screens(&mut self, dt: f32) {
+        for order in self.session.take_screen_orders() {
+            self.screens.order(order);
+        }
+        let session = &self.session;
+        let size = self.renderer.size();
+        let events = self.screens.frame(size, dt, &|path| session.resolve(path));
+        for error in self.screens.take_errors() {
+            log(&format!("Toile : {error}"));
+        }
+        for event in &events {
+            if let se_ui::FlowEvent::Action { action, screen, .. } = event {
+                log(&format!("Toile : action « {action} » (écran {screen})"));
+            }
+        }
+        for message in se_ui::orders::report(&events) {
+            self.session.tell_scripts(message);
+        }
+        if let Some(saved) = self.screens.take_saved()
+            && let Some(storage) = settings()
+        {
+            let _ = storage.set_item(SETTINGS_KEY, &saved);
+        }
+        self.sounds.borrow_mut().volume = self.screens.volume();
+        self.gestures.borrow_mut().menu = self.screens.takes_input();
+        let quit = events
+            .iter()
+            .any(|e| matches!(e, se_ui::FlowEvent::Action { action, .. } if action == "quit"));
+        if quit && !self.quit {
+            self.quit = true;
+            self.leave();
+        }
     }
 
     /// Chronomètre l'image ; à la fin, envoie le résultat au programme qui a ouvert la page.
@@ -465,6 +633,9 @@ impl App {
             self.played += dt;
         }
         let mut text = match self.session.state() {
+            _ if self.quit => {
+                "Vous avez quitté la partie. Recharger la page pour y revenir.".to_owned()
+            }
             SessionState::Connecting => "Connexion au jeu…".to_owned(),
             SessionState::Disconnected(_) if !self.retry.gave_up(self.last) => {
                 if self.session.token().is_some() {
@@ -479,7 +650,8 @@ impl App {
                     .to_owned()
             }
             SessionState::Connected if self.played < HELP_SECONDS => {
-                "Flèches ou ZQSD pour bouger, Espace pour sauter, C pour s'accroupir. \
+                "Flèches ou ZQSD pour bouger, Espace pour sauter, C pour s'accroupir, \
+                 Entrée pour écrire aux autres. \
                  Sur un écran tactile : glisser un doigt pour marcher, toucher avec un second pour \
                  sauter."
                     .to_owned()
@@ -537,15 +709,23 @@ async fn run() -> Result<(), JsValue> {
     ));
 
     let keys = Rc::new(RefCell::new(HashSet::new()));
+    let gestures = Rc::new(RefCell::new(Gestures::default()));
     for (event, down) in [("keydown", true), ("keyup", false)] {
-        let keys = keys.clone();
+        let (keys, gestures) = (keys.clone(), gestures.clone());
         let closure =
             Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(move |e: web_sys::KeyboardEvent| {
                 let code = e.code();
-                if code.starts_with("Arrow") || code == "Space" {
+                let mut gestures = gestures.borrow_mut();
+                // Les raccourcis du navigateur (recharger, chercher…) restent à lui.
+                let shortcut = e.ctrl_key() || e.meta_key() || e.alt_key();
+                if code.starts_with("Arrow") || code == "Space" || (gestures.menu && !shortcut) {
                     e.prevent_default();
                 }
                 if down {
+                    // AltGr écrit des lettres : il compte comme Ctrl + Alt.
+                    if !shortcut || (e.ctrl_key() && e.alt_key()) {
+                        gestures.pressed.push((code.clone(), e.key()));
+                    }
                     keys.borrow_mut().insert(code);
                 } else {
                     keys.borrow_mut().remove(&code);
@@ -555,23 +735,27 @@ async fn run() -> Result<(), JsValue> {
         closure.forget();
     }
 
+    listen_chat(&gestures)?;
+
     // Fenêtre quittée touche enfoncée : le navigateur n'envoie jamais le relâchement.
-    let touch = Rc::new(RefCell::new(Touch::default()));
-    let (held, fingers) = (keys.clone(), touch.clone());
+    let held = keys.clone();
+    let released = gestures.clone();
     let blur = Closure::<dyn FnMut()>::new(move || {
         held.borrow_mut().clear();
-        *fingers.borrow_mut() = Touch::default();
+        released.borrow_mut().released = true;
     });
     window.add_event_listener_with_callback("blur", blur.as_ref().unchecked_ref())?;
     blur.forget();
     for event in ["pointerdown", "pointermove", "pointerup", "pointercancel"] {
-        let touch = touch.clone();
+        let gestures = gestures.clone();
         let closure =
             Closure::<dyn FnMut(web_sys::PointerEvent)>::new(move |e: web_sys::PointerEvent| {
-                if e.pointer_type() == "touch" {
-                    let at = glam::Vec2::new(e.client_x() as f32, e.client_y() as f32);
-                    touch.borrow_mut().event(event, e.pointer_id(), at);
-                }
+                gestures.borrow_mut().pointers.push(Pointer {
+                    kind: event,
+                    id: e.pointer_id(),
+                    at: glam::Vec2::new(e.client_x() as f32, e.client_y() as f32),
+                    touch: e.pointer_type() == "touch",
+                });
             });
         window.add_event_listener_with_callback(event, closure.as_ref().unchecked_ref())?;
         closure.forget();
@@ -608,7 +792,14 @@ async fn run() -> Result<(), JsValue> {
         attempt: None,
         renderer,
         keys,
-        touch,
+        touch: Touch::default(),
+        gestures,
+        screens: Screens::new(
+            settings()
+                .and_then(|s| s.get_item(SETTINGS_KEY).ok().flatten())
+                .as_deref(),
+        ),
+        quit: false,
         sounds,
         token_key,
         last: window.performance().map_or(0.0, |p| p.now()),

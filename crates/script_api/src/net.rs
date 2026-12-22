@@ -16,8 +16,7 @@ use serde_json::{Value, json};
 
 use crate::{Args, Functions, find};
 
-/// Sorte des messages de module qui portent les messages des scripts.
-pub const SCRIPT_MESSAGE_KIND: &str = "script";
+pub use se_net::protocol::SCRIPT_MESSAGE_KIND;
 /// Messages acceptés d'un même joueur par tick ; les suivants sont ignorés.
 pub const MAX_MESSAGES_PER_TICK: usize = 32;
 
@@ -185,6 +184,27 @@ fn emit(world: &mut World, to: Option<EntityId>, payload: Value) {
         .push(OutgoingMessage { to, payload });
 }
 
+/// Envoie un message aux scripts d'un joueur.
+pub(crate) fn to_player(world: &mut World, player: EntityId, payload: Value) -> Result<(), String> {
+    let e = find(world, player)?;
+    if world.get::<Player>(e).is_none() {
+        let names: Vec<String> = player_list(world)
+            .into_iter()
+            .map(|(id, name)| format!("{id} ({name})"))
+            .collect();
+        return Err(format!(
+            "l'entité {player} n'est pas un joueur ; joueurs : {}",
+            if names.is_empty() {
+                "aucun".to_owned()
+            } else {
+                names.join(", ")
+            }
+        ));
+    }
+    emit(world, Some(player), payload);
+    Ok(())
+}
+
 fn send(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
     let player = a.id("player")?;
     let payload = payload(a)?;
@@ -194,22 +214,7 @@ fn send(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value,
         }
         NetRole::Local => receive(world, &payload, None)?,
         NetRole::Server => {
-            let e = find(world, player)?;
-            if world.get::<Player>(e).is_none() {
-                let names: Vec<String> = player_list(world)
-                    .into_iter()
-                    .map(|(id, name)| format!("{id} ({name})"))
-                    .collect();
-                return Err(format!(
-                    "l'entité {player} n'est pas un joueur ; joueurs : {}",
-                    if names.is_empty() {
-                        "aucun".to_owned()
-                    } else {
-                        names.join(", ")
-                    }
-                ));
-            }
-            emit(world, Some(player), payload);
+            to_player(world, player, payload)?;
         }
     }
     Ok(Value::Null)

@@ -1,7 +1,7 @@
 """Produit docs/wiki/Outils-MCP.md à partir d'un éditeur ouvert.
 
 Usage : lancer l'éditeur sur un projet, puis
-    python3 tools/wiki/outils_mcp.py <projet>/.simpleengine/mcp.toml
+    python3 tools/wiki/outils_mcp.py <fichier mcp.toml de l'éditeur, écrit dans sa console>
 Rien à installer : seule la bibliothèque standard de Python est utilisée.
 """
 

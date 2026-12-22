@@ -23,8 +23,7 @@ trap 'rm -rf -- "${TMPDIR:?}"' EXIT
 # Phase 103 : cargo-nextest lance tous les tests de tous les binaires en parallèle
 # (`cargo install cargo-nextest --locked`) ; sinon repli sur `cargo test`.
 if cargo nextest --version >/dev/null 2>&1; then
-  echo "==> cargo nextest run"
-  cargo nextest run --workspace
+  scripts/ci-essais.sh
   echo "==> cargo test --doc"
   cargo test --workspace --doc
 else

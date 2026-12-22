@@ -26,6 +26,8 @@ const MAX_SLIDES: usize = 5;
 const MAX_FALL_SPEED: f32 = 55.0;
 /// Profondeur (m) où l'on cherche un sol avant de conclure qu'il n'y en a pas.
 const GROUND_SEARCH: f32 = 1000.0;
+/// Part de l'endurance à retrouver avant de courir à nouveau après un essoufflement.
+const SECOND_WIND: f32 = 0.3;
 
 /// Point de vue d'un jeu 2D.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -59,6 +61,16 @@ pub struct CharacterConfig {
     pub gravity: f32,
     /// Part de la vitesse gardée en position accroupie (0 à 1).
     pub crouch_speed: f32,
+    /// Vitesse de course (touche Maj), en multiple de la vitesse de marche ; 1 = on ne court pas.
+    pub sprint_speed: f32,
+    /// Accélération pour atteindre la vitesse voulue (m/s²) ; 0 = tout de suite.
+    pub acceleration: f32,
+    /// Freinage quand on ralentit ou s'arrête (m/s²) ; 0 = tout de suite.
+    pub braking: f32,
+    /// Endurance : durée de course avant l'essoufflement (s) ; 0 = sans limite.
+    pub stamina: f32,
+    /// Durée pour retrouver toute l'endurance sans courir (s).
+    pub stamina_recovery: f32,
     /// Force de poussée sur les objets (N).
     pub push_force: f32,
     /// Masse (kg), face au vent.
@@ -82,6 +94,11 @@ impl Default for CharacterConfig {
             jump_height: 1.0,
             gravity: 9.81,
             crouch_speed: 0.5,
+            sprint_speed: 1.0,
+            acceleration: 0.0,
+            braking: 0.0,
+            stamina: 0.0,
+            stamina_recovery: 8.0,
             push_force: 400.0,
             mass: 75.0,
             grip: 0.7,
@@ -166,6 +183,36 @@ impl CharacterConfig {
             "entre 0 et 1",
         )?;
         check(
+            (1.0..=10.0).contains(&self.sprint_speed),
+            "sprint_speed",
+            self.sprint_speed,
+            "entre 1, on ne court pas, et 10 fois la marche",
+        )?;
+        check(
+            self.acceleration >= 0.0,
+            "acceleration",
+            self.acceleration,
+            "doit être ≥ 0 ; 0 = vitesse voulue tout de suite",
+        )?;
+        check(
+            self.braking >= 0.0,
+            "braking",
+            self.braking,
+            "doit être ≥ 0 ; 0 = arrêt immédiat",
+        )?;
+        check(
+            self.stamina >= 0.0,
+            "stamina",
+            self.stamina,
+            "doit être ≥ 0 ; 0 = sans limite",
+        )?;
+        check(
+            self.stamina_recovery > 0.0,
+            "stamina_recovery",
+            self.stamina_recovery,
+            "doit être > 0",
+        )?;
+        check(
             self.push_force >= 0.0,
             "push_force",
             self.push_force,
@@ -216,6 +263,50 @@ impl CharacterConfig {
         (half, self.radius, SKIN + half + self.radius)
     }
 
+    /// Vitesse choisie par le personnage pendant ce pas (m/s) : course, élan, essoufflement.
+    fn gait(&self, s: &mut CharacterState, input: &CharacterInput, dt: f32) -> Vec3 {
+        let mut target = input.wish;
+        if s.crouched {
+            target *= self.crouch_speed;
+        }
+        let runs = input.sprint
+            && self.sprint_speed > 1.0
+            && !s.crouched
+            && !s.winded
+            && input.wish != Vec3::ZERO;
+        if runs {
+            target *= self.sprint_speed;
+        }
+        if self.sprint_speed > 1.0 && self.stamina > 0.0 {
+            if runs {
+                s.effort = (s.effort + dt).min(self.stamina);
+                s.winded = s.effort >= self.stamina;
+            } else {
+                s.effort = (s.effort - self.stamina * dt / self.stamina_recovery).max(0.0);
+                s.winded &= s.effort > self.stamina * (1.0 - SECOND_WIND);
+            }
+        } else {
+            (s.effort, s.winded) = (0.0, false);
+        }
+        if self.acceleration <= 0.0 && self.braking <= 0.0 {
+            s.moving = Vec3::ZERO;
+            return target;
+        }
+        // Freiner ou accélérer : selon que la vitesse voulue est plus petite ou plus grande.
+        let slows = target.length_squared() < s.moving.length_squared();
+        let rate = if slows {
+            self.braking
+        } else {
+            self.acceleration
+        };
+        s.moving = if rate > 0.0 {
+            s.moving + (target - s.moving).clamp_length_max(rate * dt)
+        } else {
+            target
+        };
+        s.moving
+    }
+
     fn walkable_y(&self) -> f32 {
         self.max_slope.to_radians().cos()
     }
@@ -242,9 +333,29 @@ pub struct CharacterState {
     pub ground_velocity: Vec3,
     /// Vitesse horizontale donnée par le vent (m/s).
     pub blown: Vec3,
+    /// Vitesse prise par ses jambes (m/s), quand `acceleration` ou `braking` est réglé.
+    pub moving: Vec3,
+    /// Endurance dépensée (s de course) ; 0 = frais.
+    pub effort: f32,
+    /// Essoufflé : il ne court plus tant qu'il n'a pas récupéré.
+    pub winded: bool,
     /// Entité sous les pieds. Propre à chaque machine.
     #[serde(skip)]
     pub ground: Option<Entity>,
+}
+
+impl CharacterState {
+    /// Un mur arrête l'élan des jambes : seule la vitesse réellement faite reste.
+    fn lose_momentum(&mut self, travelled: Vec3) {
+        let speed = self.moving.length();
+        if speed > 0.0 {
+            let heading = self.moving / speed;
+            let gone = travelled.dot(heading);
+            if gone < speed * 0.9 {
+                self.moving = heading * gone.max(0.0);
+            }
+        }
+    }
 }
 
 /// Ce que veut le personnage pendant un pas.
@@ -257,6 +368,8 @@ pub struct CharacterInput {
     pub jump: bool,
     /// Bouton « accroupi » tenu.
     pub crouch: bool,
+    /// Bouton de course tenu (sans effet si `sprint_speed` vaut 1).
+    pub sprint: bool,
     /// Vitesse de l'air autour de lui (m/s), écrite par le moteur à chaque pas.
     #[serde(skip)]
     pub air: Vec3,
@@ -641,10 +754,18 @@ pub(crate) fn step<S: Space>(
     }
     let set_down = p;
     if top_down {
-        let moved = mover.slide_flat(p, input.wish * dt);
+        s.crouched = false;
+        let wish = config.gait(&mut s, input, dt);
+        let moved = mover.slide_flat(p, wish * dt);
+        s.lose_momentum((moved - p) / dt);
         return CharacterStep {
             position: moved,
-            state: CharacterState::default(),
+            state: CharacterState {
+                moving: s.moving,
+                effort: s.effort,
+                winded: s.winded,
+                ..CharacterState::default()
+            },
             pushes: mover.pushes,
             carried: set_down - position,
         };
@@ -671,10 +792,7 @@ pub(crate) fn step<S: Space>(
         s.crouched = false;
     }
     mover.capsule = config.capsule(s.crouched);
-    let mut wish = flat(input.wish);
-    if s.crouched {
-        wish *= config.crouch_speed;
-    }
+    let mut wish = flat(config.gait(&mut s, input, dt));
 
     let asked = wish.length();
     let height = config.height_of(s.crouched);
@@ -782,6 +900,8 @@ pub(crate) fn step<S: Space>(
             s.blown = heading * gone.max(0.0);
         }
     }
+
+    s.lose_momentum(flat(p - start) / dt - s.blown);
 
     if let Some(touch) = support {
         // Contre une dalle de plusieurs centaines de mètres, le balayage peut finir deux

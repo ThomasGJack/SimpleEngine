@@ -24,7 +24,7 @@ Dans l'éditeur, ouvre le panneau **Atelier**, à côté de l'inspecteur.
 
 Une couleur et des places se disent aussi : « une voiture rouge 7 places ». Pour en changer ensuite : « mets-la en bleu ».
 
-**Rendre le volant** arrête la conduite ; **Stop** remet la scène comme avant.
+**Rendre le volant** arrête la conduite ; **Arrêter** remet la scène comme avant.
 
 ## Exemples
 
@@ -166,7 +166,7 @@ Chaque pièce a un état, de 100 % à 0. Elle s'use en servant, et un choc abîm
 | `vehicle_bench` | banc d'essai, avec courbes |
 | `vehicle_leak` | perce, bouche ou remplit une coque |
 | `vehicle_sonar` | écoute sous l'eau |
-| `vehicle_repair` | répare une pièce ou tout le véhicule |
+| `vehicle_repair` | répare une pièce, la carrosserie ou tout le véhicule |
 | `vehicle_convert` | traduit un ancien véhicule en pièces |
 
 Tout s'annule avec `undo`.

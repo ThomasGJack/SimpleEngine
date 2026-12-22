@@ -5,6 +5,9 @@
 //! avec les outils propres au serveur (`list_players`, `server_metrics`, `spawn_bots`,
 //! `kick_bots`) en plus de ceux du moteur, et les ressources de la phase 11.
 
+#[macro_use]
+pub mod say;
+
 pub mod actions;
 pub mod admin;
 pub mod building;
@@ -27,6 +30,7 @@ pub mod shown;
 pub mod shutdown;
 pub mod smoothing;
 pub mod social;
+pub mod walking;
 pub mod world_sounds;
 
 use std::path::{Path, PathBuf};
@@ -114,6 +118,8 @@ pub struct GameServer {
     pub xr: se_xr::XrServer,
     /// Dernier refus VR écrit dans la console.
     xr_logged: Option<Instant>,
+    /// Allure des joueurs donnée à leurs animations.
+    graph_feed: walking::GraphFeed,
     /// Phase 141 : gestes des joueurs (portes, objets) validés et confirmés.
     pub actions: se_action::ActionServer,
     /// Phase 141 : essai `action_probe` en cours.
@@ -245,11 +251,11 @@ impl GameServer {
             &mut engine,
             se_gameplay::GameplayConfig::new(data_root.clone()),
         )? {
-            println!("données de gameplay : {e}");
+            say!("données de gameplay : {e}");
         }
         // Matériaux réels (phase 152) : `material.*` et les `.semat` du projet.
         if let Err(e) = se_script::install_matter(&mut engine.world, &asset_root_of(config)) {
-            println!("matériaux du projet : {e}");
+            say!("matériaux du projet : {e}");
         }
         // Phase 69 : mini IA (cerveaux sur le navmesh, mini vies, dialogues, apprentissage
         // borné), avant les ressources pour que leurs scripts aient `living.*` et `talk.*`.
@@ -257,9 +263,14 @@ impl GameServer {
         // Phase 136 : physique, navigation et réseau dans les scripts.
         se_script_api::install(&mut engine)?;
         engine.world.insert_resource(se_script_api::NetRole::Server);
+        engine
+            .world
+            .insert_resource(se_trail::TrailLibrary::new(&asset_root_of(config)));
         if let Some(dir) = resources {
-            let manager = resources::start_resources(&mut engine, dir)?;
+            let manager = resources::start_resources(&mut engine, dir, &asset_root_of(config))?;
             engine.world.insert_non_send(manager);
+        } else {
+            resources::start_scene_scripts(&mut engine, &asset_root_of(config))?;
         }
         let resources = resources.is_some();
         // Animation avancée (phase 31) : interactions à deux décidées ici, graphes, émotes.
@@ -299,11 +310,12 @@ impl GameServer {
         if !engine.registry.contains("Data") {
             se_script::register_script_component(&mut engine.registry)?;
         }
+        se_script::share_registry(&mut engine.world, &engine.registry);
         let mut restored = false;
         if let Some(dir) = restore {
             let count = load_world_snapshot(&mut engine.world, &engine.registry, dir)?;
             if let Some(count) = count {
-                println!(
+                say!(
                     "monde restauré depuis « {} » : {count} entités répliquées",
                     dir.join(WORLD_SAVE_FILE).display()
                 );
@@ -312,7 +324,7 @@ impl GameServer {
         }
         if let Some(scene) = config.scene.as_ref().filter(|_| !restored) {
             let count = load_replicated_scene(&mut engine, scene)?;
-            println!("scène « {} » : {count} entités répliquées", scene.display());
+            say!("scène « {} » : {count} entités répliquées", scene.display());
         }
         let admin = ServerAdmin::start(&admin, &config.name)?;
         // Monde modifiable (phase 29) : installé, rechargé depuis la base (qui fait foi).
@@ -376,7 +388,7 @@ impl GameServer {
         let mut config = config.clone();
         if let Some(city) = &city {
             city.configure(&mut config);
-            println!(
+            say!(
                 "ville vivante : {} bâtiments, {} commerces, {} piétons, {} voitures, {} à conduire",
                 city.plan.city.buildings.len(),
                 city.plan.shops.len(),
@@ -413,9 +425,7 @@ impl GameServer {
             if let Some(dir) = journal {
                 let recovered = p.open_journal(dir)?;
                 if recovered > 0 {
-                    println!(
-                        "journal des joueurs : {recovered} joueur(s) repris, pas encore en base"
-                    );
+                    say!("journal des joueurs : {recovered} joueur(s) repris, pas encore en base");
                 }
             }
             net.set_session_loader(p.loader());
@@ -456,6 +466,7 @@ impl GameServer {
             mods: None,
             xr: se_xr::XrServer::default(),
             xr_logged: None,
+            graph_feed: walking::GraphFeed::default(),
             actions: se_action::ActionServer::default(),
             probe: None,
             net_probe: None,
@@ -526,7 +537,8 @@ impl GameServer {
                 p.ground_below(to + glam::Vec3::Y * 0.5, 4000.0, &filter)
             })
             .map(|hit| hit.point.y);
-        let height = below.unwrap_or_else(|| se_vehicle::world_ground(world).0.height(to.x, to.z));
+        let height =
+            below.unwrap_or_else(|| se_vehicle::world_ground(world).ground.height(to.x, to.z));
         if let Some(mut transform) = self
             .engine
             .world
@@ -555,6 +567,7 @@ impl GameServer {
             let _s = profiler.scope("entrées");
             se_action::ActionServer::hold_dead_players(&mut self.engine.world);
             self.net.apply_inputs(&mut self.engine.world, step);
+            self.graph_feed.run(&mut self.engine.world, step);
             se_action::ActionServer::free_dead_hands(&mut self.engine.world, &mut self.xr);
             self.xr.tick(&mut self.net, &mut self.engine.world);
             for event in self.xr.drain_events() {

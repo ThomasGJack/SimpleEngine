@@ -34,7 +34,7 @@
     {"expect": {"entity": "c", "component": "Transform", "path": "/translation/1", "value": 0.0}},
     {"key": "Ctrl+G"},
     {"expect": {"entities": 7, "selected": "groupe", "selection": 1}},
-    {"click": {"label": "Replier groupe", "in": "Hiérarchie"}},
+    {"click": {"label": "Replier groupe", "in": "Objets"}},
     {"expect": {"widget": "Déplier groupe", "no_widget": "c 2"}},
     {"drag": {"from": {"world": [2, -2]}, "to": {"world": [2, -1]}}},
     {"key": "Ctrl+Z"},
