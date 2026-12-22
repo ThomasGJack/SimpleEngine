@@ -716,9 +716,9 @@ fn a_thin_drum_collapses_under_vacuum() {
         }),
         ..GasVolume::new(se_ecs::GasShape::Cylinder, [0.57, 0.85, 0.57])
     };
-    let burst = burst_pressure(&drum(0.001), &library).unwrap().unwrap();
-    let crush = collapse_pressure(&drum(0.001), &library).unwrap().unwrap();
+    let burst = burst_pressure(&drum(0.001), library).unwrap().unwrap();
+    let crush = collapse_pressure(&drum(0.001), library).unwrap().unwrap();
     println!("fût : {burst} Pa dedans, {crush} Pa dehors");
     assert!(burst > 5e5 && crush < 0.7 * SEA_LEVEL && crush > 0.2 * SEA_LEVEL);
-    assert!(collapse_pressure(&drum(0.004), &library).unwrap().unwrap() > SEA_LEVEL);
+    assert!(collapse_pressure(&drum(0.004), library).unwrap().unwrap() > SEA_LEVEL);
 }

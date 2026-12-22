@@ -26,14 +26,16 @@ struct Session {
 }
 
 impl Session {
-    /// Un sol de béton sous un soleil de fin de matinée ; `None` sans GPU.
-    fn new(name: &str) -> Option<Self> {
+    /// Un moteur sans image, avec un sol.
+    fn open(name: &str) -> Self {
         let mut engine = Engine::new(20.0).unwrap();
         se_physics::register_physics_components(&mut engine.registry).unwrap();
         se_physics::register_physics3d_components(&mut engine.registry).unwrap();
         se_audio::register_audio_components(&mut engine.registry).unwrap();
         se_destruction::register_destruction_components(&mut engine.registry).unwrap();
         se_liquid::install_liquids(&mut engine);
+        se_heat::install_heat(&mut engine);
+        se_gas::install_gas(&mut engine);
         se_destruction::install_physics_with_destruction(
             &mut engine,
             se_physics::Physics3dConfig::default(),
@@ -50,14 +52,6 @@ impl Session {
             capturer: Capturer::new(root.clone(), TextureFilter::Nearest),
             root,
         };
-        if let Err(e) = s.call("screenshot", json!({ "width": 64, "height": 64 })) {
-            assert!(
-                std::env::var("SE_REQUIRE_GPU").as_deref() != Ok("1"),
-                "GPU requis (SE_REQUIRE_GPU=1) : {e}"
-            );
-            eprintln!("rendu ignoré : {e}");
-            return None;
-        }
         s.json(
             "create_entity",
             json!({ "components": { "Environment": { "time_of_day": 10.5, "season": "summer" } } }),
@@ -76,6 +70,20 @@ impl Session {
             "matter_apply",
             json!({ "id": ground["id"], "material": "asphalt" }),
         );
+        s
+    }
+
+    /// Le même, qui sait prendre des captures ; `None` sans GPU.
+    fn new(name: &str) -> Option<Self> {
+        let mut s = Self::open(name);
+        if let Err(e) = s.call("screenshot", json!({ "width": 64, "height": 64 })) {
+            assert!(
+                std::env::var("SE_REQUIRE_GPU").as_deref() != Ok("1"),
+                "GPU requis (SE_REQUIRE_GPU=1) : {e}"
+            );
+            eprintln!("rendu ignoré : {e}");
+            return None;
+        }
         Some(s)
     }
 
@@ -239,4 +247,78 @@ fn each_material_breaks_its_own_way() {
         .map(|b| b["cause"].as_str().unwrap())
         .collect();
     assert!(causes.contains(&"bent"), "l'acier ne plie pas : {causes:?}");
+}
+
+/// Le critère par MCP : une poutre posée sur deux poteaux tient à 90 % de la charge de la
+/// formule (`q·L = 8·f·W/L`, moins son propre poids) et casse à 110 %.
+#[test]
+fn a_loaded_beam_breaks_at_the_formula_through_mcp() {
+    let library = se_matter::Library::builtin().unwrap();
+    for material in ["pine", "concrete"] {
+        let law = se_destruction::structure::law::Law::of(library, material).unwrap();
+        let span = 4.96;
+        let known =
+            8.0 * law.bending * (0.2_f64.powi(3) / 6.0) / span / 9.81 - law.density * 5.0 * 0.04;
+        for (share, breaks) in [(0.9, false), (1.1, true)] {
+            let mut s = Session::open(&format!("poutre-{material}-{breaks}"));
+            for x in [-2.48, 2.48] {
+                s.json(
+                    "structure_object",
+                    json!({ "kind": "post", "material": "steel", "size": [0.04, 2, 0.4],
+                            "position": [x, 0, 0] }),
+                );
+            }
+            let beam = s.json(
+                "structure_object",
+                json!({ "kind": "beam", "material": material, "size": [5, 0.2, 0.2],
+                        "position": [0, 2, 0], "resting": true, "rebar": 0,
+                        "load": known * share }),
+            );
+            s.step(10);
+            let state = s.json("structure_state", json!({ "id": beam["id"] }));
+            let broken = !state["breaks"].as_array().unwrap().is_empty();
+            assert_eq!(broken, breaks, "{material} à {share} : {state}");
+        }
+    }
+}
+
+/// Par MCP toujours : une explosion couche un mur, un poteau d'acier chauffé à 1000 °C lâche sa
+/// dalle, et le même poteau froid la tient.
+#[test]
+fn blasts_and_heat_bring_structures_down_through_mcp() {
+    let mut s = Session::open("feu-et-souffle");
+    let wall = s.json(
+        "structure_object",
+        json!({ "kind": "wall", "material": "brick", "position": [30, 0, 0] }),
+    );
+    let mut slabs = Vec::new();
+    for x in [-10.0, 0.0] {
+        let post = s.json(
+            "structure_object",
+            json!({ "kind": "post", "material": "steel", "size": [0.04, 2.8, 0.04],
+                    "position": [x, 0, 0] }),
+        );
+        let slab = s.json(
+            "structure_object",
+            json!({ "kind": "slab", "material": "concrete", "size": [2, 0.2, 2],
+                    "position": [x, 2.8, 0] }),
+        );
+        slabs.push((post["id"].clone(), slab["id"].clone()));
+    }
+    s.step(20);
+    let state = s.json("structure_state", json!({}));
+    assert_eq!(state["fallen"], json!([]), "{state}");
+    s.json("heat_object", json!({ "id": slabs[1].0, "celsius": 1000 }));
+    s.json("gas_blast", json!({ "position": [30, 1, 5], "tnt": 20 }));
+    // L'acier met une minute à chauffer à cœur.
+    s.step(1200);
+    let heat = s.json("heat_state", json!({ "id": slabs[1].0 }));
+    let down = |s: &mut Session, id: &Value| {
+        let state = s.json("structure_state", json!({}));
+        let list = |k: &str| state[k].as_array().cloned().unwrap_or_default();
+        list("fallen").contains(id) || list("breaks").iter().any(|b| b["id"] == *id)
+    };
+    assert!(down(&mut s, &wall["id"]), "le mur tient");
+    assert!(!down(&mut s, &slabs[0].1), "le poteau froid lâche");
+    assert!(down(&mut s, &slabs[1].1), "le poteau chaud tient : {heat}");
 }
