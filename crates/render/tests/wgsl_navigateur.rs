@@ -4,6 +4,8 @@
 //! parenthèses. Le lecteur du PC l'accepte, Chromium refuse alors tout le programme : l'image du
 //! joueur ne vient jamais.
 
+#![allow(clippy::unwrap_used)]
+
 use std::path::{Path, PathBuf};
 
 fn shaders(folder: &Path, found: &mut Vec<PathBuf>) {
