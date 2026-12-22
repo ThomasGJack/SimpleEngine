@@ -66,7 +66,8 @@ pub struct AccountProof {
 /// distance, glace) et phase 113 (reste exact de la position du joueur, loin du centre du monde) ;
 /// 24 = phase 161 (étendues d'eau calculées par le serveur, gouttes et terrain creusé) et phase 167
 /// (état du véhicule conduit jusqu'à 512 octets : trains, remorques, bras ; composants
-/// `VehicleRigging` et `RailTrack` répliqués).
+/// `VehicleRigging` et `RailTrack` répliqués), trame de rotation complète et de taille des objets
+/// ([`crate::tilt`]).
 pub const PROTOCOL_VERSION: u32 = 24;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.

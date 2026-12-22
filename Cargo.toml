@@ -372,6 +372,10 @@ opt-level = 2
 [profile.dev.package.se_net]
 opt-level = 2
 
+# Dix navigateurs prédisent leur marche à côté du serveur dans un même test.
+[profile.dev.package.se_web]
+opt-level = 2
+
 # Phase 158 : la carte des abris d'une ville (1,6 million de cases) arrêtait 13 s le premier tick
 # d'un serveur de développement.
 [profile.dev.package.se_matter]
@@ -393,6 +397,11 @@ opt-level = 2
 
 # Phase 161 : eau sur grille (jusqu'à un million de cases par tick).
 [profile.dev.package.se_liquid]
+opt-level = 2
+
+# Phase 169 : l'air est calculé pale par pale ; 100 appareils ralentissaient un serveur de
+# développement sous ses 20 ticks par seconde.
+[profile.dev.package.se_vehicle]
 opt-level = 2
 
 # Phase 129 : filtres des oreilles et rayons du son, calculés en continu pendant les tests.

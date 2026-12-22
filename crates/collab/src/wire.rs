@@ -9,8 +9,8 @@ use se_ecs::SerializedComponents;
 use serde::{Deserialize, Serialize};
 
 /// Version du protocole de collaboration.
-/// 2 = phase 110 (composant `Parent`).
-pub const PROTOCOL_VERSION: u32 = 2;
+/// 2 = phase 110 (composant `Parent`) ; 3 = commande `restore_placement`.
+pub const PROTOCOL_VERSION: u32 = 3;
 
 /// Qui est derrière un éditeur.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
