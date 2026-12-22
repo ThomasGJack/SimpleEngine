@@ -21,7 +21,9 @@ use renet2_netcode::{
     WebServerDestination, WebSocketClient, WebSocketClientConfig, WebTransportClient,
     WebTransportClientConfig, webtransport_is_available,
 };
-use se_net::{BUTTON_WALK_CROUCH, BUTTON_WALK_JUMP, MoveInput, NETCODE_PROTOCOL_ID};
+use se_net::{
+    BUTTON_WALK_CROUCH, BUTTON_WALK_JUMP, BUTTON_WALK_SPRINT, MoveInput, NETCODE_PROTOCOL_ID,
+};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
@@ -394,6 +396,9 @@ impl App {
         }
         if held(&["ControlLeft", "KeyC"]) {
             buttons |= BUTTON_WALK_CROUCH;
+        }
+        if held(&["ShiftLeft", "ShiftRight"]) {
+            buttons |= BUTTON_WALK_SPRINT;
         }
         let touch = &self.touch;
         if touch.jump.is_some() {
