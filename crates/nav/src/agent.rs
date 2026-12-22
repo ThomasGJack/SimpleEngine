@@ -13,7 +13,9 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Instant;
 
-use bevy_ecs::prelude::{Component, Entity, Resource, World};
+use bevy_ecs::prelude::{
+    Component, DetectChanges, Entity, Query, Ref, RemovedComponents, ResMut, Resource, World,
+};
 use bevy_ecs::query::{Changed, Has, Or, QueryState, With, Without};
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use glam::{Vec2, Vec3};
@@ -22,8 +24,10 @@ use se_core::{Engine, FixedStep, SimLod};
 use se_ecs::{ComponentRegistry, EcsError, MoveLock, Transform3d};
 use se_physics::{BodyKind, Collider3d, RigidBody3d};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::avoid::{Currents, Nearest, Neighbor, avoid, separate};
+use crate::cover::{NavCover, nav_step_cover};
 use crate::levels::NavSolid;
 use crate::links::{
     CrossPhase, ElevatorPhase, LinkMask, MAX_CABIN, NavAbilities, NavCrossing, NavDoor,
@@ -31,6 +35,7 @@ use crate::links::{
     collect_solids,
 };
 use crate::mesh::CLIMB_COST;
+use crate::social::{NavGroup, NavQueue, NavQueueTicket, nav_step_groups, nav_step_queues};
 use crate::{
     FlatGround, FlowCache, Footprint, Ground, NavConfig, NavError, NavMesh, NavRoute, NavStats,
     ObstacleShape, Rng, RouteLink,
@@ -316,6 +321,86 @@ impl Default for CrowdSettings {
     }
 }
 
+/// Façon de s'éviter, enregistrée avec la scène : une seule entité la porte et elle remplace
+/// les valeurs de [`CrowdSettings`].
+#[derive(Component, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct NavCrowd {
+    /// Voir [`CrowdSettings::avoidance`].
+    pub avoidance: bool,
+    /// Voir [`CrowdSettings::horizon`].
+    pub horizon: f32,
+    /// Voir [`CrowdSettings::body_radius`].
+    pub body_radius: f32,
+    /// Voir [`CrowdSettings::keep_side`].
+    pub keep_side: f32,
+}
+
+impl Default for NavCrowd {
+    fn default() -> Self {
+        let s = CrowdSettings::default();
+        Self {
+            avoidance: s.avoidance,
+            horizon: s.horizon,
+            body_radius: s.body_radius,
+            keep_side: s.keep_side,
+        }
+    }
+}
+
+/// Écart entre les corps de la foule : plus petite distance entre deux centres (m ; `None`
+/// s'il y a moins de deux PNJ proches) et paires qui se chevauchent de plus de 5 cm. Ceux qui
+/// traversent une échelle ou un ascenseur ne comptent pas.
+#[must_use]
+pub fn crowd_gaps(world: &mut World) -> (Option<f32>, usize) {
+    let body = world
+        .get_resource::<NavWorld>()
+        .map_or(0.25, |n| n.settings.body_radius);
+    let mut all: Vec<Vec3> = world
+        .query::<(&NavAgent, &Transform3d)>()
+        .iter(world)
+        .filter(|(a, _)| a.crossing.is_none() && a.size.is_empty())
+        .map(|(_, t)| t.translation)
+        .collect();
+    all.sort_by(|a, b| a.x.total_cmp(&b.x));
+    let reach = (body * 2.0).max(1.0);
+    let (mut min, mut overlaps) = (None, 0);
+    for (i, a) in all.iter().enumerate() {
+        for b in all[i + 1..].iter().take_while(|b| b.x - a.x < reach) {
+            if (a.y - b.y).abs() > 1.5 {
+                continue;
+            }
+            let d = Vec2::new(a.x - b.x, a.z - b.z).length();
+            if d < reach && min.is_none_or(|m| d < m) {
+                min = Some(d);
+            }
+            overlaps += usize::from(d < body * 2.0 - 0.05);
+        }
+    }
+    (min, overlaps)
+}
+
+/// Système : applique le [`NavCrowd`] de la scène ; retiré (annulation), tout revient à
+/// l'origine.
+fn nav_read_style(
+    styles: Query<Ref<NavCrowd>>,
+    mut removed: RemovedComponents<NavCrowd>,
+    nav: Option<ResMut<NavWorld>>,
+) {
+    let gone = removed.read().count() > 0;
+    let Some(mut nav) = nav else { return };
+    let style = match styles.iter().next() {
+        Some(style) if style.is_changed() || nav.is_added() => *style,
+        None if gone => NavCrowd::default(),
+        _ => return,
+    };
+    let s = &mut nav.settings;
+    s.avoidance = style.avoidance;
+    s.horizon = style.horizon;
+    s.body_radius = style.body_radius;
+    s.keep_side = style.keep_side;
+}
+
 /// Mesures de la foule (dernier tick et cumuls).
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize)]
 pub struct CrowdStats {
@@ -479,7 +564,8 @@ pub fn build_nav_world_sizes(
 }
 
 /// Enregistre les composants de navigation (`NavAgent`, `NavWander`, `NavObstacle`,
-/// `NavSurface`, `NavLink`, `NavDoor`, `NavElevator` ; ignore ceux déjà enregistrés).
+/// `NavSurface`, `NavLink`, `NavDoor`, `NavElevator`, `NavQueue`, `NavQueueTicket`,
+/// `NavGroup`, `NavCover`, `NavCrowd` ; ignore ceux déjà enregistrés).
 ///
 /// # Errors
 /// Erreur du registre.
@@ -505,7 +591,43 @@ pub fn register_nav_components(registry: &mut ComponentRegistry) -> Result<(), E
     if !registry.contains("NavElevator") {
         registry.register::<NavElevator>("NavElevator")?;
     }
+    if !registry.contains("NavCrowd") {
+        registry.register::<NavCrowd>("NavCrowd")?;
+    }
+    if !registry.contains("NavQueue") {
+        registry.register::<NavQueue>("NavQueue")?;
+    }
+    if !registry.contains("NavQueueTicket") {
+        registry.register::<NavQueueTicket>("NavQueueTicket")?;
+        registry.link_entities("NavQueueTicket", |v, map| link(v.get_mut("queue"), map));
+    }
+    if !registry.contains("NavGroup") {
+        registry.register::<NavGroup>("NavGroup")?;
+        registry.link_entities("NavGroup", |v, map| link(v.get_mut("leader"), map));
+    }
+    if !registry.contains("NavCover") {
+        registry.register::<NavCover>("NavCover")?;
+        registry.link_entities("NavCover", |v, map| {
+            for t in v
+                .get_mut("threats")
+                .and_then(Value::as_array_mut)
+                .into_iter()
+                .flatten()
+            {
+                link(Some(t), map);
+            }
+        });
+    }
     Ok(())
+}
+
+/// Lien vers une entité dans une scène rechargée ; 0 si elle n'y est plus.
+fn link(v: Option<&mut Value>, map: &mut dyn FnMut(u64) -> Option<u64>) {
+    if let Some(v) = v
+        && let Some(id) = v.as_u64()
+    {
+        *v = Value::from(map(id).unwrap_or(0));
+    }
 }
 
 /// Marque : systèmes de navigation déjà ajoutés au moteur.
@@ -532,7 +654,17 @@ pub fn install_nav(engine: &mut Engine) -> Result<(), EcsError> {
                     nav.dirty_tiles.clear();
                 }
             });
-        engine.add_fixed_systems((nav_sync_obstacles, nav_step_agents).chain());
+        engine.add_fixed_systems(
+            (
+                nav_read_style,
+                nav_sync_obstacles,
+                nav_step_queues,
+                nav_step_groups,
+                nav_step_cover,
+                nav_step_agents,
+            )
+                .chain(),
+        );
     }
     Ok(())
 }

@@ -106,7 +106,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "crowd_status",
-            description: "État de la foule : PNJ par état (moving, waiting, arrived, unreachable, idle, climbing, jumping, queuing, riding, opening), par hauteur (`by_height`), ascenseurs (étage, phase, passagers transportés) et par mode, bloqués (sans avancer depuis plus de 30 ticks), arrivées cumulées, chemins calculés / invalidés, abandons, durée du dernier pas de foule (ms), flow fields en cache, statistiques du navmesh. Lecture seule.",
+            description: "État de la foule : PNJ par état (moving, waiting, arrived, unreachable, idle, climbing, jumping, queuing, riding, opening), par hauteur (`by_height`), ascenseurs (étage, phase, passagers transportés) et par mode, bloqués (sans avancer depuis plus de 30 ticks), arrivées cumulées, chemins calculés / invalidés, abandons, écart entre les deux PNJ les plus proches (`closest_m`) et paires qui se chevauchent (`overlaps`), files, groupes, abris, durée du dernier pas de foule (ms), flow fields en cache, statistiques du navmesh. Lecture seule.",
             schema: object(json!({}), &[]),
             permission: Permission::Read,
         },
@@ -646,9 +646,28 @@ impl ToolContext<'_> {
             .into_iter()
             .map(|(y, n)| json!({"y": y as f32 * 0.5, "agents": n}))
             .collect();
+        let (closest, overlaps) = se_nav::crowd_gaps(world);
+        let mut covers: std::collections::BTreeMap<String, usize> = Default::default();
+        for c in world.query::<&se_nav::NavCover>().iter(world) {
+            let state = json!(c.state).as_str().unwrap_or_default().to_owned();
+            *covers.entry(state).or_default() += 1;
+        }
+        let queues: Vec<Value> = world
+            .query::<(&EntityId, &se_nav::NavQueue)>()
+            .iter(world)
+            .map(|(id, q)| json!({ "id": id.0, "served": q.served }))
+            .collect();
+        let in_queue = world.query::<&se_nav::NavQueueTicket>().iter(world).count();
+        let in_groups = world.query::<&se_nav::NavGroup>().iter(world).count();
         let nav = world.get_resource::<NavWorld>();
         let value = json!({
             "agents": total,
+            "closest_m": closest,
+            "overlaps": overlaps,
+            "queues": queues,
+            "in_queue": in_queue,
+            "in_groups": in_groups,
+            "covers": covers,
             "by_state": by_state,
             "by_height": by_height,
             "elevators": elevators,

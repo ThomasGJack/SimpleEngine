@@ -1024,3 +1024,17 @@ donne les mêmes fichiers.
 | Joueur après un redémarrage | Reconnu à son nom | Il n'est pas dans l'instantané et revient avec un autre numéro |
 | Dépendance | `se_gameplay` dépend de `se_brain` et de `se_physics` | Les souvenirs alimentent les dialogues et la ville a des murs ; aucune dépendance externe de plus |
 | Limites connues | Le découpage d'une carte en tuiles (`WorldId`) ne garde pas encore ces liens ; une ville vivante se met dans une scène entière | Hors du sujet de la phase, à traiter avec le monde ouvert |
+
+## Foules naturelles (phase 139)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Évitement | Évitement réciproque ORCA (van den Berg, Guy, Lin, Manocha, 2011), réécrit en Rust d'après l'article, sur les 12 voisins les plus proches à moins de 3,5 m, 2 s d'avance | Chacun fait la moitié de l'effort : pas d'hésitation face à face, résultat déterministe, calcul réparti sur les cœurs |
+| Choix d'une file | Une carte du sens de marche par case de 1 m ; chaque PNJ compare sept files devant lui sur 9 m et tient sa droite | L'évitement seul créait un embouteillage de 390 personnes entre deux foules de 500 ; avec les files, 3 au plus s'arrêtent un instant |
+| Aucun chevauchement | Quatre passes d'écartement après le déplacement, corps de 25 cm de rayon | Quand la foule est trop dense, aucune vitesse sûre n'existe : la règle dure reste vraie |
+| Actif par défaut | Tous les PNJ existants en profitent ; `avoidance = false` rend l'ancienne poussée au contact | Un débutant n'a rien à régler |
+| Mesure | Critère : 1000 PNJ dans une rue de 12 m, écart minimal 0,499 m entre deux centres, aucun abandon, 122 s pour un trajet qui en demande 117 sans personne en face, 2,2 ms par tick en moyenne (4 cœurs) | Vérifié par un test, puis refait par MCP |
+| Files d'attente | L'état est dans l'ECS (`NavQueueTicket` sur chaque personne) ; 1,1 m entre deux personnes par défaut | Survit à un redémarrage ; un passant peut encore couper la file |
+| Groupes | Le chef a un vrai chemin, les autres visent une place autour de lui sans calcul de chemin tant qu'ils la voient ; la place revient au plus proche | Peu coûteux, et personne ne se croise pour changer de côté |
+| Abris | Cherchés par rayons dans le monde physique, quatre recherches par tick au plus, revérifiés deux fois par seconde | Un abri arrête vraiment les tirs, quel que soit le décor ; un obstacle sans collider n'en est pas un |
+| Limites connues | L'état « caché » est dans `NavCover`, mais aucune posture accroupie n'est jouée d'office ; une personne arrêtée ne s'écarte pas pour laisser passer | À relier avec les personnages (phase 127) |

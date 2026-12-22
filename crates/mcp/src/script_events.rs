@@ -13,12 +13,13 @@ use crate::dispatch::{Out, ToolContext, arg_str, json_text};
 use crate::tools::object;
 use crate::{Permission, ToolContent, ToolDef};
 
-const EVENTS: [&str; 15] = [
+const EVENTS: [&str; 16] = [
     "click",
     "enter",
     "exit",
     "contact",
     "contact_end",
+    "served",
     "anim_event",
     "hurt",
     "see",
@@ -156,6 +157,10 @@ impl ToolContext<'_> {
                 a: need(id, "id")?,
                 b: need(other, "other")?,
                 started: event == "contact",
+            },
+            "served" => Signal::Served {
+                queue: need(id, "id")?,
+                entity: need(other, "other")?,
             },
             "anim_event" => Signal::Anim {
                 entity: need(id, "id")?,
