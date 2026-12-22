@@ -1469,3 +1469,14 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | Conflit | Rien n'est écrasé : garder celle de ce PC, celle en ligne, ou les deux | Le joueur seul sait laquelle compte |
 | Contenu d'une partie | Toute la scène et l'état des scripts, au tick suivant l'appel | L'état vit dans l'ECS : rien à lister pour un débutant |
 | Multijoueur | `save.*` refusé sur un serveur ; l'accord n'est pas demandé quand on rejoint une partie en ligne | Les personnages y sont gardés par la persistance du serveur ; la question en ligne viendra avec l'écran de connexion |
+
+## Joueur modifié qui envoie sans arrêt (chasse aux bugs) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Voix | 55 trames par seconde et par orateur, une demi-seconde d'avance ; le reste est oublié et compté (`flooded`) | Chaque trame part vers tous ceux qui entendent : 7 000 trames par seconde arrivaient chez le voisin |
+| Tir refusé | Réponse au seul tireur | Diffusé sur le canal fiable, il remplissait celui des voisins jusqu'à les déconnecter |
+| Messages fiables | 64 lus par tick et par joueur, 16 tirs ; les suivants attendent dans son canal | La mémoire du canal est bornée : seul celui qui inonde est déconnecté |
+| Signalements | 5 par joueur en 5 minutes, 2 000 gardés | Un joueur ne doit pas enterrer les signalements des autres |
+| Joueur muet | Son micro est coupé aussi | Une sanction qui se contourne par la voix ne sert à rien |
+| Journal du serveur | 40 lignes par joueur toutes les 10 secondes, sans caractère de contrôle | Sinon il remplit le disque ou fabrique de fausses lignes |

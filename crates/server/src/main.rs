@@ -88,6 +88,8 @@ const OPTIONS_LIST: &str = "--config, --port, --bind, --scene, --tick-rate, --bo
 
 /// Code de sortie après une mise à jour quand `--update-exit` est donné.
 const EXIT_UPDATE: i32 = 75;
+/// Lignes de journal par joueur entre deux rapports (10 s) : chat, signalements, anomalies.
+const LINES_PER_PLAYER: u32 = 40;
 
 struct Options {
     config: ServerConfig,
@@ -647,6 +649,7 @@ fn main() -> Result<()> {
     )?;
     let started = Instant::now();
     let mut report = Instant::now();
+    let mut chatter: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
     // Ctrl+C, `docker stop`, `systemctl stop` : sortie de boucle puis sauvegarde complète.
     let stop = server::shutdown::StopSignal::install();
     loop {
@@ -734,6 +737,18 @@ fn main() -> Result<()> {
             }
         }
         for event in events {
+            // Un joueur modifié ne remplit pas le journal (et le disque) de ses messages.
+            if let ServerEvent::AdminCommand { name, .. }
+            | ServerEvent::Chat { name, .. }
+            | ServerEvent::Report { name, .. }
+            | ServerEvent::Suspicious { name, .. } = &event
+            {
+                let lines = chatter.entry(name.clone()).or_insert(0_u32);
+                *lines += 1;
+                if *lines > LINES_PER_PLAYER {
+                    continue;
+                }
+            }
             match event {
                 ServerEvent::PlayerJoined {
                     client_id,
@@ -770,6 +785,11 @@ fn main() -> Result<()> {
             }
         }
         if report.elapsed() >= Duration::from_secs(10) {
+            for (name, lines) in std::mem::take(&mut chatter) {
+                if lines > LINES_PER_PLAYER {
+                    println!("{name} : {} autres messages", lines - LINES_PER_PLAYER);
+                }
+            }
             let m = game.metrics();
             println!(
                 "tick {} — {} joueurs, {} bots, tick moyen {:.2} ms (max {:.2}), {:.1} Hz, {:.2} Ko/s par client (max {:.2})",

@@ -10,8 +10,10 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use glam::Vec2;
+use se_admin::SanctionKind;
 use se_net::protocol::{InputFrame, KIND_VOICE_UP};
 use se_net::{ClientOptions, ClientState, MoveInput, NetClient, ServerConfig};
+use se_voice::UpFrame;
 use serde_json::{Value, json};
 use server::{GameServer, ServerSetup};
 
@@ -202,6 +204,77 @@ fn play(three_d: bool, seed: u64) {
         "Ana a marché normalement : {:?}",
         ana.position
     );
+}
+
+/// Un joueur modifié qui parle, tire et signale sans arrêt : ses voisins ne reçoivent rien de
+/// plus qu'avec un joueur ordinaire.
+#[test]
+fn a_flood_does_not_reach_the_other_players() {
+    let mut game = Match::new(false);
+    let mut ana = game.join("Ana");
+    let mut pirate = game.join("Pirate");
+    let voice = |seq: u16| {
+        let frame = UpFrame {
+            seq,
+            flags: 0,
+            audio: vec![0; 40],
+        };
+        [vec![KIND_VOICE_UP], frame.encode()].concat()
+    };
+    let shot = json!({ "fire": {
+        "seq": 1, "aim": [1.0, 1.0], "aim_height": null, "render_tick": -5.0 } })
+    .to_string();
+    let report = json!({ "report": { "target": "Ana", "reason": "x\n[admin] y" } }).to_string();
+    let flood = |game: &mut Match, ana: &mut NetClient, pirate: &mut NetClient| {
+        let start = Instant::now();
+        let (mut heard, mut shots, mut seq) = (0, 0, 0u16);
+        while start.elapsed() < Duration::from_secs(3) {
+            for _ in 0..10 {
+                seq = seq.wrapping_add(1);
+                pirate.send_raw(false, voice(seq));
+            }
+            pirate.send_raw(true, shot.clone().into_bytes());
+            pirate.send_raw(true, report.clone().into_bytes());
+            game.advance(&mut [ana, pirate], MoveInput::default());
+            heard += ana.drain_voice().len();
+            shots += ana.drain_combat_events().len();
+        }
+        (heard, shots, start.elapsed().as_secs_f64())
+    };
+    let (heard, shots, seconds) = flood(&mut game, &mut ana, &mut pirate);
+    assert!(heard > 50, "la voix passe : {heard} trames");
+    let most = seconds * 60.0 + 30.0;
+    assert!((heard as f64) < most, "{heard} trames en {seconds:.1} s");
+    assert_eq!(shots, 0, "les tirs refusés ne regardent que le tireur");
+    assert_eq!(game.game.admin.counters.reports, 5);
+    assert_eq!(ana.state(), &ClientState::Connected);
+
+    // Réduit au silence par un administrateur : son micro aussi.
+    let mut sanctions = server::admin::lock(&game.game.admin.sanctions);
+    sanctions
+        .add(
+            SanctionKind::Mute,
+            "Pirate",
+            None,
+            "trop de bruit",
+            "test",
+            se_admin::now_unix(),
+            None,
+        )
+        .unwrap();
+    drop(sanctions);
+    ana.drain_voice();
+    game.advance(&mut [&mut ana, &mut pirate], MoveInput::default());
+    if pirate.state() != &ClientState::Connected {
+        pirate = game.join("Pirate");
+    }
+    let end = Instant::now() + Duration::from_millis(300);
+    while Instant::now() < end {
+        game.advance(&mut [&mut ana, &mut pirate], MoveInput::default());
+    }
+    ana.drain_voice();
+    let (heard, _, _) = flood(&mut game, &mut ana, &mut pirate);
+    assert_eq!(heard, 0, "un joueur muet ne parle pas non plus");
 }
 
 #[test]

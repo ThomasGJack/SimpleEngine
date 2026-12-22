@@ -17,8 +17,15 @@ use glam::Vec2;
 use se_net::AoiGrid;
 use serde::Serialize;
 
+use crate::codec::FRAME_MS;
 use crate::config::VoiceConfig;
 use crate::frame::{DownFrame, FLAG_CHANNEL, FLAG_RADIO, UpFrame, VoiceMode, gain_to_u8};
+
+/// Trames d'avance qu'un orateur peut envoyer d'un coup (une demi-seconde de voix, arrivée en
+/// retard d'une coupure du réseau).
+const SPEECH_BURST: f32 = 25.0;
+/// Marge sur le débit normal : l'horloge d'un joueur peut aller un peu plus vite.
+const SPEECH_MARGIN: f32 = 1.1;
 
 /// État vocal d'un participant.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -48,6 +55,8 @@ pub struct VoiceStats {
     pub bytes_out: usize,
     /// Voix écartées au dernier tick par la limite par auditeur.
     pub capped: usize,
+    /// Trames refusées depuis le début : plus de voix qu'un micro n'en produit.
+    pub flooded: u64,
     /// Durée du routage au dernier tick (µs).
     pub route_us: f64,
     /// Durée maximale observée (µs).
@@ -65,6 +74,8 @@ pub struct VoiceStats {
 pub struct VoiceRouter {
     config: VoiceConfig,
     members: BTreeMap<u32, VoiceMember>,
+    /// Trames que chaque orateur peut encore envoyer ; absent : la réserve est pleine.
+    allowance: BTreeMap<u32, f32>,
     grid: AoiGrid,
     stats: VoiceStats,
     window: BTreeMap<u32, usize>,
@@ -80,6 +91,7 @@ impl VoiceRouter {
         Self {
             config,
             members: BTreeMap::new(),
+            allowance: BTreeMap::new(),
             grid: AoiGrid::new(cell),
             stats: VoiceStats::default(),
             window: BTreeMap::new(),
@@ -182,11 +194,24 @@ impl VoiceRouter {
             self.grid.insert(*id, *pos);
             where_is.insert(*id, *pos);
         }
+        let refill = 1000.0 / FRAME_MS as f32 / self.window_len as f32 * SPEECH_MARGIN;
+        self.allowance.retain(|_, left| {
+            *left += refill;
+            *left < SPEECH_BURST
+        });
         let mut by_speaker: BTreeMap<u32, Vec<&UpFrame>> = BTreeMap::new();
         for (speaker, frame) in frames {
             if self.members.get(speaker).is_some_and(|m| m.muted) {
                 continue;
             }
+            // Chaque trame part vers tous ceux qui entendent : un joueur modifié qui en envoie
+            // des milliers saturerait leur connexion.
+            let left = self.allowance.entry(*speaker).or_insert(SPEECH_BURST);
+            if *left < 1.0 {
+                self.stats.flooded += 1;
+                continue;
+            }
+            *left -= 1.0;
             by_speaker.entry(*speaker).or_default().push(frame);
         }
         // Index radio / canal construits une fois par tick.
@@ -379,5 +404,29 @@ mod tests {
             .collect();
         assert_eq!(to_zero, vec![1, 2, 3, 4]);
         assert!(r.stats().capped > 0);
+    }
+
+    #[test]
+    fn a_flood_of_frames_stays_at_the_pace_of_a_microphone() {
+        let mut r = VoiceRouter::new(VoiceConfig::default(), 20);
+        let positions = vec![(1, Vec2::ZERO), (2, Vec2::X), (3, Vec2::Y)];
+        let flood: Vec<(u32, UpFrame)> = (0..1000).map(|_| (1, frame(0))).collect();
+        let mut heard = 0;
+        for _ in 0..200 {
+            let out = r.route(&flood, &positions);
+            heard += out.iter().filter(|(listener, _)| *listener == 2).count();
+        }
+        // Dix secondes : 500 trames pour un vrai micro.
+        assert!((500..600).contains(&heard), "{heard} trames relayées");
+        assert!(r.stats().flooded > 100_000);
+        // Un joueur honnête (cinq trames tous les deux ticks) n'en perd aucune.
+        let mut heard = 0;
+        for tick in 0..400 {
+            let count = if tick % 2 == 0 { 5 } else { 0 };
+            let voice: Vec<(u32, UpFrame)> = (0..count).map(|_| (3, frame(0))).collect();
+            let out = r.route(&voice, &positions);
+            heard += out.iter().filter(|(listener, _)| *listener == 2).count();
+        }
+        assert_eq!(heard, 1000);
     }
 }
