@@ -176,6 +176,16 @@ Radeon 780M du portable, 1920 × 1080, 2026-12-22, commit ea7c86eb, `measure_eve
 
 Les rapports sont fiables, les durées sont celles du banc : le ciel y remplit presque toute l'image et chaque image est relue. Elles dépassent de loin les 7 ms relevées en jeu avant la phase 159, écart inexpliqué. Le coût en jeu sur cette carte reste à mesurer.
 
+Ciel reflété par l'eau, sans carte graphique (lavapipe, 480 × 270, caméra qui tourne, 2026-12-22) : temps du ciel et de l'eau, et écart moyen de l'eau à la même image rendue quatre fois plus grande (lac calme : ciel de cette image calculé en 600 pas au lieu de 40).
+
+| Lac | Avant | Moyen, haut | Bas | Écart avant → moyen |
+|---|---|---|---|---|
+| Calme, cumulus | 295 ms | 89 ms (÷3,3) | 82 ms | 2,77 → 2,24 |
+| Agité, cumulus | 331 ms | 115 ms (÷2,9) | 100 ms | 4,30 → 3,88 |
+| Calme, ciel simple | 78 ms | 48 ms (÷1,6) | 41 ms | 0,82 → 0,56 |
+
+Les rapports sur une vraie carte graphique restent à mesurer.
+
 Une image où tout change d'un coup (éclair, téléportation, saut de l'heure) est recalculée en entier et coûte comme avant. Refaire la mesure : `cargo test -p se_render --release --test voute -- --ignored measure_every_sky --nocapture` (`SE_SIZE=1080`, `SE_ONLY`, `SE_COUNT`, `SE_SHOT_DIR`).
 
 ## Coût

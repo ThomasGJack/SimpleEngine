@@ -684,6 +684,11 @@ impl Renderer3d {
                         size,
                         settings: settings.sky,
                         view: frame.stereo.map_or(self.split.0, |s| usize::from(s.second)),
+                        mirror: LiquidRenderer::mirrors_sky(
+                            main_view_proj,
+                            frame.camera.position,
+                            frame.water,
+                        ),
                     },
                 );
                 self.timer.mark(encoder, "nuages (Voûte)");
@@ -823,7 +828,7 @@ impl Renderer3d {
             frame,
             (&culled.main, culled.occlusion.as_ref()),
             order.is_empty(),
-            (msaa, late || has_liquid),
+            (msaa, late || has_liquid, settings.culling.depth_first),
             rt_group.as_ref(),
         );
         self.timer.mark(encoder, "scène (opaques, ciel, foules)");

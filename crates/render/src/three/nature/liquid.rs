@@ -3,17 +3,19 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use glam::{Vec2, Vec3};
+use glam::{Mat4, Vec2, Vec3};
 use wgpu::util::DeviceExt;
 
 use super::{DEPTH_FORMAT, FlowMesh, FlowVertex, WaterSurface, depth_state, source};
 use crate::GpuContext;
 use crate::three::clouds::living_source;
+use crate::three::cull::{Frustum, Side};
 use crate::three::heat_glow;
 use crate::three::pipelines::{Job, Later};
 use crate::three::post::{
     HDR_FORMAT, INDIRECT_FORMAT, NORMAL_FORMAT, SPECULAR_FORMAT, SceneWrite, scene_targets,
 };
+use crate::three::vault::SkyMirror;
 
 /// Carreaux par côté de la grille d'une étendue agitée ; deux triangles suffisent à un miroir.
 const WATER_GRID: u32 = 160;
@@ -294,7 +296,12 @@ fn texture_entry(binding: u32, filterable: bool) -> wgpu::BindGroupLayoutEntry {
 
 /// Shader des liquides : ils reflètent aussi les nuages du ciel vivant.
 fn liquid_source() -> String {
-    source(&[&living_source(3), include_str!("liquid.wgsl")].join("\n"))
+    let parts = [
+        &living_source(3),
+        include_str!("../vault/air.wgsl"),
+        include_str!("liquid.wgsl"),
+    ];
+    source(&parts.join("\n"))
 }
 
 impl LiquidRenderer {
@@ -352,6 +359,21 @@ impl LiquidRenderer {
                         multisampled: false,
                     },
                     ..texture_entry(4, true)
+                },
+                wgpu::BindGroupLayoutEntry {
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    ..texture_entry(5, true)
+                },
+                texture_entry(6, true),
+                texture_entry(7, true),
+                texture_entry(8, true),
+                wgpu::BindGroupLayoutEntry {
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    ..texture_entry(9, true)
                 },
             ],
         );
@@ -786,6 +808,19 @@ impl LiquidRenderer {
         order
     }
 
+    /// Vrai si une étendue de `water` est à l'écran, vue du dessus : elle reflète le ciel.
+    pub(crate) fn mirrors_sky(view_proj: Mat4, eye: Vec3, water: &[WaterSurface]) -> bool {
+        let frustum = Frustum::from_view_proj(view_proj);
+        water.iter().any(|w| {
+            // Un liquide qui coule n'a pas de niveau : ses maillages sont déjà triés.
+            if let Some(flow) = &w.flowing {
+                return !flow.drops && !flow.meshes.is_empty();
+            }
+            let half = Vec3::new(w.size.x / 2.0, w.wave_height * 2.0, w.size.y / 2.0);
+            eye.y > w.center.y - half.y && frustum.aabb(w.center, half) != Side::Outside
+        })
+    }
+
     /// Copie l'image et sa profondeur, que les liquides relisent.
     pub(crate) fn copy_image(
         &self,
@@ -837,7 +872,7 @@ impl LiquidRenderer {
         &self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
-        (shared, clouds): (&wgpu::BindGroup, &wgpu::BindGroup),
+        (shared, clouds, sky): (&wgpu::BindGroup, &wgpu::BindGroup, &SkyMirror<'_>),
         item: Item,
         targets: &LiquidTargets<'_>,
     ) {
@@ -869,6 +904,17 @@ impl LiquidRenderer {
                 },
                 texture(3, tables),
                 texture(4, &self.wakes),
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: sky.uniform.as_entire_binding(),
+                },
+                texture(6, &sky.air[0]),
+                texture(7, &sky.air[1]),
+                texture(8, sky.layer),
+                wgpu::BindGroupEntry {
+                    binding: 9,
+                    resource: wgpu::BindingResource::Sampler(sky.sampler),
+                },
             ],
         });
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

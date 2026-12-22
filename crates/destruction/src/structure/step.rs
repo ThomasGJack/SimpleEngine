@@ -1172,12 +1172,14 @@ fn aftermath(
     }
     all.fallen += fallen;
     for (entity, report) in events {
-        signal(world, &report, entity);
+        if ruins.announce(entity) {
+            signal(world, &report);
+        }
         ruins.note(report);
     }
 }
 
-fn signal(world: &mut World, report: &BreakReport, _: Entity) {
+fn signal(world: &mut World, report: &BreakReport) {
     if let (Some(entity), Some(mut signals)) =
         (report.id, world.get_resource_mut::<se_command::Signals>())
     {

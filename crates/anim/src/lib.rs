@@ -22,6 +22,7 @@
 //! - [`emote`] : clips ponctuels par-dessus ([`Emote`]).
 //! - [`interaction`] : interactions à deux, ex. poignée de main ([`Interaction`]).
 //! - [`body`] : mains posées sur les objets, regard et objets tenus (phase 127).
+//! - [`sitting`] : corps assis dans un véhicule, qui y monte et qui en descend.
 //! - [`cohue`] : démarche des foules (phase 81), un « Allure simplifié » : clip et vitesse
 //!   de lecture choisis d'après le déplacement, phase du pas gardée ; passants ([`Stroll`]).
 //! - [`compress`] et [`clip_store`] (phase 126) : clips compressés à moins d'un millimètre
@@ -57,6 +58,7 @@ pub mod pantin;
 pub mod pose;
 pub mod ragdoll;
 pub mod retarget;
+pub mod sitting;
 pub mod skeleton;
 pub mod system;
 
@@ -97,6 +99,7 @@ pub use pantin::{AuthoredClip, CLIP_EXTENSION, CLIP_VERSION, Curve, LayerMode};
 pub use pose::{BoneMask, LocalPose, Trs, palette};
 pub use ragdoll::Ragdoll;
 pub use retarget::{BoneMap, MIXAMO_BONES, normalize_bone_name, retarget_clip, standard_name};
+pub use sitting::{SittingReport, sitting_report};
 pub use skeleton::{
     AnimChannel, AnimProperty, AnimationClip, Interpolation, NodeData, PoseJob, Skeleton, SkinData,
     load_skeleton_glb, original_curves, sample_poses,

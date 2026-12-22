@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use glam::Vec3;
 use se_render::{MeshData, ModelData, Skeleton, Vertex3d};
-use se_vehicle::damage::parts::named;
+use se_vehicle::damage::parts::{Place, hinge, named};
 use se_vehicle::damage::{Named, Role};
 
 /// Ce que devient une pièce dans l'image.
@@ -18,6 +18,9 @@ pub(super) enum Slot {
     Wheel(usize),
     /// Étrier ou moyeu, qui braque.
     Hub(usize),
+    /// Portière (avant gauche, avant droite, arrière gauche, arrière droite), avec son
+    /// rétroviseur ; `glass` : sa vitre.
+    Door { index: usize, glass: bool },
 }
 
 struct Piece {
@@ -40,7 +43,12 @@ pub(super) struct CarModel {
     data: ModelData,
     glass: Vec<bool>,
     pub(super) wheels: [Option<Wheel>; 4],
+    /// Charnière et axe d'ouverture de chaque portière.
+    pub(super) doors: [Option<(Vec3, Vec3)>; 4],
 }
+
+/// Portières, dans l'ordre des places.
+const DOORS: [Role; 4] = [Role::DoorFl, Role::DoorFr, Role::DoorRl, Role::DoorRr];
 
 fn bounds(vertices: &[Vertex3d]) -> Option<(Vec3, Vec3)> {
     vertices
@@ -160,6 +168,18 @@ impl CarModel {
         if wheels.iter().all(Option::is_none) {
             return None;
         }
+        let doors = DOORS.map(|role| {
+            let own = pieces.iter().filter(|p| p.role == role);
+            let (low, high) = own
+                .filter_map(|p| bounds(&p.mesh.vertices))
+                .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))?;
+            let place = Place {
+                low,
+                high,
+                pivot: None,
+            };
+            Some(hinge(role, &place))
+        });
         let glass = data
             .materials
             .iter()
@@ -170,6 +190,7 @@ impl CarModel {
             data,
             glass,
             wheels,
+            doors,
         })
     }
 
@@ -197,6 +218,15 @@ impl CarModel {
             return Slot::Wheel(i);
         }
         let clear = self.glass.get(p.mesh.material).copied().unwrap_or(false);
+        let door = DOORS
+            .iter()
+            .position(|d| p.role == *d || p.role.carrier() == Some(*d));
+        if let Some(index) = door.filter(|i| self.doors[*i].is_some()) {
+            return Slot::Door {
+                index,
+                glass: clear,
+            };
+        }
         if clear { Slot::Glass } else { Slot::Body }
     }
 

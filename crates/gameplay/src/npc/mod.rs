@@ -131,8 +131,7 @@ pub struct NpcStats {
 }
 
 fn hour_of(world: &mut World) -> f32 {
-    let mut q = world.query::<&DayCycle>();
-    q.iter(world).next().map_or(12.0, DayCycle::hour)
+    DayCycle::now(world).map_or(12.0, |c| c.hour())
 }
 
 /// Lieu connu des PNJ : position, et monde 2D ou 3D.
