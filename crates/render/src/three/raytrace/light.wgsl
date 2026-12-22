@@ -259,6 +259,55 @@ fn turn_of(p: vec2<i32>) -> vec2<f32> {
     return vec2<f32>(select(0.0, 4.0, ((at.x + at.y) & 1u) + 2u * (at.y & 1u) == (turn & 3u)), 0.0);
 }
 
+// Tirages gardés d'une moyenne que la lumière d'aujourd'hui contredit.
+const DOUBT: f32 = 6.0;
+
+// Lumière d'une image à l'autre quand la scène bouge : l'ombre d'une voiture passe sur un sol qui,
+// lui, ne bouge pas. La moyenne gardée est ramenée dans ce que permettent les tirages de cette
+// image, chez les voisins de même surface.
+struct Recent {
+    count: f32,
+    // Luminance moyenne (diffus, reflet) et écart type de cette moyenne.
+    mean: vec2<f32>,
+    error: vec2<f32>,
+};
+
+fn recent(p: vec2<i32>, g: Guide, world: vec3<f32>) -> Recent {
+    var out: Recent;
+    var m1 = vec2<f32>(0.0);
+    var m2 = vec2<f32>(0.0);
+    for (var y = -2; y <= 2; y++) {
+        for (var x = -2; x <= 2; x++) {
+            let q = neighbour(p, vec2<i32>(x, y), g, world);
+            if q.same <= 0.5 {
+                continue;
+            }
+            let d = textureLoad(diffuse_tex, q.p, 0);
+            // Pixel laissé de côté par `cs_plan`.
+            if d.a < 0.0 {
+                continue;
+            }
+            let l = vec2<f32>(luminance(d.rgb), luminance(textureLoad(specular_tex, q.p, 0).rgb));
+            m1 += l;
+            m2 += l * l;
+            out.count += 1.0;
+        }
+    }
+    let n = max(out.count, 1.0);
+    out.mean = m1 / n;
+    out.error = sqrt(max(m2 / n - out.mean * out.mean, vec2<f32>(0.0)) / n);
+    return out;
+}
+
+// Moyenne gardée `past` (alpha : moyenne des carrés), `count` tirages, ramenée près de `mean`.
+// Rend la part de luminance à garder.
+fn believed(past: vec4<f32>, count: f32, mean: f32, error: f32) -> f32 {
+    let l = luminance(past.rgb);
+    let own = sqrt(max(past.a - l * l, 0.0) / max(count, 1.0));
+    let slack = 3.0 * max(error, own) + 0.1 * mean + 1e-4;
+    return clamp(l, mean - slack, mean + slack) / max(l, 1e-6);
+}
+
 // État : x tirages accumulés (diffus), y (reflet), z distance du point reflété (0 : inconnue),
 // w 1 si la lumière calculée remplace la scène tramée.
 @compute @workgroup_size(8, 8)
@@ -307,8 +356,17 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
         if before.w > 0.0 {
             let past_uv = uv + shift(world) + moved;
             let t = distance(world, params.prev_camera.xyz);
-            let past = recall(past_uv, g, t);
+            var past = recall(past_uv, g, t);
             if past.weight > 0.0 {
+                var now: Recent;
+                if (params.size.w & 1u) != 0u {
+                    now = recent(p, g, world);
+                }
+                if now.count >= 6.0 {
+                    let keep = believed(past.diffuse, past.state.x, now.mean.x, now.error.x);
+                    past.diffuse *= vec4<f32>(vec3<f32>(keep), keep * keep);
+                    past.state.x = select(past.state.x, min(past.state.x, DOUBT), abs(keep - 1.0) > 0.02);
+                }
                 state.x = max(min(past.state.x + drawn_now, params.prev_camera.w), drawn_now);
                 diffuse = mix(past.diffuse, diffuse, drawn_now / max(state.x, 1.0));
                 let far = select(past.state.z, mix(past.state.z, reflected, 0.2), reflected > 0.0);
@@ -321,6 +379,11 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
                     seen = recall(mix(image_uv, past_uv, smoothstep(0.15, 0.35, g.roughness)), g, t);
                 }
                 if seen.specular_weight > 0.0 {
+                    if now.count >= 6.0 && g.roughness >= 0.35 {
+                        let keep = believed(seen.specular, seen.state.y, now.mean.y, now.error.y);
+                        seen.specular *= vec4<f32>(vec3<f32>(keep), keep * keep);
+                        seen.state.y = select(seen.state.y, min(seen.state.y, DOUBT), abs(keep - 1.0) > 0.02);
+                    }
                     state.y = max(min(seen.state.y + drawn_now, params.prev_camera.w), drawn_now);
                     specular = mix(seen.specular, specular, drawn_now / max(state.y, 1.0));
                 }
