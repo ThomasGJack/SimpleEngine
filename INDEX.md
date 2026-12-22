@@ -1658,6 +1658,7 @@ Tests : `crates/gamegen/tests/rp_multijoueur.rs` (validation : une phrase → vr
 | `sight` | `crates/senses/src/sight.rs` | `look`, `Look` | Portée, angle, trois rayons |
 | `hearing` | `crates/senses/src/hearing.rs` | `hear`, `Heard`, `level_at`, `audible_range`, `WALL_LOSS_DB`, `MAX_AUDIBLE_RANGE` | Décibels, murs, détour par le navmesh |
 | `noise` | `crates/senses/src/noise.rs` | `STEP_DB` | Pas (animés ou déduits), chocs, émetteurs sonores |
+| `gaze` | `crates/senses/src/gaze.rs` | interne (`gaze_step`, `wanted`) | Pose un `LookAt` `auto` vers ce qui est vu ou entendu, le retire au calme ; `Senses.gaze` |
 | `system` | `crates/senses/src/system.rs` | `install`, `senses_step`, `register_senses_components`, `Body`, `SensesStats`, `senses_threshold` | Humeur, recherche, abandon ; ordre par `EntityId` |
 
 Tests : `crates/senses/tests/senses.rs`, **validation** `crates/gameplay/tests/guard.rs` et, par IA, `crates/mcp/tests/senses_tools.rs` ; `crates/brain/tests/senses.rs` (Instinct). Cerveau intégré `sentinelle` : `crates/gameplay/src/npc/sentinel.json`.

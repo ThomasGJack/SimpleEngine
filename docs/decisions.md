@@ -1069,6 +1069,7 @@ Test à 1000 joueurs sur le PC fixe, optimisé, 5 passes avant et 5 après en al
 | Enregistrement commencé pendant une chute | Le corps renaît de ses os, sans son élan, à l'enregistrement comme à la relecture | Les deux partent du même état, donc la partie se rejoue à l'identique |
 | Relevé, pied resté sur une autre marche | L'animation reprend sous les pieds réels ; très loin de sa place, il se repose et réessaie une fois | Traîner le pied jusqu'à la place prévue le faisait traverser le nez de la marche |
 | Corps posé au sol | Sa pose est tenue tant que rien ne le pousse ni ne lui retire son appui (centre de masse sous 0,3 m/s) | Le frottement réel retient un membre coincé ; le solveur le faisait trembler sans fin |
+| Regard d'un PNJ | Les sens posent un `LookAt` marqué `auto` vers ce qui est vu ou entendu, 3 s après la perte, et le retirent au calme | Un seul système de regard, répliqué comme les autres ; un regard donné par un script ou l'IA passe avant |
 
 ## Jeu de voiture en quelques phrases (phase 171)
 
