@@ -129,7 +129,7 @@ impl SkylineCholesky {
                 if k0 < j {
                     let a = &values[ri + k0 - fi..ri + j - fi];
                     let b = &values[rj + k0 - fj..rj + j - fj];
-                    sum -= a.iter().zip(b).map(|(x, y)| x * y).sum::<Real>();
+                    sum -= dot(a, b);
                 }
                 values[ri + j - fi] = sum / values[rj + j - fj];
             }
@@ -169,11 +169,7 @@ impl SkylineCholesky {
             let mut sum = scratch[i];
             if fi < i {
                 let row = &values[ri..ri + i - fi];
-                sum -= row
-                    .iter()
-                    .zip(&scratch[fi..i])
-                    .map(|(l, y)| l * y)
-                    .sum::<Real>();
+                sum -= dot(row, &scratch[fi..i]);
             }
             scratch[i] = sum / values[ri + i - fi];
         }
@@ -194,6 +190,22 @@ impl SkylineCholesky {
             }
         }
     }
+}
+
+/// SimpleEngine: the dot product, eight terms at a time so that the processor's vectors serve; the
+/// order of the additions is fixed, the result is the same everywhere.
+#[inline]
+fn dot(a: &[Real], b: &[Real]) -> Real {
+    let (a8, a_end) = a.as_chunks::<8>();
+    let (b8, b_end) = b.as_chunks::<8>();
+    let mut acc = [0.0 as Real; 8];
+    for (x, y) in a8.iter().zip(b8) {
+        for k in 0..8 {
+            acc[k] += x[k] * y[k];
+        }
+    }
+    let end: Real = a_end.iter().zip(b_end).map(|(x, y)| x * y).sum();
+    acc.iter().sum::<Real>() + end
 }
 
 /// The reverse Cuthill-McKee ordering of a graph (new index to node): a breadth-first order

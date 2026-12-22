@@ -564,6 +564,11 @@ impl Default for ServerClock {
 /// Instantanés récents qui disent où en est le serveur à l'instant.
 const RECENT_ARRIVALS: usize = 4;
 
+/// Instantanés de suite en retard avant d'admettre que le serveur ou la route a ralenti.
+const BEHIND_ARRIVALS: usize = 10;
+/// Retard (ticks) de ces instantanés sur les anciens : au-delà de la gigue ordinaire.
+const BEHIND_TICKS: f64 = 2.0;
+
 impl ServerClock {
     /// Écart (ticks) au-delà duquel l'horloge est recalée d'un coup.
     const SNAP_TICKS: f64 = 10.0;
@@ -571,6 +576,9 @@ impl ServerClock {
     const SNAP_AFTER: u32 = 3;
     /// Accélération ou ralentissement maximal, invisible à l'œil.
     const SLEW: f64 = 0.1;
+    /// Ralentissement quand l'écran a dépassé tout ce qui est reçu : il ne montre plus que des
+    /// mouvements prolongés, autant attendre vite.
+    const CATCH_BACK: f64 = 0.5;
     /// Accélération quand la connexion s'améliore : rien ne presse.
     const RELAX: f64 = 0.03;
 
@@ -625,8 +633,14 @@ impl ServerClock {
             *now += (target - *now).clamp(-Self::SLEW * ticks, Self::SLEW * ticks);
         }
         if let Some(render) = &mut self.render {
+            let guessing = self.last_tick.is_some_and(|last| *render > last);
+            let slowdown = if guessing {
+                Self::CATCH_BACK
+            } else {
+                Self::SLEW
+            };
             *render += ticks;
-            *render += (target_render - *render).clamp(-Self::SLEW * ticks, Self::RELAX * ticks);
+            *render += (target_render - *render).clamp(-slowdown * ticks, Self::RELAX * ticks);
         }
     }
 
@@ -649,9 +663,26 @@ impl ServerClock {
                 while self.arrivals.len() > CLOCK_WINDOW {
                     self.arrivals.pop_front();
                 }
+                self.forget_faster_times();
             }
         }
         self.last_tick = Some(tick);
+    }
+
+    /// Après un gel du serveur, tous ses instantanés arrivent plus tard qu'avant : garder les
+    /// anciennes arrivées ferait montrer pendant trois secondes un instant pas encore joué.
+    fn forget_faster_times(&mut self) {
+        let old = self.arrivals.len().saturating_sub(BEHIND_ARRIVALS);
+        let best = |arrivals: &mut dyn Iterator<Item = &Arrival>| {
+            arrivals.map(|a| a.lead).reduce(f64::max)
+        };
+        let before = best(&mut self.arrivals.iter().take(old));
+        let recent = best(&mut self.arrivals.iter().skip(old));
+        if let (Some(before), Some(recent)) = (before, recent)
+            && before - recent >= BEHIND_TICKS
+        {
+            self.arrivals.drain(..old);
+        }
     }
 
     fn reset_at(&mut self, tick: f64) {
@@ -730,6 +761,29 @@ impl ServerClock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Le serveur se fige 350 ms puis reprend où il en était.
+    #[test]
+    fn the_screen_waits_for_a_server_that_froze() {
+        let mut clock = ServerClock::default();
+        let mut tick = 100.0;
+        clock.observe(tick);
+        let mut play = |clock: &mut ServerClock, ticks: u32| {
+            for _ in 0..ticks {
+                for _ in 0..3 {
+                    clock.advance(1.0 / 3.0);
+                }
+                tick += 1.0;
+                clock.observe(tick);
+            }
+            clock.render().unwrap() - tick
+        };
+        assert!(play(&mut clock, 60) < -1.0);
+        clock.advance(7.0);
+        assert!(play(&mut clock, 1) > 2.0);
+        let ahead = play(&mut clock, 20);
+        assert!(ahead < 0.0, "écran en avance de {ahead} ticks après 1 s");
+    }
 
     #[test]
     fn samples_between_ticks() {
