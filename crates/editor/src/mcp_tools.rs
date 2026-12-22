@@ -675,7 +675,11 @@ impl EditorState {
         Ok((placing, shape))
     }
 
-    fn editor_tool(&mut self, tool: &str, args: &Map<String, Value>) -> Result<String, String> {
+    pub(crate) fn editor_tool(
+        &mut self,
+        tool: &str,
+        args: &Map<String, Value>,
+    ) -> Result<String, String> {
         self.settle_selection();
         match tool {
             "stop" => {
@@ -844,7 +848,9 @@ impl EditorState {
                 }
             }
             "restore_autosave" => {
-                let path = self.autosave_path();
+                // Celle d'un plantage, encore proposée, a pu être mise de côté.
+                let offered = self.autosave_offer.clone().filter(|p| p.exists());
+                let path = offered.unwrap_or_else(|| self.autosave_path());
                 if !path.exists() {
                     return Err(format!(
                         "aucune sauvegarde automatique pour cette scène (« {} » absent)",
@@ -852,7 +858,7 @@ impl EditorState {
                     ));
                 }
                 self.autosave_offer = Some(path.clone());
-                self.restore_autosave();
+                self.restore_autosave()?;
                 Ok(format!(
                     "sauvegarde automatique « {} » restaurée : save_scene pour la garder",
                     path.display()
@@ -860,7 +866,8 @@ impl EditorState {
             }
             "discard_autosave" => {
                 let path = self.autosave_path();
-                let existed = path.exists();
+                let offered = self.autosave_offer.as_ref().is_some_and(|p| p.exists());
+                let existed = offered || path.exists();
                 self.discard_autosave();
                 Ok(if existed {
                     format!("sauvegarde automatique « {} » supprimée", path.display())
@@ -1052,11 +1059,24 @@ impl EditorState {
         }
     }
 
+    /// `true` si `path` est absent, ou désigne le fichier de la scène ouverte.
+    fn is_open_scene(&self, args: &serde_json::Map<String, Value>) -> bool {
+        match args.get("path").filter(|p| !p.is_null()) {
+            None => true,
+            Some(path) => path.as_str().is_some_and(|p| {
+                self.scene_path.as_deref() == Some(self.assets_root.join(p).as_path())
+            }),
+        }
+    }
+
     /// Traite `request` si c'est un outil de l'éditeur ; sinon la rend.
     ///
-    /// `run` et `step` mémorisent aussi la scène, comme Play, pour que `stop` la restaure.
+    /// Les outils qui font jouer la partie mémorisent la scène, comme Play, pour que `stop` la restaure.
     pub(crate) fn handle_editor_tool(&mut self, request: McpRequest) -> Option<McpRequest> {
-        if matches!(request.tool.as_str(), "run" | "step") {
+        if matches!(
+            request.tool.as_str(),
+            "run" | "step" | "press_action" | "touch_play" | "record_video" | "race_control"
+        ) {
             self.remember_scene();
         }
         if self.mode() != PlayMode::Edit {
@@ -1077,10 +1097,33 @@ impl EditorState {
                 }
                 _ => {}
             }
+        } else if request.tool == "save_scene" && self.is_open_scene(&request.args) {
+            // Comme Ctrl+S : la scène ouverte s'enregistre à sa place, sans confirmation.
+            self.save_scene();
+            let result = match &self.scene_path {
+                Some(path) if !self.has_unsaved_changes() => {
+                    Ok(format!("scène enregistrée dans « {} »", path.display()))
+                }
+                _ => Err("scène non enregistrée : voir read_console".to_owned()),
+            };
+            self.mcp_log.push(
+                &request.client,
+                &request.tool,
+                Value::Object(request.args),
+                result.clone(),
+            );
+            let _ = request
+                .reply
+                .send(result.map(|s| vec![se_mcp::ToolContent::Text(s)]));
+            return None;
         }
-        if !editor_tool_defs().iter().any(|d| d.name == request.tool) {
+        let Some(def) = editor_tool_defs()
+            .into_iter()
+            .find(|d| d.name == request.tool)
+        else {
             return Some(request);
-        }
+        };
+        let ignored = se_mcp::unknown_args(def.name, &def.schema, &request.args);
         let McpRequest {
             client,
             tool,
@@ -1096,6 +1139,11 @@ impl EditorState {
             return None;
         }
         let result = self.editor_tool(&tool, &args);
+        let result = match (result, ignored) {
+            (Ok(text), Some(ignored)) => Ok(format!("{text}\n{ignored}")),
+            (Err(text), Some(ignored)) => Err(format!("{text}. {ignored}")),
+            (result, None) => result,
+        };
         self.mcp_log
             .push(&client, &tool, Value::Object(args), result.clone());
         let _ = reply.send(result.map(|s| vec![se_mcp::ToolContent::Text(s)]));

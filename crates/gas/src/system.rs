@@ -9,7 +9,7 @@ use bevy_ecs::resource::Resource;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::world::World;
 use glam::Vec3;
-use se_audio::contact::{Explosion, WorldSounds};
+use se_audio::contact::{Explosion, WorldRub, WorldSounds, jet_noise};
 use se_command::{MatterLibrary, Noise, Noises, Signal, Signals};
 use se_core::{Engine, FixedStep, SceneLoads, SessionHooks};
 use se_destruction::{Blow, Breakable, Ruins};
@@ -117,6 +117,9 @@ struct Wave {
     report: usize,
 }
 
+/// Boule de feu et sa fumée : au-delà (s), il n'en reste rien.
+const FIREBALL_SECONDS: f32 = 30.0;
+
 /// Bibliothèque, gaz déjà lus et mémoire courte du calcul.
 #[derive(Resource, Default)]
 struct Cache {
@@ -125,6 +128,8 @@ struct Cache {
     /// Place laissée au gaz par les pistons au tick précédent.
     places: BTreeMap<EntityId, f64>,
     waves: Vec<Wave>,
+    /// Boules de feu posées ici, avec le temps qu'il leur reste (s).
+    fireballs: Vec<(Entity, SmokeFire, f32)>,
     /// Ouvertures dont le jet pousse l'air.
     jets: Vec<Entity>,
     /// Quelque chose a bougé au dernier tick.
@@ -352,7 +357,7 @@ pub fn gas_step(world: &mut World, any: &mut QueryState<(), AnyGas>) {
     }
     let waves = world
         .get_resource::<Cache>()
-        .is_some_and(|c| !c.waves.is_empty() || !c.jets.is_empty());
+        .is_some_and(|c| !(c.waves.is_empty() && c.jets.is_empty() && c.fireballs.is_empty()));
     if any.query(world).is_empty() && !waves {
         if world
             .get_resource::<GasReport>()
@@ -379,6 +384,7 @@ pub fn gas_step(world: &mut World, any: &mut QueryState<(), AnyGas>) {
     if let Some(library) = cache.refresh(world) {
         exchange_all(world, &mut cache, &library, gravity, dt, &mut report);
     }
+    fade_fireballs(world, &mut cache, dt as f32);
     light_charges(world, &mut cache, &mut report);
     push_waves(world, &mut cache, dt as f32, &mut report);
     // Les ondes en route gardent leur place dans la liste.
@@ -563,7 +569,7 @@ fn exchange_all(
         if r.fuel > 1e-3 && world.get::<SmokeFire>(v.entity).is_none() {
             let mut fire = SmokeFire::explosion(r.fuel as f32);
             fire.on_ground = false;
-            world.entity_mut(v.entity).insert(fire);
+            show_fireball(world, cache, v.entity, fire);
         }
         let inner = (v.volume.capacity() * 0.75 / std::f64::consts::PI).cbrt() as f32;
         start_wave(
@@ -842,6 +848,12 @@ fn blow(
         if target.liquid {
             continue;
         }
+        if let Some((hz, level)) =
+            jet_noise(flow.jet.mass_flow, flow.jet.thrust, link.opening.diameter)
+            && let Some(mut sounds) = world.get_resource_mut::<WorldSounds>()
+        {
+            sounds.blow(WorldRub::jet(link.id.0, link.t.translation, hz, level));
+        }
         let (radius, speed) = as_fan(&flow.jet, target.density());
         if speed < 1.0 || radius <= 0.0 {
             continue;
@@ -1014,6 +1026,24 @@ fn same_motor(a: Option<JointMotor>, b: Option<JointMotor>) -> bool {
     }
 }
 
+fn show_fireball(world: &mut World, cache: &mut Cache, entity: Entity, fire: SmokeFire) {
+    world.entity_mut(entity).insert(fire);
+    cache.fireballs.push((entity, fire, FIREBALL_SECONDS));
+}
+
+/// Retire les boules de feu finies : un joueur qui arrive plus tard ne revoit pas l'explosion.
+fn fade_fireballs(world: &mut World, cache: &mut Cache, dt: f32) {
+    cache.fireballs.retain_mut(|(entity, fire, left)| {
+        *left -= dt;
+        // Un feu réglé autrement depuis appartient à quelqu'un d'autre.
+        let ours = world.get::<SmokeFire>(*entity) == Some(fire);
+        if ours && *left <= 0.0 {
+            world.entity_mut(*entity).remove::<SmokeFire>();
+        }
+        ours && *left > 0.0
+    });
+}
+
 fn light_charges(world: &mut World, cache: &mut Cache, report: &mut GasReport) {
     let mut query = world.query::<(Entity, &EntityId, &GasBlast, &Transform3d)>();
     let mut charges: Vec<(EntityId, Entity, f32, Vec3)> = query
@@ -1032,7 +1062,7 @@ fn light_charges(world: &mut World, cache: &mut Cache, report: &mut GasReport) {
         if world.get::<SmokeFire>(entity).is_none() {
             // Boule de feu de même énergie, brûlée comme un carburant (45 MJ/kg).
             let fire = SmokeFire::explosion((f64::from(tnt) * TNT / 45e6) as f32);
-            world.entity_mut(entity).insert(fire);
+            show_fireball(world, cache, entity, fire);
         }
         start_wave(
             world,

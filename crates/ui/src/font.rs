@@ -319,18 +319,19 @@ impl Font {
     /// Voir [`ImageData::from_rgba`] (taille nulle impossible : au moins 1×1).
     pub fn rasterize(&self, text: &str, size_px: f32) -> Result<ImageData, UiError> {
         let request = TextRequest::line(RichText::plain(text), size_px);
-        Ok(self.draw(&request, [255; 3], 1.0)?.image)
+        Ok(self.draw(&request, Ink::WHITE, 1.0)?.image)
     }
 
-    /// Dessine un texte ; `scale` = pixels par unité, `base` = couleur sRGB des morceaux sans
+    /// Dessine un texte ; `scale` = pixels par unité, `ink` = encre des morceaux sans
     /// couleur.
     #[cfg(feature = "render")]
     pub(crate) fn draw(
         &self,
         request: &TextRequest,
-        base: [u8; 3],
+        ink: Ink,
         scale: f32,
     ) -> Result<TextImage, UiError> {
+        let base = ink.base;
         let layout = self.layout(request);
         let mut outlines = Vec::with_capacity(layout.glyphs.len());
         // Zone de l'image : les lignes, plus les signes qui en dépassent (voyelles arabes et
@@ -363,7 +364,7 @@ impl Font {
         let origin = (x0.floor() - 1.0, y0.floor() - 1.0);
         let width = ((x1.ceil() - origin.0) as u32 + 1).max(1);
         let height = ((y1.ceil() - origin.1) as u32 + 1).max(1);
-        let mut canvas = Canvas::new(width, height, base);
+        let mut canvas = Canvas::new(width, height, ink);
         for (outline, color) in outlines {
             let b = outline.px_bounds();
             let (dx, dy) = ((b.min.x - origin.0) as i64, (b.min.y - origin.1) as i64);
@@ -387,6 +388,29 @@ impl Font {
     }
 }
 
+/// Encre d'un texte.
+#[cfg(feature = "render")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct Ink {
+    /// Couleur sRGB écrite dans l'image.
+    pub(crate) base: [u8; 3],
+    /// L'image sera teintée d'une couleur sombre au dessin.
+    pub(crate) dark: bool,
+}
+
+#[cfg(feature = "render")]
+impl Ink {
+    pub(crate) const WHITE: Self = Self {
+        base: [255; 3],
+        dark: false,
+    };
+
+    /// Couleur plus proche du noir que du blanc à l'œil.
+    pub(crate) fn is_dark([r, g, b]: [u8; 3]) -> bool {
+        0.299 * f32::from(r) + 0.587 * f32::from(g) + 0.114 * f32::from(b) < 127.5
+    }
+}
+
 /// Texte dessiné : `origin` = position du coin de l'image par rapport au coin du texte (pixels).
 #[cfg(feature = "render")]
 pub(crate) struct TextImage {
@@ -398,16 +422,18 @@ pub(crate) struct TextImage {
 struct Canvas {
     width: u32,
     height: u32,
+    ink: Ink,
     pixels: Vec<([u8; 3], f32)>,
 }
 
 #[cfg(feature = "render")]
 impl Canvas {
-    fn new(width: u32, height: u32, base: [u8; 3]) -> Self {
+    fn new(width: u32, height: u32, ink: Ink) -> Self {
         Self {
             width,
             height,
-            pixels: vec![(base, 0.0); width as usize * height as usize],
+            ink,
+            pixels: vec![(ink.base, 0.0); width as usize * height as usize],
         }
     }
 
@@ -432,7 +458,14 @@ impl Canvas {
         let rgba = self
             .pixels
             .iter()
-            .flat_map(|([r, g, b], a)| [*r, *g, *b, (a * 255.0).round() as u8])
+            .flat_map(|(rgb, a)| {
+                let [r, g, b] = *rgb;
+                // Le mélange se fait en lumière : un bord à moitié couvert par une encre sombre
+                // resterait presque clair, et un petit texte noir sur un bouton clair pâlirait.
+                let dark = Ink::is_dark(*rgb) || (self.ink.dark && *rgb == self.ink.base);
+                let a = if dark { 1.0 - (1.0 - a).powf(2.2) } else { *a };
+                [r, g, b, (a * 255.0).round() as u8]
+            })
             .collect();
         Ok(ImageData::from_rgba(self.width, self.height, rgba)?)
     }
@@ -450,4 +483,32 @@ fn em_per_height(font: &FontVec) -> f32 {
 /// Caractères qui guident la mise en forme sans se dessiner (sens de lecture, liaisons).
 fn invisible(c: char) -> bool {
     matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
+}
+
+#[cfg(all(test, feature = "render"))]
+mod ink_tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    /// Un texte sombre garde des bords aussi marqués qu'un texte clair.
+    #[test]
+    fn dark_text_keeps_its_weight() {
+        let edge = |ink: Ink| {
+            let mut canvas = Canvas::new(1, 1, ink);
+            canvas.add(0, 0, 0.5, ink.base);
+            canvas.into_image().unwrap().rgba()[3]
+        };
+        assert_eq!(edge(Ink::WHITE), 128);
+        let tinted = Ink {
+            dark: true,
+            ..Ink::WHITE
+        };
+        assert_eq!(edge(tinted), 200);
+        let black = Ink {
+            base: [10; 3],
+            dark: false,
+        };
+        assert_eq!(edge(black), 200);
+    }
 }

@@ -26,3 +26,19 @@ pub use matter::{MatterLibrary, MatterRequest, matter_command};
 pub use noise::{NOISE_CAPACITY, Noise, Noises, SOUND_DB};
 pub use se_ecs::{EntityId, EntityIndex, IdAllocator};
 pub use signals::{SIGNAL_CAPACITY, SenseEvent, Signal, Signals};
+
+/// Nombre et nom accordé : « 1 entité », « 3 entités ».
+#[must_use]
+pub fn count(n: usize, name: &str) -> String {
+    format!("{n} {name}{}", if n > 1 { "s" } else { "" })
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_count_agrees_with_its_name() {
+        assert_eq!(super::count(0, "entité"), "0 entité");
+        assert_eq!(super::count(1, "entité"), "1 entité");
+        assert_eq!(super::count(2, "entité"), "2 entités");
+    }
+}

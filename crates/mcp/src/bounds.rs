@@ -79,6 +79,11 @@ fn check(schema: &Value, value: &Value, path: &str) -> Result<(), String> {
 
 /// [`check_bounds`] pour un outil de `se_mcp`, d'après son nom.
 pub(crate) fn check_tool(tool: &str, args: &Map<String, Value>) -> Result<(), String> {
+    schema_of(tool).map_or(Ok(()), |schema| check_bounds(schema, args))
+}
+
+/// Schéma d'un outil du moteur.
+pub(crate) fn schema_of(tool: &str) -> Option<&'static Value> {
     static SCHEMAS: OnceLock<HashMap<&'static str, Value>> = OnceLock::new();
     let schemas = SCHEMAS.get_or_init(|| {
         crate::tool_defs()
@@ -86,9 +91,32 @@ pub(crate) fn check_tool(tool: &str, args: &Map<String, Value>) -> Result<(), St
             .map(|def| (def.name, def.schema))
             .collect()
     });
-    schemas
-        .get(tool)
-        .map_or(Ok(()), |schema| check_bounds(schema, args))
+    schemas.get(tool)
+}
+
+/// Prévient d'un paramètre que l'outil ne connaît pas : sans cela, une faute de frappe est
+/// ignorée et l'outil fait autre chose que ce qui est demandé.
+#[must_use]
+pub fn unknown_args(tool: &str, schema: &Value, args: &Map<String, Value>) -> Option<String> {
+    let known = schema.get("properties")?.as_object()?;
+    let unknown: Vec<String> = args
+        .keys()
+        .filter(|k| !known.contains_key(*k))
+        .map(|k| format!("« {k} »"))
+        .collect();
+    if unknown.is_empty() {
+        return None;
+    }
+    let known: Vec<&str> = known.keys().map(String::as_str).collect();
+    Some(format!(
+        "Paramètre inconnu de {tool}, ignoré : {}. Paramètres acceptés : {}",
+        unknown.join(", "),
+        if known.is_empty() {
+            "aucun".to_owned()
+        } else {
+            known.join(", ")
+        }
+    ))
 }
 
 #[cfg(test)]

@@ -76,6 +76,11 @@ impl ModelCache {
             .flatten()
     }
 
+    /// La liste sera refaite à la prochaine image.
+    pub(crate) fn forget(&mut self) {
+        self.ready = false;
+    }
+
     /// Objets entre deux positions dans la liste prêtée.
     pub(crate) fn moving(&self) -> &[Entity] {
         &self.moving

@@ -39,6 +39,7 @@ pub const FINE_FROM: f32 = 1024.0;
 #[derive(Serialize, Deserialize)]
 #[serde(rename = "Transform3d", deny_unknown_fields)]
 struct Transform3dText {
+    #[serde(default)]
     translation: ExactPosition,
     #[serde(default)]
     rotation: Vec3,
@@ -47,6 +48,7 @@ struct Transform3dText {
 }
 
 /// Position lue en `f64`, écrite en `f32` quand il suffit (0.1 et non 0.10000000149).
+#[derive(Default)]
 struct ExactPosition(Vec3, Vec3);
 
 impl Serialize for ExactPosition {

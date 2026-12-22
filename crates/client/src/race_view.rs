@@ -54,7 +54,7 @@ pub fn headless_ui(
         }
     }
     if se_race::systems::race_game(world).is_none() {
-        return Vec::new();
+        return after_ui(world, &[]);
     }
     se_race::systems::refresh_view(world);
     let events = world

@@ -25,6 +25,6 @@ pub use create::{
 pub use dialog::{open_folder, pick_folder};
 pub use error::StarterError;
 pub use examples::{Example, copy_example, example, examples};
-pub use paths::{data_dir, default_projects_dir, engine_assets, engine_root};
+pub use paths::{bring_engine_asset, data_dir, default_projects_dir, engine_assets, engine_root};
 pub use recent::{RECENT_FILE, RECENT_LIMIT, RecentProject, RecentProjects};
 pub use templates::{TEMPLATES, Template, TemplateFile, template};

@@ -771,6 +771,13 @@ fn build_engine(options: &Options) -> Result<Engine> {
     se_combat::install_melee(&mut engine)?;
     let count = engine.load_scene(&options.scene)?;
     assign_ids(&mut engine.world, &engine.registry);
+    se_script_api::start_scenes(
+        &mut engine.world,
+        &engine.registry,
+        &asset_root(options),
+        Some(&options.scene),
+        None,
+    );
     say!(
         "{ENGINE_NAME} {} — scène « {} » chargée : {count} entités, logique à {} Hz",
         se_core::ENGINE_VERSION,
@@ -1665,7 +1672,7 @@ impl App {
         let (w, h) = renderer.size();
         let aspect = w.max(1) as f32 / h.max(1) as f32;
         if !self.camera_fitted {
-            self.camera = crate::view2d::fit_camera(&content, aspect, None, None);
+            self.camera = crate::view2d::default_view(content.bounds(), aspect);
             self.camera_fitted = true;
         }
         if let Some((center, height)) = script_view {
@@ -1751,14 +1758,9 @@ impl App {
             return Ok((status, picture));
         }
         if !self.camera_fitted {
-            if let Some((min, max)) = sprite_bounds(&sprites) {
-                let size = (max - min).max(Vec2::splat(1.0));
-                let aspect = {
-                    let (w, h) = renderer.size();
-                    w.max(1) as f32 / h.max(1) as f32
-                };
-                self.camera = Camera2d::new((min + max) * 0.5, (size.y.max(size.x / aspect)) * 1.1);
-            }
+            let (w, h) = renderer.size();
+            let aspect = w.max(1) as f32 / h.max(1) as f32;
+            self.camera = crate::view2d::default_view(sprite_bounds(&sprites), aspect);
             self.camera_fitted = true;
         }
         if let Some((center, height)) =

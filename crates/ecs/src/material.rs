@@ -199,7 +199,8 @@ pub struct Material3d {
     #[serde(default)]
     pub shading: Shading,
     /// Couleur de base RGBA linéaire.
-    #[serde(default = "Material3d::default_base_color")]
+    /// S'écrit aussi `color`, comme pour un `Sprite`.
+    #[serde(default = "Material3d::default_base_color", alias = "color")]
     pub base_color: [f32; 4],
     /// 0 = diélectrique, 1 = métal.
     #[serde(default)]

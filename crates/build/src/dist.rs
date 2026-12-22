@@ -152,7 +152,7 @@ impl BuildReport {
                 Some(dir) => writeln!(s, "serveur : {}", dir.display()),
                 None => writeln!(
                     s,
-                    "serveur : non inclus (binaire « server » introuvable à côté du runtime)"
+                    "serveur : non inclus, le compiler une fois puis refaire le build : cargo build --profile dist -p server"
                 ),
             };
         }

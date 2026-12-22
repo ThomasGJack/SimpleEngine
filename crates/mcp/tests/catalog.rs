@@ -79,7 +79,7 @@ fn every_declared_tool_is_implemented() {
         let out = rig.call(def.name, json!({}));
         if let Err(e) = &out {
             assert!(
-                !e.contains("inconnu ; outils"),
+                !e.contains("à find_tools"),
                 "l'outil « {} » est déclaré mais pas exécuté : {e}",
                 def.name
             );
@@ -128,6 +128,75 @@ fn find_tools_and_coverage() {
     let coverage = rig.call("tool_coverage", json!({})).unwrap();
     assert!(coverage.contains("domaines couverts"), "{coverage}");
     assert!(coverage.contains("\"build\""), "{coverage}");
+}
+
+/// Ce qu'un débutant demande, dans ses mots.
+#[test]
+fn tools_are_found_with_everyday_words() {
+    let mut rig = Rig::new("mots");
+    for (query, tool) in [
+        ("ajouter un son", "audio"),
+        ("ajouter un ennemi", "npc"),
+        ("je veux dessiner un sprite", "sprite_"),
+        ("exporter mon jeu", "build_game"),
+        ("changer le niveau de la scène", "scene"),
+        ("ajouter une voiture", "vehicle"),
+        ("créer un menu", "ui"),
+    ] {
+        let found = rig.call("find_tools", json!({ "query": query })).unwrap();
+        let found: Value = serde_json::from_str(&found).unwrap();
+        let names: Vec<&str> = found["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|t| t["name"].as_str())
+            .collect();
+        assert!(names.len() <= 15);
+        assert!(
+            names.iter().take(6).any(|n| n.contains(tool)),
+            "« {query} » : {names:?}"
+        );
+    }
+}
+
+/// Les composants s'expliquent sans lire le code du moteur.
+#[test]
+fn components_are_described() {
+    let mut rig = Rig::new("composants");
+    let all = rig.call("describe_component", json!({})).unwrap();
+    assert!(all.contains("Sprite") && all.contains("others"), "{all}");
+    let one = rig
+        .call("describe_component", json!({ "name": "Camera3d" }))
+        .unwrap();
+    assert!(one.contains("fov") && one.contains("target"), "{one}");
+    let sprite = rig
+        .call("describe_component", json!({ "name": "Sprite" }))
+        .unwrap();
+    assert!(sprite.contains("@white"), "{sprite}");
+    let err = rig
+        .call("describe_component", json!({ "name": "Camera4d" }))
+        .unwrap_err();
+    assert!(err.contains("Camera3d"), "{err}");
+    let err = rig.call("get_components", json!({})).unwrap_err();
+    assert!(
+        err.contains("get_component,") || err.contains("get_component ;"),
+        "{err}"
+    );
+}
+
+/// Une faute de frappe dans un paramètre se voit, que l'outil réussisse ou non.
+#[test]
+fn unknown_parameters_are_reported() {
+    let mut rig = Rig::new("inconnus");
+    let done = rig.call("step", json!({ "ticks": 3 })).unwrap();
+    assert!(done.contains("« ticks »"), "{done}");
+    assert!(done.contains("Paramètres acceptés : n"), "{done}");
+    let err = rig
+        .call("get_component", json!({ "entity": 1 }))
+        .unwrap_err();
+    assert!(err.contains("« entity »") && err.contains("id"), "{err}");
+    let clean = rig.call("step", json!({ "n": 1 })).unwrap();
+    assert!(!clean.contains("inconnu"), "{clean}");
 }
 
 #[test]
