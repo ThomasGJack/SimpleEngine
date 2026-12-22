@@ -117,7 +117,7 @@ if ($Jeu) {
 }
 
 # --- Mesures -----------------------------------------------------------------------------
-# Motif : le premier groupe est la valeur. Prendre : « derniere » ligne trouvée, « max » ou
+# Motif : son groupe est la valeur (le plus grand s'il y en a plusieurs). Prendre : « derniere » ligne trouvée, « max » ou
 # « moyenne » de toutes. Fps : la valeur lue est en ms, on affiche 1000 / valeur.
 # Avant : ancienne valeur, mesurée sur la même machine avec la même scène et les mêmes réglages.
 $nombre = "([0-9]+(?:\.[0-9]+)?)"
@@ -160,8 +160,8 @@ if (-not $Portable) {
 foreach ($q in $niveaux) {
     Programme "banc_jeu" "--project `"$course`" --scene scenes/course.sescene --quality $q --size $taille --frames 240" `
         -Manque $(if ($course) { "" } else { "scène de course absente" }) @(
-        (Valeur "course-$q" "Course de voitures, vitres et reflets" $fps "course\.sescene, $q : GPU $nombre ms" `
-                "Course en montagne, caméra à 144 km/h derrière les voitures (banc_jeu), temps de la carte graphique" "Qualité $($noms[$q]), 1080p" `
+        (Valeur "course-$q" "Course de voitures, vitres et reflets" $fps "course\.sescene, $q : GPU $nombre ms, CPU $nombre ms" `
+                "Course en montagne, caméra à 144 km/h derrière les voitures (banc_jeu), le plus lent du processeur et de la carte graphique" "Qualité $($noms[$q]), 1080p" `
                 "La route, les vitres et les carrosseries, vues à pleine vitesse." "Vitrail" -Fps)
     )
     Programme "banc_lumiere" "--scene verre --quality $q --size $taille" @(
@@ -209,8 +209,8 @@ if (-not $Portable) {
     Programme "rayons" "--size $taille --objects 400 --frames 300" -Crate render @(
         (Valeur "rayons-ultra" "Ombres et reflets en ray tracing" $fps "ultra \+ RT .*?$nombre ms" `
                 "Petite ville de 400 objets (rayons)" "Qualité ultra, 1080p" `
-                "Ombres et reflets calculés en suivant de vrais rayons de lumière." "Rayons" -Fps -Avant 333 `
-                -Source "docs/roadmap-archive.md, phase 104, RTX 5070 Ti")
+                "Ombres et reflets calculés en suivant de vrais rayons de lumière." "Rayons" -Fps `
+                -Source "333 images/s en phase 104 : l'ultra calculait alors moins de lumière, donc pas repris comme « avant »")
         (Valeur "rayons-haut" "Ray tracing, réglage haut" $fps "haut \+ RT .*?$nombre ms" `
                 "Petite ville de 400 objets (rayons)" "Qualité haute, 1080p" `
                 "Ombres et reflets calculés en suivant de vrais rayons de lumière." "Rayons" -Fps -Interne)
@@ -304,7 +304,8 @@ $avants = @{}
 $echecs = @{}
 $carte = ""
 function Lire([string]$Texte, [string]$Motif, [string]$Prendre) {
-    $trouve = @([regex]::Matches($Texte, $Motif) | ForEach-Object { [double]::Parse($_.Groups[1].Value, $culture) })
+    $trouve = @([regex]::Matches($Texte, $Motif) | ForEach-Object { 
+            ($_.Groups | Select-Object -Skip 1 | ForEach-Object { [double]::Parse($_.Value, $culture) } | Measure-Object -Maximum).Maximum })
     if (-not $trouve) { return $null }
     if ($Prendre -eq "moyenne") { return ($trouve | Measure-Object -Average).Average }
     if ($Prendre -eq "max") { return ($trouve | Measure-Object -Maximum).Maximum }
