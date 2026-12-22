@@ -5,6 +5,7 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [Sem
 Chaque PR complète la section **Non publié** ; à la sortie d'une version, cette section devient `## [X.Y.Z] - AAAA-MM-JJ` et ses notes deviennent celles de la release GitHub.
 
 ## [Non publié]
+- Site : nouvelle présentation de la feuille de route (« Déjà là », « En ce moment », « Ensuite », domaines avec progression, fiche détaillée, recherche et horizon), lue depuis ROADMAP.md.
 
 ### Ajouté
 - **Phase 106 — ciel moins cher (Voûte).** Le ciel et ses nuages coûtent 4 à 7 fois moins à la carte graphique, avec la même image et moins de grain. La lumière de l'air est rangée dans une table, et les nuages sont repris d'une image à l'autre au lieu d'être tout recalculés. Rien à régler : chaque préréglage de qualité a ses valeurs, modifiables par l'IA (`set_render_effect`, effet `sky`).
