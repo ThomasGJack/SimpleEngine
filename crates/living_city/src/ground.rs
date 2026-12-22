@@ -1,6 +1,7 @@
 //! Sol et murs de la ville, partagés par le serveur et la prédiction des clients.
 
 use std::collections::HashMap;
+#[cfg(feature = "play")]
 use std::sync::Arc;
 
 use bevy_ecs::entity::Entity;
@@ -260,9 +261,11 @@ impl CityGround {
 }
 
 /// Le même sol pour la navigation et pour les véhicules (types locaux imposés par Rust).
+#[cfg(feature = "play")]
 #[derive(Debug, Clone)]
 pub(crate) struct SharedGround(pub Arc<CityGround>);
 
+#[cfg(feature = "play")]
 impl se_nav::Ground for SharedGround {
     fn height(&self, x: f32, z: f32) -> f32 {
         self.0.height(x, z)

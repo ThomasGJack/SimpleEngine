@@ -236,14 +236,16 @@ impl Renderer3d {
             let support = gpu.ray_tracing();
             support.ray_query.then(|| {
                 let mut entries = scene_entries();
-                entries.push(wgpu::BindGroupLayoutEntry {
-                    binding: RT_TLAS_BINDING,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::AccelerationStructure {
-                        vertex_return: false,
-                    },
-                    count: None,
-                });
+                for binding in [RT_TLAS_BINDING, RT_TLAS_MOVING_BINDING] {
+                    entries.push(wgpu::BindGroupLayoutEntry {
+                        binding,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::AccelerationStructure {
+                            vertex_return: false,
+                        },
+                        count: None,
+                    });
+                }
                 entries.push(wgpu::BindGroupLayoutEntry {
                     binding: RT_SHADOW_PARAMS_BINDING,
                     visibility: wgpu::ShaderStages::FRAGMENT,
