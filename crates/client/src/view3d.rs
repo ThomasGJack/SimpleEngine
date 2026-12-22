@@ -2772,7 +2772,7 @@ pub fn draw_stereo(
         engine,
         models,
         view,
-        (false, false),
+        (false, true),
         |r, _, f| {
             let near = |c: Camera3d| c.moved((-f[0].origin).as_vec3());
             let (cameras, center) = (cameras.map(near), near(center));
@@ -2912,6 +2912,7 @@ fn offscreen_frame<T>(
             }),
     };
     scene.gather_solids(&mut engine.world, renderer.renderer_3d()?);
+    // Une suite d'images garde ses cartes de nuages ; une capture isolée les recalcule.
     scene.look_up(models, &camera, (0.0, continuous));
     let views = scene.view_list(camera);
     let instances = scene.view_instances(&views);
