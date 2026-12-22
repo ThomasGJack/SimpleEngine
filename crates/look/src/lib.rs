@@ -5,6 +5,7 @@ mod fire;
 mod image;
 mod lamp;
 mod material;
+mod patine;
 mod scene;
 
 pub use fire::{Hearth, HeatFires, volume_system};
@@ -13,4 +14,5 @@ pub use lamp::{lamp, push_surface};
 pub use material::{
     decal_instance, material_override, particle_system, style_settings, surface_layers,
 };
+pub use patine::{PATINE_MAPS, patine_images, patine_scale};
 pub use scene::{grass_patch, sky_from_environment, sun, to_render_camera};

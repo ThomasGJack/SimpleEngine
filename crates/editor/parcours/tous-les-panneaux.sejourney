@@ -21,6 +21,8 @@
     {"wait": 2},
     {"click": "Semis"},
     {"wait": 2},
+    {"click": "Patine"},
+    {"wait": 2},
     {"click": "Pantin"},
     {"wait": 2},
     {"click": "Mods"},

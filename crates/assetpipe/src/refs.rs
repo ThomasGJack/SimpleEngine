@@ -451,6 +451,35 @@ pub fn analyze(assets: &Path, roots: &[String]) -> Result<UsageReport, PipeError
                     }
                 }
             }
+            // Matière Patine (phase 172) : ses images calculées, et celles que son graphe lit.
+            "sepatine" | "ptex" => {
+                let folder = se_ecs::patine_folder(&file);
+                let images = [
+                    "patine.json",
+                    "color.png",
+                    "normal.png",
+                    "surface.png",
+                    "emission.png",
+                ];
+                found.extend(
+                    images
+                        .map(|name| format!("{folder}/{name}"))
+                        .into_iter()
+                        .filter(|f| files.contains(f))
+                        .map(|f| (f, RefKind::Script)),
+                );
+                let text = std::fs::read_to_string(&path).map_err(|e| PipeError::io(&path, &e))?;
+                if let Ok(value) = serde_json::from_str::<Value>(&text) {
+                    let mut strings = Vec::new();
+                    json_strings(&value, None, None, &mut strings);
+                    found.extend(
+                        (strings.into_iter())
+                            .map(|(s, _)| s.trim_start_matches("res://").to_owned())
+                            .filter(|s| files.contains(s))
+                            .map(|s| (s, RefKind::Script)),
+                    );
+                }
+            }
             "toml" | "seres" | "seserver" | "seproj" => {
                 let text = std::fs::read_to_string(&path).map_err(|e| PipeError::io(&path, &e))?;
                 if let Ok(value) = text.parse::<toml::Table>() {

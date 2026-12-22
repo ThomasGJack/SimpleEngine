@@ -31,6 +31,7 @@ mod clouds;
 mod crowd;
 mod crowd_gpu;
 mod cull;
+mod dress;
 mod effects;
 mod furniture;
 mod gltf_material;
@@ -84,6 +85,7 @@ pub use crowd::{
 };
 pub use crowd_gpu::{CrowdRenderer, IMPOSTOR_TILE};
 pub use cull::{CullGrid, Frustum, Side, SizeTest, Sphere, ViewCounts};
+pub use dress::{SurfaceImages, SurfacePlacement};
 pub use effects::{
     DecalInstance, DecalKind, EffectsRenderer, EmitterKind, GROUND_PATCH_SIDE, GroundPatch,
     MAX_EFFECT_OBSTACLES, Obstacle, ObstacleShape, ParticleParams, ParticleReport, ParticleSystem,

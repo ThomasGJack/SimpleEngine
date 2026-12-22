@@ -55,6 +55,7 @@ se_physics.workspace = true
 se_senses.workspace = true
 se_brain.workspace = true
 se_populate.workspace = true
+se_patine.workspace = true
 se_proc.workspace = true
 se_terrain.workspace = true
 se_building.workspace = true

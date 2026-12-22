@@ -61,6 +61,7 @@ pub mod net_graph;
 pub mod net_input;
 pub mod net_pad;
 pub mod pacing;
+pub mod patine_view;
 pub mod pick;
 pub mod player_data;
 pub mod pong;

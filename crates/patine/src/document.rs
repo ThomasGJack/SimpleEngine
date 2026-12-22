@@ -262,11 +262,13 @@ impl Document {
     /// Empreinte de ce qui change l'image : graphe, résolution, réglages.
     #[must_use]
     pub fn fingerprint(&self, values: &BTreeMap<String, f32>) -> String {
+        let mut graph = self.graph.clone();
+        forget_layout(&mut graph);
         let text = json!([
             BAKE_VERSION,
             self.resolution,
             self.controls,
-            self.graph,
+            graph,
             self.live_values(values)
         ])
         .to_string();
@@ -365,6 +367,42 @@ impl Document {
         }
         nodes.push(node);
         Ok(name)
+    }
+
+    /// Place un nœud dans le dessin du graphe, sans effet sur l'image.
+    ///
+    /// # Errors
+    /// Nœud inconnu.
+    pub fn move_node(&mut self, path: &str, position: [f64; 2]) -> Result<(), PatineError> {
+        find(&Graph::load(&self.graph)?, path)?;
+        let (inside, name) = split(path);
+        let nodes = children(level(&mut self.graph, inside)?)?;
+        if let Some(node) = nodes.iter_mut().find(|n| name_of(n) == name) {
+            node["node_position"] = json!({ "x": position[0], "y": position[1] });
+        }
+        Ok(())
+    }
+
+    /// Place de chaque nœud d'un niveau dans le dessin du graphe.
+    #[must_use]
+    pub fn positions(&self, inside: &str) -> BTreeMap<String, [f64; 2]> {
+        let mut at = &self.graph;
+        for name in inside.split('/').filter(|p| !p.is_empty()) {
+            let nodes = at.get("nodes").and_then(Value::as_array);
+            match nodes.and_then(|n| n.iter().find(|n| name_of(n) == name)) {
+                Some(node) => at = node,
+                None => return BTreeMap::new(),
+            }
+        }
+        let axis = |n: &Value, axis: &str| {
+            n.pointer(&format!("/node_position/{axis}"))
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0)
+        };
+        (at.get("nodes").and_then(Value::as_array).into_iter())
+            .flatten()
+            .map(|n| (name_of(n).to_owned(), [axis(n, "x"), axis(n, "y")]))
+            .collect()
     }
 
     /// Retire un nœud, ses liens et les réglages simples qui le visaient.
@@ -551,6 +589,18 @@ fn embed_models(graph: &mut Value) {
             node["type"] = json!("shader");
         } else if node.get("nodes").is_some() {
             embed_models(node);
+        }
+    }
+}
+
+/// Retire la place des nœuds : déplacer un nœud ne change pas l'image.
+fn forget_layout(graph: &mut Value) {
+    if let Some(nodes) = graph.get_mut("nodes").and_then(Value::as_array_mut) {
+        for node in nodes {
+            if let Some(node) = node.as_object_mut() {
+                node.remove("node_position");
+            }
+            forget_layout(node);
         }
     }
 }

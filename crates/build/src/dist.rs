@@ -633,10 +633,14 @@ pub fn run_pipeline(
         minify_json: settings.minify_json,
         asset_compression: !same_names,
     };
-    se_assetpipe::optimize(assets_dir, staging, &options).map_err(|e| BuildError::Pak {
-        path: staging.display().to_string(),
-        reason: format!("pipeline d'assets : {e}"),
-    })
+    let stale = se_patine::files::refresh_all(assets_dir);
+    let mut report =
+        se_assetpipe::optimize(assets_dir, staging, &options).map_err(|e| BuildError::Pak {
+            path: staging.display().to_string(),
+            reason: format!("pipeline d'assets : {e}"),
+        })?;
+    report.steps.extend(stale);
+    Ok(report)
 }
 
 /// Compile le runtime avec le profil `dist`, sans éditeur ni MCP (`--no-default-features`).

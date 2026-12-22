@@ -72,6 +72,7 @@ mod nav;
 mod nav_levels;
 mod naval;
 mod pantin;
+mod patine;
 mod physics;
 mod pixel;
 mod platform;

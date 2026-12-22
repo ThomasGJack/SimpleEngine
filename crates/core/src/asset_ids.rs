@@ -63,6 +63,7 @@ pub const TRACKED_EXTENSIONS: &[&str] = &[
     "secine",
     "setrail",
     "seproc",
+    "sepatine",
     "sebrain",
     "sedemo",
     "setalk",

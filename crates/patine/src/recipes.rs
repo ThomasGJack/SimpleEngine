@@ -29,8 +29,6 @@ enum Zones {
     Fill(usize),
     /// Sortie déjà en gris.
     Grey(usize),
-    /// Aucune.
-    None,
 }
 
 /// Grain de la surface.
@@ -147,7 +145,7 @@ const RECIPES: &[Recipe] = &[
                 ("rows", 12.0),
                 ("bricks", 8.0),
                 ("mortar", 0.06),
-                ("bevel", 0.5),
+                ("bevel", 0.2),
             ],
             pattern: 0,
             zones: Zones::Fill(1),
@@ -164,7 +162,7 @@ const RECIPES: &[Recipe] = &[
             ("tilt", 0.25),
             ("roughness", 0.7),
         ],
-        relief: 1.0,
+        relief: 0.7,
         meters: 2.0,
     },
     Recipe {
@@ -1163,7 +1161,6 @@ fn build(
                 links.push(("Hasard", 0, "Surface", 1));
             }
             Zones::Grey(output) => links.push(("Motif", output, "Surface", 1)),
-            Zones::None => {}
         }
         if let Some(output) = grain {
             own_grain = true;
