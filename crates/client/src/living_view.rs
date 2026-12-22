@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use glam::{DVec2, Vec2, Vec3};
 use se_ecs::{Environment, LivingSky};
-use se_render::{CloudFlash, CloudMap, CloudScene, StratusLayer};
+use se_render::{CloudFlash, CloudMap, CloudScene, Sky, StratusLayer};
 use se_sky::SkyNow;
 
 /// Demi-côtés des cartes de nuages (m), proche et lointaine.
@@ -162,4 +162,26 @@ pub fn glow_at(flashes: &[CloudFlash], eye: Vec3) -> f32 {
         .map(|f| f.power / (1.0 + (f.position.distance(eye) / 2000.0).powi(2)))
         .sum::<f32>()
         .min(1.5)
+}
+
+/// Règle `sky` selon le temps qu'il fait en `eye` : lumière diffuse, pluie, rafale, éclairs.
+pub fn weather_at(
+    sky: &mut Sky,
+    (living, env): (&LivingSky, &Environment),
+    clouds: &CloudScene,
+    eye: Vec3,
+) {
+    let here = SkyNow::new(living, env).sample(f64::from(eye.x), f64::from(eye.z));
+    sky.living = true;
+    sky.lightning = false;
+    sky.cloud_cover = here.cover;
+    // 5 mm/h : une vraie pluie ; 50 mm/h : un rideau.
+    sky.precipitation = if here.rain < 0.05 {
+        0.0
+    } else {
+        1.0 - (-here.rain / 12.0).exp()
+    };
+    sky.snowing = here.snowing;
+    sky.wind += here.gust;
+    sky.glow = glow_at(&clouds.flashes, eye);
 }

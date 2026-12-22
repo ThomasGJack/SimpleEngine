@@ -174,6 +174,11 @@ pub fn render_texture(
         (scene.settings.as_ref(), scene.quality.as_ref()),
     );
     scene.gather_solids(world, three);
+    let ahead = alpha.clamp(0.0, 1.0)
+        * world
+            .get_resource::<se_core::FixedStep>()
+            .map_or(0.0, |s| s.0);
+    scene.look_up(models, &camera, (ahead, true));
     let instances = scene.all_instances(camera.position);
     let movers = scene.movers();
     let frame = se_render::Frame3d {
@@ -184,17 +189,14 @@ pub fn render_texture(
         joint_palette: &scene.joint_palette,
         morph_weights: &scene.morph_weights,
         sky: scene.sky,
+        clouds: scene.clouds.as_ref(),
         water: &scene.water,
         grass: &scene.grass,
         crowd: &agents,
         movers: &movers,
         point_lights: &scene.point_lights,
         reflection_probe: scene.reflection_probe,
-        time: scene.time
-            + alpha.clamp(0.0, 1.0)
-                * world
-                    .get_resource::<se_core::FixedStep>()
-                    .map_or(0.0, |s| s.0),
+        time: scene.time + ahead,
         particles: &scene.particles,
         volumes: &scene.volumes,
         obstacles: &scene.obstacles,

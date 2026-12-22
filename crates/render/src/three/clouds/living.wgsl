@@ -107,41 +107,104 @@ fn matter(p: vec3<f32>, m: vec4<f32>, fine: bool) -> Matter {
     return out;
 }
 
-// Épaisseur optique vers le soleil depuis `p`.
-fn sun_depth(p: vec3<f32>, sun: vec3<f32>) -> f32 {
+// Épaisseur optique vers le soleil depuis `p`, en `count` tronçons de plus en plus longs. Trop
+// peu de tronçons effacent le liseré brillant des nuages à contre-jour.
+fn sun_depth(p: vec3<f32>, sun: vec3<f32>, count: f32) -> f32 {
     var tau = 0.0;
     var before = 0.0;
-    var after = 40.0;
-    for (var i = 0; i < 6; i++) {
+    var after = 240.0 / count;
+    let growth = pow(3600.0 / after, 1.0 / (count - 1.0));
+    for (var i = 0; i < i32(count); i++) {
         let q = p + sun * 0.5 * (before + after);
-        let m = matter(q, cloud_map(q.xz), i < 2);
+        let m = matter(q, cloud_map(q.xz), before < 500.0);
         tau += (m.water + m.ice + m.rain) * (after - before);
         before = after;
-        after *= 2.4;
+        after *= growth;
     }
     return tau;
 }
 
-// Lumière du soleil renvoyée vers l'œil à la profondeur optique `tau` : une diffusion exacte,
-// puis les suivantes, de plus en plus étalées et de moins en moins éteintes (Wrenninge, 2013).
-fn sun_scatter(tau: f32, first: vec3<f32>, cos_angle: f32) -> vec3<f32> {
-    var sum = first * exp(-tau);
-    var energy = 1.0;
-    var fade = 1.0;
-    var g = 0.8;
-    for (var i = 0; i < 4; i++) {
-        energy *= MS_ENERGY;
-        fade *= MS_FADE;
-        g *= MS_SPREAD;
-        let hg = (1.0 - g * g) / (4.0 * PI * pow(1.0 + g * g - 2.0 * g * cos_angle, 1.5));
-        sum += vec3<f32>(energy * hg * exp(-tau * fade));
+// Épaisseurs optiques qu'il reste au-dessus et au-dessous de `p`, d'après la carte.
+fn depths(p: vec3<f32>, map: vec4<f32>) -> vec2<f32> {
+    var out = vec2<f32>(0.0);
+    let above = p.y - cloud_data.near_map.w;
+    let left = map.x * 1000.0 - above;
+    if map.y > 0.003 && left > 0.0 {
+        out.x += left * min(0.12 + (above + 0.5 * left) * 0.00055, 2.5) * PER_GRAM * map.y;
+        out.y += max(above, 0.0) * min(0.12 + above * 0.000275, 2.5) * PER_GRAM * map.y;
     }
-    return sum;
+    if cloud_data.stratus.x > 0.003 {
+        let layer = 0.25 * PER_GRAM * cloud_data.stratus.x;
+        let thick = cloud_data.stratus.z - cloud_data.stratus.y;
+        out.x += layer * clamp(cloud_data.stratus.z - p.y, 0.0, thick);
+        out.y += layer * clamp(p.y - cloud_data.stratus.y, 0.0, thick);
+    }
+    return out;
 }
 
-const MS_ENERGY: f32 = 0.75;
-const MS_FADE: f32 = 0.45;
-const MS_SPREAD: f32 = 0.6;
+// Lumière qui a rebondi, réglée sur l'image de référence goutte à goutte (`reference.wgsl`,
+// écarts dans `docs/lumiere.md`). Part encore dirigée vers l'avant : force, perte avec la
+// profondeur, étroitesse.
+const AHEAD: f32 = 0.72;
+const AHEAD_FADE: f32 = 0.155;
+const AHEAD_G: f32 = 0.6;
+// Part qui va partout : force, manque près de la peau du nuage et profondeur où il se comble.
+const SPREAD: f32 = 7.6;
+const SPREAD_SKIN: f32 = 0.7;
+const SPREAD_BUILD: f32 = 0.15;
+// Résistance d'un nuage à la diffusion par épaisseur optique.
+const LEAK: f32 = 0.25;
+// Poids du courant de lumière : un nuage gris est plus clair au zénith qu'à l'horizon.
+const TILT: f32 = 1.04;
+
+// Facilité de sortir du nuage depuis `p` vers `dir` : 1 au bord, presque 0 au fond. Une lumière
+// qui rebondit au hasard traverse une épaisseur optique `tau` en proportion de `1 / (1 + b tau)`.
+fn way_out(p: vec3<f32>, dir: vec3<f32>) -> f32 {
+    var tau = 0.0;
+    var before = 0.0;
+    var after = 100.0;
+    for (var i = 0; i < 3; i++) {
+        let q = p + dir * 0.5 * (before + after);
+        let m = matter(q, cloud_map(q.xz), false);
+        tau += (m.water + m.ice) * (after - before);
+        before = after;
+        after *= 3.2;
+    }
+    return 1.0 / (1.0 + LEAK * tau);
+}
+
+// Lumière renvoyée vers l'œil par une goutte à la profondeur `tau` du soleil. Trois parts :
+// la première diffusion, exacte ; les suivantes, encore dirigées vers l'avant ; et la lumière
+// qui a tant rebondi qu'elle va partout. Cette dernière suit l'équation de diffusion sans
+// absorption : ce qui entre par une face arrive en `p` selon sa part parmi toutes les sorties
+// (haut, bas, vers le soleil, à l'opposé, sur les côtés).
+fn cloud_scatter(p: vec3<f32>, tau: f32, single: vec3<f32>, rd: vec3<f32>, sides: vec2<f32>) -> vec3<f32> {
+    let mu = dot(rd, cloud_data.toward.xyz);
+    let hg = (1.0 - AHEAD_G * AHEAD_G) / (4.0 * PI * pow(1.0 + AHEAD_G * AHEAD_G - 2.0 * AHEAD_G * mu, 1.5));
+    let ahead = AHEAD * hg * exp(-tau * AHEAD_FADE);
+    let sun = cloud_data.toward.xyz;
+    let u = normalize(cross(sun, vec3<f32>(0.0, 1.0, 0.0)) + vec3<f32>(1e-4, 0.0, 0.0));
+    let v = cross(u, sun);
+    let lit = 1.0 / (1.0 + LEAK * tau);
+    let away = way_out(p, -sun);
+    let left = way_out(p, u);
+    let right = way_out(p, -u);
+    let above = way_out(p, v);
+    let below = way_out(p, -v);
+    let across = left + right + above + below;
+    let all = lit + away + across;
+    // Courant de lumière, du soleil vers les autres sorties : il éclaire surtout ce qu'il pousse.
+    let flow = (u * (left - right) + v * (above - below) - sun * away) * lit / all;
+    let skin = 1.0 - SPREAD_SKIN * exp(-tau * SPREAD_BUILD);
+    let spread = SPREAD / (4.0 * PI) * skin * max(lit / all - TILT * dot(flow, rd), 0.0);
+    let up = 1.0 / (1.0 + LEAK * sides.x);
+    let down = 1.0 / (1.0 + LEAK * sides.y);
+    let side = 0.5 * across;
+    let share = up + down + 2.0 * side;
+    let fall = TILT * rd.y * up * down;
+    let around = (cloud_data.sky.rgb * max(up + side + fall, 0.0) + cloud_data.ground.rgb * max(down + side - fall, 0.0)) / share;
+    return cloud_data.sun.rgb * (single * exp(-tau) + vec3<f32>(ahead + spread)) + around;
+}
 
 // Couleur d'un éclair : air porté à 30 000 K environ.
 const FLASH: vec3<f32> = vec3<f32>(0.72, 0.8, 1.0);
@@ -170,6 +233,7 @@ fn march_clouds(ro: vec3<f32>, rd: vec3<f32>, limit: f32, jitter: f32, steps: f3
     let phase_rain = phase(2u, mu);
     // Pas plus longs au loin, deux fois plus courts dans un nuage.
     let fineness = 72.0 / steps;
+    let sun_steps = clamp(floor(steps / 9.0), 6.0, 16.0);
     var t = t0;
     var weight = 0.0;
     var inside = false;
@@ -190,12 +254,10 @@ fn march_clouds(ro: vec3<f32>, rd: vec3<f32>, limit: f32, jitter: f32, steps: f3
         if sigma < 1e-6 {
             continue;
         }
-        let tau = sun_depth(p, sun);
+        let tau = sun_depth(p, sun, sun_steps);
         let single = (phase_water * m.water + phase_ice * m.ice + phase_rain * m.rain) / sigma;
-        // Ciel au-dessus, sol en dessous : plus on est au fond du nuage, moins on en reçoit.
-        let up = clamp((p.y - cloud_data.near_map.w) / max(map.x * 1000.0, 400.0), 0.0, 1.0);
-        let ambient = cloud_data.sky.rgb * mix(0.35, 1.0, up) + cloud_data.ground.rgb * mix(0.6, 0.15, up);
-        var light = cloud_data.sun.rgb * sun_scatter(tau, single, mu) + ambient;
+        let sides = depths(p, map);
+        var light = cloud_scatter(p, tau, single, rd, sides);
         for (var k = 0; k < 4; k++) {
             let flash = cloud_data.flashes[k];
             if flash.w > 0.0 {

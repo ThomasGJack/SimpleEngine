@@ -45,6 +45,7 @@ mod inputs;
 mod joints;
 mod journal;
 mod lights;
+mod living_sky;
 mod liquid;
 mod locale;
 mod materials;

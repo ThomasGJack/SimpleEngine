@@ -268,6 +268,20 @@ impl LivingSky {
             .retain(|s| s.life <= 0.0 || clock - s.born < f64::from(s.life));
     }
 
+    /// Horloge à part, ce ciel est-il un autre que `expected`, calculé ailleurs depuis le même
+    /// départ ? Sert au serveur à savoir quand renvoyer le ciel.
+    #[must_use]
+    pub fn departs_from(&self, expected: &Self) -> bool {
+        (self.clock - expected.clock).abs() > 0.25 * f64::from(self.speed.max(1.0))
+            || self.cover != expected.cover
+            || self.systems != expected.systems
+            || self.seed != expected.seed
+            || self.speed != expected.speed
+            || self.temperature != expected.temperature
+            || self.humidity != expected.humidity
+            || self.instability != expected.instability
+    }
+
     /// Fait naître un phénomène maintenant et renvoie son numéro.
     pub fn add(&mut self, mut system: WeatherSystem) -> u32 {
         system.id = 1 + self.systems.iter().map(|s| s.id).max().unwrap_or(0);

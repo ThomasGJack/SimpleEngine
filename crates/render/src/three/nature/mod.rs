@@ -351,6 +351,44 @@ impl NatureTargets {
         (pipeline, depth)
     }
 
+    /// Pipeline d'un ciel dessiné seul dans une image `format`.
+    pub(crate) fn alone_pipeline(
+        device: &wgpu::Device,
+        (shader, vs, fs): (&wgpu::ShaderModule, &str, &str),
+        [nature, clouds]: [&wgpu::BindGroupLayout; 2],
+        format: wgpu::TextureFormat,
+    ) -> wgpu::RenderPipeline {
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("se_render.sky_alone"),
+            bind_group_layouts: &[Some(nature), Some(clouds)],
+            immediate_size: 0,
+        });
+        crate::three::pipelines::render(
+            device,
+            &wgpu::RenderPipelineDescriptor {
+                label: Some("se_render.sky_alone"),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: shader,
+                    entry_point: Some(vs),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    buffers: &[],
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: shader,
+                    entry_point: Some(fs),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &[Some(format.into())],
+                }),
+                multiview_mask: None,
+                cache: None,
+            },
+        )
+    }
+
     /// Passe par-dessus l'image résolue.
     pub(crate) fn over_pass<'e>(
         encoder: &'e mut wgpu::CommandEncoder,

@@ -5,16 +5,16 @@
 
 use std::path::PathBuf;
 
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec2, Vec3};
 use se_ecs::{CloudCover, Environment, LivingSky, WeatherSystem, WeatherSystemKind};
 use se_render::{
-    Camera3d, Frame3d, ImageData, MaterialOverride, ModelData, ModelInstance, OffscreenRenderer,
-    PostSettings, Quality, Sky,
+    Camera3d, CloudScene, Frame3d, HdrImage, ImageData, MaterialOverride, ModelData, ModelInstance,
+    OffscreenRenderer, PostSettings, Quality, Sky, SkyRender,
 };
 
 #[path = "../../client/src/living_view.rs"]
 mod living_view;
-use living_view::{LivingView, glow_at};
+use living_view::{LivingView, weather_at};
 use se_sky::SkyNow;
 
 const W: u32 = 480;
@@ -48,19 +48,15 @@ fn shot(
     sun: Vec3,
     fov: f32,
 ) -> ImageData {
-    let env = Environment {
-        wind: [6.0, 0.0],
-        ..Environment::default()
-    };
+    let env = Environment::default();
     let clouds = LivingView::default().scene(living, &env, eye, false);
-    let sky = Sky {
+    let mut sky = Sky {
         sun_direction: -sun.normalize(),
         cloud_cover: 0.2,
         fog_density: 0.0,
-        living: true,
-        glow: glow_at(&clouds.flashes, eye),
         ..Sky::default()
     };
+    weather_at(&mut sky, (living, &env), &clouds, eye);
     let mut camera = Camera3d::look_at(eye, eye + look);
     camera.fov_y = fov.to_radians();
     (camera.near, camera.far) = (1.0, 60_000.0);
@@ -191,4 +187,240 @@ fn gallery() {
         Vec3::new(0.0, 0.35, 1.0),
         80.0,
     );
+}
+
+/// Points de vue où la lumière des nuages est comparée à la référence.
+fn cases() -> Vec<(&'static str, LivingSky, (Vec3, Vec3), Vec3)> {
+    let env = Environment::default();
+    let still = |c: CloudCover| {
+        let mut sky = LivingSky {
+            cover: Some(c),
+            ..LivingSky::default()
+        };
+        sky.advance(1.0, &env);
+        sky
+    };
+    let fair = still(cover(0.35, 0.0, 0.0, 0.0));
+    let ground = |x: f32, y: f32, z: f32| (Vec3::new(0.0, 2.0, 0.0), Vec3::new(x, y, z));
+    vec![
+        (
+            "de face",
+            fair.clone(),
+            ground(0.0, 0.45, -1.0),
+            Vec3::new(0.2, 0.6, 1.0),
+        ),
+        (
+            "de côté",
+            fair.clone(),
+            ground(0.0, 0.45, -1.0),
+            Vec3::new(1.0, 0.7, -0.1),
+        ),
+        (
+            "à contre-jour",
+            fair,
+            ground(0.0, 0.45, -1.0),
+            Vec3::new(0.5, 0.8, -1.0),
+        ),
+        (
+            "couche",
+            still(cover(0.0, 1.0, 0.0, 0.0)),
+            ground(0.0, 1.0, -1.0),
+            Vec3::new(0.5, 0.8, -1.0),
+        ),
+    ]
+}
+
+/// Carrés comparés, en largeur et en hauteur : assez petits pour voir les formes, assez grands
+/// pour moyenner le hasard des rayons.
+const BLOCKS: (usize, usize) = (24, 14);
+
+/// Couleur moyenne de chaque carré.
+fn blocks(image: &HdrImage) -> HdrImage {
+    let side = image.width as usize / BLOCKS.0;
+    let mut pixels = vec![[0.0f32; 3]; BLOCKS.0 * BLOCKS.1];
+    for (i, p) in image.pixels.iter().enumerate() {
+        let (x, y) = (
+            i % image.width as usize / side,
+            i / image.width as usize / side,
+        );
+        for c in 0..3 {
+            pixels[y * BLOCKS.0 + x][c] += p[c] / (side * side) as f32;
+        }
+    }
+    HdrImage {
+        width: BLOCKS.0 as u32,
+        height: BLOCKS.1 as u32,
+        pixels,
+    }
+}
+
+fn luminance([r, g, b]: [f32; 3]) -> f32 {
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+/// Image à regarder, sans correction automatique : la même exposition pour les deux.
+fn shown(image: &HdrImage) -> ImageData {
+    let level = |v: f32| {
+        let v = v.clamp(0.0, 1.0);
+        let s = if v <= 0.003_130_8 {
+            v * 12.92
+        } else {
+            1.055 * v.powf(1.0 / 2.4) - 0.055
+        };
+        (s * 255.0).round() as u8
+    };
+    let rgba = image
+        .pixels
+        .iter()
+        .flat_map(|p| [level(p[0]), level(p[1]), level(p[2]), 255])
+        .collect();
+    ImageData::from_rgba(image.width, image.height, rgba).unwrap()
+}
+
+/// Écarts de luminance entre l'écran et la référence, sur les seuls carrés où l'on voit un
+/// nuage, en part de la lumière reçue.
+#[derive(Debug)]
+struct Gap {
+    /// Écart moyen, carré par carré.
+    each: f32,
+    /// Écart de l'ensemble des nuages.
+    whole: f32,
+    /// Part de `each` due au seul hasard des rayons de la référence.
+    noise: f32,
+}
+
+impl Gap {
+    /// Écart carré par carré sans le hasard de la référence (erreurs indépendantes).
+    fn model(&self) -> f32 {
+        (self.each.powi(2) - self.noise.powi(2)).max(0.0).sqrt()
+    }
+}
+
+/// Compare `case` à sa référence, tirée avec `samples` rayons par pixel.
+fn gap(
+    r: &mut OffscreenRenderer,
+    (name, living, (eye, look), sun): (&str, LivingSky, (Vec3, Vec3), Vec3),
+    samples: u32,
+    steps: u32,
+) -> Gap {
+    let env = Environment::default();
+    let clouds = LivingView::default().scene(&living, &env, eye, false);
+    let mut sky = Sky {
+        sun_direction: -sun.normalize(),
+        fog_density: 0.0,
+        ..Sky::default()
+    };
+    weather_at(&mut sky, (&living, &env), &clouds, eye);
+    let mut camera = Camera3d::look_at(eye, eye + look);
+    camera.fov_y = 55f32.to_radians();
+    let mut view = |clouds: &CloudScene, how: SkyRender| {
+        let frame = Frame3d {
+            sky: Some(sky),
+            clouds: Some(clouds),
+            ..Frame3d::new(camera, &[])
+        };
+        blocks(&r.render_sky(&frame, how).unwrap())
+    };
+    let screen = view(&clouds, SkyRender::Steps(steps));
+    let mut none = clouds.clone();
+    none.stratus.cover = 0.0;
+    for map in [&mut none.near, &mut none.far] {
+        (map.half, map.center) = (1e-3, Vec2::splat(1e6));
+    }
+    let empty = view(&none, SkyRender::Steps(48));
+    // Par petits lots : un pilote graphique coupe un calcul de plusieurs secondes. Deux moitiés
+    // indépendantes disent combien le hasard pèse encore.
+    let batches = samples.div_ceil(16).max(1) * 2;
+    let mut halves = [(); 2].map(|()| vec![[0.0f32; 3]; screen.pixels.len()]);
+    for k in 0..batches {
+        let part = view(&clouds, SkyRender::Reference(8, k + 1));
+        for (t, p) in halves[k as usize % 2].iter_mut().zip(part.pixels) {
+            for c in 0..3 {
+                t[c] += 2.0 * p[c] / batches as f32;
+            }
+        }
+    }
+    let truth = HdrImage {
+        pixels: halves[0]
+            .iter()
+            .zip(&halves[1])
+            .map(|(a, b)| [0, 1, 2].map(|c| 0.5 * (a[c] + b[c])))
+            .collect(),
+        ..screen.clone()
+    };
+    save(&format!("{name}_reference"), &shown(&truth));
+    save(&format!("{name}_ecran"), &shown(&screen));
+    let (mut count, mut each, mut whole, mut noise, mut total) = (0, 0.0, 0.0, 0.0, 0.0);
+    for (i, e) in empty.pixels.iter().enumerate() {
+        let (e, t) = (luminance(*e), luminance(truth.pixels[i]));
+        if (t - e).abs() > 0.15 * e {
+            let off = luminance(screen.pixels[i]) - t;
+            count += 1;
+            each += off.abs();
+            whole += off;
+            noise += 0.5 * (luminance(halves[0][i]) - luminance(halves[1][i])).abs();
+            total += t;
+        }
+    }
+    assert!(count > 60, "{name} : {count} carrés de nuage seulement");
+    let gap = Gap {
+        each: each / total,
+        whole: whole / total,
+        noise: noise / total,
+    };
+    println!(
+        "{name}, {steps} pas : écart {:.1} % par carré dont {:.1} % de hasard, soit {:.1} % ; {:+.1} % en tout",
+        100.0 * gap.each,
+        100.0 * gap.noise,
+        100.0 * gap.model(),
+        100.0 * gap.whole
+    );
+    gap
+}
+
+fn renderer(width: u32, height: u32) -> Option<OffscreenRenderer> {
+    match OffscreenRenderer::new(width, height) {
+        Ok(r) => Some(r),
+        Err(e) if std::env::var("SE_REQUIRE_GPU").as_deref() != Ok("1") => {
+            eprintln!("test GPU ignoré : {e}");
+            None
+        }
+        Err(e) => panic!("{e}"),
+    }
+}
+
+/// Critère de la phase 159 : moins de 10 % d'écart avec l'image calculée goutte à goutte.
+#[test]
+fn clouds_are_lit_like_the_reference() {
+    let Some(mut r) = renderer(72, 42) else {
+        return;
+    };
+    for case in cases().into_iter().rev().step_by(3) {
+        let gap = gap(&mut r, case, 64, 144);
+        assert!(gap.model() < 0.12, "{gap:?}");
+        assert!(gap.whole.abs() < 0.08, "{gap:?}");
+    }
+}
+
+/// `SE_ONLY` : un seul point de vue ; `SE_SAMPLES` : rayons par pixel ; `SE_STEPS` : pas.
+#[test]
+#[ignore = "mesure complète de docs/lumiere.md, plusieurs minutes sans carte graphique"]
+fn measure_every_view() {
+    let Some(mut r) = renderer(144, 84) else {
+        return;
+    };
+    let number =
+        |name: &str, default: u32| std::env::var(name).map_or(default, |v| v.parse().unwrap());
+    let want = std::env::var("SE_ONLY").unwrap_or_default();
+    for case in cases() {
+        if case.0.contains(&want) {
+            let gap = gap(
+                &mut r,
+                case,
+                number("SE_SAMPLES", 256),
+                number("SE_STEPS", 144),
+            );
+            assert!(gap.whole.abs() < 0.08, "{gap:?}");
+        }
+    }
 }

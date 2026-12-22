@@ -123,7 +123,7 @@ pub use reference::{PathTraceSettings, ReferenceStats};
 pub(crate) use renderer::reference_batch;
 pub use renderer::{
     AnimationPose, Frame3d, MAX_MORPH_TARGETS, ModelId, ModelInstance, Mover, Renderer3d,
-    SHADOW_MAP_SIZE, StereoEye,
+    SHADOW_MAP_SIZE, SkyRender, StereoEye,
 };
 pub use residency::{
     MIN_STREAMED_SIDE, ModelNeed, ResidencyAction, ResidencyLimits, ResidencyPlanner,

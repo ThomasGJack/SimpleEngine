@@ -74,7 +74,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
     ]
 }
 
-fn number(args: &Map<String, Value>, key: &str) -> Result<Option<f32>, String> {
+pub(crate) fn number(args: &Map<String, Value>, key: &str) -> Result<Option<f32>, String> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(v) => v
@@ -101,7 +101,7 @@ fn describe(env: &Environment) -> Value {
 
 impl ToolContext<'_> {
     /// Entité qui porte l'environnement (et sa valeur), s'il y en a une.
-    fn environment(&mut self) -> Option<(EntityId, Environment)> {
+    pub(crate) fn environment(&mut self) -> Option<(EntityId, Environment)> {
         assign_ids(&mut self.engine.world, &self.engine.registry);
         let world = &mut self.engine.world;
         let mut query = world.query::<(bevy_ecs::entity::Entity, &Environment)>();

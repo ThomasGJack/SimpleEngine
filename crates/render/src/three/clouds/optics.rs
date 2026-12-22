@@ -5,8 +5,9 @@ use std::f64::consts::PI;
 
 /// Angles de la table, de 0 (droit devant) à 180°.
 pub(super) const PHASE_ANGLES: usize = 1440;
-/// Lignes : goutte de nuage, cristal de glace, goutte de pluie.
-pub(super) const PHASE_ROWS: usize = 3;
+/// Lignes : goutte de nuage, cristal de glace, goutte de pluie, et goutte de nuage au pic adouci
+/// ([`droplet`]) un peu, puis plus, pour l'image de référence.
+pub(super) const PHASE_ROWS: usize = 5;
 
 /// Demi-largeur du soleil (radians) : elle adoucit halo et arc-en-ciel.
 const SUN_RADIUS: f64 = 0.004_65;
@@ -19,8 +20,10 @@ fn henyey_greenstein(g: f64, cos: f64) -> f64 {
 }
 
 /// Gouttes de nuage de `diameter` µm (5 à 50) : ajustement de la théorie de Mie par Jendersie
-/// et d'Eon (2023), somme d'une forme de Henyey-Greenstein et d'une forme de Draine.
-pub(super) fn droplet(diameter: f64, cos: f64) -> f64 {
+/// et d'Eon (2023), somme d'une forme de Henyey-Greenstein et d'une forme de Draine. `soften` :
+/// 1, ou moins pour étaler le pic vers l'avant (1,7° à 0,97 : deux formes de Henyey-Greenstein
+/// à la suite en font une troisième, aux g multipliés).
+pub(super) fn droplet(diameter: f64, soften: f64, cos: f64) -> f64 {
     let d = diameter;
     let g_hg = (-0.099_056_7 / (d - 1.671_54)).exp();
     let g_d = (-2.206_79 / (d + 3.910_29) - 0.428_934).exp();
@@ -28,7 +31,7 @@ pub(super) fn droplet(diameter: f64, cos: f64) -> f64 {
     let share = (-0.599_085 / (d - 0.641_583) - 0.665_888).exp();
     let draine = henyey_greenstein(g_d, cos) * (1.0 + alpha * cos * cos)
         / (1.0 + alpha * (1.0 + 2.0 * g_d * g_d) / 3.0);
-    (1.0 - share) * henyey_greenstein(g_hg, cos) + share * draine
+    (1.0 - share) * henyey_greenstein(g_hg * soften, cos) + share * draine
 }
 
 /// Part réfléchie par une face, sans polarisation.
@@ -156,25 +159,39 @@ fn crystal(n: f64) -> Vec<f64> {
         .collect()
 }
 
-/// Table de phase : trois lignes d'angles, rouge, vert, bleu (et 1), en part de lumière par
-/// stéradian.
+/// Table de phase : [`PHASE_ROWS`] lignes d'angles. Rouge, vert, bleu : part de lumière par stéradian ;
+/// puis part de la lumière (verte) partie jusqu'à la fin de cet angle, pour l'image de référence.
 pub(super) fn phase_table() -> Vec<[f32; 4]> {
     let mut rows: Vec<[Vec<f64>; 3]> = Vec::with_capacity(PHASE_ROWS);
-    let drop: Vec<f64> = (0..PHASE_ANGLES)
-        .map(|i| {
-            let cos = ((i as f64 + 0.5) / PHASE_ANGLES as f64 * PI).cos();
-            droplet(20.0, cos)
-        })
-        .collect();
-    rows.push([drop.clone(), drop.clone(), drop]);
+    let drop = |soften: f64| -> [Vec<f64>; 3] {
+        let row: Vec<f64> = (0..PHASE_ANGLES)
+            .map(|i| {
+                let cos = ((i as f64 + 0.5) / PHASE_ANGLES as f64 * PI).cos();
+                droplet(20.0, soften, cos)
+            })
+            .collect();
+        [row.clone(), row.clone(), row]
+    };
+    rows.push(drop(1.0));
     rows.push(ICE.map(crystal));
     rows.push(WATER.map(raindrop));
+    rows.push(drop(0.97));
+    rows.push(drop(0.9));
+    let step = PI / PHASE_ANGLES as f64;
     rows.iter()
         .flat_map(|[r, g, b]| {
-            r.iter()
-                .zip(g)
-                .zip(b)
-                .map(|((r, g), b)| [*r as f32, *g as f32, *b as f32, 1.0])
+            let mut sent = 0.0;
+            let mut row: Vec<[f32; 4]> = (0..PHASE_ANGLES)
+                .map(|i| {
+                    let (from, to) = (i as f64 * step, (i as f64 + 1.0) * step);
+                    sent += g[i] * 2.0 * PI * (from.cos() - to.cos());
+                    [r[i] as f32, g[i] as f32, b[i] as f32, sent as f32]
+                })
+                .collect();
+            for p in &mut row {
+                p[3] /= sent as f32;
+            }
+            row
         })
         .collect()
 }

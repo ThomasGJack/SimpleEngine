@@ -580,6 +580,11 @@ impl CloudRenderer {
         )
     }
 
+    /// Numéro de l'image précédente, d'où se déduit le bruit de la suivante.
+    pub(crate) fn seed(&mut self, frame: u32) {
+        self.frame = frame;
+    }
+
     /// Image sans ciel vivant : pas d'ombre de nuage.
     pub(crate) fn rest(&mut self, gpu: &GpuContext) {
         if std::mem::take(&mut self.active) {
@@ -656,6 +661,43 @@ impl CloudRenderer {
         pass.set_bind_group(0, nature, &[]);
         pass.set_bind_group(1, &self.group, &[]);
         pass.set_bind_group(2, &depth, &[]);
+        pass.draw(0..3, 0..1);
+    }
+
+    /// Dessine le ciel seul dans `target`, tel qu'à l'écran ou (`reference`) goutte à goutte.
+    pub(crate) fn draw_alone(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        nature: (&wgpu::BindGroupLayout, &wgpu::BindGroup),
+        (target, format): (&wgpu::TextureView, wgpu::TextureFormat),
+        reference: bool,
+    ) {
+        let (more, vs, fs) = if reference {
+            (
+                include_str!("reference.wgsl"),
+                "vs_reference",
+                "fs_reference",
+            )
+        } else {
+            (include_str!("draw.wgsl"), "vs_living", "fs_living")
+        };
+        let shader = gpu
+            .device
+            .create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("se_render.sky_alone"),
+                source: wgpu::ShaderSource::Wgsl(sky_source(more).into()),
+            });
+        let pipeline = NatureTargets::alone_pipeline(
+            &gpu.device,
+            (&shader, vs, fs),
+            [nature.0, &self.layout],
+            format,
+        );
+        let mut pass = NatureTargets::over_pass(encoder, target);
+        pass.set_pipeline(&pipeline);
+        pass.set_bind_group(0, nature.1, &[]);
+        pass.set_bind_group(1, &self.group, &[]);
         pass.draw(0..3, 0..1);
     }
 

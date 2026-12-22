@@ -117,7 +117,7 @@ pub use three::{
     MailleSettings, MailleStats, MailleView, PassTime, RenderProfile, Side, SizeTest, Sphere,
     TreeSettings, ViewCounts, projected_error, rock_mesh, tree_mesh,
 };
-pub use three::{CloudFlash, CloudMap, CloudScene, MAX_FLASHES, StratusLayer};
+pub use three::{CloudFlash, CloudMap, CloudScene, MAX_FLASHES, SkyRender, StratusLayer};
 pub use three::{
     DynamicResolution, PathTraceSettings, ReferenceStats, UpscaleMode, Upscaler, Upscaling,
     VitrailStats,

@@ -5555,6 +5555,7 @@ dependencies = [
  "se_script_api",
  "se_senses",
  "se_shader",
+ "se_sky",
  "se_store",
  "se_terrain",
  "se_tilemap",
