@@ -668,7 +668,11 @@ impl EditorState {
         Ok((placing, shape))
     }
 
-    fn editor_tool(&mut self, tool: &str, args: &Map<String, Value>) -> Result<String, String> {
+    pub(crate) fn editor_tool(
+        &mut self,
+        tool: &str,
+        args: &Map<String, Value>,
+    ) -> Result<String, String> {
         self.settle_selection();
         match tool {
             "stop" => {
@@ -837,7 +841,9 @@ impl EditorState {
                 }
             }
             "restore_autosave" => {
-                let path = self.autosave_path();
+                // Celle d'un plantage, encore proposée, a pu être mise de côté.
+                let offered = self.autosave_offer.clone().filter(|p| p.exists());
+                let path = offered.unwrap_or_else(|| self.autosave_path());
                 if !path.exists() {
                     return Err(format!(
                         "aucune sauvegarde automatique pour cette scène (« {} » absent)",
@@ -845,7 +851,7 @@ impl EditorState {
                     ));
                 }
                 self.autosave_offer = Some(path.clone());
-                self.restore_autosave();
+                self.restore_autosave()?;
                 Ok(format!(
                     "sauvegarde automatique « {} » restaurée : save_scene pour la garder",
                     path.display()
@@ -853,7 +859,8 @@ impl EditorState {
             }
             "discard_autosave" => {
                 let path = self.autosave_path();
-                let existed = path.exists();
+                let offered = self.autosave_offer.as_ref().is_some_and(|p| p.exists());
+                let existed = offered || path.exists();
                 self.discard_autosave();
                 Ok(if existed {
                     format!("sauvegarde automatique « {} » supprimée", path.display())
