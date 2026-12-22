@@ -9,7 +9,7 @@ use bevy_ecs::entity::Entity;
 use glam::{Vec2, Vec3};
 use se_core::Engine;
 use se_ecs::{Camera3d, RenderQuality, RenderSettings, Transform3d, UiLabel};
-use se_living_city::{BUY_MESSAGE_KIND, CITY_MESSAGE_KIND, Decor, LivingCity};
+use se_living_city::{BUY_MESSAGE_KIND, CITY_MESSAGE_KIND, Decor, LivingCity, ShopSpot};
 use se_net::{MoveInput, NetClient};
 
 use crate::world_map::MapFocus;
@@ -228,22 +228,27 @@ impl CityView {
         ))
     }
 
+    /// Commerce à portée d'un joueur à pied.
+    #[must_use]
+    pub fn shop(&self, player: Option<Vec3>) -> Option<&ShopSpot> {
+        let at = player.filter(|_| !self.driving)?;
+        self.decor.as_ref()?.shop_near(Vec2::new(at.x, at.z))
+    }
+
     /// Textes à afficher : aide et commerce à portée (les réponses du serveur passent par les
     /// notifications, voir [`crate::admin_panel`]).
     #[must_use]
     pub fn labels(&self, player: Option<Vec3>) -> Vec<UiLabel> {
-        let Some(decor) = &self.decor else {
+        if self.decor.is_none() {
             return Vec::new();
-        };
+        }
         let mut out = Vec::new();
         if self.help_left > 0.0 {
             for (i, line) in HELP.lines().enumerate() {
                 out.push(label(line, [24.0, 24.0 + 34.0 * i as f32], 17.0, "aide"));
             }
         }
-        if !self.driving
-            && let Some(shop) = player.and_then(|p| decor.shop_near(Vec2::new(p.x, p.z)))
-        {
+        if let Some(shop) = self.shop(player) {
             let [a, b, c] = shop.items;
             out.push(label(
                 &format!("{}      1 : {a}      2 : {b}      3 : {c}", shop.name),

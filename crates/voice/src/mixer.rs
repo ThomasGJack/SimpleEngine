@@ -14,6 +14,10 @@ const MAX_CONCEALED: u16 = 5;
 /// Une voix muette plus longtemps que ce délai est oubliée, avec l'état de son décodeur (ms).
 const FORGET_MS: u32 = 2_000;
 
+/// Réserve constituée avant de faire entendre une voix (ms) : les paquets d'Internet n'arrivent
+/// pas toutes les 20 ms pile.
+pub const RESERVE_MS: u32 = 60;
+
 /// Retard maximal gardé par voix (au-delà, les plus anciens échantillons sont jetés).
 pub const MAX_QUEUE_MS: u32 = 200;
 
@@ -51,6 +55,9 @@ struct Stream {
     queue: VecDeque<f32>,
     /// Échantillons mixés depuis que la file est vide.
     idle: usize,
+    /// `false` : la réserve se remplit, depuis `waited` échantillons.
+    playing: bool,
+    waited: usize,
     filter: Filter,
     gain: f32,
     mode: VoiceMode,
@@ -105,6 +112,8 @@ impl VoiceMixer {
                 last: None,
                 queue: VecDeque::new(),
                 idle: 0,
+                playing: false,
+                waited: 0,
                 filter: Filter::default(),
                 gain: 0.0,
                 mode: frame.mode,
@@ -182,7 +191,18 @@ impl VoiceMixer {
     /// deux secondes sont oubliées.
     pub fn mix(&mut self, count: usize) -> Vec<f32> {
         let mut out = vec![0.0f32; count];
+        let reserve = (SAMPLE_RATE * RESERVE_MS / 1000) as usize;
         for stream in self.streams.values_mut() {
+            if stream.queue.is_empty() {
+                stream.idle += count;
+                continue;
+            }
+            // Une phrase très courte ne remplit pas la réserve : elle part après le même délai.
+            if !stream.playing && stream.queue.len().max(stream.waited) < reserve {
+                stream.waited += count;
+                continue;
+            }
+            stream.playing = true;
             for (o, s) in out
                 .iter_mut()
                 .zip(stream.queue.drain(..count.min(stream.queue.len())))
@@ -190,7 +210,8 @@ impl VoiceMixer {
                 *o += s;
             }
             if stream.queue.is_empty() {
-                stream.idle += count;
+                stream.playing = false;
+                stream.waited = 0;
             }
         }
         let forget = (SAMPLE_RATE * FORGET_MS / 1000) as usize;
@@ -231,11 +252,15 @@ mod tests {
     fn hear(frames: &[DownFrame]) -> Vec<f32> {
         let mut mixer = VoiceMixer::new();
         let mut out = Vec::new();
-        for f in frames {
+        // Trois trames d'avance : la réserve.
+        for (i, f) in frames.iter().enumerate() {
             mixer.push(f).unwrap();
             assert_eq!(mixer.heard()[0].mode, f.mode);
-            out.extend(mixer.mix(mixer.buffered()));
+            if i >= 3 {
+                out.extend(mixer.mix(mixer.buffered() - 3 * FRAME_SAMPLES));
+            }
         }
+        out.extend(mixer.mix(mixer.buffered()));
         assert_eq!(mixer.buffered(), 0);
         assert!(mixer.heard().is_empty());
         out
@@ -262,15 +287,50 @@ mod tests {
         assert_eq!(hear_late(&frames), whole.len());
     }
 
+    /// Trames envoyées toutes les 20 ms, reçues avec jusqu'à 40 ms de retard : la voix ne se
+    /// hache pas.
+    #[test]
+    fn uneven_arrivals_do_not_chop_the_voice() {
+        let frames = talk(1, 1.0, VoiceMode::Proximity, 100);
+        let late = |i: usize| [0, 25, 10, 40, 0, 35, 5][i % 7];
+        let mut mixer = VoiceMixer::new();
+        let mut next = 0;
+        let mut out = Vec::new();
+        for ms in (0..2_000).step_by(10) {
+            while next < frames.len() && next * 20 + late(next) <= ms {
+                mixer.push(&frames[next]).unwrap();
+                next += 1;
+            }
+            out.push(rms(&mixer.mix(FRAME_SAMPLES / 2)));
+        }
+        let start = out.iter().position(|v| *v > 0.1).unwrap();
+        assert!(start <= 9, "la voix attend {} ms", start * 10);
+        let holes = out[start + 1..].iter().filter(|v| **v < 0.1).count();
+        assert_eq!(holes, 0, "voix hachée");
+    }
+
+    #[test]
+    fn a_very_short_word_is_still_heard() {
+        let mut mixer = VoiceMixer::new();
+        mixer
+            .push(&talk(1, 1.0, VoiceMode::Proximity, 1)[0])
+            .unwrap();
+        let heard: Vec<f32> = (0..10).flat_map(|_| mixer.mix(FRAME_SAMPLES)).collect();
+        assert!(rms(&heard) > 0.02);
+        assert_eq!(mixer.buffered(), 0);
+    }
+
     fn hear_late(frames: &[DownFrame]) -> usize {
         let mut mixer = VoiceMixer::new();
-        frames
-            .iter()
-            .map(|f| {
-                mixer.push(f).unwrap();
-                mixer.mix(mixer.buffered()).len()
-            })
-            .sum()
+        let mut total = 0;
+        for f in frames {
+            // Au-delà de 200 ms d'attente, le plus ancien serait jeté.
+            mixer.push(f).unwrap();
+            if mixer.buffered() > 5 * FRAME_SAMPLES {
+                total += mixer.mix(FRAME_SAMPLES).len();
+            }
+        }
+        total + mixer.mix(mixer.buffered()).len()
     }
 
     #[test]
