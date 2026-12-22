@@ -20,7 +20,7 @@ use se_liquid::Basins;
 use se_matter::{Library, Property};
 use se_physics::convert::{exact, from_exact, from_v as g, single, v};
 use se_physics::rapier3d::prelude as rp;
-use se_physics::{CollisionLayer, CollisionMask, Physics3d, Physics3dConfig};
+use se_physics::{ColliderShape3d, CollisionLayer, CollisionMask, Physics3d, Physics3dConfig};
 use serde::Serialize;
 
 use crate::components::{SoftBody, SoftShape};
@@ -98,6 +98,41 @@ impl SoftMatter {
     }
 }
 
+/// Résistance au roulement d'un corps rond : à chaque tour, la zone écrasée rend moins qu'elle
+/// n'a pris. Force `α (3/16) (a / R) N` pour une perte `α` (Greenwood, Minshall et Tabor, 1961),
+/// avec `a` le rayon de contact de Hertz, `a³ = 3 N R (1 - ν²) / (4 E)`.
+#[derive(Debug, Clone, Copy)]
+struct Rolling {
+    radius: f32,
+    /// `3 R (1 - ν²) / (4 E)`.
+    give: f32,
+    /// `α × 3/16`.
+    loss: f32,
+}
+
+impl Rolling {
+    fn of(body: &SoftBody, matter: &SoftMatter, scale: Vec3) -> Option<Self> {
+        let radius = match body.shape {
+            ColliderShape3d::Sphere { radius } => radius * scale.abs().max_element(),
+            ColliderShape3d::Capsule { radius, .. } | ColliderShape3d::Cylinder { radius, .. } => {
+                radius * scale.x.abs().max(scale.z.abs())
+            }
+            _ => return None,
+        };
+        (radius > 0.0).then(|| Self {
+            radius,
+            give: 0.75 * radius * (1.0 - matter.poisson * matter.poisson) / matter.young,
+            loss: body.damping.clamp(0.0, 1.0) * 3.0 / 16.0,
+        })
+    }
+
+    /// Moment (N·m) qui freine le roulement sous la charge `load` (N).
+    fn moment(&self, load: f32) -> f32 {
+        let patch = (self.give * load).cbrt().min(self.radius);
+        self.loss * patch * load
+    }
+}
+
 struct Live {
     mesh: SoftMesh,
     handle: rp::SoftBodyHandle,
@@ -105,6 +140,8 @@ struct Live {
     origin: DVec3,
     /// Volume déplacé et masse, pour l'eau.
     mass: f32,
+    /// Ce qui freine un corps rond ; `None` pour une boîte, qui glisse ou bascule.
+    rolling: Option<Rolling>,
     seen: [Tick; 4],
 }
 
@@ -198,6 +235,7 @@ pub fn before_physics(world: &mut World, any: &mut QueryState<Entity, With<SoftB
     with_softs(world, |world, physics, softs| {
         sync(world, physics, softs, entities);
         soak(world, physics, softs, dt, gravity);
+        roll(physics, softs, dt, gravity);
     });
 }
 
@@ -311,6 +349,7 @@ fn build(
         handle,
         origin,
         mass,
+        rolling: Rolling::of(&body, &matter, at.scale),
         seen: stamps(world, entity),
     })
 }
@@ -386,6 +425,52 @@ fn soak(world: &World, physics: &mut Physics3d, softs: &Softs, dt: f32, gravity:
             // Traînée implicite : elle ne peut pas inverser la vitesse.
             let pull = pull * share / (1.0 + rate * dt * share / m);
             body.add_particle_force(i, v(force[i] + slowed * m - pull), moving);
+        }
+    }
+}
+
+/// Freine le roulement des corps ronds posés, autour de leur point de contact : la vitesse de
+/// roulement et la rotation baissent ensemble, sans faire glisser.
+fn roll(physics: &mut Physics3d, softs: &Softs, dt: f32, gravity: Vec3) {
+    let up = -gravity.normalize_or_zero();
+    let step = single(physics.rapier().integration_parameters.dt).max(1e-4);
+    for live in softs.live.values() {
+        let Some(rolling) = live.rolling else {
+            continue;
+        };
+        let Some(body) = physics.rapier_mut().soft_bodies.get_mut(live.handle) else {
+            continue;
+        };
+        let load = single(body.contact_load()) / step;
+        if body.is_sleeping() || load <= 0.0 {
+            continue;
+        }
+        let center = body.center_of_mass();
+        let foot = -up * rolling.radius;
+        // Moment cinétique et inertie autour du point de contact.
+        let (mut momentum, mut inertia) = (Vec3::ZERO, [Vec3::ZERO; 3]);
+        for i in 0..body.num_particles() {
+            let m = single(body.particles()[i].mass());
+            let arm = g(body.particle_position(i) - center) - foot;
+            momentum += m * arm.cross(g(body.particle_velocity(i)));
+            for (row, axis) in inertia.iter_mut().zip([Vec3::X, Vec3::Y, Vec3::Z]) {
+                *row += m * (axis * arm.length_squared() - arm * arm.dot(axis));
+            }
+        }
+        let inertia = glam::Mat3::from_cols(inertia[0], inertia[1], inertia[2]);
+        let spin = inertia.inverse() * momentum;
+        let turn = spin - up * spin.dot(up);
+        let rate = turn.length();
+        if !rate.is_finite() || rate < 1e-6 {
+            continue;
+        }
+        let axis = turn / rate;
+        let lost = (rolling.moment(load) * dt / axis.dot(inertia * axis)).min(rate);
+        for i in 0..body.num_particles() {
+            let m = single(body.particles()[i].mass());
+            let arm = g(body.particle_position(i) - center) - foot;
+            // Une force et non une vitesse imposée : elle laisse le corps s'endormir.
+            body.add_particle_force(i, v((axis * lost).cross(arm) * (-m / dt)), false);
         }
     }
 }

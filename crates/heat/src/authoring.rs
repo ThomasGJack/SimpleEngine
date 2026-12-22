@@ -50,7 +50,7 @@ pub struct RoomRequest {
     /// Nom.
     pub name: Option<String>,
     /// Centre du sol (m).
-    pub position: Option<[f32; 3]>,
+    pub position: Option<[f64; 3]>,
     /// Taille X, hauteur, Z (m).
     pub size: Option<[f32; 3]>,
     /// Largeur et hauteur de l'ouverture (m).
@@ -70,7 +70,7 @@ pub struct SprayRequest {
     /// Objet visé, au lieu d'une position.
     pub target: Option<EntityId>,
     /// Centre de la zone mouillée (m).
-    pub position: Option<[f32; 3]>,
+    pub position: Option<[f64; 3]>,
     /// Eau ou mousse.
     pub agent: Option<SprayAgent>,
     /// Débit (L/min).
@@ -279,7 +279,7 @@ fn place(
     id: Option<EntityId>,
     name: Option<&str>,
     default_name: &str,
-    position: Option<[f32; 3]>,
+    position: Option<[f64; 3]>,
     (component, value): (&str, Value),
 ) -> Result<(EntityId, Vec<Command>), String> {
     if let Some(p) = position
@@ -312,7 +312,7 @@ fn place(
             .get::<Transform3d>(entity)
             .copied()
             .unwrap_or_default();
-        t.translation = position.into();
+        t.set_position(position.into());
         commands.push(set(id, "Transform3d", json_of(&t)?));
     }
     if let Some(name) = name {
@@ -397,7 +397,7 @@ pub fn spray_command(world: &mut World, request: &SprayRequest) -> Result<Plan, 
             .get::<Transform3d>(entity)
             .copied()
             .ok_or_else(|| format!("l'entité {target} n'a pas de place dans le monde 3D"))?;
-        position = Some(t.translation.to_array());
+        position = Some(t.position().to_array());
         if request.radius.is_none() {
             let block = Block::new(entity, &t, world.get::<Collider3d>(entity));
             spray.radius = block.radius() + 0.1;

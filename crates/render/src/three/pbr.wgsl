@@ -559,19 +559,28 @@ fn rotate2(v: vec2<f32>, a: f32) -> vec2<f32> {
     return vec2<f32>(v.x * c - v.y * s, v.x * s + v.y * c);
 }
 
-fn pcf(uv: vec2<f32>, depth: f32, layer: i32, radius: f32, angle: f32) -> f32 {
+// `plane` : profondeur du plan de la surface, par texel d'écart. Chaque échantillon est comparé
+// au plan là où il tombe : une surface inclinée ne se cache pas elle-même, sans marge qui
+// décollerait l'ombre du pied des objets. Là où le plan s'éloigne du soleil, il passe sous la
+// surface voisine (le sol au bas d'un mur) : on garde alors la profondeur du centre.
+fn pcf(uv: vec2<f32>, depth: f32, layer: i32, radius: f32, angle: f32, plane: vec2<f32>) -> f32 {
     var lit = 0.0;
     for (var i = 0; i < 16; i++) {
-        let o = rotate2(POISSON[i], angle) * radius * lights.shadow.x;
-        lit += textureSampleCompareLevel(shadow_map, shadow_sampler, uv + o, layer, depth);
+        let o = rotate2(POISSON[i], angle) * radius;
+        lit += textureSampleCompareLevel(
+            shadow_map,
+            shadow_sampler,
+            uv + o * lights.shadow.x,
+            layer,
+            depth + min(dot(o, plane), 0.0),
+        );
     }
     return lit / 16.0;
 }
 
 // PCSS : recherche des bloqueurs, puis pénombre proportionnelle à l'écart receveur-bloqueur.
-// `range` : profondeur de la cascade (m), `texel` : taille d'un texel (m), `slope` : biais de
-// profondeur par texel de rayon (surface inclinée).
-fn pcss(uv: vec2<f32>, depth: f32, layer: i32, angle: f32, range: f32, texel: f32, slope: f32) -> f32 {
+// `range` : profondeur de la cascade (m), `texel` : taille d'un texel (m), `plane` : voir `pcf`.
+fn pcss(uv: vec2<f32>, depth: f32, layer: i32, angle: f32, range: f32, texel: f32, plane: vec2<f32>) -> f32 {
     let size = f32(textureDimensions(shadow_map).x);
     let search = 4.0 + lights.shadow.y * 24.0;
     var blockers = 0.0;
@@ -580,7 +589,7 @@ fn pcss(uv: vec2<f32>, depth: f32, layer: i32, angle: f32, range: f32, texel: f3
         let o = rotate2(POISSON[i], angle) * search;
         let p = clamp(vec2<i32>(uv * size + o), vec2<i32>(0), vec2<i32>(i32(size) - 1));
         let d = textureLoad(shadow_map, p, layer, 0);
-        if d < depth {
+        if d < depth + min(dot(o, plane), 0.0) {
             blockers += 1.0;
             sum += d;
         }
@@ -591,7 +600,7 @@ fn pcss(uv: vec2<f32>, depth: f32, layer: i32, angle: f32, range: f32, texel: f3
     let blocker = sum / blockers;
     // Largeur réelle : distance au bloqueur × demi-angle du soleil (0,27° pour la douceur 0,3).
     let penumbra = clamp((depth - blocker) * range * lights.shadow.y * 0.0155 / texel, 1.0, 24.0);
-    return pcf(uv, depth - penumbra * slope, layer, penumbra, angle);
+    return pcf(uv, depth, layer, penumbra, angle, plane);
 }
 
 // Part (0..1) de la lumière directe du soleil dans la couleur d'un pixel.
@@ -660,9 +669,11 @@ fn cascade_shadow(world_pos: vec3<f32>, n: vec3<f32>, n_dot_l: f32, pixel: vec2<
     if index >= count {
         return 1.0;
     }
-    // Décalage selon la normale (taille d'un texel) : pas d'« acné ».
+    // Décalage selon la normale, pour l'écart d'un texel entre la carte et la surface : il
+    // grandit avec l'inclinaison, sans rien coûter face au soleil.
     let texel = lights.cascade_texel[index];
-    let offset = world_pos + n * texel * (1.0 + 2.0 * (1.0 - n_dot_l));
+    let sine = sqrt(max(1.0 - n_dot_l * n_dot_l, 0.0));
+    let offset = world_pos + n * texel * (0.25 + 1.5 * sine);
     let p = lights.cascade_vp[index] * vec4<f32>(offset, 1.0);
     let ndc = p.xyz / p.w;
     let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
@@ -671,18 +682,20 @@ fn cascade_shadow(world_pos: vec3<f32>, n: vec3<f32>, n_dot_l: f32, pixel: vec2<
     }
     let angle = fract(sin(dot(pixel, vec2<f32>(12.9898, 78.233))) * 43758.5453) * 6.2831853;
     // Biais en mètres, quelle que soit la profondeur de la cascade (elle suit la taille du
-    // monde) ; deux texels couvrent aussi les maillages allégés de la carte. En fraction de
-    // profondeur, l'ombre d'un personnage disparaissait dans une ville.
+    // monde). En fraction de profondeur, l'ombre d'un personnage disparaissait dans une ville.
     let m = lights.cascade_vp[index];
     let range = 1.0 / max(length(vec3<f32>(m[0].z, m[1].z, m[2].z)), 1e-6);
-    let tilt = min(sqrt(max(1.0 - n_dot_l * n_dot_l, 0.0)) / max(n_dot_l, 0.05), 4.0);
-    let slope = 0.5 * texel * tilt / range;
-    let depth = ndc.z - (0.01 + 2.0 * texel) / range;
+    let depth = ndc.z - 0.01 / range;
+    // Plan de la surface vu du soleil : profondeur gagnée par texel vers la droite et vers le
+    // bas de la carte.
+    let right = normalize(vec3<f32>(m[0].x, m[1].x, m[2].x));
+    let up = normalize(vec3<f32>(m[0].y, m[1].y, m[2].y));
+    let tilt = vec2<f32>(dot(n, right), -dot(n, up)) / max(n_dot_l, 0.1);
+    let plane = tilt * texel / range;
     if lights.main_cam_fwd.w > 0.5 {
-        return pcss(uv, depth, first + index, angle, range, texel, slope);
+        return pcss(uv, depth, first + index, angle, range, texel, plane);
     }
-    let radius = 1.0 + lights.shadow.y * 3.0;
-    return pcf(uv, depth - radius * slope, first + index, radius, angle);
+    return pcf(uv, depth, first + index, 1.0 + lights.shadow.y * 3.0, angle, plane);
 }
 
 // Ombre d'une lumière ponctuelle : face de la cubemap selon l'axe dominant.

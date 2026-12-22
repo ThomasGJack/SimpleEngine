@@ -524,13 +524,33 @@ fn hot_metal_glows_like_a_black_body() {
         [1000, 560],
     );
 
-    // Mesure, sans autre lumière : le pixel vaut l'émission.
+    // Mesure, sans autre lumière : le pixel vaut l'émission. L'acier reflète ce qui l'entoure,
+    // fond de l'image compris : il est enfermé dans une boîte noire.
     let mut s = Session::new("glow-measure");
     assert!(s.gpu());
     s.create(json!({ "DirectionalLight": { "direction": [0, -1, 0], "intensity": 0.0, "ambient": [0, 0, 0] } }));
     s.measuring();
+    for axis in 0..3 {
+        for side in [-5.0, 5.0] {
+            let (mut at, mut size) = ([0.0; 3], [10.0; 3]);
+            (at[axis], size[axis]) = (side, 0.2);
+            s.create(json!({
+                "Transform3d": { "translation": at, "scale": size },
+                "Model3d": { "model": "@cube" },
+                "Material3d": { "base_color": [0, 0, 0, 1], "roughness": 1.0 }
+            }));
+        }
+    }
     let cube = s.object("acier", [0.0, 0.0, 0.0], [1.0, 1.0, 1.0]);
-    for celsius in [900.0_f64, 1100.0, 1300.0] {
+    // Une carte graphique récente prend « high » d'elle-même, un rendu sans carte « low ».
+    for (quality, celsius) in ["low", "medium", "high"]
+        .into_iter()
+        .flat_map(|q| [900.0_f64, 1100.0, 1300.0].map(|c| (q, c)))
+    {
+        s.json(
+            "set_render_quality",
+            json!({ "quality": quality, "keep_overrides": true }),
+        );
         s.json(
             "heat_object",
             json!({ "id": cube, "celsius": celsius, "start_celsius": celsius }),
@@ -543,9 +563,12 @@ fn hot_metal_glows_like_a_black_body() {
         let image = s.shot("acier_chaud", json!([0, 0, 3]), json!([0, 0, 0]), [96, 96]);
         let seen = center(&image, 5);
         let green = law["color"][1].as_f64().unwrap() as f32;
-        println!("{celsius} °C : {seen:?}, vert attendu {green:.3} du rouge");
-        assert!((seen[0] / 0.6 - 1.0).abs() < 0.05, "{seen:?}");
-        assert!((seen[1] / seen[0] - green).abs() < 0.03, "{seen:?}");
+        println!("{quality}, {celsius} °C : {seen:?}, vert attendu {green:.3} du rouge");
+        assert!((seen[0] / 0.6 - 1.0).abs() < 0.05, "{quality} : {seen:?}");
+        assert!(
+            (seen[1] / seen[0] - green).abs() < 0.03,
+            "{quality} : {seen:?}"
+        );
     }
 }
 

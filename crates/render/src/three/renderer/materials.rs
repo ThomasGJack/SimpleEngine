@@ -1,26 +1,49 @@
 //! Pipelines des matières : passe PBR, transparence, contours et shaders d'un jeu.
 
 use super::*;
-use crate::three::pipelines::both;
+use crate::three::pipelines::Job;
 
 /// Pipelines PBR d'un shader (celui du moteur ou un shader de matériau personnalisé).
 pub(super) struct PbrSet {
-    pub(super) opaque: wgpu::RenderPipeline,
-    pub(super) skinned: wgpu::RenderPipeline,
-    pub(super) glass: wgpu::RenderPipeline,
-    pub(super) glass_skinned: wgpu::RenderPipeline,
+    opaque: Later<wgpu::RenderPipeline>,
+    skinned: Later<wgpu::RenderPipeline>,
+    glass: Later<wgpu::RenderPipeline>,
+    glass_skinned: Later<wgpu::RenderPipeline>,
     /// Maillages à blend shapes (phase 32), opaques seulement.
-    pub(super) morph: wgpu::RenderPipeline,
-    pub(super) morph_skinned: wgpu::RenderPipeline,
+    morph: Later<wgpu::RenderPipeline>,
+    morph_skinned: Later<wgpu::RenderPipeline>,
 }
 
 impl PbrSet {
-    pub(super) fn get(&self, transparent: bool, skinned: bool) -> &wgpu::RenderPipeline {
-        match (transparent, skinned) {
-            (false, false) => &self.opaque,
-            (false, true) => &self.skinned,
-            (true, false) => &self.glass,
-            (true, true) => &self.glass_skinned,
+    /// Pipeline d'un maillage ; le verre ignore les blend shapes.
+    pub(super) fn get(
+        &self,
+        transparent: bool,
+        skinned: bool,
+        morph: bool,
+    ) -> &wgpu::RenderPipeline {
+        match (transparent, skinned, morph) {
+            (false, false, false) => &self.opaque,
+            (false, true, false) => &self.skinned,
+            (false, false, true) => &self.morph,
+            (false, true, true) => &self.morph_skinned,
+            (true, false, _) => &self.glass,
+            (true, true, _) => &self.glass_skinned,
+        }
+        .get()
+    }
+
+    /// Ajoute à `jobs` les pipelines pas encore créés, les plus courants d'abord.
+    pub(super) fn plan(&self, jobs: &mut Vec<Job>) {
+        for slot in [
+            &self.opaque,
+            &self.skinned,
+            &self.glass,
+            &self.glass_skinned,
+            &self.morph,
+            &self.morph_skinned,
+        ] {
+            slot.plan(jobs);
         }
     }
 }
@@ -209,31 +232,31 @@ pub(super) fn pbr_module(
     })
 }
 
-/// Les pipelines PBR (opaque / verre, avec ou sans squelette, blend shapes) d'un shader,
-/// pour une variante, vers les cibles HDR + normales.
-pub(super) fn pbr_set(
+/// Dispositions des pipelines PBR : ordinaire, blend shapes, verre.
+pub(super) type PbrLayouts<'a> = (
+    &'a wgpu::PipelineLayout,
+    &'a wgpu::PipelineLayout,
+    &'a wgpu::PipelineLayout,
+);
+
+/// Ajoute à `sets` les pipelines PBR (opaque / verre, avec ou sans squelette, blend shapes)
+/// d'un shader pour une variante, vers les cibles HDR + normales. Sans effet s'ils y sont.
+pub(super) fn add_pbr_set(
+    sets: &mut PbrSets,
     device: &wgpu::Device,
-    (layout, morph_layout, glass_layout): (
-        &wgpu::PipelineLayout,
-        &wgpu::PipelineLayout,
-        &wgpu::PipelineLayout,
-    ),
+    (layout, morph_layout, glass_layout): PbrLayouts<'_>,
     shader: &wgpu::ShaderModule,
-    PbrVariant {
+    variant: PbrVariant,
+) {
+    if for_variant(sets, variant).is_some() {
+        return;
+    }
+    let PbrVariant {
         samples,
         layers_and_style,
         detail,
-    }: PbrVariant,
-) -> PbrSet {
-    let constants = [
-        ("LAYERS_AND_STYLE", f64::from(u8::from(layers_and_style))),
-        ("DETAIL", f64::from(u8::from(detail))),
-    ];
-    let opaque_targets = scene_targets(Some(wgpu::BlendState::ALPHA_BLENDING), SceneWrite::Surface);
-    // Phase 75 (Vitrail) : les transparents vont dans les cibles de la transparence sans
-    // tri (un seul échantillon, profondeur opaque relue par le shader).
-    let glass_targets = crate::three::vitrail::oit_targets();
-    let make = |label: &str, vs: &str, skinned: bool, transparent: bool| {
+    } = variant;
+    let make = |label: &'static str, vs: &'static str, skinned: bool, transparent: bool| {
         let vs = match vs {
             _ if !detail => vs,
             "vs_main" => "vs_detail",
@@ -241,6 +264,12 @@ pub(super) fn pbr_set(
             "vs_morph" => "vs_detail_morph",
             _ => "vs_detail_morph_skinned",
         };
+        let entry_point = Some(match (transparent, detail) {
+            (true, false) => "fs_oit",
+            (true, true) => "fs_oit_detail",
+            (false, false) => "fs_main",
+            (false, true) => "fs_detail",
+        });
         let layout = if transparent {
             glass_layout
         } else if vs.contains("morph") {
@@ -248,77 +277,75 @@ pub(super) fn pbr_set(
         } else {
             layout
         };
-        let fragment = Some(wgpu::FragmentState {
-            module: shader,
-            entry_point: Some(match (transparent, detail) {
-                (true, false) => "fs_oit",
-                (true, true) => "fs_oit_detail",
-                (false, false) => "fs_main",
-                (false, true) => "fs_detail",
-            }),
-            compilation_options: wgpu::PipelineCompilationOptions {
+        let (device, layout, shader) = (device.clone(), layout.clone(), shader.clone());
+        Later::new(move || {
+            let constants = [
+                ("LAYERS_AND_STYLE", f64::from(u8::from(layers_and_style))),
+                ("DETAIL", f64::from(u8::from(detail))),
+            ];
+            let compilation_options = wgpu::PipelineCompilationOptions {
                 constants: &constants,
                 ..Default::default()
-            },
-            targets: if transparent {
-                &glass_targets
+            };
+            if transparent {
+                // Phase 75 (Vitrail) : les transparents vont dans les cibles de la
+                // transparence sans tri (un seul échantillon, profondeur opaque relue par le
+                // shader).
+                let fragment = Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point,
+                    compilation_options,
+                    targets: &crate::three::vitrail::oit_targets(),
+                });
+                make_oit_pipeline(&device, label, &layout, (&shader, vs), skinned, fragment)
             } else {
-                &opaque_targets
-            },
-        });
-        if transparent {
-            make_oit_pipeline(device, label, layout, (shader, vs), skinned, fragment)
-        } else {
-            make_pipeline(
-                device,
-                label,
-                layout,
-                (shader, vs),
-                (skinned, samples),
-                fragment,
-                (wgpu::DepthBiasState::default(), true, None),
-            )
-        }
+                let targets =
+                    scene_targets(Some(wgpu::BlendState::ALPHA_BLENDING), SceneWrite::Surface);
+                let fragment = Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point,
+                    compilation_options,
+                    targets: &targets,
+                });
+                make_pipeline(
+                    &device,
+                    label,
+                    &layout,
+                    (&shader, vs),
+                    (skinned, samples),
+                    fragment,
+                    (wgpu::DepthBiasState::default(), true, None),
+                )
+            }
+        })
     };
-    let ((opaque, skinned), ((glass, glass_skinned), (morph, morph_skinned))) = both(
-        || {
-            both(
-                || make("se_render.pbr", "vs_main", false, false),
-                || make("se_render.pbr_skinned", "vs_skinned", true, false),
-            )
-        },
-        || {
-            both(
-                || {
-                    both(
-                        || make("se_render.pbr_glass", "vs_main", false, true),
-                        || make("se_render.pbr_glass_skinned", "vs_skinned", true, true),
-                    )
-                },
-                || {
-                    both(
-                        || make("se_render.pbr_morph", "vs_morph", false, false),
-                        || {
-                            make(
-                                "se_render.pbr_morph_skinned",
-                                "vs_morph_skinned",
-                                true,
-                                false,
-                            )
-                        },
-                    )
-                },
-            )
-        },
-    );
-    PbrSet {
-        opaque,
-        skinned,
+    // Le verre ne dépend pas du nombre d'échantillons : il sert à toutes les variantes.
+    let (glass, glass_skinned) = sets
+        .iter()
+        .find(|(v, _)| (v.layers_and_style, v.detail) == (layers_and_style, detail))
+        .map_or_else(
+            || {
+                (
+                    make("se_render.pbr_glass", "vs_main", false, true),
+                    make("se_render.pbr_glass_skinned", "vs_skinned", true, true),
+                )
+            },
+            |(_, set)| (set.glass.clone(), set.glass_skinned.clone()),
+        );
+    let set = PbrSet {
+        opaque: make("se_render.pbr", "vs_main", false, false),
+        skinned: make("se_render.pbr_skinned", "vs_skinned", true, false),
         glass,
         glass_skinned,
-        morph,
-        morph_skinned,
-    }
+        morph: make("se_render.pbr_morph", "vs_morph", false, false),
+        morph_skinned: make(
+            "se_render.pbr_morph_skinned",
+            "vs_morph_skinned",
+            true,
+            false,
+        ),
+    };
+    sets.push((variant, set));
 }
 
 /// Coques de contour (statique, avec squelette) pour `samples` échantillons.
@@ -378,23 +405,15 @@ impl Renderer3d {
             Some(source),
         );
         // Un jeu de pipelines pour chaque variante déjà utilisée.
-        let pipelines = self
-            .base
-            .iter()
-            .map(|(variant, _)| {
-                let set = pbr_set(
-                    &gpu.device,
-                    (
-                        &self.pbr_layout,
-                        &self.pbr_morph_layout,
-                        &self.pbr_glass_layout,
-                    ),
-                    &module,
-                    *variant,
-                );
-                (*variant, set)
-            })
-            .collect();
+        let mut pipelines = PbrSets::new();
+        for (variant, _) in &self.base {
+            let layouts = (
+                &self.pbr_layout,
+                &self.pbr_morph_layout,
+                &self.pbr_glass_layout,
+            );
+            add_pbr_set(&mut pipelines, &gpu.device, layouts, &module, *variant);
+        }
         let id = self
             .custom
             .iter()

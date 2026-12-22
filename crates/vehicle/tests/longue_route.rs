@@ -31,8 +31,16 @@ fn every_vehicle_drives_for_hours() {
     .map(VehicleType::builtin)
     .into();
     types.extend(se_vehicle::PRESETS.map(|(name, _)| VehicleType::preset(name).unwrap()));
-    // Sans eau ni moteur, ceux-là restent posés.
-    let still = ["bateau", "sous-marin", "planeur", "parachute"];
+    // Sans eau, sans rails ou sans moteur, ceux-là restent posés.
+    let still = [
+        "bateau",
+        "voilier",
+        "sous-marin",
+        "train",
+        "train-marchandises",
+        "planeur",
+        "parachute",
+    ];
     let moving = EXAMPLES.iter().filter(|e| !still.contains(&e.name));
     types.extend(moving.map(|e| VehicleType {
         name: e.name.to_owned(),

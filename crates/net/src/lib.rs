@@ -46,6 +46,7 @@ pub mod server;
 pub mod snapshot;
 pub mod tilt;
 pub mod walk;
+#[cfg(feature = "native")]
 pub mod world_ids;
 
 pub use aoi::{AoiGrid, DEFAULT_CELL_SIZE};
@@ -101,4 +102,5 @@ pub use walk::{
     BUTTON_WALK_CROUCH, BUTTON_WALK_JUMP, ClientWalker, Ride, RideView, ServerWalker, WalkMove,
     WalkState,
 };
+#[cfg(feature = "native")]
 pub use world_ids::{WorldIds, give_back_id, remember_id};

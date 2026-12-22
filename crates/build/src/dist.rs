@@ -609,11 +609,17 @@ pub fn run_pipeline(
             }
         }
     }
+    // Le serveur désigne les images par leur nom d'origine : le jeu les garde telles quelles.
+    let online = project.multiplayer.as_ref();
+    if let Some(settings) = online {
+        roots.extend(crate::multiplayer::served_assets(settings, assets_dir)?);
+    }
+    let same_names = moddable_assets || online.is_some();
     let options = se_assetpipe::PipelineOptions {
         roots,
         strip_unused: settings.strip_unused,
-        atlas: settings.atlas && !moddable_assets,
-        textures: if moddable_assets {
+        atlas: settings.atlas && !same_names,
+        textures: if same_names {
             Ok(TextureMode::Png)
         } else {
             TextureMode::parse(&settings.textures)
@@ -625,7 +631,7 @@ pub fn run_pipeline(
         target,
         linear_filter: project.filter == "linear",
         minify_json: settings.minify_json,
-        asset_compression: !moddable_assets,
+        asset_compression: !same_names,
     };
     se_assetpipe::optimize(assets_dir, staging, &options).map_err(|e| BuildError::Pak {
         path: staging.display().to_string(),

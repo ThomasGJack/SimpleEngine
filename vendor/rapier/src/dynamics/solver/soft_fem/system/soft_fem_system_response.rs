@@ -13,6 +13,11 @@ impl SoftFemSystem {
         // The same operator as the first substep's predict (same positions): kept for it.
         self.assemble_operator(dt);
         self.operator_fresh = true;
+        // SimpleEngine: same matrix as the last factorization, which is kept.
+        if self.step_version == self.matrix_version {
+            return;
+        }
+        self.step_version = self.matrix_version;
         self.step_matrix.clone_from(&self.matrix);
         let dofs = self.matrix.num_rows() * DIM;
         self.direct_valid = false;
@@ -85,8 +90,15 @@ impl SoftFemSystem {
     }
 
     /// Forgets the step's column responses.
+    ///
+    /// SimpleEngine: they stay as long as the step matrix does.
     pub fn clear_columns(&mut self) {
         let n = self.num_particles();
+        if self.columns_version == self.step_version && self.column_of.len() == n {
+            return;
+        }
+        self.columns_version = self.step_version;
+        self.solved_columns = 0;
         self.column_of.clear();
         self.column_of.resize(n, u32::MAX);
         self.columns.clear();
@@ -108,11 +120,10 @@ impl SoftFemSystem {
     pub fn compute_columns(&mut self, params: &SoftFemParameters) {
         let n = self.num_particles();
         let mut columns = core::mem::take(&mut self.columns);
-        columns.clear();
         columns.resize(self.num_columns * DIM * n, Vector::ZERO);
         for p in 0..n {
             let column = self.column_of[p];
-            if column == u32::MAX {
+            if column == u32::MAX || (column as usize) < self.solved_columns {
                 continue;
             }
             for k in 0..DIM {
@@ -127,6 +138,7 @@ impl SoftFemSystem {
             }
         }
         self.columns = columns;
+        self.solved_columns = self.num_columns;
     }
 
     /// The response of loaded `particle` to a unit impulse along axis `k`.

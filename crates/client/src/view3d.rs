@@ -1701,6 +1701,9 @@ where
         {
             let mut look = crate::effects3d::material_override(look);
             look.emissive = (Vec3::from(look.emissive) * part).to_array();
+            // Sa lumière part du centre du verre : il ne lui fait pas d'ombre.
+            look.lamp =
+                part.max_element() > 0.0 && world.get::<se_ecs::PointLight>(entity).is_some();
             instance.material = Some(look);
         }
     }
@@ -1910,7 +1913,7 @@ where
     let mut flows = crate::flow_view::pictures(world, (eye + origin.as_vec3(), origin), alpha);
     flows.extend(crate::drops_view::pictures(world, origin, alpha));
     (scene.water, scene.tanks) =
-        crate::liquid_view::surfaces(world, waters, tanks, flows, &mut scene.point_lights);
+        crate::liquid_view::surfaces(world, waters, tanks, alpha, flows, &mut scene.point_lights);
     // L'environnement décide du soleil (heure, saison, nuages).
     if let Some(sky) = &scene.sky {
         scene.light = sky.light();

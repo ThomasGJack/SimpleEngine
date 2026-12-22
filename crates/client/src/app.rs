@@ -1164,7 +1164,9 @@ struct App {
     gpu: GpuRecovery,
     /// Phase 147 : préparation du moteur 3D sur un autre fil ; vide sur un ordinateur, sauf
     /// avec la variable `SE_WARMUP` (essais).
-    warmup: Option<crate::warmup::Warmup>,
+    warmup: crate::warmup::Warmup,
+    /// Lancement du programme, pour dire en combien de temps vient la première image.
+    launched: Instant,
     /// Partie en ligne à ouvrir dans cette fenêtre quand le jeu en solo s'arrête (téléphone).
     online: Option<Box<crate::net_game::NetSession>>,
     /// Recherche de l'adresse du serveur, sur un autre fil : un téléphone sans réseau peut y
@@ -1343,7 +1345,8 @@ impl App {
             window: None,
             renderer: None,
             gpu: GpuRecovery::default(),
-            warmup: crate::warmup::like_a_phone().then(crate::warmup::Warmup::default),
+            warmup: crate::warmup::Warmup::default(),
+            launched: now,
             online: None,
             joining: None,
             shown: None,
@@ -1377,6 +1380,8 @@ impl App {
     }
 
     fn init(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
+        // Le premier son ne doit pas figer le jeu le temps que le système ouvre la carte.
+        se_audio::AudioEngine::prepare();
         let title = self.options.game.as_ref().map_or_else(
             || format!("{ENGINE_NAME} — client"),
             |g| g.project.name.clone(),
@@ -2070,7 +2075,10 @@ impl App {
                 self.options.game.as_ref(),
                 self.options.project.as_deref(),
             )
-            .and_then(|a| {
+            .and_then(|mut a| {
+                if let Some(window) = &self.window {
+                    a.extend(crate::net_game::window_args(window));
+                }
                 let exe = std::env::current_exe()?;
                 std::process::Command::new(exe).args(a).spawn()?;
                 Ok(())
@@ -2268,9 +2276,7 @@ impl App {
                 self.lit2d = None;
                 self.hud.gpu_lost();
                 self.touch_overlay.gpu_lost();
-                if let Some(warmup) = &mut self.warmup {
-                    warmup.gpu_lost();
-                }
+                self.warmup.gpu_lost();
                 if let Some(ui) = &mut self.game_ui {
                     ui.gpu_lost();
                 }
@@ -2292,9 +2298,10 @@ impl App {
     /// Phase 147 : prépare la première image 3D sur un autre fil. `true` tant que le jeu
     /// attend : la fenêtre répond, la partie n'a pas commencé.
     fn warming_up(&mut self, elapsed: Duration) -> Result<bool> {
-        let (Some(warmup), Some(renderer)) = (&mut self.warmup, &mut self.renderer) else {
+        let Some(renderer) = &mut self.renderer else {
             return Ok(false);
         };
+        let warmup = &mut self.warmup;
         if !view3d::has_3d(&mut self.engine.world) {
             return Ok(false);
         }
@@ -2407,6 +2414,12 @@ impl App {
             self.gpu.frame_shown(&mut self.engine.world);
             crate::player_data::image_shown(&mut self.engine.world, dt);
             self.total_frames += 1;
+            if self.total_frames == 1 {
+                say!(
+                    "première image {:.1} s après le lancement",
+                    self.launched.elapsed().as_secs_f32()
+                );
+            }
             self.fps_frames += 1;
             let window = self.fps_window.elapsed();
             if window >= Duration::from_secs(1) {
@@ -2582,6 +2595,7 @@ fn run_with_window(
     mut options: Options,
     open_event_loop: impl FnOnce() -> Result<EventLoop<()>>,
 ) -> Result<()> {
+    let launched = Instant::now();
     let Ok(platform) = start_platform(&mut options) else {
         return Ok(());
     };
@@ -2608,6 +2622,7 @@ fn run_with_window(
     let mut event_loop = open_event_loop()?;
     event_loop.set_control_flow(ControlFlow::Poll);
     let mut app = App::new(options, engine, mcp, streamer, asset_server);
+    app.launched = launched;
     event_loop.run_app_on_demand(&mut app)?;
     if let Err(e) = crate::player_data::close(&mut app.engine.world) {
         say!("données du joueur : {e}");

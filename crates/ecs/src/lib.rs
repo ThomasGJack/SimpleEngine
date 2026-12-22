@@ -88,7 +88,9 @@ pub use crowd::{
 pub use electric::{
     Bolt, BulbKind, Cable, Device, Electric, ElectricState, Fault, Magnet, Plug, Pole, Power, Shock,
 };
-pub use environment::{Environment, GrassField, Season, Water, WaterKind, Weather, YearClock};
+pub use environment::{
+    Environment, GrassField, Season, Wake, Water, WaterKind, Weather, YearClock,
+};
 pub use error::EcsError;
 pub use gas::{
     GasBlast, GasFlame, GasLink, GasPart, GasPiston, GasPump, GasShape, GasShell, GasVolume,
@@ -115,9 +117,9 @@ pub use living_sky::{
 pub use maille::Maille;
 pub use material::{
     AdvancedRendering, Decal3d, DecalShape, EmitterShape, GpuCapabilities, GpuLossRequest,
-    GpuRecoveries, HdrMode, HdrOutput, Material3d, MaterialStyle, ParticleBlend, ParticleEmitter,
-    PathTraceRequest, Pattern, PresentMode, RayTracing, ReferenceComparison, ReferenceRegion,
-    RenderStyle, Shading, Style, Upscaler,
+    GpuRecoveries, GpuRecoveryStep, HdrMode, HdrOutput, Material3d, MaterialStyle, ParticleBlend,
+    ParticleEmitter, PathTraceRequest, Pattern, PresentMode, RayTracing, ReferenceComparison,
+    ReferenceRegion, RenderStyle, Shading, Style, Upscaler,
 };
 pub use material_text::{Parsed, effect_from_text, material_from_text};
 pub use player_view::PlayerView;

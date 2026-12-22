@@ -13,6 +13,7 @@ use super::crowd::{
     CrowdShape, DEBUG_FRIEND_COLOR, DEBUG_LEVEL_COLORS, IMPOSTOR_ANGLES, IMPOSTOR_LEVEL,
     joint_names,
 };
+use super::pipelines::{Job, Later};
 use super::post::{PostSettings, SceneWrite, Tonemap, scene_targets};
 use super::{
     AnimationPose, Camera3d, DirectionalLight, Frame3d, ModelData, ModelInstance, Renderer3d,
@@ -91,7 +92,7 @@ struct CrowdGpuModel {
 /// Rendu des foules : appelé par [`Renderer3d::draw`] quand [`Frame3d::crowd`] n'est pas vide.
 pub struct CrowdRenderer {
     /// (échantillons MSAA, pipeline des maillages, pipeline des imposteurs).
-    main_pipelines: Vec<(u32, wgpu::RenderPipeline, wgpu::RenderPipeline)>,
+    main_pipelines: Vec<(u32, MainPipeline, MainPipeline)>,
     shader: wgpu::ShaderModule,
     main_layout: wgpu::PipelineLayout,
     shadow_pipeline: wgpu::RenderPipeline,
@@ -144,6 +145,9 @@ fn layout_entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEnt
         count: None,
     }
 }
+
+/// Pipeline de la passe principale, créé quand une foule paraît ou à côté du jeu.
+type MainPipeline = Later<wgpu::RenderPipeline>;
 
 fn pipeline(
     device: &wgpu::Device,
@@ -406,49 +410,69 @@ impl CrowdRenderer {
         if self.main_pipelines.iter().any(|(n, _, _)| *n == samples) {
             return;
         }
-        let mesh_targets =
-            scene_targets(Some(wgpu::BlendState::ALPHA_BLENDING), SceneWrite::Surface);
-        // Les imposteurs n'ont pas de normale : celles du fond restent.
-        let impostor_targets =
-            scene_targets(Some(wgpu::BlendState::ALPHA_BLENDING), SceneWrite::Flat);
-        let layouts = crowd_vertex_layouts();
-        let instance_only = [Some(instance_layout())];
-        let options = wgpu::PipelineCompilationOptions::default;
-        let fragment = |entry, targets| {
-            Some(wgpu::FragmentState {
-                module: &self.shader,
-                entry_point: Some(entry),
-                compilation_options: options(),
-                targets,
-            })
+        let shared = || {
+            let (device, layout) = (device.clone(), self.main_layout.clone());
+            (device, layout, self.shader.clone())
         };
-        let mesh = pipeline(
-            device,
-            ("se_render.crowd_mesh_pipeline", samples),
-            &self.main_layout,
-            wgpu::VertexState {
-                module: &self.shader,
-                entry_point: Some("vs_crowd"),
-                compilation_options: options(),
-                buffers: &layouts,
-            },
-            fragment("fs_crowd", &mesh_targets[..]),
-            wgpu::DepthBiasState::default(),
-        );
-        let impostor = pipeline(
-            device,
-            ("se_render.crowd_impostor_pipeline", samples),
-            &self.main_layout,
-            wgpu::VertexState {
-                module: &self.shader,
-                entry_point: Some("vs_impostor"),
-                compilation_options: options(),
-                buffers: &instance_only,
-            },
-            fragment("fs_impostor", &impostor_targets[..]),
-            wgpu::DepthBiasState::default(),
-        );
+        let options = wgpu::PipelineCompilationOptions::default;
+        let (gpu, layout, shader) = shared();
+        let mesh = Later::new(move || {
+            pipeline(
+                &gpu,
+                ("se_render.crowd_mesh_pipeline", samples),
+                &layout,
+                wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_crowd"),
+                    compilation_options: options(),
+                    buffers: &crowd_vertex_layouts(),
+                },
+                Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_crowd"),
+                    compilation_options: options(),
+                    targets: &scene_targets(
+                        Some(wgpu::BlendState::ALPHA_BLENDING),
+                        SceneWrite::Surface,
+                    ),
+                }),
+                wgpu::DepthBiasState::default(),
+            )
+        });
+        let (gpu, layout, shader) = shared();
+        let impostor = Later::new(move || {
+            pipeline(
+                &gpu,
+                ("se_render.crowd_impostor_pipeline", samples),
+                &layout,
+                wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_impostor"),
+                    compilation_options: options(),
+                    buffers: &[Some(instance_layout())],
+                },
+                Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_impostor"),
+                    compilation_options: options(),
+                    // Les imposteurs n'ont pas de normale : celles du fond restent.
+                    targets: &scene_targets(
+                        Some(wgpu::BlendState::ALPHA_BLENDING),
+                        SceneWrite::Flat,
+                    ),
+                }),
+                wgpu::DepthBiasState::default(),
+            )
+        });
         self.main_pipelines.push((samples, mesh, impostor));
+    }
+
+    /// Ajoute à `jobs` les pipelines pas encore créés.
+    pub(crate) fn plan(&self, jobs: &mut Vec<Job>) {
+        for (_, mesh, impostor) in &self.main_pipelines {
+            mesh.plan(jobs);
+            impostor.plan(jobs);
+        }
     }
 
     /// Réglages courants.
@@ -957,11 +981,11 @@ impl CrowdRenderer {
             };
             pass.set_bind_group(1, &model.group, &[]);
             if *level == IMPOSTOR_LEVEL {
-                pass.set_pipeline(impostor_pipeline);
+                pass.set_pipeline(impostor_pipeline.get());
                 pass.set_vertex_buffer(0, self.instances.slice(..));
                 pass.draw(0..6, range.clone());
             } else if let Some(lod) = model.lods.get(*level) {
-                pass.set_pipeline(mesh_pipeline);
+                pass.set_pipeline(mesh_pipeline.get());
                 pass.set_vertex_buffer(0, lod.vertices.slice(..));
                 pass.set_vertex_buffer(1, self.instances.slice(..));
                 pass.set_index_buffer(lod.indices.slice(..), wgpu::IndexFormat::Uint32);
