@@ -1979,6 +1979,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Occlusion | Réunie à la carte de rugosité à la lecture quand les deux images sont posées pareil ; sinon ignorée, et dit | Une image de moins à lire par pixel, et la limite de 16 textures des navigateurs |
 | Vernis et transmission | Valeurs uniques ; leurs images sont ignorées, et c'est dit | Rare dans un export Blender, une image de plus par pixel pour tous |
 | Verre d'un modèle | Rendu par notre verre (phase 121). Son ombre laisse passer tout le soleil, sans teinte, hors du préréglage « ultra » | Une vitre qui fait une ombre noire est pire ; l'ombre teintée demande les rayons |
+| Personnage animé proche | Dessiné comme un objet, avec toutes ses cartes, à moins de 20 m et pour les 24 plus proches ; la foule le reprend au-delà | La foule réduit les images à 256 pixels sans relief : invisible de loin, laid au premier plan. Ceux que la foule habille (pièces, couleurs propres) y restent |
 | Reflets, Lueur, foules, décor lointain | Moyenne des cartes, ou lecture par point pour Lueur ; le rendu de référence lit toutes les cartes | Assez juste à ces tailles, sans texture dans les rayons |
 | Émission seule ou métal sans carte dans les reflets hybrides | Valeur de la matière, plus la valeur maximale | Un objet au facteur 1 sans carte y paraissait tout en métal ou allumé |
 | Bibliothèque `image` | Décodage JPEG activé (décodeur `zune-jpeg`, en Rust) ; il lit aussi les fichiers `.glb` d'autres logiciels | Blender écrit ses photos en JPEG |

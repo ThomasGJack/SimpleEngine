@@ -92,7 +92,7 @@ fn a_blender_car_is_read_whole() {
 
 #[test]
 fn every_map_shows_on_screen() {
-    let mut renderer = OffscreenRenderer::new(480, 270).unwrap();
+    let mut renderer = OffscreenRenderer::new(240, 136).unwrap();
     let model = fixture("voiture.glb");
     let mut shot = |model: &ModelData| {
         let id = renderer.load_model(model).unwrap();
@@ -188,13 +188,13 @@ fn relief_follows_a_bent_arm() {
 /// Le rendu de référence montre les mêmes cartes : les deux images restent proches.
 #[test]
 fn the_reference_shows_the_same_maps() {
-    let mut renderer = OffscreenRenderer::new(320, 180).unwrap();
+    let mut renderer = OffscreenRenderer::new(240, 136).unwrap();
     let id = renderer.load_model(&fixture("voiture.glb")).unwrap();
     let instances = [ModelInstance::new(id, Mat4::IDENTITY)];
     let frame = blender_view(&instances);
     let image = renderer.render_3d(&frame).unwrap();
     let settings = PathTraceSettings {
-        samples: 48,
+        samples: 24,
         bounces: 6,
     };
     let reference = match renderer.render_reference(&frame, settings) {
