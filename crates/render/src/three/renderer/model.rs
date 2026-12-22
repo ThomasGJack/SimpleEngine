@@ -146,6 +146,8 @@ pub(super) struct PoseCache {
     /// (modèle, clip, temps arrondi, boucle) → premier os dans le tampon des os.
     pub(super) shared: HashMap<(u32, u32, u32, bool), u32>,
     pub(super) hits: u32,
+    /// Poses à calculer, chacune avec sa place dans le tampon des os.
+    pub(super) jobs: Vec<WantedPose>,
 }
 
 /// Phase 94 : copie CPU d'un modèle et pyramide de ses images (niveaux 1, 2…).
