@@ -241,7 +241,7 @@ pub fn resistance_of(world: &World, entity: Entity) -> Result<Resistance, String
     })
 }
 
-/// Refuse une simple surface, qui n'a ni masse ni morceaux, et un objet démesuré.
+/// Refuse une simple surface : sans épaisseur, elle n'a ni masse ni morceaux.
 fn solid(world: &World, entity: Entity) -> Result<(), String> {
     match world.get::<Collider3d>(entity) {
         Some(c) if c.shape.is_surface() => Err(
@@ -249,7 +249,7 @@ fn solid(world: &World, entity: Entity) -> Result<(), String> {
              capsule, cylinder, convex ou compound"
                 .to_owned(),
         ),
-        _ => Frame::of(world, entity).map_or(Ok(()), |frame| breakable_size(&frame.shape)),
+        _ => Ok(()),
     }
 }
 
@@ -545,28 +545,10 @@ fn drop_live(physics: &mut Physics3d, ruins: &mut Ruins, entity: Entity) {
     }
 }
 
-/// Refuse les objets démesurés : leurs débris feraient perdre toute précision à la physique et
-/// dérangeraient tout le monde autour.
-fn breakable_size(shape: &ColliderShape3d) -> Result<(), String> {
-    const LARGEST: f32 = 1000.0;
-    let size = half_extents(shape).max_element() * 2.0;
-    if size <= LARGEST {
-        return Ok(());
-    }
-    Err(format!(
-        "objet cassable de {size} m : {LARGEST} m au plus, le découper en plusieurs objets"
-    ))
-}
-
 fn rebuild(world: &mut World, physics: &mut Physics3d, ruins: &mut Ruins, entity: Entity) {
     let Some(rubble) = world.get::<Rubble>(entity).cloned() else {
         return;
     };
-    if let Err(e) = breakable_size(&rubble.shape) {
-        drop_live(physics, ruins, entity);
-        ruins.problem(world, entity, e);
-        return;
-    }
     // La découpe ne change pas quand seuls les morceaux ont bougé.
     let pattern = match ruins.live.get(&entity) {
         Some(l) if l.seen[0] == modified::<Rubble>(world, entity) => l.pattern.clone(),

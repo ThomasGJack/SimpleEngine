@@ -716,3 +716,31 @@ fn a_propane_bottle_in_a_fire_heats_up_then_bursts() {
     println!("éclate après {minutes} min");
     assert!((2.0..30.0).contains(&minutes) && !gas(&mut engine, far).burst);
 }
+
+/// Une explosion en route ne souffle pas la scène chargée ensuite.
+#[test]
+fn a_shock_wave_stops_with_its_scene() {
+    let mut engine = scene();
+    let request = BlastRequest {
+        position: Some([0.0, 1.0, 0.0]),
+        tnt: Some(1.0e6),
+        ..BlastRequest::default()
+    };
+    let plan = blast_command(&mut engine.world, request);
+    run(&mut engine, plan);
+    engine.tick();
+    assert_eq!(engine.world.resource::<GasReport>().blasts.len(), 1);
+    let next = r#"{ "version": 1, "entities": [{ "components": {
+        "Transform3d": { "translation": [0, 500, 0] }, "RigidBody3d": {},
+        "Collider3d": { "shape": { "sphere": { "radius": 0.5 } } } } }] }"#;
+    se_core::load_scene_str(&mut engine.world, &engine.registry, next, "suite").unwrap();
+    seconds(&mut engine, 3.0);
+    assert!(engine.world.resource::<GasReport>().blasts.is_empty());
+    let mut bodies = engine.world.query::<(&Transform3d, &RigidBody3d)>();
+    let (t, _) = bodies.single(&engine.world).unwrap();
+    assert!(
+        t.translation.x.abs() < 0.01 && t.translation.y < 500.0,
+        "{}",
+        t.translation
+    );
+}

@@ -10,7 +10,7 @@ use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::world::World;
 use glam::Vec3;
 use se_command::{MatterLibrary, Noise, Noises, Signal, Signals};
-use se_core::{Engine, FixedStep, SessionHooks};
+use se_core::{Engine, FixedStep, SceneLoads, SessionHooks};
 use se_destruction::{Blow, Breakable, Ruins};
 use se_ecs::{
     AttachedTo, EntityId, GasBlast, GasFlame, GasLink, GasPart, GasPiston, GasVolume, RoomAir,
@@ -129,6 +129,8 @@ struct Cache {
     /// Quelque chose a bougé au dernier tick.
     moving: bool,
     seen: u64,
+    /// Scène à laquelle appartiennent les ondes et les places.
+    scene: SceneLoads,
 }
 
 impl Cache {
@@ -335,6 +337,18 @@ struct Rupture {
 
 /// Système exclusif : un pas de tous les gaz. Une scène sans gaz ne coûte rien.
 pub fn gas_step(world: &mut World, any: &mut QueryState<(), AnyGas>) {
+    let scene = world.get_resource().copied().unwrap_or_default();
+    if world
+        .get_resource::<Cache>()
+        .is_some_and(|c| c.scene != scene)
+    {
+        // Une explosion ne souffle pas la scène suivante.
+        world.insert_resource(Cache {
+            scene,
+            ..Cache::default()
+        });
+        world.insert_resource(GasReport::default());
+    }
     let waves = world
         .get_resource::<Cache>()
         .is_some_and(|c| !c.waves.is_empty() || !c.jets.is_empty());

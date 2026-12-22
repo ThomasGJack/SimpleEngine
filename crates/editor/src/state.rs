@@ -969,6 +969,7 @@ impl EditorState {
             return;
         };
         let world = &mut self.engine.world;
+        se_core::SceneLoads::bump(world);
         for id in existing_ids(world) {
             if let Ok(e) = entity_by_id(world, id) {
                 world.despawn(e);

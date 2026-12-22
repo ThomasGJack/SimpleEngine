@@ -536,27 +536,3 @@ fn every_solid_shape_breaks_into_its_own_volume() {
         }
     }
 }
-
-/// Des débris de plusieurs millions de kilomètres ne touchent pas au reste du monde.
-#[test]
-fn absurdly_large_rubble_is_refused_with_a_reason() {
-    let mut e = engine();
-    let rubble: Rubble = serde_json::from_value(json!({
-        "shape": { "box": { "half_extents": [3e9, 1, 0.1] } }, "offset": [0, 0, 0], "pieces": 12,
-        "origin": [0.1, 0.1, 0], "seed": 3, "anchors": "none", "strength": 1, "density": 2000,
-        "friction": 0.6, "broken_at": 1, "tint": [1, 1, 1, 1], "movable": true
-    }))
-    .unwrap();
-    e.world
-        .spawn((EntityId(2), Transform3d::from_xyz(0.0, 1.0, 0.0), rubble));
-    let ball = ball(&mut e, Vec3::new(0.0, 5.0, 0.0), Vec3::ZERO, 0.5, 8000.0);
-    for _ in 0..40 {
-        e.tick();
-    }
-    let ruins = e.world.resource::<Ruins>();
-    let (id, text) = ruins.problems().next().unwrap();
-    assert!(id == Some(EntityId(2)) && text.contains("1000 m"), "{text}");
-    // La boule tombe jusqu'au sol, comme si les débris n'étaient pas là.
-    let y = e.world.get::<Transform3d>(ball).unwrap().translation.y;
-    assert!((y - 0.5).abs() < 0.05, "{y}");
-}
