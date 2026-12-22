@@ -144,7 +144,8 @@ const LIST: ApiSpec = api(
 );
 
 /// Charge les matériaux du projet et ajoute `material.apply`, `material.info`,
-/// `material.contact`, `material.element` et `material.list` à l'API Luau.
+/// `material.contact`, `material.element` et `material.list` à l'API Luau, plus `liquid.*`
+/// (phase 153).
 ///
 /// # Errors
 /// Fichier `.semat` du projet invalide : les matériaux du moteur restent disponibles et
@@ -169,6 +170,7 @@ pub fn install_matter(world: &mut World, assets: &Path) -> Result<(), String> {
             Arc::new(move |world, registry, args| f(world, registry, &args)),
         );
     }
+    crate::liquid::install(&mut ext);
     world.insert_resource(ext);
     loaded
 }

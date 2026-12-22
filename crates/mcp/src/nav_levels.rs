@@ -145,7 +145,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
     ]
 }
 
-fn cube_if_missing(root: &std::path::Path) -> Option<Command> {
+pub(crate) fn cube_if_missing(root: &std::path::Path) -> Option<Command> {
     let path = root.join(se_building::CUBE_MODEL);
     (!path.exists()).then(|| Command::WriteFile {
         path: path.to_string_lossy().into_owned(),

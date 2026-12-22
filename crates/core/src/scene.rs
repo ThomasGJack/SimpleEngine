@@ -17,6 +17,10 @@
 //! { "components": { "Name": "roue", "Parent": { "id": 1, "local": { "translation": [0.8, 0.3, 1.2] } } } }
 //! ```
 //!
+//! Un composant qui cite d'autres entités ([`ComponentRegistry::link_entities`], phase 163 :
+//! le logement ou la famille d'un habitant) garde ses liens de la même façon : les entités
+//! citées portent un `id`, et les citations emploient ces `id`.
+//!
 //! La sortie est déterministe (entités dans l'ordre de la scène, composants et champs triés,
 //! flottants écrits au plus court sans perte) : sauvegarder, recharger puis resauvegarder
 //! donne un fichier identique octet pour octet.
@@ -59,8 +63,8 @@ pub struct SceneFile {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SceneEntity {
-    /// Identifiant de l'entité dans ce fichier, cité par le `Parent` de ses enfants. Écrit
-    /// seulement pour les parents.
+    /// Identifiant de l'entité dans ce fichier, cité par le `Parent` de ses enfants ou par un
+    /// composant qui la désigne. Écrit seulement pour les entités citées.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<u64>,
     /// Composants par nom enregistré (voir `ComponentRegistry`).
@@ -130,36 +134,95 @@ pub fn scene_of_entities(
     registry: &ComponentRegistry,
     entities: &[Entity],
 ) -> Result<SceneFile, CoreError> {
-    let mut parents = std::collections::HashSet::new();
+    let mut cited = std::collections::HashSet::new();
     for entity in entities {
         if let Some(parent) = se_ecs::parent_of(world, *entity) {
-            parents.insert(parent);
+            cited.insert(parent);
         }
     }
+    let mut out = entities
+        .iter()
+        .map(|entity| Ok(registry.serialize_entity(world, *entity)?))
+        .collect::<Result<Vec<SerializedComponents>, CoreError>>()?;
+    // Entités citées par d'autres composants que `Parent`.
+    let mut linked = std::collections::HashSet::new();
+    for components in &mut out {
+        rewrite_links(registry, components, &mut |id| {
+            linked.insert(id);
+            Some(id)
+        });
+    }
     let mut file_ids = std::collections::HashMap::new();
-    if !parents.is_empty() {
+    let mut by_id = std::collections::HashMap::new();
+    if !cited.is_empty() || !linked.is_empty() {
         for entity in entities {
-            if parents.contains(entity) {
-                file_ids.insert(*entity, file_ids.len() as u64 + 1);
+            let id = world.get::<EntityId>(*entity).map(|i| i.0);
+            let is_linked = id.is_some_and(|i| linked.contains(&i));
+            if cited.contains(entity) || is_linked {
+                let file_id = file_ids.len() as u64 + 1;
+                file_ids.insert(*entity, file_id);
+                if let Some(id) = id {
+                    by_id.insert(id, file_id);
+                }
             }
         }
     }
     let entities = entities
         .iter()
-        .map(|entity| {
-            let mut components = registry.serialize_entity(world, *entity)?;
+        .zip(out)
+        .map(|(entity, mut components)| {
             let parent = se_ecs::parent_of(world, *entity).and_then(|p| file_ids.get(&p));
             set_parent_id(&mut components, parent.copied());
-            Ok(SceneEntity {
+            rewrite_links(registry, &mut components, &mut |id| by_id.get(&id).copied());
+            SceneEntity {
                 id: file_ids.get(entity).copied(),
                 components,
-            })
+            }
         })
-        .collect::<Result<_, CoreError>>()?;
+        .collect();
     Ok(SceneFile {
         version: SCENE_VERSION,
         entities,
     })
+}
+
+/// Remplace les entités citées par les composants (hors `Parent`).
+fn rewrite_links(
+    registry: &ComponentRegistry,
+    components: &mut SerializedComponents,
+    map: &mut dyn FnMut(u64) -> Option<u64>,
+) {
+    for (name, value) in components.iter_mut() {
+        if let Some(links) = registry.entity_links(name) {
+            links(value, map);
+        }
+    }
+}
+
+/// Comme [`resolve_scene_ids`], et corrige aussi les entités citées par les autres composants
+/// ([`ComponentRegistry::link_entities`]).
+///
+/// # Errors
+/// Voir [`resolve_scene_ids`].
+pub fn resolve_scene_links(
+    entities: &mut [SceneEntity],
+    registry: &ComponentRegistry,
+    origin: &str,
+    allocate: impl FnMut() -> u64,
+) -> Result<(), CoreError> {
+    let old: Vec<Option<u64>> = entities.iter().map(|e| e.id).collect();
+    resolve_scene_ids(entities, origin, allocate)?;
+    let ids: std::collections::HashMap<u64, u64> = old
+        .iter()
+        .zip(entities.iter())
+        .filter_map(|(old, e)| Some(((*old)?, e.id?)))
+        .collect();
+    for entity in entities {
+        rewrite_links(registry, &mut entity.components, &mut |id| {
+            ids.get(&id).copied()
+        });
+    }
+    Ok(())
 }
 
 /// Remplace les `id` propres au fichier par des identifiants donnés par `allocate`, dans les
@@ -424,6 +487,18 @@ pub fn load_scene_str(
     } else {
         std::collections::HashMap::new()
     };
+    for entity in &mut entities {
+        for (name, mut value) in std::mem::take(&mut entity.links) {
+            if let Some(links) = registry.entity_links(&name) {
+                links(&mut value, &mut |id| ids.get(&id).copied());
+            }
+            // Déjà lu une fois sans erreur : seuls les numéros ont changé.
+            let decoded = registry
+                .decode(&name, &value.to_string())
+                .map_err(CoreError::Ecs)?;
+            entity.components.push(decoded);
+        }
+    }
 
     let previous = scene_entities(world, registry);
     let mut spawned = 0;
@@ -526,6 +601,8 @@ struct LoadedEntity {
     id: Option<u64>,
     parent: Option<Parent>,
     components: Vec<DecodedComponent>,
+    /// Composants qui citent d'autres entités, posés quand les IDs sont connus.
+    links: Vec<(String, Value)>,
 }
 
 fn decode_entity(
@@ -540,6 +617,7 @@ fn decode_entity(
     })?;
     let mut out = Vec::with_capacity(entity.components.len());
     let mut parent = None;
+    let mut links = Vec::new();
     for (component, raw) in &entity.components {
         // Posé après coup, quand les IDs du fichier sont devenus des IDs du monde. Un lien
         // illisible passe au registre, qui donne l'erreur.
@@ -550,6 +628,10 @@ fn decode_entity(
             continue;
         }
         match registry.decode(component, raw.get()) {
+            Ok(_) if registry.entity_links(component).is_some() => links.push((
+                component.clone(),
+                serde_json::from_str(raw.get()).unwrap_or_default(),
+            )),
             Ok(decoded) => out.push(decoded),
             Err(source) => {
                 let name = entity
@@ -571,6 +653,7 @@ fn decode_entity(
         id: entity.id,
         parent,
         components: out,
+        links,
     })
 }
 
@@ -769,5 +852,59 @@ mod tests {
         world.spawn(Name::new("seul"));
         let scene = world_to_scene(&mut world, &registry).unwrap();
         assert_eq!(scene.entities.len(), 1);
+    }
+
+    /// Phase 163 : un composant qui cite d'autres entités.
+    #[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize)]
+    struct Friend {
+        of: Option<EntityId>,
+    }
+
+    #[test]
+    fn components_that_name_entities_keep_their_links() {
+        let mut registry = ComponentRegistry::with_base_components();
+        registry.register::<Friend>("Friend").unwrap();
+        registry.link_entities("Friend", |v, map| {
+            if let Some(id) = v["of"].as_u64() {
+                v["of"] = map(id).map_or(Value::Null, Value::from);
+            }
+        });
+        let mut world = World::new();
+        // Numéros à trous, comme après des suppressions ; 99 n'est pas dans la scène.
+        for (name, id, of) in [("a", 40, 70), ("b", 50, 99), ("c", 70, 40)] {
+            world.spawn((
+                Name::new(name),
+                EntityId(id),
+                Friend {
+                    of: Some(EntityId(of)),
+                },
+            ));
+        }
+        let text = scene_to_string(&mut world, &registry).unwrap();
+        let mut again = World::new();
+        load_scene_str(&mut again, &registry, &text, "test").unwrap();
+        let mut q = again.query::<(&Name, Option<&EntityId>, &Friend)>();
+        let all: std::collections::BTreeMap<String, (Option<EntityId>, Option<EntityId>)> = q
+            .iter(&again)
+            .map(|(n, id, f)| (n.0.clone(), (id.copied(), f.of)))
+            .collect();
+        assert_eq!(all["a"].1, all["c"].0);
+        assert_eq!(all["c"].1, all["a"].0);
+        assert!(all["a"].0.is_some());
+        assert_eq!(all["b"].1, None, "ami parti");
+        assert_eq!(scene_to_string(&mut again, &registry).unwrap(), text);
+
+        // Même résultat par la liste d'entités (outil MCP load_scene).
+        let mut file = SceneFile::from_json(&text, "test").unwrap();
+        let mut next = 500;
+        resolve_scene_links(&mut file.entities, &registry, "test", || {
+            next += 1;
+            next
+        })
+        .unwrap();
+        assert_eq!(
+            file.entities[0].components["Friend"]["of"],
+            file.entities[2].id.unwrap()
+        );
     }
 }

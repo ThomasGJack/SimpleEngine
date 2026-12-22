@@ -177,7 +177,10 @@ impl GameServer {
             .registry
             .register::<se_net::NetAudible>("NetAudible")?;
         // Physique 3D (phase 18) : `rapier3d`, pour les scènes 3D et les avatars 3D.
-        se_physics::install_physics3d(&mut engine, se_physics::Physics3dConfig::default())?;
+        // Les liquides (phase 153) poussent les corps juste avant le pas de physique.
+        se_physics::register_physics3d_components(&mut engine.registry)?;
+        se_liquid::install_liquids(&mut engine);
+        se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());
         // Monde modifiable (phase 29) : composants connus avant de relire un instantané.
         se_building::register_building_components(&mut engine.registry)?;
         // Gameplay prêt à l'emploi (phases 48+), avant l'hôte de scripts.

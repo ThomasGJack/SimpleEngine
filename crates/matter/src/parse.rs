@@ -7,7 +7,7 @@ use toml::{Table, Value};
 use crate::contact::{FrictionPair, ReboundPair, Surface};
 use crate::element::{Element, State};
 use crate::library::Source;
-use crate::material::{BandAbsorption, Color, Material};
+use crate::material::{BandAbsorption, Coefficients, Color, Material};
 use crate::optics::{Observer, SAMPLES, Spectrum};
 use crate::{Check, Finish, MatterError, Property, Quantity};
 
@@ -336,6 +336,26 @@ fn unit_values(what: &str, values: &[f32]) -> Result<()> {
     }
 }
 
+fn coefficients(r: &mut Reader, key: &str) -> Result<Option<Coefficients>> {
+    let Some(value) = r.opt::<Value>(key)? else {
+        return Ok(None);
+    };
+    let mut c = Reader::new(format!("{}, {key}", r.what), value)?;
+    let unit: String = c.need("unit")?;
+    one_of(&c.what, unit, &["1/m"])?;
+    let found = Coefficients {
+        value: c.need("value")?,
+        source: c.need("source")?,
+        estimated: c.opt("estimated")?.unwrap_or(false),
+        note: c.opt("note")?,
+    };
+    if let Some(bad) = found.value.iter().find(|v| !v.is_finite() || **v < 0.0) {
+        return Err(format!("{} : {bad} doit être positif", c.what));
+    }
+    c.finish(&["value", "unit", "source", "estimated", "note"])?;
+    Ok(Some(found))
+}
+
 fn material(value: Value, family: Option<&str>, temperature: f64) -> Result<Material> {
     let mut r = Reader::new("matériau", value)?;
     let id = identifier(r.need("id")?)?;
@@ -380,6 +400,8 @@ fn material(value: Value, family: Option<&str>, temperature: f64) -> Result<Mate
             Some(bands)
         }
     };
+    let absorption = coefficients(&mut r, "absorption")?;
+    let scattering = coefficients(&mut r, "scattering")?;
     let material = Material {
         family: match r.opt("family")?.or_else(|| family.map(str::to_owned)) {
             Some(family) => family,
@@ -405,6 +427,8 @@ fn material(value: Value, family: Option<&str>, temperature: f64) -> Result<Mate
         spectrum: r.opt("spectrum")?,
         spectrum_note: r.opt("spectrum_note")?,
         color,
+        absorption,
+        scattering,
         sound_absorption,
         properties: quantities(&mut r, temperature)?,
         id,
@@ -425,6 +449,8 @@ fn material(value: Value, family: Option<&str>, temperature: f64) -> Result<Mate
         "spectrum",
         "spectrum_note",
         "color",
+        "absorption",
+        "scattering",
         "sound_absorption",
     ];
     known.extend(Property::ALL.iter().map(|p| p.key()));
@@ -457,6 +483,11 @@ fn spectrum(id: String, value: Value) -> Result<Spectrum> {
         extinction_measured: r.opt("extinction_measured")?.unwrap_or(true),
         n: samples(r.need("n")?, &n)?,
         k: samples(r.need("k")?, &k)?,
+        scattering: r
+            .opt("scattering")?
+            .map(|values| samples(values, &format!("{}, scattering", r.what)))
+            .transpose()?,
+        scattering_note: r.opt("scattering_note")?,
     };
     r.finish(&[
         "source",
@@ -465,6 +496,8 @@ fn spectrum(id: String, value: Value) -> Result<Spectrum> {
         "extinction_measured",
         "n",
         "k",
+        "scattering",
+        "scattering_note",
     ])?;
     Ok(spectrum)
 }
