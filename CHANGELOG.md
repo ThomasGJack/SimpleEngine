@@ -169,6 +169,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Tests instables en CI.** Les tests qui mesurent un temps (charge serveur, combat avec latence simulée, voix à 100 bots, anti-triche, sharding, admin, gain FSR, budget Luau) tournent seuls dans nextest ; les tests GPU tournent au plus deux à la fois (groupe `gpu`, lavapipe plantait sous forte concurrence) et sont relancés une fois en CI, affichés « FLAKY » s'ils passent au second essai. Pic du tick social toléré à 100 ms sous `CI` (moyenne du routage vérifiée à part) ; l'avertissement de budget « script lent » ne fait plus échouer le test Luau du gameplay. Sur le PC fixe, chaque runner installe nextest dans son propre dossier (deux installations simultanées se gênaient).
 
 ### Corrigé
+- **Ciel vivant en réalité virtuelle.** Les cartes de nuages étaient recalculées et renvoyées à la carte graphique à chaque image ; elles sont gardées d'une image à l'autre, comme à l'écran.
 - **Caisses empilées.** Une caisse en bois pesait autant qu'un bloc plein (200 kg) et se brisait sous deux autres : elle pèse maintenant une trentaine de kilos. Pour une caisse déjà posée dans une scène, rappeler `destruction_object` avec son `id` et `shell`.
 - **Vingt murs qui explosent ensemble.** Ce choc bloquait le serveur une demi-seconde : il coûte six fois moins, avec des morceaux plus gros quand beaucoup d'objets cassent d'un coup.
 - **`on_break` reçu une seule fois par objet**, même quand la brèche s'agrandit. Un objet réparé peut casser de nouveau.
