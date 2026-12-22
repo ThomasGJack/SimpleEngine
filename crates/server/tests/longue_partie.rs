@@ -60,7 +60,7 @@ fn join(game: &GameServer, name: &str, dice: &mut Dice) -> Seat {
 
 /// Composants que l'agitation pose, change et retire.
 fn random_component(dice: &mut Dice) -> (&'static str, Value) {
-    match dice.roll(9) {
+    match dice.roll(17) {
         0 => (
             "PointLight",
             json!({"intensity": dice.range(1.0, 50.0), "range": 6.0}),
@@ -79,6 +79,30 @@ fn random_component(dice: &mut Dice) -> (&'static str, Value) {
         6 => (
             "Health",
             json!({"current": dice.range(1.0, 99.0), "max": 100.0}),
+        ),
+        8 | 9 => (
+            "RealMaterial",
+            json!({"material": match dice.roll(3) {
+                0 => "oak",
+                1 => "steel",
+                _ => "ice",
+            }}),
+        ),
+        10 | 11 => ("HeatSource", json!({"power": 40_000.0, "flame": true})),
+        12 => (
+            "GasVolume",
+            json!({"size": [1.0, 1.0, 1.0], "temperature": dice.range(280.0, 600.0)}),
+        ),
+        13 => (
+            "LiquidTank",
+            json!({"size": [1.0, 1.0, 1.0], "layers": [
+                {"liquid": "water", "volume": dice.range(0.1, 0.9)}
+            ]}),
+        ),
+        14 => ("WetFilm", json!({"liquid": "water"})),
+        15 => (
+            "Planting",
+            json!({"area": [6.0, 4.0], "plants": [{"species": "wheat", "density": 2.0}]}),
         ),
         7 => ("Water", json!({"size": [dice.range(1.0, 9.0), 3.0]})),
         _ => (
@@ -309,11 +333,20 @@ fn after_a_hectic_game_everyone_sees_the_same_world() {
     let dir = std::env::temp_dir().join(format!("se-agitation-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let scene = dir.join("scene.sescene");
-    let ground = json!({"version": 2, "entities": [{"components": {
-        "Name": "sol",
-        "Transform3d": {"translation": [0.0, -0.5, 0.0]},
-        "Collider3d": {"shape": {"box": {"half_extents": [200.0, 0.5, 200.0]}}},
-    }}]});
+    // Une année en deux minutes : saisons, neige et météo changent pendant la partie.
+    let ground = json!({"version": 2, "entities": [
+        {"components": {
+            "Name": "sol",
+            "Transform3d": {"translation": [0.0, -0.5, 0.0]},
+            "Collider3d": {"shape": {"box": {"half_extents": [200.0, 0.5, 200.0]}}},
+        }},
+        {"components": {
+            "Name": "ciel",
+            "Environment": {"year": {"seconds_per_day": 0.3}},
+            "Climate": {},
+            "LivingSky": {},
+        }},
+    ]});
     std::fs::write(&scene, ground.to_string()).unwrap();
     let config = ServerConfig {
         port: 0,
@@ -357,7 +390,13 @@ fn after_a_hectic_game_everyone_sees_the_same_world() {
             seats[i].back = Some(Instant::now() + Duration::from_millis(300 + dice.roll(3500)));
         }
     }
-    // Le calme : tout arrive, tout se pose.
+    // Le calme : tout arrive, tout se pose, la date s'arrête (les plantes poussent chaque jour).
+    let world = &mut game.engine.world;
+    for mut sky in world.query::<&mut se_ecs::Environment>().iter_mut(world) {
+        if let Some(year) = &mut sky.year {
+            year.seconds_per_day = 0.0;
+        }
+    }
     let calm = Instant::now() + Duration::from_secs(25);
     let mut wrong = Vec::new();
     while Instant::now() < calm {

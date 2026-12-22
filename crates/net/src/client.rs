@@ -693,11 +693,14 @@ impl NetClient {
 
     /// Passe en reconnexion automatique (si elle est permise), sinon en « déconnecté ».
     fn start_reconnect(&mut self, reason: String) {
-        let Some(token) = self.welcome.as_ref().map(|w| w.session_token.clone()) else {
-            self.state = ClientState::Disconnected(reason);
-            return;
+        // Un joueur pas encore entré (file d'attente, sauvegarde en cours de lecture) garde aussi
+        // sa place : seul un serveur jamais joint fait échouer tout de suite.
+        let reached = self.hello_sent || matches!(self.state, ClientState::Reconnecting(_));
+        let token = match &self.welcome {
+            Some(welcome) => Some(welcome.session_token.clone()),
+            None => self.options.session_token.clone(),
         };
-        if self.options.reconnect_for.is_zero() {
+        if self.options.reconnect_for.is_zero() || (self.welcome.is_none() && !reached) {
             self.state = ClientState::Disconnected(reason);
             return;
         }
@@ -711,7 +714,7 @@ impl NetClient {
         }
         self.transport.disconnect();
         let _ = self.transport.send_packets(&mut self.client);
-        self.options.session_token = Some(token);
+        self.options.session_token = token;
         self.reconnect_wait = RECONNECT_DELAY;
         self.state = ClientState::Reconnecting(reason);
     }
