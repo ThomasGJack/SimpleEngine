@@ -1781,7 +1781,7 @@ Ouvre un écran .seui par-dessus les autres, ou à la place de l'écran courant.
 ```lua
 ui.open("pause")
 for _, joueur in net.players() do
-    ui.open("score", false, joueur.entity)
+    ui.open("shop", false, joueur.entity)
 end
 ```
 
