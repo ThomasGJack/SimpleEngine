@@ -50,8 +50,10 @@ fn fs_crowd(in: MeshOut, @builtin(front_facing) front: bool) -> FragmentOut {
         base = vec4<f32>(in.tint.rgb, 1.0);
     }
     let layer = i32(material.emissive.w);
+    // Lue hors de la condition : les navigateurs refusent `textureSample` dans une branche.
+    let texel = textureSample(material_textures, crowd_sampler, in.uv, max(layer, 0));
     if layer >= 0 {
-        base = base * textureSample(material_textures, crowd_sampler, in.uv, layer);
+        base = base * texel;
     }
     let metallic = clamp(material.params.x, 0.0, 1.0);
     let roughness = clamp(material.params.y, 0.04, 1.0);
