@@ -244,9 +244,16 @@ pub fn auto_flow(script: &str, source: &str) -> ScriptFlow {
                     break;
                 }
             }
-            let entry = matches!(name.as_str(), "on_tick" | "on_start");
+            let entry = name.starts_with("on_");
             let title = match name.as_str() {
                 "on_tick" => "À chaque tick (20 fois par seconde)".to_owned(),
+                "on_enter" => "Quand quelqu'un entre dans la zone".to_owned(),
+                "on_exit" => "Quand quelqu'un sort de la zone".to_owned(),
+                "on_contact" => "Quand une entité la touche".to_owned(),
+                "on_contact_end" => "Quand le contact cesse".to_owned(),
+                "on_click" => "Au clic".to_owned(),
+                "on_player_join" => "À l'arrivée d'un joueur".to_owned(),
+                "on_player_leave" => "Au départ d'un joueur".to_owned(),
                 "on_start" => "Au démarrage".to_owned(),
                 other => format!("Fonction {other}"),
             };

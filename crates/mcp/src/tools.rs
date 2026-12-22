@@ -195,7 +195,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "write_script",
-            description: "Écrit un script Luau (chemin relatif au dossier scripts, extension .luau), vérifie sa syntaxe puis le recharge à chaud. Écraser un script existant demande `confirm: true`. Un script attaché à une entité par le composant {\"Script\": {\"path\": \"x.luau\"}} définit `function on_tick(self: number, dt: number)` ; API : entity.get/set/create/delete/exists, world.query/tick, input.pressed/just_pressed/just_released/value/axis(action) (actions d'input.toml, clavier + manette) et input.key_down(touche), audio.play(bus, chemin)/music(chemin)/stop_music()/set_volume(bus, v) (bus : music, effects, ui), i18n.t(clé, {arguments})/language()/set_language(code), log.info/warn/error.",
+            description: "Écrit un script Luau (chemin relatif au dossier scripts, extension .luau), vérifie sa syntaxe puis le recharge à chaud. Écraser un script existant demande `confirm: true`. Un script attaché à une entité par le composant {\"Script\": {\"path\": \"x.luau\"}} définit `function on_tick(self: number, dt: number)` et, s'il en a besoin, `on_start(self)`, `on_enter(self, other)` / `on_exit(self, other)` (composant Zone : {\"size\": [4, 3, 4]}), `on_contact(self, other)` / `on_contact_end(self, other)` (colliders), `on_click(self, button, by)`, `on_player_join(self, player, name)` / `on_player_leave(self, player, name)`. Attendre : timer.after(secondes, \"fonction\", donnée?), timer.every, timer.cancel ; parler à un autre script : message.on(nom, \"fonction\"), message.send(id, nom, donnée?), message.broadcast(nom, donnée?) ; zone.inside(id)/count(id). La fonction est désignée par son nom (globale, sans `local`) : tout survit au rechargement. API : entity.get/set/patch/create/delete/exists, world.query/tick, input.pressed/just_pressed/just_released/value/axis(action) (actions d'input.toml, clavier + manette) et input.key_down(touche), audio.play(bus, chemin)/music(chemin)/stop_music()/set_volume(bus, v) (bus : music, effects, ui), i18n.t(clé, {arguments})/language()/set_language(code), log.info/warn/error.",
             schema: object(
                 json!({
                     "path": { "type": "string" },
@@ -255,7 +255,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "create_resource",
-            description: "Crée une ressource vide (dossiers server/, client/, shared/ + manifeste .seres), arrêtée. Les scripts globaux listés (ex. server_scripts: [\"server/main.luau\"]) définissent `function on_start()` et `function on_tick(dt: number)` ; les autres .luau sont des scripts d'entité (composant {\"Script\": {\"path\": \"<nom>/server/x.luau\"}}). Écrire ensuite les scripts avec write_script (chemin « <nom>/server/main.luau ») puis appeler restart_resource.",
+            description: "Crée une ressource vide (dossiers server/, client/, shared/ + manifeste .seres), arrêtée. Les scripts globaux listés (ex. server_scripts: [\"server/main.luau\"]) définissent `function on_start()`, `function on_tick(dt: number)` et les mêmes événements que les scripts d'entité, sans `self` (ex. `on_player_join(player, name)`) ; les autres .luau sont des scripts d'entité (composant {\"Script\": {\"path\": \"<nom>/server/x.luau\"}}). Écrire ensuite les scripts avec write_script (chemin « <nom>/server/main.luau ») puis appeler restart_resource.",
             schema: object(
                 json!({
                     "name": { "type": "string", "description": "minuscules, chiffres, _ ou -" },
@@ -301,6 +301,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::twod::defs());
     defs.extend(crate::code::code_tool_defs());
     defs.extend(crate::debugger::debugger_tool_defs());
+    defs.extend(crate::script_events::defs());
     defs.extend(crate::audio::audio_tool_defs());
     defs.extend(crate::generation::defs());
     defs.extend(crate::gamegen::defs());

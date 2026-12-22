@@ -1,11 +1,12 @@
 //! API moteur exposée aux scripts : `entity`, `world`, `input`, `audio`, `i18n`, `log`,
-//! `anim` (phase 31, voir `anim_api`).
+//! `anim` (phase 31, voir `anim_api`), `timer`, `message`, `zone` (phase 135, voir
+//! `events_api`).
 //!
 //! Les fonctions sont créées pour la durée d'un tick (`Lua::scope`) : elles empruntent le
 //! monde ECS sans copie, et un script qui garderait une référence vers elles ne peut plus
 //! s'en servir après le tick.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use bevy_ecs::world::World;
 use mlua::{Lua, Table, Value as LuaValue, Variadic};
@@ -24,6 +25,11 @@ pub(crate) struct ApiContext<'a> {
     pub logs: RefCell<&'a mut ScriptLogs>,
     /// Script en cours d'exécution (pour attribuer les messages).
     pub current: RefCell<String>,
+    /// Entité dont le script tourne ; `None` pour un script global.
+    pub entity: Cell<Option<EntityId>>,
+    /// Vrai si la fonction (globale) existe dans le script : minuteries et abonnements
+    /// refusent tout de suite un nom inconnu. Renvoie les fonctions connues sinon.
+    pub has_function: &'a dyn Fn(&str, &str) -> Result<(), String>,
 }
 
 pub(crate) fn to_id(value: &LuaValue) -> mlua::Result<EntityId> {
@@ -194,6 +200,30 @@ pub(crate) fn with_api<R>(
                     Ok(())
                 },
             )?,
+        )?;
+        entity.set(
+            "patch",
+            scope.create_function(|_, (id, name, changes): (LuaValue, String, Table)| {
+                let id = to_id(&id)?;
+                let current = {
+                    let mut world = ctx.world.borrow_mut();
+                    let e = entity_by_id(&mut world, id).map_err(runtime)?;
+                    ctx.registry.get(&world, e, &name).map_err(runtime)?
+                };
+                let mut value =
+                    current.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()));
+                let Some(fields) = value.as_object_mut() else {
+                    return Err(runtime(format!(
+                        "entity.patch : « {name} » n'a pas de champs ; utiliser entity.set"
+                    )));
+                };
+                for pair in changes.pairs::<String, LuaValue>() {
+                    let (k, v) = pair?;
+                    fields.insert(k, lua_to_json(&v, 0)?);
+                }
+                apply(ctx, Command::SetComponent { id, name, value })?;
+                Ok(())
+            })?,
         )?;
         entity.set(
             "remove",
@@ -526,6 +556,12 @@ pub(crate) fn with_api<R>(
         api.raw_set("input", input)?;
         api.raw_set("audio", audio)?;
         api.raw_set("i18n", i18n)?;
+        api.raw_set("timer", crate::events_api::timer_table(lua, scope, ctx)?)?;
+        api.raw_set(
+            "message",
+            crate::events_api::message_table(lua, scope, ctx)?,
+        )?;
+        api.raw_set("zone", crate::events_api::zone_table(lua, scope, ctx)?)?;
         api.raw_set("anim", crate::anim_api::anim_table(lua, scope, ctx)?)?;
         api.set_readonly(true);
         Ok(f())

@@ -9,6 +9,11 @@
 //! état de jeu dans le composant [`Data`] ; leurs variables globales sont
 //! gelées après le chargement, si bien qu'un rechargement ne perd jamais rien.
 //!
+//! Phase 135 : les scripts réagissent. `on_enter`, `on_contact`, `on_click`,
+//! `on_player_join`… sont appelées si elles existent ([`EVENT_HANDLERS`]) ; `timer.after`,
+//! `timer.every` et `message.on` désignent une fonction par son nom et sont rangés dans
+//! l'ECS ([`ScriptState`]), jamais dans Luau.
+//!
 //! ```lua
 //! --!strict
 //! local SPEED: number = 2 -- mètres par seconde
@@ -29,14 +34,17 @@ mod component;
 mod convert;
 mod debug;
 mod error;
+mod events_api;
 mod extension;
 mod fast;
 mod flow;
 mod game;
 mod host;
 mod log;
+mod state;
 mod testing;
 mod watch;
+mod zone;
 
 pub use budget::{
     DEFAULT_SCRIPT_BUDGET, DEFAULT_SCRIPTS_TICK_BUDGET, ScriptBudget, ScriptProfiler, ScriptReport,
@@ -65,6 +73,11 @@ pub use host::{
     ScriptHost, memory_limit_from_env, run_scripts,
 };
 pub use log::{LogLevel, ScriptLog, ScriptLogs};
+pub use state::{
+    EVENT_HANDLERS, GlobalScriptStates, MAX_TIMERS, ScriptState, ScriptTimer, Subscription,
+    TimerRef,
+};
 pub use testing::{
     SyntaxError, TEST_SUFFIX, TestCase, TestReport, check_source, list_test_files, run_tests,
 };
+pub use zone::{Player, Zone, ZoneOccupants, update_zones};

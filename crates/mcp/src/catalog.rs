@@ -75,6 +75,8 @@ const GROUPS: &[(&str, &[&str])] = &[
             "complete_script",
             "run_script_tests",
             "script_budget",
+            "script_events",
+            "send_script_event",
         ],
     ),
     (

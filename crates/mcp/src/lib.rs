@@ -56,6 +56,7 @@ mod populate;
 mod proc;
 mod quality;
 mod render;
+mod script_events;
 mod server;
 mod talk;
 mod terrain;

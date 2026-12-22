@@ -28,11 +28,15 @@ impl Script {
 #[serde(transparent)]
 pub struct Data(pub serde_json::Map<String, serde_json::Value>);
 
-/// Enregistre les composants `Script` et `Data` dans le registre.
+/// Enregistre les composants des scripts dans le registre : `Script`, `Data`, `ScriptState`
+/// (abonnements et minuteries), `Zone` et `Player` (phase 135).
 ///
 /// # Errors
 /// [`EcsError::DuplicateName`] s'ils sont déjà enregistrés.
 pub fn register_script_component(registry: &mut ComponentRegistry) -> Result<(), EcsError> {
     registry.register::<Script>("Script")?;
-    registry.register::<Data>("Data")
+    registry.register::<Data>("Data")?;
+    registry.register::<crate::ScriptState>("ScriptState")?;
+    registry.register::<crate::Zone>("Zone")?;
+    registry.register::<crate::Player>("Player")
 }

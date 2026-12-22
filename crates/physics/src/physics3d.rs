@@ -24,6 +24,7 @@ use se_core::{Engine, FixedStep};
 use se_ecs::{ComponentRegistry, EcsError, Transform3d};
 use serde::{Deserialize, Serialize};
 
+use crate::contacts::ContactRecorder3d;
 use crate::{BodyKind, PhysicsError};
 
 /// Gravité 3D par défaut (m/s²), Y vers le haut.
@@ -286,6 +287,8 @@ pub struct RayHit3d {
 
 #[derive(Debug, Clone, Copy)]
 struct Link {
+    /// `EntityId` au dernier passage (contacts signalés aux scripts).
+    id: Option<u64>,
     body: Option<rp::RigidBodyHandle>,
     collider: rp::ColliderHandle,
     body_settings: Option<RigidBody3d>,
@@ -319,6 +322,10 @@ struct Entry {
 pub struct Physics3d {
     world: rp::PhysicsWorld,
     links: HashMap<Entity, Link>,
+    /// Contacts du pas en cours (phase 135).
+    contacts: ContactRecorder3d,
+    /// Colliders retirés depuis le dernier pas : leur fin de contact arrive après eux.
+    removed_colliders: Vec<(rp::ColliderHandle, Option<u64>)>,
     /// Entités vues (liées ou ignorées) : sert à repérer les disparitions sans tout relire.
     known: HashSet<Entity>,
     /// Entités ignorées, avec la raison (gardées tant qu'elles ne changent pas).
@@ -563,7 +570,8 @@ impl Physics3d {
         self.world.gravity = v(config.gravity);
         self.world.integration_parameters.dt = dt;
         self.world.integration_parameters.num_solver_iterations = config.solver_iterations.max(1);
-        self.world.step();
+        self.world.step_with_events(&(), &self.contacts);
+        self.report_contacts(world);
         let stepped = std::time::Instant::now();
         self.handles.extend(self.world.islands.active_bodies());
         self.handles.sort_unstable_by_key(|h| h.into_raw_parts());
@@ -712,10 +720,33 @@ impl Physics3d {
         self.gone = gone;
     }
 
+    /// Dépose les débuts et fins de contact du pas dans [`se_command::Signals`], si quelqu'un
+    /// les lit (hôte de scripts).
+    fn report_contacts(&mut self, world: &mut World) {
+        let (colliders, links, removed) =
+            (&self.world.colliders, &self.links, &self.removed_colliders);
+        let signals = self.contacts.drain(|handle| match colliders.get(handle) {
+            Some(c) => links
+                .get(&Entity::from_bits(c.user_data as u64))
+                .and_then(|l| l.id),
+            None => removed
+                .iter()
+                .find(|(h, _)| *h == handle)
+                .and_then(|(_, id)| *id),
+        });
+        self.removed_colliders.clear();
+        if let Some(mut queue) = world.get_resource_mut::<se_command::Signals>() {
+            for signal in signals {
+                queue.push(signal);
+            }
+        }
+    }
+
     fn unlink(&mut self, entity: Entity) {
         let Some(link) = self.links.remove(&entity) else {
             return;
         };
+        self.removed_colliders.push((link.collider, link.id));
         match link.body {
             Some(body) => {
                 self.world.remove_body(body);
@@ -794,6 +825,7 @@ impl Physics3d {
                 }
             }
         }
+        link.id = entry.id;
         link.translation = t.translation;
         link.rotation = t.rotation;
         if let Some(body) = entry.body {
@@ -830,7 +862,8 @@ impl Physics3d {
         .restitution(collider.restitution)
         .density(collider.density)
         .sensor(collider.sensor)
-        .user_data(u128::from(entry.entity.to_bits()));
+        .user_data(u128::from(entry.entity.to_bits()))
+        .active_events(rp::ActiveEvents::COLLISION_EVENTS);
         let (body_handle, collider_handle) = match entry.body {
             Some(body) => {
                 let builder = match body.kind {
@@ -865,6 +898,7 @@ impl Physics3d {
         self.links.insert(
             entry.entity,
             Link {
+                id: entry.id,
                 body: body_handle,
                 collider: collider_handle,
                 body_settings: entry.body,

@@ -30,12 +30,81 @@ end
 
 (Extrait de `examples/pong/assets/scripts/paddle.luau`.)
 
+## Réagir à ce qui se passe
+
+`on_tick` n'est pas toujours nécessaire. Si le script contient une de ces fonctions, le moteur l'appelle au bon moment :
+
+| Fonction | Appelée quand |
+|---|---|
+| `on_start(self)` | l'entité reçoit ce script (une seule fois, même après un rechargement) |
+| `on_enter(self, other)` / `on_exit(self, other)` | `other` entre dans la `Zone` de l'entité, ou en sort |
+| `on_contact(self, other)` / `on_contact_end(self, other)` | les colliders se touchent, ou se séparent |
+| `on_click(self, button, by)` | on clique sur l'entité (`"left"`, `"right"`, `"middle"`) ; en 3D, il lui faut un `Collider3d` |
+| `on_player_join(self, player, name)` / `on_player_leave(self, player, name)` | un joueur arrive sur le serveur, ou part |
+
+Dans un script global (script de ressource), il n'y a pas de `self` : `on_player_join(player, name)`, `on_enter(zone, other)`, `on_click(target, button, by)`…
+
+Le composant **`Zone`** est un volume invisible autour d'une entité. Il ne demande aucune physique : seule compte la position de celui qui entre.
+
+```json
+"Zone": { "size": [4, 3, 4], "offset": [0, 0, 0], "detects": ["Player"] }
+```
+
+`radius` remplace la boîte par une sphère, `center` fixe la zone dans le monde au lieu de suivre l'entité. Sans `detects`, la zone voit les joueurs (composant `Player`, posé par le serveur ; en solo, l'ajouter au personnage) et les entités à script.
+
+### Une porte automatique
+
+```lua
+function on_enter(self: number)
+    entity.patch(self, "Transform3d", { translation = entity.get(self, "Data").open })
+end
+function on_exit(self: number)
+    timer.after(2, "close")
+end
+function close(self: number)
+    if zone.count(self) == 0 then entity.patch(self, "Transform3d", { translation = entity.get(self, "Data").closed }) end
+end
+```
+
+La porte porte une `Zone` au `center` fixe (elle ne bouge pas avec le battant) et `Data = { open = {0, 4.5, 0}, closed = {0, 1.5, 0} }`. Script complet : `assets/scripts/porte_auto.luau`.
+
+Pour une porte qui coulisse au lieu de s'ouvrir d'un coup, on avance un peu à chaque tick :
+
+```lua
+function on_tick(self: number, dt: number)
+    local t = entity.get(self, "Transform3d")
+    local goal = if zone.count(self) > 0 then 4.5 else 1.5
+    t.translation[2] += math.clamp(goal - t.translation[2], -3 * dt, 3 * dt)
+    entity.set(self, "Transform3d", t)
+end
+```
+
+### Attendre, et parler aux autres scripts
+
+`timer.after(2, "close")` appelle la fonction `close` dans 2 secondes de jeu. `timer.every(1, "tic")` l'appelle toutes les secondes. Un troisième argument est transmis à la fonction : `timer.after(5, "spawn", { kind = "loup" })` appelle `spawn(self, { kind = "loup" })`.
+
+```lua
+-- Lampe : s'abonne une fois, à la création.
+function on_start(self: number) message.on("alarme", "blink") end
+function blink(self: number, data, from: number?) log.info("alarme de", from, data.level) end
+
+-- Bouton : prévient toutes les lampes.
+function on_click(self: number) message.broadcast("alarme", { level = 3 }) end
+```
+
+`message.send(id, "alarme", …)` ne prévient qu'une entité. Un message envoyé pendant un tick est reçu au suivant.
+
+On donne toujours le **nom** de la fonction, jamais la fonction elle-même, et cette fonction doit être globale (`function close`, pas `local function close`). C'est ce qui permet de ranger l'attente dans l'ECS : elle continue après un rechargement du script, et elle est sauvegardée avec la scène (composant `ScriptState`).
+
 ## L'API
 
 | Module | Fonctions | Rôle |
 |---|---|---|
-| `entity` | `get(id, "Composant")`, `set(id, "Composant", valeur)`, `remove`, `create({...})`, `delete`, `exists` | Lire et écrire les composants (chaque écriture est une commande annulable) |
+| `entity` | `get(id, "Composant")`, `set(id, "Composant", valeur)`, `patch(id, "Composant", champs)`, `remove`, `create({...})`, `delete`, `exists` | Lire et écrire les composants (chaque écriture est une commande annulable) |
 | `world` | `query("Composant", ...)`, `tick()` | Parcourir les entités qui ont certains composants |
+| `timer` | `after(secondes, "fonction", donnée)`, `every(…)`, `cancel(numéro ou nom)`, `remaining(…)` | Attendre, répéter |
+| `message` | `on(nom, "fonction")`, `off(nom)`, `send(id, nom, donnée)`, `broadcast(nom, donnée)` | Faire parler les scripts entre eux |
+| `zone` | `inside(id)`, `count(id)` | Qui est dans la zone d'une entité |
 | `input` | `pressed(action)`, `just_pressed(action)`, `value(action)`, `axis(action)`, `key_down(touche)` | Lire les actions définies dans `input.toml` (clavier, souris, manette) |
 | `audio` | `play(son)`, `music(piste)`, `set_volume(bus, v)` | Sons et musique (bus musique, effets, UI) |
 | `i18n` | `t(clé, {arguments})`, `set_language(code)` | Textes traduits (fichiers JSON par langue) |

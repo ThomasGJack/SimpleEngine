@@ -1424,6 +1424,20 @@ impl Viewer<'_> {
         if !playing && gizmo_tool {
             self.gizmo_drag_ui(&response, rect);
         }
+        // Phase 135 : pendant le jeu, un clic va aux scripts (`on_click`).
+        if playing && let Some(pos) = response.interact_pointer_pos() {
+            for (button, name) in [
+                (egui::PointerButton::Primary, "left"),
+                (egui::PointerButton::Secondary, "right"),
+                (egui::PointerButton::Middle, "middle"),
+            ] {
+                if response.clicked_by(button)
+                    && let Some(id) = self.viewport.pick(self.viewport.screen_to_world(rect, pos))
+                {
+                    client::pick::send_click(&mut self.state.engine.world, id, name);
+                }
+            }
+        }
         // Sélection et déplacement (édition seulement).
         if !playing && !(gizmo_tool && self.ui_state.gizmo_drag.is_some()) {
             if response.drag_started_by(egui::PointerButton::Primary)
