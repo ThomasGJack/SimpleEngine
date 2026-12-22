@@ -31,6 +31,7 @@ pub fn start_resources(engine: &mut Engine, dir: &Path) -> Result<ResourceManage
     // Les joueurs reçoivent les paquets à leur arrivée : rien à diffuser maintenant.
     manager.drain_outbox();
     engine.world.insert_non_send(host);
+    se_script::add_session_hooks(&mut engine.world);
     engine.add_fixed_systems(run_scripts);
     println!(
         "ressources : « {} » ({} démarrée(s)) — console : « help »",

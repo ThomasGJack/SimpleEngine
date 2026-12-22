@@ -615,12 +615,10 @@ impl ModRuntime {
 
 /// Système à pas fixe : fait tourner le [`ModRuntime`] rangé dans le monde (non-`Send`).
 pub fn run_mods(world: &mut World) {
-    let Some(mut runtime) = world.remove_non_send::<ModRuntime>() else {
-        return;
-    };
     let dt = world
         .get_resource::<se_core::FixedStep>()
         .map_or(0.05, |s| s.0);
-    runtime.tick(world, dt);
-    world.insert_non_send(runtime);
+    se_core::non_send_scope(world, |world, runtime: &mut ModRuntime| {
+        runtime.tick(world, dt);
+    });
 }

@@ -127,6 +127,41 @@ struct SpaceState {
     template: Option<String>,
     cells: HashMap<CellKey, Cell>,
     overrides: HashMap<CellKey, CellOverrides>,
+    /// Enfants enregistrés et supprimés avec leur parent, pas encore retirés de leur cellule
+    /// (`WorldId` → cellule où ils sont enregistrés).
+    carried: HashMap<u64, CellKey>,
+}
+
+/// Position au sol qui décide de la tuile : celle de l'ancêtre le plus haut (phase 110 : une
+/// voiture et ses roues restent dans la même tuile).
+fn family_position(world: &World, entity: Entity) -> Option<Vec2> {
+    ground_position(world, se_ecs::root_of(world, entity))
+}
+
+/// Nombre d'ancêtres.
+fn depth(world: &World, entity: Entity) -> usize {
+    std::iter::successors(se_ecs::parent_of(world, entity), |e| {
+        se_ecs::parent_of(world, *e)
+    })
+    .count()
+}
+
+/// Cite le parent par son `WorldId` dans des composants à enregistrer. Un parent qui n'est
+/// pas dans la carte ne peut pas être cité : l'enfant est enregistré à sa place, sans lien.
+fn parent_to_file(
+    world: &World,
+    entity: Entity,
+    components: &mut se_ecs::SerializedComponents,
+    offset: i64,
+) {
+    if !components.contains_key(se_ecs::PARENT) {
+        return;
+    }
+    let id = se_ecs::parent_of(world, entity)
+        .filter(|p| world.get::<WorldId>(*p).is_some())
+        .and_then(|p| world.get::<EntityId>(p))
+        .map(|id| (id.0 as i64 - offset).max(1) as u64);
+    se_core::set_parent_id(components, id);
 }
 
 /// Source de streaming (joueur, caméra, source de test de l'IA).
@@ -453,6 +488,7 @@ impl WorldStreamer {
                 template: None,
                 cells: HashMap::new(),
                 overrides: HashMap::new(),
+                carried: HashMap::new(),
             },
         );
         Ok(id)
@@ -557,6 +593,7 @@ impl WorldStreamer {
                 template: Some(template.to_owned()),
                 cells: HashMap::new(),
                 overrides: HashMap::new(),
+                carried: HashMap::new(),
             },
         );
         Ok(instance)
@@ -951,6 +988,10 @@ impl WorldStreamer {
             .filter(|(_, w)| w.0 == 0)
             .map(|(e, _)| e)
             .collect();
+        // Enfants d'abord : rejoindre une cellule non chargée supprime l'entité, et un parent
+        // emporterait ses enfants avant qu'ils soient enregistrés.
+        let mut candidates = candidates;
+        candidates.sort_by_key(|e| std::cmp::Reverse(depth(world, *e)));
         for entity in candidates {
             let space = crate::components::Space::of(world, entity);
             let key = (self.resolve_map(space.map), space.instance);
@@ -960,7 +1001,7 @@ impl WorldStreamer {
             let cell = if space.interior != 0 {
                 CellKey::Interior(space.interior)
             } else {
-                match ground_position(world, entity) {
+                match family_position(world, entity) {
                     Some(p) => CellKey::Tile(TileCoord::containing(p, state.map.file.tile_size)),
                     None => continue,
                 }
@@ -992,6 +1033,7 @@ impl WorldStreamer {
                 _ => {
                     // Cellule non chargée : l'entité rejoint ses données et quitte le monde.
                     if let Ok(mut components) = self.registry.serialize_entity(world, entity) {
+                        parent_to_file(world, entity, &mut components, state.offset);
                         for name in SPACE_COMPONENTS {
                             components.remove(name);
                         }
@@ -1402,6 +1444,12 @@ impl WorldStreamer {
                     }
                     let entity = e.id();
                     let mut failed = None;
+                    let mut components = components;
+                    if let Some(parent) = se_core::parent_id(&components) {
+                        // Dans une tuile, le parent est cité par son `WorldId`.
+                        let id = (parent as i64 + offset).max(1) as u64;
+                        se_core::set_parent_id(&mut components, Some(id));
+                    }
                     for (name, value) in components {
                         if let Err(err) = registry.insert(&mut e, &name, value) {
                             failed = Some(format!("{cell_key}, composant « {name} » : {err}"));
@@ -1488,6 +1536,18 @@ impl WorldStreamer {
                 self.loaded_entities = self.loaded_entities.saturating_sub(1);
                 continue;
             };
+            if !exists && let Some(target) = space.carried.remove(&wid) {
+                // Partie avec son parent, déjà enregistrée dans la cellule `target`.
+                if target != cell_key {
+                    space
+                        .overrides
+                        .entry(cell_key)
+                        .or_default()
+                        .insert(wid, None);
+                }
+                self.loaded_entities = self.loaded_entities.saturating_sub(1);
+                continue;
+            }
             if !exists {
                 // Supprimée pendant que la tuile était chargée : le reste.
                 space
@@ -1501,7 +1561,7 @@ impl WorldStreamer {
             // L'entité a pu changer de tuile en se déplaçant.
             let target = match cell_key {
                 CellKey::Interior(_) => cell_key,
-                CellKey::Tile(_) => ground_position(world, member.entity)
+                CellKey::Tile(_) => family_position(world, member.entity)
                     .map_or(cell_key, |p| CellKey::Tile(TileCoord::containing(p, ts))),
             };
             if target != cell_key
@@ -1519,6 +1579,7 @@ impl WorldStreamer {
             }
             match registry.serialize_entity(world, member.entity) {
                 Ok(mut components) => {
+                    parent_to_file(world, member.entity, &mut components, space.offset);
                     for name in SPACE_COMPONENTS {
                         components.remove(name);
                     }
@@ -1545,6 +1606,28 @@ impl WorldStreamer {
                         self.errors.pop_front();
                     }
                     self.errors.push_back(message);
+                }
+            }
+            // Ses enfants partent avec elle : enregistrés d'abord, avec leur lien.
+            for child in se_ecs::descendants_of(world, member.entity) {
+                let Some(WorldId(child_id)) = world.get::<WorldId>(child).copied() else {
+                    continue;
+                };
+                if child_id == 0 || world.get::<TileMember>(child).is_none_or(|m| !m.persistent) {
+                    continue;
+                }
+                if let Ok(mut components) = registry.serialize_entity(world, child) {
+                    parent_to_file(world, child, &mut components, space.offset);
+                    for name in SPACE_COMPONENTS {
+                        components.remove(name);
+                    }
+                    components.insert("WorldId".to_owned(), Value::from(child_id));
+                    space
+                        .overrides
+                        .entry(target)
+                        .or_default()
+                        .insert(child_id, Some(components));
+                    space.carried.insert(child_id, target);
                 }
             }
             world.despawn(member.entity);
@@ -1842,6 +1925,7 @@ impl WorldStreamer {
                         continue;
                     }
                     if let Ok(mut components) = registry.serialize_entity(world, m.entity) {
+                        parent_to_file(world, m.entity, &mut components, space.offset);
                         for name in SPACE_COMPONENTS {
                             components.remove(name);
                         }
@@ -1919,6 +2003,7 @@ impl WorldStreamer {
                         && !seen.contains(id)
                     {
                         scene.entities.push(se_core::SceneEntity {
+                            id: None,
                             components: c.clone(),
                         });
                     }
