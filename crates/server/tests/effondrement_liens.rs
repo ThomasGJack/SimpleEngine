@@ -158,16 +158,25 @@ fn le_feu_puis_l_explosion_devant_des_joueurs_dessous() {
     assert!(down(&mut table, slab), "l'abri de bois tient");
     assert!(!down(&mut table, far), "celui de béton, à 30 m, tombe");
     same_for_all(&mut table, &screens);
-    // Chacun peut encore sortir des décombres.
-    let before = spots(&mut table, &screens);
-    for (i, s) in screens.iter_mut().enumerate() {
-        s.input = [(1, 0), (-1, 0), (0, 1), (0, -1)].map(|(x, y)| MoveInput::new(x, y))[i];
+    // Chacun peut encore sortir des décombres : un morceau barre un côté, jamais les quatre.
+    let start = spots(&mut table, &screens);
+    let mut far = vec![0.0_f32; start.len()];
+    for turn in 0..4 {
+        for (i, s) in screens.iter_mut().enumerate() {
+            let (x, y) = [(1, 0), (-1, 0), (0, 1), (0, -1)][(i + turn) % 4];
+            s.input = MoveInput::new(x, y);
+        }
+        for _ in 0..6 {
+            live(&mut table, &mut screens, 0.5);
+            let now = spots(&mut table, &screens);
+            for (f, (a, b)) in far.iter_mut().zip(start.iter().zip(&now)) {
+                *f = f.max(a.distance(*b));
+            }
+        }
     }
-    live(&mut table, &mut screens, 4.0);
-    let after = spots(&mut table, &screens);
-    println!("{before:?}\n{after:?}\n{:.1} Ko/s", peak as f32 / 1024.0);
-    for (i, (a, b)) in before.iter().zip(&after).enumerate() {
-        assert!(a.distance(*b) > 3.0, "joueur {i} coincé en {b}");
+    println!("{start:?}\n{far:?} m\n{:.1} Ko/s", peak as f32 / 1024.0);
+    for (i, (f, at)) in far.iter().zip(&start).enumerate() {
+        assert!(*f > 3.0, "joueur {i} coincé en {at}, {f} m au mieux");
     }
     assert!(peak < LIMIT);
 }
