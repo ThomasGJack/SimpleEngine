@@ -13,7 +13,7 @@ use serde::Serialize;
 
 use crate::physics3d::from_v;
 
-/// Changement de vitesse sous lequel un choc ne s'entend pas (m/s).
+/// Vitesse d'approche sous laquelle un choc ne s'entend pas (m/s).
 const MIN_KNOCK: f32 = 0.08;
 /// Glissement ou roulement sous lequel il n'y a pas de frottement (m/s).
 const MIN_SLIDE: f32 = 0.03;
@@ -28,7 +28,7 @@ pub struct Knock {
     pub between: [Entity; 2],
     /// Endroit du contact (m).
     pub position: Vec3,
-    /// Vitesse perdue dans le choc (m/s).
+    /// Vitesse à laquelle les deux points de contact se rapprochaient (m/s).
     pub speed: f32,
     /// Élan échangé (N·s).
     pub impulse: f32,
@@ -162,19 +162,18 @@ impl KnockRecorder {
                 continue;
             }
             let mut between = [one, two].map(|c| Entity::from_bits(c.user_data as u64));
-            // Vitesse d'approche perdue au point de contact, et jamais plus que n'en explique
-            // l'élan reçu ici : le reste vient d'un autre contact du même objet.
+            // Vitesse d'approche au point de contact, et jamais plus que n'en explique l'élan
+            // reçu ici : le reste vient d'un autre contact du même objet.
             let approach = |c: &rp::Collider| {
                 let handle = c.parent()?;
                 let body = world.bodies.get(handle)?;
                 let (linear, angular) = *self.before.get(&handle)?;
                 let arm = position - from_v(body.mass_properties().world_com);
-                let now = from_v(body.velocity_at_point(crate::physics3d::v(position)));
-                Some((linear + angular.cross(arm) - now).dot(normal))
+                Some((linear + angular.cross(arm)).dot(normal))
             };
-            let lost = (approach(one).unwrap_or(0.0) - approach(two).unwrap_or(0.0)).abs();
+            let closing = approach(one).unwrap_or(0.0) - approach(two).unwrap_or(0.0);
             let push = (impulse - before * 1.2) * inverse;
-            let speed = lost.min(push) - 1.5 * gravity * h;
+            let speed = closing.min(push) - 1.5 * gravity * h;
             let velocity = |b: Option<&rp::RigidBody>| {
                 b.map_or(Vec3::ZERO, |b| {
                     from_v(b.velocity_at_point(crate::physics3d::v(position)))
