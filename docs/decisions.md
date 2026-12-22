@@ -1951,3 +1951,17 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Images d'un jeu en ligne | Ni planche ni KTX2 : noms et formats du projet gardés, comme pour un jeu moddable | Le serveur désigne les images par leur nom d'origine ; le paquet est un peu plus gros, mais rien ne manque |
 | Assets cités par le serveur seul | Embarqués dans le jeu ; ses scripts et réglages restent chez lui | Une pièce créée par un script du serveur doit s'afficher, sans révéler les règles |
 | Passage du solo à la partie en ligne | Même taille, même place, même plein écran | Le joueur ne doit pas voir une autre application s'ouvrir |
+
+## Caméra du joueur — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Où elle vit | Crate `se_camera` (calcul pur) et composant `PlayerCamera` dans `se_ecs` ; branchée dans la course, le client en ligne et un système du solo | Une seule caméra à régler et à corriger, au lieu d'une par mode |
+| Scène sans `PlayerCamera` | Rien ne change (caméra fixe en ligne, caméra de la scène en solo), sauf en course, qui l'utilise toujours | Les jeux et les tests existants gardent leur image |
+| Priorité | Script client, puis ville, puis course, puis `PlayerCamera` | Un script qui prend la caméra la garde, comme avant |
+| Souplesse | Solution exacte d'un ressort amorti pour une cible qui avance droit | Le même mouvement à 30 et à 240 images par seconde |
+| Marcher vers le regard | `MoveInput.turn`, un octet (1/256 de tour) ; les deux axes tiennent dans un seul, le paquet garde sa taille | Huit directions fixes ne suffisent pas quand la caméra tourne librement ; le serveur calcule toujours le déplacement |
+| Accident au ralenti | Seule l'image de sa propre voiture est retardée (`ShownPose`) ; la simulation et le réseau n'en savent rien | Le serveur reste seul juge, et l'image rattrape avant la fin de la vue |
+| Ce qui arrête la caméra | Décor fixe et mobile piloté ; ni personnages, ni véhicules, ni objets qui roulent, ni troncs fins | Un objet qui passe ferait bondir l'image |
+| Champ choisi par le joueur | Horizontal, en 16:9, de 60 à 100° | C'est l'habitude des réglages de jeu |
+| Touche C en aéronef | Reste aux volets ; V change toujours de vue | La touche servait déjà |

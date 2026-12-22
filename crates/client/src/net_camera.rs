@@ -1,0 +1,180 @@
+//! Caméra du joueur en ligne, hors ville et hors course : si la scène du serveur porte un
+//! `PlayerCamera`, elle suit le joueur à pied et en véhicule. Tout se passe chez le joueur ; le
+//! serveur ne reçoit que la direction de sa marche.
+
+use std::time::Duration;
+
+use bevy_ecs::entity::Entity;
+use bevy_ecs::world::World;
+use glam::{DVec3, Quat, Vec3};
+use se_camera::solo::{HiddenBody, apply_blur, show_vehicle, vehicle_kind};
+use se_camera::{CameraOptions, CameraPose, CameraRig, Look, Subject, SubjectKind};
+use se_ecs::{Camera3d, PlayerCamera, Transform3d};
+use se_net::NetClient;
+use se_vehicle::{Vehicle, VehicleClient};
+
+/// Degrés par pixel de souris.
+const MOUSE: f32 = 0.12;
+/// Degrés par seconde, stick poussé à fond.
+const STICK: f32 = 150.0;
+/// Part de la hauteur debout quand on est accroupi.
+const CROUCHED: f32 = 0.62;
+
+/// Mémoire de la caméra de ce joueur.
+#[derive(Default)]
+pub struct NetCamera {
+    rig: CameraRig,
+    look: Look,
+    /// Lacet du regard à pied, si cette caméra est à l'écran.
+    heading: Option<f32>,
+    active: bool,
+    slowed: Option<Entity>,
+}
+
+/// Réglages posés dans la scène reçue.
+fn settings(world: &mut World) -> Option<PlayerCamera> {
+    world
+        .query::<&PlayerCamera>()
+        .iter(world)
+        .find(|c| c.enabled)
+        .cloned()
+}
+
+/// Joueur local tel qu'affiché, et l'entité que les rayons ignorent.
+#[must_use]
+pub fn subject(
+    net: &NetClient,
+    vehicles: &VehicleClient,
+    world: &World,
+) -> Option<(Option<Entity>, Subject)> {
+    if let Some(shown) = vehicles.display_transform(net) {
+        let car = vehicles.vehicle().and_then(|id| net.mirror_entity(id))?;
+        let params = &world.get::<Vehicle>(car)?.params;
+        let subject = Subject {
+            position: shown.position(),
+            rotation: shown.quat(),
+            velocity: vehicles
+                .predicted_state()
+                .map_or(Vec3::ZERO, |s| s.velocity),
+            kind: vehicle_kind(params, 0),
+        };
+        return Some((Some(car), subject));
+    }
+    let id = net.player()?;
+    let pose = net.display_pose(id)?;
+    let crouched = net.walk_state().crouched;
+    let subject = Subject {
+        position: pose.feet(),
+        rotation: Quat::from_rotation_y(pose.transform.rotation),
+        velocity: Vec3::ZERO,
+        kind: SubjectKind::Foot {
+            stature: if crouched { CROUCHED } else { 1.0 },
+        },
+    };
+    Some((net.mirror_entity(id), subject))
+}
+
+impl NetCamera {
+    /// Souris déplacée de `x`, `y` pixels.
+    pub fn move_mouse(&mut self, x: f32, y: f32) {
+        self.look.right += x * MOUSE;
+        self.look.up -= y * MOUSE;
+    }
+
+    /// Stick droit tenu en `x`, `y` (−1 à 1, haut positif) pendant `dt` secondes.
+    pub fn move_stick(&mut self, x: f32, y: f32, dt: f32) {
+        self.look.right += x * STICK * dt;
+        self.look.up += y * STICK * dt;
+    }
+
+    /// Regard demandé depuis le dernier appel.
+    pub fn take_look(&mut self) -> Look {
+        std::mem::take(&mut self.look)
+    }
+
+    /// Vue suivante.
+    pub fn next_view(&mut self) {
+        if self.active {
+            self.rig.next_view();
+        }
+    }
+
+    /// Cette caméra est à l'écran : la souris sert à regarder.
+    #[must_use]
+    pub fn active(&self) -> bool {
+        self.active
+    }
+
+    /// Lacet (degrés) depuis lequel mesurer la marche, si cette caméra est à l'écran.
+    #[must_use]
+    pub fn heading(&self) -> Option<f32> {
+        self.heading
+    }
+
+    /// Pose de cette image, si la scène a un `PlayerCamera`.
+    pub fn update(
+        &mut self,
+        world: &mut World,
+        dt: Duration,
+        seen: Option<(Option<Entity>, Subject)>,
+        look: Look,
+    ) -> Option<(CameraPose, PlayerCamera)> {
+        let settings = settings(world)?;
+        let (own, subject) = seen?;
+        let options = CameraOptions::read(world);
+        let sight = |from: DVec3, dir: Vec3, max: f32| {
+            se_camera::sight::blocked(world, own, from, dir, max)
+        };
+        let dt = dt.as_secs_f32();
+        let pose = self
+            .rig
+            .step(&settings, &options, &subject, look, dt, &sight);
+        apply_blur(world, &settings, &options);
+        self.active = true;
+        self.heading = matches!(subject.kind, SubjectKind::Foot { .. }).then_some(self.rig.yaw());
+        Some((pose, settings))
+    }
+
+    /// Une autre caméra est à l'écran (ville, course, script).
+    pub fn leave(&mut self) {
+        self.active = false;
+        self.heading = None;
+    }
+
+    /// Montre ce que demande `pose` : corps caché, voiture accidentée au ralenti. `None` : tout
+    /// est à sa vraie place.
+    pub fn stage(
+        &mut self,
+        world: &mut World,
+        pose: Option<&CameraPose>,
+        body: Option<Entity>,
+        car: Option<Entity>,
+    ) {
+        let hidden = HiddenBody(body.filter(|_| pose.is_some_and(|p| p.hide_body)));
+        if world.get_resource::<HiddenBody>() != Some(&hidden) {
+            world.insert_resource(hidden);
+        }
+        let slowed = pose.and_then(|p| p.shown_vehicle).zip(car);
+        if let Some(old) = self.slowed.take()
+            && slowed.is_none_or(|(_, car)| car != old)
+        {
+            show_vehicle(world, old, None);
+        }
+        if let Some((at, car)) = slowed {
+            show_vehicle(world, car, Some(at));
+            self.slowed = Some(car);
+        }
+    }
+}
+
+/// Caméra d'une scène sans réglage : fixe, au-dessus et derrière.
+#[must_use]
+pub fn fixed(player: DVec3, offset: Vec3) -> (Transform3d, Camera3d) {
+    (
+        Transform3d {
+            rotation: se_ecs::look_rotation(Vec3::Y - offset),
+            ..Transform3d::at(player + offset.as_dvec3())
+        },
+        Camera3d::default(),
+    )
+}

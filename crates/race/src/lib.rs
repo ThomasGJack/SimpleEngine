@@ -5,6 +5,7 @@
 //! - [`Track`], [`RaceGround`] : la route et le sol de la physique, calculés d'après ces points.
 
 pub mod brief;
+pub mod camera;
 pub mod cars;
 pub mod driver;
 mod error;

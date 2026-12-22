@@ -88,7 +88,7 @@ fn browser_session_and_pc_player_see_each_other() {
             MoveInput {
                 x: 1,
                 y: 0,
-                buttons: 0,
+                ..MoveInput::default()
             }
         } else {
             MoveInput::default()

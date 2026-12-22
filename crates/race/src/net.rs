@@ -8,7 +8,7 @@ use bevy_ecs::world::World;
 use glam::Vec3;
 use se_command::EntityId;
 use se_core::Engine;
-use se_ecs::{Model3d, Name, SerializedComponents};
+use se_ecs::{Model3d, Name, PlayerCamera, SerializedComponents};
 use se_net::{
     Bot, ControlHook, ControlState, MoveInput, NetServer, Player, Replicated, ServerConfig,
     ServerEvent,
@@ -57,6 +57,9 @@ pub struct Course {
     /// Caméra qui suit la voiture.
     #[serde(default)]
     pub camera: RaceCamera,
+    /// Réglages fins de cette caméra, si le jeu en a.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub player_camera: Option<PlayerCamera>,
     nodes: Vec<WireNode>,
 }
 
@@ -72,6 +75,7 @@ impl Course {
         Self {
             game,
             camera,
+            player_camera: None,
             nodes: nodes.iter().map(wire).collect(),
         }
     }
@@ -375,8 +379,16 @@ impl RaceHost {
 }
 
 fn course_value(world: &mut World, game: &RaceGame, nodes: &[Node]) -> Result<Value, RaceError> {
-    let camera = world.query::<&RaceCamera>().iter(world).next().cloned();
-    let course = Course::new(game.clone(), camera.unwrap_or_default(), nodes);
+    let camera = world
+        .query::<(&RaceCamera, Option<&PlayerCamera>)>()
+        .iter(world)
+        .next()
+        .map(|(race, fine)| (race.clone(), fine.cloned()));
+    let (camera, player_camera) = camera.unwrap_or_default();
+    let course = Course {
+        player_camera,
+        ..Course::new(game.clone(), camera, nodes)
+    };
     serde_json::to_value(course)
         .map_err(|e| RaceError::Settings(format!("course impossible à envoyer : {e}")))
 }

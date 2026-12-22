@@ -10,6 +10,7 @@ publish.workspace = true
 se_destruction.workspace = true
 se_gameplay.workspace = true
 se_core.workspace = true
+se_camera.workspace = true
 se_ecs.workspace = true
 se_color.workspace = true
 se_render.workspace = true

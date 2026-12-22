@@ -12,13 +12,15 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_audio::AudioEmitter;
+use se_camera::{CameraOptions, CameraPose, CameraRig, Look, Subject};
 use se_core::Engine;
-use se_ecs::{Camera3d, Model3d, SerializedComponents, Transform3d};
+use se_ecs::{Model3d, PlayerCamera, SerializedComponents, Transform3d};
 use se_net::{MoveInput, NetClient, Player};
+use se_race::camera::{camera_settings, drive_pose};
 use se_race::driver::{Driver, drive};
 use se_race::net::{COURSE_KIND, Course, RESPAWN_KIND, STATE_KIND, StateMessage, course_entity};
-use se_race::state::{Phase, RaceCamera, RaceState};
-use se_race::systems::{RaceWorld, adopt_world, camera_pose, prepared_world, race_world, revs};
+use se_race::state::{Phase, RaceState};
+use se_race::systems::{RaceWorld, adopt_world, prepared_world, race_world, revs};
 use se_script::{AudioRequest, ScriptAudio};
 use se_ui::{FlowEvent, UiFlow};
 use se_vehicle::{Vehicle, VehicleClient, controls};
@@ -66,7 +68,8 @@ pub struct RaceView {
     /// Entités construites ici : jeu, points, route, décor.
     local: Vec<Entity>,
     state: Option<StateMessage>,
-    rig: RaceCamera,
+    camera: PlayerCamera,
+    rig: CameraRig,
     settled: bool,
     /// Voitures affichées : position à l'image d'avant et vitesse lissée.
     speeds: HashMap<Entity, (Vec3, f32)>,
@@ -87,7 +90,8 @@ impl RaceView {
             preparing: None,
             local: Vec::new(),
             state: None,
-            rig: RaceCamera::default(),
+            camera: PlayerCamera::default(),
+            rig: CameraRig::default(),
             settled: false,
             speeds: HashMap::new(),
             debt: 0.0,
@@ -233,7 +237,10 @@ impl RaceView {
             };
             self.local.push(world.spawn(settings).id());
         }
-        self.rig = course.camera.clone();
+        self.camera = camera_settings(&course.camera, course.player_camera.as_ref());
+        self.rig = CameraRig::default();
+        self.rig
+            .set_drive_view(&self.camera, course.camera.view.into());
         println!(
             "course reçue : « {} », {} voitures",
             course.game.title,
@@ -298,12 +305,13 @@ impl RaceView {
 
     /// Vue suivante : derrière, capot, de haut.
     pub fn next_camera(&mut self) {
-        self.rig.view = self.rig.view.next();
+        self.rig.next_view();
     }
 
     /// Demande au serveur de replacer la voiture sur la route.
-    pub fn respawn(&self, net: &mut NetClient) {
+    pub fn respawn(&mut self, net: &mut NetClient) {
         if self.active() {
+            self.rig.expect_respawn();
             net.send_extension(RESPAWN_KIND, serde_json::Value::Null);
         }
     }
@@ -353,14 +361,15 @@ impl RaceView {
         self.decided
     }
 
-    /// Caméra et moteurs, après la mise à jour du monde affiché. `player` : pose affichée de
-    /// la voiture conduite.
+    /// Caméra et moteurs, après la mise à jour du monde affiché. `car` : la voiture conduite,
+    /// telle qu'affichée, et son entité ; `look` : regard demandé depuis l'image précédente.
     pub fn update(
         &mut self,
         world: &mut World,
         dt: Duration,
-        player: Option<Transform3d>,
-    ) -> Option<(Transform3d, Camera3d)> {
+        car: Option<(Option<Entity>, Subject)>,
+        look: Look,
+    ) -> Option<CameraPose> {
         self.course.as_ref()?;
         let dt = dt.as_secs_f32().max(1e-3);
         // Les pilotes sont dans leur voiture : rien à montrer.
@@ -376,28 +385,32 @@ impl RaceView {
         }
         self.engines(world, dt);
         let ground = race_world(world)?;
-        let car = player?;
-        let wanted = car.rotation.y;
-        if self.settled {
-            let turn = (wanted - self.rig.yaw + 180.0).rem_euclid(360.0) - 180.0;
-            self.rig.yaw += turn * (1.0 - (-dt * 5.0).exp());
-        } else {
-            self.rig.yaw = wanted;
+        let (own, subject) = car?;
+        if !self.settled {
+            // Sur la grille, le serveur place encore les voitures.
+            self.rig.settle();
             self.settled = self.moving();
         }
-        let (eye, rotation) = camera_pose(&self.rig, car.position(), car.quat(), false, &ground);
-        Some((
-            Transform3d {
-                rotation,
-                ..Transform3d::at(eye)
-            },
-            Camera3d {
-                fov: 58.0,
-                near: 0.15,
-                far: 4000.0,
-                ..Camera3d::default()
-            },
-        ))
+        let options = CameraOptions::read(world);
+        let rig = &mut self.rig;
+        let pose = drive_pose(
+            world,
+            rig,
+            &self.camera,
+            &options,
+            (own, &subject),
+            look,
+            dt,
+            &ground,
+        );
+        se_camera::solo::apply_blur(world, &self.camera, &options);
+        Some(pose)
+    }
+
+    /// Réglages de la caméra de cette course.
+    #[must_use]
+    pub fn camera(&self) -> &PlayerCamera {
+        &self.camera
     }
 
     /// Bruit de chaque moteur, d'après la vitesse affichée.

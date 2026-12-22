@@ -35,6 +35,7 @@ fn decor() -> Vec<(&'static str, Value)> {
         ),
         ("MusicTrigger", json!({"state": "calme", "radius": 5.0})),
         ("ParticleEmitter", json!({"rate": 20.0})),
+        ("PlayerCamera", json!({"distance": 4.0})),
         ("PointLight", json!({"intensity": 40.0, "range": 12.0})),
         ("ReflectionProbe", json!({})),
         ("RenderSettings", json!({})),

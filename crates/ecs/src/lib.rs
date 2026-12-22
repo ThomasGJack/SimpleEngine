@@ -54,6 +54,7 @@ mod living_sky;
 mod maille;
 mod material;
 mod material_text;
+mod player_camera;
 mod player_view;
 mod real_material;
 mod registry;
@@ -119,6 +120,7 @@ pub use material::{
     ReferenceRegion, RenderStyle, Shading, Style, Upscaler,
 };
 pub use material_text::{Parsed, effect_from_text, material_from_text};
+pub use player_camera::{CameraBlur, DriveView, FootView, PlayerCamera};
 pub use player_view::PlayerView;
 pub use real_material::RealMaterial;
 pub use registry::{ComponentRegistry, ComponentWatch, DecodedComponent, SerializedComponents};

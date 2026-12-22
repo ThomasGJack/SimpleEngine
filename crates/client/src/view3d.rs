@@ -1515,7 +1515,12 @@ where
     if models.any_repaired() {
         models.kept.forget();
     }
-    let lent = models.kept.lend(world, alpha, (models.hidden, origin));
+    // Première personne : le joueur ne voit pas son propre corps.
+    let own = world
+        .get_resource::<se_camera::solo::HiddenBody>()
+        .and_then(|h| h.0);
+    let hidden = models.hidden.or(own);
+    let lent = models.kept.lend(world, alpha, (hidden, origin));
     let collected = lent.is_none();
     if !collected {
         for entity in models.kept.moving() {
@@ -1534,6 +1539,7 @@ where
             &Model3d,
             Option<&Transform3d>,
             Option<&se_core::PreviousTransform3d>,
+            Option<&se_core::ShownPose>,
             Option<&se_ecs::Material3d>,
             Option<&Animator>,
             Option<(&se_ecs::Heat, Option<&se_physics::Collider3d>)>,
@@ -1544,14 +1550,17 @@ where
         // Cache local chemin → modèle au hachage rapide (FNV).
         let mut ids: HashMap<&str, ModelId, std::hash::BuildHasherDefault<Fnv>> =
             HashMap::default();
-        for (entity, scene_order, model, current, previous, material, animator, heat) in
+        for (entity, scene_order, model, current, previous, shown, material, animator, heat) in
             q.iter(world)
         {
-            if models.hidden == Some(entity) {
+            if hidden == Some(entity) {
                 continue;
             }
             let transform = match (held.get(&entity), current, previous) {
                 (Some(t), ..) => *t,
+                _ if shown.is_some() => shown
+                    .map(|s| s.before.lerp(&s.now, alpha.clamp(0.0, 1.0)))
+                    .unwrap_or_default(),
                 (None, Some(c), Some(p)) => p.0.lerp(c, alpha.clamp(0.0, 1.0)),
                 (None, Some(c), None) => *c,
                 _ => Transform3d::default(),
@@ -1726,7 +1735,7 @@ where
             .unwrap_or_default();
         let transform = place.seen_from(origin);
         if let Some(character) = entity_ref.get::<se_character::Character>()
-            && models.hidden != Some(entity)
+            && hidden != Some(entity)
         {
             let Some(catalog) = models.catalog_or_missing() else {
                 continue;
@@ -2107,6 +2116,11 @@ pub(crate) fn prepare_post(
         }
     } else if wanted.is_some() && three.lut_key().is_none() {
         post.color_grading.lut = None;
+    }
+    // Flou voulu par la caméra du joueur, par-dessus les réglages de la scène.
+    if let Some(se_ecs::CameraBlur(blur)) = world.get_resource().copied() {
+        post.motion_blur.enabled = blur > 0.0;
+        post.motion_blur.intensity = blur;
     }
     // Phase 144 : accessibilité du joueur, par-dessus les réglages du jeu.
     let access = crate::accessibility::current(world);

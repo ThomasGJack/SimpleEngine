@@ -19,7 +19,8 @@ Clique sur **Play**, puis sur **Jouer** dans le menu du jeu.
 | Flèches ou ZQSD | Gâchettes et stick gauche | Conduire |
 | Espace | B | Frein à main |
 | R | Y | Se replacer sur la route |
-| C | RB | Changer de vue |
+| C | RB | Changer de vue : derrière, capot, intérieur, de haut |
+| | Stick droit | Regarder autour |
 | Échap | Start | Pause |
 
 ## 2. Le retoucher en parlant

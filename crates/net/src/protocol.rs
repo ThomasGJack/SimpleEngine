@@ -67,7 +67,8 @@ pub struct AccountProof {
 /// 24 = lot 8 : trame de rotation complète et de taille des objets ([`crate::tilt`]), phase 160
 /// (découpe selon la matière et armatures des objets brisés), phase 161 (étendues d'eau calculées
 /// par le serveur, gouttes et terrain creusé) et phase 167 (état du véhicule conduit jusqu'à
-/// 512 octets : trains, remorques, bras ; composants `VehicleRigging` et `RailTrack` répliqués).
+/// 512 octets : trains, remorques, bras ; composants `VehicleRigging` et `RailTrack` répliqués),
+/// regard du joueur dans ses entrées de marche.
 pub const PROTOCOL_VERSION: u32 = 24;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.
@@ -571,7 +572,8 @@ pub struct InputFrame {
 }
 
 impl InputFrame {
-    /// Encode en binaire : `1, first_seq u32, n u8, n × (x i8, y i8, boutons u8)`.
+    /// Encode en binaire : `1, first_seq u32, n u8, n × (axes u8, regard i8, boutons
+    /// u8)`, avec `axes` = (x + 1) + 3 × (y + 1).
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let count = self.inputs.len().min(255);
@@ -580,8 +582,9 @@ impl InputFrame {
         w.u32(self.first_seq);
         w.u8(count as u8);
         for input in &self.inputs[..count] {
-            w.i8(input.x);
-            w.i8(input.y);
+            let axes = (input.x.signum() + 1) + 3 * (input.y.signum() + 1);
+            w.i8(axes);
+            w.i8(input.turn);
             w.u8(input.buttons);
         }
         w.finish()
@@ -604,10 +607,19 @@ impl InputFrame {
         let count = r.u8()?;
         let mut inputs = Vec::with_capacity(usize::from(count));
         for _ in 0..count {
-            let x = r.i8()?;
-            let y = r.i8()?;
+            let axes = r.i8()?;
+            if !(0..9).contains(&axes) {
+                return Err(NetError::Decode {
+                    what: "entrées",
+                    reason: format!("axes {axes} reçus, 0 à 8 attendus"),
+                });
+            }
+            let turn = r.i8()?;
             let buttons = r.u8()?;
-            inputs.push(MoveInput::new(x, y).with_buttons(buttons));
+            inputs.push(MoveInput {
+                turn,
+                ..MoveInput::new(axes % 3 - 1, axes / 3 - 1).with_buttons(buttons)
+            });
         }
         Ok(Self { first_seq, inputs })
     }

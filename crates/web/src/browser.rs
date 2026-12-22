@@ -207,7 +207,7 @@ impl App {
         if held(&["ControlLeft", "KeyC"]) {
             buttons |= BUTTON_WALK_CROUCH;
         }
-        MoveInput { x, y, buttons }
+        MoveInput::new(x, y).with_buttons(buttons)
     }
 
     /// Réseau et partie, sans dessin : appelé à chaque image, et par le minuteur de secours

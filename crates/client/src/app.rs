@@ -794,6 +794,8 @@ fn build_engine(options: &Options) -> Result<Engine> {
         .insert_resource(se_anim::GroundProvider(se_physics::ground_height_3d));
     // Phase 171 : jeux de voiture (circuit, pilotes, règles).
     se_race::install(&mut engine)?;
+    // Caméra du joueur, si la scène porte un `PlayerCamera`.
+    se_camera::install(&mut engine);
     // Phase 125 : déplacement porté par les clips arrêté par les murs, coups qui blessent.
     engine
         .world
@@ -1269,6 +1271,19 @@ const NO_WINDOW: &str = "fenêtre pas encore ouverte";
 /// Vue 2D d'un joueur et sa caméra.
 type View2d = (crate::split_view::ActiveView, Camera2d);
 
+/// Cache la souris et la garde dans `window` (`true`), ou la rend.
+pub(crate) fn grab_mouse(window: &Window, wanted: bool) -> Result<(), winit::error::ExternalError> {
+    window.set_cursor_visible(!wanted);
+    if !wanted {
+        return window.set_cursor_grab(CursorGrabMode::None);
+    }
+    // Selon le système, un seul des deux modes existe ; sans aucun, la visée marche encore,
+    // mais la souris peut sortir de la fenêtre.
+    window
+        .set_cursor_grab(CursorGrabMode::Locked)
+        .or_else(|_| window.set_cursor_grab(CursorGrabMode::Confined))
+}
+
 impl App {
     fn new(
         mut options: Options,
@@ -1664,19 +1679,9 @@ impl App {
         else {
             return;
         };
-        // Selon le système, un seul des deux modes existe ; sans aucun, la visée marche
-        // encore, mais la souris peut sortir de la fenêtre.
-        let mode = if wanted {
-            window
-                .set_cursor_grab(CursorGrabMode::Locked)
-                .or_else(|_| window.set_cursor_grab(CursorGrabMode::Confined))
-        } else {
-            window.set_cursor_grab(CursorGrabMode::None)
-        };
-        if let Err(e) = mode {
+        if let Err(e) = grab_mouse(window, wanted) {
             say!("souris : {e}");
         }
-        window.set_cursor_visible(!wanted);
         self.mouse_captured = wanted;
     }
 

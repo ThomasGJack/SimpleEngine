@@ -10,11 +10,11 @@ use bevy_ecs::query::With;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::world::World;
-use glam::{DVec3, Quat, Vec2, Vec3};
+use glam::{Vec2, Vec3};
 use se_audio::AudioEmitter;
 use se_command::EntityId;
 use se_core::{Engine, FixedStep, SessionHooks, SimLod};
-use se_ecs::{Camera3d, EcsError, SerializedComponents, Transform3d};
+use se_ecs::{EcsError, SerializedComponents, Transform3d};
 use se_net::{Bot, Player};
 use se_script::{AudioRequest, ScriptActions, ScriptAudio};
 use se_vehicle::{
@@ -29,12 +29,11 @@ use crate::scene::{SceneTrack, read_track};
 use crate::settings::{RaceGame, RaceMode, TrackPoint};
 use crate::sim::{car_on_road, grid_place, lap_length, start_line, state_at};
 use crate::state::{
-    CameraView, Phase, RaceCamera, RaceCar, RacePiece, RaceProgress, RaceState,
-    register_race_components,
+    Phase, RaceCamera, RaceCar, RacePiece, RaceProgress, RaceState, register_race_components,
 };
 
 /// Actions d'`input.toml` lues par les jeux de voiture.
-pub const ACTIONS: [&str; 7] = [
+pub const ACTIONS: [&str; 11] = [
     "race_left",
     "race_right",
     "race_throttle",
@@ -42,6 +41,10 @@ pub const ACTIONS: [&str; 7] = [
     "race_handbrake",
     "race_respawn",
     "race_camera",
+    "camera_look_left",
+    "camera_look_right",
+    "camera_look_up",
+    "camera_look_down",
 ];
 
 /// Un joueur en réseau demande à être replacé.
@@ -199,12 +202,12 @@ pub fn adopt_world(world: &mut World, prepared: RaceWorld) {
 
 /// Voiture de la course, lue une fois par tick.
 #[derive(Debug, Clone)]
-struct CarView {
-    entity: Entity,
-    car: RaceCar,
-    params: VehicleParams,
-    state: VehicleState,
-    progress: RaceProgress,
+pub(crate) struct CarView {
+    pub(crate) entity: Entity,
+    pub(crate) car: RaceCar,
+    pub(crate) params: VehicleParams,
+    pub(crate) state: VehicleState,
+    pub(crate) progress: RaceProgress,
     /// Conducteur réseau : ses entrées arrivent par le réseau.
     remote: bool,
 }
@@ -568,7 +571,7 @@ pub fn refresh_view(world: &mut World) {
     }
     let rows = rows(&list);
     update_hud(world, entity, &game, &state, &ground.track, &rows, GO);
-    follow(world, &list, &ground, &state, false, 0.0);
+    crate::camera::follow(world, &list, &ground, &state, false, 0.0);
 }
 
 /// Après la physique : chocs, progression, arrivée, replacement, affichage, caméra.
@@ -614,7 +617,7 @@ fn race_after(world: &mut World) {
         GO,
     );
     if !world.contains_resource::<RaceServer>() {
-        follow(world, &list, &ground, &state, edges & 2 != 0, dt);
+        crate::camera::follow(world, &list, &ground, &state, edges & 2 != 0, dt);
         engines(world, &list, &state);
     }
 }
@@ -821,85 +824,6 @@ fn finished(game: &RaceGame, state: &mut RaceState, list: &[CarView], dt: f32) -
             }
         }
     }
-}
-
-/// Caméra : suit la voiture du joueur, tourne autour de la grille au menu.
-fn follow(
-    world: &mut World,
-    list: &[CarView],
-    ground: &RaceGround,
-    state: &RaceState,
-    switch: bool,
-    dt: f32,
-) {
-    let Some(player) = list.iter().find(|v| !v.car.traffic && v.car.slot == 0) else {
-        return;
-    };
-    let mut q = world.query::<(&mut RaceCamera, &mut Camera3d, &mut Transform3d)>();
-    let Some((mut rig, mut camera, mut transform)) = q.iter_mut(world).next() else {
-        return;
-    };
-    if switch {
-        rig.view = rig.view.next();
-    }
-    let car = &player.state;
-    let menu = state.phase == Phase::Menu;
-    // La caméra regarde un peu là où va la voiture, pas seulement là où pointe son nez.
-    let wanted = car.yaw.to_degrees();
-    let turn = |from: f32, to: f32| (to - from + 180.0).rem_euclid(360.0) - 180.0;
-    let settle = state.phase == Phase::Countdown && state.clock < dt * 1.5;
-    rig.yaw = if menu {
-        wanted + 145.0 + (state.clock * 0.25).sin() * 30.0
-    } else if settle {
-        wanted
-    } else {
-        rig.yaw + turn(rig.yaw, wanted) * (1.0 - (-dt * 5.0).exp())
-    };
-    let (eye, rotation) = camera_pose(&rig, car.exact(), car.rotation(), menu, ground);
-    camera.target = None;
-    transform.set_position(eye);
-    transform.rotation = rotation;
-}
-
-/// Pose de la caméra `rig` (œil et angles en degrés) pour une voiture en `position`.
-#[must_use]
-pub fn camera_pose(
-    rig: &RaceCamera,
-    place: DVec3,
-    rotation: Quat,
-    menu: bool,
-    ground: &RaceGround,
-) -> (DVec3, Vec3) {
-    // Mesurée depuis la voiture : exacte même loin du centre du monde.
-    let position = Vec3::ZERO;
-    let yaw = rig.yaw.to_radians();
-    let forward = Vec3::new(-yaw.sin(), 0.0, -yaw.cos());
-    let (eye, look) = match (rig.view, menu) {
-        (_, true) => (
-            position - forward * 9.5 + Vec3::Y * 2.4,
-            position + forward * 1.0,
-        ),
-        (CameraView::Poursuite, _) => (
-            position - forward * rig.distance + Vec3::Y * rig.height,
-            position + forward * 4.0 + Vec3::Y * 0.75,
-        ),
-        (CameraView::Capot, _) => (
-            position + rotation * Vec3::new(0.0, 0.62, -0.35),
-            position + rotation * Vec3::new(0.0, 0.45, -12.0),
-        ),
-        (CameraView::Haut, _) => (
-            position + Vec3::new(0.0, 46.0, 14.0),
-            position + forward * 3.0,
-        ),
-    };
-    // Jamais sous le sol, ni sous l'eau.
-    let there = place + eye.as_dvec3();
-    let (x, z) = (there.x as f32, there.z as f32);
-    let floor = ground
-        .height(x, z)
-        .max(ground.water_level(x, z).unwrap_or(f32::MIN));
-    let eye = eye.with_y(eye.y.max(floor + 0.6 - place.y as f32));
-    (place + eye.as_dvec3(), se_ecs::look_rotation(look - eye))
 }
 
 /// Régime (1 = ralenti) et rapport d'une voiture à `speed` : cinq vitesses qui se chevauchent.
