@@ -56,7 +56,7 @@ pub struct SceneModels {
     /// Phase 84 : entité à ne pas dessiner (son propre corps, vu depuis sa tête).
     pub hidden: Option<Entity>,
     /// Modèles de l'image précédente (phase 146).
-    kept: crate::model_cache::ModelCache,
+    pub(crate) kept: crate::model_cache::ModelCache,
     /// Phase 124 : entités en mouvement à l'image précédente.
     moved_before: MovingSet,
     /// Phase 159 : cartes de nuages gardées d'une image à l'autre.
@@ -1429,10 +1429,16 @@ where
     // Lignes en colonnes ; seul l'ordre (16 octets par ligne) est trié. Matériaux et
     // animations, rares dans une grande scène, sont rangés à part.
     // Phase 146 : une liste qui n'a pas changé resert.
-    if models.any_repaired() {
+    // Une pose calculée sans `Animator` change l'image sans changer de composant.
+    let posed_alone = advanced.iter().any(|e| {
+        world
+            .get_entity(*e)
+            .is_ok_and(|e| e.contains::<Model3d>() && !e.contains::<Animator>())
+    });
+    if posed_alone || models.any_repaired() {
         models.kept.forget();
     }
-    let lent = models.kept.lend(world, alpha, models.hidden);
+    let lent = models.kept.lend(world, alpha, models.hidden, &held);
     let collected = lent.is_none();
     if !collected {
         for entity in models.kept.moving() {
@@ -1441,28 +1447,36 @@ where
     }
     let mut moving = Vec::new();
     (scene.instances, scene.entities) = lent.unwrap_or_else(|| models.kept.buffers());
-    let mut order: Vec<((u64, u32), u32)> = Vec::new();
+    let mut order: Vec<((bool, u64, u32), u32)> = Vec::new();
     let mut rows: Vec<(Entity, ModelId, Transform3d, [f32; 4], u32)> = Vec::new();
     let mut extras: Vec<ModelExtras> = Vec::new();
-    if collected {
-        let mut q = world.query::<(
+    {
+        type Row = (
             Entity,
-            Option<&se_core::SceneOrder>,
-            &Model3d,
-            Option<&Transform3d>,
-            Option<&se_core::PreviousTransform3d>,
-            Option<&se_ecs::Material3d>,
-            Option<&Animator>,
-            Option<(&se_ecs::Heat, Option<&se_physics::Collider3d>)>,
-        )>();
-        let count = q.iter(world).len();
+            Option<&'static se_core::SceneOrder>,
+            &'static Model3d,
+            Option<&'static Transform3d>,
+            Option<&'static se_core::PreviousTransform3d>,
+            Option<&'static se_ecs::Material3d>,
+            Option<&'static Animator>,
+            Option<(
+                &'static se_ecs::Heat,
+                Option<&'static se_physics::Collider3d>,
+            )>,
+        );
+        let mut still = world.query_filtered::<Row, bevy_ecs::query::Without<Animator>>();
+        let mut animated = world.query_filtered::<Row, bevy_ecs::query::With<Animator>>();
+        // Les modèles animés sont relus à chaque image, après la liste gardée des autres.
+        let listed = collected.then(|| still.iter(world));
+        let count = listed.as_ref().map_or(0, ExactSizeIterator::len);
         order.reserve(count);
         rows.reserve(count);
+        let listed = listed.into_iter().flatten();
         // Cache local chemin → modèle au hachage rapide (FNV).
         let mut ids: HashMap<&str, ModelId, std::hash::BuildHasherDefault<Fnv>> =
             HashMap::default();
         for (entity, scene_order, model, current, previous, material, animator, heat) in
-            q.iter(world)
+            listed.chain(animated.iter(world))
         {
             if models.hidden == Some(entity) {
                 continue;
@@ -1474,7 +1488,7 @@ where
                 _ => Transform3d::default(),
             };
             let between = crate::model_cache::is_moving(current, previous);
-            if between {
+            if animator.is_none() && (between || held.contains_key(&entity)) {
                 moving.push(entity);
             }
             if animator.is_some() || between || advanced.contains(&entity) {
@@ -1501,7 +1515,11 @@ where
                 u32::MAX
             };
             order.push((
-                (scene_order.map_or(u64::MAX, |o| o.0), entity.index_u32()),
+                (
+                    animator.is_some(),
+                    scene_order.map_or(u64::MAX, |o| o.0),
+                    entity.index_u32(),
+                ),
                 rows.len() as u32,
             ));
             rows.push((entity, id, transform, model.tint, extra));
@@ -1509,6 +1527,7 @@ where
     }
     order.sort_unstable_by_key(|o| o.0);
     let extra_time = alpha.clamp(0.0, 1.0) * step;
+    let still = order.partition_point(|o| !o.0.0);
     scene.instances.reserve(order.len());
     scene.entities.reserve(order.len());
     // Animation avancée (phase 31) : poses calculées sur le CPU, à l'instant affiché.
@@ -1572,12 +1591,9 @@ where
         }
     }
     if collected {
-        // Une animation ou un shader change l'image sans changer de composant.
-        let reusable =
-            advanced.is_empty() && scene.animations.is_empty() && scene.shader_requests.is_empty();
-        models
-            .kept
-            .remember(scene.instances.len(), moving, reusable);
+        // Un shader change l'image sans changer de composant.
+        let reusable = !posed_alone && scene.shader_requests.iter().all(|r| r.0 >= still);
+        models.kept.remember(still, moving, reusable);
     }
     scene.revision = models.kept.revision();
     // Écran partagé : caméras des joueurs. Une seule : elle devient la caméra de la scène.
@@ -2689,7 +2705,7 @@ fn offscreen_frame<T>(
             }),
     };
     scene.gather_solids(&mut engine.world, renderer.renderer_3d()?);
-    scene.look_up(models, &camera, (0.0, false));
+    scene.look_up(models, &camera, (0.0, continuous));
     let views = scene.view_list(camera);
     let instances = scene.view_instances(&views);
     let movers = scene.movers();
@@ -2702,6 +2718,9 @@ fn offscreen_frame<T>(
     let frames = scene.frames(&views, &instances, (&agents, &movers), &panels, &frame);
     let rects: Vec<_> = views.iter().map(|(rect, _)| *rect).collect();
     let image = render(renderer, &rects, &frames)?;
+    drop(frames);
+    drop(instances);
+    models.recycle(scene);
     let (gpu, three) = renderer.gpu_and_renderer_3d()?;
     publish_lueur(&mut engine.world, gpu, three);
     if !agents.is_empty() {

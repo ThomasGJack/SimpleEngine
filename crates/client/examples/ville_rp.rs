@@ -730,7 +730,7 @@ impl Bench {
             "gpu": engine
                 .world
                 .get_resource::<RenderInfo>()
-                .map(|i| json!({ "gpu_ms": i.profile["gpu_ms"], "passes": i.profile["passes"] })),
+                .map(|i| i.profile.clone()),
             "crowd": crowd,
             "traffic": traffic,
         });

@@ -4,44 +4,57 @@
 //! liste de l'image précédente resert : seuls les objets déplacés (ou encore entre deux ticks) sont
 //! recalculés. Tout autre changement (modèle, matériau, apparition, disparition, ordre) refait la
 //! liste. Le résultat est toujours identique à une collecte complète.
+//!
+//! Les modèles animés (`Animator`) changent à chaque image : ils n'entrent pas dans cette liste et
+//! sont relus après elle. Une foule en marche ne fait donc pas relire la ville (phase 121).
 
 use std::collections::HashMap;
 
 use bevy_ecs::entity::Entity;
-use bevy_ecs::prelude::{Changed, Or, Query, With};
+use bevy_ecs::prelude::{Added, Changed, Or, Query, With, Without};
 use bevy_ecs::system::SystemState;
 use bevy_ecs::world::{World, WorldId};
 use se_core::{PreviousTransform3d, SceneOrder, interpolated_transform3d};
-use se_ecs::{Animator, EntityId, Material3d, Model3d, Transform3d};
+use se_ecs::{Animator, EntityId, Heat, Material3d, Model3d, Transform3d};
 use se_render::ModelInstance;
 
-type Moved = Or<(Changed<Transform3d>, Changed<PreviousTransform3d>)>;
+/// Modèles gardés : ceux qu'aucune animation ne fait changer à chaque image.
+type Kept = (With<Model3d>, Without<Animator>);
+type Moved = Or<(
+    Changed<Transform3d>,
+    Changed<PreviousTransform3d>,
+    Changed<Heat>,
+)>;
 type Remade = Or<(
     Changed<Model3d>,
     Changed<Material3d>,
-    Changed<Animator>,
     Changed<SceneOrder>,
     Changed<EntityId>,
 )>;
-type Count<'w, 's, T> = Query<'w, 's, (), (With<Model3d>, With<T>)>;
+type Count<'w, 's, T> = Query<'w, 's, (), (Kept, With<T>)>;
 
 type Watch = SystemState<(
-    Query<'static, 'static, Entity, (With<Model3d>, Moved)>,
-    Query<'static, 'static, (), (With<Model3d>, Remade)>,
-    Query<'static, 'static, (), With<Model3d>>,
-    Count<'static, 'static, Transform3d>,
-    Count<'static, 'static, PreviousTransform3d>,
-    Count<'static, 'static, Material3d>,
-    Count<'static, 'static, Animator>,
-    Count<'static, 'static, SceneOrder>,
-    Count<'static, 'static, EntityId>,
+    Query<'static, 'static, Entity, (Kept, Moved)>,
+    Query<'static, 'static, (), (Kept, Remade)>,
+    // Un modèle qui gagne ou perd son animation change de liste.
+    Query<'static, 'static, (), (With<Model3d>, Added<Animator>)>,
+    (
+        Query<'static, 'static, (), Kept>,
+        Query<'static, 'static, (), (With<Model3d>, With<Animator>)>,
+        Count<'static, 'static, Transform3d>,
+        Count<'static, 'static, PreviousTransform3d>,
+        Count<'static, 'static, Material3d>,
+        Count<'static, 'static, Heat>,
+        Count<'static, 'static, SceneOrder>,
+        Count<'static, 'static, EntityId>,
+    ),
 )>;
 
-/// Liste des `Model3d` de l'image précédente.
+/// Liste des `Model3d` sans animation de l'image précédente.
 #[derive(Default)]
 pub(crate) struct ModelCache {
     watch: Option<(WorldId, Watch)>,
-    counts: [usize; 7],
+    counts: [usize; 8],
     /// La liste peut resservir.
     ready: bool,
     /// La liste est prêtée à la scène en cours et peut être rendue.
@@ -96,16 +109,21 @@ impl ModelCache {
                 .map(|(i, e)| (*e, i))
                 .collect();
         }
-        self.places.get(&entity).map(|i| *i as usize)
+        self.places.get(&entity).map(|i| *i as usize).or_else(|| {
+            let animated = list.get(self.len..)?;
+            Some(self.len + animated.iter().position(|e| *e == entity)?)
+        })
     }
 
     /// Prête la liste à jour pour l'instant `alpha`, ou `None` s'il faut la refaire
-    /// ([`Self::remember`]). À appeler une fois par image.
+    /// ([`Self::remember`]). `held` : place affichée des objets tenus en main. À appeler une
+    /// fois par image.
     pub(crate) fn lend(
         &mut self,
         world: &mut World,
         alpha: f32,
         hidden: Option<Entity>,
+        held: &HashMap<Entity, Transform3d>,
     ) -> Option<(Vec<ModelInstance>, Vec<Entity>)> {
         let watch = match &mut self.watch {
             Some((id, watch)) if *id == world.id() => watch,
@@ -117,11 +135,13 @@ impl ModelCache {
         let usable = std::mem::take(&mut self.ready) && self.hidden == hidden;
         self.hidden = hidden;
         let mut touched = std::mem::take(&mut self.moving);
-        let Ok((moved, remade, models, a, b, c, d, e, f)) = watch.get(world) else {
+        let Ok((moved, remade, newly, (models, animated, a, b, c, d, e, f))) = watch.get(world)
+        else {
             return self.refuse();
         };
         let counts = [
             models.iter().len(),
+            animated.iter().len(),
             a.iter().len(),
             b.iter().len(),
             c.iter().len(),
@@ -129,7 +149,7 @@ impl ModelCache {
             e.iter().len(),
             f.iter().len(),
         ];
-        let same = counts == self.counts && remade.is_empty();
+        let same = counts == self.counts && remade.is_empty() && newly.is_empty();
         self.counts = counts;
         if !usable || !same {
             return self.refuse();
@@ -140,6 +160,11 @@ impl ModelCache {
         if touched.len() > limit {
             return self.refuse();
         }
+        touched.extend(held.keys().filter(|e| {
+            world
+                .get_entity(**e)
+                .is_ok_and(|e| e.contains::<Model3d>() && !e.contains::<Animator>())
+        }));
         touched.sort_unstable();
         touched.dedup();
         if !touched.is_empty() {
@@ -164,13 +189,23 @@ impl ModelCache {
             if let Some(moved) = &mut self.moved {
                 moved.extend(place);
             }
-            slot.transform = interpolated_transform3d(&entity_ref, alpha)
-                .unwrap_or_default()
-                .matrix();
-            if is_moving(
-                entity_ref.get::<Transform3d>(),
-                entity_ref.get::<PreviousTransform3d>(),
-            ) {
+            let in_hand = held.get(&entity).copied();
+            let transform = in_hand
+                .or_else(|| interpolated_transform3d(&entity_ref, alpha))
+                .unwrap_or_default();
+            slot.transform = transform.matrix();
+            if let Some(heat) = entity_ref.get::<Heat>() {
+                let glow = crate::effects3d::heat_look(&transform, entity_ref.get(), heat);
+                let look = crate::effects3d::hot_material(entity_ref.get::<Material3d>(), glow);
+                slot.material = look.map(|(material, _)| material);
+            }
+            // Un objet lâché reprend sa place à l'image suivante.
+            if in_hand.is_some()
+                || is_moving(
+                    entity_ref.get::<Transform3d>(),
+                    entity_ref.get::<PreviousTransform3d>(),
+                )
+            {
                 self.moving.push(entity);
             }
         }
@@ -309,12 +344,17 @@ mod tests {
                     .id()
             })
             .collect();
-        let (mut reused, mut patched) = (0, 0);
+        let (mut reused, mut patched, mut walked) = (0, 0, 0);
         let mut shown = Vec::new();
-        for step in 0..60_usize {
+        let mut walker = None;
+        for step in 0..98_usize {
             let e = entities[step * 7 % entities.len()];
-            match step % 12 {
-                1 => world.get_mut::<Transform3d>(e).unwrap().translation.y += 1.0,
+            match step % 14 {
+                1 => {
+                    if let Some(mut place) = world.get_mut::<Transform3d>(e) {
+                        place.translation.y += 1.0;
+                    }
+                }
                 2 | 9 => se_core::snapshot_previous_transforms(&mut world),
                 4 => world.get_mut::<Model3d>(e).unwrap().tint = [1.0, 0.0, 0.0, 1.0],
                 5 => {
@@ -327,6 +367,30 @@ mod tests {
                 }
                 8 => {
                     world.entity_mut(e).insert(SceneOrder(step as u64));
+                }
+                // Un modèle animé quitte la liste gardée, et la rejoint ensuite.
+                3 => {
+                    walker = Some(e);
+                    world.entity_mut(e).insert(Animator::new("walk"));
+                }
+                12 => {
+                    let walker = walker.take().unwrap();
+                    if let Ok(mut walker) = world.get_entity_mut(walker) {
+                        walker.remove::<Animator>();
+                    }
+                }
+                // Un objet qui chauffe change d'éclat sans refaire la liste.
+                13 => {
+                    let temperature = 800.0 + step as f32;
+                    world.entity_mut(entities[0]).insert(Heat {
+                        temperature,
+                        ..Heat::default()
+                    });
+                }
+                0 if step > 0 => {
+                    if let Some(mut heat) = world.get_mut::<Heat>(entities[0]) {
+                        heat.temperature += 100.0;
+                    }
                 }
                 10 => kept.hidden = Some(e),
                 11 => kept.hidden = None,
@@ -343,10 +407,13 @@ mod tests {
                 patched += 1;
             } else if kept.model_revision() != before {
                 shown = scene.instances.iter().map(|i| i.transform).collect();
+                shown.truncate(kept.kept.len());
             }
-            let transforms: Vec<_> = scene.instances.iter().map(|i| i.transform).collect();
+            let still = scene.instances.iter().take(kept.kept.len());
+            let transforms: Vec<_> = still.map(|i| i.transform).collect();
             assert_eq!(shown, transforms, "étape {step}");
             reused += usize::from(kept.model_revision() == before);
+            walked += usize::from(kept.model_revision() == before && walker.is_some());
             let mut fresh = SceneModels::new("/assets");
             fresh.hidden = kept.hidden;
             let expected = collect(&mut world, &mut fresh, alpha);
@@ -360,6 +427,10 @@ mod tests {
             }
             kept.recycle(scene);
         }
+        assert!(
+            walked > 5,
+            "la liste sert malgré un modèle animé ({walked})"
+        );
         assert!(patched > 3, "un déplacement ne refait pas tout ({patched})");
         assert!(reused > 10, "la liste doit resservir ({reused})");
     }
