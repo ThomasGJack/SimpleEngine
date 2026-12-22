@@ -1,0 +1,1269 @@
+//! Outils MCP des jeux de voiture (phase 171) : une phrase donne un jeu complet, puis chaque
+//! outil retouche une partie (tracé, règles, voitures, décor) et refait ce qui en dépend.
+//!
+//! Chaque modification passe par une seule [`Command`] : `undo` rend l'état d'avant, modèles
+//! compris. La scène du jeu est enregistrée après chaque retouche, pour que le jeu compilé et
+//! le serveur aient toujours la dernière version.
+
+use std::path::{Path, PathBuf};
+
+use bevy_ecs::prelude::With;
+use glam::Vec3;
+use se_command::{Command, EntityId, assign_ids, existing_ids};
+use se_ecs::{Environment, Transform3d};
+use se_race::brief::{Brief, color_of};
+use se_race::layout::{TrackRequest, generate_nodes};
+use se_race::project::{self, HUD_FILE, MENU_FILE, SCENE_FILE, SERVER_FILE, build_project};
+use se_race::scene::{Rebuild, ground_of, node_of, rebuild_commands, track_points};
+use se_race::settings::{MAX_CARS, MAX_POINTS, default_cars, is_night};
+use se_race::sim::{TestDrive, test_drive, tune};
+use se_race::track::Node;
+use se_race::{
+    CarSpec, CarStyle, Difficulty, Handling, Landscape, Phase, RaceGame, RaceMode, RaceState,
+    TrackPoint,
+};
+use serde::Deserialize;
+use serde_json::{Map, Value, json};
+
+use crate::dispatch::{Out, arg_str, confirmed, json_text};
+use crate::tools::{ToolDef, object};
+use crate::{Permission, ToolContext};
+
+/// Ticks au plus d'une course jouée d'un coup par `race_control` (30 minutes de jeu).
+const MAX_RUN_TICKS: u64 = 36_000;
+
+/// Fichiers `.seproj` d'un dossier, par ordre alphabétique.
+fn projects_in(root: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let mut found: Vec<PathBuf> = std::fs::read_dir(root)?
+        .filter_map(|e| Some(e.ok()?.path()))
+        .filter(|p| p.extension().is_some_and(|e| e == "seproj"))
+        .collect();
+    found.sort();
+    Ok(found)
+}
+
+fn names<T: Copy>(all: &[T], name: impl Fn(T) -> &'static str) -> Value {
+    json!({ "type": "string", "enum": all.iter().map(|v| name(*v)).collect::<Vec<_>>() })
+}
+
+/// Définitions des outils.
+#[must_use]
+pub fn race_tool_defs() -> Vec<ToolDef> {
+    use Permission::{Read, Run, Scenes};
+    let mode = names(RaceMode::ALL, RaceMode::name);
+    let landscape = names(Landscape::ALL, Landscape::name);
+    let difficulty = names(Difficulty::ALL, Difficulty::name);
+    let style = names(CarStyle::ALL, CarStyle::name);
+    let handling = names(Handling::ALL, Handling::name);
+    let weather =
+        json!({ "type": "string", "enum": ["clear", "cloudy", "rain", "storm", "fog", "snow"] });
+    let number = json!({ "type": "number" });
+    let boolean = json!({ "type": "boolean" });
+    let vec3 = json!({ "type": "array", "items": number, "minItems": 3, "maxItems": 3 });
+    vec![
+        ToolDef {
+            name: "race_create",
+            description: "Une phrase → un jeu de voiture complet et jouable, sans code : circuit ou route, relief, décor, voitures, adversaires, menu, compteur, classement, sons, partie en réseau. Ex. « une course de 8 voitures sur une île », « échapper à la police en ville la nuit », « du drift en montagne avec une muscle car noire ». Les autres arguments précisent ou corrigent ce que la phrase laisse libre. L'IA fait un tour d'essai et règle les adversaires. Écrit la scène scenes/course.sescene et le projet, et remplace la scène ouverte (`confirm: true` si elle n'est pas vide). Ensuite : screenshot, race_control, puis race_track, race_rules, race_cars, race_scenery pour retoucher, build_game pour distribuer.",
+            schema: object(
+                json!({
+                    "description": { "type": "string", "description": "Le jeu voulu, en langage courant" },
+                    "title": { "type": "string" },
+                    "mode": mode,
+                    "laps": { "type": "integer", "minimum": 1, "maximum": 99 },
+                    "cars": { "type": "integer", "minimum": 1, "maximum": MAX_CARS, "description": "Voitures sur la grille, joueur compris" },
+                    "landscape": landscape,
+                    "difficulty": difficulty,
+                    "length": { "type": "number", "description": "Longueur de la route (m), 300 à 6000" },
+                    "closed": { "type": "boolean", "description": "Boucle (vrai) ou route d'un point à un autre (faux)" },
+                    "players": { "type": "integer", "minimum": 1, "maximum": MAX_CARS, "description": "Joueurs en réseau au plus" },
+                    "confirm": boolean
+                }),
+                &["description"],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "race_track",
+            description: "Change le tracé du jeu de voiture. Nouveau tracé tiré au sort : `length` (m), `twisty` (0 larges courbes, 1 sinueux), `relief` (0 plat, 1 montées marquées), `seed`. Tracé dessiné : `points` [[x, y, z], …] (4 à 64, 25 m d'écart au moins, y = hauteur). Réglages gardés avec le tracé actuel si eux seuls sont donnés : `width` (m), `banking` (relevé des virages, degrés), `barriers`, `closed`. Refait la route, le relief et le décor, et rend un tour d'essai. Annulable.",
+            schema: object(
+                json!({
+                    "length": number, "twisty": number, "relief": number,
+                    "seed": { "type": "integer", "minimum": 0 },
+                    "points": { "type": "array", "items": vec3, "maxItems": MAX_POINTS },
+                    "width": number, "banking": number, "barriers": boolean, "closed": boolean
+                }),
+                &[],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "race_track_point",
+            description: "Retouche un seul point de la route (voir race_status) : `action` move (déplacer : `position` [x, y, z] ou `offset` ajouté), add (insérer après `index`, au milieu du morceau suivant sauf `position`), remove. `width` (m) et `bank` (degrés, positif = bord droit plus haut) règlent la route à cet endroit. Annulable.",
+            schema: object(
+                json!({
+                    "index": { "type": "integer", "minimum": 0 },
+                    "action": { "type": "string", "enum": ["move", "add", "remove"] },
+                    "position": vec3, "offset": vec3,
+                    "width": number, "bank": number
+                }),
+                &["index"],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "race_rules",
+            description: "Change les règles : `title`, `mode`, `laps`, `duration` (s, poursuite), `countdown` (s), `difficulty`, `traffic` (voitures de circulation), `music` (fichier des assets, \"\" = aucune), `players` (places du serveur en ligne). Changer la difficulté fait régler les adversaires par un tour d'essai. Annulable.",
+            schema: object(
+                json!({
+                    "title": { "type": "string" }, "mode": mode,
+                    "laps": { "type": "integer", "minimum": 1, "maximum": 99 },
+                    "duration": number, "countdown": number, "difficulty": difficulty,
+                    "traffic": { "type": "integer", "minimum": 0, "maximum": 40 },
+                    "music": { "type": "string" },
+                    "players": { "type": "integer", "minimum": 1, "maximum": MAX_CARS }
+                }),
+                &[],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "race_cars",
+            description: "Change les voitures : `count` (nombre sur la grille), et pour la voiture `car` (0 = joueur, défaut ; \"all\" = toutes, \"opponents\" = adversaires) : `name`, `style`, `color` (rouge, bleu… ou #rrggbb), `handling` (facile, normale, glissante), `max_speed` (km/h), `model` (.glb des assets à la place du modèle fourni, \"\" pour y revenir). Ex. « une petite sportive rouge facile à conduire » → style sportive, color rouge, handling facile. Annulable.",
+            schema: object(
+                json!({
+                    "count": { "type": "integer", "minimum": 1, "maximum": MAX_CARS },
+                    "car": { "description": "Numéro, \"all\" ou \"opponents\"" },
+                    "name": { "type": "string" }, "style": style,
+                    "color": { "type": "string" }, "handling": handling,
+                    "max_speed": number, "model": { "type": "string" }
+                }),
+                &[],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "race_scenery",
+            description: "Change le paysage du jeu de voiture : `landscape`, `decor` (densité 0 à 1), `seed` (autre relief et autre décor), `time_of_day` (0 à 24 h), `weather`, `lights` (route éclairée ; suit l'heure sans ce réglage). Les objets ajoutés à la main restent en place. Annulable.",
+            schema: object(
+                json!({
+                    "landscape": landscape, "decor": number,
+                    "seed": { "type": "integer", "minimum": 0 },
+                    "time_of_day": number, "weather": weather, "lights": boolean
+                }),
+                &[],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "race_test_drive",
+            description: "L'IA conduit le circuit seule, sans rien afficher : le tour se termine-t-il, en combien de temps, où est le passage le plus lent, a-t-elle quitté la route ? `laps` (défaut 1). `tune: true` règle aussi les adversaires pour que la difficulté choisie soit juste sur ce circuit et cette voiture.",
+            schema: object(
+                json!({
+                    "laps": { "type": "integer", "minimum": 1, "maximum": 10 },
+                    "tune": boolean
+                }),
+                &[],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "race_control",
+            description: "Conduit la partie comme un joueur : `action` start (départ), menu (retour au menu), pause, resume, autopilot (`on` : l'IA tient le volant du joueur), finish (l'IA termine la course tout de suite et rend le classement).",
+            schema: object(
+                json!({
+                    "action": { "type": "string", "enum": ["start", "menu", "pause", "resume", "autopilot", "finish"] },
+                    "on": boolean
+                }),
+                &["action"],
+            ),
+            permission: Run,
+        },
+        ToolDef {
+            name: "race_status",
+            description: "État du jeu de voiture : réglages, points de la route (index, position, largeur), voitures, étape de la partie, classement et temps.",
+            schema: object(json!({}), &[]),
+            permission: Read,
+        },
+    ]
+}
+
+fn parse<T: for<'a> Deserialize<'a>>(args: &Map<String, Value>) -> Result<T, String> {
+    serde_json::from_value(Value::Object(args.clone())).map_err(|e| format!("arguments : {e}"))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateArgs {
+    description: String,
+    title: Option<String>,
+    mode: Option<RaceMode>,
+    laps: Option<u32>,
+    cars: Option<usize>,
+    landscape: Option<Landscape>,
+    difficulty: Option<Difficulty>,
+    length: Option<f32>,
+    closed: Option<bool>,
+    players: Option<u32>,
+    #[serde(rename = "confirm")]
+    _confirm: Option<bool>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TrackArgs {
+    length: Option<f32>,
+    twisty: Option<f32>,
+    relief: Option<f32>,
+    seed: Option<u64>,
+    points: Option<Vec<[f32; 3]>>,
+    width: Option<f32>,
+    banking: Option<f32>,
+    barriers: Option<bool>,
+    closed: Option<bool>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PointArgs {
+    index: usize,
+    action: Option<String>,
+    position: Option<[f32; 3]>,
+    offset: Option<[f32; 3]>,
+    width: Option<f32>,
+    bank: Option<f32>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RulesArgs {
+    title: Option<String>,
+    mode: Option<RaceMode>,
+    laps: Option<u32>,
+    duration: Option<f32>,
+    countdown: Option<f32>,
+    difficulty: Option<Difficulty>,
+    traffic: Option<u32>,
+    music: Option<String>,
+    players: Option<u32>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CarsArgs {
+    count: Option<usize>,
+    car: Option<Value>,
+    name: Option<String>,
+    style: Option<CarStyle>,
+    color: Option<String>,
+    handling: Option<Handling>,
+    max_speed: Option<f32>,
+    model: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SceneryArgs {
+    landscape: Option<Landscape>,
+    decor: Option<f32>,
+    seed: Option<u64>,
+    time_of_day: Option<f32>,
+    weather: Option<String>,
+    lights: Option<bool>,
+}
+
+/// Jeu de la scène, prêt à être retouché.
+struct Open {
+    id: EntityId,
+    game: RaceGame,
+    points: Vec<(EntityId, TrackPoint, Transform3d)>,
+}
+
+impl Open {
+    fn nodes(&self) -> Vec<Node> {
+        let node = |(_, p, t): &(EntityId, TrackPoint, Transform3d)| node_of(&self.game, p, t);
+        self.points.iter().map(node).collect()
+    }
+}
+
+fn drive_json(drive: &TestDrive) -> Value {
+    json!({
+        "finished": drive.finished,
+        "laps_s": drive.laps,
+        "average_kmh": drive.average_kmh.round(),
+        "top_kmh": drive.top_kmh.round(),
+        "off_road_s": drive.off_road_s,
+        "stuck_at_m": drive.stuck_at_m,
+        "slowest": drive.slowest,
+    })
+}
+
+/// Composant à remplacer.
+fn set(id: EntityId, name: &str, value: Value) -> Command {
+    Command::SetComponent {
+        id,
+        name: name.to_owned(),
+        value,
+    }
+}
+
+/// Points de la route, à recréer dans l'ordre.
+fn point_commands(old: &[(EntityId, TrackPoint, Transform3d)], new: &[Node]) -> Vec<Command> {
+    let mut out: Vec<Command> = old
+        .iter()
+        .map(|(id, ..)| Command::DeleteEntity { id: *id })
+        .collect();
+    for (index, node) in new.iter().enumerate() {
+        let point = json!({
+            "Name": format!("Point {index}"),
+            "TrackPoint": { "index": index },
+            "Transform3d": { "translation": node.position.to_array() },
+        });
+        if let Value::Object(map) = point {
+            out.push(Command::CreateEntity {
+                id: None,
+                components: map.into_iter().collect(),
+                scene_order: None,
+            });
+        }
+    }
+    out
+}
+
+impl ToolContext<'_> {
+    fn race_file(&self, rel: &str) -> PathBuf {
+        self.assets_root.join(rel)
+    }
+
+    fn write(&self, rel: &str, contents: Vec<u8>) -> Option<Command> {
+        let path = self.race_file(rel);
+        (!std::fs::read(&path).is_ok_and(|old| old == contents)).then(|| Command::WriteFile {
+            path: path.to_string_lossy().into_owned(),
+            contents: Some(contents),
+        })
+    }
+
+    /// Installe les composants et les règles si l'hôte ne l'a pas fait.
+    fn race_ready(&mut self) -> Result<(), String> {
+        se_race::install(self.engine).map_err(|e| e.to_string())?;
+        assign_ids(&mut self.engine.world, &self.engine.registry);
+        Ok(())
+    }
+
+    fn race_open(&mut self) -> Result<Open, String> {
+        self.race_ready()?;
+        let world = &mut self.engine.world;
+        let (id, game) = world
+            .query::<(&EntityId, &RaceGame)>()
+            .iter(world)
+            .next()
+            .map(|(id, g)| (*id, g.clone()))
+            .ok_or("pas de jeu de voiture dans la scène : le créer avec race_create, ou ouvrir sa scène avec load_scene")?;
+        let points = track_points(world)
+            .into_iter()
+            .filter_map(|(id, p, t)| Some((id?, p, t)))
+            .collect();
+        Ok(Open { id, game, points })
+    }
+
+    /// Exécute une retouche : réglages, puis ce qui en dépend, d'un bloc. Rend la réponse
+    /// commune (tour d'essai si la route ou la voiture ont changé).
+    fn race_apply(
+        &mut self,
+        (client, tool): (&str, &str),
+        open: &Open,
+        mut game: RaceGame,
+        nodes: &[Node],
+        what: Option<Rebuild>,
+        mut extra: Vec<Command>,
+    ) -> Out {
+        game.validate().map_err(|e| e.to_string())?;
+        let mut drive = None;
+        if what.is_some() || game.skill.is_none() {
+            let ground = ground_of(&game, nodes).map_err(|e| e.to_string())?;
+            let params = game
+                .cars
+                .first()
+                .map(CarSpec::params)
+                .unwrap_or_else(|| CarSpec::default().params());
+            let result = test_drive(&ground, &params, 0.8, 1);
+            if !result.finished {
+                return Err(format!(
+                    "rien n'a changé : l'IA n'arrive pas au bout de ce circuit (arrêtée à {:.0} m). Élargir la route, adoucir le virage à cet endroit ou réduire le relief. Essai : {}",
+                    result.stuck_at_m.unwrap_or_default(),
+                    drive_json(&result)
+                ));
+            }
+            drive = Some(result);
+            game.skill = tune(&ground, &params, game.difficulty).map(|t| t.0);
+        }
+        // La partie en cours est quittée : une retouche s'applique au menu.
+        if se_race::systems::race_world(&mut self.engine.world).is_some() {
+            let _ = se_race::return_to_menu(&mut self.engine.world);
+        }
+        let mut commands = vec![set(
+            open.id,
+            "RaceGame",
+            serde_json::to_value(&game).map_err(|e| e.to_string())?,
+        )];
+        commands.append(&mut extra);
+        if game.title != open.game.title {
+            commands.extend(self.race_renamed(&open.game.title, &game.title));
+        }
+        if let Some(what) = what {
+            let root = self.assets_root.to_path_buf();
+            let world = &mut self.engine.world;
+            commands.extend(
+                rebuild_commands(world, &game, nodes, what, &|rel| root.join(rel))
+                    .map_err(|e| e.to_string())?,
+            );
+        }
+        if self.race_file(MENU_FILE).is_file() {
+            commands.extend(self.write(MENU_FILE, project::menu_screen(&game).into_bytes()));
+        }
+        // Le compteur retouché à la main reste tel quel tant que le classement ne change pas.
+        if game.ranked() != open.game.ranked() && self.race_file(HUD_FILE).is_file() {
+            commands.extend(self.write(HUD_FILE, project::hud_screen(&game).into_bytes()));
+        }
+        self.execute(
+            client,
+            tool,
+            Command::Batch {
+                label: format!("{tool} : {}", game.title),
+                commands,
+            },
+        )?;
+        self.race_save()?;
+        let summary = format!(
+            "« {} » : {}, {} voiture(s), {}",
+            game.title,
+            game.mode.name(),
+            game.cars.len(),
+            if game.closed {
+                format!("{} tour(s)", game.lap_count())
+            } else {
+                "un trajet".to_owned()
+            }
+        );
+        let mut answer =
+            json!({ "summary": summary, "scene": SCENE_FILE, "opponent_skill": game.skill });
+        if let Some(drive) = &drive {
+            answer["test_drive"] = drive_json(drive);
+        }
+        Ok((vec![json_text(&answer)], summary))
+    }
+
+    /// Enregistre la scène du jeu, si elle vient de `race_create`.
+    fn race_save(&mut self) -> Result<(), String> {
+        let path = self.race_file(SCENE_FILE);
+        if path.is_file() {
+            self.engine.save_scene(&path).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    fn race_create(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let a: CreateArgs = parse(args)?;
+        self.race_ready()?;
+        let ids = existing_ids(&mut self.engine.world);
+        let replaces = !ids.is_empty() || self.race_file(SCENE_FILE).exists();
+        if replaces && !confirmed(args) {
+            return Err(format!(
+                "confirmation requise : la scène ouverte ({} entités) et {SCENE_FILE} seront remplacées. Enregistrer la scène avec save_scene si elle compte, puis rappeler race_create avec \"confirm\": true (annulable avec undo)",
+                ids.len()
+            ));
+        }
+        let mut brief = Brief::from_text(&a.description);
+        let game = &mut brief.game;
+        if let Some(mode) = a.mode {
+            game.mode = mode;
+        }
+        if let Some(closed) = a.closed {
+            game.closed = closed;
+        }
+        if let Some(laps) = a.laps {
+            game.laps = laps;
+        }
+        if let Some(count) = a.cars {
+            resize_cars(game, count)?;
+        }
+        if let Some(landscape) = a.landscape {
+            game.landscape = landscape;
+        }
+        if let Some(difficulty) = a.difficulty {
+            game.difficulty = difficulty;
+        }
+        if let Some(title) = a.title {
+            game.title = title;
+        }
+        if let Some(length) = a.length {
+            brief.track.length = length;
+        }
+        if let Some(players) = a.players {
+            brief.players = players;
+        }
+        brief.track.validate().map_err(|e| e.to_string())?;
+        // Le tour d'essai départage les tracés : un circuit livré se termine toujours.
+        let seed = brief.track.seed;
+        let mut ready = None;
+        for attempt in 0..6 {
+            brief.track.seed = seed + attempt;
+            let nodes = project::rounded(
+                generate_nodes(&brief.track, &brief.game).map_err(|e| e.to_string())?,
+            );
+            let ground = ground_of(&brief.game, &nodes).map_err(|e| e.to_string())?;
+            let params = brief.game.cars[0].params();
+            let drive = test_drive(&ground, &params, 0.8, 1);
+            if drive.finished {
+                brief.game.skill = tune(&ground, &params, brief.game.difficulty).map(|t| t.0);
+                ready = Some(drive);
+                break;
+            }
+        }
+        let drive = ready.ok_or(
+            "aucun circuit praticable trouvé pour cette demande : essayer une autre longueur ou un relief plus doux",
+        )?;
+        let built = build_project(&brief).map_err(|e| e.to_string())?;
+
+        let mut commands: Vec<Command> = ids
+            .into_iter()
+            .map(|id| Command::DeleteEntity { id })
+            .collect();
+        for (rel, bytes) in built.files.into_iter().chain(built.scene.files) {
+            // Des commandes déjà réglées par le créateur du jeu restent les siennes.
+            if rel == "input.toml" && self.keeps_input(&rel) {
+                continue;
+            }
+            commands.extend(self.write(&rel, bytes));
+        }
+        let project_note = match self.race_project(&brief) {
+            Ok(command) => {
+                commands.extend(command);
+                None
+            }
+            Err(note) => Some(note),
+        };
+        let count = built.scene.entities.len();
+        commands.extend(built.scene.entities.into_iter().enumerate().map(|(i, c)| {
+            Command::CreateEntity {
+                id: None,
+                components: c,
+                scene_order: Some(i as u64),
+            }
+        }));
+        self.execute(
+            client,
+            "race_create",
+            Command::Batch {
+                label: format!("créer « {} »", brief.game.title),
+                commands,
+            },
+        )?;
+        self.race_save()?;
+        self.reload_race_screens();
+        let game = &brief.game;
+        let summary = format!(
+            "« {} » créé : {}, {:.0} m, {} voiture(s), {count} entités",
+            game.title,
+            game.mode.name(),
+            built.length,
+            game.cars.len(),
+        );
+        let answer = json!({
+            "summary": summary,
+            "scene": SCENE_FILE,
+            "server": SERVER_FILE,
+            "game": game,
+            "track": { "length_m": built.length.round(), "points": built.nodes.len() },
+            "sky": { "time_of_day": brief.time_of_day, "weather": brief.weather },
+            "players": brief.players,
+            "test_drive": drive_json(&drive),
+            "project": project_note,
+            "next": [
+                "screenshot pour voir le menu, puis race_control start et screenshot pour voir la course",
+                "race_track, race_track_point, race_rules, race_cars, race_scenery pour retoucher",
+                "race_control finish : l'IA termine la course",
+                "build_game pour obtenir le jeu à distribuer",
+            ],
+        });
+        Ok((vec![json_text(&answer)], summary))
+    }
+
+    /// `input.toml` du projet contient déjà les actions de conduite.
+    fn keeps_input(&self, rel: &str) -> bool {
+        std::fs::read_to_string(self.race_file(rel)).is_ok_and(|t| t.contains("race_throttle"))
+    }
+
+    /// Nouveau titre dans le `.seproj` et le `.seserver` du jeu.
+    fn race_renamed(&self, old: &str, new: &str) -> Vec<Command> {
+        let root = self.assets_root.parent().unwrap_or(Path::new("."));
+        let mut files = projects_in(root).unwrap_or_default();
+        files.push(self.race_file(SERVER_FILE));
+        files
+            .into_iter()
+            .filter_map(|path| {
+                let text = std::fs::read_to_string(&path).ok()?;
+                let next = project::renamed(&text, old, new);
+                (next != text).then(|| Command::WriteFile {
+                    path: path.to_string_lossy().into_owned(),
+                    contents: Some(next.into_bytes()),
+                })
+            })
+            .collect()
+    }
+
+    /// `.seproj` du dossier du projet, créé ou complété pour ce jeu.
+    fn race_project(&self, brief: &Brief) -> Result<Option<Command>, String> {
+        let root = self.assets_root.parent().unwrap_or(Path::new("."));
+        let found = projects_in(root).map_err(|e| e.to_string())?;
+        let assets = self
+            .assets_root
+            .file_name()
+            .map_or_else(|| "assets".to_owned(), |n| n.to_string_lossy().into_owned());
+        let (path, text) = match found.as_slice() {
+            [] => (
+                root.join("jeu.seproj"),
+                project::project_text(&brief.game.title, &assets),
+            ),
+            [only] => {
+                let mut file = se_build::ProjectFile::load(only).map_err(|e| e.to_string())?;
+                SCENE_FILE.clone_into(&mut file.start_scene);
+                for keep in project::KEEP {
+                    if !file.pipeline.keep.iter().any(|k| k == keep) {
+                        file.pipeline.keep.push(keep.to_owned());
+                    }
+                }
+                file.multiplayer = Some(se_build::MultiplayerSettings {
+                    server: SERVER_FILE.to_owned(),
+                    address: file
+                        .multiplayer
+                        .map_or_else(|| "127.0.0.1:5000".to_owned(), |m| m.address),
+                    menu: true,
+                });
+                (only.clone(), file.to_toml().map_err(|e| e.to_string())?)
+            }
+            _ => {
+                return Err(format!(
+                    "plusieurs .seproj dans « {} » : aucun n'a été modifié ; y mettre start_scene = \"{SCENE_FILE}\"",
+                    root.display()
+                ));
+            }
+        };
+        Ok(Some(Command::WriteFile {
+            path: path.to_string_lossy().into_owned(),
+            contents: Some(text.into_bytes()),
+        }))
+    }
+
+    /// Relit les écrans du jeu tout de suite (l'hôte ne les surveille que deux fois par seconde).
+    fn reload_race_screens(&mut self) {
+        if let Some(mut flow) = self.engine.world.get_non_send_mut::<se_ui::UiFlow>() {
+            let _ = flow.scan();
+        }
+    }
+
+    fn race_track(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let a: TrackArgs = parse(args)?;
+        let open = self.race_open()?;
+        let mut game = open.game.clone();
+        if let Some(width) = a.width {
+            game.width = width;
+        }
+        if let Some(banking) = a.banking {
+            game.banking = banking;
+        }
+        if let Some(barriers) = a.barriers {
+            game.barriers = barriers;
+        }
+        let closed_changed = a.closed.is_some_and(|c| c != game.closed);
+        if let Some(closed) = a.closed {
+            game.closed = closed;
+        }
+        let drawn = a.points.is_some();
+        let nodes = if let Some(points) = a.points {
+            points
+                .into_iter()
+                .map(|p| Node {
+                    position: Vec3::from(p),
+                    width: game.width,
+                    bank: None,
+                })
+                .collect()
+        } else if a.length.is_some() || a.twisty.is_some() || a.relief.is_some() || a.seed.is_some()
+        {
+            let old = ground_of(&open.game, &open.nodes()).map_err(|e| e.to_string())?;
+            let request = TrackRequest {
+                length: a.length.unwrap_or(old.track.length.round()),
+                twisty: a.twisty.unwrap_or(0.5),
+                relief: a.relief.unwrap_or(0.45),
+                seed: a.seed.unwrap_or(game.seed),
+            };
+            project::rounded(generate_nodes(&request, &game).map_err(|e| e.to_string())?)
+        } else if a.width.is_none()
+            && a.banking.is_none()
+            && a.barriers.is_none()
+            && !closed_changed
+        {
+            return Err("rien à changer : donner length, twisty, relief, seed, points, width, banking, barriers ou closed".to_owned());
+        } else {
+            let mut nodes = open.nodes();
+            if a.width.is_some() {
+                for node in &mut nodes {
+                    node.width = game.width;
+                }
+            }
+            nodes
+        };
+        // Points gardés : les réglages de chacun aussi.
+        let kept = !drawn && nodes.len() == open.points.len() && {
+            let same = |(n, (_, _, t)): (&Node, &(EntityId, TrackPoint, Transform3d))| {
+                n.position == t.translation
+            };
+            nodes.iter().zip(&open.points).all(same)
+        };
+        let extra = if kept {
+            let wide = |(id, p, _): &(EntityId, TrackPoint, Transform3d)| {
+                let point = TrackPoint { width: None, ..*p };
+                let value = serde_json::to_value(point).unwrap_or_default();
+                (a.width.is_some() && p.width.is_some()).then(|| set(*id, "TrackPoint", value))
+            };
+            open.points.iter().filter_map(wide).collect()
+        } else {
+            point_commands(&open.points, &nodes)
+        };
+        self.race_apply(
+            (client, "race_track"),
+            &open,
+            game,
+            &nodes,
+            Some(Rebuild::All),
+            extra,
+        )
+    }
+
+    fn race_track_point(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let a: PointArgs = parse(args)?;
+        let open = self.race_open()?;
+        let count = open.points.len();
+        let Some((id, point, transform)) = open.points.get(a.index).cloned() else {
+            return Err(format!(
+                "point {} introuvable ; points : 0 à {}",
+                a.index,
+                count.saturating_sub(1)
+            ));
+        };
+        let mut nodes = open.nodes();
+        let mut extra = Vec::new();
+        let renumber = |extra: &mut Vec<Command>, from: usize, shift: i64| {
+            for (i, (id, p, _)) in open.points.iter().enumerate().skip(from) {
+                let index = (i as i64 + shift) as u32;
+                let value = serde_json::to_value(TrackPoint { index, ..*p }).unwrap_or_default();
+                extra.push(set(*id, "TrackPoint", value));
+                extra.push(set(*id, "Name", json!(format!("Point {index}"))));
+            }
+        };
+        match a.action.as_deref().unwrap_or("move") {
+            "move" => {
+                let mut t = transform;
+                if let Some(p) = a.position {
+                    t.translation = Vec3::from(p);
+                }
+                if let Some(o) = a.offset {
+                    t.translation += Vec3::from(o);
+                }
+                let p = TrackPoint {
+                    index: point.index,
+                    width: a.width.or(point.width),
+                    bank: a.bank.or(point.bank),
+                };
+                if (p, t) == (point, transform) {
+                    return Err(
+                        "rien à changer : donner position, offset, width ou bank".to_owned()
+                    );
+                }
+                nodes[a.index] = node_of(&open.game, &p, &t);
+                extra.push(set(
+                    id,
+                    "TrackPoint",
+                    serde_json::to_value(p).map_err(|e| e.to_string())?,
+                ));
+                extra.push(set(
+                    id,
+                    "Transform3d",
+                    serde_json::to_value(t).map_err(|e| e.to_string())?,
+                ));
+            }
+            "add" => {
+                let next = &nodes[(a.index + 1) % count];
+                let middle = if a.index + 1 == count && !open.game.closed {
+                    // Prolonge la route dans sa direction.
+                    let before = nodes[count.saturating_sub(2)].position;
+                    nodes[a.index].position + (nodes[a.index].position - before)
+                } else {
+                    (nodes[a.index].position + next.position) * 0.5
+                };
+                let position =
+                    a.position.map_or(middle, Vec3::from) + a.offset.map_or(Vec3::ZERO, Vec3::from);
+                let p = TrackPoint {
+                    index: a.index as u32 + 1,
+                    width: a.width,
+                    bank: a.bank,
+                };
+                let t = Transform3d {
+                    translation: position,
+                    ..Transform3d::default()
+                };
+                nodes.insert(a.index + 1, node_of(&open.game, &p, &t));
+                renumber(&mut extra, a.index + 1, 1);
+                let point = json!({
+                    "Name": format!("Point {}", a.index + 1),
+                    "TrackPoint": p,
+                    "Transform3d": t,
+                });
+                if let Value::Object(map) = point {
+                    extra.push(Command::CreateEntity {
+                        id: None,
+                        components: map.into_iter().collect(),
+                        scene_order: None,
+                    });
+                }
+            }
+            "remove" => {
+                nodes.remove(a.index);
+                extra.push(Command::DeleteEntity { id });
+                renumber(&mut extra, a.index + 1, -1);
+            }
+            other => {
+                return Err(format!(
+                    "action « {other} » inconnue ; actions : move, add, remove"
+                ));
+            }
+        }
+        let game = open.game.clone();
+        self.race_apply(
+            (client, "race_track_point"),
+            &open,
+            game,
+            &nodes,
+            Some(Rebuild::All),
+            extra,
+        )
+    }
+
+    fn race_rules(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let a: RulesArgs = parse(args)?;
+        if args.is_empty() {
+            return Err("rien à changer : donner title, mode, laps, duration, countdown, difficulty, traffic, music ou players".to_owned());
+        }
+        let open = self.race_open()?;
+        let mut game = open.game.clone();
+        let mut what = None;
+        if let Some(title) = a.title {
+            game.title = title;
+        }
+        if let Some(laps) = a.laps {
+            game.laps = laps;
+        }
+        if let Some(duration) = a.duration {
+            game.duration = duration;
+        }
+        if let Some(countdown) = a.countdown {
+            game.countdown = countdown;
+        }
+        if let Some(music) = a.music {
+            if !music.is_empty() && !self.race_file(&music).is_file() {
+                return Err(format!("musique « {music} » introuvable dans les assets"));
+            }
+            game.music = music;
+        }
+        if let Some(difficulty) = a.difficulty {
+            game.difficulty = difficulty;
+            game.skill = None;
+        }
+        if let Some(mode) = a.mode
+            && mode != game.mode
+        {
+            game.mode = mode;
+            what = Some(Rebuild::All);
+        }
+        if let Some(traffic) = a.traffic
+            && traffic != game.traffic
+        {
+            game.traffic = traffic;
+            what = what.or(Some(Rebuild::Cars));
+        }
+        let mut extra = Vec::new();
+        if let Some(players) = a.players {
+            if !(1..=MAX_CARS as u32).contains(&players) {
+                return Err(format!("players = {players} hors limites (1 à {MAX_CARS})"));
+            }
+            if game.cars.len() < players as usize {
+                return Err(format!(
+                    "{players} joueurs pour {} voiture(s) : ajouter des voitures d'abord (race_cars, count)",
+                    game.cars.len()
+                ));
+            }
+            let text = project::server_config(&game.title, players);
+            extra.extend(self.write(SERVER_FILE, text.into_bytes()));
+        }
+        let nodes = open.nodes();
+        self.race_apply((client, "race_rules"), &open, game, &nodes, what, extra)
+    }
+
+    fn race_cars(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let a: CarsArgs = parse(args)?;
+        let open = self.race_open()?;
+        let mut game = open.game.clone();
+        if let Some(count) = a.count {
+            resize_cars(&mut game, count)?;
+        }
+        let total = game.cars.len();
+        let range = match &a.car {
+            None => 0..1,
+            Some(Value::String(s)) if s == "all" => 0..total,
+            Some(Value::String(s)) if s == "opponents" => 1..total,
+            Some(v) => {
+                let n = v
+                    .as_u64()
+                    .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                    .ok_or("`car` : numéro de voiture, \"all\" ou \"opponents\"")?
+                    as usize;
+                if n >= total {
+                    return Err(format!(
+                        "voiture {n} introuvable ; voitures : 0 (joueur) à {}",
+                        total - 1
+                    ));
+                }
+                n..n + 1
+            }
+        };
+        let color = a.color.as_deref().map(color_of).transpose()?;
+        if let Some(model) = a.model.as_deref().filter(|m| !m.is_empty())
+            && !self.race_file(model).is_file()
+        {
+            return Err(format!("modèle « {model} » introuvable dans les assets"));
+        }
+        let single = range.len() == 1 && a.count.is_none();
+        let first = range.start;
+        for car in &mut game.cars[range] {
+            if let Some(name) = &a.name {
+                car.name.clone_from(name);
+            }
+            if let Some(style) = a.style {
+                car.style = style;
+            }
+            if let Some(color) = &color {
+                car.color.clone_from(color);
+            }
+            if let Some(handling) = a.handling {
+                car.handling = handling;
+            }
+            if let Some(speed) = a.max_speed {
+                car.max_speed_kmh = Some(speed);
+            }
+            if let Some(model) = &a.model {
+                car.model = (!model.is_empty()).then(|| model.clone());
+            }
+        }
+        // La voiture qui avait déjà cette couleur prend l'ancienne : deux voitures ne se
+        // confondent pas.
+        if let (true, Some(color)) = (single, &color)
+            && let Some(old) = open.game.cars.get(first).map(|c| c.color.clone())
+            && let Some((_, twin)) = game
+                .cars
+                .iter_mut()
+                .enumerate()
+                .find(|(i, c)| *i != first && c.color == *color)
+        {
+            twin.color = old;
+        }
+        if game.cars == open.game.cars {
+            return Err(
+                "rien à changer : donner count, name, style, color, handling, max_speed ou model"
+                    .to_owned(),
+            );
+        }
+        // La taille de la grille change le décor du départ ; une couleur, non.
+        let what = if game.cars.len() == open.game.cars.len() {
+            Rebuild::Cars
+        } else {
+            Rebuild::All
+        };
+        let nodes = open.nodes();
+        self.race_apply(
+            (client, "race_cars"),
+            &open,
+            game,
+            &nodes,
+            Some(what),
+            Vec::new(),
+        )
+    }
+
+    fn race_scenery(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let a: SceneryArgs = parse(args)?;
+        let open = self.race_open()?;
+        let mut game = open.game.clone();
+        if let Some(landscape) = a.landscape {
+            game.landscape = landscape;
+        }
+        if let Some(decor) = a.decor {
+            game.decor = decor;
+        }
+        if let Some(seed) = a.seed {
+            game.seed = seed;
+        }
+        let mut extra = Vec::new();
+        if a.time_of_day.is_some() || a.weather.is_some() {
+            let world = &mut self.engine.world;
+            let (id, mut sky) = world
+                .query::<(&EntityId, &Environment)>()
+                .iter(world)
+                .next()
+                .map(|(id, e)| (*id, *e))
+                .ok_or("pas de ciel (composant Environment) dans la scène")?;
+            if let Some(time) = a.time_of_day {
+                if !(0.0..=24.0).contains(&time) {
+                    return Err(format!("time_of_day = {time} hors limites (0 à 24)"));
+                }
+                sky.time_of_day = time;
+                game.lit = is_night(time);
+            }
+            if let Some(weather) = a.weather {
+                sky.weather = serde_json::from_value(json!(weather)).map_err(|e| e.to_string())?;
+            }
+            extra.push(set(
+                id,
+                "Environment",
+                serde_json::to_value(sky).map_err(|e| e.to_string())?,
+            ));
+        }
+        if let Some(lights) = a.lights {
+            game.lit = lights;
+        }
+        let what = (game != open.game).then_some(Rebuild::All);
+        if what.is_none() && extra.is_empty() {
+            return Err(
+                "rien à changer : donner landscape, decor, seed, time_of_day, weather ou lights"
+                    .to_owned(),
+            );
+        }
+        let nodes = open.nodes();
+        self.race_apply((client, "race_scenery"), &open, game, &nodes, what, extra)
+    }
+
+    fn race_test(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let laps = args
+            .get("laps")
+            .and_then(Value::as_u64)
+            .unwrap_or(1)
+            .clamp(1, 10) as u32;
+        let wants_tune = args.get("tune").and_then(Value::as_bool) == Some(true);
+        let open = self.race_open()?;
+        let mut game = open.game.clone();
+        let nodes = open.nodes();
+        let ground = ground_of(&game, &nodes).map_err(|e| e.to_string())?;
+        let params = game
+            .cars
+            .first()
+            .map(CarSpec::params)
+            .unwrap_or_else(|| CarSpec::default().params());
+        let drive = test_drive(&ground, &params, 0.8, laps);
+        let mut answer = drive_json(&drive);
+        answer["length_m"] = json!(ground.track.length.round());
+        answer["tightest_radius_m"] = json!(ground.track.tightest_radius().round());
+        let mut summary = if drive.finished {
+            format!("circuit terminé, {:.0} km/h de moyenne", drive.average_kmh)
+        } else {
+            format!(
+                "circuit non terminé, arrêtée à {:.0} m",
+                drive.stuck_at_m.unwrap_or_default()
+            )
+        };
+        if wants_tune {
+            let (skill, reference, lap) = tune(&ground, &params, game.difficulty)
+                .ok_or("réglage impossible : le circuit ne se termine pas")?;
+            answer["tuned"] = json!({
+                "difficulty": game.difficulty.name(),
+                "opponent_skill": skill,
+                "best_lap_s": reference,
+                "opponent_lap_s": lap,
+            });
+            game.skill = Some(skill);
+            self.race_apply(
+                (client, "race_test_drive"),
+                &open,
+                game,
+                &nodes,
+                None,
+                Vec::new(),
+            )?;
+            summary.push_str(", adversaires réglés");
+        }
+        Ok((vec![json_text(&answer)], summary))
+    }
+
+    fn race_control(&mut self, args: &Map<String, Value>) -> Out {
+        self.race_open()?;
+        let action = arg_str(args, "action")?;
+        let world = &mut self.engine.world;
+        let mut note = String::new();
+        match action {
+            "start" => {
+                se_race::start_race(world)?;
+                if self.run.paused {
+                    note = " (moteur en pause : run ou step pour avancer)".to_owned();
+                }
+            }
+            "menu" => se_race::return_to_menu(world)?,
+            "pause" | "resume" => {
+                let paused = action == "pause";
+                if let Some(mut flow) = world.get_non_send_mut::<se_ui::UiFlow>() {
+                    let screen = if paused { "course_pause" } else { "course_hud" };
+                    let open = if paused {
+                        flow.open(screen)
+                    } else {
+                        flow.reset(screen)
+                    };
+                    open.map_err(|e| e.to_string())?;
+                }
+                self.race_state(|s| s.paused = paused);
+            }
+            "autopilot" => {
+                let on = args.get("on").and_then(Value::as_bool).unwrap_or(true);
+                self.race_state(|s| s.autopilot = on);
+            }
+            "finish" => note = self.race_finish()?,
+            other => {
+                return Err(format!(
+                    "action « {other} » inconnue ; actions : start, menu, pause, resume, autopilot, finish"
+                ));
+            }
+        }
+        let report = se_race::race_report(&mut self.engine.world).ok_or("partie introuvable")?;
+        Ok((
+            vec![json_text(&report)],
+            format!("jeu de voiture : {action}{note}"),
+        ))
+    }
+
+    fn race_state(&mut self, change: impl Fn(&mut RaceState)) {
+        let world = &mut self.engine.world;
+        let mut games = world.query_filtered::<&mut RaceState, With<RaceGame>>();
+        for mut state in games.iter_mut(world) {
+            change(&mut state);
+        }
+    }
+
+    fn race_phase(&mut self) -> Phase {
+        let world = &mut self.engine.world;
+        let mut games = world.query_filtered::<&RaceState, With<RaceGame>>();
+        games.iter(world).next().map_or(Phase::Menu, |s| s.phase)
+    }
+
+    /// L'IA prend le volant et joue la course jusqu'au bout, sans attendre le temps réel.
+    fn race_finish(&mut self) -> Result<String, String> {
+        let (_, game) =
+            se_race::systems::race_game(&mut self.engine.world).ok_or("partie introuvable")?;
+        if game.mode == RaceMode::FreeRoam {
+            return Err(
+                "la conduite libre n'a pas d'arrivée : utiliser race_test_drive".to_owned(),
+            );
+        }
+        if matches!(self.race_phase(), Phase::Menu | Phase::Finished) {
+            se_race::start_race(&mut self.engine.world)?;
+        }
+        self.race_state(|s| {
+            s.autopilot = true;
+            s.paused = false;
+        });
+        let begin = self.engine.tick_count();
+        while self.race_phase() != Phase::Finished {
+            if self.engine.tick_count() - begin > MAX_RUN_TICKS {
+                self.race_state(|s| s.autopilot = false);
+                return Err("la course n'est pas terminée après 30 minutes de jeu : voir race_status et race_test_drive".to_owned());
+            }
+            self.engine.run_ticks(20);
+        }
+        self.race_state(|s| s.autopilot = false);
+        let seconds = (self.engine.tick_count() - begin) as f64 * self.engine.step().as_secs_f64();
+        Ok(format!(" : course jouée en {seconds:.0} s de jeu"))
+    }
+
+    fn race_status(&mut self) -> Out {
+        let open = self.race_open()?;
+        let nodes = open.nodes();
+        let points: Vec<Value> = nodes
+            .iter()
+            .enumerate()
+            .map(|(i, n)| {
+                json!({
+                    "index": i,
+                    "id": open.points[i].0.0,
+                    "position": n.position.to_array(),
+                    "width": n.width,
+                    "bank": n.bank.map(f32::to_degrees),
+                })
+            })
+            .collect();
+        let track = match ground_of(&open.game, &nodes) {
+            Ok(g) => json!({
+                "length_m": g.track.length.round(),
+                "climb_m": g.track.climb().round(),
+                "tightest_radius_m": g.track.tightest_radius().round(),
+            }),
+            Err(e) => json!({ "problem": e.to_string() }),
+        };
+        let stale = se_race::scene::is_stale(&mut self.engine.world);
+        let report = se_race::race_report(&mut self.engine.world);
+        let answer = json!({
+            "id": open.id.0,
+            "game": open.game,
+            "track": track,
+            "points": points,
+            "road_up_to_date": !stale,
+            "race": report,
+        });
+        let summary = format!("« {} », {} points de route", open.game.title, nodes.len());
+        Ok((vec![json_text(&answer)], summary))
+    }
+
+    /// Aiguille les outils `race_*` (`None` : autre outil).
+    pub(crate) fn call_race(
+        &mut self,
+        client: &str,
+        tool: &str,
+        args: &Map<String, Value>,
+    ) -> Option<Out> {
+        Some(match tool {
+            "race_create" => self.race_create(client, args),
+            "race_track" => self.race_track(client, args),
+            "race_track_point" => self.race_track_point(client, args),
+            "race_rules" => self.race_rules(client, args),
+            "race_cars" => self.race_cars(client, args),
+            "race_scenery" => self.race_scenery(client, args),
+            "race_test_drive" => self.race_test(client, args),
+            "race_control" => self.race_control(args),
+            "race_status" => self.race_status(),
+            _ => return None,
+        })
+    }
+}
+
+/// Ajoute des voitures d'autres couleurs, ou retire les dernières.
+fn resize_cars(game: &mut RaceGame, count: usize) -> Result<(), String> {
+    if !(1..=MAX_CARS).contains(&count) {
+        return Err(format!("{count} voitures : de 1 à {MAX_CARS}"));
+    }
+    let old = game.cars.len();
+    if count > old {
+        let model = game.cars.last().cloned().unwrap_or_default();
+        game.cars
+            .extend(default_cars(count).into_iter().skip(old).map(|c| CarSpec {
+                style: if old > 1 { model.style } else { c.style },
+                handling: model.handling,
+                ..c
+            }));
+    }
+    game.cars.truncate(count);
+    Ok(())
+}

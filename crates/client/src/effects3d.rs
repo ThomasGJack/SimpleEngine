@@ -201,6 +201,15 @@ pub fn particle_system(key: u64, transform: Mat4, p: &se_ecs::ParticleEmitter) -
             intensity: p.intensity,
             additive: p.blend == ParticleBlend::Additive,
             seed: p.seed,
+            burst: p.burst,
+            start: 0.0,
+            repeat: p.repeat,
+            collide: p.collide,
+            bounce: p.bounce.clamp(0.0, 1.0),
+            friction: p.friction.max(0.0),
+            lit: p.lit,
+            streak: p.streak.clamp(0.0, 1.0),
+            soft: p.soft.max(0.0),
         },
     }
 }

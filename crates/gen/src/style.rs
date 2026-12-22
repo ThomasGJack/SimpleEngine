@@ -224,6 +224,7 @@ impl StyleGuide {
             base_color: [lin(c[0]), lin(c[1]), lin(c[2]), 1.0],
             roughness: if metal { 0.45 } else { self.roughness },
             metallic: if metal { 0.8 } else { 0.0 },
+            emissive: [0.0; 3],
             texture: None,
         }
     }

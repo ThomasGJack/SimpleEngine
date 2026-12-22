@@ -285,8 +285,8 @@ fn fire_spreads_from_the_table_to_the_curtain_then_water_stops_it() {
         if gpu {
             s.shot(
                 name,
-                json!([0.6, 1.9, 3.2]),
-                json!([0, 0.9, 0]),
+                json!([2.4, 1.9, 4.4]),
+                json!([0, 1.2, 0]),
                 [1000, 640],
             );
         }
@@ -299,7 +299,10 @@ fn fire_spreads_from_the_table_to_the_curtain_then_water_stops_it() {
         seconds += 5;
         assert!(!s.burning(wall) && seconds < 900, "{seconds} s");
     }
-    println!("le rideau prend feu après {seconds} s");
+    println!(
+        "le rideau prend feu après {seconds} s, la table donne {} kW",
+        s.state(table)["power_kw"]
+    );
     view(&mut s, "feu_1_rideau");
     // Ce que subirait quelqu'un debout à côté.
     let near = s.json("heat_at", json!({ "position": [0.0, 1.5, 0.9] }));
