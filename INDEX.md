@@ -282,7 +282,7 @@ Composants dans `crates/ecs/src/gas.rs` (`GasVolume`, `GasLink`, `GasPiston`, `G
 | `flow` | `crates/wind/src/flow.rs` | `FlowLimits` | Carte des abris : écoulement autour du décor immobile, calculé sur un fil à part |
 | `source` | `crates/wind/src/source.rs` | `RotorWash`, `RotorWashes` (phase 169) | Ventilateur, souffle d'hélicoptère, tornade |
 | `drag` | `crates/wind/src/drag.rs` | `Airfoil`, `AirPush`, `AIR_DENSITY` | Traînée, soulèvement et couple selon la forme de collision |
-| `system` | `crates/wind/src/system.rs` | `install_wind`, `wind_step`, `refresh_field`, `WindConfig`, `WindReport` | Système à pas fixe, avant la physique 3D |
+| `system` | `crates/wind/src/system.rs` | `install_wind`, `wind_step`, `refresh_field`, `is_settling` (carte des abris pas encore prête), `WindConfig`, `WindReport` | Système à pas fixe, avant la physique 3D |
 | `patch` | `crates/wind/src/patch.rs` | `WindPatch` | Vent autour de la caméra pour l'herbe, les arbres et la pluie |
 | `sound` | `crates/wind/src/sound.rs` | `WindSound`, `leaves_near`, `WindField::sound` | Souffle, sifflement et feuillage entendus en un point |
 | `authoring` | `crates/wind/src/authoring.rs` | `WindRequest`, `SourceRequest`, `ClothRequest`, `Plan`, `*_command`, `describe_at`, `describe_state` | Commandes annulables communes au MCP, à Luau et à l'éditeur |
@@ -986,7 +986,7 @@ Tests et démo :
 |---|---|---|---|
 | racine (phase 115) | `crates/walk/src/lib.rs` | `WalkConfig` (`from_section`) | Section `[character]` du `.seserver`, envoyée aux clients |
 | `server` | `crates/walk/src/server.rs` | `ServerCharacters` | Branche la règle de marche sur `NetServer::set_walker` |
-| `client` | `crates/walk/src/client.rs` | `ClientCharacters` (`walker`, `lend`, `take_back`, `mirror`), `Colliders` | La même règle dans la prédiction ; `Colliders` : obstacles d'un client sans moteur (navigateur) |
+| `client` | `crates/walk/src/client.rs` | `ClientCharacters` (`walker`, `lend`, `take_back`, `mirror`), `Colliders` | La même règle dans la prédiction ; `Colliders` : obstacles et vent d'un client sans moteur (navigateur ; `set_environment`, `is_settling`) |
 
 ### net (`se_net`)
 
@@ -1443,7 +1443,7 @@ Tests : `crates/build/tests/pak_dist.rs` (aller-retour build → montage, déter
 
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
-| `session` | `crates/web/src/session.rs` | `WebSession` (`new(nom, transport_fiable)`, `update`, `view`, `scene`, `status`, `state`, `player`, `lost`, champ `client`), `WebScene` (`own`, `own_position_3d`), `DrawEntity`, `DrawAnimation`, `SessionState`, `SessionStatus`, `ViewEntity` | Partie vue du navigateur, indépendante du transport : `hello`, apparitions, composants répliqués (`Sprite`, `Model3d`, `Animator`, `DirectionalLight`), instantanés, entrées redondantes, prédiction du joueur local, interpolation des autres, clips marche / repos des avatars |
+| `session` | `crates/web/src/session.rs` | `WebSession` (`new(nom, transport_fiable)`, `update`, `is_ready` (carte et vent prêts), `view`, `scene`, `status`, `state`, `player`, `lost`, champ `client`), `WebScene` (`own`, `own_position_3d`), `DrawEntity`, `DrawAnimation`, `SessionState`, `SessionStatus`, `ViewEntity` | Partie vue du navigateur, indépendante du transport : `hello`, apparitions, composants répliqués (`Sprite`, `Model3d`, `Animator`, `DirectionalLight`), instantanés, entrées redondantes, prédiction du joueur local, interpolation des autres, clips marche / repos des avatars |
 | `browser` (wasm32) | `crates/web/src/browser.rs` | `start` (`#[wasm_bindgen(start)]`) | Adresse de la page (`wt`, `wt_socket`, `cert`, `ws`, `ws_socket`, `name`, `backend=webgl`, `assets` ; mode sécurisé : `wt_token` ou `ws_token`, jeton qui porte l'adresse du serveur), WebTransport sinon WebSocket, clavier, `requestAnimationFrame`, état JSON dans `window.__toile` (dont `render`), paniques dans la console |
 | `canvas` (wasm32) | `crates/web/src/canvas.rs` | `Renderer` (`new`, `draw`, `report`), `RenderReport` | Rendu par `se_render` : `SpriteRenderer` (2D) et `Renderer3d` (3D, caméra qui suit le joueur, qualité basse), vue sRGB ; PNG et `.glb` téléchargés à la demande (repère de couleur en attendant) ; erreurs GPU relevées ; capture `window.__toile_want_capture` → `window.__toile_capture` (PNG) |
 
