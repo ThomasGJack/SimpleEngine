@@ -154,6 +154,22 @@ declare liquid: {
     optics: (args: {liquid: string, angles: {number}?, meters: {number}?}) -> any,
 }
 
+-- Atelier de véhicules : créer, régler, réparer pièce par pièce
+declare vehicle: {
+    -- Crée un véhicule d'une phrase, d'un exemple ou de pièces, et le pose dans la scène.
+    create: (args: {text: string?, example: string?, family: string?, parts: any?, assist: number?, wear: number?, position: {number}?, yaw: number?, name: string?}) -> EntityId,
+    -- Noms des exemples de l'atelier : un ou plusieurs par famille de véhicule.
+    examples: () -> {string},
+    -- Masse (kg), vitesse, énergie restante (0 à 1) et état de chaque pièce (0 à 100).
+    state: (vehicle: EntityId) -> {family: string, mass: number, speed_kmh: number, energy_left: number, parts: {{name: string, kind: string, state: number}}},
+    -- Règle une pièce pendant la partie, ou en ajoute une (kind, size), et renvoie la masse du véhicule (kg).
+    set_part: (vehicle: EntityId, part: string, settings: any) -> number,
+    -- Retire une pièce et renvoie la masse du véhicule (kg).
+    remove_part: (vehicle: EntityId, part: string) -> number,
+    -- Répare une pièce, ou tout le véhicule et son plein, et renvoie les pièces réparées.
+    repair: (vehicle: EntityId, part: string?) -> {string},
+}
+
 -- Caméra du jeu
 declare camera: {
     -- Caméra du jeu, ou nil s'il n'y en a pas encore.
@@ -768,20 +784,4 @@ declare talk: {
     reload: (args: {prefix: string?}?) -> {reloaded: {string}},
     -- Règle les dialogues générés. tier : "auto", "petit", "micro" ou "ecrit" (répliques écrites seulement).
     configure: (args: {micro_model: string?, min_words_per_s: number?, enabled: boolean?, tier: string?}) -> {micro_model: string, tier: string},
-}
-
--- Fonctions globales
-declare vehicle: {
-    -- Crée un véhicule d'une phrase, d'un exemple ou de pièces, et le pose dans la scène.
-    create: (args: {text: string?, example: string?, family: string?, parts: any?, assist: number?, wear: number?, position: {number}?, yaw: number?, name: string?}) -> EntityId,
-    -- Noms des exemples de l'atelier : un ou plusieurs par famille de véhicule.
-    examples: () -> {string},
-    -- Masse (kg), vitesse, énergie restante (0 à 1) et état de chaque pièce (0 à 100).
-    state: (vehicle: EntityId) -> {family: string, mass: number, speed_kmh: number, energy_left: number, parts: {{name: string, kind: string, state: number}}},
-    -- Règle une pièce pendant la partie, ou en ajoute une (kind, size), et renvoie la masse du véhicule (kg).
-    set_part: (vehicle: EntityId, part: string, settings: any) -> number,
-    -- Retire une pièce et renvoie la masse du véhicule (kg).
-    remove_part: (vehicle: EntityId, part: string) -> number,
-    -- Répare une pièce, ou tout le véhicule et son plein, et renvoie les pièces réparées.
-    repair: (vehicle: EntityId, part: string?) -> {string},
 }
