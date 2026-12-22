@@ -14,7 +14,8 @@ use std::time::Duration;
 use editor::state::{EditorState, Severity};
 use se_build::{BuildOptions, DistPlatform, ProjectFile, build, mount_pak, upgrade};
 use se_net::ServerConfig;
-use server::GameServer;
+use se_script::{LogLevel, ScriptHost};
+use server::{GameServer, ServerSetup};
 
 /// Durée jouée par scène : 3 s à 20 Hz.
 const TICKS: u64 = 60;
@@ -197,8 +198,19 @@ fn projects_of_every_published_version_open_play_and_build() {
                 port: 0,
                 ..ServerConfig::load(&file).unwrap()
             };
-            match GameServer::new(&config) {
-                Ok(mut server) => (0..TICKS).for_each(|_| server.tick()),
+            let resources = work.join("projet/assets/resources");
+            let setup = ServerSetup {
+                resources: Some(&resources),
+                ..ServerSetup::default()
+            };
+            match GameServer::with_setup(&config, setup) {
+                Ok(mut server) => {
+                    (0..TICKS).for_each(|_| server.tick());
+                    if let Some(host) = server.engine.world.get_non_send::<ScriptHost>() {
+                        let lines = host.logs.entries().filter(|l| l.level == LogLevel::Error);
+                        found.extend(lines.map(|l| format!("{} : {l}", file.display())));
+                    }
+                }
                 Err(e) => found.push(format!("{} : {e:#}", file.display())),
             }
         }

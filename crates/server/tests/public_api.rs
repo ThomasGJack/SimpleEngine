@@ -22,7 +22,7 @@ use se_mcp::ToolDef;
 use se_net::ServerConfig;
 use se_script::ScriptHost;
 use serde_json::{Value, json};
-use server::GameServer;
+use server::{GameServer, ServerSetup};
 
 /// Constantes `*_VERSION` qui ne décrivent pas un fichier de jeu : protocoles, caches, fichiers
 /// que le moteur écrit et relit seul.
@@ -157,7 +157,14 @@ fn current() -> PublicApi {
         port: 0,
         ..ServerConfig::load(&root().join("assets/server.seserver")).unwrap()
     };
-    let mut server = GameServer::new(&config).unwrap();
+    let mut server = {
+        let resources = root().join("assets/resources");
+        let setup = ServerSetup {
+            resources: Some(&resources),
+            ..ServerSetup::default()
+        };
+        GameServer::with_setup(&config, setup).unwrap()
+    };
     add_engine(&mut api, &mut server.engine);
     add_tools(&mut api, se_mcp::tool_defs());
     add_tools(&mut api, editor::mcp_tools::editor_tool_defs());

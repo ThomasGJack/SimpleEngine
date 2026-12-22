@@ -1,1 +1,4751 @@
-{"version":"0.1.0","luau":["entity.get"],"mcp":{"run":{"params":[],"required":[]}},"components":{},"formats":{}}
+{
+  "version": "0.1.0",
+  "luau": [
+    "anim.play_emote",
+    "anim.push",
+    "anim.ragdoll",
+    "anim.ragdoll_state",
+    "anim.set_param",
+    "anim.start_interaction",
+    "anim.trigger",
+    "anim.trip",
+    "auction.buy",
+    "auction.cancel",
+    "auction.list",
+    "auction.search",
+    "audio.music",
+    "audio.music_state",
+    "audio.play",
+    "audio.release_music_state",
+    "audio.set_volume",
+    "audio.stop_music",
+    "audio.volume",
+    "craft.cancel",
+    "craft.queue",
+    "craft.recipes",
+    "craft.start",
+    "data.define_dialogue",
+    "data.define_item",
+    "data.define_job",
+    "data.define_quest",
+    "data.define_recipe",
+    "data.define_skill",
+    "data.items",
+    "data.load",
+    "data.shops",
+    "data.sources",
+    "dialogue.choose",
+    "dialogue.end",
+    "dialogue.list",
+    "dialogue.start",
+    "dialogue.view",
+    "director.set",
+    "director.status",
+    "director.trigger",
+    "dispatch.accept",
+    "dispatch.close",
+    "dispatch.list",
+    "dungeon.enter",
+    "dungeon.leave",
+    "dungeon.status",
+    "economy.audit",
+    "entity.create",
+    "entity.delete",
+    "entity.exists",
+    "entity.get",
+    "entity.remove",
+    "entity.set",
+    "estate.buy",
+    "estate.create",
+    "estate.enter",
+    "estate.get",
+    "estate.give_key",
+    "estate.list",
+    "estate.lock",
+    "estate.sell",
+    "events.emit",
+    "events.since",
+    "i18n.language",
+    "i18n.languages",
+    "i18n.set_language",
+    "i18n.t",
+    "input.actions",
+    "input.axis",
+    "input.just_pressed",
+    "input.just_released",
+    "input.key_down",
+    "input.pressed",
+    "input.value",
+    "inventory.count",
+    "inventory.get",
+    "inventory.give",
+    "inventory.has",
+    "inventory.move",
+    "inventory.open",
+    "inventory.take",
+    "inventory.transfer",
+    "job.get",
+    "job.join",
+    "job.leave",
+    "job.list",
+    "life.add_moodlet",
+    "life.definitions",
+    "life.do",
+    "life.interact",
+    "life.make_object",
+    "life.relations",
+    "life.set_autonomy",
+    "life.spawn",
+    "life.status",
+    "life.stop",
+    "log.error",
+    "log.info",
+    "log.warn",
+    "medic.heal",
+    "medic.revive",
+    "mmo.attack",
+    "mmo.heal",
+    "mmo.set_class",
+    "mmo.taunt",
+    "npc.memories",
+    "npc.observe",
+    "npc.place",
+    "npc.remember",
+    "npc.say",
+    "npc.set_var",
+    "npc.spawn",
+    "npc.spawn_many",
+    "npc.stats",
+    "npc.status",
+    "npc.talk",
+    "party.create",
+    "party.get",
+    "party.join",
+    "party.leave",
+    "phone.emergency",
+    "phone.get",
+    "phone.give",
+    "phone.sms",
+    "police.arrest",
+    "police.fine",
+    "police.record",
+    "police.release",
+    "quest.abandon",
+    "quest.accept",
+    "quest.list",
+    "quest.progress",
+    "quest.set_flag",
+    "quest.status",
+    "quest.turn_in",
+    "shop.buy",
+    "shop.get",
+    "shop.open",
+    "shop.sell",
+    "skill.add_xp",
+    "skill.get",
+    "skill.list",
+    "survival.attack",
+    "survival.eat",
+    "survival.gather",
+    "survival.harvest",
+    "survival.place",
+    "survival.plant",
+    "survival.revive",
+    "survival.set_time",
+    "survival.spawn_player",
+    "survival.status",
+    "survival.time",
+    "survival.water",
+    "trade.exchange",
+    "wallet.burn",
+    "wallet.get",
+    "wallet.grant",
+    "wallet.pay",
+    "world.query",
+    "world.tick"
+  ],
+  "mcp": {
+    "admin_alerts": {
+      "params": [
+        "limit"
+      ],
+      "required": []
+    },
+    "admin_announce": {
+      "params": [
+        "message"
+      ],
+      "required": [
+        "message"
+      ]
+    },
+    "admin_ban": {
+      "params": [
+        "player",
+        "reason",
+        "seconds"
+      ],
+      "required": [
+        "player"
+      ]
+    },
+    "admin_find_player": {
+      "params": [
+        "near",
+        "query",
+        "radius"
+      ],
+      "required": []
+    },
+    "admin_kick": {
+      "params": [
+        "player",
+        "reason"
+      ],
+      "required": [
+        "player"
+      ]
+    },
+    "admin_mute": {
+      "params": [
+        "player",
+        "reason",
+        "seconds"
+      ],
+      "required": [
+        "player"
+      ]
+    },
+    "admin_player_history": {
+      "params": [
+        "full",
+        "player"
+      ],
+      "required": [
+        "player"
+      ]
+    },
+    "admin_rollback": {
+      "params": [
+        "at",
+        "player",
+        "seconds_ago"
+      ],
+      "required": [
+        "player"
+      ]
+    },
+    "admin_sanctions": {
+      "params": [],
+      "required": []
+    },
+    "admin_unban": {
+      "params": [
+        "player"
+      ],
+      "required": [
+        "player"
+      ]
+    },
+    "admin_unmute": {
+      "params": [
+        "player"
+      ],
+      "required": [
+        "player"
+      ]
+    },
+    "anim_add_frame": {
+      "params": [
+        "at",
+        "copy_from",
+        "duration_ms",
+        "path"
+      ],
+      "required": [
+        "path"
+      ]
+    },
+    "anim_foot_ik": {
+      "params": [
+        "enabled",
+        "id"
+      ],
+      "required": [
+        "enabled",
+        "id"
+      ]
+    },
+    "anim_generate": {
+      "params": [
+        "clips",
+        "path"
+      ],
+      "required": [
+        "path"
+      ]
+    },
+    "anim_graph_create": {
+      "params": [
+        "confirm",
+        "path"
+      ],
+      "required": [
+        "path"
+      ]
+    },
+    "anim_graph_set": {
+      "params": [
+        "confirm",
+        "graph",
+        "model",
+        "path"
+      ],
+      "required": [
+        "graph",
+        "path"
+      ]
+    },
+    "anim_inspect": {
+      "params": [
+        "id"
+      ],
+      "required": [
+        "id"
+      ]
+    },
+    "anim_play_emote": {
+      "params": [
+        "clip",
+        "id",
+        "mask",
+        "speed"
+      ],
+      "required": [
+        "clip",
+        "id"
+      ]
+    },
+    "anim_ragdoll": {
+      "params": [
+        "active",
+        "id",
+        "impulse"
+      ],
+      "required": [
+        "id"
+      ]
+    },
+    "anim_remove_frame": {
+      "params": [
+        "confirm",
+        "frame",
+        "path"
+      ],
+      "required": [
+        "frame",
+        "path"
+      ]
+    },
+    "anim_retarget": {
+      "params": [
+        "source",
+        "target"
+      ],
+      "required": [
+        "source",
+        "target"
+      ]
+    },
+    "anim_set_param": {
+      "params": [
+        "graph",
+        "id",
+        "name",
+        "value"
+      ],
+      "required": [
+        "id",
+        "name",
+        "value"
+      ]
+    },
+    "anim_set_timing": {
+      "params": [
+        "duration_ms",
+        "durations",
+        "frame",
+        "path"
+      ],
+      "required": [
+        "path"
+      ]
+    },
+    "anim_start_interaction": {
+      "params": [
+        "a",
+        "b",
+        "clip",
+        "distance",
+        "duration"
+      ],
+      "required": [
+        "a",
+        "b"
+      ]
+    },
+    "anticheat_reports": {
+      "params": [
+        "kind",
+        "limit",
+        "player"
+      ],
+      "required": []
+    },
+    "asset_report": {
+      "params": [
+        "atlas",
+        "roots",
+        "textures"
+      ],
+      "required": []
+    },
+    "auction_buy": {
+      "params": [
+        "buyer",
+        "listing"
+      ],
+      "required": [
+        "buyer",
+        "listing"
+      ]
+    },
+    "auction_cancel": {
+      "params": [
+        "listing",
+        "seller"
+      ],
+      "required": [
+        "listing",
+        "seller"
+      ]
+    },
+    "auction_list": {
+      "params": [
+        "count",
+        "hours",
+        "item",
+        "price",
+        "seller"
+      ],
+      "required": [
+        "count",
+        "item",
+        "price",
+        "seller"
+      ]
+    },
+    "auction_search": {
+      "params": [
+        "item",
+        "limit",
+        "max_price"
+      ],
+      "required": []
+    },
+    "audio_map": {
+      "params": [
+        "ear_height",
+        "pixels_per_meter",
+        "plane"
+      ],
+      "required": []
+    },
+    "audio_probe": {
+      "params": [
+        "id",
+        "listener"
+      ],
+      "required": []
+    },
+    "backup_now": {
+      "params": [
+        "keep",
+        "save_dir",
+        "server_name"
+      ],
+      "required": []
+    },
+    "balance_game": {
+      "params": [
+        "game",
+        "game_hour_secs",
+        "pay_interval_secs",
+        "quest_reward_per_step"
+      ],
+      "required": [
+        "game"
+      ]
+    },
+    "bandwidth_report": {
+      "params": [
+        "bots",
+        "limit"
+      ],
+      "required": []
+    },
+    "blender_model": {
+      "params": [
+        "confirm",
+        "lods",
+        "name",
+        "prompt",
+        "script",
+        "seed",
+        "timeout_s"
+      ],
+      "required": [
+        "name",
+        "script"
+      ]
+    },
+    "blender_status": {
+      "params": [],
+      "required": []
+    },
+    "bot_goto": {
+      "params": [
+        "id",
+        "target"
+      ],
+      "required": [
+        "id"
+      ]
+    },
+    "brain_attach": {
+      "params": [
+        "enabled",
+        "ids",
+        "path"
+      ],
+      "required": [
+        "ids",
+        "path"
+      ]
+    },
+    "brain_compare": {
+      "params": [
+        "a",
+        "b",
+        "maps"
+      ],
+      "required": [
+        "a"
+      ]
+    },
+    "brain_create": {
+      "params": [
+        "actions",
+        "activation",
+        "confirm",
+        "hidden",
+        "kind",
+        "lod",
+        "name",
+        "path",
+        "precision",
+        "rate_hz",
+        "seed",
+        "senses"
+      ],
+      "required": [
+        "actions",
+        "path",
+        "senses"
+      ]
+    },
+    "brain_eval": {
+      "params": [
+        "maps",
+        "path",
+        "trained"
+      ],
+      "required": [
+        "path"
+      ]
+    },
+    "brain_freeze": {
+      "params": [
+        "confirm",
+        "path"
+      ],
+      "required": [
+        "path"
+      ]
+    },
+    "brain_get": {
+      "params": [
+        "path"
+      ],
+      "required": [
+        "path"
+      ]
+    },
+    "brain_record_demo": {
+      "params": [
+        "confirm",
+        "demo",
+        "ids",
+        "path",
+        "ticks"
+      ],
+      "required": [
+        "demo",
+        "ids",
+        "path"
+      ]
+    },
+    "brain_run": {
+      "params": [
+        "ids"
+      ],
+      "required": []
+    },
+    "brain_set_actions": {
+      "params": [
+        "actions",
+        "confirm",
+        "path",
+        "seed"
+      ],
+      "required": [
+        "actions",
+        "path"
+      ]
+    },
+    "brain_set_reward": {
+      "params": [
+        "confirm",
+        "path",
+        "reward_source",
+        "training"
+      ],
+      "required": [
+        "path"
+      ]
+    },
+    "brain_set_senses": {
+      "params": [
+        "confirm",
+        "path",
+        "seed",
+        "senses"
+      ],
+      "required": [
+        "path",
+        "senses"
+      ]
+    },
+    "brain_status": {
+      "params": [],
+      "required": []
+    },
+    "brain_stop": {
+      "params": [
+        "path"
+      ],
+      "required": [
+        "path"
+      ]
+    },
+    "brain_train": {
+      "params": [
+        "generations",
+        "max_minutes",
+        "path"
+      ],
+      "required": [
+        "path"
+      ]
+    },
+    "brain_train_status": {
+      "params": [
+        "path"
+      ],
+      "required": []
+    },
+    "build_atlas": {
+      "params": [
+        "confirm",
+        "images",
+        "output",
+        "scenes"
+      ],
+      "required": [
+        "output"
+      ]
+    },
+    "build_game": {
+      "params": [
+        "confirm",
+        "optimize",
+        "out",
+        "project",
+        "steam"
+      ],
+      "required": []
+    },
+    "build_place": {
+      "params": [
+        "as",
+        "cell",
+        "kind",
+        "rotation"
+      ],
+      "required": [
+        "cell",
+        "kind"
+      ]
+    },
+    "build_remove": {
+      "params": [
+        "as",
+        "confirm",
+        "uid"
+      ],
+      "required": [
+        "uid"
+      ]
+    },
+    "build_status": {
+      "params": [],
+      "required": []
+    },
+    "building_list": {
+      "params": [
+        "kind",
+        "limit"
+      ],
+      "required": []
+    },
+    "character_create": {
+      "params": [
+        "animation",
+        "character",
+        "from",
+        "name",
+        "position",
+        "seed"
+      ],
+      "required": []
+    },
+    "character_list_parts": {
+      "params": [
+        "slot"
+      ],
+      "required": []
+    },
+    "character_preview": {
+      "params": [
+        "height",
+        "id",
+        "path",
+        "width"
+      ],
+      "required": []
+    },
+    "character_randomize": {
+      "params": [
+        "id",
+        "keep",
+        "seed"
+      ],
+      "required": [
+        "id"
+      ]
+    },
+    "character_save": {
+      "params": [
+        "confirm",
+        "id",
+        "path"
+      ],
+      "required": [
+        "id",
+        "path"
+      ]
+    },
+    "character_set": {
+      "params": [
+        "changes",
+        "id"
+      ],
+      "required": [
+        "changes",
+        "id"
+      ]
+    },
+    "chat_history": {
+      "params": [
+        "channel",
+        "n"
+      ],
+      "required": []
+    },
+    "chat_pending_translations": {
+      "params": [
+        "n"
+      ],
+      "required": []
+    },
+    "chat_send": {
+      "params": [
+        "channel",
+        "from",
+        "text",
+        "to"
+      ],
+      "required": [
+        "text"
+      ]
+    },
+    "chat_set_member": {
+      "params": [
+        "guild",
+        "id",
+        "language"
+      ],
+      "required": [
+        "id"
+      ]
+    },
+    "chat_submit_translation": {
+      "params": [
+        "job",
+        "text"
+      ],
+      "required": [
+        "job",
+        "text"
+      ]
+    },
+    "check_shader": {
+      "params": [
+        "source"
+      ],
+      "required": [
+        "source"
+      ]
+    },
+    "check_sound": {
+      "params": [
+        "path"
+      ],
+      "required": [
+        "path"
+      ]
+    },
+    "cine_add_key": {
+      "params": [
+        "camera",
+        "component",
+        "ease",
+        "event",
+        "field",
+        "keys",
+        "path",
+        "t",
+        "target",
+        "value"
+      ],
+      "required": [
+        "path"
+      ]
+    },
+    "cine_create": {
+      "params": [
+        "confirm",
+        "duration",
+        "fps",
+        "name",
+        "path"
+      ],
+      "required": [
+        "duration",
+        "path"
+      ]
+    },
+    "cine_export_video": {
+      "params": [
+        "confirm",
+        "contrast",
+        "exposure",
+        "fps",
+        "grain",
+        "height",
+        "monochrome",
+        "mp4",
+        "output",
+        "path",
+        "quality",
+        "replay",
+        "saturation",
+        "seed",
+        "speed",
+        "vignette",
+        "width"
+      ],
+      "required": [
+        "output",
+        "path"
+      ]
+    },
+    "cine_list": {
+      "params": [
+        "path"
+      ],
+      "required": []
+    },
+    "cine_preview": {
+      "params": [
+        "contrast",
+        "exposure",
+        "grain",
+        "height",
+        "monochrome",
+        "path",
+        "saturation",
+        "seed",
+        "t",
+        "vignette",
+        "width"
+      ],
+      "required": [
+        "path",
+        "t"
+      ]
+    },
+    "city_generate": {
+      "params": [
+        "confirm",
+        "kit",
+        "params"
+      ],
+      "required": []
+    },
+    "clear_console": {
+      "params": [],
+      "required": []
+    },
+    "close_instance": {
+      "params": [
+        "name",
+        "return_to"
+      ],
+      "required": [
+        "name"
+      ]
+    },
+    "cloth_attach": {
+      "params": [
+        "garment",
+        "id",
+        "iterations",
+        "solver"
+      ],
+      "required": [
+        "garment",
+        "id"
+      ]
+    },
+    "cloth_set_params": {
+      "params": [
+        "bend",
+        "density",
+        "enabled",
+        "id",
+        "iterations",
+        "pin_height",
+        "solver",
+        "stretch"
+      ],
+      "required": [
+        "id"
+      ]
+    },
+    "combat_fire": {
+      "params": [
+        "aim",
+        "rewind_ms",
+        "shooter"
+      ],
+      "required": [
+        "aim",
+        "shooter"
+      ]
+    },
+    "combat_stats": {
+      "params": [
+        "last"
+      ],
+      "required": []
+    },
+    "compress_textures": {
+      "params": [
+        "confirm",
+        "images",
+        "rewrite"
+      ],
+      "required": [
+        "images"
+      ]
+    },
+    "craft_cancel": {
+      "params": [
+        "entity"
+      ],
+      "required": [
+        "entity"
+      ]
+    },
+    "craft_queue": {
+      "params": [
+        "entity"
+      ],
+      "required": [
+        "entity"
+      ]
+    },
+    "craft_recipes": {
+      "params": [
+        "entity"
+      ],
+      "required": []
+    },
+    "craft_start": {
+      "params": [
+        "entity",
+        "recipe",
+        "station",
+        "times"
+      ],
+      "required": [
+        "entity",
+        "recipe"
+      ]
+    },
+    "create_entity": {
+      "params": [
+        "components"
+      ],
+      "required": [
+        "components"
+      ]
+    },
+    "create_game": {
+      "params": [
+        "confirm",
+        "description",
+        "seed",
+        "template"
+      ],
+      "required": [
+        "description"
+      ]
+    },
+    "create_instance": {
+      "params": [
+        "name",
+        "scene"
+      ],
+      "required": [
+        "name"
+      ]
+    },
+    "create_npc": {
+      "params": [
+        "description",
+        "game"
+      ],
+      "required": [
+        "description",
+        "game"
+      ]
+    },
+    "create_quest": {
+      "params": [
+        "description",
+        "game",
+        "giver"
+      ],
+      "required": [
+        "description",
+        "game"
+      ]
+    },
+    "create_resource": {
+      "params": [
+        "client_scripts",
+        "dependencies",
+        "description",
+        "name",
+        "server_scripts",
+        "shared_scripts"
+      ],
+      "required": [
+        "name"
+      ]
+    },
+    "crowd_set_friends": {
+      "params": [
+        "clear",
+        "ids",
+        "level"
+      ],
+      "required": [
+        "ids"
+      ]
+    },
+    "crowd_settings_get": {
+      "params": [],
+      "required": []
+    },
+    "crowd_settings_set": {
+      "params": [
+        "settings"
+      ],
+      "required": [
+        "settings"
+      ]
+    },
+    "crowd_spawn": {
+      "params": [
+        "count",
+        "max",
+        "min",
+        "mode",
+        "model",
+        "nearest",
+        "seed",
+        "speed",
+        "wander_radius"
+      ],
+      "required": [
+        "count"
+      ]
+    },
+    "crowd_spawn_test": {
+      "params": [
+        "clip",
+        "count",
+        "friends",
+        "model",
+        "outfit",
+        "spacing"
+      ],
+      "required": []
+    },
+    "crowd_stats": {
+      "params": [],
+      "required": []
+    },
+    "crowd_status": {
+      "params": [],
+      "required": []
+    },
+    "data_define_dialogue": {
+      "params": [
+        "dialogue",
+        "file"
+      ],
+      "required": [
+        "dialogue",
+        "file"
+      ]
+    },
+    "data_define_item": {
+      "params": [
+        "file",
+        "item"
+      ],
+      "required": [
+        "file",
+        "item"
+      ]
+    },
+    "data_define_job": {
+      "params": [
+        "file",
+        "job"
+      ],
+      "required": [
+        "file",
+        "job"
+      ]
+    },
+    "data_define_quest": {
+      "params": [
+        "file",
+        "quest"
+      ],
+      "required": [
+        "file",
+        "quest"
+      ]
+    },
+    "data_define_recipe": {
+      "params": [
+        "file",
+        "recipe"
+      ],
+      "required": [
+        "file",
+        "recipe"
+      ]
+    },
+    "data_define_skill": {
+      "params": [
+        "file",
+        "skill"
+      ],
+      "required": [
+        "file",
+        "skill"
+      ]
+    },
+    "data_items": {
+      "params": [
+        "tag"
+      ],
+      "required": []
+    },
+    "data_load": {
+      "params": [
+        "path"
+      ],
+      "required": [
+        "path"
+      ]
+    },
+    "data_shops": {
+      "params": [],
+      "required": []
+    },
+    "data_sources": {
+      "params": [],
+      "required": []
+    },
+    "delete_entity": {
+      "params": [
+        "confirm",
+        "id"
+      ],
+      "required": [
+        "id"
+      ]
+    },
+    "deploy_server": {
+      "params": [
+        "dry_run",
+        "target"
+      ],
+      "required": []
+    },
+    "deploy_status": {
+      "params": [
+        "log_lines"
+      ],
+      "required": []
+    },
+    "dialogue_choose": {
+      "params": [
+        "choice",
+        "entity"
+      ],
+      "required": [
+        "choice",
+        "entity"
+      ]
+    },
+    "dialogue_end": {
+      "params": [
+        "entity"
+      ],
+      "required": [
+        "entity"
+      ]
+    },
+    "dialogue_list": {
+      "params": [],
+      "required": []
+    },
+    "dialogue_start": {
+      "params": [
+        "dialogue",
+        "entity",
+        "npc"
+      ],
+      "required": [
+        "dialogue",
+        "entity"
+      ]
+    },
+    "dialogue_view": {
+      "params": [
+        "entity"
+      ],
+      "required": [
+        "entity"
+      ]
+    },
+    "director_set": {
+      "params": [
+        "paused",
+        "tension"
+      ],
+      "required": []
+    },
+    "director_status": {
+      "params": [],
+      "required": []
+    },
+    "director_trigger": {
+      "params": [
+        "event"
+      ],
+      "required": [
+        "event"
+      ]
+    },
+    "dispatch_accept": {
+      "params": [
+        "call",
+        "responder"
+      ],
+      "required": [
+        "call",
+        "responder"
+      ]
+    },
+    "dispatch_close": {
+      "params": [
+        "call",
+        "responder"
+      ],
+      "required": [
+        "call",
+        "responder"
+      ]
+    },
+    "dispatch_list": {
+      "params": [
+        "service",
+        "status"
+      ],
+      "required": []
+    },
+    "dungeon_enter": {
+      "params": [
+        "dungeon",
+        "party"
+      ],
+      "required": [
+        "dungeon",
+        "party"
+      ]
+    },
+    "dungeon_leave": {
+      "params": [
+        "entity"
+      ],
+      "required": [
+        "entity"
+      ]
+    },
+    "dungeon_status": {
+      "params": [
+        "instance"
+      ],
+      "required": [
+        "instance"
+      ]
+    },
+    "economy_audit": {
+      "params": [],
+      "required": []
+    },
+    "effect_from_text": {
+      "params": [
+        "name",
+        "position",
+        "text"
+      ],
+      "required": [
+        "text"
+      ]
+    },
+    "estate_buy": {
+      "params": [
+        "buyer",
+        "estate"
+      ],
+      "required": [
+        "buyer",
+        "estate"
+      ]
+    },
+    "estate_create": {
+      "params": [
+        "entity",
+        "name",
+        "price"
+      ],
+      "required": [
+        "entity"
+      ]
+    },
+    "estate_enter": {
+      "params": [
+        "entity",
+        "estate",
+        "force"
+      ],
+      "required": [
+        "entity",
+        "estate"
+      ]
+    },
+    "estate_get": {
+      "params": [
+        "estate"
+      ],
+      "required": [
+        "estate"
+      ]
+    },
+    "estate_give_key": {
+      "params": [
+        "estate",
+        "give",
+        "owner",
+        "to"
+      ],
+      "required": [
+        "estate",
+        "owner",
+        "to"
+      ]
+    },
+    "estate_list": {
+      "params": [
+        "for_sale",
+        "owner"
+      ],
+      "required": []
+    },
+    "estate_lock": {
+      "params": [
+        "entity",
+        "estate",
+        "locked"
+      ],
+      "required": [
+        "entity",
+        "estate"
+      ]
+    },
+    "estate_sell": {
+      "params": [
+        "estate",
+        "for_sale",
+        "owner",
+        "price"
+      ],
+      "required": [
+        "estate",
+        "owner"
+      ]
+    },
+    "events_emit": {
+      "params": [
+        "data",
+        "kind"
+      ],
+      "required": [
+        "kind"
+      ]
+    },
+    "events_since": {
+      "params": [
+        "kind",
+        "limit",
+        "since"
+      ],
+      "required": []
+    },
+    "explain_script": {
+      "params": [
+        "path",
+        "steps",
+        "summary"
+      ],
+      "required": [
+        "path",
+        "steps",
+        "summary"
+      ]
+    },
+    "find_tools": {
+      "params": [
+        "group",
+        "query"
+      ],
+      "required": []
+    },
+    "find_unused_assets": {
+      "params": [
+        "roots"
+      ],
+      "required": []
+    },
+    "focus_view": {
+      "params": [
+        "id"
+      ],
+      "required": []
+    },
+    "furniture_place": {
+      "params": [
+        "as",
+        "kind",
+        "position",
+        "rotation",
+        "snap"
+      ],
+      "required": [
+        "kind",
+        "position"
+      ]
+    },
+    "gdpr_delete_player": {
+      "params": [
+        "confirm",
+        "player"
+      ],
+      "required": [
+        "confirm",
+        "player"
+      ]
+    },
+    "gdpr_export_player": {
+      "params": [
+        "player"
+      ],
+      "required": [
+        "player"
+      ]
+    },
+    "generate_level": {
+      "params": [
+        "confirm",
+        "game",
+        "seed",
+        "setting",
+        "zones"
+      ],
+      "required": [
+        "game"
+      ]
+    },
+    "generate_model": {
+      "params": [
+        "confirm",
+        "lods",
+        "name",
+        "prompt",
+        "provider",
+        "seed"
+      ],
+      "required": [
+        "name",
+        "prompt"
+      ]
+    },
+    "generate_model_from_image": {
+      "params": [
+        "confirm",
+        "image",
+        "name"
+      ],
+      "required": [
+        "image",
+        "name"
+      ]
+    },
+    "generate_music": {
+      "params": [
+        "bars",
+        "confirm",
+        "name",
+        "prompt",
+        "seed"
+      ],
+      "required": [
+        "name",
+        "prompt"
+      ]
+    },
+    "generate_sound": {
+      "params": [
+        "confirm",
+        "name",
+        "prompt",
+        "seed"
+      ],
+      "required": [
+        "name",
+        "prompt"
+      ]
+    },
+    "generate_texture": {
+      "params": [
+        "confirm",
+        "name",
+        "prompt",
+        "seed",
+        "size"
+      ],
+      "required": [
+        "name",
+        "prompt"
+      ]
+    },
+    "generate_voice": {
+      "params": [
+        "confirm",
+        "name",
+        "pitch",
+        "seed",
+        "text"
+      ],
+      "required": [
+        "name",
+        "text"
+      ]
+    },
+    "get_component": {
+      "params": [
+        "id",
+        "name"
+      ],
+      "required": [
+        "id"
+      ]
+    },
+    "get_environment": {
+      "params": [],
+      "required": []
+    },
+    "get_game": {
+      "params": [
+        "game"
+      ],
+      "required": [
+        "game"
+      ]
+    },
+    "get_logs": {
+      "params": [
+        "limit",
+        "since"
+      ],
+      "required": []
+    },
+    "get_render_capabilities": {
+      "params": [],
+      "required": []
+    },
+    "get_render_settings": {
+      "params": [],
+      "required": []
+    },
+    "get_script_flow": {
+      "params": [
+        "path"
+      ],
+      "required": [
+        "path"
+      ]
+    },
+    "get_style_guide": {
+      "params": [],
+      "required": []
+    },
+    "ground_dig": {
+      "params": [
+        "as",
+        "depth",
+        "radius",
+        "x",
+        "z"
+      ],
+      "required": [
+        "depth",
+        "radius",
+        "x",
+        "z"
+      ]
+    },
+    "import_asset": {
+      "params": [
+        "confirm",
+        "layers",
+        "path"
+      ],
+      "required": [
+        "path"
+      ]
+    },
+    "inspect_model": {
+      "params": [
+        "path"
+      ],
+      "required": [
+        "path"
+      ]
+    },
+    "inventory_count": {
+      "params": [
+        "entity",
+        "item"
+      ],
+      "required": [
+        "entity",
+        "item"
+      ]
+    },
+    "inventory_get": {
+      "params": [
+        "entity"
+      ],
+      "required": [
+        "entity"
+      ]
+    },
+    "inventory_give": {
+      "params": [
+        "count",
+        "entity",
+        "item"
+      ],
+      "required": [
+        "entity",
+        "item"
+      ]
+    },
+    "inventory_has": {
+      "params": [
+        "entity",
+        "items"
+      ],
+      "required": [
+        "entity",
+        "items"
+      ]
+    },
+    "inventory_move": {
+      "params": [
+        "entity",
+        "from_slot",
+        "to_slot"
+      ],
+      "required": [
+        "entity",
+        "from_slot",
+        "to_slot"
+      ]
+    },
+    "inventory_open": {
+      "params": [
+        "capacity",
+        "entity"
+      ],
+      "required": [
+        "entity"
+      ]
+    },
+    "inventory_take": {
+      "params": [
+        "count",
+        "entity",
+        "item"
+      ],
+      "required": [
+        "entity",
+        "item"
+      ]
+    },
+    "inventory_transfer": {
+      "params": [
+        "count",
+        "from",
+        "item",
+        "to"
+      ],
+      "required": [
+        "from",
+        "item",
+        "to"
+      ]
+    },
+    "job_get": {
+      "params": [
+        "entity"
+      ],
+      "required": [
+        "entity"
+      ]
+    },
+    "job_join": {
+      "params": [
+        "entity",
+        "job"
+      ],
+      "required": [
+        "entity",
+        "job"
+      ]
+    },
+    "job_leave": {
+      "params": [
+        "entity"
+      ],
+      "required": [
+        "entity"
+      ]
+    },
+    "job_list": {
+      "params": [],
+      "required": []
+    },
+    "join_bots": {
+      "params": [
+        "n"
+      ],
+      "required": [
+        "n"
+      ]
+    },
+    "key_give": {
+      "params": [
+        "as",
+        "door",
+        "to"
+      ],
+      "required": [
+        "door",
+        "to"
+      ]
+    },
+    "kick_bots": {
+      "params": [
+        "n"
+      ],
+      "required": []
+    },
+    "life_add_moodlet": {
+      "params": [
+        "entity",
+        "moodlet"
+      ],
+      "required": [
+        "entity",
+        "moodlet"
+      ]
+    },
+    "life_definitions": {
+      "params": [],
+      "required": []
+    },
+    "life_do": {
+      "params": [
+        "activity",
+        "entity",
+        "object"
+      ],
+      "required": [
+        "activity",
+        "entity"
+      ]
+    },
+    "life_interact": {
+      "params": [
+        "entity",
+        "interaction",
+        "target"
+      ],
+      "required": [
+        "entity",
+        "interaction",
+        "target"
+      ]
+    },
+    "life_make_object": {
+      "params": [
+        "activities",
+        "capacity",
+        "entity"
+      ],
+      "required": [
+        "activities",
+        "entity"
+      ]
+    },
+    "life_relations": {
+      "params": [
+        "entity"
+      ],
+      "required": [
+        "entity"
+      ]
+    },
+    "life_set_autonomy": {
+      "params": [
+        "enabled",
+        "entity"
+      ],
+      "required": [
+        "entity"
+      ]
+    },
+    "life_spawn": {
+      "params": [
+        "autonomy",
+        "entity"
+      ],
+      "required": [
+        "entity"
+      ]
+    },
+    "life_status": {
+      "params": [
+        "entity"
+      ],
+      "required": [
+        "entity"
+      ]
+    },
+    "life_stop": {
+      "params": [
+        "entity"
+      ],
+      "required": [
+        "entity"
+      ]
+    },
+    "lipsync_say": {
+      "params": [
+        "id",
+        "sound",
+        "speed",
+        "text"
+      ],
+      "required": [
+        "id"
+      ]
+    },
+    "list_audio_options": {
+      "params": [],
+      "required": []
+    },
+    "list_backups": {
+      "params": [
+        "save_dir",
+        "server_name"
+      ],
+      "required": []
+    },
+    "list_game_templates": {
+      "params": [],
+      "required": []
+    },
+    "list_games": {
+      "params": [],
+      "required": []
+    },
+    "list_input_actions": {
+      "params": [
+        "file"
+      ],
+      "required": []
+    },
+    "list_players": {
+      "params": [
+        "bots"
+      ],
+      "required": []
+    },
+    "list_queue": {
+      "params": [],
+      "required": []
+    },
+    "list_reports": {
+      "params": [
+        "pending"
+      ],
+      "required": []
+    },
+    "list_resources": {
+      "params": [],
+      "required": []
+    },
+    "list_servers": {
+      "params": [
+        "compatible",
+        "free_slots",
+        "game",
+        "limit",
+        "master",
+        "max_players",
+        "min_players",
+        "name",
+        "not_empty",
+        "not_full",
+        "password",
+        "region",
+        "tags"
+      ],
+      "required": []
+    },
+    "list_shards": {
+      "params": [],
+      "required": []
+    },
+    "list_translations": {
+      "params": [
+        "dir",
+        "fallback"
+      ],
+      "required": [
+        "dir"
+      ]
+    },
+    "load_scene": {
+      "params": [
+        "path"
+      ],
+      "required": [
+        "path"
+      ]
+    },
+    "material_from_text": {
+      "params": [
+        "id",
+        "text"
+      ],
+      "required": [
+        "text"
+      ]
+    },
+    "medic_heal": {
+      "params": [
+        "amount",
+        "medic",
+        "target"
+      ],
+      "required": [
+        "medic",
+        "target"
+      ]
+    },
+    "medic_revive": {
+      "params": [
+        "fee",
+        "medic",
+        "target"
+      ],
+      "required": [
+        "medic",
+        "target"
+      ]
+    },
+    "mmo_attack": {
+      "params": [
+        "entity",
+        "target"
+      ],
+      "required": [
+        "entity",
+        "target"
+      ]
+    },
+    "mmo_heal": {
+      "params": [
+        "entity",
+        "target"
+      ],
+      "required": [
+        "entity",
+        "target"
+      ]
+    },
+    "mmo_set_class": {
+      "params": [
+        "class",
+        "entity"
+      ],
+      "required": [
+        "class",
+        "entity"
+      ]
+    },
+    "mmo_taunt": {
+      "params": [
+        "entity",
+        "target"
+      ],
+      "required": [
+        "entity",
+        "target"
+      ]
+    },
+    "moderation_decide": {
+      "params": [
+        "action",
+        "id",
+        "reason",
+        "seconds"
+      ],
+      "required": [
+        "action",
+        "id"
+      ]
+    },
+    "moderation_queue": {
+      "params": [
+        "limit"
+      ],
+      "required": []
+    },
+    "nav_add_obstacle": {
+      "params": [
+        "half_extents",
+        "name",
+        "position",
+        "radius",
+        "visible",
+        "yaw"
+      ],
+      "required": [
+        "position"
+      ]
+    },
+    "nav_build": {
+      "params": [
+        "agent_radius",
+        "cell_size",
+        "flow_factor",
+        "max",
+        "max_slope_degrees",
+        "min",
+        "tile_cells"
+      ],
+      "required": []
+    },
+    "nav_path": {
+      "params": [
+        "from",
+        "to"
+      ],
+      "required": [
+        "from",
+        "to"
+      ]
+    },
+    "new_scene": {
+      "params": [
+        "confirm"
+      ],
+      "required": []
+    },
+    "npc_memories": {
+      "params": [
+        "limit",
+        "npc",
+        "query"
+      ],
+      "required": [
+        "npc"
+      ]
+    },
+    "npc_observe": {
+      "params": [
+        "enabled",
+        "entity"
+      ],
+      "required": [
+        "entity"
+      ]
+    },
+    "npc_place": {
+      "params": [
+        "tag",
+        "x",
+        "y"
+      ],
+      "required": [
+        "tag"
+      ]
+    },
+    "npc_remember": {
+      "params": [
+        "importance",
+        "npc",
+        "text"
+      ],
+      "required": [
+        "npc",
+        "text"
+      ]
+    },
+    "npc_say": {
+      "params": [
+        "npc",
+        "text"
+      ],
+      "required": [
+        "npc",
+        "text"
+      ]
+    },
+    "npc_set_var": {
+      "params": [
+        "npc",
+        "value",
+        "var"
+      ],
+      "required": [
+        "npc",
+        "value",
+        "var"
+      ]
+    },
+    "npc_spawn": {
+      "params": [
+        "brain",
+        "entity",
+        "persona"
+      ],
+      "required": [
+        "brain",
+        "entity"
+      ]
+    },
+    "npc_spawn_many": {
+      "params": [
+        "brain",
+        "count",
+        "radius",
+        "x",
+        "y"
+      ],
+      "required": [
+        "brain",
+        "count"
+      ]
+    },
+    "npc_stats": {
+      "params": [],
+      "required": []
+    },
+    "npc_status": {
+      "params": [
+        "npc"
+      ],
+      "required": [
+        "npc"
+      ]
+    },
+    "npc_talk": {
+      "params": [
+        "npc",
+        "speaker",
+        "text"
+      ],
+      "required": [
+        "npc",
+        "text"
+      ]
+    },
+    "observe": {
+      "params": [
+        "id",
+        "radius"
+      ],
+      "required": [
+        "id"
+      ]
+    },
+    "party_create": {
+      "params": [
+        "leader",
+        "raid"
+      ],
+      "required": [
+        "leader"
+      ]
+    },
+    "party_get": {
+      "params": [
+        "party"
+      ],
+      "required": [
+        "party"
+      ]
+    },
+    "party_join": {
+      "params": [
+        "entity",
+        "party"
+      ],
+      "required": [
+        "entity",
+        "party"
+      ]
+    },
+    "party_leave": {
+      "params": [
+        "entity"
+      ],
+      "required": [
+        "entity"
+      ]
+    },
+    "pause": {
+      "params": [],
+      "required": []
+    },
+    "phone_emergency": {
+      "params": [
+        "entity",
+        "service",
+        "suspect",
+        "text"
+      ],
+      "required": [
+        "entity",
+        "service"
+      ]
+    },
+    "phone_get": {
+      "params": [
+        "entity",
+        "last"
+      ],
+      "required": [
+        "entity"
+      ]
+    },
+    "phone_give": {
+      "params": [
+        "entity"
+      ],
+      "required": [
+        "entity"
+      ]
+    },
+    "phone_sms": {
+      "params": [
+        "entity",
+        "text",
+        "to"
+      ],
+      "required": [
+        "entity",
+        "text",
+        "to"
+      ]
+    },
+    "photo_capture": {
+      "params": [
+        "center",
+        "contrast",
+        "exposure",
+        "eye",
+        "grain",
+        "height",
+        "look_at",
+        "monochrome",
+        "saturation",
+        "seed",
+        "view_height",
+        "vignette",
+        "width"
+      ],
+      "required": []
+    },
+    "photo_save": {
+      "params": [
+        "center",
+        "confirm",
+        "contrast",
+        "exposure",
+        "eye",
+        "grain",
+        "height",
+        "look_at",
+        "monochrome",
+        "output",
+        "saturation",
+        "seed",
+        "view_height",
+        "vignette",
+        "width"
+      ],
+      "required": [
+        "output"
+      ]
+    },
+    "plant_harvest": {
+      "params": [
+        "as",
+        "uid"
+      ],
+      "required": [
+        "uid"
+      ]
+    },
+    "plant_seed": {
+      "params": [
+        "as",
+        "species",
+        "x",
+        "z"
+      ],
+      "required": [
+        "species",
+        "x",
+        "z"
+      ]
+    },
+    "playtest_report": {
+      "params": [
+        "bugs",
+        "confirm",
+        "path",
+        "result",
+        "steps",
+        "summary",
+        "title"
+      ],
+      "required": [
+        "title"
+      ]
+    },
+    "police_arrest": {
+      "params": [
+        "officer",
+        "seconds",
+        "target"
+      ],
+      "required": [
+        "officer",
+        "target"
+      ]
+    },
+    "police_fine": {
+      "params": [
+        "amount",
+        "officer",
+        "reason",
+        "target"
+      ],
+      "required": [
+        "officer",
+        "target"
+      ]
+    },
+    "police_record": {
+      "params": [
+        "entity"
+      ],
+      "required": [
+        "entity"
+      ]
+    },
+    "police_release": {
+      "params": [
+        "officer",
+        "target"
+      ],
+      "required": [
+        "officer",
+        "target"
+      ]
+    },
+    "prefab_create": {
+      "params": [
+        "confirm",
+        "entities",
+        "ids",
+        "path"
+      ],
+      "required": [
+        "path"
+      ]
+    },
+    "prefab_instantiate": {
+      "params": [
+        "name",
+        "path",
+        "transform"
+      ],
+      "required": [
+        "path"
+      ]
+    },
+    "prefab_variant": {
+      "params": [
+        "base",
+        "confirm",
+        "entities",
+        "overrides",
+        "path"
+      ],
+      "required": [
+        "base",
+        "path"
+      ]
+    },
+    "press_action": {
+      "params": [
+        "actions",
+        "ticks",
+        "value",
+        "watch"
+      ],
+      "required": [
+        "actions"
+      ]
+    },
+    "property_add_roommate": {
+      "params": [
+        "as",
+        "name",
+        "property",
+        "rights"
+      ],
+      "required": [
+        "name",
+        "property"
+      ]
+    },
+    "property_create": {
+      "params": [
+        "as",
+        "max",
+        "min",
+        "name",
+        "owner"
+      ],
+      "required": [
+        "max",
+        "min",
+        "name"
+      ]
+    },
+    "property_set_owner": {
+      "params": [
+        "as",
+        "confirm",
+        "owner",
+        "property"
+      ],
+      "required": [
+        "property"
+      ]
+    },
+    "push_assets": {
+      "params": [],
+      "required": []
+    },
+    "query_entities": {
+      "params": [
+        "name_contains",
+        "with"
+      ],
+      "required": []
+    },
+    "quest_abandon": {
+      "params": [
+        "entity",
+        "quest"
+      ],
+      "required": [
+        "entity",
+        "quest"
+      ]
+    },
+    "quest_accept": {
+      "params": [
+        "entity",
+        "quest"
+      ],
+      "required": [
+        "entity",
+        "quest"
+      ]
+    },
+    "quest_list": {
+      "params": [],
+      "required": []
+    },
+    "quest_progress": {
+      "params": [
+        "amount",
+        "entity",
+        "objective",
+        "quest"
+      ],
+      "required": [
+        "entity",
+        "objective",
+        "quest"
+      ]
+    },
+    "quest_set_flag": {
+      "params": [
+        "entity",
+        "flag"
+      ],
+      "required": [
+        "entity",
+        "flag"
+      ]
+    },
+    "quest_status": {
+      "params": [
+        "entity"
+      ],
+      "required": [
+        "entity"
+      ]
+    },
+    "quest_turn_in": {
+      "params": [
+        "entity",
+        "quest"
+      ],
+      "required": [
+        "entity",
+        "quest"
+      ]
+    },
+    "ragdoll_push": {
+      "params": [
+        "bone",
+        "id",
+        "velocity"
+      ],
+      "required": [
+        "id",
+        "velocity"
+      ]
+    },
+    "ragdoll_settings": {
+      "params": [
+        "down_time",
+        "fall_lean",
+        "id",
+        "protect",
+        "strength"
+      ],
+      "required": [
+        "id"
+      ]
+    },
+    "ragdoll_state": {
+      "params": [
+        "id"
+      ],
+      "required": [
+        "id"
+      ]
+    },
+    "ragdoll_trip": {
+      "params": [
+        "direction",
+        "id"
+      ],
+      "required": [
+        "direction",
+        "id"
+      ]
+    },
+    "read_ui": {
+      "params": [
+        "all"
+      ],
+      "required": []
+    },
+    "record_video": {
+      "params": [
+        "distance",
+        "frames",
+        "height",
+        "path",
+        "target",
+        "ticks",
+        "view",
+        "width"
+      ],
+      "required": []
+    },
+    "redo": {
+      "params": [],
+      "required": []
+    },
+    "reload_script": {
+      "params": [
+        "path"
+      ],
+      "required": [
+        "path"
+      ]
+    },
+    "remove_component": {
+      "params": [
+        "id",
+        "name"
+      ],
+      "required": [
+        "id",
+        "name"
+      ]
+    },
+    "replay_play": {
+      "params": [
+        "path",
+        "seconds",
+        "tick"
+      ],
+      "required": [
+        "path"
+      ]
+    },
+    "replay_record": {
+      "params": [
+        "confirm",
+        "path",
+        "ticks"
+      ],
+      "required": [
+        "path"
+      ]
+    },
+    "replay_stop": {
+      "params": [],
+      "required": []
+    },
+    "request_music": {
+      "params": [
+        "hold_secs",
+        "release",
+        "state"
+      ],
+      "required": [
+        "state"
+      ]
+    },
+    "resolve_report": {
+      "params": [
+        "decision",
+        "id"
+      ],
+      "required": [
+        "decision",
+        "id"
+      ]
+    },
+    "restart_resource": {
+      "params": [
+        "name"
+      ],
+      "required": [
+        "name"
+      ]
+    },
+    "run": {
+      "params": [],
+      "required": []
+    },
+    "save_scene": {
+      "params": [
+        "confirm",
+        "path"
+      ],
+      "required": [
+        "path"
+      ]
+    },
+    "screenshot": {
+      "params": [
+        "center",
+        "eye",
+        "height",
+        "look_at",
+        "view_height",
+        "width"
+      ],
+      "required": []
+    },
+    "screenshot_path_traced": {
+      "params": [
+        "bounces",
+        "eye",
+        "height",
+        "look_at",
+        "samples",
+        "width"
+      ],
+      "required": []
+    },
+    "select_entity": {
+      "params": [
+        "id"
+      ],
+      "required": []
+    },
+    "server_metrics": {
+      "params": [],
+      "required": []
+    },
+    "server_register_status": {
+      "params": [],
+      "required": []
+    },
+    "set_bandwidth_budget": {
+      "params": [
+        "bytes_per_sec",
+        "id"
+      ],
+      "required": [
+        "bytes_per_sec"
+      ]
+    },
+    "set_chat_filter": {
+      "params": [
+        "confirm_overwrite",
+        "words"
+      ],
+      "required": [
+        "words"
+      ]
+    },
+    "set_component": {
+      "params": [
+        "id",
+        "name",
+        "value"
+      ],
+      "required": [
+        "id",
+        "name",
+        "value"
+      ]
+    },
+    "set_deploy_target": {
+      "params": [
+        "confirm",
+        "file",
+        "target"
+      ],
+      "required": [
+        "file",
+        "target"
+      ]
+    },
+    "set_input_action": {
+      "params": [
+        "action",
+        "bindings",
+        "confirm",
+        "file"
+      ],
+      "required": [
+        "action",
+        "bindings",
+        "file"
+      ]
+    },
+    "set_layer": {
+      "params": [
+        "id",
+        "layer"
+      ],
+      "required": [
+        "id",
+        "layer"
+      ]
+    },
+    "set_max_slots": {
+      "params": [
+        "slots"
+      ],
+      "required": [
+        "slots"
+      ]
+    },
+    "set_music_state": {
+      "params": [
+        "confirm",
+        "default",
+        "fade_secs",
+        "hold_secs",
+        "name",
+        "priority",
+        "track"
+      ],
+      "required": [
+        "name",
+        "track"
+      ]
+    },
+    "set_raytracing": {
+      "params": [
+        "mode"
+      ],
+      "required": [
+        "mode"
+      ]
+    },
+    "set_render_effect": {
+      "params": [
+        "effect",
+        "settings"
+      ],
+      "required": [
+        "effect",
+        "settings"
+      ]
+    },
+    "set_render_quality": {
+      "params": [
+        "keep_overrides",
+        "quality"
+      ],
+      "required": [
+        "quality"
+      ]
+    },
+    "set_render_style": {
+      "params": [
+        "brush",
+        "color_levels",
+        "outline",
+        "pixel_size",
+        "style"
+      ],
+      "required": [
+        "style"
+      ]
+    },
+    "set_season": {
+      "params": [
+        "season"
+      ],
+      "required": [
+        "season"
+      ]
+    },
+    "set_style_guide": {
+      "params": [
+        "max_triangles",
+        "name",
+        "notes",
+        "palette",
+        "references",
+        "roughness",
+        "segments"
+      ],
+      "required": []
+    },
+    "set_time_of_day": {
+      "params": [
+        "day_length",
+        "hour"
+      ],
+      "required": [
+        "hour"
+      ]
+    },
+    "set_translation": {
+      "params": [
+        "confirm",
+        "dir",
+        "key",
+        "language",
+        "name",
+        "text"
+      ],
+      "required": [
+        "dir",
+        "key",
+        "language",
+        "text"
+      ]
+    },
+    "set_upscaling": {
+      "params": [
+        "min_scale",
+        "render_scale",
+        "sharpness",
+        "target_fps",
+        "upscaler"
+      ],
+      "required": [
+        "upscaler"
+      ]
+    },
+    "set_voice_range": {
+      "params": [
+        "curve",
+        "full_volume_distance",
+        "max_streams",
+        "radius"
+      ],
+      "required": []
+    },
+    "set_weather": {
+      "params": [
+        "weather"
+      ],
+      "required": [
+        "weather"
+      ]
+    },
+    "set_wind": {
+      "params": [
+        "x",
+        "z"
+      ],
+      "required": [
+        "x",
+        "z"
+      ]
+    },
+    "shard_metrics": {
+      "params": [],
+      "required": []
+    },
+    "shop_buy": {
+      "params": [
+        "buyer",
+        "count",
+        "item",
+        "shop"
+      ],
+      "required": [
+        "buyer",
+        "item",
+        "shop"
+      ]
+    },
+    "shop_get": {
+      "params": [
+        "shop"
+      ],
+      "required": [
+        "shop"
+      ]
+    },
+    "shop_open": {
+      "params": [
+        "buy_ratio",
+        "coins",
+        "entity",
+        "entries",
+        "template"
+      ],
+      "required": [
+        "entity"
+      ]
+    },
+    "shop_sell": {
+      "params": [
+        "count",
+        "item",
+        "seller",
+        "shop"
+      ],
+      "required": [
+        "item",
+        "seller",
+        "shop"
+      ]
+    },
+    "skill_add_xp": {
+      "params": [
+        "entity",
+        "skill",
+        "xp"
+      ],
+      "required": [
+        "entity",
+        "skill",
+        "xp"
+      ]
+    },
+    "skill_get": {
+      "params": [
+        "entity"
+      ],
+      "required": [
+        "entity"
+      ]
+    },
+    "skill_list": {
+      "params": [],
+      "required": []
+    },
+    "spawn_bots": {
+      "params": [
+        "n"
+      ],
+      "required": [
+        "n"
+      ]
+    },
+    "spawn_builders": {
+      "params": [
+        "n"
+      ],
+      "required": [
+        "n"
+      ]
+    },
+    "sprite_add_layer": {
+      "params": [
+        "name",
+        "path"
+      ],
+      "required": [
+        "path"
+      ]
+    },
+    "sprite_bake_style": {
+      "params": [
+        "confirm",
+        "image",
+        "outline",
+        "output",
+        "palette_swap",
+        "rotsprite_degrees"
+      ],
+      "required": [
+        "image",
+        "output"
+      ]
+    },
+    "sprite_create": {
+      "params": [
+        "confirm",
+        "fill",
+        "frames",
+        "from_aseprite",
+        "height",
+        "layers",
+        "palette",
+        "path",
+        "width"
+      ],
+      "required": [
+        "path"
+      ]
+    },
+    "sprite_draw": {
+      "params": [
+        "frame",
+        "layer",
+        "mirror_x",
+        "mirror_y",
+        "ops",
+        "path",
+        "preview"
+      ],
+      "required": [
+        "ops",
+        "path"
+      ]
+    },
+    "sprite_normal_map": {
+      "params": [
+        "confirm",
+        "id",
+        "image",
+        "output",
+        "strength"
+      ],
+      "required": [
+        "image"
+      ]
+    },
+    "sprite_preview": {
+      "params": [
+        "frame",
+        "onion",
+        "path",
+        "scale"
+      ],
+      "required": [
+        "path"
+      ]
+    },
+    "sprite_recolor": {
+      "params": [
+        "frame",
+        "from",
+        "layer",
+        "path",
+        "to"
+      ],
+      "required": [
+        "from",
+        "path",
+        "to"
+      ]
+    },
+    "sprite_remove_layer": {
+      "params": [
+        "confirm",
+        "layer",
+        "path"
+      ],
+      "required": [
+        "layer",
+        "path"
+      ]
+    },
+    "sprite_set_layer": {
+      "params": [
+        "layer",
+        "name",
+        "opacity",
+        "path",
+        "visible"
+      ],
+      "required": [
+        "layer",
+        "path"
+      ]
+    },
+    "start_resource": {
+      "params": [
+        "name"
+      ],
+      "required": [
+        "name"
+      ]
+    },
+    "step": {
+      "params": [
+        "n"
+      ],
+      "required": []
+    },
+    "stop": {
+      "params": [],
+      "required": []
+    },
+    "stop_resource": {
+      "params": [
+        "name"
+      ],
+      "required": [
+        "name"
+      ]
+    },
+    "survival_attack": {
+      "params": [
+        "damage",
+        "entity",
+        "target"
+      ],
+      "required": [
+        "entity",
+        "target"
+      ]
+    },
+    "survival_eat": {
+      "params": [
+        "entity",
+        "item"
+      ],
+      "required": [
+        "entity",
+        "item"
+      ]
+    },
+    "survival_gather": {
+      "params": [
+        "entity",
+        "node"
+      ],
+      "required": [
+        "entity",
+        "node"
+      ]
+    },
+    "survival_harvest": {
+      "params": [
+        "crop",
+        "entity"
+      ],
+      "required": [
+        "crop",
+        "entity"
+      ]
+    },
+    "survival_place": {
+      "params": [
+        "every",
+        "kind",
+        "max",
+        "what",
+        "x",
+        "y"
+      ],
+      "required": [
+        "kind",
+        "what"
+      ]
+    },
+    "survival_plant": {
+      "params": [
+        "crop",
+        "entity"
+      ],
+      "required": [
+        "crop",
+        "entity"
+      ]
+    },
+    "survival_revive": {
+      "params": [
+        "entity"
+      ],
+      "required": [
+        "entity"
+      ]
+    },
+    "survival_set_time": {
+      "params": [
+        "day_length",
+        "hour"
+      ],
+      "required": []
+    },
+    "survival_spawn_player": {
+      "params": [
+        "entity"
+      ],
+      "required": [
+        "entity"
+      ]
+    },
+    "survival_status": {
+      "params": [
+        "entity"
+      ],
+      "required": [
+        "entity"
+      ]
+    },
+    "survival_time": {
+      "params": [],
+      "required": []
+    },
+    "survival_water": {
+      "params": [
+        "crop",
+        "entity"
+      ],
+      "required": [
+        "crop",
+        "entity"
+      ]
+    },
+    "terrain_add_cave": {
+      "params": [
+        "length",
+        "near",
+        "path",
+        "points",
+        "radius"
+      ],
+      "required": [
+        "path"
+      ]
+    },
+    "terrain_add_spline": {
+      "params": [
+        "depth",
+        "kind",
+        "path",
+        "points",
+        "width"
+      ],
+      "required": [
+        "kind",
+        "path",
+        "points",
+        "width"
+      ]
+    },
+    "terrain_bake": {
+      "params": [
+        "chunk_size",
+        "confirm",
+        "lod",
+        "lods",
+        "out_dir",
+        "path",
+        "texture_size"
+      ],
+      "required": [
+        "path"
+      ]
+    },
+    "terrain_create": {
+      "params": [
+        "confirm",
+        "description",
+        "dry_run",
+        "path",
+        "recipe"
+      ],
+      "required": [
+        "path"
+      ]
+    },
+    "terrain_height_at": {
+      "params": [
+        "path",
+        "points"
+      ],
+      "required": [
+        "path",
+        "points"
+      ]
+    },
+    "terrain_info": {
+      "params": [
+        "path",
+        "preview"
+      ],
+      "required": [
+        "path"
+      ]
+    },
+    "terrain_paint": {
+      "params": [
+        "auto",
+        "falloff",
+        "layer",
+        "path",
+        "points",
+        "radius",
+        "strength"
+      ],
+      "required": [
+        "path"
+      ]
+    },
+    "terrain_sculpt": {
+      "params": [
+        "falloff",
+        "kind",
+        "path",
+        "points",
+        "radius",
+        "scale",
+        "seed",
+        "strength",
+        "target"
+      ],
+      "required": [
+        "kind",
+        "path",
+        "points",
+        "radius",
+        "strength"
+      ]
+    },
+    "tilemap_create": {
+      "params": [
+        "autotile",
+        "cell_size",
+        "columns",
+        "fill",
+        "height",
+        "name",
+        "occludes_light",
+        "shape",
+        "tile_px",
+        "tileset",
+        "translation",
+        "width"
+      ],
+      "required": [
+        "height",
+        "tileset",
+        "width"
+      ]
+    },
+    "tilemap_import_tmx": {
+      "params": [
+        "path",
+        "pixels_per_meter",
+        "translation"
+      ],
+      "required": [
+        "path"
+      ]
+    },
+    "tilemap_info": {
+      "params": [
+        "cell",
+        "id",
+        "point"
+      ],
+      "required": [
+        "id"
+      ]
+    },
+    "tilemap_paint": {
+      "params": [
+        "cells",
+        "erase",
+        "id",
+        "rect",
+        "terrain",
+        "tile"
+      ],
+      "required": [
+        "id"
+      ]
+    },
+    "tool_coverage": {
+      "params": [],
+      "required": []
+    },
+    "trade_exchange": {
+      "params": [
+        "a",
+        "a_coins",
+        "a_items",
+        "b",
+        "b_coins",
+        "b_items"
+      ],
+      "required": [
+        "a",
+        "b"
+      ]
+    },
+    "transfer_player": {
+      "params": [
+        "id",
+        "position",
+        "shard"
+      ],
+      "required": [
+        "id",
+        "shard"
+      ]
+    },
+    "tree_chop": {
+      "params": [
+        "as",
+        "uid"
+      ],
+      "required": [
+        "uid"
+      ]
+    },
+    "tree_spawn": {
+      "params": [
+        "as",
+        "species",
+        "x",
+        "z"
+      ],
+      "required": [
+        "species",
+        "x",
+        "z"
+      ]
+    },
+    "ui_click": {
+      "params": [
+        "key"
+      ],
+      "required": [
+        "key"
+      ]
+    },
+    "ui_get": {
+      "params": [
+        "key"
+      ],
+      "required": [
+        "key"
+      ]
+    },
+    "ui_get_screen": {
+      "params": [
+        "screen"
+      ],
+      "required": [
+        "screen"
+      ]
+    },
+    "ui_input": {
+      "params": [
+        "inputs"
+      ],
+      "required": [
+        "inputs"
+      ]
+    },
+    "ui_list": {
+      "params": [],
+      "required": []
+    },
+    "ui_open": {
+      "params": [
+        "mode",
+        "screen"
+      ],
+      "required": []
+    },
+    "ui_set": {
+      "params": [
+        "key",
+        "value"
+      ],
+      "required": [
+        "key",
+        "value"
+      ]
+    },
+    "ui_write_screen": {
+      "params": [
+        "confirm",
+        "screen"
+      ],
+      "required": [
+        "screen"
+      ]
+    },
+    "undo": {
+      "params": [],
+      "required": []
+    },
+    "vegetation_brush": {
+      "params": [
+        "center",
+        "confirm",
+        "density",
+        "kit",
+        "mode",
+        "radius",
+        "seed",
+        "species"
+      ],
+      "required": [
+        "center",
+        "mode",
+        "radius"
+      ]
+    },
+    "vegetation_scatter": {
+      "params": [
+        "clearance",
+        "density",
+        "kit",
+        "max",
+        "min",
+        "seed",
+        "species"
+      ],
+      "required": [
+        "max",
+        "min"
+      ]
+    },
+    "vehicle_create_type": {
+      "params": [
+        "confirm",
+        "kind",
+        "model",
+        "name",
+        "params",
+        "seats"
+      ],
+      "required": [
+        "kind",
+        "name"
+      ]
+    },
+    "vehicle_drive": {
+      "params": [
+        "buttons",
+        "id",
+        "steer",
+        "throttle"
+      ],
+      "required": [
+        "id"
+      ]
+    },
+    "vehicle_enter": {
+      "params": [
+        "id",
+        "passenger",
+        "seat"
+      ],
+      "required": [
+        "id",
+        "passenger"
+      ]
+    },
+    "vehicle_exit": {
+      "params": [
+        "force",
+        "passenger"
+      ],
+      "required": [
+        "passenger"
+      ]
+    },
+    "vehicle_set_params": {
+      "params": [
+        "id",
+        "params"
+      ],
+      "required": [
+        "id",
+        "params"
+      ]
+    },
+    "vehicle_spawn": {
+      "params": [
+        "area",
+        "bot",
+        "kind",
+        "name",
+        "position",
+        "type",
+        "yaw"
+      ],
+      "required": []
+    },
+    "vehicle_status": {
+      "params": [
+        "id"
+      ],
+      "required": []
+    },
+    "view_from": {
+      "params": [
+        "distance",
+        "height",
+        "target",
+        "view",
+        "width"
+      ],
+      "required": []
+    },
+    "voice_bots_talk": {
+      "params": [
+        "n",
+        "on"
+      ],
+      "required": []
+    },
+    "voice_stats": {
+      "params": [],
+      "required": []
+    },
+    "wallet_burn": {
+      "params": [
+        "coins",
+        "entity"
+      ],
+      "required": [
+        "coins",
+        "entity"
+      ]
+    },
+    "wallet_get": {
+      "params": [
+        "entity"
+      ],
+      "required": [
+        "entity"
+      ]
+    },
+    "wallet_grant": {
+      "params": [
+        "coins",
+        "entity"
+      ],
+      "required": [
+        "coins",
+        "entity"
+      ]
+    },
+    "wallet_pay": {
+      "params": [
+        "coins",
+        "from",
+        "to"
+      ],
+      "required": [
+        "coins",
+        "from",
+        "to"
+      ]
+    },
+    "whitelist_add": {
+      "params": [
+        "account"
+      ],
+      "required": [
+        "account"
+      ]
+    },
+    "whitelist_list": {
+      "params": [],
+      "required": []
+    },
+    "whitelist_remove": {
+      "params": [
+        "account"
+      ],
+      "required": [
+        "account"
+      ]
+    },
+    "world_add_interior": {
+      "params": [
+        "confirm",
+        "door",
+        "map",
+        "name",
+        "preload_radius",
+        "scene",
+        "spawn"
+      ],
+      "required": [
+        "door",
+        "name",
+        "scene"
+      ]
+    },
+    "world_create_instance": {
+      "params": [
+        "entrance",
+        "map",
+        "name",
+        "template",
+        "template_world"
+      ],
+      "required": [
+        "template"
+      ]
+    },
+    "world_list_maps": {
+      "params": [],
+      "required": []
+    },
+    "world_open_map": {
+      "params": [
+        "path"
+      ],
+      "required": [
+        "path"
+      ]
+    },
+    "world_partition": {
+      "params": [
+        "confirm",
+        "first_id",
+        "map_id",
+        "name",
+        "open",
+        "out_dir",
+        "scene",
+        "tile_size"
+      ],
+      "required": [
+        "name",
+        "scene"
+      ]
+    },
+    "world_set_source": {
+      "params": [
+        "instance",
+        "map",
+        "name",
+        "position",
+        "radius_scale",
+        "remove"
+      ],
+      "required": [
+        "name"
+      ]
+    },
+    "world_status": {
+      "params": [
+        "instance",
+        "map",
+        "preview",
+        "preview_size",
+        "settle_secs"
+      ],
+      "required": []
+    },
+    "write_script": {
+      "params": [
+        "confirm",
+        "path",
+        "source"
+      ],
+      "required": [
+        "path",
+        "source"
+      ]
+    },
+    "write_shader": {
+      "params": [
+        "confirm",
+        "path",
+        "source"
+      ],
+      "required": [
+        "path",
+        "source"
+      ]
+    }
+  },
+  "components": {
+    "ActiveRagdoll": [],
+    "AdvancedRendering": [
+      "min_scale",
+      "raytracing",
+      "render_scale",
+      "sharpness",
+      "target_fps",
+      "upscaler"
+    ],
+    "AnimGraph": [],
+    "Animator": [
+      "clip",
+      "looping",
+      "speed",
+      "time"
+    ],
+    "AuctionHouse": [
+      "listings",
+      "next_id",
+      "sales",
+      "volume"
+    ],
+    "AudioEmitter": [],
+    "AudioListener": [],
+    "AudioOccluder": [],
+    "Autonomy": [
+      "enabled"
+    ],
+    "Billboard": [
+      "color",
+      "image",
+      "mode",
+      "size"
+    ],
+    "BuildPiece": [
+      "builder",
+      "cell",
+      "kind",
+      "rotation"
+    ],
+    "Camera3d": [
+      "far",
+      "fov",
+      "near",
+      "target"
+    ],
+    "CityPiece": [
+      "building",
+      "kind"
+    ],
+    "Collider": [
+      "density",
+      "friction",
+      "restitution",
+      "sensor",
+      "shape"
+    ],
+    "Collider3d": [
+      "density",
+      "friction",
+      "restitution",
+      "sensor",
+      "shape"
+    ],
+    "Combatant": [
+      "class",
+      "cooldown",
+      "health",
+      "instance",
+      "max_health",
+      "party"
+    ],
+    "Crafting": [
+      "queue"
+    ],
+    "CraftingStation": [
+      "kind"
+    ],
+    "Creature": [
+      "health",
+      "kind"
+    ],
+    "CreatureSpawner": [
+      "alive",
+      "creature",
+      "every",
+      "max",
+      "timer"
+    ],
+    "CriminalRecord": [
+      "arrests",
+      "fines",
+      "jailed_for"
+    ],
+    "Crop": [
+      "growth",
+      "kind",
+      "water"
+    ],
+    "CrowdOutfit": [
+      "parts"
+    ],
+    "CrowdPriority": [
+      "level"
+    ],
+    "Data": [],
+    "DayCycle": [
+      "day",
+      "day_length",
+      "time"
+    ],
+    "Decal3d": [
+      "color",
+      "seed",
+      "shape",
+      "size"
+    ],
+    "DialogueState": [
+      "dialogue",
+      "node",
+      "npc"
+    ],
+    "DirectionalLight": [
+      "ambient",
+      "color",
+      "direction",
+      "intensity",
+      "shadows"
+    ],
+    "Director": [
+      "cursor",
+      "fired",
+      "last_fired",
+      "next_decision",
+      "paused",
+      "seed",
+      "tension"
+    ],
+    "Dispatch": [
+      "calls",
+      "closed",
+      "next_id"
+    ],
+    "Door": [
+      "locked",
+      "open"
+    ],
+    "DungeonInstance": [
+      "dungeon",
+      "members",
+      "monsters",
+      "rng",
+      "stage",
+      "state",
+      "wipes"
+    ],
+    "EconomyLedger": [
+      "coins_created",
+      "coins_destroyed",
+      "items_created",
+      "items_destroyed",
+      "trades"
+    ],
+    "Emote": [],
+    "Environment": [
+      "day_length",
+      "season",
+      "snow",
+      "time_of_day",
+      "weather",
+      "wind"
+    ],
+    "Estate": [
+      "for_sale",
+      "keys",
+      "locked",
+      "name",
+      "owner",
+      "price"
+    ],
+    "FootIk": [],
+    "Furniture": [
+      "kind",
+      "owner",
+      "position",
+      "rotation"
+    ],
+    "GrassField": [
+      "area",
+      "color",
+      "density",
+      "height",
+      "radius"
+    ],
+    "GroundEdit": [
+      "depth",
+      "radius",
+      "x",
+      "z"
+    ],
+    "Health": [
+      "current",
+      "max"
+    ],
+    "Interaction": [],
+    "Inventory": [
+      "capacity",
+      "slots"
+    ],
+    "Job": [
+      "job",
+      "next_pay",
+      "paychecks"
+    ],
+    "Key": [
+      "door",
+      "holder"
+    ],
+    "Landmark": [
+      "kind"
+    ],
+    "Ledger": [
+      "accounts"
+    ],
+    "LifeActivity": [
+      "activity",
+      "hours_left",
+      "object"
+    ],
+    "LifeObject": [
+      "activities",
+      "capacity",
+      "users"
+    ],
+    "Light2d": [
+      "angle",
+      "color",
+      "direction",
+      "height",
+      "intensity",
+      "kind",
+      "radius",
+      "shadows"
+    ],
+    "Lighting2d": [
+      "ambient",
+      "enabled",
+      "shadows"
+    ],
+    "Material3d": [
+      "base_color",
+      "emissive",
+      "ior",
+      "metallic",
+      "opacity",
+      "outline",
+      "outline_color",
+      "pattern",
+      "pattern_amount",
+      "pattern_color",
+      "pattern_scale",
+      "roughness",
+      "shader",
+      "shading",
+      "style",
+      "subsurface",
+      "subsurface_color"
+    ],
+    "Model3d": [
+      "model",
+      "tint"
+    ],
+    "Monster": [
+      "health",
+      "instance",
+      "kind",
+      "threat",
+      "timer"
+    ],
+    "Mood": [
+      "label",
+      "moodlets",
+      "value"
+    ],
+    "MusicTrigger": [],
+    "Name": [],
+    "NavAgent": [
+      "arrivals",
+      "arrive_radius",
+      "destination",
+      "mode",
+      "separation",
+      "speed",
+      "state",
+      "stuck_ticks"
+    ],
+    "NavObstacle": [
+      "shape"
+    ],
+    "NavWander": [
+      "nearest",
+      "radius",
+      "rng",
+      "targets"
+    ],
+    "Needs": [
+      "decay",
+      "neglect",
+      "values"
+    ],
+    "NetImportance": [],
+    "Npc": [
+      "action",
+      "action_left",
+      "brain",
+      "done",
+      "lod",
+      "next_think",
+      "plan",
+      "since",
+      "target",
+      "vars"
+    ],
+    "NpcMemory": [
+      "entries",
+      "persona"
+    ],
+    "NpcObserver": [],
+    "NpcPlace": [
+      "tag"
+    ],
+    "Occluder2d": [
+      "size"
+    ],
+    "ParallaxLayer": [
+      "factor",
+      "repeat_x",
+      "repeat_y"
+    ],
+    "ParticleEmitter": [
+      "blend",
+      "color_end",
+      "color_start",
+      "direction",
+      "drag",
+      "enabled",
+      "gravity",
+      "intensity",
+      "lifetime",
+      "max_particles",
+      "radius",
+      "rate",
+      "seed",
+      "shape",
+      "size",
+      "speed",
+      "spread",
+      "turbulence"
+    ],
+    "Party": [
+      "leader",
+      "members",
+      "raid"
+    ],
+    "Phone": [
+      "inbox",
+      "number"
+    ],
+    "PixelStyle": [
+      "outline",
+      "palette_swap",
+      "rotsprite"
+    ],
+    "Plant": [
+      "planted_at",
+      "planter",
+      "species",
+      "stage",
+      "x",
+      "z"
+    ],
+    "PointLight": [
+      "color",
+      "intensity",
+      "range",
+      "shadows"
+    ],
+    "Property": [
+      "max",
+      "min",
+      "name",
+      "owner",
+      "roommates"
+    ],
+    "QuestLog": [
+      "abandoned",
+      "active",
+      "done",
+      "flags"
+    ],
+    "Ragdoll": [],
+    "ReflectionProbe": [],
+    "Relationships": [
+      "with"
+    ],
+    "RenderSettings": [
+      "anti_aliasing",
+      "bloom",
+      "chromatic_aberration",
+      "color_grading",
+      "contact_shadows",
+      "depth_of_field",
+      "exposure",
+      "gi",
+      "grain",
+      "motion_blur",
+      "msaa",
+      "quality",
+      "reflections",
+      "render_scale",
+      "shadows",
+      "sharpen",
+      "ssao",
+      "ssr",
+      "tonemap",
+      "vignette"
+    ],
+    "RenderStyle": [
+      "brush",
+      "color_levels",
+      "outline",
+      "outline_color",
+      "pixel_size",
+      "style"
+    ],
+    "ResourceNode": [
+      "charges",
+      "kind",
+      "regrow"
+    ],
+    "ReverbZone": [],
+    "RigidBody": [
+      "angular_damping",
+      "angular_velocity",
+      "ccd",
+      "gravity_scale",
+      "kind",
+      "linear_damping",
+      "lock_rotation",
+      "velocity"
+    ],
+    "RigidBody3d": [
+      "angular_damping",
+      "angular_velocity",
+      "gravity_scale",
+      "kind",
+      "linear_damping",
+      "lock_rotation",
+      "velocity"
+    ],
+    "ScatterField": [
+      "area",
+      "cell_size",
+      "count",
+      "draw_distance",
+      "impostor_distance",
+      "lod1_distance",
+      "model",
+      "scale",
+      "seed"
+    ],
+    "Script": [
+      "path"
+    ],
+    "Seated": [],
+    "Seats": [],
+    "Shop": [
+      "buy_ratio",
+      "coins",
+      "entries"
+    ],
+    "Skills": [
+      "skills"
+    ],
+    "Sprite": [
+      "color",
+      "filter",
+      "image",
+      "region",
+      "size"
+    ],
+    "SpriteAnimation": [
+      "anim",
+      "clip",
+      "speed",
+      "time"
+    ],
+    "SpriteNormal": [
+      "image"
+    ],
+    "Terrain": [
+      "chunk_size",
+      "lod",
+      "path"
+    ],
+    "Tilemap": [
+      "autotile",
+      "cell_size",
+      "columns",
+      "height",
+      "occludes_light",
+      "shape",
+      "terrain",
+      "tile_px",
+      "tiles",
+      "tileset",
+      "width"
+    ],
+    "Transform": [
+      "rotation",
+      "scale",
+      "translation"
+    ],
+    "Transform3d": [
+      "rotation",
+      "scale",
+      "translation"
+    ],
+    "Tree": [
+      "felled_at",
+      "hp",
+      "max_hp",
+      "species",
+      "state",
+      "x",
+      "z"
+    ],
+    "UiLabel": [],
+    "Vegetation": [
+      "species"
+    ],
+    "Vehicle": [],
+    "VehicleAi": [],
+    "VehicleControls": [],
+    "VehicleState": [],
+    "Vitals": [
+      "dead",
+      "health",
+      "hunger",
+      "hunger_rate",
+      "stamina",
+      "thirst",
+      "thirst_rate"
+    ],
+    "Wallet": [
+      "coins"
+    ],
+    "Water": [
+      "color",
+      "flow",
+      "kind",
+      "size",
+      "wave_height"
+    ],
+    "Weapon": [
+      "ammo",
+      "cooldown_ticks",
+      "damage",
+      "last_fire_tick",
+      "range"
+    ],
+    "Weather2d": [
+      "intensity",
+      "kind",
+      "seed",
+      "wind"
+    ],
+    "WorldObject": [
+      "uid"
+    ]
+  },
+  "formats": {
+    "admin::ADMIN_CONFIG_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "admin::SANCTIONS_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "agents::FLEET_CONFIG_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "agents::NIGHT_PLAN_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "agents::PRICE_TABLE_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "agents::SESSION_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "anim::GRAPH_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "assets::MANIFEST_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "audio::AUDIO_SETTINGS_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "audio::MUSIC_CONFIG_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "brain::DEMO_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "brain::SEBRAIN_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "brain::WEIGHTS_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "build::PROJECT_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "building::BUILDING_DATA_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "character::CATALOG_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "character::CHARACTER_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "chat::CHAT_CONFIG_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "chat::CHAT_FILTER_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "cine::CINE_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "cine::REPLAY_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "cloth::SENEDO_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "core::PREFAB_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "core::SCENE_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "deploy::BACKUP_FORMAT_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "deploy::DEPLOY_TARGET_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "ecs::CROWD_SETTINGS_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "gamegen::ECONOMY_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "gamegen::NPC_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "gamegen::QUEST_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "gameplay::DATA_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "gen::GENERATED_MANIFEST_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "gen::STYLE_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "i18n::LOCALE_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "input::INPUT_MAP_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "installer::MANIFEST_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "installer::STATE_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "lobby::FAVORITES_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "lobby::WHITELIST_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "mcp::CONFIG_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "net::SERVER_CONFIG_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "persist::WORLD_RECORD_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "pixel::ANIM_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "pixel::PALETTE_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "pixel::SPRITE_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "populate::INSTANCES_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "populate::KIT_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "resources::RESOURCE_MANIFEST_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "script::FLOW_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "shard::CLUSTER_MAP_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "terrain::RECIPE_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "terrain::TERRAIN_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "ui::SEUI_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "vehicle::VEHICLE_TYPE_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "voice::VOICE_CONFIG_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    },
+    "world::WORLD_VERSION": {
+      "reads_from": 1,
+      "writes": 1
+    }
+  }
+}
