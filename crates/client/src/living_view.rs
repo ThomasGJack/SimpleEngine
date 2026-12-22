@@ -14,6 +14,10 @@ const HALVES: [f64; 2] = [10_000.0, 40_000.0];
 const SIDES: [usize; 2] = [512, 512];
 /// Temps du ciel (s) au bout duquel chaque carte est refaite.
 const REFRESH: [f64; 2] = [0.4, 3.0];
+/// Sol mouillé : demi-côté de la carte (m), points par côté et temps du ciel entre deux calculs.
+const WET_HALF: f64 = 10_240.0;
+const WET_SIDE: usize = 64;
+const WET_REFRESH: f64 = 2.0;
 /// Période commune à tous les bruits des nuages (m), voir `clouds/living.wgsl`.
 const DRIFT_PERIOD: f64 = 40_960.0;
 
@@ -29,6 +33,74 @@ struct Kept {
     clock: f64,
 }
 
+/// Film d'eau au sol (mm) autour de la caméra, gardé d'une image à l'autre.
+#[derive(Debug, Clone, Default)]
+struct WetGround {
+    films: Vec<f32>,
+    center: DVec2,
+    clock: f64,
+    map: CloudMap,
+}
+
+impl WetGround {
+    fn places(center: DVec2) -> Vec<DVec2> {
+        let step = 2.0 * WET_HALF / WET_SIDE as f64;
+        (0..WET_SIDE * WET_SIDE)
+            .map(|i| {
+                let cell = DVec2::new((i % WET_SIDE) as f64, (i / WET_SIDE) as f64);
+                center - WET_HALF + (cell + 0.5) * step
+            })
+            .collect()
+    }
+
+    /// Met le sol à l'heure du ciel : un pas de plus, ou toute l'histoire si on ne la connaît
+    /// pas (première image, caméra partie loin).
+    fn follow(&mut self, now: &SkyNow<'_>, env: &Environment, around: DVec2) {
+        let sky = now.sky;
+        let step = 2.0 * WET_HALF / WET_SIDE as f64;
+        let dt = sky.clock - self.clock;
+        let far = self.center.distance(around) > 0.3 * WET_HALF;
+        if self.films.is_empty() || far || !(0.0..60.0).contains(&dt) {
+            self.center = (around / step).round() * step;
+            self.films = se_sky::films(
+                sky,
+                env,
+                &Self::places(self.center),
+                (self.center, WET_HALF * std::f64::consts::SQRT_2),
+            );
+        } else if dt >= WET_REFRESH {
+            let cells = now.cells(self.center, WET_HALF * std::f64::consts::SQRT_2);
+            let raining: Vec<_> = cells.into_iter().filter(|c| c.rain > 0.0).collect();
+            let everywhere = now.layer_rain();
+            if raining.is_empty() && everywhere <= 0.0 && self.films.iter().all(|f| *f <= 0.0) {
+                self.clock = sky.clock;
+                return;
+            }
+            let dry = se_sky::evaporation(sky, env, now.cover.stratus);
+            for (film, at) in self.films.iter_mut().zip(Self::places(self.center)) {
+                let rain = everywhere + raining.iter().map(|c| c.rain_at(at)).sum::<f32>();
+                let drying = if rain > 0.1 { 0.0 } else { dry };
+                *film = se_sky::film_step(*film, rain, drying, dt as f32);
+            }
+        } else {
+            return;
+        }
+        self.clock = sky.clock;
+        self.map = CloudMap {
+            center: self.center.as_vec2(),
+            half: WET_HALF as f32,
+            side: WET_SIDE as u32,
+            texels: Arc::new(
+                self.films
+                    .iter()
+                    .map(|f| [f / se_sky::FILM, 0.0, 0.0, 0.0])
+                    .collect(),
+            ),
+            revision: REVISION.fetch_add(1, Ordering::Relaxed),
+        };
+    }
+}
+
 /// Nuages montrés, gardés d'une image à l'autre.
 #[derive(Debug, Clone, Default)]
 pub struct LivingView {
@@ -36,6 +108,7 @@ pub struct LivingView {
     /// Couvertures et réglages qui ont servi aux cartes.
     made_of: Option<(LivingSky, Environment)>,
     top: f32,
+    ground: WetGround,
 }
 
 /// Même ciel à l'écoulement du temps près ?
@@ -70,7 +143,9 @@ impl LivingView {
             self.maps = [None, None];
             self.made_of = Some((sky.clone(), *env));
             self.top = 0.0;
+            self.ground = WetGround::default();
         }
+        self.ground.follow(&now, env, around);
         let mut maps = [CloudMap::default(), CloudMap::default()];
         for (k, out) in maps.iter_mut().enumerate() {
             let (half, side) = (HALVES[k], SIDES[k]);
@@ -131,9 +206,14 @@ impl LivingView {
                 wrapped(sky.drift[0], DRIFT_PERIOD).as_vec2(),
                 DVec2::from(sky.drift[2]).as_vec2(),
             ],
-            raining: cover.rain > 0.01 || sky.systems.iter().any(|s| s.rain > 0.0),
+            raining: cover.rain > 0.01
+                || sky
+                    .systems
+                    .iter()
+                    .any(|s| s.rain > 0.0 && se_sky::presence(sky, s) > 0.0),
             near,
             far,
+            wet: self.ground.map.clone(),
             flashes: flashes(&now),
         }
     }

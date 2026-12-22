@@ -87,6 +87,8 @@ pub struct CloudScene {
     pub near: CloudMap,
     /// Carte large.
     pub far: CloudMap,
+    /// Sol mouillé par la pluie : part du film d'eau (0 à 1), en première composante.
+    pub wet: CloudMap,
     /// `true` s'il pleut quelque part sur les cartes.
     pub raining: bool,
     /// Éclairs en cours : les [`MAX_FLASHES`] premiers comptent.
@@ -98,6 +100,7 @@ pub struct CloudScene {
 struct CloudUniform {
     near_map: [f32; 4],
     far_map: [f32; 4],
+    wet_map: [f32; 4],
     stratus: [f32; 4],
     cirrus: [f32; 4],
     drift: [f32; 4],
@@ -188,7 +191,6 @@ struct Engine {
     depth_layout: wgpu::BindGroupLayout,
     shadow: wgpu::ComputePipeline,
     shadow_out: wgpu::BindGroup,
-    write_layout: wgpu::BindGroupLayout,
     write_group: wgpu::BindGroup,
 }
 
@@ -196,6 +198,7 @@ struct Engine {
 struct Views {
     near: MapTexture,
     far: MapTexture,
+    wet: MapTexture,
     noise: wgpu::TextureView,
     shadow: wgpu::TextureView,
     phases: wgpu::Buffer,
@@ -247,8 +250,8 @@ fn sky_source(more: &str) -> String {
     .join("\n")
 }
 
-/// Disposition du groupe des nuages ; `shaded` : avec la carte d'ombre (sauf pour qui l'écrit).
-fn group_layout(device: &wgpu::Device, shaded: bool) -> wgpu::BindGroupLayout {
+/// Disposition du groupe des nuages.
+fn group_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     let visibility = wgpu::ShaderStages::VERTEX_FRAGMENT | wgpu::ShaderStages::COMPUTE;
     let texture = |binding, view_dimension| wgpu::BindGroupLayoutEntry {
         binding,
@@ -276,7 +279,7 @@ fn group_layout(device: &wgpu::Device, shaded: bool) -> wgpu::BindGroupLayout {
         },
         count: None,
     };
-    let mut entries = vec![
+    let entries = [
         buffer(0, wgpu::BufferBindingType::Uniform),
         texture(1, wgpu::TextureViewDimension::D2),
         texture(2, wgpu::TextureViewDimension::D2),
@@ -284,10 +287,8 @@ fn group_layout(device: &wgpu::Device, shaded: bool) -> wgpu::BindGroupLayout {
         sampler(4),
         sampler(5),
         buffer(6, wgpu::BufferBindingType::Storage { read_only: true }),
+        texture(7, wgpu::TextureViewDimension::D2),
     ];
-    if shaded {
-        entries.push(texture(7, wgpu::TextureViewDimension::D2));
-    }
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("se_render.clouds_layout"),
         entries: &entries,
@@ -445,6 +446,7 @@ impl CloudRenderer {
         let views = Views {
             near: MapTexture::new(device, 1),
             far: MapTexture::new(device, 1),
+            wet: MapTexture::new(device, 1),
             noise: empty(wgpu::TextureDimension::D3, wgpu::TextureViewDimension::D3),
             shadow: empty(wgpu::TextureDimension::D2, wgpu::TextureViewDimension::D2),
             phases: device.create_buffer(&wgpu::BufferDescriptor {
@@ -454,7 +456,7 @@ impl CloudRenderer {
                 mapped_at_creation: false,
             }),
         };
-        let layout = group_layout(device, true);
+        let layout = group_layout(device);
         let group = bind(device, &layout, &uniform, &samplers, (&views, true));
         Self {
             layout,
@@ -528,7 +530,6 @@ impl CloudRenderer {
             wgpu::TextureFormat::Rgba16Float,
         );
         self.views.shadow = shadow_view;
-        let write_layout = group_layout(device, false);
         let module = |label, more: &str| {
             device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some(label),
@@ -539,7 +540,7 @@ impl CloudRenderer {
             device,
             &module("se_render.cloud_shadow", include_str!("shadow.wgsl")),
             "cs_shadow",
-            &[Some(nature), Some(&write_layout), Some(&shadow_layout)],
+            &[Some(nature), Some(&self.layout), Some(&shadow_layout)],
         );
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("se_render.living_sky"),
@@ -551,7 +552,7 @@ impl CloudRenderer {
             &module("se_render.clouds_over", include_str!("over.wgsl")),
             [nature, &self.layout],
         );
-        self.group = self.bind(device, &self.layout, true);
+        self.group = self.bind(device, true);
         Engine {
             over,
             depth_layout,
@@ -560,20 +561,14 @@ impl CloudRenderer {
             pipelines: Vec::new(),
             shadow,
             shadow_out,
-            write_group: self.bind(device, &write_layout, false),
-            write_layout,
+            write_group: self.bind(device, false),
         }
     }
 
-    fn bind(
-        &self,
-        device: &wgpu::Device,
-        layout: &wgpu::BindGroupLayout,
-        shaded: bool,
-    ) -> wgpu::BindGroup {
+    fn bind(&self, device: &wgpu::Device, shaded: bool) -> wgpu::BindGroup {
         bind(
             device,
-            layout,
+            &self.layout,
             &self.uniform,
             &self.samplers,
             (&self.views, shaded),
@@ -610,14 +605,12 @@ impl CloudRenderer {
         gpu.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
         let near = self.views.near.update(gpu, &scene.near);
-        let grown = self.views.far.update(gpu, &scene.far) || near;
+        let far = self.views.far.update(gpu, &scene.far);
+        let grown = self.views.wet.update(gpu, &scene.wet) || near || far;
         if grown {
-            self.group = self.bind(&gpu.device, &self.layout, true);
-            let write = self
-                .engine
-                .as_ref()
-                .map(|e| self.bind(&gpu.device, &e.write_layout, false));
-            if let (Some(engine), Some(write)) = (&mut self.engine, write) {
+            self.group = self.bind(&gpu.device, true);
+            let write = self.bind(&gpu.device, false);
+            if let Some(engine) = &mut self.engine {
                 engine.write_group = write;
             }
         }
@@ -726,9 +719,11 @@ fn bind(
     (views, shaded): (&Views, bool),
 ) -> wgpu::BindGroup {
     let (near, far) = (views.near.view(), views.far.view());
+    // Le shader qui écrit la carte d'ombre ne peut pas la lire : il lit le sol mouillé à sa place.
+    let wet = views.wet.view();
     let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
     let texture = wgpu::BindingResource::TextureView;
-    let mut entries = vec![
+    let entries = [
         entry(0, uniform.as_entire_binding()),
         entry(1, texture(&near)),
         entry(2, texture(&far)),
@@ -736,10 +731,8 @@ fn bind(
         entry(4, wgpu::BindingResource::Sampler(wrap)),
         entry(5, wgpu::BindingResource::Sampler(edge)),
         entry(6, views.phases.as_entire_binding()),
+        entry(7, texture(if shaded { &views.shadow } else { &wet })),
     ];
-    if shaded {
-        entries.push(entry(7, texture(&views.shadow)));
-    }
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("se_render.clouds_group"),
         layout,
@@ -774,6 +767,7 @@ fn uniform_of(sky: &Sky, scene: &CloudScene, steps: u32, frame: u32) -> CloudUni
     CloudUniform {
         near_map: map(&scene.near, scene.base),
         far_map: map(&scene.far, scene.freezing),
+        wet_map: map(&scene.wet, 0.0),
         stratus: [
             scene.stratus.cover,
             scene.stratus.base,

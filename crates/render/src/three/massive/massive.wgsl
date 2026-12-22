@@ -176,7 +176,7 @@ fn wind_offset(base: vec3<f32>, height: f32) -> vec3<f32> {
 
 // `at` : point éclairé.
 fn shade(albedo_in: vec3<f32>, n: vec3<f32>, at: vec3<f32>) -> vec3<f32> {
-    let albedo = nature_albedo(albedo_in, n);
+    let albedo = nature_albedo(wet_surface(at, n, albedo_in, 0.9, 0.0).base, n);
     let l = normalize(-scene.light_dir.xyz);
     let n_dot_l = dot(n, l);
     // Feuillage : un peu de lumière traverse les feuilles (même règle que Maille Sylve, pour

@@ -9,6 +9,8 @@ mod air;
 mod clouds;
 mod map;
 mod storm;
+mod thunder;
+mod wet;
 
 use glam::{DVec2, Vec2};
 use se_ecs::{CloudCover, Environment, LivingSky};
@@ -17,6 +19,8 @@ pub use air::{Air, TROPOPAUSE, Updraft, saturation_pressure, speed_of_sound};
 pub use clouds::{Cell, Updrafts, air_of, cells, presence, velocity_of};
 pub use map::SkyMap;
 pub use storm::{Strike, strikes};
+pub use thunder::{HEARD_WITHIN, THUNDER_RATE, Thunder};
+pub use wet::{FILM, evaporation, film_step, films, rewound};
 
 /// Temps qu'il fait en un lieu.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]

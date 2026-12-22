@@ -84,15 +84,14 @@ pub fn strikes(sky: &LivingSky, updrafts: &Updrafts, from: f64, to: f64) -> Vec<
 }
 
 impl Strike {
-    /// Point de l'éclair le plus proche de `ear` : c'est de là que vient d'abord le tonnerre.
+    /// Point de l'éclair le plus proche de `ear`, branches comprises : c'est de là que vient
+    /// d'abord le tonnerre.
     #[must_use]
     pub fn nearest_point(&self, ear: Vec3) -> Vec3 {
-        let low = if self.ground { 0.0 } else { self.height };
-        Vec3::new(
-            self.position.x as f32,
-            ear.y.clamp(low, self.height),
-            self.position.y as f32,
-        )
+        self.channel()
+            .into_iter()
+            .min_by(|a, b| a.distance_squared(ear).total_cmp(&b.distance_squared(ear)))
+            .unwrap_or(ear)
     }
 
     /// Temps (s) que met le tonnerre à atteindre `ear` dans un air à `celsius`.

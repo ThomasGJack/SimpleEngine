@@ -23,5 +23,8 @@ fn cs_shadow(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     // Les cirrus, très minces, ne font que voiler.
     let passed = exp(-tau) * (1.0 - 0.25 * cloud_data.cirrus.x);
-    textureStore(shadow_out, id.xy, vec4<f32>(passed, tau, 0.0, 1.0));
+    // Ici, la place de la carte d'ombre est prise par le sol mouillé (`clouds::bind`).
+    let wet_uv = (at - cloud_data.wet_map.xy) / (2.0 * cloud_data.wet_map.z) + 0.5;
+    let wet = textureSampleLevel(cloud_shadow_tex, cloud_edge, wet_uv, 0.0).r;
+    textureStore(shadow_out, id.xy, vec4<f32>(passed, tau, wet, 1.0));
 }

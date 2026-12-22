@@ -16,7 +16,7 @@ const RADIUS: (f32, f32) = (180.0, 260.0);
 /// Rayon le plus grand d'un cumulus (m) ; au-delà, c'est une averse ou un orage.
 const WIDEST: f32 = 1300.0;
 /// Part de sa vie où un nuage compte pleinement dans la couverture du ciel.
-const DUTY: f32 = 0.5;
+const DUTY: f32 = 0.3;
 
 /// Un nuage qui monte, à un instant donné.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -178,14 +178,15 @@ fn cumulus(
             let of = |k: u64| hash([site[0], site[1], site[2], k]);
             let clock = sky.clock / CYCLE + f64::from(of(0));
             let epoch = clock.floor();
-            let key = epoch as i64 as u64 * 16;
+            let key = (epoch as i64 as u64).wrapping_mul(16);
             // Le nuage grossit avec la couverture au lieu d'apparaître d'un coup.
             let chance = wanted.min(1.0);
-            let present = smooth(-0.12, 0.12, chance * 1.12 - of(key + 1));
+            let present = smooth(-0.12, 0.12, chance * 1.12 - of(key.wrapping_add(1)));
             if present <= 0.0 {
                 continue;
             }
-            let radius = ((low - scale * (1.0 - of(key + 2)).max(1e-4).ln()) * widen).min(WIDEST);
+            let radius = ((low - scale * (1.0 - of(key.wrapping_add(2))).max(1e-4).ln()) * widen)
+                .min(WIDEST);
             let up = updrafts.fair(radius);
             // Il lui faut le temps de monter ; il se défait ensuite plus lentement.
             let climb = (up.top - updrafts.base) / (0.5 * up.speed);
@@ -196,8 +197,8 @@ fn cumulus(
             }
             let (growth, amount) = life(age as f32);
             let place = DVec2::new(
-                i as f64 + f64::from(of(key + 3)),
-                j as f64 + f64::from(of(key + 4)),
+                i as f64 + f64::from(of(key.wrapping_add(3))),
+                j as f64 + f64::from(of(key.wrapping_add(4))),
             );
             out.push(Cell {
                 center: place * SITE + drift,
@@ -206,7 +207,7 @@ fn cumulus(
                 amount: amount * present,
                 rain: 0.0,
                 anvil: 0.0,
-                seed: bits(of(key + 5)),
+                seed: bits(of(key.wrapping_add(5))),
             });
         }
     }
@@ -289,10 +290,10 @@ fn system_cells(sky: &LivingSky, system: &WeatherSystem, updrafts: &Updrafts, ou
         for bud in 0..6u64 {
             let period = 700.0 + 500.0 * f64::from(of(10 + bud));
             let clock = sky.clock / period + f64::from(of(20 + bud));
-            let epoch = clock.floor() as i64 as u64;
+            let epoch = (clock.floor() as i64 as u64).wrapping_mul(16);
             let (growth, amount) = life((clock - clock.floor()) as f32);
-            let angle = std::f64::consts::TAU * f64::from(of(100 + epoch * 16 + bud));
-            let size = system.radius * (0.35 + 0.25 * of(100 + epoch * 16 + bud + 8));
+            let angle = std::f64::consts::TAU * f64::from(of((100 + bud).wrapping_add(epoch)));
+            let size = system.radius * (0.35 + 0.25 * of((108 + bud).wrapping_add(epoch)));
             let up = updrafts.of(size);
             out.push(Cell {
                 center: place + DVec2::from_angle(angle) * radius * 0.85,
@@ -301,7 +302,7 @@ fn system_cells(sky: &LivingSky, system: &WeatherSystem, updrafts: &Updrafts, ou
                 amount: amount * present,
                 rain: 0.0,
                 anvil: 0.0,
-                seed: bits(of(100 + epoch * 16 + bud + 7)),
+                seed: bits(of((107 + bud).wrapping_add(epoch))),
             });
         }
     }
@@ -321,7 +322,8 @@ impl Cell {
         let lobes = 0.16 * (2.0 * angle + phase(0)).sin()
             + 0.10 * (3.0 * angle + phase(1)).sin()
             + 0.07 * (5.0 * angle + phase(2)).sin();
-        d / (1.0 + lobes * (d * 2.0).min(1.0))
+        // Les bosses s'effacent au centre et au loin, sans marche.
+        d / (1.0 + lobes * (d * 2.0).min(1.0) * (1.0 - smooth(1.1, 1.6, d)))
     }
 
     /// Pluie (mm/h) au point `at` : forte au cœur, nulle au bord.

@@ -72,7 +72,8 @@ fn indirect(n: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     return mix(flat_ambient, lit, share);
 }
 
-fn shade_lit(albedo: vec3<f32>, n: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
+fn shade_lit(dry: vec3<f32>, n: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
+    let albedo = wet_surface(world, n, dry, 0.9, 0.0).base;
     let l = normalize(-params.light_dir.xyz);
     let n_dot_l = dot(n, l);
     let foliage = select(0.0, 0.35, albedo.g > albedo.r && albedo.g > albedo.b);

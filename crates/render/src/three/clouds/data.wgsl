@@ -6,6 +6,8 @@ struct Clouds {
     near_map: vec4<f32>,
     // xy : centre de la carte lointaine, z : son demi-côté, w : altitude du gel (m).
     far_map: vec4<f32>,
+    // xy : centre de la carte du sol mouillé, z : son demi-côté.
+    wet_map: vec4<f32>,
     // x : couverture de stratus, y : sa base, z : son sommet (m), w : sa pluie (mm/h).
     stratus: vec4<f32>,
     // x : couverture de cirrus, y : altitude (m), z : base des enclumes, w : leur sommet (m).
@@ -44,4 +46,51 @@ fn cloud_shadow(p: vec3<f32>) -> f32 {
     // Au bord de la carte et au-dessus des nuages, plus d'ombre.
     let faded = mix(passed, 1.0, smoothstep(0.44, 0.5, edge));
     return mix(faded, 1.0, smoothstep(base, max(cloud_data.cirrus.w, base + 1.0), p.y));
+}
+
+// Part (0 à 1) du film d'eau que la pluie a laissé au sol en `p`.
+fn ground_wet(p: vec3<f32>) -> f32 {
+    if cloud_data.toward.w < 0.5 {
+        return 0.0;
+    }
+    let uv = (p.xz - cloud_data.near_map.xy) / (2.0 * cloud_data.near_map.z) + 0.5;
+    return textureSampleLevel(cloud_shadow_tex, cloud_edge, uv, 0.0).b;
+}
+
+struct WetSurface {
+    base: vec3<f32>,
+    roughness: f32,
+    // Part de flaque (0 à 1) : la surface y est un miroir d'eau à plat.
+    puddle: f32,
+};
+
+fn wet_corner(i: vec2<f32>) -> f32 {
+    return fract(sin(dot(i, vec2<f32>(12.9898, 78.233))) * 43758.547);
+}
+
+// Aspect d'une surface sous la pluie. L'eau comble les creux : la lumière rebondit sous le film
+// et se fait absorber plus souvent, donc la couleur s'assombrit (Lekner et Dorf, 1988).
+fn wet_surface(p: vec3<f32>, n: vec3<f32>, base: vec3<f32>, roughness: f32, metallic: f32) -> WetSurface {
+    let wet = ground_wet(p) * smoothstep(-0.2, 0.6, n.y);
+    if wet < 0.002 {
+        return WetSurface(base, roughness, 0.0);
+    }
+    let porous = clamp((roughness - 0.35) / 0.4, 0.0, 1.0) * (1.0 - metallic);
+    // Eau : 4 % reflétés à l'entrée ; 46 % de la lumière diffusée ne ressort pas du film.
+    let absorbed = 0.96 * (1.0 - base) / (1.0 - 0.46 * base);
+    let soaked = min(1.0 - absorbed, base);
+    let film = smoothstep(0.0, 0.5, wet);
+    var out = WetSurface(mix(base, soaked, film * porous), mix(roughness, min(roughness, 0.25), film * 0.75), 0.0);
+    // Flaques dans les creux, quand le sol ne boit plus.
+    let q = p.xz * 0.45;
+    let i = floor(q);
+    let f = smoothstep(vec2<f32>(0.0), vec2<f32>(1.0), q - i);
+    let hollow = mix(
+        mix(wet_corner(i), wet_corner(i + vec2<f32>(1.0, 0.0)), f.x),
+        mix(wet_corner(i + vec2<f32>(0.0, 1.0)), wet_corner(i + 1.0), f.x),
+        f.y,
+    );
+    out.puddle = smoothstep(0.62, 0.7, hollow) * smoothstep(0.97, 0.995, n.y) * smoothstep(0.55, 0.95, wet);
+    out.roughness = mix(out.roughness, 0.05, out.puddle);
+    return out;
 }

@@ -5122,6 +5122,7 @@ dependencies = [
  "kira",
  "se_core",
  "se_ecs",
+ "se_sky",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

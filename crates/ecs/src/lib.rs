@@ -79,7 +79,8 @@ pub use layers::{
 pub use lights::{PointLight, ReflectionProbe};
 pub use liquid::{LiquidLayer, LiquidOutlet, LiquidTank, WetFilm};
 pub use living_sky::{
-    CloudCover, DRIFT_ALTITUDES, LivingSky, WeatherSystem, WeatherSystemKind, wind_aloft,
+    CloudCover, DRIFT_ALTITUDES, LivingSky, WET_MEMORY, WeatherSystem, WeatherSystemKind,
+    wind_aloft,
 };
 pub use maille::Maille;
 pub use material::{

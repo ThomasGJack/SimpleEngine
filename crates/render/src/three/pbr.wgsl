@@ -1244,9 +1244,12 @@ fn shade(in: VertexOut, front: bool) -> FragmentOut {
     s = surface(s);
 
     let metallic = clamp(s.metallic, 0.0, 1.0);
-    let roughness = clamp(s.roughness, 0.04, 1.0);
     n = normalize(s.normal);
-    base = s.base_color;
+    // Phase 159 : la pluie assombrit et fait briller, puis laisse des flaques qui sèchent.
+    let soaked = wet_surface(in.world_pos, n, s.base_color.rgb, clamp(s.roughness, 0.04, 1.0), metallic);
+    let roughness = soaked.roughness;
+    n = normalize(mix(n, vec3<f32>(0.0, 1.0, 0.0), soaked.puddle));
+    base = vec4<f32>(soaked.base, s.base_color.a);
     // Phase 71 : Myriade, calculé avant tout retour anticipé (les dérivées fines qui
     // partagent les rayons entre pixels voisins demandent un flot de contrôle uniforme).
     let myriade_on = myriade_active();

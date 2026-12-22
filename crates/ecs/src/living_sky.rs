@@ -9,6 +9,8 @@ use crate::{Environment, Weather};
 
 /// Durée (s) que met le ciel à passer d'une météo demandée à une autre.
 const SETTLE: f32 = 90.0;
+/// Durée (s) pendant laquelle un phénomène fini reste connu : le sol qu'il a mouillé sèche.
+pub const WET_MEMORY: f32 = 9000.0;
 
 /// Phénomène local qui traverse la carte.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -265,7 +267,7 @@ impl LivingSky {
         }
         let clock = self.clock;
         self.systems
-            .retain(|s| s.life <= 0.0 || clock - s.born < f64::from(s.life));
+            .retain(|s| s.life <= 0.0 || clock - s.born < f64::from(s.life + WET_MEMORY));
     }
 
     /// Horloge à part, ce ciel est-il un autre que `expected`, calculé ailleurs depuis le même

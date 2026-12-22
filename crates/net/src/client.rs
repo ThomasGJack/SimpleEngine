@@ -1545,8 +1545,7 @@ impl NetClient {
         let Some(env) = self.environment else {
             return;
         };
-        let mut query =
-            world.query_filtered::<Entity, With<se_ecs::Environment>>();
+        let mut query = world.query_filtered::<Entity, With<se_ecs::Environment>>();
         let known = query.iter(world).next();
         let entity = known.unwrap_or_else(|| {
             world

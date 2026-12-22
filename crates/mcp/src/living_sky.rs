@@ -4,6 +4,7 @@
 //! par une commande (annulable). `sky_forecast` calcule la suite du ciel sans lancer le jeu :
 //! c'est la même suite que verront tous les joueurs.
 
+use glam::DVec2;
 use se_command::{Command, EntityId};
 use se_ecs::{CloudCover, Environment, LivingSky, WeatherSystem, WeatherSystemKind};
 use se_sky::SkyNow;
@@ -107,7 +108,9 @@ fn flag(args: &Map<String, Value>, key: &str) -> Result<bool, String> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(false),
         Some(Value::Bool(b)) => Ok(*b),
-        Some(v) => Err(format!("argument « {key} » : true ou false attendu, reçu {v}")),
+        Some(v) => Err(format!(
+            "argument « {key} » : true ou false attendu, reçu {v}"
+        )),
     }
 }
 
@@ -158,8 +161,15 @@ fn describe(sky: &LivingSky, env: &Environment) -> Value {
         "freezing_level": se_sky::air_of(sky).freezing_level(),
         "fair_cloud_top": now.updrafts.fair(500.0).top,
         "storm_top": now.updrafts.of(3000.0).top,
-        "systems": sky.systems.iter().map(|s| system_json(sky, env, s)).collect::<Vec<_>>(),
+        "systems": alive(sky).map(|s| system_json(sky, env, s)).collect::<Vec<_>>(),
     })
+}
+
+/// Phénomènes en cours : ceux qui sont finis ne servent plus qu'à savoir où le sol est mouillé.
+fn alive(sky: &LivingSky) -> impl Iterator<Item = &WeatherSystem> {
+    sky.systems
+        .iter()
+        .filter(|s| s.life <= 0.0 || sky.clock - s.born < f64::from(s.life))
 }
 
 /// Ce qui arrive en un lieu pendant la prévision.
@@ -225,7 +235,7 @@ impl ToolContext<'_> {
         let mut value = describe(&sky, &env);
         let mut summary = format!(
             "ciel vivant : {} averse(s) ou orage(s), nuages à {} m",
-            sky.systems.len(),
+            alive(&sky).count(),
             value["cloud_base"].as_f64().unwrap_or_default().round()
         );
         if let Some((x, z)) = place {
@@ -236,7 +246,8 @@ impl ToolContext<'_> {
                 "rain": here.rain,
                 "snowing": here.snowing,
                 "gust": [here.gust.x, here.gust.y],
-                "distances": sky.systems.iter().map(|s| {
+                "ground_water_mm": se_sky::films(&sky, &env, &[DVec2::new(x, z)], (DVec2::new(x, z), 100.0))[0],
+                "distances": alive(&sky).map(|s| {
                     let [sx, sz] = sky.position_of(s);
                     json!({ "id": s.id, "meters": (sx - x).hypot(sz - z) })
                 }).collect::<Vec<_>>(),
@@ -319,7 +330,10 @@ impl ToolContext<'_> {
             .find(|k| k.name() == name)
             .ok_or_else(|| {
                 let known = WeatherSystemKind::ALL.map(WeatherSystemKind::name);
-                format!("phénomène « {name} » inconnu, possibles : {}", known.join(", "))
+                format!(
+                    "phénomène « {name} » inconnu, possibles : {}",
+                    known.join(", ")
+                )
             })?;
         let from = [
             f64::from(required(args, "x")?),
