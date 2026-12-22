@@ -1043,6 +1043,8 @@ fn shatter(
             friction: frame.friction,
             broken_at: ruins.tick,
             tint: world.get::<Model3d>(entity).map_or([1.0; 4], |m| m.tint),
+            model: world.get::<Model3d>(entity).map(|m| m.model.clone()),
+            movable: frame.kind == BodyKind::Dynamic,
         };
         let look = look_of(world, ruins, entity);
         let free = rubble.anchors == Anchors::None;

@@ -30,6 +30,7 @@ mod crowd;
 mod debug;
 mod debugger;
 mod deploy;
+mod destruction;
 mod dispatch;
 mod editing;
 mod environment;

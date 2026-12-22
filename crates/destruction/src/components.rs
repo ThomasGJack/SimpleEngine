@@ -93,6 +93,12 @@ pub struct Rubble {
     /// Teinte de l'objet entier.
     #[serde(default = "Rubble::white")]
     pub tint: [f32; 4],
+    /// Modèle de l'objet entier, pour le réparer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// L'objet entier était un corps mobile.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub movable: bool,
 }
 
 impl Rubble {

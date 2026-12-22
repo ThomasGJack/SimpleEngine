@@ -349,6 +349,8 @@ mod tests {
             friction: 0.6,
             broken_at: 0,
             tint: [1.0; 4],
+            model: None,
+            movable: false,
         }
     }
 

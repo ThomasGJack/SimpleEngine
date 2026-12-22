@@ -4,8 +4,10 @@
 //! - [`geometry`] et [`pattern`] : découpe en morceaux, identique chez le serveur et les
 //!   clients ;
 //! - [`soft`] et [`soft_mesh`] : objets déformables, par éléments finis ;
+//! - [`authoring`] : créer, réparer, frapper et mesurer, pour le MCP, Luau et l'éditeur ;
 //! - [`components`] : tout l'état, dans l'ECS.
 
+pub mod authoring;
 pub mod components;
 pub mod geometry;
 pub mod pattern;
@@ -14,6 +16,10 @@ pub mod soft_mesh;
 pub mod step;
 pub mod strength;
 
+pub use authoring::{
+    HitRequest, ObjectKind, ObjectRequest, Plan, SettingsRequest, SoftKind, SoftRequest,
+    describe_state, hit, object_command, settings_command, soft_command,
+};
 pub use components::{
     Anchors, Breakable, DestructionSettings, LooseShard, REPLICATED, Rubble, RubbleShards,
     SoftBody, SoftShape, register_destruction_components,
