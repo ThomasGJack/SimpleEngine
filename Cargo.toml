@@ -66,6 +66,7 @@ members = [
     "crates/vcs",
     "crates/collab",
     "crates/creator",
+    "crates/patine",
     "crates/proc",
     "crates/xr",
     "crates/openxr",
@@ -149,6 +150,7 @@ se_nav = { path = "crates/nav" }
 se_brain = { path = "crates/brain" }
 se_populate = { path = "crates/populate" }
 se_terrain = { path = "crates/terrain" }
+se_patine = { path = "crates/patine" }
 se_proc = { path = "crates/proc" }
 se_vehicle = { path = "crates/vehicle" }
 se_trail = { path = "crates/trail" }

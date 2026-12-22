@@ -95,9 +95,10 @@ pub use three::{
     RayTracingSettings, RayTracingStats, ReflectionProbe, Reflections, Renderer3d, SHADOW_MAP_SIZE,
     ScatterInstance, ScatterSettings, ShaderId, ShadingModel, ShadowFilter, Shadows, SimpleEffect,
     Skeleton, SkinData, SkinVertex, Sky, SkyVault, Ssao, Ssr, StereoEye, StyleMode, StyleSettings,
-    SurfaceLayer, SurfaceLayerKind, SurfaceLayerMask, SurfacePattern, TankLayer, TankSurface,
-    TextureMap, Tonemap, UvPlace, Vertex3d, Vignette, WILDLIFE, WakeField, WakeTable, WakeTrail,
-    WaterSurface, WindMap, fold_normal, heat_glow, sky_radiance_cpu, sun_transmittance,
+    SurfaceImages, SurfaceLayer, SurfaceLayerKind, SurfaceLayerMask, SurfacePattern,
+    SurfacePlacement, TankLayer, TankSurface, TextureMap, Tonemap, UvPlace, Vertex3d, Vignette,
+    WILDLIFE, WakeField, WakeTable, WakeTrail, WaterSurface, WindMap, fold_normal, heat_glow,
+    sky_radiance_cpu, sun_transmittance,
 };
 pub use three::{
     BAKE_FPS, BakedAnimation, BakedClip, CROWD_LEVELS, CROWD_TEXTURE_SIZE, CrowdAgent, CrowdConfig,
@@ -113,7 +114,7 @@ pub use three::{
 };
 pub use three::{
     CANDELA_PER_UNIT, IesError, LUX_PER_UNIT, LampKind, LampShape, LightProfile, LightProfileId,
-    MAX_PROFILES,
+    MAX_PROFILES, PROFILE_ROWS, PROFILE_STEPS,
 };
 pub use three::{
     CLUSTER_COUNT, CLUSTER_INDEX_CAPACITY, CLUSTER_X, CLUSTER_Y, CLUSTER_Z, ClusterLight, Clusters,

@@ -58,6 +58,8 @@ pub fn hot_material(
     heat: Option<HeatLook>,
 ) -> Option<(MaterialOverride, Option<String>)> {
     let (mut look, shader) = match material {
+        // Phase 172 : le modèle est déjà habillé, il garde le chemin rapide des modèles simples.
+        Some(m) if heat.is_none() && m.only_patine() => return None,
         Some(m) => (material_override(m), m.shader.clone()),
         None => {
             heat?;

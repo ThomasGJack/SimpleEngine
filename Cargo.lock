@@ -1096,6 +1096,7 @@ dependencies = [
  "se_nav",
  "se_net",
  "se_openxr",
+ "se_patine",
  "se_physics",
  "se_pixel",
  "se_platform",
@@ -1840,6 +1841,7 @@ dependencies = [
  "se_mcp",
  "se_mods",
  "se_net",
+ "se_patine",
  "se_physics",
  "se_pixel",
  "se_populate",
@@ -3639,6 +3641,7 @@ dependencies = [
  "naga-types",
  "num-traits",
  "once_cell",
+ "pp-rs",
  "rustc-hash 1.1.0",
  "spirv",
  "thiserror 2.0.21",
@@ -4774,6 +4777,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4a6394b9e965e73d0a289ee54f589087e2c676aedf60885baf52c76b771e4958"
 
 [[package]]
+name = "pp-rs"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bb458bb7f6e250e6eb79d5026badc10a3ebb8f9a15d1fff0f13d17c71f4d6dee"
+dependencies = [
+ "unicode-xid",
+]
+
+[[package]]
 name = "ppv-lite86"
 version = "0.2.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5718,6 +5730,7 @@ dependencies = [
  "se_compat",
  "se_core",
  "se_creator",
+ "se_patine",
  "se_platform",
  "se_render",
  "se_starter",
@@ -6259,6 +6272,7 @@ dependencies = [
  "se_matter",
  "se_mods",
  "se_nav",
+ "se_patine",
  "se_physics",
  "se_pixel",
  "se_platform",
@@ -6380,6 +6394,24 @@ dependencies = [
  "se_render",
  "se_xr",
  "serde_json",
+ "wgpu",
+]
+
+[[package]]
+name = "se_patine"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "image 0.25.9",
+ "naga",
+ "pollster",
+ "se_core",
+ "se_ecs",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "toml",
  "wgpu",
 ]
 
