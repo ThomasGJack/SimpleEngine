@@ -486,6 +486,7 @@ pub fn describe_at(world: &mut World, p: Vec3) -> Result<Value, String> {
         "mean_wind": vector(mean),
         "mean_speed": round(mean.length()),
         "exposure": round(field.exposure(p)),
+        "storm_outflow": round(field.outflow_at(p).length()),
         "sound": {
             "roar": round(sound.roar),
             "whistle": round(sound.whistle),

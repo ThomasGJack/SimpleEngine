@@ -16,7 +16,7 @@ use glam::{DVec2, Vec2};
 use se_ecs::{CloudCover, Environment, LivingSky};
 
 pub use air::{Air, TROPOPAUSE, Updraft, saturation_pressure, speed_of_sound};
-pub use clouds::{Cell, Updrafts, air_of, cells, presence, velocity_of};
+pub use clouds::{Cell, Outflow, Updrafts, air_of, cells, outflows, presence, velocity_of};
 pub use map::SkyMap;
 pub use storm::{Strike, strikes};
 pub use thunder::{HEARD_WITHIN, THUNDER_RATE, Thunder};
@@ -80,12 +80,7 @@ impl<'a> SkyNow<'a> {
             clear *= 1.0 - cell.cover_at(at);
             rain += cell.rain_at(at);
             if cell.rain > 0.0 {
-                // L'air refroidi par la pluie tombe et s'étale : le plus fort au bord de
-                // l'averse. 50 mm/h donnent environ 15 m/s.
-                let away = (at - cell.center).as_vec2();
-                let d = away.length() / cell.radius;
-                let ring = d * (1.0 - d * d).exp();
-                gust += away.normalize_or_zero() * (2.1 * cell.rain.sqrt() * ring);
+                gust += Outflow::new(cell.center, cell.radius, cell.rain).at(at);
             }
         }
         LocalWeather {

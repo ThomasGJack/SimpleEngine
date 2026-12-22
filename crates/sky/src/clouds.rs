@@ -243,38 +243,112 @@ fn front_line(sky: &LivingSky, system: &WeatherSystem) -> DVec2 {
     march.normalize_or(DVec2::X).perp()
 }
 
+/// Air refroidi par une averse, qui tombe et s'étale au sol autour d'elle.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Outflow {
+    /// Centre de l'averse (X, Z).
+    pub center: DVec2,
+    /// Rayon de l'averse (m).
+    pub radius: f32,
+    /// Vitesse caractéristique (m/s).
+    pub speed: f32,
+}
+
+impl Outflow {
+    /// Souffle d'une averse de `rain` mm/h. 50 mm/h donnent des rafales d'environ 15 m/s.
+    #[must_use]
+    pub fn new(center: DVec2, radius: f32, rain: f32) -> Self {
+        Self {
+            center,
+            radius,
+            speed: 2.1 * rain.max(0.0).sqrt(),
+        }
+    }
+
+    /// Vent (X, Z) à 10 m du sol au point `at` (m/s) : nul au centre, fort au bord de l'averse.
+    #[must_use]
+    pub fn at(&self, at: DVec2) -> Vec2 {
+        let away = (at - self.center).as_vec2() / self.radius;
+        let square = away.length_squared();
+        // Au-delà de quatre rayons, moins d'un cent-millième.
+        if square < 16.0 {
+            away * (self.speed * (1.0 - square).exp())
+        } else {
+            Vec2::ZERO
+        }
+    }
+}
+
+/// Souffles au sol des averses et des orages du ciel, partout dans le monde.
+#[must_use]
+pub fn outflows(sky: &LivingSky) -> Vec<Outflow> {
+    let mut out = Vec::new();
+    for system in &sky.systems {
+        let present = presence(sky, system);
+        if present <= 0.0 || system.rain <= 0.0 {
+            continue;
+        }
+        for tower in towers(sky, system) {
+            out.push(Outflow::new(
+                tower.place,
+                tower.width * (0.5 + 0.5 * present),
+                system.rain * present,
+            ));
+        }
+    }
+    out
+}
+
+/// Cœur d'un orage, ou l'un des cœurs d'un front.
+struct Tower {
+    rank: u64,
+    place: DVec2,
+    width: f32,
+    breath: f32,
+}
+
+fn tower_hash(sky: &LivingSky, system: &WeatherSystem, tower: u64, k: u64) -> f32 {
+    hash([
+        u64::from(sky.seed) << 32 | u64::from(system.id),
+        tower,
+        k,
+        7,
+    ])
+}
+
+fn towers<'a>(sky: &'a LivingSky, system: &'a WeatherSystem) -> impl Iterator<Item = Tower> + 'a {
+    let center = DVec2::from(sky.position_of(system));
+    let radius = f64::from(system.radius);
+    let (line, half) = match system.kind {
+        WeatherSystemKind::Shower | WeatherSystemKind::Storm => (DVec2::X, 0.0),
+        WeatherSystemKind::Front => (front_line(sky, system), f64::from(system.length) * 0.5),
+    };
+    let count = ((2.0 * half / (radius * 1.3)).ceil() as i64).clamp(1, 200);
+    (0..count).map(move |tower| {
+        let along = (tower as f64 + 0.5) / count as f64 * 2.0 - 1.0;
+        let of = |k: u64| tower_hash(sky, system, tower as u64, k);
+        let across = f64::from(of(0) - 0.5) * radius * if half > 0.0 { 0.8 } else { 0.0 };
+        // Le cœur, toujours là, qui respire lentement.
+        let breath = (sky.clock / 900.0 + f64::from(of(1)) * 6.0).sin() as f32;
+        Tower {
+            rank: tower as u64,
+            place: center + line * (along * half) + line.perp() * across,
+            width: system.radius * (0.9 + 0.1 * breath),
+            breath,
+        }
+    })
+}
+
 fn system_cells(sky: &LivingSky, system: &WeatherSystem, updrafts: &Updrafts, out: &mut Vec<Cell>) {
     let present = presence(sky, system);
     if present <= 0.0 {
         return;
     }
-    let center = DVec2::from(sky.position_of(system));
     let radius = f64::from(system.radius);
-    let (line, half, tall) = match system.kind {
-        WeatherSystemKind::Shower => (DVec2::X, 0.0, false),
-        WeatherSystemKind::Storm => (DVec2::X, 0.0, true),
-        WeatherSystemKind::Front => (
-            front_line(sky, system),
-            f64::from(system.length) * 0.5,
-            true,
-        ),
-    };
-    let towers = ((2.0 * half / (radius * 1.3)).ceil() as i64).clamp(1, 200);
-    for tower in 0..towers {
-        let along = (tower as f64 + 0.5) / towers as f64 * 2.0 - 1.0;
-        let of = |k: u64| {
-            hash([
-                u64::from(sky.seed) << 32 | u64::from(system.id),
-                tower as u64,
-                k,
-                7,
-            ])
-        };
-        let across = f64::from(of(0) - 0.5) * radius * if half > 0.0 { 0.8 } else { 0.0 };
-        let place = center + line * (along * half) + line.perp() * across;
-        // Le cœur, toujours là, qui respire lentement.
-        let breath = (sky.clock / 900.0 + f64::from(of(1)) * 6.0).sin() as f32;
-        let width = system.radius * (0.9 + 0.1 * breath);
+    let tall = system.kind != WeatherSystemKind::Shower;
+    for tower in towers(sky, system) {
+        let of = |k: u64| tower_hash(sky, system, tower.rank, k);
+        let (place, width, breath) = (tower.place, tower.width, tower.breath);
         let up = updrafts.of(width);
         out.push(Cell {
             center: place,

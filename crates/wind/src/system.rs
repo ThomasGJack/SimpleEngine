@@ -11,7 +11,7 @@ use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_core::{Engine, FixedStep, SessionHooks};
-use se_ecs::{AttachedTo, EntityId, Environment, Transform3d, WindBlocker, WindSource};
+use se_ecs::{AttachedTo, EntityId, Environment, LivingSky, Transform3d, WindBlocker, WindSource};
 use se_liquid::LiquidReport;
 use se_physics::{
     BodyKind, Collider3d, ColliderShape3d, ExternalForce3d, Physics3d, Physics3dConfig,
@@ -142,6 +142,9 @@ type Movable = (
     Has<ExternalForce3d>,
 );
 
+/// Météo de la scène, et ses nuages s'ils vivent.
+type Air = (&'static Environment, Option<&'static LivingSky>);
+
 /// Tout ce qui décide qu'un objet posé tient face au vent. Tant que rien ne change, la réponse
 /// du tick précédent vaut encore.
 #[derive(Debug, Clone, PartialEq)]
@@ -168,7 +171,7 @@ struct Climate {
 /// Système exclusif : le champ de vent, puis la poussée de chaque corps dynamique.
 pub fn wind_step(
     world: &mut World,
-    environments: &mut QueryState<&'static Environment>,
+    environments: &mut QueryState<Air>,
     sources: &mut QueryState<(&'static WindSource, &'static Transform3d)>,
     bodies: &mut QueryState<Movable, Without<AttachedTo>>,
 ) {
@@ -201,10 +204,16 @@ pub fn refresh_field(world: &mut World) {
 
 fn refresh(
     world: &mut World,
-    environments: &mut QueryState<&'static Environment>,
+    environments: &mut QueryState<Air>,
     sources: &mut QueryState<(&'static WindSource, &'static Transform3d)>,
 ) {
-    let environment = environments.query(world).iter().next().copied();
+    let (environment, outflows) = environments
+        .query(world)
+        .iter()
+        .next()
+        .map_or((None, Vec::new()), |(env, sky)| {
+            (Some(*env), sky.map_or_else(Vec::new, se_sky::outflows))
+        });
     let any_source = !sources.query(world).is_empty();
     if environment.is_none() && !any_source {
         if world.contains_resource::<WindField>() {
@@ -254,7 +263,8 @@ fn refresh(
         map,
         fading,
         Arc::clone(&cache.sources),
-    );
+    )
+    .with_outflows(outflows);
     world.insert_resource(field);
     world.insert_resource(cache);
 }
