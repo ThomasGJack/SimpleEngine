@@ -539,6 +539,29 @@ impl Renderer3d {
         );
         self.timer
             .mark(encoder, "Maille (parcours et rastérisation logicielle)");
+        // Avant les sondes : elles voient l'ombre des nuages de cette image, pas de la précédente.
+        if let Some(sky) = &frame.sky {
+            self.nature.ensure_samples(&gpu.device, msaa);
+            self.nature
+                .prepare(gpu, sky, &frame.camera, aspect, frame.grass);
+        }
+        match (&frame.sky, frame.clouds) {
+            (Some(sky), Some(clouds)) if sky.living => {
+                if self.clouds.wake(gpu, self.nature.shared().0, msaa) {
+                    self.rebuild_groups(&gpu.device);
+                }
+                // Une capture isolée n'a pas d'images voisines pour lisser le grain.
+                let steps = cloud_steps(settings.quality) * if frame.continuous { 1 } else { 3 };
+                self.clouds.prepare(
+                    gpu,
+                    encoder,
+                    self.nature.shared().1,
+                    (sky, clouds),
+                    (steps, frame.continuous),
+                );
+            }
+            _ => self.clouds.rest(gpu),
+        }
         self.shadow_passes(encoder, &culled, &plan, crowd_shadows);
         self.timer.mark(encoder, "ombres");
         self.gi_passes(gpu, encoder, frame, &culled, &plan);
@@ -565,28 +588,6 @@ impl Renderer3d {
             foliage,
             frame.continuous,
         );
-        if let Some(sky) = &frame.sky {
-            self.nature.ensure_samples(&gpu.device, msaa);
-            self.nature
-                .prepare(gpu, sky, &frame.camera, aspect, frame.grass);
-        }
-        match (&frame.sky, frame.clouds) {
-            (Some(sky), Some(clouds)) if sky.living => {
-                if self.clouds.wake(gpu, self.nature.shared().0, msaa) {
-                    self.rebuild_groups(&gpu.device);
-                }
-                // Une capture isolée n'a pas d'images voisines pour lisser le grain.
-                let steps = cloud_steps(settings.quality) * if frame.continuous { 1 } else { 3 };
-                self.clouds.prepare(
-                    gpu,
-                    encoder,
-                    self.nature.shared().1,
-                    (sky, clouds),
-                    (steps, frame.continuous),
-                );
-            }
-            _ => self.clouds.rest(gpu),
-        }
         let has_glass = culled.main.iter().any(|g| g.transparent);
         let has_liquid = !frame.water.is_empty() || !frame.tanks.is_empty();
         if has_liquid {
