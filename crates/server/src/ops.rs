@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 use se_deploy::{BackupOptions, RestartSchedule, RestartTracker, S3Client, S3Config, now_unix};
 use se_net::ServerConfig;
+use server::say;
 
 /// Période d'écriture du fichier de santé.
 pub const HEALTH_PERIOD: Duration = Duration::from_secs(5);
@@ -95,7 +96,7 @@ pub fn restart_tracker(config: &ServerConfig) -> Result<Option<RestartTracker>> 
         } else {
             format!("UTC{}", config.restart_utc_offset)
         };
-        println!(
+        say!(
             "redémarrages planifiés : {} ({offset}) ; prochain à {} dans {:.1} h, annoncé {} s avant",
             config.restart_schedule.join(", "),
             time.label(),
@@ -129,7 +130,7 @@ impl Backups {
         options.database_url = database;
         let every = (every_minutes > 0).then(|| Duration::from_secs(u64::from(every_minutes) * 60));
         if every_minutes > 0 || s3.is_some() {
-            println!(
+            say!(
                 "sauvegardes : {} ; archives dans « {} » ({} gardées){}",
                 every.map_or_else(
                     || "à la demande (commande « backup »)".to_owned(),

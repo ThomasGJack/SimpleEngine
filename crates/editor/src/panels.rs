@@ -2848,7 +2848,13 @@ mod tests {
     #[test]
     fn every_component_survives_its_life_in_the_editor() {
         let dir = std::env::temp_dir().join(format!("se_panels_vie_{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::create_dir_all(dir.join("cine")).unwrap();
+        // La cinématique que `CinePlayback` nomme au départ.
+        std::fs::write(
+            dir.join("cine/intro.secine"),
+            r#"{ "version": 1, "name": "intro", "duration": 1.0 }"#,
+        )
+        .unwrap();
         let mut state = EditorState::new(&dir, dir.join("mcp.json")).unwrap();
         let names: Vec<String> = state
             .engine

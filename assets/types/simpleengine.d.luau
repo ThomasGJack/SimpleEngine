@@ -330,6 +330,26 @@ declare camera: {
     zoom: (value: number) -> (),
 }
 
+-- Cinématiques : objets, caméra et événements
+declare cine: {
+    -- Joue une cinématique .secine : objets, caméra et événements. Une seule à la fois. À la fin, la caméra du jeu reprend sa place (sauf restore_camera = false). Les scripts abonnés reçoivent « cine_event » ({ cine, text, time }) et « cine_end » ({ cine }).
+    play: (path: string, options: {speed: number?, loop: boolean?, restore_camera: boolean?}?) -> EntityId,
+    -- Arrête la cinématique en cours et rend la caméra au jeu ; true s'il y en avait une. Pour « passer » une introduction.
+    stop: () -> boolean,
+    -- Cinématique en cours ou finie, ou nil. status : waiting, playing, finished ou error (message dit pourquoi).
+    state: () -> {cine: string, time: number, status: string, message: string}?,
+}
+
+-- Trajets à suivre (Sillage)
+declare trail: {
+    -- Fait suivre un trajet .setrail à une entité 3D. mode : exact (défaut), inputs (rejoue les commandes d'une voiture) ou mixed (contourne les TrailObstacle, à clearance mètres).
+    play: (id: EntityId, path: string, options: {mode: string?, loop: boolean?, clearance: number?}?) -> (),
+    -- L'entité quitte son trajet et reste où elle est ; false si elle n'en suivait pas.
+    stop: (id: EntityId) -> boolean,
+    -- Trajet suivi par une entité, ou nil. status : waiting, following, avoiding, rejoining, finished ou error (message dit pourquoi).
+    state: (id: EntityId) -> {path: string, status: string, message: string}?,
+}
+
 -- Niveau suivant, recommencer, retour au menu
 declare scene: {
     -- Passe à une autre scène au tick suivant. keep = entités à emporter (le score, le héros…) ; les autres disparaissent.

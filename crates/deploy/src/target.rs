@@ -4,7 +4,7 @@
 //! version = 1
 //! name = "local"
 //! kind = "docker"                # "docker" (local ou hôte distant) ou "ssh"
-//! game_dir = "assets"            # contient server.seserver + scenes/ (relatif au workspace)
+//! game_dir = "assets"            # assets du jeu, avec son .seserver (relatif au projet)
 //! probe_host = ""                # adresse testée après le déploiement (défaut : déduite)
 //!
 //! [docker]
@@ -12,6 +12,7 @@
 //! container = "simpleengine-server"
 //! host = ""                      # DOCKER_HOST, ex. "ssh://deploy@vps.exemple.fr" ; vide = local
 //! port = 5000                    # port UDP publié
+//! admin_port = 7900              # console d'administration, sur 127.0.0.1 de la machine (0 = non)
 //! volume = "simpleengine-data"   # volume des sauvegardes (/data)
 //! build = true                   # reconstruire l'image avant de la lancer
 //! build_network = ""             # "host" si le build doit passer par un proxy local
@@ -73,6 +74,9 @@ pub struct DockerSettings {
     pub host: String,
     /// Port UDP publié.
     pub port: u16,
+    /// Port de la console d'administration, publié sur le `127.0.0.1` de la machine quand le
+    /// jeu a un `admin.toml` (0 = jamais).
+    pub admin_port: u16,
     /// Volume monté sur `/data`.
     pub volume: String,
     /// Reconstruire l'image.
@@ -94,6 +98,7 @@ impl Default for DockerSettings {
             container: "simpleengine-server".into(),
             host: String::new(),
             port: 5000,
+            admin_port: 7900,
             volume: "simpleengine-data".into(),
             build: true,
             build_network: String::new(),
@@ -143,7 +148,7 @@ pub struct DeployTarget {
     pub name: String,
     /// Type de cible.
     pub kind: TargetKind,
-    /// Dossier du jeu côté serveur (`server.seserver` + scènes), relatif au workspace.
+    /// Dossier du jeu côté serveur (son `.seserver` + scènes), relatif au projet.
     #[serde(default = "DeployTarget::default_game_dir")]
     pub game_dir: String,
     /// Hôte testé après déploiement (vide = déduit de la cible).
@@ -201,7 +206,7 @@ impl DeployTarget {
                 .all(|c| matches!(c, std::path::Component::Normal(_)));
         if !safe {
             return Err(err(format!(
-                "game_dir = « {} » : chemin relatif au workspace attendu, sans « .. »",
+                "game_dir = « {} » : chemin relatif au projet attendu, sans « .. »",
                 t.game_dir
             )));
         }
@@ -255,6 +260,48 @@ impl DeployTarget {
         toml::to_string_pretty(self).map_err(|e| DeployError::Target {
             path: self.name.clone(),
             reason: e.to_string(),
+        })
+    }
+
+    /// Dossier du jeu à envoyer : celui du projet ouvert, sinon celui des sources du moteur
+    /// (jeu qu'on y avait copié).
+    ///
+    /// # Errors
+    /// [`DeployError::Target`] : dossier absent, ou sans `.seserver`.
+    pub fn find_game(&self, project: &Path, workspace: &Path) -> Result<PathBuf, DeployError> {
+        let err = |reason: String| DeployError::Target {
+            path: self.name.clone(),
+            reason,
+        };
+        let candidates = [project.join(&self.game_dir), workspace.join(&self.game_dir)];
+        let game = candidates.iter().find(|d| d.is_dir()).ok_or_else(|| {
+            err(format!(
+                "game_dir = « {} » introuvable dans le projet « {} »",
+                self.game_dir,
+                project.display()
+            ))
+        })?;
+        se_net::ServerConfig::find_in(game).map_err(|e| err(e.to_string()))?;
+        Ok(std::path::absolute(game).unwrap_or_else(|_| game.clone()))
+    }
+
+    /// Vérifie que les sources du moteur sont là, quand la cible doit compiler le serveur.
+    ///
+    /// # Errors
+    /// [`DeployError::Target`] avec le moyen de mettre en ligne sans les sources.
+    pub fn check_sources(&self, workspace: &Path) -> Result<(), DeployError> {
+        let builds = self.kind == TargetKind::Ssh || self.docker.build;
+        if !builds || workspace.join("Cargo.toml").is_file() {
+            return Ok(());
+        }
+        Err(DeployError::Target {
+            path: self.name.clone(),
+            reason: format!(
+                "le serveur se compile depuis les sources du moteur, absentes de « {} » ; sans \
+                 elles, le bouton Build crée un dossier « serveur » prêt à copier et à lancer \
+                 sur la machine qui accueille la partie",
+                workspace.display()
+            ),
         })
     }
 

@@ -187,7 +187,7 @@ impl BuildingState {
             }
             ruins = report.loaded;
             if ruins > 0 {
-                println!("ruines : {ruins} objet(s) remis comme avant l'arrêt");
+                say!("ruines : {ruins} objet(s) remis comme avant l'arrêt");
             }
             if !records.is_empty() {
                 let mut query = engine.world.query_filtered::<Entity, With<WorldObject>>();
@@ -203,7 +203,7 @@ impl BuildingState {
                     eprintln!("monde modifiable : objet ignoré au chargement : {e}");
                 }
                 loaded = report.loaded;
-                println!(
+                say!(
                     "monde modifiable : {loaded} objet(s) rechargé(s) depuis {}",
                     p.backend
                 );

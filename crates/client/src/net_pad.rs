@@ -56,7 +56,12 @@ const BUTTONS: [(&str, &[&str]); 13] = [
             "Quitter",
         ],
     ),
-    ("r2", &["Galop", "Gaz +", "Monter +", "Voiles +", "Avancer"]),
+    (
+        "r2",
+        &[
+            "Courir", "Galop", "Gaz +", "Monter +", "Voiles +", "Avancer",
+        ],
+    ),
     (
         "l2",
         &["Pas", "Gaz -", "Descendre -", "Voiles -", "Reculer"],

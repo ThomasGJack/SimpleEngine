@@ -145,6 +145,11 @@ pub fn build_web(options: &WebBuildOptions) -> Result<WebBuildReport, BuildError
     };
     std::fs::write(&index, index_html(&title, server.as_deref()))
         .map_err(|e| BuildError::io(&index, &e))?;
+    let licences = match &project {
+        Some((path, _)) => path.parent().unwrap_or(Path::new(".")),
+        None => Path::new("."),
+    };
+    let licences = crate::licences::write_licences(licences, &options.out)?;
     let main_js = options.out.join("main.js");
     std::fs::write(&main_js, MAIN_JS).map_err(|e| BuildError::io(&main_js, &e))?;
     let assets = match &project {
@@ -163,7 +168,13 @@ pub fn build_web(options: &WebBuildOptions) -> Result<WebBuildReport, BuildError
         .len();
     let report = WebBuildReport {
         out: options.out.clone(),
-        files: vec![index, main_js, options.out.join("se_web.js"), wasm_out],
+        files: vec![
+            index,
+            main_js,
+            options.out.join("se_web.js"),
+            wasm_out,
+            licences,
+        ],
         wasm_bytes,
         assets,
         server,
