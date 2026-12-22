@@ -2021,6 +2021,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Arrêter une partie | L'horloge, les numéros d'objets et les caches de physique reviennent aussi à leur état d'avant | La partie suivante dépendait de la précédente : un défaut n'était pas reproductible |
 | Jouer dans une scène partagée | La scène partagée continue de recevoir le travail des autres à côté de la partie, et revient à l'arrêt | Ce que les autres faisaient pendant la partie était perdu pour celui qui jouait |
 | Place d'un objet attaché | Aucune place locale gardée si le parent n'a pas de placement du même genre (2D ou 3D) | Une place cachée réapparaissait plus tard, et différait d'un éditeur à l'autre |
+| Objet attaché qui a une place 2D et une place 3D | La place 3D compte seule ; si sa position locale ne convient plus, l'attache se refait sur place | Le résultat dépendait d'une mémoire interne absente chez les autres éditeurs |
 | Annuler sur un objet attaché | Une seule commande, `RestorePlacement`, remet le lien et la place de l'objet et de ses enfants | Remettre les composants un par un recalculait des places déjà changées |
 | Parent supprimé par un autre éditeur | L'enfant reste, sans son lien | Mieux vaut un objet détaché qu'un objet perdu |
 | Protocole de collaboration | Version 3 | Nouvelle commande `restore_placement` |
