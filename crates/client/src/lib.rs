@@ -37,6 +37,7 @@ pub mod keys;
 mod liquid_view;
 #[cfg(feature = "mcp")]
 pub mod mcp_runtime;
+pub mod rubble_view;
 // Build de distribution (sans MCP) : même interface, mais le type ne peut pas être construit.
 #[cfg(not(feature = "mcp"))]
 #[path = "mcp_runtime_off.rs"]
@@ -46,6 +47,7 @@ mod model_cache;
 pub mod net_game;
 pub mod pacing;
 pub mod pick;
+pub mod player_data;
 pub mod pong;
 pub mod race_net;
 pub mod race_view;

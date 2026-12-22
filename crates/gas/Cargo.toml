@@ -11,6 +11,7 @@ bevy_ecs.workspace = true
 glam.workspace = true
 se_command.workspace = true
 se_core.workspace = true
+se_destruction.workspace = true
 se_ecs.workspace = true
 se_liquid.workspace = true
 se_matter.workspace = true

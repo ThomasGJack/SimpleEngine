@@ -604,3 +604,52 @@ fn a_closed_vessel_burns_at_the_measured_rate() {
     let index = fastest / 1e5 * std::f64::consts::FRAC_PI_6.cbrt();
     assert!((25.0..80.0).contains(&index), "{index}");
 }
+
+/// Une onde de choc casse une vitre ou un mur selon leur matière, leur taille et la distance.
+#[test]
+fn a_blast_breaks_windows_far_away_and_walls_close_by() {
+    let mut engine = Engine::new(20.0).unwrap();
+    se_physics::register_physics3d_components(&mut engine.registry).unwrap();
+    se_destruction::register_destruction_components(&mut engine.registry).unwrap();
+    se_liquid::install_liquids(&mut engine);
+    install_gas(&mut engine);
+    se_destruction::install_physics_with_destruction(&mut engine, Physics3dConfig::default());
+    engine.world.init_resource::<Signals>();
+    engine.world.spawn(Environment::default());
+    let mut panel = |id: u64, x: f32, half: Vec3, matter: &str| {
+        engine.world.spawn((
+            EntityId(id),
+            Transform3d::from_xyz(x, half.y, 0.0),
+            se_physics::Collider3d::new(se_physics::ColliderShape3d::Box { half_extents: half }),
+            se_ecs::RealMaterial {
+                material: matter.into(),
+                finish: "raw".into(),
+                wet: false,
+            },
+            se_destruction::Breakable::default(),
+        ));
+    };
+    let glass = Vec3::new(0.002, 0.6, 0.6);
+    let brick = Vec3::new(0.11, 1.25, 2.0);
+    panel(10, 8.0, glass, "glass");
+    panel(11, -150.0, glass, "glass");
+    panel(12, 0.0, brick, "brick");
+    let mut blast = |tnt: f32| {
+        let request = BlastRequest {
+            position: Some([-5.0, 1.0, 0.0]),
+            tnt: Some(tnt),
+            ..BlastRequest::default()
+        };
+        let plan = blast_command(&mut engine.world, request);
+        run(&mut engine, plan);
+        for _ in 0..12 {
+            engine.tick();
+        }
+        let ruins = engine.world.resource::<se_destruction::Ruins>();
+        ruins.history().map(|r| r.id.unwrap().0).collect::<Vec<_>>()
+    };
+    // 1 kg de TNT : la vitre à 13 m casse, celle à 145 m et le mur à 5 m tiennent.
+    assert_eq!(blast(1.0), [10]);
+    // 50 kg : le mur aussi.
+    assert_eq!(blast(50.0)[..2], [10, 12]);
+}

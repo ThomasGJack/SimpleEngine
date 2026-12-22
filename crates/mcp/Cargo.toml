@@ -7,6 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+se_destruction.workspace = true
 se_core.workspace = true
 se_compat.workspace = true
 se_anim.workspace = true
@@ -30,6 +31,8 @@ se_tilemap.workspace = true
 se_build.workspace = true
 se_mods.workspace = true
 se_platform.workspace = true
+se_script_api.workspace = true
+se_creator = { workspace = true, features = ["server"] }
 se_debug.workspace = true
 se_render.workspace = true
 se_ui.workspace = true
@@ -72,7 +75,6 @@ tokio-util.workspace = true
 image = { workspace = true, features = ["gif"] }
 
 [dev-dependencies]
-se_script_api.workspace = true
 
 [lints]
 workspace = true

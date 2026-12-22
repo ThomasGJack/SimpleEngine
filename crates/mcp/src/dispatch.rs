@@ -435,8 +435,21 @@ impl ToolContext<'_> {
         let path = se_core::asset_path(self.assets_root, rel);
         let text = std::fs::read_to_string(&path)
             .map_err(|e| format!("scène « {rel} » illisible : {e}"))?;
-        let mut scene =
-            SceneFile::from_json(&text, &format!("« {rel} »")).map_err(|e| e.to_string())?;
+        let origin = format!("« {rel} »");
+        let scene = SceneFile::from_json(&text, &origin).map_err(|e| e.to_string())?;
+        let count = self.replace_scene(client, "load_scene", &origin, scene)?;
+        let summary = format!("scène « {rel} » chargée : {count} entités");
+        Ok((vec![ToolContent::Text(summary.clone())], summary))
+    }
+
+    /// Remplace les entités du monde par celles de `scene`, en une commande annulable.
+    pub(crate) fn replace_scene(
+        &mut self,
+        client: &str,
+        tool: &str,
+        origin: &str,
+        mut scene: SceneFile,
+    ) -> Result<usize, String> {
         assign_ids(&mut self.engine.world, &self.engine.registry);
         let mut commands: Vec<Command> = existing_ids(&mut self.engine.world)
             .into_iter()
@@ -450,12 +463,9 @@ impl ToolContext<'_> {
             .get_resource::<IdAllocator>()
             .copied()
             .unwrap_or_default();
-        se_core::resolve_scene_links(
-            &mut scene.entities,
-            &self.engine.registry,
-            &format!("« {rel} »"),
-            || alloc.allocate().0,
-        )
+        se_core::resolve_scene_links(&mut scene.entities, &self.engine.registry, origin, || {
+            alloc.allocate().0
+        })
         .map_err(|e| e.to_string())?;
         self.engine.world.insert_resource(alloc);
         let ordered = se_ecs::parents_first(
@@ -469,14 +479,13 @@ impl ToolContext<'_> {
         }));
         self.execute(
             client,
-            "load_scene",
+            tool,
             Command::Batch {
-                label: format!("charger {rel}"),
+                label: format!("charger {origin}"),
                 commands,
             },
         )?;
-        let summary = format!("scène « {rel} » chargée : {count} entités");
-        Ok((vec![ToolContent::Text(summary.clone())], summary))
+        Ok(count)
     }
 
     fn save_scene(&mut self, args: &Map<String, Value>) -> Out {
@@ -1065,12 +1074,14 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_fire(client, other, args) => out,
             other if let Some(out) = self.call_liquid(client, other, args) => out,
             other if let Some(out) = self.call_gas(client, other, args) => out,
+            other if let Some(out) = self.call_destruction(client, other, args) => out,
             other if let Some(out) = self.call_wind(client, other, args) => out,
             other if let Some(out) = self.call_lights(client, other, args) => out,
             other if let Some(out) = self.call_quality(client, other, args) => out,
             other if let Some(out) = self.call_community(client, other, args) => out,
             other if let Some(out) = self.call_debug(client, other, args) => out,
             other if let Some(out) = self.call_inputs(client, other, args) => out,
+            other if let Some(out) = self.call_creator(client, other, args) => out,
             other if let Some(out) = self.call_mobile(client, other, args) => out,
             other
                 if let Some(out) =
@@ -1106,6 +1117,10 @@ impl ToolContext<'_> {
 
 fn logged_params(args: &Map<String, Value>) -> Value {
     let mut params = args.clone();
+    if let Some(token) = params.get_mut("token") {
+        // Le journal est lisible et partageable : aucun secret n'y entre.
+        *token = Value::String("(secret)".to_owned());
+    }
     if let Some(Value::String(source)) = params.get_mut("source")
         && source.len() > 200
     {

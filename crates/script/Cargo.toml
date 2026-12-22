@@ -13,6 +13,7 @@ default = ["luau-native"]
 luau-native = ["mlua/luau-jit"]
 
 [dependencies]
+se_destruction.workspace = true
 se_core.workspace = true
 se_compat.workspace = true
 se_ecs.workspace = true

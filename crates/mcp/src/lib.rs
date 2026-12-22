@@ -30,10 +30,12 @@ mod cine;
 mod code;
 mod community;
 mod config;
+mod creator;
 mod crowd;
 mod debug;
 mod debugger;
 mod deploy;
+mod destruction;
 mod dispatch;
 mod editing;
 mod environment;
@@ -100,6 +102,7 @@ pub use catalog::{AppTools, DOMAINS, Domain, all_tools, domain_coverage, tool_gr
 pub use config::{
     ClientEntry, DEFAULT_PORT, McpConfig, McpConfigError, Permission, generate_token,
 };
+pub use creator::{CreatorStudio, creator_api, creator_local, prepare_saves};
 pub use deploy::{DEFAULT_SAVE_DIR, DeployJobs, deploy_status, start_deploy};
 pub use dispatch::{RunState, ScreenshotFn, ScreenshotRequest, ToolContext, handle_request};
 pub use journal::{McpLog, McpLogEntry};

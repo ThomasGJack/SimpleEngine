@@ -11,6 +11,7 @@ use bevy_ecs::world::World;
 use glam::Vec3;
 use se_command::{MatterLibrary, Noise, Noises, Signal, Signals};
 use se_core::{Engine, FixedStep, SessionHooks};
+use se_destruction::{Blow, Breakable, Ruins};
 use se_ecs::{
     AttachedTo, EntityId, GasBlast, GasFlame, GasLink, GasPart, GasPiston, GasVolume, SmokeFire,
     Transform3d, WindSource, WindSourceKind,
@@ -1053,7 +1054,7 @@ fn push_waves(world: &mut World, cache: &mut Cache, dt: f32, report: &mut GasRep
     let mut query = world.query_filtered::<(
         &EntityId,
         Entity,
-        &RigidBody3d,
+        Option<&RigidBody3d>,
         &Collider3d,
         &Transform3d,
     ), Without<AttachedTo>>();
@@ -1066,7 +1067,7 @@ fn push_waves(world: &mut World, cache: &mut Cache, dt: f32, report: &mut GasRep
             (
                 *id,
                 e,
-                b.kind == BodyKind::Dynamic,
+                b.is_some_and(|b| b.kind == BodyKind::Dynamic),
                 (foil, t.quat()),
                 center,
             )
@@ -1077,6 +1078,7 @@ fn push_waves(world: &mut World, cache: &mut Cache, dt: f32, report: &mut GasRep
         cache.waves.clear();
         return;
     };
+    let mut ruins = world.remove_resource::<Ruins>();
     cache.waves.retain_mut(|wave| {
         let before = if wave.front == 0.0 { -1.0 } else { wave.front };
         wave.front += FRONT_SPEED as f32 * dt;
@@ -1114,6 +1116,22 @@ fn push_waves(world: &mut World, cache: &mut Cache, dt: f32, report: &mut GasRep
                 let push = away.normalize_or(Vec3::Y) * speed * mass;
                 physics.apply_impulse(*entity, push, *center);
             }
+            if let Some(ruins) = &mut ruins {
+                ruins.blow(
+                    *entity,
+                    None,
+                    Blow {
+                        point: *center,
+                        direction: away.normalize_or(Vec3::Y),
+                        pressure: hit.pressure as f32,
+                        reflected: hit.reflected() as f32,
+                        duration: (hit.impulse / hit.pressure) as f32,
+                    },
+                );
+            }
+            if !*dynamic && !world.entity(*entity).contains::<Breakable>() {
+                continue;
+            }
             if let Some(blast) = report.blasts.get_mut(wave.report) {
                 blast.hits.push(BlastHit {
                     id: *id,
@@ -1127,4 +1145,7 @@ fn push_waves(world: &mut World, cache: &mut Cache, dt: f32, report: &mut GasRep
         shock(wave.energy, f64::from(wave.front)).pressure > FAINT_SHOCK
     });
     world.insert_resource(physics);
+    if let Some(ruins) = ruins {
+        world.insert_resource(ruins);
+    }
 }

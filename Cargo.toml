@@ -3,6 +3,7 @@ exclude = ["vendor"]
 resolver = "3"
 members = [
     "crates/matter",
+    "crates/destruction",
     "crates/liquid",
     "crates/wind",
     "crates/gas",
@@ -57,6 +58,7 @@ members = [
     "crates/installer",
     "crates/vcs",
     "crates/collab",
+    "crates/creator",
     "crates/proc",
     "crates/xr",
     "crates/openxr",
@@ -152,10 +154,12 @@ se_store = { path = "crates/store" }
 se_community = { path = "crates/community" }
 se_mods = { path = "crates/mods" }
 se_native_mods = { path = "crates/native_mods" }
+se_creator = { path = "crates/creator" }
 se_portal = { path = "crates/portal" }
 se_walk = { path = "crates/walk" }
 se_starter = { path = "crates/starter" }
 se_matter = { path = "crates/matter" }
+se_destruction = { path = "crates/destruction" }
 se_liquid = { path = "crates/liquid" }
 se_wind = { path = "crates/wind" }
 se_gas = { path = "crates/gas" }
@@ -213,7 +217,7 @@ libloading = "0.8"
 # Phase 84 (Immersion) : casques VR par OpenXR ; `ash` est déjà dans l'arbre par wgpu
 openxr = { version = "0.22", default-features = false, features = ["loaded"] }
 ash = { version = "0.38", default-features = false, features = ["loaded", "std"] }
-rapier3d = { version = "0.36", features = ["enhanced-determinism"] }
+rapier3d = { version = "0.36", features = ["enhanced-determinism", "fem"] }
 # Phase 16 : build et Steam
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs", "zstd"] }
 steamworks = { version = "0.13", default-features = false }
@@ -247,6 +251,8 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["r
 tracing-tracy = "0.12"
 # Phase 64 : langue de l'interface du système (Windows, macOS ; Linux par variables d'environnement)
 sys-locale = "0.3"
+# Phase 130 : voix en Opus, écrite en Rust, sans autre dépendance.
+ruopus = { version = "0.2", default-features = false, features = ["std"] }
 # Phase 35 (paquets réseau) et 60 (pipeline d'assets : KTX2, archives, PSD) : zstd
 # Phase 148 : ce nom désigne `crates/zstd` (voir `[patch.crates-io]` en bas), un codec en Rust.
 zstd = { version = "0.14", default-features = false }

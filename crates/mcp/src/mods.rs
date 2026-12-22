@@ -204,13 +204,19 @@ pub(crate) fn replace_section(text: &str, name: &str, body: Option<&str>) -> Str
 /// # Errors
 /// Fichier illisible ou résultat invalide.
 pub fn write_mods_section(path: &Path, mods: &ModsSettings) -> Result<(), String> {
-    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let body = if mods.is_default() {
         None
     } else {
         Some(toml::to_string_pretty(mods).map_err(|e| e.to_string())?)
     };
-    let out = replace_section(&text, "mods", body.as_deref());
+    write_section(path, "mods", body.as_deref())
+}
+
+/// Remplace la section `[name]` du fichier projet par `body` (`None` : la retire), sans toucher
+/// au reste.
+pub(crate) fn write_section(path: &Path, name: &str, body: Option<&str>) -> Result<(), String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let out = replace_section(&text, name, body);
     ProjectFile::from_toml(&out, &path.display().to_string()).map_err(|e| e.to_string())?;
     std::fs::write(path, out).map_err(|e| format!("{}: {e}", path.display()))
 }

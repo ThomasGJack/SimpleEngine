@@ -7,6 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+se_destruction.workspace = true
 se_gameplay.workspace = true
 se_core.workspace = true
 se_ecs.workspace = true
@@ -47,6 +48,7 @@ se_tilemap.workspace = true
 image.workspace = true
 se_resources.workspace = true
 se_debug.workspace = true
+se_creator.workspace = true
 se_chat.workspace = true
 se_voice.workspace = true
 se_vehicle.workspace = true

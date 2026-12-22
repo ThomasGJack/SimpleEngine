@@ -229,7 +229,12 @@ impl EditorState {
         se_liquid::install_liquids(&mut engine);
         se_gas::install_gas(&mut engine);
         se_wind::install_wind(&mut engine);
-        se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());
+        se_destruction::register_destruction_components(&mut engine.registry)?;
+        // Phase 119 : la casse et les corps mous entourent le pas de physique.
+        se_destruction::install_physics_with_destruction(
+            &mut engine,
+            se_physics::Physics3dConfig::default(),
+        );
         // Phase 31 : animation avancée (graphes, IK, ragdoll, interactions).
         se_anim::install_anim(&mut engine, assets_root.clone(), true)?;
         engine
@@ -922,6 +927,7 @@ impl EditorState {
     /// Lance (ou reprend) la simulation. Au premier lancement, la scène est mémorisée.
     pub fn play(&mut self) {
         self.remember_scene();
+        se_mcp::prepare_saves(&mut self.engine.world, &self.assets_root);
         self.run.paused = false;
     }
 

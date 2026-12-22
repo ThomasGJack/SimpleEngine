@@ -315,14 +315,13 @@ impl VoiceRouter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::codec::{AdpcmCodec, FRAME_SAMPLES};
-    use crate::synth::tone_frame;
+    use crate::synth::BotVoices;
 
     fn frame(flags: u8) -> UpFrame {
         UpFrame {
             seq: 0,
             flags,
-            audio: AdpcmCodec::encode_frame(&tone_frame(300.0, 0.5, 0)),
+            audio: BotVoices::default().frame(1, 0).unwrap(),
         }
     }
 
@@ -361,7 +360,6 @@ mod tests {
         );
         assert_eq!(r.hang_up(4), Some(1));
         assert_eq!(r.member(1).unwrap().phone, None);
-        assert_eq!(FRAME_SAMPLES, 160);
     }
 
     #[test]

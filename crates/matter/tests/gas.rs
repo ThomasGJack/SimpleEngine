@@ -1,5 +1,7 @@
 //! Phase 156 : gaz réels face aux tables de référence (CoolProp) et aux explosions mesurées.
 
+#![allow(clippy::unwrap_used)]
+
 use se_matter::{GAS_CONSTANT, GasMix, Library};
 
 fn mix(parts: &[(&str, f64)]) -> GasMix {

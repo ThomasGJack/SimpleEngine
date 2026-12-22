@@ -14,12 +14,15 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [physics](#physics) : Rayons, vitesses, poussées, articulations (13)
 - [material](#material) : Matériaux réels : poids, frottement, son, aspect (5)
 - [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (4)
+- [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (5)
 - [wind](#wind) : Vent réel : force, abris, ventilateurs, drapeaux (5)
 - [camera](#camera) : Caméra du jeu (5)
 - [ui](#ui) : Écrans et menus du jeu (6)
 - [nav](#nav) : Déplacement des personnages (7)
 - [senses](#senses) : Vue, ouïe et mémoire des PNJ (8)
 - [net](#net) : Messages entre le serveur et les joueurs (9)
+- [save](#save) : Parties enregistrées (5)
+- [stats](#stats) : Niveaux suivis par le créateur du jeu (2)
 - [input](#input) : Actions du joueur (input.toml) (22)
 - [audio](#audio) : Sons et musique (11)
 - [i18n](#i18n) : Traductions (4)
@@ -232,6 +235,16 @@ function on_anim_event(self: EntityId, name: string, data: any, clip: string)
 end
 ```
 
+### on_break
+
+L'entité (composant Breakable) vient de se briser : ce qui l'a frappée, son nombre de morceaux, le point d'impact et l'énergie du choc (J).
+
+```lua
+function on_break(self: EntityId, by: EntityId?, pieces: number, position: Vec3, energy: number)
+    log.info("brisé en", pieces, "morceaux")
+end
+```
+
 ### on_hurt
 
 L'entité (composant Health) vient d'être blessée par le coup d'une animation ; sa vie est déjà à jour.
@@ -272,6 +285,7 @@ end
 | `Vec2` | `{number}` | Point ou vecteur 2D : { x, y }, en mètres. |
 | `Vec3` | `{number}` | Point ou vecteur 3D : { x, y, z }, en mètres, Y vers le haut. |
 | `RayHit` | `{entity: EntityId, distance: number, point: Vec2 \| Vec3, normal: Vec2 \| Vec3}` | Premier objet touché par un rayon : entité, distance, point touché et direction de la surface. |
+| `SaveInfo` | `{slot: string, title: string, saved_at: number, played: number}` | Partie enregistrée : emplacement, titre, date (secondes Unix) et temps de jeu (s). |
 | `JointMotor` | `{speed: number?, position: number?, max_force: number?}` | Moteur d'une articulation. speed seul : tourne sans fin (°/s ou m/s) ; position : va s'y mettre (° ou m ; pour une corde, longueur de câble) ; max_force : couple (N·m) ou force (N) au-delà duquel il cale. |
 | `Joint` | `{kind: string, to: EntityId?, at: (Vec2 \| Vec3)?, to_at: (Vec2 \| Vec3)?, axis: (Vec2 \| Vec3)?, limits: {number}?, motor: JointMotor?, friction: number?, length: number?, stiffness: number?, damping: number?, break_force: number?, collide: boolean?}` | Articulation à créer : kind = "hinge" (charnière), "slider" (glissière), "ball" (rotule), "spring" (ressort), "rope" (corde) ou "fixed" (soudure) ; to = l'autre entité, ou rien pour le monde ; at, to_at et axis dans le monde. |
 | `JointState` | `{kind: string, to: EntityId?, position: number, force: number, error: number}` | Articulation en jeu : angle (°), déplacement ou longueur (m), force transmise (N) et écart à la position parfaite (m). |
@@ -844,6 +858,67 @@ local eau = liquid.optics({ liquid = "eau", angles = { 0, 80 } })
 log.info("reflet de face", eau.reflectance_by_angle["0"])
 ```
 
+## destruction
+
+Casse et corps mous : murs, vitres, caisses, objets déformables.
+
+### destruction.object
+
+`destruction.object(args: {id: EntityId?, kind: string?, name: string?, position: {number}?, size: {number}?, yaw: number?, material: string?, finish: string?, pieces: number?, shell: number?, anchors: string?, strength: number?, joint: number?, seed: number?, movable: boolean?, repair: boolean?}): EntityId`
+
+Crée un objet cassable (wall, pane, floor, crate, vase, block), rend cassable un objet existant ou le répare. Sa résistance est celle de sa matière réelle.
+
+```lua
+local mur = destruction.object({ kind = "wall", position = { 0, 0, -5 }, size = { 4, 2.5, 0.2 } })
+destruction.object({ id = mur, pieces = 80 })
+```
+
+### destruction.hit
+
+`destruction.hit(args: {id: EntityId, point: {number}?, direction: {number}?, speed: number?, mass: number?, radius: number?, material: string?, by: EntityId?}): boolean`
+
+Frappe un objet cassable au prochain tick ; renvoie vrai s'il va céder.
+
+```lua
+local vase = destruction.object({ kind = "vase", position = { 0, 1, 0 } })
+if destruction.hit({ id = vase, speed = 12, mass = 1 }) then
+    log.info("cassé !")
+end
+```
+
+### destruction.soft
+
+`destruction.soft(args: {id: EntityId?, name: string?, shape: string?, size: {number}?, position: {number}?, material: string?, young: number?, poisson: number?, density: number?, friction: number?, damping: number?, strength: number?, cells: number?, pinned: boolean?}): EntityId`
+
+Crée un objet mou (box, ball, capsule, cylinder) ou rend mou un objet existant. Il se déforme selon la rigidité réelle de sa matière, ou young (MPa).
+
+```lua
+local gelee = destruction.soft({ shape = "box", size = { 0.6, 0.6, 0.6 }, position = { 0, 2, 0 }, young = 0.03 })
+log.info("gelée", gelee)
+```
+
+### destruction.state
+
+`destruction.state(args: {id: EntityId?}): {breakable: {any}, broken: {any}, soft: {any}, breaks: {any}, problems: {any}, totals: any}`
+
+Résistance des objets cassables, morceaux des objets brisés, forme des objets mous, dernières cassures.
+
+```lua
+for _, objet in destruction.state({}).broken do
+    log.info(objet.id, objet.loose, "morceaux tombés")
+end
+```
+
+### destruction.settings
+
+`destruction.settings(args: {max_debris: number?, max_pieces: number?, network_kb: number?}): EntityId`
+
+Limite les débris gardés, les morceaux par objet et le débit par joueur.
+
+```lua
+destruction.settings({ max_debris = 400 })
+```
+
 ## wind
 
 Vent réel : force, abris, ventilateurs, drapeaux.
@@ -1322,6 +1397,104 @@ Entité locale qui porte ce numéro réseau, ou nil.
 ```lua
 local numero = net.id(self)
 if numero then log.info("c'est", net.entity(numero)) end
+```
+
+## save
+
+Parties enregistrées.
+
+### save.write
+
+`save.write(slot: string, title: string?, data: any?)`
+
+Enregistre la partie : toute la scène, l'état des scripts et `data`, au tick suivant. L'emplacement s'écrit en minuscules, chiffres, « - » et « _ ».
+
+```lua
+save.write("partie-1", "Forêt, niveau 12", { pieces = 40 })
+```
+
+### save.load
+
+`save.load(slot: string): boolean`
+
+Reprend une partie au tick suivant ; faux si l'emplacement est vide. Les scripts abonnés reçoivent ensuite le message « save_loaded » avec les données de save.write.
+
+```lua
+function on_start(self: EntityId)
+    message.on("save_loaded", "reprise")
+    if not save.load("partie-1") then
+        log.info("nouvelle partie")
+    end
+end
+function reprise(self: EntityId, data: any)
+    log.info("partie reprise", data)
+end
+```
+
+### save.list
+
+`save.list(): {SaveInfo}`
+
+Parties enregistrées, la plus récente d'abord.
+
+```lua
+for _, partie in save.list() do
+    log.info(partie.slot, partie.title, partie.played)
+end
+```
+
+### save.delete
+
+`save.delete(slot: string): boolean`
+
+Efface une partie de ce PC ; faux si l'emplacement est vide. Une copie en ligne se supprime depuis l'écran des parties.
+
+```lua
+save.delete("partie-1")
+```
+
+### save.data
+
+`save.data(): any`
+
+Données de la dernière partie enregistrée ou reprise, ou nil.
+
+```lua
+function on_start(self: EntityId)
+    save.write("partie-1", "Forêt", { pieces = 40 })
+    timer.after(0.5, "relire")
+end
+function relire(self: EntityId)
+    local data = save.data()
+    if data then
+        log.info("pièces", data.pieces)
+    end
+end
+```
+
+## stats
+
+Niveaux suivis par le créateur du jeu.
+
+### stats.level
+
+`stats.level(name: string)`
+
+Le joueur entre dans un niveau. Le créateur voit alors où les joueurs s'arrêtent, si le joueur a accepté l'envoi. Sans appel, le niveau est le nom de la scène.
+
+```lua
+stats.level("foret")
+```
+
+### stats.level_done
+
+`stats.level_done()`
+
+Le joueur a fini le niveau en cours.
+
+```lua
+stats.level("foret")
+stats.level_done()
 ```
 
 ## input

@@ -1,0 +1,36 @@
+//! Destruction, corps mous et morceaux qui flottent (phase 119).
+//!
+//! - [`strength`] : quelle force casse un mur, une vitre ou un bloc, d'après sa matière réelle ;
+//! - [`geometry`] et [`pattern`] : découpe en morceaux, identique chez le serveur et les
+//!   clients ;
+//! - [`soft`] et [`soft_mesh`] : objets déformables, par éléments finis ;
+//! - [`authoring`] : créer, réparer, frapper et mesurer, pour le MCP, Luau et l'éditeur ;
+//! - [`components`] : tout l'état, dans l'ECS.
+
+pub mod authoring;
+pub mod components;
+pub mod geometry;
+pub mod pattern;
+pub mod soft;
+pub mod soft_mesh;
+pub mod step;
+pub mod stream;
+pub mod strength;
+pub mod wire;
+
+pub use authoring::{
+    HitRequest, ObjectKind, ObjectRequest, Plan, SettingsRequest, SoftKind, SoftRequest,
+    describe_state, hit, object_command, settings_command, soft_command,
+};
+pub use components::{
+    Anchors, Breakable, DestructionSettings, LooseShard, REPLICATED, Rubble, RubbleShards,
+    SoftBody, SoftShape, register_destruction_components,
+};
+pub use pattern::{Pattern, Shard, half_extents, thinnest};
+pub use soft::{DEFAULT_SOFT_MATTER, SoftMatter, Softs};
+pub use soft_mesh::SoftMesh;
+pub use step::{
+    BreakReport, RuinStats, Ruins, install_physics_with_destruction, resistance_of, weaken,
+};
+pub use stream::{DestructionReceiver, DestructionStream, SmoothMotion};
+pub use strength::{Blow, Brittle, Failure, Impact, Resistance};

@@ -43,13 +43,20 @@ pub fn shock(energy: f64, distance: f64) -> Shock {
 }
 
 impl Shock {
+    /// Surpression (Pa) sur une surface qui fait face à l'onde.
+    #[must_use]
+    pub fn reflected(&self) -> f64 {
+        let (p, p0) = (self.pressure, SEA_LEVEL);
+        2.0 * p * (7.0 * p0 + 4.0 * p) / (7.0 * p0 + p)
+    }
+
     /// Impulsion (N.s) donnée à un objet : l'onde se réfléchit sur lui le temps d'en faire le
     /// tour, puis l'air en mouvement le pousse. `drag_area` : surface de traînée (m²), `size` :
     /// demi-taille (m).
     #[must_use]
     pub fn push(&self, drag_area: f64, size: f64) -> f64 {
         let (p, p0) = (self.pressure, SEA_LEVEL);
-        let reflected = 2.0 * p * (7.0 * p0 + 4.0 * p) / (7.0 * p0 + p);
+        let reflected = self.reflected();
         let wind = 2.5 * p * p / (7.0 * p0 + p);
         let speed = FRONT_SPEED * (1.0 + 6.0 * p / (7.0 * p0)).sqrt();
         let around = (3.0 * size / speed).min(self.duration);

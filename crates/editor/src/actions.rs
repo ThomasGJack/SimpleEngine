@@ -373,6 +373,27 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Déploiement",
         mcp: tools(&["deploy_server"]),
     },
+    // Fenêtre Joueurs et plantages (phase 164)
+    EditorAction {
+        label: "Joueurs et plantages…",
+        place: "Fichier",
+        mcp: tools(&["creator_dashboard", "creator_crashes"]),
+    },
+    EditorAction {
+        label: "Relire les chiffres",
+        place: "Joueurs et plantages",
+        mcp: tools(&["creator_dashboard", "creator_crashes"]),
+    },
+    EditorAction {
+        label: "Démarrer un serveur d'essai",
+        place: "Joueurs et plantages",
+        mcp: tools(&["creator_setup"]),
+    },
+    EditorAction {
+        label: "Marquer corrigé",
+        place: "Joueurs et plantages",
+        mcp: tools(&["creator_crash_fixed"]),
+    },
     // Hiérarchie
     EditorAction {
         label: "+ Entité",
@@ -398,6 +419,16 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "Vérin",
         place: "Hiérarchie",
         mcp: tools(&["gas_piston"]),
+    },
+    EditorAction {
+        label: "Objet cassable",
+        place: "Hiérarchie",
+        mcp: tools(&["destruction_object"]),
+    },
+    EditorAction {
+        label: "Objet mou",
+        place: "Hiérarchie",
+        mcp: tools(&["soft_body"]),
     },
     EditorAction {
         label: "Ventilateur, Tornade",
@@ -444,6 +475,36 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "Sortir, Arrêter, Rentrer",
         place: "Inspecteur (Vérin)",
         mcp: tools(&["gas_piston"]),
+    },
+    EditorAction {
+        label: "Rendre cassable",
+        place: "Inspecteur (Casse et corps mous)",
+        mcp: tools(&["destruction_object", "destruction_state"]),
+    },
+    EditorAction {
+        label: "Réparer",
+        place: "Inspecteur (Casse et corps mous)",
+        mcp: tools(&["destruction_object", "destruction_state"]),
+    },
+    EditorAction {
+        label: "Résistance et nombre de morceaux",
+        place: "Inspecteur (Casse et corps mous)",
+        mcp: tools(&["destruction_object", "destruction_state"]),
+    },
+    EditorAction {
+        label: "Rendre mou",
+        place: "Inspecteur (Casse et corps mous)",
+        mcp: tools(&["soft_body"]),
+    },
+    EditorAction {
+        label: "Rigidité et Dessous fixé",
+        place: "Inspecteur (Casse et corps mous)",
+        mcp: tools(&["soft_body"]),
+    },
+    EditorAction {
+        label: "Frapper",
+        place: "Inspecteur (Casse et corps mous)",
+        mcp: tools(&["destruction_hit"]),
     },
     EditorAction {
         label: "Force, Vient de…, Sol…, Rafales et En marche",
