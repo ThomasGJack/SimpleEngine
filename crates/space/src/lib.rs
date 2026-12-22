@@ -15,6 +15,7 @@ pub mod authoring;
 pub mod cabin;
 pub mod components;
 pub mod frame;
+pub mod homing;
 pub mod kepler;
 pub mod pilot;
 pub mod ship;

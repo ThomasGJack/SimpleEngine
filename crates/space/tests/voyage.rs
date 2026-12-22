@@ -4,6 +4,7 @@
 #![allow(clippy::unwrap_used)]
 
 use glam::DVec3;
+use se_space::homing::{on_ground, overhead};
 use se_space::pilot::{latches, longest_step, port};
 use se_space::{
     Goal, Orbit, Phase, Pilot, ShipPlan, ShipState, Sky, Stage, Target, earth, on_pad, step,
@@ -28,6 +29,7 @@ fn launch_dock_and_come_back() {
     let body = &sky.bodies()[0];
     let (plan, base) = (ShipPlan::default(), station());
     let mut ship = on_pad(&plan, body, (0.0, 0.0));
+    let pad = ship.motion.position;
     let mut hub = ShipState {
         body: "Terre".into(),
         ..base.fuelled()
@@ -97,14 +99,30 @@ fn launch_dock_and_come_back() {
         now / 3600.0,
         strongest / 9.81
     );
-    let mut pilot = Pilot::new(Goal::Land);
+    // Retour au pas de tir : ce lieu a tourné avec la Terre.
+    let mut pilot = Pilot {
+        site: Some(on_ground(body, pad, 0.0)),
+        ..Pilot::new(Goal::Land)
+    };
     let away = ship.attitude * DVec3::Y * -1.0;
     ship.motion.velocity += away * 0.5;
     while !pilot.is_idle() {
-        let controls = pilot.fly(&sky, &plan, &ship, None, 0.0, (now, 0.05));
-        step(&sky, &plan, &mut ship, &controls, 0.0, (now, 0.05));
-        now += 0.05;
+        let dt = longest_step(&pilot, now);
+        let controls = pilot.fly(&sky, &plan, &ship, None, 0.0, (now, dt));
+        step(&sky, &plan, &mut ship, &controls, 0.0, (now, dt));
+        now += dt;
         hottest = hottest.max(ship.temperature);
+        if std::mem::discriminant(&phase) != std::mem::discriminant(&pilot.phase) {
+            phase = pilot.phase;
+            let m = ship.motion;
+            let gap = overhead(body, on_ground(body, pad, 0.0), now) * m.position.length();
+            println!(
+                "{now:7.0} s {phase:?} : altitude {:.1} km, à {:.1} km du but, reste {:.0} m/s",
+                (m.position.length() - body.radius) / 1e3,
+                gap.distance(m.position) / 1e3,
+                plan.delta_v(&ship)
+            );
+        }
         assert!(ship.destroyed.is_none(), "{:?} {pilot:?}", ship.destroyed);
         assert!(now < 90_000.0, "{pilot:?} {:?}", ship.motion);
     }
@@ -116,4 +134,8 @@ fn launch_dock_and_come_back() {
         ship.landed && pilot.phase == Phase::Done,
         "{pilot:?} {ship:?}"
     );
+    let there = overhead(body, on_ground(body, pad, 0.0), now) * body.radius;
+    let off = there.distance(ship.motion.position.normalize() * body.radius);
+    println!("à {off:.0} m du pas de tir");
+    assert!(off < 100.0, "posé à {off} m du pas de tir");
 }

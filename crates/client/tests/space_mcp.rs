@@ -183,6 +183,9 @@ fn a_whole_trip_by_mcp() {
     s.ok("space_fly", json!({ "id": rocket, "goal": "undock" }));
     s.ok("space_fly", json!({ "id": rocket, "goal": "land" }));
     s.fly_until(rocket, |r| r["landed"] == true);
+    // De retour au pas de tir, pas à l'autre bout de la planète.
+    let back = s.at(rocket);
+    assert!(back[0].hypot(back[2]) < 100.0, "{back:?}");
     // Le pilote redescend au pied de sa fusée.
     s.ok("space_board", json!({ "id": pilot }));
     let (man, ship) = (s.at(pilot), s.at(rocket));

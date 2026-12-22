@@ -122,10 +122,10 @@ const FLY: ApiSpec = api(
     "fly",
     &[(
         "args",
-        "{id: EntityId, goal: string?, altitude: number?, target: EntityId?, throttle: number?, slide: {number}?, turn: {number}?, hold: string?, heading: {number}?, separate: boolean?}",
+        "{id: EntityId, goal: string?, altitude: number?, target: EntityId?, at: {number}?, throttle: number?, slide: {number}?, turn: {number}?, hold: string?, heading: {number}?, separate: boolean?}",
     )],
     "EntityId",
-    "Pilote un vaisseau : but de l'ordinateur de bord (\"orbit\", \"dock\", \"land\", \"undock\", \"stop\") ou commandes à la main.",
+    "Pilote un vaisseau : but de l'ordinateur de bord (\"orbit\", \"dock\", \"land\" au point de départ ou à `at`, \"undock\", \"stop\") ou commandes à la main.",
     "local fusee = space.ship({ kind = \"rocket\" })\nspace.fly({ id = fusee, goal = \"orbit\", altitude = 400000 })",
 );
 

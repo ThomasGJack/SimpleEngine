@@ -14,6 +14,7 @@ use serde_json::{Map, Value, json};
 use crate::cabin::{bay_around, berth, foot, gravity_on_board};
 use crate::components::{Cabin, SpaceClock, SpaceFlight, SpacePart, SpaceSystem, Spaceship};
 use crate::frame::Frame;
+use crate::homing::on_ground;
 use crate::kepler::Orbit;
 use crate::pilot::{Goal, Phase, Pilot};
 use crate::ship::{Controls, Hold, Piloting, ShipPlan, Stage, on_pad};
@@ -82,6 +83,9 @@ pub struct FlyRequest {
     pub goal: Option<String>,
     /// Altitude (m) de `orbit`.
     pub altitude: Option<f64>,
+    /// Où se poser avec `land` : point du monde. Par défaut l'endroit du décollage, sinon le
+    /// centre du monde.
+    pub at: Option<[f64; 3]>,
     /// Vaisseau visé par `dock`.
     pub target: Option<EntityId>,
     /// Moteur, 0 à 1.
@@ -685,6 +689,40 @@ fn cabin_parts(
     )
 }
 
+/// Lieu où revenir : celui demandé, sinon celui d'où l'on part, sinon le centre du monde.
+fn landing_site(
+    world: &mut World,
+    flight: &SpaceFlight,
+    at: Option<[f64; 3]>,
+) -> Result<Option<glam::DVec3>, String> {
+    let Some((_, system, clock)) = system_of(world) else {
+        return Ok(None);
+    };
+    let sky = system.sky()?;
+    let here = sky.find(&flight.state.body).map(|i| &sky.bodies()[i]);
+    let Some(body) = here else {
+        return Ok(None);
+    };
+    let now = now_of(world, &clock);
+    if let Some(at) = at {
+        let at = glam::DVec3::from(at);
+        if !at.is_finite() || body.name != system.home {
+            return Err(format!(
+                "« at » est un point du monde, sur {} ; le vaisseau tourne autour de {}",
+                system.home, body.name
+            ));
+        }
+        let frame = Frame::at(body, (system.latitude, system.longitude), now);
+        return Ok(Some(on_ground(body, frame.to_sky(at), now)));
+    }
+    if flight.state.landed {
+        return Ok(Some(on_ground(body, flight.state.motion.position, now)));
+    }
+    let home = Frame::at(body, (system.latitude, system.longitude), now).origin;
+    Ok((flight.pilot.site)
+        .or_else(|| (body.name == system.home).then(|| on_ground(body, home, now))))
+}
+
 /// Donne un ordre au pilote ou à l'ordinateur de bord.
 ///
 /// # Errors
@@ -735,7 +773,11 @@ pub fn fly_command(world: &mut World, request: &FlyRequest) -> Result<Plan, Stri
                 request.id.0
             ));
         }
-        flight.pilot = Pilot::new(goal);
+        let site = landing_site(world, &flight, request.at)?;
+        flight.pilot = Pilot {
+            site,
+            ..Pilot::new(goal)
+        };
         flight.controls = Controls {
             hold: Hold::Steady,
             ..Controls::default()

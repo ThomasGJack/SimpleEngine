@@ -7,6 +7,7 @@ use std::f64::consts::{PI, TAU};
 use glam::DVec3;
 use serde::{Deserialize, Serialize};
 
+use crate::homing;
 use crate::kepler::{Motion, Orbit, circular_speed, lambert, propagate};
 use crate::ship::{Controls, Hold, ShipPlan, ShipState};
 use crate::sky::{Body, Sky};
@@ -66,6 +67,13 @@ pub enum Phase {
     },
     /// Approche finale, face à l'amarre.
     Approach,
+    /// Attend l'instant (s) où freiner pour retomber à l'endroit voulu.
+    Aim {
+        /// Instant du freinage.
+        burn: f64,
+        /// Descentes déjà essayées.
+        tries: u8,
+    },
     /// Freine pour quitter l'orbite.
     Deorbit,
     /// Traverse l'air, base en avant.
@@ -88,6 +96,21 @@ pub struct Pilot {
     pub phase: Phase,
     /// Pourquoi la demande a échoué.
     pub trouble: Option<String>,
+    /// Où se poser : direction du lieu depuis le centre de l'astre, qui tourne avec lui (voir
+    /// [`crate::homing::on_ground`]). Sans elle, n'importe où.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub site: Option<DVec3>,
+    /// Correction en cours : instant où elle a été décidée et mouvement à rejoindre.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trim: Option<(f64, Motion)>,
+    /// Corrections déjà faites pendant la descente.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub trims: u8,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_zero(n: &u8) -> bool {
+    *n == 0
 }
 
 /// Vaisseau visé, ramené au même astre.
@@ -105,21 +128,26 @@ pub struct Target {
 const GATE: f64 = 12.0;
 /// Accélération (m/s²) que l'ordinateur de bord ne dépasse pas en montant.
 const COMFORT: f64 = 40.0;
+/// Descentes essayées au plus pour choisir l'instant du freinage.
+const TRIES: u8 = 8;
+/// Corrections au plus pendant la chute.
+const TRIMS: u8 = 4;
 
 /// Ce que l'ordinateur sait à cet instant.
-struct View<'a> {
-    body: &'a Body,
-    plan: &'a ShipPlan,
-    state: &'a ShipState,
-    mass: f64,
-    now: f64,
-    dt: f64,
+#[derive(Clone, Copy)]
+pub(crate) struct View<'a> {
+    pub(crate) body: &'a Body,
+    pub(crate) plan: &'a ShipPlan,
+    pub(crate) state: &'a ShipState,
+    pub(crate) mass: f64,
+    pub(crate) now: f64,
+    pub(crate) dt: f64,
     /// Hauteur des pieds au-dessus du sol (m).
-    height: f64,
+    pub(crate) height: f64,
 }
 
 impl View<'_> {
-    fn mu(&self) -> f64 {
+    pub(crate) fn mu(&self) -> f64 {
         self.body.mu()
     }
 
@@ -131,7 +159,7 @@ impl View<'_> {
         self.plan.stages[self.state.dropped].thrust
     }
 
-    fn orbit(&self) -> Orbit {
+    pub(crate) fn orbit(&self) -> Orbit {
         Orbit::of(self.mu(), &self.state.motion, self.now)
     }
 
@@ -232,7 +260,7 @@ impl Pilot {
                 Some(target) => self.join_target(&view, target, &mut controls),
                 None => self.fail("la cible n'existe plus ou tourne autour d'un autre astre"),
             },
-            Goal::Land => self.come_down(&view, &mut controls),
+            Goal::Land => self.come_down(sky, &view, &mut controls),
         }
         controls
     }
@@ -492,7 +520,7 @@ impl Pilot {
     }
 
     /// Retour au sol.
-    fn come_down(&mut self, view: &View<'_>, controls: &mut Controls) {
+    fn come_down(&mut self, sky: &Sky, view: &View<'_>, controls: &mut Controls) {
         let me = &view.state.motion;
         let carried = view.body.surface_velocity(me.position);
         let sinking = me.velocity - carried;
@@ -506,10 +534,35 @@ impl Pilot {
                 self.phase = if view.state.landed {
                     Phase::Done
                 } else if view.height > top && !falling {
-                    Phase::Deorbit
+                    match self.site {
+                        Some(_) if orbit.eccentricity < 1.0 => Phase::Aim {
+                            burn: view.now + 60.0,
+                            tries: 0,
+                        },
+                        _ => Phase::Deorbit,
+                    }
                 } else {
                     Phase::Entry
                 };
+            }
+            Phase::Aim { burn, tries } => {
+                controls.hold = Hold::Retrograde;
+                if tries < TRIES
+                    && let Some(site) = self.site
+                {
+                    // Une descente essayée par pas : le jeu ne s'arrête pas pour calculer.
+                    let Some((next, good)) = homing::aim(sky, view, site, low, burn, tries == 0)
+                    else {
+                        self.phase = Phase::Deorbit;
+                        return;
+                    };
+                    self.phase = Phase::Aim {
+                        burn: next,
+                        tries: if good { TRIES } else { tries + 1 },
+                    };
+                } else if view.now >= burn - 3.0 {
+                    self.phase = Phase::Deorbit;
+                }
             }
             Phase::Deorbit => {
                 let orbit = view.orbit();
@@ -532,7 +585,11 @@ impl Pilot {
                     controls.separate = !view.state.separating;
                     return;
                 }
-                if view.height <= view.braking_height(sinking) {
+                let brake = view.braking_height(sinking);
+                if view.height > top.max(brake * 2.0) + 3_000.0 && self.steer(sky, view, controls) {
+                    return;
+                }
+                if view.height <= brake {
                     self.phase = Phase::Brake;
                 }
             }
@@ -548,7 +605,16 @@ impl Pilot {
                 let spare = (0.7 * strongest - pull).max(0.5);
                 let allowed = (2.0 * spare * (view.height - 1.0).max(0.0)).sqrt().max(1.0);
                 let fall = -sinking.dot(up);
-                let aside = sinking + up * fall;
+                let mut aside = sinking + up * fall;
+                if let Some(site) = self.site {
+                    // Rattrape en descendant les derniers mètres d'écart.
+                    let there = homing::overhead(view.body, site, view.now) * me.position.length();
+                    let gap = there - me.position;
+                    let gap = gap - up * gap.dot(up);
+                    let left = (view.height / (0.5 * fall).max(2.0)).max(2.0);
+                    aside -= (gap / left)
+                        .clamp_length_max(((view.height - 25.0) / 12.0).clamp(0.0, 12.0));
+                }
                 let wanted = up * (pull + (fall - allowed) / 0.4) - aside * 1.2;
                 let nose = view.state.attitude * DVec3::Y;
                 // Jamais couché : au plus 20° près du sol.
@@ -565,6 +631,37 @@ impl Pilot {
     }
 }
 
+impl Pilot {
+    /// Corrige la chute, hors de l'air, pour tomber sur le lieu voulu. `true` pendant qu'il
+    /// pousse.
+    fn steer(&mut self, sky: &Sky, view: &View<'_>, controls: &mut Controls) -> bool {
+        let Some(site) = self.site else {
+            return false;
+        };
+        // Les deux dernières corrections attendent le bord de l'air, où l'écart restant se voit.
+        let top = view.body.air.map_or(20_000.0, |a| a.top);
+        let near = view.height < top * 1.3 + 5_000.0;
+        if self.trim.is_none() && self.trims < TRIMS && (near || self.trims < TRIMS - 2) {
+            self.trims += 1;
+            match homing::trim(sky, view, site) {
+                Some(wanted) => self.trim = Some((view.now, wanted)),
+                None => self.trims = if near { TRIMS } else { TRIMS - 2 },
+            }
+        }
+        let Some((since, wanted)) = self.trim else {
+            return false;
+        };
+        let there = propagate(view.mu(), wanted, view.now - since);
+        let missing = there.velocity - view.state.motion.velocity;
+        view.burn(missing, controls);
+        // Un cm/s de trop déplace le point de chute de 200 m.
+        if missing.length() < 0.001 {
+            self.trim = None;
+        }
+        true
+    }
+}
+
 impl View<'_> {
     /// Vitesse horizontale de norme `speed`, dans le sens du vol.
     fn level(&self, speed: f64) -> DVec3 {
@@ -574,7 +671,7 @@ impl View<'_> {
     }
 
     /// Hauteur (m) où il faut commencer à freiner au moteur.
-    fn braking_height(&self, sinking: DVec3) -> f64 {
+    pub(crate) fn braking_height(&self, sinking: DVec3) -> f64 {
         let strongest = 0.7 * self.thrust() / self.mass;
         let pull = self.mu() / self.state.motion.position.length_squared();
         // L'air a déjà freiné la chute jusqu'à sa vitesse limite avant le sol.
@@ -621,6 +718,7 @@ pub fn joined_velocity(a: (f64, DVec3), b: (f64, DVec3)) -> DVec3 {
 pub fn longest_step(pilot: &Pilot, now: f64) -> f64 {
     match pilot.phase {
         Phase::Phasing { depart, .. } => (depart - now - 30.0).clamp(0.05, 60.0),
+        Phase::Aim { burn, tries } if tries >= TRIES => (burn - now - 30.0).clamp(0.05, 60.0),
         Phase::Meet { arrive } => ((arrive - now - 120.0) / 2.0).clamp(0.05, 60.0),
         _ => 0.05,
     }

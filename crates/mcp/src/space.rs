@@ -70,13 +70,14 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "space_fly",
-            description: "Pilote le vaisseau `id`. Le plus simple : `goal`, que l'ordinateur de bord exécute seul : orbit (à `altitude` m, 400 000 par défaut), dock (rejoint et accroche le vaisseau `target`), land (freine, rentre dans l'air et se pose), stop. Un goal undock détache. À la main : `throttle` 0 à 1, `turn` et `slide` de −1 à 1 selon les axes du vaisseau (Y vers le nez), `hold` (free, steady, prograde, retrograde, up), `heading` : direction visée dans le monde, `separate` : largue l'étage du bas. Suivez avec space_state après des `step`. Annulable.",
+            description: "Pilote le vaisseau `id`. Le plus simple : `goal`, que l'ordinateur de bord exécute seul : orbit (à `altitude` m, 400 000 par défaut), dock (rejoint et accroche le vaisseau `target`), land (choisit le bon moment, freine, rentre dans l'air et se pose à l'endroit du décollage, ou à `at` [x, y, z] du monde), stop. Un goal undock détache. À la main : `throttle` 0 à 1, `turn` et `slide` de −1 à 1 selon les axes du vaisseau (Y vers le nez), `hold` (free, steady, prograde, retrograde, up), `heading` : direction visée dans le monde, `separate` : largue l'étage du bas. Suivez avec space_state après des `step`. Annulable.",
             schema: object(
                 json!({
                     "id": { "type": "integer", "minimum": 1 },
                     "goal": { "type": "string", "enum": ["orbit", "dock", "land", "undock", "stop"] },
                     "altitude": { "type": "number", "exclusiveMinimum": 1000 },
                     "target": { "type": "integer", "minimum": 1 },
+                    "at": vec3.clone(),
                     "throttle": { "type": "number", "minimum": 0, "maximum": 1 },
                     "slide": unit3.clone(),
                     "turn": unit3,
