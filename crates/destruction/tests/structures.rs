@@ -5,12 +5,11 @@
 
 use bevy_ecs::entity::Entity;
 use glam::Vec3;
-use se_command::{Command, CommandHistory, EntityId, CommandSource, Signals};
+use se_command::{Command, CommandHistory, CommandSource, EntityId, Signals};
 use se_core::Engine;
 use se_destruction::structure::build::{
     BlastRequest, PushRequest, StructureKind, StructurePlan, StructureRequest, blast,
-    describe_structures,
-    structure_command,
+    describe_structures, structure_command,
 };
 use se_destruction::structure::step::Structures;
 use se_destruction::{
@@ -91,8 +90,6 @@ fn a_building_loses_only_what_two_posts_carried() {
         let clock = std::time::Instant::now();
         e.run_ticks(1);
         longest = longest.max(clock.elapsed());
-        let st = describe_structures(&mut e.world, None);
-        println!("DBG {} {}", st["totals"], st["breaks"].as_array().unwrap().iter().rev().take(6).map(|b| format!("{} {} by{} F{:.0} v{:.1} d{}", made.parts.iter().find(|p| Some(p.0.0)==b["id"].as_u64()).map_or("", |p| &p.1), b["cause"], b["by"], b["force"].as_f64().unwrap(), b["speed"].as_f64().unwrap(), b["detached"])).collect::<Vec<_>>().join(" ; "));
     }
     let state = describe_structures(&mut e.world, None);
     println!("{} ; tick le plus long {longest:?}", state["totals"]);
@@ -130,7 +127,8 @@ fn a_building_loses_only_what_two_posts_carried() {
         },
     );
     assert!(whole.parts.len() >= 37);
-    h.undo(&mut e.world, &e.registry, CommandSource::Editor).unwrap();
+    h.undo(&mut e.world, &e.registry, CommandSource::Editor)
+        .unwrap();
 }
 
 /// Charge (kg) sous laquelle une poutre posée sur deux poteaux cède, par dichotomie.
@@ -142,12 +140,17 @@ fn breaking_load(material: &str, size: [f32; 3], guess: f32) -> f32 {
         let mut h = CommandHistory::default();
         let far = 0.5 * size[0] - 0.02;
         for x in [-far, far] {
-            let post = alone(StructureKind::Post, "steel", [0.04, 2.0, 0.4], [x, 0.0, 0.0]);
+            let post = alone(
+                StructureKind::Post,
+                "steel",
+                [0.04, 2.0, 0.4],
+                [x, 0.0, 0.0],
+            );
             make(&mut e, &mut h, &post);
         }
         let mut beam = alone(StructureKind::Beam, material, size, [0.0, 2.0, 0.0]);
         beam.resting = Some(true);
-        beam.rebar = Some(0.0).filter(|_| material == "concrete");
+        beam.rebar = (material == "concrete").then_some(0.0);
         beam.load = Some(load);
         let beam = make(&mut e, &mut h, &beam).plan.id;
         e.run_ticks(10);
@@ -171,17 +174,24 @@ fn a_loaded_beam_breaks_at_the_load_of_the_formula() {
         let [long, high, wide] = [5.0_f32, 0.2, 0.2];
         let modulus = f64::from(wide * high * high) / 6.0;
         let span = f64::from(long) - 0.04;
-        let known = 8.0 * law.bending * modulus / span / 9.81
-            - law.density * f64::from(long * high * wide);
+        let known =
+            8.0 * law.bending * modulus / span / 9.81 - law.density * f64::from(long * high * wide);
         let found = f64::from(breaking_load(material, [long, high, wide], known as f32));
         println!("{material} : casse à {found:.0} kg, formule {known:.0} kg");
-        assert!((found / known - 1.0).abs() < 0.1, "{material} : {found} / {known}");
+        assert!(
+            (found / known - 1.0).abs() < 0.1,
+            "{material} : {found} / {known}"
+        );
     }
 }
 
 #[test]
 fn a_steel_post_bends_under_a_car_and_tears_under_a_truck() {
-    for (mass, speed, torn) in [(50.0, 1.0, false), (1200.0, 5.0, false), (20_000.0, 25.0, true)] {
+    for (mass, speed, torn) in [
+        (50.0, 1.0, false),
+        (1200.0, 5.0, false),
+        (20_000.0, 25.0, true),
+    ] {
         let mut e = engine();
         let mut h = CommandHistory::default();
         let post = alone(StructureKind::Post, "steel", [0.15, 3.0, 0.15], [0.0; 3]);

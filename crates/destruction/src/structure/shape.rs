@@ -29,7 +29,9 @@ impl Block3 {
     /// Demi-étendue de la boîte dans la direction `n`.
     #[must_use]
     pub fn reach(&self, n: DVec3) -> f64 {
-        (0..3).map(|k| self.half[k] * self.turn.col(k).dot(n).abs()).sum()
+        (0..3)
+            .map(|k| self.half[k] * self.turn.col(k).dot(n).abs())
+            .sum()
     }
 
     /// Rayon de la sphère englobante.
@@ -371,10 +373,16 @@ mod tests {
         let plane = plane_between(&post, &beam).unwrap();
         assert!((plane.normal - DVec3::Y).length() < 1e-9);
         let c = contact(&post, &beam, &plane).unwrap();
-        assert!((c.center - DVec3::new(0.0, 3.0, 0.0)).length() < 1e-9, "{c:?}");
+        assert!(
+            (c.center - DVec3::new(0.0, 3.0, 0.0)).length() < 1e-9,
+            "{c:?}"
+        );
         let mut size = c.size;
         size.sort_by(f64::total_cmp);
-        assert!((size[0] - 0.3).abs() < 1e-9 && (size[1] - 0.4).abs() < 1e-9, "{c:?}");
+        assert!(
+            (size[0] - 0.3).abs() < 1e-9 && (size[1] - 0.4).abs() < 1e-9,
+            "{c:?}"
+        );
         // Trop loin, puis à côté.
         assert!(plane_between(&post, &block([2.0, 3.4, 0.0], [2.2, 0.25, 0.15])).is_none());
         assert!(plane_between(&post, &block([3.0, 3.25, 0.0], [1.0, 0.25, 0.15])).is_none());

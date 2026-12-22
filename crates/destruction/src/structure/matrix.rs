@@ -252,7 +252,9 @@ mod tests {
                 }
             }
         }
-        let force: Vec<Six> = (0..n).map(|i| [i as f64, 1.0, -2.0, 0.5, 0.0, 3.0]).collect();
+        let force: Vec<Six> = (0..n)
+            .map(|i| [i as f64, 1.0, -2.0, 0.5, 0.0, 3.0])
+            .collect();
         let mut x = force.clone();
         k.factor().unwrap().solve(&mut x);
         for i in 0..6 * n {

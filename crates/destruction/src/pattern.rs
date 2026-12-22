@@ -173,13 +173,18 @@ fn star(
 ) {
     let (lo, hi) = solid.bounds();
     let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
-    let far = [(lo[u], lo[v]), (hi[u], lo[v]), (lo[u], hi[v]), (hi[u], hi[v])]
-        .into_iter()
-        .map(|(a, b)| {
-            let (a, b) = (a - origin[u], b - origin[v]);
-            (a * a + b * b).sqrt()
-        })
-        .fold(0.0, f32::max);
+    let far = [
+        (lo[u], lo[v]),
+        (hi[u], lo[v]),
+        (lo[u], hi[v]),
+        (hi[u], hi[v]),
+    ]
+    .into_iter()
+    .map(|(a, b)| {
+        let (a, b) = (a - origin[u], b - origin[v]);
+        (a * a + b * b).sqrt()
+    })
+    .fold(0.0, f32::max);
     // Des éclats environ trois fois plus longs que larges au bord.
     let rays = ((3.0 * count as f32).sqrt() as usize).clamp(5, 28);
     let rings = (2 * count / rays).max(1);
@@ -573,7 +578,12 @@ mod tests {
         beam.cut = Cut::Slices([4, 1, 1]);
         let steel = Pattern::new(&beam);
         assert_eq!(steel.shards.len(), 4);
-        assert!(steel.shards.windows(2).all(|w| w[0].center.x < w[1].center.x));
+        assert!(
+            steel
+                .shards
+                .windows(2)
+                .all(|w| w[0].center.x < w[1].center.x)
+        );
     }
 
     #[test]
@@ -582,7 +592,10 @@ mod tests {
             let t = i as f32 * 0.037 - 1.2;
             let (s, c) = sin_cos(t);
             let x = t * std::f32::consts::TAU;
-            assert!((s - x.sin()).abs() < 2e-6 && (c - x.cos()).abs() < 2e-6, "{t}");
+            assert!(
+                (s - x.sin()).abs() < 2e-6 && (c - x.cos()).abs() < 2e-6,
+                "{t}"
+            );
         }
     }
 }

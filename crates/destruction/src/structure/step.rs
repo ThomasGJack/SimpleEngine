@@ -24,7 +24,7 @@ use se_physics::{
 
 use super::bent;
 use super::blast::{Wave, equivalent_force};
-use super::law::{Law, Mode};
+use super::law::{CONCRETE_ROTATION, Law, Mode};
 use super::matrix::Six;
 use super::model::{Building, Outcome};
 use super::shape::{Block3, Part, TOUCH, plane_between};
@@ -45,6 +45,9 @@ const WORK: usize = 60_000;
 const ROUNDS: usize = 8;
 /// Part d'une nouvelle charge prise à chaque tick : le solveur de contacts tremble un peu.
 const FOLLOW: f64 = 0.35;
+/// Ticks pendant lesquels un contact doit durer pour être une charge. Un heurt plus bref n'a que
+/// son énergie, jugée avec les chocs : le compter comme un poids posé le grossirait.
+const LASTING: usize = 4;
 /// Au-dessus de cette vitesse (m/s), un contact est un choc, jugé ailleurs.
 const SETTLED: f32 = 0.5;
 /// Jeu laissé autour d'un élément qui se détache (m).
@@ -71,6 +74,8 @@ struct Known {
     part: Part,
     /// Charge des contacts, lissée, par cellule.
     load: Vec<Six>,
+    /// Contacts des derniers ticks, un tableau de cellules par tick.
+    recent: [Vec<Six>; LASTING],
     /// Dernière usure écrite : une autre vient d'une réparation ou d'une annulation.
     wear: Tick,
     /// Usure à relire.
@@ -277,7 +282,9 @@ pub(crate) fn bends(world: &World, library: Option<&Library>, entity: Entity) ->
     world.get::<StructurePart>(entity).is_some()
         && library
             .and_then(|l| l.material(&matter_name(world, entity)).ok())
-            .is_some_and(|m| m.family == "metal" && !m.id.starts_with("cast_iron_gjl") && m.id != "cast_iron")
+            .is_some_and(|m| {
+                m.family == "metal" && !m.id.starts_with("cast_iron_gjl") && m.id != "cast_iron"
+            })
 }
 
 /// Ajoute le calcul des structures après la physique et la casse.
@@ -384,7 +391,10 @@ fn read_part(
         .and_then(|w| w.straight.clone());
     let block = match straight {
         Some(s) => {
-            let t = world.get::<Transform3d>(entity).copied().unwrap_or_default();
+            let t = world
+                .get::<Transform3d>(entity)
+                .copied()
+                .unwrap_or_default();
             Block3 {
                 center: (t.translation + frame.rotation * s.offset).as_dvec3(),
                 turn: DMat3::from_quat(frame.rotation.as_dquat()),
@@ -399,14 +409,12 @@ fn read_part(
         .as_ref()
         .ok_or("bibliothèque de matériaux illisible")?;
     let law = all.law(library, &matter_name(world, entity))?;
-    let (strength, joint, shell) = match (
-        world.get::<Breakable>(entity),
-        world.get::<Rubble>(entity),
-    ) {
-        (Some(b), _) => (b.strength, b.joint, b.shell),
-        (_, Some(r)) => (r.strength, r.joint, r.shell),
-        _ => return Err("élément porteur sans « Breakable » (outil structure_part)".to_owned()),
-    };
+    let (strength, joint, shell) =
+        match (world.get::<Breakable>(entity), world.get::<Rubble>(entity)) {
+            (Some(b), _) => (b.strength, b.joint, b.shell),
+            (_, Some(r)) => (r.strength, r.joint, r.shell),
+            _ => return Err("élément porteur sans « Breakable » (outil structure_part)".to_owned()),
+        };
     let mut part = Part {
         block,
         law,
@@ -477,10 +485,7 @@ fn read_decor(world: &mut World, all: &mut Structures) -> Vec<(DVec3, DVec3)> {
         };
         present.insert(entity);
         let fresh = |tick: Tick| seen.is_none_or(|s| tick.is_newer_than(s, now));
-        if all.decor.contains_key(&entity)
-            && !fresh(t.last_changed())
-            && !fresh(c.last_changed())
-        {
+        if all.decor.contains_key(&entity) && !fresh(t.last_changed()) && !fresh(c.last_changed()) {
             continue;
         }
         let ColliderShape3d::Box { half_extents } = c.shape.scaled(t.scale) else {
@@ -538,16 +543,17 @@ fn refresh(world: &mut World, physics: &Physics3d, ruins: &Ruins, all: &mut Stru
                 let wear = modified::<StructureWear>(world, entity);
                 let old = all.parts.remove(&entity);
                 let healed = old.as_ref().is_some_and(|k| k.wear != wear);
-                let load = old
-                    .map(|k| k.load)
-                    .filter(|l| l.len() == part.cells())
-                    .unwrap_or_else(|| vec![[0.0; 6]; part.cells()]);
+                let (load, recent) = old
+                    .filter(|k| k.load.len() == part.cells())
+                    .map(|k| (k.load, k.recent))
+                    .unwrap_or_else(|| (vec![[0.0; 6]; part.cells()], Default::default()));
                 let known = Known {
                     stamp,
                     strength,
                     held,
                     part,
                     load,
+                    recent,
                     wear,
                     healed,
                 };
@@ -616,7 +622,10 @@ fn regroup(
     }
     let mut groups: BTreeMap<usize, Vec<Entity>> = BTreeMap::new();
     for (i, (entity, _)) in row.iter().enumerate() {
-        groups.entry(root(&mut parent, i)).or_default().push(*entity);
+        groups
+            .entry(root(&mut parent, i))
+            .or_default()
+            .push(*entity);
     }
     // Même ordre sur toutes les machines et après un rechargement.
     let id = |e: &Entity| (world.get::<EntityId>(*e).map_or(u64::MAX, |i| i.0), *e);
@@ -698,6 +707,28 @@ fn regroup(
     }
 }
 
+/// Ce qui, dans les contacts, a duré : la plus petite force des derniers ticks.
+fn lasting(recent: &mut [Vec<Six>; LASTING], now: Vec<Six>) -> Vec<Six> {
+    recent.rotate_right(1);
+    recent[0] = now;
+    let mut out = recent[0].clone();
+    for older in &recent[1..] {
+        for (i, cell) in out.iter_mut().enumerate() {
+            let past = older.get(i).copied().unwrap_or([0.0; 6]);
+            for (v, p) in cell.iter_mut().zip(past) {
+                *v = if *v * p <= 0.0 {
+                    0.0
+                } else if p.abs() < v.abs() {
+                    p
+                } else {
+                    *v
+                };
+            }
+        }
+    }
+    out
+}
+
 /// Poids des objets posés sur un élément entier, par cellule.
 fn contact_loads(physics: &Physics3d, entity: Entity, part: &Part) -> Vec<Six> {
     let mut out = vec![[0.0; 6]; part.cells()];
@@ -762,9 +793,10 @@ fn contact_loads(physics: &Physics3d, entity: Entity, part: &Part) -> Vec<Six> {
 fn add_force(loads: &mut [Six], part: &Part, at: DVec3, force: DVec3) {
     let i = part.cell_at(at);
     let turn = (at - part.cell(i).center).cross(force);
-    for (slot, v) in loads[i].iter_mut().zip([
-        force.x, force.y, force.z, turn.x, turn.y, turn.z,
-    ]) {
+    for (slot, v) in loads[i]
+        .iter_mut()
+        .zip([force.x, force.y, force.z, turn.x, turn.y, turn.z])
+    {
         *slot += v;
     }
 }
@@ -833,7 +865,10 @@ fn solve(
             let Some(known) = all.parts.get_mut(entity) else {
                 continue;
             };
-            let now = contact_loads(physics, *entity, &known.part);
+            let now = lasting(
+                &mut known.recent,
+                contact_loads(physics, *entity, &known.part),
+            );
             let first = entry.first[p];
             for (i, (old, new)) in known.load.iter_mut().zip(&now).enumerate() {
                 for k in 0..6 {
@@ -874,7 +909,8 @@ fn solve(
         }
         all.entries[index].building = entry;
         let first_time = std::mem::take(&mut all.entries[index].fresh);
-        if !broke.is_empty() || first_time || !was_settled && all.entries[index].building.settled() {
+        if !broke.is_empty() || first_time || !was_settled && all.entries[index].building.settled()
+        {
             aftermath(world, physics, ruins, all, limits, (index, &broke, None));
         }
     }
@@ -903,7 +939,12 @@ fn aftermath(
     let b = &entry.building;
     for (p, entity) in entry.entities.iter().enumerate() {
         if let Some(known) = all.parts.get_mut(entity) {
-            write_wear(world, b, *entity, &(b.first[p]..b.first[p] + known.part.cells()));
+            write_wear(
+                world,
+                b,
+                *entity,
+                &(b.first[p]..b.first[p] + known.part.cells()),
+            );
             known.wear = modified::<StructureWear>(world, *entity);
         }
     }
@@ -918,9 +959,8 @@ fn aftermath(
         };
         let part = &known.part;
         let own = b.first[p]..b.first[p] + part.cells();
-        let mine = |l: &super::model::Link| {
-            own.contains(&l.a) || l.b.is_some_and(|b| own.contains(&b))
-        };
+        let mine =
+            |l: &super::model::Link| own.contains(&l.a) || l.b.is_some_and(|b| own.contains(&b));
         let cut = broke
             .iter()
             .find(|(i, _)| b.links[*i].inner && own.contains(&b.links[*i].a));
@@ -936,17 +976,18 @@ fn aftermath(
             .iter()
             .find(|(i, _)| mine(&b.links[*i]))
             .map(|(i, mode)| (b.links[*i].point.as_vec3(), cause(*mode)));
-        let report = |detached: usize, pieces: usize, cause: &'static str, point: Vec3| BreakReport {
-            id: world.get::<EntityId>(*entity).copied(),
-            by,
-            cause,
-            point,
-            force: (part.mass() * 9.81) as f32,
-            speed: 0.0,
-            energy: 0.0,
-            pieces,
-            detached,
-        };
+        let report =
+            |detached: usize, pieces: usize, cause: &'static str, point: Vec3| BreakReport {
+                id: world.get::<EntityId>(*entity).copied(),
+                by,
+                cause,
+                point,
+                force: (part.mass() * 9.81) as f32,
+                speed: 0.0,
+                energy: 0.0,
+                pieces,
+                detached,
+            };
         if whole && cut.is_none() && falls.iter().all(|f| *f) {
             // Il part d'un seul tenant, et se brisera en touchant le sol.
             let (point, why) = reason.unwrap_or((part.block.center.as_vec3(), "lost_support"));
@@ -985,7 +1026,14 @@ fn aftermath(
                     .min(limits.max_pieces)
             };
             let local = frame.rotation.inverse() * (point - frame.center);
-            break_up(world, physics, ruins, *entity, &frame, (pieces, local, style));
+            break_up(
+                world,
+                physics,
+                ruins,
+                *entity,
+                &frame,
+                (pieces, local, style),
+            );
             if metal && let Some(mut r) = world.get_mut::<Rubble>(*entity) {
                 // Un tube ne pèse que ses parois.
                 let solid = f64::from(r.shape.volume()).max(1e-9);
@@ -1253,90 +1301,126 @@ pub(crate) fn fold(
 
 type Folded = (Failure, usize, Vec<(usize, Mode)>);
 
-fn fold_with(all: &mut Structures, target: Entity, impact: &Impact) -> Option<Folded> {
-    let known = all.parts.get(&target)?;
-    let part = known.part.clone();
+/// Rotules que forme un choc sur un élément tenu par ses joints.
+struct Hinges {
+    /// Bâtiment.
+    index: usize,
+    /// Cellules de l'élément.
+    own: std::ops::Range<usize>,
+    /// Joints, et leur part de rotation : console, ou poutre tenue des deux bouts.
+    joints: Vec<(usize, f64)>,
+    /// Somme des moments plastiques, pondérée (N·m).
+    resist: f64,
+    /// Moment plastique de la première (N·m).
+    moment: f64,
+    /// Énergie rendue par le ressort de l'élément (J).
+    elastic: f64,
+    /// Énergie du choc en travers (J), et sa direction.
+    energy: f64,
+    push: DVec3,
+    /// Axe de l'élément, et place du choc le long de cet axe.
+    axis: DVec3,
+    hit: f64,
+}
+
+fn hinges(all: &Structures, target: Entity, impact: &Impact) -> Option<Hinges> {
+    let part = &all.parts.get(&target)?.part;
     let index = all
         .entries
         .iter()
         .position(|e| e.entities.contains(&target))?;
-    let entry = &mut all.entries[index];
+    let entry = &all.entries[index];
     let p = entry.entities.iter().position(|e| *e == target)?;
-    let b = &mut entry.building;
+    let b = &entry.building;
     let own = b.first[p]..b.first[p] + part.cells();
     let axis = part.block.turn.col(part.long_axis());
-    let at = impact.point.as_dvec3();
     let along = |q: DVec3| (q - part.block.center).dot(axis);
-    let hit = along(at);
+    let hit = along(impact.point.as_dvec3());
     // Seule la part du choc en travers de la barre la plie.
     let push = impact.direction.as_dvec3();
     let push = push - axis * push.dot(axis);
-    let energy = 0.5 * f64::from(impact.mass) * f64::from(impact.speed).powi(2)
-        * push.length_squared();
+    let energy =
+        0.5 * f64::from(impact.mass) * f64::from(impact.speed).powi(2) * push.length_squared();
     let push = push.try_normalize()?;
-    let near = |low: bool, b: &Building| {
+    let nearest = |keep: &dyn Fn(&super::model::Link) -> bool| {
         b.links
             .iter()
             .enumerate()
-            .filter(|(_, l)| !l.broken && !l.inner)
+            .filter(|(_, l)| !l.broken && keep(l))
             .filter(|(_, l)| own.contains(&l.a) || l.b.is_some_and(|b| own.contains(&b)))
-            .filter(|(_, l)| (along(l.point) <= hit) == low)
-            .max_by(|(i, x), (j, y)| {
-                let d = |l: &super::model::Link| -(along(l.point) - hit).abs();
-                d(x).total_cmp(&d(y)).then(j.cmp(i))
+            .min_by(|(i, x), (j, y)| {
+                let d = |l: &super::model::Link| (along(l.point) - hit).abs();
+                d(x).total_cmp(&d(y)).then(i.cmp(j))
             })
             .map(|(i, _)| i)
     };
-    let (low, high) = (near(true, b), near(false, b));
-    let middle = b
-        .links
-        .iter()
-        .enumerate()
-        .filter(|(_, l)| l.inner && !l.broken && own.contains(&l.a))
-        .min_by(|(i, x), (j, y)| {
-            let d = |l: &super::model::Link| (along(l.point) - hit).abs();
-            d(x).total_cmp(&d(y)).then(i.cmp(j))
-        })
-        .map(|(i, _)| i);
-    // Rotules et leur part de rotation : console, ou poutre tenue des deux bouts.
-    let hinges: Vec<(usize, f64)> = match (low, high, middle) {
+    let low = nearest(&|l| !l.inner && along(l.point) <= hit);
+    let high = nearest(&|l| !l.inner && along(l.point) > hit);
+    let middle = nearest(&|l| l.inner);
+    let joints: Vec<(usize, f64)> = match (low, high, middle) {
         (Some(a), Some(c), Some(m)) => vec![(a, 1.0), (m, -2.0), (c, 1.0)],
         (Some(a), Some(c), None) => vec![(a, 1.0), (c, 1.0)],
         (Some(a), None, _) | (None, Some(a), _) => vec![(a, 1.0)],
         (None, None, _) => return None,
     };
-    let resist: f64 = hinges
+    let resist: f64 = joints
         .iter()
         .map(|(i, w)| b.links[*i].plastic_moment() * w.abs())
         .sum();
     if resist <= 0.0 {
         return None;
     }
-    let moment = b.links[hinges[0].0].plastic_moment();
+    let moment = b.links[joints[0].0].plastic_moment();
     let length = 2.0 * part.block.half.max_element();
-    let section = part.section(part.long_axis());
-    let inertia = section.inertia().0.min(section.inertia().1);
-    let elastic = moment * moment * length / (6.0 * part.law.young * inertia);
-    if energy <= elastic {
+    let inertia = part.section(part.long_axis()).inertia();
+    let elastic = moment * moment * length / (6.0 * part.law.young * inertia.0.min(inertia.1));
+    Some(Hinges {
+        index,
+        own,
+        joints,
+        resist,
+        moment,
+        elastic,
+        energy,
+        push,
+        axis,
+        hit,
+    })
+}
+
+/// `true` si les aciers d'un élément en béton armé encaissent le choc : il se fissure, mais
+/// ses rotules n'atteignent pas leur rotation de rupture.
+pub(crate) fn withstands(world: &World, target: Entity, impact: &Impact) -> bool {
+    let Some(all) = world.get_resource::<Structures>() else {
+        return false;
+    };
+    let armed = |k: &Known| k.part.rebar > 0.0 && k.part.share.is_empty();
+    all.parts.get(&target).is_some_and(armed)
+        && hinges(all, target, impact)
+            .is_some_and(|h| h.energy <= h.elastic + h.resist * CONCRETE_ROTATION)
+}
+
+fn fold_with(all: &mut Structures, target: Entity, impact: &Impact) -> Option<Folded> {
+    let h = hinges(all, target, impact)?;
+    if h.energy <= h.elastic {
         return None;
     }
-    let turn = (energy - elastic) / resist;
+    let center = all.parts.get(&target)?.part.block.center;
+    let b = &mut all.entries[h.index].building;
+    let along = |q: DVec3| (q - center).dot(h.axis);
+    let turn = (h.energy - h.elastic) / h.resist;
     let mut torn = Vec::new();
-    for (i, weight) in &hinges {
+    for (i, weight) in &h.joints {
         let l = &b.links[*i];
         // Le bras va de la rotule vers le point frappé ; au milieu, le pli est inverse.
-        let arm = if *weight < 0.0 {
-            axis * -1.0
+        let arm = if *weight < 0.0 || h.hit < along(l.point) {
+            -h.axis
         } else {
-            let d = hit - along(l.point);
-            axis * if d.abs() < 1e-6 { 1.0 } else { d.signum() }
+            h.axis
         };
-        let spin = arm.cross(push) * (turn * weight.abs());
+        let spin = arm.cross(h.push) * (turn * weight.abs());
         // `bend` est la rotation de `b` par rapport à `a`.
-        let sign = if l.inner {
-            // La cellule `b` est du côté des grands axes.
-            1.0
-        } else if l.b.is_some_and(|b| own.contains(&b)) {
+        let sign = if l.inner || l.b.is_some_and(|b| h.own.contains(&b)) {
             1.0
         } else {
             -1.0
@@ -1345,18 +1429,18 @@ fn fold_with(all: &mut Structures, target: Entity, impact: &Impact) -> Option<Fo
             torn.push((*i, Mode::Bending));
         }
     }
-    let reach = (hit - along(b.links[hinges[0].0].point)).abs().max(0.1);
+    let reach = (h.hit - along(b.links[h.joints[0].0].point)).abs().max(0.1);
     // Une barre qui se déchire n'a pris que ce qu'il faut pour cela.
     let taken = if torn.is_empty() {
-        energy
+        h.energy
     } else {
-        (elastic + resist * 0.44).min(energy)
+        (h.elastic + h.resist * 0.44).min(h.energy)
     };
     let failure = Failure {
-        force: (moment / reach) as f32,
+        force: (h.moment / reach) as f32,
         radius: 0.0,
-        energy: energy as f32,
+        energy: h.energy as f32,
         absorbed: taken as f32,
     };
-    Some((failure, index, torn))
+    Some((failure, h.index, torn))
 }

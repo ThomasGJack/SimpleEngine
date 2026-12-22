@@ -155,7 +155,11 @@ pub fn structure_command(
         link: Link::Cast,
         load: request.load.unwrap_or(0.0),
     };
-    let default = if kind == StructureKind::Wall { "brick" } else { "concrete" };
+    let default = if kind == StructureKind::Wall {
+        "brick"
+    } else {
+        "concrete"
+    };
     let plan = create(world, registry, &library, request, &piece, default)?;
     let parts = vec![(plan.id, piece.name)];
     Ok(StructurePlan { plan, parts })
@@ -214,13 +218,18 @@ fn create(
     };
     draft.set("Collider3d", json!({ "shape": shape }));
     draft.matter(registry, library, material, request.finish.as_deref())?;
-    let masonry = library.material(material).is_ok_and(|m| m.id.contains("brick"));
+    let masonry = library
+        .material(material)
+        .is_ok_and(|m| m.id.contains("brick"));
     let mut part = StructurePart {
-        rebar: if takes_rebar(library, material) { piece.rebar } else { 0.0 },
+        rebar: if takes_rebar(library, material) {
+            piece.rebar
+        } else {
+            0.0
+        },
         tie: (piece.link == Link::Keyed).then_some(KEYED.0),
         resting: piece.link == Link::Resting,
         load: piece.load,
-        ..StructurePart::default()
     };
     let mut breakable = Breakable {
         anchors: Anchors::Bottom,
@@ -387,7 +396,11 @@ fn tune(
 /// Lettre d'une file de poteaux : A, B… Z, puis A1, B1…
 fn letter(i: u32) -> String {
     let c = char::from(b'A' + (i % 26) as u8);
-    if i < 26 { c.to_string() } else { format!("{c}{}", i / 26) }
+    if i < 26 {
+        c.to_string()
+    } else {
+        format!("{c}{}", i / 26)
+    }
 }
 
 /// Immeuble à poteaux, poutres et dalles.
@@ -435,17 +448,18 @@ fn raise(
     for floor in 0..floors {
         let low = floor as f32 * storey;
         let top = low + storey;
-        let mut add = |what: String, at: Vec3, size: Vec3, (rebar, link): (f32, Link), load: f32| {
-            pieces.push(Piece {
-                name: format!("{name} {what}"),
-                center: at,
-                size,
-                yaw,
-                rebar,
-                link: if cast { Link::Cast } else { link },
-                load,
-            });
-        };
+        let mut add =
+            |what: String, at: Vec3, size: Vec3, (rebar, link): (f32, Link), load: f32| {
+                pieces.push(Piece {
+                    name: format!("{name} {what}"),
+                    center: at,
+                    size,
+                    yaw,
+                    rebar,
+                    link: if cast { Link::Cast } else { link },
+                    load,
+                });
+            };
         for i in 0..=nx {
             for j in 0..=nz {
                 let (x, z) = (i as f32 * bay, j as f32 * bay);
@@ -509,7 +523,10 @@ fn raise(
         commands.push(plan.command);
         parts.push((plan.id, piece.name));
     }
-    let summary = format!("{name} : {floors} étage(s), {} éléments porteurs", parts.len());
+    let summary = format!(
+        "{name} : {floors} étage(s), {} éléments porteurs",
+        parts.len()
+    );
     let id = parts.first().map(|p| p.0).ok_or("immeuble vide")?;
     Ok(StructurePlan {
         plan: Plan {
@@ -649,7 +666,10 @@ pub fn push(world: &mut World, request: &PushRequest) -> Result<Value, String> {
              la rend porteuse"
         ));
     }
-    let force = point("force", request.force.ok_or("« force » manquante, en newtons")?)?;
+    let force = point(
+        "force",
+        request.force.ok_or("« force » manquante, en newtons")?,
+    )?;
     let at = match request.point {
         Some(p) => point("point", p)?,
         None => world
@@ -683,7 +703,10 @@ pub struct BlastRequest {
 /// # Errors
 /// Position absente ou charge hors limites.
 pub fn blast(world: &mut World, request: &BlastRequest) -> Result<Value, String> {
-    let at = point("position", request.position.ok_or("« position » manquante")?)?;
+    let at = point(
+        "position",
+        request.position.ok_or("« position » manquante")?,
+    )?;
     let tnt = within("tnt", request.tnt.unwrap_or(10.0), 0.001, 100_000.0)?;
     world
         .get_resource_mut::<Structures>()
@@ -713,10 +736,7 @@ pub struct ClearRequest {
 ///
 /// # Errors
 /// Zone invalide ou objet introuvable.
-pub fn clear_command(
-    world: &mut World,
-    request: &ClearRequest,
-) -> Result<(Plan, usize), String> {
+pub fn clear_command(world: &mut World, request: &ClearRequest) -> Result<(Plan, usize), String> {
     let zone = match (request.position, request.radius) {
         (Some(p), r) => Some((
             point("position", p)?,

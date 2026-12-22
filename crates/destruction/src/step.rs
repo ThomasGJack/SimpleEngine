@@ -398,7 +398,10 @@ pub(crate) fn settings(world: &mut World) -> DestructionSettings {
 }
 
 /// Donne `run` accès à la physique et au cache, sortis du monde.
-pub(crate) fn with_ruins(world: &mut World, run: impl FnOnce(&mut World, &mut Physics3d, &mut Ruins)) {
+pub(crate) fn with_ruins(
+    world: &mut World,
+    run: impl FnOnce(&mut World, &mut Physics3d, &mut Ruins),
+) {
     world.resource_scope(|world, mut ruins: Mut<Ruins>| {
         if world.contains_resource::<Physics3d>() {
             world.resource_scope(|world, mut physics: Mut<Physics3d>| {
@@ -943,23 +946,44 @@ fn collide(
         .map(|f| f.mass());
     let mass = |a: f32| free.map_or(a, |b| a * b / (a + b).max(f32::MIN_POSITIVE));
     let mut broke = false;
-    if !hit.layer_debris {
-        let impact = Impact {
+    let own = (s.fragile && world.get::<Breakable>(s.entity).is_some()).then(|| {
+        let radius = other.as_ref().map_or(1.0, |f| contact_radius(&f.shape));
+        Impact {
             point: hit.point,
-            direction: -hit.normal,
+            direction: hit.normal,
             speed: approach,
             mass: mass(s.mass),
-            radius: s.radius,
-            young: s.young,
-        };
-        let done = apply_strike(
-            world,
-            physics,
-            ruins,
-            limits,
-            (hit.entity, Some(s.entity), hit.shard),
-            &impact,
-        );
+            // Sur un sol plat, c'est la courbure de l'objet qui compte.
+            radius: radius.min(s.radius.max(0.01)),
+            young: ruins.young(
+                world
+                    .get::<RealMaterial>(hit.entity)
+                    .map(|m| m.material.as_str()),
+            ),
+        }
+    });
+    let given = Impact {
+        point: hit.point,
+        direction: -hit.normal,
+        speed: approach,
+        mass: mass(s.mass),
+        radius: s.radius,
+        young: s.young,
+    };
+    // La force est la même des deux côtés : le plus faible casse, et elle s'arrête là.
+    if let Some(own) = &own
+        && !hit.layer_debris
+        && let Some(theirs) = holds_up_to(world, ruins, hit.entity, &given)
+        && holds_up_to(world, ruins, s.entity, own).is_some_and(|ours| ours < theirs)
+    {
+        let on = (s.entity, Some(hit.entity), None);
+        if apply_strike(world, physics, ruins, limits, on, own).is_some() {
+            return true;
+        }
+    }
+    if !hit.layer_debris {
+        let on = (hit.entity, Some(s.entity), hit.shard);
+        let done = apply_strike(world, physics, ruins, limits, on, &given);
         if let Some((failure, center)) = done {
             broke = true;
             let left = 1.0 - failure.absorbed / failure.energy.max(f32::MIN_POSITIVE);
@@ -972,24 +996,9 @@ fn collide(
             }
         }
     }
-    if s.fragile && world.get::<Breakable>(s.entity).is_some() {
-        let radius = other.as_ref().map_or(1.0, |f| contact_radius(&f.shape));
-        let impact = Impact {
-            point: hit.point,
-            direction: hit.normal,
-            speed: approach,
-            mass: mass(s.mass),
-            // Sur un sol plat, c'est la courbure de l'objet qui compte.
-            radius: radius.min(s.radius.max(0.01)),
-            young: ruins.young(
-                world
-                    .get::<RealMaterial>(hit.entity)
-                    .map(|m| m.material.as_str()),
-            ),
-        };
-        let by = Some(hit.entity);
-        broke |=
-            apply_strike(world, physics, ruins, limits, (s.entity, by, None), &impact).is_some();
+    if let Some(own) = &own {
+        let on = (s.entity, Some(hit.entity), None);
+        broke |= apply_strike(world, physics, ruins, limits, on, own).is_some();
     }
     broke
 }
@@ -1018,17 +1027,16 @@ fn apply_strike(
         let failure = crate::structure::fold(world, physics, ruins, limits, (target, by), impact)?;
         return Some((failure, impact.point));
     }
-    let frame = Frame::of(world, target)?;
-    let resistance = known_resistance(world, ruins, target)?;
-    let facing = impact.direction.normalize_or_zero().dot(frame.axis()).abs();
-    let local = frame.rotation.inverse() * (impact.point - frame.center);
-    let height = (local.y + half_extents(&frame.shape).y).max(0.0);
-    let used = if facing > 0.5 {
-        resistance.clone()
-    } else {
-        resistance.edgewise()
-    };
+    let Judged {
+        resistance,
+        used,
+        local,
+        height,
+    } = judge(world, ruins, target, impact)?;
     let failure = used.hit(impact, height)?;
+    if crate::structure::withstands(world, target, impact) {
+        return None;
+    }
     let detached = shatter(
         world,
         physics,
@@ -1044,6 +1052,41 @@ fn apply_strike(
         (&failure, impact.point, impact.speed, detached),
     );
     Some((failure, impact.point))
+}
+
+/// Résistance d'un objet au point d'un choc.
+struct Judged {
+    resistance: Resistance,
+    /// La même, sur la tranche si le choc vient de là.
+    used: Resistance,
+    /// Point du choc dans l'objet, et sa hauteur au-dessus du pied.
+    local: Vec3,
+    height: f32,
+}
+
+fn judge(world: &World, ruins: &mut Ruins, target: Entity, impact: &Impact) -> Option<Judged> {
+    let frame = Frame::of(world, target)?;
+    let resistance = known_resistance(world, ruins, target)?;
+    let facing = impact.direction.normalize_or_zero().dot(frame.axis()).abs();
+    let local = frame.rotation.inverse() * (impact.point - frame.center);
+    let used = if facing > 0.5 {
+        resistance.clone()
+    } else {
+        resistance.edgewise()
+    };
+    Some(Judged {
+        height: (local.y + half_extents(&frame.shape).y).max(0.0),
+        resistance,
+        used,
+        local,
+    })
+}
+
+/// Force de contact (N) qui brise `target` sous ce choc.
+fn holds_up_to(world: &World, ruins: &mut Ruins, target: Entity, impact: &Impact) -> Option<f64> {
+    let j = judge(world, ruins, target, impact)?;
+    let (_, contact) = j.used.impact_force(impact);
+    Some(j.used.breaking_force(contact, f64::from(j.height)))
 }
 
 fn known_resistance(world: &World, ruins: &mut Ruins, target: Entity) -> Option<Resistance> {
@@ -1177,7 +1220,11 @@ pub(crate) fn break_up(
     let mut e = world.entity_mut(entity);
     e.remove::<(Breakable, Collider3d, RigidBody3d, Model3d)>();
     // Un mur en morceaux n'étouffe plus les sons, et ce n'est plus une pièce de construction.
-    forget(&ruins.registry, &mut e, &["AudioOccluder", "BuildPiece", "Door", "NavObstacle"]);
+    forget(
+        &ruins.registry,
+        &mut e,
+        &["AudioOccluder", "BuildPiece", "Door", "NavObstacle"],
+    );
     e.insert((rubble, RubbleShards::default()));
     if let Some(look) = look {
         e.insert(look);

@@ -18,7 +18,7 @@ use crate::strength::value;
 pub const REBAR_YIELD: f64 = 500e6;
 /// Rotation d'une rotule de béton armé avant rupture (rad, EN 1992-1-1, figure 5.6N : 5 à
 /// 35 mrad ; section peu armée et peu comprimée).
-const CONCRETE_ROTATION: f64 = 0.03;
+pub const CONCRETE_ROTATION: f64 = 0.03;
 /// Bras de levier entre les deux nappes d'armatures, en part de la hauteur.
 const LEVER: f64 = 0.8;
 /// Part des armatures en travers (cadres), rapportée aux armatures en long.
@@ -88,7 +88,8 @@ impl Law {
             )
         };
         let mut get = |p: Property| value(library, material, p, &mut notes);
-        let young = get(Property::YoungModulus).ok_or_else(|| missing(Property::YoungModulus))? * 1e9;
+        let young =
+            get(Property::YoungModulus).ok_or_else(|| missing(Property::YoungModulus))? * 1e9;
         let density = library.physics(material, false).density.value;
         let poisson = material.value(Property::PoissonRatio).unwrap_or(0.25);
         let base = |tension, bending, compression, shear, across, ductile, notes| Self {
@@ -107,9 +108,8 @@ impl Law {
         };
         let cast = material.id.starts_with("cast_iron_gjl") || material.id == "cast_iron";
         if family == "metal" && !cast {
-            let yields = get(Property::YieldStrength)
-                .ok_or_else(|| missing(Property::YieldStrength))?
-                * 1e6;
+            let yields =
+                get(Property::YieldStrength).ok_or_else(|| missing(Property::YieldStrength))? * 1e6;
             let breaks = get(Property::TensileStrength).map_or(1.3 * yields, |v| v * 1e6);
             let strain = if material.tags.iter().any(|t| t == "steel") {
                 0.22
@@ -158,13 +158,21 @@ impl Law {
         .unwrap_or(bending);
         let across = if wood {
             let t = get(Property::TensileStrengthPerpendicular).map_or(0.04 * bending, |v| v * 1e6);
-            let c =
-                get(Property::CompressiveStrengthPerpendicular).map_or(0.15 * compression, |v| v * 1e6);
+            let c = get(Property::CompressiveStrengthPerpendicular)
+                .map_or(0.15 * compression, |v| v * 1e6);
             Some((t, c))
         } else {
             None
         };
-        Ok(base(tension, bending, compression, shear, across, None, notes))
+        Ok(base(
+            tension,
+            bending,
+            compression,
+            shear,
+            across,
+            None,
+            notes,
+        ))
     }
 
     /// Module de cisaillement (Pa).
@@ -503,7 +511,10 @@ mod tests {
         let pine = law("pine");
         let m = pine.bending * 0.05 * 0.15 * 0.15 / 6.0;
         let d = capacity(0.15, 0.05).demand(&pine, &moment(m));
-        assert!((d.worst() - 1.0).abs() < 1e-9 && d.worst_mode() == Mode::Bending, "{d:?}");
+        assert!(
+            (d.worst() - 1.0).abs() < 1e-9 && d.worst_mode() == Mode::Bending,
+            "{d:?}"
+        );
         // Acier plein : Z = b·h²/4.
         let steel = law("steel");
         let m = 235e6 * 0.05 * 0.1 * 0.1 / 4.0;

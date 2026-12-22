@@ -68,7 +68,10 @@ pub fn poses(building: &Building, p: usize, part: &Part) -> Vec<Pose> {
         })
         .collect();
     let mut out: Vec<Option<Pose>> = vec![None; n];
-    let (root, at, bend) = ends.first().copied().unwrap_or((0, DVec3::ZERO, DVec3::ZERO));
+    let (root, at, bend) = ends
+        .first()
+        .copied()
+        .unwrap_or((0, DVec3::ZERO, DVec3::ZERO));
     out[root] = Some(Pose::REST.then(at, bend));
     let mut order = vec![root];
     let mut depth = vec![0_usize; n];

@@ -312,13 +312,7 @@ impl Building {
         }
     }
 
-    fn support(
-        &mut self,
-        part: &Part,
-        p: usize,
-        decor: &[Block3],
-        ground: &dyn Fn(DVec3) -> bool,
-    ) {
+    fn support(&mut self, part: &Part, p: usize, decor: &[Block3], ground: &dyn Fn(DVec3) -> bool) {
         for index in 0..part.cells() {
             let cell = part.cell(index);
             let mut found = Vec::new();
@@ -855,7 +849,7 @@ impl Link {
         self.caps
             .iter()
             .map(|(c, law)| c.rotation(law))
-            .fold(Some(f64::INFINITY), |a, b| Some(a?.min(b?)))
+            .try_fold(f64::INFINITY, |a, b| Some(a.min(b?)))
     }
 
     /// Simplement posé.
@@ -1044,7 +1038,9 @@ mod tests {
         assert!((end / known - 1.0).abs() < 0.07, "{end} contre {known}");
         // Moment à l'encastrement.
         let foot = b.links.iter().find(|l| l.b.is_none()).unwrap();
-        let m = foot.forces.bending[0].abs().max(foot.forces.bending[1].abs());
+        let m = foot.forces.bending[0]
+            .abs()
+            .max(foot.forces.bending[1].abs());
         assert!((m / (4000.0 + q * 8.0) - 1.0).abs() < 1e-6, "{m}");
     }
 
@@ -1094,7 +1090,10 @@ mod tests {
         let all = foot(&three);
         let total: f64 = three.cells.iter().map(|c| c.mass * G).sum();
         // Les normales vont vers le sol : la somme des réactions fait le poids.
-        assert!((all.iter().sum::<f64>() / total - 1.0).abs() < 1e-6, "{all:?}");
+        assert!(
+            (all.iter().sum::<f64>() / total - 1.0).abs() < 1e-6,
+            "{all:?}"
+        );
         assert!(all[1] > 1.5 * all[0]);
         let mut two = Building::new(&[beam, post(-4.0), post(4.0)], &[floor()], &|_| false);
         let loads = weights(&two);
