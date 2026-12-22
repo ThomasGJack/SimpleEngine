@@ -481,7 +481,8 @@ pub fn object_command(
         let material = request.material.as_deref().unwrap_or(preset.material);
         draft.matter(registry, &library, material, request.finish.as_deref())?;
         breakable = preset.breakable;
-        if material != preset.material {
+        let same = |name: &str| library.material(name).map(|m| m.id.clone()).ok();
+        if same(material) != same(preset.material) {
             // Les joints sont ceux de la maçonnerie : une autre matière est d'un seul tenant.
             breakable.joint = None;
         }

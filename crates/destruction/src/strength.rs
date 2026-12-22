@@ -458,10 +458,23 @@ impl Resistance {
         let (force, r0, stiffness) = self.impact_details(impact);
         let energy = 0.5 * f64::from(impact.mass) * f64::from(impact.speed).powi(2);
         let limit = self.breaking_force(r0, f64::from(height));
-        (force >= limit && force > 0.0).then(|| {
-            let taken = absorbed(limit, stiffness).min(energy);
-            self.failure(force, r0, energy, taken)
-        })
+        if force < limit || force <= 0.0 {
+            return None;
+        }
+        let taken = absorbed(limit, stiffness).min(energy);
+        let failure = self.failure(force, r0, energy, taken);
+        // Une force brève ne suffit pas : il faut aussi l'énergie d'ouvrir la première fissure
+        // traversante (Griffith).
+        (energy >= self.crack_energy(f64::from(failure.radius))).then_some(failure)
+    }
+
+    /// Énergie (J) de la première fissure traversante, autour d'une zone de rayon `radius`.
+    fn crack_energy(&self, radius: f64) -> f64 {
+        let area = match self.form {
+            Form::Plate { thick, .. } => 2.0 * PI * radius.min(thick) * thick,
+            Form::Block { .. } => self.volume.powf(2.0 / 3.0),
+        };
+        self.matter.crack_energy * area
     }
 
     /// Ce que fait une charge posée (N) sur un rond de rayon `r0` : `None` si l'objet tient.

@@ -553,6 +553,8 @@ pub struct NetSession {
     /// Véhicule conduit (phase 30) : prédiction et réconciliation lissée, habillage des
     /// véhicules distants.
     pub vehicles: se_vehicle::VehicleClient,
+    /// Phase 119 : morceaux et corps mous du serveur.
+    destruction: se_destruction::DestructionReceiver,
     /// Ville vivante (phase 65) : décor, caméra, achats.
     pub city: CityView,
     /// Obstacles prêtés à la prédiction du joueur (phase 115).
@@ -639,6 +641,7 @@ impl NetSession {
             last_notice: None,
             camera3d: None,
             vehicles: se_vehicle::VehicleClient::new(),
+            destruction: se_destruction::DestructionReceiver::default(),
         })
     }
 
@@ -674,6 +677,8 @@ impl NetSession {
             .sync_world(&mut self.engine.world, &self.engine.registry);
         self.vehicles
             .sync_world(&self.net, &mut self.engine.world, dt.as_secs_f32());
+        self.destruction
+            .update(&mut self.net, &mut self.engine.world, dt.as_secs_f32());
         se_terrain::terrain_solids_system(&mut self.engine.world);
         se_walk::ClientCharacters::mirror(&mut self.engine.world);
         self.scripts

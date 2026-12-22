@@ -256,11 +256,11 @@ fn resistance(world: &World, entity: Entity, matter: Brittle) -> Option<Resistan
 
 /// Solide d'un objet dans le monde.
 #[derive(Debug, Clone, Copy)]
-struct Frame {
+pub(crate) struct Frame {
     shape: ColliderShape3d,
     offset: Vec3,
-    center: Vec3,
-    rotation: Quat,
+    pub(crate) center: Vec3,
+    pub(crate) rotation: Quat,
     velocity: Vec3,
     spin: Vec3,
     kind: BodyKind,
@@ -269,7 +269,7 @@ struct Frame {
 }
 
 impl Frame {
-    fn of(world: &World, entity: Entity) -> Option<Self> {
+    pub(crate) fn of(world: &World, entity: Entity) -> Option<Self> {
         let t = world.get::<Transform3d>(entity)?;
         let rotation = t.quat();
         if let Some(r) = world.get::<Rubble>(entity) {

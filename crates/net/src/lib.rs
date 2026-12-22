@@ -82,9 +82,9 @@ pub use server::handoff::{Arrival, ExportedKind, ExportedViewer, NET_ID_STRIDE, 
 #[cfg(feature = "native")]
 pub use server::{
     Admission, Bot, CONNECT_TOKEN_SECONDS, ControlHook, ExtensionMessage, FireRequest, JoinFilter,
-    JoinReport, LobbyEvent, ModCheck, NET_KEY_BYTES, NET_KEY_ENV, NetServer, PlayerSession,
-    QueueMember, QueueRow, ServerEvent, SessionLoader, SessionToken, ViewerInfo, ViewerStats,
-    WebAccess, WebTransportKind, new_net_key, parse_net_key, random_client_id,
+    JoinReport, LobbyEvent, ModCheck, NET_KEY_BYTES, NET_KEY_ENV, NetServer, PACKET_OVERHEAD,
+    PlayerSession, QueueMember, QueueRow, ServerEvent, SessionLoader, SessionToken, ViewerInfo,
+    ViewerStats, WebAccess, WebTransportKind, new_net_key, parse_net_key, random_client_id,
 };
 #[cfg(feature = "native")]
 pub use snapshot::{WORLD_SAVE_FILE, load_world_snapshot, save_world_snapshot};

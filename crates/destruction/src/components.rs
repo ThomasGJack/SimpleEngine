@@ -252,7 +252,7 @@ impl Default for DestructionSettings {
 }
 
 /// Noms des composants envoyés aux clients. Les poses voyagent à part (voir [`crate::stream`]).
-pub const REPLICATED: &[&str] = &["Rubble", "SoftBody"];
+pub const REPLICATED: &[&str] = &["Breakable", "Rubble", "SoftBody", "Material3d"];
 
 /// Enregistre les composants (sans effet s'ils le sont déjà).
 ///

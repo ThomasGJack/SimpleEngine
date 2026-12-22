@@ -267,6 +267,10 @@ impl GameServer {
         for name in ["Collider3d", "Collider", se_terrain::TERRAIN_COMPONENT] {
             replication.add(name, &engine.registry)?;
         }
+        // Phase 119 : objets cassables, brisés et mous ; leurs poses voyagent à part.
+        for name in se_destruction::REPLICATED {
+            replication.add(name, &engine.registry)?;
+        }
         // Phase 84 : joueurs VR (tête et mains) et objets tenus, décidés par le serveur.
         for name in se_xr::XR_REPLICATED {
             replication.add(name, &engine.registry)?;
@@ -410,6 +414,7 @@ impl GameServer {
             }
         }
         building::mark_replicated(&mut self.engine.world);
+        se_destruction::stream::mark_replicated(&mut self.engine.world);
         self.net.assign_net_ids(&mut self.engine.world);
         script_net::send(&mut self.net, &mut self.engine.world);
         if let Some(shard) = self.shard.as_mut() {
@@ -435,6 +440,7 @@ impl GameServer {
         let step = self.engine.step().as_secs_f32();
         self.social.tick(&mut self.net, &self.engine.world, step);
         self.net.send(&mut self.engine.world, &self.engine.registry);
+        se_destruction::stream::send(&mut self.net, &mut self.engine.world);
         let step = self.engine.step().as_secs_f32();
         self.net.sync_environment(&mut self.engine.world, step);
         // Positions du tick qui vient de partir : base de la compensation de lag.

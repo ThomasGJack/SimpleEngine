@@ -14,7 +14,9 @@ pub mod pattern;
 pub mod soft;
 pub mod soft_mesh;
 pub mod step;
+pub mod stream;
 pub mod strength;
+pub mod wire;
 
 pub use authoring::{
     HitRequest, ObjectKind, ObjectRequest, Plan, SettingsRequest, SoftKind, SoftRequest,
@@ -30,4 +32,5 @@ pub use soft_mesh::SoftMesh;
 pub use step::{
     BreakReport, RuinStats, Ruins, install_physics_with_destruction, resistance_of, weaken,
 };
+pub use stream::{DestructionReceiver, DestructionStream};
 pub use strength::{Brittle, Failure, Impact, Resistance};

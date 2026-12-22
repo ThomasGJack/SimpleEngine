@@ -55,8 +55,9 @@ pub struct AccountProof {
 /// du serveur vers le client : décor de la ville vivante) ; 17 = phase 110 (composant
 /// `Parent` : un objet attaché suit son parent chez le client, sans instantané à lui) ;
 /// 18 = phase 115 (réglages du personnage dans `welcome`, état de marche exact du joueur dans
-/// son instantané, pose exacte des obstacles à l'arrêt).
-pub const PROTOCOL_VERSION: u32 = 18;
+/// son instantané, pose exacte des obstacles à l'arrêt) ; 19 = phase 141 (actions
+/// instantanées) ; 20 = phase 119 (objets brisés et corps mous, trames de module binaires).
+pub const PROTOCOL_VERSION: u32 = 20;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -87,6 +88,9 @@ const KIND_SNAPSHOT: u8 = 3;
 pub const KIND_VOICE_UP: u8 = 6;
 /// Phase 36 : premier octet d'une trame de voix serveur → client (canal non fiable).
 pub const KIND_VOICE_DOWN: u8 = 7;
+/// Phase 119 : premier octet d'une trame binaire de module serveur → client, sur les deux
+/// canaux. Suivent la sorte (un octet) et un contenu opaque pour le réseau.
+pub const KIND_MODULE_DOWN: u8 = 9;
 
 /// Configuration des canaux `renet2`, identique côté serveur et client.
 #[must_use]

@@ -113,6 +113,15 @@ impl SoftMesh {
         mesh
     }
 
+    /// Points de la peau, par numéro croissant.
+    #[must_use]
+    pub fn skin(&self) -> Vec<u32> {
+        let mut all: Vec<u32> = self.surface.iter().flatten().copied().collect();
+        all.sort_unstable();
+        all.dedup();
+        all
+    }
+
     /// Volume (m³) avec les points donnés.
     #[must_use]
     pub fn volume(&self, points: &[Vec3]) -> f32 {
