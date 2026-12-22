@@ -164,10 +164,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** solveur parallèle déterministe de `rapier`, régions endormies, budget par tick.
 - **Validé si :** 20 000 corps dont 5 000 actifs sous 10 ms par tick sur le PC fixe, résultat identique avec 1 ou N fils.
 
-### [ ] Phase 118 — Véhicules réalistes
+### [x] Phase 118 — Véhicules réalistes
 - **Vague :** 3
 - **Livrables :** voitures et camions simulés pièce par pièce dans le monde physique commun (phase 114) : **pneus** (gomme tendre ou dure, température, usure, pression, carcasse, adhérence selon le sol sec, mouillé, neige ou terre, éclatement), **suspension** (ressort, amortisseur en compression et en détente, barre antiroulis, géométrie des roues), **freins** (disques et tambours, température, perte d'efficacité à chaud, répartition, ABS), moteur thermique ou électrique avec sa courbe de couple, embrayage, boîte, différentiels, antipatinage, direction, aérodynamique, masse du carburant ; chocs entre véhicules et avec le décor, dégâts qui changent la conduite ; le modèle actuel reste disponible (« arcade »), et tout réglage intermédiaire aussi.
 - **Validé si :** deux voitures se percutent de la même façon sur deux clients ; freinage et virage suivent des courbes de référence à 10 % près ; de 100 km/h à l'arrêt, une voiture à l'adhérence de 1 s'arrête en environ 39 m sur le sec, et bien plus loin sur la neige ; dix freinages de suite chauffent les disques et allongent la distance ; 100 voitures simulées tiennent dans le tick de 50 ms.
+- **État (2026-12-22) :** fait. Berline à 100 km/h : arrêt en 40,1 m sur le sec (loi : 39,3 m), 48,9 m mouillé, 151,6 m sur neige ; dix freinages de suite : 40 puis 51 m, disques à 517 °C. Choc frontal de deux voitures en réseau : même position à 1,5 cm près sur les deux écrans. 100 voitures conduites par l'IA : 8 ms par tick (médiane, compilation de développement). Réglages, essais et réparations par MCP. Suites : chaleur commune (154), remorques et engins (166), deux-roues, bateaux et avions (167 à 169).
 
 ### [ ] Phase 119 — Destruction, corps mous et eau
 - **Vague :** 3
