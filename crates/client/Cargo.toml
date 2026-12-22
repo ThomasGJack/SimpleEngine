@@ -61,6 +61,10 @@ wgpu.workspace = true
 winit.workspace = true
 anyhow.workspace = true
 
+# Phase 147 : le jeu tourne dans l'activité fournie par le système (`NativeActivity`), sans Java.
+[target.'cfg(target_os = "android")'.dependencies]
+winit = { workspace = true, features = ["android-native-activity"] }
+
 [features]
 # Build de développement : le serveur MCP peut être démarré (`--mcp`). Le build de
 # distribution (sebuild) compile avec `--no-default-features` : `--mcp` y est refusé, et

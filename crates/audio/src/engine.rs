@@ -555,6 +555,14 @@ impl AudioEngine {
         }
     }
 
+    /// Application en arrière-plan (téléphone) : rend la carte son et fige musique et sons ;
+    /// `false` reprend là où ils en étaient.
+    pub fn set_suspended(&mut self, suspended: bool) {
+        if let Manager::Device(m) = &mut self.manager {
+            m.backend_mut().set_suspended(suspended);
+        }
+    }
+
     /// Sortie utilisée (carte son ou muet).
     #[must_use]
     pub fn output(&self) -> AudioOutput {

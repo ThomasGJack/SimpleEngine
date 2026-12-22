@@ -5066,6 +5066,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_android"
+version = "0.1.0"
+dependencies = [
+ "client",
+ "winit",
+]
+
+[[package]]
 name = "se_anim"
 version = "0.1.0"
 dependencies = [

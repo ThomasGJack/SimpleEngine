@@ -33,7 +33,9 @@ pub use mods::{
     MODKIT_DIR, MODKIT_FILE, MODKIT_VERSION, ModKitManifest, ModKitReport, ModdableKind,
     ModsSettings, engine_version, export_modkit, matches_any, matches_pattern,
 };
-pub use pak::{MountedPak, PakCompression, PakReport, mount_pak, write_pak, write_pak_with};
+pub use pak::{
+    MountedPak, PakCompression, PakReport, mount_pak, mounted_pak, write_pak, write_pak_with,
+};
 pub use platforms::DistPlatform;
 pub use private_paths::PrivatePaths;
 pub use project::{

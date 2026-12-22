@@ -85,7 +85,7 @@ use winit::event::{
     WindowEvent,
 };
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
-use winit::keyboard::{Key, ModifiersState, NamedKey};
+use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
 
 #[path = "local_vr.rs"]
@@ -176,9 +176,9 @@ fn parse_number<T: std::str::FromStr>(flag: &str, value: Option<String>) -> Resu
         .map_err(|_| anyhow::anyhow!("{flag} : « {value} » n'est pas un nombre valide"))
 }
 
-impl Options {
-    fn parse() -> Result<Self> {
-        let mut options = Self {
+impl Default for Options {
+    fn default() -> Self {
+        Self {
             scene: se_starter::engine_assets().join("scenes/sprites_1000.sescene"),
             assets: None,
             headless: false,
@@ -220,7 +220,13 @@ impl Options {
             ui: None,
             vr: crate::vr::VrOptions::default(),
             game: None,
-        };
+        }
+    }
+}
+
+impl Options {
+    fn parse() -> Result<Self> {
+        let mut options = Self::default();
         let mut args = std::env::args().skip(1);
         while let Some(arg) = args.next() {
             if options.vr.parse_flag(&arg, &mut || args.next())? {
@@ -377,6 +383,10 @@ impl Options {
         } else {
             None
         };
+        self.use_game(game)
+    }
+
+    fn use_game(&mut self, game: Option<GameSource>) -> Result<()> {
         if let Some(mut game) = game {
             // Phase 86 : mods posés sur le jeu (le .sepak reste intact).
             if !self.no_mods {
@@ -1049,6 +1059,8 @@ struct App {
     mod_browser: Option<crate::mod_browser::ModBrowser>,
     /// Phase 131 : souris cachée et gardée dans la fenêtre.
     mouse_captured: bool,
+    /// Phase 147 : le téléphone affiche une autre application.
+    background: bool,
     /// Le joueur a repris sa souris avec Échap (un clic la rend au jeu).
     mouse_freed: bool,
     cursor: Option<Vec2>,
@@ -1125,6 +1137,7 @@ impl App {
             game_io,
             game_ui,
             mouse_captured: false,
+            background: false,
             mouse_freed: false,
             cursor: None,
             cursor_moved: false,
@@ -1202,6 +1215,47 @@ impl App {
         self.last_frame = now;
         self.fps_window = now;
         Ok(())
+    }
+
+    /// Phase 147 : une autre application passe devant. Le système reprend la fenêtre et peut
+    /// arrêter le jeu sans prévenir : il se fige, et les réglages sont gardés tout de suite.
+    fn go_to_background(&mut self) {
+        self.background = true;
+        if let Some(renderer) = &mut self.renderer {
+            renderer.suspend();
+        }
+        self.game_io.release_all(&mut self.engine.world);
+        crate::keys::release_all(&mut self.engine.world);
+        self.game_io.set_suspended(true);
+        self.save_settings();
+        say!("jeu en arrière-plan");
+    }
+
+    fn come_back(&mut self) -> Result<()> {
+        self.background = false;
+        if let Some(renderer) = &mut self.renderer {
+            renderer.resume()?;
+        }
+        self.game_io.set_suspended(false);
+        // Le temps passé ailleurs ne compte pas.
+        self.last_frame = Instant::now();
+        self.fps_window = self.last_frame;
+        self.fps_frames = 0;
+        say!("jeu de retour à l'écran");
+        Ok(())
+    }
+
+    fn save_settings(&self) {
+        let filter = self
+            .renderer
+            .as_ref()
+            .map_or(self.options.filter, |r| r.sprites().default_filter());
+        save_player_settings(
+            self.engine.world.get_resource::<Platform>(),
+            self.options.game.is_some(),
+            filter,
+            self.options.vsync,
+        );
     }
 
     fn update_title(&self) {
@@ -1870,13 +1924,19 @@ impl App {
 
 impl ApplicationHandler for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.window.is_some() {
-            return;
-        }
-        if let Err(err) = self.init(event_loop) {
+        let result = if self.window.is_some() {
+            self.come_back()
+        } else {
+            self.init(event_loop)
+        };
+        if let Err(err) = result {
             self.error = Some(err);
             event_loop.exit();
         }
+    }
+
+    fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
+        self.go_to_background();
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
@@ -1888,6 +1948,7 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::KeyboardInput { event, .. } => {
+                let event = back_as_escape(event);
                 self.game_io.handle_key_event(&event);
                 if let Some(ui) = &mut self.game_ui {
                     ui.handle_key_event(&event);
@@ -1970,13 +2031,25 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
-        if let Some(window) = &self.window {
+        if let Some(window) = self.window.as_ref().filter(|_| !self.background) {
             window.request_redraw();
         }
     }
 }
 
-fn run_with_window(mut options: Options) -> Result<()> {
+/// Le bouton « Retour » d'un téléphone fait ce que fait Échap : fermer un menu, ou le jeu.
+fn back_as_escape(mut event: KeyEvent) -> KeyEvent {
+    if event.logical_key == Key::Named(NamedKey::BrowserBack) {
+        event.logical_key = Key::Named(NamedKey::Escape);
+        event.physical_key = PhysicalKey::Code(KeyCode::Escape);
+    }
+    event
+}
+
+fn run_with_window(
+    mut options: Options,
+    open_event_loop: impl FnOnce() -> Result<EventLoop<()>>,
+) -> Result<()> {
     let Ok(platform) = start_platform(&mut options) else {
         return Ok(());
     };
@@ -2000,7 +2073,7 @@ fn run_with_window(mut options: Options) -> Result<()> {
         let mut app = host.close();
         return save_if_asked(&mut app.engine, app.options.save.as_deref());
     }
-    let event_loop = EventLoop::new().context("création de la boucle d'événements impossible")?;
+    let event_loop = open_event_loop()?;
     event_loop.set_control_flow(ControlFlow::Poll);
     let mut app = App::new(options, engine, mcp, streamer, asset_server);
     event_loop.run_app(&mut app)?;
@@ -2009,16 +2082,7 @@ fn run_with_window(mut options: Options) -> Result<()> {
     }
     let save = app.options.save.clone();
     save_if_asked(&mut app.engine, save.as_deref())?;
-    let filter = app
-        .renderer
-        .as_ref()
-        .map_or(app.options.filter, |r| r.sprites().default_filter());
-    save_player_settings(
-        app.engine.world.get_resource::<Platform>(),
-        app.options.game.is_some(),
-        filter,
-        app.options.vsync,
-    );
+    app.save_settings();
     let seconds = app.started.elapsed().as_secs_f64();
     say!(
         "bilan : {} images en {seconds:.1} s, moyenne {:.1} FPS, {} ticks, {} {}, {} textures, {} modèles 3D",
@@ -2090,6 +2154,62 @@ fn run_local() -> Result<()> {
     if options.headless {
         run_without_window(&mut options)
     } else {
-        run_with_window(options)
+        run_with_window(options, || {
+            EventLoop::new().context("création de la boucle d'événements impossible")
+        })
     }
+}
+
+/// Phase 147 : lance le jeu d'une application Android. L'archive `data.sepak` et son empreinte
+/// (`data.hash`) sont dans les assets de l'APK ; les réglages et le cache vont dans le dossier
+/// privé de l'application.
+///
+/// # Errors
+/// APK incomplet, stockage plein, projet invalide ou GPU inutilisable.
+#[cfg(target_os = "android")]
+pub fn run_android(android: winit::platform::android::activity::AndroidApp) -> Result<()> {
+    use std::io::Read;
+
+    use winit::platform::android::EventLoopBuilderExtAndroid;
+    use winit::platform::android::activity::WindowManagerFlags;
+
+    let data = android
+        .internal_data_path()
+        .context("Android n'a pas donné de dossier à l'application")?;
+    se_platform::paths::set_base_dir(data);
+    se_debug::crash::install(
+        "client",
+        se_core::ENGINE_VERSION,
+        &se_debug::crash::default_dir("client"),
+    );
+    android.set_window_flags(
+        WindowManagerFlags::FULLSCREEN | WindowManagerFlags::KEEP_SCREEN_ON,
+        WindowManagerFlags::empty(),
+    );
+    let assets = android.asset_manager();
+    let mut hash = String::new();
+    assets
+        .open(c"data.hash")
+        .context("« data.hash » absent de l'APK : refaire le build avec sebuild")?
+        .read_to_string(&mut hash)?;
+    let game = GameSource::from_app(hash.trim(), |to| {
+        let mut pak = assets
+            .open(c"data.sepak")
+            .context("« data.sepak » absent de l'APK : refaire le build avec sebuild")?;
+        let mut file = std::fs::File::create(to)
+            .with_context(|| format!("écriture de « {} » impossible", to.display()))?;
+        std::io::copy(&mut pak, &mut file).context("copie des données du jeu impossible")?;
+        Ok(())
+    })?;
+    let mut options = Options {
+        no_mods: true,
+        ..Options::default()
+    };
+    options.use_game(Some(game))?;
+    run_with_window(options, || {
+        EventLoop::builder()
+            .with_android_app(android)
+            .build()
+            .context("création de la boucle d'événements impossible")
+    })
 }

@@ -76,6 +76,7 @@ members = [
     "crates/race",
     "crates/compat",
     "crates/zstd",
+    "crates/android",
 ]
 
 [workspace.package]

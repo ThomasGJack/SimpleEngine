@@ -344,6 +344,13 @@ impl GameIo {
             })
     }
 
+    /// Application mise en arrière-plan (téléphone) : rend la carte son, ou la reprend.
+    pub fn set_suspended(&mut self, suspended: bool) {
+        if let Some(audio) = &mut self.audio {
+            audio.set_suspended(suspended);
+        }
+    }
+
     /// Relâche toutes les entrées (perte de focus).
     pub fn release_all(&mut self, world: &mut World) {
         self.touch.release_all();

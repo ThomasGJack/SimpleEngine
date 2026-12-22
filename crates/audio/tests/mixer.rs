@@ -234,3 +234,25 @@ fn device_plugged_after_launch_changed_or_frozen() {
     card.plug("enceintes", 96_000);
     assert!(listen(&card) > 0.0);
 }
+
+/// Phase 147 : le téléphone passe à une autre application, puis revient au jeu.
+#[test]
+fn background_app_releases_the_card_and_resumes() {
+    let card = SimulatedOutput::new();
+    card.plug("haut-parleur", 48_000);
+    let mut audio = AudioEngine::with_output(card.factory(), quick()).unwrap();
+    // Plus court que l'absence : s'il jouait dans le vide, il serait fini au retour.
+    audio
+        .play_pcm(Bus::Effects, &tone(1.5, 0.6), 48_000)
+        .unwrap();
+    assert!(listen(&card) > 0.0);
+    audio.set_suspended(true);
+    std::thread::sleep(Duration::from_millis(500));
+    let _ = card.take_peak();
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(card.take_peak() == 0.0, "la carte son n'est plus alimentée");
+    assert!(audio.device_status().unwrap().device.is_none());
+    audio.set_suspended(false);
+    assert!(listen(&card) > 0.0, "le son reprend où il en était");
+    assert!(audio.device_status().unwrap().last_problem.is_none());
+}
