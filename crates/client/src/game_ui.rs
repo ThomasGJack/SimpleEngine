@@ -195,10 +195,10 @@ fn panel_pointer(
         return Vec::new();
     };
     let size = Vec2::new(screen.0 as f32, screen.1 as f32);
-    let Some((camera, ray)) = crate::pick::camera_view(world, cursor, size) else {
+    let Some(view) = crate::pick::camera_view(world, cursor, size) else {
         return Vec::new();
     };
-    crate::world_panels::pointer(world, &camera, ray, click).1
+    crate::world_panels::pointer(world, &view, click).1
 }
 
 /// Ce que le moteur fait lui-même des événements des écrans : accessibilité et repère de la

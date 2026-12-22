@@ -78,7 +78,10 @@ impl Place {
                 json!([unscale(p.x, t.scale.x), unscale(p.y, t.scale.y)])
             }
             Self::Space(t) => {
-                let p = t.quat().inverse() * (space_point(value, what)? - t.translation);
+                let p = t.quat().inverse() * {
+                    let point = space_point(value, what)?.as_dvec3() - t.position();
+                    point.as_vec3()
+                };
                 json!([
                     unscale(p.x, t.scale.x),
                     unscale(p.y, t.scale.y),
@@ -384,6 +387,7 @@ mod tests {
                 translation: Vec3::new(5.0, 1.0, 0.0),
                 rotation: Vec3::new(0.0, 90.0, 0.0),
                 scale: Vec3::new(2.0, 1.0, 1.0),
+                ..Transform3d::IDENTITY
             },
         ));
         let edit = add_joint(

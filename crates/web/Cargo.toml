@@ -14,6 +14,7 @@ crate-type = ["cdylib", "rlib"]
 se_net = { path = "../net", default-features = false }
 se_ecs.workspace = true
 se_walk.workspace = true
+se_terrain.workspace = true
 se_living_city = { path = "../living_city", default-features = false }
 renet2.workspace = true
 renet2_netcode.workspace = true

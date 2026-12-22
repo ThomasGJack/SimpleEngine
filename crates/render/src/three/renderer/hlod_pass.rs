@@ -127,6 +127,17 @@ impl Renderer3d {
                 (cell, *e)
             })
             .collect();
+        // Phase 113 : l'origine a changé, pas les objets : les fusions restent bonnes.
+        for (key, (signature, ..)) in &seen {
+            let moved = self
+                .hlod
+                .cells
+                .get_mut(key)
+                .is_some_and(|c| std::mem::take(&mut c.moved));
+            if moved {
+                self.hlod.renew(*key, *signature);
+            }
+        }
         // Carrés disparus : leurs modèles fusionnés sont libérés.
         let HlodCache {
             cells,

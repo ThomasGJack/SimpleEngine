@@ -71,6 +71,10 @@ pub struct StereoEye {
 pub struct Frame3d<'a> {
     /// Point de vue.
     pub camera: Camera3d,
+    /// Phase 113 : point du monde d'où sont mesurées toutes les positions de l'image, en
+    /// multiples de [`crate::ORIGIN_STEP`] sur X et Z (Y : 0). Il suit la caméra loin du centre du
+    /// monde, où un nombre à 32 bits n'est plus assez fin. Voir [`crate::render_origin`].
+    pub origin: DVec3,
     /// Soleil + ambiante.
     pub light: DirectionalLight,
     /// Objets à dessiner.
@@ -151,6 +155,7 @@ impl<'a> Frame3d<'a> {
     pub fn new(camera: Camera3d, instances: &'a [ModelInstance]) -> Self {
         Self {
             camera,
+            origin: DVec3::ZERO,
             light: DirectionalLight::default(),
             instances,
             clear_color: [0.32, 0.45, 0.62, 1.0],

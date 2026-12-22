@@ -736,7 +736,7 @@ impl EditorUi {
                 } else {
                     ObjectKind::Square
                 };
-                state.create_object(kind, glam::Vec3::ZERO);
+                state.create_object(kind, glam::DVec3::ZERO);
             }
             PaletteAction::Frame => self.want_frame_all = true,
             PaletteAction::FrameSelection => self.want_frame_selection = true,
@@ -1007,9 +1007,9 @@ impl EditorUi {
             GizmoTool::Select | GizmoTool::Move => {
                 let step = if fine { 1.0 } else { 0.1 };
                 change.by = if solid {
-                    glam::Vec3::new(dx, 0.0, -dy) * step
+                    glam::Vec3::new(dx, 0.0, -dy).as_dvec3() * step
                 } else {
-                    glam::Vec3::new(dx, dy, 0.0) * step
+                    glam::Vec3::new(dx, dy, 0.0).as_dvec3() * step
                 };
                 "déplacer"
             }
@@ -1804,9 +1804,9 @@ impl Viewer<'_> {
             let at = if is_3d {
                 // Posé sur le sol de la vue (un cube fait 1 m de haut).
                 let target = self.viewport.orbit.unwrap_or_default().target;
-                glam::Vec3::new(target.x, target.y.max(0.5), target.z)
+                glam::DVec3::new(target.x, target.y.max(0.5), target.z)
             } else {
-                self.viewport.camera.position.extend(0.0)
+                self.viewport.camera.position.extend(0.0).as_dvec3()
             };
             let mut create = None;
             let add = ui
@@ -2282,8 +2282,17 @@ impl Viewer<'_> {
             .spacing([4.0, 4.0])
             .show(ui, |ui| {
                 ui.spacing_mut().button_padding.x = 5.0;
+                ui.label("Position");
+                let mut position = t.position();
+                for (axis, v) in ["x ", "y ", "z "].into_iter().zip(position.as_mut()) {
+                    let field = egui::DragValue::new(v).speed(0.05).max_decimals(2);
+                    responses.push(ui.add(field.prefix(axis)));
+                }
+                if position != t.position() {
+                    t.set_position(position);
+                }
+                ui.end_row();
                 for (label, value, speed, suffix) in [
-                    ("Position", &mut t.translation, 0.05, ""),
                     ("Rotation", &mut t.rotation, 1.0, "°"),
                     ("Échelle", &mut t.scale, 0.02, ""),
                 ] {

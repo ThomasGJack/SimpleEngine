@@ -52,7 +52,7 @@ fn a_beginner_follows_every_step() {
     assert_eq!(step(&mut b), "create");
 
     b.state
-        .create_object(editor::state::ObjectKind::Square, glam::Vec3::ZERO);
+        .create_object(editor::state::ObjectKind::Square, glam::DVec3::ZERO);
     assert_eq!(step(&mut b), "move");
     let id = b.state.selected.unwrap().0;
     let set = |b: &mut Bench, component: &str, value: Value| {

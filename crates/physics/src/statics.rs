@@ -6,13 +6,13 @@
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use glam::{Quat, Vec3};
+use glam::{DVec3, Quat, Vec3};
 use rapier3d::parry::shape::{HeightField, HeightFieldCellStatus, HeightFieldFlags, TriMeshFlags};
 use rapier3d::prelude as rp;
 
 use crate::PhysicsError;
 use crate::layers::{CollisionLayer, CollisionMask};
-use crate::physics3d::{Physics3d, from_v, pose_of, v};
+use crate::physics3d::{Physics3d, from_exact, from_q, from_v, pose_at, v};
 
 /// Forme d'un morceau de décor.
 #[derive(Debug, Clone, PartialEq)]
@@ -62,8 +62,8 @@ pub enum StaticShape3d {
 pub struct StaticCollider3d {
     /// Forme.
     pub shape: StaticShape3d,
-    /// Position (m).
-    pub position: Vec3,
+    /// Position (m), exacte loin du centre du monde.
+    pub position: DVec3,
     /// Orientation.
     pub rotation: Quat,
     /// Couche.
@@ -77,10 +77,10 @@ pub struct StaticCollider3d {
 impl StaticCollider3d {
     /// Décor de `layer` à `position`, frottement 0,8, sans rebond.
     #[must_use]
-    pub fn new(shape: StaticShape3d, position: Vec3, layer: CollisionLayer) -> Self {
+    pub fn new(shape: StaticShape3d, position: impl Into<DVec3>, layer: CollisionLayer) -> Self {
         Self {
             shape,
-            position,
+            position: position.into(),
             rotation: Quat::IDENTITY,
             layer,
             friction: 0.8,
@@ -95,7 +95,7 @@ impl StaticCollider3d {
                 if !(h.is_finite() && h.min_element() > 0.0) {
                     return bad(&format!("demi-tailles {h} (attendu : > 0)"));
                 }
-                rp::ColliderBuilder::cuboid(h.x, h.y, h.z)
+                rp::ColliderBuilder::cuboid(h.x.into(), h.y.into(), h.z.into())
             }
             StaticShape3d::Cylinder {
                 half_height,
@@ -106,7 +106,7 @@ impl StaticCollider3d {
                         "cylindre de demi-hauteur {half_height} et de rayon {radius} (attendu : > 0)"
                     ));
                 }
-                rp::ColliderBuilder::cylinder(*half_height, *radius)
+                rp::ColliderBuilder::cylinder((*half_height).into(), (*radius).into())
             }
             StaticShape3d::Heightfield {
                 heights,
@@ -125,10 +125,10 @@ impl StaticCollider3d {
                 if heights.iter().any(|h| !h.is_finite()) {
                     return bad("hauteur non finie (NaN ou infini)");
                 }
-                let grid = rp::Array2::from_fn(r, c, |i, j| heights[i * c + j]);
+                let grid = rp::Array2::from_fn(r, c, |i, j| heights[i * c + j].into());
                 let mut field = HeightField::with_flags(
                     grid,
-                    rp::Vector::new(size[0], 1.0, size[1]),
+                    rp::Vector::new(size[0].into(), 1.0, size[1].into()),
                     HeightFieldFlags::FIX_INTERNAL_EDGES,
                 );
                 if holes.len() == (c - 1) * (r - 1) {
@@ -153,7 +153,7 @@ impl StaticCollider3d {
             } => {
                 let points = vertices
                     .iter()
-                    .map(|p| rp::Vector::new(p[0], p[1], p[2]))
+                    .map(|p| rp::Vector::new(p[0].into(), p[1].into(), p[2].into()))
                     .collect();
                 rp::ColliderBuilder::trimesh_with_flags(
                     points,
@@ -245,9 +245,9 @@ impl Physics3d {
                 entity: owner.to_string(),
                 reason,
             })?
-            .position(pose_of(collider.position, collider.rotation))
-            .friction(collider.friction)
-            .restitution(collider.restitution)
+            .position(pose_at(collider.position, collider.rotation))
+            .friction(collider.friction.into())
+            .restitution(collider.restitution.into())
             .collision_groups(CollisionMask::ALL.groups(collider.layer))
             .user_data(part_data(owner, key));
         self.remove_static(owner, key);
@@ -304,7 +304,7 @@ impl Physics3d {
 
     /// Boîtes du décor fixe : propriétaire, centre, demi-tailles et orientation (murs du son,
     /// phase 129).
-    pub fn static_boxes(&self) -> impl Iterator<Item = (Entity, Vec3, Vec3, Quat)> + '_ {
+    pub fn static_boxes(&self) -> impl Iterator<Item = (Entity, DVec3, Vec3, Quat)> + '_ {
         self.statics.iter().flat_map(move |(owner, parts)| {
             parts.values().filter_map(move |handle| {
                 let collider = self.rapier().colliders.get(*handle)?;
@@ -312,14 +312,9 @@ impl Physics3d {
                 let pose = collider.position();
                 Some((
                     *owner,
-                    from_v(pose.translation),
+                    from_exact(pose.translation),
                     from_v(half),
-                    Quat::from_xyzw(
-                        pose.rotation.x,
-                        pose.rotation.y,
-                        pose.rotation.z,
-                        pose.rotation.w,
-                    ),
+                    from_q(pose.rotation),
                 ))
             })
         })

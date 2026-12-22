@@ -80,6 +80,14 @@ fn seq(lua: &Lua, values: &[f32]) -> mlua::Result<Table> {
     Ok(t)
 }
 
+/// Position d'un `Transform3d` : exacte loin du centre, écrite comme avant ailleurs.
+fn position3(lua: &Lua, t: &Transform3d) -> mlua::Result<Table> {
+    if !t.is_fine() {
+        return seq(lua, &t.translation.to_array());
+    }
+    lua.create_sequence_from(t.position().to_array())
+}
+
 /// Table du composant `name` de `entity` si un chemin direct existe (`None` sinon :
 /// passer par le JSON). `Some(Ok(Nil))` si l'entité n'a pas ce composant.
 pub(crate) fn get_fast(
@@ -109,7 +117,7 @@ pub(crate) fn get_fast(
                 None => Ok(LuaValue::Nil),
                 Some(t) => (|| {
                     let table = lua.create_table_with_capacity(0, 3)?;
-                    table.raw_set(&keys.translation, seq(lua, &t.translation.to_array())?)?;
+                    table.raw_set(&keys.translation, position3(lua, t)?)?;
                     table.raw_set(&keys.rotation, seq(lua, &t.rotation.to_array())?)?;
                     table.raw_set(&keys.scale, seq(lua, &t.scale.to_array())?)?;
                     Ok(LuaValue::Table(table))
@@ -132,6 +140,16 @@ fn number_f32(v: &LuaValue) -> Option<f32> {
     }
 }
 
+/// Comme [`number_f32`], en `f64` (positions exactes loin du centre).
+fn number_f64(v: &LuaValue) -> Option<f64> {
+    #[allow(clippy::cast_precision_loss)]
+    match v {
+        LuaValue::Integer(i) => Some(*i as f64),
+        LuaValue::Number(n) if n.is_finite() => Some(*n),
+        _ => None,
+    }
+}
+
 /// Nombre de clés d'une table. Clés et valeurs lues comme booléens : rien n'est copié
 /// hors de la pile Luau (`pairs` crée une référence par valeur, dix fois plus cher).
 fn key_count(t: &Table) -> Option<usize> {
@@ -146,13 +164,25 @@ fn key_count(t: &Table) -> Option<usize> {
 
 /// Tableau Luau d'exactement `N` nombres (`{x, y}`), sans autre clé.
 fn array_f32<const N: usize>(v: &LuaValue) -> Option<[f32; N]> {
+    array_of(v, number_f32)
+}
+
+/// Comme [`array_f32`], en `f64`.
+fn array_f64<const N: usize>(v: &LuaValue) -> Option<[f64; N]> {
+    array_of(v, number_f64)
+}
+
+fn array_of<T: Copy + Default, const N: usize>(
+    v: &LuaValue,
+    number: impl Fn(&LuaValue) -> Option<T>,
+) -> Option<[T; N]> {
     let LuaValue::Table(t) = v else { return None };
     if t.raw_len() != N {
         return None;
     }
-    let mut out = [0.0f32; N];
+    let mut out = [T::default(); N];
     for (i, slot) in out.iter_mut().enumerate() {
-        *slot = number_f32(&t.raw_get::<LuaValue>(i + 1).ok()?)?;
+        *slot = number(&t.raw_get::<LuaValue>(i + 1).ok()?)?;
     }
     // Une clé en plus (texte, trou…) : laisser le chemin JSON trancher.
     (key_count(t)? == N).then_some(out)
@@ -205,8 +235,10 @@ pub(crate) fn set_fast(
         }
         "Transform3d" => {
             let (translation, rotation, scale) = transform_fields(keys, value)?;
+            let (translation, fine) = se_ecs::split_position(array_f64::<3>(&translation)?.into());
             let component = Transform3d {
-                translation: array_f32::<3>(&translation)?.into(),
+                translation,
+                fine,
                 rotation: if rotation.is_nil() {
                     Transform3d::default().rotation
                 } else {
@@ -278,6 +310,7 @@ mod tests {
                     translation: glam::Vec3::new(a, b, c),
                     rotation: glam::Vec3::new(c, a, b),
                     scale: glam::Vec3::new(b, c, a),
+                    ..Transform3d::IDENTITY
                 })
                 .id();
             for (e, name) in [(e2, "Transform"), (e3, "Transform3d")] {

@@ -68,7 +68,7 @@ impl PhysicsPipeline {
 
         // Update broad-phase.
         self.broad_phase_events.clear();
-        broad_phase.update(
+        broad_phase.update_deferring_pairs(
             integration_parameters,
             colliders,
             bodies,
@@ -120,13 +120,30 @@ impl PhysicsPipeline {
                 events,
             );
         }
-        narrow_phase.register_pairs(
-            Some(islands),
-            colliders,
-            bodies,
-            &self.broad_phase_events,
-            events,
-        );
+        // SimpleEngine: the broad phase records its pair changes while the narrow phase
+        // registers the same pairs on its side; the two share no data.
+        #[cfg(feature = "parallel")]
+        rayon::in_place_scope(|scope| {
+            scope.spawn(|_| broad_phase.apply_pair_changes());
+            narrow_phase.register_pairs(
+                Some(islands),
+                colliders,
+                bodies,
+                &self.broad_phase_events,
+                events,
+            );
+        });
+        #[cfg(not(feature = "parallel"))]
+        {
+            broad_phase.apply_pair_changes();
+            narrow_phase.register_pairs(
+                Some(islands),
+                colliders,
+                bodies,
+                &self.broad_phase_events,
+                events,
+            );
+        }
         narrow_phase.compute_contacts(
             integration_parameters.prediction_distance(),
             integration_parameters.dt,
