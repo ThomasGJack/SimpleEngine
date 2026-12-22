@@ -240,6 +240,12 @@ declare vehicle: {
     switch_rails: (track: EntityId, open: boolean?) -> boolean,
     -- Répare une pièce, ou tout le véhicule et son plein, et renvoie les pièces réparées.
     repair: (vehicle: EntityId, part: string?) -> {string},
+    -- Bateau ou sous-marin : tirant d'eau, stabilité, profondeur, eau embarquée et état de chaque compartiment.
+    naval: (vehicle: EntityId) -> {draft_m: number?, freeboard_m: number?, metacentre_m: number?, capsize_deg: number?, displacement_m3: number, crush_depth_m: number?, dive_trim_deg: number?, depth_m: number?, flooded_kg: number, ballast_percent: number, air_percent: number, compartments: {{volume_m3: number, water_percent: number, hole_cm2: number}}},
+    -- Perce la coque (0 bouche le trou), remplit ou vide un compartiment : 0 à l'avant, tous sans numéro.
+    leak: (vehicle: EntityId, args: {compartment: number?, hole_cm2: number?, water_percent: number?}) -> (),
+    -- Sonar du véhicule : "active" (par défaut) émet et mesure la distance, mais se fait entendre ; "passive" n'écoute que les bruits et ne donne qu'une direction.
+    sonar: (vehicle: EntityId, mode: string?) -> {mode: string, under_water: boolean, sound_speed_ms: number, below_m: number, reach_m: number, contacts: {{id: EntityId, name: string?, bearing_deg: number, margin_db: number, range_m: number?, depth_m: number?, echo_s: number?, closing_ms: number?}}, heard_by: {EntityId}},
 }
 
 -- Casse et corps mous : murs, vitres, caisses, objets déformables

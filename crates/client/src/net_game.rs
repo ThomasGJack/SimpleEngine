@@ -553,6 +553,7 @@ impl NetOptions {
                 }
                 "--project" => {
                     let path = PathBuf::from(value("--project", args.next())?);
+                    let path = crate::game::project_file(&path)?;
                     let project =
                         se_build::ProjectFile::load(&path).map_err(anyhow::Error::from)?;
                     let dir = path.parent().unwrap_or(std::path::Path::new("."));
@@ -956,6 +957,7 @@ impl NetSession {
             .sync_world(&mut self.engine.world, &self.engine.registry);
         self.vehicles
             .sync_world(&self.net, &mut self.engine.world, dt.as_secs_f32());
+        se_vehicle::wake::update(&mut self.engine.world, dt.as_secs_f32());
         self.destruction
             .update(&mut self.net, &mut self.engine.world, dt.as_secs_f32());
         if let Some(tick) = self.net.display_tick() {
@@ -2732,6 +2734,14 @@ mod launch_tests {
         };
         let options = parse(&[]);
         assert_eq!(options.assets, dir.join("assets"));
+        let folder = [
+            "--connect",
+            "127.0.0.1:5000",
+            "--project",
+            dir.to_str().unwrap(),
+        ];
+        let folder = NetOptions::parse(folder.map(str::to_owned)).unwrap();
+        assert_eq!(folder.assets, options.assets, "le dossier suffit");
         assert_eq!(options.filter, "nearest".parse().unwrap());
         assert_eq!(
             parse(&["--assets", "ailleurs"]).assets,

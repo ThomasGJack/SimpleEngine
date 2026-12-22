@@ -706,7 +706,7 @@ pub(crate) fn share_received(world: &mut World, dt: f32) {
     world.insert_resource(basins);
 }
 
-fn clear_basins(world: &mut World) {
+pub(crate) fn clear_basins(world: &mut World) {
     if let Some(mut basins) = world.get_resource_mut::<Basins>()
         && !basins.is_empty()
     {
