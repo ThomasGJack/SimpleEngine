@@ -193,7 +193,7 @@ pub(crate) fn make_noises(world: &mut World, dt: f32) {
     }
 }
 
-/// Objets qui se sont cognés à ce tick, au niveau calculé d'après leur matière. Un objet dont
+/// Objets qui se sont cognés ou ont cassé à ce tick, au niveau calculé d'après leur matière. Un objet dont
 /// [`NoiseMaker::impact`] est réglé garde ce réglage.
 fn knocks(world: &mut World) -> Vec<Noise> {
     let heard: Vec<Noise> = world
@@ -201,11 +201,16 @@ fn knocks(world: &mut World) -> Vec<Noise> {
         .map(WorldSounds::this_tick)
         .unwrap_or_default()
         .iter()
-        .filter(|s| s.kind == WorldSoundKind::Impact)
+        .filter(|s| s.kind != WorldSoundKind::Step)
         .map(|s| Noise {
             position: s.position,
             loudness: s.level,
-            kind: "impact".to_owned(),
+            kind: if s.kind == WorldSoundKind::Break {
+                "break"
+            } else {
+                "impact"
+            }
+            .to_owned(),
             source: s.source,
             flat: false,
         })

@@ -39,6 +39,7 @@ mod hierarchy;
 mod id;
 mod layers;
 mod lights;
+mod links;
 mod liquid;
 mod living_sky;
 mod maille;
@@ -81,6 +82,7 @@ pub use layers::{
     LayerKind, LayerMask, Layered, MAX_MATERIAL_LAYERS, MaterialLayer, layered_material_from_text,
 };
 pub use lights::{PointLight, ReflectionProbe};
+pub use links::{EntityMap, each, link_id, link_id_keys, link_id_or_zero, link_ids};
 pub use liquid::{LiquidLayer, LiquidOutlet, LiquidTank, WetFilm};
 pub use living_sky::{
     CloudCover, DRIFT_ALTITUDES, LivingSky, WET_MEMORY, WeatherSystem, WeatherSystemKind,

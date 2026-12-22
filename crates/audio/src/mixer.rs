@@ -193,6 +193,8 @@ pub struct WorldMix {
     pub frictions: f32,
     /// Pas des personnages.
     pub steps: f32,
+    /// Objets qui cassent.
+    pub breaks: f32,
 }
 
 impl Default for WorldMix {
@@ -201,6 +203,7 @@ impl Default for WorldMix {
             impacts: 1.0,
             frictions: 1.0,
             steps: 1.0,
+            breaks: 1.0,
         }
     }
 }
@@ -226,7 +229,7 @@ pub struct MixerConfig {
     /// États du jeu ; clé absente = `game`, `menu`, `pause`, `cinematic`.
     #[serde(default = "default_mixes")]
     pub mixes: Vec<MixConfig>,
-    /// Sons du monde : chocs, frottements et pas.
+    /// Sons du monde : chocs, frottements, pas et casses.
     #[serde(default)]
     pub world: WorldMix,
 }
@@ -407,6 +410,7 @@ impl MixerConfig {
         in_range("world.impacts", world.impacts, 0.0, 4.0)?;
         in_range("world.frictions", world.frictions, 0.0, 4.0)?;
         in_range("world.steps", world.steps, 0.0, 4.0)?;
+        in_range("world.breaks", world.breaks, 0.0, 4.0)?;
         if self.buses.len() > MAX_BUSES {
             return Err(format!(
                 "{} bus : {MAX_BUSES} au plus, bus standard compris",

@@ -176,8 +176,55 @@ pub fn register_gameplay_components(registry: &mut ComponentRegistry) -> Result<
     reg::<Town>(registry)?;
     lives::link(registry);
     seasons::link(registry);
+    link_entities(registry);
     se_nav::register_nav_components(registry)?;
     Ok(())
+}
+
+/// Entités citées par les composants de jeu (celles des habitants : `lives::link`).
+///
+/// Les joueurs ne font pas partie du monde enregistré par un serveur : ce qui les cite est
+/// vidé, plutôt que de désigner l'entité qui a repris leur numéro.
+fn link_entities(registry: &mut ComponentRegistry) {
+    use se_ecs::{each, link_id, link_id_keys, link_id_or_zero, link_ids};
+    registry.link_entities(Estate::NAME, |v, map| {
+        link_id(v.get_mut("owner"), map);
+        link_ids(v.get_mut("keys"), map);
+    });
+    registry.link_entities(Dispatch::NAME, |v, map| {
+        for call in each(v.get_mut("calls")) {
+            link_id_or_zero(call.get_mut("caller"), map);
+            link_id(call.get_mut("suspect"), map);
+            link_id(call.get_mut("responder"), map);
+        }
+    });
+    registry.link_entities(LifeActivity::NAME, |v, map| {
+        link_id(v.get_mut("object"), map);
+    });
+    registry.link_entities(LifeObject::NAME, |v, map| {
+        link_ids(v.get_mut("users"), map);
+    });
+    registry.link_entities(Party::NAME, |v, map| {
+        link_id_or_zero(v.get_mut("leader"), map);
+        link_ids(v.get_mut("members"), map);
+    });
+    registry.link_entities(Combatant::NAME, |v, map| {
+        link_id(v.get_mut("party"), map);
+        link_id(v.get_mut("instance"), map);
+    });
+    registry.link_entities(Monster::NAME, |v, map| {
+        link_id_or_zero(v.get_mut("instance"), map);
+        link_id_keys(v.get_mut("threat"), map);
+    });
+    registry.link_entities(DungeonInstance::NAME, |v, map| {
+        link_ids(v.get_mut("members"), map);
+        link_ids(v.get_mut("monsters"), map);
+    });
+    registry.link_entities(AuctionHouse::NAME, |v, map| {
+        for offer in each(v.get_mut("listings")) {
+            link_id_or_zero(offer.get_mut("seller"), map);
+        }
+    });
 }
 
 /// Installe le gameplay : composants, définitions (`<data_root>/*/data/*.json`), systèmes à
