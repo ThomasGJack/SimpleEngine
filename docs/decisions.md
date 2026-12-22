@@ -1311,6 +1311,22 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | Apparitions en ligne | Compte à part : un quart des octets libres du tick (trois quarts au-delà de 100 en attente), lots d'environ 1 200 octets | Une apparition par tick, même en dette, privait les positions de débit pendant 10 s |
 | Dette de débit | Une seconde de budget au plus, et un quart du tick toujours gardé pour les positions | Un afflux de mises à jour ne doit jamais figer le monde |
 | Vitesse contrôlée par l'anti-triche | Le trajet marché par le joueur ; portée, poussée et chute sont retirées, un joueur conduit par une animation n'est pas suivi | Le serveur décide de ces mouvements, le joueur n'y peut rien |
+
+## Saisons et cycle de vie (phase 162) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Plantes | Calculées par générations (même espèce, même âge) dans des zones de 64 m ; la place et la robustesse de chacune viennent de la graine | Un million de plantes tient en quelques kilo-octets et chacune reste à sa place |
+| Pas de temps | Le jour entier, avec un temps qu'il fait calculé depuis la graine et la date | Une zone quittée puis retrouvée refait exactement les mêmes jours : aucun écart avec un calcul continu |
+| Références | Eau et évaporation : FAO-56 ; croissance : lumière captée (Monteith) ; glace : loi de Stefan ; bois : Chave et al. | Lois publiées, ordres de grandeur vérifiables (rendement du maïs, épaisseur de glace) |
+| Date et heure | Deux vitesses séparées : `year_minutes` pour les saisons, `day_length` pour le soleil | Une année en dix minutes ne doit pas faire clignoter le jour et la nuit |
+| Réglages de départ | Climat tempéré, 15 avril, un jour en 24 minutes ; une scène sans `season_set` ne change pas | Beau et vivant du premier coup, sans toucher aux jeux existants |
+| Réseau | `Planting` et `Water` sont connus à toute distance ; les clients reçoivent un état compact par zone, une fois par seconde au plus | Une forêt se voit de loin, et envoyer les plantes une par une serait impossible |
+| Année accélérée | La météo reste claire quand un jour dure moins d'une minute, et la neige garde un fondu d'au moins cinq secondes | Sans cela, pluie et neige clignotent |
+| Herbe et cultures de loin | Passage direct à l'image, sans maillage simplifié | Des brins regroupés deviennent de grosses lames |
+| Glace | Porteuse à partir de 10 cm | Recommandation courante pour une personne à pied |
+| Fonte et rivières | `Climate.runoff` donne l'eau rendue chaque jour ; la phase 161 la lira | L'eau à grande échelle n'existe pas encore |
+
 ## Véhicules réalistes (phase 118) — 2026-12-22
 
 | Sujet | Décision | Pourquoi |

@@ -256,6 +256,20 @@ impl YearClock {
         }
     }
 
+    /// Avance la date jusqu'au cœur de `season` (rien si on y est déjà).
+    pub fn go_to(&mut self, season: Season) {
+        if self.season() == season {
+            return;
+        }
+        let heart = match season {
+            Season::Winter => 25.0,
+            Season::Spring => 130.0,
+            Season::Summer => 210.0,
+            Season::Autumn => 300.0,
+        };
+        self.day += (heart - f64::from(self.northern_day())).rem_euclid(Self::DAYS);
+    }
+
     /// Hauteur du soleil (sinus) à `hour`.
     #[must_use]
     pub fn sun_height(&self, hour: f32) -> f32 {
@@ -512,6 +526,30 @@ mod tests {
             ..noon
         };
         assert!(winter.sun_height() < noon.sun_height());
+    }
+
+    #[test]
+    fn the_date_moves_forward_to_a_season() {
+        for latitude in [46.0, -35.0] {
+            let mut clock = YearClock {
+                latitude,
+                ..YearClock::default()
+            };
+            for season in [
+                Season::Winter,
+                Season::Autumn,
+                Season::Spring,
+                Season::Summer,
+            ] {
+                let before = clock.day;
+                clock.go_to(season);
+                assert_eq!(clock.season(), season);
+                assert!(clock.day > before && clock.day < before + YearClock::DAYS);
+                let there = clock.day;
+                clock.go_to(season);
+                assert_eq!(clock.day, there);
+            }
+        }
     }
 
     #[test]

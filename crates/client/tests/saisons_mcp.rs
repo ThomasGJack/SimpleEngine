@@ -129,6 +129,13 @@ impl Session {
         Some(ImageData::from_png_bytes(&png, name).unwrap())
     }
 
+    /// Part du sol blanchie par la neige.
+    fn snow(&mut self) -> f32 {
+        let world = &mut self.engine.world;
+        let mut q = world.query::<&se_ecs::Environment>();
+        q.iter(world).next().map_or(0.0, |e| e.snow)
+    }
+
     fn player(&mut self, x: f32) -> u64 {
         self.ok(
             "create_entity",
@@ -161,7 +168,7 @@ fn gap(a: &ImageData, b: &ImageData) -> f64 {
 fn a_forest_goes_through_the_four_seasons_without_a_jump() {
     let mut s = Session::new();
     s.ground();
-    // Une année en 6 minutes : un jour toutes les 20 images de simulation environ.
+    // Une année en 6 minutes : un jour par seconde.
     s.ok(
         "season_set",
         json!({"climate": "continental", "month": 5, "day": 20, "year_minutes": 6.1}),
@@ -174,39 +181,57 @@ fn a_forest_goes_through_the_four_seasons_without_a_jump() {
     assert!(number(&forest["plants"]) > 300.0, "{forest}");
     let (eye, look) = ([0.0, 7.0, 104.0], [0.0, 7.0, 0.0]);
     let day = 20u64;
-    let mut before: Option<ImageData> = None;
-    let mut worst = (0.0f64, 0u64);
-    let mut year = Vec::new();
-    // Une image par jour les jours pairs suffit à voir un saut : elles se suivent à 2 jours.
-    for step in 0..183u64 {
-        s.engine.run_ticks(day * 2);
+    let small = |s: &mut Session| s.shot("", (240, 135), eye, look);
+    let (mut days, mut fades, mut year) = ((0.0f64, 0u64), (0.0f64, 0u32), 0.0);
+    let mut last: Option<ImageData> = None;
+    // Tous les 6 jours, deux images à un jour d'écart, soit une seconde. La neige tombe ou
+    // fond plus vite : on compare alors deux ticks qui se suivent, au plus fort du changement.
+    let mut snow = s.snow();
+    for step in 0..61u64 {
+        for _ in 0..day * 5 {
+            s.engine.run_ticks(1);
+            let before = std::mem::replace(&mut snow, s.snow());
+            assert!((snow - before).abs() < 0.011, "neige : {before} à {snow}");
+            if (snow - before).abs() > 0.009 && fades.1 < 6 {
+                let Some(a) = small(&mut s) else { return };
+                s.engine.run_ticks(1);
+                snow = s.snow();
+                let b = small(&mut s).unwrap();
+                fades = (fades.0.max(gap(&a, &b)), fades.1 + 1);
+            }
+        }
+        let Some(eve) = small(&mut s) else { return };
+        let start = snow;
+        s.engine.run_ticks(day);
+        snow = s.snow();
         let name = match step {
-            20 => "ete",
-            75 => "automne",
-            117 => "hiver",
-            168 => "printemps",
+            7 => "ete",
+            25 => "automne",
+            39 => "hiver",
+            58 => "printemps",
             _ => "",
         };
         if !name.is_empty() {
             s.shot(name, (1280, 720), eye, look);
             eprintln!("{name} : {}", s.ok("season_state", json!({})));
         }
-        let Some(image) = s.shot("", (240, 135), eye, look) else {
-            return;
-        };
-        if let Some(before) = &before {
-            let g = gap(before, &image);
-            if g > worst.0 {
-                worst = (g, step * 2);
-            }
-            year.push(g);
+        let image = small(&mut s).unwrap();
+        let g = gap(&eve, &image);
+        if (snow - start).abs() < 0.02 && g > days.0 {
+            days = (g, step * 6);
         }
-        before = Some(image);
+        if let Some(last) = &last {
+            year += gap(last, &image);
+        }
+        last = Some(image);
     }
-    let total: f64 = year.iter().sum();
-    eprintln!("plus grand écart entre deux images : {worst:?}, somme de l'année {total:.0}");
-    assert!(total > 60.0, "la forêt change au fil de l'année : {total}");
-    assert!(worst.0 < 6.0, "saut visible : {worst:?}");
+    eprintln!(
+        "écart maximal d'un jour à l'autre : {days:?} ; d'un tick à l'autre pendant que la neige \
+         change : {fades:?} ; somme de l'année {year:.0}"
+    );
+    assert!(year > 60.0, "la forêt change au fil de l'année : {year}");
+    assert!(days.0 < 6.0, "saut visible : {days:?}");
+    assert!(fades.1 > 0 && fades.0 < 4.0, "neige brutale : {fades:?}");
 }
 
 /// « Un champ de maïs sans pluie, le même arrosé. »

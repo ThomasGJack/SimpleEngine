@@ -203,7 +203,9 @@ fn climate_step(world: &mut World) -> bool {
     // La couche de neige affichée rejoint celle du calcul sans saut.
     let goal = climate.snowpack.cover();
     if (env.snow - goal).abs() > 1e-4 {
-        env.snow += (goal - env.snow) * step;
+        // Cinq secondes au moins pour blanchir ou découvrir tout le sol.
+        let most = if step < 1.0 { 0.01 } else { 1.0 };
+        env.snow += ((goal - env.snow) * step).clamp(-most, most);
     }
     if !days.is_empty() {
         freeze(world, &days);

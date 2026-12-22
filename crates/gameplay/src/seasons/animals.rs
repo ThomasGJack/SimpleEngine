@@ -357,7 +357,6 @@ pub fn herd_members_system(world: &mut World) {
                             0.0,
                         ),
                         scale: Vec3::splat(scale),
-                        ..Transform3d::default()
                     },
                     Model3d::new(pack.kind.model),
                 ))

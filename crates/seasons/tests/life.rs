@@ -1,5 +1,7 @@
 //! Phase 162 : une année de végétation, comparée à des valeurs réelles.
 
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use se_ecs::{Climate, PlantZone, Planting, Sown};
 use se_seasons::climate::weather_of;
 use se_seasons::{Ground, SPECIES, system::new_life};

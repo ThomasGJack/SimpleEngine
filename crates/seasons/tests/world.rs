@@ -1,5 +1,7 @@
 //! Phase 162 : les saisons dans un monde, avec des joueurs qui s'éloignent et reviennent.
 
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use std::time::Instant;
 
 use bevy_ecs::prelude::{Entity, World};

@@ -206,7 +206,13 @@ impl ToolContext<'_> {
                 Err(e) => Err(e),
             },
             "set_season" => match arg_str(args, "season").and_then(Season::parse) {
-                Ok(season) => self.edit_environment(client, tool, |e| e.season = season),
+                Ok(season) => self.edit_environment(client, tool, |e| {
+                    e.season = season;
+                    // Avec une date (phase 162), c'est elle qui donne la saison.
+                    if let Some(year) = &mut e.year {
+                        year.go_to(season);
+                    }
+                }),
                 Err(e) => Err(e),
             },
             "set_time_of_day" => {

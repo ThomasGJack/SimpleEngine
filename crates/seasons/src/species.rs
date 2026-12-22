@@ -386,7 +386,6 @@ pub const SPECIES: [Species; 16] = [
         product: "hay",
         autumn: [0.50, 0.40, 0.16],
         fire: 0.7,
-        ..TREE
     },
     Species {
         name: "palm",

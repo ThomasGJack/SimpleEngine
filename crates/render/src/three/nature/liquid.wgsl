@@ -375,7 +375,13 @@ fn fs_water(in: WaterOut) -> LiquidOut {
         let crack = smoothstep(0.03, 0.0, abs(patches - 0.5)) * 0.35 * smoothstep(0.02, 0.1, ice);
         var sheet = mix(color, vec3<f32>(0.42, 0.52, 0.58) * light, clamp(cloudy + crack, 0.0, 1.0));
         let snow = smoothstep(patches * 0.5, patches * 0.5 + 0.5, nature.params.w);
-        sheet = mix(sheet, vec3<f32>(0.78, 0.80, 0.83) * light, snow * smoothstep(0.02, 0.06, ice));
+        // Même blanc que la neige du sol, à peine creusé par le vent ; rien ne se reflète
+        // avant de l'éclairer, contrairement à l'eau.
+        let sun = max(nature.sun.y, 0.0);
+        let direct = nature.sun_color.rgb * nature.sun_color.w * sun / PI * cloud_shadow(in.world);
+        let drift = 0.9 + 0.2 * fbm(at * vec3<f32>(0.35, 1.0, 0.9));
+        let white = vec3<f32>(0.92, 0.94, 0.97) * (direct * drift + nature.ambient.rgb);
+        sheet = mix(sheet, white, snow * smoothstep(0.02, 0.06, ice));
         color = mix(color, sheet, taken);
     }
     out.color = vec4<f32>(tonemap(color), 1.0);

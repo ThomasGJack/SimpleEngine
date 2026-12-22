@@ -18,6 +18,9 @@ use se_terrain::TerrainSolids;
 
 use crate::view3d::FieldHost;
 
+/// Part du vert renvoyée par une feuille au plus.
+const LEAF_GREEN: f32 = 0.2;
+
 /// Temps (s) pour parcourir les deux tiers du chemin vers le nouvel aspect.
 const BLEND: f32 = 0.35;
 /// Tapis de feuilles mortes par plantation, au plus.
@@ -243,8 +246,18 @@ impl Drawn {
             ((std::f32::consts::PI * reach * reach / (size[0] * size[1])) as usize).clamp(1, zones)
         };
         let mut add = |model: &str, height: f32, distance: f32, pages: usize, looks: usize| {
-            let model = ModelData::builtin(model)
+            let mut model = ModelData::builtin(model)
                 .with_context(|| format!("modèle intégré « {model} » introuvable"))?;
+            // Une vraie feuille renvoie rarement plus de 20 % du vert ; les vieux modèles sont
+            // bien plus clairs, ce qui délave une forêt entière.
+            for m in &mut model.materials {
+                let green = m.base_color[1];
+                if m.name.starts_with("feuill") && green > LEAF_GREEN {
+                    for c in &mut m.base_color[..3] {
+                        *c *= LEAF_GREEN / green;
+                    }
+                }
+            }
             let looks = looks.clamp(1, MAX_LOOKS);
             let settings = FieldSettings {
                 draw_distance: distance,
