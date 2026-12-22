@@ -5112,6 +5112,7 @@ name = "se_android"
 version = "0.1.0"
 dependencies = [
  "client",
+ "jni",
  "winit",
 ]
 
