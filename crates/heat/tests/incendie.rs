@@ -142,8 +142,10 @@ fn a_grass_fire_runs_with_the_wind_at_a_measured_speed() {
         head + 100.0,
         -100.0 - back
     );
-    // Prairies sèches mesurées : de 10 à 25 % du vent (Cheney et al., 1998 ; Cruz et al., 2022).
-    assert!((0.1..0.35).contains(&(speed / wind)), "{speed} m/s");
+    // Prairies sèches mesurées : de 10 à 25 % du vent à 10 m (Cheney et al., 1998 ; Cruz et
+    // al., 2022), dont il reste 60 % à hauteur de flamme.
+    let open = wind / 0.6;
+    assert!((0.1..0.25).contains(&(speed / open)), "{speed} m/s");
     assert!(side < 0.6 * (head + 100.0), "{side} / {head}");
     let view = s.engine.world.get::<WildfireView>(s.meadow).unwrap();
     assert!(!view.fires.is_empty() && view.fires.iter().all(|f| f.power > 0.0));
@@ -226,4 +228,34 @@ fn a_gap_without_plants_stops_it_and_two_games_burn_the_same() {
     let first = run();
     assert!(first.len() > 20);
     assert_eq!(first, run());
+}
+
+/// Coût d'un grand feu : `cargo test --release -p se_heat --test incendie cost -- --ignored --nocapture`.
+#[test]
+#[ignore = "mesure de vitesse, à lancer en release"]
+fn cost_of_a_large_fire() {
+    let mut s = meadow([6.0, 0.0], 400.0, 0.05);
+    let planting = Planting::new([2000.0, 2000.0], s.planting().plants.clone());
+    let world = &mut s.engine.world;
+    world
+        .entity_mut(s.meadow)
+        .remove::<PlantLife>()
+        .insert(planting);
+    se_seasons::seasons_system(world);
+    for z in &mut world.get_mut::<PlantLife>(s.meadow).unwrap().zones {
+        (z.grass, z.water) = (400.0, 5.0);
+    }
+    s.light(-900.0, 0.0);
+    for minute in 1..=15 {
+        let (mut worst, mut sum) = (0.0f64, 0.0);
+        for _ in 0..1200 {
+            let start = std::time::Instant::now();
+            s.engine.run_ticks(1);
+            let ms = start.elapsed().as_secs_f64() * 1000.0;
+            (worst, sum) = (worst.max(ms), sum + ms);
+        }
+        let front = s.fire().map_or(0, |f| f.burning.len());
+        let mean = sum / 1200.0;
+        println!("{minute} min, {front} cases en feu : {mean:.3} ms par tick, le pire {worst:.1}");
+    }
 }
