@@ -7,6 +7,11 @@
 <meta name="description" content="SimpleEngine est un moteur de jeu libre. Vous pouvez aider sans savoir coder : tester une version, traduire l'interface, dessiner, écrire un tutoriel. Chaque façon d'aider commence par un premier pas simple.">
 <meta name="theme-color" content="#18191c">
 <link rel="canonical" href="https://se.simplegames.fr/aider">
+<link rel="alternate" hreflang="fr" href="https://se.simplegames.fr/aider">
+<link rel="alternate" hreflang="en" href="https://se.simplegames.fr/en/aider">
+<link rel="alternate" hreflang="x-default" href="https://se.simplegames.fr/aider">
+<meta property="og:locale" content="fr_FR">
+<meta property="og:locale:alternate" content="en_GB">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Aider SimpleEngine">
 <meta property="og:description" content="Tester, traduire, dessiner, écrire ou coder : chaque façon d'aider le moteur commence par un premier pas simple.">
@@ -21,6 +26,7 @@
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="manifest" href="/site.webmanifest">
 <link rel="preload" href="/fonts/ChakraPetch-Bold.ttf" as="font" type="font/ttf" crossorigin>
+<script src="/langue.js"></script>
 <link rel="stylesheet" href="/style.css">
 <script src="/app.js" defer></script>
 </head>
@@ -46,6 +52,10 @@
         GitHub <span class="nav__etoiles" data-etoiles hidden></span>
       </a>
     </nav>
+    <div class="langues" role="group" aria-label="Langue">
+      <a href="/aider" hreflang="fr" lang="fr" data-langue="fr" aria-current="true" title="Français">FR</a>
+      <a href="/en/aider" hreflang="en" lang="en" data-langue="en" title="English">EN</a>
+    </div>
   </div>
 </header>
 <main id="accueil">

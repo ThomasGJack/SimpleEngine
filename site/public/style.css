@@ -514,3 +514,16 @@ li:not(.fait) > .fiche__etat, .fiche__etat--avenir { color: var(--accent); backg
 .mesure__machine span { padding: 3px 9px; border-radius: 99px; border: 1px solid var(--bord); }
 .mesure__machine .mesure__puce { color: var(--accent); border-color: rgba(240, 138, 60, .4); }
 .mesures__pied { text-align: center; margin-top: 18px; }
+
+/* Sélecteur de langue FR / EN */
+.langues { display: inline-flex; border: 1px solid var(--bord); border-radius: 8px; overflow: hidden; flex: none; }
+.langues a { color: var(--texte-2); text-decoration: none; font-weight: 700; font-size: .82rem; letter-spacing: .04em; padding: 7px 10px; line-height: 1; }
+.langues a:hover { color: var(--texte); background: var(--panel); }
+.langues a[aria-current="true"] { color: var(--sur-accent); background: var(--accent); }
+@media (max-width: 1080px) { .langues { margin-left: auto; } .barre__menu { order: 3; margin-left: -12px; } }
+
+/* Page introuvable, en deux langues */
+.introuvable img { margin: 0 auto 24px; }
+.introuvable__boutons { margin-top: 28px; }
+.introuvable__en { margin-top: 56px; padding-top: 32px; border-top: 1px solid var(--bord); }
+.introuvable__en h2 { font-size: 1.4rem; }
