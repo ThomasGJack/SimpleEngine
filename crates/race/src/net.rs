@@ -265,6 +265,14 @@ impl RaceHost {
         let phase = world
             .get::<RaceState>(entity)
             .map_or(Phase::Menu, |s| s.phase);
+        if phase == Phase::Finished
+            && self.phase != phase
+            && let Some((_, hud)) = hud_of(world, 0)
+        {
+            let lines = hud.standings.iter().map(|l| l.trim_matches(['›', ' ']));
+            let lines: Vec<&str> = lines.filter(|l| !l.is_empty()).collect();
+            println!("course terminée : {}", lines.join(" · "));
+        }
         if tick.is_multiple_of(STATE_EVERY) || phase != self.phase {
             self.phase = phase;
             for (client_id, slot) in players {
@@ -325,9 +333,13 @@ impl RaceHost {
             })
             .collect();
         cars.sort_by_key(|c| c.1.slot);
-        let names: Vec<String> = race_game(world)
+        let mut names: Vec<String> = race_game(world)
             .map(|(_, g)| g.cars.into_iter().map(|c| c.name).collect())
             .unwrap_or_default();
+        // La première place porte le nom du joueur en solo.
+        if let Some(first) = names.first_mut() {
+            *first = "Ordinateur".to_owned();
+        }
         let mut out = Vec::new();
         let mut drivers: Vec<Option<String>> = vec![None; cars.len()];
         for (player, client_id, name, vehicle) in players {

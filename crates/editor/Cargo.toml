@@ -22,7 +22,8 @@ se_vcs.workspace = true
 se_collab.workspace = true
 se_mcp.workspace = true
 se_build.workspace = true
-se_starter.workspace = true
+se_starter = { workspace = true, features = ["course"] }
+se_race.workspace = true
 se_brain.workspace = true
 se_deploy.workspace = true
 se_physics.workspace = true

@@ -378,6 +378,8 @@ fn race_before(world: &mut World) {
         .map(|v| (v.entity, v.progress.s, v.progress.lateral, v.state.speed))
         .collect();
     let local = player_controls(world);
+    // Sur un serveur, une place sans joueur est tenue par l'IA, la première comprise.
+    let server = world.contains_resource::<RaceServer>();
     for view in &list {
         let mut e = world.entity_mut(view.entity);
         e.remove::<SimLod>();
@@ -390,7 +392,11 @@ fn race_before(world: &mut World) {
             continue;
         }
         let mut progress = view.progress.clone();
-        let human = view.car.slot == 0 && !view.car.traffic && !autopilot && progress.finish == 0.0;
+        let human = !server
+            && view.car.slot == 0
+            && !view.car.traffic
+            && !autopilot
+            && progress.finish == 0.0;
         progress.human = human && local.is_some();
         let controls = if human {
             local.unwrap_or_default()

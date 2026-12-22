@@ -145,11 +145,13 @@ fn four_players_race_against_four_ai() {
     }
 
     // Un joueur part : l'IA reprend sa voiture et son nom.
-    let gone = clients.remove(3);
-    let slot = gone.race.state().unwrap().slot;
+    let first = |c: &NetSession| c.race.state().unwrap().slot == 0;
+    let index = clients.iter().position(first).unwrap();
+    let gone = clients.remove(index);
+    let slot = 0u32;
     drop(gone);
     let taken = run(&mut server, &mut clients, 25.0, |server, _| {
-        cars(server)[slot as usize].0.name != "Dan"
+        cars(server)[slot as usize].0.name == "Ordinateur"
     });
     assert!(taken);
     let before = cars(&mut server)[slot as usize].1.travelled;

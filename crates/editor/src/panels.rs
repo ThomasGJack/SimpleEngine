@@ -1568,6 +1568,17 @@ impl Viewer<'_> {
         }
         let playing = self.state.mode() == PlayMode::Playing;
         self.ui_state.game_focus = playing && response.hovered();
+        self.state.game.size = self.ui_state.viewport_pixels;
+        if playing && let Some(pos) = response.hover_pos() {
+            let scale = ui.pixels_per_point();
+            let clicked = response.clicked();
+            let moved = ui.input(|i| i.pointer.delta() != egui::Vec2::ZERO);
+            self.state.game.click |= clicked;
+            if clicked || moved {
+                let p = (pos - rect.min) * scale;
+                self.state.game.pointer = Some(glam::Vec2::new(p.x, p.y));
+            }
+        }
         self.mode_badge(&painter, rect);
         if self.viewport.is_3d {
             self.viewport_3d_ui(ui, &response, rect);

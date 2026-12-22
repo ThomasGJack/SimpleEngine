@@ -19,7 +19,10 @@ $target = "windows-x64"
 Write-Host "==> SimpleEngine $Version ($target)"
 
 $env:RUSTFLAGS = "-C target-feature=+crt-static"
-cargo build --release --locked -p editor -p client -p server -p installer
+cargo build --release --locked -p editor -p client -p server
+if ($LASTEXITCODE -ne 0) { Write-Host "ECHEC : cargo build" -ForegroundColor Red; exit $LASTEXITCODE }
+# A part : l'installeur ne doit pas recevoir le modele « Jeu de voiture » (et le moteur avec).
+cargo build --release --locked -p installer
 if ($LASTEXITCODE -ne 0) { Write-Host "ECHEC : cargo build" -ForegroundColor Red; exit $LASTEXITCODE }
 # Runtime des jeux : le bouton « Build » de l'éditeur installé le copie, sans Rust.
 cargo build --profile dist --locked -p client --no-default-features

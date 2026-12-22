@@ -129,6 +129,7 @@ impl Viewport {
         engine: &mut Engine,
         size: (u32, u32),
         game_camera: bool,
+        game_ui: Option<&mut client::game_ui::GameUi>,
     ) -> Result<(), String> {
         let size = (size.0.clamp(1, 8192), size.1.clamp(1, 8192));
         if self.target.as_ref().is_none_or(|(_, _, s)| *s != size) {
@@ -175,7 +176,7 @@ impl Viewport {
         }
         self.is_3d = has_3d(&mut engine.world);
         if self.is_3d {
-            return self.render_3d(gpu, engine, game_camera);
+            return self.render_3d(gpu, engine, game_camera, game_ui);
         }
         self.last_models.clear();
         // Rechargement à chaud des images modifiées (spritesheets du pixel art, PNG externes).
@@ -253,6 +254,7 @@ impl Viewport {
         gpu: &GpuContext,
         engine: &mut Engine,
         game_camera: bool,
+        game_ui: Option<&mut client::game_ui::GameUi>,
     ) -> Result<(), String> {
         self.last_sprites.clear();
         let Some((_, view, size)) = &self.target else {
@@ -304,10 +306,17 @@ impl Viewport {
             sprites: &mut self.sprites,
             gpu,
         };
-        let hud = self
+        let mut hud = self
             .hud
             .sprites(&labels, &mut loader, &camera, *size)
             .map_err(|e| format!("textes à l'écran : {e:#}"))?;
+        // Phase 171 : écrans du jeu pendant la lecture.
+        if let Some(ui) = game_ui {
+            hud.extend(
+                ui.sprites(&engine.world, &mut loader, &camera, *size)
+                    .map_err(|e| format!("écrans du jeu : {e}"))?,
+            );
+        }
         if !hud.is_empty() {
             self.sprites
                 .draw_over(gpu, &mut encoder, view, *size, &camera, &hud)

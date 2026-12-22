@@ -154,24 +154,23 @@ pub fn menu_screen(game: &RaceGame) -> String {
 pub const KEEP: [&str; 2] = ["ui", "audio/race"];
 
 /// Sections du `.seproj` propres au jeu : fichiers gardés, partie en ligne.
-#[must_use]
-pub fn project_sections() -> String {
-    format!(
-        "# Écrans et sons, lus par le moteur : gardés dans le jeu compilé.\n\
-         [pipeline]\nkeep = [\"{}\", \"{}\"]\n\n\
-         # Partie en ligne, proposée par le menu du jeu : réglages du serveur et adresse.\n\
-         [multiplayer]\nserver = \"{SERVER_FILE}\"\naddress = \"127.0.0.1:5000\"\nmenu = true\n",
-        KEEP[0], KEEP[1]
-    )
-}
+pub const SECTIONS: &str = r#"# Écrans et sons, lus par le moteur : gardés dans le jeu compilé.
+[pipeline]
+keep = ["ui", "audio/race"]
+
+# Partie en ligne, proposée par le menu du jeu : réglages du serveur et adresse.
+[multiplayer]
+server = "course.seserver"
+address = "127.0.0.1:5000"
+menu = true
+"#;
 
 /// Fichier `.seproj` d'un jeu dont les assets sont dans `assets`.
 #[must_use]
 pub fn project_text(title: &str, assets: &str) -> String {
     format!(
         "version = 1\nname = {title:?}\ngame_version = \"0.1.0\"\nassets = {assets:?}\n\
-         start_scene = \"{SCENE_FILE}\"\nfilter = \"linear\"\n\n{}",
-        project_sections()
+         start_scene = \"{SCENE_FILE}\"\nfilter = \"linear\"\n\n{SECTIONS}"
     )
 }
 

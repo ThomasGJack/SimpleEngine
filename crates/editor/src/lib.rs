@@ -7,6 +7,7 @@
 
 pub mod actions;
 pub mod collab;
+pub mod game_view;
 pub mod gfx;
 pub mod mcp_tools;
 pub mod multiplayer;
