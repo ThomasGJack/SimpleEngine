@@ -22,6 +22,7 @@ use se_lobby::{
     AccountId, AccountProof, Accounts, Authenticator, JoinQueue, LobbyError, Whitelist,
     WhitelistCheck,
 };
+use subtle::ConstantTimeEq as _;
 
 use super::{NetServer, SessionToken, SlotState};
 use crate::NetError;
@@ -412,7 +413,14 @@ impl NetServer {
         world: &mut World,
     ) {
         if let Some(expected) = self.config.lobby.password.as_ref()
-            && password.as_ref() != Some(expected)
+            // Temps constant : la durée du refus ne renseigne pas sur le mot de passe.
+            && !bool::from(
+                password
+                    .as_deref()
+                    .unwrap_or_default()
+                    .as_bytes()
+                    .ct_eq(expected.as_bytes()),
+            )
         {
             self.reject(client_id, RejectReason::WrongPassword);
             return;

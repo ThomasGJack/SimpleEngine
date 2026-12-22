@@ -100,6 +100,31 @@ function on_hurt(self: EntityId, damage: number, by: EntityId?)
 end
 ```
 
+### Tenir, toucher, regarder
+
+```lua
+function on_click(self: EntityId)
+    local epee = entity.create({
+        Name = "Épée",
+        Transform3d = { translation = { 0, 0, 0 } },
+        Model3d = { model = "models/epee.glb" },
+    })
+    anim.hold(self, epee)                              -- suit la main dans toutes les animations
+    anim.look_at(self, { x = 0, y = 1.5, z = -4 })     -- un point, ou une entité qui bouge
+    anim.reach(self, { x = 0.2, y = 1.1, z = -0.4 }, "left") -- lâche tout seul hors de portée
+    timer.after(3, "lacher")
+end
+function lacher(self: EntityId)
+    anim.release(self, "hands")                        -- "gaze", "items", ou rien pour tout
+end
+```
+
+Les personnages guidés par la navigation ouvrent déjà seuls les portes battantes par la poignée.
+
+### Tomber et se relever
+
+`anim.push(id, { x = 0, z = -3 })` pousse un personnage : il se rattrape si la poussée est faible, sinon il tombe, bute sur les marches et les meubles, puis se relève seul. `anim.ragdoll_state(id)` dit où il en est. Par MCP, `ragdoll_push` fait la même chose et `ragdoll_settings` règle le tonus, le temps au sol et la masse (`mass`, en kg).
+
 ### Un garde qui voit et qui entend
 
 Le composant **`Senses`** donne la vue, l'ouïe et une mémoire à un personnage. Un mur cache ce qui est derrière et étouffe les sons ; une porte ouverte les laisse passer. Quand il perd quelqu'un, le garde se souvient du dernier endroit, y va, fouille autour, puis abandonne.
@@ -195,6 +220,23 @@ function on_arrive(self: EntityId, reached: boolean)
     if reached then physics.push(self, { 0, 4, 0 }) end
 end
 ```
+
+### Files d'attente, groupes et abris
+
+Les PNJ s'évitent tout seuls. `crowd.*` leur donne en plus une conduite de groupe :
+
+```lua
+-- Une boutique avec une file d'attente
+function on_start(self: EntityId)
+    crowd.queue({ entity = self, serve_s = 4 })
+end
+
+function on_served(self: EntityId, client: EntityId)
+    log.info("au suivant !", client)
+end
+```
+
+`crowd.join` envoie des PNJ dans une file, `crowd.group` les fait marcher ensemble derrière le premier, `crowd.take_cover` les met à l'abri d'un adversaire et `crowd.leave` les libère.
 
 ### Serveur et joueurs
 

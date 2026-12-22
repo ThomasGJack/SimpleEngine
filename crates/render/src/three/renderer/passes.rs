@@ -605,10 +605,7 @@ impl Renderer3d {
         rt_group: Option<&wgpu::BindGroup>,
         msaa: u32,
     ) {
-        let (Some(base), Some([outline, outline_skinned])) = (
-            for_samples(&self.base, msaa),
-            for_samples(&self.outlines, msaa),
-        ) else {
+        let Some([outline, outline_skinned]) = for_samples(&self.outlines, msaa) else {
             return;
         };
         pass.set_vertex_buffer(1, self.instances.slice(..));
@@ -672,19 +669,26 @@ impl Renderer3d {
                     None => pass.draw_indexed(0..index_count, 0, g.range.clone()),
                 }
             };
+            let variant = PbrVariant {
+                samples: msaa,
+                layers_and_style: g.layers_and_style,
+            };
             let rt = match (rt_group, &self.rt, g.shader) {
                 (Some(group), Some(rt), None) => {
-                    for_samples(&rt.pipelines, msaa).map(|set| (group, set))
+                    for_variant(&rt.pipelines, variant).map(|set| (group, set))
                 }
                 _ => None,
             };
             let set = match rt {
-                Some((_, set)) => set,
+                Some((_, set)) => Some(set),
                 None => g
                     .shader
                     .and_then(|id| self.custom.get(&id))
-                    .and_then(|c| for_samples(&c.pipelines, msaa))
-                    .unwrap_or(base),
+                    .and_then(|c| for_variant(&c.pipelines, variant))
+                    .or_else(|| for_variant(&self.base, variant)),
+            };
+            let Some(set) = set else {
+                continue;
             };
             for (mesh_index, mesh) in model.level(g.lod).iter().enumerate() {
                 let skinned = mesh.skin.is_some();

@@ -177,7 +177,7 @@ fn full_day_night_cycle_is_driven_by_mcp_without_precomputation() {
 
     // Erreur lisible.
     let err = s.call("set_time_of_day", json!({"hour": 30})).unwrap_err();
-    assert!(err.contains("hors de 0 à 24"), "{err}");
+    assert!(err.contains("0 à 24"), "{err}");
 
     // Tout s'annule : retour exact à la scène de départ (environnement supprimé).
     for _ in 0..10 {

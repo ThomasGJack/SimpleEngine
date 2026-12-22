@@ -17,6 +17,7 @@ use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{Or, With, Without};
 use bevy_ecs::resource::Resource;
+use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::world::{Mut, World};
 use glam::Mat4;
 use se_command::{EntityId, Noise, Noises, Signal, Signals};
@@ -85,12 +86,22 @@ pub fn install_anim(
         engine.world.insert_resource(AnimAssets::new(assets_root));
     }
     engine.world.insert_resource(AnimSettings { authority });
+    engine
+        .world
+        .get_resource_or_insert_with(se_core::SessionHooks::default)
+        .reset("gestes", crate::body::reset_body);
     // Les corps des ragdolls actifs vivent dans le monde physique commun (phase 114).
     if authority && !engine.world.contains_resource::<Physics3d>() {
         add_physics3d_systems(engine, Physics3dConfig::default());
     }
     engine.add_fixed_systems(anim_step);
     engine.add_fixed_systems(crate::cohue::cohue_step);
+    // Après le temps des `Animator` et tout ce qui change une pose.
+    engine.add_fixed_systems(
+        crate::body::step_sockets
+            .after(crate::cohue::cohue_step)
+            .after(se_core::advance_animators),
+    );
     Ok(())
 }
 
@@ -800,6 +811,13 @@ fn step_world(world: &mut World, dt: f32, authority: bool, tick: Option<f64>) {
             entity.insert(r);
         }
     }
+
+    // 5. Mains, regard et objets tenus (phase 127), d'après la pose finale du tick.
+    crate::body::step_body(world, dt, authority);
+    if !authority {
+        // Chez un client, rien d'autre ne fait avancer les animations de cette image.
+        crate::body::step_sockets(world);
+    }
 }
 
 /// Ragdolls actifs : lit leurs os dans le monde physique, décide, règle le pas suivant.
@@ -822,8 +840,9 @@ fn step_active_ragdolls(world: &mut World, entities: &[Entity], dt: f32) {
                 continue;
             };
             let pose = base_pose(assets, &model.model, &skeleton, &entity, 0.0);
-            let targets = pose.globals(&skeleton, root_of(world, e));
-            inputs.push((e, rag.clone(), skeleton, targets));
+            let root = root_of(world, e);
+            let targets = pose.globals(&skeleton, root);
+            inputs.push((e, rag.clone(), skeleton, targets, root));
         }
     }
     let mut sims = world.remove_resource::<RagdollSims>().unwrap_or_default();
@@ -833,7 +852,7 @@ fn step_active_ragdolls(world: &mut World, entities: &[Entity], dt: f32) {
     let mut kept = RagdollSims::default();
     world.get_resource_or_insert_with(Physics3d::default);
     world.resource_scope(|world, mut physics: Mut<Physics3d>| {
-        for (e, rag, skeleton, targets) in inputs {
+        for (e, rag, skeleton, targets, root) in inputs {
             let mut next = rag.clone();
             let mut sim = sims.0.remove(&e);
             let outcome = active_ragdoll::step(
@@ -841,6 +860,7 @@ fn step_active_ragdolls(world: &mut World, entities: &[Entity], dt: f32) {
                 &mut sim,
                 &skeleton,
                 &targets,
+                root,
                 &mut physics,
                 e,
                 dt,
@@ -855,6 +875,9 @@ fn step_active_ragdolls(world: &mut World, entities: &[Entity], dt: f32) {
                 && let Some(mut t) = entity.get_mut::<Transform3d>()
             {
                 t.translation = root;
+                if let Some(yaw) = outcome.new_yaw {
+                    t.rotation = glam::Vec3::new(0.0, yaw, 0.0);
+                }
             }
             if next != rag {
                 entity.insert(next);

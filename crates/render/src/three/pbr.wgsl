@@ -1179,10 +1179,17 @@ fn fs_oit(in: VertexOut, @builtin(front_facing) front: bool) -> OitOut {
     return out;
 }
 
+/// Couches et styles de matériau (phases 74 et 76). À `false`, ce code disparaît du shader :
+/// les objets ordinaires ne paient rien (le rendu choisit la variante par objet).
+override LAYERS_AND_STYLE: bool = true;
+
 fn shade(in: VertexOut, front: bool) -> FragmentOut {
     // Courbure à l'écran (masque « arêtes » des couches, phase 74) : calculée avant toute
     // branche (les dérivées exigent un flot uniforme).
-    let curv = length(fwidth(in.normal)) / max(length(fwidth(in.world_pos)), 1e-4) * 0.25;
+    var curv = 0.0;
+    if LAYERS_AND_STYLE {
+        curv = length(fwidth(in.normal)) / max(length(fwidth(in.world_pos)), 1e-4) * 0.25;
+    }
     // Échantillonné hors de toute branche : WebGPU (Tint) exige un flot de contrôle
     // uniforme pour `textureSample`, et la branche des surcharges dépend de l'instance.
     let base_tex = textureSample(base_texture, base_sampler, in.uv);
@@ -1215,7 +1222,7 @@ fn shade(in: VertexOut, front: bool) -> FragmentOut {
     if in.material_index > 0u {
         let o = load_override(in.material_index);
         let extras = u32(o.outline.w + 0.5);
-        styled = extras >= 8u;
+        styled = LAYERS_AND_STYLE && extras >= 8u;
         var color = o.base_color * in.tint;
         if material.params.z > 0.5 {
             color = color * base_tex;
@@ -1224,7 +1231,7 @@ fn shade(in: VertexOut, front: bool) -> FragmentOut {
         s.emissive = o.emissive.rgb;
         s.metallic = o.params.x;
         s.roughness = o.params.y;
-        if styled && override_extra(in.material_index, 10u).z > 0.5 {
+        if LAYERS_AND_STYLE && styled && override_extra(in.material_index, 10u).z > 0.5 {
             // Phase 76 : couleur, métal et rugosité du modèle gardés (style seul).
             s.base_color = color * material.base_color;
             s.emissive = material.emissive.rgb;
@@ -1237,7 +1244,7 @@ fn shade(in: VertexOut, front: bool) -> FragmentOut {
         sss = o.sss;
         toon = o.info.z > 0.5;
         apply_pattern(&s, o, in.local_pos);
-        if extras % 8u > 1u {
+        if LAYERS_AND_STYLE && extras % 8u > 1u {
             coat = apply_layers(&s, in.material_index, extras % 8u - 1u, in.local_pos, n, curv);
         }
     }
@@ -1363,7 +1370,7 @@ fn shade(in: VertexOut, front: bool) -> FragmentOut {
     }
     let ambient = ambient_diffuse + ambient_specular;
     var color = direct + extra + ambient + s.emissive;
-    if coat > 0.0 {
+    if LAYERS_AND_STYLE && coat > 0.0 {
         // Vernis (phase 74) : second reflet très net par-dessus, de Fresnel diélectrique ;
         // il retire à la couche du dessous la lumière qu'il réfléchit.
         let varnish = brdf_view(vec3<f32>(0.0), 0.0, 0.06, n_dot_v);
@@ -1375,7 +1382,7 @@ fn shade(in: VertexOut, front: bool) -> FragmentOut {
         color = color * (1.0 - fc) + coat_env * fc
             + brdf_eval(varnish, n, v, l).specular * coat * shadow * scene.light_color.rgb;
     }
-    if styled {
+    if LAYERS_AND_STYLE && styled {
         color = trait_style(color, base.rgb, in.material_index, in.clip.xy, in.local_pos, n_dot_v);
     }
     return scene_out(color, base.a, n, roughness);

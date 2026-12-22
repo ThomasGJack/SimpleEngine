@@ -196,12 +196,28 @@ struct Spot {
     burning: bool,
 }
 
+/// Entre voisins, on parle plus volontiers qu'entre inconnus (un ami vaut 1).
+const NEIGHBOUR_BOND: f64 = 0.8;
+/// Intérêt d'une nouvelle pour celui près de chez qui elle s'est passée.
+const LOCAL_NEWS: f32 = 6.0;
+/// « Près de chez soi » (m).
+const AREA: f32 = 40.0;
+/// Deux maisons sont voisines jusqu'à cette distance (m).
+const NEXT_DOOR: f32 = 30.0;
+
+/// Rayon utile d'une pièce (m).
+const ROOM: f32 = 3.0;
+
 struct Person {
     id: EntityId,
     entity: Entity,
     at: Vec3,
     awake: bool,
     near: bool,
+    /// Son rang parmi ceux qui travaillent au même endroit, et leur nombre.
+    seat: (u32, u32),
+    work: Option<EntityId>,
+    home: Option<EntityId>,
 }
 
 fn within(hours: [f32; 2], h: f32) -> bool {
@@ -250,6 +266,9 @@ pub fn lives_system(world: &mut World) {
                 at,
                 awake: r.doing != Doing::Sleep,
                 near: npc.is_none_or(|n| n.lod < 2),
+                seat: (0, 1),
+                work: r.work,
+                home: r.home,
             });
         }
     }
@@ -261,6 +280,7 @@ pub fn lives_system(world: &mut World) {
         return;
     }
     people.sort_unstable_by_key(|p| p.id);
+    seat_workers(&mut people);
     crimes_and_sightings(world);
     let clock = clock(world);
     let (now, hour) = (game_hours(&clock), clock.hour());
@@ -514,7 +534,7 @@ fn live(world: &mut World, around: &Around<'_>, index: usize, stats: &mut LivesS
     }
     if let Some(w) = work {
         // Chacun son poste : pas tous au même point.
-        places.insert("@work", w.at + scatter(me.id, 1.6));
+        places.insert("@work", w.at + seat(me.seat));
     }
     let shelter = around
         .spots
@@ -635,6 +655,40 @@ fn walk_unseen(world: &mut World, me: &Person, metres: f32) {
     {
         agent.destination = None;
     }
+}
+
+/// Habitent-ils l'un près de l'autre ?
+fn near_homes(around: &Around<'_>, a: &Person, b: &Person) -> bool {
+    match (around.spot(a.home), around.spot(b.home)) {
+        (Some(x), Some(y)) => x.at.distance(y.at) <= NEXT_DOOR,
+        _ => false,
+    }
+}
+
+/// Donne à chacun son rang sur son lieu de travail (`people` est trié par identifiant).
+fn seat_workers(people: &mut [Person]) {
+    let mut taken: HashMap<EntityId, u32> = HashMap::new();
+    for p in people.iter_mut() {
+        if let Some(w) = p.work {
+            let n = taken.entry(w).or_default();
+            p.seat.0 = *n;
+            *n += 1;
+        }
+    }
+    for p in people.iter_mut() {
+        if let Some(n) = p.work.and_then(|w| taken.get(&w)) {
+            p.seat.1 = *n;
+        }
+    }
+}
+
+/// Poste de travail : une spirale régulière, où chacun a la place de son corps. Une équipe
+/// nombreuse se serre pour tenir dans la pièce.
+fn seat((rank, count): (u32, u32)) -> Vec3 {
+    let gap = (ROOM / (count.max(1) as f32).sqrt()).clamp(0.36, 0.7);
+    let r = gap * (rank as f32 + 0.5).sqrt();
+    let angle = rank as f32 * 2.399_963;
+    Vec3::new(angle.cos() * r, 0.0, angle.sin() * r)
 }
 
 /// Décalage stable autour d'un point : on ne se superpose pas.
@@ -776,7 +830,12 @@ fn chat(
             continue;
         }
         let concerned = f.victim == Some(other.id);
-        let juice = f.gravity * certainty + if concerned { 100.0 } else { 0.0 };
+        // Ce qui s'est passé près de chez quelqu'un l'intéresse davantage.
+        let local = around
+            .spot(other.home)
+            .is_some_and(|h| h.at.distance(f.position) <= AREA);
+        let juice = f.gravity * certainty * if local { LOCAL_NEWS } else { 1.0 }
+            + if concerned { 100.0 } else { 0.0 };
         if best.is_none_or(|b| juice > b.0) {
             best = Some((juice, f, k));
         }
@@ -792,6 +851,8 @@ fn chat(
         1.5
     } else if life.friends.contains(&other.id) {
         1.0
+    } else if near_homes(around, me, other) {
+        NEIGHBOUR_BOND
     } else {
         0.35
     };
