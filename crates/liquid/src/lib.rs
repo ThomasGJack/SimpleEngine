@@ -141,6 +141,17 @@ struct Basin {
 #[derive(Resource, Default)]
 pub struct Basins(Vec<Basin>);
 
+/// Liquide trouvé à un endroit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Pool<'a> {
+    /// Rang du bassin : deux points du même bassin baignent dans la même eau.
+    pub index: usize,
+    /// Identifiant du liquide.
+    pub liquid: &'a str,
+    /// Étendue d'eau posée sur le sol ; `false` : cuve, isolée de la terre.
+    pub earthed: bool,
+}
+
 /// Ce qu'un liquide fait à un solide.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Push {
@@ -227,6 +238,19 @@ impl Basins {
         (total > 0.0).then_some(total * gravity)
     }
 
+    /// Bassin et liquide au point `p`, pour l'électricité (phase 155).
+    #[must_use]
+    pub fn pool(&self, p: Vec3) -> Option<Pool<'_>> {
+        let index = self.0.iter().position(|b| b.holds(p))?;
+        let basin = &self.0[index];
+        let (_, fluid) = basin.layers.iter().find(|(top, _)| p.y <= *top)?;
+        Some(Pool {
+            index,
+            liquid: &fluid.id,
+            earthed: !basin.tank,
+        })
+    }
+
     /// Liquide au point `p` : densité (kg/m³), viscosité (Pa·s) et courant (m/s).
     #[must_use]
     pub fn at(&self, p: Vec3) -> Option<(f32, f32, Vec3)> {
@@ -247,6 +271,52 @@ impl Basin {
             && p.y >= self.bottom
             && p.y <= self.top
     }
+}
+
+/// Poids du liquide au-dessus d'un point.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LiquidDepth {
+    /// Liquide autour du point.
+    pub liquid: String,
+    /// Profondeur sous la surface (m).
+    pub depth: f32,
+    /// Pression due au liquide seul (Pa), sans l'air du dessus.
+    pub pressure: f64,
+    /// Hauteur de la surface (m).
+    pub surface: f32,
+}
+
+/// Pression du liquide en `point`, dans une cuve ou une étendue ; `None` : à l'air.
+pub fn liquid_depth(world: &mut World, point: Vec3) -> Option<LiquidDepth> {
+    let mut cache = world.remove_resource::<Cache>().unwrap_or_default();
+    cache.refresh(world);
+    let mut basins = Vec::new();
+    collect_basins(world, &mut cache, &mut basins, &mut LiquidReport::default());
+    world.insert_resource(cache);
+    let gravity = world
+        .get_resource::<Physics3dConfig>()
+        .map_or(se_physics::DEFAULT_GRAVITY_3D, |c| c.gravity)
+        .y
+        .abs();
+    let basin = basins.iter().find(|b| b.holds(point))?;
+    let mut around = None;
+    let mut pressure = 0.0;
+    let mut bottom = basin.bottom;
+    for (top, fluid) in &basin.layers {
+        let above = top - point.y.max(bottom);
+        if above > 0.0 {
+            around.get_or_insert_with(|| fluid.id.clone());
+            pressure += fluid.density * f64::from(above * gravity);
+        }
+        bottom = *top;
+    }
+    let surface = basin.layers.last()?.0;
+    Some(LiquidDepth {
+        liquid: around?,
+        depth: surface - point.y,
+        pressure,
+        surface,
+    })
 }
 
 /// Installe la simulation des liquides. À appeler juste avant

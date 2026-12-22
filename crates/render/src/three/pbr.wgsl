@@ -113,7 +113,10 @@ fn load_override(index: u32) -> Override {
 // 8 : x bas, y haut du modèle (repère du modèle), pour les masques bas / haut ;
 // 9, Trait (phase 76) : rgb encre / hachures, w finesse des traits ;
 // 10 : x style (0 aucun, 1 hachures, 2 aquarelle, 3 encre, 4 PS1, 5 peinture), y part du
-//   style mélangée au PBR, z 1 = couleur, métal et rugosité du modèle gardés.
+//   style mélangée au PBR, z 1 = couleur, métal et rugosité du modèle gardés ;
+// 11, chaleur (phase 154) : x début du modèle sur l'axe, y inverse de sa longueur, z axe,
+//   w part noircie ;
+// 12 et 13 : huit températures (K) à intervalles égaux le long de cet axe.
 fn override_extra(index: u32, row: u32) -> vec4<f32> {
     return overrides[7u * (index + 1u) + row];
 }
@@ -1059,6 +1062,36 @@ fn layer_mask(mask: u32, p: vec3<f32>, n: vec3<f32>, curv: f32, scale: f32, soft
     }
 }
 
+// Lumière d'une surface à `kelvin` (phase 154) : même calcul que `heat_glow` dans material.rs.
+fn heat_glow(kelvin: f32) -> vec3<f32> {
+    if kelvin < 700.0 {
+        return vec3<f32>(0.0);
+    }
+    let u = 1000.0 / min(kelvin, 3600.0);
+    let red = min(exp(25.390794 + u * (-22.629852 + u * (-0.658117 + u * 0.356112))) * 0.0085, 400.0);
+    let green = max(1.37245 + u * (-3.784332 + u * (3.838051 - u * 1.39537)), 0.0);
+    let blue = max(2.279202 + u * (-12.830973 + u * (24.975487 - u * 16.80655)), 0.0) * step(1900.0, kelvin);
+    return red * vec3<f32>(1.0, green, blue);
+}
+
+// Objet chaud ou brûlé (phase 154) : noircissement par plaques, puis lumière du corps noir.
+fn apply_heat(s: ptr<function, Surface>, index: u32, p: vec3<f32>) {
+    let info = override_extra(index, 11u);
+    let place = clamp((p[u32(info.z + 0.5)] - info.x) * info.y, 0.0, 1.0);
+    if info.w > 0.0 {
+        let patches = 0.7 * se_noise(p * 9.0) + 0.3 * se_noise(p * 41.0);
+        let edge = 1.0 - info.w * 1.2;
+        let burnt = smoothstep(edge - 0.1, edge + 0.1, patches);
+        (*s).base_color = vec4<f32>(mix((*s).base_color.rgb, vec3<f32>(0.018, 0.016, 0.015), burnt), (*s).base_color.a);
+        (*s).roughness = mix((*s).roughness, 0.95, burnt);
+    }
+    let at = place * 7.0;
+    let i = min(u32(at), 6u);
+    let a = override_extra(index, 12u + i / 4u)[i % 4u];
+    let b = override_extra(index, 12u + (i + 1u) / 4u)[(i + 1u) % 4u];
+    (*s).emissive += heat_glow(mix(a, b, at - f32(i)));
+}
+
 // Couches empilées (phase 74) : chacune couvre celles d'en dessous selon son masque et sa
 // quantité. Renvoie la force du vernis (clear coat) qui reste visible en haut de la pile.
 fn apply_layers(s: ptr<function, Surface>, index: u32, count: u32, p: vec3<f32>, n: vec3<f32>, curv: f32) -> f32 {
@@ -1368,7 +1401,7 @@ fn shade(in: VertexOut, front: bool) -> FragmentOut {
     if in.material_index > 0u {
         let o = load_override(in.material_index);
         let extras = u32(o.outline.w + 0.5);
-        styled = LAYERS_AND_STYLE && extras >= 8u;
+        styled = LAYERS_AND_STYLE && (extras & 8u) != 0u;
         var color = o.base_color * in.tint;
         if material.params.z > 0.5 {
             color = color * base_tex;
@@ -1392,6 +1425,9 @@ fn shade(in: VertexOut, front: bool) -> FragmentOut {
         apply_pattern(&s, o, in.local_pos);
         if LAYERS_AND_STYLE && extras % 8u > 1u {
             coat = apply_layers(&s, in.material_index, extras % 8u - 1u, in.local_pos, n, curv);
+        }
+        if (extras & 16u) != 0u {
+            apply_heat(&s, in.material_index, in.local_pos);
         }
     }
     s = surface(s);

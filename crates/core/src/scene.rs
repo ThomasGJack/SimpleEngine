@@ -31,6 +31,7 @@ use std::path::Path;
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::With;
+use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
 use se_ecs::{
     ComponentRegistry, DecodedComponent, EntityId, IdAllocator, Name, Parent, SerializedComponents,
@@ -88,6 +89,18 @@ impl SceneFile {
         let mut value: Value = serde_json::from_str(text).map_err(error)?;
         crate::upgrade(FileKind::Scene, &mut value, origin)?;
         serde_json::from_value(value).map_err(error)
+    }
+}
+
+/// Nombre de fois où la scène de ce monde a été remplacée (chargement, Stop de l'éditeur). Un système qui garde en mémoire quelque chose sans
+/// entité (une onde de choc en route) l'oublie quand ce nombre change.
+#[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SceneLoads(u64);
+
+impl SceneLoads {
+    /// À appeler quand toutes les entités de la scène sont remplacées d'un coup.
+    pub fn bump(world: &mut World) {
+        world.get_resource_or_insert_with(Self::default).0 += 1;
     }
 }
 
@@ -549,6 +562,7 @@ pub fn load_scene_str_keeping(
         }
     }
 
+    SceneLoads::bump(world);
     let mut previous = scene_entities(world, registry);
     previous.retain(|entity| !keep.contains(entity));
     let mut spawned = 0;

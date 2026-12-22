@@ -24,6 +24,9 @@ mod code;
 mod collab;
 mod deploy;
 mod destruction;
+mod electric;
+mod gas;
+mod heat;
 mod layers;
 mod liquid;
 mod lives;
@@ -275,6 +278,10 @@ pub struct EditorUi {
     matter: matter::MatterPicker,
     /// Recherche de la section « Liquide réel ».
     liquid: liquid::LiquidPicker,
+    /// Puissance choisie dans la section « Chaleur et feu » (W).
+    heat_watts: f32,
+    /// Appareil d'où part le câble en cours de pose.
+    cable_from: Option<EntityId>,
     json_buffers: std::collections::HashMap<(u64, String), String>,
     /// Valeur d'origine de chaque éditeur JSON : tant que le texte n'a pas été
     /// modifié, il suit la valeur vivante (utile pendant la lecture).
@@ -423,6 +430,8 @@ impl Default for EditorUi {
             hierarchy_filter: String::new(),
             matter: matter::MatterPicker::default(),
             liquid: liquid::LiquidPicker::default(),
+            heat_watts: 1000.0,
+            cable_from: None,
             json_buffers: std::collections::HashMap::new(),
             json_bases: std::collections::HashMap::new(),
             transform_drag: TransformDrag::default(),
@@ -1825,7 +1834,9 @@ impl Viewer<'_> {
                 let liquid = (empty || is_3d) && self.liquid_create_ui(ui);
                 let broken = (empty || is_3d) && self.destruction_create_ui(ui);
                 let wind = (empty || is_3d) && self.wind_create_ui(ui);
-                if liquid || broken || wind || create.is_some() {
+                let electric = (empty || is_3d) && self.electric_create_ui(ui);
+                let gas = (empty || is_3d) && self.gas_create_ui(ui);
+                if liquid || broken || wind || electric || gas || create.is_some() {
                     ui.close();
                 }
             });
@@ -2083,6 +2094,9 @@ impl Viewer<'_> {
         ui.add_space(6.0);
         self.matter_ui(ui, id, entity);
         self.liquid_ui(ui, id, entity);
+        self.gas_ui(ui, id, entity);
+        self.heat_ui(ui, id, entity);
+        self.electric_ui(ui, id, entity);
         self.destruction_ui(ui, id, entity);
         self.wind_ui(ui, id, entity);
 

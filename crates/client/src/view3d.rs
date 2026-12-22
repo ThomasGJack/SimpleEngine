@@ -1359,6 +1359,9 @@ where
     };
     let mut light_found = false;
     let effects = crate::smoke_fire::EffectClock::new(world);
+    scene
+        .volumes
+        .extend(crate::smoke_fire::heat_volumes(world, effects.wind, time));
     // Chemin rapide (phase 65) : les `Model3d` sont lus par une requête typée, sans chercher
     // une vingtaine de composants rares sur chaque entité (≈ 450 ns par entité : 23 ms par
     // image pour une ville de 50 000 pièces). Même ordre qu'avant : celui de la scène.
@@ -1392,6 +1395,7 @@ where
             Option<&se_core::PreviousTransform3d>,
             Option<&se_ecs::Material3d>,
             Option<&Animator>,
+            Option<(&se_ecs::Heat, Option<&se_physics::Collider3d>)>,
         )>();
         let count = q.iter(world).len();
         order.reserve(count);
@@ -1399,7 +1403,9 @@ where
         // Cache local chemin → modèle au hachage rapide (FNV).
         let mut ids: HashMap<&str, ModelId, std::hash::BuildHasherDefault<Fnv>> =
             HashMap::default();
-        for (entity, scene_order, model, current, previous, material, animator) in q.iter(world) {
+        for (entity, scene_order, model, current, previous, material, animator, heat) in
+            q.iter(world)
+        {
             if models.hidden == Some(entity) {
                 continue;
             }
@@ -1424,10 +1430,12 @@ where
                     id
                 }
             };
-            let extra = if material.is_some() || animator.is_some() {
+            let heat = heat.and_then(|(heat, collider)| {
+                crate::effects3d::heat_look(&transform, collider, heat)
+            });
+            let extra = if material.is_some() || animator.is_some() || heat.is_some() {
                 extras.push(ModelExtras {
-                    material: material
-                        .map(|m| (crate::effects3d::material_override(m), m.shader.clone())),
+                    material: crate::effects3d::hot_material(material, heat),
                     animator: animator.map(|a| (a.clip.clone(), a.time, a.speed, a.looping)),
                 });
                 (extras.len() - 1) as u32
@@ -1536,6 +1544,27 @@ where
             ..ModelInstance::new(id, extra.transform)
         });
         scene.entities.push(Entity::PLACEHOLDER);
+    }
+    // Phase 155 : une lampe éclaire selon sa tension.
+    for (entity, part) in crate::electric_view::lamps(world) {
+        if let Some(place) = models.kept.place(entity, &scene.entities)
+            && let Some(instance) = scene.instances.get_mut(place)
+            && let Some(look) = world.get::<se_ecs::Material3d>(entity)
+        {
+            let mut look = crate::effects3d::material_override(look);
+            look.emissive = (Vec3::from(look.emissive) * part).to_array();
+            instance.material = Some(look);
+        }
+    }
+    if crate::electric_view::any(world) {
+        let cube = models.get_or_load("@cube", load)?;
+        let eye = scene.camera.map_or(Vec3::ZERO, |c| c.position);
+        let (wires, lights) = crate::electric_view::wires_and_bolts(world, eye, cube);
+        scene
+            .entities
+            .extend(std::iter::repeat_n(Entity::PLACEHOLDER, wires.len()));
+        scene.instances.extend(wires);
+        scene.point_lights.extend(lights);
     }
     // Composants rares (personnages, caméra, lumières, effets…), dans l'ordre de la scène.
     let rare = rare_entities(world, registry);
@@ -1677,7 +1706,12 @@ where
             });
         }
         if let Some(light) = entity_ref.get::<se_ecs::PointLight>() {
-            let lamp = crate::lamp_view::lamp(light, &transform);
+            let mut lamp = crate::lamp_view::lamp(light, &transform);
+            // Phase 155 : une lampe branchée éclaire selon sa tension.
+            if let Some(part) = crate::electric_view::lamp_light(entity_ref.get(), entity_ref.get())
+            {
+                lamp.color *= part;
+            }
             if !light.ies.is_empty() && !lamp.shape.is_area() {
                 scene
                     .profile_requests
@@ -2316,7 +2350,7 @@ pub fn render_offscreen(
         engine,
         models,
         view,
-        true,
+        (true, false),
         |r, rects, f| match f {
             [frame] => r.render_3d(frame),
             frames => r.render_split_3d(rects, frames),
@@ -2336,9 +2370,15 @@ pub fn render_offscreen_path_traced(
     view: (Option<Vec3>, Option<Vec3>),
     settings: se_render::PathTraceSettings,
 ) -> Result<se_render::ImageData> {
-    offscreen_frame(renderer, size, engine, models, view, true, |r, _, f| {
-        r.render_3d_path_traced(&f[0], settings)
-    })
+    offscreen_frame(
+        renderer,
+        size,
+        engine,
+        models,
+        view,
+        (true, false),
+        |r, _, f| r.render_3d_path_traced(&f[0], settings),
+    )
 }
 
 /// Phase 149 : rend la scène en temps réel et en image de référence, et mesure l'écart.
@@ -2358,13 +2398,19 @@ pub fn compare_offscreen(
         region_size: (size.1 / 9).max(16),
         ..se_render::CompareSettings::default()
     };
-    offscreen_frame(renderer, size, engine, models, view, true, |r, _, f| {
-        r.compare_with_reference(&f[0], settings, compare)
-    })
+    offscreen_frame(
+        renderer,
+        size,
+        engine,
+        models,
+        view,
+        (true, false),
+        |r, _, f| r.compare_with_reference(&f[0], settings, compare),
+    )
 }
 
-/// Comme [`render_offscreen`], mais soumet l'image sans relire les pixels (mesures de
-/// performance, exemple `crowd --offscreen --bench`).
+/// Comme [`render_offscreen`], mais dessine une image de jeu, à la suite de la précédente, sans
+/// relire les pixels (mesures de performance, exemple `crowd --offscreen --bench`).
 ///
 /// # Errors
 /// Modèle introuvable, erreur GPU.
@@ -2375,9 +2421,15 @@ pub fn draw_offscreen(
     models: &mut SceneModels,
 ) -> Result<()> {
     let view = (None, None);
-    offscreen_frame(renderer, size, engine, models, view, true, |r, _, f| {
-        r.draw_3d(&f[0])
-    })
+    offscreen_frame(
+        renderer,
+        size,
+        engine,
+        models,
+        view,
+        (true, true),
+        |r, _, f| r.draw_3d(&f[0]),
+    )
 }
 
 /// Point de vue d'un joueur VR (phase 84).
@@ -2445,32 +2497,40 @@ pub fn draw_stereo(
     let size = images[0].size();
     let (cameras, center) = views.cameras(size.0.max(1) as f32 / size.1.max(1) as f32);
     let view = (Some(center.position), Some(center.target));
-    offscreen_frame(renderer, size, engine, models, view, false, |r, _, f| {
-        // Point de vue donné : toujours une seule vue.
-        let mut frame = f[0].clone();
-        frame.post = f[0].post.for_vr();
-        frame.post.vignette = se_render::Vignette {
-            enabled: views.vignette > 0.0,
-            intensity: views.vignette,
-            smoothness: 0.6,
-        };
-        // Pas d'accumulation temporelle : elle mélangerait les deux yeux.
-        if frame.upscaling.mode == se_render::UpscaleMode::Temporal {
-            frame.upscaling.mode = se_render::UpscaleMode::Fsr1;
-        }
-        frame.continuous = true;
-        for (i, (image, camera)) in images.iter().zip(cameras).enumerate() {
-            frame.camera = camera;
-            frame.stereo = Some(se_render::StereoEye {
-                center,
-                second: i == 1,
-            });
-            // Le temps n'avance qu'une fois par image : même exposition dans les deux yeux.
-            frame.dt = if i == 0 { dt } else { 0.0 };
-            r.draw_3d_into(image, &frame)?;
-        }
-        Ok(())
-    })
+    offscreen_frame(
+        renderer,
+        size,
+        engine,
+        models,
+        view,
+        (false, false),
+        |r, _, f| {
+            // Point de vue donné : toujours une seule vue.
+            let mut frame = f[0].clone();
+            frame.post = f[0].post.for_vr();
+            frame.post.vignette = se_render::Vignette {
+                enabled: views.vignette > 0.0,
+                intensity: views.vignette,
+                smoothness: 0.6,
+            };
+            // Pas d'accumulation temporelle : elle mélangerait les deux yeux.
+            if frame.upscaling.mode == se_render::UpscaleMode::Temporal {
+                frame.upscaling.mode = se_render::UpscaleMode::Fsr1;
+            }
+            frame.continuous = true;
+            for (i, (image, camera)) in images.iter().zip(cameras).enumerate() {
+                frame.camera = camera;
+                frame.stereo = Some(se_render::StereoEye {
+                    center,
+                    second: i == 1,
+                });
+                // Le temps n'avance qu'une fois par image : même exposition dans les deux yeux.
+                frame.dt = if i == 0 { dt } else { 0.0 };
+                r.draw_3d_into(image, &frame)?;
+            }
+            Ok(())
+        },
+    )
 }
 
 /// `strict` : une animation ou un shader fautif arrête la capture au lieu d'être ignoré.
@@ -2480,7 +2540,7 @@ fn offscreen_frame<T>(
     engine: &mut se_core::Engine,
     models: &mut SceneModels,
     (eye, look_at): (Option<Vec3>, Option<Vec3>),
-    strict: bool,
+    (strict, continuous): (bool, bool),
     render: impl FnOnce(
         &mut OffscreenRenderer,
         &[se_render::ViewRect],
@@ -2551,7 +2611,7 @@ fn offscreen_frame<T>(
     let frame = FrameSettings {
         post,
         dt: 1.0 / 60.0,
-        continuous: false,
+        continuous,
         ahead: 0.0,
         // Capture : échelle fixe (pas de résolution dynamique hors écran).
         upscaling: scene

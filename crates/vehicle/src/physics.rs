@@ -848,8 +848,11 @@ pub fn initial_state(
         if b.family == VehicleKind::Plane {
             state.throttle = 0.7;
             state.machine.gas = 0.7;
+            // Train rentré s'il rentre : il vole déjà.
+            state.machine.flight.gear = 0.0;
             state.speed = m.stall_speed().unwrap_or(20.0) * 1.5;
-            state.velocity = plane_forward(yaw, 0.0) * state.speed;
+            // Il vole depuis un moment : la masse d'air l'emporte déjà.
+            state.velocity = plane_forward(yaw, 0.0) * state.speed + ground.wind(state.position);
         } else {
             state.throttle = (1.0 / (1.0 + m.hover_margin())).clamp(0.0, 1.0);
         }

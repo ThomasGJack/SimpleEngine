@@ -23,6 +23,7 @@ use crate::PipeError;
 pub const ENGINE_FILES: &[&str] = &[
     "input.toml",
     "touch.toml",
+    "touch_online.toml",
     "xr.toml",
     "i18n/",
     "fonts/",

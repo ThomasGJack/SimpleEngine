@@ -17,13 +17,11 @@ use ndk_sys::{
     ASensorEventQueue_setEventRate, ASensorManager, ASensorManager_createEventQueue,
     ASensorManager_getDefaultSensor, ASensorManager_getInstance,
 };
-use se_input::{Motion, to_screen};
+use se_input::{Motion, Turning, to_screen};
 use winit::platform::android::activity::AndroidApp;
 
 /// Écart entre deux mesures (µs) : 200 par seconde, le plus qu'Android donne sans permission.
 const EVERY: i32 = 5_000;
-/// Un trou plus long entre deux mesures (s) n'est pas un mouvement continu.
-const GAP: f32 = 0.1;
 /// Écart entre deux lectures du sens de l'écran.
 const DISPLAY_EVERY: Duration = Duration::from_millis(500);
 
@@ -59,6 +57,11 @@ pub fn source(app: AndroidApp) -> MotionSource {
             return None;
         }
         if !wanted {
+            shared
+                .motion
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .turned = [0.0; 3];
             return Some(Motion::default());
         }
         // Le joueur peut retourner son téléphone couché : l'écran suit, la visée aussi.
@@ -196,7 +199,7 @@ fn listen(shared: &Shared) {
             continue;
         }
         sensors.power(true);
-        let mut last: Option<i64> = None;
+        let mut turning = Turning::default();
         while shared.wanted.load(Ordering::Relaxed) {
             sensors.read(|kind, time, values| {
                 let mut motion = shared.motion.lock().unwrap_or_else(PoisonError::into_inner);
@@ -204,12 +207,8 @@ fn listen(shared: &Shared) {
                     motion.up = values;
                     return;
                 }
-                let dt = last.map_or(0.0, |t| (time - t) as f32 * 1e-9);
-                last = Some(time);
-                if (0.0..GAP).contains(&dt) {
-                    for (sum, rate) in motion.turned.iter_mut().zip(values) {
-                        *sum += rate * dt;
-                    }
+                for (sum, turned) in motion.turned.iter_mut().zip(turning.add(time, values)) {
+                    *sum += turned;
                 }
             });
         }

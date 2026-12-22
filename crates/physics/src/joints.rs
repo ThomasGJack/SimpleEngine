@@ -112,6 +112,10 @@ pub struct JointMotor {
     /// Couple (N·m) ou force (N) maximal. Sans lui, le moteur ne cale jamais.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_force: Option<f32>,
+    /// Fermeté (N/m ou N·m/rad) avec laquelle il tient `position`, comme un ressort ou un gaz
+    /// comprimé. Sans elle, il s'y rend à vitesse réglée et la tient fermement.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stiffness: Option<f32>,
 }
 
 impl JointMotor {
@@ -124,6 +128,12 @@ impl JointMotor {
                 return Err(format!("motor.{name} : valeur non finie"));
             }
         }
+        if self.stiffness.is_some() && self.position.is_none() {
+            return Err(
+                "motor.stiffness : donner aussi « position », celle qu'il tient".to_owned(),
+            );
+        }
+        optional_positive("motor.stiffness", self.stiffness)?;
         optional_positive("motor.max_force", self.max_force)
     }
 
@@ -329,6 +339,9 @@ macro_rules! joint_components {
                 }
                 if let Some(motor) = &self.motor {
                     motor.validate()?;
+                    if motor.stiffness.is_some() && !turns {
+                        return Err("motor.stiffness ne sert qu'à hinge et slider".to_owned());
+                    }
                 }
                 optional_positive("length", self.length)?;
                 optional_positive("stiffness", self.stiffness)?;
@@ -643,7 +656,10 @@ macro_rules! joint_set {
                         }
                         continue;
                     }
-                    let Some(motor) = link.settings.motor.filter(|_| kind != JointKind::Rope)
+                    let Some(motor) = link
+                        .settings
+                        .motor
+                        .filter(|m| kind != JointKind::Rope && m.stiffness.is_none())
                     else {
                         continue;
                     };
@@ -837,7 +853,12 @@ macro_rules! joint_set {
                         out.set_limits(axis, [low * kind.unit(), high * kind.unit()]);
                     }
                     if let Some(motor) = joint.motor {
-                        out.set_motor_velocity(axis, 0.0, MOTOR_GAIN);
+                        if let (Some(stiffness), Some(at)) = (motor.stiffness, motor.position) {
+                            out.set_motor_model(axis, rp::MotorModel::ForceBased);
+                            out.set_motor_position(axis, at * kind.unit(), stiffness, 0.0);
+                        } else {
+                            out.set_motor_velocity(axis, 0.0, MOTOR_GAIN);
+                        }
                         out.set_motor_max_force(axis, motor.max_force.unwrap_or(f32::MAX));
                     } else if joint.friction > 0.0 {
                         out.set_motor_velocity(axis, 0.0, MOTOR_GAIN);

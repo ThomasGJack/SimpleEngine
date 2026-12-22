@@ -67,7 +67,12 @@ const USUAL: &[(&str, &str)] = &[
 
 /// Composants gérés par le moteur pendant la partie (ou par l'arbre de la Hiérarchie) : les ajouter
 /// à la main n'a pas de sens, le menu ne les propose pas.
-pub const ENGINE_COMPONENTS: [&str; 25] = [
+pub const ENGINE_COMPONENTS: [&str; 31] = [
+    "Bolt",
+    "Cable",
+    "ElectricState",
+    "Power",
+    "Shock",
     "CameraFollow",
     "Combatant",
     "Crafting",
@@ -75,6 +80,7 @@ pub const ENGINE_COMPONENTS: [&str; 25] = [
     "DialogueState",
     "DungeonInstance",
     "Emote",
+    "GasPiston",
     "Held",
     "Interaction",
     "Job",
@@ -119,7 +125,13 @@ pub fn starting_value(name: &str) -> Value {
         "Creature" => json!({"kind": "loup", "health": 50}),
         "CreatureSpawner" => json!({"creature": "loup", "max": 3, "every": 30}),
         "Crop" => json!({"kind": "blé", "growth": 0}),
+        "Electric" => json!({"device": {"lamp": {"volts": 230, "watts": 10}}}),
         "Estate" => json!({"name": "Maison", "price": 1000}),
+        "GasBlast" => json!({"tnt": 1}),
+        "GasLink" => json!({"diameter": 0.1}),
+        "GasVolume" => {
+            json!({"size": [4, 2.5, 4], "shape": "box", "contents": [{"gas": "air", "mass": 48.2}]})
+        }
         "GrassField" => json!({"area": [20, 20]}),
         "Landmark" => json!({"kind": "mairie"}),
         "LifeObject" => json!({"activities": ["s'asseoir"]}),
@@ -132,6 +144,8 @@ pub fn starting_value(name: &str) -> Value {
         "Npc" => json!({"brain": "villageois"}),
         "NpcPlace" => json!({"tag": "maison"}),
         "Phone" => json!({"number": "0600000000"}),
+        "RoomAir" => json!({"size": [4, 2.5, 4], "opening": [0.9, 2.0]}),
+        "Spray" => json!({"liters_per_minute": 100, "radius": 1.0}),
         "RealMaterial" => json!({"material": "acier"}),
         "ResourceNode" => json!({"kind": "arbre", "charges": 5}),
         "ScatterField" => json!({"model": "@cube", "count": 50, "area": [20, 20]}),

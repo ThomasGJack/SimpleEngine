@@ -134,4 +134,23 @@ fn touch_controls_come_from_the_gamepad_or_from_the_ai() {
         )
         .unwrap_err();
     assert!(e.contains("hors de l'écran"), "{e}");
+
+    // Parties en ligne : un autre fichier, et rien ne change pour le jeu en solo.
+    assert_eq!(v["touch"]["online"]["source"], "moteur");
+    let online =
+        json!([{ "kind": "button", "at": [0.9, 0.8], "label": "Agir", "binding": "Key:KeyE" }]);
+    let e = rig
+        .call("set_touch_controls", json!({ "online": true }))
+        .unwrap_err();
+    assert!(e.contains("controls"), "{e}");
+    let done = rig
+        .call(
+            "set_touch_controls",
+            json!({ "online": true, "controls": online }),
+        )
+        .unwrap();
+    assert_eq!(done["file"], "touch_online.toml");
+    let v = rig.call("get_mobile_settings", json!({})).unwrap();
+    assert_eq!(v["touch"]["online"]["controls"][0]["label"], "Agir");
+    assert_eq!(v["touch"]["controls"][0]["label"], "Sauter");
 }

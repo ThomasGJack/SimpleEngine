@@ -84,6 +84,8 @@ properties! {
     BoilingPoint = "boiling_point", "K", "point d'ébullition", 4.0, 6500.0;
     /// Résistivité électrique.
     ElectricalResistivity = "electrical_resistivity", "ohm.m", "résistivité électrique", 1e-9, 1e26;
+    /// Hausse relative de la résistivité par kelvin, autour de 20 °C.
+    ResistivityTemperatureCoefficient = "resistivity_temperature_coefficient", "1/K", "effet de la température sur la résistivité", -0.1, 0.1;
     /// Émissivité infrarouge.
     Emissivity = "emissivity", "1", "émissivité", 0.0, 1.0;
     /// Indice de réfraction à 590 nm.
@@ -92,6 +94,25 @@ properties! {
     Viscosity = "viscosity", "Pa.s", "viscosité", 1e-7, 1e14;
     /// Tension de surface d'un liquide.
     SurfaceTension = "surface_tension", "N/m", "tension de surface", 1e-6, 5.0;
+    /// Température de surface à laquelle une flamme voisine l'allume (solide), ou à laquelle
+    /// il s'allume seul (liquide, gaz).
+    IgnitionTemperature = "ignition_temperature", "K", "température d'inflammation", 100.0, 2000.0;
+    /// Point d'éclair d'un liquide : au-dessus, une flamme allume ses vapeurs.
+    FlashPoint = "flash_point", "K", "point d'éclair", 50.0, 900.0;
+    /// Pouvoir calorifique : chaleur dégagée par kilogramme brûlé.
+    HeatOfCombustion = "heat_of_combustion", "MJ/kg", "pouvoir calorifique", 0.1, 145.0;
+    /// Chaleur à fournir pour changer un kilogramme de solide en gaz combustibles.
+    HeatOfGasification = "heat_of_gasification", "MJ/kg", "chaleur de gazéification", 0.1, 20.0;
+    /// Chaleur latente de fusion.
+    HeatOfFusion = "heat_of_fusion", "kJ/kg", "chaleur de fusion", 0.1, 10000.0;
+    /// Chaleur latente de vaporisation.
+    HeatOfVaporization = "heat_of_vaporization", "kJ/kg", "chaleur de vaporisation", 1.0, 100000.0;
+    /// Part de la masse qui reste en charbon ou en cendre.
+    CharYield = "char_yield", "1", "part de charbon", 0.0, 1.0;
+    /// Suie produite par kilogramme brûlé.
+    SootYield = "soot_yield", "1", "rendement en suie", 0.0, 1.0;
+    /// Part de la chaleur des flammes qui part en rayonnement.
+    RadiantFraction = "radiant_fraction", "1", "part rayonnée", 0.0, 1.0;
 }
 
 impl Property {
