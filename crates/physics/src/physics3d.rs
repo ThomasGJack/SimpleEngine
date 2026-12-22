@@ -732,6 +732,8 @@ pub struct Physics3d {
     pushers: BTreeMap<Entity, rp::ColliderHandle>,
     /// Impulsions reçues au dernier pas par ces véhicules (N·s).
     reactions: BTreeMap<Entity, Vec3>,
+    /// Eau où marchent les personnages.
+    pub(crate) waters: Option<crate::WaterMap>,
     /// Impulsions à rendre au prochain pas (choc réglé par un autre système, N·s).
     owed: BTreeMap<Entity, Vec3>,
 }
@@ -779,6 +781,7 @@ impl Default for Physics3d {
             workers: Default::default(),
             pushers: Default::default(),
             reactions: Default::default(),
+            waters: None,
             owed: Default::default(),
             knocks: Default::default(),
             listened: Default::default(),

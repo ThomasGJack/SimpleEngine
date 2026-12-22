@@ -141,6 +141,12 @@ fn add_layer(tank: &mut LiquidTank, layer: LiquidLayer) {
     }
 }
 
+/// Ajoute `volume` m³ de `liquid` dans une cuve.
+pub(crate) fn pour_into(tank: &mut LiquidTank, liquid: &str, volume: f64) {
+    let liquid = liquid.to_owned();
+    add_layer(tank, LiquidLayer { liquid, volume });
+}
+
 /// Range les couches de la plus dense à la plus légère. `None` si un liquide est inconnu.
 fn sort_layers(
     tank: &mut LiquidTank,

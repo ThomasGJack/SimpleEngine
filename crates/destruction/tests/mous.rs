@@ -206,7 +206,10 @@ fn a_foam_block_floats_at_the_right_height_and_a_rubber_one_sinks() {
         let mut e = engine(true);
         e.world.spawn((
             Transform3d::from_xyz(0.0, 3.0, 0.0),
-            serde_json::from_str::<Water>(r#"{"size": [40.0, 40.0], "depth": 3.0}"#).unwrap(),
+            serde_json::from_str::<Water>(
+                r#"{"size": [40.0, 40.0], "depth": 3.0, "wave_height": 0.0}"#,
+            )
+            .unwrap(),
         ));
         let s = soft(
             &mut e,
