@@ -1,0 +1,662 @@
+//! Étendues qui coulent dans le monde du jeu : lecture du décor, sources, vannes, pluie.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use bevy_ecs::component::Component;
+use bevy_ecs::entity::Entity;
+use bevy_ecs::world::World;
+use glam::{Vec2, Vec3};
+use se_command::entity_by_id;
+use se_ecs::{
+    EntityId, Environment, FlowEdge, LiquidFlow, LiquidGate, LiquidSource, LiquidTank, Transform3d,
+};
+use se_physics::{Physics3d, Scenery3d};
+
+use super::bed::{Bounds, read_bed, region_of};
+use super::grid::{Edge, FlowGrid, Flowing, UNITS};
+use crate::tank::pour_into;
+use crate::{Cache, LiquidReport, Sheet, Stream};
+
+/// Ticks entre deux examens d'un décor qui change.
+const SETTLE: u32 = 4;
+/// Pluie d'une météo de précipitations 1 (mm/h) : une forte averse.
+const DOWNPOUR: f64 = 20.0;
+/// Hauteur de pluie ajoutée d'un coup (m) : entre deux ajouts, l'eau calme peut dormir.
+const SPRINKLE: f64 = 5e-5;
+
+/// Vanne posée : ses arêtes et ce qu'elle valait.
+#[derive(Debug, Clone, PartialEq)]
+struct Placed {
+    gate: LiquidGate,
+    at: Transform3d,
+    faces: Vec<(u32, u32, usize)>,
+}
+
+/// L'eau d'une étendue à la fin d'un tick : lecture seule, partagée sans copie.
+#[derive(Debug, Clone)]
+pub struct FlowView {
+    pub(super) grid: Arc<FlowGrid>,
+    /// Coin le plus petit, à l'altitude de l'entité.
+    pub(super) origin: Vec3,
+}
+
+/// État d'une étendue [`LiquidFlow`] : l'eau, case par case.
+#[derive(Component, Debug, Clone)]
+pub struct FlowField {
+    pub(super) view: FlowView,
+    /// Le liquide de départ est versé.
+    pub(super) filled: bool,
+    /// Décor lu : révision, puis objets triés.
+    revision: Option<u64>,
+    /// La physique a eu un tick pour lire la scène.
+    met: bool,
+    scenery: Vec<[u32; 6]>,
+    wait: u32,
+    /// Reste de débit de chaque source (m³), plus petit qu'une unité de hauteur.
+    owed: BTreeMap<Entity, f64>,
+    /// Pluie moins absorption qui attend (m).
+    sky: f64,
+    gates: BTreeMap<Entity, Placed>,
+}
+
+/// Ce que le liquide fait en un point.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FlowSample {
+    /// Altitude de la surface (m).
+    pub surface: f32,
+    /// Altitude du sol (m).
+    pub bed: f32,
+    /// Courant (X, Z) en m/s.
+    pub velocity: Vec2,
+    /// Pente de la surface (X, Z).
+    pub slope: Vec2,
+}
+
+impl FlowSample {
+    /// Épaisseur de liquide (m).
+    #[must_use]
+    pub fn depth(&self) -> f32 {
+        self.surface - self.bed
+    }
+}
+
+impl FlowView {
+    /// Grille de calcul.
+    #[must_use]
+    pub fn grid(&self) -> &FlowGrid {
+        &self.grid
+    }
+
+    /// Coin le plus petit de l'étendue ; les hauteurs de la grille partent de son altitude.
+    #[must_use]
+    pub fn origin(&self) -> Vec3 {
+        self.origin
+    }
+
+    /// Case sous un point du monde.
+    #[must_use]
+    pub fn cell_at(&self, p: Vec3) -> Option<(u32, u32)> {
+        let x = ((p.x - self.origin.x) / self.grid.cell()).floor();
+        let z = ((p.z - self.origin.z) / self.grid.cell()).floor();
+        let [w, h] = self.grid.size();
+        (x >= 0.0 && z >= 0.0 && x < w as f32 && z < h as f32).then_some((x as u32, z as u32))
+    }
+
+    /// Surface et courant en un point, interpolés entre les cases mouillées. `None` au sec.
+    #[must_use]
+    pub fn sample(&self, p: Vec3) -> Option<FlowSample> {
+        let here = self.cell_at(p)?;
+        if self.grid.depth(here.0, here.1) <= 0.0 {
+            return None;
+        }
+        let cell = self.grid.cell();
+        let fx = (p.x - self.origin.x) / cell - 0.5;
+        let fz = (p.z - self.origin.z) / cell - 0.5;
+        let (x0, z0) = (fx.floor(), fz.floor());
+        let (tx, tz) = (fx - x0, fz - z0);
+        let [w, h] = self.grid.size();
+        let (mut surface, mut velocity, mut total) = (0.0, Vec2::ZERO, 0.0);
+        for (dx, dz) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
+            let x = (x0 + dx).clamp(0.0, (w - 1) as f32) as u32;
+            let z = (z0 + dz).clamp(0.0, (h - 1) as f32) as u32;
+            if self.grid.depth(x, z) <= 0.0 {
+                continue;
+            }
+            let weight =
+                (if dx > 0.0 { tx } else { 1.0 - tx }) * (if dz > 0.0 { tz } else { 1.0 - tz });
+            surface += weight * self.grid.surface(x, z);
+            velocity += weight * Vec2::from(self.grid.velocity(x, z));
+            total += weight;
+        }
+        if total <= 1e-6 {
+            return None;
+        }
+        let level = |x: Option<u32>, z: Option<u32>| match (x, z) {
+            (Some(x), Some(z)) if x < w && z < h && self.grid.depth(x, z) > 0.0 => {
+                Some(self.grid.surface(x, z))
+            }
+            _ => None,
+        };
+        let middle = self.grid.surface(here.0, here.1);
+        // Pente entre les voisines mouillées ; au bord, d'un seul côté.
+        let tilt = |before: Option<f32>, after: Option<f32>| match (before, after) {
+            (Some(a), Some(b)) => (b - a) / (2.0 * cell),
+            (Some(a), None) => (middle - a) / cell,
+            (None, Some(b)) => (b - middle) / cell,
+            (None, None) => 0.0,
+        };
+        let (x, z) = here;
+        Some(FlowSample {
+            surface: self.origin.y + surface / total,
+            bed: self.origin.y + self.grid.bed(x, z),
+            velocity: velocity / total,
+            slope: Vec2::new(
+                tilt(
+                    level(x.checked_sub(1), Some(z)),
+                    level(Some(x + 1), Some(z)),
+                ),
+                tilt(
+                    level(Some(x), z.checked_sub(1)),
+                    level(Some(x), Some(z + 1)),
+                ),
+            ),
+        })
+    }
+}
+
+impl FlowField {
+    /// Champ sec aux dimensions de `flow`.
+    ///
+    /// # Errors
+    /// Taille ou case refusée.
+    pub fn new(flow: &LiquidFlow, center: Vec3) -> Result<Self, String> {
+        if !flow.size.iter().all(|s| s.is_finite() && *s > 0.0) {
+            return Err(format!(
+                "« size » de l'étendue : deux longueurs positives attendues, reçu {:?}",
+                flow.size
+            ));
+        }
+        let (cells, cell, origin) = Self::layout(flow, center);
+        Ok(Self::restored(FlowGrid::new(cells, cell)?, origin, false))
+    }
+
+    /// Champ dont le décor reste à lire.
+    pub(super) fn restored(grid: FlowGrid, origin: Vec3, filled: bool) -> Self {
+        Self {
+            view: FlowView {
+                grid: Arc::new(grid),
+                origin,
+            },
+            filled,
+            revision: None,
+            met: false,
+            scenery: Vec::new(),
+            wait: 0,
+            owed: BTreeMap::new(),
+            sky: 0.0,
+            gates: BTreeMap::new(),
+        }
+    }
+
+    /// Vue partagée de l'eau. À rendre avant le tick suivant : sinon la grille est recopiée.
+    #[must_use]
+    pub fn view(&self) -> &FlowView {
+        &self.view
+    }
+
+    /// Voir [`FlowView::grid`].
+    #[must_use]
+    pub fn grid(&self) -> &FlowGrid {
+        &self.view.grid
+    }
+
+    fn grid_mut(&mut self) -> &mut FlowGrid {
+        Arc::make_mut(&mut self.view.grid)
+    }
+
+    /// Voir [`FlowView::sample`].
+    #[must_use]
+    pub fn sample(&self, p: Vec3) -> Option<FlowSample> {
+        self.view.sample(p)
+    }
+
+    /// `true` si le champ correspond encore aux réglages.
+    fn fits(&self, flow: &LiquidFlow, center: Vec3) -> bool {
+        Self::layout(flow, center) == (self.grid().size(), self.grid().cell(), self.view.origin)
+    }
+
+    fn layout(flow: &LiquidFlow, center: Vec3) -> ([u32; 2], f32, Vec3) {
+        let cells = flow
+            .size
+            .map(|s| (s / flow.cell).round().clamp(1.0, 1e6) as u32);
+        let half = Vec2::new(cells[0] as f32, cells[1] as f32) * flow.cell / 2.0;
+        (cells, flow.cell, center - Vec3::new(half.x, 0.0, half.y))
+    }
+
+    /// Relit le décor qui a changé.
+    fn examine(&mut self, world: &World) {
+        self.wait = self.wait.saturating_sub(1);
+        let Some(physics) = world.get_resource::<Physics3d>() else {
+            // Sans physique, le sol est plat.
+            self.revision.get_or_insert(0);
+            return;
+        };
+        let revision = physics.scenery_revision();
+        // Au premier tick, la physique n'a pas encore lu la scène.
+        let early = revision == 0 && !std::mem::replace(&mut self.met, true);
+        let first = self.revision.is_none();
+        if early || self.revision == Some(revision) || (self.wait > 0 && !first) {
+            return;
+        }
+        self.wait = SETTLE;
+        self.revision = Some(revision);
+        let mut scenery: Vec<(Bounds, Scenery3d)> = physics
+            .scenery(|_| true)
+            .into_iter()
+            .map(|s| (Bounds::of(&s), s))
+            .collect();
+        scenery.sort_by_key(|(b, _)| b.key());
+        let keys: Vec<[u32; 6]> = scenery.iter().map(|(b, _)| b.key()).collect();
+        let regions = if first {
+            let [w, h] = self.grid().size();
+            vec![[0..w, 0..h]]
+        } else {
+            changed(&self.scenery, &keys)
+                .iter()
+                .map(|b| region_of(self.grid(), self.view.origin, b))
+                .collect()
+        };
+        let origin = self.view.origin;
+        for region in &regions {
+            read_bed(self.grid_mut(), origin, &scenery, region);
+        }
+        if !regions.is_empty() {
+            // Relire un muret efface la vanne posée dessus.
+            self.gates.clear();
+        }
+        self.scenery = keys;
+    }
+
+    fn pour_start(&mut self, flow: &LiquidFlow) {
+        self.filled = true;
+        let (cell, origin) = (self.grid().cell(), self.view.origin);
+        for pool in &flow.pools {
+            self.grid_mut().fill(pool.level - origin.y, |x, z| {
+                let px = origin.x + (x as f32 + 0.5) * cell;
+                let pz = origin.z + (z as f32 + 0.5) * cell;
+                (pool.min[0]..=pool.max[0]).contains(&px)
+                    && (pool.min[1]..=pool.max[1]).contains(&pz)
+            });
+        }
+    }
+
+    /// Cases d'un disque ; au moins celle du centre.
+    fn disc(&self, at: Vec3, radius: f32) -> Vec<(u32, u32)> {
+        let cell = self.grid().cell();
+        let reach = (radius.clamp(0.0, 50.0) / cell).ceil() as i64;
+        let Some((cx, cz)) = self.view.cell_at(at) else {
+            return Vec::new();
+        };
+        let [w, h] = self.grid().size().map(i64::from);
+        let mut cells = Vec::new();
+        for z in (i64::from(cz) - reach).max(0)..=(i64::from(cz) + reach).min(h - 1) {
+            for x in (i64::from(cx) - reach).max(0)..=(i64::from(cx) + reach).min(w - 1) {
+                let dx = self.view.origin.x + (x as f32 + 0.5) * cell - at.x;
+                let dz = self.view.origin.z + (z as f32 + 0.5) * cell - at.z;
+                if dx.hypot(dz) <= radius {
+                    cells.push((x as u32, z as u32));
+                }
+            }
+        }
+        if cells.is_empty() {
+            cells.push((cx, cz));
+        }
+        cells
+    }
+
+    /// Verse (ou aspire, si négatif) `volume` m³ autour d'un point ; renvoie ce qui est passé.
+    pub fn pour(&mut self, at: Vec3, radius: f32, volume: f64) -> f64 {
+        let cells = self.disc(at, radius);
+        let mut left = volume;
+        for (i, (x, z)) in cells.iter().enumerate() {
+            left -= self
+                .grid_mut()
+                .pour(*x, *z, left / (cells.len() - i) as f64);
+        }
+        volume - left
+    }
+
+    /// Pose ou déplace les vannes.
+    fn set_gates(&mut self, gates: &[(Entity, LiquidGate, Transform3d)]) {
+        let gone: Vec<Entity> = self
+            .gates
+            .keys()
+            .filter(|e| !gates.iter().any(|(g, ..)| g == *e))
+            .copied()
+            .collect();
+        for entity in gone {
+            if let Some(old) = self.gates.remove(&entity) {
+                for (x, z, axis) in old.faces {
+                    self.grid_mut().set_wall(x, z, axis, None, None);
+                }
+            }
+        }
+        for (entity, gate, at) in gates {
+            let same = self.gates.get(entity);
+            if same.is_some_and(|p| p.gate == *gate && p.at == *at) {
+                continue;
+            }
+            let faces = match same {
+                // Même place, seule l'ouverture change.
+                Some(p) if p.at == *at && p.gate.width == gate.width => p.faces.clone(),
+                _ => {
+                    for (x, z, axis) in same.map(|p| p.faces.clone()).unwrap_or_default() {
+                        self.grid_mut().set_wall(x, z, axis, None, None);
+                    }
+                    self.crossed(gate, at)
+                }
+            };
+            let foot = at.translation.y - self.view.origin.y;
+            let opening = gate.opening.clamp(0.0, 1.0);
+            let (sill, lid) = if opening <= 0.0 {
+                (Some(foot + gate.height.max(0.0)), None)
+            } else {
+                (None, Some(foot + gate.height.max(0.0) * opening))
+            };
+            for (x, z, axis) in &faces {
+                self.grid_mut().set_wall(*x, *z, *axis, sill, lid);
+            }
+            let placed = Placed {
+                gate: *gate,
+                at: *at,
+                faces,
+            };
+            self.gates.insert(*entity, placed);
+        }
+    }
+
+    /// Arêtes entre deux cases situées de part et d'autre d'une vanne.
+    fn crossed(&self, gate: &LiquidGate, at: &Transform3d) -> Vec<(u32, u32, usize)> {
+        let along = at.quat() * Vec3::X;
+        let along = Vec2::new(along.x, along.z).normalize_or(Vec2::X);
+        let across = along.perp();
+        let cell = self.grid().cell();
+        let center = Vec2::new(at.translation.x, at.translation.z);
+        let half = gate.width.max(0.0) / 2.0;
+        // Côté et place le long de la plaque d'un centre de case.
+        let place = |x: u32, z: u32| {
+            let p = Vec2::new(
+                self.view.origin.x + (x as f32 + 0.5) * cell,
+                self.view.origin.z + (z as f32 + 0.5) * cell,
+            ) - center;
+            (p.dot(across), p.dot(along))
+        };
+        let reach = Vec3::new(half + cell, 0.0, half + cell);
+        let bounds = Bounds {
+            min: at.translation - reach,
+            max: at.translation + reach,
+        };
+        let [xs, zs] = region_of(self.grid(), self.view.origin, &bounds);
+        let mut faces = Vec::new();
+        for z in zs {
+            for x in xs.clone() {
+                let (side, along) = place(x, z);
+                for (axis, (dx, dz)) in [(1, 0), (0, 1)].into_iter().enumerate() {
+                    let (next, beyond) = place(x + dx, z + dz);
+                    if (side < 0.0) == (next < 0.0) {
+                        continue;
+                    }
+                    let cut = along + (beyond - along) * side / (side - next);
+                    if cut.abs() <= half + cell * 0.01 {
+                        faces.push((x, z, axis));
+                    }
+                }
+            }
+        }
+        faces
+    }
+
+    fn step(&mut self, flow: &LiquidFlow, flowing: Flowing, sky: f64, dt: f32) {
+        let base = self.view.origin.y;
+        self.grid_mut().set_edges(flow.edges.map(|edge| match edge {
+            FlowEdge::Open => Edge::Open,
+            FlowEdge::Wall => Edge::Wall,
+            FlowEdge::Level(level) => Edge::Level(level - base),
+        }));
+        self.sky += (sky - f64::from(flow.absorption.max(0.0))) / 3.6e6 * f64::from(dt);
+        if self.sky.abs() >= SPRINKLE {
+            let whole = (self.sky * f64::from(UNITS)).trunc();
+            self.sky -= whole / f64::from(UNITS);
+            self.grid_mut().sprinkle(whole as i32);
+        }
+        self.grid_mut().step(flowing, dt);
+    }
+}
+
+/// Boîtes présentes dans une seule des deux listes triées, réunies quand elles se touchent.
+fn changed(old: &[[u32; 6]], new: &[[u32; 6]]) -> Vec<Bounds> {
+    let (mut i, mut j) = (0, 0);
+    let mut out: Vec<Bounds> = Vec::new();
+    let mut push = |key: [u32; 6]| {
+        let v = key.map(f32::from_bits);
+        let mut b = Bounds {
+            min: Vec3::new(v[0], v[1], v[2]),
+            max: Vec3::new(v[3], v[4], v[5]),
+        };
+        while let Some(at) = out.iter().position(|o| {
+            o.min.x <= b.max.x && o.max.x >= b.min.x && o.min.z <= b.max.z && o.max.z >= b.min.z
+        }) {
+            b = b.union(out.swap_remove(at));
+        }
+        out.push(b);
+    };
+    while i < old.len() || j < new.len() {
+        match (old.get(i), new.get(j)) {
+            (Some(a), Some(b)) if a == b => (i, j) = (i + 1, j + 1),
+            (Some(a), Some(b)) if a < b => {
+                push(*a);
+                i += 1;
+            }
+            (Some(a), None) => {
+                push(*a);
+                i += 1;
+            }
+            (_, Some(b)) => {
+                push(*b);
+                j += 1;
+            }
+            (None, None) => break,
+        }
+    }
+    out
+}
+
+type Source = (Entity, Option<EntityId>, LiquidSource, Vec3);
+
+/// Un pas de toutes les étendues.
+pub(crate) fn step_flows(
+    world: &mut World,
+    cache: &mut Cache,
+    dt: f32,
+    gravity: f32,
+    report: &mut LiquidReport,
+) -> Vec<Stream> {
+    let mut query = world.query::<(Entity, Option<&EntityId>, &LiquidFlow, &Transform3d)>();
+    let mut flows: Vec<(Entity, Option<EntityId>, LiquidFlow, Vec3)> = query
+        .iter(world)
+        .map(|(e, id, flow, t)| (e, id.copied(), flow.clone(), t.translation))
+        .collect();
+    let mut old = world.query_filtered::<Entity, bevy_ecs::query::With<FlowField>>();
+    let orphans: Vec<Entity> = old
+        .iter(world)
+        .filter(|e| world.get::<LiquidFlow>(*e).is_none())
+        .collect();
+    for entity in orphans {
+        world.entity_mut(entity).remove::<FlowField>();
+    }
+    let mut streams = Vec::with_capacity(flows.len());
+    if flows.is_empty() {
+        return streams;
+    }
+    flows.sort_by_key(|(e, id, ..)| (id.map_or(u64::MAX, |i| i.0), *e));
+
+    let mut query = world.query::<(Entity, Option<&EntityId>, &LiquidSource, &Transform3d)>();
+    let mut sources: Vec<Source> = query
+        .iter(world)
+        .map(|(e, id, s, t)| (e, id.copied(), *s, t.translation))
+        .collect();
+    sources.sort_by_key(|(e, id, ..)| (id.map_or(u64::MAX, |i| i.0), *e));
+    let mut query = world.query::<(Entity, Option<&EntityId>, &LiquidGate, &Transform3d)>();
+    let mut gates: Vec<_> = query
+        .iter(world)
+        .map(|(e, id, g, t)| (id.map_or(u64::MAX, |i| i.0), e, *g, *t))
+        .collect();
+    gates.sort_by_key(|(id, e, ..)| (*id, *e));
+    let gates: Vec<_> = gates.into_iter().map(|(_, e, g, t)| (e, g, t)).collect();
+    let weather = world
+        .query::<&Environment>()
+        .iter(world)
+        .next()
+        .map_or(0.0, |e| f64::from(e.weather.precipitation()) * DOWNPOUR);
+
+    // Ce que les pompes envoient ailleurs : cible, liquide, volume.
+    let mut sent: Vec<(EntityId, String, f64)> = Vec::new();
+    for (entity, id, flow, center) in &flows {
+        let fluid = match cache.fluid(&flow.liquid) {
+            Ok(fluid) => fluid,
+            Err(e) => {
+                report.problems.push(e);
+                continue;
+            }
+        };
+        // Le champ sort du monde le temps du calcul : il est trop gros pour être copié.
+        let mut field = match world.entity_mut(*entity).take::<FlowField>() {
+            Some(mut field) if field.fits(flow, *center) => {
+                field.examine(world);
+                field
+            }
+            _ => match FlowField::new(flow, *center) {
+                Ok(mut field) => {
+                    field.examine(world);
+                    field
+                }
+                Err(e) => {
+                    let id = id.map_or_else(String::new, |i| format!(" {i}"));
+                    report.problems.push(format!("étendue{id} : {e}"));
+                    continue;
+                }
+            },
+        };
+        if field.revision.is_none() {
+            // Sans sol connu, l'eau attend.
+            world.entity_mut(*entity).insert(field);
+            continue;
+        }
+        if !field.filled {
+            field.pour_start(flow);
+        }
+        field.set_gates(&gates);
+        for (source, id, settings, at) in &sources {
+            run_source(
+                &mut field,
+                (*source, *id, *settings, *at),
+                &flow.liquid,
+                dt,
+                &mut sent,
+            );
+        }
+        let flowing = Flowing {
+            density: fluid.density as f32,
+            viscosity: fluid.viscosity.value as f32,
+            roughness: flow.roughness.max(0.0),
+            yield_stress: flow.yield_stress.max(0.0),
+            gravity,
+        };
+        field.step(flow, flowing, weather + f64::from(flow.rain), dt);
+        world.entity_mut(*entity).insert(field);
+    }
+    for (target, liquid, volume) in sent {
+        deliver(world, target, &liquid, volume, report);
+    }
+    for (entity, id, flow, _) in flows {
+        if let (Some(field), Ok(fluid)) =
+            (world.get::<FlowField>(entity), cache.fluid(&flow.liquid))
+            && field.revision.is_some()
+        {
+            let view = field.view.clone();
+            streams.push(Stream {
+                entity: Some(entity),
+                id,
+                fluid,
+                water: Sheet::Grid(view),
+            });
+        }
+    }
+    streams
+}
+
+fn run_source(
+    field: &mut FlowField,
+    (entity, _, source, at): Source,
+    liquid: &str,
+    dt: f32,
+    sent: &mut Vec<(EntityId, String, f64)>,
+) {
+    if !source.open || source.rate == 0.0 || !source.rate.is_finite() {
+        return;
+    }
+    if field.view.cell_at(at).is_none() {
+        return;
+    }
+    let owed =
+        field.owed.get(&entity).copied().unwrap_or(0.0) + f64::from(source.rate) * f64::from(dt);
+    let moved = field.pour(at, source.radius, owed);
+    // Une pompe à sec n'accumule pas de retard.
+    let left = if source.rate < 0.0 && moved > 0.5 * owed {
+        0.0
+    } else {
+        owed - moved
+    };
+    field.owed.insert(entity, left);
+    if moved < 0.0
+        && let Some(target) = source.into
+    {
+        sent.push((target, liquid.to_owned(), -moved));
+    }
+}
+
+/// Livre ce qu'une pompe envoie : dans une cuve, ou au sol près d'une entité.
+fn deliver(
+    world: &mut World,
+    target: EntityId,
+    liquid: &str,
+    volume: f64,
+    report: &mut LiquidReport,
+) {
+    let Ok(entity) = entity_by_id(world, target) else {
+        report.problems.push(format!(
+            "la cible {target} d'une pompe est introuvable : le liquide est perdu"
+        ));
+        return;
+    };
+    if let Some(mut tank) = world.get_mut::<LiquidTank>(entity) {
+        pour_into(&mut tank, liquid, volume);
+        return;
+    }
+    let Some(at) = world.get::<Transform3d>(entity).map(|t| t.translation) else {
+        return;
+    };
+    let mut fields = world.query::<(&LiquidFlow, &mut FlowField)>();
+    let found = fields
+        .iter_mut(world)
+        .find(|(flow, field)| flow.liquid == liquid && field.view.cell_at(at).is_some());
+    match found {
+        Some((_, mut field)) => {
+            field.pour(at, 0.5, volume);
+        }
+        None => report.problems.push(format!(
+            "la cible {target} d'une pompe n'est ni une cuve ni dans une étendue du même liquide : le liquide est perdu"
+        )),
+    }
+}

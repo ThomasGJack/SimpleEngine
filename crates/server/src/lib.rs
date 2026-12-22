@@ -517,6 +517,8 @@ impl GameServer {
             step,
         );
         se_destruction::stream::send(&mut self.net, &mut self.engine.world);
+        // Phase 161 : lacs, cuves et eau qui coule.
+        se_liquid::stream::send(&mut self.net, &mut self.engine.world);
         let step = self.engine.step().as_secs_f32();
         self.net.sync_environment(&mut self.engine.world, step);
         // Positions du tick qui vient de partir : base de la compensation de lag.
