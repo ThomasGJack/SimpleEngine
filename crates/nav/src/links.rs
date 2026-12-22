@@ -10,7 +10,7 @@ use bevy_ecs::prelude::{Component, World};
 use glam::{Quat, Vec2, Vec3};
 use se_command::EntityId;
 use se_ecs::Transform3d;
-use se_physics::{BodyKind, Collider3d, ColliderShape3d, RigidBody3d};
+use se_physics::{BodyKind, Collider3d, RigidBody3d};
 use serde::{Deserialize, Serialize};
 
 use crate::agent::{NavAgent, NavObstacle};
@@ -702,15 +702,8 @@ pub fn collect_solids(world: &mut World) -> Vec<(u64, NavSolid)> {
             && !c.sensor
             && body.is_none_or(|b| b.kind == BodyKind::Fixed)
         {
-            let half = match c.shape {
-                ColliderShape3d::Box { half_extents } => half_extents,
-                ColliderShape3d::Sphere { radius } => Vec3::splat(radius),
-                ColliderShape3d::Capsule {
-                    half_height,
-                    radius,
-                } => Vec3::new(radius, half_height + radius, radius),
-            };
-            (half, c.offset)
+            let (low, high) = c.shape.bounds();
+            ((high - low) * 0.5, c.offset + (low + high) * 0.5)
         } else {
             continue;
         };
@@ -748,6 +741,8 @@ pub fn collect_links(world: &mut World) -> Vec<NavLinkDef> {
 
 #[cfg(test)]
 mod tests {
+    use se_physics::ColliderShape3d;
+
     use super::*;
 
     #[test]

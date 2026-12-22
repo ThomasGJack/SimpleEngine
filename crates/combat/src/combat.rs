@@ -10,7 +10,7 @@ use se_command::{EntityId, Noise, Noises};
 use se_ecs::{Transform, Transform3d};
 use se_net::{CombatEvent, FireRequest, NetId};
 use se_physics::{
-    Aabb, Collider, Collider3d, ColliderShape, ColliderShape3d, CollisionLayer, CollisionMask,
+    Aabb, Collider, Collider3d, ColliderShape3d, CollisionLayer, CollisionMask,
     Physics3d, QueryFilter3d, RayQuery3d, RigidBody, ray_shape,
 };
 use serde::Serialize;
@@ -138,7 +138,7 @@ fn body_shape(collider: Option<&Collider3d>) -> (ColliderShape3d, Vec3) {
             },
             Vec3::Y * 0.9,
         ),
-        |c| (c.shape, c.offset),
+        |c| (c.shape.clone(), c.offset),
     )
 }
 
@@ -675,22 +675,11 @@ fn hurt(
 
 /// Hauteur des yeux au-dessus des pieds : 20 cm sous le haut du corps (accroupi compris).
 fn eye_height(collider: &Collider3d) -> f32 {
-    let half = match collider.shape {
-        ColliderShape3d::Box { half_extents } => half_extents.y,
-        ColliderShape3d::Sphere { radius } => radius,
-        ColliderShape3d::Capsule {
-            half_height,
-            radius,
-        } => half_height + radius,
-    };
-    collider.offset.y + half - 0.2
+    collider.offset.y + collider.shape.bounds().1.y - 0.2
 }
 
 fn collider_half(c: &Collider) -> Vec2 {
-    match c.shape {
-        ColliderShape::Box { half_extents } => half_extents,
-        ColliderShape::Circle { radius } => Vec2::splat(radius),
-    }
+    c.shape.half_size()
 }
 
 fn entity_index(world: &mut World) -> BTreeMap<u32, Entity> {

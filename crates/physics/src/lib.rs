@@ -16,6 +16,9 @@
 //! prédiction des clients, en 3D ([`Physics3d::move_character`]) et en 2D
 //! ([`Physics::move_character`]).
 //!
+//! Phase 116 : articulations ([`joints`]), formes convexes, maillages et formes composées
+//! ([`shape2d`], [`shape3d`]), contacts par couple de vrais matériaux.
+//!
 //! Utilisation : `se_physics::install_physics(&mut engine, PhysicsConfig::default())?`.
 
 pub mod aabb;
@@ -29,10 +32,15 @@ pub mod error;
 mod family;
 pub mod glide;
 pub mod ground3d;
+pub mod joints;
 pub mod layers;
+mod pairs;
 pub mod physics3d;
+pub mod points;
 pub mod query3d;
 pub mod reference;
+pub mod shape2d;
+pub mod shape3d;
 pub mod statics;
 pub mod world;
 
@@ -41,18 +49,22 @@ pub use character::{
     CharacterConfig, CharacterInput, CharacterPush, CharacterState, CharacterStep, CharacterView,
 };
 pub use character3d::character_blockers;
-pub use components::{BodyKind, Collider, ColliderShape, RigidBody};
+pub use components::{BodyKind, Collider, RigidBody};
 pub use controller::CharacterController;
 pub use error::PhysicsError;
 pub use glide::{clear_between, stop_at_walls};
 pub use ground3d::ground_height_3d;
+pub use joints::{Joint2d, Joint3d, JointKind, JointMotor, JointState, Joints2d, Joints3d};
 pub use layers::{CollisionLayer, CollisionMask};
 pub use physics3d::{
-    Collider3d, ColliderShape3d, DEFAULT_GRAVITY_3D, Physics3d, Physics3dConfig, Physics3dStats,
-    PhysicsDriver, RigidBody3d, add_physics3d_systems, install_physics3d, physics3d_step,
+    Collider3d, DEFAULT_GRAVITY_3D, Physics3d, Physics3dConfig, Physics3dStats, PhysicsDriver,
+    RigidBody3d, add_physics3d_systems, install_physics3d, physics3d_step,
     register_physics3d_components,
 };
+pub use points::Shared;
 pub use query3d::{QueryFilter3d, RayHit3d, RayQuery3d, SweepHit3d, ray_in, ray_shape};
+pub use shape2d::{ColliderShape, ShapePart};
+pub use shape3d::{ColliderShape3d, ShapePart3d};
 pub use statics::{StaticCollider3d, StaticShape3d};
 pub use world::{
     DEFAULT_GRAVITY, Physics, PhysicsConfig, add_physics_systems, install_physics, physics_step,
