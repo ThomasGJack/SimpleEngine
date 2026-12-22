@@ -19,7 +19,7 @@ use bevy_ecs::query::{Or, With, Without};
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
 use glam::Mat4;
-use se_command::EntityId;
+use se_command::{EntityId, Signal, Signals};
 use se_core::{Engine, FixedStep, SimLod, Tick};
 use se_ecs::{Animator, ComponentRegistry, EcsError, Model3d, MoveLock, Transform3d};
 
@@ -466,10 +466,13 @@ fn act(world: &mut World, mut acting: Vec<Acting>, authority: bool, tick: u64) {
             position: transform.translation,
             yaw: transform.rotation.y,
         };
-        let (mut next, reached) = action::advance(&a.clip, a.span, at, a.moves && authority);
+        let (mut next, mut reached) = action::advance(&a.clip, a.span, at, a.moves && authority);
         if next != at {
             if let Some(RootMotionRule(rule)) = rule {
                 next.position = rule(world, a.entity, at.position, next.position);
+                for (_, place) in &mut reached {
+                    place.position = rule(world, a.entity, at.position, place.position);
+                }
             }
             if let Some(mut t) = world.get_mut::<Transform3d>(a.entity) {
                 t.translation = next.position;
@@ -494,6 +497,17 @@ fn act(world: &mut World, mut acting: Vec<Acting>, authority: bool, tick: u64) {
         }));
     }
     if !events.is_empty() {
+        // Scripts : `on_anim_event`, au tick suivant.
+        if authority && let Some(mut signals) = world.get_resource_mut::<Signals>() {
+            for e in &events {
+                signals.push(Signal::Anim {
+                    entity: e.entity,
+                    name: e.event.clone(),
+                    clip: e.clip.clone(),
+                    data: e.data.clone(),
+                });
+            }
+        }
         let mut log = world.get_resource_or_insert_with(AnimEvents::default);
         for e in events {
             log.push(e);

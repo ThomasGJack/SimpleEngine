@@ -41,6 +41,19 @@ pub(crate) fn code_tool_defs() -> Vec<ToolDef> {
             permission: Read,
         },
         ToolDef {
+            name: "script_api",
+            description: "Référence de l'API Luau, à lire avant d'écrire un script. Sans argument : modules et événements (on_start, on_contact…). `module` (ex. physics) ou `search` (texte cherché dans les noms et explications) : signature typée, explication et exemple exécutable de chaque fonction. `definitions` = true : tout le fichier de types .d.luau.",
+            schema: object(
+                json!({
+                    "module": { "type": "string" },
+                    "search": { "type": "string" },
+                    "definitions": { "type": "boolean" }
+                }),
+                &[],
+            ),
+            permission: Read,
+        },
+        ToolDef {
             name: "run_script_tests",
             description: "Lance les tests Luau (*.test.luau du dossier des scripts) dans la sandbox, chacun avec un monde neuf : test(nom, fn), expect(v).to_be / to_equal / to_be_truthy / to_be_near, expect_error(fn), use_script(\"x.luau\") pour appeler les fonctions d'un script. `file` : un seul fichier ; `filter` : nom de test contenant ce texte. Renvoie réussis/échoués avec message et ligne.",
             schema: object(
@@ -154,12 +167,87 @@ impl ToolContext<'_> {
             .iter()
             .map(ToString::to_string)
             .collect();
-        let items = complete(&source, line, column, &components);
+        let functions = se_script::api_functions(&self.engine.world);
+        let items = complete(&source, line, column, &components, &functions);
         let summary = format!(
             "{} proposition(s) pour « {name} » ligne {line}, colonne {column}",
             items.len()
         );
         Ok((vec![json_text(&json!({ "items": items }))], summary))
+    }
+
+    fn script_api(&self, args: &Map<String, Value>) -> Out {
+        let functions = se_script::api_functions(&self.engine.world);
+        if args.get("definitions").and_then(Value::as_bool) == Some(true) {
+            let summary = format!("types de {} fonction(s)", functions.len());
+            let text = se_script::definitions(&functions);
+            return Ok((vec![crate::ToolContent::Text(text)], summary));
+        }
+        let text = |key: &str| {
+            args.get(key)
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        };
+        let (module, search) = (text("module"), text("search"));
+        let mut modules: Vec<(&str, usize)> = Vec::new();
+        for f in &functions {
+            match modules.iter_mut().find(|(m, _)| *m == f.module) {
+                Some((_, count)) => *count += 1,
+                None => modules.push((&f.module, 1)),
+            }
+        }
+        let event = |e: &se_script::ApiEvent| json!({ "signature": e.signature(), "doc": e.doc, "example": e.example });
+        if module.is_none() && search.is_none() {
+            let list: Vec<Value> = modules
+                .iter()
+                .map(|(m, count)| {
+                    json!({ "module": m, "doc": se_script::module_doc(m), "functions": count })
+                })
+                .collect();
+            let events: Vec<Value> = se_script::API_EVENTS.iter().map(event).collect();
+            let summary = format!("{} module(s), {} fonction(s)", list.len(), functions.len());
+            return Ok((
+                vec![json_text(&json!({ "modules": list, "events": events }))],
+                summary,
+            ));
+        }
+        if let Some(m) = module
+            && !modules.iter().any(|(name, _)| *name == m)
+        {
+            let known: Vec<&str> = modules.iter().map(|(m, _)| *m).collect();
+            return Err(format!(
+                "module « {m} » introuvable, modules existants : {}",
+                known.join(", ")
+            ));
+        }
+        // Chaque mot cherché doit être présent, sans tenir compte des majuscules.
+        let words: Vec<String> = search
+            .unwrap_or_default()
+            .split_whitespace()
+            .map(str::to_lowercase)
+            .collect();
+        let matches = |name: &str, doc: &str| {
+            let text = format!("{name} {doc}").to_lowercase();
+            words.iter().all(|w| text.contains(w))
+        };
+        let found: Vec<Value> = functions
+            .iter()
+            .filter(|f| module.is_none_or(|m| f.module == m) && matches(&f.full_name(), &f.doc))
+            .map(|f| {
+                json!({ "name": f.full_name(), "signature": f.signature(), "doc": f.doc, "example": f.example })
+            })
+            .collect();
+        let events: Vec<Value> = se_script::API_EVENTS
+            .iter()
+            .filter(|e| module.is_none() && matches(e.name, e.doc))
+            .map(event)
+            .collect();
+        let summary = format!("{} fonction(s), {} événement(s)", found.len(), events.len());
+        Ok((
+            vec![json_text(&json!({ "functions": found, "events": events }))],
+            summary,
+        ))
     }
 
     fn run_script_tests(&self, args: &Map<String, Value>) -> Out {
@@ -240,6 +328,7 @@ impl ToolContext<'_> {
         Some(match tool {
             "check_script" => self.check_script(args),
             "complete_script" => self.complete_script(args),
+            "script_api" => self.script_api(args),
             "run_script_tests" => self.run_script_tests(args),
             "git_status" => self.git_status(),
             "git_diff" => self.git_diff(args),

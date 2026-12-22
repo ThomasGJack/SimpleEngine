@@ -11,6 +11,7 @@
 
 pub mod aabb;
 pub mod components;
+mod contacts;
 pub mod error;
 pub mod glide;
 pub mod ground3d;

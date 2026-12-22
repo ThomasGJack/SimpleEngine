@@ -22,7 +22,7 @@
 
 **Créer**
 - [L'éditeur](Editeur)
-- [Scripts Luau](Scripts-Luau)
+- [Scripts Luau](Scripts-Luau) · [API](API-Luau)
 - [L'IA et le MCP](IA-et-MCP)
 - [Rendu 2D et 3D](Rendu-2D-et-3D)
 - [Réalité virtuelle](Realite-virtuelle)

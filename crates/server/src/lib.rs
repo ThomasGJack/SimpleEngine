@@ -14,6 +14,8 @@ pub mod metrics;
 pub mod mods;
 pub mod persistence;
 pub mod resources;
+pub mod script_net;
+pub mod script_players;
 pub mod shard_tools;
 pub mod shutdown;
 pub mod social;
@@ -97,6 +99,8 @@ pub struct GameServer {
     pub xr: se_xr::XrServer,
     /// Phase 65 : ville vivante, si la scène contient un `LivingCity`.
     pub city: Option<se_living_city::CityServer>,
+    /// Phase 135 : joueurs annoncés aux scripts.
+    script_players: script_players::ScriptPlayers,
     next_tick: Instant,
     last_receive: Instant,
 }
@@ -188,6 +192,9 @@ impl GameServer {
         // Phase 69 : mini IA (cerveaux sur le navmesh, mini vies, dialogues, apprentissage
         // borné), avant les ressources pour que leurs scripts aient `living.*` et `talk.*`.
         install_mini_ia(&mut engine, &data_root, &asset_root_of(config), config)?;
+        // Phase 136 : physique, navigation et réseau dans les scripts.
+        se_script_api::install(&mut engine)?;
+        engine.world.insert_resource(se_script_api::NetRole::Server);
         if let Some(dir) = resources {
             let manager = resources::start_resources(&mut engine, dir)?;
             engine.world.insert_non_send(manager);
@@ -294,6 +301,7 @@ impl GameServer {
             mods: None,
             xr: se_xr::XrServer::default(),
             city,
+            script_players: script_players::ScriptPlayers::default(),
             next_tick: now,
             last_receive: now,
         })
@@ -357,6 +365,15 @@ impl GameServer {
                 }
             }
             equip_3d_avatars(&mut self.engine.world);
+            if self
+                .engine
+                .world
+                .contains_non_send::<se_script::ScriptHost>()
+            {
+                self.script_players
+                    .update(&mut self.engine.world, &self.engine.registry);
+                script_net::receive(&mut self.net, &mut self.engine.world);
+            }
         }
         {
             let _s = profiler.scope("logique");
@@ -369,6 +386,7 @@ impl GameServer {
         }
         building::mark_replicated(&mut self.engine.world);
         self.net.assign_net_ids(&mut self.engine.world);
+        script_net::send(&mut self.net, &mut self.engine.world);
         if let Some(shard) = self.shard.as_mut() {
             shard.outgoing(&mut self.net, &mut self.engine.world, &self.engine.registry);
         }

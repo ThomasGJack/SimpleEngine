@@ -13,6 +13,7 @@ use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_anim::{AnimEvent, AnimEvents};
+use se_command::{Signal, Signals};
 use se_core::Engine;
 use se_ecs::{EcsError, EntityId, Transform3d};
 use se_physics::{Collider3d, ColliderShape3d};
@@ -248,12 +249,20 @@ fn strike(
             continue;
         }
         health.current = (health.current - hit.damage).max(0.0);
+        let health_left = health.current;
+        if let Some(mut signals) = world.get_resource_mut::<Signals>() {
+            signals.push(Signal::Hurt {
+                target: target.id,
+                damage: hit.damage,
+                by: Some(event.entity),
+            });
+        }
         records.push(MeleeRecord {
             tick: event.tick,
             attacker: event.entity,
             target: target.id,
             damage: hit.damage,
-            health_left: health.current,
+            health_left,
         });
     }
 }

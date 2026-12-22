@@ -13,6 +13,7 @@ se_ecs.workspace = true
 se_render.workspace = true
 se_anim.workspace = true
 se_script.workspace = true
+se_script_api.workspace = true
 se_command.workspace = true
 se_physics.workspace = true
 se_input.workspace = true
@@ -85,6 +86,7 @@ required-features = ["mcp"]
 workspace = true
 
 [dev-dependencies]
+mlua.workspace = true
 se_mcp.workspace = true
 se_populate.workspace = true
 se_nav.workspace = true
