@@ -1347,6 +1347,7 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | Grands objets | Rayon déduit de la taille, de la portée de la lampe ou du son ; réglages de scène, soleil et terrain connus partout ; `NetReach` pour choisir | Une zone d'intérêt en cellules ne connaît que le centre d'un objet |
 | Hors de portée des instantanés (250 m) | Pose exacte de l'apparition, puis de chaque arrêt | Une position sur 16 bits n'y tient pas |
 | Rotation complète et taille | Trame à part, seulement pendant le changement, un quart du débit au plus ; véhicules exclus | Un joueur debout n'a besoin que du lacet : les instantanés restent aussi petits |
+| Changements vus entre deux pas de physique | Corrigé dans notre copie de Rapier (`PhysicsWorld::detect_collisions`), pas chez chaque appelant | Casse, monde miroir, outils et montée de marches passent tous par là ; le pas de simulation ne change pas |
 
 ## Fluide sur mauvaise connexion (phase 140)
 

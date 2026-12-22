@@ -15,6 +15,7 @@ le temps de calcul change. Chaque endroit modifié porte un commentaire « Simpl
 | `src/data/graph.rs` | Ajouter ou retirer une paire parcourait toutes les paires du sol, donc tous les objets du monde | On parcourt les paires des deux objets à la fois et on s'arrête à la plus courte liste |
 | `src/geometry/narrow_phase/mod.rs` | La liste des paires à revoir se faisait sur un seul fil, puis se triait | Chaque fil parcourt une partie des corps éveillés, et un tableau de bits remplace le tri |
 | `src/pipeline/physics_pipeline/substep.rs` | Une plateforme mobile faisait relire tous les objets du monde à chaque pas dès qu'un objet allait vite | La liste des décors fixes n'est refaite que si un décor fixe change |
+| `src/pipeline/collision_pipeline.rs`, `src/pipeline/physics_world.rs` | `PhysicsWorld::detect_collisions`, appelé entre deux pas, avalait les changements sans prévenir les îlots : corps déplacé jamais réveillé, contact retiré resté lié | Les îlots et les articulations suivent, comme pendant un vrai pas (`step` ne change pas) |
 
 ## Changer de version
 
