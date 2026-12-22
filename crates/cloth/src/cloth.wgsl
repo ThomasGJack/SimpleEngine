@@ -5,6 +5,9 @@
 // contributions dans un tableau, puis chaque sommet les rassemble par listes d'adjacence.
 // Les constantes W_* (décalages des poids du réseau) sont ajoutées en tête par `gpu.rs`.
 
+// Voir `ClothParams::CLASSIC_REACH`.
+const CLASSIC_REACH: f32 = 0.0085;
+
 struct Params {
     // V, F, H, nombre de capsules
     n: vec4<u32>,
@@ -115,6 +118,16 @@ fn contact(p: vec3<f32>) -> vec4<f32> {
         }
     }
     return vec4<f32>(g, k);
+}
+
+// Une facette écrasée donne une énergie sans borne : une itération ne déplace jamais un sommet
+// de plus de `CLASSIC_REACH`, sinon le tissu s'envole à l'infini.
+fn bounded(d: vec3<f32>) -> vec3<f32> {
+    let len = length(d);
+    if len <= CLASSIC_REACH {
+        return d;
+    }
+    return d / len * CLASSIC_REACH;
 }
 
 // Somme des normales des faces du sommet `i`, chacune longue de deux fois l'aire de la face.
@@ -298,7 +311,7 @@ fn gather(@builtin(global_invocation_id) gid: vec3<u32>) {
     st[P.os1.y + i] = vec4<f32>(g, 0.0);
     if P.m.y == 0u && pin_of(i) == NONE {
         let diag = m / (dt * dt) + fs(P.of1.x + i) + ct.w;
-        st[P.os1.x + i] = vec4<f32>(project(x - g * (P.p2.x / diag)), 0.0);
+        st[P.os1.x + i] = vec4<f32>(project(x - bounded(g * (P.p2.x / diag))), 0.0);
     }
 }
 

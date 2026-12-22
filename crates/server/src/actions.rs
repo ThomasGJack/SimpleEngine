@@ -280,6 +280,18 @@ pub(crate) fn start_probe(game: &mut GameServer, request: McpRequest) -> Option<
     }
 }
 
+/// Adresse par laquelle un joueur témoin rejoint ce serveur, sur la même machine.
+pub(crate) fn probe_address(game: &GameServer) -> Result<std::net::SocketAddr, String> {
+    let mut server = game
+        .net
+        .local_addr()
+        .ok_or("le serveur n'écoute sur aucune adresse")?;
+    if server.ip().is_unspecified() {
+        server.set_ip([127, 0, 0, 1].into());
+    }
+    Ok(server)
+}
+
 fn probe_settings(game: &GameServer, args: &Map<String, Value>) -> Result<ProbeSettings, String> {
     if game.probe.is_some() {
         return Err("un essai est déjà en cours : attendre son résultat (environ 8 s)".to_owned());
@@ -302,13 +314,7 @@ fn probe_settings(game: &GameServer, args: &Map<String, Value>) -> Result<ProbeS
         let n = args.get(key).and_then(Value::as_u64).unwrap_or(default);
         u32::try_from(n.min(max)).unwrap_or_default()
     };
-    let mut server = game
-        .net
-        .local_addr()
-        .ok_or("le serveur n'écoute sur aucune adresse")?;
-    if server.ip().is_unspecified() {
-        server.set_ip([127, 0, 0, 1].into());
-    }
+    let server = probe_address(game)?;
     let connect_token = if game.net.is_secure() {
         // Un vrai joueur tire son identifiant au hasard ; celui du témoin est réservé.
         let token = game.net.issue_connect_token(u64::MAX - 141);

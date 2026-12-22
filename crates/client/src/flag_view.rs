@@ -408,6 +408,7 @@ impl FlagState {
                 wind: blow,
                 flutter: free_length(&flag.cloth),
                 time: self.time - f64::from(left) * step,
+                ..ClothAir::default()
             }));
             self.cloth.step(gpu, now, &pins, &[]);
         }

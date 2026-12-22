@@ -18,6 +18,7 @@ pub use server::ServerCharacters;
 use glam::Vec3;
 use se_net::{BUTTON_WALK_CROUCH, BUTTON_WALK_JUMP, MoveInput, NetPose, WalkState};
 use se_physics::{CharacterConfig, CharacterInput, CharacterState, CharacterView};
+use se_wind::WindField;
 use serde::{Deserialize, Serialize};
 
 /// Réglages envoyés aux clients.
@@ -72,6 +73,7 @@ fn to_state(walk: &WalkState) -> CharacterState {
         settled: walk.settled,
         floor: walk.floor,
         ground_velocity: walk.ride.map_or(Vec3::ZERO, |(_, v)| v),
+        blown: walk.blown,
         ground: None,
     }
 }
@@ -85,6 +87,7 @@ fn from_state(state: &CharacterState, ride: Option<(u32, Vec3)>) -> WalkState {
         settled: state.settled,
         floor: state.floor,
         ride,
+        blown: state.blown,
     }
 }
 
@@ -99,11 +102,21 @@ fn intent(input: MoveInput, speed: f32, three_d: bool) -> CharacterInput {
         },
         jump: input.pressed(BUTTON_WALK_JUMP),
         crouch: input.pressed(BUTTON_WALK_CROUCH),
+        air: Vec3::ZERO,
     }
 }
 
-/// Position 3D (pieds) d'une pose réseau, au `f32` près : visée, arrivée, sondage du sol. La
-/// marche elle-même part de [`NetPose::feet`].
+/// Air autour d'un marcheur. Le vent moyen, sans rafales, comme pour les véhicules conduits :
+/// le client prédit alors le même pas que le serveur.
+fn air_at(wind: Option<&WindField>, config: &CharacterConfig, feet: Vec3, crouched: bool) -> Vec3 {
+    wind.filter(|w| !w.is_calm() && config.wind_area > 0.0)
+        .map_or(Vec3::ZERO, |w| {
+            w.mean_at(feet + Vec3::Y * config.wind_height(crouched))
+        })
+}
+
+/// Position 3D (pieds) d'une pose réseau, au `f32` près : visée, arrivée, sondage du sol, vent.
+/// La marche elle-même part de [`NetPose::feet`].
 fn feet_of(pose: &NetPose) -> Vec3 {
     let p = pose.transform.translation;
     Vec3::new(p.x, pose.height, -p.y)

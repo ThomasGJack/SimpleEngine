@@ -97,6 +97,17 @@ impl Game {
         }
     }
 
+    /// Le même vent chez le serveur et chez le client (`Environment` est répliqué).
+    fn storm(&mut self, wind: f32) {
+        se_wind::install_wind(&mut self.server);
+        let environment = se_ecs::Environment {
+            wind: [wind, 0.0],
+            ..se_ecs::Environment::default()
+        };
+        self.server.world.spawn(environment);
+        self.client.world.spawn(environment);
+    }
+
     /// Un tick du serveur ; la plateforme va et vient à 1,5 m/s et, à partir de
     /// `lift_from`, monte et descend d'un mètre.
     fn serve(&mut self) {
@@ -126,6 +137,7 @@ impl Game {
         self.characters.take_back(world);
         self.player.sync_world(world, &self.client.registry);
         ClientCharacters::mirror(world);
+        se_wind::refresh_field(world);
     }
 
     /// Joue `ticks` ticks en temps réel, quatre images par tick. `online = false` : le client
@@ -294,4 +306,33 @@ fn jump_offline(origin: DVec3) {
     println!("coupure : {stats:?}");
     assert!(stats.max_correction < 1e-3, "{stats:?}");
     assert!(game.at_server().y < 0.01);
+}
+
+#[test]
+fn le_vent_emporte_le_joueur_sans_correction() {
+    storm(DVec3::ZERO);
+}
+
+#[test]
+fn le_vent_emporte_aussi_sans_correction_a_cent_kilometres() {
+    storm(FAR);
+}
+
+fn storm(origin: DVec3) {
+    let mut game = Game::new(20.0, origin);
+    game.storm(62.0);
+    game.join();
+    let start = game.at_server();
+    // Face au vent, qui le fait reculer, avec un saut.
+    let mut held = 0;
+    game.run(50, true, |_| {
+        held += 1;
+        let jump = (80..84).contains(&held);
+        MoveInput::new(-1, 0).with_buttons(if jump { BUTTON_WALK_JUMP } else { 0 })
+    });
+    let stats = game.player.stats();
+    let gone = game.at_server() - start;
+    println!("tempête : {gone}, {stats:?}");
+    assert!(gone.x > 2.0, "pas emporté : {gone}");
+    assert!(stats.max_correction < 0.02, "{stats:?}");
 }
