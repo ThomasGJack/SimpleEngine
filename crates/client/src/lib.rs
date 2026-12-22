@@ -53,6 +53,7 @@ pub mod pick;
 pub mod pong;
 pub mod race_net;
 pub mod race_view;
+mod smoke_fire;
 pub mod split_view;
 pub mod update_screen;
 pub mod view;
