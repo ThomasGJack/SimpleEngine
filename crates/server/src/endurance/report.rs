@@ -12,10 +12,14 @@ pub const TICK_LIMIT_MS: f64 = 50.0;
 /// Part des ticks autorisée au-dessus de la limite : le système d'exploitation prend parfois
 /// la main, sans que les joueurs le voient.
 pub const LATE_SHARE: f64 = 1.0 / 10_000.0;
+/// Ticks trop longs tolérés en plus par démarrage du serveur : le monde se charge ou
+/// s'enregistre en entier pendant que les joueurs attendent leur retour.
+const LATE_PER_LIFE: f64 = 2.0;
 /// Une vie du serveur plus courte ne dit rien de sa mémoire (s).
-const MEMORY_MIN_LIFE: f64 = 1800.0;
-/// Mise en route écartée de la mesure de la mémoire (s).
-const MEMORY_WARM_UP: f64 = 600.0;
+const MEMORY_MIN_LIFE: f64 = 5400.0;
+/// Mise en route écartée de la mesure de la mémoire (s) : l'historique des joueurs, gardé pour
+/// les retours en arrière, met 30 minutes à se remplir.
+const MEMORY_WARM_UP: f64 = 2700.0;
 /// Hausse tolérée de la mémoire sur une vie du serveur : part et plancher (Mo).
 const MEMORY_GROWTH: (f64, f64) = (0.05, 16.0);
 /// Tous les joueurs doivent être revenus en jeu dans ce délai après une coupure (s).
@@ -208,7 +212,7 @@ impl EnduranceReport {
                 _ => Some(false),
             },
             tick: (self.build == "release" && self.ticks > 0)
-                .then_some(self.late_ticks as f64 <= self.ticks as f64 * LATE_SHARE),
+                .then_some(self.late_ticks as f64 <= self.late_allowed()),
             recovery: (!self.cuts.is_empty()).then(|| {
                 self.cuts.iter().all(|c| {
                     // Une coupure en cours n'est pas encore jugée.
@@ -228,6 +232,12 @@ impl EnduranceReport {
         } else {
             Some(true)
         };
+    }
+
+    /// Ticks trop longs tolérés jusqu'ici.
+    fn late_allowed(&self) -> f64 {
+        let lives = self.points.last().map_or(1, |p| p.life + 1);
+        self.ticks as f64 * LATE_SHARE + lives as f64 * LATE_PER_LIFE
     }
 
     /// Phrase de résultat.
@@ -296,7 +306,7 @@ impl EnduranceReport {
                 "Mémoire stable",
                 v.memory,
                 if lives.is_empty() {
-                    "Il faut au moins 30 minutes entre deux démarrages".to_owned()
+                    "Il faut au moins 90 minutes entre deux démarrages".to_owned()
                 } else {
                     lives.join(", ")
                 },
@@ -559,6 +569,21 @@ mod tests {
     }
 
     #[test]
+    fn a_restart_may_cost_two_late_ticks() {
+        for (late, passed) in [(4, true), (5, false)] {
+            let mut report = report(120);
+            report.measure(Point::default(), 100, 0);
+            let point = Point {
+                life: 1,
+                ..Point::default()
+            };
+            report.measure(point, 100, late);
+            report.judge();
+            assert_eq!(report.verdict.tick, Some(passed), "{late} ticks trop longs");
+        }
+    }
+
+    #[test]
     fn a_short_run_does_not_claim_a_stable_memory() {
         let mut report = report(120);
         report.measure(
@@ -585,7 +610,7 @@ mod tests {
         assert_eq!(report.passed, Some(false));
         let html = report.html();
         assert!(
-            html.contains("Non rempli") && html.contains("30 minutes"),
+            html.contains("Non rempli") && html.contains("90 minutes"),
             "{html}"
         );
     }

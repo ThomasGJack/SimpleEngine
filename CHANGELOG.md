@@ -46,6 +46,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Tests instables en CI.** Les tests qui mesurent un temps (charge serveur, combat avec latence simulée, voix à 100 bots, anti-triche, sharding, admin, gain FSR, budget Luau) tournent seuls dans nextest ; les tests GPU tournent au plus deux à la fois (groupe `gpu`, lavapipe plantait sous forte concurrence) et sont relancés une fois en CI, affichés « FLAKY » s'ils passent au second essai. Pic du tick social toléré à 100 ms sous `CI` (moyenne du routage vérifiée à part) ; l'avertissement de budget « script lent » ne fait plus échouer le test Luau du gameplay. Sur le PC fixe, chaque runner installe nextest dans son propre dossier (deux installations simultanées se gênaient).
 
 ### Corrigé
+- **Mémoire du serveur.** L'historique des joueurs, qui sert à remettre quelqu'un dans un état passé, prenait plus de 1 Go avec 1000 joueurs et gardait ceux partis depuis longtemps. Il ne garde plus que ce qui a changé et oublie les absents.
 - **Portes posées en cours de partie.** Une porte ajoutée par une IA sur un serveur ouvert est maintenant envoyée aux joueurs connectés.
 - **Latence simulée : départ d'un joueur.** Un client lancé avec `--latency-ms` prévient bien le serveur quand il ferme ; sa place est libérée tout de suite.
 - Édition à plusieurs : une création faite par un invité au moment où l'hôte refuse une autre de ses modifications ne disparaît plus de son écran, et une ancienne modification rejouée ne remplace plus la suivante.

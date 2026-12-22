@@ -36,7 +36,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "endurance_status",
-            description: "État d'un essai d'endurance, pendant ou après : verdict par critère (mémoire stable, aucune perte d'inventaire, ticks sous 50 ms, retour des joueurs), objets gagnés et perdus, coupures et temps de retour, mémoire par vie du serveur, anomalies. `passed` : tous les critères sont remplis sur la durée prévue ; `null` = pas fini ou pas jugeable (la mémoire demande 30 minutes sans redémarrage, le tick un serveur compilé en release). `dir` : un essai précis (défaut : le dernier lancé). `points: true` ajoute les courbes. Le même rapport est dans `dir`/rapport.html.",
+            description: "État d'un essai d'endurance, pendant ou après : verdict par critère (mémoire stable, aucune perte d'inventaire, ticks sous 50 ms, retour des joueurs), objets gagnés et perdus, coupures et temps de retour, mémoire par vie du serveur, anomalies. `passed` : tous les critères sont remplis sur la durée prévue ; `null` = pas fini ou pas jugeable (la mémoire demande 90 minutes sans redémarrage, le tick un serveur compilé en release). `dir` : un essai précis (défaut : le dernier lancé). `points: true` ajoute les courbes. Le même rapport est dans `dir`/rapport.html.",
             schema: json!({ "type": "object", "properties": {
                 "dir": { "type": "string" }, "points": { "type": "boolean" }
             } }),
