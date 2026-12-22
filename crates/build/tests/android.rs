@@ -104,8 +104,8 @@ fn mistakes_are_explained() {
     assert!(error("[mobile]\nicon = \"absente.png\"\n", None).contains("mobile.icon"));
     assert!(error("[mobile]\nversion_code = 0\n", None).contains("1 à"));
     assert!(
-        error("[multiplayer]\nserver = \"s.seserver\"\n", None).contains("mode solo"),
-        "un jeu seulement en ligne est refusé"
+        error("[multiplayer]\nserver = \"s.seserver\"\n", None).contains("192.168.1.20"),
+        "le téléphone ne trouverait pas de serveur chez lui"
     );
     assert!(error("", Some("i686-linux-android")).contains("aarch64-linux-android"));
     let _ = std::fs::remove_dir_all(&root);

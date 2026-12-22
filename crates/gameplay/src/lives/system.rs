@@ -40,6 +40,10 @@ const PERIOD: [u64; 2] = [20, 100];
 const TALK_RANGE: f32 = 4.0;
 /// Marge (m) autour d'un incendie où l'on fuit.
 const FIRE_MARGIN: f32 = 18.0;
+/// Rayon (m) de l'alerte donnée par un objet en feu ; un feu voisin rejoint la même alerte.
+const FIRE_REACH: f32 = 8.0;
+/// Objets brûlés dans un même incendie à partir desquels les lieux touchés sont détruits.
+const RUIN: u32 = 3;
 /// Nuit : on dort.
 const NIGHT: [f32; 2] = [22.0, 6.0];
 /// Soirée : on rentre une fois qu'on s'est changé les idées.
@@ -75,9 +79,8 @@ pub struct AlertDef {
     pub hours: Option<f64>,
 }
 
-/// Déclenche un incendie ou une panne. C'est le point de branchement du feu simulé
-/// (phase 154) : il appelle cette fonction quand un feu prend, puis [`clear_alert`] quand il
-/// s'éteint. Rend le numéro de l'alerte.
+/// Déclenche un incendie ou une panne ; le feu simulé (phase 154) passe aussi par ici. Rend le
+/// numéro de l'alerte.
 ///
 /// # Errors
 /// Monde illisible.
@@ -113,6 +116,8 @@ pub fn raise_alert(tx: &mut Tx<'_>, def: &AlertDef) -> GameResult<u64> {
         radius: def.radius,
         until: def.hours.map(|h| now + h),
         fact,
+        burning: Vec::new(),
+        caught: 0,
     });
     tx.set(town_id, town)?;
     tx.emit(
@@ -153,7 +158,12 @@ pub fn clear_alert(tx: &mut Tx<'_>, id: u64) -> GameResult<()> {
         }
         match alert.kind {
             AlertKind::Fire if place.state == PlaceState::Burning => {
-                place.state = PlaceState::Burnt;
+                // Une chaise brûlée ne détruit pas une maison.
+                place.state = if (1..RUIN).contains(&alert.caught) {
+                    PlaceState::Open
+                } else {
+                    PlaceState::Burnt
+                };
             }
             AlertKind::Fire => continue,
             AlertKind::Outage => place.dark = false,
@@ -1105,7 +1115,12 @@ fn crimes_and_sightings(world: &mut World) {
     };
     let (new, last) = signals.since(cursor.0);
     let new: Vec<Signal> = new
-        .filter(|s| matches!(s, Signal::Hurt { .. } | Signal::Sense { .. }))
+        .filter(|s| {
+            matches!(
+                s,
+                Signal::Hurt { .. } | Signal::Sense { .. } | Signal::Fire { .. }
+            )
+        })
         .cloned()
         .collect();
     world.insert_resource(LivesCursor(last));
@@ -1130,9 +1145,60 @@ fn crimes_and_sightings(world: &mut World) {
                 &kind,
                 Vec3::from_array(position),
             ),
+            Signal::Fire {
+                entity,
+                burning,
+                position,
+                ..
+            } => apply(world, |tx| {
+                real_fire(tx, entity, burning, Vec3::from_array(position))
+            }),
             _ => {}
         }
     }
+}
+
+/// Un objet prend feu ou s'éteint (phase 154) : l'alerte commence au premier, s'étend avec
+/// les suivants et finit quand plus rien ne brûle.
+fn real_fire(tx: &mut Tx<'_>, object: EntityId, burning: bool, position: Vec3) -> GameResult<()> {
+    let town_id = tx.singleton::<Town>();
+    let mut town = tx.get::<Town>(town_id)?.unwrap_or_default();
+    let holds = |a: &Alert| a.burning.contains(&object);
+    if !burning {
+        let Some(alert) = town.alerts.iter_mut().find(|a| holds(a)) else {
+            return Ok(());
+        };
+        alert.burning.retain(|b| *b != object);
+        let over = alert.burning.is_empty().then_some(alert.id);
+        tx.set(town_id, town)?;
+        return over.map_or(Ok(()), |id| clear_alert(tx, id));
+    }
+    if town.alerts.iter().any(holds) {
+        return Ok(());
+    }
+    let near =
+        |a: &Alert| a.caught > 0 && a.position.distance(position) <= a.radius + FIRE_REACH / 2.0;
+    let id = match town.alerts.iter().find(|a| near(a)) {
+        Some(alert) => alert.id,
+        None => {
+            let id = raise_alert(
+                tx,
+                &AlertDef {
+                    kind: AlertKind::Fire,
+                    position,
+                    radius: FIRE_REACH,
+                    hours: None,
+                },
+            )?;
+            town = tx.get::<Town>(town_id)?.unwrap_or_default();
+            id
+        }
+    };
+    if let Some(alert) = town.alerts.iter_mut().find(|a| a.id == id) {
+        alert.burning.push(object);
+        alert.caught += 1;
+    }
+    tx.set(town_id, town)
 }
 
 fn hurt(world: &mut World, target: EntityId, by: EntityId) {

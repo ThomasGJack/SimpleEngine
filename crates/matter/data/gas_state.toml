@@ -1,0 +1,242 @@
+# Fichier produit par tools/materials/import_gas_state.py : ne pas l'éditer à la main.
+# Unités : kg/mol, K, Pa, J/(mol.K), J/mol. Limites d'explosivité : part du volume dans l'air.
+version = 1
+temperatures = [100.0, 200.0, 300.0, 400.0, 600.0, 800.0, 1000.0, 1500.0, 2000.0, 2500.0, 3000.0]
+state_source = "coolprop"
+fuel_source = "chemicals"
+burning_velocity_source = "nfpa-68"
+
+[[gas]]
+id = "air"
+molar_mass = 0.02896546
+critical_temperature = 132.5306
+critical_pressure = 3786000
+acentric = 0.0335
+heat = [20.71, 20.72, 20.78, 21.04, 22.12, 23.5, 24.73, 26.75, 27.89, 28.62, 29.15]
+heat_source = "chemicals"
+
+[[gas]]
+id = "nitrogen_gas"
+molar_mass = 0.02801348
+critical_temperature = 126.192
+critical_pressure = 3395800
+acentric = 0.0372
+heat = [20.79, 20.79, 20.81, 20.94, 21.79, 23.12, 24.38, 26.53, 27.66, 28.3, 28.71]
+heat_source = "chemicals"
+
+[[gas]]
+id = "oxygen_gas"
+molar_mass = 0.0319988
+critical_temperature = 154.5994
+critical_pressure = 5046411
+acentric = 0.0222
+heat = [20.79, 20.83, 21.07, 21.8, 23.77, 25.42, 26.56, 28.23, 29.43, 30.54, 31.54]
+heat_source = "chemicals"
+
+[[gas]]
+id = "hydrogen_gas"
+molar_mass = 0.00201588
+critical_temperature = 33.14433
+critical_pressure = 1296358
+acentric = -0.219
+heat = [19.79, 19.2, 20.53, 20.91, 20.99, 21.3, 21.92, 23.96, 25.91, 27.54, 28.88]
+heat_source = "chemicals"
+fuel = { lower = 0.04, upper = 0.77, heat = 241822, burning_velocity = 3.12, oxygen = 0.5, carbon_dioxide = 0, water = 1, nitrogen = 0, sulfur_dioxide = 0 }
+
+[[gas]]
+id = "helium_gas"
+molar_mass = 0.004002602
+critical_temperature = 5.1953
+critical_pressure = 228322.8
+acentric = -0.38354
+heat = [12.47, 12.47, 12.47, 12.47, 12.47, 12.47, 12.47, 12.47, 12.47, 12.47, 12.47]
+heat_source = "simpleengine"
+
+[[gas]]
+id = "neon_gas"
+molar_mass = 0.020179
+critical_temperature = 44.4
+critical_pressure = 2661631
+acentric = -0.035493
+heat = [12.47, 12.47, 12.47, 12.47, 12.47, 12.47, 12.47, 12.47, 12.47, 12.47, 12.47]
+heat_source = "simpleengine"
+
+[[gas]]
+id = "argon_gas"
+molar_mass = 0.039948
+critical_temperature = 150.687
+critical_pressure = 4863001
+acentric = -0.00219
+heat = [12.47, 12.47, 12.47, 12.47, 12.47, 12.47, 12.47, 12.47, 12.47, 12.47, 12.47]
+heat_source = "simpleengine"
+
+[[gas]]
+id = "krypton_gas"
+molar_mass = 0.083798
+critical_temperature = 209.4796
+critical_pressure = 5525432
+acentric = -0.00089
+heat = [12.47, 12.47, 12.47, 12.47, 12.47, 12.47, 12.47, 12.47, 12.47, 12.47, 12.47]
+heat_source = "simpleengine"
+
+[[gas]]
+id = "xenon_gas"
+molar_mass = 0.131293
+critical_temperature = 289.7326
+critical_pressure = 5841914
+acentric = 0.00363
+heat = [12.47, 12.47, 12.47, 12.47, 12.47, 12.47, 12.47, 12.47, 12.47, 12.47, 12.47]
+heat_source = "simpleengine"
+
+[[gas]]
+id = "carbon_dioxide"
+molar_mass = 0.0440098
+critical_temperature = 304.1282
+critical_pressure = 7377298
+acentric = 0.22394
+heat = [20.99, 24.06, 28.89, 33.03, 38.98, 43.08, 46, 50.04, 51.9, 53.05, 53.93]
+heat_source = "chemicals"
+
+[[gas]]
+id = "carbon_monoxide"
+molar_mass = 0.0280101
+critical_temperature = 132.8599
+critical_pressure = 3498195
+acentric = 0.0497
+heat = [20.79, 20.79, 20.83, 21.03, 22.13, 23.58, 24.86, 26.89, 27.91, 28.47, 28.84]
+heat_source = "chemicals"
+fuel = { lower = 0.109, upper = 0.74, heat = 282949, burning_velocity = 0.46, oxygen = 0.5, carbon_dioxide = 1, water = 0, nitrogen = 0, sulfur_dioxide = 0 }
+
+[[gas]]
+id = "methane"
+molar_mass = 0.0160428
+critical_temperature = 190.564
+critical_pressure = 4599200
+acentric = 0.01142
+heat = [24.94, 25.14, 27.42, 32.42, 44.13, 55.28, 64.48, 80.67, 90.16, 95.97, 100.1]
+heat_source = "chemicals"
+fuel = { lower = 0.044, upper = 0.17, heat = 802584, burning_velocity = 0.4, oxygen = 2, carbon_dioxide = 1, water = 2, nitrogen = 0, sulfur_dioxide = 0 }
+
+[[gas]]
+id = "ethane"
+molar_mass = 0.03006904
+critical_temperature = 305.322
+critical_pressure = 4872200
+acentric = 0.099
+heat = [26.05, 33.98, 44.42, 57.19, 80.91, 99.74, 114.3, 137.7, 137.7, 137.7, 137.7]
+heat_source = "chemicals"
+fuel = { lower = 0.024, upper = 0.155, heat = 1.42863e+06, burning_velocity = 0.47, oxygen = 3.5, carbon_dioxide = 2, water = 3, nitrogen = 0, sulfur_dioxide = 0 }
+
+[[gas]]
+id = "propane"
+molar_mass = 0.04409562
+critical_temperature = 369.89
+critical_pressure = 4251165
+acentric = 0.1521
+heat = [33.13, 47.5, 65.67, 85.61, 120.4, 146.5, 166.2, 197.8, 197.8, 197.8, 197.8]
+heat_source = "chemicals"
+fuel = { lower = 0.017, upper = 0.109, heat = 2.04332e+06, burning_velocity = 0.46, oxygen = 5, carbon_dioxide = 3, water = 4, nitrogen = 0, sulfur_dioxide = 0 }
+
+[[gas]]
+id = "butane"
+molar_mass = 0.0581222
+critical_temperature = 425.125
+critical_pressure = 3796000
+acentric = 0.20081
+heat = [67.73, 67.73, 90.72, 116.2, 161.1, 194.2, 218.9, 258.4, 258.4, 258.4, 258.4]
+heat_source = "chemicals"
+fuel = { lower = 0.014, upper = 0.093, heat = 2.65716e+06, burning_velocity = 0.45, oxygen = 6.5, carbon_dioxide = 4, water = 5, nitrogen = 0, sulfur_dioxide = 0 }
+
+[[gas]]
+id = "ethylene"
+molar_mass = 0.02805316
+critical_temperature = 282.35
+critical_pressure = 5041800
+acentric = 0.0866
+heat = [24.95, 27.01, 34.73, 44.68, 62.37, 75.43, 85.57, 101.7, 109.9, 114.7, 117.9]
+heat_source = "chemicals"
+fuel = { lower = 0.023, upper = 0.36, heat = 1.32315e+06, burning_velocity = 0.8, oxygen = 3, carbon_dioxide = 2, water = 2, nitrogen = 0, sulfur_dioxide = 0 }
+
+[[gas]]
+id = "propylene"
+molar_mass = 0.04207974
+critical_temperature = 364.211
+critical_pressure = 4554993
+acentric = 0.146
+heat = [30.82, 41.65, 56.34, 72.14, 99.65, 120.5, 136.1, 160.9, 173.8, 180.6, 184.2]
+heat_source = "chemicals"
+fuel = { lower = 0.02, upper = 0.111, heat = 1.92626e+06, burning_velocity = 0.52, oxygen = 4.5, carbon_dioxide = 3, water = 3, nitrogen = 0, sulfur_dioxide = 0 }
+
+[[gas]]
+id = "ammonia"
+molar_mass = 0.01703052
+critical_temperature = 405.56
+critical_pressure = 1.136339e+07
+acentric = 0.25569
+heat = [25.03, 25.52, 27.38, 30.4, 36.97, 42.92, 48.17, 58.25, 64.53, 68.28, 70.62]
+heat_source = "chemicals"
+fuel = { lower = 0.15, upper = 0.336, heat = 317175, burning_velocity = 0.07, oxygen = 0.75, carbon_dioxide = 0, water = 1.5, nitrogen = 0.5, sulfur_dioxide = 0 }
+
+[[gas]]
+id = "chlorine_gas"
+molar_mass = 0.070906
+critical_temperature = 416.8654
+critical_pressure = 7642374
+acentric = 0.07
+heat = [20.97, 23.39, 25.67, 26.97, 28.23, 28.82, 29.13, 29.61, 30.2, 30.89, 31.55]
+heat_source = "chemicals"
+
+[[gas]]
+id = "sulfur_dioxide"
+molar_mass = 0.0640638
+critical_temperature = 430.64
+critical_pressure = 7886579
+acentric = 0.25613
+heat = [25.18, 28.16, 31.83, 35.45, 41.22, 44.84, 47.06, 50.04, 51.75, 53, 54]
+heat_source = "chemicals"
+
+[[gas]]
+id = "hydrogen_sulfide"
+molar_mass = 0.03408088
+critical_temperature = 373.1009
+critical_pressure = 8998872
+acentric = 0.1005
+heat = [24.94, 25.04, 25.83, 27.21, 30.76, 34.7, 38.35, 44.98, 48.95, 51.59, 53.59]
+heat_source = "chemicals"
+fuel = { lower = 0.04, upper = 0.455, heat = 518022, burning_velocity = 0.41, oxygen = 1.5, carbon_dioxide = 0, water = 1, nitrogen = 0, sulfur_dioxide = 1 }
+
+[[gas]]
+id = "nitrous_oxide"
+molar_mass = 0.0440128
+critical_temperature = 309.5207
+critical_pressure = 7244817
+acentric = 0.1613
+heat = [24.95, 26.29, 30.31, 34.36, 40.22, 44.13, 46.89, 50.81, 52.66, 53.74, 54.55]
+heat_source = "chemicals"
+
+[[gas]]
+id = "sulfur_hexafluoride"
+molar_mass = 0.14605542
+critical_temperature = 318.7232
+critical_pressure = 3754983
+acentric = 0.21
+heat = [68.5, 68.5, 89.19, 108.1, 127.8, 129.2, 129.2, 129.2, 129.2, 129.2, 129.2]
+heat_source = "coolprop"
+
+[[gas]]
+id = "refrigerant_r134a"
+molar_mass = 0.102032
+critical_temperature = 374.212
+critical_pressure = 4059276
+acentric = 0.32684
+heat = [38.61, 58.46, 78.73, 95.83, 119.6, 133.9, 143, 155.1, 161, 164.3, 166.5]
+heat_source = "chemicals"
+
+[[gas]]
+id = "steam"
+molar_mass = 0.018015268
+critical_temperature = 647.096
+critical_pressure = 2.2064e+07
+acentric = 0.34429
+heat = [24.94, 24.99, 25.28, 25.94, 28.02, 30.41, 32.98, 39, 43.45, 46.45, 48.51]
+heat_source = "chemicals"

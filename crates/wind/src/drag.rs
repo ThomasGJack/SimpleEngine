@@ -52,6 +52,17 @@ pub struct AirPush {
     pub torque: Vec3,
 }
 
+/// Mouvement d'un corps libre, pour [`Airfoil::push_during`].
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct FreeBody {
+    /// Vitesse de rotation (rad/s).
+    pub spin: Vec3,
+    /// Masse (kg).
+    pub mass: f32,
+    /// Vitesse que les autres forces (poids, portance) lui donnent pendant le pas.
+    pub gain: Vec3,
+}
+
 impl Airfoil {
     /// Forme de collision mise à l'échelle.
     #[must_use]
@@ -267,20 +278,23 @@ impl Airfoil {
 
     /// Poussée à appliquer pendant `dt` : comme [`Self::push`], freinée pour qu'un corps très
     /// léger prenne la vitesse du vent sans la dépasser, avec le frein de l'air sur la rotation.
+    /// Sans [`FreeBody::gain`], un objet très léger tomberait plus vite que sa vitesse limite.
     #[must_use]
     pub fn push_during(
         &self,
         rotation: Quat,
         wind: Vec3,
-        spin: Vec3,
-        mass: f32,
+        body: FreeBody,
         gap: f32,
         dt: f32,
     ) -> AirPush {
+        let FreeBody { spin, mass, gain } = body;
         let raw = self.push(rotation, wind, gap);
         let speed = wind.length();
-        let grip = self.pressure(speed).max_element();
-        let force = raw.force * (mass / (mass + dt * grip));
+        let pressure = self.pressure(speed);
+        let grip = pressure.max_element();
+        let later = rotation * (pressure * (rotation.inverse() * gain));
+        let force = (raw.force - later) * (mass / (mass + dt * grip));
         // Chaque bout du corps qui tourne avance contre l'air.
         let arm = self.half.max_element();
         let turning = spin.length();
@@ -374,8 +388,10 @@ mod tests {
             let push = ball.push_during(
                 Quat::IDENTITY,
                 Vec3::X * (10.0 - speed),
-                Vec3::ZERO,
-                mass,
+                FreeBody {
+                    mass,
+                    ..FreeBody::default()
+                },
                 9.0,
                 dt,
             );
@@ -383,6 +399,32 @@ mod tests {
             assert!(speed <= 10.0, "{speed}");
         }
         assert!(speed > 8.5, "{speed}");
+    }
+
+    #[test]
+    fn a_light_ball_falls_at_its_terminal_speed() {
+        let ball = Airfoil::new(&ColliderShape3d::Sphere { radius: 0.15 }, Vec3::ONE);
+        let (mass, dt, g) = (0.01, 0.05, -9.81);
+        let mut speed = 0.0;
+        for _ in 0..200 {
+            let push = ball.push_during(
+                Quat::IDENTITY,
+                Vec3::NEG_Y * speed,
+                FreeBody {
+                    mass,
+                    gain: Vec3::Y * g * dt,
+                    ..FreeBody::default()
+                },
+                9.0,
+                dt,
+            );
+            speed += (push.force.y / mass + g) * dt;
+        }
+        let drag = ball.push(Quat::IDENTITY, Vec3::NEG_Y * speed, 9.0).force.y;
+        assert!(
+            (drag / (mass * -g) - 1.0).abs() < 0.01,
+            "{speed} m/s, {drag} N"
+        );
     }
 
     #[test]
