@@ -3,7 +3,7 @@
 //! filet de miel (Batty et Bridson, 2008).
 
 use super::Liquid;
-use super::grid::{AXES, Grid};
+use super::grid::{AXES, BLOCK, Grid};
 use super::pressure::solve;
 
 const CHUNK: usize = 1024;
@@ -14,6 +14,8 @@ const ERROR: f64 = 1e-2;
 const LEAST: f32 = 0.02;
 /// Cisaillement (1/s) sous lequel une boue compte comme arrêtée.
 const FROZEN: f32 = 0.05;
+/// Rangées de faces prolongées autour du liquide.
+const RINGS: usize = 2;
 /// Plus petite distance d'une face à la paroi, en cellules.
 const NEAREST: f32 = 0.15;
 
@@ -61,33 +63,46 @@ impl Grid {
         sum.sqrt()
     }
 
+    /// Relève la viscosité de chaque cellule. À faire avant de pousser le liquide : l'élan d'un
+    /// pas de chute, qu'une paroi va retenir, passerait pour un cisaillement et liquéfierait une
+    /// boue arrêtée.
+    pub fn stiffen(&mut self, liquid: &Liquid) {
+        let usual = liquid.thickness.at(liquid.kelvin);
+        let varies = liquid.yield_stress > 0.0 || liquid.cooling.is_some();
+        let mut thick = std::mem::take(&mut self.thick);
+        thick.clear();
+        thick.resize(self.depth.len(), if varies { 0.0 } else { usual });
+        if varies {
+            let grid = &*self;
+            se_core::par_for_each_mut(&mut thick, 4096, |i, out| {
+                if i >= BLOCK && grid.full[i] > 0.0 || grid.wall_at_center(i) <= 0.0 {
+                    *out = liquid.thickness.at(grid.kelvin[i]);
+                    if liquid.yield_stress > 0.0 {
+                        *out += liquid.yield_stress / (grid.shear(i) + FROZEN);
+                    }
+                }
+            });
+        }
+        self.thick = thick;
+    }
+
     /// Applique la viscosité. Rend le nombre de tours du calcul.
     pub fn thicken(&mut self, liquid: &Liquid, dt: f32) -> usize {
         let usual = liquid.thickness.at(liquid.kelvin);
         let numbers = usual * dt / (liquid.density * self.cell * self.cell);
+        self.held = Default::default();
         if numbers < 1e-3 && liquid.yield_stress <= 0.0 && liquid.cooling.is_none() {
             return 0;
         }
         let grid = &*self;
-        let mut thick = vec![0.0_f32; grid.depth.len()];
-        let varies = liquid.yield_stress > 0.0 || liquid.cooling.is_some();
-        se_core::par_for_each_mut(&mut thick, 4096, |i, out| {
-            if !varies {
-                *out = usual;
-            } else if i >= 64 && grid.full[i] > 0.0 || grid.wall_at_center(i) <= 0.0 {
-                *out = liquid.thickness.at(grid.kelvin[i]);
-                if liquid.yield_stress > 0.0 {
-                    *out += liquid.yield_stress / (grid.shear(i) + FROZEN);
-                }
-            }
-        });
+        let thick = &self.thick;
         // Faces à trouver : celles d'une part de liquide, hors des parois.
         let mut names = [Vec::new(), Vec::new(), Vec::new()];
         let mut faces: Vec<(usize, u32, f32)> = Vec::new();
         for a in AXES {
             let mut parts = vec![0.0_f32; grid.depth.len()];
             se_core::par_for_each_mut(&mut parts, 4096, |i, out| {
-                if grid.weight[a][i] > 0.0 && i >= 64 {
+                if grid.weight[a][i] > 0.0 && i >= BLOCK {
                     *out = grid.part((grid.depth[i] + grid.depth[grid.down(a, i)]) / 2.0);
                 }
             });
@@ -137,7 +152,7 @@ impl Grid {
         let cell = grid.cell;
         let scale = dt / (cell * cell);
         let strains: Vec<Strain> = se_core::par_map(&wanted, CHUNK, |_, (kind, i)| {
-            let mut s = grid.strain(*kind as usize, *i as usize, &names, &thick, scale);
+            let mut s = grid.strain(*kind as usize, *i as usize, &names, thick, scale);
             for f in &mut s.faces {
                 if *f == NONE || s.stiff <= 0.0 {
                     *f = still;
@@ -211,7 +226,60 @@ impl Grid {
                 self.velocity[*a][*i as usize] = *v;
             }
         }
+        self.held = names.map(|names| names.iter().map(|n| *n != NONE).collect());
         rounds
+    }
+
+    /// Prolonge autour du liquide la vitesse des faces où la viscosité a été appliquée : le bord
+    /// d'un liquide épais suit son voisin, il ne tombe pas tout seul.
+    pub fn spread(&mut self) {
+        for (axis, known) in std::mem::take(&mut self.held).into_iter().enumerate() {
+            if !known.is_empty() {
+                self.spread_axis(axis, known);
+            }
+        }
+    }
+
+    fn spread_axis(&mut self, axis: usize, mut known: Vec<bool>) {
+        for (known, weight) in known.iter_mut().zip(&self.weight[axis]) {
+            *known |= *weight < 0.0;
+        }
+        for _ in 0..RINGS {
+            let grid = &*self;
+            let mut found = vec![None; known.len()];
+            se_core::par_for_each_mut(&mut found, 4096, |i, out| {
+                if i < BLOCK || known[i] || grid.weight[axis][i] < 0.0 {
+                    return;
+                }
+                let (mut sum, mut count) = (0.0, 0.0);
+                for a in AXES {
+                    let (under, over) = (grid.down(a, i), grid.up(a, i));
+                    for (j, next) in [(under, grid.down(a, under)), (over, grid.up(a, over))] {
+                        if known[j] {
+                            let near = grid.velocity[axis][j];
+                            // Tout droit : le bord d'un filet qui tourne tourne aussi.
+                            sum += if known[next]
+                                && grid.weight[axis][next] >= 0.0
+                                && grid.weight[axis][j] >= 0.0
+                            {
+                                2.0 * near - grid.velocity[axis][next]
+                            } else {
+                                near
+                            };
+                            count += 1.0;
+                        }
+                    }
+                }
+                *out = (count > 0.0).then(|| sum / count);
+            });
+            for (i, v) in found.into_iter().enumerate() {
+                if let Some(v) = v {
+                    self.velocity[axis][i] = v;
+                    self.weight[axis][i] = self.weight[axis][i].max(f32::MIN_POSITIVE);
+                    known[i] = true;
+                }
+            }
+        }
     }
 
     /// Déformation `kind` (0 à 2 : étirement ; 3 à 5 : cisaillement autour de cet axe) en `i`.

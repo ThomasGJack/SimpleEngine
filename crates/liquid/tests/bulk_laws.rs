@@ -237,6 +237,11 @@ fn a_thread_of_honey_coils_by_itself() {
             wide = wide.max(now.length());
         }
         before = now;
+        // Rien ne jaillit du tas : son bord suit le reste.
+        let leap = (bulk.parcels.iter())
+            .map(|p| p.velocity.y)
+            .fold(0.0, f32::max);
+        assert!(leap < 0.5, "du miel monte à {leap} m/s");
     }
     let turns = (turned / std::f32::consts::TAU).abs();
     println!(
@@ -276,7 +281,7 @@ fn mud_stops_on_a_slope() {
     };
     let (thin, thick) = (slide(0.5 * limit), slide(2.0 * limit));
     println!("boue : limite {limit:.4} m, mince {thin:.5} m/s, épaisse {thick:.5} m/s");
-    assert!(thin.abs() < 0.002);
+    assert!(thin.abs() < 0.0005);
     assert!(thick > 10.0 * thin.abs());
 }
 

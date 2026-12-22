@@ -69,6 +69,10 @@ pub(super) struct Grid {
     /// Distance signée à la surface.
     pub depth: Vec<f32>,
     pub pressure: Vec<f32>,
+    /// Viscosité de chaque cellule (Pa.s).
+    pub thick: Vec<f32>,
+    /// Faces où la viscosité vient d'être appliquée, par axe ; vide sans viscosité.
+    pub held: [Vec<bool>; 3],
     /// Saut de pression à la surface (Pa).
     pub jump: Vec<f32>,
     pub liquid: Vec<u32>,
@@ -110,6 +114,8 @@ impl Grid {
             kelvin: Vec::new(),
             depth: Vec::new(),
             pressure: Vec::new(),
+            thick: Vec::new(),
+            held: Default::default(),
             jump: Vec::new(),
             liquid: Vec::new(),
             deposits: Vec::new(),

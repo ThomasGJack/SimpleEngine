@@ -277,12 +277,14 @@ impl Bulk {
         };
         self.grid.fit(&mut self.parcels, &self.nozzles, &whole);
         self.grid.gather(&self.parcels, &self.liquid);
+        self.grid.stiffen(&self.liquid);
         self.grid.push(self.gravity * dt);
         self.grid.pull_surface(&self.liquid);
         let grid = lap();
         let viscous_rounds = self.grid.thicken(&self.liquid, dt);
         let viscous = lap();
         let pressure_rounds = self.grid.press(&self.liquid, dt);
+        self.grid.spread();
         let pressure = lap();
         self.grid
             .carry(&mut self.parcels, &self.liquid, (self.gravity, dt));
