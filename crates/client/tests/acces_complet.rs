@@ -35,6 +35,7 @@ impl Rig {
         }
         let mut engine = Engine::new(20.0).unwrap();
         se_script::register_script_component(&mut engine.registry).unwrap();
+        se_audio::register_audio_components(&mut engine.registry).unwrap();
         let host = ScriptHost::new(root.join("scripts"), engine.registry.clone()).unwrap();
         engine.world.insert_non_send(host);
         engine.add_fixed_systems(run_scripts);
@@ -144,7 +145,7 @@ fn a_booby_trapped_project_is_reported_then_fixed() {
         "create_entity",
         json!({ "components": {
             "Name": "alarme",
-            "Transform": {},
+            "Transform": { "translation": [0, 0] },
             "Sprite": { "image": "@white", "size": [40, 24], "color": [0, 0, 0, 1] },
             "Data": { "n": 0 },
             "Script": { "path": "alarme.luau" }
@@ -194,7 +195,7 @@ fn the_menu_is_read_aloud_and_the_controls_adapt() {
     assert_eq!(said["screen"]["title"], "Alarme");
     assert_eq!(said["screen"]["focus"], "Jouer, bouton");
     // L'écran d'options du moteur s'ouvre sans avoir été importé, et tout y est nommé.
-    rig.ok("ui_click", json!({ "id": "menu.access" }));
+    rig.ok("ui_click", json!({ "key": "menu.access" }));
     let said = rig.ok("read_screen_aloud", json!({}));
     assert_eq!(said["screen"]["screen"], "options.accessibility");
     assert!(said["screen"]["unnamed"].is_null(), "{said:#}");
@@ -205,8 +206,10 @@ fn the_menu_is_read_aloud_and_the_controls_adapt() {
     );
     assert_eq!(set["assist"]["one_hand"], "left");
     assert_eq!(set["suggested_auto_repeat"], json!(["fire"]));
+    // La souris reste, mais plus rien ne l'exige : une touche et un bouton à gauche.
     let fire = set["one_hand_layouts"]["left"]["first"]["fire"].to_string();
-    assert!(!fire.contains("Mouse") && !fire.contains("South"), "{fire}");
+    assert!(fire.contains("Key:") && fire.contains("Pad:"), "{fire}");
+    assert!(!fire.contains("South"), "{fire}");
     let refused = rig
         .call(
             "set_input_assist",

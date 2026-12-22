@@ -14,6 +14,9 @@ use accesskit::{
 use bevy_ecs::prelude::Resource;
 use se_ui::{AccessNode, AccessRole, Ui, WidgetId};
 
+/// Un sous-titre d'écran est au moins de cette taille.
+const SUBTITLE_SIZE: f32 = 20.0;
+
 const ROOT: NodeId = NodeId(1);
 const HUD: NodeId = NodeId(2);
 
@@ -155,20 +158,28 @@ pub fn widget_of(screen: &str, ui: &Ui, node: u64) -> Option<AccessNode> {
     nodes.into_iter().nth(at)
 }
 
-/// Titre d'un écran : son plus grand texte, sinon son nom.
+/// Titre d'un écran : ses deux plus grands textes (« Options, Audio »), sinon son nom.
 #[must_use]
 pub fn screen_title(name: &str, ui: &Ui, nodes: &[AccessNode]) -> String {
-    nodes
+    let size = |n: &AccessNode| ui.text_size(n.id).unwrap_or(0.0);
+    let mut texts: Vec<&AccessNode> = nodes
         .iter()
         .filter(|n| n.role == AccessRole::Text)
-        .max_by(|a, b| {
-            let size = |n: &AccessNode| ui.text_size(n.id).unwrap_or(0.0);
-            // À taille égale, le premier lu.
-            size(a)
-                .total_cmp(&size(b))
-                .then(b.id.cmp(&a.id))
-        })
-        .map_or_else(|| name.to_owned(), |n| n.name.clone())
+        .collect();
+    // Tri stable : à taille égale, le premier lu.
+    texts.sort_by(|a, b| size(b).total_cmp(&size(a)));
+    let titles: Vec<&str> = texts
+        .iter()
+        .take(2)
+        .enumerate()
+        .filter(|(i, n)| *i == 0 || size(n) >= SUBTITLE_SIZE)
+        .map(|(_, n)| n.name.as_str())
+        .collect();
+    if titles.is_empty() {
+        name.to_owned()
+    } else {
+        titles.join(", ")
+    }
 }
 
 fn node_of(n: &AccessNode, scale: f32) -> Node {
@@ -414,7 +425,7 @@ mod tests {
             let said = speech(screen, flow.top().unwrap());
             assert_eq!(said.unnamed, Vec::<String>::new(), "{screen}");
             assert!(said.focus.is_some(), "{screen}");
-            println!("{said:#?}");
+            assert!(said.title.starts_with("Options, "), "{}", said.title);
         }
     }
 }

@@ -321,7 +321,7 @@
               },
               {
                 "type": "text",
-                "text": "Agrandit tous les textes de l'interface. Les écrans se réorganisent tout seuls grâce à la mise en page flexbox.",
+                "text": "Agrandit tous les textes de l'interface. Les écrans se réorganisent tout seuls.",
                 "size": 14,
                 "color": "text_muted",
                 "wrap": true,

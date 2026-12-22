@@ -213,6 +213,15 @@ pub fn on_events(world: &mut World, events: &[FlowEvent]) -> Option<String> {
             change_assist(world, &mut assist.settings, name, value);
         }
     }
+    let reset = |screen: &str| {
+        events.iter().any(|e| {
+            matches!(e, FlowEvent::Action { action, screen: s, .. }
+                if action == "defaults" && format!("{s}.") == screen)
+        })
+    };
+    if reset(ASSIST) {
+        assist.settings = InputAssist::default();
+    }
     if assist.settings != before {
         // Gardé par `GameIo` avec les touches du joueur.
         world.insert_resource(assist);
@@ -225,6 +234,10 @@ pub fn on_events(world: &mut World, events: &[FlowEvent]) -> Option<String> {
         {
             changed |= change(&mut settings, name, value);
         }
+    }
+    if reset(SCREEN) {
+        settings = AccessibilitySettings::default();
+        changed = true;
     }
     if !changed || settings == current(world) {
         return None;

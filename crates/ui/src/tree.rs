@@ -1161,7 +1161,7 @@ impl Ui {
             }) = &w.kind
                 && let Some(text) = self.first_text(w)
             {
-                rows.insert(target.0, text);
+                self.name_controls(target.0, &text, &mut rows);
             }
         }
         let mut out = Vec::new();
@@ -1170,6 +1170,20 @@ impl Ui {
         let labels: Vec<&String> = rows.values().collect();
         out.retain(|n: &AccessNode| n.role != AccessRole::Text || !labels.contains(&&n.name));
         out
+    }
+
+    /// Une ligne nomme son contrôle, ou tous ceux du groupe qu'elle contient (touche et bouton
+    /// de manette d'une action).
+    fn name_controls(&self, id: usize, row: &str, rows: &mut HashMap<usize, String>) {
+        let Some(w) = self.widgets.get(id) else {
+            return;
+        };
+        if w.kind.focusable() || w.children.is_empty() {
+            rows.insert(id, row.to_owned());
+        }
+        for child in &w.children {
+            self.name_controls(child.0, row, rows);
+        }
     }
 
     /// Taille d'un texte (`None` : ce n'en est pas un).
@@ -1236,11 +1250,14 @@ impl Ui {
                 String::new(),
                 String::new(),
             ),
-            Kind::Button { label, hint, .. } => (
-                Some(AccessRole::Button),
-                label.clone(),
-                hint.clone().unwrap_or_default(),
-            ),
+            Kind::Button { label, hint, .. } => {
+                let hint = hint.clone().unwrap_or_default();
+                match rows.get(&id.0) {
+                    // « Commandes adaptées : Régler » : la ligne dit de quoi il s'agit.
+                    Some(row) => (Some(AccessRole::Button), row.clone(), label.clone()),
+                    None => (Some(AccessRole::Button), label.clone(), hint),
+                }
+            }
             Kind::Toggle { on: state } => {
                 on = Some(*state);
                 (Some(AccessRole::Toggle), near(), String::new())

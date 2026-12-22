@@ -21,7 +21,7 @@ const TICK: Duration = Duration::from_millis(50);
 /// Tout ce que la main gauche atteint sans lâcher sa prise ; le reste est à droite.
 fn on_the_left(binding: &str) -> bool {
     const KEYS: &str = "KeyQ KeyW KeyE KeyR KeyT KeyA KeyS KeyD KeyF KeyG KeyZ KeyX KeyC KeyV KeyB \
-        Space Tab Escape ShiftLeft ControlLeft Backquote Digit1 Digit2 Digit3 Digit4 Digit5 F1 F2 \
+        Tab Escape ShiftLeft ControlLeft Backquote Digit1 Digit2 Digit3 Digit4 Digit5 F1 F2 \
         F3 F4 F5";
     match binding.split_once(':').unwrap() {
         ("Key", key) => KEYS.split_whitespace().any(|k| k == key),
@@ -77,6 +77,10 @@ impl Player {
         let actions = self.engine.world.resource::<ScriptActions>();
         let shown = &actions.bindings[action];
         for binding in shown {
+            // Au milieu du clavier : les deux pouces l'atteignent.
+            if binding == "Key:Space" {
+                continue;
+            }
             assert_eq!(
                 on_the_left(binding),
                 self.hand == Hand::Left,
