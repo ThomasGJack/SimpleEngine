@@ -39,6 +39,7 @@ use std::collections::BTreeMap;
 use glam::{EulerRot, Mat4, Quat, Vec3, Vec4};
 use serde::{Deserialize, Serialize};
 
+use crate::action::{ClipEvent, RootKey, RootMotion};
 use crate::ik::two_bone_ik;
 use crate::pose::{BoneMask, LocalPose};
 use crate::retarget::{BoneMap, retarget_clip, standard_name};
@@ -93,7 +94,7 @@ impl Curve {
         }
     }
 
-    fn is_linear(&self) -> bool {
+    pub(crate) fn is_linear(&self) -> bool {
         *self == Self::Linear
     }
 }
@@ -277,6 +278,12 @@ pub struct AuthoredClip {
     /// Couches, de la plus basse à la plus haute.
     #[serde(default)]
     pub layers: Vec<Layer>,
+    /// Événements de la timeline, triés par instant (phase 125).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub events: Vec<ClipEvent>,
+    /// Déplacement porté par le clip (phase 125).
+    #[serde(default, skip_serializing_if = "RootMotion::is_empty")]
+    pub root: RootMotion,
     /// Poses enregistrées.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub poses: BTreeMap<String, SavedPose>,
@@ -428,6 +435,8 @@ impl AuthoredClip {
             duration,
             looping: false,
             layers: vec![Layer::new("base", LayerMode::Override)],
+            events: Vec::new(),
+            root: RootMotion::default(),
             poses: BTreeMap::new(),
         };
         clip.check()?;
@@ -453,6 +462,8 @@ impl AuthoredClip {
         let mut clip: Self =
             serde_json::from_value(value).map_err(|e| format!("« {file} » : {e}"))?;
         clip.check().map_err(|e| format!("« {file} » : {e}"))?;
+        clip.events.sort_by(|a, b| a.t.total_cmp(&b.t));
+        clip.root.keys.sort_by(|a, b| a.t.total_cmp(&b.t));
         for layer in &mut clip.layers {
             for track in &mut layer.tracks {
                 track.keys.sort_by(|a, b| a.t.total_cmp(&b.t));
@@ -504,6 +515,54 @@ impl AuthoredClip {
                 self.check_time(t)?;
             }
         }
+        for event in &self.events {
+            self.check_time(event.t)?;
+            if event.name.trim().is_empty() {
+                return Err(format!("événement à {} s sans nom", event.t));
+            }
+        }
+        for key in &self.root.keys {
+            self.check_time(key.t)?;
+            if !key.is_finite() {
+                return Err(format!("déplacement à {} s : nombre invalide", key.t));
+            }
+        }
+        Ok(())
+    }
+
+    /// Pose l'événement `name` à l'instant `t` (remplace le même événement au même instant).
+    ///
+    /// # Errors
+    /// Instant hors du clip, nom vide.
+    pub fn set_event(&mut self, event: ClipEvent) -> Result<(), String> {
+        self.check_time(event.t)?;
+        if event.name.trim().is_empty() {
+            return Err("événement sans nom".to_owned());
+        }
+        self.remove_event(&event.name, Some(event.t));
+        self.events.push(event);
+        self.events.sort_by(|a, b| a.t.total_cmp(&b.t));
+        Ok(())
+    }
+
+    /// Retire les événements `name` (à l'instant `t`, ou tous). Renvoie leur nombre.
+    pub fn remove_event(&mut self, name: &str, t: Option<f32>) -> usize {
+        let before = self.events.len();
+        self.events
+            .retain(|e| e.name != name || t.is_some_and(|t| (e.t - t).abs() >= SAME_TIME));
+        before - self.events.len()
+    }
+
+    /// Pose une clé de déplacement (remplace une clé au même instant).
+    ///
+    /// # Errors
+    /// Instant hors du clip, nombre invalide.
+    pub fn set_root_key(&mut self, key: RootKey) -> Result<(), String> {
+        self.check_time(key.t)?;
+        if !key.is_finite() {
+            return Err(format!("déplacement à {} s : nombre invalide", key.t));
+        }
+        insert_sorted(&mut self.root.keys, key, |k| k.t);
         Ok(())
     }
 
@@ -536,6 +595,11 @@ impl AuthoredClip {
             for track in &layer.ik {
                 ik_chain(skeleton, &track.end, &self.model)?;
             }
+        }
+        if let Some(bone) = &self.root.from_bone
+            && skeleton.node_index(bone).is_none()
+        {
+            return Err(unknown_bone(bone, &self.model, skeleton));
         }
         Ok(())
     }
@@ -758,6 +822,13 @@ impl AuthoredClip {
                 }
             }
         }
+        if let Some(bone) = &mut out.root.from_bone {
+            *bone = mirror_name(bone);
+        }
+        for key in &mut out.root.keys {
+            key.right = -key.right;
+            key.turn = -key.turn;
+        }
         for pose in out.poses.values_mut() {
             *pose = pose
                 .iter()
@@ -866,6 +937,8 @@ impl AuthoredClip {
             duration: (duration * 1000.0).round() / 1000.0,
             looping: false,
             layers: vec![layer],
+            events: clip.events.clone(),
+            root: clip.root.clone().unwrap_or_default(),
             poses: BTreeMap::new(),
         }
     }
@@ -930,6 +1003,14 @@ fn current_pole(skeleton: &Skeleton, pose: &LocalPose, chain: [usize; 3]) -> Vec
 /// Os inconnu.
 pub fn bake(clip: &AuthoredClip, skeleton: &Skeleton) -> Result<AnimationClip, String> {
     clip.validate_bones(skeleton)?;
+    // Os dont le trajet au sol devient le déplacement du personnage.
+    let mover = clip
+        .root
+        .from_bone
+        .as_ref()
+        .and_then(|b| skeleton.node_index(b));
+    let mut start: Option<Vec3> = None;
+    let mut travel: Vec<RootKey> = Vec::new();
     let mut touched = vec![false; skeleton.nodes.len()];
     for layer in clip.layers.iter().filter(|l| !l.muted) {
         for track in &layer.tracks {
@@ -943,6 +1024,9 @@ pub fn bake(clip: &AuthoredClip, skeleton: &Skeleton) -> Result<AnimationClip, S
             }
         }
     }
+    if let Some(i) = mover {
+        touched[i] = true;
+    }
     let frames = ((clip.duration * PANTIN_FPS).ceil() as usize).max(1);
     let times: Vec<f32> = (0..=frames)
         .map(|f| (f as f32 / PANTIN_FPS).min(clip.duration))
@@ -951,7 +1035,17 @@ pub fn bake(clip: &AuthoredClip, skeleton: &Skeleton) -> Result<AnimationClip, S
     let mut rotations: Vec<Vec<Vec4>> = vec![Vec::with_capacity(times.len()); nodes.len()];
     let mut translations: Vec<Vec<Vec4>> = vec![Vec::with_capacity(times.len()); nodes.len()];
     for &t in &times {
-        let pose = clip.pose_at(skeleton, t)?;
+        let mut pose = clip.pose_at(skeleton, t)?;
+        if let Some(node) = mover {
+            let moved = take_ground_motion(skeleton, &mut pose, node, &mut start);
+            let mut place = clip.root.sample(t);
+            // Le trajet de l'os est mesuré dans le repère que les clés font tourner.
+            place.offset += Quat::from_rotation_y(place.yaw.to_radians()) * moved;
+            travel.push(RootKey {
+                turn: place.yaw,
+                ..RootKey::from_offset(t, place.offset)
+            });
+        }
         for (slot, &node) in nodes.iter().enumerate() {
             let (rotation, translation) = pose
                 .nodes
@@ -980,11 +1074,47 @@ pub fn bake(clip: &AuthoredClip, skeleton: &Skeleton) -> Result<AnimationClip, S
             values: std::mem::take(&mut translations[slot]),
         });
     }
+    let root = if mover.is_some() {
+        RootMotion {
+            from_bone: None,
+            keys: travel,
+        }
+    } else {
+        clip.root.clone()
+    };
     Ok(AnimationClip {
         name: clip.name.clone(),
         duration: clip.duration,
         channels,
+        events: clip.events.clone(),
+        root: (!root.is_empty()).then_some(root),
     })
+}
+
+/// Retire de la pose le déplacement au sol de l'os `node` depuis `start` et le renvoie
+/// (repère du modèle) : la hauteur reste dans la pose.
+fn take_ground_motion(
+    skeleton: &Skeleton,
+    pose: &mut LocalPose,
+    node: usize,
+    start: &mut Option<Vec3>,
+) -> Vec3 {
+    let globals = pose.globals(skeleton, Mat4::IDENTITY);
+    let Some(at) = globals.get(node).map(|m| m.w_axis.truncate()) else {
+        return Vec3::ZERO;
+    };
+    let moved = (at - *start.get_or_insert(at)) * Vec3::new(1.0, 0.0, 1.0);
+    let parent = skeleton
+        .nodes
+        .get(node)
+        .and_then(|n| n.parent)
+        .and_then(|p| globals.get(p))
+        .copied()
+        .unwrap_or(Mat4::IDENTITY);
+    if let Some(slot) = pose.nodes.get_mut(node) {
+        slot.translation = parent.inverse().transform_point3(at - moved);
+    }
+    moved
 }
 
 // ---------------------------------------------------------------------------------------
