@@ -12,6 +12,7 @@ use se_destruction::{
 };
 use se_ecs::{RealMaterial, Transform3d, Water};
 use se_physics::{BodyKind, Collider3d, ColliderShape3d, Physics3dConfig, RigidBody3d};
+use serde_json::json;
 
 fn engine() -> Engine {
     let mut e = Engine::new(20.0).unwrap();
@@ -363,7 +364,7 @@ fn undoing_a_break_puts_the_wall_back() {
             ..Breakable::default()
         },
     );
-    let collider = *e.world.get::<Collider3d>(w).unwrap();
+    let collider = e.world.get::<Collider3d>(w).unwrap().clone();
     let breakable = e.world.get::<Breakable>(w).unwrap().clone();
     ball(
         &mut e,
@@ -479,5 +480,59 @@ fn a_bullet_pierces_a_pane_but_not_a_brick_wall() {
         e.run_ticks(2);
         assert_eq!(e.world.get::<Rubble>(w).is_some(), breaks, "{name}");
         assert!(e.world.resource::<se_physics::BulletImpacts>().0.is_empty());
+    }
+}
+
+#[test]
+fn every_solid_shape_breaks_into_its_own_volume() {
+    let part = |x: f32| json!({ "shape": { "box": { "half_extents": [0.05, 0.4, 0.05] } }, "offset": [x, 0.4, 0] });
+    for shape in [
+        json!({ "cylinder": { "half_height": 0.4, "radius": 0.2 } }),
+        json!({ "convex": { "points": [[-0.15, 0, -0.15], [0.15, 0, -0.15], [0.15, 0, 0.15], [-0.15, 0, 0.15], [0, 0.6, 0]] } }),
+        json!({ "compound": { "parts": [part(-0.3), part(0.3)] } }),
+    ] {
+        let shape: ColliderShape3d = serde_json::from_value(shape).unwrap();
+        let mut e = engine();
+        let w = e
+            .world
+            .spawn((
+                EntityId(2),
+                Transform3d::from_xyz(0.0, -shape.bounds().0.y, 0.0),
+                dense(shape.clone(), 2000.0),
+                matter("brick"),
+                Breakable {
+                    pieces: Some(30),
+                    ..Breakable::default()
+                },
+            ))
+            .id();
+        e.run_ticks(1);
+        e.world.resource_mut::<Ruins>().strike(
+            w,
+            None,
+            se_destruction::Impact {
+                point: Vec3::new(0.3, 0.3, 0.0),
+                direction: Vec3::NEG_X,
+                speed: 30.0,
+                mass: 20.0,
+                radius: 0.1,
+                young: 2.1e11,
+            },
+        );
+        e.run_ticks(3);
+        let state = se_destruction::describe_state(&mut e.world, None);
+        assert!(e.world.get::<Rubble>(w).is_some(), "{shape:?} : {state}");
+        let pattern = e.world.resource::<Ruins>().pattern(w).unwrap().clone();
+        let volume: f32 = pattern.shards.iter().map(|s| s.volume).sum();
+        // Un cylindre à 24 pans perd 1,2 % de volume.
+        assert!(
+            (volume / shape.volume() - 1.0).abs() < 0.015,
+            "{shape:?} : {volume}"
+        );
+        assert!(pattern.shards.len() >= 28);
+        e.run_ticks(100);
+        for s in &e.world.get::<RubbleShards>(w).unwrap().loose {
+            assert!(s.position.y > -0.05 && s.position.length() < 60.0, "{s:?}");
+        }
     }
 }

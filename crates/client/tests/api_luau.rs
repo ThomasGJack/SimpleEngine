@@ -100,7 +100,12 @@ impl Fixture {
         let mut engine = Engine::new(20.0).unwrap();
         se_script::register_script_component(&mut engine.registry).unwrap();
         se_physics::install_physics(&mut engine, se_physics::PhysicsConfig::default()).unwrap();
-        se_physics::install_physics3d(&mut engine, se_physics::Physics3dConfig::default()).unwrap();
+        se_physics::register_physics3d_components(&mut engine.registry).unwrap();
+        se_destruction::register_destruction_components(&mut engine.registry).unwrap();
+        se_destruction::install_physics_with_destruction(
+            &mut engine,
+            se_physics::Physics3dConfig::default(),
+        );
         se_anim::register_anim_components(&mut engine.registry).unwrap();
         se_nav::install_nav(&mut engine).unwrap();
         se_script_api::install(&mut engine).unwrap();

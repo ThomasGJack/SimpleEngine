@@ -133,14 +133,49 @@ impl Convex {
     /// Polyèdre d'une forme de collision déjà mise à l'échelle.
     #[must_use]
     pub fn of_shape(shape: &ColliderShape3d) -> Self {
-        match *shape {
-            ColliderShape3d::Box { half_extents } => Self::cuboid(half_extents),
-            ColliderShape3d::Sphere { radius } => Self::rounded(radius, 0.0),
+        match shape {
+            ColliderShape3d::Box { half_extents } => Self::cuboid(*half_extents),
+            ColliderShape3d::Sphere { radius } => Self::rounded(*radius, 0.0),
             ColliderShape3d::Capsule {
                 half_height,
                 radius,
-            } => Self::rounded(radius, half_height),
+            } => Self::rounded(*radius, *half_height),
+            ColliderShape3d::Cylinder { .. }
+            | ColliderShape3d::Convex { .. }
+            | ColliderShape3d::Compound { .. }
+            | ColliderShape3d::Mesh { .. } => Self {
+                faces: shape
+                    .polyhedron(Vec3::ONE)
+                    .map(|p| p.faces)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, tri)| Face {
+                        points: tri.to_vec(),
+                        tag: OUTER + i as u32,
+                    })
+                    .collect(),
+            },
         }
+    }
+
+    /// Solides convexes qui composent une forme : un seul, sauf pour une forme composée.
+    #[must_use]
+    pub fn parts_of(shape: &ColliderShape3d) -> Vec<Self> {
+        let ColliderShape3d::Compound { parts } = shape else {
+            return vec![Self::of_shape(shape)];
+        };
+        parts
+            .iter()
+            .map(|part| {
+                let mut solid = Self::of_shape(&part.shape);
+                let turn = part.quat();
+                for p in solid.faces.iter_mut().flat_map(|f| &mut f.points) {
+                    *p = part.offset + turn * *p;
+                }
+                solid
+            })
+            .collect()
     }
 
     /// Garde la partie où `normal · p ≤ offset`. La coupe reçoit l'étiquette `tag`.

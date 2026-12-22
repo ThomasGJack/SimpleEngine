@@ -159,6 +159,8 @@ pub enum SoftKind {
     Ball,
     /// Capsule verticale.
     Capsule,
+    /// Cylindre debout.
+    Cylinder,
 }
 
 /// Corps mou à créer (`id` absent) ou à modifier.
@@ -597,15 +599,24 @@ pub fn soft_command(
     let library = library(world)?;
     let mut draft = Draft::open(world, registry, request.id)?;
     let old = draft.entity.and_then(|e| world.get::<SoftBody>(e).cloned());
-    let collider = draft
-        .entity
-        .and_then(|e| world.get::<se_physics::Collider3d>(e).map(|c| c.shape));
+    let collider = draft.entity.and_then(|e| {
+        world
+            .get::<se_physics::Collider3d>(e)
+            .map(|c| c.shape.clone())
+    });
     let shape = match (&old, collider, request.shape, request.size) {
-        (Some(body), _, None, None) => body.shape,
+        (Some(body), _, None, None) => body.shape.clone(),
         (None, Some(shape), None, None) => shape,
         (_, _, kind, size) => {
             let size = sizes(size.unwrap_or([0.5; 3]))?;
-            match kind.unwrap_or_default() {
+            // Une taille seule garde la forme de l'objet.
+            let current = old.as_ref().map(|body| match body.shape {
+                ColliderShape3d::Sphere { .. } => SoftKind::Ball,
+                ColliderShape3d::Capsule { .. } => SoftKind::Capsule,
+                ColliderShape3d::Cylinder { .. } => SoftKind::Cylinder,
+                _ => SoftKind::Box,
+            });
+            match kind.or(current).unwrap_or_default() {
                 SoftKind::Box => ColliderShape3d::Box {
                     half_extents: size * 0.5,
                 },
@@ -613,12 +624,17 @@ pub fn soft_command(
                     radius: 0.5 * size.min_element(),
                 },
                 SoftKind::Capsule => round_shape(size),
+                SoftKind::Cylinder => ColliderShape3d::Cylinder {
+                    half_height: 0.5 * size.y,
+                    radius: 0.5 * size.x.min(size.z),
+                },
             }
         }
     };
+    crate::SoftMesh::accepts(&shape)?;
     let created = old.is_none();
     let mut body = SoftBody {
-        shape,
+        shape: shape.clone(),
         ..old.unwrap_or_else(|| SoftBody::new(shape))
     };
     if let Some(young) = request.young {
@@ -776,7 +792,7 @@ fn impact_of(world: &World, entity: Entity, request: &HitRequest) -> Result<Impa
         .copied()
         .ok_or("l'objet n'a pas de « Transform3d »")?;
     let (shape, offset) = if let Some(r) = world.get::<Rubble>(entity) {
-        (r.shape, r.offset)
+        (r.shape.clone(), r.offset)
     } else if let Some(c) = world.get::<se_physics::Collider3d>(entity) {
         (c.shape.scaled(place.scale), c.offset * place.scale)
     } else {

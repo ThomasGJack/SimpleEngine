@@ -326,6 +326,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::script_events::defs());
     // Phase 114 : un seul monde physique.
     defs.extend(crate::physics::defs());
+    defs.extend(crate::joints::defs());
     defs.extend(crate::audio::audio_tool_defs());
     defs.extend(crate::mixer::mixer_tool_defs());
     defs.extend(crate::generation::defs());

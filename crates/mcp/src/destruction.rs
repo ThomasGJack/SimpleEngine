@@ -71,12 +71,12 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "soft_body",
-            description: "Crée un objet mou (sans `id`), ou rend mou ou règle un objet existant (`id`). Il s'écrase, rebondit, reprend sa forme et flotte selon la rigidité et la densité réelles de sa `material` (« mousse », « caoutchouc », « flexible_foam_very_light », « silicone_rubber »… ; les matières trop rigides sont refusées). `shape` : box, ball ou capsule ; `size` en mètres ; `position` : son centre. Pour un effet précis : `young` en MPa (gelée 0.01, ballon mou 0.05, mousse 0.5, caoutchouc 5 ; 0 = celle de la matière), `density` en kg/m³, `damping` (part d'énergie perdue à chaque oscillation, 0 à 0.99), `cells` : finesse de 2 à 10 (défaut 4, plus fin = plus lent), `pinned: true` fixe le dessous. Annulable en une fois.",
+            description: "Crée un objet mou (sans `id`), ou rend mou ou règle un objet existant (`id`). Il s'écrase, rebondit, reprend sa forme et flotte selon la rigidité et la densité réelles de sa `material` (« mousse », « caoutchouc », « flexible_foam_very_light », « silicone_rubber »… ; les matières trop rigides sont refusées). `shape` : box, ball, capsule ou cylinder ; `size` en mètres ; `position` : son centre. Pour un effet précis : `young` en MPa (gelée 0.01, ballon mou 0.05, mousse 0.5, caoutchouc 5 ; 0 = celle de la matière), `density` en kg/m³, `damping` (part d'énergie perdue à chaque oscillation, 0 à 0.99), `cells` : finesse de 2 à 10 (défaut 4, plus fin = plus lent), `pinned: true` fixe le dessous. Annulable en une fois.",
             schema: object(
                 json!({
                     "id": id,
                     "name": { "type": "string" },
-                    "shape": { "type": "string", "enum": ["box", "ball", "capsule"] },
+                    "shape": { "type": "string", "enum": ["box", "ball", "capsule", "cylinder"] },
                     "size": vec3,
                     "position": vec3,
                     "material": { "type": "string" },

@@ -142,7 +142,7 @@ fn a_dropped_ball_flattens_bounces_and_gets_its_shape_back() {
             young: Some(0.05),
             poisson: Some(0.3),
             density: Some(200.0),
-            ..SoftBody::new(shape)
+            ..SoftBody::new(shape.clone())
         },
     );
     let (mut flat, mut top, mut landed) = (1.0_f32, 0.0_f32, false);

@@ -30,23 +30,53 @@ fn volume6(p: &[Vec3], c: [u32; 4]) -> f32 {
 
 /// Point du cube [-1, 1]³ placé dans la forme.
 fn warp(shape: &ColliderShape3d, u: Vec3) -> Vec3 {
-    match *shape {
-        ColliderShape3d::Box { half_extents } => u * half_extents,
-        ColliderShape3d::Sphere { radius } => sphere_point(u) * radius,
+    match shape {
+        ColliderShape3d::Box { half_extents } => u * *half_extents,
+        ColliderShape3d::Sphere { radius } => sphere_point(u) * *radius,
         ColliderShape3d::Capsule {
             half_height,
             radius,
         } => {
             let y = u.y * (half_height + radius);
             let cap = ((y.abs() - half_height) / radius).clamp(0.0, 1.0);
-            let p = sphere_point(Vec3::new(u.x, cap, u.z)) * radius;
-            let body = y.clamp(-half_height, half_height);
+            let p = sphere_point(Vec3::new(u.x, cap, u.z)) * *radius;
+            let body = y.clamp(-half_height, *half_height);
             Vec3::new(p.x, body + p.y.copysign(y), p.z)
         }
+        ColliderShape3d::Cylinder {
+            half_height,
+            radius,
+        } => {
+            // Carré envoyé sur le disque.
+            let p = sphere_point(Vec3::new(u.x, 0.0, u.z)) * *radius;
+            Vec3::new(p.x, u.y * half_height, p.z)
+        }
+        // Refusées à la création (voir `SoftMesh::accepts`).
+        ColliderShape3d::Convex { .. }
+        | ColliderShape3d::Mesh { .. }
+        | ColliderShape3d::Compound { .. } => u * shape.half_size(),
     }
 }
 
 impl SoftMesh {
+    /// Vérifie que la forme peut devenir molle.
+    ///
+    /// # Errors
+    /// Forme sans maillage régulier, avec les formes acceptées.
+    pub fn accepts(shape: &ColliderShape3d) -> Result<(), String> {
+        shape.validate()?;
+        match shape {
+            ColliderShape3d::Convex { .. }
+            | ColliderShape3d::Mesh { .. }
+            | ColliderShape3d::Compound { .. } => Err(
+                "un corps mou est une boîte, une boule, une capsule ou un cylindre ; donner \
+                 « shape » et « size » pour en choisir un"
+                    .to_owned(),
+            ),
+            _ => Ok(()),
+        }
+    }
+
     /// Maillage de `body` à l'échelle `scale`.
     #[must_use]
     pub fn new(body: &SoftBody, scale: Vec3) -> Self {
@@ -192,7 +222,7 @@ mod tests {
             for cells in [2, 4, 7, 10] {
                 let body = SoftBody {
                     cells,
-                    ..SoftBody::new(shape)
+                    ..SoftBody::new(shape.clone())
                 };
                 let m = SoftMesh::new(&body, Vec3::ONE);
                 let exact = shape.volume();

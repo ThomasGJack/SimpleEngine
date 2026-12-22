@@ -255,7 +255,7 @@ fn build(
         .get::<Transform3d>(entity)
         .copied()
         .ok_or("il manque un « Transform3d » au corps mou")?;
-    body.shape.validate()?;
+    SoftMesh::accepts(&body.shape)?;
     let name = world
         .get::<RealMaterial>(entity)
         .map_or_else(|| DEFAULT_SOFT_MATTER.to_owned(), |m| m.material.clone());

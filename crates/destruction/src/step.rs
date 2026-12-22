@@ -226,9 +226,22 @@ pub fn resistance_of(world: &World, entity: Entity) -> Result<Resistance, String
     let library = MatterLibrary::of(world).map_err(|e| e.to_string())?;
     let name = matter_name(world, entity);
     let brittle = Brittle::of(&library, &name)?;
+    solid(world, entity)?;
     resistance(world, entity, brittle).ok_or_else(|| {
         "il manque un « Collider3d » ou un « Breakable » (outil destruction_object)".to_owned()
     })
+}
+
+/// Refuse une simple surface : sans épaisseur, elle n'a ni masse ni morceaux.
+fn solid(world: &World, entity: Entity) -> Result<(), String> {
+    match world.get::<Collider3d>(entity) {
+        Some(c) if c.shape.is_surface() => Err(
+            "une forme « mesh » n'a pas d'épaisseur et ne se brise pas ; choisir box, sphere, \
+             capsule, cylinder, convex ou compound"
+                .to_owned(),
+        ),
+        _ => Ok(()),
+    }
 }
 
 fn matter_name(world: &World, entity: Entity) -> String {
@@ -255,7 +268,7 @@ fn resistance(world: &World, entity: Entity, matter: Brittle) -> Option<Resistan
 }
 
 /// Solide d'un objet dans le monde.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) struct Frame {
     shape: ColliderShape3d,
     offset: Vec3,
@@ -274,7 +287,7 @@ impl Frame {
         let rotation = t.quat();
         if let Some(r) = world.get::<Rubble>(entity) {
             return Some(Self {
-                shape: r.shape,
+                shape: r.shape.clone(),
                 offset: r.offset,
                 center: t.translation + rotation * r.offset,
                 rotation,
@@ -320,9 +333,9 @@ impl Frame {
 /// Rayon de courbure de ce qui touche (m). Le coin d'une boîte n'est pas une pointe : le quart
 /// de son petit côté.
 fn contact_radius(shape: &ColliderShape3d) -> f32 {
-    match *shape {
-        ColliderShape3d::Box { half_extents } => 0.5 * half_extents.min_element(),
-        ColliderShape3d::Sphere { radius } | ColliderShape3d::Capsule { radius, .. } => radius,
+    match shape {
+        ColliderShape3d::Sphere { radius } | ColliderShape3d::Capsule { radius, .. } => *radius,
+        _ => 0.5 * shape.half_size().min_element(),
     }
 }
 
@@ -672,10 +685,13 @@ fn collect_strikers(
             continue;
         }
         let shape = c.shape.scaled(t.scale);
+        let Some(solid) = shape.shared() else {
+            continue;
+        };
         out.push(Striker {
             entity,
             shard: None,
-            shape: shape.shared(Vec3::ONE),
+            shape: solid,
             center,
             rotation,
             velocity,
@@ -889,13 +905,16 @@ fn collide(
     hit: &Hit,
 ) -> bool {
     let other = Frame::of(world, hit.entity);
-    let theirs = other.map_or(Vec3::ZERO, |f| f.velocity_at(hit.point));
+    let theirs = other
+        .as_ref()
+        .map_or(Vec3::ZERO, |f| f.velocity_at(hit.point));
     let ours = s.velocity + s.spin.cross(hit.point - s.center);
     let approach = (ours - theirs).dot(-hit.normal);
     if approach < TOUCH {
         return false;
     }
     let free = other
+        .as_ref()
         .filter(|f| f.kind == BodyKind::Dynamic)
         .map(|f| f.mass());
     let mass = |a: f32| free.map_or(a, |b| a * b / (a + b).max(f32::MIN_POSITIVE));
@@ -930,7 +949,7 @@ fn collide(
         }
     }
     if s.fragile && world.get::<Breakable>(s.entity).is_some() {
-        let radius = other.map_or(1.0, |f| contact_radius(&f.shape));
+        let radius = other.as_ref().map_or(1.0, |f| contact_radius(&f.shape));
         let impact = Impact {
             point: hit.point,
             direction: hit.normal,
@@ -1003,7 +1022,8 @@ fn known_resistance(world: &World, ruins: &mut Ruins, target: Entity) -> Option<
     if world.get::<Breakable>(target).is_none() && world.get::<Rubble>(target).is_none() {
         return None;
     }
-    match ruins.brittle(&matter_name(world, target)) {
+    let matter = solid(world, target).and_then(|()| ruins.brittle(&matter_name(world, target)));
+    match matter {
         Ok(matter) => resistance(world, target, matter),
         Err(e) => {
             ruins.problem(world, target, e);
@@ -1063,7 +1083,7 @@ fn shatter(
             .unwrap_or_else(|| resistance.pieces(failure.energy, max))
             .clamp(2, max);
         let rubble = Rubble {
-            shape: frame.shape,
+            shape: frame.shape.clone(),
             offset: frame.offset,
             pieces,
             origin: local.to_array(),

@@ -122,14 +122,16 @@ fn push_convex(
     }
 }
 
-/// Normale d'une boule ou d'une capsule au point `p` ; `None` pour une boîte.
+/// Normale du côté rond d'une forme au point `p` ; `None` si elle n'en a pas.
 fn radial(shape: &ColliderShape3d, p: Vec3) -> Option<Vec3> {
-    match *shape {
-        ColliderShape3d::Box { .. } => None,
+    match shape {
         ColliderShape3d::Sphere { .. } => p.try_normalize(),
         ColliderShape3d::Capsule { half_height, .. } => {
-            (p - Vec3::Y * p.y.clamp(-half_height, half_height)).try_normalize()
+            (p - Vec3::Y * p.y.clamp(-half_height, *half_height)).try_normalize()
         }
+        // Les deux disques restent plats : leur normale est loin de celle-ci.
+        ColliderShape3d::Cylinder { .. } => Vec3::new(p.x, 0.0, p.z).try_normalize(),
+        _ => None,
     }
 }
 

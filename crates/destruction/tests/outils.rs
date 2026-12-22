@@ -5,10 +5,11 @@
 use se_command::{Command, CommandHistory, CommandSource, EntityId, entity_by_id};
 use se_core::Engine;
 use se_destruction::{
-    HitRequest, ObjectKind, ObjectRequest, Plan, SettingsRequest, SoftRequest, describe_state, hit,
-    install_physics_with_destruction, object_command, settings_command, soft_command,
+    HitRequest, ObjectKind, ObjectRequest, Plan, SettingsRequest, SoftKind, SoftRequest,
+    describe_state, hit, install_physics_with_destruction, object_command, settings_command,
+    soft_command,
 };
-use se_physics::Physics3dConfig;
+use se_physics::{ColliderShape3d, Physics3dConfig};
 use serde_json::{Value, json};
 
 fn engine() -> Engine {
@@ -250,4 +251,41 @@ fn mistakes_are_explained() {
         ..ObjectRequest::default()
     });
     assert!(missing.contains("999"), "{missing}");
+}
+
+#[test]
+fn a_soft_cylinder_keeps_its_shape_when_resized() {
+    let mut e = engine();
+    let plan = soft(
+        &mut e,
+        SoftRequest {
+            shape: Some(SoftKind::Cylinder),
+            size: Some([0.6, 0.4, 0.6]),
+            material: Some("mousse".to_owned()),
+            position: Some([0.0, 1.0, 0.0]),
+            ..SoftRequest::default()
+        },
+    )
+    .unwrap();
+    let id = plan.id;
+    run(&mut e, plan.command);
+    e.run_ticks(100);
+    let plan = soft(
+        &mut e,
+        SoftRequest {
+            id: Some(id),
+            size: Some([0.8, 0.4, 0.8]),
+            ..SoftRequest::default()
+        },
+    )
+    .unwrap();
+    run(&mut e, plan.command);
+    let entity = entity_by_id(&mut e.world, id).unwrap();
+    let body = e.world.get::<se_destruction::SoftBody>(entity).unwrap();
+    assert!(
+        matches!(body.shape, ColliderShape3d::Cylinder { radius, half_height }
+            if (radius - 0.4).abs() < 1e-5 && (half_height - 0.2).abs() < 1e-5),
+        "{:?}",
+        body.shape
+    );
 }

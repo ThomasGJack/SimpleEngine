@@ -1,8 +1,9 @@
 //! Partie d'un solide convexe sous un plan horizontal : volume et centre, sans approximation
-//! pour une boîte et une sphère.
+//! pour une boîte et une sphère. Les autres formes (cylindre, enveloppe convexe, morceaux) sont
+//! coupées triangle par triangle.
 
 use glam::{Quat, Vec3};
-use se_physics::ColliderShape3d;
+use se_physics::{ColliderShape3d, Polyhedron};
 
 /// Méridiens et parallèles du maillage d'une capsule.
 const AROUND: usize = 24;
@@ -61,11 +62,12 @@ enum Kind {
 }
 
 impl Solid {
-    /// Solide d'une forme de collision, mise à l'échelle comme dans la physique.
+    /// Solide d'une forme de collision, mise à l'échelle comme dans la physique. `None` pour une
+    /// forme sans formule directe : voir [`Solid::from_polyhedron`].
     #[must_use]
-    pub fn new(shape: ColliderShape3d, center: Vec3, rotation: Quat, scale: Vec3) -> Self {
+    pub fn new(shape: &ColliderShape3d, center: Vec3, rotation: Quat, scale: Vec3) -> Option<Self> {
         let scale = scale.abs();
-        match shape {
+        Some(match *shape {
             ColliderShape3d::Box { half_extents } => {
                 let h = half_extents * scale;
                 let squares = h * h;
@@ -116,7 +118,38 @@ impl Solid {
                     kind: Kind::Faces(faces, volume / meshed.max(f32::MIN_POSITIVE)),
                 }
             }
-        }
+            ColliderShape3d::Cylinder { .. }
+            | ColliderShape3d::Convex { .. }
+            | ColliderShape3d::Mesh { .. }
+            | ColliderShape3d::Compound { .. } => return None,
+        })
+    }
+
+    /// Solide fermé quelconque, dont l'entité est en `origin`.
+    #[must_use]
+    pub fn from_polyhedron(
+        body: &Polyhedron,
+        origin: Vec3,
+        rotation: Quat,
+        round: bool,
+    ) -> Option<Self> {
+        let half = body
+            .faces
+            .iter()
+            .flatten()
+            .fold(Vec3::ZERO, |h, p| h.max((*p - body.center).abs()));
+        let faces: Vec<Vec<Vec3>> = body.faces.iter().map(|f| f.to_vec()).collect();
+        let faces = world(faces, origin, rotation);
+        let meshed = below(&faces, f32::MAX).volume;
+        (meshed > 0.0).then(|| Self {
+            volume: body.volume,
+            unit_inertia: body.unit_inertia,
+            center: origin + rotation * body.center,
+            rotation,
+            half,
+            round,
+            kind: Kind::Faces(faces, body.volume / meshed),
+        })
     }
 
     /// Polyèdre convexe quelconque : `faces` déjà placées dans le monde, `half` et
@@ -258,7 +291,7 @@ fn capsule_faces(half_height: f32, radius: f32) -> Vec<Vec<Vec3>> {
     faces
 }
 
-/// Volume sous `level` d'un polyèdre convexe fermé.
+/// Volume sous `level` d'un solide fermé, fait de faces convexes.
 ///
 /// Chaque face est coupée par le plan, puis reliée à un point du plan : la face créée par la
 /// coupe contient ce point, son volume est nul, et il n'y a pas à la construire.
@@ -310,7 +343,7 @@ mod tests {
         let shape = ColliderShape3d::Box {
             half_extents: Vec3::splat(0.5),
         };
-        Solid::new(shape, Vec3::new(3.0, 1.0, -2.0), rotation, Vec3::ONE)
+        Solid::new(&shape, Vec3::new(3.0, 1.0, -2.0), rotation, Vec3::ONE).unwrap()
     }
 
     #[test]
@@ -329,7 +362,7 @@ mod tests {
 
     #[test]
     fn spheres_and_capsules_too() {
-        let at = |shape| Solid::new(shape, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE);
+        let at = |shape| Solid::new(&shape, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE).unwrap();
         let ball = at(ColliderShape3d::Sphere { radius: 1.0 });
         assert!((ball.below(0.0).volume - ball.volume / 2.0).abs() < 1e-5);
         assert!((ball.below(0.0).center.y + 0.375).abs() < 1e-5);
@@ -340,6 +373,56 @@ mod tests {
         });
         assert!((capsule.below(9.0).volume / capsule.volume - 1.0).abs() < 1e-5);
         assert!((capsule.below(0.0).volume / capsule.volume - 0.5).abs() < 1e-4);
+    }
+
+    /// Une boîte décrite par ses coins, ou coupée en deux morceaux, flotte comme une boîte.
+    #[test]
+    fn other_shapes_match_the_exact_box() {
+        let tilt = Quat::from_euler(glam::EulerRot::YXZ, 0.7, 0.4, 1.1);
+        let at = Vec3::new(3.0, 1.0, -2.0);
+        let exact = cube(tilt);
+        let corners = (0..8)
+            .map(|i| {
+                Vec3::new(
+                    (i & 1) as f32 - 0.5,
+                    (i >> 1 & 1) as f32 - 0.5,
+                    (i >> 2) as f32 - 0.5,
+                )
+            })
+            .collect();
+        let half = |x: f32| se_physics::ShapePart3d {
+            shape: ColliderShape3d::Box {
+                half_extents: Vec3::new(0.25, 0.5, 0.5),
+            },
+            offset: Vec3::X * x,
+            rotation: Vec3::ZERO,
+        };
+        for shape in [
+            ColliderShape3d::Convex { points: corners },
+            ColliderShape3d::Compound {
+                parts: [half(-0.25), half(0.25)].into_iter().collect(),
+            },
+        ] {
+            let body = shape.polyhedron(Vec3::ONE).unwrap();
+            let solid = Solid::from_polyhedron(&body, at, tilt, false).unwrap();
+            assert!((solid.unit_inertia - exact.unit_inertia).length() < 1e-3);
+            for level in [0.6, 1.0, 1.3, 9.0] {
+                let (a, b) = (solid.below(level), exact.below(level));
+                assert!((a.volume - b.volume).abs() < 1e-4, "{level} : {a:?} {b:?}");
+                assert!(
+                    (a.center - b.center).length() < 1e-3,
+                    "{level} : {a:?} {b:?}"
+                );
+            }
+        }
+        let cylinder = ColliderShape3d::Cylinder {
+            half_height: 0.5,
+            radius: 0.3,
+        };
+        let body = cylinder.polyhedron(Vec3::ONE).unwrap();
+        let solid = Solid::from_polyhedron(&body, Vec3::ZERO, Quat::IDENTITY, true).unwrap();
+        let expected = std::f32::consts::PI * 0.09 * 0.7;
+        assert!((solid.below(0.2).volume / expected - 1.0).abs() < 1e-3);
     }
 
     #[test]

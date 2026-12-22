@@ -333,8 +333,11 @@ impl Resistance {
                     * ((1.0 + nu) * (2.0 * short / (PI * r)).ln() + beta).max(0.2)
             }
             // Le bois se fend dans le sens des fibres, bien avant de rompre en flexion.
+            // Une charge ponctuelle ne fend qu'une longueur proche de l'épaisseur (essai de
+            // charge ponctuelle, ISRM 1985 : P ≈ 1,25 à 1,6·σ·D²).
             Form::Block { height, depth } => {
-                2.0 * force / (PI * height * depth) * (self.limit / self.shear.max(1.0)).max(1.0)
+                2.0 * force / (PI * height.min(depth) * depth)
+                    * (self.limit / self.shear.max(1.0)).max(1.0)
             }
         }
     }

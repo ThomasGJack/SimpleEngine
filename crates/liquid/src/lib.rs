@@ -27,7 +27,10 @@ use glam::{Quat, Vec3};
 use se_core::{Engine, FixedStep};
 use se_ecs::{ComponentRegistry, EntityId, LiquidTank, Transform3d, Water, WetFilm};
 use se_matter::{Fluid, Library, PipeFlow};
-use se_physics::{BodyKind, Collider3d, ExternalForce3d, Physics3dConfig, RigidBody3d};
+use se_physics::{
+    BodyKind, Collider3d, ColliderShape3d, ExternalForce3d, Physics3dConfig, Polyhedron,
+    RigidBody3d,
+};
 use serde::Serialize;
 
 pub use authoring::{
@@ -86,7 +89,12 @@ struct Cache {
     registry: ComponentRegistry,
     library: Option<Library>,
     fluids: BTreeMap<String, Result<Fluid, String>>,
+    shapes: Shapes,
 }
+
+/// Solides déjà calculés des formes sans formule directe : refaits si la forme ou l'échelle
+/// change.
+type Shapes = BTreeMap<Entity, (ColliderShape3d, Vec3, Option<Polyhedron>)>;
 
 impl Cache {
     fn refresh(&mut self, world: &World) {
@@ -284,7 +292,7 @@ pub fn liquid_step(world: &mut World, any: &mut QueryState<(), AnyLiquid>) {
     let mut cache = world.remove_resource::<Cache>().unwrap_or_default();
     cache.refresh(world);
 
-    let bodies = collect_bodies(world);
+    let bodies = collect_bodies(world, &mut cache.shapes);
     let mut basins: Vec<Basin> = Vec::new();
     tank::step_all(world, &mut cache, &bodies, dt, -gravity.y, &mut report);
     collect_basins(world, &mut cache, &mut basins, &mut report);
@@ -326,7 +334,32 @@ struct Candidate {
     dynamic: bool,
 }
 
-fn collect_bodies(world: &mut World) -> Vec<Candidate> {
+/// Solide du corps, ou `None` si sa forme n'a pas de volume.
+fn solid_of(
+    shapes: &mut Shapes,
+    entity: Entity,
+    collider: &Collider3d,
+    t: &Transform3d,
+) -> Option<Solid> {
+    let turn = rotation(t);
+    let at = t.translation + turn * (collider.offset * t.scale);
+    if let Some(solid) = Solid::new(&collider.shape, at, turn, t.scale) {
+        return Some(solid);
+    }
+    let fresh = shapes
+        .get(&entity)
+        .is_some_and(|(shape, scale, _)| *shape == collider.shape && *scale == t.scale);
+    if !fresh {
+        let body = collider.shape.polyhedron(t.scale);
+        shapes.insert(entity, (collider.shape.clone(), t.scale, body));
+    }
+    let body = shapes.get(&entity)?.2.as_ref()?;
+    let round = matches!(collider.shape, ColliderShape3d::Cylinder { .. });
+    Solid::from_polyhedron(body, at, turn, round)
+}
+
+fn collect_bodies(world: &mut World, shapes: &mut Shapes) -> Vec<Candidate> {
+    shapes.retain(|e, _| world.get::<Collider3d>(*e).is_some());
     let mut query = world.query::<(
         Entity,
         Option<&EntityId>,
@@ -337,12 +370,14 @@ fn collect_bodies(world: &mut World) -> Vec<Candidate> {
     let mut bodies: Vec<Candidate> = query
         .iter(world)
         .filter(|(_, _, _, c, t)| !c.sensor && t.translation.is_finite() && c.density > 0.0)
-        .map(|(entity, id, body, collider, t)| Candidate {
-            entity,
-            id: id.copied(),
-            solid: Solid::new(collider.shape, t.translation, rotation(t), t.scale),
-            density: collider.density,
-            dynamic: body.kind == BodyKind::Dynamic,
+        .filter_map(|(entity, id, body, collider, t)| {
+            Some(Candidate {
+                entity,
+                id: id.copied(),
+                solid: solid_of(shapes, entity, collider, t)?,
+                density: collider.density,
+                dynamic: body.kind == BodyKind::Dynamic,
+            })
         })
         .collect();
     // Ordre stable : le même monde donne le même résultat.

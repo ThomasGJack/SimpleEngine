@@ -171,9 +171,9 @@ fn cells(solid: &Convex, sites: &[Vec3], first: u32) -> Vec<Convex> {
         .collect()
 }
 
-fn anchored(cell: &Convex, solid: &Convex, half: Vec3, anchors: Anchors) -> bool {
+fn anchored(cell: &Convex, boxy: bool, (half, foot): (Vec3, f32), anchors: Anchors) -> bool {
     let eps = 1e-3 * half.max_element();
-    let low = -half.y + eps.max(0.02 * half.y);
+    let low = foot + eps.max(0.02 * half.y);
     match anchors {
         Anchors::None => false,
         Anchors::Bottom => cell
@@ -184,16 +184,14 @@ fn anchored(cell: &Convex, solid: &Convex, half: Vec3, anchors: Anchors) -> bool
         Anchors::Edges => {
             // Tranches de la plaque : toutes les faces sauf les deux grandes.
             let thin = thinnest(half);
-            solid.faces.len() == 6
-                && cell.faces.iter().any(|f| {
-                    f.tag >= OUTER && f.tag < OUTER + 6 && (f.tag - OUTER) as usize / 2 != thin
-                })
-                || solid.faces.len() != 6
-                    && cell
-                        .faces
-                        .iter()
-                        .flat_map(|f| &f.points)
-                        .any(|p| p.y <= low)
+            boxy && cell.faces.iter().any(|f| {
+                f.tag >= OUTER && f.tag < OUTER + 6 && (f.tag - OUTER) as usize / 2 != thin
+            }) || !boxy
+                && cell
+                    .faces
+                    .iter()
+                    .flat_map(|f| &f.points)
+                    .any(|p| p.y <= low)
         }
     }
 }
@@ -213,29 +211,26 @@ pub fn thinnest(half: Vec3) -> usize {
 /// Demi-tailles de la boîte englobante d'une forme.
 #[must_use]
 pub fn half_extents(shape: &ColliderShape3d) -> Vec3 {
-    match *shape {
-        ColliderShape3d::Box { half_extents } => half_extents,
-        ColliderShape3d::Sphere { radius } => Vec3::splat(radius),
-        ColliderShape3d::Capsule {
-            half_height,
-            radius,
-        } => Vec3::new(radius, half_height + radius, radius),
-    }
+    shape.half_size()
 }
 
 impl Pattern {
     /// Découpe `rubble`. Coûteux (quelques millisecondes pour 200 morceaux) : à garder.
     #[must_use]
     pub fn new(rubble: &Rubble) -> Self {
-        let solid = Convex::of_shape(&rubble.shape);
+        let mut parts = Convex::parts_of(&rubble.shape);
+        let boxy = matches!(rubble.shape, ColliderShape3d::Box { .. });
+        let foot = rubble.shape.bounds().0.y;
         let half = half_extents(&rubble.shape);
         let origin = Vec3::from(rubble.origin);
         let count = usize::from(rubble.pieces).max(1);
         let mut random = Random(u64::from(rubble.seed) ^ 0x5e5e_1190_0000_0000);
-        let parts = match rubble.shell {
-            Some(t) if t < 0.95 * half.min_element() => solid.walls(t),
-            _ => vec![solid.clone()],
-        };
+        if let (Some(t), [solid]) = (rubble.shell, parts.as_slice())
+            && t < 0.95 * half.min_element()
+        {
+            parts = solid.walls(t);
+        }
+        let joined = parts.len() > 1;
         let mut raw: Vec<Convex> = Vec::with_capacity(count);
         if parts.len() >= count {
             // Plus de parois que de morceaux demandés : une paroi par morceau.
@@ -259,7 +254,7 @@ impl Pattern {
             .into_iter()
             .map(|mut shape| {
                 let (volume, center) = shape.volume();
-                let anchored = anchored(&shape, &solid, half, rubble.anchors);
+                let anchored = anchored(&shape, boxy, (half, foot), rubble.anchors);
                 let mut neighbors: Vec<u16> = shape
                     .faces
                     .iter()
@@ -280,13 +275,13 @@ impl Pattern {
             })
             .collect();
         let mut pattern = Self { shards, half };
-        if rubble.shell.is_some() {
+        if joined {
             pattern.join_walls();
         }
         pattern
     }
 
-    /// Relie les morceaux de deux parois voisines d'un objet creux (ils se touchent sans
+    /// Relie les morceaux de deux parois voisines d'un objet creux ou composé (ils se touchent sans
     /// partager de face de découpe).
     fn join_walls(&mut self) {
         let n = self.shards.len();

@@ -312,7 +312,7 @@ Fonctions Luau qui ont besoin d'autres systèmes que `se_script`. `install(engin
 
 | Module | Fichier | Éléments publics | Notes |
 |---|---|---|---|
-| `physics` | `crates/script_api/src/physics.rs` | (interne) `physics.raycast/overlap/velocity/set_velocity/push/impulse/mass/gravity/set_gravity` | 2D ou 3D selon le nombre de coordonnées |
+| `physics` | `crates/script_api/src/physics.rs` | (interne) `physics.raycast/overlap/velocity/set_velocity/push/impulse/mass/join/motor/joints/unjoin/gravity/set_gravity` | 2D ou 3D selon le nombre de coordonnées |
 | `camera` | `crates/script_api/src/camera.rs` | `Camera2d`, `CameraFollow`, `ScriptCamera`, `camera_step`, `view_2d(world, alpha)`, `is_scripted` | `camera.get/place/follow/stop_follow/zoom` ; suivi amorti, interpolé au rendu |
 | `ui` | `crates/script_api/src/ui.rs` | `report_events` | `ui.open/close/current/screens/get/set` → `UiFlow` ; `on_ui_action`, `on_ui_change` |
 | `nav` | `crates/script_api/src/nav.rs` | `NavTrip`, `report_arrivals` | `nav.build/go_to/stop/state/path/nearest/random_point` ; `on_arrive` |
@@ -362,6 +362,8 @@ Test phase 56 : `crates/mcp/tests/ui_tools.rs` (l'IA écrit un HUD et un menu pa
 | `brain` | `crates/mcp/src/brain.rs` | (interne) `defs`, `call_brain` | Phase 66 : `brain_create`, `brain_get`, `brain_set_senses`, `brain_set_actions` (`Command::WriteFile`, `confirm` pour écraser), `brain_attach` (`Command::SetComponent`), `brain_run` (décision immédiate, lecture), `brain_status` ; test `crates/mcp/tests/brain_tools.rs` |
 | `lights` | `crates/mcp/src/lights.rs` | (interne) `defs`, `call_lights`, `TOOLS` | Phase 42 : `light_list`, `light_add` (point, sun, 2d), `light_set` et `material_set` (seuls les champs donnés changent, champs inconnus refusés avec la liste des champs valides) |
 | `physics` | `crates/mcp/src/physics.rs` | (interne) `defs`, `call_physics` | Phases 114 et 150 : rayons, balayages, état du monde physique, banc de référence |
+| `joints` | `crates/mcp/src/joints.rs` | (interne) `defs`, `call_joints` | Phase 116 : `joint_create`, `joint_set`, `joint_list`, `joint_remove`, `collider_fit` |
+| `mechanisms` | `crates/mcp/src/mechanisms.rs` | (interne) `def` | Phase 116 : `mechanism_create` (porte, pont de corde, grue, corde) |
 | `matter` | `crates/mcp/src/matter.rs` | (interne) `defs`, `call_matter`, `TOOLS` | Phase 152 : matériaux réels ; test `crates/client/tests/matter152.rs` |
 | `liquid` | `crates/mcp/src/liquid.rs` | (interne) `defs`, `call_liquid`, `TOOLS` | Phase 153 : liquides réels ; test `crates/client/tests/liquid153.rs` |
 | `destruction` | `crates/mcp/src/destruction.rs` | (interne) `defs`, `call_destruction`, `TOOLS` | Phase 119 : `destruction_object`, `destruction_hit`, `soft_body`, `destruction_state`, `destruction_settings` ; tests `crates/client/tests/casse119.rs` et `crates/server/tests/mur_200_morceaux.rs` |
@@ -784,7 +786,7 @@ Tests : `crates/persist/tests/postgres.rs` (PostgreSQL réel, 1000 joueurs par l
 | `components` | `crates/physics/src/components.rs` | `RigidBody` (`new`, `dynamic`, `fixed`, `kinematic` ; champs `kind`, `velocity`, `angular_velocity`, `gravity_scale`, `linear_damping`, `angular_damping`, `lock_rotation`, `ccd`), `BodyKind`, `Collider` (`cuboid`, `circle`, `validate` ; `shape`, `friction`, `restitution`, `density`, `sensor`), `ColliderShape` (`Box`, `Circle`) | Composants « RigidBody » et « Collider » (JSON) |
 | `physics3d::ExternalForce3d` | `crates/physics/src/physics3d.rs` | `ExternalForce3d` (`force`, `torque`, `settling`, `set`) | Phase 153 : force et couple appliqués à un corps 3D pendant le pas suivant |
 | `world` | `crates/physics/src/world.rs` | `Physics` (`step`, `body_count`, `collider_count`, `warnings`, `entities_at_point`, `rapier`), `PhysicsConfig` (`gravity`), `DEFAULT_GRAVITY`, `physics_step` (système exclusif), `register_physics_components`, `add_physics_systems`, `install_physics` | Monde `rapier2d` synchronisé avec l'ECS à chaque tick, ordre stable par `EntityId` |
-| `physics3d` | `crates/physics/src/physics3d.rs` | `RigidBody3d`, `Collider3d`, `ColliderShape3d` (`Box`, `Sphere`, `Capsule`), `Physics3d` (`body_count`, `active_body_count`, `warnings`, `stats`, `rapier`, `entity_of_collider`, `cast_rays`), `Physics3dConfig` (sommeil, solveur, `incremental_sync`), `Physics3dStats`, `RayQuery3d`, `RayHit3d`, `physics3d_step`, `register_physics3d_components`, `add_physics3d_systems`, `install_physics3d`, `DEFAULT_GRAVITY_3D` | Phase 18 : monde `rapier3d` déterministe synchronisé avec `Transform3d` (cinématiques et fixes non réécrits) ; phase 99 : synchronisation limitée aux entités modifiées (détection de changement + composants retirés), réécriture des seuls corps éveillés, aucun tampon alloué par tick, rayons groupés en parallèle |
+| `physics3d` | `crates/physics/src/physics3d.rs` | `RigidBody3d`, `Collider3d`, `Physics3d` (`body_count`, `active_body_count`, `warnings`, `stats`, `rapier`, `entity_of_collider`, `cast_rays`), `Physics3dConfig` (sommeil, solveur, `incremental_sync`), `Physics3dStats`, `RayQuery3d`, `RayHit3d`, `physics3d_step`, `register_physics3d_components`, `add_physics3d_systems`, `install_physics3d`, `DEFAULT_GRAVITY_3D` | Phase 18 : monde `rapier3d` déterministe synchronisé avec `Transform3d` (cinématiques et fixes non réécrits) ; phase 99 : synchronisation limitée aux entités modifiées (détection de changement + composants retirés), réécriture des seuls corps éveillés, aucun tampon alloué par tick, rayons groupés en parallèle |
 | `character` (phase 115) | `crates/physics/src/character.rs`, `character2d.rs`, `character3d.rs` | `CharacterConfig` (`flat`, `validate`, `height_of`), `CharacterView`, `CharacterState`, `CharacterInput`, `CharacterStep`, `CharacterPush`, `character_blockers` ; sur `Physics` et `Physics3d` : `move_character`, `push_bodies`, `place`, `stand_at` ; `Physics3d::glide` | Règle de marche commune au serveur, au client et au navigateur : murs, pentes, marches, saut, accroupi, plateformes. Position = pieds en 3D |
 | `controller` (phase 115) | `crates/physics/src/controller.rs` | `CharacterController` (`config`, `input`, `state`) | Personnage solide d'une scène, piloté en écrivant `input` (script, PNJ, MCP) |
 | `family` (phase 114) | `crates/physics/src/family.rs` | (interne) `Families` | Les objets attachés entre eux ne se cognent pas |
@@ -795,7 +797,13 @@ Tests : `crates/persist/tests/postgres.rs` (PostgreSQL réel, 1000 joueurs par l
 | `glide` (phase 125) | `crates/physics/src/glide.rs` | `stop_at_walls`, `clear_between` | Déplacement décidé hors de la physique arrêté par les murs (branché comme `se_anim::RootMotionRule`) ; ligne dégagée entre deux points |
 | `ground3d` | `crates/physics/src/ground3d.rs` | `ground_height_3d` | Phase 31 : hauteur du sol sous un point (rayon vers le bas contre les `Collider3d` boîtes orientées / sphères ; capsules et capteurs ignorés), sans `rapier3d` ; branché comme `se_anim::GroundProvider` |
 | `contacts` | `crates/physics/src/contacts.rs` | (interne) `ContactRecorder2d`, `ContactRecorder3d` | Phase 135 : débuts et fins de contact déposés dans `se_command::Signals` |
-| `error` | `crates/physics/src/error.rs` | `PhysicsError` (`InvalidCollider`, `EntitySkipped`) | « entité 12 ignorée par la physique : RigidBody sans Collider… » |
+| `joints` (phase 116) | `crates/physics/src/joints.rs` | `Joints3d`, `Joint3d`, `Joints2d`, `Joint2d`, `JointKind`, `JointMotor`, `JointState`, `JointLine` (câble visible) ; `Physics3d::joint_states`, `Physics::joint_states` | Charnières, glissières, rotules, ressorts, cordes, treuils, soudures ; rupture : message `joint_break` |
+| `join` (phase 116) | `crates/physics/src/join.rs` | `add_joint`, `change_joint`, `remove_joint`, `joint_states`, `JointEdit` | Articulation décrite avec des points du monde, commune au MCP et aux scripts |
+| `shape3d`, `shape2d` (phase 116) | `crates/physics/src/shape3d.rs`, `shape2d.rs` | `ColliderShape3d` (`validate`, `bounds`, `half_size`, `is_surface`, `polyhedron`), `ShapePart3d`, `Polyhedron`, `ColliderShape`, `ShapePart` | Boîte, sphère, capsule, cylindre, convexe, triangles, composée ; ligne en 2D |
+| `fit` (phase 116) | `crates/physics/src/fit.rs` | `fit_shape`, `FitKind` | Forme de collision tirée des triangles d'un modèle |
+| `points` (phase 116) | `crates/physics/src/points.rs` | `Shared` | Liste partagée, copiée sans coût |
+| `pairs` (phase 116) | `crates/physics/src/pairs.rs` | (interne) `Pairs` | Frottement et rebond par couple de vrais matériaux |
+| `error` | `crates/physics/src/error.rs` | `PhysicsError` (`InvalidCollider`, `EntitySkipped`, `JointSkipped`) | « entité 12 ignorée par la physique : RigidBody sans Collider… » |
 
 Tests et démo :
 
@@ -806,6 +814,8 @@ Tests et démo :
 | `crates/physics/tests/mcp.rs` | Pilotage par l'IA : `create_entity` (sol + caisse), `step`, `get_component`, `set_component` (vitesse), erreur lisible |
 | `crates/physics/tests/un_seul_monde.rs`, `famille.rs` | Phase 114 : décor fixe, couches, requêtes, corps cinématiques, objets attachés |
 | `crates/physics/tests/personnage.rs`, `crates/walk/tests/reseau.rs`, `crates/server/tests/personnage_ville.rs` | Phase 115 : règle de marche ; plateforme et coupure en réseau ; 200 joueurs dans la ville à 150 ms, client web compris |
+| `crates/physics/tests/articulations.rs`, `contacts_formes.rs` | Phase 116 : articulations comparées aux formules, formes, matières, projectiles à 300 m/s |
+| `crates/server/tests/mecanismes.rs` | Phase 116 par MCP : porte, pont de corde, grue, projectile à 300 m/s |
 | `crates/physics/tests/reference.rs` | Phase 150 : le banc avec quatre matières, de la mousse à l'acier |
 | `crates/server/tests/un_seul_monde.rs` | Critères des phases 114 et 150 refaits par MCP |
 | `crates/physics/tests/common/mod.rs` | Scène de test : bac + N objets (générateur pseudo-aléatoire déterministe) |
@@ -1089,6 +1099,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `mod_create`, `mod_check`, `mod_test`, `mod_translate`, `mod_publish` (groupe « Greffe : création de mods » ; mods dans `<projet>/mods/`, dépôt `<projet>/depot/`, clé de l'auteur `<projet>/.simpleengine/cle_mods.txt`) | `crates/mcp/src/mod_tools.rs` | 89 |
 | `mod_moddable_list`, `mod_set_moddable` (groupe « Greffe (mods) » ; case « moddable » du `.seproj`, seule la section `[mods]` est réécrite ; aussi panneau « Mods » de l'éditeur) | `crates/mcp/src/mods.rs` | 86 |
 | `nav_build`, `nav_path`, `nav_add_obstacle`, `crowd_spawn`, `crowd_status` | `crates/mcp/src/nav.rs` | 28 |
+| `joint_create`, `joint_set`, `joint_list`, `joint_remove`, `mechanism_create`, `collider_fit` | `crates/mcp/src/joints.rs`, `mechanisms.rs` | 116 |
 | `nav_tower_create`, `nav_link_add`, `nav_door_add`, `nav_door_set`, `nav_elevator_add`, `crowd_goto` | `crates/mcp/src/nav_levels.rs` | 137 |
 | `action_object_add` | `crates/mcp/src/action.rs` | 141 |
 | `action_perform`, `action_stats`, `action_probe`, `combat_body` (serveur) | `crates/server/src/actions.rs` | 141 |
