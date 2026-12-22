@@ -1143,6 +1143,7 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Boîte contre boîte | Calcul du moteur (`boxes.rs`), branché sur `rapier3d` par son aiguilleur ; `parry3d` garde les autres formes | Le cas le plus courant, plus de deux fois plus rapide ; mêmes points, mêmes numéros et même ordre que `parry3d`, vérifié sur 60 000 paires |
 | Copie de Rapier | `vendor/rapier` remplace `rapier2d` et `rapier3d` 0.36.1 de crates.io ; trois parcours corrigés, listés dans son `LISEZ-MOI.md`, et aucune règle de simulation touchée | Trois opérations relisaient tout le monde à chaque pas : le coût d'un objet qui tombe grandissait avec le nombre d'objets endormis. Rien ne permettait de l'éviter de l'extérieur. Même état au bit près qu'avec l'original ; Rapier reste sous licence Apache 2.0, compatible avec la nôtre |
 | Réutilisation des contacts | Toujours coupée | Plus rapide, mais les piles glissent (phase 150) : juste d'abord |
+| Mesure du critère | PC fixe (8 cœurs, 16 fils), 20 000 corps dont 5 000 actifs : 9,33 ms par tick en médiane, 95 % des ticks sous 9,94 ms, 39,2 ms sur un seul fil, même empreinte de 1 à 16 fils | Le critère demandait moins de 10 ms ; la marge est mince, à remesurer avec le calcul en 64 bits de la phase 113 |
 
 ## Sens des PNJ (phase 138)
 

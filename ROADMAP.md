@@ -159,7 +159,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** charnières, glissières, ressorts, cordes ; formes convexes, maillages et formes composées ; frottement et rebond par couple de matériaux (phase 152) ; détection continue en 3D ; événements de contact et de zone.
 - **Validé si :** une porte, un pont de corde et une grue fonctionnent ; un projectile à 300 m/s ne traverse pas un mur de 10 cm.
 
-### [ ] Phase 117 — Physique multicœur
+### [x] Phase 117 — Physique multicœur
 - **Vague :** 4
 - **Livrables :** solveur parallèle déterministe de `rapier`, régions endormies, budget par tick.
 - **Validé si :** 20 000 corps dont 5 000 actifs sous 10 ms par tick sur le PC fixe, résultat identique avec 1 ou N fils.
