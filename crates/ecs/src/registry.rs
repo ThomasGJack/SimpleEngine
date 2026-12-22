@@ -149,6 +149,8 @@ impl ComponentRegistry {
         let _ = registry.register::<crate::UiLabel>("UiLabel");
         let _ = registry.register::<crate::Environment>("Environment");
         let _ = registry.register::<crate::Water>("Water");
+        let _ = registry.register::<crate::LiquidTank>("LiquidTank");
+        let _ = registry.register::<crate::WetFilm>("WetFilm");
         let _ = registry.register::<crate::GrassField>("GrassField");
         let _ = registry.register::<crate::Material3d>("Material3d");
         let _ = registry.register::<crate::RealMaterial>("RealMaterial");
