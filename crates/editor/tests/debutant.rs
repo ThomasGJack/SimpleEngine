@@ -405,3 +405,78 @@ fn a_clicker_game_is_made_in_a_few_calls() {
     assert!(widgets.contains("Pains : 2"), "{widgets}");
     assert!(widgets.contains("1.23 s"), "{widgets}");
 }
+
+/// `print` et `warn` s'affichent dans la console, et une fonction inventée ou venue d'un autre
+/// moteur est signalée dès l'écriture du script, puis nommée dans l'erreur.
+#[test]
+fn invented_functions_are_named_when_the_script_is_written() {
+    let mut bench = Bench::new("plateforme-2d");
+    let source = "print(\"chargé\")\nfunction on_start(self)\n  print(\"bonjour\", 3)\n  warn(\"attention\")\n  wait(1)\nend\n";
+    let said = text(&bench.tool(
+        "write_script",
+        json!({ "path": "essai.luau", "source": source }),
+    ));
+    assert!(
+        said.contains("ligne 5") && said.contains("timer.after"),
+        "{said}"
+    );
+    bench.tool(
+        "create_entity",
+        json!({ "name": "essai", "components": { "Script": { "path": "essai.luau" } } }),
+    );
+    bench.tool("step", json!({ "n": 2 }));
+    let logs = text(&bench.tool("get_logs", json!({})));
+    assert!(logs.contains("chargé"), "{logs}");
+    assert!(logs.contains("bonjour 3"), "{logs}");
+    assert!(logs.contains("attention"), "{logs}");
+    assert!(logs.contains("« wait » n'existe pas"), "{logs}");
+
+    // Une ligne hors de toute fonction : l'erreur dit où la mettre.
+    let early = bench
+        .state
+        .run_tool(
+            "write_script",
+            json!({ "path": "tot.luau", "source": "entity.create({ Name = \"a\" })\n" }),
+        )
+        .unwrap_err();
+    assert!(early.contains("on_start"), "{early}");
+}
+
+/// Aucune fausse alerte : les scripts livrés et les exemples de l'aide n'appellent que des noms
+/// qui existent.
+#[test]
+fn shipped_scripts_only_use_known_names() {
+    fn luau(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                luau(&path, out);
+            } else if path.extension().is_some_and(|e| e == "luau")
+                && !path.to_string_lossy().ends_with(".d.luau")
+            {
+                out.push(path);
+            }
+        }
+    }
+    let mut bench = Bench::new("plateforme-2d");
+    let world = &mut bench.state.engine.world;
+    let known = se_script::KnownNames::of(world);
+    let mut wrong = Vec::new();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut files = Vec::new();
+    for dir in ["assets", "examples"] {
+        luau(&root.join(dir), &mut files);
+    }
+    assert!(files.len() > 20, "{}", files.len());
+    for file in files {
+        for unknown in known.unknown_in(&std::fs::read_to_string(&file).unwrap()) {
+            wrong.push(format!("{} : {unknown:?}", file.display()));
+        }
+    }
+    for f in se_script::api_functions(world) {
+        for unknown in known.unknown_in(&f.example) {
+            wrong.push(format!("{} : {unknown:?}", f.full_name()));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}

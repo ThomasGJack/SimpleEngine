@@ -383,6 +383,7 @@ Test de validation : `crates/command/tests/undo_redo.rs` (50 commandes aléatoir
 | `convert` | `crates/script/src/convert.rs` | (interne) `json_to_lua`, `lua_to_json` | JSON des composants ↔ tables Luau |
 | `log` | `crates/script/src/log.rs` | `ScriptLogs` (`push`, `push_lua_error`, `entries`, `since`), `ScriptLog`, `LogLevel` | Console : fichier + ligne |
 | `watch` | `crates/script/src/watch.rs` | (interne) `ScriptWatcher` | `notify` sur le dossier des scripts |
+| `names` | `crates/script/src/names.rs` | `KnownNames` (`of`, `unknown_in`), `UnknownName` | Noms appelés par un script et qui n'existent pas, avec l'équivalent (`wait` → `timer.after`) ; utilisé par `write_script`, `check_script` et les erreurs en jeu ; tests `crates/editor/tests/debutant.rs` |
 | `completion` | `crates/script/src/completion.rs` | `complete(source, line, column, composants, fonctions)`, `Completion`, `CompletionKind`, `KEYWORDS`, `declared_names` | Phase 58 : auto-complétion Luau (mots-clés, API, champs après « module. », composants dans `entity.get/set`, locales du fichier) |
 | `matter` | `crates/script/src/matter.rs` | `install_matter` | Phase 152 : `material.apply`, `material.info`, `material.contact`, `material.element`, `material.list` |
 | `liquid` | `crates/script/src/liquid.rs` | (interne, posé par `install_matter`) | Phase 153 : `liquid.tank`, `liquid.surface`, `liquid.state`, `liquid.optics` ; test `crates/script/tests/liquid.rs` |

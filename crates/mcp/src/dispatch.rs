@@ -885,7 +885,8 @@ impl ToolContext<'_> {
         let source = arg_str(args, "source")?.to_owned();
         let confirm = confirmed(args);
         let (path, elsewhere) = self.script_file(&rel)?;
-        self.with_host(|host| {
+        let unknown = se_script::KnownNames::of(&self.engine.world).unknown_in(&source);
+        let mut reply = self.with_host(|host| {
             host.check(&rel, &source).map_err(|e| format!("script non écrit : {e}"))?;
             if path.exists() && !confirm {
                 return Err(format!(
@@ -916,7 +917,18 @@ impl ToolContext<'_> {
                 Err(e) => return Err(e.to_string()),
             };
             Ok((vec![ToolContent::Text(summary.clone())], summary))
-        })
+        })?;
+        if !unknown.is_empty() {
+            let lines: Vec<String> = unknown
+                .iter()
+                .map(|u| format!("ligne {} : {}", u.line, u.message))
+                .collect();
+            reply.0.push(ToolContent::Text(format!(
+                "À corriger, ces noms n'existent pas :\n{}",
+                lines.join("\n")
+            )));
+        }
+        Ok(reply)
     }
 
     fn reload_script(&mut self, args: &Map<String, Value>) -> Out {
