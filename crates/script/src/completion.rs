@@ -40,6 +40,30 @@ pub type ApiDoc = (&'static str, &'static str, &'static str, &'static str);
 /// API exposée aux scripts : module, fonction, signature, documentation.
 pub const API_DOCS: &[ApiDoc] = &[
     (
+        "liquid",
+        "tank",
+        "liquid.tank({id: number?, position: {number}?, size: {number}?, contents: {{liquid: string, liters: number}}?, add: {{liquid: string, liters: number}}?, outlet: {diameter: number?, length: number?, height: number?, open: boolean?, into: number?}?, glass: boolean?}): number",
+        "Crée ou modifie une cuve de vrais liquides et renvoie son identifiant.",
+    ),
+    (
+        "liquid",
+        "surface",
+        "liquid.surface({id: number?, position: {number}?, size: {number}?, depth: number?, liquid: string?, wave_height: number?, flow: {number}?}): number",
+        "Crée ou modifie un lac, une mer ou une rivière de n'importe quel liquide.",
+    ),
+    (
+        "liquid",
+        "state",
+        "liquid.state({id: number?}): table",
+        "Niveaux et débits des cuves, part immergée des objets, au dernier tick.",
+    ),
+    (
+        "liquid",
+        "optics",
+        "liquid.optics({liquid: string, angles: {number}?, meters: {number}?}): table",
+        "Reflet selon l'angle et couleur selon l'épaisseur d'un liquide.",
+    ),
+    (
         "material",
         "apply",
         "material.apply({entity: number, material: string, finish: string?, wet: boolean?}): table",

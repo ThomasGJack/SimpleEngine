@@ -11,6 +11,7 @@
 //! les liquides d'une cuve se superposent sans se mélanger, et la tension de surface ne retient
 //! pas les gouttes à la sortie d'un tube.
 
+mod authoring;
 mod body;
 mod geometry;
 mod tank;
@@ -28,6 +29,10 @@ use se_matter::{Fluid, Library, PipeFlow};
 use se_physics::{BodyKind, Collider3d, ExternalForce3d, Physics3dConfig, RigidBody3d};
 use serde::Serialize;
 
+pub use authoring::{
+    OutletRequest, Plan, Pour, SurfaceRequest, TankRequest, describe_optics, describe_state,
+    surface_command, tank_command,
+};
 pub use body::{Immersion, LiquidSlice, apply_liquid};
 pub use geometry::{Cut, Solid};
 pub use tank::{TankChange, step_tank};

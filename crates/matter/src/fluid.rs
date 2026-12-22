@@ -140,10 +140,7 @@ pub fn pipe_flow(
     }
     let loss = |speed: f64| {
         let reynolds = density * speed * diameter / viscosity;
-        (darcy(reynolds) * length.max(0.0) / diameter + ENTRANCE_AND_EXIT)
-            * density
-            * speed
-            * speed
+        (darcy(reynolds) * length.max(0.0) / diameter + ENTRANCE_AND_EXIT) * density * speed * speed
             / 2.0
     };
     // La perte croît avec la vitesse, et la vitesse ne peut dépasser celle d'un orifice parfait.
@@ -206,6 +203,9 @@ mod tests {
     fn drag_joins_stokes_and_newton() {
         assert!((drag_coefficient(1e-4) * 1e-4 / 24.0 - 1.0).abs() < 1e-3);
         assert!((0.38..0.5).contains(&drag_coefficient(1e5)));
-        assert_eq!(pipe_flow(1000.0, 1e-3, 0.0, 1.0, 0.01).regime, Regime::Still);
+        assert_eq!(
+            pipe_flow(1000.0, 1e-3, 0.0, 1.0, 0.01).regime,
+            Regime::Still
+        );
     }
 }

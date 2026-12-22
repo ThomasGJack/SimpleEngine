@@ -34,6 +34,7 @@ mod fast;
 mod flow;
 mod game;
 mod host;
+mod liquid;
 mod log;
 mod matter;
 mod testing;

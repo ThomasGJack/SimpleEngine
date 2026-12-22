@@ -65,6 +65,9 @@ pub struct LiquidOptics {
     /// Diffusion réduite (1/m), aux mêmes points.
     #[serde(skip)]
     scattering: Vec<f64>,
+    /// Indice complexe d'un métal liquide, de 380 à 780 nm.
+    #[serde(skip)]
+    metal: Vec<(f64, f64)>,
     /// Origine de la couleur.
     pub color_origin: Origin,
     /// Source de la couleur, en clair.
@@ -144,6 +147,10 @@ impl Library {
             opaque,
             absorption,
             scattering,
+            metal: match (opaque, spectrum) {
+                (Some(_), Some(s)) => s.n.iter().copied().zip(s.k.iter().copied()).collect(),
+                _ => Vec::new(),
+            },
             color_origin: match (&material.color, opaque) {
                 (Some(c), Some(_)) if c.estimated => Origin::Estimated,
                 (_, Some(_)) => Origin::Computed,
@@ -163,7 +170,31 @@ impl LiquidOptics {
     /// Part de lumière de l'air réfléchie par la surface, selon le cosinus de l'angle.
     #[must_use]
     pub fn reflectance(&self, cosine: f64) -> f64 {
-        fresnel(1.0, self.ior, cosine)
+        // 590 nm, comme l'indice.
+        match self.metal.get(21) {
+            Some(&(n, k)) => fresnel_absorbing(n, k, cosine),
+            None => fresnel(1.0, self.ior, cosine),
+        }
+    }
+
+    /// Métal liquide : tout se passe à la surface, et le reflet est coloré.
+    #[must_use]
+    pub fn is_metal(&self) -> bool {
+        !self.metal.is_empty()
+    }
+
+    /// Reflet en couleur (RGB linéaire), utile pour un métal liquide.
+    #[must_use]
+    pub fn reflectance_rgb(&self, cosine: f64) -> [f32; 3] {
+        if self.metal.is_empty() {
+            return [self.reflectance(cosine) as f32; 3];
+        }
+        let values: Vec<f64> = self
+            .metal
+            .iter()
+            .map(|&(n, k)| fresnel_absorbing(n, k, cosine))
+            .collect();
+        self.observer.color(&values)
     }
 
     fn color(&self, of: impl Fn(f64, f64) -> f64) -> [f32; 3] {
@@ -195,7 +226,11 @@ impl LiquidOptics {
     #[must_use]
     pub fn glow(&self, thickness: f64) -> [f32; 3] {
         if self.opaque.is_some() {
-            return [0.0; 3];
+            // Lave, bitume : la couleur mesurée de la surface, quelle que soit l'épaisseur.
+            return match self.opaque {
+                Some(color) if self.metal.is_empty() => color,
+                _ => [0.0; 3],
+            };
         }
         let d = thickness.max(0.0);
         self.color(|absorption, scattering| {

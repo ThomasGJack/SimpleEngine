@@ -37,7 +37,11 @@ fn enough_liquids_and_gases_with_what_the_engine_needs() {
         assert_eq!(fluid.viscosity.origin, Origin::Measured, "{name}");
     }
     // Un gaz ordinaire pèse environ mille fois moins qu'un liquide.
-    assert!(gases.iter().all(|g| library.fluid(&g.id).unwrap().density < 10.0));
+    assert!(
+        gases
+            .iter()
+            .all(|g| library.fluid(&g.id).unwrap().density < 10.0)
+    );
     assert!(library.fluid("acier").is_err());
 }
 
@@ -52,7 +56,10 @@ fn reflection_follows_fresnel_at_every_angle() {
         let p = ((i - t).tan() / (i + t).tan()).powi(2);
         let expected = (s + p) / 2.0;
         let got = water.reflectance(i.cos());
-        assert!((got / expected - 1.0).abs() < 1e-6, "{tenth} : {got} {expected}");
+        assert!(
+            (got / expected - 1.0).abs() < 1e-6,
+            "{tenth} : {got} {expected}"
+        );
         assert!((fresnel(1.0, water.ior, i.cos()) - got).abs() < 1e-15);
     }
 }
@@ -64,26 +71,45 @@ fn deep_water_is_blue_and_a_glass_of_water_is_clear_with_the_same_values() {
     assert!(glass.iter().all(|c| *c > 0.97), "verre d'eau : {glass:?}");
     assert!(water.glow(0.08).iter().all(|c| *c < 0.001));
     let pool = water.transmission(5.0);
-    assert!(pool[0] < pool[1] && pool[1] < pool[2] + 0.02, "piscine : {pool:?}");
+    assert!(
+        pool[0] < pool[1] && pool[1] < pool[2] + 0.02,
+        "piscine : {pool:?}"
+    );
     let deep = water.glow(200.0);
-    assert!(deep[2] > 3.0 * deep[1] && deep[2] > 20.0 * deep[0], "profonde : {deep:?}");
+    assert!(
+        deep[2] > 3.0 * deep[1] && deep[2] > 20.0 * deep[0],
+        "profonde : {deep:?}"
+    );
     // Réflectance de l'océan le plus clair, mesurée vers 440 nm : 4 à 12 %.
     assert!((0.03..0.15).contains(&deep[2]), "{deep:?}");
 
     let milk = library().liquid_optics("lait").unwrap();
-    assert!(milk.glow(0.05).iter().all(|c| *c > 0.75), "{:?}", milk.glow(0.05));
+    assert!(
+        milk.glow(0.05).iter().all(|c| *c > 0.75),
+        "{:?}",
+        milk.glow(0.05)
+    );
     assert!(milk.transmission(0.005).iter().all(|c| *c < 0.01));
-    let wine = library().liquid_optics("vin rouge").unwrap().transmission(0.05);
+    let wine = library()
+        .liquid_optics("vin rouge")
+        .unwrap()
+        .transmission(0.05);
     assert!(wine[0] > 50.0 * wine[2], "vin : {wine:?}");
 }
 
 #[test]
 fn honey_flows_as_much_slower_as_it_is_more_viscous() {
-    let (water, honey) = (library().fluid("eau").unwrap(), library().fluid("miel").unwrap());
+    let (water, honey) = (
+        library().fluid("eau").unwrap(),
+        library().fluid("miel").unwrap(),
+    );
     let flow = |f: &se_matter::Fluid| pipe_flow(f.density, f.viscosity.value, 1000.0, 1.0, 1e-3);
     let ratio = flow(&water).volume_per_second / flow(&honey).volume_per_second;
     let viscosities = honey.viscosity.value / water.viscosity.value;
-    assert!((ratio / viscosities - 1.0).abs() < 0.01, "{ratio} contre {viscosities}");
+    assert!(
+        (ratio / viscosities - 1.0).abs() < 0.01,
+        "{ratio} contre {viscosities}"
+    );
 }
 
 #[test]

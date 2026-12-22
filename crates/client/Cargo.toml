@@ -14,6 +14,8 @@ se_render.workspace = true
 se_anim.workspace = true
 se_script.workspace = true
 se_command.workspace = true
+se_matter.workspace = true
+se_liquid.workspace = true
 se_physics.workspace = true
 se_input.workspace = true
 se_audio = { workspace = true, features = ["device"] }

@@ -40,6 +40,7 @@ mod gameplay;
 mod generation;
 mod journal;
 mod lights;
+mod liquid;
 mod locale;
 mod materials;
 mod matter;

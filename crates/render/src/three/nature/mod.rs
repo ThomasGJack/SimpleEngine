@@ -6,18 +6,19 @@
 //! listes d'eau ([`WaterSurface`]) et d'herbe ([`GrassPatch`]) passées dans `Frame3d`.
 
 mod atmosphere;
+mod liquid;
 
 use glam::{Vec2, Vec3};
 use wgpu::util::DeviceExt;
 
 pub use atmosphere::{sky_radiance_cpu, sun_transmittance};
+pub use liquid::{LiquidLook, MAX_TANK_LAYERS, TankLayer, TankSurface};
+pub(crate) use liquid::{LiquidRenderer, LiquidTargets};
 
 use crate::three::post::{HDR_FORMAT, NORMAL_FORMAT};
 use crate::{Camera3d, DirectionalLight, GpuContext};
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
-/// Sommets par côté de la grille d'une étendue d'eau.
-const WATER_GRID: u32 = 160;
 
 /// État du ciel et de la nature pour une image.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -146,8 +147,8 @@ impl Sky {
     }
 }
 
-/// Une étendue d'eau.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// Une étendue d'eau ou d'un autre liquide.
+#[derive(Debug, Clone, PartialEq)]
 pub struct WaterSurface {
     /// Centre (la hauteur est le niveau de l'eau).
     pub center: Vec3,
@@ -159,8 +160,10 @@ pub struct WaterSurface {
     pub wave_height: f32,
     /// Courant (m/s).
     pub flow: Vec2,
-    /// Couleur de l'eau profonde.
-    pub color: Vec3,
+    /// Profondeur (mètres) : au-delà, le fond n'est plus visible.
+    pub depth: f32,
+    /// Aspect du liquide.
+    pub look: LiquidLook,
 }
 
 /// Une zone d'herbe dense.
@@ -210,15 +213,6 @@ pub(crate) struct NatureUniform {
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct WaterUniform {
-    center: [f32; 4],
-    size: [f32; 4],
-    flow: [f32; 4],
-    color: [f32; 4],
-}
-
-#[repr(C)]
-#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct GrassUniform {
     center: [f32; 4],
     size: [f32; 4],
@@ -252,14 +246,13 @@ impl From<&Sky> for FoliageParams {
 /// Pipelines de la passe HDR de la scène pour un nombre d'échantillons.
 struct ScenePipelines {
     sky: wgpu::RenderPipeline,
-    water: wgpu::RenderPipeline,
     grass: wgpu::RenderPipeline,
 }
 
 impl ScenePipelines {
     fn new(
         device: &wgpu::Device,
-        [sky, water, grass]: &[wgpu::ShaderModule; 3],
+        [sky, grass]: &[wgpu::ShaderModule; 2],
         [sky_layout, item_layout]: &[wgpu::PipelineLayout; 2],
         samples: u32,
     ) -> Self {
@@ -271,16 +264,6 @@ impl ScenePipelines {
                 (
                     Some(depth_state(false, wgpu::CompareFunction::LessEqual)),
                     None,
-                ),
-                (samples, true),
-            ),
-            water: nature_pipeline(
-                device,
-                ("se_render.water", item_layout),
-                (water, "vs_water", "fs_water"),
-                (
-                    Some(depth_state(true, wgpu::CompareFunction::Less)),
-                    Some(wgpu::BlendState::ALPHA_BLENDING),
                 ),
                 (samples, true),
             ),
@@ -351,14 +334,16 @@ fn nature_pipeline(
     })
 }
 
-/// Dessine le ciel, l'eau, l'herbe et les effets d'après-rendu.
+/// Dessine le ciel, l'herbe et les effets d'après-rendu.
 pub struct NatureRenderer {
-    /// Ciel, eau, herbe (passe HDR de la scène) par nombre d'échantillons MSAA.
+    /// Ciel et herbe (passe HDR de la scène) par nombre d'échantillons MSAA.
     scene_pipelines: Vec<(u32, ScenePipelines)>,
-    shaders: [wgpu::ShaderModule; 3],
+    shaders: [wgpu::ShaderModule; 2],
     layouts: [wgpu::PipelineLayout; 2],
     post_pipeline: wgpu::RenderPipeline,
     uniform: wgpu::Buffer,
+    /// Uniforme du ciel et de la lumière, partagée avec les liquides.
+    layout: wgpu::BindGroupLayout,
     group: wgpu::BindGroup,
     item_layout: wgpu::BindGroupLayout,
     depth_layout: wgpu::BindGroupLayout,
@@ -382,7 +367,6 @@ impl NatureRenderer {
             })
         };
         let sky = module("se_render.sky_shader", include_str!("sky.wgsl"));
-        let water = module("se_render.water_shader", include_str!("water.wgsl"));
         let grass = module("se_render.grass_shader", include_str!("grass.wgsl"));
         let post = module("se_render.nature_post_shader", include_str!("post.wgsl"));
         let uniform_entry = |visibility| wgpu::BindGroupLayoutEntry {
@@ -441,7 +425,7 @@ impl NatureRenderer {
             (None, Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING)),
             (1, false),
         );
-        let shaders = [sky, water, grass];
+        let shaders = [sky, grass];
         let layouts = [sky_layout, item_pipeline_layout];
         let first = ScenePipelines::new(device, &shaders, &layouts, 1);
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
@@ -464,6 +448,7 @@ impl NatureRenderer {
             layouts,
             post_pipeline,
             uniform,
+            layout,
             group,
             item_layout,
             depth_layout,
@@ -471,14 +456,47 @@ impl NatureRenderer {
         }
     }
 
-    /// Prépare l'image : uniformes du ciel, de chaque étendue d'eau et zone d'herbe.
+    /// Disposition et groupe de l'uniforme commune (ciel, lumière, caméra).
+    pub(crate) fn shared(&self) -> (&wgpu::BindGroupLayout, &wgpu::BindGroup) {
+        (&self.layout, &self.group)
+    }
+
+    /// Prépare une image sans ciel : les liquides y reflètent la couleur de fond.
+    pub(crate) fn prepare_without_sky(
+        &self,
+        gpu: &GpuContext,
+        camera: &Camera3d,
+        aspect: f32,
+        (light, clear, time): (&DirectionalLight, [f64; 4], f32),
+    ) {
+        let view_proj = camera.view_projection(aspect);
+        let background = Vec3::new(clear[0] as f32, clear[1] as f32, clear[2] as f32);
+        let uniform = NatureUniform {
+            view_proj: view_proj.to_cols_array_2d(),
+            inv_view_proj: view_proj.inverse().to_cols_array_2d(),
+            camera: camera.position.extend(time).to_array(),
+            sun: (-light.direction)
+                .normalize_or(Vec3::Y)
+                .extend(0.0)
+                .to_array(),
+            sun_color: light.color.extend(light.intensity.max(0.0)).to_array(),
+            params: [0.0; 4],
+            wind: [0.0; 4],
+            tint: [1.0, 1.0, 1.0, 0.0],
+            fog_color: background.extend(1.0).to_array(),
+            ambient: light.ambient.extend(0.0).to_array(),
+        };
+        gpu.queue
+            .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
+    }
+
+    /// Prépare l'image : uniformes du ciel et de chaque zone d'herbe.
     pub fn prepare(
         &mut self,
         gpu: &GpuContext,
         sky: &Sky,
         camera: &Camera3d,
         aspect: f32,
-        water: &[WaterSurface],
         grass: &[GrassPatch],
     ) {
         let view_proj = camera.view_projection(aspect);
@@ -515,22 +533,11 @@ impl NatureRenderer {
             ],
             tint: sky.foliage_tint.extend(0.0).to_array(),
             fog_color: fog.extend(sky.fog_height.max(1.0)).to_array(),
-            ambient: light.ambient.extend(0.0).to_array(),
+            ambient: light.ambient.extend(1.0).to_array(),
         };
         gpu.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
         let mut bytes: Vec<Vec<u8>> = Vec::new();
-        for w in water {
-            bytes.push(
-                bytemuck::bytes_of(&WaterUniform {
-                    center: w.center.extend(if w.river { 1.0 } else { 0.0 }).to_array(),
-                    size: [w.size.x, w.size.y, w.wave_height, WATER_GRID as f32],
-                    flow: [w.flow.x, w.flow.y, 0.0, 0.0],
-                    color: w.color.extend(1.0).to_array(),
-                })
-                .to_vec(),
-            );
-        }
         for g in grass {
             let (spacing, side) = g.grid();
             bytes.push(
@@ -542,7 +549,7 @@ impl NatureRenderer {
                 .to_vec(),
             );
         }
-        // Un petit tampon par objet (WaterUniform 64 o, GrassUniform 48 o) : recréé si la
+        // Un petit tampon par objet (GrassUniform, 48 o) : recréé si la
         // taille change.
         for (i, data) in bytes.iter().enumerate() {
             let fits = self
@@ -603,31 +610,18 @@ impl NatureRenderer {
         pass.draw(0..3, 0..1);
     }
 
-    /// Herbe puis eau : à dessiner après les objets opaques.
-    pub fn draw_surfaces(
-        &self,
-        pass: &mut wgpu::RenderPass<'_>,
-        water: &[WaterSurface],
-        grass: &[GrassPatch],
-        samples: u32,
-    ) {
+    /// Herbe : à dessiner après les objets opaques.
+    pub fn draw_grass(&self, pass: &mut wgpu::RenderPass<'_>, grass: &[GrassPatch], samples: u32) {
         let Some(pipelines) = self.scene(samples) else {
             return;
         };
         pass.set_bind_group(0, &self.group, &[]);
         pass.set_pipeline(&pipelines.grass);
         for (i, g) in grass.iter().enumerate() {
-            if let Some((_, group)) = self.items.get(water.len() + i) {
+            if let Some((_, group)) = self.items.get(i) {
                 let (_, side) = g.grid();
                 pass.set_bind_group(1, group, &[]);
                 pass.draw(0..15, 0..side * side);
-            }
-        }
-        pass.set_pipeline(&pipelines.water);
-        for (i, _) in water.iter().enumerate() {
-            if let Some((_, group)) = self.items.get(i) {
-                pass.set_bind_group(1, group, &[]);
-                pass.draw(0..WATER_GRID * WATER_GRID * 6, 0..1);
             }
         }
     }
@@ -678,7 +672,6 @@ mod tests {
     #[test]
     fn uniform_sizes_are_16_byte_aligned() {
         assert_eq!(std::mem::size_of::<NatureUniform>(), 256);
-        assert_eq!(std::mem::size_of::<WaterUniform>(), 64);
         assert_eq!(std::mem::size_of::<GrassUniform>(), 48);
     }
 
