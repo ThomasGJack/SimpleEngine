@@ -478,7 +478,8 @@ fn rotate2(v: vec2<f32>, a: f32) -> vec2<f32> {
 
 // `plane` : profondeur du plan de la surface, par texel d'écart. Chaque échantillon est comparé
 // au plan là où il tombe : une surface inclinée ne se cache pas elle-même, sans marge qui
-// décollerait l'ombre du pied des objets.
+// décollerait l'ombre du pied des objets. Là où le plan s'éloigne du soleil, il passe sous la
+// surface voisine (le sol au bas d'un mur) : on garde alors la profondeur du centre.
 fn pcf(uv: vec2<f32>, depth: f32, layer: i32, radius: f32, angle: f32, plane: vec2<f32>) -> f32 {
     var lit = 0.0;
     for (var i = 0; i < 16; i++) {
@@ -488,7 +489,7 @@ fn pcf(uv: vec2<f32>, depth: f32, layer: i32, radius: f32, angle: f32, plane: ve
             shadow_sampler,
             uv + o * lights.shadow.x,
             layer,
-            depth + dot(o, plane),
+            depth + min(dot(o, plane), 0.0),
         );
     }
     return lit / 16.0;
@@ -505,7 +506,7 @@ fn pcss(uv: vec2<f32>, depth: f32, layer: i32, angle: f32, range: f32, texel: f3
         let o = rotate2(POISSON[i], angle) * search;
         let p = clamp(vec2<i32>(uv * size + o), vec2<i32>(0), vec2<i32>(i32(size) - 1));
         let d = textureLoad(shadow_map, p, layer, 0);
-        if d < depth + dot(o, plane) {
+        if d < depth + min(dot(o, plane), 0.0) {
             blockers += 1.0;
             sum += d;
         }

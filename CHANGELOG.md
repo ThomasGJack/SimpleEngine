@@ -121,7 +121,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ### Corrigé
 - **Un jeu 3D s'ouvre plus vite.** Le moteur prépare d'abord les effets que montre la première image ; les autres se préparent pendant que le jeu tourne. En attendant, la fenêtre montre une barre et répond, sur ordinateur aussi. La console dit en combien de temps vient la première image.
 - **Ombres au pied des objets, même en qualité basse.** À 18 m, l'ombre d'un personnage commençait jusqu'à 30 cm plus loin que ses pieds ; elle part maintenant du pied. La lumière ne passe plus en rayures sous une voiture garée.
-- **Points sombres sur les façades.** Le mur à fenêtre du kit de ville laissait voir des pixels de l'intérieur entre ses faces ; elles partagent maintenant leurs coins.
+- **Points sombres sur les façades.** Le mur à fenêtre du kit de ville laissait voir des pixels de l'intérieur entre ses faces et à la jointure de deux murs ; les faces partagent maintenant leurs coins et la jointure est fermée.
 - Loin du centre de la carte, les nuages bas sur l'horizon, les câbles électriques, les éclairs, les plantations et les troupeaux gardent leur place exacte.
 - **Même lumière indirecte sur toutes les cartes graphiques.** Une façade à l'ombre changeait un peu de teinte entre deux cartes : la place des sondes de Lueur dépendait de leur arrondi.
 - **Nombres relus à l'identique.** Un nombre très précis (position lointaine, dérive des nuages) pouvait changer d'un cheveu en relisant une scène ou une partie ; il revient maintenant exactement.

@@ -238,57 +238,71 @@ const LEAF: [f32; 4] = [0.22, 0.48, 0.16, 1.0];
 const PINE: [f32; 4] = [0.1, 0.32, 0.14, 1.0];
 const STONE: [f32; 4] = [0.55, 0.55, 0.52, 1.0];
 
-/// Mur de 4 × 3 m percé d'une ouverture : `x` de `-half` à `half`, `y` de `low` à `high` (`low`
-/// nul : l'ouverture touche le sol). Les faces partagent leurs coins et aucun coin ne tombe au
-/// milieu d'une arête voisine : sinon des pixels isolés montrent l'intérieur du mur.
-fn pierced_wall(m: &mut MeshPart, half: f32, low: f32, high: f32) {
+/// Dépassement et recul des languettes qui ferment la jointure de deux murs.
+const TONGUE: f32 = 0.002;
+
+/// Mur de 4 × 3 m, percé ou non d'une ouverture `(half, low, high)` : `x` de `-half` à `half`,
+/// `y` de `low` à `high` (`low` nul : l'ouverture touche le sol).
+///
+/// Des pixels isolés montraient le noir derrière la façade. Deux précautions l'évitent :
+/// - les faces partagent leurs coins, sans coin au milieu d'une arête voisine ;
+/// - à la jointure de deux murs, large de quelques microns, une languette de la couleur du mur
+///   dépasse derrière la façade, et les tranches, dans le noir, sont en retrait.
+///
+/// À l'angle d'un bâtiment, [`assemble_building`] avance les façades un peu plus loin que les
+/// languettes : aucune ne perce la façade perpendiculaire.
+fn wall(m: &mut MeshPart, opening: Option<(f32, f32, f32)>) {
     const X: f32 = 2.0;
     const Y: f32 = 3.0;
     const Z: f32 = 0.15;
-    // Contour du mur et de l'ouverture, coin par coin dans le même ordre.
-    let outer = [(-X, 0.0), (-X, Y), (X, Y), (X, 0.0)];
-    let inner = [(-half, low), (-half, high), (half, high), (half, low)];
-    // La partie basse n'existe que sous une fenêtre.
-    let sides = if low > 0.0 { 4 } else { 3 };
-    for k in 0..sides {
-        let next = (k + 1) % 4;
-        let ((ax, ay), (bx, by)) = (outer[k], outer[next]);
-        let ((cx, cy), (dx, dy)) = (inner[next], inner[k]);
-        for z in [-Z, Z] {
-            let at = |x, y| Vec3::new(x, y, z);
-            m.polygon(
-                &[at(ax, ay), at(bx, by), at(cx, cy), at(dx, dy)],
-                Vec3::Z * z,
-            );
+    let door = opening.is_some_and(|(_, low, _)| low <= 0.0);
+    for z in [-Z, Z] {
+        let mut face = |corners: [(f32, f32); 4], z: f32| {
+            m.polygon(&corners.map(|(x, y)| Vec3::new(x, y, z)), Vec3::Z * z);
+        };
+        // Façade ou arrière.
+        let outer = [(-X, 0.0), (-X, Y), (X, Y), (X, 0.0)];
+        if let Some((half, low, high)) = opening {
+            let inner = [(-half, low), (-half, high), (half, high), (half, low)];
+            // Trois côtés autour d'une porte, quatre autour d'une fenêtre.
+            for k in 0..if door { 3 } else { 4 } {
+                let next = (k + 1) % 4;
+                face([outer[k], outer[next], inner[next], inner[k]], z);
+            }
+        } else {
+            face(outer, z);
         }
-        // Tranche du mur, puis tranche de l'ouverture tournée vers le vide.
-        let out = Vec3::new(ay - by, bx - ax, 0.0);
-        for ((ax, ay), (bx, by), out) in
-            [(outer[k], outer[next], out), (inner[k], inner[next], -out)]
-        {
-            m.polygon(
-                &[
-                    Vec3::new(ax, ay, -Z),
-                    Vec3::new(bx, by, -Z),
-                    Vec3::new(bx, by, Z),
-                    Vec3::new(ax, ay, Z),
-                ],
-                out,
-            );
+        // Languettes : à gauche, à droite et en haut.
+        let (far_x, far_y) = (X + TONGUE, Y + TONGUE);
+        let (near_x, near_y) = (X - 0.02, Y - 0.02);
+        for (min, max) in [
+            ((-far_x, 0.0), (-near_x, far_y)),
+            ((near_x, 0.0), (far_x, far_y)),
+            ((-near_x, near_y), (near_x, far_y)),
+        ] {
+            let corners = [min, (max.0, min.1), max, (min.0, max.1)];
+            face(corners, z - TONGUE * z.signum());
         }
     }
-    if low <= 0.0 {
-        for x in [-1.0, 1.0] {
-            let at = |x: f32, z| Vec3::new(x, 0.0, z);
-            m.polygon(
-                &[
-                    at(x * X, -Z),
-                    at(x * half, -Z),
-                    at(x * half, Z),
-                    at(x * X, Z),
-                ],
-                Vec3::NEG_Y,
-            );
+    // Tranche plate entre deux points de la façade.
+    let mut edge = |(ax, ay): (f32, f32), (bx, by): (f32, f32), z: f32, out: Vec3| {
+        let corners = [(ax, ay, -z), (bx, by, -z), (bx, by, z), (ax, ay, z)];
+        m.polygon(&corners.map(Vec3::from), out);
+    };
+    let (x, y, z) = (X - TONGUE, Y - TONGUE, Z - TONGUE);
+    edge((-x, TONGUE), (-x, y), z, Vec3::NEG_X);
+    edge((x, TONGUE), (x, y), z, Vec3::X);
+    edge((-x, y), (x, y), z, Vec3::Y);
+    // Le dessous d'un mur à porte repose au sol : personne ne le voit.
+    if !door {
+        edge((-x, TONGUE), (x, TONGUE), z, Vec3::NEG_Y);
+    }
+    if let Some((half, low, high)) = opening {
+        edge((-half, low), (-half, high), Z, Vec3::X);
+        edge((half, low), (half, high), Z, Vec3::NEG_X);
+        edge((-half, high), (half, high), Z, Vec3::NEG_Y);
+        if !door {
+            edge((-half, low), (half, low), Z, Vec3::Y);
         }
     }
 }
@@ -298,15 +312,15 @@ fn wall_model(color: [f32; 4], opening: Option<bool>) -> GlbBuilder {
     let v = Vec3::new;
     let m = b.part("facade", color);
     match opening {
-        None => m.cuboid(v(-2.0, 0.0, -0.15), v(2.0, 3.0, 0.15)),
+        None => wall(m, None),
         Some(true) => {
             // Porte.
-            pierced_wall(m, 0.6, 0.0, 2.3);
+            wall(m, Some((0.6, 0.0, 2.3)));
             b.part("porte", WOOD)
                 .cuboid(v(-0.6, 0.0, -0.05), v(0.6, 2.3, 0.05));
         }
         Some(false) => {
-            pierced_wall(m, 0.8, 1.0, 2.2);
+            wall(m, Some((0.8, 1.0, 2.2)));
             let glass = b.part("vitre", GLASS);
             glass.roughness = 0.15;
             glass.metallic = 0.4;
@@ -611,7 +625,8 @@ pub fn assemble_building(
     let window = wall_kind(PieceKind::WallWindow)?;
     let door = kit.first(PieceKind::WallDoor)?;
     let half = plan.half_extents(kit);
-    let inset = kit.wall_thickness * 0.5;
+    // Les façades passent juste devant les languettes des murs perpendiculaires.
+    let inset = kit.wall_thickness * 0.5 - 1.5 * TONGUE;
     let mut out = Vec::new();
     let window_rate = if plan.gable_roof { 0.5 } else { 0.8 };
     for floor in 0..plan.floors {
@@ -716,11 +731,15 @@ mod tests {
             for t in part.indices.chunks(3) {
                 let normal = (at(t[1]) - at(t[0])).cross(at(t[2]) - at(t[0]));
                 assert!(normal.dot(Vec3::from(part.normals[t[0] as usize])) > 0.0);
-                if normal.z > 0.0 {
+                if normal.z > 0.0 && at(t[0]).z == 0.15 {
                     area += normal.length() / 2.0;
                 }
                 for (a, b) in [(0, 1), (1, 2), (2, 0)] {
                     let (a, b) = (at(t[a]), at(t[b]));
+                    // Derrière la façade, personne ne voit les languettes se croiser.
+                    if a.z.abs() < 0.15 || b.z.abs() < 0.15 {
+                        continue;
+                    }
                     for p in part.positions.iter().map(|p| Vec3::from(*p)) {
                         let k = (p - a).dot(b - a) / a.distance_squared(b);
                         let off = p.distance(a + (b - a) * k);
@@ -736,6 +755,10 @@ mod tests {
                 Some(true) => 1.2 * 2.3,
                 Some(false) => 1.6 * 1.2,
             };
+            // La languette passe derrière le mur voisin, posé à 4 m ou à 3 m.
+            let reach = part.positions.iter().map(|p| Vec3::from(*p));
+            let (min, max) = reach.fold((Vec3::MAX, Vec3::MIN), |(a, b), p| (a.min(p), b.max(p)));
+            assert!(max.x - min.x > 4.001 && max.y - min.y > 3.001);
             assert!((area - (12.0 - hole)).abs() < 1e-3, "{opening:?} : {area}");
         }
     }
