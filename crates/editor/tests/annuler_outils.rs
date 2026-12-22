@@ -1,4 +1,5 @@
-//! Ce qu'une IA change dans la scène s'annule et se rétablit exactement, quel que soit l'outil.
+//! Ce qu'une IA change dans la scène ou dans un fichier du projet s'annule et se rétablit
+//! exactement, quel que soit l'outil.
 //! Chaque outil MCP est essayé avec des arguments tirés au hasard d'après son schéma.
 //!
 //! `SE_OUTIL=<nom>` limite à un outil, `SE_CHASSE_SUITES=<n>` essaie `n` appels par outil,
@@ -9,8 +10,10 @@
 #[path = "commun/hasard.rs"]
 mod hasard;
 
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::sync::Arc;
+use std::time::{Instant, SystemTime};
 
 use editor::state::{EditorState, PlayMode};
 use hasard::{Rng, gaps_beyond, seeds, shot};
@@ -131,6 +134,62 @@ fn open(dir: &Path) -> EditorState {
     state
 }
 
+/// Contenu des fichiers du projet, relus seulement s'ils ont bougé.
+#[derive(Default)]
+struct Files {
+    known: HashMap<PathBuf, (u64, SystemTime, Arc<[u8]>)>,
+}
+
+type Shelf = BTreeMap<PathBuf, Arc<[u8]>>;
+
+impl Files {
+    fn shot(&mut self, root: &Path) -> Shelf {
+        let mut out = Shelf::new();
+        let mut folders = vec![root.to_path_buf()];
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+                let (path, meta) = (entry.path(), entry.metadata().unwrap());
+                if meta.is_dir() {
+                    folders.push(path);
+                    continue;
+                }
+                let stamp = (meta.len(), meta.modified().unwrap());
+                let fresh = self
+                    .known
+                    .get(&path)
+                    .is_some_and(|(len, time, _)| (*len, *time) == stamp);
+                if !fresh {
+                    let bytes = std::fs::read(&path).unwrap().into();
+                    self.known.insert(path.clone(), (stamp.0, stamp.1, bytes));
+                }
+                out.insert(path.clone(), self.known[&path].2.clone());
+            }
+        }
+        out
+    }
+}
+
+/// Sorties et caches que l'IA refait à volonté : captures, sons et modèles générés, pièces de
+/// personnages copiées du moteur.
+const REMADE: &[&str] = &["captures", "characters", "generated", ".simpleengine"];
+
+/// Fichiers créés, perdus ou modifiés entre deux photos.
+fn moved(a: &Shelf, b: &Shelf) -> Vec<String> {
+    let all: BTreeSet<_> = a.keys().chain(b.keys()).collect();
+    all.into_iter()
+        .filter(|path| !path.iter().any(|part| REMADE.iter().any(|r| part == *r)))
+        .filter_map(|path| {
+            let what = match (a.get(path), b.get(path)) {
+                (Some(x), Some(y)) if x == y => return None,
+                (Some(_), Some(_)) => "modifié",
+                (Some(_), None) => "perdu",
+                _ => "créé",
+            };
+            Some(format!("{} {what}", path.display()))
+        })
+        .collect()
+}
+
 const PARTS: usize = 4;
 
 #[test]
@@ -193,6 +252,9 @@ fn check_part(part: usize) {
     let only = std::env::var("SE_OUTIL").ok();
     let verbose = std::env::var_os("SE_EXTREMES_VERBEUX").is_some();
     let mut state = open(&dir);
+    let assets = dir.join("assets");
+    let mut files = Files::default();
+    let mut file_problems = BTreeSet::new();
     let mut problems = Vec::new();
     let mut changed = std::collections::BTreeSet::new();
     let tools = se_mcp::all_tools(&state.engine.world);
@@ -214,12 +276,48 @@ fn check_part(part: usize) {
             let args = arguments(&tool.schema, &ids, &mut rng);
             let file = state.scene_path.clone();
             let before = shot(&mut state);
+            let shelf = files.shot(&assets);
             let steps = state.history.undo_len();
+            if verbose {
+                eprintln!("? {} {args}", tool.name);
+            }
+            let call = Instant::now();
             let done = state.run_tool(tool.name, args.clone());
+            // Un outil qui fige l'éditeur se voit à ce message, même si le test est coupé.
+            if verbose && call.elapsed().as_secs_f32() > 5.0 {
+                eprintln!("lent {:?} : {} {args}", call.elapsed(), tool.name);
+            }
             // Une partie lancée n'est pas une modification de la scène.
             let elsewhere = state.mode() != PlayMode::Edit || state.scene_path != file;
             let after = shot(&mut state);
             let shown: String = format!("{} {args}", tool.name).chars().take(400).collect();
+            let written = files.shot(&assets);
+            let touched = moved(&shelf, &written);
+            if !touched.is_empty() {
+                let grown = state.history.undo_len().saturating_sub(steps);
+                if tool.permission == se_mcp::Permission::Read {
+                    file_problems.insert(format!("{} : lecture qui écrit {touched:?}", tool.name));
+                } else if done.is_err() {
+                    file_problems.insert(format!("{} : refus qui écrit {touched:?}", tool.name));
+                } else if grown == 0 && !["create_resource", "save_scene"].contains(&tool.name) {
+                    file_problems.insert(format!("{} : non annulable {touched:?}", tool.name));
+                } else if grown > 0 && !elsewhere {
+                    for _ in 0..grown {
+                        state.undo();
+                    }
+                    let left = moved(&shelf, &files.shot(&assets));
+                    for _ in 0..grown {
+                        state.redo();
+                    }
+                    let lost = moved(&written, &files.shot(&assets));
+                    if !left.is_empty() || !lost.is_empty() {
+                        file_problems.insert(format!(
+                            "{} : annuler {left:?}, rétablir {lost:?}",
+                            tool.name
+                        ));
+                    }
+                }
+            }
             if elsewhere || after == before {
                 if elsewhere || state.history.undo_len() != steps {
                     state = open(&dir);
@@ -273,6 +371,7 @@ fn check_part(part: usize) {
         }
     }
     let _ = std::fs::remove_dir_all(&dir);
+    problems.extend(file_problems.iter().map(|p| format!("{p:.500}")));
     println!("{} outils ont changé la scène : {changed:?}", changed.len());
     assert!(
         only.is_some() || seeds(12).count() < 12 || changed.len() > 8,
@@ -284,4 +383,32 @@ fn check_part(part: usize) {
         problems.len(),
         problems.join("\n")
     );
+}
+
+#[test]
+fn a_script_replaced_by_the_ai_comes_back() {
+    let dir = std::env::temp_dir().join(format!("se_annuler_script_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("assets/scripts")).unwrap();
+    std::fs::create_dir_all(dir.join("assets/scenes")).unwrap();
+    std::fs::write(
+        dir.join("assets/scenes/essai.sescene"),
+        r#"{ "version": 1, "entities": [] }"#,
+    )
+    .unwrap();
+    let script = dir.join("assets/scripts/porte.luau");
+    let (mine, other) = ("local mien = 1\n", "local autre = 2\n");
+    std::fs::write(&script, mine).unwrap();
+    let mut state = open(&dir);
+    let args = |confirm: bool| json!({ "path": "porte.luau", "source": other, "confirm": confirm });
+    let refused = state.run_tool("write_script", args(false)).unwrap_err();
+    assert!(refused.contains("existe déjà"), "{refused}");
+    state.run_tool("write_script", args(true)).unwrap();
+    let read = || std::fs::read_to_string(&script).unwrap();
+    assert_eq!(read(), other);
+    state.undo();
+    assert_eq!(read(), mine);
+    state.redo();
+    assert_eq!(read(), other);
+    std::fs::remove_dir_all(&dir).unwrap();
 }
