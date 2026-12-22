@@ -16,7 +16,6 @@ use crate::machine::{Core, WATER_DENSITY};
 use crate::params::VehicleParams;
 use crate::physics::GRAVITY;
 use crate::solid::WorldGround;
-use crate::state::VehicleState;
 
 /// Colonnes de la table : distance derrière la coque.
 pub const COLUMNS: usize = 384;
@@ -24,8 +23,12 @@ pub const COLUMNS: usize = 384;
 pub const ROWS: usize = 128;
 /// Couches : longueur de la coque face à sa vague.
 pub const LAYERS: usize = 8;
-/// Étendue de la table derrière la coque et de côté, en unités de `V² / g`.
+/// Étendue des couches lentes derrière la coque et de côté, en unités de `V² / g` ; voir
+/// [`zoom`] pour les autres.
 pub const EXTENT: Vec2 = Vec2::new(96.0, 40.0);
+/// Une coque rapide lève surtout des vagues courtes face à `V² / g` : sa couche couvre moins
+/// d'eau, plus finement. Couche `l` : `EXTENT` × `min(1, ZOOM / 2^l)`.
+pub const ZOOM: f32 = 10.0;
 /// Rapport largeur / longueur de la coque de la table.
 const SLENDER: f32 = 0.3;
 /// Sous cette vitesse (m/s), pas de sillage.
@@ -44,6 +47,12 @@ pub fn layer_of(speed: f32, length: f32) -> f32 {
     (4.0 / size).log2().clamp(0.0, (LAYERS - 1) as f32)
 }
 
+/// Part de [`EXTENT`] couverte par une couche.
+#[must_use]
+pub fn zoom(layer: usize) -> f32 {
+    (ZOOM * 0.5f32.powi(layer as i32)).min(1.0)
+}
+
 /// Hauteur sans unité du sillage au point `p` (derrière, de côté ; unité `V² / g`) d'une
 /// coque de taille `size`, sur `steps` directions. La hauteur réelle est
 /// [`amplitude`] fois cette valeur.
@@ -58,22 +67,29 @@ pub fn kelvin(p: Vec2, size: f32, steps: usize) -> f32 {
 }
 
 /// Ondes immobiles vues de la coque : nombre d'onde, direction, poids. La pression d'une
-/// coque étalée n'entretient pas les ondes plus courtes qu'elle ; sous un huitième de la
-/// longueur principale, les rides ne sont pas comptées.
+/// coque étalée entretient mal les ondes plus courtes qu'elle, sans les supprimer : l'étrave et
+/// la poupe restent nettes ; celles de moins de trois
+/// cases de la table ne sont pas comptées.
 fn directions(size: f32, steps: usize, each: &mut impl FnMut(f64, f64, f64, f64)) {
     // t = tan θ : la phase y varie presque uniformément.
-    const WIDEST: f64 = 3.4;
-    let step = 2.0 * WIDEST / steps as f64;
+    let shortest = (7.8 / f64::from(size / layer_size(0) * ZOOM).min(1.0) - 1.0).sqrt();
+    let widest = 1.3 * shortest;
+    let step = 2.0 * widest / steps as f64;
     let (long, wide) = (f64::from(size), f64::from(size * SLENDER));
     for i in 0..steps {
-        let t = (i as f64 + 0.5) * step - WIDEST;
+        let t = (i as f64 + 0.5) * step - widest;
         let k = 1.0 + t * t;
         let cos = k.sqrt().recip();
         let sin = t * cos;
         let spread = k * k * ((long * cos).powi(2) + (wide * sin).powi(2));
-        let ripple = (t / 2.6).powi(6);
+        let ripple = (t / shortest).powi(6);
         // sec⁴ θ dθ = k dt.
-        each(k, cos, sin, k * (-0.5 * spread - ripple).exp() * step);
+        each(
+            k,
+            cos,
+            sin,
+            k * (-ripple).exp() / (1.0 + 0.5 * spread) * step,
+        );
     }
 }
 
@@ -95,7 +111,7 @@ pub fn table() -> Arc<[f32]> {
             let mut all = vec![0.0f32; COLUMNS * ROWS * LAYERS];
             std::thread::scope(|scope| {
                 for (layer, out) in all.chunks_mut(COLUMNS * ROWS).enumerate() {
-                    scope.spawn(move || fill(out, layer_size(layer)));
+                    scope.spawn(move || fill(out, layer));
                 }
             });
             all.into()
@@ -103,8 +119,13 @@ pub fn table() -> Arc<[f32]> {
         .clone()
 }
 
-fn fill(out: &mut [f32], size: f32) {
-    let pitch = EXTENT / Vec2::new((COLUMNS - 1) as f32, (ROWS - 1) as f32);
+/// Écart entre deux points d'une couche.
+fn pitch(layer: usize) -> Vec2 {
+    EXTENT * zoom(layer) / Vec2::new((COLUMNS - 1) as f32, (ROWS - 1) as f32)
+}
+
+fn fill(out: &mut [f32], layer: usize) {
+    let (size, pitch) = (layer_size(layer), pitch(layer));
     let (dx, dy) = (f64::from(pitch.x), f64::from(pitch.y));
     directions(size, 1000, &mut |k, cos, sin, weight| {
         // Rotation de phase d'une colonne à l'autre : une multiplication au lieu d'un sinus.
@@ -154,18 +175,19 @@ pub struct Placement {
 /// client : seule la position de l'image compte.
 pub fn wake_system(world: &mut World) {
     let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
+    update(world, dt);
+}
+
+/// [`wake_system`] pour un programme qui avance à son propre rythme, comme le client en ligne.
+pub fn update(world: &mut World, dt: f32) {
+    if dt <= 0.0 {
+        return;
+    }
     let boats: Vec<(Entity, Vec3, Quat, Vec3, f32, Option<Wake>)> = world
-        .query::<(
-            Entity,
-            &Vehicle,
-            &Transform3d,
-            Option<&VehicleState>,
-            Option<&Wake>,
-        )>()
+        .query::<(Entity, &Vehicle, &Transform3d, Option<&Wake>)>()
         .iter(world)
-        .filter_map(|(entity, v, t, s, w)| {
+        .filter_map(|(entity, v, t, w)| {
             let (size, volume) = floating(&v.params)?;
-            let _ = s;
             Some((entity, t.translation, t.quat(), size, volume, w.copied()))
         })
         .collect();
@@ -297,19 +319,28 @@ mod tests {
         let at = |layer: usize, column: usize, row: usize| {
             table[(layer * ROWS + row) * COLUMNS + column]
         };
-        let pitch = EXTENT / Vec2::new((COLUMNS - 1) as f32, (ROWS - 1) as f32);
         let mut worst = 0.0f32;
-        for (layer, column, row) in [(1, 100, 0), (2, 200, 20), (3, 300, 60), (2, 380, 100)] {
-            let p = Vec2::new(column as f32, row as f32) * pitch;
-            let law = kelvin(p, layer_size(layer), 4000);
-            worst = worst.max((at(layer, column, row) - law).abs());
+        for (layer, column, row) in [
+            (1, 100, 0),
+            (2, 200, 20),
+            (3, 300, 60),
+            (2, 380, 100),
+            (5, 350, 90),
+            (7, 300, 40),
+        ] {
+            let p = Vec2::new(column as f32, row as f32) * pitch(layer);
+            let law = kelvin(p, layer_size(layer), 8000);
+            // Écart rapporté à la hauteur des vagues de la couche.
+            let row_of = |c: usize| at(layer, c, row).powi(2);
+            let height = ((50..COLUMNS).map(row_of).sum::<f32>() / (COLUMNS - 50) as f32).sqrt();
+            worst = worst.max((at(layer, column, row) - law).abs() / height.max(0.1));
         }
         assert!(worst < 0.02, "écart de {worst}");
         // Derrière la coque, les crêtes sont espacées de 2π V²/g.
         let mut crossings = Vec::new();
         for c in 100..380 {
             if at(1, c, 0) <= 0.0 && at(1, c + 1, 0) > 0.0 {
-                crossings.push(c as f32 * pitch.x);
+                crossings.push(c as f32 * pitch(1).x);
             }
         }
         let length = (crossings[crossings.len() - 1] - crossings[0]) / (crossings.len() - 1) as f32;

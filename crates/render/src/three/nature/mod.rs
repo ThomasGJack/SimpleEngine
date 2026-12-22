@@ -12,7 +12,9 @@ use glam::{Vec2, Vec3};
 use wgpu::util::DeviceExt;
 
 pub use atmosphere::{sky_radiance_cpu, sun_transmittance};
-pub use liquid::{LiquidLook, MAX_TANK_LAYERS, TankLayer, TankSurface};
+pub use liquid::{
+    LiquidLook, MAX_TANK_LAYERS, TankLayer, TankSurface, WakeField, WakeTable, WakeTrail,
+};
 pub(crate) use liquid::{LiquidRenderer, LiquidTargets};
 
 use crate::three::post::{HDR_FORMAT, NORMAL_FORMAT};
@@ -198,6 +200,8 @@ pub struct WaterSurface {
     pub depth: f32,
     /// Aspect du liquide.
     pub look: LiquidLook,
+    /// Sillages des bateaux.
+    pub wakes: Option<WakeField>,
 }
 
 /// Une zone d'herbe dense.

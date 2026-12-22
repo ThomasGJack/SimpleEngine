@@ -583,7 +583,13 @@ impl Renderer3d {
             }
             self.liquid
                 .get_or_insert_with(|| LiquidRenderer::new(gpu, self.nature.shared().0))
-                .prepare(gpu, msaa, size, (frame.water, frame.tanks), has_glass);
+                .prepare(
+                    gpu,
+                    (msaa, size),
+                    frame.camera.position,
+                    (frame.water, frame.tanks),
+                    has_glass,
+                );
         }
         self.effects.set_far_update(settings.budget.far_update_m);
         self.effects.prepare(

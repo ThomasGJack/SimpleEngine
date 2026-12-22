@@ -347,7 +347,7 @@ pub struct Wake {
     pub velocity: Vec3,
     /// Vitesse de virage (rad/s, positive vers la gauche).
     pub turn: f32,
-    /// Longueur, largeur et tirant d'eau (m).
+    /// Longueur, tirant d'eau et largeur (m).
     pub size: Vec3,
     /// Volume d'eau déplacé (m³).
     pub volume: f32,

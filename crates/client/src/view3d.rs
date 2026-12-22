@@ -1562,7 +1562,7 @@ where
             };
         }
     }
-    (scene.water, scene.tanks) = crate::liquid_view::surfaces(world, waters, tanks);
+    (scene.water, scene.tanks) = crate::liquid_view::surfaces(world, waters, tanks, alpha);
     // L'environnement décide du soleil (heure, saison, nuages).
     if let Some(sky) = &scene.sky {
         scene.light = sky.light();
