@@ -142,6 +142,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Éditer à plusieurs :** jouer ne fait plus perdre ce que les autres ont modifié pendant la partie, une modification d'un invité marque la scène de l'hôte comme non enregistrée, et un objet dont le parent est supprimé par un autre éditeur n'est plus perdu. Tous les éditeurs doivent avoir la même version.
 - **Annuler sur des objets attachés** remet chaque objet exactement à sa place, enfants compris.
 - Choisir « Script » dans la liste des composants crée aussi le fichier du script.
+- Une taille ou une position démesurée, tapée dans l'inspecteur ou écrite par une IA, n'arrête plus la physique de tout le jeu : seul cet objet est mis de côté, avec un message (1 000 km au plus pour une forme, 10¹² m pour une position).
 - **Grandes scènes : Stop et « annuler une grosse suppression » sont immédiats.** Remettre 20 000 objets prenait plus de deux minutes, contre moins d'une seconde.
 - Les scènes, prefabs, écrans, langues, données de jeu, dessins et cinématiques enregistrés avec une marque d'encodage (Bloc-notes, PowerShell) s'ouvrent normalement.
 - Un tissu simulé écrasé sur lui-même pouvait disparaître dans un vent très fort.
