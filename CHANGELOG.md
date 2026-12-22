@@ -155,7 +155,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - Les pneus d'un camion chargé n'éclatent plus au bout de vingt secondes d'autoroute : un grand pneu chauffe moins vite et se refroidit mieux.
 - Une image figée plus de 3 secondes chez un joueur (chargement, disque lent) ne le déconnecte plus du serveur.
 - **Chargement du moteur 3D.** Les shaders sont compilés sur tous les cœurs au lieu d'un seul : le premier lancement d'une version et le retour après une perte de carte graphique font moins attendre.
--- La version navigateur compile de nouveau : la création des shaders sur plusieurs cœurs ne concerne que les versions PC et mobile.
+- La version navigateur compile de nouveau : la création des shaders sur plusieurs cœurs ne concerne que les versions PC et mobile.
 - **Objets créés pendant une partie en ligne.** Un feu, une explosion, un ballon, un vérin ou un objet physique avec un modèle, créé par l'IA ou un script, apparaît chez tous les joueurs. Les feux et les fumées d'une scène aussi : ils ne partaient pas vers les clients.
 - Une onde de choc encore en route ne souffle plus la scène chargée ensuite, et une explosion finie n'est pas rejouée chez un joueur qui arrive.
 - **Vent dans le navigateur.** Un joueur sur navigateur sent le même vent que les autres, abris des bâtiments compris : ses pas ne sont plus corrigés par le serveur (écart nul mesuré, jusqu'à 20 cm avant). Le calcul des abris avance par petits morceaux, sans figer la page.
