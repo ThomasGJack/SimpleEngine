@@ -34,6 +34,8 @@ struct Params {
     steady_view_proj: mat4x4<f32>,
     prev_view_proj: mat4x4<f32>,
     prev_camera: vec4<f32>,
+    // x : 1 si des objets bougent (`tlas_moving` n'est pas vide).
+    rays: vec4<u32>,
     brdf_table: array<vec4<u32>, 264>,
 };
 
@@ -61,7 +63,7 @@ struct Instance {
 
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var tlas: acceleration_structure;
-// Objets qui bougent : chaque rayon interroge les deux structures.
+// Objets qui bougent : chaque rayon interroge les deux structures, sauf si celle-ci est vide.
 @group(0) @binding(13) var tlas_moving: acceleration_structure;
 @group(0) @binding(2) var<storage, read> instances: array<Instance>;
 // Sommets (8 mots : position, normale, uv) puis indices de chaque maillage.
@@ -239,6 +241,9 @@ fn trace_ray(origin: vec3<f32>, dir: vec3<f32>, t_max: f32, mask: u32) -> RayHit
     rayQueryInitialize(&rq, tlas, RayDesc(1u, mask, 0.0, t_max, origin, dir));
     rayQueryProceed(&rq);
     let still = read_hit(rayQueryGetCommittedIntersection(&rq));
+    if params.rays.x == 0u {
+        return still;
+    }
     var rq_moving: ray_query;
     let reach = select(t_max, still.t, still.found);
     rayQueryInitialize(&rq_moving, tlas_moving, RayDesc(1u, mask, 0.0, reach, origin, dir));
@@ -257,6 +262,9 @@ fn blocked(origin: vec3<f32>, dir: vec3<f32>, t_max: f32, mask: u32) -> bool {
     rayQueryProceed(&rq);
     if rayQueryGetCommittedIntersection(&rq).kind != RAY_QUERY_INTERSECTION_NONE {
         return true;
+    }
+    if params.rays.x == 0u {
+        return false;
     }
     var rq_moving: ray_query;
     rayQueryInitialize(&rq_moving, tlas_moving, RayDesc(5u, mask, 0.0, t_max, origin, dir));

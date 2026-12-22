@@ -253,6 +253,7 @@ struct ParamsRaw {
     steady_view_proj: [[f32; 4]; 4],
     prev_view_proj: [[f32; 4]; 4],
     prev_camera: [f32; 4],
+    rays: [u32; 4],
     brdf_table: [[u32; 4]; 264],
 }
 
@@ -634,6 +635,7 @@ impl ReferenceTracer {
             steady_view_proj: [[0.0; 4]; 4],
             prev_view_proj: [[0.0; 4]; 4],
             prev_camera: [0.0; 4],
+            rays: [0; 4],
             brdf_table: brdf::table_rows(),
         };
         let mut key = hash_words(HASH_START ^ pool.key, bytemuck::cast_slice(&raw));
@@ -739,6 +741,7 @@ impl ReferenceTracer {
         if request.guided {
             [params.cache[2], params.cache[3]] = scene.trees;
         }
+        params.rays[0] = u32::from(tlas.any_moving);
         params.prev_camera = [0.0; 4];
         if let Some(reuse) = &request.reuse {
             params.steady_view_proj = reuse.steady_view_proj.to_cols_array_2d();
@@ -1001,7 +1004,7 @@ mod tests {
         assert_eq!(std::mem::size_of::<InstanceRaw>(), 12 * 16 + 7 * 16);
         assert_eq!(
             std::mem::size_of::<ParamsRaw>(),
-            64 + 8 * 16 + 2 * 64 + 16 + 264 * 16
+            64 + 8 * 16 + 2 * 64 + 2 * 16 + 264 * 16
         );
     }
 

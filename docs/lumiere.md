@@ -142,4 +142,4 @@ RTX 5070 Ti, 1920 × 1080, médiane de trois passages. « Avant » est la fin du
 | `myriade`, 1000 lampes | high | 3,59 ms | 3,90 ms | +9 % |
 | `myriade`, 1000 lampes | ultra | 5,17 ms | 5,41 ms | +5 % |
 
-Le path tracing calcule maintenant ce qu'il ignorait : lampes, objets lumineux, verre et textures. L'optimisation à résultat identique est la phase 151.
+Le path tracing calcule maintenant ce qu'il ignorait : lampes, objets lumineux, verre et textures.
