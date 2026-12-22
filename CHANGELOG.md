@@ -151,6 +151,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Corrigé
 - **Grands arbres dans le vent.** Un pin de 20 m se couchait à 40° par bonne brise ; sa cime s'écarte maintenant de quelques décimètres, comme en vrai. Herbes et buissons plient comme avant.
+- **Un script remplacé par l'IA se récupère.** `write_script`, `set_translation`, `set_translations` et `set_style_guide` remplaçaient le fichier sans retour possible. Ctrl+Z, ou `undo`, rend maintenant l'ancien texte.
+- **Boule, lanterne ou enseigne qui porte sa lumière.** En qualité moyenne et au-dessus, un objet lumineux faisait de l'ombre à la lumière posée sur lui et la pièce restait noire. Il éclaire maintenant autour de lui dans toutes les qualités.
 - **La pluie et la neige ne tombent plus dans les maisons.** Sous un toit, un pont ou un porche, plus de gouttes, de flaques ni de neige au sol ; dehors, rien ne change.
 - **L'IA qui regarde ou mesure ne change plus la scène.** Enregistrer le son, vérifier les flashs ou mesurer les performances faisait tomber les objets de la scène ouverte, sans annulation possible : elle revient maintenant juste après la mesure. Lire la liste des constructions, l'heure du jeu, les appels d'urgence ou l'hôtel des ventes, ou recevoir un refus, n'ajoute plus d'objet caché.
 
