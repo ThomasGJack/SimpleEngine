@@ -26,8 +26,11 @@
 //! Phase 110 : objets attachés ([`Parent`], placement local et monde) et identifiants stables
 //! ([`EntityId`]).
 //!
+//! Phase 144 : interface reliée au monde ([`MapMarker`], [`WorldPanel`]).
+//!
 //! Ce crate ne dépend d'aucune brique graphique : le serveur headless l'utilise tel quel.
 
+mod aim_target;
 mod body;
 mod components;
 mod components2d;
@@ -52,8 +55,10 @@ mod scatter;
 mod smoke_fire;
 mod smoke_fire_text;
 mod ui_label;
+mod ui_world;
 mod wind;
 
+pub use aim_target::AimTarget;
 pub use bevy_ecs;
 pub use body::{BoneSocket, HandTarget, LOOK_AT, LookAt, REACH, Reach, map_body_targets};
 pub use components::{Name, Sprite, SpriteFilter, Transform};
@@ -92,7 +97,7 @@ pub use material::{
 pub use material_text::{Parsed, effect_from_text, material_from_text};
 pub use player_view::PlayerView;
 pub use real_material::RealMaterial;
-pub use registry::{ComponentRegistry, DecodedComponent, SerializedComponents};
+pub use registry::{ComponentRegistry, ComponentWatch, DecodedComponent, SerializedComponents};
 pub use render_settings::{
     AntiAliasingMode, BloomOverride, CadenceOverride, ColorGradingOverride, ContactShadowsOverride,
     CullingOverride, DepthOfFieldOverride, ExposureOverride, FrameBudgetOverride, GiOverride,
@@ -107,4 +112,5 @@ pub use smoke_fire::{
 };
 pub use smoke_fire_text::{FireEffect, fire_from_text, sparks};
 pub use ui_label::{LabelAnchor, UiLabel};
+pub use ui_world::{MapMarker, MarkerShape, PANEL_HEIGHT_RANGE, WorldPanel};
 pub use wind::{ClothPins, WindBlocker, WindCloth, WindSource, WindSourceKind};

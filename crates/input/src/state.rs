@@ -4,12 +4,13 @@ use gilrs::{Axis, Button};
 use winit::event::{ElementState, KeyEvent, MouseScrollDelta};
 use winit::keyboard::PhysicalKey;
 
-use crate::{Binding, InputMap, MouseButton, PhysicalInput};
+use crate::assist::AssistState;
+use crate::{Binding, Gesture, InputMap, MouseButton, OneHandLayout, PhysicalInput};
 
 /// Zone morte des sticks : en dessous, l'axe vaut 0.
 pub const DEFAULT_DEADZONE: f32 = 0.25;
 /// Au-delà de cette valeur, une action est « enfoncée ».
-const PRESS_THRESHOLD: f32 = 0.5;
+pub(crate) const PRESS_THRESHOLD: f32 = 0.5;
 /// Un axe doit dépasser cette valeur pour être choisi comme nouvelle liaison.
 const CAPTURE_THRESHOLD: f32 = 0.7;
 /// Points de défilement (pavé tactile) qui valent un cran de molette.
@@ -23,6 +24,8 @@ pub enum InputDevice {
     Keyboard,
     /// Manette.
     Gamepad,
+    /// Écran tactile.
+    Touch,
 }
 
 /// Écoute de la prochaine entrée (le joueur choisit une touche).
@@ -40,6 +43,11 @@ pub enum Capture {
 #[derive(Debug, Clone)]
 pub struct InputState {
     map: InputMap,
+    /// Disposition pour une seule main, si le joueur l'a choisie.
+    one_hand: Option<OneHandLayout>,
+    /// Second jeu de commandes de cette disposition en cours.
+    second_set: bool,
+    assist: AssistState,
     context: Option<String>,
     held: HashSet<PhysicalInput>,
     /// Entrées appuyées puis relâchées avant la mise à jour : elles comptent une fois.
@@ -51,6 +59,10 @@ pub struct InputState {
     mouse: [f32; 2],
     /// Crans de molette depuis la dernière mise à jour (vers le haut).
     wheel: f32,
+    /// Visée déjà en degrés depuis la dernière mise à jour (droite, haut) : doigt, gyroscope.
+    aim: [f32; 2],
+    /// Gestes depuis la dernière mise à jour.
+    gestures: HashMap<Gesture, f32>,
     values: HashMap<String, f32>,
     motions: HashMap<String, f32>,
     pressed: HashSet<String>,
@@ -69,6 +81,9 @@ impl InputState {
         Self {
             context: map.start_context().map(str::to_owned),
             deadzone: map.settings().deadzone,
+            one_hand: map.one_handed(map.assist().one_hand),
+            second_set: false,
+            assist: AssistState::default(),
             map,
             held: HashSet::new(),
             tapped: HashSet::new(),
@@ -76,6 +91,8 @@ impl InputState {
             axes: HashMap::new(),
             mouse: [0.0; 2],
             wheel: 0.0,
+            aim: [0.0; 2],
+            gestures: HashMap::new(),
             values: HashMap::new(),
             motions: HashMap::new(),
             pressed: HashSet::new(),
@@ -86,16 +103,67 @@ impl InputState {
         }
     }
 
-    /// Carte d'actions utilisée.
+    /// Carte d'actions choisie par le joueur (avant l'adaptation à une seule main).
     #[must_use]
     pub fn map(&self) -> &InputMap {
         &self.map
+    }
+
+    /// Carte réellement jouée : celle du joueur, ou sa disposition pour une seule main.
+    /// C'est elle qu'il faut montrer à l'écran.
+    #[must_use]
+    pub fn active_map(&self) -> &InputMap {
+        match &self.one_hand {
+            Some(layout) if self.second_set => &layout.second,
+            Some(layout) => &layout.first,
+            None => &self.map,
+        }
+    }
+
+    /// Disposition pour une seule main en cours.
+    #[must_use]
+    pub fn one_hand(&self) -> Option<&OneHandLayout> {
+        self.one_hand.as_ref()
+    }
+
+    /// Le second jeu de commandes d'une main est actif.
+    #[must_use]
+    pub fn second_set(&self) -> bool {
+        self.second_set
+    }
+
+    /// Passe à l'autre jeu de commandes. Une touche tenue dont l'action change se tait
+    /// jusqu'à ce qu'on la relâche ; celles des déplacements continuent.
+    fn switch_set(&mut self) {
+        let Some(layout) = &self.one_hand else {
+            return;
+        };
+        let actions = |map: &InputMap, input: &PhysicalInput| -> Vec<String> {
+            let binding = Binding::from(input.clone());
+            map.active(self.context.as_deref())
+                .filter(|(_, b)| b.contains(&binding))
+                .map(|(a, _)| a.clone())
+                .collect()
+        };
+        let changed: Vec<PhysicalInput> = self
+            .held
+            .iter()
+            .filter(|i| actions(&layout.first, i) != actions(&layout.second, i))
+            .cloned()
+            .collect();
+        self.muted.extend(changed);
+        self.second_set = !self.second_set;
     }
 
     /// Remplace la carte (rechargement d'`input.toml`) en gardant l'état physique, et le
     /// contexte s'il existe encore.
     pub fn set_map(&mut self, map: InputMap) {
         self.deadzone = map.settings().deadzone;
+        if map != self.map {
+            self.one_hand = map.one_handed(map.assist().one_hand);
+            self.second_set = false;
+            self.assist.clear();
+        }
         self.map = map;
         if self
             .context
@@ -135,6 +203,8 @@ impl InputState {
         self.context = Some(name.to_owned());
         self.muted.extend(self.held.iter().cloned());
         self.tapped.clear();
+        self.second_set = false;
+        self.assist.clear();
         Ok(())
     }
 
@@ -169,7 +239,15 @@ impl InputState {
             return;
         }
         if self.held.insert(input.clone()) && !self.muted.contains(&input) {
-            self.tapped.insert(input);
+            let switches = self
+                .one_hand
+                .as_ref()
+                .is_some_and(|o| o.switch.contains(&Binding::from(input.clone())));
+            if switches {
+                self.switch_set();
+            } else {
+                self.tapped.insert(input);
+            }
         }
     }
 
@@ -225,14 +303,38 @@ impl InputState {
         }
     }
 
+    /// Tourne la vue de `right` degrés vers la droite et `up` vers le haut : comme la souris
+    /// (liaisons `MouseAxis`), sans passer par sa sensibilité.
+    pub fn aim(&mut self, right: f32, up: f32) {
+        if right.is_finite() && up.is_finite() && self.listening.is_none() {
+            self.aim[0] += right;
+            self.aim[1] += up;
+        }
+    }
+
+    /// Un geste vient d'être fait ; `amount` : crans d'un pincement, sinon 1.
+    pub fn gesture(&mut self, gesture: Gesture, amount: f32) {
+        if amount.is_finite() && self.listening.is_none() {
+            *self.gestures.entry(gesture).or_default() += amount.max(0.0);
+        }
+    }
+
+    /// Le joueur se sert de l'écran tactile.
+    pub fn used_touch(&mut self) {
+        self.last_device = InputDevice::Touch;
+    }
+
     /// Relâche tout (perte de focus de la fenêtre, déconnexion de manette).
     pub fn release_all(&mut self) {
         self.held.clear();
         self.tapped.clear();
         self.muted.clear();
         self.axes.clear();
+        self.assist.clear();
         self.mouse = [0.0; 2];
         self.wheel = 0.0;
+        self.aim = [0.0; 2];
+        self.gestures.clear();
     }
 
     /// Relâche la manette seulement (débranchée) : le clavier et la souris restent tenus.
@@ -332,10 +434,16 @@ impl InputState {
     /// précédent. À appeler une fois par image.
     pub fn advance(&mut self, dt: f32) {
         self.previous = std::mem::take(&mut self.pressed);
-        self.values.clear();
-        self.motions.clear();
+        let mut values = std::mem::take(&mut self.values);
+        let mut motions = std::mem::take(&mut self.motions);
+        let mut pressed = HashSet::new();
+        values.clear();
+        motions.clear();
         let settings = self.map.settings();
-        for (action, bindings) in self.map.active(self.context.as_deref()) {
+        let assist = self.map.assist_ref().filter(|a| a.filters());
+        let mut memory = std::mem::take(&mut self.assist);
+        for (action, bindings) in self.active_map().active(self.context.as_deref()) {
+            let mut button = 0.0_f32;
             let mut value = 0.0_f32;
             let mut moved = 0.0_f32;
             let mut notches = 0.0_f32;
@@ -352,30 +460,46 @@ impl InputState {
                         } else {
                             self.mouse[1]
                         };
-                        moved += signed(raw, *positive).max(0.0) * settings.mouse_sensitivity;
+                        let aim = self.aim[usize::from(!*horizontal)];
+                        let turn = raw * settings.mouse_sensitivity + aim;
+                        moved += signed(turn, *positive).max(0.0);
                     }
                     Binding::Wheel(up) => notches += signed(self.wheel, *up).max(0.0),
-                    other => value = value.max(self.binding_value(other)),
+                    Binding::Touch(g) => {
+                        notches += self.gestures.get(g).copied().unwrap_or(0.0);
+                    }
+                    axis @ Binding::PadAxis { .. } => value = value.max(self.binding_value(axis)),
+                    other => button = button.max(self.binding_value(other)),
                 }
             }
+            value = match assist {
+                Some(assist) => memory.apply(assist, action, button > 0.0, value, dt),
+                None => value.max(button),
+            };
             moved += notches + value * settings.stick_speed * dt.max(0.0);
             if notches > 0.0 {
                 value = 1.0;
             }
             if moved > 0.0 {
-                *self.motions.entry(action.clone()).or_default() += moved;
+                *motions.entry(action.clone()).or_default() += moved;
             }
             if value > 0.0 {
-                let slot = self.values.entry(action.clone()).or_default();
+                let slot = values.entry(action.clone()).or_default();
                 *slot = slot.max(value);
             }
             if value >= PRESS_THRESHOLD {
-                self.pressed.insert(action.clone());
+                pressed.insert(action.clone());
             }
         }
+        self.values = values;
+        self.motions = motions;
+        self.pressed = pressed;
+        self.assist = memory;
         self.tapped.clear();
         self.mouse = [0.0; 2];
         self.wheel = 0.0;
+        self.aim = [0.0; 2];
+        self.gestures.clear();
     }
 
     fn is_down(&self, input: &PhysicalInput) -> bool {
@@ -399,7 +523,7 @@ impl InputState {
                 }
             }
             // Mouvements : voir `advance`.
-            Binding::MouseAxis { .. } | Binding::Wheel(_) => 0.0,
+            Binding::MouseAxis { .. } | Binding::Wheel(_) | Binding::Touch(_) => 0.0,
         }
     }
 
@@ -461,6 +585,7 @@ fn device_of(input: &PhysicalInput) -> InputDevice {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::InputAssist;
 
     fn state() -> InputState {
         let map = InputMap::new()
@@ -639,5 +764,134 @@ leave = ["Key:KeyE"]
             }),
             Some("PadAxis:RightZ-".to_owned())
         );
+    }
+
+    fn assisted(assist: InputAssist) -> InputState {
+        let mut map = InputMap::new()
+            .with("aim", [Binding::MouseButton(MouseButton::Right)])
+            .with("fire", ["Key:KeyF".parse().unwrap()]);
+        map.set_assist(assist).unwrap();
+        InputState::new(map)
+    }
+
+    fn step(s: &mut InputState, action: &str, frames: usize) -> Vec<bool> {
+        (0..frames)
+            .map(|_| {
+                s.advance(0.05);
+                s.pressed(action)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_toggled_action_holds_itself() {
+        let right = PhysicalInput::MouseButton(MouseButton::Right);
+        let mut s = assisted(InputAssist {
+            toggle: vec!["aim".into()],
+            ..InputAssist::default()
+        });
+        for expected in [true, false, true] {
+            s.press(right.clone());
+            assert_eq!(step(&mut s, "aim", 2), [expected; 2]);
+            s.release(&right);
+            assert_eq!(step(&mut s, "aim", 3), [expected; 3]);
+        }
+        s.release_all();
+        assert_eq!(
+            step(&mut s, "aim", 1),
+            [false],
+            "fenêtre quittée : tout relâché"
+        );
+    }
+
+    #[test]
+    fn brushed_and_bouncing_buttons_are_ignored() {
+        let f = PhysicalInput::Key("KeyF".into());
+        let mut s = assisted(InputAssist {
+            hold_delay: 0.12,
+            ignore_repeat: 0.3,
+            ..InputAssist::default()
+        });
+        s.press(f.clone());
+        assert_eq!(step(&mut s, "fire", 2), [false; 2], "frôlement");
+        s.release(&f);
+        step(&mut s, "fire", 1);
+        s.press(f.clone());
+        assert_eq!(step(&mut s, "fire", 5), [false, false, false, true, true]);
+        s.release(&f);
+        assert_eq!(step(&mut s, "fire", 2), [false; 2]);
+        s.press(f.clone());
+        assert!(!step(&mut s, "fire", 8).contains(&true), "rebond");
+        s.release(&f);
+        step(&mut s, "fire", 1);
+        s.press(f);
+        assert!(step(&mut s, "fire", 4)[3], "un nouvel appui compte");
+    }
+
+    #[test]
+    fn a_held_button_repeats() {
+        let f = PhysicalInput::Key("KeyF".into());
+        let mut s = assisted(InputAssist {
+            auto_repeat: vec!["fire".into()],
+            repeat_rate: 5.0,
+            ..InputAssist::default()
+        });
+        s.press(f);
+        let mut shots = 0;
+        for _ in 0..20 {
+            s.advance(0.05);
+            shots += usize::from(s.just_pressed("fire"));
+        }
+        assert_eq!(shots, 5, "5 par seconde");
+    }
+
+    #[test]
+    fn one_hand_switches_sets_without_stopping_the_walk() {
+        let mut map = InputMap::from_toml_str(
+            r#"
+version = 2
+[actions]
+up = ["PadAxis:LeftStickY+"]
+down = ["PadAxis:LeftStickY-"]
+look_up = ["PadAxis:RightStickY+"]
+look_down = ["PadAxis:RightStickY-"]
+look_left = ["PadAxis:RightStickX-"]
+look_right = ["PadAxis:RightStickX+"]
+[contexts.game.actions]
+a = ["Pad:South"]
+b = ["Pad:East"]
+c = ["Pad:West"]
+d = ["Pad:North"]
+e = ["Pad:RightTrigger"]
+"#,
+            std::path::Path::new("input.toml"),
+        )
+        .unwrap();
+        map.set_assist(InputAssist {
+            one_hand: crate::Hand::Left,
+            ..InputAssist::default()
+        })
+        .unwrap();
+        let mut s = InputState::new(map);
+        let last = s.one_hand().unwrap().second.bindings("d").to_vec();
+        assert_eq!(last.len(), 1, "« d » est dans le second jeu");
+        let Binding::PadButton(button) = last[0] else {
+            panic!("{last:?}");
+        };
+        s.set_axis(Axis::LeftStickY, 1.0);
+        s.handle_pad_button(button, true);
+        s.update();
+        assert!(
+            s.pressed("up") && !s.pressed("d"),
+            "{button:?} {:?}",
+            s.pressed
+        );
+        s.handle_pad_button(button, false);
+        s.handle_pad_button(Button::LeftThumb, true);
+        s.handle_pad_button(Button::LeftThumb, false);
+        s.handle_pad_button(button, true);
+        s.update();
+        assert!(s.second_set() && s.pressed("up") && s.pressed("d"));
+        assert_eq!(s.active_map().bindings("d"), last);
     }
 }

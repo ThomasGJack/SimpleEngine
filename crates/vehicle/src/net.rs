@@ -394,6 +394,13 @@ impl VehicleClient {
                         .atan()
                         .clamp(-0.8, 0.8),
                 ),
+                VehicleKind::Submarine => (0.0, 0.0),
+                VehicleKind::Helicopter | VehicleKind::Spaceship => (
+                    -(horizontal / 60.0).min(1.0) * 0.25,
+                    (horizontal * entry.yaw_rate / GRAVITY)
+                        .atan()
+                        .clamp(-0.6, 0.6),
+                ),
                 VehicleKind::Boat => ((horizontal / 18.0).min(1.0) * 0.12, 0.0),
                 VehicleKind::Car | VehicleKind::Horse => {
                     let (sin, cos) = yaw.sin_cos();

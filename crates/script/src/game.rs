@@ -124,6 +124,22 @@ pub enum InputRequest {
     ResetBindings,
     /// Sensibilité de la souris (degrés par unité de mouvement).
     MouseSensitivity(f32),
+    /// Réglages tactiles à changer, par nom (`scale`, `gyro`…).
+    Touch(serde_json::Map<String, serde_json::Value>),
+    /// Le joueur déplace ses boutons tactiles du doigt (`true`), ou a fini.
+    EditTouch(bool),
+}
+
+/// Écran tactile vu par les scripts.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct TouchView {
+    /// Doigts posés : numéro et place (0 à 1, depuis le coin en haut à gauche).
+    pub fingers: Vec<(u64, [f32; 2])>,
+    /// Réglages en place, par nom ; vide sans commandes tactiles.
+    pub settings: serde_json::Map<String, serde_json::Value>,
+    /// L'appareil a un gyroscope.
+    pub gyro: bool,
 }
 
 /// Nombre maximal de vibrations et de réglages en attente.
@@ -149,6 +165,8 @@ pub struct ScriptActions {
     pub capture_mouse: Option<bool>,
     /// Action dont le joueur choisit la touche en ce moment.
     pub rebinding: Option<String>,
+    /// Écran tactile et gyroscope.
+    pub touch: TouchView,
     #[serde(skip)]
     rumbles: Vec<RumbleRequest>,
     #[serde(skip)]
@@ -166,6 +184,7 @@ impl Default for ScriptActions {
             mouse_sensitivity: 0.1,
             capture_mouse: None,
             rebinding: None,
+            touch: TouchView::default(),
             rumbles: Vec::new(),
             requests: Vec::new(),
         }

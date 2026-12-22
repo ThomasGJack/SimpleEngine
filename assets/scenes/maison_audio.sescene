@@ -161,6 +161,7 @@
         },
         "AudioEmitter": {
           "sound": "audio/radio.ogg",
+          "caption": "Radio : musique",
           "volume": 0.9,
           "min_distance": 1.0,
           "max_distance": 25.0

@@ -605,7 +605,7 @@
           "role": "viseur",
           "player": 1,
           "anchor": "center",
-          "background": false
+          "background": true
         }
       }
     },
@@ -620,7 +620,8 @@
           ],
           "size": 18.0,
           "role": "infos",
-          "player": 1
+          "player": 1,
+          "background": true
         }
       }
     },
@@ -715,7 +716,7 @@
           "role": "viseur",
           "player": 2,
           "anchor": "center",
-          "background": false
+          "background": true
         }
       }
     },
@@ -730,7 +731,8 @@
           ],
           "size": 18.0,
           "role": "infos",
-          "player": 2
+          "player": 2,
+          "background": true
         }
       }
     },
@@ -825,7 +827,7 @@
           "role": "viseur",
           "player": 3,
           "anchor": "center",
-          "background": false
+          "background": true
         }
       }
     },
@@ -840,7 +842,8 @@
           ],
           "size": 18.0,
           "role": "infos",
-          "player": 3
+          "player": 3,
+          "background": true
         }
       }
     },
@@ -935,7 +938,7 @@
           "role": "viseur",
           "player": 4,
           "anchor": "center",
-          "background": false
+          "background": true
         }
       }
     },
@@ -950,7 +953,8 @@
           ],
           "size": 18.0,
           "role": "infos",
-          "player": 4
+          "player": 4,
+          "background": true
         }
       }
     },
@@ -969,7 +973,8 @@
           "size": 22.0,
           "role": "pause",
           "anchor": "center",
-          "visible": false
+          "visible": false,
+          "background": true
         }
       }
     }

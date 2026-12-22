@@ -5,6 +5,7 @@
 //! - `read_ui` : textes à l'écran (composants `UiLabel`), lisibles même sans fenêtre ;
 //! - `observe` : ce qui entoure un personnage (noms, distances, directions) ;
 //! - `press_action` : l'IA tient des actions d'`input.toml` comme un joueur, N ticks ;
+//! - `touch_play` : l'IA joue avec des doigts, comme sur un téléphone ([`crate::fingers`]) ;
 //! - `playtest_report` : rapport de playtest / de bugs en Markdown, avec les erreurs vues.
 
 use se_command::{Command, EntityId, entity_by_id, existing_ids};
@@ -98,6 +99,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
             ),
             permission: Permission::Run,
         },
+        crate::fingers::def(),
         ToolDef {
             name: "playtest_report",
             description: "Écrit le rapport d'un playtest en Markdown (`path` sous les assets, défaut reports/playtest.md ; écraser demande `confirm: true`) : `title`, `summary`, `result` (ex. « quête terminée »), `steps` (ce que l'IA a fait), `bugs` ([{\"title\", \"severity\": \"bloquant|majeur|mineur\", \"steps\", \"expected\", \"actual\"}]). Les erreurs de scripts et d'outils vues pendant la partie sont ajoutées automatiquement. Annulable.",
@@ -119,7 +121,10 @@ pub(crate) fn defs() -> Vec<ToolDef> {
 }
 
 /// Position d'une entité : (x, y, z) et vrai si elle est en 3D.
-fn position(ctx: &mut ToolContext<'_>, id: EntityId) -> Result<([f32; 3], bool), String> {
+pub(crate) fn position(
+    ctx: &mut ToolContext<'_>,
+    id: EntityId,
+) -> Result<([f32; 3], bool), String> {
     let world = &mut ctx.engine.world;
     let entity = entity_by_id(world, id).map_err(|e| e.to_string())?;
     if let Some(t) = world.get::<Transform3d>(entity) {
@@ -133,7 +138,7 @@ fn position(ctx: &mut ToolContext<'_>, id: EntityId) -> Result<([f32; 3], bool),
     ))
 }
 
-fn opt_id(args: &Map<String, Value>, name: &str) -> Result<Option<EntityId>, String> {
+pub(crate) fn opt_id(args: &Map<String, Value>, name: &str) -> Result<Option<EntityId>, String> {
     match args.get(name) {
         None | Some(Value::Null) => Ok(None),
         Some(v) => v
@@ -144,7 +149,12 @@ fn opt_id(args: &Map<String, Value>, name: &str) -> Result<Option<EntityId>, Str
     }
 }
 
-fn opt_u64(args: &Map<String, Value>, name: &str, default: u64, max: u64) -> Result<u64, String> {
+pub(crate) fn opt_u64(
+    args: &Map<String, Value>,
+    name: &str,
+    default: u64,
+    max: u64,
+) -> Result<u64, String> {
     match args.get(name) {
         None | Some(Value::Null) => Ok(default),
         Some(v) => v
@@ -235,7 +245,7 @@ impl ToolContext<'_> {
         Ok(request)
     }
 
-    fn capture(&mut self, request: &ScreenshotRequest) -> Result<Vec<u8>, String> {
+    pub(crate) fn capture(&mut self, request: &ScreenshotRequest) -> Result<Vec<u8>, String> {
         let Some(capture) = self.screenshot.as_mut() else {
             return Err(
                 "capture indisponible : ce moteur tourne sans rendu (pas de GPU)".to_owned(),
@@ -710,6 +720,7 @@ impl ToolContext<'_> {
             "read_ui" => self.read_ui(args),
             "observe" => self.observe(args),
             "press_action" => self.press_action(args),
+            "touch_play" => self.touch_play(args),
             "playtest_report" => self.playtest_report(client, args),
             _ => return None,
         })

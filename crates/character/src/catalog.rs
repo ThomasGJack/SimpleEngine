@@ -49,6 +49,34 @@ pub struct PartInfo {
     /// vêtements (taillés pour le corps moyen) suivent la carrure.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub fit: std::collections::BTreeMap<String, f32>,
+    /// Pièce souple (cheveux longs, jupe, cape) : le vent la soulève sans réglage.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub soft: Option<SoftPart>,
+}
+
+/// Souplesse d'une pièce.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SoftPart {
+    /// Hauteur (m) sous le haut de la pièce où elle reste attachée au corps.
+    pub pin_height: f32,
+    /// Masse surfacique (kg/m²).
+    pub density: f32,
+    /// Raideur (N/m). Un tissu garde sa forme ; des mèches glissent l'une sur l'autre.
+    #[serde(default = "woven")]
+    pub stretch: f32,
+    /// Frottement de l'air le long de la pièce : 0,05 pour une étoffe, 0,4 pour des cheveux.
+    #[serde(default = "smooth")]
+    pub friction: f32,
+}
+
+fn smooth() -> f32 {
+    0.05
+}
+
+/// Un tissu qui s'allonge d'environ 1 % dans un vent de 20 m/s, comme un drapeau.
+fn woven() -> f32 {
+    400.0
 }
 
 impl PartInfo {

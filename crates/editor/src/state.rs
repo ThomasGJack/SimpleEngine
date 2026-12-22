@@ -1033,7 +1033,8 @@ impl EditorState {
             // Lancé par l'IA (outil `run`) : on mémorise aussi la scène.
             self.remember_scene();
             self.game_io.before_ticks(&mut self.engine.world, elapsed);
-            self.engine.advance(elapsed);
+            self.engine
+                .advance(se_access::game_time(&self.engine.world, elapsed));
             self.game_io.after_ticks(&mut self.engine.world);
             self.game_screens();
         }

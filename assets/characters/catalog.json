@@ -150,7 +150,13 @@
       "tags": [
         "longs"
       ],
-      "morphs": []
+      "morphs": [],
+      "soft": {
+        "pin_height": 0.2,
+        "density": 0.8,
+        "stretch": 100.0,
+        "friction": 0.4
+      }
     },
     {
       "id": "cheveux_herisses",
@@ -245,7 +251,11 @@
       ],
       "morphs": [
         "corpulence"
-      ]
+      ],
+      "soft": {
+        "pin_height": 0.13,
+        "density": 0.2
+      }
     },
     {
       "id": "chaussures_baskets",
@@ -305,7 +315,11 @@
         "cape",
         "tissu"
       ],
-      "morphs": []
+      "morphs": [],
+      "soft": {
+        "pin_height": 0.03,
+        "density": 0.3
+      }
     }
   ]
 }

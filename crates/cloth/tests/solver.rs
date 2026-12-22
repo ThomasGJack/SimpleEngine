@@ -252,6 +252,7 @@ fn wgsl_matches_cpu_in_the_wind() {
         wind: Vec3::new(4.0, 0.0, 6.0),
         flutter: 0.8,
         time: 12.3,
+        ..se_cloth::ClothAir::default()
     };
     cpu.set_air(Some(air));
     on_gpu.set_air(Some(air));
@@ -294,6 +295,7 @@ fn a_flag_hangs_then_streams_downwind() {
                 wind: heading * speed,
                 flutter: 1.5,
                 time: f64::from(n) / 300.0,
+                ..se_cloth::ClothAir::default()
             }));
             cloth.step(&pins, &[]);
             if n >= 1200 {
@@ -317,5 +319,31 @@ fn a_flag_hangs_then_streams_downwind() {
             assert!(stretch < 0.03 && reach > 1.1, "{speed} m/s : {reach}");
             assert!((0.1..0.9).contains(&beat), "{speed} m/s : {beat}");
         }
+    }
+}
+
+/// Un tissu chiffonné en un point puis pris dans un ouragan se déplie sans diverger.
+#[test]
+fn a_crushed_cloth_recovers_in_a_hurricane() {
+    let model = flag([0.3, 0.3], [12, 12]);
+    let pins: Vec<Vec3> = (0..model.vertex_count())
+        .filter(|&i| model.pinned[i])
+        .map(|i| model.rest[i])
+        .collect();
+    let mut cloth = CpuCloth::new(model.clone(), flag_params(), None);
+    let crushed: Vec<Vec3> = (model.rest.iter().enumerate())
+        .map(|(i, p)| Vec3::new(p.x * 1e-4, p.y * 1e-4, 1e-5 * (i % 3) as f32))
+        .collect();
+    cloth.set_positions(&crushed);
+    cloth.set_air(Some(se_cloth::ClothAir {
+        wind: Vec3::X * 45.0,
+        flutter: 0.3,
+        ..se_cloth::ClothAir::default()
+    }));
+    for _ in 0..600 {
+        cloth.step(&pins, &[]);
+    }
+    for p in cloth.positions() {
+        assert!(p.is_finite() && p.length() < 1.0, "{p}");
     }
 }

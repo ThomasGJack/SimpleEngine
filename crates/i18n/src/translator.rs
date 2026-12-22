@@ -76,6 +76,13 @@ pub struct Translator {
     locales: BTreeMap<String, LocaleFile>,
     current: String,
     fallback: String,
+    revision: u64,
+}
+
+/// Numéro d'un état jamais vu, unique dans le programme.
+fn next_revision() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 impl Translator {
@@ -92,6 +99,7 @@ impl Translator {
             locales,
             current: fallback.to_owned(),
             fallback: fallback.to_owned(),
+            revision: next_revision(),
         };
         tr.check_language(fallback)?;
         Ok(tr)
@@ -152,6 +160,7 @@ impl Translator {
     pub fn set_language(&mut self, language: &str) -> Result<(), I18nError> {
         self.check_language(language)?;
         language.clone_into(&mut self.current);
+        self.revision = next_revision();
         Ok(())
     }
 
@@ -169,6 +178,7 @@ impl Translator {
             && let Some(next) = langs.get(((pos as i32 + step).rem_euclid(n.max(1))) as usize)
         {
             next.clone_into(&mut self.current);
+            self.revision = next_revision();
         }
     }
 
@@ -214,6 +224,25 @@ impl Translator {
             .filter_map(|lang| self.locales.get(lang.as_str()))
             .find_map(|l| l.strings.get(key))
             .map(String::as_str)
+    }
+
+    /// Change à chaque modification (langue, textes, fichiers relus) : évite de redonner les
+    /// mêmes textes à l'interface à chaque image.
+    #[must_use]
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Tous les textes de la langue active, complétés par la langue de secours.
+    #[must_use]
+    pub fn strings(&self) -> std::collections::BTreeMap<String, String> {
+        let mut out = std::collections::BTreeMap::new();
+        for lang in [&self.fallback, &self.current] {
+            if let Some(l) = self.locales.get(lang.as_str()) {
+                out.extend(l.strings.iter().map(|(k, v)| (k.clone(), v.clone())));
+            }
+        }
+        out
     }
 
     /// Traduit une clé. Clé absente partout : renvoie la clé elle-même, visible à l'écran.
@@ -283,6 +312,7 @@ impl Translator {
     /// Ajoute ou remplace une langue entière.
     pub fn insert_locale(&mut self, locale: LocaleFile) {
         self.locales.insert(locale.language.clone(), locale);
+        self.revision = next_revision();
     }
 
     /// Écrit le texte d'une clé dans une langue chargée.
@@ -293,6 +323,7 @@ impl Translator {
         self.check_language(language)?;
         if let Some(l) = self.locales.get_mut(language) {
             l.strings.insert(key.to_owned(), text.to_owned());
+            self.revision = next_revision();
         }
         Ok(())
     }
