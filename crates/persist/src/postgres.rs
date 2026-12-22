@@ -7,7 +7,7 @@
 use std::time::Duration;
 
 use sqlx::Row;
-use sqlx::postgres::{PgPool, PgPoolOptions};
+use sqlx::postgres::{PgConnectOptions, PgPool, PgPoolOptions};
 use tokio::runtime::Runtime;
 
 use crate::{PersistError, PlayerRecord, PlayerStore};
@@ -16,11 +16,14 @@ use crate::{PersistError, PlayerRecord, PlayerStore};
 pub const SCHEMA_VERSION: i32 = 1;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+/// Une requête sans réponse après ce délai est abandonnée : câble débranché, base figée…
+const QUERY_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Stockage des joueurs dans PostgreSQL.
 pub struct PostgresStore {
     pub(crate) runtime: Runtime,
     pub(crate) pool: PgPool,
+    options: PgConnectOptions,
     url: String,
 }
 
@@ -61,6 +64,31 @@ pub(crate) fn query_error(query: &str, err: &sqlx::Error) -> PersistError {
     }
 }
 
+/// JSON accepté par PostgreSQL : le caractère nul, refusé par `jsonb`, est retiré. Un seul
+/// texte qui en contient ferait sinon échouer la sauvegarde de tous les joueurs du lot.
+pub(crate) fn json_text(value: &serde_json::Value) -> String {
+    fn clean(value: &serde_json::Value) -> serde_json::Value {
+        use serde_json::Value;
+        match value {
+            Value::String(s) => Value::String(s.replace('\0', "")),
+            Value::Array(items) => Value::Array(items.iter().map(clean).collect()),
+            Value::Object(fields) => Value::Object(
+                fields
+                    .iter()
+                    .map(|(k, v)| (k.replace('\0', ""), clean(v)))
+                    .collect(),
+            ),
+            other => other.clone(),
+        }
+    }
+    let text = value.to_string();
+    if text.contains("\\u0000") {
+        clean(value).to_string()
+    } else {
+        text
+    }
+}
+
 impl PostgresStore {
     /// Se connecte à `url` (`postgres://utilisateur:motdepasse@hôte:port/base`) et crée le
     /// schéma s'il n'existe pas. Bloque au plus quelques secondes.
@@ -73,24 +101,52 @@ impl PostgresStore {
             .enable_all()
             .build()
             .map_err(|e| PersistError::Runtime(e.to_string()))?;
+        let unreachable = |e: sqlx::Error| PersistError::Connect {
+            url: redact_url(url),
+            reason: e.to_string(),
+        };
+        let options: PgConnectOptions = url.parse().map_err(unreachable)?;
         let pool = runtime
-            .block_on(
-                PgPoolOptions::new()
-                    .max_connections(2)
-                    .acquire_timeout(CONNECT_TIMEOUT)
-                    .connect(url),
-            )
-            .map_err(|e| PersistError::Connect {
-                url: redact_url(url),
-                reason: e.to_string(),
-            })?;
+            .block_on(Self::pool_options().connect_with(options.clone()))
+            .map_err(unreachable)?;
         let store = Self {
             runtime,
             pool,
+            options,
             url: redact_url(url),
         };
         store.ensure_schema()?;
         Ok(store)
+    }
+
+    fn pool_options() -> PgPoolOptions {
+        PgPoolOptions::new()
+            .max_connections(2)
+            .acquire_timeout(CONNECT_TIMEOUT)
+    }
+
+    /// Exécute une requête sans jamais attendre plus de `QUERY_TIMEOUT`. Après un silence de
+    /// la base, les connexions sont jetées : elles ne répondraient plus.
+    pub(crate) fn run<T>(
+        &mut self,
+        query: &str,
+        work: impl AsyncFnOnce(PgPool) -> Result<T, sqlx::Error>,
+    ) -> Result<T, PersistError> {
+        let pool = self.pool.clone();
+        let answer = self
+            .runtime
+            .block_on(async { tokio::time::timeout(QUERY_TIMEOUT, work(pool)).await });
+        match answer {
+            Ok(result) => result.map_err(|e| query_error(query, &e)),
+            Err(_) => {
+                let _context = self.runtime.enter();
+                self.pool = Self::pool_options().connect_lazy_with(self.options.clone());
+                Err(PersistError::Query {
+                    query: query.to_owned(),
+                    reason: format!("aucune réponse en {} s", QUERY_TIMEOUT.as_secs()),
+                })
+            }
+        }
     }
 
     /// URL de la base, sans mot de passe.
@@ -154,14 +210,12 @@ impl PostgresStore {
     /// # Errors
     /// [`PersistError::Query`].
     pub fn delete(&mut self, token: &str) -> Result<bool, PersistError> {
-        let done = self
-            .runtime
-            .block_on(
-                sqlx::query("DELETE FROM players WHERE token = $1")
-                    .bind(token)
-                    .execute(&self.pool),
-            )
-            .map_err(|e| query_error("supprimer le joueur", &e))?;
+        let done = self.run("supprimer le joueur", async |pool| {
+            sqlx::query("DELETE FROM players WHERE token = $1")
+                .bind(token)
+                .execute(&pool)
+                .await
+        })?;
         Ok(done.rows_affected() > 0)
     }
 }
@@ -172,17 +226,15 @@ impl PlayerStore for PostgresStore {
     }
 
     fn load(&mut self, token: &str) -> Result<Option<PlayerRecord>, PersistError> {
-        let row = self
-            .runtime
-            .block_on(
-                sqlx::query(
-                    "SELECT token, name, x, y, data::text AS data, updated_at \
-                     FROM players WHERE token = $1",
-                )
-                .bind(token)
-                .fetch_optional(&self.pool),
+        let row = self.run("charger le joueur", async |pool| {
+            sqlx::query(
+                "SELECT token, name, x, y, data::text AS data, updated_at \
+                 FROM players WHERE token = $1",
             )
-            .map_err(|e| query_error("charger le joueur", &e))?;
+            .bind(token)
+            .fetch_optional(&pool)
+            .await
+        })?;
         let Some(row) = row else {
             return Ok(None);
         };
@@ -223,14 +275,13 @@ impl PlayerStore for PostgresStore {
         let (mut datas, mut times) = (Vec::with_capacity(n), Vec::with_capacity(n));
         for record in latest.values() {
             tokens.push(record.token.clone());
-            names.push(record.name.clone());
+            names.push(record.name.replace('\0', ""));
             xs.push(record.position.x);
             ys.push(record.position.y);
-            datas.push(record.data.to_string());
+            datas.push(json_text(&record.data));
             times.push(record.updated_at);
         }
-        self.runtime
-            .block_on(
+        self.run("sauvegarder les joueurs", async |pool| {
                 sqlx::query(
                     "INSERT INTO players (token, name, x, y, data, updated_at)
                      SELECT t.token, t.name, t.x, t.y, t.data::jsonb, t.updated_at
@@ -246,18 +297,19 @@ impl PlayerStore for PostgresStore {
                 .bind(ys)
                 .bind(datas)
                 .bind(times)
-                .execute(&self.pool),
-            )
-            .map_err(|e| query_error("sauvegarder les joueurs", &e))?;
+                .execute(&pool)
+                .await
+        })?;
         Ok(())
     }
 
     fn count(&mut self) -> Result<u64, PersistError> {
-        let n: i64 = self
-            .runtime
-            .block_on(sqlx::query("SELECT count(*) FROM players").fetch_one(&self.pool))
-            .and_then(|row| row.try_get(0))
-            .map_err(|e| query_error("compter les joueurs", &e))?;
+        let n: i64 = self.run("compter les joueurs", async |pool| {
+            sqlx::query("SELECT count(*) FROM players")
+                .fetch_one(&pool)
+                .await
+                .and_then(|row| row.try_get(0))
+        })?;
         Ok(u64::try_from(n).unwrap_or(0))
     }
 }
@@ -274,6 +326,13 @@ mod tests {
         );
         assert_eq!(redact_url("postgres://se@h/db"), "postgres://se@h/db");
         assert_eq!(redact_url("pas une url"), "pas une url");
+    }
+
+    #[test]
+    fn null_characters_are_removed_and_backslashes_kept() {
+        let value = serde_json::json!({ "a\0": ["x\0y", "\\u0000"] });
+        let back: serde_json::Value = serde_json::from_str(&json_text(&value)).unwrap();
+        assert_eq!(back, serde_json::json!({ "a": ["xy", "\\u0000"] }));
     }
 
     #[test]

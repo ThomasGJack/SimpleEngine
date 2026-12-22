@@ -1,5 +1,5 @@
 version = 2
-start_context = "jeu"
+start = "jeu"
 
 [settings]
 mouse_sensitivity = 0.1
