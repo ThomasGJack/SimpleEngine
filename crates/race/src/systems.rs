@@ -48,6 +48,10 @@ pub const ACTIONS: [&str; 7] = [
 #[derive(bevy_ecs::component::Component, Debug, Clone, Copy)]
 struct AskRespawn;
 
+/// Élan d'une voiture au moment de la pause, rendu à la reprise.
+#[derive(bevy_ecs::component::Component, Debug, Clone)]
+struct PausedMotion(VehicleState);
+
 /// Le joueur `avatar` demande à être replacé sur la route au prochain tick.
 pub(crate) fn ask_respawn(world: &mut World, avatar: Entity) {
     let Some(seated) = world.get::<se_vehicle::Seated>(avatar).copied() else {
@@ -417,8 +421,18 @@ fn race_before(world: &mut World) {
     for view in &list {
         let mut e = world.entity_mut(view.entity);
         e.remove::<SimLod>();
+        if moving && let Some(PausedMotion(state)) = e.take::<PausedMotion>() {
+            e.insert(state);
+        }
         if !moving {
             // Freinée sur la grille ou en pause : elle ne bouge pas du tout.
+            if !paused {
+                e.remove::<PausedMotion>();
+            } else if !e.contains::<PausedMotion>()
+                && let Some(state) = e.get::<VehicleState>().cloned()
+            {
+                e.insert(PausedMotion(state));
+            }
             hold(&mut e);
             continue;
         }

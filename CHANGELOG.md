@@ -135,6 +135,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Fenêtre noire au premier lancement d'un jeu 3D.** Une barre d'attente s'affiche sur ordinateur aussi, le temps que la carte graphique prépare le jeu.
 - **« Jouer en ligne » rouvrait une fenêtre plus petite.** La partie garde la taille, la place et le plein écran du jeu solo.
 - **Le serveur affiche l'adresse à donner aux joueurs du même réseau.** Il n'écrivait que `127.0.0.1`, même ouvert à tous.
+- **La pause d'une course arrêtait les voitures.** À la reprise, chacune repart à la vitesse qu'elle avait.
 - Rapport de build : un paquet plus gros que ses sources n'affiche plus « −-99 % ».
 - **Même ciel en ligne, partout.** Dans un monde réparti sur plusieurs zones de serveur, chaque zone avait sa propre météo : l'heure, le temps, le vent, la saison et les orages sont maintenant les mêmes partout, où qu'on les règle. Passer d'une zone à l'autre ne déplace plus les rafales ni les nuages, un jeu resté figé un moment reprend l'heure du ciel, et un coup de tonnerre ne s'entend plus deux fois.
 - **Un orage local compte pour tout le monde.** Sous un orage du ciel vivant, la route restait sèche pour les voitures et les avions ne givraient pas. L'averse agit maintenant là où elle tombe, et la route sèche ensuite. Savoir s'il pleut quelque part coûte 1 µs au lieu de 270.
