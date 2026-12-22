@@ -173,13 +173,16 @@ impl PhysicsWorld {
     /// Uses the prediction distance from this world's integration parameters. This is useful
     /// after editing transforms when contacts and scene queries must be refreshed immediately.
     pub fn detect_collisions(&mut self, hooks: &dyn PhysicsHooks, events: &dyn EventHandler) {
-        self.collision_pipeline.step(
+        // SimpleEngine: this world is simulated, its islands and joints must see the changes.
+        self.collision_pipeline.step_between_simulation_steps(
             self.integration_parameters.prediction_distance(),
             &mut self.islands,
             &mut self.broad_phase,
             &mut self.narrow_phase,
             &mut self.bodies,
             &mut self.colliders,
+            &mut self.impulse_joints,
+            &mut self.multibody_joints,
             hooks,
             events,
         );

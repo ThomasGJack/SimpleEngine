@@ -153,6 +153,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
     },
     // Partie à plusieurs (phase 108)
     EditorAction {
+        label: "Rendre jouable à plusieurs",
+        place: "Fichier",
+        mcp: tools(&["make_multiplayer"]),
+    },
+    EditorAction {
         label: "Jouer à plusieurs",
         place: "barre d'outils",
         mcp: tools(&["play_multiplayer", "read_console"]),

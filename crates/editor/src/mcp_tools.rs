@@ -196,8 +196,17 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
             permission: Permission::Scenes,
         },
         ToolDef {
+            name: "make_multiplayer",
+            description: "Passe un jeu solo en ligne, à partir de la scène ouverte : crée la scène du serveur (décor sans héros, caméra ni scripts), les réglages du serveur, des règles Luau à compléter (score, objets à ramasser, retour au départ après une chute) et la section [multiplayer] du projet. Taille, vitesse et saut des joueurs viennent du héros. Le jeu solo ne change pas ; annulable d'un seul coup. `hero` : nom du personnage (défaut : trouvé). `keep_solo` : le jeu compilé s'ouvre en solo et rejoint le serveur par un bouton d'écran d'action « online ». Ensuite : play_multiplayer.",
+            schema: object(json!({
+                "hero": { "type": "string" },
+                "keep_solo": { "type": "boolean" },
+            })),
+            permission: Permission::Scenes,
+        },
+        ToolDef {
             name: "play_multiplayer",
-            description: "Essaie un jeu en ligne sur cet ordinateur : enregistre la scène, lance le serveur du projet (127.0.0.1 seulement) et ouvre `players` fenêtres de jeu (1 à 4, défaut 2). Les messages du serveur et des joueurs arrivent dans la console de l'éditeur. Le projet doit avoir une section [multiplayer] (modèle arene-multijoueur).",
+            description: "Essaie un jeu en ligne sur cet ordinateur : enregistre la scène, lance le serveur du projet (127.0.0.1 seulement) et ouvre `players` fenêtres de jeu (1 à 4, défaut 2). Les messages du serveur et des joueurs arrivent dans la console de l'éditeur. Un jeu solo se prépare d'abord avec make_multiplayer.",
             schema: object(json!({ "players": { "type": "integer", "minimum": 1, "maximum": 4 } })),
             permission: Permission::Run,
         },
@@ -959,6 +968,11 @@ impl EditorState {
                 self.stop_tutorial();
                 Ok("tutoriel quitté, avancement gardé".to_owned())
             }
+            "make_multiplayer" => {
+                let hero = args.get("hero").and_then(Value::as_str);
+                let keep_solo = args.get("keep_solo").and_then(Value::as_bool) == Some(true);
+                self.make_multiplayer(hero, keep_solo)
+            }
             "play_multiplayer" => {
                 let players = args
                     .get("players")
@@ -1099,10 +1113,22 @@ impl EditorState {
             }
         } else if request.tool == "save_scene" && self.is_open_scene(&request.args) {
             // Comme Ctrl+S : la scène ouverte s'enregistre à sa place, sans confirmation.
+            let first_time = !self.scene_path.as_ref().is_some_and(|p| p.is_file());
             self.save_scene();
             let result = match &self.scene_path {
                 Some(path) if !self.has_unsaved_changes() => {
-                    Ok(format!("scène enregistrée dans « {} »", path.display()))
+                    let mut text = format!("scène enregistrée dans « {} »", path.display());
+                    // Sans cela, le jeu exporté s'ouvre sur la scène du modèle.
+                    if let Some(project) = self.project.as_ref().filter(|_| first_time)
+                        && project.start_scene() != *path
+                    {
+                        text.push_str(&format!(
+                            ". Le jeu démarre sur « {} » : set_start_scene pour qu'il démarre \
+                             sur celle-ci",
+                            project.settings.start_scene
+                        ));
+                    }
+                    Ok(text)
                 }
                 _ => Err("scène non enregistrée : voir read_console".to_owned()),
             };
@@ -1123,6 +1149,8 @@ impl EditorState {
         else {
             return Some(request);
         };
+        let mut request = request;
+        let understood = se_mcp::understand(&mut self.engine.world, def.name, &mut request.args);
         let ignored = se_mcp::unknown_args(def.name, &def.schema, &request.args);
         let McpRequest {
             client,
@@ -1138,7 +1166,7 @@ impl EditorState {
                 .push(&client, &tool, Value::Object(args), started);
             return None;
         }
-        let result = self.editor_tool(&tool, &args);
+        let result = understood.and_then(|()| self.editor_tool(&tool, &args));
         let result = match (result, ignored) {
             (Ok(text), Some(ignored)) => Ok(format!("{text}\n{ignored}")),
             (Err(text), Some(ignored)) => Err(format!("{text}. {ignored}")),

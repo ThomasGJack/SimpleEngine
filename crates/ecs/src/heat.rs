@@ -77,6 +77,9 @@ impl Heat {
 #[derive(Component, Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct HeatState {
+    /// Matière du calcul : la même chaleur massique n'est pas la même température dans une autre.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub material: String,
     /// Nombre de cellules sur X, Y et Z ; pour une cuve, nombre de couches sur X.
     pub cells: [u16; 3],
     /// Chaleur massique de chaque cellule (J/kg).

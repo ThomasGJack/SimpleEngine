@@ -71,7 +71,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [table](#table) : Listes et tables (13)
 - [utf8](#utf8) : Caractères accentués et symboles (6)
 - [bit32](#bit32) : Opérations sur les bits (15)
-- [globales](#globales) : Fonctions globales (20)
+- [globales](#globales) : Fonctions globales (21)
 
 ## Événements
 
@@ -690,7 +690,7 @@ physics.set_velocity(self, { 3, 0, 0 })
 
 `physics.push(id: EntityId, velocity: Vec2 | Vec3)`
 
-Ajoute une vitesse à un corps (m/s), quelle que soit sa masse : saut, recul.
+Ajoute une vitesse à un corps (m/s), quelle que soit sa masse : saut, recul. Pour pousser sans arrêt depuis on_tick, multiplier par dt.
 
 ```lua
 physics.push(self, { 0, 5, 0 })
@@ -5888,6 +5888,16 @@ Fonctions globales.
 
 ```lua
 print("bonjour", self)
+```
+
+### warn
+
+`warn(...: any)`
+
+Avertissement dans la console, comme log.warn.
+
+```lua
+warn("presque plus de munitions")
 ```
 
 ### type

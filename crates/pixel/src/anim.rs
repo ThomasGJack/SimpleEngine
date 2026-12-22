@@ -118,6 +118,19 @@ impl AnimSheet {
         }
     }
 
+    /// Durée d'un tour de `clip` (s).
+    #[must_use]
+    pub fn seconds(&self, clip: &Clip) -> f64 {
+        let last = self.frames.len().saturating_sub(1);
+        let frames = self.frames.get(clip.from.min(last)..=clip.to.min(last));
+        let ms: u64 = frames
+            .unwrap_or_default()
+            .iter()
+            .map(|f| u64::from(f.duration_ms.max(1)))
+            .sum();
+        ms as f64 / 1000.0
+    }
+
     /// Frame affichée au temps `time` (secondes) dans `clip`.
     #[must_use]
     pub fn frame_at(&self, clip: &Clip, time: f64) -> usize {
