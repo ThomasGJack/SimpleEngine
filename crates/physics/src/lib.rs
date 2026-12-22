@@ -56,8 +56,9 @@ pub use aabb::{Aabb, AabbHits, SlideResult};
 pub use bullets::{BulletImpact, BulletImpacts};
 pub use character::{
     CharacterConfig, CharacterInput, CharacterPush, CharacterState, CharacterStep, CharacterView,
+    CharacterWater,
 };
-pub use character3d::character_blockers;
+pub use character3d::{WaterMap, character_blockers};
 pub use components::{BodyKind, Collider, RigidBody};
 pub use controller::CharacterController;
 pub use error::PhysicsError;

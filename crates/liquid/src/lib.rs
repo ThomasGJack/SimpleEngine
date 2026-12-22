@@ -20,6 +20,7 @@ mod wetting;
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{Or, QueryState, With};
@@ -31,8 +32,8 @@ use se_core::{Engine, FixedStep};
 use se_ecs::{ComponentRegistry, EntityId, LiquidFlow, LiquidTank, Transform3d, Water, WetFilm};
 use se_matter::{Fluid, Library, PipeFlow};
 use se_physics::{
-    BodyKind, Collider3d, ColliderShape3d, ExternalForce3d, Physics3dConfig, Polyhedron,
-    RigidBody3d,
+    BodyKind, CharacterWater, Collider3d, ColliderShape3d, ExternalForce3d, Physics3d,
+    Physics3dConfig, Polyhedron, RigidBody3d,
 };
 use serde::Serialize;
 
@@ -144,8 +145,11 @@ struct Basin {
 
 /// Liquides de la scène au dernier tick, pour les corps qui ne sont pas des entités simples
 /// (débris, corps mous).
-#[derive(Resource, Default)]
-pub struct Basins {
+#[derive(Resource, Default, Clone)]
+pub struct Basins(Arc<Pools>);
+
+#[derive(Default)]
+struct Pools {
     /// Cuves puis étendues au niveau fixe.
     still: Vec<Basin>,
     /// Étendues qui coulent.
@@ -195,15 +199,19 @@ impl Basins {
     /// `true` s'il n'y a aucun liquide.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.still.is_empty() && self.flows.is_empty()
+        self.0.still.is_empty() && self.0.flows.is_empty()
     }
 
     /// Liquide qui entoure `p`.
     fn find(&self, p: Vec3) -> Option<Cow<'_, Basin>> {
-        if let Some(basin) = self.still.iter().find(|b| b.holds(p)) {
+        if let Some(basin) = self.0.still.iter().find(|b| b.holds(p)) {
             return Some(Cow::Borrowed(basin));
         }
-        self.flows.iter().find_map(|f| f.around(p)).map(Cow::Owned)
+        self.0
+            .flows
+            .iter()
+            .find_map(|f| f.around(p))
+            .map(Cow::Owned)
     }
 
     /// `true` si `p` peut toucher un liquide (à `margin` mètres près).
@@ -283,6 +291,29 @@ impl Basins {
             basin.current,
         ))
     }
+
+    /// Eau autour d'un personnage dont les pieds sont en `feet`.
+    #[must_use]
+    pub fn around_character(&self, feet: Vec3) -> Option<CharacterWater> {
+        // Les pieds posés au fond peuvent être un rien plus bas que lui.
+        let basin = self.find(feet + Vec3::Y * 0.1)?;
+        let (surface, fluid) = basin.layers.last()?;
+        Some(CharacterWater {
+            surface: *surface,
+            velocity: basin.current,
+            density: fluid.density as f32,
+        })
+    }
+
+    /// Fait connaître (ou oublier) l'eau aux personnages.
+    fn share(&self, world: &mut World) {
+        if let Some(mut physics) = world.get_resource_mut::<Physics3d>() {
+            let basins = self.clone();
+            physics.set_waters((!self.is_empty()).then(|| {
+                Arc::new(move |feet: Vec3| basins.around_character(feet)) as se_physics::WaterMap
+            }));
+        }
+    }
 }
 
 impl Basin {
@@ -346,17 +377,19 @@ pub fn liquid_step(world: &mut World, any: &mut QueryState<(), AnyLiquid>) {
 
     let bodies = collect_bodies(world, &mut cache.shapes);
     // Rendre l'eau du tick précédent : la grille avance alors sans être recopiée.
-    let mut basins = world.remove_resource::<Basins>().unwrap_or_default();
-    basins.still.clear();
-    basins.flows.clear();
+    world.remove_resource::<Basins>();
+    Basins::default().share(world);
+    let mut pools = Pools::default();
     tank::step_all(world, &mut cache, &bodies, dt, -gravity.y, &mut report);
-    basins.flows = flow::step_flows(world, &mut cache, dt, -gravity.y, &mut report);
-    collect_basins(world, &mut cache, &mut basins.still, &mut report);
+    pools.flows = flow::step_flows(world, &mut cache, dt, -gravity.y, &mut report);
+    collect_basins(world, &mut cache, &mut pools.still, &mut report);
+    let basins = Basins(Arc::new(pools));
     let touched = push_bodies(world, &bodies, &basins, dt, gravity, &mut report);
     wetting::soak(world, &cache, &touched);
     report.problems.sort();
     report.problems.dedup();
     world.insert_resource(cache);
+    basins.share(world);
     world.insert_resource(basins);
     wetting::dry(world);
     if world.get_resource::<LiquidReport>() != Some(&report) {
@@ -369,6 +402,7 @@ fn clear_basins(world: &mut World) {
         && !basins.is_empty()
     {
         *basins = Basins::default();
+        Basins::default().share(world);
     }
 }
 

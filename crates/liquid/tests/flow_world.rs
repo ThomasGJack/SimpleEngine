@@ -1,4 +1,5 @@
 //! Phase 161 : l'eau qui coule dans une vraie scène (murs, ponts, barrages, vannes, pompes).
+#![allow(clippy::unwrap_used)]
 
 use bevy_ecs::entity::Entity;
 use glam::Vec3;
@@ -6,10 +7,13 @@ use se_command::IdAllocator;
 use se_core::Engine;
 use se_ecs::{
     EntityId, FlowEdge, FlowPool, LiquidFlow, LiquidGate, LiquidLayer, LiquidSource, LiquidTank,
-    Transform3d,
+    Transform3d, Water,
 };
 use se_liquid::{FlowField, install_liquids};
-use se_physics::{BodyKind, Collider3d, ColliderShape3d, Physics3dConfig, RigidBody3d};
+use se_physics::{
+    BodyKind, CharacterController, CharacterInput, Collider3d, ColliderShape3d, Physics3dConfig,
+    RigidBody3d,
+};
 
 fn engine() -> Engine {
     let mut engine = Engine::new(20.0).unwrap();
@@ -340,4 +344,90 @@ fn a_saved_flood_resumes_exactly() {
     run(&mut loaded, 5.0);
     let print = |e: &Engine, f| e.world.get::<FlowField>(f).unwrap().grid().fingerprint();
     assert_eq!(print(&kept, lake), print(&loaded, other));
+}
+
+fn walker(engine: &mut Engine, x: f32, y: f32, wish: Vec3) -> Entity {
+    let input = CharacterInput {
+        wish,
+        ..CharacterInput::default()
+    };
+    let controller = CharacterController {
+        input,
+        ..CharacterController::default()
+    };
+    engine.world.spawn((controller, at(x, y, 0.0))).id()
+}
+
+fn place(engine: &Engine, entity: Entity) -> Vec3 {
+    engine.world.get::<Transform3d>(entity).unwrap().translation
+}
+
+/// Dans l'eau, un personnage est freiné, puis nage la tête dehors ; il se hisse sur le bord.
+#[test]
+fn a_character_wades_swims_and_climbs_out() {
+    let mut engine = engine();
+    block(&mut engine, [0.0, -0.5, 0.0], [30.0, 0.5, 10.0]);
+    // Un quai de 3 m, à droite.
+    block(&mut engine, [20.0, 1.5, 0.0], [5.0, 1.5, 10.0]);
+    let mut lake = |level: f32| {
+        let water: Water =
+            serde_json::from_value(serde_json::json!({ "size": [40.0, 20.0], "depth": 10.0 }))
+                .unwrap();
+        engine.world.spawn((water, at(0.0, level, 0.0))).id()
+    };
+    let sea = lake(0.5);
+    let man = walker(&mut engine, -10.0, 0.0, Vec3::X * 4.0);
+    run(&mut engine, 1.0);
+    let from = place(&engine, man).x;
+    run(&mut engine, 2.0);
+    let speed = (place(&engine, man).x - from) / 2.0;
+    println!("dans 50 cm d'eau : {speed:.2} m/s");
+    assert!((1.2..2.2).contains(&speed), "{speed}");
+
+    engine
+        .world
+        .get_mut::<Transform3d>(sea)
+        .unwrap()
+        .translation
+        .y = 2.6;
+    let stop = |engine: &mut Engine, wish: Vec3, jump: bool| {
+        let mut c = engine.world.get_mut::<CharacterController>(man).unwrap();
+        (c.input.wish, c.input.jump) = (wish, jump);
+    };
+    stop(&mut engine, Vec3::ZERO, false);
+    run(&mut engine, 8.0);
+    let feet = place(&engine, man).y;
+    println!(
+        "il flotte, pieds à {feet:.2} m, sommet à {:.2} m",
+        feet + 1.8
+    );
+    assert!(feet + 1.8 > 2.75 && feet > 0.5, "{feet}");
+    stop(&mut engine, Vec3::X * 4.0, false);
+    run(&mut engine, 25.0);
+    let edge = place(&engine, man);
+    assert!(edge.x > 14.0 && edge.x < 15.0 && edge.y < 2.0, "{edge}");
+    stop(&mut engine, Vec3::X * 4.0, true);
+    run(&mut engine, 2.0);
+    let dry = place(&engine, man);
+    assert!(dry.y > 2.95 && dry.x > 15.0, "{dry}");
+}
+
+/// Un courant fort emporte un personnage immobile, un courant faible non.
+#[test]
+fn a_strong_current_sweeps_a_character_away() {
+    for (speed, moved) in [(0.8, false), (3.0, true)] {
+        let mut engine = engine();
+        block(&mut engine, [0.0, -0.5, 0.0], [40.0, 0.5, 10.0]);
+        let water: Water = serde_json::from_value(
+            serde_json::json!({ "size": [80.0, 20.0], "depth": 10.0, "flow": [speed, 0.0] }),
+        )
+        .unwrap();
+        engine.world.spawn((water, at(0.0, 0.6, 0.0)));
+        let man = walker(&mut engine, 0.0, 0.0, Vec3::ZERO);
+        run(&mut engine, 5.0);
+        let x = place(&engine, man).x;
+        println!("courant de {speed} m/s dans 60 cm : {x:.2} m en 5 s");
+        assert_eq!(x > 3.0, moved, "{x}");
+        assert!(moved || x.abs() < 0.01, "{x}");
+    }
 }

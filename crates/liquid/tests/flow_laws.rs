@@ -1,4 +1,5 @@
 //! Phase 161 : l'eau sur grille comparée aux lois connues.
+#![allow(clippy::unwrap_used)]
 
 use se_liquid::{Edge, FlowGrid, Flowing};
 
