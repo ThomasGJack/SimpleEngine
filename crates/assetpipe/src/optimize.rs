@@ -160,6 +160,19 @@ fn is_data_json(rel: &str) -> bool {
         .any(|e| rel.ends_with(e))
 }
 
+/// Images calculées des matières Patine gardées.
+fn patine_images(keep: &[&String]) -> Vec<String> {
+    let kept: BTreeSet<&str> = keep.iter().map(|f| f.as_str()).collect();
+    (keep.iter())
+        .filter(|f| se_ecs::is_patine_file(f))
+        .flat_map(|f| {
+            let folder = se_ecs::patine_folder(f);
+            ["color", "normal", "surface", "emission"].map(|m| format!("{folder}/{m}.png"))
+        })
+        .filter(|f| kept.contains(f.as_str()))
+        .collect()
+}
+
 fn all_refs(usage: &UsageReport, path: &str, ok: impl Fn(RefKind) -> bool) -> bool {
     usage
         .used
@@ -514,6 +527,24 @@ pub fn optimize(
             edit_json(out, |v| replace_strings(v, &rel, &done.output))?;
             let _ = std::fs::remove_file(out.join(&rel));
             report.textures.push(done);
+        }
+        // Images des matières Patine : le jeu lit `color.ktx2` à la place de `color.png`.
+        if options.asset_compression && options.textures != TextureMode::Png {
+            for rel in patine_images(&keep) {
+                let (w, h) = png_size(&out.join(&rel))?;
+                if !should_compress(options.textures, w, h, true) {
+                    continue;
+                }
+                let role = if rel.ends_with("/normal.png") {
+                    TextureUsage::Normal
+                } else {
+                    TextureUsage::Color
+                };
+                let (done, entry) = compress_file(out, &rel, Some(&cache), options.target, role)?;
+                entries.extend(entry);
+                let _ = std::fs::remove_file(out.join(&rel));
+                report.textures.push(done);
+            }
         }
         // 3 bis. Textures de couleur des modèles : le fichier garde son nom, donc tout ce
         // qui le désigne (scène, script, ressource) reste valable.

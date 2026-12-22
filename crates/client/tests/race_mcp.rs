@@ -352,6 +352,30 @@ fn a_changed_mind_keeps_the_game_coherent() {
         json!({ "car": "Joueur", "suspension": "souple" }),
     );
 
+    // Réglages fins, à la main puis d'un fichier de véhicule.
+    let tuning = |rig: &mut Rig| rig.ok("race_status", json!({}))["game"]["cars"][0].clone();
+    let easy = rig.call(
+        "race_cars",
+        json!({ "handling": "facile", "tuning": { "mass": 1200 } }),
+    );
+    assert!(easy.unwrap_err().contains("realiste"));
+    rig.ok(
+        "race_cars",
+        json!({ "handling": "realiste", "tuning": { "mass": 1200, "power_kw": 300 } }),
+    );
+    rig.ok("race_cars", json!({ "tuning": { "power_kw": null } }));
+    assert_eq!(tuning(&mut rig)["tuning"], json!({ "mass": 1200.0 }));
+    let unknown = rig.call("race_cars", json!({ "tuning": { "masse": 1 } }));
+    assert!(unknown.unwrap_err().contains("mass"));
+    let file = "version = 2\nname = \"Essai\"\n[params.real_car]\nmass = 1111.0\n";
+    std::fs::write(rig.assets.join("essai.sevehicle"), file).unwrap();
+    rig.ok("race_cars", json!({ "vehicle": "essai.sevehicle" }));
+    assert_eq!(tuning(&mut rig)["tuning"]["mass"], 1111.0);
+    assert!(
+        rig.call("race_cars", json!({ "vehicle": "absent.sevehicle" }))
+            .is_err()
+    );
+
     // Un carré dessiné à plat, puis posé sur une île.
     let square = json!([[0, 0, 0], [100, 0, 0], [100, 0, 100], [0, 0, 100]]);
     rig.ok("race_track", json!({ "points": square }));

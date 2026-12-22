@@ -1267,6 +1267,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_brain_train(client, other, args) => out,
             other if let Some(out) = self.call_talk(client, other, args) => out,
             other if let Some(out) = self.call_materials(client, other, args) => out,
+            other if let Some(out) = self.call_patine(client, other, args) => out,
             other if let Some(out) = self.call_matter(client, other, args) => out,
             other if let Some(out) = self.call_fire(client, other, args) => out,
             other if let Some(out) = self.call_living_sky(client, other, args) => out,

@@ -11,8 +11,16 @@ impl Renderer3d {
         model: &ModelData,
         resident: bool,
     ) {
+        // Phase 172 : des images déjà comptées pour un autre modèle ne prennent rien de plus.
+        let mut all_shared = !model.images.is_empty();
         let source = self.streaming_on.then(|| ModelSource {
-            pyramids: model.images.iter().map(image_pyramid).collect(),
+            pyramids: (model.images.iter())
+                .map(|image| {
+                    let (pyramid, known) = self.shared_images.pyramid(image);
+                    all_shared &= known;
+                    pyramid
+                })
+                .collect(),
             data: model.clone(),
         });
         let side = model
@@ -22,6 +30,7 @@ impl Renderer3d {
             .max()
             .unwrap_or(0);
         let tex = match &source {
+            Some(src) if all_shared => vec![0; src.texture_bytes(features).len()],
             Some(src) => src.texture_bytes(features),
             None => vec![image_bytes(&model.images, &MapUses::new(model), features)],
         };

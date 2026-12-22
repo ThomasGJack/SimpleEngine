@@ -31,7 +31,10 @@ pub fn licences_text(project_dir: &Path) -> Result<String, BuildError> {
         "{own}{gap}Ce jeu utilise SimpleEngine.\n{REQUIRED_NOTICE}\n\
          Code source du moteur : https://github.com/ThomasGJack/SimpleEngine\n\
          Licence du moteur : GNU GPL v3 ou ultérieure, avec l'exception « Jeux libres ». Elle \
-         ne s'applique ni au contenu ni au code de ce jeu.\n"
+         ne s'applique ni au contenu ni au code de ce jeu.\n\n\
+         Créateur de matières Patine : nœuds de Material Maker.\n\n{}\n\n{}\n",
+        se_patine::MATERIAL_MAKER_LICENSE.trim(),
+        se_patine::OTHER_LICENSES.trim(),
     ))
 }
 
@@ -66,6 +69,8 @@ mod tests {
         let text = licences_text(&dir).unwrap();
         assert!(text.starts_with("Police Lilas : licence OFL.\n\nCe jeu utilise"));
         assert!(text.contains(REQUIRED_NOTICE));
+        // La licence MIT demande que sa mention suive le code des nœuds.
+        assert!(text.contains("Permission is hereby granted"));
         // Moteur modifié : le projet donne lui-même la mention et l'adresse de son code.
         let own = format!("{REQUIRED_NOTICE}\nCode source : https://exemple.fr/moteur\n");
         std::fs::write(&file, &own).unwrap();

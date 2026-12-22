@@ -121,11 +121,21 @@ impl EditorUi {
                 self.welcome.show();
             }
             let project = state.project.as_ref().map(|p| p.settings.name.clone());
-            ui.label(
-                RichText::new(project.unwrap_or_else(|| "SimpleEngine".to_owned()))
-                    .font(theme::bold(15.0))
-                    .color(color::accent()),
+            let project = project.unwrap_or_else(|| "SimpleEngine".to_owned());
+            // Un long nom de jeu ne pousse pas les menus hors de la fenêtre.
+            let room = (ui.max_rect().width() - 700.0).clamp(80.0, 320.0);
+            let title = fx::short_text(
+                ui.painter(),
+                &project,
+                theme::bold(15.0),
+                color::accent(),
+                room,
             );
+            let shortened = title.elided;
+            let title = ui.label(title);
+            if shortened {
+                title.on_hover_text(project);
+            }
             if state.has_unsaved_changes() {
                 let (rect, dot) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
                 ui.painter()
@@ -418,18 +428,27 @@ impl EditorUi {
                 self.tool = tool;
             }
             scene2d::snap_menu(ui, state);
-            if search_button(ui).clicked() {
+            let after = ui.data(|d| d.get_temp::<f32>(Id::unique(TOOLBAR_AFTER)));
+            // Petite fenêtre : la recherche se réduit à sa loupe, « Exporter » reste visible.
+            let whole = SEARCH_WIDTH + after.unwrap_or(0.0) + 24.0;
+            let tight = ui.available_width() < whole;
+            let search = if tight {
+                fx::icon_button(ui, Icon::Search, "Chercher une commande")
+                    .on_hover_text("Commandes, objets, panneaux et fichiers (Ctrl+K)")
+            } else {
+                search_button(ui)
+            };
+            if search.clicked() {
                 self.palette.open_with("");
             }
             // Lecture au milieu, sans pousser les derniers boutons hors de la fenêtre.
             let width = ui.available_width();
             let left = ui.cursor().left() - ui.max_rect().left();
-            let after = ui.data(|d| d.get_temp::<f32>(Id::unique(TOOLBAR_AFTER)));
             let middle = ui.max_rect().width() / 2.0 - left - 60.0;
             let gap = middle.min(width - after.unwrap_or(width) - 12.0);
             ui.add_space(gap.max(0.0));
             let start = ui.cursor().left();
-            self.play_buttons(ui, state);
+            self.play_buttons(ui, state, width < 420.0);
             self.export_menu(ui, state);
             let used = ui.min_rect().right() - start;
             if after != Some(used) {
@@ -439,7 +458,15 @@ impl EditorUi {
         });
     }
 
-    fn play_buttons(&mut self, ui: &mut Ui, state: &mut EditorState) {
+    /// `tight` : les boutons de la partie à plusieurs se réduisent à leur icône.
+    fn play_buttons(&mut self, ui: &mut Ui, state: &mut EditorState, tight: bool) {
+        let people = |ui: &mut Ui, label: &str| {
+            if tight {
+                fx::icon_button(ui, Icon::People, label)
+            } else {
+                fx::icon_text_button(ui, Icon::People, label)
+            }
+        };
         let mode = state.mode();
         let playing = mode == PlayMode::Playing;
         let label = match mode {
@@ -476,18 +503,17 @@ impl EditorUi {
             .as_ref()
             .is_some_and(|p| p.settings.multiplayer.is_some());
         if state.multiplayer_running() {
-            let stop = fx::icon_text_button(ui, Icon::People, "Arrêter la partie")
+            let stop = people(ui, "Arrêter la partie")
                 .on_hover_text("Ferme les fenêtres de jeu et le serveur local");
             tutorial::spotlight(ui.ctx(), state, Target::Together, &stop);
             if stop.clicked() {
                 state.stop_multiplayer();
             }
         } else if online {
-            let together = fx::icon_text_button(ui, Icon::People, "Jouer à plusieurs")
-                .on_hover_text(
-                    "Enregistre la scène, lance le serveur sur cet ordinateur et ouvre deux \
+            let together = people(ui, "Jouer à plusieurs").on_hover_text(
+                "Enregistre la scène, lance le serveur sur cet ordinateur et ouvre deux \
                      fenêtres de jeu",
-                );
+            );
             tutorial::spotlight(ui.ctx(), state, Target::Together, &together);
             if together.clicked() {
                 self.play_multiplayer(state);
@@ -576,7 +602,8 @@ impl EditorUi {
             icons::show(ui, Icon::Film, 14.0, color::muted());
             ui.label(info(scene));
             ui.separator();
-            ui.label(info(se_command::count(state.entity_count(), "objet")));
+            let count = state.known_outline().rows().len();
+            ui.label(info(se_command::count(count, "objet")));
             ui.separator();
             let (mode, ink) = match state.mode() {
                 PlayMode::Edit => ("édition", color::muted()),
@@ -669,10 +696,13 @@ pub(super) fn display_ui(ui: &mut Ui, prefs: &mut Prefs) {
     ui.checkbox(&mut prefs.motion, "Animations et effets");
 }
 
+/// Largeur du faux champ de recherche.
+const SEARCH_WIDTH: f32 = 190.0;
+
 /// Faux champ de recherche qui ouvre la palette.
 fn search_button(ui: &mut Ui) -> egui::Response {
     let height = ui.spacing().interact_size.y + 6.0;
-    let (rect, response) = ui.allocate_exact_size(vec2(190.0, height), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(vec2(SEARCH_WIDTH, height), Sense::click());
     response.widget_info(|| {
         egui::WidgetInfo::labeled(egui::Role::Button, true, "Chercher une commande")
     });

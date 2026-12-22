@@ -26,6 +26,8 @@ pub struct SceneModels {
     pub(crate) asset_root: PathBuf,
     by_path: HashMap<String, ModelId>,
     missing: crate::view::Missing,
+    /// Matières Patine (phase 172).
+    patines: crate::patine_view::Patines,
     /// Date du fichier de chaque modèle chargé : un `.glb` refait sous le même nom est relu.
     dates: crate::model_dates::ModelDates,
     /// Chemin foule (phase 33) : personnages animés, réglages `crowd.toml`.
@@ -521,6 +523,7 @@ impl SceneModels {
             by_path: HashMap::new(),
             dates: crate::model_dates::ModelDates::default(),
             missing: crate::view::Missing::default(),
+            patines: crate::patine_view::Patines::default(),
             kept: crate::model_cache::ModelCache::default(),
             catalog: None,
             fields: HashMap::new(),
@@ -557,7 +560,7 @@ impl SceneModels {
     pub fn missing_models(&mut self, world: &mut World) -> Option<Vec<String>> {
         // Remorques, wagons, bras et voies : des modèles déduits de l'état (phase 167).
         se_vehicle::land::refresh(world);
-        let mut query = world.query::<&Model3d>();
+        let mut query = world.query::<(&Model3d, Option<&se_ecs::Material3d>)>();
         let count = query.iter(world).len();
         if self.preload_seen == Some(count) {
             return None;
@@ -565,7 +568,11 @@ impl SceneModels {
         self.preload_seen = Some(count);
         let mut missing: Vec<String> = Vec::new();
         let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
-        for model in query.iter(world) {
+        for (model, material) in query.iter(world) {
+            // Un objet habillé a son propre modèle, fait à partir de celui-ci.
+            if material.is_some_and(|m| m.patine.is_some()) {
+                continue;
+            }
             let path = model.model.as_str();
             if !self.by_path.contains_key(path) && seen.insert(path) {
                 missing.push(path.to_owned());
@@ -835,6 +842,8 @@ pub struct Scene3d {
     pub joint_palette: Vec<glam::Mat4>,
     /// Roues de `instances` qui tournent.
     pub(crate) wheels: Vec<crate::damage_view::Rolling>,
+    /// Lampes de `point_lights` portées par une voiture : place, voiture, rang sur elle.
+    pub(crate) car_lamps: Vec<(usize, bevy_ecs::entity::Entity, u8)>,
     /// Poids de blend shapes (`Frame3d::morph_weights`).
     pub morph_weights: Vec<f32>,
     /// Sprites 2.5D (phase 25), orientés vers la caméra au moment du dessin.
@@ -957,6 +966,9 @@ pub fn load_model_data(path: &Path) -> Result<ModelData, se_render::RenderError>
                 .to_owned(),
         })?;
         return ModelData::from_glb_bytes(&glb, &text);
+    }
+    if text.starts_with(crate::patine_view::PREFIX) {
+        return crate::patine_view::load(&text);
     }
     if text.starts_with('@') {
         return ModelData::builtin(&text).ok_or_else(|| RenderError::Model {
@@ -1529,6 +1541,7 @@ where
         characters: Vec::new(),
         joint_palette: Vec::new(),
         wheels: Vec::new(),
+        car_lamps: Vec::new(),
         morph_weights: Vec::new(),
         sky: None,
         living: None,
@@ -1599,7 +1612,7 @@ where
             .get_entity(*e)
             .is_ok_and(|e| e.contains::<Model3d>() && !e.contains::<Animator>())
     });
-    if posed_alone || models.any_repaired() {
+    if posed_alone | models.any_repaired() | models.patines.changed() {
         models.kept.forget();
     }
     let lent = models
@@ -1661,13 +1674,21 @@ where
             if animator.is_some() || between || advanced.contains(&entity) {
                 scene.moving.insert(entity);
             }
-            let id = match ids.get(model.model.as_str()) {
-                Some(id) => *id,
-                None => {
-                    let id = models.get_or_load(&model.model, load)?;
-                    ids.insert(model.model.as_str(), id);
-                    id
-                }
+            // Phase 172 : une matière Patine habille une copie du modèle.
+            let dressed = (material.and_then(|m| m.patine.as_ref())).and_then(|patine| {
+                let scale = transform.scale;
+                (models.patines).dressed(&models.asset_root, &model.model, patine, scale)
+            });
+            let id = match dressed {
+                Some(name) => models.get_or_load(&name, load)?,
+                None => match ids.get(model.model.as_str()) {
+                    Some(id) => *id,
+                    None => {
+                        let id = models.get_or_load(&model.model, load)?;
+                        ids.insert(model.model.as_str(), id);
+                        id
+                    }
+                },
             };
             let heat = heat.and_then(|(heat, collider)| {
                 crate::effects3d::heat_look(&transform, collider, heat)
@@ -1691,6 +1712,18 @@ where
             ));
             rows.push((entity, id, transform, model.tint, extra));
         }
+    }
+    let repaired: Vec<String> = (models.missing.names())
+        .filter(|name| models.patines.readable(name))
+        .map(str::to_owned)
+        .collect();
+    for file in repaired {
+        models.missing.found(&file);
+    }
+    for (file, path, message) in models.patines.problems() {
+        let message =
+            se_core::missing_asset_message(&models.asset_root, "matière", &file, &message);
+        models.missing.fail(&file, &path, message);
     }
     order.sort_unstable_by_key(|o| o.0);
     let extra_time = alpha.clamp(0.0, 1.0) * step;

@@ -24,7 +24,14 @@ pub fn material_override(m: &se_ecs::Material3d) -> MaterialOverride {
             Shading::Glass => ShadingModel::Glass,
             Shading::Unlit => ShadingModel::Unlit,
         },
-        base_color: m.base_color,
+        // La couleur d'une matière Patine vient de ses images : le gris de départ ne la ternit pas.
+        base_color: if m.patine.is_some()
+            && m.base_color == se_ecs::Material3d::default().base_color
+        {
+            [1.0; 4]
+        } else {
+            m.base_color
+        },
         metallic: m.metallic.clamp(0.0, 1.0),
         roughness: m.roughness.clamp(0.0, 1.0),
         emissive: m.emissive,
@@ -57,7 +64,8 @@ pub fn material_override(m: &se_ecs::Material3d) -> MaterialOverride {
         npr_color: m.style_color,
         npr_scale: m.style_scale.clamp(0.1, 10.0),
         npr_amount: m.style_amount.clamp(0.0, 1.0),
-        keep_model_color: m.keep_model_color,
+        keep_model_color: m.keep_model_color || m.patine.is_some(),
+        glow: 1.0,
         outline: m.outline.clamp(0.0, 1.0),
         outline_color: m.outline_color,
         shader: None,

@@ -55,7 +55,7 @@ use crate::three::material::{
     MaterialOverride, OverrideGpu, ShaderId, ShadingModel, SurfacePattern,
 };
 use crate::three::myriade::{self, ClusterLight, MyriadeGpu, MyriadeParams, MyriadeStats};
-use crate::three::simplify::{LodBuild, build_lods};
+use crate::three::simplify::{LodBuild, LodLevel, build_lods};
 use crate::three::volume::VolumeSystem;
 
 use crate::error::format_ids;
@@ -325,6 +325,8 @@ pub struct Renderer3d {
     /// Phase 94 : copie en mémoire vive de chaque modèle (pour le renvoyer au GPU après
     /// un déchargement) ; `None` = modèle chargé sans streaming (jamais déchargé).
     sources: Vec<Option<ModelSource>>,
+    /// Phase 172 : images communes à plusieurs modèles.
+    shared_images: model::SharedImages,
     /// Phase 94 : streaming actif à la dernière image (garde les copies des modèles
     /// chargés ensuite).
     streaming_on: bool,

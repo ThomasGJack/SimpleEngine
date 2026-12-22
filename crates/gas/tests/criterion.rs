@@ -818,7 +818,10 @@ fn a_charge_is_heard() {
     install_world_sounds(&mut engine).unwrap();
     engine.world.spawn((
         EntityId(77),
-        se_ecs::GasBlast { tnt: 0.1 },
+        se_ecs::GasBlast {
+            tnt: 0.1,
+            vanish: false,
+        },
         Transform3d::from_xyz(0.0, 1.0, 0.0),
     ));
     for _ in 0..3 {
