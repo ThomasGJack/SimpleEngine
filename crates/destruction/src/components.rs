@@ -208,6 +208,24 @@ impl Rubble {
     }
 }
 
+/// Lit une orientation. Un quaternion très loin de la longueur 1 fausserait le corps du morceau,
+/// et avec lui tout le monde physique ; une lecture normale n'est pas touchée.
+fn unit_rotation<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[f32; 4], D::Error> {
+    let raw = <[f32; 4]>::deserialize(d)?;
+    let q = glam::Quat::from_array(raw);
+    if (q.length_squared() - 1.0).abs() < 1e-3 {
+        return Ok(raw);
+    }
+    // En deux temps : le carré d'un nombre énorme déborde.
+    let largest = raw.iter().fold(0.0_f32, |m, c| m.max(c.abs()));
+    let q = glam::Quat::from_array(raw.map(|c| c / largest)).normalize();
+    Ok(if q.is_finite() {
+        q.to_array()
+    } else {
+        glam::Quat::IDENTITY.to_array()
+    })
+}
+
 /// Morceau détaché.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -217,6 +235,7 @@ pub struct LooseShard {
     /// Centre de masse (monde, m).
     pub position: Vec3,
     /// Orientation (quaternion).
+    #[serde(deserialize_with = "unit_rotation")]
     pub rotation: [f32; 4],
     /// Vitesse (m/s).
     #[serde(default)]

@@ -9,16 +9,19 @@ pub mod actions;
 pub mod admin;
 pub mod building;
 pub mod cluster;
+pub mod endurance;
 pub mod lobby;
 pub mod mcp;
 pub mod metrics;
 pub mod mods;
 pub mod persistence;
+pub mod player_state;
 pub mod resources;
 pub mod script_net;
 pub mod script_players;
 pub mod shard_tools;
 pub mod shutdown;
+pub mod smoothing;
 pub mod social;
 pub mod world_sounds;
 
@@ -56,6 +59,9 @@ pub struct ServerSetup<'a> {
     /// Sauvegarde des joueurs (phase 10) : positions écrites par lots et à la
     /// déconnexion, relues quand un client revient avec son jeton.
     pub persistence: Option<Persistence>,
+    /// Dossier du journal local des joueurs (phase 142), avec `persistence` : leurs
+    /// changements survivent à un serveur tué et à une base coupée.
+    pub journal: Option<&'a Path>,
     /// Administration (phase 39) : `admin.toml`, sanctions, console web.
     pub admin: AdminSetup,
     /// Sauvegarde du monde modifiable (phase 29) : constructions, meubles, sol, plantes,
@@ -105,6 +111,10 @@ pub struct GameServer {
     pub actions: se_action::ActionServer,
     /// Phase 141 : essai `action_probe` en cours.
     pub probe: Option<actions::ProbeRun>,
+    /// Phase 140 : essai `net_probe` en cours.
+    pub net_probe: Option<smoothing::NetProbeRun>,
+    /// Phase 142 : composants gardés avec les joueurs (outil `player_save`).
+    pub player_save: player_state::SharedPlayerSave,
     /// Phase 65 : ville vivante, si la scène contient un `LivingCity`.
     pub city: Option<se_living_city::CityServer>,
     /// Course du serveur, si la scène est un jeu de voiture (phase 171).
@@ -167,6 +177,7 @@ impl GameServer {
             resources,
             restore,
             persistence,
+            journal,
             admin,
             world_persistence,
         } = setup;
@@ -352,9 +363,27 @@ impl GameServer {
         net.assign_net_ids(&mut engine.world);
         se_net::add_session_hooks(&mut engine.world);
         if let Some(p) = &persistence {
+            if let Some(dir) = journal {
+                let recovered = p.open_journal(dir)?;
+                if recovered > 0 {
+                    println!(
+                        "journal des joueurs : {recovered} joueur(s) repris, pas encore en base"
+                    );
+                }
+            }
             net.set_session_loader(p.loader());
         }
+        // Phase 142 : inventaire, argent et progression suivent la session du joueur.
+        player_state::check(&config.player_save, &engine.registry)
+            .map_err(|e| anyhow::anyhow!("[player_save] : {e}"))?;
+        let player_save = player_state::SharedPlayerSave::new(config.player_save.clone().into());
+        net.set_state_keeper(Box::new(player_state::AvatarState::new(
+            engine.registry.clone(),
+            player_save.clone(),
+        )));
         let mut combat = Combat::new(CombatConfig::new(config.tick_rate));
+        // Phase 140 : un tireur est jugé sur ce qu'il a vu, retard d'affichage compris.
+        combat.config.max_rewind_ms = smoothing::max_rewind_ms(&config.smoothing);
         // Phase 141 : la pose jugée est celle que les joueurs voient.
         combat.avatar_clips = Some([config.walk_clip.clone(), config.idle_clip.clone()]);
         let now = Instant::now();
@@ -378,6 +407,8 @@ impl GameServer {
             xr_logged: None,
             actions: se_action::ActionServer::default(),
             probe: None,
+            net_probe: None,
+            player_save,
             city,
             race,
             script_players: script_players::ScriptPlayers::default(),
@@ -512,6 +543,11 @@ impl GameServer {
         self.combat.equip_players(&mut self.engine.world);
         let step = self.engine.step().as_secs_f32();
         self.social.tick(&mut self.net, &self.engine.world, step);
+        // Phase 142 : un objet gagné est à l'abri avant que le joueur le voie.
+        let changed = self.net.changed_sessions(&mut self.engine.world);
+        if let Some(p) = &self.persistence {
+            p.commit(&changed);
+        }
         self.net.send(&mut self.engine.world, &self.engine.registry);
         world_sounds::send(
             &mut self.world_sounds,

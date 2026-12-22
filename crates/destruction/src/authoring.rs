@@ -749,7 +749,12 @@ pub fn settings_command(world: &mut World, request: SettingsRequest) -> Result<P
         settings.max_debris = max.min(20_000);
     }
     if let Some(max) = request.max_pieces {
-        settings.max_pieces = within("max_pieces", f32::from(max), 2.0, 1000.0)? as u16;
+        settings.max_pieces = within(
+            "max_pieces",
+            f32::from(max),
+            2.0,
+            f32::from(crate::pattern::MAX_PIECES),
+        )? as u16;
     }
     if let Some(kb) = request.network_kb {
         settings.network_kb = within("network_kb", kb, 0.5, 1000.0)?;

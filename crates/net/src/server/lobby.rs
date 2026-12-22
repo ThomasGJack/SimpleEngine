@@ -217,6 +217,7 @@ impl NetServer {
     #[must_use]
     pub fn occupied_slots(&self) -> usize {
         self.player_count()
+            + self.restoring_count()
             + self
                 .lobby
                 .admitted_bots
@@ -402,6 +403,19 @@ impl NetServer {
         self.lobby.admissions.push(admission);
     }
 
+    /// Un joueur admis pendant la lecture de sa sauvegarde vient d'entrer en jeu.
+    pub(super) fn complete_admission(&mut self, client_id: u64, net_id: u32) {
+        let admission = self
+            .lobby
+            .admissions
+            .iter_mut()
+            .rev()
+            .find(|a| a.client_id == Some(client_id));
+        if let Some(admission) = admission {
+            admission.net_id = net_id;
+        }
+    }
+
     /// `hello` valide reçu (version déjà vérifiée).
     pub(super) fn on_hello(
         &mut self,
@@ -463,13 +477,16 @@ impl NetServer {
                 return;
             }
         }
+        self.release_silent(client_id, token.as_deref(), world);
         if let Some(a) = &account {
             let duplicate = self.clients.iter().any(|(id, s)| {
                 *id != client_id
                     && s.account.as_ref() == Some(a)
                     && matches!(
                         s.state,
-                        SlotState::Playing { .. } | SlotState::Queued { .. }
+                        SlotState::Playing { .. }
+                            | SlotState::Queued { .. }
+                            | SlotState::Restoring { .. }
                     )
             });
             if duplicate {

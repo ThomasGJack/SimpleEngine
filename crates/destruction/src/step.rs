@@ -1342,7 +1342,7 @@ fn shatter(
         return 0;
     };
     if let Some(breakable) = world.get::<Breakable>(entity) {
-        let max = limits.max_pieces.clamp(2, 1000);
+        let max = limits.max_pieces.clamp(2, crate::pattern::MAX_PIECES);
         let pieces = breakable
             .pieces
             .unwrap_or_else(|| resistance.pieces(failure.energy, max))

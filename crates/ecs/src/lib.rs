@@ -92,7 +92,7 @@ pub use material::{
 pub use material_text::{Parsed, effect_from_text, material_from_text};
 pub use player_view::PlayerView;
 pub use real_material::RealMaterial;
-pub use registry::{ComponentRegistry, DecodedComponent, SerializedComponents};
+pub use registry::{ComponentRegistry, ComponentWatch, DecodedComponent, SerializedComponents};
 pub use render_settings::{
     AntiAliasingMode, BloomOverride, CadenceOverride, ColorGradingOverride, ContactShadowsOverride,
     CullingOverride, DepthOfFieldOverride, ExposureOverride, FrameBudgetOverride, GiOverride,

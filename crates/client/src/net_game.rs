@@ -11,7 +11,8 @@
 //!   --latency-ms N        latence simulée ajoutée dans chaque sens
 //!   --jitter-ms N         gigue simulée (±)
 //!   --loss P              pertes simulées (0 à 1)
-//!   --interp-ms N         retard d'affichage des autres joueurs (défaut 100)
+//!   --interp-ms N         retard d'affichage fixe des autres joueurs (défaut : adapté à la connexion)
+//!   --net-graph           affiche le graphique réseau (touche F8 en jeu)
 //!   --bot carre|pilote|aucun  déplacement automatique ; « pilote » : l'IA conduit la voiture
 //!                         du joueur dans un jeu de voiture (démo, tests)
 //!   --protocol-version N  annonce une autre version de protocole (test du refus)
@@ -85,6 +86,7 @@ use crate::game_io::GameIo;
 use crate::game_ui::GameUi;
 use crate::gpu_recovery::{GpuRecovery, GpuState};
 use crate::hud::Hud;
+use crate::net_graph::NetGraph;
 use crate::player_data::{self, PlayerScreens};
 use crate::race_net::RaceView;
 use crate::render_thread::{DisplayClock, run_beside};
@@ -94,7 +96,7 @@ use crate::view3d::{self, SceneModels};
 use crate::vr::VrDisplay;
 use crate::vr::net::NetVr;
 
-const NET_OPTIONS: &str = "--connect, --name, --project, --latency-ms, --jitter-ms, --loss, --interp-ms, \
+const NET_OPTIONS: &str = "--connect, --name, --project, --latency-ms, --jitter-ms, --loss, --interp-ms, --net-graph, \
                            --bot, --protocol-version, --token, --connect-token, --seconds, \
                            --headless, \
                            --screenshot, --assets, --filter, --no-vsync, --resource-cache, \
@@ -144,8 +146,10 @@ pub struct NetOptions {
     pub name: String,
     /// Perturbations simulées.
     pub lag: LagSettings,
-    /// Retard d'affichage des autres.
-    pub interpolation_delay: Duration,
+    /// Fluidité des autres joueurs (`None` : réglages du serveur).
+    pub smoothing: Option<se_net::SmoothingSettings>,
+    /// Graphique réseau affiché dès le départ (phase 140).
+    pub net_graph: bool,
     /// Déplacement automatique.
     pub bot: BotPattern,
     /// Version de protocole annoncée.
@@ -379,7 +383,8 @@ impl NetOptions {
             server: SocketAddr::from(([127, 0, 0, 1], 5000)),
             name: "Joueur".into(),
             lag: LagSettings::default(),
-            interpolation_delay: se_net::client::DEFAULT_INTERPOLATION_DELAY,
+            smoothing: None,
+            net_graph: false,
             bot: BotPattern::None,
             protocol_version: PROTOCOL_VERSION,
             token: None,
@@ -433,9 +438,14 @@ impl NetOptions {
                 }
                 "--loss" => options.lag.loss = number("--loss", args.next())?,
                 "--interp-ms" => {
-                    options.interpolation_delay =
-                        Duration::from_millis(number("--interp-ms", args.next())?);
+                    let settings =
+                        se_net::SmoothingSettings::fixed(number("--interp-ms", args.next())?);
+                    settings
+                        .check()
+                        .map_err(|e| anyhow::anyhow!("--interp-ms : {e}"))?;
+                    options.smoothing = Some(settings);
                 }
+                "--net-graph" => options.net_graph = true,
                 "--bot" => {
                     options.bot = match value("--bot", args.next())?.as_str() {
                         "carre" | "square" => BotPattern::Square,
@@ -528,7 +538,7 @@ impl NetOptions {
     fn client_options(&self) -> ClientOptions {
         let mut options = ClientOptions::new(self.server, self.name.clone());
         options.lag = self.lag;
-        options.interpolation_delay = self.interpolation_delay;
+        options.smoothing = self.smoothing;
         options.protocol_version = self.protocol_version;
         options.session_token = self.token.clone();
         options.mods.clone_from(&self.mods);
@@ -1285,6 +1295,7 @@ struct NetApp {
     /// Bouton de tir tenu, et curseur (pixels) ; phase 141.
     trigger: bool,
     admin_panel: AdminPanel,
+    net_graph: NetGraph,
     hud: Hud,
     camera: Camera2d,
     pressed: HashSet<KeyCode>,
@@ -1563,6 +1574,7 @@ impl NetApp {
                 self.models.gpu_lost();
                 self.hud.gpu_lost();
                 self.admin_panel.gpu_lost();
+                self.net_graph.gpu_lost();
                 self.update_screen.gpu_lost();
                 self.session.chat.gpu_lost();
                 if let Some(ui) = &mut self.race_ui {
@@ -1736,6 +1748,12 @@ impl NetApp {
                 sprites.extend(ui.sprites(&session.engine.world, renderer, &camera, size)?);
             }
             sprites.extend(session.chat.sprites(renderer, &camera, size, &|_| None)?);
+            sprites.extend(self.net_graph.sprites(
+                session.net.monitor(),
+                renderer,
+                &camera,
+                size,
+            )?);
             sprites.extend(
                 self.admin_panel
                     .sprites(&session.net, renderer, &camera, size)?,
@@ -1781,6 +1799,12 @@ impl NetApp {
         )?;
         let size = renderer.size();
         let mut sprites = self.hud.sprites(&labels, renderer, &self.camera, size)?;
+        sprites.extend(self.net_graph.sprites(
+            self.session.net.monitor(),
+            renderer,
+            &self.camera,
+            size,
+        )?);
         if let Some(ui) = &mut self.race_ui {
             let world = &self.session.engine.world;
             sprites.extend(ui.sprites(world, renderer, &self.camera, size)?);
@@ -1989,6 +2013,7 @@ impl ApplicationHandler for NetApp {
                             }
                             // Au volant, E est le palonnier ; à pied, il prend ou donne.
                             KeyCode::KeyE => self.use_object(),
+                            KeyCode::F8 => self.net_graph.toggle(),
                             KeyCode::KeyH => session.city.toggle_help(),
                             KeyCode::Digit1 => session.city.buy(&mut session.net, 0),
                             KeyCode::Digit2 => session.city.buy(&mut session.net, 1),
@@ -2044,6 +2069,7 @@ fn run_window(options: NetOptions) -> Result<()> {
     let assets = options.assets.clone();
     let screenshot = options.screenshot.clone();
     let admin_token = options.admin_token.clone();
+    let net_graph = options.net_graph;
     let session = NetSession::new(options)?;
     let event_loop = EventLoop::new().context("création de la boucle d'événements impossible")?;
     event_loop.set_control_flow(ControlFlow::Poll);
@@ -2057,6 +2083,7 @@ fn run_window(options: NetOptions) -> Result<()> {
         audio: None,
         xr_avatars: crate::vr::avatars::XrAvatars::default(),
         trigger: false,
+        net_graph: NetGraph::new(assets.clone(), net_graph),
         admin_panel: AdminPanel::new(assets.clone(), admin_token),
         hud: Hud::new(assets.clone()),
         textures: SceneTextures::new(assets.clone()),

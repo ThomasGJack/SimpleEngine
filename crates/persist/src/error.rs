@@ -58,6 +58,18 @@ pub enum PersistError {
         reason: String,
     },
 
+    /// Journal local des joueurs inutilisable (phase 142).
+    #[error(
+        "journal des joueurs « {path} » : {reason} ; vérifie les droits et la place sur le \
+         disque (dossier choisi avec --save-dir)"
+    )]
+    Journal {
+        /// Fichier.
+        path: String,
+        /// Ce qui ne va pas.
+        reason: String,
+    },
+
     /// Runtime `tokio` du fil de persistance impossible à créer.
     #[error("runtime tokio de la persistance impossible à créer : {0}")]
     Runtime(String),
