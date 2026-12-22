@@ -8,6 +8,13 @@ echo "==> cargo fmt --check"
 cargo fmt --all -- --check
 echo "==> cargo clippy -D warnings"
 cargo clippy --workspace --all-targets -- -D warnings
+# Le navigateur compile autrement : une erreur qui lui est propre échappe aux autres étapes.
+if rustup target list --installed 2>/dev/null | grep -qx wasm32-unknown-unknown; then
+  echo "==> cargo clippy (navigateur)"
+  cargo clippy -p se_web --target wasm32-unknown-unknown -- -D warnings
+else
+  echo "==> navigateur non vérifié : rustup target add wasm32-unknown-unknown"
+fi
 echo "==> cargo build"
 cargo build --workspace
 # Les tests écrivent des centaines de dossiers : ils vont dans un dossier à part, effacé à la

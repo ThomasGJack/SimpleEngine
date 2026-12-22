@@ -29,8 +29,8 @@ use se_net::protocol::{
 use se_net::tilt::{self, Tilt, TiltBuffer};
 use se_net::{
     ClientMessage, FLAG_AVATAR, FLAG_MOVING, InputFrame, InterpolationBuffer, MoveInput, NetPose,
-    PROTOCOL_VERSION, PacketCodec, Ride, RideView, ServerClock, ServerMessage, SmoothingSettings,
-    Snapshot, SnapshotEntity, WalkState, connection_config,
+    NoticeKind, PROTOCOL_VERSION, PacketCodec, Ride, RideView, ServerClock, ServerMessage,
+    SmoothingSettings, Snapshot, SnapshotEntity, WalkState, connection_config,
 };
 use se_terrain::{TerrainComponent, TerrainSolids, terrain_solids_system};
 use se_walk::Colliders;
@@ -453,6 +453,15 @@ impl WebSession {
         self.token.as_deref()
     }
 
+    /// Nouvelle session du même joueur, qui reprendra cette partie après une coupure.
+    #[must_use]
+    pub fn again(&self, reliable_transport: bool) -> Self {
+        let mut next = Self::new(self.name.clone(), reliable_transport);
+        next.token.clone_from(&self.token);
+        next.notes.clone_from(&self.notes);
+        next
+    }
+
     /// Messages du serveur à montrer au joueur, du plus ancien au plus récent.
     pub fn notes(&self) -> impl Iterator<Item = &Note> {
         self.notes.iter()
@@ -497,7 +506,11 @@ impl WebSession {
 
     /// La connexion est perdue (à appeler quand le transport tombe).
     pub fn lost(&mut self, reason: impl Into<String>) {
-        if !matches!(self.state, SessionState::Rejected(_)) {
+        // La première raison dit pourquoi ; les suivantes n'en sont que les suites.
+        if !matches!(
+            self.state,
+            SessionState::Rejected(_) | SessionState::Disconnected(_)
+        ) {
             self.state = SessionState::Disconnected(reason.into());
         }
     }
@@ -935,7 +948,14 @@ impl WebSession {
             {
                 self.new_city = Some(payload);
             }
-            ServerMessage::Notice { message, .. } => self.note(None, message, 10.0),
+            ServerMessage::Notice { kind, message } => {
+                if matches!(kind, NoticeKind::Kick | NoticeKind::Ban) {
+                    // Expulsé : pas de reconnexion automatique avec le jeton.
+                    self.state = SessionState::Rejected(message.clone());
+                    self.client.disconnect();
+                }
+                self.note(None, message, 10.0);
+            }
             ServerMessage::Chat { from, text } => self.note(None, format!("{from} : {text}"), 12.0),
             ServerMessage::ChatMessage { message } => {
                 let read = |name: &str| message.get(name).and_then(|v| v.as_str());

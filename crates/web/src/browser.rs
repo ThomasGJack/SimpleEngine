@@ -25,7 +25,9 @@ use se_net::{BUTTON_WALK_CROUCH, BUTTON_WALK_JUMP, MoveInput, NETCODE_PROTOCOL_I
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
+use crate::SessionState;
 use crate::canvas::Renderer;
+use crate::retry::Retry;
 use crate::session::WebSession;
 use crate::sound::Sounds;
 
@@ -152,9 +154,11 @@ fn hex_hash(hex: &str) -> Option<ServerCertHash> {
 }
 
 /// Ouvre WebTransport si possible, sinon WebSocket, et le transport `netcode` par-dessus.
+/// `attempt` : 0 au départ ; les tentatives impaires prennent l'autre transport s'il existe.
 /// Renvoie le transport, l'adresse `netcode` du serveur et le nom du transport.
 fn open_transport(
     params: &web_sys::UrlSearchParams,
+    attempt: u32,
 ) -> Result<(NetcodeClientTransport, std::net::SocketAddr, &'static str), JsValue> {
     let socket_of =
         |key: &str| -> u8 { param(params, key).and_then(|v| v.parse().ok()).unwrap_or(0) };
@@ -205,8 +209,10 @@ fn open_transport(
         };
         return Ok((transport, addr, via));
     }
+    let other = attempt % 2 == 1 && param(params, "ws").is_some();
     if let Some(url) = param(params, "wt")
         && webtransport_is_available()
+        && !other
     {
         let url =
             url::Url::parse(&url).map_err(|e| format!("adresse WebTransport « {url} » : {e}"))?;
@@ -245,9 +251,20 @@ const KEEP_ALIVE_EVERY_MS: i32 = 50;
 /// Rappel `requestAnimationFrame`.
 type FrameCallback = Closure<dyn FnMut(f64)>;
 
+/// Connexion de remplacement, essayée pendant que la dernière image reste à l'écran.
+struct Attempt {
+    session: WebSession,
+    transport: NetcodeClientTransport,
+    via: &'static str,
+}
+
 struct App {
     session: WebSession,
     transport: NetcodeClientTransport,
+    /// Réglages de la page, pour rouvrir la connexion.
+    params: web_sys::UrlSearchParams,
+    retry: Retry,
+    attempt: Option<Attempt>,
     renderer: Renderer,
     keys: Rc<RefCell<HashSet<String>>>,
     touch: Rc<RefCell<Touch>>,
@@ -262,6 +279,35 @@ struct App {
     /// Temps passé dans la partie (s).
     played: f32,
     shown_text: String,
+}
+
+/// Une étape du réseau et de la partie.
+fn drive(
+    session: &mut WebSession,
+    transport: &mut NetcodeClientTransport,
+    dt: Duration,
+    input: MoveInput,
+) {
+    if let Err(e) = transport.update(dt, &mut session.client) {
+        session.lost(format!("{e:?}"));
+    }
+    session.update(dt, input);
+    if transport.is_disconnected() {
+        // La raison du canal (renet) d'abord : c'est elle qui dit pourquoi le client
+        // a fermé la connexion (mémoire d'un canal pleine, message invalide…).
+        let reason = match (
+            session.client.disconnect_reason(),
+            transport.disconnect_reason(),
+        ) {
+            (Some(r), _) => format!("{r:?}"),
+            (None, Some(r)) => format!("{r:?}"),
+            (None, None) => "connexion fermée".to_owned(),
+        };
+        session.lost(reason);
+    }
+    if let Err(e) = transport.send_packets(&mut session.client) {
+        session.lost(format!("{e:?}"));
+    }
 }
 
 impl App {
@@ -294,28 +340,66 @@ impl App {
     fn step(&mut self, time: f64) -> Duration {
         let dt = Duration::from_secs_f64(((time - self.last) / 1000.0).clamp(0.0, 0.25));
         self.last = time;
-        if let Err(e) = self.transport.update(dt, &mut self.session.client) {
-            self.session.lost(format!("{e:?}"));
-        }
         let input = self.input();
-        self.session.update(dt, input);
-        if self.transport.is_disconnected() {
-            // La raison du canal (renet) d'abord : c'est elle qui dit pourquoi le client
-            // a fermé la connexion (mémoire d'un canal pleine, message invalide…).
-            let reason = match (
-                self.session.client.disconnect_reason(),
-                self.transport.disconnect_reason(),
-            ) {
-                (Some(r), _) => format!("{r:?}"),
-                (None, Some(r)) => format!("{r:?}"),
-                (None, None) => "connexion fermée".to_owned(),
-            };
-            self.session.lost(reason);
-        }
-        if let Err(e) = self.transport.send_packets(&mut self.session.client) {
-            self.session.lost(format!("{e:?}"));
-        }
+        drive(&mut self.session, &mut self.transport, dt, input);
+        self.reconnect(time, dt);
         dt
+    }
+
+    /// Connexion coupée : en ouvre une autre avec le jeton de la partie, sans rien demander au
+    /// joueur, et la prend dès qu'elle montre son personnage.
+    fn reconnect(&mut self, now: f64, dt: Duration) {
+        if !matches!(self.session.state(), SessionState::Disconnected(_)) {
+            self.retry.done();
+            self.attempt = None;
+            return;
+        }
+        if let Some(mut attempt) = self.attempt.take() {
+            let (session, transport) = (&mut attempt.session, &mut attempt.transport);
+            drive(session, transport, dt, MoveInput::default());
+            match session.state() {
+                SessionState::Disconnected(reason) => {
+                    log(&format!("Toile : reconnexion ({}) : {reason}", attempt.via));
+                    self.retry.failed(now);
+                }
+                // Un refus s'affiche tel quel (serveur plein, version…).
+                SessionState::Rejected(_) => self.take(attempt),
+                SessionState::Connected if session.scene().own().is_some() => self.take(attempt),
+                state => {
+                    // En file d'attente ou à l'accueil : le serveur est là.
+                    if *state == SessionState::Connected || session.client.is_connected() {
+                        self.retry.answered(now);
+                    }
+                    self.attempt = Some(attempt);
+                }
+            }
+            if !matches!(self.session.state(), SessionState::Disconnected(_)) {
+                return;
+            }
+        }
+        if let Some(number) = self.retry.due(now) {
+            match open_transport(&self.params, number) {
+                Ok((transport, _, via)) => {
+                    self.attempt = Some(Attempt {
+                        session: self.session.again(via == "WebSocket"),
+                        transport,
+                        via,
+                    });
+                }
+                Err(e) => {
+                    log(&format!("Toile : reconnexion : {e:?}"));
+                    self.retry.failed(now);
+                }
+            }
+        }
+    }
+
+    fn take(&mut self, attempt: Attempt) {
+        log(&format!("Toile : reconnecté par {}", attempt.via));
+        self.session = attempt.session;
+        self.transport = attempt.transport;
+        self.via = attempt.via;
+        self.retry.done();
     }
 
     fn frame(&mut self, time: f64) {
@@ -350,21 +434,28 @@ impl App {
 
     /// Bandeau du bas (état de la partie, touches au début) et messages du serveur.
     fn show_text(&mut self, entities: usize, dt: f32) {
-        let playing = self.session.state() == &crate::SessionState::Connected;
+        let playing = self.session.state() == &SessionState::Connected;
         if playing {
             self.played += dt;
         }
         let mut text = match self.session.state() {
-            crate::SessionState::Connecting => "Connexion au jeu…".to_owned(),
-            crate::SessionState::Connected if self.played < HELP_SECONDS => {
+            SessionState::Connecting => "Connexion au jeu…".to_owned(),
+            SessionState::Disconnected(_) if !self.retry.gave_up(self.last) => {
+                if self.session.token().is_some() {
+                    "Connexion perdue, reprise de la partie…".to_owned()
+                } else {
+                    "Le serveur ne répond pas encore, nouvel essai…".to_owned()
+                }
+            }
+            SessionState::Connected if self.played < HELP_SECONDS => {
                 "Flèches ou ZQSD pour bouger, Espace pour sauter, C pour s'accroupir. \
                  Sur un écran tactile : glisser un doigt pour marcher, toucher avec un second pour \
                  sauter."
                     .to_owned()
             }
-            crate::SessionState::Connected => String::new(),
-            crate::SessionState::Rejected(r) => format!("Entrée refusée : {r}"),
-            crate::SessionState::Disconnected(r) => {
+            SessionState::Connected => String::new(),
+            SessionState::Rejected(r) => format!("Entrée refusée : {r}"),
+            SessionState::Disconnected(r) => {
                 format!("Connexion perdue. Recharger la page pour reprendre la partie. ({r})")
             }
         };
@@ -407,7 +498,7 @@ async fn run() -> Result<(), JsValue> {
     let webgl = param(&params, "backend").is_some_and(|b| b == "webgl");
     let assets = param(&params, "assets").unwrap_or_else(|| "assets/".to_owned());
     let renderer = Renderer::new(canvas, webgl, assets).await?;
-    let (transport, server_addr, via) = open_transport(&params)?;
+    let (transport, server_addr, via) = open_transport(&params, 0)?;
     let name = param(&params, "name").unwrap_or_else(|| "Navigateur".to_owned());
     log(&format!(
         "Toile : {via} vers {server_addr}, rendu {}",
@@ -477,12 +568,15 @@ async fn run() -> Result<(), JsValue> {
     let app = Rc::new(RefCell::new(App {
         session,
         transport,
+        debug: param(&params, "debug").is_some(),
+        params,
+        retry: Retry::default(),
+        attempt: None,
         renderer,
         keys,
         touch,
         sounds,
         token_key,
-        debug: param(&params, "debug").is_some(),
         last: window.performance().map_or(0.0, |p| p.now()),
         via,
         frames: 0,
