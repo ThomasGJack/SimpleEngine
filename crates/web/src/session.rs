@@ -16,14 +16,17 @@ use glam::Vec3;
 use renet2::RenetClient;
 use se_ecs::{
     Animator, Camera3d, Decal3d, DirectionalLight, EffectStart, Environment, GrassField, Heat,
-    Material3d, Model3d, ParticleEmitter, PointLight, RenderStyle, SerializedComponents, SmokeFire,
-    Sprite, Transform, Transform3d,
+    LocalTransform, Material3d, Model3d, ParticleEmitter, PointLight, RenderStyle,
+    SerializedComponents, SmokeFire, Sprite, Transform, Transform3d,
 };
 use se_net::ClientWalker;
+use se_net::attach::{self, Follow, parent_link};
 use se_net::protocol::FIELDS_ALL;
 use se_net::protocol::{
-    CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, KIND_VOICE_DOWN, decode_json, encode_json,
+    CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, KIND_MODULE_DOWN, KIND_VOICE_DOWN, decode_json,
+    encode_json,
 };
+use se_net::tilt::{self, Tilt, TiltBuffer};
 use se_net::{
     ClientMessage, FLAG_AVATAR, FLAG_MOVING, InputFrame, InterpolationBuffer, MoveInput, NetPose,
     PROTOCOL_VERSION, PacketCodec, Ride, RideView, ServerClock, ServerMessage, SmoothingSettings,
@@ -33,6 +36,9 @@ use se_terrain::{TerrainComponent, TerrainSolids, terrain_solids_system};
 use se_walk::Colliders;
 use se_wind::WindField;
 use serde::Serialize;
+
+/// Parents en chaîne suivis au plus.
+const MAX_PARENTS: u32 = 32;
 
 /// Entrées non confirmées gardées pour la prédiction.
 const MAX_PENDING: usize = 64;
@@ -141,6 +147,8 @@ pub struct Look {
     animator: Option<Animator>,
     base2d: Transform,
     base3d: Option<Transform3d>,
+    /// Parent (identifiant réseau) et placement local.
+    parent: Option<(u32, LocalTransform)>,
 }
 
 impl Look {
@@ -173,6 +181,7 @@ impl Look {
             animator: get(components, "Animator"),
             base2d: get(components, "Transform").unwrap_or_default(),
             base3d: get(components, "Transform3d"),
+            parent: parent_link(components),
             fire,
             emitter,
         }
@@ -190,6 +199,10 @@ struct WebEntity {
     look: Arc<Look>,
     /// Pose exacte de l'apparition, puis de chaque arrêt d'un obstacle.
     rest: Option<NetPose>,
+    /// Rotation complète et taille d'un objet qui bascule ou grandit.
+    tilt: TiltBuffer,
+    /// Placement dans le repère du parent, si elle est attachée.
+    follow: Option<Follow>,
     /// Drapeaux 3D du dernier instantané (avatar, en marche).
     flags: u8,
     /// Dernières valeurs reçues (un instantané ne porte que ce qui a changé).
@@ -670,6 +683,12 @@ impl WebSession {
             if bytes.first() == Some(&KIND_VOICE_DOWN) {
                 continue; // pas de voix dans le navigateur pour l'instant
             }
+            if let [KIND_MODULE_DOWN, kind, payload @ ..] = bytes.as_slice() {
+                if *kind == tilt::TILT_FRAME {
+                    self.on_tilts(payload);
+                }
+                continue;
+            }
             if let Ok(snapshot) = Snapshot::decode(&bytes) {
                 self.on_snapshot(&snapshot);
             }
@@ -695,6 +714,7 @@ impl WebSession {
         };
         let rate = welcome.tick_rate.max(1.0);
         self.clock.advance(dt.as_secs_f64() * rate);
+        self.follow_parents();
         let step = Duration::from_secs_f64(1.0 / rate);
         self.accumulator += dt;
         let mut ticks = 0;
@@ -823,6 +843,8 @@ impl WebSession {
                     components: SerializedComponents::new(),
                     look: Arc::default(),
                     rest: pose_of(&components),
+                    tilt: TiltBuffer::default(),
+                    follow: None,
                     flags: 0,
                     last: None,
                     anim_time: 0.0,
@@ -844,6 +866,8 @@ impl WebSession {
                 self.colliders.receive(net_id, &components);
                 self.on_terrain(net_id, &components);
                 let now = self.game_time();
+                let (latest, shown) = (f64::from(self.last_tick), self.clock.render());
+                let moved = has_transform(&components);
                 if let Some(entity) = self.entities.get_mut(&net_id) {
                     if let Some(name) = name_of(&components) {
                         entity.name = Some(name);
@@ -858,11 +882,16 @@ impl WebSession {
                     }
                     entity.rest = pose_of(&entity.components);
                     entity.refresh(now);
+                    if let Some(pose) = entity.rest.filter(|_| moved) {
+                        attach::follow_far_pose(&mut entity.buffer, pose, latest, shown);
+                    }
                 }
             }
             ServerMessage::Patch { net_id, components } => {
                 let patched = components.contains_key(se_terrain::TERRAIN_COMPONENT);
                 let now = self.game_time();
+                let (latest, shown) = (f64::from(self.last_tick), self.clock.render());
+                let moved = has_transform(&components);
                 if let Some(entity) = self.entities.get_mut(&net_id) {
                     for (name, patch) in components {
                         let target = entity
@@ -876,6 +905,9 @@ impl WebSession {
                     }
                     entity.rest = pose_of(&entity.components);
                     entity.refresh(now);
+                    if let Some(pose) = entity.rest.filter(|_| moved) {
+                        attach::follow_far_pose(&mut entity.buffer, pose, latest, shown);
+                    }
                     self.colliders.receive(net_id, &entity.components);
                     if patched {
                         let components = entity.components.clone();
@@ -937,6 +969,121 @@ impl WebSession {
         }
     }
 
+    /// Orientations complètes d'objets qui penchent.
+    fn on_tilts(&mut self, payload: &[u8]) {
+        let Ok((tick, tilts)) = tilt::decode(payload) else {
+            return;
+        };
+        for (net_id, tilt) in tilts {
+            // Objet pas encore apparu : sa pose exacte viendra avec lui.
+            if let Some(entity) = self.entities.get_mut(&net_id) {
+                let before = entity.look.base3d.as_ref().map(Tilt::of);
+                entity.tilt.push(f64::from(tick), tilt, before);
+            }
+        }
+    }
+
+    /// Placement affiché des entités attachées, avancé à chaque image.
+    fn follow_parents(&mut self) {
+        let tick = self.clock.render().unwrap_or_default();
+        let reach = self.reach_ticks();
+        for entity in self.entities.values_mut() {
+            match entity.look.parent {
+                Some((_, local)) => {
+                    let follow = entity.follow.get_or_insert(Follow::new(local, tick));
+                    follow.aim(local, tick);
+                }
+                None => {
+                    // Détachée : repart de l'endroit où elle est affichée.
+                    if let Some(pose) = entity.follow.take().and_then(|f| f.shown) {
+                        entity.buffer = InterpolationBuffer::with_reach(reach);
+                        entity.buffer.push_pose(f64::from(self.last_tick), pose);
+                    }
+                }
+            }
+        }
+        let attached: Vec<u32> = self
+            .entities
+            .iter()
+            .filter(|(_, e)| e.follow.is_some())
+            .map(|(id, _)| *id)
+            .collect();
+        let mut poses = BTreeMap::new();
+        for net_id in attached {
+            let shown = self.place(net_id, &mut poses, 0).map(|t| match t {
+                LocalTransform::D3(t) => NetPose::from_3d(&t),
+                LocalTransform::D2(t) => NetPose::flat(t),
+            });
+            if let Some(follow) = self
+                .entities
+                .get_mut(&net_id)
+                .and_then(|e| e.follow.as_mut())
+            {
+                follow.shown = shown.or(follow.shown);
+            }
+        }
+    }
+
+    /// Placement affiché de `net_id` dans le monde, celui de ses parents compris. `known` :
+    /// placements déjà calculés pour cette image.
+    fn place(
+        &self,
+        net_id: u32,
+        known: &mut BTreeMap<u32, LocalTransform>,
+        depth: u32,
+    ) -> Option<LocalTransform> {
+        if let Some(done) = known.get(&net_id) {
+            return Some(*done);
+        }
+        let entity = self.entities.get(&net_id)?;
+        // Une boucle de parents (serveur malveillant) s'arrête là.
+        let carried = entity.follow.as_ref().zip(entity.look.parent);
+        let attached = carried
+            .filter(|_| depth < MAX_PARENTS)
+            .and_then(|(f, (parent, _))| {
+                let local = f.at(self.clock.render().unwrap_or_default());
+                self.place(parent, known, depth + 1)?.compose(&local)
+            });
+        let placed = match attached {
+            Some(placed) => placed,
+            None => self.free_place(net_id, entity)?,
+        };
+        known.insert(net_id, placed);
+        Some(placed)
+    }
+
+    /// Placement affiché d'une entité libre : prédit pour le joueur, interpolé pour les autres.
+    fn free_place(&self, net_id: u32, entity: &WebEntity) -> Option<LocalTransform> {
+        let latest = || {
+            let tick = entity.buffer.latest_tick()?;
+            entity.buffer.sample_pose(tick)
+        };
+        let own = Some(net_id) == self.player();
+        let moving = if own {
+            self.own_pose()
+        } else {
+            self.late_pose(entity)
+        };
+        let mut pose = moving.or_else(latest)?;
+        self.ride_view.apply(net_id, &mut pose);
+        let Some(base) = &entity.look.base3d else {
+            return Some(LocalTransform::D2(Transform {
+                scale: entity.look.base2d.scale,
+                ..pose.transform
+            }));
+        };
+        let mut placed = pose.on_3d(base);
+        if let Some(tilt) = self
+            .clock
+            .render()
+            .filter(|tick| !entity.tilt.is_over(*tick))
+            .and_then(|tick| entity.tilt.sample(tick))
+        {
+            tilt.apply(&mut placed);
+        }
+        Some(LocalTransform::D3(placed))
+    }
+
     fn on_snapshot(&mut self, snapshot: &Snapshot) {
         if snapshot.tick <= self.last_tick {
             return;
@@ -960,7 +1107,7 @@ impl WebSession {
             let Some(entity) = self.entities.get_mut(&e.net_id) else {
                 continue; // apparition pas encore reçue
             };
-            let start = pose_of(&entity.components).unwrap_or_default();
+            let start = entity.rest.unwrap_or_default();
             let e = e.complete(&entity.last.unwrap_or(SnapshotEntity {
                 net_id: e.net_id,
                 position: start.transform.translation,
@@ -984,11 +1131,7 @@ impl WebSession {
             let before = self.predicted.zip(self.ride);
             self.ride = walk.ride.and_then(|(net_id, velocity)| {
                 let entity = self.entities.get(&net_id)?;
-                let pose = entity
-                    .last
-                    .as_ref()
-                    .map(snapshot_pose)
-                    .or_else(|| pose_of(&entity.components))?;
+                let pose = entity.last.as_ref().map(snapshot_pose).or(entity.rest)?;
                 Some(Ride {
                     net_id,
                     pose,
@@ -1069,7 +1212,6 @@ impl WebSession {
     /// `DirectionalLight`).
     #[must_use]
     pub fn scene(&self) -> WebScene {
-        let latest = |e: &WebEntity| e.buffer.latest_tick().and_then(|t| e.buffer.sample_pose(t));
         let player = self.player();
         let time = self.clock.render().map_or(0.0, |tick| tick as f32) * self.step();
         let mut scene = WebScene {
@@ -1078,26 +1220,17 @@ impl WebSession {
             time,
             ..WebScene::default()
         };
+        let mut known = BTreeMap::new();
         for (net_id, e) in &self.entities {
             if scene.sun.is_none() {
                 scene.sun = e.look.sun;
             }
             let own = Some(*net_id) == player;
-            let sampled = if own {
-                self.own_pose().or_else(|| latest(e))
-            } else {
-                self.late_pose(e).or_else(|| latest(e))
+            let (transform, transform3d) = match self.place(*net_id, &mut known, 0) {
+                Some(LocalTransform::D3(t)) => (NetPose::from_3d(&t).transform, Some(t)),
+                Some(LocalTransform::D2(t)) => (t, None),
+                None => continue,
             };
-            let Some(mut pose) = sampled else {
-                continue;
-            };
-            self.ride_view.apply(*net_id, &mut pose);
-            let transform = Transform {
-                translation: pose.transform.translation,
-                rotation: pose.transform.rotation,
-                scale: e.look.base2d.scale,
-            };
-            let transform3d = e.look.base3d.as_ref().map(|base| pose.on_3d(base));
             scene.is_3d |= transform3d.is_some() || e.look.model.is_some();
             let animation = self
                 .welcome
@@ -1168,6 +1301,10 @@ fn animation_of(
         .map(|a| (a.clip.clone(), a.speed, a.looping))
 }
 
+fn has_transform(components: &SerializedComponents) -> bool {
+    components.contains_key("Transform3d") || components.contains_key("Transform")
+}
+
 fn name_of(components: &SerializedComponents) -> Option<String> {
     components
         .get("Name")
@@ -1179,12 +1316,12 @@ fn name_of(components: &SerializedComponents) -> Option<String> {
 fn pose_of(components: &SerializedComponents) -> Option<NetPose> {
     if let Some(t3) = components
         .get("Transform3d")
-        .and_then(|v| serde_json::from_value::<Transform3d>(v.clone()).ok())
+        .and_then(|v| Transform3d::deserialize(v).ok())
     {
         return Some(NetPose::from_3d(&t3));
     }
     components
         .get("Transform")
-        .and_then(|v| serde_json::from_value::<Transform>(v.clone()).ok())
+        .and_then(|v| Transform::deserialize(v).ok())
         .map(NetPose::flat)
 }

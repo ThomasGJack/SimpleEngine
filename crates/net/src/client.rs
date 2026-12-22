@@ -22,11 +22,13 @@ use renet2::RenetClient;
 use renet2_netcode::{ClientAuthentication, NetcodeClientTransport, generate_random_bytes};
 use se_core::SceneOrder;
 use se_ecs::{
-    Animator, ComponentRegistry, LocalTransform, PARENT, Parent, SerializedComponents, Transform,
+    Animator, ComponentRegistry, LocalTransform, Parent, SerializedComponents, Transform,
     Transform3d,
 };
+use serde::Deserialize as _;
 
 use crate::NetError;
+use crate::attach::{self, Follow, parent_link};
 use crate::compress::PacketCodec;
 use crate::interpolation::{InterpolationBuffer, NetPose, ServerClock, SmoothingSettings};
 use crate::lag::{LagSettings, LaggySocket, LinkSwitch};
@@ -40,6 +42,7 @@ use crate::protocol::{
 };
 use crate::replication::{MOVE_LOCK, TRANSFORM};
 use crate::replication::{ReplicationRegistry, TRANSFORM3D};
+use crate::tilt::{self, Tilt, TiltBuffer};
 use crate::walk::{ClientWalker, Ride, RideView, WalkState};
 
 /// Vitesse de résorption d'un écart de prédiction (fraction par seconde, exponentielle).
@@ -216,40 +219,37 @@ pub struct RemoteEntity {
     /// Pose exacte du dernier composant `Transform`/`Transform3d` reçu : apparition, puis
     /// chaque arrêt d'un obstacle ([`NetPose::settled`]).
     rest: Option<NetPose>,
+    /// `Transform3d` de `components`, déjà lu : l'affichage le demande à chaque image.
+    base: Option<Transform3d>,
     /// Phase 100 : dernier état reçu champ par champ (les instantanés n'envoient que les
     /// champs qui changent).
     last: Option<SnapshotEntity>,
     /// Phase 110 : placement affiché dans le repère du parent.
     follow: Option<Follow>,
+    /// Objet qui penche ou change de taille ([`crate::tilt`]).
+    tilt: TiltBuffer,
+    /// Composants reçus depuis la dernière recopie dans le monde miroir.
+    fresh: bool,
 }
 
-/// Entité attachée : passage progressif d'un placement local au suivant.
-#[derive(Debug, Clone, Copy)]
-struct Follow {
-    from: LocalTransform,
-    to: LocalTransform,
-    since: f64,
-    /// Dernière position affichée dans le monde : point de départ si l'entité est détachée.
-    shown: Option<NetPose>,
-}
+impl RemoteEntity {
+    /// Relit la pose exacte après un changement de `Transform`/`Transform3d` dans `components`.
+    fn read_pose(&mut self) {
+        self.base = transform3d_of(&self.components);
+        self.rest = pose_of(&self.components);
+    }
 
-/// Durée du passage vers un nouveau placement local (ticks) : le serveur compare les
-/// composants tous les 4 ticks, le mouvement d'une roue reste continu entre deux envois.
-const FOLLOW_TICKS: f64 = 4.0;
-
-impl Follow {
-    fn at(&self, tick: f64) -> LocalTransform {
-        let alpha = ((tick - self.since) / FOLLOW_TICKS).clamp(0.0, 1.0);
-        self.from.lerp(&self.to, alpha as f32)
+    /// Trop loin pour les instantanés (objectif sur la carte), l'entité avance avec les poses
+    /// exactes de ses composants, reçues environ une fois par seconde.
+    fn follow_far_pose(&mut self, latest: f64, shown: Option<f64>) {
+        if let Some(pose) = self.rest {
+            attach::follow_far_pose(&mut self.buffer, pose, latest, shown);
+        }
     }
 }
 
-/// Parent (identifiant réseau) et placement local reçus du serveur.
-fn parent_link(components: &SerializedComponents) -> Option<(u32, LocalTransform)> {
-    let id = se_core::parent_id(components)?;
-    let local = components.get(PARENT)?.get("local")?.clone();
-    Some((u32::try_from(id).ok()?, serde_json::from_value(local).ok()?))
-}
+/// Images entre deux comparaisons complètes d'une entité avec son miroir.
+const COMPARE_FRAMES: u32 = 16;
 
 #[derive(Debug, Clone)]
 struct Welcome {
@@ -340,6 +340,8 @@ pub struct NetClient {
     silence: Duration,
     /// Le monde miroir doit être vidé (nouvelle session après une reconnexion).
     mirror_reset: bool,
+    /// Recopies faites dans le monde miroir (voir `COMPARE_FRAMES`).
+    syncs: u32,
     /// Phase 34 : transfert vers un autre shard en cours (début).
     transferring: Option<Instant>,
     /// Phase 34 : transferts réussis.
@@ -559,6 +561,7 @@ impl NetClient {
             reconnects: 0,
             silence: Duration::ZERO,
             mirror_reset: false,
+            syncs: 0,
             transferring: None,
             transfers: 0,
             tick_offset: 0,
@@ -1167,11 +1170,35 @@ impl NetClient {
         let [crate::protocol::KIND_MODULE_DOWN, kind, payload @ ..] = bytes else {
             return false;
         };
+        if *kind == tilt::TILT_FRAME {
+            self.read_tilts(payload);
+            return true;
+        }
         // Un programme qui ne lit pas cette sorte ne doit pas remplir la mémoire.
         if self.frames.len() < MAX_WAITING_FRAMES {
             self.frames.push((*kind, payload.to_vec()));
         }
         true
+    }
+
+    /// Orientations complètes d'objets qui penchent.
+    fn read_tilts(&mut self, payload: &[u8]) {
+        let (tick, tilts) = match tilt::decode(payload) {
+            Ok(read) => read,
+            Err(e) => {
+                eprintln!("réseau : {e}");
+                return;
+            }
+        };
+        let tick = f64::from(tick) + self.tick_offset as f64;
+        for (net_id, tilt) in tilts {
+            // Objet pas encore apparu : sa pose exacte viendra avec lui.
+            let Some(entity) = self.entities.get_mut(&net_id) else {
+                continue;
+            };
+            let before = entity.base.map(|t| Tilt::of(&t));
+            entity.tilt.push(tick, tilt, before);
+        }
     }
 
     fn on_reliable(&mut self, bytes: &[u8]) {
@@ -1258,7 +1285,8 @@ impl NetClient {
                 if let Some(entity) = self.entities.get_mut(&net_id) {
                     // Déjà connue (transfert de shard) : l'interpolation continue.
                     entity.components = components;
-                    entity.rest = pose_of(&entity.components);
+                    entity.fresh = true;
+                    entity.read_pose();
                     return;
                 }
                 let mut buffer = self.new_buffer();
@@ -1269,22 +1297,28 @@ impl NetClient {
                 self.entities.insert(
                     net_id,
                     RemoteEntity {
+                        base: transform3d_of(&components),
                         components,
                         buffer,
                         flags: 0,
                         rest,
                         last: None,
                         follow: None,
+                        tilt: TiltBuffer::default(),
+                        fresh: true,
                     },
                 );
             }
             ServerMessage::Update { net_id, components } => {
+                let (latest, shown) = (f64::from(self.last_snapshot_tick), self.render_tick());
                 let empty = self.new_buffer();
                 if let Some(entity) = self.entities.get_mut(&net_id) {
                     let moved = has_transform(&components);
                     entity.components.extend(components);
+                    entity.fresh = true;
                     if moved {
-                        entity.rest = pose_of(&entity.components);
+                        entity.read_pose();
+                        entity.follow_far_pose(latest, shown);
                     }
                     if parent_link(&entity.components).is_none()
                         && let Some(follow) = entity.follow.take()
@@ -1302,8 +1336,10 @@ impl NetClient {
             }
             ServerMessage::Patch { net_id, components } => {
                 // Phase 100 : delta par champ (JSON Merge Patch) sur le composant connu.
+                let (latest, shown) = (f64::from(self.last_snapshot_tick), self.render_tick());
                 if let Some(entity) = self.entities.get_mut(&net_id) {
                     let moved = has_transform(&components);
+                    entity.fresh = true;
                     for (name, patch) in components {
                         let target = entity
                             .components
@@ -1312,7 +1348,8 @@ impl NetClient {
                         crate::patch::apply_merge_patch(target, &patch);
                     }
                     if moved {
-                        entity.rest = pose_of(&entity.components);
+                        entity.read_pose();
+                        entity.follow_far_pose(latest, shown);
                     }
                 }
             }
@@ -1526,7 +1563,7 @@ impl NetClient {
             let Some(entity) = self.entities.get_mut(&e.net_id) else {
                 continue; // apparition pas encore reçue (canal fiable)
             };
-            let mut pose = pose_of(&entity.components).unwrap_or_default();
+            let mut pose = entity.rest.unwrap_or_default();
             // Phase 100 : les champs absents gardent leur dernière valeur (ou celle de
             // l'apparition).
             let base = entity.last.unwrap_or(SnapshotEntity {
@@ -1571,7 +1608,7 @@ impl NetClient {
                         height: last.height,
                         fine: Vec3::ZERO,
                     },
-                    None => pose_of(&e.components)?,
+                    None => e.rest?,
                 };
                 Some(Ride {
                     net_id,
@@ -1804,12 +1841,22 @@ impl NetClient {
             world.get_entity(*entity).is_ok()
         });
         let ids: Vec<u32> = self.entities.keys().copied().collect();
+        let tick = self.render_tick();
+        self.syncs = self.syncs.wrapping_add(1);
         for net_id in ids {
             let display = self.display_pose(net_id);
+            let Some(fresh) = self.entities.get_mut(&net_id).map(|e| &mut e.fresh) else {
+                continue;
+            };
+            // Comparer chaque composant coûte cher : seulement quand il en arrive, puis de temps
+            // en temps, au cas où un script du client en aurait changé un.
+            let mut compare =
+                std::mem::take(fresh) || self.syncs.wrapping_add(net_id) % COMPARE_FRAMES == 0;
             let Some(remote) = self.entities.get(&net_id) else {
                 continue;
             };
             let entity = *self.mirror.entry(net_id).or_insert_with(|| {
+                compare = true;
                 world
                     .spawn((SceneOrder(u64::from(net_id)), NetId(net_id)))
                     .id()
@@ -1817,7 +1864,7 @@ impl NetClient {
             let Ok(mut entity_mut) = world.get_entity_mut(entity) else {
                 continue;
             };
-            for (name, value) in &remote.components {
+            for (name, value) in remote.components.iter().filter(|_| compare) {
                 if name == TRANSFORM || name == TRANSFORM3D || name == PARENT {
                     continue;
                 }
@@ -1861,9 +1908,16 @@ impl NetClient {
                 entity_mut.remove::<Parent>();
             }
             if let Some(pose) = display.filter(|_| !follows) {
-                match transform3d_of(&remote.components) {
+                match remote.base {
                     Some(base) => {
-                        entity_mut.insert(pose.on_3d(&base));
+                        let mut shown = pose.on_3d(&base);
+                        if let Some(tilt) = tick
+                            .filter(|tick| !remote.tilt.is_over(*tick))
+                            .and_then(|tick| remote.tilt.sample(tick))
+                        {
+                            tilt.apply(&mut shown);
+                        }
+                        entity_mut.insert(shown);
                     }
                     None => {
                         entity_mut.insert(pose.transform);
@@ -1898,17 +1952,8 @@ impl NetClient {
             ) else {
                 continue;
             };
-            let follow = remote.follow.get_or_insert(Follow {
-                from: *local,
-                to: *local,
-                since: tick,
-                shown: None,
-            });
-            if follow.to != *local {
-                follow.from = follow.at(tick);
-                follow.to = *local;
-                follow.since = tick;
-            }
+            let follow = remote.follow.get_or_insert(Follow::new(*local, tick));
+            follow.aim(*local, tick);
             let shown = follow.at(tick);
             let Some(id) = se_ecs::ensure_id(world, *parent) else {
                 continue;
@@ -1956,13 +2001,13 @@ impl Drop for NetClient {
 fn transform_of(components: &SerializedComponents) -> Option<Transform> {
     components
         .get(TRANSFORM)
-        .and_then(|v| serde_json::from_value(v.clone()).ok())
+        .and_then(|v| Transform::deserialize(v).ok())
 }
 
 fn transform3d_of(components: &SerializedComponents) -> Option<Transform3d> {
     components
         .get(TRANSFORM3D)
-        .and_then(|v| serde_json::from_value(v.clone()).ok())
+        .and_then(|v| Transform3d::deserialize(v).ok())
 }
 
 fn has_transform(components: &SerializedComponents) -> bool {
