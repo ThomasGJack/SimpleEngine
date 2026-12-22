@@ -7,6 +7,10 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Les orages frappent pour de vrai.** Un éclair qui descend d'un orage touche ce qui dépasse le plus : il allume un arbre, grille les appareils reliés au poteau, blesse qui se tient trop près. Tous les joueurs voient le même. Une averse éteint les feux qu'elle arrose, et seulement ceux-là.
+- Une partie rechargée pendant un incendie ne chauffe plus à travers les murs au premier instant, et la mousse d'extincteur posée sur un objet froid ne disparaît plus.
+- Ciel vivant : la table des nuages n'est plus refaite à chaque lecture (0,3 ms gagnée par lecture au serveur comme à l'écran).
+- `electric_state` garde le dernier coup de foudre même dans une scène sans appareil électrique.
 - **Contribuer sans être expert.** Le guide de contribution commence par des tâches faciles, avec ou sans code, et explique comment modifier un texte depuis le navigateur ou préparer sa machine. Un formulaire « Demander de l'aide » rejoint ceux des bugs et des idées, et le lien des questions mène au Discord.
 - **Phase 170 — vaisseaux spatiaux.** Un appel pose une fusée au sol ou une station en orbite ; l'ordinateur de bord sait décoller, se mettre en orbite, s'amarrer et revenir se poser à moins de 100 m de son pas de tir, sans écran de chargement. À 400 km, un tour dure 92,4 minutes et l'orbite ne dérive pas de 2 m en cent tours. Carburant qui allège, étages largués, échauffement à la rentrée, Lune et astres au choix, temps accéléré quand on joue seul, navette de science-fiction qui se pilote au clavier avec le script `piloter_vaisseau.luau`. On marche dans la cabine pendant le vol, avec sa propre pesanteur : deux joueurs en réseau dans une fusée qui monte ne tremblent pas de plus de 0,03 mm. Le ciel noircit avec l'altitude et la planète se voit avec ses côtes, ses nuages et son air. Outils MCP `space_*`, fonctions Luau `space.*`.
 - Modèles intégrés `@cylindre`, `@cone`, `@planete_bleue` et `@planete_grise`.
@@ -123,10 +127,25 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Corrigé
 - **Une vieille explosion ne se rejoue plus chez un joueur qui arrive.** L'explosion terminée s'éteint sur le serveur au bout de 30 s ; un joueur entré plus tard ne la voit plus partir à son arrivée.
+- **Animaux sans plantation :** ils se multipliaient sans limite (40 lapins, 40 millions dix ans plus tard) et figeaient le serveur. L'herbe de leur domaine les limite, et un groupe ne dépasse plus 100 000 têtes.
+- **Véhicules de bots :** ils restaient pour toujours en panne sèche, pneus usés ou sur le toit. Ils refont le plein, changent de pneus et se remettent sur leurs roues. Leurs avions ne virent plus au ras du sol, ce qui les retournait au décollage.
+- **Serveur allumé des jours :** certaines horloges s'arrondissaient, puis s'arrêtaient au bout de douze jours environ. Les feux de circulation ne changeaient plus et les personnages en boucle se figeaient. Ils continuent maintenant sans limite.
+- **Journée de 24 h réelles :** l'heure du jeu prenait jusqu'à 6 % de retard ou d'avance selon le moment de la journée. Un jour dure maintenant un jour.
+- **Objet chaud qui change de matière :** sa température sautait de plusieurs centaines de degrés. Elle est gardée, et un objet à qui on retire sa matière ne brûle plus sans fin.
+- **`heat_object` (MCP) :** sa description citait un outil `play` qui n'existe pas ; c'est `run`.
+- **Tir au pistolet :** `on_hurt` n'était pas appelé, et les habitants ne voyaient ni l'agression ni le meurtre. Un tir compte maintenant comme un coup, avec le nom du tireur.
+- **Habitant mort sans coupable :** tué par un animal, une chute ou un incendie, il restait vivant pour la ville. Il meurt et sa famille le pleure.
+- **Historique du chat :** les réponses privées du serveur n'en chassent plus les vrais messages.
+- **Partie en ligne supprimée :** elle revenait à la synchronisation suivante d'un autre PC du joueur. Elle y est maintenant supprimée aussi, sauf si le joueur l'a continuée entre-temps.
+- **Biens d'un joueur en ligne :** une maison achetée, un double de clés ou une offre à l'hôtel des ventes ne désignaient plus personne dès que le joueur quittait le serveur, ou après un redémarrage. Un joueur garde maintenant le même numéro d'un passage à l'autre, et le monde sauvegardé s'en souvient. Les habitants se souviennent aussi de lui.
+- **Conducteur dont la connexion se tait :** son véhicule restait figé, en plein vol ou en travers de la route, jusqu'à son retour. Il continue maintenant seul, moteur lâché, après une demi-seconde ; les commandes en retard ne donnent pas de temps en plus.
+- **Véhicule sur un trajet enregistré :** un joueur monté au volant ne le pousse plus hors de son trajet.
+- **Messages du serveur pendant un chargement :** au-delà de 256 messages en attente, toutes sortes confondues, le client perdait les plus récents, comme le dernier inventaire. Chaque sorte a maintenant sa place et garde ses derniers messages.
+- **Dossiers temporaires des tests :** `scripts/ci.sh`, `scripts/ci.ps1` et la CI les mettent dans un dossier effacé ensuite, au lieu de laisser plus d'un gigaoctet sur la machine.
 - **Objets figés après une casse.** Quand un objet cassable apparaissait, un objet endormi déplacé au même instant restait suspendu en l'air, et la physique pouvait s'arrêter dans une version de débogage. Trouvé par une longue partie jouée à plusieurs avec pertes et coupures.
 - **Redémarrage refusé.** Un serveur sans dossier de ressources ne relisait plus sa propre sauvegarde, ni une scène, dès qu'un objet portait des données (`Data`). Un essai pose, sauve et relit maintenant chaque sorte d'objet du moteur.
 - Loin du centre de la carte, les nuages bas sur l'horizon, les câbles électriques, les éclairs, les plantations et les troupeaux gardent leur place exacte.
-- **Même lumière indirecte sur toutes les cartes graphiques.** Une façade à l'ombre changeait un peu de teinte entre deux cartes : la place des sondes de Lueur dépendait de leur arrondi.
+- **Même lumière indirecte sur toutes les cartes graphiques.** Une façade à l'ombre changeait un peu de teinte entre deux cartes : la place des sondes de Lueur et la case du cache de lumière lue par un rayon dépendaient de leur arrondi.
 - **Nombres relus à l'identique.** Un nombre très précis (position lointaine, dérive des nuages) pouvait changer d'un cheveu en relisant une scène ou une partie ; il revient maintenant exactement.
 - **Textures préparées.** Une entrée abîmée du cache est reconnue et refaite : elle pouvait afficher de mauvais pixels ou réclamer toute la mémoire. Une image préparée deux fois en même temps et un disque plein ne laissent plus de fichier à moitié écrit.
 - **Mini IA par imitation.** Des démonstrations aux valeurs démesurées sont refusées avec un message au lieu de remplacer le cerveau par un cerveau vide de sens. Un nombre entier (`2` pour `2.0`) compte comme une valeur.

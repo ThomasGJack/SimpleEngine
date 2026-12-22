@@ -382,6 +382,14 @@ opt-level = 2
 [profile.dev.package.se_gas]
 opt-level = 2
 
+# Phase 155 : couper un quartier parmi 10 000 appareils, faire brûler une pièce ; sans optimisation,
+# un seul de ces tests prenait plus de deux minutes.
+[profile.dev.package.se_electric]
+opt-level = 2
+
+[profile.dev.package.se_heat]
+opt-level = 2
+
 [profile.dev.package.se_wind]
 opt-level = 2
 

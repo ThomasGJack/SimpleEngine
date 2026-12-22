@@ -183,6 +183,11 @@ pub fn animate_sprites(
                 continue;
             }
         };
+        if clip.looping
+            && let Some(time) = se_ecs::fold_loop(anim.time, sheet.seconds(&clip))
+        {
+            anim.time = time;
+        }
         let index = sheet.frame_at(&clip, f64::from(anim.time));
         let Some(frame) = sheet.frames.get(index) else {
             continue;

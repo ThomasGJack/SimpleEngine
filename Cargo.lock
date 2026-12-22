@@ -5975,6 +5975,7 @@ dependencies = [
  "se_liquid",
  "se_matter",
  "se_physics",
+ "se_sky",
  "serde",
  "serde_json",
 ]
@@ -6072,6 +6073,7 @@ dependencies = [
  "se_liquid",
  "se_matter",
  "se_physics",
+ "se_sky",
  "se_wind",
  "serde",
  "serde_json",

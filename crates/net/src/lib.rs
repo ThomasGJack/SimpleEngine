@@ -44,6 +44,7 @@ pub mod server;
 #[cfg(feature = "native")]
 pub mod snapshot;
 pub mod walk;
+pub mod world_ids;
 
 pub use aoi::{AoiGrid, DEFAULT_CELL_SIZE};
 pub use bandwidth::{
@@ -98,3 +99,4 @@ pub use walk::{
     BUTTON_WALK_CROUCH, BUTTON_WALK_JUMP, ClientWalker, Ride, RideView, ServerWalker, WalkMove,
     WalkState,
 };
+pub use world_ids::{WorldIds, give_back_id, remember_id};

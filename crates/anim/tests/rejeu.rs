@@ -1,12 +1,12 @@
 //! Une chute enregistrée se rejoue à l'identique, même si l'enregistrement commence pendant
-//! qu'un corps est déjà par terre ou en l'air.
+//! qu'un corps est déjà par terre ou en l'air. Une animation en boucle ne se fige jamais.
 
 #![allow(clippy::unwrap_used)]
 
 use glam::Vec3;
 use se_anim::{ActiveRagdoll, RagdollState, install_anim};
 use se_core::{Engine, ReplayOptions};
-use se_ecs::{EntityId, Model3d, Transform3d, find_entity};
+use se_ecs::{Animator, EntityId, Model3d, Transform3d, find_entity};
 use se_physics::{Collider3d, ColliderShape3d, register_physics3d_components};
 
 #[test]
@@ -54,4 +54,31 @@ fn a_recorded_fall_replays_identically() {
             "début au tick {start} : {report:?}"
         );
     }
+}
+
+/// Un serveur allumé depuis deux semaines anime toujours ses personnages.
+#[test]
+fn a_loop_still_plays_after_two_weeks() {
+    let assets = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let mut engine = Engine::new(20.0).unwrap();
+    register_physics3d_components(&mut engine.registry).unwrap();
+    install_anim(&mut engine, assets, true).unwrap();
+    let npc = engine
+        .world
+        .spawn((
+            EntityId(1),
+            Transform3d::default(),
+            Model3d::new("models/personnage.glb"),
+            Animator {
+                time: 14.0 * 86_400.0,
+                ..Animator::new("marche")
+            },
+        ))
+        .id();
+    let time = |engine: &Engine| engine.world.get::<Animator>(npc).unwrap().time;
+    engine.tick();
+    let start = time(&engine);
+    engine.run_ticks(20);
+    let played = time(&engine) - start;
+    assert!((played - 1.0).abs() < 0.01, "{played} s jouées en 1 s");
 }
