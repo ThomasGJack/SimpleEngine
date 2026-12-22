@@ -127,3 +127,48 @@ fn a_wooden_crate_dropped_on_metal_sounds_right_without_any_script() {
     }
     assert!(check.ok);
 }
+
+#[test]
+fn glass_breaks_bright_wood_and_brick_break_dull() {
+    let shard = |id: &str, size: Vec3| {
+        let s = substance(id);
+        SoundBody::new(
+            s,
+            Outline::Box(size),
+            Some(s.density * size.element_product()),
+            None,
+        )
+    };
+    let burst = |energy: f32| Burst { pieces: 30, energy };
+    let glass = shard("glass", Vec3::new(0.12, 0.12, 0.004));
+    let brick = shard("brick", Vec3::new(0.25, 0.2, 0.1));
+    let wood = shard("wood_oak_white_white", Vec3::new(0.4, 0.1, 0.018));
+    let [g, b, w] = [(&glass, 6.0), (&brick, 20.0), (&wood, 20.0)]
+        .map(|(body, energy)| shatter(body, burst(energy), 5));
+    for (name, s) in [("verre", &g), ("brique", &b), ("bois", &w)] {
+        println!(
+            "{name} : {:.0} dB, {:.0} Hz, {:.2} s",
+            s.level,
+            s.brightness(),
+            s.t60()
+        );
+        assert!((80.0..130.0).contains(&s.level), "{name} : {} dB", s.level);
+    }
+    assert!(g.brightness() > 1.5 * w.brightness());
+    assert!(g.t60() > 2.0 * w.t60() && g.t60() > 2.0 * b.t60());
+    // Cent fois plus d'énergie : 20 dB de plus, à la même hauteur.
+    let louder = shatter(&glass, burst(600.0), 5);
+    assert!((louder.level - g.level - 20.0).abs() < 0.1);
+    assert!((louder.brightness() / g.brightness() - 1.0).abs() < 1e-3);
+    // De petits éclats sonnent plus haut que de grands.
+    let small = shatter(&shard("glass", Vec3::new(0.05, 0.05, 0.004)), burst(6.0), 5);
+    assert!(small.brightness() > g.brightness());
+    let start = std::time::Instant::now();
+    let sound = g.render();
+    println!(
+        "{} échantillons en {:?}",
+        sound.samples.len(),
+        start.elapsed()
+    );
+    assert!(sound.samples.iter().all(|s| s.is_finite()));
+}
