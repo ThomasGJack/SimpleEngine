@@ -819,6 +819,10 @@ Règle publique : [`compatibilite.md`](compatibilite.md).
 | Fuzzing | `cargo-fuzz` (libFuzzer, nightly) dans `fuzz/`, hors workspace | Outil de test seulement ; aucun équivalent en pur Rust aussi efficace |
 | Alertes `cargo audit` | Quatre crates non maintenus ou sans effet pour nous, acceptés un par un dans `.cargo/audit.toml` | Tirés par `rapier`, `egui_dock`, `renet2` et `ab_glyph`, sans version corrigée |
 | Dépendance ajoutée hors liste | `subtle` 2.6 (comparaison à temps constant) | Pur Rust, déjà présent par `ed25519-dalek` |
+| Fichiers `.glb` | Contrôlés par `se_anim::glb::open_glb` avant le crate `gltf`, qui panique sur un fichier abîmé | Un modèle téléchargé ou mal exporté ne doit pas fermer l'éditeur ; garder le crate évite de réécrire un lecteur |
+| Édition à plusieurs | Aucune commande de fichier n'est acceptée du réseau, 32 connexions au plus, 5 s pour se présenter ou lire | Rejoindre une session ne donne pas accès au disque des autres |
+| Sessions des joueurs partis | 50 000 en mémoire, les plus anciennes oubliées d'abord | La base de données garde le reste ; sans elle, la mémoire reste bornée |
+| Tests d'entrées absurdes | Version courte dans la suite, version longue par variable d'environnement | La suite reste rapide, la chasse longue se lance à la main |
 
 ## Nouveau projet et modèles de jeu (phase 108)
 
