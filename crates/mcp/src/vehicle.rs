@@ -70,7 +70,7 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "vehicle_set_params",
-            description: "Modifie les paramètres physiques d'un véhicule `id` : `params` = champs à changer (ex. {\"max_speed\": 60, \"grip\": 9}) ; un champ inconnu renvoie la liste des champs de sa sorte (vehicle_status les montre). Valeurs vérifiées (positives, bornées). `preset` change la voiture : un modèle réaliste (voir vehicle_spawn) ou « arcade » pour revenir à la conduite simple. Champs utiles d'une voiture réaliste : arcade (0 réaliste à 1 facile), tyre_grip, tyre_softness, tyre_pressure, tyre_winter, spring_front, antiroll_front, brake_force, brake_bias, abs, traction_control, stability_control, power_kw, torque_nm, front_drive, downforce_rear, damage_rate. Véhicule fait de pièces : {\"parts\": {\"moteur\": {\"power_kw\": 200}}, \"assist\": 0.5} (vehicle_part pour une seule pièce). `repair: true` remet le véhicule à neuf (toutes les pièces, pneus, freins, tôle, plein). Annulable.",
+            description: "Modifie les paramètres physiques d'un véhicule `id` : `params` = champs à changer (ex. {\"max_speed\": 60, \"grip\": 9}) ; un champ inconnu renvoie la liste des champs de sa sorte (vehicle_status les montre). Valeurs vérifiées (positives, bornées). `preset` change la voiture : un modèle réaliste (voir vehicle_spawn) ou « arcade » pour revenir à la conduite simple. Champs utiles d'une voiture réaliste : arcade (0 réaliste à 1 facile), tyre_grip, tyre_softness, tyre_pressure, tyre_winter, suspension (spring_front et spring_rear en Hz, 1,2 souple à 2,2 ferme ; damper_bump, damper_rebound ; antiroll_front, antiroll_rear ; suspension_travel en m ; vehicle_bench donne la plongée et le roulis dans body_deg), brake_force, brake_bias, abs, traction_control, stability_control, power_kw, torque_nm, front_drive, downforce_rear, damage_rate. Voiture simple : body_lean (souplesse de la caisse à l'écran, 0 = ne penche pas, 1 = berline, 2 = très souple). Véhicule fait de pièces : {\"parts\": {\"moteur\": {\"power_kw\": 200}}, \"assist\": 0.5} (vehicle_part pour une seule pièce). `repair: true` remet le véhicule à neuf (toutes les pièces, pneus, freins, tôle, plein). Annulable.",
             schema: object(
                 json!({
                     "id": { "type": "integer", "minimum": 1 },
@@ -190,6 +190,7 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
     ];
     defs.extend(crate::workshop::workshop_tool_defs());
     defs.extend(crate::naval::naval_tool_defs());
+    defs.extend(crate::engine_sound::engine_sound_tool_defs());
     defs
 }
 

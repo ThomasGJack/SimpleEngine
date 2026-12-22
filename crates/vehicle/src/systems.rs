@@ -68,11 +68,12 @@ fn ready(world: &mut World, entity: Entity) -> Option<(Vehicle, VehicleState)> {
         .get::<VehicleState>(entity)
         .copied()
         .unwrap_or_default();
-    let impulse = world
+    let felt = world
         .get_resource_mut::<Physics3d>()
-        .map_or(Vec3::ZERO, |mut p| p.take_reaction(entity));
-    if impulse != Vec3::ZERO {
-        state.velocity += recoil(state.velocity, impulse, vehicle.params.mass());
+        .map(|mut p| p.take_reaction(entity))
+        .unwrap_or_default();
+    if !felt.is_empty() {
+        state.velocity += recoil(state.velocity, &felt, vehicle.params.mass()).change;
         let limit = state.ground_speed();
         state.speed = state.speed.clamp(-limit, limit);
     }

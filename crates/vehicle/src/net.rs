@@ -584,6 +584,11 @@ impl VehicleClient {
         }
         self.remote_visuals(client, world, dt, &mut shown);
         world.insert_resource(shown);
+        let driven = self
+            .vehicle
+            .zip(self.predicted)
+            .and_then(|(id, (_, state))| Some((client.mirror_entity(id)?, state)));
+        world.insert_resource(ShownDrive(driven));
         // Remorques, wagons et bras suivent la pose qui vient d'être écrite.
         refresh(world);
         // Souffle des rotors, que le vent de l'image emporte.
@@ -706,6 +711,10 @@ impl VehicleClient {
         self.visuals.retain(|id, _| seen.contains(id));
     }
 }
+
+/// Véhicule conduit par ce client et son état prédit : le braquage et la vitesse de ses roues.
+#[derive(bevy_ecs::resource::Resource, Debug, Clone, Copy, Default)]
+pub struct ShownDrive(pub Option<(bevy_ecs::entity::Entity, VehicleState)>);
 
 /// Entrée locale d'un véhicule conduit sans réseau (jeu solo, éditeur) : écrit
 /// `VehicleControls` sur le véhicule de `driver`.

@@ -6,6 +6,7 @@
 //! - [`pilot`] : ordinateur de bord (orbite, amarrage, retour) ;
 //! - [`components`] / [`system`] : le tout dans une scène, un pas par tick ;
 //! - [`cabin`] : marcher à bord ; [`view`] : ce que voit la caméra ;
+//! - [`helm`] : un joueur aux commandes, ses touches et la suite s'il part ;
 //! - [`authoring`] : les mêmes demandes pour le MCP, Luau et l'éditeur.
 //!
 //! Distances en mètres et secondes, en 64 bits. Les axes ne tournent pas : Y vers le nord des
@@ -15,6 +16,7 @@ pub mod authoring;
 pub mod cabin;
 pub mod components;
 pub mod frame;
+pub mod helm;
 pub mod homing;
 pub mod kepler;
 pub mod pilot;
@@ -29,6 +31,7 @@ pub use components::{
     Spaceship, register_space_components,
 };
 pub use frame::Frame;
+pub use helm::{Helm, HelmKeys};
 pub use kepler::{G, Motion, Orbit, circular_speed, escape_speed, lambert, period, propagate};
 pub use pilot::{Goal, Phase, Pilot, Target};
 pub use ship::{

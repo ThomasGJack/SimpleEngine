@@ -18,6 +18,8 @@
 //! - [`machine`] : leur physique, une force par pièce, et leur banc d'essai.
 //! - [`naval`] / [`sonar`] / [`wake`] : tableau de bord, écoute et sillage des bateaux
 //!   (phase 168).
+//! - [`sound`] : bruit des moteurs et des pneus, à chaque image.
+//! - [`damage`] : pièces nommées d'un modèle ; [`sway`] : plongée et roulis de la caisse.
 //! - [`collide`] / [`impact`] : chocs entre véhicules et contre le décor.
 //! - [`models`] : modèles `.glb` simples générés sans dépendance.
 
@@ -25,6 +27,7 @@ pub mod bots;
 pub mod collide;
 pub mod components;
 pub mod controls;
+pub mod damage;
 pub mod error;
 pub mod file;
 pub mod flight;
@@ -44,8 +47,10 @@ pub mod road;
 pub mod seats;
 pub mod solid;
 pub mod sonar;
+pub mod sound;
 pub mod state;
 pub mod surface;
+pub mod sway;
 pub mod systems;
 pub mod wake;
 pub mod wash;
@@ -66,7 +71,7 @@ pub use land::rail::{Rail, RailTrack, Rails};
 pub use land::{LandState, Rigging, ShownLand, VehicleUnit};
 pub use machine::Built;
 pub use net::{
-    VehicleClient, VehicleControlHook, VehiclePredictionStats, install_net_server,
+    ShownDrive, VehicleClient, VehicleControlHook, VehiclePredictionStats, install_net_server,
     set_local_controls, world_ground,
 };
 pub use params::{
@@ -79,7 +84,8 @@ pub use seats::{
     ENTER_REACH, EnterPlan, ExitPlan, MAX_EXIT_SPEED, ensure_id, enter_vehicle, entity_of,
     exit_vehicle, nearest_free_vehicle, plan_enter, plan_exit, seat_transform, vehicle_of,
 };
-pub use solid::{WorldGround, default_collider, ensure_vehicle_bodies, mass, recoil};
+pub use solid::{Recoil, WorldGround, default_collider, ensure_vehicle_bodies, mass, recoil};
+pub use sound::{EngineHint, VehicleHush, engine_sound_of, update_vehicle_sounds};
 pub use state::{
     FLAG_CRASHED, FLAG_ENGINE_OFF, FLAG_EXHAUSTED, FLAG_GROUNDED, FLAG_IN_WATER, FLAG_STALL,
     MAX_PARTS, MachineState, STATE_BYTES, VehicleState,
