@@ -204,6 +204,9 @@ impl ComponentRegistry {
         let _ = registry.register::<crate::WindCloth>("WindCloth");
         let _ = registry.register::<crate::WindBlocker>("WindBlocker");
         let _ = registry.register::<crate::LiquidTank>("LiquidTank");
+        let _ = registry.register::<crate::LiquidFlow>("LiquidFlow");
+        let _ = registry.register::<crate::LiquidSource>("LiquidSource");
+        let _ = registry.register::<crate::LiquidGate>("LiquidGate");
         let _ = registry.register::<crate::WetFilm>("WetFilm");
         let _ = registry.register::<crate::GrassField>("GrassField");
         let _ = registry.register::<crate::Material3d>("Material3d");

@@ -91,7 +91,7 @@ struct Around {
 }
 
 /// Épaisseur qui passe une arête (m), l'eau venant du côté indiqué par `speed`.
-fn passing(bed: [i32; 2], depth: [i32; 2], sill: i32, speed: f32) -> f32 {
+fn passing(bed: [i32; 2], depth: [i32; 2], (sill, lid): (i32, i32), speed: f32) -> f32 {
     let foot = bed[0].max(bed[1]).max(sill);
     let top = [bed[0] + depth[0], bed[1] + depth[1]];
     let up = if speed > 0.0 {
@@ -101,7 +101,20 @@ fn passing(bed: [i32; 2], depth: [i32; 2], sill: i32, speed: f32) -> f32 {
     } else {
         top[0].max(top[1])
     };
-    (up - foot).max(0) as f32 / UNITS
+    (up.min(lid) - foot).max(0) as f32 / UNITS
+}
+
+/// Vitesse maximale au passage d'un muret (déversoir, réduit quand l'aval le noie : Villemonte)
+/// ou sous une vanne (Torricelli, la veine se contracte à 61 %). Hauteurs au-dessus du seuil.
+fn narrow(from: f32, to: f32, lid: f32, gravity: f32) -> f32 {
+    if lid < from {
+        return 0.61 * (2.0 * gravity * (from - to.max(0.61 * lid)).max(0.0)).sqrt();
+    }
+    let drowned = (to / from.max(1e-6)).min(1.0);
+    let free = (1.0 - drowned * drowned.sqrt()).max(0.0);
+    // Puissance 3/8, proche des 0,385 mesurés par Villemonte.
+    let quarter = free.sqrt().sqrt();
+    0.594 * (gravity * from).sqrt() * quarter * quarter.sqrt()
 }
 
 /// Nouvelles vitesses et quantités qui veulent passer, pour un carreau.
@@ -128,13 +141,16 @@ fn momentum(grid: &FlowGrid, tile: usize, pace: Pace, out: &mut Faces) {
     gather(&mut a.moved[0], 0, grid.tiles, tile, &grid.faces, |f| &f.fx);
     gather(&mut a.moved[1], 0, grid.tiles, tile, &grid.faces, |f| &f.fz);
     out.speed = 0.0;
-    let sills = &grid.sill[tile];
+    let walls = grid.walls[tile].as_deref();
+    let limits = |axis: usize, cell: usize| {
+        walls.map_or((-WALL, WALL), |w| (w.sill[axis][cell], w.lid[axis][cell]))
+    };
     for z in 0..TILE {
         for x in 0..TILE {
             let cell = z * TILE + x;
             let i = (z + HALO) * SPAN + x + HALO;
-            let (u, fx) = face(&a, i, 0, sills[0][cell], pace);
-            let (v, fz) = face(&a, i, 1, sills[1][cell], pace);
+            let (u, fx) = face(&a, i, 0, limits(0, cell), pace);
+            let (v, fz) = face(&a, i, 1, limits(1, cell), pace);
             out.u[cell] = u;
             out.v[cell] = v;
             out.fx[cell] = fx;
@@ -150,14 +166,15 @@ fn momentum(grid: &FlowGrid, tile: usize, pace: Pace, out: &mut Faces) {
 }
 
 /// Vitesse et passage à l'arête entre la case `i` et la suivante sur `axis`.
-fn face(a: &Around, i: usize, axis: usize, sill: i32, pace: Pace) -> (f32, i32) {
+fn face(a: &Around, i: usize, axis: usize, limits: (i32, i32), pace: Pace) -> (f32, i32) {
     let (step, side) = if axis == 0 { (1, SPAN) } else { (SPAN, 1) };
     let j = i + step;
     let foot = a.bed[i].max(a.bed[j]);
+    let (sill, lid) = limits;
     let high = foot.max(sill);
     let top = [a.bed[i] + a.depth[i], a.bed[j] + a.depth[j]];
     let film = (FILM * UNITS) as i32;
-    if top[0].max(top[1]) - high <= film {
+    if top[0].max(top[1]) - high <= film || lid <= high {
         return (0.0, 0);
     }
     // Pente de la surface. Derrière un muret, l'eau tombe : elle ne tire pas celle d'avant.
@@ -201,7 +218,7 @@ fn face(a: &Around, i: usize, axis: usize, sill: i32, pace: Pace) -> (f32, i32) 
     let through = passing(
         [a.bed[i], a.bed[j]],
         [a.depth[i], a.depth[j]],
-        sill,
+        limits,
         if pushed == 0.0 { drop } else { pushed },
     )
     .max(FILM);
@@ -217,12 +234,21 @@ fn face(a: &Around, i: usize, axis: usize, sill: i32, pace: Pace) -> (f32, i32) 
         new = new.signum() * (new.abs() - hold).max(0.0);
     }
     // Une case ne se vide pas en moins d'un pas.
-    let limit = pace.cell / pace.dt;
+    let mut limit = pace.cell / pace.dt;
+    if sill > foot || lid < WALL {
+        let above = |t: i32| (t - high).max(0) as f32 / UNITS;
+        let (from, to) = if new > 0.0 {
+            (top[0], top[1])
+        } else {
+            (top[1], top[0])
+        };
+        limit = limit.min(narrow(above(from), above(to), above(lid), gravity));
+    }
     new = new.clamp(-limit, limit);
     if new == 0.0 {
         return (0.0, 0);
     }
-    let through = passing([a.bed[i], a.bed[j]], [a.depth[i], a.depth[j]], sill, new);
+    let through = passing([a.bed[i], a.bed[j]], [a.depth[i], a.depth[j]], limits, new);
     let moved = new * through * (pace.dt / pace.cell) * UNITS;
     if moved as i32 == 0 && through <= FILM {
         return (0.0, 0);

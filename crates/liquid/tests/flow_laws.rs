@@ -256,6 +256,47 @@ fn mud_stops_on_a_slope_and_water_does_not() {
     assert_eq!(mud_steps, 0, "la boue arrêtée ne se calcule plus");
 }
 
+/// Canal de 40 m coupé au milieu : débit par mètre de large, retenue tenue à `head` m.
+fn discharge(head: f32, tail: f32, close: impl Fn(&mut FlowGrid)) -> f32 {
+    let mut canal = grid([80, 3], 0.5);
+    canal.set_edges([Edge::Level(head), Edge::Level(tail), Edge::Wall, Edge::Wall]);
+    canal.fill(head, |x, _| x < 40);
+    canal.fill(tail, |x, _| x >= 40);
+    close(&mut canal);
+    run(&mut canal, Flowing::WATER, 120.0);
+    let mut flow = 0.0;
+    for _ in 0..400 {
+        canal.step(Flowing::WATER, 0.05);
+        flow += canal.velocity(45, 1)[0] * canal.depth(45, 1) / 400.0;
+    }
+    flow
+}
+
+/// Muret : q = 0,415 √(2g) H^1,5 (Rehbock). Vanne levée de a : q = 0,61 a √(2g H).
+#[test]
+fn walls_and_gates_let_the_right_flow_through() {
+    for over in [0.2f32, 0.5] {
+        let flow = discharge(2.0 + over, 0.3, |canal| {
+            for z in 0..3 {
+                canal.set_wall(39, z, 0, Some(2.0), None);
+            }
+        });
+        let law = 0.415 * (2.0 * G).sqrt() * over.powf(1.5);
+        println!("muret, lame de {over} m : {flow:.3} m²/s, loi {law:.3}");
+        assert!((flow / law - 1.0).abs() < 0.1, "{flow} contre {law}");
+    }
+    for opening in [0.1f32, 0.3] {
+        let flow = discharge(3.0, 0.0, |canal| {
+            for z in 0..3 {
+                canal.set_wall(39, z, 0, None, Some(opening));
+            }
+        });
+        let law = 0.61 * opening * (2.0 * G * (3.0 - 0.61 * opening)).sqrt();
+        println!("vanne levée de {opening} m : {flow:.3} m²/s, loi {law:.3}");
+        assert!((flow / law - 1.0).abs() < 0.1, "{flow} contre {law}");
+    }
+}
+
 /// L'eau plane reste plane, sur n'importe quel fond, et ne coûte plus rien.
 #[test]
 fn still_water_stays_still_and_costs_nothing() {
@@ -292,7 +333,7 @@ fn not_a_drop_is_lost_in_an_hour() {
         }
     }
     for z in 10..40 {
-        town.set_wall(20, z, 0, Some(3.0));
+        town.set_wall(20, z, 0, Some(3.0), None);
     }
     town.set_edges(DOWNHILL);
     town.fill(4.0, |x, _| x <= 20);

@@ -67,6 +67,15 @@ impl Faces {
     }
 }
 
+/// Obstacles posés sur les arêtes vers +X et +Z d'un carreau.
+#[derive(Debug, Clone)]
+pub(super) struct Walls {
+    /// Hauteur à franchir : muret, vanne fermée.
+    pub sill: [Ints; 2],
+    /// Hauteur sous laquelle passer : bas d'une vanne levée.
+    pub lid: [Ints; 2],
+}
+
 /// Bord de la grille.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -139,10 +148,8 @@ pub struct FlowGrid {
     pub(super) tiles: [usize; 2],
     /// Sol.
     pub(super) bed: Vec<Ints>,
-    /// Hauteur à franchir vers +X et +Z : murets, vannes, bords de trottoir.
-    pub(super) sill: Vec<[Ints; 2]>,
-    /// Carreaux où un muret dépasse du sol.
-    pub(super) walled: Vec<bool>,
+    /// Murets et vannes, dans les seuls carreaux qui en ont.
+    pub(super) walls: Vec<Option<Box<Walls>>>,
     /// Épaisseur de liquide.
     pub(super) depth: Vec<Ints>,
     pub(super) faces: Vec<Faces>,
@@ -189,8 +196,7 @@ impl FlowGrid {
             cell,
             tiles,
             bed: vec![[WALL; CELLS]; count],
-            sill: vec![[[-WALL; CELLS]; 2]; count],
-            walled: vec![false; count],
+            walls: vec![None; count],
             depth: vec![[0; CELLS]; count],
             faces: vec![Faces::still(); count],
             next_depth: vec![[0; CELLS]; count],
@@ -251,22 +257,34 @@ impl FlowGrid {
         self.at(x, z).map_or(0.0, |(t, c)| meters(self.bed[t][c]))
     }
 
-    /// Muret entre la case et sa voisine vers +X (`axis` 0) ou +Z (`axis` 1) : altitude de son
-    /// sommet, ou `None` pour l'enlever (vanne ouverte, porte enfoncée).
-    pub fn set_wall(&mut self, x: u32, z: u32, axis: usize, top: Option<f32>) {
+    /// Obstacle entre la case et sa voisine vers +X (`axis` 0) ou +Z (`axis` 1). L'eau passe
+    /// au-dessus de `sill` (sommet d'un muret) et sous `lid` (bas d'une vanne levée) ; `None` :
+    /// rien de ce côté.
+    pub fn set_wall(&mut self, x: u32, z: u32, axis: usize, sill: Option<f32>, lid: Option<f32>) {
         let Some((t, c)) = self.at(x, z) else { return };
-        let new = top.map_or(-WALL, |h| if h.is_finite() { units(h) } else { WALL });
-        let side = &mut self.sill[t][axis.min(1)][c];
-        if *side == new {
+        let axis = axis.min(1);
+        let level = |h: Option<f32>, none: i32| match h {
+            Some(h) if h.is_finite() => units(h),
+            _ => none,
+        };
+        let new = (level(sill, -WALL), level(lid, WALL));
+        if self.walls[t].is_none() && new == (-WALL, WALL) {
             return;
         }
-        *side = new;
-        self.walled[t] |= new > -WALL;
+        let walls = self.walls[t].get_or_insert_with(|| {
+            Box::new(Walls {
+                sill: [[-WALL; CELLS]; 2],
+                lid: [[WALL; CELLS]; 2],
+            })
+        });
+        if (walls.sill[axis][c], walls.lid[axis][c]) == new {
+            return;
+        }
+        (walls.sill[axis][c], walls.lid[axis][c]) = new;
         self.wake(t);
-        for (dx, dz) in [(1, 0), (0, 1)] {
-            if let Some((other, _)) = self.at(x + dx, z + dz) {
-                self.wake(other);
-            }
+        let (dx, dz) = if axis == 0 { (1, 0) } else { (0, 1) };
+        if let Some((other, _)) = self.at(x + dx, z + dz) {
+            self.wake(other);
         }
     }
 
@@ -328,6 +346,18 @@ impl FlowGrid {
             self.wake(t);
         }
         given
+    }
+
+    /// Pluie (positif) ou absorption (négatif) sur toutes les cases, en unités de hauteur.
+    pub(super) fn sprinkle(&mut self, amount: i32) {
+        for z in 0..self.size[1] {
+            for x in 0..self.size[0] {
+                // Un toit plus haut que la grille n'en reçoit pas.
+                if self.at(x, z).is_some_and(|(t, c)| self.bed[t][c] < WALL) {
+                    self.pour_units(x, z, amount);
+                }
+            }
+        }
     }
 
     /// Remplit jusqu'au niveau `level` (m) toutes les cases pour lesquelles `inside` est vrai.
