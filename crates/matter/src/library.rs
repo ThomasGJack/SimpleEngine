@@ -13,7 +13,7 @@ macro_rules! embedded {
     ($($name:literal),+ $(,)?) => { [$(($name, include_str!(concat!("../data/", $name)))),+] };
 }
 
-const FILES: [(&str, &str); 22] = embedded![
+const FILES: [(&str, &str); 23] = embedded![
     "sources.toml",
     "finishes.toml",
     "spectra.toml",
@@ -36,6 +36,7 @@ const FILES: [(&str, &str); 22] = embedded![
     "materials/textile.toml",
     "materials/tissue.toml",
     "materials/wood.toml",
+    "heat.toml",
 ];
 
 /// Extension des fichiers de matériaux d'un jeu ou d'un mod.
@@ -194,7 +195,8 @@ impl Library {
             .elements
             .iter()
             .flat_map(|e| e.properties.values())
-            .chain(parsed.materials.iter().flat_map(|m| m.properties.values()));
+            .chain(parsed.materials.iter().flat_map(|m| m.properties.values()))
+            .chain(parsed.heat.iter().flat_map(|h| h.properties.values()));
         let cited: BTreeSet<&str> = quantities
             .flat_map(|q| {
                 std::iter::once(q.source.as_str())
@@ -240,6 +242,25 @@ impl Library {
             }
         }
         Arc::make_mut(&mut self.elements).extend(parsed.elements);
+        for extra in parsed.heat {
+            let mut found = false;
+            for material in self.materials.values_mut().filter(|m| m.is(&extra.target)) {
+                found = true;
+                let material = Arc::make_mut(material);
+                for (property, quantity) in &extra.properties {
+                    material
+                        .properties
+                        .entry(*property)
+                        .or_insert_with(|| quantity.clone());
+                }
+            }
+            if !found {
+                return fail(format!(
+                    "[[heat]] : aucun matériau ni classe « {} »",
+                    extra.target
+                ));
+            }
+        }
         for material in parsed.materials {
             if self.finish(&material.finish).is_err() {
                 return fail(format!(

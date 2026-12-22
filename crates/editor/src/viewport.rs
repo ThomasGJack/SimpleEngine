@@ -62,7 +62,7 @@ pub struct Viewport {
     pub last_sprites: Vec<(se_command::EntityId, Sprite)>,
     asset_root: std::path::PathBuf,
     hud: Hud,
-    three: Option<View3d>,
+    three: Option<Box<View3d>>,
     /// La dernière image était en 3D.
     pub is_3d: bool,
     /// Caméra libre de la vue 3D ; `None` : reprise de la caméra de la scène.
@@ -287,11 +287,11 @@ impl Viewport {
         };
         let three = match &mut self.three {
             Some(three) => three,
-            slot => slot.insert(View3d {
+            slot => slot.insert(Box::new(View3d {
                 renderer: Renderer3d::new(gpu, FORMAT).map_err(|e| format!("vue 3D : {e}"))?,
                 models: SceneModels::new(self.asset_root.clone()),
                 last_frame: std::time::Instant::now(),
-            }),
+            })),
         };
         let dt = three.last_frame.elapsed().as_secs_f32().clamp(0.001, 0.25);
         three.last_frame = std::time::Instant::now();

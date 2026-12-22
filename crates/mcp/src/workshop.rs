@@ -53,6 +53,7 @@ pub fn workshop_tool_defs() -> Vec<ToolDef> {
                     "assist": { "type": "number", "minimum": 0, "maximum": 1 },
                     "wear": { "type": "number", "minimum": 0 },
                     "instruments": { "type": "boolean" },
+                    "color": { "type": "string", "description": "Carrosserie : rouge, bleu… ou #rrggbb" },
                     "seats": { "type": "integer", "minimum": 1, "maximum": 16 },
                     "position": vec3,
                     "yaw": { "type": "number" },
@@ -177,6 +178,7 @@ const WISH: [&str; 8] = [
     "assist",
     "wear",
     "instruments",
+    "color",
 ];
 
 fn round3(v: glam::Vec3) -> [f64; 3] {
@@ -357,6 +359,9 @@ impl ToolContext<'_> {
             if let Some(trailers) = &wish.trailers {
                 base.insert("trailers".to_owned(), trailers.clone());
             }
+            if let Some(color) = &wish.color {
+                base.insert("color".to_owned(), json!(color));
+            }
             (
                 built.design.merged(&base)?,
                 vec![format!("véhicule {id} de la scène")],
@@ -369,7 +374,10 @@ impl ToolContext<'_> {
             version: VEHICLE_TYPE_VERSION,
             name: name.clone(),
             model: Some(format!("models/vehicles/{name}.glb")),
-            seats: arg_between(args, "seats", 0.0, 1.0..=16.0)? as u8,
+            seats: match arg_between(args, "seats", 0.0, 1.0..=16.0)? as u8 {
+                0 => wish.seats(),
+                seats => seats,
+            },
             params: VehicleParams::Built(built.clone()),
         };
         let files = self.design_files(&ty, confirmed(args))?;

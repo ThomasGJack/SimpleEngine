@@ -46,6 +46,12 @@ pub enum MatterError {
     /// Un liquide est attendu.
     #[error("« {0} » n'est pas un liquide ; liste : matter_list avec family = \"liquid\"")]
     NotLiquid(String),
+    /// Un gaz est attendu.
+    #[error("« {0} » n'est pas un gaz ; liste : matter_list avec family = \"gas\"")]
+    NotGas(String),
+    /// Pression impossible pour ce gaz.
+    #[error("pression impossible : {0}")]
+    Pressure(String),
     /// Propriété nécessaire mais jamais mesurée.
     #[error("{property} de « {material} » : inconnue, aucune mesure dans la bibliothèque")]
     Unknown {

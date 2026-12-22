@@ -23,7 +23,7 @@ impl OverrideCache {
     fn place(
         &mut self,
         material: &MaterialOverride,
-        extent: impl FnOnce() -> (f32, f32),
+        extent: impl FnOnce() -> (Vec3, Vec3),
         out: &mut Vec<OverrideGpu>,
     ) -> u32 {
         let next = out.len() as u32;
@@ -191,7 +191,7 @@ impl Renderer3d {
                         let (lo, hi) = models
                             .get(instance.model.0 as usize)
                             .map_or((Vec3::ZERO, Vec3::ONE), |m| m.bounds);
-                        (lo.y, hi.y)
+                        (lo, hi)
                     };
                     r.joints[2] = 1 + recent.place(material, extent, overrides);
                 }

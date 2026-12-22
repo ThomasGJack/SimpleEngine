@@ -20,6 +20,8 @@ Dans l'éditeur, ouvre le panneau **Atelier**, à côté de l'inspecteur.
 | C | | volets et train, ou parachute | |
 | X | | couper ou relancer le moteur | couper ou relancer le moteur (hélicoptère) |
 
+Une couleur et des places se disent aussi : « une voiture rouge 7 places ». Pour en changer ensuite : « mets-la en bleu ».
+
 **Rendre le volant** arrête la conduite ; **Stop** remet la scène comme avant.
 
 ## Exemples

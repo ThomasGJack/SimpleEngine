@@ -374,6 +374,11 @@ impl GameIo {
         if let Some(audio) = &mut self.audio {
             audio.set_suspended(suspended);
         }
+        // Le téléphone bouge dans la poche ou sur une autre application : ce n'est pas une visée,
+        // et le capteur éteint ménage la batterie.
+        if suspended && let Some(read) = &mut self.motion {
+            read(false);
+        }
     }
 
     /// Relâche toutes les entrées (perte de focus).

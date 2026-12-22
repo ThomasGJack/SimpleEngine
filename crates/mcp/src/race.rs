@@ -11,7 +11,8 @@ use bevy_ecs::prelude::With;
 use glam::Vec3;
 use se_command::{Command, EntityId, assign_ids, existing_ids};
 use se_ecs::{Environment, Transform3d};
-use se_race::brief::{Brief, color_of};
+use se_race::brief::{self, Brief, color_of};
+use se_race::ground::sea_level;
 use se_race::layout::{TrackRequest, generate_nodes};
 use se_race::project::{self, HUD_FILE, MENU_FILE, SCENE_FILE, SERVER_FILE, build_project};
 use se_race::scene::{Rebuild, ground_of, node_of, rebuild_commands, track_points};
@@ -63,7 +64,7 @@ pub fn race_tool_defs() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "race_create",
-            description: "Une phrase → un jeu de voiture complet et jouable, sans code : circuit ou route, relief, décor, voitures, adversaires, menu, compteur, classement, sons, partie en réseau. Ex. « une course de 8 voitures sur une île », « échapper à la police en ville la nuit », « du drift en montagne avec une muscle car noire », « une course réaliste de rallye » (pneus, freins et dégâts simulés). Les autres arguments précisent ou corrigent ce que la phrase laisse libre. L'IA fait un tour d'essai et règle les adversaires. Écrit la scène scenes/course.sescene et le projet, et remplace la scène ouverte (`confirm: true` si elle n'est pas vide). Ensuite : screenshot, race_control, puis race_track, race_rules, race_cars, race_scenery pour retoucher, build_game pour distribuer.",
+            description: "Une phrase → un jeu de voiture complet et jouable, sans code : circuit ou route, relief, décor, voitures, adversaires, menu, compteur, classement, sons, partie en réseau. Ex. « une course de 8 voitures sur une île », « échapper à la police en ville la nuit », « du drift en montagne avec une muscle car noire », « une course réaliste de rallye » (pneus, freins et dégâts simulés). Les autres arguments précisent ou corrigent ce que la phrase laisse libre. `notes` dans la réponse : ce que la phrase demande et que le jeu ne fait pas, à dire à l'utilisateur. L'IA fait un tour d'essai et règle les adversaires. Écrit la scène scenes/course.sescene et le projet, et remplace la scène ouverte (`confirm: true` si elle n'est pas vide). Ensuite : screenshot, race_control, puis race_track, race_rules, race_cars, race_scenery pour retoucher, build_game pour distribuer.",
             schema: object(
                 json!({
                     "description": { "type": "string", "description": "Le jeu voulu, en langage courant" },
@@ -84,7 +85,7 @@ pub fn race_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "race_track",
-            description: "Change le tracé du jeu de voiture. Nouveau tracé tiré au sort : `length` (m), `twisty` (0 larges courbes, 1 sinueux), `relief` (0 plat, 1 montées marquées), `seed`. Tracé dessiné : `points` [[x, y, z], …] (4 à 64, 25 m d'écart au moins, y = hauteur). Réglages gardés avec le tracé actuel si eux seuls sont donnés : `width` (m), `banking` (relevé des virages, degrés), `barriers`, `closed`. Refait la route, le relief et le décor, et rend un tour d'essai. Annulable.",
+            description: "Change le tracé du jeu de voiture. Nouveau tracé tiré au sort : `length` (m), `twisty` (0 larges courbes, 1 sinueux), `relief` (0 plat, 1 montées marquées), `seed`. Tracé dessiné : `points` [[x, y, z], …] (4 à 64, 25 m d'écart au moins, y = hauteur ; sur une île, un tracé dessiné sous la mer est remonté). Réglages gardés avec le tracé actuel si eux seuls sont donnés : `width` (m), `banking` (relevé des virages, degrés), `barriers`, `closed`. Refait la route, le relief et le décor, et rend un tour d'essai. Annulable.",
             schema: object(
                 json!({
                     "length": number, "twisty": number, "relief": number,
@@ -112,7 +113,7 @@ pub fn race_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "race_rules",
-            description: "Change les règles : `title`, `mode`, `laps`, `duration` (s, poursuite), `countdown` (s), `difficulty`, `traffic` (voitures de circulation), `music` (fichier des assets, \"\" = aucune), `players` (places du serveur en ligne). Changer la difficulté fait régler les adversaires par un tour d'essai. Annulable.",
+            description: "Change les règles : `title`, `mode`, `laps`, `duration` (s, poursuite), `countdown` (s), `difficulty`, `traffic` (voitures de circulation), `music` (fichier des assets, \"\" = aucune), `players` (places du serveur en ligne). Un nouveau mode adapte les voitures : adversaires ajoutés s'il n'y en avait pas, police pour une poursuite. Changer la difficulté fait régler les adversaires par un tour d'essai. Annulable.",
             schema: object(
                 json!({
                     "title": { "type": "string" }, "mode": mode,
@@ -132,7 +133,7 @@ pub fn race_tool_defs() -> Vec<ToolDef> {
             schema: object(
                 json!({
                     "count": { "type": "integer", "minimum": 1, "maximum": MAX_CARS },
-                    "car": { "description": "Numéro, \"all\" ou \"opponents\"" },
+                    "car": { "description": "Numéro, nom du pilote, \"all\" ou \"opponents\"" },
                     "name": { "type": "string" }, "style": style,
                     "color": { "type": "string" }, "handling": handling,
                     "max_speed": number, "model": { "type": "string" }
@@ -306,6 +307,33 @@ fn set(id: EntityId, name: &str, value: Value) -> Command {
     }
 }
 
+/// Hauteur minimale d'une route au bord de la mer (m).
+const DRY: f32 = 2.0;
+
+/// Point le plus bas, si la mer passe au-dessus de lui ou l'effleure.
+fn under_the_sea(game: &RaceGame, nodes: &[Node]) -> Option<usize> {
+    let sea = sea_level(game.landscape)?;
+    let height = |n: &Node| n.position.y;
+    let (index, low) = nodes
+        .iter()
+        .enumerate()
+        .min_by(|a, b| height(a.1).total_cmp(&height(b.1)))?;
+    (height(low) < sea + DRY * 0.5).then_some(index)
+}
+
+/// Remonte tout le tracé si la mer en couvre une partie : un tracé dessiné à plat (y = 0) reste
+/// praticable sur une île.
+fn lift_above_sea(game: &RaceGame, nodes: &mut [Node]) -> bool {
+    let (Some(sea), Some(low)) = (sea_level(game.landscape), under_the_sea(game, nodes)) else {
+        return false;
+    };
+    let lift = sea + DRY - nodes[low].position.y;
+    for node in nodes {
+        node.position.y += lift;
+    }
+    true
+}
+
 /// Points de la route, à recréer dans l'ordre.
 fn point_commands(old: &[(EntityId, TrackPoint, Transform3d)], new: &[Node]) -> Vec<Command> {
     let mut out: Vec<Command> = old
@@ -387,6 +415,11 @@ impl ToolContext<'_> {
                 .unwrap_or_else(|| CarSpec::default().params());
             let result = test_drive(&ground, &params, 0.8, 1);
             if !result.finished {
+                if let Some(low) = under_the_sea(&game, nodes) {
+                    return Err(format!(
+                        "rien n'a changé : la route passe dans la mer au point {low} ; la remonter à {DRY} m de hauteur au moins"
+                    ));
+                }
                 return Err(format!(
                     "rien n'a changé : l'IA n'arrive pas au bout de ce circuit (arrêtée à {:.0} m). Élargir la route, adoucir le virage à cet endroit ou réduire le relief. Essai : {}",
                     result.stuck_at_m.unwrap_or_default(),
@@ -400,6 +433,18 @@ impl ToolContext<'_> {
         if se_race::systems::race_world(&mut self.engine.world).is_some() {
             let _ = se_race::return_to_menu(&mut self.engine.world);
         }
+        // Un titre donné d'office suit le jeu ; un titre choisi reste.
+        if game.title == brief::title(open.game.mode, open.game.landscape) {
+            game.title = brief::title(game.mode, game.landscape);
+        }
+        if game.cars.len() != open.game.cars.len()
+            && let Ok(text) = std::fs::read_to_string(self.race_file(SERVER_FILE))
+            && let Some(slots) = project::slots_of(&text)
+        {
+            let seats = project::seats_for(slots, open.game.cars.len(), game.cars.len());
+            let text = project::with_slots(&text, seats);
+            extra.extend(self.write(SERVER_FILE, text.into_bytes()));
+        }
         let mut commands = vec![set(
             open.id,
             "RaceGame",
@@ -407,7 +452,7 @@ impl ToolContext<'_> {
         )];
         commands.append(&mut extra);
         if game.title != open.game.title {
-            commands.extend(self.race_renamed(&open.game.title, &game.title));
+            self.race_renamed(&open.game.title, &game.title, &mut commands);
         }
         if let Some(what) = what {
             let root = self.assets_root.to_path_buf();
@@ -500,7 +545,13 @@ impl ToolContext<'_> {
         }
         if let Some(players) = a.players {
             brief.players = players;
+            if game.cars.len() < players as usize {
+                resize_cars(game, players as usize)?;
+            }
         }
+        // Un joueur sans voiture resterait à pied au bord de la route.
+        brief.players = brief.players.min(brief.game.cars.len() as u32);
+        brief.game.validate().map_err(|e| e.to_string())?;
         brief.track.validate().map_err(|e| e.to_string())?;
         // Le tour d'essai départage les tracés : un circuit livré se termine toujours.
         let seed = brief.track.seed;
@@ -576,6 +627,7 @@ impl ToolContext<'_> {
             "track": { "length_m": built.length.round(), "points": built.nodes.len() },
             "sky": { "time_of_day": brief.time_of_day, "weather": brief.weather },
             "players": brief.players,
+            "notes": brief.notes,
             "test_drive": drive_json(&drive),
             "project": project_note,
             "next": [
@@ -593,22 +645,36 @@ impl ToolContext<'_> {
         std::fs::read_to_string(self.race_file(rel)).is_ok_and(|t| t.contains("race_throttle"))
     }
 
-    /// Nouveau titre dans le `.seproj` et le `.seserver` du jeu.
-    fn race_renamed(&self, old: &str, new: &str) -> Vec<Command> {
+    /// Nouveau titre dans le `.seproj` et le `.seserver` du jeu. Un fichier déjà réécrit par
+    /// `commands` garde ce changement.
+    fn race_renamed(&self, old: &str, new: &str, commands: &mut Vec<Command>) {
         let root = self.assets_root.parent().unwrap_or(Path::new("."));
         let mut files = projects_in(root).unwrap_or_default();
         files.push(self.race_file(SERVER_FILE));
-        files
-            .into_iter()
-            .filter_map(|path| {
-                let text = std::fs::read_to_string(&path).ok()?;
-                let next = project::renamed(&text, old, new);
-                (next != text).then(|| Command::WriteFile {
-                    path: path.to_string_lossy().into_owned(),
+        for file in files {
+            let file = file.to_string_lossy().into_owned();
+            let pending = commands.iter_mut().find_map(|c| match c {
+                Command::WriteFile {
+                    path,
+                    contents: Some(bytes),
+                } if *path == file => Some(bytes),
+                _ => None,
+            });
+            if let Some(bytes) = pending {
+                *bytes = project::renamed(&String::from_utf8_lossy(bytes), old, new).into_bytes();
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(&file) else {
+                continue;
+            };
+            let next = project::renamed(&text, old, new);
+            if next != text {
+                commands.push(Command::WriteFile {
+                    path: file,
                     contents: Some(next.into_bytes()),
-                })
-            })
-            .collect()
+                });
+            }
+        }
     }
 
     /// `.seproj` du dossier du projet, créé ou complété pour ce jeu.
@@ -680,14 +746,16 @@ impl ToolContext<'_> {
         }
         let drawn = a.points.is_some();
         let nodes = if let Some(points) = a.points {
-            points
+            let mut nodes: Vec<Node> = points
                 .into_iter()
                 .map(|p| Node {
                     position: Vec3::from(p),
                     width: game.width,
                     bank: None,
                 })
-                .collect()
+                .collect();
+            lift_above_sea(&game, &mut nodes);
+            nodes
         } else if a.length.is_some() || a.twisty.is_some() || a.relief.is_some() || a.seed.is_some()
         {
             let old = ground_of(&open.game, &open.nodes()).map_err(|e| e.to_string())?;
@@ -858,6 +926,9 @@ impl ToolContext<'_> {
         let mut game = open.game.clone();
         let mut what = None;
         if let Some(title) = a.title {
+            if title.trim().is_empty() {
+                return Err("`title` vide : donner le nom du jeu".to_owned());
+            }
             game.title = title;
         }
         if let Some(laps) = a.laps {
@@ -883,6 +954,7 @@ impl ToolContext<'_> {
             && mode != game.mode
         {
             game.mode = mode;
+            suit_cars(&mut game, open.game.mode)?;
             what = Some(Rebuild::All);
         }
         if let Some(traffic) = a.traffic
@@ -902,7 +974,12 @@ impl ToolContext<'_> {
                     game.cars.len()
                 ));
             }
-            let text = project::server_config(&game.title, players);
+            let text = match std::fs::read_to_string(self.race_file(SERVER_FILE)) {
+                Ok(text) if project::slots_of(&text).is_some() => {
+                    project::with_slots(&text, players as usize)
+                }
+                _ => project::server_config(&game.title, players),
+            };
             extra.extend(self.write(SERVER_FILE, text.into_bytes()));
         }
         let nodes = open.nodes();
@@ -922,11 +999,20 @@ impl ToolContext<'_> {
             Some(Value::String(s)) if s == "all" => 0..total,
             Some(Value::String(s)) if s == "opponents" => 1..total,
             Some(v) => {
+                let named = |s: &str| {
+                    let is = |c: &CarSpec| c.name.to_lowercase() == s.trim().to_lowercase();
+                    game.cars.iter().position(is).map(|i| i as u64)
+                };
                 let n = v
                     .as_u64()
-                    .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
-                    .ok_or("`car` : numéro de voiture, \"all\" ou \"opponents\"")?
-                    as usize;
+                    .or_else(|| v.as_str().and_then(|s| s.parse().ok().or_else(|| named(s))))
+                    .ok_or_else(|| {
+                        let names: Vec<&str> = game.cars.iter().map(|c| c.name.as_str()).collect();
+                        format!(
+                            "`car` : numéro de voiture (0 = joueur), \"all\", \"opponents\" ou un nom parmi : {}",
+                            names.join(", ")
+                        )
+                    })? as usize;
                 if n >= total {
                     return Err(format!(
                         "voiture {n} introuvable ; voitures : 0 (joueur) à {}",
@@ -1029,7 +1115,9 @@ impl ToolContext<'_> {
                 game.lit = is_night(time);
             }
             if let Some(weather) = a.weather {
-                sky.weather = serde_json::from_value(json!(weather)).map_err(|e| e.to_string())?;
+                sky.weather = serde_json::from_value(json!(weather)).map_err(|_| {
+                    format!("météo « {weather} » inconnue ; météos : clear, cloudy, rain, storm, fog, snow")
+                })?;
             }
             extra.push(set(
                 id,
@@ -1047,7 +1135,20 @@ impl ToolContext<'_> {
                     .to_owned(),
             );
         }
-        let nodes = open.nodes();
+        let mut nodes = open.nodes();
+        if lift_above_sea(&game, &mut nodes) {
+            for ((id, _, t), node) in open.points.iter().zip(&nodes) {
+                let t = Transform3d {
+                    translation: node.position,
+                    ..*t
+                };
+                extra.push(set(
+                    *id,
+                    "Transform3d",
+                    serde_json::to_value(t).map_err(|e| e.to_string())?,
+                ));
+            }
+        }
         self.race_apply((client, "race_scenery"), &open, game, &nodes, what, extra)
     }
 
@@ -1247,6 +1348,36 @@ impl ToolContext<'_> {
             _ => return None,
         })
     }
+}
+
+/// Voitures qui vont avec le nouveau mode : des adversaires s'il n'y en avait pas, la police
+/// derrière un fugitif, et des pilotes ordinaires quand la poursuite finit.
+fn suit_cars(game: &mut RaceGame, before: RaceMode) -> Result<(), String> {
+    let wanted = match game.mode {
+        RaceMode::Race => 8,
+        RaceMode::Pursuit => 4,
+        _ => 1,
+    };
+    if game.cars.len() == 1 && wanted > 1 {
+        resize_cars(game, wanted)?;
+    }
+    let ordinary = default_cars(game.cars.len());
+    for (i, car) in game.cars.iter_mut().enumerate().skip(1) {
+        // Un modèle du projet est un choix : il reste.
+        if car.model.is_some() {
+            continue;
+        }
+        if game.mode == RaceMode::Pursuit {
+            car.style = CarStyle::Police;
+            "#f1f1ee".clone_into(&mut car.color);
+            car.name = format!("Police {i}");
+        } else if before == RaceMode::Pursuit && car.style == CarStyle::Police {
+            car.style = ordinary[i].style;
+            car.color.clone_from(&ordinary[i].color);
+            car.name.clone_from(&ordinary[i].name);
+        }
+    }
+    Ok(())
 }
 
 /// Ajoute des voitures d'autres couleurs, ou retire les dernières.

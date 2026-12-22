@@ -57,6 +57,17 @@ pub enum Signal {
         /// `true` à l'arrivée, `false` au départ.
         joined: bool,
     },
+    /// Un objet prend feu, ou son feu s'éteint : un seul signal à chaque fois.
+    Fire {
+        /// Objet.
+        entity: EntityId,
+        /// `true` : il vient de prendre feu ; `false` : éteint, ou consumé (déjà supprimé).
+        burning: bool,
+        /// Centre des flammes (monde, m).
+        position: [f32; 3],
+        /// Puissance (W) au moment du signal.
+        power: f32,
+    },
     /// Fin d'un trajet demandé par un script (`nav.go_to`).
     Arrive {
         /// Entité qui se déplaçait.
@@ -116,6 +127,18 @@ pub enum Signal {
         damage: f32,
         /// Attaquant.
         by: Option<EntityId>,
+    },
+    /// Explosion, réservoir qui éclate ou volume écrasé par la pression (phase 156).
+    Burst {
+        /// Volume ou charge d'où elle part.
+        entity: EntityId,
+        /// `explosion` (gaz enflammé ou charge), `burst` (paroi qui cède vers dehors) ou
+        /// `implosion`.
+        kind: String,
+        /// Centre (m).
+        position: [f32; 3],
+        /// Énergie de l'onde de choc (J).
+        energy: f32,
     },
     /// Bouton de l'interface activé par le joueur.
     UiAction {

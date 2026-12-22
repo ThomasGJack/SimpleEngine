@@ -252,3 +252,52 @@ fn mistakes_are_explained_and_change_nothing() {
     let drive = rig.ok("race_test_drive", json!({ "tune": true }));
     assert_eq!(drive["finished"], true, "{drive}");
 }
+
+/// Demandes de débutant qui laissaient un jeu bancal : une course sans adversaires, un titre qui
+/// ment, un joueur en ligne sans voiture, un tracé dessiné sous la mer.
+#[test]
+fn a_changed_mind_keeps_the_game_coherent() {
+    let mut rig = Rig::new("race_mcp_avis");
+    let slots = |rig: &Rig| {
+        let text = std::fs::read_to_string(rig.assets.join("course.seserver")).unwrap();
+        let line = text.lines().find_map(|l| l.strip_prefix("slots = "));
+        line.unwrap().parse::<usize>().unwrap()
+    };
+    let made = rig.ok(
+        "race_create",
+        json!({ "description": "contre la montre en forêt, 1 tour, circuit de 600 m" }),
+    );
+    assert_eq!(made["players"], 1);
+    assert_eq!(made["notes"], json!([]));
+
+    // « En fait je veux une course. »
+    rig.ok("race_rules", json!({ "mode": "course" }));
+    let game = rig.ok("race_status", json!({}))["game"].clone();
+    assert_eq!(game["cars"].as_array().unwrap().len(), 8);
+    assert_eq!(game["title"], "Grand Prix de la forêt");
+    assert_eq!(slots(&rig), 4);
+    // « Et avec la police aux trousses. »
+    rig.ok("race_rules", json!({ "mode": "poursuite" }));
+    let game = rig.ok("race_status", json!({}))["game"].clone();
+    assert_eq!(game["cars"][1]["style"], "police");
+    assert_ne!(game["cars"][0]["style"], "police");
+    rig.ok("race_rules", json!({ "mode": "course" }));
+    let game = rig.ok("race_status", json!({}))["game"].clone();
+    assert_ne!(game["cars"][1]["style"], "police");
+    // « Juste deux voitures. »
+    rig.ok("race_cars", json!({ "count": 2 }));
+    assert_eq!(slots(&rig), 2);
+    rig.ok("race_cars", json!({ "car": "Joueur", "color": "rose" }));
+
+    // Un carré dessiné à plat, puis posé sur une île.
+    let square = json!([[0, 0, 0], [100, 0, 0], [100, 0, 100], [0, 0, 100]]);
+    rig.ok("race_track", json!({ "points": square }));
+    rig.ok("race_scenery", json!({ "landscape": "ile" }));
+    let status = rig.ok("race_status", json!({}));
+    assert_eq!(status["game"]["title"], "Grand Prix de l'île");
+    assert!(status["points"][0]["position"][1].as_f64().unwrap() >= 2.0);
+    assert_eq!(status["road_up_to_date"], true);
+    rig.ok("race_track", json!({ "points": square }));
+    assert_eq!(rig.ok("race_test_drive", json!({}))["finished"], true);
+    assert!(rig.call("race_rules", json!({ "title": " " })).is_err());
+}
