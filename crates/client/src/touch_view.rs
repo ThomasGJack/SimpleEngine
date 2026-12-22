@@ -156,7 +156,11 @@ impl TouchInput {
                 (self.pointer == Some(id)).then_some(Pointer::Move(at))
             }
             TouchPhase::Ended | TouchPhase::Cancelled => {
-                if controls.is_some_and(|c| c.end(id, self.aspect)) || self.pointer != Some(id) {
+                let held = controls.is_some_and(|c| match phase {
+                    TouchPhase::Cancelled => c.cancel(id),
+                    _ => c.end(id, self.aspect),
+                });
+                if held || self.pointer != Some(id) {
                     return None;
                 }
                 self.pointer = None;
