@@ -17,13 +17,17 @@ const WORDS: u32 = 10;
 const MOVING_KEEP: f32 = 0.96;
 /// Images sans visite avant de libérer une case.
 const MAX_AGE: u32 = 240;
+/// La table est rangée par tranches, une par image : la parcourir coûte autant dans une scène vide
+/// que dans une scène pleine.
+const SLICES: u32 = 4;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Info {
     keep: f32,
     max_age: u32,
-    pad: [u32; 2],
+    first: u32,
+    pad: u32,
 }
 
 pub(crate) struct LightCache {
@@ -34,6 +38,8 @@ pub(crate) struct LightCache {
     pub(crate) cells: wgpu::Buffer,
     /// Vrai si la table contient des restes à effacer.
     dirty: bool,
+    /// Tranche à ranger à la prochaine image.
+    slice: u32,
 }
 
 impl LightCache {
@@ -74,6 +80,7 @@ impl LightCache {
                 wgpu::BufferUsages::STORAGE,
             ),
             dirty: false,
+            slice: 0,
         }
     }
 
@@ -84,7 +91,7 @@ impl LightCache {
         }
     }
 
-    /// Range la lumière déposée à cette image. `still` : la scène n'a pas changé, la moyenne
+    /// Range la lumière déposée dans une tranche de la table. `still` : la scène n'a pas changé, la moyenne
     /// peut s'allonger sans fin.
     pub(crate) fn resolve(
         &mut self,
@@ -94,10 +101,16 @@ impl LightCache {
     ) {
         self.dirty = true;
         let info = Info {
-            keep: if still { 1.0 } else { MOVING_KEEP },
-            max_age: MAX_AGE,
-            pad: [0; 2],
+            keep: if still {
+                1.0
+            } else {
+                MOVING_KEEP.powi(SLICES as i32)
+            },
+            max_age: MAX_AGE / SLICES,
+            first: self.slice * (CELLS / SLICES),
+            pad: 0,
         };
+        self.slice = (self.slice + 1) % SLICES;
         gpu.queue
             .write_buffer(&self.info, 0, bytemuck::bytes_of(&info));
         let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -111,7 +124,7 @@ impl LightCache {
         });
         pass.set_pipeline(&self.resolve);
         pass.set_bind_group(0, &group, &[]);
-        pass.dispatch_workgroups(CELLS / 64 / 32, 32, 1);
+        pass.dispatch_workgroups(CELLS / SLICES / 64 / 32, 32, 1);
     }
 }
 

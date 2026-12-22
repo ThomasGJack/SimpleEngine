@@ -129,6 +129,29 @@ SE_SHOT_DIR=captures SE_PRESETS=low,medium,high,ultra SE_SAMPLES=2048 SE_HEIGHT=
 
 ## Coût
 
+### Phase 151 : ultra optimisé
+
+RTX 5070 Ti, 1920 × 1080, ultra, `banc_lumiere`. « Avant » est la fin de la phase 121. Écart moyen à la référence, image fixe puis caméra en mouvement (0 : identique).
+
+| Scène | Lumière avant | Lumière après | Gain | Écart fixe | Écart en mouvement |
+|---|---|---|---|---|---|
+| Salle des lampes | 46,8 ms | 13,6 ms | ÷3,4 | 0,114 → 0,113 | 0,068 → 0,065 |
+| Pièce fermée | 35,0 ms | 9,8 ms | ÷3,6 | 0,054 → 0,058 | 0,044 → 0,041 |
+| Pièce noire | 13,7 ms | 4,1 ms | ÷3,3 | 0 → 0 | 0 → 0 |
+| Miroir | 13,1 ms | 5,5 ms | ÷2,4 | 0,028 → 0,027 | 0,033 → 0,034 |
+| Métal rugueux | 13,3 ms | 6,2 ms | ÷2,1 | 0,035 → 0,036 | 0,056 → 0,059 |
+| Verre | 20,4 ms | 10,5 ms | ÷1,96 | 0,029 → 0,029 | 0,058 → 0,059 |
+| Rue mouillée de nuit | 26,5 ms | 14,9 ms | ÷1,8 | 0,063 → 0,060 | 0,108 → 0,115 |
+| Extérieur | 7,6 ms | 4,3 ms | ÷1,8 | 0,031 → 0,032 | 0,040 → 0,043 |
+
+Le critère de la phase (÷2 partout, aucun écart en hausse) n'est pas encore rempli : trois scènes sont sous ÷2, l'écart en mouvement monte un peu sur cinq scènes, et l'écart fixe sur trois (pièce fermée surtout).
+
+```
+cargo run --release -p client --example banc_lumiere -- --scenes verre --size 1920x1080 --references references
+```
+
+### Phase 149
+
 RTX 5070 Ti, 1920 × 1080, médiane de trois passages. « Avant » est la fin du lot 3 ; « après » contient la phase 149 et le début du lot 4, dont l'effet n'est pas séparé.
 
 | Exemple | Mode | Avant | Après | Écart |

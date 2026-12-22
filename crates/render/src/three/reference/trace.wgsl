@@ -876,6 +876,8 @@ fn direct_emitters(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
 const CACHE_CELLS: u32 = 524288u;
 const CACHE_WORDS: u32 = 10u;
 const CACHE_SCALE: f32 = 4096.0;
+// Dépôts gardés entre deux rangements : au-delà, la somme (lumière bornée à 64) déborderait.
+const CACHE_FULL: u32 = 8192u;
 // Cases essayées quand la première est prise.
 const CACHE_PROBES: u32 = 8u;
 const CACHE_NONE: u32 = 0xffffffffu;
@@ -939,6 +941,9 @@ fn cache_read(at: u32) -> vec4<f32> {
 }
 
 fn cache_add(at: u32, light: vec3<f32>) {
+    if atomicLoad(&cache[at + 4u]) >= CACHE_FULL {
+        return;
+    }
     // Arrondi au hasard : une lumière très faible garde sa moyenne.
     let v = vec3<u32>(bounded(light) * CACHE_SCALE + vec3<f32>(rand(), rand(), rand()));
     atomicAdd(&cache[at + 1u], v.x);

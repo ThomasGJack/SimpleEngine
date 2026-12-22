@@ -1,11 +1,14 @@
-// Phase 151 — cache de lumière : fin de l'image. Ajoute à chaque case la lumière que les chemins
-// de cette image y ont déposée (`trace.wgsl`, `CACHE_*`), et libère les cases abandonnées.
+// Phase 151 — cache de lumière : fin de l'image. Ajoute à chaque case d'une tranche de la table la
+// lumière que les chemins y ont déposée depuis son dernier tour (`trace.wgsl`, `CACHE_*`), et
+// libère les cases abandonnées.
 
 struct Info {
-    // Part de l'ancienne moyenne gardée à chaque image ; images sans dépôt avant d'oublier.
+    // Part de l'ancienne moyenne gardée à chaque tour ; tours sans dépôt avant d'oublier.
     keep: f32,
     max_age: u32,
-    pad: vec2<u32>,
+    // Première case de la tranche rangée à cette image.
+    first: u32,
+    pad: u32,
 };
 
 @group(0) @binding(0) var<uniform> info: Info;
@@ -16,7 +19,7 @@ const CACHE_SCALE: f32 = 4096.0;
 
 @compute @workgroup_size(64)
 fn cs_resolve(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
-    let at = (id.x + id.y * groups.x * 64u) * CACHE_WORDS;
+    let at = (info.first + id.x + id.y * groups.x * 64u) * CACHE_WORDS;
     if at >= arrayLength(&cache) || cache[at] == 0u {
         return;
     }
