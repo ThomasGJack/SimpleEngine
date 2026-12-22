@@ -34,6 +34,9 @@ pub struct Design {
     /// Aéronef : montrer les instruments de bord à son pilote.
     #[serde(default = "yes", skip_serializing_if = "Clone::clone")]
     pub instruments: bool,
+    /// Couleur de la carrosserie (`#rrggbb`) ; vide : celle de la famille.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub color: String,
     /// Pièces.
     pub parts: Vec<Part>,
 }
@@ -106,6 +109,7 @@ impl Design {
             assist: 1.0,
             wear: 1.0,
             instruments: true,
+            color: String::new(),
             parts,
         }
     }
@@ -130,8 +134,8 @@ impl Design {
             })
     }
 
-    /// Fusionne un objet JSON : `assist`, `wear`, `instruments`, et `parts` = `{"nom de pièce": {…}}`. Dans
-    /// une pièce, les réglages s'écrivent directement (`{"moteur": {"power_kw": 200}}`) ;
+    /// Fusionne un objet JSON : `assist`, `wear`, `instruments`, `color` (« rouge » ou
+    /// `#rrggbb`), et `parts` = `{"nom de pièce": {…}}`. Dans une pièce, les réglages s'écrivent directement (`{"moteur": {"power_kw": 200}}`) ;
     /// `null` retire la pièce ; un nom nouveau avec `kind` et `size` l'ajoute.
     ///
     /// # Errors
@@ -153,6 +157,16 @@ impl Design {
                         format!("`instruments` : true ou false attendu, reçu {value}")
                     })?;
                 }
+                "color" => {
+                    let text = value
+                        .as_str()
+                        .ok_or_else(|| format!("`color` : texte attendu, reçu {value}"))?;
+                    next.color = if text.is_empty() {
+                        String::new()
+                    } else {
+                        crate::paint::color_of(text)?
+                    };
+                }
                 "parts" => {
                     let Some(parts) = value.as_object() else {
                         return Err(
@@ -165,7 +179,7 @@ impl Design {
                 }
                 _ => {
                     return Err(format!(
-                        "champ « {key} » inconnu pour un véhicule assemblé ; champs : assist, wear, instruments, parts"
+                        "champ « {key} » inconnu pour un véhicule assemblé ; champs : assist, wear, instruments, color, parts"
                     ));
                 }
             }

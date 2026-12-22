@@ -267,6 +267,12 @@ impl WebSession {
         self.welcome.as_ref().map(|w| w.player)
     }
 
+    /// `true` quand la carte est prête : joueur accueilli, vent calculé autour des murs.
+    #[must_use]
+    pub fn is_ready(&self) -> bool {
+        self.state == SessionState::Connected && !self.colliders.is_settling()
+    }
+
     /// La connexion est perdue (à appeler quand le transport tombe).
     pub fn lost(&mut self, reason: impl Into<String>) {
         if !matches!(self.state, SessionState::Rejected(_)) {
@@ -662,6 +668,9 @@ impl WebSession {
                 self.colliders.remove(net_id);
                 self.remove_terrain(net_id);
                 self.entities.remove(&net_id);
+            }
+            ServerMessage::Environment { environment, .. } => {
+                self.colliders.set_environment(environment);
             }
             ServerMessage::Extension { kind, payload }
                 if kind == se_living_city::CITY_MESSAGE_KIND =>
