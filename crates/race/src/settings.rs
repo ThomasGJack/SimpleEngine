@@ -269,6 +269,8 @@ pub struct RaceGame {
     pub landscape: Landscape,
     /// Quantité de décor (0 : aucun, 1 : normal).
     pub decor: f32,
+    /// Éclairage de nuit : lampadaires allumés le long de la route, fenêtres éclairées.
+    pub lit: bool,
     /// Graine du paysage et du décor.
     pub seed: u64,
     /// Musique (`.ogg` ou `.wav` du projet), vide : aucune.
@@ -293,10 +295,17 @@ impl Default for RaceGame {
             barriers: true,
             landscape: Landscape::default(),
             decor: 1.0,
+            lit: false,
             seed: 1,
             music: String::new(),
         }
     }
+}
+
+/// Il fait nuit à cette heure (0 à 24) : la route a besoin d'éclairage.
+#[must_use]
+pub fn is_night(time_of_day: f32) -> bool {
+    !(6.5..17.8).contains(&time_of_day)
 }
 
 /// Noms et couleurs des pilotes de la grille.
@@ -344,6 +353,16 @@ pub fn default_cars(count: usize) -> Vec<CarSpec> {
 }
 
 impl RaceGame {
+    /// Les voitures sont classées entre elles (places et liste affichées).
+    #[must_use]
+    pub fn ranked(&self) -> bool {
+        self.cars.len() > 1
+            && matches!(
+                self.mode,
+                RaceMode::Race | RaceMode::Drift | RaceMode::TimeTrial
+            )
+    }
+
     /// Force des adversaires (0,5 à 1).
     #[must_use]
     pub fn opponent_skill(&self) -> f32 {

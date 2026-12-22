@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use crate::brief::Brief;
 use crate::layout::generate_nodes;
 use crate::scene::{Built, BuiltFile, build_cars, build_road, ground_of};
-use crate::settings::{RaceGame, RaceMode};
+use crate::settings::{RaceGame, RaceMode, is_night};
 use crate::state::{RaceCamera, RaceHud, RaceState};
 use crate::track::Node;
 use crate::{HUD_NAME, RaceError};
@@ -17,6 +17,9 @@ pub const SERVER_FILE: &str = "course.seserver";
 /// Écran de menu, relatif aux assets.
 pub const MENU_FILE: &str = "ui/course_menu.seui";
 
+/// Écran du compteur, dans les assets.
+pub const HUD_FILE: &str = "ui/course_hud.seui";
+
 const HUD: &str = include_str!("../ui/course_hud.seui");
 const PAUSE: &str = include_str!("../ui/course_pause.seui");
 const RESULTS: &str = include_str!("../ui/course_resultats.seui");
@@ -24,7 +27,7 @@ const INPUT: &str = include_str!("input.toml");
 
 /// Entités de la partie fixe du jeu : réglages, points, soleil, ciel, caméra.
 fn base_entities(brief: &Brief, nodes: &[Node]) -> Vec<Value> {
-    let night = !(6.5..17.8).contains(&brief.time_of_day);
+    let night = is_night(brief.time_of_day);
     let mut list = vec![
         json!({
             "Name": HUD_NAME,
@@ -264,13 +267,38 @@ pub fn scene_text(entities: &[se_ecs::SerializedComponents]) -> String {
     pretty(&json!({ "version": se_core::SCENE_VERSION, "entities": entities }))
 }
 
-/// Fichiers identiques dans tous les jeux de voiture : sons, écrans de course, commandes.
+/// Compteur affiché en course : sans classement, ni place ni liste (pas de cadre vide).
 #[must_use]
-pub fn common_files() -> Vec<BuiltFile> {
+pub fn hud_screen(game: &RaceGame) -> String {
+    if game.ranked() {
+        return HUD.to_owned();
+    }
+    let Ok(mut screen) = serde_json::from_str::<Value>(HUD) else {
+        return HUD.to_owned();
+    };
+    if let Some(corner) = screen
+        .pointer_mut("/root/children/0/children")
+        .and_then(Value::as_array_mut)
+    {
+        corner.truncate(1);
+        if let Some(lines) = corner
+            .first_mut()
+            .and_then(|panel| panel.get_mut("children"))
+            .and_then(Value::as_array_mut)
+        {
+            lines.retain(|l| l["id"] == "course.lap");
+        }
+    }
+    pretty(&screen)
+}
+
+/// Fichiers d'un jeu de voiture qui ne dépendent pas du circuit : sons, écrans, commandes.
+#[must_use]
+pub fn common_files(game: &RaceGame) -> Vec<BuiltFile> {
     let mut files = crate::sounds::sound_files();
+    files.push((HUD_FILE.to_owned(), hud_screen(game).into_bytes()));
     files.extend(
         [
-            ("ui/course_hud.seui", HUD),
             ("ui/course_pause.seui", PAUSE),
             ("ui/course_resultats.seui", RESULTS),
             ("input.toml", INPUT),
@@ -301,7 +329,7 @@ pub fn build_project(brief: &Brief) -> Result<RaceProject, RaceError> {
         scene.entities.extend(part.entities);
         scene.files.extend(part.files);
     }
-    let mut files = common_files();
+    let mut files = common_files(&brief.game);
     let text = |path: &str, text: String| (path.to_owned(), text.into_bytes());
     files.extend([
         text(MENU_FILE, menu_screen(&brief.game)),

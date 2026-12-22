@@ -167,7 +167,7 @@ pub struct Frame3d<'a> {
     pub upscaling: Upscaling,
     /// Phase 24 : ombres du soleil ray tracées (ignoré sur un GPU sans ray tracing).
     pub ray_traced_shadows: bool,
-    /// Lumières ponctuelles (phase 20) : les [`MAX_POINT_LIGHTS`] premières sont utilisées,
+    /// Lumières ponctuelles (phase 20) : les [`MAX_POINT_LIGHTS`] plus importantes sont utilisées,
     /// les [`MAX_SHADOWED_POINT_LIGHTS`] premières avec `shadows` projettent des ombres.
     pub point_lights: &'a [PointLight],
     /// Position de la sonde de réflexion (phase 20) ; `None` : au centre de la scène.
@@ -1877,6 +1877,31 @@ fn outline_set(
     ]
 }
 
+/// Lumières valides et leur rang dans `lights`. Au-delà de [`MAX_POINT_LIGHTS`], les plus
+/// importantes vues de `camera` d'abord : une longue rue garde ses lampadaires proches.
+fn important_lights(lights: &[PointLight], camera: Vec3) -> Vec<(usize, &PointLight)> {
+    let mut valid: Vec<(usize, &PointLight)> = lights
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.intensity > 0.0 && p.range > 0.0 && p.position.is_finite())
+        .collect();
+    if valid.len() > MAX_POINT_LIGHTS {
+        let key = |p: &PointLight| {
+            myriade::priority(
+                &ClusterLight {
+                    position: p.position,
+                    range: p.range,
+                    color: p.color * p.intensity,
+                    ray_shadows: p.shadows,
+                },
+                camera,
+            )
+        };
+        valid.sort_by(|a, b| key(b.1).total_cmp(&key(a.1)));
+    }
+    valid
+}
+
 impl Renderer3d {
     /// Crée les pipelines pour une cible de couleur au format `target_format`.
     ///
@@ -3498,12 +3523,10 @@ impl Renderer3d {
                     ),
                     |s| s.diffuse_light() / 0.883,
                 ),
-                points: frame
-                    .point_lights
-                    .iter()
-                    .filter(|p| p.intensity > 0.0 && p.range > 0.0 && p.position.is_finite())
+                points: important_lights(frame.point_lights, frame.shared_camera().position)
+                    .into_iter()
                     .take(MAX_POINT_LIGHTS)
-                    .map(|p| (p.position, p.range, p.color * p.intensity))
+                    .map(|(_, p)| (p.position, p.range, p.color * p.intensity))
                     .collect(),
             };
             let tlas = if lueur_hw && tlas_built {
@@ -4030,29 +4053,9 @@ impl Renderer3d {
         }
 
         // Lumières ponctuelles : les premières avec `shadows` reçoivent une cubemap d'ombre.
-        // Phase 71 : avec Myriade et beaucoup de lumières, les plus importantes vues de la
-        // caméra d'abord (cartes d'ombre pour les proches, rayons pour les autres).
-        let mut valid: Vec<(usize, &PointLight)> = frame
-            .point_lights
-            .iter()
-            .enumerate()
-            .filter(|(_, p)| p.intensity > 0.0 && p.range > 0.0 && p.position.is_finite())
-            .collect();
-        if settings.myriade.enabled && valid.len() > MAX_POINT_LIGHTS {
-            let camera = frame.camera.position;
-            let key = |p: &PointLight| {
-                myriade::priority(
-                    &ClusterLight {
-                        position: p.position,
-                        range: p.range,
-                        color: p.color * p.intensity,
-                        ray_shadows: p.shadows,
-                    },
-                    camera,
-                )
-            };
-            valid.sort_by(|a, b| key(b.1).total_cmp(&key(a.1)));
-        }
+        // Avec beaucoup de lumières, les plus importantes vues de la caméra d'abord (cartes
+        // d'ombre pour les proches, rayons pour les autres avec Myriade).
+        let valid = important_lights(frame.point_lights, frame.camera.position);
         let points: Vec<(usize, &PointLight)> = valid.into_iter().take(MAX_POINT_LIGHTS).collect();
         let max_maps = if settings.myriade.enabled {
             (settings.myriade.shadow_maps as usize).min(MAX_SHADOWED_POINT_LIGHTS)

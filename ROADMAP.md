@@ -431,10 +431,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 *(Demande du mainteneur : créer n'importe quel véhicule et le simuler à fond. La phase 30 a cinq modèles simples (voiture, moto, bateau, avion, cheval). La phase 118 fait les voitures ; ce bloc ajoute l'atelier et les autres familles. Chaque véhicule se règle d'« arcade » à « simulation », et la règle « juste d'abord, rapide ensuite » s'applique.)*
 
-### [ ] Phase 171 — Un jeu de voiture en quelques phrases
+### [x] Phase 171 — Un jeu de voiture en quelques phrases
 - **Vague :** 2 (après les phases 108 et 114 ; commence avec les véhicules « arcade » actuels, profite ensuite des phases 118 et 166)
 - **Livrables :** un débutant décrit son jeu à l'IA, qui le construit par MCP : outils de haut niveau pour le circuit ou la route (tracé, largeur, relief, virages relevés, décor, barrières), les voitures (« une petite sportive rouge, facile à conduire »), les règles (course, contre-la-montre, dérapage, poursuite, monde ouvert), les adversaires et le trafic, la caméra, le compteur et le classement, les sons, le multijoueur ; modèle de projet « Jeu de voiture » ; l'IA conduit elle-même le circuit pour vérifier qu'il se termine et règle la difficulté ; tout reste modifiable à la main dans l'éditeur ; les mêmes outils servent aux jeux de moto, de bateau et d'avion quand leurs phases sont faites.
 - **Validé si :** avec la demande « fais-moi un jeu de course avec 8 voitures sur une île » et cinq retouches en langage courant, l'IA livre par MCP un jeu complet (menu, course de 3 tours, adversaires, classement, sons) en moins de 30 minutes, sans code écrit par le débutant ; le jeu se compile, se joue à 4 en réseau, et l'IA termine la course.
+- **État (2026-12-22) :** fait avec les véhicules « arcade ». Par le vrai serveur MCP : jeu et cinq retouches en 3 s, course de 3 tours finie par l'IA et jeu compilé en 27 s au total (sans le temps de réflexion de l'IA qui parle au joueur) ; ce jeu compilé, avec son serveur, a été joué à 4 sur la même machine, chaque voiture conduite par l'IA, jusqu'au classement final (moins de 5 Ko/s par joueur). Suites : nouvelle physique (118, 166), motos, bateaux et avions (167 à 169), phares qui éclairent (le moteur n'a pas encore de projecteur).
 
 ### [ ] Phase 166 — Atelier de véhicules
 - **Vague :** 3 (après les phases 110, 116 et 118)

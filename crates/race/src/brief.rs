@@ -8,6 +8,7 @@ use se_gen::Rng;
 use crate::layout::TrackRequest;
 use crate::settings::{
     CarSpec, CarStyle, Difficulty, Handling, Landscape, MAX_CARS, RaceGame, RaceMode, default_cars,
+    is_night,
 };
 
 /// Jeu demandé : réglages, tracé, ciel et nombre de joueurs en réseau.
@@ -148,6 +149,14 @@ impl Words {
         })
     }
 
+    /// Nom de couleur, accordé ou non (« noire », « blanches », « violette »).
+    fn color(&self, name: &str) -> bool {
+        self.0.iter().any(|w| {
+            w.strip_prefix(name)
+                .is_some_and(|end| ["", "s", "e", "es", "he", "hes", "te", "tes"].contains(&end))
+        })
+    }
+
     /// Nombre juste avant un mot qui commence par un de ces débuts (« 8 petites voitures »).
     fn count(&self, stems: &[&str]) -> Option<f32> {
         self.0.iter().enumerate().find_map(|(i, w)| {
@@ -222,6 +231,15 @@ impl Brief {
         let closed = !w.any(&["rallye", "speciale", "sprint", "rally"])
             && mode != RaceMode::Pursuit
             || w.any(&["circuit", "tour", "boucle", "lap"]);
+        let time_of_day = if w.any(&["nuit", "night", "nocturne"]) {
+            22.0
+        } else if w.any(&["coucher", "crepuscule", "sunset", "soir"]) {
+            17.1
+        } else if w.any(&["aube", "lever", "matin", "sunrise"]) {
+            7.2
+        } else {
+            14.5
+        };
         let game = RaceGame {
             title: title(mode, landscape),
             mode,
@@ -244,6 +262,7 @@ impl Brief {
             closed,
             barriers: mode != RaceMode::FreeRoam,
             landscape,
+            lit: is_night(time_of_day),
             seed,
             music: crate::sounds::default_music(),
             ..RaceGame::default()
@@ -280,15 +299,7 @@ impl Brief {
                 },
                 seed,
             },
-            time_of_day: if w.any(&["nuit", "night", "nocturne"]) {
-                22.0
-            } else if w.any(&["coucher", "crepuscule", "sunset", "soir"]) {
-                17.1
-            } else if w.any(&["aube", "lever", "matin", "sunrise"]) {
-                7.2
-            } else {
-                14.5
-            },
+            time_of_day,
             weather: if snow {
                 "snow"
             } else if w.any(&["pluie", "rain", "pleut"]) {
@@ -329,7 +340,7 @@ fn style_cars(w: &Words, mode: RaceMode, cars: &mut [CarSpec]) {
     } else {
         Handling::Easy
     };
-    let color = COLORS.iter().find(|(name, _)| w.any(&[name])).map(|c| c.1);
+    let color = COLORS.iter().find(|(name, _)| w.color(name)).map(|c| c.1);
     for (i, car) in cars.iter_mut().enumerate() {
         car.handling = handling;
         if mode == RaceMode::Pursuit && i > 0 {
@@ -410,6 +421,19 @@ mod tests {
         assert_eq!((b.game.mode, b.players), (RaceMode::Drift, 4));
         assert_eq!(b.game.cars.len(), 12);
         assert_eq!(b.game.cars[0].handling, Handling::Slippery);
+    }
+
+    #[test]
+    fn a_color_agrees_with_its_noun_and_a_night_is_lit() {
+        let b = Brief::from_text("du drift la nuit avec une muscle car noire");
+        assert_eq!(b.game.cars[0].color, "#17191d");
+        assert!(b.game.lit);
+        let b = Brief::from_text("une petite citadine blanche");
+        assert_eq!(b.game.cars[0].color, "#f4f4f2");
+        assert!(!b.game.lit);
+        // « vertigineux » n'est pas une couleur.
+        let b = Brief::from_text("un circuit vertigineux");
+        assert_eq!(b.game.cars[0].color, "#c8161d");
     }
 
     #[test]

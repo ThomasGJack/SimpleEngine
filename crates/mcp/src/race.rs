@@ -13,9 +13,9 @@ use se_command::{Command, EntityId, assign_ids, existing_ids};
 use se_ecs::{Environment, Transform3d};
 use se_race::brief::{Brief, color_of};
 use se_race::layout::{TrackRequest, generate_nodes};
-use se_race::project::{self, MENU_FILE, SCENE_FILE, SERVER_FILE, build_project};
+use se_race::project::{self, HUD_FILE, MENU_FILE, SCENE_FILE, SERVER_FILE, build_project};
 use se_race::scene::{Rebuild, ground_of, node_of, rebuild_commands, track_points};
-use se_race::settings::{MAX_CARS, MAX_POINTS, default_cars};
+use se_race::settings::{MAX_CARS, MAX_POINTS, default_cars, is_night};
 use se_race::sim::{TestDrive, test_drive, tune};
 use se_race::track::Node;
 use se_race::{
@@ -143,12 +143,12 @@ pub fn race_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "race_scenery",
-            description: "Change le paysage du jeu de voiture : `landscape`, `decor` (densité 0 à 1), `seed` (autre relief et autre décor), `time_of_day` (0 à 24 h), `weather`. Les objets ajoutés à la main restent en place. Annulable.",
+            description: "Change le paysage du jeu de voiture : `landscape`, `decor` (densité 0 à 1), `seed` (autre relief et autre décor), `time_of_day` (0 à 24 h), `weather`, `lights` (route éclairée ; suit l'heure sans ce réglage). Les objets ajoutés à la main restent en place. Annulable.",
             schema: object(
                 json!({
                     "landscape": landscape, "decor": number,
                     "seed": { "type": "integer", "minimum": 0 },
-                    "time_of_day": number, "weather": weather
+                    "time_of_day": number, "weather": weather, "lights": boolean
                 }),
                 &[],
             ),
@@ -268,6 +268,7 @@ struct SceneryArgs {
     seed: Option<u64>,
     time_of_day: Option<f32>,
     weather: Option<String>,
+    lights: Option<bool>,
 }
 
 /// Jeu de la scène, prêt à être retouché.
@@ -419,6 +420,10 @@ impl ToolContext<'_> {
         }
         if self.race_file(MENU_FILE).is_file() {
             commands.extend(self.write(MENU_FILE, project::menu_screen(&game).into_bytes()));
+        }
+        // Le compteur retouché à la main reste tel quel tant que le classement ne change pas.
+        if game.ranked() != open.game.ranked() && self.race_file(HUD_FILE).is_file() {
+            commands.extend(self.write(HUD_FILE, project::hud_screen(&game).into_bytes()));
         }
         self.execute(
             client,
@@ -1011,7 +1016,6 @@ impl ToolContext<'_> {
         if let Some(seed) = a.seed {
             game.seed = seed;
         }
-        let what = (game != open.game).then_some(Rebuild::All);
         let mut extra = Vec::new();
         if a.time_of_day.is_some() || a.weather.is_some() {
             let world = &mut self.engine.world;
@@ -1026,6 +1030,7 @@ impl ToolContext<'_> {
                     return Err(format!("time_of_day = {time} hors limites (0 à 24)"));
                 }
                 sky.time_of_day = time;
+                game.lit = is_night(time);
             }
             if let Some(weather) = a.weather {
                 sky.weather = serde_json::from_value(json!(weather)).map_err(|e| e.to_string())?;
@@ -1036,9 +1041,14 @@ impl ToolContext<'_> {
                 serde_json::to_value(&sky).map_err(|e| e.to_string())?,
             ));
         }
+        if let Some(lights) = a.lights {
+            game.lit = lights;
+        }
+        let what = (game != open.game).then_some(Rebuild::All);
         if what.is_none() && extra.is_empty() {
             return Err(
-                "rien à changer : donner landscape, decor, seed, time_of_day ou weather".to_owned(),
+                "rien à changer : donner landscape, decor, seed, time_of_day, weather ou lights"
+                    .to_owned(),
             );
         }
         let nodes = open.nodes();

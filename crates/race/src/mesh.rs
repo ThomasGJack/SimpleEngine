@@ -23,7 +23,19 @@ pub fn material(name: &str, srgb: [u8; 3], roughness: f32, metallic: f32) -> Mat
         base_color: [l[0], l[1], l[2], 1.0],
         roughness,
         metallic,
+        emissive: [0.0; 3],
         texture: None,
+    }
+}
+
+/// Matériau qui éclaire de sa propre couleur ; `strength` de 0 à 1.
+#[must_use]
+pub fn glowing(name: &str, srgb: [u8; 3], strength: f32) -> Material {
+    let base = material(name, srgb, 0.3, 0.0);
+    let [r, g, b, _] = base.base_color;
+    Material {
+        emissive: [r, g, b].map(|v| v * strength),
+        ..base
     }
 }
 

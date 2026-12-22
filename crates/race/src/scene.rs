@@ -6,7 +6,7 @@
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use glam::Vec2;
+use glam::{Quat, Vec2};
 use se_command::{Command, EntityId};
 use se_ecs::{SerializedComponents, Transform3d};
 use se_gen::write_glb;
@@ -16,7 +16,7 @@ use crate::RaceError;
 use crate::cars::car_model;
 use crate::ground::{Obstacle, RaceGround, sea_level};
 use crate::mesh::{road_model, terrain_model};
-use crate::props::{place_props, prop_model};
+use crate::props::{LAMP_BULB, LAMP_LIT, place_props, prop_model};
 use crate::settings::{CarSpec, CarStyle, Handling, RaceGame, TrackPoint};
 use crate::sim::{grid_place, lap_length, start_line, state_at};
 use crate::state::{PieceKind, RaceCar, RacePiece};
@@ -107,12 +107,13 @@ fn road_digest_value(game: &RaceGame, nodes: &[Node]) -> u64 {
         })
         .collect();
     let text = json!([
-        3, // à augmenter quand les modèles changent
+        4, // à augmenter quand les modèles changent
         game.closed,
         game.banking,
         game.barriers,
         game.landscape.name(),
         game.decor,
+        game.lit,
         game.seed,
         game.mode.name(),
         game.cars.len(),
@@ -205,6 +206,16 @@ pub fn build_road(game: &RaceGame, nodes: &[Node], ground: &RaceGround) -> Built
     }
     let round = |v: f32| (v * 1000.0).round() / 1000.0;
     for p in props {
+        if p.model == LAMP_LIT {
+            // Sous l'ampoule, au bout du bras (vers +X du modèle).
+            let bulb = p.position + Quat::from_rotation_y(p.yaw) * LAMP_BULB;
+            out.entities.push(components(json!({
+                "Name": "Lumière",
+                "Transform3d": { "translation": bulb.to_array().map(round) },
+                "PointLight": { "color": [1.0, 0.8, 0.55], "intensity": 60.0, "range": 34.0, "shadows": false },
+                "RacePiece": RacePiece { kind: PieceKind::Decor, solid: 0.0, digest: String::new() },
+            })));
+        }
         out.entities.push(components(json!({
             "Name": p.model,
             "Transform3d": {

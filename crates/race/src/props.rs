@@ -8,13 +8,18 @@ use se_gen::{Material, Mesh, Model, Rng, shapes};
 use se_vehicle::Ground;
 
 use crate::ground::RaceGround;
-use crate::mesh::material;
+use crate::mesh::{glowing, material};
 use crate::settings::{Landscape, RaceGame, RaceMode};
 use crate::sim::{finish_line, start_line};
 use crate::track::{SHOULDER, right_of, yaw_of};
 
 /// Objets de décor au plus dans une scène.
 pub const MAX_PROPS: usize = 900;
+
+/// Lampadaire allumé.
+pub const LAMP_LIT: &str = "lampadaire_allume";
+/// Ampoule d'un lampadaire, dans le repère du modèle.
+pub const LAMP_BULB: Vec3 = Vec3::new(1.6, 6.6, 0.0);
 
 /// Objet posé.
 #[derive(Debug, Clone, PartialEq)]
@@ -32,7 +37,7 @@ pub struct Prop {
 }
 
 /// Modèles de décor du moteur.
-pub const PROP_NAMES: [&str; 17] = [
+pub const PROP_NAMES: [&str; 21] = [
     "palmier",
     "palmier_penche",
     "sapin",
@@ -46,6 +51,10 @@ pub const PROP_NAMES: [&str; 17] = [
     "immeuble_b",
     "immeuble_c",
     "lampadaire",
+    LAMP_LIT,
+    "immeuble_a_nuit",
+    "immeuble_b_nuit",
+    "immeuble_c_nuit",
     "arche",
     "tribune",
     "panneau_virage",
@@ -83,6 +92,7 @@ pub fn prop_model(name: &str) -> Option<Model> {
         name: name.to_owned(),
         ..Model::default()
     };
+    let lit = name == LAMP_LIT || name.ends_with("_nuit");
     match name {
         "palmier" => palm(&mut m, 7.6, 0.6, 1),
         "palmier_penche" => palm(&mut m, 6.4, 2.4, 2),
@@ -153,15 +163,22 @@ pub fn prop_model(name: &str) -> Option<Model> {
                 &slab.placed([0.0, 0.25, 0.0], [1.4, 0.42, 1.0], 0.0),
             );
         }
-        "immeuble_a" => tower(&mut m, [16.0, 26.0, 14.0], [186, 176, 160], 8),
-        "immeuble_b" => tower(&mut m, [14.0, 40.0, 14.0], [120, 132, 146], 13),
-        "immeuble_c" => tower(&mut m, [20.0, 15.0, 12.0], [172, 116, 92], 5),
-        "lampadaire" => {
+        "immeuble_a" | "immeuble_a_nuit" => {
+            tower(&mut m, [16.0, 26.0, 14.0], [186, 176, 160], 8, lit)
+        }
+        "immeuble_b" | "immeuble_b_nuit" => {
+            tower(&mut m, [14.0, 40.0, 14.0], [120, 132, 146], 13, lit)
+        }
+        "immeuble_c" | "immeuble_c_nuit" => {
+            tower(&mut m, [20.0, 15.0, 12.0], [172, 116, 92], 5, lit)
+        }
+        "lampadaire" | LAMP_LIT => {
             let metal = material("mat", [70, 74, 80], 0.5, 0.7);
             m.add(&metal, &shapes::frustum(0.09, 0.06, 7.0, 8));
             m.add(&metal, &boxed(1.8, 0.08, 0.08, 0.85, 6.95, 0.0));
+            let glow = if lit { 1.0 } else { 0.0 };
             m.add(
-                &material("lampe", [250, 238, 206], 0.3, 0.0),
+                &glowing("lampe", [250, 238, 206], glow),
                 &boxed(0.6, 0.07, 0.22, 1.6, 6.87, 0.0),
             );
         }
@@ -315,7 +332,7 @@ fn pine(m: &mut Model, height: f32, tiers: u32, seed: u64) {
     }
 }
 
-fn tower(m: &mut Model, [w, h, d]: [f32; 3], wall: [u8; 3], floors: u32) {
+fn tower(m: &mut Model, [w, h, d]: [f32; 3], wall: [u8; 3], floors: u32, lit: bool) {
     let wall = material("facade", wall, 0.85, 0.0);
     let glass = material("vitrage", [52, 70, 88], 0.1, 0.2);
     let dark = material("toiture", [84, 84, 86], 0.9, 0.0);
@@ -323,7 +340,7 @@ fn tower(m: &mut Model, [w, h, d]: [f32; 3], wall: [u8; 3], floors: u32) {
     m.add(&dark, &boxed(w * 0.94, 0.5, d * 0.94, 0.0, h, 0.0));
     m.add(&dark, &boxed(w * 0.3, 2.2, d * 0.3, w * 0.15, h, 0.0));
     let step = h / floors as f32;
-    let mut windows = Mesh::default();
+    let (mut windows, mut lamps) = (Mesh::default(), Mesh::default());
     for f in 0..floors {
         let y = f as f32 * step + step * 0.28;
         let tall = if f == 0 { step * 0.62 } else { step * 0.5 };
@@ -337,12 +354,21 @@ fn tower(m: &mut Model, [w, h, d]: [f32; 3], wall: [u8; 3], floors: u32) {
                     } else {
                         boxed(1.5, tall, 0.1, x, y, side * depth * 0.5)
                     };
-                    windows.append(&pane);
+                    // Une fenêtre sur trois est allumée, sans motif visible.
+                    let code = f * 31 + c * 17 + u32::from(turn) * 7 + u32::from(side > 0.0) * 13;
+                    if lit && (code * code + code / 3).is_multiple_of(3) {
+                        lamps.append(&pane);
+                    } else {
+                        windows.append(&pane);
+                    }
                 }
             }
         }
     }
     m.add(&glass, &windows);
+    if lit {
+        m.add(&glowing("fenetre_allumee", [255, 206, 132], 0.8), &lamps);
+    }
 }
 
 /// Arche de départ, large de 1 m (l'échelle en X l'étire à la largeur de la route).
@@ -544,6 +570,9 @@ pub fn place_props(ground: &RaceGround, game: &RaceGame) -> Vec<Prop> {
     if game.landscape == Landscape::City {
         city(ground, game, &mut rng, &mut out);
     }
+    if game.lit || game.landscape == Landscape::City {
+        street_lamps(ground, game, &mut out);
+    }
     let wanted = ((count * game.decor) as usize).min(MAX_PROPS.saturating_sub(out.len()));
     let mut taken: std::collections::HashSet<(i32, i32)> = std::collections::HashSet::new();
     let (lo, hi) = (ground.terrain.origin + 8.0, ground.terrain.max() - 8.0);
@@ -602,14 +631,15 @@ fn flat(p: Vec3) -> Vec2 {
     Vec2::new(p.x, p.z)
 }
 
-/// Immeubles alignés sur la route et lampadaires.
+/// Immeubles alignés sur la route.
 fn city(ground: &RaceGround, game: &RaceGame, rng: &mut Rng, out: &mut Vec<Prop>) {
     let track = &ground.track;
-    let models = [
-        ("immeuble_a", 16.0, 14.0),
-        ("immeuble_b", 14.0, 14.0),
-        ("immeuble_c", 20.0, 12.0),
-    ];
+    let models = if game.lit {
+        ["immeuble_a_nuit", "immeuble_b_nuit", "immeuble_c_nuit"]
+    } else {
+        ["immeuble_a", "immeuble_b", "immeuble_c"]
+    };
+    let sizes = [(16.0, 14.0), (14.0, 14.0), (20.0, 12.0)];
     let mut blocks: Vec<(Vec2, f32)> = out
         .iter()
         .filter(|p| p.model == "tribune")
@@ -619,7 +649,8 @@ fn city(ground: &RaceGround, game: &RaceGame, rng: &mut Rng, out: &mut Vec<Prop>
         for side in [-1.0f32, 1.0] {
             let mut s = 0.0;
             while s < track.length {
-                let (model, w, d) = models[rng.below(3)];
+                let kind = rng.below(3);
+                let (model, (w, d)) = (models[kind], sizes[kind]);
                 let sample = track.sample(s + w * 0.5);
                 s += w + rng.range(3.0, 9.0) / game.decor.max(0.2);
                 let radius = Vec2::new(w, d).length() * 0.5;
@@ -643,13 +674,18 @@ fn city(ground: &RaceGround, game: &RaceGame, rng: &mut Rng, out: &mut Vec<Prop>
             }
         }
     }
+}
+
+/// Lampadaires, un côté puis l'autre.
+fn street_lamps(ground: &RaceGround, game: &RaceGame, out: &mut Vec<Prop>) {
+    let track = &ground.track;
     let mut s = 8.0;
     let mut side = 1.0f32;
     while s < track.length && out.len() < MAX_PROPS {
         let sample = track.sample(s);
         let p = sample.at(side * (RaceGround::barrier_line(sample.half) + 0.9));
         out.push(Prop {
-            model: "lampadaire",
+            model: if game.lit { LAMP_LIT } else { "lampadaire" },
             position: Vec3::new(p.x, ground.height(p.x, p.z), p.z),
             // Le bras (vers +X du modèle) revient au-dessus de la route.
             yaw: sample.yaw() + if side > 0.0 { PI } else { 0.0 },

@@ -7,7 +7,7 @@ use se_gen::{Material, Mesh, Model, shapes};
 use se_vehicle::CarParams;
 
 use crate::RaceError;
-use crate::mesh::material;
+use crate::mesh::{glowing, material};
 use crate::settings::{CarSpec, CarStyle};
 use crate::sim::car_of;
 
@@ -144,8 +144,8 @@ pub fn car_model(spec: &CarSpec) -> Result<Model, RaceError> {
     let black = material("plastique", [26, 27, 29], 0.6, 0.0);
     let tyre = material("pneu", [22, 22, 24], 0.92, 0.0);
     let rim = material("jante", [186, 190, 196], 0.28, 0.9);
-    let light = material("phare", [246, 246, 238], 0.15, 0.0);
-    let tail = material("feu", [176, 14, 18], 0.25, 0.0);
+    let light = glowing("phare", [246, 246, 238], 0.8);
+    let tail = glowing("feu", [176, 14, 18], 0.6);
     let accent = material("bandes", [240, 240, 238], 0.35, 0.0);
 
     let mut model = Model {

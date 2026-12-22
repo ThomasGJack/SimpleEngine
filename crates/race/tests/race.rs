@@ -96,7 +96,7 @@ fn the_ai_finishes_a_race_of_eight_on_an_island() {
 
 #[test]
 fn the_same_race_gives_the_same_result() {
-    let mut run = || {
+    let run = || {
         let mut e = engine("course de 6 voitures en forêt, 1 tour", |_| {});
         autopilot(&mut e);
         start_race(&mut e.world).unwrap();

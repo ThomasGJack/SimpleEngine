@@ -98,10 +98,7 @@ pub(crate) fn hud_for(
         0.0
     };
     hud.time = clock_text(clock);
-    let ranked = matches!(
-        game.mode,
-        RaceMode::Race | RaceMode::Drift | RaceMode::TimeTrial
-    ) && rows.len() > 1;
+    let ranked = game.ranked();
     if ranked {
         hud.position = p.rank.to_string();
         hud.of = format!("/ {}", rows.len());

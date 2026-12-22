@@ -137,7 +137,7 @@ impl RaceView {
 
     fn build(&mut self, engine: &mut Engine, course: Course) -> Result<()> {
         let (entities, mut files) = course.build()?;
-        files.extend(se_race::project::common_files());
+        files.extend(se_race::project::common_files(&course.game));
         for (path, bytes) in files {
             // Les noms suivent le contenu ; un fichier retouché par le créateur est gardé.
             let full = self.assets.join(&path);

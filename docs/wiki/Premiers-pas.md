@@ -38,6 +38,7 @@ Choisis un modèle et suis son tutoriel :
 
 - [Jeu de plateforme 2D](Tutoriel-jeu-de-plateforme-2D), le plus simple ;
 - [Aventure 3D](Tutoriel-aventure-3D) ;
+- [Jeu de voiture](Tutoriel-jeu-de-voiture), à créer en une phrase ;
 - [Arène multijoueur](Tutoriel-arene-multijoueur), à plusieurs.
 
 Pour partir d'une page blanche : [Créer son jeu de zéro](Creer-son-jeu-de-zero). En cas de problème : [Ça ne marche pas](Ca-ne-marche-pas).
