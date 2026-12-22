@@ -8,8 +8,8 @@ use std::time::{Duration, Instant, SystemTime};
 use bevy_ecs::entity::Entity;
 use client::capture::Capturer;
 use se_command::{
-    Command, CommandError, CommandHistory, CommandOutput, CommandSource, EntityId, assign_ids,
-    entity_by_id, existing_ids,
+    Command, CommandError, CommandHistory, CommandOutput, CommandSource, EntityId, IdAllocator,
+    assign_ids, entity_by_id, existing_ids,
 };
 use se_core::{Engine, SceneOrder};
 use se_ecs::SerializedComponents;
@@ -141,6 +141,8 @@ impl EditorState {
         se_anim::register_anim_components(&mut engine.registry)?;
         se_pixel::register_pixel_components(&mut engine.registry)?;
         se_audio::register_audio_components(&mut engine.registry)?;
+        // Phase 84 : objets à prendre à la main en VR.
+        se_xr::register_xr_components(&mut engine.registry)?;
         se_mcp::install_populate(&mut engine)?;
         se_terrain::register_terrain_components(&mut engine.registry)?;
         engine
@@ -158,7 +160,9 @@ impl EditorState {
         std::fs::create_dir_all(&scripts)?;
         let mut host = ScriptHost::new(scripts, engine.registry.clone())?;
         let watch_error = host.watch().err();
+        let matter_error = se_script::install_matter(&mut engine.world, &assets_root).err();
         engine.world.insert_non_send(host);
+        se_script::add_session_hooks(&mut engine.world);
         engine.add_fixed_systems(run_scripts);
         // Après les scripts, comme dans le client (phase 15).
         se_physics::add_physics_systems(&mut engine, se_physics::PhysicsConfig::default());
@@ -205,6 +209,9 @@ impl EditorState {
             autosave_offer: None,
         };
         state.flush_game_messages();
+        if let Some(e) = matter_error {
+            state.say(Severity::Warn, format!("matériaux du projet : {e}"));
+        }
         if let Some(e) = watch_error {
             state.say(
                 Severity::Warn,
@@ -320,35 +327,121 @@ impl EditorState {
         let Some(entity) = self.entity(id) else {
             return;
         };
-        let mut components = match self
+        // Phase 110 : l'entité et tout ce qui y est attaché, parents d'abord.
+        let mut family = vec![entity];
+        family.extend(se_ecs::descendants_of(&self.engine.world, entity));
+        assign_ids(&mut self.engine.world, &self.engine.registry);
+        let mut alloc = self
             .engine
-            .registry
-            .serialize_entity(&self.engine.world, entity)
-        {
-            Ok(c) => c,
-            Err(e) => {
-                self.say(Severity::Error, format!("Dupliquer : {e}"));
-                return;
+            .world
+            .get_resource::<IdAllocator>()
+            .copied()
+            .unwrap_or_default();
+        let mut copies = std::collections::BTreeMap::new();
+        let mut commands = Vec::with_capacity(family.len());
+        for (i, source) in family.into_iter().enumerate() {
+            let mut components = match self
+                .engine
+                .registry
+                .serialize_entity(&self.engine.world, source)
+            {
+                Ok(c) => c,
+                Err(e) => {
+                    self.say(Severity::Error, format!("Dupliquer : {e}"));
+                    return;
+                }
+            };
+            let copy = alloc.allocate();
+            if let Some(source) = self.engine.world.get::<EntityId>(source) {
+                copies.insert(source.0, copy);
             }
-        };
-        if let Some(serde_json::Value::String(name)) = components.get_mut("Name") {
-            name.push_str(" (copie)");
+            if i == 0 {
+                if let Some(serde_json::Value::String(name)) = components.get_mut("Name") {
+                    name.push_str(" (copie)");
+                }
+                // Décalée d'un mètre : la position monde, ou locale si elle est attachée.
+                let translation = if components.contains_key(se_ecs::PARENT) {
+                    components
+                        .get_mut(se_ecs::PARENT)
+                        .and_then(|p| p.get_mut("local"))
+                } else if components.contains_key("Transform3d") {
+                    components.get_mut("Transform3d")
+                } else {
+                    components.get_mut("Transform")
+                };
+                if let Some(t) = translation
+                    .and_then(|t| t.get_mut("translation"))
+                    .and_then(|t| t.get_mut(0))
+                    && let Some(x) = t.as_f64()
+                {
+                    *t = serde_json::json!(x + 1.0);
+                }
+            } else if let Some(parent) = se_ecs::parent_id(&components) {
+                se_ecs::set_parent_id(&mut components, copies.get(&parent).map(|id| id.0));
+            }
+            commands.push(Command::CreateEntity {
+                id: Some(copy),
+                components,
+                scene_order: None,
+            });
         }
-        if let Some(t) = components
-            .get_mut("Transform")
-            .and_then(|t| t.get_mut("translation"))
-            .and_then(|t| t.get_mut(0))
-            && let Some(x) = t.as_f64()
+        let copy = copies.get(&id.0).copied();
+        if self
+            .execute(Command::Batch {
+                label: "dupliquer".to_owned(),
+                commands,
+            })
+            .is_some()
         {
-            *t = serde_json::json!(x + 1.0);
+            self.selected = copy;
         }
-        if let Some(out) = self.execute(Command::CreateEntity {
-            id: None,
-            components,
-            scene_order: None,
-        }) {
-            self.selected = out.entity;
+    }
+
+    /// Attache `child` à `parent` sans la déplacer, ou la détache (`None`). Annulable.
+    pub fn attach_entity(&mut self, child: EntityId, parent: Option<EntityId>) {
+        let attached = self
+            .entity(child)
+            .is_some_and(|e| self.engine.world.get::<se_ecs::Parent>(e).is_some());
+        let name = se_ecs::PARENT.to_owned();
+        match parent {
+            Some(parent) => {
+                self.execute(Command::SetComponent {
+                    id: child,
+                    name,
+                    value: serde_json::json!({ "id": parent.0 }),
+                });
+            }
+            None if attached => {
+                self.execute(Command::RemoveComponent { id: child, name });
+            }
+            None => {}
         }
+    }
+
+    /// Lignes de l'arbre de la hiérarchie : `(entité, profondeur)`, chaque enfant sous son
+    /// parent, le reste dans l'ordre des identifiants.
+    pub fn hierarchy_rows(&mut self) -> Vec<(EntityId, usize)> {
+        let ids = existing_ids(&mut self.engine.world);
+        let world = &mut self.engine.world;
+        let mut rows = Vec::with_capacity(ids.len());
+        let mut stack = Vec::new();
+        for id in ids {
+            let Ok(entity) = entity_by_id(world, id) else {
+                continue;
+            };
+            if se_ecs::parent_of(world, entity).is_some() {
+                continue;
+            }
+            stack.push((entity, 0));
+            while let Some((entity, depth)) = stack.pop() {
+                if let Some(id) = world.get::<EntityId>(entity) {
+                    rows.push((*id, depth));
+                }
+                let children = se_ecs::children_of(world, entity);
+                stack.extend(children.into_iter().rev().map(|c| (c, depth + 1)));
+            }
+        }
+        rows
     }
 
     /// Supprime l'entité sélectionnée.
@@ -625,7 +718,11 @@ impl EditorState {
                 world.despawn(e);
             }
         }
-        for (id, order, components) in snapshot.entities {
+        // Parents d'abord : un enfant ne peut être recréé qu'après son parent.
+        let entities = se_ecs::parents_first(snapshot.entities, |(id, _, components)| {
+            (Some(id.0), se_ecs::parent_id(components))
+        });
+        for (id, order, components) in entities {
             let _ = Command::CreateEntity {
                 id: Some(id),
                 components,
@@ -666,6 +763,9 @@ impl EditorState {
             self.game_io.after_ticks(&mut self.engine.world);
         }
         self.flush_game_messages();
+        for fault in self.engine.take_new_faults() {
+            self.say(Severity::Error, fault.to_string());
+        }
         self.collect_script_logs();
         self.collect_build_result();
         self.collect_deploy_result();

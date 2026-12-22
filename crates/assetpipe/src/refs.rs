@@ -19,7 +19,7 @@ use serde_json::Value;
 use crate::PipeError;
 
 /// Fichiers et dossiers (suffixe `/`) lus directement par le moteur, toujours conservés.
-pub const ENGINE_FILES: &[&str] = &["input.toml", "i18n/", "fonts/"];
+pub const ENGINE_FILES: &[&str] = &["input.toml", "xr.toml", "i18n/", "fonts/"];
 
 /// Extensions des sources d'édition (jamais chargées par le jeu).
 pub const EDITOR_SOURCES: &[&str] = &["sesprite", "ase", "aseprite", "psd", "fbx", "blend"];

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 use se_ecs::Transform3d;
 use se_net::{ExtensionMessage, NetId, NetServer};
 
@@ -40,7 +40,9 @@ pub enum XrEvent {
     Teleported {
         /// Joueur.
         player: u32,
-        /// Arrivée.
+        /// Départ.
+        from: Vec3,
+        /// Arrivée (devant le mur si le trajet en rencontre un).
         to: Vec3,
     },
     /// Message refusé (pose aberrante, téléportation trop loin…).
@@ -52,11 +54,19 @@ pub enum XrEvent {
     },
 }
 
+/// Identifiant du joueur d'une scène locale ([`XrServer::tick_local`]).
+pub const LOCAL_PLAYER: u32 = 0;
+
 /// État VR du serveur.
 #[derive(Debug, Clone)]
 pub struct XrServer {
     /// Portée maximale d'une téléportation (m).
     pub teleport_range: f32,
+    /// Distance de téléportation regagnée par seconde, en multiples de la vitesse de marche :
+    /// un client modifié qui se téléporte sans arrêt ne va pas plus vite que ça.
+    pub teleport_recharge: f32,
+    /// Distance de téléportation déjà dépensée, par joueur (m).
+    spent: BTreeMap<u32, f32>,
     /// Poignées au tick précédent, par joueur.
     grips: BTreeMap<u32, [bool; 2]>,
     /// Décisions depuis le dernier `drain_events`.
@@ -67,6 +77,8 @@ impl Default for XrServer {
     fn default() -> Self {
         Self {
             teleport_range: 12.0,
+            teleport_recharge: 2.0,
+            spent: BTreeMap::new(),
             grips: BTreeMap::new(),
             events: Vec::new(),
         }
@@ -103,6 +115,17 @@ impl XrServer {
         let rigs = net.drain_extensions_of(RIG_MESSAGE_KIND);
         let uses = net.drain_extensions_of(USE_MESSAGE_KIND);
         let avatars = avatars(world);
+        let config = net.config();
+        let regained =
+            config.player_speed * self.teleport_recharge / config.tick_rate.max(1.0) as f32;
+        self.spent.retain(|_, spent| {
+            *spent -= regained;
+            *spent > 0.0
+        });
+        let path = |from: Vec3, to: Vec3| {
+            let end = net.walk_towards(Vec2::new(from.x, -from.z), Vec2::new(to.x, -to.z));
+            Vec3::new(end.x, to.y, -end.y)
+        };
         // Dernier message de pose de chaque joueur (ordre d'arrivée).
         let mut latest: BTreeMap<u32, RigMessage> = BTreeMap::new();
         for m in rigs {
@@ -117,7 +140,7 @@ impl XrServer {
         }
         for (player, rig) in latest {
             if let Some(&avatar) = avatars.get(&player) {
-                self.apply_rig(world, player, avatar, &rig);
+                self.apply_rig(world, player, avatar, &rig, &path);
             }
         }
         for m in uses {
@@ -126,11 +149,27 @@ impl XrServer {
         self.follow(world, &avatars);
     }
 
+    /// Un tick sans réseau : la scène locale est sa propre autorité. `avatar` porte le
+    /// `Transform3d` du joueur ; saisies, lâchers et téléportation suivent les mêmes règles
+    /// que sur un serveur.
+    pub fn tick_local(&mut self, world: &mut World, avatar: Entity, rig: &RigMessage) {
+        self.spent.clear();
+        self.apply_rig(world, LOCAL_PLAYER, avatar, rig, &|_, to| to);
+        self.follow(world, &BTreeMap::from([(LOCAL_PLAYER, avatar)]));
+    }
+
     fn reject(&mut self, player: u32, reason: String) {
         self.events.push(XrEvent::Rejected { player, reason });
     }
 
-    fn apply_rig(&mut self, world: &mut World, player: u32, avatar: Entity, rig: &RigMessage) {
+    fn apply_rig(
+        &mut self,
+        world: &mut World,
+        player: u32,
+        avatar: Entity,
+        rig: &RigMessage,
+        path: &dyn Fn(Vec3, Vec3) -> Vec3,
+    ) {
         let Some(mut base) = world.get::<Transform3d>(avatar).copied() else {
             return;
         };
@@ -150,18 +189,22 @@ impl XrServer {
             return;
         }
         if let Some(to) = rig.teleport {
-            let flat = Vec3::new(to.x - base.translation.x, 0.0, to.z - base.translation.z);
-            if to.is_finite() && flat.length() <= self.teleport_range {
+            let from = base.translation;
+            let flat = Vec3::new(to.x - from.x, 0.0, to.z - from.z);
+            let spent = self.spent.get(&player).copied().unwrap_or_default();
+            if to.is_finite() && flat.length() <= self.teleport_range - spent {
+                let to = path(from, to);
+                self.spent.insert(player, spent + flat.length());
                 base.translation = to;
                 world.entity_mut(avatar).insert(base);
-                self.events.push(XrEvent::Teleported { player, to });
+                self.events.push(XrEvent::Teleported { player, from, to });
             } else {
                 self.reject(
                     player,
                     format!(
-                        "téléportation refusée : {:.1} m ({} m au plus)",
+                        "téléportation refusée : {:.1} m ({:.1} m au plus pour l'instant)",
                         flat.length(),
-                        self.teleport_range
+                        self.teleport_range - spent
                     ),
                 );
             }
@@ -338,5 +381,40 @@ impl XrServer {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    fn jump(x: f32) -> RigMessage {
+        RigMessage {
+            teleport: Some(Vec3::new(x, 0.0, 0.0)),
+            ..RigMessage::default()
+        }
+    }
+
+    #[test]
+    fn teleports_share_a_distance_budget_and_stop_at_walls() {
+        let mut world = World::new();
+        let avatar = world.spawn(Transform3d::IDENTITY).id();
+        let mut xr = XrServer::default();
+        let x = |world: &World| world.get::<Transform3d>(avatar).unwrap().translation.x;
+        // Un mur en x = 11 : le trajet s'arrête devant.
+        let path = |_: Vec3, to: Vec3| Vec3::new(to.x.min(11.0), to.y, to.z);
+        xr.apply_rig(&mut world, 7, avatar, &jump(8.0), &path);
+        assert_eq!(x(&world), 8.0);
+        // Il reste 4 m : une deuxième téléportation de 5 m est refusée, une de 4 m passe.
+        xr.apply_rig(&mut world, 7, avatar, &jump(13.0), &path);
+        assert_eq!(x(&world), 8.0);
+        xr.apply_rig(&mut world, 7, avatar, &jump(12.0), &path);
+        assert_eq!(x(&world), 11.0);
+        let events = xr.drain_events();
+        assert!(
+            matches!(&events[1], XrEvent::Rejected { reason, .. } if reason.contains("4.0 m")),
+            "{events:?}"
+        );
     }
 }

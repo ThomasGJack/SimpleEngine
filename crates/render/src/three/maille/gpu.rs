@@ -1141,12 +1141,8 @@ impl MailleRenderer {
         self.active = true;
     }
 
-    /// Phase 105 : la prochaine image ne se sert pas de la pyramide de l'image précédente.
-    pub(crate) fn forget_history(&mut self) {
-        self.invalidate_hzb();
-    }
-
-    fn invalidate_hzb(&mut self) {
+    /// La pyramide ne sert plus : modèles changés, ou image suivante vue d'ailleurs (VR).
+    pub(crate) fn invalidate_hzb(&mut self) {
         if let Some(hzb) = &mut self.hzb {
             hzb.invalidate();
         }

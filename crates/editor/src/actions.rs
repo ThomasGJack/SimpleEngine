@@ -86,6 +86,16 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Hiérarchie",
         mcp: tools(&["delete_entity"]),
     },
+    EditorAction {
+        label: "glisser une entité sur une autre : l'attacher",
+        place: "Hiérarchie",
+        mcp: tools(&["attach_entity", "get_hierarchy"]),
+    },
+    EditorAction {
+        label: "Détacher",
+        place: "Hiérarchie, clic droit",
+        mcp: tools(&["detach_entity"]),
+    },
     // Menu Affichage
     EditorAction {
         label: "Cadrer la scène",
@@ -190,6 +200,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
     },
     // Inspecteur
     EditorAction {
+        label: "(nom d'un matériau réel), finition et Mouillé",
+        place: "Inspecteur (Matière réelle)",
+        mcp: tools(&["matter_list", "matter_info", "matter_apply"]),
+    },
+    EditorAction {
         label: "×",
         place: "Inspecteur (retirer le composant)",
         mcp: tools(&["remove_component"]),
@@ -208,6 +223,27 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "(glisser) position, rotation, taille",
         place: "Inspecteur, Viewport",
         mcp: tools(&["set_component"]),
+    },
+    // Phase 74 : onglet « Alliage » (couches des matériaux)
+    EditorAction {
+        label: "monter",
+        place: "Alliage (monter une couche dans la pile)",
+        mcp: tools(&["set_material_layers"]),
+    },
+    EditorAction {
+        label: "retirer",
+        place: "Alliage (retirer une couche)",
+        mcp: tools(&["set_material_layers"]),
+    },
+    EditorAction {
+        label: "défaut",
+        place: "Alliage (couleur par défaut de la couche)",
+        mcp: tools(&["set_material_layers"]),
+    },
+    EditorAction {
+        label: "(texte) description d'un matériau en couches",
+        place: "Alliage",
+        mcp: tools(&["layered_material_from_text"]),
     },
     // Phase 57 : palette, raccourcis, outils du viewport
     EditorAction {

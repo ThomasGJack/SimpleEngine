@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use se_core::{SCENE_VERSION, SceneEntity, SceneFile};
+use se_ecs::PARENT;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -33,6 +34,57 @@ fn keyed(scene: &SceneFile) -> BTreeMap<String, &SceneEntity> {
         .enumerate()
         .map(|(i, e)| (entity_key(i, e), e))
         .collect()
+}
+
+/// Scène dont les liens parent / enfant citent la clé du parent au lieu de l'`id` du fichier.
+/// Ces `id` sont renumérotés à chaque sauvegarde : comparés tels quels, deux branches qui
+/// attachent chacune un objet sembleraient se contredire.
+fn with_named_links(scene: &SceneFile) -> SceneFile {
+    let keys: BTreeMap<u64, String> = scene
+        .entities
+        .iter()
+        .enumerate()
+        .filter_map(|(i, e)| Some((e.id?, entity_key(i, e))))
+        .collect();
+    let mut out = scene.clone();
+    for entity in &mut out.entities {
+        entity.id = None;
+        if let Some(key) = se_core::parent_id(&entity.components).and_then(|id| keys.get(&id))
+            && let Some(parent) = entity
+                .components
+                .get_mut(PARENT)
+                .and_then(Value::as_object_mut)
+        {
+            parent.insert("id".to_owned(), Value::String(key.clone()));
+        }
+    }
+    out
+}
+
+/// Inverse de [`with_named_links`]. Un enfant dont le parent a disparu est détaché sur place.
+fn with_file_ids(mut entities: Vec<SceneEntity>) -> Vec<SceneEntity> {
+    let parent_key = |e: &SceneEntity| {
+        let id = e.components.get(PARENT)?.get("id")?;
+        id.as_str().map(str::to_owned)
+    };
+    let wanted: std::collections::BTreeSet<String> =
+        entities.iter().filter_map(parent_key).collect();
+    let mut ids: BTreeMap<String, u64> = BTreeMap::new();
+    for (i, entity) in entities.iter_mut().enumerate() {
+        let key = entity_key(i, entity);
+        if wanted.contains(&key) && !ids.contains_key(&key) {
+            let id = ids.len() as u64 + 1;
+            entity.id = Some(id);
+            ids.insert(key, id);
+        }
+    }
+    for entity in &mut entities {
+        if entity.components.contains_key(PARENT) {
+            let id = parent_key(entity).and_then(|k| ids.get(&k).copied());
+            se_core::set_parent_id(&mut entity.components, id);
+        }
+    }
+    entities
 }
 
 /// Différences entre deux scènes.
@@ -68,8 +120,9 @@ impl SceneDiff {
 /// Compare `from` à `to`.
 #[must_use]
 pub fn diff_scenes(from: &SceneFile, to: &SceneFile) -> SceneDiff {
-    let a = keyed(from);
-    let b = keyed(to);
+    let (from, to) = (with_named_links(from), with_named_links(to));
+    let a = keyed(&from);
+    let b = keyed(&to);
     let mut diff = SceneDiff::default();
     for (key, eb) in &b {
         match a.get(key) {
@@ -103,8 +156,13 @@ pub fn merge_scenes(
     ours: &SceneFile,
     theirs: &SceneFile,
 ) -> Result<SceneFile, Vec<String>> {
-    let kb = keyed(base);
-    let kt = keyed(theirs);
+    let (base, ours, theirs) = (
+        with_named_links(base),
+        with_named_links(ours),
+        with_named_links(theirs),
+    );
+    let kb = keyed(&base);
+    let kt = keyed(&theirs);
     let mut conflicts = Vec::new();
     let mut out = Vec::new();
     for (i, eo) in ours.entities.iter().enumerate() {
@@ -184,7 +242,7 @@ pub fn merge_scenes(
     if conflicts.is_empty() {
         Ok(SceneFile {
             version: SCENE_VERSION,
-            entities: out,
+            entities: with_file_ids(out),
         })
     } else {
         Err(conflicts)
@@ -393,6 +451,32 @@ mod tests {
             version: SCENE_VERSION,
             entities,
         }
+    }
+
+    #[test]
+    fn both_sides_can_attach_objects() {
+        let full = |v: Value| serde_json::from_value::<SceneEntity>(v).unwrap();
+        let named = |n: &str| ent(json!({ "Name": n }));
+        let parent = |n: &str| full(json!({ "id": 1, "components": { "Name": n } }));
+        let child = |n: &str| full(json!({ "components": { "Name": n, "Parent": { "id": 1 } } }));
+        let base = scene(vec![named("voiture"), named("maison")]);
+        let ours = scene(vec![parent("voiture"), named("maison"), child("roue")]);
+        let theirs = scene(vec![named("voiture"), parent("maison"), child("porte")]);
+        let merged = merge_scenes(&base, &ours, &theirs).unwrap();
+        let links: Vec<_> = merged
+            .entities
+            .iter()
+            .map(|e| (e.id, se_core::parent_id(&e.components)))
+            .collect();
+        assert_eq!(
+            links,
+            [
+                (Some(1), None),
+                (Some(2), None),
+                (None, Some(1)),
+                (None, Some(2))
+            ]
+        );
     }
 
     #[test]

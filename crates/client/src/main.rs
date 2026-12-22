@@ -86,6 +86,8 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key, ModifiersState, NamedKey};
 use winit::window::{Fullscreen, Window, WindowId};
 
+mod local_vr;
+
 /// Intervalle de vérification des images modifiées sur le disque.
 const TEXTURE_RELOAD_INTERVAL: Duration = Duration::from_millis(500);
 
@@ -94,7 +96,8 @@ const OPTIONS_LIST: &str = "--headless, --ticks, --fast, --tick-rate, --save, --
                             --mcp-config, --mcp-port, --mcp-stdio, --paused, --serve-assets, \
                             --asset-server, --asset-cache, --zones, --resources, --pak, \
                             --project, --achievement, --ui, --mods, --no-mods, --fps-limit, \
-                            --present, --latency, --profile, --depot, --modpack, --mods-update, --portal, --install, --workshop-publish";
+                            --present, --latency, --profile, --depot, --modpack, --mods-update, --portal, --install, --workshop-publish, \
+                            --vr, --vr-simulated, --no-vr, --vr-no-mirror, --vr-screenshot";
 
 /// En mode MCP stdio, la sortie standard est réservée au protocole : messages sur stderr.
 static STDOUT_RESERVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -157,6 +160,8 @@ struct Options {
     deck: bool,
     /// Écran d'UI en jeu ouvert au démarrage (`assets/ui/<nom>.seui`).
     ui: Option<String>,
+    /// Phase 84 : jouer dans un casque VR (`--vr…`).
+    vr: client::vr::VrOptions,
     /// Jeu résolu (archive ou projet) : titre, Steam, réglages du joueur.
     game: Option<GameSource>,
 }
@@ -211,10 +216,14 @@ impl Options {
             achievement: None,
             deck: false,
             ui: None,
+            vr: client::vr::VrOptions::default(),
             game: None,
         };
         let mut args = std::env::args().skip(1);
         while let Some(arg) = args.next() {
+            if options.vr.parse_flag(&arg, &mut || args.next())? {
+                continue;
+            }
             match arg.as_str() {
                 "--headless" => options.headless = true,
                 "--ticks" => options.ticks = Some(parse_number("--ticks", args.next())?),
@@ -608,6 +617,8 @@ fn build_engine(options: &Options) -> Result<Engine> {
         .world
         .insert_non_send(client::cloth_view::ClothSystem::new(asset_root(options)));
     se_audio::register_audio_components(&mut engine.registry)?;
+    // Phase 84 : objets à prendre à la main.
+    se_xr::register_xr_components(&mut engine.registry)?;
     // Phase 28 : PNJ (navigation), villes et végétation.
     se_nav::install_nav(&mut engine)?;
     se_populate::register_populate_components(&mut engine.registry)?;
@@ -620,6 +631,10 @@ fn build_engine(options: &Options) -> Result<Engine> {
     se_brain::install_brains(&mut engine, brain_root)?;
     se_brain::living::install_living(&mut engine)?;
     se_brain::talk::ecs::install_talk_engine(&mut engine, &asset_root(options))?;
+    // Matériaux réels (phase 152) : `material.*` et les `.semat` du projet.
+    if let Err(e) = se_script::install_matter(&mut engine.world, &asset_root(options)) {
+        say!("matériaux du projet : {e}");
+    }
     se_terrain::register_terrain_components(&mut engine.registry)?;
     engine
         .world
@@ -658,6 +673,7 @@ fn build_engine(options: &Options) -> Result<Engine> {
         );
         engine.world.insert_non_send(host);
         engine.world.insert_non_send(manager);
+        se_script::add_session_hooks(&mut engine.world);
         engine.add_fixed_systems(run_scripts);
     } else {
         let scripts = options
@@ -672,6 +688,7 @@ fn build_engine(options: &Options) -> Result<Engine> {
                 dir.display()
             );
             engine.world.insert_non_send(host);
+            se_script::add_session_hooks(&mut engine.world);
             engine.add_fixed_systems(run_scripts);
         }
     }
@@ -1014,6 +1031,9 @@ fn print_script_logs(engine: &mut Engine, seq: &mut u64) {
         for message in library.take_messages() {
             say!("{message}");
         }
+    }
+    for fault in engine.take_new_faults() {
+        say!("{fault}");
     }
     if let Some(host) = engine.world.get_non_send::<ScriptHost>() {
         for log in host.logs.since(*seq) {
@@ -1431,23 +1451,16 @@ impl App {
         // Une image très longue (fenêtre déplacée…) ne doit pas déclencher un rattrapage énorme.
         let elapsed = (now - self.last_frame).min(Duration::from_millis(250));
         self.last_frame = now;
-        let profiler = self
-            .engine
-            .world
-            .get_resource_or_insert_with(se_debug::ProfilerHandle::default)
-            .clone();
+        let profiler = self.profiler();
         profiler.begin_frame();
         let result = self.redraw_frame(event_loop, elapsed, &profiler);
         profiler.end_frame();
         result
     }
 
-    fn redraw_frame(
-        &mut self,
-        event_loop: &ActiveEventLoop,
-        elapsed: Duration,
-        profiler: &se_debug::ProfilerHandle,
-    ) -> Result<()> {
+    /// MCP, plateforme, logique à pas fixe, console : tout ce qui ne dépend pas de l'écran
+    /// (commun à la fenêtre et au casque).
+    fn game_logic(&mut self, elapsed: Duration, profiler: &se_debug::ProfilerHandle) {
         if let Some(mcp) = &mut self.mcp {
             let _s = profiler.scope("mcp");
             mcp.pump(&mut self.engine);
@@ -1469,6 +1482,40 @@ impl App {
             say!("{message}");
         }
         pump_console(self.console.as_ref(), &mut self.engine);
+    }
+
+    fn profiler(&mut self) -> se_debug::ProfilerHandle {
+        self.engine
+            .world
+            .get_resource_or_insert_with(se_debug::ProfilerHandle::default)
+            .clone()
+    }
+
+    /// Logique d'une image du casque (phase 84).
+    fn logic(&mut self, elapsed: Duration) {
+        let profiler = self.profiler();
+        self.game_logic(elapsed, &profiler);
+        print_script_logs(&mut self.engine, &mut self.log_seq);
+    }
+
+    /// `true` quand `--seconds` ou `--ticks` est atteint.
+    fn time_is_up(&self) -> bool {
+        self.options
+            .seconds
+            .is_some_and(|limit| self.started.elapsed().as_secs_f64() >= limit)
+            || self
+                .options
+                .ticks
+                .is_some_and(|max| self.engine.tick_count() >= max)
+    }
+
+    fn redraw_frame(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        elapsed: Duration,
+        profiler: &se_debug::ProfilerHandle,
+    ) -> Result<()> {
+        self.game_logic(elapsed, profiler);
         self.frame_ui(event_loop);
         print_script_logs(&mut self.engine, &mut self.log_seq);
 
@@ -1516,15 +1563,7 @@ impl App {
                 self.update_title();
             }
         }
-        if self
-            .options
-            .seconds
-            .is_some_and(|limit| self.started.elapsed().as_secs_f64() >= limit)
-            || self
-                .options
-                .ticks
-                .is_some_and(|max| self.engine.tick_count() >= max)
-        {
+        if self.time_is_up() {
             event_loop.exit();
         }
         Ok(())
@@ -1625,11 +1664,26 @@ fn run_with_window(mut options: Options) -> Result<()> {
     let Ok(platform) = start_platform(&mut options) else {
         return Ok(());
     };
+    let project = options.game.as_ref().map(|g| &g.project);
+    let display = client::vr::VrDisplay::open(
+        &options.vr,
+        project.is_some_and(|p| p.vr),
+        project.map_or(ENGINE_NAME, |p| &p.name),
+        &asset_root(&options),
+    )?;
     let mut engine = build_engine(&options)?;
     engine.world.insert_resource(platform);
     let mut asset_server = start_asset_server(&options)?;
     let streamer = start_streamer(&options)?;
     let mcp = start_mcp(&options, true, &mut asset_server)?;
+    if let Some(display) = display {
+        let vr = options.vr.clone();
+        let app = App::new(options, engine, mcp, streamer, asset_server);
+        let mut host = local_vr::LocalVr::new(app);
+        display.run(&vr, &mut host)?;
+        let mut app = host.close();
+        return save_if_asked(&mut app.engine, app.options.save.as_deref());
+    }
     let event_loop = EventLoop::new().context("création de la boucle d'événements impossible")?;
     event_loop.set_control_flow(ControlFlow::Poll);
     let mut app = App::new(options, engine, mcp, streamer, asset_server);

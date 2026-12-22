@@ -20,6 +20,8 @@ mod cine;
 mod code;
 mod collab;
 mod deploy;
+mod layers;
+mod matter;
 mod particles;
 mod pixel;
 mod profiler;
@@ -28,6 +30,7 @@ pub use brain::BrainPanel;
 pub use cine::CinePanel;
 pub use collab::CollabWindow;
 pub use deploy::DeployWindow;
+pub use layers::LayersPanel;
 pub use particles::ParticlesPanel;
 pub use talk::TalkPanel;
 mod reflection;
@@ -70,6 +73,8 @@ pub enum Tab {
     Reflection,
     /// Phase 23 : réglage des émetteurs de particules.
     Particles,
+    /// Phase 74 : couches des matériaux (Alliage).
+    Layers,
     /// Phase 67 : mini IA (entraînement, courbe, vue fantôme).
     Brains,
     /// Éditeur de code Luau (phase 58).
@@ -127,6 +132,7 @@ impl Tab {
             Self::Cinematic => "Cinématique",
             Self::Reflection => "Réflexion IA",
             Self::Particles => "Particules",
+            Self::Layers => "Alliage",
             Self::Brains => "Instinct",
             Self::Code => "Code",
             Self::Git => "Git",
@@ -148,6 +154,7 @@ pub fn default_layout() -> DockState<Tab> {
         Tab::Cinematic,
         Tab::Reflection,
         Tab::Particles,
+        Tab::Layers,
         Tab::Brains,
         Tab::Code,
         Tab::UiEditor,
@@ -244,6 +251,8 @@ pub struct EditorUi {
     /// Fenêtre Paramètres ouverte.
     pub show_settings: bool,
     hierarchy_filter: String,
+    /// Recherche de la section « Matière réelle » de l'inspecteur.
+    matter: matter::MatterPicker,
     json_buffers: std::collections::HashMap<(u64, String), String>,
     /// Valeur d'origine de chaque éditeur JSON : tant que le texte n'a pas été
     /// modifié, il suit la valeur vivante (utile pendant la lecture).
@@ -272,6 +281,7 @@ pub struct EditorUi {
     pub reflection: ReflectionPanel,
     /// Panneau « Particules » (phase 23).
     pub particles: ParticlesPanel,
+    pub layers: LayersPanel,
     /// Panneau « Instinct » (mini IA) (phase 67).
     pub brain: BrainPanel,
     /// Panneau Code (Luau).
@@ -327,6 +337,7 @@ impl Default for EditorUi {
             dock: default_layout(),
             show_settings: false,
             hierarchy_filter: String::new(),
+            matter: matter::MatterPicker::default(),
             json_buffers: std::collections::HashMap::new(),
             json_bases: std::collections::HashMap::new(),
             transform_drag: TransformDrag::default(),
@@ -346,6 +357,7 @@ impl Default for EditorUi {
             cine: CinePanel::default(),
             reflection: ReflectionPanel::default(),
             particles: ParticlesPanel::default(),
+            layers: LayersPanel::default(),
             brain: BrainPanel::default(),
             code: CodePanel::default(),
             git: GitPanel::default(),
@@ -1301,6 +1313,7 @@ impl TabViewer for Viewer<'_> {
             Tab::Cinematic => self.cine_ui(ui),
             Tab::Reflection => self.reflection_ui(ui),
             Tab::Particles => self.particles_ui(ui),
+            Tab::Layers => self.layers_ui(ui),
             Tab::Code => self.code_ui(ui),
             Tab::Git => self.git_ui(ui),
             Tab::UiEditor => self.ui_editor_ui(ui),
@@ -1456,6 +1469,7 @@ impl Viewer<'_> {
                     && let Some(mut t) = self.state.engine.world.get_mut::<se_ecs::Transform>(e)
                 {
                     t.translation = target;
+                    se_ecs::refresh_children(&mut self.state.engine.world, e);
                 }
             }
             if response.drag_stopped()
@@ -1593,6 +1607,7 @@ impl Viewer<'_> {
                 } else {
                     t.scale = start.scale * (distance / d0);
                 }
+                se_ecs::refresh_children(&mut self.state.engine.world, e);
             }
         }
         if response.drag_stopped()
@@ -1625,11 +1640,20 @@ impl Viewer<'_> {
         );
         ui.add_space(4.0);
         let filter = self.ui_state.hierarchy_filter.to_lowercase();
-        let ids = existing_ids(&mut self.state.engine.world);
+        // Phase 110 : arbre. Avec un filtre, la liste est à plat.
+        let rows = if filter.is_empty() {
+            self.state.hierarchy_rows()
+        } else {
+            existing_ids(&mut self.state.engine.world)
+                .into_iter()
+                .map(|id| (id, 0))
+                .collect()
+        };
+        let mut attach: Option<(EntityId, Option<EntityId>)> = None;
         egui::ScrollArea::vertical()
             .auto_shrink(false)
             .show(ui, |ui| {
-                for id in ids {
+                for (id, depth) in rows {
                     let name = entity_name(self.state, id);
                     if !filter.is_empty() && !name.to_lowercase().contains(&filter) {
                         continue;
@@ -1652,16 +1676,59 @@ impl Viewer<'_> {
                             .color(color::ACCENT)
                             .small()
                     };
-                    let r = ui.add(
-                        egui::Button::selectable(selected, RichText::new(label))
-                            .right_text(right)
-                            .min_size(egui::vec2(ui.available_width(), 22.0)),
-                    );
+                    let r = ui
+                        .horizontal(|ui| {
+                            ui.add_space(depth as f32 * 14.0);
+                            ui.add(
+                                egui::Button::selectable(selected, RichText::new(label))
+                                    .right_text(right)
+                                    .sense(egui::Sense::click_and_drag())
+                                    .min_size(egui::vec2(ui.available_width(), 22.0)),
+                            )
+                        })
+                        .inner;
                     if r.clicked() {
                         self.state.selected = Some(id);
                     }
+                    r.dnd_set_drag_payload(id);
+                    if r.dnd_hover_payload::<EntityId>()
+                        .is_some_and(|dragged| *dragged != id)
+                    {
+                        ui.painter().rect_stroke(
+                            r.rect,
+                            4.0,
+                            egui::Stroke::new(1.5, color::ACCENT),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
+                    if let Some(dragged) = r.dnd_release_payload::<EntityId>()
+                        && *dragged != id
+                    {
+                        attach = Some((*dragged, Some(id)));
+                    }
+                    if depth > 0 {
+                        r.context_menu(|ui| {
+                            if ui.button("Détacher").clicked() {
+                                attach = Some((id, None));
+                                ui.close();
+                            }
+                        });
+                    }
+                    r.on_hover_text(
+                        "Glisser sur une autre entité pour l'y attacher ; dans le vide sous la \
+                         liste (ou clic droit) pour la détacher",
+                    );
+                }
+                // Le vide sous la liste : lâcher ici détache.
+                let rest = ui.available_size().max(egui::vec2(0.0, 24.0));
+                let (_, empty) = ui.allocate_exact_size(rest, egui::Sense::hover());
+                if let Some(dragged) = empty.dnd_release_payload::<EntityId>() {
+                    attach = Some((*dragged, None));
                 }
             });
+        if let Some((child, parent)) = attach {
+            self.state.attach_entity(child, parent);
+        }
     }
 
     fn inspector_ui(&mut self, ui: &mut Ui) {
@@ -1705,6 +1772,9 @@ impl Viewer<'_> {
                 *buffer = name.clone();
             }
         }
+
+        ui.add_space(6.0);
+        self.matter_ui(ui, id, entity);
 
         let mut remove = None;
         for (name, value) in &components {
@@ -1839,6 +1909,7 @@ impl Viewer<'_> {
         {
             // Aperçu en direct ; la commande annulable est créée au relâchement.
             *live = t;
+            se_ecs::refresh_children(&mut self.state.engine.world, entity);
         }
         let dragging = responses.iter().any(egui::Response::dragged);
         let focused = responses.iter().any(egui::Response::has_focus);
@@ -2136,6 +2207,7 @@ fn commit_transform(state: &mut EditorState, id: EntityId, original: Value) {
         .engine
         .registry
         .insert(&mut entity, "Transform", original);
+    se_ecs::refresh_children(&mut state.engine.world, e);
     state.execute(Command::SetComponent {
         id,
         name: "Transform".into(),

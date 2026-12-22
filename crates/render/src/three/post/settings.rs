@@ -452,6 +452,55 @@ impl LueurMode {
     }
 }
 
+/// Phase 75 — Vitrail : façon de mélanger les objets transparents (sans tri).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TransparencyMode {
+    /// Exacte : chaque pixel garde la liste de ses fragments transparents, triés par
+    /// profondeur à l'affichage (les plus proches d'abord, `max_layers` au plus).
+    #[default]
+    Exact,
+    /// Approchée (« weighted blended ») : une seule passe, pondérée par la distance, sans
+    /// mémoire par pixel ; repli des petits PC.
+    Weighted,
+}
+
+impl TransparencyMode {
+    /// Nom écrit dans les réglages.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Exact => "exact",
+            Self::Weighted => "weighted",
+        }
+    }
+}
+
+/// Phase 75 — Vitrail : transparence indépendante de l'ordre (verre, eau, fumée, feuillage
+/// translucide qui se croisent).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Transparency {
+    /// Exacte (listes par pixel) ou approchée (weighted blended).
+    pub mode: TransparencyMode,
+    /// Couches transparentes gardées par pixel en mode exact (4 à 32) ; au-delà, les plus
+    /// lointaines sont ignorées.
+    pub max_layers: u32,
+    /// Mémoire des fragments en mode exact : fragments moyens par pixel (1 à 16). Ce qui
+    /// dépasse est mélangé en mode approché.
+    pub fragments_per_pixel: u32,
+}
+
+impl Default for Transparency {
+    fn default() -> Self {
+        Self {
+            mode: TransparencyMode::Exact,
+            max_layers: 16,
+            fragments_per_pixel: 8,
+        }
+    }
+}
+
 /// Phase 70 — Lueur : éclairage global dynamique (champs de distance, cache monde, cache de
 /// radiance). Quand il est actif, les sondes de la phase 20 (`gi`) ne sont pas utilisées.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -795,6 +844,9 @@ pub struct PostSettings {
     pub reflections: Reflections,
     /// Éclairage global dynamique Lueur (phase 70).
     pub lueur: Lueur,
+    /// Transparence sans tri Vitrail (phase 75).
+    #[serde(default)]
+    pub transparency: Transparency,
     /// Ray tracing matériel complet (phase 104).
     pub ray_tracing: RayTracingSettings,
     /// Objets écartés avant le dessin (phase 91).
@@ -819,7 +871,7 @@ impl Default for PostSettings {
 }
 
 /// Noms des effets réglables un par un (clés JSON de [`PostSettings`]).
-pub const EFFECT_NAMES: [&str; 18] = [
+pub const EFFECT_NAMES: [&str; 19] = [
     "exposure",
     "bloom",
     "color_grading",
@@ -836,6 +888,7 @@ pub const EFFECT_NAMES: [&str; 18] = [
     "gi",
     "reflections",
     "lueur",
+    "transparency",
     "ray_tracing",
     "myriade",
 ];
@@ -869,6 +922,7 @@ impl PostSettings {
             gi: Gi::default(),
             reflections: Reflections::default(),
             lueur: Lueur::default(),
+            transparency: Transparency::default(),
             ray_tracing: RayTracingSettings::default(),
             culling: Culling::default(),
             streaming: Streaming::default(),
@@ -879,6 +933,10 @@ impl PostSettings {
         };
         match quality {
             Quality::Low => Self {
+                transparency: Transparency {
+                    mode: TransparencyMode::Weighted,
+                    ..base.transparency
+                },
                 streaming: Streaming {
                     budget_mb: 768,
                     ..base.streaming
@@ -1113,6 +1171,30 @@ impl PostSettings {
         s
     }
 
+    /// Phase 84 : ces réglages adaptés à un casque VR. Les deux yeux partagent le même
+    /// moteur de rendu : tout ce qui s'appuie sur l'image précédente (TAA, flou de
+    /// mouvement, occlusion, ray tracing hybride) est coupé, comme les effets d'objectif
+    /// (grain, aberration, profondeur de champ, vignettage) et les reflets en espace écran,
+    /// qui diffèrent d'un œil à l'autre et fatiguent la vue. L'anticrénelage passe par le
+    /// MSAA, plus net de près.
+    #[must_use]
+    pub fn for_vr(&self) -> Self {
+        let mut s = self.clone();
+        s.anti_aliasing = AntiAliasing::None;
+        s.msaa = if s.quality == Quality::Low { 2 } else { 4 };
+        s.motion_blur.enabled = false;
+        s.depth_of_field.enabled = false;
+        s.grain.enabled = false;
+        s.chromatic_aberration.enabled = false;
+        s.vignette.enabled = false;
+        s.ssr.enabled = false;
+        s.culling.occlusion = false;
+        s.ray_tracing.enabled = false;
+        s.myriade.stochastic = false;
+        s.budget.enabled = false;
+        s
+    }
+
     /// Réglages bornés à des valeurs sûres (l'IA peut envoyer n'importe quoi).
     #[must_use]
     pub fn sanitized(&self) -> Self {
@@ -1177,6 +1259,8 @@ impl PostSettings {
         s.lueur.voxel_size = finite_or(s.lueur.voxel_size, 0.25).clamp(0.05, 2.0);
         s.lueur.rays_per_probe = s.lueur.rays_per_probe.clamp(16, 64);
         s.lueur.response = finite_or(s.lueur.response, 0.15).clamp(0.02, 5.0);
+        s.transparency.max_layers = s.transparency.max_layers.clamp(4, 32);
+        s.transparency.fragments_per_pixel = s.transparency.fragments_per_pixel.clamp(1, 16);
         let rt = &mut s.ray_tracing;
         rt.shadow_softness = finite_or(rt.shadow_softness, 0.5).clamp(0.0, 10.0);
         rt.shadow_samples = rt.shadow_samples.clamp(1, 8);
@@ -1233,6 +1317,21 @@ mod tests {
         assert_eq!(s.msaa, 4);
         assert_eq!(s.bloom.levels, 7);
         assert_eq!(s.ssr.steps, 8);
+    }
+
+    #[test]
+    fn transparency_is_weighted_on_low_and_exact_from_medium() {
+        assert_eq!(
+            PostSettings::preset(Quality::Low).transparency.mode,
+            TransparencyMode::Weighted
+        );
+        assert_eq!(
+            PostSettings::preset(Quality::Medium).transparency.mode,
+            TransparencyMode::Exact
+        );
+        let mut s = PostSettings::default();
+        s.transparency.max_layers = 500;
+        assert_eq!(s.sanitized().transparency.max_layers, 32);
     }
 
     #[test]

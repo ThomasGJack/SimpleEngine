@@ -14,7 +14,7 @@ pub use settings::{
     AntiAliasing, Bloom, Cadence, ColorGrading, ContactShadows, Culling, DepthOfField,
     EFFECT_NAMES, Exposure, FrameBudget, Gi, Lueur, LueurMode, MotionBlur, Myriade, PostSettings,
     Quality, RayTracingSettings, Reflections, ShadowFilter, Shadows, SimpleEffect, Ssao, Ssr,
-    Streaming, Tonemap, Vignette,
+    Streaming, Tonemap, Transparency, TransparencyMode, Vignette,
 };
 
 use glam::{Mat4, Vec3, Vec4};

@@ -1,0 +1,146 @@
+# Fichier produit par tools/materials/import_sources.py : ne pas l'éditer à la main.
+version = 1
+family = "textile"
+temperature = 293.15
+
+[[material]]
+id = "carpet"
+name_fr = "Moquette"
+name_en = "Carpet"
+aliases = ["tapis"]
+tags = ["textile"]
+finish = "raw"
+shading = "cloth"
+color = { value = [0.198, 0.159, 0.133], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+sound_absorption = { value = [0.09, 0.08, 0.21, 0.26, 0.27, 0.37], unit = "1 (125 Hz à 4 kHz)", source = "vorlander", note = "10 mm soft carpet on concrete" }
+density = { value = 200.0, unit = "kg/m3", source = "en-12524" }
+specific_heat = { value = 1300.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 0.06, unit = "W/(m.K)", source = "en-12524" }
+
+[[material]]
+id = "felt"
+name_fr = "Feutre"
+name_en = "Felt"
+tags = ["textile"]
+finish = "raw"
+shading = "cloth"
+color = { value = [0.159, 0.15, 0.138], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+sound_absorption = { value = [0.02, 0.02, 0.05, 0.15, 0.3, 0.4, 0.4], unit = "1 (125 Hz à 8 kHz)", source = "vorlander", note = "Needle felt 5 mm stuck to concrete" }
+density = { value = 185.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "wool_underlay"
+name_fr = "Laine tissée (sous-couche)"
+name_en = "Wool underlay"
+aliases = ["laine", "wool"]
+tags = ["textile"]
+finish = "raw"
+shading = "cloth"
+color = { value = [0.687, 0.624, 0.497], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 200.0, unit = "kg/m3", source = "en-12524" }
+specific_heat = { value = 1300.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 0.06, unit = "W/(m.K)", source = "en-12524" }
+
+[[material]]
+id = "cotton_curtain"
+name_fr = "Rideau de coton"
+name_en = "Cotton curtain"
+aliases = ["coton", "cotton", "tissu"]
+tags = ["textile"]
+finish = "raw"
+shading = "cloth"
+color = { value = [0.694, 0.644, 0.539], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+sound_absorption = { value = [0.3, 0.45, 0.65, 0.56, 0.59, 0.71, 0.71], unit = "1 (125 Hz à 8 kHz)", source = "vorlander", note = "Cotton curtains (0.5 kg/m2) draped to 3/4 area approx. 130 mm from wall" }
+
+[[material]]
+id = "velvet"
+name_fr = "Velours"
+name_en = "Velvet"
+tags = ["textile"]
+finish = "raw"
+shading = "cloth"
+color = { value = [0.102, 0.0137, 0.0242], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+sound_absorption = { value = [0.05, 0.12, 0.35, 0.45, 0.38, 0.36, 0.36], unit = "1 (125 Hz à 8 kHz)", source = "vorlander", note = "Tight velvet curtains" }
+
+[[material]]
+id = "silk_spider"
+name_fr = "Soie d'araignée"
+name_en = "Spider silk"
+tags = ["textile"]
+finish = "raw"
+shading = "cloth"
+color = { value = [0.863, 0.839, 0.776], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+young_modulus = { value = 3.0, unit = "GPa", source = "openstax-young", range = [3.0, 10.0], note = "sources en désaccord, marge élargie (biological-materials)" }
+tensile_strength = { value = 1100.0, unit = "MPa", source = "biological-materials" }
+
+[[material]]
+id = "silk_cocoon"
+name_fr = "Soie de cocon"
+name_en = "Cocoon silk"
+aliases = ["soie", "silk"]
+tags = ["textile"]
+finish = "raw"
+shading = "cloth"
+color = { value = [0.863, 0.791, 0.624], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+young_modulus = { value = 6.0, unit = "GPa", source = "openstax-young" }
+tensile_strength = { value = 600.0, unit = "MPa", source = "biological-materials" }
+
+[[material]]
+id = "rayon"
+name_fr = "Rayonne"
+name_en = "Rayon"
+tags = ["textile"]
+finish = "raw"
+shading = "cloth"
+color = { value = [0.839, 0.807, 0.738], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1160.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "cellulose_fibre"
+name_fr = "Fibre de cellulose"
+name_en = "Cellulose fibre"
+tags = ["textile"]
+finish = "raw"
+shading = "cloth"
+color = { value = [0.863, 0.823, 0.723], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1500.0, unit = "kg/m3", source = "pnnl-15870", range = [1500.0, 1520.0], check = { value = 1520.0, source = "biological-materials" } }
+young_modulus = { value = 137.5, unit = "GPa", source = "biological-materials", range = [110.0, 165.0] }
+tensile_strength = { value = 880.0, unit = "MPa", source = "biological-materials", range = [750.0, 1010.0] }
+
+[[material]]
+id = "kevlar"
+name_fr = "Kevlar"
+name_en = "Kevlar"
+aliases = ["aramide"]
+tags = ["textile"]
+finish = "raw"
+shading = "cloth"
+color = { value = [0.672, 0.462, 0.0595], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1440.0, unit = "kg/m3", source = "wikipedia-strength" }
+tensile_strength = { value = 2960.0, unit = "MPa", source = "wikipedia-strength", range = [2920.0, 3000.0] }
+
+[[material]]
+id = "mineral_wool"
+name_fr = "Laine minérale"
+name_en = "Mineral wool"
+aliases = ["laine de roche", "rockwool"]
+tags = ["textile", "foam"]
+finish = "raw"
+shading = "cloth"
+color = { value = [0.565, 0.392, 0.0844], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+sound_absorption = { value = [0.23, 0.59, 0.86, 0.86, 0.86, 0.86, 0.86], unit = "1 (125 Hz à 8 kHz)", source = "vorlander", note = "Rockwool thickness = 50 mm, 40 kg/m3" }
+density = { value = 32.0, unit = "kg/m3", source = "ashrae" }
+specific_heat = { value = 840.0, unit = "J/(kg.K)", source = "ashrae" }
+thermal_conductivity = { value = 0.04, unit = "W/(m.K)", source = "ashrae" }
+
+[[material]]
+id = "glass_wool"
+name_fr = "Laine de verre"
+name_en = "Glass wool"
+tags = ["textile", "foam"]
+finish = "raw"
+shading = "cloth"
+color = { value = [0.768, 0.552, 0.0823], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 12.0, unit = "kg/m3", source = "ashrae" }
+specific_heat = { value = 840.0, unit = "J/(kg.K)", source = "ashrae" }
+thermal_conductivity = { value = 0.043, unit = "W/(m.K)", source = "ashrae" }
