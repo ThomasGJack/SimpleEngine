@@ -94,6 +94,12 @@ pub struct Sphere {
     pub radius: f32,
 }
 
+impl Default for Sphere {
+    fn default() -> Self {
+        Self::unknown()
+    }
+}
+
 impl Sphere {
     /// Sphère de la boîte locale `(lo, hi)` placée par `transform`, agrandie de `inflate`
     /// (os et blend shapes qui sortent de la boîte de repos).
@@ -208,6 +214,27 @@ type Indexed = (usize, (Vec<u32>, ViewCounts));
 /// Côté minimal d'une case, en mètres.
 const MIN_CELL: f32 = 8.0;
 
+/// Trie des indices tous différents, inférieurs à `total`. Quand ils sont nombreux, un bit par
+/// objet puis un parcours : bien plus rapide qu'un tri par comparaisons, même résultat.
+fn sort_indices(list: &mut Vec<u32>, total: usize) {
+    if list.len() < 1024 || list.len() < total / 32 {
+        list.sort_unstable();
+        return;
+    }
+    let mut bits = vec![0u64; total.div_ceil(64)];
+    for &i in list.iter() {
+        bits[i as usize / 64] |= 1 << (i % 64);
+    }
+    list.clear();
+    for (word, &b) in bits.iter().enumerate() {
+        let mut rest = b;
+        while rest != 0 {
+            list.push(word as u32 * 64 + rest.trailing_zeros());
+            rest &= rest - 1;
+        }
+    }
+}
+
 impl CullGrid {
     /// Range `spheres` (indices = positions dans la liste d'instances).
     pub fn build(&mut self, spheres: &[Sphere]) {
@@ -297,7 +324,7 @@ impl CullGrid {
             };
         }
         let mut counts = self.query_cells(spheres, frustum, size, 0..self.boxes.len(), true, out);
-        out.sort_unstable();
+        sort_indices(out, self.total);
         counts.kept = out.len() as u32;
         counts
     }
@@ -453,6 +480,22 @@ mod tests {
         let proj = glam::camera::rh::proj::directx::perspective_infinite(1.0, 1.0, 0.1);
         let f = Frustum::from_view_proj(proj * view);
         assert_ne!(f.sphere(Vec3::new(0.0, 0.0, -10_000.0), 1.0), Side::Outside);
+    }
+
+    #[test]
+    fn many_indices_are_sorted_like_the_standard_sort() {
+        for (total, step) in [(5_000usize, 1usize), (5_000, 3), (130_001, 2), (64, 1)] {
+            let mut list: Vec<u32> = (0..total)
+                .step_by(step)
+                .map(|i| (i * 7 % total) as u32)
+                .collect();
+            list.sort_unstable();
+            list.dedup();
+            let expected = list.clone();
+            list.reverse();
+            sort_indices(&mut list, total);
+            assert_eq!(list, expected);
+        }
     }
 
     #[test]

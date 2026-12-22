@@ -143,6 +143,13 @@ impl Session {
                 session.version
             )));
         }
+        // Laisse de la marge au compteur de ticks pendant la relecture.
+        if session.start_tick > u64::MAX / 2 {
+            return Err(CoreError::Session(format!(
+                "{origin} : start_tick {} démesuré",
+                session.start_tick
+            )));
+        }
         Ok(session)
     }
 

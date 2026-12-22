@@ -34,6 +34,7 @@ pub const TRACKED_EXTENSIONS: &[&str] = &[
     "png",
     "jpg",
     "jpeg",
+    "hdr",
     "ktx2",
     "cube",
     "ogg",
@@ -76,7 +77,8 @@ const UNTRACKED_DIRS: &[&str] = &["resources", "i18n"];
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct ImportSettings {
-    /// Compression au build : `auto`, `bc7` ou `png` (absent : réglage du projet).
+    /// Compression au build : `auto`, `compressed` (ou `bc7`, son ancien nom) ou `png`
+    /// (absent : réglage du projet). Le format vient de la machine visée.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub compress: Option<String>,
     /// Plus grand côté au build, en pixels : l'image est réduite si elle dépasse.
@@ -103,10 +105,10 @@ impl ImportSettings {
     /// Valeur inconnue, avec celles qui sont acceptées.
     pub fn validate(&self) -> Result<(), String> {
         if let Some(c) = &self.compress
-            && !["auto", "bc7", "png"].contains(&c.as_str())
+            && !["auto", "compressed", "bc7", "png"].contains(&c.as_str())
         {
             return Err(format!(
-                "compress « {c} » inconnu ; valeurs : auto, bc7, png"
+                "compress « {c} » inconnu ; valeurs : auto, compressed, png"
             ));
         }
         if let Some(f) = &self.filter

@@ -12,7 +12,7 @@ use glam::{Vec2, Vec3};
 use image::{ImageFormat, Rgb, RgbImage};
 use serde::Serialize;
 
-use crate::acoustics::{Acoustics, Listener, OPEN_CUTOFF_HZ, Source};
+use crate::acoustics::{Acoustics, Listener, OPEN_CUTOFF_HZ, Obstacle, Source};
 use crate::components::{AudioEmitter, collect_acoustics, entity_pose};
 use crate::spatial::emitter_source;
 
@@ -103,19 +103,46 @@ pub fn render_audio_map(
         })
         .collect();
 
+    let nowhere = (Vec2::INFINITY, Vec2::NEG_INFINITY);
+    let reach = sources.iter().fold(nowhere, |(low, high), s| {
+        let p = to_plane(s.position, plane);
+        (low.min(p - s.max_distance), high.max(p + s.max_distance))
+    });
     let mut lo = Vec2::splat(f32::INFINITY);
     let mut hi = Vec2::splat(f32::NEG_INFINITY);
     let mut grow = |p: Vec2| {
         lo = lo.min(p);
         hi = hi.max(p);
     };
-    for z in &acoustics.zones {
+    for z in acoustics.zones() {
         grow(to_plane(z.bounds.center - z.bounds.half, plane));
         grow(to_plane(z.bounds.center + z.bounds.half, plane));
     }
-    for o in &acoustics.obstacles {
-        grow(to_plane(o.bounds.center - o.bounds.half, plane));
-        grow(to_plane(o.bounds.center + o.bounds.half, plane));
+    // Un sol ou un plafond n'est pas un mur : il cacherait toute la carte.
+    let walls: Vec<&Obstacle> = acoustics
+        .obstacles()
+        .iter()
+        .filter(|o| {
+            plane == MapPlane::Xy || {
+                let half = o.block.bounds().half;
+                half.y > 0.25 || half.x.min(half.z) < 0.5
+            }
+        })
+        .collect();
+    for o in &walls {
+        let b = o.block.bounds();
+        let (near, far) = (
+            to_plane(b.center - b.half, plane),
+            to_plane(b.center + b.half, plane),
+        );
+        if o.explicit {
+            grow(near);
+            grow(far);
+        } else if far.cmpge(reach.0).all() && near.cmple(reach.1).all() {
+            // Un mur du décor n'agrandit la carte que là où une source s'entend.
+            grow(near.max(reach.0));
+            grow(far.min(reach.1));
+        }
     }
     for s in &sources {
         grow(to_plane(s.position, plane));
@@ -145,42 +172,42 @@ pub fn render_audio_map(
             MapPlane::Xy => Vec3::new(u, hi.y - (py as f32 + 0.5) / ppm, 0.0),
         }
     };
+    // Le son est calculé tous les `step` pixels : chercher les passages coûte plus cher.
+    let step = CELL.max((w * h / MAX_CELLS).isqrt() + 1);
     let mut img = RgbImage::new(w, h);
-    for py in 0..h {
-        for px in 0..w {
-            let p = world_at(px, py);
-            img.put_pixel(px, py, sound_color(&acoustics, &sources, p));
+    for y in (0..h).step_by(step as usize) {
+        for x in (0..w).step_by(step as usize) {
+            let p = world_at((x + step / 2).min(w - 1), (y + step / 2).min(h - 1));
+            let color = sound_color(&acoustics, &sources, p, plane);
+            for py in y..(y + step).min(h) {
+                for px in x..(x + step).min(w) {
+                    img.put_pixel(px, py, color);
+                }
+            }
         }
     }
     // Contours des pièces, murs, sources.
     for py in 0..h {
         for px in 0..w {
             let p = world_at(px, py);
-            if acoustics.obstacles.iter().any(|o| {
-                let mut q = p;
-                if plane == MapPlane::Xz {
-                    q.y = o.bounds.center.y;
-                }
-                o.bounds.contains(q)
-            }) {
-                let a = acoustics
-                    .obstacles
-                    .iter()
-                    .filter(|o| {
-                        let mut q = p;
-                        if plane == MapPlane::Xz {
-                            q.y = o.bounds.center.y;
-                        }
-                        o.bounds.contains(q)
-                    })
-                    .map(|o| o.absorption)
-                    .fold(0.0_f32, f32::max);
+            let solid = walls
+                .iter()
+                .filter(|o| {
+                    let mut q = p;
+                    if plane == MapPlane::Xz {
+                        q.y = o.block.center.y;
+                    }
+                    o.block.contains(q)
+                })
+                .map(|o| o.surface.blocked_share())
+                .reduce(f32::max);
+            if let Some(a) = solid {
                 let v = (120.0 + 135.0 * a) as u8;
                 img.put_pixel(px, py, Rgb([v, v, v]));
                 continue;
             }
             let edge = 1.0 / ppm;
-            for z in &acoustics.zones {
+            for z in acoustics.zones() {
                 let c = to_plane(z.bounds.center, plane);
                 let half = to_plane(z.bounds.half, plane);
                 let d = (to_plane(p, plane) - c).abs();
@@ -224,10 +251,14 @@ pub fn render_audio_map(
     })
 }
 
-fn sound_color(acoustics: &Acoustics, sources: &[Source], p: Vec3) -> Rgb<u8> {
-    let listener = Listener {
-        position: p,
-        right: Vec3::X,
+/// Côté d'une case de calcul (pixels), et nombre de cases au plus.
+const CELL: u32 = 3;
+const MAX_CELLS: u32 = 12_000;
+
+fn sound_color(acoustics: &Acoustics, sources: &[Source], p: Vec3, plane: MapPlane) -> Rgb<u8> {
+    let listener = match plane {
+        MapPlane::Xz => Listener::new(p, Vec3::X),
+        MapPlane::Xy => Listener::flat(p),
     };
     let mut loud = 0.0_f32;
     let mut muffled = 0.0_f32;
@@ -237,7 +268,8 @@ fn sound_color(acoustics: &Acoustics, sources: &[Source], p: Vec3) -> Rgb<u8> {
         let dull = 1.0 - (hearing.cutoff_hz / OPEN_CUTOFF_HZ).clamp(0.0, 1.0);
         muffled = muffled.max(dull * hearing.gain.sqrt());
     }
-    let reverb = acoustics.ambience(p).reverb.mix;
+    let zone = acoustics.zone_at(p);
+    let reverb = zone.and_then(|z| z.reverb).map_or(0.03, |r| r.mix);
     let l = loud.clamp(0.0, 1.0).sqrt();
     let clear = l * (1.0 - muffled);
     let r = 255.0 * clear;

@@ -5,10 +5,11 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
+use crate::outline::{Outline, Row};
 use bevy_ecs::entity::Entity;
 use client::capture::Capturer;
 use se_command::{
-    Command, CommandError, CommandHistory, CommandOutput, CommandSource, EntityId, IdAllocator,
+    Command, CommandError, CommandHistory, CommandOutput, CommandSource, EntityId, HistoryStacks,
     assign_ids, entity_by_id, existing_ids,
 };
 use se_core::{Engine, SceneOrder};
@@ -45,6 +46,18 @@ struct PlaySnapshot {
     entities: Vec<(EntityId, Option<u64>, SerializedComponents)>,
     /// La scène était enregistrée au lancement : Stop la remet dans cet état.
     was_saved: bool,
+    /// Annulations possibles au lancement : celles de la partie n'ont plus de sens après Stop.
+    history: HistoryStacks,
+}
+
+/// Changement de scène fait par une commande annulable (outils MCP `load_scene`,
+/// `new_scene`) : annuler ou rétablir la commande change aussi le fichier ouvert.
+#[derive(Debug, Clone)]
+struct SceneJump {
+    serial: u64,
+    before: Option<PathBuf>,
+    after: Option<PathBuf>,
+    undone: bool,
 }
 
 /// Mode d'exécution affiché dans la barre d'outils.
@@ -69,6 +82,12 @@ pub struct EditorState {
     snapshot: Option<PlaySnapshot>,
     /// Entité sélectionnée.
     pub selected: Option<EntityId>,
+    /// Le reste d'une sélection multiple (voir [`EditorState::selection`]).
+    pub(crate) others: crate::selection::Others,
+    /// Aimantation des déplacements à la souris.
+    pub snap: crate::placing::Snap,
+    /// Formes des modèles posés (surfaces sous la souris).
+    pub(crate) shapes: crate::placing::Shapes,
     /// Cadrage demandé par l'IA (`focus_view`) : `Some(None)` = toute la scène.
     pub focus_request: Option<Option<EntityId>>,
     /// Console (moteur + scripts).
@@ -103,9 +122,11 @@ pub struct EditorState {
     pub collab: Option<se_collab::CollabSession>,
     /// Jeton de la session hébergée (à donner aux invités).
     pub collab_token: Option<String>,
-    /// Révision de l'historique au dernier enregistrement (ou à l'ouverture) de la scène :
-    /// différente de [`CommandHistory::revision`] = modifications non enregistrées.
-    saved_revision: u64,
+    /// État de l'historique au dernier enregistrement (ou à l'ouverture) de la scène :
+    /// différent de [`CommandHistory::state`] = modifications non enregistrées.
+    saved_state: u64,
+    /// Liste des entités (Hiérarchie, palette, barre d'état).
+    outline: Outline,
     /// Révision écrite par la dernière sauvegarde automatique.
     autosaved_revision: u64,
     /// Heure de la dernière sauvegarde automatique (ou du dernier enregistrement).
@@ -114,6 +135,7 @@ pub struct EditorState {
     pub autosave_interval: Duration,
     /// Sauvegarde automatique plus récente que la scène ouverte, proposée à la restauration.
     pub autosave_offer: Option<PathBuf>,
+    scene_jumps: Vec<SceneJump>,
     /// Projet ouvert (phase 108) ; `None` : aucun (écran d'accueil) ou simple dossier d'assets.
     pub project: Option<crate::project::OpenProject>,
     /// Augmente à chaque changement de projet : la fenêtre recrée alors son viewport.
@@ -145,6 +167,10 @@ pub const AUTOSAVE_INTERVAL: Duration = Duration::from_secs(120);
 /// Suffixe ajouté au nom de la scène pour sa sauvegarde automatique
 /// (`ville.sescene` → `ville.sescene.autosave`, ignoré par le navigateur d'assets).
 pub const AUTOSAVE_SUFFIX: &str = ".autosave";
+
+/// Nom qui sert à la sauvegarde automatique d'une scène sans fichier : différent de
+/// `sans_titre.sescene`, qui peut être une vraie scène du projet.
+const UNTITLED_AUTOSAVE: &str = "nouvelle_scene";
 
 const CONSOLE_LIMIT: usize = 2_000;
 
@@ -228,6 +254,9 @@ impl EditorState {
             run: RunState { paused: true },
             snapshot: None,
             selected: None,
+            others: crate::selection::Others::default(),
+            snap: crate::placing::Snap::default(),
+            shapes: crate::placing::Shapes::default(),
             focus_request: None,
             console: VecDeque::new(),
             script_log_seq: 0,
@@ -243,11 +272,13 @@ impl EditorState {
             mcp_log: McpLog::default(),
             collab: None,
             collab_token: None,
-            saved_revision: 0,
+            saved_state: 0,
+            outline: Outline::default(),
             autosaved_revision: 0,
             last_autosave: Instant::now(),
             autosave_interval: AUTOSAVE_INTERVAL,
             autosave_offer: None,
+            scene_jumps: Vec::new(),
             project: None,
             project_generation: 0,
             recent_file: se_starter::RecentProjects::default_file(),
@@ -318,6 +349,7 @@ impl EditorState {
             &self.engine.registry,
             CommandSource::Editor,
         );
+        self.follow_scene_jumps();
         if let Some(out) = self.report(r) {
             self.say(Severity::Info, format!("annulé : {}", out.summary));
         }
@@ -330,6 +362,7 @@ impl EditorState {
             &self.engine.registry,
             CommandSource::Editor,
         );
+        self.follow_scene_jumps();
         if let Some(out) = self.report(r) {
             self.say(Severity::Info, format!("rétabli : {}", out.summary));
         }
@@ -338,6 +371,38 @@ impl EditorState {
     /// Entité ECS de `id`, si elle existe.
     pub fn entity(&mut self, id: EntityId) -> Option<Entity> {
         entity_by_id(&mut self.engine.world, id).ok()
+    }
+
+    /// Nom de l'entité `id`.
+    pub fn name_of(&mut self, id: EntityId) -> Option<String> {
+        let entity = self.entity(id)?;
+        let name = self.engine.world.get::<se_ecs::Name>(entity)?;
+        Some(name.0.clone())
+    }
+
+    /// Première entité (dans l'ordre des identifiants) qui porte ce nom.
+    pub fn id_by_name(&mut self, name: &str) -> Option<EntityId> {
+        let world = &mut self.engine.world;
+        let mut query = world.query::<(&se_ecs::Name, &EntityId)>();
+        query
+            .iter(world)
+            .filter(|(n, _)| n.0 == name)
+            .map(|(_, id)| *id)
+            .min()
+    }
+
+    /// Noms des entités, triés.
+    pub fn entity_names(&mut self) -> Vec<String> {
+        let world = &mut self.engine.world;
+        let mut query = world.query_filtered::<&se_ecs::Name, bevy_ecs::query::With<EntityId>>();
+        let mut names: Vec<String> = query.iter(world).map(|n| n.0.clone()).collect();
+        names.sort();
+        names
+    }
+
+    /// Nombre d'entités de la scène.
+    pub fn entity_count(&mut self) -> usize {
+        self.outline().rows().len()
     }
 
     /// Reprend les numéros de build et de déploiement déjà annoncés de `other`.
@@ -404,137 +469,33 @@ impl EditorState {
         }
     }
 
-    /// Duplique l'entité sélectionnée (décalée de 1 m à droite) et sélectionne la copie.
-    pub fn duplicate_selected(&mut self) {
-        let Some(id) = self.selected else {
-            self.say(Severity::Warn, "Dupliquer : aucune entité sélectionnée");
-            return;
-        };
-        let Some(entity) = self.entity(id) else {
-            return;
-        };
-        // Phase 110 : l'entité et tout ce qui y est attaché, parents d'abord.
-        let mut family = vec![entity];
-        family.extend(se_ecs::descendants_of(&self.engine.world, entity));
-        assign_ids(&mut self.engine.world, &self.engine.registry);
-        let mut alloc = self
-            .engine
-            .world
-            .get_resource::<IdAllocator>()
-            .copied()
-            .unwrap_or_default();
-        let mut copies = std::collections::BTreeMap::new();
-        let mut commands = Vec::with_capacity(family.len());
-        for (i, source) in family.into_iter().enumerate() {
-            let mut components = match self
-                .engine
-                .registry
-                .serialize_entity(&self.engine.world, source)
-            {
-                Ok(c) => c,
-                Err(e) => {
-                    self.say(Severity::Error, format!("Dupliquer : {e}"));
-                    return;
-                }
-            };
-            let copy = alloc.allocate();
-            if let Some(source) = self.engine.world.get::<EntityId>(source) {
-                copies.insert(source.0, copy);
-            }
-            if i == 0 {
-                if let Some(serde_json::Value::String(name)) = components.get_mut("Name") {
-                    name.push_str(" (copie)");
-                }
-                // Décalée d'un mètre : la position monde, ou locale si elle est attachée.
-                let translation = if components.contains_key(se_ecs::PARENT) {
-                    components
-                        .get_mut(se_ecs::PARENT)
-                        .and_then(|p| p.get_mut("local"))
-                } else if components.contains_key("Transform3d") {
-                    components.get_mut("Transform3d")
-                } else {
-                    components.get_mut("Transform")
-                };
-                if let Some(t) = translation
-                    .and_then(|t| t.get_mut("translation"))
-                    .and_then(|t| t.get_mut(0))
-                    && let Some(x) = t.as_f64()
-                {
-                    *t = serde_json::json!(x + 1.0);
-                }
-            } else if let Some(parent) = se_ecs::parent_id(&components) {
-                se_ecs::set_parent_id(&mut components, copies.get(&parent).map(|id| id.0));
-            }
-            commands.push(Command::CreateEntity {
-                id: Some(copy),
-                components,
-                scene_order: None,
-            });
-        }
-        let copy = copies.get(&id.0).copied();
-        if self
-            .execute(Command::Batch {
-                label: "dupliquer".to_owned(),
-                commands,
-            })
-            .is_some()
-        {
-            self.selected = copy;
+    /// Déplie les branches qui cachent `entity` dans la Hiérarchie.
+    pub fn reveal(&mut self, entity: Option<Entity>) {
+        if let Some(entity) = entity {
+            self.outline.reveal(&self.engine.world, entity);
         }
     }
 
-    /// Attache `child` à `parent` sans la déplacer, ou la détache (`None`). Annulable.
-    pub fn attach_entity(&mut self, child: EntityId, parent: Option<EntityId>) {
-        let attached = self
-            .entity(child)
-            .is_some_and(|e| self.engine.world.get::<se_ecs::Parent>(e).is_some());
-        let name = se_ecs::PARENT.to_owned();
-        match parent {
-            Some(parent) => {
-                self.execute(Command::SetComponent {
-                    id: child,
-                    name,
-                    value: serde_json::json!({ "id": parent.0 }),
-                });
-            }
-            None if attached => {
-                self.execute(Command::RemoveComponent { id: child, name });
-            }
-            None => {}
-        }
+    /// Entités de la scène, en arbre, à jour.
+    pub fn outline(&mut self) -> &mut Outline {
+        self.outline.refresh(&mut self.engine.world);
+        &mut self.outline
     }
 
-    /// Lignes de l'arbre de la hiérarchie : `(entité, profondeur)`, chaque enfant sous son
-    /// parent, le reste dans l'ordre des identifiants.
-    pub fn hierarchy_rows(&mut self) -> Vec<(EntityId, usize)> {
-        let ids = existing_ids(&mut self.engine.world);
-        let world = &mut self.engine.world;
-        let mut rows = Vec::with_capacity(ids.len());
-        let mut stack = Vec::new();
-        for id in ids {
-            let Ok(entity) = entity_by_id(world, id) else {
-                continue;
-            };
-            if se_ecs::parent_of(world, entity).is_some() {
-                continue;
-            }
-            stack.push((entity, 0));
-            while let Some((entity, depth)) = stack.pop() {
-                if let Some(id) = world.get::<EntityId>(entity) {
-                    rows.push((*id, depth));
-                }
-                let children = se_ecs::children_of(world, entity);
-                stack.extend(children.into_iter().rev().map(|c| (c, depth + 1)));
-            }
-        }
-        rows
+    /// Lignes de la Hiérarchie dont le nom contient `filter` (toutes s'il est vide), parmi
+    /// `range`.
+    pub fn hierarchy_rows(&mut self, filter: &str, range: std::ops::Range<usize>) -> Vec<Row> {
+        self.outline.refresh(&mut self.engine.world);
+        let rows = self.outline.filtered(&self.engine.world, filter);
+        rows.get(range.start.min(rows.len())..range.end.min(rows.len()))
+            .unwrap_or_default()
+            .to_vec()
     }
 
-    /// Supprime l'entité sélectionnée.
-    pub fn delete_selected(&mut self) {
-        if let Some(id) = self.selected.take() {
-            self.execute(Command::DeleteEntity { id });
-        }
+    /// Nombre de lignes de la Hiérarchie pour `filter`.
+    pub fn hierarchy_len(&mut self, filter: &str) -> usize {
+        self.outline.refresh(&mut self.engine.world);
+        self.outline.filtered(&self.engine.world, filter).len()
     }
 
     // ----- Scènes -----
@@ -574,7 +535,7 @@ impl EditorState {
         match self.engine.load_scene(path) {
             Ok(count) => {
                 assign_ids(&mut self.engine.world, &self.engine.registry);
-                self.history.clear();
+                self.forget_history();
                 self.selected = None;
                 self.scene_path = Some(path.to_path_buf());
                 self.mark_saved();
@@ -589,7 +550,8 @@ impl EditorState {
         }
     }
 
-    /// Sauvegarde la scène ouverte (ou dans `scenes/sans_titre.sescene`).
+    /// Sauvegarde la scène ouverte. Une scène sans fichier prend le premier nom libre :
+    /// `scenes/sans_titre.sescene`, puis `sans_titre_2.sescene`…
     pub fn save_scene(&mut self) {
         if self.mode() != PlayMode::Edit {
             self.say(
@@ -601,7 +563,7 @@ impl EditorState {
         let path = self
             .scene_path
             .clone()
-            .unwrap_or_else(|| self.assets_root.join("scenes/sans_titre.sescene"));
+            .unwrap_or_else(|| free_untitled(&self.assets_root.join("scenes")));
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
@@ -611,9 +573,10 @@ impl EditorState {
                     Severity::Info,
                     format!("scène sauvegardée : {}", path.display()),
                 );
+                // Avant de changer de nom : la sauvegarde automatique porte encore l'ancien.
+                self.clear_autosave();
                 self.scene_path = Some(path);
                 self.mark_saved();
-                self.discard_autosave();
                 // Phase 157 : le projet porte la version du moteur qui l'a enregistré.
                 if let Ok(file) = self.project_file()
                     && let Err(e) = se_build::upgrade::stamp(&file)
@@ -622,6 +585,118 @@ impl EditorState {
                 }
             }
             Err(e) => self.say(Severity::Error, e.to_string()),
+        }
+    }
+
+    /// Nouvelle scène : copie de `scenes/empty.sescene` si elle existe, vide sinon, sans
+    /// fichier associé.
+    pub fn new_scene(&mut self) {
+        self.stop();
+        let path = self.assets_root.join("scenes/empty.sescene");
+        let loaded = if path.exists() {
+            self.engine.load_scene(&path)
+        } else {
+            let empty = serde_json::json!({ "version": se_core::SCENE_VERSION, "entities": [] });
+            se_core::load_scene_str(
+                &mut self.engine.world,
+                &self.engine.registry,
+                &empty.to_string(),
+                "scène vide",
+            )
+        };
+        if let Err(e) = loaded {
+            // La scène ouverte est restée en place, avec son fichier.
+            self.say(Severity::Error, e.to_string());
+            return;
+        }
+        assign_ids(&mut self.engine.world, &self.engine.registry);
+        self.forget_history();
+        self.selected = None;
+        self.autosave_offer = None;
+        self.scene_path = None;
+        self.mark_saved();
+        se_debug::crash::set_scene(None);
+        self.say(Severity::Info, "nouvelle scène");
+    }
+
+    /// Démarrage de l'éditeur sans scène choisie : nouvelle scène, et proposition de
+    /// reprendre la scène sans titre laissée par un plantage.
+    pub fn start_untitled(&mut self) {
+        self.new_scene();
+        let path = self.autosave_path();
+        self.autosave_offer = path.exists().then_some(path);
+    }
+
+    /// Oublie les annulations et les changements de scène qui en dépendent.
+    fn forget_history(&mut self) {
+        self.history.clear();
+        self.scene_jumps.clear();
+    }
+
+    /// La scène affichée n'est dans aucun fichier : elle reste « non enregistrée ».
+    fn mark_unsaved(&mut self) {
+        // Valeurs que la révision n'atteint jamais.
+        self.saved_state = u64::MAX;
+        self.autosaved_revision = u64::MAX;
+    }
+
+    /// La scène vient d'être remplacée par celle de l'hôte d'une session de collaboration :
+    /// elle n'a plus de rapport avec le fichier ouvert, que Ctrl+S écraserait.
+    pub(crate) fn detach_from_file(&mut self) {
+        self.forget_history();
+        self.selected = None;
+        self.scene_path = None;
+        self.autosave_offer = None;
+        self.mark_unsaved();
+    }
+
+    /// Une commande annulable (outil MCP) a remplacé la scène par le contenu de `after`.
+    pub(crate) fn scene_replaced(&mut self, after: Option<PathBuf>) {
+        if let Some(serial) = self.history.last_serial() {
+            self.scene_jumps.push(SceneJump {
+                serial,
+                before: self.scene_path.clone(),
+                after: after.clone(),
+                undone: false,
+            });
+        }
+        self.selected = None;
+        self.autosave_offer = after.as_deref().and_then(newer_autosave);
+        self.scene_path = after;
+        self.mark_saved();
+    }
+
+    /// Après une annulation ou un rétablissement : le fichier ouvert suit la scène affichée.
+    pub(crate) fn follow_scene_jumps(&mut self) {
+        let mut path = None;
+        for jump in &mut self.scene_jumps {
+            let undone = self.history.is_undone(jump.serial);
+            if undone != jump.undone {
+                jump.undone = undone;
+                path = Some(if undone {
+                    jump.before.clone()
+                } else {
+                    jump.after.clone()
+                });
+            }
+        }
+        if let Some(path) = path {
+            self.scene_path = path;
+            self.autosave_offer = None;
+        }
+    }
+
+    /// La scène ouverte vient d'être écrite dans `path` par un outil MCP. Une scène sans
+    /// fichier prend ce nom ; un autre nom que celui de la scène ouverte est une copie.
+    pub(crate) fn scene_saved_to(&mut self, path: PathBuf) {
+        let same = |a: &Path, b: &Path| match (a.canonicalize(), b.canonicalize()) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => a == b,
+        };
+        if self.scene_path.as_deref().is_none_or(|p| same(p, &path)) {
+            self.clear_autosave();
+            self.scene_path = Some(path);
+            self.mark_saved();
         }
     }
 
@@ -669,12 +744,12 @@ impl EditorState {
     /// `true` si la scène a été modifiée depuis son ouverture ou son dernier enregistrement.
     #[must_use]
     pub fn has_unsaved_changes(&self) -> bool {
-        self.history.revision() != self.saved_revision
+        self.history.state() != self.saved_state
     }
 
     fn mark_saved(&mut self) {
-        self.saved_revision = self.history.revision();
-        self.autosaved_revision = self.saved_revision;
+        self.saved_state = self.history.state();
+        self.autosaved_revision = self.history.revision();
         self.last_autosave = Instant::now();
     }
 
@@ -684,18 +759,25 @@ impl EditorState {
         let scene = self
             .scene_path
             .clone()
-            .unwrap_or_else(|| self.assets_root.join("scenes/sans_titre.sescene"));
+            .unwrap_or_else(|| self.assets_root.join("scenes").join(UNTITLED_AUTOSAVE));
         autosave_path_of(&scene)
     }
 
     /// Sauvegarde automatique : toutes les [`Self::autosave_interval`], en mode édition,
     /// seulement s'il y a du nouveau. Écrit `<scène>.autosave` (jamais la scène elle-même).
     pub fn autosave_tick(&mut self) {
-        if self.mode() != PlayMode::Edit
-            || self.history.revision() == self.autosaved_revision
-            || !self.has_unsaved_changes()
-            || self.last_autosave.elapsed() < self.autosave_interval
-        {
+        if self.mode() != PlayMode::Edit || self.history.revision() == self.autosaved_revision {
+            return;
+        }
+        if !self.has_unsaved_changes() {
+            // Tout a été annulé : la sauvegarde automatique n'a plus rien à protéger.
+            if self.autosave_offer.is_none() {
+                self.clear_autosave();
+            }
+            self.autosaved_revision = self.history.revision();
+            return;
+        }
+        if self.last_autosave.elapsed() < self.autosave_interval {
             return;
         }
         self.autosave_now();
@@ -705,6 +787,20 @@ impl EditorState {
     pub fn autosave_now(&mut self) {
         self.last_autosave = Instant::now();
         let path = self.autosave_path();
+        // Sauvegarde d'un plantage encore proposée : mise de côté, jamais écrasée.
+        if self.autosave_offer.as_deref() == Some(path.as_path()) {
+            let mut aside = path.clone().into_os_string();
+            aside.push(".ancienne");
+            let aside = PathBuf::from(aside);
+            if let Err(e) = std::fs::rename(&path, &aside) {
+                self.say(
+                    Severity::Warn,
+                    format!("sauvegarde automatique impossible : {e}"),
+                );
+                return;
+            }
+            self.autosave_offer = Some(aside);
+        }
         let text = match se_core::scene_to_string(&mut self.engine.world, &self.engine.registry) {
             Ok(text) => text,
             Err(e) => {
@@ -740,10 +836,9 @@ impl EditorState {
         match self.engine.load_scene(&path) {
             Ok(count) => {
                 assign_ids(&mut self.engine.world, &self.engine.registry);
-                self.history.clear();
+                self.forget_history();
                 self.selected = None;
-                // Valeur impossible : la scène restaurée doit être enregistrée.
-                self.saved_revision = u64::MAX;
+                self.mark_unsaved();
                 self.say(
                     Severity::Info,
                     format!(
@@ -761,11 +856,22 @@ impl EditorState {
         }
     }
 
-    /// Supprime la sauvegarde automatique de la scène ouverte (après un enregistrement ou
-    /// quand l'utilisateur choisit de ne pas garder ses modifications).
+    /// Supprime la sauvegarde automatique de la scène ouverte, et celle qui est proposée à la
+    /// restauration (bouton « Ignorer et supprimer »).
     pub fn discard_autosave(&mut self) {
-        self.autosave_offer = None;
+        if let Some(offer) = self.autosave_offer.take() {
+            let _ = std::fs::remove_file(offer);
+        }
         let _ = std::fs::remove_file(self.autosave_path());
+    }
+
+    /// Supprime la sauvegarde automatique devenue inutile (scène enregistrée, ou modifications
+    /// abandonnées). Celle d'un plantage, encore proposée, est gardée : personne n'a répondu.
+    pub fn clear_autosave(&mut self) {
+        let path = self.autosave_path();
+        if self.autosave_offer.as_deref() != Some(path.as_path()) {
+            let _ = std::fs::remove_file(path);
+        }
     }
 
     // ----- Lecture -----
@@ -774,19 +880,28 @@ impl EditorState {
         assign_ids(&mut self.engine.world, &self.engine.registry);
         let world = &mut self.engine.world;
         let mut entities = Vec::new();
+        let mut lost = Vec::new();
         for id in existing_ids(world) {
             let Ok(entity) = entity_by_id(world, id) else {
                 continue;
             };
             let order = world.get::<SceneOrder>(entity).map(|o| o.0);
-            if let Ok(components) = self.engine.registry.serialize_entity(world, entity) {
-                entities.push((id, order, components));
+            match self.engine.registry.serialize_entity(world, entity) {
+                Ok(components) => entities.push((id, order, components)),
+                Err(e) => lost.push(format!("entité {id} : {e}")),
             }
+        }
+        for message in lost {
+            self.say(
+                Severity::Error,
+                format!("{message} ; elle ne reviendra pas après Stop"),
+            );
         }
         let was_saved = !self.has_unsaved_changes();
         self.snapshot = Some(PlaySnapshot {
             entities,
             was_saved,
+            history: self.history.stacks(),
         });
     }
 
@@ -850,22 +965,30 @@ impl EditorState {
                 world.despawn(e);
             }
         }
+        let mut errors = Vec::new();
         // Parents d'abord : un enfant ne peut être recréé qu'après son parent.
         let entities = se_ecs::parents_first(snapshot.entities, |(id, _, components)| {
             (Some(id.0), se_ecs::parent_id(components))
         });
         for (id, order, components) in entities {
-            let _ = Command::CreateEntity {
+            let created = Command::CreateEntity {
                 id: Some(id),
                 components,
                 scene_order: order,
             }
             .apply(world, &self.engine.registry);
+            if let Err(e) = created {
+                errors.push(format!("entité {id} non restaurée : {e}"));
+            }
         }
+        self.history.restore_stacks(snapshot.history);
         if let Some(mut keys) = world.get_resource_mut::<se_core::PressedKeys>() {
             keys.0.clear();
         }
         self.game_io.stop(&mut self.engine.world);
+        for message in errors {
+            self.say(Severity::Error, message);
+        }
         self.close_game_screens();
         // Ce qui s'est passé pendant la partie est effacé : la scène redevient celle du
         // lancement, enregistrée ou non.
@@ -1065,19 +1188,50 @@ impl EditorState {
             let Some(request) = self.handle_editor_tool(request) else {
                 continue;
             };
-            let capturer = &mut self.capturer;
-            let mut capture =
-                |engine: &mut Engine, req: &ScreenshotRequest| capturer.capture(engine, req);
-            let mut ctx = ToolContext {
-                engine: &mut self.engine,
-                history: &mut self.history,
-                run: &mut self.run,
-                log: &mut self.mcp_log,
-                assets_root: &self.assets_root,
-                screenshot: Some(&mut capture),
-                asset_server: None,
-            };
-            handle_request(&mut ctx, request);
+            self.dispatch_tool(request);
+        }
+    }
+
+    /// Exécute un outil générique de `se_mcp`, puis fait suivre l'éditeur : fichier ouvert,
+    /// scène enregistrée ou non.
+    fn dispatch_tool(&mut self, request: se_mcp::McpRequest) {
+        let tool = request.tool.clone();
+        let target = request
+            .args
+            .get("path")
+            .and_then(serde_json::Value::as_str)
+            .map(|rel| self.assets_root.join(rel));
+        let last = self.history.last_serial();
+        let capturer = &mut self.capturer;
+        let mut capture =
+            |engine: &mut Engine, req: &ScreenshotRequest| capturer.capture(engine, req);
+        let mut ctx = ToolContext {
+            engine: &mut self.engine,
+            history: &mut self.history,
+            run: &mut self.run,
+            log: &mut self.mcp_log,
+            assets_root: &self.assets_root,
+            screenshot: Some(&mut capture),
+            asset_server: None,
+        };
+        handle_request(&mut ctx, request);
+        self.follow_scene_jumps();
+        // Une commande est passée : le chargement a réussi.
+        let replaced = self.history.last_serial() != last;
+        match tool.as_str() {
+            "load_scene" if replaced => self.scene_replaced(target),
+            "new_scene" if replaced => self.scene_replaced(None),
+            "save_scene" => {
+                let saved = self
+                    .mcp_log
+                    .entries()
+                    .next_back()
+                    .is_some_and(|e| e.result.is_ok());
+                if let Some(path) = target.filter(|_| saved) {
+                    self.scene_saved_to(path);
+                }
+            }
+            _ => {}
         }
     }
 
@@ -1099,19 +1253,7 @@ impl EditorState {
                 .try_recv()
                 .unwrap_or_else(|_| Err(format!("outil « {tool} » sans réponse")));
         };
-        let capturer = &mut self.capturer;
-        let mut capture =
-            |engine: &mut Engine, req: &ScreenshotRequest| capturer.capture(engine, req);
-        let mut ctx = ToolContext {
-            engine: &mut self.engine,
-            history: &mut self.history,
-            run: &mut self.run,
-            log: &mut self.mcp_log,
-            assets_root: &self.assets_root,
-            screenshot: Some(&mut capture),
-            asset_server: None,
-        };
-        handle_request(&mut ctx, request);
+        self.dispatch_tool(request);
         reply
             .try_recv()
             .unwrap_or_else(|_| Err(format!("outil « {tool} » sans réponse")))
@@ -1132,6 +1274,18 @@ impl EditorState {
         self.mcp_log = saved;
         result
     }
+}
+
+/// Premier nom libre pour une scène sans titre : `sans_titre.sescene`, `sans_titre_2.sescene`…
+fn free_untitled(dir: &Path) -> PathBuf {
+    let first = dir.join("sans_titre.sescene");
+    if !first.exists() {
+        return first;
+    }
+    (2_u32..)
+        .map(|n| dir.join(format!("sans_titre_{n}.sescene")))
+        .find(|p| !p.exists())
+        .unwrap_or(first)
 }
 
 /// `ville.sescene` → `ville.sescene.autosave`.
@@ -1245,6 +1399,226 @@ mod tests {
         s.save_scene();
         assert!(!s.has_unsaved_changes());
         assert!(!auto.exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn names(s: &mut EditorState) -> Vec<String> {
+        let mut query = s.engine.world.query::<&se_ecs::Name>();
+        let mut names: Vec<String> = query
+            .iter(&s.engine.world)
+            .map(|n| n.0.to_string())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn untitled_scenes_never_overwrite_each_other() {
+        let (mut s, dir) = state();
+        s.create_entity("premier jeu", [0.0, 0.0]);
+        s.save_scene();
+        let first = s.scene_path.clone().unwrap();
+        s.new_scene();
+        assert!(names(&mut s).is_empty(), "une nouvelle scène est vide");
+        assert!(s.scene_path.is_none() && !s.has_unsaved_changes());
+        s.create_entity("second jeu", [0.0, 0.0]);
+        s.save_scene();
+        let second = s.scene_path.clone().unwrap();
+        assert_ne!(first, second);
+        assert!(
+            std::fs::read_to_string(&first)
+                .unwrap()
+                .contains("premier jeu")
+        );
+        // Enregistrer de nouveau garde le même fichier.
+        s.create_entity("suite", [0.0, 0.0]);
+        s.save_scene();
+        assert_eq!(s.scene_path.as_ref(), Some(&second));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn new_scene_copies_the_template_without_opening_it() {
+        let (mut s, dir) = state();
+        s.create_entity("sol du modèle", [0.0, 0.0]);
+        s.save_scene();
+        let scenes = dir.join("assets/scenes");
+        let template = scenes.join("empty.sescene");
+        std::fs::rename(scenes.join("sans_titre.sescene"), &template).unwrap();
+        let before = std::fs::read_to_string(&template).unwrap();
+
+        s.start_untitled();
+        assert_eq!(names(&mut s), ["sol du modèle"]);
+        s.create_entity("mon jeu", [0.0, 0.0]);
+        s.save_scene();
+        assert_eq!(std::fs::read_to_string(&template).unwrap(), before);
+        assert_eq!(
+            s.scene_path.as_deref(),
+            Some(scenes.join("sans_titre.sescene").as_path())
+        );
+
+        // Modèle abîmé : la scène ouverte reste, avec son fichier.
+        std::fs::write(&template, "{").unwrap();
+        s.new_scene();
+        assert_eq!(names(&mut s), ["mon jeu", "sol du modèle"]);
+        assert!(s.scene_path.is_some());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn untitled_work_is_offered_again_after_a_crash() {
+        let (mut s, dir) = state();
+        s.start_untitled();
+        assert!(s.autosave_offer.is_none());
+        s.create_entity("jamais enregistré", [0.0, 0.0]);
+        s.autosave_now();
+        drop(s);
+
+        let mut s = EditorState::new(dir.join("assets"), dir.join("mcp.toml")).unwrap();
+        s.start_untitled();
+        assert!(s.autosave_offer.is_some());
+        // Travailler sans répondre n'écrase pas la sauvegarde proposée, enregistrer non plus.
+        s.create_entity("autre travail", [0.0, 0.0]);
+        s.autosave_now();
+        s.save_scene();
+        assert!(!s.autosave_path().exists());
+        s.restore_autosave();
+        assert_eq!(names(&mut s), ["jamais enregistré"]);
+        assert!(s.has_unsaved_changes());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn stop_forgets_the_undo_steps_of_the_game() {
+        let (mut s, dir) = state();
+        s.create_entity("balle", [1.0, 2.0]);
+        let id = s.selected.unwrap();
+        s.play();
+        s.execute(Command::SetComponent {
+            id,
+            name: "Transform".into(),
+            value: serde_json::json!({"translation": [9, 9]}),
+        });
+        s.execute(Command::DeleteEntity { id });
+        let script = dir.join("assets/scripts/pendant.luau");
+        s.execute(Command::WriteFile {
+            path: script.display().to_string(),
+            contents: Some(b"-- rien".to_vec()),
+        });
+        s.stop();
+        // Le script écrit pendant la partie existe encore : il reste annulable.
+        assert_eq!(s.history.undo_len(), 2);
+        s.undo();
+        assert!(!script.exists());
+        // Puis la création, faite avant la partie.
+        s.undo();
+        assert!(names(&mut s).is_empty());
+        s.redo();
+        let e = s.entity(id).unwrap();
+        let t = s.engine.world.get::<se_ecs::Transform>(e).unwrap();
+        assert_eq!(t.translation, glam::Vec2::new(1.0, 2.0));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn scene_loaded_by_mcp_becomes_the_open_file() {
+        let (mut s, dir) = state();
+        s.create_entity("village", [0.0, 0.0]);
+        s.run_tool(
+            "save_scene",
+            serde_json::json!({ "path": "scenes/village.sescene" }),
+        )
+        .unwrap();
+        let village = dir.join("assets/scenes/village.sescene");
+        assert_eq!(s.scene_path.as_ref(), Some(&village));
+        assert!(!s.has_unsaved_changes());
+
+        s.new_scene();
+        s.create_entity("donjon", [0.0, 0.0]);
+        s.save_scene();
+        let dungeon = s.scene_path.clone().unwrap();
+        s.run_tool(
+            "load_scene",
+            serde_json::json!({ "path": "scenes/village.sescene" }),
+        )
+        .unwrap();
+        assert_eq!(s.scene_path.as_ref(), Some(&village));
+        assert!(!s.has_unsaved_changes());
+        // Ctrl+S écrit dans le village, plus dans le donjon.
+        s.create_entity("puits", [0.0, 0.0]);
+        s.save_scene();
+        let text = std::fs::read_to_string(&dungeon).unwrap();
+        assert!(text.contains("donjon") && !text.contains("puits"));
+
+        // Annuler le chargement revient aussi au fichier d'avant.
+        s.undo();
+        s.undo();
+        assert_eq!(names(&mut s), ["donjon"]);
+        assert_eq!(s.scene_path.as_ref(), Some(&dungeon));
+        s.redo();
+        assert_eq!(s.scene_path.as_ref(), Some(&village));
+
+        // Une copie sous un autre nom ne change pas de fichier.
+        s.run_tool(
+            "save_scene",
+            serde_json::json!({ "path": "scenes/copie.sescene" }),
+        )
+        .unwrap();
+        assert_eq!(s.scene_path.as_ref(), Some(&village));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn mcp_scene_tools_while_playing() {
+        let (mut s, dir) = state();
+        s.create_entity("joueur", [0.0, 0.0]);
+        s.save_scene();
+        s.play();
+        s.create_entity("ennemi apparu", [0.0, 0.0]);
+        let err = s
+            .run_tool(
+                "save_scene",
+                serde_json::json!({ "path": "scenes/sans_titre.sescene", "confirm": true }),
+            )
+            .unwrap_err();
+        assert!(err.contains("stop"), "{err}");
+        // Changer de scène arrête la partie : Stop ne ramène plus l'ancienne.
+        s.run_tool("new_scene", serde_json::json!({ "confirm": true }))
+            .unwrap();
+        assert_eq!(s.mode(), PlayMode::Edit);
+        s.stop();
+        assert!(names(&mut s).is_empty());
+        assert!(s.scene_path.is_none());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn duplicate_shifts_3d_entities_too() {
+        let (mut s, dir) = state();
+        s.execute(Command::CreateEntity {
+            id: None,
+            components: [
+                ("Name".to_owned(), serde_json::json!("caisse")),
+                (
+                    "Transform3d".to_owned(),
+                    serde_json::json!({ "translation": [2.0, 0.0, 5.0] }),
+                ),
+            ]
+            .into_iter()
+            .collect(),
+            scene_order: None,
+        })
+        .unwrap();
+        s.selected = existing_ids(&mut s.engine.world).first().copied();
+        s.duplicate_selected();
+        let id = s.selected.unwrap();
+        let e = s.entity(id).unwrap();
+        let t = s.engine.world.get::<se_ecs::Transform3d>(e).unwrap();
+        assert_eq!(t.translation, glam::Vec3::new(3.0, 0.0, 5.0));
+        assert_eq!(names(&mut s), ["caisse", "caisse 2"]);
+        s.selected = None;
+        s.duplicate_selected();
+        assert_eq!(s.console.back().unwrap().severity, Severity::Warn);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

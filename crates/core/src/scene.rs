@@ -29,6 +29,7 @@ use std::path::Path;
 
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
+use bevy_ecs::query::With;
 use bevy_ecs::world::World;
 use se_ecs::{
     ComponentRegistry, DecodedComponent, EntityId, IdAllocator, Name, Parent, SerializedComponents,
@@ -110,10 +111,23 @@ pub fn scene_entities(world: &mut World, registry: &ComponentRegistry) -> Vec<En
     entities.into_iter().map(|(_, _, entity)| entity).collect()
 }
 
+/// Entités qui portent le composant `C`, dans l'ordre de [`scene_entities`]. Ne parcourt que
+/// celles-ci : à préférer à chaque image ou à chaque tick dans un monde très peuplé.
+#[must_use]
+pub fn scene_entities_with<C: Component>(world: &mut World) -> Vec<Entity> {
+    let mut query = world.query_filtered::<(Entity, Option<&SceneOrder>), With<C>>();
+    let mut entities: Vec<(u64, u32, Entity)> = query
+        .iter(world)
+        .map(|(entity, order)| (order.map_or(u64::MAX, |o| o.0), entity.index_u32(), entity))
+        .collect();
+    entities.sort_unstable();
+    entities.into_iter().map(|(_, _, entity)| entity).collect()
+}
+
 /// Construit le contenu de scène correspondant au monde.
 ///
 /// # Errors
-/// [`CoreError::Ecs`] si un composant n'est pas sérialisable (ex. flottant NaN).
+/// [`CoreError::Ecs`] si un composant n'est pas sérialisable.
 pub fn world_to_scene(
     world: &mut World,
     registry: &ComponentRegistry,
@@ -722,6 +736,18 @@ mod tests {
         load_scene_str(&mut world, &registry, &text, "test").unwrap();
         assert_eq!(scene_entities(&mut world, &registry).len(), 50);
         assert_eq!(scene_to_string(&mut world, &registry).unwrap(), text);
+    }
+
+    #[test]
+    fn entities_with_a_component_keep_the_scene_order() {
+        let (mut world, registry) = sample_world(20);
+        world.spawn(Name::new("sans position"));
+        let expected: Vec<Entity> = scene_entities(&mut world, &registry)
+            .into_iter()
+            .filter(|e| world.get::<Transform>(*e).is_some())
+            .collect();
+        assert_eq!(expected.len(), 20);
+        assert_eq!(scene_entities_with::<Transform>(&mut world), expected);
     }
 
     #[test]

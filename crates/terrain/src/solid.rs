@@ -89,6 +89,15 @@ impl TerrainSolids {
         })
     }
 
+    /// Hauteur du sol sous le point `(x, y, z)`, si un terrain passe là.
+    #[must_use]
+    pub fn ground_below(&self, x: f32, y: f32, z: f32) -> Option<f32> {
+        self.loaded.values().find_map(|l| match l.source.as_ref()? {
+            Source::Heights(t) => t.heights.contains(x, z).then(|| t.height_at(x, z)),
+            Source::Relief(r) => r.ground_below(x, y, z),
+        })
+    }
+
     /// Couche dominante (`grass`, `road`…) du terrain sous (x, z), `None` sans terrain.
     #[must_use]
     pub fn layer_at(&self, x: f32, z: f32) -> Option<String> {

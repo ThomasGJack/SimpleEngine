@@ -20,7 +20,8 @@ use crate::split_view::{self, PlacedLabel};
 /// Textes à l'écran, dans l'ordre de la scène, placés dans la vue de leur joueur.
 #[must_use]
 pub fn visible_labels(engine: &mut Engine) -> Vec<PlacedLabel> {
-    let entities = se_core::scene_entities(&mut engine.world, &engine.registry);
+    // Chaque image : ne parcourt pas les dizaines de milliers d'entités d'une ville.
+    let entities = se_core::scene_entities_with::<UiLabel>(&mut engine.world);
     let labels: Vec<UiLabel> = entities
         .into_iter()
         .filter_map(|e| engine.world.get::<UiLabel>(e).cloned())
