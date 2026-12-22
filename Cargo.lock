@@ -5117,6 +5117,8 @@ version = "0.1.0"
 dependencies = [
  "client",
  "jni",
+ "ndk-sys",
+ "se_input",
  "winit",
 ]
 
