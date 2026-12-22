@@ -1692,6 +1692,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Reflets des surfaces lisses | Tracés à pleine résolution en « haut » (rugosité sous 0,4), environ 180 Mo de plus en 1080p | À demi-résolution, une carrosserie en mouvement se couvre de taches |
 | Suivi d'un reflet | Recherche de l'endroit qui montrait le même point, avec la courbure et la vitesse | La distance du point reflété ne suffit que pour un miroir plat |
 | Ombre d'un relief simplifié | Départ du rayon décollé de l'écart toléré entre les deux niveaux de détail | Les rayons voient le modèle complet, l'écran le modèle simplifié |
+| Reflet des vitres | Un rayon par pixel, pour la vitre la plus proche et de rugosité sous 0,4 ; environ 41 Mo en 1080p, seulement si une vitre est visible. Une vitre vue à moins de 3 m derrière une autre ne reflète rien | L'image d'ambiance, prise ailleurs, donnait un reflet strié et trop clair. Tracer chaque épaisseur de verre coûterait plusieurs fois plus |
 
 ## Atelier de véhicules (phase 166) — 2026-12-22
 
@@ -2020,6 +2021,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Arrêter une partie | L'horloge, les numéros d'objets et les caches de physique reviennent aussi à leur état d'avant | La partie suivante dépendait de la précédente : un défaut n'était pas reproductible |
 | Jouer dans une scène partagée | La scène partagée continue de recevoir le travail des autres à côté de la partie, et revient à l'arrêt | Ce que les autres faisaient pendant la partie était perdu pour celui qui jouait |
 | Place d'un objet attaché | Aucune place locale gardée si le parent n'a pas de placement du même genre (2D ou 3D) | Une place cachée réapparaissait plus tard, et différait d'un éditeur à l'autre |
+| Objet attaché qui a une place 2D et une place 3D | La place 3D compte seule ; si sa position locale ne convient plus, l'attache se refait sur place | Le résultat dépendait d'une mémoire interne absente chez les autres éditeurs |
 | Annuler sur un objet attaché | Une seule commande, `RestorePlacement`, remet le lien et la place de l'objet et de ses enfants | Remettre les composants un par un recalculait des places déjà changées |
 | Parent supprimé par un autre éditeur | L'enfant reste, sans son lien | Mieux vaut un objet détaché qu'un objet perdu |
 | Protocole de collaboration | Version 3 | Nouvelle commande `restore_placement` |
@@ -2188,6 +2190,33 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Réglage simple | `suspension` souple, normale ou ferme : raideur × 0,62, 1 ou 1,7 | Un mot suffit ; chaque ressort reste réglable un par un |
 | Distance | Roues animées jusqu'à 70 m, 24 voitures au plus | Au-delà, le mouvement ne se voit plus et la voiture reste un seul modèle |
 
+## Refonte de l'éditeur — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Deux affichages | Simple au premier lancement (6 panneaux, textes plus grands), Complet à un clic (tous les panneaux, densité d'avant) | Un débutant trouve l'essentiel tout de suite, un habitué garde tout |
+| Noms des panneaux | Objets, Scène, Fichiers, Messages ; « Jouer », « Arrêter », « Exporter » | Des mots de tous les jours. `--detach` et MCP acceptent encore les anciens titres |
+| Noms des composants | Titre français dans `names.rs`, nom technique au survol et dans la recherche | Les scènes, scripts et outils MCP ne changent pas |
+| Réglages | Champs déduits de la valeur du composant | Un composant ajouté au moteur a ses champs sans code dans l'éditeur |
+| Texte JSON | Replié ; en affichage simple, seulement si un réglage n'a pas de champ | Rien n'est perdu, rien n'effraie |
+| Couleurs | Fonctions `theme::color::…` qui suivent le thème, plus de constantes | Le clair et le fondu de l'un à l'autre viennent sans toucher aux panneaux |
+| Icônes | Traits vectoriels dans le code | Nettes en 4K, de la couleur du texte, aucune dépendance |
+| Vignettes | Dessinées par le processeur, sur un fil à part | Le GPU reste à la scène, et l'image est la même partout |
+| Préférences | `affichage.json`, à côté des projets récents | Ouvrir le projet d'un autre ne change pas votre éditeur |
+| Animations | Courtes (0,1 à 0,3 s), coupées d'un seul réglage | Elles montrent ce qui change sans faire attendre |
+## Brancher une IA et guides de l'éditeur — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Réglages des logiciels d'IA | Une commande, `editor --mcp-lien <logiciel>`, et aucun jeton | Ces fichiers se partagent et se copient. Le jeton reste dans le `mcp.toml` de l'utilisateur, que lui seul peut lire |
+| Trouver l'éditeur | Chaque éditeur ouvert écrit son port, sans jeton, dans le dossier de données de l'utilisateur | Le branchement marche quel que soit le projet, le port et l'ordre de lancement |
+| Projet ouvert directement | Il garde ses propres clients et accepte aussi ceux de l'utilisateur | Sans cela, le même logiciel était refusé après un double-clic sur un `.seproj` |
+| Écriture chez un autre logiciel | Texte montré, case à cocher, puis copie de l'ancien fichier. Impossible par MCP | Une IA ne doit pas s'ouvrir l'accès elle-même |
+| Tests et parcours rejoués | Ils voient un ordinateur imaginaire (`Machine::sandbox`) | Un parcours lancé par une IA ne peut pas toucher les vrais réglages |
+| Outils listés | Une trentaine, puis `tool_help` et `use_tool`. Liste complète pour Claude Code, qui les charge à la demande | Plusieurs logiciels et les modèles locaux débordent avec plus de 500 outils |
+| Dépendances | `ureq` dans `se_mcp` et `toml` dans l'éditeur, déjà dans le workspace | Appeler l'éditeur ouvert, et modifier les réglages de Codex |
+| Parcours guidés | Même règle que le tutoriel : ils regardent, sans agir | Les gestes appris servent ensuite |
+
 ### Conducteur et passagers (lot 8)
 
 | Sujet | Décision | Pourquoi |
@@ -2259,7 +2288,7 @@ Pour plus tard :
 - la liste des coups d'une voiture repart en entier à chaque choc (7,7 Ko/s au pire) : n'envoyer que le nouveau coup ;
 - un événement Luau `on_vehicle_damage` ; aujourd'hui, le message `vehicle_damage` reçu par `message.on` ;
 - le temps déjà brûlé d'un moteur en feu n'est pas gardé dans la sauvegarde ;
-- la forme de collision ne se creuse pas avec la tôle ;
+- la forme de collision raccourcit avec l'avant et l'arrière écrasés, mais ne se creuse pas localement (trace d'un poteau, flanc enfoncé) ;
 - les véhicules de l'atelier plient, mais n'ont pas de portières ni de pare-chocs à perdre ;
 - coût d'affichage à mesurer sur une vraie carte graphique ;
 - `longue_route::every_vehicle_drives_for_hours` échoue aussi sans la déformation (trains et voilier immobiles).

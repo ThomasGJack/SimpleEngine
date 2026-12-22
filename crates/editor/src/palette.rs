@@ -147,18 +147,17 @@ pub struct PaletteEntry {
 /// Raccourcis de l'éditeur : (touches, action, groupe). Source de la fenêtre F1 et de la palette.
 pub const SHORTCUTS: &[(&str, &str, &str)] = &[
     ("Ctrl+K", "Palette de commandes", "Général"),
-    ("Ctrl+P", "Aller à un fichier ou une entité", "Général"),
-    ("F9", "Montrer les collisions", "Viewport"),
+    ("Ctrl+P", "Aller à un fichier ou un objet", "Général"),
     ("F1", "Liste des raccourcis", "Général"),
     ("Ctrl+,", "Paramètres", "Général"),
     ("Ctrl+N", "Nouvelle scène…", "Fichier"),
     ("Ctrl+S", "Enregistrer", "Fichier"),
-    ("Ctrl+B", "Build", "Fichier"),
+    ("Ctrl+B", "Exporter le jeu", "Fichier"),
     ("Ctrl+Z", "Annuler", "Édition"),
     ("Ctrl+Y", "Rétablir", "Édition"),
-    ("Ctrl+D", "Dupliquer l'entité", "Édition"),
-    ("Suppr", "Supprimer l'entité", "Édition"),
-    ("Inser", "Nouvelle entité", "Édition"),
+    ("Ctrl+D", "Dupliquer l'objet", "Édition"),
+    ("Suppr", "Supprimer l'objet", "Édition"),
+    ("Inser", "Nouvel objet", "Édition"),
     ("Ctrl+A", "Tout sélectionner", "Édition"),
     (
         "Ctrl ou Maj + clic",
@@ -171,35 +170,36 @@ pub const SHORTCUTS: &[(&str, &str, &str)] = &[
     ("Échap", "Désélectionner", "Édition"),
     (
         "Page suiv. / Page préc.",
-        "Entité suivante / précédente",
+        "Objet suivant / précédent",
         "Édition",
     ),
-    ("Q (AZERTY : A)", "Outil Sélection", "Viewport"),
-    ("W (AZERTY : Z)", "Outil Déplacer", "Viewport"),
-    ("E", "Outil Tourner", "Viewport"),
-    ("R", "Outil Échelle", "Viewport"),
+    ("Q (AZERTY : A)", "Outil Sélection", "Scène"),
+    ("F9", "Montrer les collisions", "Scène"),
+    ("W (AZERTY : Z)", "Outil Déplacer", "Scène"),
+    ("E", "Outil Tourner", "Scène"),
+    ("R", "Outil Échelle", "Scène"),
     (
         "Flèches",
         "Déplacer / tourner / redimensionner (Maj : fin)",
-        "Viewport",
+        "Scène",
     ),
-    ("Alt + glisser", "Poser une copie", "Viewport"),
+    ("Alt + glisser", "Poser une copie", "Scène"),
     (
         "Ctrl + glisser",
         "Déplacer sans l'aimant (ou avec)",
-        "Viewport",
+        "Scène",
     ),
     (
         "R (asset tenu)",
         "Tourner l'asset d'un quart de tour",
-        "Viewport",
+        "Scène",
     ),
-    ("F", "Cadrer la scène", "Viewport"),
-    ("Maj+F", "Cadrer la sélection", "Viewport"),
-    ("F5", "Play", "Lecture"),
+    ("F", "Cadrer la scène", "Scène"),
+    ("Maj+F", "Cadrer la sélection", "Scène"),
+    ("F5", "Jouer", "Lecture"),
     ("F6", "Pause", "Lecture"),
-    ("F7", "Step (un tick)", "Lecture"),
-    ("Maj+F5", "Stop", "Lecture"),
+    ("F7", "Avancer d'un pas", "Lecture"),
+    ("Maj+F5", "Arrêter", "Lecture"),
     ("Ctrl+1 … Ctrl+8", "Afficher un panneau", "Fenêtre"),
     (
         "Ctrl+Maj+D",
@@ -265,23 +265,23 @@ pub fn base_entries() -> Vec<PaletteEntry> {
         entry("Rendre jouable à plusieurs", "Fichier", A::MakeMultiplayer),
         entry("Nouvelle scène…", "Fichier", A::NewScene),
         entry("Enregistrer", "Fichier", A::Save),
-        entry("Build", "Fichier", A::Build),
+        entry("Exporter le jeu", "Fichier", A::Build),
         entry("Annuler", "Édition", A::Undo),
         entry("Rétablir", "Édition", A::Redo),
-        entry("Dupliquer l'entité", "Édition", A::Duplicate),
+        entry("Dupliquer l'objet", "Édition", A::Duplicate),
         entry("Tout sélectionner", "Édition", A::SelectAll),
         entry("Grouper la sélection", "Édition", A::Group),
         entry("Dégrouper", "Édition", A::Ungroup),
         entry("Poser sur ce qui est dessous", "Édition", A::DropDown),
-        entry("Supprimer l'entité", "Édition", A::Delete),
-        entry("Nouvelle entité", "Édition", A::NewEntity),
-        entry("Cadrer la scène", "Viewport", A::Frame),
-        entry("Cadrer la sélection", "Viewport", A::FrameSelection),
-        entry("Montrer les collisions", "Viewport", A::Collisions),
-        entry("Play", "Lecture", A::Play),
+        entry("Supprimer l'objet", "Édition", A::Delete),
+        entry("Nouvel objet", "Édition", A::NewEntity),
+        entry("Cadrer la scène", "Scène", A::Frame),
+        entry("Cadrer la sélection", "Scène", A::FrameSelection),
+        entry("Montrer les collisions", "Scène", A::Collisions),
+        entry("Jouer", "Lecture", A::Play),
         entry("Pause", "Lecture", A::Pause),
-        entry("Step (un tick)", "Lecture", A::Step),
-        entry("Stop", "Lecture", A::Stop),
+        entry("Avancer d'un pas", "Lecture", A::Step),
+        entry("Arrêter", "Lecture", A::Stop),
         entry("Paramètres", "Général", A::Settings),
         entry("Brancher une IA", "Aide", A::AiAssistant),
         entry("Apprendre et chercher de l'aide", "Aide", A::Learn),
@@ -307,11 +307,7 @@ pub fn base_entries() -> Vec<PaletteEntry> {
         v.push(entry(article.title, "Aide", A::Help(article.id)));
     }
     for tool in GizmoTool::ALL {
-        let mut e = entry(
-            &format!("Outil {}", tool.label()),
-            "Viewport",
-            A::Tool(tool),
-        );
+        let mut e = entry(&format!("Outil {}", tool.label()), "Scène", A::Tool(tool));
         e.shortcut = tool.key();
         v.push(e);
     }
@@ -370,8 +366,8 @@ fn score(query: &[char], label: impl Iterator<Item = char>) -> Option<i32> {
     let mut score = 0;
     let mut found = 0;
     let mut length = 0;
-    // Dernière lettre trouvée juste avant, et caractère précédent.
-    let mut follows = false;
+    // Lettres trouvées d'affilée jusqu'ici, et caractère précédent.
+    let mut run = 0;
     let mut previous = ' ';
     for c in label.flat_map(fold) {
         if query.get(found) == Some(&c) {
@@ -379,13 +375,14 @@ fn score(query: &[char], label: impl Iterator<Item = char>) -> Option<i32> {
             if !previous.is_alphanumeric() {
                 score += 8;
             }
-            if follows {
-                score += 5;
+            // Un mot entier vaut mieux que ses lettres éparpillées au début d'autres mots.
+            if run > 0 {
+                score += 5 + run;
             }
-            follows = true;
+            run += 1;
             found += 1;
         } else {
-            follows = false;
+            run = 0;
         }
         previous = c;
         length += 1;
@@ -452,6 +449,7 @@ pub struct CommandPalette {
     /// Ligne choisie.
     pub selected: usize,
     focus_pending: bool,
+    just_opened: bool,
     entries: Vec<PaletteEntry>,
     /// Dernière recherche et rang de ses résultats.
     matches: Option<(String, Vec<usize>)>,
@@ -464,6 +462,7 @@ impl CommandPalette {
         self.query = query.to_owned();
         self.selected = 0;
         self.focus_pending = true;
+        self.just_opened = true;
     }
 
     /// Remplace les entrées cherchées.
@@ -512,28 +511,37 @@ impl CommandPalette {
             chosen = Some(e.action.clone());
         }
         let screen = ctx.content_rect();
-        egui::Area::new(egui::Id::unique("command_palette"))
+        let id = egui::Id::unique("command_palette");
+        if std::mem::take(&mut self.just_opened) {
+            crate::fx::forget(ctx, id);
+        }
+        // Le reste s'assombrit et la palette descend à sa place.
+        let t = crate::fx::appear(ctx, id, 0.0, 0.16);
+        ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, id.with("voile")))
+            .rect_filled(
+                screen,
+                0.0,
+                egui::Color32::from_black_alpha((90.0 * t) as u8),
+            );
+        let width = (screen.width() - 40.0).min(640.0);
+        let top = screen.top() + 90.0 - 14.0 * (1.0 - t);
+        egui::Area::new(id)
             .order(egui::Order::Foreground)
-            .fixed_pos(egui::pos2(screen.center().x - 300.0, screen.top() + 90.0))
+            .fixed_pos(egui::pos2(screen.center().x - width / 2.0, top))
             .show(ctx, |ui| {
+                ui.multiply_opacity(t);
                 egui::Frame::new()
-                    .fill(color::PANEL)
-                    .stroke(egui::Stroke::new(1.0, color::BORDER))
+                    .fill(color::panel())
+                    .stroke(egui::Stroke::new(1.0, color::border()))
                     .corner_radius(egui::CornerRadius::same(crate::theme::PANEL_RADIUS))
                     .inner_margin(egui::Margin::same(10))
-                    .shadow(egui::Shadow {
-                        offset: [0, 8],
-                        blur: 24,
-                        spread: 0,
-                        color: egui::Color32::from_black_alpha(120),
-                    })
+                    .shadow(crate::theme::shadow(32, 130))
                     .show(ui, |ui| {
-                        ui.set_width(600.0);
-                        let edit = ui.add(
-                            egui::TextEdit::singleline(&mut self.query)
-                                .hint_text("Commande, panneau, entité ou fichier…")
-                                .desired_width(f32::INFINITY)
-                                .font(egui::TextStyle::Heading),
+                        ui.set_width(width - 20.0);
+                        let edit = crate::fx::search_field(
+                            ui,
+                            &mut self.query,
+                            "Commande, objet, panneau ou fichier…",
                         );
                         if std::mem::take(&mut self.focus_pending) {
                             edit.request_focus();
@@ -558,7 +566,7 @@ impl CommandPalette {
                                             } else {
                                                 format!("{}  ·  {}", e.group, e.shortcut)
                                             })
-                                            .color(color::MUTED)
+                                            .color(color::muted())
                                             .small(),
                                         )
                                         .min_size(egui::vec2(ui.available_width(), 26.0)),
@@ -572,14 +580,14 @@ impl CommandPalette {
                                 }
                                 if matches.is_empty() {
                                     ui.label(
-                                        egui::RichText::new("Aucun résultat").color(color::MUTED),
+                                        egui::RichText::new("Aucun résultat").color(color::muted()),
                                     );
                                 }
                             });
                         ui.add_space(4.0);
                         ui.label(
                             egui::RichText::new("↑ ↓ choisir · Entrée exécuter · Échap fermer")
-                                .color(color::MUTED)
+                                .color(color::muted())
                                 .small(),
                         );
                     });
@@ -600,8 +608,8 @@ mod tests {
         let entries = base_entries();
         let first = |q: &str| filter(&entries, q).first().map(|e| e.label.clone());
         assert_eq!(first("enr").as_deref(), Some("Enregistrer"));
-        assert_eq!(first("hierar").as_deref(), Some("Afficher : Hiérarchie"));
-        assert_eq!(first("step").as_deref(), Some("Step (un tick)"));
+        assert_eq!(first("objets").as_deref(), Some("Afficher : Objets"));
+        assert_eq!(first("avancer").as_deref(), Some("Avancer d'un pas"));
         assert_eq!(first("deplacer").as_deref(), Some("Outil Déplacer"));
         assert!(fuzzy_score("xyz", "Enregistrer").is_none());
     }

@@ -127,14 +127,14 @@ impl EditorUi {
                     ui.label(RichText::new(guide.title).strong());
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if done.contains(guide.id) {
-                            ui.label(RichText::new("Fait").color(color::OK).small());
+                            ui.label(RichText::new("Fait").color(color::ok()).small());
                         } else {
                             let time = format!("{} min", guide.minutes);
-                            ui.label(RichText::new(time).color(color::MUTED).small());
+                            ui.label(RichText::new(time).color(color::muted()).small());
                         }
                     });
                 });
-                ui.label(RichText::new(guide.summary).color(color::MUTED));
+                ui.label(RichText::new(guide.summary).color(color::muted()));
                 // Un même libellé par bouton gênerait les lecteurs d'écran.
                 if ui
                     .button(format!("Commencer « {} »", guide.title))
@@ -148,7 +148,7 @@ impl EditorUi {
             ui.label(RichText::new("Tutoriel complet").strong());
             ui.label(
                 RichText::new("Du premier objet au jeu compilé, avec un script. 15 min.")
-                    .color(color::MUTED),
+                    .color(color::muted()),
             );
             ui.horizontal(|ui| {
                 if state.tutorial_resumable() && ui.button("Reprendre le tutoriel").clicked() {
@@ -168,17 +168,12 @@ impl EditorUi {
         ui.hyperlink_to("Tout le wiki", WIKI);
         ask
     }
+}
 
-    /// Petit « ? » à côté d'un titre : bulle au survol, article au clic.
-    pub(super) fn help_bubble(&mut self, ui: &mut Ui, article: &'static Article) {
-        if ui
-            .add(egui::Button::new(RichText::new("?").color(color::MUTED)).small())
-            .on_hover_text(format!("{}\n\n{}", article.title, article.text))
-            .clicked()
-        {
-            self.open_help(article.id);
-        }
-    }
+/// Bulle « ? » : l'explication courte au survol, l'article entier au clic.
+pub(super) fn help_button(ui: &mut Ui, article: &Article) -> egui::Response {
+    ui.add(egui::Button::new(RichText::new("?").color(color::muted())).small())
+        .on_hover_text(format!("{}\n\n{}", article.title, article.text))
 }
 
 fn side_panel(id: &'static str) -> egui::Panel {
@@ -187,14 +182,14 @@ fn side_panel(id: &'static str) -> egui::Panel {
         .exact_size(320.0)
         .frame(
             egui::Frame::new()
-                .fill(color::PANEL)
+                .fill(color::panel())
                 .inner_margin(Margin::same(16)),
         )
 }
 
 fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     egui::Frame::new()
-        .fill(color::PANEL_HEADER)
+        .fill(color::panel_header())
         .corner_radius(CornerRadius::same(theme::CONTROL_RADIUS))
         .inner_margin(Margin::same(10))
         .show(ui, |ui| {
@@ -237,14 +232,14 @@ fn guide_panel(ui: &mut Ui, state: &mut EditorState) {
         ui.add(
             egui::ProgressBar::new(index as f32 / count as f32)
                 .desired_height(6.0)
-                .fill(color::ACCENT),
+                .fill(color::accent()),
         );
         ui.add_space(4.0);
         let step = guide.steps.get(index);
         let (title, text) = step.map_or(("Bravo !", guide.end), |s| (s.title, s.text));
         if step.is_some() {
             let place = format!("Étape {} sur {count}", index + 1);
-            ui.label(RichText::new(place).color(color::MUTED).small());
+            ui.label(RichText::new(place).color(color::muted()).small());
         }
         ui.add_space(8.0);
         ui.label(RichText::new(title).size(20.0).strong());

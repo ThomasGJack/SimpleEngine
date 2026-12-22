@@ -107,7 +107,7 @@ impl Viewer<'_> {
 
     pub(super) fn layers_ui(&mut self, ui: &mut Ui) {
         let Some(id) = self.state.selected else {
-            ui.label(RichText::new("Sélectionnez une entité 3D.").color(color::MUTED));
+            ui.label(RichText::new("Sélectionnez une entité 3D.").color(color::muted()));
             return;
         };
         let live = self.state.entity(id).map(|e| {
@@ -122,7 +122,7 @@ impl Viewer<'_> {
             return;
         };
         ui.label(
-            RichText::new(format!("Couches du matériau de l'entité {id}")).color(color::MUTED),
+            RichText::new(format!("Couches du matériau de l'entité {id}")).color(color::muted()),
         );
         ui.horizontal(|ui| {
             let edit = ui.add(
@@ -146,7 +146,7 @@ impl Viewer<'_> {
             }
         });
         if !self.ui_state.layers.message.is_empty() {
-            ui.label(RichText::new(&self.ui_state.layers.message).color(color::WARN));
+            ui.label(RichText::new(&self.ui_state.layers.message).color(color::warn()));
         }
         ui.separator();
         let mut m = match &self.ui_state.layers.pending {

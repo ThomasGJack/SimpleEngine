@@ -761,7 +761,6 @@ impl SceneModels {
         look: crate::damage_view::Look,
     ) {
         let seen = crate::damage_view::Seen {
-            by_path: &self.by_path,
             asset_root: &self.asset_root,
             kept: &mut self.kept,
         };

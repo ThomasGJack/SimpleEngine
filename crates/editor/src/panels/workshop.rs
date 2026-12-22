@@ -364,7 +364,7 @@ fn curve_ui(ui: &mut Ui, curve: &Curve) {
     let width = ui.available_width().min(420.0);
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 90.0), Sense::hover());
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 4.0, color::APP_BG);
+    painter.rect_filled(rect, 4.0, color::app_bg());
     let bounds = |axis: usize| {
         curve
             .points
@@ -382,14 +382,14 @@ fn curve_ui(ui: &mut Ui, curve: &Curve) {
         )
     };
     let line: Vec<_> = curve.points.iter().map(place).collect();
-    painter.add(egui::Shape::line(line, Stroke::new(1.8, color::ACCENT)));
+    painter.add(egui::Shape::line(line, Stroke::new(1.8, color::accent())));
     if let Some(at) = response.hover_pos()
         && let Some(p) = curve.points.iter().min_by(|a, b| {
             let far = |p: &[f32; 2]| (place(p).x - at.x).abs();
             far(a).total_cmp(&far(b))
         })
     {
-        painter.circle_filled(place(p), 3.0, color::ACCENT);
+        painter.circle_filled(place(p), 3.0, color::accent());
         response.on_hover_text(format!(
             "{} : {:.2}\n{} : {:.2}",
             curve.x, p[0], curve.y, p[1]
@@ -401,7 +401,7 @@ fn curve_ui(ui: &mut Ui, curve: &Curve) {
             curve.x, curve.y
         ))
         .small()
-        .color(color::MUTED),
+        .color(color::muted()),
     );
 }
 
@@ -474,7 +474,7 @@ impl Viewer<'_> {
         if ui.button("Construire").clicked() || enter {
             panel.build(self.state, None, at);
         }
-        ui.label(RichText::new("ou partir d'un exemple :").color(color::MUTED));
+        ui.label(RichText::new("ou partir d'un exemple :").color(color::muted()));
         ui.horizontal_wrapped(|ui| {
             for example in EXAMPLES {
                 if ui
@@ -526,7 +526,7 @@ impl Viewer<'_> {
             }
         }
         if !panel.message.is_empty() {
-            ui.label(RichText::new(&panel.message).color(color::ERROR));
+            ui.label(RichText::new(&panel.message).color(color::error()));
         }
     }
 
@@ -558,7 +558,7 @@ impl Viewer<'_> {
             built.rest() + built.masses.center[1],
         ));
         for advice in &built.warnings {
-            ui.label(RichText::new(advice).color(color::WARN));
+            ui.label(RichText::new(advice).color(color::warn()));
         }
         ui.horizontal_wrapped(|ui| {
             let pressed = if panel.driving {
@@ -590,7 +590,7 @@ impl Viewer<'_> {
         if let Some(t) = &panel.trial {
             theme::section(ui, "Banc d'essai");
             for (line, check) in t.lines().iter().zip(&t.checks) {
-                let c = if check.ok { color::OK } else { color::WARN };
+                let c = if check.ok { color::ok() } else { color::warn() };
                 ui.label(RichText::new(line).color(c));
             }
             for curve in &t.curves {
@@ -656,7 +656,7 @@ impl Viewer<'_> {
                 part.name.clone()
             });
             if left < 50 {
-                text = text.color(color::ERROR);
+                text = text.color(color::error());
             }
             let row = ui.selectable_label(panel.part == i, text);
             if row.on_hover_text(part.kind.label()).clicked() {
@@ -752,7 +752,7 @@ fn naval_ui(ui: &mut Ui, panel: &mut WorkshopPanel, state: &mut EditorState, id:
         ui.horizontal(|ui| {
             let text = format!("Compartiment {} : {:.0} % d'eau", i + 1, c.water_percent);
             let wet = c.water_percent > 1.0;
-            ui.label(RichText::new(text).color(if wet { color::WARN } else { color::MUTED }));
+            ui.label(RichText::new(text).color(if wet { color::warn() } else { color::muted() }));
             let (label, hole) = if c.hole_cm2 > 0.0 {
                 ("Boucher", 0)
             } else {

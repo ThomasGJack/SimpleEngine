@@ -16,6 +16,7 @@ use glam::{Mat4, Vec3};
 use serde::Serialize;
 
 use super::SceneTlas;
+use super::glass::GlassMirror;
 use crate::GpuContext;
 use crate::three::lamp::{LAMP_WGSL, RayLamps};
 use crate::three::reference::{ReferenceTracer, SKY_LOOKUP_WGSL, TraceRequest};
@@ -400,6 +401,10 @@ pub(crate) struct HybridTracer {
     vertex_return: bool,
     layout: wgpu::BindGroupLayout,
     hybrid: wgpu::ComputePipeline,
+    /// Reflets des vitres : profondeur et normale de la plus proche au groupe 1.
+    glass: wgpu::ComputePipeline,
+    glass_layout: wgpu::BindGroupLayout,
+    glass_params: wgpu::Buffer,
     denoise_layout: wgpu::BindGroupLayout,
     temporal: wgpu::ComputePipeline,
     atrous: wgpu::ComputePipeline,
@@ -474,30 +479,43 @@ impl HybridTracer {
             .chain(lueur::pbr_layout_entries(wgpu::ShaderStages::COMPUTE))
             .collect::<Vec<_>>(),
         });
-        let compute =
-            |label: &str, layout: &wgpu::BindGroupLayout, m: &wgpu::ShaderModule, entry: &str| {
-                let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let compute = |label: &str,
+                       layouts: &[&wgpu::BindGroupLayout],
+                       m: &wgpu::ShaderModule,
+                       entry: &str| {
+            let layouts: Vec<_> = layouts.iter().map(|l| Some(*l)).collect();
+            let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some(label),
+                bind_group_layouts: &layouts,
+                immediate_size: 0,
+            });
+            crate::three::pipelines::compute(
+                device,
+                &wgpu::ComputePipelineDescriptor {
                     label: Some(label),
-                    bind_group_layouts: &[Some(layout)],
-                    immediate_size: 0,
-                });
-                crate::three::pipelines::compute(
-                    device,
-                    &wgpu::ComputePipelineDescriptor {
-                        label: Some(label),
-                        layout: Some(&pl),
-                        module: m,
-                        entry_point: Some(entry),
-                        compilation_options: wgpu::PipelineCompilationOptions::default(),
-                        cache: None,
-                    },
-                )
-            };
+                    layout: Some(&pl),
+                    module: m,
+                    entry_point: Some(entry),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    cache: None,
+                },
+            )
+        };
         let hybrid = compute(
             "se_render.rt_hybrid_pipeline",
-            &layout,
+            &[&layout],
             &module,
             "cs_hybrid",
+        );
+        let glass_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("se_render.rt_glass_layout"),
+            entries: &[tex(0), tex(1)],
+        });
+        let glass = compute(
+            "se_render.rt_glass_pipeline",
+            &[&layout, &glass_layout],
+            &module,
+            "cs_glass",
         );
         let denoise_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("se_render.rt_denoise"),
@@ -522,13 +540,13 @@ impl HybridTracer {
         });
         let temporal = compute(
             "se_render.rt_temporal_pipeline",
-            &denoise_layout,
+            &[&denoise_layout],
             &denoise_module,
             "cs_temporal",
         );
         let atrous = compute(
             "se_render.rt_atrous_pipeline",
-            &denoise_layout,
+            &[&denoise_layout],
             &denoise_module,
             "cs_atrous",
         );
@@ -581,6 +599,9 @@ impl HybridTracer {
             lamps: lamp_buffer(device, 4096),
             layout,
             hybrid,
+            glass,
+            glass_layout,
+            glass_params: Stage::new(device).params,
             denoise_layout,
             temporal,
             atrous,
@@ -660,12 +681,14 @@ impl HybridTracer {
         device: &wgpu::Device,
         scene: &RayScene<'_>,
         g: &GBuffer<'_>,
-        t: &Targets,
+        params: &wgpu::Buffer,
+        // Reflets et occlusion écrits.
+        [refl, ao]: [&wgpu::TextureView; 2],
     ) -> wgpu::BindGroup {
         let mut entries = vec![
             wgpu::BindGroupEntry {
                 binding: 0,
-                resource: self.stage.params.as_entire_binding(),
+                resource: params.as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: 1,
@@ -682,8 +705,8 @@ impl HybridTracer {
             view_entry(3, g.depth),
             view_entry(4, g.normal),
             view_entry(5, g.hdr),
-            view_entry(6, &t.raw_refl),
-            view_entry(7, &t.raw_ao),
+            view_entry(6, refl),
+            view_entry(7, ao),
             wgpu::BindGroupEntry {
                 binding: 8,
                 resource: self.lamps.as_entire_binding(),
@@ -860,6 +883,67 @@ impl HybridTracer {
         Some(out)
     }
 
+    fn write_lamps(&mut self, gpu: &GpuContext, lamps: &RayLamps) {
+        let rows = lamps.rows.as_slice();
+        let bytes = std::mem::size_of_val(rows) as u64;
+        if bytes > self.lamps.size() {
+            self.lamps = lamp_buffer(&gpu.device, bytes.next_power_of_two());
+        }
+        if !rows.is_empty() {
+            gpu.queue
+                .write_buffer(&self.lamps, 0, bytemuck::cast_slice(rows));
+        }
+    }
+
+    /// Reflets des vitres déjà dessinées dans `glass` ; `rays` : tirages de lampes par pixel.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn run_glass(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        scene: &RayScene<'_>,
+        g: &GBuffer<'_>,
+        f: &RtFrame,
+        glass: &GlassMirror,
+        rays: u32,
+    ) {
+        let Some([depth, normal, seen]) = glass.views() else {
+            return;
+        };
+        self.write_lamps(gpu, scene.lamps);
+        let params = self.trace_params(
+            f,
+            g.size,
+            1,
+            [0.0, 1.0, 0.0, f.lod_gap],
+            [g.size.0, g.size.1, scene.lamps.count, rays],
+        );
+        gpu.queue
+            .write_buffer(&self.glass_params, 0, bytemuck::bytes_of(&params));
+        let groups = [
+            self.trace_group(
+                &gpu.device,
+                scene,
+                g,
+                &self.glass_params,
+                [seen, glass.none()],
+            ),
+            gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("se_render.rt_glass_group"),
+                layout: &self.glass_layout,
+                entries: &[view_entry(0, depth), view_entry(1, normal)],
+            }),
+        ];
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("se_render.rt_glass_pass"),
+            timestamp_writes: None,
+        });
+        pass.set_pipeline(&self.glass);
+        pass.set_bind_group(0, &groups[0], &[]);
+        pass.set_bind_group(1, &groups[1], &[]);
+        pass.dispatch_workgroups(g.size.0.div_ceil(8), g.size.1.div_ceil(8), 1);
+    }
+
     /// Un tracé et son débruitage, à la résolution demandée.
     #[allow(clippy::too_many_arguments)]
     fn run_stage(
@@ -888,15 +972,7 @@ impl HybridTracer {
             | (u32::from(req.half_resolution) << 2)
             | (u32::from(req.smooth_only) << 3)
             | (u32::from(req.half_resolution) << 4);
-        let lamps = &scene.lamps.rows;
-        let bytes = std::mem::size_of_val(lamps.as_slice()) as u64;
-        if bytes > self.lamps.size() {
-            self.lamps = lamp_buffer(device, bytes.next_power_of_two());
-        }
-        if !lamps.is_empty() {
-            gpu.queue
-                .write_buffer(&self.lamps, 0, bytemuck::cast_slice(lamps));
-        }
+        self.write_lamps(gpu, scene.lamps);
         let params = self.trace_params(
             f,
             size,
@@ -917,7 +993,13 @@ impl HybridTracer {
         gpu.queue
             .write_buffer(&self.stage.params, 0, bytemuck::bytes_of(&params));
         let t = self.stage.targets.as_ref()?;
-        let trace = self.trace_group(device, scene, g, t);
+        let trace = self.trace_group(
+            device,
+            scene,
+            g,
+            &self.stage.params,
+            [&t.raw_refl, &t.raw_ao],
+        );
         Self::dispatch(encoder, &self.hybrid, &trace, None, size);
 
         let reset = f.reset || self.stage.prev_view_proj.is_none();
