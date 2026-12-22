@@ -191,7 +191,14 @@ fn a_storm_is_the_same_for_everyone_even_latecomers() {
     let mut players = vec![join("présent")];
     let start = Instant::now();
     let mut last = start;
-    while start.elapsed() < Duration::from_secs(9) {
+    // Neuf secondes suffisent ; un serveur ralenti par la machine a le temps d'y arriver aussi.
+    let sky_clock = |game: &mut GameServer| {
+        let world = &mut game.engine.world;
+        world.query::<&LivingSky>().single(world).unwrap().clock
+    };
+    while start.elapsed() < Duration::from_secs(9)
+        || (sky_clock(&mut game) <= 420.0 && start.elapsed() < Duration::from_secs(30))
+    {
         game.poll();
         let now = Instant::now();
         let dt = now - last;

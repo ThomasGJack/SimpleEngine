@@ -123,6 +123,8 @@ fn strike(world: &mut World, around: Vec3, kiloamps: f32) -> Strike {
     if let Some((.., entity, _)) = best {
         hit(world, entity, &mut out);
     }
+    // Un éclair tombé dans l'herbe ou sur un arbre met le feu à ce qui est assez sec.
+    se_heat::light_plants(world, at, 1.5);
     let struck = best.map(|b| b.2);
     let mut people = world.query::<(Entity, &Health, &Transform3d)>();
     let mut near: Vec<(Entity, f64)> = people
