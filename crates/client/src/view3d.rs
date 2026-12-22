@@ -27,6 +27,8 @@ pub struct SceneModels {
     by_path: HashMap<String, ModelId>,
     /// Chemin foule (phase 33) : personnages animés, réglages `crowd.toml`.
     pub crowd: crate::crowd_view::CrowdView,
+    /// Objets brisés et corps mous (phase 119).
+    pub rubble: crate::rubble_view::RubbleViews,
     /// Catalogue des pièces de personnage (phase 32), lu à la première demande.
     catalog: Option<se_character::Catalog>,
     /// Champs `ScatterField` envoyés au moteur 3D : entité → (description, champ).
@@ -425,6 +427,7 @@ impl SceneModels {
         let asset_root = asset_root.into();
         Self {
             crowd: crate::crowd_view::CrowdView::new(asset_root.clone()),
+            rubble: crate::rubble_view::RubbleViews::default(),
             shaders: crate::effects3d::ShaderCache::new(asset_root.clone()),
             asset_root,
             by_path: HashMap::new(),
@@ -1031,6 +1034,11 @@ pub fn has_3d(world: &mut World) -> bool {
             bevy_ecs::query::With<se_ecs::ParticleEmitter>,
             bevy_ecs::query::With<se_ecs::SmokeFire>,
             bevy_ecs::query::With<se_ecs::Decal3d>,
+            bevy_ecs::query::Or<(
+                bevy_ecs::query::With<se_destruction::Breakable>,
+                bevy_ecs::query::With<se_destruction::Rubble>,
+                bevy_ecs::query::With<se_destruction::SoftBody>,
+            )>,
         )>>()
         .iter(world)
         .next()
@@ -1098,6 +1106,8 @@ where
     // une vingtaine de composants rares sur chaque entité (≈ 450 ns par entité : 23 ms par
     // image pour une ville de 50 000 pièces). Même ordre qu'avant : celui de la scène.
     let advanced = se_anim::advanced_anim_entities(world);
+    // Phase 127 : objets tenus, placés d'après la pose affichée de la main.
+    let held = se_anim::held_transforms(world, alpha.clamp(0.0, 1.0));
     // Lignes en colonnes ; seul l'ordre (16 octets par ligne) est trié. Matériaux et
     // animations, rares dans une grande scène, sont rangés à part.
     let mut order: Vec<((u64, u32), u32)> = Vec::new();
@@ -1126,9 +1136,10 @@ where
             if models.hidden == Some(entity) {
                 continue;
             }
-            let transform = match (current, previous) {
-                (Some(c), Some(p)) => p.0.lerp(c, alpha.clamp(0.0, 1.0)),
-                (Some(c), None) => *c,
+            let transform = match (held.get(&entity), current, previous) {
+                (Some(t), ..) => *t,
+                (None, Some(c), Some(p)) => p.0.lerp(c, alpha.clamp(0.0, 1.0)),
+                (None, Some(c), None) => *c,
                 _ => Transform3d::default(),
             };
             if animator.is_some()
@@ -1243,7 +1254,11 @@ where
         let Ok(entity_ref) = world.get_entity(entity) else {
             continue;
         };
-        let transform = interpolated_transform3d(&entity_ref, alpha).unwrap_or_default();
+        let transform = held
+            .get(&entity)
+            .copied()
+            .or_else(|| interpolated_transform3d(&entity_ref, alpha))
+            .unwrap_or_default();
         if let Some(character) = entity_ref.get::<se_character::Character>()
             && models.hidden != Some(entity)
         {
@@ -1642,6 +1657,9 @@ pub fn render_window(
     let mut scene = collect_3d(world, registry, alpha, models, &mut window_loader(renderer))?;
     let agents = {
         let (gpu, three) = renderer.gpu_and_3d()?;
+        models
+            .rubble
+            .extract(&mut scene, world, (gpu, &mut *three), alpha)?;
         models.crowd.extract(&mut scene, world, gpu, three)
     };
     for error in resolve_shaders(&mut scene, models, renderer) {
@@ -1903,6 +1921,9 @@ fn offscreen_frame<T>(
     )?;
     let agents = {
         let (gpu, three) = renderer.gpu_and_3d()?;
+        models
+            .rubble
+            .extract(&mut scene, &mut engine.world, (gpu, &mut *three), alpha)?;
         models.crowd.extract(&mut scene, &engine.world, gpu, three)
     };
     let shader_errors = resolve_shaders(&mut scene, models, renderer);

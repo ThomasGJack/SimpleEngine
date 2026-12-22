@@ -319,6 +319,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::pantin::defs());
     defs.extend(crate::character::defs());
     defs.extend(crate::anim::anim_tool_defs());
+    defs.extend(crate::body::defs());
     // Phase 25 : 2D avancée.
     defs.extend(crate::twod::defs());
     defs.extend(crate::code::code_tool_defs());
@@ -376,6 +377,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::fire::defs());
     defs.extend(crate::liquid::defs());
     defs.extend(crate::heat::defs());
+    defs.extend(crate::destruction::defs());
     // Phase 42 : lumières et réglage fin des matériaux.
     defs.extend(crate::lights::defs());
     defs.extend(crate::quality::defs());

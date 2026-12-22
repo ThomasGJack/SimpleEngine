@@ -169,10 +169,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** voitures et camions simulés pièce par pièce dans le monde physique commun (phase 114) : **pneus** (gomme tendre ou dure, température, usure, pression, carcasse, adhérence selon le sol sec, mouillé, neige ou terre, éclatement), **suspension** (ressort, amortisseur en compression et en détente, barre antiroulis, géométrie des roues), **freins** (disques et tambours, température, perte d'efficacité à chaud, répartition, ABS), moteur thermique ou électrique avec sa courbe de couple, embrayage, boîte, différentiels, antipatinage, direction, aérodynamique, masse du carburant ; chocs entre véhicules et avec le décor, dégâts qui changent la conduite ; le modèle actuel reste disponible (« arcade »), et tout réglage intermédiaire aussi.
 - **Validé si :** deux voitures se percutent de la même façon sur deux clients ; freinage et virage suivent des courbes de référence à 10 % près ; de 100 km/h à l'arrêt, une voiture à l'adhérence de 1 s'arrête en environ 39 m sur le sec, et bien plus loin sur la neige ; dix freinages de suite chauffent les disques et allongent la distance ; 100 voitures simulées tiennent dans le tick de 50 ms.
 
-### [ ] Phase 119 — Destruction, corps mous et eau
+### [x] Phase 119 — Destruction, corps mous et eau
 - **Vague :** 3
 - **Livrables :** *(l'effondrement des bâtiments est en phase 160)* murs et vitres cassables selon la résistance réelle du matériau (phase 152), objets déformables, flottaison pour tout objet, débris limités par un budget.
 - **Validé si :** un mur se brise en 200 morceaux sur 10 clients en restant sous 20 Ko/s par joueur.
+- **Reste pour d'autres phases :** ombre du verre (121), structure affaiblie par la chaleur (154, `se_destruction::weaken`), effondrement des bâtiments (160).
 
 ### [x] Phase 153 — Liquides et gaz réels
 - **Vague :** 3 (après les phases 119, 121 et 152)
@@ -184,7 +185,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 3 (après les phases 119 et 152)
 - **Livrables :** température par objet et par zone ; échanges par conduction, convection et rayonnement, tirés des valeurs réelles des matériaux (chaleur massique, conductivité, points de fusion et d'ébullition, température d'inflammation, pouvoir calorifique, ajoutés à la bibliothèque de la phase 152) ; fusion, ébullition, gel ; feu qui se propage selon la matière, l'humidité, le vent et l'oxygène disponible, consomme son combustible, affaiblit les structures et s'éteint (eau, mousse, manque d'air) ; métal chauffé qui rougit selon sa température (corps noir) ; décidé au serveur, calculé seulement là où la température change ; fumée et flammes affichées par la phase 123.
 - **Validé si :** une barre d'acier chauffée à un bout suit la solution connue de l'équation de la chaleur à 5 % près ; un litre d'eau chauffé à 1 kW passe de 20 à 100 °C dans le temps calculé, à 5 % près ; un feu passe d'une table en bois à un rideau, pas à un mur en béton, et l'eau l'éteint ; 10 clients voient le même incendie, sous 20 Ko/s par joueur.
-- **Reste pour d'autres phases :** rupture d'une structure affaiblie, déjà calculée dans `Heat.strength` (119) ; lumière du métal chaud sur les objets voisins (121) ; poussée des gaz chauds et explosion d'une cuve fermée (156) ; vent local (158) ; métal fondu qui s'étale (161).
+- **Reste pour d'autres phases :** lumière du métal chaud sur les objets voisins (121) ; poussée des gaz chauds et explosion d'une cuve fermée (156) ; vent local (158) ; métal fondu qui s'étale (161).
 
 ### [ ] Phase 155 — Électricité
 - **Vague :** 3 (après les phases 152 et 154)
@@ -276,10 +277,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** clips compressés, chargés à la demande, calcul des poses sur plusieurs cœurs.
 - **Validé si :** mémoire des clips divisée par 4 au moins, écart de pose sous 1 mm.
 
-### [ ] Phase 127 — Corps crédible
+### [x] Phase 127 — Corps crédible
 - **Vague :** 3
 - **Livrables :** mains posées sur les objets, regard, clips de relevé, ragdoll dans le monde physique commun (phase 114), masse de chaque membre tirée de tables anatomiques, articulations aux limites humaines, muscles à force limitée.
 - **Validé si :** un personnage ouvre une porte, tombe dans un escalier meublé puis se relève sans traverser le décor ; aucune articulation ne dépasse sa limite, aucun membre ne tremble au repos, et la chute du centre de masse suit la gravité à 2 % près tant que le corps est en l'air.
+- **Résultat :** scène refaite par MCP (`crates/client/tests/body_mcp.rs`) : immeuble créé en un appel puis meublé, porte ouverte à la main, chute dans l'escalier, relevé, mesures par `body_state`. Sur 30 chutes de face, de dos et de côté (`crates/anim/tests/credible_fall.rs`) : 30 relevés, aucun os dans le décor, 0,5° au plus au-delà d'une limite, accélération de 9,81 m/s² en l'air.
 
 ## Bloc AE — Audio
 

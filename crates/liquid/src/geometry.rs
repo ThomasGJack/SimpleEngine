@@ -152,6 +152,28 @@ impl Solid {
         })
     }
 
+    /// Polyèdre convexe quelconque : `faces` déjà placées dans le monde, `half` et
+    /// `unit_inertia` dans son repère.
+    #[must_use]
+    pub fn convex(
+        faces: Vec<Vec<Vec3>>,
+        center: Vec3,
+        rotation: Quat,
+        half: Vec3,
+        volume: f32,
+    ) -> Self {
+        let s = half * half;
+        Self {
+            volume,
+            unit_inertia: Vec3::new(s.y + s.z, s.x + s.z, s.x + s.y) / 5.0,
+            center,
+            rotation,
+            half,
+            round: false,
+            kind: Kind::Faces(faces, 1.0),
+        }
+    }
+
     /// Partie sous l'altitude `level`.
     #[must_use]
     pub fn below(&self, level: f32) -> Cut {

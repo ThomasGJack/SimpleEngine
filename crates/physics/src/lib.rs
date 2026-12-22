@@ -22,6 +22,7 @@
 //! Utilisation : `se_physics::install_physics(&mut engine, PhysicsConfig::default())?`.
 
 pub mod aabb;
+pub mod bullets;
 pub mod character;
 mod character2d;
 mod character3d;
@@ -44,9 +45,11 @@ pub mod reference;
 pub mod shape2d;
 pub mod shape3d;
 pub mod statics;
+pub mod touch;
 pub mod world;
 
 pub use aabb::{Aabb, AabbHits, SlideResult};
+pub use bullets::{BulletImpact, BulletImpacts};
 pub use character::{
     CharacterConfig, CharacterInput, CharacterPush, CharacterState, CharacterStep, CharacterView,
 };
@@ -63,15 +66,16 @@ pub use joints::{
 };
 pub use layers::{CollisionLayer, CollisionMask};
 pub use physics3d::{
-    Collider3d, DEFAULT_GRAVITY_3D, ExternalForce3d, Physics3d, Physics3dConfig, Physics3dStats,
-    PhysicsDriver, RigidBody3d, add_physics3d_systems, install_physics3d, physics3d_step,
-    register_physics3d_components,
+    Collider3d, DEFAULT_GRAVITY_3D, ExternalForce3d, KinematicMass, Physics3d, Physics3dConfig,
+    Physics3dStats, PhysicsDriver, RigidBody3d, add_physics3d_systems, install_physics3d,
+    physics3d_step, register_physics3d_components,
 };
 pub use points::Shared;
 pub use query3d::{QueryFilter3d, RayHit3d, RayQuery3d, SweepHit3d, ray_in, ray_shape};
 pub use shape2d::{ColliderShape, ShapePart};
 pub use shape3d::{ColliderShape3d, Polyhedron, ShapePart3d};
 pub use statics::{StaticCollider3d, StaticShape3d};
+pub use touch::touch_point;
 pub use world::{
     DEFAULT_GRAVITY, Physics, PhysicsConfig, add_physics_systems, install_physics, physics_step,
     register_physics_components,

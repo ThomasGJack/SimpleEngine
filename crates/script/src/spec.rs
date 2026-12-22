@@ -408,6 +408,18 @@ pub const API_EVENTS: &[ApiEvent] = &[
         example: "function on_anim_event(self: EntityId, name: string, data: any, clip: string)\n    if name == \"pas\" then\n        log.info(\"un pas dans\", clip)\n    end\nend",
     },
     ApiEvent {
+        name: "on_break",
+        params: &[
+            ("self", "EntityId"),
+            ("by", "EntityId?"),
+            ("pieces", "number"),
+            ("position", "Vec3"),
+            ("energy", "number"),
+        ],
+        doc: "L'entité (composant Breakable) vient de se briser : ce qui l'a frappée, son nombre de morceaux, le point d'impact et l'énergie du choc (J).",
+        example: "function on_break(self: EntityId, by: EntityId?, pieces: number, position: Vec3, energy: number)\n    log.info(\"brisé en\", pieces, \"morceaux\")\nend",
+    },
+    ApiEvent {
         name: "on_hurt",
         params: &[
             ("self", "EntityId"),
@@ -1037,6 +1049,45 @@ pub const ENGINE_API: &[ApiSpec] = &[
         "local ami = entity.create({ Name = \"Ami\", Transform3d = { translation = { 1, 0, 0 } } })\nanim.start_interaction(self, ami)",
     ),
     api(
+        "anim",
+        "look_at",
+        &[
+            ID,
+            ("target", "EntityId | {x: number, y: number, z: number}"),
+        ],
+        "",
+        "Regarde une entité (suivie quand elle bouge) ou un point du monde. anim.release(id, \"gaze\") arrête.",
+        "anim.look_at(self, { x = 0, y = 1.5, z = -4 })",
+    ),
+    api(
+        "anim",
+        "reach",
+        &[
+            ID,
+            ("target", "EntityId | {x: number, y: number, z: number}"),
+            ("hand", "(\"right\" | \"left\")?"),
+        ],
+        "",
+        "Pose la main sur une entité ou un point du monde ; la plus proche par défaut. Elle lâche hors de portée.",
+        "anim.reach(self, { x = 0.2, y = 1.1, z = -0.4 }, \"right\")",
+    ),
+    api(
+        "anim",
+        "hold",
+        &[ID, ("item", "EntityId"), ("bone", "string?")],
+        "",
+        "Met une entité dans la main droite, ou sur un autre os (\"main_gauche\", \"tete\", \"torse\").",
+        "local torche = entity.create({ Name = \"Torche\", Transform3d = { translation = { 0, 0, 0 } } })\nanim.hold(self, torche)",
+    ),
+    api(
+        "anim",
+        "release",
+        &[ID, ("what", "(\"hands\" | \"gaze\" | \"items\")?")],
+        "",
+        "Retire les mains posées, le regard ou les objets tenus ; tout si what est absent.",
+        "anim.release(self, \"hands\")",
+    ),
+    api(
         "net",
         "on",
         &[("name", "string"), ("callback", "string")],
@@ -1071,6 +1122,10 @@ pub const API_MODULES: &[(&str, &str)] = &[
         "Liquides réels : cuves, lacs, flottaison, reflets",
     ),
     ("heat", "Chaleur et feu : allumer, éteindre, mesurer"),
+    (
+        "destruction",
+        "Casse et corps mous : murs, vitres, caisses, objets déformables",
+    ),
     ("camera", "Caméra du jeu"),
     ("ui", "Écrans et menus du jeu"),
     ("nav", "Déplacement des personnages"),

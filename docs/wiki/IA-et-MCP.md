@@ -49,4 +49,5 @@ Une phrase suffit : « île avec forêt, un labyrinthe et un donjon sous la mont
 - **Génération de contenu** (`se_gen`, `se_gamegen`) : objets, villages, voire un jeu entier en une conversation.
 - **Vies des habitants** (outils `lives_*`) : « crée une ville de 100 habitants où l'on se souvient de tout » suffit. L'IA crée la ville, signale un vol ou déclenche un incendie, puis lit la vie d'un habitant, la chronique et qui est au courant de quoi.
 - **Sens des PNJ** (outils `senses_*`) : « ajoute un garde qui fait sa ronde et cherche le joueur » suffit. L'IA crée le garde, règle sa vue et son ouïe, fait un bruit pour l'essayer et peut dire pourquoi il voit ou n'entend pas quelqu'un.
+- **Destruction et objets mous** (outils `destruction_*` et `soft_body`) : « construis un mur de brique et casse-le avec une boule de 60 kg » suffit. L'IA choisit la matière, dit à quelle vitesse l'objet cède, le brise, puis le répare. « Pose une balle en mousse sur l'eau » marche aussi.
 - **Instinct, les mini IA locales** (`se_brain`, fichiers `.sebrain`) : de tout petits réseaux de neurones pour les PNJ, qui apprennent dans l'éditeur et tournent dans ton jeu sans Internet ni GPU.

@@ -930,6 +930,7 @@ Limites connues, à reprendre par la phase indiquée : destruction et corps mous
 | Flamme | 24 à 34 kW/m² reçus par la surface en feu, extinction sous 26 kW/m² dégagés ou sous 14 % d'oxygène | Mesures publiées sur de petites flammes de paroi |
 | Propagation | Rayonnement et contact des flammes, puis avance de proche en proche ; aucune probabilité | Le même monde donne le même incendie |
 | Dessin du feu | Déduit de `Heat` par le client à chaque image avec le rendu de la phase 123, sans rien écrire dans l'ECS ; foyers voisins réunis ; une entité qui porte son propre `SmokeFire` le garde | Rien à régler pour un débutant, rien de plus sur le réseau, et 8 volumes au plus suffisent à un incendie |
+| Rupture à chaud | La destruction (phase 119) multiplie la résistance d'un objet par `Heat.strength`, sans modifier le réglage `Breakable.strength` ; les débris gardent la chaleur et le combustible de l'objet | Un acier refroidi retrouve sa tenue, un bois brûlé non, et un mur renforcé par le créateur du jeu reste renforcé |
 | Calcul | Seuls les objets chauds, en feu ou chauffés sont calculés ; les échanges entre objets, tous les 4 ticks | 1000 tables froides : 0,01 ms par tick ; 50 en feu : 1,65 ms ; 1000 en feu : 24 ms |
 | Réseau | Seul `Heat`, arrondi, part chez les clients, 2 fois par seconde au plus | 10 clients, 6 objets en feu : 2,4 Ko/s par joueur en moyenne, 3,3 au pire |
 | Métal chaud | Couleur de la loi de Planck ; 100 cd/m² valent 1 dans l'image (`NITS_PER_UNIT`) | Le moteur n'a pas encore d'unité photométrique ; un acier à 750 °C rougit dans la pénombre et pas en plein soleil |
@@ -997,6 +998,29 @@ donne les mêmes fichiers.
 | Coup qui blesse | Événement `hit` appliqué au même tick par `se_combat` : portée, ouverture, hauteur, décor fixe entre les deux | Une épée marche sans script ; un autre nom d'événement laisse la règle au jeu |
 | Obstacles | Rayons à deux hauteurs et glissement le long du mur (`stop_at_walls`) | Suffisant pour un pas ; le personnage solide de la phase 115 pourra remplacer cette règle, branchée par `RootMotionRule` |
 | Pieds du geste « coup d'épée » | Cibles IK calculées à partir de l'avancée du corps | Un pied posé ne glisse pas pendant que le personnage avance |
+
+## Corps crédible (phase 127) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Objet tenu | `Parent` (phase 110) et `BoneSocket` : l'objet reste une entité du monde, placée après l'animation de chaque tick, et à l'affichage d'après la pose de l'image | Un seul système d'attache, et une épée collée à la main à toute cadence |
+| « main_droite » | Le côté +X du personnage, qui regarde −Z, quel que soit le nom de l'os | Les modèles du moteur nomment « .D » leur côté gauche ; les renommer casserait les clips existants |
+| Épée par défaut | Modèle embarqué dans `se_mcp`, copié dans le projet à la première demande, tenue lame basse | « Donne-lui une épée » marche dans un projet vide |
+| Gestes | Ressorts critiques en forme exacte, pas d'intégration par pas | Même geste à 20, 60 ou 144 Hz, sans vibration |
+| Poignée | La main libre ouvre ; opposée à la poignée, elle pousse le battant plus près du corps. La main qui tient un objet s'écarte le long du corps. La porte part 0,2 s après le contact | Rien ne traverse la porte |
+| Sens des portes battantes | Elles s'éloignent de celui qui ouvre | Il n'a pas à reculer |
+| Masses des membres | De Leva 1996 (masse, centre, rayon de giration), corps de 75 kg | Table publiée la plus citée |
+| Amplitude des articulations | CDC, complétée par le ministère australien des anciens combattants | Mesures publiques |
+| Force des muscles | Harbo 2012 pour l'épaule, le coude, le poignet, la hanche, le genou et la cheville ; tronc, cou, flexion du genou et flexion plantaire **estimés**, signalés dans le code | Pas de mesure libre trouvée pour ces quatre valeurs |
+| Relevé | Poses clés en part de la hauteur du bassin, appuis par IK sur le sol réel ; la cheville est bornée et le talon se lève | Vaut pour toutes les tailles et sur des marches |
+| Objets attachés en ligne | Ce qui est attaché à une entité répliquée l'est aussi | Un objet donné en cours de partie doit se voir |
+| Butées des articulations | Limites du solveur, puis correction exacte à chaque sous-pas (tolérance 0,5°), sans déplacer le centre de masse | Le solveur seul laissait passer jusqu'à 28° au moment d'un choc |
+| Membre coincé sous le corps | Quand l'axe d'un membre franchit une surface, il ressort par où il est entré : l'articulation plie d'abord, puis le corps recule | Le solveur partage mal un choc entre une main de 0,5 kg et un corps de 75 kg ; doubler la cadence n'y changeait rien |
+| Amortissement de l'air | Aucun | La chute doit suivre la gravité ; le calme vient des muscles et des contacts |
+| Au sol | Les muscles se relâchent dès que le corps se calme ; il compte comme immobile après 0,4 s sous 0,08 m/s, 8 s au plus | Pas de bras qui retombe une fois « au sol » |
+| Relevé après une chute | Le geste est suivi par le corps physique à vitesse limitée ; l'animation ne reprend que sur les derniers 14 % ; place choisie parmi 50 (10 directions, 5 décalages) ; bloqué, il retombe et essaie ailleurs | Les membres butent sur les marches au lieu de les traverser |
+| Bras guidé (main posée) | Le coude tourne autour de l'axe épaule-poignet jusqu'à ce que l'épaule soit dans ses limites, puis le poignet est borné | Même règle anatomique que la chute |
+| Clips d'animation | Affichés tels quels, sans correction ; `body_state` signale ce qui dépasse | Un clip appartient à son auteur. La marche du moteur plie la cheville jusqu'à 38° (limite 20°) et le coude dévie de 7° |
 
 ## Jeu de voiture en quelques phrases (phase 171)
 
@@ -1136,6 +1160,27 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Triche | Seuls les gestes qu'un client honnête ne peut pas envoyer sont signalés (très loin de l'objet, tir dans le futur ou hors de portée) ; alerte au-delà de 5 par minute | Un refus ordinaire (porte verrouillée, objet déjà pris) n'est pas une triche |
 | Essai par l'IA | `action_probe` connecte un vrai client sur un fil à part, avec une porte et une cible temporaires | Le chiffre vient du même code que celui des joueurs |
 | Hors de cette phase | Portes de `se_building` (aucune action réseau du joueur aujourd'hui) et fonctions Luau pour déclencher un geste | À reprendre quand ces systèmes seront ouverts aux joueurs |
+
+## Destruction, corps mous et eau (phase 119) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Quand une plaque casse | Contrainte de flexion (Roark, tables 11.4) comparée à la résistance en traction de la matière ; force du choc par Hertz et la raideur de la plaque, corrigée selon Olsson (2000) pour les chocs légers | Formules publiées, vérifiées par un exemple calculé à la main ; aucun « point de vie » |
+| Limites du choc | Il faut aussi l'énergie d'ouvrir une fissure (Griffith), et la force plafonne quand la matière s'écrase sous une pointe (3 fois la résistance en compression, prise à 10 fois celle en traction) | Sans cela, une bille de 1 g ou une balle de 9 mm abattait un mur de brique |
+| Nombre de morceaux | 5 % de l'énergie du choc va dans les fissures | Valeur choisie, pas mesurée ici ; le nombre se fixe aussi par objet (`pieces`) |
+| Objet déjà fissuré | Résistance × 0,3 | Un mur entamé cède plus facilement ; valeur choisie, pas mesurée |
+| Matières cassables | Fragiles seulement (verre, brique, béton, pierre, céramique, plâtre, glace, bois). Les métaux et le caoutchouc sont refusés avec un conseil | Un métal plie, il ne se brise pas : à faire avec la plasticité |
+| Matière sans ténacité connue | Médiane de sa famille, signalée dans `assumptions` | Un résultat plausible plutôt qu'une erreur, et dit comme tel |
+| Morceaux au repos | Figés, puis réveillés par un choc ou la perte d'un appui | Aucun tremblement, et rien à calculer ni à envoyer |
+| Formes | Boîte, boule, capsule, cylindre, convexe et composée se brisent ; une surface « mesh » est refusée. Un corps mou est une boîte, une boule, une capsule ou un cylindre | Une surface n'a ni épaisseur ni masse ; un corps mou demande un maillage régulier de tétraèdres |
+| Bloc épais | Charge ponctuelle (ISRM 1985) : il se fend sur une longueur proche de son épaisseur | Un choc touche un point, pas toute la hauteur |
+| Personnages | Ils passent à travers les petits débris, pas à travers les morceaux encore en place | Comme dans les autres jeux : ne pas rester coincé dans un tas de gravats |
+| Corps mous | Éléments finis néo-hookéens de rapier (feature `fem`), avec la rigidité réelle ; pression de l'eau sur la peau. 1,5 % d'écart sur une colonne sous son poids | Une seule physique ; pas de dépendance en plus |
+| Limites des corps mous | Pas de déformation permanente, rigidité au plus de 1 GPa, coefficient de Poisson plafonné à 0,45 | L'état plastique ne se sauvegarde pas encore ; au-delà le calcul se bloque |
+| Réseau | La découpe se refait chez chaque client ; seules les poses voyagent, et seulement quand elles s'écartent d'une trajectoire que le serveur et le client calculent tous les deux. 8 Ko/s par joueur, avec une réserve d'une seconde | 200 morceaux lancés jusqu'à 11 m/s : 15,8 Ko/s au plus fort, 11 cm d'écart moyen pendant la chute (retard du réseau mis à part), 2 mm au repos. La trajectoire prévue compte la glissade au sol, et un message retardé rattrape son âge |
+| Protocole | 20, avec une trame binaire réservée aux modules (`KIND_MODULE_DOWN`) | Un client plus ancien ne saurait pas lire les morceaux |
+| Affichage | Un modèle pour les morceaux en place, un par morceau détaché ; les emplacements servent de nouveau | Ombres, rayons et vitesse des objets justes, mémoire stable |
+| Limites connues | Une vitre porte une ombre pleine (phase 121) ; Lueur ignore les morceaux ; une balle s'arrête à la première vitre | À reprendre dans ces systèmes. L'effondrement des bâtiments est en phase 160 |
 
 ## Fumée, feu et particules (phase 123) — 2026-12-22
 

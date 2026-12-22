@@ -13,6 +13,7 @@ default = ["luau-native"]
 luau-native = ["mlua/luau-jit"]
 
 [dependencies]
+se_destruction.workspace = true
 se_core.workspace = true
 se_compat.workspace = true
 se_ecs.workspace = true
@@ -21,6 +22,8 @@ se_heat.workspace = true
 se_liquid.workspace = true
 se_matter.workspace = true
 se_i18n.workspace = true
+# Phase 127 : point de la surface où se pose une main (`anim.reach`).
+se_physics.workspace = true
 bevy_ecs.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -33,7 +36,6 @@ sha2.workspace = true
 [dev-dependencies]
 anyhow.workspace = true
 se_anim.workspace = true
-se_physics.workspace = true
 
 [lints]
 workspace = true

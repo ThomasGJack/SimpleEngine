@@ -21,6 +21,7 @@ mod cine;
 mod code;
 mod collab;
 mod deploy;
+mod destruction;
 mod heat;
 mod layers;
 mod liquid;
@@ -1934,6 +1935,7 @@ impl Viewer<'_> {
             }
         });
         self.liquid_create_ui(ui);
+        self.destruction_create_ui(ui);
         ui.add(
             egui::TextEdit::singleline(&mut self.ui_state.hierarchy_filter)
                 .hint_text("Filtrer…")
@@ -2078,6 +2080,7 @@ impl Viewer<'_> {
         self.matter_ui(ui, id, entity);
         self.liquid_ui(ui, id, entity);
         self.heat_ui(ui, id, entity);
+        self.destruction_ui(ui, id, entity);
 
         let mut remove = None;
         for (name, value) in inspector_order(&components) {

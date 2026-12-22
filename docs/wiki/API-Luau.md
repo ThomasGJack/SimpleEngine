@@ -15,6 +15,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [material](#material) : Matériaux réels : poids, frottement, son, aspect (5)
 - [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (4)
 - [heat](#heat) : Chaleur et feu : allumer, éteindre, mesurer (6)
+- [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (5)
 - [camera](#camera) : Caméra du jeu (5)
 - [ui](#ui) : Écrans et menus du jeu (6)
 - [nav](#nav) : Déplacement des personnages (7)
@@ -23,7 +24,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [input](#input) : Actions du joueur (input.toml) (22)
 - [audio](#audio) : Sons et musique (10)
 - [i18n](#i18n) : Traductions (4)
-- [anim](#anim) : Animation des personnages (8)
+- [anim](#anim) : Animation des personnages (12)
 - [log](#log) : Console (3)
 - [inventory](#inventory) : Inventaires (8)
 - [wallet](#wallet) : Argent (4)
@@ -230,6 +231,16 @@ function on_anim_event(self: EntityId, name: string, data: any, clip: string)
     if name == "pas" then
         log.info("un pas dans", clip)
     end
+end
+```
+
+### on_break
+
+L'entité (composant Breakable) vient de se briser : ce qui l'a frappée, son nombre de morceaux, le point d'impact et l'énergie du choc (J).
+
+```lua
+function on_break(self: EntityId, by: EntityId?, pieces: number, position: Vec3, energy: number)
+    log.info("brisé en", pieces, "morceaux")
 end
 ```
 
@@ -916,6 +927,67 @@ Couleur d'un objet chauffé à cette température (loi de Planck).
 ```lua
 local rouge = heat.glow(800).color
 log.info(rouge[1], rouge[2], rouge[3])
+```
+
+## destruction
+
+Casse et corps mous : murs, vitres, caisses, objets déformables.
+
+### destruction.object
+
+`destruction.object(args: {id: EntityId?, kind: string?, name: string?, position: {number}?, size: {number}?, yaw: number?, material: string?, finish: string?, pieces: number?, shell: number?, anchors: string?, strength: number?, joint: number?, seed: number?, movable: boolean?, repair: boolean?}): EntityId`
+
+Crée un objet cassable (wall, pane, floor, crate, vase, block), rend cassable un objet existant ou le répare. Sa résistance est celle de sa matière réelle.
+
+```lua
+local mur = destruction.object({ kind = "wall", position = { 0, 0, -5 }, size = { 4, 2.5, 0.2 } })
+destruction.object({ id = mur, pieces = 80 })
+```
+
+### destruction.hit
+
+`destruction.hit(args: {id: EntityId, point: {number}?, direction: {number}?, speed: number?, mass: number?, radius: number?, material: string?, by: EntityId?}): boolean`
+
+Frappe un objet cassable au prochain tick ; renvoie vrai s'il va céder.
+
+```lua
+local vase = destruction.object({ kind = "vase", position = { 0, 1, 0 } })
+if destruction.hit({ id = vase, speed = 12, mass = 1 }) then
+    log.info("cassé !")
+end
+```
+
+### destruction.soft
+
+`destruction.soft(args: {id: EntityId?, name: string?, shape: string?, size: {number}?, position: {number}?, material: string?, young: number?, poisson: number?, density: number?, friction: number?, damping: number?, strength: number?, cells: number?, pinned: boolean?}): EntityId`
+
+Crée un objet mou (box, ball, capsule, cylinder) ou rend mou un objet existant. Il se déforme selon la rigidité réelle de sa matière, ou young (MPa).
+
+```lua
+local gelee = destruction.soft({ shape = "box", size = { 0.6, 0.6, 0.6 }, position = { 0, 2, 0 }, young = 0.03 })
+log.info("gelée", gelee)
+```
+
+### destruction.state
+
+`destruction.state(args: {id: EntityId?}): {breakable: {any}, broken: {any}, soft: {any}, breaks: {any}, problems: {any}, totals: any}`
+
+Résistance des objets cassables, morceaux des objets brisés, forme des objets mous, dernières cassures.
+
+```lua
+for _, objet in destruction.state({}).broken do
+    log.info(objet.id, objet.loose, "morceaux tombés")
+end
+```
+
+### destruction.settings
+
+`destruction.settings(args: {max_debris: number?, max_pieces: number?, network_kb: number?}): EntityId`
+
+Limite les débris gardés, les morceaux par objet et le débit par joueur.
+
+```lua
+destruction.settings({ max_debris = 400 })
 ```
 
 ## camera
@@ -1794,6 +1866,47 @@ Lance une interaction entre deux personnages (poignée de main par défaut).
 ```lua
 local ami = entity.create({ Name = "Ami", Transform3d = { translation = { 1, 0, 0 } } })
 anim.start_interaction(self, ami)
+```
+
+### anim.look_at
+
+`anim.look_at(id: EntityId, target: EntityId | {x: number, y: number, z: number})`
+
+Regarde une entité (suivie quand elle bouge) ou un point du monde. anim.release(id, "gaze") arrête.
+
+```lua
+anim.look_at(self, { x = 0, y = 1.5, z = -4 })
+```
+
+### anim.reach
+
+`anim.reach(id: EntityId, target: EntityId | {x: number, y: number, z: number}, hand: ("right" | "left")?)`
+
+Pose la main sur une entité ou un point du monde ; la plus proche par défaut. Elle lâche hors de portée.
+
+```lua
+anim.reach(self, { x = 0.2, y = 1.1, z = -0.4 }, "right")
+```
+
+### anim.hold
+
+`anim.hold(id: EntityId, item: EntityId, bone: string?)`
+
+Met une entité dans la main droite, ou sur un autre os ("main_gauche", "tete", "torse").
+
+```lua
+local torche = entity.create({ Name = "Torche", Transform3d = { translation = { 0, 0, 0 } } })
+anim.hold(self, torche)
+```
+
+### anim.release
+
+`anim.release(id: EntityId, what: ("hands" | "gaze" | "items")?)`
+
+Retire les mains posées, le regard ou les objets tenus ; tout si what est absent.
+
+```lua
+anim.release(self, "hands")
 ```
 
 ## log

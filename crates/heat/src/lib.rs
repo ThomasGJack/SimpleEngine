@@ -10,7 +10,7 @@
 //!   garde sa chaleur et perd son oxygène ([`room`]).
 //!
 //! Le résultat visible est le composant `Heat`, le seul envoyé aux clients. La destruction
-//! (phase 119) lit `Heat.strength` ; les PNJ et les scripts lisent `Signal::Fire`.
+//! (phase 119) multiplie sa résistance par `Heat.strength` ; les PNJ et les scripts lisent `Signal::Fire`.
 
 mod authoring;
 pub mod fire;
@@ -198,7 +198,7 @@ struct Thing {
 }
 
 fn things(world: &mut World, shapes: &mut grid::Shapes) -> Vec<Thing> {
-    shapes.retain(|e| world.get::<Collider3d>(e).is_some());
+    shapes.retain(|e| world.get::<RealMaterial>(e).is_some());
     let mut query = world.query::<(
         Entity,
         Option<&EntityId>,

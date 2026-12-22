@@ -35,7 +35,11 @@ impl Session {
         se_audio::register_audio_components(&mut engine.registry).unwrap();
         se_liquid::install_liquids(&mut engine);
         se_heat::install_heat(&mut engine);
-        se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());
+        se_destruction::register_destruction_components(&mut engine.registry).unwrap();
+        se_destruction::install_physics_with_destruction(
+            &mut engine,
+            se_physics::Physics3dConfig::default(),
+        );
         let root = std::env::temp_dir().join(format!("se-heat154-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
@@ -432,6 +436,50 @@ fn hot_steel_weakens_and_ice_melts() {
         println!("{args} : {error:?}");
         assert!(error.is_some_and(|e| e.contains(expected)), "{args}");
     }
+}
+
+#[test]
+fn a_burning_shelf_gives_way_under_its_load() {
+    let mut s = Session::new("shelf");
+    let shelf = s.object("wood_oak_white_white", [0.0, 2.0, 0.0], [1.2, 0.03, 0.4]);
+    s.json(
+        "destruction_object",
+        json!({ "id": shelf, "anchors": "edges" }),
+    );
+    let load = |s: &mut Session| {
+        s.json("destruction_state", json!({ "id": shelf }))["breakable"][0]["resistance"]
+            ["load_at_center_kg"]
+            .as_f64()
+    };
+    let cold = load(&mut s).unwrap();
+    // Un bloc d'acier du tiers de ce qu'elle porte à froid.
+    let side = (cold / 3.0 / 7850.0).cbrt() as f32;
+    let weight = s.object("acier", [0.0, 2.016 + side / 2.0, 0.0], [side; 3]);
+    s.json(
+        "set_component",
+        json!({ "id": weight, "name": "RigidBody3d", "value": { "kind": "dynamic" } }),
+    );
+    s.step(20.0);
+    assert!(load(&mut s).is_some(), "elle porte sa charge à froid");
+    s.json("heat_object", json!({ "id": shelf, "ignite": true }));
+    let (mut seconds, mut left) = (0, cold);
+    while let Some(now) = load(&mut s) {
+        left = now;
+        s.step(5.0);
+        seconds += 5;
+        assert!(seconds < 2400, "{now} kg sur {cold} : {}", s.state(shelf));
+    }
+    let state = s.state(shelf);
+    println!("porte {cold:.0} kg, puis {left:.0} ; cède après {seconds} s : {state}");
+    assert!(left < 0.6 * cold);
+    s.step(3.0);
+    let y = s.components(weight)["Transform3d"]["translation"][1]
+        .as_f64()
+        .unwrap();
+    assert!(y < 1.9, "la charge est restée en l'air : {y}");
+    // Ses débris gardent leur chaleur et leur combustible.
+    let after = s.state(shelf);
+    assert!(after["celsius"].as_f64().unwrap() > 60.0, "{after}");
 }
 
 #[test]

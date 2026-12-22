@@ -194,10 +194,11 @@ fn bounds(shape: &ColliderShape3d, scale: Vec3) -> (Vec3, Vec3) {
     (-half * scale, half * scale)
 }
 
-/// Solides à facettes déjà calculés : une enveloppe convexe est trop chère à refaire à
-/// chaque pas.
+/// Dernière forme connue de chaque objet, avec son solide à facettes : une enveloppe convexe
+/// est trop chère à refaire à chaque pas. Un objet qui se brise perd son `Collider3d` ; ses
+/// débris continuent de chauffer et de brûler à sa place.
 #[derive(Debug, Default)]
-pub(crate) struct Shapes(HashMap<Entity, (ColliderShape3d, Vec3, Option<Polyhedron>)>);
+pub(crate) struct Shapes(HashMap<Entity, (Collider3d, Vec3, Option<Polyhedron>)>);
 
 impl Shapes {
     /// [`Block::new`], sans refaire un solide inchangé.
@@ -207,26 +208,24 @@ impl Shapes {
         t: &Transform3d,
         collider: Option<&Collider3d>,
     ) -> Block {
-        let Some(c) = collider.filter(|c| {
-            matches!(
+        if let Some(c) = collider
+            && !self
+                .0
+                .get(&entity)
+                .is_some_and(|(known, scale, _)| known == c && *scale == t.scale)
+        {
+            let facets = matches!(
                 c.shape,
                 ColliderShape3d::Convex { .. }
                     | ColliderShape3d::Mesh { .. }
                     | ColliderShape3d::Compound { .. }
-            )
-        }) else {
-            return Block::with_body(entity, t, collider, None);
-        };
-        let known = self
-            .0
-            .get(&entity)
-            .is_some_and(|(shape, scale, _)| *shape == c.shape && *scale == t.scale);
-        if !known {
-            let body = c.shape.polyhedron(t.scale);
-            self.0.insert(entity, (c.shape.clone(), t.scale, body));
+            );
+            let body = facets.then(|| c.shape.polyhedron(t.scale)).flatten();
+            self.0.insert(entity, (c.clone(), t.scale, body));
         }
-        let body = self.0.get(&entity).and_then(|s| s.2.as_ref());
-        Block::with_body(entity, t, collider, body)
+        let known = self.0.get(&entity);
+        let collider = collider.or(known.map(|k| &k.0));
+        Block::with_body(entity, t, collider, known.and_then(|k| k.2.as_ref()))
     }
 
     /// Oublie les objets disparus.

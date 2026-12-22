@@ -41,6 +41,7 @@ end
 | `on_contact(self, other)` / `on_contact_end(self, other)` | les colliders se touchent, ou se séparent |
 | `on_click(self, button, by)` | on clique sur l'entité (`"left"`, `"right"`, `"middle"`) ; en 3D, il lui faut un `Collider3d` |
 | `on_anim_event(self, name, data, clip)` | l'animation de l'entité atteint un événement posé sur sa timeline |
+| `on_break(self, by, pieces, position, energy)` | l'entité (composant `Breakable`) vient de se briser |
 | `on_hurt(self, damage, by)` | l'entité (composant `Health`) est blessée par un coup |
 | `on_see(self, other)` / `on_lose(self, other, position)` | l'entité (composant `Senses`) voit quelqu'un, ou le perd de vue |
 | `on_hear(self, kind, position, source)` | elle entend un bruit : un pas, un tir, un son du jeu |
@@ -100,6 +101,31 @@ function on_hurt(self: EntityId, damage: number, by: EntityId?)
     if entity.get(self, "Health").current <= 0 then entity.delete(self) end
 end
 ```
+
+### Tenir, toucher, regarder
+
+```lua
+function on_click(self: EntityId)
+    local epee = entity.create({
+        Name = "Épée",
+        Transform3d = { translation = { 0, 0, 0 } },
+        Model3d = { model = "models/epee.glb" },
+    })
+    anim.hold(self, epee)                              -- suit la main dans toutes les animations
+    anim.look_at(self, { x = 0, y = 1.5, z = -4 })     -- un point, ou une entité qui bouge
+    anim.reach(self, { x = 0.2, y = 1.1, z = -0.4 }, "left") -- lâche tout seul hors de portée
+    timer.after(3, "lacher")
+end
+function lacher(self: EntityId)
+    anim.release(self, "hands")                        -- "gaze", "items", ou rien pour tout
+end
+```
+
+Les personnages guidés par la navigation ouvrent déjà seuls les portes battantes par la poignée.
+
+### Tomber et se relever
+
+`anim.push(id, { x = 0, z = -3 })` pousse un personnage : il se rattrape si la poussée est faible, sinon il tombe, bute sur les marches et les meubles, puis se relève seul. `anim.ragdoll_state(id)` dit où il en est. Par MCP, `ragdoll_push` fait la même chose et `ragdoll_settings` règle le tonus, le temps au sol et la masse (`mass`, en kg).
 
 ### Un garde qui voit et qui entend
 

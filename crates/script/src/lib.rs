@@ -34,12 +34,14 @@ mod completion;
 mod component;
 mod convert;
 mod debug;
+mod destruction;
 mod error;
 mod events_api;
 mod extension;
 mod fast;
 mod flow;
 mod game;
+mod gestures;
 mod heat;
 mod host;
 mod liquid;
@@ -76,6 +78,7 @@ pub use game::{
     AUDIO_BUSES, AUDIO_MIXES, AudioRequest, InputRequest, MAX_SCRIPT_PLAYERS, PlayerActions,
     RumbleRequest, ScriptActions, ScriptAudio, ScriptI18n,
 };
+pub use gestures::{hand_point, nearest_hand};
 pub use host::{
     DEFAULT_MEMORY_LIMIT, DEFAULT_TICK_BUDGET, EnvOverlay, LoadFilter, MEMORY_LIMIT_ENV,
     ScriptHost, add_session_hooks, memory_limit_from_env, run_scripts,

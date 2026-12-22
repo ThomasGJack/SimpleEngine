@@ -170,6 +170,20 @@ declare heat: {
     glow: (celsius: number) -> {celsius: number, color: {number}, luminance_cd_per_m2: number, visible: boolean},
 }
 
+-- Casse et corps mous : murs, vitres, caisses, objets déformables
+declare destruction: {
+    -- Crée un objet cassable (wall, pane, floor, crate, vase, block), rend cassable un objet existant ou le répare. Sa résistance est celle de sa matière réelle.
+    object: (args: {id: EntityId?, kind: string?, name: string?, position: {number}?, size: {number}?, yaw: number?, material: string?, finish: string?, pieces: number?, shell: number?, anchors: string?, strength: number?, joint: number?, seed: number?, movable: boolean?, repair: boolean?}) -> EntityId,
+    -- Frappe un objet cassable au prochain tick ; renvoie vrai s'il va céder.
+    hit: (args: {id: EntityId, point: {number}?, direction: {number}?, speed: number?, mass: number?, radius: number?, material: string?, by: EntityId?}) -> boolean,
+    -- Crée un objet mou (box, ball, capsule, cylinder) ou rend mou un objet existant. Il se déforme selon la rigidité réelle de sa matière, ou young (MPa).
+    soft: (args: {id: EntityId?, name: string?, shape: string?, size: {number}?, position: {number}?, material: string?, young: number?, poisson: number?, density: number?, friction: number?, damping: number?, strength: number?, cells: number?, pinned: boolean?}) -> EntityId,
+    -- Résistance des objets cassables, morceaux des objets brisés, forme des objets mous, dernières cassures.
+    state: (args: {id: EntityId?}) -> {breakable: {any}, broken: {any}, soft: {any}, breaks: {any}, problems: {any}, totals: any},
+    -- Limite les débris gardés, les morceaux par objet et le débit par joueur.
+    settings: (args: {max_debris: number?, max_pieces: number?, network_kb: number?}) -> EntityId,
+}
+
 -- Caméra du jeu
 declare camera: {
     -- Caméra du jeu, ou nil s'il n'y en a pas encore.
@@ -362,6 +376,14 @@ declare anim: {
     ragdoll_state: (id: EntityId) -> "standing" | "stumbling" | "falling" | "down" | "getting_up",
     -- Lance une interaction entre deux personnages (poignée de main par défaut).
     start_interaction: (a: EntityId, b: EntityId, clip: string?) -> (),
+    -- Regarde une entité (suivie quand elle bouge) ou un point du monde. anim.release(id, "gaze") arrête.
+    look_at: (id: EntityId, target: EntityId | {x: number, y: number, z: number}) -> (),
+    -- Pose la main sur une entité ou un point du monde ; la plus proche par défaut. Elle lâche hors de portée.
+    reach: (id: EntityId, target: EntityId | {x: number, y: number, z: number}, hand: ("right" | "left")?) -> (),
+    -- Met une entité dans la main droite, ou sur un autre os ("main_gauche", "tete", "torse").
+    hold: (id: EntityId, item: EntityId, bone: string?) -> (),
+    -- Retire les mains posées, le regard ou les objets tenus ; tout si what est absent.
+    release: (id: EntityId, what: ("hands" | "gaze" | "items")?) -> (),
 }
 
 -- Console
