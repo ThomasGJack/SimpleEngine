@@ -144,14 +144,14 @@ fn profile_tells_what_cadence_did() {
         continuous: true,
         ..Frame3d::new(camera, &instances)
     };
-    // Convergence rapide (une demi-seconde) : tout est mis à jour.
+    // Convergence rapide (trois quarts de seconde) : tout est mis à jour.
     r.draw_3d(&frame).unwrap();
     r.gpu().wait_idle().unwrap();
     let p = r.renderer_3d().unwrap().profile().clone();
     assert!(p.early_submit, "{}", p.summary());
     assert_eq!(p.lueur_cascades_updated, 3);
     // Régime calme : jamais plus de deux cascades par image, et les trois en quatre images.
-    for _ in 0..40 {
+    for _ in 0..60 {
         r.draw_3d(&frame).unwrap();
         r.gpu().wait_idle().unwrap();
     }

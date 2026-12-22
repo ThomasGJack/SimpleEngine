@@ -433,16 +433,24 @@ fn ultra_light_follows_a_moving_object() {
     let area: Vec<(u32, u32)> = (SIZE.1 * 3 / 10..SIZE.1 * 6 / 10)
         .flat_map(|y| (SIZE.0 * 3 / 10..SIZE.0 * 7 / 10).map(move |x| (x, y)))
         .collect();
-    let mean = |image: &ImageData| {
+    let mean = |image: &ImageData, area: &[(u32, u32)]| {
         area.iter()
             .map(|&(x, y)| diff(image, &still, x, y) as f32)
             .sum::<f32>()
             / area.len() as f32
     };
-    let (good, bad) = (mean(&followed), mean(&ignored));
+    let (good, bad) = (mean(&followed, &area), mean(&ignored, &area));
     println!("ultra : écart {good:.2} en suivant l'objet, {bad:.2} sans");
+    // Sol immobile derrière l'objet : son ombre y passe sans traîner (6,0 quand la moyenne gardée
+    // n'écoutait pas les tirages de l'image).
+    let ground: Vec<(u32, u32)> = (190..234)
+        .flat_map(|y| (64..198).map(move |x| (x, y)))
+        .collect();
+    let late = mean(&followed, &ground);
+    println!("ultra : ombre au sol, écart {late:.2}");
+    assert!(late < 5.6, "l'ombre traîne : {late:.2}");
     assert!(
-        good * 1.5 < bad,
+        good * 2.5 < bad,
         "ombres qui bavent : {good:.2} contre {bad:.2}"
     );
 }
