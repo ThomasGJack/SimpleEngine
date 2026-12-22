@@ -473,14 +473,15 @@ impl Renderer3d {
     }
 
     /// Phase 75 : range les objets transparents dans les listes de Vitrail, devant la
-    /// profondeur actuelle.
-    pub(super) fn accumulate_glass(
+    /// profondeur actuelle. Phase 123 : avec `smoke`, la fumée et les particules aussi, pour
+    /// un ordre juste au pixel près.
+    pub(super) fn accumulate_transparent(
         &mut self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         settings: &PostSettings,
         culled: &CulledViews,
-        (size, msaa): ((u32, u32), u32),
+        (size, msaa, smoke): ((u32, u32), u32, bool),
         rt_group: &Option<wgpu::BindGroup>,
     ) {
         let transparent = culled.main.iter().filter(|g| g.transparent).count() as u32;
@@ -496,8 +497,15 @@ impl Renderer3d {
         }
         if let Some((mut pass, group)) = self.vitrail.begin_accumulate(encoder) {
             pass.set_bind_group(2, group, &[]);
-            let groups = (culled.main.as_slice(), None);
-            self.draw_groups(&mut pass, groups, true, rt_group.as_ref(), msaa);
+            if transparent > 0 {
+                let groups = (culled.main.as_slice(), None);
+                self.draw_groups(&mut pass, groups, true, rt_group.as_ref(), msaa);
+            }
+            if smoke {
+                pass.set_bind_group(2, group, &[]);
+                self.volumes.draw_oit(&mut pass);
+                self.effects.draw_particles_oit(&mut pass);
+            }
         }
     }
 
@@ -575,7 +583,9 @@ impl Renderer3d {
         if part == LatePart::Rest {
             self.vitrail.composite(&mut pass, msaa);
         }
-        if part != LatePart::Decals {
+        // Après Vitrail, fumée et particules sont déjà dans l'image.
+        if part == LatePart::All {
+            self.volumes.draw(&mut pass, msaa);
             self.effects.draw_particles(&mut pass, msaa);
         }
     }

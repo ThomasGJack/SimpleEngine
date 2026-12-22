@@ -28,6 +28,7 @@ mod matter;
 mod particles;
 mod pixel;
 mod profiler;
+mod smoke_fire;
 mod talk;
 mod wind;
 pub use brain::BrainPanel;

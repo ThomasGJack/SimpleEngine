@@ -7,6 +7,8 @@
 //! Phase 22 : ciel, nuages, brouillard, pluie / neige, eau, herbe ([`Sky`]).
 //! Phase 23 : matériaux étendus ([`MaterialOverride`]), shaders WGSL personnalisés,
 //! particules GPU, décals, styles d'image ([`EffectsRenderer`]).
+//! Phase 123 : fumée et feu volumétriques ([`VolumeSystem`]), particules éclairées qui
+//! rebondissent sur le décor ([`Obstacle`]).
 //! Phase 21 : géométrie massive ([`MassiveRenderer`]), modèles intégrés (`@sapin`…).
 //!
 //! Phase 20 : ombres en cascades (PCF / PCSS), lumières ponctuelles ombrées, ombres de
@@ -52,6 +54,7 @@ mod shadow_cache;
 mod simplify;
 mod upscale;
 mod vitrail;
+mod volume;
 mod wind_map;
 
 pub use animation::{
@@ -69,7 +72,8 @@ pub use crowd::{
 pub use crowd_gpu::{CrowdRenderer, IMPOSTOR_TILE};
 pub use cull::{CullGrid, Frustum, Side, SizeTest, Sphere, ViewCounts};
 pub use effects::{
-    DecalInstance, DecalKind, EffectsRenderer, EmitterKind, ParticleParams, ParticleSystem,
+    DecalInstance, DecalKind, EffectsRenderer, EmitterKind, GROUND_PATCH_SIDE, GroundPatch,
+    MAX_EFFECT_OBSTACLES, Obstacle, ObstacleShape, ParticleParams, ParticleReport, ParticleSystem,
     StyleMode, StyleSettings,
 };
 pub use hlod::{HLOD_CELL, hlod_cell};
@@ -127,4 +131,9 @@ pub use residency::{
 pub use simplify::{LodBuild, LodLevel, build_lods, simplify_mesh};
 pub use upscale::{DynamicResolution, UpscaleMode, Upscaler, Upscaling};
 pub use vitrail::VitrailStats;
+pub use volume::{
+    AIR_HEAT_CAPACITY, ENGINE_PER_LUX, FUEL_HEAT, GasState, MAX_VOLUMES, VOLUME_STEP, VolumeGrid,
+    VolumeParams, VolumeRenderer, VolumeReport, VolumeSystem, black_body_luminance, fireball,
+    flame_height, plume_velocity,
+};
 pub use wind_map::WindMap;

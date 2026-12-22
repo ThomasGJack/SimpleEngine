@@ -17,7 +17,7 @@ pub struct Parsed<T> {
 }
 
 /// Minuscules sans accents, découpé en mots.
-fn words(text: &str) -> Vec<String> {
+pub(crate) fn words(text: &str) -> Vec<String> {
     let folded: String = text
         .to_lowercase()
         .chars()
@@ -36,7 +36,7 @@ fn words(text: &str) -> Vec<String> {
 }
 
 /// Mots de liaison sans effet (ni reconnus ni signalés comme ignorés).
-const FILLERS: &[&str] = &[
+pub(crate) const FILLERS: &[&str] = &[
     "un", "une", "de", "du", "des", "le", "la", "les", "en", "et", "avec", "a", "an", "the", "of",
     "with", "and", "in", "l", "d", "effet", "effect", "materiau", "material", "matiere",
 ];
@@ -337,6 +337,8 @@ pub fn effect_from_text(text: &str) -> Parsed<ParticleEmitter> {
                     p.color_end = [0.5, 0.5, 0.5, 0.0];
                     p.intensity = 1.0;
                     p.blend = ParticleBlend::Alpha;
+                    p.lit = true;
+                    p.soft = 0.4;
                     true
                 }
                 "etincelle" | "etincelles" | "sparks" | "spark" => {
@@ -352,6 +354,9 @@ pub fn effect_from_text(text: &str) -> Parsed<ParticleEmitter> {
                     p.color_end = [1.0, 0.3, 0.05, 0.0];
                     p.intensity = 3.0;
                     p.blend = ParticleBlend::Additive;
+                    p.collide = true;
+                    p.bounce = 0.45;
+                    p.streak = 0.02;
                     true
                 }
                 "explosion" | "boom" | "eclat" => {
@@ -395,6 +400,7 @@ pub fn effect_from_text(text: &str) -> Parsed<ParticleEmitter> {
                     p.color_start = [0.6, 0.5, 0.35, 0.5];
                     p.color_end = [0.6, 0.5, 0.35, 0.0];
                     p.blend = ParticleBlend::Alpha;
+                    p.lit = true;
                     true
                 }
                 "neige" | "snow" | "flocons" => {
@@ -409,6 +415,7 @@ pub fn effect_from_text(text: &str) -> Parsed<ParticleEmitter> {
                     p.color_start = [1.0, 1.0, 1.0, 0.9];
                     p.color_end = [1.0, 1.0, 1.0, 0.0];
                     p.blend = ParticleBlend::Alpha;
+                    p.lit = true;
                     true
                 }
                 "magique" | "magie" | "magic" | "magical" | "arcane" | "enchante" => {

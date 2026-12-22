@@ -99,6 +99,8 @@ pub(super) struct GpuModel {
     pub(super) bounds: (Vec3, Vec3),
     /// Sommets écrits à chaque image par un calcul (tissu simulé).
     pub(super) live: bool,
+    /// Le modèle remplit sa boîte (voir [`ModelData::fills_its_box`]).
+    pub(super) solid: bool,
     pub(super) skeleton: Option<Skeleton>,
     /// Textures du modèle (vides quand il est déchargé, phase 94).
     pub(super) textures: Vec<wgpu::Texture>,
@@ -712,6 +714,7 @@ impl Renderer3d {
             morph_names,
             materials,
             bounds,
+            solid: normal && !model.is_skinned() && model.fills_its_box(),
             skeleton: model.is_skinned().then(|| model.skeleton.clone()),
             textures,
         };
@@ -871,6 +874,16 @@ impl Renderer3d {
     #[must_use]
     pub fn model_bounds(&self, id: ModelId) -> Option<(Vec3, Vec3)> {
         self.models.get(id.0 as usize).map(|m| m.bounds)
+    }
+
+    /// Boîte pleine du modèle `id` pour les effets (fumée, étincelles) ; `None` s'il est ajouré,
+    /// animé ou inconnu.
+    #[must_use]
+    pub fn solid_box(&self, id: ModelId) -> Option<(Vec3, Vec3)> {
+        self.models
+            .get(id.0 as usize)
+            .filter(|m| m.solid)
+            .map(|m| m.bounds)
     }
 
     /// Boîte englobante (monde) de toutes les instances ; `None` si la liste est vide.
