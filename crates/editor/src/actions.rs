@@ -847,7 +847,7 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["find_tools"]),
     },
     EditorAction {
-        label: "Ctrl+K",
+        label: "Chercher une commande",
         place: "Barre d'outils (palette de commandes)",
         mcp: tools(&["find_tools"]),
     },
