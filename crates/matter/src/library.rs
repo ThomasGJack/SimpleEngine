@@ -301,8 +301,10 @@ impl Library {
     /// Matériaux dont un nom contient `text`, limités à une famille ou une matière `family`.
     #[must_use]
     pub fn search(&self, text: &str, family: Option<&str>) -> Vec<&Material> {
+        let exact = self.material(text).ok().map(|m| m.id.as_str());
         let text = fold(text);
-        self.materials()
+        let mut found: Vec<&Material> = self
+            .materials()
             .filter(|m| family.is_none_or(|f| m.family == f || m.is(f)))
             .filter(|m| {
                 text.is_empty()
@@ -313,7 +315,10 @@ impl Library {
                         .chain(&m.latin)
                         .any(|n| fold(n).contains(&text))
             })
-            .collect()
+            .collect();
+        // « chêne » désigne un matériau précis : il passe avant les autres chênes.
+        found.sort_by_key(|m| Some(m.id.as_str()) != exact);
+        found
     }
 
     /// Familles présentes.

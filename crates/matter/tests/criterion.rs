@@ -326,3 +326,11 @@ density = { value = 300.0, unit = "kg/m3", source = "carnet" }
         "un fichier refusé ne change rien"
     );
 }
+
+#[test]
+fn search_puts_the_exact_name_first() {
+    for name in ["acier", "chêne", "verre", "or"] {
+        let exact = library().material(name).unwrap();
+        assert_eq!(library().search(name, None)[0].id, exact.id, "{name}");
+    }
+}
