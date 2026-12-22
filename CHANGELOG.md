@@ -135,6 +135,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Véhicule sur un trajet enregistré :** un joueur monté au volant ne le pousse plus hors de son trajet.
 - **Messages du serveur pendant un chargement :** au-delà de 256 messages en attente, toutes sortes confondues, le client perdait les plus récents, comme le dernier inventaire. Chaque sorte a maintenant sa place et garde ses derniers messages.
 - **Dossiers temporaires des tests :** `scripts/ci.sh`, `scripts/ci.ps1` et la CI les mettent dans un dossier effacé ensuite, au lieu de laisser plus d'un gigaoctet sur la machine.
+- **Une vieille explosion ne se rejoue plus chez un joueur qui arrive.** L'explosion terminée s'éteint sur le serveur au bout de 30 s ; un joueur entré plus tard ne la voit plus partir à son arrivée.
 - **Objets figés après une casse.** Quand un objet cassable apparaissait, un objet endormi déplacé au même instant restait suspendu en l'air, et la physique pouvait s'arrêter dans une version de débogage. Trouvé par une longue partie jouée à plusieurs avec pertes et coupures.
 - **Redémarrage refusé.** Un serveur sans dossier de ressources ne relisait plus sa propre sauvegarde, ni une scène, dès qu'un objet portait des données (`Data`). Un essai pose, sauve et relit maintenant chaque sorte d'objet du moteur.
 - Loin du centre de la carte, les nuages bas sur l'horizon, les câbles électriques, les éclairs, les plantations et les troupeaux gardent leur place exacte.

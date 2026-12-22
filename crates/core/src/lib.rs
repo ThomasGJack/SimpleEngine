@@ -31,6 +31,7 @@ pub use asset_ids::{
     asset_filter, asset_path, content_hash, forget_asset_index, is_asset_id, is_tracked, meta_path,
     register_asset_root, scan_assets,
 };
+pub use effects::effect_time;
 pub use engine::{
     DEFAULT_TICK_RATE, Engine, FixedStep, KnownComponents, PressedKeys, SystemStatus, Tick,
     advance_environment,
