@@ -642,7 +642,7 @@ impl Combat {
         }
         if let Some(hit) = blocker {
             if let Some(mut physics) = world.remove_resource::<Physics3d>() {
-                if physics.apply_impulse(hit.entity, dir * BULLET_MOMENTUM, hit.point) {
+                if physics.apply_impulse(hit.entity, dir * BULLET_MOMENTUM, hit.point.as_dvec3()) {
                     physics.publish_velocity(world, hit.entity);
                 }
                 world.insert_resource(physics);

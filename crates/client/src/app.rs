@@ -1392,6 +1392,8 @@ impl App {
     }
 
     fn init(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
+        // Le premier son ne doit pas figer le jeu le temps que le système ouvre la carte.
+        se_audio::AudioEngine::prepare();
         let title = self.options.game.as_ref().map_or_else(
             || format!("{ENGINE_NAME} — client"),
             |g| g.project.name.clone(),
@@ -2085,7 +2087,10 @@ impl App {
                 self.options.game.as_ref(),
                 self.options.project.as_deref(),
             )
-            .and_then(|a| {
+            .and_then(|mut a| {
+                if let Some(window) = &self.window {
+                    a.extend(crate::net_game::window_args(window));
+                }
                 let exe = std::env::current_exe()?;
                 std::process::Command::new(exe).args(a).spawn()?;
                 Ok(())

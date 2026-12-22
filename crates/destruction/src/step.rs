@@ -1736,7 +1736,7 @@ fn push_shards(world: &World, physics: &mut Physics3d, ruins: &Ruins, dt: f32, g
             let q = from_q(*body.rotation());
             let (lo, hi) = shard.shape.bounds();
             let solid = Solid::convex(
-                shard.shape.placed(at, q),
+                shard.shape.placed(Vec3::ZERO, q),
                 at,
                 q,
                 0.5 * (hi - lo),

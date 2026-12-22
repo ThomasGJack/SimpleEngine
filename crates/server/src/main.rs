@@ -719,6 +719,13 @@ fn main() -> Result<()> {
         "{ENGINE_NAME} {ENGINE_VERSION} — serveur « {} » sur UDP {addr}, protocole {PROTOCOL_VERSION}, {} Hz, {} places, {} bots",
         config.name, config.tick_rate, config.slots, options.bots
     );
+    match game.net.lan_addr() {
+        Some(lan) => println!("à donner aux joueurs du même réseau : {lan}"),
+        None if config.bind.is_loopback() => println!(
+            "ouvert à cet ordinateur seulement ; pour les autres : bind = \"0.0.0.0\" dans le .seserver"
+        ),
+        None => {}
+    }
     // Phase 38 (Toile) : adresse à donner à la page du client navigateur.
     let web = game.net.web_access();
     if let Some((url, _)) = &web.webtransport {

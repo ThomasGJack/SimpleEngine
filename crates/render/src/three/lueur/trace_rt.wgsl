@@ -12,9 +12,10 @@ struct HitMaterial {
 };
 @group(0) @binding(21) var<storage, read> hit_materials: array<HitMaterial>;
 
-// Où lire le cache monde après un rayon : au point touché exactement (en voxels). Plus loin, le
-// voxel serait au cœur d'un mur épais, sans lumière.
-const HIT_DEPTH: f32 = 0.0;
+// Où lire le cache monde après un rayon : juste devant le point touché (en voxels). Plus loin, le
+// voxel serait au cœur d'un mur épais, sans lumière. Pile dessus, un sol ou un mur aux cotes rondes
+// tombe entre deux voxels, et l'arrondi de la carte graphique choisirait lequel répond.
+const HIT_DEPTH: f32 = -0.05;
 
 // Départ et fin (en voxels) d'un rayon d'ombre entre une surface et une lampe.
 const LAMP_RAY_START: f32 = 0.25;
