@@ -26,6 +26,7 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
 use crate::SessionState;
+use crate::bench::Bench;
 use crate::canvas::Renderer;
 use crate::retry::Retry;
 use crate::session::WebSession;
@@ -271,6 +272,8 @@ struct App {
     sounds: Rc<RefCell<Sounds>>,
     /// Place du jeton de la partie dans la mémoire de l'onglet.
     token_key: String,
+    /// Mesure de fluidité demandée (`&bench=SECONDES`).
+    bench: Option<Bench>,
     /// Affiche l'état technique (`&debug=1`).
     debug: bool,
     last: f64,
@@ -430,6 +433,32 @@ impl App {
             }
         }
         self.show_text(scene.entities.len(), dt.as_secs_f32());
+        self.measure(time, scene.own().is_some());
+    }
+
+    /// Chronomètre l'image ; à la fin, envoie le résultat au programme qui a ouvert la page.
+    fn measure(&mut self, time: f64, playing: bool) {
+        let (Some(bench), Some(window)) = (&mut self.bench, web_sys::window()) else {
+            return;
+        };
+        let cpu = window.performance().map_or(0.0, |p| p.now() - time);
+        let loading = self.renderer.report.loading > 0;
+        let Some(result) = bench.frame(time, cpu, playing, loading) else {
+            return;
+        };
+        let (width, height) = self.renderer.size();
+        let text = serde_json::json!({
+            "bench": result,
+            "backend": self.renderer.backend,
+            "adapter": self.renderer.adapter,
+            "size": [width, height],
+            "render": self.renderer.report,
+        })
+        .to_string();
+        log(&format!("Toile : mesure {text}"));
+        let _ = window
+            .navigator()
+            .send_beacon_with_opt_str("/mesure", Some(&text));
     }
 
     /// Bandeau du bas (état de la partie, touches au début) et messages du serveur.
@@ -573,6 +602,9 @@ async fn run() -> Result<(), JsValue> {
     let app = Rc::new(RefCell::new(App {
         session,
         transport,
+        bench: param(&params, "bench")
+            .and_then(|v| v.parse().ok())
+            .map(Bench::new),
         debug: param(&params, "debug").is_some(),
         params,
         retry: Retry::default(),
