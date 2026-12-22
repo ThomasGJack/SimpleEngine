@@ -101,6 +101,7 @@ use crate::touch_view::{Pointer, TouchInput, TouchOverlay};
 use crate::update_screen::UpdateScreen;
 use crate::view::{SceneTextures, collect_sprites};
 use crate::view3d::{self, SceneModels};
+use crate::voice_talk::{RADIO_KEY, TALK_KEY, TalkInput, TalkMode, VOICE_MODE_SETTING, VoiceTalk};
 use crate::vr::VrDisplay;
 use crate::vr::net::NetVr;
 use crate::warmup::{Warmup, WarmupState};
@@ -732,6 +733,8 @@ pub struct NetSession {
     last_notice: Option<(bool, u32)>,
     /// Phase 36 : chat reçu (journal, bulles) et voix mixée.
     pub chat: ChatOverlay,
+    /// Micro du joueur : sa voix vers le serveur.
+    pub voice: VoiceTalk,
     /// Caméra 3D locale qui suit le joueur (monde 3D seulement).
     camera3d: Option<Entity>,
     /// Véhicule conduit (phase 30) : prédiction et réconciliation lissée, habillage des
@@ -863,6 +866,7 @@ impl NetSession {
         let race = RaceView::new(options.assets.clone(), options.quality);
         Ok(Self {
             chat,
+            voice: VoiceTalk::default(),
             city,
             race,
             walk,
@@ -939,6 +943,18 @@ impl NetSession {
         self.advance(dt, input);
     }
 
+    /// Heure du jeu en ligne : celle du tick affiché. Aucun tick ne tourne ici, or les effets
+    /// (feu, fumée, particules, débris) vivent à cette heure, et ceux qui apparaissent la notent.
+    fn keep_time(&mut self) {
+        let Some(tick) = self.net.display_tick() else {
+            return;
+        };
+        let (rate, world) = (self.net.tick_rate(), &mut self.engine.world);
+        world.insert_resource(se_core::Tick(tick.max(0.0) as u64));
+        world.insert_resource(se_core::FixedStep((1.0 / rate) as f32));
+        world.insert_resource(crate::flag_view::DisplayClock(tick / rate));
+    }
+
     /// Une image avec une entrée déjà dans les axes du monde (casque VR : la direction vient
     /// du regard, pas de la caméra de rue).
     pub fn advance(&mut self, dt: Duration, input: MoveInput) {
@@ -956,6 +972,7 @@ impl NetSession {
         // Même monde physique que le serveur (phase 114) : décor, terrain, obstacles reçus.
         let ground = self.vehicles.ground(&self.net, &self.engine.world);
         self.vehicles.update(&self.net, &ground, dt.as_secs_f32());
+        self.keep_time();
         self.net
             .sync_world(&mut self.engine.world, &self.engine.registry);
         // Phase 170 : vaisseaux sur leur trajectoire exacte, avec leurs pièces.
@@ -988,12 +1005,6 @@ impl NetSession {
         se_terrain::terrain_solids_system(&mut self.engine.world);
         se_walk::ClientCharacters::mirror(&mut self.engine.world);
         se_wind::refresh_field(&mut self.engine.world);
-        if let Some(tick) = self.net.display_tick() {
-            let now = tick / self.net.tick_rate();
-            self.engine
-                .world
-                .insert_resource(crate::flag_view::DisplayClock(now));
-        }
         self.scripts
             .frame(&mut self.net, &mut self.engine.world, dt);
         se_pixel::animate_sprites_by(&mut self.engine.world, dt.as_secs_f32());
@@ -1049,7 +1060,13 @@ impl NetSession {
     /// Joue la voix reçue et les sons du monde (`audio` est créé au premier son).
     pub fn play_audio(&mut self, audio: &mut Option<se_audio::AudioEngine>, dt: Duration) {
         let voice = self.chat.voice_samples(dt.as_secs_f64());
+        let own = self
+            .vehicles
+            .predicted_state()
+            .zip(self.net.control())
+            .and_then(|(state, c)| Some((self.net.mirror_entity(c.state.net_id)?, state)));
         let world = &mut self.engine.world;
+        se_vehicle::update_vehicle_sounds(world, dt.as_secs_f32(), own);
         let spatial = crate::game_io::has_spatial_audio(world) || self.spatial.has_voices();
         if voice.is_empty() && !spatial {
             return;
@@ -1073,6 +1090,16 @@ impl NetSession {
                 }
             }
         }
+    }
+
+    /// Envoie la voix du joueur tant qu'il le demande, selon son réglage audio.
+    pub fn talk(&mut self, input: TalkInput, dt: Duration) {
+        let flow = self.engine.world.get_non_send::<se_ui::UiFlow>();
+        self.voice.mode = match flow.and_then(|flow| flow.stored(VOICE_MODE_SETTING)) {
+            Some(se_ui::UiValue::Text(text)) => TalkMode::from_setting(text),
+            _ => TalkMode::default(),
+        };
+        self.voice.frame(&mut self.net, input, dt.as_secs_f32());
     }
 
     /// Fait entendre le vent du lieu (phase 158 ; `audio` est créé au premier souffle).
@@ -1997,6 +2024,7 @@ impl NetApp {
         self.background = true;
         self.shown = None;
         self.release_all();
+        self.session.voice.close();
         self.suspend_audio(true);
         if let Some(renderer) = &mut self.renderer {
             renderer.suspend();
@@ -2133,6 +2161,7 @@ impl NetApp {
             self.shoot(size);
         }
         self.session.frame(dt, keys);
+        self.talk(racing, screen, dt);
         let quit = if racing {
             self.race_frame(size)
         } else {
@@ -2155,6 +2184,17 @@ impl NetApp {
             std::thread::sleep(cost);
         }
         quit
+    }
+
+    /// Touches du micro. Le stick gauche garde son rôle dans un jeu de voiture.
+    fn talk(&mut self, racing: bool, screen: bool, dt: Duration) {
+        let free = !self.session.chat.typing() && !screen;
+        let held = |code| free && self.pressed.contains(&code);
+        let input = TalkInput {
+            talk: held(TALK_KEY) || (free && !racing && self.pad.talks()),
+            radio: held(RADIO_KEY),
+        };
+        self.session.talk(input, dt);
     }
 
     /// Prépare l'image de l'état reçu à `now`, puis la dessine, ou la laisse au fil de rendu
@@ -2194,6 +2234,13 @@ impl NetApp {
                 position: [40.0, 320.0],
                 role: "connexion".to_owned(),
                 ..se_ecs::UiLabel::new(self.session.status())
+            });
+        }
+        if let Some(text) = self.session.voice.status() {
+            labels.push(se_ecs::UiLabel {
+                position: [40.0, 280.0],
+                role: "micro".to_owned(),
+                ..se_ecs::UiLabel::new(text)
             });
         }
         let mut labels = crate::split_view::place_labels(labels, &[]);
@@ -2391,13 +2438,8 @@ impl NetApp {
         let lit = self.lit2d.as_mut().map(|(r2d, _)| r2d);
         shown.draw(renderer, lit, position, dt)?;
         (self.last_drawn, self.drawn_at) = (at, position);
-        if let Picture::Scene3d(frame) = &shown.picture {
-            view3d::publish_window(
-                renderer,
-                &mut self.session.engine.world,
-                &self.models,
-                frame,
-            )?;
+        if let Picture::Scene3d(_) = &shown.picture {
+            view3d::publish_window(renderer, &mut self.session.engine.world, &self.models)?;
         }
         self.gpu.frame_shown(&mut self.session.engine.world);
         self.pacing.after_frame(

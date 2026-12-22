@@ -162,6 +162,7 @@ fn the_plan_alone_travels_and_gives_the_same_vehicle() {
         assert_eq!(there.core, built.core, "{}", e.name);
         // Le fichier aussi, en TOML.
         let ty = VehicleType {
+            cabin: Default::default(),
             params,
             ..VehicleType::builtin(e.family)
         };

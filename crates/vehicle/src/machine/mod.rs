@@ -56,6 +56,15 @@ pub struct Built {
     pub land: Land,
 }
 
+/// Siège d'un véhicule de l'atelier : centre et dimensions.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SeatPart {
+    /// Centre (m).
+    pub at: Vec3,
+    /// Largeur, hauteur, longueur (m).
+    pub size: Vec3,
+}
+
 impl PartialEq for Built {
     fn eq(&self, other: &Self) -> bool {
         self.design == other.design
@@ -421,29 +430,35 @@ impl Built {
         }
     }
 
-    /// Pieds du passager de la place `seat` : les pièces « seat » d'abord, le conducteur sur
-    /// celle de gauche à l'avant.
+    /// Pièces « seat », de l'avant vers l'arrière puis de gauche à droite.
     #[must_use]
-    pub fn seat(&self, seat: usize) -> Vec3 {
-        let mut seats: Vec<Vec3> = self
+    pub fn seat_parts(&self) -> Vec<SeatPart> {
+        let mut seats: Vec<SeatPart> = self
             .design
             .parts
             .iter()
             .filter(|p| p.kind == PartKind::Seat)
             .flat_map(|p| {
-                let at = Vec3::from_array(p.position) - Vec3::Y * (0.5 * p.size[1]);
+                let (at, size) = (Vec3::from_array(p.position), Vec3::from_array(p.size));
                 let other = p.mirror.then(|| Vec3::new(-at.x, at.y, at.z));
-                std::iter::once(at).chain(other)
+                (std::iter::once(at).chain(other)).map(move |at| SeatPart { at, size })
             })
             .collect();
-        seats.sort_by(|a, b| a.z.total_cmp(&b.z).then(a.x.total_cmp(&b.x)));
+        seats.sort_by(|a, b| a.at.z.total_cmp(&b.at.z).then(a.at.x.total_cmp(&b.at.x)));
+        seats
+    }
+
+    /// Pieds du passager de la place `seat` : les pièces « seat » d'abord, le conducteur sur
+    /// celle de gauche à l'avant.
+    #[must_use]
+    pub fn seat(&self, seat: usize) -> Vec3 {
+        let part = self
+            .seat_parts()
+            .get(seat)
+            .map(|p| p.at - Vec3::Y * (0.5 * p.size.y));
         let row = (seat / 2) as f32;
         let side = if seat.is_multiple_of(2) { -0.4 } else { 0.4 };
-        seats.get(seat).copied().unwrap_or(Vec3::new(
-            side,
-            self.body_height().0 + 0.1,
-            0.1 + row * 0.9,
-        ))
+        part.unwrap_or(Vec3::new(side, self.body_height().0 + 0.1, 0.1 + row * 0.9))
     }
 
     /// Remet à neuf la pièce `part` (nom du plan, exemplaires symétriques compris), ou toutes.

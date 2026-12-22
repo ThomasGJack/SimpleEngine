@@ -81,8 +81,8 @@ pub struct FieldLook {
     pub fruit: f32,
     /// Feuilles encore tendres, plus claires (0 à 1).
     pub fresh: f32,
-    /// Libre (alignement).
-    pub spare: f32,
+    /// Bois noirci par le feu (0 à 1).
+    pub charred: f32,
 }
 
 impl Default for FieldLook {
@@ -98,7 +98,7 @@ impl Default for FieldLook {
             bloom: 0.0,
             fruit: 0.0,
             fresh: 0.0,
-            spare: 0.0,
+            charred: 0.0,
         }
     }
 }

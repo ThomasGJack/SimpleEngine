@@ -111,6 +111,8 @@ struct RubbleNow {
     seats: Vec<Vec3>,
     turn: Quat,
     radius: Vec<f32>,
+    /// Freinage de l'air de chaque morceau.
+    drag: Vec<f32>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -269,13 +271,16 @@ fn rubbles_now(
         .iter(world)
         .filter_map(|(entity, id, place, rubble, shards)| {
             let pattern = ruins?.pattern(entity)?;
+            let drag = drags(pattern, rubble, gravity);
             let mut now = vec![Now::Held; pattern.shards.len()];
             for s in &shards.loose {
                 let key = (entity, s.shard);
                 // Un morceau qui n'accélère pas comme en chute libre roule, glisse ou flotte.
                 let coasting = !s.resting
                     && stream.last.get(&key).is_some_and(|old| {
-                        ((s.velocity.y - old.y) / dt + gravity).abs() > 0.5 * gravity
+                        let k = drag.get(usize::from(s.shard)).copied().unwrap_or(0.0);
+                        let air = k * s.velocity.length() * s.velocity.y;
+                        ((s.velocity.y - old.y) / dt + gravity + air).abs() > 0.5 * gravity
                     });
                 if !s.resting {
                     speeds.insert(key, s.velocity);
@@ -305,12 +310,28 @@ fn rubbles_now(
                     .collect(),
                 turn: place.quat(),
                 radius: pattern.shards.iter().map(|s| s.radius).collect(),
+                drag,
             })
         })
         .collect();
     stream.last = speeds;
     out.sort_unstable_by_key(|r| r.net_id);
     out
+}
+
+/// Freinage de l'air de chaque morceau : le même calcul au serveur et chez les clients. Sans
+/// pesanteur, dans l'espace, il n'y a pas d'air non plus.
+fn drags(pattern: &Pattern, rubble: &Rubble, gravity: f32) -> Vec<f32> {
+    let air = f32::from(u8::from(gravity > 0.0));
+    let of = |s: &crate::pattern::Shard| air * s.drag(rubble.density);
+    pattern.shards.iter().map(of).collect()
+}
+
+fn in_air(news: ShardNews, drag: f32) -> ShardNews {
+    match news {
+        ShardNews::Flying(f) => ShardNews::Flying(Flight { drag, ..f }),
+        other => other,
+    }
 }
 
 fn softs_now(
@@ -555,11 +576,12 @@ fn serve(
                         spin: s.spin,
                         floor: floor_under(world, r, i, s.position),
                         coasting,
+                        drag: 0.0,
                     })
                 }
             }
         };
-        let news = rounded(news, r.center);
+        let news = in_air(rounded(news, r.center), r.drag[usize::from(i)]);
         if let Some(slot) = viewer
             .rubbles
             .get_mut(&r.entity)
@@ -636,6 +658,8 @@ impl Shown {
 struct RubbleView {
     epoch: u16,
     pattern: Pattern,
+    /// Freinage de l'air de chaque morceau, là où il y a de l'air.
+    drag: Vec<f32>,
     gravity: f32,
     shards: Vec<Shown>,
     solid: Vec<bool>,
@@ -758,6 +782,7 @@ impl DestructionReceiver {
                     *id,
                     RubbleView {
                         epoch,
+                        drag: drags(&pattern, rubble, 9.81),
                         pattern,
                         gravity: 9.81,
                         shards: vec![still; n],
@@ -804,8 +829,13 @@ impl DestructionReceiver {
             if (frame.tick.wrapping_sub(old.tick) as i32) < 0 {
                 continue;
             }
+            let drag = if view.gravity > 0.0 {
+                view.drag[i]
+            } else {
+                0.0
+            };
             let mut new = Shown {
-                news,
+                news: in_air(news, drag),
                 tick: frame.tick,
                 age: wait,
                 lag: (Vec3::ZERO, Quat::IDENTITY),

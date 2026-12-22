@@ -21,7 +21,7 @@ use se_race::sim::{TestDrive, test_drive, tune};
 use se_race::track::Node;
 use se_race::{
     CarSpec, CarStyle, Difficulty, Handling, Landscape, Phase, RaceGame, RaceMode, RaceState,
-    TrackPoint,
+    Suspension, TrackPoint,
 };
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -56,6 +56,7 @@ pub fn race_tool_defs() -> Vec<ToolDef> {
     let difficulty = names(Difficulty::ALL, Difficulty::name);
     let style = names(CarStyle::ALL, CarStyle::name);
     let handling = names(Handling::ALL, Handling::name);
+    let suspension = names(Suspension::ALL, Suspension::name);
     let weather =
         json!({ "type": "string", "enum": ["clear", "cloudy", "rain", "storm", "fog", "snow"] });
     let number = json!({ "type": "number" });
@@ -129,14 +130,15 @@ pub fn race_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "race_cars",
-            description: "Change les voitures, motos ou bateaux : `count` (nombre sur la grille), et pour la voiture `car` (0 = joueur, défaut ; \"all\" = toutes, \"opponents\" = adversaires) : `name`, `style`, `color` (rouge, bleu… ou #rrggbb), `handling` (facile, normale, glissante, realiste : pneus, suspension, freins, moteur, boîte et dégâts simulés), `max_speed` (km/h), `model` (.glb des assets à la place du modèle fourni, \"\" pour y revenir). Ex. « une petite sportive rouge facile à conduire » → style sportive, color rouge, handling facile. Motos : moto, moto-sport, moto-cross, scooter, mélangeables avec des voitures. Bateaux : hors-bord, vedette, jet-ski ; donner un bateau au joueur ou à `all` met tout le monde sur l'eau et le circuit entre des bouées (tracé gardé s'il reste praticable), une voiture ou une moto ramène sur la terre. Annulable.",
+            description: "Change les voitures, motos ou bateaux : `count` (nombre sur la grille), et pour la voiture `car` (0 = joueur, défaut ; \"all\" = toutes, \"opponents\" = adversaires) : `name`, `style`, `color` (rouge, bleu… ou #rrggbb), `handling` (facile, normale, glissante, realiste : pneus, suspension, freins, moteur, boîte et dégâts simulés), `suspension` (souple : la caisse plonge et penche davantage ; normale ; ferme : elle reste à plat), `max_speed` (km/h), `model` (.glb des assets à la place du modèle fourni, \"\" pour y revenir ; ses roues tournent et braquent si leurs objets s'appellent wheel_fl, wheel_fr, wheel_rl et wheel_rr), `engine` (bruit du moteur : berline, citadine, sportive, gt, muscle, rallye, police, piste, tout_terrain, camion, moto, electrique, ou un objet `{\"preset\": \"muscle\", \"crackle\": 0.8}` ; détail des réglages dans vehicle_sound). Ex. « une petite sportive rouge facile à conduire » → style sportive, color rouge, handling facile. Motos : moto, moto-sport, moto-cross, scooter, mélangeables avec des voitures. Bateaux : hors-bord, vedette, jet-ski ; donner un bateau au joueur ou à `all` met tout le monde sur l'eau et le circuit entre des bouées (tracé gardé s'il reste praticable), une voiture ou une moto ramène sur la terre. Annulable.",
             schema: object(
                 json!({
                     "count": { "type": "integer", "minimum": 1, "maximum": MAX_CARS },
                     "car": { "description": "Numéro, nom du pilote, \"all\" ou \"opponents\"" },
                     "name": { "type": "string" }, "style": style,
-                    "color": { "type": "string" }, "handling": handling,
-                    "max_speed": number, "model": { "type": "string" }
+                    "color": { "type": "string" }, "handling": handling, "suspension": suspension,
+                    "max_speed": number, "model": { "type": "string" },
+                    "engine": { "description": "Bruit du moteur : un nom, \"auto\" (celui du style) ou un objet de réglages" }
                 }),
                 &[],
             ),
@@ -257,8 +259,10 @@ struct CarsArgs {
     style: Option<CarStyle>,
     color: Option<String>,
     handling: Option<Handling>,
+    suspension: Option<Suspension>,
     max_speed: Option<f32>,
     model: Option<String>,
+    engine: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -1051,7 +1055,7 @@ impl ToolContext<'_> {
         self.race_apply((client, "race_rules"), &open, game, &nodes, what, extra)
     }
 
-    fn race_cars(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+    pub(crate) fn race_cars(&mut self, client: &str, args: &Map<String, Value>) -> Out {
         let a: CarsArgs = parse(args)?;
         let open = self.race_open()?;
         let mut game = open.game.clone();
@@ -1114,11 +1118,29 @@ impl ToolContext<'_> {
             if let Some(handling) = a.handling {
                 car.handling = handling;
             }
+            if let Some(suspension) = a.suspension {
+                car.suspension = suspension;
+            }
             if let Some(speed) = a.max_speed {
                 car.max_speed_kmh = Some(speed);
             }
             if let Some(model) = &a.model {
                 car.model = (!model.is_empty()).then(|| model.clone());
+            }
+            if let Some(engine) = &a.engine {
+                car.engine_sound = match engine {
+                    Value::String(name) if name == "auto" => None,
+                    _ => {
+                        let base = car
+                            .engine_sound
+                            .clone()
+                            .or_else(|| se_audio::EngineSound::preset(car.style.name()).ok());
+                        Some(crate::engine_sound::wanted_sound(
+                            engine,
+                            &base.unwrap_or_default(),
+                        )?)
+                    }
+                };
             }
         }
         // La voiture qui avait déjà cette couleur prend l'ancienne : deux voitures ne se
@@ -1135,7 +1157,7 @@ impl ToolContext<'_> {
         }
         if game.cars == open.game.cars {
             return Err(
-                "rien à changer : donner count, name, style, color, handling, max_speed ou model"
+                "rien à changer : donner count, name, style, color, handling, suspension, max_speed, model ou engine"
                     .to_owned(),
             );
         }
@@ -1480,6 +1502,7 @@ fn resize_cars(game: &mut RaceGame, count: usize) -> Result<(), String> {
                         c.max_speed_kmh
                     },
                     handling: model.handling,
+                    suspension: model.suspension,
                     ..c
                 }),
         );

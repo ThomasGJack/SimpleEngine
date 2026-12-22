@@ -77,6 +77,7 @@ fn model(origin: &str, parts: Vec<(MeshData, &str, [f32; 3])>) -> ModelData {
         .filter(|(m, ..)| !m.indices.is_empty())
         .collect();
     ModelData {
+        notes: Vec::new(),
         origin: origin.to_owned(),
         materials: parts
             .iter()
@@ -150,7 +151,7 @@ fn leaf(m: &mut MeshData, from: Vec3, angle: f32, (length, width): (f32, f32), r
 }
 
 /// Tige droite, un peu penchée, à trois côtés.
-fn stem(m: &mut MeshData, from: Vec3, to: Vec3, r0: f32, r1: f32, sides: u32) {
+pub(super) fn stem(m: &mut MeshData, from: Vec3, to: Vec3, r0: f32, r1: f32, sides: u32) {
     let axis = (to - from).normalize_or(Vec3::Y);
     let u = axis.any_orthonormal_vector();
     let start = m.vertices.len() as u32;

@@ -64,11 +64,15 @@ mod smoke_fire;
 mod smoke_fire_text;
 mod ui_label;
 mod ui_world;
+mod unknown;
 mod wind;
 
 pub use aim_target::AimTarget;
 pub use bevy_ecs;
-pub use body::{BoneSocket, HandTarget, LOOK_AT, LookAt, REACH, Reach, map_body_targets};
+pub use body::{
+    BoneSocket, HandTarget, HandWheel, LOOK_AT, LookAt, REACH, Reach, SeatSpace, SeatStyle,
+    Sitting, Thrown, map_body_targets,
+};
 pub use clock::{LONG_PLAY, add_exact, fold_loop, is_zero};
 pub use components::{Name, Sprite, SpriteFilter, Transform};
 pub use components2d::{
@@ -134,8 +138,8 @@ pub use render_settings::{
 };
 pub use scatter::ScatterField;
 pub use seasons::{
-    Climate, Cohort, Herd, HerdMember, IceCover, PlantLife, PlantView, PlantZone, Planting,
-    Snowpack, Soil, Sown,
+    BurningCell, Climate, Cohort, Herd, HerdMember, IceCover, PlantLife, PlantView, PlantZone,
+    Planting, Snowpack, Soil, Sown, VegetationFire, Wildfire, WildfireView,
 };
 pub use smoke_fire::{
     EffectPreview, EffectStart, SmokeFire, SmokeFireReport, SmokeFireReports, SparksReport,

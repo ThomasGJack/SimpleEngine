@@ -28,8 +28,8 @@ pub use animation::advance_animators;
 pub use asset_ids::{
     ASSET_ID_PREFIX, ASSET_INDEX_FILE, AssetChange, AssetIndex, AssetMeta, AssetScan, ImportOutput,
     ImportRecord, ImportSettings, IndexEntry, META_EXTENSION, META_VERSION, ScannedAsset,
-    asset_filter, asset_path, content_hash, forget_asset_index, is_asset_id, is_tracked, meta_path,
-    register_asset_root, scan_assets,
+    asset_filter, asset_path, content_hash, declared_asset, forget_asset_index, is_asset_id,
+    is_tracked, meta_path, register_asset_root, scan_assets,
 };
 pub use effects::effect_time;
 pub use engine::{
@@ -67,7 +67,7 @@ pub use scene::{
     load_scene, load_scene_keeping, load_scene_str, load_scene_str_keeping, load_scene_with_ids,
     parent_id, resolve_scene_ids, resolve_scene_links, restore_scene_str, save_scene,
     scene_entities, scene_entities_with, scene_of_entities, scene_to_string, scene_with_ids,
-    set_parent_id, world_snapshot, world_to_scene,
+    set_parent_id, sprites_in_order, world_snapshot, world_to_scene,
 };
 pub use session::{
     DEFAULT_SESSION_TICKS, Divergence, Fingerprint, RecordingStatus, ReplayOptions,

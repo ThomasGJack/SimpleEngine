@@ -46,6 +46,7 @@ impl Renderer3d {
                             emissive: [0.0; 3],
                             texture: None,
                         },
+                        maps: None,
                     },
                     transform: placed.transform,
                     tint: [1.0; 4],
@@ -53,6 +54,8 @@ impl Renderer3d {
                     transparent: false,
                     approximate: true,
                     lamp: false,
+                    cut: false,
+                    coated: false,
                     radius: 0.0,
                     center: Vec3::ZERO,
                 });
@@ -79,6 +82,15 @@ impl Renderer3d {
                     indices: &mesh.indices,
                     texture: mesh.surface.texture.and_then(|t| model.textures.get(t)),
                     surface: mesh.surface,
+                    maps: mesh
+                        .maps
+                        .as_deref()
+                        .zip(mesh.detail.as_ref())
+                        .map(|(maps, detail)| SceneMaps {
+                            maps,
+                            detail,
+                            textures: maps.textures.map(|t| t.and_then(|t| model.textures.get(t))),
+                        }),
                 },
                 transform: placed.transform,
                 tint: instance.tint,
@@ -90,6 +102,19 @@ impl Renderer3d {
                     .map(OverrideGpu::from),
                 transparent: placed.through,
                 lamp: placed.lamp,
+                cut: mesh.cut
+                    && instance
+                        .material
+                        .as_ref()
+                        .is_none_or(|m| m.keep_model_color),
+                coated: mesh
+                    .maps
+                    .as_ref()
+                    .is_some_and(|m| m.uniform.finish[0] > 0.0)
+                    && instance
+                        .material
+                        .as_ref()
+                        .is_none_or(|m| m.keep_model_color),
                 approximate: instance
                     .material
                     .as_ref()

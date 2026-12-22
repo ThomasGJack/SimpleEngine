@@ -9,6 +9,7 @@ pub mod actions;
 pub mod admin;
 pub mod building;
 pub mod cluster;
+mod dropped;
 pub mod endurance;
 pub mod helm;
 pub mod lobby;
@@ -185,6 +186,9 @@ impl GameServer {
             world_persistence,
         } = setup;
         let mut engine = Engine::new(config.tick_rate)?;
+        // Pour les systèmes qui lisent un modèle sans connaître le dossier du jeu (pièces
+        // d'une voiture qui se casse).
+        se_core::register_asset_root(asset_root_of(config));
         // Terrain solide (phase 114), avant la physique du même tick.
         se_terrain::install_terrain_solids(&mut engine, asset_root_of(config))?;
         // Physique calculée côté serveur (phase 15) ; enregistre aussi ses composants de scène.
@@ -342,7 +346,7 @@ impl GameServer {
             replication.add(name, &engine.registry)?;
         }
         // Phase 162 : végétation vivante et glace des lacs (l'eau est dans `SHOWN`).
-        for name in ["Planting", "PlantView", "IceCover"] {
+        for name in ["Planting", "PlantView", "WildfireView", "IceCover"] {
             replication.add(name, &engine.registry)?;
         }
         // Phase 158 : de quoi refaire le même vent chez chaque client.
@@ -534,6 +538,7 @@ impl GameServer {
         let step = self.engine.step().as_secs_f32();
         {
             let _s = profiler.scope("entrées");
+            se_action::ActionServer::hold_dead_players(&mut self.engine.world);
             self.net.apply_inputs(&mut self.engine.world, step);
             se_action::ActionServer::free_dead_hands(&mut self.engine.world, &mut self.xr);
             self.xr.tick(&mut self.net, &mut self.engine.world);
@@ -554,9 +559,13 @@ impl GameServer {
                             eprintln!("VR : joueur {player} : {reason}");
                         }
                     }
+                    se_xr::XrEvent::Released { object, .. } => {
+                        dropped::let_go(&mut self.engine.world, object);
+                    }
                     _ => {}
                 }
             }
+            dropped::fall(&mut self.engine.world, step);
             equip_3d_avatars(&mut self.engine.world);
             // Aussi sans scripts : les zones, les PNJ et les pas reconnaissent les joueurs.
             self.script_players

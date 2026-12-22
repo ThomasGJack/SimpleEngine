@@ -604,6 +604,7 @@ pub fn create_command(
     let model = model_path(&design);
     let vehicle = Vehicle {
         type_name: String::new(),
+        cabin: Default::default(),
         params: VehicleParams::Built(Arc::new(design.assemble()?)),
         seats: 0,
     };

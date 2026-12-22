@@ -14,15 +14,6 @@ local ROAD_X: number = 34 -- la route est une ellipse de 34 m sur 20 m de rayon
 local ROAD_Z: number = 20
 local GRASS_SPEED: number = 7 -- vitesse maximale dans l'herbe
 
-local function find(name: string): number?
-    for _, id in world.query("Name") do
-        if entity.get(id, "Name") == name then
-            return id
-        end
-    end
-    return nil
-end
-
 -- Sur l'ellipse, ce calcul donne 1 ; il s'en éloigne quand on quitte la route.
 local function on_road(x: number, z: number): boolean
     local distance = math.sqrt((x / ROAD_X) ^ 2 + (z / ROAD_Z) ^ 2)
@@ -71,7 +62,7 @@ function on_tick(self: number, dt: number)
     entity.set(self, "Transform3d", transform)
 
     -- La caméra rejoint en douceur sa place, derrière la voiture.
-    local camera = find("camera")
+    local camera = world.find("camera")
     if camera ~= nil then
         local view = entity.get(camera, "Transform3d")
         local c = view.translation

@@ -16,26 +16,8 @@ use std::sync::Arc;
 use std::time::{Instant, SystemTime};
 
 use editor::state::{EditorState, PlayMode};
-use hasard::{Rng, gaps_beyond, seeds, shot};
-use serde_json::{Map, Value, json};
-
-/// Programmes, réseau, longs calculs, ou outils dont l'annulation est le métier.
-const SKIPPED: &[&str] = &[
-    "backup_now",
-    "build_game",
-    "build_web",
-    "build_android",
-    "collab_host",
-    "collab_join",
-    "compare_with_reference",
-    "deploy_server",
-    "list_backups",
-    "redo",
-    "run_blender_script",
-    "screenshot_path_traced",
-    "test_panic",
-    "undo",
-];
+use hasard::{Rng, SKIPPED, arguments, gaps_beyond, seeds, shot};
+use serde_json::{Value, json};
 
 fn copy_dir(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
@@ -47,83 +29,6 @@ fn copy_dir(from: &Path, to: &Path) {
             std::fs::copy(entry.path(), target).unwrap();
         }
     }
-}
-
-/// Mots cités dans une description : `mot`, « mot », "mot".
-fn quoted(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    for (open, close) in [('`', '`'), ('«', '»'), ('"', '"')] {
-        let mut rest = text;
-        while let Some(i) = rest.find(open) {
-            rest = &rest[i + open.len_utf8()..];
-            let Some(j) = rest.find(close) else { break };
-            let word = rest[..j].trim();
-            if !word.is_empty() && word.len() < 60 {
-                out.push(word.to_owned());
-            }
-            rest = &rest[j + close.len_utf8()..];
-        }
-    }
-    out
-}
-
-fn guess(name: &str, schema: &Value, ids: &[u64], rng: &mut Rng) -> Value {
-    if let Some(all) = schema["enum"].as_array().filter(|a| !a.is_empty()) {
-        return all[rng.below(all.len())].clone();
-    }
-    let kind = match &schema["type"] {
-        Value::Array(kinds) => kinds.first().and_then(Value::as_str).unwrap_or("object"),
-        other => other.as_str().unwrap_or("object"),
-    };
-    let entity = [
-        "id", "entity", "target", "parent", "vehicle", "object", "a", "b", "from", "to",
-    ];
-    match kind {
-        "integer" if entity.contains(&name) || name.ends_with("id") || name.ends_with("ids") => {
-            json!(ids[rng.below(ids.len())])
-        }
-        "integer" | "number" => {
-            let low = schema["minimum"].as_f64().unwrap_or(0.0);
-            let high = schema["maximum"].as_f64().unwrap_or(low + 10.0);
-            let v = low + (high - low) * [0.0, 0.1, 0.3, 0.5][rng.below(4)];
-            if kind == "integer" {
-                json!(v.ceil() as i64)
-            } else {
-                json!(v)
-            }
-        }
-        "boolean" => json!(rng.below(2) == 0),
-        "string" => {
-            let mut words = quoted(schema["description"].as_str().unwrap_or_default());
-            words.push("essai".to_owned());
-            if name.contains("model") {
-                words.push("@cube".to_owned());
-            }
-            json!(words[rng.below(words.len())])
-        }
-        "array" => {
-            let count = schema["minItems"].as_u64().unwrap_or(3);
-            (0..count)
-                .map(|_| guess(name, &schema["items"], ids, rng))
-                .collect()
-        }
-        _ => arguments(schema, ids, rng),
-    }
-}
-
-fn arguments(schema: &Value, ids: &[u64], rng: &mut Rng) -> Value {
-    let required = schema["required"].as_array().cloned().unwrap_or_default();
-    let mut out = Map::new();
-    if let Some(props) = schema["properties"].as_object() {
-        for (k, v) in props {
-            if k == "confirm" {
-                out.insert(k.clone(), json!(true));
-            } else if required.iter().any(|r| r == k) || rng.below(3) == 0 {
-                out.insert(k.clone(), guess(k, v, ids, rng));
-            }
-        }
-    }
-    out.into()
 }
 
 fn open(dir: &Path) -> EditorState {
