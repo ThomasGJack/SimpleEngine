@@ -272,8 +272,9 @@ pub enum WaterKind {
     River,
 }
 
-/// Étendue d'eau rectangulaire, centrée sur le `Transform3d` de l'entité (hauteur = niveau).
-#[derive(Component, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+/// Étendue d'eau, ou d'un autre liquide réel, rectangulaire et centrée sur le `Transform3d` de
+/// l'entité (hauteur = niveau). Couleur, reflet, flottaison et traînée viennent du liquide.
+#[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Water {
     /// Océan ou rivière.
@@ -287,17 +288,27 @@ pub struct Water {
     /// Direction et vitesse du courant (m/s, rivière).
     #[serde(default)]
     pub flow: [f32; 2],
-    /// Couleur de l'eau profonde (RGB linéaire).
-    #[serde(default = "Water::default_color")]
-    pub color: [f32; 3],
+    /// Liquide de la bibliothèque `se_matter` (`water`, `seawater`, `crude_oil_light`…).
+    #[serde(default = "Water::default_liquid")]
+    pub liquid: String,
+    /// Profondeur en mètres : au-delà, plus rien ne flotte.
+    #[serde(default = "Water::default_depth")]
+    pub depth: f32,
+    /// Couleur de l'eau profonde (RGB linéaire) imposée à la main. Absente : calculée depuis
+    /// l'absorption et la diffusion du liquide.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<[f32; 3]>,
 }
 
 impl Water {
     fn default_wave_height() -> f32 {
         0.6
     }
-    fn default_color() -> [f32; 3] {
-        [0.02, 0.09, 0.14]
+    fn default_liquid() -> String {
+        "water".to_owned()
+    }
+    fn default_depth() -> f32 {
+        50.0
     }
 }
 

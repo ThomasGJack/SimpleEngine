@@ -22,6 +22,12 @@
 //! - [`Library::contact`] : frottement statique et dynamique, et rebond, d'une **paire** ;
 //! - [`impact_restitution`] : rebond de deux métaux calculé à partir de leur dureté.
 //!
+//! ## Liquides et gaz (phase 153)
+//!
+//! - [`Library::fluid`] : densité, viscosité et tension de surface d'un liquide ou d'un gaz ;
+//! - [`pipe_flow`], [`drag_coefficient`] : écoulement dans un tube et traînée ;
+//! - [`fresnel`], [`LiquidOptics`] : reflet à tout angle, couleur selon l'épaisseur traversée.
+//!
 //! Chaque nombre est un [`Sourced`] : [`Origin`] dit s'il est mesuré, calculé ou choisi
 //! par défaut. Un jeu ajoute ses matériaux dans `assets/materials/*.semat`.
 
@@ -31,6 +37,8 @@ mod contact;
 mod element;
 mod error;
 mod finish;
+mod fluid;
+mod fluid_optics;
 mod library;
 mod material;
 mod objects;
@@ -47,8 +55,10 @@ pub use contact::{
 pub use element::{Element, State};
 pub use error::MatterError;
 pub use finish::Finish;
+pub use fluid::{Fluid, PipeFlow, Regime, drag_coefficient, pipe_flow};
+pub use fluid_optics::{LiquidOptics, fresnel, fresnel_absorbing, refracted_cosine};
 pub use library::{Library, Source};
-pub use material::{BandAbsorption, Color, Material};
+pub use material::{BandAbsorption, Coefficients, Color, Material};
 pub use objects::{ObjectPlan, REAL_MATERIAL, plan_object};
 pub use optics::{Spectrum, attenuation, reflectance_color, wet_color};
 pub use quantity::{Check, Origin, Property, Quantity, Sourced};

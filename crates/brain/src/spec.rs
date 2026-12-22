@@ -687,9 +687,9 @@ impl BrainSpec {
         for leaf in target.leaves() {
             if let Target::Named(n) = leaf
                 && leaf.is_place()
-                && !se_senses::place_names().iter().any(|(k, _)| k == n)
+                && !se_senses::all_place_names().any(|(k, _)| k == n)
             {
-                let known: Vec<&str> = se_senses::place_names().iter().map(|(k, _)| *k).collect();
+                let known: Vec<&str> = se_senses::all_place_names().map(|(k, _)| *k).collect();
                 return Err(self.invalid(format!(
                     "lieu « {n} » inconnu ; lieux donnés par les sens : {}",
                     known.join(", ")
