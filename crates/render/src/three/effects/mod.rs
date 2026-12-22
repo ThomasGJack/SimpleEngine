@@ -1700,7 +1700,7 @@ mod tests {
 
     #[test]
     fn gpu_struct_sizes() {
-        assert_eq!(std::mem::size_of::<EmitterUniform>(), 240);
+        assert_eq!(std::mem::size_of::<EmitterUniform>(), 256);
         assert!(std::mem::size_of::<EmitterUniform>() as u64 <= SLOT_SIZE);
         assert_eq!(std::mem::size_of::<DecalGpu>(), 160);
         assert_eq!(std::mem::size_of::<StyleUniform>(), 48);
