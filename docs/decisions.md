@@ -968,6 +968,8 @@ Limites connues, à reprendre par la phase indiquée : destruction et corps mous
 | Pneus | Fuite calculée dans l'état de la voiture, pas par un `GasVolume` ; raideur de 80 kN/m par bar, ordre de grandeur d'un pneu de tourisme | Le client prédit la voiture avec le même calcul ; un test compare la fuite à celle de `se_gas` |
 | Bouteille dans un feu | Six faces reçoivent les flammes de la phase 154 ; le gaz liquéfié refroidit la partie qu'il mouille, la partie sèche chauffe et perd sa résistance | C'est ainsi qu'éclate une bouteille dans un incendie ; le flux vient du feu de la phase 154, calé sur de petites flammes, donc un grand incendie met plus longtemps qu'en vrai |
 | Limites connues | Pas de chaleur de condensation ; l'eau n'entre pas par les trous ; l'aspiration d'un jet est un peu forte en altitude | À reprendre avec les fluides simulés (phase 161) |
+| Souffle et joueurs | Une onde de choc pousse les objets et brise les murs, mais ne déplace pas un joueur | Sa marche est prédite chez lui : un recul doit entrer dans l'état partagé, sinon l'image saute. Reporté |
+| Coût de `gas_step` | Chaque volume est calculé 24 fois par tick, même isolé | Piste : ne le faire que pour les volumes reliés entre eux |
 
 ## Chaleur et feu (phase 154) — 2026-12-22
 
@@ -1693,6 +1695,13 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Sondes de Lueur | Place arrondie au quart de voxel ; une sonde à égale distance de deux murs ne bouge pas | Les cartes graphiques ne lisent pas une texture avec la même finesse : une sonde décalée d'un rien voyait d'autres voxels, et la façade changeait de teinte d'une carte à l'autre |
 | Cache de lumière de Lueur | Lu à un vingtième de voxel devant la surface touchée par un rayon matériel | Un sol ou un mur aux cotes rondes tombe pile entre deux voxels : la carte graphique choisissait lequel répondait |
 | Préréglage bas | Garde sa lumière ambiante uniforme : une pièce fermée et éteinte n'y est pas noire | Aucun calcul d'éclairage indirect sur les petites machines |
+| Reflets des surfaces lisses | Tracés à pleine résolution en « haut » (rugosité sous 0,4), environ 180 Mo de plus en 1080p | À demi-résolution, une carrosserie en mouvement se couvre de taches |
+| Suivi d'un reflet | Recherche de l'endroit qui montrait le même point, avec la courbure et la vitesse | La distance du point reflété ne suffit que pour un miroir plat |
+| Ombre d'un relief simplifié | Départ du rayon décollé de l'écart toléré entre les deux niveaux de détail | Les rayons voient le modèle complet, l'écran le modèle simplifié |
+| Reflet des vitres | Un rayon par pixel, pour la vitre la plus proche et de rugosité sous 0,4 ; environ 41 Mo en 1080p, seulement si une vitre est visible. Une vitre vue à moins de 3 m derrière une autre ne reflète rien | L'image d'ambiance, prise ailleurs, donnait un reflet strié et trop clair. Tracer chaque épaisseur de verre coûterait plusieurs fois plus |
+| Ombres de nombreuses lampes | En « haut », rayons pour les deux lampes les plus fortes du pixel, carte d'ombre pour les autres (12 lampes au plus) ; 6 faces redessinées par image au lieu de 24 | Sur la carte libre de la démo (76 lampes), un rayon par lampe et par pixel triplait presque le dessin de la scène |
+| Carte d'ombre hors de vue | Dessinée une fois, puis refaite seulement quand la caméra peut voir ce qu'elle éclaire | Un passant sous une lampe derrière la caméra faisait redessiner sa carte à chaque image |
+| Lampe d'intensité 0 | Éteinte, même avec des `lumens` | C'est ce qu'attend un script qui éteint une lampe |
 
 ## Atelier de véhicules (phase 166) — 2026-12-22
 
@@ -1938,7 +1947,6 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Image figée | 250 ms de silence comptées au plus par image ; un serveur vraiment muet est vu en 3 s | Le gel vient de la machine du joueur, pas du serveur |
 
 ## Courses de motos et de bateaux — 2026-12-22
-
 | Sujet | Décision | Raison |
 |---|---|---|
 | Physique | Motos de la phase 167 et bateaux de la phase 168, sans modèle simplifié pour la course | Ce que l'on apprend dans la course vaut dans tout le moteur |
@@ -2022,6 +2030,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Arrêter une partie | L'horloge, les numéros d'objets et les caches de physique reviennent aussi à leur état d'avant | La partie suivante dépendait de la précédente : un défaut n'était pas reproductible |
 | Jouer dans une scène partagée | La scène partagée continue de recevoir le travail des autres à côté de la partie, et revient à l'arrêt | Ce que les autres faisaient pendant la partie était perdu pour celui qui jouait |
 | Place d'un objet attaché | Aucune place locale gardée si le parent n'a pas de placement du même genre (2D ou 3D) | Une place cachée réapparaissait plus tard, et différait d'un éditeur à l'autre |
+| Objet attaché qui a une place 2D et une place 3D | La place 3D compte seule ; si sa position locale ne convient plus, l'attache se refait sur place | Le résultat dépendait d'une mémoire interne absente chez les autres éditeurs |
 | Annuler sur un objet attaché | Une seule commande, `RestorePlacement`, remet le lien et la place de l'objet et de ses enfants | Remettre les composants un par un recalculait des places déjà changées |
 | Parent supprimé par un autre éditeur | L'enfant reste, sans son lien | Mieux vaut un objet détaché qu'un objet perdu |
 | Protocole de collaboration | Version 3 | Nouvelle commande `restore_placement` |
@@ -2030,6 +2039,29 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Registre de matériaux | Créé avec la première dépense ou le premier gain, dans la même annulation | Il était créé dans la scène dès la première lecture, sans annulation possible |
 | Lecture par l'IA | Un service de lecture ne change jamais la scène ; les scripts gardent la création du registre au premier appel | Demander l'heure ajoutait un objet |
 | Fichiers écrits par l'IA | Scripts, traductions et guide de style passent par `WriteFile` ; captures et contenus générés restent hors de l'historique | Un texte écrit à la main ne se refait pas, un modèle généré se refait avec la même graine |
+
+## Du projet au jeu publié (défauts relevés à la lecture) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Jeu à déployer | Le projet ouvert, donné par `--game` : son `.seserver` (`server`, `serveur`, sinon le seul présent), ses ressources, son `admin.toml` | Les modèles, écrits en français, créent `serveur.seserver` ; le déploiement envoyait la démo du moteur |
+| Console d'administration en Docker | Ouverte sur toutes les interfaces du conteneur, publiée sur `127.0.0.1` de l'hôte seulement, et si le jeu a un `admin.toml` | Écouter sur `127.0.0.1` dans un conteneur la rend injoignable ; l'ouvrir à Internet serait un risque |
+| Scripts hors ressources | Autorisés partout, serveur compris : ceux que la scène nomme, dans `assets/scripts/` | Le débutant garde ses scripts en ajoutant une ressource, et son jeu marche pareil en ligne |
+| Jeton MCP | Un seul par personne, pour tous les projets ouverts dans l'éditeur | On branche son IA une fois. Un projet téléchargé ne peut plus imposer un jeton connu d'un autre |
+| Cinématique dans le jeu | Un composant, `CinePlayback` ; `cine.play` ne fait que le poser | L'état reste dans l'ECS, un script rechargé ne l'interrompt pas |
+| Cinématique en ligne | Le serveur anime les objets, sans toucher à la caméra des joueurs | Aucun message réseau de plus ; chaque client peut jouer la sienne |
+| Licences | `LICENCES.txt` écrit par le build, sans réglage pour l'enlever | La mention est obligatoire |
+| Écrans `main.seui` et `servers.seui` | Leurs textes d'exemple restent | Ce sont des écrans de démonstration, remplacés par ceux du jeu |
+
+| Écrans d'options livrés | Le moteur applique lui-même son, graphismes et commandes, et garde les choix dans `options_user.json` (dossier du joueur) | Un débutant importe l'écran et il marche ; un script peut toujours régler un bus après |
+| Volumes avant tout choix | Ceux écrits dans l'écran audio du projet | Le curseur affichait 55 % pendant que la musique jouait à fond |
+| Graphismes avant tout choix | Ceux du jeu et de la machine ; l'écran montre l'état réel | Importer un menu ne doit pas passer le jeu en plein écran |
+| Distance d'affichage | Allonge ou raccourcit les niveaux de détail, sans couper le décor | Un paysage de montagne coupé à 300 m n'est plus le jeu du créateur |
+| Plein écran | Toujours sans bordure ; la taille choisie vaut pour la fenêtre | Aucun changement de mode de l'écran, retour au bureau immédiat |
+
+**Pas encore :** les touches changées par le joueur valent en solo et dans les courses en ligne ; les autres parties en ligne gardent les touches du moteur. La carte son ne se choisit pas (« Par défaut »).
+
+**Manque connu, non traité :** Relief (terrain volumique, `.serelief`) n'a ni outil MCP, ni fonction Luau, ni bouton dans l'éditeur.
 
 ## Version navigateur (chasse aux bugs) — 2026-12-22
 
@@ -2041,7 +2073,12 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Jeton de la partie | Gardé dans la mémoire de l'onglet, pas du navigateur | Deux onglets sont deux joueurs |
 | 3D sans WebGPU | Vue simplifiée et message au joueur | WebGL2 n'a pas les tampons dont la 3D a besoin ; il créait le rendu puis laissait l'écran vide |
 | Sons | `AudioEmitter` par Web Audio, après le premier geste du joueur | Les navigateurs interdisent le son avant |
-| Pas encore dans le navigateur | Voix, scripts et écrans d'interface côté client, personnages composés, dessin du terrain, eau, drapeaux, panneaux, véhicules de l'atelier, bruit du vent, tir à la souris ; en 2D, grilles de tuiles, lumières et décors à défilement | Chacun demande son propre chantier ; le jeu continue sans eux |
+| Écrans du jeu | Les mêmes `.seui`, dessinés par `se_ui` ; les scripts client ne tournent pas dans la page, ce sont ceux du serveur qui ouvrent et remplissent les écrans | Un seul rendu à tenir, et les règles restent chez le serveur. Luau ne se compile pas pour la page sans C++ |
+| `Data` d'un joueur | Jamais envoyé : le serveur donne ce qu'il veut montrer avec `ui.set` | Une donnée de jeu peut être secrète |
+| Taille de la page | 14,2 Mo au lieu de 12,1 avec les écrans et leurs polices | Le chinois, le japonais et le coréen pèsent le plus ; à séparer si le premier chargement gêne |
+| Reporté (chantiers non commencés) | Dessin du terrain, eau, voix, minimap et grande carte dans les écrans, saisie de texte `.seui` au clavier d'un téléphone, manette, sous-titres | Fin des travaux en cours demandée le 2026-12-22 |
+| Écran d'options étroit | À 900 points de large, l'écran d'options du moteur déborde à gauche et à droite | Il est composé pour 1280 points et plus, sur PC aussi |
+| Pas encore dans le navigateur | Voix, scripts côté client, personnages composés, dessin du terrain, eau, drapeaux, panneaux, véhicules de l'atelier, bruit du vent, tir à la souris ; en 2D, grilles de tuiles, lumières et décors à défilement | Chacun demande son propre chantier ; le jeu continue sans eux |
 | Mesure à refaire | Première image d'un jeu 3D en WebGPU sur une vraie carte graphique | Le conteneur n'a pas de carte : 40 s de préparation en rendu logiciel, sans valeur pour un joueur. Programme prêt : exemple `mesure_navigateur` de `se_web` |
 
 ## Voûte, ciel moins cher (phase 106) — 2026-12-22
@@ -2112,6 +2149,62 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Origine de l'image | Elle monte aussi avec la caméra au-dessus de 8 km | À 400 km de haut, la profondeur manquait de précision et des pièces se traversaient |
 | Exposition dans l'espace | Jamais plus forte qu'en plein jour | Le ciel noir faisait paraître la Terre toute blanche |
 
+## Démos du site dans le navigateur — 2026-12-22
+
+- **La simulation tourne dans la page**, sans serveur : rien à héberger que des fichiers, et aucune
+  charge sur le serveur de jeu. Le crate `se_demos` prend `se_web` et `se_destruction` sans leur
+  feature `online` (par défaut).
+- **`web-time` 1.1** (déjà dans l'arbre par `winit`) remplace `std::time::Instant` dans `core`,
+  `physics`, `nav` et `wind` : l'horloge standard arrête un programme WebAssembly. Sur PC, c'est la
+  même horloge.
+- **`se_audio` se compile pour le navigateur** : `kira` n'y lit pas la musique au fur et à mesure,
+  elle est lue d'un coup. Les démos sont muettes pour l'instant.
+- **La 3D demande WebGPU** ; sans lui, la page le dit avant de télécharger et propose le
+  casse-briques, qui marche en WebGL2.
+- **Qualité** : base « basse » avec de meilleures ombres, puis moins de pixels si l'image
+  passe sous 38 images par seconde. Les effets, eux, ne changent pas en cours de partie : cela
+  refait les calculs de la carte graphique et fige l'image. Pas encore mesuré sur une vraie carte graphique.
+- **Caisses de la démolition** : résistance multipliée par quatre. Au réglage d'origine, une caisse
+  en pin de 2 cm casse sous le poids de celles posées dessus dès les premiers ticks.
+
+## Créateur de matières (phase 172, Patine)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Material Maker | Ses nœuds (MIT) et son format sont repris ; le moteur qui les calcule est écrit en Rust pour SE. L'application Godot n'est pas embarquée | Création directe dans l'éditeur et par MCP, sans second logiciel ; règle « tout en Rust » |
+| Calcul | GLSL généré par matière, traduit par `naga` et lancé par `wgpu` | Même résultat que Material Maker, sur toutes nos cartes |
+| Nœuds laissés | Maillage, peinture et quelques effets ; code dont la licence interdit l'usage commercial. Un graphe qui s'en sert s'ouvre, et le manque est dit | Hors sujet ici, ou incompatible avec un jeu vendu |
+| Où vit la matière | Un champ `patine` de `Material3d`, pas un composant de plus | Annulation, réseau, sauvegarde et scripts marchent sans code en plus |
+| Pose | En mètres, face par face, par défaut ; coordonnées du modèle au choix | Une brique garde sa taille partout, et un cube étiré ne déforme rien |
+| Affichage | L'objet habillé est un modèle à part, aux échelles arrondies à 5 % ; les images sont partagées | Le rendu ordinaire n'a rien de plus à calculer |
+| Réglages pendant la partie | Dix pas par réglage, calculés sur un autre fil ; l'image précédente reste affichée | Une pluie qui monte ne fait calculer que quelques images |
+| Images sur disque | PNG à côté du fichier, refaites si le graphe change, compressées à l'export | Lisibles partout, même sans carte graphique |
+| Limites | Navigateur, éclats d'objets brisés et foules : pas encore habillés | Notées dans la phase |
+
+## Collisions des véhicules à la forme du modèle — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Forme d'un véhicule | 7 à 12 contours convexes empilés, tirés de la tôle du `.glb`, réunis en aussi peu de morceaux que la caisse le permet (souvent deux : bas de caisse et cabine) | Épouse capot, pare-brise et toit à 3 cm près pour quelques microsecondes par choc ; la caisse entière en triangles coûterait bien plus et accrocherait les arêtes. Une tranche par contour pinçait les gravats entrés dans un pare-chocs : la voiture s'arrêtait |
+| Roues et rétroviseurs | Hors de la forme (sauf les roues d'une moto) | Les roues ont leur propre contact avec le sol ; un rétroviseur plie sans arrêter la voiture |
+| Creux à une même hauteur | Remplis (espace entre la cabine et la caisse d'un camion) | Un contour convexe se teste vite et ne coince jamais deux voitures |
+| Envoi aux joueurs | Le serveur envoie la forme (`VehicleHull`) avec le véhicule | Le joueur prédit avec la même forme, même s'il n'a pas encore le modèle |
+| Décor de course | Contours calculés du modèle entre 15 cm et 1,35 m, feuillage exclu | C'est la hauteur d'une caisse : on passe sous les branches et sous une arche |
+| Autres voitures en ligne | Avancées jusqu'à l'instant où le serveur jugera nos entrées, 0,35 s au plus, seulement quand on conduit | On voit le choc là où il a lieu ; au-delà, on inventerait leur route |
+| Voir les collisions | Touche F9 et outil `physics_show`, jamais enregistré dans la scène | C'est un outil de vérification, pas un réglage du jeu |
+
+## Course à pied et allure des joueurs — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Réglages | `sprint_speed`, `acceleration`, `braking`, `stamina`, `stamina_recovery` dans `CharacterConfig`, neutres par défaut | Un jeu existant garde exactement sa marche ; joueurs, PNJ et prédiction partagent la même règle |
+| Vitesse de course | Un multiple de la marche, touche Maj (même bit que le sprint d'un véhicule) | Aucun nouveau bouton à envoyer ; changer `player_speed` garde les proportions |
+| État envoyé | Élan, endurance et essoufflement dans un second octet de `WalkState`, présent seulement s'il sert | Les huit bits du premier sont pris ; un jeu sans course n'envoie rien de plus |
+| Essoufflement | On recourt après avoir retrouvé 30 % de l'endurance | Sinon le joueur alterne course et marche à chaque pas |
+| Réglage en cours de partie | `walk_settings` change l'allure, pas la taille du corps ; `previous` annule | Une capsule qui grandit pendant la partie coincerait un joueur dans un mur |
+| Anti-triche | Vitesse admise : marche × `sprint_speed` | Le serveur calcule déjà la course ; il ne doit pas la prendre pour une triche |
+| Animations des joueurs | Paramètres `walk.*` et `drive.*` écrits par le serveur, seulement s'ils sont déclarés par le graphe, arrondis au dixième | Noms à part : aucun graphe existant ne change ; une vitesse qui tremble ne part pas à chaque tick |
+
 ## Roues et suspensions à l'écran — 2026-12-22
 
 | Sujet | Décision | Raison |
@@ -2123,6 +2216,57 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Grosse américaine | Ressorts à 1,25 et 1,35 Hz, barres plus fines : 3,6° de roulis à fond | Elle penchait autant qu'une berline |
 | Réglage simple | `suspension` souple, normale ou ferme : raideur × 0,62, 1 ou 1,7 | Un mot suffit ; chaque ressort reste réglable un par un |
 | Distance | Roues animées jusqu'à 70 m, 24 voitures au plus | Au-delà, le mouvement ne se voit plus et la voiture reste un seul modèle |
+
+## Volant, compteurs et feux — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Qui décide | Le serveur tient `VehicleLights` (phares, clignotants, contact, frein, recul) ; l'affichage regarde le soleil pour les phares automatiques | Tous voient les mêmes feux, et rien n'est envoyé tant que rien ne change |
+| Touches | Boutons du palonnier et des volets, inutilisés sur une voiture : A et E, C ; en course L, A et E | Protocole inchangé ; C change déjà la vue en course |
+| Ordre des phares | Automatiques, pleins phares, éteints, croisement | Chaque appui se voit, de jour comme de nuit |
+| Voiture garée | Contact coupé : phares automatiques et tableau de bord éteints | Un parking ne s'allume pas à la nuit |
+| Feux du modèle | Le fichier donne la couleur allumée ; `MaterialOverride::glow` la multiplie (0 éteint) | Ni texture ni matériau en plus, et la peinture posée sur la voiture ne couvre pas ses feux |
+| Forme du faisceau | Répartition calculée, coupée au-dessus de l'horizon en croisement, 24 000 et 50 000 candelas au plus fort | Un simple cône brûlait la route devant les roues et n'éclairait rien au loin |
+| Nombre de lampes | Deux faisceaux pour les 3 voitures les plus proches, un seul pour les 9 suivantes ; ombres pour la plus proche | Le coût reste borné avec cent voitures |
+| De loin | Une petite boule lumineuse par feu, de taille constante à l'image, jusqu'à 400 m | Un phare lointain ferait moins d'un pixel, alors qu'un vrai éblouit |
+| Compte-tours des autres | Régime déduit de la vitesse et de la boîte de leur voiture | Rien de plus sur le réseau |
+| Niveaux de détail | Calculés pour chaque pièce découpée, hors du fil d'affichage | Les pièces séparées n'en avaient pas : une voiture proche restait à pleine finesse jusqu'à 70 m |
+
+## Refonte de l'éditeur — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Deux affichages | Simple au premier lancement (6 panneaux, textes plus grands), Complet à un clic (tous les panneaux, densité d'avant) | Un débutant trouve l'essentiel tout de suite, un habitué garde tout |
+| Noms des panneaux | Objets, Scène, Fichiers, Messages ; « Jouer », « Arrêter », « Exporter » | Des mots de tous les jours. `--detach` et MCP acceptent encore les anciens titres |
+| Noms des composants | Titre français dans `names.rs`, nom technique au survol et dans la recherche | Les scènes, scripts et outils MCP ne changent pas |
+| Réglages | Champs déduits de la valeur du composant | Un composant ajouté au moteur a ses champs sans code dans l'éditeur |
+| Texte JSON | Replié ; en affichage simple, seulement si un réglage n'a pas de champ | Rien n'est perdu, rien n'effraie |
+| Couleurs | Fonctions `theme::color::…` qui suivent le thème, plus de constantes | Le clair et le fondu de l'un à l'autre viennent sans toucher aux panneaux |
+| Icônes | Traits vectoriels dans le code | Nettes en 4K, de la couleur du texte, aucune dépendance |
+| Vignettes | Dessinées par le processeur, sur un fil à part | Le GPU reste à la scène, et l'image est la même partout |
+| Préférences | `affichage.json`, à côté des projets récents | Ouvrir le projet d'un autre ne change pas votre éditeur |
+| Animations | Courtes (0,1 à 0,3 s), coupées d'un seul réglage | Elles montrent ce qui change sans faire attendre |
+## Brancher une IA et guides de l'éditeur — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Réglages des logiciels d'IA | Une commande, `editor --mcp-lien <logiciel>`, et aucun jeton | Ces fichiers se partagent et se copient. Le jeton reste dans le `mcp.toml` de l'utilisateur, que lui seul peut lire |
+| Trouver l'éditeur | Chaque éditeur ouvert écrit son port, sans jeton, dans le dossier de données de l'utilisateur | Le branchement marche quel que soit le projet, le port et l'ordre de lancement |
+| Projet ouvert directement | Il garde ses propres clients et accepte aussi ceux de l'utilisateur | Sans cela, le même logiciel était refusé après un double-clic sur un `.seproj` |
+| Écriture chez un autre logiciel | Texte montré, case à cocher, puis copie de l'ancien fichier. Impossible par MCP | Une IA ne doit pas s'ouvrir l'accès elle-même |
+| Tests et parcours rejoués | Ils voient un ordinateur imaginaire (`Machine::sandbox`) | Un parcours lancé par une IA ne peut pas toucher les vrais réglages |
+| Outils listés | Une trentaine, puis `tool_help` et `use_tool`. Liste complète pour Claude Code, qui les charge à la demande | Plusieurs logiciels et les modèles locaux débordent avec plus de 500 outils |
+| Dépendances | `ureq` dans `se_mcp` et `toml` dans l'éditeur, déjà dans le workspace | Appeler l'éditeur ouvert, et modifier les réglages de Codex |
+| Parcours guidés | Même règle que le tutoriel : ils regardent, sans agir | Les gestes appris servent ensuite |
+
+## Voiture retournée et réglages fins en course — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Remettre sur ses roues | R tenue une seconde, décidée par le serveur, sur place et à l'arrêt ; sans effet sur une voiture debout ou qui roule | Une pression par erreur ne change rien, et personne ne s'en sert pour avancer |
+| Commande | Même bouton que le moteur des aéronefs (`BUTTON_RIGHTING`) | Une voiture n'en faisait rien ; protocole inchangé |
+| Réglages d'une voiture de course | `CarSpec.tuning`, posé sur le style, avec les noms de `RealCarParams` | Le style reste le point de départ ; un nom inconnu est refusé avec la liste |
+| Fichier `.sevehicle` en course | `race_cars` copie ses réglages et son modèle dans la scène | La course reste complète sans le fichier, et tout s'annule |
 
 ### Conducteur et passagers (lot 8)
 
@@ -2152,4 +2296,101 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Profondeur d'abord | Les objets opaques sont dessinés une première fois en profondeur seule (`Culling::depth_first`), la lumière ensuite | Sur la course de Dernier Virage, chaque pixel du décor était éclairé environ deux fois. Trier les objets du plus proche au plus lointain ne gagnait rien et changeait les faces superposées |
 | Ce qui n'y passe pas | Objets animés par des os, à formes mélangées, découpés, teintés transparents, ou à shader de matériau | Leur profondeur ou leurs pixels dépendent du dessin complet |
 | Verre (Vitrail) | Un carré de 2 × 2 pixels entièrement caché est jeté avant le calcul de la lumière | Le test se faisait après. Jeter par carré entier garde les dérivées, donc la même image |
+| Mélange du verre | Les fragments d'un pixel sont pris quatre par quatre, du plus proche au plus lointain, sans tableau trié | Un tableau est mis à zéro pour chaque pixel de l'écran, même sans rien de transparent |
+| Fil de rendu en ligne | Retard d'affichage seulement si la logique seule dépasse la moitié de la durée habituelle d'une image | La mesure comprenait l'attente de la carte graphique : le mode s'entretenait seul, sans une image de plus |
+| Sol vu de près | Grain calculé en mètres dans le repère du modèle, sur les matières de sol écrites par le moteur ou marquées `se_ground` | Le groupe de textures du shader est plein (16) ; une image plus fine sur 1 km pèserait des centaines de Mo ; chaque taille de grain s'efface avant de scintiller |
 | Rayon d'ombre | Objets opaques et transparents cherchés ensemble ; le détail n'est demandé que si le premier obstacle est du verre | Une surface au soleil, le cas courant, coûte un parcours au lieu de deux |
+
+## Optimisations du lot 8 — 2026-12-22
+
+Mesures dans un conteneur de 4 cœurs sans carte graphique, où un même programme varie de 50 % d'une heure à l'autre : avant et après sont toujours lancés à la suite.
+
+| Sujet | Avant | Après | Décision |
+|---|---|---|---|
+| Ville 3D, 1000 joueurs simulés, 27 000 objets (`bandwidth_city`) | 168 à 181 ms par tick | 42 à 70 ms | Gardé. Une centaine de composants sont répliqués, un objet en porte cinq : seuls ceux qu'il porte sont cherchés. La relecture se partage entre les cœurs, et le message d'apparition s'écrit hors du verrou commun |
+| Vue de l'éditeur, 100 000 objets 2D (`grand_projet`) | 14,5 ms | 9,9 ms | Gardé. La scène est lue en une requête, et un sprite hors de la vue n'est pas envoyé à la carte graphique |
+| Démarrage du client sans fenêtre | 128 ms | 100 ms | Gardé. Les 24 fichiers de matières embarqués sont lus sur quatre fils, ajoutés dans le même ordre |
+
+La ville tient dans les 50 ms d'un tick quand le conteneur est calme, pas toujours sinon ; le PC de référence reste à mesurer.
+
+| Vu, pas fait | Raison |
+|---|---|
+| Messages d'apparition gardés d'un tick à l'autre | Prochain gain probable du serveur ; demande de savoir quand les jeter |
+| Navigation : environ 1 000 allocations par tick dans la grande ville | Le tick entier y prend 2,8 ms, rien à gagner de visible |
+| Cache des pipelines de `wgpu` gardé sur le disque (téléphones, premier lancement) | Ne se mesure que sur une vraie carte graphique |
+| Interface de l'éditeur (7 ms avec 100 000 objets) | La recherche de la sélection parcourt toute la liste ; à reprendre avec la nouvelle interface |
+| Scripts Luau, sons, chargement | Déjà dans leur budget |
+| Taille des jeux exportés, mémoire vidéo | Non mesurées ici |
+
+## CI finale plus courte — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Tests chronométrés | Passage à part, en dernier ; plusieurs à la fois, deux cœurs réservés chacun ; les plus lourds restent seuls | 634 s un par un, 156 s par quatre : ils attendent l'horloge. Le PC n'a besoin d'être au calme que pour eux |
+| Test raté pendant la CI | Rejoué une fois, seul ; rouge s'il rate encore, avertissement visible s'il réussit ; pas de seconde chance au-delà de dix ratés | Un test gêné par ses voisins coûtait 30 minutes de CI ; l'avertissement garde la trace d'un défaut intermittent |
+| Seuils de ces tests | Inchangés | Aller plus vite ne doit pas laisser passer une régression |
+| Cache des builds de distribution et Android | Écrit par `main` à chaque fusion, dépendances seulement | Une PR ne voit pas le cache d'une autre PR : tout était recompilé à chaque lot |
+| Serveur dédié OVH | Pas de machine d'exécution dessus pour l'instant | Linux sans carte graphique : il ne remplace ni les tests Windows ni ceux de la RTX, et il héberge des services en ligne |
+
+## Brancher une IA et guides de l'éditeur — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Réglages des logiciels d'IA | Une commande, `editor --mcp-lien <logiciel>`, et aucun jeton | Ces fichiers se partagent et se copient. Le jeton reste dans le `mcp.toml` de l'utilisateur, que lui seul peut lire |
+| Trouver l'éditeur | Chaque éditeur ouvert écrit son port, sans jeton, dans le dossier de données de l'utilisateur | Le branchement marche quel que soit le projet, le port et l'ordre de lancement |
+| Projet ouvert directement | Il garde ses propres clients et accepte aussi ceux de l'utilisateur | Sans cela, le même logiciel était refusé après un double-clic sur un `.seproj` |
+| Écriture chez un autre logiciel | Texte montré, case à cocher, puis copie de l'ancien fichier. Impossible par MCP | Une IA ne doit pas s'ouvrir l'accès elle-même |
+| Tests et parcours rejoués | Ils voient un ordinateur imaginaire (`Machine::sandbox`) | Un parcours lancé par une IA ne peut pas toucher les vrais réglages |
+| Outils listés | Une trentaine, puis `tool_help` et `use_tool`. Liste complète pour Claude Code, qui les charge à la demande | Plusieurs logiciels et les modèles locaux débordent avec plus de 500 outils |
+| Dépendances | `ureq` dans `se_mcp` et `toml` dans l'éditeur, déjà dans le workspace | Appeler l'éditeur ouvert, et modifier les réglages de Codex |
+| Parcours guidés | Même règle que le tutoriel : ils regardent, sans agir | Les gestes appris servent ensuite |
+
+## Déformation des véhicules — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Forme pliée | Le serveur envoie une courte liste de coups (`VehicleDamage`) ; chaque programme plie le modèle avec la même fonction (`damage::bent`) | Même épave chez tous pour quelques octets ; envoyer des sommets coûterait mille fois plus |
+| Profondeur d'un pli | Raideur par mètre de largeur, croissante avec l'enfoncement, tirée des essais de choc (modèle de Campbell) | Loi connue et mesurée, un calcul par choc au lieu d'éléments finis |
+| Obstacle étroit | Il engage au moins 0,7 m de caisse (`BEAM`) | Les longerons et la traverse répartissent l'effort : sans cela, un poteau à 45 km/h entrait de 1,1 m |
+| Vitres et phares | Un seuil de déformation et un seuil de secousse par sorte ; le pare-brise feuilleté se fissure, les autres éclatent | C'est ce que font les vrais verres |
+| Décor qui casse, objets poussés | La moitié de l'énergie perdue va dans la tôle (`SHEET_SHARE`) | Le partage exact demande les deux raideurs ; la moitié vaut pour deux corps comparables |
+| Explosions | Elles touchent aussi les véhicules, par le même choc que le reste | Une seule règle de casse |
+| Pièces tombées | 80 au plus dans le monde, les plus anciennes disparaissent | Coût borné quand 200 voitures se heurtent |
+| Voitures affichées cassées | Pliage hors de l'image, voitures à moins de 70 m, 24 au plus | Aucune saccade au moment du choc |
+
+Pour plus tard :
+
+- la liste des coups d'une voiture repart en entier à chaque choc (7,7 Ko/s au pire) : n'envoyer que le nouveau coup ;
+- un événement Luau `on_vehicle_damage` ; aujourd'hui, le message `vehicle_damage` reçu par `message.on` ;
+- le temps déjà brûlé d'un moteur en feu n'est pas gardé dans la sauvegarde ;
+- la forme de collision raccourcit avec l'avant et l'arrière écrasés, mais ne se creuse pas localement (trace d'un poteau, flanc enfoncé) ;
+- les véhicules de l'atelier plient, mais n'ont pas de portières ni de pare-chocs à perdre ;
+- coût d'affichage à mesurer sur une vraie carte graphique ;
+- `longue_route::every_vehicle_drives_for_hours` échoue aussi sans la déformation (trains et voilier immobiles).
+
+## Hélices et rotors à l'écran — 2026-12-22
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Découpage | Même chemin que les roues : l'objet est séparé du modèle d'après son nom | Un seul mécanisme pour tout ce qui tourne sur un véhicule |
+| Régime | Lu dans l'état du véhicule quand ce programme le connaît (rotor, gaz, moteur coupé, accident) ; sinon, un pilote à bord ou un engin qui bouge | Aucune donnée de plus sur le réseau |
+| Vitesse dessinée | 200 m/s au bout des pales, au plus 40 rad/s à l'écran | Au-delà, deux images de suite montrent des pales arrêtées ou qui reculent |
+| Haut régime | Pales qui s'effacent et disque transparent, qui ne jette qu'une ombre légère | L'œil voit un disque, pas des pales |
+| Distance | 400 m pour un avion ou un hélicoptère, 70 m pour un bateau | Un rotor de 10 m se voit de loin |
+
+Reste : le client navigateur garde les pales immobiles ; un modèle à squelette tourne avec ses propres clips.
+
+## Caméra du joueur — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Où elle vit | Crate `se_camera` (calcul pur) et composant `PlayerCamera` dans `se_ecs` ; branchée dans la course, le client en ligne et un système du solo | Une seule caméra à régler et à corriger, au lieu d'une par mode |
+| Scène sans `PlayerCamera` | Rien ne change (caméra fixe en ligne, caméra de la scène en solo), sauf en course, qui l'utilise toujours | Les jeux et les tests existants gardent leur image |
+| Priorité | Script client, puis ville, puis course, puis `PlayerCamera` | Un script qui prend la caméra la garde, comme avant |
+| Souplesse | Solution exacte d'un ressort amorti pour une cible qui avance droit | Le même mouvement à 30 et à 240 images par seconde |
+| Marcher vers le regard | `MoveInput.turn`, un octet (1/256 de tour) ; les deux axes tiennent dans un seul, le paquet garde sa taille | Huit directions fixes ne suffisent pas quand la caméra tourne librement ; le serveur calcule toujours le déplacement |
+| Accident au ralenti | Seule l'image de sa propre voiture est retardée (`ShownPose`) ; la simulation et le réseau n'en savent rien | Le serveur reste seul juge, et l'image rattrape avant la fin de la vue |
+| Ce qui arrête la caméra | Décor fixe et mobile piloté ; ni personnages, ni véhicules, ni objets qui roulent, ni troncs fins | Un objet qui passe ferait bondir l'image |
+| Vue intérieure | Sa voiture n'est pas dessinée, sauf si `cabin` dit que le modèle a un habitacle | Les vitres d'un modèle sont opaques dans le moteur ; la vue marche ainsi avec toutes les voitures |
+| Champ choisi par le joueur | Horizontal, en 16:9, de 60 à 100° | C'est l'habitude des réglages de jeu |
+| Touche C en aéronef | Reste aux volets ; V change toujours de vue | La touche servait déjà |

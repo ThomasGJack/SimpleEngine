@@ -5,6 +5,7 @@
 //! - [`dist`] : dossier prêt à envoyer sur Steam (runtime release sans éditeur ni MCP,
 //!   `.sepak`, scripts `steamcmd`).
 //!
+//! - [`licences`] : `LICENCES.txt`, la mention du moteur à côté de chaque jeu.
 //! - [`upgrade`] (phase 157) : mise à jour d'un projet, avec aperçu et retour arrière.
 //! - [`private_paths`] : aucun chemin personnel dans les exécutables distribués.
 //! - [`android`] (phase 147) : `<Jeu>.apk` pour téléphones et tablettes.
@@ -17,6 +18,7 @@
 pub mod android;
 pub mod dist;
 mod error;
+pub mod licences;
 pub mod mobile;
 pub mod mods;
 mod multiplayer;
@@ -33,11 +35,13 @@ pub use dist::{
     installed_root,
 };
 pub use error::BuildError;
+pub use licences::{LICENCES_FILE, REQUIRED_NOTICE, licences_text};
 pub use mobile::{MobileBuildOptions, MobileBuildReport, build_mobile};
 pub use mods::{
     MODKIT_DIR, MODKIT_FILE, MODKIT_VERSION, ModKitManifest, ModKitReport, ModdableKind,
     ModsSettings, engine_version, export_modkit, matches_any, matches_pattern,
 };
+pub use multiplayer::SERVER_DIR;
 pub use pak::{
     MountedPak, PakCompression, PakReport, mount_pak, mounted_pak, write_pak, write_pak_with,
 };

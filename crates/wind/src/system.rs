@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 use std::thread::JoinHandle;
-use std::time::Instant;
+use web_time::Instant;
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{QueryState, With, Without};
@@ -21,7 +21,7 @@ use serde::Serialize;
 
 use crate::drag::{Airfoil, FreeBody};
 use crate::field::{Ambient, WindField};
-use crate::flow::{FlowLimits, FlowMap, FlowTask, Layout, advance, finish, flat_ground};
+use crate::flow::{FlowLimits, FlowMap, FlowTask, Layout, Spare, advance, finish, flat_ground};
 use crate::source::{Placed, RotorWashes};
 
 /// Directions de vent qui ont leur carte d'abri (une tous les 10°).
@@ -106,6 +106,9 @@ struct WindCache {
     map: Option<(Key, Option<Arc<FlowMap>>)>,
     fading: Option<(Arc<FlowMap>, u64)>,
     job: Option<Job>,
+    /// Place de la carte d'avant, pour la prochaine. Un client n'en garde pas : un téléphone a
+    /// mieux à en faire.
+    spare: Spare,
     sources: Arc<Vec<Placed>>,
     placed: Vec<Placed>,
     washes: Arc<Vec<Placed>>,
@@ -306,9 +309,7 @@ fn refresh(
         let left = end.saturating_sub(cache.tick);
         (left > 0).then(|| (Arc::clone(old), left as f32 / FADE as f32))
     });
-    if fading.is_none() {
-        cache.fading = None;
-    }
+    let faded = cache.fading.take_if(|_| fading.is_none());
     let field = WindField::new(
         ambient,
         cache.ground,
@@ -318,7 +319,13 @@ fn refresh(
         Arc::clone(&cache.washes),
     )
     .with_outflows(outflows);
+    // Le vent d'avant lâche la vieille carte : sa place servira à la prochaine.
     world.insert_resource(field);
+    if let Some(old) = faded.and_then(|(old, _)| Arc::into_inner(old))
+        && !config.trust_marks
+    {
+        cache.spare = old.recycle();
+    }
     world.insert_resource(cache);
 }
 
@@ -436,7 +443,7 @@ impl WindCache {
                 thread => Err(thread),
             };
             match done {
-                Ok(map) => self.adopt(job.key, map.map(Arc::new)),
+                Ok(map) => self.adopt(job.key, map),
                 Err(work) => {
                     job.work = work;
                     self.job = Some(job);
@@ -470,9 +477,10 @@ impl WindCache {
         };
         let ready = self.tick + 10 + layout.cells() as u64 / 8000;
         let scenery = Arc::clone(&self.scenery);
+        let spare = std::mem::take(&mut self.spare);
         let compute = move || {
             let started = Instant::now();
-            let map = finish(layout.solve(scenery, wanted.heading, wanted.roughness));
+            let map = finish(layout.solve(scenery, wanted.heading, wanted.roughness, spare));
             (map, started.elapsed().as_secs_f32() * 1000.0)
         };
         self.report.maps += 1;
@@ -480,7 +488,7 @@ impl WindCache {
         if current.is_none() && !patient {
             let (map, ms) = compute();
             self.report.map_ms = ms;
-            self.adopt(wanted, Some(Arc::new(map)));
+            self.adopt(wanted, Some(map));
             return;
         }
         let spawned = std::thread::Builder::new()
@@ -493,7 +501,12 @@ impl WindCache {
                     return;
                 };
                 let scenery = Arc::clone(&self.scenery);
-                Work::Pieces(layout.solve(scenery, wanted.heading, wanted.roughness))
+                Work::Pieces(layout.solve(
+                    scenery,
+                    wanted.heading,
+                    wanted.roughness,
+                    Spare::default(),
+                ))
             }
         };
         self.job = Some(Job {
@@ -504,7 +517,8 @@ impl WindCache {
         self.report.computing = true;
     }
 
-    fn adopt(&mut self, key: Key, map: Option<Arc<FlowMap>>) {
+    fn adopt(&mut self, key: Key, map: Option<FlowMap>) {
+        let map = map.map(Arc::new);
         self.report.computing = false;
         if let Some((_, Some(old))) = self.map.replace((key, map)) {
             self.fading = Some((old, self.tick + FADE));

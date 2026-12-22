@@ -173,7 +173,7 @@ fn play(sentence: &str, count: usize) {
         let slot = state.slot as usize;
         let put = cars(&mut server)[slot].1.respawns > 0;
         assert!(
-            put || stats.max_correction < 2.5,
+            put || stats.max_correction < 0.8,
             "{sentence} {slot} {stats:?}"
         );
         // Chaque voiture affichée a son moteur, qui suit sa vitesse.
@@ -191,6 +191,11 @@ fn play(sentence: &str, count: usize) {
         assert!(engines.iter().all(|e| e.0), "{engines:?}");
         let mut cars = client.engine.world.query::<&se_vehicle::Vehicle>();
         assert_eq!(cars.iter(&client.engine.world).count(), count);
+        // Chacun voit les feux de toutes les voitures conduites ; un bateau n'en a pas.
+        let mut lights = client.engine.world.query::<&se_vehicle::VehicleLights>();
+        let lit = lights.iter(&client.engine.world).filter(|l| l.running);
+        let on_road = !sentence.contains("bateaux");
+        assert_eq!(lit.count(), if on_road { count } else { 0 }, "{sentence}");
     }
 
     // Un joueur part : l'IA reprend sa voiture et son nom.

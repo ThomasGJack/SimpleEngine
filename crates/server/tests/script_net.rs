@@ -37,6 +37,8 @@ end
 
 function ouvrir(data: any, player: number?)
     if not player then return end
+    ui.open("coffre", false, player)
+    ui.set("coffre.pieces", 20, player)
     entity.patch(journal(), "Data", { par = entity.get(player, "Player").name })
     net.send(player, "contenu", { coffre = data.coffre, pieces = 20 })
     net.broadcast("annonce", "coffre ouvert")
@@ -71,6 +73,8 @@ fn free_port() -> u16 {
 struct ClientScripts {
     world: World,
     host: ScriptHost,
+    /// Écrans commandés par le serveur.
+    orders: Vec<Value>,
 }
 
 impl ClientScripts {
@@ -82,11 +86,19 @@ impl ClientScripts {
         world.insert_resource(NetRole::Client);
         let mut host = ScriptHost::new(root, registry).unwrap();
         host.load_global("client.luau").unwrap();
-        Self { world, host }
+        Self {
+            world,
+            host,
+            orders: Vec::new(),
+        }
     }
 
     fn frame(&mut self, net: &mut NetClient) {
         for payload in net.drain_extensions_of(SCRIPT_MESSAGE_KIND) {
+            if se_ui::orders::is_order(&payload) {
+                self.orders.push(payload);
+                continue;
+            }
             se_script_api::receive(&mut self.world, &payload, None).unwrap();
         }
         self.host.run_tick(&mut self.world, 0.05);
@@ -189,6 +201,14 @@ fn client_and_server_scripts_talk() {
         scripts.data("contenu"),
         vec![json!({ "coffre": "bois", "pieces": 20 })]
     );
+    // Écrans ouverts et remplis chez Ana par le script du serveur (navigateur et PC).
+    assert_eq!(
+        scripts.orders,
+        [
+            json!({ "name": "ui.open", "data": { "screen": "coffre", "replace": false } }),
+            json!({ "name": "ui.set", "data": { "key": "coffre.pieces", "value": 20.0 } }),
+        ]
+    );
     let log = journal(&mut game);
     assert_eq!(log["par"], "Ana", "{log}");
     let noise = log["bavard"].as_u64().unwrap();
@@ -202,4 +222,42 @@ fn client_and_server_scripts_talk() {
         "{leo_heard:?}"
     );
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_resource_script_knows_every_component_of_the_server() {
+    // L'animation, le corps mou et les véhicules sont installés après les ressources.
+    const SCRIPT: &str = r#"--!strict
+function on_start()
+    entity.create({ Name = "décor", AnimGraph = { graph = "anim/perso.seanimgraph" } })
+end
+"#;
+    let tmp = std::env::temp_dir().join(format!("se_script_registre_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let resource = tmp.join("coffre");
+    std::fs::create_dir_all(resource.join("server")).unwrap();
+    std::fs::write(resource.join("coffre.seres"), MANIFEST).unwrap();
+    std::fs::write(resource.join("server/coffre.luau"), SCRIPT).unwrap();
+    let mut game = GameServer::with_setup(
+        &ServerConfig {
+            port: free_port(),
+            bind: [127, 0, 0, 1].into(),
+            ..ServerConfig::default()
+        },
+        ServerSetup {
+            resources: Some(&tmp),
+            ..ServerSetup::default()
+        },
+    )
+    .unwrap();
+    for _ in 0..3 {
+        game.tick();
+    }
+    let world = &mut game.engine.world;
+    let graphs = world
+        .query::<&se_anim::graph::AnimGraph>()
+        .iter(world)
+        .count();
+    assert_eq!(graphs, 1, "AnimGraph doit être connu des scripts");
+    std::fs::remove_dir_all(&tmp).unwrap();
 }

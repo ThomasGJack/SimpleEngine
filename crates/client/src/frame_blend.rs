@@ -67,15 +67,19 @@ pub(crate) struct Blend3d {
     /// Objet, temps dans le clip au départ et à l'arrivée.
     poses: Vec<(usize, f32, f32)>,
     /// Roues : objet, moyeu au départ et à l'arrivée, tour au départ et à l'arrivée, siège.
-    wheels: Vec<(usize, [Placement; 2], [f64; 2], Vec3)>,
+    wheels: Vec<Turned>,
     palette: Vec<(Mat4, Mat4)>,
     morphs: Vec<(f32, f32)>,
     agents: Vec<(usize, Placement, Placement, f32, f32)>,
     /// Indice, position (sprites 2.5D, déjà orientés vers la caméra).
     billboards: Vec<(usize, Vec3, Vec3)>,
-    lights: Vec<(Vec3, Vec3)>,
+    /// Lampes : place dans la liste, départ, arrivée.
+    lights: Vec<(usize, Beam, Beam)>,
     cameras: Vec<(Camera3d, Camera3d)>,
 }
+
+/// Pièce qui tourne : rang de l'objet, moyeux et angles des deux états, siège, axe.
+type Turned = (usize, [Placement; 2], [f64; 2], Vec3, Vec3);
 
 impl Blend3d {
     /// `None` si la scène a changé d'objets entre les deux : l'image garde son état.
@@ -146,15 +150,7 @@ impl Blend3d {
             .filter(|(_, (x, y))| x.entity == y.entity)
             .map(|(i, (x, y))| (objects_a.len() + i, x.position, y.position))
             .collect();
-        let lights = if a.point_lights.len() == b.point_lights.len() {
-            a.point_lights
-                .iter()
-                .zip(&b.point_lights)
-                .map(|(x, y)| (x.position, y.position))
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let lights = lamps_between(a, b, Vec3::ZERO);
         let cameras = cameras
             .iter()
             .enumerate()
@@ -293,15 +289,7 @@ impl Blend3d {
             .enumerate()
             .filter_map(|(i, y)| Some((objects_b.len() + i, *sprites.get(&y.entity)?, y.position)))
             .collect();
-        let lights = if a.point_lights.len() == b.point_lights.len() {
-            a.point_lights
-                .iter()
-                .zip(&b.point_lights)
-                .map(|(x, y)| (x.position + shift, y.position))
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let lights = lamps_between(a, b, shift);
         let cameras = if cameras_a.len() == cameras_b.len() {
             cameras_a
                 .iter()
@@ -349,10 +337,10 @@ impl Blend3d {
                     o.transform = a.between(b, t);
                 }
             }
-            for (i, hubs, turns, seat) in &self.wheels {
+            for (i, hubs, turns, seat, axis) in &self.wheels {
                 if let Some(o) = list.get_mut(*i) {
                     let hub = hubs[0].between(&hubs[1], t);
-                    o.transform = Rolling::pose(&hub, mix_turn(turns, t), *seat);
+                    o.transform = Rolling::pose(&hub, mix_turn(turns, t), *seat, *axis);
                 }
             }
             for (i, a, b) in &self.poses {
@@ -367,7 +355,7 @@ impl Blend3d {
             }
         }
         // L'image suivante repart d'ici.
-        for (i, hubs, turns, _) in &self.wheels {
+        for (i, hubs, turns, ..) in &self.wheels {
             if let Some(w) = scene.wheels.iter_mut().find(|w| w.index == *i) {
                 w.hub = hubs[0].between(&hubs[1], t);
                 w.turn = mix_turn(turns, t);
@@ -379,8 +367,11 @@ impl Blend3d {
         for (w, (a, b)) in scene.morph_weights.iter_mut().zip(&self.morphs) {
             *w = mix(*a, *b, t);
         }
-        for (light, (a, b)) in scene.point_lights.iter_mut().zip(&self.lights) {
-            light.position = a.lerp(*b, t);
+        for (i, a, b) in &self.lights {
+            if let Some(light) = scene.point_lights.get_mut(*i) {
+                light.position = a.0.lerp(b.0, t);
+                light.shape.axis = a.1.lerp(b.1, t).normalize_or(b.1);
+            }
         }
         for (i, a, b, from, to) in &self.agents {
             if let Some(agent) = agents.get_mut(*i) {
@@ -392,6 +383,35 @@ impl Blend3d {
             *camera = mix_camera(a, b, t);
         }
     }
+}
+
+/// Position et direction d'une lampe.
+type Beam = (Vec3, Vec3);
+
+/// Lampes de `b` et d'où elles partent dans `a`, décalées de `shift`. Celles des voitures se
+/// suivent par voiture : les plus proches changent sans cesse. Les autres, dans leur ordre.
+fn lamps_between(a: &Scene3d, b: &Scene3d, shift: Vec3) -> Vec<(usize, Beam, Beam)> {
+    let pair = |i: usize, j: usize| {
+        let (x, y) = (a.point_lights.get(i)?, b.point_lights.get(j)?);
+        let from = (x.position + shift, x.shape.axis);
+        Some((j, from, (y.position, y.shape.axis)))
+    };
+    let mut before: HashMap<(Entity, u8), usize> = HashMap::new();
+    before.extend(a.car_lamps.iter().map(|(i, car, rank)| ((*car, *rank), *i)));
+    let cars = b
+        .car_lamps
+        .iter()
+        .filter_map(|(j, car, rank)| pair(*before.get(&(*car, *rank))?, *j));
+    let others = |scene: &Scene3d| -> Vec<usize> {
+        let ours: Vec<usize> = scene.car_lamps.iter().map(|l| l.0).collect();
+        (0..scene.point_lights.len())
+            .filter(|i| !ours.contains(i))
+            .collect()
+    };
+    let (x, y) = (others(a), others(b));
+    let fixed = if x.len() == y.len() { x } else { Vec::new() };
+    let fixed = fixed.into_iter().zip(y).filter_map(|(i, j)| pair(i, j));
+    cars.chain(fixed).collect()
 }
 
 /// Fait partir le bloc `y` de `pairs` des valeurs du bloc `x` de `from` (os, blend shapes d'un
@@ -419,13 +439,9 @@ fn wheels_of(scene: &Scene3d) -> HashMap<usize, &Rolling> {
 }
 
 /// De la roue `a` à la roue `b`, dont l'objet garde sa place dans la liste.
-fn turn_between(
-    a: &Rolling,
-    b: &Rolling,
-    moved: impl Fn(&Mat4) -> Mat4,
-) -> (usize, [Placement; 2], [f64; 2], Vec3) {
+fn turn_between(a: &Rolling, b: &Rolling, moved: impl Fn(&Mat4) -> Mat4) -> Turned {
     let hubs = [Placement::new(&moved(&a.hub)), Placement::new(&b.hub)];
-    (b.index, hubs, [a.turn, b.turn], b.seat)
+    (b.index, hubs, [a.turn, b.turn], b.seat, b.axis)
 }
 
 /// Le tour d'une roue ne prend pas le plus court chemin : elle peut en faire plus d'un entre

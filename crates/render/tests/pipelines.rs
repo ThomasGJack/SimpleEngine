@@ -235,10 +235,26 @@ fn a_warm_up_on_another_thread_leaves_nothing_to_compile() {
     })
     .join()
     .unwrap();
-    let frame = Frame3d {
+    // Même les matières et les effets que l'image de préparation n'a pas montrés.
+    let glass = [ModelInstance {
+        material: Some(MaterialOverride {
+            base_color: [0.6, 0.8, 1.0, 0.3],
+            ..MaterialOverride::default()
+        }),
+        ..instances[0]
+    }];
+    let base = Frame3d {
         continuous: true,
         ..Frame3d::new(camera, &instances)
     };
-    three.warm_up(&gpu, (160, 90), &frame).unwrap();
-    assert_eq!(three.profile().pipelines_created, 0);
+    for frame in [
+        base.clone(),
+        Frame3d {
+            instances: &glass,
+            ..base.clone()
+        },
+    ] {
+        three.warm_up(&gpu, (160, 90), &frame).unwrap();
+        assert_eq!(three.profile().pipelines_created, 0);
+    }
 }

@@ -69,7 +69,7 @@ struct Material {
     base_color: vec4<f32>,
     emissive: vec4<f32>,
     // x : metallic, y : roughness, z : 1 si texture de couleur. Avec des cartes, moyennes de
-    // la matière (captures de sondes).
+    // la matière (captures de sondes). w : grain du sol vu de près (`ground.wgsl`).
     params: vec4<f32>,
     // Cartes des modèles glTF (`fs_detail`). x : metallic, y : roughness, z : force du relief,
     // w : force de l'occlusion.
@@ -628,7 +628,7 @@ fn sun_shadow_over(
     if lights.sun_dir.w < 0.5 {
         return vec3<f32>(1.0);
     }
-    let traced = rt_shadow(world_pos, n_dot_l, pixel, footprint);
+    let traced = rt_shadow(world_pos, n, n_dot_l, pixel, footprint);
     if traced.r >= 0.0 {
         // Les rayons ne voient pas les objets animés (os, foules) : leur ombre vient de
         // cartes à part, rangées après les cascades.
@@ -802,7 +802,7 @@ fn varnished(in: VertexOut, cn: vec3<f32>, v: vec3<f32>, l: vec3<f32>, alpha: f3
     let under = 1.0 - fc;
     let env = indirect_light(in.world_pos, cn, v, varnish, vec3<f32>(0.0), 0.0, coat_roughness).env;
     let shine = (brdf_eval(varnish, cn, v, l).specular * shadow * scene.light_color.rgb
-        + mapped_point_lights(in.world_pos, cn, v, varnish, false)) * coat;
+        + mapped_point_lights(in.world_pos, cn, v, varnish, false, vec3<f32>(0.0))) * coat;
     let diffuse = light.diffuse * under;
     let below = (lit + light.env * m.specular_albedo) * under + diffuse + shine;
     if coat < 0.25 {
@@ -1071,35 +1071,86 @@ fn scene_out_lit(direct: vec3<f32>, sunlight: vec3<f32>, alpha: f32, n: vec3<f32
 //#surface
 
 //#pattern
+//#ground
 
-// Lumières ponctuelles directes. Avec Myriade (`clustered`), seulement celles à cubemap.
-fn mapped_point_lights(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView, clustered: bool) -> vec3<f32> {
+// Une lampe à carte d'ombre vue d'un point : sa lumière sans ombre et sa force.
+struct MappedLamp {
+    index: i32,
+    light: vec3<f32>,
+    strength: f32,
+};
+
+// Part de la lumière d'une lampe qui arrive, lue dans sa carte d'ombre.
+fn mapped_lamp_visibility(index: i32, world_pos: vec3<f32>, n: vec3<f32>) -> f32 {
+    let light = lights.points[index];
+    return point_shadow(i32(light.color_shadow.w), light.pos_range.xyz, world_pos, n);
+}
+
+// La même par rayons, avec les objets animés qu'ils ne voient pas.
+fn traced_lamp_visibility(index: i32, world_pos: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    let light = lights.points[index];
+    let traced = rt_lamp_shadow(u32(light.shape.x + 0.5), light.pos_range.xyz, world_pos, n, u32(index));
+    if traced.r < 0.0 || rt_misses_animated() {
+        return abs(traced) * mapped_lamp_visibility(index, world_pos, n);
+    }
+    return traced;
+}
+
+// Lumières ponctuelles directes. Avec Myriade (`clustered`), seulement celles à cubemap. Les deux
+// plus fortes du point ont une ombre par rayons (si la carte graphique sait en lancer), les
+// autres lisent leur carte d'ombre : le coût ne dépend pas du nombre de lampes. `lit` : lumière
+// déjà reçue ; une lampe qui n'y ajoute presque rien (en plein soleil) se passe de rayon.
+fn mapped_point_lights(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView, clustered: bool, lit: vec3<f32>) -> vec3<f32> {
     var total = vec3<f32>(0.0);
-    // Lumières ponctuelles (phase 20) : avec Myriade, seules celles qui ont une cubemap
-    // d'ombre passent ici, les autres par les grappes (phase 71).
+    var first = MappedLamp(-1, vec3<f32>(0.0), 0.0);
+    var second = first;
     let point_count = i32(lights.shadow.z);
     for (var i = 0; i < point_count; i++) {
         let light = lights.points[i];
-        if clustered && light.color_shadow.w < 0.0 {
+        let mapped = light.color_shadow.w >= 0.0;
+        if clustered && !mapped {
             continue;
         }
-        // Hors de portée ou derrière la surface : pas de contribution, donc pas de lecture
-        // de la cubemap d'ombre (16 lumières × 4 lectures par pixel sinon).
+        // Hors de portée ou derrière la surface : rien à calculer.
         let to_point = light.pos_range.xyz - world_pos;
         let shape = u32(light.shape.x + 0.5);
         if dot(to_point, to_point) >= light.pos_range.w * light.pos_range.w || (shape == 0u && dot(n, to_point) <= 0.0) {
             continue;
         }
-        var point_shadow_factor = vec3<f32>(1.0);
-        if light.color_shadow.w >= 0.0 {
-            point_shadow_factor = rt_lamp_shadow(shape, light.pos_range.xyz, world_pos, n, u32(i));
-            // Les rayons ne voient pas les objets animés : la carte d'ombre complète.
-            if point_shadow_factor.r < 0.0 || rt_misses_animated() {
-                point_shadow_factor = abs(point_shadow_factor) * (point_shadow(i32(light.color_shadow.w), light.pos_range.xyz, world_pos, n));
-            }
+        let color = point_contrib(light.pos_range, light.color_shadow.rgb, shape, world_pos, n, v, m);
+        let strength = dot(color, LUMA);
+        if strength <= 0.0 {
+            continue;
         }
-        total += point_contrib(light.pos_range, light.color_shadow.rgb, shape, world_pos, n, v, m)
-            * point_shadow_factor;
+        if !mapped {
+            total += color;
+            continue;
+        }
+        var weaker = MappedLamp(i, color, strength);
+        if weaker.strength > first.strength {
+            let swapped = first;
+            first = weaker;
+            weaker = swapped;
+        }
+        if weaker.strength > second.strength {
+            let swapped = second;
+            second = weaker;
+            weaker = swapped;
+        }
+        if weaker.index >= 0 {
+            total += weaker.light * mapped_lamp_visibility(weaker.index, world_pos, n);
+        }
+    }
+    let enough = 0.01 * dot(lit + total, LUMA);
+    if first.strength > enough {
+        total += first.light * traced_lamp_visibility(first.index, world_pos, n);
+    } else if first.index >= 0 {
+        total += first.light * mapped_lamp_visibility(first.index, world_pos, n);
+    }
+    if second.strength > max(enough, 0.05 * first.strength) {
+        total += second.light * traced_lamp_visibility(second.index, world_pos, n);
+    } else if second.index >= 0 {
+        total += second.light * mapped_lamp_visibility(second.index, world_pos, n);
     }
     return total;
 }
@@ -1114,6 +1165,46 @@ fn lueur_received(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>) -> vec4<f32>
         li = vec4<f32>(mix(probes.rgb, li.rgb, li.a * 4.0), probes.a);
     }
     return li;
+}
+
+// Profondeur d'un habitacle ou d'une petite pièce (m).
+const GLASS_ROOM: f32 = 3.0;
+
+// Phase 121 : reflet du verre. Tracé pour la vitre la plus proche du pixel, et gardé pour ce qui
+// la touche (sa face intérieure). Une vitre vue à travers elle, de l'autre côté d'un habitacle ou
+// d'une pièce, reflète cet intérieur, sombre ; plus loin, ou en verre dépoli, l'image d'ambiance.
+fn glass_mirror(in: VertexOut, env: vec3<f32>, roughness: f32) -> vec3<f32> {
+    if scene.camera_pos.w > 0.5 {
+        return env;
+    }
+    let seen = traced_glass(vec2<i32>(in.clip.xy));
+    let dist = distance(in.world_pos, scene.camera_pos.xyz);
+    if seen.a <= 0.0 {
+        return env;
+    }
+    let behind = dist - seen.a * 1.02;
+    if behind > 0.1 {
+        return env * smoothstep(GLASS_ROOM, 2.0 * GLASS_ROOM, behind);
+    }
+    return mix(seen.rgb, env, smoothstep(0.15, 0.4, roughness));
+}
+
+// Vitre la plus proche : normale tournée vers la caméra et rugosité, pour les rayons.
+@fragment
+fn fs_glass_front(in: VertexOut) -> @location(0) vec4<f32> {
+    var roughness = material.params.y;
+    var glass = material.finish.w > -1.5 && material.finish.z > 0.0;
+    if in.material_index > 0u {
+        let o = load_override(in.material_index);
+        roughness = o.params.y;
+        glass = u32(o.emissive.w + 0.5) == 4u;
+    }
+    if !glass || roughness > 0.4 {
+        discard;
+    }
+    let n = normalize(in.normal);
+    let toward = scene.camera_pos.xyz - in.world_pos;
+    return vec4<f32>(select(n, -n, dot(n, toward) < 0.0), roughness);
 }
 
 struct Indirect {
@@ -1700,6 +1791,11 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
         shading = u32(o.emissive.w + 0.5);
         sss = o.sss;
         toon = o.info.z > 0.5;
+        if LAYERS_AND_STYLE && styled {
+            // Feux d'une voiture : la lumière du modèle, plus ou moins forte.
+            let own = override_extra(in.material_index, 10u);
+            s.emissive *= select(1.0, own.w, own.z > 0.5);
+        }
         apply_pattern(&s, o, in.local_pos);
         if LAYERS_AND_STYLE && extras % 8u > 1u {
             let painted = apply_layers(&s, in.material_index, extras % 8u - 1u, in.local_pos, n, curv);
@@ -1711,6 +1807,8 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
         if (extras & 16u) != 0u {
             apply_heat(&s, in.material_index, in.local_pos);
         }
+    } else if material.params.w > 0.0 {
+        grained_ground(&s, in.local_pos, footprint, material.params.w);
     }
     s = surface(s);
 
@@ -1812,7 +1910,7 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
         default: {}
     }
     var direct = (diffuse + specular * shadow) * scene.light_color.rgb;
-    direct += mapped_point_lights(in.world_pos, n, v, m, myriade_on);
+    direct += mapped_point_lights(in.world_pos, n, v, m, myriade_on, direct);
     if myriade_on {
         direct += myriade_light;
     }
@@ -1844,9 +1942,9 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
         g.multi = vec3<f32>(0.0);
         g.diffuse = vec3<f32>(0.0);
         let shine = brdf_eval(g, n, v, l).specular * shadow * scene.light_color.rgb
-            + mapped_point_lights(in.world_pos, n, v, g, false);
+            + mapped_point_lights(in.world_pos, n, v, g, false, vec3<f32>(0.0));
         let body = (direct + ambient_diffuse) * (1.0 - fr) * s.opacity;
-        let light = shine + env * fr + body + s.emissive;
+        let light = shine + glass_mirror(in, env, roughness) * fr + body + s.emissive;
         let filter_color = sqrt(clamp(base.rgb, vec3<f32>(1e-4), vec3<f32>(1.0)));
         let clearest = max(filter_color.r, max(filter_color.g, filter_color.b));
         let kept = (1.0 - fr) * (1.0 - s.opacity) * clearest;

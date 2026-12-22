@@ -17,7 +17,7 @@ Toutes ces méthodes, sauf la première, demandent les [sources du moteur](Compi
 
 ## Le plus simple : le dossier du build
 
-1. Dans l'éditeur, clique sur **Build**. Pour un jeu en ligne, le résultat contient `game/`, à donner aux joueurs, et `serveur/`.
+1. Dans l'éditeur, clique sur **Exporter → Jeu pour ordinateur**. Pour un jeu en ligne, le résultat contient `game/`, à donner aux joueurs, et `serveur/`.
 2. Copie `serveur/` sur la machine qui accueille la partie.
 3. Ouvre `Lancer le serveur.bat` sous Windows, ou `lancer-serveur.sh` sous Linux et macOS.
 4. Écris l'adresse de cette machine dans `game/multijoueur.toml` avant de distribuer le jeu.
@@ -47,11 +47,10 @@ Le script installe le serveur comme un service : il démarre avec la machine et 
 ```bash
 cargo build --release -p server
 sudo ./scripts/deploy-linux.sh --binary target/release/server --game-dir mon-jeu --dry-run
-sudo ./scripts/deploy-linux.sh --binary target/release/server --game-dir mon-jeu \
-     --extra "--resources /opt/simpleengine/game/resources"
+sudo ./scripts/deploy-linux.sh --binary target/release/server --game-dir mon-jeu
 ```
 
-`--dry-run` montre ce qui serait fait, sans rien changer. `mon-jeu` est le dossier `assets` de ton projet. Il doit contenir un fichier nommé exactement `server.seserver` : si le tien s'appelle `serveur.seserver`, fais-en une copie sous ce nom.
+`--dry-run` montre ce qui serait fait, sans rien changer. `mon-jeu` est le dossier `assets` de ton projet. Il doit contenir un fichier `.seserver`, créé par **Rendre jouable à plusieurs** ; ses ressources sont prises avec lui.
 
 | À faire | Commande |
 |---|---|
@@ -69,7 +68,7 @@ scripts\install-service.ps1 -Binary target\release\server.exe -GameDir mon-jeu -
 scripts\install-service.ps1 -Binary target\release\server.exe -GameDir mon-jeu
 ```
 
-Le script crée une tâche lancée au démarrage et ouvre le port dans le pare-feu. `-Extra` ajoute des options au serveur et `-Uninstall` retire tout. Le fichier `server.seserver` est nécessaire ici aussi.
+Le script crée une tâche lancée au démarrage et ouvre le port dans le pare-feu. `-Extra` ajoute des options au serveur et `-Uninstall` retire tout. Le jeu doit avoir un fichier `.seserver` ici aussi.
 
 ## Avec Docker
 
@@ -79,7 +78,7 @@ Docker fait tourner un programme dans une boîte isolée, appelée conteneur. À
 docker compose up -d --build
 ```
 
-Cette commande lance le serveur et une base PostgreSQL, avec une sauvegarde par heure.
+Cette commande lance le serveur et une base PostgreSQL, avec une sauvegarde par heure. Elle sert le jeu de démonstration du moteur ; pour le tien, indique le dossier de ses assets dans `docker-compose.yml`, à la ligne `additional_contexts`.
 
 > [!WARNING]
 > Le mot de passe de la base est public dans [docker-compose.yml](https://github.com/ThomasGJack/SimpleEngine/blob/main/docker-compose.yml). Change-le avant une mise en ligne.
@@ -101,16 +100,16 @@ game_dir = "assets"
 [docker]
 host = "ssh://utilisateur@mon-serveur.fr"   # vide : Docker de ce PC
 port = 5000
-server_args = ["--resources", "/opt/simpleengine/game/resources"]
 ```
+
+C'est ton projet ouvert qui part en ligne, avec ses ressources. S'il a un `admin.toml`, la console d'administration est à l'adresse `http://127.0.0.1:7900/` sur la machine du serveur ([l'ouvrir de loin](Administrer-un-serveur)).
 
 Une IA dispose de `set_deploy_target`, `deploy_server` (avec `dry_run` pour simuler) et `deploy_status`.
 
 Limites actuelles :
 
 - il faut un éditeur lancé depuis les sources ;
-- `game_dir` se lit depuis le dossier des sources du moteur, pas depuis ton projet : copie d'abord ton jeu dedans ;
-- la cible `kind = "ssh"` compile sur ton PC, qui doit donc être sous Linux, et ne transmet pas l'option `--resources`. Si ton jeu a des ressources, utilise plutôt le script Linux ;
+- la cible `kind = "ssh"` compile sur ton PC, qui doit donc être sous Linux ;
 - les tests automatiques déploient en local, jamais chez un hébergeur.
 
 ## Sauvegarder

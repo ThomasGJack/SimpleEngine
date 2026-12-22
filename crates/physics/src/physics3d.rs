@@ -242,6 +242,9 @@ impl Default for PhysicsBudget {
     }
 }
 
+/// Voisins par corps éveillé au-delà desquels un tas est emmêlé.
+const TANGLED: usize = 16;
+
 /// Sous-pas gardés sur `count` quand `active` corps bougent.
 fn affordable(count: usize, active: usize, full_detail: usize) -> usize {
     if full_detail == 0 || active <= full_detail {
@@ -1113,10 +1116,10 @@ impl Physics3d {
     /// Calcule un tick : ECS → `rapier3d` (entités modifiées seulement), un pas de `dt`
     /// secondes, `rapier3d` → ECS (corps éveillés seulement).
     pub fn step(&mut self, world: &mut World, dt: f32, config: Physics3dConfig) {
-        let started = std::time::Instant::now();
+        let started = web_time::Instant::now();
         let (synced, removed) = self.sync(world, dt, &config);
         self.sync_joints(world, dt);
-        let synced_at = std::time::Instant::now();
+        let synced_at = web_time::Instant::now();
         self.listened = world.contains_resource::<ContactKnocks>();
         self.prepare(world, &config);
         let active = self.handles.len();
@@ -1125,13 +1128,13 @@ impl Physics3d {
         let load = active + 3 * std::mem::take(&mut self.newborn);
         let ((stepped, written), threads) = workers.run(config.threads, load, || {
             self.advance(world, dt, active, &config);
-            let stepped = std::time::Instant::now();
+            let stepped = web_time::Instant::now();
             (stepped, self.write_back_all(world))
         });
         self.workers = workers;
         self.stats.threads = threads;
         self.lines.stretch(world, &self.joints, &self.world);
-        let done = std::time::Instant::now();
+        let done = web_time::Instant::now();
         self.stats = Physics3dStats {
             bodies: self.body_count(),
             active_bodies: self.world.islands.active_bodies().count(),
@@ -1526,7 +1529,16 @@ impl Physics3d {
         // 50 ms à 60 Hz tombe juste : l'arrondi ne doit pas ajouter un sous-pas.
         let steps = |rate: f32| ((dt * rate - 1e-3).ceil() as usize).clamp(1, 64);
         let full = steps(config.substep_rate);
-        let kept = affordable(full, active, config.full_detail_bodies);
+        // Des éclats emmêlés ont dix fois plus de voisins que des caisses empilées : ce sont alors
+        // les voisinages qui coûtent, pas les corps.
+        let pairs = self.world.narrow_phase.contact_graph().raw_graph();
+        let pairs = pairs.raw_edges().len();
+        let busy = if pairs > TANGLED * active {
+            active.max(pairs)
+        } else {
+            active
+        };
+        let kept = affordable(full, busy, config.full_detail_bodies);
         // Un ragdoll garde la cadence de ses muscles.
         let needed = self.drivers.values().map(|d| d.rate()).fold(0.0, f32::max);
         let count = kept.max(steps(needed));

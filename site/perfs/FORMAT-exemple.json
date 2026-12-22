@@ -1,0 +1,13 @@
+{
+  "_note": "EXEMPLE DE FORMAT, chiffres factices, jamais publié",
+  "mesure_le": "2026-12-23",
+  "machines": [
+    {"id": "pc", "nom": "PC puissant", "detail": "Processeur 8 cœurs, carte graphique récente", "reglage": "Qualité ultra, 1440p"},
+    {"id": "portable", "nom": "Portable modeste", "detail": "Puce graphique intégrée", "reglage": "Qualité moyenne, 1080p"}
+  ],
+  "mesures": [
+    {"titre": "Forêt d'un million d'arbres", "machine": "portable", "valeur": 99, "unite": "images/s", "avant": 50, "phrase": "EXEMPLE : la forêt entière reste fluide sur un portable.", "techno": "Maille Sylve"},
+    {"titre": "Tick serveur, 1 000 joueurs", "machine": "pc", "valeur": 1.5, "unite": "ms", "avant": 3.0, "sens": "bas", "phrase": "EXEMPLE : le serveur calcule une étape du monde.", "techno": "Élan"},
+    {"titre": "Chargement d'une ville", "machine": "pc", "valeur": 9.9, "unite": "s", "sens": "bas", "phrase": "EXEMPLE sans ancienne mesure.", "decimales": 1}
+  ]
+}

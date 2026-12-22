@@ -5,10 +5,12 @@
 //! - [`Track`], [`RaceGround`] : la route et le sol de la physique, calculés d'après ces points.
 
 pub mod brief;
+pub mod camera;
 pub mod cars;
 pub mod driver;
 mod error;
 
+pub mod garage;
 pub mod ground;
 pub mod hud;
 pub mod layout;
@@ -20,6 +22,7 @@ pub mod rides;
 pub mod scene;
 pub mod settings;
 pub mod sim;
+pub mod solid;
 pub mod sounds;
 pub mod state;
 pub mod systems;

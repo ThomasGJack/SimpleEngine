@@ -23,8 +23,8 @@ use se_net::ClientWalker;
 use se_net::attach::{self, Follow, parent_link};
 use se_net::protocol::FIELDS_ALL;
 use se_net::protocol::{
-    CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, KIND_MODULE_DOWN, KIND_VOICE_DOWN, decode_json,
-    encode_json,
+    CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, KIND_MODULE_DOWN, KIND_VOICE_DOWN, SCRIPT_MESSAGE_KIND,
+    decode_json, encode_json,
 };
 use se_net::tilt::{self, Tilt, TiltBuffer};
 use se_net::{
@@ -186,6 +186,41 @@ impl Look {
             emitter,
         }
     }
+
+    /// Aspect d'une entité d'un monde simulé dans la page.
+    pub(crate) fn of(e: bevy_ecs::world::EntityRef<'_>) -> Self {
+        Self {
+            sprite: e.get().cloned(),
+            model: e.get().cloned(),
+            material: e.get().cloned(),
+            light: e.get().cloned(),
+            sun: e.get().copied(),
+            heat: e.get().cloned(),
+            decal: e.get().cloned(),
+            grass: e.get().cloned(),
+            style: e.get().copied(),
+            camera: e.get().copied(),
+            start: e.get().copied(),
+            fire: e.get().cloned(),
+            emitter: e.get().cloned(),
+            ..Self::default()
+        }
+    }
+
+    /// Rien à dessiner.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.sprite.is_none()
+            && self.model.is_none()
+            && self.light.is_none()
+            && self.sun.is_none()
+            && self.heat.is_none()
+            && self.decal.is_none()
+            && self.grass.is_none()
+            && self.style.is_none()
+            && self.camera.is_none()
+            && self.fire.is_none()
+            && self.emitter.is_none()
+    }
 }
 
 /// Entité vue par le navigateur.
@@ -344,6 +379,8 @@ pub struct Note {
     topic: Option<&'static str>,
 }
 
+/// Ordres d'écrans gardés entre deux images.
+const MAX_ORDERS: usize = 64;
 /// Messages montrés en même temps.
 const MAX_NOTES: usize = 6;
 
@@ -404,6 +441,8 @@ pub struct WebSession {
     far_poses: Vec<(u32, f64)>,
     /// Terrains de la carte, dans le monde des obstacles.
     terrains: BTreeMap<u32, Entity>,
+    /// Écrans commandés par les scripts du serveur, pas encore pris.
+    screen_orders: Vec<serde_json::Value>,
 }
 
 impl WebSession {
@@ -417,6 +456,7 @@ impl WebSession {
             .insert_resource(TerrainSolids::delivered());
         Self {
             terrains: BTreeMap::new(),
+            screen_orders: Vec::new(),
             far_poses: Vec::new(),
             environment: None,
             living_sky: None,
@@ -495,6 +535,48 @@ impl WebSession {
         self.last_tick as f32 * self.step()
     }
 
+    /// Écrans que les scripts du serveur ouvrent, remplissent ou ferment, dans l'ordre reçu.
+    pub fn take_screen_orders(&mut self) -> Vec<serde_json::Value> {
+        std::mem::take(&mut self.screen_orders)
+    }
+
+    /// Envoie un message aux scripts du serveur (`net.on`).
+    pub fn tell_scripts(&mut self, payload: serde_json::Value) {
+        let kind = SCRIPT_MESSAGE_KIND.to_owned();
+        self.send(&ClientMessage::Extension { kind, payload });
+    }
+
+    /// Envoie une ligne de chat ou une commande (`/aide`).
+    pub fn send_chat(&mut self, text: &str) {
+        let text = text.trim().to_owned();
+        if !text.is_empty() {
+            self.send(&ClientMessage::Chat { text });
+        }
+    }
+
+    fn send(&mut self, message: &ClientMessage) {
+        if self.state == SessionState::Connected {
+            self.client
+                .send_message(CHANNEL_RELIABLE, encode_json(message));
+        }
+    }
+
+    /// Valeur répliquée `Entité.Composant.champ` pour les écrans ; `@joueur` désigne le joueur de
+    /// ce navigateur.
+    #[must_use]
+    pub fn resolve(&self, path: &str) -> Option<serde_json::Value> {
+        let mut parts = path.split('.');
+        let (name, component) = (parts.next()?, parts.next()?);
+        let entity = if name == se_ui::orders::PLAYER {
+            self.entities.get(&self.player()?)?
+        } else {
+            self.entities
+                .values()
+                .find(|e| e.name.as_deref() == Some(name))?
+        };
+        se_ui::field_at(entity.components.get(component)?, parts).cloned()
+    }
+
     /// État actuel.
     #[must_use]
     pub fn state(&self) -> &SessionState {
@@ -507,10 +589,17 @@ impl WebSession {
         self.welcome.as_ref().map(|w| w.player)
     }
 
-    /// `true` quand la carte est prête : joueur accueilli, vent calculé autour des murs.
+    /// `true` quand la carte est prête : joueur accueilli, murs en place, vent calculé autour.
     #[must_use]
     pub fn is_ready(&self) -> bool {
-        self.state == SessionState::Connected && !self.colliders.is_settling()
+        self.has_walls() && !self.colliders.is_settling()
+    }
+
+    /// `true` quand le joueur est là et que les murs de la ville sont bâtis. Le plan de la ville
+    /// part juste après l'accueil, avant l'apparition du joueur : l'avatar reçu, le plan l'est
+    /// aussi.
+    fn has_walls(&self) -> bool {
+        self.state == SessionState::Connected && self.predicted.is_some() && self.new_city.is_none()
     }
 
     /// La connexion est perdue (à appeler quand le transport tombe).
@@ -526,7 +615,7 @@ impl WebSession {
 
     /// Une image : messages reçus, puis entrées à envoyer. À appeler après la mise à jour
     /// du transport et avant l'envoi de ses paquets.
-    pub fn update(&mut self, dt: Duration, input: MoveInput) {
+    pub fn update(&mut self, dt: Duration, mut input: MoveInput) {
         self.client.update(dt);
         if self.client.is_connected() && !self.hello_sent {
             let hello = ClientMessage::Hello {
@@ -549,6 +638,10 @@ impl WebSession {
         }
         self.place_obstacles();
         self.place_terrains();
+        // Un pas fait avant que les murs existent ici les traverserait, puis serait corrigé.
+        if !self.has_walls() {
+            input = MoveInput::default();
+        }
         self.colliders.lend();
         self.receive(dt, input);
         self.colliders.take_back();
@@ -947,6 +1040,9 @@ impl WebSession {
                 }
                 self.apply_smoothing();
             }
+            ServerMessage::Character(config) => {
+                self.walker.configure(&config);
+            }
             ServerMessage::Despawn { net_id } => {
                 self.colliders.remove(net_id);
                 self.remove_terrain(net_id);
@@ -966,6 +1062,13 @@ impl WebSession {
                 if kind == se_living_city::CITY_MESSAGE_KIND =>
             {
                 self.new_city = Some(payload);
+            }
+            ServerMessage::Extension { kind, payload }
+                if kind == SCRIPT_MESSAGE_KIND
+                    && se_ui::orders::is_order(&payload)
+                    && self.screen_orders.len() < MAX_ORDERS =>
+            {
+                self.screen_orders.push(payload);
             }
             ServerMessage::Notice { kind, message } => {
                 if matches!(kind, NoticeKind::Kick | NoticeKind::Ban) {

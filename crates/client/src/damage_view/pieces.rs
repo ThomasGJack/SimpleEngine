@@ -1,11 +1,28 @@
-//! Pièces d'une voiture prêtes à dessiner : le modèle découpé d'après les noms de ses objets.
+//! Pièces d'une voiture prêtes à dessiner : le modèle découpé d'après ses noms, puis plié.
+//!
+//! Tout se calcule hors de l'image, à partir du seul fichier et des dégâts reçus : deux
+//! joueurs obtiennent la même épave.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
-use glam::Vec3;
-use se_render::{MeshData, ModelData, Skeleton, Vertex3d};
-use se_vehicle::damage::parts::{Place, hinge, named};
-use se_vehicle::damage::{Named, Role};
+use glam::{Quat, Vec2, Vec3};
+use se_render::{DetailVertex, MaterialData, MeshData, ModelData, Skeleton, Vertex3d};
+use se_vehicle::damage::details::detail;
+use se_vehicle::damage::parts::{Named, Place, hinge, named, usual_place};
+use se_vehicle::damage::{
+    Axle, Blades, Dent, Detail, Lamp, Layout, Parts, Role, bent, bent_normal,
+};
+
+use super::lamps::Sockets;
+
+/// Arête de tôle la plus longue près d'un choc (m) : plus courte que les plis à montrer.
+const FINE: f32 = 0.09;
+/// Découpes successives au plus.
+const MAX_CUTS: usize = 4;
+/// Triangles d'une pièce pliée au plus.
+const MAX_TRIANGLES: usize = 150_000;
+/// Largeur (m) et hauteur au-dessus du verre d'une fissure.
+const CRACK: (f32, f32) = (0.004, 0.004);
 
 /// Ce que devient une pièce dans l'image.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -18,15 +35,35 @@ pub(super) enum Slot {
     Wheel(usize),
     /// Étrier ou moyeu, qui braque.
     Hub(usize),
+    /// Hélice ou rotor, rang dans [`CarModel::blades`].
+    Blades(usize),
+    /// Volant ou aiguille.
+    Turning(Detail),
+    /// Écran ou feu, plus ou moins allumé.
+    Glowing(Detail, On),
+    /// Pièce qui pend, avec ce qu'elle porte.
+    Hanging(Role),
     /// Portière (avant gauche, avant droite, arrière gauche, arrière droite), avec son
     /// rétroviseur ; `glass` : sa vitre.
     Door { index: usize, glass: bool },
 }
 
+/// Ce qui porte un feu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(super) enum On {
+    Body,
+    Door(usize),
+    Hanging(Role),
+}
+
 struct Piece {
     role: Role,
     hub: Option<usize>,
+    blades: Option<usize>,
+    detail: Option<Detail>,
     mesh: MeshData,
+    low: Vec3,
+    high: Vec3,
 }
 
 /// Roue d'un modèle.
@@ -39,16 +76,44 @@ pub(super) struct Wheel {
 /// Modèle d'une voiture, découpé.
 pub(super) struct CarModel {
     pieces: Vec<Piece>,
-    /// Matériaux et images du fichier.
-    data: ModelData,
+    /// Matériaux du fichier, puis les deux de la casse.
+    pub(super) data: ModelData,
+    dark: usize,
+    crack: usize,
     glass: Vec<bool>,
     pub(super) wheels: [Option<Wheel>; 4],
-    /// Charnière et axe d'ouverture de chaque portière.
-    pub(super) doors: [Option<(Vec3, Vec3)>; 4],
+    /// Axes du volant et des aiguilles.
+    pub(super) axles: BTreeMap<Detail, Axle>,
+    /// D'où part la lumière des feux.
+    pub(super) sockets: Sockets,
+    /// Le modèle a des surfaces lumineuses à part.
+    pub(super) lamps: bool,
+    pub(super) low: Vec3,
+    pub(super) high: Vec3,
+    places: HashMap<Role, Place>,
+    /// Pièces lues dans l'en-tête du fichier, avec leurs charnières.
+    layout: Layout,
+}
+
+/// Dégâts tels qu'ils changent la forme.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub(super) struct Wreck {
+    pub(super) dents: Vec<Dent>,
+    pub(super) broken: Parts,
+    pub(super) loose: Parts,
+    pub(super) gone: Parts,
+    pub(super) cracks: Vec<Vec3>,
+    pub(super) center: Vec3,
+}
+
+impl Wreck {
+    fn is_gone(&self, role: Role) -> bool {
+        self.gone.has(role) || role.carrier().is_some_and(|c| self.gone.has(c))
+    }
 }
 
 /// Portières, dans l'ordre des places.
-const DOORS: [Role; 4] = [Role::DoorFl, Role::DoorFr, Role::DoorRl, Role::DoorRr];
+pub(super) const DOORS: [Role; 4] = [Role::DoorFl, Role::DoorFr, Role::DoorRl, Role::DoorRr];
 
 fn bounds(vertices: &[Vertex3d]) -> Option<(Vec3, Vec3)> {
     vertices
@@ -58,6 +123,36 @@ fn bounds(vertices: &[Vertex3d]) -> Option<(Vec3, Vec3)> {
             Some((l, h)) => Some((l.min(p), h.max(p))),
             None => Some((p, p)),
         })
+}
+
+/// Points d'où part la lumière : les feux du modèle, sinon leur place habituelle.
+fn sockets(pieces: &[Piece], (low, high): (Vec3, Vec3)) -> Sockets {
+    let middle = (low.x + high.x) * 0.5;
+    let find = |left: bool, wanted: &dyn Fn(&Piece) -> bool| {
+        pieces
+            .iter()
+            .filter(|p| wanted(p))
+            .filter_map(|p| bounds(&p.mesh.vertices))
+            .filter(|(l, h)| ((l.x + h.x) * 0.5 < middle) == left)
+            .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+    };
+    let place = |role: Role, main: Lamp, ahead: bool| {
+        let left = matches!(role, Role::HeadlightL | Role::TaillightL);
+        let (l, h) = find(left, &|p| p.detail == Some(Detail::Lamp(main)))
+            .or_else(|| find(left, &|p| p.role == role))
+            .unwrap_or_else(|| {
+                let usual = usual_place(role, low, high);
+                (usual.low, usual.high)
+            });
+        let c = (l + h) * 0.5;
+        // Juste devant la surface, pour que la tôle ne fasse pas d'ombre à sa propre lampe.
+        let z = if ahead { l.z - 0.06 } else { h.z + 0.2 };
+        Vec3::new(c.x, c.y, z)
+    };
+    Sockets {
+        front: [Role::HeadlightL, Role::HeadlightR].map(|r| Some(place(r, Lamp::Low, true))),
+        rear: [Role::TaillightL, Role::TaillightR].map(|r| Some(place(r, Lamp::Tail, false))),
+    }
 }
 
 /// Sépare un maillage en morceaux qui ne se touchent pas, puis les regroupe par pièce.
@@ -121,8 +216,14 @@ fn split(mesh: &MeshData, which: impl Fn(Vec3) -> Role) -> Vec<(Role, MeshData)>
 }
 
 impl CarModel {
-    /// Découpe `data` ; `None` s'il n'a pas de roue nommée ou s'il est animé (squelette, tissu).
-    pub(super) fn new(mut data: ModelData) -> Option<Self> {
+    /// Découpe `data` ; `None` si aucune pièce n'est nommée et que le modèle ne se plie pas
+    /// (squelette, tissu). `axles` : axes lus dans le fichier, complétés d'après la forme des
+    /// objets.
+    pub(super) fn new(
+        mut data: ModelData,
+        layout: Layout,
+        mut axles: BTreeMap<Detail, Axle>,
+    ) -> Option<Self> {
         let animated = |m: &MeshData| !m.skin.is_empty() || !m.morph_targets.is_empty();
         if data.meshes.iter().any(animated) {
             return None;
@@ -137,8 +238,22 @@ impl CarModel {
             let (Some((l, h)), true) = (bounds(&mesh.vertices), sound) else {
                 continue;
             };
+            let detail = detail(&mesh.name);
+            if let Some(detail) = detail.filter(|d| d.turns()) {
+                axles.entry(detail).or_insert_with(|| Axle::of_box(l, h));
+            }
             let mut push = |role, hub, mesh: MeshData| {
-                pieces.push(Piece { role, hub, mesh });
+                if let Some((low, high)) = bounds(&mesh.vertices) {
+                    pieces.push(Piece {
+                        role,
+                        hub,
+                        blades: (layout.blades.iter()).position(|b| b.name == mesh.name),
+                        detail,
+                        mesh,
+                        low,
+                        high,
+                    });
+                }
             };
             match named(&mesh.name) {
                 None => push(Role::Body, None, mesh),
@@ -155,43 +270,71 @@ impl CarModel {
                 }
             }
         }
-        let wheels = Role::WHEELS.map(|role| {
-            let own = pieces.iter().filter(|p| p.hub.is_none() && p.role == role);
-            let (low, high) = own
-                .filter_map(|p| bounds(&p.mesh.vertices))
-                .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))?;
-            Some(Wheel {
-                center: (low + high) * 0.5,
-                radius: ((high.y - low.y) * 0.5).max(0.05),
-            })
-        });
-        if wheels.iter().all(Option::is_none) {
-            return None;
-        }
-        let doors = DOORS.map(|role| {
-            let own = pieces.iter().filter(|p| p.role == role);
-            let (low, high) = own
-                .filter_map(|p| bounds(&p.mesh.vertices))
-                .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))?;
-            let place = Place {
-                low,
-                high,
+        let mut places: HashMap<Role, Place> = HashMap::new();
+        for p in pieces.iter().filter(|p| p.hub.is_none()) {
+            let own = Place {
+                low: p.low,
+                high: p.high,
                 pivot: None,
             };
-            Some(hinge(role, &place))
+            let place = places.entry(p.role).or_insert(own);
+            place.low = place.low.min(p.low);
+            place.high = place.high.max(p.high);
+        }
+        let wheels = Role::WHEELS.map(|role| {
+            places.get(&role).map(|p| Wheel {
+                center: p.center(),
+                radius: ((p.high.y - p.low.y) * 0.5).max(0.05),
+            })
         });
         let glass = data
             .materials
             .iter()
             .map(|m| m.base_color[3] < 0.95)
             .collect();
+        let lamps = pieces
+            .iter()
+            .any(|p| matches!(p.detail, Some(Detail::Lamp(_))));
+        let dark = data.materials.len();
+        data.materials.extend([
+            MaterialData {
+                name: "casse".to_owned(),
+                base_color: [0.012, 0.012, 0.013, 1.0],
+                roughness: 0.7,
+                ..MaterialData::default()
+            },
+            MaterialData {
+                name: "fissures".to_owned(),
+                base_color: [0.62, 0.68, 0.7, 1.0],
+                roughness: 0.35,
+                ..MaterialData::default()
+            },
+        ]);
         Some(Self {
+            sockets: sockets(&pieces, (low, high)),
             pieces,
             data,
+            dark,
+            crack: dark + 1,
             glass,
             wheels,
-            doors,
+            axles,
+            lamps,
+            low,
+            high,
+            places,
+            layout,
         })
+    }
+
+    /// Le modèle a des roues, des hélices ou des rotors à part.
+    pub(super) fn moves(&self) -> bool {
+        self.wheels.iter().any(Option::is_some) || !self.layout.blades.is_empty()
+    }
+
+    /// Hélices et rotors.
+    pub(super) fn blades(&self) -> &[Blades] {
+        &self.layout.blades
     }
 
     /// Couleur du verre, s'il y en a : part de lumière qui traverse une vitre.
@@ -210,36 +353,158 @@ impl CarModel {
         Some([shade(r), shade(g), shade(b), 1.0])
     }
 
-    fn slot(&self, p: &Piece) -> Slot {
+    /// Place d'une pièce.
+    pub(super) fn place(&self, role: Role) -> Option<&Place> {
+        self.places.get(&role)
+    }
+
+    /// D'où part la lumière des feux encore en état, sur la tôle pliée.
+    pub(super) fn lit_sockets(&self, wreck: &Wreck) -> Sockets {
+        let left = |points: [Option<Vec3>; 2], roles: [Role; 2]| {
+            std::array::from_fn(|i| {
+                let whole = !wreck.is_gone(roles[i]) && !wreck.broken.has(roles[i]);
+                points[i]
+                    .filter(|_| whole)
+                    .map(|p| bent(p, &wreck.dents, wreck.center))
+            })
+        };
+        Sockets {
+            front: left(self.sockets.front, [Role::HeadlightL, Role::HeadlightR]),
+            rear: left(self.sockets.rear, [Role::TaillightL, Role::TaillightR]),
+        }
+    }
+
+    /// Charnière de `role` : point plié et axe.
+    pub(super) fn hinge(&self, role: Role, wreck: &Wreck) -> Option<(Vec3, Vec3)> {
+        let named = self.layout.places.get(&role);
+        let place = named.or_else(|| self.places.get(&role))?;
+        let (point, axis) = hinge(role, place);
+        Some((bent(point, &wreck.dents, wreck.center), axis))
+    }
+
+    fn slot(&self, p: &Piece, wreck: &Wreck) -> Option<Slot> {
+        if let Some(i) = p.blades {
+            return Some(Slot::Blades(i));
+        }
         if let Some(i) = p.hub {
-            return Slot::Hub(i);
+            return (!wreck.gone.has(Role::WHEELS[i])).then_some(Slot::Hub(i));
+        }
+        if wreck.is_gone(p.role) {
+            return None;
+        }
+        if p.role.is_glass() && p.role != Role::Windshield && wreck.broken.has(p.role) {
+            return None;
         }
         if let Some(i) = p.role.wheel() {
-            return Slot::Wheel(i);
+            return Some(Slot::Wheel(i));
         }
-        let clear = self.glass.get(p.mesh.material).copied().unwrap_or(false);
+        let holder = p.role.carrier().unwrap_or(p.role);
+        let hangs = wreck.loose.has(holder);
         let door = DOORS
             .iter()
-            .position(|d| p.role == *d || p.role.carrier() == Some(*d));
-        if let Some(index) = door.filter(|i| self.doors[*i].is_some()) {
-            return Slot::Door {
+            .position(|d| p.role == *d || p.role.carrier() == Some(*d))
+            .filter(|i| self.places.contains_key(&DOORS[*i]));
+        match p.detail {
+            Some(d) if d.turns() => return Some(Slot::Turning(d)),
+            // Un feu cassé ne s'allume plus : il suit sa pièce comme le reste.
+            Some(d) if !wreck.broken.has(p.role) => {
+                let on = match door {
+                    _ if hangs => On::Hanging(holder),
+                    Some(i) => On::Door(i),
+                    None => On::Body,
+                };
+                return Some(Slot::Glowing(d, on));
+            }
+            _ => {}
+        }
+        if hangs {
+            return Some(Slot::Hanging(holder));
+        }
+        let clear = self.glass.get(p.mesh.material).copied().unwrap_or(false);
+        if let Some(index) = door {
+            return Some(Slot::Door {
                 index,
                 glass: clear,
-            };
+            });
         }
-        if clear { Slot::Glass } else { Slot::Body }
+        Some(if clear { Slot::Glass } else { Slot::Body })
+    }
+
+    /// Formes de la voiture abîmée, sauf ses roues, ses étriers et ses hélices, qui ne plient pas.
+    pub(super) fn wrecked(&self, wreck: &Wreck) -> Vec<(Slot, ModelData)> {
+        let mut out: Vec<(Slot, Vec<MeshData>)> = Vec::new();
+        for p in &self.pieces {
+            let Some(slot) = self.slot(p, wreck) else {
+                continue;
+            };
+            if matches!(slot, Slot::Wheel(_) | Slot::Hub(_) | Slot::Blades(_)) {
+                continue;
+            }
+            // Un volant garde sa forme ; il se déplace avec la tôle.
+            let turns = matches!(slot, Slot::Turning(_));
+            let mut mesh = if turns {
+                p.mesh.clone()
+            } else {
+                fold(p, wreck)
+            };
+            let lamp = matches!(p.detail, Some(Detail::Lamp(_)));
+            if (lamp || p.role.is_light()) && wreck.broken.has(p.role) {
+                mesh.material = self.dark;
+                mesh.detail.clear();
+            }
+            add(&mut out, slot, mesh);
+        }
+        if !wreck.cracks.is_empty() && !wreck.is_gone(Role::Windshield) {
+            let mesh = self.cracks(wreck);
+            if !mesh.indices.is_empty() {
+                add(&mut out, Slot::Body, mesh);
+            }
+        }
+        out.into_iter()
+            .map(|(slot, meshes)| (slot, self.model(meshes)))
+            .collect()
     }
 
     /// Voiture intacte : caisse, verre, roues, étriers. Seules les images de la première forme
     /// sont envoyées ; les autres donnent leur moyenne aux reflets.
     pub(super) fn whole(&self) -> Vec<(Slot, ModelData)> {
+        let wreck = Wreck::default();
         let mut out: Vec<(Slot, Vec<MeshData>)> = vec![(Slot::Body, Vec::new())];
         for p in &self.pieces {
-            add(&mut out, self.slot(p), p.mesh.clone());
+            if let Some(slot) = self.slot(p, &wreck) {
+                add(&mut out, slot, p.mesh.clone());
+            }
         }
         out.into_iter()
             .map(|(slot, meshes)| (slot, self.model(meshes)))
             .collect()
+    }
+
+    /// Pièce tombée, autour de `seat`.
+    pub(super) fn fallen(&self, part: Role, wreck: &Wreck, seat: Vec3) -> ModelData {
+        let mut meshes: Vec<(Slot, Vec<MeshData>)> = Vec::new();
+        for p in &self.pieces {
+            let rides = p.role == part || p.role.carrier() == Some(part);
+            if !rides || p.hub.is_some() || wreck.gone.has(p.role) {
+                continue;
+            }
+            let mut mesh = if part.wheel().is_some() {
+                p.mesh.clone()
+            } else {
+                fold(p, wreck)
+            };
+            // Plus de courant : ses feux sont éteints.
+            if matches!(p.detail, Some(Detail::Lamp(_))) {
+                mesh.material = self.dark;
+                mesh.detail.clear();
+            }
+            for v in &mut mesh.vertices {
+                v.position = (Vec3::from(v.position) - seat).to_array();
+            }
+            add(&mut meshes, Slot::Body, mesh);
+        }
+        let meshes = meshes.pop().map_or_else(Vec::new, |(_, m)| m);
+        self.model(meshes)
     }
 
     fn model(&self, meshes: Vec<MeshData>) -> ModelData {
@@ -251,6 +516,121 @@ impl CarModel {
             notes: Vec::new(),
             skeleton: Skeleton::default(),
         }
+    }
+
+    /// Fissures du pare-brise : des branches qui partent de chaque impact et des cercles qui
+    /// les relient, posés sur le verre plié.
+    fn cracks(&self, wreck: &Wreck) -> MeshData {
+        let mut mesh = MeshData {
+            name: "fissures".to_owned(),
+            vertices: Vec::new(),
+            indices: Vec::new(),
+            material: self.crack,
+            skin: Vec::new(),
+            detail: Vec::new(),
+            morph_targets: Vec::new(),
+        };
+        let mut glass: Vec<[Vec3; 3]> = Vec::new();
+        for p in self.pieces.iter().filter(|p| p.role == Role::Windshield) {
+            for t in p.mesh.indices.as_chunks::<3>().0 {
+                let at = |i: u32| Vec3::from(p.mesh.vertices[i as usize].position);
+                glass.push([at(t[0]), at(t[1]), at(t[2])]);
+            }
+        }
+        // Normale moyenne, vers l'extérieur ; les deux faces d'un verre épais s'annulent, on
+        // compte donc chaque triangle du même côté.
+        let out = Vec3::new(0.0, 0.8, -0.6);
+        let normal: Vec3 = glass
+            .iter()
+            .map(|[a, b, c]| {
+                let n = (*b - *a).cross(*c - *a);
+                n * n.dot(out).signum()
+            })
+            .sum();
+        let n = normal.normalize_or(out);
+        let (u, v) = n.any_orthonormal_pair();
+        let flat = |p: Vec3| Vec2::new(p.dot(u), p.dot(v));
+        // Point du verre à la verticale d'un point du plan : la face du dessus.
+        let onto = |q: Vec2| {
+            glass
+                .iter()
+                .filter_map(|t| {
+                    let [a, b, c] = t.map(flat);
+                    let area = (b - a).perp_dot(c - a);
+                    if area.abs() < 1e-9 {
+                        return None;
+                    }
+                    let (s, r) = (
+                        (q - a).perp_dot(c - a) / area,
+                        (b - a).perp_dot(q - a) / area,
+                    );
+                    (s >= -1e-3 && r >= -1e-3 && s + r <= 1.001)
+                        .then(|| t[0] + (t[1] - t[0]) * s + (t[2] - t[0]) * r)
+                })
+                .max_by(|a, b| a.dot(n).total_cmp(&b.dot(n)))
+        };
+        let mut line = |points: &[Vec2]| {
+            for w in points.windows(2) {
+                let (Some(a), Some(b)) = (onto(w[0]), onto(w[1])) else {
+                    break;
+                };
+                let side = (b - a).cross(n).normalize_or_zero() * CRACK.0 * 0.5;
+                let first = mesh.vertices.len() as u32;
+                for p in [a - side, a + side, b + side, b - side] {
+                    let p = p + n * CRACK.1;
+                    let at = bent(p, &wreck.dents, wreck.center);
+                    mesh.vertices.push(Vertex3d {
+                        position: at.to_array(),
+                        normal: bent_normal(p, at, n, &wreck.dents, wreck.center).to_array(),
+                        uv: [0.0; 2],
+                    });
+                }
+                // Les deux faces : on les voit aussi de l'intérieur.
+                for k in [0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2] {
+                    mesh.indices.push(first + k);
+                }
+            }
+        };
+        for (k, crack) in wreck.cracks.iter().enumerate().take(12) {
+            let middle = flat(*crack);
+            // Même tirage chez tous : il ne dépend que du point d'impact.
+            let seed = (crack.x * 1000.0).round() as i32 as u32 ^ (k as u32) << 20;
+            let mut dice = seed.wrapping_mul(0x9E37_79B9) | 1;
+            let mut roll = || {
+                dice ^= dice << 13;
+                dice ^= dice >> 17;
+                dice ^= dice << 5;
+                dice as f32 / u32::MAX as f32
+            };
+            let branches: Vec<Vec<Vec2>> = (0..13)
+                .map(|i| {
+                    let mut angle = (i as f32 + 0.6 * roll()) / 13.0 * std::f32::consts::TAU;
+                    let steps = 5 + (roll() * roll() * 16.0) as usize;
+                    let mut at = middle;
+                    let mut points = vec![at];
+                    for _ in 0..steps {
+                        angle += (roll() - 0.5) * 0.45;
+                        at += Vec2::from_angle(angle) * 0.045;
+                        points.push(at);
+                    }
+                    points
+                })
+                .collect();
+            for b in &branches {
+                line(b);
+            }
+            for ring in [1_usize, 2, 4] {
+                for i in 0..branches.len() {
+                    let (a, b) = (&branches[i], &branches[(i + 1) % branches.len()]);
+                    if roll() < 0.8
+                        && let (Some(a), Some(b)) = (a.get(ring), b.get(ring))
+                    {
+                        line(&[*a, *b]);
+                    }
+                }
+            }
+        }
+        mesh
     }
 }
 
@@ -275,11 +655,103 @@ fn add(list: &mut Vec<(Slot, Vec<MeshData>)>, slot: Slot, mesh: MeshData) {
     }
 }
 
+/// La pièce une fois pliée. La tôle proche d'un choc est d'abord découpée assez fin.
+fn fold(piece: &Piece, wreck: &Wreck) -> MeshData {
+    let mut mesh = piece.mesh.clone();
+    let near: Vec<Dent> = wreck.dents.clone();
+    if near.is_empty() {
+        return mesh;
+    }
+    // Un point plie-t-il ? Même réponse des deux côtés d'une arête partagée.
+    let bends = |p: Vec3| {
+        near.iter()
+            .any(|d| d.shift(p, wreck.center) != Vec3::ZERO || p.distance(d.at) < d.depth + 0.15)
+    };
+    for _ in 0..MAX_CUTS {
+        if mesh.indices.len() / 3 > MAX_TRIANGLES || !cut(&mut mesh, &bends) {
+            break;
+        }
+    }
+    for (i, v) in mesh.vertices.iter_mut().enumerate() {
+        let (p, n) = (Vec3::from(v.position), Vec3::from(v.normal));
+        let at = bent(p, &wreck.dents, wreck.center);
+        if at != p {
+            let turned = bent_normal(p, at, n, &wreck.dents, wreck.center);
+            v.position = at.to_array();
+            v.normal = turned.to_array();
+            // Le relief de la peinture tourne avec la tôle.
+            if let Some(d) = mesh.detail.get_mut(i) {
+                let (t, sign) = d.tangent();
+                let turn = Quat::from_rotation_arc(n.normalize_or(Vec3::Y), turned);
+                *d = DetailVertex::new(turn * t, sign, d.color(), d.uv);
+            }
+        }
+    }
+    mesh
+}
+
+/// Coupe en deux les arêtes trop longues qui vont plier ; `false` : plus rien à couper.
+fn cut(mesh: &mut MeshData, bends: &impl Fn(Vec3) -> bool) -> bool {
+    let mut middles: HashMap<(u32, u32), Option<u32>> = HashMap::new();
+    let mut indices = Vec::with_capacity(mesh.indices.len());
+    let mut any = false;
+    for t in mesh.indices.as_chunks::<3>().0 {
+        let t = [t[0], t[1], t[2]];
+        let (vertices, detail) = (&mut mesh.vertices, &mut mesh.detail);
+        let mid: [Option<u32>; 3] = std::array::from_fn(|k| {
+            let (a, b) = (t[k], t[(k + 1) % 3]);
+            *middles.entry((a.min(b), a.max(b))).or_insert_with(|| {
+                let (x, y) = (vertices[a as usize], vertices[b as usize]);
+                let (p, q) = (Vec3::from(x.position), Vec3::from(y.position));
+                let m = (p + q) * 0.5;
+                if p.distance_squared(q) <= FINE * FINE || !(bends(m) || bends(p) || bends(q)) {
+                    return None;
+                }
+                let n = Vec3::from(x.normal) + Vec3::from(y.normal);
+                vertices.push(Vertex3d {
+                    position: m.to_array(),
+                    normal: n.normalize_or(Vec3::Y).to_array(),
+                    uv: std::array::from_fn(|i| (x.uv[i] + y.uv[i]) * 0.5),
+                });
+                if let (Some(x), Some(y)) = (detail.get(a as usize), detail.get(b as usize)) {
+                    detail.push(between(x, y));
+                }
+                Some(vertices.len() as u32 - 1)
+            })
+        });
+        let [a, b, c] = t;
+        any |= mid.iter().any(Option::is_some);
+        match mid {
+            [None, None, None] => indices.extend(t),
+            [Some(m), None, None] => indices.extend([a, m, c, m, b, c]),
+            [None, Some(m), None] => indices.extend([b, m, a, m, c, a]),
+            [None, None, Some(m)] => indices.extend([c, m, b, m, a, b]),
+            [Some(x), Some(y), None] => indices.extend([x, b, y, a, x, y, a, y, c]),
+            [None, Some(x), Some(y)] => indices.extend([x, c, y, b, x, y, b, y, a]),
+            [Some(y), None, Some(x)] => indices.extend([x, a, y, c, x, y, c, y, b]),
+            [Some(x), Some(y), Some(z)] => {
+                indices.extend([a, x, z, x, b, y, z, y, c, x, y, z]);
+            }
+        }
+    }
+    mesh.indices = indices;
+    any
+}
+
+/// Données de cartes au milieu d'une arête.
+fn between(a: &DetailVertex, b: &DetailVertex) -> DetailVertex {
+    let ((t, sign), (u, _), c, d) = (a.tangent(), b.tangent(), a.color(), b.color());
+    DetailVertex::new(
+        (t + u).normalize_or(t),
+        sign,
+        std::array::from_fn(|i| (c[i] + d[i]) * 0.5),
+        std::array::from_fn(|i| (a.uv[i] + b.uv[i]) * 0.5),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
-
-    use se_render::MaterialData;
 
     use super::*;
 
@@ -348,7 +820,22 @@ mod tests {
             ),
             wheels,
         ];
-        CarModel::new(data).unwrap()
+        let map = BTreeMap::new();
+        CarModel::new(data, Layout::default(), map).unwrap()
+    }
+
+    fn hit() -> Wreck {
+        Wreck {
+            dents: vec![Dent {
+                at: Vec3::new(0.0, 0.6, -2.0),
+                push: Vec3::Z,
+                depth: 0.5,
+                width: 0.9,
+                height: 0.5,
+            }],
+            center: Vec3::new(0.0, 0.7, 0.0),
+            ..Wreck::default()
+        }
     }
 
     #[test]
@@ -377,6 +864,13 @@ mod tests {
             p.mesh.detail = at.collect();
             p.mesh = split(&p.mesh, |_| p.role).remove(0).1;
         }
+        let wrecked = car.wrecked(&hit());
+        assert!(!wrecked.is_empty());
+        for (_, model) in &wrecked {
+            for m in &model.meshes {
+                assert_eq!(m.detail.len(), m.vertices.len());
+            }
+        }
         for (_, model) in car.whole() {
             for m in &model.meshes {
                 assert_eq!(m.detail.len(), m.vertices.len());
@@ -388,7 +882,86 @@ mod tests {
     }
 
     #[test]
-    fn a_model_without_wheels_stays_whole() {
-        assert!(CarModel::new(ModelData::builtin("@cube").unwrap()).is_none());
+    fn the_front_folds_without_a_hole() {
+        let car = car();
+        let wreck = hit();
+        let shapes = car.wrecked(&wreck);
+        let body = &shapes[0].1;
+        let (low, _) = body.bounds().unwrap();
+        assert!((low.z + 1.5).abs() < 0.12, "{low}");
+        // Chaque arête de la caisse, fermée au départ, reste partagée par deux triangles.
+        let folded = fold(&car.pieces[0], &wreck);
+        assert!(folded.indices.len() > car.pieces[0].mesh.indices.len() * 8);
+        let mut edges: HashMap<([i64; 3], [i64; 3]), i32> = HashMap::new();
+        let key = |i: u32| {
+            folded.vertices[i as usize]
+                .position
+                .map(|c| (f64::from(c) * 1e4).round() as i64)
+        };
+        for t in folded.indices.as_chunks::<3>().0 {
+            for k in 0..3 {
+                let (a, b) = (key(t[k]), key(t[(k + 1) % 3]));
+                *edges.entry((a.min(b), a.max(b))).or_default() += if a < b { 1 } else { -1 };
+            }
+        }
+        let open = edges.values().filter(|n| **n != 0).count();
+        assert_eq!(open, 0, "arêtes ouvertes");
+    }
+
+    #[test]
+    fn what_hangs_falls_and_breaks_changes_place() {
+        let car = car();
+        let mut wreck = hit();
+        wreck.loose.add(Role::Hood);
+        wreck.broken.add(Role::HeadlightL);
+        wreck.broken.add(Role::Windshield);
+        wreck.cracks.push(Vec3::new(0.2, 1.15, -0.85));
+        let shapes = car.wrecked(&wreck);
+        assert!(shapes.iter().any(|s| s.0 == Slot::Hanging(Role::Hood)));
+        let body = &shapes.iter().find(|s| s.0 == Slot::Body).unwrap().1;
+        assert!(body.meshes.iter().any(|m| m.material == car.dark));
+        assert!(
+            body.meshes
+                .iter()
+                .any(|m| m.material == car.crack && m.indices.len() > 200)
+        );
+        wreck.loose = Parts::NONE;
+        wreck.gone.add(Role::Hood);
+        assert!(
+            !car.wrecked(&wreck)
+                .iter()
+                .any(|s| matches!(s.0, Slot::Hanging(_)))
+        );
+        let hood = car.fallen(Role::Hood, &hit(), Vec3::new(0.0, 0.9, -1.4));
+        let (low, high) = hood.bounds().unwrap();
+        assert!(low.length() < 1.2 && high.length() < 1.2, "{low} {high}");
+    }
+
+    #[test]
+    fn lamps_and_needles_are_drawn_apart() {
+        let mut data = car().data;
+        let at = |x: f32, y: f32, z: f32, half: f32| {
+            let c = Vec3::new(x, y, z);
+            (c - Vec3::splat(half), c + Vec3::splat(half))
+        };
+        for (name, (low, high)) in [
+            ("wheel_fl", at(-0.8, 0.3, -1.3, 0.3)),
+            ("headlight_l.low", at(-0.6, 0.7, -2.0, 0.05)),
+            ("headlight_r.low", at(0.6, 0.7, -2.0, 0.05)),
+            ("taillight_l.brake", at(-0.6, 0.8, 2.0, 0.05)),
+            ("interior.needle_speed_260", at(-0.4, 0.9, -0.5, 0.03)),
+            ("body", at(0.0, 0.6, 0.0, 0.8)),
+        ] {
+            data.meshes.push(slab(name, low, high, 0));
+        }
+        let car = CarModel::new(data, Layout::default(), BTreeMap::new()).unwrap();
+        assert!(car.lamps);
+        let slots: Vec<Slot> = car.whole().into_iter().map(|(s, _)| s).collect();
+        // Les deux croisements s'allument ensemble : une seule forme.
+        assert_eq!(slots.len(), 5, "{slots:?}");
+        let front = car.sockets.front.map(Option::unwrap);
+        assert!((front[0].x + 0.6).abs() < 1e-4 && (front[1].x - 0.6).abs() < 1e-4);
+        assert!(front[0].z < -2.05);
+        assert_eq!(car.axles.len(), 1);
     }
 }

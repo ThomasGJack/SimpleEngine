@@ -18,9 +18,11 @@ pub mod rebar;
 pub mod soft;
 pub mod soft_mesh;
 pub mod step;
+#[cfg(feature = "online")]
 pub mod stream;
 pub mod strength;
 pub mod structure;
+#[cfg(feature = "online")]
 pub mod wire;
 
 pub use authoring::{
@@ -29,7 +31,7 @@ pub use authoring::{
 };
 pub use components::{
     Anchors, Breakable, Crack, Cut, DestructionSettings, LooseShard, REPLICATED, Rubble,
-    RubbleShards, SoftBody, SoftShape, Straight, StructurePart, StructureWear,
+    RubbleShards, SmoothMotion, SoftBody, SoftShape, Straight, StructurePart, StructureWear,
     register_destruction_components,
 };
 pub use pattern::{Pattern, Shard, half_extents, thinnest};
@@ -38,5 +40,6 @@ pub use soft_mesh::SoftMesh;
 pub use step::{
     BreakReport, Fallen, RuinStats, Ruins, install_physics_with_destruction, resistance_of, weaken,
 };
-pub use stream::{DestructionReceiver, DestructionStream, SmoothMotion};
+#[cfg(feature = "online")]
+pub use stream::{DestructionReceiver, DestructionStream};
 pub use strength::{Blow, Brittle, Failure, Impact, Resistance};

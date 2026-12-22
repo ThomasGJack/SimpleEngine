@@ -90,10 +90,18 @@ impl PhysicsPipeline {
             #[cfg(feature = "parallel")]
             if rayon::current_num_threads() > 1 {
                 let (tx, rx) = std::sync::mpsc::channel();
-                let mut task = task;
+                // A slot of its own: a late job of a previous step finds an empty one.
+                self.deferred_bvh_pending = std::sync::Arc::new(std::sync::Mutex::new(Some(task)));
+                let pending = std::sync::Arc::clone(&self.deferred_bvh_pending);
                 rayon::spawn(move || {
-                    task.run();
-                    let _ = tx.send(task);
+                    let task = pending
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .take();
+                    if let Some(mut task) = task {
+                        task.run();
+                        let _ = tx.send(task);
+                    }
                 });
                 *self.deferred_bvh.get_mut().unwrap() = Some(rx);
             } else {

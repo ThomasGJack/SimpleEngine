@@ -10,9 +10,16 @@ description = "Toile : client navigateur SimpleEngine (WebGPU + WebTransport, We
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+default = ["online"]
+# Page du jeu en ligne (`browser`). Sans elle, `se_demos` prend le rendu et le son sans la connexion.
+online = []
+
 [dependencies]
+se_core.workspace = true
 se_net = { path = "../net", default-features = false }
 se_ecs.workspace = true
+se_ui.workspace = true
 se_walk.workspace = true
 se_wind.workspace = true
 se_terrain.workspace = true
@@ -33,6 +40,7 @@ renet2_netcode = { workspace = true, features = ["ws_client_transport", "wt_clie
 wgpu = { workspace = true, features = ["webgl"] }
 se_render.workspace = true
 se_look.workspace = true
+se_ui = { workspace = true, features = ["render"] }
 url = "2"
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
@@ -51,6 +59,8 @@ web-sys = { version = "0.3", features = [
     "Element",
     "GainNode",
     "HtmlCanvasElement",
+    "HtmlElement",
+    "HtmlInputElement",
     "KeyboardEvent",
     "Location",
     "Navigator",

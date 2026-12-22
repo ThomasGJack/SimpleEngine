@@ -301,6 +301,14 @@ impl Renderer3d {
                     },
                     count: None,
                 });
+                entries.push(wgpu::BindGroupLayoutEntry {
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ..texture_entry(
+                        RT_GLASS_BINDING,
+                        wgpu::TextureSampleType::Float { filterable: false },
+                        wgpu::TextureViewDimension::D2,
+                    )
+                });
                 let rt_scene = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                     label: Some("se_render.scene3d_rt_layout"),
                     entries: &entries,
@@ -336,9 +344,11 @@ impl Renderer3d {
                     sky: SkyTable::new(device),
                     hybrid: HybridTracer::new(gpu, support.vertex_return, HDR_FORMAT),
                     light: None,
+                    glass: crate::three::raytrace::GlassMirror::new(device),
+                    glass_front: rays::glass_front_pipelines(device, &pipeline_layout, &shader),
                     shadow_params: device.create_buffer(&wgpu::BufferDescriptor {
                         label: Some("se_render.rt_shadow_params"),
-                        size: 16,
+                        size: 32,
                         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                         mapped_at_creation: false,
                     }),
@@ -583,6 +593,7 @@ impl Renderer3d {
             warned_instances: false,
             residency: ResidencyPlanner::default(),
             sources: Vec::new(),
+            shared_images: SharedImages::default(),
             streaming_on: true,
             clock: 0.0,
             stream_budget: u64::from(crate::three::post::Streaming::default().budget_mb)
@@ -730,7 +741,7 @@ impl Renderer3d {
         self.background.run(jobs);
     }
 
-    /// Phase 147 : dessine `frame` hors écran et attend le GPU. Les shaders sont ensuite
+    /// Phase 147 : dessine `frame` hors écran et attend le GPU. Tous les shaders sont ensuite
     /// compilés et les données envoyées : l'image suivante, à l'écran, ne fait plus attendre.
     ///
     /// # Errors
@@ -764,6 +775,10 @@ impl Renderer3d {
         self.select_view(0, 1);
         self.draw(gpu, &mut encoder, &view, size, frame)?;
         self.submit(gpu, encoder);
+        // Les matières que cette image n'a pas montrées : créées pendant le jeu, elles
+        // prendraient au téléphone le peu de cœurs qu'il a, et figeraient ses premières images.
+        self.start_background();
+        self.finish_pipelines();
         gpu.wait_idle()
     }
 

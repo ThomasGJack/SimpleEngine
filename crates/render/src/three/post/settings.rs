@@ -1127,7 +1127,7 @@ impl PostSettings {
                     distance: 80.0,
                     filter: ShadowFilter::Pcss,
                     point_resolution: 512,
-                    point_faces_per_frame: 24,
+                    point_faces_per_frame: 6,
                     ..base.shadows
                 },
                 contact_shadows: ContactShadows {

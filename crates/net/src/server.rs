@@ -30,6 +30,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use bevy_ecs::change_detection::Tick;
 use bevy_ecs::entity::Entity;
+use bevy_ecs::query::With;
 use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use renet2::RenetServer;
@@ -68,7 +69,7 @@ use crate::protocol::{
     SNAPSHOT_HEADER_BYTES, SNAPSHOT_HEADER_BYTES_3D, ServerMessage, Snapshot, SnapshotEntity,
     connection_config, decode_json, encode_json, entry_size_for, quantize_angle, quantize_coord,
 };
-use crate::replication::ReplicationRegistry;
+use crate::replication::{ReplicationRegistry, Watched};
 use crate::tilt::{self, Tilt};
 use crate::walk::{ServerWalker, WalkMove, WalkState};
 use crate::{NetError, ServerConfig};
@@ -156,6 +157,8 @@ const REFRESH_TICKS: u32 = 40;
 /// `COMPONENT_CHECK_TICKS` (étalé selon l'identifiant) : une couleur changée arrive en
 /// 200 ms au plus, sans sérialiser 1000 entités à chaque tick.
 const COMPONENT_CHECK_TICKS: u32 = 4;
+/// Entités relues au moins par un même fil.
+const MIN_READS_PER_THREAD: usize = 32;
 /// Une entité vue au-delà des instantanés (objectif sur la carte, phare) envoie sa pose tous les
 /// tant de ticks pendant qu'elle bouge. Multiple de [`COMPONENT_CHECK_TICKS`].
 const FAR_POSE_TICKS: u32 = 5 * COMPONENT_CHECK_TICKS;
@@ -556,7 +559,61 @@ struct NetLinks {
     announced: Vec<(u32, u32)>,
 }
 
-impl Tracked {
+/// Ce que les fils de réplication lisent d'une entité, à chaque tick et pour chaque spectateur
+/// qui la connaît : gardé court, à part des composants de [`Tracked`], pour tenir dans le cache
+/// du processeur (un million de lectures par tick avec mille joueurs).
+#[derive(Debug, Clone, Copy)]
+struct Seen {
+    entity: Entity,
+    position: Vec2,
+    rotation: f32,
+    height: f32,
+    fine: Vec3,
+    key: StateKey,
+    cell: Cell,
+    layer: u32,
+    importance: f32,
+    idle_ticks: u32,
+    audible: Option<f32>,
+    reach: i32,
+    flags: u8,
+}
+
+impl From<&Tracked> for Seen {
+    fn from(t: &Tracked) -> Self {
+        Self {
+            entity: t.entity,
+            position: t.position,
+            rotation: t.rotation,
+            height: t.height,
+            fine: t.fine,
+            key: t.key,
+            cell: t.cell,
+            layer: t.layer,
+            importance: t.importance,
+            idle_ticks: t.idle_ticks,
+            audible: t.audible,
+            reach: t.reach,
+            flags: t.flags,
+        }
+    }
+}
+
+/// Relecture des composants d'une entité.
+enum Reread {
+    /// Rien d'écrit depuis la dernière fois ; la pose exacte était-elle comprise ?
+    Same { posed: bool },
+    Read {
+        exact: bool,
+        /// Dernière pose exacte choisie pour l'envoi.
+        posed: Option<Transform3d>,
+        components: SerializedComponents,
+        /// Ce qui diffère du dernier envoi.
+        change: Option<ComponentChange>,
+    },
+}
+
+impl Seen {
     /// Un spectateur de la cellule `cell`, qui regarde aussi autour de `second`, connaît-il
     /// cette entité ? `radius` : cellules de la zone d'intérêt.
     fn in_view(&self, cell: Cell, second: Option<Cell>, radius: i32) -> bool {
@@ -658,6 +715,114 @@ impl HeldUpdate {
                 components: self.patch,
             }));
         }
+    }
+}
+
+/// Relit les composants répliqués d'une entité, si l'un d'eux a pu changer depuis le dernier envoi.
+fn reread(
+    world: &World,
+    registry: &ComponentRegistry,
+    replication: &ReplicationRegistry,
+    watched: &Watched<'_>,
+    tracked: &Tracked,
+    wide: bool,
+    far_away: bool,
+) -> Reread {
+    let first = tracked.components.is_empty();
+    let resting = tracked.still_ticks >= MOVING_HOLD_TICKS
+        && !tracked.turning
+        && tracked.tilting.is_none_or(|t| t >= MOVING_HOLD_TICKS);
+    let exact = resting || first || far_away;
+    // Un décor immobile n'est pas relu : mettre en JSON des milliers d'objets qui n'ont
+    // pas changé coûtait plus cher que tout le reste de ce passage.
+    if let Some((since, posed)) = tracked.read.filter(|_| !first)
+        && watched.untouched(world, tracked.entity, &tracked.components, since)
+    {
+        // Une pose écrite pendant le mouvement reste à envoyer à l'arrêt.
+        let posed = posed && watched.pose_untouched(world, tracked.entity, since);
+        if posed || !exact {
+            return Reread::Same { posed };
+        }
+    }
+    let mut current =
+        replication.serialize_watched(world, registry, watched, tracked.entity, false);
+    let mut posed = tracked.posed;
+    // Phase 115 : un obstacle arrêté envoie une fois sa pose exacte. Les instantanés
+    // l'arrondissent à 8 mm, assez pour que le client, prédit contre lui, bute un pas
+    // plus tôt ou plus tard que le serveur. Un obstacle qui perd sa collision (brisé)
+    // garde sa pose : l'annoncer retirée figerait l'objet chez les clients.
+    if ["Collider3d", "Collider"]
+        .iter()
+        .any(|name| current.contains_key(*name))
+        || has_pose(&tracked.components)
+        || tracked.tilting.is_some()
+        || tracked.reach > 0
+        || wide
+    {
+        // Un frémissement ne renvoie pas la pose.
+        let now = world.get::<Transform3d>(tracked.entity);
+        let quivers = matches!(
+            (&tracked.posed, now), (Some(old), Some(new)) if barely_moved(old, new)
+        );
+        for name in ["Transform3d", "Transform"] {
+            let pose = if exact && !(quivers && tracked.components.contains_key(name)) {
+                posed = now.copied();
+                registry.get(world, tracked.entity, name).ok().flatten()
+            } else {
+                tracked.components.get(name).cloned()
+            };
+            if let Some(pose) = pose {
+                current.insert(name.to_owned(), pose);
+            }
+        }
+    }
+    let change = (current != tracked.components)
+        .then(|| ComponentChange::between(&tracked.components, &current));
+    Reread::Read {
+        exact,
+        posed,
+        components: current,
+        change,
+    }
+}
+
+impl ComponentChange {
+    fn between(before: &SerializedComponents, current: &SerializedComponents) -> Self {
+        let mut change = Self::default();
+        for (k, v) in current {
+            let Some(old) = before.get(k) else {
+                change.full.insert(k.clone(), v.clone());
+                change.all.insert(k.clone(), v.clone());
+                continue;
+            };
+            if old == v {
+                continue;
+            }
+            change.all.insert(k.clone(), v.clone());
+            // Phase 100 : delta par champ quand il est sûr et plus court.
+            match crate::patch::merge_diff(old, v) {
+                Some(p) => {
+                    let (full_len, patch_len) = (json_len(v), json_len(&p));
+                    if patch_len < full_len {
+                        change.saved += full_len - patch_len;
+                        change.patch.insert(k.clone(), p);
+                    } else {
+                        change.full.insert(k.clone(), v.clone());
+                    }
+                }
+                None => {
+                    change.full.insert(k.clone(), v.clone());
+                }
+            }
+        }
+        // Phase 31 : composant retiré (fin d'interaction, d'émote…) → `null`.
+        for k in before.keys() {
+            if !current.contains_key(k) {
+                change.full.insert(k.clone(), serde_json::Value::Null);
+                change.all.insert(k.clone(), serde_json::Value::Null);
+            }
+        }
+        change
     }
 }
 
@@ -2725,12 +2890,16 @@ impl NetServer {
             .filter(|(_, t)| t.reach > 0)
             .map(|(id, _)| *id)
             .collect();
+        let mut everywhere = world.query_filtered::<&NetId, With<crate::Everywhere>>();
+        let everywhere: HashSet<u32> = everywhere.iter(world).map(|id| id.0).collect();
         let world: &World = world;
         // Préparation sur ce fil : l'état piloté et les pertes viennent du jeu et de renet2.
         let mut jobs: Vec<ViewerJob> = std::mem::take(&mut self.viewers)
             .into_iter()
             .map(|(id, viewer)| self.viewer_job(world, id, viewer))
             .collect();
+        let watched = self.replication.watch(registry, world);
+        let seen: IdMap<Seen> = self.tracked.iter().map(|(id, t)| (*id, t.into())).collect();
         // Les paquets de chaque spectateur ne dépendent que du sien et d'un état partagé en
         // lecture seule : même résultat quel que soit le nombre de fils.
         let shared = Replicator {
@@ -2739,9 +2908,11 @@ impl NetServer {
             changes: &changes,
             spawns: Mutex::new(HashMap::new()),
             replication: &self.replication,
-            tracked: &self.tracked,
+            tracked: &seen,
             grid: &self.grid,
             far_reaching: &far_reaching,
+            everywhere: &everywhere,
+            watched: &watched,
             links: &self.links,
             tick: self.tick,
             tick_rate: self.config.tick_rate,
@@ -2863,7 +3034,7 @@ impl NetServer {
         } else {
             SNAPSHOT_DIMENSION_2D
         };
-        let mut alive = HashSet::with_capacity(found.len());
+        let mut alive: IdMap<()> = IdMap::with_capacity_and_hasher(found.len(), Default::default());
         let mut moved = Vec::new();
         let mut attached: Vec<(u32, Entity)> = Vec::new();
         for (entity, id, pose, avatar, is_player, forced, layer, audible, reach) in found {
@@ -2875,7 +3046,7 @@ impl NetServer {
                     id
                 }
             };
-            alive.insert(net_id);
+            alive.insert(net_id, ());
             let NetPose {
                 transform,
                 height,
@@ -2985,7 +3156,7 @@ impl NetServer {
         let removed: Vec<u32> = self
             .tracked
             .keys()
-            .filter(|id| !alive.contains(id))
+            .filter(|id| !alive.contains_key(id))
             .copied()
             .collect();
         for id in &removed {
@@ -3009,102 +3180,50 @@ impl NetServer {
         // Tout ce qui est écrit après cette ligne portera un tick plus récent.
         let read_at = world.increment_change_tick();
         let world: &World = world;
-        let watched = self.replication.watch(registry, world.read_change_tick());
-        for (net_id, tracked) in &mut self.tracked {
-            let first = tracked.components.is_empty();
-            if !first && (tick.wrapping_add(*net_id)) % COMPONENT_CHECK_TICKS != 0 {
-                continue;
-            }
-            let resting = tracked.still_ticks >= MOVING_HOLD_TICKS
-                && !tracked.turning
-                && tracked.tilting.is_none_or(|t| t >= MOVING_HOLD_TICKS);
+        let watched = self.replication.watch(registry, world);
+        let due: Vec<(u32, &Tracked)> = self
+            .tracked
+            .iter()
+            .filter(|(net_id, t)| {
+                t.components.is_empty() || tick.wrapping_add(**net_id) % COMPONENT_CHECK_TICKS == 0
+            })
+            .map(|(net_id, t)| (*net_id, t))
+            .collect();
+        let replication = &self.replication;
+        // Lecture seule du monde : les fils se partagent les entités.
+        let reads = se_core::par_map(&due, MIN_READS_PER_THREAD, |_, (net_id, tracked)| {
             let far_away =
                 (wide || tracked.reach > far) && tick.wrapping_add(*net_id) % FAR_POSE_TICKS == 0;
-            let exact = resting || first || far_away;
-            // Un décor immobile n'est pas relu : mettre en JSON des milliers d'objets qui n'ont
-            // pas changé coûtait plus cher que tout le reste de ce passage.
-            if let Some((since, posed)) = tracked.read.filter(|_| !first)
-                && watched.untouched(world, tracked.entity, &tracked.components, since)
-            {
-                // Une pose écrite pendant le mouvement reste à envoyer à l'arrêt.
-                let posed = posed && watched.pose_untouched(world, tracked.entity, since);
-                if posed || !exact {
-                    tracked.read = Some((read_at, posed));
-                    continue;
-                }
-            }
-            tracked.read = Some((read_at, exact));
-            let mut current = self
-                .replication
-                .serialize(world, registry, tracked.entity, false);
-            // Phase 115 : un obstacle arrêté envoie une fois sa pose exacte. Les instantanés
-            // l'arrondissent à 8 mm, assez pour que le client, prédit contre lui, bute un pas
-            // plus tôt ou plus tard que le serveur. Un obstacle qui perd sa collision (brisé)
-            // garde sa pose : l'annoncer retirée figerait l'objet chez les clients.
-            if ["Collider3d", "Collider"]
-                .iter()
-                .any(|name| current.contains_key(*name))
-                || has_pose(&tracked.components)
-                || tracked.tilting.is_some()
-                || tracked.reach > 0
-                || wide
-            {
-                for name in ["Transform3d", "Transform"] {
-                    // Un frémissement ne renvoie pas la pose.
-                    let kept = tracked.components.contains_key(name)
-                        && matches!(
-                            (&tracked.posed, world.get::<Transform3d>(tracked.entity)),
-                            (Some(old), Some(new)) if barely_moved(old, new)
-                        );
-                    let pose = if exact && !kept {
-                        tracked.posed = world.get::<Transform3d>(tracked.entity).copied();
-                        registry.get(world, tracked.entity, name).ok().flatten()
-                    } else {
-                        tracked.components.get(name).cloned()
-                    };
-                    if let Some(pose) = pose {
-                        current.insert(name.to_owned(), pose);
+            reread(
+                world,
+                registry,
+                replication,
+                &watched,
+                tracked,
+                wide,
+                far_away,
+            )
+        });
+        let ids: Vec<u32> = due.into_iter().map(|(net_id, _)| net_id).collect();
+        for (net_id, read) in ids.into_iter().zip(reads) {
+            let Some(tracked) = self.tracked.get_mut(&net_id) else {
+                continue;
+            };
+            match read {
+                Reread::Same { posed } => tracked.read = Some((read_at, posed)),
+                Reread::Read {
+                    exact,
+                    posed,
+                    components,
+                    change,
+                } => {
+                    tracked.posed = posed;
+                    tracked.read = Some((read_at, exact));
+                    let first = tracked.components.is_empty();
+                    tracked.components = components;
+                    if let Some(change) = change.filter(|c| !first && !c.all.is_empty()) {
+                        updated.insert(net_id, change);
                     }
-                }
-            }
-            if current != tracked.components {
-                let mut change = ComponentChange::default();
-                for (k, v) in &current {
-                    let Some(old) = tracked.components.get(k) else {
-                        change.full.insert(k.clone(), v.clone());
-                        change.all.insert(k.clone(), v.clone());
-                        continue;
-                    };
-                    if old == v {
-                        continue;
-                    }
-                    change.all.insert(k.clone(), v.clone());
-                    // Phase 100 : delta par champ quand il est sûr et plus court.
-                    match crate::patch::merge_diff(old, v) {
-                        Some(p) => {
-                            let (full_len, patch_len) = (json_len(v), json_len(&p));
-                            if patch_len < full_len {
-                                change.saved += full_len - patch_len;
-                                change.patch.insert(k.clone(), p);
-                            } else {
-                                change.full.insert(k.clone(), v.clone());
-                            }
-                        }
-                        None => {
-                            change.full.insert(k.clone(), v.clone());
-                        }
-                    }
-                }
-                // Phase 31 : composant retiré (fin d'interaction, d'émote…) → `null`.
-                for k in tracked.components.keys() {
-                    if !current.contains_key(k) {
-                        change.full.insert(k.clone(), serde_json::Value::Null);
-                        change.all.insert(k.clone(), serde_json::Value::Null);
-                    }
-                }
-                tracked.components = current;
-                if !first && !change.all.is_empty() {
-                    updated.insert(*net_id, change);
                 }
             }
         }
@@ -3247,6 +3366,26 @@ impl NetServer {
         Ok(self.broadcast(&ServerMessage::Smoothing(settings)))
     }
 
+    /// Change la règle de marche en cours de partie : les clients reçoivent ses réglages et
+    /// prédisent avec elle. `section` : la section `[character]` correspondante. Renvoie le
+    /// nombre de joueurs prévenus.
+    pub fn replace_walker(
+        &mut self,
+        section: serde_json::Value,
+        walker: Box<dyn ServerWalker>,
+    ) -> usize {
+        let config = walker.config();
+        self.config.character = Some(section);
+        self.walker = Some(walker);
+        self.broadcast(&ServerMessage::Character(config))
+    }
+
+    /// Vitesse la plus haute qu'un joueur atteint par ses propres jambes (m/s).
+    #[must_use]
+    pub fn top_speed(&self) -> f32 {
+        self.config.player_speed * self.walker.as_ref().map_or(1.0, |w| w.sprint())
+    }
+
     /// Phase 35 : revient à la réplication de la phase 9 (format type 3, budget fixe de
     /// 700 o par tick, sans compression) pour comparer avant / après.
     pub fn set_legacy_replication(&mut self, legacy: bool) {
@@ -3300,6 +3439,13 @@ fn version_reason(client: u32) -> RejectReason {
             server: PROTOCOL_VERSION,
         }
     }
+}
+
+/// Adresse de cet ordinateur sur le réseau local, à donner aux joueurs qui le rejoignent sur
+/// `port`. `None` : pas de réseau.
+#[must_use]
+pub fn lan_address(port: u16) -> Option<SocketAddr> {
+    local_interface_addrs(port).ok()?.first().copied()
 }
 
 /// Adresses IPv4 des interfaces locales (pour accepter les clients du réseau local quand

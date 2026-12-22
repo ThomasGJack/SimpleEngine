@@ -68,6 +68,15 @@ impl Frustum {
         side
     }
 
+    /// Faux si tous les `points` sont derrière un même plan : la forme qu'ils entourent est alors
+    /// hors du champ.
+    #[must_use]
+    pub fn may_see(&self, points: &[Vec3]) -> bool {
+        !self.planes[..self.count]
+            .iter()
+            .any(|p| points.iter().all(|q| p.xyz().dot(*q) + p.w < 0.0))
+    }
+
     /// Boîte alignée (centre, demi-taille) contre la pyramide.
     #[must_use]
     pub fn aabb(&self, center: Vec3, half: Vec3) -> Side {

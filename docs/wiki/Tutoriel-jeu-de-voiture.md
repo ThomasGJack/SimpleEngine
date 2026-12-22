@@ -16,7 +16,7 @@ Une phrase suffit pour avoir un jeu de course complet : menu, circuit, adversair
 
 **Sans l'IA** : sur l'écran d'accueil, choisis **Jeu de voiture**, puis clique sur **Créer le projet**. Tu obtiens huit voitures, une île et trois tours.
 
-Clique sur **Play**, puis sur **Jouer** dans le menu du jeu.
+Clique sur **Jouer**, puis sur **Jouer** dans le menu du jeu.
 
 <p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/course-menu.jpg" alt="Menu d'une course dans le désert : nombre de tours, force des adversaires, Jouer, Jouer en ligne, Quitter" width="760"></p>
 
@@ -25,7 +25,10 @@ Clique sur **Play**, puis sur **Jouer** dans le menu du jeu.
 | Flèches ou ZQSD | Gâchettes (ou A et X) et stick gauche | Conduire |
 | Espace | B | Frein à main |
 | R | Y | Se replacer sur la route |
-| C | RB | Changer de vue |
+| C | RB | Changer de vue : derrière, capot, intérieur, de haut |
+| | Stick droit | Regarder autour |
+| L | Croix, haut | Phares : pleins phares, éteints, croisement, automatiques |
+| A et E | Sticks enfoncés | Clignotants gauche et droit ; les deux ensemble : détresse |
 | Échap | Start | Pause |
 
 À moto, une chute ne finit pas la course : accélère pour te relever. En bateau, garde les gaz pour tourner ; un bateau retourné est remis à flot au bout de deux secondes.
@@ -59,7 +62,33 @@ Quand l'IA change la route, un pilote automatique fait un tour d'essai : un circ
 
 Dans l'éditeur, **Jouer à plusieurs** lance un serveur et deux fenêtres. Les places sans joueur sont tenues par l'IA, et une nouvelle course part après chaque arrivée.
 
-Dans le jeu compilé (**Build**), le menu propose **Jouer en ligne**. L'adresse du serveur se règle avant la compilation dans le fichier `.seproj` du projet, section `[multiplayer]`, ou après dans `multijoueur.toml`, à côté du jeu. Voir [Déployer un serveur](Deployer-un-serveur).
+Dans le jeu compilé (**Exporter → Jeu pour ordinateur**), le menu propose **Jouer en ligne**. L'adresse du serveur se règle avant la compilation dans le fichier `.seproj` du projet, section `[multiplayer]`, ou après dans `multijoueur.toml`, à côté du jeu. Voir [Déployer un serveur](Deployer-un-serveur).
+
+### Un menu à toi : pseudo, voiture, héberger
+
+Dans un écran `.seui`, donne ces identifiants (`id`) à tes widgets ; le moteur fait le reste et garde les choix du joueur d'une fois sur l'autre.
+
+| Identifiant | Widget | Rôle |
+|---|---|---|
+| `player.name` | champ de saisie | Pseudo, en solo et en ligne |
+| `online.address` | champ de saisie | Adresse d'un ami, ex. `192.168.1.20` ; vide : le serveur du projet |
+| `race.car` | choix | Nom d'une voiture du jeu |
+| `race.color` | choix ou saisie | `rouge`, `bleu`… ou `#rrggbb` ; `origine` rend la couleur du modèle |
+| `online.status` | texte | Ce qui se passe, ou pourquoi la partie n'a pas démarré |
+| `online.lan` | texte | Adresse à donner aux amis du même réseau (aussi dans la partie, pour l'hôte) |
+| `race.garage.status` | texte | Pourquoi une voiture ou une couleur est refusée |
+
+| Action d'un bouton | Effet |
+|---|---|
+| `host` | Lance le serveur sur cet ordinateur et rejoint la partie ; il s'arrête quand l'hôte quitte |
+| `online` | Rejoint `online.address`, ou le serveur du projet |
+| `race.car:Orvane`, `race.color:#1f5fd0` | Choisit directement, pour une photo ou une pastille |
+| `race.menu` ou `menu` | Pendant une partie en ligne : revient au menu du jeu |
+| `quit` | Ferme le jeu |
+
+Les voitures proposées sont celles de la grille, ou la liste `garage` de l'objet **Course** (`race_cars` par l'IA). Sur un modèle `.glb` à toi, seul le matériau dont le nom contient `paint`, `peinture` ou `carrosserie` change de couleur ; un modèle sans ce matériau garde la sienne. En ligne, le serveur vérifie le choix et change la voiture avant le départ ; une fois parti, le changement attend la course suivante.
+
+Pour des amis hors de chez toi, ouvre le port UDP du `.seserver` sur ta box. Un téléphone peut rejoindre une partie, pas l'héberger.
 
 ## 5. Les outils de l'IA
 
@@ -70,7 +99,7 @@ Tu n'as pas besoin de les connaître : l'IA les choisit d'après ta phrase. Le M
 | `race_create` | Crée un jeu complet à partir d'une phrase |
 | `race_track`, `race_track_point` | Tracé, longueur, relief, largeur, virages relevés, barrières |
 | `race_rules` | Titre, mode, tours, difficulté, circulation, musique |
-| `race_cars` | Nombre, style (voitures, motos, bateaux), couleur, conduite, suspension, vitesse, modèle, bruit du moteur (`engine`) |
+| `race_cars` | Nombre, style (voitures, motos, bateaux), couleur, conduite, suspension, vitesse, réglages fins (`tuning`, `vehicle`), modèle, bruit du moteur (`engine`), voitures au choix (`garage`) |
 | `race_scenery` | Paysage, décor, heure, météo |
 | `race_test_drive` | L'IA conduit et dit où ça coince |
 | `race_control`, `race_status` | Lancer, mettre en pause, finir la course ; état et classement |

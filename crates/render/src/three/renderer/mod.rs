@@ -55,7 +55,7 @@ use crate::three::material::{
     MaterialOverride, OverrideGpu, ShaderId, ShadingModel, SurfacePattern,
 };
 use crate::three::myriade::{self, ClusterLight, MyriadeGpu, MyriadeParams, MyriadeStats};
-use crate::three::simplify::{LodBuild, build_lods};
+use crate::three::simplify::{LodBuild, LodLevel, build_lods};
 use crate::three::volume::VolumeSystem;
 
 use crate::error::format_ids;
@@ -325,6 +325,8 @@ pub struct Renderer3d {
     /// Phase 94 : copie en mémoire vive de chaque modèle (pour le renvoyer au GPU après
     /// un déchargement) ; `None` = modèle chargé sans streaming (jamais déchargé).
     sources: Vec<Option<ModelSource>>,
+    /// Phase 172 : images communes à plusieurs modèles.
+    shared_images: model::SharedImages,
     /// Phase 94 : streaming actif à la dernière image (garde les copies des modèles
     /// chargés ensuite).
     streaming_on: bool,
@@ -689,6 +691,42 @@ mod tests {
         assert_eq!(std::mem::size_of::<SceneUniform>(), 208);
         assert!(std::mem::size_of::<SceneUniform>() as u64 <= SLOT_STRIDE);
         assert_eq!(std::mem::size_of::<MorphInfo>(), 272);
+    }
+
+    #[test]
+    fn shadow_faces_nobody_sees_can_wait() {
+        let camera = Camera3d::look_at(Vec3::new(0.0, 1.7, 0.0), Vec3::new(0.0, 1.7, -10.0));
+        let frustum = Frustum::from_view_proj(camera.projection(1.6) * camera.view());
+        let lamp = PointLight {
+            position: Vec3::new(0.0, 4.0, -12.0),
+            range: 10.0,
+            ..PointLight::default()
+        };
+        let seen = |p: &PointLight| [0, 1, 2, 3, 4, 5].map(|face| face_matters(p, face, &frustum));
+        assert_eq!(seen(&lamp), [true; 6]);
+        // Derrière la caméra, seule la face tournée vers le champ compte (−Z).
+        let behind = PointLight {
+            position: Vec3::new(0.0, 4.0, 5.0),
+            ..lamp
+        };
+        assert_eq!(seen(&behind), [false, false, false, false, false, true]);
+        // Un projecteur baissé n'éclaire que ce qui est sous lui.
+        let spot = PointLight {
+            shape: crate::LampShape {
+                axis: Vec3::NEG_Y,
+                ..crate::LampShape::spot(20.0, 60.0)
+            },
+            ..lamp
+        };
+        assert_eq!(seen(&spot), [false, false, false, true, false, false]);
+        let wide = PointLight {
+            shape: crate::LampShape {
+                axis: Vec3::NEG_Y,
+                ..crate::LampShape::spot(60.0, 120.0)
+            },
+            ..lamp
+        };
+        assert_eq!(seen(&wide), [true, true, false, true, true, true]);
     }
 
     #[test]

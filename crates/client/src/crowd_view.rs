@@ -17,9 +17,7 @@ use se_ecs::{
     Animator, CROWD_SETTINGS_FILE, CrowdLook, CrowdOutfit, CrowdPriority, CrowdSettings,
     CrowdStats, Model3d,
 };
-use se_render::{
-    CrowdAgent, CrowdConfig, CrowdModelId, GpuContext, ModelData, ModelInstance, Renderer3d,
-};
+use se_render::{CrowdAgent, CrowdConfig, CrowdModelId, GpuContext, ModelData, Renderer3d};
 
 /// Ce que le cache sait d'un modèle (avec ses pièces).
 #[derive(Debug, Clone)]
@@ -188,6 +186,12 @@ impl CrowdView {
         model: &str,
         parts: &[String],
     ) -> CrowdEntry {
+        // Le nom seul suffit sans équipement : rien à fabriquer pour chaque passant.
+        if parts.is_empty()
+            && let Some(entry) = self.entries.get(model)
+        {
+            return entry.clone();
+        }
         let key = Self::entry_key(model, parts);
         if let Some(entry) = self.entries.get(&key) {
             return entry.clone();
@@ -250,25 +254,23 @@ impl CrowdView {
             }
             return Vec::new();
         }
-        let animated: HashMap<usize, (String, f32, bool)> = scene
-            .animations
-            .iter()
-            .map(|(i, clip, time, looping)| (*i, (clip.clone(), *time, *looping)))
-            .collect();
-        self.full = self.choose_full(scene, world, &animated, (gpu, &mut *three));
-        let mut agents = Vec::new();
-        let mut kept_instances: Vec<ModelInstance> = Vec::with_capacity(scene.instances.len());
-        let mut kept_entities: Vec<Entity> = Vec::with_capacity(scene.entities.len());
+        // Les modèles animés suivent la liste du décor : lui n'est ni relu ni recopié.
+        let mut animations = std::mem::take(&mut scene.animations);
+        animations.sort_by_key(|a| a.0);
+        let first = animations.first().map_or(0, |a| a.0);
+        let places: Vec<usize> = animations.iter().map(|a| a.0).collect();
+        let mut animations = animations.into_iter().peekable();
+        self.full = self.choose_full(scene, world, &places, (gpu, &mut *three));
+        let mut agents = Vec::with_capacity(animations.len());
         let mut kept_animations = Vec::new();
         // Nouvel indice de chaque instance gardée (les pièces de personnage, phase 32).
-        let mut remap: Vec<Option<usize>> = vec![None; scene.instances.len()];
-        for (index, (instance, entity)) in scene
-            .instances
-            .iter()
-            .zip(scene.entities.iter())
-            .enumerate()
-        {
-            let crowd_agent = animated.get(&index).and_then(|(clip, time, looping)| {
+        let mut remap: Vec<Option<usize>> = Vec::new();
+        let mut next = first;
+        let count = scene.instances.len().min(scene.entities.len());
+        for index in first..count {
+            let (instance, entity) = (&scene.instances[index], &scene.entities[index]);
+            let animation = animations.next_if(|a| a.0 == index);
+            let crowd_agent = animation.as_ref().and_then(|(_, clip, time, looping)| {
                 if instance.joints.is_some() || self.full.contains(entity) {
                     return None;
                 }
@@ -277,10 +279,8 @@ impl CrowdView {
                 let model = entity_ref.get::<Model3d>()?;
                 let parts = entity_ref
                     .get::<CrowdOutfit>()
-                    .map(|o| o.parts.clone())
-                    .unwrap_or_default();
-                let CrowdEntry::Crowd { id, .. } =
-                    self.load_entry(gpu, three, &model.model, &parts)
+                    .map_or(&[][..], |o| &o.parts);
+                let CrowdEntry::Crowd { id, .. } = self.load_entry(gpu, three, &model.model, parts)
                 else {
                     return None;
                 };
@@ -307,26 +307,26 @@ impl CrowdView {
                     priority: entity_ref.contains::<CrowdPriority>(),
                 })
             });
-            match crowd_agent {
-                Some(agent) => agents.push(agent),
-                None => {
-                    if let Some((clip, time, looping)) = animated.get(&index) {
-                        kept_animations.push((kept_instances.len(), clip.clone(), *time, *looping));
-                    }
-                    if let Some(slot) = remap.get_mut(index) {
-                        *slot = Some(kept_instances.len());
-                    }
-                    let mut kept = *instance;
-                    if self.full.contains(entity)
-                        && let Some(look) = world.get::<CrowdLook>(*entity)
-                    {
-                        kept.transform *= look_scale(look);
-                    }
-                    kept_instances.push(kept);
-                    kept_entities.push(*entity);
-                }
+            if let Some(agent) = crowd_agent {
+                agents.push(agent);
+                remap.push(None);
+                continue;
             }
+            if let Some((_, clip, time, looping)) = animation {
+                kept_animations.push((next, clip, time, looping));
+            }
+            remap.push(Some(next));
+            if self.full.contains(entity)
+                && let Some(look) = world.get::<CrowdLook>(*entity)
+            {
+                scene.instances[index].transform *= look_scale(look);
+            }
+            scene.instances.swap(next, index);
+            scene.entities.swap(next, index);
+            next += 1;
         }
+        scene.instances.truncate(next);
+        scene.entities.truncate(next);
         scene.crowd_bounds = agents.iter().fold(None, |acc, a| {
             let p = a.transform.w_axis.truncate();
             let (lo, hi) = (
@@ -338,12 +338,11 @@ impl CrowdView {
             }))
         });
         for character in &mut scene.characters {
-            if let Some(first) = remap.get(character.first).copied().flatten() {
-                character.first = first;
+            let place = character.first.checked_sub(first);
+            if let Some(place) = place.and_then(|i| remap.get(i).copied().flatten()) {
+                character.first = place;
             }
         }
-        scene.instances = kept_instances;
-        scene.entities = kept_entities;
         scene.animations = kept_animations;
         if let Some(crowd) = three.crowd_mut() {
             crowd.set_config(to_config(&self.settings));
@@ -364,7 +363,7 @@ impl CrowdView {
         &mut self,
         scene: &crate::view3d::Scene3d,
         world: &World,
-        animated: &HashMap<usize, (String, f32, bool)>,
+        animated: &[usize],
         (gpu, three): (&GpuContext, &mut Renderer3d),
     ) -> HashSet<Entity> {
         let cameras: Vec<se_render::Camera3d> = if scene.views.is_empty() {
@@ -373,7 +372,7 @@ impl CrowdView {
             scene.views.iter().map(|v| v.1).collect()
         };
         let mut near = Vec::new();
-        for &index in animated.keys() {
+        for &index in animated {
             let (Some(instance), Some(&entity)) =
                 (scene.instances.get(index), scene.entities.get(index))
             else {

@@ -11,7 +11,10 @@
 <meta property="og:title" content="SimpleEngine · Le moteur de jeu pour tous">
 <meta property="og:description" content="Le moteur de jeu 2D et 3D qui permet à chacun de créer son jeu vidéo, même ambitieux. Gratuit, open source, sans redevance.">
 <meta property="og:url" content="https://se.simplegames.fr/">
-<meta property="og:image" content="https://se.simplegames.fr/img/branding/github_apercu_social_1280x640.png">
+<meta property="og:image" content="https://se.simplegames.fr/media/photos/partage-1200x630.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="SimpleEngine, créez le jeu que vous imaginez">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -75,8 +78,8 @@
   </div>
   <figure class="hero__video">
     <div class="hero__cadre">
-    <video autoplay muted playsinline controls preload="metadata" data-video-hero poster="/img/branding/ecran_demarrage_1200x675.png" width="1280" height="720">
-      <source src="/media/intro_simpleengine.mp4" type="video/mp4">
+    <video muted playsinline loop controls preload="none" data-video-hero poster="/media/clips/montage.jpg" width="1280" height="720" aria-label="Montage de scènes réalisées avec SimpleEngine">
+      <source src="/media/clips/montage.mp4" type="video/mp4">
     </video>
     </div>
   </figure>
@@ -135,7 +138,7 @@
   <div class="section__tete">
     <p class="surtitre">Démos techniques</p>
     <h2>À essayer dans le navigateur</h2>
-    <p class="chapo">Des scènes du moteur qui tournent directement dans votre navigateur, sans rien installer. Un navigateur compatible WebGPU est nécessaire (Chrome, Edge ou Firefox récents).</p>
+    <p class="chapo">Des scènes du moteur qui tournent directement dans votre navigateur, sans rien installer. Les démos en 3D demandent WebGPU (Chrome ou Edge récents, Safari 26). Le casse-briques fonctionne presque partout, téléphones compris.</p>
   </div>
   <div class="demos" data-demos></div>
 </section>
@@ -147,24 +150,24 @@
     <p class="chapo">Images capturées directement dans SimpleEngine, sans retouche.</p>
   </div>
   <div class="galerie" data-galerie>
-    <figure class="galerie__grand"><button type="button" class="galerie__img"><img src="/img/rendu_foret.jpg" alt="Forêt d'un million d'arbres" loading="lazy" width="1280" height="720"></button><figcaption><b>Géométrie massive</b> · un million d'arbres, 72 FPS sur Radeon 780M intégrée</figcaption></figure>
-    <figure><button type="button" class="galerie__img"><img src="/img/rendu_couchant.jpg" alt="Coucher de soleil d'automne" loading="lazy"></button><figcaption><b>Ciel et saisons</b> · cycle jour/nuit dynamique</figcaption></figure>
-    <figure><button type="button" class="galerie__img"><img src="/img/rendu_orage.jpg" alt="Orage" loading="lazy"></button><figcaption><b>Météo</b> · pluie, neige, brouillard, orage</figcaption></figure>
-    <figure><button type="button" class="galerie__img"><img src="/img/monde_ville.jpg" alt="Ville générée" loading="lazy"></button><figcaption><b>Monde ouvert</b> · ville générée avec navigation</figcaption></figure>
-    <figure><button type="button" class="galerie__img"><img src="/img/monde_construction.jpg" alt="200 maisons construites par des bots" loading="lazy"></button><figcaption><b>Monde persistant</b> · 200 constructions conservées au redémarrage</figcaption></figure>
-    <figure><button type="button" class="galerie__img"><img src="/img/monde_terrain.jpg" alt="Terrain procédural" loading="lazy"></button><figcaption><b>Terrain</b> · érosion, rivières, lacs et grottes</figcaption></figure>
-    <figure><button type="button" class="galerie__img"><img src="/img/perso_foule.jpg" alt="Foule de 1000 personnages" loading="lazy"></button><figcaption><b>Foules</b> · 1000 personnages animés, ~200 FPS sur iGPU</figcaption></figure>
-    <figure><button type="button" class="galerie__img"><img src="/img/perso_createur.jpg" alt="Créateur de personnage" loading="lazy"></button><figcaption><b>Créateur de personnage</b> · tissu simulé</figcaption></figure>
-    <figure><button type="button" class="galerie__img"><img src="/img/perso_ragdoll.jpg" alt="Ragdoll actif" loading="lazy"></button><figcaption><b>Ragdoll actif</b> · équilibre, chute et relevé</figcaption></figure>
-    <figure><button type="button" class="galerie__img"><img src="/img/reseau_200_bots.jpg" alt="200 bots en 3D" loading="lazy"></button><figcaption><b>Multijoueur 3D</b> · 200 clients, 20 Hz, 16 Ko/s par client</figcaption></figure>
-    <figure><button type="button" class="galerie__img"><img src="/img/reseau_shards.jpg" alt="Carte des shards" loading="lazy"></button><figcaption><b>Sharding</b> · 3000 clients répartis sur 3 serveurs</figcaption></figure>
-    <figure><button type="button" class="galerie__img"><img src="/img/2d_donjon.jpg" alt="Donjon 2D éclairé" loading="lazy"></button><figcaption><b>2D</b> · lumières et ombres sur tilemap</figcaption></figure>
-    <figure><button type="button" class="galerie__img"><img src="/img/2d_village.jpg" alt="Village en 2.5D" loading="lazy"></button><figcaption><b>2.5D</b> · sprites éclairés par la scène 3D</figcaption></figure>
-    <figure class="galerie__grand"><button type="button" class="galerie__img"><img src="/img/editeur_reflexion_ia.jpg" alt="Panneau Réflexion de l'IA dans l'éditeur" loading="lazy"></button><figcaption><b>Raisonnement de l'IA</b> · chaque script généré est expliqué étape par étape, ligne par ligne</figcaption></figure>
-    <figure><button type="button" class="galerie__img"><img src="/img/editeur_cinematique.jpg" alt="Panneau cinématique" loading="lazy"></button><figcaption><b>Cinématiques</b> · mode photo et replays</figcaption></figure>
-    <figure><button type="button" class="galerie__img"><img src="/img/editeur_pixel_art.jpg" alt="Éditeur pixel art" loading="lazy"></button><figcaption><b>Pixel art</b> · calques, palettes et animations</figcaption></figure>
-    <figure><button type="button" class="galerie__img"><img src="/img/editeur_deploiement.jpg" alt="Déploiement en un clic" loading="lazy"></button><figcaption><b>Déploiement</b> · un serveur en ligne en 13 s depuis l'éditeur</figcaption></figure>
-    <figure><button type="button" class="galerie__img"><img src="/img/admin_console_web.jpg" alt="Console web d'administration" loading="lazy"></button><figcaption><b>Administration web</b> · joueurs, sanctions, anti-triche</figcaption></figure>
+    <figure class="galerie__grand"><button type="button" class="galerie__img"><img src="/media/photos/decor-depart-1280.webp" srcset="/media/photos/decor-depart-640.webp 640w, /media/photos/decor-depart-1280.webp 1280w" sizes="(max-width: 620px) 100vw, 66vw" alt="Route de montagne, ligne de départ et sommets enneigés" loading="lazy" decoding="async" width="1280" height="720"></button><figcaption><b>Grands décors</b> · routes, forêts, sommets enneigés et ciel dans un même monde</figcaption></figure>
+    <figure><button type="button" class="galerie__img"><img src="/media/photos/decor-parking-1280.webp" srcset="/media/photos/decor-parking-640.webp 640w, /media/photos/decor-parking-1280.webp 1280w" sizes="(max-width: 620px) 100vw, 33vw" alt="Parking, station-service et montagnes vus d'en haut" loading="lazy" decoding="async" width="1280" height="720"></button><figcaption><b>Monde ouvert</b> · tout reste visible de loin, du parking aux sommets</figcaption></figure>
+    <figure><button type="button" class="galerie__img"><img src="/media/photos/decor-station-1280.webp" srcset="/media/photos/decor-station-640.webp 640w, /media/photos/decor-station-1280.webp 1280w" sizes="(max-width: 620px) 100vw, 33vw" alt="Station-service de montagne vue de près" loading="lazy" decoding="async" width="1280" height="720"></button><figcaption><b>Décors détaillés</b> · enseignes, vitrines et matières soignées</figcaption></figure>
+    <figure><button type="button" class="galerie__img"><img src="/media/photos/decor-montagne-1280.webp" srcset="/media/photos/decor-montagne-640.webp 640w, /media/photos/decor-montagne-1280.webp 1280w" sizes="(max-width: 620px) 100vw, 33vw" alt="Prairie fleurie devant une station de montagne" loading="lazy" decoding="async" width="1280" height="720"></button><figcaption><b>Herbe et fleurs</b> · une prairie dense que le vent fait onduler</figcaption></figure>
+    <figure><button type="button" class="galerie__img"><img src="/media/photos/port-hors-bord-1280.webp" srcset="/media/photos/port-hors-bord-640.webp 640w, /media/photos/port-hors-bord-1280.webp 1280w" sizes="(max-width: 620px) 100vw, 33vw" alt="Bateau à moteur et son sillage au coucher du soleil" loading="lazy" decoding="async" width="1280" height="720"></button><figcaption><b>Bateaux</b> · flottaison et sillage calculés sur la vraie forme de la coque</figcaption></figure>
+    <figure><button type="button" class="galerie__img"><img src="/media/photos/port-voilier-1280.webp" srcset="/media/photos/port-voilier-640.webp 640w, /media/photos/port-voilier-1280.webp 1280w" sizes="(max-width: 620px) 100vw, 33vw" alt="Port avec ponton, voilier et sous-marin" loading="lazy" decoding="async" width="1280" height="720"></button><figcaption><b>Eau et reflets</b> · un port, un voilier et un sous-marin reflétés dans l'eau</figcaption></figure>
+    <figure><button type="button" class="galerie__img"><img src="/media/photos/eau-crue-1280.webp" srcset="/media/photos/eau-crue-640.webp 640w, /media/photos/eau-crue-1280.webp 1280w" sizes="(max-width: 620px) 100vw, 33vw" alt="Place inondée par une crue" loading="lazy" decoding="async" width="1280" height="720"></button><figcaption><b>Eau qui monte</b> · une crue envahit la place et les maisons</figcaption></figure>
+    <figure><button type="button" class="galerie__img"><img src="/media/photos/voitures-deformees-1280.webp" srcset="/media/photos/voitures-deformees-640.webp 640w, /media/photos/voitures-deformees-1280.webp 1280w" sizes="(max-width: 620px) 100vw, 33vw" alt="Trois voitures cabossées après un choc" loading="lazy" decoding="async" width="1280" height="720"></button><figcaption><b>Carrosseries déformables, bientôt</b> · chaque choc plie la tôle là où il frappe</figcaption></figure>
+    <figure><button type="button" class="galerie__img"><img src="/media/photos/rendu-foret-1280.webp" srcset="/media/photos/rendu-foret-640.webp 640w, /media/photos/rendu-foret-1280.webp 1280w" sizes="(max-width: 620px) 100vw, 33vw" alt="Forêt d'un million d'arbres" loading="lazy" decoding="async" width="1280" height="720"></button><figcaption><b>Géométrie massive</b> · un million d'arbres, 72 images par seconde sur une puce graphique intégrée</figcaption></figure>
+    <figure class="galerie__grand"><button type="button" class="galerie__img"><img src="/media/photos/editeur-scene-1280.webp" srcset="/media/photos/editeur-scene-640.webp 640w, /media/photos/editeur-scene-1280.webp 1280w" sizes="(max-width: 620px) 100vw, 66vw" alt="Nouvel éditeur : scène 3D, objets et réglages" loading="lazy" decoding="async" width="1280" height="720"></button><figcaption><b>Nouvel éditeur, bientôt</b> · la scène, les objets et leurs réglages sur un seul écran, en mode Simple ou Complet</figcaption></figure>
+    <figure><button type="button" class="galerie__img"><img src="/media/photos/editeur-commandes-1280.webp" srcset="/media/photos/editeur-commandes-640.webp 640w, /media/photos/editeur-commandes-1280.webp 1280w" sizes="(max-width: 620px) 100vw, 33vw" alt="Palette de commandes du nouvel éditeur" loading="lazy" decoding="async" width="1280" height="720"></button><figcaption><b>Tout au clavier, bientôt</b> · une seule recherche pour les commandes, les objets et les fichiers</figcaption></figure>
+    <figure><button type="button" class="galerie__img"><img src="/media/photos/editeur-reflexion-ia-1280.webp" srcset="/media/photos/editeur-reflexion-ia-640.webp 640w, /media/photos/editeur-reflexion-ia-1280.webp 1280w" sizes="(max-width: 620px) 100vw, 33vw" alt="Panneau Réflexion de l'IA dans l'éditeur" loading="lazy" decoding="async" width="1280" height="720"></button><figcaption><b>L'IA explique</b> · chaque script généré est expliqué étape par étape</figcaption></figure>
+    <figure><button type="button" class="galerie__img"><img src="/media/photos/import-gltf-1280.webp" srcset="/media/photos/import-gltf-640.webp 640w, /media/photos/import-gltf-1280.webp 1280w" sizes="(max-width: 620px) 100vw, 33vw" alt="Personnage animé et voiture importés" loading="lazy" decoding="async" width="1280" height="720"></button><figcaption><b>Modèles importés</b> · textures et personnages animés arrivent tels qu'ils sont dans Blender</figcaption></figure>
+    <figure><button type="button" class="galerie__img"><img src="/media/photos/decor-epingle-1280.webp" srcset="/media/photos/decor-epingle-640.webp 640w, /media/photos/decor-epingle-1280.webp 1280w" sizes="(max-width: 620px) 100vw, 33vw" alt="Virage de montagne sous un ciel de nuages" loading="lazy" decoding="async" width="1280" height="720"></button><figcaption><b>Ciel et nuages</b> · de vrais nuages en volume, éclairés par le soleil</figcaption></figure>
+    <figure><button type="button" class="galerie__img"><img src="/media/photos/decor-tunnel-1280.webp" srcset="/media/photos/decor-tunnel-640.webp 640w, /media/photos/decor-tunnel-1280.webp 1280w" sizes="(max-width: 620px) 100vw, 33vw" alt="Tunnel routier éclairé" loading="lazy" decoding="async" width="1280" height="720"></button><figcaption><b>Lumières artificielles</b> · un tunnel éclairé par ses néons, avec le jour au bout</figcaption></figure>
+    <figure><button type="button" class="galerie__img"><img src="/media/photos/perso-createur-1280.webp" srcset="/media/photos/perso-createur-640.webp 640w, /media/photos/perso-createur-1280.webp 1280w" sizes="(max-width: 620px) 100vw, 33vw" alt="Créateur de personnage" loading="lazy" decoding="async" width="1280" height="720"></button><figcaption><b>Créateur de personnage</b> · vêtements en tissu simulé</figcaption></figure>
+    <figure><button type="button" class="galerie__img"><img src="/media/photos/reseau-shards-1280.webp" srcset="/media/photos/reseau-shards-640.webp 640w, /media/photos/reseau-shards-1280.webp 1280w" sizes="(max-width: 620px) 100vw, 33vw" alt="Carte des serveurs en multijoueur" loading="lazy" decoding="async" width="1280" height="720"></button><figcaption><b>Multijoueur massif</b> · 3 000 joueurs répartis sur trois serveurs</figcaption></figure>
+    <figure><button type="button" class="galerie__img"><img src="/media/photos/2d-donjon-1280.webp" srcset="/media/photos/2d-donjon-640.webp 640w, /media/photos/2d-donjon-1280.webp 1280w" sizes="(max-width: 620px) 100vw, 33vw" alt="Donjon 2D éclairé" loading="lazy" decoding="async" width="1280" height="720"></button><figcaption><b>2D</b> · lumières et ombres sur une carte en tuiles</figcaption></figure>
   </div>
   <dialog class="visionneuse" data-visionneuse aria-label="Image agrandie">
     <form method="dialog"><button class="visionneuse__fermer" aria-label="Fermer">✕</button></form>
@@ -270,20 +273,47 @@
   </div>
 </section>
 
+<section class="section section--sombre" id="mesures" data-section-perfs hidden>
+  <div class="section__tete">
+    <p class="surtitre">Performances</p>
+    <h2>Mesuré, pas promis</h2>
+    <p class="chapo">Chaque chiffre sort d'un test automatisé, sur une vraie machine. Quand une ancienne mesure existe, vous voyez le gain.</p>
+  </div>
+  <div class="mesures__filtres" role="group" aria-label="Choisir la machine" data-perfs-filtres></div>
+  <div class="mesures" data-perfs></div>
+  <p class="petit mesures__pied" data-perfs-pied></p>
+</section>
+
 <section class="section section--sombre" id="roadmap">
   <div class="section__tete">
     <p class="surtitre">Feuille de route</p>
-    <h2>Une ligne directrice par système</h2>
-    <p class="chapo">Objectif : rendre chaque système du moteur plus stable, plus rapide, plus complet et plus réaliste, et permettre à chacun de créer son jeu en le décrivant. Chaque phase est validée par un test mesurable, et chaque nouveauté se crée et se vérifie par l'IA à partir d'une simple phrase. Source : <a href="https://github.com/ThomasGJack/SimpleEngine/blob/main/ROADMAP.md" rel="noopener">ROADMAP.md</a>.</p>
+    <h2>Où va le moteur</h2>
+    <p class="chapo">Chaque système du moteur gagne en stabilité, en vitesse et en réalisme, étape par étape. Une étape n'est marquée livrée qu'une fois testée et mesurée. Tout vient de <a href="https://github.com/ThomasGJack/SimpleEngine/blob/main/ROADMAP.md" rel="noopener">ROADMAP.md</a>, mis à jour automatiquement.</p>
   </div>
   <div class="progres" data-progres>
     <div class="progres__texte"><strong data-progres-chiffre>…</strong> <span data-progres-libelle>phases terminées</span></div>
     <div class="progres__barre" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Avancement de la feuille de route"><span></span></div>
     <p class="petit" data-progres-maj></p>
   </div>
-  <div data-blocs>
+  <div class="fdr" data-blocs>
     <p class="chargement">Chargement de la feuille de route…</p>
   </div>
+  <dialog class="fiche" data-fiche aria-labelledby="fiche-titre">
+    <div class="fiche__tete">
+      <img data-fiche-img alt="" width="640" height="360">
+      <div>
+        <h3 id="fiche-titre" data-fiche-titre></h3>
+        <p class="petit" data-fiche-compte></p>
+      </div>
+      <form method="dialog"><button class="fiche__fermer" aria-label="Fermer">✕</button></form>
+    </div>
+    <div class="fiche__filtres" role="group" aria-label="Filtrer les phases">
+      <button type="button" data-filtre="tout">Tout</button>
+      <button type="button" data-filtre="avenir">À venir</button>
+      <button type="button" data-filtre="fait">Livré</button>
+    </div>
+    <ul class="fiche__liste" data-fiche-liste></ul>
+  </dialog>
 </section>
 
 <section class="section" id="telecharger">

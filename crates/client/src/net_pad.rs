@@ -56,15 +56,20 @@ const BUTTONS: [(&str, &[&str]); 13] = [
             "Quitter",
         ],
     ),
-    ("r2", &["Galop", "Gaz +", "Monter +", "Voiles +", "Avancer"]),
+    (
+        "r2",
+        &[
+            "Courir", "Galop", "Gaz +", "Monter +", "Voiles +", "Avancer",
+        ],
+    ),
     (
         "l2",
         &["Pas", "Gaz -", "Descendre -", "Voiles -", "Reculer"],
     ),
-    ("l1", &["Lacet <", "Vue <"]),
-    ("r1", &["Lacet >", "Vue >"]),
-    ("cross_up", &["Volets", "2", "Larguer"]),
-    ("cross_down", &["Moteur", "Aide"]),
+    ("l1", &["Lacet <", "Vue <", "Clignotant <"]),
+    ("r1", &["Lacet >", "Vue >", "Clignotant >"]),
+    ("cross_up", &["Volets", "2", "Larguer", "Phares"]),
+    ("cross_down", &["Moteur", "Aide", "Redresser"]),
     ("cross_left", &["1", "Orbite"]),
     ("cross_right", &["3", "Se poser"]),
     ("select", &["Carte"]),
@@ -89,6 +94,7 @@ pub struct NetPad {
     /// Dernière direction visée au stick droit, Y vers le haut.
     aim: Vec2,
     fire: bool,
+    view_held: bool,
 }
 
 impl NetPad {
@@ -104,6 +110,7 @@ impl NetPad {
             held: HashSet::new(),
             aim: Vec2::Y,
             fire: false,
+            view_held: false,
         })
     }
 
@@ -159,6 +166,14 @@ impl NetPad {
             pad.value("aim_right") - pad.value("aim_left"),
             pad.value("aim_up") - pad.value("aim_down"),
         );
+        session.view.move_stick(aim.x, aim.y, dt);
+        // RB change de vue, là où il ne sert à rien d'autre.
+        let busy = |labels: &[&str]| useful.iter().any(|(_, t)| labels.contains(t));
+        let (view, before) = (pad.pressed("r1"), self.view_held);
+        self.view_held = view;
+        if view && !before && !busy(&["Lacet >", "Vue >"]) {
+            session.view.next_view();
+        }
         if aim.length() > 0.3 {
             self.aim = aim.normalize();
         }

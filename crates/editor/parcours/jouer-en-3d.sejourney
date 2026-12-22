@@ -8,7 +8,7 @@
     {"wait": 20},
     {"tool": {"name": "press_action", "args": {"actions": ["move_right"], "ticks": 10}}},
     {"expect": {"entity": "heros", "component": "Transform3d", "path": "/translation/0", "above": 0.5}},
-    {"click": "Stop"},
+    {"click": "Arrêter"},
     {"expect": {"mode": "edition", "unsaved": false}},
     {"expect": {"entity": "heros", "component": "Transform3d", "path": "/translation/0", "value": 0, "within": 0.02}}
   ]

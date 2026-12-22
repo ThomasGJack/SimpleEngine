@@ -16,7 +16,7 @@ Si tu essaies le moteur sur une machine de la colonne « jamais », ton retour e
 
 ## Produire une version
 
-Dans l'éditeur, trois boutons : **Build** pour ton système, **Build web** et **Build Android**. En ligne de commande, depuis les sources du moteur :
+Dans l'éditeur, trois boutons : **Exporter → Jeu pour ordinateur** pour ton système, **Exporter → Jeu pour navigateur** et **Exporter → Jeu pour Android**. En ligne de commande, depuis les sources du moteur :
 
 ```bash
 cargo run --release -p se_build --bin sebuild -- mon_jeu.seproj --platform linux --out dist/MonJeu
@@ -51,7 +51,7 @@ L'outil MCP `deck_check` cherche les textes trop petits et les actions sans bout
 <p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/android-pong.jpg" alt="Un jeu de Pong dans l'émulateur Android, avec ses commandes tactiles" width="760"></p>
 <p align="center"><em>Capture faite dans l'émulateur Android.</em></p>
 
-**Build Android** produit un fichier `.apk` signé, à ouvrir sur le téléphone. Le mode d'emploi est dans [Publier et vendre son jeu](Publier-et-vendre-son-jeu#android).
+**Exporter → Jeu pour Android** produit un fichier `.apk` signé, à ouvrir sur le téléphone. Le mode d'emploi est dans [Publier et vendre son jeu](Publier-et-vendre-son-jeu#android).
 
 Par défaut, l'image est réglée sur la qualité « bas », limitée à 60 images par seconde. Limites actuelles :
 
@@ -82,7 +82,7 @@ websocket_port = 5001
 webtransport_port = 5002
 ```
 
-3. Clique sur **Build web**, ou demande `build_game` avec `platform: "web"` à ton IA. Les fichiers sont dans `dist/web`.
+3. Clique sur **Exporter → Jeu pour navigateur**, ou demande `build_game` avec `platform: "web"` à ton IA. Les fichiers sont dans `dist/web`.
 4. Mets ce dossier sur n'importe quel hébergement de pages web et lance ton serveur. Il affiche la fin d'adresse à ajouter à ta page, qui commence par `index.html?`.
 
 La 3D demande un navigateur avec **WebGPU**, et une page en HTTPS si elle n'est pas sur ton PC. Avec WebGL2 seul, la page n'affiche que la 2D.
@@ -99,7 +99,8 @@ La 3D demande un navigateur avec **WebGPU**, et une page en HTTPS si elle n'est 
 | Reprise automatique après une coupure de moins de 2 minutes | oui |
 | Terrain, eau, panneaux | non |
 | Grilles de tuiles, lumières et parallaxe en 2D | non |
-| Scripts du client et écrans d'interface du jeu | non |
+| Écrans du jeu (score, pause avec Échap, options), chat écrit avec Entrée | oui |
+| Scripts du client, minimap | non |
 | Chat vocal | non |
 
 Le navigateur convient donc à une démo ou à un jeu en ligne simple. Pour le reste, propose la version à télécharger.

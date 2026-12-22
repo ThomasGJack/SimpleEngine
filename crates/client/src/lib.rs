@@ -25,6 +25,7 @@ pub mod character_view;
 pub mod chat_overlay;
 pub mod city_view;
 pub mod cloth_view;
+pub mod collision_view;
 pub mod console;
 pub mod creator;
 pub mod crowd_view;
@@ -49,21 +50,26 @@ mod liquid_view;
 #[cfg(feature = "mcp")]
 pub mod mcp_runtime;
 pub mod plants_view;
-pub mod rubble_view;
 // Build de distribution (sans MCP) : même interface, mais le type ne peut pas être construit.
 #[cfg(not(feature = "mcp"))]
 #[path = "mcp_runtime_off.rs"]
 pub mod mcp_runtime;
+pub mod menu_memory;
 pub mod mod_browser;
 mod model_cache;
+mod model_dates;
 mod model_notes;
+pub mod net_camera;
 pub mod net_game;
 pub mod net_graph;
 pub mod net_input;
 pub mod net_pad;
+pub mod online_menu;
 pub mod pacing;
+pub mod patine_view;
 pub mod pick;
 pub mod player_data;
+pub mod player_options;
 pub mod pong;
 pub mod race_net;
 pub mod race_view;

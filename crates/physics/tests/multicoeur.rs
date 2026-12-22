@@ -66,6 +66,25 @@ fn worlds_that_share_their_threads_never_wait_for_each_other() {
     });
 }
 
+/// Autant de mondes que de fils, et si petits que tous attendent la même chose au même moment :
+/// c'est là qu'ils se bloquaient.
+#[test]
+fn small_worlds_on_two_shared_threads_never_freeze() {
+    let scene = LoadScene {
+        bodies: 40,
+        active: 30,
+        warmup: 0,
+        ticks: 600,
+        sounds: false,
+    };
+    let alone = run(&scene, &threads(1)).fingerprint;
+    std::thread::scope(|s| {
+        for world in [(); 6].map(|()| s.spawn(|| run(&scene, &threads(2)).fingerprint)) {
+            assert_eq!(world.join().unwrap(), alone);
+        }
+    });
+}
+
 /// Tout ce que la physique sait faire en même temps : cordes, charnières, formes composées,
 /// rebonds, projectiles rapides, capteur, contacts signalés aux scripts.
 fn everything(config: Physics3dConfig) -> (String, Vec<Signal>) {

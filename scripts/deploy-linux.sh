@@ -7,7 +7,7 @@
 #
 # Options :
 #   --binary F        binaire `server` compilé (obligatoire)
-#   --game-dir D      dossier du jeu côté serveur : server.seserver + scènes (obligatoire)
+#   --game-dir D      dossier du jeu côté serveur : son .seserver, ses scènes, ses ressources (obligatoire)
 #   --prefix D        dossier d'installation (défaut /opt/simpleengine)
 #   --port N          port UDP du jeu (défaut 5000)
 #   --user NOM        utilisateur système (défaut simpleengine)
@@ -48,8 +48,13 @@ done
 
 [ -n "$BINARY" ] || die "--binary manquant (binaire server compilé : cargo build --release -p server)"
 [ -f "$BINARY" ] || die "binaire « $BINARY » introuvable"
-[ -n "$GAME_DIR" ] || die "--game-dir manquant (dossier contenant server.seserver)"
-[ -f "$GAME_DIR/server.seserver" ] || die "« $GAME_DIR/server.seserver » introuvable ; fichiers présents : $(ls "$GAME_DIR" 2>/dev/null | tr '\n' ' ')"
+[ -n "$GAME_DIR" ] || die "--game-dir manquant (dossier assets du jeu, avec son .seserver)"
+# Même règle que l'option --game du serveur : server.seserver, serveur.seserver ou le seul présent.
+if [ ! -f "$GAME_DIR/server.seserver" ] && [ ! -f "$GAME_DIR/serveur.seserver" ]; then
+  FOUND=$(find "$GAME_DIR" -maxdepth 1 -name '*.seserver' 2>/dev/null | wc -l)
+  [ "$FOUND" -le 1 ] || die "« $GAME_DIR » contient $FOUND fichiers .seserver : nommer « serveur.seserver » celui à lancer"
+fi
+[ -n "$(find "$GAME_DIR" -maxdepth 1 -name '*.seserver' 2>/dev/null)" ] || die "aucun fichier .seserver dans « $GAME_DIR » ; fichiers présents : $(ls "$GAME_DIR" 2>/dev/null | tr '\n' ' ')"
 case "$PORT" in ''|*[!0-9]*) die "--port invalide : « $PORT » (entier attendu)" ;; esac
 
 if [ "$DRY" = 0 ] && [ "$(id -u)" != 0 ] && [ "$PREFIX" = /opt/simpleengine ]; then
@@ -86,8 +91,11 @@ Wants=network-online.target
 Type=simple
 User=$RUN_USER
 WorkingDirectory=$PREFIX/data
+# Linux reprend tout de suite les gros blocs rendus (128 Kio et plus) : sans cela, un serveur
+# qui tourne longtemps garde de la mémoire dont il ne se sert plus.
+Environment=MALLOC_MMAP_THRESHOLD_=131072
 EnvironmentFile=-$PREFIX/server.env
-ExecStart=$PREFIX/bin/server --headless --config $PREFIX/game/server.seserver --port $PORT --save-dir $PREFIX/data/save --restore --update-exit --health-file $PREFIX/data/health.json $EXTRA
+ExecStart=$PREFIX/bin/server --headless --game $PREFIX/game --port $PORT --save-dir $PREFIX/data/save --restore --update-exit --health-file $PREFIX/data/health.json $EXTRA
 Restart=always
 RestartSec=2
 # SIGTERM : le serveur enregistre joueurs et monde avant de s'arrêter (60 s au plus).
