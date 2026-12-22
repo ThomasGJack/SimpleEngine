@@ -74,10 +74,12 @@ fn play(template: &str, scene: &str, view: OnlineView, pickup: &str) {
 
     let start = Instant::now();
     let mut last = start;
+    let side = view == OnlineView::Side;
+    let mut back = false;
     loop {
         std::thread::sleep(Duration::from_millis(5));
         game.poll();
-        // Alice va vers l'objet le plus proche, en sautant de temps en temps ; Bob attend.
+        // Alice va vers l'objet le plus proche, en sautant ; Bob attend.
         let (_, mut items) = seen(&clients[0], pickup);
         let me = clients[0]
             .player()
@@ -93,7 +95,20 @@ fn play(template: &str, scene: &str, view: OnlineView, pickup: &str) {
         {
             let axis = |d: f32| if d.abs() < 0.2 { 0 } else { d.signum() as i8 };
             input = MoveInput::new(axis(item.x - me.x), axis(item.y - me.y));
-            if start.elapsed().as_millis() % 1000 < 300 {
+            // De côté, l'objet est sur une plateforme : sous elle, un saut se cogne. Elle recule
+            // et saute avec de l'élan, où qu'elle en soit (l'heure du saut n'y change rien).
+            let away = (item.x - me.x).abs();
+            let above = item.y - me.y > 1.0;
+            back = side && above && (away < 3.0 || back && away < 4.8);
+            if back {
+                input = MoveInput::new(-axis(item.x - me.x + 0.3), 0);
+            }
+            let jump = if side {
+                !back && away < 4.8
+            } else {
+                start.elapsed().as_millis() % 1000 < 300
+            };
+            if jump {
                 input = input.with_buttons(BUTTON_WALK_JUMP);
             }
         }
