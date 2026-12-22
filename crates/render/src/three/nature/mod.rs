@@ -242,6 +242,12 @@ impl GrassPatch {
     }
 }
 
+/// Inverse calculé en `f64` : en `f32`, une caméra à 1 km de l'origine de l'image fausse la direction
+/// de chaque pixel, et les nuages de l'horizon, à plus de 100 km, glissent (phase 113).
+fn exact_inverse(view_proj: glam::Mat4) -> glam::Mat4 {
+    view_proj.as_dmat4().inverse().as_mat4()
+}
+
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct NatureUniform {
@@ -659,7 +665,7 @@ impl NatureRenderer {
         let background = Vec3::new(clear[0] as f32, clear[1] as f32, clear[2] as f32);
         let uniform = NatureUniform {
             view_proj: view_proj.to_cols_array_2d(),
-            inv_view_proj: view_proj.inverse().to_cols_array_2d(),
+            inv_view_proj: exact_inverse(view_proj).to_cols_array_2d(),
             camera: camera.position.extend(time).to_array(),
             sun: (-light.direction)
                 .normalize_or(Vec3::Y)
@@ -703,7 +709,7 @@ impl NatureRenderer {
         let fog = sky.fog_color();
         let uniform = NatureUniform {
             view_proj: view_proj.to_cols_array_2d(),
-            inv_view_proj: view_proj.inverse().to_cols_array_2d(),
+            inv_view_proj: exact_inverse(view_proj).to_cols_array_2d(),
             camera: camera.position.extend(sky.time).to_array(),
             sun: to_sun.extend(sky.night()).to_array(),
             sun_color: [
