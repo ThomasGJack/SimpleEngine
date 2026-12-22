@@ -28,6 +28,7 @@ se_mcp = { workspace = true, optional = true }
 se_nav.workspace = true
 se_populate.workspace = true
 se_build.workspace = true
+se_starter.workspace = true
 se_mods.workspace = true
 se_platform.workspace = true
 serde.workspace = true

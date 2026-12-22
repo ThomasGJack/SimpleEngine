@@ -314,6 +314,8 @@ declare audio: {
     set_mix: (mix: string?, fade: number?) -> (),
     -- Mixage demandé, ou nil.
     mix: () -> string?,
+    -- Écoute du joueur : "headphones" (son en relief tout autour de la tête), "speakers" (gauche et droite) ou "auto" (d'après le périphérique branché).
+    set_listening: (mode: string) -> (),
 }
 
 -- Traductions

@@ -62,19 +62,44 @@ fn is_engine_root(dir: &Path) -> bool {
     dir.join("assets/fonts").is_dir() && dir.join("examples").is_dir()
 }
 
-/// Racine du moteur qui contient `assets/` et `examples/`, cherchée au-dessus de l'exécutable
-/// en cours : le dossier de version installé (`bin/editor`) ou le dépôt (`target/debug/editor`).
-/// Compilé en debug avec un dossier `target` hors du dépôt : le dépôt d'origine.
-#[must_use]
-pub fn engine_root() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    exe.ancestors()
-        .skip(1)
-        .take(ENGINE_ROOT_DEPTH)
+fn engine_root_above(path: &Path) -> Option<PathBuf> {
+    path.ancestors()
+        .take(ENGINE_ROOT_DEPTH + 1)
         .find(|dir| is_engine_root(dir))
         .map(Path::to_path_buf)
-        .or_else(|| {
-            let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-            (cfg!(debug_assertions) && is_engine_root(&repo)).then_some(repo)
-        })
+}
+
+/// Racine du moteur, qui contient `assets/` et `examples/`. Cherchée au-dessus du paquet lancé
+/// par Cargo (`cargo run`, `cargo test`), puis de l'exécutable en cours : le dossier de version
+/// installé (`bin/editor`) ou le dépôt (`target/debug/editor`). Avec un dossier `target` hors
+/// du dépôt : au-dessus du dossier courant, puis (en debug seulement) le dépôt d'origine. Un
+/// exécutable distribué ne contient donc pas le chemin du dépôt où il a été compilé.
+#[must_use]
+pub fn engine_root() -> Option<PathBuf> {
+    [
+        env_dir("CARGO_MANIFEST_DIR"),
+        std::env::current_exe().ok(),
+        std::env::current_dir().ok(),
+    ]
+    .into_iter()
+    .flatten()
+    .find_map(|path| engine_root_above(&path))
+    .or_else(source_root)
+}
+
+#[cfg(debug_assertions)]
+fn source_root() -> Option<PathBuf> {
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    is_engine_root(&repo).then_some(repo)
+}
+
+#[cfg(not(debug_assertions))]
+fn source_root() -> Option<PathBuf> {
+    None
+}
+
+/// Dossier `assets/` du moteur, ou `assets` dans le dossier courant s'il est introuvable.
+#[must_use]
+pub fn engine_assets() -> PathBuf {
+    engine_root().unwrap_or_default().join("assets")
 }

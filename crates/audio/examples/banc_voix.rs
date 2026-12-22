@@ -21,7 +21,7 @@ fn hearing(distance: f32, pan: f32) -> Hearing {
         transmission: 1.0,
         cutoff_hz: 20_000.0 - distance * 150.0,
         reverb_send: 0.2,
-        source_zone: None,
+        ..Hearing::default()
     }
 }
 
@@ -30,6 +30,8 @@ const FRAME_MS: f64 = 1000.0 / 60.0;
 
 struct Run {
     frame_ms: f64,
+    /// Part du jeu : ce qu'on entend de chaque source, envoyé au fil audio.
+    update_ms: f64,
     worst_ms: f64,
     real: usize,
     revived: u64,
@@ -58,7 +60,7 @@ fn run(sounds: usize, max_real: usize, frames: usize) -> Result<Run> {
             &hearing(d, (x / d.max(1.0)).clamp(-1.0, 1.0)),
         )?);
     }
-    let (mut total, mut worst) = (0.0f64, 0.0f64);
+    let (mut total, mut worst, mut update) = (0.0f64, 0.0f64, 0.0f64);
     let mut real = 0;
     for f in 0..frames {
         // L'auditeur traverse la scène.
@@ -70,6 +72,7 @@ fn run(sounds: usize, max_real: usize, frames: usize) -> Result<Run> {
             audio.update_voice(*id, &hearing(d, (dx / d.max(1.0)).clamp(-1.0, 1.0)));
         }
         audio.rebalance(1.0 / 60.0);
+        update += t.elapsed().as_secs_f64() * 1e3;
         // 1/60 s de son à 48 kHz ≈ 6 blocs de 128 images.
         audio.render_silent(6);
         let ms = t.elapsed().as_secs_f64() * 1e3;
@@ -79,6 +82,7 @@ fn run(sounds: usize, max_real: usize, frames: usize) -> Result<Run> {
     }
     Ok(Run {
         frame_ms: total / frames as f64,
+        update_ms: update / frames as f64,
         worst_ms: worst,
         real,
         revived: audio.voice_stats().revived,
@@ -96,11 +100,12 @@ fn main() -> Result<()> {
     let all = run(sounds, sounds, frames)?;
     println!(
         "{{\"sons\":{sounds},\"images\":{frames},\
-         \"plafond\":{{\"voix_reelles\":{cap},\"max_reelles\":{},\"ms_par_image\":{:.3},\"pire_ms\":{:.3},\"reprises\":{}}},\
+         \"plafond\":{{\"voix_reelles\":{cap},\"max_reelles\":{},\"ms_par_image\":{:.3},\"dont_mise_a_jour\":{:.3},\"pire_ms\":{:.3},\"reprises\":{}}},\
          \"sans_plafond\":{{\"max_reelles\":{},\"ms_par_image\":{:.3},\"pire_ms\":{:.3}}},\
          \"gain\":{:.2},\"part_temps_reel\":{:.3},\"budget_part\":0.25,\"tient_le_budget\":{}}}",
         capped.real,
         capped.frame_ms,
+        capped.update_ms,
         capped.worst_ms,
         capped.revived,
         all.real,
