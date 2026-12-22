@@ -149,6 +149,11 @@ pub fn report_events(world: &mut World, events: &[FlowEvent]) {
                 key: key.clone(),
                 value: serde_json::to_value(value).unwrap_or_default(),
             }),
+            // Clic sur une carte : `on_ui_change(carte, {x, y})`, en mètres.
+            FlowEvent::MapClicked { key, position } => Some(Signal::UiChange {
+                key: key.clone(),
+                value: json!(position),
+            }),
             _ => None,
         })
         .collect();

@@ -24,7 +24,7 @@ pub const ACCESSIBILITY_FILE: &str = "accessibility.toml";
 pub const SUBTITLE_SCALE_RANGE: (f32, f32) = (0.75, 2.0);
 
 /// Réglages d'accessibilité du joueur.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, bevy_ecs::resource::Resource)]
 #[serde(default, deny_unknown_fields)]
 pub struct AccessibilitySettings {
     /// Version du format.

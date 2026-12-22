@@ -1455,8 +1455,9 @@ impl App {
             &mut load,
         )?;
         self.sprite_count = sprites.len();
-        // Phase 64 : filtre daltonisme du projet (assets/accessibility.toml, relu à chaud).
-        renderer.sprites_mut().color_matrix = self.game_io.accessibility.color_matrix();
+        // Phase 64 : filtre daltonisme du joueur ou du projet.
+        renderer.sprites_mut().color_matrix =
+            client::accessibility::color_matrix(&self.engine.world);
         if !views.is_empty() {
             // Phase 131 : une vue par joueur.
             let rects: Vec<_> = views.iter().map(|(v, _)| v.rect).collect();

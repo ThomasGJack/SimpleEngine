@@ -301,6 +301,7 @@ impl Viewport {
             TextureTarget {
                 gpu,
                 three: &mut three.renderer,
+                sprites: &mut self.sprites,
                 encoder: &mut encoder,
                 view,
                 size: *size,

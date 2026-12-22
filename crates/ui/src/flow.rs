@@ -127,6 +127,20 @@ impl Layer {
             .collect()
     }
 
+    /// Demandes des cartes de l'écran.
+    fn map_requests(&self) -> impl Iterator<Item = MapRequest<'_>> {
+        self.bindings.maps.iter().filter_map(|(id, source)| {
+            let UiValue::Number(range) = self.ui.value(*id) else {
+                return None;
+            };
+            Some(MapRequest {
+                source,
+                range: range as f32,
+                screen: &self.name,
+            })
+        })
+    }
+
     /// Voir [`UiFlow::update_maps`].
     pub fn update_maps(&mut self, view: &mut dyn FnMut(&MapRequest<'_>) -> MapView) {
         for (id, source) in &self.bindings.maps {
@@ -177,6 +191,8 @@ pub struct UiFlow {
     /// [`UiFlow::advance`] est appelé : les écrans s'animent. Sinon (captures, tests, serveur),
     /// un écran ouvert est tout de suite posé.
     animated: bool,
+    /// Augmente quand un écran, le thème, la langue ou l'accessibilité change.
+    revision: u64,
 }
 
 fn mtime(path: &Path) -> Option<SystemTime> {
@@ -207,6 +223,7 @@ impl UiFlow {
             theme_stamp: None,
             leaving: Vec::new(),
             animated: false,
+            revision: 0,
         };
         flow.scan()?;
         Ok(flow)
@@ -267,6 +284,7 @@ impl UiFlow {
                 Err(e) => self.errors.push(e.to_string()),
             }
         }
+        self.revision += u64::from(!changed.is_empty());
         for name in &changed {
             self.rebuild(name)?;
         }
@@ -323,7 +341,26 @@ impl UiFlow {
         self.rebuild_open()
     }
 
+    /// Réglages d'accessibilité des écrans.
+    #[must_use]
+    pub fn accessibility(&self) -> &AccessibilitySettings {
+        &self.accessibility
+    }
+
+    /// Mémorise une valeur sans événement (réglage déjà appliqué par le jeu) : les écrans
+    /// ouverts et les suivants la montrent.
+    pub fn remember(&mut self, key: &str, value: UiValue) {
+        for l in &mut self.layers {
+            if let Some(id) = l.ui.find(key) {
+                // Widget d'un autre genre sous ce nom : sa valeur reste.
+                let _ = l.ui.set_value(id, value.clone());
+            }
+        }
+        self.values.insert(key.to_owned(), value);
+    }
+
     fn rebuild_open(&mut self) -> Result<(), UiError> {
+        self.revision += 1;
         let mut open = self.stack();
         open.sort();
         open.dedup();
@@ -393,6 +430,7 @@ impl UiFlow {
         doc.validate(&doc.name)?;
         let name = doc.name.clone();
         self.docs.insert(name.clone(), (doc, None));
+        self.revision += 1;
         self.rebuild(&name)
     }
 
@@ -415,6 +453,47 @@ impl UiFlow {
         let mut layer = self.build(name)?;
         layer.ui.layout(size.x, size.y)?;
         Ok(layer)
+    }
+
+    /// Numéro de l'apparence des écrans : un panneau construit avant un changement de fichier,
+    /// de thème, de langue ou d'accessibilité est à refaire.
+    #[must_use]
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Une image d'un panneau hors de la pile : mêmes entrées, actions et valeurs que les
+    /// écrans. `replace:<écran>` change le contenu du panneau, `open:<écran>` ouvre l'écran
+    /// devant le joueur.
+    ///
+    /// # Errors
+    /// Mise en page ou ouverture d'écran.
+    pub fn panel_frame(
+        &mut self,
+        panel: Layer,
+        input: &UiInput,
+        size: Vec2,
+    ) -> (Layer, Result<Vec<FlowEvent>, UiError>) {
+        // Le panneau prend la place de la pile le temps de l'image. Il est aussi gardé au fond :
+        // `reset` et `replace` ne laissent jamais la pile vide.
+        let before = (self.size, self.animated);
+        let layers = std::mem::replace(&mut self.layers, vec![panel]);
+        let leaving = std::mem::take(&mut self.leaving);
+        let pending = std::mem::take(&mut self.pending);
+        let held = self.held.take();
+        self.animated = false;
+        let result = self.frame(input, size);
+        (self.size, self.animated) = before;
+        self.leaving = leaving;
+        self.held = held;
+        let queued = std::mem::replace(&mut self.pending, pending);
+        self.pending.extend(queued);
+        let mut shown = std::mem::replace(&mut self.layers, layers);
+        let panel = shown.remove(0);
+        for layer in shown {
+            self.enter(layer);
+        }
+        (panel, result)
     }
 
     fn build(&self, name: &str) -> Result<Layer, UiError> {
@@ -639,6 +718,23 @@ impl UiFlow {
         for layer in &mut self.layers {
             layer.update_maps(view);
         }
+    }
+
+    /// Cartes des écrans ouverts, dans l'ordre où [`UiFlow::update_maps`] les demande.
+    #[must_use]
+    pub fn map_requests(&self) -> Vec<MapRequest<'_>> {
+        self.layers.iter().flat_map(Layer::map_requests).collect()
+    }
+
+    /// Valeur d'un widget d'un écran ouvert (n'importe où dans la pile), sinon la valeur
+    /// mémorisée.
+    #[must_use]
+    pub fn setting(&self, key: &str) -> Option<UiValue> {
+        self.layers
+            .iter()
+            .rev()
+            .find_map(|l| Some(l.ui.value(l.ui.find(key)?)))
+            .or_else(|| self.values.get(key).cloned())
     }
 
     /// `true` si un écran ouvert montre une carte.

@@ -814,6 +814,7 @@ dependencies = [
  "se_chat",
  "se_cine",
  "se_cloth",
+ "se_color",
  "se_combat",
  "se_command",
  "se_core",
