@@ -481,13 +481,13 @@ fn flag(args: &Map<String, Value>, key: &str) -> bool {
 }
 
 /// Dossier `folder` (absolu), ou le dossier de projets par défaut.
-fn folder(args: &Map<String, Value>) -> Result<PathBuf, String> {
+fn folder(args: &Map<String, Value>, default: &Path) -> Result<PathBuf, String> {
     match text(args, "folder")? {
-        None => Ok(se_starter::default_projects_dir()),
+        None => Ok(default.to_path_buf()),
         Some(f) if Path::new(f).is_absolute() => Ok(PathBuf::from(f)),
         Some(f) => Err(format!(
             "« folder » doit être un chemin absolu ; reçu « {f} », dossier par défaut : {}",
-            se_starter::default_projects_dir().display()
+            default.display()
         )),
     }
 }
@@ -906,7 +906,7 @@ impl EditorState {
             "create_project" => {
                 let name = required(args, "name")?.to_owned();
                 let template = text(args, "template")?.unwrap_or(se_starter::TEMPLATES[0].id);
-                let parent = folder(args)?;
+                let parent = folder(args, &self.projects_dir)?;
                 self.check_saved(args)?;
                 self.create_project(&name, &parent, template)?;
                 Ok(self.project_json().to_string())
@@ -937,7 +937,7 @@ impl EditorState {
             }
             "open_example" => {
                 let id = required(args, "id")?.to_owned();
-                let parent = folder(args)?;
+                let parent = folder(args, &self.projects_dir)?;
                 self.check_saved(args)?;
                 self.open_example(&id, &parent)?;
                 Ok(self.project_json().to_string())
@@ -962,7 +962,7 @@ impl EditorState {
                     .ok_or_else(|| "script impossible à créer : voir read_console".to_owned())
             }
             "tutorial_start" => {
-                let parent = folder(args)?;
+                let parent = folder(args, &self.projects_dir)?;
                 self.check_saved(args)?;
                 self.start_tutorial(&parent, flag(args, "resume"))?;
                 Ok(self.tutorial_status().to_string())

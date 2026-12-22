@@ -46,8 +46,11 @@ pub fn folder_name(name: &str) -> Result<String, StarterError> {
 /// Dossier où sera créé le projet `name` dans `parent`, vérifié : libre ou vide.
 ///
 /// # Errors
-/// Nom invalide, dossier déjà rempli.
+/// Nom invalide, dossier `parent` relatif, dossier déjà rempli.
 pub fn planned_dir(name: &str, parent: &Path) -> Result<PathBuf, StarterError> {
+    if !parent.is_absolute() {
+        return Err(StarterError::RelativeFolder(parent.to_path_buf()));
+    }
     let dir = parent.join(folder_name(name)?);
     let used = match std::fs::read_dir(&dir) {
         Ok(mut entries) => entries.next().is_some(),

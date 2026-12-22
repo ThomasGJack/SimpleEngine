@@ -215,6 +215,8 @@ pub struct EditorState {
     pub project_generation: u64,
     /// Liste des projets récents.
     pub recent_file: PathBuf,
+    /// Dossier proposé pour les nouveaux projets, les copies d'exemples et le tutoriel.
+    pub projects_dir: PathBuf,
     /// Tutoriel interactif en cours (phase 109).
     pub tutorial: Option<crate::tutorial::Tutorial>,
     /// Partie à plusieurs lancée par l'éditeur (phase 108).
@@ -365,6 +367,7 @@ impl EditorState {
             project: None,
             project_generation: 0,
             recent_file: se_starter::RecentProjects::default_file(),
+            projects_dir: se_starter::default_projects_dir(),
             tutorial: None,
             local_match: None,
         };

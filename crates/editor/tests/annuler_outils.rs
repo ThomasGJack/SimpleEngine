@@ -16,8 +16,7 @@ use editor::state::{EditorState, PlayMode};
 use hasard::{Rng, gaps_beyond, seeds, shot};
 use serde_json::{Map, Value, json};
 
-/// Programmes, réseau, longs calculs, outils qui annulent, ou qui créent un projet dans les
-/// documents de la personne.
+/// Programmes, réseau, longs calculs, ou outils dont l'annulation est le métier.
 const SKIPPED: &[&str] = &[
     "backup_now",
     "build_game",
@@ -31,9 +30,7 @@ const SKIPPED: &[&str] = &[
     "redo",
     "run_blender_script",
     "screenshot_path_traced",
-    "create_project",
     "test_panic",
-    "tutorial_start",
     "undo",
 ];
 
@@ -129,6 +126,7 @@ fn arguments(schema: &Value, ids: &[u64], rng: &mut Rng) -> Value {
 fn open(dir: &Path) -> EditorState {
     let mut state = EditorState::new(dir.join("assets"), dir.join("mcp.toml")).unwrap();
     state.recent_file = dir.join("projets.json");
+    state.projects_dir = dir.to_path_buf();
     state.open_scene(&dir.join("assets/scenes/essai.sescene"));
     state
 }

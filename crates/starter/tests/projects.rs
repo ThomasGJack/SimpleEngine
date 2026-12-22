@@ -104,6 +104,10 @@ fn bad_requests_explain_what_to_do() {
     // Un dossier vide convient.
     std::fs::create_dir(parent.join("Vide")).unwrap();
     assert!(planned_dir("Vide", &parent).is_ok());
+    // Un dossier relatif créait le projet dans le dossier où tourne l'éditeur.
+    let err = create_project("Jeu", "caisse".as_ref(), "plateforme-2d").unwrap_err();
+    assert!(err.to_string().contains("dossier complet"), "{err}");
+    assert!(!std::path::Path::new("caisse").exists());
     std::fs::remove_dir_all(&parent).unwrap();
 }
 

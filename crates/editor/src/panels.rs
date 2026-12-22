@@ -1162,7 +1162,7 @@ impl EditorUi {
                 });
             });
             ui.menu_button("Aide", |ui| {
-                let parent = se_starter::default_projects_dir();
+                let parent = state.projects_dir.clone();
                 if state.tutorial.is_none()
                     && state.tutorial_resumable()
                     && ui.button("Reprendre le tutoriel").clicked()

@@ -8,6 +8,9 @@ pub enum StarterError {
     /// Nom vide ou sans caractère utilisable.
     #[error("nom de projet « {0} » invalide : il faut au moins une lettre ou un chiffre")]
     BadName(String),
+    /// Dossier incomplet : le projet irait dans le dossier où tourne le programme.
+    #[error("dossier « {} » incomplet : indiquer un dossier complet, ex. {}", .0.display(), crate::default_projects_dir().display())]
+    RelativeFolder(PathBuf),
     /// Modèle inconnu.
     #[error("modèle « {name} » inconnu ; modèles disponibles : {known}")]
     UnknownTemplate {
