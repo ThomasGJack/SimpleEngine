@@ -6,8 +6,8 @@ use glam::Vec3;
 use se_command::IdAllocator;
 use se_core::Engine;
 use se_ecs::{
-    EntityId, FlowEdge, FlowPool, LiquidFlow, LiquidGate, LiquidLayer, LiquidSource, LiquidTank,
-    Transform3d, Water,
+    Climate, EntityId, Environment, FlowEdge, FlowPool, LiquidFlow, LiquidGate, LiquidLayer,
+    LiquidSource, LiquidTank, Transform3d, Water, Weather, YearClock,
 };
 use se_liquid::{FlowField, install_liquids};
 use se_physics::{
@@ -286,6 +286,47 @@ fn rain_fills_a_closed_yard() {
     (flow.rain, flow.absorption) = (0.0, 720.0);
     run(&mut engine, 60.0);
     assert!(volume(&engine, wet) < 1e-3, "{}", volume(&engine, wet));
+}
+
+/// La pluie de la météo remplit un lac, pas une nappe de pétrole ; la neige attend au sol, puis sa
+/// fonte rejoint l'eau pendant la journée.
+#[test]
+fn only_rain_and_melting_snow_feed_the_water() {
+    let day = 100.0;
+    let gained = |liquid: &str, weather: Weather, melt: f32| {
+        let mut engine = engine();
+        engine.world.spawn((
+            Environment {
+                weather,
+                year: Some(YearClock {
+                    seconds_per_day: day,
+                    ..YearClock::default()
+                }),
+                ..Environment::default()
+            },
+            Climate {
+                melt,
+                ..Climate::default()
+            },
+        ));
+        let wet = flow(
+            &mut engine,
+            LiquidFlow {
+                liquid: liquid.to_owned(),
+                ..walled([10.0, 10.0], 1.0)
+            },
+        );
+        run(&mut engine, day);
+        // Hauteur moyenne (mm).
+        volume(&engine, wet) * 10.0
+    };
+    // Moins de 0,05 mm attend toujours son tour.
+    let rain = gained("water", Weather::Rain, 0.0);
+    assert!((rain - 12.0 * 100.0 / 3600.0).abs() < 0.06, "{rain} mm");
+    assert_eq!(gained("crude_oil_light", Weather::Rain, 0.0), 0.0);
+    assert_eq!(gained("water", Weather::Snow, 0.0), 0.0);
+    let thaw = gained("water", Weather::Clear, 8.0);
+    assert!((thaw - 8.0).abs() < 0.1, "{thaw} mm");
 }
 
 /// Le courant emporte une caisse, une bille d'acier reste au fond.

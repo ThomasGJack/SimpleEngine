@@ -9,8 +9,8 @@ use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_command::entity_by_id;
 use se_ecs::{
-    EntityId, Environment, FlowEdge, LiquidFlow, LiquidGate, LiquidSource, LiquidTank,
-    LocalTransform, Parent, Transform3d,
+    Climate, EntityId, Environment, FlowEdge, LiquidFlow, LiquidGate, LiquidSource, LiquidTank,
+    LivingSky, LocalTransform, Parent, Transform3d, Weather,
 };
 use se_physics::{CollisionLayer, Physics3d, RigidBody3d, Scenery3d};
 use se_terrain::TerrainSolids;
@@ -617,6 +617,42 @@ fn splash(
     world.entity_mut(entity).insert(drops);
 }
 
+/// Eau reçue du ciel et de la neige qui fond (mm/h). La neige qui tombe reste au sol.
+fn from_the_sky(
+    env: &Environment,
+    sky: Option<&LivingSky>,
+    climate: Option<&Climate>,
+    flow: &LiquidFlow,
+    center: Vec3,
+) -> f64 {
+    let rain = if let Some(sky) = sky {
+        // Averses et orages ne mouillent que là où ils passent : moyenne de cinq endroits.
+        let now = se_sky::SkyNow::new(sky, env);
+        let [w, h] = flow.size.map(|s| f64::from(s) * 0.3);
+        let places = [(0.0, 0.0), (w, h), (-w, h), (w, -h), (-w, -h)];
+        let falls = places.map(|(x, z)| {
+            let here = now.sample(f64::from(center.x) + x, f64::from(center.z) + z);
+            if here.snowing {
+                0.0
+            } else {
+                f64::from(here.rain)
+            }
+        });
+        falls.iter().sum::<f64>() / falls.len() as f64
+    } else if env.weather == Weather::Snow {
+        0.0
+    } else {
+        f64::from(env.weather.precipitation()) * DOWNPOUR
+    };
+    let melt = match (climate, env.year) {
+        (Some(c), Some(y)) if y.seconds_per_day > 0.0 => {
+            f64::from(c.melt) * 3600.0 / f64::from(y.seconds_per_day)
+        }
+        _ => 0.0,
+    };
+    rain + melt
+}
+
 /// Un pas de toutes les étendues.
 pub(crate) fn step_flows(
     world: &mut World,
@@ -664,15 +700,22 @@ pub(crate) fn step_flows(
     gates.sort_by_key(|(id, e, ..)| (*id, *e));
     let gates: Vec<_> = gates.into_iter().map(|(_, e, g, t)| (e, g, t)).collect();
     lift_plates(world, &gates);
-    let weather = world
-        .query::<&Environment>()
-        .iter(world)
-        .next()
-        .map_or(0.0, |e| f64::from(e.weather.precipitation()) * DOWNPOUR);
+    let mut skies = world.query::<(&Environment, Option<&LivingSky>, Option<&Climate>)>();
+    let fresh = |flow: &LiquidFlow| matches!(flow.liquid.as_str(), "water" | "seawater");
+    let falling: Vec<f64> = match skies.iter(world).next() {
+        // Il pleut de l'eau : elle ne fait pas monter une lave ou une nappe de pétrole.
+        Some((env, sky, climate)) => (flows.iter())
+            .map(|(_, _, flow, at)| match fresh(flow) {
+                true => from_the_sky(env, sky, climate, flow, *at),
+                false => 0.0,
+            })
+            .collect(),
+        None => vec![0.0; flows.len()],
+    };
 
     // Ce que les pompes envoient ailleurs : cible, liquide, volume.
     let mut sent: Vec<(EntityId, String, f64)> = Vec::new();
-    for (entity, id, flow, center) in &flows {
+    for ((entity, id, flow, center), falling) in flows.iter().zip(falling) {
         let fluid = match cache.fluid(&flow.liquid) {
             Ok(fluid) => fluid,
             Err(e) => {
@@ -738,7 +781,7 @@ pub(crate) fn step_flows(
                 splash(world, &mut field, (*entity, flow), &entry);
             }
         }
-        field.step(flow, flowing, weather + f64::from(flow.rain), dt);
+        field.step(flow, flowing, falling + f64::from(flow.rain), dt);
         if flow.erosion > 0.0 {
             erode::step(world, &mut field, flow, &flowing, dt);
         }
