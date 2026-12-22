@@ -422,3 +422,16 @@ fn widgets_of(nodes: &[(egui::accesskit::NodeId, Node)], screen: Rect) -> Vec<Wi
     });
     list
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// L'éditeur passe de main en main par copie : trop gros, il déborde la pile d'un fil (2 Mo)
+    /// à l'ouverture d'un projet. Un gros champ se range dans une `Box`.
+    #[test]
+    fn the_editor_stays_small_enough_for_the_stack() {
+        let size = std::mem::size_of::<HeadlessEditor>();
+        assert!(size < 40_000, "{size} octets");
+    }
+}

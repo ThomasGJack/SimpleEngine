@@ -252,7 +252,7 @@ impl Renderer3d {
         });
         pass.set_bind_group(0, &self.groups.capture, &[slot_offset(target.view_slot)]);
         let [pipeline, skinned] = &self.capture_pipelines;
-        self.draw_models(&mut pass, groups, [pipeline, skinned], true);
+        self.draw_models(&mut pass, groups, [pipeline.get(), skinned.get()], true);
     }
 
     /// Sondes de GI : capture des 6 faces par lots, puis projection en harmoniques sphériques.
@@ -799,11 +799,7 @@ impl Renderer3d {
                 pass.set_bind_group(1, material, &[]);
                 pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-                pass.set_pipeline(match (morph, skinned) {
-                    (Some(_), false) => &set.morph,
-                    (Some(_), true) => &set.morph_skinned,
-                    (None, _) => set.get(transparent, skinned),
-                });
+                pass.set_pipeline(set.get(transparent, skinned, morph.is_some()));
                 draw(pass, mesh_index, mesh.index_count);
                 if g.outline && !transparent {
                     bind_scene(pass, None);

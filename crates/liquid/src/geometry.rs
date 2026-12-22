@@ -14,7 +14,8 @@ const CAP_RINGS: usize = 6;
 pub struct Cut {
     /// Volume (m³).
     pub volume: f32,
-    /// Centre de ce volume (monde).
+    /// Centre de ce volume, mesuré depuis le centre du solide, axes du monde : loin du centre
+    /// du monde, le bras de levier reste exact (phase 113).
     pub center: Vec3,
 }
 
@@ -57,7 +58,7 @@ pub struct Solid {
 #[derive(Debug, Clone, PartialEq)]
 enum Kind {
     Sphere(f32),
-    /// Faces convexes orientées vers l'extérieur, et rapport volume exact / volume du maillage.
+    /// Faces convexes orientées vers l'extérieur, mesurées depuis le centre du solide, et rapport volume exact / volume du maillage.
     Faces(Vec<Vec<Vec3>>, f32),
 }
 
@@ -82,7 +83,7 @@ impl Solid {
                     rotation,
                     half: h,
                     round: false,
-                    kind: Kind::Faces(world(box_faces(h), center, rotation), 1.0),
+                    kind: Kind::Faces(turned(box_faces(h), Vec3::ZERO, rotation), 1.0),
                 }
             }
             ColliderShape3d::Sphere { radius } => {
@@ -102,7 +103,7 @@ impl Solid {
                 radius,
             } => {
                 let (h, r) = (half_height * scale.y, radius * scale.x.max(scale.z));
-                let faces = world(capsule_faces(h, r), center, rotation);
+                let faces = turned(capsule_faces(h, r), Vec3::ZERO, rotation);
                 let volume = std::f32::consts::PI * r * r * (2.0 * h + 4.0 / 3.0 * r);
                 let meshed = below(&faces, f32::MAX).volume;
                 // Inertie d'une capsule, à quelques pour cent près celle de l'ellipsoïde englobant.
@@ -139,7 +140,7 @@ impl Solid {
             .flatten()
             .fold(Vec3::ZERO, |h, p| h.max((*p - body.center).abs()));
         let faces: Vec<Vec<Vec3>> = body.faces.iter().map(|f| f.to_vec()).collect();
-        let faces = world(faces, origin, rotation);
+        let faces = turned(faces, body.center, rotation);
         let meshed = below(&faces, f32::MAX).volume;
         (meshed > 0.0).then(|| Self {
             volume: body.volume,
@@ -152,7 +153,7 @@ impl Solid {
         })
     }
 
-    /// Polyèdre convexe quelconque : `faces` déjà placées dans le monde, `half` et
+    /// Polyèdre convexe quelconque : `faces` déjà tournées, mesurées depuis `center` ; `half` et
     /// `unit_inertia` dans son repère.
     #[must_use]
     pub fn convex(
@@ -174,13 +175,14 @@ impl Solid {
         }
     }
 
-    /// Partie sous l'altitude `level`.
+    /// Partie sous l'altitude `level` (monde).
     #[must_use]
     pub fn below(&self, level: f32) -> Cut {
+        let level = level - self.center.y;
         match &self.kind {
             Kind::Sphere(r) => {
                 // Calotte de hauteur h.
-                let h = (level - (self.center.y - r)).clamp(0.0, 2.0 * r);
+                let h = (level + r).clamp(0.0, 2.0 * r);
                 let volume = std::f32::consts::PI * h * h * (3.0 * r - h) / 3.0;
                 let offset = if h > 0.0 {
                     // Distance du centre de la sphère au centre de la calotte.
@@ -190,7 +192,7 @@ impl Solid {
                 };
                 Cut {
                     volume,
-                    center: self.center - Vec3::Y * offset,
+                    center: Vec3::NEG_Y * offset,
                 }
             }
             Kind::Faces(faces, correction) => {
@@ -216,7 +218,7 @@ impl Solid {
             Kind::Faces(faces, _) => faces
                 .iter()
                 .flatten()
-                .map(|p| (p.y - self.center.y).abs())
+                .map(|p| p.y.abs())
                 .fold(0.0, f32::max),
         }
     }
@@ -236,10 +238,11 @@ impl Solid {
     }
 }
 
-fn world(faces: Vec<Vec<Vec3>>, center: Vec3, rotation: Quat) -> Vec<Vec<Vec3>> {
+/// Faces tournées, mesurées depuis `center`.
+fn turned(faces: Vec<Vec<Vec3>>, center: Vec3, rotation: Quat) -> Vec<Vec<Vec3>> {
     let mut faces = faces;
     for p in faces.iter_mut().flatten() {
-        *p = center + rotation * *p;
+        *p = rotation * (*p - center);
     }
     faces
 }
@@ -357,13 +360,13 @@ mod tests {
     fn a_box_is_cut_exactly() {
         let cut = cube(Quat::IDENTITY).below(1.2);
         assert!((cut.volume - 0.7).abs() < 1e-5);
-        assert!((cut.center - Vec3::new(3.0, 0.85, -2.0)).length() < 1e-5);
+        assert!((cut.center - Vec3::new(0.0, -0.15, 0.0)).length() < 1e-5);
         // Coupée en son centre, une boîte tournée garde la moitié de son volume.
         let tilted = cube(Quat::from_euler(glam::EulerRot::YXZ, 0.7, 0.4, 1.1));
         assert!((tilted.below(1.0).volume - 0.5).abs() < 1e-5);
         let whole = tilted.below(10.0);
         assert!((whole.volume - 1.0).abs() < 1e-5);
-        assert!((whole.center - tilted.center).length() < 1e-5);
+        assert!(whole.center.length() < 1e-5);
         assert_eq!(tilted.below(-5.0).volume, 0.0);
     }
 
@@ -437,6 +440,6 @@ mod tests {
         let c = cube(Quat::IDENTITY);
         let slice = c.below(1.25).minus(c.below(0.75));
         assert!((slice.volume - 0.5).abs() < 1e-5);
-        assert!((slice.center.y - 1.0).abs() < 1e-5);
+        assert!(slice.center.y.abs() < 1e-5);
     }
 }

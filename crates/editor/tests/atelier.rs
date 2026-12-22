@@ -206,3 +206,20 @@ fn a_beginner_builds_tunes_and_drives_a_car() {
     desk.click("Traduire en pièces");
     assert!(desk.sees("Bateau de"), "{:?}", desk.texts);
 }
+
+#[test]
+fn a_beginner_sees_how_a_submarine_floats_and_pierces_it() {
+    let Ok(gpu) = GpuContext::new_headless() else {
+        assert!(std::env::var("SE_REQUIRE_GPU").is_err(), "pas de GPU");
+        return;
+    };
+    let mut desk = Desk::new(&gpu);
+    desk.click("sous-marin");
+    assert!(desk.sees("La coque cède à"), "{:?}", desk.texts);
+    assert!(desk.sees("Compartiment 3"), "{:?}", desk.texts);
+    desk.click("Percer");
+    assert!(desk.vehicle().1.machine.breach[0] > 0);
+    assert!(desk.sees("Boucher"));
+    desk.click("Vider l'eau");
+    assert_eq!(desk.vehicle().1.machine.breach, [0; 6]);
+}

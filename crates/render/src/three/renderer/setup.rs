@@ -345,17 +345,15 @@ impl Renderer3d {
                 &morph_pipeline_layout,
                 &glass_pipeline_layout,
             );
-            both(
-                || pbr_set(device, layouts, &shader, variant),
-                || {
-                    both(
-                        || outline_set(device, &pipeline_layout, &shader, 1),
-                        || capture_set(device, &pipeline_layout, &shader),
-                    )
-                },
+            let mut base = PbrSets::new();
+            add_pbr_set(&mut base, device, layouts, &shader, variant);
+            (
+                base,
+                outline_set(device, &pipeline_layout, &shader, 1),
+                capture_set(device, &pipeline_layout, &shader),
             )
         };
-        let ((lueur, rt), ((base, (outlines, capture_pipelines)), others)) = both(
+        let ((lueur, rt), ((base, outlines, capture_pipelines), others)) = both(
             || {
                 both(
                     || LueurRenderer::new(gpu, gpu.ray_tracing().ray_query),
@@ -422,7 +420,6 @@ impl Renderer3d {
         );
         let ((post, effects), ((maille, massive), (nature, (upscaler, volumes)))) = others;
         let post = post?;
-        let base = vec![(variant, base)];
         let outlines = vec![(1, outlines)];
         let myriade = MyriadeGpu::new(device);
         myriade.write_lobes(&gpu.queue);
@@ -584,6 +581,8 @@ impl Renderer3d {
             shadow_pipeline_layout,
             occlusion_pause: 0,
             prepared_msaa: None,
+            background: BackgroundWork::default(),
+            background_planned: false,
             loading_frame: true,
             pipeline_stutters: 0,
             myriade,
@@ -624,16 +623,30 @@ impl Renderer3d {
     }
 
     /// Phase 120 : crée d'avance tous les pipelines qu'une partie peut demander avec
-    /// `settings` : passes à l'échantillonnage MSAA choisi et sans MSAA (dernier palier de la
-    /// qualité automatique), ciel, herbe et eau, foule, Maille. Appelé tout seul avant la
-    /// première image continue ; sans effet ensuite tant que les réglages ne changent pas.
-    /// À appeler pendant un écran de chargement pour choisir le moment.
+    /// `settings`, et attend. À appeler pendant un écran de chargement ; sinon, le moteur crée
+    /// ce que montre la première image, puis le reste à côté du jeu.
     pub fn prepare_pipelines(&mut self, gpu: &GpuContext, settings: &PostSettings) {
+        self.plan_pipelines(gpu, settings);
+        self.start_background();
+        self.finish_pipelines();
+    }
+
+    /// Attend la fin des créations lancées à côté du jeu depuis la deuxième image.
+    pub fn finish_pipelines(&mut self) {
+        self.background.finish();
+    }
+
+    /// Prévoit les pipelines d'une partie avec `settings` : passes à l'échantillonnage MSAA
+    /// choisi et sans MSAA (dernier palier de la qualité automatique), ciel, herbe et eau,
+    /// foule, Maille. Les plus longs ([`Later`]) attendent d'être utiles. Sans effet tant que
+    /// les réglages ne changent pas.
+    pub(super) fn plan_pipelines(&mut self, gpu: &GpuContext, settings: &PostSettings) {
         let msaa = self.post.msaa_for(settings.msaa);
         if self.prepared_msaa == Some(msaa) {
             return;
         }
         self.prepared_msaa = Some(msaa);
+        self.background_planned = true;
         self.crowd.get_or_insert_with(|| {
             CrowdRenderer::new(gpu, &self.scene_layout, &self.shadow_layout)
         });
@@ -660,6 +673,36 @@ impl Renderer3d {
                 layers_and_style: true,
             },
         );
+    }
+
+    /// Lance à côté du jeu la création des pipelines prévus que rien n'a encore demandés.
+    pub(super) fn start_background(&mut self) {
+        if !std::mem::take(&mut self.background_planned) {
+            return;
+        }
+        let mut jobs = Vec::new();
+        let custom = self.custom.values().map(|c| &c.pipelines);
+        let traced = self.rt.iter().map(|rt| &rt.pipelines);
+        for (variant, set) in std::iter::once(&self.base)
+            .chain(custom)
+            .chain(traced)
+            .flatten()
+        {
+            // Un réglage abandonné ne reviendra sans doute pas.
+            if variant.samples == 1 || Some(variant.samples) == self.prepared_msaa {
+                set.plan(&mut jobs);
+            }
+        }
+        for slot in &self.capture_pipelines {
+            slot.plan(&mut jobs);
+        }
+        if let Some(crowd) = &self.crowd {
+            crowd.plan(&mut jobs);
+        }
+        if let Some(liquid) = &self.liquid {
+            liquid.plan(&mut jobs);
+        }
+        self.background.run(jobs);
     }
 
     /// Phase 147 : dessine `frame` hors écran et attend le GPU. Les shaders sont ensuite
@@ -707,22 +750,19 @@ impl Renderer3d {
             &self.pbr_morph_layout,
             &self.pbr_glass_layout,
         );
-        if for_variant(&self.base, variant).is_none() {
-            let set = pbr_set(device, layouts, &self.base_module, variant);
-            self.base.push((variant, set));
-        }
+        add_pbr_set(&mut self.base, device, layouts, &self.base_module, variant);
         for custom in self.custom.values_mut() {
-            if for_variant(&custom.pipelines, variant).is_none() {
-                let set = pbr_set(device, layouts, &custom.module, variant);
-                custom.pipelines.push((variant, set));
-            }
+            add_pbr_set(
+                &mut custom.pipelines,
+                device,
+                layouts,
+                &custom.module,
+                variant,
+            );
         }
-        if let Some(rt) = self.rt.as_mut()
-            && for_variant(&rt.pipelines, variant).is_none()
-        {
+        if let Some(rt) = self.rt.as_mut() {
             let layouts = (&rt.layouts.0, &rt.layouts.1, &rt.layouts.2);
-            let set = pbr_set(device, layouts, &rt.module, variant);
-            rt.pipelines.push((variant, set));
+            add_pbr_set(&mut rt.pipelines, device, layouts, &rt.module, variant);
         }
     }
 

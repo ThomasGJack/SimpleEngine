@@ -37,6 +37,10 @@ pub struct WindowRecovery {
     perf_overlay: bool,
     hdr: HdrRequest,
     reason: String,
+    /// Garde le pilote chargé jusqu'à la réouverture : le décharger puis le relire du disque peut
+    /// prendre des secondes. Rendu au premier échec, au cas où le pilote viendrait d'être mis à
+    /// jour.
+    driver: Option<wgpu::Instance>,
 }
 
 impl WindowRecovery {
@@ -51,9 +55,10 @@ impl WindowRecovery {
     ///
     /// # Errors
     /// Voir [`WindowRenderer::new`].
-    pub fn restore(&self) -> Result<WindowRenderer, RenderError> {
-        let mut renderer =
-            pollster::block_on(WindowRenderer::new_async(self.window.clone(), self.hdr))?;
+    pub fn restore(&mut self) -> Result<WindowRenderer, RenderError> {
+        let opened = pollster::block_on(WindowRenderer::new_async(self.window.clone(), self.hdr));
+        self.driver = None;
+        let mut renderer = opened?;
         renderer.sprites.set_default_filter(self.filter);
         renderer.config.present_mode = self.present_mode;
         renderer.config.desired_maximum_frame_latency = self.frame_latency;
@@ -116,6 +121,7 @@ impl WindowRenderer {
                 .lost()
                 .unwrap_or_else(|| "rendu relancé".to_owned()),
             window: self.window.clone(),
+            driver: Some(self.gpu.instance.clone()),
         }
     }
 

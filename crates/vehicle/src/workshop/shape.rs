@@ -18,6 +18,7 @@ pub(super) const GLASS: Color = [0.03, 0.05, 0.08, 1.0];
 pub(super) const SEAT: Color = [0.12, 0.08, 0.06, 1.0];
 pub(super) const LIGHT: Color = [1.0, 0.95, 0.8, 1.0];
 pub(super) const TAIL_LIGHT: Color = [0.55, 0.01, 0.01, 1.0];
+pub(super) const CLOTH: Color = [0.85, 0.84, 0.8, 1.0];
 
 /// Couleur de la carrosserie selon la famille.
 fn paint(family: VehicleKind) -> Color {
@@ -392,30 +393,18 @@ fn draw(k: &mut Sketch, look: Look, design: &Design, part: &Part, pose: Pose, co
                 k.loft(pose, &glass, 0.8, GLASS);
             }
         }
-        PartKind::Hull if design.family == VehicleKind::Submarine => {
-            let ring = |t: f32, r: f32| (t * h.z, r * h.x, -r * h.y, r * h.y);
-            let sections = [
-                ring(-1.0, 0.2),
-                ring(-0.95, 0.52),
-                ring(-0.8, 0.82),
-                ring(-0.6, 0.98),
-                ring(-0.4, 1.0),
-                ring(0.4, 1.0),
-                ring(0.7, 0.8),
-                ring(1.0, 0.2),
-            ];
-            k.loft(pose, &sections, 1.0, color);
-        }
         PartKind::Hull => {
-            // Étrave relevée, fond en V adouci, tableau arrière droit.
-            let sections = [
-                (-h.z, h.x * 0.06, h.y * 0.55, h.y * 1.15),
-                (-h.z * 0.8, h.x * 0.45, -h.y * 0.1, h.y * 1.1),
-                (-h.z * 0.5, h.x * 0.82, -h.y * 0.75, h.y * 1.04),
-                (-h.z * 0.1, h.x, -h.y, h.y),
-                (h.z, h.x * 0.95, -h.y, h.y),
-            ];
-            k.loft(pose, &sections, 0.45, color);
+            // Le volume qui flotte est celui qu'on voit.
+            let tube = design.family == VehicleKind::Submarine;
+            let form = part.hull(tube, 1, Quat::IDENTITY);
+            let mesh = k.mesh(color);
+            for face in &form.faces {
+                let corners = face.map(|i| pose.at + pose.turn * form.points[usize::from(i)]);
+                triangle(mesh, corners);
+            }
+            if tube || !part.sections.is_empty() {
+                return;
+            }
             let deck = Pose {
                 at: pose.at + pose.turn * Vec3::new(0.0, h.y * 0.97, h.z * 0.3),
                 ..pose
@@ -498,6 +487,26 @@ fn draw(k: &mut Sketch, look: Look, design: &Design, part: &Part, pose: Pose, co
             let up = pose.turn * Vec3::Y * h.y;
             k.rod(pose.at - up, pose.at + up, h.x.min(0.06), METAL);
         }
+        PartKind::Sail => {
+            // Triangle le long du mât (à l'avant de la pièce), un peu creusé.
+            let corner =
+                |y: f32, z: f32, x: f32| pose.at + pose.turn * Vec3::new(x * h.z, y * h.y, z * h.z);
+            let (tack, clew, head) = (
+                corner(-1.0, -1.0, 0.0),
+                corner(-1.0, 1.0, 0.0),
+                corner(1.0, -1.0, 0.0),
+            );
+            let belly = corner(-0.35, -0.3, 0.12);
+            let mesh = k.mesh(CLOTH);
+            for (a, b) in [(tack, clew), (clew, head), (head, tack)] {
+                triangle(mesh, [belly, a, b]);
+                triangle(mesh, [belly, b, a]);
+            }
+            let foot = tack - pose.turn * Vec3::Y * (0.12 * s.y);
+            k.rod(foot, head, (0.008 * s.y).max(0.02), METAL);
+            k.rod(tack, clew, (0.006 * s.y).max(0.015), METAL);
+        }
+        PartKind::Sonar => k.drum(pose, h.x.max(h.y), s.z, DARK),
         PartKind::Seat => {
             // Assise et dossier.
             let low = Pose {

@@ -57,7 +57,7 @@ fn alone(kind: StructureKind, material: &str, size: [f32; 3], at: [f32; 3]) -> S
         kind: Some(kind),
         material: Some(material.into()),
         size: Some(size),
-        position: Some(at),
+        position: Some(at.map(f64::from)),
         ..StructureRequest::default()
     }
 }

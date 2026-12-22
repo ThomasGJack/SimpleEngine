@@ -893,9 +893,11 @@ fn exchange_heat(
                         e.heat(point, normal, air.kelvin, *seen, &mut out);
                     }
                 }
-                let probe = point + normal * (GAP / 2.0);
+                let from_center =
+                    thing.block.rotation * grid.side_center(side) + normal * (GAP / 2.0);
                 for w in &touching {
-                    if let Some(cell) = w.grid.cell_at(w.block.local(probe), GAP / 2.0) {
+                    let probe = w.block.local_of(&thing.block, from_center);
+                    if let Some(cell) = w.grid.cell_at(probe, GAP / 2.0) {
                         let mine = grid.volume();
                         let theirs = w.grid.volume();
                         // Le plus finement découpé compte l'échange pour les deux.
@@ -1197,20 +1199,18 @@ fn share_touch(solids: &mut [Active]) {
             }
             let block = &a.thing.block;
             let normal = block.rotation * side.normal();
-            let probe = block.world(a.grid.side_center(side)) + normal * (GAP / 2.0);
+            let from_center = block.rotation * a.grid.side_center(side) + normal * (GAP / 2.0);
             for (entity, i) in &order {
                 if *entity == block.entity {
                     continue;
                 }
                 let other = &solids[*i];
                 let far = other.thing.block.radius() + GAP;
-                if (other.thing.block.center - probe).length_squared() > far * far {
+                let probe = other.thing.block.local_of(block, from_center);
+                if probe.length_squared() > far * far {
                     continue;
                 }
-                if let Some(cell) = other
-                    .grid
-                    .cell_at(other.thing.block.local(probe), GAP / 2.0)
-                {
+                if let Some(cell) = other.grid.cell_at(probe, GAP / 2.0) {
                     owed.push((*i, cell, *joules));
                     break;
                 }

@@ -1448,6 +1448,9 @@ impl Physics3d {
         p.contact_softness.natural_frequency = firmness.into();
         // Contre un support fixe, deux fois plus ferme (rapport d'origine de `rapier3d`).
         p.static_contact_softness.natural_frequency = 2.0 * rp::Real::from(firmness);
+        // Rapier serre quatre fois plus les contacts des corps mous : plus vite que les sous-pas, ce
+        // ressort rend plus qu'il n'a reçu, et une balle de mousse roulait des minutes.
+        p.soft_bodies.contact_stiffening = 1.0;
         self.reactions = std::mem::take(&mut self.owed);
         self.knocks.begin();
         let rules = self.contact_rules();

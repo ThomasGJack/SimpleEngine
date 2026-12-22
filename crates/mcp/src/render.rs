@@ -404,6 +404,7 @@ impl ToolContext<'_> {
             "count": r.count,
             "last_seconds": r.last_seconds,
             "last_reason": r.last_reason,
+            "last_steps": r.last_steps,
             "pending": pending,
         });
         Ok((vec![json_text(&value)], summary))

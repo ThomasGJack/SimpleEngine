@@ -229,7 +229,7 @@ struct LaunchFile {
     /// Préréglage de rendu.
     #[serde(default)]
     quality: Option<String>,
-    /// Taille de la fenêtre (`1280x720`).
+    /// Taille de la fenêtre (défaut `1280x720`).
     #[serde(default)]
     size: Option<String>,
     /// Plein écran sans bordure.
@@ -295,6 +295,25 @@ pub fn online_args(
     Ok(args)
 }
 
+/// Options qui rouvrent la partie en ligne là où le joueur avait mis la fenêtre du jeu solo.
+pub(crate) fn window_args(window: &Window) -> Vec<String> {
+    let size = window.inner_size();
+    let mut args = Vec::new();
+    if window.fullscreen().is_some() {
+        args.push("--fullscreen".to_owned());
+    } else if size.width >= 64 && size.height >= 64 {
+        args.extend([
+            "--size".to_owned(),
+            format!("{}x{}", size.width, size.height),
+        ]);
+        // Wayland ne dit pas où est la fenêtre : le système la place alors lui-même.
+        if let Ok(at) = window.outer_position() {
+            args.extend(["--position".to_owned(), format!("{},{}", at.x, at.y)]);
+        }
+    }
+    args
+}
+
 /// Options de la partie en ligne d'un jeu qui la joue dans sa propre fenêtre (téléphone) : le
 /// serveur de son `[multiplayer]`, et un cache dans le dossier du jeu.
 ///
@@ -345,7 +364,8 @@ fn read_launch_file(dir: &Path) -> Result<Option<(Vec<String>, bool)>> {
     for (flag, value) in [
         ("--title", file.title),
         ("--quality", file.quality),
-        ("--size", file.size),
+        // Même fenêtre que le jeu en solo.
+        ("--size", file.size.or_else(|| Some("1280x720".to_owned()))),
     ] {
         if let Some(value) = value {
             args.extend([flag.to_owned(), value]);
@@ -936,6 +956,7 @@ impl NetSession {
             .sync_world(&mut self.engine.world, &self.engine.registry);
         self.vehicles
             .sync_world(&self.net, &mut self.engine.world, dt.as_secs_f32());
+        se_vehicle::wake::update(&mut self.engine.world, dt.as_secs_f32());
         self.destruction
             .update(&mut self.net, &mut self.engine.world, dt.as_secs_f32());
         if let Some(tick) = self.net.display_tick() {
@@ -1462,7 +1483,7 @@ struct NetApp {
     error: Option<anyhow::Error>,
     /// Phase 147 : première image 3D préparée sans bloquer la fenêtre, jeu caché par une autre
     /// application, et application détruite par le système.
-    warmup: Option<Warmup>,
+    warmup: Warmup,
     background: bool,
     frame_gap: FrameGap,
     closed: Option<Rc<dyn Fn() -> bool>>,
@@ -1761,6 +1782,8 @@ impl NetApp {
     }
 
     fn init(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
+        // Le premier son ne doit pas figer le jeu le temps que le système ouvre la carte.
+        se_audio::AudioEngine::prepare();
         let mut attributes = Window::default_attributes()
             .with_title(self.session.window_title())
             .with_inner_size(PhysicalSize::new(
@@ -1832,9 +1855,7 @@ impl NetApp {
                 self.models.gpu_lost();
                 self.hud.gpu_lost();
                 self.touch_overlay.gpu_lost();
-                if let Some(warmup) = &mut self.warmup {
-                    warmup.gpu_lost();
-                }
+                self.warmup.gpu_lost();
                 self.admin_panel.gpu_lost();
                 self.net_graph.gpu_lost();
                 self.update_screen.gpu_lost();
@@ -1868,9 +1889,10 @@ impl NetApp {
     /// Phase 147 : prépare la première image 3D sur un autre fil. `true` tant qu'elle n'est pas
     /// prête : la fenêtre répond et la connexion vit.
     fn warming_up(&mut self, dt: Duration) -> Result<bool> {
-        let (Some(warmup), Some(renderer)) = (&mut self.warmup, &mut self.renderer) else {
+        let Some(renderer) = &mut self.renderer else {
             return Ok(false);
         };
+        let warmup = &mut self.warmup;
         let world = &mut self.session.engine.world;
         if !view3d::has_3d(world) {
             return Ok(false);
@@ -2620,7 +2642,7 @@ pub fn run_session(
         frame_times: Vec::new(),
         last_image: None,
         error: None,
-        warmup: crate::warmup::like_a_phone().then(Warmup::default),
+        warmup: Warmup::default(),
         background: false,
         frame_gap: FrameGap::new(),
         closed,
@@ -2732,6 +2754,10 @@ mod launch_tests {
         assert_eq!(options.server, "127.0.0.1:5000".parse().unwrap());
         assert_eq!(options.size, (1280, 720));
         assert!(options.name.starts_with("Visiteur "), "{}", options.name);
+        // Sans taille écrite : la même fenêtre que le jeu en solo.
+        write("version = 1\nconnect = \"127.0.0.1:5000\"\n");
+        let options = NetOptions::parse(launch_args(&dir).unwrap().unwrap()).unwrap();
+        assert_eq!(options.size, (1280, 720));
         write("version = 2\nconnect = \"x\"\n");
         assert!(
             launch_args(&dir)
