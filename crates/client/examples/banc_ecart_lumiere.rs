@@ -202,7 +202,6 @@ fn reference(
     let settings = PathTraceSettings {
         samples: args.samples,
         bounces: args.bounces,
-        ..PathTraceSettings::default()
     };
     let out = r.render_reference(frame, settings)?;
     if let Some(path) = &file {
