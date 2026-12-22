@@ -518,7 +518,7 @@ pub fn load_scene_keeping(
     keep: &HashSet<Entity>,
 ) -> Result<usize, CoreError> {
     let path = path.as_ref();
-    let text = std::fs::read_to_string(path).map_err(|source| CoreError::Io {
+    let text = crate::read_text(path, "un fichier .sescene").map_err(|source| CoreError::Io {
         action: "de lire",
         path: path.to_owned(),
         source,
@@ -578,7 +578,7 @@ pub fn load_scene_with_ids(
     next: u64,
 ) -> Result<usize, CoreError> {
     let path = path.as_ref();
-    let text = std::fs::read_to_string(path).map_err(|source| CoreError::Io {
+    let text = crate::read_text(path, "un fichier .sescene").map_err(|source| CoreError::Io {
         action: "de lire",
         path: path.to_owned(),
         source,

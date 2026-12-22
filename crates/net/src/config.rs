@@ -483,10 +483,11 @@ impl ServerConfig {
     pub fn load(path: impl AsRef<Path>) -> Result<Self, NetError> {
         let path = path.as_ref();
         let shown = path.display().to_string();
-        let text = std::fs::read_to_string(path).map_err(|e| NetError::Config {
-            path: shown.clone(),
-            reason: format!("lecture impossible : {e}"),
-        })?;
+        let text =
+            se_core::read_text(path, "un fichier .seserver").map_err(|e| NetError::Config {
+                path: shown.clone(),
+                reason: format!("lecture impossible : {e}"),
+            })?;
         let mut config = Self::from_toml(&text, &shown)?;
         if let (Some(scene), Some(dir)) = (&config.scene, path.parent())
             && scene.is_relative()

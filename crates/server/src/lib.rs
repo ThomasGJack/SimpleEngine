@@ -868,14 +868,20 @@ pub fn equip_3d_avatars(world: &mut World) {
     }
 }
 
-/// Dossier d'assets du serveur : celui qui contient le dossier `scenes/` de la scène de la
-/// configuration, sinon `assets` (chemins des modèles et des `.seanimgraph`).
+/// Dossier d'assets du serveur : le dossier parent `assets` de la scène de la configuration,
+/// celui qui contient son dossier `scenes/`, sinon `assets` (chemins des modèles et des
+/// `.seanimgraph`).
 #[must_use]
 pub fn asset_root_of(config: &ServerConfig) -> std::path::PathBuf {
-    config
-        .scene
-        .as_ref()
-        .and_then(|scene| scene.parent())
+    let folder = config.scene.as_ref().and_then(|scene| scene.parent());
+    if let Some(assets) = folder
+        .into_iter()
+        .flat_map(Path::ancestors)
+        .find(|dir| dir.file_name().is_some_and(|n| n == "assets"))
+    {
+        return assets.to_path_buf();
+    }
+    folder
         .filter(|dir| dir.file_name().is_some_and(|n| n == "scenes"))
         .and_then(Path::parent)
         .map_or_else(|| std::path::PathBuf::from("assets"), Path::to_path_buf)
