@@ -50,7 +50,8 @@
 //! ```text
 //! ```
 //!
-//! Touches : `F` nearest↔linear, flèches/ZQSD caméra, molette zoom, `V` vsync, `Échap` quitte,
+//! Touches d'une scène ouverte sans projet (un jeu, lui, garde tout son clavier sauf `Échap`) :
+//! `F` nearest↔linear, flèches/ZQSD caméra, molette zoom, `V` vsync, `Échap` quitte,
 //! `Ctrl+Z` annuler, `Ctrl+Y` / `Ctrl+Maj+Z` rétablir, `Espace` pause.
 
 use std::net::SocketAddr;
@@ -1199,6 +1200,14 @@ impl App {
     }
 
     fn on_key(&mut self, event_loop: &ActiveEventLoop, key: &Key) {
+        // Un jeu garde toutes ses touches : les raccourcis de développement (pause, caméra
+        // libre, zoom, annuler…) ne servent qu'à une scène ouverte sans projet.
+        if self.options.game.is_some() {
+            if matches!(key, Key::Named(NamedKey::Escape)) {
+                event_loop.exit();
+            }
+            return;
+        }
         let step = self.camera.view_height * 0.05;
         if self.modifiers.control_key()
             && let Key::Character(c) = key
@@ -1645,7 +1654,7 @@ impl ApplicationHandler for App {
                 button: winit::event::MouseButton::Left,
                 ..
             } => self.click = true,
-            WindowEvent::MouseWheel { delta, .. } => {
+            WindowEvent::MouseWheel { delta, .. } if self.options.game.is_none() => {
                 let lines = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y,
                     MouseScrollDelta::PixelDelta(p) => p.y as f32 / 40.0,

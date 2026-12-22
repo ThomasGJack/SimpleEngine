@@ -23,530 +23,9 @@
     },
     {
       "components": {
-        "Name": "route 1",
-        "Transform3d": {
-          "translation": [34.0, -0.04, 0.0],
-          "rotation": [0, 180.0, 0],
-          "scale": [9, 0.06, 5.62]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 2",
-        "Transform3d": {
-          "translation": [33.71, -0.044, 2.61],
-          "rotation": [0, 167.4, 0],
-          "scale": [9, 0.06, 5.66]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 3",
-        "Transform3d": {
-          "translation": [32.84, -0.04, 5.18],
-          "rotation": [0, 155.5, 0],
-          "scale": [9, 0.06, 5.78]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 4",
-        "Transform3d": {
-          "translation": [31.41, -0.044, 7.65],
-          "rotation": [0, 144.8, 0],
-          "scale": [9, 0.06, 5.96]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 5",
-        "Transform3d": {
-          "translation": [29.44, -0.04, 10.0],
-          "rotation": [0, 135.5, 0],
-          "scale": [9, 0.06, 6.18]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 6",
-        "Transform3d": {
-          "translation": [26.97, -0.044, 12.18],
-          "rotation": [0, 127.5, 0],
-          "scale": [9, 0.06, 6.41]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 7",
-        "Transform3d": {
-          "translation": [24.04, -0.04, 14.14],
-          "rotation": [0, 120.5, 0],
-          "scale": [9, 0.06, 6.65]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 8",
-        "Transform3d": {
-          "translation": [20.7, -0.044, 15.87],
-          "rotation": [0, 114.3, 0],
-          "scale": [9, 0.06, 6.87]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 9",
-        "Transform3d": {
-          "translation": [17.0, -0.04, 17.32],
-          "rotation": [0, 108.8, 0],
-          "scale": [9, 0.06, 7.07]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 10",
-        "Transform3d": {
-          "translation": [13.01, -0.044, 18.48],
-          "rotation": [0, 103.7, 0],
-          "scale": [9, 0.06, 7.23]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 11",
-        "Transform3d": {
-          "translation": [8.8, -0.04, 19.32],
-          "rotation": [0, 99.0, 0],
-          "scale": [9, 0.06, 7.35]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 12",
-        "Transform3d": {
-          "translation": [4.44, -0.044, 19.83],
-          "rotation": [0, 94.4, 0],
-          "scale": [9, 0.06, 7.43]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 13",
-        "Transform3d": {
-          "translation": [0.0, -0.04, 20.0],
-          "rotation": [0, 90.0, 0],
-          "scale": [9, 0.06, 7.45]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 14",
-        "Transform3d": {
-          "translation": [-4.44, -0.044, 19.83],
-          "rotation": [0, 85.6, 0],
-          "scale": [9, 0.06, 7.43]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 15",
-        "Transform3d": {
-          "translation": [-8.8, -0.04, 19.32],
-          "rotation": [0, 81.0, 0],
-          "scale": [9, 0.06, 7.35]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 16",
-        "Transform3d": {
-          "translation": [-13.01, -0.044, 18.48],
-          "rotation": [0, 76.3, 0],
-          "scale": [9, 0.06, 7.23]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 17",
-        "Transform3d": {
-          "translation": [-17.0, -0.04, 17.32],
-          "rotation": [0, 71.2, 0],
-          "scale": [9, 0.06, 7.07]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 18",
-        "Transform3d": {
-          "translation": [-20.7, -0.044, 15.87],
-          "rotation": [0, 65.7, 0],
-          "scale": [9, 0.06, 6.87]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 19",
-        "Transform3d": {
-          "translation": [-24.04, -0.04, 14.14],
-          "rotation": [0, 59.5, 0],
-          "scale": [9, 0.06, 6.65]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 20",
-        "Transform3d": {
-          "translation": [-26.97, -0.044, 12.18],
-          "rotation": [0, 52.5, 0],
-          "scale": [9, 0.06, 6.41]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 21",
-        "Transform3d": {
-          "translation": [-29.44, -0.04, 10.0],
-          "rotation": [0, 44.5, 0],
-          "scale": [9, 0.06, 6.18]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 22",
-        "Transform3d": {
-          "translation": [-31.41, -0.044, 7.65],
-          "rotation": [0, 35.2, 0],
-          "scale": [9, 0.06, 5.96]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 23",
-        "Transform3d": {
-          "translation": [-32.84, -0.04, 5.18],
-          "rotation": [0, 24.5, 0],
-          "scale": [9, 0.06, 5.78]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 24",
-        "Transform3d": {
-          "translation": [-33.71, -0.044, 2.61],
-          "rotation": [0, 12.6, 0],
-          "scale": [9, 0.06, 5.66]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 25",
-        "Transform3d": {
-          "translation": [-34.0, -0.04, 0.0],
-          "rotation": [0, 0.0, 0],
-          "scale": [9, 0.06, 5.62]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 26",
-        "Transform3d": {
-          "translation": [-33.71, -0.044, -2.61],
-          "rotation": [0, -12.6, 0],
-          "scale": [9, 0.06, 5.66]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 27",
-        "Transform3d": {
-          "translation": [-32.84, -0.04, -5.18],
-          "rotation": [0, -24.5, 0],
-          "scale": [9, 0.06, 5.78]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 28",
-        "Transform3d": {
-          "translation": [-31.41, -0.044, -7.65],
-          "rotation": [0, -35.2, 0],
-          "scale": [9, 0.06, 5.96]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 29",
-        "Transform3d": {
-          "translation": [-29.44, -0.04, -10.0],
-          "rotation": [0, -44.5, 0],
-          "scale": [9, 0.06, 6.18]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 30",
-        "Transform3d": {
-          "translation": [-26.97, -0.044, -12.18],
-          "rotation": [0, -52.5, 0],
-          "scale": [9, 0.06, 6.41]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 31",
-        "Transform3d": {
-          "translation": [-24.04, -0.04, -14.14],
-          "rotation": [0, -59.5, 0],
-          "scale": [9, 0.06, 6.65]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 32",
-        "Transform3d": {
-          "translation": [-20.7, -0.044, -15.87],
-          "rotation": [0, -65.7, 0],
-          "scale": [9, 0.06, 6.87]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 33",
-        "Transform3d": {
-          "translation": [-17.0, -0.04, -17.32],
-          "rotation": [0, -71.2, 0],
-          "scale": [9, 0.06, 7.07]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 34",
-        "Transform3d": {
-          "translation": [-13.01, -0.044, -18.48],
-          "rotation": [0, -76.3, 0],
-          "scale": [9, 0.06, 7.23]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 35",
-        "Transform3d": {
-          "translation": [-8.8, -0.04, -19.32],
-          "rotation": [0, -81.0, 0],
-          "scale": [9, 0.06, 7.35]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 36",
-        "Transform3d": {
-          "translation": [-4.44, -0.044, -19.83],
-          "rotation": [0, -85.6, 0],
-          "scale": [9, 0.06, 7.43]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 37",
-        "Transform3d": {
-          "translation": [-0.0, -0.04, -20.0],
-          "rotation": [0, -90.0, 0],
-          "scale": [9, 0.06, 7.45]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 38",
-        "Transform3d": {
-          "translation": [4.44, -0.044, -19.83],
-          "rotation": [0, -94.4, 0],
-          "scale": [9, 0.06, 7.43]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 39",
-        "Transform3d": {
-          "translation": [8.8, -0.04, -19.32],
-          "rotation": [0, -99.0, 0],
-          "scale": [9, 0.06, 7.35]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 40",
-        "Transform3d": {
-          "translation": [13.01, -0.044, -18.48],
-          "rotation": [0, -103.7, 0],
-          "scale": [9, 0.06, 7.23]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 41",
-        "Transform3d": {
-          "translation": [17.0, -0.04, -17.32],
-          "rotation": [0, -108.8, 0],
-          "scale": [9, 0.06, 7.07]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 42",
-        "Transform3d": {
-          "translation": [20.7, -0.044, -15.87],
-          "rotation": [0, -114.3, 0],
-          "scale": [9, 0.06, 6.87]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 43",
-        "Transform3d": {
-          "translation": [24.04, -0.04, -14.14],
-          "rotation": [0, -120.5, 0],
-          "scale": [9, 0.06, 6.65]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 44",
-        "Transform3d": {
-          "translation": [26.97, -0.044, -12.18],
-          "rotation": [0, -127.5, 0],
-          "scale": [9, 0.06, 6.41]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 45",
-        "Transform3d": {
-          "translation": [29.44, -0.04, -10.0],
-          "rotation": [0, -135.5, 0],
-          "scale": [9, 0.06, 6.18]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 46",
-        "Transform3d": {
-          "translation": [31.41, -0.044, -7.65],
-          "rotation": [0, -144.8, 0],
-          "scale": [9, 0.06, 5.96]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 47",
-        "Transform3d": {
-          "translation": [32.84, -0.04, -5.18],
-          "rotation": [0, -155.5, 0],
-          "scale": [9, 0.06, 5.78]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
-      }
-    },
-    {
-      "components": {
-        "Name": "route 48",
-        "Transform3d": {
-          "translation": [33.71, -0.044, -2.61],
-          "rotation": [0, -167.4, 0],
-          "scale": [9, 0.06, 5.66]
-        },
-        "Model3d": { "model": "@cube", "tint": [0.07, 0.07, 0.08, 1] }
+        "Name": "piste",
+        "Transform3d": { "translation": [0, 0, 0] },
+        "Model3d": { "model": "models/piste.glb" }
       }
     },
     {
@@ -563,10 +42,38 @@
     },
     {
       "components": {
+        "Name": "poteau gauche 1",
+        "Transform3d": { "translation": [21.6, 1.85, -10.0], "scale": [0.4, 3.7, 0.4] },
+        "Model3d": { "model": "@cube", "tint": [0.5, 0.5, 0.5, 1] }
+      }
+    },
+    {
+      "components": {
+        "Name": "poteau droit 1",
+        "Transform3d": { "translation": [26.48, 1.85, -18.28], "scale": [0.4, 3.7, 0.4] },
+        "Model3d": { "model": "@cube", "tint": [0.5, 0.5, 0.5, 1] }
+      }
+    },
+    {
+      "components": {
         "Name": "porte 2",
         "Transform3d": { "translation": [0.0, 4, -20.0], "rotation": [0, 90.0, 0], "scale": [10, 0.6, 0.4] },
         "Model3d": { "model": "@cube", "tint": [0.5, 0.5, 0.5, 1] },
         "Data": { "gate": 2 }
+      }
+    },
+    {
+      "components": {
+        "Name": "poteau gauche 2",
+        "Transform3d": { "translation": [-0.0, 1.85, -15.2], "scale": [0.4, 3.7, 0.4] },
+        "Model3d": { "model": "@cube", "tint": [0.5, 0.5, 0.5, 1] }
+      }
+    },
+    {
+      "components": {
+        "Name": "poteau droit 2",
+        "Transform3d": { "translation": [0.0, 1.85, -24.8], "scale": [0.4, 3.7, 0.4] },
+        "Model3d": { "model": "@cube", "tint": [0.5, 0.5, 0.5, 1] }
       }
     },
     {
@@ -583,6 +90,20 @@
     },
     {
       "components": {
+        "Name": "poteau gauche 3",
+        "Transform3d": { "translation": [-21.6, 1.85, -10.0], "scale": [0.4, 3.7, 0.4] },
+        "Model3d": { "model": "@cube", "tint": [0.5, 0.5, 0.5, 1] }
+      }
+    },
+    {
+      "components": {
+        "Name": "poteau droit 3",
+        "Transform3d": { "translation": [-26.48, 1.85, -18.28], "scale": [0.4, 3.7, 0.4] },
+        "Model3d": { "model": "@cube", "tint": [0.5, 0.5, 0.5, 1] }
+      }
+    },
+    {
+      "components": {
         "Name": "porte 4",
         "Transform3d": {
           "translation": [-34.0, 4, -0.0],
@@ -591,6 +112,20 @@
         },
         "Model3d": { "model": "@cube", "tint": [0.5, 0.5, 0.5, 1] },
         "Data": { "gate": 4 }
+      }
+    },
+    {
+      "components": {
+        "Name": "poteau gauche 4",
+        "Transform3d": { "translation": [-29.2, 1.85, 0.0], "scale": [0.4, 3.7, 0.4] },
+        "Model3d": { "model": "@cube", "tint": [0.5, 0.5, 0.5, 1] }
+      }
+    },
+    {
+      "components": {
+        "Name": "poteau droit 4",
+        "Transform3d": { "translation": [-38.8, 1.85, -0.0], "scale": [0.4, 3.7, 0.4] },
+        "Model3d": { "model": "@cube", "tint": [0.5, 0.5, 0.5, 1] }
       }
     },
     {
@@ -607,10 +142,38 @@
     },
     {
       "components": {
+        "Name": "poteau gauche 5",
+        "Transform3d": { "translation": [-21.6, 1.85, 10.0], "scale": [0.4, 3.7, 0.4] },
+        "Model3d": { "model": "@cube", "tint": [0.5, 0.5, 0.5, 1] }
+      }
+    },
+    {
+      "components": {
+        "Name": "poteau droit 5",
+        "Transform3d": { "translation": [-26.48, 1.85, 18.28], "scale": [0.4, 3.7, 0.4] },
+        "Model3d": { "model": "@cube", "tint": [0.5, 0.5, 0.5, 1] }
+      }
+    },
+    {
+      "components": {
         "Name": "porte 6",
         "Transform3d": { "translation": [-0.0, 4, 20.0], "rotation": [0, -90.0, 0], "scale": [10, 0.6, 0.4] },
         "Model3d": { "model": "@cube", "tint": [0.5, 0.5, 0.5, 1] },
         "Data": { "gate": 6 }
+      }
+    },
+    {
+      "components": {
+        "Name": "poteau gauche 6",
+        "Transform3d": { "translation": [-0.0, 1.85, 15.2], "scale": [0.4, 3.7, 0.4] },
+        "Model3d": { "model": "@cube", "tint": [0.5, 0.5, 0.5, 1] }
+      }
+    },
+    {
+      "components": {
+        "Name": "poteau droit 6",
+        "Transform3d": { "translation": [0.0, 1.85, 24.8], "scale": [0.4, 3.7, 0.4] },
+        "Model3d": { "model": "@cube", "tint": [0.5, 0.5, 0.5, 1] }
       }
     },
     {
@@ -627,10 +190,38 @@
     },
     {
       "components": {
+        "Name": "poteau gauche 7",
+        "Transform3d": { "translation": [21.6, 1.85, 10.0], "scale": [0.4, 3.7, 0.4] },
+        "Model3d": { "model": "@cube", "tint": [0.5, 0.5, 0.5, 1] }
+      }
+    },
+    {
+      "components": {
+        "Name": "poteau droit 7",
+        "Transform3d": { "translation": [26.48, 1.85, 18.28], "scale": [0.4, 3.7, 0.4] },
+        "Model3d": { "model": "@cube", "tint": [0.5, 0.5, 0.5, 1] }
+      }
+    },
+    {
+      "components": {
         "Name": "porte 8",
         "Transform3d": { "translation": [34.0, 4, 0.0], "rotation": [0, -0.0, 0], "scale": [10, 0.6, 0.4] },
         "Model3d": { "model": "@cube", "tint": [0.5, 0.5, 0.5, 1] },
         "Data": { "gate": 8 }
+      }
+    },
+    {
+      "components": {
+        "Name": "poteau gauche 8",
+        "Transform3d": { "translation": [29.2, 1.85, 0.0], "scale": [0.4, 3.7, 0.4] },
+        "Model3d": { "model": "@cube", "tint": [0.5, 0.5, 0.5, 1] }
+      }
+    },
+    {
+      "components": {
+        "Name": "poteau droit 8",
+        "Transform3d": { "translation": [38.8, 1.85, 0.0], "scale": [0.4, 3.7, 0.4] },
+        "Model3d": { "model": "@cube", "tint": [0.5, 0.5, 0.5, 1] }
       }
     },
     {

@@ -114,6 +114,7 @@ Format : une section par crate, un tableau par module.
 | `.github/workflows/release-windows.yml` | Build de distribution Windows sur GitHub Actions (manuel, tags `v*`, PR touchant build/platform/client) ; artefact `SimpleDemo-windows` |
 | `demo.seproj` | Projet de démo (scène 1000 sprites, Steam App 480 = test Valve) |
 | `tools/blender/village.py` | Génère la scène de test 3D avec Blender (`blender --background --python …` ou module `bpy`) |
+| `tools/circuit/piste.py` | Phase 109 : piste de l'exemple « Circuit 3D » → `examples/circuit/assets/models/piste.glb` |
 | `tools/materials/import_sources.py` | Phase 152 : construit `crates/matter/data/` à partir de sources libres (`tools/materials/README.md`) |
 | `tools/blender/personnage.py`, `tools/blender/sol.py` | Phase 18 : personnage rigué (9 os, clips « marche » et « repos ») et sol herbeux de 120 m → `assets/models/personnage.glb`, `sol.glb` |
 | `tools/blender/foule.py` | Phase 33 : personnage de foule en 3 niveaux de détail (`personnage_lod0/1/2.glb`, même squelette) et équipements riggés (`chapeau.glb`, `sac.glb`) |
