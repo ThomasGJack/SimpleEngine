@@ -156,6 +156,24 @@ declare liquid: {
     optics: (args: {liquid: string, angles: {number}?, meters: {number}?}) -> any,
 }
 
+-- Gaz réels : pression, fuites, vérins, explosions
+declare gas: {
+    -- Crée ou règle un volume de gaz réel : kind = "room", "tank", "balloon" ou "cabin" ; pression en bars au-dessus de l'air, température en °C.
+    volume: (args: {id: EntityId?, name: string?, kind: string?, position: {number}?, size: {number}?, shape: string?, gas: string?, mix: {{gas: string, share: number?, mass: number?}}?, add: {{gas: string, share: number?, mass: number?}}?, pressure: number?, mass: number?, temperature: number?, heating: number?, insulated: boolean?, shell: {material: string?, thickness_mm: number?}?, breakable: boolean?, movable: boolean?}) -> EntityId,
+    -- Relie deux volumes de gaz (trou, porte, tuyau, vanne, pompe) ; sans « to », le gaz fuit dans l'air autour.
+    link: (args: {id: EntityId?, name: string?, from: EntityId?, to: EntityId?, position: {number}?, diameter: number?, length: number?, open: number?, one_way: boolean?, pump: {flow: number?, max_pressure: number?, on: boolean?}?}) -> EntityId,
+    -- Crée un vérin et renvoie sa tige, ou la commande : drive = 1 la sort, -1 la rentre, 0 l'arrête. « flow » (L/min) en fait un vérin hydraulique.
+    piston: (args: {id: EntityId?, name: string?, position: {number}?, direction: {number}?, diameter: number?, rod: number?, stroke: number?, chamber: EntityId?, pressure: number?, flow: number?, drive: number?}) -> EntityId,
+    -- Allume une étincelle dans un volume ; erreur si le mélange ne peut pas brûler.
+    ignite: (args: {id: EntityId}) -> EntityId,
+    -- Fait exploser une charge (kg de TNT) : onde de choc, objets projetés, boule de feu.
+    blast: (args: {name: string?, position: {number}?, tnt: number?}) -> EntityId,
+    -- Pressions, températures, débits, forces et explosions du dernier tick.
+    state: (args: {id: EntityId?}) -> {volumes: {any}, openings: {any}, pistons: {any}, blasts: {any}, problems: {string}},
+    -- Pression en un point : altitude, profondeur sous l'eau ou intérieur d'un volume.
+    pressure: (args: {point: {number}}) -> {point: {number}, absolute_bars: number, temperature_celsius: number, density: number, depth: number, liquid: string?, inside: EntityId?},
+}
+
 -- Casse et corps mous : murs, vitres, caisses, objets déformables
 declare destruction: {
     -- Crée un objet cassable (wall, pane, floor, crate, vase, block), rend cassable un objet existant ou le répare. Sa résistance est celle de sa matière réelle.

@@ -110,7 +110,7 @@ const PISTON: ApiSpec = api(
     )],
     "EntityId",
     "Crée un vérin et renvoie sa tige, ou la commande : drive = 1 la sort, -1 la rentre, 0 l'arrête. « flow » (L/min) en fait un vérin hydraulique.",
-    "local verin = gas.piston({ position = { 0, 0, 0 }, pressure = 6 })\ntimer.after(2, function()\n    gas.piston({ id = verin, drive = -1 })\nend)",
+    "function on_start(self: EntityId)\n    local verin = gas.piston({ position = { 0, 0, 0 }, pressure = 6 })\n    timer.after(2, \"rentrer\", verin)\nend\nfunction rentrer(self: EntityId, verin: EntityId)\n    gas.piston({ id = verin, drive = -1 })\nend",
 );
 
 const IGNITE: ApiSpec = api(
@@ -144,7 +144,7 @@ const PRESSURE: ApiSpec = api(
     "gas",
     "pressure",
     &[("args", "{point: {number}}")],
-    "{absolute_bars: number, temperature_celsius: number, density: number, depth: number, liquid: string?, inside: EntityId?}",
+    "{point: {number}, absolute_bars: number, temperature_celsius: number, density: number, depth: number, liquid: string?, inside: EntityId?}",
     "Pression en un point : altitude, profondeur sous l'eau ou intérieur d'un volume.",
     "local plongeur = gas.pressure({ point = { 0, -30, 0 } })\nlog.info(plongeur.absolute_bars)",
 );
