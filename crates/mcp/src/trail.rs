@@ -26,7 +26,7 @@ pub fn trail_tool_defs() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "trail_create",
-            description: "Génère un trajet .setrail (relatif aux assets, ex. trails/poursuite.setrail) par points de passage : `points` [[x, y, z], …] (au moins 2, courbe lissée), `speed` (m/s) ou `speeds` (une par point), `kind` (vehicle, npc, helicopter, camera, other : règle la rotation ; l'hélicoptère s'incline dans les virages). Un échantillon par tick. Écraser demande `confirm: true`. Annulable.",
+            description: "Génère un trajet .setrail (relatif aux assets, ex. trails/poursuite.setrail) par points de passage : `points` [[x, y, z], …] (au moins 2, courbe lissée), `speed` (m/s) ou `speeds` (une par point), `kind` (vehicle, npc, helicopter, camera, other : règle la rotation ; l'hélicoptère s'incline dans les virages). Un échantillon par tick. Dans le jeu : `trail.play(id, chemin)` en Luau, ou le composant `TrailPlayback`. Écraser demande `confirm: true`. Annulable.",
             schema: object(
                 json!({
                     "path": { "type": "string" },

@@ -50,7 +50,7 @@ La même commande relance l'éditeur les fois suivantes. Tu peux aussi ouvrir di
 Clique sur **Commencer le tutoriel** et passe à [Premiers pas](Premiers-pas).
 
 > [!NOTE]
-> Le premier clic sur **Build**, le bouton qui fabrique ton jeu, compile aussi le programme qui fait tourner les jeux. Attends la fin du message « Préparation du jeu… » du tutoriel : cette étape est longue une seule fois.
+> Le premier clic sur **Exporter → Jeu pour ordinateur**, le bouton qui fabrique ton jeu, compile aussi le programme qui fait tourner les jeux. Attends la fin du message « Préparation du jeu… » du tutoriel : cette étape est longue une seule fois.
 
 ## Mettre à jour
 

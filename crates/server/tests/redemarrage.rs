@@ -80,6 +80,17 @@ fn every_kind_of_object_survives_a_restart() {
             "SpriteAnimation" => json!({"anim": "sprites/piece.seanim"}),
             "UiLabel" => json!({"text": "Bienvenue"}),
             "Vehicle" => json!({"params": {}}),
+            "VehicleDamage" => json!({
+                "dents": [{"at": [0.1, 0.2, -2.2], "push": [0.0, 0.0, 1.0],
+                           "depth": 0.4, "width": 0.8, "height": 0.6}],
+                "broken": ["headlight_l"], "loose": ["hood"], "gone": ["bumper_front"],
+                "cracks": [[0.1, 0.6, -0.7]], "engine": "smoke"
+            }),
+            "VehicleDebris" => json!({
+                "model": "@cube", "tint": [1.0, 0.2, 0.1, 1.0], "part": "door_fl",
+                "missing": ["window_fl"], "seat": [-0.9, 0.0, -0.3], "dents": [],
+                "center": [0.0, 0.3, 0.0]
+            }),
             "Wallet" => json!({"coins": 250}),
             "Water" => json!({"size": [6.0, 6.0]}),
             "Weapon" => json!({"damage": 10.0}),

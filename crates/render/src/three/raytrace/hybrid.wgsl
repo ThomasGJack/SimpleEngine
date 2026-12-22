@@ -15,9 +15,11 @@ struct Params {
     sky: vec4<f32>,
     // Lumière ambiante sans Lueur.
     ambient: vec4<f32>,
-    // Taille de la sortie (l, h), numéro d'image, drapeaux (1 reflets, 2 AO, 4 mi-résolution).
+    // Taille de la sortie (l, h), numéro d'image, drapeaux (1 reflets, 2 AO, 4 mi-résolution,
+    // 8 reflets des seules surfaces lisses, 16 reflets des autres).
     opts: vec4<u32>,
-    // x : portée AO (m), y : rugosité max des reflets, z : rayons AO.
+    // x : portée AO (m), y : rugosité max des reflets, z : rayons AO,
+    // w : écart d'un modèle simplifié affiché, en part de la distance.
     tune: vec4<f32>,
     // Taille du G-buffer (l, h), lampes, rayons par pixel multipliés (captures : image unique, sans historique).
     full: vec4<u32>,
@@ -46,6 +48,9 @@ struct HitMaterial {
 @group(0) @binding(10) var specular_tex: texture_2d<f32>;
 
 const PI: f32 = 3.14159265;
+// Portée d'un reflet (m).
+const FAR: f32 = 1000.0;
+//#smooth
 // Lampes candidates par point touché : une seule est gardée et ombrée.
 const LAMP_CANDIDATES: u32 = 8u;
 
@@ -334,8 +339,10 @@ fn cs_hybrid(@builtin(global_invocation_id) id: vec3<u32>) {
     let dist = length(to_cam);
     let v = to_cam / max(dist, 1e-4);
     // Départ décollé selon la distance (précision de la profondeur).
-    let origin = p + n * (0.01 + dist * 0.0015);
+    let origin = p + n * (0.01 + dist * max(0.0015, params.tune.w));
 
+    // Occlusion (r) et distance du point vu dans le reflet (g, 0 : aucun reflet).
+    var ao = vec2<f32>(1.0, 0.0);
     // Occlusion ambiante : rayons cosinus courts, arrêt au premier obstacle.
     if (params.opts.w & 2u) != 0u {
         let count = max(u32(params.tune.z), 1u) * max(params.full.w, 1u);
@@ -348,7 +355,7 @@ fn cs_hybrid(@builtin(global_invocation_id) id: vec3<u32>) {
                 open += 1.0;
             }
         }
-        textureStore(ao_out, vec2<i32>(id.xy), vec4<f32>(open / f32(count)));
+        ao.x = open / f32(count);
     }
 
     // Reflets : un rayon dans le lobe GGX ; couleur relue à l'écran si le point y est visible,
@@ -357,14 +364,16 @@ fn cs_hybrid(@builtin(global_invocation_id) id: vec3<u32>) {
     if (params.opts.w & 1u) != 0u {
         var out = vec4<f32>(0.0);
         let max_rough = params.tune.y;
-        let reflective = textureLoad(specular_tex, vec2<i32>(src), 0).a > 0.0;
+        let asked = select((params.opts.w & 8u) == 0u, (params.opts.w & 16u) == 0u, roughness < SMOOTH);
+        let reflective = asked && textureLoad(specular_tex, vec2<i32>(src), 0).a > 0.0;
         if reflective && roughness <= max_rough {
             let rays = max(params.full.w, 1u);
             let fade = select(1.0 - smoothstep(max_rough * 0.75, max_rough, roughness), 1.0, max_rough >= 1.0);
             for (var k = 0u; k < rays; k++) {
                 let d = glossy_dir(v, n, roughness);
-                let hit = trace(origin, d, 1000.0);
+                let hit = trace(origin, d, FAR);
                 var radiance = vec3<f32>(0.0);
+                ao.y += select(FAR, hit.t, hit.found) / f32(rays);
                 if hit.found {
                     radiance = seen_or_shaded(origin + d * hit.t, d, hit, full);
                     // Émission négative : surface d'une lampe, dont le reflet est
@@ -381,6 +390,50 @@ fn cs_hybrid(@builtin(global_invocation_id) id: vec3<u32>) {
         }
         textureStore(refl_out, vec2<i32>(id.xy), out);
     }
+    textureStore(ao_out, vec2<i32>(id.xy), vec4<f32>(ao, 0.0, 0.0));
+}
+
+// Vitre la plus proche : profondeur, puis normale tournée vers la caméra et rugosité.
+@group(1) @binding(0) var glass_depth: texture_2d<f32>;
+@group(1) @binding(1) var glass_normal: texture_2d<f32>;
+
+// Reflet des vitres : un rayon dans la direction du miroir. Alpha : distance de la vitre.
+@compute @workgroup_size(8, 8)
+fn cs_glass(@builtin(global_invocation_id) id: vec3<u32>) {
+    if id.x >= params.full.x || id.y >= params.full.y {
+        return;
+    }
+    let at = vec2<i32>(id.xy);
+    let depth = textureLoad(glass_depth, at, 0).r;
+    // Rien à voir : pas de vitre, ou une surface opaque devant elle.
+    if depth >= 1.0 || depth > textureLoad(depth_tex, at, 0).r {
+        textureStore(refl_out, at, vec4<f32>(0.0));
+        return;
+    }
+    init_seed(id.xy, 91u);
+    let full = vec2<f32>(params.full.xy);
+    let p = world_at((vec2<f32>(at) + 0.5) / full, depth);
+    let nr = textureLoad(glass_normal, at, 0);
+    let n = normalize(nr.xyz);
+    let away = p - params.camera.xyz;
+    let dist = length(away);
+    let d = reflect(away / max(dist, 1e-4), n);
+    let origin = p + n * (0.002 + dist * 0.0005);
+    let rays = clamp(params.full.w, 1u, 8u);
+    let hit = trace(origin, d, FAR);
+    var radiance = vec3<f32>(0.0);
+    if !hit.found {
+        radiance = sky(d);
+    } else if min(hit.material.emission.r, min(hit.material.emission.g, hit.material.emission.b)) < 0.0 {
+        // Le verre calcule déjà le reflet des lampes ; derrière leur surface, rien.
+        radiance = -hit.material.emission * lamp_seen_share(nr.w);
+    } else {
+        // Le point touché est le même à chaque tour : seuls les tirages de lampes changent.
+        for (var k = 0u; k < rays; k++) {
+            radiance += seen_or_shaded(origin + d * hit.t, d, hit, full) / f32(rays);
+        }
+    }
+    textureStore(refl_out, at, vec4<f32>(min(radiance, vec3<f32>(64.0)), dist));
 }
 
 // Couleur du point touché `hp`.

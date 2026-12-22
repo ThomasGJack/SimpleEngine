@@ -79,6 +79,11 @@ impl GpuContext {
                 desc.required_limits = desc
                     .required_limits
                     .using_acceleration_structure_values(adapter.limits());
+                // Phase 121 : le verre lit aussi ses reflets tracés.
+                desc.required_limits.max_sampled_textures_per_shader_stage = adapter
+                    .limits()
+                    .max_sampled_textures_per_shader_stage
+                    .min(desc.required_limits.max_sampled_textures_per_shader_stage + 1);
                 desc.experimental_features = *experimental;
             }
             adapter.request_device(&desc)

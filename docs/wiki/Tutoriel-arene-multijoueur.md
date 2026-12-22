@@ -13,7 +13,7 @@ Plusieurs joueurs se disputent des pièces ; le premier à 10 gagne la manche. T
 3. Clique dans une fenêtre et déplace ce joueur avec les flèches ou ZQSD. L'autre fenêtre montre le même mouvement.
 4. **Arrêter la partie** ferme tout.
 
-**Play** ne lance que la scène, sans joueur : pour ce modèle, utilise toujours **Jouer à plusieurs**.
+**Jouer** ne lance que la scène, sans joueur : pour ce modèle, utilise toujours **Jouer à plusieurs**.
 
 ## 2. Qui décide ?
 
@@ -23,7 +23,7 @@ Les règles sont dans une **ressource**, un dossier du projet : `assets/resource
 
 ## 3. Changer les règles
 
-1. Dans le dossier du projet, ouvre `assets/resources/arene/server/main.luau` (onglet **Assets**, double-clic).
+1. Dans le dossier du projet, ouvre `assets/resources/arene/server/main.luau` (onglet **Fichiers**, double-clic).
 2. Change les nombres du début :
 
 ```lua
@@ -41,7 +41,7 @@ Ajoute, déplace ou duplique des rochers et des pièces comme dans n'importe que
 
 ## 5. Inviter quelqu'un
 
-1. **Build** crée deux dossiers : `game` pour les joueurs, `serveur` pour toi.
+1. **Exporter → Jeu pour ordinateur** crée deux dossiers : `game` pour les joueurs, `serveur` pour toi.
 2. Dans `serveur`, double-clique sur **Lancer le serveur** (sous Linux et macOS : `lancer-serveur.sh`). Laisse la fenêtre ouverte. Si Windows demande une autorisation pour le réseau, accepte pour les réseaux privés.
 3. Dans `game`, ouvre `multijoueur.toml` avec le Bloc-notes et remplace l'adresse de la ligne `connect` par celle de ton ordinateur :
 

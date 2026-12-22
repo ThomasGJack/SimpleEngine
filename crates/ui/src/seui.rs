@@ -162,6 +162,7 @@ pub struct Node {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub options: Vec<String>,
     /// Liaison ECS d'une barre ou d'un texte : `<Nom de l'entité>.<Composant>.<champ>` (ex. `Joueur.Data.health`).
+    /// `@joueur` à la place du nom : le joueur devant cet écran, même en ligne.
     /// Dans un texte, la valeur remplace `{}` (« Vies : {} »), ou tout le texte s'il n'en a pas.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bind: Option<String>,
@@ -1207,4 +1208,18 @@ impl Builder<'_> {
         self.keyed(w, node);
         Ok(w)
     }
+}
+
+/// Champ d'un composant lu en suivant `path` ; un nombre désigne la case d'une liste
+/// (`standings.0`).
+#[must_use]
+pub fn field_at<'a>(
+    value: &'a Value,
+    path: impl IntoIterator<Item = &'a str>,
+) -> Option<&'a Value> {
+    path.into_iter()
+        .try_fold(value, |value, field| match field.parse::<usize>() {
+            Ok(index) if value.is_array() => value.get(index),
+            _ => value.get(field),
+        })
 }

@@ -996,7 +996,7 @@ impl ToolContext<'_> {
     fn reload_script(&mut self, args: &Map<String, Value>) -> Out {
         let rel = arg_str(args, "path")?.to_owned();
         self.with_host(|host| {
-            safe_path(host.root(), &rel, "luau")?;
+            safe_path(host.folder_of(&rel), &rel, "luau")?;
             host.reload(&rel).map_err(|e| e.to_string())?;
             let summary = format!("script « {rel} » rechargé");
             Ok((vec![ToolContent::Text(summary.clone())], summary))

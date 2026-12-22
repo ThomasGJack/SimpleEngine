@@ -4,6 +4,13 @@ name: Build Windows (distribution)
 
 on:
   workflow_dispatch:
+  # Remplit le cache lu par les PR (une PR ne voit que son cache et celui de main).
+  push:
+    branches: [main]
+    paths:
+      - "Cargo.lock"
+      - "crates/**"
+      - ".github/workflows/release-windows.yml"
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
@@ -24,13 +31,18 @@ jobs:
       - uses: actions/checkout@v4
       - name: Rust stable
         run: rustup show active-toolchain
-      - uses: actions/cache@v4
+      # Dépendances déjà compilées. main garnit le cache à chaque fusion et la PR du lot suivant
+      # le relit : seuls nos crates sont recompilés. (Swatinem/rust-cache ne connaît pas encore
+      # le dossier build/<paquet>/<empreinte> de Cargo 1.100 : il jetterait des dépendances.)
+      - uses: actions/cache/restore@v4
+        id: cache
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: dist-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          key: dist-v2-windows-${{ hashFiles('Cargo.lock') }}
+          restore-keys: dist-v2-windows-
       - name: Build de distribution + vérification
         shell: pwsh
         run: ./scripts/build-release.ps1 -Project demo.seproj -Out dist/SimpleDemo
@@ -39,3 +51,15 @@ jobs:
           name: SimpleDemo-windows
           path: dist/SimpleDemo
           include-hidden-files: false
+      - name: Ne garder que les dépendances dans le cache
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: scripts/ci-alleger-target.sh target
+      - uses: actions/cache/save@v4
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: dist-v2-windows-${{ hashFiles('Cargo.lock') }}

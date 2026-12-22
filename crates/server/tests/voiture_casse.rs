@@ -226,7 +226,17 @@ fn une_voiture_lancee_casse_le_decor_devant_tous_les_joueurs() {
                 let Some(mirror) = s.net.mirror_entity(net.0) else {
                     panic!("{name} : absent, le serveur l'a en {}", truth.place);
                 };
-                let far = gap(&name, &truth, &seen(&s.engine.world, mirror));
+                let shown = seen(&s.engine.world, mirror);
+                // Un éclat encore tremblant, posé sur la voiture arrêtée à 80 m, n'est corrigé
+                // qu'au-delà de l'écart visible à cette distance (`stream::TOLERANCE`).
+                gap(&name, &truth, &shown);
+                for (x, y) in truth.shards.loose.iter().zip(&shown.shards.loose) {
+                    let far = x.position.distance(y.position);
+                    let unseen = 0.02 + 0.004 * x.position.length();
+                    let allowed = if x.resting { 0.15 } else { unseen.max(0.15) };
+                    assert!(far < allowed, "{name}, {} : {far} m d'écart", x.shard);
+                }
+                let far = truth.place.distance(shown.place);
                 assert!(far < 0.15, "{name} : {far} m d'écart");
             }
         }

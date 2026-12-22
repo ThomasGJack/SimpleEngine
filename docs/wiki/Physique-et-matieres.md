@@ -77,7 +77,7 @@ end
 
 Les sortes sont `wall`, `pane` (vitre), `floor`, `crate`, `vase` et `block`. L'objet cède quand le choc dépasse la résistance de sa matière, et le script reçoit `on_break`, une seule fois par objet. Il porte le composant `Breakable` tant qu'il est entier, puis `Rubble` une fois brisé : `world.query("Rubble")` retrouve les objets brisés, et `"repair": true` les remet entiers.
 
-Dans l'éditeur, le menu **Autre** crée un **Objet cassable**. L'inspecteur a les boutons **Rendre cassable**, **Frapper** et **Réparer**.
+Dans l'éditeur, le menu **Autres** crée un **Objet cassable**. L'inspecteur a les boutons **Rendre cassable**, **Frapper** et **Réparer**.
 
 <p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/destruction-verre.jpg" alt="Une vitre brisée en éclats" width="760"></p>
 
@@ -159,7 +159,7 @@ gas.blast({ position = { 0, 1, 0 }, tnt = 0.5 })
 
 `structure_state` montre les éléments les plus chargés, `structure_push` en pousse un, `debris_clear` déblaie. Avec `"kind": "pieces"`, les maisons bâties par les joueurs deviennent porteuses à leur tour.
 
-Dans l'éditeur, ces objets sont dans le menu **Autre** de la Hiérarchie. Leurs réglages apparaissent dans l'inspecteur : **Chaleur et feu**, **Électricité**, **Gaz**, **Structure porteuse**.
+Dans l'éditeur, ces objets sont dans le menu **Autres** du panneau Objets. Leurs réglages apparaissent dans l'inspecteur : **Chaleur et feu**, **Électricité**, **Gaz**, **Structure porteuse**.
 
 ## Limites
 

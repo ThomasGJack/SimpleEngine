@@ -2,13 +2,15 @@
 //!
 //! Une zone est un volume invisible autour d'une entité. Quand une entité surveillée y entre
 //! ou en sort, un signal est déposé et les scripts reçoivent `on_enter` / `on_exit`. Aucune
-//! physique n'est nécessaire : seule compte la position de l'entité.
+//! physique n'est nécessaire : seule compte la position de l'entité, et son trajet depuis le
+//! tick précédent si elle va vite : une voiture ne passe pas une ligne d'arrivée sans être vue.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{Or, With, Without};
+use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
 use glam::{Quat, Vec3};
 use se_command::{EntityId, Signal, Signals};
@@ -130,6 +132,72 @@ impl Volume {
     }
 }
 
+impl Volume {
+    /// Le trajet de `from` à `to` traverse-t-il la zone ?
+    fn crossed(&self, from: Vec3, to: Vec3) -> bool {
+        let (mut a, mut b) = (from - self.center, to - self.center);
+        if self.flat {
+            (a.z, b.z) = (0.0, 0.0);
+        }
+        if let Some(r) = self.radius {
+            let way = b - a;
+            let t = (-a.dot(way) / way.length_squared().max(1e-9)).clamp(0.0, 1.0);
+            return (a + way * t).length() <= r + TOLERANCE;
+        }
+        let (a, b) = (self.inverse * a, self.inverse * b);
+        let (mut start, mut end) = (0.0f32, 1.0f32);
+        for axis in 0..if self.flat { 2 } else { 3 } {
+            let (half, way) = (self.half[axis] + TOLERANCE, b[axis] - a[axis]);
+            if way.abs() < 1e-6 {
+                if a[axis].abs() > half {
+                    return false;
+                }
+                continue;
+            }
+            let (x, y) = ((-half - a[axis]) / way, (half - a[axis]) / way);
+            start = start.max(x.min(y));
+            end = end.min(x.max(y));
+        }
+        start <= end
+    }
+}
+
+/// Un pas plus court (m) ne saute par-dessus aucune zone utile.
+const FAST: f32 = 0.3;
+
+/// Dernière position des entités surveillées et longueur de leur dernier pas.
+#[derive(Resource, Default)]
+struct Trail(HashMap<EntityId, (Vec3, f32)>);
+
+/// Trajet d'une entité rapide depuis l'appel précédent.
+struct Rush {
+    id: EntityId,
+    from: Vec3,
+    to: Vec3,
+    flat: bool,
+}
+
+impl Trail {
+    /// Note les positions du tick. Rend les trajets rapides ; une entité déplacée d'un coup
+    /// (réapparition, téléportation) n'a rien traversé.
+    fn follow(&mut self, list: &[Candidate]) -> Vec<Rush> {
+        let mut rushes = Vec::new();
+        for &(to, id, flat) in list {
+            let Some((from, before)) = self.0.insert(id, (to, 0.0)) else {
+                continue;
+            };
+            let step = from.distance(to);
+            // Autre appel du même tick : rien n'a bougé, la vitesse reste connue.
+            let kept = if step == 0.0 { before } else { step };
+            self.0.insert(id, (to, kept));
+            if step > FAST && step <= 2.0 * before + FAST {
+                rushes.push(Rush { id, from, to, flat });
+            }
+        }
+        rushes
+    }
+}
+
 /// Entité surveillée : position, ID, 2D ou 3D.
 type Candidate = (Vec3, EntityId, bool);
 
@@ -192,10 +260,20 @@ pub fn update_zones(world: &mut World, registry: &ComponentRegistry) {
     }
     volumes.sort_unstable_by_key(|v| v.id);
     let mut lists: BTreeMap<Vec<String>, Vec<Candidate>> = BTreeMap::new();
+    let mut rushes: BTreeMap<Vec<String>, Vec<Rush>> = BTreeMap::new();
+    let old = world.remove_resource::<Trail>().unwrap_or_default();
+    let mut trail = Trail::default();
     let mut signals = Vec::new();
     for zone in &volumes {
         if !lists.contains_key(&zone.detects) {
             let list = candidates(world, registry, &zone.detects);
+            let mut own = Trail(
+                list.iter()
+                    .filter_map(|c| Some((c.1, *old.0.get(&c.1)?)))
+                    .collect(),
+            );
+            rushes.insert(zone.detects.clone(), own.follow(&list));
+            trail.0.extend(own.0);
             lists.insert(zone.detects.clone(), list);
         }
         let list = lists.get(&zone.detects).map_or(&[][..], Vec::as_slice);
@@ -210,6 +288,21 @@ pub fn update_zones(world: &mut World, registry: &ComponentRegistry) {
             .map(|(_, id, _)| *id)
             .collect();
         let before = world.get::<ZoneOccupants>(zone.entity);
+        // Entré et ressorti entre deux ticks.
+        for rush in rushes.get(&zone.detects).into_iter().flatten() {
+            if rush.flat == zone.flat
+                && rush.id != zone.id
+                && !now.contains(&rush.id)
+                && !before.is_some_and(|b| b.0.contains(&rush.id))
+                && zone.crossed(rush.from, rush.to)
+            {
+                signals.extend([true, false].map(|entered| Signal::Zone {
+                    zone: zone.id,
+                    other: rush.id,
+                    entered,
+                }));
+            }
+        }
         if before.is_some_and(|b| b.0 == now) || (before.is_none() && now.is_empty()) {
             continue;
         }
@@ -229,6 +322,7 @@ pub fn update_zones(world: &mut World, registry: &ComponentRegistry) {
         }
         world.entity_mut(zone.entity).insert(ZoneOccupants(now));
     }
+    world.insert_resource(trail);
     if !signals.is_empty() {
         let mut queue = world.get_resource_or_insert_with(Signals::default);
         for s in signals {
@@ -293,6 +387,46 @@ mod tests {
         world.despawn(hero);
         update_zones(&mut world, &registry);
         assert_eq!(drain(&mut world, &mut cursor), vec![(2, false)]);
+    }
+
+    #[test]
+    fn a_fast_car_is_seen_crossing_a_thin_line() {
+        let (mut world, registry) = rig();
+        for (id, zone) in [
+            (
+                1,
+                Zone {
+                    size: [10.0, 3.0, 1.0],
+                    ..Zone::default()
+                },
+            ),
+            (
+                2,
+                Zone {
+                    radius: Some(0.5),
+                    ..Zone::default()
+                },
+            ),
+        ] {
+            world.spawn((EntityId(id), Transform3d::IDENTITY, zone));
+        }
+        let car = |z| (Player::default(), Transform3d::from_xyz(0.2, 0.0, z));
+        let fast = world.spawn((EntityId(3), car(-10.0))).id();
+        // Une voiture qui réapparaît de l'autre côté n'a pas passé la ligne.
+        let moved = world.spawn((EntityId(4), car(-10.0))).id();
+        let mut cursor = 0;
+        let mut seen = Vec::new();
+        for i in 1..8 {
+            world.get_mut::<Transform3d>(fast).unwrap().translation.z = -10.0 + 3.0 * i as f32;
+            if i == 4 {
+                world.get_mut::<Transform3d>(moved).unwrap().translation.z = 10.0;
+            }
+            // Deux hôtes de scripts dans le même tick : un seul passage.
+            update_zones(&mut world, &registry);
+            update_zones(&mut world, &registry);
+            seen.extend(drain(&mut world, &mut cursor));
+        }
+        assert_eq!(seen, [(3, true), (3, false), (3, true), (3, false)]);
     }
 
     #[test]

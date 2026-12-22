@@ -18,6 +18,10 @@ const BYTES_PER_SEC: f32 = 2048.0;
 const BURST: f32 = 2048.0;
 /// Écart entre deux nouvelles d'un frottement (s).
 const RUB_EVERY: f32 = 0.2;
+/// Taille des frottements d'un message et débit qu'ils peuvent prendre : le reste est aux chocs.
+/// Les plus forts passent d'abord. Une liste pleine revient toutes les 0,5 s, avant l'oubli.
+const RUB_BYTES: f32 = 512.0;
+const RUB_BYTES_PER_SEC: f32 = 1024.0;
 /// Sans nouvelles, le joueur oublie les frottements après ce délai (s).
 const RUB_FORGET: f32 = 0.6;
 /// Sons en attente chez le joueur.
@@ -104,9 +108,14 @@ impl Packet {
 
     /// Taille du message (octets JSON).
     fn size(&self) -> f32 {
-        #[allow(clippy::cast_precision_loss)]
-        serde_json::to_vec(self).map_or(f32::MAX, |v| v.len() as f32)
+        size_of_json(self)
     }
+}
+
+/// Taille en octets JSON.
+#[allow(clippy::cast_precision_loss)]
+fn size_of_json<T: Serialize>(value: &T) -> f32 {
+    serde_json::to_vec(value).map_or(f32::MAX, |v| v.len() as f32)
 }
 
 /// Niveau à l'oreille (dB), ou `None` au-delà de `reach` m.
@@ -136,7 +145,8 @@ impl WorldSoundSender {
 
     /// Message à envoyer au joueur `client` dont l'oreille est en `ear`, une fois par tick.
     /// Les sons les plus forts à son oreille passent d'abord ; le reste est abandonné quand le
-    /// débit est épuisé. `None` : rien à dire.
+    /// débit est épuisé. Une explosion, rare et brève à dire, passe toujours. `None` : rien à
+    /// dire.
     pub fn pack(
         &mut self,
         client: u64,
@@ -157,24 +167,21 @@ impl WorldSoundSender {
             .iter()
             .filter_map(|s| Some((heard(ear, s.position, s.level, reach_of(s))?, s)))
             .collect();
-        near.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let blast = |s: &WorldSound| s.kind == WorldSoundKind::Blast;
+        near.sort_by(|a, b| blast(b.1).cmp(&blast(a.1)).then(b.0.total_cmp(&a.0)));
         let mut packet = Packet {
             t: tick,
             ..Packet::default()
         };
         for (_, s) in near {
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            if s.kind == WorldSoundKind::Blast {
+            if blast(s) {
                 packet.e.push(SmallBlast(
                     cm(s.position),
                     s.burst.map_or(0.0, |b| b.energy).round(),
                     hundredths(s.volume) as u16,
                     (s.seed % 251) as u8,
                 ));
-                if packet.size() > state.bytes {
-                    packet.e.pop();
-                    break;
-                }
                 continue;
             }
             let known = packet.b.len();
@@ -216,12 +223,16 @@ impl WorldSoundSender {
             }
         }
         if state.rubs_in <= 0.0 {
-            state.rubs_in = RUB_EVERY;
+            let mut near: Vec<(f32, &WorldRub)> = sounds
+                .rubs()
+                .iter()
+                .filter_map(|r| Some((heard(ear, r.position, r.level, reach(r.level))?, r)))
+                .collect();
+            near.sort_by(|a, b| b.0.total_cmp(&a.0));
+            let before = packet.size();
             let mut rubs = Vec::new();
-            for r in sounds.rubs() {
-                if heard(ear, r.position, r.level, reach(r.level)).is_none() {
-                    continue;
-                }
+            for (_, r) in near {
+                let known = packet.b.len();
                 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
                 if r.jet {
                     packet.j.push(SmallJet(
@@ -231,23 +242,33 @@ impl WorldSoundSender {
                         hundredths(r.volume) as u16,
                         r.level.round() as u8,
                     ));
-                    continue;
+                } else {
+                    let Some(bodies) = packet.pair(&r.bodies) else {
+                        break;
+                    };
+                    rubs.push(SmallRub(
+                        r.key,
+                        cm(r.position),
+                        bodies,
+                        r.rolling,
+                        hundredths(r.speed),
+                        r.force.round() as u32,
+                        hundredths(r.volume) as u16,
+                        r.level.round() as u8,
+                    ));
                 }
-                let Some(bodies) = packet.pair(&r.bodies) else {
+                if packet.size() + size_of_json(&rubs) - before > RUB_BYTES {
+                    if r.jet {
+                        packet.j.pop();
+                    } else {
+                        rubs.pop();
+                        packet.b.truncate(known);
+                    }
                     break;
-                };
-                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                rubs.push(SmallRub(
-                    r.key,
-                    cm(r.position),
-                    bodies,
-                    r.rolling,
-                    hundredths(r.speed),
-                    r.force.round() as u32,
-                    hundredths(r.volume) as u16,
-                    r.level.round() as u8,
-                ));
+                }
             }
+            let taken = packet.size() + size_of_json(&rubs) - before;
+            state.rubs_in = RUB_EVERY.max(taken / RUB_BYTES_PER_SEC);
             // La liste vide n'est envoyée qu'une fois, pour arrêter les boucles.
             let heard = !rubs.is_empty() || !packet.j.is_empty();
             if heard || state.rubbing {
@@ -258,7 +279,8 @@ impl WorldSoundSender {
         if packet.s.is_empty() && packet.k.is_empty() && packet.e.is_empty() && packet.r.is_none() {
             return None;
         }
-        state.bytes -= packet.size();
+        // Au pire une seconde de silence des chocs, après une rafale d'explosions.
+        state.bytes = (state.bytes - packet.size()).max(-BURST);
         serde_json::to_value(packet).ok()
     }
 }
@@ -531,6 +553,62 @@ mod tests {
         }
         // 10 s de jeu, plus l'avance permise au départ.
         assert!(bytes <= 11 * 2048, "{bytes} octets");
+    }
+
+    #[test]
+    fn an_explosion_is_heard_in_the_middle_of_a_landslide() {
+        let mut sender = WorldSoundSender::default();
+        for tick in 0..100 {
+            let mut server = WorldSounds::default();
+            for i in 0..16_u8 {
+                let mut sound = crash(Vec3::X * f32::from(i), 100.0);
+                sound.bodies[0].mass = Some(1.0 + f32::from(i));
+                server.push(sound);
+            }
+            let explodes = tick % 10 == 9;
+            if explodes {
+                let far = Explosion {
+                    position: Vec3::X * 400.0,
+                    energy: 4.2e6,
+                    source: None,
+                };
+                server.push(far.sound(3));
+            }
+            let message = sender.pack(1, Vec3::ZERO, tick, &server, 0.05);
+            let told = message.is_some_and(|m| m.get("e").is_some());
+            assert_eq!(told, explodes, "tick {tick}");
+        }
+    }
+
+    #[test]
+    fn sliding_crates_do_not_silence_the_knocks() {
+        let mut sender = WorldSoundSender::default();
+        let (mut bytes, mut told, mut last_rub) = (0, 0, 0);
+        for tick in 0..400 {
+            let mut server = WorldSounds::default();
+            let rubs = (0..8_u8).map(|i| {
+                let mut r = rub();
+                r.key = u64::MAX - u64::from(i);
+                r.position = Vec3::X * f32::from(i);
+                r.bodies[0].mass = Some(12.5 + f32::from(i));
+                r
+            });
+            server.set_rubs(rubs.collect());
+            if tick % 20 == 19 {
+                server.push(crash(Vec3::X, 80.0));
+            }
+            if let Some(message) = sender.pack(1, Vec3::ZERO, tick, &server, 0.05) {
+                bytes += message.to_string().len();
+                told += usize::from(message.get("s").is_some());
+                if message.get("r").is_some() {
+                    // Le joueur n'oublie jamais un frottement qui dure.
+                    assert!(tick - last_rub <= 11, "{} ticks", tick - last_rub);
+                    last_rub = tick;
+                }
+            }
+        }
+        assert_eq!(told, 20, "chocs entendus");
+        assert!(bytes <= 21 * 2048, "{bytes} octets");
     }
 
     #[test]
