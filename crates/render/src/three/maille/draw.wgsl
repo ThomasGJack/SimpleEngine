@@ -72,7 +72,16 @@ fn indirect(n: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     return mix(flat_ambient, lit, share);
 }
 
-fn shade_lit(dry: vec3<f32>, n: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
+struct SurfaceOut {
+    @location(0) color: vec4<f32>,
+    // xyz : normale monde, w : rugosité.
+    @location(1) normal: vec4<f32>,
+    // Lumière indirecte comprise dans la couleur ; pas de reflet.
+    @location(2) indirect: vec4<f32>,
+    @location(3) specular: vec4<f32>,
+};
+
+fn shade_lit(dry: vec3<f32>, n: vec3<f32>, world: vec3<f32>) -> SurfaceOut {
     let albedo = wet_surface(world, n, dry, 0.9, 0.0).base;
     let l = normalize(-params.light_dir.xyz);
     let n_dot_l = dot(n, l);
@@ -80,7 +89,8 @@ fn shade_lit(dry: vec3<f32>, n: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     let wrap = max(n_dot_l, 0.0) + foliage * max(-n_dot_l, 0.0);
     let sun = shadow_factor(world, max(n_dot_l, 0.0)) * cloud_shadow(world);
     let direct = albedo / PI * params.light_color.rgb * wrap * sun;
-    return direct + indirect(n, world) * albedo;
+    let ambient = indirect(n, world) * albedo;
+    return SurfaceOut(vec4<f32>(direct + ambient, 1.0), vec4<f32>(n, 1.0), vec4<f32>(ambient, 0.0), vec4<f32>(0.0));
 }
 
 @group(1) @binding(0) var<uniform> params: Params;
@@ -130,9 +140,9 @@ fn vs_hw(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Hw
 }
 
 @fragment
-fn fs_hw(in: HwOut) -> @location(0) vec4<f32> {
+fn fs_hw(in: HwOut) -> SurfaceOut {
     let n = facing(normalize(in.normal), in.world);
-    return vec4<f32>(shade_lit(in.color.rgb, n, in.world), 1.0);
+    return shade_lit(in.color.rgb, n, in.world);
 }
 
 struct ResolveOut {
@@ -149,6 +159,11 @@ fn vs_resolve(@builtin(vertex_index) vi: u32) -> ResolveOut {
 
 struct FragOut {
     @location(0) color: vec4<f32>,
+    // xyz : normale monde, w : rugosité.
+    @location(1) normal: vec4<f32>,
+    // Lumière indirecte comprise dans la couleur ; pas de reflet.
+    @location(2) indirect: vec4<f32>,
+    @location(3) specular: vec4<f32>,
     @builtin(frag_depth) depth: f32,
 };
 
@@ -203,7 +218,11 @@ fn fs_resolve(in: ResolveOut) -> FragOut {
     let n = facing(normalize(nrm[0] * b.x + nrm[1] * b.y + nrm[2] * b.z), pos);
     let albedo = col[0] * b.x + col[1] * b.y + col[2] * b.z;
     var out: FragOut;
-    out.color = vec4<f32>(shade_lit(albedo, n, pos), 1.0);
+    let lit = shade_lit(albedo, n, pos);
+    out.color = lit.color;
+    out.normal = lit.normal;
+    out.indirect = lit.indirect;
+    out.specular = lit.specular;
     out.depth = 1.0 - bitcast<f32>(bits);
     return out;
 }

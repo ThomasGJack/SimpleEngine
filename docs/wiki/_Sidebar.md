@@ -30,6 +30,7 @@
 - [Rendu 2D et 3D](Rendu-2D-et-3D)
 - [Saisons et nature](Saisons-et-nature)
 - [Réalité virtuelle](Realite-virtuelle)
+- [Un jeu accessible à tous](Accessibilite)
 - [Ressources et mises à jour à chaud](Ressources-et-mises-a-jour-a-chaud)
 - [Créer sa première mini IA (Instinct)](Creer-sa-premiere-mini-IA)
 - [Mods (Greffe)](Mods) · [English](Mods-en)

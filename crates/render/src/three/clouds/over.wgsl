@@ -15,8 +15,15 @@ fn vs_over(@builtin(vertex_index) vi: u32) -> OverOut {
     return OverOut(vec4<f32>(ndc, 0.0, 1.0), ndc);
 }
 
+// L'alpha des deux dernières cibles atténue l'occlusion et les reflets de ce qui est couvert.
+struct Veil {
+    @location(0) color: vec4<f32>,
+    @location(1) indirect: vec4<f32>,
+    @location(2) specular: vec4<f32>,
+};
+
 @fragment
-fn fs_over(in: OverOut) -> @location(0) vec4<f32> {
+fn fs_over(in: OverOut) -> Veil {
     let depth = textureLoad(over_depth, vec2<i32>(in.clip.xy), 0).r;
     if depth >= 1.0 {
         // Le ciel a déjà ses nuages.
@@ -45,7 +52,8 @@ fn fs_over(in: OverOut) -> @location(0) vec4<f32> {
         discard;
     }
     let clear = haze(c.distance, rd);
-    let air = clear_air(rd, nature.sun.xyz) * AIR_SCALE;
+    let air = clear_air(rd, nature.sun.xyz);
     let covered = 1.0 - c.transmit;
-    return vec4<f32>(c.color * clear + air * (1.0 - clear) * covered, covered);
+    let color = c.color * clear + air * (1.0 - clear) * covered;
+    return Veil(vec4<f32>(color, covered), vec4<f32>(covered), vec4<f32>(covered));
 }

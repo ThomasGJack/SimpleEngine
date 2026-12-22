@@ -3,7 +3,8 @@
 //
 // Liaisons partagées par toutes les passes (une seule disposition de groupe) :
 //   0 uniformes, 1 échantillonneur linéaire, 2 échantillonneur au plus proche,
-//   3 profondeur (non filtrable), 4 normales + rugosité, 5 source, 6..8 auxiliaires.
+//   3 profondeur (non filtrable), 4 normales + rugosité, 5 source, 6..8 auxiliaires,
+//   9 lumière indirecte, 10 reflet.
 
 struct Post {
     view_proj: mat4x4<f32>,
@@ -55,6 +56,11 @@ struct Post {
     extra: vec4<f32>,
     // Phase 96 — taille de sortie du post-traitement : l, h, 1/l, 1/h (sortie de la TAAU).
     post_size: vec4<f32>,
+    // Phase 144 — filtre de couleur du joueur (daltonisme) : lignes de la matrice, en RGB
+    // linéaire ; vision_r.w : actif (0/1).
+    vision_r: vec4<f32>,
+    vision_g: vec4<f32>,
+    vision_b: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> post: Post;
@@ -66,6 +72,10 @@ struct Post {
 @group(0) @binding(6) var aux1_tex: texture_2d<f32>;
 @group(0) @binding(7) var aux2_tex: texture_2d<f32>;
 @group(0) @binding(8) var aux3_tex: texture_2d<f32>;
+// Phase 121 — lumière indirecte comprise dans l'image (rgb) et luminance de son reflet (a) ;
+// part réfléchie par la surface (rgb).
+@group(0) @binding(9) var indirect_tex: texture_2d<f32>;
+@group(0) @binding(10) var specular_tex: texture_2d<f32>;
 
 struct FsIn {
     @builtin(position) pos: vec4<f32>,
@@ -153,10 +163,20 @@ fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
     return select(hi, lo, c <= vec3<f32>(0.04045));
 }
 
+// Phase 144 : filtre de couleur du joueur sur une couleur finale encodée sRGB.
+fn for_player(c: vec3<f32>) -> vec3<f32> {
+    if post.vision_r.w < 0.5 {
+        return c;
+    }
+    let lin = srgb_to_linear(c);
+    let seen = vec3<f32>(dot(post.vision_r.xyz, lin), dot(post.vision_g.xyz, lin), dot(post.vision_b.xyz, lin));
+    return clamp(linear_to_srgb(max(seen, vec3<f32>(0.0))), vec3<f32>(0.0), vec3<f32>(post.jitter.w));
+}
+
 // Phase 96 : conversion vers le format de la cible, pour les passes fusionnées avec la
 // passe finale (décodage gamma si la cible est sRGB : le matériel réencode).
 fn encode_out(c: vec4<f32>) -> vec4<f32> {
-    var rgb = c.rgb;
+    var rgb = for_player(c.rgb);
     if post.misc.y > 0.5 {
         rgb = srgb_to_linear(rgb);
     }

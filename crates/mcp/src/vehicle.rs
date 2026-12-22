@@ -16,9 +16,9 @@ use se_vehicle::real::bench::{Bench, Road};
 use se_vehicle::seats::{plan_enter, plan_exit, vehicle_ids, vehicle_of};
 use se_vehicle::workshop::{Place, edit::components_at};
 use se_vehicle::{
-    Built, FLAG_CRASHED, FLAG_EXHAUSTED, FLAG_GROUNDED, FLAG_IN_WATER, PRESETS, RealCarParams,
-    Seated, Surface, VEHICLE_TYPE_EXTENSION, Vehicle, VehicleAi, VehicleControls, VehicleKind,
-    VehicleParams, VehicleState, VehicleType,
+    Built, FLAG_CRASHED, FLAG_ENGINE_OFF, FLAG_EXHAUSTED, FLAG_GROUNDED, FLAG_IN_WATER, FLAG_STALL,
+    PRESETS, RealCarParams, Seated, Surface, VEHICLE_TYPE_EXTENSION, Vehicle, VehicleAi,
+    VehicleControls, VehicleKind, VehicleParams, VehicleState, VehicleType,
 };
 use serde_json::{Map, Value, json};
 
@@ -129,7 +129,7 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
         ToolDef {
             name: "vehicle_drive",
             description: leak(format!(
-                "Commandes tenues d'un véhicule `id` sans conducteur réseau (les joueurs connectés conduisent avec leurs touches) : `throttle` -1/0/1 (avant / frein-arrière ; avion : manche), `steer` -1/0/1 (+1 = droite ; avion : roulis), `buttons` parmi {buttons}. Restent appliquées à chaque tick jusqu'au prochain appel ; `throttle: 0, steer: 0` arrête. Désactive le bot du véhicule. Annulable."
+                "Commandes tenues d'un véhicule `id` sans conducteur réseau (les joueurs connectés conduisent avec leurs touches) : `throttle` -1/0/1 (avant / frein-arrière ; avion : manche), `steer` -1/0/1 (+1 = droite ; avion : roulis), `buttons` parmi {buttons}. Aéronef : throttle_up / throttle_down règlent les gaz ou le collectif (montgolfière : brûleur), yaw_left / yaw_right le palonnier ; `config` (un appui) change volets et train ou ouvre le parachute, `engine` (un appui) coupe ou relance le moteur : relâcher le bouton entre deux appuis. Restent appliquées à chaque tick jusqu'au prochain appel ; `throttle: 0, steer: 0` arrête. Désactive le bot du véhicule. Annulable."
             )),
             schema: object(
                 json!({
@@ -144,7 +144,7 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "vehicle_status",
-            description: "État des véhicules (ou du seul `id`) : sorte, type, position, vitesse (m/s et km/h), cap (degrés), altitude, au sol / dans l'eau / accidenté / épuisé, gaz, endurance, allure, places (occupants, conducteur), commandes tenues, bot, moto (inclinaison, cabrage, chute), remorques (angles), bras, train, voiture réaliste (régime, rapport, températures des pneus et des freins, usure, dégâts, carburant, route mouillée), et la liste des paramètres modifiables. 100 véhicules au plus.",
+            description: "État des véhicules (ou du seul `id`) : sorte, type, position, vitesse (m/s et km/h), cap (degrés), altitude, au sol / dans l'eau / accidenté / épuisé, gaz, endurance, allure, places (occupants, conducteur), commandes tenues, bot, aéronef (`instruments` : vitesse dans l'air et au sol, hauteur, montée, assiette, rotor, volets, train, givre, vitesse de décrochage, alertes), moto (inclinaison, cabrage, chute), remorques (angles), bras, train, voiture réaliste (régime, rapport, températures des pneus et des freins, usure, dégâts, carburant, route mouillée), et la liste des paramètres modifiables. 100 véhicules au plus.",
             schema: object(json!({ "id": { "type": "integer", "minimum": 1 } }), &[]),
             permission: Read,
         },
@@ -261,12 +261,26 @@ pub(crate) fn to_value<T: serde::Serialize>(v: &T) -> Result<Value, String> {
     serde_json::to_value(v).map_err(|e| e.to_string())
 }
 
+/// Nombres d'un objet arrondis au centième.
+fn rounded(mut value: Value) -> Value {
+    if let Some(fields) = value.as_object_mut() {
+        for v in fields.values_mut() {
+            if let Some(n) = v.as_f64() {
+                *v = json!((n * 100.0).round() / 100.0);
+            }
+        }
+    }
+    value
+}
+
 fn flag_names(flags: u8) -> Vec<&'static str> {
     [
         (FLAG_GROUNDED, "grounded"),
         (FLAG_IN_WATER, "in_water"),
         (FLAG_CRASHED, "crashed"),
         (FLAG_EXHAUSTED, "exhausted"),
+        (FLAG_ENGINE_OFF, "engine_off"),
+        (FLAG_STALL, "stalled"),
     ]
     .into_iter()
     .filter(|(f, _)| flags & f != 0)
@@ -352,6 +366,10 @@ fn status_of(world: &mut World, id: EntityId) -> Result<Value, String> {
                 value["altitude"] = json!(round2(state.position.y));
                 value["ballast_percent"] = json!((state.machine.ballast * 100.0).round());
                 value["energy_left_percent"] = json!(((1.0 - state.machine.used) * 100.0).round());
+            }
+            let ground = se_vehicle::WorldGround::new(world, Some(entity));
+            if let Some(i) = se_vehicle::Instruments::read(b, &state, &ground) {
+                value["instruments"] = rounded(to_value(&i)?);
             }
             value["mass_kg"] = json!(round2(b.masses.mass));
             value["parts"] = crate::workshop::parts_health(b, &state);

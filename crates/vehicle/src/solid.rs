@@ -1,11 +1,12 @@
 //! Véhicules dans le monde physique commun (phase 114) : sol et murs lus par rayons et
 //! balayages, corps cinématiques qui poussent les objets, choc reçu en retour.
 
+use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{With, Without};
 use bevy_ecs::world::World;
 use glam::{Quat, Vec2, Vec3};
-use se_ecs::RealMaterial;
+use se_ecs::{Environment, RealMaterial, Season, Weather};
 use se_physics::{
     BodyKind, Collider3d, ColliderShape3d, CollisionLayer, CollisionMask, KinematicMass, Physics3d,
     QueryFilter3d, RayHit3d, RigidBody3d,
@@ -16,6 +17,18 @@ use crate::ground::{Ground, GroundResource};
 use crate::land::rail::{Rail, Rails};
 use crate::params::{VehicleKind, VehicleParams};
 use crate::surface::Surface;
+
+/// Composant porté par une seule entité (la météo) ; en cas de doute, la première. Seuls les
+/// archétypes qui l'ont sont lus.
+pub(crate) fn only<T: Component>(world: &World) -> Option<&T> {
+    let id = world.component_id::<T>()?;
+    world
+        .archetypes()
+        .iter()
+        .filter(|a| a.contains(id))
+        .flat_map(|a| a.entities())
+        .find_map(|e| world.get::<T>(e.id()))
+}
 
 /// Une surface dont la normale monte plus que cela se roule, les autres arrêtent.
 const WALKABLE_Y: f32 = 0.6;
@@ -125,6 +138,31 @@ impl Ground for WorldGround<'_> {
         self.wind.map_or(Vec3::ZERO, |field| field.mean_at(p))
     }
 
+    /// Température moyenne de la saison en climat tempéré ; il gèle quand il neige.
+    fn warmth(&self, _: Vec3) -> f32 {
+        only::<Environment>(self.world).map_or(0.0, |e| {
+            let season: f32 = match e.season {
+                Season::Spring | Season::Autumn => -3.0,
+                Season::Summer => 6.0,
+                Season::Winter => -13.0,
+            };
+            if e.weather == Weather::Snow {
+                season.min(-18.0)
+            } else {
+                season
+            }
+        })
+    }
+
+    fn icing(&self, _: Vec3) -> f32 {
+        only::<Environment>(self.world).map_or(0.0, |e| match e.weather {
+            Weather::Clear | Weather::Cloudy => 0.0,
+            Weather::Fog => 0.4,
+            Weather::Snow => 0.6,
+            Weather::Rain | Weather::Storm => 1.0,
+        })
+    }
+
     fn surface(&self, x: f32, z: f32) -> Surface {
         self.surface_from(x, z, DEPTH)
     }
@@ -183,6 +221,7 @@ pub fn mass(kind: VehicleKind) -> f32 {
         VehicleKind::Submarine => 24_000.0,
         VehicleKind::Spaceship => 5000.0,
         VehicleKind::Train => 80_000.0,
+        VehicleKind::Aerostat => 600.0,
     }
 }
 

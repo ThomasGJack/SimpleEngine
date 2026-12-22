@@ -36,6 +36,10 @@ pub enum PartKind {
     Ballast,
     /// Propulseur à réaction : pousse vers l'avant de la pièce.
     Thruster,
+    /// Toile de parachute : freine la chute une fois ouverte.
+    Parachute,
+    /// Enveloppe de montgolfière et son brûleur.
+    Balloon,
     /// Siège et son occupant.
     Seat,
     /// Charge quelconque.
@@ -76,7 +80,7 @@ const fn set(name: &'static str, default: f32, range: (f32, f32), help: &'static
 
 impl PartKind {
     /// Toutes les sortes.
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 22] = [
         Self::Chassis,
         Self::Body,
         Self::Engine,
@@ -90,6 +94,8 @@ impl PartKind {
         Self::Tank,
         Self::Ballast,
         Self::Thruster,
+        Self::Parachute,
+        Self::Balloon,
         Self::Seat,
         Self::Load,
         Self::Hitch,
@@ -116,6 +122,8 @@ impl PartKind {
             Self::Tank => "tank",
             Self::Ballast => "ballast",
             Self::Thruster => "thruster",
+            Self::Parachute => "parachute",
+            Self::Balloon => "balloon",
             Self::Seat => "seat",
             Self::Load => "load",
             Self::Hitch => "hitch",
@@ -143,6 +151,8 @@ impl PartKind {
             Self::Tank => "Réservoir",
             Self::Ballast => "Ballast",
             Self::Thruster => "Propulseur",
+            Self::Parachute => "Parachute",
+            Self::Balloon => "Ballon à air chaud",
             Self::Seat => "Siège",
             Self::Load => "Charge",
             Self::Hitch => "Attelage",
@@ -240,6 +250,12 @@ impl PartKind {
                     set("grip", 1.0, (0.1, 3.0), "adhérence sur asphalte sec"),
                     set("softness", 0.4, (0.0, 1.0), "gomme : 0 dure, 1 tendre"),
                     set("winter", 0.0, (0.0, 1.0), "part de gomme hiver"),
+                    set(
+                        "retract",
+                        0.0,
+                        (0.0, 1.0),
+                        "1 = train d'avion qui rentre en vol",
+                    ),
                     set("pressure", 2.4, (0.5, 12.0), "pression à froid (bar)"),
                 ];
                 S
@@ -303,6 +319,12 @@ impl PartKind {
                         (-1.0, 1.0),
                         "portance sans incidence (Cz0), profil bombé",
                     ),
+                    set(
+                        "flap",
+                        0.0,
+                        (0.0, 0.5),
+                        "volets : part de la corde, sur la moitié proche du fuselage",
+                    ),
                     set("stall", 15.0, (5.0, 40.0), "angle de décrochage (degrés)"),
                 ];
                 S
@@ -327,6 +349,12 @@ impl PartKind {
                         0.7,
                         (0.1, 1.0),
                         "figure de mérite en vol stationnaire",
+                    ),
+                    set(
+                        "tip_speed",
+                        0.0,
+                        (0.0, 300.0),
+                        "vitesse du bout des pales (m/s) ; 0 = courante pour cette taille",
                     ),
                     set(
                         "tilt",
@@ -467,10 +495,56 @@ impl PartKind {
                         "impulsion spécifique (s) : sobriété",
                     ),
                     set(
+                        "jet",
+                        0.0,
+                        (0.0, 1.0),
+                        "1 = réacteur d'avion, qui brûle l'air ambiant",
+                    ),
+                    set(
                         "gimbal",
                         0.0,
                         (0.0, 30.0),
                         "orientation de la tuyère (degrés)",
+                    ),
+                ];
+                S
+            }
+            Self::Parachute => {
+                const S: &[Setting] = &[
+                    set(
+                        "drag",
+                        0.8,
+                        (0.1, 2.0),
+                        "coefficient de traînée de la toile",
+                    ),
+                    set(
+                        "glide",
+                        0.0,
+                        (0.0, 6.0),
+                        "finesse : 0 parachute rond, 3 aile de parachutiste",
+                    ),
+                ];
+                S
+            }
+            Self::Balloon => {
+                const S: &[Setting] = &[
+                    set(
+                        "burner_kw",
+                        2500.0,
+                        (10.0, 50_000.0),
+                        "puissance du brûleur (kW)",
+                    ),
+                    set(
+                        "max_temperature",
+                        120.0,
+                        (40.0, 200.0),
+                        "température que la toile supporte (°C)",
+                    ),
+                    set(
+                        "drag",
+                        0.45,
+                        (0.1, 2.0),
+                        "coefficient de traînée de l'enveloppe",
                     ),
                 ];
                 S
@@ -491,6 +565,7 @@ impl PartKind {
             Self::Propeller | Self::Rotor => ("aluminium_alloy", 0.05),
             Self::Tank | Self::Ballast => ("aluminium_alloy", 0.06),
             Self::Thruster => ("steel", 0.1),
+            Self::Parachute | Self::Balloon => ("water", 1.0e-5),
             Self::Seat | Self::Load => ("water", 0.2),
             Self::Hitch => ("steel", 0.5),
             Self::Track => ("steel", 0.2),

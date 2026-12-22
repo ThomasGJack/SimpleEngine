@@ -19,6 +19,17 @@ const WORDS: &[(&str, &str)] = &[
     ("navette", "vaisseau"),
     ("fusee", "vaisseau"),
     ("spaceship", "vaisseau"),
+    ("planeur", "planeur"),
+    ("glider", "planeur"),
+    ("montgolfiere", "montgolfiere"),
+    ("ballon", "montgolfiere"),
+    ("balloon", "montgolfiere"),
+    ("parachut", "parachute"),
+    ("parapente", "parachute"),
+    ("avion de ligne", "avion-de-ligne"),
+    ("avion-de-ligne", "avion-de-ligne"),
+    ("airliner", "avion-de-ligne"),
+    ("jet", "avion-de-ligne"),
     ("avion", "avion"),
     ("plane", "avion"),
     ("bateau", "bateau"),
@@ -252,7 +263,12 @@ pub fn describe(text: &str) -> Result<Described, String> {
         let mut design = example(base)?;
         let now = design.masses()?;
         // Longueur de la plus longue pièce, l'usage pour un bateau ou un avion.
-        let long = design.parts.iter().map(|p| p.size[2]).fold(0.0, f32::max);
+        // Un planeur se nomme par son envergure.
+        let long = if base == "planeur" || has(&text, &["envergure", "wingspan"]) {
+            design.assemble()?.size.x
+        } else {
+            design.parts.iter().map(|p| p.size[2]).fold(0.0, f32::max)
+        };
         match (length, mass) {
             (Some(l), Some(m)) => design = design.stretched(l / long, m / now.mass),
             (Some(l), None) => design = design.scaled((l / long).powi(3)),

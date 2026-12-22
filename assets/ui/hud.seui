@@ -7,7 +7,7 @@
     "children": [
       {
         "type": "panel",
-        "background": "#18191c@0.85",
+        "background": "bg@0.96",
         "radius": 16,
         "border": "border",
         "absolute": true,
@@ -61,7 +61,7 @@
                 "width": 10,
                 "height": 10,
                 "radius": 3,
-                "background": "#ff7b72"
+                "background": "error"
               },
               {
                 "type": "bar",
@@ -70,7 +70,7 @@
                 "max": 100,
                 "width": 180,
                 "height": 8,
-                "color": "#ff7b72",
+                "color": "error",
                 "bind": "Joueur.Data.health"
               },
               {
@@ -189,7 +189,7 @@
             "children": [
               {
                 "type": "panel",
-                "background": "ok@0.14",
+                "background": "ok@0.1",
                 "radius": 10,
                 "padding": [
                   4,
@@ -208,7 +208,7 @@
               },
               {
                 "type": "panel",
-                "background": "error@0.14",
+                "background": "error@0.1",
                 "radius": 10,
                 "padding": [
                   4,
@@ -238,7 +238,7 @@
         "height": 30,
         "align": "center",
         "justify": "center",
-        "background": "#18191c@0.85",
+        "background": "bg@0.96",
         "radius": 10,
         "children": [
           {
@@ -250,54 +250,36 @@
         ]
       },
       {
-        "type": "text",
-        "text": "→ Port de pêche · 142 m",
-        "size": 12,
-        "color": "text",
+        "type": "panel",
         "absolute": true,
         "left": 565,
-        "top": 52
+        "top": 52,
+        "padding": [
+          4,
+          10,
+          4,
+          10
+        ],
+        "radius": 8,
+        "background": "bg@0.96",
+        "children": [
+          {
+            "type": "text",
+            "text": "→ Port de pêche · 142 m",
+            "size": 12,
+            "color": "text"
+          }
+        ]
       },
       {
-        "type": "panel",
+        "type": "minimap",
+        "id": "hud.minimap",
+        "value": 60,
         "absolute": true,
         "right": 20,
         "top": 20,
         "width": 176,
-        "height": 176,
-        "radius": 88,
-        "background": "#2f6e3a",
-        "border": "text",
-        "align": "center",
-        "padding": [
-          6,
-          0,
-          18,
-          0
-        ],
-        "children": [
-          {
-            "type": "text",
-            "text": "N",
-            "size": 12,
-            "color": "text"
-          },
-          {
-            "type": "panel",
-            "grow": 1
-          },
-          {
-            "type": "panel",
-            "width": 12,
-            "height": 12,
-            "radius": 6,
-            "background": "text"
-          },
-          {
-            "type": "panel",
-            "grow": 1
-          }
-        ]
+        "height": 176
       },
       {
         "type": "panel",
@@ -311,7 +293,7 @@
           10
         ],
         "radius": 8,
-        "background": "#18191c@0.85",
+        "background": "bg@0.96",
         "children": [
           {
             "type": "text",
@@ -324,7 +306,7 @@
       },
       {
         "type": "panel",
-        "background": "#18191c@0.85",
+        "background": "bg@0.96",
         "radius": 16,
         "border": "border",
         "absolute": true,
@@ -337,7 +319,7 @@
           {
             "type": "text",
             "text": "QUÊTE · LE PREMIER POISSON",
-            "size": 11,
+            "size": 12,
             "color": "text_muted"
           },
           {
@@ -418,7 +400,7 @@
         "children": [
           {
             "type": "panel",
-            "background": "#18191c@0.9",
+            "background": "bg@0.9",
             "radius": 16,
             "border": "border",
             "padding": 12,
@@ -446,7 +428,7 @@
           },
           {
             "type": "panel",
-            "background": "#18191c@0.9",
+            "background": "bg@0.9",
             "radius": 16,
             "border": "border",
             "padding": 12,
@@ -489,7 +471,7 @@
           10
         ],
         "radius": 10,
-        "background": "#18191c@0.9",
+        "background": "bg@0.9",
         "border": "border",
         "children": [
           {
@@ -527,7 +509,7 @@
       },
       {
         "type": "panel",
-        "background": "#18191c@0.7",
+        "background": "bg@0.7",
         "radius": 16,
         "border": "border",
         "absolute": true,
@@ -576,14 +558,27 @@
         ]
       },
       {
-        "type": "text",
-        "text": "Canne à pêche · durabilité 84 %",
-        "size": 13,
-        "color": "text",
+        "type": "panel",
         "absolute": true,
         "left": 544,
         "bottom": 92,
-        "id": "hud.held"
+        "padding": [
+          4,
+          10,
+          4,
+          10
+        ],
+        "radius": 8,
+        "background": "bg@0.96",
+        "children": [
+          {
+            "type": "text",
+            "text": "Canne à pêche · durabilité 84 %",
+            "size": 13,
+            "color": "text",
+            "id": "hud.held"
+          }
+        ]
       },
       {
         "type": "panel",
@@ -592,7 +587,7 @@
         "bottom": 20,
         "padding": 6,
         "radius": 12,
-        "background": "#18191c@0.85",
+        "background": "bg@0.96",
         "children": [
           {
             "type": "slots",
@@ -621,7 +616,7 @@
               [
                 "potion",
                 3,
-                "#6fa8ff"
+                "info"
               ],
               [],
               [
@@ -633,7 +628,7 @@
               [
                 "pièce",
                 1,
-                "#f2c14e"
+                "warn"
               ]
             ],
             "count": 9,
@@ -655,7 +650,7 @@
           10
         ],
         "radius": 10,
-        "background": "#18191c@0.85",
+        "background": "bg@0.96",
         "children": [
           {
             "type": "text",
@@ -677,7 +672,7 @@
           12
         ],
         "radius": 8,
-        "background": "#18191c@0.85",
+        "background": "bg@0.96",
         "children": [
           {
             "type": "text",

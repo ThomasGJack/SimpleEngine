@@ -16,12 +16,12 @@
 //!
 //! `cargo test --release -p server --test vehicles -- --nocapture`
 
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
 
 use std::collections::HashMap;
-use std::sync::mpsc;
+use std::sync::{Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -130,8 +130,51 @@ impl Smoothness {
     }
 }
 
+/// Une part de la flotte : sorte ou exemple de l'atelier, nombre, centre et demi-zone (m).
+type Squad = (&'static str, usize, [f64; 2], [f64; 2]);
+
+/// Deux bancs en même temps se voleraient le processeur.
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
 #[test]
 fn hundred_vehicles_smooth_at_150_ms() {
+    smooth_at_150_ms(
+        "terre et mer",
+        false,
+        &[
+            ("car", 36, [0.0, 0.0], [8.0, 8.0]),
+            ("moto", 16, [0.0, 0.0], [8.0, 8.0]),
+            ("boat", 14, [-105.0, 0.0], [35.0, 35.0]),
+            ("plane", 12, [40.0, 0.0], [80.0, 80.0]),
+            ("horse", 20, [0.0, 0.0], [8.0, 8.0]),
+        ],
+    );
+}
+
+/// Phase 169 : **100 aéronefs**, chacun simulé pièce par pièce, autour des mêmes joueurs.
+#[test]
+fn hundred_aircraft_smooth_at_150_ms() {
+    let sky = [150.0, 150.0];
+    smooth_at_150_ms(
+        "aéronefs",
+        true,
+        &[
+            ("avion", 40, [0.0, 0.0], sky),
+            ("avion-de-ligne", 8, [0.0, 0.0], sky),
+            ("planeur", 12, [0.0, 0.0], sky),
+            ("helicoptere", 24, [0.0, 0.0], sky),
+            ("drone", 14, [0.0, 0.0], sky),
+        ],
+    );
+}
+
+/// `built` : la flotte vient des exemples de l'atelier (« moto » existe aussi en simple sorte).
+fn smooth_at_150_ms(label: &str, built: bool, fleet: &[Squad]) {
+    let _alone = ONE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    println!("== {label}");
+    let fleet = fleet.to_vec();
     let assets = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
     let mut config = ServerConfig::load(assets.join("server3d.seserver")).unwrap();
     config.bind = [127, 0, 0, 1].into();
@@ -146,7 +189,11 @@ fn hundred_vehicles_smooth_at_150_ms() {
     let server = McpServer::start_http_with_tools(mcp_config, server_tool_defs()).unwrap();
     let mcp_addr = server.addr().unwrap();
     // Modèles générés dans un dossier temporaire (pas dans les assets du dépôt).
-    let scratch = std::env::temp_dir().join(format!("se_vehicles_{}", std::process::id()));
+    let scratch = std::env::temp_dir().join(format!(
+        "se_vehicles_{}_{}",
+        std::process::id(),
+        label.len()
+    ));
     std::fs::create_dir_all(&scratch).unwrap();
     game.mcp = Some(ServerMcp {
         server,
@@ -220,13 +267,12 @@ fn hundred_vehicles_smooth_at_150_ms() {
         // chacun de ceux qui roulent a sa case autour des joueurs, pour mesurer ici la
         // fluidité du réseau seule. Les chocs : `voitures_realistes.rs`.
         let mut spawned = 2;
-        let fleet: [(&str, usize, [f64; 2], [f64; 2]); 5] = [
-            ("car", 36, [0.0, 0.0], [8.0, 8.0]),
-            ("moto", 16, [0.0, 0.0], [8.0, 8.0]),
-            ("boat", 14, [-105.0, 0.0], [35.0, 35.0]),
-            ("plane", 12, [40.0, 0.0], [80.0, 80.0]),
-            ("horse", 20, [0.0, 0.0], [8.0, 8.0]),
-        ];
+        // Un modèle de l'atelier : écrit une fois, posé autant de fois qu'il faut.
+        for (kind, ..) in &fleet {
+            if built {
+                ai.call("vehicle_design", json!({"name": kind, "example": kind}));
+            }
+        }
         let mut seed = 0u32;
         // Cases de 28 m, de la plus proche à la plus lointaine, hors du centre et du lac.
         let mut cells: Vec<[f64; 2]> = (-1..=12)
@@ -241,7 +287,7 @@ fn hundred_vehicles_smooth_at_150_ms() {
                 let fx = f64::from(seed >> 16) / 65_536.0 - 0.5;
                 seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
                 let fz = f64::from(seed >> 16) / 65_536.0 - 0.5;
-                let (x, z) = if matches!(kind, "boat" | "plane") {
+                let (x, z) = if built || matches!(kind, "boat" | "plane") {
                     (
                         centre[0] + fx * area[0] * 1.6,
                         centre[1] + fz * area[1] * 1.6,
@@ -250,11 +296,16 @@ fn hundred_vehicles_smooth_at_150_ms() {
                     let cell = cells.next().unwrap();
                     (cell[0] + fx * 6.0, cell[1] + fz * 6.0)
                 };
-                let out = ai.call(
-                    "vehicle_spawn",
-                    json!({"kind": kind, "position": [x, 120.0, z], "yaw": fx * 360.0,
-                           "bot": true, "area": area}),
-                );
+                let mut wish = json!({"position": [x, 120.0, z], "yaw": fx * 360.0,
+                                      "bot": true, "area": area});
+                if built {
+                    wish["type"] = json!(format!("vehicles/{kind}.sevehicle"));
+                    // Étagés : les chocs en vol ne sont pas mesurés ici.
+                    wish["position"][1] = json!(80 + spawned * 4);
+                } else {
+                    wish["kind"] = json!(kind);
+                }
+                let out = ai.call("vehicle_spawn", wish);
                 assert!(out["id"].as_u64().is_some(), "{out}");
                 spawned += 1;
             }

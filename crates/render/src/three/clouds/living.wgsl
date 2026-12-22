@@ -406,10 +406,6 @@ fn bolts(ro: vec3<f32>, rd: vec3<f32>) -> vec3<f32> {
     return FLASH * glow;
 }
 
-// L'air affiché compte deux fois une seule diffusion, à l'échelle du soleil du moteur (3,4) :
-// les suivantes apportent à peu près autant de lumière.
-const AIR_SCALE: f32 = 6.8 / SUN_POWER;
-
 // Ciel sans nuage dans la direction `dir` : même physique que `atmosphere`, avec des tronçons serrés
 // près de l'œil. À l'horizon, le trajet dépasse 800 km : en tronçons égaux, le premier serait déjà si
 // long qu'il n'y resterait plus de bleu, et l'horizon deviendrait jaune en plein jour.
@@ -458,7 +454,7 @@ fn clear_air(dir: vec3<f32>, sun: vec3<f32>) -> vec3<f32> {
 // Ciel vivant complet dans la direction `rd`. `disk` : avec le disque du soleil.
 fn living_sky(ro: vec3<f32>, rd: vec3<f32>, jitter: f32, disk: bool, steps: f32) -> vec3<f32> {
     let night = nature.sun.w;
-    let air = clear_air(rd, nature.sun.xyz) * AIR_SCALE + vec3<f32>(0.004, 0.006, 0.014) * night;
+    let air = clear_air(rd, nature.sun.xyz) + vec3<f32>(0.004, 0.006, 0.014) * night;
     var sky = air;
     if disk {
         if night > 0.01 && rd.y > 0.0 {

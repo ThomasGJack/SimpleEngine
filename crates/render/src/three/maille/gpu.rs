@@ -11,7 +11,7 @@ use super::hzb::Hzb;
 use super::proxy::{NearCache, NearGrid, NearInstance};
 use super::{MailleMesh, NEAR_LIMIT};
 use crate::error::format_ids;
-use crate::three::post::{HDR_FORMAT, NORMAL_FORMAT};
+use crate::three::post::{SceneWrite, scene_targets};
 use crate::{Camera3d, DirectionalLight, GpuContext, RenderError};
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -639,18 +639,7 @@ impl MailleRenderer {
         if self.draw_pipelines.iter().any(|(n, _)| *n == samples) {
             return;
         }
-        let targets = [
-            Some(wgpu::ColorTargetState {
-                format: HDR_FORMAT,
-                blend: None,
-                write_mask: wgpu::ColorWrites::ALL,
-            }),
-            Some(wgpu::ColorTargetState {
-                format: NORMAL_FORMAT,
-                blend: None,
-                write_mask: wgpu::ColorWrites::empty(),
-            }),
-        ];
+        let targets = scene_targets(None, SceneWrite::Surface);
         let depth = wgpu::DepthStencilState {
             format: DEPTH_FORMAT,
             depth_write_enabled: Some(true),

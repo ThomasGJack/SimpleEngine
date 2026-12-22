@@ -10,6 +10,7 @@
 //! - Les outils qui modifient le monde passent par `se_command` (annulables, journalisés
 //!   avec la source `Mcp { client, tool }`). Chaque appel est aussi noté dans [`McpLog`].
 
+mod access;
 mod action;
 mod anim;
 mod asset_links;
@@ -86,6 +87,7 @@ mod tools;
 mod trail;
 mod twod;
 mod ui;
+mod ui_world;
 mod upgrade;
 mod vehicle;
 mod wind;

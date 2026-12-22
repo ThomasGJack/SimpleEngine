@@ -3,6 +3,7 @@ exclude = ["vendor"]
 resolver = "3"
 members = [
     "crates/matter",
+    "crates/access",
     "crates/destruction",
     "crates/liquid",
     "crates/wind",
@@ -97,6 +98,7 @@ se_anim = { path = "crates/anim" }
 se_core = { path = "crates/core" }
 se_render = { path = "crates/render" }
 se_color = { path = "crates/color" }
+se_access = { path = "crates/access" }
 se_ecs = { path = "crates/ecs" }
 se_command = { path = "crates/command" }
 se_script = { path = "crates/script" }
@@ -168,6 +170,9 @@ se_wind = { path = "crates/wind" }
 
 # Phase 1 : fenêtre, rendu, maths, images
 winit = "0.30"
+# Lecteurs d'écran du système (phase 165) : Narrateur et NVDA (UI Automation), VoiceOver, Orca.
+accesskit = "0.25"
+accesskit_winit = "0.34"
 wgpu = "30"
 glam = { version = "0.34", features = ["bytemuck", "serde"] }
 # Tests seulement : décodeur indépendant qui contrôle nos encodeurs de textures (phase 134).
@@ -204,7 +209,7 @@ toml = "1"
 # Phase 6 : éditeur
 egui = "0.38"
 egui-wgpu = { version = "0.38", default-features = false }
-egui-winit = { version = "0.38", default-features = false, features = ["clipboard", "links", "wayland", "x11"] }
+egui-winit = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "links", "wayland", "x11"] }
 egui_dock = "0.23"
 
 # Phase 15 : physique, déterministe d'une plateforme à l'autre ; `parallel` (phase 117) est ajouté par `se_physics`
@@ -231,6 +236,10 @@ cpal = "0.18"
 kira = { version = "0.12", default-features = false, features = ["ogg", "vorbis", "wav", "pcm"] }
 taffy = { version = "0.17", default-features = false, features = ["std", "taffy_tree", "flexbox", "block_layout", "content_size"] }
 ab_glyph = "0.2"
+# Mise en forme de toutes les écritures (arabe, hébreu, hindi…), sens de lecture et coupure des
+# lignes. 0.13 : mêmes HarfRust et Skrifa que l'éditeur (egui), rien en double.
+parley = { version = "0.13", default-features = false, features = ["std"] }
+unicode-segmentation = "1.14"
 
 # Installeur SimpleEngine : fenêtre en rendu logiciel (aucun GPU requis pour installer)
 softbuffer = "0.4"
@@ -362,6 +371,12 @@ opt-level = 2
 # Jeux de voiture (phase 171) : maillage du terrain, textures et essais du circuit.
 [profile.dev.package.se_race]
 opt-level = 2
+
+# Phase 143 : en debug, ce crate écrit une ligne par mot japonais ou chinois mesuré (« No
+# segmentation model » : les dictionnaires, inutiles ici, ne sont pas embarqués).
+[profile.dev.package.icu_provider]
+opt-level = 2
+debug-assertions = false
 
 [workspace.lints.rust]
 unsafe_code = "deny"

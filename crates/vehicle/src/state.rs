@@ -16,6 +16,10 @@ pub const FLAG_GROUNDED: u8 = 1;
 pub const FLAG_IN_WATER: u8 = 2;
 /// Avion : atterrissage trop dur ; moteur coupé jusqu'au prochain plein gaz.
 pub const FLAG_CRASHED: u8 = 4;
+/// Aéronef : moteur coupé par le pilote.
+pub const FLAG_ENGINE_OFF: u8 = 16;
+/// Aéronef : les ailes décrochent (alarme).
+pub const FLAG_STALL: u8 = 32;
 /// Cheval : épuisé, pas de galop avant d'avoir récupéré.
 pub const FLAG_EXHAUSTED: u8 = 8;
 
@@ -25,6 +29,76 @@ fn is_new(car: &CarState) -> bool {
 
 /// Pièces d'un véhicule assemblé, au plus.
 pub const MAX_PARTS: usize = 32;
+
+/// État propre au vol (phase 169).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FlightState {
+    /// Régime des rotors, 1 au régime nominal.
+    pub rotor: f32,
+    /// Volets, de 0 (rentrés) à 1.
+    pub flaps: f32,
+    /// Train, de 0 (rentré) à 1.
+    pub gear: f32,
+    /// Givre, de 0 à 1.
+    pub ice: f32,
+    /// Ouverture du parachute, de 0 à 1.
+    pub canopy: f32,
+    /// Montgolfière : écart (K) à la température qui la porte au niveau de la mer.
+    pub heat: f32,
+    /// Manette de configuration : 0 lisse, 1 décollage, 2 atterrissage ou parachute.
+    pub lever: u8,
+}
+
+impl Default for FlightState {
+    fn default() -> Self {
+        Self {
+            rotor: 1.0,
+            flaps: 0.0,
+            gear: 1.0,
+            ice: 0.0,
+            canopy: 0.0,
+            heat: 0.0,
+            lever: 1,
+        }
+    }
+}
+
+/// Place d'un [`FlightState`] encodé (octets).
+const FLIGHT_BYTES: usize = 6 * 4 + 1;
+
+impl FlightState {
+    fn encode(&self, out: &mut Vec<u8>) {
+        for f in [
+            self.rotor,
+            self.flaps,
+            self.gear,
+            self.ice,
+            self.canopy,
+            self.heat,
+        ] {
+            out.extend_from_slice(&f.to_le_bytes());
+        }
+        out.push(self.lever);
+    }
+
+    fn decode(bytes: &[u8; FLIGHT_BYTES]) -> Self {
+        let f = |i: usize| {
+            let mut b = [0u8; 4];
+            b.copy_from_slice(&bytes[i * 4..i * 4 + 4]);
+            f32::from_le_bytes(b)
+        };
+        Self {
+            rotor: f(0),
+            flaps: f(1),
+            gear: f(2),
+            ice: f(3),
+            canopy: f(4),
+            heat: f(5),
+            lever: bytes[FLIGHT_BYTES - 1],
+        }
+    }
+}
 
 /// État des pièces d'un véhicule assemblé (phase 166).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -44,6 +118,8 @@ pub struct MachineState {
     pub run: f32,
     /// État de chaque pièce (%), dans l'ordre du véhicule assemblé.
     pub health: [u8; MAX_PARTS],
+    /// Vol.
+    pub flight: FlightState,
 }
 
 impl Default for MachineState {
@@ -56,17 +132,29 @@ impl Default for MachineState {
             used: 0.0,
             run: 0.0,
             health: [100; MAX_PARTS],
+            flight: FlightState::default(),
         }
     }
 }
 
-/// Place maximale d'un [`MachineState`] encodé (octets) : toujours moins que [`CarState`].
-const MACHINE_BYTES_MAX: usize = 6 + 10 * 4 + MAX_PARTS;
-const _: () = assert!(MACHINE_BYTES_MAX < CAR_STATE_BYTES);
+/// Ce qui suit la partie commune d'un état encodé.
+const HAS_CAR: u32 = 1;
+const HAS_MACHINE: u32 = 2;
+const HAS_FLIGHT: u32 = 4;
+const HAS_LAND: u32 = 8;
 
 impl MachineState {
     fn is_new(&self) -> bool {
         *self == Self::default()
+    }
+
+    /// `true` si seul le vol a pu changer.
+    fn parts_are_new(&self) -> bool {
+        Self {
+            flight: FlightState::default(),
+            ..*self
+        }
+        .is_new()
     }
 
     /// Un paquet de conduite est limité à 255 octets : seules les valeurs non nulles et les
@@ -102,7 +190,8 @@ impl MachineState {
         out.extend(self.health.iter().filter(|h| **h != 100));
     }
 
-    fn decode(bytes: &[u8]) -> Option<Self> {
+    /// Pièces lues, et ce qui reste du paquet.
+    fn decode(bytes: &[u8]) -> Option<(Self, &[u8])> {
         let (moving, rest) = bytes.split_first_chunk::<2>()?;
         let (worn, mut rest) = rest.split_first_chunk::<4>()?;
         let (moving, worn) = (u16::from_le_bytes(*moving), u32::from_le_bytes(*worn));
@@ -122,7 +211,7 @@ impl MachineState {
                 rest = after;
             }
         }
-        rest.is_empty().then_some(Self {
+        let state = Self {
             spin: Vec3::new(f[0], f[1], f[2]),
             trim: Vec3::new(f[3], f[4], f[5]),
             gas: f[6],
@@ -130,7 +219,9 @@ impl MachineState {
             used: f[8],
             run: f[9],
             health,
-        })
+            flight: FlightState::default(),
+        };
+        Some((state, rest))
     }
 }
 
@@ -205,9 +296,6 @@ impl Default for VehicleState {
     }
 }
 
-/// Bit de `gait` : un [`LandState`] suit.
-const LAND_FOLLOWS: u8 = 0x80;
-
 /// Taille de [`VehicleState::encode`] (octets), sans les pièces d'une voiture réaliste.
 pub const STATE_BYTES: usize = 16 * 4 + 3;
 
@@ -274,25 +362,33 @@ impl VehicleState {
             self.speed,
             self.sink,
             self.stamina,
-            0.0,
         ];
+        // Les autres véhicules n'envoient rien de plus que la partie commune.
+        let (car, machine) = (!is_new(&self.car), !self.machine.parts_are_new());
+        let flight = self.machine.flight != FlightState::default();
+        let land = !self.land.is_new();
+        let follows = u32::from(car) * HAS_CAR
+            + u32::from(machine) * HAS_MACHINE
+            + u32::from(flight) * HAS_FLIGHT
+            + u32::from(land) * HAS_LAND;
         for f in floats {
             out.extend_from_slice(&f.to_le_bytes());
         }
-        // Le bit de poids fort de l'allure annonce l'état d'un engin terrestre.
-        let has_land = !self.land.is_new();
-        out.push(self.gait | if has_land { LAND_FOLLOWS } else { 0 });
+        out.extend_from_slice(&follows.to_le_bytes());
+        out.push(self.gait);
         out.push(self.flags);
         out.push(self.last_buttons);
-        if has_land {
-            self.land.encode(&mut out);
-        }
-        // Les autres véhicules n'envoient rien de plus qu'avant.
-        if !is_new(&self.car) {
+        if car {
             self.car.encode(&mut out);
         }
-        if !self.machine.is_new() {
+        if machine {
             self.machine.encode(&mut out);
+        }
+        if flight {
+            self.machine.flight.encode(&mut out);
+        }
+        if land {
+            self.land.encode(&mut out);
         }
         out
     }
@@ -304,27 +400,38 @@ impl VehicleState {
             return None;
         }
         let (bytes, extra) = bytes.split_at(STATE_BYTES);
-        let (land, extra) = if bytes[64] & LAND_FOLLOWS == 0 {
-            (LandState::default(), extra)
-        } else {
-            LandState::decode(extra)?
-        };
-        // La longueur dit ce qui suit : l'état d'une voiture est toujours le plus long.
-        let (car, machine) = if extra.len() < CAR_STATE_BYTES {
-            (&[][..], extra)
-        } else {
-            extra.split_at(CAR_STATE_BYTES)
-        };
-        let car = if car.is_empty() {
-            CarState::default()
-        } else {
+        let (_, follows) = bytes[..64].split_last_chunk::<4>()?;
+        let follows = u32::from_le_bytes(*follows);
+        let mut rest = extra;
+        let car = if follows & HAS_CAR != 0 {
+            let (car, after) = rest.split_at_checked(CAR_STATE_BYTES)?;
+            rest = after;
             CarState::decode(car)?
-        };
-        let machine = if machine.is_empty() {
-            MachineState::default()
         } else {
-            MachineState::decode(machine)?
+            CarState::default()
         };
+        let mut machine = if follows & HAS_MACHINE != 0 {
+            let (machine, after) = MachineState::decode(rest)?;
+            rest = after;
+            machine
+        } else {
+            MachineState::default()
+        };
+        if follows & HAS_FLIGHT != 0 {
+            let (flight, after) = rest.split_first_chunk::<FLIGHT_BYTES>()?;
+            rest = after;
+            machine.flight = FlightState::decode(flight);
+        }
+        let land = if follows & HAS_LAND != 0 {
+            let (land, after) = LandState::decode(rest)?;
+            rest = after;
+            land
+        } else {
+            LandState::default()
+        };
+        if !rest.is_empty() || follows > HAS_CAR + HAS_MACHINE + HAS_FLIGHT + HAS_LAND {
+            return None;
+        }
         let f = |i: usize| {
             let mut b = [0u8; 4];
             b.copy_from_slice(&bytes[i * 4..i * 4 + 4]);
@@ -343,7 +450,7 @@ impl VehicleState {
             speed: f(12),
             sink: f(13),
             stamina: f(14),
-            gait: tail[0] & !LAND_FOLLOWS,
+            gait: tail[0],
             flags: tail[1],
             last_buttons: tail[2],
             car,

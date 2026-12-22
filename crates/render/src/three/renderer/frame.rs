@@ -133,6 +133,8 @@ pub struct Frame3d<'a> {
     /// L'anticrénelage temporel et le flou de mouvement les suivent ; sans eux, ils
     /// laisseraient une traînée. Utile seulement en images continues.
     pub movers: &'a [Mover],
+    /// Phase 144 : écrans d'interface placés dans la scène.
+    pub panels: &'a [crate::three::Panel3d],
     /// Phase 84 : œil d'un rendu stéréo (`None` : image ordinaire).
     pub stereo: Option<StereoEye>,
 }
@@ -175,6 +177,7 @@ impl<'a> Frame3d<'a> {
             ray_traced_shadows: false,
             point_lights: &[],
             reflection_probe: None,
+            panels: &[],
             stereo: None,
             movers: &[],
         }

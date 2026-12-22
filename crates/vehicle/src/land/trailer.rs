@@ -652,6 +652,7 @@ mod tests {
     /// Remorque à un essieu de 1 400 kg, chargement décalé de `shift` m vers l'arrière.
     fn trailer(shift: f32) -> Trailer {
         let wheel = Wheel {
+            retracts: false,
             radius: 0.32,
             frequency: 1.8,
             bump: 0.3,

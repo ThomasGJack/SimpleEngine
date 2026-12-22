@@ -39,11 +39,13 @@ pub enum VehicleKind {
     Spaceship,
     /// Train, sur une voie ferrée (phase 167).
     Train,
+    /// Montgolfière ou parachute (phase 169).
+    Aerostat,
 }
 
 impl VehicleKind {
     /// Toutes les sortes, dans l'ordre.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Car,
         Self::Moto,
         Self::Boat,
@@ -53,6 +55,7 @@ impl VehicleKind {
         Self::Submarine,
         Self::Spaceship,
         Self::Train,
+        Self::Aerostat,
     ];
 
     /// Nom dans les fichiers (« car », « moto »…).
@@ -68,6 +71,7 @@ impl VehicleKind {
             Self::Submarine => "submarine",
             Self::Spaceship => "spaceship",
             Self::Train => "train",
+            Self::Aerostat => "aerostat",
         }
     }
 
@@ -91,7 +95,7 @@ impl VehicleKind {
     #[must_use]
     pub fn default_seats(self) -> usize {
         match self {
-            Self::Car | Self::Boat => 4,
+            Self::Car | Self::Boat | Self::Aerostat => 4,
             Self::Moto | Self::Plane | Self::Helicopter | Self::Submarine | Self::Spaceship => 2,
             Self::Train => 2,
             Self::Horse => 1,
@@ -380,6 +384,7 @@ impl VehicleParams {
             VehicleKind::Submarine => Self::from_example("sous-marin"),
             VehicleKind::Spaceship => Self::from_example("vaisseau"),
             VehicleKind::Train => Self::from_example("train"),
+            VehicleKind::Aerostat => Self::from_example("montgolfiere"),
         }
     }
 

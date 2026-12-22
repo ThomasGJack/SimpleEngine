@@ -3,36 +3,40 @@
 use glam::{EulerRot, Quat, Vec2, Vec3};
 use se_net::MoveInput;
 
+use super::aero::{self, Aero, Configuration, LIQUID, gentle, spin_rotor};
 use super::pilot::{Orders, View, orders};
-use super::{
-    BLADE_TIP_SPEED, Built, Element, Hull, Machine, WATER_DENSITY, Wheel, Wing, disc_thrust, works,
-};
+use super::{Built, Element, Hull, Machine, WATER_DENSITY, Wheel, works};
 use crate::controls::{
-    BUTTON_HANDBRAKE, BUTTON_THROTTLE_DOWN, BUTTON_THROTTLE_UP, BUTTON_YAW_LEFT, BUTTON_YAW_RIGHT,
+    BUTTON_CONFIG, BUTTON_ENGINE, BUTTON_HANDBRAKE, BUTTON_THROTTLE_DOWN, BUTTON_THROTTLE_UP,
+    BUTTON_YAW_LEFT, BUTTON_YAW_RIGHT,
 };
+use crate::flight::Air;
 use crate::ground::Ground;
 use crate::land::arm::MAX_LINKS;
 use crate::land::tracks::{ROLLERS, Track, belt_step, belts, contact, shear};
 use crate::land::trailer::{Convoy, Pull};
 use crate::params::VehicleKind;
 use crate::physics::GRAVITY;
-use crate::real::params::AIR_DENSITY;
-use crate::state::{FLAG_CRASHED, FLAG_GROUNDED, FLAG_IN_WATER, VehicleState};
+use crate::state::{
+    FLAG_CRASHED, FLAG_ENGINE_OFF, FLAG_GROUNDED, FLAG_IN_WATER, FLAG_STALL, VehicleState,
+};
 
 /// Petit pas (s).
-const SUBSTEP: f32 = 0.005;
-/// Traînée d'une aile sans portance (Cz = 0).
-pub(super) const WING_DRAG: f32 = 0.012;
+pub(super) const SUBSTEP: f32 = 0.005;
 /// Débattement maximal d'une gouverne (rad).
-const DEFLECTION: f32 = 0.3;
+const DEFLECTION: f32 = 0.42;
 /// Colonnes d'eau d'une coque : largeur, longueur.
 const COLUMNS: (usize, usize) = (3, 5);
 
 /// Fluide autour du véhicule.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Flow {
     /// Niveau de l'eau (m), s'il y en a.
     pub water: Option<f32>,
+    /// Écart de température avec l'atmosphère standard (K).
+    pub warmth: f32,
+    /// Humidité qui givre quand il gèle (0 à 1).
+    pub icing: f32,
     /// Vent (m/s, dans le monde).
     pub wind: Vec3,
 }
@@ -44,8 +48,14 @@ impl Flow {
         if self.water.is_some_and(|w| y < w) {
             WATER_DENSITY
         } else {
-            AIR_DENSITY * (-y.max(0.0) / 8500.0).exp()
+            self.air(y).density
         }
+    }
+
+    /// Air à l'altitude `y` (m).
+    #[must_use]
+    pub fn air(&self, y: f32) -> Air {
+        Air::warmer(y.max(0.0), self.warmth)
     }
 }
 
@@ -56,10 +66,12 @@ pub struct Loads {
     pub force: Vec3,
     /// Moment (N·m).
     pub moment: Vec3,
+    /// Puissance prise par les rotors (W).
+    pub shaft: f32,
 }
 
 impl Loads {
-    fn push(&mut self, at: Vec3, force: Vec3) {
+    pub(super) fn push(&mut self, at: Vec3, force: Vec3) {
         self.force += force;
         self.moment += at.cross(force);
     }
@@ -74,36 +86,6 @@ pub(super) struct Motion {
     pub velocity: Vec3,
     /// Vitesse de rotation (rad/s, repère du véhicule).
     pub spin: Vec3,
-}
-
-/// Coefficients de portance et de traînée d'une aile à l'incidence `alpha`.
-pub(super) fn wing_coefficients(w: &Wing, alpha: f32) -> (f32, f32) {
-    let attached = w.slope() * alpha + w.camber;
-    let induced = attached * attached / (std::f32::consts::PI * 0.8 * w.whole_aspect());
-    // Décrochée, l'aile n'est plus qu'une plaque plane.
-    let plate = (1.9 * alpha.sin() * alpha.cos(), 1.9 * alpha.sin().powi(2));
-    let k = ((alpha.abs() - w.stall) / 0.1).clamp(0.0, 1.0);
-    (
-        attached + (plate.0 - attached) * k,
-        WING_DRAG + induced + (plate.1 - induced) * k,
-    )
-}
-
-/// Force d'une aile qui avance à `v` (m/s, repère du véhicule) dans un fluide au repos.
-fn wing_force(w: &Wing, v: Vec3, rho: f32, extra: f32) -> Vec3 {
-    let (u, n) = (v.dot(w.along), v.dot(w.normal));
-    let speed2 = u * u + n * n;
-    if speed2 < 1e-4 {
-        return Vec3::ZERO;
-    }
-    let speed = speed2.sqrt();
-    let alpha = (-n).atan2(u) + w.incidence + extra;
-    let alpha = crate::physics::wrap_angle(alpha);
-    let (lift, drag) = wing_coefficients(w, alpha);
-    let q = 0.5 * rho * speed2 * w.area;
-    let up = (w.normal * u - w.along * n) / speed;
-    let back = -(w.along * u + w.normal * n) / speed;
-    up * (q * lift) + back * (q * drag)
 }
 
 /// Ce que les pièces reçoivent comme commande.
@@ -125,7 +107,7 @@ struct Lever {
 }
 
 impl Machine {
-    fn health(&self, health: &[u8], part: u8) -> f32 {
+    pub(super) fn health(&self, health: &[u8], part: u8) -> f32 {
         works(f32::from(health.get(usize::from(part)).copied().unwrap_or(100)) / 100.0)
     }
 
@@ -162,8 +144,7 @@ impl Machine {
                 let u = v.dot(w.along);
                 let n = v.dot(w.normal);
                 let q = 0.5 * rho * (u * u + n * n) * w.area * u.signum();
-                // Volet de part c : efficacité proche de √c (profil mince).
-                let lift = q * w.slope() * w.control.sqrt() * DEFLECTION;
+                let lift = q / w.area * w.control_lift() * DEFLECTION;
                 [lever(w.normal * lift), none()]
             }
             Element::Propeller(p) if p.steer > 0.0 => {
@@ -188,7 +169,9 @@ impl Machine {
         d: &Drive,
         health: &[u8],
         power: f32,
+        aero: &Aero,
     ) -> Loads {
+        let air = flow.air(body.at.y);
         let mut out = Loads::default();
         let local = body.rotation.inverse() * body.velocity;
         // Ce que la pièce rencontre dans l'air : sa vitesse, moins le vent.
@@ -198,8 +181,12 @@ impl Machine {
         for (at, part, e) in &self.elements {
             let k = self.health(health, *part);
             let place = body.at + body.rotation * *at;
-            let rho = flow.density(place.y);
-            let water = rho > 100.0;
+            let rho = if flow.water.is_some_and(|w| place.y < w) {
+                WATER_DENSITY
+            } else {
+                air.density
+            };
+            let water = rho > LIQUID;
             let v = if water { local } else { airborne } + body.spin.cross(*at);
             // Commande d'une pièce : chacune aide selon le moment qu'elle peut donner.
             let command = |l: &Lever| {
@@ -211,19 +198,28 @@ impl Machine {
                 }
             };
             match e {
-                Element::Drag { area } => {
-                    let drag = v * v.abs() * *area * (-0.5 * rho);
-                    let most = 0.4 * self.mass * v.length() / SUBSTEP;
-                    out.push(*at, drag.clamp_length_max(most.max(1.0)));
+                Element::Drag { area, reach } => {
+                    for end in [-reach, *reach] {
+                        let point = *at + Vec3::Z * end;
+                        let v = v + body.spin.cross(Vec3::Z * end);
+                        let drag = v * v.abs() * *area * (-0.25 * rho);
+                        let most = 0.5 * gentle(self.mass, v.length());
+                        out.push(point, drag.clamp_length_max(most.max(0.5)));
+                    }
                 }
                 Element::Wing(w) => {
                     let v = v + self.wash(*at, rho, water, d.gas * power);
                     let [l, _] = self.levers(*at, e, v, rho, d, k);
                     let c = command(&l) * k;
-                    let flap = c * w.control.sqrt() * DEFLECTION;
-                    let mut whole = *w;
-                    whole.area *= 0.3 + 0.7 * k;
-                    out.push(*at, wing_force(&whole, v, rho, flap));
+                    // Les bandes ajoutent elles-mêmes la rotation du véhicule.
+                    let straight = v - body.spin.cross(*at);
+                    let mut air = aero.wing_air(*at, straight, body, rho);
+                    air.control = c * DEFLECTION;
+                    let load = w.load(*at, &air);
+                    // Une aile trouée porte moins.
+                    let left = 0.3 + 0.7 * k;
+                    out.force += load.force * left;
+                    out.moment += load.moment * left;
                 }
                 Element::Propeller(p) => {
                     let gas = if d.gas < 0.0 {
@@ -238,6 +234,13 @@ impl Machine {
                     );
                     let [l, _] = self.levers(*at, e, v, rho, d, k * power);
                     let c = command(&l);
+                    if !water {
+                        // Moteur au ralenti, les pales freinent.
+                        let idle = 1.0 - (gas.abs() * k * power * 10.0).min(1.0);
+                        let along = v.dot(p.axis);
+                        let drag = 0.5 * rho * p.idle_area() * along * along.abs() * idle;
+                        out.push(*at, -p.axis * drag);
+                    }
                     // Une hélice marine hors de l'eau ne pousse presque rien.
                     out.push(
                         *at,
@@ -245,16 +248,19 @@ impl Machine {
                     );
                 }
                 Element::Rotor(r) => {
-                    let most = disc_thrust(r.power * r.efficiency * k * power, rho, r.radius, 0.0);
                     if r.spin == 0.0 {
-                        // Rotor de queue : tout au palonnier.
+                        // Rotor de queue, entraîné par le rotor principal : tout au palonnier.
+                        let most = r.most(rho) * k * aero.flight.rotor.powi(2);
                         let unit = at.cross(r.axis * most);
                         let c = if unit.length() > 0.0 {
                             d.turn.dot(unit.normalize()).clamp(-1.0, 1.0)
                         } else {
                             0.0
                         };
-                        out.push(*at, r.axis * (most * c));
+                        let thrust = most * c;
+                        out.push(*at, r.axis * thrust);
+                        let disc = 2.0 * rho * std::f32::consts::PI * r.radius * r.radius;
+                        out.shaft += thrust.abs().powf(1.5) / disc.sqrt() / r.efficiency.max(0.1);
                         continue;
                     }
                     // Plusieurs rotors porteurs : chacun pousse plus ou moins (drone).
@@ -264,26 +270,22 @@ impl Machine {
                     } else {
                         0.0
                     };
-                    let thrust = most * (d.lift * (1.0 + share)).clamp(0.0, 1.0);
-                    out.push(*at, r.axis * thrust);
+                    let (thrust, torque) = self.rotor(
+                        r,
+                        (*at, single as usize),
+                        (v, rho),
+                        (d.lift * (1.0 + share), k),
+                        aero,
+                        &mut out,
+                    );
                     // Pas cyclique : le disque s'incline et ses pales tirent sur le moyeu.
                     let hub = thrust * (0.12 * r.radius + at.y.abs() * r.tilt.sin());
                     out.moment += Vec3::new(d.turn.x, 0.0, d.turn.z) * hub;
-                    // Traînée de profil et de translation du disque.
-                    let flat = v - r.axis * v.dot(r.axis);
-                    out.push(*at, -flat * (thrust * 0.0025));
-                    // Amortissement vertical : un disque qui monte pousse moins.
-                    let rise = v.dot(r.axis);
-                    out.push(*at, -r.axis * (rise * thrust * 0.03));
-                    let used = thrust.powf(1.5)
-                        / (2.0 * rho * std::f32::consts::PI * r.radius * r.radius).sqrt()
-                        / r.efficiency.max(0.1);
-                    let torque = used * r.radius / BLADE_TIP_SPEED;
                     reaction -= r.spin * torque;
                     single += 1;
                     if single > 1 {
                         // Rotors contrarotatifs : le lacet vient de leur écart de couple.
-                        out.moment.y += d.turn.y * torque * 0.6;
+                        out.moment.y += d.turn.y * torque.abs() * 0.6;
                     }
                 }
                 Element::Hull(h) => hull(self, h, *at, body, flow, k, &mut out),
@@ -302,7 +304,7 @@ impl Machine {
                         // Un propulseur ne pousse que dans son sens : avant ou arrière.
                         d.gas * -t.axis.z.signum()
                     };
-                    let thrust = t.thrust * part.clamp(0.0, 1.0) * k * power;
+                    let thrust = t.push(part.clamp(0.0, 1.0), v.dot(t.axis), &air) * k * power;
                     out.push(*at, t.axis * thrust);
                     for l in self.levers(*at, e, v, rho, d, k) {
                         let c = command(&l) * k * power;
@@ -313,7 +315,33 @@ impl Machine {
                         out.moment.y += d.turn.y * thrust * 0.05 * arm.length();
                     }
                 }
+                Element::Wheel(w) if w.retracts => {
+                    let area = 1.6 * w.radius * w.radius * aero.flight.gear;
+                    out.push(*at, v * v.length() * (-0.5 * rho * area));
+                }
                 Element::Wheel(_) | Element::Track(_) => {}
+                Element::Canopy(c) => {
+                    let brake = (-d.gas).clamp(0.0, 1.0);
+                    let before = out.force;
+                    aero::sail(
+                        c,
+                        *at,
+                        v,
+                        (aero.flight.canopy * k, brake),
+                        rho,
+                        self.mass,
+                        &mut out,
+                    );
+                    // Tirer une commande freine un côté de la toile.
+                    out.moment.y += d.turn.y * (out.force - before).length() * 0.3;
+                }
+                Element::Balloon(b) => {
+                    let up = body.rotation.inverse() * Vec3::Y;
+                    let inside = self.balloon_heat(b, &aero.flight);
+                    aero::envelope(b, *at, v, up, inside, &air, &mut out);
+                    // Soupapes de rotation.
+                    out.moment.y += d.turn.y * self.mass * 0.5;
+                }
             }
         }
         out.moment.y += reaction;
@@ -321,9 +349,17 @@ impl Machine {
     }
 
     /// Moment disponible autour de chaque axe pour une commande de 1.
-    fn authority(&self, body: &Motion, flow: Flow, d: &Drive, health: &[u8], power: f32) -> Vec3 {
+    fn authority(
+        &self,
+        body: &Motion,
+        flow: Flow,
+        d: &Drive,
+        health: &[u8],
+        power: f32,
+        aero: &Aero,
+    ) -> Vec3 {
         let probe = |turn: Vec3| {
-            self.fluid(body, flow, &Drive { turn, ..*d }, health, power)
+            self.fluid(body, flow, &Drive { turn, ..*d }, health, power, aero)
                 .moment
         };
         Vec3::new(
@@ -414,6 +450,8 @@ struct Road {
     tip: f32,
     wheels: Vec<Spot>,
     floor: Spot,
+    /// Hauteur du sol sous le véhicule, même en vol.
+    below: f32,
 }
 
 /// Contact d'une roue : force dans le monde et point d'application (repère du véhicule).
@@ -578,12 +616,17 @@ pub fn step(
     let water = ground
         .water_level(s.position.x, s.position.z)
         .filter(|w| *w > ground.height(s.position.x, s.position.z));
+    let place = s.position;
     // Une valeur pour tout le pas.
-    let wind = ground.wind(s.position + Vec3::Y);
+    let wind = ground.wind(place + Vec3::Y);
+    let wind = if wind.is_finite() { wind } else { Vec3::ZERO };
     let flow = Flow {
         water,
-        wind: if wind.is_finite() { wind } else { Vec3::ZERO },
+        warmth: ground.warmth(place),
+        icing: ground.icing(place),
+        wind,
     };
+    let air = flow.air(body.at.y);
     let tip = built
         .land
         .arm
@@ -592,8 +635,27 @@ pub fn step(
         .map(|p| p - m.cg);
     let road = survey(m, &body, s, tip, ground, dt);
     let dry = m.endurance > 0.0 && state.used >= 1.0;
-    let power = if dry { 0.0 } else { 1.0 };
-    let stall = m.stall_speed().unwrap_or(0.0);
+    let pressed = |bit: u8| input.pressed(bit) && s.last_buttons & bit == 0;
+    if built.flies() {
+        if pressed(BUTTON_ENGINE) {
+            n.flags ^= FLAG_ENGINE_OFF;
+        }
+        if pressed(BUTTON_CONFIG) {
+            state.flight.lever = (state.flight.lever + 1) % 3;
+            if m.canopy().is_some() {
+                state.flight.lever = 2;
+            }
+        }
+    }
+    let power = if dry || n.flags & FLAG_ENGINE_OFF != 0 {
+        0.0
+    } else {
+        m.engine_health(&state.health)
+    };
+    let flight = state.flight;
+    // Dans l'air mince, tout avion vole plus vite pour la même portance.
+    let thin = air.density_ratio().max(0.01).sqrt();
+    let stall = m.stall_speed_with(flight.flaps, flight.ice).unwrap_or(0.0) / thin;
 
     // Gaz mémorisés : avion toujours, les autres selon l'aide.
     if built.family == VehicleKind::Plane {
@@ -607,17 +669,30 @@ pub fn step(
             n.throttle = 0.0;
         }
     }
+    let lowest = body.at.y - m.rest() - m.cg.y - road.below;
     let view = View {
         rotation: body.rotation,
         velocity: body.velocity,
-        local: body.rotation.inverse() * body.velocity,
+        // Un avion se pilote à sa vitesse dans l'air ; les autres, par rapport au sol.
+        local: body.rotation.inverse()
+            * if built.family == VehicleKind::Plane && !s.has(FLAG_GROUNDED) {
+                body.velocity - wind
+            } else {
+                body.velocity
+            },
         throttle: n.throttle,
         on_ground: s.has(FLAG_GROUNDED),
-        stall,
+        height: lowest,
+        // En virage, l'aile porte plus que le poids.
+        stall: stall / s.roll.cos().max(0.25).sqrt(),
+        glide: m.best_glide().map_or(0.0, |(speed, _)| speed / thin),
+        power,
     };
     let mut o = orders(built.family, m, &view, input);
     // Poussée progressive : moteurs et hélices ne répondent pas d'un coup.
-    state.gas += (o.gas - state.gas).clamp(-2.5 * dt, 2.5 * dt);
+    // Un réacteur met plusieurs secondes à prendre ses tours.
+    let quick = if m.breathes() { 0.25 } else { 2.5 };
+    state.gas += (o.gas - state.gas).clamp(-quick * dt, quick * dt);
     if !matches!(
         built.family,
         VehicleKind::Car | VehicleKind::Moto | VehicleKind::Horse
@@ -690,7 +765,9 @@ pub fn step(
             0.0
         } else {
             let pull = (o.climb - body.velocity.y) * 3.0 + GRAVITY;
-            (mass * pull / upright / hover).clamp(0.0, 1.0)
+            let hold = mass * GRAVITY / upright / hover;
+            let limit = m.rotor_limit(&flight, hold, lowest, -body.velocity.y, power > 0.05);
+            (mass * pull / upright / hover).clamp(0.0, limit)
         };
         let direct = (s.throttle
             + 0.4
@@ -738,7 +815,10 @@ pub fn step(
         let tip = arm.tip(now).unwrap_or_default() - m.cg;
         (arm.weights(now), tip, now.payload)
     });
-    let whole = mass + water_mass + hung.as_ref().map_or(0.0, |h| h.2);
+    let carried = m.balloon().map_or(0.0, |(_, b)| {
+        b.hot.carried_air(m.balloon_heat(b, &flight), &air)
+    });
+    let whole = mass + water_mass + carried + hung.as_ref().map_or(0.0, |h| h.2);
     let scale = whole / m.mass;
 
     // Braquage : la vitesse de virage que les pneus tiennent, corrigée par l'écart mesuré.
@@ -763,7 +843,10 @@ pub fn step(
     n.steer = n.steer.clamp(-1.0, 1.0);
 
     // Commandes de rotation : ce qu'il faut de moment, divisé par ce que les pièces donnent.
-    let authority = m.authority(&body, flow, &drive, &state.health, power);
+    let aero = m.aero(&body, flow, &drive, &state.health, flight, road.below);
+    let authority = m.authority(&body, flow, &drive, &state.health, power, &aero);
+    let (energy, available) = (m.rotor_energy(), m.rotor_power() * power);
+    let mut aero = aero;
     let steps = (dt / SUBSTEP).ceil().max(1.0);
     let h = dt / steps;
     let trailers = &built.land.trailers;
@@ -799,7 +882,8 @@ pub fn step(
             }
         }
         drive.turn = o.stick + (turn - o.stick) * m.assist;
-        let mut loads = m.fluid(&body, flow, &drive, &state.health, power);
+        let mut loads = m.fluid(&body, flow, &drive, &state.health, power, &aero);
+        aero.flight.rotor = spin_rotor(aero.flight.rotor, energy, loads.shaft, available, h);
         let down = body.rotation.inverse() * Vec3::NEG_Y;
         loads.force += down * (mass * GRAVITY);
         if water_mass > 0.0 {
@@ -845,6 +929,9 @@ pub fn step(
             let Element::Wheel(w) = e else { continue };
             let spot = road.wheels.get(wheel).copied().unwrap_or_default();
             wheel += 1;
+            if w.retracts && flight.gear < 0.95 {
+                continue;
+            }
             let k = m.health(&state.health, *part);
             // Une roue à l'arrière qui braque tourne dans l'autre sens.
             let side = if at.z > 0.0 { -1.0 } else { 1.0 };
@@ -897,6 +984,26 @@ pub fn step(
         body.at += body.velocity * h;
         let q = Quat::from_scaled_axis(body.rotation * body.spin * h);
         body.rotation = (q * body.rotation).normalize();
+    }
+
+    state.flight = aero.flight;
+    n.flags &= !FLAG_STALL;
+    if built.flies() {
+        let now = Configuration {
+            on_ground: touching > 0.0,
+            speed: (body.velocity - wind).length(),
+            stall: m.stall_speed().unwrap_or(0.0),
+            rise: body.velocity.y,
+            height: lowest,
+            icing: flow.icing,
+        };
+        m.configure(&mut state.flight, &now, &air, dt);
+        m.heat(&mut state.flight, &body, &air, o.climb, power > 0.0, dt);
+        // La dérive d'un hélicoptère qui descend n'a rien à alerter.
+        let winged = now.stall > 0.0;
+        if winged && aero.stalled > 0.3 && touching <= 0.0 && now.speed > 3.0 {
+            n.flags |= FLAG_STALL;
+        }
     }
 
     // Réservoir et usure : moteurs et propulseurs.
@@ -989,6 +1096,7 @@ fn survey(
                 height: f32::MIN / 2.0,
                 ..Spot::default()
             },
+            below: floor.height,
         };
     }
     Road {
@@ -1027,6 +1135,7 @@ fn survey(
                 _ => None,
             })
             .collect(),
+        below: floor.height,
         floor,
     }
 }

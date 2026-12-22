@@ -92,6 +92,8 @@ pub struct Wish {
     pub wear: Option<f32>,
     /// Remorques ou wagons : noms (« caravane ») ou objets (`example`, `count`, `parts`).
     pub trailers: Option<Value>,
+    /// Aéronef : instruments de bord à l'écran.
+    pub instruments: Option<bool>,
 }
 
 impl Wish {
@@ -125,6 +127,9 @@ impl Wish {
             if let Some(v) = v {
                 patch.insert(key.into(), v.into());
             }
+        }
+        if let Some(on) = self.instruments {
+            patch.insert("instruments".into(), on.into());
         }
         Ok((design.merged(&patch)?, understood))
     }

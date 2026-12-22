@@ -8,7 +8,7 @@
 use se_command::Command;
 use se_input::{Binding, InputMap};
 use se_ui::templates::{self, ControlRow, MAX_CONTROL_ROWS, TEMPLATES};
-use se_ui::{FlowEvent, SEUI_EXTENSION, ScreenDoc, UiFlow, UiInput, UiValue};
+use se_ui::{FlowEvent, SEUI_EXTENSION, ScreenDoc, TextEdit, UiFlow, UiInput, UiValue};
 use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, arg_str, confirmed, json_text};
@@ -64,6 +64,20 @@ pub(crate) fn defs() -> Vec<ToolDef> {
             permission: Run,
         },
         ToolDef {
+            name: "ui_type",
+            description: "Écrit dans un champ de texte (`input`) de l'écran affiché, comme un joueur au clavier : `id` (défaut : le champ qui a le focus), `text` ajouté au curseur, dans toutes les écritures. `composing: true` : texte provisoire d'un clavier japonais ou chinois, montré souligné et remplacé par le prochain `text`. `submit: true` : Entrée ensuite (lance l'action du champ). Pour remplacer tout le texte, ui_set. Renvoie le texte du champ.",
+            schema: object(
+                json!({
+                    "id": key_prop(),
+                    "text": { "type": "string" },
+                    "composing": { "type": "boolean" },
+                    "submit": { "type": "boolean" }
+                }),
+                &["text"],
+            ),
+            permission: Run,
+        },
+        ToolDef {
             name: "ui_open",
             description: "Ouvre un écran : mode « open » (empile, défaut), « replace » (remplace le sommet), « reset » (vide la pile) ; ou mode « back » sans écran pour fermer le sommet.",
             schema: object(
@@ -80,7 +94,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "ui_write_screen",
-            description: "Crée ou remplace un écran assets/ui/<name>.seui (JSON validé). Document : {\"version\": 1, \"name\": \"hud\", \"focus\": \"id\", \"back\": \"back|open:pause|none\", \"overlay\": false, \"root\": nœud}. Nœud : {\"type\": panel|text|button|toggle|slider|choice|bar|slot|slots|image|setting|hints|radial, \"id\", \"text\", \"action\" (back, open:x, replace:x, reset:x, ou action du jeu), \"variant\" (primary, ghost, tab, danger), \"value\", \"min\", \"max\", \"step\", \"suffix\", \"options\", \"bind\" (\"Joueur.Data.health\" : valeur lue dans l'ECS), \"bind_max\", \"items\", \"count\", \"columns\", \"control\" (setting), \"children\", style : \"size\", \"color\", \"wrap\", \"width\", \"height\", \"grow\", \"direction\" (row|column), \"gap\", \"padding\", \"align\", \"justify\" (start|center|end|between), \"absolute\" + \"left/top/right/bottom\", \"background\", \"radius\", \"border\"}. Couleurs : #rrggbb, jetons du thème (accent, panel, text_muted, ok, warn, error, info…), opacité « accent@0.16 ». Écran virtuel 1280 × 720. Remplacer demande `confirm: true`. Annulable ; le jeu recharge l'écran à chaud.",
+            description: "Crée ou remplace un écran assets/ui/<name>.seui (JSON validé). Document : {\"version\": 1, \"name\": \"hud\", \"focus\": \"id\", \"back\": \"back|open:pause|none\", \"overlay\": false, \"root\": nœud}. Nœud : {\"type\": panel|text|button|toggle|slider|choice|input|bar|slot|slots|image|setting|hints|radial, \"id\", \"text\" (« @menu.play » : clé traduite dans la langue du jeu), \"rich\": true (text lit [b]gras[/b], [u]souligné[/u], [color=#f2782a]…[/color], [icon=ui/piece.png]), \"action\" (back, open:x, replace:x, reset:x, ou action du jeu), \"variant\" (primary, ghost, tab, danger), \"value\", \"min\", \"max\", \"step\", \"suffix\", \"options\", \"bind\" (\"Joueur.Data.health\" : valeur lue dans l'ECS), \"bind_max\", \"items\", \"count\", \"columns\", \"control\" (setting), \"children\", style : \"size\", \"color\", \"wrap\", \"width\", \"height\", \"grow\", \"direction\" (row|column), \"gap\", \"padding\", \"align\", \"justify\" (start|center|end|between), \"absolute\" + \"left/top/right/bottom\", \"background\", \"radius\", \"border\"}. Couleurs : #rrggbb, jetons du thème (accent, panel, text_muted, ok, warn, error, info…), opacité « accent@0.16 ». `input` = champ de texte (text : indication grisée, max : nombre de lettres, action lancée par Entrée). L'arabe et l'hébreu mettent l'écran en miroir tout seuls. Écran virtuel 1280 × 720. Remplacer demande `confirm: true`. Annulable ; le jeu recharge l'écran à chaud.",
             schema: object(
                 json!({ "screen": { "type": "object", "description": "Document .seui complet" }, "confirm": { "type": "boolean" } }),
                 &["screen"],
@@ -98,7 +112,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
             description: "Importe un modèle d'écrans dans assets/ui/ en un appel (ex. « options » = 4 écrans d'options reliés par onglets). L'écran des contrôles reçoit une ligne par action d'input.toml (touche + bouton manette), ou seulement les actions listées dans « actions » (chaîne ou {\"action\", \"label\"}), au plus 9. Ensuite, adaptez avec ui_get_screen / ui_write_screen. Remplacer des écrans existants demande `confirm: true`. Annulable en un undo ; rechargé à chaud dans le jeu.",
             schema: object(
                 json!({
-                    "template": { "type": "string", "description": "options, options.graphics, options.audio, options.controls, options.accessibility" },
+                    "template": { "type": "string", "description": "options, options.graphics, options.audio, options.controls, options.accessibility, options.assist" },
                     "actions": { "type": "array", "description": "Actions d'input.toml à montrer dans l'écran des contrôles, dans l'ordre (défaut : toutes)", "items": {} },
                     "confirm": { "type": "boolean" }
                 }),
@@ -253,6 +267,22 @@ fn focused(flow: &UiFlow) -> Value {
         .map_or(Value::Null, Value::String)
 }
 
+/// Champs de texte de l'écran affiché (messages d'erreur).
+fn text_fields(flow: &UiFlow) -> String {
+    let ids: Vec<String> = flow
+        .snapshot()
+        .widgets
+        .into_iter()
+        .filter(|w| w.kind == "Input")
+        .filter_map(|w| w.key)
+        .collect();
+    if ids.is_empty() {
+        "aucun (ajouter un nœud « input » avec ui_write_screen)".to_owned()
+    } else {
+        ids.join(", ")
+    }
+}
+
 fn events_json(events: &[FlowEvent]) -> Value {
     serde_json::to_value(events).unwrap_or(Value::Null)
 }
@@ -270,7 +300,7 @@ impl ToolContext<'_> {
         f(&mut flow)
     }
 
-    fn screen_name(args: &Map<String, Value>) -> Result<&str, String> {
+    pub(crate) fn screen_name(args: &Map<String, Value>) -> Result<&str, String> {
         let name = arg_str(args, "screen")?;
         if name.is_empty()
             || !name
@@ -554,6 +584,42 @@ impl ToolContext<'_> {
                 flow.push_events(kept);
                 let summary = format!("{} entrée(s) ; focus : {}", steps.len(), focused(flow));
                 Ok((vec![json_text(&json!({ "steps": steps, "stack": flow.stack() }))], summary))
+            }),
+            "ui_type" => self.with_flow(|flow| {
+                let text = arg_str(args, "text")?;
+                let flag = |name: &str| args.get(name).and_then(Value::as_bool) == Some(true);
+                if let Some(id) = args.get("id").and_then(Value::as_str) {
+                    let ui = flow.top_mut().ok_or("aucun écran ouvert")?;
+                    let widget = ui.require(id).map_err(|e| e.to_string())?;
+                    ui.set_focus(Some(widget));
+                }
+                let edit = if flag("composing") {
+                    TextEdit::Compose(text.to_owned(), None)
+                } else {
+                    TextEdit::Insert(text.to_owned())
+                };
+                if !flow.edit_text(&edit) {
+                    return Err(format!(
+                        "« {} » n'est pas un champ de texte ; champs de l'écran : {}",
+                        focused(flow),
+                        text_fields(flow)
+                    ));
+                }
+                let id = focused(flow);
+                let value = flow
+                    .top()
+                    .and_then(|ui| ui.focused_input())
+                    .map(|(_, e)| e.text().to_owned())
+                    .unwrap_or_default();
+                let mut events = Vec::new();
+                if flag("submit") {
+                    let size = flow.size();
+                    let accept = UiInput { accept: true, ..UiInput::default() };
+                    events = flow.frame(&accept, size).map_err(|e| e.to_string())?;
+                    flow.push_events(events.iter().cloned());
+                }
+                let out = json!({ "id": id, "value": value, "events": events_json(&events) });
+                Ok((vec![json_text(&out)], format!("champ {id} : « {value} »")))
             }),
             "ui_open" => self.with_flow(|flow| {
                 let mode = args.get("mode").and_then(Value::as_str).unwrap_or("open");

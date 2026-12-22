@@ -59,6 +59,8 @@ tokio.workspace = true
 
 [dev-dependencies]
 se_sky.workspace = true
+# Phase 144 : minimap de la ville vue par un client.
+se_ui.workspace = true
 se_input.workspace = true
 # Phase 98 : banc CPU (ville procédurale de la démo RP, sans GPU).
 se_populate.workspace = true

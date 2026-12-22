@@ -24,16 +24,17 @@ use se_mcp::{
 use se_render::TextureFilter;
 use serde_json::{Value, json};
 
-/// Scènes d'essai et plus grand écart perceptuel accepté (réglage « high »). Ces bornes
-/// empêchent un recul par rapport aux mesures de `docs/lumiere.md` ; la phase 121 les abaisse.
-const SCENES: [(&str, f64); 7] = [
-    ("piece_fermee", 0.97),
-    ("piece_noire", 0.30),
-    ("miroir", 0.25),
-    ("metal_rugueux", 0.25),
-    ("verre", 0.28),
-    ("rue_mouillee_nuit", 0.42),
-    ("exterieur_soleil", 0.25),
+/// Scènes d'essai et plus grand écart perceptuel accepté en « high » et en « ultra ». Ces bornes
+/// empêchent un recul par rapport aux mesures de `docs/lumiere.md`.
+const SCENES: [(&str, f64, f64); 8] = [
+    ("piece_fermee", 0.24, 0.07),
+    ("piece_noire", 0.02, 0.01),
+    ("miroir", 0.15, 0.06),
+    ("metal_rugueux", 0.15, 0.07),
+    ("verre", 0.18, 0.05),
+    ("rue_mouillee_nuit", 0.40, 0.31),
+    ("exterieur_soleil", 0.14, 0.07),
+    ("salle_lampes", 0.19, 0.12),
 ];
 
 struct Session {
@@ -102,6 +103,18 @@ impl Session {
         )
         .unwrap();
     }
+
+    fn settings(&mut self, value: Value) {
+        let found = self
+            .json("query_entities", json!({"with": ["RenderSettings"]}))
+            .unwrap();
+        let id = first_id(&found).unwrap();
+        self.call(
+            "set_component",
+            json!({"id": id, "name": "RenderSettings", "value": value}),
+        )
+        .unwrap();
+    }
 }
 
 fn json_of(content: &[ToolContent]) -> Value {
@@ -139,6 +152,7 @@ fn an_ai_compares_a_scene_with_the_reference() {
     let mut s = Session::new();
     let traced = s.can_trace();
     s.load("piece_fermee");
+    s.settings(json!({"quality": "high"}));
     let args = json!({"width": 192, "height": 108, "samples": 32, "bounces": 4});
     let reply = s.call("compare_with_reference", args);
     if !traced {
@@ -158,13 +172,19 @@ fn an_ai_compares_a_scene_with_the_reference() {
     assert_eq!(report["samples"], 32);
     assert_eq!(report["emitters"], 1, "panneau du plafond : {report}");
     assert_eq!(report["skipped"], 0);
-    let difference = report["difference"].as_f64().unwrap();
-    // Cette pièce est très fausse en temps réel (Lueur ignore les objets lumineux) : l'outil
-    // doit le dire. À inverser quand la phase 121 aura corrigé ce défaut.
-    assert!(difference > 0.5, "{report}");
+    // Seul le panneau du plafond éclaire cette pièce (phase 121).
+    let ratio = report["luminance_ratio"].as_f64().unwrap();
+    assert!((0.85..1.25).contains(&ratio), "{report}");
+    assert!(report["difference"].as_f64().unwrap() < 0.4, "{report}");
+
+    // Sans éclairage indirect calculé, une pièce éteinte n'est pas noire : l'outil doit le dire.
+    s.load("piece_noire");
+    s.settings(json!({"quality": "low"}));
+    let args = json!({"width": 96, "height": 54, "samples": 4, "bounces": 2});
+    let report = json_of(&s.call("compare_with_reference", args).unwrap());
+    assert!(report["difference"].as_f64().unwrap() > 0.5, "{report}");
     assert_eq!(report["verdict"], "nettement différent de la référence");
-    assert_eq!(report["regions"][0]["direction"], "trop sombre");
-    assert!(!report["regions"].as_array().unwrap().is_empty());
+    assert_eq!(report["regions"][0]["direction"], "trop clair");
 
     // Rien ne reste pour la capture suivante, et les erreurs disent quoi corriger.
     let err = s
@@ -174,7 +194,34 @@ fn an_ai_compares_a_scene_with_the_reference() {
     s.call("new_scene", json!({"confirm": true})).ok();
 }
 
-/// Mesure des six scènes ; garde-fou contre un recul de la qualité.
+/// Phase 121 : une pièce noire s'éclaire d'une phrase (« ajoute une dalle de 3000 lumens au
+/// plafond »), et le jeu montre la même lumière que la référence.
+#[test]
+fn an_ai_lights_a_dark_room() {
+    let mut s = Session::new();
+    if !s.can_trace() {
+        return;
+    }
+    s.load("piece_noire");
+    s.settings(json!({"quality": "high"}));
+    let args = json!({"width": 96, "height": 54, "samples": 64, "bounces": 4});
+    let dark = json_of(&s.call("compare_with_reference", args.clone()).unwrap());
+    assert!(dark["difference"].as_f64().unwrap() < 0.02, "{dark}");
+    s.call(
+        "light_add",
+        json!({"kind": "panel", "position": [0, 2.8, 0], "lumens": 3000, "size": [1.2, 0.6]}),
+    )
+    .unwrap();
+    let reply = s.call("compare_with_reference", args).unwrap();
+    save("piece_eclairee", &reply);
+    let lit = json_of(&reply);
+    assert_eq!(lit["emitters"], 1, "{lit}");
+    let ratio = lit["luminance_ratio"].as_f64().unwrap();
+    assert!((0.8..1.25).contains(&ratio), "{lit}");
+    assert!(lit["difference"].as_f64().unwrap() < 0.4, "{lit}");
+}
+
+/// Mesure des huit scènes ; garde-fou contre un recul de la qualité.
 #[test]
 #[ignore = "mesure complète : quelques secondes sur un vrai GPU, quelques minutes sans"]
 fn measure_all_scenes() {
@@ -195,26 +242,18 @@ fn measure_all_scenes() {
     println!("| Scène | Préréglage | Écart moyen | Pixels faux | Luminosité | Pire zone |");
     println!("|---|---|---|---|---|---|");
     let mut failures = Vec::new();
-    for (scene, limit) in SCENES {
+    for (scene, high, ultra) in SCENES {
         if only.as_deref().is_some_and(|o| o != scene) {
             continue;
         }
         s.load(scene);
         for preset in presets.split(',') {
-            let settings = s
-                .json("query_entities", json!({"with": ["RenderSettings"]}))
-                .unwrap();
-            let id = first_id(&settings).unwrap();
             // Diagnostic : SE_OVERRIDE='{"ssao": {"enabled": false}}' coupe un effet pour savoir
             // de quoi vient un écart.
             let mut value: Value = std::env::var("SE_OVERRIDE")
                 .map_or_else(|_| json!({}), |v| serde_json::from_str(&v).unwrap());
             value["quality"] = json!(preset);
-            s.call(
-                "set_component",
-                json!({"id": id, "name": "RenderSettings", "value": value}),
-            )
-            .unwrap();
+            s.settings(value);
             let reply = s
                 .call(
                     "compare_with_reference",
@@ -228,12 +267,19 @@ fn measure_all_scenes() {
                 "| {scene} | {preset} | {difference:.3} | {:.0} % | ×{:.2} | {} ({}, {}) |",
                 r["visible_share"].as_f64().unwrap() * 100.0,
                 r["luminance_ratio"].as_f64().unwrap(),
-                r["regions"][0]["direction"].as_str().unwrap(),
+                r["regions"][0]["direction"]
+                    .as_str()
+                    .unwrap_or("aucune zone"),
                 r["regions"][0]["rect"][0],
                 r["regions"][0]["rect"][1],
             );
-            if preset == "high" && difference > limit {
-                failures.push(format!("{scene} : {difference:.3} > {limit}"));
+            let limit = match preset {
+                "high" => high,
+                "ultra" => ultra,
+                _ => 1.0,
+            };
+            if difference > limit {
+                failures.push(format!("{scene}, {preset} : {difference:.3} > {limit}"));
             }
         }
     }

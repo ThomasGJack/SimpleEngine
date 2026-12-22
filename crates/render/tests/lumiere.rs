@@ -262,6 +262,7 @@ fn lamp(d: f32, i: f32) -> PointLight {
         intensity: i,
         range: 100.0,
         shadows: true,
+        ..PointLight::default()
     }
 }
 

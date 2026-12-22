@@ -8,9 +8,11 @@ use serde_json::Value;
 
 use super::land::{Towed, read_trailers};
 use super::part::{Part, PartKind};
+use crate::flight::{Air, Balloon as HotAir, Parachute, Rotor as Blades};
 use crate::land::tracks::Track;
 use crate::machine::{
-    Built, Core, Element, Fitted, Hull, Machine, Propeller, Rotor, Thruster, Wheel, Wing,
+    BLADE_TIP_SPEED, Balloon, Built, Canopy, Core, Element, Fitted, Hull, Machine, Propeller,
+    Rotor, Thruster, Wheel, Wing, disc_thrust,
 };
 use crate::params::VehicleKind;
 use crate::physics::GRAVITY;
@@ -31,6 +33,9 @@ pub struct Design {
     /// Vitesse d'usure des pièces : 1 = réelle, 0 = jamais, 100 = cent fois plus vite.
     #[serde(default = "one")]
     pub wear: f32,
+    /// Aéronef : montrer les instruments de bord à son pilote.
+    #[serde(default = "yes", skip_serializing_if = "Clone::clone")]
+    pub instruments: bool,
     /// Pièces.
     pub parts: Vec<Part>,
     /// Remorques ou wagons, dans l'ordre (phase 167).
@@ -40,6 +45,10 @@ pub struct Design {
 
 fn one() -> f32 {
     1.0
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// Masse, centre de gravité et inertie d'un ensemble de pièces, réservoirs pleins.
@@ -101,6 +110,7 @@ impl Design {
             family,
             assist: 1.0,
             wear: 1.0,
+            instruments: true,
             parts,
             trailers: Vec::new(),
         }
@@ -126,7 +136,7 @@ impl Design {
             })
     }
 
-    /// Fusionne un objet JSON : `assist`, `wear`, et `parts` = `{"nom de pièce": {…}}`. Dans
+    /// Fusionne un objet JSON : `assist`, `wear`, `instruments`, et `parts` = `{"nom de pièce": {…}}`. Dans
     /// une pièce, les réglages s'écrivent directement (`{"moteur": {"power_kw": 200}}`) ;
     /// `null` retire la pièce ; un nom nouveau avec `kind` et `size` l'ajoute.
     ///
@@ -145,6 +155,11 @@ impl Design {
                 "assist" => next.assist = number()?,
                 "wear" => next.wear = number()?,
                 "trailers" => next.trailers = read_trailers(&self.trailers, value)?,
+                "instruments" => {
+                    next.instruments = value.as_bool().ok_or_else(|| {
+                        format!("`instruments` : true ou false attendu, reçu {value}")
+                    })?;
+                }
                 "parts" => {
                     let Some(parts) = value.as_object() else {
                         return Err(
@@ -157,7 +172,7 @@ impl Design {
                 }
                 _ => {
                     return Err(format!(
-                        "champ « {key} » inconnu pour un véhicule assemblé ; champs : assist, wear, parts, trailers"
+                        "champ « {key} » inconnu pour un véhicule assemblé ; champs : assist, wear, instruments, parts, trailers"
                     ));
                 }
             }
@@ -812,6 +827,8 @@ fn rigid(design: &Design, pieces: &[Piece], m: &MassReport) -> Result<Machine, S
                 };
                 Element::Drag {
                     area: Vec3::new(s.y * s.z * side, s.x * s.z * side, s.x * s.y * front),
+                    // Même moment d'ordre deux qu'une longueur continue.
+                    reach: s.z / 12f32.sqrt(),
                 }
             }
             PartKind::Wing => {
@@ -826,7 +843,10 @@ fn rigid(design: &Design, pieces: &[Piece], m: &MassReport) -> Result<Machine, S
                     incidence: p.part.get("incidence").to_radians(),
                     camber: p.part.get("camber"),
                     control: p.part.get("control"),
+                    flap: p.part.get("flap"),
                     stall: p.part.get("stall").to_radians(),
+                    // Quatre bandes où le roulis et les volets comptent, deux ailleurs.
+                    strips: if s.x > 2.0 { 4 } else { 2 },
                 })
             }
             PartKind::Propeller => Element::Propeller(Propeller {
@@ -843,11 +863,21 @@ fn rigid(design: &Design, pieces: &[Piece], m: &MassReport) -> Result<Machine, S
                 if lifts {
                     spin = -spin;
                 }
+                let (radius, power) = (p.radius(), part_power(p));
+                let efficiency = p.part.get("efficiency");
+                let thrust = disc_thrust(power * efficiency, AIR_DENSITY, radius, 0.0);
+                let tip = match p.part.get("tip_speed") {
+                    // Un petit rotor tourne moins vite au bout, pour le bruit.
+                    0.0 if radius < 1.0 => 110.0,
+                    0.0 => BLADE_TIP_SPEED,
+                    set => set.max(20.0),
+                };
                 Element::Rotor(Rotor {
                     axis,
-                    radius: p.radius(),
-                    power: part_power(p),
-                    efficiency: p.part.get("efficiency"),
+                    radius,
+                    power,
+                    efficiency,
+                    blades: Blades::sized(radius, thrust.max(0.01), efficiency, tip, p.mass),
                     tilt: p.part.get("tilt").to_radians(),
                     spin: if lifts { spin } else { 0.0 },
                 })
@@ -868,6 +898,7 @@ fn rigid(design: &Design, pieces: &[Piece], m: &MassReport) -> Result<Machine, S
                     axis,
                     thrust: p.part.get("thrust"),
                     gimbal: p.part.get("gimbal").to_radians(),
+                    breathes: p.part.get("jet") >= 0.5,
                 })
             }
             PartKind::Track => Element::Track(Track {
@@ -881,6 +912,7 @@ fn rigid(design: &Design, pieces: &[Piece], m: &MassReport) -> Result<Machine, S
                 load: 0.0,
             }),
             PartKind::Bogie => Element::Wheel(Wheel {
+                retracts: false,
                 radius: s.y * 0.5,
                 frequency: 2.0,
                 bump: 0.4,
@@ -913,6 +945,30 @@ fn rigid(design: &Design, pieces: &[Piece], m: &MassReport) -> Result<Machine, S
                     grip: p.part.get("grip"),
                     winter: p.part.get("winter"),
                     load: 0.0,
+                    retracts: p.part.get("retract") >= 0.5,
+                })
+            }
+            PartKind::Parachute => Element::Canopy(Canopy {
+                sail: Parachute {
+                    area: std::f32::consts::FRAC_PI_4 * s.x * s.z,
+                    drag: p.part.get("drag"),
+                },
+                glide: p.part.get("glide"),
+            }),
+            PartKind::Balloon => {
+                let drag = p.part.get("drag") * std::f32::consts::FRAC_PI_4;
+                let volume = std::f32::consts::PI / 6.0 * s.x * s.y * s.z;
+                // Toile : 4 W par m² et par degré, rayonnement compris.
+                let skin =
+                    std::f32::consts::PI * (volume * 6.0 / std::f32::consts::PI).powf(2.0 / 3.0);
+                Element::Balloon(Balloon {
+                    hot: HotAir {
+                        volume,
+                        burner: p.part.get("burner_kw") * 1000.0,
+                        loss: 4.0 * skin,
+                        limit: p.part.get("max_temperature") + 273.15,
+                    },
+                    area: Vec3::new(s.y * s.z, s.x * s.z, s.x * s.y) * drag,
                 })
             }
             _ => continue,
@@ -975,6 +1031,12 @@ fn rigid(design: &Design, pieces: &[Piece], m: &MassReport) -> Result<Machine, S
         balance,
         wheelbase: if wheels.len() > 1 { base.max(0.1) } else { 0.0 },
         power,
+        engines: pieces
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.part.kind == PartKind::Engine)
+            .map(|(i, p)| (i as u8, p.part.get("power_kw") * 1000.0))
+            .collect(),
         endurance,
         elements,
     })
@@ -1035,6 +1097,18 @@ fn machine(
                 "ajouter des pièces « bogie »",
             );
         }
+        VehicleKind::Aerostat if count(PartKind::Balloon) + count(PartKind::Parachute) == 0 => {
+            return missing(
+                "un aérostat a besoin d'un ballon ou d'une toile",
+                "ajouter une pièce « balloon » ou « parachute »",
+            );
+        }
+        VehicleKind::Aerostat if balloon_overloaded(&machine) => {
+            return missing(
+                "le ballon ne porte pas cette masse sans brûler sa toile",
+                "agrandir l'enveloppe ou alléger",
+            );
+        }
         VehicleKind::Horse => {
             return missing("un cheval ne se construit pas", "choisir une autre famille");
         }
@@ -1042,6 +1116,14 @@ fn machine(
     }
     warnings.extend(machine.advice(design.family));
     Ok(machine)
+}
+
+/// L'air le plus chaud que la toile supporte ne porte pas le ballon.
+fn balloon_overloaded(m: &Machine) -> bool {
+    m.elements.iter().any(|(_, _, e)| {
+        matches!(e, Element::Balloon(b)
+            if b.hot.temperature_for(m.mass, &Air::standard(0.0)).is_none())
+    })
 }
 
 /// Répartit le poids sur les roues : chaque ressort est réglé pour sa charge.
