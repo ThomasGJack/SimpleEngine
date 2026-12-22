@@ -17,6 +17,7 @@ Fichiers racine : `README.md` (présentation), `LICENSE` (GNU GPL v3), `EXCEPTIO
 | `ecs` (paquet `se_ecs`) | Composants de base, sérialisation | 2, 17 | Phase 2 faite (`Transform`, `Sprite`, `Name`, registre) ; phase 17 : `Transform3d`, `Model3d`, `Camera3d`, `DirectionalLight` |
 | `matter` (paquet `se_matter`) | Matériaux réels et tableau périodique : une seule source pour la physique, la lumière, le son et la destruction | 152 | Phase 152 |
 | `liquid` (paquet `se_liquid`) | Liquides réels en jeu : flottaison, traînée, cuves, écoulement, objets mouillés | 153 | Phase 153 |
+| `destruction` (paquet `se_destruction`) | Murs, vitres et objets qui se brisent selon leur matière, corps mous, morceaux qui flottent, envoi aux joueurs | 119 | Phase 119 |
 | `command` (paquet `se_command`) | Commandes, undo/redo, journal | 3 | Phase 3 faite (`Command`, `CommandHistory`, `Journal`, `EntityId`) |
 | `render` (paquet `se_render`) | wgpu, sprites, caméra, capture, 3D | 1, 17, 19 | Phase 1 faite (fenêtre, sprites, caméra 2D, filtrage, rendu hors écran) ; phase 17 : `.glb`, caméra perspective, PBR, ombres ; phase 19 : pipeline HDR, post-traitement, préréglages |
 | `script` (paquet `se_script`) | Luau, sandbox, hot reload | 4, 58 | Phase 4 faite (`ScriptHost`, composant `Script`, API `entity`/`world`/`log`) ; phase 58 : débogueur, auto-complétion, tests Luau ; phases 135 et 136 : événements, API décrite dans une seule table |
@@ -211,6 +212,22 @@ Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibli
 
 Tests : `crates/liquid/tests/criterion.rs` (lois et critère), `crates/client/tests/liquid153.rs` (critère rejoué par MCP, avec captures).
 
+### destruction (`se_destruction`)
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `components` | `crates/destruction/src/components.rs` | `Breakable`, `Rubble`, `RubbleShards`, `LooseShard`, `SoftBody`, `SoftShape`, `DestructionSettings`, `Anchors`, `REPLICATED`, `register_destruction_components` | Tout l'état, dans l'ECS |
+| `strength` | `crates/destruction/src/strength.rs` | `Brittle`, `Resistance` (`hit`, `load`, `crumbles`, `breaking_speed`, `pieces`), `Impact`, `Failure` | Force qui casse un mur, une vitre ou un bloc d'après sa matière réelle |
+| `geometry`, `pattern` | `crates/destruction/src/geometry.rs`, `pattern.rs` | `Convex`, `Face`, `Pattern`, `Shard` | Découpe de Voronoï, identique chez le serveur et les clients |
+| `step` | `crates/destruction/src/step.rs` | `install_physics_with_destruction`, `Ruins` (`strike`, `pattern`, `history`), `weaken`, `resistance_of` | Chocs, balles, charges, chute, repos et budget ; `weaken(world, entity, strength)` affaiblit une structure (chaleur, phase 154) |
+| `soft`, `soft_mesh` | `crates/destruction/src/soft.rs`, `soft_mesh.rs` | `Softs`, `SoftMatter`, `SoftMesh`, `DEFAULT_SOFT_MATTER` | Objets déformables par éléments finis, poussés par les liquides |
+| `authoring` | `crates/destruction/src/authoring.rs` | `ObjectRequest`, `HitRequest`, `SoftRequest`, `SettingsRequest`, `object_command`, `hit`, `soft_command`, `settings_command`, `describe_state` | Commandes annulables communes au MCP, à Luau et à l'éditeur |
+| `wire`, `stream` | `crates/destruction/src/wire.rs`, `stream.rs` | `ShardFrame`, `SoftFrame`, `Flight`, `stream::send`, `DestructionStream`, `DestructionReceiver`, `SmoothMotion` | Envoi des morceaux aux joueurs par trajectoires prévues, dans un débit limité |
+
+Tests : `crates/destruction/tests/` (`casse.rs`, `mous.rs`, `outils.rs`), `crates/server/tests/mur_200_morceaux.rs` (critère : 200 morceaux, 10 clients), `crates/client/tests/casse119.rs` (images, par MCP).
+
+Points d'accroche ailleurs : `se_physics::BulletImpacts` (balles à lire), `Physics3d::insert_soft`, `NetServer::send_frame` et `NetClient::drain_frames_of` (trames binaires d'un module), `Renderer3d::load_dynamic_model` (géométrie calculée par le jeu).
+
 ### zstd (`zstd`)
 
 | Module | Fichier | Fonctions publiques | Notes |
@@ -347,6 +364,7 @@ Test phase 56 : `crates/mcp/tests/ui_tools.rs` (l'IA écrit un HUD et un menu pa
 | `physics` | `crates/mcp/src/physics.rs` | (interne) `defs`, `call_physics` | Phases 114 et 150 : rayons, balayages, état du monde physique, banc de référence |
 | `matter` | `crates/mcp/src/matter.rs` | (interne) `defs`, `call_matter`, `TOOLS` | Phase 152 : matériaux réels ; test `crates/client/tests/matter152.rs` |
 | `liquid` | `crates/mcp/src/liquid.rs` | (interne) `defs`, `call_liquid`, `TOOLS` | Phase 153 : liquides réels ; test `crates/client/tests/liquid153.rs` |
+| `destruction` | `crates/mcp/src/destruction.rs` | (interne) `defs`, `call_destruction`, `TOOLS` | Phase 119 : `destruction_object`, `destruction_hit`, `soft_body`, `destruction_state`, `destruction_settings` ; tests `crates/client/tests/casse119.rs` et `crates/server/tests/mur_200_morceaux.rs` |
 | `materials` | `crates/mcp/src/materials.rs` | (interne) `defs`, `call_materials`, `TOOLS` | Phase 23 : `material_from_text`, `effect_from_text`, `check_shader`, `write_shader` (`Command::WriteFile`, confirmation avant écrasement), `set_render_style` ; phase 74 : `layered_material_from_text`, `set_material_layers` ; phase 76 : `set_object_style` (un objet ou toute la scène, `Command::Batch`) |
 | `quality` | `crates/mcp/src/quality.rs` | (interne) `defs`, `call_quality`, `TOOLS` | Phase 24 : `get_render_capabilities`, `set_upscaling`, `set_raytracing` (via `Command`, annulables ; phase 104 : modes auto / off / shadows / full / path_tracing), `screenshot_path_traced` (erreur lisible sans ray tracing matériel) ; phase 149 : `compare_with_reference` (temps réel, référence, carte des écarts et mesures) ; phase 97 : `set_frame_pacing` (`fps_limit`, `present`, `frame_latency` dans `AdvancedRendering`, annulable) |
 
@@ -1007,6 +1025,7 @@ Se branche via `WindowRenderer::render_custom` / `OffscreenRenderer::render_cust
 | `panels::particles` | `crates/editor/src/panels/particles.rs` | `ParticlesPanel` | Phase 23 : onglet « Particules » — préréglages, description libre (`effect_from_text`), curseurs de l'émetteur sélectionné ; via `Command::SetComponent` (validé au relâchement) |
 | `panels::matter` | `crates/editor/src/panels/matter.rs` | `MatterPicker` | Phase 152 : section « Matière réelle » de l'inspecteur (recherche, finition, mouillé) |
 | `panels::liquid` | `crates/editor/src/panels/liquid.rs` | `LiquidPicker` | Phase 153 : boutons « + Cuve d'eau » et « + Étendue d'eau », section « Liquide réel » de l'inspecteur (contenu, robinet, liquide à verser) |
+| `panels::destruction` | `crates/editor/src/panels/destruction.rs` | (voir le fichier) | Phase 119 : boutons d'ajout d'objets cassables et mous, section de l'inspecteur (frapper, réparer, régler) |
 | `panels::layers` | `crates/editor/src/panels/layers.rs` | `LayersPanel` | Phase 74 : onglet « Alliage » — description libre (`layered_material_from_text`), pile de couches (ajout, retrait, ordre, nature, masque, couleur, quantité, échelle, douceur) du `Material3d` sélectionné ; via `Command::SetComponent` (validé au relâchement) |
 | `panels::code` | `crates/editor/src/panels/code.rs` | `CodePanel` (`open`, `buffer`, `marked_lines`), `GitPanel`, `highlight` | Phase 58 : onglet « Code » (scripts .luau, coloration Luau Forge Doux, gouttière + numéros de ligne, clic dans la gouttière = point d'arrêt (`ScriptHost::set_breakpoint`), barre du débogueur : ligne arrêtée ▶, Continuer, Pas à pas, pile, auto-complétion Ctrl+Espace / « . », syntaxe vérifiée en direct, Ctrl+S = `Command::WriteFile`, tests Luau) et onglet « Git » (statut, diff, commit, historique) |
 | `panels::collab` | `crates/editor/src/panels/collab.rs` | `CollabWindow` | Phase 58 : fenêtre Fichier > Collaboration… (héberger, rejoindre avec jeton, présents humain / IA, sélection, nombre de modifications) ; la hiérarchie affiche qui a sélectionné quoi |
@@ -1357,6 +1376,7 @@ Tests : `crates/cloth/tests/solver.rs` (CPU = PyTorch < 1e-4 sur `tests/data/ned
 | `se_audio` | `crates/audio/src/info.rs` | `sound_envelope`, `sound_samples` | Enveloppe d'amplitude (lip sync), échantillons mono (Miroir) |
 | `client` | `crates/client/src/character_view.rs` | `push_character`, `resolve_characters`, `CharacterSlot`, `CharacterRenderer` (`render`), `portrait_camera`, `install_preview` | Personnages dans `collect_3d` : une palette d'os partagée par toutes les pièces, poids de blend shapes (morphs + bouche) |
 | `client` | `crates/client/src/cloth_view.rs` | `ClothSystem` (`new`, `simulate`, `tick`, `inspect`, `uses_nedo`), `NEDO_WEIGHTS` | Composant `Cloth` → `GpuCloth` (épingles skinnées, capsules sur les os) ; ressource non-`Send`, utilisée par `Scene3d::simulate_cloth` |
+| `client` | `crates/client/src/rubble_view.rs` | `RubbleViews` (`extract`) | Phase 119 : modèles 3D des objets brisés et des corps mous, emplacements réutilisés, poses interpolées |
 | `client` | `crates/client/src/creator.rs` | `CharacterCreator` (`new`, `apply`, `frame_input`, `update`, `render`, `sprites`, `render_preview`, `character`, `focus`, `focused_label`, `status`, `wants_quit`), `CreatorAction`, `CreatorTextures` | Créateur en jeu (`se_ui`), chaque choix est une `Command` |
 | `client` | `crates/client/examples/character_creator.rs` | — | `cargo run -p client --example character_creator [-- --seed N --mcp \| --screenshot f.png --actions down,right]` |
 

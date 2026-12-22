@@ -1058,3 +1058,22 @@ donne les mêmes fichiers.
 | Triche | Seuls les gestes qu'un client honnête ne peut pas envoyer sont signalés (très loin de l'objet, tir dans le futur ou hors de portée) ; alerte au-delà de 5 par minute | Un refus ordinaire (porte verrouillée, objet déjà pris) n'est pas une triche |
 | Essai par l'IA | `action_probe` connecte un vrai client sur un fil à part, avec une porte et une cible temporaires | Le chiffre vient du même code que celui des joueurs |
 | Hors de cette phase | Portes de `se_building` (aucune action réseau du joueur aujourd'hui) et fonctions Luau pour déclencher un geste | À reprendre quand ces systèmes seront ouverts aux joueurs |
+
+## Destruction, corps mous et eau (phase 119) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Quand une plaque casse | Contrainte de flexion (Roark, tables 11.4) comparée à la résistance en traction de la matière ; force du choc par Hertz et la raideur de la plaque, corrigée selon Olsson (2000) pour les chocs légers | Formules publiées, vérifiées par un exemple calculé à la main ; aucun « point de vie » |
+| Limites du choc | Il faut aussi l'énergie d'ouvrir une fissure (Griffith), et la force plafonne quand la matière s'écrase sous une pointe (3 fois la résistance en compression, prise à 10 fois celle en traction) | Sans cela, une bille de 1 g ou une balle de 9 mm abattait un mur de brique |
+| Nombre de morceaux | 5 % de l'énergie du choc va dans les fissures | Valeur choisie, pas mesurée ici ; le nombre se fixe aussi par objet (`pieces`) |
+| Objet déjà fissuré | Résistance × 0,3 | Un mur entamé cède plus facilement ; valeur choisie, pas mesurée |
+| Matières cassables | Fragiles seulement (verre, brique, béton, pierre, céramique, plâtre, glace, bois). Les métaux et le caoutchouc sont refusés avec un conseil | Un métal plie, il ne se brise pas : à faire avec la plasticité |
+| Matière sans ténacité connue | Médiane de sa famille, signalée dans `assumptions` | Un résultat plausible plutôt qu'une erreur, et dit comme tel |
+| Morceaux au repos | Figés, puis réveillés par un choc ou la perte d'un appui | Aucun tremblement, et rien à calculer ni à envoyer |
+| Personnages | Ils passent à travers les petits débris, pas à travers les morceaux encore en place | Comme dans les autres jeux : ne pas rester coincé dans un tas de gravats |
+| Corps mous | Éléments finis néo-hookéens de rapier (feature `fem`), avec la rigidité réelle ; pression de l'eau sur la peau. 1,5 % d'écart sur une colonne sous son poids | Une seule physique ; pas de dépendance en plus |
+| Limites des corps mous | Pas de déformation permanente, rigidité au plus de 1 GPa, coefficient de Poisson plafonné à 0,45 | L'état plastique ne se sauvegarde pas encore ; au-delà le calcul se bloque |
+| Réseau | La découpe se refait chez chaque client ; seules les poses voyagent, et seulement quand elles s'écartent d'une trajectoire que le serveur et le client calculent tous les deux. 8 Ko/s par joueur, avec une réserve d'une seconde | 200 morceaux : 15,7 Ko/s au plus fort, 6 cm d'écart moyen pendant la chute, 2 mm au repos |
+| Protocole | 20, avec une trame binaire réservée aux modules (`KIND_MODULE_DOWN`) | Un client plus ancien ne saurait pas lire les morceaux |
+| Affichage | Un modèle pour les morceaux en place, un par morceau détaché ; les emplacements servent de nouveau | Ombres, rayons et vitesse des objets justes, mémoire stable |
+| Limites connues | Une vitre porte une ombre pleine (phase 121) ; Lueur ignore les morceaux ; une balle s'arrête à la première vitre | À reprendre dans ces systèmes. L'effondrement des bâtiments est en phase 160 |

@@ -14,6 +14,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [physics](#physics) : Rayons, vitesses, poussées (9)
 - [material](#material) : Matériaux réels : poids, frottement, son, aspect (5)
 - [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (4)
+- [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (5)
 - [camera](#camera) : Caméra du jeu (5)
 - [ui](#ui) : Écrans et menus du jeu (6)
 - [nav](#nav) : Déplacement des personnages (7)
@@ -217,6 +218,16 @@ function on_anim_event(self: EntityId, name: string, data: any, clip: string)
     if name == "pas" then
         log.info("un pas dans", clip)
     end
+end
+```
+
+### on_break
+
+L'entité (composant Breakable) vient de se briser : ce qui l'a frappée, son nombre de morceaux, le point d'impact et l'énergie du choc (J).
+
+```lua
+function on_break(self: EntityId, by: EntityId?, pieces: number, position: Vec3, energy: number)
+    log.info("brisé en", pieces, "morceaux")
 end
 ```
 
@@ -777,6 +788,67 @@ Reflet selon l'angle (degrés) et couleur selon l'épaisseur (mètres) d'un liqu
 ```lua
 local eau = liquid.optics({ liquid = "eau", angles = { 0, 80 } })
 log.info("reflet de face", eau.reflectance_by_angle["0"])
+```
+
+## destruction
+
+Casse et corps mous : murs, vitres, caisses, objets déformables.
+
+### destruction.object
+
+`destruction.object(args: {id: EntityId?, kind: string?, name: string?, position: {number}?, size: {number}?, yaw: number?, material: string?, finish: string?, pieces: number?, shell: number?, anchors: string?, strength: number?, joint: number?, seed: number?, movable: boolean?, repair: boolean?}): EntityId`
+
+Crée un objet cassable (wall, pane, floor, crate, vase, block), rend cassable un objet existant ou le répare. Sa résistance est celle de sa matière réelle.
+
+```lua
+local mur = destruction.object({ kind = "wall", position = { 0, 0, -5 }, size = { 4, 2.5, 0.2 } })
+destruction.object({ id = mur, pieces = 80 })
+```
+
+### destruction.hit
+
+`destruction.hit(args: {id: EntityId, point: {number}?, direction: {number}?, speed: number?, mass: number?, radius: number?, material: string?, by: EntityId?}): boolean`
+
+Frappe un objet cassable au prochain tick ; renvoie vrai s'il va céder.
+
+```lua
+local vase = destruction.object({ kind = "vase", position = { 0, 1, 0 } })
+if destruction.hit({ id = vase, speed = 12, mass = 1 }) then
+    log.info("cassé !")
+end
+```
+
+### destruction.soft
+
+`destruction.soft(args: {id: EntityId?, name: string?, shape: string?, size: {number}?, position: {number}?, material: string?, young: number?, poisson: number?, density: number?, friction: number?, damping: number?, strength: number?, cells: number?, pinned: boolean?}): EntityId`
+
+Crée un objet mou (box, ball, capsule) ou rend mou un objet existant. Il se déforme selon la rigidité réelle de sa matière, ou young (MPa).
+
+```lua
+local gelee = destruction.soft({ shape = "box", size = { 0.6, 0.6, 0.6 }, position = { 0, 2, 0 }, young = 0.03 })
+log.info("gelée", gelee)
+```
+
+### destruction.state
+
+`destruction.state(args: {id: EntityId?}): {breakable: {any}, broken: {any}, soft: {any}, breaks: {any}, problems: {any}, totals: any}`
+
+Résistance des objets cassables, morceaux des objets brisés, forme des objets mous, dernières cassures.
+
+```lua
+for _, objet in destruction.state({}).broken do
+    log.info(objet.id, objet.loose, "morceaux tombés")
+end
+```
+
+### destruction.settings
+
+`destruction.settings(args: {max_debris: number?, max_pieces: number?, network_kb: number?}): EntityId`
+
+Limite les débris gardés, les morceaux par objet et le débit par joueur.
+
+```lua
+destruction.settings({ max_debris = 400 })
 ```
 
 ## camera
