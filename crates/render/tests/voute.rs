@@ -295,8 +295,10 @@ const OFF: SkyVault = SkyVault {
 fn gap(a: &ImageData, b: &ImageData) -> (f32, f32) {
     let mut worst: Vec<f32> = a
         .rgba()
-        .chunks_exact(4)
-        .zip(b.rgba().chunks_exact(4))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(b.rgba().as_chunks::<4>().0)
         .map(|(a, b)| {
             (0..3)
                 .map(|c| (f32::from(a[c]) - f32::from(b[c])).abs())
