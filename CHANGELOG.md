@@ -7,12 +7,17 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+<<<<<<< HEAD
 - **Les modèles Blender gardent toutes leurs textures.** Relief, rugosité, métal, occlusion, émission, couleurs de sommets, vernis, verre et découpe d'un `.glb` s'affichent, sur les objets, les véhicules et les personnages animés, dans l'éditeur, le jeu et les reflets. Avant, seule l'image de couleur était lue. Rien à régler : réexporter le modèle suffit. Les textures JPEG sont acceptées.
 - **Savoir ce qu'un modèle perd.** Ce que le moteur n'affiche pas (velouté, irisation…) est dit une fois dans la console, et `inspect_model` liste les cartes de chaque matière avec ses avertissements.
 - **Toutes les textures d'un modèle sont compressées à l'export** (relief en BC5, ASTC ou EAC), au lieu de la seule couleur.
 - **Projet vide.** Un modèle de plus, pour partir de sa propre idée : une caméra 2D et les touches habituelles.
 - **Choisir ce qui passe devant en 2D.** `Sprite.layer` : le plus grand nombre est devant, 0 par défaut. Le même ordre vaut dans l'éditeur, le jeu, le navigateur et les captures.
 - **Trouver un objet par son nom en Luau.** `world.find("heros")` et `world.find_all("piece")` (« piece », « piece 2 »…) remplacent la boucle que chaque script recopiait ; les modèles et les exemples s'en servent.
+=======
+- **Incendies de forêt et de prairie.** « Mets le feu à la forêt » : l'incendie avance seul selon l'herbe sèche, l'humidité, le vent et la pente, gagne les cimes des conifères, épargne les arbres à l'écorce épaisse, laisse derrière lui des troncs noircis et chauffe ce qu'il touche. Un objet en flammes, la lave ou la foudre le déclenchent ; la pluie, un jet d'eau ou un terrain nu l'arrêtent. Outils `plants_ignite` et `plants_extinguish`, danger du moment dans `plants_state`.
+- **Une seule température dehors.** Feux, objets chauds et liquides suivent la température du climat et de la saison, au lieu de 20 °C.
+>>>>>>> origin/chore/integration-lot-8
 - **Roues et suspensions des voitures à l'écran.** Les roues tournent, braquent et suivent les bosses ; la caisse plonge au freinage, se cabre à l'accélération et penche en virage, pour ses propres voitures comme pour celles des autres joueurs, en conduite simple comme réaliste. Un modèle de Blender suffit s'il nomme ses roues (`wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr`).
 - **Une suspension par voiture.** Chaque allure a ses ressorts : une grand tourisme reste à plat, une grosse américaine penche. `race_cars` accepte `suspension` (souple, normale, ferme), `vehicle_set_params` règle ressorts, amortisseurs et barres antiroulis, et `vehicle_bench` donne la plongée et le roulis en degrés.
 - **Phase 106 — ciel moins cher (Voûte).** Le ciel et ses nuages coûtent 4 à 7 fois moins à la carte graphique, avec la même image et moins de grain. La lumière de l'air est rangée dans une table, et les nuages sont repris d'une image à l'autre au lieu d'être tout recalculés. Rien à régler : chaque préréglage de qualité a ses valeurs, modifiables par l'IA (`set_render_effect`, effet `sky`).
@@ -160,11 +165,12 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Tests instables en CI.** Les tests qui mesurent un temps (charge serveur, combat avec latence simulée, voix à 100 bots, anti-triche, sharding, admin, gain FSR, budget Luau) tournent seuls dans nextest ; les tests GPU tournent au plus deux à la fois (groupe `gpu`, lavapipe plantait sous forte concurrence) et sont relancés une fois en CI, affichés « FLAKY » s'ils passent au second essai. Pic du tick social toléré à 100 ms sous `CI` (moyenne du routage vérifiée à part) ; l'avertissement de budget « script lent » ne fait plus échouer le test Luau du gameplay. Sur le PC fixe, chaque runner installe nextest dans son propre dossier (deux installations simultanées se gênaient).
 
 ### Corrigé
+- **Les orages arrivent dans le navigateur.** Un joueur sur une page web voyait un ciel dégagé sous un orage local : il a maintenant les mêmes nuages, la même averse et le même vent que les joueurs sur PC. Chrome refusait aussi le programme qui dessine les nuages, et la page restait bloquée sur « connexion » : corrigé, et un essai relit désormais tous les programmes de dessin.
+- **Grands arbres dans le vent.** Un pin de 20 m se couchait à 40° par bonne brise ; sa cime s'écarte maintenant de quelques décimètres, comme en vrai. Herbes et buissons plient comme avant.
 - **Un script remplacé par l'IA se récupère.** `write_script`, `set_translation`, `set_translations` et `set_style_guide` remplaçaient le fichier sans retour possible. Ctrl+Z, ou `undo`, rend maintenant l'ancien texte.
 - **Boule, lanterne ou enseigne qui porte sa lumière.** En qualité moyenne et au-dessus, un objet lumineux faisait de l'ombre à la lumière posée sur lui et la pièce restait noire. Il éclaire maintenant autour de lui dans toutes les qualités.
 - **La pluie et la neige ne tombent plus dans les maisons.** Sous un toit, un pont ou un porche, plus de gouttes, de flaques ni de neige au sol ; dehors, rien ne change.
 - **L'IA qui regarde ou mesure ne change plus la scène.** Enregistrer le son, vérifier les flashs ou mesurer les performances faisait tomber les objets de la scène ouverte, sans annulation possible : elle revient maintenant juste après la mesure. Lire la liste des constructions, l'heure du jeu, les appels d'urgence ou l'hôtel des ventes, ou recevoir un refus, n'ajoute plus d'objet caché.
-
 - **Jeu 3D dans le navigateur.** Lampes, feux, fumées, particules, marques, herbe, matières, ciel et sons de la carte y manquaient ; ils y sont, avec le même code que sur PC. Deux shaders refusés par Chrome sont corrigés.
 - **Objets en mouvement dans le navigateur.** Une caisse qui bascule, un objet porté ou attaché et un objectif lointain restaient figés ; ils bougent comme sur PC.
 - **Coupure dans le navigateur.** La page reprend seule la partie pendant deux minutes, en essayant l'autre transport si le premier est bloqué. Un rechargement garde aussi la partie. Un joueur expulsé n'est pas reconnecté.
@@ -188,9 +194,14 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Le serveur affiche l'adresse à donner aux joueurs du même réseau.** Il n'écrivait que `127.0.0.1`, même ouvert à tous.
 - **La pause d'une course arrêtait les voitures.** À la reprise, chacune repart à la vitesse qu'elle avait.
 - Rapport de build : un paquet plus gros que ses sources n'affiche plus « −-99 % ».
-- **Objets en mouvement en « ultra ».** Les ombres et la lumière portées sur un objet qui bouge le suivent au lieu de baver.
+- **Objets en mouvement en « ultra ».** Les ombres et la lumière portées sur un objet qui bouge le suivent au lieu de baver, et son ombre au sol traîne moins.
 - **Reprise après une perte de la carte graphique.** Le pilote reste chargé pendant la reprise, et `get_gpu_recovery` donne le temps de chaque étape (`last_steps`).
 - **Corps mous.** Une balle de mousse lancée au sol roule puis s'arrête, au lieu de se balancer plus d'une minute, et un corps mou posé coûte près de trois fois moins de calcul.
+- **Un objet posé reste droit chez tous les joueurs.** Un corps au repos frémit de quelques microns : le serveur le croyait en mouvement et n'envoyait jamais sa pose exacte. Un objet accroché à 100 m de son support pouvait s'afficher 20 cm à côté. Ces frémissements ne coûtent plus de débit non plus.
+- **Moins de débit sous la pluie.** Le séchage de chaque surface mouillée n'est plus renvoyé cinq fois par seconde aux joueurs.
+- **Fumée, flammes et particules vivantes en ligne.** Chez les joueurs connectés à un serveur, tous les effets restaient figés à leur premier instant.
+- **Un joueur en train d'entrer survit à un redémarrage du serveur.** Celui qui attendait sa place ou la lecture de sa sauvegarde restait bloqué sur « connexion perdue » ; il entre maintenant tout seul, comme un joueur déjà en jeu.
+- **Aucune progression perdue quand la base hésite.** Un joueur dont la base refusait l'écriture un instant pouvait revenir avec une ancienne sauvegarde. Sa dernière version est gardée, relue à son retour et retentée.
 - **Un jeu 3D s'ouvre plus vite.** Le moteur prépare d'abord les effets que montre la première image ; les autres se préparent pendant que le jeu tourne. En attendant, la fenêtre montre une barre et répond, sur ordinateur aussi. La console dit en combien de temps vient la première image.
 - **Ombres au pied des objets, même en qualité basse.** À 18 m, l'ombre d'un personnage commençait jusqu'à 30 cm plus loin que ses pieds ; elle part maintenant du pied. La lumière ne passe plus en rayures sous une voiture garée.
 - **Points sombres sur les façades.** Le mur à fenêtre du kit de ville laissait voir des pixels de l'intérieur entre ses faces et à la jointure de deux murs ; les faces partagent maintenant leurs coins et la jointure est fermée.

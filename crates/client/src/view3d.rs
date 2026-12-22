@@ -70,7 +70,7 @@ pub struct SceneModels {
     /// Plan lointain qu'il faut pour voir les astres (phase 170).
     pub(crate) far: Option<f32>,
     /// Phase 159 : cartes de nuages gardées d'une image à l'autre.
-    living: crate::living_view::LivingView,
+    living: se_look::LivingView,
     /// Phase 162 : plantations affichées.
     plants: crate::plants_view::PlantsView,
     /// Phase 144 : images des écrans posés dans la scène.
@@ -529,7 +529,7 @@ impl SceneModels {
             far: None,
             origin: DVec3::ZERO,
             moved_before: MovingSet::default(),
-            living: crate::living_view::LivingView::default(),
+            living: se_look::LivingView::default(),
             plants: crate::plants_view::PlantsView::default(),
             panels: crate::world_panels::PanelImages::default(),
         }
@@ -1311,7 +1311,7 @@ impl Scene3d {
         let origin = self.origin;
         let seen_from = (origin + eye.as_dvec3(), origin);
         let clouds = models.living.scene(living, env, seen_from, continuous);
-        crate::living_view::weather_at(sky, (living, env), &clouds, (eye, origin));
+        se_look::weather_at(sky, (living, env), &clouds, (eye, origin));
         self.light = sky.light();
         self.clouds = Some(clouds);
     }
@@ -1538,13 +1538,13 @@ where
         instant: 0.0,
         revision: 0,
     };
-    let time = world.get_resource::<se_core::Tick>().map_or(0, |t| t.0) as f32
-        * world
-            .get_resource::<se_core::FixedStep>()
-            .map_or(0.05, |s| s.0);
     let step = world
         .get_resource::<se_core::FixedStep>()
         .map_or(0.05, |s| s.0);
+    // Client en réseau : l'heure affichée avance à chaque image ; sinon, tick par tick.
+    let time = world
+        .get_resource::<crate::flag_view::DisplayClock>()
+        .map_or_else(|| se_core::effect_time(world), |clock| clock.0 as f32);
     scene.time = time;
     // Le champ est celui du dernier tick ; l'image montre un instant entre les deux derniers.
     scene.wind = world

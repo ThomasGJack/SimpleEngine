@@ -262,7 +262,7 @@ Tests : `crates/liquid/tests/criterion.rs` (lois et critère), `crates/client/te
 | `storm`, `thunder` | `crates/sky/src/storm.rs`, `thunder.rs` | `Strike` (`flash`, `nearest_point`, `thunder_delay`, `thunder`), `strikes`, `Thunder`, `THUNDER_RATE`, `HEARD_WITHIN` | Éclairs, lumière, et son du tonnerre calculé depuis la forme de l'éclair |
 | `wet` | `crates/sky/src/wet.rs` | `films`, `film_step`, `evaporation`, `rewound`, `FILM` | Eau laissée au sol, puis séchage |
 
-État : `se_ecs::LivingSky` (`crates/ecs/src/living_sky.rs`), sur l'entité de l'`Environment`. Affichage : `crates/client/src/living_view.rs` puis `three::clouds`. Tests : `crates/client/tests/ciel_mcp.rs` (critère par MCP), `crates/render/tests/nuages.rs` (écart avec la référence), `crates/audio/tests/thunder.rs`, `crates/server/tests/environment.rs` (joueur arrivé en retard).
+État : `se_ecs::LivingSky` (`crates/ecs/src/living_sky.rs`), sur l'entité de l'`Environment`. Affichage : `crates/look/src/living.rs` (`LivingView`, `weather_at`, commun au bureau et au navigateur) puis `three::clouds`. Tests : `crates/client/tests/ciel_mcp.rs` (critère par MCP), `crates/render/tests/nuages.rs` (écart avec la référence), `crates/audio/tests/thunder.rs`, `crates/server/tests/environment.rs` (joueur arrivé en retard).
 
 ### heat (`se_heat`)
 
@@ -274,11 +274,12 @@ Tests : `crates/liquid/tests/criterion.rs` (lois et critère), `crates/client/te
 | `molten` | `crates/heat/src/molten.rs` | (interne) | Lave et métal fondu étendus dans la scène : contact et rayonnement |
 | `tank` | `crates/heat/src/tank.rs` | `step`, `TankBurn` | Cuve : ébullition, gel, liquide en feu |
 | `room` | `crates/heat/src/room.rs` | `step` | Air d'une pièce : chaleur, oxygène, fumée, ouverture |
+| `wildfire` | `crates/heat/src/wildfire.rs` | `wildfire_step`, `light_plants` | Incendies de végétation : allumage, front, pluie, jets d'eau, foyers envoyés aux joueurs |
 | `authoring` | `crates/heat/src/authoring.rs` | `HeatRequest`, `RoomRequest`, `SprayRequest`, `Plan`, `heat_command`, `room_command`, `spray_command`, `describe_heat`, `describe_point`, `blackbody_report` | Commandes annulables communes au MCP, à Luau et à l'éditeur |
 
 Test en ligne des objets créés par MCP pendant la partie (ballon, vérin, explosion, feu) : `crates/server/tests/gaz_net.rs`.
 
-Tests : `crates/heat/tests/criterion.rs` (critère et vitesse), `crates/client/tests/heat154.rs` (critère rejoué par MCP, avec captures), `crates/server/tests/fire_net.rs` (même incendie chez 10 clients).
+Tests : `crates/heat/tests/criterion.rs` (critère et vitesse), `crates/heat/tests/incendie.rs` (végétation), `crates/client/tests/heat154.rs` (critère rejoué par MCP, avec captures), `crates/server/tests/fire_net.rs` (même incendie chez 10 clients).
 
 ### electric (`se_electric`)
 
@@ -384,6 +385,7 @@ Tests : `crates/wind/tests/criterion.rs` (lois ; coût d'une ville avec `--relea
 | `place` | `crates/seasons/src/place.rs` | `Places`, `Plant`, `zone_at`, `zones_near`, `distance` | Place de chaque plante, déduite de la graine |
 | `animals` | `crates/seasons/src/animals.rs` | `Animal`, `ANIMALS`, `animal`, `live`, `ages`, `goal`, `take` | Naissances, faim, migrations, chasse |
 | `water` | `crates/seasons/src/water.rs` | `snow_day`, `ice_day` | Neige qui se tasse et fond, glace des lacs |
+| `wildfire` | `crates/seasons/src/wildfire.rs` | `Litter`, `Bed`, `Front`, `Cells`, `FireWeather` (`now`), `ZoneFuel`, `zone_fuel`, `Blaze`, `scorch`, `flame_length`, `crown_threshold`, `scorch_height`, `death_chance`, `dead_moisture`, `humidity` | Lois des incendies : vitesse, cimes, arbres roussis |
 | `view` | `crates/seasons/src/view.rs` | `ZoneView`, `CohortView`, `encode`, `decode` | État compact envoyé aux clients |
 | `system` | `crates/seasons/src/system.rs` | `seasons_system`, `SeasonViewers`, `SeasonStats`, `Forecast`, `scene_climate`, `new_life`, `catch_up`, `pour` | Avance le monde, rattrape les zones quittées |
 
@@ -994,6 +996,7 @@ Tests, outils et données :
 | `three::cover` | `crates/render/src/three/cover.rs`, `cover.wgsl` | `CoverMap`, `CoverView`, `moving` ; WGSL `open_sky`, `drop_falls` | Abri de la pluie et de la neige : carte vue de dessus, lue par les surfaces et par les gouttes. Test : `crates/render/tests/abri.rs` |
 | `three::clouds` | `crates/render/src/three/clouds/` (`mod.rs`, `optics.rs`, `data.wgsl`, `living.wgsl`, `draw.wgsl`, `shadow.wgsl`, `over.wgsl`, `reference.wgsl`, `noise.wgsl`) | `CloudScene`, `CloudMap`, `StratusLayer`, `CloudFlash` ; WGSL `cloud_shadow`, `wet_surface` | Phase 159 : nuages en volume, leur ombre au sol, éclairs, pluie au loin, sol mouillé ; `reference.wgsl` calcule la même vue goutte à goutte |
 | `three::vault` | `crates/render/src/three/vault/` (`mod.rs`, `vault.wgsl`, `over.wgsl`) ; essais : `crates/render/tests/voute.rs`, réglage par MCP : `crates/client/tests/ciel_mcp.rs` | `SkyVault` (`enabled`, `resolution`, `refresh`, dans `PostSettings::sky`) ; `Vault` (interne) | Phase 106 : lumière de l'air dans une table, nuages repris d'une image à l'autre, nuages et pluie devant le décor calculés pour un pixel sur quatre. Une image isolée garde le calcul complet |
+| essai `wgsl_navigateur` | `crates/render/tests/wgsl_navigateur.rs` | `browsers_accept_every_shader` | Relit tous les `.wgsl` : `^`, `&`, « ou » et décalages mélangés à un autre calcul sans parenthèses sont refusés par Chromium |
 | `renderer::sky_alone` | `crates/render/src/three/renderer/sky_alone.rs` | `SkyRender`, `OffscreenRenderer::render_sky` | Phase 159 : ciel seul, à l'écran ou en référence |
 | `three::volume` | `crates/render/src/three/volume/` (`mod.rs`, `gas.rs`, `gpu.rs`, `pipelines.rs`, `common.wgsl`, `emission.wgsl`, `sim.wgsl`, `light.wgsl`, `draw.wgsl`, `draw_oit.wgsl`) + `renderer/volumes.rs` | `VolumeSystem`, `VolumeParams`, `VolumeGrid`, `VolumeReport`, `GasState`, `fireball`, `black_body_luminance`, `Frame3d::volumes`, `Renderer3d::{volume_reports, probe_volume, probe_particles, solid_box}` | Phase 123 : gaz chaud, combustion et suie simulés sur le GPU, lumière des flammes, affichage trié par Vitrail ; tests `crates/render/tests/fumee.rs`, exemple `cargo run --release -p se_render --example fumee` |
 | `three::cull` | `crates/render/src/three/cull.rs` | `Frustum` (`from_view_proj`, `sphere`, `aabb`), `Side`, `Sphere` (`of_box`, `unknown`), `SizeTest` (`keeps`), `CullGrid` (`build`, `query`), `ViewCounts` ; réglages `PostSettings::culling` (`Culling` : `enabled`, `min_screen_px`, `shadow_min_texels`, `occlusion`) | Phase 91 (Tamis) : tri des instances par vue (caméra, cascades d'ombre, faces de lumières et de sondes) par grille au sol puis sphères, objets trop petits écartés ; dans `Renderer3d::draw`, un segment du tampon d'instances par vue, opaques triés de l'avant vers l'arrière ; `LueurLayout::reach` limite Lueur et sa TLAS (gardée tant que la scène ne bouge pas) ; tests `crates/render/tests/tamis.rs` |
@@ -1460,7 +1463,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `senses_guard_create`, `senses_set`, `senses_get`, `senses_noise`, `senses_probe` | `crates/mcp/src/senses.rs` | 138 |
 | `crowd_queue`, `crowd_join`, `crowd_serve`, `crowd_line`, `crowd_group`, `crowd_take_cover`, `crowd_find_cover`, `crowd_leave`, `crowd_style` | `crates/gameplay/src/crowd.rs` (aussi `crowd.*` en Luau) ; test `crates/mcp/tests/crowd_tools.rs` | 139 |
 | `lives_town`, `lives_place`, `lives_settle`, `lives_tie`, `lives_report`, `lives_tell`, `lives_alert`, `lives_end_alert`, `lives_repair`, `lives_status`, `lives_overview`, `lives_facts`, `lives_who_knows`, `lives_reputation`, `lives_recall` | `crates/gameplay/src/lives/services.rs` (servis par `crates/mcp/src/gameplay.rs`) | 163 |
-| `season_set`, `season_state`, `season_skip`, `season_forecast`, `season_stop`, `plants_create`, `plants_set`, `plants_state`, `plants_water`, `plants_harvest`, `plants_cut`, `plants_burn`, `plants_sow`, `plants_species`, `animals_add`, `animals_state`, `animals_hunt`, `animals_species` | `crates/gameplay/src/seasons/` (aussi `season.*`, `plants.*`, `animals.*` en Luau) ; test `crates/client/tests/saisons_mcp.rs` | 162 |
+| `season_set`, `season_state`, `season_skip`, `season_forecast`, `season_stop`, `plants_create`, `plants_set`, `plants_state`, `plants_water`, `plants_harvest`, `plants_cut`, `plants_burn`, `plants_ignite`, `plants_extinguish`, `plants_sow`, `plants_species`, `animals_add`, `animals_state`, `animals_hunt`, `animals_species` | `crates/gameplay/src/seasons/` (aussi `season.*`, `plants.*`, `animals.*` en Luau) ; test `crates/client/tests/saisons_mcp.rs` | 162 |
 | `get_environment`, `set_weather`, `set_time_of_day`, `set_season`, `set_wind` | `crates/mcp/src/environment.rs` | 22 |
 | `ui_get_theme`, `ui_set_theme`, `ui_set_transition`, `ui_add_minimap`, `add_map_marker`, `get_map_view`, `add_world_panel`, `show_subtitle` (groupe « interface », phase 144) ; écriture de `set_accessibility` | `crates/mcp/src/ui_world.rs` | Interface reliée au monde ; tests `crates/mcp/tests/ui_tools.rs`, `crates/client/tests/interface_vivante.rs` |
 | `check_accessibility`, `check_flashes`, `read_screen_aloud`, `get_visible_sounds`, `get_input_assist`, `set_input_assist` (groupe « accessibilité ») | `crates/mcp/src/access.rs` | 165 |
@@ -1598,7 +1601,7 @@ Tests : `crates/build/tests/pak_dist.rs` (aller-retour build → montage, déter
 
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
-| `fire` | `crates/look/src/fire.rs` | `HeatFires` (`volumes`), `Hearth` (`of`), `volume_system` | `SmokeFire` et `Heat` → volumes de feu et de fumée |
+| `fire` | `crates/look/src/fire.rs` | `HeatFires` (`volumes`), `Hearth` (`of`, `of_plants` : incendie de végétation), `volume_system` | `SmokeFire` et `Heat` → volumes de feu et de fumée |
 | `lamp` | `crates/look/src/lamp.rs` | `lamp`, `push_surface` | `PointLight` → lampe et surface lumineuse |
 | `material` | `crates/look/src/material.rs` | `material_override`, `surface_layers`, `particle_system`, `decal_instance`, `style_settings` | Matières, particules, marques, style de l'image |
 | `scene` | `crates/look/src/scene.rs` | `sky_from_environment`, `to_render_camera`, `sun`, `grass_patch` | Ciel, caméra, soleil, herbe |

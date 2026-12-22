@@ -144,7 +144,7 @@ fn profile_tells_what_cadence_did() {
         continuous: true,
         ..Frame3d::new(camera, &instances)
     };
-    // Convergence rapide (0,75 s, soit 45 images) : tout est mis à jour.
+    // Convergence rapide (trois quarts de seconde) : tout est mis à jour.
     r.draw_3d(&frame).unwrap();
     r.gpu().wait_idle().unwrap();
     let p = r.renderer_3d().unwrap().profile().clone();

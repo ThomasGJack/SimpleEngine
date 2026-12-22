@@ -12,7 +12,7 @@ use glam::Vec3;
 use se_command::EntityId;
 use se_ecs::{
     Climate, ComponentRegistry, Environment, Herd, HerdMember, IceCover, PlantLife, PlantView,
-    Planting, Transform3d, YearClock,
+    Planting, Transform3d, Wildfire, WildfireView, YearClock,
 };
 use se_script::Player;
 use se_seasons::system::{Forecast, scene_climate};
@@ -40,6 +40,12 @@ impl GameComponent for PlantLife {
 }
 impl GameComponent for PlantView {
     const NAME: &'static str = "PlantView";
+}
+impl GameComponent for Wildfire {
+    const NAME: &'static str = "Wildfire";
+}
+impl GameComponent for WildfireView {
+    const NAME: &'static str = "WildfireView";
 }
 impl GameComponent for Herd {
     const NAME: &'static str = "Herd";
