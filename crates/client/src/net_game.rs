@@ -27,6 +27,10 @@
 //!   --size LxH            taille de la fenêtre et des captures (défaut 960x540)
 //!   --position X,Y        coin haut gauche de la fenêtre, en pixels de l'écran
 //!   --fullscreen          plein écran sans bordure
+//!   --car NOM, --color C  voiture et couleur demandées dans un jeu de voiture (couleur : nom,
+//!                         #rrggbb ou « origine »)
+//!   --hosted              ce joueur héberge : le serveur s'arrête quand sa fenêtre se ferme
+//!                         (ajouté par le menu, voir [`crate::online_menu`])
 //!   --project F.seproj    jeu en cours de création : ses images et son filtre (sinon data.sepak à côté de l'exécutable)
 //!   --assets DOSSIER, --filter nearest|linear, --no-vsync
 //!   --resource-cache D    cache des scripts client reçus du serveur
@@ -94,7 +98,7 @@ use crate::net_graph::NetGraph;
 use crate::net_input::{NetTouch, move_input};
 use crate::net_pad::NetPad;
 use crate::player_data::{self, PlayerScreens};
-use crate::race_net::RaceView;
+use crate::race_net::{Leave, RaceView};
 use crate::render_thread::{DisplayClock, run_beside};
 use crate::text_entry::{Entry, ImeWindow};
 use crate::touch_view::{Pointer, TouchInput, TouchOverlay};
@@ -111,7 +115,7 @@ const NET_OPTIONS: &str = "--connect, --name, --project, --latency-ms, --jitter-
                            --screenshot, --assets, --filter, --no-vsync, --resource-cache, \
                            --view-height, --admin-token, --mods-url, --quality, --size, \
                            --position, --title, --fullscreen, --logic-cost, --vr, --vr-simulated, --no-vr, --vr-no-mirror, \
-                           --vr-screenshot";
+                           --vr-screenshot, --car, --color, --hosted";
 
 /// Phase 164 : dans le chat, rouvre l'écran de l'accord ; jamais envoyé au serveur.
 const PRIVACY_COMMAND: &str = "/vieprivee";
@@ -206,6 +210,12 @@ pub struct NetOptions {
     pub mods: Vec<se_net::HelloMod>,
     /// Phase 84 : jouer dans un casque VR (`--vr…`).
     pub vr: crate::vr::VrOptions,
+    /// Fichier `.seproj` de `--project`, pour revenir au menu du jeu.
+    pub project_file: Option<PathBuf>,
+    /// Voiture et couleur demandées au serveur d'un jeu de voiture.
+    pub car: se_race::garage::CarChoice,
+    /// Ce joueur héberge la partie : l'entrée standard tient la laisse du serveur.
+    pub hosted: bool,
 }
 
 /// Fichier posé à côté de l'exécutable d'un jeu en ligne distribué : lancé sans option, le
@@ -314,17 +324,24 @@ pub(crate) fn window_args(window: &Window) -> Vec<String> {
     args
 }
 
-/// Options de la partie en ligne d'un jeu qui la joue dans sa propre fenêtre (téléphone) : le
-/// serveur de son `[multiplayer]`, et un cache dans le dossier du jeu.
+/// Options de la partie en ligne d'un jeu qui la joue dans sa propre fenêtre (téléphone) :
+/// celles de [`online_args`], et un cache dans le dossier du jeu.
 ///
 /// # Errors
 /// Jeu sans section `[multiplayer]`, ou adresse introuvable.
-pub fn phone_options(game: &crate::game::GameSource) -> Result<NetOptions> {
-    let mut options = NetOptions::parse(online_args(Some(game), None)?)?;
+pub fn phone_options(game: &crate::game::GameSource, args: Vec<String>) -> Result<NetOptions> {
+    let mut options = NetOptions::parse(args)?;
     let user = se_platform::paths::user_data_dir(&game.project.executable_name());
     options.resource_cache = Some(user.join("resource_cache"));
     options.project = Some(game.project.clone());
     Ok(options)
+}
+
+/// Position `X,Y` d'une fenêtre.
+pub(crate) fn parse_position(text: &str) -> Result<(i32, i32)> {
+    text.split_once(',')
+        .and_then(|(x, y)| Some((x.parse().ok()?, y.parse().ok()?)))
+        .with_context(|| format!("--position : « {text} » invalide (ex. 40,60)"))
 }
 
 /// Temps entre deux relevés d'images par seconde dans la console.
@@ -455,6 +472,9 @@ impl NetOptions {
             mods_url: None,
             mods: Vec::new(),
             vr: crate::vr::VrOptions::default(),
+            project_file: None,
+            car: se_race::garage::CarChoice::default(),
+            hosted: false,
         };
         let mut args = args.into_iter();
         while let Some(arg) = args.next() {
@@ -543,13 +563,7 @@ impl NetOptions {
                 }
                 "--position" => {
                     let text = value("--position", args.next())?;
-                    options.position = Some(
-                        text.split_once(',')
-                            .and_then(|(x, y)| Some((x.parse().ok()?, y.parse().ok()?)))
-                            .with_context(|| {
-                                format!("--position : « {text} » invalide (ex. 40,60)")
-                            })?,
-                    );
+                    options.position = Some(parse_position(&text)?);
                 }
                 "--project" => {
                     let path = PathBuf::from(value("--project", args.next())?);
@@ -559,7 +573,11 @@ impl NetOptions {
                     options.assets = project.assets_dir(dir);
                     options.filter = project.filter.parse()?;
                     options.project = Some(project);
+                    options.project_file = Some(path);
                 }
+                "--car" => options.car.car = value("--car", args.next())?,
+                "--color" => options.car.color = value("--color", args.next())?,
+                "--hosted" => options.hosted = true,
                 "--fullscreen" => options.fullscreen = true,
                 "--logic-cost" => {
                     let ms: f64 = number("--logic-cost", args.next())?;
@@ -856,7 +874,8 @@ impl NetSession {
         }
         let chat = ChatOverlay::new(options.assets.clone());
         let city = CityView::new(options.assets.clone(), options.quality);
-        let race = RaceView::new(options.assets.clone(), options.quality);
+        let mut race = RaceView::new(options.assets.clone(), options.quality);
+        race.choice.clone_from(&options.car);
         Ok(Self {
             chat,
             city,
@@ -900,6 +919,30 @@ impl NetSession {
         let ask = player.must_ask(world);
         self.player = Some(player);
         ask
+    }
+
+    /// Relit les choix faits au menu (voiture, couleur, options) et garde les suivants dans
+    /// `user_dir`. `--car` et `--color` passent avant.
+    pub fn open_choices(&mut self, user_dir: &Path) {
+        let world = &mut self.engine.world;
+        if let Some(line) = crate::menu_memory::open(world, user_dir) {
+            println!("{line}");
+        }
+        if self.race.choice.is_empty() {
+            self.race.choice = se_race::ui::chosen(world);
+        }
+        if self.options.hosted {
+            crate::online_menu::show_lan(world, self.options.server.port());
+        }
+    }
+
+    /// Le jeu a un menu en solo où revenir.
+    fn has_menu(&self) -> bool {
+        self.options
+            .project
+            .as_ref()
+            .and_then(|p| p.multiplayer.as_ref())
+            .is_some_and(|m| m.menu)
     }
 
     /// Suit les écrans de l'accord et les erreurs de script de cette image.
@@ -1673,8 +1716,8 @@ impl NetApp {
                 .is_some_and(|screen| screen != "course_hud")
     }
 
-    /// Phase 171 : écrans et sons du jeu de voiture. `true` : le joueur quitte.
-    fn race_frame(&mut self, size: (u32, u32)) -> bool {
+    /// Phase 171 : écrans et sons du jeu de voiture. Rend ce que le joueur demande s'il quitte.
+    fn race_frame(&mut self, size: (u32, u32)) -> Option<Leave> {
         let session = &mut self.session;
         let world = &mut session.engine.world;
         let assets = session.options.assets.clone();
@@ -1684,9 +1727,7 @@ impl NetApp {
         if let Some(io) = &mut self.race_io {
             io.after_ticks(world);
         }
-        let Some(ui) = &mut self.game_ui else {
-            return false;
-        };
+        let ui = self.game_ui.as_mut()?;
         let pointer = self.cursor.filter(|_| self.cursor_moved || self.click);
         let events = ui.frame(world, &session.engine.registry, size, pointer, self.click);
         self.cursor_moved = false;
@@ -1701,7 +1742,7 @@ impl NetApp {
 
     /// Phase 144 : écrans d'un jeu en ligne. Une ville a sa minimap et sa carte ; les écrans
     /// posés dans la scène d'un autre jeu répondent aussi.
-    fn game_frame(&mut self, size: (u32, u32)) {
+    fn game_frame(&mut self, size: (u32, u32)) -> Option<Leave> {
         let session = &mut self.session;
         let world = &mut session.engine.world;
         let assets = &session.options.assets;
@@ -1746,9 +1787,7 @@ impl NetApp {
                 self.game_ui = loaded;
             }
         }
-        let Some(ui) = &mut self.game_ui else {
-            return;
-        };
+        let ui = self.game_ui.as_mut()?;
         let pointer = self.cursor.filter(|_| self.cursor_moved || self.click);
         let events = ui.frame(world, &session.engine.registry, size, pointer, self.click);
         self.cursor_moved = false;
@@ -1757,6 +1796,26 @@ impl NetApp {
             println!("{message}");
         }
         session.follow_player(&events);
+        events.iter().find_map(|e| match e {
+            se_ui::FlowEvent::Action { action, .. } => match action.as_str() {
+                "quit" => Some(Leave::Quit),
+                "menu" => Some(Leave::Menu),
+                _ => None,
+            },
+            _ => None,
+        })
+    }
+
+    /// Le joueur s'en va : son menu se rouvre s'il l'a demandé et si le jeu en a un.
+    fn leave(&mut self, how: Leave) {
+        if how == Leave::Quit || !self.session.has_menu() || crate::warmup::like_a_phone() {
+            return;
+        }
+        let window = self.window.as_deref().map(window_args);
+        let project = self.session.options.project_file.as_deref();
+        if let Err(e) = crate::online_menu::reopen_menu(project, window.unwrap_or_default()) {
+            eprintln!("retour au menu : {e:#}");
+        }
     }
 
     /// La carte de la ville est ouverte : Échap la ferme au lieu de quitter.
@@ -2067,11 +2126,10 @@ impl NetApp {
             self.shoot(size);
         }
         self.session.frame(dt, keys);
-        let quit = if racing {
+        let left = if racing {
             self.race_frame(size)
         } else {
-            self.game_frame(size);
-            false
+            self.game_frame(size)
         };
         self.session.follow_player(&[]);
         self.session.play_audio(&mut self.audio, dt);
@@ -2088,7 +2146,10 @@ impl NetApp {
         if !cost.is_zero() {
             std::thread::sleep(cost);
         }
-        quit
+        if let Some(how) = left {
+            self.leave(how);
+        }
+        left.is_some()
     }
 
     /// Prépare l'image de l'état reçu à `now`, puis la dessine, ou la laisse au fil de rendu
@@ -2648,11 +2709,19 @@ pub fn run_session(
         fps: (Instant::now(), 0),
         follows_solo,
     };
+    let hosted = app.session.options.hosted;
     let user_dir = app.user_dir.clone();
+    if let Some(dir) = &user_dir {
+        app.session.open_choices(dir);
+    }
     if user_dir.is_some_and(|dir| app.session.open_player(&dir)) {
         app.ask_player();
     }
-    event_loop.run_app_on_demand(&mut app)?;
+    let played = event_loop.run_app_on_demand(&mut app);
+    if hosted {
+        crate::online_menu::release_server();
+    }
+    played?;
     if let Err(e) = player_data::close(&mut app.session.engine.world) {
         println!("données du joueur : {e}");
     }

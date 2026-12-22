@@ -3261,6 +3261,13 @@ fn version_reason(client: u32) -> RejectReason {
     }
 }
 
+/// Adresse de cet ordinateur sur le réseau local, à donner aux joueurs qui le rejoignent sur
+/// `port`. `None` : pas de réseau.
+#[must_use]
+pub fn lan_address(port: u16) -> Option<SocketAddr> {
+    local_interface_addrs(port).ok()?.first().copied()
+}
+
 /// Adresses IPv4 des interfaces locales (pour accepter les clients du réseau local quand
 /// le serveur écoute sur `0.0.0.0`). Méthode portable : on « connecte » une socket UDP
 /// vers une adresse publique (aucun paquet n'est envoyé) pour connaître l'IP de sortie.

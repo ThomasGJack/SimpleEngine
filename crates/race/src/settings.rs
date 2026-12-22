@@ -148,6 +148,11 @@ pub struct CarSpec {
     /// Modèle `.glb` du projet, à la place de la carrosserie du moteur.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// Repeint ce modèle de `color`, si un de ses matériaux s'appelle « paint », « peinture » ou
+    /// « carrosserie ». Mis par le choix du joueur ([`crate::garage`]) ; sans lui, le modèle garde
+    /// ses couleurs.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub paint: bool,
 }
 
 impl Default for CarSpec {
@@ -159,6 +164,7 @@ impl Default for CarSpec {
             handling: Handling::default(),
             max_speed_kmh: None,
             model: None,
+            paint: false,
         }
     }
 }
@@ -290,6 +296,10 @@ pub struct RaceGame {
     pub skill: Option<f32>,
     /// Voitures, dans l'ordre de la grille ; la première est celle du joueur.
     pub cars: Vec<CarSpec>,
+    /// Voitures proposées au choix du joueur (`name` : nom de la voiture) ; vide : les modèles
+    /// différents de la grille.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub garage: Vec<CarSpec>,
     /// Voitures de la circulation, qui roulent tranquillement.
     pub traffic: u32,
     /// Route qui revient à son départ.
@@ -323,6 +333,7 @@ impl Default for RaceGame {
             difficulty: Difficulty::default(),
             skill: None,
             cars: default_cars(8),
+            garage: Vec::new(),
             traffic: 0,
             closed: true,
             width: 12.0,
@@ -435,6 +446,12 @@ impl RaceGame {
                 self.cars.len()
             ));
         }
+        if self.garage.len() > MAX_CARS {
+            return bad(format!(
+                "garage : {} voitures, {MAX_CARS} au plus",
+                self.garage.len()
+            ));
+        }
         if !(1..=99).contains(&self.laps) {
             return bad(format!("laps = {} hors limites (1 à 99)", self.laps));
         }
@@ -447,7 +464,7 @@ impl RaceGame {
         range("countdown", self.countdown, 0.0, 30.0)?;
         range("decor", self.decor, 0.0, 3.0)?;
         range("skill", self.opponent_skill(), 0.4, 1.0)?;
-        for car in &self.cars {
+        for car in self.cars.iter().chain(&self.garage) {
             car.rgb()?;
             if let Some(v) = car.max_speed_kmh {
                 range("max_speed_kmh", v, 40.0, 400.0)?;

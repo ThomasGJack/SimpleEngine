@@ -53,12 +53,14 @@ pub mod rubble_view;
 #[cfg(not(feature = "mcp"))]
 #[path = "mcp_runtime_off.rs"]
 pub mod mcp_runtime;
+pub mod menu_memory;
 pub mod mod_browser;
 mod model_cache;
 pub mod net_game;
 pub mod net_graph;
 pub mod net_input;
 pub mod net_pad;
+pub mod online_menu;
 pub mod pacing;
 pub mod pick;
 pub mod player_data;

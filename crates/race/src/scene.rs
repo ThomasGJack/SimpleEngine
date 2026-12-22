@@ -13,7 +13,7 @@ use se_gen::write_glb;
 use serde_json::{Value, json};
 
 use crate::RaceError;
-use crate::cars::car_model;
+use crate::garage::car_file;
 use crate::ground::{Obstacle, RaceGround, sea_level};
 use crate::mesh::{road_model, terrain_model};
 use crate::props::{LAMP_BULB, LAMP_LIT, place_props, prop_model};
@@ -26,7 +26,7 @@ use crate::track::{Node, Track};
 pub const MODEL_DIR: &str = "models/race";
 
 /// Empreinte stable d'un texte.
-fn hash(bytes: &[u8]) -> u64 {
+pub(crate) fn hash(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| {
         (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
     })
@@ -267,19 +267,16 @@ pub fn build_cars(game: &RaceGame, ground: &RaceGround) -> Result<Built, RaceErr
             grid_place(track, slot)
         };
         let state = state_at(ground, &params, s, lateral);
-        let model = match &spec.model {
-            Some(path) => path.clone(),
-            None => {
-                let bytes = write_glb(&car_model(&spec)?);
-                // Le nom suit le contenu : une couleur changée se voit tout de suite.
-                let short = hash(&bytes) as u32;
-                let path = format!("{MODEL_DIR}/voiture_{}_{short:08x}.glb", spec.style.name());
-                if !out.files.iter().any(|(p, _)| *p == path) {
-                    out.files.push((path.clone(), bytes));
-                }
-                path
-            }
-        };
+        // Peinte par le choix d'un joueur : la scène garde le modèle d'origine.
+        let (model, made) = car_file(&CarSpec {
+            paint: false,
+            ..spec.clone()
+        })?;
+        if let Some(bytes) = made
+            && !out.files.iter().any(|(p, _)| *p == model)
+        {
+            out.files.push((model.clone(), bytes));
+        }
         let transform = state.transform(&Transform3d::default());
         out.entities.push(components(json!({
             "Name": format!("Voiture {}", spec.name),

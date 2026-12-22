@@ -9,6 +9,7 @@ pub mod cars;
 pub mod driver;
 mod error;
 
+pub mod garage;
 pub mod ground;
 pub mod hud;
 pub mod layout;

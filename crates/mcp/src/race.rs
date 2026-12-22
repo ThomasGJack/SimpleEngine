@@ -129,14 +129,15 @@ pub fn race_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "race_cars",
-            description: "Change les voitures : `count` (nombre sur la grille), et pour la voiture `car` (0 = joueur, défaut ; \"all\" = toutes, \"opponents\" = adversaires) : `name`, `style`, `color` (rouge, bleu… ou #rrggbb), `handling` (facile, normale, glissante, realiste : pneus, suspension, freins, moteur, boîte et dégâts simulés), `max_speed` (km/h), `model` (.glb des assets à la place du modèle fourni, \"\" pour y revenir). Ex. « une petite sportive rouge facile à conduire » → style sportive, color rouge, handling facile. Annulable.",
+            description: "Change les voitures : `count` (nombre sur la grille), et pour la voiture `car` (0 = joueur, défaut ; \"all\" = toutes, \"opponents\" = adversaires) : `name`, `style`, `color` (rouge, bleu… ou #rrggbb), `handling` (facile, normale, glissante, realiste : pneus, suspension, freins, moteur, boîte et dégâts simulés), `max_speed` (km/h), `model` (.glb des assets à la place du modèle fourni, \"\" pour y revenir). `garage` : voitures que le joueur peut choisir au menu et en ligne, ex. [{\"name\": \"Orvane\", \"model\": \"models/orvane.glb\", \"style\": \"gt\"}] (liste vide : celles de la grille). Ex. « une petite sportive rouge facile à conduire » → style sportive, color rouge, handling facile. Annulable.",
             schema: object(
                 json!({
                     "count": { "type": "integer", "minimum": 1, "maximum": MAX_CARS },
                     "car": { "description": "Numéro, nom du pilote, \"all\" ou \"opponents\"" },
                     "name": { "type": "string" }, "style": style,
                     "color": { "type": "string" }, "handling": handling,
-                    "max_speed": number, "model": { "type": "string" }
+                    "max_speed": number, "model": { "type": "string" },
+                    "garage": { "type": "array", "maxItems": MAX_CARS, "items": { "type": "object" } }
                 }),
                 &[],
             ),
@@ -259,6 +260,7 @@ struct CarsArgs {
     handling: Option<Handling>,
     max_speed: Option<f32>,
     model: Option<String>,
+    garage: Option<Vec<CarSpec>>,
 }
 
 #[derive(Deserialize)]
@@ -1022,6 +1024,16 @@ impl ToolContext<'_> {
                 n..n + 1
             }
         };
+        if let Some(garage) = a.garage {
+            for car in &garage {
+                if let Some(model) = &car.model
+                    && !self.race_file(model).is_file()
+                {
+                    return Err(format!("modèle « {model} » introuvable dans les assets"));
+                }
+            }
+            game.garage = garage;
+        }
         let color = a.color.as_deref().map(color_of).transpose()?;
         if let Some(model) = a.model.as_deref().filter(|m| !m.is_empty())
             && !self.race_file(model).is_file()
@@ -1062,9 +1074,9 @@ impl ToolContext<'_> {
         {
             twin.color = old;
         }
-        if game.cars == open.game.cars {
+        if game.cars == open.game.cars && game.garage == open.game.garage {
             return Err(
-                "rien à changer : donner count, name, style, color, handling, max_speed ou model"
+                "rien à changer : donner count, name, style, color, handling, max_speed, model ou garage"
                     .to_owned(),
             );
         }

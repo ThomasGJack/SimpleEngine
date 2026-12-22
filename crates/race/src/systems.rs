@@ -252,6 +252,35 @@ fn put(world: &mut World, ground: &RaceGround, view: &CarView, s: f32, lateral: 
     e.insert((state, state.transform(&base)));
 }
 
+/// Repose sur la route une voiture qui vient de changer de dimensions ; `at` : sa place (sinon
+/// celle de la grille).
+pub(crate) fn settle(world: &mut World, entity: Entity, at: Option<(f32, f32)>) {
+    let Some(ground) = race_world(world) else {
+        return;
+    };
+    if let Some(view) = cars(world).iter().find(|v| v.entity == entity) {
+        let (s, lateral) = at.unwrap_or_else(|| grid_place(&ground.track, view.car.slot as usize));
+        put(world, &ground, view, s, lateral);
+    }
+}
+
+/// Tour de la voiture présentée au menu (degrés par seconde).
+const SHOWROOM_TURN: f32 = 16.0;
+
+/// Au menu, la voiture du joueur tourne sur elle-même devant une caméra fixe : on la voit de
+/// tous les côtés sans que la caméra passe dans le décor ou dans les autres voitures. Rend le
+/// cap de la grille (degrés), d'où regarde la caméra.
+fn showroom(world: &mut World, ground: &RaceGround, player: &CarView, clock: f32) -> f32 {
+    let (s, lateral) = grid_place(&ground.track, player.car.slot as usize);
+    let mut state = state_at(ground, &player.params, s, lateral);
+    let grid = state.yaw.to_degrees();
+    state.yaw += (clock * SHOWROOM_TURN).to_radians() % std::f32::consts::TAU;
+    let mut e = world.entity_mut(player.entity);
+    let base = e.get::<Transform3d>().copied().unwrap_or_default();
+    e.insert((state, state.transform(&base)));
+    grid
+}
+
 /// Remet toutes les voitures sur la grille, compteurs à zéro.
 fn line_up(world: &mut World, ground: &RaceGround, game: &RaceGame) {
     let track = &ground.track;
@@ -835,6 +864,12 @@ fn follow(
     let Some(player) = list.iter().find(|v| !v.car.traffic && v.car.slot == 0) else {
         return;
     };
+    let menu = state.phase == Phase::Menu;
+    let grid = if menu {
+        showroom(world, ground, player, state.clock)
+    } else {
+        0.0
+    };
     let mut q = world.query::<(&mut RaceCamera, &mut Camera3d, &mut Transform3d)>();
     let Some((mut rig, mut camera, mut transform)) = q.iter_mut(world).next() else {
         return;
@@ -843,13 +878,12 @@ fn follow(
         rig.view = rig.view.next();
     }
     let car = &player.state;
-    let menu = state.phase == Phase::Menu;
     // La caméra regarde un peu là où va la voiture, pas seulement là où pointe son nez.
     let wanted = car.yaw.to_degrees();
     let turn = |from: f32, to: f32| (to - from + 180.0).rem_euclid(360.0) - 180.0;
     let settle = state.phase == Phase::Countdown && state.clock < dt * 1.5;
     rig.yaw = if menu {
-        wanted + 145.0 + (state.clock * 0.25).sin() * 30.0
+        grid
     } else if settle {
         wanted
     } else {
@@ -875,10 +909,14 @@ pub fn camera_pose(
     let yaw = rig.yaw.to_radians();
     let forward = Vec3::new(-yaw.sin(), 0.0, -yaw.cos());
     let (eye, look) = match (rig.view, menu) {
-        (_, true) => (
-            position - forward * 9.5 + Vec3::Y * 2.4,
-            position + forward * 1.0,
-        ),
+        // Devant la grille ; la voiture est à droite de l'image, le menu à gauche.
+        (_, true) => {
+            let side = forward.cross(Vec3::Y);
+            (
+                position + forward * 6.4 + side * 1.2 + Vec3::Y * 1.3,
+                position + side * 1.5 + Vec3::Y * 0.1,
+            )
+        }
         (CameraView::Poursuite, _) => (
             position - forward * rig.distance + Vec3::Y * rig.height,
             position + forward * 4.0 + Vec3::Y * 0.75,
