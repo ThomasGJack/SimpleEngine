@@ -196,6 +196,28 @@ fn cars_are_created_tuned_crashed_and_repaired() {
         .unwrap_err();
     assert!(err.contains("berline") && err.contains("arcade"), "{err}");
 
+    // Les feux, sans toucher au reste.
+    let dark = rig.ok("vehicle_status", json!({ "id": car }));
+    assert_eq!(dark["lights"]["beam"], "auto");
+    let full = json!({ "id": car, "lights": { "beam": "high", "turn": "hazard" } });
+    rig.ok("vehicle_set_params", full);
+    let lit = rig.ok("vehicle_status", json!({ "id": car }));
+    assert_eq!(lit["lights"]["beam"], "high");
+    assert_eq!(lit["lights"]["turn"], "hazard");
+    assert_eq!(lit["car"], dark["car"]);
+    rig.ok("undo", json!({}));
+    let again = rig.ok("vehicle_status", json!({ "id": car }));
+    assert_eq!(again["lights"], dark["lights"]);
+    for (lights, known) in [
+        (json!({ "beam": "plein" }), "high"),
+        (json!({ "horn": true }), "turn"),
+    ] {
+        let err = rig
+            .call("vehicle_set_params", json!({ "id": car, "lights": lights }))
+            .unwrap_err();
+        assert!(err.contains(known), "{err}");
+    }
+
     // Un type réutilisable, avec ses réglages.
     let made = rig.ok(
         "vehicle_create_type",

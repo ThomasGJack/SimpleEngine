@@ -1570,12 +1570,15 @@ impl Viewer<'_> {
             PlayMode::Playing => ("Le jeu tourne".to_owned(), color::accent()),
             PlayMode::Paused => ("En pause".to_owned(), color::warn()),
         };
-        badge(
-            painter,
-            rect.right_top() + egui::vec2(-10.0, 10.0),
-            &label,
-            dot,
-        );
+        // Dans une vue étroite, l'outil cacherait le score : la barre d'outils le montre déjà.
+        if self.state.mode() != PlayMode::Edit || rect.width() >= 260.0 {
+            badge(
+                painter,
+                rect.right_top() + egui::vec2(-10.0, 10.0),
+                &label,
+                dot,
+            );
+        }
         if playing || rect.width() < 600.0 {
             return;
         }
@@ -1652,6 +1655,10 @@ impl Viewer<'_> {
             tutorial::spotlight(ui.ctx(), self.state, Target::Other, &other.response);
             if let Some(kind) = create {
                 self.state.create_object(kind, at);
+            }
+            // Un bloc grisé ne passe pas à la ligne tout seul.
+            if ui.available_size_before_wrap().x < ui.spacing().interact_size.y + 6.0 {
+                ui.end_row();
             }
             ui.add_enabled_ui(self.state.selected.is_some(), |ui| {
                 if fx::icon_button(ui, Icon::Trash, "Supprimer").clicked() {
@@ -2612,7 +2619,8 @@ fn component_header(
             )
         };
         icons::paint(painter, icon(9.0), names::icon(name), ink);
-        let text = painter.layout_no_wrap(title, theme::bold(13.5), color::text());
+        let room = width - 26.0 - 24.0;
+        let text = fx::short_text(painter, &title, theme::bold(13.5), color::text(), room);
         let after = 26.0 + text.size().x + 12.0;
         painter.galley(
             rect.left_center() + egui::vec2(26.0, -text.size().y / 2.0),

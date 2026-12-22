@@ -7,8 +7,9 @@ use bevy_ecs::world::World;
 use glam::{DVec3, Mat4, Vec3};
 use se_render::ModelInstance;
 use se_vehicle::occupants::OpenDoors;
+use se_vehicle::real::engine::likely_rpm;
 use se_vehicle::sway::Sway;
-use se_vehicle::{Ground, ShownDrive, VehicleParams, VehicleState, WorldGround};
+use se_vehicle::{Ground, RealCarParams, ShownDrive, VehicleParams, VehicleState, WorldGround};
 
 use super::pieces::Wheel;
 use crate::view3d::Scene3d;
@@ -43,6 +44,16 @@ impl Rolling {
     }
 }
 
+/// Part du chemin faite en `dt` vers une valeur suivie à `rate` par seconde. Une image isolée
+/// montre la valeur atteinte.
+fn blend(dt: f32, rate: f32) -> f32 {
+    if dt == 0.0 {
+        1.0
+    } else {
+        1.0 - (-rate * dt.abs()).exp()
+    }
+}
+
 /// Mouvement des roues et de la caisse, déduit de la place affichée : aucune donnée en plus
 /// sur le réseau.
 #[derive(Default)]
@@ -51,7 +62,11 @@ pub(super) struct Motion {
     pub(super) turn: [f64; 4],
     pub(super) steer: f32,
     pub(super) sink: [f32; 4],
+    /// Vitesse vers l'avant (m/s).
     pub(super) speed: f32,
+    /// Vitesse (m/s) et régime (tr/min) montrés par les compteurs.
+    pub(super) dial: f32,
+    pub(super) rpm: f32,
     /// Ouverture des portières (rad).
     pub(super) doors: [f32; 4],
     sway: Sway,
@@ -141,18 +156,28 @@ impl Motion {
                 None => {}
             }
         }
+        // Compteurs : ce que mesure la voiture simulée ici, sinon son déplacement à l'écran.
+        let speed = match &state {
+            Some(s) => s.speed.abs(),
+            None if moved.length() < JUMP && dt.abs() > 1e-4 => (moved.dot(ahead) / dt).abs(),
+            None => self.dial,
+        };
+        let own = state.as_ref().map_or(0.0, |s| s.car.rpm);
+        let rpm = match params.real_car() {
+            Some(_) if own > 0.0 => own,
+            Some(p) => likely_rpm(p, speed),
+            None => likely_rpm(&RealCarParams::default(), speed),
+        };
+        let needle = blend(dt, 9.0);
+        self.dial += (speed - self.dial) * needle;
+        self.rpm += (rpm - self.rpm) * needle;
         if distance > GROUND_DISTANCE {
             self.sink = [0.0; 4];
             return;
         }
         let ground = WorldGround::around(world, Some(entity), position);
         let shift = (scene.origin - ground.origin()).as_vec3();
-        // Une image isolée montre la roue déjà posée.
-        let blend = if dt == 0.0 {
-            1.0
-        } else {
-            1.0 - (-25.0 * dt.abs()).exp()
-        };
+        let settled = blend(dt, 25.0);
         let travel = match params {
             VehicleParams::RealCar(p) => p.suspension_travel.max(0.12),
             _ => 0.12,
@@ -162,7 +187,7 @@ impl Motion {
             let p = m.transform_point3(wheel.center) + shift;
             let floor = ground.height_from(p.x, p.z, p.y);
             let wanted = (floor + wheel.radius - p.y).clamp(-travel, travel);
-            *sink += (wanted - *sink) * blend;
+            *sink += (wanted - *sink) * settled;
         }
     }
 }
