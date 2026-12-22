@@ -70,6 +70,7 @@ impl CollisionPipeline {
         hooks: &dyn PhysicsHooks,
         events: &dyn EventHandler,
         handle_user_changes: bool,
+        track_islands: bool,
     ) {
         // Update broad-phase.
         self.broad_phase_events.clear();
@@ -92,7 +93,7 @@ impl CollisionPipeline {
         // Update narrow-phase.
         if handle_user_changes {
             narrow_phase.handle_user_changes(
-                None,
+                track_islands.then_some(&mut *islands),
                 modified_colliders,
                 removed_colliders,
                 colliders,
@@ -101,7 +102,13 @@ impl CollisionPipeline {
             );
         }
 
-        narrow_phase.register_pairs(None, colliders, bodies, &self.broad_phase_events, events);
+        narrow_phase.register_pairs(
+            track_islands.then_some(&mut *islands),
+            colliders,
+            bodies,
+            &self.broad_phase_events,
+            events,
+        );
         narrow_phase.compute_contacts(
             prediction_distance,
             0.0,
@@ -170,6 +177,62 @@ impl CollisionPipeline {
         hooks: &dyn PhysicsHooks,
         events: &dyn EventHandler,
     ) {
+        self.run(
+            prediction_distance,
+            islands,
+            broad_phase,
+            narrow_phase,
+            bodies,
+            colliders,
+            None,
+            hooks,
+            events,
+        );
+    }
+
+    /// SimpleEngine: same as [`Self::step`], between two steps of a simulated world.
+    ///
+    /// `step` consumes the pending user changes without telling the islands: a new body was
+    /// never activated, a woken body stayed in a sleeping island and a removed contact kept
+    /// its island link. Here the islands and joints follow, as in a real step.
+    pub fn step_between_simulation_steps(
+        &mut self,
+        prediction_distance: Real,
+        islands: &mut IslandManager,
+        broad_phase: &mut BroadPhaseBvh,
+        narrow_phase: &mut NarrowPhase,
+        bodies: &mut RigidBodySet,
+        colliders: &mut ColliderSet,
+        impulse_joints: &mut ImpulseJointSet,
+        multibody_joints: &mut MultibodyJointSet,
+        hooks: &dyn PhysicsHooks,
+        events: &dyn EventHandler,
+    ) {
+        self.run(
+            prediction_distance,
+            islands,
+            broad_phase,
+            narrow_phase,
+            bodies,
+            colliders,
+            Some((impulse_joints, multibody_joints)),
+            hooks,
+            events,
+        );
+    }
+
+    fn run(
+        &mut self,
+        prediction_distance: Real,
+        islands: &mut IslandManager,
+        broad_phase: &mut BroadPhaseBvh,
+        narrow_phase: &mut NarrowPhase,
+        bodies: &mut RigidBodySet,
+        colliders: &mut ColliderSet,
+        mut simulated: Option<(&mut ImpulseJointSet, &mut MultibodyJointSet)>,
+        hooks: &dyn PhysicsHooks,
+        events: &dyn EventHandler,
+    ) {
         let mut modified_bodies = bodies.take_modified();
         let mut modified_colliders = colliders.take_modified();
         let mut removed_colliders = colliders.take_removed();
@@ -179,15 +242,27 @@ impl CollisionPipeline {
             colliders,
             &modified_colliders[..],
         );
-        super::user_changes::handle_user_changes_to_rigid_bodies(
-            None,
-            bodies,
-            colliders,
-            &mut ImpulseJointSet::new(),
-            &mut MultibodyJointSet::new(),
-            &modified_bodies,
-            &mut modified_colliders,
-        );
+        if let Some((impulse_joints, multibody_joints)) = &mut simulated {
+            super::user_changes::handle_user_changes_to_rigid_bodies(
+                Some(&mut *islands),
+                bodies,
+                colliders,
+                impulse_joints,
+                multibody_joints,
+                &modified_bodies,
+                &mut modified_colliders,
+            );
+        } else {
+            super::user_changes::handle_user_changes_to_rigid_bodies(
+                None,
+                bodies,
+                colliders,
+                &mut ImpulseJointSet::new(),
+                &mut MultibodyJointSet::new(),
+                &modified_bodies,
+                &mut modified_colliders,
+            );
+        }
 
         // Disabled colliders are treated as if they were removed.
         removed_colliders.extend(
@@ -209,6 +284,7 @@ impl CollisionPipeline {
             hooks,
             events,
             true,
+            simulated.is_some(),
         );
 
         self.clear_modified_colliders(colliders, &mut modified_colliders);
