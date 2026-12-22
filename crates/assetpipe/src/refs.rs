@@ -179,7 +179,7 @@ fn extension(path: &str) -> String {
 /// Extensions d'assets connues (pour repérer les références cassées).
 const ASSET_EXTENSIONS: &[&str] = &[
     "png", "hdr", "ktx2", "ogg", "wav", "glb", "sescene", "seprefab", "seanim", "sesprite", "luau",
-    "json", "toml", "seres", "seserver", "ttf",
+    "json", "toml", "seres", "seserver", "ttf", "secine", "setrail",
 ];
 
 /// Normalise `a/./b/../c` → `a/c` ; `None` si le chemin sort du dossier.
@@ -420,7 +420,7 @@ pub fn analyze(assets: &Path, roots: &[String]) -> Result<UsageReport, PipeError
         let ext = extension(&file);
         let mut found: Vec<(String, RefKind)> = Vec::new();
         match ext.as_str() {
-            "sescene" | "seprefab" | "seanim" | "json" | "semanifest" => {
+            "sescene" | "seprefab" | "seanim" | "secine" | "json" | "semanifest" => {
                 let text = std::fs::read_to_string(&path).map_err(|e| PipeError::io(&path, &e))?;
                 if let Ok(value) = serde_json::from_str::<Value>(&text) {
                     let mut strings = Vec::new();

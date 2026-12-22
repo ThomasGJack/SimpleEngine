@@ -13,6 +13,7 @@
 //!   --loss P              pertes simulées (0 à 1)
 //!   --interp-ms N         retard d'affichage fixe des autres joueurs (défaut : adapté à la connexion)
 //!   --net-graph           affiche le graphique réseau (touche F8 en jeu)
+//!   (en jeu)              F9 : formes de collision par-dessus les modèles
 //!   --bot carre|pilote|voiture|aucun  déplacement automatique ; « pilote » : l'IA conduit la
 //!                         voiture ; « voiture » : marche tout droit, monte avec F, roule
 //!                         du joueur dans un jeu de voiture (démo, tests)
@@ -732,6 +733,7 @@ impl NetScripts {
             se_script_api::ui::report_pending(world);
             self.host.run_tick(world, step.as_secs_f32());
             se_script_api::camera_step(world, step.as_secs_f32());
+            se_script_api::cine_step(world, step.as_secs_f32());
             se_script_api::ui::subtitles_step(world, step.as_secs_f32());
             ticks += 1;
         }
@@ -857,6 +859,7 @@ impl NetSession {
         });
         se_script_api::install_world(&mut engine.world, &mut engine.registry)?;
         engine.world.insert_resource(se_script_api::NetRole::Client);
+        se_script_api::start_cinematics(&mut engine.world, &engine.registry, &options.assets);
         // Phase 84 : mains des joueurs VR et objets tenus.
         se_xr::register_xr_components(&mut engine.registry)?;
         // Phase 171 : jeu de voiture construit ici d'après les réglages du serveur.
@@ -1245,6 +1248,7 @@ impl NetSession {
                 self.actions.interact(&mut self.net, &mut self.engine.world);
             }
             KeyCode::KeyH => self.city.toggle_help(),
+            KeyCode::F9 => se_physics::CollisionView::toggle(&mut self.engine.world),
             KeyCode::KeyM => crate::city_view::toggle_map(&mut self.engine.world),
             KeyCode::Digit1 => self.city.buy(&mut self.net, 0),
             KeyCode::Digit2 => self.city.buy(&mut self.net, 1),

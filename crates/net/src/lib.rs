@@ -65,7 +65,7 @@ pub use compress::PacketCodec;
 #[cfg(feature = "native")]
 pub use config::{
     BrainLearningConfig, ModsServerConfig, PlayerSave, RespawnMode, SERVER_CONFIG_EXTENSION,
-    SERVER_CONFIG_VERSION, ServerConfig, WebConfig,
+    SERVER_CONFIG_NAMES, SERVER_CONFIG_VERSION, ServerConfig, WebConfig,
 };
 pub use environment::{EnvironmentState, EnvironmentWatch, environment_of, write_environment};
 pub use error::NetError;
@@ -101,8 +101,8 @@ pub use server::{
 #[cfg(feature = "native")]
 pub use snapshot::{WORLD_SAVE_FILE, load_world_snapshot, save_world_snapshot};
 pub use walk::{
-    BUTTON_WALK_CROUCH, BUTTON_WALK_JUMP, ClientWalker, Ride, RideView, ServerWalker, WalkMove,
-    WalkState,
+    BUTTON_WALK_CROUCH, BUTTON_WALK_JUMP, BUTTON_WALK_SPRINT, ClientWalker, Ride, RideView,
+    ServerWalker, WalkMove, WalkState,
 };
 #[cfg(feature = "native")]
 pub use world_ids::{WorldIds, give_back_id, remember_id};

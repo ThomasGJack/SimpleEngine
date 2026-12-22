@@ -25,6 +25,7 @@ pub mod character_view;
 pub mod chat_overlay;
 pub mod city_view;
 pub mod cloth_view;
+pub mod collision_view;
 pub mod console;
 pub mod creator;
 pub mod crowd_view;

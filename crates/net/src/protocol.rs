@@ -69,7 +69,9 @@ pub struct AccountProof {
 /// et armatures des objets brisés), phase 161 (étendues d'eau calculées par le serveur, gouttes et
 /// terrain creusé), phase 167 (état du véhicule conduit jusqu'à 512 octets : trains, remorques,
 /// bras ; composants `VehicleRigging` et `RailTrack` répliqués), phase 168 (eau, trous et air
-/// comprimé d'une coque) et phase 170 (vaisseaux spatiaux, `SpaceTrack`).
+/// comprimé d'une coque), phase 170 (vaisseaux spatiaux, `SpaceTrack`), course à pied (élan et
+/// endurance dans l'état de marche, message `character`) et voitures déformables (composants
+/// `VehicleDamage`, `VehicleDebris` et `VehicleHull`, voitures sans roue).
 pub const PROTOCOL_VERSION: u32 = 24;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.
@@ -403,6 +405,9 @@ pub enum ServerMessage {
     },
     /// Réglages de fluidité changés en cours de partie (phase 140).
     Smoothing(crate::interpolation::SmoothingSettings),
+    /// Réglages du personnage changés en cours de partie (lot 8), au format de
+    /// `Welcome::character`.
+    Character(serde_json::Value),
     /// Handshake refusé ; le serveur coupe la connexion juste après.
     Reject {
         /// Raison structurée.

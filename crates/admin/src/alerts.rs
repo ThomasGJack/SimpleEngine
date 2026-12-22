@@ -152,7 +152,7 @@ impl AlertSink {
         if let Some(tx) = &self.webhook {
             alert.sent = tx.send(discord_payload(&self.server, &alert)).is_ok();
         }
-        println!("[alerte {:?}] {title} : {text}", alert.level);
+        eprintln!("[alerte {:?}] {title} : {text}", alert.level);
         self.recent.push_back(alert);
         while self.recent.len() > 200 {
             self.recent.pop_front();

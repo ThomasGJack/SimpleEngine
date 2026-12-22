@@ -138,6 +138,8 @@ pub struct ApkContent<'a> {
     pub pak_hash: &'a str,
     /// Icône PNG.
     pub icon: &'a Path,
+    /// Texte de `LICENCES.txt`.
+    pub licences: &'a str,
 }
 
 /// Écrit et signe l'APK `out`.
@@ -175,6 +177,11 @@ pub fn write_apk(content: &ApkContent<'_>, key: &SigningKey, out: &Path) -> Resu
             stored,
         ),
         ("assets/data.sepak", read(content.pak)?, stored),
+        (
+            "assets/LICENCES.txt",
+            content.licences.as_bytes().to_vec(),
+            deflated,
+        ),
         (
             library.as_str(),
             read(content.runtime.0)?,

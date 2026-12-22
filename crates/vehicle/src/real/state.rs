@@ -44,7 +44,7 @@ pub struct CarState {
     pub snow: f32,
     /// Rapport engagé : −1 marche arrière, 1 à 8.
     pub gear: i8,
-    /// Pneus éclatés (un bit par roue).
+    /// Pneus éclatés (un bit par roue), puis roues arrachées (les quatre bits suivants).
     pub burst: u8,
     /// Part de l'air de départ encore dans chaque pneu (1 = pression réglée).
     pub tyre_air: [f32; WHEELS],
@@ -88,6 +88,28 @@ impl CarState {
     #[must_use]
     pub fn is_burst(&self, wheel: usize) -> bool {
         self.burst >> wheel & 1 != 0
+    }
+
+    /// `true` si la roue `wheel` est arrachée.
+    #[must_use]
+    pub fn is_lost(&self, wheel: usize) -> bool {
+        self.burst >> (WHEELS + wheel) & 1 != 0
+    }
+
+    /// La roue `wheel` est arrachée : le coin de la voiture traîne par terre.
+    pub fn lose_wheel(&mut self, wheel: usize) {
+        self.burst |= 0b1_0001 << wheel;
+        self.wheel_speed[wheel] = 0.0;
+    }
+
+    /// Remet la roue `wheel` si elle manquait, avec un pneu neuf.
+    pub fn fit_wheel(&mut self, wheel: usize) {
+        if self.is_lost(wheel) {
+            self.burst &= !(0b1_0001 << wheel);
+            self.tyre_air[wheel] = 1.0;
+            self.tyre_hole[wheel] = 0;
+            self.tyre_wear[wheel] = 0.0;
+        }
     }
 
     fn floats(&self) -> impl Iterator<Item = f32> {

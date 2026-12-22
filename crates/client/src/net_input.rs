@@ -66,7 +66,7 @@ const KEYS: [KeyCode; 25] = [
 
 /// Boutons de la disposition fournie : touche, texte, place. Plusieurs partagent une touche ou
 /// une place : la situation du joueur choisit ([`situation`]).
-const TOUCH_BUTTONS: [(KeyCode, &str, [f32; 2]); 34] = [
+const TOUCH_BUTTONS: [(KeyCode, &str, [f32; 2]); 35] = [
     (KeyCode::Space, "Sauter", [0.86, 0.84]),
     (KeyCode::Space, "Frein", [0.86, 0.84]),
     (KeyCode::KeyE, "Agir", [0.765, 0.72]),
@@ -74,6 +74,7 @@ const TOUCH_BUTTONS: [(KeyCode, &str, [f32; 2]); 34] = [
     (KeyCode::KeyF, "Descendre", [0.945, 0.68]),
     (KeyCode::ControlLeft, "Accroupi", [0.85, 0.52]),
     (KeyCode::ControlLeft, "Pas", [0.765, 0.72]),
+    (KeyCode::ShiftLeft, "Courir", [0.945, 0.40]),
     (KeyCode::ShiftLeft, "Galop", [0.85, 0.52]),
     (KeyCode::ShiftLeft, "Gaz +", [0.945, 0.40]),
     (KeyCode::ControlLeft, "Gaz -", [0.85, 0.52]),
@@ -145,6 +146,12 @@ pub(crate) fn situation(session: &mut NetSession) -> Useful {
         ShiftLeft, Space,
     };
     let at = session.player_position_3d();
+    // Bouton de course : seulement si le jeu l'a réglée.
+    let runs = session
+        .net
+        .character()
+        .and_then(|c| c["character"]["sprint_speed"].as_f64())
+        .is_some_and(|factor| factor > 1.0);
     let ship = session.ship_key();
     if session.piloted_ship().is_some() {
         let mut useful = vec![
@@ -213,6 +220,9 @@ pub(crate) fn situation(session: &mut NetSession) -> Useful {
     let mut useful = Vec::new();
     if let Some(at) = at {
         useful.extend([(Space, "Sauter"), (ControlLeft, "Accroupi")]);
+        if runs {
+            useful.push((ShiftLeft, "Courir"));
+        }
         if se_vehicle::nearest_free_vehicle(world, at).is_some() {
             useful.push((KeyF, "Monter"));
         } else if let Some(text) = ship {

@@ -32,7 +32,9 @@ pub struct SceneModels {
     pub crowd: crate::crowd_view::CrowdView,
     /// Objets brisés et corps mous (phase 119).
     pub rubble: crate::rubble_view::RubbleViews,
-    /// Voitures : roues qui tournent, caisse qui penche.
+    /// Formes de collision affichées.
+    pub collisions: crate::collision_view::CollisionViews,
+    /// Voitures : roues qui tournent, tôle pliée, pièces tombées.
     cars: crate::damage_view::CarViews,
     /// Morceaux de terrain usés par l'eau (phase 161).
     pub(crate) ground: crate::ground_view::GroundViews,
@@ -511,6 +513,7 @@ impl SceneModels {
             crowd: crate::crowd_view::CrowdView::new(asset_root.clone()),
             lamps: crate::lamp_view::ProfileCache::new(asset_root.clone()),
             rubble: crate::rubble_view::RubbleViews::default(),
+            collisions: crate::collision_view::CollisionViews::default(),
             cars: crate::damage_view::CarViews::default(),
             ground: crate::ground_view::GroundViews::default(),
             shaders: crate::effects3d::ShaderCache::new(asset_root.clone()),
@@ -742,7 +745,7 @@ impl SceneModels {
                 .still(path, &se_core::asset_path(&self.asset_root, path))
     }
 
-    /// Voitures de l'image : roues qui tournent, caisse qui penche.
+    /// Voitures de l'image : roues, tôle pliée, pièces tombées, fumée.
     pub(crate) fn dress_cars(
         &mut self,
         scene: &mut Scene3d,
@@ -2419,8 +2422,11 @@ impl WindowFrame {
         models
             .rubble
             .extract(&mut next, world, (gpu, &mut *three), 1.0)?;
-        let look = crate::damage_view::Look::of(&next, None, false);
+        let look = crate::damage_view::Look::of(&next, None, 1.0, false);
         models.dress_cars(&mut next, world, (gpu, &mut *three), look);
+        models
+            .collisions
+            .extract(&mut next, world, (gpu, &mut *three), (None, 1.0))?;
         let agents = models.crowd.extract(&mut next, world, gpu, three);
         let _ = next.apply_animations(three);
         let cameras: Vec<Camera3d> = self.views.iter().map(|v| v.1).collect();
@@ -2501,8 +2507,11 @@ pub fn extract_window(
         models
             .rubble
             .extract(&mut scene, world, (gpu, &mut *three), alpha)?;
-        let look = crate::damage_view::Look::of(&scene, None, false);
+        let look = crate::damage_view::Look::of(&scene, None, alpha, false);
         models.dress_cars(&mut scene, world, (gpu, &mut *three), look);
+        models
+            .collisions
+            .extract(&mut scene, world, (gpu, &mut *three), (None, alpha))?;
         models.crowd.extract(&mut scene, world, gpu, three)
     };
     for error in resolve_shaders(&mut scene, models, renderer) {
@@ -2864,8 +2873,14 @@ fn offscreen_frame<T>(
         models
             .rubble
             .extract(&mut scene, &mut engine.world, (gpu, &mut *three), alpha)?;
-        let look = crate::damage_view::Look::of(&scene, eye, true);
+        let look = crate::damage_view::Look::of(&scene, eye, alpha, true);
         models.dress_cars(&mut scene, &mut engine.world, (gpu, &mut *three), look);
+        models.collisions.extract(
+            &mut scene,
+            &mut engine.world,
+            (gpu, &mut *three),
+            (eye, alpha),
+        )?;
         models.crowd.extract(&mut scene, &engine.world, gpu, three)
     };
     let shader_errors = resolve_shaders(&mut scene, models, renderer);

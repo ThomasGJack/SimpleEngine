@@ -729,9 +729,18 @@ fn build_engine(options: &Options) -> Result<Engine> {
         say!("données de gameplay : {e}");
     }
     if let Some(dir) = &options.resources {
-        // Ressources : les scripts vivent dans les ressources, l'hôte a leur dossier pour racine.
+        // Ressources : l'hôte a leur dossier pour racine.
+        se_core::register_asset_root(asset_root(options));
         let mut manager = ResourceManager::scan(dir.clone(), Side::Local)?;
         let mut host = ScriptHost::new(dir.clone(), engine.registry.clone())?;
+        // Les scripts du projet hors ressources tournent aussi, comme dans l'éditeur.
+        let loose = options
+            .scripts
+            .clone()
+            .unwrap_or_else(|| asset_root(options).join("scripts"));
+        if loose.is_dir() {
+            host.set_loose_folder(loose);
+        }
         host.watch()?;
         manager.install_filter(&mut host);
         for report in manager.start_all(&mut host) {
@@ -2487,6 +2496,12 @@ impl ApplicationHandler for App {
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 let event = back_as_escape(event);
+                if event.logical_key == Key::Named(NamedKey::F9)
+                    && event.state == ElementState::Pressed
+                    && !event.repeat
+                {
+                    se_physics::CollisionView::toggle(&mut self.engine.world);
+                }
                 self.game_io.handle_key_event(&event);
                 if let Some(ui) = &mut self.game_ui {
                     ui.handle_key_event(&event);

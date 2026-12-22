@@ -271,7 +271,7 @@ impl RaceHost {
         {
             let lines = hud.standings.iter().map(|l| l.trim_matches(['›', ' ']));
             let lines: Vec<&str> = lines.filter(|l| !l.is_empty()).collect();
-            println!("course terminée : {}", lines.join(" · "));
+            eprintln!("course terminée : {}", lines.join(" · "));
         }
         if tick.is_multiple_of(STATE_EVERY) || phase != self.phase {
             self.phase = phase;
