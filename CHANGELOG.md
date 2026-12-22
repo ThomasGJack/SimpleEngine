@@ -176,7 +176,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Le serveur affiche l'adresse à donner aux joueurs du même réseau.** Il n'écrivait que `127.0.0.1`, même ouvert à tous.
 - **La pause d'une course arrêtait les voitures.** À la reprise, chacune repart à la vitesse qu'elle avait.
 - Rapport de build : un paquet plus gros que ses sources n'affiche plus « −-99 % ».
-- **Objets en mouvement en « ultra ».** Les ombres et la lumière portées sur un objet qui bouge le suivent au lieu de baver.
+- **Objets en mouvement en « ultra ».** Les ombres et la lumière portées sur un objet qui bouge le suivent au lieu de baver, et son ombre au sol traîne moins.
 - **Reprise après une perte de la carte graphique.** Le pilote reste chargé pendant la reprise, et `get_gpu_recovery` donne le temps de chaque étape (`last_steps`).
 - **Corps mous.** Une balle de mousse lancée au sol roule puis s'arrête, au lieu de se balancer plus d'une minute, et un corps mou posé coûte près de trois fois moins de calcul.
 - **Un jeu 3D s'ouvre plus vite.** Le moteur prépare d'abord les effets que montre la première image ; les autres se préparent pendant que le jeu tourne. En attendant, la fenêtre montre une barre et répond, sur ordinateur aussi. La console dit en combien de temps vient la première image.
