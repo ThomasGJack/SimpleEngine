@@ -10,7 +10,7 @@ use std::path::Path;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::world::World;
-use glam::Vec3;
+use glam::{DVec3, Vec3};
 use se_command::EntityId;
 use se_core::{Engine, FixedStep};
 use se_ecs::{EcsError, Transform3d};
@@ -91,14 +91,14 @@ pub fn record_system(world: &mut World, dt: f32) {
         }
         let speed = match (state, recorder.samples.last()) {
             (Some(s), _) => s.velocity.length(),
-            (None, Some(last)) => last.pos().distance(transform.translation) / dt.max(1e-6),
+            (None, Some(last)) => last.pos().distance(transform.position()) as f32 / dt.max(1e-6),
             (None, None) => 0.0,
         };
         if recorder.samples.is_empty() {
             recorder.start_state = state;
         }
         recorder.samples.push(TrailSample {
-            position: transform.translation.to_array(),
+            position: crate::file::stored(transform.position()),
             rotation: transform.rotation.to_array(),
             speed,
             inputs: controls.map_or_else(TrailInputs::default, |c| TrailInputs {
@@ -129,13 +129,13 @@ pub fn finish_recording(world: &mut World, entity: Entity) -> Result<(String, Tr
 }
 
 /// Obstacles triés : (position, rayon).
-fn obstacles(world: &mut World) -> Vec<(Entity, Vec3, f32)> {
+fn obstacles(world: &mut World) -> Vec<(Entity, DVec3, f32)> {
     sorted::<TrailObstacle>(world)
         .into_iter()
         .filter_map(|e| {
             let t = world.get::<Transform3d>(e)?;
             let o = world.get::<TrailObstacle>(e)?;
-            Some((e, t.translation, o.radius.max(0.0)))
+            Some((e, t.position(), o.radius.max(0.0)))
         })
         .collect()
 }
@@ -170,7 +170,7 @@ pub fn playback_system(world: &mut World, dt: f32) {
             TrailMode::Exact => step_exact(world, entity, &mut play, &trail),
             TrailMode::Inputs => step_inputs(world, entity, &mut play, &trail),
             TrailMode::Mixed => {
-                let others: Vec<(Vec3, f32)> = obstacles
+                let others: Vec<(DVec3, f32)> = obstacles
                     .iter()
                     .filter(|(e, _, _)| *e != entity)
                     .map(|(_, p, r)| (*p, *r))
@@ -206,7 +206,7 @@ fn step_exact(world: &mut World, entity: Entity, play: &mut TrailPlayback, trail
         .samples
         .get(play.tick as usize + 1)
         .map_or(sample.pos(), TrailSample::pos);
-    let velocity = (next - sample.pos()) * trail.file.tick_rate;
+    let velocity = (next - sample.pos()).as_vec3() * trail.file.tick_rate;
     apply_pose(
         world,
         entity,
@@ -254,7 +254,8 @@ fn step_inputs(world: &mut World, entity: Entity, play: &mut TrailPlayback, trai
         // Même point de départ que l'enregistrement : la physique déterministe refait
         // le même chemin avec les mêmes entrées.
         let state = trail.file.start_state.unwrap_or_else(|| {
-            let mut s = VehicleState::at(sample.pos(), sample.rotation[1].to_radians());
+            let mut s = VehicleState::at(Vec3::ZERO, sample.rotation[1].to_radians());
+            s.set_exact(sample.pos());
             s.pitch = sample.rotation[0].to_radians();
             s.roll = sample.rotation[2].to_radians();
             s
@@ -276,7 +277,7 @@ fn step_mixed(
     entity: Entity,
     play: &mut TrailPlayback,
     trail: &LoadedTrail,
-    obstacles: &[(Vec3, f32)],
+    obstacles: &[(DVec3, f32)],
     dt: f32,
 ) {
     let file = &trail.file;
@@ -330,7 +331,7 @@ fn step_mixed(
         return;
     };
     let right = Vec3::new(-dir.z, 0.0, dir.x).normalize_or(Vec3::X);
-    let position = sample.pos() + right * play.lateral;
+    let position = sample.pos() + (right * play.lateral).as_dvec3();
     let mut rotation = sample.rot();
     // Cap tourné vers l'écart en cours.
     let swerve = (delta / (advance.max(1e-4))).atan();
@@ -355,7 +356,7 @@ fn project(
     lengths: &[f32],
     from: f32,
     window: f32,
-    point: Vec3,
+    point: DVec3,
 ) -> Option<(f32, f32)> {
     let start = lengths.partition_point(|l| *l < from).saturating_sub(1);
     let mut best: Option<(f32, f32, f32)> = None; // (dist², along, side)
@@ -365,12 +366,12 @@ fn project(
         }
         let a = file.samples[i].pos();
         let b = file.samples[i + 1].pos();
-        let ab = Vec3::new(b.x - a.x, 0.0, b.z - a.z);
+        let ab = (b - a).with_y(0.0).as_vec3();
         let len2 = ab.length_squared();
         if len2 < 1e-8 {
             continue;
         }
-        let ap = Vec3::new(point.x - a.x, 0.0, point.z - a.z);
+        let ap = (point - a).with_y(0.0).as_vec3();
         let f = (ap.dot(ab) / len2).clamp(0.0, 1.0);
         let closest = ab * f;
         let d2 = (ap - closest).length_squared();
@@ -388,7 +389,7 @@ fn project(
 fn apply_pose(
     world: &mut World,
     entity: Entity,
-    position: Vec3,
+    position: DVec3,
     rotation: Vec3,
     velocity: Vec3,
     speed: f32,
@@ -396,14 +397,13 @@ fn apply_pose(
     let mut e = world.entity_mut(entity);
     let base = e.get::<Transform3d>().copied().unwrap_or_default();
     e.insert(Transform3d {
-        translation: position,
         rotation,
         scale: base.scale,
-        ..Transform3d::IDENTITY
+        ..Transform3d::at(position)
     });
     if e.contains::<Vehicle>() {
         let mut state = e.get::<VehicleState>().copied().unwrap_or_default();
-        state.set_exact(position.as_dvec3());
+        state.set_exact(position);
         state.velocity = velocity;
         state.pitch = rotation.x.to_radians();
         state.yaw = rotation.y.to_radians();
@@ -436,7 +436,7 @@ mod tests {
             "droit",
             TrailKind::Vehicle,
             20.0,
-            &[Vec3::ZERO, Vec3::new(0.0, 0.0, -80.0)],
+            &[DVec3::ZERO, DVec3::new(0.0, 0.0, -80.0)],
             &[10.0],
         )
         .unwrap()
@@ -456,7 +456,7 @@ mod tests {
         for (k, sample) in file.samples.iter().enumerate() {
             engine.tick();
             let t = engine.world.get::<Transform3d>(e).unwrap();
-            assert_eq!(t.translation, sample.pos(), "tick {k}");
+            assert!(t.position().distance(sample.pos()) < 1e-6, "tick {k}");
         }
         engine.tick();
         let play = engine.world.get::<TrailPlayback>(e).unwrap();

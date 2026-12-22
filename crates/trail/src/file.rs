@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use glam::Vec3;
+use glam::{DVec3, Vec3};
 use se_vehicle::VehicleState;
 use serde::{Deserialize, Serialize};
 
@@ -96,9 +96,9 @@ impl TrailInputs {
 /// Un échantillon (un tick).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct TrailSample {
-    /// Position (m).
+    /// Position (m), exacte même loin du centre du monde.
     #[serde(rename = "p")]
-    pub position: [f32; 3],
+    pub position: [f64; 3],
     /// Rotation en degrés (X, Y, Z ; appliquée Y, X, Z comme `Transform3d`).
     #[serde(rename = "r", default)]
     pub rotation: [f32; 3],
@@ -111,10 +111,10 @@ pub struct TrailSample {
 }
 
 impl TrailSample {
-    /// Position en `Vec3`.
+    /// Position en `DVec3`.
     #[must_use]
-    pub fn pos(&self) -> Vec3 {
-        Vec3::from(self.position)
+    pub fn pos(&self) -> DVec3 {
+        DVec3::from(self.position)
     }
 
     /// Rotation en `Vec3` (degrés).
@@ -268,10 +268,10 @@ impl TrailFile {
     pub fn cumulative_lengths(&self) -> Vec<f32> {
         let mut out = Vec::with_capacity(self.samples.len());
         let mut total = 0.0;
-        let mut last: Option<Vec3> = None;
+        let mut last: Option<DVec3> = None;
         for s in &self.samples {
             if let Some(prev) = last {
-                total += prev.distance(s.pos());
+                total += prev.distance(s.pos()) as f32;
             }
             out.push(total);
             last = Some(s.pos());
@@ -316,7 +316,7 @@ impl TrailFile {
         let f = ((s - lengths[i]) / seg).clamp(0.0, 1.0);
         let a = &self.samples[i];
         let b = &self.samples[j];
-        let dir = (b.pos() - a.pos()).normalize_or(Vec3::NEG_Z);
+        let dir = (b.pos() - a.pos()).as_vec3().normalize_or(Vec3::NEG_Z);
         Some((lerp_sample(a, b, f), dir))
     }
 
@@ -330,7 +330,7 @@ impl TrailFile {
         name: &str,
         kind: TrailKind,
         tick_rate: f32,
-        points: &[Vec3],
+        points: &[DVec3],
         speeds: &[f32],
     ) -> Result<Self, TrailError> {
         if points.len() < 2 {
@@ -355,6 +355,9 @@ impl TrailFile {
         if !points.iter().all(|p| p.is_finite()) {
             return Err(TrailError::Invalid("point de passage non fini".into()));
         }
+        // Le tracé se calcule près de son départ : exact partout dans le monde.
+        let start = points[0];
+        let points: Vec<Vec3> = points.iter().map(|p| (*p - start).as_vec3()).collect();
         let speed_at = |i: usize| speeds.get(i).copied().unwrap_or(speeds[0]);
         // Courbe densément échantillonnée : (point, vitesse) puis parcours à vitesse donnée.
         let mut dense: Vec<(Vec3, f32)> = Vec::new();
@@ -428,7 +431,7 @@ impl TrailFile {
                 0.0
             };
             file.samples.push(TrailSample {
-                position: p.to_array(),
+                position: stored(start + p.as_dvec3()),
                 rotation: [pitch.to_degrees(), yaw.to_degrees(), roll.to_degrees()],
                 speed: velocities[k],
                 inputs: TrailInputs::default(),
@@ -437,6 +440,11 @@ impl TrailFile {
         file.validate()?;
         Ok(file)
     }
+}
+
+/// Position écrite dans un trajet, au centième de millimètre.
+pub(crate) fn stored(p: DVec3) -> [f64; 3] {
+    p.to_array().map(|x| (x * 1e5).round() / 1e5)
 }
 
 fn catmull_rom(p0: Vec3, p1: Vec3, p2: Vec3, p3: Vec3, t: f32) -> Vec3 {
@@ -471,7 +479,7 @@ pub fn lerp_degrees(a: f32, b: f32, f: f32) -> f32 {
 fn lerp_sample(a: &TrailSample, b: &TrailSample, f: f32) -> TrailSample {
     let rot = [0, 1, 2].map(|k| lerp_degrees(a.rotation[k], b.rotation[k], f));
     TrailSample {
-        position: a.pos().lerp(b.pos(), f).to_array(),
+        position: a.pos().lerp(b.pos(), f64::from(f)).to_array(),
         rotation: rot,
         speed: a.speed + (b.speed - a.speed) * f,
         inputs: if f < 0.5 { a.inputs } else { b.inputs },
@@ -490,9 +498,9 @@ mod tests {
             TrailKind::Vehicle,
             20.0,
             &[
-                Vec3::ZERO,
-                Vec3::new(0.0, 0.0, -50.0),
-                Vec3::new(30.0, 0.0, -80.0),
+                DVec3::ZERO,
+                DVec3::new(0.0, 0.0, -50.0),
+                DVec3::new(30.0, 0.0, -80.0),
             ],
             &[15.0],
         )
@@ -505,7 +513,7 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(err.contains("version 9"), "{err}");
-        let err = TrailFile::from_waypoints("x", TrailKind::Npc, 20.0, &[Vec3::ZERO], &[1.0])
+        let err = TrailFile::from_waypoints("x", TrailKind::Npc, 20.0, &[DVec3::ZERO], &[1.0])
             .unwrap_err()
             .to_string();
         assert!(err.contains("au moins 2"), "{err}");
@@ -517,7 +525,7 @@ mod tests {
             "droit",
             TrailKind::Vehicle,
             20.0,
-            &[Vec3::ZERO, Vec3::new(0.0, 0.0, -100.0)],
+            &[DVec3::ZERO, DVec3::new(0.0, 0.0, -100.0)],
             &[10.0],
         )
         .unwrap();
@@ -545,9 +553,9 @@ mod tests {
             TrailKind::Helicopter,
             20.0,
             &[
-                Vec3::new(0.0, 30.0, 0.0),
-                Vec3::new(0.0, 30.0, -60.0),
-                Vec3::new(60.0, 40.0, -60.0),
+                DVec3::new(0.0, 30.0, 0.0),
+                DVec3::new(0.0, 30.0, -60.0),
+                DVec3::new(60.0, 40.0, -60.0),
             ],
             &[20.0],
         )

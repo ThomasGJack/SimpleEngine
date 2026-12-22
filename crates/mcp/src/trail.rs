@@ -109,13 +109,17 @@ fn arg_id(args: &Map<String, Value>) -> Result<EntityId, String> {
         .ok_or_else(|| "argument « id » manquant ou invalide (ID d'entité ≥ 1)".to_owned())
 }
 
+fn centimetres(v: f64) -> f64 {
+    (v * 100.0).round() / 100.0
+}
+
 fn round2(v: f32) -> f64 {
     (f64::from(v) * 100.0).round() / 100.0
 }
 
 fn summary_of(rel: &str, file: &TrailFile) -> Value {
-    let first = file.samples.first().map(|s| s.position.map(round2));
-    let last = file.samples.last().map(|s| s.position.map(round2));
+    let first = file.samples.first().map(|s| s.position.map(centimetres));
+    let last = file.samples.last().map(|s| s.position.map(centimetres));
     let max_speed = file.samples.iter().map(|s| s.speed).fold(0.0, f32::max);
     json!({
         "path": rel,
@@ -205,24 +209,23 @@ impl ToolContext<'_> {
             Some(k) => TrailKind::parse(k)?,
             None => TrailKind::Vehicle,
         };
-        let points: Vec<Vec3> = args
+        let points: Vec<glam::DVec3> = args
             .get("points")
             .and_then(Value::as_array)
             .ok_or("argument « points » manquant : [[x, y, z], …] (au moins 2)")?
             .iter()
             .enumerate()
             .map(|(i, p)| {
-                let c: Vec<f32> = p
+                let c: Vec<f64> = p
                     .as_array()
                     .map(|a| {
                         a.iter()
                             .filter_map(Value::as_f64)
-                            .map(|v| v as f32)
                             .collect()
                     })
                     .unwrap_or_default();
                 match c.as_slice() {
-                    [x, y, z] => Ok(Vec3::new(*x, *y, *z)),
+                    [x, y, z] => Ok(glam::DVec3::new(*x, *y, *z)),
                     _ => Err(format!("point {i} invalide : [x, y, z] attendu")),
                 }
             })

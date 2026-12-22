@@ -1242,6 +1242,14 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Image | Mesurée depuis une origine proche de la caméra, multiple de 1 024 m sur X et Z, zéro à moins de 2 048 m du centre | La carte graphique calcule en 32 bits : à 100 km, un point y saute de 8 mm |
 | Déplacement de l'origine | L'historique du rendu est décalé, pas effacé ; les ombres sont redessinées sur la même grille du monde | Le joueur ne voit rien passer |
 | Son | Mesuré depuis l'auditeur | Même raison, et même code au centre |
+| Physique 3D | Rapier en double précision (`rapier3d-f64`, même famille que `rapier3d`), conversions réunies dans `se_physics::convert` ; la 2D reste en simple précision | Une seule physique pour tous les joueurs, où qu'ils soient : décaler l'origine n'aide pas un serveur dont les joueurs sont à 200 km les uns des autres |
+| Prix de la double précision | Environ 25 % de temps en plus (8 000 corps, 2 000 en mouvement : 66 → 82 ms sur un cœur, 29 → 37 ms sur quatre, conteneur) ; résultat toujours identique au bit près quel que soit le nombre de cœurs | Le juste passe avant le rapide ; la phase 117 répartit ce travail |
+| Repères locaux | `se_ecs::local_origin` : multiple de 1 024 m sur X et Z, le centre du monde à moins de 1 024 m. Marche, véhicules, débris, corps mous, animations et ragdolls calculent en simple précision depuis lui ; `QueryFilter3d::measured_from` interroge le monde dans ce repère | Le même calcul au millimètre partout, sans tout passer en double précision |
+| Chutes | Un ragdoll garde le repère de son départ | Le changer pendant la chute déplacerait ses os d'un arrondi |
+| Sensibilité d'une chute | À 100 km, la même chute à moins d'un micromètre tant qu'aucun contact ne se joue à un arrondi près (une seconde dans l'essai), puis les mêmes étapes | Un corps articulé qui heurte un escalier amplifie toute différence, au centre aussi |
+| Réseau | Protocole 21 : le reste exact de la position voyage en 12 octets, seulement loin du centre | Aucun octet de plus dans un petit monde |
+| Terrain du navigateur | Demandé par `WebSession::wanted_files`, limité au dossier des assets ; la hauteur du serveur sert de sol jusqu'à son arrivée | Même sol que le client de bureau, donc même prédiction |
+| Limite connue | Le point d'impact d'un tir et le point visé par une main ou un regard restent en simple précision (4 mm d'écart au plus à 100 km) | Sous l'épaisseur d'une peau ; un seul point, sans accumulation |
 | Herbe, vagues et nuages | Numérotés depuis le centre du monde | Une prairie ne change pas de dessin quand on la traverse |
 
 ## Véhicules réalistes (phase 118) — 2026-12-22

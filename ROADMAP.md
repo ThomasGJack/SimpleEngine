@@ -112,10 +112,10 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** systèmes sans conflit exécutés en parallèle, commandes appliquées dans un ordre fixe, même résultat avec 1 ou N fils.
 - **Validé si :** `banc_cpu` à 1 M d'objets va au moins 2 fois plus vite sur 8 cœurs, état identique au bit près.
 
-### [ ] Phase 113 — Très grands mondes
+### [x] Phase 113 — Très grands mondes
 - **Vague :** 4
 - **Livrables :** origine qui suit le joueur (rendu, physique, audio), positions précises loin du centre, compatible avec le découpage en tuiles et le réseau.
-- **À ne pas oublier (relevé en phase 115) :** le navigateur (Toile) ne charge pas encore les fichiers de terrain ; la hauteur donnée par le serveur y sert de sol. Il doit les lire comme le client de bureau.
+- **À ne pas oublier (relevé en phase 115) :** le navigateur (Toile) lit maintenant les fichiers de terrain, comme le client de bureau.
 - **Validé si :** à 100 km du centre, ni tremblement d'image ni écart de physique par rapport au centre.
 
 ### [x] Phase 148 — Tout Rust
