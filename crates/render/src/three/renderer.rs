@@ -381,13 +381,29 @@ impl PbrSet {
 struct CustomShader {
     name: String,
     module: wgpu::ShaderModule,
-    /// Pipelines par nombre d'échantillons MSAA.
-    pipelines: Vec<(u32, PbrSet)>,
+    pipelines: PbrSets,
+}
+
+/// Pipelines PBR d'un shader, par nombre d'échantillons MSAA et par variante.
+type PbrSets = Vec<(PbrVariant, PbrSet)>;
+
+/// Variante des pipelines PBR : la version complète porte le code des couches et des styles
+/// (phases 74 et 76) ; les objets ordinaires s'en passent, car ce code coûte du temps GPU
+/// même quand aucun pixel ne l'exécute.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PbrVariant {
+    samples: u32,
+    layers_and_style: bool,
 }
 
 /// Pipelines d'un nombre d'échantillons dans une liste `(échantillons, pipelines)`.
 fn for_samples<T>(list: &[(u32, T)], samples: u32) -> Option<&T> {
     list.iter().find(|(n, _)| *n == samples).map(|(_, p)| p)
+}
+
+/// Pipelines PBR d'une variante dans une liste.
+fn for_variant(list: &[(PbrVariant, PbrSet)], variant: PbrVariant) -> Option<&PbrSet> {
+    list.iter().find(|(v, _)| *v == variant).map(|(_, p)| p)
 }
 
 /// Image intermédiaire quand un style est appliqué.
@@ -403,6 +419,8 @@ struct DrawGroup {
     shader: Option<ShaderId>,
     transparent: bool,
     outline: bool,
+    /// Couches ou style de matériau (phases 74 et 76) : pipelines complets.
+    layers_and_style: bool,
     /// Niveau de détail (0 = modèle complet, phase 92).
     lod: u8,
     range: std::ops::Range<u32>,
@@ -437,7 +455,7 @@ struct RtState {
         wgpu::PipelineLayout,
         wgpu::PipelineLayout,
     ),
-    pipelines: Vec<(u32, PbrSet)>,
+    pipelines: PbrSets,
     path: Option<PathTracer>,
     /// Phase 104 : reflets, AO, path tracing temps réel et débruitage.
     hybrid: HybridTracer,
@@ -464,8 +482,8 @@ const EARLY_WAIT_PASS: &str = "attente du CPU (Lueur soumis en avance)";
 /// et post-traitement (phase 19).
 pub struct Renderer3d {
     base_module: wgpu::ShaderModule,
-    /// Pipelines PBR du moteur par nombre d'échantillons MSAA.
-    base: Vec<(u32, PbrSet)>,
+    /// Pipelines PBR du moteur.
+    base: PbrSets,
     /// Coques de contour (statique, avec squelette) par nombre d'échantillons MSAA.
     outlines: Vec<(u32, [wgpu::RenderPipeline; 2])>,
     post: PostProcessor,
@@ -888,11 +906,16 @@ fn select_shadowed_lights(
     out
 }
 
-/// Clé de tri des instances : opaques puis transparentes, par shader, contour, modèle.
-fn draw_key(i: &ModelInstance) -> (bool, Option<ShaderId>, bool, ModelId) {
+/// Clé de tri des instances (voir [`draw_key`]).
+type DrawKey = (bool, bool, Option<ShaderId>, bool, ModelId);
+
+/// Clé de tri des instances : opaques puis transparentes, par variante des pipelines (couches
+/// ou style), shader, contour, modèle.
+fn draw_key(i: &ModelInstance) -> DrawKey {
     let m = i.material.as_ref();
     (
         m.is_some_and(MaterialOverride::is_transparent),
+        m.is_some_and(MaterialOverride::has_layers_or_style),
         m.and_then(|m| m.shader),
         m.is_some_and(|m| m.outline > 0.0),
         i.model,
@@ -907,11 +930,9 @@ type Prepared = (u128, Sphere, Option<(Vec3, Vec3)>);
 
 /// Phase 91 : clé de tri compacte (`draw_key` sur les bits 32 à 127, le modèle par son rang ;
 /// les 32 bits bas reçoivent l'indice de l'instance).
-fn pack_key(
-    (transparent, shader, outline, _): (bool, Option<ShaderId>, bool, ModelId),
-    rank: u32,
-) -> u128 {
-    (u128::from(transparent) << 98)
+fn pack_key((transparent, layers_and_style, shader, outline, _): DrawKey, rank: u32) -> u128 {
+    (u128::from(transparent) << 99)
+        | (u128::from(layers_and_style) << 98)
         | (shader.map_or(0, |s| u128::from(s.0) + 1) << 65)
         | (u128::from(outline) << 64)
         | (u128::from(rank) << 32)
@@ -919,6 +940,11 @@ fn pack_key(
 
 /// Phase 91 : la clé compacte (sans indice) désigne-t-elle un objet transparent ?
 fn key_transparent(key: u128) -> bool {
+    (key >> 67) & 1 == 1
+}
+
+/// La clé compacte (sans indice) désigne-t-elle un objet à couches ou à style ?
+fn key_layers_and_style(key: u128) -> bool {
     (key >> 66) & 1 == 1
 }
 
@@ -1119,12 +1145,14 @@ fn groups_of(
                 g.range.end = index + 1;
             }
             _ => {
-                let (transparent, shader, outline, model) = draw_key(order[i as usize]);
+                let (transparent, layers_and_style, shader, outline, model) =
+                    draw_key(order[i as usize]);
                 groups.push(DrawGroup {
                     model,
                     shader,
                     transparent,
                     outline,
+                    layers_and_style,
                     lod,
                     range: index..index + 1,
                 });
@@ -1802,7 +1830,7 @@ fn scene_targets(
 }
 
 /// Les pipelines PBR (opaque / verre, avec ou sans squelette, blend shapes) d'un shader,
-/// pour `samples` échantillons MSAA, vers les cibles HDR + normales.
+/// pour une variante, vers les cibles HDR + normales.
 fn pbr_set(
     device: &wgpu::Device,
     (layout, morph_layout, glass_layout): (
@@ -1811,8 +1839,12 @@ fn pbr_set(
         &wgpu::PipelineLayout,
     ),
     shader: &wgpu::ShaderModule,
-    samples: u32,
+    PbrVariant {
+        samples,
+        layers_and_style,
+    }: PbrVariant,
 ) -> PbrSet {
+    let constants = [("LAYERS_AND_STYLE", f64::from(u8::from(layers_and_style)))];
     let opaque_targets = scene_targets(Some(wgpu::BlendState::ALPHA_BLENDING), true);
     // Phase 75 (Vitrail) : les transparents vont dans les cibles de la transparence sans
     // tri (un seul échantillon, profondeur opaque relue par le shader).
@@ -1828,7 +1860,10 @@ fn pbr_set(
         let fragment = Some(wgpu::FragmentState {
             module: shader,
             entry_point: Some(if transparent { "fs_oit" } else { "fs_main" }),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            compilation_options: wgpu::PipelineCompilationOptions {
+                constants: &constants,
+                ..Default::default()
+            },
             targets: if transparent {
                 &glass_targets
             } else {
@@ -2230,8 +2265,12 @@ impl Renderer3d {
         let white = white_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let instance_capacity = 64;
         let instances = Self::create_instance_buffer(device, instance_capacity);
+        let variant = PbrVariant {
+            samples: 1,
+            layers_and_style: false,
+        };
         let base = vec![(
-            1,
+            variant,
             pbr_set(
                 device,
                 (
@@ -2240,7 +2279,7 @@ impl Renderer3d {
                     &glass_pipeline_layout,
                 ),
                 &shader,
-                1,
+                variant,
             ),
         )];
         let outlines = vec![(1, outline_set(device, &pipeline_layout, &shader, 1))];
@@ -2437,33 +2476,47 @@ impl Renderer3d {
         self.post.set_lut(gpu, key, image)
     }
 
-    /// Crée au besoin les pipelines (moteur, contours, shaders de matériau, effets, massif)
-    /// pour `samples` échantillons MSAA.
-    fn ensure_samples(&mut self, device: &wgpu::Device, samples: u32) {
+    /// Crée au besoin les pipelines PBR d'une variante (moteur, shaders de matériau, ombres
+    /// ray tracées).
+    fn ensure_pbr(&mut self, device: &wgpu::Device, variant: PbrVariant) {
         let layouts = (
             &self.pbr_layout,
             &self.pbr_morph_layout,
             &self.pbr_glass_layout,
         );
-        self.vitrail.ensure_samples(device, samples);
-        if for_samples(&self.base, samples).is_none() {
-            let set = pbr_set(device, layouts, &self.base_module, samples);
-            self.base.push((samples, set));
-            let outlines = outline_set(device, &self.pbr_layout, &self.base_module, samples);
-            self.outlines.push((samples, outlines));
+        if for_variant(&self.base, variant).is_none() {
+            let set = pbr_set(device, layouts, &self.base_module, variant);
+            self.base.push((variant, set));
         }
         for custom in self.custom.values_mut() {
-            if for_samples(&custom.pipelines, samples).is_none() {
-                let set = pbr_set(device, layouts, &custom.module, samples);
-                custom.pipelines.push((samples, set));
+            if for_variant(&custom.pipelines, variant).is_none() {
+                let set = pbr_set(device, layouts, &custom.module, variant);
+                custom.pipelines.push((variant, set));
             }
         }
         if let Some(rt) = self.rt.as_mut()
-            && for_samples(&rt.pipelines, samples).is_none()
+            && for_variant(&rt.pipelines, variant).is_none()
         {
             let layouts = (&rt.layouts.0, &rt.layouts.1, &rt.layouts.2);
-            let set = pbr_set(device, layouts, &rt.module, samples);
-            rt.pipelines.push((samples, set));
+            let set = pbr_set(device, layouts, &rt.module, variant);
+            rt.pipelines.push((variant, set));
+        }
+    }
+
+    /// Crée au besoin les pipelines (moteur, contours, shaders de matériau, effets, massif)
+    /// pour `samples` échantillons MSAA.
+    fn ensure_samples(&mut self, device: &wgpu::Device, samples: u32) {
+        self.vitrail.ensure_samples(device, samples);
+        self.ensure_pbr(
+            device,
+            PbrVariant {
+                samples,
+                layers_and_style: false,
+            },
+        );
+        if for_samples(&self.outlines, samples).is_none() {
+            let outlines = outline_set(device, &self.pbr_layout, &self.base_module, samples);
+            self.outlines.push((samples, outlines));
         }
         if self.occlusion.is_some() && for_samples(&self.occluder_pipelines, samples).is_none() {
             // Phase 105 : mêmes échantillons que la scène, sinon un bord d'occulteur cache
@@ -3408,6 +3461,16 @@ impl Renderer3d {
             .map(|&(_, index)| all[index as usize])
             .collect();
         let keys: Vec<u128> = keyed.iter().map(|k| k.0 >> 32).collect();
+        // Pipelines complets créés à la première image qui montre des couches ou un style.
+        if keys.iter().any(|&k| key_layers_and_style(k)) {
+            self.ensure_pbr(
+                &gpu.device,
+                PbrVariant {
+                    samples: msaa,
+                    layers_and_style: true,
+                },
+            );
+        }
         let spheres: Vec<Sphere> = keyed
             .iter()
             .map(|&(_, index)| prepared[index as usize].1)
@@ -5084,9 +5147,10 @@ impl Renderer3d {
         let mut info = std::mem::take(&mut self.hlod_scratch);
         par_fill(&mut info, frame.instances.len(), |index| {
             let i = &frame.instances[index];
-            let (transparent, shader, outline, _) = draw_key(i);
+            let (transparent, layers_and_style, shader, outline, _) = draw_key(i);
             let model = models.get(i.model.0 as usize)?;
             if transparent
+                || layers_and_style
                 || shader.is_some()
                 || outline
                 || i.pose.is_some()
@@ -5097,7 +5161,6 @@ impl Renderer3d {
                     m.shading != ShadingModel::Standard
                         || m.pattern != SurfacePattern::None
                         || m.toon
-                        || m.has_layers_or_style()
                         || m.emissive != [0.0; 3]
                 })
             {
@@ -6351,10 +6414,7 @@ impl Renderer3d {
         rt_group: Option<&wgpu::BindGroup>,
         msaa: u32,
     ) {
-        let (Some(base), Some([outline, outline_skinned])) = (
-            for_samples(&self.base, msaa),
-            for_samples(&self.outlines, msaa),
-        ) else {
+        let Some([outline, outline_skinned]) = for_samples(&self.outlines, msaa) else {
             return;
         };
         pass.set_vertex_buffer(1, self.instances.slice(..));
@@ -6418,19 +6478,26 @@ impl Renderer3d {
                     None => pass.draw_indexed(0..index_count, 0, g.range.clone()),
                 }
             };
+            let variant = PbrVariant {
+                samples: msaa,
+                layers_and_style: g.layers_and_style,
+            };
             let rt = match (rt_group, &self.rt, g.shader) {
                 (Some(group), Some(rt), None) => {
-                    for_samples(&rt.pipelines, msaa).map(|set| (group, set))
+                    for_variant(&rt.pipelines, variant).map(|set| (group, set))
                 }
                 _ => None,
             };
             let set = match rt {
-                Some((_, set)) => set,
+                Some((_, set)) => Some(set),
                 None => g
                     .shader
                     .and_then(|id| self.custom.get(&id))
-                    .and_then(|c| for_samples(&c.pipelines, msaa))
-                    .unwrap_or(base),
+                    .and_then(|c| for_variant(&c.pipelines, variant))
+                    .or_else(|| for_variant(&self.base, variant)),
+            };
+            let Some(set) = set else {
+                continue;
             };
             for (mesh_index, mesh) in model.level(g.lod).iter().enumerate() {
                 let skinned = mesh.skin.is_some();
@@ -6492,11 +6559,11 @@ impl Renderer3d {
             &format!("se_render.material:{name}"),
             Some(source),
         );
-        // Un jeu de pipelines pour chaque nombre d'échantillons déjà utilisé.
+        // Un jeu de pipelines pour chaque variante déjà utilisée.
         let pipelines = self
             .base
             .iter()
-            .map(|(samples, _)| {
+            .map(|(variant, _)| {
                 let set = pbr_set(
                     &gpu.device,
                     (
@@ -6505,9 +6572,9 @@ impl Renderer3d {
                         &self.pbr_glass_layout,
                     ),
                     &module,
-                    *samples,
+                    *variant,
                 );
-                (*samples, set)
+                (*variant, set)
             })
             .collect();
         let id = self
@@ -6568,6 +6635,40 @@ impl Renderer3d {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_layered_or_styled_objects_use_the_full_pipelines() {
+        let key = |material: Option<MaterialOverride>| {
+            let mut i = ModelInstance::new(ModelId(0), Mat4::IDENTITY);
+            i.material = material;
+            pack_key(draw_key(&i), 7) >> 32
+        };
+        let plain = MaterialOverride::default();
+        let styled = MaterialOverride {
+            npr: crate::three::material::NprStyle::Ink,
+            ..plain
+        };
+        let glass = MaterialOverride {
+            shading: ShadingModel::Glass,
+            ..plain
+        };
+        assert!(glass.is_transparent());
+        for (material, transparent, full) in [
+            (None, false, false),
+            (Some(plain), false, false),
+            (Some(styled), false, true),
+            (Some(glass), true, false),
+        ] {
+            let k = key(material);
+            assert_eq!(
+                (key_transparent(k), key_layers_and_style(k)),
+                (transparent, full),
+                "{material:?}"
+            );
+        }
+        // Les transparents restent après tous les opaques, styles compris.
+        assert!(key(Some(glass)) > key(Some(styled)));
+    }
 
     #[test]
     fn gpu_layouts_have_expected_sizes() {
