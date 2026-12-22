@@ -98,6 +98,8 @@ pub struct Frame3d<'a> {
     pub morph_weights: &'a [f32],
     /// Ciel physique, nuages, brouillard, pluie / neige, vent et saison (phase 22).
     pub sky: Option<Sky>,
+    /// Nuages du ciel vivant (phase 159), avec un `sky` dont `living` est vrai.
+    pub clouds: Option<&'a CloudScene>,
     /// Vent local autour de la caméra (phase 158) ; `None` : celui du ciel, partout le même.
     pub wind_map: Option<&'a WindMap>,
     /// Étendues d'eau ou d'un autre liquide.
@@ -164,6 +166,7 @@ impl<'a> Frame3d<'a> {
             crowd: &[],
             morph_weights: &[],
             sky: None,
+            clouds: None,
             wind_map: None,
             water: &[],
             tanks: &[],

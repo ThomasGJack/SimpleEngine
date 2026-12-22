@@ -89,7 +89,11 @@ impl Replicator<'_> {
         let mut entering: Vec<u32> = Vec::new();
         if viewer.cell == Some(cell) {
             for (net_id, entity_cell) in &changes.moved {
-                let distance = AoiGrid::cell_distance(*entity_cell, cell);
+                let distance = if self.tracked.get(net_id).is_some_and(|t| t.wide) {
+                    0
+                } else {
+                    AoiGrid::cell_distance(*entity_cell, cell)
+                };
                 let other_layer = self
                     .tracked
                     .get(net_id)
@@ -106,27 +110,31 @@ impl Replicator<'_> {
         } else {
             let tracked = self.tracked;
             viewer.known.retain(|net_id, _| {
-                let keep = tracked.get(net_id).is_some_and(|t| {
-                    *net_id == viewer_id
-                        || (AoiGrid::cell_distance(t.cell, cell) <= LEAVE_RADIUS
-                            && t.layer == my_layer)
-                });
+                let keep = tracked
+                    .get(net_id)
+                    .is_some_and(|t| *net_id == viewer_id || (t.near(cell) && t.layer == my_layer));
                 if !keep {
                     reliable.push(despawn(*net_id));
                 }
                 keep
             });
-            viewer.pending.retain(|net_id| {
-                tracked
-                    .get(net_id)
-                    .is_some_and(|t| AoiGrid::cell_distance(t.cell, cell) <= LEAVE_RADIUS)
-            });
+            viewer
+                .pending
+                .retain(|net_id| tracked.get(net_id).is_some_and(|t| t.near(cell)));
             entering.extend(
                 self.grid
                     .around(cell, ENTER_RADIUS)
                     .map(|(id, _)| id)
                     .filter(|id| !viewer.known.contains_key(id))
                     .filter(|id| tracked.get(id).is_some_and(|t| t.layer == my_layer)),
+            );
+            entering.extend(
+                tracked
+                    .iter()
+                    .filter(|(id, t)| {
+                        t.wide && t.layer == my_layer && !viewer.known.contains_key(id)
+                    })
+                    .map(|(id, _)| *id),
             );
             if !viewer.known.contains_key(&viewer_id) {
                 entering.push(viewer_id);
@@ -366,9 +374,9 @@ impl Replicator<'_> {
         let known = &viewer.known;
         viewer.pending.retain(|id| {
             !known.contains_key(id)
-                && tracked.get(id).is_some_and(|t| {
-                    *id == viewer_id || AoiGrid::cell_distance(t.cell, cell) <= LEAVE_RADIUS
-                })
+                && tracked
+                    .get(id)
+                    .is_some_and(|t| *id == viewer_id || t.near(cell))
         });
         let mut by_distance: Vec<(f32, u32)> = viewer
             .pending

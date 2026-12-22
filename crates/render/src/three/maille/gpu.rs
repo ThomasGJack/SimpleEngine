@@ -1,6 +1,7 @@
 //! Partie GPU de Maille : tampons par modèle, parcours hiérarchique en compute, rastérisation
 //! logicielle des petits triangles, dessin indirect des gros clusters, streaming des niveaux.
 
+use crate::three::renderer::CLOUD_BINDINGS;
 use std::sync::Arc;
 
 use glam::{Mat4, Vec3, Vec4};
@@ -557,8 +558,9 @@ impl MailleRenderer {
             device,
             "se_render.maille_draw",
             &format!(
-                "{}\n{}\n{}\n{}",
+                "{}\n{}\n{}\n{}\n{}",
                 super::super::lueur::pbr_block(),
+                crate::three::clouds::data_source(0, CLOUD_BINDINGS),
                 wind_block(1, 7),
                 include_str!("draw.wgsl"),
                 include_str!("vertex.wgsl")

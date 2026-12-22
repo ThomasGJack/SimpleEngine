@@ -6,7 +6,7 @@
 //! Sur un serveur, le changement part chez tous les clients au tick suivant.
 
 use se_command::{Command, EntityId, assign_ids, id_of};
-use se_ecs::{Environment, Season, Weather};
+use se_ecs::{Environment, LivingSky, Season, Weather};
 use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, arg_str, json_text};
@@ -64,7 +64,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
     ]
 }
 
-fn number(args: &Map<String, Value>, key: &str) -> Result<Option<f32>, String> {
+pub(crate) fn number(args: &Map<String, Value>, key: &str) -> Result<Option<f32>, String> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(v) => v
@@ -130,6 +130,12 @@ impl ToolContext<'_> {
                 let components = [
                     ("Name".to_owned(), json!("environnement")),
                     ("Environment".to_owned(), value),
+                    // Une scène neuve reçoit un ciel vivant (phase 159) ; les anciennes gardent
+                    // le leur jusqu'à `set_sky` ou `add_weather`.
+                    (
+                        "LivingSky".to_owned(),
+                        serde_json::to_value(LivingSky::default()).map_err(|e| e.to_string())?,
+                    ),
                 ]
                 .into_iter()
                 .collect();
@@ -192,7 +198,13 @@ impl ToolContext<'_> {
                 Err(e) => Err(e),
             },
             "set_season" => match arg_str(args, "season").and_then(Season::parse) {
-                Ok(season) => self.edit_environment(client, tool, |e| e.season = season),
+                Ok(season) => self.edit_environment(client, tool, |e| {
+                    e.season = season;
+                    // Avec une date (phase 162), c'est elle qui donne la saison.
+                    if let Some(year) = &mut e.year {
+                        year.go_to(season);
+                    }
+                }),
                 Err(e) => Err(e),
             },
             "set_time_of_day" => {

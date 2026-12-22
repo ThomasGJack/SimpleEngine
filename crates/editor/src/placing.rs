@@ -11,7 +11,7 @@ use client::view3d_texture::ModelBox;
 use glam::{DVec3, Mat4, Vec2, Vec3};
 use se_command::{Command, EntityId, IdAllocator, assign_ids};
 use se_ecs::{Model3d, SerializedComponents, Transform3d, local_origin};
-use se_render::{BUILTIN_MODELS, FURNITURE};
+use se_render::{BUILTIN_MODELS, FURNITURE, WILDLIFE};
 use serde_json::{Value, json};
 
 use crate::selection::Names;
@@ -307,7 +307,8 @@ pub struct Placing {
 /// Nom affiché d'un asset : « Chaise » pour `@chaise`, « tonneau » pour `models/tonneau.glb`.
 #[must_use]
 pub fn asset_label(asset: &str) -> String {
-    if let Some((_, label, _)) = FURNITURE.iter().find(|(id, ..)| *id == asset) {
+    let mut named = FURNITURE.iter().chain(&WILDLIFE);
+    if let Some((_, label, _)) = named.find(|(id, ..)| *id == asset) {
         return (*label).to_owned();
     }
     match asset {
@@ -331,7 +332,10 @@ pub fn asset_label(asset: &str) -> String {
 pub fn library() -> Vec<(&'static str, String, &'static str)> {
     let shapes = BUILTIN_MODELS
         .iter()
-        .filter(|name| !FURNITURE.iter().any(|(id, ..)| id == *name))
+        .filter(|name| {
+            let mut named = FURNITURE.iter().chain(&WILDLIFE);
+            !named.any(|(id, ..)| id == *name)
+        })
         .map(|name| {
             let group = if ["@cube", "@plan", "@sphere", "@cylindre", "@bouteille"].contains(name) {
                 "forme"
@@ -342,6 +346,7 @@ pub fn library() -> Vec<(&'static str, String, &'static str)> {
         });
     FURNITURE
         .iter()
+        .chain(&WILDLIFE)
         .map(|(id, label, group)| (*id, (*label).to_owned(), *group))
         .chain(shapes)
         .collect()

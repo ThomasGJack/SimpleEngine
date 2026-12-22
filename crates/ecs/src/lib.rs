@@ -47,6 +47,7 @@ mod layers;
 mod lights;
 mod links;
 mod liquid;
+mod living_sky;
 mod maille;
 mod material;
 mod material_text;
@@ -55,6 +56,7 @@ mod real_material;
 mod registry;
 mod render_settings;
 mod scatter;
+mod seasons;
 mod smoke_fire;
 mod smoke_fire_text;
 mod ui_label;
@@ -81,7 +83,7 @@ pub use crowd::{
 pub use electric::{
     Bolt, BulbKind, Cable, Device, Electric, ElectricState, Fault, Magnet, Plug, Pole, Power, Shock,
 };
-pub use environment::{Environment, GrassField, Season, Water, WaterKind, Weather};
+pub use environment::{Environment, GrassField, Season, Water, WaterKind, Weather, YearClock};
 pub use error::EcsError;
 pub use gas::{
     GasBlast, GasFlame, GasLink, GasPart, GasPiston, GasPump, GasShape, GasShell, GasVolume,
@@ -100,6 +102,10 @@ pub use layers::{
 pub use lights::{LampKind, PointLight, ReflectionProbe};
 pub use links::{EntityMap, each, link_id, link_id_keys, link_id_or_zero, link_ids};
 pub use liquid::{LiquidLayer, LiquidOutlet, LiquidTank, WetFilm};
+pub use living_sky::{
+    CloudCover, DRIFT_ALTITUDES, LivingSky, WET_MEMORY, WeatherSystem, WeatherSystemKind,
+    wind_aloft,
+};
 pub use maille::Maille;
 pub use material::{
     AdvancedRendering, Decal3d, DecalShape, EmitterShape, GpuCapabilities, GpuLossRequest,
@@ -120,6 +126,10 @@ pub use render_settings::{
     TonemapMode, TransparencyModeOption, TransparencyOverride, VignetteOverride,
 };
 pub use scatter::ScatterField;
+pub use seasons::{
+    Climate, Cohort, Herd, HerdMember, IceCover, PlantLife, PlantView, PlantZone, Planting,
+    Snowpack, Soil, Sown,
+};
 pub use smoke_fire::{
     EffectPreview, EffectStart, SmokeFire, SmokeFireReport, SmokeFireReports, SparksReport,
 };

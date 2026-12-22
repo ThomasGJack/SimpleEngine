@@ -5,8 +5,8 @@ use glam::{DVec3, Mat4, Vec2, Vec3, Vec4};
 use wgpu::util::DeviceExt;
 
 use super::{
-    FieldSettings, GpuInstance, LodChain, LodMesh, LodVertex, PAGE_SIZE, ScatterInstance,
-    StreamGrid,
+    FieldLook, FieldSettings, GpuInstance, LodChain, LodMesh, LodVertex, PAGE_SIZE,
+    ScatterInstance, StreamGrid,
 };
 use crate::error::format_ids;
 use crate::three::post::{SceneWrite, scene_targets};
@@ -78,6 +78,7 @@ struct FieldUniform {
 struct BakeUniform {
     view_proj: [[f32; 4]; 4],
     view: [[f32; 4]; 4],
+    only: [f32; 4],
 }
 
 struct GpuLod {
@@ -95,6 +96,9 @@ struct Field {
     instances: wgpu::Buffer,
     pages: wgpu::Buffer,
     page_count: u32,
+    looks: wgpu::Buffer,
+    /// Aspects à envoyer à la prochaine image.
+    new_looks: Option<Vec<FieldLook>>,
     args: wgpu::Buffer,
     args_template: wgpu::Buffer,
     cull_uniform: wgpu::Buffer,
@@ -272,19 +276,24 @@ fn frustum_planes(view_proj: Mat4) -> [[f32; 4]; 6] {
 impl MassiveRenderer {
     /// Crée les pipelines. Les champs sont dessinés dans la passe HDR de la scène (phase 19 :
     /// couleur linéaire `Rgba16Float` + normales, profondeur `Depth32Float`), sans tone mapping.
+    /// `clouds` : disposition du groupe des nuages, pour leur ombre (phase 159).
     #[must_use]
-    pub(crate) fn new(gpu: &GpuContext, wind: &wgpu::Buffer) -> Self {
+    pub(crate) fn new(
+        gpu: &GpuContext,
+        clouds: &wgpu::BindGroupLayout,
+        wind: &wgpu::Buffer,
+    ) -> Self {
         let device = &gpu.device;
+        let source = [
+            &super::super::wind_map::shader_block(0, 1),
+            "\n",
+            include_str!("massive.wgsl"),
+            &crate::three::clouds::shade_source(3),
+        ]
+        .concat();
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("se_render.massive_shader"),
-            source: wgpu::ShaderSource::Wgsl(
-                format!(
-                    "{}\n{}",
-                    super::super::wind_map::shader_block(0, 1),
-                    include_str!("massive.wgsl")
-                )
-                .into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
         });
         let bake_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("se_render.impostor_bake_shader"),
@@ -299,6 +308,7 @@ impl MassiveRenderer {
                 storage_entry(2, true, compute),
                 storage_entry(3, false, compute),
                 storage_entry(4, false, compute),
+                storage_entry(5, true, compute),
             ],
         });
         let scene_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -314,6 +324,7 @@ impl MassiveRenderer {
                 storage_entry(0, true, wgpu::ShaderStages::VERTEX),
                 storage_entry(1, true, wgpu::ShaderStages::VERTEX),
                 uniform_entry(2, wgpu::ShaderStages::VERTEX),
+                storage_entry(3, true, wgpu::ShaderStages::VERTEX_FRAGMENT),
             ],
         });
         let atlas_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -331,7 +342,7 @@ impl MassiveRenderer {
         });
         let bake_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.impostor_bake_layout"),
-            entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX)],
+            entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT)],
         });
 
         let cull_pipeline = crate::three::pipelines::compute(
@@ -353,12 +364,17 @@ impl MassiveRenderer {
         );
         let mesh_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("se_render.massive_mesh_layout"),
-            bind_group_layouts: &[Some(&scene_layout), Some(&draw_layout)],
+            bind_group_layouts: &[Some(&scene_layout), Some(&draw_layout), None, Some(clouds)],
             immediate_size: 0,
         });
         let impostor_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("se_render.massive_impostor_layout"),
-            bind_group_layouts: &[Some(&scene_layout), Some(&draw_layout), Some(&atlas_layout)],
+            bind_group_layouts: &[
+                Some(&scene_layout),
+                Some(&draw_layout),
+                Some(&atlas_layout),
+                Some(clouds),
+            ],
             immediate_size: 0,
         });
         let draw_pipelines = draw_pipelines(device, &shader, (&mesh_layout, &impostor_layout), 1);
@@ -460,13 +476,22 @@ impl MassiveRenderer {
         instances: Vec<ScatterInstance>,
         settings: FieldSettings,
     ) -> Result<FieldId, RenderError> {
-        let chain = LodChain::generate(model).ok_or_else(|| RenderError::Model {
+        let mut chain = LodChain::generate(model).ok_or_else(|| RenderError::Model {
             origin: model.origin.clone(),
             message: "le modèle n'a aucun sommet : impossible d'en faire un champ".to_owned(),
         })?;
+        if settings.crown_shade {
+            chain.full.shade_crown();
+            chain.reduced.shade_crown();
+        }
         let device = &gpu.device;
         let max_pages = settings.max_resident.div_ceil(PAGE_SIZE);
-        let grid = StreamGrid::new(instances, settings.cell_size, max_pages);
+        let grid = StreamGrid::new(
+            instances,
+            settings.cell_size,
+            settings.spare_pages,
+            max_pages,
+        );
         let page_count = grid.page_counts.len() as u32;
         let capacity = (page_count as usize * PAGE_SIZE).max(PAGE_SIZE);
         let lods = [&chain.full, &chain.reduced].map(|mesh| upload_lod(device, mesh));
@@ -481,6 +506,11 @@ impl MassiveRenderer {
             size: u64::from(page_count.max(1)) * 4,
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
+        });
+        let looks = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("se_render.massive_looks"),
+            contents: bytemuck::cast_slice(&vec![FieldLook::default(); settings.looks.max(1)]),
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         });
         let visible = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("se_render.massive_visible"),
@@ -548,6 +578,10 @@ impl MassiveRenderer {
                     binding: 4,
                     resource: args.as_entire_binding(),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: looks.as_entire_binding(),
+                },
             ],
         });
 
@@ -594,6 +628,10 @@ impl MassiveRenderer {
                     wgpu::BindGroupEntry {
                         binding: 2,
                         resource: field_uniforms[level].as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: looks.as_entire_binding(),
                     },
                 ],
             })
@@ -642,6 +680,8 @@ impl MassiveRenderer {
                 instances: instances_buffer,
                 pages,
                 page_count,
+                looks,
+                new_looks: None,
                 args,
                 args_template,
                 cull_uniform,
@@ -657,7 +697,45 @@ impl MassiveRenderer {
         Ok(id)
     }
 
-    /// Pré-rend l'imposteur : `IMPOSTOR_TILES` vues de côté dans un atlas horizontal.
+    /// Change les aspects d'un champ (phase 162) à la prochaine image, sans toucher aux
+    /// occurrences. Au plus [`FieldSettings::looks`] sont gardés. Renvoie `false` si le champ
+    /// n'existe pas.
+    pub fn set_looks(&mut self, id: FieldId, looks: Vec<FieldLook>) -> bool {
+        let field = self.fields.iter_mut().find(|(f, _)| *f == id);
+        let Some((_, field)) = field else {
+            return false;
+        };
+        let mut looks = looks;
+        looks.truncate(field.settings.looks.max(1));
+        field.new_looks = Some(looks);
+        true
+    }
+
+    /// Remplace les occurrences de la cellule `key` d'un champ (phase 162) à la prochaine
+    /// image ; vide, elle disparaît. Le reste du champ ne bouge pas. Renvoie `false` si le
+    /// champ n'existe pas.
+    pub fn replace_cell(&mut self, id: FieldId, key: u32, instances: Vec<ScatterInstance>) -> bool {
+        let field = self.fields.iter_mut().find(|(f, _)| *f == id);
+        let Some((_, field)) = field else {
+            return false;
+        };
+        field.grid.replace(key, instances);
+        true
+    }
+
+    /// Une cellule proche n'est pas dessinée faute de place : le champ est à recréer avec plus
+    /// de [`FieldSettings::spare_pages`].
+    #[must_use]
+    pub fn is_short_of_pages(&self, id: FieldId) -> bool {
+        self.fields.iter().any(|(f, field)| {
+            *f == id
+                && field.grid.short
+                && field.grid.page_counts.len() < field.settings.max_resident.div_ceil(PAGE_SIZE)
+        })
+    }
+
+    /// Pré-rend l'imposteur : `IMPOSTOR_TILES` vues de côté dans un atlas horizontal, avec tout
+    /// en haut et le bois seul en bas.
     fn bake_impostor(
         &self,
         gpu: &GpuContext,
@@ -670,7 +748,7 @@ impl MassiveRenderer {
         let device = &gpu.device;
         let size = wgpu::Extent3d {
             width: IMPOSTOR_TILE_SIZE * IMPOSTOR_TILES,
-            height: IMPOSTOR_TILE_SIZE,
+            height: IMPOSTOR_TILE_SIZE * 2,
             depth_or_array_layers: 1,
         };
         let make = |label: &str, format: wgpu::TextureFormat| {
@@ -696,7 +774,10 @@ impl MassiveRenderer {
             label: Some("se_render.impostor_bake"),
         });
         let mut uniforms = Vec::new();
-        for tile in 0..IMPOSTOR_TILES {
+        for (row, tile) in [0u32, 1]
+            .into_iter()
+            .flat_map(|row| (0..IMPOSTOR_TILES).map(move |tile| (row, tile)))
+        {
             let angle = tile as f32 / IMPOSTOR_TILES as f32 * std::f32::consts::TAU;
             let dir = Vec3::new(angle.sin(), 0.0, angle.cos());
             let eye = axis + dir * depth_range * 0.5;
@@ -714,6 +795,7 @@ impl MassiveRenderer {
                 contents: bytemuck::bytes_of(&BakeUniform {
                     view_proj: (proj * view).to_cols_array_2d(),
                     view: view.to_cols_array_2d(),
+                    only: [row as f32, 0.0, 0.0, 0.0],
                 }),
                 usage: wgpu::BufferUsages::UNIFORM,
             });
@@ -768,9 +850,9 @@ impl MassiveRenderer {
             pass.set_vertex_buffer(0, lod.vertices.slice(..));
             pass.set_index_buffer(lod.indices.slice(..), wgpu::IndexFormat::Uint32);
             for (tile, group) in uniforms.iter().enumerate() {
-                let x = tile as f32 * IMPOSTOR_TILE_SIZE as f32;
                 let s = IMPOSTOR_TILE_SIZE as f32;
-                pass.set_viewport(x, 0.0, s, s, 0.0, 1.0);
+                let (row, tile) = (tile as u32 / IMPOSTOR_TILES, tile as u32 % IMPOSTOR_TILES);
+                pass.set_viewport(tile as f32 * s, row as f32 * s, s, s, 0.0, 1.0);
                 pass.set_bind_group(0, group, &[]);
                 pass.draw_indexed(0..index_count, 0, 0..1);
             }
@@ -806,7 +888,12 @@ impl MassiveRenderer {
             ..MassiveStats::default()
         };
         for (_, f) in &self.fields {
-            s.instances += f.grid.instances.len();
+            s.instances += f
+                .grid
+                .cells
+                .iter()
+                .map(|c| c.instances.len())
+                .sum::<usize>();
             s.resident_instances += f.grid.resident;
             s.cells += f.grid.cells.len();
             s.resident_cells += f.grid.resident_cells();
@@ -848,6 +935,10 @@ impl MassiveRenderer {
             .write_buffer(&self.scene_buffer, 0, bytemuck::bytes_of(&scene));
         let world_planes = frustum_planes(view_proj);
         for (_, field) in &mut self.fields {
+            if let Some(looks) = field.new_looks.take() {
+                gpu.queue
+                    .write_buffer(&field.looks, 0, bytemuck::cast_slice(&looks));
+            }
             // Tri et streaming dans le repère du champ, dessin dans celui de l'image.
             let shift = (field.settings.origin - origin).as_vec3().with_y(0.0);
             let (planes, eye) = if shift == Vec3::ZERO {
@@ -876,10 +967,11 @@ impl MassiveRenderer {
                 },
             );
             for upload in &uploads {
-                let packed: Vec<GpuInstance> = field.grid.instances[upload.range.clone()]
-                    .iter()
-                    .map(ScatterInstance::packed)
-                    .collect();
+                let packed: Vec<GpuInstance> = field.grid.cells[upload.cell].instances
+                    [upload.range.clone()]
+                .iter()
+                .map(ScatterInstance::packed)
+                .collect();
                 let offset = u64::from(upload.page)
                     * (PAGE_SIZE * std::mem::size_of::<GpuInstance>()) as u64;
                 gpu.queue
@@ -944,8 +1036,8 @@ impl MassiveRenderer {
     }
 
     /// Dessine les champs dans la passe HDR de la scène (`samples` échantillons, préparés par
-    /// [`Self::ensure_samples`]).
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, samples: u32) {
+    /// [`Self::ensure_samples`]). `clouds` : groupe des nuages.
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, clouds: &wgpu::BindGroup, samples: u32) {
         let Some((_, mesh_pipeline, impostor_pipeline)) =
             self.pipelines.iter().find(|(n, _, _)| *n == samples)
         else {
@@ -955,6 +1047,7 @@ impl MassiveRenderer {
             return;
         }
         pass.set_bind_group(0, &self.scene_group, &[]);
+        pass.set_bind_group(3, clouds, &[]);
         pass.set_pipeline(mesh_pipeline);
         for (_, field) in &self.fields {
             for (level, lod) in field.lods.iter().enumerate() {
@@ -1051,7 +1144,7 @@ mod tests {
         assert_eq!(std::mem::size_of::<CullUniform>(), 160);
         assert_eq!(std::mem::size_of::<SceneUniform>(), 160);
         assert_eq!(std::mem::size_of::<FieldUniform>(), 48);
-        assert_eq!(std::mem::size_of::<GpuInstance>(), 16);
+        assert_eq!(std::mem::size_of::<GpuInstance>(), 20);
         assert_eq!(std::mem::size_of::<LodVertex>(), 28);
     }
 

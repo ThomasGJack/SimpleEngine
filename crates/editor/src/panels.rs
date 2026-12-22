@@ -35,6 +35,7 @@ mod particles;
 mod pixel;
 mod players;
 mod profiler;
+mod sky;
 mod smoke_fire;
 mod talk;
 mod wind;
@@ -278,6 +279,8 @@ pub struct EditorUi {
     matter: matter::MatterPicker,
     /// Recherche de la section « Liquide réel ».
     liquid: liquid::LiquidPicker,
+    /// Section « Ciel et météo ».
+    sky: sky::SkySection,
     /// Puissance choisie dans la section « Chaleur et feu » (W).
     heat_watts: f32,
     /// Appareil d'où part le câble en cours de pose.
@@ -430,6 +433,7 @@ impl Default for EditorUi {
             hierarchy_filter: String::new(),
             matter: matter::MatterPicker::default(),
             liquid: liquid::LiquidPicker::default(),
+            sky: sky::SkySection::default(),
             heat_watts: 1000.0,
             cable_from: None,
             json_buffers: std::collections::HashMap::new(),
@@ -2094,6 +2098,7 @@ impl Viewer<'_> {
         ui.add_space(6.0);
         self.matter_ui(ui, id, entity);
         self.liquid_ui(ui, id, entity);
+        self.sky_ui(ui, id, entity);
         self.gas_ui(ui, id, entity);
         self.heat_ui(ui, id, entity);
         self.electric_ui(ui, id, entity);

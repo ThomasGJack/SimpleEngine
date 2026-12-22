@@ -15,6 +15,7 @@ use std::net::{SocketAddr, UdpSocket};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use bevy_ecs::entity::Entity;
+use bevy_ecs::query::With;
 use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use renet2::RenetClient;
@@ -361,6 +362,8 @@ pub struct NetClient {
     chat: VecDeque<(String, String)>,
     /// Environnement reçu du serveur, pas encore appliqué au monde (phase 22).
     environment: Option<se_ecs::Environment>,
+    /// Ciel vivant reçu avec l'environnement (phase 159).
+    living_sky: Option<Box<se_ecs::LivingSky>>,
     /// Tick serveur de `environment`.
     environment_tick: u32,
     environment_pending: bool,
@@ -520,6 +523,7 @@ impl NetClient {
             resources: Vec::new(),
             social: SocialInbox::default(),
             environment: None,
+            living_sky: None,
             environment_tick: 0,
             environment_pending: false,
             update: None,
@@ -1295,9 +1299,14 @@ impl NetClient {
                     self.extensions.push((kind, payload));
                 }
             }
-            ServerMessage::Environment { environment, tick } => {
+            ServerMessage::Environment {
+                environment,
+                tick,
+                sky,
+            } => {
                 self.environment = Some(environment);
                 self.environment_tick = tick;
+                self.living_sky = sky;
                 self.environment_pending = true;
             }
             ServerMessage::ChatMessage { message } => {
@@ -1722,12 +1731,19 @@ impl NetClient {
             wind_drift: drift.unwrap_or(env.wind_drift),
             ..env
         };
-        let mut query = world.query::<&mut se_ecs::Environment>();
-        if let Some(mut current) = query.iter_mut(world).next() {
-            *current = env;
-        } else {
-            world.spawn((env, se_ecs::Name("environnement (serveur)".to_owned())));
-        }
+        let mut query = world.query_filtered::<Entity, With<se_ecs::Environment>>();
+        let known = query.iter(world).next();
+        let entity = known.unwrap_or_else(|| {
+            world
+                .spawn(se_ecs::Name("environnement (serveur)".to_owned()))
+                .id()
+        });
+        let mut entity = world.entity_mut(entity);
+        entity.insert(env);
+        match &self.living_sky {
+            Some(sky) => entity.insert((**sky).clone()),
+            None => entity.remove::<se_ecs::LivingSky>(),
+        };
     }
 
     /// Recopie les entités répliquées dans `world` (monde miroir pour le rendu) : apparitions,
