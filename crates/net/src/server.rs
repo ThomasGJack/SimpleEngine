@@ -161,6 +161,10 @@ const COMPONENT_CHECK_TICKS: u32 = 4;
 const FAR_POSE_TICKS: u32 = 5 * COMPONENT_CHECK_TICKS;
 /// Octets d'un objet dans une trame d'orientations, en moyenne.
 const TILT_BYTES: usize = 7;
+/// Frémissement d'un corps posé (m et degrés) : en dessous, il ne bouge pas. À 100 m du pivot,
+/// 0,005° font 9 mm, comme l'arrondi des instantanés.
+const QUIVER_METRES: f32 = 0.0002;
+const QUIVER_DEGREES: f32 = 0.005;
 /// Ticks sans déplacement avant qu'un avatar 3D passe « immobile » (200 ms à 20 Hz).
 pub const MOVING_HOLD_TICKS: u8 = 4;
 /// Surcoût estimé par paquet (UDP + IP + `netcode` + `renet2`), pour les mesures de débit.
@@ -513,6 +517,11 @@ struct Tracked {
     still_ticks: u8,
     /// A tourné pendant ce tick.
     turning: bool,
+    /// Pose 3D retenue pour juger l'arrêt : un corps posé frémit sans fin de quelques microns,
+    /// il doit quand même compter comme arrêté.
+    settled: Option<Transform3d>,
+    /// Dernière pose exacte choisie pour l'envoi.
+    posed: Option<Transform3d>,
     /// Dernière rotation complète et taille, pour un objet 3D.
     tilt: Option<(Vec3, Vec3)>,
     /// Penche ou change de taille : ticks depuis le dernier changement. `None` : jamais.
@@ -1243,8 +1252,13 @@ impl NetServer {
             };
             // Le lacet seul voyage déjà dans les instantanés.
             let now = (Vec3::new(pose.rotation.x, 0.0, pose.rotation.z), pose.scale);
-            let changed = t.tilt.is_some_and(|old| old != now);
-            t.tilt = Some(now);
+            // Comparée à la dernière orientation retenue : un mouvement lent finit par compter.
+            let changed = t.tilt.is_some_and(|old| {
+                old.1 != now.1 || (old.0 - now.0).abs().max_element() > QUIVER_DEGREES
+            });
+            if changed || t.tilt.is_none() {
+                t.tilt = Some(now);
+            }
             if changed {
                 let free = !self.links.parent.contains_key(net_id)
                     && !self.viewers.contains_key(net_id)
@@ -2884,9 +2898,17 @@ impl NetServer {
             let avatar_flag = if avatar { FLAG_AVATAR } else { 0 };
             match self.tracked.get_mut(&net_id) {
                 Some(entry) => {
-                    let moved_now = entry.position != transform.translation
-                        || entry.height != height
-                        || entry.fine != fine;
+                    let pose = world.get::<Transform3d>(entity);
+                    let quivers = matches!(
+                        (&entry.settled, pose), (Some(old), Some(new)) if barely_moved(old, new)
+                    );
+                    if !quivers {
+                        entry.settled = pose.copied();
+                    }
+                    let moved_now = !quivers
+                        && (entry.position != transform.translation
+                            || entry.height != height
+                            || entry.fine != fine);
                     entry.still_ticks = if moved_now {
                         0
                     } else {
@@ -2913,7 +2935,7 @@ impl NetServer {
                     entry.importance =
                         forced.unwrap_or_else(|| default_importance(is_player, entry.idle_ticks));
                     entry.entity = entity;
-                    entry.turning = entry.rotation != transform.rotation;
+                    entry.turning = !quivers && entry.rotation != transform.rotation;
                     entry.position = transform.translation;
                     entry.rotation = transform.rotation;
                     entry.height = height;
@@ -2945,6 +2967,8 @@ impl NetServer {
                             tilt: None,
                             tilting: None,
                             turning: false,
+                            settled: None,
+                            posed: None,
                             key,
                             cell,
                             layer,
@@ -3022,7 +3046,14 @@ impl NetServer {
                 || tracked.reach > 0
             {
                 for name in ["Transform3d", "Transform"] {
-                    let pose = if exact {
+                    // Un frémissement ne renvoie pas la pose.
+                    let kept = tracked.components.contains_key(name)
+                        && matches!(
+                            (&tracked.posed, world.get::<Transform3d>(tracked.entity)),
+                            (Some(old), Some(new)) if barely_moved(old, new)
+                        );
+                    let pose = if exact && !kept {
+                        tracked.posed = world.get::<Transform3d>(tracked.entity).copied();
                         registry.get(world, tracked.entity, name).ok().flatten()
                     } else {
                         tracked.components.get(name).cloned()
@@ -3279,6 +3310,16 @@ fn local_interface_addrs(port: u16) -> std::io::Result<Vec<SocketAddr>> {
     } else {
         vec![SocketAddr::new(ip, port)]
     })
+}
+
+/// `true` si l'écart entre deux poses n'est qu'un frémissement.
+fn barely_moved(old: &Transform3d, new: &Transform3d) -> bool {
+    old.scale == new.scale
+        && ((new.translation - old.translation) + (new.fine - old.fine))
+            .abs()
+            .max_element()
+            <= QUIVER_METRES
+        && (new.rotation - old.rotation).abs().max_element() <= QUIVER_DEGREES
 }
 
 fn has_pose(components: &SerializedComponents) -> bool {
