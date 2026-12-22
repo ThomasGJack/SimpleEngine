@@ -47,8 +47,11 @@ sudo systemd-run --unit=se-endurance --uid="$USER" \
   -p CPUWeight=20 -p CPUQuota=300% -p MemoryMax=2G -p MemorySwapMax=0 \
   -p OOMScoreAdjust=900 -p TasksMax=512 -p IOWeight=20 -p LimitFSIZE=1G -p WorkingDirectory="$HOME/se-endurance/src" \
   -E SE_DATABASE_URL=postgres://se:se@127.0.0.1:5439/se \
+  -E MALLOC_MMAP_THRESHOLD_=131072 \
   "$HOME/se-endurance/src/target/release/server" --endurance "$HOME/se-endurance/essai/24h"
 ```
+
+`MALLOC_MMAP_THRESHOLD_` fait reprendre tout de suite à Linux les gros blocs rendus : la mémoire mesurée est alors celle dont le serveur se sert, sans celle que Linux met de côté. `scripts/deploy-linux.sh` pose le même réglage.
 
 Juste après, la garde du disque : toutes les cinq minutes, elle arrête l'essai proprement s'il reste moins de 10 Go.
 

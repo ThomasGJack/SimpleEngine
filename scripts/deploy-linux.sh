@@ -91,6 +91,9 @@ Wants=network-online.target
 Type=simple
 User=$RUN_USER
 WorkingDirectory=$PREFIX/data
+# Linux reprend tout de suite les gros blocs rendus (128 Kio et plus) : sans cela, un serveur
+# qui tourne longtemps garde de la mémoire dont il ne se sert plus.
+Environment=MALLOC_MMAP_THRESHOLD_=131072
 EnvironmentFile=-$PREFIX/server.env
 ExecStart=$PREFIX/bin/server --headless --game $PREFIX/game --port $PORT --save-dir $PREFIX/data/save --restore --update-exit --health-file $PREFIX/data/health.json $EXTRA
 Restart=always
