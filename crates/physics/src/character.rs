@@ -700,7 +700,7 @@ pub(crate) fn step<S: Space>(
     }
 
     let windy = config.wind_area > 0.0
-        && wading.is_none()
+        && !wading.as_ref().is_some_and(|w| w.afloat)
         && (input.air != Vec3::ZERO || s.blown != Vec3::ZERO);
     if windy {
         let stance = config.stance(s.crouched);

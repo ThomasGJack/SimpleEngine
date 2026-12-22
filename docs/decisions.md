@@ -938,6 +938,25 @@ Règle publique : [`compatibilite.md`](compatibilite.md).
 
 Limites connues, à reprendre par la phase indiquée : destruction et corps mous dans l'eau (119) ; ombres et caustiques dans le liquide (121) ; incandescence de la lave et changements d'état (154) ; poussée et pression des gaz (156) ; vagues, mélange et éclaboussures (161). Un objet mouillé prend le frottement « mouillé » même s'il sort de l'huile, et le tube de vidange ignore la tension de surface.
 
+## Fluides simulés (phase 161) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Grandes étendues | Équations de l'eau peu profonde sur une grille de hauteurs, en nombres entiers | Rien ne se perd, même en une heure, et deux machines trouvent le même résultat |
+| Eau immobile | Des carreaux de 16 × 16 cases s'endorment et se réveillent par leurs voisins | Un lac calme ne coûte rien |
+| Petits volumes | Gouttes à densité constante, 4 000 au plus par source ; elles rejoignent la grille en touchant le sol | Un seau ou un jet se voit mal sur une grille |
+| Réseau | Le serveur calcule ; il envoie les carrés d'eau dont l'écart se voit, du plus proche au plus loin. Pour les gouttes, seul le geste part (où, combien, à quelle vitesse) | 16 Ko/s par joueur pendant une crue, 2 Ko/s pour un seau |
+| Corps dans l'eau | Un corps prend la place de l'eau dans la grille | La vague d'étrave et le sillage viennent du calcul, sans effet ajouté |
+| Sols et seuils | Lois publiées : Manning (frottement), Rehbock (muret), Bingham (boue), Kennedy (vague qui casse) | Chaque loi a son test |
+| Érosion | Engelund et Hansen, Meyer-Peter et Müller, seuil de Soulsby, chute de Ferguson et Church, cohésion de Hanson et Simon ; coupée par défaut, réglable jusqu'à 60 fois plus vite | Une digue de sable se vide en 450 s, contre 442 s par la formule de Froehlich ; un débutant ne perd pas sa carte sans l'avoir demandé |
+| Terrain creusé | Composant à part (`TerrainWear`), la carte n'est jamais modifiée | `reset` rend le terrain de l'auteur |
+| Boue | Densité, viscosité et seuil d'écoulement de la rupture de la digue d'Anhui (Jin et Fread, 1997) | Un cas réel mesuré, trois valeurs cohérentes |
+| Lave | À sa température d'éruption, sans seuil ; sa croûte refroidit avec le logarithme de son âge (Hon et al., 1994), pour l'image seulement | Au-dessus de 1 120 °C, une lave basaltique coule comme un liquide simple (Pinkerton et Norton, 1995) |
+| Gerbe d'un objet | Au plus 8 L pris à l'étendue, selon la vitesse d'entrée | Réglage choisi pour l'image : pas de loi simple pour toutes les formes |
+| Lave et chaleur | Ce qui trempe échange 100 W/(m².K) avec une lave, 1 000 avec un métal fondu ; le rayonnement vient d'une croûte à 1 000 K, compté sur la part de lave que voit chaque face, jusqu'à 30 m (valeurs choisies, pas mesurées) | Une lave se fige contre un objet froid et s'en isole ; du bois touché prend en quelques minutes, derrière un mur rien ne chauffe |
+| Courant dans une crue | Deux points se touchent si l'eau va de l'un à l'autre sans sec ni mur, sur 4 096 cases au plus | Deux flaques d'une même étendue ne doivent pas s'électrocuter |
+| Limites connues | Une seule hauteur d'eau par case (pas deux étages) ; un seul liquide par étendue ; la lave ne refroidit pas et ne blesse pas les personnages | À reprendre si un jeu en a besoin |
+
 ## Gaz, pression et pneumatique (phase 156) — 2026-12-22
 
 | Sujet | Décision | Raison |

@@ -150,12 +150,12 @@ declare liquid: {
     tank: (args: {id: EntityId?, position: {number}?, size: {number}?, contents: {{liquid: string, liters: number}}?, add: {{liquid: string, liters: number}}?, outlet: {diameter: number?, length: number?, height: number?, open: boolean?, into: EntityId?}?, glass: boolean?}) -> EntityId,
     -- Crée ou modifie un lac, une mer ou une rivière de n'importe quel liquide.
     surface: (args: {id: EntityId?, position: {number}?, size: {number}?, depth: number?, liquid: string?, wave_height: number?, flow: {number}?}) -> EntityId,
-    -- Niveaux et débits des cuves, volume des étendues qui coulent, part immergée des objets, gouttes en vol, au dernier tick.
-    state: (args: {id: EntityId?}) -> {tanks: {any}, flows: {any}, bodies: {any}, drops: {any}, problems: {string}},
+    -- Niveaux et débits des cuves, volume des étendues qui coulent, terrain creusé et déposé, gouttes en l'air, part immergée des objets, au dernier tick.
+    state: (args: {id: EntityId?}) -> {tanks: {any}, flows: {any}, worn_grounds: {any}, drops: {any}, bodies: {any}, problems: {string}},
     -- Reflet selon l'angle (degrés) et couleur selon l'épaisseur (mètres) d'un liquide.
     optics: (args: {liquid: string, angles: {number}?, meters: {number}?}) -> any,
     -- Crée ou modifie une étendue où un liquide coule sur le sol, déborde et inonde.
-    flow: (args: {id: EntityId?, name: string?, position: {number}?, size: {number}?, cell: number?, liquid: string?, pools: {{level: number, min: {number}, max: {number}}}?, edges: any?, ground: string?, yield_stress: number?, rain: number?, absorption: number?, reset: boolean?}) -> EntityId,
+    flow: (args: {id: EntityId?, name: string?, position: {number}?, size: {number}?, cell: number?, liquid: string?, pools: {{level: number, min: {number}, max: {number}}}?, edges: any?, ground: string?, yield_stress: number?, rain: number?, absorption: number?, erosion: number?, soil: string?, reset: boolean?}) -> EntityId,
     -- Crée ou modifie une source ; un débit négatif pompe, vers la cuve ou l'entité « into ».
     source: (args: {id: EntityId?, name: string?, position: {number}?, liters_per_second: number?, radius: number?, open: boolean?, into: EntityId?, jet: {number}?, from: EntityId?, liquid: string?}) -> EntityId,
     -- Crée ou modifie une vanne ; « opening » va de 0 (fermée) à 1 (levée).
@@ -163,7 +163,7 @@ declare liquid: {
     -- Verse un seau (ou en retire, si négatif) et renvoie l'étendue qui l'a reçu.
     pour: (args: {position: {number}, liters: number, radius: number?, liquid: string?, velocity: {number}?}) -> EntityId,
     -- Eau en un point, vagues comprises : sous l'eau ou non, hauteur de la surface, profondeur, courant.
-    at: (position: {number}) -> {wet: boolean, surface: number?, depth: number?, velocity: {number}?},
+    at: (position: {number}) -> {position: {number}, wet: boolean, surface: number?, depth: number?, velocity: {number}?},
 }
 
 -- Gaz réels : pression, fuites, vérins, explosions

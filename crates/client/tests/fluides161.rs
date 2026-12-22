@@ -31,12 +31,13 @@ impl Session {
         se_physics::register_physics_components(&mut engine.registry).unwrap();
         se_physics::register_physics3d_components(&mut engine.registry).unwrap();
         se_audio::register_audio_components(&mut engine.registry).unwrap();
-        se_liquid::install_liquids(&mut engine);
-        se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());
         let root =
             std::env::temp_dir().join(format!("se-fluides161-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
+        se_terrain::install_terrain_solids(&mut engine, &root).unwrap();
+        se_liquid::install_liquids(&mut engine);
+        se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());
         Self {
             engine,
             history: CommandHistory::default(),
@@ -270,4 +271,135 @@ fn drops_fall_splash_and_fill() {
     }
     let state = s.json("liquid_state", json!({}));
     println!("{hole} {state}");
+}
+
+/// Une digue de terre retient un lac dans une vallée d'herbe. L'eau passe par une encoche,
+/// creuse la brèche et étale la terre plus bas.
+#[test]
+fn a_flood_carves_its_bed_through_the_grass() {
+    let mut s = Session::new("erosion");
+    let mut terrain =
+        se_terrain::Terrain::flat("vallee", glam::Vec2::new(128.0, 64.0), 1.0, 0.0).unwrap();
+    for j in 0..terrain.heights.rows() {
+        for i in 0..terrain.heights.cols() {
+            let p = terrain.heights.sample_pos(i, j);
+            let sides = ((p.y.abs() - 14.0).max(0.0) * 0.25).min(4.0);
+            let notch = if (p.y - 2.0).abs() < 2.5 { 0.6 } else { 0.0 };
+            let dam = 3.2 - notch - ((p.x + 20.0).abs() - 2.0).max(0.0) * 0.45;
+            let wavy = 0.12 * (p.x * 0.35).sin() * (p.y * 0.5).cos();
+            let ground = -0.03 * p.x + sides + wavy;
+            (terrain.heights).set(i, j, ground.max(dam + 0.6));
+        }
+    }
+    terrain.water_level = -50.0;
+    let folder = s.root.join("terrains");
+    terrain.save(&folder.join("vallee.seterrain")).unwrap();
+    s.json(
+        "terrain_bake",
+        json!({ "path": "terrains/vallee.seterrain", "chunk_size": 64, "lods": 1 }),
+    );
+    let flow = s.json(
+        "liquid_flow",
+        json!({ "position": [0, -2, 0], "size": [124, 60], "cell": 1, "erosion": 1,
+                "soil": "sand", "edges": ["wall", "open", "wall", "wall"],
+                "pools": [ { "level": 3.45, "min": [-62, -30], "max": [-20, 30] } ] }),
+    )["id"]
+        .clone();
+    s.create(json!({
+        "DirectionalLight": { "direction": [-0.45, -0.75, -0.5], "intensity": 3.0 }
+    }));
+    let shown = s.gpu();
+    let look = |s: &mut Session, name: &str| {
+        shown.then(|| s.shot(name, json!([12, 11, 20]), json!([-14, 0, 1]), [1280, 720]))
+    };
+    s.step(1.0);
+    let whole = look(&mut s, "erosion_0");
+    for i in 1..=4 {
+        s.step(90.0);
+        let state = s.json("liquid_state", json!({}));
+        println!("{} {}", state["worn_grounds"], state["flows"][0]["erosion"]);
+        look(&mut s, &format!("erosion_{i}"));
+    }
+    let state = s.json("liquid_state", json!({}));
+    let worn = &state["worn_grounds"][0];
+    assert!(worn["dug_cubic_meters"].as_f64().unwrap() > 50.0, "{worn}");
+    // Sans eau, on voit le lit creusé.
+    s.json(
+        "liquid_flow",
+        json!({ "id": flow, "pools": [], "erosion": 0 }),
+    );
+    s.call(
+        "remove_component",
+        json!({ "id": flow, "name": "LiquidFlow" }),
+    )
+    .unwrap();
+    s.step(1.0);
+    let dry = look(&mut s, "erosion_sec");
+    if let (Some(a), Some(b)) = (whole, dry) {
+        let changed = (a.rgba().as_chunks::<4>().0.iter())
+            .zip(b.rgba().as_chunks::<4>().0)
+            .filter(|(a, b)| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 24))
+            .count();
+        println!("{changed} pixels changés");
+        assert!(changed > 20_000, "{changed}");
+    }
+}
+
+/// Une coulée de boue et une coulée de lave descendent la même pente : la boue est mate et
+/// s'arrête en bourrelet, la lave luit entre ses plaques de croûte.
+#[test]
+fn mud_and_lava_run_down_a_slope() {
+    let mut s = Session::new("boue");
+    let shown = s.gpu();
+    let sky = s.create(json!({ "Environment": { "time_of_day": 16.0 } }));
+    let slope = 0.12_f32.atan();
+    let ramp = s.create(json!({
+        "Name": "pente",
+        "Transform3d": { "translation": [0.0, -1.0, 0.0],
+                         "rotation": [0.0, 0.0, -slope.to_degrees()], "scale": [44.0, 2.0, 30.0] },
+        "Model3d": { "model": "@cube" },
+        "Collider3d": { "shape": { "box": { "half_extents": [0.5, 0.5, 0.5] } } },
+        "RigidBody3d": { "kind": "fixed" }
+    }));
+    s.json("matter_apply", json!({ "id": ramp, "material": "basalte" }));
+    // Un mur blanc, éclairé par la lave la nuit.
+    s.block("mur", [-4.0, 1.5, -13.6], [12.0, 4.0, 0.4], "platre");
+    let mut flows = Vec::new();
+    for (liquid, z) in [("boue", 7.0), ("lave", -7.0)] {
+        let flow = s.json(
+            "liquid_flow",
+            json!({ "position": [0, 0, z], "size": [40, 12], "cell": 0.25,
+                    "edges": "wall", "liquid": liquid }),
+        );
+        s.json(
+            "liquid_source",
+            json!({ "position": [-16, 2, z], "liters_per_second": 500, "radius": 1.0 }),
+        );
+        flows.push(flow["id"].clone());
+    }
+    let (eye, at) = (json!([17, 6, 1]), json!([-3, 0, 0]));
+    for i in 0..3 {
+        s.step(12.0);
+        if shown {
+            let name = format!("boue_lave_{i}");
+            s.shot(&name, eye.clone(), at.clone(), [1280, 720]);
+        }
+    }
+    s.json(
+        "set_component",
+        json!({ "id": sky, "name": "Environment", "value": { "time_of_day": 21.0 } }),
+    );
+    if shown {
+        s.shot("boue_lave_nuit", eye, at, [1280, 720]);
+    }
+    for id in &flows {
+        let state = s.json("liquid_state", json!({ "id": id }));
+        let flow = &state["flows"][0];
+        println!("{flow}");
+        assert!(
+            flow["fastest_meters_per_second"].as_f64().unwrap() < 4.0,
+            "{flow}"
+        );
+        assert!(flow["deepest_meters"].as_f64().unwrap() > 0.04, "{flow}");
+    }
 }

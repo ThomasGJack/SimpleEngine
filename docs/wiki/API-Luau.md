@@ -879,9 +879,9 @@ log.info("lac", lac)
 
 ### liquid.state
 
-`liquid.state(args: {id: EntityId?}): {tanks: {any}, flows: {any}, bodies: {any}, drops: {any}, problems: {string}}`
+`liquid.state(args: {id: EntityId?}): {tanks: {any}, flows: {any}, worn_grounds: {any}, drops: {any}, bodies: {any}, problems: {string}}`
 
-Niveaux et débits des cuves, volume des étendues qui coulent, part immergée des objets, gouttes en vol, au dernier tick.
+Niveaux et débits des cuves, volume des étendues qui coulent, terrain creusé et déposé, gouttes en l'air, part immergée des objets, au dernier tick.
 
 ```lua
 for _, corps in liquid.state({}).bodies do
@@ -902,7 +902,7 @@ log.info("reflet de face", eau.reflectance_by_angle["0"])
 
 ### liquid.flow
 
-`liquid.flow(args: {id: EntityId?, name: string?, position: {number}?, size: {number}?, cell: number?, liquid: string?, pools: {{level: number, min: {number}, max: {number}}}?, edges: any?, ground: string?, yield_stress: number?, rain: number?, absorption: number?, reset: boolean?}): EntityId`
+`liquid.flow(args: {id: EntityId?, name: string?, position: {number}?, size: {number}?, cell: number?, liquid: string?, pools: {{level: number, min: {number}, max: {number}}}?, edges: any?, ground: string?, yield_stress: number?, rain: number?, absorption: number?, erosion: number?, soil: string?, reset: boolean?}): EntityId`
 
 Crée ou modifie une étendue où un liquide coule sur le sol, déborde et inonde.
 
@@ -945,7 +945,7 @@ liquid.pour({ position = { 0, 0, 0 }, liters = 10 })
 
 ### liquid.at
 
-`liquid.at(position: {number}): {wet: boolean, surface: number?, depth: number?, velocity: {number}?}`
+`liquid.at(position: {number}): {position: {number}, wet: boolean, surface: number?, depth: number?, velocity: {number}?}`
 
 Eau en un point, vagues comprises : sous l'eau ou non, hauteur de la surface, profondeur, courant.
 
@@ -1455,7 +1455,7 @@ log.info("drapeau", drapeau)
 
 `wind.at(position: {number}): {speed: number, wind: {number}, mean_speed: number, mean_wind: {number}, beaufort: number, exposure: number, storm_outflow: number, height: number, position: {number}, sound: {roar: number, whistle: number, whistle_hz: number, leaves: number}}`
 
-Vent en un point (m/s) ; exposure vaut 1 à découvert et 0 à l'abri, storm_outflow est la part soufflée par un orage, sound donne la force du souffle, du sifflement et du feuillage (0 à 1).
+Vent en un point (m/s) ; exposure vaut 1 à découvert et 0 à l'abri, sound donne la force du souffle, du sifflement et du feuillage (0 à 1).
 
 ```lua
 function on_start(self: EntityId)

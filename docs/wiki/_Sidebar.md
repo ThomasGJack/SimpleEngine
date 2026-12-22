@@ -28,6 +28,7 @@
 - [Scripts Luau](Scripts-Luau) · [API](API-Luau)
 - [L'IA et le MCP](IA-et-MCP)
 - [Rendu 2D et 3D](Rendu-2D-et-3D)
+- [Eau et liquides](Eau-et-liquides)
 - [Saisons et nature](Saisons-et-nature)
 - [Réalité virtuelle](Realite-virtuelle)
 - [Un jeu accessible à tous](Accessibilite)

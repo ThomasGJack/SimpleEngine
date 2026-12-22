@@ -7,9 +7,13 @@
 //! contacts, joints et sommeil restent à `rapier3d`. L'état vit dans l'ECS ([`se_ecs::Water`],
 //! [`se_ecs::LiquidTank`], [`se_ecs::WetFilm`]) ; [`LiquidReport`] ne sert qu'à l'observer.
 //!
-//! Limites : la surface est plane (les vagues affichées ne portent pas les objets, phase 161),
-//! les liquides d'une cuve se superposent sans se mélanger, et la tension de surface ne retient
-//! pas les gouttes à la sortie d'un tube.
+//! Phase 161 : l'eau qui coule ([`flow`]) est une hauteur de liquide par case, en nombres entiers,
+//! donc sans perte et identique sur toutes les machines ; les petits volumes sont des gouttes
+//! ([`LiquidDrops`]). Le serveur calcule et envoie ce qui change ([`stream`]).
+//!
+//! Limites : une hauteur par case, donc pas d'eau sur deux étages au même endroit ni de vague qui
+//! s'enroule ; un seul liquide par étendue ; les liquides d'une cuve se superposent sans se
+//! mélanger ; la tension de surface ne retient pas les gouttes à la sortie d'un tube.
 
 mod authoring;
 mod body;
@@ -249,6 +253,22 @@ pub struct Pool<'a> {
     pub earthed: bool,
 }
 
+/// Au-dessus (K), une étendue brûle ce qu'elle touche ; aucun liquide courant n'y reste liquide.
+const MOLTEN: f64 = 700.0;
+
+/// Lave ou métal fondu à un endroit.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Molten {
+    /// Température du liquide (K).
+    pub kelvin: f64,
+    /// Roche fondue : une croûte plus froide couvre sa surface.
+    pub rocky: bool,
+    /// Hauteur de la surface (m).
+    pub surface: f32,
+    /// Hauteur du fond (m).
+    pub bed: f32,
+}
+
 /// Ce qu'un liquide fait à un solide.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Push {
@@ -376,14 +396,74 @@ impl Basins {
     /// Bassin et liquide au point `p`, pour l'électricité (phase 155).
     #[must_use]
     pub fn pool(&self, p: Vec3) -> Option<Pool<'_>> {
-        let index = self.0.iter().position(|b| b.holds(p))?;
-        let basin = &self.0[index];
-        let (_, fluid) = basin.layers.iter().find(|(top, _)| p.y <= *top)?;
+        let still = &self.0.still;
+        if let Some(index) = still.iter().position(|b| b.holds(p)) {
+            let basin = &still[index];
+            let rise = basin.waves.map_or(0.0, |w| w.at(Vec2::new(p.x, p.z)).rise);
+            let (_, fluid) = basin.layers.iter().find(|(top, _)| p.y - rise <= *top)?;
+            return Some(Pool {
+                index,
+                liquid: &fluid.id,
+                earthed: !basin.tank,
+            });
+        }
+        let (rank, stream) = self.0.flows.iter().enumerate().find(|(_, f)| {
+            f.water
+                .sample(p)
+                .is_some_and(|s| p.y >= s.bed && p.y <= s.surface)
+        })?;
         Some(Pool {
-            index,
-            liquid: &fluid.id,
-            earthed: !basin.tank,
+            index: still.len() + rank,
+            liquid: &stream.fluid.id,
+            earthed: true,
         })
+    }
+
+    /// `true` si `a` et `b`, trouvés dans le bassin `index`, baignent dans la même eau : deux
+    /// flaques d'une même étendue séparées par du sec ne se touchent pas.
+    #[must_use]
+    pub fn joined(&self, index: usize, a: Vec3, b: Vec3) -> bool {
+        match index
+            .checked_sub(self.0.still.len())
+            .and_then(|rank| self.0.flows.get(rank))
+            .map(|f| &f.water)
+        {
+            Some(Sheet::Grid(view)) => view.joined(a, b),
+            _ => true,
+        }
+    }
+
+    /// Lave ou métal fondu à la verticale de `p`, hors des cuves.
+    #[must_use]
+    pub fn molten(&self, p: Vec3) -> Option<Molten> {
+        let still = self.0.still.iter().filter(|b| !b.tank).find_map(|b| {
+            let (top, fluid) = b.layers.last().filter(|(_, f)| f.kelvin > MOLTEN)?;
+            b.holds(p).then_some((*top, b.bottom, fluid))
+        });
+        let (surface, bed, fluid) = still.or_else(|| {
+            self.0.flows.iter().find_map(|f| {
+                let hot = f.fluid.kelvin > MOLTEN;
+                let sample = hot.then(|| f.water.sample(p)).flatten()?;
+                (p.y >= sample.bed).then_some((sample.surface, sample.bed, &f.fluid))
+            })
+        })?;
+        Some(Molten {
+            kelvin: fluid.kelvin,
+            rocky: fluid.viscosity.value > 1.0,
+            surface,
+            bed,
+        })
+    }
+
+    /// `true` si une lave ou un métal fondu s'étend dans la scène.
+    #[must_use]
+    pub fn any_molten(&self) -> bool {
+        self.0.flows.iter().any(|f| f.fluid.kelvin > MOLTEN)
+            || self
+                .0
+                .still
+                .iter()
+                .any(|b| !b.tank && b.layers.iter().any(|(_, f)| f.kelvin > MOLTEN))
     }
 
     /// Liquide au point `p` : densité (kg/m³), viscosité (Pa·s) et courant (m/s).

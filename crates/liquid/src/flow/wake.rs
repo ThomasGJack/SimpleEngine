@@ -69,6 +69,17 @@ fn footprint(view: &FlowView, solid: &Solid) -> Vec<Covered> {
     out
 }
 
+/// Corps qui vient d'entrer dans l'eau.
+pub(super) struct Entry {
+    pub entity: Entity,
+    /// Point d'entrée, à la surface.
+    pub at: Vec3,
+    /// Rayon du corps vu de dessus (m).
+    pub radius: f32,
+    /// Volume déjà plongé (m³).
+    pub volume: f32,
+}
+
 /// Volume pris par chaque corps, lissé dans le temps.
 pub(super) type Afloat = BTreeMap<Entity, f32>;
 
@@ -77,6 +88,7 @@ fn wanted(
     view: &FlowView,
     solids: &[(Entity, &Solid)],
     afloat: &mut Afloat,
+    entries: &mut Vec<Entry>,
     dt: f32,
 ) -> BTreeMap<(u32, u32), i32> {
     let mut out = BTreeMap::new();
@@ -96,7 +108,16 @@ fn wanted(
             let soaked = cells
                 .iter()
                 .any(|(at, _)| view.grid().taken.contains_key(at));
-            if soaked { volume } else { 0.0 }
+            if soaked {
+                return volume;
+            }
+            entries.push(Entry {
+                entity: *entity,
+                at: solid.center.with_y(around.surface),
+                radius: (solid.projected_area(Vec3::Y) / std::f32::consts::PI).sqrt(),
+                volume,
+            });
+            0.0
         });
         let volume = known + (volume - known) * (dt / SETTLING).min(1.0);
         now.insert(*entity, volume);
@@ -234,8 +255,9 @@ pub(super) fn survey(
     view: &FlowView,
     solids: &[(Entity, &Solid)],
     afloat: &mut Afloat,
+    entries: &mut Vec<Entry>,
     dt: f32,
 ) -> Option<BTreeMap<(u32, u32), i32>> {
-    let wanted = wanted(view, solids, afloat, dt);
+    let wanted = wanted(view, solids, afloat, entries, dt);
     (!wanted.is_empty() || !view.grid().taken.is_empty()).then_some(wanted)
 }

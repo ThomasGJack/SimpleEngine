@@ -38,6 +38,7 @@ pub mod game;
 pub mod game_io;
 pub mod game_ui;
 pub mod gpu_recovery;
+mod ground_view;
 pub mod hud;
 pub mod keys;
 pub mod lamp_view;

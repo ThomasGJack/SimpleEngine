@@ -94,6 +94,23 @@ fn reflectance(layer: vec4<f32>, cosine: f32) -> vec3<f32> {
     return vec3<f32>(fresnel(1.0, layer.y, cosine));
 }
 
+// Température du liquide (K), rangée avec son reflet ; 0 : trop froid pour luire.
+fn kelvin_of(layer: vec4<f32>) -> f32 {
+    return textureLoad(tables, vec2<i32>(0, i32(layer.w) + 2), 0).w;
+}
+
+// Lumière d'une surface à `kelvin` : même calcul que `heat_glow` dans material.rs.
+fn heat_glow(kelvin: f32) -> vec3<f32> {
+    if kelvin < 700.0 {
+        return vec3<f32>(0.0);
+    }
+    let u = 1000.0 / min(kelvin, 3600.0);
+    let red = min(exp(25.390794 + u * (-22.629852 + u * (-0.658117 + u * 0.356112))) * 0.0085, 400.0);
+    let green = max(1.37245 + u * (-3.784332 + u * (3.838051 - u * 1.39537)), 0.0);
+    let blue = max(2.279202 + u * (-12.830973 + u * (24.975487 - u * 16.80655)), 0.0) * step(1900.0, kelvin);
+    return red * vec3<f32>(1.0, green, blue);
+}
+
 // Lumière diffusée par une surface blanche horizontale en `at`, comme pour les objets de la
 // scène.
 fn illumination(at: vec3<f32>) -> vec3<f32> {
@@ -451,6 +468,18 @@ fn drifting(p: vec2<f32>, flow: vec2<f32>, time: f32, scale: f32) -> f32 {
     return mix(ha, hb, abs(2.0 * a - 1.0));
 }
 
+// Température de surface d'une lave (K). Sa croûte refroidit avec le logarithme de son âge :
+// T = 303 °C - 140 log10(heures), mesuré sur les coulées du Kilauea (Hon et al., 1994). Les
+// plaques ont le temps que le courant leur laisse, les fentes entre elles viennent de s'ouvrir.
+fn crust(p: vec2<f32>, flow: vec2<f32>, time: f32, kelvin: f32) -> f32 {
+    let speed = length(flow);
+    let plate = log2(clamp(3.0 / max(speed, 1e-4), 2.0, 3600.0)) * 0.30103;
+    let grain = drifting(p, flow, time, 1.1);
+    let torn = smoothstep(0.86, 1.0, 1.0 - abs(grain - 0.47) * mix(5.0, 2.0, clamp(speed, 0.0, 1.0)));
+    let age = mix(plate, -2.5, torn);
+    return min(303.0 + 273.15 - 140.0 * (age - 3.5563), kelvin);
+}
+
 @fragment
 fn fs_water(in: WaterOut) -> LiquidOut {
     let layer = liquid.layers[0];
@@ -531,7 +560,15 @@ fn fs_water(in: WaterOut) -> LiquidOut {
     if dot(n, v) < 0.0 {
         n = normalize(n + v * (0.01 - dot(n, v)));
     }
-    let f = reflectance(layer, dot(n, v));
+    // Lave : une croûte se forme en quelques secondes et se fend là où la lave avance.
+    let kelvin = kelvin_of(layer);
+    var surface_kelvin = kelvin;
+    var gloss = 1.0;
+    if kelvin > 700.0 && layer.z < 0.5 {
+        surface_kelvin = crust(in.world.xz, in.stream.xy, time, kelvin);
+        gloss = mix(0.1, 1.0, smoothstep(900.0, 1300.0, surface_kelvin));
+    }
+    let f = reflectance(layer, dot(n, v)) * gloss;
     var r = reflect(-v, n);
     // Un reflet qui repart vers le bas retrouve l'eau, puis le ciel plus haut. Rides et vagues
     // trop fines pour l'image relèvent donc le reflet d'autant plus que l'eau est agitée.
@@ -539,7 +576,7 @@ fn fs_water(in: WaterOut) -> LiquidOut {
     if !beads {
         r = normalize(vec3<f32>(r.x, sqrt(r.y * r.y + rough * rough), r.z));
     }
-    color = seen(in.world, r) * f + glitter(layer, n, v, calm) * cloud_shadow(in.world);
+    color = seen(in.world, r) * f + glitter(layer, n, v, calm) * gloss * gloss * cloud_shadow(in.world);
     if layer.z < 0.5 {
         let down = refract(-v, n, 1.0 / layer.y);
         // Vers le large, la vraie profondeur de l'endroit ; ailleurs, celle de l'étendue.
@@ -547,6 +584,14 @@ fn fs_water(in: WaterOut) -> LiquidOut {
         // Derrière une goutte, on voit au loin à travers elle.
         let bottom = select(below / max(-down.y, 0.05), 3.0, beads);
         var hit = trace(in.world, down, min(bottom, FAR_UNDER_WATER), 40);
+        let here = (nature.view_proj * vec4<f32>(in.world, 1.0)).w;
+        if running && hit.found {
+            // La grille connaît la vraie profondeur. Un rayon qui touche plus loin est passé derrière
+            // une berge qui cache le fond, et une berge devant l'eau n'est pas le fond : dans les
+            // deux cas, le fond est là où la grille le dit.
+            let met = to_uv(nature.view_proj * vec4<f32>(in.world + down * hit.distance, 1.0));
+            hit.found = drawn_at(met) >= here && hit.distance < 0.95 * thick / max(-down.y, 0.05);
+        }
         var body = glow(layer, select(liquid.size.y, thick, running)) * light;
         if beads {
             let behind = textureSampleLevel(background, linear_sampler,
@@ -569,9 +614,11 @@ fn fs_water(in: WaterOut) -> LiquidOut {
             let lower = nature.view_proj * vec4<f32>(in.world + down * thick / max(-down.y, 0.05), 1.0);
             let slant = clamp(to_uv(lower), vec2<f32>(0.001), vec2<f32>(0.999));
             // Un objet plus proche que l'eau n'est pas le fond.
-            let inside = lower.w > 0.0 && drawn_at(slant) >= drawn_at(straight) * 0.98 - 0.1;
+            let inside = lower.w > 0.0 && drawn_at(slant) >= here;
             let ground = textureSampleLevel(background, linear_sampler, select(straight, slant, inside), 0.0).rgb;
-            body = ground * transmission(layer, 2.0 * thick) + glow(layer, thick) * light;
+            // Même chemin dans l'eau que si le rayon avait touché : sinon l'image se pointille.
+            let path = thick / max(-down.y, 0.05) + thick;
+            body = ground * transmission(layer, path) + glow(layer, thick) * light;
         }
         color += body * (1.0 - f);
         var foam = smoothstep(0.55, 0.95, in.crest) * 0.7;
@@ -585,6 +632,10 @@ fn fs_water(in: WaterOut) -> LiquidOut {
         } else {
             color = mix(color, light, max(foam, churned * 0.85));
         }
+    }
+    if kelvin > 700.0 {
+        // Ce qu'une surface ne reflète pas, elle l'émet (Kirchhoff) ; 0,85 est déjà compté.
+        color += heat_glow(surface_kelvin) * select(1.0, (1.0 - f.g) / 0.85, layer.z > 0.5);
     }
     let ice = liquid.flow.w;
     if ice > 0.0 {
@@ -860,6 +911,11 @@ fn fs_tank(in: TankOut) -> TankPixel {
             }
             if from_air {
                 color += through * f * seen(p, reflect(dir, n));
+                let kelvin = kelvin_of(liquid.layers[next]);
+                if kelvin > 700.0 {
+                    let hot = select(crust(p.xz, vec2<f32>(0.0), nature.camera.w, kelvin), kelvin, liquid.layers[next].z > 0.5);
+                    color += through * heat_glow(hot) * (1.0 - f) / 0.85;
+                }
                 if liquid.layers[next].z > 0.5 {
                     through = vec3<f32>(0.0);
                     break;

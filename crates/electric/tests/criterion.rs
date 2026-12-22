@@ -426,6 +426,29 @@ fn current_runs_through_metal_and_water() {
     assert_eq!(swim(true, "water", 0.3), 100.0);
 }
 
+/// Phase 161 : l'eau d'une crue conduit aussi, mais pas à travers le sec entre deux flaques.
+#[test]
+fn a_flood_conducts_inside_one_puddle_only() {
+    let swim = |dry: bool| {
+        let mut s = Scene::new();
+        s.block("concrete", [0.0, -0.5, 0.0], [20.0, 1.0, 20.0], false);
+        if dry {
+            s.block("concrete", [1.0, 1.0, 0.0], [0.1, 2.0, 20.0], false);
+        }
+        s.entity(json!({ "Transform3d": { "translation": [0, 0, 0] },
+            "LiquidFlow": { "size": [10, 10], "cell": 0.25, "edges": ["wall", "wall", "wall", "wall"],
+                "pools": [{ "level": 1.5, "min": [-5, -5], "max": [5, 5] }] } }));
+        let g = s.device(json!({ "kind": "generator", "position": [20, 3, 0] }));
+        let l = s.device(json!({ "kind": "lamp", "position": [0.8, 0.8, 0], "sealed": false }));
+        s.cable(json!({ "from": g, "to": l }));
+        let person = s.person([1.3, 0.1, 0.0]);
+        s.seconds(20.0);
+        s.get::<Health>(person).unwrap().current
+    };
+    assert!(swim(false) < 80.0, "la même flaque porte le courant");
+    assert_eq!(swim(true), 100.0, "un mur sépare les deux flaques");
+}
+
 #[test]
 fn a_heater_heats_what_carries_it_and_a_motor_turns_its_hinge() {
     let mut s = Scene::new();
