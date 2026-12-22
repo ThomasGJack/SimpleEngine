@@ -234,7 +234,7 @@ pre code { background: none; padding: 0; }
   .archi { flex-direction: column; }
   .archi__fleche { transform: rotate(90deg); }
 }
-@media (max-width: 1080px) {
+@media (max-width: 1200px) {
   .barre__menu { display: block; }
   .nav { display: none; position: absolute; top: 64px; left: 0; right: 0; flex-direction: column; align-items: stretch; background: var(--bg); border-bottom: 1px solid var(--bord); padding: 10px 16px 16px; }
   .nav.ouvert { display: flex; }
@@ -416,6 +416,9 @@ body { background:
 .temps__carte--encours .temps__img::after { content: "En cours"; position: absolute; top: 10px; left: 10px; font-size: .72rem; font-weight: 700; padding: 3px 9px; border-radius: 99px; color: var(--sur-accent); background: var(--accent); }
 .temps__carte--fait .temps__img::after { content: "Livré"; position: absolute; top: 10px; left: 10px; font-size: .72rem; font-weight: 700; padding: 3px 9px; border-radius: 99px; color: #10261a; background: var(--ok); }
 .temps__carte--ensuite .temps__img::after { content: "Ensuite"; position: absolute; top: 10px; left: 10px; font-size: .72rem; font-weight: 700; padding: 3px 9px; border-radius: 99px; color: var(--texte); background: rgba(24, 25, 28, .85); border: 1px solid var(--bord); }
+:lang(en) .temps__carte--encours .temps__img::after { content: "In progress"; }
+:lang(en) .temps__carte--fait .temps__img::after { content: "Delivered"; }
+:lang(en) .temps__carte--ensuite .temps__img::after { content: "Next"; }
 .temps__corps { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 4px; flex: 1; }
 .temps__domaine { margin: 0; font-size: .74rem; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; color: var(--accent); }
 .temps__carte--fait .temps__domaine { color: var(--ok); }
@@ -520,7 +523,10 @@ li:not(.fait) > .fiche__etat, .fiche__etat--avenir { color: var(--accent); backg
 .langues a { color: var(--texte-2); text-decoration: none; font-weight: 700; font-size: .82rem; letter-spacing: .04em; padding: 7px 10px; line-height: 1; }
 .langues a:hover { color: var(--texte); background: var(--panel); }
 .langues a[aria-current="true"] { color: var(--sur-accent); background: var(--accent); }
-@media (max-width: 1080px) { .langues { margin-left: auto; } .barre__menu { order: 3; margin-left: -12px; } }
+.barre__logo { flex: none; }
+.barre__logo img { width: 168px; height: auto; }
+@media (max-width: 1200px) { .langues { margin-left: auto; } .barre__menu { order: 3; margin-left: -12px; } }
+@media (min-width: 1201px) { .barre__int { gap: 16px; } .nav a { padding: 8px 9px; font-size: .9rem; } }
 
 /* Page introuvable, en deux langues */
 .introuvable img { margin: 0 auto 24px; }
