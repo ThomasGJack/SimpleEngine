@@ -8,9 +8,9 @@
 use super::grid::{CELLS, Faces, FlowGrid, Flowing, Ints, TILE, UNITS, WALL};
 
 /// Cases voisines copiées autour d'un carreau.
-const HALO: usize = 2;
-const SPAN: usize = TILE + 2 * HALO;
-const AREA: usize = SPAN * SPAN;
+pub(super) const HALO: usize = 2;
+pub(super) const SPAN: usize = TILE + 2 * HALO;
+pub(super) const AREA: usize = SPAN * SPAN;
 /// Part de case qu'une onde peut traverser en un pas (limite de stabilité : 0,707).
 const COURANT: f32 = 0.6;
 /// Pas de calcul au plus par tick.
@@ -24,10 +24,10 @@ const REST: f32 = 4.0;
 const STEEP: f32 = 1.0;
 
 /// Carreau et ses voisins.
-type Block<T> = [T; AREA];
+pub(super) type Block<T> = [T; AREA];
 
 /// Copie un carreau et deux rangées de ses voisins.
-fn gather<T: Copy, S>(
+pub(super) fn gather<T: Copy, S>(
     out: &mut Block<T>,
     outside: T,
     tiles: [usize; 2],
@@ -371,9 +371,11 @@ impl FlowGrid {
         self.next_faces = std::mem::replace(&mut self.faces, faces);
         self.next_depth = std::mem::replace(&mut self.depth, depth);
         self.last_dt = pace.dt;
-        self.settle_edges();
+        self.gravity = pace.flowing.gravity;
         for (hot, faces) in self.hot.iter_mut().zip(&self.faces) {
             *hot = faces.calm < REST;
         }
+        self.settle_edges();
+        self.roll(pace.dt);
     }
 }

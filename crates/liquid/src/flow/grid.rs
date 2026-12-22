@@ -79,8 +79,7 @@ pub(super) struct Walls {
 }
 
 /// Bord de la grille.
-#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub enum Edge {
     /// Mur : rien ne sort.
     #[default]
@@ -89,6 +88,32 @@ pub enum Edge {
     Open,
     /// Mer ou grand lac : le niveau (m, dans le monde) reste fixe, l'eau entre ou sort.
     Level(f32),
+    /// Mer avec sa houle ; ce qui revient du rivage ressort sans être renvoyé.
+    Swell(Swell),
+}
+
+/// Houle qui entre par un bord.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Swell {
+    /// Niveau au repos (m).
+    pub level: f32,
+    /// Hauteur des plus grandes vagues (m).
+    pub height: f32,
+    /// Temps entre deux vagues (s).
+    pub period: f32,
+}
+
+/// Part de chacun des deux trains d'une houle, et sa période rapportée à celle demandée. Leurs
+/// battements font des séries : quelques grandes vagues, puis une accalmie.
+const SWELL_TRAINS: [(f32, f32); 2] = [(0.7, 1.0), (0.3, 1.15)];
+
+/// `sin(2π × turn)`, identique sur toutes les machines, à 0,1 % près.
+fn wave(turn: f32) -> f32 {
+    // Parabole, puis correction (Bhaskara).
+    let t = turn - turn.floor();
+    let (half, sign) = if t < 0.5 { (t, 1.0) } else { (t - 0.5, -1.0) };
+    let p = 2.0 * half * (1.0 - 2.0 * half);
+    sign * 4.0 * p / (1.25 - p)
 }
 
 /// Ce qui est entré et sorti depuis le début, en m³. `volume = start + entrées − sorties`.
@@ -163,12 +188,16 @@ pub struct FlowGrid {
     pub(super) awake: Vec<bool>,
     /// Côtés −X, +X, −Z, +Z.
     pub(super) edges: [Edge; 4],
+    /// Où en est la houle de chaque bord : tours de ses deux trains.
+    pub(super) swell: [[f32; 2]; 4],
     pub(super) counts: Counts,
     /// Place prise par les corps plongés, en unités de hauteur (voir `wake`).
     pub(super) taken: BTreeMap<(u32, u32), i32>,
     pub(super) substeps: u32,
     /// Durée du dernier pas (s).
     pub(super) last_dt: f32,
+    /// Pesanteur du dernier pas (m/s²).
+    pub(super) gravity: f32,
 }
 
 /// Case intérieure → carreau et case dans le carreau. Une rangée de cases de bord entoure tout.
@@ -208,10 +237,12 @@ impl FlowGrid {
             hot: vec![false; count],
             awake: vec![false; count],
             edges: [Edge::Wall; 4],
+            swell: [[0.0; 2]; 4],
             taken: BTreeMap::new(),
             counts: Counts::default(),
             substeps: 0,
             last_dt: 0.05,
+            gravity: Flowing::WATER.gravity,
         };
         for z in 0..size[1] {
             for x in 0..size[0] {
@@ -254,6 +285,30 @@ impl FlowGrid {
                 self.wake(t);
             }
         }
+    }
+
+    /// Change le sol de plusieurs cases d'un coup.
+    pub(super) fn set_beds(&mut self, cells: impl Iterator<Item = ((usize, usize), f32)>) {
+        let mut any = false;
+        for ((t, c), height) in cells {
+            let new = units(height);
+            if self.bed[t][c] != new {
+                self.bed[t][c] = new;
+                self.wake(t);
+                any = true;
+            }
+        }
+        if any && self.edges != [Edge::Wall; 4] {
+            self.apply_edges();
+        }
+    }
+
+    /// Case intérieure à la place `c` du carreau `t`.
+    pub(super) fn cell_of(&self, t: usize, c: usize) -> Option<(u32, u32)> {
+        let x = (t % self.tiles[0] * TILE + c % TILE).checked_sub(1)?;
+        let z = (t / self.tiles[0] * TILE + c / TILE).checked_sub(1)?;
+        let (x, z) = (x as u32, z as u32);
+        (x < self.size[0] && z < self.size[1]).then_some((x, z))
     }
 
     /// Sol d'une case (m).
@@ -436,7 +491,7 @@ impl FlowGrid {
     }
 
     /// Cases d'un côté du bord et leur voisine intérieure.
-    fn border(
+    pub(super) fn border(
         &self,
         side: usize,
     ) -> impl Iterator<Item = ((usize, usize), (usize, usize))> + use<> {
@@ -465,7 +520,9 @@ impl FlowGrid {
                     Edge::Wall => (WALL, 0),
                     // Le sol continue de descendre : l'eau s'en va sans être retenue.
                     Edge::Open => (inner - units(self.cell * 0.01), 0),
-                    Edge::Level(level) => (inner, (units(level) - inner).max(0)),
+                    Edge::Level(level) | Edge::Swell(Swell { level, .. }) => {
+                        (inner, (units(level) - inner).max(0))
+                    }
                 };
                 self.bed[t][c] = bed;
                 self.depth[t][c] = depth;
@@ -480,6 +537,7 @@ impl FlowGrid {
                 Edge::Wall => continue,
                 Edge::Open => None,
                 Edge::Level(level) => Some(units(level)),
+                Edge::Swell(_) => continue,
             };
             for ((t, c), _) in self.border(side) {
                 let wanted = level.map_or(0, |l| (l - self.bed[t][c]).max(0));
@@ -491,6 +549,49 @@ impl FlowGrid {
                 }
                 self.depth[t][c] = wanted;
             }
+        }
+    }
+
+    /// Fait avancer la houle de `dt` secondes, à la fin d'un pas.
+    pub(super) fn roll(&mut self, dt: f32) {
+        for (side, edge) in self.edges.into_iter().enumerate() {
+            if let Edge::Swell(swell) = edge {
+                for (turn, (_, longer)) in self.swell[side].iter_mut().zip(SWELL_TRAINS) {
+                    *turn += dt / (swell.period.max(0.5) * longer);
+                    *turn -= turn.floor();
+                }
+                self.settle_swell(side, swell);
+            }
+        }
+    }
+
+    /// Niveau du bord : la vague qui entre, plus celle qui ressort. Une onde qui s'en va porte
+    /// autant de courant que de hauteur (`u = −η √(g/h)`) : la moitié de `η − u √(h/g)` est à elle.
+    fn settle_swell(&mut self, side: usize, swell: Swell) {
+        let turns = self.swell[side];
+        let coming: f32 = (SWELL_TRAINS.iter().zip(turns))
+            .map(|((share, _), turn)| 0.5 * swell.height * share * wave(turn))
+            .sum();
+        for ((t, c), (it, ic)) in self.border(side) {
+            let bed = self.bed[t][c];
+            let inner = self.depth[it][ic];
+            let inward = match side {
+                0 => self.faces[t].u[c],
+                1 => -self.faces[it].u[ic],
+                2 => self.faces[t].v[c],
+                _ => -self.faces[it].v[ic],
+            };
+            let leaving = if inner > 0 {
+                let rise = meters(self.bed[it][ic] + inner) - swell.level;
+                0.5 * (rise - inward * (meters(inner) / self.gravity).sqrt())
+            } else {
+                0.0
+            };
+            let wanted = (units(swell.level + coming + leaving) - bed).max(0);
+            // `next_depth` garde l'épaisseur d'avant le pas.
+            self.counts.exchanged += i64::from(self.next_depth[t][c] - self.depth[t][c]);
+            self.depth[t][c] = wanted;
+            self.hot[t] = true;
         }
     }
 

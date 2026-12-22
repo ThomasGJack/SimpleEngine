@@ -401,6 +401,7 @@ impl LiquidRenderer {
             self.waters.push(shape);
             let row = self.row(&w.look);
             let kind = match &w.flowing {
+                Some(f) if f.drops => 3.0,
                 Some(_) => 2.0,
                 None if w.river => 1.0,
                 None => 0.0,
@@ -413,7 +414,7 @@ impl LiquidRenderer {
                 size: [w.size.x, w.depth, w.size.y, grid as f32],
                 flow: [w.flow.x, w.flow.y, w.wave_height.max(0.0), 0.0],
                 count: match &w.flowing {
-                    Some(f) => [1.0, f.lag, f32::from(u8::from(f.foams)), 0.0],
+                    Some(f) => [1.0, f.lag, f32::from(u8::from(f.foams && !f.drops)), 0.0],
                     None => [1.0, count, extent.x, extent.y],
                 },
                 layers,

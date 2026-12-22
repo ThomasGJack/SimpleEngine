@@ -5,14 +5,16 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use glam::Vec3;
 use se_command::{Command, EntityId, entity_by_id};
-use se_ecs::{FlowEdge, FlowPool, LiquidFlow, LiquidGate, LiquidSource, LiquidTank, Transform3d};
+use se_ecs::{
+    FlowEdge, FlowPool, FlowSwell, LiquidFlow, LiquidGate, LiquidSource, LiquidTank, Transform3d,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::authoring::{
     Plan, allocate, create, finite, json_of, library, liquid_id, move_and_rename, positive, set,
 };
-use crate::{Basins, FlowField};
+use crate::{Basins, FlowField, LiquidDrops};
 
 /// Nom de la plaque d'une vanne, enfant de son entité.
 pub(crate) const PLATE_NAME: &str = "Plaque de vanne";
@@ -73,7 +75,7 @@ impl<'de> Deserialize<'de> for EdgesRequest {
         };
         read.map_err(|e| {
             serde::de::Error::custom(format!(
-                "« edges » : \"open\", \"wall\", {{\"level\": 0}}, ou un de ceux-ci par côté ({e})"
+                "« edges » : \"open\", \"wall\", {{\"level\": 0}}, {{\"swell\": {{\"level\": 0, \"height\": 1, \"period\": 8}}}}, ou un de ceux-ci par côté ({e})"
             ))
         })
     }
@@ -129,6 +131,12 @@ pub struct SourceRequest {
     pub open: Option<bool>,
     /// Pompe : cuve ou entité où elle rejette.
     pub into: Option<EntityId>,
+    /// Jet : vitesse de sortie (m/s).
+    pub jet: Option<[f32; 3]>,
+    /// Cuve percée d'où sort le jet.
+    pub from: Option<EntityId>,
+    /// Liquide d'un jet.
+    pub liquid: Option<String>,
 }
 
 /// Vanne, à créer (`id` absent) ou à modifier.
@@ -165,6 +173,9 @@ pub struct SpillRequest {
     /// Liquide, si le sol est encore sec (défaut : eau).
     #[serde(default)]
     pub liquid: Option<String>,
+    /// Vitesse à laquelle le seau est lancé (m/s).
+    #[serde(default)]
+    pub velocity: Option<[f32; 3]>,
 }
 
 impl SpillRequest {
@@ -259,6 +270,35 @@ pub fn flow_command(world: &mut World, request: FlowRequest) -> Result<Plan, Str
         Some(EdgesRequest::Each(edges)) => edges,
         None => flow.edges,
     };
+    for edge in flow.edges {
+        match edge {
+            FlowEdge::Level(level) => finite("edges.level", &[level])?,
+            FlowEdge::Swell(FlowSwell {
+                level,
+                height,
+                period,
+            }) => {
+                finite("edges.swell.level", &[level])?;
+                positive_or_zero("edges.swell.height", height)?;
+                if !(1.0..=30.0).contains(&period) {
+                    return Err(format!(
+                        "« edges.swell.period » vaut {period} s : de 1 s (mare) à 30 s (longue houle), 8 s pour une mer"
+                    ));
+                }
+                // La mer est déjà là, inutile d'attendre qu'elle entre.
+                if request.id.is_none() && flow.pools.is_empty() {
+                    let at = request.position.unwrap_or_default();
+                    let half = flow.size.map(|s| s / 2.0);
+                    flow.pools.push(FlowPool {
+                        level,
+                        min: [at[0] - half[0], at[2] - half[1]],
+                        max: [at[0] + half[0], at[2] + half[1]],
+                    });
+                }
+            }
+            FlowEdge::Open | FlowEdge::Wall => {}
+        }
+    }
     if let Some(ground) = request.ground {
         flow.roughness = ground.roughness();
     }
@@ -315,12 +355,7 @@ pub fn flow_command(world: &mut World, request: FlowRequest) -> Result<Plan, Str
 pub fn source_command(world: &mut World, request: SourceRequest) -> Result<Plan, String> {
     let mut source = match request.id {
         Some(id) => known::<LiquidSource>(world, id, "LiquidSource", "une source")?,
-        None => LiquidSource {
-            rate: 0.01,
-            radius: 0.5,
-            open: true,
-            into: None,
-        },
+        None => LiquidSource::new(0.01),
     };
     if let Some(rate) = request.liters_per_second {
         finite("liters_per_second", &[rate])?;
@@ -339,18 +374,61 @@ pub fn source_command(world: &mut World, request: SourceRequest) -> Result<Plan,
         }
         source.into = Some(into);
     }
+    if let Some(liquid) = &request.liquid {
+        source.liquid = Some(liquid_id(&library(world)?, liquid)?);
+    }
+    let was_jet = source.jet.is_some();
+    if let Some(jet) = request.jet {
+        finite("jet", &jet)?;
+        source.jet = Some(jet);
+    }
+    let mut position = request.position;
+    if let Some(from) = request.from {
+        let entity = entity_by_id(world, from).map_err(|e| e.to_string())?;
+        let (Some(tank), Some(t)) = (
+            world.get::<LiquidTank>(entity),
+            world.get::<Transform3d>(entity),
+        ) else {
+            return Err(format!(
+                "« from » : l'entité {from} n'est pas une cuve (LiquidTank), créez-la avec liquid_tank"
+            ));
+        };
+        source.from = Some(from);
+        let jet = source.jet.get_or_insert([1.0, 0.0, 0.0]);
+        if request.id.is_none() && position.is_none() {
+            // Au bas de la paroi que le jet traverse.
+            let along = Vec3::new(jet[0], 0.0, jet[2]).normalize_or(Vec3::X);
+            let half = Vec3::new(tank.size[0], 0.0, tank.size[2]) / 2.0 + 0.04;
+            let out = (half.x / along.x.abs().max(1e-6)).min(half.z / along.z.abs().max(1e-6));
+            let foot = t.translation + Vec3::Y * 0.05 * tank.size[1];
+            position = Some((foot + along * out).to_array());
+        }
+    }
+    if source.jet.is_some() {
+        if source.rate < 0.0 {
+            return Err("un jet verse : « liters_per_second » doit être positif".to_owned());
+        }
+        if !was_jet && request.radius.is_none() {
+            source.radius = 0.01;
+        }
+    }
     let value = json_of(&source)?;
     let mut commands = Vec::new();
     let id = if let Some(id) = request.id {
         commands.push(set(id, "LiquidSource", value));
         let name = request.name.as_deref();
-        move_and_rename(world, id, request.position, name, &mut commands)?;
+        move_and_rename(world, id, position, name, &mut commands)?;
         id
     } else {
         let id = allocate(world);
-        let position = request.position.unwrap_or_default();
+        let position = position.unwrap_or_default();
         finite("position", &position)?;
-        let default = if source.rate < 0.0 { "Pompe" } else { "Source" };
+        let default = match (source.rate < 0.0, source.from, source.jet) {
+            (true, ..) => "Pompe",
+            (_, Some(_), _) => "Fuite",
+            (.., Some(_)) => "Jet",
+            _ => "Source",
+        };
         commands.push(create(
             id,
             json!({
@@ -523,6 +601,11 @@ pub fn spill_command(world: &mut World, request: &SpillRequest) -> Result<Plan, 
         }
     }
     let volume = request.liters / 1000.0;
+    if (0.0..=MOST_THROWN).contains(&volume)
+        && let Some(plan) = throw(world, request, &found, wanted.as_deref())?
+    {
+        return Ok(plan);
+    }
     if let Some((id, liquid, mut field)) = found {
         let moved = field.pour(at, request.radius, volume) * 1000.0;
         let summary = if moved < 0.0 {
@@ -557,6 +640,113 @@ pub fn spill_command(world: &mut World, request: &SpillRequest) -> Result<Plan, 
         request.liters, flow.liquid
     );
     Ok(batch(id, vec![create(id, entity)], summary))
+}
+
+/// Volume versé en gouttes au plus (m³) : au-delà, il arrive droit au sol.
+const MOST_THROWN: f64 = 0.06;
+/// Au-dessus de cette hauteur (m), un seau versé tombe en gouttes.
+const HELD: f32 = 0.3;
+
+/// Seau tenu en l'air, au-dessus d'une cuve, ou lancé : il tombe en gouttes, portées par la cuve ou
+/// l'étendue qui se trouve dessous. `None` : au ras du sol, il se verse d'un coup.
+fn throw(
+    world: &mut World,
+    request: &SpillRequest,
+    found: &Option<(EntityId, String, FlowField)>,
+    wanted: Option<&str>,
+) -> Result<Option<Plan>, String> {
+    let at = Vec3::from(request.position);
+    let velocity = Vec3::from(request.velocity.unwrap_or_default());
+    finite("velocity", &velocity.to_array())?;
+    let mut tanks = world.query::<(&EntityId, &LiquidTank, &Transform3d)>();
+    let tank = tanks
+        .iter(world)
+        .filter(|(_, tank, t)| {
+            let local = at - t.translation;
+            local.x.abs() <= tank.size[0] / 2.0
+                && local.z.abs() <= tank.size[2] / 2.0
+                && local.y >= 0.0
+        })
+        .map(|(id, ..)| *id)
+        .min();
+    let ground = match found {
+        Some((_, _, field)) if field.is_ready() => field
+            .view()
+            .cell_at(at)
+            .map(|(x, z)| field.view().origin().y + field.grid().surface(x, z)),
+        _ => world.get_resource::<se_physics::Physics3d>().and_then(|p| {
+            let below = se_physics::QueryFilter3d::fixed();
+            Some(p.ground_below(at, 200.0, &below)?.point.y)
+        }),
+    };
+    let low = ground.is_none_or(|g| at.y - g < HELD);
+    if tank.is_none() && request.velocity.is_none() && low {
+        return Ok(None);
+    }
+    let liquid = wanted.map_or_else(
+        || {
+            let here = found.as_ref().filter(|_| tank.is_none());
+            here.map_or_else(|| "water".to_owned(), |f| f.1.clone())
+        },
+        str::to_owned,
+    );
+    let volume = request.liters / 1000.0;
+    let holder = tank.or_else(|| found.as_ref().map(|f| f.0));
+    let existing = holder
+        .and_then(|id| entity_by_id(world, id).ok())
+        .and_then(|e| world.get::<LiquidDrops>(e).cloned());
+    if existing
+        .as_ref()
+        .is_some_and(|d| d.liquid != liquid && !d.drops.is_empty())
+    {
+        return Ok(None);
+    }
+    let mut drops = existing
+        .filter(|d| d.liquid == liquid)
+        .unwrap_or_else(|| LiquidDrops::new(&liquid));
+    drops.spill(at, volume, velocity);
+    let summary = format!(
+        "{:.1} L de {liquid} lâchés à {:.1} m de haut",
+        request.liters, at.y
+    );
+    if let Some(id) = holder {
+        let commands = vec![set(id, "LiquidDrops", json_of(&drops)?)];
+        return Ok(Some(batch(id, commands, summary)));
+    }
+    // Le sol sec dessous devient une étendue, où l'eau s'étalera.
+    let mut flow = LiquidFlow::new([SPILL; 2], 0.1);
+    flow.liquid.clone_from(&liquid);
+    let mut place = at;
+    place.y = ground.unwrap_or(at.y);
+    let id = allocate(world);
+    let entity = json!({
+        "Name": "Liquide versé",
+        "Transform3d": { "translation": place.to_array() },
+        "LiquidFlow": json_of(&flow)?,
+        "LiquidDrops": json_of(&drops)?,
+    });
+    Ok(Some(batch(id, vec![create(id, entity)], summary)))
+}
+
+/// Liquide en gouttes : ce que chaque entité a lâché et qui n'est pas encore arrivé.
+pub fn describe_drops(world: &mut World, only: Option<EntityId>) -> Value {
+    let mut query = world.query::<(&EntityId, &LiquidDrops)>();
+    let mut found: Vec<(EntityId, Value)> = query
+        .iter(world)
+        .filter(|(id, d)| !d.drops.is_empty() && only.is_none_or(|o| o == **id))
+        .map(|(id, d)| {
+            let state = json!({
+                "id": id.0,
+                "liquid": d.liquid,
+                "liters": d.volume() * 1000.0,
+                "count": d.drops.len(),
+                "at_rest": d.is_asleep(),
+            });
+            (*id, state)
+        })
+        .collect();
+    found.sort_by_key(|(id, _)| *id);
+    found.into_iter().map(|(_, state)| state).collect()
 }
 
 /// Mesure les étendues qui coulent, et l'eau en des points choisis.

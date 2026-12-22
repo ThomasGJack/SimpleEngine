@@ -99,6 +99,13 @@ impl Session {
         ImageData::from_png_bytes(&png, name).unwrap()
     }
 
+    /// Image de travail, comme une image de plus à l'écran.
+    fn view(&mut self, [width, height]: [u32; 2]) {
+        let args = json!({ "width": width, "height": height,
+                           "eye": [38, 3.2, 20], "look_at": [-4, 0, -6] });
+        self.call("screenshot", args).unwrap();
+    }
+
     fn create(&mut self, components: Value) -> u64 {
         self.json("create_entity", json!({ "components": components }))["id"]
             .as_u64()
@@ -184,4 +191,83 @@ fn a_dam_break_runs_white_down_the_street() {
     s.step(120.0);
     s.shot("rue_4_calme", street.0, street.1, size);
     s.shot("rue_4_haut", above.0, above.1, size);
+}
+
+/// La houle entre par le large, se dresse sur la plage et s'y brise en écume.
+#[test]
+fn swell_breaks_white_on_the_beach() {
+    let mut s = Session::new("plage");
+    if !s.gpu() {
+        return;
+    }
+    s.create(json!({ "Environment": { "time_of_day": 9.0 } }));
+    // Plage de pente 1/15, de 4 m sous l'eau à 1,3 m au-dessus.
+    let slope = (1.0f32 / 15.0).atan();
+    let beach = s.create(json!({
+        "Name": "plage",
+        "Transform3d": { "translation": [0.0, -1.35 - 2.0 / slope.cos(), 0.0],
+                         "rotation": [0.0, 0.0, slope.to_degrees()], "scale": [90.0, 4.0, 60.0] },
+        "Model3d": { "model": "@cube" },
+        "Collider3d": { "shape": { "box": { "half_extents": [0.5, 0.5, 0.5] } } },
+        "RigidBody3d": { "kind": "fixed" }
+    }));
+    s.json("matter_apply", json!({ "id": beach, "material": "sable" }));
+    let sea = s.json(
+        "liquid_flow",
+        json!({ "size": [80, 50], "cell": 0.25, "edges":
+                [{ "swell": { "height": 1.1, "period": 6.5 } }, "wall", "wall", "wall"] }),
+    );
+    s.step(30.0);
+    let size = [960, 540];
+    for i in 0..2 {
+        // Petites images rapprochées : l'écume se dépose d'une image à la suivante.
+        for _ in 0..20 {
+            s.step(0.1);
+            s.view([64, 36]);
+        }
+        let (eye, at) = (json!([38, 3.2, 20]), json!([-4, 0, -6]));
+        s.shot(&format!("plage_{i}"), eye, at, size);
+    }
+    s.shot("plage_haut", json!([10, 40, 45]), json!([5, 0, 0]), size);
+    let state = s.json("liquid_state", json!({ "id": sea["id"] }));
+    println!("{state}");
+}
+
+/// Un seau d'eau et un de miel lâchés, une cuve percée, un seau qui se remplit.
+#[test]
+fn drops_fall_splash_and_fill() {
+    let mut s = Session::new("gouttes");
+    if !s.gpu() {
+        return;
+    }
+    s.create(json!({ "Environment": { "time_of_day": 10.0 } }));
+    s.block("sol", [0.0, -0.5, 0.0], [20.0, 1.0, 20.0], "beton");
+    s.block("table", [0.0, 0.35, -1.6], [2.4, 0.7, 0.8], "chene");
+    let tank = s.json(
+        "liquid_tank",
+        json!({ "position": [-0.7, 0.7, -1.6], "size": [0.4, 0.5, 0.4],
+                "contents": [{ "liquid": "eau", "liters": 60 }] }),
+    );
+    let hole = s.json(
+        "liquid_source",
+        json!({ "from": tank["id"], "jet": [0, 0, 1], "radius": 0.008 }),
+    );
+    s.step(0.2);
+    s.json(
+        "liquid_pour",
+        json!({ "position": [0.6, 1.2, 0.2], "liters": 8, "velocity": [-1.0, 0.0, 0.0] }),
+    );
+    s.json(
+        "liquid_pour",
+        json!({ "position": [1.6, 0.9, 0.2], "liters": 3, "liquid": "miel" }),
+    );
+    let size = [960, 540];
+    let (eye, at) = (json!([0.9, 1.3, 2.6]), json!([0.2, 0.45, -0.4]));
+    s.shot("gouttes_0", eye.clone(), at.clone(), size);
+    for i in 1..=5 {
+        s.step([0.25, 0.15, 0.2, 0.5, 2.0][i - 1]);
+        s.shot(&format!("gouttes_{i}"), eye.clone(), at.clone(), size);
+    }
+    let state = s.json("liquid_state", json!({}));
+    println!("{hole} {state}");
 }

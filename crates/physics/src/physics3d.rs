@@ -706,6 +706,14 @@ pub(crate) fn pose_of(translation: Vec3, q: Quat) -> rp::Pose {
     rp::Pose::from_parts(v(translation), rp::Rotation::from_xyzw(q.x, q.y, q.z, q.w))
 }
 
+pub(crate) fn place_of(pose: &rp::Pose) -> (Vec3, Quat) {
+    let q = pose.rotation;
+    (
+        from_v(pose.translation),
+        Quat::from_xyzw(q.x, q.y, q.z, q.w),
+    )
+}
+
 fn pose(t: &Transform3d) -> rp::Pose {
     pose_of(t.translation, t.quat())
 }

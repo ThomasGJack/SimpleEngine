@@ -24,6 +24,8 @@ const FOAM_LIFE: f32 = 2.5;
 /// Étendue prête à dessiner.
 pub(crate) struct FlowPicture {
     pub liquid: String,
+    /// Gouttes : surfaces fermées.
+    pub drops: bool,
     pub meshes: Vec<Arc<FlowMesh>>,
     pub center: Vec3,
     pub size: Vec2,
@@ -106,6 +108,7 @@ fn picture(sheet: &FlowSheet, kept: &BTreeMap<PatchKey, Kept>, eye: Vec3, lag: f
     let size = Vec2::new(sheet.size[0] as f32, sheet.size[1] as f32) * sheet.cell;
     FlowPicture {
         liquid: sheet.liquid.clone(),
+        drops: false,
         meshes: kept
             .values()
             .filter(|k| !k.mesh.indices.is_empty())

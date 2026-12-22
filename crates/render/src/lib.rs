@@ -95,7 +95,7 @@ pub use three::{
     ShadowFilter, Shadows, SimpleEffect, Skeleton, SkinData, SkinVertex, Sky, Ssao, Ssr, StereoEye,
     StyleMode, StyleSettings, SurfaceLayer, SurfaceLayerKind, SurfaceLayerMask, SurfacePattern,
     TankLayer, TankSurface, Tonemap, Vertex3d, Vignette, WakeField, WakeTable, WakeTrail,
-    WaterSurface, WindMap, sky_radiance_cpu, sun_transmittance,
+    WaterSurface, WindMap, fold_normal, sky_radiance_cpu, sun_transmittance,
 };
 pub use three::{
     BAKE_FPS, BakedAnimation, BakedClip, CROWD_LEVELS, CrowdAgent, CrowdConfig, CrowdFrameStats,

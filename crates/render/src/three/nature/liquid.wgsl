@@ -400,6 +400,21 @@ struct FlowIn {
 @vertex
 fn vs_flow(in: FlowIn) -> WaterOut {
     var p = in.position;
+    if liquid.center.w > 2.5 {
+        // Gouttes : une surface fermée. Normale pliée sur un carré, vitesse entière.
+        var n = vec3<f32>(in.slope.x, 1.0 - abs(in.slope.x) - abs(in.slope.y), in.slope.y);
+        let fold = max(-n.y, 0.0);
+        n.x -= sign(n.x) * fold;
+        n.z -= sign(n.z) * fold;
+        p -= vec3<f32>(in.flow.x, in.state.y, in.flow.y) * liquid.count.y;
+        var bead: WaterOut;
+        bead.clip = nature.view_proj * vec4<f32>(p, 1.0);
+        bead.world = p;
+        bead.normal = normalize(n);
+        bead.crest = 0.0;
+        bead.stream = vec4<f32>(0.0, 0.0, in.state.x, 0.0);
+        return bead;
+    }
     // L'image montre un instant entre deux ticks.
     let step = in.state.y * liquid.count.y;
     p.y -= clamp(step, -in.state.x, in.state.x);
@@ -433,12 +448,15 @@ fn fs_water(in: WaterOut) -> LiquidOut {
     let time = nature.camera.w;
     // Rides : aucune sur un liquide calme, dont la surface est un miroir plan.
     let running = liquid.center.w > 1.5;
+    let beads = liquid.center.w > 2.5;
     let thick = in.stream.z;
     let speed = length(in.stream.xy);
     var calm = clamp(liquid.flow.z * 4.0 + length(liquid.flow.xy) * 0.3, 0.0, 1.0);
+    var restless = calm;
     if running {
         // Un film ou un liquide lent reste lisse.
         calm = clamp(speed * 0.35, 0.0, 1.0) * smoothstep(0.01, 0.15, thick);
+        restless = clamp(speed, 0.0, 1.0);
         // Au loin, une ride est plus petite qu'un pixel.
         calm *= min(1.0, 40.0 / max(distance(nature.camera.xyz, in.world), 1.0));
         if calm > 0.0 {
@@ -477,7 +495,10 @@ fn fs_water(in: WaterOut) -> LiquidOut {
     out.normal = vec4<f32>(n, 2.0);
     var color: vec3<f32>;
 
-    if nature.camera.y < in.world.y && dot(in.normal, v) < 0.0 {
+    if beads && dot(n, v) < 0.0 {
+        discard;
+    }
+    if !beads && nature.camera.y < in.world.y && dot(in.normal, v) < 0.0 {
         // Vue de dessous : on voit l'air dans un cône, puis la réflexion totale.
         let down = -n;
         let cosine = max(dot(down, v), 0.0);
@@ -501,16 +522,32 @@ fn fs_water(in: WaterOut) -> LiquidOut {
     }
     let f = reflectance(layer, dot(n, v));
     var r = reflect(-v, n);
-    r.y = abs(r.y);
+    // Un reflet qui repart vers le bas retrouve l'eau, puis le ciel plus haut. Rides et vagues
+    // trop fines pour l'image relèvent donc le reflet d'autant plus que l'eau est agitée.
+    let rough = 0.15 * restless;
+    if !beads {
+        r = normalize(vec3<f32>(r.x, sqrt(r.y * r.y + rough * rough), r.z));
+    }
     color = seen(in.world, r) * f + glitter(layer, n, v, calm);
     if layer.z < 0.5 {
         let down = refract(-v, n, 1.0 / layer.y);
         // Vers le large, la vraie profondeur de l'endroit ; ailleurs, celle de l'étendue.
         let below = select(liquid.size.y, thick + 0.5, running);
-        let bottom = below / max(-down.y, 0.05);
-        let hit = trace(in.world, down, min(bottom, FAR_UNDER_WATER), 40);
+        // Derrière une goutte, on voit au loin à travers elle.
+        let bottom = select(below / max(-down.y, 0.05), 3.0, beads);
+        var hit = trace(in.world, down, min(bottom, FAR_UNDER_WATER), 40);
         var body = glow(layer, select(liquid.size.y, thick, running)) * light;
-        if hit.found {
+        if beads {
+            let behind = textureSampleLevel(background, linear_sampler,
+                clamp(to_uv(nature.view_proj * vec4<f32>(in.world + down * 2.0 * thick, 1.0)),
+                    vec2<f32>(0.001), vec2<f32>(0.999)), 0.0).rgb;
+            // Plus petite que quelques pixels, une goutte ne montre plus une image retournée.
+            let near = textureSampleLevel(background, linear_sampler,
+                clamp(to_uv(nature.view_proj * vec4<f32>(in.world, 1.0)), vec2<f32>(0.001), vec2<f32>(0.999)), 0.0).rgb;
+            let sharp = smoothstep(0.003, 0.012, thick / max(length(to_camera), 0.01));
+            let through = mix(near, select(behind, hit.color, hit.found), sharp);
+            body = through * transmission(layer, thick) + glow(layer, thick) * light;
+        } else if hit.found {
             // La lumière descend jusqu'à l'objet, puis remonte vers l'œil.
             let under = hit.distance * -down.y;
             body = hit.color * transmission(layer, hit.distance + under) + glow(layer, under) * light;

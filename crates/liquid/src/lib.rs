@@ -13,6 +13,7 @@
 
 mod authoring;
 mod body;
+mod drops;
 mod flow;
 mod flow_authoring;
 mod geometry;
@@ -32,8 +33,8 @@ use bevy_ecs::world::World;
 use glam::{Quat, Vec2, Vec3};
 use se_core::{Engine, FixedStep};
 use se_ecs::{
-    ComponentRegistry, EntityId, Environment, LiquidFlow, LiquidTank, Transform3d, Water,
-    WaterKind, WetFilm,
+    ComponentRegistry, EntityId, Environment, LiquidFlow, LiquidSource, LiquidTank, Transform3d,
+    Water, WaterKind, WetFilm,
 };
 use se_matter::{Fluid, Library, PipeFlow};
 use se_physics::{
@@ -47,13 +48,14 @@ pub use authoring::{
     surface_command, tank_command,
 };
 pub use body::{Immersion, LiquidSlice, apply_liquid};
+pub use drops::{Droplet, LiquidDrops, MAX_DROPS};
 pub use flow::{
-    Edge, FlowField, FlowGrid, FlowSample, FlowSheet, FlowView, Flowing, Ledger, MAX_SIDE,
-    PATCH_SIDE, Patch, PatchKey, Wet, stream,
+    Carrying, Edge, FlowField, FlowGrid, FlowSample, FlowSheet, FlowView, Flowing, Ledger,
+    MAX_SIDE, PATCH_SIDE, Patch, PatchKey, SOILS, SiltVolumes, Soil, Swell, Wet, carrying, stream,
 };
 pub use flow_authoring::{
     EdgesRequest, FlowGround, FlowRequest, GateRequest, SourceRequest, SpillRequest,
-    describe_flows, flow_command, gate_command, source_command, spill_command,
+    describe_drops, describe_flows, flow_command, gate_command, source_command, spill_command,
 };
 pub use geometry::{Cut, Solid};
 pub use tank::{TankChange, step_tank};
@@ -480,6 +482,7 @@ pub fn liquid_depth(world: &mut World, point: Vec3) -> Option<LiquidDepth> {
 pub fn install_liquids(engine: &mut Engine) {
     // Déjà enregistré si le moteur est installé deux fois : rien à faire.
     let _ = engine.registry.register::<FlowField>("FlowField");
+    let _ = engine.registry.register::<LiquidDrops>("LiquidDrops");
     engine.world.insert_resource(Cache {
         registry: engine.registry.clone(),
         ..Cache::default()
@@ -495,6 +498,8 @@ type AnyLiquid = Or<(
     With<LiquidTank>,
     With<LiquidFlow>,
     With<FlowField>,
+    With<LiquidDrops>,
+    With<LiquidSource>,
     With<WetFilm>,
 )>;
 
@@ -507,7 +512,13 @@ pub fn liquid_step(world: &mut World, any: &mut QueryState<(), AnyLiquid>) {
     }
     let mut waters = world.query::<(Entity, &Water, &Transform3d)>();
     let mut tanks = world.query::<(Entity, &LiquidTank, &Transform3d)>();
-    let mut flows = world.query_filtered::<(), Or<(With<LiquidFlow>, With<FlowField>)>>();
+    type Running = Or<(
+        With<LiquidFlow>,
+        With<FlowField>,
+        With<LiquidDrops>,
+        With<LiquidSource>,
+    )>;
+    let mut flows = world.query_filtered::<(), Running>();
     if waters.iter(world).next().is_none()
         && tanks.iter(world).next().is_none()
         && flows.iter(world).next().is_none()
@@ -531,6 +542,7 @@ pub fn liquid_step(world: &mut World, any: &mut QueryState<(), AnyLiquid>) {
     Basins::default().share(world);
     let mut pools = Pools::default();
     tank::step_all(world, &mut cache, &bodies, dt, -gravity.y, &mut report);
+    drops::step(world, &mut cache, (dt, gravity), &mut report);
     pools.flows = flow::step_flows(world, &mut cache, &bodies, (dt, -gravity.y), &mut report);
     collect_basins(world, &mut cache, &mut pools.still, &mut report);
     let basins = Basins(Arc::new(pools));
@@ -549,13 +561,19 @@ pub fn liquid_step(world: &mut World, any: &mut QueryState<(), AnyLiquid>) {
 
 /// `true` si le monde contient une étendue, un lac ou une cuve.
 pub(crate) fn has_liquid(world: &mut World) -> bool {
-    type Any = Or<(With<Water>, With<LiquidTank>, With<LiquidFlow>)>;
+    type Any = Or<(
+        With<Water>,
+        With<LiquidTank>,
+        With<LiquidFlow>,
+        With<LiquidSource>,
+        With<LiquidDrops>,
+    )>;
     let mut query = world.query_filtered::<(), Any>();
     query.iter(world).next().is_some()
 }
 
 /// Client : l'eau reçue du serveur entoure le joueur et ce que le client simule.
-pub(crate) fn share_received(world: &mut World) {
+pub(crate) fn share_received(world: &mut World, dt: f32) {
     let mut cache = world.remove_resource::<Cache>().unwrap_or_default();
     cache.refresh(world);
     let mut report = LiquidReport::default();
@@ -572,6 +590,7 @@ pub(crate) fn share_received(world: &mut World) {
         }
     }
     collect_basins(world, &mut cache, &mut pools.still, &mut report);
+    drops::mirror(world, &mut cache, dt);
     world.insert_resource(cache);
     let basins = Basins(Arc::new(pools));
     basins.share(world);

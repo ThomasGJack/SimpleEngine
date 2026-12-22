@@ -16,6 +16,33 @@ pub enum FlowEdge {
     Wall,
     /// Mer ou grand lac : le niveau (altitude dans le monde, m) reste fixe.
     Level(f32),
+    /// Mer avec sa houle : les vagues entrent par ce bord, montent et se brisent sur le rivage.
+    /// Celles qui reviennent du rivage repartent au large.
+    Swell(FlowSwell),
+}
+
+/// Houle qui entre par un bord ([`FlowEdge::Swell`]).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FlowSwell {
+    /// Niveau de la mer au repos (altitude dans le monde, m).
+    #[serde(default)]
+    pub level: f32,
+    /// Hauteur des plus grandes vagues, du creux à la crête (m).
+    #[serde(default = "FlowSwell::default_height")]
+    pub height: f32,
+    /// Temps entre deux vagues (s) : 4 pour un lac venté, 8 pour une mer, 14 pour l'océan.
+    #[serde(default = "FlowSwell::default_period")]
+    pub period: f32,
+}
+
+impl FlowSwell {
+    fn default_height() -> f32 {
+        1.0
+    }
+    fn default_period() -> f32 {
+        8.0
+    }
 }
 
 /// Liquide déjà présent au départ : tout ce qui est sous `level` dans le rectangle.
@@ -65,6 +92,14 @@ pub struct LiquidFlow {
     /// Eau bue par le sol et évaporée (mm/h ; argile : 1, terre : 10, sable : 50).
     #[serde(default)]
     pub absorption: f32,
+    /// Vitesse à laquelle le courant creuse et dépose le terrain : 0 jamais, 1 comme dans la
+    /// réalité, 60 une heure de rivière en une minute.
+    #[serde(default)]
+    pub erosion: f32,
+    /// Sol creusé (`dirt`, `sand`, `gravel`, `clay`, `grass`, `rock`). Absent : celui que dit la
+    /// couche peinte du terrain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub soil: Option<String>,
 }
 
 impl LiquidFlow {
@@ -91,12 +126,14 @@ impl LiquidFlow {
             yield_stress: 0.0,
             rain: 0.0,
             absorption: 0.0,
+            erosion: 0.0,
+            soil: None,
         }
     }
 }
 
 /// Source, tuyau percé ou pompe posée dans une étendue [`LiquidFlow`].
-#[derive(Component, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LiquidSource {
     /// Débit (m³/s) : positif, elle verse ; négatif, elle pompe.
@@ -111,9 +148,34 @@ pub struct LiquidSource {
     /// qu'elle aspire quitte le monde.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub into: Option<EntityId>,
+    /// Le liquide sort en jet à cette vitesse (X, Y, Z en m/s) : robinet, tuyau percé, gouttière.
+    /// Il tombe en gouttes, puis rejoint ce qu'il touche. Absent : il arrive droit au sol.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jet: Option<[f32; 3]>,
+    /// Cuve percée d'où sort le jet : la hauteur du liquide au-dessus du trou donne le débit et
+    /// la vitesse, `jet` seulement la direction.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<EntityId>,
+    /// Liquide d'un jet (eau par défaut).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub liquid: Option<String>,
 }
 
 impl LiquidSource {
+    /// Source de `rate` m³/s, ouverte.
+    #[must_use]
+    pub fn new(rate: f32) -> Self {
+        Self {
+            rate,
+            radius: Self::default_radius(),
+            open: true,
+            into: None,
+            jet: None,
+            from: None,
+            liquid: None,
+        }
+    }
+
     fn default_radius() -> f32 {
         0.5
     }

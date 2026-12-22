@@ -1,7 +1,7 @@
 //! Phase 161 : l'eau sur grille comparée aux lois connues.
 #![allow(clippy::unwrap_used)]
 
-use se_liquid::{Edge, FlowGrid, Flowing};
+use se_liquid::{Edge, FlowGrid, Flowing, Swell};
 
 const G: f32 = 9.81;
 /// Eau sans frottement, pour comparer aux solutions exactes.
@@ -370,4 +370,99 @@ fn any_number_of_threads_gives_the_same_flood() {
     let one = flood(1);
     assert_eq!(one, flood(4));
     assert_eq!(one, flood(0));
+}
+
+/// Donne au fond d'un canal la hauteur `bed(x)`, `x` en mètres.
+fn shape(canal: &mut FlowGrid, bed: impl Fn(f32) -> f32) {
+    let (size, cell) = (canal.size(), canal.cell());
+    for z in 0..size[1] {
+        for x in 0..size[0] {
+            canal.set_bed(x, z, bed((x as f32 + 0.5) * cell));
+        }
+    }
+}
+
+/// Hauteur des vagues (creux à crête) en quelques colonnes d'un canal, pendant `seconds`.
+fn wave_heights(canal: &mut FlowGrid, flowing: Flowing, at: &[u32], seconds: f32) -> Vec<f32> {
+    let mut range = vec![(f32::MAX, f32::MIN); at.len()];
+    for _ in 0..(seconds / 0.05).round() as u32 {
+        canal.step(flowing, 0.05);
+        for (x, range) in at.iter().zip(&mut range) {
+            let level = canal.surface(*x, 1);
+            *range = (range.0.min(level), range.1.max(level));
+        }
+    }
+    range.iter().map(|(low, high)| high - low).collect()
+}
+
+/// Loi de Green : en passant de 4 m à 1 m d'eau, une petite houle monte de 4^¼ = 1,41 (une
+/// grande se redresse déjà). Au bout, elle
+/// sort par le bord sans revenir.
+#[test]
+fn swell_rises_over_a_shoal_and_leaves_through_the_far_edge() {
+    let mut canal = grid([800, 3], 0.5);
+    let swell = |height| {
+        Edge::Swell(Swell {
+            level: 4.0,
+            height,
+            period: 10.0,
+        })
+    };
+    shape(&mut canal, |x| (x - 100.0).clamp(0.0, 200.0) / 200.0 * 3.0);
+    canal.fill(4.0, |_, _| true);
+    canal.set_edges([swell(0.004), swell(0.0), Edge::Wall, Edge::Wall]);
+    run(&mut canal, IDEAL, 120.0);
+    let at: Vec<u32> = (0..10)
+        .map(|i| 20 + i * 15)
+        .chain((0..10).map(|i| 640 + i * 15))
+        .collect();
+    let heights = wave_heights(&mut canal, IDEAL, &at, 160.0);
+    let mean = |h: &[f32]| h.iter().sum::<f32>() / h.len() as f32;
+    let (deep, shallow) = (mean(&heights[..10]), mean(&heights[10..]));
+    println!(
+        "houle de {deep:.5} m, puis {shallow:.5} m : × {:.3}",
+        shallow / deep
+    );
+    assert!((deep / 0.004 - 1.0).abs() < 0.05, "{deep}");
+    assert!((shallow / deep / 4f32.powf(0.25) - 1.0).abs() < 0.05);
+    // Une onde renvoyée ferait des ventres et des nœuds.
+    assert!(
+        heights[10..]
+            .iter()
+            .all(|h| (h / shallow - 1.0).abs() < 0.08)
+    );
+}
+
+/// Sur une plage, les vagues montent, se brisent, et perdent leur hauteur avec la profondeur.
+#[test]
+fn swell_breaks_on_a_beach() {
+    let mut beach = grid([400, 3], 0.5);
+    shape(&mut beach, |x| x / 33.0);
+    beach.fill(4.0, |_, _| true);
+    let swell = Swell {
+        level: 4.0,
+        height: 1.2,
+        period: 8.0,
+    };
+    beach.set_edges([Edge::Swell(swell), Edge::Wall, Edge::Wall, Edge::Wall]);
+    run(&mut beach, Flowing::WATER, 120.0);
+    let at: Vec<u32> = (0..27).map(|i| i * 10).collect();
+    let heights = wave_heights(&mut beach, Flowing::WATER, &at, 160.0);
+    let still = |x: u32| 4.0 - (x as f32 + 0.5) * 0.5 / 33.0;
+    let highest = heights.iter().copied().fold(0.0, f32::max);
+    println!("au large {:.2} m, au plus haut {highest:.2} m", heights[0]);
+    assert!((heights[0] / 1.2 - 1.0).abs() < 0.1, "{}", heights[0]);
+    assert!((1.35..1.7).contains(&highest), "{highest}");
+    // Zone où elles se brisent : 0,4 à 0,8 fois la profondeur sur les plages mesurées.
+    for (x, h) in at.iter().zip(&heights) {
+        let depth = still(*x);
+        if (1.0..2.5).contains(&depth) {
+            println!(
+                "{depth:.2} m d'eau : vagues de {h:.2} m, rapport {:.2}",
+                h / depth
+            );
+            assert!((0.4..0.8).contains(&(h / depth)));
+        }
+    }
+    assert_eq!(beach.drift(), 0.0);
 }

@@ -211,6 +211,9 @@ pub struct WaterSurface {
 /// Surface d'un liquide qui coule.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct FlowingSurface {
+    /// `true` : gouttes. Les maillages sont fermés, [`FlowVertex::slope`] est la normale pliée
+    /// (voir [`fold_normal`]), `flow` et `rise` sont la vitesse entière.
+    pub drops: bool,
     /// Maillages visibles. Un même `Arc` n'est envoyé au GPU qu'une fois.
     pub meshes: Vec<Arc<FlowMesh>>,
     /// Retard de l'image sur les maillages (s) : la surface y était plus basse ou plus haute
@@ -227,6 +230,17 @@ pub struct FlowMesh {
     pub vertices: Vec<FlowVertex>,
     /// Triangles.
     pub indices: Vec<u16>,
+}
+
+/// Normale pliée sur un carré : deux nombres au lieu de trois.
+#[must_use]
+pub fn fold_normal(n: Vec3) -> [f32; 2] {
+    let n = n / (n.x.abs() + n.y.abs() + n.z.abs()).max(1e-9);
+    if n.y >= 0.0 {
+        return [n.x, n.z];
+    }
+    let side = |v: f32| if v < 0.0 { -1.0 } else { 1.0 };
+    [(1.0 - n.z.abs()) * side(n.x), (1.0 - n.x.abs()) * side(n.z)]
 }
 
 /// Sommet d'un [`FlowMesh`].
