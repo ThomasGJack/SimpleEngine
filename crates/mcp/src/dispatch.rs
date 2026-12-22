@@ -431,7 +431,8 @@ impl ToolContext<'_> {
 
     fn load_scene(&mut self, client: &str, args: &Map<String, Value>) -> Out {
         let rel = arg_str(args, "path")?;
-        let path = safe_path(self.assets_root, rel, "sescene")?;
+        safe_path(self.assets_root, rel, "sescene")?;
+        let path = se_core::asset_path(self.assets_root, rel);
         let text = std::fs::read_to_string(&path)
             .map_err(|e| format!("scène « {rel} » illisible : {e}"))?;
         let mut scene =
@@ -1038,11 +1039,14 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_building(client, other, args) => out,
             other if let Some(out) = self.call_reliability(client, other, args) => out,
             other if let Some(out) = self.call_assetpipe(client, other, args) => out,
+            other if let Some(out) = self.call_asset_links(client, other, args) => out,
+            other if let Some(out) = self.call_upgrade(client, other, args) => out,
             other if let Some(out) = self.call_flow(client, other, args) => out,
             other if let Some(out) = self.call_proc(client, other, args) => out,
             other if let Some(out) = self.call_figure(client, other, args) => out,
             other if let Some(out) = self.call_mirror(client, other, args) => out,
             other if let Some(out) = self.call_populate(client, other, args) => out,
+            other if let Some(out) = self.call_senses(client, other, args) => out,
             other if let Some(out) = self.call_environment(client, other, args) => out,
             other if let Some(out) = self.call_brain(client, other, args) => out,
             other if let Some(out) = self.call_brain_live(other, args) => out,

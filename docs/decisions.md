@@ -720,6 +720,34 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Instantané `--restore` | Les entités de la ville sont recréées à chaque démarrage, seul le composant `LivingCity` compte | Une ville corrigée ou agrandie s'applique au redémarrage |
 | Refus de version | « Installe la dernière version. » au lieu de « Mets à jour via Steam. » | Les jeux du moteur ne sont pas tous sur Steam |
 
+## Compatibilité dans le temps (phase 157)
+
+Règle publique : [`compatibilite.md`](compatibilite.md).
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Période d'annonce | Deux versions mineures avant la 1.0, puis jusqu'à la majeure suivante | Assez long pour corriger, assez court pour ne pas figer un moteur jeune |
+| Formats de fichiers | Lisibles pour toujours | Un vieux projet vaut plus que quelques lignes de conversion |
+| Table des remplacements | Un fichier TOML ; le code de l'ancienne fonction disparaît tout de suite | Une seule implémentation à maintenir, et la même table sert à avertir, à traduire et à réécrire |
+| Contrôle en CI | Un test qui relève l'API sur un vrai serveur et un vrai éditeur | Rien à déclarer : une fonction ajoutée est suivie dès sa publication |
+| Témoins | Depuis la 0.1.0, alors que la roadmap demande la 0.2 | Seule la 0.1.0 est publiée : sans elle, le contrôle ne vérifierait rien aujourd'hui |
+| Ouvrir un ancien projet | Jamais de mise à jour automatique des scripts | Un aperçu d'abord ; l'ancienne écriture marche en attendant |
+| Version d'ouverture (double-clic) | Celle du projet si elle est installée, sinon une plus récente | Pas de surprise au milieu d'un projet |
+| Crate `se_compat` | Nouveau, sans dépendance nouvelle | Lu par l'ECS, les scripts, le MCP et le build |
+
+## Assets sans lien cassé (phase 133)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Où vit l'identifiant | Une fiche `.semeta` (TOML) à côté de chaque asset, suivie par Git | Lisible, déplacée avec le fichier, sans base centrale à fusionner |
+| Ce qu'écrivent les scènes | Toujours des chemins ; `id:…` est accepté mais jamais imposé | Une scène reste lisible par un humain et par une IA |
+| Fichier déplacé sans sa fiche | Retrouvé par son contenu, sinon par son nom s'il est unique | L'explorateur ne déplace pas la fiche tout seul |
+| Ancienne place reprise par un autre fichier | Le lien désigne le nouveau fichier | C'est ce que fait quelqu'un qui remplace une image |
+| Réparation dans l'éditeur | Automatique et hors historique ; par MCP, annulable | Annuler dans l'éditeur remettrait des liens aussitôt réparés |
+| Fichiers à nom fixe, `resources/`, `i18n/` | Pas de fiche | Le moteur les cherche à un endroit précis |
+| Jeu distribué | Pas de fiches ; un petit `asset_index.json` seulement si un lien en dépend | Rien d'inutile à télécharger |
+| Dépendances | `sha2` et `toml` (déjà utilisées) entrent dans `se_core` | Aucune nouvelle brique |
+
 ## Roadmap par système (phases 110 à 171) — 2026-12-21
 
 | Sujet | Décision | Raison |
@@ -867,3 +895,17 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Obstacle au repos | Sa pose exacte est envoyée une fois, en plus des instantanés arrondis à 8 mm | Un mur décalé de 8 mm suffit à créer une correction |
 | Protocole | `PROTOCOL_VERSION` 18 | État de marche dans l'instantané, réglages du personnage dans `welcome` |
 | Terrain dans le navigateur | Les fichiers de terrain n'y sont pas chargés : la hauteur du serveur sert de sol | À lever quand Toile saura charger les terrains |
+
+## Sens des PNJ (phase 138)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Niveau d'un bruit | En décibels à 1 m, moins 6 dB à chaque doublement de la distance (loi de l'inverse du carré) | Loi physique, et des valeurs que l'on trouve partout : pas 50, voix 60, cri 85, tir 140 |
+| Murs et sons | Un mur retire 30 dB ; le son peut aussi faire le tour par le chemin le plus court du navmesh, et le plus fort des deux est entendu | Une porte ouverte change ce qu'on entend, sans simuler l'onde ; la phase 129 (propagation du son) pourra remplacer cette règle |
+| Source des bruits | Journal `se_command::Noises`, rempli par les pas, les chocs, les tirs, les émetteurs et `audio.play` ; consommé au tick suivant | Un seul endroit pour tous les systèmes, sans dépendance du son vers l'IA ; rejoué à l'identique (phase 111) |
+| Pas | Ceux de l'animation s'il y en a (événement `pas`, `step` ou `footstep` du clip), sinon déduits de la distance parcourue ; niveau selon la vitesse | Un personnage sans animation s'entend aussi, un personnage animé s'entend quand son pied touche le sol |
+| Vue | Portée, angle, et trois rayons (tête, torse, jambes) vers tout collider solide ; la certitude monte plus lentement de loin ou à demi caché | Une tête qui dépasse se remarque, mais pas tout de suite ; une porte fermée cache |
+| Mémoire | Dans le composant `Perception` : huit souvenirs, endroits déjà fouillés, patience | État dans l'ECS : sauvegardé, rejoué, lisible par MCP |
+| Recherche | Dernier endroit perçu, puis cachettes proches que le garde ne voit pas de là où il est | Il fouille derrière les murs au lieu de tourner au hasard |
+| Bruits entre gardes | Un garde n'écoute que ce que `detects` désigne et les bruits sans auteur | Deux gardes ne s'alertent pas l'un l'autre avec leurs pas |
+| Reste à relier | Console audio (128), forme du terrain et colliders composés (114), regard vers ce qui est perçu (127) | Phases non finies ; rien à changer dans les scènes quand elles arriveront |

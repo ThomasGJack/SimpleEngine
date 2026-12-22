@@ -20,6 +20,7 @@ Fichiers racine : `README.md` (présentation), `LICENSE` (GNU GPL v3), `EXCEPTIO
 | `render` (paquet `se_render`) | wgpu, sprites, caméra, capture, 3D | 1, 17, 19 | Phase 1 faite (fenêtre, sprites, caméra 2D, filtrage, rendu hors écran) ; phase 17 : `.glb`, caméra perspective, PBR, ombres ; phase 19 : pipeline HDR, post-traitement, préréglages |
 | `script` (paquet `se_script`) | Luau, sandbox, hot reload | 4, 58 | Phase 4 faite (`ScriptHost`, composant `Script`, API `entity`/`world`/`log`) ; phase 58 : débogueur, auto-complétion, tests Luau ; phases 135 et 136 : événements, API décrite dans une seule table |
 | `script_api` (paquet `se_script_api`) | Fonctions Luau physique, caméra, interface, navigation, réseau | 136 | Phase 136 faite |
+| `senses` (paquet `se_senses`) | Sens des PNJ : vue avec obstacles, ouïe en décibels, mémoire, recherche | 138 | Phase 138 faite |
 | `collab` (paquet `se_collab`) | Édition à plusieurs (humains + IA) | 58 | Phase 58 faite |
 | `mcp` (paquet `se_mcp`) | Serveur MCP et outils | 5 | Phase 5 faite (HTTP 127.0.0.1 + stdio, jeton, permissions, 16 outils) ; phase 14 : 7 outils pixel art ; phase 16 : `build_game`, `build_status` |
 | `physics` (paquet `se_physics`) | AABB maison + `rapier2d` | 15 | Phase 15 faite (`RigidBody`, `Collider`, `Physics`, déterministe, 500 objets à 20 Hz) |
@@ -144,7 +145,7 @@ Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibli
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
 | racine | `crates/core/src/lib.rs` | `ENGINE_NAME`, `ENGINE_VERSION`, ré-exports ci-dessous | Identité du moteur |
-| `engine` | `crates/core/src/engine.rs` | `PressedKeys` (touches enfoncées, noms en minuscules), `Engine` (`new`, `world`, `registry`, `add_fixed_systems`, `tick`, `run_ticks`, `advance`, `alpha`, `step`, `tick_count`, `load_scene`, `save_scene`, `tick_profile` (phase 98)), `Tick`, `FixedStep`, `DEFAULT_TICK_RATE` (20 Hz) | Monde ECS + logique à pas fixe, déterministe ; phase 98 : chaque appel à `add_fixed_systems` = une étape chronométrée |
+| `engine` | `crates/core/src/engine.rs` | `KnownComponents` (copie du registre des composants, lisible par les systèmes), `PressedKeys` (touches enfoncées, noms en minuscules), `Engine` (`new`, `world`, `registry`, `add_fixed_systems`, `tick`, `run_ticks`, `advance`, `alpha`, `step`, `tick_count`, `load_scene`, `save_scene`, `tick_profile` (phase 98)), `Tick`, `FixedStep`, `DEFAULT_TICK_RATE` (20 Hz) | Monde ECS + logique à pas fixe, déterministe ; phase 98 : chaque appel à `add_fixed_systems` = une étape chronométrée |
 | `profile` | `crates/core/src/profile.rs` | `TickProfile` (ressource : `record`, `record_with_allocs` (phase 101), `report`, `hottest`, `ticks`), `TickProfileReport`, `StageStats`, `PROFILE_WINDOW` (100 ticks), `short_system_name` | Phase 98 : profil CPU du tick par étape (dernier, moyenne, p95, max, part du tick) ; outil MCP `get_tick_profile` |
 | `sim_lod` | `crates/core/src/sim_lod.rs` | composants `SimLod` (`with_phase`, `ticks`, `period`, `hz`, `dt`), `SimViewer` ; ressources `SimLodConfig` (`period_at`), `SimLodStats` ; `sim_ticks`, `update_sim_lod` | Phase 99 : LOD de simulation (20 / 10 / 5 / 1 Hz selon la distance au joueur le plus proche, gel au-delà, rattrapage du temps écoulé) ; étape intégrée au tick (`sim_lod`), composants enregistrés par `Engine::new` ; outil MCP `sim_lod_config` |
 | `par` | `crates/core/src/par.rs` | `par_map`, `par_fill`, `par_for_each_mut`, `worker_threads`, `set_worker_threads` | Phase 98 : parallélisme déterministe (résultats dans l'ordre, identiques avec 1 ou N fils) ; phase 101 : réserve de fils persistante `rayon` (`join`, à la place de `bevy_tasks` dont la portée allouait à chaque appel), `par_fill` et `par_for_each_mut` sans allocation |
@@ -159,6 +160,7 @@ Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibli
 | `migrate` | `crates/core/src/migrate.rs` | `FileKind` (`steps`, `version`, `from_extension`), `ApplyStep`, `MigrationStep`, `Upgrade`, `upgrade`, `upgrade_text`, `for_each_component` | Phase 111 : conversion `.sescene` / `.seprefab` vers la version courante. Changer un format = ajouter une étape et garder un exemple dans `crates/core/tests/fixtures/` |
 | `session` | `crates/core/src/session.rs` | `Session`, `SessionTick`, `SessionHooks` (`channel`, `reset`, `busy`), `Fingerprint`, `world_fingerprint`, `ReplayOptions`, `SessionReport`, `Divergence`, `SESSION_EXTENSION` | Phase 111 : partie rejouable ; `Engine::start_recording`, `stop_recording`, `recording`, `replay_session`. Une brique qui garde un cache ou une entrée hors de l'ECS la déclare par `SessionHooks` (scripts : `se_script::add_session_hooks` ; joueurs : `se_net::add_session_hooks` ; physique et gameplay : à l'installation) |
 | `headless` | `crates/core/src/headless.rs` | `run_headless`, `HeadlessOptions` (`max_ticks`, `fast`), `HeadlessReport` | Boucle sans fenêtre, temps réel ou accélérée |
+| `asset_ids` | `crates/core/src/asset_ids.rs` | `asset_path` (chemin, ancien chemin ou `id:…` → fichier actuel), `asset_filter`, `register_asset_root`, `forget_asset_index`, `scan_assets`, `AssetScan`, `ScannedAsset`, `AssetChange`, `AssetMeta`, `ImportSettings`, `ImportRecord`, `ImportOutput`, `AssetIndex`, `IndexEntry`, `meta_path`, `is_tracked`, `is_asset_id`, `content_hash`, `META_EXTENSION`, `ASSET_INDEX_FILE` | Phase 133 : fiches `.semeta` et identifiants stables ; lecture seule, tous les chargeurs d'assets passent par `asset_path` |
 | `fs` | `crates/core/src/fs.rs` | `write_atomic` (ré-exporté à la racine) | Écriture atomique (temporaire voisin, fsync, renommage) : un plantage pendant l'écriture laisse l'ancien fichier intact. Utilisée pour scènes, `WriteFile`, cerveaux, tuiles du monde, ressources, données MCP |
 | `error` | `crates/core/src/error.rs` | `CoreError` | Erreurs lisibles (ex. « scène « x », entité n° 1 (« arbre ») : composant « Sprite » invalide… ») |
 
@@ -206,10 +208,11 @@ Données : `crates/matter/data/` (TOML), produites par `tools/materials/import_s
 
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
-| `command` | `crates/command/src/command.rs` | `Command` (`CreateEntity`, `DeleteEntity`, `SetComponent`, `RemoveComponent`, `WriteFile` (fichier annulable : texte ou base64), `Batch` ; `apply`, `kind` ; phase 102 : `apply_forward`, sans préparer l'inverse), `CommandOutput` | Modification du monde, JSON `{"type": "set_component", …}` ; `apply` renvoie l'inverse ; tout ou rien |
+| `command` | `crates/command/src/command.rs` | `Command` (`CreateEntity`, `DeleteEntity`, `SetComponent`, `RemoveComponent`, `WriteFile` (fichier annulable : texte ou base64), `MoveFile` (phase 133 : déplacement annulable, n'écrase jamais), `Batch` ; `apply`, `kind` ; phase 102 : `apply_forward`, sans préparer l'inverse), `CommandOutput` | Modification du monde, JSON `{"type": "set_component", …}` ; `apply` renvoie l'inverse ; tout ou rien |
 | `history` | `crates/command/src/history.rs` | `CommandHistory` (`execute`, `undo`, `redo`, `undo_len`, `redo_len`, `next_undo_source`, `clear`, `revision` (modifications du monde réussies, hors `WriteFile` seul : sert à l'éditeur pour « non enregistré »), champ `journal` ; phase 58 : `set_record_applied`, `take_applied` = commandes réellement appliquées, IDs résolus, pour la collaboration), `DEFAULT_HISTORY_LIMIT` | Exécution + piles undo/redo (1000 pas) |
 | `journal` | `crates/command/src/journal.rs` | `Journal` (`entries`, `since`, `len`), `JournalEntry`, `JournalAction`, `CommandSource` (`Editor`, `Mcp`, `Script`, `Engine`), `DEFAULT_JOURNAL_LIMIT` | Journal IA : source, commande, résultat |
-| `signals` | `crates/command/src/signals.rs` | `Signals` (`push`, `since`, `replace_since`, `last_seq`), `Signal` (`Contact`, `Zone`, `Click`, `Player`, `Arrive`, `Anim`, `Hurt`, `UiAction`, `UiChange`, `Message`), `SIGNAL_CAPACITY` | Phase 135 : file circulaire des événements du moteur, lue par les scripts (un curseur par lecteur) |
+| `signals` | `crates/command/src/signals.rs` | `Signals` (`push`, `since`, `replace_since`, `last_seq`), `Signal` (`Contact`, `Zone`, `Click`, `Player`, `Arrive`, `Anim`, `Hurt`, `Sense` (`SenseEvent`, phase 138), `UiAction`, `UiChange`, `Message`), `SIGNAL_CAPACITY` | Phase 135 : file circulaire des événements du moteur, lue par les scripts (un curseur par lecteur) |
+| `noise` | `crates/command/src/noise.rs` | `Noise`, `Noises` (`push`, `take`, `pending`, `replace_pending`, `recent`), `SOUND_DB`, `NOISE_CAPACITY` | Phase 138 : bruits du jeu, en dB à 1 m, lus par `se_senses` |
 | `matter` | `crates/command/src/matter.rs` | `MatterLibrary` (ressource ECS : `load`, `of`), `MatterRequest`, `matter_command` | Phase 152 : change la matière d'une entité en un seul lot annulable |
 | `id` | `crates/command/src/id.rs` | `EntityId`, `IdAllocator` (phase 58 : `starting_at`, `peek`), `resolve_ids` (dans `command.rs`), `assign_ids`, `entity_by_id`, `id_of`, `existing_ids`, `world_snapshot` ; phase 102 : `EntityIndex` (ressource, index vérifié `EntityId` → `Entity` tenu par `entity_by_id`) | IDs stables (jamais réutilisés, conservés par undo) ; recherche directe au lieu d'un parcours de toutes les entités |
 | `anim_api` | `crates/script/src/anim_api.rs` | (interne) `anim.set_param`, `anim.trigger`, `anim.play_emote`, `anim.ragdoll`, `anim.start_interaction`, `anim.push`, `anim.trip`, `anim.ragdoll_state` (phase 33 bis) | Phase 31 : raccourcis Luau vers les composants d'animation (via `Command`) ; test `crates/script/tests/anim_api.rs` |
@@ -261,6 +264,7 @@ Fonctions Luau qui ont besoin d'autres systèmes que `se_script`. `install(engin
 | `camera` | `crates/script_api/src/camera.rs` | `Camera2d`, `CameraFollow`, `ScriptCamera`, `camera_step`, `view_2d(world, alpha)`, `is_scripted` | `camera.get/place/follow/stop_follow/zoom` ; suivi amorti, interpolé au rendu |
 | `ui` | `crates/script_api/src/ui.rs` | `report_events` | `ui.open/close/current/screens/get/set` → `UiFlow` ; `on_ui_action`, `on_ui_change` |
 | `nav` | `crates/script_api/src/nav.rs` | `NavTrip`, `report_arrivals` | `nav.build/go_to/stop/state/path/nearest/random_point` ; `on_arrive` |
+| `senses` | `crates/script_api/src/senses.rs` | (interne) | `senses.give/mood/perceived/all/place/can_see/noise/forget` (phase 138) |
 | `net` | `crates/script_api/src/net.rs` | `NetRole`, `NetOutbox`, `OutgoingMessage`, `receive`, `SCRIPT_MESSAGE_KIND`, `MAX_MESSAGES_PER_TICK` | `net.role/players/send/broadcast/to_server/id/entity` ; côté serveur : `crates/server/src/script_net.rs`, côté client : `NetScripts` de `net_game.rs` |
 
 ### mcp (`se_mcp`)
@@ -296,6 +300,7 @@ Test phase 56 : `crates/mcp/tests/ui_tools.rs` (l'IA écrit un HUD et un menu pa
 | `populate` | `crates/mcp/src/populate.rs` | `install_populate` (composants + systèmes de navigation et de peuplement, appelé par l'éditeur et le client), `DEFAULT_KIT_PATH` ; (interne) `defs`, `call_populate` | Phase 28 : `city_generate`, `vegetation_scatter`, `vegetation_brush` (un `Command::Batch` par appel : `.sekit` + `.glb` manquants écrits par `WriteFile`, entités créées/supprimées) |
 | `nav` | `crates/mcp/src/nav.rs` | (interne) `defs`, `call_nav` | Phase 28 : `nav_build`, `nav_path`, `nav_add_obstacle`, `crowd_spawn`, `crowd_status` (étages compris : phase 137) |
 | `nav_levels` | `crates/mcp/src/nav_levels.rs` | (interne) `defs`, `call_nav_levels`, `arg_position`, `position_schema` (`[x, z]` ou `[x, y, z]`) | Phase 137 : `nav_tower_create`, `nav_link_add`, `nav_door_add`, `nav_door_set`, `nav_elevator_add`, `crowd_goto` |
+| `senses` | `crates/mcp/src/senses.rs` | (interne) `defs`, `call_senses` | Phase 138 : `senses_guard_create`, `senses_set`, `senses_get`, `senses_noise`, `senses_probe` ; **validation par IA** `crates/mcp/tests/senses_tools.rs` |
 | `environment` | `crates/mcp/src/environment.rs` | (interne) `defs`, `call_environment`, `TOOLS` | Phase 22 : `get_environment`, `set_weather`, `set_time_of_day`, `set_season`, `set_wind` (une action chacun, via `Command::SetComponent`, entité créée au besoin) |
 | `brain_train` | `crates/mcp/src/brain_train.rs` | (interne) `defs`, `call_brain_train` | Phase 67 : `brain_set_reward` (section `[training]` + récompense Luau vérifiée), `brain_record_demo` (`.sedemo`), `brain_train` (arrière-plan, ressource `BrainTrainer`), `brain_train_status` (courbe), `brain_stop`, `brain_eval` (cartes jamais vues), `brain_compare` (A/B, avant / après), `brain_freeze` (`confirm`, annulable) ; test `crates/mcp/tests/brain_training_tools.rs` |
 | `talk` | `crates/mcp/src/talk.rs` | (interne) `defs`, `call_talk`, `TalkTrainer` | Phase 68 : `talk_set_persona` (composant `TalkNpc`), `talk_add_lore` (section `[world]` du `.setalk` + ressource `TalkLore`), `talk_generate_dataset` (JSON, exemples de l'IA en plus), `talk_train` (affinage itératif en arrière-plan), `talk_status` (`stop`), `talk_save` (`confirm`, annulable), `talk_eval`, `talk_test` ; préfixe `talk_` car `dialogue_` est aux dialogues écrits ; test `crates/mcp/tests/talk_tools.rs` |
@@ -905,6 +910,8 @@ Se branche via `WindowRenderer::render_custom` / `OffscreenRenderer::render_cust
 
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
+| `panels::compat` | `crates/editor/src/panels/compat.rs` | `CompatWindow` ; `EditorState::project_file`, `upgrade_plan`, `announce_compat` | Phase 157 : fenêtre « Mettre à jour le projet » (aperçu, mise à jour, retour arrière) |
+| `asset_watch` | `crates/editor/src/asset_watch.rs` | `AssetWatch` (`poll`), `sync_assets` | Phase 133 : suit les fichiers déplacés, ajoutés ou modifiés hors de l'éditeur |
 | `main` | `crates/editor/src/main.rs` | `main()` | `cargo run -p editor [-- --project D|JEU.seproj] [--new-project] [--modkit KIT] [--scene F] [--seconds N]` (phase 86 : `--modkit` ouvre un jeu compilé à travers son kit de mod) ; config MCP dans `<projet>/.simpleengine/mcp.toml` ; clavier → jeu pendant la lecture quand la souris est sur le viewport |
 | `state` | `crates/editor/src/state.rs` | `EditorState` (champ `profiler` et `export_profile` (phase 63) ; `new`, `mode`, `execute`, `undo`, `redo`, `create_entity`, `delete_selected`, `open_scene`, `save_scene`, `play`, `pause`, `step`, `stop`, `update`, `start_mcp`, `stop_mcp`, `save_mcp_config`, `mcp_url`, `run_tool` / `run_tool_quiet` : un panneau appelle un outil MCP comme l'IA, client « editeur »), `PlayMode` | État de l'éditeur sans UI : moteur, historique, MCP, console ; Stop restaure la scène (IDs compris) |
 | `panels` | `crates/editor/src/panels.rs` | `EditorUi` (`show`, `show_window`, `detach`, `attach`, `os_windows`, `window_requests`), `Tab` (`ALL`, `from_title`), `WindowRequest`, `default_layout` | Barre de menus, barre d'outils, panneaux `egui_dock` (Viewport, Pixel art, Hiérarchie, Inspecteur, Console, Journal IA, Assets), fenêtre Paramètres > IA |
@@ -982,6 +989,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `mod_moddable_list`, `mod_set_moddable` (groupe « Greffe (mods) » ; case « moddable » du `.seproj`, seule la section `[mods]` est réécrite ; aussi panneau « Mods » de l'éditeur) | `crates/mcp/src/mods.rs` | 86 |
 | `nav_build`, `nav_path`, `nav_add_obstacle`, `crowd_spawn`, `crowd_status` | `crates/mcp/src/nav.rs` | 28 |
 | `nav_tower_create`, `nav_link_add`, `nav_door_add`, `nav_door_set`, `nav_elevator_add`, `crowd_goto` | `crates/mcp/src/nav_levels.rs` | 137 |
+| `senses_guard_create`, `senses_set`, `senses_get`, `senses_noise`, `senses_probe` | `crates/mcp/src/senses.rs` | 138 |
 | `get_environment`, `set_weather`, `set_time_of_day`, `set_season`, `set_wind` | `crates/mcp/src/environment.rs` | 22 |
 | `ui_list`, `ui_get`, `ui_set`, `ui_click`, `ui_input`, `ui_open`, `ui_get_screen`, `ui_write_screen`, `ui_list_templates`, `ui_import_template` (groupe « interface ») | `crates/mcp/src/ui.rs` | 56 |
 | `list_project_templates`, `create_project`, `list_projects`, `open_project`, `list_examples`, `open_example`, `play_multiplayer`, `stop_multiplayer`, `read_console` (éditeur seulement) | `crates/editor/src/mcp_tools.rs` | 108 |
@@ -1009,9 +1017,11 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | Extension | Lecture | Écriture | Fichier |
 |---|---|---|---|
 | `.sescene` | `se_core::load_scene` | `se_core::save_scene` | `crates/core/src/scene.rs` |
+| `.semeta` | `se_core::AssetMeta::from_toml` | `AssetMeta::to_toml` (écrite par `se_assetpipe::ids`) | `crates/core/src/asset_ids.rs` |
 | `.seprefab` | `se_core::load_prefab` / `resolve_prefab_file` | `PrefabFile::to_json` (outils MCP `prefab_create`, `prefab_variant`) | `crates/core/src/prefab.rs` |
 | `.semat` | `se_matter::Library::for_assets` | `se_matter::CustomMaterial::to_semat` (outil MCP `matter_define`) | `crates/matter/src/parse.rs` |
 | `.ktx2` (BC7 + zstd) | `se_render::ImageData::from_file` / `ktx2::read_ktx2` | `se_render::ktx2::write_ktx2` | `crates/render/src/ktx2.rs` |
+| `upgrade` | `crates/build/src/upgrade.rs` | `plan`, `plan_with`, `UpgradePlan` (`ops`, `summary`), `FileChange`, `ManualChange`, `apply`, `rollback`, `backups`, `Backup`, `stamp`, `set_engine`, `find_project`, `BACKUP_DIR` | Phase 157 : mise à jour d'un projet avec aperçu, sauvegarde et retour arrière |
 | `.seproj` (phase 84 : `vr = true`) | `ProjectFile::to_toml` | `crates/build/src/project.rs` |
 | `.sepak` | `se_build::mount_pak` | `se_build::write_pak` | `crates/build/src/pak.rs` |
 | `input.toml` | `se_input::InputMap::load` | `InputMap::to_toml_string` | `crates/input/src/map.rs` |
@@ -1098,20 +1108,33 @@ Tests : `crates/build/tests/pak_dist.rs` (aller-retour build → montage, déter
 Tests : `crates/web/tests/session.rs` (session + joueur PC sur un vrai serveur, UDP) ; `crates/web/tests/browser.mjs` (validation : Chromium + Playwright, WebSocket/WebGL2 puis WebTransport/WebGPU, à côté d'un joueur PC `client --connect` ; scénarios 2D, 3D et mode sécurisé avec jetons de `admin_connect_token`) ; `crates/net/tests/web_token.rs` (jetons web, feature `web`). CI : job « Client navigateur (wasm32) » (clippy sur la cible wasm32). WebGPU dans Chromium sans écran : lancer le test avec un écran (`DISPLAY`, Xvfb), sinon le GPU est perdu à la première image.
 Phase 60 : `ProjectFile.pipeline` = `PipelineSettings` (`[pipeline]` : `keep`, `strip_unused`, `atlas`, `textures` = `auto|bc7|png`, `minify_json`) ; `BuildOptions.optimize` (`sebuild --no-optimize` pour l'ancien comportement) ; `write_pak_with` + `PakCompression` (`Deflate`, `Zstd`) ; `BuildReport.pipeline`. Exemple chiffré : `cargo run -p se_build --example pipeline_report -- dossier` (`report.json`, `atlas.png`, BC7 avant/après).
 
+### se_compat (`crates/compat`) — compatibilité dans le temps (phase 157)
+Règle publique : `docs/compatibilite.md`. Tests : `crates/server/tests/public_api.rs` (retraits sans remplacement, `SE_FREEZE_API=1` pour figer), `crates/server/tests/temoins.rs` (projets de chaque version publiée, `tests/temoins/`). Avant une publication : `scripts/figer-version.sh`.
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `version` | `crates/compat/src/version.rs` | `ENGINE_VERSION`, `engine_version`, `Version` (`earliest_removal`), `Relation`, `relation` | Version du moteur et d'un projet |
+| `replaced` | `crates/compat/src/replaced.rs` | `Replacements` (`shipped`, `find`, `of`, `explain`), `Replaced` (`served_by`, `message`, `writing`), `Kind` | Table `data/remplacements.toml` des écritures remplacées ; lue par `se_ecs` (composants), `se_script` (`compat_api`), `se_mcp` (`replaced`) |
+| `surface` | `crates/compat/src/surface.rs` | `PublicApi`, `McpSurface`, `FormatSurface`, `published_apis`, `breaks` | API publique figée (`api/<version>.json`) et ruptures |
+| `rewrite` | `crates/compat/src/rewrite.rs` | `rewrite_luau`, `Rewrite`, `ManualFix` | Réécrit les appels dépassés d'un script |
+
 ### assetpipe (`se_assetpipe`, phase 60)
 
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
 | racine | `crates/assetpipe/src/lib.rs` | `encode_png`, ré-exports | Point d'entrée |
 | `refs` | `crates/assetpipe/src/refs.rs` | `analyze`, `UsageReport` (`summary`, `only_sprite_data`), `UnusedAsset`, `UnusedReason`, `Reference`, `RefKind`, `list_files`, `ENGINE_FILES`, `EDITOR_SOURCES` | Graphe des références (scènes, prefabs, JSON, TOML, chaînes Luau) depuis des racines ; assets inutilisés avec raison, références cassées |
+| `ids` | `crates/assetpipe/src/ids.rs` | `plan_sync`, `SyncReport`, `plan_move`, `plan_import`, `ImportPlan`, `plan_settings`, `outdated_sources`, `broken_links`, `BrokenLink`, `sheet_of`, `relink_value`, `runtime_index`, `FilePlan` (`apply`, `links`), `FileOp`, `Relink` | Phase 133 : fiches, déplacement d'assets, réécriture des liens (JSON, TOML, Luau, `.seproj`) sans toucher à la mise en forme, réimport des seules sources modifiées ; calcule un plan, n'écrit rien |
 | `atlas` | `crates/assetpipe/src/atlas.rs` | `pack`, `build_atlas`, `build_atlas_from_files`, `atlas_png`, `rewrite_sprites`, `Atlas`, `AtlasTable` | Rangement en étagères maison, marge anti-fuite, réécriture `Sprite.image` + `region` |
-| `textures` | `crates/assetpipe/src/textures.rs` | `TextureMode` (`Auto`, `Bc7`, `Png`), `rgba_to_ktx2`, `compress_file`, `should_compress`, `png_size`, `ktx2_path`, `CompressedTexture` | PNG → KTX2 BC7 + zstd (pas pour le pixel art `nearest` en mode `auto`) |
+| `textures` | `crates/assetpipe/src/textures.rs` | `TextureMode` (`Auto`, `Bc7`, `Png`), `rgba_to_ktx2`, `compress_file`, `compress_file_cached` (cache par empreinte, phase 133), `shrink_file`, `should_compress`, `png_size`, `ktx2_path`, `CompressedTexture` | PNG → KTX2 BC7 + zstd (pas pour le pixel art `nearest` en mode `auto`) |
 | `import` | `crates/assetpipe/src/import.rs` | `import_file`, `import_psd`, `import_aseprite_files`, `convert_fbx`, `find_blender`, `BlenderRunner`, `SourceKind`, `ImportedFile` | PSD → PNG (aplati ou calque par calque), Aseprite → PNG + `.seanim` (via `se_pixel`), FBX → `.glb` par Blender (`SE_BLENDER`, `blender` du PATH ou module `bpy`) |
 | `optimize` | `crates/assetpipe/src/optimize.rs` | `optimize`, `PipelineOptions` (`for_scene`), `PipelineReport` (`summary`, `reduction_percent`), `AtlasInfo` | Applique le tout à une copie des assets avant l'archive |
 | `error` | `crates/assetpipe/src/error.rs` | `PipeError` | « Blender introuvable ; installer … » |
 
 Codec KTX2 / BC7 : `crates/render/src/ktx2.rs` (`encode_bc7`, `decode_bc7`, `encode_bc7_block`, `decode_bc7_block`, `write_ktx2`, `read_ktx2`, `Ktx2Texture`, `TextureFormat`) ; `ImageData::from_file` lit les `.ktx2` (`from_ktx2_bytes`, `bc7_blocks`, `to_png`), envoi BC7 direct au GPU si `TEXTURE_COMPRESSION_BC`, sinon décodage RGBA.
 Outils MCP (`crates/mcp/src/assetpipe.rs`, groupes « assets » et « prefabs ») : `find_unused_assets`, `asset_report`, `build_atlas`, `compress_textures`, `import_asset`, `prefab_create`, `prefab_variant`, `prefab_instantiate` (écritures par `Command::WriteFile`, instanciation par `Command::Batch`, tout annulable ; `confirm` avant écrasement).
+Outils MCP de la phase 157 (`crates/mcp/src/upgrade.rs`, groupe « compatibilité ») : `project_compat`, `upgrade_project`, `rollback_project`. Les anciens noms d'outils et d'arguments sont traduits par `crates/mcp/src/replaced.rs`.
+Outils MCP de la phase 133 (`crates/mcp/src/asset_links.rs`, groupe « assets », `plan_command` partagé avec l'éditeur) : `asset_info`, `asset_sync`, `asset_move`, `asset_import_settings`, `asset_reimport`. **Validation** : `crates/client/tests/asset_links.rs` (100 fichiers du projet de démo déplacés à la main puis par MCP, images identiques).
 Tests : unitaires du crate, `crates/mcp/tests/assetpipe_tools.rs` (l'IA pilote tout le pipeline par MCP), **validation** `crates/client/tests/asset_pipeline.rs` (data.sepak du jeu de démo 721 712 → 70 588 octets, −90 %, et le jeu optimisé se lance seul avec ses 1000 entités).
 
 ### platform (`se_platform`)
@@ -1386,6 +1409,20 @@ Tests : `crates/gen/tests/village.rs` (validation : 20 objets importés par le l
 
 Outils MCP (`crates/mcp/src/gamegen.rs`, groupe « jeu complet ») : `list_game_templates`, `create_game`, `list_games`, `get_game`, `generate_level`, `create_npc`, `create_quest`, `balance_game` (jeux dans `<racine>/games/<nom>/`, `confirm` pour remplacer).
 Tests : `crates/gamegen/tests/rp_multijoueur.rs` (validation : une phrase → vrai serveur + 2 vrais clients UDP ; embauche, quête, paie décidées par le serveur), `crates/mcp/tests/game_tools.rs`. Démo : `cargo run -p se_gamegen --example rp -- <dossier>`.
+### senses (`se_senses`) — phase 138
+
+`install(engine)` (client, éditeur, serveur, par `se_script_api`). Un PNJ avec `Senses` reçoit `Perception` ; événements par `Signal::Sense`.
+
+| Module | Fichier | Éléments publics | Notes |
+|---|---|---|---|
+| `component` | `crates/senses/src/component.rs` | composants `Senses` (`Sight`, `Hearing`), `Perception` (`focus`, `place`), `NoiseMaker`, `SeeThrough` ; `Percept`, `PerceivedBy`, `Mood`, `place_names`, `MAX_PERCEPTS` | Lieux `@perceived`, `@search`, `@home`, `@patrol` pour les arbres et Instinct |
+| `sight` | `crates/senses/src/sight.rs` | `look`, `Look` | Portée, angle, trois rayons |
+| `hearing` | `crates/senses/src/hearing.rs` | `hear`, `Heard`, `level_at`, `audible_range`, `WALL_LOSS_DB`, `MAX_AUDIBLE_RANGE` | Décibels, murs, détour par le navmesh |
+| `noise` | `crates/senses/src/noise.rs` | `STEP_DB` | Pas (animés ou déduits), chocs, émetteurs sonores |
+| `system` | `crates/senses/src/system.rs` | `install`, `senses_step`, `register_senses_components`, `Body`, `SensesStats`, `senses_threshold` | Humeur, recherche, abandon ; ordre par `EntityId` |
+
+Tests : `crates/senses/tests/senses.rs`, **validation** `crates/gameplay/tests/guard.rs` et, par IA, `crates/mcp/tests/senses_tools.rs` ; `crates/brain/tests/senses.rs` (Instinct). Cerveau intégré `sentinelle` : `crates/gameplay/src/npc/sentinel.json`.
+
 ### nav (`se_nav`) — phases 28 et 137
 | `ground` | `crates/nav/src/ground.rs` | trait `Ground` (hauteur, pente, zones interdites), `FlatGround`, `HeightGrid` (`from_fn`) | Le sol vu par la navigation ; `se_terrain::Terrain` et `se_terrain::ReliefView` (phase 83, sol à l'altitude de l'agent) l'implémentent (eau et trous bloqués ; ressource `NavGroundSource`) |
 | `shape` | `crates/nav/src/shape.rs` | `ObstacleShape` (`box` / `circle`), `Footprint` (`rect`, `contains`, `aabb`) | Empreintes au sol |

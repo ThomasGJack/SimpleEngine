@@ -89,7 +89,7 @@ pub fn save_brain(root: &Path, rel: &str, spec: &mut BrainSpec, net: &Network) -
 /// # Errors
 /// Fichier absent, TOML invalide, poids modifiés (empreinte) ou de mauvaise forme.
 pub fn load_brain(root: &Path, rel: &str) -> BrainResult<LoadedBrain> {
-    let path = root.join(rel);
+    let path = se_core::asset_path(root, rel);
     let text = std::fs::read_to_string(&path).map_err(|source| BrainError::Io {
         path: rel.to_owned(),
         source,

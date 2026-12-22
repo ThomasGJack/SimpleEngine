@@ -65,6 +65,8 @@ client = { path = "../client" }
 # Phase 115 : le client navigateur marche dans la ville (test personnage_ville).
 se_web = { path = "../web" }
 renet2_netcode.workspace = true
+editor = { path = "../editor" }
+se_compat.workspace = true
 se_render.workspace = true
 # Phase 100 : entraînement du dictionnaire zstd (exemple train_net_dictionary).
 zstd = { workspace = true, features = ["zdict_builder"] }

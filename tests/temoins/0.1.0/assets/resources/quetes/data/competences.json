@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "skills": [
+    { "id": "recolte", "name": "Récolte", "xp_base": 100 },
+    { "id": "artisanat", "name": "Artisanat", "xp_base": 100 },
+    { "id": "cuisine", "name": "Cuisine", "xp_base": 80 },
+    { "id": "chasse", "name": "Chasse", "xp_base": 120 },
+    { "id": "commerce", "name": "Commerce", "xp_base": 150 },
+    { "id": "medecine", "name": "Médecine", "xp_base": 150 }
+  ],
+  "jobs": [
+    { "id": "bucheron", "name": "Bûcheron", "skill": "recolte", "salary": 8, "pay_every": 60, "xp_per_pay": 10 },
+    { "id": "forgeron", "name": "Forgeron", "skill": "artisanat", "min_level": 2, "salary": 14, "pay_every": 60, "xp_per_pay": 12 },
+    { "id": "boulanger", "name": "Boulanger", "skill": "cuisine", "salary": 10, "pay_every": 60, "xp_per_pay": 10 },
+    { "id": "chasseur", "name": "Chasseur", "skill": "chasse", "min_level": 1, "salary": 12, "pay_every": 60, "xp_per_pay": 10 },
+    { "id": "marchand", "name": "Marchand", "skill": "commerce", "min_level": 3, "salary": 20, "pay_every": 60, "xp_per_pay": 8 },
+    { "id": "medecin", "name": "Médecin", "skill": "medecine", "min_level": 3, "salary": 25, "pay_every": 60, "xp_per_pay": 8 }
+  ]
+}

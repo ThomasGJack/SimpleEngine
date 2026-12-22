@@ -5,7 +5,7 @@
 //! - `send_script_event` : provoque un clic, une entrée en zone, une arrivée de joueur ou un
 //!   message, pour essayer un script sans jouer la scène à la main.
 
-use se_command::{EntityId, Signal, Signals, entity_by_id, existing_ids};
+use se_command::{EntityId, SenseEvent, Signal, Signals, entity_by_id, existing_ids};
 use se_script::{GlobalScriptStates, Script, ScriptState, Zone, ZoneOccupants};
 use serde_json::{Map, Value, json};
 
@@ -13,7 +13,7 @@ use crate::dispatch::{Out, ToolContext, arg_str, json_text};
 use crate::tools::object;
 use crate::{Permission, ToolContent, ToolDef};
 
-const EVENTS: [&str; 11] = [
+const EVENTS: [&str; 15] = [
     "click",
     "enter",
     "exit",
@@ -21,6 +21,10 @@ const EVENTS: [&str; 11] = [
     "contact_end",
     "anim_event",
     "hurt",
+    "see",
+    "lose",
+    "hear",
+    "give_up",
     "player_join",
     "player_leave",
     "message",
@@ -167,6 +171,23 @@ impl ToolContext<'_> {
                     .ok_or("argument « data » requis : dégâts (nombre)")?
                     as f32,
                 by: other,
+            },
+            "see" | "lose" | "hear" | "give_up" => Signal::Sense {
+                entity: need(id, "id")?,
+                event: match event.as_str() {
+                    "see" => SenseEvent::See,
+                    "lose" => SenseEvent::Lose,
+                    "hear" => SenseEvent::Hear,
+                    _ => SenseEvent::GiveUp,
+                },
+                other,
+                kind: text("name").unwrap_or_default(),
+                position: match args.get("data").filter(|v| !v.is_null()) {
+                    Some(v) => serde_json::from_value(v.clone()).map_err(|_| {
+                        format!("argument « data » : position [x, y, z] attendue, reçu {v}")
+                    })?,
+                    None => [0.0; 3],
+                },
             },
             "player_join" | "player_leave" => Signal::Player {
                 player: need(id, "id")?,

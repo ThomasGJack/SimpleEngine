@@ -157,6 +157,7 @@ impl EditorState {
         mcp_config_path: impl Into<PathBuf>,
     ) -> anyhow::Result<Self> {
         let assets_root = assets_root.into();
+        se_core::register_asset_root(&assets_root);
         let mut engine = Engine::new(se_core::DEFAULT_TICK_RATE)?;
         register_script_component(&mut engine.registry)?;
         se_physics::register_physics_components(&mut engine.registry)?;
@@ -605,8 +606,55 @@ impl EditorState {
                 self.scene_path = Some(path);
                 self.mark_saved();
                 self.discard_autosave();
+                // Phase 157 : le projet porte la version du moteur qui l'a enregistré.
+                if let Ok(file) = self.project_file()
+                    && let Err(e) = se_build::upgrade::stamp(&file)
+                {
+                    self.say(Severity::Warn, e.to_string());
+                }
             }
             Err(e) => self.say(Severity::Error, e.to_string()),
+        }
+    }
+
+    /// Fichier `.seproj` du projet ouvert (phase 157).
+    ///
+    /// # Errors
+    /// Aucun projet, ou plusieurs dans le même dossier.
+    pub fn project_file(&self) -> Result<PathBuf, String> {
+        if let Some(project) = &self.project {
+            return Ok(project.file.clone());
+        }
+        let dir = self
+            .assets_root
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        se_build::upgrade::find_project(dir, None).map_err(|e| e.to_string())
+    }
+
+    /// Mise à jour proposée pour le projet ouvert (phase 157), sans rien écrire.
+    ///
+    /// # Errors
+    /// Projet absent ou illisible.
+    pub fn upgrade_plan(&self) -> Result<se_build::upgrade::UpgradePlan, String> {
+        let file = self.project_file()?;
+        se_build::upgrade::plan(&file).map_err(|e| e.to_string())
+    }
+
+    /// À l'ouverture : prévient si le projet vient d'une autre version du moteur (phase 157).
+    pub fn announce_compat(&mut self) {
+        if self.project_file().is_err() {
+            return;
+        }
+        match self.upgrade_plan() {
+            Ok(plan) if plan.newer => self.say(Severity::Error, plan.summary()),
+            Ok(plan) if !plan.is_empty() || !plan.manual.is_empty() => {
+                let text = format!("{} — Fichier > Mettre à jour le projet…", plan.summary());
+                self.say(Severity::Info, text);
+            }
+            Ok(_) => {}
+            Err(e) => self.say(Severity::Warn, e),
         }
     }
 

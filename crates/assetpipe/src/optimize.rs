@@ -3,16 +3,19 @@
 //!
 //! Les sources du projet ne sont jamais modifiées : tout se passe dans une copie (`out`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+use se_core::ImportSettings;
 use serde::Serialize;
 use serde_json::Value;
 
 use crate::PipeError;
 use crate::atlas::{AtlasTable, MAX_ATLAS_ITEM, build_atlas_from_files, rewrite_sprites};
 use crate::refs::{RefKind, UnusedAsset, UsageReport, analyze, list_files};
-use crate::textures::{CompressedTexture, TextureMode, compress_file, png_size, should_compress};
+use crate::textures::{
+    CompressedTexture, TextureMode, compress_file_cached, png_size, should_compress, shrink_file,
+};
 
 /// Fichier témoin d'un dossier produit par le pipeline (seul cas où il est vidé).
 pub const PIPELINE_MARKER: &str = ".se-pipeline";
@@ -34,6 +37,9 @@ pub struct PipelineOptions {
     pub linear_filter: bool,
     /// Réécrit les JSON de données sans espaces.
     pub minify_json: bool,
+    /// Suit le réglage `compress` de chaque fiche d'asset. Désactivé quand les mods peuvent
+    /// remplacer les images : elles gardent alors leur nom et leur format.
+    pub asset_compression: bool,
 }
 
 impl PipelineOptions {
@@ -47,6 +53,7 @@ impl PipelineOptions {
             textures: TextureMode::Auto,
             linear_filter: false,
             minify_json: true,
+            asset_compression: true,
         }
     }
 }
@@ -190,6 +197,53 @@ fn replace_strings(value: &mut Value, from: &str, to: &str) -> bool {
     }
 }
 
+/// Textures compressées gardées d'un build à l'autre, relatif aux assets (dossier caché,
+/// hors Git et hors build).
+const TEXTURE_CACHE_DIR: &str = ".simpleengine/textures";
+/// Une entrée du cache inutilisée depuis ce délai est supprimée.
+const TEXTURE_CACHE_AGE: std::time::Duration = std::time::Duration::from_hours(30 * 24);
+
+/// Supprime les vieilles entrées du cache que ce build n'a pas utilisées.
+fn purge_cache(cache: &Path, used: &BTreeSet<String>) {
+    for entry in std::fs::read_dir(cache).into_iter().flatten().flatten() {
+        let old = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age > TEXTURE_CACHE_AGE);
+        if old && !used.contains(entry.file_name().to_string_lossy().as_ref()) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// `true` si un JSON de `out` découpe l'image `rel` en pixels (région de sprite, tuiles,
+/// images d'animation) : la réduire décalerait les zones.
+fn cut_in_pixels(out: &Path, rel: &str) -> Result<bool, PipeError> {
+    fn cuts(value: &Value, rel: &str) -> bool {
+        match value {
+            Value::Array(items) => items.iter().any(|v| cuts(v, rel)),
+            Value::Object(map) => {
+                let here = map.values().any(|v| v.as_str() == Some(rel));
+                let zones = ["region", "tile_px", "frame_size"]
+                    .iter()
+                    .any(|k| map.get(*k).is_some_and(|v| !v.is_null()));
+                (here && zones) || map.values().any(|v| cuts(v, rel))
+            }
+            _ => false,
+        }
+    }
+    for file in list_files(out)?.into_iter().filter(|f| is_data_json(f)) {
+        let path = out.join(&file);
+        let text = std::fs::read_to_string(&path).map_err(|e| PipeError::io(&path, &e))?;
+        if serde_json::from_str::<Value>(&text).is_ok_and(|v| cuts(&v, rel)) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Exécute le pipeline : lit `assets`, écrit la copie optimisée dans `out` (créé ; vidé
 /// seulement s'il vient d'un pipeline précédent).
 ///
@@ -232,12 +286,46 @@ pub fn optimize(
         std::fs::copy(&src, &dst).map_err(|e| PipeError::io(&src, &e))?;
     }
 
+    // 1 bis. Fiches d'asset (phase 133) : liens par identifiant ou ancien chemin remplacés
+    // par le chemin actuel, puis réglages d'import de chaque image.
+    let links = crate::ids::settle_links(assets, out)?;
+    if links > 0 {
+        report
+            .steps
+            .push(format!("{links} lien(s) vers des assets déplacés suivis"));
+    }
+    let mut imports: BTreeMap<&str, ImportSettings> = BTreeMap::new();
+    for rel in keep
+        .iter()
+        .filter(|f| f.to_ascii_lowercase().ends_with(".png"))
+    {
+        if assets.join(se_core::meta_path(rel)).is_file() {
+            let import = crate::ids::sheet_of(assets, rel)?.import;
+            if !import.is_default() {
+                imports.insert(rel, import);
+            }
+        }
+    }
+    for (rel, max) in imports.iter().filter_map(|(r, i)| Some((*r, i.max_size?))) {
+        if cut_in_pixels(out, rel)? {
+            report.steps.push(format!(
+                "« {rel} » gardée en pleine taille : une scène ou une animation y découpe des zones en pixels"
+            ));
+        } else if let Some((w, h)) = shrink_file(out, rel, max)? {
+            report
+                .steps
+                .push(format!("« {rel} » réduite à {w}×{h} (max_size = {max})"));
+        }
+    }
+
     // 2. Atlas des petites images utilisées uniquement par des Sprite de scènes/prefabs.
     if options.atlas {
         let mut candidates: Vec<String> = keep
             .iter()
             .filter(|f| f.to_ascii_lowercase().ends_with(".png"))
             .filter(|f| all_refs(&usage, f, |k| k == RefKind::SpriteImage))
+            // Une image réglée à part (compression, filtre, taille) garde son fichier.
+            .filter(|f| !imports.contains_key(f.as_str()))
             .filter(|f| {
                 png_size(&assets.join(f))
                     .is_ok_and(|(w, h)| w <= MAX_ATLAS_ITEM && h <= MAX_ATLAS_ITEM)
@@ -289,7 +377,11 @@ pub fn optimize(
     }
 
     // 3. Textures KTX2 BC7 (images référencées seulement par des données JSON).
-    if options.textures != TextureMode::Png {
+    let compress_of = |i: &ImportSettings| i.compress.clone().filter(|_| options.asset_compression);
+    let bc7_wanted = |i: &ImportSettings| compress_of(i).is_some_and(|c| c != "png");
+    if options.textures != TextureMode::Png || imports.values().any(bc7_wanted) {
+        let cache = assets.join(TEXTURE_CACHE_DIR);
+        let mut cached = BTreeSet::new();
         let atlas_image = report.atlas.as_ref().map(|a| a.image.clone());
         let mut candidates: Vec<String> = keep
             .iter()
@@ -305,14 +397,25 @@ pub fn optimize(
         candidates.extend(atlas_image);
         for rel in candidates {
             let (w, h) = png_size(&out.join(&rel))?;
-            if !should_compress(options.textures, w, h, options.linear_filter) {
+            let import = imports.get(rel.as_str());
+            let mode = match import.and_then(compress_of) {
+                Some(m) => TextureMode::parse(&m)?,
+                None => options.textures,
+            };
+            let linear = match import.and_then(|i| i.filter.as_deref()) {
+                Some(f) => f == "linear",
+                None => options.linear_filter,
+            };
+            if !should_compress(mode, w, h, linear) {
                 continue;
             }
-            let done = compress_file(out, &rel)?;
+            let (done, entry) = compress_file_cached(out, &rel, Some(&cache))?;
+            cached.extend(entry);
             edit_json(out, |v| replace_strings(v, &rel, &done.output))?;
             let _ = std::fs::remove_file(out.join(&rel));
             report.textures.push(done);
         }
+        purge_cache(&cache, &cached);
         if !report.textures.is_empty() {
             let vram: u64 = report
                 .textures
@@ -431,5 +534,108 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(e.contains("refus"), "{e}");
+    }
+    #[test]
+    fn sheets_drive_links_size_filter_and_compression() {
+        let base = std::env::temp_dir().join(format!("se_opt_ids_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let assets = base.join("assets");
+        let w = |rel: &str, bytes: &[u8]| {
+            let p = assets.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, bytes).unwrap();
+        };
+        w("img/a.png", &png(64, 64, [255, 0, 0, 255]));
+        w("img/b.png", &png(64, 32, [0, 255, 0, 255]));
+        w("img/c.png", &png(16, 16, [0, 0, 255, 255]));
+        crate::ids::plan_sync(&assets, false)
+            .unwrap()
+            .plan
+            .apply()
+            .unwrap();
+        let id = crate::ids::sheet_of(&assets, "img/b.png").unwrap().id;
+        // `a` déplacée à la main après coup, `b` désignée par identifiant.
+        w(
+            "scenes/main.sescene",
+            format!(
+                r#"[{{"Sprite": {{"image": "img/a.png"}}}}, {{"Sprite": {{"image": "id:{id}"}}}},
+                {{"Sprite": {{"image": "img/c.png", "region": [0, 0, 8, 8]}}}}]"#
+            )
+            .as_bytes(),
+        );
+        std::fs::create_dir_all(assets.join("deco")).unwrap();
+        std::fs::rename(assets.join("img/a.png"), assets.join("deco/a.png")).unwrap();
+        for (rel, import) in [
+            (
+                "img/b.png",
+                ImportSettings {
+                    compress: Some("bc7".into()),
+                    max_size: Some(16),
+                    ..ImportSettings::default()
+                },
+            ),
+            (
+                "img/c.png",
+                ImportSettings {
+                    filter: Some("linear".into()),
+                    max_size: Some(8),
+                    ..ImportSettings::default()
+                },
+            ),
+        ] {
+            crate::ids::plan_settings(&assets, rel, import)
+                .unwrap()
+                .apply()
+                .unwrap();
+        }
+        let out = base.join("out");
+        let options = PipelineOptions::for_scene("scenes/main.sescene");
+        let report = optimize(&assets, &out, &options).unwrap();
+        let scene = std::fs::read_to_string(out.join("scenes/main.sescene")).unwrap();
+        assert!(
+            scene.contains("\"deco/a.png\"") && scene.contains("\"img/b.ktx2\""),
+            "{scene}"
+        );
+        assert_eq!(report.textures.len(), 1, "seule b demande BC7");
+        assert_eq!(report.textures[0].vram_after, 16 * 8, "b réduite à 16×8");
+        assert_eq!(png_size(&out.join("img/c.png")).unwrap(), (16, 16));
+        assert!(
+            report.steps.iter().any(|s| s.contains("pleine taille")),
+            "{:?}",
+            report.steps
+        );
+        assert_eq!(
+            se_core::asset_filter(&out, "img/c.png").as_deref(),
+            Some("linear")
+        );
+        assert!(!out.join("img/b.png.semeta").exists());
+        // Deuxième build : la texture vient du cache.
+        let cache = assets.join(TEXTURE_CACHE_DIR);
+        let entry = std::fs::read_dir(&cache)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let stamp = std::fs::metadata(&entry).unwrap().modified().unwrap();
+        optimize(&assets, &out, &options).unwrap();
+        assert_eq!(std::fs::read_dir(&cache).unwrap().count(), 1);
+        assert_eq!(
+            std::fs::metadata(&entry).unwrap().modified().unwrap(),
+            stamp
+        );
+        // Images remplaçables par un mod : ni conversion, ni changement de nom.
+        let moddable = PipelineOptions {
+            textures: TextureMode::Png,
+            asset_compression: false,
+            ..options
+        };
+        assert!(
+            optimize(&assets, &out, &moddable)
+                .unwrap()
+                .textures
+                .is_empty()
+        );
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
