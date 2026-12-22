@@ -74,7 +74,7 @@ Composant `PointLight`, outil MCP `light_add` :
 
 L'avant d'une lampe est son axe −Z ; un tube suit son axe X. `visible` montre la surface lumineuse d'un panneau ou d'un tube.
 
-- `lumens` : le flux écrit sur l'emballage. Une ampoule de salon donne environ 800 lm, un phare 1 000 à 1 500 lm, un tube de 1,2 m 2 500 lm. Sans `lumens`, `intensity` garde le réglage libre d'avant (1 = 100 candelas).
+- `lumens` : le flux écrit sur l'emballage. Une ampoule de salon donne environ 800 lm, un phare 1 000 à 1 500 lm, un tube de 1,2 m 2 500 lm. Sans `lumens`, `intensity` garde le réglage libre d'avant (1 = 100 candelas). Une `intensity` de 0 éteint la lampe dans tous les cas.
 - `lux` sur le soleil : 100 000 en plein midi, 400 au lever du jour.
 - `ies` : fichier photométrique du fabricant, posé dans les assets (exemple : `assets/lights/applique.ies`). Le flux vient du fichier si `lumens` est absent.
 

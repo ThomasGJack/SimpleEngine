@@ -1,6 +1,7 @@
 //! Lumières d'une image : cascades, ombres réutilisées, sondes et Myriade.
 
 use super::*;
+use glam::Vec3Swizzles;
 
 /// Phase 105 : rayons d'ombre par pixel d'une image isolée (une image continue en lance un
 /// ou deux et compte sur le TAA).
@@ -43,15 +44,25 @@ pub(super) fn select_shadowed_lights(
     max_maps: usize,
     slots: &mut [Option<(Vec3, f32)>; MAX_SHADOWED_POINT_LIGHTS],
 ) -> Vec<(usize, f32)> {
-    let mut candidates: Vec<(usize, f32)> = points
+    let mut candidates: Vec<(usize, (f32, f32))> = points
         .iter()
         .enumerate()
         .filter(|(_, (_, p))| {
             p.shadows && camera.sphere(p.position, p.range) != crate::three::cull::Side::Outside
         })
-        .map(|(i, (_, p))| (i, (p.position.distance(eye) - p.range).max(0.0)))
+        .map(|(i, (_, p))| {
+            let away = p.position.distance(eye);
+            // Dans la portée de plusieurs lampes, la plus proche d'abord.
+            (i, ((away - p.range).max(0.0), away))
+        })
         .collect();
-    candidates.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
+    candidates.sort_by(|a, b| {
+        let ((gap_a, away_a), (gap_b, away_b)) = (a.1, b.1);
+        gap_a
+            .total_cmp(&gap_b)
+            .then(away_a.total_cmp(&away_b))
+            .then(a.0.cmp(&b.0))
+    });
     candidates.truncate(max_maps.min(MAX_SHADOWED_POINT_LIGHTS));
     let n = candidates.len();
     let importance = |rank: usize| {
@@ -100,6 +111,35 @@ pub(super) fn select_shadowed_lights(
         slots[slot] = Some((points[i].1.position, points[i].1.range));
     }
     out
+}
+
+/// Vrai si la face `face` de la carte d'ombre de `p` éclaire quelque chose que la caméra peut voir.
+pub(super) fn face_matters(p: &PointLight, face: usize, camera: &Frustum) -> bool {
+    let axis = [
+        Vec3::X,
+        Vec3::NEG_X,
+        Vec3::Y,
+        Vec3::NEG_Y,
+        Vec3::Z,
+        Vec3::NEG_Z,
+    ][face.min(5)];
+    // Hors du cône d'un projecteur : une face couvre jusqu'à 54,74° autour de son axe.
+    if p.shape.kind == crate::LampKind::Spot {
+        let away = p.shape.axis.angle_between(axis).to_degrees();
+        let cone = p.shape.cones.1.clamp(-1.0, 1.0).acos().to_degrees();
+        if away > cone + 54.75 {
+            return false;
+        }
+    }
+    let (u, v) = (axis.yzx() * p.range, axis.zxy() * p.range);
+    let far = p.position + axis * p.range;
+    camera.may_see(&[
+        p.position,
+        far + u + v,
+        far + u - v,
+        far - u + v,
+        far - u - v,
+    ])
 }
 
 /// Une passe de dessin de la scène vers une face de sonde.
@@ -180,6 +220,8 @@ pub(super) struct LightingPlan {
     /// Phase 95 : (position, portée, importance 0..1) de chaque lumière ombrée, par
     /// emplacement.
     pub(super) point_info: Vec<(Vec3, f32, f32)>,
+    /// Faces de ces lumières qui éclairent quelque chose dans le champ de la caméra.
+    pub(super) point_seen: Vec<bool>,
     pub(super) gi_on: bool,
     /// Sondes à recapturer, triées.
     pub(super) gi_probes: Vec<u32>,
@@ -458,12 +500,18 @@ impl Renderer3d {
                 shape: [self.lamp_shapes[*index] as f32, 0.0, 0.0, 0.0],
             };
         }
+        // La texture ne rétrécit pas : une lampe qui sort du champ ne fait pas oublier les cartes
+        // déjà dessinées, ni celles du soleil.
+        let (old_size, old_layers) = (self.point_shadows.size, self.point_shadows.layers);
+        let layers = shadowed.len() as u32 * 6;
         let point_size = if shadowed.is_empty() {
-            (1, 6)
+            (old_size, old_layers)
+        } else if old_size == sh.point_resolution {
+            (old_size, old_layers.max(layers))
         } else {
-            (sh.point_resolution, shadowed.len() as u32 * 6)
+            (sh.point_resolution, layers)
         };
-        if (self.point_shadows.size, self.point_shadows.layers) != point_size {
+        if (old_size, old_layers) != point_size {
             self.point_shadows = DepthArray::new(
                 device,
                 "se_render.point_shadows",
@@ -481,6 +529,9 @@ impl Renderer3d {
             .collect();
         let mut point_passes = Vec::new();
         let mut point_info = Vec::with_capacity(shadowed.len());
+        let mut point_seen = Vec::with_capacity(shadowed.len() * 6);
+        let camera_frustum =
+            Frustum::from_view_proj(frame.camera.projection(aspect) * frame.camera.view());
         for (slot, &(index, priority)) in shadowed.iter().enumerate() {
             let p = points[index].1;
             point_info.push((p.position, p.range, priority));
@@ -490,6 +541,7 @@ impl Renderer3d {
             {
                 let cols = vp.to_cols_array_2d();
                 point_vp[slot * 6 + face] = cols;
+                point_seen.push(face_matters(p, face, &camera_frustum));
                 shadow_views.push((point_shadow_slot(slot, face), cols));
                 point_passes.push(((slot * 6 + face) as u32, point_shadow_slot(slot, face)));
             }
@@ -669,6 +721,7 @@ impl Renderer3d {
             cascade_info: cascades.iter().map(|c| (c.center, c.radius)).collect(),
             far_from,
             point_info,
+            point_seen,
             gi_on: grid.is_some(),
             gi_probes,
             gi_blend,
@@ -754,6 +807,7 @@ impl Renderer3d {
                         priority,
                         position,
                         range,
+                        visible: plan.point_seen.get(layer as usize) != Some(&false),
                     }
                 };
                 Some(ShadowRequest {

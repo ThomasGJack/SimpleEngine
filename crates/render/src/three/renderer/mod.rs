@@ -692,6 +692,42 @@ mod tests {
     }
 
     #[test]
+    fn shadow_faces_nobody_sees_can_wait() {
+        let camera = Camera3d::look_at(Vec3::new(0.0, 1.7, 0.0), Vec3::new(0.0, 1.7, -10.0));
+        let frustum = Frustum::from_view_proj(camera.projection(1.6) * camera.view());
+        let lamp = PointLight {
+            position: Vec3::new(0.0, 4.0, -12.0),
+            range: 10.0,
+            ..PointLight::default()
+        };
+        let seen = |p: &PointLight| [0, 1, 2, 3, 4, 5].map(|face| face_matters(p, face, &frustum));
+        assert_eq!(seen(&lamp), [true; 6]);
+        // Derrière la caméra, seule la face tournée vers le champ compte (−Z).
+        let behind = PointLight {
+            position: Vec3::new(0.0, 4.0, 5.0),
+            ..lamp
+        };
+        assert_eq!(seen(&behind), [false, false, false, false, false, true]);
+        // Un projecteur baissé n'éclaire que ce qui est sous lui.
+        let spot = PointLight {
+            shape: crate::LampShape {
+                axis: Vec3::NEG_Y,
+                ..crate::LampShape::spot(20.0, 60.0)
+            },
+            ..lamp
+        };
+        assert_eq!(seen(&spot), [false, false, false, true, false, false]);
+        let wide = PointLight {
+            shape: crate::LampShape {
+                axis: Vec3::NEG_Y,
+                ..crate::LampShape::spot(60.0, 120.0)
+            },
+            ..lamp
+        };
+        assert_eq!(seen(&wide), [true, true, false, true, true, true]);
+    }
+
+    #[test]
     fn shadowed_lights_keep_their_slot_and_nearest_win() {
         let light = |x: f32| PointLight {
             position: Vec3::new(x, 2.0, 0.0),

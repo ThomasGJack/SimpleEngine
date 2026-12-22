@@ -82,7 +82,7 @@ fn fs_crowd(in: MeshOut, @builtin(front_facing) front: bool) -> FragmentOut {
     }
     let sunlight = (sun.diffuse + sun.specular) * scene.light_color.rgb * shadow;
     direct += sunlight;
-    direct += mapped_point_lights(in.world_pos, n, v, m, clustered);
+    direct += mapped_point_lights(in.world_pos, n, v, m, clustered, direct);
     let indirect = indirect_light(in.world_pos, n, v, m, base.rgb, metallic, roughness);
     // Couleur linéaire HDR : le tone mapping est fait par le post-traitement.
     return scene_out_lit(direct + material.emissive.rgb, sunlight, base.a, n, m, indirect, 1.0);

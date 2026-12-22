@@ -802,7 +802,7 @@ fn varnished(in: VertexOut, cn: vec3<f32>, v: vec3<f32>, l: vec3<f32>, alpha: f3
     let under = 1.0 - fc;
     let env = indirect_light(in.world_pos, cn, v, varnish, vec3<f32>(0.0), 0.0, coat_roughness).env;
     let shine = (brdf_eval(varnish, cn, v, l).specular * shadow * scene.light_color.rgb
-        + mapped_point_lights(in.world_pos, cn, v, varnish, false)) * coat;
+        + mapped_point_lights(in.world_pos, cn, v, varnish, false, vec3<f32>(0.0))) * coat;
     let diffuse = light.diffuse * under;
     let below = (lit + light.env * m.specular_albedo) * under + diffuse + shine;
     if coat < 0.25 {
@@ -1072,34 +1072,84 @@ fn scene_out_lit(direct: vec3<f32>, sunlight: vec3<f32>, alpha: f32, n: vec3<f32
 
 //#pattern
 
-// Lumières ponctuelles directes. Avec Myriade (`clustered`), seulement celles à cubemap.
-fn mapped_point_lights(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView, clustered: bool) -> vec3<f32> {
+// Une lampe à carte d'ombre vue d'un point : sa lumière sans ombre et sa force.
+struct MappedLamp {
+    index: i32,
+    light: vec3<f32>,
+    strength: f32,
+};
+
+// Part de la lumière d'une lampe qui arrive, lue dans sa carte d'ombre.
+fn mapped_lamp_visibility(index: i32, world_pos: vec3<f32>, n: vec3<f32>) -> f32 {
+    let light = lights.points[index];
+    return point_shadow(i32(light.color_shadow.w), light.pos_range.xyz, world_pos, n);
+}
+
+// La même par rayons, avec les objets animés qu'ils ne voient pas.
+fn traced_lamp_visibility(index: i32, world_pos: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    let light = lights.points[index];
+    let traced = rt_lamp_shadow(u32(light.shape.x + 0.5), light.pos_range.xyz, world_pos, n, u32(index));
+    if traced.r < 0.0 || rt_misses_animated() {
+        return abs(traced) * mapped_lamp_visibility(index, world_pos, n);
+    }
+    return traced;
+}
+
+// Lumières ponctuelles directes. Avec Myriade (`clustered`), seulement celles à cubemap. Les deux
+// plus fortes du point ont une ombre par rayons (si la carte graphique sait en lancer), les
+// autres lisent leur carte d'ombre : le coût ne dépend pas du nombre de lampes. `lit` : lumière
+// déjà reçue ; une lampe qui n'y ajoute presque rien (en plein soleil) se passe de rayon.
+fn mapped_point_lights(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView, clustered: bool, lit: vec3<f32>) -> vec3<f32> {
     var total = vec3<f32>(0.0);
-    // Lumières ponctuelles (phase 20) : avec Myriade, seules celles qui ont une cubemap
-    // d'ombre passent ici, les autres par les grappes (phase 71).
+    var first = MappedLamp(-1, vec3<f32>(0.0), 0.0);
+    var second = first;
     let point_count = i32(lights.shadow.z);
     for (var i = 0; i < point_count; i++) {
         let light = lights.points[i];
-        if clustered && light.color_shadow.w < 0.0 {
+        let mapped = light.color_shadow.w >= 0.0;
+        if clustered && !mapped {
             continue;
         }
-        // Hors de portée ou derrière la surface : pas de contribution, donc pas de lecture
-        // de la cubemap d'ombre (16 lumières × 4 lectures par pixel sinon).
+        // Hors de portée ou derrière la surface : rien à calculer.
         let to_point = light.pos_range.xyz - world_pos;
         let shape = u32(light.shape.x + 0.5);
         if dot(to_point, to_point) >= light.pos_range.w * light.pos_range.w || (shape == 0u && dot(n, to_point) <= 0.0) {
             continue;
         }
-        var point_shadow_factor = vec3<f32>(1.0);
-        if light.color_shadow.w >= 0.0 {
-            point_shadow_factor = rt_lamp_shadow(shape, light.pos_range.xyz, world_pos, n, u32(i));
-            // Les rayons ne voient pas les objets animés : la carte d'ombre complète.
-            if point_shadow_factor.r < 0.0 || rt_misses_animated() {
-                point_shadow_factor = abs(point_shadow_factor) * (point_shadow(i32(light.color_shadow.w), light.pos_range.xyz, world_pos, n));
-            }
+        let color = point_contrib(light.pos_range, light.color_shadow.rgb, shape, world_pos, n, v, m);
+        let strength = dot(color, LUMA);
+        if strength <= 0.0 {
+            continue;
         }
-        total += point_contrib(light.pos_range, light.color_shadow.rgb, shape, world_pos, n, v, m)
-            * point_shadow_factor;
+        if !mapped {
+            total += color;
+            continue;
+        }
+        var weaker = MappedLamp(i, color, strength);
+        if weaker.strength > first.strength {
+            let swapped = first;
+            first = weaker;
+            weaker = swapped;
+        }
+        if weaker.strength > second.strength {
+            let swapped = second;
+            second = weaker;
+            weaker = swapped;
+        }
+        if weaker.index >= 0 {
+            total += weaker.light * mapped_lamp_visibility(weaker.index, world_pos, n);
+        }
+    }
+    let enough = 0.01 * dot(lit + total, LUMA);
+    if first.strength > enough {
+        total += first.light * traced_lamp_visibility(first.index, world_pos, n);
+    } else if first.index >= 0 {
+        total += first.light * mapped_lamp_visibility(first.index, world_pos, n);
+    }
+    if second.strength > max(enough, 0.05 * first.strength) {
+        total += second.light * traced_lamp_visibility(second.index, world_pos, n);
+    } else if second.index >= 0 {
+        total += second.light * mapped_lamp_visibility(second.index, world_pos, n);
     }
     return total;
 }
@@ -1857,7 +1907,7 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
         default: {}
     }
     var direct = (diffuse + specular * shadow) * scene.light_color.rgb;
-    direct += mapped_point_lights(in.world_pos, n, v, m, myriade_on);
+    direct += mapped_point_lights(in.world_pos, n, v, m, myriade_on, direct);
     if myriade_on {
         direct += myriade_light;
     }
@@ -1889,7 +1939,7 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
         g.multi = vec3<f32>(0.0);
         g.diffuse = vec3<f32>(0.0);
         let shine = brdf_eval(g, n, v, l).specular * shadow * scene.light_color.rgb
-            + mapped_point_lights(in.world_pos, n, v, g, false);
+            + mapped_point_lights(in.world_pos, n, v, g, false, vec3<f32>(0.0));
         let body = (direct + ambient_diffuse) * (1.0 - fr) * s.opacity;
         let light = shine + glass_mirror(in, env, roughness) * fr + body + s.emissive;
         let filter_color = sqrt(clamp(base.rgb, vec3<f32>(1e-4), vec3<f32>(1.0)));
