@@ -23,6 +23,21 @@ fn temp_path(path: &Path) -> PathBuf {
     path.with_file_name(format!(".{name}.{}-{n}.tmp", std::process::id()))
 }
 
+/// Lit un fichier texte. Un dossier donné à la place reçoit une réponse claire : Windows ne
+/// dirait que « Accès refusé ». `expected` : le fichier attendu (« un fichier .sescene »).
+///
+/// # Errors
+/// Dossier, fichier absent, illisible, ou qui n'est pas du texte.
+pub fn read_text(path: impl AsRef<Path>, expected: &str) -> std::io::Result<String> {
+    let path = path.as_ref();
+    if path.is_dir() {
+        return Err(std::io::Error::other(format!(
+            "c'est un dossier ; il faut {expected}"
+        )));
+    }
+    std::fs::read_to_string(path)
+}
+
 /// Écrit `contents` dans `path` de façon atomique : soit le nouveau contenu complet, soit
 /// l'ancien fichier inchangé, jamais un mélange ou un fichier tronqué.
 ///

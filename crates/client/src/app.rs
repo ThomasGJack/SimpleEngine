@@ -362,8 +362,11 @@ impl Options {
                     );
                 }
                 "--project" => {
-                    options.project =
-                        Some(args.next().context("--project attend un fichier")?.into());
+                    options.project = Some(
+                        args.next()
+                            .context("--project attend un dossier ou un .seproj")?
+                            .into(),
+                    );
                 }
                 "--deck" => options.deck = true,
                 "--achievement" => {
@@ -769,7 +772,19 @@ fn build_engine(options: &Options) -> Result<Engine> {
         .world
         .insert_resource(se_anim::RootMotionRule(se_physics::stop_at_walls));
     se_combat::install_melee(&mut engine)?;
-    let count = engine.load_scene(&options.scene)?;
+    // Un projet neuf se construit par MCP : sa scène de départ n'existe pas encore.
+    let to_build = (options.mcp || options.mcp_stdio.is_some())
+        && options.game.is_some()
+        && !options.scene.exists();
+    let count = if to_build {
+        say!(
+            "scène de départ « {} » absente : la partie commence vide, save_scene (`path`) l'écrit",
+            options.scene.display()
+        );
+        0
+    } else {
+        engine.load_scene(&options.scene)?
+    };
     assign_ids(&mut engine.world, &engine.registry);
     se_script_api::start_scenes(
         &mut engine.world,
@@ -872,10 +887,7 @@ fn start_mcp_server(
     with_capture: bool,
     asset_server: &mut Option<AssetServer>,
 ) -> Result<Option<McpRuntime>> {
-    let mut config = McpConfig::load_or_create(&options.mcp_config)?;
-    if let Some(port) = options.mcp_port {
-        config.port = port;
-    }
+    let config = McpConfig::load_or_create_on(&options.mcp_config, options.mcp_port)?;
     let server = match &options.mcp_stdio {
         Some(client) => McpServer::start_stdio(config.clone(), client),
         None => McpServer::start_http(config.clone()),
