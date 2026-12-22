@@ -63,7 +63,15 @@ const RECIPES: &[Recipe] = &[
     Recipe {
         name: "bricks",
         label: "Briques",
-        words: &["brique", "briques", "brick", "bricks", "mur de briques"],
+        words: &[
+            "brique",
+            "briques",
+            "brick",
+            "bricks",
+            "mur de briques",
+            "mur",
+            "wall",
+        ],
         pattern: Pattern::Node {
             kind: "bricks3",
             params: &[
@@ -148,7 +156,7 @@ const RECIPES: &[Recipe] = &[
                 ("bevel", 0.2),
             ],
             pattern: 0,
-            zones: Zones::Fill(1),
+            zones: Zones::Grey(1),
             grain: None,
         },
         grain: Grain::Noise(1, 12.0, 12.0, 7.0, 0.6),
@@ -1041,7 +1049,15 @@ pub fn from_text(text: &str) -> Result<Made, PatineError> {
             };
             let Some(at) = at else { continue };
             // « de la pierre couverte de neige » : la neige est un état, pas la matière.
-            let late = if conditions.contains(known) { 1000 } else { 0 };
+            // « un mur en pierre » : « mur » seul veut dire briques, mais toute matière nommée gagne.
+            let vague = matches!(*known, "mur" | "wall");
+            let late = if vague {
+                2000
+            } else if conditions.contains(known) {
+                1000
+            } else {
+                0
+            };
             let rank = (at + late, usize::MAX - known.len());
             if found.is_none_or(|f| rank < (f.0, f.1)) {
                 found = Some((rank.0, rank.1, recipe, known));

@@ -42,6 +42,10 @@ fn weather_words_set_the_simple_values() {
     assert!(value("un mur de briques mouillé", "wet") > 0.3);
     assert!(value("mur de briques très mouillé", "wet") > value("mur un peu mouillé", "wet"));
     assert!(value("vieux pavés moussus", "moss") > 0.2);
+    let known = |text: &str| recipes::from_text(text).unwrap().recipe;
+    assert_eq!(known("un mur"), "bricks");
+    assert_eq!(known("un mur en pierre"), "stone_wall");
+    assert_eq!(known("un mur en béton sale"), "concrete");
 }
 
 #[test]
