@@ -106,9 +106,9 @@ impl Viewer<'_> {
             ui.vertical_centered(|ui| {
                 ui.label(
                     RichText::new(
-                        "Aucun sprite ouvert. Double-cliquez un .sesprite dans Assets, ou créez-en un ci-dessus.\nL'IA peut aussi dessiner par MCP (sprite_create, sprite_draw…) : le panneau suit ses modifications.",
+                        "Aucun sprite ouvert. Double-cliquez un .sesprite dans Fichiers, ou créez-en un ci-dessus.\nL'IA peut aussi dessiner par MCP (sprite_create, sprite_draw…) : le panneau suit ses modifications.",
                     )
-                    .color(color::MUTED),
+                    .color(color::muted()),
                 );
             });
             return;
@@ -145,7 +145,7 @@ impl Viewer<'_> {
         ui.horizontal(|ui| {
             let p = &mut self.ui_state.pixel;
             if let Some(ed) = &p.editor {
-                ui.label(RichText::new(&ed.path).monospace().color(color::ACCENT));
+                ui.label(RichText::new(&ed.path).monospace().color(color::accent()));
                 ui.label(
                     RichText::new(format!(
                         "{}×{} · {} frame(s) · {} calque(s)",
@@ -154,12 +154,12 @@ impl Viewer<'_> {
                         ed.doc.frames.len(),
                         ed.doc.layers.len()
                     ))
-                    .color(color::MUTED)
+                    .color(color::muted())
                     .small(),
                 );
                 ui.separator();
             }
-            ui.label(RichText::new("Nouveau").color(color::MUTED).small());
+            ui.label(RichText::new("Nouveau").color(color::muted()).small());
             ui.add(egui::TextEdit::singleline(&mut p.new_path).desired_width(170.0));
             ui.add(
                 egui::DragValue::new(&mut p.new_size[0])
@@ -267,7 +267,7 @@ impl Viewer<'_> {
                     "Palette « {} » (clic gauche / droit)",
                     ed.palette.name
                 ))
-                .color(color::MUTED)
+                .color(color::muted())
                 .small(),
             );
             ui.horizontal_wrapped(|ui| {
@@ -279,7 +279,7 @@ impl Viewer<'_> {
                         ui.painter().rect_stroke(
                             rect,
                             3.0,
-                            Stroke::new(2.0, color::ACCENT),
+                            Stroke::new(2.0, color::accent()),
                             egui::StrokeKind::Outside,
                         );
                     }
@@ -401,7 +401,7 @@ impl Viewer<'_> {
         }
         let size = EVec2::new(w * p.zoom, h * p.zoom);
         let rect = Rect::from_center_size(response.rect.center(), size);
-        painter.rect_filled(response.rect, 0.0, color::VIEWPORT);
+        painter.rect_filled(response.rect, 0.0, color::viewport());
         // Damier : la transparence se voit.
         let cell = (p.zoom * 2.0).max(8.0);
         let (cols, rows) = ((size.x / cell).ceil() as i32, (size.y / cell).ceil() as i32);
@@ -439,7 +439,7 @@ impl Viewer<'_> {
         painter.rect_stroke(
             rect,
             0.0,
-            Stroke::new(1.0, color::BORDER),
+            Stroke::new(1.0, color::border()),
             egui::StrokeKind::Outside,
         );
         let zoom = p.zoom;
@@ -457,7 +457,7 @@ impl Viewer<'_> {
                 painter.rect_stroke(
                     r,
                     0.0,
-                    Stroke::new(1.0, color::ACCENT),
+                    Stroke::new(1.0, color::accent()),
                     egui::StrokeKind::Inside,
                 );
                 painter.text(
@@ -465,7 +465,7 @@ impl Viewer<'_> {
                     egui::Align2::LEFT_BOTTOM,
                     format!("{x}, {y} · zoom ×{zoom:.0}"),
                     egui::FontId::monospace(11.0),
-                    color::MUTED,
+                    color::muted(),
                 );
             }
         }
@@ -550,7 +550,7 @@ impl Viewer<'_> {
                                         ed.doc.frames[i].duration_ms
                                     ))
                                     .small()
-                                    .color(color::MUTED),
+                                    .color(color::muted()),
                                 );
                                 r
                             })

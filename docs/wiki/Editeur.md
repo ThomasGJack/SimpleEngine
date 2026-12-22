@@ -4,7 +4,7 @@ L'éditeur est la fenêtre où tu construis ton jeu : tu poses des objets, tu le
 
 <p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/studio-meuble.jpg" alt="Un studio meublé, avec un lit, un salon et un bureau" width="760"></p>
 
-*Un studio monté avec les meubles livrés dans le panneau Assets.*
+*Un studio monté avec les meubles livrés dans le panneau Fichiers.*
 
 ## L'écran d'accueil
 
@@ -27,12 +27,12 @@ Une **scène** est un niveau ou une carte. Elle contient des **entités** : un p
 
 | Panneau | Ce qu'on y fait |
 |---|---|
-| **Hiérarchie** | Voir et chercher les entités de la scène, en ajouter, glisser l'une sur l'autre pour les attacher |
-| **Viewport** | Regarder et déplacer les objets ; le jeu s'y affiche pendant la lecture |
+| **Objets** | Voir et chercher les entités de la scène, en ajouter, glisser l'une sur l'autre pour les attacher |
+| **Scène** | Regarder et déplacer les objets ; le jeu s'y affiche pendant la lecture |
 | **Inspecteur** | Régler l'entité sélectionnée |
-| **Console** | Lire les messages du moteur et des scripts, avec le fichier et la ligne des erreurs |
+| **Messages** | Lire les messages du moteur et des scripts, avec le fichier et la ligne des erreurs |
 | **Journal IA** | Relire chaque action de l'IA : outil, paramètres, résultat |
-| **Assets** | Chercher un meuble, un modèle, une image, un son ou un script, et le glisser dans la scène |
+| **Fichiers** | Chercher un meuble, un modèle, une image, un son ou un script, et le glisser dans la scène |
 | **Code** | Écrire les scripts, avec complétion (Ctrl+Espace), points d'arrêt et tests |
 | **Pixel art** | Dessiner des sprites : calques, animation, palette |
 | **Éditeur d'UI** | Composer les menus et l'affichage en jeu |
@@ -69,12 +69,12 @@ Pendant la lecture, la vue montre l'image de la caméra du jeu.
 
 ## Construire une scène
 
-1. Dans **Assets**, cherche un objet (« chaise », « lampe »…) et glisse-le dans la scène. Il se pose au sol, sur la table ou contre le mur que tu vises. **R** le tourne d'un quart de tour avant de le lâcher.
+1. Dans **Fichiers**, cherche un objet (« chaise », « lampe »…) et glisse-le dans la scène. Il se pose au sol, sur la table ou contre le mur que tu vises. **R** le tourne d'un quart de tour avant de le lâcher.
 2. Clique sur un objet pour le sélectionner, puis glisse-le. Il reste au sol ; avec **Maj**, il monte et descend.
 3. Pour en poser plusieurs, maintiens **Alt** et glisse : une copie apparaît.
 4. Sélectionne plusieurs objets avec **Ctrl + clic**, ou trace un cadre autour d'eux (en 3D, **Maj + glisser** à partir d'un endroit vide). Ils se déplacent, se tournent et se règlent ensemble. **Ctrl+G** les regroupe.
 
-Le bouton **+ Entité** de la Hiérarchie ajoute un carré ou un cube. Le menu **Autre**, à côté, propose le reste : texte, lumière, cuve et étendue d'eau, objet cassable, objet mou, ventilateur, drapeau.
+Le bouton **Ajouter** du panneau Objets ajoute un carré ou un cube. Le menu **Autres**, à côté, propose le reste : texte, lumière, cuve et étendue d'eau, objet cassable, objet mou, ventilateur, drapeau.
 Il propose aussi l'eau qui coule, les éléments porteurs, les appareils électriques et les réservoirs de gaz.
 
 Les objets s'alignent sur une grille de 0,25 m et tournent par pas de 15°. Le menu **Aimant** de la barre d'outils change ces pas ou coupe l'alignement ; **Ctrl** l'inverse le temps d'un geste.
@@ -108,7 +108,7 @@ Voici un cube posé sur le sol, tel qu'il est écrit dans la scène. Il tombe s'
 
 ## Lancer le jeu
 
-**Play** (F5) lance le jeu dans la vue. Quand la souris est dessus, le clavier commande le jeu ; F5 l'arrête. **Pause** fige la partie et **Step** avance d'un seul pas de 50 ms. **Stop** remet la scène exactement comme avant Play : rien de ce qui se passe pendant la partie n'abîme ton travail.
+**Jouer** (F5) lance le jeu dans la vue. Quand la souris est dessus, le clavier commande le jeu ; F5 l'arrête. **Pause** fige la partie et **Avancer d'un pas** avance d'un seul pas de 50 ms. **Arrêter** remet la scène exactement comme avant : rien de ce qui se passe pendant la partie n'abîme ton travail.
 
 ### Jouer à plusieurs
 
@@ -126,9 +126,9 @@ Le jeu en solo ne change pas, et Ctrl+Z annule tout. Les scripts de la scène ne
 
 | Bouton | Résultat |
 |---|---|
-| **Build** (Ctrl+B) | Le jeu pour ordinateur, sans l'éditeur, dans `dist/` |
-| **Build web** | La version navigateur, dans `dist/web` |
-| **Build Android** | Un fichier `.apk` pour téléphone et tablette, dans `dist/android` |
+| **Exporter → Jeu pour ordinateur** (Ctrl+B) | Le jeu pour ordinateur, sans l'éditeur, dans `dist/` |
+| **Exporter → Jeu pour navigateur** | La version navigateur, dans `dist/web` |
+| **Exporter → Jeu pour Android** | Un fichier `.apk` pour téléphone et tablette, dans `dist/android` |
 | **Déployer** | Met en ligne le serveur d'un jeu multijoueur |
 
 La suite est dans [Publier et vendre son jeu](Publier-et-vendre-son-jeu) et [Déployer un serveur](Deployer-un-serveur).

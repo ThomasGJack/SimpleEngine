@@ -23,7 +23,7 @@ function on_tick(self: EntityId, dt: number)
 end
 ```
 
-4. Clique sur **Play**. L'objet tourne. Change `90` en `360`, enregistre : il accélère sans que la partie s'arrête.
+4. Clique sur **Jouer**. L'objet tourne. Change `90` en `360`, enregistre : il accélère sans que la partie s'arrête.
 
 Le moteur appelle `on_tick` 20 fois par seconde. `self` est le numéro de l'objet qui porte le script. `dt` est le temps écoulé depuis l'appel précédent, en secondes. En 2D, le composant s'appelle `Transform` et `rotation` est un seul nombre.
 
@@ -238,12 +238,12 @@ Le client envoie `net.to_server("ouvrir_coffre")`. Ne crois jamais ce qu'il affi
 
 ## Quand ça ne marche pas
 
-- Une erreur s'affiche dans la **Console** avec le fichier et la ligne. Les autres scripts continuent. Une IA lit la même chose avec `get_logs`.
+- Une erreur s'affiche dans le panneau **Messages** avec le fichier et la ligne. Les autres scripts continuent. Une IA lit la même chose avec `get_logs`.
 - `log.info("ici", valeur)` écrit dans la console : c'est la façon la plus simple de voir ce qui se passe.
 - Un clic à gauche d'un numéro de ligne, dans l'onglet **Code**, pose un point d'arrêt : le script s'y arrête et tu peux lire ses variables.
 - Un appel qui dure plus de 250 millisecondes est coupé. C'est presque toujours une boucle qui ne finit pas.
 - « script lent » signale un fichier qui dépasse 2 millisecondes par tick. `script_budget` donne le détail.
-- `on_start` n'est pas rappelé quand tu modifies le script d'un objet : clique sur **Stop** puis **Play**. Celui d'un script global l'est à chaque rechargement.
+- `on_start` n'est pas rappelé quand tu modifies le script d'un objet : clique sur **Arrêter** puis **Jouer**. Celui d'un script global l'est à chaque rechargement.
 
 ## Types et tests
 

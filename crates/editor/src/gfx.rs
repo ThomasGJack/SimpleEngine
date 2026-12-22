@@ -325,7 +325,7 @@ pub(crate) fn draw_egui(
         });
     let extra = renderer.update_buffers(&gpu.device, &gpu.queue, &mut encoder, jobs, screen);
     {
-        let bg = crate::theme::color::APP_BG;
+        let bg = crate::theme::color::app_bg();
         let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("editor.egui_pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {

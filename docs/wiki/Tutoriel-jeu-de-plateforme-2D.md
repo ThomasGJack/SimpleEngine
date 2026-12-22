@@ -7,8 +7,8 @@ Un héros marche, saute, ramasse des pièces et rejoint un drapeau. Tu vas y jou
 ## 1. Créer et jouer
 
 1. Sur l'écran d'accueil, choisis **Jeu de plateforme 2D**, puis clique sur **Créer le projet**.
-2. Clique sur **Play**, puis place la souris sur la vue.
-3. **Stop** remet la scène comme avant.
+2. Clique sur **Jouer**, puis place la souris sur la vue.
+3. **Arrêter** remet la scène comme avant.
 
 | Clavier | Manette | Effet |
 |---|---|---|
@@ -22,7 +22,7 @@ Prends les huit pièces, évite les pics, puis touche le drapeau. Sans toutes le
 
 1. Clique sur **heros** dans la hiérarchie.
 2. Dans **Data**, passe `speed` de 7 à 10 et `jump` de 13 à 16.
-3. **Play** : il court plus vite et saute plus haut. **Ctrl+Z** annule un réglage qui ne te plaît pas.
+3. **Jouer** : il court plus vite et saute plus haut. **Ctrl+Z** annule un réglage qui ne te plaît pas.
 
 Le composant **Data** contient les réglages d'un objet du jeu. Tous les scripts du modèle y lisent les leurs.
 
@@ -69,7 +69,7 @@ Enregistre et joue : Espace marche une fois de plus en l'air. Le nombre de sauts
 
 ## 6. Compiler
 
-**Ctrl+S**, puis **Build**. Le menu **Fichier**, **Ouvrir le dossier du jeu**, te montre le résultat : lance-le ou partage le dossier `game` entier.
+**Ctrl+S**, puis **Exporter → Jeu pour ordinateur**. Le menu **Fichier**, **Ouvrir le dossier du jeu**, te montre le résultat : lance-le ou partage le dossier `game` entier.
 
 ## 7. Y jouer à plusieurs
 

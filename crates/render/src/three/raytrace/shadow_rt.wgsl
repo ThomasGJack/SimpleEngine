@@ -14,6 +14,8 @@ struct HitMaterial {
     through: vec3<f32>,
 };
 @group(0) @binding(32) var<storage, read> materials: array<HitMaterial>;
+// Reflets des vitres (rgb) et distance de la vitre (a, 0 : aucun).
+@group(0) @binding(36) var glass_seen: texture_2d<f32>;
 @group(0) @binding(30) var<uniform> rt_shadow_rows: array<vec4<f32>, 2>;
 
 // Les rayons voient le modèle complet, l'écran un modèle simplifié (Tamis) dont la surface passe
@@ -108,6 +110,10 @@ fn rt_lamp_shadow(shape: u32, center: vec3<f32>, p: vec3<f32>, n: vec3<f32>, sal
 
 fn rt_lamp_ray(origin: vec3<f32>, d: vec3<f32>, t_max: f32) -> vec3<f32> {
     return light_past(origin, d, t_max);
+}
+
+fn traced_glass(p: vec2<i32>) -> vec4<f32> {
+    return textureLoad(glass_seen, p, 0);
 }
 
 fn rt_misses_animated() -> bool {

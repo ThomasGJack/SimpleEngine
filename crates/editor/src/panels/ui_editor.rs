@@ -106,7 +106,7 @@ impl Viewer<'_> {
     pub(super) fn ui_editor_ui(&mut self, ui: &mut Ui) {
         self.ui_editor_load();
         if let Some(e) = &self.ui_state.ui_editor.load_error {
-            ui.label(RichText::new(e).color(color::ERROR));
+            ui.label(RichText::new(e).color(color::error()));
             return;
         }
         let screens = self
@@ -136,7 +136,7 @@ impl Viewer<'_> {
             // --- Liste des écrans ---
             ui.vertical(|ui| {
                 ui.set_width(170.0);
-                ui.label(RichText::new("ÉCRANS").color(color::MUTED).small());
+                ui.label(RichText::new("ÉCRANS").color(color::muted()).small());
                 egui::ScrollArea::vertical()
                     .id_salt("ui_screens")
                     .max_height(ui.available_height() - 70.0)
@@ -276,7 +276,7 @@ impl Viewer<'_> {
                                 painter.rect_stroke(
                                     to_screen(&r),
                                     CornerRadius::same(2),
-                                    Stroke::new(1.0, color::MUTED),
+                                    Stroke::new(1.0, color::muted()),
                                     egui::StrokeKind::Inside,
                                 );
                                 painter.text(
@@ -284,7 +284,7 @@ impl Viewer<'_> {
                                     egui::Align2::CENTER_CENTER,
                                     path,
                                     egui::FontId::monospace(9.0),
-                                    color::MUTED,
+                                    color::muted(),
                                 );
                             }
                         }
@@ -321,7 +321,7 @@ impl Viewer<'_> {
                         "Pile : {} · survol + flèches / Entrée / Échap = essai manette · clic = sélection",
                         flow.stack().join(" › ")
                     ))
-                    .color(color::MUTED)
+                    .color(color::muted())
                     .small(),
                 );
             });
@@ -330,7 +330,7 @@ impl Viewer<'_> {
             ui.vertical(|ui| {
                 ui.set_width(300.0);
                 let p = &mut self.ui_state.ui_editor;
-                ui.label(RichText::new("WIDGET").color(color::MUTED).small());
+                ui.label(RichText::new("WIDGET").color(color::muted()).small());
                 let info = p.selected.as_ref().and_then(|sel| {
                     p.flow
                         .as_ref()
@@ -341,7 +341,7 @@ impl Viewer<'_> {
                     Some(w) => {
                         egui::Grid::new("ui_widget_props").num_columns(2).show(ui, |ui| {
                             ui.label("Identifiant");
-                            ui.label(RichText::new(w.key.clone().unwrap_or_default()).monospace().color(color::ACCENT));
+                            ui.label(RichText::new(w.key.clone().unwrap_or_default()).monospace().color(color::accent()));
                             ui.end_row();
                             ui.label("Type");
                             ui.label(w.kind);
@@ -357,11 +357,11 @@ impl Viewer<'_> {
                         });
                     }
                     None => {
-                        ui.label(RichText::new("Clique un widget dans l'aperçu").color(color::MUTED));
+                        ui.label(RichText::new("Clique un widget dans l'aperçu").color(color::muted()));
                     }
                 }
                 ui.add_space(8.0);
-                ui.label(RichText::new("DOCUMENT .SEUI").color(color::MUTED).small());
+                ui.label(RichText::new("DOCUMENT .SEUI").color(color::muted()).small());
                 let changed = p.buffer != p.base;
                 let parsed = ScreenDoc::parse(&p.buffer, "éditeur d'UI");
                 egui::ScrollArea::vertical()
@@ -388,7 +388,7 @@ impl Viewer<'_> {
                             });
                         }
                         Err(e) => {
-                            ui.label(RichText::new(e.to_string()).color(color::ERROR).small());
+                            ui.label(RichText::new(e.to_string()).color(color::error()).small());
                         }
                     }
                 }

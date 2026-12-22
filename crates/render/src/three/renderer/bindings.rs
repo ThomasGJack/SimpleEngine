@@ -10,6 +10,8 @@ pub(super) const RT_TLAS_MOVING_BINDING: u32 = 31;
 pub(super) const RT_MATERIALS_BINDING: u32 = 32;
 /// Carte de teinte du soleil derrière les objets transparents.
 pub(super) const SUN_TINT_BINDING: u32 = 33;
+/// Reflets tracés des vitres.
+pub(super) const RT_GLASS_BINDING: u32 = 36;
 /// Phase 104 : réglages des ombres RT douces (cône du soleil, rayons, image).
 pub(super) const RT_SHADOW_PARAMS_BINDING: u32 = 30;
 

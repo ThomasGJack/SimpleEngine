@@ -15,7 +15,7 @@ La page montre aussi comment faire couler une rivière et inonder une vallée.
 | Robinet, tuyau percé, pompe | `LiquidSource` | `liquid_source` | Source d'eau |
 | Barrage qui s'ouvre | `LiquidGate` | `liquid_gate` | Vanne |
 
-Le menu **Autre** se trouve dans la Hiérarchie de l'éditeur.
+Le menu **Autres** se trouve dans la Hiérarchie de l'éditeur.
 
 ## Un lac
 
