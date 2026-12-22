@@ -811,6 +811,12 @@ impl NetClient {
         self.welcome.as_ref().map(|w| w.player)
     }
 
+    /// Réglages du personnage envoyés par le serveur (`se_walk::WalkConfig` en JSON).
+    #[must_use]
+    pub fn character(&self) -> Option<&serde_json::Value> {
+        self.welcome.as_ref()?.character.as_ref()
+    }
+
     /// Identifiant de connexion attribué au handshake.
     #[must_use]
     pub fn client_id(&self) -> Option<u64> {
@@ -1472,6 +1478,14 @@ impl NetClient {
                     welcome.smoothing = settings;
                 }
                 self.apply_smoothing();
+            }
+            ServerMessage::Character(config) => {
+                if let Some(walker) = &mut self.walker {
+                    walker.configure(&config);
+                }
+                if let Some(welcome) = &mut self.welcome {
+                    welcome.character = Some(config);
+                }
             }
             ServerMessage::Combat(event) => {
                 // Un jeu sans tir ne les lit jamais.

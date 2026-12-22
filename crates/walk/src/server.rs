@@ -162,7 +162,12 @@ impl ServerWalker for ServerCharacters {
                 let walked = self.walk_2d(&physics, walk, dt, speed);
                 store(world, walk, &walked);
                 if self.config.character.view == CharacterView::TopDown {
-                    walk.state = WalkState::STANDING;
+                    walk.state = WalkState {
+                        moving: walk.state.moving,
+                        effort: walk.state.effort,
+                        winded: walk.state.winded,
+                        ..WalkState::STANDING
+                    };
                 }
                 physics.push_bodies(&walked.pushes);
                 for push in &walked.pushes {
@@ -226,5 +231,9 @@ impl ServerWalker for ServerCharacters {
 
     fn config(&self) -> serde_json::Value {
         serde_json::to_value(self.config).unwrap_or_default()
+    }
+
+    fn sprint(&self) -> f32 {
+        self.config.character.sprint_speed
     }
 }

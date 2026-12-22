@@ -10,8 +10,8 @@ use glam::{DVec3, Vec2, Vec3};
 use se_core::Engine;
 use se_ecs::Transform3d;
 use se_net::{
-    BUTTON_WALK_JUMP, ClientOptions, ClientState, LagSettings, MoveInput, NetClient, NetPose,
-    NetServer, Replicated, ReplicationRegistry, ServerConfig,
+    BUTTON_WALK_JUMP, BUTTON_WALK_SPRINT, ClientOptions, ClientState, LagSettings, MoveInput,
+    NetClient, NetPose, NetServer, Replicated, ReplicationRegistry, ServerConfig,
 };
 use se_physics::{
     BodyKind, Collider3d, ColliderShape3d, Physics3dConfig, RigidBody3d, install_physics3d,
@@ -335,4 +335,46 @@ fn storm(origin: DVec3) {
     println!("tempête : {gone}, {stats:?}");
     assert!(gone.x > 2.0, "pas emporté : {gone}");
     assert!(stats.max_correction < 0.02, "{stats:?}");
+}
+
+/// Courir, s'essouffler, freiner et buter dans la plateforme : le client prédit chaque pas,
+/// même quand le serveur change les réglages en pleine course.
+#[test]
+fn la_course_se_predit_sans_correction() {
+    let mut game = Game::new(20.0, DVec3::ZERO);
+    game.join();
+    let section = serde_json::json!({
+        "sprint_speed": 2.5, "acceleration": 6.0, "braking": 10.0,
+        "stamina": 1.0, "stamina_recovery": 2.0
+    });
+    let config = WalkConfig::from_section(Some(&section), true).unwrap();
+    let walker = Box::new(ServerCharacters::new(config));
+    assert_eq!(game.net.replace_walker(section, walker), 1);
+    game.run(12, true, |_| MoveInput::default());
+    let walk = ServerConfig::default().player_speed;
+    assert!((game.net.top_speed() - 2.5 * walk).abs() < 1e-4);
+    let before = game.player.stats().corrections;
+    let start = game.at_server();
+    let (mut top, mut last) = (0.0f32, start);
+    let mut winded = false;
+    for tick in 0..60 {
+        let along = if tick < 45 { 1 } else { 0 };
+        game.run(1, true, |_| {
+            MoveInput::new(0, along).with_buttons(BUTTON_WALK_SPRINT)
+        });
+        winded |= game.player.walk_state().winded;
+        let at = game.at_server();
+        // Deux entrées peuvent tomber dans le même tick : la moyenne lisse.
+        top = top.max((at - start).length() / ((tick + 1) as f32 * 0.05));
+        last = at;
+    }
+    let stats = game.player.stats();
+    println!(
+        "course : {} m, {top} m/s en moyenne, {stats:?}",
+        (last - start).length()
+    );
+    assert!(winded, "jamais essoufflé après deux secondes de course");
+    assert!(top > walk * 1.2, "le joueur ne court pas : {top} m/s");
+    assert!(top < 2.5 * walk, "plus vite que la course : {top} m/s");
+    assert_eq!(stats.corrections, before, "{stats:?}");
 }

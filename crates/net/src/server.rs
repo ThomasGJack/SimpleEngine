@@ -3194,6 +3194,26 @@ impl NetServer {
         Ok(self.broadcast(&ServerMessage::Smoothing(settings)))
     }
 
+    /// Change la règle de marche en cours de partie : les clients reçoivent ses réglages et
+    /// prédisent avec elle. `section` : la section `[character]` correspondante. Renvoie le
+    /// nombre de joueurs prévenus.
+    pub fn replace_walker(
+        &mut self,
+        section: serde_json::Value,
+        walker: Box<dyn ServerWalker>,
+    ) -> usize {
+        let config = walker.config();
+        self.config.character = Some(section);
+        self.walker = Some(walker);
+        self.broadcast(&ServerMessage::Character(config))
+    }
+
+    /// Vitesse la plus haute qu'un joueur atteint par ses propres jambes (m/s).
+    #[must_use]
+    pub fn top_speed(&self) -> f32 {
+        self.config.player_speed * self.walker.as_ref().map_or(1.0, |w| w.sprint())
+    }
+
     /// Phase 35 : revient à la réplication de la phase 9 (format type 3, budget fixe de
     /// 700 o par tick, sans compression) pour comparer avant / après.
     pub fn set_legacy_replication(&mut self, legacy: bool) {

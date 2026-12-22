@@ -35,7 +35,7 @@ const BUTTONS: [(&[KeyCode], u8); 8] = [
 ];
 
 /// Touches de la partie en ligne qu'une commande tactile peut enfoncer.
-const KEYS: [KeyCode; 23] = [
+const KEYS: [KeyCode; 24] = [
     KeyCode::KeyW,
     KeyCode::KeyA,
     KeyCode::KeyS,
@@ -71,6 +71,7 @@ const TOUCH_BUTTONS: [(KeyCode, &str, [f32; 2]); 23] = [
     (KeyCode::KeyF, "Descendre", [0.945, 0.68]),
     (KeyCode::ControlLeft, "Accroupi", [0.85, 0.52]),
     (KeyCode::ControlLeft, "Pas", [0.765, 0.72]),
+    (KeyCode::ShiftLeft, "Courir", [0.945, 0.40]),
     (KeyCode::ShiftLeft, "Galop", [0.85, 0.52]),
     (KeyCode::ShiftLeft, "Gaz +", [0.945, 0.40]),
     (KeyCode::ControlLeft, "Gaz -", [0.85, 0.52]),
@@ -115,6 +116,12 @@ pub(crate) fn situation(session: &mut NetSession) -> Useful {
         Space,
     };
     let at = session.player_position_3d();
+    // Bouton de course : seulement si le jeu l'a réglée.
+    let runs = session
+        .net
+        .character()
+        .and_then(|c| c["character"]["sprint_speed"].as_f64())
+        .is_some_and(|factor| factor > 1.0);
     let world = &mut session.engine.world;
     let driven = session
         .vehicles
@@ -162,6 +169,9 @@ pub(crate) fn situation(session: &mut NetSession) -> Useful {
     let mut useful = Vec::new();
     if let Some(at) = at {
         useful.extend([(Space, "Sauter"), (ControlLeft, "Accroupi")]);
+        if runs {
+            useful.push((ShiftLeft, "Courir"));
+        }
         if se_vehicle::nearest_free_vehicle(world, at).is_some() {
             useful.push((KeyF, "Monter"));
         }

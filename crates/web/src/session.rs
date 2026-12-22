@@ -664,6 +664,12 @@ impl WebSession {
                 }
                 self.apply_smoothing();
             }
+            ServerMessage::Character(config) => {
+                self.walker.configure(&config);
+                if let Some(welcome) = &mut self.welcome {
+                    welcome.character = Some(config);
+                }
+            }
             ServerMessage::Despawn { net_id } => {
                 self.colliders.remove(net_id);
                 self.remove_terrain(net_id);

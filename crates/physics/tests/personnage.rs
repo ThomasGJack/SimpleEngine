@@ -57,7 +57,7 @@ impl Scene {
                         wish,
                         jump,
                         crouch,
-                        air: Vec3::ZERO,
+                        ..CharacterInput::default()
                     },
                     DT,
                     None,
@@ -496,4 +496,75 @@ fn une_plateforme_replacee_porte_tout_de_suite() {
         let step = physics.move_character(&config, feet, &state, &still, 0.05, None);
         assert_eq!(step.state.ground, Some(platform), "place {k}");
     }
+}
+
+/// Course : élan à l'accélération réglée, essoufflement, second souffle, arrêt contre un mur.
+#[test]
+fn court_prend_de_l_elan_et_s_essouffle() {
+    let mut s = Scene::new(Vec3::ZERO);
+    s.config = CharacterConfig {
+        sprint_speed: 3.0,
+        acceleration: 4.0,
+        braking: 8.0,
+        stamina: 2.0,
+        stamina_recovery: 4.0,
+        ..CharacterConfig::default()
+    };
+    s.config.validate().unwrap();
+    let mut run = |s: &mut Scene, wish: f32, sprint: bool, ticks: usize| {
+        for _ in 0..ticks {
+            let out = s.physics.move_character(
+                &s.config,
+                s.feet,
+                &s.state,
+                &CharacterInput {
+                    wish: Vec3::X * wish,
+                    sprint,
+                    ..CharacterInput::default()
+                },
+                DT,
+                None,
+            );
+            (s.feet, s.state) = (out.position, out.state);
+        }
+        s.state.moving.x
+    };
+    // 1 s à 4 m/s² : 4 m/s, puis 6 m/s, la vitesse de course.
+    assert!((run(&mut s, 2.0, true, 20) - 4.0).abs() < 1e-3);
+    assert!((run(&mut s, 2.0, true, 15) - 6.0).abs() < 1e-3);
+    // Après 2 s de course, il retombe à la marche même si le bouton reste tenu.
+    assert!((run(&mut s, 2.0, true, 20) - 2.0).abs() < 1e-3);
+    assert!(s.state.winded);
+    // Il s'arrête en un quart de seconde, pas d'un coup.
+    assert!(run(&mut s, 0.0, false, 2) > 0.5);
+    assert_eq!(run(&mut s, 0.0, false, 5), 0.0);
+    run(&mut s, 0.0, false, 40);
+    assert!(!s.state.winded);
+    assert!(run(&mut s, 2.0, true, 20) > 3.9);
+    // Un mur coupe l'élan.
+    let wall = s.feet + Vec3::X * 2.0;
+    s.block(wall, Vec3::new(0.2, 4.0, 4.0), 0.0);
+    run(&mut s, 2.0, true, 10);
+    assert!(s.state.moving.x < 0.5, "{}", s.state.moving);
+}
+
+/// Sans réglage, un jeu existant ne change pas : ni course, ni élan, ni état en plus.
+#[test]
+fn sans_reglage_le_bouton_de_course_ne_fait_rien() {
+    let mut s = Scene::new(Vec3::ZERO);
+    let out = s.physics.move_character(
+        &s.config,
+        s.feet,
+        &s.state,
+        &CharacterInput {
+            wish: Vec3::X * 4.0,
+            sprint: true,
+            ..CharacterInput::default()
+        },
+        DT,
+        None,
+    );
+    s.go(Vec3::X * 4.0, false, false, 1);
+    assert_eq!((out.position, out.state), (s.feet, s.state));
+    assert_eq!((s.state.moving, s.state.effort), (Vec3::ZERO, 0.0));
 }
