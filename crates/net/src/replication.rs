@@ -38,6 +38,7 @@ pub const LOCAL_FIELDS: &[(&str, &str)] = &[
     ("Interaction", "time"),
     ("Ragdoll", "points"),
     ("Ragdoll", "previous"),
+    ("Ragdoll", "origin"),
     // Phase 79 : Allure (voir `se_anim::ALLURE_LOCAL_FIELDS`).
     ("Allure", "display_tick"),
     ("Allure", "cost"),

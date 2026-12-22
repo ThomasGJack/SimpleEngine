@@ -219,6 +219,7 @@ impl ToolContext<'_> {
                 .and_then(|i| entity_by_id(&mut self.engine.world, i).ok())
                 .and_then(|e| self.engine.world.get::<Transform3d>(e))
                 .map_or(Vec3::ONE, |t| t.scale),
+            ..Transform3d::IDENTITY
         };
         let parent = json!({ "id": id.0, "local": component(&local)? });
         let socket = component(&BoneSocket::new(bone.clone()))?;

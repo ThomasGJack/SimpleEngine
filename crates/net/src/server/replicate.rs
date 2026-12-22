@@ -165,7 +165,12 @@ impl Replicator<'_> {
         let control_len = control.as_ref().map_or(0, |c| {
             c.data.len().min(crate::protocol::CONTROL_STATE_MAX) + 6
         });
-        let fixed = PACKET_OVERHEAD + DELTA_HEADER_BYTES + control_len;
+        let far = self
+            .tracked
+            .get(&viewer_id)
+            .is_some_and(|t| t.fine != Vec3::ZERO);
+        let header = DELTA_HEADER_BYTES + if far { OWN_FINE_BYTES } else { 0 };
+        let fixed = PACKET_OVERHEAD + header + control_len;
         if optimized {
             // Phase 35 : les apparitions attendent leur tour (les plus proches d'abord) au
             // lieu d'arriver toutes d'un coup ; seul le joueur local apparaît tout de suite.
@@ -432,6 +437,7 @@ impl Replicator<'_> {
             .tracked
             .get(&viewer_id)
             .map_or((0.0, 0, 0.0), |t| (t.height, t.flags, t.rotation));
+        let my_fine = self.tracked.get(&viewer_id).map_or(Vec3::ZERO, |t| t.fine);
         let my_position = view.position;
         let mut candidates: Vec<Candidate> = Vec::new();
         let mut max_coord = 0u32;
@@ -635,6 +641,7 @@ impl Replicator<'_> {
                 flags: my_flags,
                 fields: allowed,
             }),
+            own_fine: my_fine,
             entities,
             control,
         });
@@ -671,6 +678,7 @@ impl Replicator<'_> {
             .tracked
             .get(&viewer_id)
             .map_or((0.0, 0), |t| (t.height, t.flags));
+        let my_fine = self.tracked.get(&viewer_id).map_or(Vec3::ZERO, |t| t.fine);
         let mut candidates: Vec<(f32, u32)> = Vec::new();
         for (net_id, known) in &mut viewer.known {
             if *net_id == viewer_id || Some(*net_id) == controlled {
@@ -745,12 +753,13 @@ impl Replicator<'_> {
                 height: viewer.forgiven().map_or(my_height, |fall| fall.pose.height),
                 flags: my_flags,
             }),
+            own_fine: my_fine,
             entities,
             control,
         }
         .encode();
         let header = if dimension == SNAPSHOT_DIMENSION_3D {
-            SNAPSHOT_HEADER_BYTES_3D
+            SNAPSHOT_HEADER_BYTES_3D + OWN_FINE_BYTES
         } else {
             SNAPSHOT_HEADER_BYTES
         };

@@ -21,6 +21,8 @@ mod rotation_ops;
 mod scalar_type;
 mod simd_real_copy;
 mod simd_select;
+#[cfg(not(target_arch = "spirv"))]
+mod solver_simd;
 
 pub use component_mul::ComponentMul;
 pub use copysign::CopySign;
@@ -37,6 +39,10 @@ pub use rotation_ops::RotationOps;
 pub use scalar_type::ScalarType;
 pub use simd_real_copy::SimdRealCopy;
 pub use simd_select::SimdSelect;
+#[cfg(not(target_arch = "spirv"))]
+pub use solver_simd::{SolverReal, SolverSimd};
+#[cfg(all(feature = "alloc", feature = "dim3"))]
+pub(crate) use solver_simd::{solver_lanes, solver_vectors};
 
 #[cfg(not(target_arch = "spirv"))]
 pub use angular_inertia_ops::AngularInertiaOps;
@@ -141,7 +147,7 @@ pub(crate) fn inv(val: Real) -> Real {
 
 #[allow(dead_code)]
 pub(crate) fn simd_inv<N: SimdRealCopy>(val: N) -> N {
-    let eps = N::splat(INV_EPSILON);
+    let eps = na::convert::<f64, N>(INV_EPSILON as f64);
     N::zero().select(val.simd_gt(-eps) & val.simd_lt(eps), N::one() / val)
 }
 
@@ -208,7 +214,7 @@ pub fn smallest_abs_diff_between_sin_angles<N: SimdRealCopy>(a: N, b: N) -> N {
     // Select the smallest path among the two angles to reach the target.
     let s_err = a - b;
     let sgn = s_err.simd_signum();
-    let s_err_complement = s_err - sgn * N::splat(2.0);
+    let s_err_complement = s_err - sgn * na::convert::<f64, N>(2.0);
     let s_err_is_smallest = s_err.simd_abs().simd_lt(s_err_complement.simd_abs());
     s_err.select(s_err_is_smallest, s_err_complement)
 }

@@ -230,7 +230,7 @@ libloading = "0.8"
 # Phase 84 (Immersion) : casques VR par OpenXR ; `ash` est déjà dans l'arbre par wgpu
 openxr = { version = "0.22", default-features = false, features = ["loaded"] }
 ash = { version = "0.38", default-features = false, features = ["loaded", "std"] }
-rapier3d = { version = "0.36", features = ["enhanced-determinism", "fem"] }
+rapier3d = { package = "rapier3d-f64", version = "0.36", features = ["enhanced-determinism", "fem"] }
 # Phase 16 : build et Steam
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs", "zstd"] }
 steamworks = { version = "0.13", default-features = false }
@@ -295,6 +295,17 @@ getrandom = "0.2"
 # Phase 107 : dans le serveur et les règles d'argent et d'objets, un dépassement d'entier
 # s'arrête au lieu de donner en silence un montant faux. Les calculs prévus passent par
 # `checked_*` / `saturating_*` ; ceci est le dernier filet. `dist` en hérite.
+# Phase 113 : le calcul de la physique tient dans ces crates ; compilés d'un seul tenant, comme
+# dans `dist`, ils vont plus vite.
+[profile.release.package.rapier3d-f64]
+codegen-units = 1
+
+[profile.release.package.parry3d-f64]
+codegen-units = 1
+
+[profile.release.package.se_physics]
+codegen-units = 1
+
 [profile.release.package.se_gameplay]
 overflow-checks = true
 
@@ -413,4 +424,4 @@ zstd = { path = "crates/zstd" }
 # Phase 117 : Rapier corrigé pour les grands mondes, même résultat au bit près
 # (vendor/rapier/LISEZ-MOI.md).
 rapier2d = { path = "vendor/rapier/rapier2d" }
-rapier3d = { path = "vendor/rapier/rapier3d" }
+rapier3d-f64 = { path = "vendor/rapier/rapier3d-f64" }

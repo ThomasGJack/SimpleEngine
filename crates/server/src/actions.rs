@@ -451,6 +451,7 @@ fn place_targets(
             layers: CollisionMask::ALL,
             fixed_only: false,
             exclude: Some(avatar),
+            ..QueryFilter3d::default()
         };
         world
             .get_resource::<Physics3d>()

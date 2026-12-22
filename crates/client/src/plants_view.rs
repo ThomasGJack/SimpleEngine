@@ -6,8 +6,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use anyhow::{Context as _, Result};
 use bevy_ecs::prelude::{Entity, World};
-use glam::Vec3;
-use se_ecs::{PlantView, Planting, Transform3d, Water};
+use glam::{DVec3, Vec3};
+use se_ecs::{PlantView, Planting, Transform3d, Water, local_origin};
 use se_render::{
     FieldId, FieldLook, FieldSettings, MAX_LOOKS, ModelData, PAGE_SIZE, ScatterInstance,
 };
@@ -118,27 +118,35 @@ impl PlantsView {
         for entity in gone {
             self.forget(entity, host);
         }
-        let mut waters: Vec<(Vec3, [f32; 2])> = world
+        let mut waters: Vec<(DVec3, [f32; 2])> = world
             .query::<(&Water, &Transform3d)>()
             .iter(world)
-            .map(|(w, t)| (t.translation, w.size))
+            .map(|(w, t)| (t.position(), w.size))
             .collect();
         waters.sort_by(|a, b| a.0.x.total_cmp(&b.0.x).then(a.0.z.total_cmp(&b.0.z)));
         let solids = world.get_resource::<TerrainSolids>();
         for (entity, planting, view, transform) in query.iter(world) {
-            let center = transform.map_or(Vec3::ZERO, |t| t.translation);
+            // Champ posé loin du centre du monde : ses plantes sont mesurées depuis un point proche.
+            let place = transform.map_or(DVec3::ZERO, Transform3d::position);
+            let origin = local_origin(place);
+            let center = (place - origin).as_vec3();
             // Rien ne pousse au fond des lacs qui touchent la plantation.
-            let near = |(at, size): &&(Vec3, [f32; 2])| {
+            let near = |(at, size): &(Vec3, [f32; 2])| {
                 (at.x - center.x).abs() * 2.0 < size[0] + planting.area[0]
                     && (at.z - center.z).abs() * 2.0 < size[1] + planting.area[1]
             };
             let ground = Ground {
                 solids,
+                origin,
                 center,
-                waters: waters.iter().filter(near).copied().collect(),
+                waters: waters
+                    .iter()
+                    .map(|(at, size)| ((at - origin).as_vec3(), *size))
+                    .filter(near)
+                    .collect(),
             };
             let key = format!(
-                "{}@{center}/{}/{:?}",
+                "{}@{place}/{}/{:?}",
                 serde_json::to_string(&Planting {
                     irrigation: 0.0,
                     ..planting.clone()
@@ -183,6 +191,8 @@ impl PlantsView {
 /// Hauteur du sol sous une plantation.
 struct Ground<'a> {
     solids: Option<&'a TerrainSolids>,
+    /// Point du monde d'où tout ce qui suit est mesuré.
+    origin: DVec3,
     center: Vec3,
     /// Étendues d'eau proches : milieu de la surface et taille.
     waters: Vec<(Vec3, [f32; 2])>,
@@ -190,8 +200,10 @@ struct Ground<'a> {
 
 impl Ground<'_> {
     fn height(&self, x: f32, z: f32) -> f32 {
+        let at = self.origin + Vec3::new(x, self.center.y + 1000.0, z).as_dvec3();
+        let at = at.as_vec3();
         self.solids
-            .and_then(|s| s.ground_below(x, self.center.y + 1000.0, z))
+            .and_then(|s| s.ground_below(at.x, at.y, at.z))
             .unwrap_or(self.center.y)
     }
 
@@ -279,6 +291,7 @@ impl Drawn {
                 looks,
                 spare_pages: pages,
                 crown_shade: height > 0.1,
+                origin: ground.origin,
                 ..FieldSettings::default()
             };
             let field = host.add_field(&model, Vec::new(), settings)?;

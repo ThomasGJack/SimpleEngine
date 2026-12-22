@@ -41,6 +41,31 @@ impl BroadPhaseBvh {
         removed_colliders: &[ColliderHandle],
         events: &mut Vec<BroadPhasePairEvent>,
     ) {
+        self.update_deferring_pairs(
+            params,
+            colliders,
+            bodies,
+            modified_colliders,
+            removed_colliders,
+            events,
+        );
+        self.apply_pair_changes();
+    }
+
+    /// SimpleEngine: same as [`Self::update`], without the bookkeeping of the pairs that
+    /// appeared or vanished. The caller must run [`Self::apply_pair_changes`] before the next
+    /// update; nothing else reads that bookkeeping, so the narrow phase can consume the
+    /// events in the meantime.
+    pub(crate) fn update_deferring_pairs(
+        &mut self,
+        params: &IntegrationParameters,
+        colliders: &ColliderSet,
+        bodies: &RigidBodySet,
+        modified_colliders: &[ColliderHandle],
+        removed_colliders: &[ColliderHandle],
+        events: &mut Vec<BroadPhasePairEvent>,
+    ) {
+        self.apply_pair_changes();
         self.frame_index = self.frame_index.overflowing_add(1).0;
 
         // If the previous update requested a deferred optimization but nothing ran it
@@ -415,14 +440,9 @@ impl BroadPhaseBvh {
                 candidates.iter().filter_map(filter_new).collect();
 
             for (handle1, handle2) in new_pairs {
-                let prev = self.pairs.insert((handle1, handle2), self.frame_index);
-                debug_assert!(prev.is_none());
-                self.pair_adjacency
-                    .ensure_element_exist(handle1.0, Vec::new())
-                    .push(handle2);
-                self.pair_adjacency
-                    .ensure_element_exist(handle2.0, Vec::new())
-                    .push(handle1);
+                // SimpleEngine: the maps are updated by `apply_pair_changes`. The stale-pair
+                // scan below does not need these pairs: they overlap in the very tree it reads.
+                self.new_pairs.push((handle1, handle2));
                 events.push(BroadPhasePairEvent::AddPair(ColliderPair::new(
                     handle1, handle2,
                 )));
@@ -578,14 +598,37 @@ impl BroadPhaseBvh {
                 (a.min(b), a.max(b), emit_event)
             });
 
-        for i in 0..self.stale_pairs.len() {
-            let (h0, h1, emit_event) = self.stale_pairs[i];
-            let (h0, h1) = if h0.into_raw_parts().0 > h1.into_raw_parts().0 {
-                (h1, h0)
-            } else {
-                (h0, h1)
-            };
+        // SimpleEngine: the adjacency lists hold exactly the pairs of the map, so a pair is
+        // known without a probe, and the sort made the duplicates neighbours.
+        for pair in &mut self.stale_pairs {
+            if pair.0.into_raw_parts().0 > pair.1.into_raw_parts().0 {
+                core::mem::swap(&mut pair.0, &mut pair.1);
+            }
+        }
+        self.stale_pairs.dedup_by_key(|&mut (h0, h1, _)| (h0, h1));
 
+        for &(h0, h1, emit_event) in &self.stale_pairs {
+            if emit_event {
+                events.push(BroadPhasePairEvent::DeletePair(ColliderPair::new(h0, h1)));
+            }
+        }
+    }
+
+    /// SimpleEngine: records the pairs that appeared or vanished during the last
+    /// [`Self::update_deferring_pairs`].
+    pub(crate) fn apply_pair_changes(&mut self) {
+        for (handle1, handle2) in self.new_pairs.drain(..) {
+            let prev = self.pairs.insert((handle1, handle2), self.frame_index);
+            debug_assert!(prev.is_none());
+            self.pair_adjacency
+                .ensure_element_exist(handle1.0, Vec::new())
+                .push(handle2);
+            self.pair_adjacency
+                .ensure_element_exist(handle2.0, Vec::new())
+                .push(handle1);
+        }
+
+        for (h0, h1, _) in self.stale_pairs.drain(..) {
             // The `remove` check also deduplicates: the same pair can be pushed twice
             // if both its colliders changed this frame.
             if crate::utils::hashmap_remove(&mut self.pairs, &(h0, h1)).is_some() {
@@ -595,10 +638,6 @@ impl BroadPhaseBvh {
                             others.swap_remove(pos);
                         }
                     }
-                }
-
-                if emit_event {
-                    events.push(BroadPhasePairEvent::DeletePair(ColliderPair::new(h0, h1)));
                 }
             }
         }

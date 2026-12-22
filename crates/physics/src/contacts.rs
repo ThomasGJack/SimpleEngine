@@ -86,11 +86,11 @@ macro_rules! contact_recorder {
 
             fn handle_contact_force_event(
                 &self,
-                _dt: f32,
+                _dt: $rapier::prelude::Real,
                 _bodies: &$rapier::prelude::RigidBodySet,
                 _colliders: &$rapier::prelude::ColliderSet,
                 _pair: &$rapier::prelude::ContactPair,
-                _force: f32,
+                _force: $rapier::prelude::Real,
             ) {
             }
 

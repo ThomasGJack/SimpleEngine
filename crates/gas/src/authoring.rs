@@ -918,6 +918,7 @@ pub fn piston_command(world: &mut World, request: PistonRequest) -> Result<Plan,
             translation: base + axis * length / 2.0,
             rotation,
             scale: Vec3::new(outer, length, outer),
+            ..Transform3d::IDENTITY
         },
         "fixed",
     )?;
@@ -930,6 +931,7 @@ pub fn piston_command(world: &mut World, request: PistonRequest) -> Result<Plan,
             translation: base + axis * (length / 2.0 + lip),
             rotation,
             scale: Vec3::new(piston.rod, length, piston.rod),
+            ..Transform3d::IDENTITY
         },
         "dynamic",
     )?;

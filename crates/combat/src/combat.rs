@@ -620,6 +620,7 @@ impl Combat {
             layers: CollisionMask::ALL.without(CollisionLayer::Projectile),
             fixed_only: false,
             exclude: Some(shooter),
+            ..QueryFilter3d::default()
         };
         let blocker = world.get_resource::<Physics3d>().and_then(|physics| {
             let path = RayQuery3d {
