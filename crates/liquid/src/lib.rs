@@ -13,6 +13,7 @@
 
 mod authoring;
 mod body;
+mod flow;
 mod geometry;
 mod tank;
 mod wetting;
@@ -39,6 +40,7 @@ pub use authoring::{
     surface_command, tank_command,
 };
 pub use body::{Immersion, LiquidSlice, apply_liquid};
+pub use flow::{Edge, FlowGrid, Flowing, Ledger, MAX_SIDE};
 pub use geometry::{Cut, Solid};
 pub use tank::{TankChange, step_tank};
 
