@@ -14,6 +14,8 @@
 //! Phase 84 : jeu dans un casque VR ([`vr`] : OpenXR, casque simulé).
 //! Phase 16 : jeu distribué (`data.sepak` à côté de l'exécutable), services Steam.
 
+pub use winit;
+
 pub mod admin_panel;
 pub mod app;
 pub mod capture;
@@ -46,6 +48,7 @@ pub mod mod_browser;
 mod model_cache;
 pub mod net_game;
 pub mod net_graph;
+pub mod net_input;
 pub mod pacing;
 pub mod pick;
 pub mod player_data;
