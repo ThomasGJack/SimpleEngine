@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use glam::{Vec2, Vec3};
+use glam::{DVec3, Vec2, Vec3};
 use se_core::Engine;
 use se_ecs::{Camera3d, RenderQuality, RenderSettings, Transform3d, UiLabel};
 use se_living_city::{BUY_MESSAGE_KIND, CITY_MESSAGE_KIND, Decor, LivingCity};
@@ -159,7 +159,7 @@ impl CityView {
         engine: &mut Engine,
         dt: Duration,
         server_time: Option<f64>,
-        player: Vec3,
+        player: DVec3,
         vehicle_yaw: Option<f32>,
     ) -> Option<(Transform3d, Camera3d)> {
         let decor = self.decor.as_ref()?;
@@ -182,15 +182,19 @@ impl CityView {
             (5.5, 2.9, 1.5)
         };
         let forward = Vec3::new(-self.yaw.sin(), 0.0, -self.yaw.cos());
-        let target = player + Vec3::Y * look;
-        let eye = player - forward * back + Vec3::Y * height;
+        // Tout se mesure depuis le joueur : exact même loin du centre du monde.
+        let target = Vec3::Y * look;
+        let eye = Vec3::Y * height - forward * back;
         // Un mur entre la caméra et le joueur : elle s'avance.
-        let free = decor.ground.free_fraction(target, eye).max(0.12);
+        let at = player.as_vec3();
+        let free = decor.ground.free_fraction(at + target, at + eye).max(0.12);
         let eye = target.lerp(eye, free);
         Some((
-            Transform3d::from_xyz(eye.x, eye.y, eye.z),
+            Transform3d {
+                rotation: se_ecs::look_rotation(target + forward * 2.0 - eye),
+                ..Transform3d::at(player + eye.as_dvec3())
+            },
             Camera3d {
-                target: Some(target + forward * 2.0),
                 far: FAR,
                 fov: 60.0,
                 ..Camera3d::default()

@@ -5,14 +5,14 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use glam::{Quat, Vec3};
+use glam::{DVec3, Quat, Vec3};
 use se_ecs::{ComponentRegistry, SerializedComponents, Transform, Transform3d};
 use se_net::{ClientWalker, MoveInput, NetPose, Ride, WalkState};
 use se_physics::{
     CharacterConfig, Collider, Collider3d, ColliderShape3d, Physics, Physics3d, QueryFilter3d,
 };
 
-use crate::{WalkConfig, face, feet_of, from_state, intent, to_state};
+use crate::{WalkConfig, face, from_state, intent, to_state};
 
 /// Mondes physiques prêtés à la prédiction le temps d'une mise à jour du réseau.
 #[derive(Default)]
@@ -94,11 +94,12 @@ struct Predictor {
 }
 
 /// Les pieds posés en `feet` ont-ils un sol dans ce monde ?
-fn stands(physics: &Physics3d, config: &CharacterConfig, feet: Vec3) -> bool {
+fn stands(physics: &Physics3d, config: &CharacterConfig, feet: DVec3) -> bool {
     let shape = ColliderShape3d::Sphere {
         radius: config.radius,
     };
-    let from = feet + Vec3::Y * (config.radius + config.step_height);
+    let origin = se_ecs::local_origin(feet);
+    let from = (feet - origin).as_vec3() + Vec3::Y * (config.radius + config.step_height);
     let down = Vec3::NEG_Y * 2.0 * config.step_height;
     physics
         .sweep(
@@ -106,7 +107,7 @@ fn stands(physics: &Physics3d, config: &CharacterConfig, feet: Vec3) -> bool {
             from,
             Quat::IDENTITY,
             down,
-            &QueryFilter3d::solid_ground(),
+            &QueryFilter3d::solid_ground().measured_from(origin),
         )
         .is_some()
 }
@@ -145,7 +146,7 @@ impl ClientWalker for Predictor {
                 && shared
                     .three
                     .as_ref()
-                    .is_some_and(|physics| !stands(physics, &config, feet_of(pose)));
+                    .is_some_and(|physics| !stands(physics, &config, pose.feet()));
             self.unseen_ground = missing.then_some(pose.height);
         }
         before.floor = floor.or(self.unseen_ground);

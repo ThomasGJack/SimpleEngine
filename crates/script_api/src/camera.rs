@@ -302,18 +302,6 @@ fn zoom(world: &mut World, registry: &ComponentRegistry, a: &Args<'_>) -> Result
     Ok(Value::Null)
 }
 
-/// Rotation (degrés) d'une caméra qui regarde dans `direction` (avant = −Z).
-fn look_rotation(direction: Vec3) -> Vec3 {
-    let d = direction.normalize_or(Vec3::NEG_Z);
-    let pitch = d.y.clamp(-1.0, 1.0).asin();
-    let yaw = if d.x.hypot(d.z) < 1e-6 {
-        0.0
-    } else {
-        (-d.x).atan2(-d.z)
-    };
-    Vec3::new(pitch.to_degrees(), yaw.to_degrees(), 0.0)
-}
-
 /// Rapproche la caméra de sa place ; `dt` absent : place exacte.
 fn move_camera(world: &mut World, camera: Entity, follow: CameraFollow, dt: Option<f32>) {
     let Ok(target) = entity_by_id(world, follow.target) else {
@@ -336,7 +324,7 @@ fn move_camera(world: &mut World, camera: Entity, follow: CameraFollow, dt: Opti
         // Direction donnée par la rotation, que le rendu interpole entre deux ticks (un
         // `target` avancerait par saccades).
         if let Some(mut t) = world.get_mut::<Transform3d>(camera) {
-            t.rotation = look_rotation(Vec3::Y - follow.offset);
+            t.rotation = se_ecs::look_rotation(Vec3::Y - follow.offset);
         }
         if let Some(mut c) = world.get_mut::<Camera3d>(camera)
             && c.target.is_some()
@@ -418,7 +406,7 @@ mod tests {
             Vec3::new(-3.0, -1.0, 4.0),
         ] {
             let t = Transform3d {
-                rotation: look_rotation(d),
+                rotation: se_ecs::look_rotation(d),
                 ..Transform3d::default()
             };
             assert!(

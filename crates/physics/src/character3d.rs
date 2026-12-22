@@ -276,22 +276,31 @@ impl Physics3d {
     /// ce point (le plus proche sous `feet`, sinon le plus haut), hors des murs.
     #[must_use]
     pub fn stand_at(&self, config: &CharacterConfig, feet: Vec3) -> Vec3 {
+        self.stand_at_exact(config, feet.as_dvec3()).as_vec3()
+    }
+
+    /// Comme [`Self::stand_at`], au dixième de millimètre même loin du centre du monde.
+    #[must_use]
+    pub fn stand_at_exact(&self, config: &CharacterConfig, feet: DVec3) -> DVec3 {
+        let origin = local_origin(feet);
         let space = Space3d {
             world: self.rapier(),
-            origin: rp::Vector::ZERO,
+            origin: exact(origin),
             exclude: None,
         };
         let capsule = config.capsule(false);
         let down = |from: Vec3| {
-            let ray = rp::Ray::new(v(from), v(Vec3::NEG_Y));
+            let ray = rp::Ray::new(exact(origin + from.as_dvec3()), v(Vec3::NEG_Y));
             space
                 .with(|f| self.rapier().cast_ray(&ray, 4000.0, true, f))
                 .map(|(_, toi)| from.y - single(toi))
         };
-        free_place(&space, capsule, feet, Vec3::Z, |p| {
+        let local = (feet - origin).as_vec3();
+        let found = free_place(&space, capsule, local, Vec3::Z, |p| {
             let y = down(p + Vec3::Y * config.step_height)
                 .or_else(|| down(Vec3::new(p.x, 2000.0, p.z)));
             Vec3::new(p.x, y.unwrap_or(p.y), p.z)
-        })
+        });
+        origin + found.as_dvec3()
     }
 }

@@ -6,12 +6,13 @@
 //! des colliders entre deux pas, appeler [`Physics3d::refresh_queries`].
 
 use bevy_ecs::entity::Entity;
-use glam::{Quat, Vec3};
+use glam::{DVec3, Quat, Vec3};
 use rapier3d::parry::query::{ShapeCastOptions, contact};
 use rapier3d::prelude as rp;
 
 use crate::layers::{CollisionLayer, CollisionMask, layer_of};
-use crate::physics3d::{ColliderShape3d, Physics3d, from_v, pose_of, single, v};
+use crate::convert::{exact, from_exact, from_v, pose_at, pose_of, single, v};
+use crate::physics3d::{ColliderShape3d, Physics3d};
 
 /// Rayon pour [`Physics3d::cast_ray`] et [`Physics3d::cast_rays`].
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -63,6 +64,9 @@ pub struct QueryFilter3d {
     pub fixed_only: bool,
     /// Entité ignorée (celui qui tire, qui marche…), avec tous ses colliders.
     pub exclude: Option<Entity>,
+    /// Phase 113 : point du monde d'où sont mesurées les positions de la question et de la
+    /// réponse (voir [`se_ecs::local_origin`]). Le centre du monde par défaut.
+    pub origin: DVec3,
 }
 
 impl QueryFilter3d {
@@ -92,6 +96,18 @@ impl QueryFilter3d {
     pub fn excluding(mut self, entity: Entity) -> Self {
         self.exclude = Some(entity);
         self
+    }
+
+    /// Le même filtre, pour des positions mesurées depuis `origin`.
+    #[must_use]
+    pub fn measured_from(mut self, origin: DVec3) -> Self {
+        self.origin = origin;
+        self
+    }
+
+    /// Place exacte, dans le monde, du point `at` de la question.
+    fn place(&self, at: Vec3) -> DVec3 {
+        self.origin + at.as_dvec3()
     }
 
     /// Le même filtre, limité aux couches `layers`.
@@ -174,7 +190,7 @@ fn ray_where(
     if dir == Vec3::ZERO || query.max_distance.is_nan() || query.max_distance <= 0.0 {
         return None;
     }
-    let ray = rp::Ray::new(v(query.origin), v(dir));
+    let ray = rp::Ray::new(exact(filter.place(query.origin)), v(dir));
     let (handle, hit) = filter.with(accept, |f| {
         world.cast_ray_and_get_normal(&ray, query.max_distance.into(), true, f)
     })?;
@@ -273,7 +289,7 @@ impl Physics3d {
             ..ShapeCastOptions::default()
         };
         let shape = shape.build(Vec3::ONE).ok()?;
-        let start = pose_of(from, rotation);
+        let start = pose_at(filter.place(from), rotation);
         let (handle, hit) = filter.with(&|_| true, |f| {
             self.rapier()
                 .cast_shape(&start, v(delta), &*shape, options, f)
@@ -282,7 +298,7 @@ impl Physics3d {
         Some(SweepHit3d {
             entity: owner(collider),
             fraction: single(hit.time_of_impact).clamp(0.0, 1.0),
-            point: from_v(hit.witness1),
+            point: (from_exact(hit.witness1) - filter.origin).as_vec3(),
             normal: from_v(hit.normal1),
             layer: layer_of(collider),
         })
@@ -302,7 +318,7 @@ impl Physics3d {
         };
         let mut found: Vec<Entity> = filter.with(&|_| true, |f| {
             self.rapier()
-                .intersect_shape(pose_of(at, rotation), &*shape, f)
+                .intersect_shape(pose_at(filter.place(at), rotation), &*shape, f)
                 .map(|(_, c)| owner(c))
                 .collect()
         });
@@ -328,7 +344,7 @@ impl Physics3d {
         let mut p = at;
         // Un coin entre deux murs demande quelques passes.
         for _ in 0..6 {
-            let here = pose_of(p, rotation);
+            let here = pose_at(filter.place(p), rotation);
             let mut deepest = Vec3::ZERO;
             filter.with(&|_| true, |f| {
                 for (_, c) in self.rapier().intersect_shape(here, &*shape, f) {

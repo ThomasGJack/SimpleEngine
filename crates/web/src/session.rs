@@ -24,6 +24,7 @@ use se_net::{
     PROTOCOL_VERSION, PacketCodec, Ride, RideView, ServerClock, ServerMessage, Snapshot,
     SnapshotEntity, WalkState, connection_config,
 };
+use se_terrain::{TerrainComponent, TerrainSolids, terrain_solids_system};
 use se_walk::Colliders;
 use serde::Serialize;
 
@@ -211,6 +212,8 @@ pub struct WebSession {
     city: Option<Entity>,
     /// Réglages de ville reçus, bâtie à l'image suivante.
     new_city: Option<serde_json::Value>,
+    /// Terrains de la carte, dans le monde des obstacles.
+    terrains: BTreeMap<u32, Entity>,
 }
 
 impl WebSession {
@@ -218,8 +221,12 @@ impl WebSession {
     /// déjà l'ordre et la livraison (WebSocket) ; `false` pour UDP et WebTransport.
     #[must_use]
     pub fn new(name: impl Into<String>, reliable_transport: bool) -> Self {
-        let colliders = Colliders::new();
+        let mut colliders = Colliders::new();
+        colliders
+            .world_mut()
+            .insert_resource(TerrainSolids::delivered());
         Self {
+            terrains: BTreeMap::new(),
             previous: None,
             correction: Vec3::ZERO,
             max_correction: 0.0,
@@ -291,6 +298,7 @@ impl WebSession {
             eprintln!("ville : {e}");
         }
         self.place_obstacles();
+        self.place_terrains();
         self.colliders.lend();
         self.receive(dt, input);
         self.colliders.take_back();
@@ -348,6 +356,68 @@ impl WebSession {
                 self.colliders.set_pose(id, &pose, &entity.components);
             }
         }
+    }
+
+    /// Sol des terrains de la carte, dès que leurs fichiers sont là.
+    fn place_terrains(&mut self) {
+        // Un grand relief n'est solide qu'autour de ce qui bouge : ici, le joueur.
+        let player = self.predicted.map(|pose| pose.feet().as_vec3());
+        let world = self.colliders.world_mut();
+        if let Some(mut terrains) = world.get_resource_mut::<TerrainSolids>() {
+            terrains.set_focus(player);
+        }
+        terrain_solids_system(world);
+    }
+
+    /// Terrain apparu, changé ou retiré (`null`).
+    fn on_terrain(&mut self, net_id: u32, components: &SerializedComponents) {
+        let Some(value) = components.get(se_terrain::TERRAIN_COMPONENT) else {
+            return;
+        };
+        self.remove_terrain(net_id);
+        if value.is_null() {
+            return;
+        }
+        match serde_json::from_value::<TerrainComponent>(value.clone()) {
+            Ok(terrain) => {
+                let entity = self.colliders.world_mut().spawn(terrain).id();
+                self.terrains.insert(net_id, entity);
+            }
+            Err(e) => eprintln!("terrain : {e}"),
+        }
+    }
+
+    fn remove_terrain(&mut self, net_id: u32) {
+        if let Some(entity) = self.terrains.remove(&net_id) {
+            self.colliders.world_mut().despawn(entity);
+        }
+    }
+
+    /// Fichiers de terrain à télécharger (relatifs au dossier d'assets) ; répondre par
+    /// [`Self::give_file`].
+    pub fn wanted_files(&mut self) -> Vec<String> {
+        self.colliders
+            .world_mut()
+            .get_resource_mut::<TerrainSolids>()
+            .map(|mut t| t.wanted())
+            .unwrap_or_default()
+    }
+
+    /// Donne un fichier de [`Self::wanted_files`], ou la raison de son absence.
+    pub fn give_file(&mut self, path: &str, content: Result<Vec<u8>, String>) {
+        if let Some(mut t) = self
+            .colliders
+            .world_mut()
+            .get_resource_mut::<TerrainSolids>()
+        {
+            t.give(path, content);
+        }
+    }
+
+    /// Hauteur du sol sous `at` dans le monde des obstacles (outils, tests).
+    #[must_use]
+    pub fn ground(&self, at: Vec3) -> Option<f32> {
+        self.colliders.ground(at)
     }
 
     /// Murs, trottoirs et poteaux de la ville vivante : même plan que le serveur.
@@ -517,11 +587,13 @@ impl WebSession {
                     }
                 }
                 self.colliders.receive(net_id, &components);
+                self.on_terrain(net_id, &components);
                 entity.components = components;
                 self.entities.insert(net_id, entity);
             }
             ServerMessage::Update { net_id, components } => {
                 self.colliders.receive(net_id, &components);
+                self.on_terrain(net_id, &components);
                 if let Some(entity) = self.entities.get_mut(&net_id) {
                     if let Some(name) = name_of(&components) {
                         entity.name = Some(name);
@@ -538,6 +610,7 @@ impl WebSession {
                 }
             }
             ServerMessage::Patch { net_id, components } => {
+                let patched = components.contains_key(se_terrain::TERRAIN_COMPONENT);
                 if let Some(entity) = self.entities.get_mut(&net_id) {
                     for (name, patch) in components {
                         let target = entity
@@ -551,10 +624,15 @@ impl WebSession {
                     }
                     entity.rest = pose_of(&entity.components);
                     self.colliders.receive(net_id, &entity.components);
+                    if patched {
+                        let components = entity.components.clone();
+                        self.on_terrain(net_id, &components);
+                    }
                 }
             }
             ServerMessage::Despawn { net_id } => {
                 self.colliders.remove(net_id);
+                self.remove_terrain(net_id);
                 self.entities.remove(&net_id);
             }
             ServerMessage::Extension { kind, payload }

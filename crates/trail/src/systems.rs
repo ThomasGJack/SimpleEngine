@@ -403,7 +403,7 @@ fn apply_pose(
     });
     if e.contains::<Vehicle>() {
         let mut state = e.get::<VehicleState>().copied().unwrap_or_default();
-        state.position = position;
+        state.set_exact(position.as_dvec3());
         state.velocity = velocity;
         state.pitch = rotation.x.to_radians();
         state.yaw = rotation.y.to_radians();

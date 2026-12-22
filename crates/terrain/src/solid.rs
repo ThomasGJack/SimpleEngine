@@ -6,7 +6,8 @@
 //! - `.serelief` : le maillage volumique par colonnes. Un grand relief n'est solide
 //!   qu'autour de ce qui bouge.
 //!
-//! Le fichier fait foi : il est relu quand il change (éditeur, MCP).
+//! Le fichier fait foi : il est relu quand il change (éditeur, MCP). Sans disque (navigateur),
+//! l'appelant télécharge les fichiers demandés ([`TerrainSolids::wanted`]) et les donne.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -24,7 +25,7 @@ use se_physics::{
 
 use crate::mesh::TerrainMesh;
 use crate::relief::RELIEF_EXTENSION;
-use crate::{Relief, Terrain, TerrainComponent, relief_column_mesh};
+use crate::{Relief, Terrain, TerrainComponent, TerrainError, TerrainFile, relief_column_mesh};
 
 /// Cases par côté d'un morceau de grille.
 const CELLS: usize = 64;
@@ -54,11 +55,119 @@ struct Loaded {
     columns: BTreeSet<u64>,
 }
 
+/// Fichiers donnés par l'appelant, pour un client sans disque.
+#[derive(Debug, Default)]
+struct Delivered {
+    /// Reçus : contenu, ou raison de l'échec.
+    files: BTreeMap<String, Result<Vec<u8>, String>>,
+    /// Demandés, pas encore reçus.
+    asked: BTreeSet<String>,
+    /// Demandes que l'appelant n'a pas encore lues.
+    wanted: Vec<String>,
+    /// Quelque chose est arrivé depuis le dernier essai.
+    fresh: bool,
+}
+
+impl Delivered {
+    /// Contenu de `path` ; `None` s'il n'est pas encore là (il est alors demandé).
+    fn get(&mut self, path: &str) -> Option<Result<&[u8], String>> {
+        if !self.files.contains_key(path) {
+            if self.asked.insert(path.to_owned()) {
+                self.wanted.push(path.to_owned());
+            }
+            return None;
+        }
+        self.files
+            .get(path)
+            .map(|f| f.as_deref().map_err(Clone::clone))
+    }
+
+    /// Lit le terrain `path` si tous ses fichiers sont là.
+    fn load(&mut self, path: &str) -> Option<Result<Source, String>> {
+        let wrong = |e: &dyn std::fmt::Display| format!("terrain solide « {path} » : {e}");
+        if !is_inside(path) {
+            return Some(Err(wrong(&"chemin hors du dossier d'assets")));
+        }
+        let json = match self.get(path)? {
+            Ok(bytes) => match std::str::from_utf8(bytes) {
+                Ok(json) => json.to_owned(),
+                Err(e) => return Some(Err(wrong(&e))),
+            },
+            Err(e) => return Some(Err(wrong(&e))),
+        };
+        if !is_relief(Path::new(path)) {
+            return Some(match self.heights(&json, path)? {
+                Ok(t) => Ok(Source::Heights(Arc::new(t))),
+                Err(e) => Err(wrong(&e)),
+            });
+        }
+        let mut relief = match Relief::from_json(&json, path) {
+            Ok(relief) => relief,
+            Err(e) => return Some(Err(wrong(&e))),
+        };
+        if let crate::ReliefBase::Terrain { path: base } = &relief.base {
+            let base = beside(path, base);
+            let json = match self.get(&base)? {
+                Ok(bytes) => String::from_utf8_lossy(bytes).into_owned(),
+                Err(e) => return Some(Err(wrong(&e))),
+            };
+            match self.heights(&json, &base)? {
+                Ok(terrain) => relief.attach_heightmap(terrain.heights),
+                Err(e) => return Some(Err(wrong(&e))),
+            }
+        }
+        Some(Ok(Source::Relief(Arc::new(relief))))
+    }
+
+    /// Terrain à grille de hauteurs décrit par `json`, avec ses images.
+    fn heights(&mut self, json: &str, path: &str) -> Option<Result<Terrain, String>> {
+        let file: TerrainFile = match serde_json::from_str(json) {
+            Ok(file) => file,
+            Err(e) => return Some(Err(e.to_string())),
+        };
+        let names = [&file.heights, &file.holes].into_iter().chain(&file.weights);
+        let mut ready = true;
+        for name in names {
+            // Toutes les images sont demandées d'un coup.
+            ready &= self.get(&beside(path, name)).is_some();
+        }
+        if !ready {
+            return None;
+        }
+        let read = |name: &str| match self.get(&beside(path, name)) {
+            Some(Ok(bytes)) => Ok(bytes.to_vec()),
+            Some(Err(e)) => Err(TerrainError::format(name, e)),
+            None => Err(TerrainError::format(name, "fichier pas encore reçu")),
+        };
+        Some(Terrain::from_files(json, path, read).map_err(|e| e.to_string()))
+    }
+}
+
+/// Chemin relatif sans `..`, sans disque ni adresse : le serveur nomme ces fichiers.
+fn is_inside(path: &str) -> bool {
+    !path.contains([':', '\\'])
+        && Path::new(path)
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+}
+
+/// Chemin du fichier `name` posé à côté de `path`.
+fn beside(path: &str, name: &str) -> String {
+    match path.rsplit_once('/') {
+        Some((folder, _)) => format!("{folder}/{name}"),
+        None => name.to_owned(),
+    }
+}
+
 /// Terrains chargés pour la physique (ressource ECS, reconstruite depuis les fichiers).
 #[derive(Resource, Debug, Default)]
 pub struct TerrainSolids {
     root: PathBuf,
+    /// À la place de `root`, pour un client sans disque.
+    delivered: Option<Delivered>,
     loaded: BTreeMap<Entity, Loaded>,
+    /// Point autour duquel un grand relief est solide, en plus des corps mobiles.
+    focus: Option<Vec3>,
     tick: u32,
     errors: Vec<String>,
 }
@@ -70,6 +179,39 @@ impl TerrainSolids {
         Self {
             root: root.into(),
             ..Self::default()
+        }
+    }
+
+    /// Terrains d'un client sans disque : il lit [`Self::wanted`] et répond par
+    /// [`Self::give`].
+    #[must_use]
+    pub fn delivered() -> Self {
+        Self {
+            delivered: Some(Delivered::default()),
+            ..Self::default()
+        }
+    }
+
+    /// Garde solide le relief autour de `at` (joueur d'un client sans corps physique).
+    pub fn set_focus(&mut self, at: Option<Vec3>) {
+        self.focus = at;
+    }
+
+    /// Fichiers à télécharger depuis le dernier appel (relatifs au dossier d'assets).
+    pub fn wanted(&mut self) -> Vec<String> {
+        self.delivered
+            .as_mut()
+            .map(|d| std::mem::take(&mut d.wanted))
+            .unwrap_or_default()
+    }
+
+    /// Donne le fichier demandé `path`, ou la raison pour laquelle il manque.
+    pub fn give(&mut self, path: &str, content: Result<Vec<u8>, String>) {
+        if let Some(d) = &mut self.delivered
+            && d.asked.contains(path)
+        {
+            d.files.insert(path.to_owned(), content);
+            d.fresh = true;
         }
     }
 
@@ -126,7 +268,10 @@ impl TerrainSolids {
             }
             keep
         });
-        let poll = self.tick.is_multiple_of(POLL_TICKS);
+        let poll = match &mut self.delivered {
+            Some(d) => std::mem::take(&mut d.fresh),
+            None => self.tick.is_multiple_of(POLL_TICKS),
+        };
         self.tick = self.tick.wrapping_add(1);
         for (entity, path) in &wanted {
             if poll || !self.loaded.contains_key(entity) {
@@ -134,6 +279,7 @@ impl TerrainSolids {
             }
         }
         let mut movers: Option<Vec<Vec3>> = None;
+        let focus = self.focus;
         for (entity, loaded) in &mut self.loaded {
             let Some(Source::Relief(relief)) = &loaded.source else {
                 continue;
@@ -144,6 +290,7 @@ impl TerrainSolids {
                     .iter(world)
                     .filter(|(_, b)| b.kind != BodyKind::Fixed)
                     .map(|(t, _)| t.translation)
+                    .chain(focus)
                     .collect()
             });
             stream_relief(
@@ -159,7 +306,10 @@ impl TerrainSolids {
 
     fn reload(&mut self, entity: Entity, path: &str, physics: &mut Physics3d) {
         let file = self.root.join(path);
-        let modified = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
+        let modified = match self.delivered {
+            Some(_) => None,
+            None => std::fs::metadata(&file).and_then(|m| m.modified()).ok(),
+        };
         if self
             .loaded
             .get(&entity)
@@ -167,11 +317,17 @@ impl TerrainSolids {
         {
             return;
         }
-        let source = match load(&file) {
-            Ok(source) => source,
-            Err(e) => {
+        let read = match &mut self.delivered {
+            Some(d) => d.load(path),
+            None => Some(load(&file)),
+        };
+        let source = match read {
+            Some(Ok(source)) => source,
+            failed => {
                 // Fichier absent ou en cours d'écriture : l'ancien sol reste, on réessaiera.
-                if !self.errors.contains(&e) {
+                if let Some(Err(e)) = failed
+                    && !self.errors.contains(&e)
+                {
                     self.errors.push(e);
                 }
                 self.loaded.entry(entity).or_insert_with(|| Loaded {
@@ -204,9 +360,12 @@ impl TerrainSolids {
     }
 }
 
+fn is_relief(file: &Path) -> bool {
+    file.extension().and_then(|e| e.to_str()) == Some(RELIEF_EXTENSION)
+}
+
 fn load(file: &Path) -> Result<Source, String> {
-    let relief = file.extension().and_then(|e| e.to_str()) == Some(RELIEF_EXTENSION);
-    if relief {
+    if is_relief(file) {
         Relief::load(file).map(|r| Source::Relief(Arc::new(r)))
     } else {
         Terrain::load(file).map(|t| Source::Heights(Arc::new(t)))

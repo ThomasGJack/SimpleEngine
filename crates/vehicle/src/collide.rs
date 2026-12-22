@@ -10,7 +10,7 @@ use bevy_ecs::prelude::Resource;
 use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_command::EntityId;
-use se_ecs::Transform3d;
+use se_ecs::{Transform3d, local_origin};
 use se_physics::ColliderShape3d;
 
 use crate::components::{ScriptedMotion, Vehicle};
@@ -261,7 +261,14 @@ pub fn vehicle_collisions(world: &mut World, dt: f32) {
                 if low >= high || a.driven && b.driven {
                     continue;
                 }
-                let Some((point, speed)) = meet(a, b, dt, pass == 0) else {
+                // Loin du centre, le choc se calcule depuis un point proche.
+                let origin = local_origin(a.state.exact());
+                a.state = a.state.seen_from(origin);
+                b.state = b.state.seen_from(origin);
+                let met = meet(a, b, dt, pass == 0);
+                a.state = a.state.placed_from(origin);
+                b.state = b.state.placed_from(origin);
+                let Some((point, speed)) = met else {
                     continue;
                 };
                 touched = true;
@@ -269,7 +276,8 @@ pub fn vehicle_collisions(world: &mut World, dt: f32) {
                     hits.push(VehicleHit {
                         a: a.entity,
                         b: b.entity,
-                        point: Vec3::new(point.x, (low + high) * 0.5, point.y),
+                        point: Vec3::new(point.x, (low + high) * 0.5, point.y)
+                            + origin.as_vec3(),
                         speed,
                     });
                 }
@@ -312,7 +320,7 @@ fn near_pairs(cars: &[Car], dt: f32) -> Vec<(usize, usize)> {
                 + b.half.length()
                 + 1.0
                 + (a.state.velocity - b.state.velocity).length() * dt;
-            let gap = a.state.position - b.state.position;
+            let gap = (a.state.exact() - b.state.exact()).as_vec3();
             if Vec2::new(gap.x, gap.z).length_squared() < reach * reach {
                 pairs.push((i.min(j), i.max(j)));
             }

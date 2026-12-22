@@ -122,6 +122,20 @@ pub fn join_position(rounded: Vec3, fine: Vec3) -> DVec3 {
     DVec3::select(exact.as_vec3().cmpeq(rounded), exact, base)
 }
 
+/// Angles (degrés, pour [`Transform3d::rotation`]) qui tournent l'avant (−Z) vers `direction`.
+/// Une caméra qui suit s'oriente ainsi : un point regardé, en `f32`, sauterait loin du centre.
+#[must_use]
+pub fn look_rotation(direction: Vec3) -> Vec3 {
+    let d = direction.normalize_or(Vec3::NEG_Z);
+    let pitch = d.y.clamp(-1.0, 1.0).asin();
+    let yaw = if d.x.hypot(d.z) < 1e-6 {
+        0.0
+    } else {
+        (-d.x).atan2(-d.z)
+    };
+    Vec3::new(pitch.to_degrees(), yaw.to_degrees(), 0.0)
+}
+
 impl Default for Transform3d {
     fn default() -> Self {
         Self::IDENTITY

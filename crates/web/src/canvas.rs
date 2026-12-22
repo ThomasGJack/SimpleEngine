@@ -15,7 +15,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use glam::{Vec2, Vec3};
+use glam::{DVec3, Vec2, Vec3};
 use se_ecs::SpriteFilter;
 use se_render::{
     AnimationPose, Camera2d, Camera3d, DirectionalLight, Frame3d, GpuContext, ImageData, ModelData,
@@ -52,6 +52,8 @@ enum Slot<T> {
 enum Kind {
     Image,
     Model,
+    /// Fichier rendu tel quel à la partie (terrains).
+    File,
 }
 
 /// Texture chargée et sa taille en pixels.
@@ -214,7 +216,9 @@ pub struct Renderer {
     assets: Assets,
     disc: Option<TextureId>,
     view_center: Option<Vec2>,
-    focus3d: Option<Vec3>,
+    focus3d: Option<DVec3>,
+    /// Point du monde d'où l'image est mesurée ([`se_render::render_origin`]).
+    origin: DVec3,
     time: f32,
     /// Bilan de la dernière image.
     pub report: RenderReport,
@@ -401,6 +405,7 @@ impl Renderer {
             disc,
             view_center: None,
             focus3d: None,
+            origin: DVec3::ZERO,
             time: 0.0,
             report: RenderReport::default(),
             capture: None,
@@ -470,6 +475,7 @@ impl Renderer {
                         }
                     }
                 }
+                Kind::File => {}
                 Kind::Model => {
                     let Some(Ok(three)) = self.three.as_mut() else {
                         continue;
@@ -490,8 +496,25 @@ impl Renderer {
         }
     }
 
+    /// Télécharge les fichiers que la partie demande (terrains).
+    pub fn request_files(&self, paths: Vec<String>) {
+        for path in paths {
+            self.assets.request(Kind::File, &path);
+        }
+    }
+
+    /// Fichiers demandés par [`Self::request_files`] et arrivés depuis.
+    pub fn take_files(&mut self) -> Vec<(String, Result<Vec<u8>, String>)> {
+        let mut inbox = self.assets.inbox.borrow_mut();
+        let (files, others) = inbox.drain(..).partition(|(kind, ..)| *kind == Kind::File);
+        *inbox = others;
+        let files: Vec<(Kind, String, Result<Vec<u8>, String>)> = files;
+        files.into_iter().map(|(_, path, r)| (path, r)).collect()
+    }
+
     fn failed(&mut self, kind: Kind, path: &str) {
         match kind {
+            Kind::File => {}
             Kind::Image => {
                 self.assets.images.insert(path.to_owned(), Slot::Failed);
             }
@@ -729,6 +752,13 @@ impl Renderer {
         let Some(Ok(three)) = self.three.as_mut() else {
             return Ok(());
         };
+        // Loin du centre du monde, l'image se mesure depuis un point proche du joueur.
+        let eye = scene.own().and_then(|e| e.transform3d);
+        self.origin = se_render::render_origin(
+            eye.map_or(DVec3::ZERO, |t| t.position()),
+            self.origin,
+        );
+        let origin = self.origin;
         let mut instances = Vec::with_capacity(scene.entities.len());
         for e in &scene.entities {
             let (Some(model), Some(t)) = (&e.model, &e.transform3d) else {
@@ -738,7 +768,7 @@ impl Renderer {
                 report.markers += 1;
                 continue;
             };
-            let mut instance = ModelInstance::new(id, t.matrix());
+            let mut instance = ModelInstance::new(id, t.seen_from(origin).matrix());
             instance.tint = model.tint;
             if let Some(anim) = &e.animation
                 && let Ok(clip) = three.clip_index(id, &anim.clip)
@@ -754,12 +784,13 @@ impl Renderer {
         }
         report.models = instances.len();
         let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
-        let camera = match scene.own_position_3d() {
-            Some(p) => {
+        let camera = match eye {
+            Some(t) => {
+                let p = t.position();
                 let focus = self.focus3d.get_or_insert(p);
                 *focus += (p - *focus) * 0.15;
-                let target_point = *focus + Vec3::Y;
-                Camera3d::look_at(*focus + FOLLOW_OFFSET, target_point)
+                let focus = (*focus - origin).as_vec3();
+                Camera3d::look_at(focus + FOLLOW_OFFSET, focus + Vec3::Y)
             }
             None => match three.scene_bounds(&instances) {
                 Some((min, max)) => Camera3d::framing(min, max, Vec3::new(0.0, 0.6, 1.0), aspect),
@@ -782,6 +813,7 @@ impl Renderer {
             dt,
             time: self.time,
             continuous: true,
+            origin,
             ..Frame3d::new(camera, &instances)
         };
         let result = three

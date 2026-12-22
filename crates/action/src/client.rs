@@ -692,6 +692,7 @@ fn trace(world: &mut World, avatar: Entity, origin: Vec3, dir: Vec3, range: f32)
         layers: CollisionMask::ALL.without(CollisionLayer::Projectile),
         fixed_only: false,
         exclude: Some(avatar),
+        ..QueryFilter3d::default()
     };
     if let Some(physics) = world.get_resource::<Physics3d>()
         && let Some(wall) = physics.cast_ray_where(

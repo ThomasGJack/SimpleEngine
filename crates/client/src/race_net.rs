@@ -322,12 +322,11 @@ impl RaceView {
             self.rig.yaw = wanted;
             self.settled = self.moving();
         }
-        let (eye, rotation) = camera_pose(&self.rig, car.translation, car.quat(), false, &ground);
+        let (eye, rotation) = camera_pose(&self.rig, car.position(), car.quat(), false, &ground);
         Some((
             Transform3d {
-                translation: eye,
                 rotation,
-                ..Transform3d::default()
+                ..Transform3d::at(eye)
             },
             Camera3d {
                 fov: 58.0,
