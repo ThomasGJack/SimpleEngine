@@ -156,7 +156,6 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Moto qui tombait au freinage en virage.** Le freinage et l'accélération tiennent compte de l'inclinaison, comme l'ABS et l'antipatinage d'une vraie moto.
 - **Objet ramassé sur une connexion lente** : il ne saute plus un instant en arrière entre l'accord du serveur et sa mise à jour.
 - **Une vieille explosion ne se rejoue plus chez un joueur qui arrive.** L'explosion terminée s'éteint sur le serveur au bout de 30 s ; un joueur entré plus tard ne la voit plus partir à son arrivée.
-- **Objet ramassé sur une connexion lente** : il ne saute plus un instant en arrière entre l'accord du serveur et sa mise à jour.
 - **Tutoriel et exemples rangés au bon endroit.** Avec un dossier de projets incomplet, comme « Jeux », ils étaient créés là où l'éditeur avait été lancé, sans le dire. L'éditeur demande maintenant un chemin complet.
 - **Ouvrir un projet en ligne de commande.** `client --project` accepte le dossier du projet, un projet neuf sans scène s'ouvre avec `--mcp` pour être construit par l'IA, et le fichier MCP créé porte le port de `--mcp-port`. Un dossier donné à la place d'un fichier est nommé dans l'erreur, au lieu de « Accès refusé ».
 - **Le serveur d'un jeu écrit dans le dossier du jeu.** Ses outils MCP et ses réglages de chat et de voix utilisaient les assets du moteur, même pour la scène d'un autre projet.
