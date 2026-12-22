@@ -2118,8 +2118,9 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
   elle est lue d'un coup. Les démos sont muettes pour l'instant.
 - **La 3D demande WebGPU** ; sans lui, la page le dit avant de télécharger et propose le
   casse-briques, qui marche en WebGL2.
-- **Qualité** : base « basse » avec de meilleures ombres, puis des crans plus légers si l'image
-  passe sous 38 images par seconde. Pas encore mesuré sur une vraie carte graphique.
+- **Qualité** : base « basse » avec de meilleures ombres, puis moins de pixels si l'image
+  passe sous 38 images par seconde. Les effets, eux, ne changent pas en cours de partie : cela
+  refait les calculs de la carte graphique et fige l'image. Pas encore mesuré sur une vraie carte graphique.
 - **Caisses de la démolition** : résistance multipliée par quatre. Au réglage d'origine, une caisse
   en pin de 2 cm casse sous le poids de celles posées dessus dès les premiers ticks.
 

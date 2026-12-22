@@ -270,7 +270,8 @@ pub(crate) fn paint(color: [f32; 3], roughness: f32) -> Material3d {
     }
 }
 
-/// Bloc fixe et solide.
+/// Bloc fixe et solide. Un damier s'y compte en cases par côté, en nombre impair : pair, la face du
+/// dessus tombe sur le bord d'une case et scintille.
 pub(crate) fn block(engine: &mut Engine, center: Vec3, size: Vec3, material: Material3d) {
     engine.world.spawn((
         Transform3d {

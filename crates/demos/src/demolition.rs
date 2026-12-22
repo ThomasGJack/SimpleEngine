@@ -143,7 +143,7 @@ fn build(engine: &mut Engine) -> Result<()> {
         Material3d {
             pattern: Pattern::Checker,
             pattern_color: [0.075, 0.075, 0.08],
-            pattern_scale: 40.0,
+            pattern_scale: 41.0,
             pattern_amount: 0.5,
             ..paint([0.11, 0.108, 0.105], 0.8)
         },

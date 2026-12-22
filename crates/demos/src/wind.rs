@@ -232,9 +232,9 @@ fn build(engine: &mut Engine) -> Entity {
             at(center),
             GrassField {
                 area,
-                density: 26.0,
-                height: 0.42,
-                radius: 45.0,
+                density: 11.0,
+                height: 0.46,
+                radius: 32.0,
                 color: [0.16, 0.3, 0.07],
             },
         ));

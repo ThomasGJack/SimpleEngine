@@ -156,7 +156,7 @@ impl Blaze {
         let stones = Material3d {
             pattern: Pattern::Checker,
             pattern_color: [0.11, 0.105, 0.1],
-            pattern_scale: 40.0,
+            pattern_scale: 41.0,
             pattern_amount: 0.6,
             ..paint([0.17, 0.16, 0.15], 0.62)
         };
@@ -228,6 +228,17 @@ impl Blaze {
         {
             self.stall(Vec3::new(i as f32 * 2.75 - 2.75, 0.0, -0.9), cloth)?;
         }
+        // Jet fermé : sa première goutte ne fait pas attendre la carte graphique.
+        self.engine.world.spawn((
+            at(Vec3::new(0.0, -2.0, 0.0)),
+            ParticleEmitter {
+                rate: 0.0,
+                blend: ParticleBlend::Alpha,
+                lit: true,
+                streak: 0.7,
+                ..ParticleEmitter::default()
+            },
+        ));
         // Caisses entassées devant, à portée des flammes.
         for (x, y, z) in [
             (-4.7, 0.3, -0.4),

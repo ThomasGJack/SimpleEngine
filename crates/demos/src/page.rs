@@ -19,9 +19,12 @@ use crate::stage::{NAMES, Ray, Stage, Walker, open};
 const DRAG: f32 = 0.018;
 /// Retard rattrapé d'une image à l'autre (s) : au-delà, le jeu ralentit au lieu de se figer.
 const MOST_LATE: f32 = 0.1;
-/// Durée d'image (s) à partir de laquelle la qualité baisse, et temps d'observation (s).
+/// Durée d'image (s) à partir de laquelle l'image s'allège, et temps d'observation (s).
 const SLOW: f32 = 1.0 / 38.0;
 const WATCH: f32 = 1.5;
+
+/// Images préparées avant de montrer la scène.
+const HIDDEN: u32 = 4;
 
 /// Personnage de foule, du plus détaillé au plus simple.
 const PERSON: [&str; 3] = [
@@ -60,7 +63,7 @@ pub struct Demo {
     late: f32,
     images: u32,
     drawn: Arc<AtomicBool>,
-    /// Cran de qualité (0 : la plus belle) et durée moyenne des images.
+    /// Cran de netteté (0 : le plus net) et durée moyenne des images.
     level: usize,
     pace: f32,
     since: f32,
@@ -73,36 +76,31 @@ pub fn names() -> Vec<String> {
     NAMES.map(str::to_owned).to_vec()
 }
 
-/// Qualité d'un cran : réglages et pixels dessinés par pixel affiché.
-fn quality(level: usize) -> (PostSettings, f64) {
+/// Effets, fixés à l'ouverture : en changer en cours de partie refait les calculs de la carte
+/// graphique et fige l'image.
+fn effects(modest: bool) -> PostSettings {
     let mut post = PostSettings::preset(Quality::Low);
-    match level {
-        0 => {
-            post.shadows.cascades = 3;
-            post.shadows.resolution = 2048;
-            post.shadows.distance = 60.0;
-            post.shadows.point_shadows = true;
-            post.bloom.levels = 5;
-            (post, 2.0)
-        }
-        1 => (post, 1.5),
-        2 => (post, 1.0),
-        _ => {
-            post.render_scale = 0.75;
-            (post, 1.0)
-        }
+    if !modest {
+        post.shadows.cascades = 3;
+        post.shadows.resolution = 2048;
+        post.shadows.distance = 60.0;
+        post.shadows.point_shadows = true;
+        post.bloom.levels = 5;
     }
+    post
 }
-const LEVELS: usize = 4;
+
+/// Pixels dessinés par pixel affiché, cran par cran, du plus net au plus léger.
+const DENSITY: [f64; 5] = [2.0, 1.5, 1.0, 0.75, 0.5];
 
 impl Demo {
     fn grade(&mut self, level: usize) {
-        self.level = level.min(LEVELS - 1);
-        (self.renderer.post, self.renderer.max_density) = quality(self.level);
+        self.level = level.min(DENSITY.len() - 1);
+        self.renderer.max_density = DENSITY[self.level];
         (self.pace, self.since) = (0.0, 0.0);
     }
 
-    /// Baisse la qualité tant que les images tardent.
+    /// Allège l'image tant que les images tardent.
     fn watch(&mut self, dt: f32) {
         // Un onglet caché, ou les premières images qui compilent, ne comptent pas.
         if self.images < 20 || dt > 0.5 {
@@ -110,7 +108,7 @@ impl Demo {
         }
         self.since += dt;
         self.pace += (dt - self.pace) * if self.pace == 0.0 { 1.0 } else { 0.05 };
-        if self.since > WATCH && self.pace > SLOW && self.level + 1 < LEVELS {
+        if self.since > WATCH && self.pace > SLOW && self.level + 1 < DENSITY.len() {
             self.grade(self.level + 1);
         }
     }
@@ -266,6 +264,7 @@ impl Demo {
             pace: 0.0,
             since: 0.0,
         };
+        demo.renderer.post = effects(modest);
         demo.grade(usize::from(modest));
         Ok(demo)
     }
@@ -294,8 +293,11 @@ impl Demo {
             .map_or(0.0, |last| ((now - last) * 1e-3).clamp(0.0, 1.0) as f32);
         self.last = Some(now);
         self.watch(dt);
-        // Rien ne bouge avant que la première image soit visible.
-        if self.shown() {
+        // Rien ne bouge avant que la première image soit visible, sauf un tick par image préparée :
+        // fumée, feu et particules compilent leurs calculs derrière la barre de chargement.
+        if self.images < HIDDEN {
+            self.stage.tick();
+        } else if self.shown() {
             let step = self.stage.step().max(1e-3);
             self.late = (self.late + dt.min(MOST_LATE) * self.stage.pace()).min(MOST_LATE);
             if let Some(at) = self.aiming() {
@@ -312,7 +314,7 @@ impl Demo {
         let alpha = (self.late / self.stage.step().max(1e-3)).clamp(0.0, 1.0);
         self.draw(dt.min(MOST_LATE), alpha);
         self.images += 1;
-        if self.images == 2 {
+        if self.images == HIDDEN {
             let drawn = self.drawn.clone();
             if self.renderer.backend == "WebGPU" {
                 self.renderer

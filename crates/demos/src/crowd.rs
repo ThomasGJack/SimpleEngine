@@ -229,7 +229,7 @@ fn build(engine: &mut Engine) {
     let paving = Material3d {
         pattern: Pattern::Checker,
         pattern_color: [0.17, 0.15, 0.13],
-        pattern_scale: 32.0,
+        pattern_scale: 33.0,
         pattern_amount: 0.35,
         ..paint([0.22, 0.2, 0.175], 0.85)
     };
@@ -283,6 +283,21 @@ fn build(engine: &mut Engine) {
             blend: se_ecs::ParticleBlend::Alpha,
             lit: true,
             streak: 0.3,
+            ..ParticleEmitter::default()
+        },
+    ));
+    // Pétard éteint : le premier ne fait pas attendre la carte graphique.
+    engine.world.spawn((
+        at(Vec3::new(0.0, 0.7, 0.0)),
+        PointLight {
+            intensity: 0.05,
+            range: 2.0,
+            shadows: false,
+            ..PointLight::default()
+        },
+        ParticleEmitter {
+            rate: 0.0,
+            streak: 0.6,
             ..ParticleEmitter::default()
         },
     ));
