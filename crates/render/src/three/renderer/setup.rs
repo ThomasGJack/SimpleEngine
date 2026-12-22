@@ -226,8 +226,8 @@ impl Renderer3d {
             },
         );
         let view_buffer = slot_buffer(device, "se_render.views3d", VIEW_SLOTS);
-        // Phase 93 : un emplacement de plus pour la pré-passe des occulteurs.
-        let shadow_buffer = slot_buffer(device, "se_render.shadow_views", SHADOW_SLOTS + 1);
+        // Un emplacement de plus pour la pré-passe des occulteurs (phase 93) et un pour l'abri.
+        let shadow_buffer = slot_buffer(device, "se_render.shadow_views", COVER_SLOT + 1);
         let gi_params = slot_buffer(device, "se_render.gi_params", MAX_GI_PROBES / GI_CHUNK);
         let lights_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("se_render.lights3d"),
@@ -238,6 +238,7 @@ impl Renderer3d {
         let sun_shadows = DepthArray::new(device, "se_render.sun_shadows", 1, 1);
         let sun_tint = TintArray::new(device, 1, 1);
         let point_shadows = DepthArray::new(device, "se_render.point_shadows", 1, 6);
+        let cover = CoverMap::new(device);
         let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("se_render.shadow_sampler"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -446,6 +447,7 @@ impl Renderer3d {
                 lueur: lueur.bindings(),
                 myriade: &myriade,
                 clouds: clouds.shade(),
+                cover: cover.bindings(),
             },
         );
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -505,6 +507,7 @@ impl Renderer3d {
             sun_tint_pipelines,
             sun_cascades: 1,
             point_shadows,
+            cover,
             sh_view,
             _sh_texture: sh_texture,
             env: None,
@@ -617,6 +620,7 @@ impl Renderer3d {
             lueur: self.lueur.bindings(),
             myriade: &self.myriade,
             clouds: self.clouds.shade(),
+            cover: self.cover.bindings(),
         }
     }
 

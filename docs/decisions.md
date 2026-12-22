@@ -1558,7 +1558,8 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Halo et arc-en-ciel | Issus des fonctions de phase : cristaux hexagonaux (22°), gouttes de Descartes (42° et 51°) | Ils apparaissent là où il faut sans être dessinés |
 | Tonnerre | Son calculé : une onde de choc par morceau d'éclair, qui arrive selon sa distance (Few, 1969) | Claquement près, roulement au loin, sans fichier de son |
 | Eau au sol | 0,5 mm retenus, évaporation de Penman ; couleur mouillée d'après Twomey (1986) | Un bitume sèche en trente à soixante minutes au soleil |
-| Limites | La pluie mouille aussi un sol couvert par un toit, comme la neige de la phase 22  | À reprendre avec l'abri du vent (158) |
+| Abri de la pluie et de la neige | Carte de profondeur vue de dessus, 128 m autour de la caméra, un point tous les 12,5 cm, dessinée seulement par temps humide et gardée tant que rien n'y change | Exact pour tout objet du jeu, sans réglage ; l'abri du vent (158) est trop grossier pour un seuil de porte |
+| Ce qui n'abrite pas | Objets en mouvement, personnages, surfaces transparentes, modèles Maille ; terrain, herbe et modèles Maille restent mouillés partout | Une voiture qui passe laisserait une trace sèche sur la route ; les modèles Maille ne dessinent que ce que voit la caméra |
 | Pluie d'un orage local | Routes, feux, objets chauds et givre des avions la lisent là où ils sont ; l'eau d'une route est suivie par carrés de 64 m | L'orage mouille un quartier et pas l'autre ; l'adhérence baisse sous l'averse, puis revient quand la route sèche |
 | Coût du ciel | Mesure sur le PC fixe à faire ; la phase 106 reste réservée au mainteneur | Le PC est occupé par la CI du lot 5 |
 

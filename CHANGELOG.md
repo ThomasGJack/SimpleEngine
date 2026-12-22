@@ -110,6 +110,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Phase 135 — événements et minuteries des scripts.** Un script réagit au lieu de tout surveiller à chaque tick : `on_enter` / `on_exit` (nouveau composant `Zone`), `on_contact` / `on_contact_end` (2D et 3D), `on_click`, `on_player_join` / `on_player_leave`, et `on_start(self)` pour les scripts d'entité. Attente avec `timer.after` et `timer.every`, messages entre scripts avec `message.on`, `send` et `broadcast`, `entity.patch` pour ne changer que quelques champs. Abonnements et minuteries sont dans l'ECS (composant `ScriptState`) : ils continuent après un rechargement et se sauvegardent avec la scène. Une porte automatique tient en 9 lignes (`assets/scripts/porte_auto.luau`). Outils MCP `script_events` (qui attend quoi) et `send_script_event` (provoquer un événement pour essayer).
 
 ### Modifié
+- **Incendie entre de grands murs :** la chaleur reçue par chaque face se calcule sur tous les cœurs, avec le même résultat (environ 20 % de temps en moins sur 4 cœurs).
 
 - **Jeu web plus léger :** 12,1 Mo au lieu de 18,9 (4 Mo compressés au lieu de 5,5), avec un profil de compilation à part (`--profile web`).
 - **Objets très légers dans l'air.** Un ballon, une balle de ping-pong ou une feuille atteignent leur vraie vitesse de chute ou de montée : le frottement de l'air tient compte du poids et de la portance dans le même pas de calcul.
@@ -146,6 +147,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Tests instables en CI.** Les tests qui mesurent un temps (charge serveur, combat avec latence simulée, voix à 100 bots, anti-triche, sharding, admin, gain FSR, budget Luau) tournent seuls dans nextest ; les tests GPU tournent au plus deux à la fois (groupe `gpu`, lavapipe plantait sous forte concurrence) et sont relancés une fois en CI, affichés « FLAKY » s'ils passent au second essai. Pic du tick social toléré à 100 ms sous `CI` (moyenne du routage vérifiée à part) ; l'avertissement de budget « script lent » ne fait plus échouer le test Luau du gameplay. Sur le PC fixe, chaque runner installe nextest dans son propre dossier (deux installations simultanées se gênaient).
 
 ### Corrigé
+- **La pluie et la neige ne tombent plus dans les maisons.** Sous un toit, un pont ou un porche, plus de gouttes, de flaques ni de neige au sol ; dehors, rien ne change.
 - **L'IA qui regarde ou mesure ne change plus la scène.** Enregistrer le son, vérifier les flashs ou mesurer les performances faisait tomber les objets de la scène ouverte, sans annulation possible : elle revient maintenant juste après la mesure. Lire la liste des constructions, l'heure du jeu, les appels d'urgence ou l'hôtel des ventes, ou recevoir un refus, n'ajoute plus d'objet caché.
 
 - **Jeu 3D dans le navigateur.** Lampes, feux, fumées, particules, marques, herbe, matières, ciel et sons de la carte y manquaient ; ils y sont, avec le même code que sur PC. Deux shaders refusés par Chrome sont corrigés.
