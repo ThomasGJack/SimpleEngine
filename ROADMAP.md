@@ -343,9 +343,9 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 ## Bloc AI — IA et navigation
 
-*(Aujourd'hui, le navmesh n'a qu'un niveau et les PNJ ne perçoivent rien par eux-mêmes.)*
+*(Aujourd'hui, les PNJ ne perçoivent rien par eux-mêmes.)*
 
-### [ ] Phase 137 — Navigation à étages
+### [x] Phase 137 — Navigation à étages
 - **Vague :** 2
 - **Livrables :** navmesh à plusieurs niveaux, échelles, sauts, portes, ascenseurs, tailles d'agent différentes.
 - **Validé si :** 100 PNJ rejoignent le 5e étage d'un immeuble par l'escalier et l'ascenseur.

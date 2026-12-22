@@ -4,6 +4,10 @@
 //! L'état vit dans l'ECS : destination, mode, compteurs dans [`NavAgent`], tirage aléatoire
 //! dans [`NavWander`], obstacles dans [`NavObstacle`]. Le navmesh, les chemins
 //! ([`NavPath`]) et les flow fields sont des caches recalculables.
+//!
+//! Phase 137 : un agent marche à l'étage de sa hauteur (`Transform3d`), traverse échelles,
+//! sauts et ascenseurs ([`NavAgent::crossing`]), ouvre les portes devant lui, et suit le
+//! navmesh de sa taille ([`AgentSize`]).
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -16,11 +20,19 @@ use glam::{Vec2, Vec3};
 use se_command::EntityId;
 use se_core::{Engine, FixedStep, SimLod};
 use se_ecs::{ComponentRegistry, EcsError, Transform3d};
+use se_physics::{BodyKind, Collider3d, RigidBody3d};
 use serde::{Deserialize, Serialize};
 
+use crate::levels::NavSolid;
+use crate::links::{
+    CrossPhase, ElevatorPhase, LinkMask, MAX_CABIN, NavAbilities, NavCrossing, NavDoor,
+    NavElevator, NavLink, NavLinkDef, NavLinkKind, NavSurface, WALK_SPEED, collect_links,
+    collect_solids,
+};
+use crate::mesh::CLIMB_COST;
 use crate::{
-    FlatGround, FlowCache, Footprint, Ground, NavConfig, NavError, NavMesh, NavStats,
-    ObstacleShape, Rng,
+    FlatGround, FlowCache, Footprint, Ground, NavConfig, NavError, NavMesh, NavRoute, NavStats,
+    ObstacleShape, Rng, RouteLink,
 };
 
 /// Les clés d'obstacles ajoutés hors ECS (API Rust) ont ce bit : la synchronisation avec
@@ -53,6 +65,16 @@ pub enum NavState {
     Arrived,
     /// Destination injoignable.
     Unreachable,
+    /// Grimpe à une échelle, ou attend qu'elle se libère.
+    Climbing,
+    /// En plein saut.
+    Jumping,
+    /// Attend l'ascenseur.
+    Queuing,
+    /// Dans l'ascenseur (ou en train d'y entrer, d'en sortir).
+    Riding,
+    /// Attend qu'une porte s'ouvre.
+    Opening,
 }
 
 /// PNJ qui se déplace sur le navmesh. Avec un `Transform3d` (position) et un `EntityId`.
@@ -69,6 +91,12 @@ pub struct NavAgent {
     pub arrive_radius: f32,
     /// Poids de la séparation entre agents (0 = aucune).
     pub separation: f32,
+    /// Taille de l'agent (nom d'une [`AgentSize`] du navmesh ; vide : taille par défaut).
+    pub size: String,
+    /// Passages que l'agent sait emprunter.
+    pub abilities: NavAbilities,
+    /// Passage en cours de traversée (écrit par le moteur).
+    pub crossing: Option<NavCrossing>,
     /// État courant (écrit par le moteur).
     pub state: NavState,
     /// Destinations atteintes depuis la création (écrit par le moteur).
@@ -85,6 +113,9 @@ impl Default for NavAgent {
             mode: NavMode::Path,
             arrive_radius: 1.0,
             separation: 1.0,
+            size: String::new(),
+            abilities: NavAbilities::default(),
+            crossing: None,
             state: NavState::Idle,
             arrivals: 0,
             stuck_ticks: 0,
@@ -127,6 +158,10 @@ impl Default for NavWander {
 pub struct NavObstacle {
     /// Forme au sol.
     pub shape: ObstacleShape,
+    /// Hauteur au-dessus de l'entité (m, avant l'échelle) : l'obstacle ne gêne que son
+    /// étage. 0 : il bloque tous les étages.
+    #[serde(default)]
+    pub height: f32,
 }
 
 impl NavObstacle {
@@ -146,6 +181,10 @@ impl NavObstacle {
             center: Vec2::new(transform.translation.x, transform.translation.z),
             shape,
             yaw: transform.rotation.y.to_radians(),
+            vertical: (self.height > 0.0).then(|| {
+                let y = transform.translation.y;
+                [y, y + self.height * s.y.abs()]
+            }),
         }
     }
 }
@@ -155,14 +194,67 @@ impl NavObstacle {
 pub struct NavPath {
     /// Points de passage (plan XZ).
     pub points: Vec<Vec2>,
+    /// Hauteur du sol à chaque point.
+    pub heights: Vec<f32>,
+    /// Passages restants (échelles, sauts, ascenseurs).
+    pub links: Vec<RouteLink>,
     /// Prochain point visé.
     pub next: usize,
     /// Tuiles traversées (invalide le chemin si l'une est reconstruite).
     pub tiles: Vec<u32>,
     /// Destination pour laquelle le chemin a été calculé.
-    pub goal: Option<Vec2>,
+    pub goal: Option<Vec3>,
     /// Version du navmesh d'un échec (ne pas réessayer avant qu'il change).
     pub failed_version: Option<u64>,
+}
+
+impl NavPath {
+    fn clear(&mut self) {
+        self.points.clear();
+        self.heights.clear();
+        self.links.clear();
+        self.tiles.clear();
+        self.next = 0;
+    }
+
+    fn follow(&mut self, route: NavRoute) {
+        self.tiles = route.tiles();
+        self.points = route.points;
+        self.heights = route.heights;
+        self.links = route.links;
+        self.next = 1;
+        self.failed_version = None;
+    }
+}
+
+/// Taille d'agent : chaque taille a son navmesh (une créature de 2 m de large ne passe pas
+/// par une porte).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AgentSize {
+    /// Nom, repris dans [`NavAgent::size`].
+    pub name: String,
+    /// Rayon (m).
+    pub radius: f32,
+    /// Hauteur (m).
+    pub height: f32,
+    /// Plus haute marche franchie (m).
+    pub max_step: f32,
+    /// Pente maximale (degrés).
+    pub max_slope_degrees: f32,
+}
+
+impl Default for AgentSize {
+    fn default() -> Self {
+        let c = NavConfig::default();
+        Self {
+            name: String::new(),
+            radius: c.agent_radius,
+            height: c.agent_height,
+            max_step: c.max_step,
+            max_slope_degrees: c.max_slope_degrees,
+        }
+    }
 }
 
 /// Sol fourni par l'application (terrain) pour la construction du navmesh. Sans cette
@@ -234,6 +326,19 @@ pub struct NavWorld {
     pub stats: CrowdStats,
     /// Tuiles reconstruites depuis le dernier pas des agents.
     pub dirty_tiles: BTreeSet<u32>,
+    /// Navmesh des autres tailles d'agent (même grille que [`Self::mesh`]).
+    pub sizes: Vec<(AgentSize, NavMesh)>,
+}
+
+fn mesh_in<'a>(
+    mesh: &'a NavMesh,
+    sizes: &'a [(AgentSize, NavMesh)],
+    size: &str,
+) -> Option<&'a NavMesh> {
+    if size.is_empty() {
+        return Some(mesh);
+    }
+    sizes.iter().find(|(s, _)| s.name == size).map(|(_, m)| m)
 }
 
 impl NavWorld {
@@ -246,7 +351,18 @@ impl NavWorld {
             settings,
             stats: CrowdStats::default(),
             dirty_tiles: BTreeSet::new(),
+            sizes: Vec::new(),
         }
+    }
+
+    /// Navmesh d'une taille d'agent (vide : taille par défaut).
+    #[must_use]
+    pub fn mesh_for(&self, size: &str) -> Option<&NavMesh> {
+        mesh_in(&self.mesh, &self.sizes, size)
+    }
+
+    fn meshes_mut(&mut self) -> impl Iterator<Item = &mut NavMesh> {
+        std::iter::once(&mut self.mesh).chain(self.sizes.iter_mut().map(|(_, m)| m))
     }
 }
 
@@ -271,23 +387,73 @@ pub fn build_nav_world(
     config: NavConfig,
     settings: CrowdSettings,
 ) -> Result<NavStats, NavError> {
+    build_nav_world_sizes(world, config, &[], settings)
+}
+
+/// Comme [`build_nav_world`], avec d'autres tailles d'agent : un navmesh de plus par taille.
+/// Les solides ([`collect_solids`]) donnent les étages, les entités [`NavLink`] et
+/// [`NavElevator`] les passages.
+///
+/// # Errors
+/// Configuration invalide, taille sans nom ou en double.
+pub fn build_nav_world_sizes(
+    world: &mut World,
+    config: NavConfig,
+    sizes: &[AgentSize],
+    settings: CrowdSettings,
+) -> Result<NavStats, NavError> {
+    for (i, size) in sizes.iter().enumerate() {
+        if size.name.is_empty() || sizes[..i].iter().any(|s| s.name == size.name) {
+            return Err(NavError::InvalidConfig(format!(
+                "taille d'agent « {} » : un nom unique et non vide est attendu",
+                size.name
+            )));
+        }
+    }
     let ground: Arc<dyn Ground> = world.get_resource::<NavGroundSource>().map_or_else(
         || Arc::new(FlatGround::new(0.0)) as Arc<dyn Ground>,
         |g| g.0.clone(),
     );
     let obstacles = collect_obstacles(world);
-    let mesh = NavMesh::build(config, ground, obstacles)?;
+    let solids = collect_solids(world);
+    let links = collect_links(world);
+    let build = |config: NavConfig| {
+        NavMesh::build_with_levels(
+            config,
+            ground.clone(),
+            obstacles.iter().copied(),
+            solids.iter().copied(),
+            links.iter().copied(),
+        )
+    };
+    let mesh = build(config)?;
+    let sizes = sizes
+        .iter()
+        .map(|s| {
+            let mesh = build(NavConfig {
+                agent_radius: s.radius,
+                agent_height: s.height,
+                max_step: s.max_step,
+                max_slope_degrees: s.max_slope_degrees,
+                ..config
+            })?;
+            Ok((s.clone(), mesh))
+        })
+        .collect::<Result<Vec<_>, NavError>>()?;
     let stats = mesh.stats();
     // Les chemins des agents existants sont à refaire.
     let mut query = world.query::<&mut NavPath>();
     for mut path in query.iter_mut(world) {
         *path = NavPath::default();
     }
-    world.insert_resource(NavWorld::new(mesh, settings));
+    let mut nav = NavWorld::new(mesh, settings);
+    nav.sizes = sizes;
+    world.insert_resource(nav);
     Ok(stats)
 }
 
-/// Enregistre `NavAgent`, `NavWander` et `NavObstacle` (ignore ceux déjà enregistrés).
+/// Enregistre les composants de navigation (`NavAgent`, `NavWander`, `NavObstacle`,
+/// `NavSurface`, `NavLink`, `NavDoor`, `NavElevator` ; ignore ceux déjà enregistrés).
 ///
 /// # Errors
 /// Erreur du registre.
@@ -300,6 +466,18 @@ pub fn register_nav_components(registry: &mut ComponentRegistry) -> Result<(), E
     }
     if !registry.contains("NavObstacle") {
         registry.register::<NavObstacle>("NavObstacle")?;
+    }
+    if !registry.contains("NavSurface") {
+        registry.register::<NavSurface>("NavSurface")?;
+    }
+    if !registry.contains("NavLink") {
+        registry.register::<NavLink>("NavLink")?;
+    }
+    if !registry.contains("NavDoor") {
+        registry.register::<NavDoor>("NavDoor")?;
+    }
+    if !registry.contains("NavElevator") {
+        registry.register::<NavElevator>("NavElevator")?;
     }
     Ok(())
 }
@@ -322,8 +500,8 @@ pub fn install_nav(engine: &mut Engine) -> Result<(), EcsError> {
     Ok(())
 }
 
-/// Système : répercute les obstacles ajoutés, déplacés ou supprimés sur le navmesh
-/// (reconstruction locale par tuile).
+/// Système : répercute les obstacles, les solides et les passages ajoutés, déplacés ou
+/// supprimés sur le navmesh (reconstruction locale par tuile).
 ///
 /// Phase 98 : la liste complète n'est relue que si un obstacle a été ajouté, retiré, déplacé
 /// ou modifié depuis le tick précédent (détection de changement de l'ECS) ; sinon le système
@@ -339,16 +517,44 @@ pub fn nav_sync_obstacles(world: &mut World) {
     {
         let count = world.query_filtered();
         let changed = world.query_filtered();
+        let solids = world.query_filtered();
+        let solids_changed = world.query_filtered();
+        let links = world.query_filtered();
         world.insert_resource(ObstacleSync {
             world: world_id,
             last: None,
             count,
             changed,
+            last_solids: 0,
+            solids,
+            solids_changed,
+            links,
         });
     }
     world.resource_scope::<ObstacleSync, _>(|world, mut sync| {
         let sync = &mut *sync;
         let count = sync.count.iter(world).count();
+        // Ni un corps dynamique qui bouge ni une porte qui s'ouvre ne font relire le décor.
+        let solid = |(body, door): (Option<&RigidBody3d>, Option<&NavDoor>)| match door {
+            Some(door) => door.locked,
+            None => body.is_none_or(|b| b.kind == BodyKind::Fixed),
+        };
+        let solids = sync.solids.iter(world).filter(|p| solid(*p)).count();
+        let solids_unchanged = sync.last.is_some_and(|(tick, _)| {
+            sync.last_solids == solids
+                && world.last_change_tick_scope(tick, |world| {
+                    !sync.solids_changed.iter(world).any(solid)
+                })
+        });
+        if !solids_unchanged {
+            sync_solids(world);
+        }
+        sync.last_solids = solids;
+        if sync.links.iter(world).next().is_some()
+            || !world.resource::<NavWorld>().mesh.links().is_empty()
+        {
+            sync_links(world);
+        }
         let unchanged = sync.last.is_some_and(|(tick, last_count)| {
             last_count == count
                 && world
@@ -372,6 +578,9 @@ type ObstacleChanged = (
     )>,
 );
 
+/// Entités qui portent un passage (échelle, saut, ascenseur).
+type AnyLink = Or<(With<NavLink>, With<NavElevator>)>;
+
 /// État de [`nav_sync_obstacles`] : tick ECS et nombre d'obstacles au dernier passage, et
 /// requêtes gardées (phase 101 : aucune allocation par tick une fois chaud).
 #[derive(Resource)]
@@ -380,6 +589,73 @@ struct ObstacleSync {
     last: Option<(bevy_ecs::change_detection::Tick, usize)>,
     count: QueryState<(), (With<EntityId>, With<NavObstacle>)>,
     changed: QueryState<(), ObstacleChanged>,
+    last_solids: usize,
+    solids: QueryState<SolidParts, SolidFilter>,
+    solids_changed: QueryState<SolidParts, (SolidFilter, SolidChanged)>,
+    links: QueryState<(), AnyLink>,
+}
+
+type SolidParts = (Option<&'static RigidBody3d>, Option<&'static NavDoor>);
+/// Entités lues par [`collect_solids`].
+type SolidFilter = (
+    With<EntityId>,
+    Without<NavObstacle>,
+    Without<NavElevator>,
+    Without<NavAgent>,
+    Or<(With<NavSurface>, With<Collider3d>, With<NavDoor>)>,
+);
+type SolidChanged = Or<(
+    Changed<NavSurface>,
+    Changed<Collider3d>,
+    Changed<Transform3d>,
+    Changed<RigidBody3d>,
+    Changed<NavDoor>,
+    Changed<EntityId>,
+)>;
+
+fn sync_solids(world: &mut World) {
+    let current = collect_solids(world);
+    let Some(mut nav) = world.get_resource_mut::<NavWorld>() else {
+        return;
+    };
+    let nav = &mut *nav;
+    let known = nav.mesh.solids();
+    let mut changes: Vec<(u64, Option<NavSolid>)> = current
+        .iter()
+        .filter(|(key, s)| known.get(key) != Some(s))
+        .map(|(key, s)| (*key, Some(*s)))
+        .collect();
+    let keys: BTreeSet<u64> = current.iter().map(|(k, _)| *k).collect();
+    changes.extend(
+        known
+            .keys()
+            .filter(|k| **k & EXTERNAL_OBSTACLE_BIT == 0 && !keys.contains(k))
+            .map(|k| (*k, None)),
+    );
+    if changes.is_empty() {
+        return;
+    }
+    let mut dirty = BTreeSet::new();
+    for mesh in nav.meshes_mut() {
+        dirty.extend(mesh.update_solids(changes.iter().copied()));
+    }
+    nav.dirty_tiles.extend(dirty);
+}
+
+fn sync_links(world: &mut World) {
+    let links = collect_links(world);
+    let Some(mut nav) = world.get_resource_mut::<NavWorld>() else {
+        return;
+    };
+    if nav.mesh.links() == links {
+        return;
+    }
+    let nav = &mut *nav;
+    let mut dirty = BTreeSet::new();
+    for mesh in nav.meshes_mut() {
+        dirty.extend(mesh.set_links(&links));
+    }
+    nav.dirty_tiles.extend(dirty);
 }
 
 fn sync_obstacles(world: &mut World) {
@@ -402,7 +678,11 @@ fn sync_obstacles(world: &mut World) {
     if changes.is_empty() {
         return;
     }
-    let dirty = nav.mesh.update_obstacles(changes);
+    let nav = &mut *nav;
+    let mut dirty = BTreeSet::new();
+    for mesh in nav.meshes_mut() {
+        dirty.extend(mesh.update_obstacles(changes.iter().copied()));
+    }
     nav.dirty_tiles.extend(dirty);
 }
 
@@ -410,6 +690,9 @@ struct Snap {
     entity: Entity,
     id: u64,
     pos: Vec2,
+    y: f32,
+    /// Traverse un passage : ne pousse personne et n'est poussé par personne.
+    crossing: bool,
     /// Ticks à simuler ce tick (LOD de simulation, phase 99) : 0 = attendre.
     ticks: u32,
 }
@@ -460,7 +743,10 @@ impl Neighbors {
     }
 }
 
-fn pick_destination(mesh: &NavMesh, wander: &mut NavWander, pos: Vec2) -> Option<Vec3> {
+fn pick_destination(mesh: &NavMesh, wander: &mut NavWander, pos: Vec2, y: f32) -> Option<Vec3> {
+    if mesh.has_levels() {
+        return pick_level_destination(mesh, wander, Vec3::new(pos.x, y, pos.y));
+    }
     let p = if wander.targets.is_empty() {
         let mut found = None;
         for _ in 0..4 {
@@ -494,6 +780,41 @@ fn pick_destination(mesh: &NavMesh, wander: &mut NavWander, pos: Vec2) -> Option
     Some(Vec3::new(p.x, mesh.height(p), p.y))
 }
 
+/// Destination d'un promeneur sur une carte à étages : l'étage de la cible compte.
+fn pick_level_destination(mesh: &NavMesh, wander: &mut NavWander, pos: Vec3) -> Option<Vec3> {
+    if wander.targets.is_empty() {
+        for _ in 0..20 {
+            let a = wander.rng.range(0.0, std::f32::consts::TAU);
+            let d = wander.radius * wander.rng.next_f32().sqrt();
+            let p = Vec2::new(pos.x + a.cos() * d, pos.z + a.sin() * d);
+            let floors = mesh.floors(p);
+            if floors.is_empty() {
+                continue;
+            }
+            let to = Vec3::new(p.x, floors[wander.rng.below(floors.len())], p.y);
+            if to.distance(pos) > wander.radius * 0.3 {
+                return Some(to);
+            }
+        }
+        return None;
+    }
+    let mut order: Vec<(f32, usize)> = wander
+        .targets
+        .iter()
+        .enumerate()
+        .map(|(i, t)| (t.distance(pos), i))
+        .filter(|(d, _)| *d >= 3.0)
+        .collect();
+    if order.is_empty() {
+        return None;
+    }
+    if wander.nearest > 0 {
+        order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        order.truncate(wander.nearest as usize);
+    }
+    Some(wander.targets[order[wander.rng.below(order.len())].1])
+}
+
 /// Déplacement prévu d'un agent (passe 4).
 struct Step {
     index: usize,
@@ -502,8 +823,9 @@ struct Step {
     separation: f32,
     /// Pas de temps de l'agent (`dt × ticks` avec le LOD de simulation).
     dt: f32,
-    /// Position déjà calculée (rattrapage d'un agent lointain).
-    caught_up: Option<Vec2>,
+    /// Position déjà calculée (rattrapage d'un agent lointain, passage traversé) ; hauteur
+    /// connue sur une carte à étages.
+    caught_up: Option<(Vec2, Option<f32>)>,
 }
 
 /// Rattrapage d'un agent lointain (LOD de simulation) : avance de `distance` m le long de
@@ -544,18 +866,64 @@ fn follow_path(path: &mut NavPath, from: Vec2, distance: f32, arrive_radius: f32
     p
 }
 
+/// Rattrapage d'un agent lointain sur une carte à étages : suit son chemin par petits pas à
+/// l'étage où il est, et s'arrête à l'entrée d'un passage ou devant un vide.
+fn follow_levels(
+    mesh: &NavMesh,
+    path: &mut NavPath,
+    from: Vec2,
+    y: f32,
+    distance: f32,
+    arrive_radius: f32,
+) -> (Vec2, f32) {
+    let (mut p, mut y) = (from, y);
+    let mut left = distance;
+    let stride = mesh.config().cell_size * 0.5;
+    while left > 1e-4 {
+        let Some(target) = path.points.get(path.next).copied() else {
+            break;
+        };
+        let last = path.next + 1 == path.points.len();
+        let gate = path.links.first().is_some_and(|l| l.at == path.next);
+        let reach = p.distance(target)
+            - if last {
+                (arrive_radius * 0.95).max(0.0)
+            } else {
+                0.0
+            };
+        if reach <= 1e-3 {
+            if last || gate {
+                break;
+            }
+            path.next += 1;
+            continue;
+        }
+        let step = reach.min(left).min(stride);
+        let to = p + (target - p).normalize_or_zero() * step;
+        let Some(h) = mesh.walk(y, to) else { break };
+        left -= step + (h - y).abs() * CLIMB_COST;
+        (p, y) = (to, h);
+    }
+    (p, y)
+}
+
 /// Ce que le tick prévoit pour un agent après la phase de décision.
 enum Plan {
     /// Rien à faire ce tick (pas de destination, en attente, injoignable).
     Skip,
     /// Avance ce tick ; `goal` = but final recalé sur le navmesh.
     Move { goal: Vec2 },
+    /// Avance sans pouvoir arriver ni être bloqué : attente devant une porte ou un ascenseur,
+    /// passage traversé.
+    Hold,
 }
 
 /// Résultat du déplacement d'un agent (calculé en parallèle, appliqué dans l'ordre).
 #[derive(Clone, Copy, Default)]
 struct Moved {
     new: Vec2,
+    /// Hauteur, sur une carte à étages ou dans un passage.
+    y: Option<f32>,
     moved: f32,
 }
 
@@ -575,9 +943,10 @@ fn step_agent(
 ) -> Moved {
     let snap = &snaps[i];
     let pos = snap.pos;
+    let levels = mesh.has_levels();
     let mut push = Vec2::ZERO;
     grid.for_each(pos, |j| {
-        if j == i {
+        if j == i || snaps[j].crossing || (levels && (snaps[j].y - snap.y).abs() > 1.5) {
             return;
         }
         let d = pos - snaps[j].pos;
@@ -590,7 +959,14 @@ fn step_agent(
             } else {
                 -Vec2::X
             };
-            push += away * (contact - dist) / contact;
+            // À l'intérieur, l'un des deux passe d'abord : face à face devant une porte étroite,
+            // une poussée symétrique les bloquerait.
+            let yields = if levels && snap.id < snaps[j].id {
+                0.25
+            } else {
+                1.0
+            };
+            push += away * (contact - dist) / contact * yields;
         }
     });
     let speed = speed.max(0.0);
@@ -599,12 +975,43 @@ fn step_agent(
         vel = vel.normalize_or_zero() * speed * 1.3;
     }
     let step = vel * dt;
-    let new = if mesh.is_walkable(pos) {
+    let candidates = [
+        pos + step,
+        Vec2::new(pos.x + step.x, pos.y),
+        Vec2::new(pos.x, pos.y + step.y),
+    ];
+    if levels {
+        // Contre un mur, on glisse à pleine allure le long de lui : deux PNJ de part et
+        // d'autre d'une porte étroite ne se bloquent pas en se repoussant.
+        let reach = step.length();
+        let along = vel.normalize_or_zero();
+        let slide = |v: f32| v.signum() * reach * (v.abs() * 4.0).min(1.0);
         let candidates = [
             pos + step,
-            Vec2::new(pos.x + step.x, pos.y),
-            Vec2::new(pos.x, pos.y + step.y),
+            Vec2::new(pos.x + slide(along.x), pos.y),
+            Vec2::new(pos.x, pos.y + slide(along.y)),
         ];
+        let (new, y) = if mesh.walk(snap.y, pos).is_some() {
+            candidates
+                .into_iter()
+                .find_map(|c| mesh.walk(snap.y, c).map(|y| (c, y)))
+                .unwrap_or((pos, snap.y))
+        } else {
+            // Un solide est apparu sur l'agent, ou il est tombé hors du navmesh.
+            mesh.locate(Vec3::new(pos.x, snap.y, pos.y), 8.0)
+                .map_or((pos, snap.y), |out| {
+                    let from = Vec3::new(pos.x, snap.y, pos.y);
+                    let p = from + (out.world() - from).clamp_length_max(speed * dt * 2.0);
+                    (Vec2::new(p.x, p.z), p.y)
+                })
+        };
+        return Moved {
+            new,
+            y: Some(y),
+            moved: new.distance(pos),
+        };
+    }
+    let new = if mesh.is_walkable(pos) {
         candidates
             .into_iter()
             .find(|c| mesh.is_walkable(*c))
@@ -617,8 +1024,388 @@ fn step_agent(
     };
     Moved {
         new,
+        y: None,
         moved: new.distance(pos),
     }
+}
+
+/// Cabine vue par les agents pendant un tick.
+struct Lift {
+    key: u64,
+    elevator: NavElevator,
+    transform: Transform3d,
+    /// Places prises.
+    used: u64,
+    /// Un passager sort : personne n'entre.
+    leaving: bool,
+    /// PNJ qui comptent sur cet ascenseur.
+    load: u32,
+}
+
+impl Lift {
+    fn open_at(&self, stop: u16) -> bool {
+        self.elevator.phase == ElevatorPhase::Open && self.elevator.stop == u32::from(stop)
+    }
+
+    fn free_slot(&self) -> Option<u32> {
+        (0..self.elevator.capacity.clamp(1, MAX_CABIN)).find(|s| self.used & (1 << s) == 0)
+    }
+
+    /// Attente ajoutée par la foule qui compte déjà sur cet ascenseur (m de marche).
+    fn crowding(&self) -> f32 {
+        let trips = self.load / self.elevator.capacity.clamp(1, MAX_CABIN);
+        trips as f32 * self.elevator.cycle_seconds() * WALK_SPEED
+    }
+}
+
+/// Porte vue par les agents pendant un tick (triées par x).
+struct DoorView {
+    entity: Entity,
+    center: Vec3,
+    /// `(sin, cos)` du lacet fermé.
+    yaw: (f32, f32),
+    half: Vec3,
+    open: f32,
+    wanted: bool,
+}
+
+/// Distance à laquelle un PNJ demande l'ouverture d'une porte (m).
+const DOOR_SENSE: f32 = 1.6;
+
+impl DoorView {
+    /// Position de `p` dans le repère de la porte : le long du battant, puis en travers.
+    fn local(&self, p: Vec2) -> Vec2 {
+        let d = p - Vec2::new(self.center.x, self.center.z);
+        let (s, c) = self.yaw;
+        Vec2::new(d.x * c - d.y * s, d.x * s + d.y * c)
+    }
+
+    /// L'agent en `p`, qui avance vers `dir`, va passer par cette porte.
+    fn ahead(&self, p: Vec2, y: f32, dir: Vec2) -> bool {
+        if y > self.center.y + self.half.y || y + 1.8 < self.center.y - self.half.y {
+            return false;
+        }
+        let a = self.local(p);
+        let b = self.local(p + dir * DOOR_SENSE);
+        // Traverse le plan de la porte, dans sa largeur.
+        if a.y * b.y > 0.0 {
+            return false;
+        }
+        let t = a.y / (a.y - b.y).abs().max(1e-4) * (a.y - b.y).signum();
+        let x = a.x + (b.x - a.x) * t.clamp(0.0, 1.0);
+        x.abs() <= self.half.x + 0.3
+    }
+}
+
+/// Portes et ascenseurs du tick : lus avant les agents, avancés après eux.
+#[derive(Default)]
+struct Passages {
+    lifts: Vec<Lift>,
+    doors: Vec<DoorView>,
+    /// Échelles occupées : passage, départ, temps écoulé.
+    ladders: Vec<(u64, Vec3, f32)>,
+}
+
+type ElevatorQuery = QueryState<(
+    Entity,
+    &'static EntityId,
+    &'static mut Transform3d,
+    &'static mut NavElevator,
+)>;
+type DoorQuery =
+    QueryState<(Entity, &'static mut Transform3d, &'static mut NavDoor), Without<NavAgent>>;
+
+impl Passages {
+    fn read(&mut self, world: &mut World, elevators: &mut ElevatorQuery, doors: &mut DoorQuery) {
+        self.lifts.clear();
+        self.ladders.clear();
+        self.doors.clear();
+        for (_, id, t, e) in elevators.iter_mut(world) {
+            self.lifts.push(Lift {
+                key: id.0,
+                elevator: e.clone(),
+                transform: *t,
+                used: 0,
+                leaving: false,
+                load: 0,
+            });
+        }
+        self.lifts.sort_by_key(|l| l.key);
+        for (entity, t, door) in doors.iter_mut(world) {
+            if door.locked {
+                continue;
+            }
+            let rest = door.rest.unwrap_or([
+                t.translation.x,
+                t.translation.y,
+                t.translation.z,
+                t.rotation.y,
+            ]);
+            self.doors.push(DoorView {
+                entity,
+                center: Vec3::new(rest[0], rest[1], rest[2]),
+                yaw: rest[3].to_radians().sin_cos(),
+                half: door.half_extents,
+                open: door.open,
+                wanted: false,
+            });
+        }
+        self.doors.sort_by(|a, b| {
+            a.center
+                .x
+                .total_cmp(&b.center.x)
+                .then(a.entity.cmp(&b.entity))
+        });
+    }
+
+    fn lift(&mut self, key: u64) -> Option<&mut Lift> {
+        let i = self.lifts.binary_search_by_key(&key, |l| l.key).ok()?;
+        self.lifts.get_mut(i)
+    }
+
+    /// Compte ce que fait un agent au début du tick.
+    fn count(&mut self, agent: &NavAgent, path: &NavPath) {
+        if let Some(c) = &agent.crossing {
+            match c.kind {
+                NavLinkKind::Elevator => {
+                    if let Some(lift) = self.lift(c.link) {
+                        lift.load += 1;
+                        match c.phase {
+                            CrossPhase::Board | CrossPhase::Enter | CrossPhase::Ride => {
+                                lift.used |= 1 << c.slot.min(MAX_CABIN - 1);
+                            }
+                            CrossPhase::Leave => lift.leaving = true,
+                            _ => {}
+                        }
+                    }
+                    return;
+                }
+                NavLinkKind::Ladder => self.ladders.push((c.link, c.from, c.elapsed)),
+                NavLinkKind::Jump => {}
+            }
+        }
+        for l in &path.links {
+            if l.link.kind == NavLinkKind::Elevator
+                && let Some(lift) = self.lift(l.link.key)
+            {
+                lift.load += 1;
+            }
+        }
+    }
+
+    /// Une échelle se prend si tous ses occupants vont dans le même sens, à bonne distance.
+    fn ladder_free(&self, link: &NavLinkDef) -> bool {
+        self.ladders
+            .iter()
+            .filter(|(key, _, _)| *key == link.key)
+            .all(|(_, from, elapsed)| from.distance(link.from) < 0.5 && *elapsed > 2.0)
+    }
+
+    /// Porte fermée juste devant l'agent ; toute porte sur son passage est demandée.
+    fn door_blocks(&mut self, p: Vec2, y: f32, dir: Vec2, radius: f32) -> bool {
+        if self.doors.is_empty() {
+            return false;
+        }
+        let first = self.doors.partition_point(|d| d.center.x < p.x - 4.0);
+        let mut blocked = false;
+        for door in self.doors[first..]
+            .iter_mut()
+            .take_while(|d| d.center.x <= p.x + 4.0)
+        {
+            if !door.ahead(p, y, dir) {
+                continue;
+            }
+            door.wanted = true;
+            blocked |= door.open < 0.8 && door.local(p).y.abs() < door.half.z + radius + 0.35;
+        }
+        blocked
+    }
+
+    /// Avance un agent dans son passage. Renvoie sa position, ou `None` s'il continue à
+    /// pied (il attend l'ascenseur), et `true` quand le passage est fini.
+    fn cross(
+        &mut self,
+        c: &mut NavCrossing,
+        at: Vec3,
+        speed: f32,
+        dt: f32,
+    ) -> (Option<Vec3>, bool) {
+        if c.kind != NavLinkKind::Elevator {
+            if c.phase == CrossPhase::Board {
+                // Les derniers pas jusqu'au pied de l'échelle ou au bord du vide.
+                let p = at + (c.from - at).clamp_length_max(speed.max(0.1) * dt);
+                if p.distance(c.from) < 1e-3 {
+                    c.phase = CrossPhase::Cross;
+                    c.elapsed = 0.0;
+                }
+                return (Some(p), false);
+            }
+            let (p, done) = c.advance(dt);
+            return (Some(p), done);
+        }
+        let Some(lift) = self.lift(c.link) else {
+            // Ascenseur supprimé : on reprend à pied d'où l'on est.
+            return (Some(at), true);
+        };
+        c.elapsed += dt;
+        let step = speed.max(0.1) * dt;
+        let floor = lift.transform.translation.y + lift.elevator.floor_offset;
+        let toward = |target: Vec3, y: f32| {
+            let d = Vec2::new(target.x - at.x, target.z - at.z);
+            let m = d.clamp_length_max(step);
+            (Vec3::new(at.x + m.x, y, at.z + m.y), d.length() <= step)
+        };
+        let next = |c: &mut NavCrossing, phase| {
+            c.phase = phase;
+            c.elapsed = 0.0;
+        };
+        match c.phase {
+            CrossPhase::Queue | CrossPhase::Cross => {
+                if lift.open_at(c.stops[0])
+                    && !lift.leaving
+                    && let Some(slot) = lift.free_slot()
+                {
+                    lift.used |= 1 << slot;
+                    c.slot = slot;
+                    next(c, CrossPhase::Board);
+                }
+                (None, false)
+            }
+            CrossPhase::Board => {
+                let (p, done) = toward(c.from, at.y);
+                if done {
+                    next(c, CrossPhase::Enter);
+                }
+                (Some(p), false)
+            }
+            CrossPhase::Enter => {
+                let place = lift.elevator.place(&lift.transform, c.slot);
+                let (p, done) = toward(Vec3::new(place.x, floor, place.y), floor);
+                if done {
+                    next(c, CrossPhase::Ride);
+                }
+                (Some(p), false)
+            }
+            CrossPhase::Ride => {
+                let place = lift.elevator.place(&lift.transform, c.slot);
+                if lift.open_at(c.stops[1]) {
+                    next(c, CrossPhase::Leave);
+                    lift.leaving = true;
+                }
+                (Some(Vec3::new(place.x, floor, place.y)), false)
+            }
+            CrossPhase::Leave => {
+                let (p, done) = toward(c.to, c.to.y);
+                (Some(p), done)
+            }
+        }
+    }
+
+    /// Avance portes et cabines d'après ce que font les agents à la fin du tick.
+    fn step(
+        &mut self,
+        world: &mut World,
+        elevators: &mut ElevatorQuery,
+        doors: &mut DoorQuery,
+        agents: &mut AgentQuery,
+        snaps: &[Snap],
+        dt: f32,
+    ) {
+        for view in &self.doors {
+            if let Ok((_, mut t, mut door)) = doors.get_mut(world, view.entity) {
+                // Porte au repos et sans demande : rien à écrire (détection de changement).
+                if view.wanted || door.request || door.open > 0.0 || door.hold > 0.0 {
+                    door.step(&mut t, view.wanted, dt);
+                }
+            }
+        }
+        if self.lifts.is_empty() {
+            return;
+        }
+        struct Demand {
+            riders: u32,
+            exits: u128,
+            calls: u128,
+            busy: bool,
+            boarded: u32,
+        }
+        let mut demands: Vec<Demand> = self
+            .lifts
+            .iter()
+            .map(|_| Demand {
+                riders: 0,
+                exits: 0,
+                calls: 0,
+                busy: false,
+                boarded: 0,
+            })
+            .collect();
+        for snap in snaps {
+            let Ok((agent, _, _, _)) = agents.get_mut(world, snap.entity) else {
+                continue;
+            };
+            let Some(c) = agent.crossing.filter(|c| c.kind == NavLinkKind::Elevator) else {
+                continue;
+            };
+            let Ok(i) = self.lifts.binary_search_by_key(&c.link, |l| l.key) else {
+                continue;
+            };
+            let d = &mut demands[i];
+            let bit = |s: u16| 1u128 << s.min(127);
+            match c.phase {
+                CrossPhase::Queue | CrossPhase::Cross => d.calls |= bit(c.stops[0]),
+                CrossPhase::Board | CrossPhase::Enter => {
+                    d.riders += 1;
+                    d.busy = true;
+                    d.exits |= bit(c.stops[1]);
+                }
+                CrossPhase::Ride => {
+                    d.riders += 1;
+                    d.exits |= bit(c.stops[1]);
+                    d.boarded += u32::from(c.elapsed == 0.0);
+                }
+                CrossPhase::Leave => d.busy = true,
+            }
+        }
+        for (_, id, mut t, mut elevator) in elevators.iter_mut(world) {
+            let Ok(i) = self.lifts.binary_search_by_key(&id.0, |l| l.key) else {
+                continue;
+            };
+            let d = &demands[i];
+            let full = d.riders >= elevator.capacity.clamp(1, MAX_CABIN);
+            let wanted = d.exits | if full { 0 } else { d.calls };
+            elevator.carried += d.boarded;
+            elevator.step(&mut t, wanted, d.busy, dt);
+        }
+    }
+}
+
+/// Chemin à calculer (passe 2).
+struct Request {
+    index: usize,
+    from: Vec3,
+    to: Vec3,
+    allowed: LinkMask,
+    /// Rang de la taille d'agent (`None` : taille par défaut).
+    mesh: Option<usize>,
+}
+
+/// Premier ascenseur emprunté par un chemin.
+fn lift_of(route: &NavRoute) -> Option<u64> {
+    route
+        .links
+        .iter()
+        .find(|l| l.link.kind == NavLinkKind::Elevator)
+        .map(|l| l.link.key)
+}
+
+/// L'agent suit un flow field : mode « flow », taille par défaut, et départ comme arrivée
+/// au niveau du sol naturel (les flow fields ne connaissent pas les étages).
+fn follows_flow(agent: &NavAgent, mesh: &NavMesh, at: Vec3, dest: Vec3) -> bool {
+    let natural = |p: Vec3| (mesh.height(Vec2::new(p.x, p.z)) - p.y).abs() < 0.5;
+    agent.mode == NavMode::Flow
+        && agent.size.is_empty()
+        && (!mesh.has_levels() || (natural(at) && natural(dest)))
 }
 
 type MissingPathQuery = QueryState<Entity, (With<NavAgent>, Without<NavPath>)>;
@@ -649,10 +1436,14 @@ struct NavScratch {
     snaps: Vec<Snap>,
     grid: Neighbors,
     dests: Vec<Option<Vec2>>,
-    requests: Vec<(usize, Vec2, Vec2)>,
+    requests: Vec<Request>,
+    mesh_index: Vec<Option<usize>>,
     plans: Vec<Plan>,
     moves: Vec<Step>,
     results: Vec<Moved>,
+    passages: Passages,
+    elevators: Option<ElevatorQuery>,
+    doors: Option<DoorQuery>,
 }
 
 impl NavScratch {
@@ -663,6 +1454,8 @@ impl NavScratch {
             self.missing = Some(world.query_filtered());
             self.snap_query = Some(world.query_filtered());
             self.agents = Some(world.query());
+            self.elevators = Some(world.query());
+            self.doors = Some(world.query_filtered());
         }
     }
 }
@@ -699,14 +1492,22 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
         grid,
         dests,
         requests,
+        mesh_index,
         plans,
         moves,
         results,
+        passages,
+        elevators,
+        doors,
         ..
     } = scratch;
-    let (Some(missing), Some(snap_query), Some(query)) =
-        (missing.as_mut(), snap_query.as_mut(), agents.as_mut())
-    else {
+    let (Some(missing), Some(snap_query), Some(query), Some(elevators), Some(doors)) = (
+        missing.as_mut(),
+        snap_query.as_mut(),
+        agents.as_mut(),
+        elevators.as_mut(),
+        doors.as_mut(),
+    ) else {
         return;
     };
     // Chaque agent a son cache de chemin (liste vide : aucune allocation).
@@ -719,10 +1520,21 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
         entity,
         id: id.0,
         pos: Vec2::new(t.translation.x, t.translation.z),
+        y: t.translation.y,
+        crossing: false,
         ticks: se_core::sim_ticks(lod),
     }));
     // Tri sans tampon ; l'entité départage deux `EntityId` en double.
     snaps.sort_unstable_by_key(|s| (s.id, s.entity.to_bits()));
+    passages.read(world, elevators, doors);
+    for snap in snaps.iter_mut() {
+        if let Ok((agent, _, path, _)) = query.get_mut(world, snap.entity) {
+            snap.crossing = agent.crossing.is_some_and(|c| c.phase != CrossPhase::Queue);
+            if agent.crossing.is_some() || !path.links.is_empty() {
+                passages.count(&agent, &path);
+            }
+        }
+    }
     let snaps = &*snaps;
     world.resource_scope::<NavWorld, _>(|world, mut nav| {
         let nav = &mut *nav;
@@ -747,6 +1559,13 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
         dests.clear();
         dests.resize(snaps.len(), None);
         requests.clear();
+        mesh_index.clear();
+        if !nav.sizes.is_empty() {
+            mesh_index.extend(snaps.iter().map(|snap| {
+                let (agent, ..) = query.get_mut(world, snap.entity).ok()?;
+                nav.sizes.iter().position(|(s, _)| s.name == agent.size)
+            }));
+        }
         for (i, snap) in snaps.iter().enumerate() {
             if snap.ticks == 0 {
                 // LOD : pas son tour ce tick (il rattrapera le temps à son prochain passage).
@@ -756,11 +1575,29 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
                 continue;
             };
             let pos = snap.pos;
-            let mesh = &nav.mesh;
+            let Some(mesh) = mesh_in(&nav.mesh, &nav.sizes, &agent.size) else {
+                // Taille inconnue du navmesh (nav_build ne l'a pas construite).
+                agent.state = NavState::Unreachable;
+                stats.unreachable += 1;
+                continue;
+            };
             if agent.destination.is_none()
                 && let Some(w) = wander.as_deref_mut()
             {
-                agent.destination = pick_destination(mesh, w, pos);
+                agent.destination = pick_destination(mesh, w, pos, snap.y);
+            }
+            if agent.crossing.is_some_and(|c| {
+                c.phase == CrossPhase::Queue
+                    && agent.destination != path.goal
+                    && path.goal.is_some()
+            }) {
+                // Nouvelle destination : on quitte la file.
+                agent.crossing = None;
+            }
+            if agent.crossing.is_some() && agent.destination.is_none() {
+                // On finit toujours le passage commencé.
+                dests[i] = Some(pos);
+                continue;
             }
             let Some(dest3) = agent.destination else {
                 if agent.state != NavState::Arrived {
@@ -772,12 +1609,14 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
             dests[i] = Some(dest);
             // Chemin invalidé par une reconstruction de tuiles ?
             if !path.tiles.is_empty() && path.tiles.iter().any(|t| nav.dirty_tiles.contains(t)) {
-                path.points.clear();
-                path.tiles.clear();
+                path.clear();
                 stats.paths_invalidated += 1;
             }
-            if agent.mode == NavMode::Path {
-                let stale = path.goal != Some(dest)
+            if agent.crossing.is_some() {
+                continue;
+            }
+            if !follows_flow(&agent, mesh, Vec3::new(pos.x, snap.y, pos.y), dest3) {
+                let stale = path.goal != Some(dest3)
                     || (path.points.is_empty() && path.failed_version != Some(mesh.version()));
                 if stale {
                     if repath_budget == 0 {
@@ -785,32 +1624,66 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
                     } else {
                         repath_budget -= 1;
                         stats.paths_computed += 1;
-                        path.goal = Some(dest);
-                        requests.push((i, pos, dest));
+                        path.goal = Some(dest3);
+                        requests.push(Request {
+                            index: i,
+                            from: Vec3::new(pos.x, snap.y, pos.y),
+                            to: dest3,
+                            allowed: agent.abilities.mask(),
+                            mesh: mesh_index.get(i).copied().flatten(),
+                        });
                     }
                 }
             }
         }
 
         // Passe 2 (parallèle) : A* des agents servis. Le navmesh ne change pas pendant le tick.
-        let mesh = &nav.mesh;
+        let sizes = &nav.sizes;
+        let main = &nav.mesh;
+        let mesh_at = |size: Option<usize>| size.map_or(main, |s| &sizes[s].1);
         // Aucun chemin à calculer : liste vide, aucune allocation.
-        let routes = se_core::par_map(requests, 4, |_, &(_, from, to)| mesh.find_path(from, to));
-        for (&(i, _, _), route) in requests.iter().zip(routes) {
-            let Ok((mut agent, _, mut path, _)) = query.get_mut(world, snaps[i].entity) else {
+        let routes = se_core::par_map(requests, 4, |_, r| {
+            let mesh = mesh_at(r.mesh);
+            let find = |allowed| {
+                if mesh.has_levels() || !mesh.links().is_empty() {
+                    mesh.find_path_3d(r.from, r.to, allowed)
+                } else {
+                    mesh.find_path(Vec2::new(r.from.x, r.from.z), Vec2::new(r.to.x, r.to.z))
+                }
+            };
+            let route = find(r.allowed);
+            // Par l'ascenseur : le trajet sans lui, à comparer selon l'affluence.
+            let other = match &route {
+                Ok(route) if lift_of(route).is_some() => {
+                    find(r.allowed.without(NavLinkKind::Elevator)).ok()
+                }
+                _ => None,
+            };
+            (route, other)
+        });
+        for (request, (route, other)) in requests.iter().zip(routes) {
+            let Ok((mut agent, _, mut path, _)) = query.get_mut(world, snaps[request.index].entity)
+            else {
                 continue;
             };
+            let mesh = mesh_at(request.mesh);
             match route {
                 Ok(route) => {
-                    path.tiles = route.tiles();
-                    path.points = route.points;
-                    path.next = 1;
-                    path.failed_version = None;
+                    let crowding = lift_of(&route)
+                        .and_then(|key| passages.lift(key))
+                        .map_or(0.0, |lift| lift.crowding());
+                    let route = match other {
+                        Some(other) if other.cost < route.cost + crowding => other,
+                        _ => route,
+                    };
+                    if let Some(lift) = lift_of(&route).and_then(|key| passages.lift(key)) {
+                        lift.load += 1;
+                    }
+                    path.follow(route);
                     agent.state = NavState::Moving;
                 }
                 Err(_) => {
-                    path.points.clear();
-                    path.tiles.clear();
+                    path.clear();
                     path.failed_version = Some(mesh.version());
                     agent.state = NavState::Unreachable;
                 }
@@ -831,21 +1704,109 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
             };
             let pos = snap.pos;
             let agent_dt = dt * snap.ticks as f32;
+            let Some(mesh) = mesh_in(&nav.mesh, &nav.sizes, &agent.size) else {
+                plans.push(Plan::Skip);
+                continue;
+            };
+            let levels = mesh.has_levels();
+            if let Some(mut crossing) = agent.crossing {
+                let at = Vec3::new(pos.x, snap.y, pos.y);
+                let (moved, done) = passages.cross(&mut crossing, at, agent.speed, agent_dt);
+                agent.state = match crossing.kind {
+                    NavLinkKind::Ladder => NavState::Climbing,
+                    NavLinkKind::Jump => NavState::Jumping,
+                    NavLinkKind::Elevator if crossing.phase == CrossPhase::Queue => {
+                        NavState::Queuing
+                    }
+                    NavLinkKind::Elevator => NavState::Riding,
+                };
+                agent.crossing = (!done).then_some(crossing);
+                if done {
+                    // Le chemin reprend au point d'après ; le point d'arrivée est atteint.
+                    if let Some(link) = path.links.first().copied()
+                        && link.link.key == crossing.link
+                    {
+                        path.links.remove(0);
+                        path.next = link.at + 2;
+                    } else {
+                        path.clear();
+                    }
+                    agent.state = NavState::Moving;
+                }
+                // En file : on avance vers la porte sans pousser.
+                let gate = Vec2::new(crossing.from.x, crossing.from.z);
+                let gap = pos.distance(gate) - 0.6;
+                moves.push(Step {
+                    index: i,
+                    dir: (gate - pos).normalize_or_zero(),
+                    speed: if gap > 0.0 {
+                        agent.speed.max(0.0).min(gap / agent_dt.max(1e-3))
+                    } else {
+                        0.0
+                    },
+                    separation: agent.separation,
+                    dt: agent_dt,
+                    caught_up: moved.map(|p| (Vec2::new(p.x, p.z), Some(p.y))),
+                });
+                plans.push(Plan::Hold);
+                continue;
+            }
+            let flow = follows_flow(
+                &agent,
+                mesh,
+                Vec3::new(pos.x, snap.y, pos.y),
+                agent.destination.unwrap_or_default(),
+            );
             let mut dir = None;
             // Rattrapage (LOD) : position calculée d'un bloc, sans séparation.
             let mut caught_up = None;
             // But recalé sur le navmesh (une place dont le centre est une fontaine).
             let mut goal = dest;
-            match agent.mode {
+            match if flow { NavMode::Flow } else { NavMode::Path } {
                 NavMode::Path => {
                     if !path.points.is_empty() {
                         // Point suivant seulement s'il est en vue : un coin frôlé ne
                         // fait pas viser le point d'après à travers un obstacle (phase 102).
+                        let gate = path.links.first().map(|l| l.at);
                         while path.next + 1 < path.points.len()
+                            && gate != Some(path.next)
                             && path.points[path.next].distance(pos) < 0.3
-                            && mesh.segment_walkable(pos, path.points[path.next + 1])
+                            && if levels {
+                                mesh.walkable_from(pos, snap.y, path.points[path.next + 1])
+                            } else {
+                                mesh.segment_walkable(pos, path.points[path.next + 1])
+                            }
                         {
                             path.next += 1;
+                        }
+                        // Au pied d'un passage : on l'emprunte, ou on attend son tour.
+                        if let Some(link) = path.links.first().copied()
+                            && link.at == path.next
+                        {
+                            let near = path.points[link.at].distance(pos);
+                            let lift = link.link.kind == NavLinkKind::Elevator;
+                            let reach = if lift { 4.0 } else { 0.35 };
+                            let same = (snap.y - link.link.from.y).abs() < 1.0;
+                            if near < reach
+                                && same
+                                && (near < 0.5
+                                    || !levels
+                                    || mesh.walkable_from(pos, snap.y, path.points[link.at]))
+                            {
+                                if link.link.kind == NavLinkKind::Ladder {
+                                    if !passages.ladder_free(&link.link) {
+                                        agent.state = NavState::Climbing;
+                                        agent.stuck_ticks = 0;
+                                        plans.push(Plan::Skip);
+                                        continue;
+                                    }
+                                    passages.ladders.push((link.link.key, link.link.from, 0.0));
+                                }
+                                agent.crossing = Some(NavCrossing::begin(&link.link));
+                                agent.stuck_ticks = 0;
+                                plans.push(Plan::Skip);
+                                continue;
+                            }
                         }
                         if let Some(last) = path.points.last() {
                             goal = *last;
@@ -854,12 +1815,22 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
                             dir = Some((*target - pos).normalize_or_zero());
                             agent.state = NavState::Moving;
                             if snap.ticks > 1 {
-                                caught_up = Some(follow_path(
-                                    &mut path,
-                                    pos,
-                                    agent.speed.max(0.0) * agent_dt,
-                                    agent.arrive_radius,
-                                ));
+                                let distance = agent.speed.max(0.0) * agent_dt;
+                                caught_up = Some(if levels || !path.links.is_empty() {
+                                    let (p, y) = follow_levels(
+                                        mesh,
+                                        &mut path,
+                                        pos,
+                                        snap.y,
+                                        distance,
+                                        agent.arrive_radius,
+                                    );
+                                    (p, Some(y))
+                                } else {
+                                    let p =
+                                        follow_path(&mut path, pos, distance, agent.arrive_radius);
+                                    (p, None)
+                                });
                             }
                         }
                     }
@@ -883,7 +1854,7 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
                                     }
                                     p = next;
                                 }
-                                caught_up = Some(p);
+                                caught_up = Some((p, None));
                             }
                         }
                         None => agent.state = NavState::Unreachable,
@@ -896,7 +1867,7 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
                 stats.unreachable += 1;
                 if let Some(w) = wander.as_deref_mut() {
                     // Promeneur : on tente ailleurs au prochain tick.
-                    agent.destination = pick_destination(&nav.mesh, w, pos);
+                    agent.destination = pick_destination(mesh, w, pos, snap.y);
                 }
                 plans.push(Plan::Skip);
                 continue;
@@ -906,6 +1877,12 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
                 plans.push(Plan::Skip);
                 continue;
             };
+            // Porte fermée devant : on attend qu'elle s'efface.
+            if snap.ticks == 1 && passages.door_blocks(pos, snap.y, dir, radius) {
+                agent.state = NavState::Opening;
+                plans.push(Plan::Skip);
+                continue;
+            }
             // Bloqué : contourner par le côté (alterne toutes les `stuck_repath_ticks`).
             if agent.stuck_ticks > settings.stuck_repath_ticks {
                 let side = if (agent.stuck_ticks / settings.stuck_repath_ticks.max(1)
@@ -918,10 +1895,19 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
                 };
                 dir = (dir + dir.perp() * side).normalize_or_zero();
             }
+            // Escalier, rampe : même ralentissement que dans le coût des chemins.
+            let mut speed = agent.speed;
+            if levels
+                && caught_up.is_none()
+                && let Some(ahead) = mesh.walk(snap.y, pos + dir * 0.3)
+            {
+                let slope = (ahead - snap.y).abs() / 0.3;
+                speed /= 1.0 + CLIMB_COST * slope.min(1.0);
+            }
             moves.push(Step {
                 index: i,
                 dir,
-                speed: agent.speed,
+                speed,
                 separation: agent.separation,
                 dt: agent_dt,
                 caught_up,
@@ -930,23 +1916,36 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
         }
 
         // Passe 4 (parallèle) : séparation et glissement, d'après les positions du début du tick.
-        let mesh = &nav.mesh;
+        let step_mesh: &[(AgentSize, NavMesh)] = &nav.sizes;
+        let main = &nav.mesh;
+        let single = step_mesh.is_empty();
+        let size_of = |index: usize| -> &NavMesh {
+            if single {
+                return main;
+            }
+            mesh_index[index].map_or(main, |s| &step_mesh[s].1)
+        };
         results.clear();
         results.resize(moves.len(), Moved::default());
         se_core::par_fill(moves, results, 256, |_, m| match m.caught_up {
-            Some(new) => Moved {
+            Some((new, y)) => Moved {
                 new,
+                y,
                 moved: new.distance(snaps[m.index].pos),
             },
             None => step_agent(
-                mesh,
+                size_of(m.index),
                 grid,
                 snaps,
                 m.index,
                 m.dir,
                 m.speed,
                 m.separation,
-                contact,
+                if single {
+                    contact
+                } else {
+                    radius + size_of(m.index).config().agent_radius + 0.2
+                },
                 m.dt,
             ),
         });
@@ -954,10 +1953,12 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
         // Passe 5 (séquentielle) : application, blocages, arrivées (tirages dans l'ordre).
         let mut next_result = results.iter().copied();
         for (i, snap) in snaps.iter().enumerate() {
-            let Plan::Move { goal, .. } = plans[i] else {
-                continue;
+            let goal = match plans[i] {
+                Plan::Skip => continue,
+                Plan::Hold => None,
+                Plan::Move { goal } => Some(goal),
             };
-            let Some(Moved { new, moved }) = next_result.next() else {
+            let Some(Moved { new, y, moved }) = next_result.next() else {
                 break;
             };
             let Ok((mut agent, mut transform, mut path, mut wander)) =
@@ -966,8 +1967,28 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
                 continue;
             };
             let pos = snap.pos;
+            let mesh = size_of(i);
+            let Some(goal) = goal else {
+                transform.translation = Vec3::new(new.x, y.unwrap_or(snap.y), new.y);
+                // Vers l'avant, ou face au passage pour qui grimpe droit.
+                let mut v = new - pos;
+                if let Some(c) = agent.crossing
+                    && v.length_squared() < 1e-6
+                    && c.kind == NavLinkKind::Ladder
+                {
+                    let up = if c.to.y >= c.from.y { 1.0 } else { -1.0 };
+                    v = Vec2::new(c.to.x - c.from.x, c.to.z - c.from.z) * up;
+                }
+                if v.length_squared() > 1e-6 {
+                    transform.rotation.y = (-v.x).atan2(-v.y).to_degrees();
+                }
+                stats.moving += 1;
+                continue;
+            };
             let speed = agent.speed.max(0.0);
-            if moved < speed * dt * snap.ticks as f32 * 0.25 {
+            // Sur un escalier, on avance moins vite sans être bloqué.
+            let slow = if mesh.has_levels() { 0.1 } else { 0.25 };
+            if moved < speed * dt * snap.ticks as f32 * slow {
                 agent.stuck_ticks += 1;
             } else {
                 agent.stuck_ticks = 0;
@@ -975,15 +1996,22 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
             if agent.stuck_ticks > 0 && agent.stuck_ticks % settings.stuck_repath_ticks.max(1) == 0
             {
                 // Recalcul du chemin depuis la position actuelle.
-                path.points.clear();
+                path.clear();
                 path.goal = None;
             }
-            transform.translation = Vec3::new(new.x, mesh.height(new), new.y);
+            transform.translation = Vec3::new(new.x, y.unwrap_or_else(|| mesh.height(new)), new.y);
             if moved > 1e-4 {
                 let v = new - pos;
                 transform.rotation.y = (-v.x).atan2(-v.y).to_degrees();
             }
-            let remaining = new.distance(goal);
+            let mut remaining = new.distance(goal);
+            if let Some(y) = y
+                && let Some(end) = path.heights.last()
+                && (end - y).abs() > 1.2
+            {
+                // À la verticale du but, mais pas au bon étage.
+                remaining = f32::INFINITY;
+            }
             // Arrivée, y compris « dans la foule » : bloqué tout près du but.
             let crowded = agent.stuck_ticks > settings.stuck_repath_ticks
                 && remaining < agent.arrive_radius * 4.0 + contact;
@@ -993,10 +2021,10 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
                 agent.stuck_ticks = 0;
                 agent.destination = None;
                 agent.state = NavState::Arrived;
-                path.points.clear();
+                path.clear();
                 path.goal = None;
                 if let Some(w) = wander.as_deref_mut() {
-                    agent.destination = pick_destination(mesh, w, new);
+                    agent.destination = pick_destination(mesh, w, new, transform.translation.y);
                     if agent.destination.is_some() {
                         agent.state = NavState::Moving;
                     }
@@ -1004,16 +2032,17 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
             } else if agent.stuck_ticks >= settings.give_up_ticks {
                 stats.gave_up += 1;
                 agent.stuck_ticks = 0;
-                path.points.clear();
+                path.clear();
                 path.goal = None;
                 if let Some(w) = wander.as_deref_mut() {
-                    agent.destination = pick_destination(mesh, w, new);
+                    agent.destination = pick_destination(mesh, w, new, transform.translation.y);
                 }
             }
             if agent.state == NavState::Moving {
                 stats.moving += 1;
             }
         }
+        passages.step(world, elevators, doors, query, snaps, dt);
         nav.dirty_tiles.clear();
         stats.last_step_ms = started.elapsed().as_secs_f32() * 1000.0;
         nav.stats = stats;
