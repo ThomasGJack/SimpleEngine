@@ -284,11 +284,18 @@ impl MassiveRenderer {
     /// Crée les pipelines. Les champs sont dessinés dans la passe HDR de la scène (phase 19 :
     /// couleur linéaire `Rgba16Float` + normales, profondeur `Depth32Float`), sans tone mapping.
     #[must_use]
-    pub fn new(gpu: &GpuContext) -> Self {
+    pub(crate) fn new(gpu: &GpuContext, wind: &wgpu::Buffer) -> Self {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("se_render.massive_shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("massive.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                format!(
+                    "{}\n{}",
+                    super::super::wind_map::shader_block(0, 1),
+                    include_str!("massive.wgsl")
+                )
+                .into(),
+            ),
         });
         let bake_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("se_render.impostor_bake_shader"),
@@ -307,7 +314,10 @@ impl MassiveRenderer {
         });
         let scene_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.massive_scene_layout"),
-            entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT)],
+            entries: &[
+                uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
+                uniform_entry(1, wgpu::ShaderStages::VERTEX),
+            ],
         });
         let draw_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.massive_draw_layout"),
@@ -407,10 +417,16 @@ impl MassiveRenderer {
         let scene_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("se_render.massive_scene_group"),
             layout: &scene_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: scene_buffer.as_entire_binding(),
-            }],
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: scene_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wind.as_entire_binding(),
+                },
+            ],
         });
         let quad_indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("se_render.massive_quad"),

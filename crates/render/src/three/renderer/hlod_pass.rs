@@ -255,15 +255,22 @@ impl Renderer3d {
         // Nouvelles fusions sur les fils libres.
         to_build.retain(|key| running.iter().all(|m| m.cell != *key));
         to_build.truncate(hlod::MERGES_AT_ONCE.saturating_sub(running.len()));
-        // Objets des carrés choisis, en un seul parcours.
+        // Objets des carrés choisis, en un seul parcours, dans l'ordre de la scène.
         let mut members: Vec<Vec<ModelInstance>> = vec![Vec::new(); to_build.len()];
         if !to_build.is_empty() {
-            for (i, instance) in info.iter().zip(frame.instances) {
-                if let Some(i) = i
-                    && let Some(k) = to_build.iter().position(|key| *key == i.0)
-                {
-                    members[k].push(*instance);
+            let found = par_chunks(&info, |part, start| {
+                let mut found: Vec<(usize, usize)> = Vec::new();
+                for (index, i) in part.iter().enumerate() {
+                    if let Some(i) = i
+                        && let Some(k) = to_build.iter().position(|key| *key == i.0)
+                    {
+                        found.push((k, start + index));
+                    }
                 }
+                found
+            });
+            for (k, index) in found.into_iter().flatten() {
+                members[k].push(frame.instances[index]);
             }
         }
         let min_screen_px = settings.culling.min_screen_px;

@@ -10,17 +10,21 @@ struct Emitter {
     life_speed: vec4<f32>,
     // forme (0 point, 1 boule, 2 disque), rayon, turbulence, intensité.
     shape: vec4<f32>,
-    // taille début, fin ; 1 si additif.
+    // taille début, fin ; 1 si additif ; w : déplacement en X de l'origine de l'image depuis le
+    // dernier pas.
     size: vec4<f32>,
     color_start: vec4<f32>,
     color_end: vec4<f32>,
     // premier emplacement à remplir, nombre à émettre, capacité, graine.
     spawn: vec4<u32>,
-    // dt, temps ; zw : déplacement de l'origine de l'image depuis le dernier pas (X, Z).
+    // dt, temps, vent (X, Z) 8 m plus haut.
     time: vec4<f32>,
+    // xyz : vent (m/s) ; w : hauteur de l'émetteur.
+    wind: vec4<f32>,
     // Phase 123 — rebond, frottement, nombre d'obstacles, 1 si les particules touchent le décor.
     contact: vec4<f32>,
-    // Éclairée par la scène, traînée (s), fondu près du décor (m).
+    // Éclairée par la scène, traînée (s), fondu près du décor (m) ; w : déplacement en Z
+    // de l'origine de l'image.
     look: vec4<f32>,
 };
 

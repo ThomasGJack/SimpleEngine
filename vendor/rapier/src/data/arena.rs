@@ -744,17 +744,8 @@ impl<T> Arena<T> {
         }
     }
 
-    /// Given an i of `usize` without a generation, get a shared reference
-    /// to the element and the matching `Index` of the entry behind `i`.
-    ///
-    /// This method is useful when you know there might be an element at the
-    /// position i, but don't know its generation or precise Index.
-    ///
-    /// Use cases include using indexing such as Hierarchical BitMap Indexing or
-    /// other kinds of bit-efficient indexing.
-    ///
-    /// You should use the `get` method instead most of the time.
     // SimpleEngine: asks for a slot's memory ahead of its use, without reading it.
+    #[cfg(feature = "parallel")]
     #[inline(always)]
     pub(crate) fn prefetch<const OFFSETS_64B: usize>(&self, i: u32) {
         if (i as usize) < self.items.len() {

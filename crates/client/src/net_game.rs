@@ -617,6 +617,7 @@ pub struct NetSession {
     options: NetOptions,
     started: Instant,
     last_state: ClientState,
+    wind: crate::wind_sound::WindVoices,
     last_notice: Option<(bool, u32)>,
     /// Phase 36 : chat reçu (journal, bulles) et voix mixée.
     pub chat: ChatOverlay,
@@ -635,6 +636,11 @@ pub struct NetSession {
     pub actions: se_action::ActionClient,
     /// Obstacles prêtés à la prédiction du joueur (phase 115).
     walk: se_walk::ClientCharacters,
+    /// Phase 130 : chocs, frottements et pas envoyés par le serveur.
+    world_sounds: se_audio::contact::WorldSoundFeed,
+    spatial: se_audio::SpatialAudio,
+    /// Problèmes de son déjà écrits.
+    audio_warnings: std::collections::BTreeSet<String>,
 }
 
 /// Position de la caméra 3D par rapport au joueur (m) : derrière (+Z) et au-dessus.
@@ -689,6 +695,11 @@ impl NetSession {
         engine
             .world
             .insert_resource(se_physics::Physics3d::default());
+        // Phase 158 : le même vent que le serveur, sans pousser les objets reçus.
+        engine.world.insert_resource(se_wind::WindConfig {
+            trust_marks: true,
+            ..se_wind::WindConfig::default()
+        });
         se_script_api::install_world(&mut engine.world, &mut engine.registry)?;
         engine.world.insert_resource(se_script_api::NetRole::Client);
         // Phase 84 : mains des joueurs VR et objets tenus.
@@ -715,12 +726,16 @@ impl NetSession {
             city,
             race,
             walk,
+            world_sounds: se_audio::contact::WorldSoundFeed::default(),
+            spatial: se_audio::SpatialAudio::new(),
+            audio_warnings: std::collections::BTreeSet::new(),
             net,
             engine,
             scripts,
             options,
             started: Instant::now(),
             last_state: ClientState::Connecting,
+            wind: crate::wind_sound::WindVoices::default(),
             last_notice: None,
             camera3d: None,
             vehicles: se_vehicle::VehicleClient::new(),
@@ -775,9 +790,29 @@ impl NetSession {
         }
         se_terrain::terrain_solids_system(&mut self.engine.world);
         se_walk::ClientCharacters::mirror(&mut self.engine.world);
+        se_wind::refresh_field(&mut self.engine.world);
+        if let Some(tick) = self.net.display_tick() {
+            let now = tick / self.net.tick_rate();
+            self.engine
+                .world
+                .insert_resource(crate::flag_view::DisplayClock(now));
+        }
         self.scripts
             .frame(&mut self.net, &mut self.engine.world, dt);
         self.chat.receive(&mut self.net, dt.as_secs_f64());
+        for message in self
+            .net
+            .drain_extensions_of(se_audio::contact::WORLD_SOUND_KIND)
+        {
+            if let Err(e) = self.world_sounds.receive(message) {
+                eprintln!("message du serveur ignoré : {e}");
+            }
+        }
+        self.world_sounds.release(
+            &mut self.engine.world,
+            self.net.display_tick(),
+            dt.as_secs_f32(),
+        );
         self.update_3d(dt);
         let notice = self
             .net
@@ -812,18 +847,46 @@ impl NetSession {
         }
     }
 
-    /// Joue la voix reçue (`audio` est créé à la première voix).
-    pub fn play_voice(&mut self, audio: &mut Option<se_audio::AudioEngine>, dt: Duration) {
+    /// Joue la voix reçue et les sons du monde (`audio` est créé au premier son).
+    pub fn play_audio(&mut self, audio: &mut Option<se_audio::AudioEngine>, dt: Duration) {
         let voice = self.chat.voice_samples(dt.as_secs_f64());
-        if voice.is_empty() {
+        let world = &mut self.engine.world;
+        let spatial = crate::game_io::has_spatial_audio(world) || self.spatial.has_voices();
+        if voice.is_empty() && !spatial {
+            return;
+        }
+        if audio.is_none() {
+            *audio = se_audio::AudioEngine::new_or_silent().ok();
+        }
+        let Some(audio) = audio else {
+            return;
+        };
+        if !voice.is_empty() {
+            // Carte son saturée : le bloc de voix est perdu, le suivant repart.
+            let _ = audio.play_pcm(se_audio::Bus::Voice, &voice, se_voice::SAMPLE_RATE);
+        }
+        if spatial {
+            let step = dt.as_secs_f32().min(0.25);
+            let report = self.spatial.sync(world, audio, &self.options.assets, step);
+            for warning in report.warnings {
+                if self.audio_warnings.insert(warning.clone()) {
+                    eprintln!("son : {warning}");
+                }
+            }
+        }
+    }
+
+    /// Fait entendre le vent du lieu (phase 158 ; `audio` est créé au premier souffle).
+    pub fn play_wind(&mut self, audio: &mut Option<se_audio::AudioEngine>) {
+        if !self.wind.listen(&mut self.engine.world) {
             return;
         }
         if audio.is_none() {
             *audio = se_audio::AudioEngine::new_or_silent().ok();
         }
         if let Some(audio) = audio {
-            // Carte son saturée : le bloc de voix est perdu, le suivant repart.
-            let _ = audio.play_pcm(se_audio::Bus::Voice, &voice, se_voice::SAMPLE_RATE);
+            // Carte son saturée : le vent réessaie à l'image suivante.
+            let _ = self.wind.play(audio);
         }
     }
 
@@ -1161,6 +1224,8 @@ struct NetApp {
     /// d'affichage ; origine des positions (secondes) ; début et position de la dernière image.
     shown: Option<Shown>,
     clock: DisplayClock,
+    /// Durée du tour précédent, s'il était long.
+    heavy: Duration,
     epoch: Instant,
     last_drawn: Instant,
     drawn_at: f64,
@@ -1467,7 +1532,9 @@ impl NetApp {
         } else {
             spent.max(turn)
         };
-        self.clock.ticked(heavy, Duration::from_millis(250));
+        // Un tour long isolé (chargement) ne compte pas : il en faut deux de suite.
+        let steady = heavy.min(std::mem::replace(&mut self.heavy, heavy));
+        self.clock.ticked(steady, Duration::from_millis(250));
     }
 
     /// Durée depuis l'image précédente, pour le bilan de `--seconds`.
@@ -1497,7 +1564,8 @@ impl NetApp {
         }
         self.session.frame(dt, keys);
         let quit = racing && self.race_frame(size);
-        self.session.play_voice(&mut self.audio, dt);
+        self.session.play_audio(&mut self.audio, dt);
+        self.session.play_wind(&mut self.audio);
         if let Some(position) = self.session.player_position() {
             self.camera = Camera2d::new(position, self.session.options.view_height);
         }
@@ -1876,6 +1944,7 @@ fn run_window(options: NetOptions) -> Result<()> {
         last_frame: now,
         shown: None,
         clock: DisplayClock::default(),
+        heavy: Duration::ZERO,
         epoch: now,
         last_drawn: now,
         drawn_at: 0.0,

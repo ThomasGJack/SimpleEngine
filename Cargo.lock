@@ -835,6 +835,7 @@ dependencies = [
  "se_combat",
  "se_command",
  "se_core",
+ "se_creator",
  "se_debug",
  "se_destruction",
  "se_ecs",
@@ -867,6 +868,7 @@ dependencies = [
  "se_vehicle",
  "se_voice",
  "se_walk",
+ "se_wind",
  "se_xr",
  "serde",
  "serde_json",
@@ -1571,6 +1573,7 @@ dependencies = [
  "se_combat",
  "se_command",
  "se_core",
+ "se_creator",
  "se_debug",
  "se_deploy",
  "se_destruction",
@@ -1597,6 +1600,7 @@ dependencies = [
  "se_trail",
  "se_ui",
  "se_vcs",
+ "se_wind",
  "se_xr",
  "serde",
  "serde_json",
@@ -4849,6 +4853,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5974e397833d890f2f74963408e0d4a6cd8eda2f6a445ae06750291b5d7a997e"
 
 [[package]]
+name = "ruopus"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8afabea38fd637ea167c84d1e9a05e85774418a93010e39046c1ff7eec0040bd"
+
+[[package]]
 name = "rustc-hash"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5097,6 +5107,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_android"
+version = "0.1.0"
+dependencies = [
+ "client",
+ "jni",
+ "winit",
+]
+
+[[package]]
 name = "se_anim"
 version = "0.1.0"
 dependencies = [
@@ -5190,9 +5209,13 @@ name = "se_build"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "rcgen",
+ "ring",
  "se_assetpipe",
  "se_compat",
  "se_core",
+ "se_creator",
+ "se_platform",
  "se_render",
  "se_starter",
  "serde",
@@ -5359,6 +5382,22 @@ dependencies = [
  "sha2 0.10.9",
  "thiserror 2.0.21",
  "toml",
+]
+
+[[package]]
+name = "se_creator"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "getrandom 0.2.17",
+ "se_core",
+ "se_debug",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "tokio",
+ "ureq",
 ]
 
 [[package]]
@@ -5589,6 +5628,7 @@ dependencies = [
  "se_community",
  "se_compat",
  "se_core",
+ "se_creator",
  "se_debug",
  "se_deploy",
  "se_destruction",
@@ -5621,6 +5661,7 @@ dependencies = [
  "se_ui",
  "se_vcs",
  "se_vehicle",
+ "se_wind",
  "se_world",
  "se_xr",
  "serde",
@@ -5801,6 +5842,7 @@ dependencies = [
  "axum",
  "getrandom 0.2.17",
  "se_build",
+ "se_creator",
  "se_mods",
  "serde",
  "serde_json",
@@ -5860,6 +5902,7 @@ dependencies = [
  "image 0.25.9",
  "naga",
  "pollster",
+ "rayon",
  "se_anim",
  "se_color",
  "se_shader",
@@ -5918,6 +5961,7 @@ dependencies = [
  "se_liquid",
  "se_matter",
  "se_physics",
+ "se_wind",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -5932,6 +5976,7 @@ dependencies = [
  "glam 0.34.3",
  "se_command",
  "se_core",
+ "se_creator",
  "se_ecs",
  "se_nav",
  "se_net",
@@ -6091,6 +6136,7 @@ dependencies = [
  "se_net",
  "se_physics",
  "se_terrain",
+ "se_wind",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -6105,6 +6151,7 @@ dependencies = [
  "anyhow",
  "glam 0.34.3",
  "image 0.25.9",
+ "ruopus",
  "se_net",
  "serde",
  "thiserror 2.0.21",
@@ -6148,6 +6195,22 @@ dependencies = [
  "wasm-bindgen-futures",
  "web-sys",
  "wgpu",
+]
+
+[[package]]
+name = "se_wind"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_liquid",
+ "se_matter",
+ "se_physics",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -6328,6 +6391,7 @@ dependencies = [
  "se_admin",
  "se_anim",
  "se_assets",
+ "se_audio",
  "se_brain",
  "se_build",
  "se_building",
@@ -6364,6 +6428,7 @@ dependencies = [
  "se_voice",
  "se_walk",
  "se_web",
+ "se_wind",
  "se_xr",
  "serde",
  "serde_json",

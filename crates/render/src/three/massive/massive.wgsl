@@ -173,9 +173,10 @@ fn field_position(inst: Instance) -> vec3<f32> {
 
 // Balancement dû au vent, croissant avec la hauteur (le pied ne bouge pas).
 fn wind_offset(base: vec3<f32>, height: f32) -> vec3<f32> {
-    let wind = scene.nature.xy;
+    let wind = wind_yield(wind_above(base.xz, scene.nature.xy));
+    // Le vent local porte déjà les rafales ; l'arbre y ajoute son propre balancement.
     let phase = dot(base.xz, vec2<f32>(0.11, 0.07)) - scene.nature.z * 1.6;
-    let sway = (0.6 + 0.4 * sin(phase)) * height * height * 0.004;
+    let sway = (0.8 + 0.15 * sin(phase)) * height * height * 0.004;
     return vec3<f32>(wind.x, 0.0, wind.y) * sway;
 }
 

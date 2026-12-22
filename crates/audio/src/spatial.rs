@@ -17,6 +17,7 @@ use crate::acoustics::{Acoustics, Ambience, HearOptions, Hearing, Listener, Sour
 use crate::components::{
     AudioEmitter, MusicTrigger, entity_pose_from, holders, local_listener, refresh_acoustics_from,
 };
+use crate::contact::{self, ContactVoices, WorldSounds};
 use crate::mixer::MixDirector;
 use crate::music::{MUSIC_CONFIG_FILE, MusicChange, MusicConfig, MusicDirector};
 use crate::propagation::{Detour, find_detour};
@@ -94,6 +95,8 @@ pub struct SpatialAudio {
     /// Pièce mesurée : endroit, version des murs, âge.
     room: Option<(Ambience, Vec3, u64)>,
     room_age: f32,
+    /// Chocs, frottements et pas (phase 130).
+    contacts: ContactVoices,
     /// Oreille imposée, à la place de l'auditeur du monde.
     ear: Option<Listener>,
 }
@@ -368,6 +371,23 @@ impl SpatialAudio {
             }
         }
 
+        let (sounds, rubs) = world
+            .get_resource_mut::<WorldSounds>()
+            .map(|mut s| (s.take(), s.rubs().to_vec()))
+            .unwrap_or_default();
+        if (!sounds.is_empty() || !rubs.is_empty() || !self.contacts.is_empty())
+            && let Some(library) = contact::library(world)
+        {
+            warnings.extend(self.contacts.sync(
+                engine,
+                library,
+                &self.acoustics,
+                &listener,
+                (sounds, &rubs),
+                dt,
+            ));
+        }
+
         // Phase 102 : seules les voix les plus audibles sont réellement mixées.
         engine.rebalance(dt);
 
@@ -573,7 +593,7 @@ impl SpatialAudio {
     /// `true` si des voix placées dans le monde sont en cours.
     #[must_use]
     pub fn has_voices(&self) -> bool {
-        !self.voices.is_empty()
+        !self.voices.is_empty() || !self.contacts.is_empty()
     }
 
     /// Arrête toutes les voix (changement de scène, arrêt du jeu).
@@ -581,6 +601,7 @@ impl SpatialAudio {
         for (_, v) in std::mem::take(&mut self.voices) {
             engine.stop_voice(v.id);
         }
+        self.contacts.stop_all(engine);
         self.played_once.clear();
         self.detours.clear();
         self.motions.clear();

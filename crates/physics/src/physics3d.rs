@@ -28,6 +28,7 @@ use crate::contacts::ContactRecorder3d;
 pub(crate) use crate::convert::*;
 use crate::family::Families;
 use crate::joints::{JointSet3d, Lines};
+use crate::knocks::{ContactKnocks, KnockRecorder};
 use crate::layers::{CollisionLayer, CollisionMask};
 use crate::pairs::{Pairs, library_changed};
 use crate::query3d::owner;
@@ -487,6 +488,19 @@ struct KinematicMove {
     to: rp::Pose,
 }
 
+/// Morceau de décor immobile rendu par [`Physics3d::scenery`].
+#[derive(Clone)]
+pub struct Scenery3d {
+    /// Forme (partagée, pas recopiée).
+    pub shape: rp::SharedShape,
+    /// Pose dans le monde.
+    pub pose: rp::Pose,
+    /// Couche.
+    pub layer: CollisionLayer,
+    /// Entité propriétaire.
+    pub entity: Entity,
+}
+
 #[derive(Debug, Clone)]
 struct Link {
     /// `EntityId` au dernier passage (contacts signalés aux scripts).
@@ -502,6 +516,23 @@ struct Link {
     rotation: Vec3,
     velocity: Vec3,
     angular_velocity: Vec3,
+}
+
+impl Link {
+    /// Obstacle immobile : décor sans corps, corps fixe, ou élément mobile d'un bâtiment
+    /// (porte).
+    fn is_scenery(&self) -> bool {
+        let c = &self.collider_settings;
+        !c.sensor
+            && match self.body_settings.map(|b| b.kind) {
+                None | Some(BodyKind::Fixed) => matches!(
+                    c.layer,
+                    CollisionLayer::Object | CollisionLayer::Terrain | CollisionLayer::Building
+                ),
+                Some(BodyKind::Kinematic) => c.layer == CollisionLayer::Building,
+                Some(BodyKind::Dynamic) => false,
+            }
+    }
 }
 
 type SortKey = (u8, u64);
@@ -530,6 +561,9 @@ pub struct Physics3d {
     links: HashMap<Entity, Link>,
     /// Contacts du pas en cours (phase 135).
     contacts: ContactRecorder3d,
+    /// Chocs et frottements (phase 130), relevés si quelqu'un les écoute.
+    knocks: KnockRecorder,
+    listened: bool,
     /// Colliders retirés depuis le dernier pas : leur fin de contact arrive après eux.
     removed_colliders: Vec<(rp::ColliderHandle, Option<(u64, bool)>)>,
     /// Entités vues (liées ou ignorées) : sert à repérer les disparitions sans tout relire.
@@ -566,6 +600,8 @@ pub struct Physics3d {
     pub(crate) statics: BTreeMap<Entity, BTreeMap<u64, rp::ColliderHandle>>,
     /// Décor posé ou retiré depuis la dernière mise à jour des requêtes.
     pub(crate) statics_changed: bool,
+    /// Compte les poses, retraits et déplacements du décor immobile.
+    pub(crate) scenery_revision: u64,
     /// Pilotes des sous-pas, dans l'ordre des entités.
     drivers: BTreeMap<Entity, Box<dyn PhysicsDriver>>,
     kinematic_moves: Vec<KinematicMove>,
@@ -617,6 +653,7 @@ impl Default for Physics3d {
             queries: Default::default(),
             statics: Default::default(),
             statics_changed: Default::default(),
+            scenery_revision: 0,
             drivers: Default::default(),
             kinematic_moves: Default::default(),
             tick_dt: Default::default(),
@@ -627,6 +664,8 @@ impl Default for Physics3d {
             workers: Default::default(),
             pushers: Default::default(),
             reactions: Default::default(),
+            knocks: Default::default(),
+            listened: Default::default(),
         }
     }
 }
@@ -780,6 +819,60 @@ impl Physics3d {
         self.reactions.remove(&entity).unwrap_or(Vec3::ZERO)
     }
 
+    /// `true` si le corps de `entity` dort (immobile, plus simulé).
+    #[must_use]
+    pub fn is_sleeping(&self, entity: Entity) -> bool {
+        self.links
+            .get(&entity)
+            .and_then(|l| l.body)
+            .and_then(|b| self.world.bodies.get(b))
+            .is_some_and(rp::RigidBody::is_sleeping)
+    }
+
+    /// Change à chaque fois que le décor immobile change.
+    #[must_use]
+    pub fn scenery_revision(&self) -> u64 {
+        self.scenery_revision
+    }
+
+    /// Décor immobile : terrain, bâtiments, murs. `keep` choisit parmi les entités (le décor
+    /// généré est toujours gardé). Trié, donc identique d'une exécution à l'autre.
+    #[must_use]
+    pub fn scenery(&self, keep: impl Fn(Entity) -> bool) -> Vec<Scenery3d> {
+        let mut found: Vec<((u8, u64, u64), Scenery3d)> = Vec::new();
+        let mut push = |key, handle, layer, entity| {
+            if let Some(c) = self.world.colliders.get(handle) {
+                found.push((
+                    key,
+                    Scenery3d {
+                        shape: c.shared_shape().clone(),
+                        pose: *c.position(),
+                        layer,
+                        entity,
+                    },
+                ));
+            }
+        };
+        for (entity, link) in &self.links {
+            if link.is_scenery() && keep(*entity) {
+                let key = link.id.map_or((1, entity.to_bits(), 0), |id| (0, id, 0));
+                push(key, link.collider, link.collider_settings.layer, *entity);
+            }
+        }
+        for (owner, parts) in &self.statics {
+            for (part, handle) in parts {
+                let layer = self
+                    .world
+                    .colliders
+                    .get(*handle)
+                    .map_or(CollisionLayer::Terrain, crate::layers::layer_of);
+                push((2, owner.to_bits(), *part), *handle, layer, *owner);
+            }
+        }
+        found.sort_unstable_by_key(|(key, _)| *key);
+        found.into_iter().map(|(_, s)| s).collect()
+    }
+
     /// Corps `rapier3d` de `entity`, s'il en a un.
     pub(crate) fn body_of(&self, entity: Entity) -> Option<rp::RigidBodyHandle> {
         self.links.get(&entity)?.body
@@ -836,7 +929,12 @@ impl Physics3d {
         let (synced, removed) = self.sync(world, dt, &config);
         self.sync_joints(world, dt);
         let synced_at = std::time::Instant::now();
+        self.listened = world.contains_resource::<ContactKnocks>();
         self.advance(world, dt, &config);
+        if let Some(mut heard) = world.get_resource_mut::<ContactKnocks>() {
+            let (knocks, rubs) = self.knocks.end();
+            heard.push(knocks, rubs);
+        }
         let stepped = std::time::Instant::now();
         let written = self.write_back_all(world);
         self.lines.stretch(world, &self.joints, &self.world);
@@ -1188,6 +1286,7 @@ impl Physics3d {
         // Contre un support fixe, deux fois plus ferme (rapport d'origine de `rapier3d`).
         p.static_contact_softness.natural_frequency = 2.0 * rp::Real::from(firmness);
         self.reactions.clear();
+        self.knocks.begin();
         let rules = self.contact_rules();
         let mut drivers = std::mem::take(&mut self.drivers);
         self.joints.begin();
@@ -1211,8 +1310,14 @@ impl Physics3d {
                 driver.before_substep(&mut self.world, h);
             }
             self.joints.drive(&mut self.world, count + 1 - i);
+            if self.listened {
+                self.knocks.watch(&self.world);
+            }
             self.world.step_with_events(&rules, &self.contacts);
             self.joints.measure(&mut self.world);
+            if self.listened {
+                self.knocks.record(&self.world, h, i == count);
+            }
             self.new_bodies = false;
             self.collect_reactions();
         }
@@ -1399,6 +1504,9 @@ impl Physics3d {
         };
         self.pushers.remove(&entity);
         self.families.forget(entity);
+        if link.is_scenery() {
+            self.scenery_revision += 1;
+        }
         self.pairs.forget(entity);
         self.removed_colliders.push((
             link.collider,
@@ -1506,6 +1614,9 @@ impl Physics3d {
                 }
             }
         }
+        if moved && link.is_scenery() {
+            self.scenery_revision += 1;
+        }
         link.id = entry.id;
         link.position = t.position();
         link.rotation = t.rotation;
@@ -1601,22 +1712,23 @@ impl Physics3d {
         {
             self.pushers.insert(entry.entity, collider_handle);
         }
-        self.links.insert(
-            entry.entity,
-            Link {
-                id: entry.id,
-                body: body_handle,
-                collider: collider_handle,
-                body_settings: entry.body,
-                collider_settings: collider.clone(),
-                scale,
-                thickness,
-                position: t.position(),
-                rotation: t.rotation,
-                velocity: entry.body.map_or(Vec3::ZERO, |b| b.velocity),
-                angular_velocity: entry.body.map_or(Vec3::ZERO, |b| b.angular_velocity),
-            },
-        );
+        let link = Link {
+            id: entry.id,
+            body: body_handle,
+            collider: collider_handle,
+            body_settings: entry.body,
+            collider_settings: collider.clone(),
+            scale,
+            thickness,
+            position: t.position(),
+            rotation: t.rotation,
+            velocity: entry.body.map_or(Vec3::ZERO, |b| b.velocity),
+            angular_velocity: entry.body.map_or(Vec3::ZERO, |b| b.angular_velocity),
+        };
+        if link.is_scenery() {
+            self.scenery_revision += 1;
+        }
+        self.links.insert(entry.entity, link);
     }
 
     /// Réécrit un corps dynamique dans l'ECS ; `true` s'il a été relu.
@@ -1668,21 +1780,24 @@ impl Physics3d {
 pub struct KinematicMass(pub f32);
 
 /// Force extérieure sur un corps dynamique (liquide, vent…), valable pour le prochain pas et
-/// ajoutée au poids. À réécrire à chaque tick : ce n'est pas un composant de scène.
+/// ajoutée au poids. À réécrire à chaque tick : ce n'est pas un composant de scène. Plusieurs
+/// systèmes poussent le même corps : chacun ajoute sa part avec [`Self::add`].
 ///
 /// Un corps endormi le reste tant que la force ne change pas, puis se réveille. Les seuils de
 /// sommeil de la physique sont larges (0,4 m/s) : `settling` garde éveillé un corps qui
 /// dérive ou s'enfonce lentement.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Default)]
 pub struct ExternalForce3d {
-    /// Force au centre de masse (N).
+    /// Force au centre de masse (N), remise à zéro une fois appliquée.
     pub force: Vec3,
     /// Couple (N·m).
     pub torque: Vec3,
-    /// Le corps n'a pas fini de bouger : il ne doit pas s'endormir.
+    /// Le corps n'a pas fini de bouger : il ne doit pas s'endormir. Remis à faux à chaque pas.
     pub settling: bool,
     /// Dernière force appliquée au corps éveillé.
     applied: Vec3,
+    /// La force est trop faible pour vaincre le frottement : un corps endormi l'ignore.
+    held: bool,
 }
 
 impl ExternalForce3d {
@@ -1690,6 +1805,26 @@ impl ExternalForce3d {
     pub fn set(&mut self, force: Vec3, torque: Vec3) {
         self.force = force;
         self.torque = torque;
+        self.held = false;
+    }
+
+    /// Ajoute une force et un couple à ceux du prochain pas.
+    pub fn add(&mut self, force: Vec3, torque: Vec3) {
+        self.force += force;
+        self.torque += torque;
+        self.held = false;
+    }
+
+    /// Le corps reçoit une poussée que son frottement retient : s'il dort, il continue. Sans
+    /// effet si une autre force agit déjà sur lui.
+    pub fn hold(&mut self) {
+        self.held = self.force == Vec3::ZERO && self.torque == Vec3::ZERO;
+    }
+
+    /// Force appliquée au dernier pas (N).
+    #[must_use]
+    pub fn applied(&self) -> Vec3 {
+        self.applied
     }
 }
 
@@ -1700,13 +1835,23 @@ impl Physics3d {
         self.pushed.clear();
         let query = self.forces.get_or_insert_with(|| world.query());
         for (entity, mut external) in query.iter_mut(world) {
+            // Consommée ici : les systèmes repartent de zéro au tick suivant.
+            let (force, torque) = (
+                std::mem::take(&mut external.force),
+                std::mem::take(&mut external.torque),
+            );
+            let held = std::mem::take(&mut external.held);
+            let settling = std::mem::take(&mut external.settling);
             let Some(handle) = self.links.get(&entity).and_then(|l| l.body) else {
                 continue;
             };
             let Some(rb) = self.world.bodies.get_mut(handle) else {
                 continue;
             };
-            let (force, torque) = (external.force, external.torque);
+            if held && rb.is_sleeping() {
+                external.applied = Vec3::ZERO;
+                continue;
+            }
             if !rb.is_dynamic() || !force.is_finite() || !torque.is_finite() {
                 continue;
             }
@@ -1715,7 +1860,7 @@ impl Physics3d {
                 continue;
             }
             external.applied = force;
-            let wake = external.settling || rb.is_sleeping();
+            let wake = settling || rb.is_sleeping();
             rb.add_force(v(force), wake);
             rb.add_torque(v(torque), wake);
             self.pushed.push(handle);

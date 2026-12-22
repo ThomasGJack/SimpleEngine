@@ -199,6 +199,10 @@ impl ComponentRegistry {
         let _ = registry.register::<crate::PlayerView>("PlayerView");
         let _ = registry.register::<crate::Environment>("Environment");
         let _ = registry.register::<crate::Water>("Water");
+        // Phase 158 : vent.
+        let _ = registry.register::<crate::WindSource>("WindSource");
+        let _ = registry.register::<crate::WindCloth>("WindCloth");
+        let _ = registry.register::<crate::WindBlocker>("WindBlocker");
         let _ = registry.register::<crate::LiquidTank>("LiquidTank");
         let _ = registry.register::<crate::WetFilm>("WetFilm");
         let _ = registry.register::<crate::GrassField>("GrassField");
@@ -217,6 +221,15 @@ impl ComponentRegistry {
         let _ = registry.register::<crate::BoneSocket>("BoneSocket");
         let _ = registry.register::<crate::Reach>(crate::REACH);
         let _ = registry.register::<crate::LookAt>(crate::LOOK_AT);
+        registry.link_entities(crate::REACH, |v, map| {
+            crate::map_body_targets(crate::REACH, v, map);
+        });
+        registry.link_entities(crate::LOOK_AT, |v, map| {
+            crate::map_body_targets(crate::LOOK_AT, v, map);
+        });
+        registry.link_entities("LiquidTank", |v, map| {
+            crate::link_id(v.pointer_mut("/outlet/into"), map);
+        });
         registry
     }
 

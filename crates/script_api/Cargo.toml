@@ -17,6 +17,7 @@ se_nav.workspace = true
 se_senses.workspace = true
 se_net.workspace = true
 se_ui.workspace = true
+se_creator.workspace = true
 bevy_ecs.workspace = true
 glam.workspace = true
 serde.workspace = true

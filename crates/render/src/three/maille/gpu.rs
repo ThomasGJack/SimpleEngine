@@ -244,6 +244,8 @@ pub struct MailleRenderer {
     queue_capacity: u32,
     counter_template: wgpu::Buffer,
     vis: wgpu::Buffer,
+    /// Vent local (phase 158).
+    wind: wgpu::Buffer,
     vis_size: (u32, u32),
     models: Vec<(MailleModelId, Model)>,
     next_id: u32,
@@ -285,6 +287,15 @@ fn uniform(binding: u32, stages: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEnt
         },
         count: None,
     }
+}
+
+/// Vent local et balancement des modèles, pour un shader qui place des sommets.
+fn wind_block(group: u32, binding: u32) -> String {
+    format!(
+        "{}\n{}",
+        super::super::wind_map::shader_block(group, binding),
+        include_str!("wind.wgsl")
+    )
 }
 
 fn entries<'a>(buffers: &[&'a wgpu::Buffer]) -> Vec<wgpu::BindGroupEntry<'a>> {
@@ -366,6 +377,7 @@ impl MailleRenderer {
         gpu: &GpuContext,
         scene_layout: &wgpu::BindGroupLayout,
         shadow_layout: &wgpu::BindGroupLayout,
+        wind: &wgpu::Buffer,
     ) -> Self {
         let device = &gpu.device;
         let limits = device.limits();
@@ -434,6 +446,7 @@ impl MailleRenderer {
             queue_capacity,
             counter_template,
             vis,
+            wind: wind.clone(),
             vis_size: (0, 0),
             models: Vec::new(),
             next_id: 0,
@@ -490,6 +503,7 @@ impl MailleRenderer {
                 storage(5, true, c),
                 storage(6, true, c),
                 storage(7, false, c),
+                uniform(8, c),
             ],
         });
         let vf = wgpu::ShaderStages::VERTEX_FRAGMENT;
@@ -503,6 +517,7 @@ impl MailleRenderer {
                 storage(4, true, vf),
                 storage(5, true, vf),
                 storage(6, true, wgpu::ShaderStages::FRAGMENT),
+                uniform(7, vf),
             ],
         });
         let layout = |l: &wgpu::BindGroupLayout| {
@@ -524,7 +539,11 @@ impl MailleRenderer {
         let raster_shader = shader(
             device,
             "se_render.maille_raster",
-            concat!(include_str!("raster.wgsl"), include_str!("vertex.wgsl")),
+            &format!(
+                "{}\n{}",
+                wind_block(0, 8),
+                concat!(include_str!("raster.wgsl"), include_str!("vertex.wgsl"))
+            ),
         );
         self.pipelines = Some(Pipelines {
             init: compute(device, &cull_pl, &cull_shader, "init_main"),
@@ -538,8 +557,9 @@ impl MailleRenderer {
             device,
             "se_render.maille_draw",
             &format!(
-                "{}\n{}\n{}",
+                "{}\n{}\n{}\n{}",
                 super::super::lueur::pbr_block(),
+                wind_block(1, 7),
                 include_str!("draw.wgsl"),
                 include_str!("vertex.wgsl")
             ),
@@ -554,7 +574,11 @@ impl MailleRenderer {
         let shadow_shader = shader(
             device,
             "se_render.maille_shadow",
-            concat!(include_str!("shadow.wgsl"), include_str!("vertex.wgsl")),
+            &format!(
+                "{}\n{}",
+                wind_block(1, 7),
+                concat!(include_str!("shadow.wgsl"), include_str!("vertex.wgsl"))
+            ),
         );
         let shadow_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("se_render.maille_shadow_layout"),
@@ -1029,7 +1053,7 @@ impl MailleRenderer {
                     device,
                     m,
                     [cull_layout, args_layout, raster_layout, draw_layout],
-                    (&self.queues, &self.dirs, &self.vis),
+                    (&self.queues, &self.dirs, &self.vis, &self.wind),
                 ));
             }
             let params = Params {
@@ -1349,7 +1373,12 @@ fn make_groups(
     device: &wgpu::Device,
     m: &Model,
     [cull, args, raster, draw]: [&wgpu::BindGroupLayout; 4],
-    (queues, dirs, vis): (&[wgpu::Buffer; 2], &[wgpu::Buffer; 2], &wgpu::Buffer),
+    (queues, dirs, vis, wind): (
+        &[wgpu::Buffer; 2],
+        &[wgpu::Buffer; 2],
+        &wgpu::Buffer,
+        &wgpu::Buffer,
+    ),
 ) -> ModelGroups {
     // Groupe 0 : entrée B, sortie A (dir_a : in = 1, out = 0) ; groupe 1 : entrée A, sortie B.
     let cull_group = |input: &wgpu::Buffer, output: &wgpu::Buffer, dir: &wgpu::Buffer| {
@@ -1411,6 +1440,7 @@ fn make_groups(
                 &m.vertices,
                 &m.indices,
                 vis,
+                wind,
             ]),
         }),
         draw: device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1424,6 +1454,7 @@ fn make_groups(
                 &m.vertices,
                 &m.indices,
                 vis,
+                wind,
             ]),
         }),
     }

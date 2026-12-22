@@ -15,11 +15,14 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [material](#material) : Matériaux réels : poids, frottement, son, aspect (5)
 - [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (4)
 - [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (5)
+- [wind](#wind) : Vent réel : force, abris, ventilateurs, drapeaux (5)
 - [camera](#camera) : Caméra du jeu (5)
 - [ui](#ui) : Écrans et menus du jeu (6)
 - [nav](#nav) : Déplacement des personnages (7)
 - [senses](#senses) : Vue, ouïe et mémoire des PNJ (8)
 - [net](#net) : Messages entre le serveur et les joueurs (9)
+- [save](#save) : Parties enregistrées (5)
+- [stats](#stats) : Niveaux suivis par le créateur du jeu (2)
 - [input](#input) : Actions du joueur (input.toml) (22)
 - [audio](#audio) : Sons et musique (11)
 - [i18n](#i18n) : Traductions (4)
@@ -282,6 +285,7 @@ end
 | `Vec2` | `{number}` | Point ou vecteur 2D : { x, y }, en mètres. |
 | `Vec3` | `{number}` | Point ou vecteur 3D : { x, y, z }, en mètres, Y vers le haut. |
 | `RayHit` | `{entity: EntityId, distance: number, point: Vec2 \| Vec3, normal: Vec2 \| Vec3}` | Premier objet touché par un rayon : entité, distance, point touché et direction de la surface. |
+| `SaveInfo` | `{slot: string, title: string, saved_at: number, played: number}` | Partie enregistrée : emplacement, titre, date (secondes Unix) et temps de jeu (s). |
 | `JointMotor` | `{speed: number?, position: number?, max_force: number?}` | Moteur d'une articulation. speed seul : tourne sans fin (°/s ou m/s) ; position : va s'y mettre (° ou m ; pour une corde, longueur de câble) ; max_force : couple (N·m) ou force (N) au-delà duquel il cale. |
 | `Joint` | `{kind: string, to: EntityId?, at: (Vec2 \| Vec3)?, to_at: (Vec2 \| Vec3)?, axis: (Vec2 \| Vec3)?, limits: {number}?, motor: JointMotor?, friction: number?, length: number?, stiffness: number?, damping: number?, break_force: number?, collide: boolean?}` | Articulation à créer : kind = "hinge" (charnière), "slider" (glissière), "ball" (rotule), "spring" (ressort), "rope" (corde) ou "fixed" (soudure) ; to = l'autre entité, ou rien pour le monde ; at, to_at et axis dans le monde. |
 | `JointState` | `{kind: string, to: EntityId?, position: number, force: number, error: number}` | Articulation en jeu : angle (°), déplacement ou longueur (m), force transmise (N) et écart à la position parfaite (m). |
@@ -915,6 +919,77 @@ Limite les débris gardés, les morceaux par objet et le débit par joueur.
 destruction.settings({ max_debris = 400 })
 ```
 
+## wind
+
+Vent réel : force, abris, ventilateurs, drapeaux.
+
+### wind.set
+
+`wind.set(args: {beaufort: number?, from: string?, speed: number?, x: number?, z: number?, gusts: number?, ground: string?}): EntityId`
+
+Règle le vent : force de 0 à 12 (Beaufort) et point cardinal d'où il vient, ou vitesse en m/s.
+
+```lua
+wind.set({ beaufort = 7, from = "ouest", ground = "plaine" })
+```
+
+### wind.source
+
+`wind.source(args: {id: EntityId?, name: string?, kind: string?, position: {number}?, direction: {number}?, radius: number?, speed: number?, height: number?, on: boolean?}): EntityId`
+
+Crée ou modifie un vent local : "fan" (ventilateur), "rotor" (hélicoptère) ou "tornado".
+
+```lua
+local ventilo = wind.source({ kind = "fan", position = { 0, 1, 0 }, direction = { 0, 0, 1 }, speed = 12 })
+wind.source({ id = ventilo, on = false })
+```
+
+### wind.cloth
+
+`wind.cloth(args: {id: EntityId?, name: string?, position: {number}?, yaw: number?, size: {number}?, pins: string?, density: number?, colors: {{number}}?}): EntityId`
+
+Crée ou modifie un tissu dans le vent : "side" (drapeau), "top" (rideau) ou "corners" (voile).
+
+```lua
+local drapeau = wind.cloth({ position = { 0, 6, 0 }, size = { 1.8, 1.2 }, colors = { { 0, 0.1, 0.5 }, { 1, 1, 1 }, { 0.8, 0, 0.05 } } })
+log.info("drapeau", drapeau)
+```
+
+### wind.at
+
+`wind.at(position: {number}): {speed: number, wind: {number}, mean_speed: number, mean_wind: {number}, beaufort: number, exposure: number, height: number, position: {number}, sound: {roar: number, whistle: number, whistle_hz: number, leaves: number}}`
+
+Vent en un point (m/s) ; exposure vaut 1 à découvert et 0 à l'abri, sound donne la force du souffle, du sifflement et du feuillage (0 à 1).
+
+```lua
+function on_start(self: EntityId)
+    wind.set({ beaufort = 5, from = "nord" })
+    timer.after(0.5, "mesurer")
+end
+function mesurer(self: EntityId)
+    log.info("vent", wind.at({ 0, 2, 0 }).speed)
+end
+```
+
+### wind.push
+
+`wind.push(id: EntityId): {newtons: number, weight: number, force: {number}, wind: {number}, velocity: {number}, id: EntityId}`
+
+Poussée du vent sur un objet, en newtons, avec son poids pour comparer.
+
+```lua
+function on_start(self: EntityId)
+    wind.set({ beaufort = 10, from = "ouest" })
+    timer.after(0.5, "mesurer")
+end
+function mesurer(self: EntityId)
+    local vent = wind.push(self)
+    if vent.newtons > vent.weight then
+        log.warn("il s'envole")
+    end
+end
+```
+
 ## camera
 
 Caméra du jeu.
@@ -1322,6 +1397,104 @@ Entité locale qui porte ce numéro réseau, ou nil.
 ```lua
 local numero = net.id(self)
 if numero then log.info("c'est", net.entity(numero)) end
+```
+
+## save
+
+Parties enregistrées.
+
+### save.write
+
+`save.write(slot: string, title: string?, data: any?)`
+
+Enregistre la partie : toute la scène, l'état des scripts et `data`, au tick suivant. L'emplacement s'écrit en minuscules, chiffres, « - » et « _ ».
+
+```lua
+save.write("partie-1", "Forêt, niveau 12", { pieces = 40 })
+```
+
+### save.load
+
+`save.load(slot: string): boolean`
+
+Reprend une partie au tick suivant ; faux si l'emplacement est vide. Les scripts abonnés reçoivent ensuite le message « save_loaded » avec les données de save.write.
+
+```lua
+function on_start(self: EntityId)
+    message.on("save_loaded", "reprise")
+    if not save.load("partie-1") then
+        log.info("nouvelle partie")
+    end
+end
+function reprise(self: EntityId, data: any)
+    log.info("partie reprise", data)
+end
+```
+
+### save.list
+
+`save.list(): {SaveInfo}`
+
+Parties enregistrées, la plus récente d'abord.
+
+```lua
+for _, partie in save.list() do
+    log.info(partie.slot, partie.title, partie.played)
+end
+```
+
+### save.delete
+
+`save.delete(slot: string): boolean`
+
+Efface une partie de ce PC ; faux si l'emplacement est vide. Une copie en ligne se supprime depuis l'écran des parties.
+
+```lua
+save.delete("partie-1")
+```
+
+### save.data
+
+`save.data(): any`
+
+Données de la dernière partie enregistrée ou reprise, ou nil.
+
+```lua
+function on_start(self: EntityId)
+    save.write("partie-1", "Forêt", { pieces = 40 })
+    timer.after(0.5, "relire")
+end
+function relire(self: EntityId)
+    local data = save.data()
+    if data then
+        log.info("pièces", data.pieces)
+    end
+end
+```
+
+## stats
+
+Niveaux suivis par le créateur du jeu.
+
+### stats.level
+
+`stats.level(name: string)`
+
+Le joueur entre dans un niveau. Le créateur voit alors où les joueurs s'arrêtent, si le joueur a accepté l'envoi. Sans appel, le niveau est le nom de la scène.
+
+```lua
+stats.level("foret")
+```
+
+### stats.level_done
+
+`stats.level_done()`
+
+Le joueur a fini le niveau en cours.
+
+```lua
+stats.level("foret")
+stats.level_done()
 ```
 
 ## input

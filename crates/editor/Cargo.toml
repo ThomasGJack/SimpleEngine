@@ -19,6 +19,7 @@ se_terrain.workspace = true
 se_proc.workspace = true
 se_command.workspace = true
 se_liquid.workspace = true
+se_wind.workspace = true
 se_matter.workspace = true
 se_script.workspace = true
 se_script_api.workspace = true
@@ -29,6 +30,7 @@ se_build.workspace = true
 se_starter = { workspace = true, features = ["course"] }
 se_race.workspace = true
 se_brain.workspace = true
+se_creator.workspace = true
 se_deploy.workspace = true
 se_physics.workspace = true
 se_combat.workspace = true

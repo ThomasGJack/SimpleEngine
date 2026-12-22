@@ -209,6 +209,7 @@ pub fn register_audio_components(registry: &mut ComponentRegistry) -> Result<(),
     registry.register::<AudioEmitter>("AudioEmitter")?;
     registry.register::<ReverbZone>("ReverbZone")?;
     registry.register::<AudioOccluder>("AudioOccluder")?;
+    registry.register::<crate::contact::ContactSound>("ContactSound")?;
     registry.register::<MusicTrigger>("MusicTrigger")
 }
 

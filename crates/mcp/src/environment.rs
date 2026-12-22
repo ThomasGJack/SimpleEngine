@@ -1,4 +1,4 @@
-//! Phase 22 : outils MCP de l'environnement (heure, météo, saison, vent).
+//! Phase 22 : outils MCP de l'environnement (heure, météo, saison). Le vent est dans `wind`.
 //!
 //! Une seule entité porte le composant `Environment`. Chaque outil fait une action simple et
 //! passe par `Command::SetComponent` (annulable, noté au journal IA). Si aucune entité
@@ -19,7 +19,6 @@ pub(crate) const TOOLS: &[&str] = &[
     "set_weather",
     "set_time_of_day",
     "set_season",
-    "set_wind",
 ];
 
 pub(crate) fn defs() -> Vec<ToolDef> {
@@ -62,15 +61,6 @@ pub(crate) fn defs() -> Vec<ToolDef> {
             ),
             permission: Permission::Scenes,
         },
-        ToolDef {
-            name: "set_wind",
-            description: "Règle le vent en m/s (`x`, `z`) : balancement des arbres et de l'herbe, nuages, pluie. Annulable.",
-            schema: object(
-                json!({ "x": { "type": "number" }, "z": { "type": "number" } }),
-                &["x", "z"],
-            ),
-            permission: Permission::Scenes,
-        },
     ]
 }
 
@@ -85,13 +75,15 @@ fn number(args: &Map<String, Value>, key: &str) -> Result<Option<f32>, String> {
     }
 }
 
-fn describe(env: &Environment) -> Value {
+pub(crate) fn describe(env: &Environment) -> Value {
     json!({
         "time_of_day": env.time_of_day,
         "day_length": env.day_length,
         "weather": env.weather.name(),
         "season": env.season.name(),
         "wind": env.wind,
+        "gusts": env.gusts,
+        "roughness": env.roughness,
         "snow": env.snow,
         "sun_height": env.sun_height(),
         "weathers": Weather::ALL.map(Weather::name),
@@ -101,7 +93,7 @@ fn describe(env: &Environment) -> Value {
 
 impl ToolContext<'_> {
     /// Entité qui porte l'environnement (et sa valeur), s'il y en a une.
-    fn environment(&mut self) -> Option<(EntityId, Environment)> {
+    pub(crate) fn environment(&mut self) -> Option<(EntityId, Environment)> {
         assign_ids(&mut self.engine.world, &self.engine.registry);
         let world = &mut self.engine.world;
         let mut query = world.query::<(bevy_ecs::entity::Entity, &Environment)>();
@@ -225,13 +217,6 @@ impl ToolContext<'_> {
                     Err(e) => Err(e),
                 }
             }
-            "set_wind" => match (number(args, "x"), number(args, "z")) {
-                (Ok(Some(x)), Ok(Some(z))) => {
-                    self.edit_environment(client, tool, |e| e.wind = [x, z])
-                }
-                (Err(e), _) | (_, Err(e)) => Err(e),
-                _ => Err("arguments « x » et « z » requis (vent en m/s)".into()),
-            },
             _ => return None,
         })
     }
