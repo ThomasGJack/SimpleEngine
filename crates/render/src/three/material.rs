@@ -221,7 +221,14 @@ impl MaterialOverride {
     }
 }
 
-/// Matériau d'instance tel que lu par `pbr.wgsl` (`Override`).
+/// Vec4 par entrée du tampon des matériaux d'instance.
+const ROWS_PER_ENTRY: usize = std::mem::size_of::<OverrideGpu>() / 16;
+// Les compléments (couches, hauteurs, encre, style) tiennent dans deux entrées.
+const _: () = assert!(ROWS_PER_ENTRY == 7 && 2 * MAX_SURFACE_LAYERS == 8);
+
+/// Matériau d'instance tel que lu par `pbr.wgsl` (`Override`, 7 vec4). Les couches et le
+/// style tiennent dans deux entrées de plus, écrites seulement s'il y en a (voir
+/// [`OverrideGpu::push`]) : un matériau ordinaire garde sa petite taille.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct OverrideGpu {
@@ -232,13 +239,6 @@ pub(crate) struct OverrideGpu {
     pattern: [f32; 4],
     info: [f32; 4],
     outline: [f32; 4],
-    // Phase 74 : 2 vec4 par couche — (rgb, quantité), (nature, masque, échelle, douceur).
-    layers: [[f32; 4]; 2 * MAX_SURFACE_LAYERS],
-    // Phase 74 : x = bas, y = haut du modèle (repère du modèle) pour les masques bas / haut.
-    extent: [f32; 4],
-    // Phase 76 : rgb = encre, w = finesse ; npr.x = style, npr.y = part du style.
-    ink: [f32; 4],
-    npr: [f32; 4],
 }
 
 impl From<&MaterialOverride> for OverrideGpu {
@@ -265,19 +265,6 @@ impl From<&MaterialOverride> for OverrideGpu {
         let [sr, sg, sb] = m.subsurface_color;
         let [pr, pg, pb] = m.pattern_color;
         let [or, og, ob] = m.outline_color;
-        let mut layers = [[0.0; 4]; 2 * MAX_SURFACE_LAYERS];
-        let mut count = 0usize;
-        for layer in m.layers.iter().flatten() {
-            let [r, g, b] = layer.color;
-            layers[2 * count] = [r, g, b, layer.amount.clamp(0.0, 1.0)];
-            layers[2 * count + 1] = [
-                layer_kind_code(layer.kind),
-                layer_mask_code(layer.mask),
-                layer.scale.max(1e-3),
-                layer.softness.clamp(0.0, 1.0),
-            ];
-            count += 1;
-        }
         Self {
             base_color: m.base_color,
             emissive: [er, eg, eb, shading],
@@ -290,21 +277,7 @@ impl From<&MaterialOverride> for OverrideGpu {
                 if m.toon { 1.0 } else { 0.0 },
                 m.outline,
             ],
-            outline: [or, og, ob, count as f32],
-            layers,
-            extent: [0.0, 1.0, 0.0, 0.0],
-            ink: [
-                m.npr_color[0],
-                m.npr_color[1],
-                m.npr_color[2],
-                m.npr_scale.clamp(0.1, 10.0),
-            ],
-            npr: [
-                npr_code(m.npr),
-                m.npr_amount.clamp(0.0, 1.0),
-                if m.keep_model_color { 1.0 } else { 0.0 },
-                0.0,
-            ],
+            outline: [or, og, ob, 0.0],
         }
     }
 }
@@ -345,14 +318,89 @@ fn layer_mask_code(mask: SurfaceLayerMask) -> f32 {
 }
 
 impl OverrideGpu {
-    /// Hauteurs du bas et du haut du modèle (masques « bas » et « haut » des couches).
-    pub(crate) fn with_extent(mut self, min_y: f32, max_y: f32) -> Self {
-        self.extent = [min_y, max_y.max(min_y + 1e-3), 0.0, 0.0];
-        self
+    /// Ajoute le matériau `m` à `out`, suivi de ses couches et de son style s'il en a.
+    /// `extent` : bas et haut du modèle (masques « bas » et « haut » des couches), demandé
+    /// seulement s'il y a des couches ou un style.
+    pub(crate) fn push(
+        m: &MaterialOverride,
+        extent: impl FnOnce() -> (f32, f32),
+        out: &mut Vec<Self>,
+    ) {
+        let mut base = Self::from(m);
+        if !m.has_layers_or_style() {
+            out.push(base);
+            return;
+        }
+        let mut rows = [[0.0f32; 4]; 2 * ROWS_PER_ENTRY];
+        let mut count = 0usize;
+        for layer in m.layers.iter().flatten() {
+            let [r, g, b] = layer.color;
+            rows[2 * count] = [r, g, b, layer.amount.clamp(0.0, 1.0)];
+            rows[2 * count + 1] = [
+                layer_kind_code(layer.kind),
+                layer_mask_code(layer.mask),
+                layer.scale.max(1e-3),
+                layer.softness.clamp(0.0, 1.0),
+            ];
+            count += 1;
+        }
+        let (min_y, max_y) = extent();
+        rows[8] = [min_y, max_y.max(min_y + 1e-3), 0.0, 0.0];
+        let [r, g, b] = m.npr_color;
+        rows[9] = [r, g, b, m.npr_scale.clamp(0.1, 10.0)];
+        rows[10] = [
+            npr_code(m.npr),
+            m.npr_amount.clamp(0.0, 1.0),
+            if m.keep_model_color { 1.0 } else { 0.0 },
+            0.0,
+        ];
+        let styled = m.npr != NprStyle::None || m.keep_model_color;
+        base.outline[3] = (1 + count + if styled { 8 } else { 0 }) as f32;
+        out.push(base);
+        out.extend_from_slice(bytemuck::cast_slice(&rows));
     }
 
     /// Entrée 0 : « aucun matériau d'instance ».
     pub(crate) fn none() -> Self {
         bytemuck::Zeroable::zeroed()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Seuls les matériaux à couches ou stylisés prennent deux entrées de plus.
+    #[test]
+    fn plain_materials_do_not_pay_for_layers_and_styles() {
+        let mut out = vec![OverrideGpu::none()];
+        let no_extent = || panic!("un matériau ordinaire ne demande pas la hauteur du modèle");
+        OverrideGpu::push(&MaterialOverride::default(), no_extent, &mut out);
+        assert_eq!((out.len(), out[1].outline[3]), (2, 0.0));
+
+        let mut layered = MaterialOverride::default();
+        layered.layers[1] = Some(SurfaceLayer {
+            kind: SurfaceLayerKind::Dust,
+            color: [0.1, 0.2, 0.3],
+            amount: 0.5,
+            mask: SurfaceLayerMask::Top,
+            scale: 1.0,
+            softness: 0.25,
+        });
+        OverrideGpu::push(&layered, || (-1.0, 2.0), &mut out);
+        assert_eq!((out.len(), out[2].outline[3]), (5, 2.0));
+        let rows: &[[f32; 4]] = bytemuck::cast_slice(&out[3..5]);
+        assert_eq!(rows[0], [0.1, 0.2, 0.3, 0.5]);
+        assert_eq!(rows[1], [3.0, 2.0, 1.0, 0.25]);
+        assert_eq!(rows[8][..2], [-1.0, 2.0]);
+
+        let styled = MaterialOverride {
+            npr: NprStyle::Ink,
+            ..MaterialOverride::default()
+        };
+        OverrideGpu::push(&styled, || (0.0, 1.0), &mut out);
+        assert_eq!((out.len(), out[5].outline[3]), (8, 9.0));
+        let rows: &[[f32; 4]] = bytemuck::cast_slice(&out[6..8]);
+        assert_eq!(rows[10], [3.0, 1.0, 0.0, 0.0]);
     }
 }

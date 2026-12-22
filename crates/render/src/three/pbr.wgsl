@@ -32,20 +32,9 @@ struct Override {
     pattern: vec4<f32>,
     // x : motif ; y : répétitions par mètre ; z : 1 si toon ; w : contour (m).
     info: vec4<f32>,
-    // rgb : couleur du contour ; w : nombre de couches (phase 74).
+    // rgb : couleur du contour ; w : compléments (0 aucun ; sinon 1 + nombre de couches,
+    // + 8 si l'objet a un style) : voir `override_extra`.
     outline: vec4<f32>,
-    // Phase 74 (Alliage) : 2 vec4 par couche — (rgb, quantité), (nature, masque,
-    // échelle, douceur). Natures : 0 peinture, 1 vernis, 2 rouille, 3 poussière, 4 neige,
-    // 5 peinture écaillée, 6 mouillé, 7 boue. Masques : 0 partout, 1 bas, 2 dessus,
-    // 3 taches, 4 arêtes, 5 haut.
-    layers: array<vec4<f32>, 8>,
-    // x : bas, y : haut du modèle (repère du modèle), pour les masques bas / haut.
-    extent: vec4<f32>,
-    // Phase 76 (Trait) — rgb : encre / hachures, w : finesse des traits.
-    ink: vec4<f32>,
-    // x : style (0 aucun, 1 hachures, 2 aquarelle, 3 encre, 4 PS1, 5 peinture),
-    // y : part du style mélangée au PBR, z : 1 = couleur, métal, rugosité du modèle gardés.
-    npr: vec4<f32>,
 };
 
 struct PointLightRaw {
@@ -110,7 +99,35 @@ struct MorphInfo {
 @group(2) @binding(0) var<uniform> morph: MorphInfo;
 // Par blend shape puis par sommet : décalage de position, puis décalage de normale.
 @group(2) @binding(1) var<storage, read> morph_deltas: array<vec4<f32>>;
-@group(0) @binding(5) var<storage, read> overrides: array<Override>;
+// Matériaux d'instance, par entrées de 7 vec4 (`Override`). Un matériau à couches ou stylisé
+// est suivi de deux entrées de compléments : un matériau ordinaire ne les lit jamais.
+@group(0) @binding(5) var<storage, read> overrides: array<vec4<f32>>;
+
+fn load_override(index: u32) -> Override {
+    let b = 7u * index;
+    return Override(
+        overrides[b],
+        overrides[b + 1u],
+        overrides[b + 2u],
+        overrides[b + 3u],
+        overrides[b + 4u],
+        overrides[b + 5u],
+        overrides[b + 6u],
+    );
+}
+
+// Compléments du matériau `index` :
+// 0 à 7, Alliage (phase 74) : 2 vec4 par couche — (rgb, quantité), (nature, masque, échelle,
+//   douceur). Natures : 0 peinture, 1 vernis, 2 rouille, 3 poussière, 4 neige, 5 peinture
+//   écaillée, 6 mouillé, 7 boue. Masques : 0 partout, 1 bas, 2 dessus, 3 taches, 4 arêtes,
+//   5 haut ;
+// 8 : x bas, y haut du modèle (repère du modèle), pour les masques bas / haut ;
+// 9, Trait (phase 76) : rgb encre / hachures, w finesse des traits ;
+// 10 : x style (0 aucun, 1 hachures, 2 aquarelle, 3 encre, 4 PS1, 5 peinture), y part du
+//   style mélangée au PBR, z 1 = couleur, métal et rugosité du modèle gardés.
+fn override_extra(index: u32, row: u32) -> vec4<f32> {
+    return overrides[7u * (index + 1u) + row];
+}
 // Phase 20 : lumières, cascades du soleil, ombres ponctuelles, sondes de GI et de réflexion.
 @group(0) @binding(6) var<uniform> lights: Lights;
 @group(0) @binding(7) var shadow_map: texture_depth_2d_array;
@@ -365,7 +382,7 @@ fn vs_skinned(in: VertexIn, skin: SkinIn) -> VertexOut {
 // Coque de contour (matériaux avec `outline`).
 @vertex
 fn vs_outline(in: VertexIn) -> VertexOut {
-    return transform_vertex(in, in.position, in.normal, overrides[in.joint_info.z].info.w);
+    return transform_vertex(in, in.position, in.normal, overrides[7u * in.joint_info.z + 5u].w);
 }
 
 @vertex
@@ -373,12 +390,12 @@ fn vs_outline_skinned(in: VertexIn, skin: SkinIn) -> VertexOut {
     let m = skin_matrix(in, skin);
     let position = (m * vec4<f32>(in.position, 1.0)).xyz;
     let normal = (m * vec4<f32>(in.normal, 0.0)).xyz;
-    return transform_vertex(in, position, normal, overrides[in.joint_info.z].info.w);
+    return transform_vertex(in, position, normal, overrides[7u * in.joint_info.z + 5u].w);
 }
 
 @fragment
 fn fs_outline(in: VertexOut) -> @location(0) vec4<f32> {
-    return vec4<f32>(overrides[in.material_index].outline.rgb, 1.0);
+    return vec4<f32>(overrides[7u * in.material_index + 6u].rgb, 1.0);
 }
 
 struct Morphed {
@@ -1021,16 +1038,16 @@ fn layer_mask(mask: u32, p: vec3<f32>, n: vec3<f32>, curv: f32, scale: f32, soft
 
 // Couches empilées (phase 74) : chacune couvre celles d'en dessous selon son masque et sa
 // quantité. Renvoie la force du vernis (clear coat) qui reste visible en haut de la pile.
-fn apply_layers(s: ptr<function, Surface>, o: Override, p: vec3<f32>, n: vec3<f32>, curv: f32) -> f32 {
+fn apply_layers(s: ptr<function, Surface>, index: u32, count: u32, p: vec3<f32>, n: vec3<f32>, curv: f32) -> f32 {
     var coat = 0.0;
-    let count = min(u32(o.outline.w + 0.5), 4u);
-    for (var i = 0u; i < count; i++) {
-        let look = o.layers[2u * i];
-        let info = o.layers[2u * i + 1u];
+    let extent = override_extra(index, 8u).xy;
+    for (var i = 0u; i < min(count, 4u); i++) {
+        let look = override_extra(index, 2u * i);
+        let info = override_extra(index, 2u * i + 1u);
         let kind = u32(info.x + 0.5);
         let scale = info.z;
         let soft = info.w;
-        var m = layer_mask(u32(info.y + 0.5), p, n, curv, scale, soft, o.extent.xy);
+        var m = layer_mask(u32(info.y + 0.5), p, n, curv, scale, soft, extent);
         let amount = clamp(look.w, 0.0, 1.0);
         let color = look.rgb;
         let fine = se_noise(p * 37.0 + vec3<f32>(f32(i) * 13.1));
@@ -1119,13 +1136,15 @@ fn trait_bayer(px: vec2<u32>) -> f32 {
     return (m[y * 4u + x] + 0.5) / 16.0;
 }
 
-fn trait_style(lit: vec3<f32>, base: vec3<f32>, o: Override, px: vec2<f32>, p: vec3<f32>, n_dot_v: f32) -> vec3<f32> {
-    let kind = u32(o.npr.x + 0.5);
+fn trait_style(lit: vec3<f32>, base: vec3<f32>, index: u32, px: vec2<f32>, p: vec3<f32>, n_dot_v: f32) -> vec3<f32> {
+    let npr = override_extra(index, 10u);
+    let kind = u32(npr.x + 0.5);
     if kind == 0u {
         return lit;
     }
-    let scale = max(o.ink.w, 0.1);
-    let ink = o.ink.rgb;
+    let ink_scale = override_extra(index, 9u);
+    let scale = max(ink_scale.w, 0.1);
+    let ink = ink_scale.rgb;
     let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
     // Éclairement relatif (0 = ombre, 1 = plein soleil).
     let light = clamp(dot(lit, luma) / max(dot(base, luma), 0.02) / 1.5, 0.0, 1.0);
@@ -1185,7 +1204,7 @@ fn trait_style(lit: vec3<f32>, base: vec3<f32>, o: Override, px: vec2<f32>, p: v
         }
         default: {}
     }
-    return mix(lit, styled, clamp(o.npr.y, 0.0, 1.0));
+    return mix(lit, styled, clamp(npr.y, 0.0, 1.0));
 }
 
 @fragment
@@ -1301,8 +1320,11 @@ fn shade(in: VertexOut, front: bool) -> FragmentOut {
     var sss = vec4<f32>(0.0);
     var ior = 1.5;
     var coat = 0.0;
+    var styled = false;
     if in.material_index > 0u {
-        let o = overrides[in.material_index];
+        let o = load_override(in.material_index);
+        let extras = u32(o.outline.w + 0.5);
+        styled = extras >= 8u;
         var color = o.base_color * in.tint;
         if material.params.z > 0.5 {
             color = color * base_tex;
@@ -1311,7 +1333,7 @@ fn shade(in: VertexOut, front: bool) -> FragmentOut {
         s.emissive = o.emissive.rgb;
         s.metallic = o.params.x;
         s.roughness = o.params.y;
-        if o.npr.z > 0.5 {
+        if styled && override_extra(in.material_index, 10u).z > 0.5 {
             // Phase 76 : couleur, métal et rugosité du modèle gardés (style seul).
             s.base_color = color * material.base_color;
             s.emissive = material.emissive.rgb;
@@ -1324,7 +1346,9 @@ fn shade(in: VertexOut, front: bool) -> FragmentOut {
         sss = o.sss;
         toon = o.info.z > 0.5;
         apply_pattern(&s, o, in.local_pos);
-        coat = apply_layers(&s, o, in.local_pos, n, curv);
+        if extras % 8u > 1u {
+            coat = apply_layers(&s, in.material_index, extras % 8u - 1u, in.local_pos, n, curv);
+        }
     }
     s = surface(s);
 
@@ -1346,8 +1370,8 @@ fn shade(in: VertexOut, front: bool) -> FragmentOut {
     }
     if shading == 5u {
         var flat_color = base.rgb + s.emissive;
-        if in.material_index > 0u {
-            flat_color = trait_style(flat_color * 1.5, base.rgb, overrides[in.material_index], in.clip.xy, in.local_pos, 1.0) / 1.5;
+        if styled {
+            flat_color = trait_style(flat_color * 1.5, base.rgb, in.material_index, in.clip.xy, in.local_pos, 1.0) / 1.5;
         }
         return scene_out(flat_color, base.a, n, roughness);
     }
@@ -1457,8 +1481,8 @@ fn shade(in: VertexOut, front: bool) -> FragmentOut {
         color = color * (1.0 - fc) + coat_env * fc
             + vec3<f32>(coat_spec * coat) * n_dot_l_coat * shadow * scene.light_color.rgb;
     }
-    if in.material_index > 0u {
-        color = trait_style(color, base.rgb, overrides[in.material_index], in.clip.xy, in.local_pos, n_dot_v);
+    if styled {
+        color = trait_style(color, base.rgb, in.material_index, in.clip.xy, in.local_pos, n_dot_v);
     }
     return scene_out(color, base.a, n, roughness);
 }
