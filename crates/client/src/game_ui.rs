@@ -13,13 +13,11 @@ use glam::Vec2;
 use se_ecs::{ComponentRegistry, Name};
 use se_input::{Gamepads, InputMap, InputState};
 use se_render::{Camera2d, Sprite};
-use se_ui::{FlowEvent, Font, TextureLoader, Theme, UiFlow, UiInput, UiRenderer};
+use se_ui::{FlowEvent, TextureLoader, Theme, UiFlow, UiInput, UiRenderer};
 use winit::event::KeyEvent;
 
 /// Dossier des écrans, relatif aux assets.
 pub const UI_DIR: &str = "ui";
-/// Police de l'UI, relative aux assets.
-pub const UI_FONT: &str = "fonts/Manrope.ttf";
 
 /// Actions de navigation : clavier (flèches, ZQSD, Entrée, Échap) et manette (croix, stick, A, B).
 const UI_INPUT: &str = r#"
@@ -90,7 +88,7 @@ impl GameUi {
         if !dir.is_dir() {
             return (None, messages);
         }
-        let font = match Font::from_file(assets.join(UI_FONT)) {
+        let font = match crate::hud::project_font(assets) {
             Ok(f) => f,
             Err(e) => {
                 messages.push(format!("UI en jeu désactivée : {e}"));

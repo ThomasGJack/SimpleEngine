@@ -52,7 +52,8 @@ pub struct ReplicationRegistry {
 
 impl ReplicationRegistry {
     /// Composants de base : `Name`, `Sprite`, `Transform` et, en 3D, `Transform3d`,
-    /// `Model3d`, `Animator`, `DirectionalLight` (le soleil de la carte). La caméra 3D reste
+    /// `Model3d`, `Animator`, `DirectionalLight` (le soleil de la carte), et `UiLabel` (scores, consignes ; phase 108).
+    /// La caméra 3D reste
     /// locale : chaque client suit son joueur.
     #[must_use]
     pub fn base() -> Self {
@@ -64,6 +65,7 @@ impl ReplicationRegistry {
             "Sprite",
             TRANSFORM,
             TRANSFORM3D,
+            "UiLabel",
         ]
         .map(String::from)
         .to_vec();

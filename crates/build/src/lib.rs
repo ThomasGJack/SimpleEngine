@@ -13,13 +13,17 @@
 pub mod dist;
 mod error;
 pub mod mods;
+mod multiplayer;
 pub mod pak;
 pub mod platforms;
 pub mod project;
 pub mod resources;
 pub mod web;
 
-pub use dist::{BuildOptions, BuildReport, DIST_PAK_NAME, build, default_workspace};
+pub use dist::{
+    BuildOptions, BuildReport, DIST_PAK_NAME, build, bundled_runtime, default_workspace,
+    installed_root,
+};
 pub use error::BuildError;
 pub use mods::{
     MODKIT_DIR, MODKIT_FILE, MODKIT_VERSION, ModKitManifest, ModKitReport, ModdableKind,
@@ -28,7 +32,8 @@ pub use mods::{
 pub use pak::{MountedPak, PakCompression, PakReport, mount_pak, write_pak, write_pak_with};
 pub use platforms::DistPlatform;
 pub use project::{
-    PROJECT_EXTENSION, PROJECT_VERSION, PipelineSettings, ProjectFile, SteamSettings,
+    MultiplayerSettings, PROJECT_EXTENSION, PROJECT_VERSION, PipelineSettings, ProjectFile,
+    SteamSettings,
 };
 pub use resources::{RESOURCES_DIR, TALK_DIR, stage_resources};
 pub use se_assetpipe::{PipelineReport, TextureMode};

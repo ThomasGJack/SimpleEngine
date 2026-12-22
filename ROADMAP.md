@@ -83,7 +83,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 *(Ajouté le 21 décembre 2026 : la v0.2 vise les débutants. Aujourd'hui, créer un projet ou ouvrir un exemple demande un terminal.)*
 
-### [ ] Phase 108 — Nouveau projet et modèles de jeu
+### [x] Phase 108 — Nouveau projet et modèles de jeu
 - **Livrables :** assistant « Nouveau projet » dans l'éditeur et le hub (nom, dossier, modèle), modèles 2D, 3D et multijoueur jouables dès la création ; liste des projets récents ; bouton « Ouvrir un exemple » ; un `.seproj` à double-cliquer pour chaque exemple ; création de projet par MCP.
 - **Validé si :** sans terminal, depuis une installation neuve, un débutant crée un projet à partir de chacun des trois modèles, le lance et le modifie en moins de 5 minutes.
 

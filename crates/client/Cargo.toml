@@ -47,6 +47,7 @@ se_brain.workspace = true
 bevy_ecs.workspace = true
 serde_json.workspace = true
 glam.workspace = true
+wgpu.workspace = true
 winit.workspace = true
 anyhow.workspace = true
 

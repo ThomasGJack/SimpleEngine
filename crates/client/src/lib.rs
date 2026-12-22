@@ -43,3 +43,4 @@ pub mod update_screen;
 pub mod view;
 pub mod view2d;
 pub mod view3d;
+pub mod view3d_texture;

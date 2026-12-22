@@ -4,7 +4,7 @@ Tous les fichiers SimpleEngine commencent par **`.se`**, sont en **JSON ou TOML 
 
 | Extension | Contenu | Format |
 |---|---|---|
-| `.seproj` | Projet de jeu : nom, version, filtre 2D, ressources activées | TOML |
+| `.seproj` | Projet de jeu : nom, version, description, filtre 2D, ressources activées, serveur (`[multiplayer]`) | TOML |
 | `.sescene` | Scène ou carte : entités et composants | JSON |
 | `.seprefab` | Modèle d'entité réutilisable (imbricable, avec variantes) | JSON |
 | `.seres` | Manifeste d'une ressource | TOML |
@@ -39,3 +39,15 @@ Assets standards : `.png` (images), `.ogg` (sons), `.glb` (modèles 3D).
 
 - **Y vers le haut**, **1 unité = 1 mètre**.
 - Filtrage 2D : `filter = "nearest"` (pixel art net) ou `"linear"` (HD lissé) dans le `.seproj`, surchargeable par asset.
+
+## Projet en ligne
+
+La section `[multiplayer]` du `.seproj` indique au bouton **Build** que le jeu se joue en ligne :
+
+```toml
+[multiplayer]
+server = "serveur.seserver"     # réglages du serveur, dans assets/
+address = "127.0.0.1:5000"      # adresse que le jeu rejoint au lancement
+```
+
+Le build contient alors le fichier `multijoueur.toml`, où changer l'adresse sans recompiler, et le dossier `serveur/`.

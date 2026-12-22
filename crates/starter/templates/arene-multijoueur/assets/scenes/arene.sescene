@@ -1,0 +1,117 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "components": {
+        "Name": "terrain",
+        "Transform": { "translation": [0, 0] },
+        "Sprite": { "image": "images/terrain.png", "size": [24, 16] }
+      }
+    },
+    {
+      "components": {
+        "Name": "rocher 1",
+        "Transform": { "translation": [-6, 3] },
+        "Sprite": { "image": "images/rocher.png", "size": [1.6, 1.6] }
+      }
+    },
+    {
+      "components": {
+        "Name": "rocher 2",
+        "Transform": { "translation": [5, -4] },
+        "Sprite": { "image": "images/rocher.png", "size": [1.4, 1.4] }
+      }
+    },
+    {
+      "components": {
+        "Name": "rocher 3",
+        "Transform": { "translation": [7, 4.5] },
+        "Sprite": { "image": "images/rocher.png", "size": [1.2, 1.2] }
+      }
+    },
+    {
+      "components": {
+        "Name": "rocher 4",
+        "Transform": { "translation": [-7.5, -4] },
+        "Sprite": { "image": "images/rocher.png", "size": [1.3, 1.3] }
+      }
+    },
+    {
+      "components": {
+        "Name": "piece 1",
+        "Transform": { "translation": [-5.2, 0.5] },
+        "Sprite": { "image": "images/piece.png", "size": [0.9, 0.9] }
+      }
+    },
+    {
+      "components": {
+        "Name": "piece 2",
+        "Transform": { "translation": [-2.6, 1.2] },
+        "Sprite": { "image": "images/piece.png", "size": [0.9, 0.9] }
+      }
+    },
+    {
+      "components": {
+        "Name": "piece 3",
+        "Transform": { "translation": [2.5, -5.2] },
+        "Sprite": { "image": "images/piece.png", "size": [0.9, 0.9] }
+      }
+    },
+    {
+      "components": {
+        "Name": "piece 4",
+        "Transform": { "translation": [-9.7, 4.0] },
+        "Sprite": { "image": "images/piece.png", "size": [0.9, 0.9] }
+      }
+    },
+    {
+      "components": {
+        "Name": "piece 5",
+        "Transform": { "translation": [-4.8, -3.2] },
+        "Sprite": { "image": "images/piece.png", "size": [0.9, 0.9] }
+      }
+    },
+    {
+      "components": {
+        "Name": "piece 6",
+        "Transform": { "translation": [9.9, -0.4] },
+        "Sprite": { "image": "images/piece.png", "size": [0.9, 0.9] }
+      }
+    },
+    {
+      "components": {
+        "Name": "piece 7",
+        "Transform": { "translation": [6.7, -0.3] },
+        "Sprite": { "image": "images/piece.png", "size": [0.9, 0.9] }
+      }
+    },
+    {
+      "components": {
+        "Name": "piece 8",
+        "Transform": { "translation": [2.8, -4.2] },
+        "Sprite": { "image": "images/piece.png", "size": [0.9, 0.9] }
+      }
+    },
+    {
+      "components": {
+        "Name": "piece 9",
+        "Transform": { "translation": [2.7, 4.4] },
+        "Sprite": { "image": "images/piece.png", "size": [0.9, 0.9] }
+      }
+    },
+    {
+      "components": {
+        "Name": "piece 10",
+        "Transform": { "translation": [0.5, 2.9] },
+        "Sprite": { "image": "images/piece.png", "size": [0.9, 0.9] }
+      }
+    },
+    {
+      "components": {
+        "Name": "scores",
+        "UiLabel": { "text": "En attente de joueurs", "position": [24, 24], "size": 26, "role": "score" },
+        "Data": { "pause": 0 }
+      }
+    }
+  ]
+}

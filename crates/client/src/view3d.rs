@@ -23,7 +23,7 @@ use se_render2d::{Facing, billboard_matrix};
 
 /// Modèles chargés, par chemin `.glb` de la scène, et champs d'occurrences massifs.
 pub struct SceneModels {
-    asset_root: PathBuf,
+    pub(crate) asset_root: PathBuf,
     by_path: HashMap<String, ModelId>,
     /// Chemin foule (phase 33) : personnages animés, réglages `crowd.toml`.
     pub crowd: crate::crowd_view::CrowdView,
@@ -1251,7 +1251,7 @@ fn merge_json(base: &mut serde_json::Value, over: serde_json::Value) {
 
 /// Prépare les réglages de l'image : résolution, LUT (chargée depuis les assets si elle
 /// change), et publie [`RenderInfo`] dans le monde pour l'outil MCP `get_render_settings`.
-fn prepare_post(
+pub(crate) fn prepare_post(
     world: &mut World,
     gpu: &GpuContext,
     three: &mut Renderer3d,
@@ -1306,7 +1306,7 @@ fn prepare_post(
 /// Met à jour l'état de Lueur, de Myriade et du ray tracing (outils MCP `get_lueur`,
 /// `get_myriade`, `get_ray_tracing`) et le profil de l'image (phase 91, `get_render_profile`)
 /// dans [`RenderInfo`] après l'image.
-fn publish_lueur(world: &mut World, three: &Renderer3d) {
+pub(crate) fn publish_lueur(world: &mut World, three: &Renderer3d) {
     let state = three.lueur_stats().to_json();
     let lights = three.myriade_stats().to_json();
     let rt = three.ray_tracing_stats().to_json();

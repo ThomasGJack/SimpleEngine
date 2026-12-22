@@ -719,3 +719,21 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Voix | Opus par une bibliothèque Rust (phase 130), à la place de l'ADPCM maison | Moins de débit à qualité égale |
 | Texte | Mise en forme par une bibliothèque Rust (phase 143) | Écritures arabe, hébraïque et indiennes |
 | Mobile | Android et iOS deviennent des plateformes officielles (phase 147) | Objectif du moteur |
+
+## Nouveau projet et modèles de jeu (phase 108)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Crate `se_starter` | Création de projet, modèles, projets récents et exemples dans un crate léger, sans moteur | L'éditeur, les outils MCP et l'installeur partagent le même code |
+| Modèles | Trois modèles embarqués dans les programmes, scripts commentés, réglages dans le composant `Data` | Un débutant règle son jeu depuis l'inspecteur avant de lire le code |
+| Projet sans fenêtre dédiée | L'écran d'accueil occupe toute la fenêtre ; sans projet, l'éditeur travaille dans un brouillon du dossier de données | L'éditeur et le serveur MCP restent disponibles avant le premier projet |
+| Changement de projet | La disposition des panneaux, le serveur MCP, ses jetons et les builds en cours sont gardés | Un client IA n'a pas à se reconnecter |
+| Exemples | Toujours ouverts dans une copie | Une mise à jour du moteur ne peut pas effacer le travail de l'utilisateur |
+| Vue 3D de l'éditeur | Rendu du jeu avec une caméra orbitale ; caméra de la scène pendant Play | Ce qu'on voit dans l'éditeur est ce que verra le joueur |
+| Déplacement en 3D | Seul l'objet déjà sélectionné se déplace ; glisser à côté tourne la caméra | Pas de déplacement involontaire |
+| `UiLabel` | Répliqué et dessiné partout où le jeu s'affiche | Un tableau des scores écrit par le serveur est visible sans script client |
+| « Jouer à plusieurs » | Serveur sur `127.0.0.1` et deux clients, lancés comme programmes séparés | Même code que le jeu publié, rien d'exposé sur le réseau |
+| Build sans Rust | Runtime précompilé dans `bin/runtime/`, livré par l'installeur ; compilation gardée dans le dépôt | Un débutant n'installe pas de chaîne de compilation |
+| Travail non enregistré | Les outils MCP de changement de projet refusent, sauf `discard: true` | Règle de confirmation avant écrasement |
+| Écran « Projets » du hub | Crée le projet lui-même puis lance l'éditeur avec `--project` | Fonctionne avec toutes les versions installées |
+| Dépendances | `image` dans l'éditeur, `wgpu` dans le client | Déjà dans la stack validée |
