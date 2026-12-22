@@ -815,14 +815,14 @@ fn main() -> Result<()> {
     let mut chatter: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
     // Ctrl+C, `docker stop`, `systemctl stop` : sortie de boucle puis sauvegarde complète.
     let stop = server::shutdown::StopSignal::install();
-    println!("serveur prêt");
+    say!("serveur prêt");
     loop {
         if stop.requested() {
             say!("arrêt demandé par le système : sauvegarde puis arrêt");
             break;
         }
         if leash.requested() {
-            println!("l'hôte a quitté la partie : sauvegarde puis arrêt");
+            say!("l'hôte a quitté la partie : sauvegarde puis arrêt");
             break;
         }
         while let Some(Ok(line)) = console.as_ref().map(std::sync::mpsc::Receiver::try_recv) {

@@ -24,7 +24,6 @@ mod drops;
 mod flow;
 mod flow_authoring;
 mod geometry;
-mod ripples;
 mod tank;
 mod waves;
 mod wetting;
@@ -56,7 +55,7 @@ pub use authoring::{
     surface_command, tank_command,
 };
 pub use body::{Immersion, LiquidSlice, apply_liquid};
-pub use drops::{Droplet, LiquidDrops, MAX_DROPS, ThreadPoint};
+pub use drops::{Droplet, LiquidDrops, MAX_DROPS};
 #[cfg(not(target_arch = "wasm32"))]
 pub use flow::stream;
 pub use flow::{
@@ -68,7 +67,6 @@ pub use flow_authoring::{
     describe_drops, describe_flows, flow_command, gate_command, source_command, spill_command,
 };
 pub use geometry::{Cut, Solid};
-pub use ripples::{RIPPLE_SIDE, TankRipples};
 pub use tank::{TankChange, step_tank};
 pub use waves::{WavePoint, Waves};
 
@@ -668,7 +666,6 @@ pub fn liquid_step(world: &mut World, any: &mut QueryState<(), AnyLiquid>) {
     let mut pools = Pools::default();
     tank::step_all(world, &mut cache, &bodies, dt, -gravity.y, &mut report);
     drops::step(world, &mut cache, (dt, gravity), &mut report);
-    ripples::step(world, &mut cache, (dt, -gravity.y), true);
     pools.flows = flow::step_flows(world, &mut cache, &bodies, (dt, -gravity.y), &mut report);
     collect_basins(world, &mut cache, &mut pools.still, &mut report);
     let basins = Basins(Arc::new(pools));
@@ -717,10 +714,6 @@ pub(crate) fn share_received(world: &mut World, dt: f32) {
     }
     collect_basins(world, &mut cache, &mut pools.still, &mut report);
     drops::mirror(world, &mut cache, dt);
-    let gravity = world
-        .get_resource::<Physics3dConfig>()
-        .map_or(se_physics::DEFAULT_GRAVITY_3D, |c| c.gravity);
-    ripples::follow(world, &mut cache, dt, -gravity.y);
     world.insert_resource(cache);
     let basins = Basins(Arc::new(pools));
     basins.share(world);

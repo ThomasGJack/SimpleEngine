@@ -12,7 +12,6 @@ use glam::{Quat, Vec2, Vec3};
 use se_command::MatterLibrary;
 use se_core::interpolated_transform3d;
 use se_ecs::{LiquidTank, Wake, Water, WaterKind};
-use se_liquid::TankRipples;
 use se_matter::{Library, Property};
 use se_render::{
     FlowMesh, FlowVertex, FlowingSurface, LampShape, LiquidLook, PointLight, TankLayer,
@@ -170,7 +169,7 @@ fn on_water(trails: &[(f32, WakeTrail)], water: &Water, center: Vec3) -> Option<
 pub(crate) fn surfaces(
     world: &mut World,
     waters: Vec<(Water, Vec3, f32)>,
-    tanks: Vec<(Entity, LiquidTank, Vec3)>,
+    tanks: Vec<(LiquidTank, Vec3)>,
     alpha: f32,
     flows: Vec<FlowPicture>,
     lamps: &mut Vec<PointLight>,
@@ -223,13 +222,9 @@ pub(crate) fn surfaces(
             flowing: None,
         })
         .collect();
-    let moving = world.get_resource::<TankRipples>();
     let tanks = tanks
         .into_iter()
-        .map(|(entity, tank, base)| TankSurface {
-            ripples: moving
-                .and_then(|r| r.heights(entity, alpha))
-                .unwrap_or_default(),
+        .map(|(tank, base)| TankSurface {
             base,
             size: Vec3::from(tank.size),
             layers: tank

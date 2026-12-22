@@ -1083,10 +1083,9 @@ impl Circuit {
         let mut busy = false;
         let mut dirty = false;
         let wire = &mut self.wires[w];
-        if wire.cable.cut {
-            return false;
-        }
-        let watts = wire.watts.abs();
+        // Un fil coupé ne chauffe plus, mais il refroidit encore.
+        let cut = wire.cable.cut;
+        let watts = if cut { 0.0 } else { wire.watts.abs() };
         let known = [wire.state.heat, wire.state.sheath];
         if dt <= 0.0 || (watts <= 1e-9 && known.iter().all(|h| *h < 1e-3)) {
             return false;
@@ -1097,7 +1096,7 @@ impl Circuit {
         let before = 293.15 + wire.state.heat;
         wire.state.heat = heat;
         let now = 293.15 + heat;
-        dirty |= (heat - wire.priced).abs() > DRIFT;
+        dirty |= !cut && (heat - wire.priced).abs() > DRIFT;
         if wire.cable.insulated && now >= SHEATH_MELTS {
             wire.cable.insulated = false;
             wire.state.trip = 1.0;
@@ -1108,7 +1107,7 @@ impl Circuit {
         if before < SHEATH_BURNS && now >= SHEATH_BURNS {
             events.push(Event::Burning(w));
         }
-        if wire.metal.thermal.melting.is_some_and(|m| now >= m) {
+        if !cut && wire.metal.thermal.melting.is_some_and(|m| now >= m) {
             wire.cable.cut = true;
             wire.touched = true;
             events.push(Event::Cut(w));

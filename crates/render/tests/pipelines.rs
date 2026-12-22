@@ -83,7 +83,6 @@ fn walk(r: &mut OffscreenRenderer, quality: Quality) -> Vec<String> {
     let tanks = [TankSurface {
         base: Vec3::ZERO,
         size: Vec3::ONE,
-        ripples: Vec::new(),
         glass: true,
         layers: vec![TankLayer {
             top: 0.6,

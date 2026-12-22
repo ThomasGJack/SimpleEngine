@@ -10,10 +10,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - Site : nouvelle présentation de la feuille de route (« Déjà là », « En ce moment », « Ensuite », domaines avec progression, fiche détaillée, recherche et horizon), lue depuis ROADMAP.md.
 
 ### Ajouté
-- **Liquides versés comme en vrai.** Un robinet donne un filet continu qui s'affine et dévie la lumière, au lieu d'un chapelet de billes. Le miel s'étire, tourne en se posant et s'étale lentement ; la boue tient en tas ; la lave versée rougeoie sous sa croûte ; l'eau et l'huile filent en nappe et assombrissent ce qu'elles mouillent.
-- **La surface d'une cuve bouge.** Ce qu'on y verse et ce qui y tombe y font des ondes, qui rebondissent sur les parois et se calment ; un objet qui entre vite projette des gouttes.
 - **Des pales qui tournent.** Les rotors d'hélicoptère et les hélices d'avion, de bateau et de sous-marin tournent à l'écran selon le régime du moteur : arrêtés sans pilote, lancés en une seconde, freinés après la coupure, avec un disque flou à haut régime. C'est vrai pour les engins de l'atelier, l'avion par défaut et un modèle Blender dont l'objet s'appelle `rotor`, `rotor_queue` ou `helice`. En ligne, chaque joueur le voit sans donnée de plus sur le réseau.
 - **Sols nets de près.** Le terrain et la route des courses, et les terrains cuits par `terrain_bake`, gagnent un grain fin (touffes, terre, gravillons) calculé sans image : la leur n'a qu'un point tous les 0,4 à 1 m. Rien à refaire pour les jeux existants. Un modèle importé l'obtient avec le nombre `se_ground` (0 à 1) dans les propriétés de sa matière sous Blender.
+
 - **Démos du site** : cinq démos se jouent dans le navigateur, sans installation ni serveur
   (démolition, incendie et lance à eau, tempête, foule, casse-briques), au doigt, à la souris et au
   clavier. Rien n'est téléchargé avant le clic. Construction : `scripts/demos-navigateur.sh`.
@@ -233,9 +232,15 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Navigateur : les pales tournent.** Rotors et hélices d'un modèle `.glb` tournent dans la page comme sur PC, avec leur disque flou.
 - **`query_entities` au-delà de 200 objets.** Le résultat dit combien il en reste et comment lire la suite (`after`, `limit`).
 - **Miel doré** au lieu de rouge sombre, écume moins blanche et moins longue après une vague, et eau qui attend l'arrivée des murs quand un joueur rejoint une partie.
+- Ombres du soleil en qualité basse : le bord adouci d'une ombre ne dépasse plus quelques centimètres dans une carte grossière. Il éclaircissait le sol sous une voiture vue de loin.
+- **Remorque arrêtée net par un mur :** la voiture ne se dresse plus sur le nez ; l'attelage bute à 25°, comme un vrai.
 - **La mémoire d'un serveur ne monte plus partie après partie.** À chaque changement de direction du vent, le calcul de l'abri derrière les bâtiments rend toute sa mémoire au système au lieu de la morceler. Un serveur installé par `scripts/deploy-linux.sh` rend aussitôt à Linux les gros blocs dont il ne se sert plus. Une charge créée par `gas_blast` ou un script disparaît du monde une fois sa boule de feu éteinte, au lieu d'y rester invisible (`GasBlast.vanish` pour une charge posée à la main).
+- **Un fil électrique fondu refroidit.** Un câble qui avait fondu restait affiché à la température de fusion du cuivre pour toujours ; il refroidit maintenant comme les autres.
+- **Un lampadaire sans courant s'éteint.** Un meuble lumineux du catalogue (`@lampadaire`, `@lampe`) branché comme lampe gardait son abat-jour allumé après une coupure.
 - **Affichage en ligne moins en retard.** Avec une carte graphique lente, le client dessinait à côté d'une logique pourtant courte et gardait pour toujours environ 50 ms de retard. Il ne le fait plus que si la logique prend plus de la moitié d'une image. La ligne « FPS » de la console compte toutes les images montrées, et le bilan de `--seconds` donne à part le temps de calcul de la logique.
 - **Éditeur dans une petite fenêtre** (à partir de 800 × 600) : « Exporter » reste visible, la pastille des IA ne recouvre plus « Paramètres », les filtres des fichiers deviennent une liste, un long nom de jeu ou de composant est raccourci, et la vue étroite ne cache plus le score.
+- **Serveur piloté par une IA sur l'entrée standard** (`--mcp-stdio`) : la ligne « serveur prêt » ne se mêle plus aux réponses, ce qui coupait la liaison de certaines IA.
+- **Supprimer une très longue file d'objets attachés** pouvait fermer l'éditeur ou le jeu d'un coup (pile pleine). Les objets partent maintenant l'un après l'autre.
 - **Longues files d'objets attachés** : ouvrir, arrêter une partie ou annuler ne remonte plus toute la file pour chaque objet. Une scène de 5 000 objets en file s'ouvre en 0,07 s au lieu de 3,28 s sur la même machine (essai `thousands_of_attached_objects_stay_usable`).
 - **Édition à plusieurs : même scène chez tous** : un objet attaché, placé à la fois en 2D et en 3D, pouvait finir avec un lien différent d'un éditeur à l'autre quand les messages arrivaient en retard. Sa place ne dépend plus que de ce qui s'enregistre. Annuler et rétablir un changement de parent sur ces objets remet aussi exactement l'état d'avant.
 - **Courir en ligne à la manette** : gâchette droite, comme le galop. Le bouton n'existait qu'au clavier et au doigt.

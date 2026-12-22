@@ -142,7 +142,8 @@ fn reversing_a_trailer_into_a_wall_stops_the_whole_rig() {
 #[test]
 fn a_gate_too_narrow_for_the_caravan_holds_the_car() {
     // La voiture passe, la caravane non ; le mur mince ne se traverse pas non plus vite.
-    for speed in [5.0, 15.0, 30.0] {
+    // Vitesses voisines : une collision amplifie le moindre écart.
+    for speed in [5.0, 5.003, 15.0, 15.003, 29.997, 30.0, 30.003] {
         let probe = Scene::new("voiture-caravane", &[], 0.0);
         let VehicleParams::Built(b) = &probe.params else {
             unreachable!()
@@ -159,7 +160,11 @@ fn a_gate_too_narrow_for_the_caravan_holds_the_car() {
             (Vec2::new(-side, -20.0), Vec2::new(20.0, 0.2)),
         ];
         let mut s = Scene::new("voiture-caravane", &gate, speed);
-        s.drive(0, 1, 200);
+        let mut steepest = 0.0f32;
+        for _ in 0..200 {
+            s.drive(0, 1, 1);
+            steepest = steepest.max(s.state.pitch.abs());
+        }
         let (at, _) = s.trailers()[0];
         println!(
             "{speed} m/s : caravane en {at}, {:.2} m dans le mur",
@@ -168,6 +173,11 @@ fn a_gate_too_narrow_for_the_caravan_holds_the_car() {
         assert!(at.z > -20.0, "passée au travers : {at}");
         assert!(s.deepest < 0.25, "{speed} m/s : {} m", s.deepest);
         assert!(s.state.speed.abs() < 1.0, "{} m/s", s.state.speed);
+        // L'attelage bute avant que la voiture ne se dresse sur le nez.
+        assert!(
+            steepest < 0.6,
+            "{speed} m/s : voiture penchée de {steepest} rad"
+        );
     }
 }
 
