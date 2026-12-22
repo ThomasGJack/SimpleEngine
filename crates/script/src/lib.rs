@@ -42,6 +42,7 @@ mod fast;
 mod flow;
 mod game;
 mod gestures;
+mod heat;
 mod host;
 mod liquid;
 mod log;

@@ -209,6 +209,7 @@ impl GameServer {
             ..se_wind::WindConfig::default()
         });
         se_wind::install_wind(&mut engine);
+        se_heat::install_heat(&mut engine);
         se_destruction::register_destruction_components(&mut engine.registry)?;
         // Phase 119 : la casse et les corps mous entourent le pas de physique.
         se_destruction::install_physics_with_destruction(
@@ -304,6 +305,10 @@ impl GameServer {
             "ActiveRagdoll",
             "Allure",
         ] {
+            replication.add(name, &engine.registry)?;
+        }
+        // Phase 154 : chaleur visible et jets d'eau ; le calcul reste au serveur.
+        for name in ["Heat", "Spray"] {
             replication.add(name, &engine.registry)?;
         }
         se_vehicle::add_replication(&mut replication, &engine.registry)?;

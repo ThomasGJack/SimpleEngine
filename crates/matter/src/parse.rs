@@ -76,9 +76,16 @@ pub(crate) struct Parsed {
     pub spectra: Vec<Spectrum>,
     pub friction: Vec<FrictionPair>,
     pub rebound: Vec<ReboundPair>,
+    pub heat: Vec<Extra>,
 }
 
-const FILE_KEYS: [&str; 11] = [
+/// Grandeurs ajoutées à un matériau, ou à tous ceux d'une classe.
+pub(crate) struct Extra {
+    pub target: String,
+    pub properties: BTreeMap<Property, Quantity>,
+}
+
+const FILE_KEYS: [&str; 12] = [
     "version",
     "family",
     "temperature",
@@ -90,6 +97,7 @@ const FILE_KEYS: [&str; 11] = [
     "spectrum",
     "friction",
     "rebound",
+    "heat",
 ];
 
 pub(crate) fn parse_file(file: &str, text: &str) -> std::result::Result<Parsed, MatterError> {
@@ -158,6 +166,15 @@ fn read_file(text: &str) -> Result<Parsed> {
     }
     for value in root.list("rebound")? {
         out.rebound.push(rebound(value)?);
+    }
+    for value in root.list("heat")? {
+        let mut r = Reader::new("heat", value)?;
+        let target: String = r.need("for")?;
+        r.what = format!("heat « {target} »");
+        let properties = quantities(&mut r, temperature)?;
+        let known: Vec<_> = Property::ALL.iter().map(|p| p.key()).collect();
+        r.finish(&known)?;
+        out.heat.push(Extra { target, properties });
     }
     root.finish(&FILE_KEYS)?;
     Ok(out)

@@ -15,7 +15,7 @@ use bevy_ecs::world::World;
 use glam::{DMat3, DVec3, Vec3};
 use se_command::EntityId;
 use se_core::Engine;
-use se_ecs::{Model3d, RealMaterial, Transform3d};
+use se_ecs::{Heat, Model3d, RealMaterial, Transform3d};
 use se_matter::Library;
 use se_physics::rapier3d::prelude as rp;
 use se_physics::{
@@ -423,7 +423,7 @@ fn read_part(
         tie: f64::from(settings.tie.unwrap_or(settings.rebar)),
         joint: joint.map(|j| f64::from(j) * 1e6),
         resting: settings.resting,
-        strength: f64::from(strength),
+        strength: f64::from(strength * heated(world, entity)),
         load: f64::from(settings.load),
         share: Vec::new(),
     };
@@ -447,11 +447,18 @@ fn read_part(
 }
 
 fn strength_of(world: &World, entity: Entity) -> f32 {
-    world
+    let own = world
         .get::<Breakable>(entity)
         .map(|b| b.strength)
         .or_else(|| world.get::<Rubble>(entity).map(|r| r.strength))
-        .unwrap_or(1.0)
+        .unwrap_or(1.0);
+    own * heated(world, entity)
+}
+
+/// Part de résistance que la chaleur et le feu laissent (phase 154) : un acier la retrouve en
+/// refroidissant.
+fn heated(world: &World, entity: Entity) -> f32 {
+    world.get::<Heat>(entity).map_or(1.0, |h| h.strength)
 }
 
 fn box_around(b: &Block3) -> (DVec3, DVec3) {

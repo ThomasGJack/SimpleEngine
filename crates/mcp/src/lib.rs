@@ -47,6 +47,7 @@ mod game_data;
 mod gamegen;
 mod gameplay;
 mod generation;
+mod heat;
 mod inputs;
 mod joints;
 mod journal;

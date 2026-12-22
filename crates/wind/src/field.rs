@@ -158,6 +158,24 @@ impl WindField {
         self.sample(p, false)
     }
 
+    /// Souffle en `p` (m/s) des seules sources locales (ventilateurs…), murs compris.
+    #[must_use]
+    pub fn blown_at(&self, p: Vec3) -> Vec3 {
+        let mut total = Vec3::ZERO;
+        for source in self.sources.iter() {
+            let blow = source.at(p);
+            if blow == Vec3::ZERO {
+                continue;
+            }
+            let through = match &self.map {
+                Some(map) if source.is_blocked_by_walls() => map.clear_between(source.position, p),
+                _ => 1.0,
+            };
+            total += blow * through;
+        }
+        total
+    }
+
     /// Vent moyen en `p` (m/s) si le décor n'existait pas : charge de calcul d'un bâtiment.
     #[must_use]
     pub fn open_at(&self, p: Vec3) -> Vec3 {
@@ -287,17 +305,7 @@ impl WindField {
                 }
             }
         }
-        for source in self.sources.iter() {
-            let blow = source.at(p);
-            if blow == Vec3::ZERO {
-                continue;
-            }
-            let through = match &self.map {
-                Some(map) if source.is_blocked_by_walls() => map.clear_between(source.position, p),
-                _ => 1.0,
-            };
-            still.mean += blow * through;
-        }
+        still.mean += self.blown_at(p);
         still
     }
 

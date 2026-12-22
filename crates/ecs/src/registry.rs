@@ -240,6 +240,12 @@ impl ComponentRegistry {
         let _ = registry.register::<crate::WindBlocker>("WindBlocker");
         let _ = registry.register::<crate::LiquidTank>("LiquidTank");
         let _ = registry.register::<crate::WetFilm>("WetFilm");
+        // Phase 154 : chaleur et feu.
+        let _ = registry.register::<crate::Heat>("Heat");
+        let _ = registry.register::<crate::HeatState>("HeatState");
+        let _ = registry.register::<crate::HeatSource>("HeatSource");
+        let _ = registry.register::<crate::RoomAir>("RoomAir");
+        let _ = registry.register::<crate::Spray>("Spray");
         let _ = registry.register::<crate::GrassField>("GrassField");
         let _ = registry.register::<crate::Material3d>("Material3d");
         let _ = registry.register::<crate::RealMaterial>("RealMaterial");

@@ -24,6 +24,7 @@ mod code;
 mod collab;
 mod deploy;
 mod destruction;
+mod heat;
 mod layers;
 mod liquid;
 mod lives;
@@ -270,6 +271,8 @@ pub struct EditorUi {
     matter: matter::MatterPicker,
     /// Recherche de la section « Liquide réel ».
     liquid: liquid::LiquidPicker,
+    /// Puissance choisie dans la section « Chaleur et feu » (W).
+    heat_watts: f32,
     json_buffers: std::collections::HashMap<(u64, String), String>,
     /// Valeur d'origine de chaque éditeur JSON : tant que le texte n'a pas été
     /// modifié, il suit la valeur vivante (utile pendant la lecture).
@@ -416,6 +419,7 @@ impl Default for EditorUi {
             hierarchy_filter: String::new(),
             matter: matter::MatterPicker::default(),
             liquid: liquid::LiquidPicker::default(),
+            heat_watts: 1000.0,
             json_buffers: std::collections::HashMap::new(),
             json_bases: std::collections::HashMap::new(),
             transform_drag: TransformDrag::default(),
@@ -548,6 +552,8 @@ fn default_component(name: &str) -> Value {
         "Npc" => json!({"brain": "villageois"}),
         "NpcPlace" => json!({"tag": "maison"}),
         "Phone" => json!({"number": "0600000000"}),
+        "RoomAir" => json!({"size": [4, 2.5, 4], "opening": [0.9, 2.0]}),
+        "Spray" => json!({"liters_per_minute": 100, "radius": 1.0}),
         "RealMaterial" => json!({"material": "acier"}),
         "ResourceNode" => json!({"kind": "arbre", "charges": 5}),
         "ScatterField" => json!({"model": "@cube", "count": 50, "area": [20, 20]}),
@@ -2149,6 +2155,7 @@ impl Viewer<'_> {
         ui.add_space(6.0);
         self.matter_ui(ui, id, entity);
         self.liquid_ui(ui, id, entity);
+        self.heat_ui(ui, id, entity);
         self.destruction_ui(ui, id, entity);
         self.structure_ui(ui, id, entity);
         self.wind_ui(ui, id, entity);

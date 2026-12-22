@@ -618,6 +618,12 @@ fn every_event_example_runs() {
                         clip: "marche".into(),
                         data: json!({ "pied": "gauche" }),
                     }),
+                    "on_fire" => Some(Signal::Fire {
+                        entity: hero,
+                        burning: true,
+                        position: [0.0; 3],
+                        power: 1000.0,
+                    }),
                     "on_see" => Some(sense(SenseEvent::See, "")),
                     "on_lose" => Some(sense(SenseEvent::Lose, "")),
                     "on_hear" => Some(sense(SenseEvent::Hear, "step")),
