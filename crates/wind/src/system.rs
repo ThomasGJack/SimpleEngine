@@ -5,7 +5,7 @@ use std::thread::JoinHandle;
 use std::time::Instant;
 
 use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{Has, QueryState, With, Without};
+use bevy_ecs::query::{QueryState, With, Without};
 use bevy_ecs::resource::Resource;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::world::World;
@@ -139,7 +139,7 @@ type Movable = (
     &'static RigidBody3d,
     &'static Collider3d,
     &'static Transform3d,
-    Has<ExternalForce3d>,
+    Option<&'static ExternalForce3d>,
 );
 
 /// Tout ce qui décide qu'un objet posé tient face au vent. Tant que rien ne change, la réponse
@@ -439,8 +439,8 @@ fn collect_pushes(
     let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
     let gravity = world
         .get_resource::<Physics3dConfig>()
-        .map_or(se_physics::DEFAULT_GRAVITY_3D, |c| c.gravity)
-        .length();
+        .map_or(se_physics::DEFAULT_GRAVITY_3D, |c| c.gravity);
+    let (down, gravity) = (gravity, gravity.length());
     let wet = world
         .get_resource::<LiquidReport>()
         .map_or(&[][..], |r| &r.bodies[..]);
@@ -459,6 +459,8 @@ fn collect_pushes(
     }
     let bodies = bodies.query(world);
     for (rank, (entity, id, body, collider, t, forced)) in bodies.iter().enumerate() {
+        let other = forced.map_or(Vec3::ZERO, |f| f.force);
+        let forced = forced.is_some();
         // Ce qui trempe flotte ou glisse sur le fond : rien ne le retient.
         let submerged = id
             .filter(|_| !wet.is_empty())
@@ -551,7 +553,21 @@ fn collect_pushes(
                 continue;
             }
         }
-        let push = foil.push_during(rotation, relative, body.angular_velocity, mass, gap, dt);
+        // Posé, le sol annule déjà ces forces.
+        let gain = if resting {
+            Vec3::ZERO
+        } else {
+            (down * body.gravity_scale + other / mass) * dt
+        };
+        let push = foil.push_during(
+            rotation,
+            relative,
+            body.angular_velocity,
+            mass,
+            gap,
+            gain,
+            dt,
+        );
         cache
             .pushes
             .push((entity, Some((push.force * dry, push.torque * dry))));

@@ -5,6 +5,7 @@ members = [
     "crates/matter",
     "crates/liquid",
     "crates/wind",
+    "crates/gas",
     "crates/anim",
     "crates/core",
     "crates/ecs",
@@ -157,6 +158,7 @@ se_starter = { path = "crates/starter" }
 se_matter = { path = "crates/matter" }
 se_liquid = { path = "crates/liquid" }
 se_wind = { path = "crates/wind" }
+se_gas = { path = "crates/gas" }
 
 # Phase 1 : fenêtre, rendu, maths, images
 winit = "0.30"
@@ -338,6 +340,12 @@ opt-level = 2
 
 # Phase 158 : la carte des abris d'une ville (1,6 million de cases) arrêtait 13 s le premier tick
 # d'un serveur de développement.
+[profile.dev.package.se_matter]
+opt-level = 2
+
+[profile.dev.package.se_gas]
+opt-level = 2
+
 [profile.dev.package.se_wind]
 opt-level = 2
 

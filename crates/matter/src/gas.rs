@@ -275,6 +275,8 @@ pub struct Combustion {
     pub temperature: f64,
     /// Chaleur dégagée (J).
     pub heat: f64,
+    /// Part de cette chaleur qui chauffe les gaz ; le reste les casse.
+    pub kept: f64,
 }
 
 impl GasMix {
@@ -570,22 +572,18 @@ impl GasMix {
         velocity / fuel * (1.0 - 1.6 * away * away).max(0.2)
     }
 
-    /// Brûle tout ce que l'oxygène permet, à volume constant et sans perte.
+    /// Transforme la part `share` de ce que l'oxygène permet de brûler. Rend les gaz obtenus et
+    /// la chaleur dégagée (J, à volume constant et 25 °C) ; `None` : rien ne peut brûler.
     ///
     /// # Errors
     /// Fichier de données illisible (couvert par les tests).
-    pub fn burn(
-        &self,
-        library: &Library,
-        volume: f64,
-        kelvin: f64,
-    ) -> Result<Option<Combustion>, MatterError> {
+    pub fn react(&self, library: &Library, share: f64) -> Result<Option<(Self, f64)>, MatterError> {
         let need: f64 = self.fuels().map(|(g, n)| g.oxygen * n).sum();
         let oxygen = self.oxygen();
         if need <= 0.0 || oxygen <= 0.0 {
             return Ok(None);
         }
-        let share = (oxygen / need).min(1.0);
+        let share = (oxygen / need).min(1.0) * share.clamp(0.0, 1.0);
         let mut products = Self::default();
         let mut put = |id: &str, n: f64| -> Result<(), MatterError> {
             if n > 0.0 {
@@ -618,19 +616,37 @@ impl GasMix {
         put("oxygen_gas", oxygen - need * share)?;
         // Le pouvoir calorifique est donné à pression constante.
         let released = heat + change * GAS_CONSTANT * 298.15;
-        let energy =
-            self.energy(kelvin) + released - (self.energy(298.15) - products.energy(298.15));
+        Ok(Some((products, released)))
+    }
+
+    /// Brûle tout ce que l'oxygène permet, à volume constant et sans perte.
+    ///
+    /// # Errors
+    /// Fichier de données illisible (couvert par les tests).
+    pub fn burn(
+        &self,
+        library: &Library,
+        volume: f64,
+        kelvin: f64,
+    ) -> Result<Option<Combustion>, MatterError> {
+        let Some((products, heat)) = self.react(library, 1.0)? else {
+            return Ok(None);
+        };
+        let energy = self.energy(kelvin) + heat - (self.energy(298.15) - products.energy(298.15));
+        let split = |t: f64| dissociation(&products, volume, t);
         let (mut low, mut high) = (kelvin, 6000.0);
         for _ in 0..60 {
             let middle = f64::midpoint(low, high);
-            if products.energy(middle) + dissociation(&products, volume, middle) < energy {
+            if products.energy(middle) + split(middle) < energy {
                 low = middle;
             } else {
                 high = middle;
             }
         }
+        let temperature = f64::midpoint(low, high);
         Ok(Some(Combustion {
-            temperature: f64::midpoint(low, high),
+            kept: 1.0 - split(temperature) / heat,
+            temperature,
             products,
             heat,
         }))

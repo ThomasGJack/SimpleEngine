@@ -267,6 +267,8 @@ impl Airfoil {
 
     /// Poussée à appliquer pendant `dt` : comme [`Self::push`], freinée pour qu'un corps très
     /// léger prenne la vitesse du vent sans la dépasser, avec le frein de l'air sur la rotation.
+    /// `gain` : vitesse que les autres forces (poids, portance) donnent au corps pendant `dt` ;
+    /// sans elle, un objet très léger tomberait plus vite que sa vitesse limite.
     #[must_use]
     pub fn push_during(
         &self,
@@ -275,12 +277,15 @@ impl Airfoil {
         spin: Vec3,
         mass: f32,
         gap: f32,
+        gain: Vec3,
         dt: f32,
     ) -> AirPush {
         let raw = self.push(rotation, wind, gap);
         let speed = wind.length();
-        let grip = self.pressure(speed).max_element();
-        let force = raw.force * (mass / (mass + dt * grip));
+        let pressure = self.pressure(speed);
+        let grip = pressure.max_element();
+        let later = rotation * (pressure * (rotation.inverse() * gain));
+        let force = (raw.force - later) * (mass / (mass + dt * grip));
         // Chaque bout du corps qui tourne avance contre l'air.
         let arm = self.half.max_element();
         let turning = spin.length();
@@ -377,12 +382,37 @@ mod tests {
                 Vec3::ZERO,
                 mass,
                 9.0,
+                Vec3::ZERO,
                 dt,
             );
             speed += push.force.x / mass * dt;
             assert!(speed <= 10.0, "{speed}");
         }
         assert!(speed > 8.5, "{speed}");
+    }
+
+    #[test]
+    fn a_light_ball_falls_at_its_terminal_speed() {
+        let ball = Airfoil::new(&ColliderShape3d::Sphere { radius: 0.15 }, Vec3::ONE);
+        let (mass, dt, g) = (0.01, 0.05, -9.81);
+        let mut speed = 0.0;
+        for _ in 0..200 {
+            let push = ball.push_during(
+                Quat::IDENTITY,
+                Vec3::NEG_Y * speed,
+                Vec3::ZERO,
+                mass,
+                9.0,
+                Vec3::Y * g * dt,
+                dt,
+            );
+            speed += (push.force.y / mass + g) * dt;
+        }
+        let drag = ball.push(Quat::IDENTITY, Vec3::NEG_Y * speed, 9.0).force.y;
+        assert!(
+            (drag / (mass * -g) - 1.0).abs() < 0.01,
+            "{speed} m/s, {drag} N"
+        );
     }
 
     #[test]
