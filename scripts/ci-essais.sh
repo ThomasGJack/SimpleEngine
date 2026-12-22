@@ -13,7 +13,7 @@ passage="${1:-tout}"
 
 # Le premier passage est l'exact contraire du second : un test est forcément dans l'un des deux.
 config=.config/nextest.toml
-filtre="$(sed -n "s/^default-filter = '\(.*\)'$/\1/p" "$config")"
+filtre="$(tr -d '\r' <"$config" | sed -n "s/^default-filter = '\(.*\)'$/\1/p")"
 if [ -z "$filtre" ] || [ "$(grep -cF "'$filtre'" "$config")" -ne 2 ]; then
   echo "ERREUR : dans $config, le filtre des tests chronométrés doit être le même, mot pour mot," >&2
   echo "dans profile.default.overrides et dans default-filter du profil ci-calme." >&2
@@ -62,6 +62,7 @@ rejouer() {
       nombre=$((nombre + 1))
       liste="${liste:+$liste | }(binary_id(=$classe) & test(=$nom))"
       echo "::warning title=Test raté, rejoué seul::$classe $nom"
+      echo "- Test raté, rejoué seul : \`$classe $nom\`" >>"${GITHUB_STEP_SUMMARY:-/dev/null}"
     done < <(tr -d '\r' <"$rapport" | awk '
       /<testcase / {
         nom = $0; sub(/.*<testcase name="/, "", nom); sub(/".*/, "", nom)
