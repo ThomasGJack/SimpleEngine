@@ -246,7 +246,7 @@ Points d'accroche ailleurs : `se_physics::BulletImpacts` (balles à lire), `Phys
 
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
-| `field` | `crates/wind/src/field.rs` | `WindField` (`at`, `mean_at`, `open_at`, `exposure`, `ground_at`, `reference`, `later`) | Phase 158 : ressource lue par tout ce qui veut connaître le vent en un point |
+| `field` | `crates/wind/src/field.rs` | `WindField` (`at`, `mean_at`, `open_at`, `exposure`, `ground_at`, `reference`, `later`, `is_guessed`) | Phase 158 : ressource lue par tout ce qui veut connaître le vent en un point |
 | `gust`, `profile` | `crates/wind/src/gust.rs`, `profile.rs` | `gust_factor`, `height_factor` | Rafales figées dans l'air qui passe (Taylor), vent selon la hauteur et le sol |
 | `flow` | `crates/wind/src/flow.rs` | `FlowLimits` | Carte des abris : écoulement autour du décor immobile, calculé sur un fil à part |
 | `source` | `crates/wind/src/source.rs` | `RotorWash`, `RotorWashes` (phase 169) | Ventilateur, souffle d'hélicoptère, tornade |

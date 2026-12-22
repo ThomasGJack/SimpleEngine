@@ -6,12 +6,15 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use glam::{Quat, Vec3};
-use se_ecs::{ComponentRegistry, SerializedComponents, Transform, Transform3d};
+use se_ecs::{
+    ComponentRegistry, Environment, SerializedComponents, Transform, Transform3d, WindBlocker,
+    WindSource,
+};
 use se_net::{ClientWalker, MoveInput, NetPose, Ride, WalkState, from_plane};
 use se_physics::{
     CharacterConfig, Collider, Collider3d, ColliderShape3d, Physics, Physics3d, QueryFilter3d,
 };
-use se_wind::WindField;
+use se_wind::{WindConfig, WindField};
 
 use crate::{WalkConfig, air_at, face, feet_of, from_state, intent, set_feet, to_state};
 
@@ -61,7 +64,12 @@ impl ClientCharacters {
         let mut shared = self.shared();
         shared.three = world.remove_resource::<Physics3d>();
         shared.two = world.remove_resource::<Physics>();
-        shared.wind = world.get_resource::<WindField>().cloned();
+        // Abris encore inconnus (carte en calcul, ou navigateur qui ne la calcule pas) : le
+        // serveur corrige, plutôt que de prédire un vent que des murs arrêtent peut-être.
+        shared.wind = world
+            .get_resource::<WindField>()
+            .filter(|wind| !wind.is_guessed())
+            .cloned();
         shared.ids.clear();
         shared.ids.extend(ids);
     }
@@ -192,12 +200,17 @@ impl ClientWalker for Predictor {
     }
 }
 
-/// Obstacles d'un client sans moteur (navigateur) : tient un petit monde avec les colliders
-/// reçus du serveur.
+/// Composants reçus du serveur dont dépend la marche.
+const RECEIVED: [&str; 4] = ["Collider3d", "Collider", "WindSource", "WindBlocker"];
+
+/// Obstacles d'un client sans moteur (navigateur) : tient un petit monde avec les colliders et
+/// le vent reçus du serveur.
 pub struct Colliders {
     world: World,
     registry: ComponentRegistry,
     ids: HashMap<u32, Entity>,
+    /// Entité qui porte l'environnement reçu.
+    sky: Option<Entity>,
     characters: ClientCharacters,
 }
 
@@ -215,10 +228,18 @@ impl Colliders {
         // Registre neuf : aucun nom ne peut être déjà pris.
         let _ = registry.register::<Collider3d>("Collider3d");
         let _ = registry.register::<Collider>("Collider");
+        let _ = registry.register::<WindSource>("WindSource");
+        let _ = registry.register::<WindBlocker>("WindBlocker");
+        let mut world = World::new();
+        world.insert_resource(WindConfig {
+            trust_marks: true,
+            ..WindConfig::default()
+        });
         Self {
-            world: World::new(),
+            world,
             registry,
             ids: HashMap::new(),
+            sky: None,
             characters: ClientCharacters::new(),
         }
     }
@@ -234,9 +255,10 @@ impl Colliders {
         &mut self.world
     }
 
-    /// Entité apparue ou modifiée ; `null` retire un composant.
+    /// Entité apparue ou modifiée ; `null` retire un composant. Seuls les obstacles et le vent
+    /// sont gardés.
     pub fn receive(&mut self, net_id: u32, components: &SerializedComponents) {
-        for name in ["Collider3d", "Collider"] {
+        for name in RECEIVED {
             let Some(value) = components.get(name) else {
                 continue;
             };
@@ -255,6 +277,16 @@ impl Colliders {
             if let Err(e) = result {
                 eprintln!("marche : {e}");
             }
+        }
+    }
+
+    /// Temps qu'il fait chez le serveur : le vent freine et pousse le marcheur.
+    pub fn set_environment(&mut self, environment: Environment) {
+        match self.sky.and_then(|e| self.world.get_entity_mut(e).ok()) {
+            Some(mut entity) => {
+                entity.insert(environment);
+            }
+            None => self.sky = Some(self.world.spawn(environment).id()),
         }
     }
 
@@ -304,6 +336,7 @@ impl Colliders {
     /// Met les obstacles à jour puis les prête à la prédiction, jusqu'à [`Self::take_back`].
     pub fn lend(&mut self) {
         ClientCharacters::mirror(&mut self.world);
+        se_wind::refresh_field(&mut self.world);
         let ids: Vec<(u32, Entity)> = self.ids.iter().map(|(id, e)| (*id, *e)).collect();
         self.characters.lend(&mut self.world, ids);
     }
@@ -320,5 +353,43 @@ impl Colliders {
             .get_resource::<Physics3d>()?
             .ground_below(at, 1000.0, &QueryFilter3d::solid_ground())
             .map(|hit| hit.point.y)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_browser_walks_in_the_wind_of_the_server() {
+        let mut colliders = Colliders::new();
+        colliders.lend();
+        colliders.take_back();
+        assert!(colliders.world.get_resource::<WindField>().is_none());
+
+        let sky = |wind: f32| Environment {
+            wind: [wind, 0.0],
+            ..Environment::default()
+        };
+        colliders.set_environment(sky(12.0));
+        // Le décor est lu à la deuxième image ; avant, on ne sait pas s'il abrite.
+        colliders.lend();
+        colliders.take_back();
+        colliders.lend();
+        let wind = colliders.characters.shared().wind.clone().unwrap();
+        assert!(wind.mean_at(Vec3::Y).x > 1.0);
+        colliders.take_back();
+
+        colliders.set_environment(sky(0.0));
+        colliders.lend();
+        assert!(
+            colliders
+                .characters
+                .shared()
+                .wind
+                .as_ref()
+                .unwrap()
+                .is_calm()
+        );
     }
 }

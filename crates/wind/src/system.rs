@@ -282,6 +282,7 @@ fn refresh(
     if fading.is_none() {
         cache.fading = None;
     }
+    let guessed = map.is_none() && !cache.flat;
     let field = WindField::new(
         ambient,
         cache.ground,
@@ -289,7 +290,8 @@ fn refresh(
         fading,
         Arc::clone(&cache.sources),
         Arc::clone(&cache.washes),
-    );
+    )
+    .guessed(guessed);
     world.insert_resource(field);
     world.insert_resource(cache);
 }

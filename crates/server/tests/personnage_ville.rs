@@ -29,11 +29,6 @@ const MACHINES: usize = 4;
 const INVISIBLE: f32 = 0.01;
 
 fn start() -> GameServer {
-    let assets = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
-    let mut config = ServerConfig::load(assets.join("ville_rp.seserver")).unwrap();
-    config.bind = [127, 0, 0, 1].into();
-    config.port = 0;
-    config.slots = PLAYERS + 8;
     let city = LivingCity {
         size: [240.0, 240.0],
         walkers: 20,
@@ -43,13 +38,29 @@ fn start() -> GameServer {
         trees: 100,
         ..LivingCity::default()
     };
-    let dir = std::env::temp_dir().join(format!("se_personnage_{}", std::process::id()));
+    start_scene(
+        "ville",
+        serde_json::json!([{ "Name": "ville", "LivingCity": city }]),
+    )
+}
+
+/// Serveur d'une scène dont voici les entités.
+fn start_scene(name: &str, entities: serde_json::Value) -> GameServer {
+    let assets = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let mut config = ServerConfig::load(assets.join("ville_rp.seserver")).unwrap();
+    config.bind = [127, 0, 0, 1].into();
+    config.port = 0;
+    config.slots = PLAYERS + 8;
+    let dir = std::env::temp_dir().join(format!("se_personnage_{name}_{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let scene = dir.join("ville.sescene");
-    let json = serde_json::json!({
-        "version": 1,
-        "entities": [{ "components": { "Name": "ville", "LivingCity": city } }]
-    });
+    let scene = dir.join(format!("{name}.sescene"));
+    let entities: Vec<_> = entities
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|components| serde_json::json!({ "components": components }))
+        .collect();
+    let json = serde_json::json!({ "version": 1, "entities": entities });
     std::fs::write(&scene, json.to_string()).unwrap();
     config.scene = Some(scene);
     GameServer::new(&config).unwrap()
@@ -253,7 +264,25 @@ fn deux_cents_joueurs_sans_mur_traverse_ni_correction_visible() {
 /// avec les murs qu'il calcule lui-même.
 #[test]
 fn le_client_navigateur_predit_la_meme_marche() {
-    let mut game = start();
+    browsers(start(), 15);
+}
+
+/// Sur un terrain ouvert, le vent freine le joueur d'un navigateur comme sur le serveur.
+#[test]
+fn le_client_navigateur_marche_dans_le_meme_vent() {
+    let ground = serde_json::json!([
+        {
+            "Name": "sol",
+            "Transform3d": { "translation": [0.0, -0.5, 0.0] },
+            "Collider3d": { "shape": { "box": { "half_extents": [200.0, 0.5, 200.0] } } }
+        },
+        { "Environment": { "wind": [12.0, 0.0] } }
+    ]);
+    browsers(start_scene("vent", ground), 13);
+}
+
+/// Dix navigateurs jouent `seconds` secondes sans que le serveur les corrige.
+fn browsers(mut game: GameServer, seconds: u64) {
     let addr = game.net.local_addr().unwrap();
     let lag = LagSettings {
         latency: Duration::from_millis(150),
@@ -285,7 +314,7 @@ fn le_client_navigateur_predit_la_meme_marche() {
         .collect();
     let begin = Instant::now();
     let mut last = begin;
-    while begin.elapsed() < Duration::from_secs(15) {
+    while begin.elapsed() < Duration::from_secs(seconds) {
         game.poll();
         let now = Instant::now();
         let dt = now - last;

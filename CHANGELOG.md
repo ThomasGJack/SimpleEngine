@@ -100,6 +100,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Corrigé
 - **Sauvegarde des joueurs.** Deux serveurs lancés dans le même dossier s'effaçaient leurs joueurs en attente : le second refuse maintenant de démarrer et dit quoi faire. Une ligne abîmée du journal est gardée à côté au lieu d'être jetée. Une donnée de joueur qu'une mise à jour du jeu ne sait plus lire reste en base au lieu d'être effacée à la première sauvegarde.
+- **Vent dans le navigateur.** Sur un terrain ouvert, un joueur sur le web marche dans le même vent que le serveur, qui ne le corrige plus à chaque pas. En ville, le serveur corrige encore de moins d'un centimètre.
 - **Courir et sauter par vent faible.** Dès qu'un jeu avait un souffle de vent, un coureur perdait d'un coup 2 à 4 % de sa vitesse et ses sauts étaient freinés. L'air calme ne compte plus deux fois : la vitesse ne change qu'avec la force du vent.
 - **Appel vocal : l'autre doit décrocher.** `/call Alice` ouvrait la ligne aussitôt, et l'appelant entendait le micro d'Alice sans son accord. Le téléphone sonne maintenant 30 secondes : elle décroche avec `/call`, refuse avec `/hangup`.
 - **Annuler le premier placement d'un parent.** Donner une position à un dossier déplaçait ses enfants, et l'annulation ne les remettait pas en place. Retirer la position d'un enfant attaché est aussi conservé quand la scène est enregistrée puis rouverte.

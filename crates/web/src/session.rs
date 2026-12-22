@@ -575,6 +575,9 @@ impl WebSession {
                     self.colliders.receive(net_id, &entity.components);
                 }
             }
+            ServerMessage::Environment { environment, .. } => {
+                self.colliders.set_environment(environment);
+            }
             ServerMessage::Smoothing(settings) => {
                 if let Some(welcome) = &mut self.welcome {
                     welcome.smoothing = settings;
