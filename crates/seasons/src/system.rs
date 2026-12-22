@@ -18,7 +18,7 @@ use crate::climate::{DayWeather, weather_of};
 use crate::place::{distance, zones_near};
 use crate::plants::Ground;
 use crate::view::encode;
-use crate::water::{ice_day, snow_day};
+use crate::water::{frozen_share, ice_day, snow_day};
 use crate::{smooth, unit};
 
 /// Jours de zone calculés au plus par tick : au-delà, la suite attend le tick suivant.
@@ -172,6 +172,7 @@ fn climate_step(world: &mut World) -> bool {
             }
             let mut snow = climate.snowpack;
             climate.runoff = snow_day(&mut snow, w.mean, w.rain);
+            climate.melt = (climate.runoff - w.rain * (1.0 - frozen_share(w.mean))).max(0.0);
             climate.snowpack = snow;
             days.push((w, snow));
         }

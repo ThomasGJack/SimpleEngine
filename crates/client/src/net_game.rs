@@ -85,6 +85,7 @@ use crate::capture::Capturer;
 use crate::chat_overlay::ChatOverlay;
 use crate::city_view::CityView;
 use crate::frame_blend::{Picture, Shown, View2dState};
+use crate::frame_gap::FrameGap;
 use crate::game_io::{GameIo, USER_TOUCH_FILE};
 use crate::game_ui::GameUi;
 use crate::gpu_recovery::{GpuRecovery, GpuState};
@@ -717,6 +718,8 @@ pub struct NetSession {
     pub vehicles: se_vehicle::VehicleClient,
     /// Phase 119 : morceaux et corps mous du serveur.
     destruction: se_destruction::DestructionReceiver,
+    /// Phase 161 : lacs, cuves et eau qui coule du serveur.
+    water: se_liquid::stream::FlowReceiver,
     /// Ville vivante (phase 65) : décor, caméra, achats.
     pub city: CityView,
     /// Jeu de voiture (phase 171) : route, écrans, caméra.
@@ -855,6 +858,7 @@ impl NetSession {
             camera3d: None,
             vehicles: se_vehicle::VehicleClient::new(),
             destruction: se_destruction::DestructionReceiver::default(),
+            water: se_liquid::stream::FlowReceiver::default(),
             actions: se_action::ActionClient::new(),
         })
     }
@@ -933,6 +937,14 @@ impl NetSession {
         self.vehicles
             .sync_world(&self.net, &mut self.engine.world, dt.as_secs_f32());
         self.destruction
+            .update(&mut self.net, &mut self.engine.world, dt.as_secs_f32());
+        if let Some(tick) = self.net.display_tick() {
+            let now = tick / self.net.tick_rate();
+            self.engine
+                .world
+                .insert_resource(se_liquid::WaterClock(now));
+        }
+        self.water
             .update(&mut self.net, &mut self.engine.world, dt.as_secs_f32());
         // Phase 141 : gestes en cours, par-dessus l'état du serveur et avant le miroir physique.
         self.actions
@@ -1452,6 +1464,7 @@ struct NetApp {
     /// application, et application détruite par le système.
     warmup: Option<Warmup>,
     background: bool,
+    frame_gap: FrameGap,
     closed: Option<Rc<dyn Fn() -> bool>>,
     /// Images montrées depuis le dernier relevé de la console.
     fps: (Instant, u32),
@@ -2489,6 +2502,7 @@ impl ApplicationHandler for NetApp {
                     self.error = Some(err);
                     event_loop.exit();
                 }
+                self.frame_gap.frame_done(Instant::now());
             }
             _ => {}
         }
@@ -2498,12 +2512,17 @@ impl ApplicationHandler for NetApp {
         if self.background && self.closed.as_ref().is_some_and(|closed| closed()) {
             event_loop.exit();
         }
+        let pause = self.frame_gap.wait_until(Instant::now());
         event_loop.set_control_flow(if self.background {
             ControlFlow::WaitUntil(Instant::now() + BACKGROUND_NAP)
         } else {
-            ControlFlow::Poll
+            pause.map_or(ControlFlow::Poll, ControlFlow::WaitUntil)
         });
-        if let Some(window) = self.window.as_ref().filter(|_| !self.background) {
+        if let Some(window) = self
+            .window
+            .as_ref()
+            .filter(|_| !self.background && pause.is_none())
+        {
             let session = &self.session;
             let caret = session
                 .chat
@@ -2603,6 +2622,7 @@ pub fn run_session(
         error: None,
         warmup: crate::warmup::like_a_phone().then(Warmup::default),
         background: false,
+        frame_gap: FrameGap::new(),
         closed,
         fps: (Instant::now(), 0),
         follows_solo,

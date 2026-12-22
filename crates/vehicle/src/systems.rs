@@ -7,7 +7,7 @@ use glam::Vec3;
 use se_command::EntityId;
 use se_core::{Engine, FixedStep, SimLod};
 use se_ecs::{ComponentRegistry, EcsError, Transform3d};
-use se_net::{Bot, MoveInput, Player, Replicated};
+use se_net::{Bot, Everywhere, MoveInput, Player, Replicated};
 use se_physics::{Physics3d, Physics3dConfig, install_physics3d};
 
 use crate::bots::{ai_input, look_after};
@@ -17,6 +17,9 @@ use crate::components::{
     register_vehicle_components,
 };
 use crate::ground::GroundResource;
+use crate::land::dig;
+use crate::land::rail::RailTrack;
+use crate::land::{Rigging, refresh, refresh_rails};
 use crate::params::VehicleParams;
 use crate::physics::step;
 use crate::road::road_weather;
@@ -82,12 +85,32 @@ fn ready(world: &mut World, entity: Entity) -> Option<(Vehicle, VehicleState)> {
             .get::<Transform3d>(entity)
             .map_or(Vec3::ZERO, |t| t.translation);
         (state.car.wet, state.car.snow) = road_weather(world, at, state.car.wet);
+        if let VehicleParams::Built(b) = &vehicle.params
+            && b.land.bike.is_some()
+        {
+            state.land.road = [state.car.wet, state.car.snow];
+        }
     }
     Some((vehicle, state))
 }
 
 /// Écrit l'état d'un véhicule après son pas : `VehicleState` et `Transform3d`.
 fn settle(world: &mut World, entity: Entity, state: VehicleState) {
+    let arm = world.get::<Vehicle>(entity).and_then(|v| match &v.params {
+        VehicleParams::Built(b) if b.land.arm.is_some() => Some(b.clone()),
+        _ => None,
+    });
+    if let Some(arm) = arm.as_ref().and_then(|b| b.land.arm.as_ref()) {
+        let was = world
+            .get::<VehicleState>(entity)
+            .map_or(state.land.arm.soil, |s| s.land.arm.soil);
+        let now = dig::Pose {
+            at: state.position,
+            rotation: state.rotation(),
+            arm: &state.land.arm,
+        };
+        dig::note(world, arm, was, now);
+    }
     let mut e = world.entity_mut(entity);
     let base = e.get::<Transform3d>().copied().unwrap_or_default();
     e.insert((state, state.transform(&base)));
@@ -139,6 +162,7 @@ impl Job {
 /// puis les passagers sont posés à leur place. Les pas se calculent sur plusieurs fils. Les places d'occupants disparus sont libérées.
 pub fn vehicle_step_system(world: &mut World) {
     let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
+    refresh_rails(world);
     ensure_vehicle_bodies(world);
     // Véhicules sans identifiant (bots créés par le serveur) : on leur en donne un.
     let missing: Vec<Entity> = world
@@ -228,8 +252,10 @@ pub fn vehicle_step_system(world: &mut World) {
             world.entity_mut(job.entity).insert(ai);
         }
     }
+    dig::settle(world);
     vehicle_collisions(world, dt);
     place_passengers(world);
+    refresh(world);
     crate::wash::update_washes(world, |_| 0.0);
 }
 
@@ -277,6 +303,38 @@ pub fn replicate_vehicles(world: &mut World) {
     for entity in new {
         world.entity_mut(entity).insert(Replicated);
     }
+    // Une voie sert à la prédiction du conducteur : il la lui faut tout entière.
+    let rails: Vec<Entity> = world
+        .query_filtered::<Entity, (With<RailTrack>, Without<Everywhere>)>()
+        .iter(world)
+        .collect();
+    for entity in rails {
+        world.entity_mut(entity).insert((Replicated, Everywhere));
+    }
+    replicate_rigging(world);
+}
+
+/// Pose des remorques, du bras et des motos cabrées, pour ceux qui ne conduisent pas.
+fn replicate_rigging(world: &mut World) {
+    let changed: Vec<(Entity, Rigging)> = world
+        .query::<(Entity, &Vehicle, &VehicleState, Option<&Rigging>)>()
+        .iter(world)
+        .filter_map(|(e, v, s, old)| {
+            let VehicleParams::Built(b) = &v.params else {
+                return None;
+            };
+            let land = &b.land;
+            if land.units.is_empty() && land.bike.is_none() {
+                return None;
+            }
+            let links = land.arm.as_ref().map_or(0, |a| a.links.len());
+            let now = Rigging::of(&s.land, land.trailers.len(), links, (s.pitch, s.roll));
+            (old.map_or(!now.is_rest(), |old| *old != now)).then_some((e, now))
+        })
+        .collect();
+    for (entity, rigging) in changed {
+        world.entity_mut(entity).insert(rigging);
+    }
 }
 
 /// Installe les véhicules dans un moteur local (client, éditeur, tests) : composants, sol
@@ -321,7 +379,7 @@ pub fn install_server(engine: &mut Engine) -> Result<(), EcsError> {
 }
 
 /// Composants de véhicule répliqués vers les clients (le conducteur relit les paramètres).
-pub const REPLICATED_COMPONENTS: &[&str] = &["Vehicle"];
+pub const REPLICATED_COMPONENTS: &[&str] = &["Vehicle", "VehicleRigging", "RailTrack"];
 
 /// Ajoute les composants de véhicule à la réplication.
 ///
