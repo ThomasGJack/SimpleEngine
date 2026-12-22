@@ -84,6 +84,7 @@ const GROUPS: &[(&str, &[&str])] = &[
     (
         "scripts",
         &[
+            "read_script",
             "write_script",
             "reload_script",
             "check_script",

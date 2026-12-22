@@ -10,7 +10,7 @@ use se_command::{
 use se_core::{Engine, SceneFile};
 use se_ecs::bevy_ecs::{entity::Entity, world::World};
 use se_ecs::{Name, PARENT, Parent, SerializedComponents, children_of};
-use se_resources::{ResourceManager, ResourceManifest};
+use se_resources::{ResourceManager, ResourceManifest, Side};
 use se_script::{ScriptError, ScriptHost};
 use serde_json::{Map, Value, json};
 
@@ -856,8 +856,8 @@ impl ToolContext<'_> {
         let rel = arg_str(args, "path")?.to_owned();
         let source = arg_str(args, "source")?.to_owned();
         let confirm = confirmed(args);
+        let (path, elsewhere) = self.script_file(&rel)?;
         self.with_host(|host| {
-            let path = safe_path(host.root(), &rel, "luau")?;
             host.check(&rel, &source).map_err(|e| format!("script non écrit : {e}"))?;
             if path.exists() && !confirm {
                 return Err(format!(
@@ -868,6 +868,17 @@ impl ToolContext<'_> {
                 std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
             }
             std::fs::write(&path, &source).map_err(|e| format!("écriture impossible : {e}"))?;
+            if elsewhere {
+                let summary = format!(
+                    "script « {rel} » écrit : il tourne sur le serveur du jeu, qui le recharge aussitôt s'il est lancé (play_multiplayer)"
+                );
+                return Ok((vec![ToolContent::Text(summary.clone())], summary));
+            }
+            // Le serveur a pour dossier de scripts celui des ressources.
+            let rel = path.strip_prefix(host.root()).map_or_else(
+                |_| rel.clone(),
+                |p| p.to_string_lossy().replace('\\', "/"),
+            );
             let summary = match host.reload(&rel) {
                 Ok(()) => format!("script « {rel} » écrit et chargé"),
                 // Script d'une ressource arrêtée (ou d'un autre côté) : écrit, chargé plus tard.
@@ -930,9 +941,11 @@ impl ToolContext<'_> {
         f: impl FnOnce(&mut ResourceManager, &mut ScriptHost) -> Result<R, String>,
     ) -> Result<R, String> {
         let world = &mut self.engine.world;
-        let mut manager = world
-            .remove_non_send::<ResourceManager>()
-            .ok_or("ressources désactivées : lancez le moteur avec --resources DOSSIER")?;
+        let mut manager = world.remove_non_send::<ResourceManager>().ok_or(
+            "les ressources tournent sur le serveur du jeu, pas ici : play_multiplayer le lance et \
+             il recharge leurs scripts dès que write_script les change (moteur seul : option \
+             --resources DOSSIER)",
+        )?;
         let Some(mut host) = world.remove_non_send::<ScriptHost>() else {
             world.insert_non_send(manager);
             return Err(
@@ -945,8 +958,37 @@ impl ToolContext<'_> {
         result
     }
 
+    /// Comme [`Self::with_resources`] ; sans serveur ici (éditeur), sur le dossier
+    /// `resources/` du projet.
+    fn with_resource_files<R>(
+        &mut self,
+        f: impl FnOnce(&mut ResourceManager) -> Result<R, String>,
+    ) -> Result<R, String> {
+        if self
+            .engine
+            .world
+            .get_non_send::<ResourceManager>()
+            .is_some()
+        {
+            return self.with_resources(|manager, _| f(manager));
+        }
+        let mut manager = ResourceManager::scan(self.assets_root.join("resources"), Side::Server)
+            .map_err(|e| e.to_string())?;
+        f(&mut manager)
+    }
+
     fn list_resources(&mut self) -> Out {
-        self.with_resources(|manager, _| {
+        let none = self
+            .engine
+            .world
+            .get_non_send::<ResourceManager>()
+            .is_none()
+            && !self.assets_root.join("resources").is_dir();
+        if none {
+            let value = json!({ "resources": [] });
+            return Ok((vec![json_text(&value)], "aucune ressource".to_owned()));
+        }
+        self.with_resource_files(|manager| {
             manager.refresh().map_err(|e| e.to_string())?;
             let list = manager.list();
             let value = json!({
@@ -1005,7 +1047,7 @@ impl ToolContext<'_> {
         manifest.server_scripts = list("server_scripts")?;
         manifest.client_scripts = list("client_scripts")?;
         manifest.shared_scripts = list("shared_scripts")?;
-        self.with_resources(|manager, _| {
+        self.with_resource_files(|manager| {
             let dir = manager.create(&manifest).map_err(|e| e.to_string())?;
             let name = &manifest.name;
             let summary = format!(

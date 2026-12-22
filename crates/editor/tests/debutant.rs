@@ -274,3 +274,38 @@ fn editor_tools_are_found_with_everyday_words() {
         assert!(names.contains(&tool), "« {query} » : {names:?}");
     }
 }
+
+/// Les règles d'un jeu en ligne se lisent et se changent par le MCP de l'éditeur : elles sont
+/// dans une ressource du serveur, pas dans le dossier des scripts.
+#[test]
+fn online_rules_are_read_and_changed_from_the_editor() {
+    let mut bench = Bench::new("arene-multijoueur");
+    let path = "resources/arene/server/main.luau";
+    let list = text(&bench.tool("read_script", json!({})));
+    assert!(list.contains(path), "{list}");
+    let source = text(&bench.tool("read_script", json!({ "path": path })));
+    assert!(source.contains("POINTS_TO_WIN: number = 10"), "{source}");
+    let source = source.replace("POINTS_TO_WIN: number = 10", "POINTS_TO_WIN: number = 3");
+    let done = text(&bench.tool(
+        "write_script",
+        json!({ "path": path, "source": source, "confirm": true }),
+    ));
+    assert!(done.contains("serveur du jeu"), "{done}");
+    let assets = bench.state.assets_root.clone();
+    assert_eq!(std::fs::read_to_string(assets.join(path)).unwrap(), source);
+    assert!(!assets.join("scripts/resources").exists());
+    // Sans « resources/ » devant, comme sur le serveur.
+    let same = text(&bench.tool("read_script", json!({ "path": "arene/server/main.luau" })));
+    assert_eq!(same, source);
+
+    assert!(text(&bench.tool("list_resources", json!({}))).contains("arene"));
+    bench.tool(
+        "create_resource",
+        json!({ "name": "bonus", "server_scripts": ["server/main.luau"] }),
+    );
+    bench.tool(
+        "write_script",
+        json!({ "path": "bonus/server/main.luau", "source": "function on_start() end\n" }),
+    );
+    assert!(assets.join("resources/bonus/server/main.luau").is_file());
+}
