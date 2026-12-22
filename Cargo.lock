@@ -5909,6 +5909,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_seasons"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_sky",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "se_senses"
 version = "0.1.0"
 dependencies = [

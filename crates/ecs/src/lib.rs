@@ -49,6 +49,7 @@ mod real_material;
 mod registry;
 mod render_settings;
 mod scatter;
+mod seasons;
 mod smoke_fire;
 mod smoke_fire_text;
 mod ui_label;
@@ -66,7 +67,7 @@ pub use crowd::{
     CROWD_SETTINGS_FILE, CROWD_SETTINGS_VERSION, CrowdLook, CrowdOutfit, CrowdPriority,
     CrowdPriorityLevel, CrowdSettings, CrowdStats, LOOK_SLOTS,
 };
-pub use environment::{Environment, GrassField, Season, Water, WaterKind, Weather};
+pub use environment::{Environment, GrassField, Season, Water, WaterKind, Weather, YearClock};
 pub use error::EcsError;
 pub use hierarchy::{
     AttachedTo, Attachments, KeepWhenParentRemoved, LocalTransform, PARENT, Parent, attach,
@@ -104,6 +105,10 @@ pub use render_settings::{
     TonemapMode, TransparencyModeOption, TransparencyOverride, VignetteOverride,
 };
 pub use scatter::ScatterField;
+pub use seasons::{
+    Climate, Cohort, Herd, HerdMember, IceCover, PlantLife, PlantView, PlantZone, Planting,
+    Snowpack, Soil, Sown,
+};
 pub use smoke_fire::{
     EffectPreview, EffectStart, SmokeFire, SmokeFireReport, SmokeFireReports, SparksReport,
 };

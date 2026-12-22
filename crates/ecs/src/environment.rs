@@ -192,6 +192,112 @@ pub struct Environment {
     /// Neige accumulée (0 à 1) : monte quand il neige, fond sinon.
     #[serde(default)]
     pub snow: f32,
+    /// Date (phase 162). Présente : la saison, la hauteur du soleil et la durée du jour en
+    /// découlent, et la neige suit le [`crate::Climate`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub year: Option<YearClock>,
+}
+
+/// Date qui avance (phase 162).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct YearClock {
+    /// Jours écoulés depuis le 1er janvier de l'an 0.
+    pub day: f64,
+    /// Durée réelle (s) d'un jour de calendrier ; 0 : date figée. Réglée à part de
+    /// `day_length`, pour voir passer les saisons sans que le soleil tourne à toute vitesse.
+    pub seconds_per_day: f32,
+    /// Latitude (degrés, positive au nord).
+    pub latitude: f32,
+}
+
+impl Default for YearClock {
+    fn default() -> Self {
+        Self {
+            day: 105.0,
+            seconds_per_day: 1440.0,
+            latitude: 46.0,
+        }
+    }
+}
+
+impl YearClock {
+    /// Jours d'une année.
+    pub const DAYS: f64 = 365.0;
+
+    /// Jour de l'année (0 à 365).
+    #[must_use]
+    pub fn day_of_year(&self) -> f32 {
+        self.day.rem_euclid(Self::DAYS) as f32
+    }
+
+    /// Jour de l'année vu du nord : au sud, les saisons sont décalées de six mois.
+    #[must_use]
+    pub fn northern_day(&self) -> f32 {
+        let shift = if self.latitude < 0.0 { 182.5 } else { 0.0 };
+        (self.day + shift).rem_euclid(Self::DAYS) as f32
+    }
+
+    /// Inclinaison du soleil (radians) ce jour-là (Allen et al., FAO-56, équation 24).
+    #[must_use]
+    pub fn declination(&self) -> f32 {
+        0.409 * (std::f32::consts::TAU / 365.0 * (self.day_of_year() + 1.0) - 1.39).sin()
+    }
+
+    /// Saison astronomique.
+    #[must_use]
+    pub fn season(&self) -> Season {
+        match self.northern_day() {
+            d if d < 79.0 => Season::Winter,
+            d if d < 171.0 => Season::Spring,
+            d if d < 265.0 => Season::Summer,
+            d if d < 354.0 => Season::Autumn,
+            _ => Season::Winter,
+        }
+    }
+
+    /// Hauteur du soleil (sinus) à `hour`.
+    #[must_use]
+    pub fn sun_height(&self, hour: f32) -> f32 {
+        let (lat, dec) = (self.latitude.to_radians(), self.declination());
+        let angle = (hour - 12.0) * std::f32::consts::PI / 12.0;
+        lat.sin() * dec.sin() + lat.cos() * dec.cos() * angle.cos()
+    }
+
+    /// Vecteur unité du sol vers le soleil (X à l'est, Z au sud).
+    #[must_use]
+    pub fn to_sun(&self, hour: f32) -> [f32; 3] {
+        let (lat, dec) = (self.latitude.to_radians(), self.declination());
+        let angle = (hour - 12.0) * std::f32::consts::PI / 12.0;
+        [
+            -dec.cos() * angle.sin(),
+            self.sun_height(hour),
+            lat.sin() * dec.cos() * angle.cos() - lat.cos() * dec.sin(),
+        ]
+    }
+
+    /// Teinte du feuillage, continue d'un jour à l'autre (végétation sans [`crate::Planting`]).
+    #[must_use]
+    pub fn foliage_tint(&self) -> [f32; 3] {
+        // Milieu de chaque palier de la phase 22, avec un vert d'été qui dure.
+        const KEYS: [(f32, Season); 7] = [
+            (0.0, Season::Winter),
+            (70.0, Season::Winter),
+            (125.0, Season::Spring),
+            (180.0, Season::Summer),
+            (255.0, Season::Summer),
+            (300.0, Season::Autumn),
+            (345.0, Season::Winter),
+        ];
+        let day = self.northern_day();
+        let next = KEYS.iter().position(|k| k.0 > day).unwrap_or(KEYS.len());
+        let (from, a) = KEYS[next.saturating_sub(1)];
+        let (to, b) = KEYS.get(next).copied().unwrap_or((365.0, Season::Winter));
+        let t = ((day - from) / (to - from)).clamp(0.0, 1.0);
+        let t = t * t * (3.0 - 2.0 * t);
+        let (a, b) = (a.foliage_tint(), b.foliage_tint());
+        std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
+    }
 }
 
 impl Default for Environment {
@@ -203,6 +309,7 @@ impl Default for Environment {
             wind: Self::default_wind(),
             season: Season::Summer,
             snow: 0.0,
+            year: None,
         }
     }
 }
@@ -228,6 +335,14 @@ impl Environment {
         if self.day_length > 0.0 {
             self.time_of_day = (self.time_of_day + dt * 24.0 / self.day_length).rem_euclid(24.0);
         }
+        if let Some(year) = &mut self.year {
+            if year.seconds_per_day > 0.0 {
+                year.day += f64::from(dt / year.seconds_per_day);
+            }
+            // La neige est calculée par le climat (crate `se_seasons`).
+            self.season = year.season();
+            return;
+        }
         if self.weather == Weather::Snow {
             self.snow = (self.snow + dt * Self::SNOW_RATE).min(1.0);
         } else {
@@ -244,6 +359,9 @@ impl Environment {
     /// Le soleil se lève à l'est (+X) à 6 h et se couche à l'ouest à 18 h.
     #[must_use]
     pub fn sun_direction(&self) -> [f32; 3] {
+        if let Some(year) = &self.year {
+            return year.to_sun(self.time_of_day).map(|v| -v);
+        }
         let angle = (self.time_of_day - 6.0) / 12.0 * std::f32::consts::PI;
         let max = self.season.sun_max_elevation().to_radians();
         let elevation = angle.sin() * max;
@@ -258,6 +376,15 @@ impl Environment {
     #[must_use]
     pub fn sun_height(&self) -> f32 {
         -self.sun_direction()[1]
+    }
+}
+
+impl Environment {
+    /// Teinte RGB du feuillage : continue si la date avance, par paliers sinon.
+    #[must_use]
+    pub fn foliage_tint(&self) -> [f32; 3] {
+        self.year
+            .map_or_else(|| self.season.foliage_tint(), |y| y.foliage_tint())
     }
 }
 
@@ -385,6 +512,57 @@ mod tests {
             ..noon
         };
         assert!(winter.sun_height() < noon.sun_height());
+    }
+
+    #[test]
+    fn a_dated_year_moves_the_sun_and_the_leaves_without_a_jump() {
+        let mut env = Environment {
+            time_of_day: 12.0,
+            day_length: 0.0,
+            year: Some(YearClock {
+                day: 0.0,
+                seconds_per_day: 1.0,
+                latitude: 46.0,
+            }),
+            ..Environment::default()
+        };
+        let mut seen = Vec::new();
+        for _ in 0..730 {
+            let (sun, tint) = (env.sun_height(), env.foliage_tint());
+            env.advance(1.0);
+            assert!((env.sun_height() - sun).abs() < 0.01);
+            for (a, b) in tint.iter().zip(env.foliage_tint()) {
+                assert!((a - b).abs() < 0.06, "{:?}", env.year);
+            }
+            if seen.last() != Some(&env.season) {
+                seen.push(env.season);
+            }
+        }
+        use Season::{Autumn, Spring, Summer, Winter};
+        assert_eq!(
+            seen,
+            [
+                Winter, Spring, Summer, Autumn, Winter, Spring, Summer, Autumn, Winter
+            ]
+        );
+        // Solstices à 46° : 90 − 46 ± 23,4 degrés.
+        let noon = |day: f64| {
+            YearClock {
+                day,
+                ..env.year.unwrap()
+            }
+            .sun_height(12.0)
+            .asin()
+        };
+        assert!((noon(172.0).to_degrees() - 67.4).abs() < 0.5);
+        assert!((noon(355.0).to_degrees() - 20.6).abs() < 0.5);
+        // Au sud, l'été est en janvier.
+        let south = YearClock {
+            day: 15.0,
+            latitude: -34.0,
+            ..env.year.unwrap()
+        };
+        assert_eq!(south.season(), Summer);
     }
 
     #[test]
