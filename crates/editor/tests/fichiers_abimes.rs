@@ -228,7 +228,17 @@ fn formats(assets: &Path, scratch: &Path) -> Vec<Format> {
     let pixels: Vec<u8> = (0..32 * 32 * 4).map(|i| (i * 7) as u8).collect();
     add(
         "ktx2",
-        vec![se_assetpipe::textures::rgba_to_ktx2(32, 32, &pixels).unwrap()],
+        vec![
+            se_assetpipe::textures::rgba_to_ktx2(
+                (32, 32),
+                &pixels,
+                se_assetpipe::TextureTarget::Pc,
+                se_assetpipe::TextureUsage::Color,
+                true,
+            )
+            .unwrap()
+            .0,
+        ],
         Box::new(|b| {
             se_render::ImageData::from_ktx2_bytes(b, "essai.ktx2")
                 .map(|_| ())
