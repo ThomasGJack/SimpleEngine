@@ -915,6 +915,14 @@ pub const ENGINE_API: &[ApiSpec] = &[
         "audio.set_mix(\"pause\")\nlog.info(\"mixage\", audio.mix() or \"par défaut\")",
     ),
     api(
+        "audio",
+        "set_listening",
+        &[("mode", "string")],
+        "",
+        "Écoute du joueur : \"headphones\" (son en relief tout autour de la tête), \"speakers\" (gauche et droite) ou \"auto\" (d'après le périphérique branché).",
+        "audio.set_listening(\"headphones\")",
+    ),
+    api(
         "i18n",
         "t",
         &[("key", "string"), ("args", "{[string]: any}?")],

@@ -37,6 +37,20 @@ pub enum BuildError {
         /// Explication.
         reason: String,
     },
+    /// L'exécutable contient des chemins de la machine qui l'a compilé.
+    #[error(
+        "« {path} » contient {count} chemin(s) personnel(s) de cette machine, il n'est pas \
+         distribuable :\n  {examples}\nLe compiler avec sebuild (ou « sebuild --cargo build … »), \
+         qui les remplace"
+    )]
+    PrivatePath {
+        /// Exécutable relu.
+        path: String,
+        /// Nombre de chemins différents.
+        count: usize,
+        /// Premiers chemins trouvés.
+        examples: String,
+    },
     /// Dossier de sortie non vide et pas créé par `sebuild`.
     #[error(
         "le dossier de sortie « {path} » n'est pas vide et ne vient pas de sebuild ; \
