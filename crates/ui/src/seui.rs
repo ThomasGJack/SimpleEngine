@@ -12,7 +12,7 @@
 //! facultative après `@` (`accent@0.16`). Dimensions : nombre (unités virtuelles, écran de 1280 × 720)
 //! ou pourcentage (`"50%"`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -162,6 +162,7 @@ pub struct Node {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub options: Vec<String>,
     /// Liaison ECS d'une barre ou d'un texte : `<Nom de l'entité>.<Composant>.<champ>` (ex. `Joueur.Data.health`).
+    /// Dans un texte, la valeur remplace `{}` (« Vies : {} »), ou tout le texte s'il n'en a pas.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bind: Option<String>,
     /// Maximum lié (barre), même syntaxe que `bind`.
@@ -643,6 +644,8 @@ impl Node {
 pub struct Bindings {
     /// (widget, valeur liée, maximum lié).
     pub entries: Vec<(WidgetId, String, Option<String>)>,
+    /// Textes à trous : la valeur liée remplace `{}` (« Pains : {} »).
+    pub templates: HashMap<WidgetId, String>,
     /// Cartes à remplir avec le monde.
     pub maps: Vec<(WidgetId, MapSource)>,
 }
@@ -738,6 +741,11 @@ impl Builder<'_> {
             self.bindings
                 .entries
                 .push((w, bind.clone(), node.bind_max.clone()));
+            if let Some(text) = self.translated(node.text.as_ref())
+                && text.contains("{}")
+            {
+                self.bindings.templates.insert(w, text);
+            }
         }
     }
 
@@ -802,7 +810,10 @@ impl Builder<'_> {
                     style.text_size = size;
                     style.padding.1 = (size * 0.8).max(6.0);
                 }
-                if node.justify.as_deref() == Some("center") {
+                if [&node.justify, &node.align]
+                    .iter()
+                    .any(|v| v.as_deref() == Some("center"))
+                {
                     style.align_left = false;
                 }
                 let b = self.ui.button(parent, text, style);

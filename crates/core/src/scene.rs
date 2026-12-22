@@ -225,27 +225,7 @@ pub fn world_snapshot(
     registry: &ComponentRegistry,
 ) -> Result<SceneFile, CoreError> {
     let entities = scene_entities(world, registry);
-    let mut scene = scene_of_entities(world, registry, &entities)?;
-    let ids: Vec<Option<u64>> = entities
-        .iter()
-        .map(|e| world.get::<EntityId>(*e).map(|i| i.0))
-        .collect();
-    // Les `id` du fichier sont donnés dans l'ordre des entités : on les remplace par les vrais.
-    let mut cited = scene
-        .entities
-        .iter()
-        .zip(&ids)
-        .filter(|(e, _)| e.id.is_some())
-        .map(|(_, id)| id.unwrap_or(0))
-        .collect::<Vec<_>>()
-        .into_iter();
-    resolve_scene_links(&mut scene.entities, registry, "partie", || {
-        cited.next().unwrap_or(0)
-    })?;
-    for (entity, id) in scene.entities.iter_mut().zip(ids) {
-        entity.id = id;
-    }
-    Ok(scene)
+    scene_with_ids(world, registry, &entities)
 }
 
 /// Relit une photo de [`world_snapshot`] : les entités retrouvent leur identifiant.
@@ -258,7 +238,38 @@ pub fn restore_scene_str(
     text: &str,
     origin: &str,
 ) -> Result<usize, CoreError> {
-    load_scene_text(world, registry, text, origin, &HashSet::new(), true)
+    load_text(world, registry, text, origin, &HashSet::new(), Some(1))
+}
+
+/// Comme [`scene_of_entities`], mais chaque entité garde son identifiant du monde, et ce qui cite
+/// une entité absente de `entities` (un joueur) reste écrit. À relire avec
+/// [`load_scene_with_ids`]. Les entités doivent déjà avoir un identifiant.
+///
+/// # Errors
+/// Voir [`world_to_scene`].
+pub fn scene_with_ids(
+    world: &World,
+    registry: &ComponentRegistry,
+    entities: &[Entity],
+) -> Result<SceneFile, CoreError> {
+    let known: HashSet<Entity> = entities.iter().copied().collect();
+    let id_of = |entity: Entity| world.get::<EntityId>(entity).map(|id| id.0);
+    let entities = entities
+        .iter()
+        .map(|entity| {
+            let mut components = registry.serialize_entity(world, *entity)?;
+            let parent = se_ecs::parent_of(world, *entity).filter(|p| known.contains(p));
+            set_parent_id(&mut components, parent.and_then(id_of));
+            Ok(SceneEntity {
+                id: id_of(*entity),
+                components,
+            })
+        })
+        .collect::<Result<_, CoreError>>()?;
+    Ok(SceneFile {
+        version: SCENE_VERSION,
+        entities,
+    })
 }
 
 /// Remplace les entités citées par les composants (hors `Parent`).
@@ -542,17 +553,43 @@ pub fn load_scene_str_keeping(
     origin: &str,
     keep: &HashSet<Entity>,
 ) -> Result<usize, CoreError> {
-    load_scene_text(world, registry, text, origin, keep, false)
+    load_text(world, registry, text, origin, keep, None)
 }
 
-/// `exact` : les `id` du fichier sont ceux du monde (partie enregistrée), à garder tels quels.
-fn load_scene_text(
+/// Relit une scène écrite par [`scene_with_ids`] : les entités reprennent leur identifiant, et
+/// ce qui cite une entité absente (un joueur pas encore revenu) reste tel quel. `next` est le
+/// prochain identifiant que le monde d'origine aurait donné.
+///
+/// Si une entité de ce monde a déjà un identifiant, la scène se relit comme les autres.
+///
+/// # Errors
+/// Voir [`load_scene`].
+pub fn load_scene_with_ids(
+    world: &mut World,
+    registry: &ComponentRegistry,
+    path: impl AsRef<Path>,
+    next: u64,
+) -> Result<usize, CoreError> {
+    let path = path.as_ref();
+    let text = std::fs::read_to_string(path).map_err(|source| CoreError::Io {
+        action: "de lire",
+        path: path.to_owned(),
+        source,
+    })?;
+    let empty = world.query::<&EntityId>().iter(world).next().is_none();
+    let origin = format!("« {} »", path.display());
+    let own_ids = empty.then_some(next);
+    load_text(world, registry, &text, &origin, &HashSet::new(), own_ids)
+}
+
+/// Lecture d'une scène. `own_ids` : garde les identifiants du fichier, le suivant étant celui-ci.
+fn load_text(
     world: &mut World,
     registry: &ComponentRegistry,
     text: &str,
     origin: &str,
     keep: &HashSet<Entity>,
-    exact: bool,
+    own_ids: Option<u64>,
 ) -> Result<usize, CoreError> {
     let format_error = |message: String| CoreError::SceneFormat {
         origin: origin.to_owned(),
@@ -578,7 +615,7 @@ fn load_scene_text(
         let mut value: Value =
             serde_json::from_str(text).map_err(|e| format_error(e.to_string()))?;
         crate::upgrade(FileKind::Scene, &mut value, origin)?;
-        return load_scene_text(world, registry, &value.to_string(), origin, keep, exact);
+        return load_text(world, registry, &value.to_string(), origin, keep, own_ids);
     }
     if let Some(field) = raw.unknown {
         return Err(format_error(format!(
@@ -602,13 +639,18 @@ fn load_scene_text(
     let linked = links.iter().any(|(id, _)| id.is_some());
     let ids = if linked || links.iter().any(|(_, parent)| parent.is_some()) {
         let mut alloc = id_allocator(world);
-        let mut ids = map_scene_ids(&links, origin, &mut || alloc.allocate().0)?;
-        if exact {
-            for (file, id) in &mut ids {
-                *id = *file;
-                alloc.reserve(EntityId(*file));
-            }
-        }
+        let ids = if let Some(next) = own_ids {
+            // `map_scene_ids` demande un numéro par entité numérotée, dans l'ordre du fichier.
+            let mut own = links.iter().filter_map(|(id, _)| *id);
+            alloc.reserve(EntityId(next.saturating_sub(1)));
+            map_scene_ids(&links, origin, &mut || {
+                let id = own.next().unwrap_or(0);
+                alloc.reserve(EntityId(id));
+                id
+            })?
+        } else {
+            map_scene_ids(&links, origin, &mut || alloc.allocate().0)?
+        };
         world.insert_resource(alloc);
         ids
     } else {
@@ -617,7 +659,9 @@ fn load_scene_text(
     for entity in &mut entities {
         for (name, mut value) in std::mem::take(&mut entity.links) {
             if let Some(links) = registry.entity_links(&name) {
-                links(&mut value, &mut |id| ids.get(&id).copied());
+                links(&mut value, &mut |id| {
+                    ids.get(&id).copied().or(own_ids.map(|_| id))
+                });
             }
             // Déjà lu une fois sans erreur : seuls les numéros ont changé.
             let decoded = registry

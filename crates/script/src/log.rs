@@ -82,7 +82,8 @@ impl ScriptLogs {
     /// Ajoute une erreur Luau : fichier et ligne sont extraits du message.
     pub fn push_lua_error(&mut self, default_file: &str, message: &str) {
         let (file, line, mut text) = split_location(message, default_file);
-        if let Some(hint) = explain(&text) {
+        // Le nom en cause est déjà donné : le conseil général n'apprendrait rien de plus.
+        if let Some(hint) = explain(&text).filter(|_| !text.contains("n'existe pas ;")) {
             text = format!("{text}. {hint}");
         }
         self.push(LogLevel::Error, &file, line, text);

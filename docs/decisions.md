@@ -995,6 +995,8 @@ Limites connues : un objet de plusieurs dizaines de mètres est calculé grossi�
 | Corps humain | Résistance selon la tension (CEI 60479), dose I²t de Dalziel ; blessure en proportion de la dose mortelle | Le différentiel de 30 mA sauve, comme en vrai |
 | Nageur | La tension baisse comme l'inverse de la distance à l'appareil | Mortel tout près, inoffensif à trois mètres |
 | Aimants | Champ d'un cylindre sur son axe et force B²A/2µ₀, saturation du fer à 1,8 T ; dipôles entre deux aimants | Suffisant à un jeu, sans calcul de champ dans tout l'espace |
+| Orages (phase 159) | Au serveur, chaque éclair au sol du ciel vivant frappe pour de vrai, sans réglage à activer ; deux au plus par tick, et rien n'est rattrapé après un saut dans le temps | Un orage courant ne touche un lieu donné que très rarement ; un ciel accéléré 60 fois ne doit pas ravager la carte |
+| Averses et feu | La pluie qui mouille un objet est celle de son lieu, lue dans `se_sky` | L'orage qui allume un arbre peut aussi l'éteindre |
 | Réseau | Le serveur envoie `Power`, arrondi à quatre chiffres ; les clients ne calculent aucun circuit | Même coupure pour tous |
 | Objet branché mais mal placé | Le câble est ignoré, avec une phrase dans `problems` | Rien ne s'arrête pour une erreur de branchement |
 
@@ -1568,6 +1570,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Son | Mesuré depuis l'auditeur | Même raison, et même code au centre |
 | Physique 3D | Rapier en double précision (`rapier3d-f64`, même famille que `rapier3d`), conversions réunies dans `se_physics::convert` ; la 2D reste en simple précision | Une seule physique pour tous les joueurs, où qu'ils soient : décaler l'origine n'aide pas un serveur dont les joueurs sont à 200 km les uns des autres |
 | Prix de la double précision | Rapier tel quel : 39 % de temps en plus sur la scène de la phase 117 (un cœur, conteneur) | Un vecteur du processeur porte deux fois moins de nombres en 64 bits qu'en 32 |
+| Changements vus entre deux pas de physique | Corrigé dans notre copie de Rapier (`PhysicsWorld::detect_collisions`), pas chez chaque appelant | Casse, monde miroir, outils et montée de marches passent tous par là ; le pas de simulation ne change pas |
 | Une seule physique, en 64 bits | Sur le PC fixe, scène de la phase 117 à 16 fils : 9,37 ms en simple précision, 10,75 ms après la fusion, 9,56 ms ensuite (médiane de trois passages, tous sous 10 ms ; 46,7 ms sur un fil). Contrôle de la version entrée dans le lot 7, PC un peu plus occupé : 9,34, 9,87 et 9,94 ms, contre 10,04 à 10,76 pour la version précédente relancée au même moment ; la marge est mince, on ne compare que des passages de la même session. On garde le 64 bits partout, et le temps manquant s'est gagné sur ce que Rapier faisait encore sur un seul cœur (enregistrement des paires, couleurs de peu de contacts, statistiques, tampons), sans changer le résultat au bit près | Deux physiques, une près du centre et une au loin, doubleraient les essais et feraient changer un objet de règles en route |
 | Compilation de la physique | `rapier3d-f64`, `parry3d-f64` et `se_physics` en une seule unité de code, en `release` comme en `dist` | Sur le PC fixe, 5 % de temps en moins par tick ; seules ces trois compilations s'allongent |
 | Fils gardés éveillés entre deux boucles | Essayé et écarté : aucun gain mesuré sur le PC fixe | Des cœurs occupés à attendre pour rien |
@@ -1641,6 +1644,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Lissage entre images | En ultra, vue immobile : vraie moyenne ; ailleurs, un point très lumineux pèse moins | La moyenne pondérée perdait jusqu'à un quart de la lumière des petites lampes, mais elle évite le scintillement en mouvement |
 | Sonde de réflexion | Posée seule hors des objets quand la scène n'en choisit pas la place | Un métal reflétait l'intérieur de l'objet où la sonde tombait |
 | Sondes de Lueur | Place arrondie au quart de voxel ; une sonde à égale distance de deux murs ne bouge pas | Les cartes graphiques ne lisent pas une texture avec la même finesse : une sonde décalée d'un rien voyait d'autres voxels, et la façade changeait de teinte d'une carte à l'autre |
+| Cache de lumière de Lueur | Lu à un vingtième de voxel devant la surface touchée | Un sol ou un mur aux cotes rondes tombe pile entre deux voxels : la carte graphique choisissait lequel répondait |
 | Préréglage bas | Garde sa lumière ambiante uniforme : une pièce fermée et éteinte n'y est pas noire | Aucun calcul d'éclairage indirect sur les petites machines |
 
 ## Atelier de véhicules (phase 166) — 2026-12-22
@@ -1772,6 +1776,10 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Texte sombre | Bords renforcés (`1 - (1 - a)^2,2`) quand l'encre est sombre | Le mélange se fait en lumière linéaire : sans cela, le noir sur clair pâlit et maigrit |
 | Règles en ligne | `read_script` et `write_script` acceptent `resources/<nom>/server/…` dans l'éditeur | Le serveur recharge ces fichiers à chaud ; un seul outil à connaître |
 | Export | Un script qui appelle `scene.load` fait garder toutes les scènes | Le nom du niveau est souvent calculé |
+| Nom d'une entité à la place de son numéro | Accepté s'il est unique ; sinon l'erreur donne les numéros | On pense à « Boulangerie », pas à « 27 » ; choisir au hasard entre deux serait pire que refuser |
+| Nom inconnu dans un script | Signalé, le script est quand même écrit et chargé ; rien n'est dit dans le doute | Une fausse alerte ferait perdre confiance, et un nom peut venir d'un mod |
+| Couleur en toutes lettres | Convertie à la lecture du composant, en lumière linéaire sauf `UiLabel` et `MapMarker` ; la liste de nombres reste le format gardé | La couleur vue est celle du code donné, et les fichiers enregistrés ne changent pas |
+| Étoiles | Première à 5° sous l'horizon, toutes à 14° | C'est ce qu'on voit à l'œil nu : elles étaient là avant le coucher du soleil |
 
 ## Joueur modifié qui envoie sans arrêt (chasse aux bugs) — 2026-12-22
 
@@ -1821,3 +1829,12 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Numéros des entités | Gardés à la reprise d'une partie, refaits à l'ouverture d'une scène | Les scripts rangent des numéros dans `Data` |
 | Écrans en ligne | Chargés chez le joueur dès la connexion, aucun ouvert d'office ; la scène ne change que sur le serveur | Un script client doit pouvoir ouvrir un menu dès `on_start` |
 | `--project` avec `--connect` | Donne aussi les images et le filtre du projet ; `--assets` et `--filter` passent avant | Le jeu en cours de création s'affichait avec les images du moteur |
+
+## Biens des joueurs en ligne et numéros d'entité (chasse aux bugs) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Joueur qui revient | Il reprend son `EntityId`, rangé dans sa sauvegarde sous `@ids` | Maison, clés, enchères et souvenirs des habitants le désignent par ce numéro |
+| Monde sauvegardé par un serveur | Les entités gardent leur numéro, et ce qui cite un joueur absent reste écrit | Avant, ces liens étaient vidés à chaque redémarrage |
+| Serveur qui plante | Un numéro donné après la dernière sauvegarde du monde ne compte plus | Il a pu être redonné : un joueur hériterait des biens d'un autre |
+| Véhicule sans nouvelles de son conducteur | Il continue sans commande après 0,5 s ; les commandes en retard rattrapent ces pas au lieu de s'y ajouter | Figé en l'air pour les autres joueurs ; se taire exprès ne doit pas faire gagner de temps |

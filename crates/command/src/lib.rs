@@ -20,11 +20,11 @@ mod signals;
 pub use command::{Command, CommandOutput, resolve_ids};
 pub use error::CommandError;
 pub use history::{AppliedCommand, CommandHistory, DEFAULT_HISTORY_LIMIT, HistoryStacks};
-pub use id::{assign_ids, entity_by_id, existing_ids, id_of, world_snapshot};
+pub use id::{entity_by_id, existing_ids, id_of, world_snapshot};
 pub use journal::{CommandSource, DEFAULT_JOURNAL_LIMIT, Journal, JournalAction, JournalEntry};
 pub use matter::{MatterLibrary, MatterRequest, matter_command};
 pub use noise::{NOISE_CAPACITY, Noise, Noises, SOUND_DB};
-pub use se_ecs::{EntityId, EntityIndex, IdAllocator};
+pub use se_ecs::{EntityId, EntityIndex, IdAllocator, assign_ids};
 pub use signals::{SIGNAL_CAPACITY, SenseEvent, Signal, Signals};
 
 /// Nombre et nom accordé : « 1 entité », « 3 entités ».

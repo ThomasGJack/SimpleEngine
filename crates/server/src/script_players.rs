@@ -14,7 +14,8 @@ use se_ecs::ComponentRegistry;
 /// Joueurs déjà annoncés aux scripts.
 #[derive(Debug, Default)]
 pub struct ScriptPlayers {
-    known: BTreeMap<EntityId, String>,
+    /// Un joueur parti puis revenu entre deux ticks garde son identifiant, pas son entité.
+    known: BTreeMap<EntityId, (Entity, String)>,
 }
 
 impl ScriptPlayers {
@@ -27,7 +28,8 @@ impl ScriptPlayers {
             settled += 1;
             let known = world
                 .get::<EntityId>(e)
-                .is_some_and(|id| self.known.contains_key(id));
+                .and_then(|id| self.known.get(id))
+                .is_some_and(|(known, _)| *known == e);
             !known || tag.is_none_or(|t| t.name != p.name)
         });
         if !changed && settled == self.known.len() {
@@ -52,18 +54,21 @@ impl ScriptPlayers {
         if untagged {
             assign_ids(world, registry);
         }
-        let present: BTreeMap<EntityId, String> = players
+        let present: BTreeMap<EntityId, (Entity, String)> = players
             .into_iter()
-            .filter_map(|(e, name, _)| Some((*world.get::<EntityId>(e)?, name)))
+            .filter_map(|(e, name, _)| Some((*world.get::<EntityId>(e)?, (e, name))))
             .collect();
         let mut signals = Vec::new();
-        for (player, name) in &self.known {
-            if !present.contains_key(player) {
+        let same = |list: &BTreeMap<_, (Entity, String)>, player: &EntityId, entity: Entity| {
+            list.get(player).is_some_and(|(e, _)| *e == entity)
+        };
+        for (player, (entity, name)) in &self.known {
+            if !same(&present, player, *entity) {
                 signals.push((*player, name.clone(), false));
             }
         }
-        for (player, name) in &present {
-            if !self.known.contains_key(player) {
+        for (player, (entity, name)) in &present {
+            if !same(&self.known, player, *entity) {
                 signals.push((*player, name.clone(), true));
             }
         }

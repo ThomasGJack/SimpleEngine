@@ -108,7 +108,14 @@ impl Layer {
                     other => UiValue::Text(other.to_string()),
                 };
                 let value = match (self.ui.value(*id), value) {
-                    (UiValue::Text(_), UiValue::Number(n)) => UiValue::Text(format!("{n}")),
+                    // Deux décimales au plus : un chronomètre ne s'affiche pas « 12.349999904 ».
+                    (UiValue::Text(_), UiValue::Number(n)) => {
+                        UiValue::Text(format!("{}", (n * 100.0).round() / 100.0))
+                    }
+                    (_, v) => v,
+                };
+                let value = match (self.bindings.templates.get(id), value) {
+                    (Some(template), UiValue::Text(t)) => UiValue::Text(template.replace("{}", &t)),
                     (_, v) => v,
                 };
                 let _ = self.ui.set_value(*id, value);
