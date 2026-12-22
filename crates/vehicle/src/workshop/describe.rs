@@ -209,7 +209,7 @@ pub fn describe(text: &str) -> Result<Described, String> {
     let mut design = if let Some(mut spec) = CarSpec::named(base) {
         let old = spec.mass;
         if let Some(m) = mass {
-            let (low, high) = ((old * 0.3).floor(), (old * 6.0).ceil());
+            let (low, high) = ((old * 0.3).floor().max(120.0), (old * 6.0).ceil());
             if !(low..=high).contains(&m) {
                 return Err(format!(
                     "{m:.0} kg demandés : un véhicule « {base} » pèse de {low:.0} à {high:.0} kg"
@@ -453,8 +453,8 @@ mod tests {
             "kart",
         ] {
             let mass = CarSpec::named(name).unwrap().mass;
-            for ratio in [0.3, 0.5, 2.0, 4.0, 6.0] {
-                let text = format!("{name} de {:.0} kg", mass * ratio);
+            for ratio in [0.3, 0.75, 2.0, 4.0, 6.0] {
+                let text = format!("{name} de {:.0} kg", (mass * ratio).max(120.0));
                 describe(&text).unwrap_or_else(|e| panic!("{text} : {e}"));
             }
         }

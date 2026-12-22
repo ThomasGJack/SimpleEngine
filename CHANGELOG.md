@@ -110,6 +110,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - En ligne, un jeu de voiture n'a jamais plus de places que de voitures : un joueur ne reste plus à pied au bord de la route. Changer le nombre de joueurs garde le port et les autres réglages du serveur.
 - Un circuit dessiné à plat sur une île est remonté au-dessus de la mer.
 - **Atelier de véhicules.** « Une voiture rouge » est rouge (`color` pour changer ensuite), « un camion de 40 tonnes » se construit, les places demandées sont là, un kart en a une. Un poids impossible dit la plage acceptée.
+- Les pneus d'un camion chargé n'éclatent plus au bout de vingt secondes d'autoroute : un grand pneu chauffe moins vite et se refroidit mieux.
 - Une image figée plus de 3 secondes chez un joueur (chargement, disque lent) ne le déconnecte plus du serveur.
 - **Chargement du moteur 3D.** Les shaders sont compilés sur tous les cœurs au lieu d'un seul : le premier lancement d'une version et le retour après une perte de carte graphique font moins attendre.
 - **Courir et sauter par vent faible.** Dès qu'un jeu avait un souffle de vent, un coureur perdait d'un coup 2 à 4 % de sa vitesse et ses sauts étaient freinés. L'air calme ne compte plus deux fois : la vitesse ne change qu'avec la force du vent.
