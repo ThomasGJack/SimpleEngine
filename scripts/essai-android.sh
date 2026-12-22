@@ -18,13 +18,14 @@ if ! adb get-state >/dev/null 2>&1; then
   { yes 2>/dev/null || true; } | sdkmanager --install "$image" emulator platform-tools | tail -3
   echo no | avdmanager create avd --force --name se --package "$image" --device pixel_6 >/dev/null
   emulator -avd se -no-window -no-audio -no-boot-anim -no-snapshot -accel on -memory 4096 \
-    -gpu swiftshader_indirect >"$out/emulateur.txt" 2>&1 &
+    -gpu "${SE_EMU_GPU:-lavapipe}" >"$out/emulateur.txt" 2>&1 &
   if ! timeout 480 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 2; done'; then
     echo "ÉCHEC : l'émulateur n'a pas démarré"
     tail -60 "$out/emulateur.txt"
     exit 1
   fi
 fi
+grep -iE "gpu|vulkan|renderer" "$out/emulateur.txt" | head -20 || true
 adb shell settings put global window_animation_scale 0
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
@@ -66,6 +67,7 @@ for apk in "$apks"/*.apk; do
   vivant=$(adb shell pidof "$paquet" || true)
   adb logcat -d >"$out/$nom-complet.txt"
   adb logcat -d -s RustStdoutStderr:V >"$journal"
+  grep -E " (W|E|F) (vulkan|gfxstream|goldfish|GraphicBuffer|BufferQueue|SurfaceFlinger|RenderEngine|libEGL)" "$out/$nom-complet.txt" | sort -u -k6 | tail -30 || true
   adb shell dumpsys meminfo "$paquet" | grep -E "TOTAL PSS|TOTAL:" || true
   tail -40 "$journal"
   if [ -z "$vivant" ] || [ "$apres" -le "$avant" ]; then

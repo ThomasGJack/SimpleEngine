@@ -1489,6 +1489,15 @@ pub fn resolve_post(
     serde_json::from_value(base).map_err(|e| format!("réglages de rendu invalides : {e}"))
 }
 
+/// Réglages d'une scène sur un téléphone (phase 147) : le préréglage choisi pour un PC devient
+/// « bas » ; les effets réglés un à un par le créateur restent.
+fn phone_settings(settings: &RenderSettings) -> RenderSettings {
+    RenderSettings {
+        quality: Some(RenderQuality::Low),
+        ..settings.clone()
+    }
+}
+
 fn merge_json(base: &mut serde_json::Value, over: serde_json::Value) {
     match (base, over) {
         (serde_json::Value::Object(b), serde_json::Value::Object(o)) => {
@@ -1514,8 +1523,17 @@ pub(crate) fn prepare_post(
     asset_root: &Path,
     (settings, quality): (Option<&RenderSettings>, Option<&se_ecs::AdvancedRendering>),
 ) -> PostSettings {
-    let detected = three.detected_quality();
+    let on_phone = world
+        .get_resource::<se_platform::Platform>()
+        .is_some_and(|p| p.device().mobile);
+    let detected = if on_phone {
+        Quality::Low
+    } else {
+        three.detected_quality()
+    };
     let mut error = None;
+    let for_phone = settings.filter(|_| on_phone).map(phone_settings);
+    let settings = for_phone.as_ref().or(settings);
     let mut post = resolve_post(settings, detected).unwrap_or_else(|e| {
         error = Some(e);
         PostSettings::preset(detected)
@@ -2076,5 +2094,14 @@ mod tests {
         // `auto` suit la détection.
         let auto = resolve_post(None, Quality::High).unwrap();
         assert_eq!(auto, PostSettings::preset(Quality::High));
+    }
+
+    #[test]
+    fn a_phone_starts_from_the_low_preset() {
+        let scene: RenderSettings =
+            serde_json::from_str(r#"{"quality": "ultra", "bloom": {"intensity": 0.5}}"#).unwrap();
+        let post = resolve_post(Some(&phone_settings(&scene)), Quality::Low).unwrap();
+        assert!(!post.ssao.enabled);
+        assert_eq!(post.bloom.intensity, 0.5);
     }
 }

@@ -473,6 +473,13 @@ fn start_platform(options: &mut Options) -> Result<Platform, ()> {
         profile.min_text_scale,
         profile.render_preset
     );
+    // Un écran de téléphone va souvent à 120 Hz : inutile de vider la batterie pour autant.
+    if platform.device().mobile
+        && options.pacing.fps_limit == 0.0
+        && let Some(cap) = profile.fps_cap
+    {
+        options.pacing.fps_limit = cap as f32;
+    }
     if options.game.is_none() {
         return Ok(platform);
     }
