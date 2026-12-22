@@ -334,6 +334,12 @@ pub(crate) fn dress(world: &mut World, entity: Entity, spec: &CarSpec) -> Result
     {
         shown.model = model;
     }
+    if car.get::<se_audio::EngineSound>() != spec.engine_sound.as_ref() {
+        match &spec.engine_sound {
+            Some(sound) => car.insert(sound.clone()),
+            None => car.remove::<se_audio::EngineSound>(),
+        };
+    }
     if car.get::<Vehicle>() == Some(&wanted) {
         return Ok(());
     }

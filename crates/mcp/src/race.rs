@@ -789,6 +789,7 @@ impl ToolContext<'_> {
                     }
                 }
                 file.multiplayer = Some(se_build::MultiplayerSettings {
+                    names: true,
                     server: SERVER_FILE.to_owned(),
                     address: file
                         .multiplayer

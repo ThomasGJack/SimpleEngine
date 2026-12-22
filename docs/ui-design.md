@@ -123,8 +123,9 @@ Un écran = un fichier JSON dans `assets/ui/<nom>.seui` :
     { "type": "slider", "id": "volume", "key": "audio.master", "min": 0, "max": 100 } ] } }
 ```
 
-- Types : `panel`, `text`, `button`, `toggle`, `slider`, `choice`, `input`, `bar`, `slot`, `slots`, `image`, `setting`, `hints`, `radial`, `minimap`, `map`.
+- Types : `panel`, `text`, `button`, `toggle`, `slider`, `choice`, `input`, `bar`, `gauge`, `slot`, `slots`, `image`, `setting`, `hints`, `radial`, `minimap`, `map`.
 - `minimap` et `map` (phase 144) : `value` = mètres du centre au bord (0 = monde entier), `follow` = nom de l'entité suivie (défaut : le joueur), `rotate`, `shape` (`round` ou `square`). Dans le même écran, `<écran>.zoom` (curseur en %) agrandit la carte et `<écran>.layer.<famille>` (interrupteur) masque une famille de repères. Un clic pose le repère du joueur ; l'action `map_clear` l'enlève.
+- `gauge` : cadran rond (`start`, `sweep`, `thickness`, `step`, `unit`, `red`, `needle`). `visible_if` cache n'importe quel nœud. Détails et exemples : `docs/wiki/Formats-de-fichiers.md`.
 - `transition` : `fade` (défaut), `none`, `slide_up`, `slide_down`, `slide_left`, `slide_right`, `zoom`, ou `{"kind": "zoom", "seconds": 0.3}`.
 - Textes (phase 143) : `"text": "@menu.play"` prend la traduction de la clé dans la langue du jeu ; `"rich": true` lit `[b]gras[/b]`, `[u]souligné[/u]`, `[color=#f2782a]couleur[/color]` et `[icon=ui/piece.png]` (`[[` pour un crochet). En arabe et en hébreu, l'écran est affiché en miroir.
 - `input` : champ de texte d'une ligne. `text` = indication grisée, `value` = texte de départ, `max` = nombre de lettres, `action` = lancée par Entrée.

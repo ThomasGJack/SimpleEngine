@@ -204,6 +204,21 @@ pub enum DrawCmd {
         /// Couleur.
         color: Color,
     },
+    /// Arc de cercle (cadran d'un compteur).
+    Arc {
+        /// Centre.
+        center: glam::Vec2,
+        /// Rayon extérieur.
+        radius: f32,
+        /// Épaisseur, vers l'intérieur.
+        width: f32,
+        /// Départ, en radians depuis le haut, sens horaire.
+        start: f32,
+        /// Ouverture, en radians, sens horaire.
+        sweep: f32,
+        /// Couleur.
+        color: Color,
+    },
     /// Image PNG.
     Image {
         /// Zone.
@@ -226,7 +241,7 @@ impl DrawCmd {
         }
     }
 
-    /// Zone de la primitive (`None` pour une forme tournée, placée par son centre).
+    /// Zone de la primitive (`None` pour une forme tournée ou un arc, placés par leur centre).
     pub fn rect_mut(&mut self) -> Option<&mut Rect> {
         Some(match self {
             Self::Rect { rect, .. }
@@ -235,7 +250,7 @@ impl DrawCmd {
             | Self::RoundRect { rect, .. }
             | Self::Picture { rect, .. }
             | Self::Image { rect, .. } => rect,
-            Self::Shape { .. } => return None,
+            Self::Shape { .. } | Self::Arc { .. } => return None,
         })
     }
 }

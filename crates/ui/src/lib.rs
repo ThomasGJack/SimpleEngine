@@ -33,6 +33,7 @@ mod edit;
 mod error;
 mod flow;
 mod font;
+mod gauge;
 mod list;
 mod map;
 pub mod orders;
@@ -56,6 +57,7 @@ pub use edit::{DEFAULT_MAX_CHARS, EditKey, LineEditor, TextEdit};
 pub use error::UiError;
 pub use flow::{FlowEvent, FlowSnapshot, Layer, MapRequest, UiFlow};
 pub use font::{CJK_FALLBACK_FONT, DEFAULT_FONT, FALLBACK_FONTS, Font, engine_fonts};
+pub use gauge::GaugeLook;
 pub use list::{SCREEN_LIST_FILE, ScreenList};
 pub use map::{MapGround, MapLook, MapPoint, MapShape, MapView};
 pub use reader::{AccessNode, AccessRole};
@@ -63,8 +65,8 @@ pub use reader::{AccessNode, AccessRole};
 pub use render::{TextureLoader, UiRenderer};
 pub use rich::{RichText, Span};
 pub use seui::{
-    Bindings, MapSource, Node, NodeType, SEUI_EXTENSION, SEUI_VERSION, ScreenDoc, build_screen,
-    field_at, parse_color,
+    Bindings, Condition, MapSource, Node, NodeType, SEUI_EXTENSION, SEUI_VERSION, ScreenDoc,
+    build_screen, field_at, parse_color,
 };
 pub use taffy;
 pub use theme::{MIN_CONTRAST, THEME_FILE, THEME_VERSION, Theme, ThemeFile, contrast_ratio, forge};

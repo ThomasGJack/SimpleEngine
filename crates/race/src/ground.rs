@@ -134,6 +134,22 @@ impl Obstacle {
         &self.outline
     }
 
+    /// Le point `p` (x, z) est dans le contour.
+    fn contains(&self, p: Vec2) -> bool {
+        if self.center.distance_squared(p) >= self.radius * self.radius {
+            return false;
+        }
+        let next = self.outline.iter().cycle().skip(1);
+        let sides = self.outline.iter().zip(next);
+        let (mut left, mut right) = (false, false);
+        for (a, b) in sides {
+            let side = (*b - *a).perp_dot(p - *a);
+            left |= side > 0.0;
+            right |= side < 0.0;
+        }
+        !(left && right)
+    }
+
     /// Mur que forme cet obstacle pour la caisse `body`, de milieu `middle`.
     fn against(&self, body: &[Vec2], middle: Vec2) -> Option<Wall> {
         let (normal, depth) = flat::overlap(body, &self.outline)?;
@@ -391,7 +407,7 @@ impl RaceGround {
                     .get(&(key(p.x), key(p.z)))
                     .into_iter()
                     .flatten()
-                    .any(|o| o.radius >= THICK && o.center.distance(Vec2::new(p.x, p.z)) < o.radius)
+                    .any(|o| o.radius >= THICK && o.contains(Vec2::new(p.x, p.z)))
         };
         let steps = (max / STEP).ceil().clamp(1.0, 400.0) as usize;
         let mut clear = 0.0;
@@ -678,6 +694,14 @@ mod tests {
         assert_eq!(g.sight(from, dir, 8.0), None);
         let down = g.sight(from, Vec3::NEG_Y, 8.0).unwrap();
         assert!((down - 1.4).abs() < 0.05, "{down}");
+    }
+
+    #[test]
+    fn a_long_stand_only_blocks_the_look_where_it_stands() {
+        let corners = [(-20.0, 0.0), (20.0, 0.0), (20.0, 3.0), (-20.0, 3.0)];
+        let stand = Obstacle::of_outline(&corners.map(|(x, y)| Vec2::new(x, y))).unwrap();
+        assert!(stand.contains(Vec2::new(18.0, 1.5)));
+        assert!(!stand.contains(Vec2::new(0.0, 4.0)) && !stand.contains(Vec2::new(0.0, -1.0)));
     }
 
     #[test]

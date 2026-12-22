@@ -514,6 +514,10 @@ pub(crate) fn follow_camera(ui: &[Sprite], from: &Camera2d, to: &Camera2d) -> Ve
         .map(|s| Sprite {
             position: to.position + (s.position - from.position) * zoom,
             size: s.size * zoom,
+            arc: s.arc.map(|a| se_render::SpriteArc {
+                width: a.width * zoom,
+                ..a
+            }),
             ..*s
         })
         .collect()
