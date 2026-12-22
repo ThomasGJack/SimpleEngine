@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "npc_brains": [
+    {
+      "id": "sentinelle", "kind": "bt", "speed": 1.4,
+      "tree": { "type": "selector", "children": [
+        { "type": "sequence", "children": [{ "type": "condition", "var": "sees", "op": ">", "value": 50 }, { "type": "action", "action": "sentinelle_poursuivre" }] },
+        { "type": "sequence", "children": [{ "type": "condition", "var": "searches", "op": ">", "value": 50 }, { "type": "action", "action": "sentinelle_fouiller" }] },
+        { "type": "sequence", "children": [{ "type": "condition", "var": "hears", "op": ">", "value": 50 }, { "type": "action", "action": "sentinelle_verifier" }] },
+        { "type": "action", "action": "sentinelle_ronde" }
+      ] }
+    }
+  ],
+  "npc_actions": [
+    { "id": "sentinelle_poursuivre", "goto": "@perceived", "seconds": 0, "speed": 4 },
+    { "id": "sentinelle_fouiller", "goto": "@search", "seconds": 0, "speed": 2.6 },
+    { "id": "sentinelle_verifier", "goto": "@search", "seconds": 0, "speed": 2 },
+    { "id": "sentinelle_ronde", "goto": "@patrol", "seconds": 1 }
+  ]
+}

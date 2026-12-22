@@ -7,6 +7,7 @@
 //! - `camera` : placer la caméra, suivre une entité, zoomer ;
 //! - `ui` : ouvrir un écran `.seui`, lire et changer ses valeurs ;
 //! - `nav` : envoyer un personnage quelque part, chercher un chemin ;
+//! - `senses` : ce que les PNJ voient, entendent et retiennent ;
 //! - `net` : messages entre le serveur et les joueurs.
 //!
 //! Chaque fonction est écrite avec sa description ([`ApiSpec`]) : types, documentation et
@@ -17,6 +18,7 @@ pub mod camera;
 pub mod nav;
 pub mod net;
 mod physics;
+mod senses;
 pub mod ui;
 
 use std::sync::Arc;
@@ -165,6 +167,7 @@ pub fn install_world(world: &mut World, registry: &mut ComponentRegistry) -> Res
         registry.register::<nav::NavTrip>("NavTrip")?;
     }
     se_nav::register_nav_components(registry)?;
+    se_senses::register_senses_components(registry)?;
     world.get_resource_or_insert_with(NetRole::default);
     world.get_resource_or_insert_with(NetOutbox::default);
     let mut ext = world
@@ -175,6 +178,7 @@ pub fn install_world(world: &mut World, registry: &mut ComponentRegistry) -> Res
         camera::FUNCTIONS,
         ui::FUNCTIONS,
         nav::FUNCTIONS,
+        senses::FUNCTIONS,
         net::FUNCTIONS,
     ]
     .into_iter()
@@ -204,13 +208,14 @@ fn add_session_hooks(world: &mut World) {
     world.insert_resource(hooks);
 }
 
-/// Installe l'API sur un moteur, avec ses systèmes (caméra qui suit, arrivées de `nav`). À
+/// Installe l'API sur un moteur, avec ses systèmes (caméra qui suit, arrivées de `nav`, sens des PNJ). À
 /// appeler après [`se_nav::install_nav`] et avant de créer l'hôte de scripts.
 ///
 /// # Errors
 /// Nom de composant déjà pris.
 pub fn install(engine: &mut Engine) -> Result<(), EcsError> {
     install_world(&mut engine.world, &mut engine.registry)?;
+    se_senses::install(engine)?;
     engine.add_fixed_systems((nav::report_arrivals, camera::follow_system));
     Ok(())
 }
@@ -227,6 +232,7 @@ mod tests {
             camera::FUNCTIONS,
             ui::FUNCTIONS,
             nav::FUNCTIONS,
+            senses::FUNCTIONS,
             net::FUNCTIONS,
         ]
         .into_iter()

@@ -77,8 +77,9 @@ RTX 5070 Ti, 960 × 540, 2048 échantillons par pixel. Écart perceptuel moyen p
 | `verre` | 0,282 | 0,227 | 0,254 | 0,263 | ×0,85 |
 | `rue_mouillee_nuit` | 0,431 | 0,407 | 0,382 | 0,375 | ×0,66 |
 | `exterieur_soleil` | 0,431 | 0,234 | 0,225 | 0,227 | ×1,05 |
+| `piece_noire` (512 échantillons) | 0,951 | 0,264 | 0,242 | 0,264 | ×9,6 |
 
-Les préréglages légers ne sont pas toujours plus faux : l'occlusion et les reflets des préréglages « high » et « ultra » portent eux-mêmes des défauts (n° 2 à 4). Aucune scène ne passe encore sous 0,05, l'objectif de la phase 121. `piece_noire`, mesurée à part (320 × 180, « high ») : 0,245, alors que la référence est entièrement noire.
+Les préréglages légers ne sont pas toujours plus faux : l'occlusion et les reflets des préréglages « high » et « ultra » portent eux-mêmes des défauts (n° 2 à 4). Aucune scène ne passe encore sous 0,05, l'objectif de la phase 121. La référence de `piece_noire` est entièrement noire : tout son écart est une fuite, énorme en « low » (défaut n° 9).
 
 Pour refaire le tableau :
 
@@ -94,7 +95,7 @@ Classés par importance. « Vérifié » : l'effet a été coupé, ou la valeur 
 
 | # | Défaut | Où le voir | Cause | Vérification |
 |---|---|---|---|---|
-| 1 | Un objet lumineux n'éclaire rien autour de lui | Pièce fermée huit fois trop sombre, façades de la rue | Lueur ne connaît pas l'émission des matériaux : son cache de surface ne garde que la couleur et la lumière reçue du soleil et des lampes (`lueur/lueur.wgsl`) | Aucune émission dans les shaders de Lueur ; seul le halo (bloom) apparaît autour du panneau |
+| 1 | Un objet lumineux n'éclaire rien autour de lui | Pièce fermée environ dix fois trop sombre, façades de la rue | Lueur ne connaît pas l'émission des matériaux : son cache de surface ne garde que la couleur et la lumière reçue du soleil et des lampes (`lueur/lueur.wgsl`) | Aucune émission dans les shaders de Lueur ; seul le halo (bloom) apparaît autour du panneau |
 | 2 | Reflets faux dans les miroirs : objets en double, décalés ou à la mauvaise taille | Miroir | Le reflet tracé n'est mélangé qu'à 25 % quand on regarde une surface de face (`mix(fresnel, 1, 0.25)` dans `post/lighting.wgsl`, avec un F0 fixe de 0,04). Le reste vient de la sonde de réflexion, prise depuis un seul point | Couper les reflets tracés change l'écart de 0,002 seulement ; couper la sonde le réduit |
 | 3 | Reflet identique sur tous les matériaux, sans la teinte du métal | Métal rugueux, vitres | Le G-buffer ne garde ni F0 ni couleur : au-dessous de 0,6 de rugosité, tout reçoit au moins 25 % de reflet non teinté | Lecture du code |
 | 4 | Ombres trop noires au pied des objets | Sous les boules : 0,3 fois la référence | L'occlusion ambiante multiplie toute l'image, lumière directe comprise, et s'ajoute à Lueur qui compte déjà cette ombre | Sans occlusion : 0,75 fois la référence, et l'écart de la scène passe de 0,233 à 0,184 |
@@ -106,3 +107,21 @@ Classés par importance. « Vérifié » : l'effet a été coupé, ou la valeur 
 | 10 | Ombres des lampes à bord net, un peu décollées | Miroir, métal rugueux | Lampe sans taille, carte d'ombre par face de cube avec un décalage fixe | Lecture du code |
 | 11 | Lampe coupée à sa portée | Lampes à faible `range` | Fenêtre d'extinction voulue, pour ne calculer que les lampes proches | Formule ; moins de 1 % jusqu'au quart de la portée |
 | 12 | Foule, massifs et Maille : matériau plus simple | Hors des scènes d'essai | Ces rendus ont leur propre éclairage au lieu de `brdf.wgsl` | Lecture du code |
+| 13 | Un métal reflète sa propre couleur | Un cube d'or seul dans la scène, en « medium » et plus : bleu à 0,25 au lieu de 0,40 | Sans position choisie, la sonde de réflexion se pose au milieu de la scène (`renderer/lights.rs`), donc parfois dans un objet, dont elle photographie l'intérieur | Un petit objet lointain, qui déplace le milieu de la scène, rend la bonne valeur (0,394). Test ignoré `metals_show_their_true_colour_in_high_quality` |
+
+## Coût
+
+RTX 5070 Ti, 1920 × 1080, médiane de trois passages. « Avant » est la fin du lot 3 ; « après » contient la phase 149 et le début du lot 4, dont l'effet n'est pas séparé.
+
+| Exemple | Mode | Avant | Après | Écart |
+|---|---|---|---|---|
+| `rayons` | haut sans ray tracing | 1,63 ms | 1,76 ms | +8 % |
+| `rayons` | haut avec ray tracing | 1,71 ms | 1,77 ms | +4 % |
+| `rayons` | ultra avec ray tracing | 2,44 ms | 2,52 ms | +3 % |
+| `rayons` | path tracing temps réel | 2,21 ms | 3,35 ms | +52 % |
+| `myriade`, 1000 lampes | low | 1,22 ms | 1,23 ms | 0 % |
+| `myriade`, 1000 lampes | medium | 2,48 ms | 2,51 ms | +1 % |
+| `myriade`, 1000 lampes | high | 3,59 ms | 3,90 ms | +9 % |
+| `myriade`, 1000 lampes | ultra | 5,17 ms | 5,41 ms | +5 % |
+
+Le path tracing calcule maintenant ce qu'il ignorait : lampes, objets lumineux, verre et textures. L'optimisation à résultat identique est la phase 151.

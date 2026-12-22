@@ -10,7 +10,7 @@ use std::cell::{Cell, RefCell};
 
 use bevy_ecs::world::World;
 use mlua::{Lua, Table, Value as LuaValue, Variadic};
-use se_command::{Command, EntityId, entity_by_id, existing_ids, id_of};
+use se_command::{Command, EntityId, Noise, Noises, SOUND_DB, entity_by_id, existing_ids, id_of};
 use se_core::{PressedKeys, Tick};
 use se_ecs::{ComponentRegistry, SerializedComponents};
 
@@ -140,6 +140,34 @@ fn push_audio(ctx: &ApiContext<'_>, request: AudioRequest) {
         .borrow_mut()
         .get_resource_or_insert_with(ScriptAudio::default)
         .push(request);
+}
+
+/// Phase 138 : un son joué par le script d'une entité est un bruit que les PNJ entendent.
+fn make_noise(ctx: &ApiContext<'_>) {
+    let Some(id) = ctx.entity.get() else {
+        return;
+    };
+    let mut world = ctx.world.borrow_mut();
+    let Ok(entity) = entity_by_id(&mut world, id) else {
+        return;
+    };
+    let (position, flat) = match (
+        world.get::<se_ecs::Transform3d>(entity),
+        world.get::<se_ecs::Transform>(entity),
+    ) {
+        (Some(t), _) => (t.translation, false),
+        (None, Some(t)) => (t.translation.extend(0.0), true),
+        (None, None) => return,
+    };
+    world
+        .get_resource_or_insert_with(Noises::default)
+        .push(Noise {
+            position,
+            loudness: SOUND_DB,
+            kind: "sound".to_owned(),
+            source: Some(id),
+            flat,
+        });
 }
 
 /// Remplit `api` (tables `entity`, `world`, `log`) puis exécute `f` ; les fonctions sont
@@ -426,6 +454,9 @@ pub(crate) fn with_api<R>(
             scope.create_function(|_, (bus, path): (String, String)| {
                 check_bus(&bus)?;
                 check_asset(&path)?;
+                if bus == "effects" {
+                    make_noise(ctx);
+                }
                 push_audio(ctx, AudioRequest::Play { bus, path });
                 Ok(())
             })?,

@@ -362,6 +362,8 @@ const KEYWORDS: &[(&str, &str)] = &[
     ("dungeon_", "gameplay"),
     ("auction_", "gameplay"),
     ("npc_", "gameplay"),
+    // Phase 138 : vue, ouïe et mémoire des PNJ.
+    ("senses_", "gameplay"),
     ("director_", "gameplay"),
     ("tilemap_", "2d"),
     ("cine_", "cinématique"),
