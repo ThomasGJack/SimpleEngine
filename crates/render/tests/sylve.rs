@@ -148,8 +148,8 @@ fn million_trees_with_wind_shadows_and_volume() {
         )
         .unwrap();
 
-    // Images qui se suivent, comme en jeu : les arbres cachés sont écartés grâce à la profondeur
-    // de l'image précédente, qu'une image isolée oublie (phase 105).
+    // Images continues : la pyramide de profondeur de l'image précédente écarte les arbres
+    // cachés ; une image isolée repart de zéro et les dessine tous (phase 105).
     let mut calm = frame(0.0, &ground);
     calm.continuous = true;
     for _ in 0..6 {
