@@ -43,6 +43,12 @@
 //!   --public-address A    adresse ip:port annoncée au serveur maître (redirection de port)
 //!   --slots N             places de jeu (au-delà : file d'attente `[lobby] queue_size`)
 //!   --health-file F       réécrit F toutes les 5 s (HEALTHCHECK Docker, phase 40)
+//!   --metrics-file F      ajoute à F une ligne JSON de mesures par seconde (ticks, joueurs)
+//!   --endurance D         phase 142 : essai d'endurance dans le dossier D (serveur témoin,
+//!                         coupures provoquées, rapport.html), avec `--bots N` (défaut 1000) ;
+//!                         base PostgreSQL obligatoire ; code 0 si aucun critère n'échoue
+//!   --endurance-seconds N durée (défaut 86400 = 24 h) ; --endurance-players N (50 joueurs) ;
+//!                         --endurance-cut-every S ; --endurance-restarts N (3)
 //!   --check-health F      vérifie que F a moins de 30 s (code 0) puis quitte
 //!   --backup-every MIN    sauvegarde zip (+ S3 si SE_S3_*) toutes les MIN minutes
 //!                         (remplace `backup_every` du .seserver ; 0 = désactivée)
@@ -74,6 +80,7 @@ use se_command::CommandHistory;
 use se_core::{ENGINE_NAME, ENGINE_VERSION};
 use se_mcp::{McpConfig, McpLog, McpServer, RunState, TOKEN_PLACEHOLDER, client_config_hint};
 use se_net::{PROTOCOL_VERSION, ServerConfig, ServerEvent, save_world_snapshot};
+use server::endurance::{EndurancePlan, MeasureFile};
 use server::{GameServer, Persistence, ServerMcp, ServerSetup, WorldPersistence, server_tool_defs};
 
 mod ops;
@@ -84,7 +91,8 @@ const OPTIONS_LIST: &str = "--config, --port, --bind, --scene, --tick-rate, --bo
                             --no-database, --master, --public-address, --slots, --health-file, \
                             --check-health, --backup-every, --admin-config, --admin-port, \
                             --no-admin-web, --hash-admin-token, --new-net-key, --builders, \
-                            --cluster";
+                            --cluster, --metrics-file, --endurance, --endurance-seconds, \
+                            --endurance-players, --endurance-cut-every, --endurance-restarts";
 
 /// Code de sortie après une mise à jour quand `--update-exit` est donné.
 const EXIT_UPDATE: i32 = 75;
@@ -95,6 +103,7 @@ struct Options {
     config: ServerConfig,
     admin: server::AdminSetup,
     bots: usize,
+    bots_given: bool,
     builders: usize,
     ticks: Option<u64>,
     seconds: Option<f64>,
@@ -114,6 +123,18 @@ struct Options {
     backup_every: Option<u32>,
     /// Phase 88 : dossier des mods imposés (`[mods] dir` du `.seserver`).
     mods_dir: Option<PathBuf>,
+    metrics_file: Option<PathBuf>,
+    endurance: Option<Endurance>,
+}
+
+/// Options `--endurance*`.
+#[derive(Default)]
+struct Endurance {
+    dir: PathBuf,
+    seconds: Option<u64>,
+    players: Option<usize>,
+    cut_every: Option<u64>,
+    restarts: Option<usize>,
 }
 
 fn parse_value<T: std::str::FromStr>(flag: &str, value: Option<String>) -> Result<T> {
@@ -157,6 +178,7 @@ impl Options {
                 ..server::AdminSetup::default()
             },
             bots: 0,
+            bots_given: false,
             builders: 0,
             ticks: None,
             seconds: None,
@@ -171,6 +193,8 @@ impl Options {
             health_file: None,
             backup_every: None,
             mods_dir: None,
+            metrics_file: None,
+            endurance: None,
             database: std::env::var(se_persist::DATABASE_URL_ENV)
                 .ok()
                 .filter(|v| !v.trim().is_empty()),
@@ -190,7 +214,10 @@ impl Options {
                     config.scene = Some(it.next().context("--scene attend un fichier")?.into());
                 }
                 "--tick-rate" => config.tick_rate = parse_value("--tick-rate", it.next())?,
-                "--bots" => options.bots = parse_value("--bots", it.next())?,
+                "--bots" => {
+                    options.bots = parse_value("--bots", it.next())?;
+                    options.bots_given = true;
+                }
                 "--builders" => options.builders = parse_value("--builders", it.next())?,
                 "--ticks" => options.ticks = Some(parse_value("--ticks", it.next())?),
                 "--seconds" => options.seconds = Some(parse_value("--seconds", it.next())?),
@@ -230,6 +257,33 @@ impl Options {
                 "--health-file" => {
                     options.health_file =
                         Some(it.next().context("--health-file attend un fichier")?.into());
+                }
+                "--metrics-file" => {
+                    options.metrics_file = Some(
+                        it.next()
+                            .context("--metrics-file attend un fichier")?
+                            .into(),
+                    );
+                }
+                "--endurance" => {
+                    let dir = it.next().context("--endurance attend un dossier")?;
+                    options.endurance.get_or_insert_default().dir = dir.into();
+                }
+                "--endurance-seconds" => {
+                    options.endurance.get_or_insert_default().seconds =
+                        Some(parse_value(&arg, it.next())?);
+                }
+                "--endurance-players" => {
+                    options.endurance.get_or_insert_default().players =
+                        Some(parse_value(&arg, it.next())?);
+                }
+                "--endurance-cut-every" => {
+                    options.endurance.get_or_insert_default().cut_every =
+                        Some(parse_value(&arg, it.next())?);
+                }
+                "--endurance-restarts" => {
+                    options.endurance.get_or_insert_default().restarts =
+                        Some(parse_value(&arg, it.next())?);
                 }
                 "--backup-every" => {
                     options.backup_every = Some(parse_value("--backup-every", it.next())?);
@@ -530,6 +584,32 @@ fn run_cluster(options: &Options, map: &std::path::Path) -> Result<()> {
     )
 }
 
+/// Phase 142 : `--endurance D`. Renvoie `true` si aucun critère n'a échoué.
+fn run_endurance(options: &Options, asked: &Endurance) -> Result<bool> {
+    if asked.dir.as_os_str().is_empty() {
+        bail!("--endurance attend le dossier de l'essai");
+    }
+    let database = options.database.as_deref().with_context(|| {
+        format!(
+            "--endurance demande une base PostgreSQL (--database URL ou {}) ; en local : \
+             scripts/dev-postgres.sh start",
+            se_persist::DATABASE_URL_ENV
+        )
+    })?;
+    let exe = std::env::current_exe().context("chemin du binaire serveur introuvable")?;
+    let dir = std::path::absolute(&asked.dir)?;
+    let seconds = asked.seconds.unwrap_or(EndurancePlan::DAY);
+    let mut plan = EndurancePlan::new(seconds, dir, exe);
+    if options.bots_given {
+        plan.bots = options.bots;
+    }
+    plan.players = asked.players.unwrap_or(plan.players);
+    plan.cut_every = asked.cut_every.unwrap_or(plan.cut_every);
+    plan.restarts = asked.restarts.unwrap_or(plan.restarts);
+    let report = server::endurance::run(&plan, database)?;
+    Ok(report.passed != Some(false))
+}
+
 fn main() -> Result<()> {
     se_debug::crash::install(
         "server",
@@ -556,6 +636,12 @@ fn main() -> Result<()> {
         return Ok(());
     }
     let options = Options::parse()?;
+    if let Some(asked) = &options.endurance {
+        if !run_endurance(&options, asked)? {
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     if let Some(map) = options.cluster.clone() {
         return run_cluster(&options, &map);
     }
@@ -569,6 +655,7 @@ fn main() -> Result<()> {
             resources: options.resources.as_deref(),
             restore,
             persistence,
+            journal: Some(&options.save_dir),
             admin: options.admin.clone(),
             world_persistence,
         },
@@ -647,6 +734,12 @@ fn main() -> Result<()> {
         options.backup_every.unwrap_or(config.backup_every),
         options.database.clone(),
     )?;
+    let mut measures = options
+        .metrics_file
+        .as_deref()
+        .map(MeasureFile::open)
+        .transpose()
+        .context("--metrics-file : fichier impossible à ouvrir")?;
     let started = Instant::now();
     let mut report = Instant::now();
     let mut chatter: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
@@ -710,6 +803,9 @@ fn main() -> Result<()> {
         }
         if let Some(h) = health.as_mut() {
             h.beat(game.ticks.total(), game.net.player_count());
+        }
+        if let Some(m) = measures.as_mut() {
+            m.beat(&mut game);
         }
         if let Some(running) = update.as_mut() {
             if running.due() {

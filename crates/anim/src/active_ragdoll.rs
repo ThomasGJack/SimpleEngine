@@ -918,8 +918,10 @@ impl Rig {
     /// puis c'est le corps entier qui recule.
     fn clear_scenery(&self, world: &mut rp::PhysicsWorld, bend: bool) -> bool {
         let mut changed = false;
+        // Un membre plie aussi contre une caisse qui bouge ; le corps entier, lui, ne recule que
+        // devant ce qui est fixe.
         let filter = QueryFilter3d {
-            fixed_only: true,
+            fixed_only: !bend,
             ..QueryFilter3d::solid_ground()
         }
         .excluding(self.entity);
@@ -1058,10 +1060,14 @@ fn crossed(
     if let Some((by, normal, _)) = out.filter(|out| out.2 > 0.0) {
         return Some((by, normal));
     }
-    // Rien de franchi, mais le bout peut raser une surface ou une arête.
-    let near = nearest_in(world, to, SKIN * 0.9, filter)?;
-    let normal = (to - near).try_normalize()?;
-    Some((near + normal * SKIN - to, normal))
+    // Rien de franchi, mais le bout ou le milieu du membre peut raser une surface ou une arête.
+    // Le milieu avance deux fois moins que le bout quand le membre plie.
+    let graze = |at: Vec3, reach: f32| {
+        let near = nearest_in(world, at, SKIN * 0.9, filter)?;
+        let normal = (at - near).try_normalize()?;
+        Some(((near + normal * SKIN - at) * reach, normal))
+    };
+    graze(to, 1.0).or_else(|| graze(from.midpoint(to), 2.0))
 }
 
 /// Centre d'un collider dans le repère de son corps.
