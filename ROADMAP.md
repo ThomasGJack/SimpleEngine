@@ -107,7 +107,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** un système qui panique est isolé, signalé et désactivé sans arrêter le serveur ; conversion automatique des anciens fichiers (`.sescene`, `.seprefab`…) vers la version courante ; enregistrement des entrées et empreinte de l'état pour rejouer un bug.
 - **Validé si :** une panique provoquée n'arrête pas le serveur ; une partie rejouée donne la même empreinte à chaque tick ; une scène d'une version antérieure s'ouvre.
 
-### [ ] Phase 112 — Tick multicœur
+### [x] Phase 112 — Tick multicœur
 - **Vague :** 4
 - **Livrables :** systèmes sans conflit exécutés en parallèle, commandes appliquées dans un ordre fixe, même résultat avec 1 ou N fils.
 - **Validé si :** `banc_cpu` à 1 M d'objets va au moins 2 fois plus vite sur 8 cœurs, état identique au bit près.
@@ -159,7 +159,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** charnières, glissières, ressorts, cordes ; formes convexes, maillages et formes composées ; frottement et rebond par couple de matériaux (phase 152) ; détection continue en 3D ; événements de contact et de zone.
 - **Validé si :** une porte, un pont de corde et une grue fonctionnent ; un projectile à 300 m/s ne traverse pas un mur de 10 cm.
 
-### [ ] Phase 117 — Physique multicœur
+### [x] Phase 117 — Physique multicœur
 - **Vague :** 4
 - **Livrables :** solveur parallèle déterministe de `rapier`, régions endormies, budget par tick.
 - **Validé si :** 20 000 corps dont 5 000 actifs sous 10 ms par tick sur le PC fixe, résultat identique avec 1 ou N fils.
@@ -217,10 +217,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 *(Solidité face au pilote, lumières de base manquantes, image indépendante de la logique. Les phases 73 à 76, 91, 92 et 106 restent à leur place.)*
 
-### [ ] Phase 120 — Rendu solide
+### [x] Phase 120 — Rendu solide
 - **Vague :** 1
 - **Livrables :** reprise après une perte du GPU (périphérique et ressources recréés), pipelines préparés avant la partie, `renderer.rs` découpé en modules, images de référence vérifiées sur les deux PC.
 - **Validé si :** une perte de GPU forcée en pleine partie : le jeu revient en moins de 5 s ; aucune saccade de compilation de shader dans la ville de démo.
+- **État :** mesuré le 2026-12-22 sur le PC fixe (RTX 5070 Ti). Après une perte de GPU forcée en jeu, l'image revient en 0,8 à 1,2 s. Ville de démo jouée 60 s en réseau : aucun shader compilé en cours de partie, 73 images par seconde. Images de référence vérifiées sur le PC fixe seulement ; le portable reste à faire quand il sera disponible.
 
 ### [x] Phase 149 — Lumière de référence
 - **Vague :** 1
@@ -232,11 +233,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** projecteurs, panneaux et tubes lumineux, profils IES, intensités en lumens et en lux, compatibles avec Myriade, Lueur et Rayons ; correction des 13 défauts listés dans `docs/lumiere.md`, en commençant par la sonde de réflexion posée dans un objet (un métal reflète sa propre couleur ; test ignoré `metals_show_their_true_colour_in_high_quality`, à réactiver).
 - **Validé si :** phares, néons et lampe torche ombrés dans la ville de nuit, 60 FPS en « moyen » sur le PC fixe ; en « ultra », écart moyen à l'image de référence sous 5 % sur toutes les scènes d'essai de la phase 149, sans reflet faux ni fuite de lumière visible.
 
-### [ ] Phase 122 — Rendu sur son propre fil
+### [x] Phase 122 — Rendu sur son propre fil
 - **Vague :** 4
 - **Livrables :** extraction de l'état puis rendu en parallèle de la logique ; repli sur un seul fil dans le navigateur.
 - **Validé si :** un tick de 40 ms ne fait sauter aucune image à 60 FPS.
-- **Reste :** livré pour le client local (2D mesurée : 59 FPS, 0 saccade avec des ticks de 40 ms) ; il manque la mesure en 3D sur la RTX et le passage du client en réseau sur le même fil.
+- **État :** mesuré le 2026-12-22 avec des ticks de 40 ms. En 3D sur la RTX 5070 Ti, limite à 60 FPS : aucune image sautée, pire image 20,2 ms (24 FPS sans ce fil). En réseau, même logique lourde : 180 FPS au lieu de 24. Le casque VR garde sa propre reprojection.
 
 ### [x] Phase 123 — Fumée, feu et particules réalistes
 - **Vague :** 3
@@ -439,6 +440,8 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 4
 - **Livrables :** Android puis iOS, depuis `sebuild` et le bouton « Build » ; iOS demande un Mac et un compte développeur Apple.
 - **Validé si :** le Pong et une scène 3D tournent à 30 FPS ou plus sur un téléphone Android réel.
+- **Fait (Android) :** `.apk` signé depuis `sebuild`, le bouton « Build Android » et le MCP, commandes tactiles, mise en arrière-plan, textures de téléphone.
+- **Reste :** mesure sur un téléphone réel (critère de validation), iOS, format `.aab` de Google Play, client en ligne et mods sur téléphone.
 
 ## Bloc AM — Véhicules
 

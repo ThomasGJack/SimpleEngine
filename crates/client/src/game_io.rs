@@ -10,6 +10,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
+use crate::touch_view::TouchInput;
 use bevy_ecs::world::World;
 use se_audio::{
     AudioEmitter, AudioEngine, Listening, ListeningChoice, MIXER_CONFIG_FILE, MUSIC_CONFIG_FILE,
@@ -53,6 +54,8 @@ pub struct GameIo {
     last_audio_sync: Option<Instant>,
     stamp: Option<SystemTime>,
     last_check: Instant,
+    /// Écran tactile (phase 147) : `touch.toml` ou liaisons de manette.
+    pub touch: TouchInput,
     /// Messages pour la console (chargement, sons illisibles…).
     pub messages: Vec<String>,
     /// Réglages d'accessibilité du projet (`assets/accessibility.toml`, relu à chaud) :
@@ -74,6 +77,7 @@ impl GameIo {
             last_audio_sync: None,
             stamp: None,
             last_check: Instant::now(),
+            touch: TouchInput::default(),
             messages: Vec::new(),
             accessibility: se_ui::AccessibilitySettings::default(),
         };
@@ -96,6 +100,10 @@ impl GameIo {
                 Ok(map) => self.use_map(world, map),
                 Err(err) => self.messages.push(err.to_string()),
             }
+        }
+        let map = self.input.as_ref().map(|i| &i.base);
+        if let Err(err) = self.touch.load(&self.assets, map) {
+            self.messages.push(err);
         }
         let i18n_dir = self.assets.join(I18N_DIR);
         if i18n_dir.is_dir() {
@@ -228,6 +236,7 @@ impl GameIo {
     fn files_stamp(&self) -> Option<SystemTime> {
         let mut files = vec![
             self.assets.join(INPUT_FILE),
+            self.assets.join(se_input::TOUCH_FILE),
             self.assets.join(MUSIC_CONFIG_FILE),
             self.assets.join(MIXER_CONFIG_FILE),
             self.assets.join(se_ui::ACCESSIBILITY_FILE),
@@ -337,8 +346,16 @@ impl GameIo {
             })
     }
 
+    /// Application mise en arrière-plan (téléphone) : rend la carte son, ou la reprend.
+    pub fn set_suspended(&mut self, suspended: bool) {
+        if let Some(audio) = &mut self.audio {
+            audio.set_suspended(suspended);
+        }
+    }
+
     /// Relâche toutes les entrées (perte de focus).
     pub fn release_all(&mut self, world: &mut World) {
+        self.touch.release_all();
         if let Some(input) = &mut self.input {
             input.players.release_all();
         }
@@ -351,6 +368,14 @@ impl GameIo {
     /// `elapsed` est la durée de jeu que ces ticks vont couvrir (vitesse de visée au stick).
     pub fn before_ticks(&mut self, world: &mut World, elapsed: Duration) {
         self.reload_if_changed(world);
+        for output in self.touch.outputs() {
+            if let Some((key, pressed)) = output.key() {
+                crate::keys::set_key(world, key, pressed);
+            }
+            if let Some(input) = &mut self.input {
+                output.apply(input.players.first_mut());
+            }
+        }
         let Some(input) = &mut self.input else {
             return;
         };

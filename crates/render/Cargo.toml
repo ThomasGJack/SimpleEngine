@@ -23,6 +23,10 @@ se_shader.workspace = true
 se_color.workspace = true
 ab_glyph.workspace = true
 
+# Réserve de fils partagée avec `se_core` ; le navigateur n'a pas de fils.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rayon.workspace = true
+
 [dev-dependencies]
 naga.workspace = true
 texture2ddecoder.workspace = true

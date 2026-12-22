@@ -63,6 +63,7 @@ const GROUPS: &[(&str, &[&str])] = &[
             "screenshot",
             "get_logs",
             "get_tick_profile",
+            "tick_threads",
             "sim_lod_config",
             "get_memory_report",
         ],
@@ -367,6 +368,7 @@ const GROUPS: &[(&str, &[&str])] = &[
     ("vent", crate::wind::TOOLS),
     ("lumières", crate::lights::TOOLS),
     ("qualité du rendu", crate::quality::TOOLS),
+    ("mobile", crate::mobile::TOOLS),
     ("Greffe (mods)", crate::mods::TOOLS),
     ("Greffe : création de mods", crate::mod_tools::TOOLS),
 ];

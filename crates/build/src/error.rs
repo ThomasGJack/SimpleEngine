@@ -37,6 +37,12 @@ pub enum BuildError {
         /// Explication.
         reason: String,
     },
+    /// Signature d'une application Android impossible.
+    #[error("signature de l'application : {reason}")]
+    Signature {
+        /// Explication.
+        reason: String,
+    },
     /// L'exécutable contient des chemins de la machine qui l'a compilé.
     #[error(
         "« {path} » contient {count} chemin(s) personnel(s) de cette machine, il n'est pas \

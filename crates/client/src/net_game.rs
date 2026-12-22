@@ -1184,6 +1184,8 @@ struct NetApp {
     /// d'affichage ; origine des positions (secondes) ; début et position de la dernière image.
     shown: Option<Shown>,
     clock: DisplayClock,
+    /// Durée du tour précédent, s'il était long.
+    heavy: Duration,
     epoch: Instant,
     last_drawn: Instant,
     drawn_at: f64,
@@ -1490,7 +1492,9 @@ impl NetApp {
         } else {
             spent.max(turn)
         };
-        self.clock.ticked(heavy, Duration::from_millis(250));
+        // Un tour long isolé (chargement) ne compte pas : il en faut deux de suite.
+        let steady = heavy.min(std::mem::replace(&mut self.heavy, heavy));
+        self.clock.ticked(steady, Duration::from_millis(250));
     }
 
     /// Durée depuis l'image précédente, pour le bilan de `--seconds`.
@@ -1900,6 +1904,7 @@ fn run_window(options: NetOptions) -> Result<()> {
         last_frame: now,
         shown: None,
         clock: DisplayClock::default(),
+        heavy: Duration::ZERO,
         epoch: now,
         last_drawn: now,
         drawn_at: 0.0,
