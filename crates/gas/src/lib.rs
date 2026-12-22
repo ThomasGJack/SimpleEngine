@@ -32,7 +32,7 @@ pub use network::{Cell, Flame, Opening, Passed, advance};
 pub use outside::{
     AIR_MOLAR_MASS, AIR_TEMPERATURE, SEA_LEVEL, air_density, air_pressure, air_temperature,
 };
-pub use shell::burst_pressure;
+pub use shell::{burst_pressure, collapse_pressure};
 pub use system::{
     BlastHit, BlastReport, GasReport, LinkFlow, Surroundings, gas_step, install_gas, surroundings,
 };

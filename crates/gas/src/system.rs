@@ -28,7 +28,7 @@ use crate::blast::{FRONT_SPEED, TNT, shock};
 use crate::flow::as_fan;
 use crate::network::{Cell, Flame, Opening, Passed, advance};
 use crate::outside::{air_density, air_pressure, air_temperature};
-use crate::shell::burst_pressure;
+use crate::shell::{burst_pressure, collapse_pressure};
 
 /// Sous-pas par tick quand un gaz bouge, et au repos.
 const STEPS: (usize, usize) = (24, 1);
@@ -184,6 +184,12 @@ pub fn install_gas(engine: &mut Engine) {
             .before(se_wind::wind_step)
             .before(se_physics::physics3d_step),
     );
+}
+
+/// Écarts de pression (Pa) qui font éclater la paroi, puis qui l'écrasent.
+fn walls(volume: &GasVolume, library: &Library) -> Result<Option<(f64, f64)>, String> {
+    let burst = burst_pressure(volume, library)?;
+    Ok(burst.zip(collapse_pressure(volume, library)?))
 }
 
 type AnyGas = Or<(
@@ -452,10 +458,10 @@ fn exchange_all(
         }
     }
 
-    let limits: Vec<Option<f64>> = volumes
+    let limits: Vec<Option<(f64, f64)>> = volumes
         .iter()
-        .map(|v| match burst_pressure(&v.volume, library) {
-            Ok(limit) => limit,
+        .map(|v| match walls(&v.volume, library) {
+            Ok(limits) => limits,
             Err(e) => {
                 report.problems.push(format!("volume {} : {e}", v.id));
                 None
@@ -484,7 +490,7 @@ fn exchange_all(
                 }
                 cells[i].around = cells[wraps[i]].pressure();
                 let gap = cells[i].pressure() - cells[i].around;
-                if limits[i].is_some_and(|most| gap.abs() > most) {
+                if limits[i].is_some_and(|(burst, crush)| gap > burst || -gap > crush) {
                     ruptures.push(give_way(cells, i, wraps[i], gap, library));
                 }
             }

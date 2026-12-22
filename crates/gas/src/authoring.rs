@@ -17,7 +17,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::network::{Cell, Flame};
-use crate::shell::burst_pressure;
+use crate::shell::{burst_pressure, collapse_pressure};
 use crate::system::{GasReport, around, surroundings};
 
 /// Un bar (Pa).
@@ -1187,6 +1187,7 @@ fn describe_volume(
         "density": rounded(cell.density(), 5),
         "lift_newtons": rounded(lift, 5),
         "bursts_at_bars": limit.map(|l| rounded(l / BAR, 4)),
+        "crushed_at_bars": collapse_pressure(volume, library)?.map(|l| rounded(l / BAR, 4)),
         "flammable": flammable,
         "burning": volume.flame.is_some(),
         "outside": outside,

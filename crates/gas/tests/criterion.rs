@@ -653,3 +653,22 @@ fn a_blast_breaks_windows_far_away_and_walls_close_by() {
     // 50 kg : le mur aussi.
     assert_eq!(blast(50.0)[..2], [10, 12]);
 }
+
+/// Un fût d'acier de 200 L tient plusieurs bars à l'intérieur, mais s'écrase quand on y fait le
+/// vide ; une bouteille épaisse, non.
+#[test]
+fn a_thin_drum_collapses_under_vacuum() {
+    let library = se_matter::Library::builtin().unwrap();
+    let drum = |thickness: f32| GasVolume {
+        shell: Some(se_ecs::GasShell {
+            material: "steel".into(),
+            thickness,
+        }),
+        ..GasVolume::new(se_ecs::GasShape::Cylinder, [0.57, 0.85, 0.57])
+    };
+    let burst = burst_pressure(&drum(0.001), &library).unwrap().unwrap();
+    let crush = collapse_pressure(&drum(0.001), &library).unwrap().unwrap();
+    println!("fût : {burst} Pa dedans, {crush} Pa dehors");
+    assert!(burst > 5e5 && crush < 0.7 * SEA_LEVEL && crush > 0.2 * SEA_LEVEL);
+    assert!(collapse_pressure(&drum(0.004), &library).unwrap().unwrap() > SEA_LEVEL);
+}
