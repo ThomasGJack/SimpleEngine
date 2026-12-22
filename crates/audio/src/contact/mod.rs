@@ -4,6 +4,7 @@
 mod blast;
 mod body;
 mod check;
+mod jet;
 mod online;
 mod play;
 mod strike;
@@ -13,6 +14,7 @@ mod world;
 pub use blast::{blast, blast_duration, blast_level};
 pub use body::{Form, Mode, Outline, SoundBody};
 pub use check::{DropCheck, Measure, Recognized, WorldSoundCheck, check_drop, check_world_sounds};
+pub use jet::{hiss, jet_noise};
 pub use online::{WORLD_SOUND_KIND, WorldSoundFeed, WorldSoundSender};
 pub(crate) use play::ContactVoices;
 pub use strike::{
