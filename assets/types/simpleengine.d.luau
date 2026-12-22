@@ -162,8 +162,8 @@ declare wind: {
     source: (args: {id: EntityId?, name: string?, kind: string?, position: {number}?, direction: {number}?, radius: number?, speed: number?, height: number?, on: boolean?}) -> EntityId,
     -- Crée ou modifie un tissu dans le vent : "side" (drapeau), "top" (rideau) ou "corners" (voile).
     cloth: (args: {id: EntityId?, name: string?, position: {number}?, yaw: number?, size: {number}?, pins: string?, density: number?, colors: {{number}}?}) -> EntityId,
-    -- Vent en un point (m/s) ; exposure vaut 1 à découvert et 0 à l'abri.
-    at: (position: {number}) -> {speed: number, wind: {number}, mean_speed: number, mean_wind: {number}, beaufort: number, exposure: number, height: number, position: {number}},
+    -- Vent en un point (m/s) ; exposure vaut 1 à découvert et 0 à l'abri, sound donne la force du souffle, du sifflement et du feuillage (0 à 1).
+    at: (position: {number}) -> {speed: number, wind: {number}, mean_speed: number, mean_wind: {number}, beaufort: number, exposure: number, height: number, position: {number}, sound: {roar: number, whistle: number, whistle_hz: number, leaves: number}},
     -- Poussée du vent sur un objet, en newtons, avec son poids pour comparer.
     push: (id: EntityId) -> {newtons: number, weight: number, force: {number}, wind: {number}, velocity: {number}, id: EntityId},
 }

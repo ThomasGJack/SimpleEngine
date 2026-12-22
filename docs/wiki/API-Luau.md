@@ -882,9 +882,9 @@ log.info("drapeau", drapeau)
 
 ### wind.at
 
-`wind.at(position: {number}): {speed: number, wind: {number}, mean_speed: number, mean_wind: {number}, beaufort: number, exposure: number, height: number, position: {number}}`
+`wind.at(position: {number}): {speed: number, wind: {number}, mean_speed: number, mean_wind: {number}, beaufort: number, exposure: number, height: number, position: {number}, sound: {roar: number, whistle: number, whistle_hz: number, leaves: number}}`
 
-Vent en un point (m/s) ; exposure vaut 1 à découvert et 0 à l'abri.
+Vent en un point (m/s) ; exposure vaut 1 à découvert et 0 à l'abri, sound donne la force du souffle, du sifflement et du feuillage (0 à 1).
 
 ```lua
 function on_start(self: EntityId)
