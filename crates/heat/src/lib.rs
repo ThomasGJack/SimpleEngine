@@ -19,6 +19,7 @@ mod molten;
 pub mod room;
 pub mod solid;
 pub mod tank;
+pub mod wildfire;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -30,8 +31,8 @@ use glam::Vec3;
 use se_command::{EntityId, Signal, Signals};
 use se_core::{Engine, FixedStep};
 use se_ecs::{
-    CloudCover, Environment, Heat, HeatSource, HeatState, LiquidFlow, LiquidTank, LivingSky,
-    RealMaterial, RoomAir, SmokeFire, Spray, SprayAgent, Transform3d,
+    Climate, CloudCover, Environment, Heat, HeatSource, HeatState, LiquidFlow, LiquidTank,
+    LivingSky, RealMaterial, RoomAir, SmokeFire, Spray, SprayAgent, Transform3d, WildfireView,
 };
 use se_liquid::{Basins, FlowField, LiquidReport};
 use se_matter::{AIR_OXYGEN, Library, STEFAN_BOLTZMANN, Thermal};
@@ -47,6 +48,7 @@ pub use grid::{Block, Grid, Side, long_axis};
 
 pub use fire::Emitter;
 pub use solid::Exposure;
+pub use wildfire::light_plants;
 
 use fire::hotter;
 use molten::MoltenPools;
@@ -123,6 +125,7 @@ pub fn install_heat(engine: &mut Engine) {
     engine.world.insert_resource(Cache::default());
     engine.world.insert_resource(HeatReport::default());
     engine.add_fixed_systems(heat_step);
+    engine.add_fixed_systems(wildfire::wildfire_step);
 }
 
 /// Ce qui demande un calcul.
@@ -132,6 +135,7 @@ type AnyHeat = Or<(
     With<HeatSource>,
     With<Spray>,
     With<RoomAir>,
+    With<WildfireView>,
 )>;
 
 /// Air d'un endroit.
@@ -160,23 +164,23 @@ struct Rooms {
 
 impl Rooms {
     fn read(world: &mut World) -> Self {
-        let mut environments = world.query::<(&Environment, Option<&LivingSky>)>();
+        let mut environments =
+            world.query::<(&Environment, Option<&LivingSky>, Option<&Climate>)>();
         let found = environments.iter(world).next();
-        let environment = found.map(|(e, _)| *e);
+        let environment = found.map(|(e, ..)| *e);
+        let kelvin = found.map_or(Heat::ROOM, |(e, sky, climate)| {
+            273.15 + se_seasons::wildfire::FireWeather::now(e, climate, sky).air
+        });
         let rain = match found {
-            Some((env, Some(sky))) => {
+            Some((env, Some(sky), _)) => {
                 let now = SkyNow::new(sky, env);
                 Rain::Local(Box::new((sky.clone(), now.cover, now.updrafts)))
             }
-            Some((env, None)) => Rain::Even(f64::from(env.rain_rate())),
+            Some((env, None, _)) => Rain::Even(f64::from(env.rain_rate())),
             None => Rain::Even(0.0),
         };
         let outside = Air {
-            kelvin: match found {
-                Some((_, Some(sky))) => 273.15 + f64::from(sky.temperature),
-                Some((env, None)) => f64::from(env.air_temperature()),
-                None => f64::from(Heat::ROOM),
-            },
+            kelvin: f64::from(kelvin),
             oxygen: AIR_OXYGEN,
             wind: environment.map_or([0.0; 2], |e| e.wind),
         };
@@ -266,12 +270,13 @@ impl Rooms {
     }
 }
 
+/// Part rayonnée par un feu courant.
+const RADIANT_SHARE: f64 = 0.3;
+
 /// Tout ce qui flambe dans la scène : les objets en feu, puis les feux posés seuls
 /// ([`SmokeFire`]). [`Emitter::heat`] donne ce que chacun envoie sur une face.
 #[must_use]
 pub fn flames(world: &mut World) -> Vec<Emitter> {
-    /// Part rayonnée par un feu courant.
-    const RADIANT_SHARE: f64 = 0.3;
     /// Puissance d'un mètre carré de foyer (W/m²), pour un feu posé sans taille.
     const PER_AREA: f64 = 5.0e5;
     let mut burning = world.query::<(Entity, &Heat, &Transform3d)>();
@@ -299,6 +304,7 @@ pub fn flames(world: &mut World) -> Vec<Emitter> {
                 (entity, t.translation, radius.max(0.02), power)
             }),
     );
+    found.extend(wildfire::hearths(world));
     if found.is_empty() {
         return Vec::new();
     }
@@ -819,6 +825,18 @@ fn exchange_heat(
                 rooms.air(t.center).wind,
             ));
         }
+    }
+    // Prairies et forêts en feu, de plantation en plantation.
+    for (entity, base, radius, power) in wildfire::cells_alight(world) {
+        let wind = rooms.wind(base);
+        emitters.push(Emitter::fire(
+            entity,
+            base,
+            radius,
+            power,
+            RADIANT_SHARE,
+            wind,
+        ));
     }
     // Objets chauds, pour le contact : boîte, découpage et température de chaque cellule.
     let warm: Vec<Warm> = solids.iter().map(Warm::of).collect();

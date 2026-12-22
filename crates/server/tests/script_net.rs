@@ -209,7 +209,7 @@ fn a_resource_script_knows_every_component_of_the_server() {
     // L'animation, le corps mou et les véhicules sont installés après les ressources.
     const SCRIPT: &str = r#"--!strict
 function on_start()
-    entity.create({ Name = "décor", AnimGraph = { path = "anim/perso.seanimgraph" } })
+    entity.create({ Name = "décor", AnimGraph = { graph = "anim/perso.seanimgraph" } })
 end
 "#;
     let tmp = std::env::temp_dir().join(format!("se_script_registre_{}", std::process::id()));
@@ -231,13 +231,12 @@ end
     )
     .unwrap();
     for _ in 0..3 {
-        game.tick(Duration::from_millis(50));
+        game.tick();
     }
-    let engine = game.engine();
-    let graphs = engine
-        .world
+    let world = &mut game.engine.world;
+    let graphs = world
         .query::<&se_anim::graph::AnimGraph>()
-        .iter(&engine.world)
+        .iter(world)
         .count();
     assert_eq!(graphs, 1, "AnimGraph doit être connu des scripts");
     std::fs::remove_dir_all(&tmp).unwrap();

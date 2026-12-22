@@ -1,56 +1,93 @@
 # Publier et vendre son jeu
 
-## Ce que la licence te permet
+À la fin de cette page, tu auras un dossier prêt à distribuer et tu sauras ce que la licence te demande.
 
-SimpleEngine est un **logiciel libre**, sur le modèle de Blender : licence [GNU GPL v3](https://github.com/ThomasGJack/SimpleEngine/blob/main/LICENSE) avec l'[exception « Jeux libres »](https://github.com/ThomasGJack/SimpleEngine/blob/main/EXCEPTION-JEUX.md).
+## Ton jeu t'appartient
 
-- ✅ Tu peux **vendre ton jeu** partout (Steam, consoles, ton site), de toutes les façons (achat, abonnement, achats en jeu, publicité), **sans redevance**.
-- ✅ Le code de ton jeu et tes contenus (scènes, scripts, assets, histoire) **t'appartiennent** : tu n'as pas à les publier.
-- 🔁 Si tu **modifies le moteur lui-même** et que tu le distribues (seul ou dans ton jeu), tu publies le code de **tes modifications du moteur** sous la même licence. Ton jeu reste fermé si tu veux.
-- 📝 Dans ton jeu : mets « Fait avec SimpleEngine », la ligne `Required Notice:` de l'exception et le lien vers le code source du moteur (dans les crédits ou un fichier de licences).
-- 🔀 Un fork du moteur doit garder la mention « Basé sur SimpleEngine » et prendre un autre nom : le nom et le logo sont réservés ([`TRADEMARK.md`](https://github.com/ThomasGJack/SimpleEngine/blob/main/TRADEMARK.md)).
+Tu peux vendre ton jeu où tu veux et comme tu veux : achat, abonnement, publicité, achats dans le jeu. Tu ne dois **aucune redevance**, quel que soit ton revenu. Ton code, tes scènes et tes images restent à toi, et tu n'as pas à les publier.
 
-Ce résumé n'a pas de valeur juridique : seuls `LICENSE` et `EXCEPTION-JEUX.md` font foi.
+Le moteur, lui, est un logiciel libre : licence [GNU GPL v3](https://github.com/ThomasGJack/SimpleEngine/blob/main/LICENSE) avec l'[exception « Jeux libres »](https://github.com/ThomasGJack/SimpleEngine/blob/main/EXCEPTION-JEUX.md).
+
+| Situation | Ce que tu dois faire |
+|---|---|
+| Tu distribues un jeu | ajouter la mention ci-dessous |
+| Tu as modifié le moteur utilisé par ton jeu | en plus, publier tes modifications du moteur sous la même licence |
+| Tu distribues un moteur ou un outil tiré de SimpleEngine | publier tout son code source, lui donner un autre nom et écrire « Basé sur SimpleEngine », avec le lien du dépôt |
+
+Ce résumé n'a pas de valeur juridique : seuls les deux textes de licence font foi.
+
+### La mention à ajouter
+
+Le build ne l'ajoute pas pour toi. Copie ce texte dans les crédits du jeu, ou dans un fichier `LICENCES.txt` à côté de l'exécutable :
+
+```text
+Ce jeu utilise SimpleEngine.
+Required Notice: Copyright (c) 2026 Thomas G. (SimpleGames) et les contributeurs de SimpleEngine — https://github.com/ThomasGJack/SimpleEngine
+Code source du moteur : https://github.com/ThomasGJack/SimpleEngine
+```
+
+Si tu as modifié le moteur, remplace la dernière adresse par celle de ta version. Tu peux aussi afficher « Fait avec SimpleEngine » et le logo, sans le déformer ni laisser croire à un partenariat : voir [les règles du nom et du logo](https://github.com/ThomasGJack/SimpleEngine/blob/main/TRADEMARK.md).
+
+Vérifie aussi la licence des images, sons et modèles que tu n'as pas faits toi-même.
 
 ## Construire ton jeu
 
-Dans l'éditeur, clique sur **Build**. Le résultat est dans le dossier `dist` du projet : aucun outil à installer.
+Dans l'éditeur, clique sur **Build** (Ctrl+B). Le résultat est dans `dist`, dans le dossier de ton projet : le programme du jeu, sans éditeur ni accès pour une IA, et tes fichiers réunis dans `data.sepak`. Il se lance sur un PC où rien d'autre n'est installé.
 
-Pour un projet multijoueur, le build contient deux dossiers : `game`, à donner aux joueurs, et `serveur`, à lancer sur la machine qui accueille la partie. L'adresse que rejoint le jeu est dans `game/multijoueur.toml`.
+Le build est fait pour ton système. Pour les autres, voir [Plateformes](Plateformes).
 
-En ligne de commande, pour automatiser :
+Un jeu en ligne donne deux dossiers :
+
+| Dossier | Pour qui |
+|---|---|
+| `game` | les joueurs ; l'adresse du serveur est dans `multijoueur.toml` |
+| `serveur` | la machine qui accueille la partie, voir [Déployer un serveur](Deployer-un-serveur) |
+
+Pour automatiser, depuis les sources du moteur :
 
 ```bash
-sebuild mon_jeu.seproj --out dist/MonJeu            # Windows
-sebuild mon_jeu.seproj --out dist/MonJeu --steam    # avec Steam
+cargo run --release -p se_build --bin sebuild -- mon_jeu.seproj --out dist/MonJeu
 ```
 
-Le build produit un dossier prêt à distribuer : le runtime du jeu (sans éditeur ni MCP), tes assets dans une archive `data.sepak`, et ce qu'il faut pour Steam. Le jeu se lance sur un PC sans Rust ni outils installés.
+Les chemins de ton ordinateur, donc le nom de ton compte, sont retirés des programmes. Pour un programme que tu compiles toi-même, utilise `sebuild --cargo build --release -p …`, puis `sebuild --check fichier`.
 
-L'exécutable ne contient aucun chemin de ton ordinateur, donc pas le nom de ton compte : `sebuild` les remplace et le vérifie. Si tu compiles toi-même un programme à distribuer, passe par `sebuild --cargo build --release -p …`, puis `sebuild --check fichier`.
+### Avant de distribuer
 
-## Android
-
-1. Dans l'éditeur, clique sur **Build Android**. Le fichier `.apk` est dans `dist/android/game`.
-2. Copie-le sur ton téléphone et ouvre-le. Android demande d'autoriser l'installation depuis cette source.
-3. Joue. Les manches et les boutons apparaissent dès que tu touches l'écran.
-
-En ligne de commande : `sebuild mon_jeu.seproj --platform android`.
-
-- **Garde une copie de ta clé de signature.** Elle est créée au premier build, et le bilan du build indique son dossier. Sans elle, tes joueurs ne pourront plus mettre ton jeu à jour. Ne la mets pas dans ton projet.
-- Choisis l'identifiant de l'application avant de publier : voir [Projet sur téléphone](Formats-de-fichiers#projet-sur-téléphone).
-- Il faut Android 9 ou plus récent.
-- Un jeu en ligne rejoint le serveur de son `[multiplayer]` : `address` doit être l'adresse de ce serveur, pas `127.0.0.1`, qui désigne le téléphone lui-même.
-- Google Play demande un autre format (`.aab`), pas encore produit.
+1. Copie le dossier sur un autre ordinateur et joue une partie entière.
+2. Vérifie la mention de licence.
+3. Compresse le dossier en `.zip` pour un site comme itch.io, ou suis la partie Steam.
 
 ## Steam
 
-L'intégration Steam (succès, Steam Cloud, overlay) est dans `se_platform`, derrière l'option de compilation `steam`. Le build `--steam` ajoute `steam_api64.dll` et des scripts `steamcmd` pour envoyer la version sur Steam.
+Renseigne ton identifiant dans le `.seproj` :
 
-## Suivre son jeu
+```toml
+[steam]
+app_id = 480              # 480 est l'identifiant de test de Steam
+depot_id = 481            # dépôt Windows
+linux_depot_id = 482      # facultatif
+require_steam = false     # true : le jeu doit être lancé par Steam
+```
 
-Plantages, niveaux abandonnés et parties en ligne sans Steam, avec l'accord des joueurs : voir [Suivre son jeu](Suivre-son-jeu).
+Puis construis avec l'option `--steam`. Le build ajoute la bibliothèque de Steam et des scripts pour `steamcmd`, l'outil de Valve qui envoie une version. Le compte Steamworks et ses frais sont à ta charge.
 
-## Serveurs en ligne
+Le moteur sait utiliser les succès, les sauvegardes Steam Cloud et l'overlay. Les achats dans le jeu avec de l'argent réel ne sont pas actifs.
 
-Pour un jeu multijoueur, déploie ton serveur : voir [Déployer un serveur](Deployer-un-serveur).
+## Android
+
+1. Choisis l'identifiant de ton application avant la première publication, car il ne change plus ensuite : voir [les réglages du téléphone](Formats-de-fichiers#téléphone).
+2. Clique sur **Build Android**. Le fichier `.apk` est dans `dist/android/game`. Depuis les sources du moteur, il faut le NDK d'Android ; un moteur installé contient déjà le nécessaire.
+3. Copie le fichier sur ton téléphone et ouvre-le. Android demande d'autoriser l'installation depuis cette source.
+
+> [!IMPORTANT]
+> Garde une copie de ta clé de signature, hors de ton projet. Elle est créée au premier build, qui indique son dossier. Sans elle, tes joueurs ne pourront plus mettre ton jeu à jour.
+
+Il faut Android 9 ou plus récent. Google Play demande un autre format, `.aab`, que le moteur ne produit pas encore : distribue l'`.apk` toi-même.
+
+Pour un jeu en ligne, `address` dans `[multiplayer]` doit être l'adresse de ton serveur. `127.0.0.1` désigne le téléphone lui-même.
+
+## Après la sortie
+
+Tu peux savoir où tes joueurs s'arrêtent et ce qui fait planter ton jeu, avec leur accord : voir [Suivre son jeu](Suivre-son-jeu). Pour accepter les créations des joueurs, voir [Mods](Mods).
+
+**Suite :** [Plateformes](Plateformes) · [Suivre son jeu](Suivre-son-jeu) · [Déployer un serveur](Deployer-un-serveur)

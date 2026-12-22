@@ -70,7 +70,7 @@ const USUAL: &[(&str, &str)] = &[
 
 /// Composants gérés par le moteur pendant la partie (ou par l'arbre de la Hiérarchie) : les ajouter
 /// à la main n'a pas de sens, le menu ne les propose pas.
-pub const ENGINE_COMPONENTS: [&str; 45] = [
+pub const ENGINE_COMPONENTS: [&str; 49] = [
     "Bolt",
     "Cable",
     "CameraFollow",
@@ -85,6 +85,8 @@ pub const ENGINE_COMPONENTS: [&str; 45] = [
     "FlowField",
     "GasPiston",
     "Held",
+    "Helm",
+    "HelmKeys",
     "HerdMember",
     "IceCover",
     "Interaction",
@@ -116,6 +118,8 @@ pub const ENGINE_COMPONENTS: [&str; 45] = [
     "TerrainWear",
     "VehicleRigging",
     "WetFilm",
+    "Wildfire",
+    "WildfireView",
 ];
 
 /// Valeur de départ d'un composant ajouté depuis l'Inspecteur ou par l'IA : complète, prête à être réglée.

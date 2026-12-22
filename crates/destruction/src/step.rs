@@ -62,6 +62,10 @@ const CREEP: (f32, f32) = (20.0, 8.0);
 const SUPPORT: (f32, f32) = (0.01, 0.999);
 /// Un morceau tombé si bas a quitté la scène.
 const ABYSS: f32 = -2000.0;
+/// Un morceau plus loin que cela de son objet (m) disparaît : le réseau ne décrit pas plus loin.
+const FAR: f32 = 127.0;
+/// Vitesse (m/s) sous laquelle l'air ne freine plus un morceau.
+const BREEZE: f32 = 1.0;
 /// Cassures gardées pour les outils.
 const HISTORY: usize = 32;
 
@@ -531,6 +535,9 @@ pub fn before_physics(world: &mut World, any: &mut QueryState<(), AnyBreakable>)
         }
         predict(world, physics, ruins, &limits, dt, gravity);
         push_shards(world, physics, ruins, dt, gravity);
+        if gravity != Vec3::ZERO {
+            slow_in_air(world, physics, ruins, dt);
+        }
         for live in ruins.live.values_mut() {
             for (pace, handle) in live.pace.iter_mut().zip(&live.bodies) {
                 let body = handle.and_then(|h| physics.rapier().bodies.get(h));
@@ -1068,8 +1075,15 @@ fn predict(
                 cast(physics, s, 1.0, &|_, _| true)
             } else {
                 cast(physics, s, 1.0, &target).filter(|(t, hit)| {
+                    // Deux planches à la même distance ne se cachent pas l'une l'autre, et un
+                    // piéton poussé par une voiture ne protège pas le mur.
+                    let person = CollisionMask::ALL
+                        .groups(CollisionLayer::Character)
+                        .memberships;
                     let blocks = |e: Entity, c: &rp::Collider| {
                         e != hit.entity
+                            && !target(e, c)
+                            && c.collision_groups().memberships != person
                             && c.parent().is_none_or(|b| {
                                 physics
                                     .rapier()
@@ -1229,7 +1243,8 @@ fn collide(
             } else if s.heavy {
                 // Une voiture est menée par son propre calcul : elle reçoit l'élan perdu.
                 let lost = approach * (1.0 - left.clamp(0.0, 1.0).sqrt());
-                physics.give_reaction(s.entity, hit.normal * (lost * s.mass));
+                let impulse = hit.normal * (lost * s.mass);
+                physics.give_reaction(s.entity, impulse, hit.point.as_dvec3());
             }
         }
     }
@@ -1522,6 +1537,8 @@ pub(crate) fn break_up(
     let look = look_of(world, ruins, entity);
     let mut e = world.entity_mut(entity);
     e.remove::<(Breakable, Collider3d, RigidBody3d, Model3d)>();
+    // Sinon l'objet entier cache encore ce qu'il y a derrière lui jusqu'au prochain pas.
+    physics.withdraw(entity);
     // Un mur en morceaux n'étouffe plus les sons, et ce n'est plus une pièce de construction.
     forget(
         &ruins.registry,
@@ -1715,6 +1732,27 @@ pub(crate) fn loosen(
     }
     live.seen = stamps(world, entity);
     free
+}
+
+/// Freine les morceaux en vol : `v / (1 + k v dt)` est la solution exacte de `dv/dt = −k v²`.
+fn slow_in_air(world: &World, physics: &mut Physics3d, ruins: &Ruins, dt: f32) {
+    let bodies = &mut physics.rapier_mut().bodies;
+    for (entity, live) in &ruins.live {
+        let Some(density) = world.get::<Rubble>(*entity).map(|r| r.density) else {
+            continue;
+        };
+        for (shard, handle) in live.pattern.shards.iter().zip(&live.bodies) {
+            let Some(body) = handle.and_then(|h| bodies.get_mut(h)) else {
+                continue;
+            };
+            let speed = single(body.linvel().length());
+            if speed < BREEZE || body.is_sleeping() || !body.is_dynamic() {
+                continue;
+            }
+            let kept = 1.0 / (1.0 + shard.drag(density) * speed * dt);
+            body.set_linvel(body.linvel() * f64::from(kept), false);
+        }
+    }
 }
 
 /// Poussée des liquides sur les morceaux détachés.
@@ -2233,8 +2271,13 @@ fn enforce_budget(world: &mut World, physics: &mut Physics3d, ruins: &mut Ruins,
         ) else {
             continue;
         };
+        let center = world.get::<Transform3d>(*entity).map(|t| {
+            let at = t.position();
+            (at - local_origin(at)).as_vec3()
+        });
         all.extend(shards.loose.iter().map(|s| {
-            let lost = s.position.y.is_nan() || s.position.y < ABYSS;
+            let away = (s.position - center.unwrap_or_default()).abs();
+            let lost = !away.is_finite() || away.max_element() > FAR || s.position.y < ABYSS;
             (!lost, !s.resting, rubble.broken_at, s.shard, *entity)
         }));
     }

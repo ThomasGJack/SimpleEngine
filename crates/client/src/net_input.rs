@@ -36,7 +36,7 @@ const BUTTONS: [(&[KeyCode], u8); 8] = [
 ];
 
 /// Touches de la partie en ligne qu'une commande tactile peut enfoncer.
-const KEYS: [KeyCode; 23] = [
+const KEYS: [KeyCode; 25] = [
     KeyCode::KeyW,
     KeyCode::KeyA,
     KeyCode::KeyS,
@@ -55,8 +55,10 @@ const KEYS: [KeyCode; 23] = [
     KeyCode::KeyE,
     KeyCode::KeyC,
     KeyCode::KeyX,
+    KeyCode::KeyG,
     KeyCode::KeyH,
     KeyCode::KeyM,
+    KeyCode::KeyO,
     KeyCode::Digit1,
     KeyCode::Digit2,
     KeyCode::Digit3,
@@ -64,7 +66,7 @@ const KEYS: [KeyCode; 23] = [
 
 /// Boutons de la disposition fournie : touche, texte, place. Plusieurs partagent une touche ou
 /// une place : la situation du joueur choisit ([`situation`]).
-const TOUCH_BUTTONS: [(KeyCode, &str, [f32; 2]); 26] = [
+const TOUCH_BUTTONS: [(KeyCode, &str, [f32; 2]); 35] = [
     (KeyCode::Space, "Sauter", [0.86, 0.84]),
     (KeyCode::Space, "Frein", [0.86, 0.84]),
     (KeyCode::KeyE, "Agir", [0.765, 0.72]),
@@ -91,6 +93,15 @@ const TOUCH_BUTTONS: [(KeyCode, &str, [f32; 2]); 26] = [
     (KeyCode::Digit3, "3", [0.73, 0.32]),
     (KeyCode::KeyH, "Aide", [0.59, 0.12]),
     (KeyCode::KeyM, "Carte", [0.50, 0.12]),
+    (KeyCode::KeyF, "Embarquer", [0.945, 0.68]),
+    (KeyCode::KeyF, "Débarquer", [0.945, 0.68]),
+    (KeyCode::KeyF, "Piloter", [0.945, 0.68]),
+    (KeyCode::KeyF, "Quitter", [0.945, 0.68]),
+    (KeyCode::Space, "Avancer", [0.945, 0.40]),
+    (KeyCode::KeyX, "Reculer", [0.85, 0.52]),
+    (KeyCode::KeyC, "Larguer", [0.59, 0.12]),
+    (KeyCode::KeyO, "Orbite", [0.68, 0.12]),
+    (KeyCode::KeyG, "Se poser", [0.77, 0.12]),
 ];
 
 /// Commandes utiles au joueur en ce moment : touche et texte du bouton.
@@ -111,12 +122,28 @@ pub fn move_input(pressed: &HashSet<KeyCode>) -> MoveInput {
     MoveInput::new(x, y).with_buttons(buttons)
 }
 
+/// Entrée d'un joueur : ses touches là où il est. Aux commandes d'un vaisseau, O et G parlent à
+/// l'ordinateur de bord comme en solo ; Maj et Ctrl n'y font rien.
+#[must_use]
+pub fn player_input(session: &NetSession, pressed: &HashSet<KeyCode>) -> MoveInput {
+    let mut input = move_input(pressed);
+    if session.piloted_ship().is_some() {
+        input.buttons &= !(BUTTON_SPRINT | BUTTON_SLOW);
+        for (code, bit) in [(KeyCode::KeyO, BUTTON_SPRINT), (KeyCode::KeyG, BUTTON_SLOW)] {
+            if pressed.contains(&code) {
+                input.buttons |= bit;
+            }
+        }
+    }
+    input
+}
+
 /// Commandes utiles : ce que le joueur peut faire là où il est.
 #[must_use]
 pub(crate) fn situation(session: &mut NetSession) -> Useful {
     use KeyCode::{
-        ControlLeft, Digit1, Digit2, Digit3, KeyC, KeyE, KeyF, KeyH, KeyM, KeyQ, KeyX, ShiftLeft,
-        Space,
+        ControlLeft, Digit1, Digit2, Digit3, KeyC, KeyE, KeyF, KeyG, KeyH, KeyM, KeyO, KeyQ, KeyX,
+        ShiftLeft, Space,
     };
     let at = session.player_position_3d();
     // Bouton de course : seulement si le jeu l'a réglée.
@@ -125,6 +152,20 @@ pub(crate) fn situation(session: &mut NetSession) -> Useful {
         .character()
         .and_then(|c| c["character"]["sprint_speed"].as_f64())
         .is_some_and(|factor| factor > 1.0);
+    let ship = session.ship_key();
+    if session.piloted_ship().is_some() {
+        let mut useful = vec![
+            (Space, "Avancer"),
+            (KeyX, "Reculer"),
+            (KeyQ, "Lacet <"),
+            (KeyE, "Lacet >"),
+            (KeyC, "Larguer"),
+            (KeyO, "Orbite"),
+            (KeyG, "Se poser"),
+        ];
+        useful.extend(ship.map(|text| (KeyF, text)));
+        return useful;
+    }
     let world = &mut session.engine.world;
     let driven = session
         .vehicles
@@ -184,6 +225,8 @@ pub(crate) fn situation(session: &mut NetSession) -> Useful {
         }
         if se_vehicle::nearest_free_vehicle(world, at).is_some() {
             useful.push((KeyF, "Monter"));
+        } else if let Some(text) = ship {
+            useful.push((KeyF, text));
         }
     }
     if session.city.decor().is_some() {
