@@ -261,7 +261,7 @@ Tests : `crates/liquid/tests/criterion.rs` (lois et critère), `crates/client/te
 | `storm`, `thunder` | `crates/sky/src/storm.rs`, `thunder.rs` | `Strike` (`flash`, `nearest_point`, `thunder_delay`, `thunder`), `strikes`, `Thunder`, `THUNDER_RATE`, `HEARD_WITHIN` | Éclairs, lumière, et son du tonnerre calculé depuis la forme de l'éclair |
 | `wet` | `crates/sky/src/wet.rs` | `films`, `film_step`, `evaporation`, `rewound`, `FILM` | Eau laissée au sol, puis séchage |
 
-État : `se_ecs::LivingSky` (`crates/ecs/src/living_sky.rs`), sur l'entité de l'`Environment`. Affichage : `crates/client/src/living_view.rs` puis `three::clouds`. Tests : `crates/client/tests/ciel_mcp.rs` (critère par MCP), `crates/render/tests/nuages.rs` (écart avec la référence), `crates/audio/tests/thunder.rs`, `crates/server/tests/environment.rs` (joueur arrivé en retard).
+État : `se_ecs::LivingSky` (`crates/ecs/src/living_sky.rs`), sur l'entité de l'`Environment`. Affichage : `crates/look/src/living.rs` (`LivingView`, `weather_at`, commun au bureau et au navigateur) puis `three::clouds`. Tests : `crates/client/tests/ciel_mcp.rs` (critère par MCP), `crates/render/tests/nuages.rs` (écart avec la référence), `crates/audio/tests/thunder.rs`, `crates/server/tests/environment.rs` (joueur arrivé en retard).
 
 ### heat (`se_heat`)
 

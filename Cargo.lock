@@ -6166,6 +6166,7 @@ dependencies = [
  "glam 0.34.3",
  "se_ecs",
  "se_render",
+ "se_sky",
 ]
 
 [[package]]
@@ -6825,6 +6826,7 @@ dependencies = [
  "se_look",
  "se_net",
  "se_render",
+ "se_sky",
  "se_terrain",
  "se_walk",
  "se_wind",
