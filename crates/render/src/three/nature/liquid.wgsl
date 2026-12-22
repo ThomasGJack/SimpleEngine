@@ -587,7 +587,8 @@ fn fs_water(in: WaterOut) -> LiquidOut {
     if layer.z < 0.5 {
         let down = refract(-v, n, 1.0 / layer.y);
         // Vers le large, la vraie profondeur de l'endroit ; ailleurs, celle de l'étendue.
-        let below = select(liquid.size.y, thick + 0.5, running);
+        // Un peu plus loin que le fond : arrêté pile dessus, le rayon le toucherait un pixel sur deux.
+        let below = select(liquid.size.y, thick, running) + 0.5;
         // Derrière une goutte, on voit au loin à travers elle.
         let bottom = select(below / max(-down.y, 0.05), 3.0, beads);
         var hit = trace(in.world, down, min(bottom, FAR_UNDER_WATER), 40);
@@ -626,9 +627,24 @@ fn fs_water(in: WaterOut) -> LiquidOut {
             // Même chemin dans l'eau que si le rayon avait touché : sinon l'image se pointille.
             let path = thick / max(-down.y, 0.05) + thick;
             body = ground * transmission(layer, path) + glow(layer, thick) * light;
+        } else {
+            // Le rayon est sorti de l'image avant le fond : ce qui est dessiné droit derrière l'eau.
+            let straight = to_uv(nature.view_proj * vec4<f32>(in.world, 1.0));
+            let depth = load_depth(straight);
+            if depth < 1.0 {
+                let floor_point = drawn_point(straight, depth);
+                let under = in.world.y - floor_point.y;
+                if under > 0.0 {
+                    let ground = textureSampleLevel(background, linear_sampler, straight, 0.0).rgb;
+                    let path = under / max(-down.y, 0.05) + under;
+                    body = ground * transmission(layer, path) + glow(layer, under) * light;
+                }
+            }
         }
         color += body * (1.0 - f);
-        var foam = smoothstep(0.55, 0.95, in.crest) * 0.7;
+        // Une crête ne blanchit que si la vague est assez haute pour déferler : un clapot de
+        // quelques centimètres n'a pas de moutons.
+        var foam = smoothstep(0.55, 0.95, in.crest) * 0.7 * smoothstep(0.1, 0.4, liquid.flow.z);
         if in.stream.w > 0.0 {
             // Bulles : des trous de plus en plus petits quand l'eau blanchit.
             let grain = drifting(in.world.xz, in.stream.xy, time, 4.0);
