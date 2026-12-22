@@ -112,7 +112,7 @@ pub struct Frame3d<'a> {
     pub upscaling: Upscaling,
     /// Phase 24 : ombres du soleil ray tracées (ignoré sur un GPU sans ray tracing).
     pub ray_traced_shadows: bool,
-    /// Lumières ponctuelles (phase 20) : les [`MAX_POINT_LIGHTS`] premières sont utilisées,
+    /// Lumières ponctuelles (phase 20) : les [`MAX_POINT_LIGHTS`] plus importantes sont utilisées,
     /// les [`MAX_SHADOWED_POINT_LIGHTS`] premières avec `shadows` projettent des ombres.
     pub point_lights: &'a [PointLight],
     /// Position de la sonde de réflexion (phase 20) ; `None` : au centre de la scène.

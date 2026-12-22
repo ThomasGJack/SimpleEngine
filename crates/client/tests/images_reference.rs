@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 
 use client::capture::Capturer;
 use se_core::Engine;
+use se_ecs::{RenderQuality, RenderSettings};
 use se_mcp::ScreenshotRequest;
 use se_render::{CompareSettings, ImageData, TextureFilter, compare_images};
 
@@ -57,6 +58,20 @@ fn scenes_still_look_like_their_reference_image() {
     for (name, scene, view) in SCENES {
         let mut engine = Engine::new(20.0).unwrap();
         engine.load_scene(assets.join(scene)).unwrap();
+        // Sans réglages, une scène prend la qualité conseillée pour la carte : basse en rendu
+        // logiciel, haute sur une RTX. Les références sont en qualité basse.
+        let world = &mut engine.world;
+        if world
+            .query::<&RenderSettings>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn(RenderSettings {
+                quality: Some(RenderQuality::Low),
+                ..RenderSettings::default()
+            });
+        }
         let mut capturer = Capturer::new(assets.clone(), TextureFilter::Linear);
         let request = ScreenshotRequest {
             width: 320,
