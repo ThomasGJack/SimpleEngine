@@ -1,19 +1,38 @@
+<!--page-lot-->
 # Un jeu accessible à tous
 
-Beaucoup de joueurs voient mal, entendent mal ou jouent d'une seule main. SimpleEngine s'occupe du plus gros : il te reste à vérifier ton jeu et à corriger ce qu'il signale.
+Tu sauras donner aux joueurs des options pour mieux voir, entendre et jouer, puis trouver ce qui gêne encore dans ton jeu.
+
+Certains joueurs voient mal, entendent mal ou jouent d'une seule main. SimpleEngine fournit les réglages et les vérifications ; il te reste à corriger ce qu'elles signalent.
 
 ## Donner les options au joueur
 
-Demande à l'IA : « ajoute les options d'accessibilité ». Elle importe les écrans du moteur (`ui_import_template options`). Le joueur y trouve :
+Demande à l'IA : « ajoute les options d'accessibilité ». Elle importe les écrans du moteur (`ui_import_template options`).
 
-- **Accessibilité :** taille du texte, contraste élevé, filtre pour daltoniens, sous-titres, sons écrits à l'écran, moins de mouvement.
-- **Commandes adaptées :** jouer d'une seule main, basculer au lieu de maintenir, répéter sans marteler, ignorer les appuis involontaires, aide à la visée, jeu ralenti en solo.
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/lot-commandes-adaptees.jpg" alt="L'écran Commandes adaptées : jouer d'une main, basculer, répéter, aide à la visée, vitesse du jeu" width="760"></p>
 
-Ses choix sont gardés d'une partie à l'autre. Tes scripts ne changent pas : ils lisent les mêmes actions.
+| Écran | Réglages |
+|---|---|
+| **Accessibilité** | Taille du texte, sous-titres et leur fond, sons montrés à l'écran, mode daltonien, contraste élevé, réduire les animations |
+| **Commandes adaptées** | Jouer d'une seule main, un appui au lieu de maintenir, répéter tant que le bouton est tenu, durée d'appui, ignorer les appuis en double, aide à la visée, vitesse du jeu en solo |
+
+Ses choix sont gardés d'une partie à l'autre. Tes scripts ne changent pas : ils lisent les mêmes [actions](Commandes-et-manettes).
+
+Pour jouer d'une main, les actions hors de portée sont rapprochées. Quand la place manque, une touche fait passer à un second jeu de commandes, affiché en bas de l'écran.
 
 ## Choisir les réglages de départ
 
-Les valeurs de départ sont dans `assets/input.toml` :
+L'affichage se règle dans `assets/accessibility.toml`, par exemple avec « agrandis le texte de moitié par défaut » (`set_accessibility`) :
+
+```toml
+version = 1
+text_scale = 1.5
+subtitles = true
+sound_captions = true
+color_filter = "deuteranopia"   # none, protanopia, deuteranopia, tritanopia, grayscale
+```
+
+Les commandes sont dans `assets/input.toml` (`set_input_assist`) :
 
 ```toml
 [assist]
@@ -22,24 +41,35 @@ auto_repeat = ["fire"]   # tirer en gardant le bouton enfoncé
 aim_assist = 0.3         # de 0 (aucune aide) à 1
 ```
 
-L'IA les règle avec `set_input_assist`. L'aide à la visée s'accroche aux entités qui portent le composant `AimTarget`.
+L'aide à la visée s'accroche aux entités qui portent le composant `AimTarget`.
+
+## Sous-titres et sons importants
+
+```lua
+ui.subtitle("Le port est fermé.", "Ana")
+ui.caption("Une porte grince à gauche")
+```
+
+Pour un son placé dans le monde, écris sa légende dans la source : `caption` de l'`AudioEmitter`. Elle s'affiche avec sa direction si le joueur a activé l'option. Une légende vide (`""`) cache un son sans intérêt.
 
 ## Lecteur d'écran
 
-Les menus et les textes du HUD sont lus par le lecteur d'écran du système (Narrateur ou NVDA sous Windows) dès qu'il est allumé. L'éditeur aussi. Deux choses à faire de ton côté :
+Un lecteur d'écran est un logiciel qui lit l'écran à voix haute, comme le Narrateur ou NVDA sous Windows. Dès qu'il est allumé, il lit les menus et l'affichage du jeu, ainsi que l'éditeur. Deux choses à faire de ton côté :
 
-- donne une description aux images utiles : champ `alt` d'une image dans un écran `.seui` ;
+- donne une description aux images utiles, dans le champ `alt` d'un écran `.seui` ;
 - écris un vrai texte sur tes boutons, pas seulement une icône.
 
 `read_screen_aloud` montre ce que le joueur entendra.
 
-## Sons importants
-
-Une alarme ou un pas derrière soi compte autant qu'une image. Écris une légende sur la source (`caption` de l'`AudioEmitter`) : elle s'affiche avec sa direction quand le joueur a activé l'option. Une légende vide (`""`) cache un son sans intérêt.
-
 ## Vérifier son jeu
 
 - « Vérifie l'accessibilité de mon jeu » : `check_accessibility` liste les textes peu lisibles, les images sans description, les sons sans légende et les actions impossibles à la manette, avec la correction à faire.
-- « Mon alarme est-elle dangereuse ? » : `check_flashes` regarde le jeu tourner et signale plus de trois flashs par seconde, qui peuvent déclencher une crise d'épilepsie.
+- « Mon alarme est-elle dangereuse ? » : `check_flashes` fait tourner le jeu et signale plus de trois flashs par seconde sur une grande zone, qui peuvent déclencher une crise d'épilepsie. Place d'abord le jeu juste avant l'effet.
 
-Ces outils trouvent beaucoup de défauts, pas tous. Fais essayer ton jeu par des personnes concernées dès que tu le peux.
+## Limites
+
+- Ces outils trouvent beaucoup de défauts, pas tous. Fais essayer ton jeu par des personnes concernées dès que tu le peux.
+- La vitesse du jeu ne se ralentit qu'en solo : en ligne, tout le monde partage le même temps.
+- « Réduire les animations » coupe les effets du moteur. Une secousse de caméra écrite dans tes scripts reste à ta charge.
+
+Suite : [Interface en jeu](Interface-en-jeu) · [Commandes et manettes](Commandes-et-manettes) · [Son et musique](Son-et-musique)

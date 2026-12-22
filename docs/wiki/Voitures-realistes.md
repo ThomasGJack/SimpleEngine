@@ -2,6 +2,10 @@
 
 Une voiture de SimpleEngine peut être simulée pièce par pièce : pneus, suspension, freins, moteur, boîte, aérodynamique. Tu choisis un modèle, tu règles ce que tu veux, et l'IA vérifie le résultat au banc d'essai.
 
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/course-pluie.jpg" alt="Voiture de course sous la pluie, compteur à 122 km/h" width="760"></p>
+
+*La pluie de la scène mouille la route, et les pneus réalistes accrochent moins.*
+
 ## Choisir une voiture
 
 « Mets une sportive ici », « ajoute un camion », « fais-moi un jeu de course réaliste en montagne ».
@@ -18,13 +22,15 @@ Une voiture de SimpleEngine peut être simulée pièce par pièce : pneus, suspe
 | `piste` | voiture de course légère, pneus lisses, sans aides |
 | `camion` | porteur de 12 tonnes, huit rapports |
 
-L'outil est `vehicle_spawn` avec `preset`. Dans un [jeu de voiture](Tutoriel-jeu-de-voiture), le mot « réaliste » suffit.
+L'IA utilise l'outil `vehicle_spawn` avec le réglage `preset`. Dans un [jeu de voiture](Tutoriel-jeu-de-voiture), le mot « réaliste » suffit.
 
 ## Facile ou réaliste
 
 Le réglage `arcade` va de 0 (réaliste) à 1 (très facile). 0,5 garde le poids de la voiture tout en pardonnant les erreurs. Les aides se règlent aussi une par une, de 0 à 1 : `abs`, `traction_control` (antipatinage), `stability_control` (trajectoire), `steer_help` (braquage au clavier).
 
 ## Régler
+
+Demande-le avec tes mots, ou donne le nom du réglage à l'IA.
 
 | Tu veux | Réglages |
 |---|---|
@@ -36,7 +42,7 @@ Le réglage `arcade` va de 0 (réaliste) à 1 (très facile). 0,5 garde le poids
 | Tenir à grande vitesse | `downforce_front`, `downforce_rear` |
 | Pas de dégâts | `damage_rate` à 0 |
 
-`vehicle_set_params` donne la liste complète avec la valeur de départ de chaque réglage. Tout s'annule.
+L'outil `vehicle_set_params` change ces réglages, et `vehicle_status` montre la liste complète avec les valeurs de la voiture. Tout s'annule.
 
 ## Essayer un réglage
 
@@ -56,7 +62,11 @@ Après dix freinages de suite, les disques dépassent 500 °C et la même voitur
 - Deux véhicules qui se percutent réagissent selon leur masse, leur vitesse et l'endroit du choc. Tous les joueurs voient le même choc.
 - Un choc à l'avant affaiblit le moteur et freine la voiture dans l'air ; un choc sur le côté la fait tirer d'un côté, et un choc violent près d'une roue crève son pneu. `vehicle_status` montre les dégâts, `vehicle_set_params` avec `repair: true` répare.
 - Un pneu trop chaud ou trop usé éclate.
+- Un pneu percé se vide peu à peu, puis la voiture roule sur la jante. L'outil `vehicle_tyre` crève, gonfle ou remplace un pneu.<!--lot-->
 
 ## À savoir
 
-Les camions ont deux essieux. Remorques, engins, motos et bateaux réalistes viendront avec les phases 167 et 168 ; les avions sont dans l'[atelier](Atelier-de-vehicules).
+- Les camions ont deux essieux.
+- Pour les remorques, les motos, les engins, les bateaux et les avions, voir l'[atelier de véhicules](Atelier-de-vehicules).<!--lot-->
+
+Suite : [Jeu de voiture](Tutoriel-jeu-de-voiture) ou [Physique et matières](Physique-et-matieres).

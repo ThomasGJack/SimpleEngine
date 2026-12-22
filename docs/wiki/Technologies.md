@@ -1,95 +1,113 @@
-# Les technologies du moteur
+# Technologies
 
-SimpleEngine assemble des bibliothèques libres reconnues, chacune choisie pour une raison précise. Cette page explique **ce que fait chaque brique et pourquoi elle est là**.
+SimpleEngine réunit des bibliothèques libres et des systèmes écrits pour lui. Cette page dit ce que fait chacun, pourquoi il est là et où il en est vraiment.
 
-## Le langage : Rust
+## Écrites pour SimpleEngine
 
-**Rust** est un langage compilé, aussi rapide que le C++, mais qui empêche à la compilation la plupart des plantages mémoire (pointeurs invalides, accès concurrents). Pour un serveur qui doit tenir 1000 joueurs des jours entiers, c'est la garantie de base. Le moteur est un *workspace* Cargo (le gestionnaire de paquets de Rust) d'une cinquantaine de crates.
+Elles ont un nom parce qu'on les croise dans l'éditeur, l'API et les outils de l'IA. Tout ce tableau existe dans le code et se teste ; la dernière colonne donne les limites connues.
 
-## Rendu et fenêtre
+### Image et lumière
 
-| Brique | Ce qu'elle fait | Pourquoi |
+| Nom | Ce qu'elle fait | À savoir |
 |---|---|---|
-| [`wgpu`](https://wgpu.rs) | Parle à la carte graphique (Vulkan, DirectX 12, Metal) avec une seule API | Moderne, sûre, multiplateforme, la référence en Rust |
-| [`naga`](https://github.com/gfx-rs/wgpu/tree/trunk/naga) | Compile et valide les shaders WGSL | L'IA peut écrire un shader et savoir s'il est valide sans GPU |
-| [`winit`](https://github.com/rust-windowing/winit) | Ouvre les fenêtres, lit le clavier et la souris | Standard Rust, Windows / Linux / macOS |
-| [`gilrs`](https://gitlab.com/gilrs-project/gilrs) | Lit les manettes | Xbox, PlayStation, génériques |
-| [`glam`](https://github.com/bitshifter/glam-rs) | Vecteurs, matrices, quaternions | Rapide (SIMD), simple |
-| [`gltf`](https://github.com/gltf-rs/gltf) | Charge les modèles 3D `.glb` | Format ouvert, export natif de Blender |
-| [`image`](https://github.com/image-rs/image) | Lit les PNG et JPEG | Standard Rust |
+| **Lueur** | La lumière rebondit sur les murs en temps réel. Ouvrir un volet éclaire la pièce, sans calcul préalable. | Marche sans carte à ray tracing |
+| **Myriade** | Jusqu'à 4 096 lumières dans une image, avec des ombres | Demande une carte graphique dédiée pour 1 000 lumières |
+| **Maille** | Affiche des modèles de millions de triangles en ne dessinant que le détail visible | Vise les objets immobiles et très détaillés |
+| **Maille Sylve** | La même chose pour des forêts denses, avec du vent | Trop lourd pour une puce graphique intégrée |
+| **Alliage** | Empile des couches sur une matière : vernis, rouille, poussière, neige | Quatre couches au plus |
+| **Vitrail** | Affiche dans le bon ordre des vitres, de la fumée et de l'eau qui se croisent | Coûteux sur une puce intégrée |
+| **Trait** | Dessine un objet à l'encre, à l'aquarelle, en hachures ou en dessin animé | Se mélange au rendu réaliste |
+| **Rayons** | Ombres, reflets et lumière par ray tracing | Demande une carte compatible ; sinon le rendu classique prend le relais |
+| **Tamis** | Évite de dessiner ce qui est hors champ, caché ou minuscule | Actif par défaut |
 
-## Le cœur du jeu
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/maille.jpg" alt="Des centaines de rochers sculptés jusqu'à l'horizon" width="760"></p>
 
-| Brique | Ce qu'elle fait | Pourquoi |
+*La scène d'essai de Maille : 1 600 rochers, 524 millions de triangles au total. Seule une petite partie est dessinée à chaque image.*
+
+### Personnages et monde
+
+| Nom | Ce qu'elle fait | À savoir |
 |---|---|---|
-| [`bevy_ecs`](https://bevyengine.org) | Stocke les entités et composants, exécute les systèmes | L'ECS le plus abouti en Rust, utilisé seul sans le reste de Bevy |
-| [`rapier2d` / `rapier3d`](https://rapier.rs) | Physique (collisions, corps rigides, articulations) | Mode « déterminisme renforcé » : mêmes calculs au bit près sur tous les PC |
-| [`kira`](https://github.com/tesselode/kira) | Audio : console de mixage à bus libres ; le son en relief au casque est fait maison | Pensé pour les jeux, mixage précis |
-| [`ruopus`](https://crates.io/crates/ruopus) | Codec Opus pour la voix entre joueurs | Entièrement en Rust, deux fois moins de débit que l'ancien codec maison |
-| [`taffy`](https://github.com/DioxusLabs/taffy) + [`ab_glyph`](https://github.com/alexheretic/ab-glyph) | Mise en page (flexbox) et texte de l'UI en jeu | L'UI en jeu est faite maison : légère et pilotable par l'IA |
-| [`parley`](https://github.com/linebender/parley) | Mise en forme des textes : arabe, hébreu, hindi, japonais… | Lettres liées, sens de lecture et coupure des lignes, tout en Rust |
+| **Figure** | Crée un personnage réaliste : corps, visage, peau, cheveux, tenue | |
+| **Miroir** | Anime un visage d'après une vidéo, une webcam ou une voix, sur ta machine | La voix seule donne un résultat plus simple |
+| **Allure** | Choisit la bonne animation selon le déplacement voulu | |
+| **Pantin** | Crée des animations dans l'éditeur | |
+| **Cohue** | Des foules de personnages tous différents | |
+| **Instinct** | Des mini IA pour les PNJ, entraînées et exécutées sur le processeur | Pas d'Internet ; le modèle de dialogue est petit et reste dans son sujet |
+| **Semis** | Génère terrains, forêts, donjons et labyrinthes à partir d'un graphe | La même graine redonne le même monde |
+| **Relief** | Un terrain avec arches, surplombs et tunnels | |
+| **Sillage** | Enregistre un trajet et le rejoue à l'identique | |
 
-## Scripts
+### Moteur et plateformes
 
-| Brique | Ce qu'elle fait | Pourquoi |
+| Nom | Ce qu'elle fait | À savoir |
 |---|---|---|
-| [Luau](https://luau.org) via [`mlua`](https://github.com/mlua-rs/mlua) | Le langage de script des jeux | Le Lua typé de Roblox : simple pour les débutants, rapide, **sandbox** sûre (aucun accès aux fichiers, au réseau ou au système) |
-| [`notify`](https://github.com/notify-rs/notify) | Surveille les fichiers modifiés | Recharger un script ou une image dès qu'on l'enregistre |
+| **Élan** | Un ensemble d'optimisations du processeur : plusieurs cœurs, objets lointains simulés moins souvent | [Mesures](Performances) |
+| **Toile** | Le jeu dans un navigateur, avec les joueurs sur PC | Vérifié avec Chromium ; la 3D demande WebGPU |
+| **Immersion** | La [réalité virtuelle](Realite-virtuelle) par OpenXR | Essayée avec un casque simulé, pas encore avec un vrai |
+| **Greffe** | Les [mods](Mods) : format, permissions, signature, multijoueur | Fermés par défaut : c'est toi qui les autorises |
 
-## L'IA
+## Le langage
 
-| Brique | Ce qu'elle fait | Pourquoi |
+Le moteur est écrit en **Rust** 1.100. Ce langage compilé refuse à la compilation la plupart des erreurs de mémoire qui font planter un programme, ce qui compte pour un serveur allumé des jours entiers.
+
+Une brique extérieure est choisie de préférence en Rust. Les exceptions sont comptées et vérifiées par un test : Luau, le chiffrement des connexions, les liens vers le système d'exploitation, et quelques options comme Steam. La liste et les raisons sont dans [`briques-non-rust.toml`](https://github.com/ThomasGJack/SimpleEngine/blob/main/docs/briques-non-rust.toml).
+
+## Les bibliothèques
+
+### Image, fenêtre et entrées
+
+| Bibliothèque | Son rôle | Pourquoi elle |
 |---|---|---|
-| [MCP](https://modelcontextprotocol.io) via [`rmcp`](https://github.com/modelcontextprotocol/rust-sdk) | Expose plus de 200 outils à un assistant IA | Protocole ouvert, compris par Claude et les autres assistants |
-| [`tokio`](https://tokio.rs) + [`axum`](https://github.com/tokio-rs/axum) | Serveur HTTP asynchrone du MCP et de l'administration web | Uniquement dans les fils réseau : la logique du jeu reste à pas fixe |
-| **Instinct** (`se_brain`, maison) | Mini réseaux de neurones MLP / GRU pour les PNJ | Tourne sur le CPU, sans service en ligne, déterministe |
-| [Blender](https://www.blender.org) (`bpy`) | Génère des modèles 3D par script | L'IA peut créer des maisons, des personnages, des meubles |
+| [`wgpu`](https://wgpu.rs) | Parle à la carte graphique | Un seul code pour Vulkan, DirectX 12, Metal et le navigateur |
+| [`naga`](https://github.com/gfx-rs/wgpu/tree/trunk/naga) | Vérifie les *shaders*, les programmes de la carte graphique | L'IA sait si son shader est valide sans carte graphique |
+| [`winit`](https://github.com/rust-windowing/winit), [`gilrs`](https://gitlab.com/gilrs-project/gilrs) | Fenêtre, clavier et souris ; manettes | Les mêmes sous Windows, Linux et macOS |
+| [`glam`](https://github.com/bitshifter/glam-rs) | Vecteurs et rotations | Rapide et simple |
+| [`gltf`](https://github.com/gltf-rs/gltf), [`image`](https://github.com/image-rs/image) | Modèles `.glb` ; images | Formats ouverts, exportés par Blender et les logiciels de dessin |
 
-## Réseau et serveur
+### Cœur du jeu
 
-| Brique | Ce qu'elle fait | Pourquoi |
+| Bibliothèque | Son rôle | Pourquoi elle |
 |---|---|---|
-| [`renet2`](https://github.com/UkoeHB/renet2) | Transport UDP fiable / non fiable | Faible latence, conçu pour les jeux |
-| Réplication maison | Envoie aux joueurs seulement ce qui change près d'eux | Zones d'intérêt par grille, deltas, positions sur 16 bits : moins de 20 Ko/s par joueur |
-| [`structured-zstd`](https://github.com/structured-world/structured-zstd) | Compression zstd | Paquets et archives plus petits, sans bibliothèque C |
-| [PostgreSQL](https://www.postgresql.org) via [`sqlx`](https://github.com/launchbadge/sqlx) | Sauvegarde des joueurs et du monde | Base solide, sauvegarde par lots |
+| [`bevy_ecs`](https://bevyengine.org) | Range les entités et lance les systèmes | Éprouvé, et utilisable sans le reste de Bevy |
+| [`rapier`](https://rapier.rs) | Physique 2D et 3D | Même résultat sur toutes les machines. Le dépôt contient une copie corrigée pour les grands mondes |
+| [Luau](https://luau.org) par [`mlua`](https://github.com/mlua-rs/mlua) | Les scripts des jeux | Simple à apprendre, rapide, isolé du système |
+| [`notify`](https://github.com/notify-rs/notify) | Repère les fichiers modifiés | Un script enregistré est rechargé tout de suite |
+| [`kira`](https://github.com/tesselode/kira), [`cpal`](https://github.com/RustAudio/cpal) | Mixage et sortie du son | Le son en relief au casque est écrit pour le moteur |
+| [`taffy`](https://github.com/DioxusLabs/taffy), [`ab_glyph`](https://github.com/alexheretic/ab-glyph) | Mise en page et lettres de l'interface en jeu | L'interface reste légère et lisible par l'IA |
+| [`parley`](https://github.com/linebender/parley) | Écritures du monde : arabe, hébreu, hindi, japonais | Lettres liées, sens de lecture et coupure des lignes |<!--lot-->
+| [`accesskit`](https://accesskit.dev) | Lecteurs d'écran | Un seul code pour Windows, macOS et Linux |<!--lot-->
 
-## Éditeur et outils
+### IA, réseau et données
 
-| Brique | Ce qu'elle fait | Pourquoi |
+| Bibliothèque | Son rôle | Pourquoi elle |
 |---|---|---|
-| [`egui`](https://www.egui.rs) + `egui_dock` | Interface de l'éditeur (panneaux ancrables) | Rapide à développer, réservé à l'éditeur |
-| [`serde`](https://serde.rs), `serde_json`, `toml` | Lecture / écriture des fichiers texte | Tous les formats du moteur sont lisibles |
-| [`zip`](https://github.com/zip-rs/zip2) | Archives `.sepak` et installeur | Standard |
-| [`steamworks`](https://github.com/Noxime/steamworks-rs) | Succès, Steam Cloud, overlay | Derrière une option de compilation |
-| [`tiny-skia`](https://github.com/RazrFalcon/tiny-skia) + [`softbuffer`](https://github.com/rust-windowing/softbuffer) | Dessin logiciel de l'installeur | L'installeur fonctionne même sans pilote graphique |
-| Docker | Déploiement des serveurs | Un serveur en ligne en 13 secondes depuis l'éditeur |
+| [`rmcp`](https://github.com/modelcontextprotocol/rust-sdk) | Le protocole [MCP](https://modelcontextprotocol.io), par lequel une IA utilise plus de 500 outils du moteur | Protocole ouvert, compris par Claude et d'autres assistants |
+| [`tokio`](https://tokio.rs), [`axum`](https://github.com/tokio-rs/axum) | Serveurs web du MCP et de l'administration | Gardés hors de la logique du jeu, qui reste à pas fixe |
+| [`renet2`](https://github.com/UkoeHB/renet2) | Transport des messages du jeu | Rapide sur PC, avec un transport pour le navigateur |
+| [`ruopus`](https://crates.io/crates/ruopus) | Voix entre joueurs, au format Opus | En Rust, moitié moins de données que le premier codec du moteur |
+| [`structured-zstd`](https://github.com/structured-world/structured-zstd) | Compression | Même taille que la bibliothèque C d'origine, à 0,3 % près |
+| [PostgreSQL](https://www.postgresql.org) par [`sqlx`](https://github.com/launchbadge/sqlx) | Sauvegarde des joueurs et du monde | Base de données solide, facile à héberger |
+| [`serde`](https://serde.rs), `serde_json`, `toml` | Lecture et écriture des fichiers | Tout reste lisible |
 
-## Technologies maison
+### Éditeur, installeur et distribution
 
-Les systèmes qui n'existaient pas sous une forme adaptée ont été développés pour SimpleEngine. Leur avancement à jour est sur [se.simplegames.fr](https://se.simplegames.fr/#technologies).
-
-| Nom | Ce qu'il fait | État |
+| Bibliothèque | Son rôle | Pourquoi elle |
 |---|---|---|
-| **Lueur** | Éclairage global dynamique, sans précalcul | Disponible |
-| **Myriade** | Jusqu'à 4096 lumières par image, ombrées par cartes d'ombre ou lancer de rayons | Disponible |
-| **Maille** | Géométrie virtualisée : clusters de 128 triangles, niveaux de détail continus, choix fait par le GPU | Disponible |
-| **Maille Sylve** | Forêts denses : feuillage et vent, en géométrie virtualisée | Disponible |
-| **Alliage** | Matériaux en couches : vernis, rouille, poussière, neige | Disponible |
-| **Vitrail** | Transparence exacte, sans tri des objets | Disponible |
-| **Trait** | Rendu stylisé par objet : encre, aquarelle, hachures, toon | Disponible |
-| **Immersion** | Réalité virtuelle OpenXR ([détails](Realite-virtuelle)), testée sur casque simulé | Disponible |
-| **Rayons** | Ray tracing matériel : ombres douces, reflets, occlusion ambiante, path tracing temps réel | Disponible |
-| **Tamis** | Optimisation des scènes chargées : tri par vue, rendu piloté par le GPU, occlusion Hi-Z, LOD et HLOD, ombres en cache, upscaling temporel | Disponible |
-| **Élan** | Optimisation CPU : profil du tick, parallélisme, LOD de simulation, réseau, chargement, Luau natif, build | Disponible |
-| **Figure** et **Miroir** | Créateur de personnage réaliste et capture faciale locale (vidéo, webcam ou voix) | Disponible |
-| **Cohue** | Foules de personnages tous différents, en quelques appels de dessin | Disponible |
-| **Relief** | Terrain volumique : falaises, arches, surplombs et tunnels | Disponible |
-| **Sillage** | Enregistrement et rejeu déterministe de trajets (véhicules, PNJ, caméras) | Disponible |
-| **Instinct** | Mini réseaux de neurones pour les PNJ, sur le CPU du serveur | Disponible |
-| **Toile** | Jouer dans le navigateur avec les joueurs PC (WebAssembly, WebGPU) | Disponible |
-| **Greffe** | Mods : kit, format `.semod`, API Luau isolée, multijoueur, profils, portail ([détails](Mods)) | Disponible |
+| [`egui`](https://www.egui.rs), `egui_dock` | L'interface de l'éditeur | Réservée à l'éditeur, jamais dans les jeux |
+| [`tiny-skia`](https://github.com/RazrFalcon/tiny-skia), [`softbuffer`](https://github.com/rust-windowing/softbuffer) | L'interface de l'installeur | Fonctionne sans pilote graphique |
+| [`zip`](https://github.com/zip-rs/zip2) | Les archives `.sepak` | Format courant |
+| [`steamworks`](https://github.com/Noxime/steamworks-rs) | Les fonctions de Steam | Seulement dans un jeu compilé avec l'option Steam |
+| [`openxr`](https://crates.io/crates/openxr) | Les casques de réalité virtuelle | Standard commun à plusieurs marques |
 
-## Licences
+[Blender](https://www.blender.org) et Docker ne sont pas inclus. L'IA se sert de Blender pour créer des modèles et l'éditeur de Docker pour déployer un serveur, si tu les as installés.
 
-Toutes ces bibliothèques sont libres (MIT, Apache 2.0, zlib, OFL pour les polices…) et compatibles avec la licence de SimpleEngine. Elles gardent chacune leur licence.
+## Ce qui n'est pas prêt
+
+- iOS n'est pas pris en charge, et Android n'a pas encore été mesuré sur un vrai téléphone.
+- L'essai de 1 000 joueurs pendant 24 heures d'affilée reste à faire.
+- Les API et les formats peuvent encore changer : le projet est en version 0.1.
+
+La [feuille de route](https://github.com/ThomasGJack/SimpleEngine/blob/main/ROADMAP.md) montre ce qui est terminé et ce qui vient.
+
+Suite : [les mesures et comment les refaire](Performances), [l'architecture](Architecture) ou [le rendu 2D et 3D](Rendu-2D-et-3D).

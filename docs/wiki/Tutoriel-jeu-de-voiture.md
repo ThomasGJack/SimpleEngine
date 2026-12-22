@@ -2,29 +2,35 @@
 
 Une phrase suffit pour avoir un jeu de course complet : menu, circuit, adversaires, compteur, classement et sons. Tu le retouches ensuite en parlant à l'IA, ou à la main dans l'éditeur.
 
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/course-depart.jpg" alt="Départ d'une course en montagne : arche, tribunes, classement et compteur" width="760"></p>
+
 ## 1. Créer le jeu
 
-**Avec l'IA** ([la brancher](Premier-jeu-avec-l-IA)) : ouvre un projet vide, puis demande par exemple
+**Avec l'IA** ([la brancher](Premier-jeu-avec-l-IA)) : crée ou ouvre un projet, puis demande par exemple ce qui suit. Si la scène ouverte contient déjà quelque chose, l'IA doit confirmer avant de la remplacer : enregistre d'abord ce que tu veux garder.
 
 - « Fais-moi un jeu de course avec 8 voitures sur une île. »
 - « Un jeu où j'échappe à la police en ville, la nuit. »
 - « Du drift en montagne avec une muscle car noire. »
-- « Une course de 6 motos en montagne. » « Une moto contre 3 voitures. »
-- « Une course de bateaux autour d'une île. » « 5 jet-skis à la plage. »
+- « Une course de 6 motos en montagne. » « Une moto contre 3 voitures. »<!--lot-->
+- « Une course de bateaux autour d'une île. » « 5 jet-skis à la plage. »<!--lot-->
 
-**Sans l'IA** : écran d'accueil → **Jeu de voiture** → **Créer le projet**.
+**Sans l'IA** : sur l'écran d'accueil, choisis **Jeu de voiture**, puis clique sur **Créer le projet**. Tu obtiens huit voitures, une île et trois tours.
 
 Clique sur **Play**, puis sur **Jouer** dans le menu du jeu.
 
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/course-menu.jpg" alt="Menu d'une course dans le désert : nombre de tours, force des adversaires, Jouer, Jouer en ligne, Quitter" width="760"></p>
+
 | Touche | Manette | Effet |
 |---|---|---|
-| Flèches ou ZQSD | Gâchettes et stick gauche | Conduire |
+| Flèches ou ZQSD | Gâchettes (ou A et X) et stick gauche | Conduire |
 | Espace | B | Frein à main |
 | R | Y | Se replacer sur la route |
 | C | RB | Changer de vue |
 | Échap | Start | Pause |
 
-À moto, une chute ne finit pas la course : accélère pour te relever. En bateau, garde les gaz pour tourner ; un bateau retourné est remis à flot au bout de deux secondes.
+À moto, une chute ne finit pas la course : accélère pour te relever. En bateau, garde les gaz pour tourner ; un bateau retourné est remis à flot au bout de deux secondes.<!--lot-->
+
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/lot-course-motos.jpg" alt="Course de motos sur une route de montagne" width="760"></p><!--lot-->
 
 ## 2. Le retoucher en parlant
 
@@ -32,11 +38,15 @@ Clique sur **Play**, puis sur **Jouer** dans le menu du jeu.
 - « Je veux une conduite réaliste » : pneus, freins et dégâts sont simulés ([Voitures réalistes](Voitures-realistes)).
 - « Le circuit est trop court, et je veux plus de virages. »
 - « Mets la nuit » : les lampadaires s'allument. « Mets un coucher de soleil. » « Fais pleuvoir. »
-- « Finalement, des bateaux » : tout le monde change de véhicule et le circuit passe sur l'eau.
+- « Finalement, des bateaux » : tout le monde change de véhicule et le circuit passe sur l'eau.<!--lot-->
 - « Les autres sont trop forts. »
 - « Ajoute de la circulation. » « Fais 5 tours. »
 
-À chaque changement de route, l'IA fait un tour d'essai : un circuit qui ne se termine pas est refusé. **Ctrl+Z** annule la dernière retouche.
+Les paysages possibles sont l'île, la forêt, le désert, la montagne et la ville. Une grille compte 24 véhicules au plus. En plus de la course, il y a le contre-la-montre, le dérapage, la poursuite et la conduite libre. Quand ta phrase demande une chose que le jeu ne sait pas faire (un kart, un volcan, l'écran partagé), l'IA te le dit.
+
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/course-ville.jpg" alt="Poursuite de nuit en ville, fenêtres et lampadaires allumés" width="760"></p>
+
+Quand l'IA change la route, un pilote automatique fait un tour d'essai : un circuit qu'il ne termine pas est refusé. **Ctrl+Z** annule la dernière retouche.
 
 ## 3. Le retoucher à la main
 
@@ -49,16 +59,20 @@ Clique sur **Play**, puis sur **Jouer** dans le menu du jeu.
 
 Dans l'éditeur, **Jouer à plusieurs** lance un serveur et deux fenêtres. Les places sans joueur sont tenues par l'IA, et une nouvelle course part après chaque arrivée.
 
-Dans le jeu compilé (**Build**), le menu propose **Jouer en ligne**. L'adresse du serveur se règle dans le `.seproj`, section `[multiplayer]` : voir [Déployer un serveur](Deployer-un-serveur).
+Dans le jeu compilé (**Build**), le menu propose **Jouer en ligne**. L'adresse du serveur se règle avant la compilation dans le fichier `.seproj` du projet, section `[multiplayer]`, ou après dans `multijoueur.toml`, à côté du jeu. Voir [Déployer un serveur](Deployer-un-serveur).
 
-## Les outils MCP
+## 5. Les outils de l'IA
+
+Tu n'as pas besoin de les connaître : l'IA les choisit d'après ta phrase. Le MCP est la liaison entre l'IA et le moteur.
 
 | Outil | Rôle |
 |---|---|
-| `race_create` | Une phrase → un jeu complet |
+| `race_create` | Crée un jeu complet à partir d'une phrase |
 | `race_track`, `race_track_point` | Tracé, longueur, relief, largeur, virages relevés, barrières |
 | `race_rules` | Titre, mode, tours, difficulté, circulation, musique |
-| `race_cars` | Nombre, style (voitures, motos, bateaux), couleur, conduite, vitesse, modèle |
+| `race_cars` | Nombre, style, couleur, conduite, vitesse, modèle |
 | `race_scenery` | Paysage, décor, heure, météo |
 | `race_test_drive` | L'IA conduit et dit où ça coince |
 | `race_control`, `race_status` | Lancer, mettre en pause, finir la course ; état et classement |
+
+Suite : [Voitures réalistes](Voitures-realistes) ou [Arène multijoueur](Tutoriel-arene-multijoueur).

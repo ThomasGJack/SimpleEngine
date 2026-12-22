@@ -1,29 +1,66 @@
 # Eau et liquides
 
-Une rivière, une inondation, un seau renversé : l'eau de SimpleEngine coule pour de vrai. Elle suit le terrain, contourne les murs et rien ne se perd.
+Tu vas apprendre à poser un lac, à remplir une cuve et à faire flotter des objets selon leur matière.
+La page montre aussi comment faire couler une rivière et inonder une vallée.<!--lot-->
 
-## Demander à l'IA
-
-- « Mets une source en haut de la colline » : `liquid_flow`, puis `liquid_source`.
-- « Fais un barrage avec une vanne » : `liquid_gate`. Tout mur fixe retient aussi l'eau ; supprime-le, la vallée est inondée.
-- « Renverse un seau d'eau sur la table » : `liquid_pour`.
-- « Fais une plage avec des vagues » : `liquid_flow` avec `edges: {"swell": {"height": 1, "period": 8}}`.
-- « Combien d'eau y a-t-il dans la cave ? » : `liquid_state`.
-
-Dans l'éditeur, les boutons **Eau qui coule**, **Source d'eau** et **Vanne** sont dans le menu **Autre** de la Hiérarchie.
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/flottaison.jpg" alt="Une cuve d'eau où flottent ou coulent des objets de matières différentes" width="760"></p>
 
 ## Quel composant choisir
 
-| Besoin | Composant | Outil MCP |
-|---|---|---|
-| Rivière, inondation, plage, bassin qui se remplit | `LiquidFlow` | `liquid_flow` |
-| Océan ou lac dont le niveau ne change pas | `Water` | `liquid_surface` |
-| Bidon, aquarium, citerne avec robinet | `LiquidTank` | `liquid_tank` |
-| Robinet, tuyau percé, pompe | `LiquidSource` | `liquid_source` |
+| Besoin | Composant | Outil MCP | Menu Autre |
+|---|---|---|---|
+| Océan ou lac dont le niveau ne change pas | `Water` | `liquid_surface` | Étendue d'eau |
+| Bidon, aquarium, citerne avec robinet | `LiquidTank` | `liquid_tank` | Cuve d'eau |
+| Rivière, inondation, plage, bassin qui se remplit | `LiquidFlow` | `liquid_flow` | Eau qui coule |<!--lot-->
+| Robinet, tuyau percé, pompe | `LiquidSource` | `liquid_source` | Source d'eau |<!--lot-->
+| Barrage qui s'ouvre | `LiquidGate` | `liquid_gate` | Vanne |<!--lot-->
 
-Une étendue de 1 km se calcule avec des cases de 2 m ; pour un ruisseau, prends une étendue plus petite et des cases de 25 cm (`cell`).
+Le menu **Autre** se trouve dans la Hiérarchie de l'éditeur.
 
-## En Luau
+## Un lac
+
+Dis « mets un lac de 40 m avec 5 m de fond ». En script :
+
+```lua
+local lac = liquid.surface({ position = { 0, 0, 0 }, size = { 40, 40 }, depth = 5, liquid = "eau" })
+```
+
+La hauteur de `position` est le niveau de l'eau. Le fond n'est pas créé : creuse le terrain ou pose un sol dessous. `wave_height` règle les vagues et `flow` le courant.
+
+## Une cuve
+
+```lua
+local cuve = liquid.tank({ size = { 1, 1, 1 }, contents = { { liquid = "eau", liters = 200 } } })
+liquid.tank({ id = cuve, add = { { liquid = "huile de tournesol", liters = 50 } } })
+```
+
+L'huile se place au-dessus de l'eau, car elle est plus légère. Dans l'inspecteur, la section **Liquide réel** ouvre le robinet et vide la cuve. `outlet` décrit le trou de sortie : la cuve se vide plus vite quand elle est pleine, comme en vrai.
+
+## Faire flotter
+
+Donne une vraie matière à l'objet avec `matter_apply` : le chêne flotte, l'acier coule. Un objet dont la matière est inconnue flotte selon la densité de son collider. `liquid_state` indique quelle part de chaque objet est sous l'eau :
+
+```lua
+for _, corps in liquid.state({}).bodies do
+    log.info(corps.id, corps.submerged_percent)
+end
+```
+
+Les couleurs et les reflets viennent aussi de mesures réelles ; `liquid_optics` les donne pour chaque liquide.
+
+<!--lot:debut-->
+## De l'eau qui coule
+
+`LiquidFlow` calcule une eau qui suit le terrain, contourne les murs et ne disparaît pas.
+
+| Tu dis | L'IA utilise |
+|---|---|
+| « Mets une source en haut de la colline » | `liquid_flow`, puis `liquid_source` |
+| « Fais un barrage avec une vanne » | `liquid_gate` |
+| « Renverse un seau d'eau sur la table » | `liquid_pour` |
+| « Combien d'eau y a-t-il dans la cave ? » | `liquid_state` |
+
+Tout mur fixe retient l'eau. Supprime-le et la vallée est inondée.
 
 ```lua
 local vallee = liquid.flow({ position = { 0, 0, 0 }, size = { 200, 200 } })
@@ -33,22 +70,40 @@ if liquid.at({ 0, 1, 0 }).wet then
 end
 ```
 
-## Creuser le terrain
+L'étendue est découpée en cases, dont `cell` donne la taille : 2 m pour une vallée de 1 km, 25 cm pour un ruisseau sur 100 m. `rain` fait pleuvoir dessus.
 
-`erosion` règle la vitesse à laquelle le courant use un terrain (`terrain_create`) : 0 jamais (par défaut), 1 comme dans la réalité, 60 pour voir une heure en une minute. Le sable part vite, l'argile résiste, la roche ne bouge pas. Ta carte n'est pas modifiée : `reset` la remet comme au départ.
+Pour une plage avec des vagues, règle le bord de l'étendue :
 
-## Autres liquides
+```json
+{ "position": [0, 0, 0], "size": [100, 100], "edges": { "swell": { "level": 0, "height": 1, "period": 8 } } }
+```
 
-`liquid` accepte tous les liquides de la bibliothèque : « boue », « lave », « pétrole », « miel »… Chacun coule selon sa densité et sa viscosité. La boue s'arrête sur une pente, la lave luit, éclaire autour d'elle, chauffe ce qu'elle touche et enflamme le bois en quelques minutes.
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/lot-plage.jpg" alt="Des vagues qui arrivent sur une plage" width="760"></p>
 
-L'eau d'une crue éteint les feux qu'elle recouvre, conduit le courant d'une lampe tombée dedans, étouffe les sons et reçoit l'eau de la glace qui fond.
+### Le courant creuse le terrain
 
-## En ligne
+`erosion` règle la vitesse à laquelle l'eau use un terrain : 0 jamais (par défaut), 1 comme dans la réalité, 60 pour voir une heure en une minute. Le sable part vite, l'argile résiste, la roche ne bouge pas. Ta carte n'est pas modifiée : `reset` la remet comme au départ.
 
-Le serveur calcule l'eau et l'envoie : tous les joueurs voient la même crue, pour moins de 20 Ko/s chacun. Les personnages sont freinés, nagent et sont emportés sans réglage.
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/lot-erosion.jpg" alt="Une rivière qui a creusé son lit dans le terrain" width="760"></p>
+
+### Boue, lave et autres
+
+`liquid` accepte les liquides de la bibliothèque : « boue », « lave », « pétrole », « miel »… La boue s'arrête sur une pente. La lave luit, chauffe ce qu'elle touche et enflamme le bois.
+
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/lot-lave.jpg" alt="Une coulée de boue et une coulée de lave" width="760"></p>
+
+### Avec le reste du jeu
+
+L'eau d'une crue éteint les feux qu'elle recouvre et conduit le courant d'une lampe tombée dedans. Les personnages sont freinés, nagent et sont emportés sans réglage. En ligne, le serveur calcule l'eau : tous les joueurs voient la même crue, pour moins de 20 Ko/s chacun.
+<!--lot:fin-->
 
 ## Limites
 
-- Il n'y a qu'une hauteur d'eau à chaque endroit : une étendue ne peut pas inonder deux étages l'un au-dessus de l'autre.
-- Une étendue contient un seul liquide.
-- La lave ne refroidit pas et ne blesse pas toute seule les personnages : un script peut le faire avec `liquid.at`.
+- Un lac `Water` garde toujours le même niveau : il ne déborde pas et ne se vide pas.
+- Un objet qui tombe dans un lac ou une cuve ne fait pas d'éclaboussure.
+- Une eau qui coule n'a qu'une hauteur à chaque endroit : elle ne peut pas inonder deux étages l'un au-dessus de l'autre.<!--lot-->
+- Une étendue qui coule contient un seul liquide.<!--lot-->
+- La lave ne refroidit pas et ne blesse pas toute seule les personnages. Un script peut le faire avec `liquid.at`.<!--lot-->
+- La pression de l'eau ne casse pas un mur trop faible, et l'herbe ne remarque pas que le sol a été creusé.<!--lot-->
+
+**Suite :** [Physique et matières](Physique-et-matieres) · [Monde et génération](Monde-et-generation) · [API Luau](API-Luau)

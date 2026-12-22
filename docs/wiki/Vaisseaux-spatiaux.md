@@ -1,10 +1,13 @@
+<!--page-lot-->
 # Vaisseaux spatiaux
 
 Décoller, faire le tour de la Terre, s'amarrer à une station et revenir se poser, sans écran de chargement. Les orbites suivent les vraies lois de la gravité ; l'ordinateur de bord pilote à ta place si tu le veux.
 
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/lot-station.jpg" alt="Station en orbite au-dessus de la Terre, avec les côtes et la fine couche d'air" width="760"></p>
+
 ## Premier vol
 
-Demande à l'IA : « Pose une fusée ici, mets une station en orbite à 400 km, et va t'y amarrer. »
+Demande à l'IA : « Pose une fusée ici, mets une station en orbite à 400 km, et va t'y amarrer. » L'éditeur n'a pas de panneau pour l'espace : tout passe par l'IA ou par un script Luau.
 
 | Étape | Outil MCP | Luau |
 |---|---|---|
@@ -30,7 +33,7 @@ La fusée revient à moins de 100 m de son pas de tir, la navette à moins de 20
 
 ## Piloter au clavier
 
-Mets le script `piloter_vaisseau.luau` (dans `assets/scripts`) sur le vaisseau : composant `Script`, ou « mets le script de pilotage sur la navette ». Il marche en solo.
+Le moteur fournit un script de pilotage, [`piloter_vaisseau.luau`](https://github.com/ThomasGJack/SimpleEngine/blob/main/assets/scripts/piloter_vaisseau.luau). Copie-le dans le dossier `assets/scripts` de ton projet, puis donne au vaisseau un composant **Script** dont `path` vaut `piloter_vaisseau.luau`. Il marche quand on joue seul.
 
 | Touche | Effet |
 |---|---|
@@ -46,10 +49,24 @@ La navette s'arrête quand tu lâches tout. En orbite, elle garde son élan, com
 
 ## Choisir un ciel
 
-`space_system` avec `preset` : `terre`, `terre_lune` ou `petite`, une planète de 60 km de rayon où une orbite dure quelques minutes, idéale pour un jeu rapide. Tu peux aussi décrire tes propres astres.
+`space_system` avec `preset` : `terre`, `terre_lune` ou `petite`, une planète de 60 km de rayon où une orbite dure quelques minutes, pratique pour un jeu court. Tu peux aussi décrire tes propres astres.
 
 Quand tu joues seul, `warp` accélère le temps : à 1 000, un tour de la Terre passe en 6 secondes. À plusieurs, le temps reste normal.
 
 ## Marcher à bord
 
 On marche dans la cabine comme au sol, pendant tout le vol, seul ou à plusieurs. Les joueurs, les PNJ et les objets y sont stables, même quand la fusée accélère ou tourne.
+
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/lot-terre.jpg" alt="La Terre vue de l'orbite, sous ses nuages" width="760"></p>
+
+## Dans un script
+
+```lua
+function on_start(self: EntityId)
+    local fusee = space.ship({ kind = "rocket", position = { 0, 0, 30 } })
+    space.board(self, fusee)
+    space.fly({ id = fusee, goal = "orbit", altitude = 400000 })
+end
+```
+
+Suite : [Atelier de véhicules](Atelier-de-vehicules) ou [API Luau](API-Luau).

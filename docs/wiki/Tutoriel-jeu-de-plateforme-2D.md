@@ -1,12 +1,22 @@
 # Tutoriel : jeu de plateforme 2D
 
-Un héros marche, saute, ramasse des pièces et rejoint un drapeau. Tu vas y jouer, puis le modifier : réglages, niveau, nouvelle pièce, nouveau piège.
+Un héros marche, saute, ramasse des pièces et rejoint un drapeau. Tu vas y jouer, puis régler le héros, agrandir le niveau et lui apprendre le double saut.
+
+<p align="center"><img src="https://raw.githubusercontent.com/ThomasGJack/SimpleEngine/main/crates/starter/templates/plateforme-2d/apercu.png" alt="Le modèle de jeu de plateforme : héros, plateformes, pièces, pics et drapeau" width="480"></p>
 
 ## 1. Créer et jouer
 
-1. Écran d'accueil → **Jeu de plateforme 2D** → **Créer le projet**.
-2. **Play**, puis place la souris sur la vue. Flèches ou Q et D : marcher. Espace : sauter. R : recommencer.
+1. Sur l'écran d'accueil, choisis **Jeu de plateforme 2D**, puis clique sur **Créer le projet**.
+2. Clique sur **Play**, puis place la souris sur la vue.
 3. **Stop** remet la scène comme avant.
+
+| Clavier | Manette | Effet |
+|---|---|---|
+| Flèches gauche et droite, ou Q et D | Croix ou stick gauche | Marcher |
+| Espace, flèche haut ou Z | A | Sauter |
+| R | Start | Recommencer |
+
+Prends les huit pièces, évite les pics, puis touche le drapeau. Sans toutes les pièces, il ne se passe rien.
 
 ## 2. Régler le héros
 
@@ -20,9 +30,9 @@ Le composant **Data** contient les réglages d'un objet du jeu. Tous les scripts
 
 1. Clique sur une plateforme dans la vue, puis fais **Ctrl+D** : une copie apparaît à côté.
 2. Fais glisser la copie où tu veux.
-3. Fais pareil avec une pièce et pose-la au-dessus. Le total en haut à gauche s'adapte tout seul : le script `partie.luau` compte les pièces de la scène.
+3. Fais la même chose avec une pièce et pose-la au-dessus. Le total en haut à gauche s'adapte tout seul : le script `partie.luau` compte les pièces de la scène.
 
-Pour changer la largeur d'une plateforme, modifie `size` dans **Sprite** et `half_extents` dans **Collider** : la première valeur est la taille visible, la seconde la moitié de la taille solide.
+Pour changer la largeur d'une plateforme, modifie `size` dans **Sprite** et `half_extents` dans **Collider** : la première valeur est la taille visible, la seconde la moitié de la taille solide. Clique sur **Appliquer** après chaque changement. Le héros s'arrête aux bords du décor, à 13,4 m du centre : cette limite est écrite dans `heros.luau`.
 
 ## 4. Comprendre les scripts
 
@@ -59,6 +69,10 @@ Enregistre et joue : Espace marche une fois de plus en l'air. Le nombre de sauts
 
 ## 6. Compiler
 
-**Ctrl+S**, puis **Build**. Menu **Fichier → Ouvrir le dossier du jeu** pour le lancer ou le partager.
+**Ctrl+S**, puis **Build**. Le menu **Fichier**, **Ouvrir le dossier du jeu**, te montre le résultat : lance-le ou partage le dossier `game` entier.
+
+## 7. Y jouer à plusieurs<!--lot-->
+
+Dans le menu **Fichier**, **Rendre jouable à plusieurs** prépare une partie en ligne à partir de la scène ouverte. La scène en solo ne change pas, et **Ctrl+Z** annule tout. Les scripts du jeu en solo ne tournent pas en ligne : les règles de la partie sont dans un nouveau script, `assets/resources/partie/server/main.luau`, à compléter.<!--lot-->
 
 Suite : [Aventure 3D](Tutoriel-aventure-3D) ou [Créer son jeu de zéro](Creer-son-jeu-de-zero).
