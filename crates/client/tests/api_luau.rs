@@ -587,6 +587,17 @@ fn every_event_example_runs() {
                         entity: hero,
                         reached: true,
                     }),
+                    "on_anim_event" => Some(Signal::Anim {
+                        entity: hero,
+                        name: "pas".into(),
+                        clip: "marche".into(),
+                        data: json!({ "pied": "gauche" }),
+                    }),
+                    "on_hurt" => Some(Signal::Hurt {
+                        target: hero,
+                        damage: 25.0,
+                        by: Some(other),
+                    }),
                     "on_ui_action" => Some(Signal::UiAction {
                         action: "play".into(),
                         screen: "main".into(),

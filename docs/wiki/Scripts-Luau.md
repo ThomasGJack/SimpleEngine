@@ -40,6 +40,8 @@ end
 | `on_enter(self, other)` / `on_exit(self, other)` | `other` entre dans la `Zone` de l'entité, ou en sort |
 | `on_contact(self, other)` / `on_contact_end(self, other)` | les colliders se touchent, ou se séparent |
 | `on_click(self, button, by)` | on clique sur l'entité (`"left"`, `"right"`, `"middle"`) ; en 3D, il lui faut un `Collider3d` |
+| `on_anim_event(self, name, data, clip)` | l'animation de l'entité atteint un événement posé sur sa timeline |
+| `on_hurt(self, damage, by)` | l'entité (composant `Health`) est blessée par un coup |
 | `on_player_join(self, player, name)` / `on_player_leave(self, player, name)` | un joueur arrive sur le serveur, ou part |
 
 Dans un script global (script de ressource), il n'y a pas de `self` : `on_player_join(player, name)`, `on_enter(zone, other)`, `on_click(target, button, by)`…
@@ -76,6 +78,22 @@ function on_tick(self: number, dt: number)
     local goal = if zone.count(self) > 0 then 4.5 else 1.5
     t.translation[2] += math.clamp(goal - t.translation[2], -3 * dt, 3 * dt)
     entity.set(self, "Transform3d", t)
+end
+```
+
+### Un coup d'épée
+
+Une animation créée dans l'onglet Pantin (ou par l'IA : « il donne un coup d'épée ») peut porter des événements et faire avancer le personnage. L'événement `hit` blesse tout seul les personnages placés devant ; les scripts ajoutent le reste :
+
+```lua
+function on_click(self: EntityId)
+    anim.play_emote(self, "anim/coup.seclip")
+end
+function on_anim_event(self: EntityId, name: string, data: any, clip: string)
+    if name == "hit" then audio.play("effects", "audio/lame.ogg") end
+end
+function on_hurt(self: EntityId, damage: number, by: EntityId?)
+    if entity.get(self, "Health").current <= 0 then entity.delete(self) end
 end
 ```
 
