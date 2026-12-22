@@ -114,7 +114,7 @@ pub use three::{
 };
 pub use three::{
     CANDELA_PER_UNIT, IesError, LUX_PER_UNIT, LampKind, LampShape, LightProfile, LightProfileId,
-    MAX_PROFILES,
+    MAX_PROFILES, PROFILE_ROWS, PROFILE_STEPS,
 };
 pub use three::{
     CLUSTER_COUNT, CLUSTER_INDEX_CAPACITY, CLUSTER_X, CLUSTER_Y, CLUSTER_Z, ClusterLight, Clusters,

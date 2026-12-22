@@ -373,6 +373,9 @@ fn map_scene_ids(
         }
         parents.insert(*id, *parent);
     }
+    // Entités dont la chaîne de parents finit bien : chaque maillon n'est remonté qu'une fois.
+    let mut rooted = std::collections::HashSet::new();
+    let mut chain = Vec::new();
     for (index, (id, parent)) in links.iter().enumerate() {
         let Some(parent) = parent else { continue };
         if !ids.contains_key(parent) {
@@ -393,17 +396,20 @@ fn map_scene_ids(
         }
         // Remonte la chaîne : plus de maillons que d'entités numérotées = boucle.
         let mut current = id.is_some().then_some(*parent);
-        let mut steps = 0;
-        while let Some(p) = current {
-            if Some(p) == *id || steps > ids.len() {
+        chain.clear();
+        while let Some(p) = current
+            && !rooted.contains(&p)
+        {
+            if Some(p) == *id || chain.len() > ids.len() {
                 return Err(error(
                     index,
                     format!("les parents forment une boucle (parent {parent})"),
                 ));
             }
-            steps += 1;
+            chain.push(p);
             current = parents.get(&p).copied().flatten();
         }
+        rooted.extend(chain.drain(..));
     }
     Ok(ids)
 }

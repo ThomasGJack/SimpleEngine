@@ -842,6 +842,8 @@ pub struct Scene3d {
     pub joint_palette: Vec<glam::Mat4>,
     /// Roues de `instances` qui tournent.
     pub(crate) wheels: Vec<crate::damage_view::Rolling>,
+    /// Lampes de `point_lights` portées par une voiture : place, voiture, rang sur elle.
+    pub(crate) car_lamps: Vec<(usize, bevy_ecs::entity::Entity, u8)>,
     /// Poids de blend shapes (`Frame3d::morph_weights`).
     pub morph_weights: Vec<f32>,
     /// Sprites 2.5D (phase 25), orientés vers la caméra au moment du dessin.
@@ -1539,6 +1541,7 @@ where
         characters: Vec::new(),
         joint_palette: Vec::new(),
         wheels: Vec::new(),
+        car_lamps: Vec::new(),
         morph_weights: Vec::new(),
         sky: None,
         living: None,

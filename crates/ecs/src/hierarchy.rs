@@ -345,6 +345,11 @@ fn label(world: &World, entity: Entity) -> String {
 /// # Errors
 /// [`EcsError::AttachCycle`] si `parent` est `child` elle-même ou l'un de ses descendants.
 pub fn check_attach(world: &World, child: Entity, parent: Entity) -> Result<(), EcsError> {
+    // Sans enfant, elle n'est l'ancêtre de personne : inutile de remonter la chaîne, ce qui
+    // rendrait quadratique l'ouverture d'une longue file d'objets.
+    if child != parent && world.get::<Attachments>(child).is_none() {
+        return Ok(());
+    }
     let mut current = Some(parent);
     while let Some(e) = current {
         if e == child {

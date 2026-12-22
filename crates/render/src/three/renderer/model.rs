@@ -271,6 +271,9 @@ pub(super) enum UploadKind {
     Hlod(Option<ModelId>, hlod::MergedParts),
     /// Géométrie calculée par le jeu (phase 119), dans l'emplacement donné s'il y en a un.
     Dynamic(Option<ModelId>),
+    /// Pièce d'un objet découpé, avec ses niveaux de détail déjà calculés, et le modèle
+    /// dynamique dont elle prend les matériaux.
+    Part(Vec<LodLevel>, Option<ModelId>),
     /// Géométrie calculée qui prend les matériaux d'un modèle dynamique déjà envoyé.
     Dressed(Option<ModelId>, ModelId),
 }
@@ -1005,6 +1008,22 @@ impl Renderer3d {
         self.upload_model(gpu, model, UploadKind::Dressed(slot, like))
     }
 
+    /// Pièce d'un objet découpé qui ne changera plus (roue, caisse) : comme
+    /// [`Self::load_dynamic_model`] ou [`Self::load_dynamic_model_like`], avec ses niveaux de
+    /// détail `lods`, que [`crate::build_lods`] calcule sur un autre fil.
+    ///
+    /// # Errors
+    /// Voir [`Self::load_dynamic_model_like`].
+    pub fn load_part_model(
+        &mut self,
+        gpu: &GpuContext,
+        model: &ModelData,
+        lods: Vec<LodLevel>,
+        like: Option<ModelId>,
+    ) -> Result<ModelId, RenderError> {
+        self.upload_model(gpu, model, UploadKind::Part(lods, like))
+    }
+
     /// Envoie un modèle au GPU. Un modèle fusionné (HLOD, phase 92) n'a ni niveaux de
     /// détail ni champ de Lueur, et peut réutiliser un emplacement ; il a une structure de
     /// rayons, sinon ses objets manqueraient dans les ombres et reflets ray tracés ;
@@ -1018,10 +1037,16 @@ impl Renderer3d {
         let normal = matches!(kind, UploadKind::Normal);
         let like = match kind {
             UploadKind::Dressed(_, like) => Some(like),
+            UploadKind::Part(_, like) => like,
             _ => None,
         };
+        let mut levels = Vec::new();
         let (slot, merged, ready, bounds) = match kind {
             UploadKind::Normal => (None, None, Vec::new(), None),
+            UploadKind::Part(lods, _) => {
+                levels = lods;
+                (None, None, Vec::new(), None)
+            }
             UploadKind::Dynamic(slot) | UploadKind::Dressed(slot, _) => {
                 (slot, None, Vec::new(), None)
             }
@@ -1107,11 +1132,9 @@ impl Renderer3d {
             self.lueur.add_model(id.0, model);
         }
         // Phase 92 : niveaux de détail simplifiés (maillages statiques seulement).
-        let levels = if normal {
-            build_lods(model, LodBuild::default())
-        } else {
-            Vec::new()
-        };
+        if normal {
+            levels = build_lods(model, LodBuild::default());
+        }
         // Phase 92 : géométrie apportée aux HLOD (niveau le plus simple), modèles statiques.
         let hlod_source = (normal && !model.is_skinned())
             .then(|| HlodSource::new(model, levels.last().map(|l| &l.meshes[..])))

@@ -96,7 +96,7 @@ pub use effects::{
 };
 pub use furniture::FURNITURE;
 pub use hlod::{HLOD_CELL, hlod_cell};
-pub use ies::{IesError, LightProfile};
+pub use ies::{IesError, LightProfile, PROFILE_ROWS, PROFILE_STEPS};
 pub use lamp::{CANDELA_PER_UNIT, LUX_PER_UNIT, LampKind, LampShape, LightProfileId, MAX_PROFILES};
 pub use light::DirectionalLight;
 pub use lighting::{

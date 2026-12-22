@@ -65,6 +65,7 @@ pub fn material_override(m: &se_ecs::Material3d) -> MaterialOverride {
         npr_scale: m.style_scale.clamp(0.1, 10.0),
         npr_amount: m.style_amount.clamp(0.0, 1.0),
         keep_model_color: m.keep_model_color || m.patine.is_some(),
+        glow: 1.0,
         outline: m.outline.clamp(0.0, 1.0),
         outline_color: m.outline_color,
         shader: None,
