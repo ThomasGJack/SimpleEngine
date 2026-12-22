@@ -8,6 +8,11 @@ use se_ecs::Herd;
 use crate::climate::DayWeather;
 use crate::{hash, unit};
 
+/// Animaux d'un groupe au plus : au-delà, plus de naissances.
+pub const MOST: u32 = 100_000;
+/// Animaux d'un même âge au-delà desquels les morts se comptent en moyenne.
+const EACH: u32 = 1_000;
+
 /// Une espèce animale (masses, portées et durées de vie : ordres de grandeur publiés).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Animal {
@@ -206,14 +211,22 @@ pub fn live(herd: &mut Herd, kind: &Animal, w: &DayWeather, fed: f32) {
         let frail = if year == 0 { 2.5 } else { 1.0 };
         let risk = frail * (0.05 / 365.0 + 0.05 * hunger + 0.01 * chill) + old * 1.2 / 365.0;
         let mut dead = 0;
-        for _ in 0..*animals {
+        if *animals > EACH {
+            // Dans la foule, le nombre de morts suit la moyenne : inutile de tirer pour chacun.
             number += 1;
-            if unit(seed, number, 1) < risk {
-                dead += 1;
+            let expected = f64::from(*animals) * f64::from(risk);
+            dead = (expected + f64::from(unit(seed, number, 1))) as u32;
+            dead = dead.min(*animals);
+        } else {
+            for _ in 0..*animals {
+                number += 1;
+                if unit(seed, number, 1) < risk {
+                    dead += 1;
+                }
             }
         }
         *animals -= dead;
-        herd.died += dead;
+        herd.died = herd.died.saturating_add(dead);
     }
 
     // Naissances sur trois semaines autour du jour de l'espèce.
@@ -226,15 +239,16 @@ pub fn live(herd: &mut Herd, kind: &Animal, w: &DayWeather, fed: f32) {
         if adults >= 2 {
             let ready = ((herd.condition - 0.25) / 0.5).clamp(0.0, 1.0);
             let expected = adults as f32 * 0.5 * kind.litter * ready / WINDOW;
-            let born = (expected + unit(seed, 0, 2)) as u32;
+            let room = MOST.saturating_sub(herd.count());
+            let born = ((expected + unit(seed, 0, 2)) as u32).min(room);
             herd.ages[0] += born;
-            herd.born += born;
+            herd.born = herd.born.saturating_add(born);
         }
     }
     // Tout le monde prend un an la veille des naissances.
     if w.season_day.floor() == (kind.birth_day - WINDOW / 2.0 - 1.0).floor() {
         let last = herd.ages[classes - 1];
-        herd.died += last;
+        herd.died = herd.died.saturating_add(last);
         herd.ages.rotate_right(1);
         herd.ages[0] = 0;
     }
@@ -276,7 +290,7 @@ pub fn take(herd: &mut Herd, n: u32) -> u32 {
         }
     }
     let taken = n - left;
-    herd.died += taken;
+    herd.died = herd.died.saturating_add(taken);
     taken
 }
 

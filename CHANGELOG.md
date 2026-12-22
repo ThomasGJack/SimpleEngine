@@ -125,6 +125,21 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Corrigé
 - **Une vieille explosion ne se rejoue plus chez un joueur qui arrive.** L'explosion terminée s'éteint sur le serveur au bout de 30 s ; un joueur entré plus tard ne la voit plus partir à son arrivée.
+- **Animaux sans plantation :** ils se multipliaient sans limite (40 lapins, 40 millions dix ans plus tard) et figeaient le serveur. L'herbe de leur domaine les limite, et un groupe ne dépasse plus 100 000 têtes.
+- **Véhicules de bots :** ils restaient pour toujours en panne sèche, pneus usés ou sur le toit. Ils refont le plein, changent de pneus et se remettent sur leurs roues. Leurs avions ne virent plus au ras du sol, ce qui les retournait au décollage.
+- **Serveur allumé des jours :** certaines horloges s'arrondissaient, puis s'arrêtaient au bout de douze jours environ. Les feux de circulation ne changeaient plus et les personnages en boucle se figeaient. Ils continuent maintenant sans limite.
+- **Journée de 24 h réelles :** l'heure du jeu prenait jusqu'à 6 % de retard ou d'avance selon le moment de la journée. Un jour dure maintenant un jour.
+- **Objet chaud qui change de matière :** sa température sautait de plusieurs centaines de degrés. Elle est gardée, et un objet à qui on retire sa matière ne brûle plus sans fin.
+- **`heat_object` (MCP) :** sa description citait un outil `play` qui n'existe pas ; c'est `run`.
+- **Tir au pistolet :** `on_hurt` n'était pas appelé, et les habitants ne voyaient ni l'agression ni le meurtre. Un tir compte maintenant comme un coup, avec le nom du tireur.
+- **Habitant mort sans coupable :** tué par un animal, une chute ou un incendie, il restait vivant pour la ville. Il meurt et sa famille le pleure.
+- **Historique du chat :** les réponses privées du serveur n'en chassent plus les vrais messages.
+- **Partie en ligne supprimée :** elle revenait à la synchronisation suivante d'un autre PC du joueur. Elle y est maintenant supprimée aussi, sauf si le joueur l'a continuée entre-temps.
+- **Biens d'un joueur en ligne :** une maison achetée, un double de clés ou une offre à l'hôtel des ventes ne désignaient plus personne dès que le joueur quittait le serveur, ou après un redémarrage. Un joueur garde maintenant le même numéro d'un passage à l'autre, et le monde sauvegardé s'en souvient. Les habitants se souviennent aussi de lui.
+- **Conducteur dont la connexion se tait :** son véhicule restait figé, en plein vol ou en travers de la route, jusqu'à son retour. Il continue maintenant seul, moteur lâché, après une demi-seconde ; les commandes en retard ne donnent pas de temps en plus.
+- **Véhicule sur un trajet enregistré :** un joueur monté au volant ne le pousse plus hors de son trajet.
+- **Messages du serveur pendant un chargement :** au-delà de 256 messages en attente, toutes sortes confondues, le client perdait les plus récents, comme le dernier inventaire. Chaque sorte a maintenant sa place et garde ses derniers messages.
+- **Dossiers temporaires des tests :** `scripts/ci.sh`, `scripts/ci.ps1` et la CI les mettent dans un dossier effacé ensuite, au lieu de laisser plus d'un gigaoctet sur la machine.
 - **Objets figés après une casse.** Quand un objet cassable apparaissait, un objet endormi déplacé au même instant restait suspendu en l'air, et la physique pouvait s'arrêter dans une version de débogage. Trouvé par une longue partie jouée à plusieurs avec pertes et coupures.
 - **Redémarrage refusé.** Un serveur sans dossier de ressources ne relisait plus sa propre sauvegarde, ni une scène, dès qu'un objet portait des données (`Data`). Un essai pose, sauve et relit maintenant chaque sorte d'objet du moteur.
 - Loin du centre de la carte, les nuages bas sur l'horizon, les câbles électriques, les éclairs, les plantations et les troupeaux gardent leur place exacte.

@@ -318,6 +318,41 @@ fn a_game_started_on_one_pc_continues_on_another() {
 }
 
 #[test]
+fn a_save_deleted_on_one_pc_does_not_come_back_from_another() {
+    let bench = Bench::new("effacee");
+    let (home, laptop) = (
+        SaveStore::new(&bench.dir.join("fixe")),
+        SaveStore::new(&bench.dir.join("portable")),
+    );
+    let api = bench.player();
+    for slot in ["ancienne", "rejouee"] {
+        home.save(slot, save("Forêt", 3)).unwrap();
+    }
+    home.go_online(&api).unwrap();
+    home.sync(&api).unwrap();
+    let code = home.link_code(&api).unwrap();
+    laptop.link_with(&api, &code).unwrap();
+    laptop.sync(&api).unwrap();
+
+    // Effacées sur le fixe ; le portable avait continué l'une des deux sans réseau.
+    laptop.save("rejouee", save("Montagne", 4)).unwrap();
+    home.delete("ancienne", Some(&api)).unwrap();
+    home.delete("rejouee", Some(&api)).unwrap();
+    let done = laptop.sync(&api).unwrap();
+    assert_eq!(done["ancienne"], SlotSync::Deleted);
+    assert_eq!(done["rejouee"], SlotSync::Sent, "rien de joué n'est perdu");
+    assert!(!laptop.is_taken("ancienne"));
+    let done = home.sync(&api).unwrap();
+    assert!(!done.contains_key("ancienne"));
+    assert_eq!(done["rejouee"], SlotSync::Received);
+
+    // Un nouvel emplacement du même nom repart normalement.
+    laptop.save("ancienne", save("Désert", 1)).unwrap();
+    assert_eq!(laptop.sync(&api).unwrap()["ancienne"], SlotSync::Sent);
+    assert_eq!(home.sync(&api).unwrap()["ancienne"], SlotSync::Received);
+}
+
+#[test]
 fn hostile_requests_are_refused_and_data_survives_a_restart() {
     let mut bench = Bench::new("hostile");
     let mut game = bench.game("pc");
