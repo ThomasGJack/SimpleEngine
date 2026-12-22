@@ -215,11 +215,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** fracture propre à chaque matière (verre en éclats, bois en échardes, béton en blocs avec ses armatures, métal qui plie avant de rompre) ; bâtiments calculés comme des structures : chaque mur, poteau et poutre porte une charge, et la rupture d'un élément reporte l'effort sur ses voisins jusqu'à l'effondrement ; effet des explosions (phase 156), du feu (phase 154) et des véhicules ; débris qui restent, se déblaient et modifient la navigation ; pièces de la phase 29 compatibles ; état sauvegardé et répliqué.
 - **Validé si :** une poutre chargée casse à la charge prévue par la formule, à 10 % près ; retirer deux poteaux d'un immeuble de 5 étages fait tomber la partie qu'ils portaient, pas le reste ; l'effondrement est le même chez 10 clients, sous 20 Ko/s par joueur, et reste après un redémarrage du serveur.
 
-### [ ] Phase 161 — Fluides simulés
+### [x] Phase 161 — Fluides simulés
 - **Vague :** 3 (après les phases 153 et 160)
 - **Livrables :** eau qui coule, remplit, déborde et inonde, calculée sur une grille de hauteur d'eau pour les grandes étendues et par particules pour les petits volumes (seau, tuyau percé, éclaboussures) ; barrages, vannes, pompes, pluie qui ruisselle, évaporation ; vagues qui se brisent sur le rivage, sillage des bateaux, courants qui emportent objets et joueurs ; érosion et dépôt du terrain (phases 26 et 83) ; autres liquides selon leur viscosité (lave, boue, pétrole) ; quantité d'eau décidée au serveur, détails calculés chez le client ; calcul arrêté là où l'eau est immobile.
 - **Validé si :** aucune perte d'eau (moins de 0,1 % sur une heure) ; dans 1 m d'eau, une onde avance à environ 3,1 m/s, à 5 % près ; un barrage rompu inonde une ville de 1 km en suivant les rues, de la même façon chez tous les clients ; 60 FPS en « moyen » et moins de 5 ms par tick sur le PC fixe.
-- **État :** code terminé le 2026-12-22 et rejoué par MCP. Aucune goutte perdue (calcul en nombres entiers), onde de 1 m d'eau à la bonne vitesse, barrage rompu dans une ville de 1 km avec 6 clients à 16 Ko/s chacun. Reste à mesurer sur le PC fixe : images par seconde en « moyen » et temps par tick.
+- **État :** terminé le 2026-12-22 et rejoué par MCP. Aucune goutte perdue (calcul en nombres entiers), onde de 1 m d'eau à la bonne vitesse. Barrage rompu dans une ville de 1 km sur le PC fixe (RTX 5070 Ti, 1920 × 1080) : 3,9 à 5,2 ms par image en « moyen » (objectif 16,6), 15,6 à 20,3 ms en « ultra », 1,3 ms par tick en moyenne et 3,1 au plus sur dix minutes (objectif 5), 15,4 Ko/s par joueur, 3 cm d'écart au plus entre six joueurs une fois la ville inondée. Au chargement de la scène, une image dure environ 0,2 s et un tick 11 ms.
 - **Reste pour d'autres phases :** un mur cassable cède encore selon les chocs, pas selon la poussée de l'eau retenue (160) ; végétation, navigation et véhicules lisent le terrain d'origine là où l'eau l'a creusé ; gerbe d'un objet dans un lac `Water` ou une cuve.
 
 ## Bloc AC — Rendu et lumière
@@ -265,7 +265,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 3 (après les phases 73 et 159)
 - **Livrables :** la phase 22 ne fait que teinter la végétation et accumuler la neige ; ici, les plantes germent, poussent, fleurissent, donnent des fruits, vieillissent et meurent selon l'eau, la lumière, la température et le sol ; feuilles qui changent de couleur, tombent et s'accumulent ; neige qui se tasse, fond et gonfle les rivières (phase 161) ; gel des lacs ; cultures et forêts qui repoussent après une coupe ou un incendie ; animaux qui naissent, migrent et meurent ; vitesse du temps réglable ; calcul par zones, rattrapé d'un coup quand un joueur revient.
 - **Validé si :** en une année accélérée, une même forêt passe par les quatre saisons sans saut visible ; un champ sans eau meurt, le même arrosé donne une récolte ; une zone quittée puis retrouvée après 30 jours est dans le même état que si elle avait été calculée en continu, à 5 % près ; 1 million de plantes sous 1 ms par tick en moyenne.
-- **Reste :** la fonte de la neige gonflera les rivières avec la phase 161 (l'eau rendue chaque jour est déjà calculée, `Climate.runoff`).
+- **Lié depuis :** la fonte de la neige gonfle les étendues d'eau de la phase 161 (`Climate.melt`).
 
 ### [ ] Phase 124 — Image finale
 - **Vague :** 3

@@ -7,11 +7,11 @@ use std::sync::Arc;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
-use glam::{IVec3, Vec2, Vec3};
+use glam::{DVec3, IVec3, Vec2, Vec3};
 use se_liquid::{Droplet, LiquidDrops};
 use se_render::{FlowMesh, FlowVertex, fold_normal};
 
-use crate::flow_view::FlowPicture;
+use crate::flow_view::{FlowPicture, move_by};
 
 /// Portée d'une goutte sur la trame, et rayon de sa peau, en côtés de cube de même volume.
 const REACH: f32 = 1.6;
@@ -179,9 +179,11 @@ fn vertex(
     let mut value = [0.0; 8];
     let (mut velocity, mut weight) = (Vec3::ZERO, 0.0);
     let mut slope = Vec3::ZERO;
+    let mut nodes = [Node::default(); 8];
     for (i, value) in value.iter_mut().enumerate() {
         let c = corner(i as i32);
         let node = grid.node(cell + c);
+        nodes[i] = node;
         *value = grid.distance(cell + c, &node);
         velocity += node.velocity;
         weight += node.weight;
@@ -205,7 +207,12 @@ fn vertex(
     } else {
         Vec3::splat(0.5)
     };
-    let at = (cell.as_vec3() + local) * grid.step;
+    let at = on_skin(
+        (cell.as_vec3() + local) * grid.step,
+        local,
+        &nodes,
+        grid.step,
+    );
     let velocity = velocity / weight.max(1e-6);
     // Entre les quatre colonnes les plus proches, sans marche.
     let place = Vec2::new(at.x, at.z) / wide - 0.5;
@@ -227,8 +234,34 @@ fn vertex(
     }
 }
 
+/// Pose un sommet sur la vraie peau. Une goutte seule ne couvre que quelques points de la trame :
+/// sans cela, sa taille changerait du simple au double selon sa place entre eux.
+fn on_skin(at: Vec3, local: Vec3, nodes: &[Node; 8], step: f32) -> Vec3 {
+    let mut here = Node::default();
+    for (i, node) in nodes.iter().enumerate() {
+        let c = corner(i as i32).as_vec3();
+        let part = (c * local + (1.0 - c) * (1.0 - local)).element_product();
+        here.weight += node.weight * part;
+        here.at += node.at * part;
+        here.side += node.side * part;
+    }
+    if here.weight <= 1e-6 {
+        return at;
+    }
+    let (center, side) = (here.at / here.weight, here.side / here.weight);
+    let away = at - center;
+    let miss = SKIN * side - away.length();
+    // Là où deux gouttes se rejoignent, c'est leur poids qui fait la peau.
+    if here.weight < 1.2 * JOINED {
+        return at;
+    }
+    at + away.normalize_or_zero() * miss.clamp(-step, step)
+}
+
 struct Kept {
     revision: u32,
+    /// Origine de l'image pour laquelle les peaux sont faites (phase 113).
+    origin: DVec3,
     meshes: Vec<Arc<FlowMesh>>,
     seen: bool,
 }
@@ -238,7 +271,8 @@ struct Kept {
 struct Skins(HashMap<Entity, Kept>);
 
 /// Gouttes de la scène. `alpha` : avancée de l'image entre les deux derniers ticks.
-pub(crate) fn pictures(world: &mut World, alpha: f32) -> Vec<FlowPicture> {
+/// Les positions partent de `origin`.
+pub(crate) fn pictures(world: &mut World, origin: DVec3, alpha: f32) -> Vec<FlowPicture> {
     let mut query = world.query::<(Entity, &LiquidDrops)>();
     let any = query.iter(world).any(|(_, d)| !d.drops.is_empty());
     let mut skins = world.remove_resource::<Skins>().unwrap_or_default();
@@ -258,20 +292,29 @@ pub(crate) fn pictures(world: &mut World, alpha: f32) -> Vec<FlowPicture> {
         }
         let kept = skins.0.entry(entity).or_insert_with(|| Kept {
             revision: blob.revision().wrapping_sub(1),
+            origin,
             meshes: Vec::new(),
             seen: true,
         });
         kept.seen = true;
         if kept.revision != blob.revision() {
             kept.meshes = skin(&blob.drops);
+            kept.origin = DVec3::ZERO;
         }
+        let shift = (kept.origin - origin).as_vec3();
+        if shift != Vec3::ZERO {
+            for mesh in &mut kept.meshes {
+                move_by(mesh, shift);
+            }
+        }
+        kept.origin = origin;
         kept.revision = blob.revision();
         let asleep = blob.is_asleep();
         out.push(FlowPicture {
             liquid: blob.liquid.clone(),
             drops: true,
             meshes: kept.meshes.clone(),
-            center: blob.drops[0].at,
+            center: (blob.drops[0].at.as_dvec3() - origin).as_vec3(),
             size: Vec2::ONE,
             lag: if asleep {
                 0.0
@@ -308,14 +351,18 @@ mod tests {
         blob.spill(Vec3::new(1.0, 2.0, 3.0), 0.01, Vec3::ZERO);
         let ratio = volume(&skin(&blob.drops)) / 0.01;
         assert!((0.9..1.15).contains(&ratio), "{ratio}");
-        let far: Vec<Droplet> = (0..5)
+        // Ni la place d'une goutte sur la trame, ni l'arrondi, ne changent sa taille.
+        let far: Vec<Droplet> = (0..40)
             .map(|i| Droplet {
-                at: Vec3::X * i as f32,
+                at: Vec3::new(i as f32, i as f32 * 0.0371, i as f32 * 0.0013),
                 velocity: Vec3::ZERO,
                 volume: 1e-6,
             })
             .collect();
-        let ratio = volume(&skin(&far)) / 5e-6;
-        assert!((0.3..1.2).contains(&ratio), "{ratio}");
+        // Quelques facettes seulement : le solide est inscrit dans la goutte.
+        for drop in &far {
+            let ratio = volume(&skin(std::slice::from_ref(drop))) / 1e-6;
+            assert!((0.15..0.7).contains(&ratio), "{} : {ratio}", drop.at);
+        }
     }
 }

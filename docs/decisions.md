@@ -961,7 +961,7 @@ Limites connues, à reprendre par la phase indiquée : destruction et corps mous
 | Gerbe d'un objet | Au plus 8 L pris à l'étendue, selon la vitesse d'entrée | Réglage choisi pour l'image : pas de loi simple pour toutes les formes |
 | Lave et chaleur | Ce qui trempe échange 100 W/(m².K) avec une lave, 1 000 avec un métal fondu ; le rayonnement vient d'une croûte à 1 000 K, compté sur la part de lave que voit chaque face, jusqu'à 30 m (valeurs choisies, pas mesurées) | Une lave se fige contre un objet froid et s'en isole ; du bois touché prend en quelques minutes, derrière un mur rien ne chauffe |
 | Courant dans une crue | Deux points se touchent si l'eau va de l'un à l'autre sans sec ni mur, sur 4 096 cases au plus | Deux flaques d'une même étendue ne doivent pas s'électrocuter |
-| Limites connues | Une seule hauteur d'eau par case (pas deux étages) ; un seul liquide par étendue ; la lave ne refroidit pas et ne blesse pas les personnages | À reprendre si un jeu en a besoin |
+| Limites connues | Une seule hauteur d'eau par case (pas deux étages) ; un seul liquide par étendue ; la lave ne refroidit pas et ne blesse pas les personnages ; les gouttes sont placées au millimètre jusqu'à 10 km du centre du monde, à 8 mm près à 100 km (les étendues, elles, coulent pareil partout) | À reprendre si un jeu en a besoin |
 
 ## Gaz, pression et pneumatique (phase 156) — 2026-12-22
 
@@ -1627,7 +1627,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Année accélérée | La météo reste claire quand un jour dure moins d'une minute, et la neige garde un fondu d'au moins cinq secondes | Sans cela, pluie et neige clignotent |
 | Herbe et cultures de loin | Passage direct à l'image, sans maillage simplifié | Des brins regroupés deviennent de grosses lames |
 | Glace | Porteuse à partir de 10 cm | Recommandation courante pour une personne à pied |
-| Fonte et rivières | `Climate.runoff` donne l'eau rendue chaque jour ; la phase 161 la lira | L'eau à grande échelle n'existe pas encore |
+| Fonte et rivières | `Climate.melt` donne la neige fondue du jour ; elle rejoint les étendues `LiquidFlow` petit à petit pendant la journée (phase 161), et la neige qui tombe n'y ajoute rien | La même eau ne doit pas compter deux fois |
 
 ## Véhicules réalistes (phase 118) — 2026-12-22
 

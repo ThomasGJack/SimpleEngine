@@ -39,6 +39,9 @@ pub struct Climate {
     pub snowpack: Snowpack,
     /// Eau rendue par la fonte et les sols saturés le dernier jour (mm), pour les rivières.
     pub runoff: f32,
+    /// Part de `runoff` venue de la fonte de la neige (mm) : elle gonfle les étendues d'eau qui
+    /// coulent (phase 161), petit à petit pendant la journée.
+    pub melt: f32,
     /// Prochain jour à calculer.
     pub day: i64,
 }
@@ -59,6 +62,7 @@ impl Default for Climate {
             active_radius: 300.0,
             snowpack: Snowpack::default(),
             runoff: 0.0,
+            melt: 0.0,
             day: 0,
         }
     }

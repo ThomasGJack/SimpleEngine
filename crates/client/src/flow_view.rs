@@ -7,7 +7,7 @@ use std::sync::Arc;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
-use glam::{Vec2, Vec3};
+use glam::{DVec3, Vec2, Vec3};
 use se_liquid::{FlowField, FlowSheet, PATCH_SIDE, Patch, PatchKey, Wet};
 use se_render::{FlowMesh, FlowVertex};
 
@@ -47,16 +47,41 @@ struct Known {
     sheet: FlowSheet,
     tick: u64,
     kept: BTreeMap<PatchKey, Kept>,
+    /// Origine de l'image pour laquelle les maillages sont faits (phase 113).
+    origin: DVec3,
     seen: bool,
+}
+
+impl Known {
+    fn follow(&mut self, origin: DVec3) {
+        let shift = (self.origin - origin).as_vec3();
+        if shift != Vec3::ZERO {
+            for kept in self.kept.values_mut() {
+                move_by(&mut kept.mesh, shift);
+            }
+        }
+        self.origin = origin;
+    }
+}
+
+/// Décale un maillage gardé quand l'origine de l'image change.
+pub(crate) fn move_by(mesh: &mut Arc<FlowMesh>, shift: Vec3) {
+    for v in &mut Arc::make_mut(mesh).vertices {
+        v.position = (Vec3::from(v.position) + shift).to_array();
+    }
 }
 
 /// Maillages gardés d'une image à l'autre.
 #[derive(Resource, Default)]
 struct Meshes(HashMap<Entity, Known>);
 
-/// Étendues qui coulent, vues de `eye`. `alpha` : avancée de l'image entre les deux derniers
-/// ticks.
-pub(crate) fn pictures(world: &mut World, eye: Vec3, alpha: f32) -> Vec<FlowPicture> {
+/// Étendues qui coulent, vues du point `eye` du monde ; les positions rendues partent de
+/// `origin`. `alpha` : avancée de l'image entre les deux derniers ticks.
+pub(crate) fn pictures(
+    world: &mut World,
+    (eye, origin): (Vec3, DVec3),
+    alpha: f32,
+) -> Vec<FlowPicture> {
     let mut known = world.remove_resource::<Meshes>().unwrap_or_default();
     let step = world
         .get_resource::<se_core::FixedStep>()
@@ -70,6 +95,7 @@ pub(crate) fn pictures(world: &mut World, eye: Vec3, alpha: f32) -> Vec<FlowPict
     for (entity, field, flow) in local.iter(world) {
         let entry = known.0.entry(entity).or_default();
         entry.seen = true;
+        entry.follow(origin);
         let elapsed = tick.wrapping_sub(entry.tick) as f32 * step;
         if entry.tick != tick || entry.kept.is_empty() {
             let skipped = tick != entry.tick.wrapping_add(1);
@@ -78,10 +104,10 @@ pub(crate) fn pictures(world: &mut World, eye: Vec3, alpha: f32) -> Vec<FlowPict
                 .refresh(field.view(), &flow.liquid, eye, skipped);
             entry.tick = tick;
             let sheet = &entry.sheet;
-            rebuild(&mut entry.kept, sheet, elapsed);
+            rebuild(&mut entry.kept, sheet, elapsed, origin);
         }
         let lag = (1.0 - alpha.clamp(0.0, 1.0)) * step;
-        out.push(picture(&entry.sheet, &entry.kept, eye, lag));
+        out.push(picture(&entry.sheet, &entry.kept, (eye, origin), lag));
     }
     let mut received = world.query::<(Entity, &FlowSheet)>();
     let now = world
@@ -90,12 +116,13 @@ pub(crate) fn pictures(world: &mut World, eye: Vec3, alpha: f32) -> Vec<FlowPict
     for (entity, sheet) in received.iter(world) {
         let entry = known.0.entry(entity).or_default();
         entry.seen = true;
+        entry.follow(origin);
         // Le temps affiché, en millisecondes : il ne sert qu'à faire disparaître l'écume.
         let at = (now * 1e3).max(0.0) as u64;
         let elapsed = at.wrapping_sub(entry.tick) as f32 * 1e-3;
         entry.tick = at;
-        rebuild(&mut entry.kept, sheet, elapsed.max(0.0));
-        out.push(picture(sheet, &entry.kept, eye, 0.0));
+        rebuild(&mut entry.kept, sheet, elapsed.max(0.0), origin);
+        out.push(picture(sheet, &entry.kept, (eye, origin), 0.0));
     }
     known.0.retain(|_, k| k.seen);
     if !known.0.is_empty() {
@@ -104,7 +131,12 @@ pub(crate) fn pictures(world: &mut World, eye: Vec3, alpha: f32) -> Vec<FlowPict
     out
 }
 
-fn picture(sheet: &FlowSheet, kept: &BTreeMap<PatchKey, Kept>, eye: Vec3, lag: f32) -> FlowPicture {
+fn picture(
+    sheet: &FlowSheet,
+    kept: &BTreeMap<PatchKey, Kept>,
+    (eye, origin): (Vec3, DVec3),
+    lag: f32,
+) -> FlowPicture {
     let size = Vec2::new(sheet.size[0] as f32, sheet.size[1] as f32) * sheet.cell;
     FlowPicture {
         liquid: sheet.liquid.clone(),
@@ -114,7 +146,7 @@ fn picture(sheet: &FlowSheet, kept: &BTreeMap<PatchKey, Kept>, eye: Vec3, lag: f
             .filter(|k| !k.mesh.indices.is_empty())
             .map(|k| Arc::clone(&k.mesh))
             .collect(),
-        center: sheet.origin + Vec3::new(size.x, 0.0, size.y) / 2.0,
+        center: from_origin(sheet, origin) + Vec3::new(size.x, 0.0, size.y) / 2.0,
         size,
         lag,
         here: sheet
@@ -124,8 +156,13 @@ fn picture(sheet: &FlowSheet, kept: &BTreeMap<PatchKey, Kept>, eye: Vec3, lag: f
     }
 }
 
+/// Coin de l'étendue, mesuré depuis l'origine de l'image.
+fn from_origin(sheet: &FlowSheet, origin: DVec3) -> Vec3 {
+    (sheet.origin.as_dvec3() - origin).as_vec3()
+}
+
 /// Refait les maillages des carrés qui ont changé, ou dont un voisin a changé.
-fn rebuild(kept: &mut BTreeMap<PatchKey, Kept>, sheet: &FlowSheet, elapsed: f32) {
+fn rebuild(kept: &mut BTreeMap<PatchKey, Kept>, sheet: &FlowSheet, elapsed: f32, origin: DVec3) {
     let same = |key: &PatchKey| match (kept.get(key), sheet.patches.get(key)) {
         (Some(k), Some(p)) => Arc::ptr_eq(&k.patch, p),
         _ => false,
@@ -147,7 +184,7 @@ fn rebuild(kept: &mut BTreeMap<PatchKey, Kept>, sheet: &FlowSheet, elapsed: f32)
         .collect();
     let built = se_core::par_map(&due, 2, |_, key| {
         let old = kept.get(key).map(|k| k.foam.as_slice());
-        mesh(sheet, *key, old, elapsed)
+        mesh(sheet, *key, old, elapsed, from_origin(sheet, origin))
     });
     kept.retain(|key, _| sheet.patches.contains_key(key));
     for (key, (mesh, foam)) in due.into_iter().zip(built) {
@@ -296,6 +333,7 @@ fn mesh(
     key: PatchKey,
     old: Option<&[f32]>,
     elapsed: f32,
+    base: Vec3,
 ) -> (FlowMesh, Vec<f32>) {
     const WIDE: usize = PATCH_SIDE + 1;
     let mut out = FlowMesh::default();
@@ -322,7 +360,7 @@ fn mesh(
         let place = (Vec2::new(gx as f32, gz as f32) * spacing).min(limit);
         index[at] = out.vertices.len() as u16;
         out.vertices.push(FlowVertex {
-            position: (sheet.origin + Vec3::new(place.x, c.height, place.y)).to_array(),
+            position: (base + Vec3::new(place.x, c.height, place.y)).to_array(),
             slope: c.slope.to_array(),
             flow: c.flow.to_array(),
             depth: c.depth,

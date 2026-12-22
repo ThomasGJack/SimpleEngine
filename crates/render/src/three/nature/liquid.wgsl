@@ -373,8 +373,11 @@ fn drifting(p: vec2<f32>, flow: vec2<f32>, time: f32, scale: f32) -> f32 {
     let b = fract(time / period + 0.5);
     let pa = p - flow * (a - 0.5) * period;
     let pb = p - flow * (b - 0.5) * period + vec2<f32>(37.3, 11.9);
-    let ha = fbm(vec3<f32>(pa.x, time * 0.6, pa.y) * scale);
-    let hb = fbm(vec3<f32>(pb.x, time * 0.6, pb.y) * scale);
+    // Le motif tient au monde, pas à l'origine de l'image (phase 113).
+    let far = nature.origin.xyz * scale;
+    let base = floor(far);
+    let ha = fbm_from(vec3<f32>(pa.x, time * 0.6, pa.y) * scale + (far - base), base);
+    let hb = fbm_from(vec3<f32>(pb.x, time * 0.6, pb.y) * scale + (far - base), base);
     return mix(ha, hb, abs(2.0 * a - 1.0));
 }
 

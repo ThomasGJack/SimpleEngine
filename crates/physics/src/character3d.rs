@@ -30,6 +30,7 @@ pub fn character_blockers() -> CollisionMask {
 
 /// Eau connue en un point (les pieds d'un personnage).
 pub type WaterMap = Arc<dyn Fn(Vec3) -> Option<CharacterWater> + Send + Sync>;
+
 /// Phase 113 : point du monde d'où mesurer les positions d'un personnage placé en `feet` : le
 /// centre du monde près de lui, sinon le personnage lui-même, pour que ses pas ne soient pas
 /// arrondis. Il ne dépend que de `feet` : serveur et client font le même calcul.
@@ -136,8 +137,8 @@ impl Space for Space3d<'_> {
     }
 
     fn water(&self, feet: Vec3) -> Option<CharacterWater> {
-        let place = from_exact(self.origin).as_vec3() + feet;
-        self.waters.and_then(|water| water(place))
+        self.waters
+            .and_then(|water| water((from_exact(self.origin) + feet.as_dvec3()).as_vec3()))
     }
 
     fn penetration(&self, capsule: Capsule, p: Vec3) -> Option<Vec3> {
