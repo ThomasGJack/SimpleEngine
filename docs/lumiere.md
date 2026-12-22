@@ -124,7 +124,7 @@ La référence des nuages suit chaque rayon de goutte en goutte jusqu'à la sort
 
 En « medium » (72 pas), l'écart du modèle est de 8,5 à 14,9 %, et la lumière totale juste à 5,4 % près.
 
-**L'objectif de 10 % n'est pas tenu partout** : 10,8 % en moyenne sur les six vues. Il manque du contraste entre le sommet éclairé des cumulus (trop sombre de 10 à 20 %) et leur flanc (trop clair). Les constantes ont été ajustées par moindres carrés, zone par zone : aucun réglage ne fait mieux. La lumière qui a beaucoup rebondi est estimée par six rayons autour du point ; pour aller plus loin, il faut la résoudre dans un volume.
+**L'objectif de 10 % n'est pas tenu partout** : 10,8 % en moyenne sur les six vues. Il manque du contraste entre le sommet éclairé des cumulus (trop sombre de 10 à 20 %) et leur flanc (trop clair). Les constantes ont été ajustées par moindres carrés, zone par zone : aucun réglage ne fait mieux. La lumière qui a beaucoup rebondi est estimée par six rayons autour du point. La résoudre dans un volume (diffusion sur une grille de 96 × 32 × 96 cellules de 160 m, échanges entre nuages voisins compris, constantes réajustées) a été essayé : 10,6 % en moyenne au lieu de 10,8 %, avec 14,0 % sur la pire vue au lieu de 13,4 %. Ce gain ne paie pas les passes de calcul en plus, l'essai n'est donc pas retenu.
 
 Refaire la mesure : `cargo test -p se_render --test nuages -- --ignored measure_every_view --nocapture` (`SE_ONLY`, `SE_SAMPLES`, `SE_STEPS`, `SE_SHOT_DIR`).
 
