@@ -370,9 +370,19 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["heat_spray"]),
     },
     EditorAction {
-        label: "Chauffer, Arrêter, Remettre à 20 °C et watts",
+        label: "Chauffer",
         place: "Inspecteur (Chaleur et feu)",
         mcp: tools(&["heat_object", "heat_state"]),
+    },
+    EditorAction {
+        label: "Arrêter",
+        place: "Inspecteur (Chaleur et feu)",
+        mcp: tools(&["heat_object"]),
+    },
+    EditorAction {
+        label: "Remettre à 20 °C",
+        place: "Inspecteur (Chaleur et feu)",
+        mcp: tools(&["heat_object"]),
     },
     EditorAction {
         label: "×",
