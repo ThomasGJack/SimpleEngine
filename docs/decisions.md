@@ -1023,16 +1023,19 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Objets immobiles | Marque de changement commune par table (`summary_tick`) sur `Transform` et `Transform3d` | Un million d'objets immobiles : 1,1 ms avant, 0,03 ms après |
 | Panique sur un autre fil | Rapportée au moteur par l'exécuteur, système désactivé comme en phase 111 ; deux paniques au même tick : la seconde est vue au tick suivant | Un autre fil n'a pas accès au moteur qui l'emploie |
 | Dépendances | `indexmap` et `bevy_platform` citées directement par `se_core` | Types de l'interface des passes ; déjà apportées par `bevy_ecs` |
+| Mesure du critère | PC fixe (8 cœurs, 16 fils), 1 million d'objets : 1,20 ms par tick sur 1 fil, 0,55 ms sur 8, 0,48 ms en automatique, même empreinte | Le critère demandait 2 fois plus vite sur 8 cœurs |
 
 ## Physique sur plusieurs cœurs (phase 117) — 2026-12-22
 
 | Sujet | Décision | Pourquoi |
 |---|---|---|
 | Calcul parallèle | Feature `parallel` de `rapier2d` et `rapier3d`, hors navigateur, sans copie modifiée | Son découpage ne dépend que de la scène : 1, 2, 3 ou 4 fils donnent le même état au bit près, contacts et articulations compris (`tests/multicoeur.rs`) |
-| Nombre de fils | Automatique : un seul sous 400 corps éveillés, puis un de plus par tranche de 200, arrondi à la puissance de deux, dans la limite des cœurs | Réveiller des fils pour une petite scène coûte plus qu'il ne rapporte |
+| Nombre de fils | Automatique : un seul sous 400 corps éveillés, puis un par tranche de 200, arrondi à la puissance de deux, dans la limite de la machine | Mesuré sur un processeur de 8 cœurs et 16 fils : 1 600 corps vont aussi vite sur 8 fils que sur 16, 5 000 y gagnent encore 8 % |
 | Réserve de fils | Partagée par tous les mondes physiques du programme | Plusieurs mondes ne doivent pas multiplier les fils |
 | Budget | Compté en corps éveillés, jamais en millisecondes | Une décision prise à l'horloge changerait d'une machine à l'autre : une partie ne se rejouerait plus à l'identique |
 | Budget dépassé | Deux tiers des sous-pas, puis un tiers au double du seuil (10 000 corps par défaut) ; un ragdoll garde la cadence de ses muscles | Les sous-pas portent tout le coût ; réduire les itérations du solveur n'en touche qu'un tiers |
+| Contacts au-delà du budget | Leur fermeté baisse avec le nombre de sous-pas (45 Hz à 60 sous-pas par seconde, 15 Hz à 20) | Trop fermes pour le rythme, ils faisaient trembler les piles : elles ne s'endormaient jamais et la scène restait bloquée au-dessus de son budget |
+| Boîte contre boîte | Calcul du moteur (`boxes.rs`), branché sur `rapier3d` par son aiguilleur ; `parry3d` garde les autres formes | Le cas le plus courant, plus de deux fois plus rapide ; mêmes points, mêmes numéros et même ordre que `parry3d`, vérifié sur 60 000 paires ; aucune copie modifiée de la bibliothèque |
 | Réutilisation des contacts | Toujours coupée | Plus rapide, mais les piles glissent (phase 150) : juste d'abord |
 
 ## Sens des PNJ (phase 138)

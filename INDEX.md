@@ -784,6 +784,7 @@ Tests : `crates/persist/tests/postgres.rs` (PostgreSQL réel, 1000 joueurs par l
 | `join` (phase 116) | `crates/physics/src/join.rs` | `add_joint`, `change_joint`, `remove_joint`, `joint_states`, `JointEdit` | Articulation décrite avec des points du monde, commune au MCP et aux scripts |
 | `shape3d`, `shape2d` (phase 116) | `crates/physics/src/shape3d.rs`, `shape2d.rs` | `ColliderShape3d` (`validate`, `bounds`, `half_size`, `is_surface`, `polyhedron`), `ShapePart3d`, `Polyhedron`, `ColliderShape`, `ShapePart` | Boîte, sphère, capsule, cylindre, convexe, triangles, composée ; ligne en 2D |
 | `load` (phase 117) | `crates/physics/src/load.rs` | `run`, `LoadScene`, `LoadReport` | Banc de charge : durée d'un tick et empreinte de l'état ; exemple `banc_physique`, outil MCP `physics_load` |
+| `boxes` (phase 117) | `crates/physics/src/boxes.rs` | (interne) `Dispatcher` | Contacts entre deux boîtes, plus rapides que ceux de `parry3d` et identiques à l'arrondi près |
 | `workers` (phase 117) | `crates/physics/src/workers.rs` | (interne) `Workers` | Nombre de fils de calcul selon la charge |
 | `fit` (phase 116) | `crates/physics/src/fit.rs` | `fit_shape`, `FitKind` | Forme de collision tirée des triangles d'un modèle |
 | `points` (phase 116) | `crates/physics/src/points.rs` | `Shared` | Liste partagée, copiée sans coût |

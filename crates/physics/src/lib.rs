@@ -22,6 +22,7 @@
 //! Utilisation : `se_physics::install_physics(&mut engine, PhysicsConfig::default())?`.
 
 pub mod aabb;
+mod boxes;
 pub mod character;
 mod character2d;
 mod character3d;
