@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, VecDeque};
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use glam::Vec2;
+use se_command::{EntityId, Noise, Noises};
 use se_ecs::Transform;
 use se_net::{CombatEvent, FireRequest, NetId};
 use se_physics::{Aabb, Collider, ColliderShape, RigidBody};
@@ -14,6 +15,8 @@ use crate::components::{Health, Weapon};
 use crate::history::PositionHistory;
 use crate::ray::ray_aabb;
 
+/// Niveau sonore d'un coup de feu (dB à 1 m).
+const SHOT_DB: f32 = 140.0;
 /// Réglages du combat côté serveur.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CombatConfig {
@@ -257,6 +260,21 @@ impl Combat {
             let valid = self.stats.hits + self.stats.misses + self.stats.blocked;
             self.stats.avg_rewind_ms = (self.stats.rewind_sum / valid as f64 * 10.0).round() / 10.0;
             self.stats.max_rewind_ms = self.stats.max_rewind_ms.max(rewind.round());
+        }
+        if !verdict.refused() {
+            // Phase 138 : un coup de feu s'entend de loin.
+            let source = entity_index(world)
+                .get(&event.shooter)
+                .and_then(|e| world.get::<EntityId>(*e).copied());
+            world
+                .get_resource_or_insert_with(Noises::default)
+                .push(Noise {
+                    position: origin.extend(0.0),
+                    loudness: SHOT_DB,
+                    kind: "shot".to_owned(),
+                    source,
+                    flat: true,
+                });
         }
         self.recent.push_back(ShotRecord {
             event: CombatEventView {

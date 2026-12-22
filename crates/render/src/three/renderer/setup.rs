@@ -402,6 +402,7 @@ impl Renderer3d {
             maille_proxies: BTreeMap::new(),
             ranks_dirty: false,
             hlod: HlodCache::default(),
+            instance_scratch: InstanceScratch::default(),
             hlod_stats: (0, 0),
             hlod_scratch: Vec::new(),
             nature: NatureRenderer::new(gpu),
