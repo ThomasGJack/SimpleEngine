@@ -196,8 +196,17 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
             permission: Permission::Scenes,
         },
         ToolDef {
+            name: "make_multiplayer",
+            description: "Passe un jeu solo en ligne, à partir de la scène ouverte : crée la scène du serveur (décor sans héros, caméra ni scripts), les réglages du serveur, des règles Luau à compléter (score, objets à ramasser, retour au départ après une chute) et la section [multiplayer] du projet. Taille, vitesse et saut des joueurs viennent du héros. Le jeu solo ne change pas ; annulable d'un seul coup. `hero` : nom du personnage (défaut : trouvé). `keep_solo` : le jeu compilé s'ouvre en solo et rejoint le serveur par un bouton d'écran d'action « online ». Ensuite : play_multiplayer.",
+            schema: object(json!({
+                "hero": { "type": "string" },
+                "keep_solo": { "type": "boolean" },
+            })),
+            permission: Permission::Scenes,
+        },
+        ToolDef {
             name: "play_multiplayer",
-            description: "Essaie un jeu en ligne sur cet ordinateur : enregistre la scène, lance le serveur du projet (127.0.0.1 seulement) et ouvre `players` fenêtres de jeu (1 à 4, défaut 2). Les messages du serveur et des joueurs arrivent dans la console de l'éditeur. Le projet doit avoir une section [multiplayer] (modèle arene-multijoueur).",
+            description: "Essaie un jeu en ligne sur cet ordinateur : enregistre la scène, lance le serveur du projet (127.0.0.1 seulement) et ouvre `players` fenêtres de jeu (1 à 4, défaut 2). Les messages du serveur et des joueurs arrivent dans la console de l'éditeur. Un jeu solo se prépare d'abord avec make_multiplayer.",
             schema: object(json!({ "players": { "type": "integer", "minimum": 1, "maximum": 4 } })),
             permission: Permission::Run,
         },
@@ -958,6 +967,11 @@ impl EditorState {
             "tutorial_stop" => {
                 self.stop_tutorial();
                 Ok("tutoriel quitté, avancement gardé".to_owned())
+            }
+            "make_multiplayer" => {
+                let hero = args.get("hero").and_then(Value::as_str);
+                let keep_solo = args.get("keep_solo").and_then(Value::as_bool) == Some(true);
+                self.make_multiplayer(hero, keep_solo)
             }
             "play_multiplayer" => {
                 let players = args

@@ -202,6 +202,7 @@ type LodQuery = QueryState<(
     &'static mut SimLod,
     Option<&'static Transform3d>,
     Option<&'static Transform>,
+    Option<&'static se_ecs::EntityId>,
 )>;
 type ViewerQuery =
     QueryState<(Option<&'static Transform3d>, Option<&'static Transform>), With<SimViewer>>;
@@ -266,7 +267,7 @@ impl SimLodCache {
             cells.extend(
                 query
                     .iter(world)
-                    .filter_map(|(_, _, t3, t2)| flat_position(t3, t2))
+                    .filter_map(|(_, _, t3, t2, _)| flat_position(t3, t2))
                     .map(|p| ((p.x / size).floor() as i32, (p.y / size).floor() as i32)),
             );
             cells.sort_unstable();
@@ -300,12 +301,13 @@ impl SimLodCache {
         stats.simulated = 0;
         stats.frozen = 0;
         stats.by_period = [0; 4];
-        for (entity, mut lod, t3, t2) in query.iter_mut(world) {
+        for (entity, mut lod, t3, t2, id) in query.iter_mut(world) {
             let lod = &mut *lod;
             if !lod.assigned {
                 lod.assigned = true;
                 if lod.phase == 0 {
-                    lod.phase = phase_of(entity.to_bits());
+                    // Le numéro de scène reste le même d'une partie à l'autre.
+                    lod.phase = phase_of(id.map_or(entity.to_bits(), |id| id.0));
                 }
                 lod.period = 1;
                 lod.last_run = tick.saturating_sub(1);

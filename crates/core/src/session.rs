@@ -751,6 +751,14 @@ impl Engine {
         }
     }
 
+    /// Ramène l'horloge du jeu à `tick` et oublie ce que les briques gardent hors de l'ECS
+    /// (contacts, vent, minuteries…) : la partie suivante repart comme la première. `seed` :
+    /// graine des tirages au hasard. Les entités ne changent pas.
+    pub fn rewind(&mut self, tick: u64, seed: u64) {
+        self.world.insert_resource(Tick(tick));
+        self.reset_caches(seed);
+    }
+
     /// Rejoue une partie et compare l'empreinte de l'état à chaque tick.
     ///
     /// # Errors

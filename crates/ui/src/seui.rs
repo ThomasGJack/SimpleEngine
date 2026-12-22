@@ -295,6 +295,7 @@ impl ScreenDoc {
     /// # Errors
     /// [`UiError::Screen`].
     pub fn parse(text: &str, origin: &str) -> Result<Self, UiError> {
+        let text = text.trim_start_matches('\u{feff}');
         let doc: Self = serde_json::from_str(text).map_err(|e| UiError::Screen {
             path: origin.to_owned(),
             reason: format!(
