@@ -157,9 +157,14 @@ impl Renderer3d {
         let mut pose: Vec<Mat4> = vec![Mat4::IDENTITY];
         let mut weights: Vec<f32> = vec![0.0; MAX_MORPH_TARGETS];
         weights.extend_from_slice(frame.morph_weights);
-        let needed: Vec<u32> = (0..order.len() as u32)
-            .filter(|&i| slot_of[i as usize] != u32::MAX)
-            .collect();
+        let needed: Vec<u32> = par_chunks(&slot_of, |part, start| {
+            (start as u32..)
+                .zip(part)
+                .filter(|(_, slot)| **slot != u32::MAX)
+                .map(|(i, _)| i)
+                .collect::<Vec<u32>>()
+        })
+        .concat();
         for (k, &index) in needed.iter().enumerate() {
             slot_of[index as usize] = k as u32;
         }
@@ -209,7 +214,9 @@ impl Renderer3d {
             far: settings.budget.far_update_m,
             shared: HashMap::new(),
             hits: 0,
+            jobs: Vec::new(),
         };
+        se_anim::next_clip_frame();
         if self
             .models
             .iter()
@@ -219,6 +226,8 @@ impl Renderer3d {
                 self.finish_instance_raw(r, order[index as usize], frame, (&mut pose, &mut poses));
             }
         }
+        // Phase 126 : poses calculées sur tous les cœurs, chacune à sa place.
+        self.fill_poses(&poses.jobs, &mut pose);
         let poses_shared = poses.hits;
         let mut regroup = false;
         if pose.len() > self.joint_capacity {
@@ -348,7 +357,7 @@ impl Renderer3d {
                 }
                 None => {
                     let start = raw.len() as u32;
-                    raw.extend(list.iter().map(|&i| slot_of[i as usize]));
+                    par_append(&mut raw, list, |i| slot_of[i as usize]);
                     written.push((index, start));
                     start
                 }
@@ -478,10 +487,58 @@ impl Renderer3d {
                     return;
                 }
                 poses.shared.insert(key, r.joints[0]);
-                skeleton.sample_pose(p.clip, time, p.looping, pose);
+                poses.push(instance.model, AnimationPose { time, ..p }, skeleton, pose);
                 return;
             }
-            skeleton.sample_pose(p.clip, p.time, p.looping, pose);
+            poses.push(instance.model, p, skeleton, pose);
         }
+    }
+
+    /// Calcule dans `palette` les poses demandées, rangées dans l'ordre de leur place.
+    pub(super) fn fill_poses(&self, wanted: &[WantedPose], palette: &mut [Mat4]) {
+        let jobs: Vec<se_anim::PoseJob<'_>> = wanted
+            .iter()
+            .filter_map(|w| {
+                Some(se_anim::PoseJob {
+                    skeleton: self.models.get(w.model)?.skeleton.as_ref()?,
+                    clip: w.pose.clip,
+                    time: w.pose.time,
+                    looping: w.pose.looping,
+                    start: w.start,
+                })
+            })
+            .collect();
+        se_anim::sample_poses(&jobs, palette);
+    }
+}
+
+/// Pose à calculer, avec sa place dans la palette d'os.
+pub(super) struct WantedPose {
+    model: usize,
+    pose: AnimationPose,
+    start: usize,
+}
+
+impl WantedPose {
+    /// Réserve la place d'une pose à la fin de `palette`.
+    pub(super) fn reserve(
+        model: ModelId,
+        pose: AnimationPose,
+        skeleton: &Skeleton,
+        palette: &mut Vec<Mat4>,
+    ) -> Self {
+        let start = palette.len();
+        palette.resize(start + skeleton.joint_count(), Mat4::IDENTITY);
+        Self {
+            model: model.0 as usize,
+            pose,
+            start,
+        }
+    }
+}
+
+impl PoseCache {
+    fn push(&mut self, model: ModelId, pose: AnimationPose, s: &Skeleton, to: &mut Vec<Mat4>) {
+        self.jobs.push(WantedPose::reserve(model, pose, s, to));
     }
 }

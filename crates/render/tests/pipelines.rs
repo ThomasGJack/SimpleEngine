@@ -11,7 +11,8 @@ use glam::{Mat4, Vec2, Vec3};
 use se_render::{
     Camera3d, DecalInstance, DecalKind, Frame3d, GrassPatch, LiquidLook, MaterialOverride,
     ModelData, ModelInstance, OffscreenRenderer, ParticleParams, ParticleSystem, PointLight,
-    PostSettings, Quality, Sky, StyleMode, StyleSettings, TankLayer, TankSurface, WaterSurface,
+    PostSettings, Quality, Renderer3d, Sky, StyleMode, StyleSettings, TankLayer, TankSurface,
+    WaterSurface,
 };
 
 fn renderer() -> Option<OffscreenRenderer> {
@@ -200,4 +201,38 @@ fn no_pipeline_is_created_during_the_game() {
         let late = walk(&mut r, quality);
         assert!(late.is_empty(), "{quality:?} : {late:#?}");
     }
+}
+
+/// Phase 147 : après une image hors écran sur un autre fil, la première image à l'écran ne
+/// compile plus rien.
+#[test]
+fn a_warm_up_on_another_thread_leaves_nothing_to_compile() {
+    let Some(r) = renderer() else { return };
+    let gpu = r.gpu().clone();
+    let camera = Camera3d::look_at(Vec3::new(0.0, 2.0, 8.0), Vec3::ZERO);
+    let (mut three, instances) = std::thread::spawn({
+        let gpu = gpu.clone();
+        move || {
+            let mut three = Renderer3d::new(&gpu, wgpu::TextureFormat::Rgba8UnormSrgb).unwrap();
+            let cube = three
+                .load_model(&gpu, &ModelData::cube(1.0, [0.8, 0.7, 0.6, 1.0]))
+                .unwrap();
+            let instances = [ModelInstance::new(cube, Mat4::IDENTITY)];
+            let frame = Frame3d {
+                continuous: true,
+                ..Frame3d::new(camera, &instances)
+            };
+            three.warm_up(&gpu, (160, 90), &frame).unwrap();
+            assert!(three.profile().pipelines_created > 0);
+            (three, instances)
+        }
+    })
+    .join()
+    .unwrap();
+    let frame = Frame3d {
+        continuous: true,
+        ..Frame3d::new(camera, &instances)
+    };
+    three.warm_up(&gpu, (160, 90), &frame).unwrap();
+    assert_eq!(three.profile().pipelines_created, 0);
 }

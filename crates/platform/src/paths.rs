@@ -3,9 +3,20 @@
 //! - Windows : `%LOCALAPPDATA%\SimpleEngine\<jeu>`
 //! - Linux : `$XDG_DATA_HOME/simpleengine/<jeu>` ou `~/.local/share/simpleengine/<jeu>`
 //! - macOS : `~/Library/Application Support/SimpleEngine/<jeu>`
+//! - Android : dossier privé de l'application, donné au démarrage ([`set_base_dir`])
 //! - repli : dossier temporaire du système.
 
 use std::path::PathBuf;
+use std::sync::OnceLock;
+
+/// Dossier imposé au démarrage.
+static BASE_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+/// Impose le dossier de base : sur téléphone, seul le système connaît celui de l'application.
+/// À appeler une fois, avant toute lecture ; un second appel est sans effet.
+pub fn set_base_dir(dir: PathBuf) {
+    let _ = BASE_DIR.set(dir);
+}
 
 fn env_dir(name: &str) -> Option<PathBuf> {
     std::env::var_os(name)
@@ -14,6 +25,9 @@ fn env_dir(name: &str) -> Option<PathBuf> {
 }
 
 fn base_dir() -> PathBuf {
+    if let Some(dir) = BASE_DIR.get() {
+        return dir.clone();
+    }
     if cfg!(windows) {
         if let Some(dir) = env_dir("LOCALAPPDATA") {
             return dir.join("SimpleEngine");

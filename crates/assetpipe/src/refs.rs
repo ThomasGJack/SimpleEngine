@@ -22,6 +22,7 @@ use crate::PipeError;
 /// Fichiers et dossiers (suffixe `/`) lus directement par le moteur, toujours conservés.
 pub const ENGINE_FILES: &[&str] = &[
     "input.toml",
+    "touch.toml",
     "xr.toml",
     "i18n/",
     "fonts/",

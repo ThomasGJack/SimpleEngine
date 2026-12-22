@@ -140,8 +140,10 @@ const JITTER_TICKS: i32 = 2;
 /// peut être un pas plus loin (m). La balle, elle, ne dépasse jamais la portée.
 const AIM_MARGIN: f32 = 1.0;
 
-/// Quantité de mouvement (N·s) donnée par une balle à l'objet qui l'arrête : 8 g à 375 m/s.
-const BULLET_MOMENTUM: f32 = 3.0;
+/// Balle de 9 mm : masse (kg), vitesse (m/s), rayon (m).
+const BULLET: (f32, f32, f32) = (0.008, 375.0, 0.0045);
+/// Quantité de mouvement (N·s) donnée par une balle à l'objet qui l'arrête.
+const BULLET_MOMENTUM: f32 = BULLET.0 * BULLET.1;
 /// Hauteur (m) des yeux au-dessus des pieds d'un personnage sans forme de collision.
 const EYE_HEIGHT: f32 = 1.6;
 
@@ -643,6 +645,17 @@ impl Combat {
                     physics.publish_velocity(world, hit.entity);
                 }
                 world.insert_resource(physics);
+            }
+            if let Some(mut impacts) = world.get_resource_mut::<se_physics::BulletImpacts>() {
+                impacts.0.push(se_physics::BulletImpact {
+                    entity: hit.entity,
+                    shooter,
+                    point: hit.point,
+                    direction: dir,
+                    mass: BULLET.0,
+                    speed: BULLET.1,
+                    radius: BULLET.2,
+                });
             }
             let name = match (
                 world.get::<NetId>(hit.entity),

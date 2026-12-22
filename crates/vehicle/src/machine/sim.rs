@@ -28,6 +28,8 @@ const COLUMNS: (usize, usize) = (3, 5);
 pub struct Flow {
     /// Niveau de l'eau (m), s'il y en a.
     pub water: Option<f32>,
+    /// Vent (m/s, dans le monde).
+    pub wind: Vec3,
 }
 
 impl Flow {
@@ -184,14 +186,16 @@ impl Machine {
     ) -> Loads {
         let mut out = Loads::default();
         let local = body.rotation.inverse() * body.velocity;
+        // Ce que la pièce rencontre dans l'air : sa vitesse, moins le vent.
+        let airborne = body.rotation.inverse() * (body.velocity - flow.wind);
         let mut reaction = 0.0;
         let mut single = 0u32;
         for (at, part, e) in &self.elements {
             let k = self.health(health, *part);
-            let v = local + body.spin.cross(*at);
             let place = body.at + body.rotation * *at;
             let rho = flow.density(place.y);
             let water = rho > 100.0;
+            let v = if water { local } else { airborne } + body.spin.cross(*at);
             // Commande d'une pièce : chacune aide selon le moment qu'elle peut donner.
             let command = |l: &Lever| {
                 let size = l.moment.length();
@@ -525,7 +529,12 @@ pub fn step(
     let water = ground
         .water_level(s.position.x, s.position.z)
         .filter(|w| *w > ground.height(s.position.x, s.position.z));
-    let flow = Flow { water };
+    // Une valeur pour tout le pas .
+    let wind = ground.wind(s.position + Vec3::Y);
+    let flow = Flow {
+        water,
+        wind: if wind.is_finite() { wind } else { Vec3::ZERO },
+    };
     let road = survey(m, &body, s, ground, dt);
     let dry = m.endurance > 0.0 && state.used >= 1.0;
     let power = if dry { 0.0 } else { 1.0 };

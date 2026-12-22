@@ -65,6 +65,7 @@ fn corrupt(value: &mut Value, rng: &mut Rng) {
 
 fn reliable(rng: &mut Rng) -> Vec<u8> {
     let pose = json!({ "position": [0.1, 0.2, 0.3], "orientation": [0.0, 0.0, 0.0, 1.0] });
+    let target = rng.next() % 40;
     let mut message = rng.pick(&[
         json!({ "fire": { "seq": 1, "aim": [1.0, 0.0], "render_tick": 1.0 } }),
         json!({ "chat": { "text": "bonjour" } }),
@@ -74,6 +75,16 @@ fn reliable(rng: &mut Rng) -> Vec<u8> {
         json!({ "extension": { "kind": "xr_use", "payload": { "seq": 1 } } }),
         json!({ "extension": { "kind": "city_buy", "payload": { "slot": 1 } } }),
         json!({ "extension": { "kind": "inconnu", "payload": [1, 2] } }),
+        json!({ "extension": { "kind": "action", "payload": {
+            "seq": 1, "action": { "door": { "target": target, "open": true } } } } }),
+        json!({ "extension": { "kind": "action", "payload": {
+            "seq": 2, "action": { "take": { "target": target } } } } }),
+        json!({ "extension": { "kind": "action", "payload": {
+            "seq": 3, "action": { "grab": { "target": target } } } } }),
+        json!({ "extension": { "kind": "action", "payload": { "seq": 4, "action": { "drop": {} } } } }),
+        json!({ "extension": { "kind": "script", "payload": {
+            "name": "acheter", "event": "acheter", "data": { "prix": -1 } } } }),
+        json!({ "extension": { "kind": "race_respawn", "payload": {} } }),
         json!({ "extension": { "kind": "xr_rig", "payload": {
             "tick": 5, "head": pose, "hands": [pose, pose], "grip": [1.0, 0.0],
             "teleport": [1.0, 0.0, 1.0] } } }),

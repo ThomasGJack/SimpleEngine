@@ -61,13 +61,6 @@ fn world_ground() -> SimpleGround {
     })
 }
 
-/// Choc de moins d'une seconde : l'affichage le montre après le serveur.
-fn just_struck(struck: &HashMap<u32, Instant>, id: u32) -> bool {
-    struck
-        .get(&id)
-        .is_some_and(|at| at.elapsed() < Duration::from_secs(1))
-}
-
 /// Fluidité des véhicules distants vus par un client.
 #[derive(Debug, Default)]
 struct Smoothness {
@@ -83,21 +76,10 @@ impl Smoothness {
     /// Relève la pose affichée de chaque véhicule distant. Une image est « figée » si le
     /// véhicule ne bouge pas alors qu'il bougeait à l'image d'avant et à celle d'après ; un
     /// « saut » est un déplacement 4 fois plus grand que ses voisins (et > 0,3 m).
-    /// Un véhicule qui vient d'être percuté peut s'arrêter net : il est relevé de nouveau
-    /// une fois le choc passé.
-    fn observe(
-        &mut self,
-        client: &NetClient,
-        mirror: &bevy_ecs::world::World,
-        own: Option<u32>,
-        struck: &HashMap<u32, Instant>,
-    ) {
+    fn observe(&mut self, client: &NetClient, mirror: &bevy_ecs::world::World, own: Option<u32>) {
         let mut seen = Vec::new();
         for (net_id, remote) in client.entities() {
-            if Some(*net_id) == own
-                || !remote.components.contains_key("Vehicle")
-                || just_struck(struck, *net_id)
-            {
+            if Some(*net_id) == own || !remote.components.contains_key("Vehicle") {
                 continue;
             }
             let Some(t) = client
@@ -233,18 +215,24 @@ fn hundred_vehicles_smooth_at_150_ms() {
             .unwrap();
         thread::sleep(Duration::from_millis(4500));
         // 98 véhicules conduits par des bots. Depuis la phase 118, les véhicules se percutent :
-        // ceux qui roulent forment une couronne autour des joueurs, pour mesurer ici la
+        // chacun de ceux qui roulent a sa case autour des joueurs, pour mesurer ici la
         // fluidité du réseau seule. Les chocs : `voitures_realistes.rs`.
         let mut spawned = 2;
         let fleet: [(&str, usize, [f64; 2], [f64; 2]); 5] = [
-            ("car", 36, [0.0, 0.0], [12.0, 12.0]),
-            ("moto", 16, [0.0, 0.0], [12.0, 12.0]),
+            ("car", 36, [0.0, 0.0], [8.0, 8.0]),
+            ("moto", 16, [0.0, 0.0], [8.0, 8.0]),
             ("boat", 14, [-105.0, 0.0], [35.0, 35.0]),
             ("plane", 12, [40.0, 0.0], [80.0, 80.0]),
-            ("horse", 20, [0.0, 0.0], [12.0, 12.0]),
+            ("horse", 20, [0.0, 0.0], [8.0, 8.0]),
         ];
         let mut seed = 0u32;
-        let mut ring = 0u32;
+        // Cases de 28 m, de la plus proche à la plus lointaine, hors du centre et du lac.
+        let mut cells: Vec<[f64; 2]> = (-1..=12)
+            .flat_map(|i| (-12..=12).map(move |j| [f64::from(i) * 28.0, f64::from(j) * 28.0]))
+            .filter(|[x, z]| x.hypot(*z) > 68.0)
+            .collect();
+        cells.sort_by(|a, b| a[0].hypot(a[1]).total_cmp(&b[0].hypot(b[1])));
+        let mut cells = cells.into_iter();
         for (kind, count, centre, area) in fleet {
             for _ in 0..count {
                 seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
@@ -257,11 +245,8 @@ fn hundred_vehicles_smooth_at_150_ms() {
                         centre[1] + fz * area[1] * 1.6,
                     )
                 } else {
-                    // Arc de 220° du côté opposé au lac.
-                    let angle = (f64::from(ring) / 72.0 - 0.5) * 220f64.to_radians();
-                    ring += 1;
-                    let radius = 82.0 + fx * 16.0;
-                    (angle.cos() * radius, angle.sin() * radius)
+                    let cell = cells.next().unwrap();
+                    (cell[0] + fx * 6.0, cell[1] + fz * 6.0)
                 };
                 let out = ai.call(
                     "vehicle_spawn",
@@ -296,24 +281,12 @@ fn hundred_vehicles_smooth_at_150_ms() {
     let mut smooth = [Smoothness::default(), Smoothness::default()];
     // Réponse : premier appui sur les gaz → première image où la prédiction bouge.
     let mut throttle_at: [Option<Instant>; 2] = [None, None];
-    // Dernier choc de chaque véhicule, et corrections (nombre, pire écart) sans choc récent.
-    let mut struck: HashMap<u32, Instant> = HashMap::new();
-    let mut unexplained = [(0u64, 0.0f32); 2];
     let mut predicted_response: [Option<Duration>; 2] = [None, None];
     let mut server_response: [Option<Duration>; 2] = [None, None];
     let mut drive_start: [Option<Instant>; 2] = [None, None];
+    let mut late_frames = 0;
     while !ai.is_finished() {
         game.poll();
-        // Un bot dévié peut couper la route d'un joueur : l'écart qui suit vient du choc,
-        // décidé au serveur, pas de la prédiction.
-        let world = &game.engine.world;
-        if let Some(hits) = world.get_resource::<se_vehicle::VehicleHits>() {
-            for e in hits.0.iter().flat_map(|h| [h.a, h.b]) {
-                if let Some(id) = world.get::<se_net::NetId>(e) {
-                    struck.insert(id.0, Instant::now());
-                }
-            }
-        }
         let now = Instant::now();
         let dt = now - last;
         last = now;
@@ -357,7 +330,7 @@ fn hundred_vehicles_smooth_at_150_ms() {
                         let state = vehicles[i].predicted_state().unwrap_or_default();
                         let angle = t * 0.15 + i as f32 * 3.0;
                         let goal = Vec2::new(angle.cos(), angle.sin()) * 12.0
-                            + Vec2::new(0.0, if i == 0 { 22.0 } else { -22.0 });
+                            + Vec2::new(0.0, if i == 0 { 32.0 } else { -32.0 });
                         let here = Vec2::new(state.position.x, state.position.z);
                         let to = goal - here;
                         let desired = (-to.x).atan2(-to.y);
@@ -389,17 +362,7 @@ fn hundred_vehicles_smooth_at_150_ms() {
                 throttle_at[i] = Some(now);
             }
             p.update(dt, input);
-            let before = vehicles[i].stats();
             vehicles[i].update(p, &ground, dt.as_secs_f32());
-            let after = vehicles[i].stats();
-            if after.corrections > before.corrections
-                && !vehicles[i]
-                    .vehicle()
-                    .is_some_and(|id| just_struck(&struck, id))
-            {
-                unexplained[i].0 += after.corrections - before.corrections;
-                unexplained[i].1 = unexplained[i].1.max(after.max_correction);
-            }
             if let (Some(t0), None) = (throttle_at[i], predicted_response[i])
                 && vehicles[i]
                     .predicted_state()
@@ -416,13 +379,13 @@ fn hundred_vehicles_smooth_at_150_ms() {
             }
         }
         if now - last_frame >= FRAME {
-            // Machine d'essai en retard d'une image : tout ce qui est affiché saute d'un coup,
-            // le réseau n'y est pour rien. Le relevé reprend un peu plus tard.
-            if now - last_frame > FRAME * 3 / 2 {
-                smooth
-                    .iter_mut()
-                    .chain(arriving.iter_mut())
-                    .for_each(|s| s.last.clear());
+            // Fil du banc arrêté le temps de plusieurs images : tous les véhicules avancent
+            // d'autant à l'image suivante, sans que le réseau y soit pour rien.
+            if now - last_frame > 3 * FRAME {
+                late_frames += 1;
+                for s in smooth.iter_mut().chain(&mut arriving) {
+                    s.last.clear();
+                }
             }
             last_frame = now;
             for (i, p) in players.iter_mut().enumerate() {
@@ -431,7 +394,7 @@ fn hundred_vehicles_smooth_at_150_ms() {
                 if drive_start[i].is_some() {
                     let settled = fleet_at.is_some_and(|t| now - t > ARRIVAL);
                     let seen = if settled { &mut smooth } else { &mut arriving };
-                    seen[i].observe(p, &mirrors[i], vehicles[i].vehicle(), &struck);
+                    seen[i].observe(p, &mirrors[i], vehicles[i].vehicle());
                 }
             }
         }
@@ -449,6 +412,11 @@ fn hundred_vehicles_smooth_at_150_ms() {
     let metrics = &results["metrics"];
     let humans = &results["humans"];
     let status = &results["status"];
+    println!("images du banc en retard : {late_frames}");
+    assert!(
+        late_frames < 20,
+        "machine trop chargée : {late_frames} images en retard"
+    );
     println!("latence simulée : {ONE_WAY:?} par sens, RTT ≈ 150 ms (± 5 ms de gigue)");
     println!("serveur : {metrics}");
     println!("joueurs : {humans}");
@@ -470,12 +438,8 @@ fn hundred_vehicles_smooth_at_150_ms() {
         })
         .collect();
     assert_eq!(kinds, vec![VehicleKind::Car, VehicleKind::Horse]);
-    // Percutée à l'instant, elle peut être presque arrêtée.
-    let bumped = vehicles[0]
-        .vehicle()
-        .is_some_and(|id| struck.contains_key(&id));
     assert!(
-        bumped || results["car"]["speed_ms"].as_f64().unwrap() > 10.0,
+        results["car"]["speed_ms"].as_f64().unwrap() > 10.0,
         "la voiture roule côté serveur : {}",
         results["car"]
     );
@@ -510,21 +474,13 @@ fn hundred_vehicles_smooth_at_150_ms() {
         assert!(server > predicted, "{name} : {server:?} vs {predicted:?}");
         // Physique déterministe : la prédiction colle au serveur.
         assert!(stats.reconciliations > 300, "{name} : {stats:?}");
-        let (corrections, worst) = unexplained[i];
-        println!("{name} : {corrections} corrections hors chocs");
+        assert!(stats.max_correction < 0.5, "{name} : {stats:?}");
         assert!(
-            worst < 0.5
-                || vehicles[i]
-                    .vehicle()
-                    .is_some_and(|id| struck.contains_key(&id)),
-            "{name} : {worst} m, {stats:?}"
-        );
-        assert!(
-            corrections * 10 <= stats.reconciliations,
-            "{name} : {corrections} corrections hors chocs, {stats:?}"
+            stats.corrections * 10 <= stats.reconciliations,
+            "{name} : {stats:?}"
         );
         // Distants fluides : aucune image figée ni saut.
-        assert!(s.frames > 5_000, "{name} : {s:?}");
+        assert!(s.frames > 10_000, "{name} : {s:?}");
         // Compilé pour le débogage, le banc (serveur et deux clients sur un seul fil) prend
         // parfois un tick de retard : une image isolée sur 5 000 est tolérée.
         let tolerated = if cfg!(debug_assertions) {
