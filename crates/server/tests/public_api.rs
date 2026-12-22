@@ -142,7 +142,9 @@ fn formats() -> BTreeMap<String, FormatSurface> {
     }
     // `input.toml` : la version 1 (actions seules) est lue telle quelle, sans conversion.
     let first = "version = 1\n[actions]\njump = [\"Key:Space\"]\n";
-    if se_input::InputMap::from_toml_str(first).is_ok_and(|map| map.actions().count() == 1) {
+    if se_input::InputMap::from_toml_str(first, Path::new("input.toml"))
+        .is_ok_and(|map| map.actions().count() == 1)
+    {
         out.get_mut("input::INPUT_MAP_VERSION").unwrap().reads_from = 1;
     }
     out

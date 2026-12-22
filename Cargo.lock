@@ -6180,6 +6180,7 @@ dependencies = [
  "se_deploy",
  "se_ecs",
  "se_gameplay",
+ "se_input",
  "se_living_city",
  "se_lobby",
  "se_mcp",
