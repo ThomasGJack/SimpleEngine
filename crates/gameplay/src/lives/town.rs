@@ -21,6 +21,8 @@ pub const PERSON_MODEL: &str = "models/kit/pnj.glb";
 pub(super) const TALK_MODEL: &str = "talk/base.setalk";
 /// Largeur d'une parcelle (m).
 const LOT: f32 = 14.0;
+/// Élèves par école, au plus.
+const PUPILS: usize = 45;
 /// Demi-dimensions d'un bâtiment (m).
 const HALF: [f32; 2] = [4.0, 3.5];
 const WALL_HEIGHT: f32 = 2.8;
@@ -264,7 +266,7 @@ pub fn plan_town(o: &TownOptions) -> TownPlan {
     let mut rng = Rng::new(o.seed ^ 0x5EED_1163);
     let wanted = o.residents.max(1) as usize;
     // Ménages de 2 à 5 personnes.
-    let mut households = Vec::new();
+    let mut households: Vec<usize> = Vec::new();
     let mut left = wanted;
     while left > 0 {
         let n = (2 + below(&mut rng, 4)).min(left);
@@ -272,7 +274,7 @@ pub fn plan_town(o: &TownOptions) -> TownPlan {
         left -= n;
     }
     // Un logement sur six reste libre.
-    let homes = households.len() + households.len() / 6 + 1;
+    let mut homes = households.len() + households.len() / 6 + 1;
     // Commerces : assez de postes pour les adultes.
     let mut trades: Vec<(String, &str, u32, [f32; 2])> = Vec::new();
     let mut posts = 0;
@@ -295,6 +297,16 @@ pub fn plan_town(o: &TownOptions) -> TownPlan {
         posts += n as usize;
         trades.push((name, job, n, open));
     }
+    // Assez d'écoles pour que chaque enfant y tienne : quelques logements libres en deviennent.
+    let children: usize = households.iter().map(|n| n.saturating_sub(2)).sum();
+    let mut schools = trades.iter().filter(|t| t.1 == "professeur").count();
+    while schools * PUPILS < children && homes > households.len() + 1 {
+        let (_, job, staff, open) = TRADES[2];
+        schools += 1;
+        homes -= 1;
+        trades.insert(0, (format!("l'école n° {schools}"), job, staff, open));
+    }
+    let class = children.div_ceil(schools.max(1));
     let hangouts = (3 + wanted / 200).min(HANGOUTS.len());
     let total = homes + trades.len() + hangouts + 1;
     let cols = (total as f32).sqrt().ceil() as usize;
@@ -400,6 +412,8 @@ pub fn plan_town(o: &TownOptions) -> TownPlan {
 
     // Familles : deux adultes, qui travaillent au plus près de chez eux, puis des enfants.
     let mut free: Vec<u32> = trades.iter().map(|t| t.2).collect();
+    // Les élèves se répartissent : la plus proche des écoles où il reste de la place.
+    let mut pupils: Vec<usize> = vec![0; trades.len()];
     let nearest = |home: Vec3, ok: &dyn Fn(usize) -> bool| {
         (0..trades.len()).filter(|t| ok(*t)).min_by(|a, b| {
             let d = |t: usize| spots[first_trade + t].distance_squared(home);
@@ -434,11 +448,18 @@ pub fn plan_town(o: &TownOptions) -> TownPlan {
                     trades[t].1.to_owned(),
                     Some(EntityId((first_trade + t) as u64)),
                 ),
-                None if !adult => (
-                    "élève".to_owned(),
-                    nearest(spots[h], &|t| trades[t].1 == "professeur")
-                        .map(|t| EntityId((first_trade + t) as u64)),
-                ),
+                None if !adult => {
+                    let school = nearest(spots[h], &|t| {
+                        trades[t].1 == "professeur" && pupils[t] < class
+                    });
+                    if let Some(t) = school {
+                        pupils[t] += 1;
+                    }
+                    (
+                        "élève".to_owned(),
+                        school.map(|t| EntityId((first_trade + t) as u64)),
+                    )
+                }
                 None => ("retraité".to_owned(), None),
             };
             let family = (0..*n)
