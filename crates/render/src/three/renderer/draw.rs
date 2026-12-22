@@ -1,0 +1,769 @@
+//! Déroulé d'une image, de la mise à jour des tampons au post-traitement.
+
+use super::*;
+
+impl Renderer3d {
+    /// Enregistre dans `encoder` le dessin de `frame` vers `final_target` (taille
+    /// `target_size`) : ombre, scène HDR, puis toute la chaîne de post-traitement de
+    /// `frame.post`, et enfin le style de l'image (phase 23) s'il est actif.
+    ///
+    /// # Errors
+    /// [`RenderError::UnknownModel`] si une instance référence un modèle non chargé.
+    pub fn draw(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        final_target: &wgpu::TextureView,
+        target_size: (u32, u32),
+        frame: &Frame3d<'_>,
+    ) -> Result<(), RenderError> {
+        self.check_models(frame.instances)?;
+        self.check_shaders(frame.instances)?;
+        let cpu_start = crate::clock::Instant::now();
+        let mut cpu = CpuTimer::start();
+        let mut early_submit_ms = 0.0;
+        self.timer.begin_frame(&gpu.device);
+        if let Some(occlusion) = self.occlusion.as_mut() {
+            occlusion.poll(&gpu.device);
+        }
+        let mut settings = frame.post.sanitized();
+        // Phase 24 : l'agrandissement (FSR 1 ou bilinéaire) fixe l'échelle de rendu.
+        if frame.upscaling.is_active() {
+            settings.render_scale = frame.upscaling.scale;
+        }
+        // Phase 94 : budget de temps. Mesure = temps GPU (deux images de retard) s'il y a
+        // des horodatages : les paliers allègent surtout le GPU, une image limitée par le
+        // CPU ne doit pas faire baisser la qualité pour rien. Sinon : temps entre deux images.
+        let dt = if frame.dt.is_finite() {
+            frame.dt.max(0.0)
+        } else {
+            0.0
+        };
+        self.clock += f64::from(dt);
+        let measured = if self.profile.gpu_timing {
+            self.profile.gpu_ms
+        } else {
+            dt * 1000.0
+        };
+        // Image isolée (capture MCP, rendu hors écran) : même numéro d'image à chaque fois,
+        // sinon le bruit qui en dépend (ombres douces, Myriade, gigue) change d'une capture à
+        // l'autre selon le nombre d'images rendues avant (~520 px d'écart en 480×270 sur RTX).
+        if !frame.continuous {
+            self.forget_history();
+        }
+        // Une capture montre les réglages demandés, sans la baisse de qualité automatique.
+        let budget_level = if frame.continuous {
+            self.budget.update(&settings.budget, measured, dt)
+        } else {
+            0
+        };
+        apply_level(&mut settings, budget_level);
+        // Phase 97 : lot de commandes à part pour Lueur (et la TLAS), soumis dès qu'il est
+        // prêt, avant le tri des vues. Seulement en images continues (une capture isolée
+        // reste un seul lot, déterministe).
+        self.early_submitted = false;
+        let mut early = (settings.cadence.early_submit
+            && settings.lueur.enabled
+            && frame.continuous
+            && !(frame.instances.is_empty() && self.maille.is_empty()))
+        .then(|| {
+            gpu.device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("se_render.early"),
+                })
+        });
+        self.timer
+            .mark(early.as_mut().unwrap_or(&mut *encoder), "début");
+        settings.msaa = self.post.msaa_for(settings.msaa);
+        let msaa = settings.msaa;
+        let out_size = (target_size.0.max(1), target_size.1.max(1));
+        let fsr = frame.upscaling.is_active() && frame.upscaling.mode == UpscaleMode::Fsr1;
+        // Phase 96 : l'upscaling temporel passe par la TAA, qui sort à la taille de l'écran.
+        if frame.upscaling.is_active() && frame.upscaling.mode == UpscaleMode::Temporal {
+            settings.anti_aliasing = AntiAliasing::Taa;
+        }
+        let scale = settings.render_scale;
+        let size = (
+            ((out_size.0 as f32 * scale).round() as u32).clamp(1, gpu.max_texture_size()),
+            ((out_size.1 as f32 * scale).round() as u32).clamp(1, gpu.max_texture_size()),
+        );
+        // TAA à échelle réduite (sans FSR) = TAAU : historique et passes suivantes à la
+        // taille de sortie.
+        let temporal =
+            settings.anti_aliasing == AntiAliasing::Taa && !fsr && size != out_size && scale < 1.0;
+        self.post.ensure_targets(
+            &gpu.device,
+            TargetLayout {
+                size,
+                post_size: if temporal { out_size } else { size },
+                msaa,
+                bloom_levels: settings.bloom.levels,
+                half_res: settings.half_res_effects,
+            },
+        );
+        // Tout ce qui précède est du chargement ; la suite ne doit plus rien compiler.
+        let first = self.prepared_msaa.is_none();
+        if frame.continuous {
+            self.prepare_pipelines(gpu, &settings);
+        }
+        self.ensure_samples(&gpu.device, msaa);
+        self.loading_frame = first || !frame.continuous;
+        // Style (phase 23) : appliqué après le post-traitement, sur l'image finale (LDR).
+        let styled = frame.style.is_active();
+        if styled
+            && self
+                .style_target
+                .as_ref()
+                .is_none_or(|t| t.size != out_size)
+        {
+            let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("se_render.style_source"),
+                size: wgpu::Extent3d {
+                    width: out_size.0,
+                    height: out_size.1,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: self.target_format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            self.style_target = Some(StyleTarget {
+                size: out_size,
+                view: texture.create_view(&wgpu::TextureViewDescriptor::default()),
+            });
+        }
+
+        cpu.mark("cibles et réglages");
+        // Instances triées : opaques puis transparentes, par shader, contour, modèle.
+        // Phase 91 : une seule passe (en parallèle sur les grosses scènes) calcule la clé
+        // compacte, la sphère et la boîte de chaque instance ; puis tri instable avec
+        // l'indice : même ordre qu'un tri stable, bien plus rapide.
+        // Phase 92 : les objets immobiles des carrés lointains cèdent la place à leur HLOD.
+        let focal = out_size.1 as f32 * 0.5 / (frame.camera.fov_y * 0.5).tan().max(1e-4);
+        let (kept, hlod_instances) = self.hlod_pass(gpu, frame, &settings, focal)?;
+        let all: Vec<&ModelInstance> = match &kept {
+            Some(kept) => kept
+                .iter()
+                .map(|&i| &frame.instances[i as usize])
+                .chain(hlod_instances.iter())
+                .collect(),
+            None => frame.instances.iter().collect(),
+        };
+        cpu.mark("HLOD");
+        self.rank_models();
+        let models = &self.models;
+        let prepared: Vec<Prepared> = par_map(all.len(), |index| {
+            let i = all[index];
+            let model = models.get(i.model.0 as usize);
+            let key = pack_key(draw_key(i), model.map_or(u32::MAX, |m| m.rank));
+            match model {
+                Some(model) => {
+                    let (sphere, aabb) = instance_bounds(i, model);
+                    (key, sphere, aabb)
+                }
+                None => (key, Sphere::unknown(), None),
+            }
+        });
+        let mut keyed: Vec<(u128, u32)> = prepared
+            .iter()
+            .enumerate()
+            .map(|(index, p)| (p.0 | index as u128, index as u32))
+            .collect();
+        keyed.sort_unstable_by_key(|k| k.0);
+        let order: Vec<&ModelInstance> = keyed
+            .iter()
+            .map(|&(_, index)| all[index as usize])
+            .collect();
+        let keys: Vec<u128> = keyed.iter().map(|k| k.0 >> 32).collect();
+        let spheres: Vec<Sphere> = keyed
+            .iter()
+            .map(|&(_, index)| prepared[index as usize].1)
+            .collect();
+        // Phase 93 : en pause, l'occlusion reste active pour les captures isolées.
+        if frame.continuous {
+            self.occlusion_pause = self.occlusion_pause.saturating_sub(1);
+        }
+        let occlusion_on = settings.culling.enabled
+            && settings.culling.occlusion
+            && self.occlusion.is_some()
+            && (self.occlusion_pause == 0 || !frame.continuous);
+        let mut bounds: Option<(Vec3, Vec3)> = None;
+        for (_, _, aabb) in &prepared {
+            if let Some((a, b)) = *aabb {
+                bounds = Some(bounds.map_or((a, b), |(lo, hi)| (lo.min(a), hi.max(b))));
+            }
+        }
+        drop(prepared);
+        cpu.mark("tri des instances et bornes");
+
+        let aspect = out_size.0 as f32 / out_size.1 as f32;
+        let light = &frame.light;
+        let mut crowd_shadows = false;
+        if let Some(crowd) = self.crowd.as_mut() {
+            crowd.prepare(gpu, frame, aspect)?;
+            crowd_shadows = crowd.casts_shadows();
+            if let Some((lo, hi)) = crowd.bounds() {
+                bounds = Some(bounds.map_or((lo, hi), |(a, b)| (a.min(lo), b.max(hi))));
+            }
+        } else if !frame.crowd.is_empty() {
+            return Err(RenderError::UnknownModel {
+                requested: frame.crowd[0].model.0,
+                existing: "aucun modèle de foule (Renderer3d::load_crowd_model)".to_owned(),
+            });
+        }
+        // Phase 73 : les modèles Maille comptent pour le volume des ombres.
+        if let Some((lo, hi)) = self.maille.bounds() {
+            bounds = Some(bounds.map_or((lo, hi), |(a, b)| (a.min(lo), b.max(hi))));
+        }
+        cpu.mark("foules");
+        let empty = order.is_empty() && self.maille.is_empty();
+        // Phase 70 : Lueur remplace les sondes de la phase 20 (qui restent le repli).
+        let lueur_on = settings.lueur.enabled && !empty;
+        if lueur_on {
+            settings.gi.enabled = false;
+        }
+        let view = frame.camera.view();
+        let proj = frame.camera.projection(aspect);
+        // TAA : décalage sous-pixel de la projection, différent à chaque image.
+        let taa = settings.anti_aliasing == AntiAliasing::Taa && frame.continuous;
+        let jitter_px = if taa {
+            let phases = if temporal {
+                ((8.0 / (scale * scale)).ceil() as u32).clamp(8, 32)
+            } else {
+                8
+            };
+            taa_jitter(self.post.frame_index(), phases)
+        } else {
+            [0.0, 0.0]
+        };
+        let jitter_ndc = Mat4::from_translation(Vec3::new(
+            jitter_px[0] * 2.0 / size.0 as f32,
+            -jitter_px[1] * 2.0 / size.1 as f32,
+            0.0,
+        ));
+
+        // Phase 20 : cascades, lumières ponctuelles, sondes de GI et de réflexion.
+        let mut plan = self.plan_lighting(
+            gpu,
+            frame,
+            &settings,
+            (aspect, bounds, empty && !crowd_shadows),
+        );
+        if self.groups_dirty {
+            self.rebuild_groups(&gpu.device);
+        }
+        // Phase 24 : TLAS de la scène pour les ombres ray tracées (et Lueur en RT matériel).
+        self.rt_used = false;
+        let sun_shadows = plan.uniform.sun_dir[3] > 0.5;
+        // Les rayons ne voient pas les objets animés : leurs cartes d'ombre complètent.
+        if sun_shadows
+            && self.sun_shadows.layers > plan.cascade_count
+            && (crowd_shadows
+                || order.iter().any(|i| {
+                    i.morph_weights.is_some()
+                        || self
+                            .models
+                            .get(i.model.0 as usize)
+                            .is_some_and(|m| m.skeleton.is_some())
+                }))
+        {
+            plan.uniform.sun_dir[3] = 2.0;
+        }
+        // Phase 104 : ray tracing complet (réglage `ray_tracing`, préréglages haut / ultra).
+        let rts = settings.ray_tracing;
+        let rt_shadows = (frame.ray_traced_shadows || rts.wants_shadows()) && sun_shadows;
+        let rt_path = rts.wants_path_tracing() && !empty && self.rt.is_some();
+        let rt_hybrid = rts.wants_hybrid() && !empty && self.rt.is_some();
+        let lueur_hw = lueur_on && self.lueur.wants_hardware(&settings.lueur);
+        // Phase 91 : pour Lueur seule, la TLAS ne garde que les objets à portée de ses
+        // volumes (les ombres RT, les reflets, l'AO et le path tracing gardent toute la scène).
+        let reach = (lueur_hw && !rt_shadows && !rt_hybrid && !rt_path).then(|| {
+            LueurLayout::around(
+                frame.shared_camera().position,
+                settings.lueur.voxel_size,
+                settings.lueur.cascades,
+            )
+            .reach()
+        });
+        // Phase 73 : arbres et modèles Maille proches, vus par Lueur et par les rayons.
+        let rays = rt_shadows || rt_hybrid || rt_path;
+        if lueur_on || rays {
+            let eye = frame.camera.position;
+            let lueur_radius = if lueur_on {
+                let (lo, hi) =
+                    LueurLayout::around(eye, settings.lueur.voxel_size, settings.lueur.cascades)
+                        .reach();
+                (eye - lo).max(hi - eye).max_element()
+            } else {
+                0.0
+            };
+            let radius = if rays {
+                lueur_radius.max(MAILLE_RAY_DISTANCE)
+            } else {
+                lueur_radius
+            };
+            self.sync_maille_proxies(gpu);
+            self.maille.update_near(eye, radius);
+        }
+        let tlas_built = (rt_shadows || lueur_hw || rt_hybrid || rt_path)
+            && self
+                .build_tlas(
+                    gpu,
+                    early.as_mut().unwrap_or(&mut *encoder),
+                    &order,
+                    &spheres,
+                    reach,
+                    // Le path tracing dessine la scène avec ces rayons : rien n'y manque.
+                    !rt_path,
+                )
+                .is_some();
+        if rt_shadows && let Some(rt) = self.rt.as_ref() {
+            let cone = if rts.enabled {
+                (rts.shadow_softness.to_radians() * 0.5).tan()
+            } else {
+                0.0
+            };
+            let samples = if rts.enabled && cone > 0.0 {
+                // Image isolée (capture) : pas d'images suivantes pour lisser la pénombre.
+                if frame.continuous {
+                    rts.shadow_samples
+                } else {
+                    rts.shadow_samples.max(STILL_SHADOW_RAYS)
+                }
+            } else {
+                1
+            };
+            gpu.queue.write_buffer(
+                &rt.shadow_params,
+                0,
+                bytemuck::cast_slice(&[cone, samples as f32, self.post.frame_index() as f32, 0.0]),
+            );
+        }
+        // Phase 70 : Lueur (champ de la scène, cache monde, cache de radiance).
+        // Phase 84 : le second œil garde le résultat du premier.
+        if lueur_on && frame.stereo.is_some_and(|s| s.second) {
+            // Rien à recalculer.
+        } else if lueur_on {
+            let lueur_light = LueurLight {
+                sun_dir: light.direction,
+                sun_color: light.color * light.intensity.max(0.0),
+                sun_on: light.intensity > 0.0,
+                // Ciel physique : lumière qu'il apporte vraiment (l'horizon affiché est dix
+                // fois trop clair pour éclairer la scène). 0,883 : moyenne du dégradé de
+                // `lueur_sky`.
+                sky: frame.sky.map_or(
+                    Vec3::new(
+                        plan.uniform.sky[0],
+                        plan.uniform.sky[1],
+                        plan.uniform.sky[2],
+                    ),
+                    |s| s.diffuse_light() / 0.883,
+                ),
+                points: frame
+                    .point_lights
+                    .iter()
+                    .filter(|p| p.intensity > 0.0 && p.range > 0.0 && p.position.is_finite())
+                    .take(MAX_POINT_LIGHTS)
+                    .map(|p| (p.position, p.range, p.color * p.intensity))
+                    .collect(),
+            };
+            let tlas = if lueur_hw && tlas_built {
+                self.rt.as_ref().and_then(|rt| rt.tracer.tlas())
+            } else {
+                None
+            };
+            if self.lueur.prepare(
+                gpu,
+                early.as_mut().unwrap_or(&mut *encoder),
+                &settings.lueur,
+                frame.shared_camera().position,
+                &lueur_light,
+                (&order, &spheres),
+                self.maille.near(),
+                (frame.dt, frame.continuous, settings.cadence.spread_lueur),
+                tlas,
+            ) {
+                self.groups_dirty = true;
+            }
+        } else {
+            let reason = if settings.lueur.enabled {
+                "scène vide"
+            } else {
+                "désactivé (réglage « lueur » ; repli : sondes « gi » de la phase 20)"
+            };
+            self.lueur.disable(&gpu.queue, reason);
+        }
+        if self.groups_dirty {
+            self.rebuild_groups(&gpu.device);
+        }
+        // Phase 71 : Myriade (grappes de lumières, ombres par rayon).
+        self.prepare_myriade(
+            gpu,
+            frame,
+            &settings,
+            (view, proj, size),
+            (&plan.shadow_mapped, !empty, taa),
+        );
+        if self.groups_dirty {
+            self.rebuild_groups(&gpu.device);
+        }
+        // Phase 97 : soumission anticipée. Le GPU calcule la TLAS et Lueur pendant que le
+        // CPU trie les vues et enregistre la scène (wgpu n'a qu'une file : c'est la forme
+        // portable du calcul asynchrone). Les écritures de tampons faites ensuite partent
+        // avec le lot principal, soumis après celui-ci.
+        if let Some(mut early) = early.take() {
+            self.timer.mark(&mut early, "Lueur (GI dynamique)");
+            cpu.mark("Lueur et TLAS");
+            gpu.queue.submit(std::iter::once(early.finish()));
+            early_submit_ms = cpu.mark(EARLY_SUBMIT_STAGE);
+            self.early_submitted = true;
+            self.timer.mark(encoder, EARLY_WAIT_PASS);
+        } else {
+            self.timer.mark(encoder, "Lueur (GI dynamique)");
+            cpu.mark("Lueur et TLAS");
+        }
+        let main_view_proj = jitter_ndc * proj * view;
+        let main_view = SceneUniform {
+            view_proj: main_view_proj.to_cols_array_2d(),
+            light_view_proj: plan.last_cascade.to_cols_array_2d(),
+            // w : 0 pour la caméra principale, 1 pendant la capture d'une sonde.
+            camera_pos: frame.camera.position.extend(0.0).to_array(),
+            light_dir: plan.uniform.sun_dir,
+            light_color: (light.color * light.intensity.max(0.0))
+                .extend(1.0)
+                .to_array(),
+            ambient: light.ambient.extend(1.0).to_array(),
+            shadow: [
+                1.0 / self.sun_shadows.size as f32,
+                frame.sky.map_or(0.0, |s| s.snow_cover),
+                frame.time,
+                0.0,
+            ],
+        };
+        let capture_view = |view_proj: Mat4, position: Vec3| SceneUniform {
+            view_proj: view_proj.to_cols_array_2d(),
+            camera_pos: position.extend(1.0).to_array(),
+            ..main_view
+        };
+        let mut views = vec![(MAIN_VIEW, main_view)];
+        if let Some(grid) = &self.gi_grid {
+            for &probe in &plan.gi_probes {
+                let position = grid.position(probe);
+                let faces = lighting::cube_faces(position, 0.05, 200.0);
+                for (face, vp) in faces.iter().enumerate() {
+                    views.push((
+                        gi_view_slot(probe, face as u32),
+                        capture_view(*vp, position),
+                    ));
+                }
+            }
+        }
+        if let Some(position) = self.env_position {
+            let faces = lighting::cube_faces(position, 0.05, 500.0);
+            for &face in &plan.env_faces {
+                views.push((
+                    ENV_VIEW_BASE + face as u32,
+                    capture_view(faces[face], position),
+                ));
+            }
+        }
+        views.sort_by_key(|(slot, _)| *slot);
+        write_slots(&gpu.queue, &self.shadow_buffer, &plan.shadow_views);
+
+        cpu.mark("plan d'éclairage et vues");
+        // Phase 91 — Tamis : instances utiles à chaque vue, puis tampon d'instances.
+        // Seuil de taille en pixels de l'image de sortie (indépendant de l'échelle de rendu).
+        let cull_views = self.cull_views(frame, &settings, &plan, &views, (proj * view, focal));
+        let culled = self.upload_instances(
+            gpu,
+            frame,
+            (&order, &keys, &spheres),
+            (&settings, &plan, crowd_shadows),
+            (&cull_views, occlusion_on.then_some(focal)),
+        );
+        // Phase 94 : modèles en mémoire vidéo sous budget (avant les passes de dessin).
+        if settings.streaming.enabled {
+            self.note_model_needs(frame, &settings, (&order, &spheres, &culled.visible), focal);
+        }
+        self.apply_streaming(gpu, &settings, frame.continuous);
+        self.streaming_on = settings.streaming.enabled;
+        self.stream_budget = u64::from(settings.streaming.budget_mb) * 1024 * 1024;
+        self.profile.streaming = if self.streaming_on {
+            self.residency.stats()
+        } else {
+            StreamingStats::default()
+        };
+        self.profile.budget = self.budget.stats(&settings.budget);
+        self.fill_occlusion_profile();
+        if self.groups_dirty {
+            self.rebuild_groups(&gpu.device);
+        }
+        // Phase 95 : une carte gardée se lit avec la matrice qui l'a dessinée.
+        Self::apply_reused_shadows(&mut plan, &culled.reused, &mut views);
+        write_slots(&gpu.queue, &self.view_buffer, &views);
+        gpu.queue
+            .write_buffer(&self.lights_buffer, 0, bytemuck::bytes_of(&plan.uniform));
+        self.timer.mark(encoder, "préparation (CPU → GPU)");
+        cpu.mark("tri par vue, poses et envoi des instances");
+
+        // Maille d'abord : ses clusters retenus pour la caméra projettent aussi leur ombre.
+        let foliage = frame.sky.as_ref().map(FoliageParams::from);
+        self.maille.prepare(
+            gpu,
+            encoder,
+            &MailleView {
+                camera: &frame.camera,
+                size,
+                light: &frame.light,
+                wind: foliage.map_or((glam::Vec2::ZERO, frame.time), |f| (f.wind, f.time)),
+            },
+        );
+        self.timer
+            .mark(encoder, "Maille (parcours et rastérisation logicielle)");
+        self.shadow_passes(encoder, &culled, &plan, crowd_shadows);
+        self.timer.mark(encoder, "ombres");
+        self.gi_passes(gpu, encoder, frame, &culled, &plan);
+        self.timer.mark(encoder, "sondes GI");
+        self.env_passes(gpu, encoder, frame, &culled, &plan);
+        self.timer.mark(encoder, "sonde de reflets");
+        cpu.mark("ombres et sondes (enregistrement)");
+
+        let rt_group = if rt_shadows && tlas_built {
+            self.rt_scene_group(gpu)
+        } else {
+            None
+        };
+        self.rt_used = rt_group.is_some();
+        self.massive.prepare(
+            gpu,
+            encoder,
+            (&frame.camera, aspect),
+            &frame.light,
+            foliage,
+            frame.continuous,
+        );
+        if let Some(sky) = &frame.sky {
+            self.nature.ensure_samples(&gpu.device, msaa);
+            self.nature
+                .prepare(gpu, sky, &frame.camera, aspect, frame.water, frame.grass);
+        }
+        self.effects.set_far_update(settings.budget.far_update_m);
+        self.effects.prepare(
+            gpu,
+            encoder,
+            (&frame.camera, aspect, size),
+            frame.time,
+            frame.particles,
+            frame.decals,
+        );
+
+        if fsr {
+            self.upscaler.scene_target(gpu, size);
+        }
+        self.timer
+            .mark(encoder, "préparation (massif, nature, effets)");
+        cpu.mark("massif, nature, effets");
+        // Phase 93 : pré-passe des occulteurs, pyramide Hi-Z, tri sur le GPU.
+        if culled.occlusion.is_some() {
+            self.record_occlusion(gpu, encoder, &culled, main_view_proj, (size, msaa));
+            self.timer.mark(encoder, "pré-passe et occlusion (Hi-Z)");
+        }
+        let has_glass = culled.main.iter().any(|g| g.transparent);
+        let late = self.effects.has_late_work() || has_glass;
+        self.draw_scene(
+            encoder,
+            frame,
+            (&culled.main, culled.occlusion.as_ref()),
+            order.is_empty(),
+            (msaa, late),
+            rt_group.as_ref(),
+        );
+        self.timer.mark(encoder, "scène (opaques, ciel, foules)");
+        // Passe tardive : décals (profondeur lue), verre et particules (profondeur testée).
+        // Maille relit aussi la profondeur (pyramide pour l'image suivante).
+        let depth_copied = late || (msaa > 1 && !self.maille.is_empty());
+        if depth_copied {
+            self.post.copy_depth(&gpu.device, encoder);
+        }
+        // Phase 75 : le verre passe par Vitrail (transparence sans tri) entre les décals et
+        // les particules.
+        if late {
+            if has_glass {
+                let transparent = culled.main.iter().filter(|g| g.transparent).count() as u32;
+                if let Some(depth) = self.post.scene_views().map(|(d, _)| d) {
+                    self.vitrail.prepare(
+                        gpu,
+                        encoder,
+                        size,
+                        &settings.transparency,
+                        depth,
+                        transparent,
+                    );
+                }
+                self.draw_late(gpu, encoder, LatePart::Decals, msaa);
+                if let Some((mut pass, group)) = self.vitrail.begin_accumulate(encoder) {
+                    pass.set_bind_group(2, group, &[]);
+                    let groups = (culled.main.as_slice(), None);
+                    self.draw_groups(&mut pass, groups, true, rt_group.as_ref(), msaa);
+                }
+                self.draw_late(gpu, encoder, LatePart::Rest, msaa);
+            } else {
+                self.draw_late(gpu, encoder, LatePart::All, msaa);
+            }
+            self.timer
+                .mark(encoder, "passe tardive (verre, décals, particules)");
+        }
+        if frame.stereo.is_some() {
+            // L'image suivante est celle de l'autre œil : une pyramide faite ici y cacherait
+            // des objets visibles de lui seul.
+            self.maille.invalidate_hzb();
+        } else if let Some(targets) = self.post.targets.as_ref() {
+            self.maille.build_hzb(
+                &gpu.device,
+                encoder,
+                (targets.post_depth(), targets.msaa > 1, size),
+            );
+        }
+        // Brouillard et pluie relisent la profondeur de la scène (copiée en R32Float si MSAA).
+        if frame.sky.is_some() {
+            if !depth_copied {
+                self.post.copy_depth(&gpu.device, encoder);
+            }
+            if let Some((depth, hdr)) = self.post.scene_views() {
+                self.nature.draw_post(gpu, encoder, hdr, depth);
+            }
+            self.timer.mark(encoder, "brouillard et pluie");
+        }
+
+        // Phase 104 : reflets / AO ray tracés depuis le G-buffer, ou image path tracée.
+        let rt_frame = RtFrame {
+            view_proj: jitter_ndc * proj * view,
+            camera: frame.camera.position,
+            sun_dir: light.direction,
+            sun_color: light.color * light.intensity.max(0.0),
+            sun_on: light.intensity > 0.0,
+            sky: [0.35, 0.55, 0.9, (light.ambient.length() * 2.0).max(0.3)],
+            reset: !frame.continuous,
+        };
+        let (hybrid_out, path_done) = if tlas_built && (rt_hybrid || rt_path) {
+            if !late && frame.sky.is_none() {
+                self.post.copy_depth(&gpu.device, encoder);
+            }
+            // Phase 149 : le path tracing lit la scène entière (matériaux, textures, lampes).
+            self.reference_error = None;
+            if rt_path
+                && let Err(e) =
+                    self.prepare_reference(gpu, encoder, frame, &order, rts.shadow_softness)
+            {
+                self.reference_error = Some(e);
+            }
+            let path = rt_path && self.reference_error.is_none();
+            self.run_ray_traced(gpu, encoder, &rts, &rt_frame, (rt_hybrid, path), frame)
+        } else {
+            if let Some(rt) = self.rt.as_mut() {
+                rt.hybrid.idle();
+            }
+            (None, false)
+        };
+        self.rt_stats = self.ray_tracing_report(
+            gpu,
+            &settings,
+            (rt_shadows && self.rt_used, hybrid_out.as_ref(), path_done),
+            sun_shadows,
+        );
+        self.post.set_ray_traced(hybrid_out, path_done);
+
+        let post_frame = PostFrame {
+            view,
+            proj,
+            dt: frame.dt,
+            time: frame.time,
+            reset: !frame.continuous,
+            jitter_uv: [jitter_px[0] / size.0 as f32, jitter_px[1] / size.1 as f32],
+            light_dir: light.direction,
+            contact_shadows: (settings.contact_shadows.enabled
+                && light.intensity > 0.0
+                && light.direction.y < 0.0)
+                .then_some((
+                    settings.contact_shadows.length,
+                    settings.contact_shadows.intensity,
+                )),
+            gi_strength: if lueur_on {
+                settings.lueur.intensity
+            } else if plan.gi_on {
+                settings.gi.intensity
+            } else {
+                0.0
+            },
+            // Fond transparent (`clear_color` d'alpha < 1, sans ciel) : l'alpha est gardé.
+            keep_alpha: frame.clear_color[3] < 1.0 && frame.sky.is_none(),
+        };
+        // Sortie du style (image finale avant style) ; avec FSR 1, le post-traitement
+        // s'arrête à la taille de rendu et l'agrandissement écrit vers cette sortie.
+        let styled_out = match (&self.style_target, styled) {
+            (Some(t), true) => &t.view,
+            _ => final_target,
+        };
+        match (fsr, self.upscaler.scene_view()) {
+            (true, Some(scene)) => {
+                self.post.run(
+                    gpu,
+                    encoder,
+                    scene,
+                    size,
+                    &settings,
+                    &post_frame,
+                    Some(&mut self.timer),
+                );
+                self.upscaler
+                    .upscale(gpu, encoder, styled_out, (size, out_size), &frame.upscaling);
+            }
+            _ => self.post.run(
+                gpu,
+                encoder,
+                styled_out,
+                out_size,
+                &settings,
+                &post_frame,
+                Some(&mut self.timer),
+            ),
+        }
+        if let (Some(source), true) = (&self.style_target, styled)
+            && let Some((depth, _)) = self.post.scene_views()
+        {
+            self.effects.apply_style(
+                gpu,
+                encoder,
+                (&source.view, depth),
+                final_target,
+                out_size,
+                &frame.camera,
+                &frame.style,
+            );
+        }
+        self.timer.mark(encoder, "agrandissement FSR et style");
+        self.timer.end_frame(encoder);
+        cpu.mark("scène et post-traitement (enregistrement)");
+        self.profile.cpu_stages = cpu.stages;
+        self.profile.cpu_ms = cpu_start.elapsed().as_secs_f32() * 1000.0;
+        self.profile.submit_ms = early_submit_ms;
+        let (created, ms) = crate::three::pipelines::take();
+        if created > 0 && !self.loading_frame {
+            self.pipeline_stutters += 1;
+        }
+        self.profile.pipelines_created = created;
+        self.profile.pipelines_ms = ms;
+        self.profile.pipeline_stutters = self.pipeline_stutters;
+        self.profile.gpu_timing = self.timer.available();
+        self.profile.passes.clone_from(&self.timer.last);
+        self.profile.gpu_ms = busy_gpu_ms(&self.timer.last, self.timer.last_total);
+        self.profile.early_submit = self.early_submitted;
+        self.profile.lueur_cascades_updated = self.lueur.stats().cascades_updated;
+        self.profile.far_particles_skipped = self.effects.far_skipped();
+        Ok(())
+    }
+}
