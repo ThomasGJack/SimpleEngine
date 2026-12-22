@@ -4,6 +4,7 @@
 use std::collections::VecDeque;
 use std::path::PathBuf;
 
+use super::projects::{Field, ProjectsForm};
 use crate::install::Progress;
 use crate::payload::{Component, PayloadManifest};
 use crate::releases::Release;
@@ -18,6 +19,8 @@ pub enum Screen {
     Atelier,
     /// Gestionnaire de versions.
     Hub,
+    /// Nouveau projet et projets récents.
+    Projects,
 }
 
 /// Case à cocher d'intégration système.
@@ -57,6 +60,13 @@ pub enum Action {
     CancelConfirm,
     SetChannel(Channel),
     RetryFetch,
+    ShowProjects,
+    ShowHub,
+    FocusField(Field),
+    PickTemplate(usize),
+    BrowseProjects,
+    CreateProject,
+    OpenProject(PathBuf),
 }
 
 /// État d'une requête réseau.
@@ -252,6 +262,8 @@ pub struct Model {
     pub confirm: Option<Confirm>,
     /// Message en bas du hub (« Réparation terminée : 2 fichiers réécrits »).
     pub notice: Option<String>,
+    /// Écran Projets.
+    pub projects: ProjectsForm,
     /// Temps total en secondes (animations).
     pub time: f32,
 }
@@ -292,6 +304,7 @@ impl Model {
             channel,
             confirm: None,
             notice: None,
+            projects: ProjectsForm::default(),
             time: 0.0,
         }
     }

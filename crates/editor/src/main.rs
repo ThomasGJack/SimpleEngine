@@ -1,14 +1,18 @@
 //! Binaire de l'éditeur SimpleEngine.
 //!
 //! ```text
-//! cargo run -p editor [-- --project DOSSIER] [--scene FICHIER.sescene] [--seconds N] [--detach PANNEAU]
+//! cargo run -p editor [-- [--project] DOSSIER|FICHIER.seproj] [--scene FICHIER.sescene] [--seconds N] [--detach PANNEAU]
 //! ```
 //!
 //! `--detach PANNEAU` (répétable) : ouvre ce panneau dans sa propre fenêtre dès le départ
 //! (ex. `--detach Inspecteur`), sur un autre écran s'il y en a plusieurs.
 //!
 //! `--modkit DOSSIER` : ouvre un jeu compilé à travers son kit de mod (`game/modkit`).
-//! `--project` : dossier du projet (ses assets sont dans `DOSSIER/assets`, sinon `DOSSIER`).
+//! Sans projet ni scène : écran d'accueil (nouveau projet, projets récents, exemples), aussi
+//! affiché par `--new-project`.
+//! `--project` : dossier du projet ou son `.seproj`, dont la scène de départ est ouverte. Un
+//! dossier sans `.seproj` marche aussi (ses assets sont dans `DOSSIER/assets`, sinon
+//! `DOSSIER`).
 //! La configuration MCP est dans `DOSSIER/.simpleengine/mcp.toml` (créée au besoin, jeton
 //! aléatoire) ; le serveur démarre si elle l'active.
 
@@ -19,6 +23,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 use editor::gfx::{Gfx, WindowGfx};
 use editor::panels::{EditorUi, Tab, WindowRequest};
+use editor::project::OpenProject;
 use editor::state::{EditorState, PlayMode};
 use editor::viewport::Viewport;
 use winit::application::ApplicationHandler;
@@ -28,7 +33,8 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
 
 struct Options {
-    project: PathBuf,
+    project: Option<PathBuf>,
+    new_project: bool,
     scene: Option<PathBuf>,
     seconds: Option<f64>,
     detach: Vec<Tab>,
@@ -37,7 +43,8 @@ struct Options {
 impl Options {
     fn parse() -> Result<Self> {
         let mut options = Self {
-            project: PathBuf::from("."),
+            project: None,
+            new_project: false,
             scene: None,
             seconds: None,
             detach: Vec::new(),
@@ -46,8 +53,12 @@ impl Options {
         while let Some(arg) = args.next() {
             match arg.as_str() {
                 "--project" => {
-                    options.project = args.next().context("--project attend un dossier")?.into()
+                    let v = args
+                        .next()
+                        .context("--project attend un dossier ou un fichier .seproj")?;
+                    options.project = Some(v.into());
                 }
+                "--new-project" => options.new_project = true,
                 // Phase 86 : ouvre le jeu à travers son kit de mod (seulement ce qui est ouvert).
                 "--modkit" => {
                     let kit: PathBuf = args
@@ -59,7 +70,7 @@ impl Options {
                         "kit de mod de « {} » {} (jeu « {} ») : seuls les éléments ouverts aux mods sont visibles",
                         manifest.game, manifest.game_version, manifest.game_id
                     );
-                    options.project = kit;
+                    options.project = Some(kit);
                 }
                 "--scene" => {
                     options.scene = Some(args.next().context("--scene attend un fichier")?.into())
@@ -81,24 +92,75 @@ impl Options {
                     })?;
                     options.detach.push(tab);
                 }
+                // Fichier double-cliqué ou glissé sur l'éditeur.
+                other if !other.starts_with('-') && Path::new(other).exists() => {
+                    options.project = Some(other.into());
+                }
                 other => {
                     bail!(
-                        "option « {other} » inconnue ; options : --project, --modkit, --scene, --seconds, --detach"
+                        "option « {other} » inconnue ; options : --project, --new-project, --modkit, --scene, --seconds, --detach"
                     )
                 }
             }
         }
         Ok(options)
     }
+}
 
-    fn assets_root(&self) -> PathBuf {
-        let assets = self.project.join("assets");
-        if assets.is_dir() {
-            assets
-        } else {
-            self.project.clone()
+/// Dossier d'assets d'un projet sans `.seproj`.
+fn assets_of(project: &Path) -> PathBuf {
+    let assets = project.join("assets");
+    if assets.is_dir() {
+        assets
+    } else {
+        project.to_path_buf()
+    }
+}
+
+/// État de départ : projet, simple dossier, ou écran d'accueil (deuxième valeur).
+fn open_state(options: &Options) -> Result<(EditorState, bool)> {
+    // `--scene` seul : le dossier courant est le projet, comme avant.
+    let path = match (&options.project, &options.scene) {
+        (Some(path), _) => path.clone(),
+        (None, Some(_)) => PathBuf::from("."),
+        (None, None) => {
+            let data = se_starter::data_dir();
+            let assets = data.join("brouillon/assets");
+            std::fs::create_dir_all(&assets)
+                .with_context(|| format!("dossier « {} » impossible à créer", assets.display()))?;
+            return Ok((EditorState::new(assets, data.join("mcp.toml"))?, true));
+        }
+    };
+    let is_file = path.is_file();
+    let project = match OpenProject::load(&path) {
+        Ok(project) => Some(project),
+        // Dossier de travail sans `.seproj` : accepté, un fichier illisible non.
+        Err(_) if !is_file && se_starter::project_file_in(&path).is_err() => None,
+        Err(e) => bail!(e),
+    };
+    let dir = project.as_ref().map_or(path, |p| p.dir.clone());
+    let assets = project
+        .as_ref()
+        .map_or_else(|| assets_of(&dir), OpenProject::assets);
+    let mut state = EditorState::new(assets.clone(), dir.join(".simpleengine/mcp.toml"))?;
+    println!(
+        "{} {} — éditeur, projet « {} »",
+        se_core::ENGINE_NAME,
+        se_core::ENGINE_VERSION,
+        dir.display()
+    );
+    if let Some(project) = project {
+        state.set_project(project);
+    } else if options.scene.is_none() {
+        let default = assets.join("scenes/empty.sescene");
+        if default.exists() {
+            state.open_scene(&default);
         }
     }
+    if let Some(scene) = &options.scene {
+        state.open_scene(scene);
+    }
+    Ok((state, options.new_project))
 }
 
 /// Panneau détaché dans sa propre fenêtre du système.
@@ -113,6 +175,8 @@ struct App {
     options: Options,
     state: EditorState,
     ui: EditorUi,
+    /// Projet pour lequel le viewport a été créé.
+    project_generation: u64,
     gfx: Option<Gfx>,
     viewport: Option<Viewport>,
     detached: Vec<Detached>,
@@ -303,6 +367,16 @@ impl App {
         let profiler = self.state.profiler.clone();
         profiler.begin_frame();
         self.state.update(elapsed);
+        if self.project_generation != self.state.project_generation {
+            self.project_generation = self.state.project_generation;
+            viewport.change_project(&gfx.gpu, &self.state.assets_root);
+            let title = self.state.project.as_ref().map_or_else(
+                || format!("{} — éditeur", se_core::ENGINE_NAME),
+                |p| format!("{} — {}", p.settings.name, se_core::ENGINE_NAME),
+            );
+            gfx.main.window.set_title(&title);
+        }
+        let game_camera = self.state.mode() == PlayMode::Playing;
         let rendered = {
             let _s = profiler.scope("rendu");
             viewport.render(
@@ -310,6 +384,7 @@ impl App {
                 &mut gfx.main.renderer,
                 &mut self.state.engine,
                 self.ui.viewport_pixels,
+                game_camera,
             )
         };
         if let Err(e) = rendered {
@@ -496,42 +571,46 @@ fn main() -> Result<()> {
         &se_debug::crash::default_dir("editor"),
     );
     let options = Options::parse()?;
-    let assets_root = options.assets_root();
-    let config_path = options.project.join(".simpleengine/mcp.toml");
-    let mut state = EditorState::new(assets_root.clone(), config_path)?;
-    println!(
-        "{} {} — éditeur, projet « {} »",
-        se_core::ENGINE_NAME,
-        se_core::ENGINE_VERSION,
-        options.project.display()
-    );
-    let scene = options.scene.clone().or_else(|| {
-        let default = assets_root.join("scenes/empty.sescene");
-        default.exists().then_some(default)
-    });
-    if let Some(scene) = scene {
-        state.open_scene(Path::new(&scene));
+    // Lancement chronométré : c'est un essai automatique, personne ne fermerait la fenêtre.
+    let automatic = options.seconds.is_some();
+    let result = run(options);
+    if let Err(e) = &result
+        && !automatic
+    {
+        se_debug::dialog::fatal(se_core::ENGINE_NAME, &format!("{e:#}"));
     }
+    result
+}
+
+fn run(options: Options) -> Result<()> {
+    let (mut state, welcome) = open_state(&options)?;
     if state.mcp_config.enabled {
         state.start_mcp();
         if let (Some(url), Some(client)) = (state.mcp_url(), state.mcp_config.clients.first()) {
             // Jamais le jeton en clair dans la console (le bouton « Copier » du panneau MCP
             // donne la commande complète).
             println!(
-                "MCP : {} ({} : jeton du client « {} » dans .simpleengine/mcp.toml du projet)",
+                "MCP : {} ({} : jeton du client « {} » dans {})",
                 se_mcp::client_config_hint("claude-code", &url).trim(),
                 se_mcp::TOKEN_PLACEHOLDER,
-                client.name
+                client.name,
+                state.mcp_config_path.display()
             );
         }
     }
     let event_loop = EventLoop::new().context("boucle d'événements impossible")?;
     event_loop.set_control_flow(ControlFlow::Poll);
     let now = Instant::now();
+    let mut ui = EditorUi::default();
+    if welcome {
+        ui.welcome.show();
+    }
     let mut app = App {
         options,
         state,
-        ui: EditorUi::default(),
+        ui,
+        // Différent de l'état : le titre de la fenêtre est posé à la première image.
+        project_generation: u64::MAX,
         gfx: None,
         viewport: None,
         detached: Vec::new(),

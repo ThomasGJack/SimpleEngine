@@ -285,6 +285,7 @@ fn build(engine: &mut Engine, options: &Options) -> Result<(bevy_ecs::entity::En
                 shape: se_nav::ObstacleShape::Box {
                     half_extents: [half.x, half.y],
                 },
+                height: 0.0,
             },
             Transform3d::from_xyz(center.x, 0.0, center.y),
         ));

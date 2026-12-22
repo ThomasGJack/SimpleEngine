@@ -92,6 +92,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
     ];
     defs.extend(crate::nav::defs());
+    defs.extend(crate::nav_levels::defs());
     defs
 }
 

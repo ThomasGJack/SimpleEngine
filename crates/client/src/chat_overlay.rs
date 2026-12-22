@@ -10,13 +10,13 @@
 use std::collections::VecDeque;
 use std::path::PathBuf;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use glam::Vec2;
 use se_chat::{Bubble, BubbleBoard, ChatMessage};
 use se_net::NetClient;
 use se_render::{Camera2d, Sprite};
 use se_ui::taffy::style_helpers::{auto, length};
-use se_ui::{Font, PanelStyle, TextStyle, TextureLoader, Ui, UiRenderer, hex};
+use se_ui::{PanelStyle, TextStyle, TextureLoader, Ui, UiRenderer, hex};
 use se_voice::{HeardVoice, SAMPLE_RATE, VoiceMixer};
 
 /// Lignes de chat gardées à l'écran.
@@ -160,9 +160,7 @@ impl ChatOverlay {
         position_of: &dyn Fn(u32) -> Option<Vec2>,
     ) -> Result<()> {
         if self.ui.is_none() {
-            let path = self.asset_root.join("fonts/Manrope.ttf");
-            let font = Font::from_file(&path)
-                .with_context(|| format!("police « {} » introuvable", path.display()))?;
+            let font = crate::hud::project_font(&self.asset_root)?;
             self.ui = Some(Ui::new(font));
         }
         let bubbles = self.bubbles.active(self.clock);

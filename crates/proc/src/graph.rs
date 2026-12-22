@@ -863,6 +863,7 @@ fn run_node(
                     center: Vec2::new(exit.x, exit.z),
                     shape: ObstacleShape::Circle { radius: 10.0 },
                     yaw: 0.0,
+                    vertical: None,
                 });
                 tunnel_info = json!({ "points": cave.points, "radius": cave.radius, "mouth": exit.to_array() });
                 world.tunnels.push(cave);
@@ -1096,6 +1097,7 @@ fn run_node(
                             radius: p.road_width,
                         },
                         yaw: 0.0,
+                        vertical: None,
                     });
                 }
             }
