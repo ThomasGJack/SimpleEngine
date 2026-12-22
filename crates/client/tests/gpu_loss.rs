@@ -118,7 +118,11 @@ fn survives_gpu_loss(scene: &str, name: &str) {
     assert_eq!(r["count"], json!(1), "{r}");
     assert_eq!(r["pending"], json!(false), "{r}");
     let seconds = r["last_seconds"].as_f64().unwrap();
-    println!("{name} : rendu revenu en {seconds:.2} s");
+    println!(
+        "{name} : rendu revenu en {seconds:.2} s, {}",
+        r["last_steps"]
+    );
+    assert!(r["last_steps"].as_array().unwrap().len() >= 3, "{r}");
     // lavapipe compile et calcule sur le CPU : la durée n'a de sens que sur un vrai GPU.
     let software = se_render::GpuContext::new_headless()
         .unwrap()
@@ -126,7 +130,11 @@ fn survives_gpu_loss(scene: &str, name: &str) {
         .get_info()
         .device_type
         == wgpu::DeviceType::Cpu;
-    assert!(software || seconds < 5.0, "retour en {seconds} s");
+    assert!(
+        software || seconds < 5.0,
+        "retour en {seconds} s : {}",
+        r["last_steps"]
+    );
     assert_eq!(before.rgba(), after.rgba(), "{name} : image changée");
 }
 
