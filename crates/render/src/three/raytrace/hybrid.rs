@@ -99,6 +99,8 @@ pub(crate) struct RtFrame {
     pub view_proj: Mat4,
     /// La même sans la gigue TAA : suivi des points d'une image à l'autre.
     pub steady_view_proj: Mat4,
+    /// Écart d'un modèle simplifié affiché, en part de la distance à la caméra.
+    pub lod_gap: f32,
     pub camera: Vec3,
     pub sun_dir: Vec3,
     pub sun_color: Vec3,
@@ -891,7 +893,7 @@ impl HybridTracer {
                 req.ao_radius,
                 req.reflection_roughness,
                 req.ao_samples as f32,
-                0.0,
+                f.lod_gap,
             ],
             [
                 g.size.0,

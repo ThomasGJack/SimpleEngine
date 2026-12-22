@@ -4,6 +4,17 @@ use super::*;
 use crate::three::lamp::lueur_rows;
 use crate::three::lueur::LueurLamp;
 
+/// Écart maximal entre un modèle simplifié affiché et le modèle complet que voient les rayons,
+/// en part de la distance à la caméra.
+fn lod_gap(settings: &PostSettings, focal: f32) -> f32 {
+    let c = &settings.culling;
+    if c.enabled {
+        c.lod_error_px / focal
+    } else {
+        0.0
+    }
+}
+
 impl Renderer3d {
     /// Dessine `frame`, volumes de fumée déjà simulés (voir [`Self::draw`]).
     pub(super) fn draw_frame(
@@ -409,6 +420,10 @@ impl Renderer3d {
                     samples as f32,
                     self.post.frame_index() as f32,
                     f32::from(u8::from(animated)),
+                    lod_gap(&settings, focal),
+                    0.0,
+                    0.0,
+                    0.0,
                 ]),
             );
         }
@@ -699,6 +714,7 @@ impl Renderer3d {
             self.timer.mark(encoder, "pré-passe et occlusion (Hi-Z)");
         }
         let rt_frame = RtFrame {
+            lod_gap: lod_gap(&settings, focal),
             view_proj: jitter_ndc * proj * view,
             steady_view_proj: proj * view,
             camera: frame.camera.position,

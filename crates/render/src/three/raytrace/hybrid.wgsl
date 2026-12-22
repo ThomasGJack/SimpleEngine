@@ -18,7 +18,8 @@ struct Params {
     // Taille de la sortie (l, h), numéro d'image, drapeaux (1 reflets, 2 AO, 4 mi-résolution,
     // 8 reflets des seules surfaces lisses, 16 reflets des autres).
     opts: vec4<u32>,
-    // x : portée AO (m), y : rugosité max des reflets, z : rayons AO.
+    // x : portée AO (m), y : rugosité max des reflets, z : rayons AO,
+    // w : écart d'un modèle simplifié affiché, en part de la distance.
     tune: vec4<f32>,
     // Taille du G-buffer (l, h), lampes, rayons par pixel multipliés (captures : image unique, sans historique).
     full: vec4<u32>,
@@ -338,7 +339,7 @@ fn cs_hybrid(@builtin(global_invocation_id) id: vec3<u32>) {
     let dist = length(to_cam);
     let v = to_cam / max(dist, 1e-4);
     // Départ décollé selon la distance (précision de la profondeur).
-    let origin = p + n * (0.01 + dist * 0.0015);
+    let origin = p + n * (0.01 + dist * max(0.0015, params.tune.w));
 
     // Occlusion (r) et distance du point vu dans le reflet (g, 0 : aucun reflet).
     var ao = vec2<f32>(1.0, 0.0);

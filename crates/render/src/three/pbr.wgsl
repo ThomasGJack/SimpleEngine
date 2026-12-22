@@ -522,7 +522,7 @@ fn sun_shadow(world_pos: vec3<f32>, n: vec3<f32>, n_dot_l: f32, pixel: vec2<f32>
     if lights.sun_dir.w < 0.5 {
         return vec3<f32>(1.0);
     }
-    let traced = rt_shadow(world_pos, n_dot_l, pixel);
+    let traced = rt_shadow(world_pos, n, n_dot_l, pixel);
     if traced.r >= 0.0 {
         // Les rayons ne voient pas les objets animés (os, foules) : leur ombre vient de
         // cartes à part, rangées après les cascades.

@@ -2,7 +2,7 @@
 // liaison 12 pour le décor immobile, 31 pour ce qui bouge).
 // Phase 104 : ombres douces — rayons tirés dans le cône du disque solaire (liaison 30 :
 // x = tangente du demi-angle, y = rayons par pixel, z = numéro d'image, w = 1 : des objets animés manquent aux rayons), le TAA et le
-// temps lissent la pénombre.
+// temps lissent la pénombre. Deuxième ligne, x : écart d'un modèle simplifié à l'écran, en tangente.
 @group(0) @binding(12) var tlas: acceleration_structure;
 @group(0) @binding(31) var tlas_moving: acceleration_structure;
 struct HitMaterial {
@@ -14,7 +14,14 @@ struct HitMaterial {
     through: vec3<f32>,
 };
 @group(0) @binding(32) var<storage, read> materials: array<HitMaterial>;
-@group(0) @binding(30) var<uniform> rt_shadow_params: vec4<f32>;
+@group(0) @binding(30) var<uniform> rt_shadow_rows: array<vec4<f32>, 2>;
+
+// Les rayons voient le modèle complet, l'écran un modèle simplifié (Tamis) dont la surface passe
+// parfois dessous : sans cet écart, un terrain lointain se couvre de points d'ombre. Il reste sous la
+// tolérance des niveaux de détail, donc de l'ordre du pixel.
+fn lod_gap(p: vec3<f32>) -> f32 {
+    return rt_shadow_rows[1].x * distance(p, scene.camera_pos.xyz);
+}
 
 // Un rayon d'ombre : couleur de la lumière qui passe (fonction à part : la requête de rayon reste
 // hors de la boucle, ce que certains pilotes exigent).
@@ -41,18 +48,18 @@ fn rt_shadow_ray(origin: vec3<f32>, d: vec3<f32>) -> vec3<f32> {
     return light_through(origin, d, 2000.0);
 }
 
-fn rt_shadow(p: vec3<f32>, n_dot_l: f32, pixel: vec2<f32>) -> vec3<f32> {
+fn rt_shadow(p: vec3<f32>, n: vec3<f32>, n_dot_l: f32, pixel: vec2<f32>) -> vec3<f32> {
     let dir = -normalize(scene.light_dir.xyz);
     // Départ décollé de la surface (plus sur les faces rasantes) : pas d'auto-ombrage.
-    let origin = p + dir * (0.02 + 0.08 * (1.0 - clamp(n_dot_l, 0.0, 1.0)));
-    let cone = rt_shadow_params.x;
-    let count = max(u32(rt_shadow_params.y), 1u);
+    let origin = p + dir * (0.02 + 0.08 * (1.0 - clamp(n_dot_l, 0.0, 1.0))) + n * lod_gap(p);
+    let cone = rt_shadow_rows[0].x;
+    let count = max(u32(rt_shadow_rows[0].y), 1u);
     let t = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), abs(dir.x) > 0.9);
     let b1 = normalize(cross(dir, t));
     let b2 = cross(dir, b1);
     // Bruit entrelacé par pixel, tourné à chaque image (golden ratio).
     let noise = fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715))));
-    let spin = fract(noise + rt_shadow_params.z * 0.618034);
+    let spin = fract(noise + rt_shadow_rows[0].z * 0.618034);
     // Départs répartis dans la surface vue par le pixel : d'un seul point par pixel, l'ombre d'un
     // objet plus fin que lui (poteau, câble) sortait en tirets. Bornés pour les vues rasantes.
     let dx = dpdx(p);
@@ -62,7 +69,7 @@ fn rt_shadow(p: vec3<f32>, n_dot_l: f32, pixel: vec2<f32>) -> vec3<f32> {
     var lit = vec3<f32>(0.0);
     for (var i = 0u; i < count; i++) {
         // Suite R2 : bien répartie quel que soit le nombre de rayons, décalée à chaque image.
-        let s = fract(vec2<f32>(noise, fract(noise * 7.13)) + (f32(i) + rt_shadow_params.z * f32(count)) * vec2<f32>(0.7548777, 0.5698403)) - 0.5;
+        let s = fract(vec2<f32>(noise, fract(noise * 7.13)) + (f32(i) + rt_shadow_rows[0].z * f32(count)) * vec2<f32>(0.7548777, 0.5698403)) - 0.5;
         let start = origin + across * s.x + along * s.y;
         var d = dir;
         if cone > 0.0 {
@@ -81,15 +88,15 @@ fn rt_shadow(p: vec3<f32>, n_dot_l: f32, pixel: vec2<f32>) -> vec3<f32> {
 // au loin, selon la vraie taille de la lampe.
 fn rt_lamp_shadow(shape: u32, center: vec3<f32>, p: vec3<f32>, n: vec3<f32>, salt: u32) -> vec3<f32> {
     let lamp = lamp_shape(shape);
-    let origin = p + n * (0.004 + 0.0015 * distance(p, scene.camera_pos.xyz));
-    let count = max(u32(rt_shadow_params.y), 1u);
+    let origin = p + n * (0.004 + max(0.0015 * distance(p, scene.camera_pos.xyz), lod_gap(p)));
+    let count = max(u32(rt_shadow_rows[0].y), 1u);
     let q = bitcast<vec3<u32>>(p);
     var h = q.x * 747796405u ^ q.y * 2891336453u ^ q.z * 277803737u ^ (salt * 9277u);
     h = (h ^ (h >> 16u)) * 73244475u;
     h = (h ^ (h >> 16u)) * 73244475u;
     h = h ^ (h >> 16u);
     let turn = vec2<f32>(f32(h & 0xffffu), f32(h >> 16u)) / 65536.0;
-    let step = rt_shadow_params.z * f32(count);
+    let step = rt_shadow_rows[0].z * f32(count);
     var lit = vec3<f32>(0.0);
     for (var i = 0u; i < count; i++) {
         // Suite R2 : points bien répartis d'un rayon et d'une image à l'autre.
@@ -109,5 +116,5 @@ fn rt_lamp_ray(origin: vec3<f32>, d: vec3<f32>, t_max: f32) -> vec3<f32> {
 }
 
 fn rt_misses_animated() -> bool {
-    return rt_shadow_params.w > 0.5;
+    return rt_shadow_rows[0].w > 0.5;
 }
