@@ -1971,6 +1971,9 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Réseau | Le client recalcule la découpe, seules les poses voyagent ; pendant un effondrement, les morceaux attendent que les éléments entiers soient passés | 17,8 Ko/s au plus fort par joueur, 10 joueurs |
 | Constructions des joueurs | Porteuses sur demande (`structure_object` avec `kind: "pieces"`), puis toute pièce posée contre une pièce porteuse l'est aussi. Les portes ne portent rien | Un jeu de construction existant ne doit pas s'effondrer après une mise à jour |
 | Limites connues | Une pièce qui tombe ne pousse pas encore les gaz ni l'eau ; un élément porteur doit être une boîte | Fluides en phase 161 |
+| Objets creux | Leur masse est celle des parois (masse volumique moyenne posée à la création) ; leurs éclats gardent celle de la matière | Une caisse pesait 200 kg et cassait sous deux autres |
+| Beaucoup d'objets cassés au même tick | Le budget de débris est partagé entre les objets soufflés (16 morceaux au moins chacun) et appliqué avant le pas de physique | 19 murs : 3 800 morceaux créés pour en garder 800, 600 ms ; 87 ms ensuite |
+| Annonce d'une cassure | `on_break` une fois par objet, de nouveau après réparation ; un objet brisé porte `Rubble`, plus `Breakable` | Un script compte des objets, pas des coups ; `world.query("Rubble")` retrouve les brisés |
 
 ## Petits jeux 2D : menus, pause et parties enregistrées (chasse aux bugs) — 2026-12-22
 

@@ -466,7 +466,7 @@ pub const API_EVENTS: &[ApiEvent] = &[
             ("position", "Vec3"),
             ("energy", "number"),
         ],
-        doc: "L'entité (composant Breakable) vient de se briser : ce qui l'a frappée, son nombre de morceaux, le point d'impact et l'énergie du choc (J).",
+        doc: "L'entité (composant Breakable) vient de se briser : ce qui l'a frappée, son nombre de morceaux, le point d'impact et l'énergie du choc (J). Reçu une seule fois par objet, même si la brèche s'agrandit ; un objet réparé peut se briser de nouveau. Un objet brisé porte Rubble au lieu de Breakable : world.query(\"Rubble\") le retrouve pour le réparer.",
         example: "function on_break(self: EntityId, by: EntityId?, pieces: number, position: Vec3, energy: number)\n    log.info(\"brisé en\", pieces, \"morceaux\")\nend",
     },
     ApiEvent {
