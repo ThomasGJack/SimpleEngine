@@ -13,6 +13,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Weak};
 use std::time::{Duration, SystemTime};
 
 use se_assetpipe::ids::{outdated_sources, plan_import, plan_sync};
@@ -40,12 +41,12 @@ fn snapshot(dir: &Path, out: &mut Snapshot) {
     }
 }
 
-/// Regarde `root` jusqu'à ce que l'éditeur s'arrête. Un changement n'est annoncé qu'une fois
+/// Regarde `root` tant que ce projet est ouvert. Un changement n'est annoncé qu'une fois
 /// le dossier stable, pour ne pas lire une copie en cours.
-fn watch(root: &Path, changed: &Sender<()>) {
+fn watch(root: &Path, changed: &Sender<()>, alive: &Weak<()>) {
     let mut handled = None;
     let mut last = Snapshot::new();
-    loop {
+    while alive.strong_count() > 0 {
         let mut now = Snapshot::new();
         snapshot(root, &mut now);
         if now == last && handled.as_ref() != Some(&now) {
@@ -62,29 +63,44 @@ fn watch(root: &Path, changed: &Sender<()>) {
     }
 }
 
-/// Veille en cours.
+/// Veille du projet ouvert. Sans projet (`.seproj`), rien n'est surveillé : ouvert sur un
+/// dossier quelconque, l'éditeur n'y sème pas de fiches.
+#[derive(Default)]
 pub struct AssetWatch {
-    changed: Receiver<()>,
+    root: Option<PathBuf>,
+    changed: Option<Receiver<()>>,
+    /// Le fil s'arrête quand cette valeur disparaît : fermeture ou changement de projet.
+    alive: Arc<()>,
 }
 
 impl AssetWatch {
-    /// Commence à surveiller `root` ; le premier passage fait le point sur le projet.
-    ///
-    /// # Errors
-    /// Fil impossible à créer.
-    pub fn start(root: PathBuf) -> std::io::Result<Self> {
-        let (tx, changed) = channel();
-        std::thread::Builder::new()
-            .name("veille-assets".to_owned())
-            .spawn(move || watch(&root, &tx))?;
-        Ok(Self { changed })
-    }
-
-    /// Traite les changements annoncés. À appeler à chaque image.
-    pub fn poll(&self, state: &mut EditorState) {
-        if self.changed.try_iter().count() > 0 {
+    /// Suit le projet ouvert et traite les changements annoncés. À appeler à chaque image.
+    pub fn poll(&mut self, state: &mut EditorState) {
+        let root = state.project.is_some().then_some(&state.assets_root);
+        if self.root.as_ref() != root {
+            self.root = root.cloned();
+            self.changed = None;
+            self.alive = Arc::new(());
+            if let Some(root) = self.root.clone()
+                && let Err(e) = self.start(root)
+            {
+                state.say(Severity::Warn, format!("veille des assets inactive : {e}"));
+            }
+        }
+        let announced = self.changed.as_ref().map_or(0, |c| c.try_iter().count());
+        if announced > 0 {
             sync_assets(state);
         }
+    }
+
+    fn start(&mut self, root: PathBuf) -> std::io::Result<()> {
+        let (tx, changed) = channel();
+        let alive = Arc::downgrade(&self.alive);
+        std::thread::Builder::new()
+            .name("veille-assets".to_owned())
+            .spawn(move || watch(&root, &tx, &alive))?;
+        self.changed = Some(changed);
+        Ok(())
     }
 }
 

@@ -506,21 +506,15 @@ mod tests {
         w("fonts/F.ttf", "f");
         w("music.ogg", "m");
         let report = analyze(&dir, &["scenes/main.sescene".into()]).unwrap();
-        assert_eq!(report.missing[0].1, "img/absent.png");
+        // « orbit.luau » est cherché dans scripts/, comme par le moteur.
+        assert!(report.used.contains_key("scripts/orbit.luau"));
+        let missing: Vec<&str> = report.missing.iter().map(|(_, s)| s.as_str()).collect();
+        assert_eq!(missing, ["img/absent.png"]);
         assert!(report.used.contains_key("img/a.png"));
         assert!(report.only_sprite_data("img/a.png"));
         assert!(report.used.contains_key("fonts/F.ttf"));
         let unused: Vec<&str> = report.unused.iter().map(|u| u.path.as_str()).collect();
-        assert_eq!(
-            unused,
-            [
-                "img/a.sesprite",
-                "img/b.png",
-                "img/c.png",
-                "music.ogg",
-                "scripts/orbit.luau"
-            ]
-        );
+        assert_eq!(unused, ["img/a.sesprite", "img/c.png", "music.ogg"]);
         assert_eq!(report.unused[0].reason, UnusedReason::EditorSource);
 
         w(

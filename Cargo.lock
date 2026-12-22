@@ -844,6 +844,7 @@ dependencies = [
  "serde_json",
  "taffy",
  "toml",
+ "wgpu",
  "winit",
 ]
 
@@ -1531,6 +1532,7 @@ dependencies = [
  "egui-winit",
  "egui_dock",
  "glam 0.34.3",
+ "image 0.25.9",
  "pollster",
  "se_anim",
  "se_assetpipe",
@@ -1552,6 +1554,7 @@ dependencies = [
  "se_proc",
  "se_render",
  "se_script",
+ "se_starter",
  "se_terrain",
  "se_ui",
  "se_vcs",
@@ -2716,6 +2719,7 @@ dependencies = [
  "anyhow",
  "embed-resource",
  "image 0.25.9",
+ "se_starter",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -5481,6 +5485,7 @@ dependencies = [
  "se_matter",
  "se_mods",
  "se_nav",
+ "se_physics",
  "se_pixel",
  "se_platform",
  "se_populate",
@@ -5552,6 +5557,7 @@ dependencies = [
  "se_command",
  "se_core",
  "se_ecs",
+ "se_physics",
  "se_terrain",
  "serde",
  "serde_json",
@@ -5657,6 +5663,7 @@ dependencies = [
  "se_core",
  "se_ecs",
  "se_nav",
+ "se_physics",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -5783,6 +5790,18 @@ dependencies = [
  "glam 0.34.3",
  "se_ecs",
  "se_net",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "toml",
+]
+
+[[package]]
+name = "se_starter"
+version = "0.1.0"
+dependencies = [
+ "se_build",
+ "se_pixel",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -6126,6 +6145,7 @@ dependencies = [
  "se_resources",
  "se_script",
  "se_shard",
+ "se_starter",
  "se_vehicle",
  "se_voice",
  "se_xr",

@@ -11,7 +11,9 @@ use crate::releases::{Asset, Release};
 use crate::state::{InstallState, InstalledVersion, SystemOptions};
 
 /// Écrans disponibles pour `--screenshot`.
-pub const SCREENS: [&str; 6] = ["braise", "options", "atelier", "hub", "confirm", "erreur"];
+pub const SCREENS: [&str; 7] = [
+    "braise", "options", "atelier", "hub", "projets", "confirm", "erreur",
+];
 
 const MB: u64 = 1024 * 1024;
 
@@ -87,7 +89,7 @@ pub fn model(name: &str) -> Option<Model> {
     };
     let mut m = match name {
         "braise" | "options" | "atelier" | "erreur" => Model::new(Some(manifest()), root(), None),
-        "hub" | "confirm" => Model::new(None, root(), Some(state)),
+        "hub" | "confirm" | "projets" => Model::new(None, root(), Some(state)),
         _ => return None,
     };
     match name {
@@ -114,7 +116,7 @@ pub fn model(name: &str) -> Option<Model> {
                     18 * MB + MB / 2,
                     RowState::Running,
                 ),
-                row("examples", "Exemples (Pong, Quête)", 0, RowState::Waiting),
+                row("examples", "Exemples", 0, RowState::Waiting),
             ];
             w.log = VecDeque::from(vec![
                 "sha256   bin/editor.exe  ok".to_string(),
@@ -130,6 +132,16 @@ pub fn model(name: &str) -> Option<Model> {
             }
             m.work = w;
             m.time = 2.0;
+        }
+        "projets" => {
+            m.screen = Screen::Projects;
+            m.projects.recent = [("Mon jeu", "Mon jeu"), ("L'île", "L'île"), ("Pong", "Pong")]
+                .map(|(name, dir)| se_starter::RecentProject {
+                    name: name.into(),
+                    path: PathBuf::from(r"C:\Users\thomas\Documents\SimpleEngine").join(dir),
+                    opened: 0,
+                })
+                .to_vec();
         }
         "hub" | "confirm" => {
             m.releases = Fetch::Ready(vec![

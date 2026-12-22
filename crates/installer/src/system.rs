@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::error::{Result, SetupError};
-use crate::state::{InstallState, InstalledVersion, total_size};
+use crate::state::{InstallState, total_size};
 
 /// Clé de désinstallation Windows (sous `HKCU`).
 pub const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\SimpleEngine";
@@ -267,9 +267,25 @@ pub fn launch(root: &Path, state: &InstallState, args: &[String]) -> Result<()> 
     launch_exe(root, &exe, args)
 }
 
-/// Lance l'éditeur d'une version précise (phase 157 : celle du projet ouvert).
-pub fn launch_version(root: &Path, version: &InstalledVersion, args: &[String]) -> Result<()> {
-    launch_exe(root, &root.join(&version.dir).join(&version.main_exe), args)
+/// Ouvre un projet (dossier ou `.seproj`) avec la version qui l'a enregistré (phase 157), ou
+/// avec la version courante s'il n'en indique aucune.
+pub fn launch_project(root: &Path, state: &InstallState, project: &Path) -> Result<()> {
+    let dir = project_dir_for(project);
+    let args = ["--project".to_owned(), dir.display().to_string()];
+    let Some(engine) = project_engine(project) else {
+        return launch(root, state, &args);
+    };
+    let version = state.version_for(&engine).ok_or_else(|| {
+        SetupError::System(format!(
+            "ce projet vient de SimpleEngine {engine}, plus récent que les versions installées ({}) : installer la {engine} depuis « SimpleEngine Setup »",
+            state.installed_list()
+        ))
+    })?;
+    launch_exe(
+        root,
+        &root.join(&version.dir).join(&version.main_exe),
+        &args,
+    )
 }
 
 fn launch_exe(root: &Path, exe: &Path, args: &[String]) -> Result<()> {
@@ -430,6 +446,7 @@ pub fn project_dir_for(path: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::InstalledVersion;
 
     #[test]
     fn self_delete_line_quotes_path_for_cmd() {

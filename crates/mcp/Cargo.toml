@@ -42,6 +42,7 @@ se_populate.workspace = true
 se_proc.workspace = true
 se_terrain.workspace = true
 se_building.workspace = true
+se_physics.workspace = true
 se_vehicle.workspace = true
 se_trail.workspace = true
 se_vcs.workspace = true

@@ -106,8 +106,8 @@ On donne toujours le **nom** de la fonction, jamais la fonction elle-même, et c
 | `timer` | `after(secondes, "fonction", donnée)`, `every(…)`, `cancel(numéro ou nom)`, `remaining(…)` | Attendre, répéter |
 | `message` | `on(nom, "fonction")`, `off(nom)`, `send(id, nom, donnée)`, `broadcast(nom, donnée)` | Faire parler les scripts entre eux |
 | `zone` | `inside(id)`, `count(id)` | Qui est dans la zone d'une entité |
-| `input` | `pressed(action)`, `just_pressed(action)`, `value(action)`, `axis(action)`, `key_down(touche)` | Lire les actions définies dans `input.toml` (clavier, souris, manette) |
-| `audio` | `play(son)`, `music(piste)`, `set_volume(bus, v)` | Sons et musique (bus musique, effets, UI) |
+| `input` | `pressed(action)`, `just_pressed(action)`, `value(action)`, `axis(négatif, positif)`, `key_down(touche)` | Lire les actions définies dans `input.toml` (clavier, souris, manette) |
+| `audio` | `play(bus, chemin)`, `music(chemin)`, `set_volume(bus, v)` | Sons et musique (bus musique, effets, UI) |
 | `i18n` | `t(clé, {arguments})`, `set_language(code)` | Textes traduits (fichiers JSON par langue) |
 | `log` | `info`, `warn`, `error` | Écrire dans la console (avec fichier et ligne) |
 

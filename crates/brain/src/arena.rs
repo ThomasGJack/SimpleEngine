@@ -269,7 +269,7 @@ impl Arena {
                     }
                 };
                 engine.world.spawn((
-                    NavObstacle { shape },
+                    NavObstacle { shape, height: 0.0 },
                     Transform3d {
                         translation: Vec3::new(c.x, 0.0, c.y),
                         ..Default::default()

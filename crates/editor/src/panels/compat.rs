@@ -16,6 +16,8 @@ pub struct CompatWindow {
     plan: Option<Result<UpgradePlan, String>>,
     /// Refus du retour arrière (fichier retouché depuis) : le prochain clic confirme.
     refused: Option<String>,
+    /// Projet de l'aperçu ([`EditorState::project_generation`]).
+    project: u64,
 }
 
 enum Action {
@@ -30,6 +32,7 @@ impl CompatWindow {
         self.open = true;
         self.refused = None;
         self.plan = Some(state.upgrade_plan());
+        self.project = state.project_generation;
     }
 }
 
@@ -49,6 +52,10 @@ impl EditorUi {
     pub(super) fn compat_window(&mut self, ctx: &egui::Context, state: &mut EditorState) {
         if !self.compat.open {
             return;
+        }
+        // Projet changé pendant que la fenêtre est ouverte.
+        if self.compat.project != state.project_generation {
+            self.compat.show(state);
         }
         let mut open = true;
         let mut action = None;

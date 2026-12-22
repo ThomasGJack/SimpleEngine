@@ -11,11 +11,14 @@ case "$(uname -m)" in
 esac
 echo "==> SimpleEngine $version ($target)"
 cargo build --release --locked -p editor -p client -p server -p installer
+# Runtime des jeux : le bouton « Build » de l'éditeur installé le copie, sans Rust.
+cargo build --profile dist --locked -p client --no-default-features
 
 stage="$out/SimpleEngine-$version-$target"
 rm -rf "$stage"
-mkdir -p "$stage/bin" "$stage/tools"
+mkdir -p "$stage/bin/runtime" "$stage/tools"
 for b in editor client server; do cp "target/release/$b" "$stage/bin/$b"; done
+cp target/dist/client "$stage/bin/runtime/client"
 cp -r assets examples "$stage/"
 cp -r tools/blender "$stage/tools/blender"
 cp LICENSE EXCEPTION-JEUX.md TRADEMARK.md README.md CHANGELOG.md demo.seproj "$stage/"

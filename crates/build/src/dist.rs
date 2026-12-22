@@ -80,6 +80,11 @@ pub struct BuildReport {
     pub platform: DistPlatform,
     /// Fichiers propres à la plateforme (`.desktop`, `Info.plist`, liste Steam Deck…).
     pub platform_files: Vec<PathBuf>,
+    /// Phase 108 : `multijoueur.toml` (adresse rejointe par le jeu), pour un jeu en ligne.
+    pub launch_file: Option<PathBuf>,
+    /// Phase 108 : dossier `serveur/` prêt à lancer, `None` pour un jeu solo ou sans binaire
+    /// de serveur disponible.
+    pub server_dir: Option<PathBuf>,
     /// Archive écrite.
     pub pak: PakReport,
     /// Fichiers Steam générés (`steam/…`), vide sans section `[steam]`.
@@ -133,6 +138,16 @@ impl BuildReport {
         for f in &self.platform_files {
             let _ = writeln!(s, "{} : {}", self.platform.name(), f.display());
         }
+        if let (Some(settings), Some(_)) = (&self.project.multiplayer, &self.launch_file) {
+            let _ = writeln!(s, "en ligne : le jeu rejoint {}", settings.address);
+            let _ = match &self.server_dir {
+                Some(dir) => writeln!(s, "serveur : {}", dir.display()),
+                None => writeln!(
+                    s,
+                    "serveur : non inclus (binaire « server » introuvable à côté du runtime)"
+                ),
+            };
+        }
         if let Some(kit) = &self.modkit {
             let _ = writeln!(
                 s,
@@ -154,10 +169,29 @@ impl BuildReport {
     }
 }
 
-/// Workspace Cargo de ce moteur (là où `sebuild` et l'éditeur compilent le runtime).
+/// Racine du moteur : le dossier de version installé (`assets/`, `bin/`…) si l'exécutable en
+/// cours en vient, sinon le workspace Cargo où `sebuild` et l'éditeur compilent le runtime.
 #[must_use]
 pub fn default_workspace() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+    installed_root().unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."))
+}
+
+/// Phase 108 : dossier de version de l'installeur (`bin/editor` → son parent), `None` depuis
+/// le dépôt.
+#[must_use]
+pub fn installed_root() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let bin = exe.parent()?;
+    let root = bin.parent()?;
+    (bin.ends_with("bin") && root.join("assets").is_dir()).then(|| root.to_path_buf())
+}
+
+/// Phase 108 : runtime livré précompilé dans `bin/runtime/` d'une installation. Il permet de
+/// construire un jeu pour la machine actuelle sans Rust ni terminal.
+#[must_use]
+pub fn bundled_runtime(root: &Path) -> Option<PathBuf> {
+    let name = format!("{RUNTIME_PACKAGE}{}", std::env::consts::EXE_SUFFIX);
+    Some(root.join("bin/runtime").join(name)).filter(|p| p.is_file())
 }
 
 /// Construit le dossier de distribution.
@@ -205,7 +239,13 @@ pub fn build(options: &BuildOptions) -> Result<BuildReport, BuildError> {
     });
     let runtime = match &options.runtime {
         Some(path) => path.clone(),
-        None => compile_runtime(options, target.as_deref())?,
+        // Runtime de l'installation, pour la machine actuelle et sans Steam ; sinon compilé.
+        None => match bundled_runtime(&options.workspace)
+            .filter(|_| target.is_none() && !options.steam)
+        {
+            Some(path) => path,
+            None => compile_runtime(options, target.as_deref())?,
+        },
     };
     if !runtime.is_file() {
         return Err(BuildError::Missing {
@@ -278,6 +318,22 @@ pub fn build(options: &BuildOptions) -> Result<BuildReport, BuildError> {
         &pak_path,
         &options.workspace,
     )?;
+    // Phase 108 : le jeu en ligne rejoint son serveur, livré à côté.
+    let (launch_file, server_dir) = match &project.multiplayer {
+        Some(settings) => {
+            let beside = executable.parent().unwrap_or(&game_dir);
+            let source = project.assets_dir(&project_dir);
+            crate::multiplayer::write_multiplayer(
+                &project.name,
+                settings,
+                &source,
+                &runtime,
+                beside,
+                &options.out,
+            )?
+        }
+        None => (None, None),
+    };
     let steam_files = match project.steam {
         Some(steam) => write_steam_scripts(&project, steam, platform, &options.out)?,
         None => Vec::new(),
@@ -295,6 +351,8 @@ pub fn build(options: &BuildOptions) -> Result<BuildReport, BuildError> {
         game_bytes,
         platform,
         platform_files,
+        launch_file,
+        server_dir,
         pak,
         steam_files,
         pipeline,
@@ -386,6 +444,16 @@ pub fn run_pipeline(
 /// Sur Windows (MSVC), le CRT est lié statiquement : aucun « Visual C++ Redistributable »
 /// n'est nécessaire sur le PC du joueur.
 fn compile_runtime(options: &BuildOptions, target: Option<&str>) -> Result<PathBuf, BuildError> {
+    if !options.workspace.join("Cargo.toml").is_file() {
+        return Err(BuildError::Missing {
+            what: "runtime du jeu".to_owned(),
+            path: options.workspace.join("bin/runtime").display().to_string(),
+            hint: "l'installation construit un jeu pour ce système, sans Steam (réparer \
+                   l'installation depuis le hub si le fichier manque) ; une autre plateforme ou \
+                   Steam demandent le code source du moteur et Rust"
+                .to_owned(),
+        });
+    }
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let mut cmd = Command::new(cargo);
     cmd.current_dir(&options.workspace).args([
@@ -627,11 +695,11 @@ fn write_steam_scripts(
     Ok(vec![app_vdf, depot_vdf, upload])
 }
 
-fn create_dir(dir: &Path) -> Result<(), BuildError> {
+pub(crate) fn create_dir(dir: &Path) -> Result<(), BuildError> {
     std::fs::create_dir_all(dir).map_err(|e| BuildError::io(dir, &e))
 }
 
-fn copy(from: &Path, to: &Path) -> Result<(), BuildError> {
+pub(crate) fn copy(from: &Path, to: &Path) -> Result<(), BuildError> {
     std::fs::copy(from, to)
         .map(|_| ())
         .map_err(|e| BuildError::io(from, &e))
