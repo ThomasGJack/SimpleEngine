@@ -9,6 +9,11 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Sender, channel};
+use std::time::Duration;
+
+/// Attente au plus de la mise en place de l'écoute, au démarrage du serveur.
+const READY_WAIT: Duration = Duration::from_secs(5);
 
 /// Drapeau d'arrêt demandé par le système.
 #[derive(Debug, Clone, Default)]
@@ -24,16 +29,21 @@ impl StopSignal {
     /// Écoute SIGINT et SIGTERM (Ctrl+C, Ctrl+Pause et fermeture de console sous Windows)
     /// dans un fil dédié. Si l'écoute est impossible, le serveur marche quand même : un
     /// message le dit et seul l'arrêt par la console ou `--ticks` reste propre.
+    ///
+    /// Au retour, l'écoute est en place : un signal reçu juste après ne tue plus le serveur net.
     #[must_use]
     pub fn install() -> Self {
         let stop = Self::new();
         let flag = stop.clone();
+        let (ready, listening) = channel();
         let spawned = std::thread::Builder::new()
             .name("signaux".into())
-            .spawn(move || listen(&flag));
+            .spawn(move || listen(&flag, ready));
         if let Err(e) = spawned {
             eprintln!("arrêt propre sur Ctrl+C / SIGTERM indisponible (fil impossible : {e})");
         }
+        // Écoute impossible : le fil lâche son bout du canal et l'attente s'arrête aussitôt.
+        let _ = listening.recv_timeout(READY_WAIT);
         stop
     }
 
@@ -49,7 +59,7 @@ impl StopSignal {
     }
 }
 
-fn listen(flag: &StopSignal) {
+fn listen(flag: &StopSignal, ready: Sender<()>) {
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -61,24 +71,32 @@ fn listen(flag: &StopSignal) {
         }
     };
     runtime.block_on(async {
-        if let Err(e) = wait_signal().await {
+        if let Err(e) = wait_signal(Some(ready)).await {
             eprintln!("arrêt propre sur Ctrl+C / SIGTERM indisponible : {e}");
             // Ne pas lever le drapeau : l'écoute a échoué, aucun signal reçu.
             std::future::pending::<()>().await;
         }
         flag.request();
         eprintln!("arrêt demandé : sauvegarde en cours (signal suivant = arrêt immédiat)");
-        let _ = wait_signal().await;
+        let _ = wait_signal(None).await;
         eprintln!("second signal : arrêt immédiat sans attendre la sauvegarde");
         std::process::exit(130);
     });
 }
 
+/// Dit à [`StopSignal::install`] que les signaux sont désormais écoutés.
+fn announce(ready: Option<Sender<()>>) {
+    if let Some(ready) = ready {
+        let _ = ready.send(());
+    }
+}
+
 #[cfg(unix)]
-async fn wait_signal() -> std::io::Result<()> {
+async fn wait_signal(ready: Option<Sender<()>>) -> std::io::Result<()> {
     use tokio::signal::unix::{SignalKind, signal};
     let mut term = signal(SignalKind::terminate())?;
     let mut int = signal(SignalKind::interrupt())?;
+    announce(ready);
     tokio::select! {
         _ = term.recv() => {}
         _ = int.recv() => {}
@@ -87,12 +105,13 @@ async fn wait_signal() -> std::io::Result<()> {
 }
 
 #[cfg(windows)]
-async fn wait_signal() -> std::io::Result<()> {
+async fn wait_signal(ready: Option<Sender<()>>) -> std::io::Result<()> {
     use tokio::signal::windows::{ctrl_break, ctrl_c, ctrl_close, ctrl_shutdown};
     let mut c = ctrl_c()?;
     let mut brk = ctrl_break()?;
     let mut close = ctrl_close()?;
     let mut shutdown = ctrl_shutdown()?;
+    announce(ready);
     tokio::select! {
         _ = c.recv() => {}
         _ = brk.recv() => {}
@@ -103,7 +122,8 @@ async fn wait_signal() -> std::io::Result<()> {
 }
 
 #[cfg(not(any(unix, windows)))]
-async fn wait_signal() -> std::io::Result<()> {
+async fn wait_signal(ready: Option<Sender<()>>) -> std::io::Result<()> {
+    announce(ready);
     tokio::signal::ctrl_c().await
 }
 

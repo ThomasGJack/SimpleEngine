@@ -117,7 +117,8 @@ fn a_hundred_crashes_from_ten_players_make_one_card() {
     assert_eq!(cards[0]["count"], 100);
     assert_eq!(cards[0]["players"], 10);
     assert_eq!(cards[0]["line"], "crates/jeu/src/coffre.rs:42");
-    // Rien de personnel n'est arrivé.
+    // Rien de personnel n'est arrivé. (Un mot de passe sans chiffres : « 1234 » pouvait sortir par
+    // hasard dans un identifiant.)
     let full = bench
         .creator()
         .crash(cards[0]["id"].as_str().unwrap())

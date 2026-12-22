@@ -33,7 +33,8 @@ if [ -n "$oublies" ]; then
   exit 1
 fi
 
-rapports="${CARGO_TARGET_DIR:-target}/nextest"
+# nextest écrit ses rapports dans le `target` du dépôt, même quand CARGO_TARGET_DIR est ailleurs.
+rapports="target/nextest"
 
 charge() {
   # Le dossier target du PC fixe reste d'une CI à l'autre : ne jamais relire un ancien rapport.

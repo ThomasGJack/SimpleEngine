@@ -2043,6 +2043,14 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Licences | `LICENCES.txt` écrit par le build, sans réglage pour l'enlever | La mention est obligatoire |
 | Écrans `main.seui` et `servers.seui` | Leurs textes d'exemple restent | Ce sont des écrans de démonstration, remplacés par ceux du jeu |
 
+| Écrans d'options livrés | Le moteur applique lui-même son, graphismes et commandes, et garde les choix dans `options_user.json` (dossier du joueur) | Un débutant importe l'écran et il marche ; un script peut toujours régler un bus après |
+| Volumes avant tout choix | Ceux écrits dans l'écran audio du projet | Le curseur affichait 55 % pendant que la musique jouait à fond |
+| Graphismes avant tout choix | Ceux du jeu et de la machine ; l'écran montre l'état réel | Importer un menu ne doit pas passer le jeu en plein écran |
+| Distance d'affichage | Allonge ou raccourcit les niveaux de détail, sans couper le décor | Un paysage de montagne coupé à 300 m n'est plus le jeu du créateur |
+| Plein écran | Toujours sans bordure ; la taille choisie vaut pour la fenêtre | Aucun changement de mode de l'écran, retour au bureau immédiat |
+
+**Pas encore :** les touches changées par le joueur valent en solo et dans les courses en ligne ; les autres parties en ligne gardent les touches du moteur. La carte son ne se choisit pas (« Par défaut »).
+
 **Manque connu, non traité :** Relief (terrain volumique, `.serelief`) n'a ni outil MCP, ni fonction Luau, ni bouton dans l'éditeur.
 
 ## Version navigateur (chasse aux bugs) — 2026-12-22
@@ -2238,7 +2246,7 @@ Pour plus tard :
 - la liste des coups d'une voiture repart en entier à chaque choc (7,7 Ko/s au pire) : n'envoyer que le nouveau coup ;
 - un événement Luau `on_vehicle_damage` ; aujourd'hui, le message `vehicle_damage` reçu par `message.on` ;
 - le temps déjà brûlé d'un moteur en feu n'est pas gardé dans la sauvegarde ;
-- la forme de collision ne se creuse pas avec la tôle ;
+- la forme de collision raccourcit avec l'avant et l'arrière écrasés, mais ne se creuse pas localement (trace d'un poteau, flanc enfoncé) ;
 - les véhicules de l'atelier plient, mais n'ont pas de portières ni de pare-chocs à perdre ;
 - coût d'affichage à mesurer sur une vraie carte graphique ;
 - `longue_route::every_vehicle_drives_for_hours` échoue aussi sans la déformation (trains et voilier immobiles).
