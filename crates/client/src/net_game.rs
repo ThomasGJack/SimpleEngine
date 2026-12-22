@@ -1761,6 +1761,8 @@ impl NetApp {
     }
 
     fn init(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
+        // Le premier son ne doit pas figer le jeu le temps que le système ouvre la carte.
+        se_audio::AudioEngine::prepare();
         let mut attributes = Window::default_attributes()
             .with_title(self.session.window_title())
             .with_inner_size(PhysicalSize::new(

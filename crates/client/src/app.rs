@@ -1380,6 +1380,8 @@ impl App {
     }
 
     fn init(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
+        // Le premier son ne doit pas figer le jeu le temps que le système ouvre la carte.
+        se_audio::AudioEngine::prepare();
         let title = self.options.game.as_ref().map_or_else(
             || format!("{ENGINE_NAME} — client"),
             |g| g.project.name.clone(),
