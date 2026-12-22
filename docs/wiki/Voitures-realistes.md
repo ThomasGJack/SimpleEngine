@@ -72,6 +72,24 @@ Les noms français marchent aussi (`roue_avg`, `roue_avd`, `roue_arg`, `roue_ard
 - Un choc à l'avant affaiblit le moteur et freine la voiture dans l'air ; un choc sur le côté la fait tirer d'un côté, et un choc violent près d'une roue crève son pneu. `vehicle_status` montre les dégâts, `vehicle_set_params` avec `repair: true` répare.
 - Un pneu trop chaud ou trop usé éclate.
 
+## Casser le décor
+
+Une voiture lancée brise ce qui est cassable, seule ou en ligne : chaque joueur voit les mêmes morceaux. La voiture perd l'élan qu'elle donne. À 70 km/h, une berline garde presque toute sa vitesse après un poteau ou une clôture, et la moitié après un muret de 1,9 tonne.
+
+| Obstacle | Outil et réglages |
+|---|---|
+| Muret | `destruction_object` : `kind: "wall"`, `size: [4, 1.2, 0.22]` (brique) |
+| Poteau de bois | `structure_object` : `kind: "post"`, `material: "pine"`, `size: [0.2, 5, 0.2]` |
+| Poteau de béton | le même avec `material: "concrete"`, `size: [0.25, 5, 0.25]` |
+| Lampadaire d'acier | le même avec `material: "steel"`, `size: [0.12, 5, 0.12]`, `shell: 0.004` (creux) |
+| Clôture | pieux `post` de `[0.1, 1.2, 0.1]` tous les 1,5 m, planches `beam` de `[3.1, 0.12, 0.04]` posées contre eux, en `pine` |
+| Glissière | poteaux d'acier de `[0.1, 0.7, 0.1]`, `shell: 0.005`, et une lisse `beam` de `[3.1, 0.3, 0.08]`, `shell: 0.003` |
+| Cabane | quatre `wall` de brique et une `slab` de béton par-dessus : elle s'effondre quand la voiture emporte un mur porteur |
+
+`position` est le milieu du dessous de l'élément. Deux éléments tiennent ensemble s'ils se touchent à 2 cm près. Un objet cassable ne porte pas de modèle détaillé une fois brisé : ses morceaux reprennent sa matière.
+
+Les glissières et les obstacles qu'un jeu de course pose lui-même le long du tracé ne cassent pas. Pour en avoir de cassables, mettre `barriers` à `false` et poser les siens.
+
 ## À savoir
 
 Les camions ont deux essieux. Remorques, engins, motos et bateaux réalistes viendront avec les phases 167 et 168 ; les avions sont dans l'[atelier](Atelier-de-vehicules).
