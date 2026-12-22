@@ -5,7 +5,10 @@
 //   Schlick ;
 // - rebonds multiples entre microfacettes : l'énergie perdue par le reflet simple est rendue
 //   (un métal blanc rugueux reste blanc) ;
-// - diffus : Lambert, sous la part réfléchie par la surface. Ce qui est réfléchi n'est pas
+// - diffus : surface à relief (Oren-Nayar qui garde l'énergie : Fujii, Portsmouth et coll. 2025),
+//   du même relief que le reflet. Une matière mate renvoie la lumière rasante vers sa source :
+//   c'est ce qui rend une route visible derrière des phares. Une surface lisse suit Lambert ;
+// - le diffus est sous la part réfléchie par la surface. Ce qui est réfléchi n'est pas
 //   diffusé, dans les deux sens (entrée et sortie) : une surface blanche rend toute la lumière.
 //
 // Le fichier qui l'inclut fournit `fn brdf_table(i: u32) -> u32` (table de `brdf_table.rs`).
@@ -33,6 +36,8 @@ struct BrdfView {
     dielectric_multi: f32,
     roughness: f32,
     n_dot_v: f32,
+    // Relief du diffus : force (0 : Lambert), part simple, part des rebonds entre creux.
+    relief: vec3<f32>,
 };
 
 // Diffus et reflet d'une lumière, cosinus compris.
@@ -63,10 +68,34 @@ fn brdf_energy_average(roughness: f32) -> vec2<f32> {
     return mix(unpack2x16unorm(brdf_table(k)), unpack2x16unorm(brdf_table(k + 1u)), y - f32(j));
 }
 
+// Part de lumière renvoyée sans rebond entre les creux, pour un relief de force `r`.
+fn brdf_relief_albedo(cos_theta: f32, r: f32, simple: f32) -> f32 {
+    let k = 1.0 - clamp(cos_theta, 0.0, 1.0);
+    return simple * (1.0 + r * k * (0.0571085 + k * (0.4918819 + k * (-0.3321814 + k * 0.0714430))));
+}
+
+// Force, part simple et part des rebonds vue depuis `cos_theta`.
+fn brdf_relief(cos_theta: f32, roughness: f32) -> vec3<f32> {
+    let r = roughness * roughness;
+    let simple = 1.0 / (1.0 + 0.2877934 * r);
+    let average = simple * (1.0 + 0.0724882 * r);
+    let left = 1.0 - brdf_relief_albedo(cos_theta, r, simple);
+    return vec3<f32>(r, simple, left / max(1.0 - average, 1e-4));
+}
+
+// Diffus d'une surface à relief, rapporté à Lambert ; vaut 1 en moyenne dans toute direction.
+fn brdf_relief_shape(relief: vec3<f32>, n_dot_v: f32, n_dot_l: f32, v_dot_l: f32) -> f32 {
+    let s = v_dot_l - n_dot_v * n_dot_l;
+    let t = select(1.0, max(max(n_dot_v, n_dot_l), 1e-4), s > 0.0);
+    return relief.y * (1.0 + relief.x * s / t)
+        + relief.z * (1.0 - brdf_relief_albedo(n_dot_l, relief.x, relief.y));
+}
+
 fn brdf_view(base: vec3<f32>, metallic: f32, roughness_in: f32, n_dot_v_in: f32) -> BrdfView {
     var m: BrdfView;
     m.roughness = clamp(roughness_in, BRDF_MIN_ROUGHNESS, 1.0);
     m.n_dot_v = clamp(n_dot_v_in, 1e-4, 1.0);
+    m.relief = brdf_relief(m.n_dot_v, m.roughness);
     m.f0 = mix(vec3<f32>(BRDF_DIELECTRIC_F0), base, metallic);
     m.diffuse = base * (1.0 - metallic);
     let e = brdf_energy(m.n_dot_v, m.roughness);
@@ -123,6 +152,7 @@ fn brdf_eval(m: BrdfView, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> BrdfParts
     let e = brdf_energy(n_dot_l, m.roughness);
     out.specular = (f * single + m.multi * (1.0 - e.x)) * n_dot_l;
     let spec_l = mix(e.y, e.x, BRDF_DIELECTRIC_F0) + m.dielectric_multi * (1.0 - e.x);
-    out.diffuse = m.diffuse * (m.diffuse_scale * (1.0 - spec_l) * n_dot_l);
+    out.diffuse = m.diffuse * (m.diffuse_scale * (1.0 - spec_l) * n_dot_l
+        * brdf_relief_shape(m.relief, m.n_dot_v, n_dot_l, dot(v, l)));
     return out;
 }

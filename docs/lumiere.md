@@ -84,6 +84,18 @@ Mesuré par `crates/render/tests/lampes.rs` : projecteur à 1,9 % de la référe
 
 Huit scènes dans `assets/scenes/lumiere/`, à ouvrir avec `load_scene` : `piece_fermee`, `miroir`, `metal_rugueux`, `verre`, `rue_mouillee_nuit`, `exterieur_soleil`, `salle_lampes` (une lampe de chaque type). `piece_noire` est la pièce fermée sans sa lampe, en plein soleil dehors : tout ce qui s'y voit est une fuite de lumière.
 
+### Route éclairée par ses propres phares
+
+Lumière renvoyée au conducteur, dans la géométrie normalisée à 30 m (lampe à 0,65 m, œil à 1,2 m), en mcd/m²/lx. Essai : `a_dry_road_sends_headlights_back_to_the_driver` (`crates/render/tests/lumiere.rs`).
+
+| Matière | Avant | Maintenant | Mesures publiées, à sec |
+|---|---|---|---|
+| Goudron très sombre (couleur 0,05) | 2,0 | 6,4 | environ 10 |
+| Béton clair (couleur 0,3) | 3,6 | 32,6 | jusqu'à 40 |
+| Peinture mate, sans billes de verre | 5 | 84 | 300 à 400 avec billes |
+
+Sources : rapport technique RS101 de Road Sensors, et « Reflective properties of selected road surfaces for an automobile headlamp ». Limites : les billes de verre des marquages et la route mouillée n'ont pas de modèle à part ; sous un panneau ou un tube, le relief est calculé pour le centre de la lampe.
+
 ### Écarts mesurés
 
 Écart moyen à la référence (0 : identique), image de 90 lignes, 256 rayons par pixel en ultra et 64 en haute. Sur une image aussi petite, une lampe plus fine qu'un pixel pèse lourd : les mêmes scènes en 270 lignes sont données à part.

@@ -1694,6 +1694,8 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Ombre d'un relief simplifié | Départ du rayon décollé de l'écart toléré entre les deux niveaux de détail | Les rayons voient le modèle complet, l'écran le modèle simplifié |
 | Reflet des vitres | Un rayon par pixel, pour la vitre la plus proche et de rugosité sous 0,4 ; environ 41 Mo en 1080p, seulement si une vitre est visible. Une vitre vue à moins de 3 m derrière une autre ne reflète rien | L'image d'ambiance, prise ailleurs, donnait un reflet strié et trop clair. Tracer chaque épaisseur de verre coûterait plusieurs fois plus |
 | Ombres de nombreuses lampes | En « haut », rayons pour les deux lampes les plus fortes du pixel, carte d'ombre pour les autres (12 lampes au plus) ; 6 faces redessinées par image au lieu de 24 | Sur la carte libre de la démo (76 lampes), un rayon par lampe et par pixel triplait presque le dessin de la scène |
+| Diffus des matières rugueuses | Oren-Nayar qui garde l'énergie (Fujii ; Portsmouth, Kutz et Hill, 2025), relief égal au carré de la rugosité, comme celui du reflet. Une matière garde sa couleur : un blanc renvoie toute la lumière | Avec Lambert, une route vue du siège renvoyait 2 mcd/m²/lx, contre 10 à 40 mesurés sur de vraies routes sèches |
+| Phares | Intensité, portée et inclinaison inchangées | Elles sont déjà celles de vrais phares : c'est la route qui était trop sombre |
 | Carte d'ombre hors de vue | Dessinée une fois, puis refaite seulement quand la caméra peut voir ce qu'elle éclaire | Un passant sous une lampe derrière la caméra faisait redessiner sa carte à chaque image |
 | Lampe d'intensité 0 | Éteinte, même avec des `lumens` | C'est ce qu'attend un script qui éteint une lampe |
 
