@@ -16,6 +16,7 @@ mod asset_links;
 mod assetpipe;
 mod audio;
 mod audio_space;
+mod body;
 mod bounds;
 mod brain;
 mod brain_live;

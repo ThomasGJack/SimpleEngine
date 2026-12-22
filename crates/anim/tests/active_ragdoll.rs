@@ -6,7 +6,7 @@
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::{Mut, World};
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Quat, Vec3};
 use se_anim::active_ragdoll::step;
 use se_anim::{ActiveRagdoll, LocalPose, RagdollState, load_skeleton_glb};
 use se_ecs::Transform3d;
@@ -108,6 +108,7 @@ fn run(push: [f32; 3], scene: Scene, start: Vec3, ticks: usize) -> (Report, Acti
     let clip = s.clip_index("repos").map(|i| s.clips[i].clone());
     let dt = 0.05;
     let mut root = start;
+    let mut yaw = 0.0f32;
     let mut rag = ActiveRagdoll::default();
     let mut sim = None;
     let mut report = Report {
@@ -126,17 +127,28 @@ fn run(push: [f32; 3], scene: Scene, start: Vec3, ticks: usize) -> (Report, Acti
             || LocalPose::rest(&s),
             |c| LocalPose::sample(&s, c, t, true),
         );
-        let targets = pose.globals(&s, Mat4::from_translation(root));
+        let place = Mat4::from_rotation_translation(Quat::from_rotation_y(yaw.to_radians()), root);
+        let targets = pose.globals(&s, place);
         if tick == 5 {
             rag.push = push;
         }
         // Ordre du serveur : un pas de physique, puis l'animation.
         physics3d_step(&mut world);
         let out = world.resource_scope(|_, mut physics: Mut<Physics3d>| {
-            step(&mut rag, &mut sim, &s, &targets, &mut physics, entity, dt)
+            step(
+                &mut rag,
+                &mut sim,
+                &s,
+                &targets,
+                place,
+                &mut physics,
+                entity,
+                dt,
+            )
         });
         if let Some(r) = out.new_root {
             root = r;
+            yaw = out.new_yaw.unwrap_or(yaw);
         }
         if report.states.last() != Some(&rag.state) {
             report.states.push(rag.state);
@@ -262,7 +274,16 @@ fn thrown_against_a_wall_stays_in_front_of_it() {
     let mut moved = 0.0f32;
     for _ in 0..40 {
         world.resource_scope(|_, mut physics: Mut<Physics3d>| {
-            step(&mut rag, &mut sim, &s, &targets, &mut physics, entity, 0.05)
+            step(
+                &mut rag,
+                &mut sim,
+                &s,
+                &targets,
+                Mat4::IDENTITY,
+                &mut physics,
+                entity,
+                0.05,
+            )
         });
         physics3d_step(&mut world);
         for p in &rag.points {

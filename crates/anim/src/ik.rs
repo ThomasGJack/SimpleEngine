@@ -99,6 +99,69 @@ pub fn two_bone_ik(
     (c_new - t).length()
 }
 
+/// Après [`two_bone_ik`] : fait tourner l'os du haut sur lui-même pour que le coude ou le genou
+/// plie autour de son vrai axe (X au repos), comme une charnière. `flexion` : signe de cette
+/// flexion autour de X (coude +1, genou −1). Presque tendu, le membre garde sa torsion.
+/// L'extrémité garde sa rotation.
+pub fn align_hinge(
+    skeleton: &Skeleton,
+    pose: &mut LocalPose,
+    root: Mat4,
+    rest: &[Mat4],
+    chain: [usize; 3],
+    flexion: f32,
+) {
+    let now = pose.globals(skeleton, root);
+    let (Some([a, b, c]), Some([ra, rb, rc])) = (pick(&now, chain), pick(rest, chain)) else {
+        return;
+    };
+    let at = |m: Mat4| m.w_axis.truncate();
+    let (Some(upper), Some(lower), Some(upper0), Some(lower0)) = (
+        (at(b) - at(a)).try_normalize(),
+        (at(c) - at(b)).try_normalize(),
+        (at(rb) - at(ra)).try_normalize(),
+        (at(rc) - at(rb)).try_normalize(),
+    ) else {
+        return;
+    };
+    let turned = rotation_of(&a) * rotation_of(&ra).inverse();
+    let bend = upper.cross(lower) * flexion;
+    let sure = ((bend.length() - 0.05) / 0.2).clamp(0.0, 1.0);
+    let across = |v: Vec3, along: Vec3| (v - along * v.dot(along)).try_normalize();
+    let (Some(old), Some(side0)) = (across(turned * Vec3::X, upper), across(Vec3::X, upper0))
+    else {
+        return;
+    };
+    let side = bend.try_normalize().map_or(old, |bend| {
+        across(old.lerp(bend, sure), upper).unwrap_or(bend)
+    });
+    let basis = |x: Vec3, along: Vec3| {
+        Quat::from_mat3(&glam::Mat3::from_cols(x, along, x.cross(along))).normalize()
+    };
+    let high = basis(side, upper) * basis(side0, upper0).inverse();
+    let low = Quat::from_rotation_arc((high * lower0).normalize(), lower) * high;
+    let globals = [
+        high * rotation_of(&ra),
+        low * rotation_of(&rb),
+        rotation_of(&c),
+    ];
+    let mut above = skeleton.nodes[chain[0]]
+        .parent
+        .and_then(|p| now.get(p))
+        .map_or(rotation_of(&root), rotation_of);
+    for (i, global) in chain.into_iter().zip(globals) {
+        if let Some(n) = pose.nodes.get_mut(i) {
+            n.rotation = (above.inverse() * global).normalize();
+        }
+        above = global;
+    }
+}
+
+fn pick(globals: &[Mat4], chain: [usize; 3]) -> Option<[Mat4; 3]> {
+    let [a, b, c] = chain.map(|i| globals.get(i).copied());
+    Some([a?, b?, c?])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

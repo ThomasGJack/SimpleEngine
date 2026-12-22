@@ -113,6 +113,22 @@ pub fn find_entity(world: &mut World, id: EntityId) -> Option<Entity> {
     found
 }
 
+/// Comme [`find_entity`] en lecture seule : l'index sert s'il est à jour, sinon le monde est
+/// parcouru (sans reconstruire l'index).
+#[must_use]
+pub fn peek_entity(world: &World, id: EntityId) -> Option<Entity> {
+    world
+        .get_resource::<EntityIndex>()
+        .and_then(|index| index.map.get(&id).copied())
+        .filter(|e| world.get::<EntityId>(*e) == Some(&id))
+        .or_else(|| {
+            world
+                .iter_entities()
+                .find(|e| e.get::<EntityId>() == Some(&id))
+                .map(|e| e.id())
+        })
+}
+
 /// Identifiant de `entity`, attribué maintenant si elle n'en a pas. `None` si l'entité
 /// n'existe pas.
 pub fn ensure_id(world: &mut World, entity: Entity) -> Option<EntityId> {

@@ -12,6 +12,7 @@ use se_ecs::{Animator, Model3d, Transform3d};
 use crate::active_ragdoll::{self, ActiveRagdoll};
 use crate::allure::Allure;
 use crate::assets::AnimAssets;
+use crate::body::{BodyState, apply_body};
 use crate::emote::Emote;
 use crate::foot_ik::{self, FootIk};
 use crate::graph::AnimGraph;
@@ -60,6 +61,7 @@ pub fn has_advanced_anim(entity: &EntityRef<'_>) -> bool {
         || entity.contains::<Ragdoll>()
         || entity.contains::<Interaction>()
         || entity.contains::<ActiveRagdoll>()
+        || entity.contains::<BodyState>()
         || entity
             .get::<Animator>()
             .is_some_and(|a| is_authored_clip(&a.clip))
@@ -89,6 +91,7 @@ pub fn advanced_anim_entities(
             With<Ragdoll>,
             With<Interaction>,
             With<ActiveRagdoll>,
+            With<BodyState>,
         )>>()
         .iter(world)
         .collect();
@@ -165,6 +168,13 @@ pub fn evaluate_entity(
     if skeleton.nodes.is_empty() {
         return None;
     }
+    // Appelé par le rendu (`root` interpolé) : place entre les deux derniers ticks.
+    let alpha = root.map(|_| {
+        let step = world
+            .get_resource::<se_core::FixedStep>()
+            .map_or(0.05, |s| s.0);
+        (extra / step.max(1e-6)).clamp(0.0, 1.0)
+    });
     let root = root.unwrap_or_else(|| {
         entity
             .get::<Transform3d>()
@@ -184,6 +194,9 @@ pub fn evaluate_entity(
         let mut i = i.clone();
         i.time += extra;
         interaction::apply_hand_ik(&i, &skeleton, &mut pose, root);
+    }
+    if let Some(body) = entity.get::<BodyState>() {
+        apply_body(world, body, &skeleton, &mut pose, root, extra, alpha);
     }
     if let Some(allure) = entity.get::<Allure>() {
         let clips = |name: &str| assets.clip(&model.model, name).ok();
