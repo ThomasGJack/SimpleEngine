@@ -297,6 +297,16 @@ impl Viewport {
             None
         };
         self.lit_bounds = content.as_ref().and_then(client::view2d::World2d::bounds);
+        if game_camera && game_view.is_none() && self.before_play.is_none() {
+            // Aucune caméra dans la scène : la vue que le joueur aura.
+            self.before_play = Some(self.camera);
+            let shown: Vec<Sprite> = self.last_sprites.iter().map(|(_, s)| *s).collect();
+            let bounds = self
+                .lit_bounds
+                .or_else(|| client::view::sprite_bounds(&shown));
+            let aspect = size.0 as f32 / size.1 as f32;
+            self.camera = client::view2d::default_view(bounds, aspect);
+        }
         let Some((_, view, size)) = &self.target else {
             return Ok(());
         };

@@ -309,3 +309,39 @@ fn online_rules_are_read_and_changed_from_the_editor() {
     );
     assert!(assets.join("resources/bonus/server/main.luau").is_file());
 }
+
+/// Sans caméra, le jeu montre son terrain, pas un gros plan du héros, et la capture le dit.
+#[test]
+fn a_scene_without_camera_shows_the_playground() {
+    let mut bench = Bench::new("plateforme-2d");
+    bench.tool("new_scene", json!({ "confirm": true }));
+    bench.tool(
+        "create_entity",
+        json!({ "components": { "Name": "vaisseau", "Transform": { "translation": [0, -4] }, "Sprite": { "size": [1, 1] } } }),
+    );
+    let size = json!({ "width": 160, "height": 90 });
+    let shot = bench.tool("screenshot", size.clone());
+    assert!(text(&shot).contains("Aucune Camera2d"), "{}", text(&shot));
+    let png = shot
+        .iter()
+        .find_map(|p| match p {
+            ToolContent::Png(png) => Some(png.clone()),
+            _ => None,
+        })
+        .unwrap();
+    let image = se_render::ImageData::from_png_bytes(&png, "capture").unwrap();
+    let ship = image
+        .rgba()
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|p| p[0] > 240)
+        .count();
+    // 1 m sur 10 m de haut : 9 pixels de côté.
+    assert!((60..110).contains(&ship), "{ship} pixels");
+    bench.tool(
+        "create_entity",
+        json!({ "components": { "Name": "camera", "Transform": {}, "Camera2d": { "height": 12 } } }),
+    );
+    assert!(!text(&bench.tool("screenshot", size)).contains("Aucune Camera2d"));
+}

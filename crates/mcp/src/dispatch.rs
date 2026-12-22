@@ -187,6 +187,16 @@ fn missing_in_scene(world: &mut World) -> String {
     out
 }
 
+/// Scène 2D sans caméra.
+fn no_camera_2d(world: &mut World) -> bool {
+    use se_ecs::bevy_ecs::prelude::With;
+    let mut sprites = world.query_filtered::<(), With<se_ecs::Sprite>>();
+    let mut models = world.query_filtered::<(), With<se_ecs::Model3d>>();
+    sprites.iter(world).next().is_some()
+        && models.iter(world).next().is_none()
+        && se_script_api::camera::view_2d(world, 1.0).is_none()
+}
+
 impl ToolContext<'_> {
     pub(crate) fn execute(
         &mut self,
@@ -610,7 +620,17 @@ impl ToolContext<'_> {
                 .to_png()
                 .map_err(|e| e.to_string())?;
         }
-        let missing = missing_in_scene(&mut self.engine.world);
+        let mut missing = missing_in_scene(&mut self.engine.world);
+        if request.center.is_none()
+            && request.view_height.is_none()
+            && no_camera_2d(&mut self.engine.world)
+        {
+            missing.push_str(
+                "\nAucune Camera2d dans la scène : le jeu montrera cette vue (10 m de haut autour du \
+                 centre, ou tout le décor de départ). Pour la choisir : une entité avec Transform et \
+                 Camera2d",
+            );
+        }
         let summary = format!(
             "capture {}×{} ({} octets), tick {}{}{missing}",
             request.width,
