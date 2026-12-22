@@ -2133,7 +2133,7 @@ mod tests {
             boxes.push(e);
         }
         let mut stats = Vec::new();
-        for tick in 0..240u64 {
+        for tick in 0..300u64 {
             match tick {
                 60 => {
                     engine

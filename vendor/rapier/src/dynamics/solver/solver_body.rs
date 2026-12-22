@@ -48,10 +48,13 @@ pub struct SolverBodies {
 }
 
 impl SolverBodies {
-    pub fn clear(&mut self) {
-        self.vels.clear();
-        self.poses.clear();
-        self.flags.clear();
+    /// SimpleEngine: resizes to `sz` slots, all at their default value from `keep` on. The
+    /// slots before `keep` hold stale values, which the caller promises to overwrite.
+    pub fn reset(&mut self, keep: usize, sz: usize) {
+        self.vels.truncate(keep);
+        self.poses.truncate(keep);
+        self.flags.truncate(keep);
+        self.resize(sz);
     }
 
     pub fn resize(&mut self, sz: usize) {
