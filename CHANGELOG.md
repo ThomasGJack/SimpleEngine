@@ -7,6 +7,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Phase 106 — ciel moins cher (Voûte).** Le ciel et ses nuages coûtent 4 à 7 fois moins à la carte graphique, avec la même image et moins de grain. La lumière de l'air est rangée dans une table, et les nuages sont repris d'une image à l'autre au lieu d'être tout recalculés. Rien à régler : chaque préréglage de qualité a ses valeurs, modifiables par l'IA (`set_render_effect`, effet `sky`).
 - **Courses de motos et de bateaux.** « Une course de 6 motos en montagne », « 5 jet-skis à la plage », « une moto contre 3 voitures » : le jeu complet se crée en une phrase, avec adversaires et jusqu'en ligne. Motos routières, sportives, moto-cross et scooters ; hors-bord, vedettes et jet-skis, chacun avec son pilote. Un bateau court sur l'eau, entre des bouées, des berges et des tribunes ; `race_cars` change toute la grille de véhicule et refait le circuit s'il le faut. Une moto tombée se relève en accélérant, un bateau retourné est remis à flot en deux secondes, et l'écran le dit.
 - **Phase 168 — bateaux et sous-marins.** Un bateau flotte sur la vraie forme de sa coque : il s'enfonce selon son poids, roule dans les vagues, revient droit, et chavire si on le charge trop haut. Voiliers poussés par le vent, avec leur quille et leur gîte. Une coque percée se remplit compartiment par compartiment, penche, puis coule ; une pompe peut la sauver. Un sous-marin tient sa profondeur avec ses ballasts et ses barres, vide l'eau à l'air comprimé, et sa coque cède à la profondeur calculée. Derrière un bateau s'ouvre un vrai sillage, à 19,5° de chaque côté, qui fait bouger ceux qu'il croise. Sonar actif et passif. Outils MCP `vehicle_leak` et `vehicle_sonar`, fonctions Luau `vehicle.naval`, `vehicle.leak`, `vehicle.sonar`, section **Flottaison** de l'atelier.
 - **Abordages en bateau.** Une petite coque heurtée de côté glisse et se redresse, au lieu de se retourner au moindre choc un peu vif.
@@ -148,6 +149,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Corrigé
 - **Un script remplacé par l'IA se récupère.** `write_script`, `set_translation`, `set_translations` et `set_style_guide` remplaçaient le fichier sans retour possible. Ctrl+Z, ou `undo`, rend maintenant l'ancien texte.
+- **Boule, lanterne ou enseigne qui porte sa lumière.** En qualité moyenne et au-dessus, un objet lumineux faisait de l'ombre à la lumière posée sur lui et la pièce restait noire. Il éclaire maintenant autour de lui dans toutes les qualités.
 - **La pluie et la neige ne tombent plus dans les maisons.** Sous un toit, un pont ou un porche, plus de gouttes, de flaques ni de neige au sol ; dehors, rien ne change.
 - **L'IA qui regarde ou mesure ne change plus la scène.** Enregistrer le son, vérifier les flashs ou mesurer les performances faisait tomber les objets de la scène ouverte, sans annulation possible : elle revient maintenant juste après la mesure. Lire la liste des constructions, l'heure du jeu, les appels d'urgence ou l'hôtel des ventes, ou recevoir un refus, n'ajoute plus d'objet caché.
 

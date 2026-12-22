@@ -18,6 +18,7 @@
 //! Phase 91 : Tamis, objets écartés avant le dessin ([`Culling`], [`RenderProfile`]).
 //! Phase 94 : modèles en mémoire vidéo sous budget ([`Streaming`], [`StreamingStats`]),
 //! budget de temps par image ([`FrameBudget`], [`BudgetStats`]).
+//! Phase 106 : Voûte, ciel et nuages repris d'une image à l'autre ([`SkyVault`]).
 //! Phase 92 : niveaux de détail générés au chargement ([`build_lods`], [`simplify_mesh`]).
 //! Phase 72 : Maille, géométrie virtualisée ([`MailleMesh`], [`MailleRenderer`]).
 
@@ -63,6 +64,7 @@ mod residency;
 mod shadow_cache;
 mod simplify;
 mod upscale;
+mod vault;
 mod vitrail;
 mod volume;
 mod wildlife;
@@ -130,8 +132,8 @@ pub use panels::{MAX_PANEL_SIZE, Panel3d, PanelId};
 pub use post::{
     AntiAliasing, Bloom, Cadence, ColorGrading, ContactShadows, Culling, DepthOfField,
     EFFECT_NAMES, Exposure, FrameBudget, Gi, Lueur, LueurMode, MotionBlur, Myriade, PostSettings,
-    Quality, RayTracingSettings, Reflections, ShadowFilter, Shadows, SimpleEffect, Ssao, Ssr,
-    Streaming, Tonemap, Transparency, TransparencyMode, Vignette,
+    Quality, RayTracingSettings, Reflections, ShadowFilter, Shadows, SimpleEffect, SkyVault, Ssao,
+    Ssr, Streaming, Tonemap, Transparency, TransparencyMode, Vignette,
 };
 pub use profile::{PassTime, RenderProfile};
 pub use raytrace::RayTracingStats;
