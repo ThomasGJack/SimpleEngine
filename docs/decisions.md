@@ -989,6 +989,25 @@ donne les mêmes fichiers.
 | Protocole | `PROTOCOL_VERSION` 18 | État de marche dans l'instantané, réglages du personnage dans `welcome` |
 | Terrain dans le navigateur | Les fichiers de terrain n'y sont pas chargés : la hauteur du serveur sert de sol | À lever quand Toile saura charger les terrains |
 
+## Articulations, formes et contacts (phase 116) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Articulations | Une liste dans un composant (`Joints3d`, `Joints2d`) de l'un des deux objets ; `to` absent = le monde | État dans l'ECS, lisible en JSON, sauvé et répliqué comme le reste |
+| Valeurs par défaut | Ce qui n'est pas donné (second point, longueur, raideur) est rempli au premier tick d'après la position des objets | Un débutant relie deux objets là où il les a posés |
+| Unités | Degrés, mètres, newtons, newtons-mètres | Celles du reste des fichiers |
+| Points et axes des outils | Donnés dans le monde (`at`, `to_at`, `axis`), convertis dans le repère de l'objet | Personne ne calcule un point local de tête |
+| Précision | Corps articulés seulement : 12 pas internes et 7 passages de solveur en plus | Un pont de 39 planches s'étirait de 7 mm par corde et rebondissait sans fin ; 0,3 mm maintenant |
+| Treuil | Câble enroulé à chaque sous-pas, avec une fermeté de 30 Hz | Tout à fait raide, il lançait la charge en l'air. Il cède de 5 mm sous 400 kg |
+| Sommeil | Un corps articulé ne s'endort que presque immobile (0,01) | Un pendule ou un ressort restait figé à un bout de sa course |
+| Objets reliés | Ils se cognent s'ils sont liés par une corde ou un ressort, pas s'ils partagent un gond | Une porte ne doit pas buter sur son propre cadre ; une charge doit heurter son crochet |
+| Matières | Avec `RealMaterial` des deux côtés, frottement et rebond du couple ; un réglage fait à la main sur le collider l'emporte | Juste par défaut, libre pour le jeu |
+| Frottement | Passage progressif du frottement statique au frottement dynamique (courbe de Stribeck, 0,02 m/s) | Un seuil net faisait glisser le caoutchouc ou coller la glace |
+| Triangles | Forme `mesh` réservée au décor, arrêtée des deux côtés ; un objet creux qui tombe est découpé en morceaux convexes | Une surface n'a ni masse ni intérieur |
+| Détection continue | Tous les corps contre le décor ; contre les objets mobiles, seulement ceux qui traversent leur propre épaisseur en un sous-pas | `rapier` ignore les chocs entre deux corps ainsi surveillés : les surveiller tous laissait passer les balles à travers un mur mobile |
+
+Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant qu'un treuil tourne, la force lue est plus faible que la vraie (elle est exacte à l'arrêt) ; un capteur et une `Zone` sur la même entité enverraient `on_enter` deux fois, il faut choisir l'un des deux ; dans une forme composée, une échelle différente selon les axes n'est exacte que pour les morceaux alignés sur ces axes.
+
 ## Sens des PNJ (phase 138)
 
 | Sujet | Décision | Pourquoi |
