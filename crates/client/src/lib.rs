@@ -50,7 +50,6 @@ mod liquid_view;
 #[cfg(feature = "mcp")]
 pub mod mcp_runtime;
 pub mod plants_view;
-pub mod rubble_view;
 // Build de distribution (sans MCP) : même interface, mais le type ne peut pas être construit.
 #[cfg(not(feature = "mcp"))]
 #[path = "mcp_runtime_off.rs"]
@@ -64,6 +63,7 @@ pub mod net_graph;
 pub mod net_input;
 pub mod net_pad;
 pub mod pacing;
+pub mod patine_view;
 pub mod pick;
 pub mod player_data;
 pub mod player_options;

@@ -30,6 +30,7 @@ use wasm_bindgen::prelude::*;
 use crate::SessionState;
 use crate::bench::Bench;
 use crate::canvas::Renderer;
+use crate::log;
 use crate::retry::Retry;
 use crate::screens::Screens;
 use crate::session::WebSession;
@@ -37,10 +38,6 @@ use crate::sound::Sounds;
 
 fn now() -> Duration {
     Duration::from_secs_f64(js_sys::Date::now() / 1000.0)
-}
-
-pub(crate) fn log(text: &str) {
-    web_sys::console::log_1(&JsValue::from_str(text));
 }
 
 /// Point d'entrée appelé par `se_web.js` au chargement de la page.

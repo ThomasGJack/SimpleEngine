@@ -2140,6 +2140,38 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Origine de l'image | Elle monte aussi avec la caméra au-dessus de 8 km | À 400 km de haut, la profondeur manquait de précision et des pièces se traversaient |
 | Exposition dans l'espace | Jamais plus forte qu'en plein jour | Le ciel noir faisait paraître la Terre toute blanche |
 
+## Démos du site dans le navigateur — 2026-12-22
+
+- **La simulation tourne dans la page**, sans serveur : rien à héberger que des fichiers, et aucune
+  charge sur le serveur de jeu. Le crate `se_demos` prend `se_web` et `se_destruction` sans leur
+  feature `online` (par défaut).
+- **`web-time` 1.1** (déjà dans l'arbre par `winit`) remplace `std::time::Instant` dans `core`,
+  `physics`, `nav` et `wind` : l'horloge standard arrête un programme WebAssembly. Sur PC, c'est la
+  même horloge.
+- **`se_audio` se compile pour le navigateur** : `kira` n'y lit pas la musique au fur et à mesure,
+  elle est lue d'un coup. Les démos sont muettes pour l'instant.
+- **La 3D demande WebGPU** ; sans lui, la page le dit avant de télécharger et propose le
+  casse-briques, qui marche en WebGL2.
+- **Qualité** : base « basse » avec de meilleures ombres, puis moins de pixels si l'image
+  passe sous 38 images par seconde. Les effets, eux, ne changent pas en cours de partie : cela
+  refait les calculs de la carte graphique et fige l'image. Pas encore mesuré sur une vraie carte graphique.
+- **Caisses de la démolition** : résistance multipliée par quatre. Au réglage d'origine, une caisse
+  en pin de 2 cm casse sous le poids de celles posées dessus dès les premiers ticks.
+
+## Créateur de matières (phase 172, Patine)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Material Maker | Ses nœuds (MIT) et son format sont repris ; le moteur qui les calcule est écrit en Rust pour SE. L'application Godot n'est pas embarquée | Création directe dans l'éditeur et par MCP, sans second logiciel ; règle « tout en Rust » |
+| Calcul | GLSL généré par matière, traduit par `naga` et lancé par `wgpu` | Même résultat que Material Maker, sur toutes nos cartes |
+| Nœuds laissés | Maillage, peinture et quelques effets ; code dont la licence interdit l'usage commercial. Un graphe qui s'en sert s'ouvre, et le manque est dit | Hors sujet ici, ou incompatible avec un jeu vendu |
+| Où vit la matière | Un champ `patine` de `Material3d`, pas un composant de plus | Annulation, réseau, sauvegarde et scripts marchent sans code en plus |
+| Pose | En mètres, face par face, par défaut ; coordonnées du modèle au choix | Une brique garde sa taille partout, et un cube étiré ne déforme rien |
+| Affichage | L'objet habillé est un modèle à part, aux échelles arrondies à 5 % ; les images sont partagées | Le rendu ordinaire n'a rien de plus à calculer |
+| Réglages pendant la partie | Dix pas par réglage, calculés sur un autre fil ; l'image précédente reste affichée | Une pluie qui monte ne fait calculer que quelques images |
+| Images sur disque | PNG à côté du fichier, refaites si le graphe change, compressées à l'export | Lisibles partout, même sans carte graphique |
+| Limites | Navigateur, éclats d'objets brisés et foules : pas encore habillés | Notées dans la phase |
+
 ## Collisions des véhicules à la forme du modèle — 2026-12-22
 
 | Sujet | Décision | Raison |

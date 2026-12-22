@@ -266,6 +266,10 @@ pub struct Material3d {
     /// poussière…), de bas en haut, au plus [`crate::MAX_MATERIAL_LAYERS`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub layers: Vec<crate::MaterialLayer>,
+    /// Phase 172 (Patine) : matière à textures (`"matieres/mur.sepatine"`). Elle donne la
+    /// couleur, le relief, la rugosité et le métal ; `base_color` la teinte.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub patine: Option<crate::Patine>,
 }
 
 impl Default for Material3d {
@@ -293,11 +297,22 @@ impl Default for Material3d {
             outline_color: [0.0; 3],
             shader: None,
             layers: Vec::new(),
+            patine: None,
         }
     }
 }
 
 impl Material3d {
+    /// Matériau qui ne fait que porter une matière Patine : rien à ajouter au modèle habillé.
+    #[must_use]
+    pub fn only_patine(&self) -> bool {
+        self.patine.is_some()
+            && Self {
+                patine: None,
+                ..self.clone()
+            } == Self::default()
+    }
+
     fn default_base_color() -> [f32; 4] {
         [0.8, 0.8, 0.8, 1.0]
     }
@@ -379,6 +394,9 @@ impl Material3d {
             return Err(format!(
                 "« shader » doit être un fichier .wgsl relatif aux assets (reçu « {shader} »)"
             ));
+        }
+        if let Some(patine) = &self.patine {
+            patine.validate()?;
         }
         crate::layers::validate_layers(&self.layers).map_err(|e| format!("« layers » : {e}"))?;
         Ok(())

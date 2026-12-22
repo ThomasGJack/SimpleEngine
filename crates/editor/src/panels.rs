@@ -61,9 +61,11 @@ pub use reflection::{ReflectionPanel, load_flow};
 mod ui_editor;
 pub use ui_editor::UiEditorPanel;
 mod pantin;
+mod patine;
 mod semis;
 mod workshop;
 pub use pantin::PantinPanel;
+pub use patine::PatinePanel;
 pub use semis::SemisPanel;
 pub use workshop::WorkshopPanel;
 mod learn;
@@ -120,6 +122,8 @@ pub enum Tab {
     UiEditor,
     /// Phase 82 : graphes de génération procédurale (Semis).
     Semis,
+    /// Phase 172 : matières par graphes de nœuds (Patine).
+    Patine,
     /// Phase 80 : animer un personnage (clips `.seclip`, Pantin).
     Pantin,
     /// Phase 86 : ce qui est moddable (Greffe).
@@ -130,7 +134,7 @@ pub enum Tab {
 
 impl Tab {
     /// Tous les panneaux.
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::Viewport,
         Self::Hierarchy,
         Self::Inspector,
@@ -146,6 +150,7 @@ impl Tab {
         Self::Git,
         Self::UiEditor,
         Self::Semis,
+        Self::Patine,
         Self::Workshop,
     ];
 
@@ -184,6 +189,7 @@ impl Tab {
             Self::Git => "Git",
             Self::UiEditor => "Éditeur d'UI",
             Self::Semis => "Semis",
+            Self::Patine => "Patine",
             Self::Pantin => "Pantin",
             Self::Mods => "Mods",
             Self::Workshop => "Atelier",
@@ -207,6 +213,7 @@ pub fn default_layout() -> DockState<Tab> {
             Tab::Code,
             Tab::UiEditor,
             Tab::Semis,
+            Tab::Patine,
             Tab::Pantin,
             Tab::Mods,
         ],
@@ -446,6 +453,8 @@ pub struct EditorUi {
     pub ui_editor: UiEditorPanel,
     /// Panneau « Semis » (phase 82).
     pub semis: SemisPanel,
+    /// Panneau « Patine » (phase 172).
+    pub patine: PatinePanel,
     /// Panneau « Atelier » (phase 166).
     pub workshop: WorkshopPanel,
     /// Panneau « Pantin » (phase 80).
@@ -578,6 +587,7 @@ impl Default for EditorUi {
             lives: LivesPanel::default(),
             ui_editor: UiEditorPanel::default(),
             semis: SemisPanel::default(),
+            patine: PatinePanel::default(),
             workshop: WorkshopPanel::default(),
             pantin: PantinPanel::default(),
             mods: ModsPanel::default(),
@@ -606,6 +616,7 @@ impl EditorUi {
     /// Dessine toute l'interface pour une image.
     pub fn show(&mut self, ui: &mut Ui, state: &mut EditorState, viewport: &mut Viewport) {
         state.settle_selection();
+        state.follow_outline();
         let now = Instant::now();
         self.frame_times.push_back(now);
         while self
@@ -1373,6 +1384,7 @@ impl TabViewer for Viewer<'_> {
             Tab::Git => self.git_ui(ui),
             Tab::UiEditor => self.ui_editor_ui(ui),
             Tab::Semis => self.semis_ui(ui),
+            Tab::Patine => self.patine_ui(ui),
             Tab::Pantin => self.pantin_ui(ui),
             Tab::Mods => self.mods_ui(ui),
             Tab::Workshop => self.workshop_ui(ui),
@@ -1581,7 +1593,7 @@ impl Viewer<'_> {
         if playing || rect.width() < 600.0 {
             return;
         }
-        let empty = self.state.entity_count() == 0;
+        let empty = self.state.known_outline().rows().is_empty();
         let text = if empty {
             "La scène est vide : glissez un modèle depuis Fichiers, ou cliquez sur « Ajouter »"
         } else if self.viewport.is_3d {
@@ -1606,7 +1618,7 @@ impl Viewer<'_> {
 
     fn hierarchy_ui(&mut self, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
-            let empty = self.state.entity_count() == 0;
+            let empty = self.state.known_outline().rows().is_empty();
             let is_3d = self.viewport.is_3d;
             let at = if is_3d {
                 // Posé sur le sol de la vue (un cube fait 1 m de haut).
@@ -1738,7 +1750,7 @@ impl Viewer<'_> {
                     .horizontal(|ui| {
                         ui.add_space(depth as f32 * 14.0);
                         if row.parent && filter.is_empty() {
-                            let folded = self.state.outline().is_folded(id);
+                            let folded = self.state.known_outline().is_folded(id);
                             let size = egui::vec2(14.0, height);
                             let (area, arrow) = ui.allocate_exact_size(size, Sense::click());
                             draw_fold_arrow(ui, area, folded, arrow.hovered());

@@ -1035,7 +1035,7 @@ pub fn blast_command(world: &mut World, request: BlastRequest) -> Result<Plan, S
         json!(request.name.as_deref().unwrap_or("Explosion")),
     );
     body.insert("Transform3d".into(), json!({ "translation": at }));
-    body.insert("GasBlast".into(), json_of(&GasBlast { tnt })?);
+    body.insert("GasBlast".into(), json_of(&GasBlast { tnt, vanish: true })?);
     Ok(batch(
         id,
         format!("explosion {id} de {tnt} kg de TNT"),

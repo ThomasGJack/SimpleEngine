@@ -43,6 +43,7 @@ Fuzzing : `fuzz/` (hors workspace ; cibles `net_server`, `net_client`, `sescene`
 | `net` (paquet `se_net`) | Protocole, réplication, prédiction, AOI | 8–9 | Phase 8 faite (renet2, handshake versionné, jetons de session, réplication des composants marqués, prédiction, interpolation, latence simulée) |
 | `look` (paquet `se_look`) | Des composants au rendu, partagé par le client PC et le navigateur | 38 | Sorti de `crates/client` |
 | `web` (paquet `se_web`, wasm + rlib) | Toile : client navigateur (WebGPU, WebGL2 de secours ; WebTransport, WebSocket de secours) | 38 | Phase 38 faite (`WebSession`, sprites et modèles 3D animés par `se_render`, mode sécurisé par jeton, build `sebuild --web`) |
+| `demos` (paquet `se_demos`, wasm + rlib) | Démos techniques du site, simulées et dessinées dans la page, sans serveur | 38 | Cinq démos : démolition, incendie, tempête, foule, casse-briques ; construction par `scripts/demos-navigateur.sh` |
 | `server` (paquet `server`, binaire) | Serveur headless autoritaire | 8 | Phase 8 faite (`.seserver`, scène répliquée, physique, 20 Hz) |
 | `client` (paquet `client`, binaire + bibliothèque) | Runtime du jeu | 2, 8 | Phase 2 : affiche une scène ou tourne en `--headless` ; phase 8 : mode multijoueur `--connect` |
 | `persist` (paquet `se_persist`) | PostgreSQL | 10, 29 | Fait : stockage des joueurs, sauvegarde par lots, branché sur le serveur ; phase 29 : objets du monde modifiable (`WorldStore`, table `world_objects`) |
@@ -88,6 +89,7 @@ Fuzzing : `fuzz/` (hors workspace ; cibles `net_server`, `net_client`, `sescene`
 | `living_city` (paquet `se_living_city`) | Ville vivante en réseau : plan partagé, acteurs du serveur, décor calculé par le client | 65 | Démo publique |
 | `race` (paquet `se_race`) | Jeux de voiture depuis une phrase : circuit, relief, décor, voitures, pilotes, règles, compteur, sons, partie en réseau | 171 | Phase 171 faite (conduite « arcade » ou réaliste, phase 118) |
 | `proc` (paquet `se_proc`) | **Semis** : génération procédurale par graphes `.seproc` (terrain, forêt, labyrinthe 2D/3D, donjon à clés, grottes, rivières et routes, village, niveaux 2D), déterministe, texte → graphe, aperçu de dessus | 82 | Phase 82 faite (île + forêt + labyrinthe + donjon depuis une phrase, même graine = même monde) |
+| `patine` (paquet `se_patine`) | **Patine** : matières par graphes de nœuds `.sepatine` (et `.ptex` de Material Maker), calculées sur la carte graphique, texte → matière | 172 | Phase 172 |
 | `mods` (paquet `se_mods`) | **Greffe** : mods des jeux (`.semod` signé, ordre par dépendances, patchs JSON Merge Patch / JSON Patch, système de fichiers en couches) | 86–90 | Phase 86 faite (voiture ajoutée et texture remplacée sur le jeu compilé, `.sepak` intact, asset fermé refusé) ; phase 87 faite (API Luau des mods : 3 mods qui s'appellent, permission refusée, bissection) ; phase 88 faite (200 bots téléchargent les 10 mods d'un serveur et jouent, mod modifié refusé et nommé) ; phase 89 faite (l'IA crée, teste et publie un mod par le MCP, un joueur installe le modpack par code court) ; phase 90 faite (mod du portail installé en jeu, DLL chargée après confirmation, refusée par un serveur avec anti-triche) |
 | `native_mods` (paquet `se_native_mods`, + `native_mods/fixture` = `se_native_fixture`) | **Greffe 5** : mods natifs (DLL) chargés par `libloading` après confirmation du joueur ; seul crate avec une exception à `unsafe` pour charger une bibliothèque | 90 | Phase 90 faite |
 | `zstd` (paquet `zstd`) | zstd en Rust : même nom et même API utile que le paquet de crates.io (bibliothèque C), qu'il remplace dans tout l'arbre par `[patch.crates-io]`, `zip` compris ; codec `structured-zstd` | 148 | Phase 148 faite |
@@ -128,6 +130,7 @@ Format : une section par crate, un tableau par module.
 | `scripts/ci.sh` / `scripts/ci.ps1` | CI locale : `fmt --check`, `clippy -D warnings`, `build`, `test` |
 | `scripts/ci-essais.sh` | Tous les tests en deux passages : `charge` (tous les cœurs), puis `calme` (tests chronométrés, machine au calme) |
 | `scripts/ci-alleger-target.sh` | Retire nos crates d'un dossier `target`, garde les dépendances (cache de GitHub, disque du PC fixe) |
+| `scripts/mesures-site.ps1` | Refait les mesures de performance affichées sur le site (médiane de plusieurs passages) et écrit `perfs.json` et `perfs-detail.json` ; `-Portable` : version courte ; `-Reunir` : assemble les fichiers des deux machines |
 | `scripts/comparer-versions.ps1` | Compile plusieurs versions du moteur à part et mesure chaque étape de la carte graphique sur le même jeu (`banc_jeu`), en alternant les versions ; `-Ciel` ajoute la mesure de la Voûte |
 | `scripts/perf-check.sh` / `scripts/perf-check.ps1` | Phase 63 : banc `perf_bench` (1000 sprites, release) comparé à `perf/baseline-<os>-<arch>.seperf` (créée au premier lancement, ignorée par git) ; code 1 en cas de régression |
 | `scripts/paquet-ville-rp.ps1` | Phase 65 : archive Windows de la démo Ville RP (client `dist`, assets utiles, `multijoueur.toml`) et son empreinte |
@@ -311,7 +314,7 @@ Tests : `crates/electric/tests/criterion.rs` (dix circuits de référence, crit�
 | `step` | `crates/destruction/src/step.rs` | `install_physics_with_destruction`, `Ruins` (`strike`, `pattern`, `history`), `weaken`, `resistance_of` | Chocs, balles, charges, chute, repos et budget ; `weaken(world, entity, strength)` affaiblit une structure (chaleur, phase 154) |
 | `soft`, `soft_mesh` | `crates/destruction/src/soft.rs`, `soft_mesh.rs` | `Softs`, `SoftMatter`, `SoftMesh`, `DEFAULT_SOFT_MATTER` | Objets déformables par éléments finis, poussés par les liquides |
 | `authoring` | `crates/destruction/src/authoring.rs` | `ObjectRequest`, `HitRequest`, `SoftRequest`, `SettingsRequest`, `object_command`, `hit`, `soft_command`, `settings_command`, `describe_state` | Commandes annulables communes au MCP, à Luau et à l'éditeur |
-| `wire`, `stream` | `crates/destruction/src/wire.rs`, `stream.rs` | `ShardFrame`, `SoftFrame`, `Flight`, `stream::send`, `DestructionStream`, `DestructionReceiver`, `SmoothMotion` | Envoi des morceaux aux joueurs par trajectoires prévues, dans un débit limité |
+| `wire`, `stream` | `crates/destruction/src/wire.rs`, `stream.rs` | `ShardFrame`, `SoftFrame`, `Flight`, `stream::send`, `DestructionStream`, `DestructionReceiver` | Envoi des morceaux aux joueurs par trajectoires prévues, dans un débit limité (feature `online`, par défaut ; `SmoothMotion` est dans `components`) |
 | `structure` (phase 160) | `crates/destruction/src/structure/mod.rs` | `bearing` | Bâtiments porteurs : sous-modules ci-dessous |
 | `structure::law`, `shape`, `matrix`, `model` | `crates/destruction/src/structure/*.rs` | `Law`, `Section`, `Capacity`, `Mode`, `Part`, `Contact`, `Stiffness`, `Building`, `Outcome` | Ce que porte une section selon sa matière, découpe en cellules, équilibre, rotules et ruptures |
 | `structure::step` | `crates/destruction/src/structure/step.rs` | `Structures` (`push`, `explode`, `state`, `building_of`, `stats`), `PartState`, `structure_step` | Lien avec l'ECS à chaque tick : charges posées, chaleur (`Heat.strength`), souffle, report des efforts, chute |
@@ -358,7 +361,7 @@ Pilotage en ligne : `crates/server/src/helm.rs` (`ShipControlHook`, devant les v
 | `system` | `crates/gas/src/system.rs` | `install_gas`, `gas_step`, `GasReport`, `surroundings` | Système à pas fixe, avant le vent et la physique 3D |
 | `authoring` | `crates/gas/src/authoring.rs` | `volume_command`, `link_command`, `piston_command`, `ignite_command`, `blast_command`, `describe_state`, `describe_point` | Création et mesure, communes au MCP, à Luau et à l'éditeur |
 
-Composants dans `crates/ecs/src/gas.rs` (`GasVolume`, `GasLink`, `GasPiston`, `GasBlast`). Lois des gaz réels dans `crates/matter/src/gas.rs` (`Library::gas`, `GasMix`, `GasState`). Pneus percés dans `crates/vehicle/src/real/tyre.rs` (`leak`, `flatness`). Ondes sur les objets cassables : `Ruins::blow`, `Resistance::blast` (`se_destruction`). Outils MCP dans `crates/mcp/src/gas.rs`, Luau dans `crates/script/src/gas.rs`, éditeur dans `crates/editor/src/panels/gas.rs`.
+Composants dans `crates/ecs/src/gas.rs` (`GasVolume`, `GasLink`, `GasPiston`, `GasBlast` ; `vanish` : la charge disparaît après sa boule de feu). Lois des gaz réels dans `crates/matter/src/gas.rs` (`Library::gas`, `GasMix`, `GasState`). Pneus percés dans `crates/vehicle/src/real/tyre.rs` (`leak`, `flatness`). Ondes sur les objets cassables : `Ruins::blow`, `Resistance::blast` (`se_destruction`). Outils MCP dans `crates/mcp/src/gas.rs`, Luau dans `crates/script/src/gas.rs`, éditeur dans `crates/editor/src/panels/gas.rs`.
 
 ### wind (`se_wind`)
 
@@ -958,6 +961,7 @@ Tests, outils et données :
 | `assets/scenes/anim31.sescene`, `assets/anim/locomotion.seanimgraph` | Phase 31 : scène escalier + marcheur + deux personnages ; graphe repos/marche/course/recul + salut |
 | `crates/client/tests/bots3d.rs` | Phase 18 : 200 bots 3D, 600 ticks, budget par tick (200 ms debug / 50 ms release), tous bougent, animations avancées, physique sans avertissement ; `SE_SHOT_DIR` pour une capture |
 | `crates/client/tests/crowd.rs` | Phase 33 : l'IA crée 1000 personnages par `crowd_spawn_test`, capture (GPU réel), `crowd_stats` (0 pose CPU, ≤ 7 appels de dessin, 3 amis), `crowd_set_friends`, `crowd_settings_set` (budget, couleurs de débogage) puis undo. `SE_SHOT_DIR` : `mcp_foule.png`, `mcp_foule_lod.png` |
+| `crates/client/examples/banc_effondrement.rs` | Banc de la phase 160 : immeuble de cinq étages qui perd une façade de poteaux, temps d'un tick et d'une image pendant la chute |
 | `crates/client/tests/cohue.rs` | **Validation phase 81** : l'IA crée 1000 passants tous différents (`crowd_spawn_unique`, `crowd_uniqueness`), démarche sans glissement, rendu GPU (0 pose CPU, ≤ 32 appels de dessin, imposteurs), retouche d'apparence annulable ; `SE_SHOT_DIR` → `cohue_1000.png` |
 | `crates/client/examples/crowd.rs` | Phase 33 : `cargo run -p client --release --example crowd -- --count 1000` (FPS et répartition LOD dans le titre) ; `--bench N` (écrit `crowd_bench.json` : temps moyen CPU et CPU+GPU), `--offscreen`, `--size LxH`, `--debug`, `--friends N`, `--vsync`, `--png f.png`, `--out f.json`, `--unique` (phase 81) |
 | `crates/client/examples/ragdoll_demo.rs` | Phase 33 bis : `cargo run -p client --release --example ragdoll_demo -- dossier` écrit les images d'une démo du ragdoll actif (poussées légère/moyenne/forte, costaud, croc-en-jambe, escalier) ; montage avec `ffmpeg -framerate 20 -i dossier/f%04d.png démo.mp4` |
@@ -1497,6 +1501,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `new_scene`, `remove_component`, `find_tools`, `tool_coverage` | `crates/mcp/src/editing.rs`, `catalog.rs` | 42 |
 | `city_generate`, `vegetation_scatter`, `vegetation_brush` | `crates/mcp/src/populate.rs` | 28 |
 | `proc_terrain`, `proc_forest`, `proc_maze`, `proc_dungeon`, `proc_caves`, `proc_rivers_roads`, `proc_village`, `proc_level_2d`, `proc_graph_run` (groupe « génération procédurale » ; graphe de zone `semis/<zone>.seproc` rejoué à chaque appel, un undo, aperçu PNG, points de vue suggérés) | `crates/mcp/src/proc.rs` | 82 |
+| `patine_from_text`, `patine_import`, `patine_nodes`, `patine_read`, `patine_edit`, `patine_apply`, `patine_preview`, `patine_export` (groupe « matières (Patine) ») | `crates/mcp/src/patine.rs` | Phase 172 : créer, poser, régler et modifier une matière ; un seul undo par appel, aperçu PNG |
 | `mod_create`, `mod_check`, `mod_test`, `mod_translate`, `mod_publish` (groupe « Greffe : création de mods » ; mods dans `<projet>/mods/`, dépôt `<projet>/depot/`, clé de l'auteur `<projet>/.simpleengine/cle_mods.txt`) | `crates/mcp/src/mod_tools.rs` | 89 |
 | `mod_moddable_list`, `mod_set_moddable` (groupe « Greffe (mods) » ; case « moddable » du `.seproj`, seule la section `[mods]` est réécrite ; aussi panneau « Mods » de l'éditeur) | `crates/mcp/src/mods.rs` | 86 |
 | `nav_build`, `nav_path`, `nav_add_obstacle`, `crowd_spawn`, `crowd_status` | `crates/mcp/src/nav.rs` | 28 |
@@ -1602,6 +1607,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `.semod` (mod : dossier ou zip, manifeste `mod.toml` TOML `version`) | `se_mods::ModPackage::open`, `ModManifest::load` | `se_mods::write_semod`, `sign_mod` | `crates/mods/src/package.rs`, `manifest.rs` |
 | `modkit.toml` (kit de mod exporté au build, TOML `version`) | `se_build::ModKitManifest::load` | `se_build::export_modkit` | `crates/build/src/mods.rs` |
 | `.seproc` (graphe Semis, JSON, `version`) | `se_proc::ProcGraph::from_json` | `ProcGraph::to_json` (outils `proc_*`, panneau Semis) | `crates/proc/src/graph.rs` |
+| `.sepatine` (matière Patine, JSON, `version`) | `se_patine::document::Document::read` (lit aussi `.ptex`) | `Document::write` (outils `patine_*`, panneau Patine) | `crates/patine/src/document.rs` |
 | `.seinstances` (instances de végétation, JSON, `version`) | `se_populate::InstancesFile::from_json` | `InstancesFile::to_json` | `crates/populate/src/vegetation.rs` |
 
 ### starter (`se_starter`) — phase 108
@@ -1657,6 +1663,7 @@ Tests : `crates/build/tests/pak_dist.rs` (aller-retour build → montage, déter
 | `material` | `crates/look/src/material.rs` | `material_override`, `surface_layers`, `particle_system`, `decal_instance`, `style_settings` | Matières, particules, marques, style de l'image |
 | `scene` | `crates/look/src/scene.rs` | `sky_from_environment`, `to_render_camera`, `sun`, `grass_patch` | Ciel, caméra, soleil, herbe |
 | `image` | `crates/look/src/image.rs` | `builtin_image`, `BUILTIN_WHITE`, `MISSING_IMAGE` | Images intégrées (`@white`, image manquante) |
+| `rubble` (feature `rubble`) | `crates/look/src/rubble.rs` | `RubbleViews` (`extract`), `RubbleScene` | Phase 119 : modèles 3D des objets brisés et des corps mous, emplacements réutilisés, poses interpolées ; PC et navigateur |
 
 Un composant visible nouveau se convertit ici, pas dans `crates/client` : le navigateur le dessine alors aussi (`crates/web/src/canvas.rs`).
 
@@ -1670,9 +1677,19 @@ Un composant visible nouveau se convertit ici, pas dans `crates/client` : le nav
 | `screens` | `crates/web/src/screens.rs` | `Screens` (`new`, `wanted`, `give`, `order`, `takes_input`, `key`, `pointer`, `frame`, `take_saved`, `volume`, `flow`, `widgets`, `take_errors`) | Écrans `.seui` du jeu dans la page, avec `se_ui` comme sur PC : affichage ouvert tout seul, Échap ouvre la pause, ordres du serveur, réglages gardés par le navigateur |
 | `sound` (wasm32) | `crates/web/src/sound.rs` | `Sounds` (`unlock`, `update`, `playing`, `volume`) | Sons des `AudioEmitter` par Web Audio, dès le premier geste du joueur |
 | `browser` (wasm32) | `crates/web/src/browser.rs` | `start` (`#[wasm_bindgen(start)]`) | Adresse de la page (`wt`, `wt_socket`, `cert`, `ws`, `ws_socket`, `name`, `backend=webgl`, `assets` ; mode sécurisé : `wt_token` ou `ws_token`, jeton qui porte l'adresse du serveur), WebTransport sinon WebSocket, clavier et doigts, reconnexion automatique, jeton gardé dans l'onglet, `debug=1` (état technique), `requestAnimationFrame`, état JSON dans `window.__toile` (dont `render`), paniques dans la console |
-| `canvas` (wasm32) | `crates/web/src/canvas.rs` | `Renderer` (`new`, `draw`, `report`, `lacks_3d`), `RenderReport` | Rendu par `se_render` et `se_look` (lampes, feux, particules, marques, herbe, matières, ciel) : `SpriteRenderer` (2D) et `Renderer3d` (3D, caméra qui suit le joueur, qualité basse), vue sRGB ; PNG et `.glb` téléchargés à la demande (repère de couleur en attendant) ; erreurs GPU relevées ; capture `window.__toile_want_capture` → `window.__toile_capture` (PNG) |
+| `canvas` (wasm32) | `crates/web/src/canvas.rs` | `Renderer` (`new`, `draw`, `draw_with`, `when_done`, `report`, `lacks_3d`, `post`, `view_2d`, `max_density`), `Extra3d`, `RenderReport` | Rendu par `se_render` et `se_look` (lampes, feux, particules, marques, herbe, matières, ciel) : `SpriteRenderer` (2D) et `Renderer3d` (3D, caméra qui suit le joueur, qualité basse), vue sRGB ; PNG et `.glb` téléchargés à la demande (repère de couleur en attendant) ; erreurs GPU relevées ; capture `window.__toile_want_capture` → `window.__toile_capture` (PNG) |
+| `local` | `crates/web/src/local.rs` | `WebScene::of_world` | Monde simulé dans la page, sans serveur, prêt à dessiner |
 
 Mesure sur la carte graphique de la machine : `cargo run --release -p se_web --example mesure_navigateur` (`crates/web/examples/mesure_navigateur.rs`, environ une minute, préparation décrite en tête du fichier).
+
+### demos (`se_demos`)
+
+| Module | Fichier | Contenu | Rôle |
+|---|---|---|---|
+| `stage` | `crates/demos/src/stage.rs` | `Stage` (trait d'une démo), `Rig` (caméra), `Ray`, `Walker`, `open`, `NAMES`, `TICKS` | Ce qu'une démo sait faire ; en ajouter une : un fichier, un nom dans `open`, une fiche dans `page/demo.js` |
+| `demolition`, `fire`, `wind`, `crowd`, `bricks` | `crates/demos/src/<module>.rs` | `Demolition`, `Blaze`, `Storm`, `Crowd`, `Bricks` | Les cinq scènes, jouées aussi sans fenêtre (`crates/demos/tests/play.rs`) |
+| `page` (wasm32) | `crates/demos/src/page.rs` | `Demo` (`open`, `frame`, `pointer`, `key`, `set`, `status`, `shown`) | Boucle à pas fixe, gestes, qualité qui baisse sur un appareil lent |
+| page | `crates/demos/page/` | `index.html`, `demo.js`, `demo.css`, `images/` | Textes, réglages, chargement après le clic, message si le navigateur ne convient pas |
 
 Tests : `crates/web/tests/session.rs` (session + joueur PC sur un vrai serveur, UDP) ; `crates/web/tests/browser.mjs` (validation : Chromium + Playwright, WebSocket/WebGL2 puis WebTransport/WebGPU, à côté d'un joueur PC `client --connect` ; scénarios 2D, 3D, 3D sans WebGPU (`3d-webgl`), écrans du jeu (`ecrans`) et mode sécurisé avec jetons de `admin_connect_token`) ; `crates/net/tests/web_token.rs` (jetons web, feature `web`). CI : job « Client navigateur (wasm32) » (clippy sur la cible wasm32). WebGPU dans Chromium sans écran : lancer le test avec un écran (`DISPLAY`, Xvfb), sinon le GPU est perdu à la première image.
 Phase 60 : `ProjectFile.pipeline` = `PipelineSettings` (`[pipeline]` : `keep`, `strip_unused`, `atlas`, `textures` = `auto|compressed|png`, `mobile_textures` = `astc|etc2`, `minify_json`) ; `BuildOptions.optimize` (`sebuild --no-optimize` pour l'ancien comportement) ; `write_pak_with` + `PakCompression` (`Deflate`, `Zstd`) ; `BuildReport.pipeline`. Exemple chiffré : `cargo run -p se_build --example pipeline_report -- dossier` (`report.json`, `atlas.png`, BC7 avant/après).
@@ -1838,7 +1855,6 @@ Tests : `crates/cloth/tests/solver.rs` (CPU = PyTorch < 1e-4 sur `tests/data/ned
 | `se_audio` | `crates/audio/src/info.rs` | `sound_envelope`, `sound_samples` | Enveloppe d'amplitude (lip sync), échantillons mono (Miroir) |
 | `client` | `crates/client/src/character_view.rs` | `push_character`, `resolve_characters`, `CharacterSlot`, `CharacterRenderer` (`render`), `portrait_camera`, `install_preview` | Personnages dans `collect_3d` : une palette d'os partagée par toutes les pièces, poids de blend shapes (morphs + bouche) |
 | `client` | `crates/client/src/cloth_view.rs` | `ClothSystem` (`new`, `simulate`, `tick`, `inspect`, `uses_nedo`), `NEDO_WEIGHTS` | Composant `Cloth` → `GpuCloth` (épingles skinnées, capsules sur les os) ; ressource non-`Send`, utilisée par `Scene3d::simulate_cloth` |
-| `client` | `crates/client/src/rubble_view.rs` | `RubbleViews` (`extract`) | Phase 119 : modèles 3D des objets brisés et des corps mous, emplacements réutilisés, poses interpolées |
 | `client` | `crates/client/src/creator.rs` | `CharacterCreator` (`new`, `apply`, `frame_input`, `update`, `render`, `sprites`, `render_preview`, `character`, `focus`, `focused_label`, `status`, `wants_quit`), `CreatorAction`, `CreatorTextures` | Créateur en jeu (`se_ui`), chaque choix est une `Command` |
 | `client` | `crates/client/examples/character_creator.rs` | — | `cargo run -p client --example character_creator [-- --seed N --mcp \| --screenshot f.png --actions down,right]` |
 
@@ -2108,6 +2124,20 @@ Démo en ligne : `assets/ville_rp.seserver` + `assets/scenes/ville_rp.sescene`.
 Tests : `crates/race/tests/race.rs` (course à 8, déterminisme, tous les modes, motos et bateaux), `crates/client/tests/race_mcp.rs` (**validation phase 171** : la phrase et cinq retouches par MCP), `crates/server/tests/course.rs` (quatre joueurs et l'IA sur le vrai serveur, en voiture, à moto et en bateau), `crates/editor/tests/course.rs` (modèle, menu à la souris, route qui suit les points). Captures : `cargo run -p client --example course -- DOSSIER "course de nuit en ville"`.
 
 Test `crates/race/tests/hostile.rs` : tracés et réglages absurdes, construits vite ou refusés (`SE_COURSE_GRAINE` change le tirage). Bornes du tracé en tête de `track.rs`.
+
+### patine (`se_patine`) — phase 172 (Patine)
+
+| Module | Chemin | Principales fonctions | Rôle |
+|---|---|---|---|
+| `document` | `crates/patine/src/document.rs` | `Document` (`read`, `write`, `check`, `empty`, `graph`, `live_values`, `fingerprint`, `to_ptex`, `add_node`, `move_node`, `remove_node`, `connect`, `disconnect`, `set_param`, `positions`), `Control`, `Target`, `find` | Fichier `.sepatine` et ses modifications |
+| `recipes` | `crates/patine/src/recipes.rs` | `from_text`, `list`, `Made` | Phrase FR/EN → matière (29 familles) |
+| `files` | `crates/patine/src/files.rs` | `bake`, `Baked`, `write`, `sheet`, `folder`, `refresh`, `refresh_all`, `list`, `request`, `finished`, `failure`, `with_gpu`, `project_image` | Calcul, mémoire des images, dossier `.patine` |
+| `library` | `crates/patine/src/library.rs` | `library`, `Library` (`get`, `describe`, `search`, `missing`) | Nœuds : `data/nodes.json` (Material Maker, `tools/patine/import_nodes.py`) et `data/se_nodes.toml` (SE) |
+| `graph`, `model`, `values`, `shader`, `text` | `crates/patine/src/` | `Graph` (`load`, `find`, `params`, `inputs`, `outputs`, `resolve`), `Model`, `Param`, `Gradient`, `Curve` | Lecture des graphes |
+| `generate`, `program` | `crates/patine/src/` | `Program` (`material`, `preview`), `Map` | Graphe → étapes de calcul GLSL |
+| `gpu`, `preview` | `crates/patine/src/` | `Baker` (`run`) ; `lit`, `png` | Exécution sur la carte graphique ; plaque éclairée |
+
+Pose sur les objets : `Patine`, `PatineSheet` (`crates/ecs/src/patine.rs`), `ModelData::dress` (`crates/render/src/three/dress.rs`), `patine_images` et `patine_scale` (`crates/look/src/patine.rs`), `patine_view` (`crates/client/src/patine_view.rs`). Panneau : `crates/editor/src/panels/patine.rs`. Tests : `crates/client/tests/patine.rs`.
 
 ### proc (`se_proc`) — phase 82 (Semis)
 | Module | Fichier | Éléments publics | Rôle |
