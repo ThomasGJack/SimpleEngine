@@ -5,7 +5,7 @@
 
 #![allow(clippy::unwrap_used)]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use client::capture::Capturer;
 use se_command::CommandHistory;
@@ -27,7 +27,7 @@ struct Session {
 
 impl Session {
     /// Un sol de béton sous un soleil de fin de matinée ; `None` sans GPU.
-    fn new() -> Option<Self> {
+    fn new(name: &str) -> Option<Self> {
         let mut engine = Engine::new(20.0).unwrap();
         se_physics::register_physics_components(&mut engine.registry).unwrap();
         se_physics::register_physics3d_components(&mut engine.registry).unwrap();
@@ -39,7 +39,9 @@ impl Session {
             se_physics::Physics3dConfig::default(),
         );
         se_vehicle::install(&mut engine).unwrap();
-        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+        let root =
+            std::env::temp_dir().join(format!("se-casse-voitures-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
         let mut s = Self {
             engine,
             history: CommandHistory::default(),
@@ -146,7 +148,7 @@ fn change(a: &ImageData, b: &ImageData) -> f32 {
 
 /// Voitures du jeu de démonstration, découpées en pièces nommées ; à défaut, la berline du
 /// moteur, d'un seul bloc.
-fn cars() -> Vec<String> {
+fn cars(root: &Path) -> Vec<String> {
     let dir = std::env::var_os("SE_CAR_MODELS").map_or_else(
         || {
             PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -156,7 +158,9 @@ fn cars() -> Vec<String> {
     );
     let named = ["orvane", "molosse", "lisiere"].map(|n| format!("{n}.glb"));
     if named.iter().all(|n| dir.join(n).exists()) {
-        se_core::register_asset_root(dir);
+        for n in &named {
+            std::fs::copy(dir.join(n), root.join(n)).unwrap();
+        }
         named.to_vec()
     } else {
         vec!["models/vehicles/berline.glb".to_owned(); 3]
@@ -178,8 +182,10 @@ fn park(s: &mut Session, model: &str, x: f32, yaw: f32) -> Value {
 
 #[test]
 fn a_crash_bends_the_drawn_car_and_a_repair_undoes_it() {
-    let Some(mut s) = Session::new() else { return };
-    let models = cars();
+    let Some(mut s) = Session::new("trois") else {
+        return;
+    };
+    let models = cars(&s.root);
     let ids: Vec<Value> = (0..3)
         .map(|i| park(&mut s, &models[i], (i as f32 - 1.0) * 4.5, 25.0))
         .collect();
@@ -217,8 +223,10 @@ fn a_crash_bends_the_drawn_car_and_a_repair_undoes_it() {
 /// Une vraie course contre un mur, puis le feu du moteur.
 #[test]
 fn a_car_driven_into_a_wall_is_wrecked() {
-    let Some(mut s) = Session::new() else { return };
-    let models = cars();
+    let Some(mut s) = Session::new("mur") else {
+        return;
+    };
+    let models = cars(&s.root);
     let id = park(&mut s, &models[0], 0.0, 0.0);
     s.json(
         "create_entity",

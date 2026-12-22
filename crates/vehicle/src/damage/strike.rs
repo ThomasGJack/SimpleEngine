@@ -12,6 +12,8 @@ use super::{Crash, EngineTrouble, MAX_DENTS, VehicleDamage};
 const SCRATCH: f32 = 0.012;
 /// Largeur des bandes où l'écrasement est calculé (m).
 const STRIP: f32 = 0.1;
+/// Largeur de carrosserie que même un obstacle étroit fait travailler (m).
+const BEAM: f32 = 0.7;
 /// Points du contour de la caisse vue de dessus.
 const OUTLINE: usize = 64;
 
@@ -146,7 +148,9 @@ pub fn dent_of(frame: &Frame, dents: &[Dent], crash: &Crash) -> Option<Dent> {
         let start = strips.iter().map(|(_, x)| *x).reduce(f32::min)?;
         let gaps: Vec<f32> = strips.iter().map(|(_, x)| x - start).collect();
         let across = size.x * flat.x.abs() + size.z * flat.z.abs();
-        depth = stiff.depth(crash.energy, each, &gaps, 0.4 * across);
+        // Un poteau plie la traverse du pare-chocs : la tôle travaille plus large que lui.
+        let engaged = each * (BEAM / (to - from).max(0.02)).max(1.0);
+        depth = stiff.depth(crash.energy, engaged, &gaps, 0.4 * across);
         let touched = || strips.iter().filter(|(_, x)| x - start < depth.max(0.005));
         let left = touched().map(|(s, _)| *s).reduce(f32::min)? - 0.5 * each;
         let right = touched().map(|(s, _)| *s).reduce(f32::max)? + 0.5 * each;
@@ -283,8 +287,10 @@ pub fn strike(frame: &Frame, damage: &mut VehicleDamage, crash: &Crash) -> Outco
             // Le verre feuilleté du pare-brise se fend ; le verre trempé éclate.
             let (bend, jolt) = if role.is_light() {
                 (0.05, 25.0)
+            } else if role == Role::Windshield {
+                (0.045, 11.0)
             } else {
-                (0.045, 12.0)
+                (0.045, 19.0)
             };
             if now > bend || crash.jolt > jolt {
                 shatter(damage, role, &mut out);
@@ -551,7 +557,7 @@ mod tests {
             dent_of(&frame(&layout), &[], &crash).unwrap()
         };
         let (pole, wall) = (deep(0.15), deep(1.5));
-        assert!(pole.depth > 1.7 * wall.depth, "{pole:?} {wall:?}");
+        assert!(pole.depth > 1.4 * wall.depth, "{pole:?} {wall:?}");
         assert!(pole.width < 0.2);
     }
 
