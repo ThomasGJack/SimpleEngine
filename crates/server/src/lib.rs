@@ -20,6 +20,7 @@ pub mod script_players;
 pub mod shard_tools;
 pub mod shutdown;
 pub mod social;
+pub mod world_sounds;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -110,6 +111,8 @@ pub struct GameServer {
     pub race: Option<se_race::net::RaceHost>,
     /// Phase 135 : joueurs annoncés aux scripts.
     script_players: script_players::ScriptPlayers,
+    /// Phase 130 : sons du monde déjà envoyés à chaque joueur.
+    world_sounds: se_audio::contact::WorldSoundSender,
     next_tick: Instant,
     last_receive: Instant,
 }
@@ -378,6 +381,7 @@ impl GameServer {
             city,
             race,
             script_players: script_players::ScriptPlayers::default(),
+            world_sounds: se_audio::contact::WorldSoundSender::default(),
             next_tick: now,
             last_receive: now,
         })
@@ -459,13 +463,14 @@ impl GameServer {
                 }
             }
             equip_3d_avatars(&mut self.engine.world);
+            // Aussi sans scripts : les zones, les PNJ et les pas reconnaissent les joueurs.
+            self.script_players
+                .update(&mut self.engine.world, &self.engine.registry);
             if self
                 .engine
                 .world
                 .contains_non_send::<se_script::ScriptHost>()
             {
-                self.script_players
-                    .update(&mut self.engine.world, &self.engine.registry);
                 script_net::receive(&mut self.net, &mut self.engine.world);
             }
         }
@@ -508,6 +513,12 @@ impl GameServer {
         let step = self.engine.step().as_secs_f32();
         self.social.tick(&mut self.net, &self.engine.world, step);
         self.net.send(&mut self.engine.world, &self.engine.registry);
+        world_sounds::send(
+            &mut self.world_sounds,
+            &mut self.net,
+            &mut self.engine.world,
+            step,
+        );
         se_destruction::stream::send(&mut self.net, &mut self.engine.world);
         let step = self.engine.step().as_secs_f32();
         self.net.sync_environment(&mut self.engine.world, step);

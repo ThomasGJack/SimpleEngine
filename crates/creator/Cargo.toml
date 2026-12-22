@@ -1,0 +1,33 @@
+[package]
+name = "se_creator"
+description = "Outils pour les créateurs : accord du joueur, plantages regroupés, statistiques de jeu, sauvegardes en ligne sans Steam"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+# Serveur du créateur (axum) : binaire `se_creator`, éditeur, portail. Le jeu n'en a pas besoin.
+server = ["dep:axum", "dep:tokio"]
+
+[[bin]]
+name = "se_creator"
+required-features = ["server"]
+
+[dependencies]
+se_core.workspace = true
+se_debug.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+sha2.workspace = true
+getrandom.workspace = true
+# HTTPS obligatoire hors de la machine locale (rustls : déjà utilisé par le moteur).
+ureq = { workspace = true, features = ["rustls"] }
+axum = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true }
+
+[lints]
+workspace = true
