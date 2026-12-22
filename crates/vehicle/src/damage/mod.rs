@@ -23,7 +23,7 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
 pub use parts::{Layout, Named, Parts, Role};
-pub use shape::{Dent, bent, bent_normal};
+pub use shape::{Dent, bent, bent_normal, dents_on};
 
 use crate::params::VehicleParams;
 use crate::state::VehicleState;
@@ -177,10 +177,12 @@ pub struct VehicleDebris {
     /// Pièce, avec ce qu'elle porte encore.
     pub part: Role,
     /// Ce qui manque de ce qu'elle portait (vitre cassée, rétroviseur arraché).
+    #[serde(default, skip_serializing_if = "Parts::is_none")]
     pub missing: Parts,
     /// Son centre dans le repère du modèle, tôle froissée comprise.
     pub seat: Vec3,
-    /// Tôle enfoncée au moment où elle est tombée.
+    /// Enfoncements qui la plient, au moment où elle est tombée ([`dents_on`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dents: Vec<Dent>,
     /// Milieu de la caisse (voir [`shape::bent`]).
     pub center: Vec3,

@@ -114,8 +114,22 @@ fn settle(world: &mut World, entity: Entity, state: VehicleState) {
         dig::note(world, arm, was, now);
     }
     let mut e = world.entity_mut(entity);
-    let base = e.get::<Transform3d>().copied().unwrap_or_default();
-    e.insert((state, state.transform(&base)));
+    let base = e.get::<Transform3d>().copied();
+    let pose = state.transform(&base.unwrap_or_default());
+    if base.is_some_and(|base| looks_same(&base, &pose)) {
+        e.insert(state);
+    } else {
+        e.insert((state, pose));
+    }
+}
+
+/// La même place, tournée pareil à l'œil : à l'arrêt, les ressorts d'une voiture tremblent encore d'un milliardième
+/// de degré, et chaque écriture renverrait sa pose exacte à tous les joueurs. L'écart se mesure à
+/// la pose écrite : il ne s'accumule pas.
+fn looks_same(old: &Transform3d, new: &Transform3d) -> bool {
+    old.position() == new.position()
+        && (old.rotation - new.rotation).abs().max_element() < 1e-3
+        && old.scale == new.scale
 }
 
 /// Avance un véhicule d'un pas : écrit `VehicleState` et `Transform3d`.
