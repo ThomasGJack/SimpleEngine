@@ -538,6 +538,7 @@ impl GameServer {
         building::mark_replicated(&mut self.engine.world);
         se_destruction::stream::mark_replicated(&mut self.engine.world);
         actions::mark_replicated(&mut self.engine.world);
+        actions::end_explosions(&mut self.engine.world);
         self.net.assign_net_ids(&mut self.engine.world);
         script_net::send(&mut self.net, &mut self.engine.world);
         if let Some(shard) = self.shard.as_mut() {
