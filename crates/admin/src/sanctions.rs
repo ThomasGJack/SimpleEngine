@@ -19,7 +19,7 @@ pub const SANCTIONS_VERSION: u32 = 1;
 pub enum SanctionKind {
     /// Interdit de connexion.
     Ban,
-    /// Ne peut plus écrire dans le chat.
+    /// Ne peut plus écrire dans le chat ni parler au micro.
     Mute,
 }
 
@@ -58,7 +58,7 @@ impl Sanction {
     pub fn message(&self, now: i64) -> String {
         let what = match self.kind {
             SanctionKind::Ban => "Tu es banni de ce serveur",
-            SanctionKind::Mute => "Tu ne peux plus écrire dans le chat",
+            SanctionKind::Mute => "Tu ne peux plus écrire ni parler",
         };
         match self.until {
             None => format!("{what} définitivement : {}", self.reason),
