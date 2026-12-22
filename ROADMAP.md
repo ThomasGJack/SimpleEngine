@@ -558,7 +558,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
   - une seule liste d'espèces pour la coupe, les saisons et l'affichage, à la place des deux d'aujourd'hui ;
   - plantation en nombre par `ScatterField` et Semis ; arbre gardé dans un fichier texte lisible, export `.glb` ; outils MCP, fonctions Luau et panneau de l'éditeur avec aperçu en direct.
 - **Validé si :**
-  - par MCP, « un vieux sapin enneigé », puis sept autres phrases, une par espèce restante, donnent chacune un arbre reconnaissable, vérifié par capture à 3 m, 30 m et 300 m ; hauteur et diamètre du tronc restent dans la fourchette publiée pour l'espèce et l'âge ;
+  - par MCP, « un vieux sapin enneigé » (espèce à ajouter), puis une phrase pour chacun des huit arbres de `se_seasons`, donnent chacune un arbre reconnaissable, vérifié par capture à 3 m, 30 m et 300 m ; hauteur et diamètre du tronc restent dans la fourchette publiée pour l'espèce et l'âge ;
   - un arbre détaillé est prêt en moins de 2 secondes sur le PC fixe, et la même graine donne le même fichier sous Windows et sous Linux ;
   - une forêt d'un million d'arbres, avec 4 espèces et 8 variantes chacune, tourne à au moins 90 % de la vitesse de la forêt d'aujourd'hui (`--example forest`), sur la même machine et dans la même séance ;
   - deux joueurs voient le même arbre coupé tomber au même endroit, puis la même repousse.
