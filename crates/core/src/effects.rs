@@ -8,15 +8,16 @@ use se_ecs::{EffectStart, ParticleEmitter, SmokeFire};
 
 use crate::{FixedStep, Tick};
 
-/// Temps du jeu (s).
-fn now(world: &DeferredWorld<'_>) -> f32 {
+/// Temps du jeu (s), celui de [`EffectStart`].
+#[must_use]
+pub fn effect_time(world: &World) -> f32 {
     let tick = world.get_resource::<Tick>().map_or(0, |t| t.0);
     tick as f32 * world.get_resource::<FixedStep>().map_or(0.05, |s| s.0)
 }
 
 fn note(world: &mut DeferredWorld<'_>, ctx: &HookContext, enabled: bool) {
     let before = world.get::<EffectStart>(ctx.entity).copied();
-    let after = EffectStart::updated(before, enabled, now(world));
+    let after = EffectStart::updated(before, enabled, effect_time(world));
     if before != Some(after) {
         world.commands().entity(ctx.entity).insert(after);
     }

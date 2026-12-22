@@ -275,6 +275,12 @@ impl GameServer {
         se_vehicle::install_server(&mut engine)?;
         // Jeux de voiture (phase 171) : composants connus avant la scène, règles de course.
         se_race::install(&mut engine)?;
+        // `Data` porte l'inventaire et l'état de jeu des scripts : l'administration
+        // (rollback) et l'anti-triche le lisent même sans ressources, et
+        // une scène ou un instantané peut en contenir.
+        if !engine.registry.contains("Data") {
+            se_script::register_script_component(&mut engine.registry)?;
+        }
         let mut restored = false;
         if let Some(dir) = restore {
             let count = load_world_snapshot(&mut engine.world, &engine.registry, dir)?;
@@ -289,11 +295,6 @@ impl GameServer {
         if let Some(scene) = config.scene.as_ref().filter(|_| !restored) {
             let count = load_replicated_scene(&mut engine, scene)?;
             println!("scène « {} » : {count} entités répliquées", scene.display());
-        }
-        // `Data` porte l'inventaire et l'état de jeu des scripts : l'administration
-        // (rollback) et l'anti-triche le lisent même sans ressources.
-        if !engine.registry.contains("Data") {
-            se_script::register_script_component(&mut engine.registry)?;
         }
         let admin = ServerAdmin::start(&admin, &config.name)?;
         // Monde modifiable (phase 29) : installé, rechargé depuis la base (qui fait foi).
@@ -395,6 +396,9 @@ impl GameServer {
         player_state::check(&config.player_save, &engine.registry)
             .map_err(|e| anyhow::anyhow!("[player_save] : {e}"))?;
         let player_save = player_state::SharedPlayerSave::new(config.player_save.clone().into());
+        // Ce qui appartient à un joueur le désigne par son identifiant, qu'il retrouve à son
+        // retour.
+        engine.world.init_resource::<se_net::WorldIds>();
         net.set_state_keeper(Box::new(player_state::AvatarState::new(
             engine.registry.clone(),
             player_save.clone(),
@@ -537,6 +541,7 @@ impl GameServer {
         building::mark_replicated(&mut self.engine.world);
         se_destruction::stream::mark_replicated(&mut self.engine.world);
         actions::mark_replicated(&mut self.engine.world);
+        actions::end_explosions(&mut self.engine.world);
         self.net.assign_net_ids(&mut self.engine.world);
         script_net::send(&mut self.net, &mut self.engine.world);
         if let Some(shard) = self.shard.as_mut() {

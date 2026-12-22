@@ -194,7 +194,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** circuits en jeu (piles, générateurs, câbles, interrupteurs, lampes, moteurs, batteries, fusibles) calculés par les lois d'Ohm et de Kirchhoff ; résistance réelle des matériaux ; échauffement des câbles, court-circuit et départ de feu (phase 154) ; courant dans l'eau et dans les objets conducteurs, électrocution, foudre, aimants et électroaimants ; pose des câbles dans l'éditeur, en jeu, par Luau et par MCP.
 - **Validé si :** tensions et courants de 10 circuits de référence justes à 1 % près ; un câble trop fin chauffe puis fait sauter le fusible ; une ville de 10 000 appareils se met à jour en moins de 2 ms par tick sur le PC fixe ; une coupure éteint le quartier de la même façon chez tous les clients.
 - **État :** validé le 2026-12-22, par MCP compris (`crates/electric/tests/criterion.rs`, `crates/client/tests/electric155.rs`, `crates/server/tests/electric_net.rs`). Sur le PC fixe, 10 000 appareils : 0,09 ms par tick en régime établi, 0,79 ms avec un quartier coupé ou rallumé toutes les 0,5 s.
-- **Reste pour d'autres phases :** les orages de la phase 159 ne déclenchent pas encore la vraie foudre (`se_electric::strike_command`) ; le tout premier tick d'une ville de 10 000 appareils prend 65 ms, le temps de monter le réseau.
+- **Reste pour d'autres phases :** le tout premier tick d'une ville de 10 000 appareils prend 65 ms, le temps de monter le réseau.
 
 ### [x] Phase 156 — Gaz, pression et pneumatique
 - **Vague :** 3 (après les phases 153 et 154)

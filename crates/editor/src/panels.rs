@@ -706,6 +706,7 @@ impl EditorUi {
     pub fn run(&mut self, action: PaletteAction, state: &mut EditorState) {
         match action {
             PaletteAction::Welcome => self.welcome.show(),
+            PaletteAction::MakeMultiplayer => self.make_multiplayer(state),
             PaletteAction::PlayMultiplayer => self.play_multiplayer(state),
             PaletteAction::NewScene => self.request_discard(DiscardAction::NewScene, state),
             PaletteAction::Save => state.save_scene(),
@@ -1056,6 +1057,22 @@ impl EditorUi {
                     self.compat.show(state);
                     ui.close();
                 }
+                let solo = state
+                    .project
+                    .as_ref()
+                    .is_some_and(|p| p.settings.multiplayer.is_none());
+                if ui
+                    .add_enabled(solo, egui::Button::new("Rendre jouable à plusieurs"))
+                    .on_hover_text(
+                        "Prépare la partie en ligne à partir de la scène ouverte : le jeu en solo \
+                         ne change pas, et Ctrl+Z annule tout",
+                    )
+                    .on_disabled_hover_text("Pour un jeu en solo ouvert dans l'éditeur")
+                    .clicked()
+                {
+                    ui.close();
+                    self.make_multiplayer(state);
+                }
                 if ui
                     .add_enabled(
                         state.project.is_some() && state.scene_path.is_some(),
@@ -1358,6 +1375,14 @@ impl EditorUi {
     fn play(&mut self, state: &mut EditorState) {
         state.play();
         self.focus_tab(Tab::Viewport);
+    }
+
+    fn make_multiplayer(&mut self, state: &mut EditorState) {
+        match state.make_multiplayer(None, false) {
+            Ok(message) => state.say(Severity::Info, message),
+            Err(e) => state.say(Severity::Error, e),
+        }
+        self.focus_tab(Tab::Console);
     }
 
     fn play_multiplayer(&mut self, state: &mut EditorState) {

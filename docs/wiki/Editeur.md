@@ -57,6 +57,14 @@ L'inspecteur affiche d'abord la position, puis les réglages du jeu (composant *
 
 ## Jouer à plusieurs
 
+Ton jeu se joue seul ? Ouvre sa scène, puis **Fichier → Rendre jouable à plusieurs** (ou demande-le à l'IA : outil `make_multiplayer`). L'éditeur crée :
+
+- une copie de la scène pour le serveur (`…-en-ligne.sescene`), avec le décor ;
+- `serveur.seserver`, avec la taille, la vitesse et le saut de ton héros ;
+- `resources/partie/server/main.luau`, les règles : score, objets à ramasser, retour au départ après une chute.
+
+Le jeu en solo ne change pas, et Ctrl+Z annule tout. Les scripts de la scène ne tournent pas en ligne, car le serveur décide de tout : ce qu'ils faisaient (ennemis, portes, victoire) se réécrit dans les règles. La console donne leur liste.
+
 Un projet avec une section `[multiplayer]` affiche le bouton **Jouer à plusieurs** : l'éditeur enregistre la scène, lance un serveur sur ton ordinateur et ouvre deux fenêtres de jeu reliées à lui. **Arrêter la partie** ferme le tout.
 
 ## Raccourcis essentiels

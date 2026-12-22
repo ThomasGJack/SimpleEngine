@@ -351,6 +351,16 @@ impl EditorState {
         }
     }
 
+    /// Relit le `.seproj` : annuler ou rétablir peut l'avoir changé sur le disque.
+    fn reread_project(&mut self) {
+        let Some(open) = &mut self.project else {
+            return;
+        };
+        if let Ok(settings) = se_build::ProjectFile::load(&open.file) {
+            open.settings = settings;
+        }
+    }
+
     /// Annule la dernière commande (de l'éditeur ou de l'IA).
     pub fn undo(&mut self) {
         let r = self.history.undo(
@@ -359,6 +369,7 @@ impl EditorState {
             CommandSource::Editor,
         );
         self.follow_scene_jumps();
+        self.reread_project();
         if let Some(out) = self.report(r) {
             self.say(Severity::Info, format!("annulé : {}", out.summary));
         }
@@ -372,6 +383,7 @@ impl EditorState {
             CommandSource::Editor,
         );
         self.follow_scene_jumps();
+        self.reread_project();
         if let Some(out) = self.report(r) {
             self.say(Severity::Info, format!("rétabli : {}", out.summary));
         }
@@ -1264,6 +1276,7 @@ impl EditorState {
         match tool.as_str() {
             "load_scene" if replaced => self.scene_replaced(target),
             "new_scene" if replaced => self.scene_replaced(None),
+            "undo" | "redo" => self.reread_project(),
             "save_scene" => {
                 let saved = self
                     .mcp_log
