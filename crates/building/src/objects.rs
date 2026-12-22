@@ -4,6 +4,7 @@
 
 use bevy_ecs::world::World;
 use se_command::Command;
+use se_destruction::structure::pieces;
 use se_ecs::{ComponentRegistry, SerializedComponents};
 use serde_json::{Value, json};
 
@@ -41,10 +42,12 @@ pub fn object_data(world: &World, registry: &ComponentRegistry, uid: u64) -> Opt
     let idx = world.get_resource::<WorldObjects>()?;
     let entity = idx.entity(uid)?;
     let all = registry.serialize_entity(world, entity).ok()?;
-    let data: serde_json::Map<String, Value> = all
-        .into_iter()
-        .filter(|(k, _)| k != "WorldObject" && COMPONENT_NAMES.contains(&k.as_str()))
-        .collect();
+    // Porteuse (phase 160), elle garde aussi sa matière et ce qu'il en reste.
+    let bearing = all.contains_key("StructurePart");
+    let kept = |k: &str| {
+        k != "WorldObject" && COMPONENT_NAMES.contains(&k) || bearing && pieces::SAVED.contains(&k)
+    };
+    let data: serde_json::Map<String, Value> = all.into_iter().filter(|(k, _)| kept(k)).collect();
     Some(ObjectData {
         uid,
         kind: ObjectKind::of(world, entity).id().to_owned(),
@@ -157,13 +160,19 @@ pub fn load_objects(
             }
             continue;
         }
-        let Value::Object(map) = object.data else {
+        let Value::Object(mut map) = object.data else {
             report.errors.push(format!(
                 "objet {} : données qui ne sont pas un objet JSON",
                 object.uid
             ));
             continue;
         };
+        if let Some(shards) = map.get_mut("RubbleShards")
+            && let Err(e) = se_destruction::persist::lay_down(shards)
+        {
+            report.errors.push(format!("objet {} : {e}", object.uid));
+            continue;
+        }
         let mut components: SerializedComponents = map.into_iter().collect();
         components.insert(
             "WorldObject".to_owned(),

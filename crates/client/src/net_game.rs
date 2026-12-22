@@ -27,7 +27,7 @@
 //!   --size LxH            taille de la fenêtre et des captures (défaut 960x540)
 //!   --position X,Y        coin haut gauche de la fenêtre, en pixels de l'écran
 //!   --fullscreen          plein écran sans bordure
-//!   --project F.seproj    jeu en cours de création (sinon data.sepak à côté de l'exécutable)
+//!   --project F.seproj    jeu en cours de création : ses images et son filtre (sinon data.sepak à côté de l'exécutable)
 //!   --assets DOSSIER, --filter nearest|linear, --no-vsync
 //!   --resource-cache D    cache des scripts client reçus du serveur
 //!                         (défaut : .simpleengine/resource_cache/<nom>)
@@ -402,6 +402,8 @@ impl NetOptions {
     /// # Errors
     /// Option inconnue ou valeur invalide (message avec la liste des options).
     pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Self> {
+        let mut assets: Option<PathBuf> = None;
+        let mut filter = None;
         let mut server = None;
         let mut options = Self {
             server: SocketAddr::from(([127, 0, 0, 1], 5000)),
@@ -502,8 +504,8 @@ impl NetOptions {
                 "--screenshot" => {
                     options.screenshot = Some(value("--screenshot", args.next())?.into());
                 }
-                "--assets" => options.assets = value("--assets", args.next())?.into(),
-                "--filter" => options.filter = value("--filter", args.next())?.parse()?,
+                "--assets" => assets = Some(value("--assets", args.next())?.into()),
+                "--filter" => filter = Some(value("--filter", args.next())?.parse()?),
                 "--title" => options.title = Some(value("--title", args.next())?),
                 "--no-vsync" => options.vsync = false,
                 "--resource-cache" => {
@@ -530,8 +532,12 @@ impl NetOptions {
                 }
                 "--project" => {
                     let path = PathBuf::from(value("--project", args.next())?);
-                    options.project =
-                        Some(se_build::ProjectFile::load(&path).map_err(anyhow::Error::from)?);
+                    let project =
+                        se_build::ProjectFile::load(&path).map_err(anyhow::Error::from)?;
+                    let dir = path.parent().unwrap_or(std::path::Path::new("."));
+                    options.assets = project.assets_dir(dir);
+                    options.filter = project.filter.parse()?;
+                    options.project = Some(project);
                 }
                 "--fullscreen" => options.fullscreen = true,
                 "--logic-cost" => {
@@ -556,6 +562,9 @@ impl NetOptions {
             }
         }
         options.server = server.context("--connect IP:PORT est obligatoire en mode multijoueur")?;
+        // Un choix explicite passe avant les images et le filtre du projet.
+        options.assets = assets.unwrap_or(options.assets);
+        options.filter = filter.unwrap_or(options.filter);
         Ok(options)
     }
 
@@ -604,6 +613,18 @@ impl NetOptions {
             ),
         ])
     }
+}
+
+/// Un script a ouvert un écran, ou la scène porte un écran posé dans le monde.
+fn has_screens(world: &mut bevy_ecs::world::World) -> bool {
+    world
+        .get_non_send::<se_ui::UiFlow>()
+        .is_some_and(|flow| flow.current().is_some())
+        || world
+            .query::<&se_ecs::WorldPanel>()
+            .iter(world)
+            .next()
+            .is_some()
 }
 
 /// Scripts client des ressources du serveur (phase 11).
@@ -656,6 +677,7 @@ impl NetScripts {
         let mut ticks = 0;
         while self.accumulator >= step && ticks < 5 {
             self.accumulator -= step;
+            se_script_api::ui::report_pending(world);
             self.host.run_tick(world, step.as_secs_f32());
             se_script_api::camera_step(world, step.as_secs_f32());
             se_script_api::ui::subtitles_step(world, step.as_secs_f32());
@@ -803,6 +825,11 @@ impl NetSession {
         let scripts = NetScripts::new(cache, &engine)?;
         if let Some(error) = crate::accessibility::load(&mut engine.world, &options.assets) {
             eprintln!("{error}");
+        }
+        // Écrans du projet, pour les scripts client (`ui.open`).
+        let (_, messages) = crate::game_ui::load_flow(&mut engine.world, &options.assets, None);
+        for message in messages {
+            println!("{message}");
         }
         let chat = ChatOverlay::new(options.assets.clone());
         let city = CityView::new(options.assets.clone(), options.quality);
@@ -1574,7 +1601,7 @@ impl NetApp {
             return;
         };
         if self.game_ui.is_none() {
-            let (ui, messages) = GameUi::load_empty(world, &self.session.options.assets);
+            let (ui, messages) = GameUi::attach(world, &self.session.options.assets);
             self.game_ui = ui;
             for message in messages {
                 println!("{message}");
@@ -1586,7 +1613,7 @@ impl NetApp {
     }
 
     /// Un écran est ouvert hors d'un jeu de voiture : il prend le clavier.
-    /// La minimap et la carte de la ville laissent marcher.
+    /// La minimap, la carte de la ville et un simple affichage (score, jauges) laissent marcher.
     fn screen_open(&self) -> bool {
         use crate::city_view::{HUD_SCREEN, MAP_SCREEN};
         self.game_ui.is_some()
@@ -1595,6 +1622,7 @@ impl NetApp {
                 .engine
                 .world
                 .get_non_send::<se_ui::UiFlow>()
+                .filter(|flow| flow.takes_input())
                 .and_then(|flow| flow.current())
                 .is_some_and(|screen| screen != HUD_SCREEN && screen != MAP_SCREEN)
     }
@@ -1672,13 +1700,8 @@ impl NetApp {
                         }
                     }
                 }
-            } else if world
-                .query::<&se_ecs::WorldPanel>()
-                .iter(world)
-                .next()
-                .is_some()
-            {
-                let (loaded, messages) = GameUi::load(world, assets, None);
+            } else if self.ui_failed.is_none() && has_screens(world) {
+                let (loaded, messages) = GameUi::attach(world, assets);
                 for message in messages {
                     if self.ui_failed.is_none() {
                         println!("{message}");
@@ -2648,6 +2671,32 @@ mod launch_tests {
                 assert!((shown - last - 0.016_667).abs() < 1e-6);
             }
         }
+    }
+
+    #[test]
+    fn a_project_online_shows_its_own_images() {
+        let dir = std::env::temp_dir().join(format!("se_net_projet_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("jeu.seproj");
+        std::fs::write(
+            &file,
+            "name = \"Jeu\"\nversion = 1\nstart_scene = \"scenes/a.sescene\"\nfilter = \"nearest\"\n",
+        )
+        .unwrap();
+        let parse = |more: &[&str]| {
+            let mut args = vec!["--connect", "127.0.0.1:5000", "--project"];
+            args.push(file.to_str().unwrap());
+            args.extend(more);
+            NetOptions::parse(args.into_iter().map(str::to_owned)).unwrap()
+        };
+        let options = parse(&[]);
+        assert_eq!(options.assets, dir.join("assets"));
+        assert_eq!(options.filter, "nearest".parse().unwrap());
+        assert_eq!(
+            parse(&["--assets", "ailleurs"]).assets,
+            std::path::Path::new("ailleurs")
+        );
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

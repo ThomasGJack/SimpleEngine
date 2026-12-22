@@ -23,7 +23,7 @@ pub fn ensure_ui(ui: &mut Option<GameUi>, world: &mut World, assets: &Path) -> V
     if ui.is_some() || !has_race_screens(world, assets) {
         return Vec::new();
     }
-    let (loaded, messages) = GameUi::load(world, assets, None);
+    let (loaded, messages) = GameUi::attach(world, assets);
     *ui = loaded;
     messages
 }
@@ -57,6 +57,7 @@ pub fn headless_ui(
         return after_ui(world, &[]);
     }
     se_race::systems::refresh_view(world);
+    se_script_api::ui::report_pending(world);
     let events = world
         .get_non_send_mut::<UiFlow>()
         .map(|mut flow| flow.take_events())

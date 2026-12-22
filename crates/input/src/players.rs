@@ -274,6 +274,13 @@ impl LocalPlayers {
         }
     }
 
+    /// Entrées qu'un menu ouvert prend pour lui (voir [`InputState::reserve`]).
+    pub fn reserve(&mut self, taken: &[crate::Binding]) {
+        for state in &mut self.states {
+            state.reserve(taken);
+        }
+    }
+
     /// Recalcule les actions de tous les joueurs, `dt` secondes après l'appel précédent.
     pub fn advance(&mut self, dt: f32) {
         for state in &mut self.states {

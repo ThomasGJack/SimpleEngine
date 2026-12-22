@@ -69,6 +69,8 @@ pub struct GameIo {
     pub motion: Option<MotionSource>,
     /// Contexte pour lequel les commandes utiles ont été choisies.
     shown_for: Option<Option<String>>,
+    /// Touches et boutons gardés par un menu ouvert.
+    menu_keys: Vec<Binding>,
     /// Messages pour la console (chargement, sons illisibles…).
     pub messages: Vec<String>,
     /// Dernière relecture des sons à montrer.
@@ -96,6 +98,7 @@ impl GameIo {
             touch: TouchInput::default(),
             motion: None,
             shown_for: None,
+            menu_keys: crate::game_ui::menu_bindings(),
             messages: Vec::new(),
         };
         io.stamp = io.files_stamp();
@@ -409,6 +412,7 @@ impl GameIo {
                 output.apply(input.players.first_mut());
             }
         }
+        let menu_open = crate::game_ui::GameUi::takes_input(world);
         let Some(input) = &mut self.input else {
             return;
         };
@@ -495,6 +499,8 @@ impl GameIo {
         if actions.touch.settings != settings {
             actions.touch.settings = settings;
         }
+        let taken: &[Binding] = if menu_open { &self.menu_keys } else { &[] };
+        input.players.reserve(taken);
         input.players.advance(elapsed.as_secs_f32());
         if let Some((player, action)) = input.rebinding.clone()
             && let Some(capture) = input

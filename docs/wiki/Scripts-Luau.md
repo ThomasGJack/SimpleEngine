@@ -271,6 +271,20 @@ end
 
 `scene.restart()` recommence le niveau. Le changement se fait au tick suivant. Les entités de la liste gardent leurs composants et ce qui leur est attaché. En ligne, la scène est celle du serveur et ces deux fonctions répondent par une erreur.
 
+Un bouton de menu peut le faire sans script : dans l'écran `.seui`, donne-lui l'action `scene:niveau2` ou `scene_restart`.
+
+### Mettre le jeu en pause
+
+Ajoute `"pause": true` à ton écran de pause : tant qu'il est ouvert, les scripts, les minuteries et la physique s'arrêtent. Il suffit ensuite de l'ouvrir :
+
+```lua
+function on_tick(self: number, dt: number)
+    if input.just_pressed("pause") then ui.open("pause") end
+end
+```
+
+Un bouton dont l'action est `back` reprend la partie. Pour un score ou des jauges, mets plutôt `"hud": true` : l'écran reste affiché et le joueur garde ses commandes. En ligne, un menu n'arrête jamais la partie.
+
 ## Types annotés
 
 Annote les fonctions publiques (`function on_tick(self: EntityId, dt: number)`) et commence tes fichiers par `--!strict` : les erreurs de type sont signalées avant même de lancer le jeu, et l'IA comprend mieux ton code.

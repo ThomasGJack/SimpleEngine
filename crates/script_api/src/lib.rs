@@ -30,10 +30,11 @@ mod vehicle;
 use std::sync::Arc;
 
 use bevy_ecs::entity::Entity;
+use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_command::{Command, EntityId, entity_by_id};
-use se_core::{Engine, SessionHooks};
+use se_core::{Engine, PauseWhen, SessionHooks};
 use se_ecs::{ComponentRegistry, EcsError};
 use se_script::{ApiSpec, ScriptExtensions};
 use serde::Serialize;
@@ -42,7 +43,7 @@ use serde_json::{Map, Value};
 pub use camera::{Camera2d, CameraFollow, camera_step};
 pub use nav::NavTrip;
 pub use net::{NetOutbox, NetRole, OutgoingMessage, receive};
-pub use scene::{GameScenes, start_scenes};
+pub use scene::{GameScenes, scene_opened, start_scenes, stop_scenes};
 
 /// Implémentation d'une fonction : monde, registre, arguments déjà contrôlés.
 pub(crate) type Call = fn(&mut World, &ComponentRegistry, &Args<'_>) -> Result<Value, String>;
@@ -208,6 +209,7 @@ pub fn install_world(world: &mut World, registry: &mut ComponentRegistry) -> Res
         );
     }
     world.insert_resource(ext);
+    world.insert_resource(PauseWhen(ui::pauses_game));
     add_session_hooks(world);
     Ok(())
 }
@@ -231,7 +233,16 @@ fn add_session_hooks(world: &mut World) {
 pub fn install(engine: &mut Engine) -> Result<(), EcsError> {
     install_world(&mut engine.world, &mut engine.registry)?;
     se_senses::install(engine)?;
-    engine.add_fixed_systems(scene::switch_system);
+    engine.add_fixed_systems((ui::report_pending, scene::switch_system).chain());
+    engine.add_paused_systems(
+        (
+            ui::report_pending,
+            scene::switch_system,
+            se_script::run_scripts,
+            creator::run_requests,
+        )
+            .chain(),
+    );
     se_vehicle::install(engine)?;
     engine.add_fixed_systems((nav::report_arrivals, camera::follow_system));
     engine.add_fixed_systems(creator::step);
