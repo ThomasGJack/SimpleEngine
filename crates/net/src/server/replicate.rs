@@ -390,6 +390,10 @@ impl Replicator<'_> {
                 let t = tracked.get(id)?;
                 let d = if *id == viewer_id {
                     -1.0
+                } else if self.world.get::<crate::Everywhere>(t.entity).is_some() {
+                    // Une voie ferrée sert à prédire le train qu'on conduit : elle passe avant
+                    // le décor, même si son repère est loin.
+                    0.0
                 } else {
                     t.position.distance(my_position)
                 };

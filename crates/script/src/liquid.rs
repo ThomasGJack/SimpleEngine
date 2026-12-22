@@ -11,7 +11,10 @@ use std::sync::Arc;
 use bevy_ecs::world::World;
 use se_command::EntityId;
 use se_ecs::ComponentRegistry;
-use se_liquid::{Plan, describe_optics, describe_state, surface_command, tank_command};
+use se_liquid::{
+    Plan, SpillRequest, describe_drops, describe_flows, describe_optics, describe_state,
+    flow_command, gate_command, source_command, spill_command, surface_command, tank_command,
+};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
@@ -46,9 +49,40 @@ fn surface(world: &mut World, registry: &ComponentRegistry, args: Value) -> Resu
     run(world, registry, plan)
 }
 
+fn flow(world: &mut World, registry: &ComponentRegistry, args: Value) -> Result<Value, String> {
+    let plan = flow_command(world, request(args)?)?;
+    run(world, registry, plan)
+}
+
+fn source(world: &mut World, registry: &ComponentRegistry, args: Value) -> Result<Value, String> {
+    let plan = source_command(world, request(args)?)?;
+    run(world, registry, plan)
+}
+
+fn gate(world: &mut World, registry: &ComponentRegistry, args: Value) -> Result<Value, String> {
+    let plan = gate_command(world, request(args)?)?;
+    run(world, registry, plan)
+}
+
+fn pour(world: &mut World, registry: &ComponentRegistry, args: Value) -> Result<Value, String> {
+    let plan = spill_command(world, &request::<SpillRequest>(args)?)?;
+    run(world, registry, plan)
+}
+
+fn at(world: &mut World, _: &ComponentRegistry, args: Value) -> Result<Value, String> {
+    let point: [f32; 3] = request(args)?;
+    let found = describe_flows(world, None, &[point]);
+    Ok(found["points"][0].clone())
+}
+
 fn state(world: &mut World, _: &ComponentRegistry, args: Value) -> Result<Value, String> {
     let id = args.get("id").and_then(Value::as_u64).map(EntityId);
-    Ok(describe_state(world, id))
+    let mut state = describe_state(world, id);
+    let flows = describe_flows(world, id, &[]);
+    state["flows"] = flows["flows"].clone();
+    state["worn_grounds"] = flows["worn_grounds"].clone();
+    state["drops"] = describe_drops(world, id);
+    Ok(state)
 }
 
 fn optics(world: &mut World, _: &ComponentRegistry, args: Value) -> Result<Value, String> {
@@ -92,8 +126,8 @@ const STATE: ApiSpec = api(
     "liquid",
     "state",
     &[("args", "{id: EntityId?}")],
-    "{tanks: {any}, bodies: {any}, problems: {string}}",
-    "Niveaux et débits des cuves, part immergée des objets, au dernier tick.",
+    "{tanks: {any}, flows: {any}, worn_grounds: {any}, drops: {any}, bodies: {any}, problems: {string}}",
+    "Niveaux et débits des cuves, volume des étendues qui coulent, terrain creusé et déposé, gouttes en l'air, part immergée des objets, au dernier tick.",
     "for _, corps in liquid.state({}).bodies do\n    log.info(corps.id, corps.submerged_percent)\nend",
 );
 
@@ -109,13 +143,75 @@ const OPTICS: ApiSpec = api(
     "local eau = liquid.optics({ liquid = \"eau\", angles = { 0, 80 } })\nlog.info(\"reflet de face\", eau.reflectance_by_angle[\"0\"])",
 );
 
+const FLOW: ApiSpec = api(
+    "liquid",
+    "flow",
+    &[(
+        "args",
+        "{id: EntityId?, name: string?, position: {number}?, size: {number}?, cell: number?, liquid: string?, pools: {{level: number, min: {number}, max: {number}}}?, edges: any?, ground: string?, yield_stress: number?, rain: number?, absorption: number?, erosion: number?, soil: string?, reset: boolean?}",
+    )],
+    "EntityId",
+    "Crée ou modifie une étendue où un liquide coule sur le sol, déborde et inonde.",
+    "local crue = liquid.flow({ position = { 0, 0, 0 }, size = { 60, 60 }, rain = 50, edges = \"wall\" })\nlog.info(\"étendue\", crue)",
+);
+
+const SOURCE: ApiSpec = api(
+    "liquid",
+    "source",
+    &[(
+        "args",
+        "{id: EntityId?, name: string?, position: {number}?, liters_per_second: number?, radius: number?, open: boolean?, into: EntityId?, jet: {number}?, from: EntityId?, liquid: string?}",
+    )],
+    "EntityId",
+    "Crée ou modifie une source ; un débit négatif pompe, vers la cuve ou l'entité « into ».",
+    "local tuyau = liquid.source({ position = { 0, 0, 0 }, liters_per_second = 20 })\nliquid.source({ id = tuyau, open = false })",
+);
+
+const GATE: ApiSpec = api(
+    "liquid",
+    "gate",
+    &[(
+        "args",
+        "{id: EntityId?, name: string?, position: {number}?, yaw: number?, width: number?, height: number?, opening: number?}",
+    )],
+    "EntityId",
+    "Crée ou modifie une vanne ; « opening » va de 0 (fermée) à 1 (levée).",
+    "local vanne = liquid.gate({ position = { 0, 0, 0 }, width = 6, height = 3 })\nliquid.gate({ id = vanne, opening = 0.5 })",
+);
+
+const POUR: ApiSpec = api(
+    "liquid",
+    "pour",
+    &[(
+        "args",
+        "{position: {number}, liters: number, radius: number?, liquid: string?, velocity: {number}?}",
+    )],
+    "EntityId",
+    "Verse un seau (ou en retire, si négatif) et renvoie l'étendue qui l'a reçu.",
+    "liquid.pour({ position = { 0, 0, 0 }, liters = 10 })",
+);
+
+const AT: ApiSpec = api(
+    "liquid",
+    "at",
+    &[("position", "{number}")],
+    "{position: {number}, wet: boolean, surface: number?, depth: number?, velocity: {number}?}",
+    "Eau en un point, vagues comprises : sous l'eau ou non, hauteur de la surface, profondeur, courant.",
+    "if liquid.at({ 0, 1, 0 }).wet then\n    log.info(\"la tête est sous l'eau\")\nend",
+);
+
 pub(crate) fn install(ext: &mut ScriptExtensions) {
     type Call = fn(&mut World, &ComponentRegistry, Value) -> Result<Value, String>;
-    let calls: [(&ApiSpec, Call); 4] = [
+    let calls: [(&ApiSpec, Call); 9] = [
         (&TANK, tank),
         (&SURFACE, surface),
         (&STATE, state),
         (&OPTICS, optics),
+        (&FLOW, flow),
+        (&SOURCE, source),
+        (&GATE, gate),
+        (&POUR, pour),
+        (&AT, at),
     ];
     for (spec, f) in calls {
         // Les noms et les types sont constants, vérifiés par les tests.

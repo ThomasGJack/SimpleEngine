@@ -374,6 +374,20 @@ impl Renderer3d {
         (out, false)
     }
 
+    /// Phase 151 : `frame` ne montre que des modèles ordinaires, sans rien que l'éclairage par
+    /// rayons laisserait à la scène tramée ou qui en lirait la lumière (fumée, eau, particules).
+    pub(super) fn only_known_surfaces(&self, frame: &Frame3d<'_>) -> bool {
+        frame.crowd.is_empty()
+            && frame.grass.is_empty()
+            && frame.water.is_empty()
+            && frame.tanks.is_empty()
+            && frame.particles.is_empty()
+            && frame.volumes.is_empty()
+            && frame.decals.is_empty()
+            && self.maille.is_empty()
+            && self.massive.is_empty()
+    }
+
     /// Phase 121 : éclairage complet par rayons, posé dans l'image de la scène.
     pub(super) fn run_path_light(
         &mut self,
@@ -388,7 +402,7 @@ impl Renderer3d {
             return false;
         };
         let (Some(reference), Some(tlas), Some(g)) =
-            (rt.reference.as_ref(), rt.tracer.tlas(), self.post.gbuffer())
+            (rt.reference.as_mut(), rt.tracer.tlas(), self.post.gbuffer())
         else {
             return false;
         };
@@ -410,12 +424,17 @@ impl Renderer3d {
             bounces: rts.path_bounces,
             samples,
             denoise: rts.denoise,
+            stratified: rts.path_stratified,
+            adaptive: rts.path_adaptive,
+            cached: rts.path_cache,
+            reuse: rts.path_reuse,
+            guided: rts.path_guided,
             still: capture,
             steady_view_proj,
         };
         light.run(
             gpu,
-            encoder,
+            (encoder, &mut self.timer),
             (tlas, reference),
             (g.depth, g.size),
             velocity,

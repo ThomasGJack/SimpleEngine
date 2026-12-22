@@ -11,7 +11,10 @@ use glam::{Mat4, Vec3};
 use super::hybrid::{RtFrame, storage, storage_texture, tex, uniform, view_entry};
 use crate::GpuContext;
 use crate::three::post::{SceneWrite, scene_targets};
-use crate::three::reference::{ReferenceTracer, TraceRequest};
+use crate::three::profile::GpuTimer;
+use crate::three::reference::{
+    LightTargets, RESERVOIR_BYTES, ReferenceTracer, Reuse, TraceRequest,
+};
 
 const LIGHT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// Lumière de la surface ; son alpha contient deux nombres (voir `cs_light`).
@@ -38,6 +41,7 @@ struct Params {
     camera: [f32; 4],
     prev_camera: [f32; 4],
     size: [u32; 4],
+    pace: [u32; 4],
 }
 
 /// Ce que la passe doit faire à cette image.
@@ -47,6 +51,16 @@ pub(crate) struct LightRequest {
     /// Tirages par pixel (1 en temps réel, plus pour une capture).
     pub samples: u32,
     pub denoise: bool,
+    /// Tirages répartis entre images et pixels voisins.
+    pub stratified: bool,
+    /// Garde la lumière des rebonds dans le monde (`reference::cache`).
+    pub cached: bool,
+    /// N'éclaire que les pixels mal connus et une part des autres, à tour de rôle.
+    pub adaptive: bool,
+    /// Tirages réemployés entre pixels voisins et entre images (`reference/reuse.wgsl`).
+    pub reuse: bool,
+    /// Sources tirées selon leur puissance et leur distance (`reference::tree`).
+    pub guided: bool,
     /// Image isolée : les tirages couvrent tout le pixel.
     pub still: bool,
     /// Vue sans la gigue de l'anticrénelage (repère d'une caméra immobile).
@@ -58,6 +72,8 @@ struct Targets {
     /// Diffus, reflet, lumière de la surface.
     raw: [wgpu::TextureView; 3],
     guide: [wgpu::TextureView; 2],
+    /// Pixels à éclairer (`cs_plan`).
+    plan: wgpu::TextureView,
     /// Diffus, reflet, état : image courante et précédente.
     history: [[wgpu::TextureView; 3]; 2],
     /// Diffus, reflet : deux tampons du filtre.
@@ -65,7 +81,9 @@ struct Targets {
     /// Lecture sans objet (texel nul).
     empty: wgpu::TextureView,
     empty_guide: wgpu::TextureView,
-    spare: wgpu::TextureView,
+    spare: [wgpu::TextureView; 2],
+    /// Tirages gardés par pixel : image courante et précédente ; minuscules sans réemploi.
+    reservoirs: [wgpu::Buffer; 2],
 }
 
 impl Targets {
@@ -84,6 +102,7 @@ impl Targets {
                 guide("se_render.light_guide_a"),
                 guide("se_render.light_guide_b"),
             ],
+            plan: light("se_render.light_plan"),
             history: [
                 past(
                     "se_render.light_past_diffuse_a",
@@ -113,9 +132,26 @@ impl Targets {
                 (1, 1),
                 GUIDE_FORMAT,
             ),
-            spare: storage_texture(device, "se_render.light_spare", (1, 1), LIGHT_FORMAT),
+            spare: ["se_render.light_spare_a", "se_render.light_spare_b"]
+                .map(|label| storage_texture(device, label, (1, 1), LIGHT_FORMAT)),
+            reservoirs: reservoirs(device, RESERVOIR_BYTES),
         }
     }
+}
+
+fn reservoirs(device: &wgpu::Device, size: u64) -> [wgpu::Buffer; 2] {
+    [
+        "se_render.light_reservoirs_a",
+        "se_render.light_reservoirs_b",
+    ]
+    .map(|label| {
+        device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some(label),
+            size,
+            usage: wgpu::BufferUsages::STORAGE,
+            mapped_at_creation: false,
+        })
+    })
 }
 
 /// Vue de l'image précédente.
@@ -129,6 +165,7 @@ struct Past {
 /// Éclairage « ultra ».
 pub(crate) struct PathLight {
     layout: wgpu::BindGroupLayout,
+    plan: wgpu::ComputePipeline,
     temporal: wgpu::ComputePipeline,
     variance: wgpu::ComputePipeline,
     atrous: wgpu::ComputePipeline,
@@ -141,6 +178,8 @@ pub(crate) struct PathLight {
     frame: u32,
     /// Images de suite sans changement de vue ni de scène.
     settled: u32,
+    /// Les réservoirs de l'image précédente sont remplis.
+    reservoirs_known: bool,
 }
 
 fn guide_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
@@ -259,6 +298,7 @@ impl PathLight {
             },
         );
         Self {
+            plan: compute("se_render.light_plan", "cs_plan"),
             temporal: compute("se_render.light_temporal", "cs_temporal"),
             variance: compute("se_render.light_variance", "cs_variance"),
             atrous: compute("se_render.light_atrous", "cs_atrous"),
@@ -276,6 +316,7 @@ impl PathLight {
             current: 0,
             frame: 0,
             settled: 0,
+            reservoirs_known: false,
         }
     }
 
@@ -305,13 +346,43 @@ impl PathLight {
         }
     }
 
+    /// Réservoirs prêts pour cette image, et vues à leur donner. Rien sans débruitage (chaque
+    /// image doit rester indépendante), ni si l'image dépasse ce que le GPU sait lier.
+    fn prepare_reuse(
+        &mut self,
+        gpu: &GpuContext,
+        req: &LightRequest,
+        (width, height): (u32, u32),
+    ) -> Option<Reuse> {
+        let bytes = u64::from(width) * u64::from(height) * RESERVOIR_BYTES;
+        let limits = gpu.device.limits();
+        let most = limits
+            .max_storage_buffer_binding_size
+            .min(limits.max_buffer_size);
+        let t = self.targets.as_mut()?;
+        if !req.reuse || !req.denoise || req.still || bytes > most {
+            return None;
+        }
+        if t.reservoirs[0].size() < bytes {
+            t.reservoirs = reservoirs(&gpu.device, bytes);
+            self.reservoirs_known = false;
+        }
+        let past = self.past;
+        Some(Reuse {
+            steady_view_proj: req.steady_view_proj,
+            prev_view_proj: past.map_or(req.steady_view_proj, |p| p.steady_view_proj),
+            prev_camera: past.map_or(Vec3::ZERO, |p| p.camera),
+            known: self.reservoirs_known && past.is_some(),
+        })
+    }
+
     fn write_params(
         &self,
         gpu: &GpuContext,
         (f, steady): (&RtFrame, Mat4),
         size: (u32, u32),
-        kept: f32,
-        flags: u32,
+        (kept, flags): (f32, u32),
+        adaptive: bool,
     ) {
         let past = self.past.unwrap_or(Past {
             steady_view_proj: steady,
@@ -328,6 +399,12 @@ impl PathLight {
                 camera: f.camera.extend(f32::from(u8::from(forget))).to_array(),
                 prev_camera: past.camera.extend(kept).to_array(),
                 size: [size.0, size.1, 1 << pass, flags],
+                pace: [
+                    self.frame,
+                    u32::from(kept == STILL_SAMPLES),
+                    u32::from(adaptive),
+                    0,
+                ],
             };
             gpu.queue.write_buffer(
                 &self.params,
@@ -397,8 +474,8 @@ impl PathLight {
     pub(crate) fn run(
         &mut self,
         gpu: &GpuContext,
-        encoder: &mut wgpu::CommandEncoder,
-        (tlas, reference): (super::SceneTlas<'_>, &ReferenceTracer),
+        (encoder, timer): (&mut wgpu::CommandEncoder, &mut GpuTimer),
+        (tlas, reference): (super::SceneTlas<'_>, &mut ReferenceTracer),
         (depth, size): (&wgpu::TextureView, (u32, u32)),
         velocity: Option<&wgpu::TextureView>,
         f: &RtFrame,
@@ -408,6 +485,10 @@ impl PathLight {
             self.targets = Some(Targets::new(&gpu.device, size));
             self.past = None;
         }
+        if f.reset {
+            self.reservoirs_known = false;
+        }
+        let reuse = self.prepare_reuse(gpu, req, size);
         let scene = reference.scene_key();
         let kept = self.kept_frames(req, scene);
         self.settled = if kept == STILL_SAMPLES {
@@ -416,8 +497,9 @@ impl PathLight {
             0
         };
         let flags = (req.samples.max(1) << 1) | u32::from(velocity.is_some());
-        self.write_params(gpu, (f, req.steady_view_proj), size, kept, flags);
         self.frame = self.frame.wrapping_add(1);
+        let view = (f, req.steady_view_proj);
+        self.write_params(gpu, view, size, (kept, flags), req.adaptive);
         let previous = self.current;
         self.current = 1 - previous;
         let current = self.current;
@@ -425,6 +507,31 @@ impl PathLight {
             return;
         };
         let guide = &t.guide[current];
+        // Sans débruitage, rien ne garde la lumière d'une image à l'autre.
+        let planned =
+            (req.adaptive || reuse.is_some()) && req.denoise && !req.still && self.past.is_some();
+        if planned {
+            self.filter(
+                (gpu, encoder),
+                &self.plan,
+                t,
+                0,
+                &Pass {
+                    guide: &t.empty_guide,
+                    input: [&t.empty; 2],
+                    state: &t.empty,
+                    past: Some((&t.guide[previous], &t.history[previous])),
+                    velocity,
+                    depth,
+                    output: [&t.spare[0], &t.spare[1], &t.plan],
+                },
+            );
+        }
+        timer.mark(encoder, "éclairage ultra : choix des pixels");
+        let cached = req.cached && !req.still;
+        if self.past.is_none() {
+            reference.cache.clear(encoder);
+        }
         reference.dispatch_light(
             gpu,
             encoder,
@@ -438,10 +545,26 @@ impl PathLight {
                 samples: req.samples.max(1),
                 bounces: req.bounces,
                 clamp: 64.0,
+                stratified: req.stratified,
+                cached,
+                reuse,
+                guided: req.guided,
             },
             req.still,
-            [&t.raw[0], &t.raw[1], &t.raw[2], guide],
+            &LightTargets {
+                outputs: [&t.raw[0], &t.raw[1], &t.raw[2], guide],
+                plan: if planned { &t.plan } else { &t.empty },
+                past_guide: &t.guide[previous],
+                velocity: velocity.unwrap_or(&t.empty),
+                reservoirs: [&t.reservoirs[previous], &t.reservoirs[current]],
+            },
         );
+        timer.mark(encoder, "éclairage ultra : rayons");
+        if cached {
+            let still = self.past.is_some_and(|p| p.scene == scene);
+            reference.cache.resolve(gpu, encoder, still);
+        }
+        timer.mark(encoder, "éclairage ultra : cache");
         let [diffuse, specular, state] = &t.history[current];
         self.filter(
             (gpu, encoder),
@@ -478,12 +601,14 @@ impl PathLight {
                     past: None,
                     velocity: None,
                     depth: &t.empty,
-                    output: [a, b, &t.spare],
+                    output: [a, b, &t.spare[0]],
                 };
                 self.filter((gpu, encoder), pipeline, t, slot, &filter);
                 read = [a, b];
             }
         }
+        timer.mark(encoder, "éclairage ultra : débruitage");
+        self.reservoirs_known = reuse.is_some();
         self.past = Some(Past {
             steady_view_proj: req.steady_view_proj,
             camera: f.camera,
@@ -550,7 +675,7 @@ mod tests {
 
     #[test]
     fn params_fit_a_slot_and_the_shader() {
-        assert_eq!(std::mem::size_of::<Params>(), 4 * 64 + 3 * 16);
+        assert_eq!(std::mem::size_of::<Params>(), 4 * 64 + 4 * 16);
         assert!(std::mem::size_of::<Params>() as u64 <= SLOT);
     }
 }

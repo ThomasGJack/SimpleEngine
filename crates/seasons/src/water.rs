@@ -11,10 +11,16 @@ const ICE_CONDUCTIVITY: f32 = 2.2;
 const FUSION: f32 = 334_000.0;
 const ICE_DENSITY: f32 = 917.0;
 
+/// Part des précipitations qui tombe en neige à `mean` °C.
+#[must_use]
+pub fn frozen_share(mean: f32) -> f32 {
+    ((2.0 - mean) / 3.0).clamp(0.0, 1.0)
+}
+
 /// Un jour de neige : ce qui tombe, se tasse et fond. Renvoie l'eau qui atteint le sol (mm).
 pub fn snow_day(snow: &mut Snowpack, mean: f32, fallen: f32) -> f32 {
     // De la neige pure à −1 °C à la pluie pure à +2 °C.
-    let frozen = ((2.0 - mean) / 3.0).clamp(0.0, 1.0);
+    let frozen = frozen_share(mean);
     let (flakes, drops) = (fallen * frozen, fallen * (1.0 - frozen));
     if flakes > 0.0 {
         let total = snow.water + flakes;
