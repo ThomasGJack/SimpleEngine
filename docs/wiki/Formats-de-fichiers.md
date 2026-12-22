@@ -257,6 +257,7 @@ Le moteur ouvre lui-même ces écrans si le jeu les a dans `ui/` :
 
 | Écran | Quand |
 |---|---|
+| `hud`, ou le seul écran marqué `"hud": true` | En ligne, hors d'une course, dès l'entrée dans la partie |
 | `joueurs` | Tant que Tab (Select à la manette) est tenu, en ligne |
 | `pause` | Échap (Start à la manette), en ligne hors d'une course ; l'action `quit` quitte la partie |
 | `aide_touches` | Une seule fois par joueur, au début de sa première partie |

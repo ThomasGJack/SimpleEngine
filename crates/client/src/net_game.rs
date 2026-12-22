@@ -1840,6 +1840,9 @@ impl NetApp {
         let world = &mut self.session.engine.world;
         self.screens.hold_players(world, held);
         if playing {
+            if !racing && self.session.city.decor().is_none() {
+                self.screens.show_hud(world);
+            }
             self.screens.first_help(world);
         }
         if start && !self.map_open() && !play_screens::help_open(&self.session.engine.world) {
