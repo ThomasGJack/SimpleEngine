@@ -1,5 +1,6 @@
 //! Voitures qui se déforment et se cassent.
 //!
+//! - [`details`] : volant, aiguilles, écrans et feux, animés d'après leur nom.
 //! - [`parts`] : les pièces d'un modèle, d'après les noms de ses objets.
 //! - [`crush`] : l'énergie du choc donne l'enfoncement de la tôle.
 //! - [`shape`] : la forme froissée, la même chez tous les joueurs.
@@ -12,6 +13,7 @@
 //! ([`crate::CarState::damage`]) : le conducteur les prédit.
 
 pub mod crush;
+pub mod details;
 pub mod parts;
 pub mod shape;
 pub mod step;
@@ -25,6 +27,7 @@ use glam::Vec3;
 use se_command::EntityId;
 use serde::{Deserialize, Serialize};
 
+pub use details::{Axle, Detail, Gauge, Lamp, Side};
 pub use parts::{Blades, Layout, Named, Parts, Role};
 pub use shape::{Dent, bent, bent_normal, dents_on};
 

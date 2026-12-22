@@ -23,9 +23,11 @@ use crate::hull::VehicleHull;
 use crate::land::dig;
 use crate::land::rail::RailTrack;
 use crate::land::{Rigging, refresh, refresh_rails};
+use crate::lights;
 use crate::occupants::{eject_occupants, seat_bodies};
 use crate::params::VehicleParams;
 use crate::physics::step_hull;
+use crate::righting;
 use crate::road::road_weather;
 use crate::seats::{ensure_id, seat_transform};
 use crate::solid::{Recoil, WorldGround, ensure_vehicle_bodies, hull_of, recoil};
@@ -124,7 +126,7 @@ fn crash_of(state: &VehicleState, felt: &Reaction, felt_by: &Recoil) -> Option<C
 }
 
 /// Écrit l'état d'un véhicule après son pas : `VehicleState` et `Transform3d`.
-fn settle(world: &mut World, entity: Entity, state: VehicleState) {
+pub(crate) fn settle(world: &mut World, entity: Entity, state: VehicleState) {
     let arm = world.get::<Vehicle>(entity).and_then(|v| match &v.params {
         VehicleParams::Built(b) if b.land.arm.is_some() => Some(b.clone()),
         _ => None,
@@ -169,6 +171,8 @@ pub fn apply_step(world: &mut World, entity: Entity, input: MoveInput, dt: f32) 
     let hull = hull_of(world, entity, &vehicle.params);
     let next = step_hull(&vehicle.params, &hull, &state, input, &ground, dt);
     settle(world, entity, next);
+    righting::update(world, entity, &vehicle.params, input, dt);
+    lights::update(world, entity, &vehicle.params, input, true);
     note(world, entity, log.into_inner());
 }
 
@@ -190,6 +194,8 @@ struct Job {
     state: VehicleState,
     ai: Option<VehicleAi>,
     input: MoveInput,
+    /// Conduit par un joueur, un bot ou des commandes tenues.
+    running: bool,
     substeps: u32,
     dt: f32,
     crashes: Vec<Crash>,
@@ -291,6 +297,9 @@ pub fn vehicle_step_system(world: &mut World) {
             continue;
         };
         let substeps = ticks.div_ceil(MAX_LOD_SUBSTEP_TICKS);
+        let running = online
+            || world.get::<VehicleAi>(entity).is_some()
+            || world.get::<VehicleControls>(entity).is_some();
         jobs.push(Job {
             entity,
             hull: hull_of(world, entity, &vehicle.params),
@@ -301,6 +310,7 @@ pub fn vehicle_step_system(world: &mut World) {
                 .get::<VehicleControls>(entity)
                 .filter(|_| !online)
                 .map_or_else(MoveInput::default, |c| c.input()),
+            running,
             substeps,
             dt: dt * ticks as f32 / substeps as f32,
             crashes: Vec::new(),
@@ -312,6 +322,20 @@ pub fn vehicle_step_system(world: &mut World) {
     se_core::par_for_each_mut(&mut jobs, 4, |_, job| job.run(shared));
     for job in jobs {
         settle(world, job.entity, job.state);
+        righting::update(
+            world,
+            job.entity,
+            &job.vehicle.params,
+            job.input,
+            job.dt * job.substeps as f32,
+        );
+        lights::update(
+            world,
+            job.entity,
+            &job.vehicle.params,
+            job.input,
+            job.running,
+        );
         note(world, job.entity, job.crashes);
         if let Some(ai) = job.ai {
             world.entity_mut(job.entity).insert(ai);
@@ -457,6 +481,7 @@ pub const REPLICATED_COMPONENTS: &[&str] = &[
     "Vehicle",
     "VehicleHull",
     "VehicleRigging",
+    "VehicleLights",
     "RailTrack",
     "VehicleDamage",
     "VehicleDebris",

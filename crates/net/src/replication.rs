@@ -5,8 +5,13 @@
 //! tick), les autres en JSON fiable à l'apparition puis à chaque modification.
 
 #[cfg(feature = "native")]
+use std::borrow::Cow;
+
+#[cfg(feature = "native")]
 use bevy_ecs::change_detection::Tick;
 use bevy_ecs::entity::Entity;
+#[cfg(feature = "native")]
+use bevy_ecs::world::EntityRef;
 use bevy_ecs::world::World;
 #[cfg(feature = "native")]
 use se_ecs::ComponentWatch;
@@ -75,13 +80,27 @@ const LINKED: [&str; 4] = [se_ecs::REACH, se_ecs::LOOK_AT, "LiquidTank", SEATED]
 #[cfg(feature = "native")]
 #[derive(Debug)]
 pub(crate) struct Watched<'a> {
-    list: Vec<(&'a str, ComponentWatch)>,
+    names: &'a [String],
+    /// Surveillance de chaque nom, dans le même ordre ; `None` : nom inconnu du registre.
+    all: Vec<Option<ComponentWatch>>,
     poses: Vec<ComponentWatch>,
+    /// Places dans `names` des composants que portent les entités d'un même archétype. Une
+    /// centaine de noms sont répliqués, une entité en porte cinq : chercher les autres pour ne
+    /// rien trouver prenait l'essentiel du tick d'une ville.
+    present: Vec<Option<Box<[usize]>>>,
     now: Tick,
 }
 
 #[cfg(feature = "native")]
 impl Watched<'_> {
+    /// Places dans `names` des composants que porte `found`.
+    fn present(&self, found: &EntityRef<'_>) -> Cow<'_, [usize]> {
+        match self.present.get(found.archetype().id().index()) {
+            Some(Some(places)) => Cow::Borrowed(places),
+            _ => Cow::Owned(places_in(&self.all, found)),
+        }
+    }
+
     /// `true` si relire les composants de `entity` redonnerait `sent` : les mêmes composants,
     /// aucun écrit depuis `since`, aucun qui cite une autre entité. Les poses sont à part
     /// ([`Self::pose_untouched`]).
@@ -96,15 +115,26 @@ impl Watched<'_> {
             return false;
         };
         let player = found.contains::<crate::Player>();
-        self.list.iter().all(|(name, watch)| {
-            let has = watch.has(&found) && !(player && *name == "Collider3d");
-            if has != sent.contains_key(*name) {
+        let mut same = sent.keys().filter(|k| is_snapshot_component(k)).count();
+        for place in self.present(&found).iter() {
+            let (Some(name), Some(Some(watch))) = (self.names.get(*place), self.all.get(*place))
+            else {
+                continue;
+            };
+            if is_snapshot_component(name) || (player && name == "Collider3d") {
+                continue;
+            }
+            if name == PARENT
+                || LINKED.contains(&name.as_str())
+                || watch.changed(&found, since, self.now)
+                || !sent.contains_key(name)
+            {
                 return false;
             }
-            !has || !(*name == PARENT
-                || LINKED.contains(name)
-                || watch.changed(&found, since, self.now))
-        })
+            same += 1;
+        }
+        // Un composant envoyé que l'entité n'a plus.
+        same == sent.len()
     }
 
     /// `true` si ni `Transform` ni `Transform3d` n'ont été écrits depuis `since`.
@@ -116,6 +146,16 @@ impl Watched<'_> {
                 .any(|watch| watch.changed(&found, since, self.now))
         })
     }
+}
+
+/// Places dans `all` des composants que porte `found`.
+#[cfg(feature = "native")]
+fn places_in(all: &[Option<ComponentWatch>], found: &EntityRef<'_>) -> Vec<usize> {
+    all.iter()
+        .enumerate()
+        .filter(|(_, watch)| watch.is_some_and(|w| w.has(found)))
+        .map(|(place, _)| place)
+        .collect()
 }
 
 /// Liste des composants répliqués, validée contre le [`ComponentRegistry`].
@@ -196,20 +236,51 @@ impl ReplicationRegistry {
         self.names.iter().any(|n| n == name)
     }
 
-    /// Prépare la surveillance des composants répliqués ; `now` : tick de changement du monde.
+    /// Prépare la surveillance des composants répliqués, à l'état actuel du monde.
     #[cfg(feature = "native")]
-    pub(crate) fn watch(&self, registry: &ComponentRegistry, now: Tick) -> Watched<'_> {
-        let watched = |poses: bool| {
-            self.names
-                .iter()
-                .filter(move |name| is_snapshot_component(name) == poses)
-                .filter_map(|name| Some((name.as_str(), registry.watch(name)?)))
-        };
+    pub(crate) fn watch(&self, registry: &ComponentRegistry, world: &World) -> Watched<'_> {
+        let all: Vec<_> = self.names.iter().map(|name| registry.watch(name)).collect();
+        let net_id = world.component_id::<NetId>();
+        let present = world.archetypes().iter().map(|archetype| {
+            net_id.filter(|id| archetype.contains(*id))?;
+            let sample = archetype.entities().first()?.id();
+            let found = world.get_entity(sample).ok()?;
+            Some(places_in(&all, &found).into_boxed_slice())
+        });
         Watched {
-            list: watched(false).collect(),
-            poses: watched(true).map(|(_, watch)| watch).collect(),
-            now,
+            names: &self.names,
+            poses: [TRANSFORM, TRANSFORM3D]
+                .iter()
+                .filter(|name| self.contains(name))
+                .filter_map(|name| registry.watch(name))
+                .collect(),
+            present: present.collect(),
+            all,
+            now: world.read_change_tick(),
         }
+    }
+
+    /// [`Self::serialize`], sans chercher les composants absents.
+    #[cfg(feature = "native")]
+    pub(crate) fn serialize_watched(
+        &self,
+        world: &World,
+        registry: &ComponentRegistry,
+        watched: &Watched<'_>,
+        entity: Entity,
+        with_transform: bool,
+    ) -> SerializedComponents {
+        let Ok(found) = world.get_entity(entity) else {
+            return SerializedComponents::new();
+        };
+        let places = watched.present(&found);
+        self.serialize_places(
+            world,
+            registry,
+            entity,
+            with_transform,
+            places.iter().copied(),
+        )
     }
 
     /// Composants répliqués de `entity` en JSON (`with_transform` : inclure `Transform` et
@@ -224,10 +295,22 @@ impl ReplicationRegistry {
         entity: Entity,
         with_transform: bool,
     ) -> SerializedComponents {
+        self.serialize_places(world, registry, entity, with_transform, 0..self.names.len())
+    }
+
+    /// Comme [`Self::serialize`], pour les seuls composants `names()[place]`.
+    fn serialize_places(
+        &self,
+        world: &World,
+        registry: &ComponentRegistry,
+        entity: Entity,
+        with_transform: bool,
+        places: impl Iterator<Item = usize>,
+    ) -> SerializedComponents {
         let mut out = SerializedComponents::new();
         // La capsule d'un joueur ne sert qu'au serveur (deux joueurs ne se bloquent pas).
         let player = world.get::<crate::Player>(entity).is_some();
-        for name in &self.names {
+        for name in places.filter_map(|place| self.names.get(place)) {
             if player && name == "Collider3d" {
                 continue;
             }
@@ -269,6 +352,76 @@ mod tests {
     use se_ecs::{Animator, Name, Transform, Transform3d};
 
     use super::*;
+
+    /// Lire les seuls composants présents doit redonner la lecture complète, et `untouched` voir
+    /// chaque écriture, ajout ou retrait.
+    #[cfg(feature = "native")]
+    #[test]
+    fn reading_only_present_components_changes_nothing() {
+        /// La capsule d'un joueur ne part jamais sur le réseau.
+        #[derive(bevy_ecs::component::Component, serde::Serialize, serde::Deserialize)]
+        struct Capsule {}
+
+        let mut registry = ComponentRegistry::with_base_components();
+        registry.register::<Capsule>("Collider3d").unwrap();
+        let mut replication = ReplicationRegistry::base();
+        replication.add("Collider3d", &registry).unwrap();
+        let mut world = World::new();
+        let named = |i: u32| (NetId(i), Name::new(format!("objet {i}")));
+        let list = [
+            world.spawn((named(1), Transform::default())).id(),
+            world
+                .spawn((named(2), Transform3d::default(), Animator::new("marche")))
+                .id(),
+            world
+                .spawn((
+                    named(3),
+                    Transform3d::default(),
+                    crate::Player {
+                        client_id: 1,
+                        name: "Ana".into(),
+                    },
+                ))
+                .id(),
+            // Sans numéro réseau : son archétype n'est pas préparé.
+            world.spawn(Name::new("seul")).id(),
+        ];
+        world.entity_mut(list[2]).insert(Capsule {});
+        let read = |world: &World, entity| {
+            let watched = replication.watch(&registry, world);
+            for poses in [false, true] {
+                assert_eq!(
+                    replication.serialize_watched(world, &registry, &watched, entity, poses),
+                    replication.serialize(world, &registry, entity, poses)
+                );
+            }
+            replication.serialize(world, &registry, entity, false)
+        };
+        let still = |world: &World, entity, sent: &SerializedComponents, since| {
+            replication
+                .watch(&registry, world)
+                .untouched(world, entity, sent, since)
+        };
+        for entity in list {
+            let sent = read(&world, entity);
+            let since = world.increment_change_tick();
+            assert!(still(&world, entity, &sent, since));
+
+            world.get_mut::<Name>(entity).unwrap().0.push('!');
+            assert!(!still(&world, entity, &sent, since), "écriture");
+            let sent = read(&world, entity);
+            let since = world.increment_change_tick();
+
+            world.entity_mut(entity).remove::<Name>();
+            assert!(!still(&world, entity, &sent, since), "retrait");
+            let sent = read(&world, entity);
+            let since = world.increment_change_tick();
+
+            world.entity_mut(entity).insert(Name::new("nouveau"));
+            assert!(!still(&world, entity, &sent, since), "ajout");
+            read(&world, entity);
+        }
+    }
 
     #[test]
     fn only_listed_components_are_serialized() {

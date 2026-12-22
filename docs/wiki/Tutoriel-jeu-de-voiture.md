@@ -26,6 +26,8 @@ Clique sur **Jouer**, puis sur **Jouer** dans le menu du jeu.
 | Espace | B | Frein à main |
 | R | Y | Se replacer sur la route |
 | C | RB | Changer de vue |
+| L | Croix, haut | Phares : pleins phares, éteints, croisement, automatiques |
+| A et E | Sticks enfoncés | Clignotants gauche et droit ; les deux ensemble : détresse |
 | Échap | Start | Pause |
 
 À moto, une chute ne finit pas la course : accélère pour te relever. En bateau, garde les gaz pour tourner ; un bateau retourné est remis à flot au bout de deux secondes.
@@ -70,7 +72,7 @@ Tu n'as pas besoin de les connaître : l'IA les choisit d'après ta phrase. Le M
 | `race_create` | Crée un jeu complet à partir d'une phrase |
 | `race_track`, `race_track_point` | Tracé, longueur, relief, largeur, virages relevés, barrières |
 | `race_rules` | Titre, mode, tours, difficulté, circulation, musique |
-| `race_cars` | Nombre, style (voitures, motos, bateaux), couleur, conduite, suspension, vitesse, modèle, bruit du moteur (`engine`) |
+| `race_cars` | Nombre, style (voitures, motos, bateaux), couleur, conduite, suspension, vitesse, réglages fins (`tuning`, `vehicle`), modèle, bruit du moteur (`engine`) |
 | `race_scenery` | Paysage, décor, heure, météo |
 | `race_test_drive` | L'IA conduit et dit où ça coince |
 | `race_control`, `race_status` | Lancer, mettre en pause, finir la course ; état et classement |

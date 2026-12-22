@@ -3,12 +3,17 @@
 //! Tout se calcule hors de l'image, à partir du seul fichier et des dégâts reçus : deux
 //! joueurs obtiennent la même épave.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use glam::{Quat, Vec2, Vec3};
 use se_render::{DetailVertex, MaterialData, MeshData, ModelData, Skeleton, Vertex3d};
-use se_vehicle::damage::parts::{Named, Place, hinge, named};
-use se_vehicle::damage::{Blades, Dent, Layout, Parts, Role, bent, bent_normal};
+use se_vehicle::damage::details::detail;
+use se_vehicle::damage::parts::{Named, Place, hinge, named, usual_place};
+use se_vehicle::damage::{
+    Axle, Blades, Dent, Detail, Lamp, Layout, Parts, Role, bent, bent_normal,
+};
+
+use super::lamps::Sockets;
 
 /// Arête de tôle la plus longue près d'un choc (m) : plus courte que les plis à montrer.
 const FINE: f32 = 0.09;
@@ -32,6 +37,10 @@ pub(super) enum Slot {
     Hub(usize),
     /// Hélice ou rotor, rang dans [`CarModel::blades`].
     Blades(usize),
+    /// Volant ou aiguille.
+    Turning(Detail),
+    /// Écran ou feu, plus ou moins allumé.
+    Glowing(Detail, On),
     /// Pièce qui pend, avec ce qu'elle porte.
     Hanging(Role),
     /// Portière (avant gauche, avant droite, arrière gauche, arrière droite), avec son
@@ -39,10 +48,19 @@ pub(super) enum Slot {
     Door { index: usize, glass: bool },
 }
 
+/// Ce qui porte un feu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(super) enum On {
+    Body,
+    Door(usize),
+    Hanging(Role),
+}
+
 struct Piece {
     role: Role,
     hub: Option<usize>,
     blades: Option<usize>,
+    detail: Option<Detail>,
     mesh: MeshData,
     low: Vec3,
     high: Vec3,
@@ -64,6 +82,12 @@ pub(super) struct CarModel {
     crack: usize,
     glass: Vec<bool>,
     pub(super) wheels: [Option<Wheel>; 4],
+    /// Axes du volant et des aiguilles.
+    pub(super) axles: BTreeMap<Detail, Axle>,
+    /// D'où part la lumière des feux.
+    pub(super) sockets: Sockets,
+    /// Le modèle a des surfaces lumineuses à part.
+    pub(super) lamps: bool,
     pub(super) low: Vec3,
     pub(super) high: Vec3,
     places: HashMap<Role, Place>,
@@ -99,6 +123,36 @@ fn bounds(vertices: &[Vertex3d]) -> Option<(Vec3, Vec3)> {
             Some((l, h)) => Some((l.min(p), h.max(p))),
             None => Some((p, p)),
         })
+}
+
+/// Points d'où part la lumière : les feux du modèle, sinon leur place habituelle.
+fn sockets(pieces: &[Piece], (low, high): (Vec3, Vec3)) -> Sockets {
+    let middle = (low.x + high.x) * 0.5;
+    let find = |left: bool, wanted: &dyn Fn(&Piece) -> bool| {
+        pieces
+            .iter()
+            .filter(|p| wanted(p))
+            .filter_map(|p| bounds(&p.mesh.vertices))
+            .filter(|(l, h)| ((l.x + h.x) * 0.5 < middle) == left)
+            .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+    };
+    let place = |role: Role, main: Lamp, ahead: bool| {
+        let left = matches!(role, Role::HeadlightL | Role::TaillightL);
+        let (l, h) = find(left, &|p| p.detail == Some(Detail::Lamp(main)))
+            .or_else(|| find(left, &|p| p.role == role))
+            .unwrap_or_else(|| {
+                let usual = usual_place(role, low, high);
+                (usual.low, usual.high)
+            });
+        let c = (l + h) * 0.5;
+        // Juste devant la surface, pour que la tôle ne fasse pas d'ombre à sa propre lampe.
+        let z = if ahead { l.z - 0.06 } else { h.z + 0.2 };
+        Vec3::new(c.x, c.y, z)
+    };
+    Sockets {
+        front: [Role::HeadlightL, Role::HeadlightR].map(|r| Some(place(r, Lamp::Low, true))),
+        rear: [Role::TaillightL, Role::TaillightR].map(|r| Some(place(r, Lamp::Tail, false))),
+    }
 }
 
 /// Sépare un maillage en morceaux qui ne se touchent pas, puis les regroupe par pièce.
@@ -163,8 +217,13 @@ fn split(mesh: &MeshData, which: impl Fn(Vec3) -> Role) -> Vec<(Role, MeshData)>
 
 impl CarModel {
     /// Découpe `data` ; `None` si aucune pièce n'est nommée et que le modèle ne se plie pas
-    /// (squelette, tissu).
-    pub(super) fn new(mut data: ModelData, layout: Layout) -> Option<Self> {
+    /// (squelette, tissu). `axles` : axes lus dans le fichier, complétés d'après la forme des
+    /// objets.
+    pub(super) fn new(
+        mut data: ModelData,
+        layout: Layout,
+        mut axles: BTreeMap<Detail, Axle>,
+    ) -> Option<Self> {
         let animated = |m: &MeshData| !m.skin.is_empty() || !m.morph_targets.is_empty();
         if data.meshes.iter().any(animated) {
             return None;
@@ -179,12 +238,17 @@ impl CarModel {
             let (Some((l, h)), true) = (bounds(&mesh.vertices), sound) else {
                 continue;
             };
+            let detail = detail(&mesh.name);
+            if let Some(detail) = detail.filter(|d| d.turns()) {
+                axles.entry(detail).or_insert_with(|| Axle::of_box(l, h));
+            }
             let mut push = |role, hub, mesh: MeshData| {
                 if let Some((low, high)) = bounds(&mesh.vertices) {
                     pieces.push(Piece {
                         role,
                         hub,
                         blades: (layout.blades.iter()).position(|b| b.name == mesh.name),
+                        detail,
                         mesh,
                         low,
                         high,
@@ -228,6 +292,9 @@ impl CarModel {
             .iter()
             .map(|m| m.base_color[3] < 0.95)
             .collect();
+        let lamps = pieces
+            .iter()
+            .any(|p| matches!(p.detail, Some(Detail::Lamp(_))));
         let dark = data.materials.len();
         data.materials.extend([
             MaterialData {
@@ -244,12 +311,15 @@ impl CarModel {
             },
         ]);
         Some(Self {
+            sockets: sockets(&pieces, (low, high)),
             pieces,
             data,
             dark,
             crack: dark + 1,
             glass,
             wheels,
+            axles,
+            lamps,
             low,
             high,
             places,
@@ -288,6 +358,22 @@ impl CarModel {
         self.places.get(&role)
     }
 
+    /// D'où part la lumière des feux encore en état, sur la tôle pliée.
+    pub(super) fn lit_sockets(&self, wreck: &Wreck) -> Sockets {
+        let left = |points: [Option<Vec3>; 2], roles: [Role; 2]| {
+            std::array::from_fn(|i| {
+                let whole = !wreck.is_gone(roles[i]) && !wreck.broken.has(roles[i]);
+                points[i]
+                    .filter(|_| whole)
+                    .map(|p| bent(p, &wreck.dents, wreck.center))
+            })
+        };
+        Sockets {
+            front: left(self.sockets.front, [Role::HeadlightL, Role::HeadlightR]),
+            rear: left(self.sockets.rear, [Role::TaillightL, Role::TaillightR]),
+        }
+    }
+
     /// Charnière de `role` : point plié et axe.
     pub(super) fn hinge(&self, role: Role, wreck: &Wreck) -> Option<(Vec3, Vec3)> {
         let named = self.layout.places.get(&role);
@@ -313,14 +399,29 @@ impl CarModel {
             return Some(Slot::Wheel(i));
         }
         let holder = p.role.carrier().unwrap_or(p.role);
-        if wreck.loose.has(holder) {
+        let hangs = wreck.loose.has(holder);
+        let door = DOORS
+            .iter()
+            .position(|d| p.role == *d || p.role.carrier() == Some(*d))
+            .filter(|i| self.places.contains_key(&DOORS[*i]));
+        match p.detail {
+            Some(d) if d.turns() => return Some(Slot::Turning(d)),
+            // Un feu cassé ne s'allume plus : il suit sa pièce comme le reste.
+            Some(d) if !wreck.broken.has(p.role) => {
+                let on = match door {
+                    _ if hangs => On::Hanging(holder),
+                    Some(i) => On::Door(i),
+                    None => On::Body,
+                };
+                return Some(Slot::Glowing(d, on));
+            }
+            _ => {}
+        }
+        if hangs {
             return Some(Slot::Hanging(holder));
         }
         let clear = self.glass.get(p.mesh.material).copied().unwrap_or(false);
-        let door = DOORS
-            .iter()
-            .position(|d| p.role == *d || p.role.carrier() == Some(*d));
-        if let Some(index) = door.filter(|i| self.places.contains_key(&DOORS[*i])) {
+        if let Some(index) = door {
             return Some(Slot::Door {
                 index,
                 glass: clear,
@@ -339,8 +440,15 @@ impl CarModel {
             if matches!(slot, Slot::Wheel(_) | Slot::Hub(_) | Slot::Blades(_)) {
                 continue;
             }
-            let mut mesh = fold(p, wreck);
-            if p.role.is_light() && wreck.broken.has(p.role) {
+            // Un volant garde sa forme ; il se déplace avec la tôle.
+            let turns = matches!(slot, Slot::Turning(_));
+            let mut mesh = if turns {
+                p.mesh.clone()
+            } else {
+                fold(p, wreck)
+            };
+            let lamp = matches!(p.detail, Some(Detail::Lamp(_)));
+            if (lamp || p.role.is_light()) && wreck.broken.has(p.role) {
                 mesh.material = self.dark;
                 mesh.detail.clear();
             }
@@ -385,6 +493,11 @@ impl CarModel {
             } else {
                 fold(p, wreck)
             };
+            // Plus de courant : ses feux sont éteints.
+            if matches!(p.detail, Some(Detail::Lamp(_))) {
+                mesh.material = self.dark;
+                mesh.detail.clear();
+            }
             for v in &mut mesh.vertices {
                 v.position = (Vec3::from(v.position) - seat).to_array();
             }
@@ -707,7 +820,8 @@ mod tests {
             ),
             wheels,
         ];
-        CarModel::new(data, Layout::default()).unwrap()
+        let map = BTreeMap::new();
+        CarModel::new(data, Layout::default(), map).unwrap()
     }
 
     fn hit() -> Wreck {
@@ -821,5 +935,33 @@ mod tests {
         let hood = car.fallen(Role::Hood, &hit(), Vec3::new(0.0, 0.9, -1.4));
         let (low, high) = hood.bounds().unwrap();
         assert!(low.length() < 1.2 && high.length() < 1.2, "{low} {high}");
+    }
+
+    #[test]
+    fn lamps_and_needles_are_drawn_apart() {
+        let mut data = car().data;
+        let at = |x: f32, y: f32, z: f32, half: f32| {
+            let c = Vec3::new(x, y, z);
+            (c - Vec3::splat(half), c + Vec3::splat(half))
+        };
+        for (name, (low, high)) in [
+            ("wheel_fl", at(-0.8, 0.3, -1.3, 0.3)),
+            ("headlight_l.low", at(-0.6, 0.7, -2.0, 0.05)),
+            ("headlight_r.low", at(0.6, 0.7, -2.0, 0.05)),
+            ("taillight_l.brake", at(-0.6, 0.8, 2.0, 0.05)),
+            ("interior.needle_speed_260", at(-0.4, 0.9, -0.5, 0.03)),
+            ("body", at(0.0, 0.6, 0.0, 0.8)),
+        ] {
+            data.meshes.push(slab(name, low, high, 0));
+        }
+        let car = CarModel::new(data, Layout::default(), BTreeMap::new()).unwrap();
+        assert!(car.lamps);
+        let slots: Vec<Slot> = car.whole().into_iter().map(|(s, _)| s).collect();
+        // Les deux croisements s'allument ensemble : une seule forme.
+        assert_eq!(slots.len(), 5, "{slots:?}");
+        let front = car.sockets.front.map(Option::unwrap);
+        assert!((front[0].x + 0.6).abs() < 1e-4 && (front[1].x - 0.6).abs() < 1e-4);
+        assert!(front[0].z < -2.05);
+        assert_eq!(car.axles.len(), 1);
     }
 }

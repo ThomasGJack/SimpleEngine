@@ -130,7 +130,7 @@ pub fn race_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "race_cars",
-            description: "Change les voitures, motos ou bateaux : `count` (nombre sur la grille), et pour la voiture `car` (0 = joueur, défaut ; \"all\" = toutes, \"opponents\" = adversaires) : `name`, `style`, `color` (rouge, bleu… ou #rrggbb), `handling` (facile, normale, glissante, realiste : pneus, suspension, freins, moteur, boîte et dégâts simulés), `suspension` (souple : la caisse plonge et penche davantage ; normale ; ferme : elle reste à plat), `max_speed` (km/h), `model` (.glb des assets à la place du modèle fourni, \"\" pour y revenir ; ses roues tournent et braquent si leurs objets s'appellent wheel_fl, wheel_fr, wheel_rl et wheel_rr), `engine` (bruit du moteur : berline, citadine, sportive, gt, muscle, rallye, police, piste, tout_terrain, camion, moto, electrique, ou un objet `{\"preset\": \"muscle\", \"crackle\": 0.8}` ; détail des réglages dans vehicle_sound). Ex. « une petite sportive rouge facile à conduire » → style sportive, color rouge, handling facile. Motos : moto, moto-sport, moto-cross, scooter, mélangeables avec des voitures. Bateaux : hors-bord, vedette, jet-ski ; donner un bateau au joueur ou à `all` met tout le monde sur l'eau et le circuit entre des bouées (tracé gardé s'il reste praticable), une voiture ou une moto ramène sur la terre. Annulable.",
+            description: "Change les voitures, motos ou bateaux : `count` (nombre sur la grille), et pour la voiture `car` (0 = joueur, défaut ; \"all\" = toutes, \"opponents\" = adversaires) : `name`, `style`, `color` (rouge, bleu… ou #rrggbb), `handling` (facile, normale, glissante, realiste : pneus, suspension, freins, moteur, boîte et dégâts simulés), `suspension` (souple : la caisse plonge et penche davantage ; normale ; ferme : elle reste à plat), `max_speed` (km/h), `tuning` (réglages fins d'une voiture réaliste, posés sur ceux du style : {\"mass\": 1350, \"power_kw\": 300, \"front_drive\": 0.4, \"tyre_grip\": 1.1}, mêmes noms que vehicle_set_params ; null retire un réglage), `vehicle` (fichier .sevehicle des assets : la voiture réaliste reprend tous ses réglages et son modèle), `model` (.glb des assets à la place du modèle fourni, \"\" pour y revenir ; ses roues tournent et braquent si leurs objets s'appellent wheel_fl, wheel_fr, wheel_rl et wheel_rr), `engine` (bruit du moteur : berline, citadine, sportive, gt, muscle, rallye, police, piste, tout_terrain, camion, moto, electrique, ou un objet `{\"preset\": \"muscle\", \"crackle\": 0.8}` ; détail des réglages dans vehicle_sound). Ex. « une petite sportive rouge facile à conduire » → style sportive, color rouge, handling facile. Motos : moto, moto-sport, moto-cross, scooter, mélangeables avec des voitures. Bateaux : hors-bord, vedette, jet-ski ; donner un bateau au joueur ou à `all` met tout le monde sur l'eau et le circuit entre des bouées (tracé gardé s'il reste praticable), une voiture ou une moto ramène sur la terre. Annulable.",
             schema: object(
                 json!({
                     "count": { "type": "integer", "minimum": 1, "maximum": MAX_CARS },
@@ -138,6 +138,8 @@ pub fn race_tool_defs() -> Vec<ToolDef> {
                     "name": { "type": "string" }, "style": style,
                     "color": { "type": "string" }, "handling": handling, "suspension": suspension,
                     "max_speed": number, "model": { "type": "string" },
+                    "tuning": { "type": "object", "additionalProperties": { "type": ["number", "null"] } },
+                    "vehicle": { "type": "string" },
                     "engine": { "description": "Bruit du moteur : un nom, \"auto\" (celui du style) ou un objet de réglages" }
                 }),
                 &[],
@@ -250,6 +252,9 @@ struct RulesArgs {
     players: Option<u32>,
 }
 
+/// Réglages fins et modèle.
+type RealCarFile = (std::collections::BTreeMap<String, f32>, Option<String>);
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CarsArgs {
@@ -261,6 +266,8 @@ struct CarsArgs {
     handling: Option<Handling>,
     suspension: Option<Suspension>,
     max_speed: Option<f32>,
+    tuning: Option<std::collections::BTreeMap<String, Option<f32>>>,
+    vehicle: Option<String>,
     model: Option<String>,
     engine: Option<Value>,
 }
@@ -427,6 +434,20 @@ fn point_commands(old: &[(EntityId, TrackPoint, Transform3d)], new: &[Node]) -> 
 impl ToolContext<'_> {
     fn race_file(&self, rel: &str) -> PathBuf {
         self.assets_root.join(rel)
+    }
+
+    /// Réglages et modèle d'une voiture réaliste décrite par un `.sevehicle` des assets.
+    fn real_car_file(&self, rel: &str) -> Result<RealCarFile, String> {
+        let file = se_vehicle::VehicleType::load(self.race_file(rel)).map_err(|e| e.to_string())?;
+        let Some(p) = file.params.real_car() else {
+            return Err(format!(
+                "« {rel} » n'est pas une voiture réaliste ([params.real_car])"
+            ));
+        };
+        let tuning = serde_json::to_value(p)
+            .and_then(serde_json::from_value)
+            .map_err(|e| e.to_string())?;
+        Ok((tuning, file.model))
     }
 
     fn write(&self, rel: &str, contents: Vec<u8>) -> Option<Command> {
@@ -1097,6 +1118,11 @@ impl ToolContext<'_> {
         {
             return Err(format!("modèle « {model} » introuvable dans les assets"));
         }
+        let vehicle = a
+            .vehicle
+            .as_deref()
+            .map(|path| self.real_car_file(path))
+            .transpose()?;
         let single = range.len() == 1 && a.count.is_none();
         let first = range.start;
         for car in &mut game.cars[range] {
@@ -1123,6 +1149,19 @@ impl ToolContext<'_> {
             }
             if let Some(speed) = a.max_speed {
                 car.max_speed_kmh = Some(speed);
+            }
+            if let Some((tuning, model)) = &vehicle {
+                car.handling = Handling::Realistic;
+                car.tuning.clone_from(tuning);
+                if model.is_some() {
+                    car.model.clone_from(model);
+                }
+            }
+            for (name, value) in a.tuning.iter().flatten() {
+                match value {
+                    Some(v) => car.tuning.insert(name.clone(), *v),
+                    None => car.tuning.remove(name),
+                };
             }
             if let Some(model) = &a.model {
                 car.model = (!model.is_empty()).then(|| model.clone());
@@ -1157,7 +1196,7 @@ impl ToolContext<'_> {
         }
         if game.cars == open.game.cars {
             return Err(
-                "rien à changer : donner count, name, style, color, handling, suspension, max_speed, model ou engine"
+                "rien à changer : donner count, name, style, color, handling, suspension, max_speed, tuning, vehicle, model ou engine"
                     .to_owned(),
             );
         }
@@ -1503,6 +1542,7 @@ fn resize_cars(game: &mut RaceGame, count: usize) -> Result<(), String> {
                     },
                     handling: model.handling,
                     suspension: model.suspension,
+                    tuning: model.tuning.clone(),
                     ..c
                 }),
         );
