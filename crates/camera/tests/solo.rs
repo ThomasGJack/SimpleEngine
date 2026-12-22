@@ -13,10 +13,7 @@ use se_script::ScriptActions;
 
 fn solid(half: Vec3) -> (RigidBody3d, Collider3d) {
     (
-        RigidBody3d {
-            kind: BodyKind::Fixed,
-            ..RigidBody3d::default()
-        },
+        RigidBody3d::new(BodyKind::Fixed),
         Collider3d::new(ColliderShape3d::Box { half_extents: half }),
     )
 }

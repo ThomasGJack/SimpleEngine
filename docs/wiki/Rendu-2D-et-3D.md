@@ -75,6 +75,21 @@ Quatre lampes : ampoule (`point`), projecteur (`spot`), panneau (`panel`) et tub
 - **Réglage fin** : effet `color_grading`, avec une couleur pour les ombres (`shadows`), les tons moyens (`midtones`) et les hautes lumières (`highlights`), `vibrance` et `hue`, en plus du contraste, de la saturation, de la température et d'une LUT.
 - **Sortie HDR** : `set_hdr_output {"mode": "auto"}` l'active si l'écran est en mode HDR ; `get_hdr_output` dit si elle marche, et sinon pourquoi. Elle est coupée par défaut, car elle n'a pas encore été vérifiée sur un écran HDR réel.
 
+### Caméra du joueur
+
+« Mets une caméra à la troisième personne » : le composant `PlayerCamera` suffit, avec ses valeurs par défaut. En solo, pose-le sur l'entité qui porte `Camera3d` ; en ligne, sur n'importe quelle entité de la scène.
+
+| Où | Vues | Réglages principaux |
+|---|---|---|
+| À pied | `third_person`, `first_person` | `foot_views`, `distance`, `height`, `shoulder`, `smooth`, `fov` |
+| En véhicule | `chase`, `hood`, `interior`, `top` | `drive_views`, `drive_distance`, `drive_height`, `drive_smooth`, `drive_fov` |
+| Effets | vitesse, chocs, accident | `speed_fov`, `shake`, `motion_blur`, `crash_seconds`, `crash_slow`, `crash_speed` |
+
+- **Commandes en ligne** : souris ou stick droit pour regarder, C, V ou RB pour changer de vue.
+- **Commandes en solo** : nomme les actions `camera_view`, `camera_look_left`, `camera_look_right`, `camera_look_up` et `camera_look_down` dans `input.toml`.
+- **Menu d'options sans script** : un écran dont les réglages s'appellent `options.camera.shake`, `fov`, `motion_blur`, `crash`, `sensitivity` et `invert_y` règle la caméra du joueur.
+- Un script qui prend la caméra (`camera.place`, `camera.follow`) garde la main.
+
 ### Une logique lourde ne fige plus l'image
 
 Quand un calcul de jeu prend trop de temps, le rendu continue sur son propre fil et complète le mouvement entre deux ticks. Rien à régler. Pour comparer : `set_frame_pacing {"render_thread": false}`, et `--tick-cost 40` au lancement du client pour simuler des ticks de 40 ms (`--logic-cost 40` avec `--connect`, où le même mécanisme couvre une réception ou une prédiction trop longue). `get_render_profile` donne le nombre d'images montrées pendant les ticks et le retard d'affichage. Dans le navigateur, tout reste sur un seul fil.
