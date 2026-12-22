@@ -40,7 +40,7 @@ pub use error::InputError;
 pub use gamepad::{Gamepads, MAX_RUMBLE_SECS};
 pub use gesture::{Gesture, gesture_names};
 pub use gilrs;
-pub use gyro::{Motion, to_screen};
+pub use gyro::{Motion, Turning, to_screen};
 pub use map::{
     INPUT_MAP_VERSION, InputContext, InputMap, InputSettings, MAX_LOCAL_PLAYERS, Rebound,
 };

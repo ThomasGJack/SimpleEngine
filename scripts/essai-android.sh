@@ -84,15 +84,19 @@ for apk in "$apks"/*.apk; do
   fi
   if [ "$nom" = Arene ]; then
     # Phase 132 : téléphone couché qui tourne vers la droite, un doigt posé sur la zone de visée.
+    # Android déduit la pesanteur du gyroscope et de l'accéléromètre : couché d'un coup, sans
+    # tourner, le téléphone lui paraît penché pendant plusieurs secondes.
     adb emu sensor set acceleration 9.81:0:0
+    sleep 15
     adb exec-out screencap -p >"$out/$nom-4-visee.png"
-    adb shell input swipe $((l * 6 / 10)) $((h * 4 / 10)) $((l * 6 / 10)) $((h * 4 / 10)) 4000 &
-    sleep 1
+    adb shell input motionevent DOWN $((l * 6 / 10)) $((h * 4 / 10))
+    sleep 2
     adb emu sensor set gyroscope -0.4:0:0
     sleep 2
     adb emu sensor get gyroscope
     adb emu sensor set gyroscope 0:0:0
-    wait $!
+    sleep 2
+    adb shell input motionevent UP $((l * 6 / 10)) $((h * 4 / 10))
     adb exec-out screencap -p >"$out/$nom-5-gyroscope.png"
     adb shell dumpsys sensorservice | grep -iE "gyro|gravity" | cut -c1-200 | head -20 || true
   fi
