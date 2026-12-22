@@ -9,7 +9,11 @@
 //!    contourne les murs et accélère dans les passages étroits.
 //!
 //! Le résultat est proportionnel à la vitesse du vent : il ne se recalcule que si le décor ou
-//! la direction change, dans un fil à part.
+//! la direction change, dans un fil à part ou, sans fil disponible, morceau par morceau.
+
+use std::pin::Pin;
+use std::sync::Arc;
+use std::task::{Context, Poll, Waker};
 
 use glam::{Vec2, Vec3};
 use se_physics::convert::{from_v, single, v};
@@ -48,6 +52,56 @@ impl Default for FlowLimits {
             cells: 1_600_000,
             finest: 1.0,
             extent: 4000.0,
+        }
+    }
+}
+
+/// Cases visitées entre deux pauses d'un calcul étalé : quelques millisecondes.
+const STRIDE: usize = 400_000;
+
+/// Rythme d'un calcul long : il s'interrompt de lui-même, pour tenir dans les images d'un
+/// navigateur qui n'a pas de fil à lui donner.
+#[derive(Default)]
+struct Pace {
+    visited: usize,
+}
+
+impl Pace {
+    /// Compte `cells` cases visitées et rend la main quand la part de l'image est épuisée.
+    async fn spend(&mut self, cells: usize) {
+        self.visited += cells;
+        if self.visited < STRIDE {
+            return;
+        }
+        self.visited = 0;
+        let mut paused = false;
+        std::future::poll_fn(|_| {
+            if std::mem::replace(&mut paused, true) {
+                Poll::Ready(())
+            } else {
+                Poll::Pending
+            }
+        })
+        .await;
+    }
+}
+
+/// Carte en cours de calcul, morceau par morceau.
+pub(crate) type FlowTask = Pin<Box<dyn Future<Output = FlowMap> + Send + Sync>>;
+
+/// Avance `task` jusqu'à sa prochaine pause ; la carte si elle est finie.
+pub(crate) fn advance(task: &mut FlowTask) -> Option<FlowMap> {
+    match task.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
+        Poll::Ready(map) => Some(map),
+        Poll::Pending => None,
+    }
+}
+
+/// Termine `task` d'une traite.
+pub(crate) fn finish(mut task: FlowTask) -> FlowMap {
+    loop {
+        if let Some(map) = advance(&mut task) {
+            return map;
         }
     }
 }
@@ -208,8 +262,18 @@ impl Layout {
         self.n[0] * self.n[1] * self.n[2]
     }
 
-    /// Remplit les cases (long : à faire dans un fil à part).
-    pub(crate) fn fill(self, scenery: &[Scenery3d]) -> Grid {
+    /// Calcul de l'écoulement d'un vent de direction `heading` (X, Z) sur un sol de rugosité
+    /// `z0`. Long : à finir dans un fil à part, ou à avancer image par image.
+    pub(crate) fn solve(self, scenery: Arc<Vec<Scenery3d>>, heading: Vec2, z0: f32) -> FlowTask {
+        Box::pin(async move {
+            let mut pace = Pace::default();
+            let grid = self.fill(&scenery, &mut pace).await;
+            FlowMap::solve(grid, heading, z0, &mut pace).await
+        })
+    }
+
+    /// Remplit les cases.
+    async fn fill(self, scenery: &[Scenery3d], pace: &mut Pace) -> Grid {
         let count = self.cells();
         let mut grid = Grid {
             origin: self.origin,
@@ -221,6 +285,10 @@ impl Layout {
         grid.lay_ground(scenery, &self.bounds, &self.roles);
         for ((s, b), role) in scenery.iter().zip(&self.bounds).zip(&self.roles) {
             if *role == Role::Obstacle {
+                let sides: [usize; 3] =
+                    std::array::from_fn(|a| grid.range(a, b.min[a], b.max[a], 1).len());
+                // Jusqu'à douze rayons par case.
+                pace.spend(12 * sides.iter().product::<usize>()).await;
                 grid.block(s, b);
             }
         }
@@ -437,17 +505,16 @@ fn diffuse(line: &mut [f32], links: &[f32], end: Option<f32>, work: &mut Vec<[f3
 }
 
 impl FlowMap {
-    /// Calcule l'écoulement d'un vent de direction `heading` (X, Z) sur un sol de rugosité `z0`.
-    pub(crate) fn solve(grid: Grid, heading: Vec2, z0: f32) -> Self {
+    async fn solve(grid: Grid, heading: Vec2, z0: f32, pace: &mut Pace) -> Self {
         let heading = heading.normalize_or(Vec2::X);
         let open = grid.openings();
-        let mut share = march(&grid, &open, heading, z0, 1.0);
+        let mut share = march(&grid, &open, heading, z0, 1.0, pace).await;
         // En remontant le vent : l'air n'entre pas dans une pièce d'où il ne peut pas sortir.
-        let exits = march(&grid, &open, -heading, z0, EXIT_MIXING);
+        let exits = march(&grid, &open, -heading, z0, EXIT_MIXING, pace).await;
         for (share, exit) in share.iter_mut().zip(exits) {
             *share *= (exit * 4.0).min(1.0);
         }
-        let air = conserve_mass(&grid, &open, &share, heading, z0);
+        let air = conserve_mass(&grid, &open, &share, heading, z0, pace).await;
         Self { grid, air, heading }
     }
 
@@ -506,7 +573,14 @@ impl FlowMap {
 }
 
 /// Part du vent libre qui reste en chaque case (0 : arrêté, 1 : intact), avant correction.
-fn march(grid: &Grid, open: &[Vec<f32>; 3], heading: Vec2, z0: f32, boost: f32) -> Vec<f32> {
+async fn march(
+    grid: &Grid,
+    open: &[Vec<f32>; 3],
+    heading: Vec2,
+    z0: f32,
+    boost: f32,
+    pace: &mut Pace,
+) -> Vec<f32> {
     let [nx, ny, nz] = grid.n;
     let [h, dy] = grid.step;
     let along_x = heading.x.abs() >= heading.y.abs();
@@ -550,6 +624,7 @@ fn march(grid: &Grid, open: &[Vec<f32>; 3], heading: Vec2, z0: f32, boost: f32) 
     };
     for order in 0..slices {
         let s = if forward { order } else { slices - 1 - order };
+        pace.spend(4 * width * ny).await;
         let before = (order > 0).then(|| if forward { s - 1 } else { s + 1 });
         for c in 0..width {
             let here = ground(s, c);
@@ -655,12 +730,13 @@ fn underground(grid: &Grid, slice: usize, column: usize, k: usize, along_x: bool
 }
 
 /// Corrige le moins possible le champ de départ pour qu'il conserve l'air (projection).
-fn conserve_mass(
+async fn conserve_mass(
     grid: &Grid,
     open: &[Vec<f32>; 3],
     share: &[f32],
     heading: Vec2,
     z0: f32,
+    pace: &mut Pace,
 ) -> Vec<[f32; 3]> {
     let [nx, ny, nz] = grid.n;
     let steps = [grid.step[0], grid.step[1], grid.step[0]];
@@ -723,6 +799,7 @@ fn conserve_mass(
         let relax = 1.0 + (omega - 1.0) * ((sweep + 1) as f32 / 8.0).min(1.0);
         for color in 0..2usize {
             for k in 0..ny {
+                pace.spend(strides[1] / 2).await;
                 for j in 0..nz {
                     let row = (k * nz + j) * nx;
                     let mut i = (k + j + color) % 2;
@@ -805,7 +882,25 @@ mod tests {
 
     fn flow(scenery: &[Scenery3d], heading: Vec2) -> FlowMap {
         let layout = Layout::new(scenery, &FlowLimits::default()).unwrap();
-        FlowMap::solve(layout.fill(scenery), heading, 0.05)
+        finish(layout.solve(Arc::new(scenery.to_vec()), heading, 0.05))
+    }
+
+    /// Sans fil disponible, la même carte arrive par petits morceaux.
+    #[test]
+    fn a_map_made_in_pieces_is_the_same() {
+        let scenery = Arc::new(vec![floor(), slab([0.0, 10.0, 0.0], [20.0, 20.0, 20.0])]);
+        let layout = || Layout::new(&scenery, &FlowLimits::default()).unwrap();
+        let cells = layout().cells();
+        let mut task = layout().solve(Arc::clone(&scenery), Vec2::X, 0.05);
+        let mut pieces = 1;
+        let map = loop {
+            if let Some(map) = advance(&mut task) {
+                break map;
+            }
+            pieces += 1;
+        };
+        assert!(pieces > SWEEPS * cells / STRIDE, "{pieces} morceaux");
+        assert_eq!(map.air, flow(&scenery, Vec2::X).air);
     }
 
     fn floor() -> Scenery3d {

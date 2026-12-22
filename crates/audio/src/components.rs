@@ -17,7 +17,7 @@ use se_physics::{BodyKind, Collider3d, ColliderShape3d, Physics3d, RigidBody3d};
 use serde::{Deserialize, Serialize};
 
 use crate::acoustics::{Aabb, Acoustics, Listener, Obstacle, WaterVolume, Zone, reverb_preset};
-use crate::geometry::Block;
+use crate::geometry::{Block, is_usable};
 use crate::surface::{DOOR_GAP, Surface};
 
 fn yes() -> bool {
@@ -258,7 +258,7 @@ pub(crate) fn holders<C: Component>(world: &World) -> Vec<EntityRef<'_>> {
 }
 
 fn listener_at(entity: &EntityRef<'_>, origin: DVec3) -> Option<Listener> {
-    let (position, right) = entity_pose_from(entity, origin)?;
+    let (position, right) = entity_pose_from(entity, origin).filter(|(p, _)| is_usable(*p))?;
     let Some(t) = entity.get::<Transform3d>() else {
         return Some(Listener::flat(position));
     };
@@ -350,7 +350,7 @@ pub fn refresh_acoustics_from(
     origin: DVec3,
 ) -> Vec<String> {
     let mut warnings = Vec::new();
-    let zones = collect_zones(world, origin, &mut warnings);
+    let mut zones = collect_zones(world, origin, &mut warnings);
     let waters = holders::<Water>(world)
         .iter()
         .filter_map(|e| {
@@ -362,7 +362,10 @@ pub fn refresh_acoustics_from(
             })
         })
         .collect();
-    let obstacles = collect_obstacles(world, origin, &mut warnings);
+    let mut obstacles = collect_obstacles(world, origin, &mut warnings);
+    // Une échelle ou une position illisible ferait échouer le calcul de tous les sons.
+    obstacles.retain(|o| o.block.is_usable());
+    zones.retain(|z| is_usable(z.bounds.center) && is_usable(z.bounds.half));
     if acoustics.same_walls(&obstacles) {
         acoustics.set_zones(zones, waters);
     } else {

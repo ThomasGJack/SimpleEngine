@@ -1057,6 +1057,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "bevy_ecs",
+ "bytemuck",
  "glam 0.34.3",
  "image 0.25.9",
  "mlua",
@@ -1080,6 +1081,7 @@ dependencies = [
  "se_debug",
  "se_destruction",
  "se_ecs",
+ "se_electric",
  "se_gameplay",
  "se_gas",
  "se_heat",
@@ -1103,7 +1105,9 @@ dependencies = [
  "se_resources",
  "se_script",
  "se_script_api",
+ "se_seasons",
  "se_shader",
+ "se_sky",
  "se_space",
  "se_starter",
  "se_terrain",
@@ -1824,6 +1828,7 @@ dependencies = [
  "se_deploy",
  "se_destruction",
  "se_ecs",
+ "se_electric",
  "se_gameplay",
  "se_gas",
  "se_heat",
@@ -1839,6 +1844,7 @@ dependencies = [
  "se_proc",
  "se_race",
  "se_render",
+ "se_render2d",
  "se_resources",
  "se_script",
  "se_script_api",
@@ -5668,6 +5674,7 @@ dependencies = [
  "se_ecs",
  "se_matter",
  "se_physics",
+ "se_sky",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -5955,6 +5962,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_electric"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_combat",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_heat",
+ "se_liquid",
+ "se_matter",
+ "se_physics",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "se_gamegen"
 version = "0.1.0"
 dependencies = [
@@ -5988,7 +6013,9 @@ dependencies = [
  "se_nav",
  "se_physics",
  "se_script",
+ "se_seasons",
  "se_senses",
+ "se_sky",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -6000,6 +6027,7 @@ version = "0.1.0"
 dependencies = [
  "bevy_ecs",
  "glam 0.34.3",
+ "se_audio",
  "se_command",
  "se_core",
  "se_destruction",
@@ -6163,6 +6191,7 @@ dependencies = [
  "se_deploy",
  "se_destruction",
  "se_ecs",
+ "se_electric",
  "se_gamegen",
  "se_gameplay",
  "se_gas",
@@ -6186,7 +6215,9 @@ dependencies = [
  "se_script_api",
  "se_senses",
  "se_shader",
+ "se_sky",
  "se_space",
+ "se_starter",
  "se_store",
  "se_terrain",
  "se_tilemap",
@@ -6438,7 +6469,9 @@ dependencies = [
  "rayon",
  "se_anim",
  "se_color",
+ "se_ecs",
  "se_shader",
+ "se_sky",
  "serde",
  "serde_json",
  "texture2ddecoder",
@@ -6490,6 +6523,7 @@ dependencies = [
  "se_core",
  "se_destruction",
  "se_ecs",
+ "se_electric",
  "se_gas",
  "se_heat",
  "se_i18n",
@@ -6521,6 +6555,21 @@ dependencies = [
  "se_senses",
  "se_ui",
  "se_vehicle",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "se_seasons"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_sky",
  "serde",
  "serde_json",
 ]
@@ -6561,6 +6610,16 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "toml",
+]
+
+[[package]]
+name = "se_sky"
+version = "0.1.0"
+dependencies = [
+ "glam 0.34.3",
+ "se_ecs",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -6765,6 +6824,7 @@ dependencies = [
  "se_liquid",
  "se_matter",
  "se_physics",
+ "se_sky",
  "serde",
  "serde_json",
 ]
@@ -6971,6 +7031,7 @@ dependencies = [
  "se_deploy",
  "se_destruction",
  "se_ecs",
+ "se_electric",
  "se_gameplay",
  "se_gas",
  "se_heat",
@@ -6991,6 +7052,7 @@ dependencies = [
  "se_script",
  "se_script_api",
  "se_shard",
+ "se_sky",
  "se_space",
  "se_starter",
  "se_terrain",

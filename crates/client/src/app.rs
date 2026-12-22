@@ -91,6 +91,7 @@ use winit::event::{
 };
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
+use winit::platform::run_on_demand::EventLoopExtRunOnDemand;
 use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
 
 #[path = "local_vr.rs"]
@@ -156,7 +157,7 @@ struct Options {
     /// Lance le jeu sans aucun mod.
     no_mods: bool,
     /// Phase 147 : dit si le système a détruit l'application en arrière-plan.
-    closed: Option<Box<dyn Fn() -> bool>>,
+    closed: Option<std::rc::Rc<dyn Fn() -> bool>>,
     /// Phase 132 : gyroscope du téléphone.
     motion: Option<crate::game_io::MotionSource>,
     /// Phase 89 : profil de mods, dépôt, modpack (code court) et mise à jour.
@@ -750,6 +751,7 @@ fn build_engine(options: &Options) -> Result<Engine> {
     se_wind::install_wind(&mut engine);
     se_space::install_space(&mut engine)?;
     se_heat::install_heat(&mut engine);
+    se_electric::install_electricity(&mut engine);
     se_destruction::register_destruction_components(&mut engine.registry)?;
     // Phase 119 : la casse et les corps mous entourent le pas de physique.
     se_destruction::install_physics_with_destruction(
@@ -770,6 +772,13 @@ fn build_engine(options: &Options) -> Result<Engine> {
     se_combat::install_melee(&mut engine)?;
     let count = engine.load_scene(&options.scene)?;
     assign_ids(&mut engine.world, &engine.registry);
+    se_script_api::start_scenes(
+        &mut engine.world,
+        &engine.registry,
+        &asset_root(options),
+        Some(&options.scene),
+        None,
+    );
     say!(
         "{ENGINE_NAME} {} — scène « {} » chargée : {count} entités, logique à {} Hz",
         se_core::ENGINE_VERSION,
@@ -1088,6 +1097,11 @@ struct App {
     /// Phase 147 : préparation du moteur 3D sur un autre fil ; vide sur un ordinateur, sauf
     /// avec la variable `SE_WARMUP` (essais).
     warmup: Option<crate::warmup::Warmup>,
+    /// Partie en ligne à ouvrir dans cette fenêtre quand le jeu en solo s'arrête (téléphone).
+    online: Option<Box<crate::net_game::NetSession>>,
+    /// Recherche de l'adresse du serveur, sur un autre fil : un téléphone sans réseau peut y
+    /// passer longtemps, et Android ferme un jeu qui ne répond plus.
+    joining: Option<std::thread::JoinHandle<Result<crate::net_game::NetOptions>>>,
     /// Phase 122 : dernière image montrée, redessinée pendant un tick long.
     shown: Option<Shown>,
     clock: DisplayClock,
@@ -1176,7 +1190,7 @@ fn print_script_logs(engine: &mut Engine, seq: &mut u64) {
 }
 
 /// Attente entre deux réveils d'un jeu en arrière-plan.
-const BACKGROUND_NAP: Duration = Duration::from_millis(250);
+pub(crate) const BACKGROUND_NAP: Duration = Duration::from_millis(250);
 /// Écran sans fréquence connue : 60 Hz.
 const DEFAULT_REFRESH: Duration = Duration::from_micros(16_667);
 const NO_WINDOW: &str = "fenêtre pas encore ouverte";
@@ -1260,8 +1274,9 @@ impl App {
             window: None,
             renderer: None,
             gpu: GpuRecovery::default(),
-            warmup: (cfg!(target_os = "android") || std::env::var_os("SE_WARMUP").is_some())
-                .then(crate::warmup::Warmup::default),
+            warmup: crate::warmup::like_a_phone().then(crate::warmup::Warmup::default),
+            online: None,
+            joining: None,
             shown: None,
             clock: DisplayClock::default(),
             ticked: None,
@@ -1658,7 +1673,7 @@ impl App {
         let (w, h) = renderer.size();
         let aspect = w.max(1) as f32 / h.max(1) as f32;
         if !self.camera_fitted {
-            self.camera = crate::view2d::fit_camera(&content, aspect, None, None);
+            self.camera = crate::view2d::default_view(content.bounds(), aspect);
             self.camera_fitted = true;
         }
         if let Some((center, height)) = script_view {
@@ -1744,14 +1759,9 @@ impl App {
             return Ok((status, picture));
         }
         if !self.camera_fitted {
-            if let Some((min, max)) = sprite_bounds(&sprites) {
-                let size = (max - min).max(Vec2::splat(1.0));
-                let aspect = {
-                    let (w, h) = renderer.size();
-                    w.max(1) as f32 / h.max(1) as f32
-                };
-                self.camera = Camera2d::new((min + max) * 0.5, (size.y.max(size.x / aspect)) * 1.1);
-            }
+            let (w, h) = renderer.size();
+            let aspect = w.max(1) as f32 / h.max(1) as f32;
+            self.camera = crate::view2d::default_view(sprite_bounds(&sprites), aspect);
             self.camera_fitted = true;
         }
         if let Some((center, height)) =
@@ -1952,9 +1962,35 @@ impl App {
         {
             event_loop.exit();
         }
-        // Phase 171 : le menu rejoint la partie en ligne, dans une nouvelle fenêtre.
+        // Phase 171 : le menu rejoint la partie en ligne, dans une nouvelle fenêtre ; un
+        // téléphone n'en a qu'une, la partie en ligne la reprend.
         let online = |e: &se_ui::FlowEvent| matches!(e, se_ui::FlowEvent::Action { action, .. } if action == "online");
-        if events.iter().any(online) {
+        if events.iter().any(online) && crate::warmup::like_a_phone() {
+            match self.options.game.clone() {
+                Some(game) if self.joining.is_none() => {
+                    say!("connexion à la partie en ligne…");
+                    self.joining = Some(std::thread::spawn(move || {
+                        crate::net_game::phone_options(&game)
+                    }));
+                }
+                Some(_) => {}
+                None => say!("partie en ligne : lancer le jeu avec --project"),
+            }
+        }
+        if let Some(joining) = self.joining.take_if(|joining| joining.is_finished()) {
+            let joined = joining
+                .join()
+                .unwrap_or_else(|_| Err(anyhow::anyhow!("recherche du serveur interrompue")))
+                .and_then(crate::net_game::NetSession::new);
+            match joined {
+                Ok(session) => {
+                    self.online = Some(Box::new(session));
+                    event_loop.exit();
+                }
+                Err(e) => say!("partie en ligne : {e:#}"),
+            }
+        }
+        if events.iter().any(online) && !crate::warmup::like_a_phone() {
             let joined = crate::net_game::online_args(
                 self.options.game.as_ref(),
                 self.options.project.as_deref(),
@@ -2449,7 +2485,7 @@ impl ApplicationHandler for App {
 }
 
 /// Le bouton « Retour » d'un téléphone fait ce que fait Échap : fermer un menu, ou le jeu.
-fn back_as_escape(mut event: KeyEvent) -> KeyEvent {
+pub(crate) fn back_as_escape(mut event: KeyEvent) -> KeyEvent {
     if event.logical_key == Key::Named(NamedKey::BrowserBack) {
         event.logical_key = Key::Named(NamedKey::Escape);
         event.physical_key = PhysicalKey::Code(KeyCode::Escape);
@@ -2484,10 +2520,10 @@ fn run_with_window(
         let mut app = host.close();
         return save_if_asked(&mut app.engine, app.options.save.as_deref());
     }
-    let event_loop = open_event_loop()?;
+    let mut event_loop = open_event_loop()?;
     event_loop.set_control_flow(ControlFlow::Poll);
     let mut app = App::new(options, engine, mcp, streamer, asset_server);
-    event_loop.run_app(&mut app)?;
+    event_loop.run_app_on_demand(&mut app)?;
     if let Err(e) = crate::player_data::close(&mut app.engine.world) {
         say!("données du joueur : {e}");
     }
@@ -2513,6 +2549,12 @@ fn run_with_window(
         app.models.len()
     );
     say!("{}", app.pacing.report());
+    if let Some(session) = app.online.take() {
+        let closed = app.options.closed.clone();
+        // La fenêtre et la carte graphique sont rendues avant que la partie en ligne les prenne.
+        drop(app);
+        return crate::net_game::run_session(*session, &mut event_loop, closed, true);
+    }
     Ok(())
 }
 
@@ -2620,17 +2662,24 @@ pub fn run_android(
         std::io::copy(&mut pak, &mut file).context("copie des données du jeu impossible")?;
         Ok(())
     })?;
-    let mut options = Options {
-        no_mods: true,
-        closed: Some(Box::new(closed)),
-        motion: Some(motion),
-        ..Options::default()
-    };
-    options.use_game(Some(game))?;
-    run_with_window(options, || {
+    let open_event_loop = || {
         EventLoop::builder()
             .with_android_app(android)
             .build()
             .context("création de la boucle d'événements impossible")
-    })
+    };
+    let closed: std::rc::Rc<dyn Fn() -> bool> = std::rc::Rc::new(closed);
+    let multiplayer = game.project.multiplayer.as_ref();
+    if multiplayer.is_some_and(|m| !m.menu) {
+        let session = crate::net_game::NetSession::new(crate::net_game::phone_options(&game)?)?;
+        return crate::net_game::run_session(session, &mut open_event_loop()?, Some(closed), false);
+    }
+    let mut options = Options {
+        no_mods: true,
+        closed: Some(closed),
+        motion: Some(motion),
+        ..Options::default()
+    };
+    options.use_game(Some(game))?;
+    run_with_window(options, open_event_loop)
 }

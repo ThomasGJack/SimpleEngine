@@ -39,6 +39,7 @@ mod reverb;
 mod room;
 mod settings;
 mod spatial;
+mod stream;
 mod strip;
 mod surface;
 mod voice;

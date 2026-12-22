@@ -5,6 +5,14 @@ use glam::{Quat, Vec3};
 
 use crate::acoustics::Aabb;
 
+/// Plus loin (m), une position vient d'un calcul raté : les distances n'y veulent plus rien dire.
+const FARTHEST: f32 = 1e7;
+
+/// `true` si `p` est un endroit ou une taille avec lesquels on peut calculer.
+pub(crate) fn is_usable(p: Vec3) -> bool {
+    p.abs().cmplt(Vec3::splat(FARTHEST)).all()
+}
+
 /// Boîte orientée (centre, demi-tailles, rotation).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Block {
@@ -35,6 +43,11 @@ impl Block {
             half: size.abs() * 0.5,
             rotation,
         }
+    }
+
+    /// `true` si le son peut la rencontrer : place, taille et orientation lisibles.
+    pub(crate) fn is_usable(&self) -> bool {
+        is_usable(self.center) && is_usable(self.half) && self.rotation.is_finite()
     }
 
     /// Boîte alignée qui l'entoure.

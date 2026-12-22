@@ -179,10 +179,11 @@ type FoundEntity = (
     Option<NetId>,
     NetPose,
     bool,
-    (bool, bool),
+    bool,
     Option<f32>,
     u32,
     Option<f32>,
+    bool,
 );
 
 /// Jeton de session (hex, 128 bits), renvoyé par le client pour reprendre sa partie.
@@ -505,10 +506,10 @@ struct Tracked {
     key: StateKey,
     /// Cellule de la grille AOI.
     cell: Cell,
+    /// Étendue vue de partout (forêt, lac : phase 162) : connue quelle que soit la distance.
+    wide: bool,
     /// Couche (phase 34).
     layer: u32,
-    /// Connue de tous, même au loin ([`Everywhere`], phase 167).
-    everywhere: bool,
     /// Importance réseau (phase 35).
     importance: f32,
     /// Ticks depuis le dernier mouvement (priorité, phase 35).
@@ -518,6 +519,36 @@ struct Tracked {
     /// Position qui décide de la zone d'intérêt : celle de l'ancêtre le plus haut pour un
     /// objet attaché (phase 110), pour qu'une voiture et ses roues entrent et sortent ensemble.
     anchor: Vec2,
+}
+
+/// La date n'est plus celle que chaque client a calculée depuis le dernier envoi (phase 162).
+fn date_departs(
+    last: Option<se_ecs::YearClock>,
+    now: Option<se_ecs::YearClock>,
+    elapsed: f32,
+) -> bool {
+    match (last, now) {
+        (None, None) => false,
+        (Some(last), Some(now)) => {
+            let passed = if last.seconds_per_day > 0.0 {
+                f64::from(elapsed / last.seconds_per_day)
+            } else {
+                0.0
+            };
+            last.seconds_per_day != now.seconds_per_day
+                || last.latitude != now.latitude
+                || (now.day - last.day - passed).abs() > 0.5
+        }
+        _ => true,
+    }
+}
+
+impl Tracked {
+    /// À garder pour un spectateur de la cellule `cell`, qui regarde aussi autour de `second`.
+    fn near(&self, cell: Cell, second: Option<Cell>) -> bool {
+        let close = |to: Cell| AoiGrid::cell_distance(self.cell, to) <= LEAVE_RADIUS;
+        self.wide || close(cell) || second.is_some_and(close)
+    }
 }
 
 /// Phase 110 : liens entre entités répliquées, recalculés à chaque tick. Vide (et sans coût)
@@ -796,7 +827,7 @@ pub struct NetServer {
     /// Phase 38 : sockets des joueurs navigateur (leur runtime vit avec le serveur).
     web: web::WebSockets,
     /// Dernier environnement envoyé et ticks depuis (phase 22).
-    environment_sent: Option<(se_ecs::Environment, u32)>,
+    environment_sent: Option<(se_ecs::Environment, Option<Box<se_ecs::LivingSky>>, u32)>,
     /// Phase 36 : chat et voix reçus des joueurs, lus par `se_chat` / `se_voice`.
     social: SocialInbox,
     /// Phase 100 : messages fiables gardés pour entraîner le dictionnaire zstd.
@@ -944,6 +975,17 @@ fn set_pose(world: &mut World, entity: Entity, pose: &NetPose) {
     } else if let Some(mut t) = world.get_mut::<Transform>(entity) {
         *t = pose.transform;
     }
+}
+
+/// `Environment` du monde et son ciel vivant (phase 159).
+fn environment_of(
+    world: &mut World,
+) -> Option<(se_ecs::Environment, Option<Box<se_ecs::LivingSky>>)> {
+    world
+        .query::<(&se_ecs::Environment, Option<&se_ecs::LivingSky>)>()
+        .iter(world)
+        .next()
+        .map(|(env, sky)| (*env, sky.cloned().map(Box::new)))
 }
 
 impl NetServer {
@@ -1553,17 +1595,12 @@ impl NetServer {
     /// [`ENVIRONMENT_RESYNC_TICKS`] ticks. À appeler après chaque tick (`step` = durée d'un
     /// tick en secondes). Renvoie `true` si un envoi a eu lieu.
     pub fn sync_environment(&mut self, world: &mut World, step: f32) -> bool {
-        let Some(env) = world
-            .query::<&se_ecs::Environment>()
-            .iter(world)
-            .next()
-            .copied()
-        else {
+        let Some((env, sky)) = environment_of(world) else {
             self.environment_sent = None;
             return false;
         };
         let due = match &mut self.environment_sent {
-            Some((last, ticks)) => {
+            Some((last, last_sky, ticks)) => {
                 *ticks += 1;
                 let changed = last.weather != env.weather
                     || last.season != env.season
@@ -1571,7 +1608,9 @@ impl NetServer {
                     || last.gusts != env.gusts
                     || last.roughness != env.roughness
                     || last.day_length != env.day_length
-                    || (last.snow - env.snow).abs() > 0.1
+                    || date_departs(last.year, env.year, *ticks as f32 * step)
+                    // Avec une date, la neige vient du climat du serveur : le client l'attend.
+                    || (last.snow - env.snow).abs() > if env.year.is_some() { 0.03 } else { 0.1 }
                     // Heure changée à la main (pas seulement avancée).
                     || {
                         let expected = *ticks as f32 * step * 24.0
@@ -1580,15 +1619,25 @@ impl NetServer {
                         last.day_length > 0.0 && delta.min(24.0 - delta) > 0.05
                             || last.day_length <= 0.0 && last.time_of_day != env.time_of_day
                     };
-                changed || *ticks >= ENVIRONMENT_RESYNC_TICKS
+                // Phase 159 : le ciel que chaque client a dû calculer depuis le dernier envoi.
+                if let Some(sky) = last_sky {
+                    sky.advance(step, &env);
+                }
+                let other_sky = match (&last_sky, &sky) {
+                    (Some(expected), Some(sky)) => sky.departs_from(expected),
+                    (None, None) => false,
+                    _ => true,
+                };
+                changed || other_sky || *ticks >= ENVIRONMENT_RESYNC_TICKS
             }
             None => true,
         };
         if due {
-            self.environment_sent = Some((env, 0));
+            self.environment_sent = Some((env, sky.clone(), 0));
             self.broadcast(&ServerMessage::Environment {
                 environment: env,
                 tick: self.tick(),
+                sky,
             });
         }
         due
@@ -1596,18 +1645,14 @@ impl NetServer {
 
     /// Envoie l'`Environment` actuel du monde à un joueur qui vient d'arriver.
     pub fn send_environment(&mut self, client_id: u64, world: &mut World) {
-        if let Some(env) = world
-            .query::<&se_ecs::Environment>()
-            .iter(world)
-            .next()
-            .copied()
-        {
+        if let Some((environment, sky)) = environment_of(world) {
             let tick = self.tick();
             self.send_reliable(
                 client_id,
                 &ServerMessage::Environment {
-                    environment: env,
+                    environment,
                     tick,
+                    sky,
                 },
             );
         }
@@ -2710,19 +2755,32 @@ impl NetServer {
             Option<&NetId>,
             Option<&Transform>,
             Option<&Transform3d>,
-            (
-                bevy_ecs::query::Has<Player>,
-                bevy_ecs::query::Has<Everywhere>,
-            ),
+            bevy_ecs::query::Has<Player>,
             Option<&NetImportance>,
             Option<&Layer>,
             Option<&NetAudible>,
+            (
+                bevy_ecs::query::Has<se_ecs::Planting>,
+                bevy_ecs::query::Has<se_ecs::Water>,
+                bevy_ecs::query::Has<Everywhere>,
+            ),
         )>();
         let mut any_3d = self.config.is_3d();
         let found: Vec<FoundEntity> = query
             .iter(world)
             .map(
-                |(e, _, id, t, t3, (player, everywhere), importance, layer, audible)| {
+                |(
+                    e,
+                    _,
+                    id,
+                    t,
+                    t3,
+                    player,
+                    importance,
+                    layer,
+                    audible,
+                    (plants, water, everywhere),
+                )| {
                     let pose = match t3 {
                         Some(t3) => {
                             any_3d = true;
@@ -2735,10 +2793,11 @@ impl NetServer {
                         id.copied(),
                         pose,
                         player && t3.is_some(),
-                        (player, everywhere),
+                        player,
                         importance.map(|i| i.0),
                         layer.map_or(DEFAULT_LAYER, |l| l.0),
                         audible.map(|a| a.0),
+                        plants || water || everywhere,
                     )
                 },
             )
@@ -2751,8 +2810,7 @@ impl NetServer {
         let mut alive = HashSet::with_capacity(found.len());
         let mut moved = Vec::new();
         let mut attached: Vec<(u32, Entity)> = Vec::new();
-        for (entity, id, pose, avatar, kind, forced, layer, audible) in found {
-            let (is_player, everywhere) = kind;
+        for (entity, id, pose, avatar, is_player, forced, layer, audible, wide) in found {
             let net_id = match id {
                 Some(id) => id.0,
                 None => {
@@ -2798,14 +2856,13 @@ impl NetServer {
                     let flags = avatar_flag | if moving { FLAG_MOVING } else { 0 };
                     let key = key_of(transform.translation, height, transform.rotation, flags);
                     // Un changement de couche est traité comme un changement de cellule.
-                    if entry.cell != cell || entry.layer != layer || entry.everywhere != everywhere
-                    {
+                    if entry.cell != cell || entry.layer != layer || entry.wide != wide {
                         moved.push((net_id, cell));
                     }
                     entry.layer = layer;
-                    entry.everywhere = everywhere;
                     entry.anchor = anchor;
                     entry.audible = audible;
+                    entry.wide = wide;
                     if (entry.key.0, entry.key.1) == (key.0, key.1) {
                         entry.idle_ticks = entry.idle_ticks.saturating_add(1);
                     } else {
@@ -2846,10 +2903,10 @@ impl NetServer {
                             key,
                             cell,
                             layer,
-                            everywhere,
                             importance: forced.unwrap_or_else(|| default_importance(is_player, 0)),
                             idle_ticks: 0,
                             audible,
+                            wide,
                             anchor,
                         },
                     );

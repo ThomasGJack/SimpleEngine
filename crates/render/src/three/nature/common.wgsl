@@ -186,7 +186,9 @@ fn clouds(ro: vec3<f32>, rd: vec3<f32>) -> vec4<f32> {
     var color = vec3<f32>(0.0);
     // Éclat autour du soleil (diffusion vers l'avant).
     let forward = 1.0 + 1.5 * pow(max(dot(rd, sun), 0.0), 8.0);
-    let jitter = hash21(rd.xz * 4000.0) * seg;
+    // Direction arrondie : le hasard ne change pas avec le dernier chiffre de `rd`, qui dépend du
+    // point d'où l'image est mesurée (phase 113).
+    let jitter = hash21(floor(rd.xz * 4000.0)) * seg;
     for (var i = 0; i < steps; i++) {
         let p = ro + rd * (t0 + jitter + seg * f32(i));
         let h = (p.y - bottom) / (top - bottom);

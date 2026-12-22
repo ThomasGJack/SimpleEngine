@@ -238,6 +238,17 @@ fn a_game_saved_on_one_pc_is_resumed_on_the_other_from_the_screens() {
     assert!(laptop.shows("Oui, effacer"));
     laptop.press("creator.keep");
     assert!(laptop.shows("creator.load:partie-1"));
+    // Une partie d'une version plus récente du jeu n'est ni écrasée, ni dite « à jour ».
+    let newer = dir.join("fixe/saves/partie-2.sesave");
+    std::fs::write(&newer, r#"{ "version": 99 }"#).unwrap();
+    home.press("saves");
+    home.wait_for("Partie « partie-2 » non envoyée");
+    home.press("creator.save");
+    home.wait_for("creator.load:partie-3");
+    assert_eq!(
+        std::fs::read_to_string(&newer).unwrap(),
+        r#"{ "version": 99 }"#
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 

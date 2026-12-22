@@ -1,5 +1,6 @@
 //! Côté moteur : exécution des outils MCP sur le monde (fil du moteur uniquement).
 
+use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
 use se_command::{
@@ -9,7 +10,7 @@ use se_command::{
 use se_core::{Engine, SceneFile};
 use se_ecs::bevy_ecs::{entity::Entity, world::World};
 use se_ecs::{Name, PARENT, Parent, SerializedComponents, children_of};
-use se_resources::{ResourceManager, ResourceManifest};
+use se_resources::{ResourceManager, ResourceManifest, Side};
 use se_script::{ScriptError, ScriptHost};
 use serde_json::{Map, Value, json};
 
@@ -141,6 +142,59 @@ pub(crate) fn screenshot_request(args: &Map<String, Value>) -> Result<Screenshot
             .map(|v| v as f32),
     };
     Ok(request)
+}
+
+/// Assets de la scène remplacés à l'écran, à la suite du compte rendu d'une capture.
+fn missing_in_scene(world: &mut World) -> String {
+    let Some(list) = world.get_resource::<se_core::MissingAssets>().cloned() else {
+        return String::new();
+    };
+    if list.0.is_empty() {
+        return String::new();
+    }
+    let mut out = String::new();
+    let mut query = world.query::<(
+        Option<&se_ecs::Name>,
+        se_ecs::bevy_ecs::query::AnyOf<(&se_ecs::Sprite, &se_ecs::Model3d)>,
+    )>();
+    let mut users: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for (name, (sprite, model)) in query.iter(world) {
+        let paths = [
+            sprite.map(|s| s.image.as_str()),
+            model.map(|m| m.model.as_str()),
+        ];
+        for path in paths.into_iter().flatten() {
+            if let Some((path, _)) = list.0.get_key_value(path) {
+                let name = name.map_or("sans nom", |n| n.0.as_str());
+                users.entry(path).or_default().push(format!("« {name} »"));
+            }
+        }
+    }
+    for (path, mut names) in users {
+        let more = names.len().saturating_sub(3);
+        names.truncate(3);
+        let more = if more > 0 {
+            format!(" et {more} autre(s)")
+        } else {
+            String::new()
+        };
+        out.push_str(&format!(
+            "\nATTENTION, en rose vif à l'écran : {} (utilisé par {}{more})",
+            list.0[path],
+            names.join(", ")
+        ));
+    }
+    out
+}
+
+/// Scène 2D sans caméra.
+fn no_camera_2d(world: &mut World) -> bool {
+    use se_ecs::bevy_ecs::prelude::With;
+    let mut sprites = world.query_filtered::<(), With<se_ecs::Sprite>>();
+    let mut models = world.query_filtered::<(), With<se_ecs::Model3d>>();
+    sprites.iter(world).next().is_some()
+        && models.iter(world).next().is_none()
+        && se_script_api::camera::view_2d(world, 1.0).is_none()
 }
 
 impl ToolContext<'_> {
@@ -440,7 +494,10 @@ impl ToolContext<'_> {
         let origin = format!("« {rel} »");
         let scene = SceneFile::from_json(&text, &origin).map_err(|e| e.to_string())?;
         let count = self.replace_scene(client, "load_scene", &origin, scene)?;
-        let summary = format!("scène « {rel} » chargée : {count} entités");
+        let summary = format!(
+            "scène « {rel} » chargée : {}",
+            se_command::count(count, "entité")
+        );
         Ok((vec![ToolContent::Text(summary.clone())], summary))
     }
 
@@ -565,8 +622,19 @@ impl ToolContext<'_> {
                 .to_png()
                 .map_err(|e| e.to_string())?;
         }
+        let mut missing = missing_in_scene(&mut self.engine.world);
+        if request.center.is_none()
+            && request.view_height.is_none()
+            && no_camera_2d(&mut self.engine.world)
+        {
+            missing.push_str(
+                "\nAucune Camera2d dans la scène : le jeu montrera cette vue (10 m de haut autour du \
+                 centre, ou tout le décor de départ). Pour la choisir : une entité avec Transform et \
+                 Camera2d",
+            );
+        }
         let summary = format!(
-            "capture {}×{} ({} octets), tick {}{}",
+            "capture {}×{} ({} octets), tick {}{}{missing}",
             request.width,
             request.height,
             png.len(),
@@ -810,8 +878,8 @@ impl ToolContext<'_> {
         let rel = arg_str(args, "path")?.to_owned();
         let source = arg_str(args, "source")?.to_owned();
         let confirm = confirmed(args);
+        let (path, elsewhere) = self.script_file(&rel)?;
         self.with_host(|host| {
-            let path = safe_path(host.root(), &rel, "luau")?;
             host.check(&rel, &source).map_err(|e| format!("script non écrit : {e}"))?;
             if path.exists() && !confirm {
                 return Err(format!(
@@ -822,6 +890,17 @@ impl ToolContext<'_> {
                 std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
             }
             std::fs::write(&path, &source).map_err(|e| format!("écriture impossible : {e}"))?;
+            if elsewhere {
+                let summary = format!(
+                    "script « {rel} » écrit : il tourne sur le serveur du jeu, qui le recharge aussitôt s'il est lancé (play_multiplayer)"
+                );
+                return Ok((vec![ToolContent::Text(summary.clone())], summary));
+            }
+            // Le serveur a pour dossier de scripts celui des ressources.
+            let rel = path.strip_prefix(host.root()).map_or_else(
+                |_| rel.clone(),
+                |p| p.to_string_lossy().replace('\\', "/"),
+            );
             let summary = match host.reload(&rel) {
                 Ok(()) => format!("script « {rel} » écrit et chargé"),
                 // Script d'une ressource arrêtée (ou d'un autre côté) : écrit, chargé plus tard.
@@ -884,9 +963,11 @@ impl ToolContext<'_> {
         f: impl FnOnce(&mut ResourceManager, &mut ScriptHost) -> Result<R, String>,
     ) -> Result<R, String> {
         let world = &mut self.engine.world;
-        let mut manager = world
-            .remove_non_send::<ResourceManager>()
-            .ok_or("ressources désactivées : lancez le moteur avec --resources DOSSIER")?;
+        let mut manager = world.remove_non_send::<ResourceManager>().ok_or(
+            "les ressources tournent sur le serveur du jeu, pas ici : play_multiplayer le lance et \
+             il recharge leurs scripts dès que write_script les change (moteur seul : option \
+             --resources DOSSIER)",
+        )?;
         let Some(mut host) = world.remove_non_send::<ScriptHost>() else {
             world.insert_non_send(manager);
             return Err(
@@ -899,8 +980,37 @@ impl ToolContext<'_> {
         result
     }
 
+    /// Comme [`Self::with_resources`] ; sans serveur ici (éditeur), sur le dossier
+    /// `resources/` du projet.
+    fn with_resource_files<R>(
+        &mut self,
+        f: impl FnOnce(&mut ResourceManager) -> Result<R, String>,
+    ) -> Result<R, String> {
+        if self
+            .engine
+            .world
+            .get_non_send::<ResourceManager>()
+            .is_some()
+        {
+            return self.with_resources(|manager, _| f(manager));
+        }
+        let mut manager = ResourceManager::scan(self.assets_root.join("resources"), Side::Server)
+            .map_err(|e| e.to_string())?;
+        f(&mut manager)
+    }
+
     fn list_resources(&mut self) -> Out {
-        self.with_resources(|manager, _| {
+        let none = self
+            .engine
+            .world
+            .get_non_send::<ResourceManager>()
+            .is_none()
+            && !self.assets_root.join("resources").is_dir();
+        if none {
+            let value = json!({ "resources": [] });
+            return Ok((vec![json_text(&value)], "aucune ressource".to_owned()));
+        }
+        self.with_resource_files(|manager| {
             manager.refresh().map_err(|e| e.to_string())?;
             let list = manager.list();
             let value = json!({
@@ -959,7 +1069,7 @@ impl ToolContext<'_> {
         manifest.server_scripts = list("server_scripts")?;
         manifest.client_scripts = list("client_scripts")?;
         manifest.shared_scripts = list("shared_scripts")?;
-        self.with_resources(|manager, _| {
+        self.with_resource_files(|manager| {
             let dir = manager.create(&manifest).map_err(|e| e.to_string())?;
             let name = &manifest.name;
             let summary = format!(
@@ -1076,9 +1186,11 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_materials(client, other, args) => out,
             other if let Some(out) = self.call_matter(client, other, args) => out,
             other if let Some(out) = self.call_fire(client, other, args) => out,
+            other if let Some(out) = self.call_living_sky(client, other, args) => out,
             other if let Some(out) = self.call_liquid(client, other, args) => out,
             other if let Some(out) = self.call_gas(client, other, args) => out,
             other if let Some(out) = self.call_heat(client, other, args) => out,
+            other if let Some(out) = self.call_electric(client, other, args) => out,
             other if let Some(out) = self.call_destruction(client, other, args) => out,
             other if let Some(out) = self.call_wind(client, other, args) => out,
             other if let Some(out) = self.call_space(client, other, args) => out,
@@ -1108,13 +1220,9 @@ impl ToolContext<'_> {
             other if let Some(out) = crate::mods::call(self.assets_root, other, args) => out,
             other if let Some(out) = crate::mod_tools::call(self.assets_root, other, args) => out,
             other => crate::game_data::call(self.assets_root, other, args).unwrap_or_else(|| {
-                Err(format!(
-                    "outil « {other} » inconnu ; outils : {}",
-                    crate::all_tools(&self.engine.world)
-                        .iter()
-                        .map(|t| t.name)
-                        .collect::<Vec<_>>()
-                        .join(", ")
+                Err(crate::catalog::unknown_tool(
+                    crate::all_tools(&self.engine.world),
+                    other,
                 ))
             }),
         }
@@ -1136,6 +1244,14 @@ fn logged_params(args: &Map<String, Value>) -> Value {
     Value::Object(params)
 }
 
+/// Met dans le projet les fichiers fournis avec le moteur dont un outil a besoin : un projet neuf
+/// n'a pas les personnages ni les modèles de foule.
+pub(crate) fn bring(assets: &Path, rel: &str) -> Result<(), String> {
+    se_starter::bring_engine_asset(assets, rel)
+        .map(|_| ())
+        .map_err(|e| format!("copie de « {rel} » dans le projet impossible : {e}"))
+}
+
 /// Exécute une requête MCP, la note dans le journal IA et envoie la réponse.
 pub fn handle_request(ctx: &mut ToolContext<'_>, request: McpRequest) {
     let McpRequest {
@@ -1144,15 +1260,23 @@ pub fn handle_request(ctx: &mut ToolContext<'_>, request: McpRequest) {
         args,
         reply,
     } = request;
+    let app = ctx.engine.world.get_resource::<crate::AppTools>();
+    let ignored = crate::bounds::schema_of(&tool)
+        .or_else(|| app?.0.iter().find(|d| d.name == tool).map(|d| &d.schema))
+        .and_then(|schema| crate::bounds::unknown_args(&tool, schema, &args));
     let result: ToolReply = match crate::bounds::check_tool(&tool, &args)
         .and_then(|()| ctx.call(&client, &tool, &args))
     {
-        Ok((content, summary)) => {
+        Ok((mut content, summary)) => {
             ctx.log
                 .push(&client, &tool, logged_params(&args), Ok(summary));
+            content.extend(ignored.map(ToolContent::Text));
             Ok(content)
         }
-        Err(message) => {
+        Err(mut message) => {
+            if let Some(ignored) = ignored {
+                message = format!("{message}. {ignored}");
+            }
             ctx.log
                 .push(&client, &tool, logged_params(&args), Err(message.clone()));
             Err(message)

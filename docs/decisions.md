@@ -982,6 +982,24 @@ Limites connues, à reprendre par la phase indiquée : destruction et corps mous
 
 Limites connues : un objet de plusieurs dizaines de mètres est calculé grossièrement ; l'eau ne s'évapore qu'à l'ébullition ; jeter de l'eau sur une huile en feu ne projette rien ; une forme creuse est ramenée à une boîte de même volume et de même surface ; un feu de bois à plus de 25 cm d'un rideau ne l'allume pas toujours, comme en vrai.
 
+## Électricité (phase 155) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Emplacement | Résistivités dans `se_matter`, calcul dans un crate `se_electric` | Même découpage que la chaleur |
+| Courant alternatif | Représenté par sa valeur efficace, comme un courant continu | C'est ce que lit un multimètre ; suivre 50 périodes par seconde n'apporterait rien au jeu |
+| Calcul | Analyse nodale, factorisation creuse LDLᵀ écrite ici ; chaque circuit séparé est résolu à part, et une coupure ne refait que les colonnes de son quartier, au bit près comme un calcul complet. Un appareil ou un câble stable n'est plus avancé ni mesuré | Aucune dépendance ; une ville au repos ne coûte presque rien |
+| Câble à deux fils | Un seul câble porte l'aller et le retour ; `wires: 1` pour un fil simple | Un débutant branche une lampe en un geste, un montage de laboratoire reste possible |
+| Chaleur d'un câble | Le métal chauffe d'abord, sa gaine ensuite ; fusion à 160 °C (CEI 60364), feu à 395 °C | Un court-circuit d'une demi-seconde retrouve le facteur 115 de la norme à 12 % près (128) |
+| Fusible, disjoncteur | Courbe thermique : ne coupe pas à 1,13 fois son calibre, coupe à 1,45 fois | Un câble trop fin fond avant que sa protection trop grosse ne saute : c'est son contact qui la fait sauter |
+| Corps humain | Résistance selon la tension (CEI 60479), dose I²t de Dalziel ; blessure en proportion de la dose mortelle | Le différentiel de 30 mA sauve, comme en vrai |
+| Nageur | La tension baisse comme l'inverse de la distance à l'appareil | Mortel tout près, inoffensif à trois mètres |
+| Aimants | Champ d'un cylindre sur son axe et force B²A/2µ₀, saturation du fer à 1,8 T ; dipôles entre deux aimants | Suffisant à un jeu, sans calcul de champ dans tout l'espace |
+| Réseau | Le serveur envoie `Power`, arrondi à quatre chiffres ; les clients ne calculent aucun circuit | Même coupure pour tous |
+| Objet branché mais mal placé | Le câble est ignoré, avec une phrase dans `problems` | Rien ne s'arrête pour une erreur de branchement |
+
+Limites connues : pas de condensateur, de bobine ni de décalage de phase ; une clôture sous tension est au même potentiel partout ; un moteur n'a qu'une vitesse par tension.
+
 ## Vent réel (phase 158) — 2026-12-22
 
 | Sujet | Décision | Raison |
@@ -996,16 +1014,18 @@ Limites connues : un objet de plusieurs dizaines de mètres est calculé grossi�
 | Drapeaux, vêtements | Simulés à l'écran par `se_cloth`, avec la force d'une plaque inclinée ; le battement est une onde de travers qui descend le vent | Une surface seule ne bat pas : son sillage n'est pas calculé. L'amplitude est donc approchée, pas prédite |
 | Fluides et vent | `se_liquid` ajoute sa force au lieu d'écraser celle des autres | Un bateau reçoit l'eau et le vent |
 | Son | Fabriqué par calcul : pression en `U³` (Curle), sifflement à la fréquence de Strouhal | Aucun fichier à fournir, et le son suit la rafale |
+| Orages (phase 159) | Chaque averse étale au sol un air froid, fort au bord de la pluie (environ 15 m/s sous 50 mm/h), le plus rapide vers 50 m, nul au-dessus de 1 500 m ; il s'ajoute au vent, freiné par les mêmes abris | Fonction pure du ciel : tous les clients le sentent au même endroit. Sans averse, rien n'est calculé |
+| Altitude (phase 159) | Loi logarithmique jusqu'à 300 m, puis passage continu, à 1 000 m, au vent qui pousse les nuages | Un avion dans un nuage avance avec lui |
 | Personnages | `F = ½ ρ S v²` avec `S` = 0,75 m² (adulte habillé), retenue par les semelles `G = µ m g` ; au-delà, glissade à `(F − G) / m` ; inclinaison `tan θ = F / (m g)` | Lois vérifiées par formule ; un adulte de 75 kg glisse à 34 m/s, l'ordre de grandeur observé en ouragan |
 | Marche contre le vent | Vitesse réduite de la part `F / G` que les semelles emploient déjà, `F` étant comptée en plus du frein de l'air calme (de même pendant un saut) | Simple et continue jusqu'à l'arrêt ; dans le dos, le vent ne fait pas marcher plus vite |
-| Joueurs en ligne | Vent moyen, sans rafales ; l'élan donné par le vent voyage dans l'état de marche | Aucune correction mesurée à 62 m/s avec 100 ms de latence. Le client navigateur, qui n'a pas le champ de vent, est corrigé par le serveur |
+| Joueurs en ligne | Vent moyen, sans rafales ; l'élan donné par le vent voyage dans l'état de marche | Aucune correction mesurée à 62 m/s avec 100 ms de latence. Le client navigateur calcule le même champ ; sans fil à part, la carte des abris avance par morceaux de quelques millisecondes à chaque image. Le temps de ce calcul, après le chargement, les pas peuvent être corrigés |
 | Cheveux, jupes, capes | Pièces « souples » du catalogue (`soft`), simulées à l'écran pour les 12 personnages les plus proches, à moins de 30 m et dès 1 m/s | Aucun réglage pour un débutant ; sans vent, l'image et le coût ne changent pas |
 | PNJ de navigation | Ils se penchent et tombent, mais gardent leur vitesse de marche | Freiner une foule demanderait de lire le vent pour chaque agent |
 | Dépendances | Aucune nouvelle | |
 
 Une « caisse légère » du critère est un carton vide de 1 m et 4,5 kg : à force 11, il est emporté sur plus de 100 m par petits bonds d'environ 15 cm. Une caisse de 8 kg glisse sans presque décoller.
 
-Limites connues : derrière un mur, l'air est calme au lieu de tourbillonner ; un objet mobile n'abrite pas ; la carte des abris s'arrête à 4 km ; un tir instantané ne dévie pas ; les vagues et les nuages suivent le vent général ; un client n'abrite que derrière le décor qu'il a reçu ; seuls les 12 tissus les plus proches sont simulés à chaque image. Les flammes et la fumée (phase 123) suivent le vent moyen du lieu, sans les rafales, pour qu'une image isolée soit toujours la même. La propagation du feu (phase 154) lira `WindField::mean_at`.
+Limites connues : derrière un mur, l'air est calme au lieu de tourbillonner ; un objet mobile n'abrite pas ; la carte des abris s'arrête à 4 km ; un tir instantané ne dévie pas ; les vagues suivent le vent général ; un client n'abrite que derrière le décor qu'il a reçu ; seuls les 12 tissus les plus proches sont simulés à chaque image. Les flammes et la fumée (phase 123) suivent le vent moyen du lieu, sans les rafales, pour qu'une image isolée soit toujours la même. La propagation du feu (phase 154) lira `WindField::mean_at`.
 
 ## Navigation à étages (phase 137)
 
@@ -1273,7 +1293,8 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Qualité | Sur un téléphone, le préréglage de la scène devient « bas » et le jeu est limité à 60 images par seconde ; les effets réglés un à un par le créateur restent | Un préréglage choisi pour un PC ne tient pas sur un téléphone, et 120 images par seconde vident la batterie |
 | Première image 3D | Sur un téléphone, moteur 3D créé et première image dessinée hors écran sur un autre fil, avec une barre d'attente ; la partie commence ensuite | Compiler les shaders prend plusieurs secondes, et Android ferme un jeu qui ne lit pas ses événements pendant 5 secondes |
 | Mise en arrière-plan | Surface de rendu et carte son rendues, partie figée, réglages sauvés | Android ferme sans prévenir une application en arrière-plan |
-| Jeux en ligne | Refusés avec une explication, sauf s'ils ont un mode solo (`menu = true`) | Le client réseau a sa propre boucle, pas encore portée |
+| Jeux en ligne | La partie en ligne prend la fenêtre et la boucle du jeu en solo, au lieu de relancer l'exécutable ; adresse `127.0.0.1` refusée au build si le jeu n'a pas de mode solo | Un téléphone n'a qu'une fenêtre et ne relance pas un programme ; sur un téléphone, `127.0.0.1` est le téléphone |
+| Partie en ligne en arrière-plan | Rien n'est envoyé ; au retour, le client reprend sa session si le serveur a libéré la place | Android gèle l'application ; le serveur protège déjà les joueurs partis |
 | Essais | Émulateur sur les machines de GitHub | Ni les conteneurs ni le runner interne n'ont le kit Android |
 | Changement de réglage du téléphone | Le jeu déclare qu'il gère toutes les configurations, y compris les couleurs et polices du système | Sinon Android recrée l'activité et la partie repart de zéro |
 | Activité détruite par Android | État lu par JNI (`Activity.isDestroyed`, crate `jni`, déjà tiré par `android-activity`) quand le jeu est en arrière-plan ; le jeu se termine alors | winit ne transmet pas cet événement, et Android déclare bloqué un jeu qui ne se termine pas |
@@ -1294,7 +1315,9 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Commandes affichées | Seulement celles qui servent dans le contexte en cours | Un bouton de tir n'a rien à faire dans un menu |
 | Lecture du capteur | `ASensorManager` par `ndk-sys` (déjà tiré par `android-activity`), dans `crates/android`, sur son propre fil ; capteur éteint quand il ne sert pas | winit ne le donne pas ; 200 mesures par seconde sans dépendre de l'image, et sans vider la batterie |
 | Essai par une IA | `touch_play` pose des doigts sur la disposition du jeu, sans téléphone | Même code que l'écran tactile : ce que l'IA vérifie est ce que le joueur aura |
-| Limites connues | Le client en ligne n'a pas de commandes tactiles ; le gyroscope d'une manette n'est pas lu (`gilrs` ne le donne pas) ; précision du gyroscope pas encore mesurée sur un téléphone réel : dans l'émulateur, à 3 images par seconde, la vue a tourné de 35° pour environ 46° simulés | Phase 147 pour le jeu en ligne et le téléphone réel |
+| Parties en ligne | Mêmes manches et boutons, qui enfoncent les touches du client en ligne ; boutons choisis d'après ce que le joueur peut faire (porte, objet, véhicule, boutique) ; `touch_online.toml` pour les remplacer | Le jeu en ligne a ses propres touches, `touch.toml` parle de celles du jeu en solo |
+| Manette en ligne | Elle enfonce les mêmes touches que le clavier et les doigts, choisies selon la situation (`net_pad`) ; les gâchettes accélèrent et freinent au volant | Un seul chemin d'entrée : un geste ajouté au doigt doit exister à la manette, un test le vérifie |
+| Limites connues | Le gyroscope d'une manette n'est pas lu (`gilrs` ne le donne pas) ; gyroscope pas encore essayé sur un téléphone réel. Dans l'émulateur, à 4 images par seconde, la vue tourne de 45,6° pour 45,6° mesurés par le capteur ; les 35° lus d'abord venaient de l'essai (téléphone couché d'un coup, doigt compté en retard) et des trous de plus de 0,1 s, alors jetés | Phase 147 pour le jeu en ligne et le téléphone réel |
 
 ## Foules naturelles (phase 139)
 
@@ -1368,6 +1391,8 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | Voix | Opus par `ruopus` (MIT, Rust pur, aucune dépendance), 16 kHz, 16 kbit/s, mode voix imposé (SILK, bande moyenne) | Le choix automatique de la bibliothèque donne une voix moins bonne à ce débit |
 | Mesure de la voix | PESQ, huit enregistrements réels. ADPCM 33 kbit/s : 3,51 en bande téléphone, 2,66 en bande large. Opus 17 kbit/s : 3,91 et 3,58. Encodage 53 µs, décodage 15 µs par trame de 20 ms | Meilleur partout pour la moitié du débit ; l'ADPCM ne reste dans le code que comme point de comparaison |
 | Trame perdue | Reconstruite par le décodeur, jusqu'à 100 ms | Une perte ne fait plus de trou |
+
+**Bruit des explosions (phases 130 et 156).** Le son est l'onde de choc elle-même : la forme de Friedlander, avec le niveau et la durée que donnent les lois de Kinney et Graham loin de la charge (un test les compare à l'onde de la phase 156), puis des échos au hasard sur le terrain. Un niveau réel de 180 dB ne se joue pas : l'excédent, resserré comme les autres sons, repousse jusqu'à 60 m au plus la distance où l'explosion commence à faiblir. Portée limitée à 1500 m. En ligne, seuls l'endroit et l'énergie voyagent. Les échos et ces deux distances sont des choix d'écoute, pas des mesures. Une fuite siffle : la puissance du bruit suit la loi de Lighthill (vitesse du jet puissance 8), sa hauteur le nombre de Strouhal 0,2. La forme du bruit et la perte d'un sifflement trop aigu pour l'oreille sont des approximations.
 
 **Bruit de la casse (phases 119 et 130).** Un objet qui se brise rend l'énergie élastique que sa matière gardait au moment de céder : σ²/2E au plus tendu, un neuvième en moyenne pour une plaque pliée, fois le volume libéré. La moitié passe en vibrations des éclats, chacun à la hauteur de sa taille. Le temps de relâchement est celui que met la fissure à traverser l'éclat (0,29 fois la vitesse du son, 1 500 m/s dans le verre). Ordres de grandeur obtenus à 1 m : 117 dB pour une vitre, 106 dB pour un pan de brique. Le partage de l'énergie et l'étalement des tailles (de la moitié au double) sont des réglages, pas des mesures. Ensuite chaque éclat qui tombe sonne d'après sa propre taille. En ligne, la casse voyage dans une liste à part du message `world_sound` : le protocole ne change pas.
 
@@ -1491,6 +1516,23 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Décor | `Collider3d`, terrain, et à défaut les modèles qui remplissent 60 % de leur boîte | Une scène sans collision réglée marche, et un arbre n'arrête pas la fumée comme un mur |
 | Nombre d'effets | 8 simulés au plus, les plus proches de la caméra | Mémoire et temps bornés ; les petits effets nombreux restent des particules |
 
+## Nuages et météo vivants (phase 159) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| État du ciel | Un composant léger, `LivingSky` ; nuages, pluie et éclairs s'en déduisent par des fonctions pures (`se_sky`) | Le serveur n'envoie que quelques octets, et un joueur arrivé pendant l'orage voit exactement le même |
+| Altitude des nuages | Calculée : une bulle d'air monte, se refroidit et condense (température, humidité, instabilité) | Pas d'altitude à régler, et un air sec donne des nuages hauts, comme en vrai |
+| Anciennes scènes | Elles gardent le ciel simple ; `set_sky` ou `add_weather` ajoutent le ciel vivant, et un environnement créé par l'IA l'a d'office | Aucun jeu existant ne change d'aspect tout seul |
+| Lumière dans le nuage | Première diffusion exacte (gouttes, glace, pluie), puis diffusion entre les sorties du nuage : haut, bas, soleil, opposé, côtés | C'est la théorie de la diffusion sans absorption ; quinze lectures de densité par point, sans volume à tenir à jour |
+| Écart avec la référence | 10,8 % en moyenne sur six vues (8,4 à 13,4 %), lumière totale juste à 3,3 % près ; l'objectif de 10 % reste à atteindre | Mesuré zone par zone face à une image calculée goutte à goutte. Tableau et cause dans `docs/lumiere.md`. Une lumière diffuse résolue en volume a été essayée : 10,6 % seulement, pour des passes de calcul en plus ; non retenue |
+| Bord des nuages | Cherché par moitiés, puis pas réglés sur l'opacité traversée | Plus de grain au loin, et la même lumière à toutes les qualités |
+| Air du ciel vivant | Même physique que le ciel simple, en tronçons serrés près de l'œil | Des tronçons égaux rendaient l'horizon jaune en plein jour ; le ciel simple n'est pas touché, pour ne changer aucun jeu |
+| Halo et arc-en-ciel | Issus des fonctions de phase : cristaux hexagonaux (22°), gouttes de Descartes (42° et 51°) | Ils apparaissent là où il faut sans être dessinés |
+| Tonnerre | Son calculé : une onde de choc par morceau d'éclair, qui arrive selon sa distance (Few, 1969) | Claquement près, roulement au loin, sans fichier de son |
+| Eau au sol | 0,5 mm retenus, évaporation de Penman ; couleur mouillée d'après Twomey (1986) | Un bitume sèche en trente à soixante minutes au soleil |
+| Limites | La pluie mouille aussi un sol couvert par un toit, comme la neige de la phase 22 ; l'adhérence des roues n'en dépend pas encore | À reprendre avec l'abri du vent (158) et les voitures (118) |
+| Coût du ciel | Mesure sur le PC fixe à faire ; la phase 106 reste réservée au mainteneur | Le PC est occupé par la CI du lot 5 |
+
 ## Animation légère (phase 126)
 
 | Sujet | Choix | Raison |
@@ -1526,7 +1568,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Son | Mesuré depuis l'auditeur | Même raison, et même code au centre |
 | Physique 3D | Rapier en double précision (`rapier3d-f64`, même famille que `rapier3d`), conversions réunies dans `se_physics::convert` ; la 2D reste en simple précision | Une seule physique pour tous les joueurs, où qu'ils soient : décaler l'origine n'aide pas un serveur dont les joueurs sont à 200 km les uns des autres |
 | Prix de la double précision | Rapier tel quel : 39 % de temps en plus sur la scène de la phase 117 (un cœur, conteneur) | Un vecteur du processeur porte deux fois moins de nombres en 64 bits qu'en 32 |
-| Une seule physique, en 64 bits | Sur le PC fixe, scène de la phase 117 à 16 fils : 9,37 ms en simple précision, 10,75 ms après la fusion, 9,56 ms ensuite (médiane de trois passages, tous sous 10 ms ; 46,7 ms sur un fil). On garde le 64 bits partout, et le temps manquant s'est gagné sur ce que Rapier faisait encore sur un seul cœur (enregistrement des paires, couleurs de peu de contacts, statistiques, tampons), sans changer le résultat au bit près | Deux physiques, une près du centre et une au loin, doubleraient les essais et feraient changer un objet de règles en route |
+| Une seule physique, en 64 bits | Sur le PC fixe, scène de la phase 117 à 16 fils : 9,37 ms en simple précision, 10,75 ms après la fusion, 9,56 ms ensuite (médiane de trois passages, tous sous 10 ms ; 46,7 ms sur un fil). Contrôle de la version entrée dans le lot 7, PC un peu plus occupé : 9,34, 9,87 et 9,94 ms, contre 10,04 à 10,76 pour la version précédente relancée au même moment ; la marge est mince, on ne compare que des passages de la même session. On garde le 64 bits partout, et le temps manquant s'est gagné sur ce que Rapier faisait encore sur un seul cœur (enregistrement des paires, couleurs de peu de contacts, statistiques, tampons), sans changer le résultat au bit près | Deux physiques, une près du centre et une au loin, doubleraient les essais et feraient changer un objet de règles en route |
 | Compilation de la physique | `rapier3d-f64`, `parry3d-f64` et `se_physics` en une seule unité de code, en `release` comme en `dist` | Sur le PC fixe, 5 % de temps en moins par tick ; seules ces trois compilations s'allongent |
 | Fils gardés éveillés entre deux boucles | Essayé et écarté : aucun gain mesuré sur le PC fixe | Des cœurs occupés à attendre pour rien |
 | Contacts 3D en précision mixte | Dans notre copie de Rapier, les efforts de contact se résolvent en 32 bits dans un repère centré sur l'un des deux corps ; positions, vitesses, recherche des contacts et articulations restent en 64 bits | Seules les positions ont besoin de 64 bits. Le surcoût tombe à 19 % ; le résultat reste identique quel que soit le nombre de cœurs, et une scène à 100 km se joue comme au centre |
@@ -1552,6 +1594,21 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Vent d'une scène | Limité à 150 m/s par axe, rafales à 3 fois celles du terrain, sources à 200 m/s et 2 km de rayon, quel que soit le chemin (scène, script, MCP) | Au-delà, il n'y a plus de sens physique et tous les objets partent à l'infini |
 | Horloge d'un monde restauré | Le tick est écrit dans `world.tick`, à côté de l'instantané | Des composants et des scripts notent des numéros de tick ; un moteur plus ancien relit toujours la même sauvegarde |
 | Biens d'un joueur absent | Les joueurs ne sont pas dans l'instantané : après un redémarrage, un logement ou une enchère qui les citait ne désigne plus personne | Leur numéro d'entité change à chaque connexion ; garder l'ancien donnerait le bien à un inconnu. Un lien par compte reste à faire |
+
+## Saisons et cycle de vie (phase 162) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Plantes | Calculées par générations (même espèce, même âge) dans des zones de 64 m ; la place et la robustesse de chacune viennent de la graine | Un million de plantes tient en quelques kilo-octets et chacune reste à sa place |
+| Pas de temps | Le jour entier, avec un temps qu'il fait calculé depuis la graine et la date | Une zone quittée puis retrouvée refait exactement les mêmes jours : aucun écart avec un calcul continu |
+| Références | Eau et évaporation : FAO-56 ; croissance : lumière captée (Monteith) ; glace : loi de Stefan ; bois : Chave et al. | Lois publiées, ordres de grandeur vérifiables (rendement du maïs, épaisseur de glace) |
+| Date et heure | Deux vitesses séparées : `year_minutes` pour les saisons, `day_length` pour le soleil | Une année en dix minutes ne doit pas faire clignoter le jour et la nuit |
+| Réglages de départ | Climat tempéré, 15 avril, un jour en 24 minutes ; une scène sans `season_set` ne change pas | Beau et vivant du premier coup, sans toucher aux jeux existants |
+| Réseau | `Planting` et `Water` sont connus à toute distance ; les clients reçoivent un état compact par zone, une fois par seconde au plus | Une forêt se voit de loin, et envoyer les plantes une par une serait impossible |
+| Année accélérée | La météo reste claire quand un jour dure moins d'une minute, et la neige garde un fondu d'au moins cinq secondes | Sans cela, pluie et neige clignotent |
+| Herbe et cultures de loin | Passage direct à l'image, sans maillage simplifié | Des brins regroupés deviennent de grosses lames |
+| Glace | Porteuse à partir de 10 cm | Recommandation courante pour une personne à pied |
+| Fonte et rivières | `Climate.runoff` donne l'eau rendue chaque jour ; la phase 161 la lira | L'eau à grande échelle n'existe pas encore |
 
 ## Véhicules réalistes (phase 118) — 2026-12-22
 
@@ -1583,6 +1640,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Verre | Chaque face laisse (1 − reflet) × (1 − opacité) × √couleur, partout : ombres par rayons, carte de teinte du soleil sans ray tracing, fond vu à travers | Même calcul que la référence ; la carte de teinte et la passe de filtre n'existent que si la scène montre du verre |
 | Lissage entre images | En ultra, vue immobile : vraie moyenne ; ailleurs, un point très lumineux pèse moins | La moyenne pondérée perdait jusqu'à un quart de la lumière des petites lampes, mais elle évite le scintillement en mouvement |
 | Sonde de réflexion | Posée seule hors des objets quand la scène n'en choisit pas la place | Un métal reflétait l'intérieur de l'objet où la sonde tombait |
+| Sondes de Lueur | Place arrondie au quart de voxel ; une sonde à égale distance de deux murs ne bouge pas | Les cartes graphiques ne lisent pas une texture avec la même finesse : une sonde décalée d'un rien voyait d'autres voxels, et la façade changeait de teinte d'une carte à l'autre |
 | Préréglage bas | Garde sa lumière ambiante uniforme : une pièce fermée et éteinte n'y est pas noire | Aucun calcul d'éclairage indirect sur les petites machines |
 
 ## Atelier de véhicules (phase 166) — 2026-12-22
@@ -1703,6 +1761,18 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Contenu d'une partie | Toute la scène et l'état des scripts, au tick suivant l'appel | L'état vit dans l'ECS : rien à lister pour un débutant |
 | Multijoueur | `save.*` refusé sur un serveur et en ligne ; l'accord est demandé aussi en rejoignant une partie, et la réponse vaut pour le solo ; `/vieprivee` dans le chat rouvre l'écran ; ni robot, ni casque VR | Les personnages y sont gardés par la persistance du serveur ; un jeu en ligne n'a pas toujours de menu de pause |
 
+## Parcours d'un débutant (décembre 2026)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Changement de scène | Au début du tick suivant, entités à garder données par le script | Les scripts du tick finissent sur la scène qu'ils connaissent ; aucun état caché |
+| En ligne | `scene.load` et `scene.restart` refusés | Tous les joueurs partagent la scène du serveur |
+| Fichier manquant | Dessin rose vif et une seule erreur, au lieu d'une image noire | Une faute de frappe ne doit pas cacher le reste du jeu |
+| Paramètre inconnu | L'outil MCP s'exécute et le signale | Refuser casserait les clients qui envoient des champs en plus |
+| Texte sombre | Bords renforcés (`1 - (1 - a)^2,2`) quand l'encre est sombre | Le mélange se fait en lumière linéaire : sans cela, le noir sur clair pâlit et maigrit |
+| Règles en ligne | `read_script` et `write_script` acceptent `resources/<nom>/server/…` dans l'éditeur | Le serveur recharge ces fichiers à chaud ; un seul outil à connaître |
+| Export | Un script qui appelle `scene.load` fait garder toutes les scènes | Le nom du niveau est souvent calculé |
+
 ## Joueur modifié qui envoie sans arrêt (chasse aux bugs) — 2026-12-22
 
 | Sujet | Décision | Raison |
@@ -1713,6 +1783,8 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Signalements | 5 par joueur en 5 minutes, 2 000 gardés | Un joueur ne doit pas enterrer les signalements des autres |
 | Joueur muet | Son micro est coupé aussi | Une sanction qui se contourne par la voix ne sert à rien |
 | Appel vocal | Il sonne 30 secondes ; la ligne ne s'ouvre que si l'autre rappelle (`/call`), `/hangup` refuse ; un bot décroche seul | Personne ne doit entendre un joueur qui n'a pas répondu |
+| Journal des joueurs partagé | Verrou de fichier (`players.lock`) ; un second serveur dans le même dossier s'arrête avec un message | Chacun réécrivait le fichier de l'autre |
+| Donnée de joueur illisible | Rendue telle quelle à la sauvegarde, tant que le jeu n'en écrit pas une nouvelle | Un composant changé par une mise à jour ne doit pas vider les poches |
 | Journal du serveur | 40 lignes par joueur toutes les 10 secondes, sans caractère de contrôle | Sinon il remplit le disque ou fabrique de fausses lignes |
 
 ## Tests de main non refaits quand le contenu est déjà testé — 2026-12-22
@@ -1722,6 +1794,20 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Fusion d'un lot dans `main` | « Clippy et tests » sauté si `main` a le même arbre git que la PR d'intégration, dont la CI est réussie | Même contenu, même machine : 30 minutes de PC fixe pour le même résultat |
 | En cas de doute | La CI complète tourne (contenu différent, `main` avancé entre-temps, autre branche, dépôt dérivé, API muette) | Un contrôle qui se trompe doit coûter du temps, jamais laisser passer un défaut |
 | Toujours refaits | Format, audit des failles, client navigateur | Courts, et une faille peut être publiée entre-temps |
+
+## Demandes de débutant pour les courses et les véhicules (chasse aux bugs) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Demande impossible | Le jeu est créé quand même, et `notes` dit ce qui n'est pas suivi | Un débutant croit que sa demande est faite si rien ne le contredit |
+| « Une voiture rouge » dans une course | Décrit la voiture du joueur, ne fixe pas la grille à une voiture | Le nombre se dit en chiffre, au pluriel ou en adversaires |
+| Places en ligne | Jamais plus que de voitures ; un joueur annoncé ajoute la sienne | Sans voiture, il restait à pied |
+| Changement de mode | Adversaires ajoutés s'il n'y en avait pas, police pour une poursuite ; un modèle du projet reste | Une course sans adversaires n'est pas ce qui est demandé |
+| Titre donné d'office | Suit le mode et le paysage ; un titre choisi ne bouge pas | « Grand Prix de l'île » dans une ville |
+| Couleur d'un véhicule assemblé | Champ `color` du plan, absent du fichier s'il est vide | Les fichiers existants ne changent pas |
+| Chaleur d'un grand pneu | Surface à l'air et masse de gomme suivent le carré du rayon au-delà de 0,36 m ; les voitures ne changent pas | Avec les valeurs d'un pneu de voiture, 10 tonnes par roue le faisaient éclater en 20 s |
+| Rejoindre une course | Route, décor, sol et sons fabriqués sur un autre fil ; le compteur et les sons attendent la route ; une course retouchée en direct garde l'ancienne route jusque-là | Tout tenait dans une seule image, figée environ une seconde |
+| Image figée | 250 ms de silence comptées au plus par image ; un serveur vraiment muet est vu en 3 s | Le gel vient de la machine du joueur, pas du serveur |
 
 ## Vaisseaux spatiaux (phase 170)
 

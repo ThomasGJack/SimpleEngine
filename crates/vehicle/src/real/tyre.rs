@@ -9,6 +9,10 @@ use super::params::RealCarParams;
 use super::state::AIR_TEMPERATURE;
 use crate::surface::SurfaceGrip;
 
+/// Rayon des pneus de voiture sur lesquels la chaleur est calée (m) ; un plus petit garde leurs
+/// valeurs.
+const CAR_TYRE_RADIUS: f32 = 0.36;
+
 /// Température (°C) à laquelle un pneu éclate.
 pub const BURST_TEMPERATURE: f32 = 180.0;
 /// Capacité thermique de la bande de roulement (J/K).
@@ -216,9 +220,12 @@ pub fn heat_and_wear(
     dt: f32,
 ) -> (f32, f32) {
     // La moitié de la chaleur du glissement part dans la route.
-    let cooling = (10.0 + 2.0 * speed) * (1.0 + 2.0 * wet);
+    // Un pneu de camion a plus de surface à l'air et plus de gomme à chauffer.
+    let area = (p.wheel_radius / CAR_TYRE_RADIUS).powi(2).max(1.0);
+    let cooling = (10.0 + 2.0 * speed) * (1.0 + 2.0 * wet) * area;
     let heat = 0.5 * slip_power + rolling_power - cooling * (temperature - AIR_TEMPERATURE);
-    let temperature = (temperature + heat * dt / TREAD_HEAT).clamp(AIR_TEMPERATURE - 5.0, 400.0);
+    let temperature =
+        (temperature + heat * dt / (TREAD_HEAT * area)).clamp(AIR_TEMPERATURE - 5.0, 400.0);
     let over = ((temperature - p.tyre_best_temp) / p.tyre_temp_range.max(1.0)).max(0.0);
     let rate = p.tyre_wear_rate * (0.5 + p.tyre_softness) * (1.0 + over * over);
     let wear = (wear + slip_power * rate * dt / WEAR_ENERGY).min(1.0);

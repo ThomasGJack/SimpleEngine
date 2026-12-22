@@ -15,6 +15,7 @@ mod passes;
 mod rays;
 mod reference_pass;
 mod setup;
+mod sky_alone;
 mod streaming;
 mod velocity;
 mod views;
@@ -58,6 +59,7 @@ use crate::three::simplify::{LodBuild, build_lods};
 use crate::three::volume::VolumeSystem;
 
 use crate::error::format_ids;
+use crate::three::clouds::{CloudRenderer, CloudScene, data_source};
 use crate::three::maille::{MailleModelId, MailleRenderer, MailleView};
 use crate::three::massive::{FieldId, FieldSettings, MassiveRenderer, ScatterInstance};
 use crate::three::nature::{
@@ -95,6 +97,7 @@ use crate::three::{
 };
 use crate::{GpuContext, ImageData, RenderError};
 
+pub(crate) use bindings::CLOUD_BINDINGS;
 use bindings::*;
 pub use frame::*;
 use instances::WantedPose;
@@ -110,6 +113,7 @@ use parallel::*;
 use passes::*;
 use rays::*;
 pub(crate) use reference_pass::reference_batch;
+pub use sky_alone::SkyRender;
 pub use velocity::Mover;
 use velocity::VelocityPass;
 pub(crate) use velocity::{MotionHistory, VELOCITY_FORMAT};
@@ -255,6 +259,8 @@ pub struct Renderer3d {
     /// Phase 73 : doubles des modèles Maille (champ de Lueur, géométrie du ray tracing).
     maille_proxies: BTreeMap<u32, MailleRays>,
     nature: NatureRenderer,
+    /// Phase 159 : nuages du ciel vivant et leur ombre.
+    clouds: CloudRenderer,
     /// Vent local (phase 158).
     wind: WindBuffer,
     /// Phase 153 : créé à la première image qui contient un liquide.

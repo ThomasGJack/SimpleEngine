@@ -385,20 +385,28 @@ impl Journey {
 
 /// Éditeur en train de rejouer un parcours.
 struct Player {
-    /// Sur le tas : sur la pile d'un fil, un éditeur entier ne laisse plus de place au rendu.
+    /// Sur le tas : l'éditeur entier pèse plus de 200 Ko, trop pour la pile d'un fil.
     editor: Box<HeadlessEditor>,
     dir: PathBuf,
     /// Jeu déjà compilé, copié par le bouton « Build » au lieu d'attendre une compilation.
     runtime: Option<PathBuf>,
 }
 
+/// Éditeur sans fenêtre neuf dans `dir`. Fonction à part : la pile prise par sa construction est
+/// rendue avant de dessiner la première image.
+#[inline(never)]
+fn open_editor(dir: &Path) -> Result<Box<HeadlessEditor>, String> {
+    let mut state = EditorState::new(dir.join("brouillon"), dir.join("mcp.toml")).map_err(debug)?;
+    state.recent_file = dir.join("projets.json");
+    HeadlessEditor::new(state, WINDOW)
+        .map(Box::new)
+        .map_err(debug)
+}
+
 impl Player {
     fn new(journey: &Journey, dir: &Path) -> Result<Self, String> {
         std::fs::create_dir_all(dir).map_err(|e| format!("« {} » : {e}", dir.display()))?;
-        let mut state =
-            EditorState::new(dir.join("brouillon"), dir.join("mcp.toml")).map_err(debug)?;
-        state.recent_file = dir.join("projets.json");
-        let mut editor = Box::new(HeadlessEditor::new(state, WINDOW).map_err(debug)?);
+        let mut editor = open_editor(dir)?;
         editor.ui.welcome.set_parent(dir);
         match &journey.project {
             Some(template) => {

@@ -1,6 +1,6 @@
 //! Modèles intégrés au moteur, utilisables sans fichier : `@sapin`, `@arbre`, `@cube`, `@plan`,
 //! `@sphere`, `@bouteille` (de gaz), `@cylindre`, `@cone`, `@planete_bleue`, `@planete_grise`,
-//! et les meubles de [`super::furniture`].
+//! les meubles de [`super::furniture`], les plantes et les animaux de [`super::wildlife`].
 //! Pratiques pour l'IA (forêt de test en une ligne) et pour les tests.
 
 use std::f32::consts::TAU;
@@ -8,11 +8,12 @@ use std::f32::consts::TAU;
 use glam::Vec3;
 
 use super::furniture::{self, FURNITURE};
+use super::wildlife::{WILDLIFE, wildlife};
 use super::{MaterialData, MeshData, ModelData, Vertex3d};
 
 /// Noms des modèles intégrés acceptés par [`ModelData::builtin`].
-pub const BUILTIN_MODELS: [&str; 34] = {
-    let mut names = ["@sapin"; 34];
+pub const BUILTIN_MODELS: [&str; 52] = {
+    let mut names = ["@sapin"; 52];
     names[1] = "@arbre";
     names[2] = "@feuillu";
     names[3] = "@cube";
@@ -28,8 +29,16 @@ pub const BUILTIN_MODELS: [&str; 34] = {
         names[11 + i] = FURNITURE[i].0;
         i += 1;
     }
+    let mut i = 0;
+    while i < WILDLIFE.len() {
+        names[11 + FURNITURE.len() + i] = WILDLIFE[i].0;
+        i += 1;
+    }
     names
 };
+
+/// Cube rose vif dessiné à la place d'un modèle introuvable.
+pub const MISSING_MODEL: &str = "@introuvable";
 
 impl ModelData {
     /// Modèle intégré nommé `name` (voir [`BUILTIN_MODELS`]) ; `None` si le nom est inconnu.
@@ -42,12 +51,14 @@ impl ModelData {
             "@cube" => Some(Self::cube(1.0, [0.8, 0.8, 0.8, 1.0])),
             "@plan" => Some(Self::plane(1.0, [0.8, 0.8, 0.8, 1.0])),
             "@sphere" => Some(Self::sphere(1.0, [0.8, 0.8, 0.8, 1.0])),
+            // Remplace un modèle introuvable ; absent de la liste, car personne ne le choisit.
+            MISSING_MODEL => Some(Self::cube(1.0, [1.0, 0.0, 0.8, 1.0])),
             "@bouteille" => Some(Self::turned(name, &gas_bottle())),
             "@cylindre" => Some(Self::cylinder(0.5, 1.0, 48, [0.8, 0.8, 0.8, 1.0])),
             "@cone" => Some(Self::cone()),
             "@planete_bleue" => Some(super::planet::planet(name, true)),
             "@planete_grise" => Some(super::planet::planet(name, false)),
-            _ => furniture::furniture(name),
+            _ => furniture::furniture(name).or_else(|| wildlife(name)),
         }
     }
 

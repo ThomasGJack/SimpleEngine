@@ -30,6 +30,7 @@ mod character;
 mod cine;
 mod code;
 mod community;
+mod components;
 mod config;
 mod creator;
 mod crowd;
@@ -39,6 +40,7 @@ mod deploy;
 mod destruction;
 mod dispatch;
 mod editing;
+mod electric;
 mod environment;
 mod figure;
 mod fingers;
@@ -55,6 +57,7 @@ mod joints;
 mod journal;
 mod lights;
 mod liquid;
+mod living_sky;
 mod locale;
 mod materials;
 mod matter;
@@ -98,13 +101,14 @@ mod world;
 
 pub use asset_links::plan_command;
 pub use assetpipe::prefab_commands;
-pub use bounds::check_bounds;
+pub use bounds::{check_bounds, unknown_args};
 pub use bridge::{McpRequest, ToolContent, ToolReply};
 pub use build::{
     BuildJobs, BuildRuntime, BuiltGame, build_running, last_build, last_build_output,
     start_android_build, start_build, start_web_build,
 };
 pub use catalog::{AppTools, DOMAINS, Domain, all_tools, domain_coverage, tool_group};
+pub use components::{ENGINE_COMPONENTS, starting_value};
 pub use config::{
     ClientEntry, DEFAULT_PORT, McpConfig, McpConfigError, Permission, generate_token,
 };

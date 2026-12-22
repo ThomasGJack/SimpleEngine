@@ -25,6 +25,7 @@ use se_render2d::{Facing, billboard_matrix};
 pub struct SceneModels {
     pub(crate) asset_root: PathBuf,
     by_path: HashMap<String, ModelId>,
+    missing: crate::view::Missing,
     /// Chemin foule (phase 33) : personnages animés, réglages `crowd.toml`.
     pub crowd: crate::crowd_view::CrowdView,
     /// Objets brisés et corps mous (phase 119).
@@ -64,6 +65,10 @@ pub struct SceneModels {
     eye: Option<DVec3>,
     /// Plan lointain qu'il faut pour voir les astres (phase 170).
     pub(crate) far: Option<f32>,
+    /// Phase 159 : cartes de nuages gardées d'une image à l'autre.
+    living: crate::living_view::LivingView,
+    /// Phase 162 : plantations affichées.
+    plants: crate::plants_view::PlantsView,
     /// Phase 144 : images des écrans posés dans la scène.
     pub(crate) panels: crate::world_panels::PanelImages,
 }
@@ -113,6 +118,8 @@ pub trait FieldHost {
     ) -> Result<FieldId, RenderError>;
     /// Retire un champ.
     fn remove_field(&mut self, id: FieldId);
+    /// Champs massifs (phase 162) ; `None` si le moteur 3D n'a pas pu démarrer.
+    fn massive(&mut self) -> Option<&mut se_render::MassiveRenderer>;
     /// Phase 73 : Maille fonctionne (les `ScatterField` à `maille: true` lui reviennent).
     fn maille_supported(&mut self) -> bool;
 }
@@ -132,6 +139,9 @@ macro_rules! field_host {
                 if let Ok(three) = self.renderer_3d() {
                     three.massive_mut().remove_field(id);
                 }
+            }
+            fn massive(&mut self) -> Option<&mut se_render::MassiveRenderer> {
+                self.renderer_3d().ok().map(|three| three.massive_mut())
             }
             fn maille_supported(&mut self) -> bool {
                 self.renderer_3d()
@@ -435,6 +445,20 @@ pub fn sync_fields(
     Ok(models.fields.len())
 }
 
+/// Affiche les plantations vivantes (phase 162) ; `dt` : voir
+/// [`crate::plants_view::PlantsView::sync`].
+///
+/// # Errors
+/// Espèce inconnue, erreur GPU.
+pub fn sync_plants(
+    world: &mut World,
+    models: &mut SceneModels,
+    host: &mut impl FieldHost,
+    dt: Option<f32>,
+) -> Result<()> {
+    models.plants.sync(world, host, dt)
+}
+
 impl SceneModels {
     /// Phase 113 : point du monde d'où sont mesurées les positions envoyées au moteur de rendu.
     /// Il suit la caméra loin du centre du monde ([`se_render::render_origin`]).
@@ -462,6 +486,7 @@ impl SceneModels {
             shaders: crate::effects3d::ShaderCache::new(asset_root.clone()),
             asset_root,
             by_path: HashMap::new(),
+            missing: crate::view::Missing::default(),
             kept: crate::model_cache::ModelCache::default(),
             catalog: None,
             fields: HashMap::new(),
@@ -476,6 +501,8 @@ impl SceneModels {
             far: None,
             origin: DVec3::ZERO,
             moved_before: MovingSet::default(),
+            living: crate::living_view::LivingView::default(),
+            plants: crate::plants_view::PlantsView::default(),
             panels: crate::world_panels::PanelImages::default(),
         }
     }
@@ -606,6 +633,25 @@ impl SceneModels {
             .context("catalogue des personnages indisponible")
     }
 
+    /// Catalogue des personnages ; absent, l'erreur est dite une fois et le reste de la scène
+    /// s'affiche.
+    fn catalog_or_missing(&mut self) -> Option<se_character::Catalog> {
+        const FILE: &str = "characters/catalog.json";
+        match self.catalog().cloned() {
+            Ok(catalog) => {
+                self.missing.found(FILE);
+                Some(catalog)
+            }
+            Err(e) => {
+                if !self.missing.contains(FILE) {
+                    let path = self.asset_root.join(FILE);
+                    self.missing.fail(FILE, &path, e.to_string());
+                }
+                None
+            }
+        }
+    }
+
     /// Nombre de modèles chargés.
     #[must_use]
     pub fn len(&self) -> usize {
@@ -641,10 +687,23 @@ impl SceneModels {
         self.by_path.is_empty()
     }
 
+    fn any_repaired(&self) -> bool {
+        self.missing.names().any(|path| self.repaired(path))
+    }
+
+    /// `true` si le fichier d'un modèle remplacé vient d'apparaître ou de changer.
+    fn repaired(&self, path: &str) -> bool {
+        self.missing.contains(path)
+            && !self
+                .missing
+                .still(path, &se_core::asset_path(&self.asset_root, path))
+    }
+
     /// Modèle `path`, chargé avec `load` à la première demande.
     ///
     /// # Errors
-    /// Erreur de `load`, avec le chemin complet essayé.
+    /// Un fichier absent ou illisible est remplacé par [`se_render::MISSING_MODEL`] ; erreur
+    /// seulement si ce remplaçant ne se charge pas non plus.
     pub fn get_or_load<E>(
         &mut self,
         path: &str,
@@ -653,7 +712,9 @@ impl SceneModels {
     where
         E: std::error::Error + Send + Sync + 'static,
     {
-        if let Some(id) = self.by_path.get(path) {
+        if let Some(id) = self.by_path.get(path)
+            && (self.missing.is_empty() || !self.repaired(path))
+        {
             return Ok(*id);
         }
         let full = if path.starts_with('@') {
@@ -661,12 +722,24 @@ impl SceneModels {
         } else {
             se_core::asset_path(&self.asset_root, path)
         };
-        let id = load(&full).with_context(|| {
-            format!(
-                "modèle « {path} » introuvable ou invalide (dossier d'assets : « {} »)",
-                self.asset_root.display()
-            )
-        })?;
+        let id = match load(&full) {
+            Ok(id) => {
+                self.missing.found(path);
+                id
+            }
+            Err(e) => {
+                let message = se_core::missing_asset_message(
+                    &self.asset_root,
+                    "modèle",
+                    path,
+                    &e.to_string(),
+                );
+                let drawn =
+                    load(Path::new(se_render::MISSING_MODEL)).with_context(|| message.clone())?;
+                self.missing.fail(path, &full, message);
+                drawn
+            }
+        };
         self.by_path.insert(path.to_owned(), id);
         Ok(id)
     }
@@ -704,6 +777,10 @@ pub struct Scene3d {
     pub billboards: Vec<BillboardItem>,
     /// Ciel et météo (phase 22), si la scène a un `Environment`.
     pub sky: Option<Sky>,
+    /// Ciel vivant (phase 159) de la même entité, et l'environnement où il évolue.
+    pub(crate) living: Option<(se_ecs::LivingSky, se_ecs::Environment)>,
+    /// Nuages vus par la caméra, tirés de `living` (voir [`Self::look_up`]).
+    pub clouds: Option<se_render::CloudScene>,
     /// Étendues d'eau.
     pub water: Vec<WaterSurface>,
     /// Cuves de liquide (phase 153).
@@ -859,12 +936,14 @@ pub fn sky_from_environment(env: &se_ecs::Environment, time: f32) -> Sky {
         snowing: weather == Weather::Snow,
         snow_cover: env.snow,
         wind: glam::Vec2::from(env.wind),
-        foliage_tint: Vec3::from(env.season.foliage_tint()),
+        foliage_tint: Vec3::from(env.foliage_tint()),
         time,
         lightning: weather == Weather::Storm,
         vacuum: 0.0,
         eclipsed: false,
         planet: None,
+        living: false,
+        glow: 0.0,
     }
 }
 
@@ -1183,6 +1262,33 @@ impl Scene3d {
         (self.obstacles, self.grounds) = crate::smoke_fire::gather_solids(self, world, three);
     }
 
+    /// Phase 159 : nuages et temps qu'il fait là où est la caméra. `ahead` : temps écoulé depuis
+    /// le tick (s) ; `continuous` : l'image suit la précédente.
+    pub(crate) fn look_up(
+        &mut self,
+        models: &mut SceneModels,
+        camera: &Camera3d,
+        (ahead, continuous): (f32, bool),
+    ) {
+        let (Some((living, env)), Some(sky)) = (&mut self.living, &mut self.sky) else {
+            return;
+        };
+        if sky.vacuum >= 0.85 {
+            // Phase 170 : de l'espace, les nuages sont ceux de la planète.
+            return;
+        }
+        if ahead > 0.0 {
+            living.advance(ahead, env);
+        }
+        let eye = camera.position;
+        let origin = self.origin;
+        let seen_from = (origin + eye.as_dvec3(), origin);
+        let clouds = models.living.scene(living, env, seen_from, continuous);
+        crate::living_view::weather_at(sky, (living, env), &clouds, (eye, origin));
+        self.light = sky.light();
+        self.clouds = Some(clouds);
+    }
+
     fn view_list(&self, camera: Camera3d) -> Vec<(se_render::ViewRect, Camera3d)> {
         if self.views.is_empty() {
             vec![(se_render::ViewRect::FULL, camera)]
@@ -1234,6 +1340,7 @@ impl Scene3d {
                     joint_palette: &self.joint_palette,
                     morph_weights: &self.morph_weights,
                     sky: self.sky,
+                    clouds: self.clouds.as_ref(),
                     wind_map: self.wind_map.as_ref(),
                     water: &self.water,
                     tanks: &self.tanks,
@@ -1277,7 +1384,10 @@ pub fn has_3d(world: &mut World) -> bool {
             bevy_ecs::query::With<se_ecs::Water>,
             bevy_ecs::query::With<se_ecs::LiquidTank>,
             bevy_ecs::query::With<se_ecs::WindCloth>,
-            bevy_ecs::query::With<se_ecs::GrassField>,
+            bevy_ecs::query::Or<(
+                bevy_ecs::query::With<se_ecs::GrassField>,
+                bevy_ecs::query::With<se_ecs::Planting>,
+            )>,
             bevy_ecs::query::With<se_ecs::ParticleEmitter>,
             bevy_ecs::query::With<se_ecs::SmokeFire>,
             bevy_ecs::query::With<se_ecs::Decal3d>,
@@ -1377,6 +1487,8 @@ where
         joint_palette: Vec::new(),
         morph_weights: Vec::new(),
         sky: None,
+        living: None,
+        clouds: None,
         water: Vec::new(),
         tanks: Vec::new(),
         grass: Vec::new(),
@@ -1436,6 +1548,9 @@ where
     // Lignes en colonnes ; seul l'ordre (16 octets par ligne) est trié. Matériaux et
     // animations, rares dans une grande scène, sont rangés à part.
     // Phase 146 : une liste qui n'a pas changé resert.
+    if models.any_repaired() {
+        models.kept.forget();
+    }
     let lent = models.kept.lend(world, alpha, (models.hidden, origin));
     let collected = lent.is_none();
     if !collected {
@@ -1612,6 +1727,27 @@ where
         });
         scene.entities.push(Entity::PLACEHOLDER);
     }
+    // Phase 155 : une lampe éclaire selon sa tension.
+    for (entity, part) in crate::electric_view::lamps(world) {
+        if let Some(place) = models.kept.place(entity, &scene.entities)
+            && let Some(instance) = scene.instances.get_mut(place)
+            && let Some(look) = world.get::<se_ecs::Material3d>(entity)
+        {
+            let mut look = crate::effects3d::material_override(look);
+            look.emissive = (Vec3::from(look.emissive) * part).to_array();
+            instance.material = Some(look);
+        }
+    }
+    if crate::electric_view::any(world) {
+        let cube = models.get_or_load("@cube", load)?;
+        let eye = scene.camera.map_or(Vec3::ZERO, |c| c.position);
+        let (wires, lights) = crate::electric_view::wires_and_bolts(world, eye, scene.origin, cube);
+        scene
+            .entities
+            .extend(std::iter::repeat_n(Entity::PLACEHOLDER, wires.len()));
+        scene.instances.extend(wires);
+        scene.point_lights.extend(lights);
+    }
     // Composants rares (personnages, caméra, lumières, effets…), dans l'ordre de la scène.
     let rare = rare_entities(world, registry);
     let (mut waters, mut tanks) = (Vec::new(), Vec::new());
@@ -1628,7 +1764,9 @@ where
         if let Some(character) = entity_ref.get::<se_character::Character>()
             && models.hidden != Some(entity)
         {
-            let catalog = models.catalog()?.clone();
+            let Some(catalog) = models.catalog_or_missing() else {
+                continue;
+            };
             let mut load_part = |path: &str| models.get_or_load(path, load);
             let mut slot = crate::character_view::push_character(
                 &mut scene.instances,
@@ -1726,9 +1864,15 @@ where
             && let Some(env) = entity_ref.get::<se_ecs::Environment>()
         {
             scene.sky = Some(sky_from_environment(env, time));
+            scene.living = entity_ref
+                .get::<se_ecs::LivingSky>()
+                .map(|sky| (sky.clone(), *env));
         }
         if let Some(water) = entity_ref.get::<se_ecs::Water>() {
-            waters.push((water.clone(), transform.translation));
+            let ice = entity_ref
+                .get::<se_ecs::IceCover>()
+                .map_or(0.0, |i| i.thickness);
+            waters.push((water.clone(), transform.translation, ice));
         }
         if let Some(tank) = entity_ref.get::<se_ecs::LiquidTank>() {
             tanks.push((tank.clone(), transform.translation));
@@ -1751,7 +1895,12 @@ where
             });
         }
         if let Some(light) = entity_ref.get::<se_ecs::PointLight>() {
-            let lamp = crate::lamp_view::lamp(light, &transform);
+            let mut lamp = crate::lamp_view::lamp(light, &transform);
+            // Phase 155 : une lampe branchée éclaire selon sa tension.
+            if let Some(part) = crate::electric_view::lamp_light(entity_ref.get(), entity_ref.get())
+            {
+                lamp.color *= part;
+            }
             if !light.ies.is_empty() && !lamp.shape.is_area() {
                 scene
                     .profile_requests
@@ -1802,6 +1951,7 @@ where
     scene
         .moving
         .merge(&std::mem::replace(&mut models.moved_before, moving));
+    models.missing.publish(world);
     Ok(scene)
 }
 
@@ -2305,6 +2455,7 @@ pub fn extract_window(
 ) -> Result<WindowFrame> {
     models.follow_eye(world, alpha, None);
     sync_fields(world, models, renderer)?;
+    sync_plants(world, models, renderer, Some(dt))?;
     models.preload(world, |model| renderer.load_model(model));
     {
         let (gpu, three) = renderer.gpu_and_renderer_3d()?;
@@ -2348,6 +2499,7 @@ pub fn extract_window(
         upscaling: models.upscaling_for(scene.quality.as_ref()),
     };
     scene.gather_solids(world, renderer.renderer_3d()?);
+    scene.look_up(models, &camera, (settings.ahead, true));
     let views = scene.view_list(camera);
     renderer.sprites_mut().color_matrix = crate::accessibility::color_matrix(world);
     let cameras: Vec<Camera3d> = views.iter().map(|(_, c)| *c).collect();
@@ -2629,6 +2781,7 @@ fn offscreen_frame<T>(
     let near = |p: Transform3d| (p.position() - origin).as_vec3();
     let (eye, look_at) = (eye.map(near), look_at.map(near));
     sync_fields(&mut engine.world, models, renderer)?;
+    sync_plants(&mut engine.world, models, renderer, None)?;
     models.preload(&mut engine.world, |model| renderer.load_model(model));
     {
         let (gpu, three) = renderer.gpu_and_renderer_3d()?;
@@ -2710,6 +2863,7 @@ fn offscreen_frame<T>(
             }),
     };
     scene.gather_solids(&mut engine.world, renderer.renderer_3d()?);
+    scene.look_up(models, &camera, (0.0, false));
     let views = scene.view_list(camera);
     let instances = scene.view_instances(&views);
     let movers = scene.movers();

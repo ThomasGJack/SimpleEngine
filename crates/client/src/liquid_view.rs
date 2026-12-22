@@ -35,7 +35,7 @@ fn compute(library: Option<&Library>, name: &str) -> LiquidLook {
 /// Étendues et cuves prêtes à dessiner ; les positions sont celles de l'image.
 pub(crate) fn surfaces(
     world: &mut World,
-    waters: Vec<(Water, Vec3)>,
+    waters: Vec<(Water, Vec3, f32)>,
     tanks: Vec<(LiquidTank, Vec3)>,
 ) -> (Vec<WaterSurface>, Vec<TankSurface>) {
     if waters.is_empty() && tanks.is_empty() {
@@ -60,7 +60,8 @@ pub(crate) fn surfaces(
     };
     let waters = waters
         .into_iter()
-        .map(|(water, center)| WaterSurface {
+        .map(|(water, center, ice)| WaterSurface {
+            ice,
             center,
             size: Vec2::from(water.size),
             river: water.kind == WaterKind::River,

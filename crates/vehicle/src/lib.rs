@@ -32,6 +32,7 @@ pub mod instruments;
 pub mod machine;
 pub mod models;
 pub mod net;
+pub mod paint;
 pub mod params;
 pub mod physics;
 pub mod real;

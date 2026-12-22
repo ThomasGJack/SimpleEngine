@@ -19,7 +19,7 @@ use se_physics::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::{Outline, RubKind, SoundBody, Substance, scrape, shatter, strike};
+use super::{Outline, RubKind, SoundBody, Substance, blast_level, scrape, shatter, strike};
 
 /// Niveau sous lequel un choc n'est pas retenu (dB à 1 m).
 const FAINTEST: f32 = 25.0;
@@ -100,6 +100,8 @@ pub enum WorldSoundKind {
     Step,
     /// Un objet casse : `bodies` porte un de ses éclats, puis l'objet entier.
     Break,
+    /// Une explosion : `burst` porte son énergie, `bodies` n'est que de l'air.
+    Blast,
 }
 
 /// Ce qui fait le bruit d'une casse, en plus des objets.
@@ -129,6 +131,68 @@ pub struct Broken {
     pub whole: BodySpec,
     /// Éclats libérés et énergie rendue.
     pub burst: Burst,
+}
+
+/// Explosion signalée par les gaz.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Explosion {
+    /// Endroit (m).
+    pub position: Vec3,
+    /// Énergie de l'onde de choc (J).
+    pub energy: f32,
+    /// Ce qui a explosé.
+    pub source: Option<EntityId>,
+}
+
+impl Explosion {
+    /// Son de cette explosion.
+    #[must_use]
+    pub fn sound(&self, seed: u32) -> WorldSound {
+        WorldSound {
+            kind: WorldSoundKind::Blast,
+            position: self.position,
+            bodies: air(),
+            speed: 0.0,
+            volume: 1.0,
+            level: blast_level(self.energy),
+            seed,
+            source: self.source,
+            burst: Some(Burst {
+                pieces: 0,
+                energy: self.energy,
+            }),
+        }
+    }
+}
+
+/// Objets d'un son que l'air fait seul.
+fn air() -> [BodySpec; 2] {
+    let air = BodySpec {
+        material: "air".to_owned(),
+        outline: Outline::Ball(1.0),
+        mass: None,
+        wall: None,
+    };
+    [air.clone(), air]
+}
+
+impl WorldRub {
+    /// Souffle de hauteur `hz`, de niveau `level` (dB à 1 m), en `position`. `key` reste le
+    /// même tant que le gaz sort de cette ouverture.
+    #[must_use]
+    pub fn jet(key: u64, position: Vec3, hz: f32, level: f32) -> Self {
+        Self {
+            key,
+            position,
+            bodies: air(),
+            rolling: false,
+            jet: true,
+            speed: hz,
+            force: 0.0,
+            volume: 1.0,
+            level,
+        }
+    }
 }
 
 /// Un son à jouer une fois.
@@ -167,7 +231,10 @@ pub struct WorldRub {
     pub bodies: [BodySpec; 2],
     /// Roulement ou glissement.
     pub rolling: bool,
-    /// Vitesse au contact (m/s).
+    /// Souffle d'un gaz qui s'échappe : `bodies` n'est que de l'air.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub jet: bool,
+    /// Vitesse au contact (m/s) ; hauteur du souffle (Hz) pour un jet.
     pub speed: f32,
     /// Appui (N).
     pub force: f32,
@@ -186,6 +253,8 @@ pub struct WorldSounds {
     recent: VecDeque<WorldSound>,
     last: BTreeMap<Touching, (u64, f32)>,
     broken: Vec<Broken>,
+    explosions: Vec<Explosion>,
+    jets: Vec<WorldRub>,
 }
 
 /// Deux objets qui se touchent, et le morceau de chacun.
@@ -207,6 +276,16 @@ impl WorldSounds {
     /// Signale une casse : son bruit part au prochain relevé des contacts.
     pub fn break_apart(&mut self, broken: Broken) {
         self.broken.push(broken);
+    }
+
+    /// Signale une explosion : son bruit part au prochain relevé des contacts.
+    pub fn explode(&mut self, explosion: Explosion) {
+        self.explosions.push(explosion);
+    }
+
+    /// Signale un souffle ([`WorldRub::jet`]), à redire à chaque tick tant qu'il dure.
+    pub fn blow(&mut self, jet: WorldRub) {
+        self.jets.push(jet);
     }
 
     /// Remplace les frottements en cours.
@@ -439,15 +518,36 @@ pub fn collect_world_sounds(world: &mut World) {
     let mut knocks = contacts.take();
     let mut rubs = contacts.rubs().to_vec();
     let mut broken = Vec::new();
+    let mut explosions = Vec::new();
+    let mut jets = Vec::new();
     if let Some(mut sounds) = world.get_resource_mut::<WorldSounds>() {
         sounds.tick.clear();
         broken = std::mem::take(&mut sounds.broken);
-        if knocks.is_empty() && rubs.is_empty() && broken.is_empty() {
+        explosions = std::mem::take(&mut sounds.explosions);
+        jets = std::mem::take(&mut sounds.jets);
+        if knocks.is_empty()
+            && rubs.is_empty()
+            && broken.is_empty()
+            && explosions.is_empty()
+            && jets.is_empty()
+        {
             sounds.rubs.clear();
             return;
         }
     }
     let tick = world.get_resource::<Tick>().map_or(0, |t| t.0);
+    // Les pas ont leur propre son : un personnage ne cogne pas le sol en marchant.
+    let walker = |e: Entity| {
+        world
+            .get::<Collider3d>(e)
+            .is_some_and(|c| c.layer == CollisionLayer::Character)
+            || world
+                .get::<Collider3d>(root_of(world, e))
+                .is_some_and(|c| c.layer == CollisionLayer::Character)
+    };
+    // Écartés avant le tri : une foule ne prend pas la place de la caisse qui tombe.
+    knocks.retain(|k| !k.between.iter().any(|e| walker(*e)));
+    rubs.retain(|r| !r.between.iter().any(|e| walker(*e)));
     // Les plus forts d'abord ; à égalité, l'ordre des entités : le même résultat partout.
     knocks.sort_by(|a, b| {
         (b.impulse * b.speed)
@@ -463,15 +563,6 @@ pub fn collect_world_sounds(world: &mut World) {
     rubs.truncate(MAX_RUBS);
     let Some(library) = library(world) else {
         return;
-    };
-    // Les pas ont leur propre son : un personnage ne cogne pas le sol en marchant.
-    let walker = |e: Entity| {
-        world
-            .get::<Collider3d>(e)
-            .is_some_and(|c| c.layer == CollisionLayer::Character)
-            || world
-                .get::<Collider3d>(root_of(world, e))
-                .is_some_and(|c| c.layer == CollisionLayer::Character)
     };
     let pair = |[a, b]: [Entity; 2], [i, j]: [u64; 2]| {
         Some([sounding_part(world, a, i)?, sounding_part(world, b, j)?])
@@ -489,9 +580,6 @@ pub fn collect_world_sounds(world: &mut World) {
     let last = world.get_resource::<WorldSounds>().map(|s| &s.last);
     let mut found = Vec::new();
     for k in &knocks {
-        if k.between.iter().any(|e| walker(*e)) {
-            continue;
-        }
         let Some(bodies) = pair(k.between, k.parts) else {
             continue;
         };
@@ -529,9 +617,6 @@ pub fn collect_world_sounds(world: &mut World) {
         .collect();
     let mut rubbing = Vec::new();
     for r in &rubs {
-        if r.between.iter().any(|e| walker(*e)) {
-            continue;
-        }
         let Some([(a, va), (b, vb)]) = pair(r.between, r.parts) else {
             continue;
         };
@@ -551,6 +636,7 @@ pub fn collect_world_sounds(world: &mut World) {
             position: r.position,
             bodies: [a, b],
             rolling,
+            jet: false,
             speed,
             force: r.force,
             volume,
@@ -561,6 +647,12 @@ pub fn collect_world_sounds(world: &mut World) {
     sounds
         .last
         .retain(|_, (when, _)| tick.saturating_sub(*when) <= QUIET_TICKS);
+    for (i, explosion) in (0_u32..).zip(explosions.iter().take(PER_TICK)) {
+        let sound = explosion.sound((tick as u32).wrapping_mul(13).wrapping_add(i));
+        if sound.level >= FAINTEST {
+            sounds.push(sound);
+        }
+    }
     for sound in broken {
         sounds.push(sound);
     }
@@ -568,6 +660,10 @@ pub fn collect_world_sounds(world: &mut World) {
         sounds.last.insert(touching, (tick, sound.level));
         sounds.push(sound);
     }
+    jets.retain(|j| j.level >= FAINTEST);
+    jets.sort_by(|a, b| b.level.total_cmp(&a.level).then(a.key.cmp(&b.key)));
+    jets.truncate(MAX_RUBS);
+    rubbing.extend(jets);
     sounds.set_rubs(rubbing);
 }
 

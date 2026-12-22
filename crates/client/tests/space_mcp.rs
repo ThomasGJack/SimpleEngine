@@ -154,7 +154,7 @@ impl Session {
 }
 
 fn sky(s: &mut Session, hour: f32) {
-    s.create(json!({ "Name": "ciel", "Environment": { "time_of_day": hour } }));
+    s.create(json!({ "Name": "ciel", "Environment": { "time_of_day": hour }, "LivingSky": {} }));
 }
 
 #[test]

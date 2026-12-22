@@ -6,7 +6,10 @@
 use bevy_ecs::entity::Entity;
 use glam::Vec3;
 use se_core::Engine;
-use se_ecs::{Environment, Transform3d, WindSource, WindSourceKind};
+use se_ecs::{
+    Environment, LivingSky, Transform3d, WeatherSystem, WeatherSystemKind, WindSource,
+    WindSourceKind,
+};
 use se_physics::{BodyKind, Collider3d, ColliderShape3d, Physics3dConfig, RigidBody3d};
 use se_wind::{WindField, WindReport, beaufort_speed};
 
@@ -234,4 +237,91 @@ fn a_city_costs_less_than_half_a_millisecond() {
         sum / 100.0
     );
     assert!(sum / 100.0 < 0.5);
+}
+
+/// Orage de 3 km de rayon à 50 mm/h, centré sur l'origine et en pleine force.
+fn storm() -> LivingSky {
+    LivingSky {
+        clock: 2000.0,
+        systems: vec![WeatherSystem {
+            id: 1,
+            kind: WeatherSystemKind::Storm,
+            position: [0.0, 0.0],
+            velocity: Some([0.0, 0.0]),
+            radius: 3000.0,
+            rain: 50.0,
+            born: 0.0,
+            life: 0.0,
+            length: 0.0,
+            lightning: 0.0,
+            anchor: [0.0; 2],
+        }],
+        ..LivingSky::default()
+    }
+}
+
+#[test]
+fn a_storm_blows_away_from_its_rain_and_stays_near_the_ground() {
+    let mut engine = engine(None);
+    engine.world.spawn((wind(0.0, 0.0), storm()));
+    engine.run_ticks(3);
+    let field = engine.world.resource::<WindField>();
+    let at = |x: f32, y: f32, z: f32| field.at(Vec3::new(x, y, z));
+    // Au bord de l'averse : une forte rafale vers l'extérieur, de chaque côté.
+    let east = at(2000.0, 10.0, 0.0);
+    assert!((12.0..22.0).contains(&east.x), "{east}");
+    assert!(at(-2000.0, 10.0, 0.0).x < -12.0);
+    assert!(at(0.0, 10.0, 2000.0).z > 12.0);
+    // Rien au centre, rien au loin, rien au-dessus de l'air froid.
+    assert!(at(0.0, 10.0, 0.0).length() < 0.1);
+    assert!(at(20_000.0, 10.0, 0.0).length() < 0.1);
+    assert!(at(2000.0, 1600.0, 0.0).length() < 0.1);
+    // Le même vent que celui annoncé par le ciel.
+    let sky = storm();
+    let said = se_sky::SkyNow::new(&sky, &wind(0.0, 0.0))
+        .sample(2000.0, 0.0)
+        .gust;
+    assert!((said.x - east.x).abs() < 0.3, "{said} et {east}");
+}
+
+#[test]
+fn a_storm_pushes_what_the_calm_left_standing() {
+    let moved = |sky: Option<LivingSky>| {
+        let mut engine = engine(None);
+        let mut env = engine.world.spawn(wind(0.0, 0.0));
+        if let Some(sky) = sky {
+            env.insert(sky);
+        }
+        block(&mut engine, [2000.0, -0.5, 0.0], [60.0, 1.0, 60.0]);
+        // Un carton vide de 1 m.
+        let carton = body(&mut engine, [2000.0, 0.5, 0.0], [1.0, 1.0, 1.0], 3.0);
+        engine.run_ticks(100);
+        engine
+            .world
+            .get::<Transform3d>(carton)
+            .unwrap()
+            .translation
+            .x
+            - 2000.0
+    };
+    assert!(moved(None).abs() < 0.05);
+    let pushed = moved(Some(storm()));
+    assert!(pushed > 1.0, "{pushed} m");
+}
+
+#[test]
+fn high_up_the_wind_is_the_one_that_carries_the_clouds() {
+    let mut engine = engine(Some(wind(8.0, 1.0)));
+    engine.run_ticks(3);
+    let field = engine.world.resource::<WindField>();
+    let clouds = se_ecs::wind_aloft([8.0, 0.0], 1500.0);
+    let high = field.mean_at(Vec3::new(0.0, 1500.0, 0.0));
+    assert!((high.x - clouds[0]).abs() < 0.01 && (high.z - clouds[1]).abs() < 0.01);
+    // Aucune marche en montant.
+    let mut last = field.mean_at(Vec3::new(0.0, 100.0, 0.0));
+    for y in 11..200 {
+        let v = field.mean_at(Vec3::new(0.0, y as f32 * 10.0, 0.0));
+        assert!((v - last).length() < 0.2, "{} m : {last} puis {v}", y * 10);
+        last = v;
+    }
 }

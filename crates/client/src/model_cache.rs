@@ -76,6 +76,11 @@ impl ModelCache {
             .flatten()
     }
 
+    /// La liste sera refaite à la prochaine image.
+    pub(crate) fn forget(&mut self) {
+        self.ready = false;
+    }
+
     /// Objets entre deux positions dans la liste prêtée.
     pub(crate) fn moving(&self) -> &[Entity] {
         &self.moving
@@ -84,6 +89,17 @@ impl ModelCache {
     /// Nombre de modèles de la dernière liste.
     pub(crate) fn len(&self) -> usize {
         self.len
+    }
+
+    /// Place de `entity` dans la liste de l'image en cours.
+    pub(crate) fn place(&mut self, entity: Entity, list: &[Entity]) -> Option<usize> {
+        if self.places.is_empty() {
+            self.places = (0_u32..)
+                .zip(list.iter().take(self.len))
+                .map(|(i, e)| (*e, i))
+                .collect();
+        }
+        self.places.get(&entity).map(|i| *i as usize)
     }
 
     /// Prête la liste à jour pour l'instant `alpha`, ou `None` s'il faut la refaire

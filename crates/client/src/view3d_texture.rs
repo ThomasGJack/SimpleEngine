@@ -18,7 +18,7 @@ use se_render::{
 use crate::effects3d::ShaderHost;
 use crate::view3d::{
     FieldHost, FrameSettings, SceneModels, collect_3d, load_model_data, prepare_post,
-    publish_lueur, resolve_shaders, sync_fields, sync_maille,
+    publish_lueur, resolve_shaders, sync_fields, sync_maille, sync_plants,
 };
 
 /// Moteur 3D emprunté, avec le GPU qui va avec.
@@ -38,6 +38,9 @@ impl FieldHost for Host<'_> {
     }
     fn remove_field(&mut self, id: FieldId) {
         self.three.massive_mut().remove_field(id);
+    }
+    fn massive(&mut self) -> Option<&mut se_render::MassiveRenderer> {
+        Some(self.three.massive_mut())
     }
     fn maille_supported(&mut self) -> bool {
         self.three.maille().is_supported()
@@ -186,6 +189,7 @@ pub fn render_texture(
     models.follow_eye(world, alpha, eye);
     let origin = models.origin();
     sync_fields(world, models, &mut Host { gpu, three })?;
+    sync_plants(world, models, &mut Host { gpu, three }, Some(dt))?;
     models.preload(world, |model| three.load_model(gpu, model));
     sync_maille(world, models, gpu, three)?;
     let mut load =
@@ -222,6 +226,11 @@ pub fn render_texture(
         .panels
         .prepare(world, &models.asset_root, &mut target, (&[camera], origin));
     scene.gather_solids(world, three);
+    let ahead = alpha.clamp(0.0, 1.0)
+        * world
+            .get_resource::<se_core::FixedStep>()
+            .map_or(0.0, |s| s.0);
+    scene.look_up(models, &camera, (ahead, true));
     let movers = scene.movers();
     // La vue de l'éditeur a sa propre caméra : jamais d'écran partagé.
     let views = [(se_render::ViewRect::FULL, camera)];
@@ -230,10 +239,7 @@ pub fn render_texture(
         post,
         dt,
         continuous: true,
-        ahead: alpha.clamp(0.0, 1.0)
-            * world
-                .get_resource::<se_core::FixedStep>()
-                .map_or(0.0, |s| s.0),
+        ahead,
         upscaling: models.upscaling_for(scene.quality.as_ref()),
     };
     for frame in &scene.frames(&views, &instances, (&agents, &movers), &panels, &settings) {

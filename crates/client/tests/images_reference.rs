@@ -77,7 +77,8 @@ fn scenes_still_look_like_their_reference_image() {
             width: 320,
             height: 180,
             center: None,
-            view_height: None,
+            // De près : au cadrage par défaut d'un jeu 2D (10 m de haut), les sprites sont minuscules.
+            view_height: (name == "sprites_2d").then_some(1.61),
             eye: view.map(|(eye, _)| eye),
             look_at: view.map(|(_, target)| target),
         };
