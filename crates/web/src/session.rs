@@ -349,6 +349,11 @@ impl WebSession {
                 idle_clip,
                 ..
             } => {
+                if let Err(message) = se_net::protocol::check_welcome(tick_rate, player_speed) {
+                    self.state = SessionState::Rejected(message);
+                    self.client.disconnect();
+                    return;
+                }
                 self.welcome = Some(Welcome {
                     player,
                     tick_rate,

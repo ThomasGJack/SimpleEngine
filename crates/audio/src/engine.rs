@@ -189,7 +189,8 @@ fn smooth() -> Tween {
 
 fn fade(secs: f32) -> Tween {
     Tween {
-        duration: Duration::from_secs_f32(secs.clamp(0.0, 60.0)),
+        // `max` avant `min` : un « pas un nombre » venu d'un script vaut 0.
+        duration: Duration::from_secs_f32(secs.max(0.0).min(60.0)),
         ..Tween::default()
     }
 }

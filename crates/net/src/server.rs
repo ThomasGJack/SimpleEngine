@@ -1415,6 +1415,18 @@ impl NetServer {
         n
     }
 
+    /// Envoie des octets bruts à un client, sans vérification : sert uniquement aux tests du
+    /// client (simuler un serveur modifié).
+    #[doc(hidden)]
+    pub fn send_raw(&mut self, client_id: u64, reliable: bool, bytes: Vec<u8>) {
+        let channel = if reliable {
+            CHANNEL_RELIABLE
+        } else {
+            CHANNEL_UNRELIABLE
+        };
+        self.server.send_message(client_id, channel, bytes);
+    }
+
     fn send_reliable(&mut self, client_id: u64, message: &ServerMessage) {
         self.server
             .send_message(client_id, CHANNEL_RELIABLE, encode_json(message));
