@@ -535,9 +535,13 @@ pub fn half_image(image: &ImageData) -> Option<ImageData> {
 }
 
 /// Pyramide d'une image : niveaux 1, 2… jusqu'à [`MIN_STREAMED_SIDE`] (le niveau 0 est
-/// l'image elle-même, non copiée).
+/// l'image elle-même, non copiée). Une texture compressée au build les a déjà dans son
+/// fichier : ils restent compressés.
 #[must_use]
 pub fn image_pyramid(image: &ImageData) -> Vec<ImageData> {
+    if let Some(mips) = image.compressed_mips() {
+        return mips;
+    }
     let mut levels: Vec<ImageData> = Vec::new();
     loop {
         let source = levels.last().unwrap_or(image);

@@ -158,7 +158,9 @@ se_liquid = { path = "crates/liquid" }
 winit = "0.30"
 wgpu = "30"
 glam = { version = "0.34", features = ["bytemuck", "serde"] }
-image = { version = "0.25", default-features = false, features = ["png"] }
+# Tests seulement : décodeur indépendant qui contrôle nos encodeurs de textures (phase 134).
+texture2ddecoder = "0.1.2"
+image = { version = "0.25", default-features = false, features = ["png", "hdr"] }
 gltf = { version = "1.4", default-features = false, features = ["utils", "names"] }
 bytemuck = { version = "1", features = ["derive"] }
 pollster = "1"

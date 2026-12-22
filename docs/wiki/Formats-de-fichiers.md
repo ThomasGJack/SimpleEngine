@@ -25,7 +25,7 @@ Tous les fichiers SimpleEngine commencent par **`.se`**, sont en **JSON ou TOML 
 | `.sesession` | Partie rejouable : état de départ, entrées et empreinte de l'état à chaque tick, pour reproduire un bug | JSON |
 | `.luau` | Script | Luau |
 
-Assets standards : `.png` (images), `.ogg` (sons), `.glb` (modèles 3D).
+Assets standards : `.png` (images), `.hdr` (images en lumière réelle), `.ogg` (sons), `.glb` (modèles 3D).
 
 ## Déplacer ses fichiers sans rien casser
 
@@ -37,12 +37,30 @@ id = "a593ce4f792402b3"
 path = "2d/ciel.png"
 
 [import]
-compress = "png"     # auto, bc7 ou png
+compress = "png"     # auto, compressed ou png
 max_size = 1024      # plus grand côté, en pixels
 filter = "nearest"   # nearest ou linear
 ```
 
 Sans l'éditeur : `sebuild <projet>.seproj --sync-assets` répare les liens et liste ceux qui restent cassés. Une IA utilise `asset_sync` et `asset_move`.
+
+## Des textures pour chaque machine
+
+Dans le projet, gardez vos PNG. Au build, SimpleEngine les convertit dans le format que lit la machine visée : 4 à 8 fois moins de mémoire vidéo. Le pixel art reste en PNG.
+
+| | PC | Mobile | Vieux Android |
+|---|---|---|---|
+| Couleur | BC7 | ASTC | ETC2 |
+| Normales | BC5 | ASTC | EAC |
+| HDR (`.hdr`) | BC6H | RGB9E5 | RGB9E5 |
+
+```
+sebuild mon_jeu.seproj                                               # paquet PC
+sebuild mon_jeu.seproj --platform mobile                             # paquet mobile (ASTC)
+sebuild mon_jeu.seproj --platform mobile --mobile-textures etc2      # tout Android
+```
+
+Le paquet mobile contient les assets du jeu, pas encore l'application. Une image dont un côté n'est pas un multiple de 4 pixels reste en PNG. Une IA fait la même chose avec `build_game`, et compare les formats avec `asset_report`.
 
 ## Exemple : une entité dans une scène
 

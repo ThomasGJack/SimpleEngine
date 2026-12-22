@@ -98,7 +98,7 @@ pub use material::{
     MAX_SURFACE_LAYERS, MaterialOverride, NprStyle, ShaderId, ShadingModel, SurfaceLayer,
     SurfaceLayerKind, SurfaceLayerMask, SurfacePattern,
 };
-pub use model::{MaterialData, MeshData, ModelData, MorphTarget, SkinVertex, Vertex3d};
+pub use model::{KTX2_MIME, MaterialData, MeshData, ModelData, MorphTarget, SkinVertex, Vertex3d};
 pub use myriade::{
     CLUSTER_COUNT, CLUSTER_INDEX_CAPACITY, CLUSTER_X, CLUSTER_Y, CLUSTER_Z, ClusterLight, Clusters,
     MAX_LIGHTS_PER_CLUSTER, MAX_MYRIADE_LIGHTS, MAX_SHADOW_RAYS, MyriadeStats, build_clusters,

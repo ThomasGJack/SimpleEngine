@@ -116,8 +116,7 @@ impl GpuContext {
         } else {
             wgpu::Features::empty()
         };
-        let base_features =
-            (adapter.features() & wgpu::Features::TEXTURE_COMPRESSION_BC) | timestamps;
+        let base_features = (adapter.features() & crate::texture::COMPRESSED_FORMATS) | timestamps;
         let mut base_limits = wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits());
         // Phase 72 : Maille lie jusqu'à 9 tampons de stockage par étape quand le GPU le permet.
         base_limits.max_storage_buffers_per_shader_stage = adapter
