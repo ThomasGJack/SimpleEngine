@@ -33,6 +33,10 @@ L'exécutable ne contient aucun chemin de ton ordinateur, donc pas le nom de ton
 
 L'intégration Steam (succès, Steam Cloud, overlay) est dans `se_platform`, derrière l'option de compilation `steam`. Le build `--steam` ajoute `steam_api64.dll` et des scripts `steamcmd` pour envoyer la version sur Steam.
 
+## Suivre son jeu
+
+Plantages, niveaux abandonnés et parties en ligne sans Steam, avec l'accord des joueurs : voir [Suivre son jeu](Suivre-son-jeu).
+
 ## Serveurs en ligne
 
 Pour un jeu multijoueur, déploie ton serveur : voir [Déployer un serveur](Deployer-un-serveur).

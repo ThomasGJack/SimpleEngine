@@ -45,6 +45,12 @@ pub struct CreatorConfig {
 }
 
 impl CreatorConfig {
+    /// `true` sans réglage (section omise à l'écriture).
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
     /// Vérifie la section. `Ok(false)` si elle est vide.
     ///
     /// # Errors

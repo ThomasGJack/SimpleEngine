@@ -15,6 +15,7 @@ path = "src/main.rs"
 se_assetpipe.workspace = true
 se_core.workspace = true
 se_compat.workspace = true
+se_creator.workspace = true
 se_starter.workspace = true
 serde.workspace = true
 toml.workspace = true

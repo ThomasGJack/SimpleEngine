@@ -389,6 +389,8 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::locale::defs());
     // Phase 61 : plateformes, Steam Deck, fonctions Steam.
     defs.extend(crate::platform::defs());
+    // Phase 164 : outils pour les créateurs, parties enregistrées.
+    defs.extend(crate::creator::defs());
     // Phase 86 : Greffe, les mods.
     defs.extend(crate::mods::defs());
     defs.extend(crate::mod_tools::defs());

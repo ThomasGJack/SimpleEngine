@@ -23,6 +23,8 @@ mod saves;
 #[cfg(feature = "server")]
 pub mod server;
 mod session;
+#[cfg(feature = "server")]
+pub mod studio;
 
 pub use api::{CreatorApi, check_url};
 pub use consent::{CONSENT_FILE, Consent};

@@ -478,6 +478,7 @@ pub fn write_project(
         resources: Vec::new(),
         mods: se_build::ModsSettings::default(),
         multiplayer: None,
+        creator: Default::default(),
     };
     let seproj_text = seproj
         .to_toml()

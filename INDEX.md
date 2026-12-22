@@ -82,6 +82,7 @@ Fuzzing : `fuzz/` (hors workspace ; cibles `net_server`, `net_client`, `sescene`
 | `native_mods` (paquet `se_native_mods`, + `native_mods/fixture` = `se_native_fixture`) | **Greffe 5** : mods natifs (DLL) chargés par `libloading` après confirmation du joueur ; seul crate avec une exception à `unsafe` pour charger une bibliothèque | 90 | Phase 90 faite |
 | `zstd` (paquet `zstd`) | zstd en Rust : même nom et même API utile que le paquet de crates.io (bibliothèque C), qu'il remplace dans tout l'arbre par `[patch.crates-io]`, `zip` compris ; codec `structured-zstd` | 148 | Phase 148 faite |
 | `portal` (paquet `se_portal`, binaire `se_portal`) | **Greffe 5** : portail de mods se.simplegames.fr (axum) : moddeurs, publication, analyse du code, revue humaine, commentaires, notes, bugs, badges, game jams, signalements, âge, contenu adulte, mods payants si le jeu l'autorise, aucune commission | 90 | Phase 90 faite |
+| `creator` (paquet `se_creator`, binaire `se_creator` avec la feature `server`) | Outils pour les créateurs : accord du joueur, plantages réunis en fiches, statistiques de jeu, parties enregistrées et en ligne sans Steam, serveur et tableau de bord | 164 | Phase 164 faite |
 | `cine` (paquet `se_cine`) | Cinématiques `.secine`, mode photo, replays `.sereplay`, vidéo AVI MJPEG | 59 | Phase 59 faite (pistes de clés et courbes, caméra de capture, événements, filtres photo, replays par deltas, export vidéo + .mp4 via ffmpeg si présent) |
 | `build` (paquet `se_build`, + binaire `sebuild`) | `.seproj`, archive `.sepak`, dossier de distribution prêt pour Steam | 16, 60 | Phase 16 faite ; phase 60 : pipeline d'assets appliqué au build (section `[pipeline]`, archive zstd) |
 | `assetpipe` (paquet `se_assetpipe`) | Pipeline d'assets : inutilisés, atlas, textures KTX2 par machine, imports PSD/FBX/Aseprite | 60 | Phase 60 faite (jeu de démo −90 %) |
@@ -307,6 +308,7 @@ Fonctions Luau qui ont besoin d'autres systèmes que `se_script`. `install(engin
 | `ui` | `crates/script_api/src/ui.rs` | `report_events` | `ui.open/close/current/screens/get/set` → `UiFlow` ; `on_ui_action`, `on_ui_change` |
 | `nav` | `crates/script_api/src/nav.rs` | `NavTrip`, `report_arrivals` | `nav.build/go_to/stop/state/path/nearest/random_point` ; `on_arrive` |
 | `senses` | `crates/script_api/src/senses.rs` | (interne) | `senses.give/mood/perceived/all/place/can_see/noise/forget` (phase 138) |
+| `creator` | `crates/script_api/src/creator.rs` | `PlayerData` (`set_dir`, `saves`, `enter_level`, `answer`, champs `link`, `game_version`), `write_save`, `load_save`, `resume`, `step`, `LOADED_MESSAGE` | `save.write/load/list/delete/data`, `stats.level/level_done` (phase 164) |
 | `net` | `crates/script_api/src/net.rs` | `NetRole`, `NetOutbox`, `OutgoingMessage`, `receive`, `SCRIPT_MESSAGE_KIND`, `MAX_MESSAGES_PER_TICK` | `net.role/players/send/broadcast/to_server/id/entity` ; côté serveur : `crates/server/src/script_net.rs`, côté client : `NetScripts` de `net_game.rs` |
 
 ### mcp (`se_mcp`)
@@ -612,6 +614,7 @@ Tests : `crates/resources/tests/hot_restart.rs` — 1 serveur + 10 clients (tran
 | `race_net` (phase 171) | `crates/client/src/race_net.rs` | `RaceView` (`receive`, `input`, `autopilot`, `update`, `on_ui`, `respawn`, `next_camera`, `state`) | Jeu de voiture en ligne côté joueur ; `--bot pilote` : l'IA conduit |
 | `chat_overlay` | `crates/client/src/chat_overlay.rs` | `ChatOverlay` (`new`, `receive`, `push_message`, `log`, `received`, `bubbles`, `heard`, `voice_samples`, `typing`, `start_typing`, `cancel_typing`, `type_text`, `backspace`, `submit`, `sprites`), `CHAT_LOG_LINES`, `BUBBLE_MAX_CHARS` | Phase 36 : journal du chat + bulles au-dessus des entités (`se_ui`), saisie (`Entrée` / `Échap`), voix mixée jouée sur le bus effets (`se_audio::AudioEngine::play_pcm`) ; champ `chat` de `NetSession` |
 | `game_ui` | `crates/client/src/game_ui.rs` | `GameUi` (`load`, `is_open`, `handle_key_event`, `release_all`, `frame`, `sprites`), `resolve_path`, `ui_size`, `UI_DIR`, `UI_FONT` | Phase 56 : écrans `.seui` dans le client (`--ui <écran>`), clavier + manette + souris, liaisons ECS, rechargement à chaud. Démo : `cargo run -p client --example ui_showcase [-- --screen hud \| --screenshots DOSSIER]` |
+| `player_data` | `crates/client/src/player_data.rs` | `open`, `close`, `image_shown`, `script_error`, `PlayerScreens` (`must_ask`, `ask`, `open_saves`, `frame`, `headless_ui`), `CONSENT_SCREEN`, `SAVES_SCREEN`, `PRIVACY_ACTION` (`privacy`), `SAVES_ACTION` (`saves`) | Phase 164 : question du premier lancement et écran des parties ; le réseau reste sur un autre fil. Test : `crates/client/tests/player_data.rs` |
 | `mod_browser` | `crates/client/src/mod_browser.rs` | `ModBrowser` (`new`, `refresh`, `cards`, `filtered`, `pages`, `page`, `tags`, `open`, `apply`, `screen`, champs `status`, `changed`), `BrowserSource` (`Depot`, `Portal`), `BrowserCard`, `BROWSER_SCREEN` (`mods.browser`), `OPEN_ACTION` (`mods`), `PAGE_SIZE` | Greffe (reste de la phase 89) : navigateur de mods en jeu, écran `se_ui` généré (tags, tri, pages, Installer / Mettre à jour / Désinstaller, mod natif signalé sans bouton) ; ouvert par le bouton « Mods » du menu principal (`main.mods`) ; client : `--depot` ou `--portal` donnent la source. **Validation** `crates/client/tests/mod_browser.rs` |
 | `hud` | `crates/client/src/hud.rs` | `Hud` (`new`, `sprites`), `visible_labels` | Phase 43 : composants `UiLabel` dessinés par-dessus la scène (fenêtre et `Capturer`), police du projet ou celle du moteur |
 | `split_view` | `crates/client/src/split_view.rs` | `ActiveView`, `views_3d`, `views_2d`, `views`, `place_labels`, `draw_sprites` | Phase 131 : vues des joueurs présents (2D et 3D) et place de leurs textes |
@@ -1211,6 +1214,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `.sepalette` | `se_pixel::Palette::from_json` | `Palette::to_json` | `crates/pixel/src/palette.rs` |
 | `.ase`, `.aseprite` (import) | `se_pixel::import_aseprite` | — | `crates/pixel/src/aseprite.rs` |
 | `.secrash` (JSON, rapport de crash) | `se_debug::crash::read_crash` | crochet de panique (`crash::install`), `write_report_to` | `crates/debug/src/crash.rs` |
+| `.sesave` (JSON, partie enregistrée) | `se_creator::SaveStore::load` | `SaveStore::save` | `crates/creator/src/saves.rs` |
 | `.seperf` (JSON, référence de perf) | `se_debug::PerfBaseline::load` | `PerfBaseline::save` | `crates/debug/src/perf.rs` |
 | `golden/<nom>.png` + `.json` | `se_debug::golden::check_file` | outil `golden_capture` | `crates/debug/src/golden.rs`, `crates/mcp/src/debug.rs` |
 | `.secharacter` (JSON, `version` 1) | `se_character::Character::from_file` | `Character::to_pretty_json` (outil `character_save`) | `crates/character/src/character.rs` |
@@ -1796,6 +1800,21 @@ Client : `GameSource::apply_mods`, `start_mod_scripts`, `finish_mods`, `prepare_
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
 | (racine) | `crates/native_mods/src/lib.rs` | `load_native`, `warning`, `NativeMod` (`call`, champs `id`, `api_version`), `NativeWarning`, `NativeConsent` (`open`, `is_granted`, `grant`, `revoke`), `NativeError`, `NATIVE_API_VERSION`, `CONSENT_FILE` | DLL chargée seulement après l'accord du joueur (gardé par empreinte), ABI C `se_native_mod_api_version` / `se_native_mod_init` / `se_native_mod_call` ; exception à `unsafe` limitée à ce crate. Bibliothèque de test : `crates/native_mods/fixture`. **Validation** `crates/native_mods/tests/native.rs` |
+
+### creator (`se_creator`) — phase 164
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `consent` | `crates/creator/src/consent.rs` | `Consent` (`answer`, `any`, `load`, `save`), `CONSENT_FILE` | Accord du joueur, plantages et statistiques séparés |
+| `link` | `crates/creator/src/link.rs` | `CreatorConfig` (section `[creator]` du `.seproj`), `CreatorLink` (`open`, `answer`, `erase`, `start_session`, `level`, `level_done`, `frame`, `script_error`, `finish`, `sent`) | Partie en cours et file d'envoi en arrière-plan |
+| `anonymize`, `group` | `crates/creator/src/{anonymize,group}.rs` | `anonymize`, `CrashUpload`, `CrashCard`, `cause` | Retrait des noms personnels ; plantages identiques réunis, ligne en cause |
+| `session`, `dashboard` | `crates/creator/src/{session,dashboard}.rs` | `PlaySession`, `Dashboard`, `dashboard`, `Period` | Niveaux abandonnés, durées, images par seconde par machine |
+| `saves` | `crates/creator/src/saves.rs` | `SaveStore` (`save`, `load`, `list`, `delete`, `go_online`, `sync`, `resolve`, `link_code`, `link_with`), `SaveFile`, `SaveMeta`, `SlotSync`, `Conflict`, `Keep`, `check_slot` | Parties `.sesave` du PC et en ligne |
+| `api` | `crates/creator/src/api.rs` | `CreatorApi`, `check_url` | Accès au serveur (https hors de la machine) |
+| `server` (feature `server`) | `crates/creator/src/server.rs` | `CreatorServer` (`start`, `register`, `accepts`, `url`), `router`, `register_game`, `games` | Routes `/v1/jeux/{jeu}/…` ; aussi sur `se_portal` si `<root>/createurs/` existe (`CREATORS_DIR`) |
+| `studio` (feature `server`) | `crates/creator/src/studio.rs` | `Studio` (`new`, `keep_token`, `start_local`, `api`), `LOCAL_PORT` | Jetons du créateur sur son PC et serveur d'essai |
+
+Outils MCP (`crates/mcp/src/creator.rs`, aussi `CreatorStudio`, `creator_api`, `creator_local`, `prepare_saves`) : `creator_setup` (`scenes`), `creator_dashboard`, `creator_crashes`, `creator_crash` (`read`), `creator_crash_fixed` (`scenes`), `save_list` (`read`), `save_write`, `save_load`, `save_delete` (`run`). Éditeur : `crates/editor/src/panels/players.rs` (`PlayersWindow`, **Fichier > Joueurs et plantages…**). Serveur : `cargo run -p se_creator --features server -- --root D [--add jeu | --bind ip:port]`. **Validation** : `crates/creator/tests/creator.rs`, `crates/client/tests/player_data.rs`, `crates/mcp/tests/creator_tools.rs`.
 
 ### portal (`se_portal`) — phase 90 (Greffe 5)
 

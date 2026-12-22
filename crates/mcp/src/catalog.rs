@@ -365,6 +365,7 @@ const GROUPS: &[(&str, &[&str])] = &[
     ("liquides réels", crate::liquid::TOOLS),
     ("lumières", crate::lights::TOOLS),
     ("qualité du rendu", crate::quality::TOOLS),
+    ("créateur et parties", crate::creator::TOOLS),
     ("Greffe (mods)", crate::mods::TOOLS),
     ("Greffe : création de mods", crate::mod_tools::TOOLS),
 ];

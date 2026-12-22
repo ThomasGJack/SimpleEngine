@@ -23,6 +23,7 @@ Tous les fichiers SimpleEngine commencent par **`.se`**, sont en **JSON ou TOML 
 | `.seproc` | Semis : graphe de génération procédurale (terrain, forêt, labyrinthe, donjon…) | JSON |
 | `.setrail` | Sillage : trajet enregistré ou généré (position, rotation, vitesse, entrées par tick) pour poursuites, PNJ, hélicoptères, caméras | JSON |
 | `.sesession` | Partie rejouable : état de départ, entrées et empreinte de l'état à chaque tick, pour reproduire un bug | JSON |
+| `.sesave` | Partie enregistrée par un joueur : scène, état des scripts, données du jeu, titre et temps de jeu | JSON |
 | `.luau` | Script | Luau |
 
 Assets standards : `.png` (images), `.hdr` (images en lumière réelle), `.ogg` (sons), `.glb` (modèles 3D).
@@ -102,3 +103,14 @@ address = "127.0.0.1:5000"      # adresse que le jeu rejoint au lancement
 ```
 
 Le build contient alors le fichier `multijoueur.toml`, où changer l'adresse sans recompiler, et le dossier `serveur/`.
+
+## Données des joueurs
+
+La section `[creator]` du `.seproj` relie le jeu au serveur de son créateur (voir [Suivre son jeu](Suivre-son-jeu)). Sans elle, le jeu n'envoie rien :
+
+```toml
+[creator]
+url = "https://stats.monjeu.example"   # https obligatoire hors de ce PC
+game = "mon_jeu"                       # nom du jeu sur le serveur
+cloud_saves = true                     # propose les parties en ligne
+```

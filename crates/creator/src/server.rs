@@ -823,6 +823,14 @@ impl CreatorServer {
         with(&self.state, |st| st.register(game))
     }
 
+    /// `true` si `token` est celui du créateur de `game`.
+    #[must_use]
+    pub fn accepts(&self, game: &str, token: &str) -> bool {
+        with(&self.state, |st| {
+            st.tokens.get(game) == Some(&sha256_hex(token.as_bytes()))
+        })
+    }
+
     /// Adresse réelle.
     #[must_use]
     pub fn addr(&self) -> SocketAddr {

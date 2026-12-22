@@ -1317,3 +1317,21 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | Objets nouveaux | Jusqu'à 64 à la fois, ils entrent parmi les mobiles ; au-delà, le décor est refait avec eux ; un mobile immobile pendant 600 images rejoint le décor | Poser un objet ne coûte pas une reconstruction, charger une cellule n'encombre pas les mobiles |
 | Liste des modèles dans la fenêtre du jeu | L'image montrée prend la liste à la scène au lieu de la copier ; les images intermédiaires de la phase 122 la déplacent, puis elle est remise en place au bit près et rendue. Un numéro de révision empêche une liste plus ancienne de resservir | Sans cela, une scène de 100 000 objets immobiles était relue et recopiée à chaque image |
 | Champ de Lueur | Seule la boîte qui contient l'ancienne et la nouvelle place des objets changés est effacée puis réassemblée ; tout est refait au-delà de 256 changements, pour une image isolée, ou si le dernier assemblage a manqué de place | Résultat identique au bit près à une reconstruction complète (test `partial_updates_give_the_same_field_as_a_full_build`) |
+
+## Outils pour les créateurs (phase 164)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Accord | Deux cases décochées (plantages, statistiques), refus aussi visible que l'accord, question posée une fois, changement d'avis par l'action `privacy` | RGPD : un accord est libre, précis et réversible |
+| Refus | Aucune connexion ouverte et rien d'écrit dans la file d'envoi, vérifié par un faux serveur qui compte les connexions | C'est la seule preuve qui vaille |
+| Données | Numéro au hasard, début arrondi à l'heure, noms de dossiers personnels retirés, derniers messages du jeu jamais envoyés | Le journal peut contenir une discussion |
+| Adresses | `https` obligatoire hors de la machine, aucune redirection suivie | L'accord donné pour un serveur ne vaut pas pour un autre |
+| Fiche de plantage | Empreinte : fichier, fonction et forme du message ; la ligne n'y entre que si la fonction est inconnue | Un bug garde sa fiche quand le fichier bouge un peu |
+| Niveau abandonné | Dernier niveau d'un joueur qui n'est pas revenu depuis 7 jours (réglable) | Un joueur qui dort n'a pas abandonné |
+| Hébergement | Programme `se_creator` à part, fichiers lisibles, ou routes ajoutées au portail si son dossier contient `createurs/` | Le créateur reste maître des données ; un portail déjà en ligne ne change pas |
+| Jeton du créateur | Dans le dossier de l'utilisateur, jamais dans le `.seproj`, masqué dans le journal IA | Un projet partagé n'ouvre pas le tableau de bord |
+| Serveur d'essai | Port 7950 de `127.0.0.1`, relancé tout seul à la lecture des chiffres | Essayer sans rien publier |
+| Parties en ligne | Compte sans e-mail, relié à un autre PC par un code de huit lettres valable dix minutes et une seule fois ; code saisi à l'écran lettre par lettre | Aucune donnée personnelle ; marche à la manette |
+| Conflit | Rien n'est écrasé : garder celle de ce PC, celle en ligne, ou les deux | Le joueur seul sait laquelle compte |
+| Contenu d'une partie | Toute la scène et l'état des scripts, au tick suivant l'appel | L'état vit dans l'ECS : rien à lister pour un débutant |
+| Multijoueur | `save.*` refusé sur un serveur ; l'accord n'est pas demandé quand on rejoint une partie en ligne | Les personnages y sont gardés par la persistance du serveur ; la question en ligne viendra avec l'écran de connexion |

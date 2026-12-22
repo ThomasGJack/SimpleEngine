@@ -63,6 +63,10 @@ pub struct ProjectFile {
     /// Phase 108 : jeu en ligne, section `[multiplayer]` (absente : jeu solo).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub multiplayer: Option<MultiplayerSettings>,
+    /// Phase 164 : serveur du créateur (plantages, statistiques, sauvegardes en ligne), section
+    /// `[creator]`. Absente : rien n'est demandé au joueur ni envoyé.
+    #[serde(default, skip_serializing_if = "se_creator::CreatorConfig::is_empty")]
+    pub creator: se_creator::CreatorConfig,
 }
 
 /// Section `[multiplayer]` d'un `.seproj` : le serveur lancé par « Jouer à plusieurs » et
@@ -282,6 +286,9 @@ impl ProjectFile {
                 "pipeline.textures = « {} » ; valeurs possibles : auto, compressed, png",
                 self.pipeline.textures
             ));
+        }
+        if let Err(e) = self.creator.check() {
+            return fail(format!("[creator] : {e}"));
         }
         if !MOBILE_TEXTURES.contains(&self.pipeline.mobile_textures.as_str()) {
             return fail(format!(
