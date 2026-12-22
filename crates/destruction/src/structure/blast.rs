@@ -50,10 +50,20 @@ impl Wave {
     }
 }
 
-/// Force statique (N) qui a le même effet que `wave` sur `part`, prise de face sur `area` m².
+/// Force statique (N) qui a le même effet que `wave` sur `part`, prise de face sur `area` m²,
+/// à travers son axe `axis`.
 #[must_use]
-pub fn equivalent_force(part: &Part, wave: &Wave, area: f64) -> f64 {
+pub fn equivalent_force(part: &Part, wave: &Wave, area: f64, axis: usize) -> f64 {
     if wave.peak <= 0.0 {
+        return 0.0;
+    }
+    // Un souffle bref fissure une paroi sans la renverser : il lui faut de quoi soulever son
+    // centre jusqu'au point de bascule (Housner, 1963).
+    let depth = 2.0 * part.block.half[axis];
+    let tall = 2.0 * part.block.half.max_element();
+    let rise = 0.5 * (tall.hypot(depth) - tall);
+    let speed = wave.impulse * wave.reflected() / wave.peak / (part.law.density * depth);
+    if 0.5 * speed * speed < 9.81 * rise {
         return 0.0;
     }
     let force = wave.reflected() * area;

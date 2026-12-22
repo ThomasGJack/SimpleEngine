@@ -13,6 +13,7 @@ use serde_json::{Map, Value, json};
 
 use crate::components::{
     Anchors, Breakable, DestructionSettings, Rubble, RubbleShards, SoftBody, SoftShape,
+    StructurePart,
 };
 use crate::soft::{DEFAULT_SOFT_MATTER, SoftMatter, Softs};
 use crate::soft_mesh::CELLS;
@@ -242,17 +243,17 @@ pub struct Plan {
     pub summary: String,
 }
 
-type Components = Map<String, Value>;
+pub(crate) type Components = Map<String, Value>;
 
-fn library(world: &World) -> Result<Library, String> {
+pub(crate) fn library(world: &World) -> Result<Library, String> {
     MatterLibrary::of(world).map_err(|e| e.to_string())
 }
 
-fn json_of(value: &impl serde::Serialize) -> Result<Value, String> {
+pub(crate) fn json_of(value: &impl serde::Serialize) -> Result<Value, String> {
     serde_json::to_value(value).map_err(|e| e.to_string())
 }
 
-fn within(name: &str, value: f32, lo: f32, hi: f32) -> Result<f32, String> {
+pub(crate) fn within(name: &str, value: f32, lo: f32, hi: f32) -> Result<f32, String> {
     if value.is_finite() && (lo..=hi).contains(&value) {
         Ok(value)
     } else {
@@ -262,14 +263,14 @@ fn within(name: &str, value: f32, lo: f32, hi: f32) -> Result<f32, String> {
     }
 }
 
-fn sizes(size: [f32; 3]) -> Result<Vec3, String> {
+pub(crate) fn sizes(size: [f32; 3]) -> Result<Vec3, String> {
     for v in size {
         within("size", v, 0.001, 200.0)?;
     }
     Ok(Vec3::from_array(size))
 }
 
-fn point(name: &str, value: [f32; 3]) -> Result<Vec3, String> {
+pub(crate) fn point(name: &str, value: [f32; 3]) -> Result<Vec3, String> {
     let p = Vec3::from_array(value);
     if p.is_finite() {
         Ok(p)
@@ -293,15 +294,15 @@ fn round_shape(size: Vec3) -> ColliderShape3d {
 }
 
 /// Composants d'une entité avant et après : seules les différences deviennent des commandes.
-struct Draft {
-    id: EntityId,
-    entity: Option<Entity>,
-    before: Components,
-    after: Components,
+pub(crate) struct Draft {
+    pub(crate) id: EntityId,
+    pub(crate) entity: Option<Entity>,
+    pub(crate) before: Components,
+    pub(crate) after: Components,
 }
 
 impl Draft {
-    fn open(
+    pub(crate) fn open(
         world: &mut World,
         registry: &ComponentRegistry,
         id: Option<EntityId>,
@@ -331,18 +332,18 @@ impl Draft {
         })
     }
 
-    fn set(&mut self, name: &str, value: Value) {
+    pub(crate) fn set(&mut self, name: &str, value: Value) {
         self.after.insert(name.to_owned(), value);
     }
 
-    fn drop(&mut self, names: &[&str]) {
+    pub(crate) fn drop(&mut self, names: &[&str]) {
         for name in names {
             self.after.remove(*name);
         }
     }
 
     /// Matière réelle : poids, frottement, son et aspect.
-    fn matter(
+    pub(crate) fn matter(
         &mut self,
         registry: &ComponentRegistry,
         library: &Library,
@@ -359,7 +360,7 @@ impl Draft {
         Ok(())
     }
 
-    fn finish(self, summary: String) -> Plan {
+    pub(crate) fn finish(self, summary: String) -> Plan {
         let id = self.id;
         let command = if self.entity.is_none() {
             Command::CreateEntity {
@@ -413,6 +414,12 @@ pub fn object_command(
     if let Some(entity) = draft.entity {
         let id = draft.id;
         if let Some(rubble) = world.get::<Rubble>(entity).cloned() {
+            if world.get::<StructurePart>(entity).is_some() && request.repair {
+                return Err(format!(
+                    "l'entité {id} est un élément porteur : structure_object avec « repair: true » \
+                     la remet en place"
+                ));
+            }
             if request.repair {
                 let scale = world
                     .get::<Transform3d>(entity)
@@ -558,7 +565,7 @@ fn tune(b: &mut Breakable, request: &ObjectRequest) -> Result<(), String> {
 }
 
 /// Remet entier un objet brisé.
-fn mend(draft: &mut Draft, rubble: &Rubble, scale: Vec3) -> Result<Breakable, String> {
+pub(crate) fn mend(draft: &mut Draft, rubble: &Rubble, scale: Vec3) -> Result<Breakable, String> {
     let undo = |v: Vec3| v / scale.abs().max(Vec3::splat(1e-6));
     let shape = rubble.shape.scaled(undo(Vec3::ONE));
     draft.drop(&["Rubble", "RubbleShards"]);

@@ -6,10 +6,12 @@
 //! - [`model`] : un bâtiment, ses joints, ses rotules et ses ruptures ;
 //! - [`bent`] : forme d'un élément de métal plié ;
 //! - [`blast`] : effort d'une explosion sur les éléments ;
+//! - [`build`] : créer, régler, réparer et décrire des éléments et des immeubles ;
 //! - [`step`] : le lien avec l'ECS, à chaque tick.
 
 pub mod bent;
 pub mod blast;
+pub mod build;
 pub mod law;
 pub mod matrix;
 pub mod model;

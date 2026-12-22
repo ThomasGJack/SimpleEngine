@@ -60,6 +60,10 @@ impl Cut {
 pub struct StructurePart {
     /// Armatures d'acier en long, en part de la section (béton armé : 0,005 à 0,03).
     pub rebar: f32,
+    /// Armatures qui passent dans ses liaisons avec ses voisins, en part de la section ;
+    /// absent : toutes, comme un béton coulé d'un seul tenant.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tie: Option<f32>,
     /// Simplement posé sur ses voisins, sans scellement ni soudure.
     pub resting: bool,
     /// Charge répartie en plus de son poids (kg) : meubles, public, toiture.

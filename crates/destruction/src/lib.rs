@@ -30,7 +30,7 @@ pub use components::{
 pub use pattern::{Pattern, Shard, half_extents, thinnest};
 pub use soft::{DEFAULT_SOFT_MATTER, SoftMatter, Softs};
 pub use soft_mesh::SoftMesh;
-pub use step::{
+pub use step::{Fallen, 
     BreakReport, RuinStats, Ruins, install_physics_with_destruction, resistance_of, weaken,
 };
 pub use stream::{DestructionReceiver, DestructionStream, SmoothMotion};

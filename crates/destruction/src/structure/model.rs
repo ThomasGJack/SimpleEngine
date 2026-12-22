@@ -23,6 +23,10 @@ const OVERSHOOT: f64 = 0.85;
 const YIELD: f64 = 1.01;
 /// Raideur gardée au moins par une rotule.
 const SOFTEST: f64 = 1e-5;
+/// Au-delà de tant de fois ce qu'il peut retenir, un élément posé bascule de son appui.
+const TIPPED: f64 = 1.5;
+/// Compression (N) sous laquelle un appui posé ne touche plus.
+const LIFTED: f64 = 1.0;
 /// Au-delà de ce déplacement (m), ce qui ne tient que par des rotules est tombé.
 const FALLEN: f64 = 0.4;
 
@@ -59,6 +63,10 @@ pub struct Link {
     pub inner: bool,
     /// Part de raideur gardée en flexion et en cisaillement (rotule, glissement).
     pub soft: [f64; 2],
+    /// Les mêmes au dernier équilibre trouvé.
+    kept: [f64; 2],
+    /// Rotation et pli de l'équilibre en cours de recherche.
+    trial: (f64, DVec3),
     /// Rotation plastique (rad).
     pub turn: f64,
     /// La même, en vecteur (monde) : de combien `b` a tourné par rapport à `a`.
@@ -233,6 +241,8 @@ impl Building {
                     caps: vec![(cap, part.law.clone())],
                     inner: true,
                     soft: [1.0; 2],
+                    kept: [1.0; 2],
+                    trial: (0.0, DVec3::ZERO),
                     turn: 0.0,
                     bend: DVec3::ZERO,
                     broken: false,
@@ -255,6 +265,11 @@ impl Building {
                 let Some(c) = contact(&ca, &cb, &plane) else {
                     continue;
                 };
+                // Un élément posé porte par-dessous : contre ses voisins de côté, il a du jeu.
+                let resting = pa.resting || pb.resting;
+                if resting && plane.normal.y.abs() < 0.5 {
+                    continue;
+                }
                 let share = standing(pa.share_of(i)).min(standing(pb.share_of(j)));
                 let (sa, along_a) = offered(pa, &plane, &c);
                 let (sb, along_b) = offered(pb, &plane, &c);
@@ -264,9 +279,9 @@ impl Building {
                 ];
                 let joint = min_some(pa.joint, pb.joint);
                 for cap in &mut caps {
-                    cap.rebar = pa.rebar.min(pb.rebar);
+                    cap.rebar = pa.tie.min(pb.tie);
                     cap.joint = joint;
-                    cap.resting = pa.resting || pb.resting;
+                    cap.resting = resting;
                 }
                 let depth = |c: &Block3| (plane.offset - c.center.dot(plane.normal)).abs();
                 let [cap_a, cap_b] = caps;
@@ -285,6 +300,8 @@ impl Building {
                     caps: vec![(cap_a, pa.law.clone()), (cap_b, pb.law.clone())],
                     inner: false,
                     soft: [1.0; 2],
+                    kept: [1.0; 2],
+                    trial: (0.0, DVec3::ZERO),
                     turn: 0.0,
                     bend: DVec3::ZERO,
                     broken: false,
@@ -356,6 +373,8 @@ impl Building {
                     caps: vec![(cap, part.law.clone())],
                     inner: false,
                     soft: [1.0; 2],
+                    kept: [1.0; 2],
+                    trial: (0.0, DVec3::ZERO),
                     turn: 0.0,
                     bend: DVec3::ZERO,
                     broken: false,
@@ -469,7 +488,9 @@ impl Building {
         }
         factor.solve(&mut self.moves);
         let mut softer = false;
-        let mut broke = Vec::new();
+        // Appuis posés qui basculent : tant qu'ils cherchent leur équilibre, l'effort des
+        // autres n'est pas le vrai.
+        let (mut tipped, mut lifted) = (Vec::new(), Vec::new());
         for i in 0..self.links.len() {
             if self.links[i].broken || loose[self.links[i].a] {
                 continue;
@@ -478,19 +499,53 @@ impl Building {
             let l = &mut self.links[i];
             l.forces = l.forces_for(&rel);
             l.demand = l.demand_for(&l.forces);
-            match l.yields(&rel) {
-                Yield::No => {}
-                Yield::Softer => softer = true,
-                Yield::Torn => broke.push((i, Mode::Bending)),
+            if l.yields(&rel) {
+                softer = true;
+            }
+            if l.resting() && l.forces.axial > -LIFTED {
+                lifted.push((i, l.forces.axial));
+            } else if l.resting() && l.soft[0] <= SOFTEST && l.demand.bending > TIPPED {
+                tipped.push((i, l.demand.bending));
             }
         }
-        if !broke.is_empty() {
-            return self.break_links(broke);
+        if !lifted.is_empty() {
+            // Un appui se décolle sans rien casser : le reste de la surface porte.
+            let worst = lifted.iter().map(|t| t.1).fold(0.0, f64::max);
+            for (i, _) in lifted.into_iter().filter(|t| t.1 >= 0.5 * worst) {
+                self.links[i].broken = true;
+                self.links[i].forces = Forces::default();
+            }
+            self.recall();
+            return Outcome::Busy;
+        }
+        if !tipped.is_empty() {
+            let worst = tipped.iter().map(|t| t.1).fold(0.0, f64::max);
+            tipped.retain(|t| t.1 >= 0.3 * worst);
+            self.recall();
+            return self.break_links(tipped.into_iter().map(|t| (t.0, Mode::Bending)).collect());
         }
         if softer && self.softened < 60 {
             self.softened += 1;
             self.factor = None;
             return Outcome::Busy;
+        }
+        // Équilibre trouvé. Une rotule qui a trop tourné se déchire, la plus tendue d'abord :
+        // les autres n'auront pas à la suivre.
+        let used = |l: &Link| match l.limit() {
+            Some(limit) if !l.broken && !loose[l.a] => l.trial.0 / limit.max(1e-9),
+            _ => 0.0,
+        };
+        let worst = self.links.iter().map(used).fold(0.0, f64::max);
+        if worst > 1.0 {
+            let torn = self.links.iter().enumerate();
+            let torn = torn.filter(|(_, l)| used(l) >= (0.5 * worst).max(1.0));
+            let torn = torn.map(|(i, _)| (i, Mode::Bending)).collect();
+            self.recall();
+            return self.break_links(torn);
+        }
+        for l in &mut self.links {
+            l.kept = l.soft;
+            (l.turn, l.bend) = l.trial;
         }
         self.softened = 0;
         // Ruptures franches, avec l'élan de ce qui vient de perdre son appui.
@@ -498,7 +553,8 @@ impl Building {
         let mut worst = 0.0_f64;
         let mut over = Vec::new();
         for (i, l) in self.links.iter_mut().enumerate() {
-            if l.broken || loose[l.a] {
+            // Un appui posé glisse, se décolle ou bascule : c'est jugé plus haut.
+            if l.broken || loose[l.a] || l.resting() {
                 continue;
             }
             if let Some(old) = before.as_ref().and_then(|b| b[i]) {
@@ -533,6 +589,16 @@ impl Building {
         }
         self.settled = true;
         Outcome::Stable
+    }
+
+    /// Un appui vient de lâcher : les rotules formées en comptant sur lui n'ont pas eu lieu.
+    fn recall(&mut self) {
+        for l in &mut self.links {
+            l.soft = l.kept;
+            l.trial = (l.turn, l.bend);
+        }
+        self.softened = 0;
+        self.factor = None;
     }
 
     fn break_links(&mut self, broke: Vec<(usize, Mode)>) -> Outcome {
@@ -576,13 +642,31 @@ impl Building {
             else {
                 continue;
             };
-            l.soft = o.soft;
+            l.soft = o.kept;
+            l.kept = o.kept;
             l.turn = o.turn;
             l.bend = o.bend;
+            l.trial = (o.turn, o.bend);
             l.broken = o.broken;
             *slot = calm(i);
         }
         self.before = before.iter().any(Option::is_some).then_some(before);
+    }
+
+    /// Remet à neuf les joints des cellules `own` : l'élément vient d'être réparé.
+    pub fn heal(&mut self, own: &std::ops::Range<usize>) {
+        for l in &mut self.links {
+            if own.contains(&l.a) || l.b.is_some_and(|b| own.contains(&b)) {
+                l.soft = [1.0; 2];
+                l.kept = l.soft;
+                l.turn = 0.0;
+                l.bend = DVec3::ZERO;
+                l.trial = (0.0, DVec3::ZERO);
+                l.broken = false;
+            }
+        }
+        self.factor = None;
+        self.settled = false;
     }
 
     /// Reprend une rotule ou une rupture enregistrée. `soft` : part de raideur gardée en
@@ -598,8 +682,10 @@ impl Building {
         {
             l.broken = soft <= 0.0;
             l.soft[0] = soft.max(SOFTEST);
+            l.kept = l.soft;
             l.turn = bend.length();
             l.bend = bend;
+            l.trial = (l.turn, bend);
         }
         self.factor = None;
         self.settled = false;
@@ -610,6 +696,7 @@ impl Building {
         let l = &mut self.links[i];
         l.bend += turn;
         l.turn = l.bend.length();
+        l.trial = (l.turn, l.bend);
         if l.limit().is_none_or(|most| l.turn > most) {
             let _ = self.break_links(vec![(i, Mode::Bending)]);
             return true;
@@ -710,12 +797,6 @@ fn gram(a: &Block, d: &Six, b: &Block, sign: f64) -> Block {
     out
 }
 
-enum Yield {
-    No,
-    Softer,
-    Torn,
-}
-
 impl Link {
     /// Déplacements du joint, dans son repère, pour un mouvement unité de la cellule centrée
     /// en `center`.
@@ -792,9 +873,10 @@ impl Link {
             .fold(f64::MAX, f64::min)
     }
 
-    fn yields(&mut self, rel: &Six) -> Yield {
+    /// Assouplit un joint qui porte plus que sa limite. `true` s'il faut refaire l'équilibre.
+    fn yields(&mut self, rel: &Six) -> bool {
         let Some(limit) = self.limit() else {
-            return Yield::No;
+            return false;
         };
         // Écrouissage d'un métal : il porte un peu plus à mesure qu'il plie.
         let gain = self
@@ -803,25 +885,24 @@ impl Link {
             .filter_map(|(_, law)| law.ductile.map(|(top, _)| top / law.bending - 1.0))
             .fold(f64::INFINITY, f64::min);
         let gain = if gain.is_finite() && limit > 0.0 {
-            1.0 + gain * (self.turn / limit).min(1.0)
+            1.0 + gain * (self.trial.0 / limit).min(1.0)
         } else {
             1.0
         };
-        let bend = (rel[4] * rel[4] + rel[5] * rel[5]).sqrt();
-        let mut out = Yield::No;
+        let mut out = false;
         let use_ = self.demand.bending / gain;
         if use_ > YIELD && self.soft[0] > SOFTEST {
             self.soft[0] = (self.soft[0] / use_).max(SOFTEST);
-            let left = 1.0 - self.soft[0];
-            if bend * left > self.turn {
-                self.turn = bend * left;
-                self.bend = (self.frame[1] * rel[4] + self.frame[2] * rel[5]) * left;
-            }
-            out = Yield::Softer;
+            out = true;
         }
-        if self.turn > limit {
-            return Yield::Torn;
-        }
+        let left = 1.0 - self.soft[0];
+        let bend = (rel[4] * rel[4] + rel[5] * rel[5]).sqrt() * left;
+        self.trial = if bend > self.turn {
+            let bent = self.frame[1] * rel[4] + self.frame[2] * rel[5];
+            (bend, bent * left)
+        } else {
+            (self.turn, self.bend)
+        };
         if self.resting()
             && self.demand.mode == Mode::Shear
             && self.demand.brittle > YIELD
@@ -831,7 +912,7 @@ impl Link {
             // Il glisse sur son appui en gardant son frottement.
             self.soft[1] = (self.soft[1] / self.demand.brittle).max(SOFTEST);
             self.demand.brittle = 1.0 / YIELD;
-            out = Yield::Softer;
+            out = true;
         } else if self.resting() && self.demand.mode == Mode::Shear && self.forces.axial < 0.0 {
             self.demand.brittle = self.demand.brittle.min(1.0 / YIELD);
         }
@@ -858,6 +939,7 @@ mod tests {
             law: Arc::new(Law::of(Library::builtin().unwrap(), material).unwrap()),
             shell: None,
             rebar: 0.0,
+            tie: 0.0,
             joint: None,
             resting: false,
             strength: 1.0,

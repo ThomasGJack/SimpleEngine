@@ -117,7 +117,7 @@ pub(crate) struct Live {
     pub(crate) pattern: Arc<Pattern>,
     /// Corps de chaque morceau détaché.
     bodies: Vec<Option<rp::RigidBodyHandle>>,
-    /// Ticks depuis lesquels un petit éclat ne va plus nulle part.
+    /// Ticks depuis lesquels une miette ne fait que tourner sur place.
     calm: Vec<u8>,
     pub(crate) held: Vec<bool>,
     rest: Vec<Rest>,
@@ -593,9 +593,12 @@ fn hold(physics: &mut Physics3d, entity: Entity, frame: &Frame, pattern: &Patter
     let _ = physics.insert_static(entity, i as u64, &part);
 }
 
-/// Petit éclat : rayon (m), vitesse de sa pointe (m/s) et ticks après lesquels il est posé. Il est si léger
-/// que le solveur peut le faire tourner sur place sans fin.
-const SPLINTER: (f32, f32, u8) = (0.25, 0.2, 20);
+/// Rayon (m) d'un petit éclat, et vitesse de sa pointe (m/s) sous laquelle il est posé : il est
+/// si léger que le solveur peut le faire trembler sur place sans fin.
+const SPLINTER: f32 = 0.25;
+const TREMBLE: f32 = 0.2;
+/// Rayon d'une miette (m), et ticks passés à tourner sur place après lesquels elle est posée.
+const CRUMB: (f32, u8) = (0.05, 20);
 
 /// Crée le corps d'un morceau détaché.
 fn release(
@@ -629,7 +632,13 @@ fn release(
         .mass(frame.density * shard.volume)
         .friction(frame.friction)
         .collision_groups(CollisionMask::ALL.groups(CollisionLayer::Debris));
-    physics.insert_part(entity, u64::from(state.shard), body, collider)
+    let handle = physics.insert_part(entity, u64::from(state.shard), body, collider);
+    if shard.radius < SPLINTER
+        && let Some(body) = physics.rapier_mut().bodies.get_mut(handle)
+    {
+        body.activation_mut().normalized_linear_threshold = TREMBLE;
+    }
+    handle
 }
 
 /// Corps qui peut casser quelque chose pendant ce tick.
@@ -1166,7 +1175,7 @@ pub(crate) fn break_up(
     };
     let look = look_of(world, ruins, entity);
     let mut e = world.entity_mut(entity);
-    e.remove::<(Breakable, Collider3d, RigidBody3d, Model3d, Fallen)>();
+    e.remove::<(Breakable, Collider3d, RigidBody3d, Model3d)>();
     // Un mur en morceaux n'étouffe plus les sons, et ce n'est plus une pièce de construction.
     forget(&ruins.registry, &mut e, &["AudioOccluder", "BuildPiece", "Door", "NavObstacle"]);
     e.insert((rubble, RubbleShards::default()));
@@ -1190,9 +1199,17 @@ pub(crate) fn forget(
     }
 }
 
-/// Élément porteur tombé d'un seul tenant : fixe à l'origine, à remettre fixe s'il est réparé.
-#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-pub struct Fallen;
+/// Élément porteur tombé d'un seul tenant : ce qu'il était, pour le remettre en place.
+#[derive(Component, Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Fallen {
+    /// Place d'origine.
+    pub place: Transform3d,
+    /// Forme de collision d'origine.
+    pub shape: ColliderShape3d,
+    /// Densité d'origine (kg/m³).
+    pub density: f32,
+}
 
 /// Aspect d'un objet que rien ne décrit à part son modèle : celui de sa matière.
 fn look_of(world: &World, ruins: &Ruins, entity: Entity) -> Option<Material3d> {
@@ -1539,12 +1556,11 @@ fn read_shards(world: &mut World, physics: &mut Physics3d, ruins: &mut Ruins) {
             body.reset_forces(false);
             body.reset_torques(false);
             let i = usize::from(s.shard);
-            let radius = live.pattern.shards[i].radius;
-            if radius < SPLINTER.0 && !body.is_sleeping() {
-                let fastest = body.linvel().length() + radius * body.angvel().length();
-                let slow = fastest < SPLINTER.1;
-                live.calm[i] = if slow { SPLINTER.2.min(live.calm[i] + 1) } else { 0 };
-                if live.calm[i] == SPLINTER.2 {
+            if live.pattern.shards[i].radius < CRUMB.0 && !body.is_sleeping() {
+                let slow = body.linvel().length() < 0.5 * TREMBLE;
+                live.calm[i] = if slow { live.calm[i] + 1 } else { 0 };
+                if live.calm[i] >= CRUMB.1 {
+                    live.calm[i] = 0;
                     body.sleep();
                 }
             }

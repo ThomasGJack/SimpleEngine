@@ -209,6 +209,8 @@ pub struct Part {
     pub shell: Option<f64>,
     /// Armatures en long, en part de la section.
     pub rebar: f64,
+    /// Part d'armatures qui passe dans ses liaisons avec les autres éléments.
+    pub tie: f64,
     /// Résistance des joints de mortier (Pa).
     pub joint: Option<f64>,
     /// Simplement posé sur ses voisins.

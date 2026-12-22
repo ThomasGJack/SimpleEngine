@@ -60,6 +60,8 @@ struct Push {
     entity: Entity,
     point: DVec3,
     force: DVec3,
+    /// Ticks restants.
+    ticks: u32,
 }
 
 struct Known {
@@ -69,6 +71,10 @@ struct Known {
     part: Part,
     /// Charge des contacts, lissée, par cellule.
     load: Vec<Six>,
+    /// Dernière usure écrite : une autre vient d'une réparation ou d'une annulation.
+    wear: Tick,
+    /// Usure à relire.
+    healed: bool,
 }
 
 struct Entry {
@@ -228,12 +234,13 @@ impl Structures {
         })
     }
 
-    /// Pousse un élément au prochain tick, en un point (monde), en newtons.
-    pub fn push(&mut self, entity: Entity, point: Vec3, force: Vec3) {
+    /// Pousse un élément pendant `ticks`, en un point (monde), en newtons.
+    pub fn push(&mut self, entity: Entity, point: Vec3, force: Vec3, ticks: u32) {
         self.pushes.push(Push {
             entity,
             point: point.as_dvec3(),
             force: force.as_dvec3(),
+            ticks,
         });
     }
 
@@ -405,6 +412,7 @@ fn read_part(
         law,
         shell: shell.map(f64::from),
         rebar: f64::from(settings.rebar),
+        tie: f64::from(settings.tie.unwrap_or(settings.rebar)),
         joint: joint.map(|j| f64::from(j) * 1e6),
         resting: settings.resting,
         strength: f64::from(strength),
@@ -520,15 +528,17 @@ fn refresh(world: &mut World, physics: &Physics3d, ruins: &Ruins, all: &mut Stru
         if all.parts.get(&entity).is_some_and(|k| {
             k.stamp == stamp
                 && k.held == held
+                && k.wear == modified::<StructureWear>(world, entity)
                 && ((k.strength - strength).abs() < STRENGTH_STEP || k.strength == strength)
         }) {
             continue;
         }
         match read_part(world, ruins, all, entity) {
             Ok(part) => {
-                let load = all
-                    .parts
-                    .remove(&entity)
+                let wear = modified::<StructureWear>(world, entity);
+                let old = all.parts.remove(&entity);
+                let healed = old.as_ref().is_some_and(|k| k.wear != wear);
+                let load = old
                     .map(|k| k.load)
                     .filter(|l| l.len() == part.cells())
                     .unwrap_or_else(|| vec![[0.0; 6]; part.cells()]);
@@ -538,6 +548,8 @@ fn refresh(world: &mut World, physics: &Physics3d, ruins: &Ruins, all: &mut Stru
                     held,
                     part,
                     load,
+                    wear,
+                    healed,
                 };
                 all.parts.insert(entity, known);
             }
@@ -661,8 +673,18 @@ fn regroup(
             building.inherit(&o.building);
             fresh = false;
         }
-        if fresh {
-            for wear in entities.iter().filter_map(|e| world.get::<StructureWear>(*e)) {
+        for (p, entity) in entities.iter().enumerate() {
+            let Some(known) = all.parts.get_mut(entity) else {
+                continue;
+            };
+            let healed = std::mem::take(&mut known.healed);
+            if healed {
+                building.heal(&(building.first[p]..building.first[p] + known.part.cells()));
+            }
+            if let Some(wear) = world
+                .get::<StructureWear>(*entity)
+                .filter(|_| healed || fresh)
+            {
                 for c in &wear.cracks {
                     building.mark(c.at.as_dvec3(), f64::from(c.soft), c.bend.as_dvec3());
                 }
@@ -749,7 +771,11 @@ fn add_force(loads: &mut [Six], part: &Part, at: DVec3, force: DVec3) {
 
 /// Souffle des explosions du tick, en poussées sur les éléments.
 fn take_blasts(all: &mut Structures) -> Vec<Push> {
-    let mut out = std::mem::take(&mut all.pushes);
+    let mut out = all.pushes.clone();
+    for p in &mut all.pushes {
+        p.ticks = p.ticks.saturating_sub(1);
+    }
+    all.pushes.retain(|p| p.ticks > 0);
     for (at, tnt) in std::mem::take(&mut all.blasts) {
         let at = at.as_dvec3();
         for (entity, known) in &all.parts {
@@ -771,7 +797,8 @@ fn take_blasts(all: &mut Structures) -> Vec<Push> {
                     out.push(Push {
                         entity: *entity,
                         point: cell.center,
-                        force: n * (facing * equivalent_force(part, &wave, area)),
+                        force: n * (facing * equivalent_force(part, &wave, area, k)),
+                        ticks: 1,
                     });
                 }
             }
@@ -874,6 +901,12 @@ fn aftermath(
 ) {
     let entry = &all.entries[index];
     let b = &entry.building;
+    for (p, entity) in entry.entities.iter().enumerate() {
+        if let Some(known) = all.parts.get_mut(entity) {
+            write_wear(world, b, *entity, &(b.first[p]..b.first[p] + known.part.cells()));
+            known.wear = modified::<StructureWear>(world, *entity);
+        }
+    }
     let loose = b.unsupported();
     let by = by.and_then(|e| world.get::<EntityId>(e).copied());
     let entities = entry.entities.clone();
@@ -888,7 +921,6 @@ fn aftermath(
         let mine = |l: &super::model::Link| {
             own.contains(&l.a) || l.b.is_some_and(|b| own.contains(&b))
         };
-        write_wear(world, b, *entity, &own);
         let cut = broke
             .iter()
             .find(|(i, _)| b.links[*i].inner && own.contains(&b.links[*i].a));
@@ -1109,8 +1141,14 @@ fn drop_whole(world: &mut World, ruins: &Ruins, entity: Entity, part: &Part) {
     let Some(t) = world.get::<Transform3d>(entity).copied() else {
         return;
     };
+    let mut origin = None;
     let mut e = world.entity_mut(entity);
     if let Some(mut c) = e.get_mut::<Collider3d>() {
+        origin = Some(Fallen {
+            place: t,
+            shape: c.shape.clone(),
+            density: c.density,
+        });
         let density = c.density;
         if let ColliderShape3d::Box { half_extents } = &mut c.shape {
             let play = Vec3::splat(PLAY) / t.scale.abs().max(Vec3::splat(1e-6));
@@ -1126,7 +1164,10 @@ fn drop_whole(world: &mut World, ruins: &Ruins, entity: Entity, part: &Part) {
         b.anchors = Anchors::None;
     }
     e.remove::<StructureWear>();
-    e.insert((RigidBody3d::new(BodyKind::Dynamic), Fallen));
+    e.insert(RigidBody3d::new(BodyKind::Dynamic));
+    if let Some(origin) = origin {
+        e.insert(origin);
+    }
     forget(&registry, &mut e, &["BuildPiece", "Door", "NavObstacle"]);
 }
 
