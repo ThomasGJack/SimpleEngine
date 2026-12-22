@@ -876,6 +876,10 @@ pub const API_MODULES: &[(&str, &str)] = &[
         "material",
         "Matériaux réels : poids, frottement, son, aspect",
     ),
+    (
+        "liquid",
+        "Liquides réels : cuves, lacs, flottaison, reflets",
+    ),
     ("camera", "Caméra du jeu"),
     ("ui", "Écrans et menus du jeu"),
     ("nav", "Déplacement des personnages"),

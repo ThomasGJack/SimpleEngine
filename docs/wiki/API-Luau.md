@@ -13,6 +13,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [zone](#zone) : Qui est dans une zone (2)
 - [physics](#physics) : Rayons, vitesses, poussées (9)
 - [material](#material) : Matériaux réels : poids, frottement, son, aspect (5)
+- [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (4)
 - [camera](#camera) : Caméra du jeu (5)
 - [ui](#ui) : Écrans et menus du jeu (6)
 - [nav](#nav) : Déplacement des personnages (7)
@@ -726,6 +727,55 @@ Identifiants des matériaux dont le nom contient query, le plus proche d'abord.
 for _, id in material.list({ query = "chêne" }) do
     log.info(id)
 end
+```
+
+## liquid
+
+Liquides réels : cuves, lacs, flottaison, reflets.
+
+### liquid.tank
+
+`liquid.tank(args: {id: EntityId?, position: {number}?, size: {number}?, contents: {{liquid: string, liters: number}}?, add: {{liquid: string, liters: number}}?, outlet: {diameter: number?, length: number?, height: number?, open: boolean?, into: EntityId?}?, glass: boolean?}): EntityId`
+
+Crée ou modifie une cuve de vrais liquides, rangés par densité, et renvoie son identifiant.
+
+```lua
+local cuve = liquid.tank({ size = { 1, 1, 1 }, contents = { { liquid = "eau", liters = 200 } } })
+liquid.tank({ id = cuve, add = { { liquid = "huile de tournesol", liters = 50 } } })
+```
+
+### liquid.surface
+
+`liquid.surface(args: {id: EntityId?, position: {number}?, size: {number}?, depth: number?, liquid: string?, wave_height: number?, flow: {number}?}): EntityId`
+
+Crée ou modifie un lac, une mer ou une rivière de n'importe quel liquide.
+
+```lua
+local lac = liquid.surface({ position = { 0, 0, 0 }, size = { 40, 40 }, depth = 5, liquid = "eau" })
+log.info("lac", lac)
+```
+
+### liquid.state
+
+`liquid.state(args: {id: EntityId?}): {tanks: {any}, bodies: {any}, problems: {string}}`
+
+Niveaux et débits des cuves, part immergée des objets, au dernier tick.
+
+```lua
+for _, corps in liquid.state({}).bodies do
+    log.info(corps.id, corps.submerged_percent)
+end
+```
+
+### liquid.optics
+
+`liquid.optics(args: {liquid: string, angles: {number}?, meters: {number}?}): any`
+
+Reflet selon l'angle (degrés) et couleur selon l'épaisseur (mètres) d'un liquide.
+
+```lua
+local eau = liquid.optics({ liquid = "eau", angles = { 0, 80 } })
+log.info("reflet de face", eau.reflectance_by_angle["0"])
 ```
 
 ## camera

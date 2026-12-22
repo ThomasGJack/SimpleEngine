@@ -1,0 +1,737 @@
+//! Phase 153 : rendu des liquides réels (étendues et cuves). Voir `liquid.wgsl`.
+
+use std::sync::Arc;
+
+use glam::{Vec2, Vec3};
+use wgpu::util::DeviceExt;
+
+use super::{DEPTH_FORMAT, WaterSurface, depth_state, source};
+use crate::GpuContext;
+use crate::three::post::{HDR_FORMAT, NORMAL_FORMAT};
+
+/// Carreaux par côté de la grille d'une étendue agitée ; deux triangles suffisent à un miroir.
+const WATER_GRID: u32 = 160;
+/// Couches affichées dans une cuve.
+pub const MAX_TANK_LAYERS: usize = 8;
+/// Entrées d'une ligne de table.
+const LUT_SIZE: usize = 64;
+/// Lignes de table par liquide.
+const ROWS: usize = 3;
+/// Épaisseur optique au-delà de laquelle rien ne passe.
+const OPAQUE: f32 = 60.0;
+
+type Row = [[f32; 4]; LUT_SIZE];
+
+/// Aspect d'un liquide : indice, couleur selon l'épaisseur traversée, reflet d'un métal.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LiquidLook {
+    ior: f32,
+    metal: bool,
+    rows: Arc<[Row; ROWS]>,
+}
+
+impl LiquidLook {
+    /// Tabule les lois d'un liquide.
+    ///
+    /// `transmission` et `glow` reçoivent une épaisseur en mètres ; `reflectance` (le cosinus de
+    /// l'angle) n'est donnée que pour un métal, un liquide transparent suit Fresnel avec `ior`.
+    #[must_use]
+    pub fn new(
+        ior: f32,
+        transmission: impl Fn(f32) -> [f32; 3],
+        glow: impl Fn(f32) -> [f32; 3],
+        reflectance: Option<&dyn Fn(f32) -> [f32; 3]>,
+    ) -> Self {
+        let row = |of: &dyn Fn(usize) -> [f32; 3]| -> Row {
+            std::array::from_fn(|i| {
+                let [r, g, b] = of(i);
+                [r, g, b, 1.0]
+            })
+        };
+        let thickness = |i: usize| 1e-5 * (i as f32 * 0.5).exp2();
+        let optical_depth = |i: usize| {
+            transmission(thickness(i)).map(|t| (-t.max(f32::MIN_POSITIVE).ln()).clamp(0.0, OPAQUE))
+        };
+        let shine =
+            |i: usize| reflectance.map_or([0.0; 3], |of| of(i as f32 / (LUT_SIZE - 1) as f32));
+        Self {
+            ior,
+            metal: reflectance.is_some(),
+            rows: Arc::new([
+                row(&optical_depth),
+                row(&|i| glow(thickness(i))),
+                row(&shine),
+            ]),
+        }
+    }
+
+    /// Eau de couleur imposée à la main : `color` en profondeur, atteinte en quelques mètres.
+    #[must_use]
+    pub fn painted(color: Vec3) -> Self {
+        const CLARITY: f32 = 2.0;
+        Self::new(
+            1.333,
+            |d| [(-d / CLARITY).exp(); 3],
+            |d| (color * (1.0 - (-d / CLARITY).exp())).to_array(),
+            None,
+        )
+    }
+}
+
+/// Couche d'une cuve.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TankLayer {
+    /// Haut de la couche au-dessus du fond (m).
+    pub top: f32,
+    /// Aspect.
+    pub look: LiquidLook,
+}
+
+/// Cuve rectangulaire et son contenu.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TankSurface {
+    /// Centre du fond.
+    pub base: Vec3,
+    /// Taille intérieure (X, hauteur, Z).
+    pub size: Vec3,
+    /// Couches, du fond vers la surface ([`MAX_TANK_LAYERS`] au plus sont affichées).
+    pub layers: Vec<TankLayer>,
+    /// Parois de verre visibles.
+    pub glass: bool,
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct LiquidUniform {
+    center: [f32; 4],
+    size: [f32; 4],
+    flow: [f32; 4],
+    count: [f32; 4],
+    layers: [[f32; 4]; MAX_TANK_LAYERS],
+}
+
+/// Liquide à dessiner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Item {
+    /// Surface d'une étendue ; `true` : la caméra est dedans.
+    Water(usize, bool),
+    Tank(usize),
+}
+
+/// Tampons de l'image en cours.
+pub(crate) struct LiquidTargets<'a> {
+    /// Profondeur de la scène.
+    pub depth: &'a wgpu::TextureView,
+    /// Couleur et normales.
+    pub attachments: &'a [Option<wgpu::RenderPassColorAttachment<'a>>; 2],
+    /// Échantillons.
+    pub msaa: u32,
+}
+
+struct Pipelines {
+    water: wgpu::RenderPipeline,
+    tank: wgpu::RenderPipeline,
+    inside: wgpu::RenderPipeline,
+}
+
+/// Copie de l'image et de sa profondeur.
+struct Background {
+    size: (u32, u32),
+    color: wgpu::TextureView,
+    depth: wgpu::TextureView,
+    /// Normales et profondeur inutilisées, demandées par la passe qui compose le verre.
+    glass: Option<[wgpu::TextureView; 2]>,
+}
+
+/// Dessine les liquides par-dessus la scène opaque.
+pub(crate) struct LiquidRenderer {
+    shader: wgpu::ShaderModule,
+    layout: wgpu::PipelineLayout,
+    item_layout: wgpu::BindGroupLayout,
+    image_layout: wgpu::BindGroupLayout,
+    copy_layout: wgpu::BindGroupLayout,
+    copy: wgpu::RenderPipeline,
+    sampler: wgpu::Sampler,
+    pipelines: Vec<(u32, Pipelines)>,
+    background: Option<Background>,
+    /// Aspects rangés dans la texture, dans l'ordre de leurs lignes.
+    looks: Vec<LiquidLook>,
+    tables: Option<wgpu::TextureView>,
+    items: Vec<(wgpu::Buffer, wgpu::BindGroup)>,
+    /// Sommets à dessiner pour chaque étendue.
+    waters: Vec<u32>,
+}
+
+fn texture_entry(binding: u32, filterable: bool) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        },
+        count: None,
+    }
+}
+
+impl LiquidRenderer {
+    /// `shared` : disposition de l'uniforme du ciel et de la caméra.
+    pub(crate) fn new(gpu: &GpuContext, shared: &wgpu::BindGroupLayout) -> Self {
+        let device = &gpu.device;
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("se_render.liquid_shader"),
+            source: wgpu::ShaderSource::Wgsl(source(include_str!("liquid.wgsl")).into()),
+        });
+        let copy_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("se_render.liquid_copy_shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("liquid_copy.wgsl").into()),
+        });
+        let group_layout = |label, entries: &[wgpu::BindGroupLayoutEntry]| {
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some(label),
+                entries,
+            })
+        };
+        let item_layout = group_layout(
+            "se_render.liquid_item_layout",
+            &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        );
+        let image_layout = group_layout(
+            "se_render.liquid_image_layout",
+            &[
+                texture_entry(0, true),
+                texture_entry(1, false),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                texture_entry(3, false),
+            ],
+        );
+        let copy_layout = group_layout(
+            "se_render.liquid_copy_layout",
+            &[texture_entry(0, false), texture_entry(1, false)],
+        );
+        let pipeline_layout = |label, groups: &[Option<&wgpu::BindGroupLayout>]| {
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some(label),
+                bind_group_layouts: groups,
+                immediate_size: 0,
+            })
+        };
+        let layout = pipeline_layout(
+            "se_render.liquid",
+            &[Some(shared), Some(&item_layout), Some(&image_layout)],
+        );
+        let copy = pipeline(
+            device,
+            (
+                "se_render.liquid_copy",
+                &pipeline_layout("se_render.liquid_copy", &[Some(&copy_layout)]),
+            ),
+            (&copy_shader, "vs_copy", "fs_copy"),
+            [HDR_FORMAT, wgpu::TextureFormat::R32Float],
+            wgpu::ColorWrites::ALL,
+            (None, None, 1),
+        );
+        Self {
+            shader,
+            layout,
+            item_layout,
+            image_layout,
+            copy_layout,
+            copy,
+            sampler: device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("se_render.liquid_sampler"),
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                ..Default::default()
+            }),
+            pipelines: Vec::new(),
+            background: None,
+            looks: Vec::new(),
+            tables: None,
+            items: Vec::new(),
+            waters: Vec::new(),
+        }
+    }
+
+    /// Prépare les liquides d'une image de taille `size`.
+    pub(crate) fn prepare(
+        &mut self,
+        gpu: &GpuContext,
+        msaa: u32,
+        size: (u32, u32),
+        (water, tanks): (&[WaterSurface], &[TankSurface]),
+        glass: bool,
+    ) {
+        self.ensure_pipelines(&gpu.device, msaa);
+        self.ensure_background(&gpu.device, size, glass);
+        let known = self.looks.len();
+        self.waters.clear();
+        let mut uniforms = Vec::with_capacity(water.len() + tanks.len());
+        for w in water {
+            let calm = w.river || w.wave_height <= 0.0;
+            let grid = if calm { 1 } else { WATER_GRID };
+            self.waters.push(grid * grid * 6);
+            let row = self.row(&w.look);
+            let mut layers = [[0.0; 4]; MAX_TANK_LAYERS];
+            layers[0] = [w.center.y, w.look.ior, metal(&w.look), row];
+            uniforms.push(LiquidUniform {
+                center: w.center.extend(if w.river { 1.0 } else { 0.0 }).to_array(),
+                size: [w.size.x, w.depth, w.size.y, grid as f32],
+                flow: [w.flow.x, w.flow.y, w.wave_height.max(0.0), 0.0],
+                count: [1.0, 0.0, 0.0, 0.0],
+                layers,
+            });
+        }
+        for t in tanks {
+            let mut layers = [[0.0; 4]; MAX_TANK_LAYERS];
+            for (slot, layer) in layers.iter_mut().zip(&t.layers) {
+                let row = self.row(&layer.look);
+                *slot = [
+                    t.base.y + layer.top,
+                    layer.look.ior,
+                    metal(&layer.look),
+                    row,
+                ];
+            }
+            uniforms.push(LiquidUniform {
+                center: t.base.extend(0.0).to_array(),
+                size: t.size.extend(0.0).to_array(),
+                flow: [0.0, 0.0, 0.0, if t.glass { 1.0 } else { 0.0 }],
+                count: [t.layers.len().min(MAX_TANK_LAYERS) as f32, 0.0, 0.0, 0.0],
+                layers,
+            });
+        }
+        if self.looks.len() != known || self.tables.is_none() {
+            self.upload_tables(gpu);
+        }
+        for (i, uniform) in uniforms.iter().enumerate() {
+            let data = bytemuck::bytes_of(uniform);
+            if let Some((buffer, _)) = self.items.get(i) {
+                gpu.queue.write_buffer(buffer, 0, data);
+                continue;
+            }
+            let buffer = gpu
+                .device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("se_render.liquid_item"),
+                    contents: data,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                });
+            let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("se_render.liquid_item_group"),
+                layout: &self.item_layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: buffer.as_entire_binding(),
+                }],
+            });
+            self.items.push((buffer, group));
+        }
+    }
+
+    /// Première ligne de table d'un aspect, ajouté s'il est nouveau.
+    fn row(&mut self, look: &LiquidLook) -> f32 {
+        let known = self
+            .looks
+            .iter()
+            .position(|l| Arc::ptr_eq(&l.rows, &look.rows) || l == look);
+        let index = known.unwrap_or_else(|| {
+            self.looks.push(look.clone());
+            self.looks.len() - 1
+        });
+        (index * ROWS) as f32
+    }
+
+    fn upload_tables(&mut self, gpu: &GpuContext) {
+        let rows: Vec<Row> = self.looks.iter().flat_map(|l| *l.rows).collect();
+        let texture = gpu.device.create_texture_with_data(
+            &gpu.queue,
+            &wgpu::TextureDescriptor {
+                label: Some("se_render.liquid_tables"),
+                size: wgpu::Extent3d {
+                    width: LUT_SIZE as u32,
+                    height: rows.len().max(1) as u32,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba32Float,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            bytemuck::cast_slice(&rows),
+        );
+        self.tables = Some(texture.create_view(&wgpu::TextureViewDescriptor::default()));
+    }
+
+    fn ensure_background(&mut self, device: &wgpu::Device, size: (u32, u32), glass: bool) {
+        let ready = |b: &Background| b.size == size && (b.glass.is_some() || !glass);
+        if self.background.as_ref().is_some_and(ready) {
+            return;
+        }
+        let make = |label, format| {
+            device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some(label),
+                    size: wgpu::Extent3d {
+                        width: size.0.max(1),
+                        height: size.1.max(1),
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                        | wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                })
+                .create_view(&wgpu::TextureViewDescriptor::default())
+        };
+        self.background = Some(Background {
+            size,
+            color: make("se_render.liquid_background", HDR_FORMAT),
+            depth: make(
+                "se_render.liquid_background_depth",
+                wgpu::TextureFormat::R32Float,
+            ),
+            glass: glass.then(|| {
+                [
+                    make("se_render.liquid_glass_normal", NORMAL_FORMAT),
+                    make("se_render.liquid_glass_depth", DEPTH_FORMAT),
+                ]
+            }),
+        });
+    }
+
+    /// Passe qui ajoute les objets transparents à l'image vue à travers les liquides : la
+    /// glace sous l'eau, sinon cachée par la surface.
+    pub(crate) fn begin_glass<'a>(
+        &self,
+        encoder: &'a mut wgpu::CommandEncoder,
+    ) -> Option<wgpu::RenderPass<'a>> {
+        let background = self.background.as_ref()?;
+        let [normal, depth] = background.glass.as_ref()?;
+        let attach = |view, load, store| {
+            Some(wgpu::RenderPassColorAttachment {
+                view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load, store },
+            })
+        };
+        Some(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("se_render.liquid_glass_pass"),
+            color_attachments: &[
+                attach(&background.color, wgpu::LoadOp::Load, wgpu::StoreOp::Store),
+                attach(
+                    normal,
+                    wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    wgpu::StoreOp::Discard,
+                ),
+            ],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: depth,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.0),
+                    store: wgpu::StoreOp::Discard,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        }))
+    }
+
+    fn ensure_pipelines(&mut self, device: &wgpu::Device, samples: u32) {
+        if self.pipelines.iter().any(|(n, _)| *n == samples) {
+            return;
+        }
+        let make = |label, vs, fs, depth, cull| {
+            pipeline(
+                device,
+                (label, &self.layout),
+                (&self.shader, vs, fs),
+                [HDR_FORMAT, NORMAL_FORMAT],
+                wgpu::ColorWrites::ALL,
+                (Some(depth), cull, samples),
+            )
+        };
+        let less = depth_state(true, wgpu::CompareFunction::Less);
+        let pipelines = Pipelines {
+            water: make(
+                "se_render.liquid_water",
+                "vs_water",
+                "fs_water",
+                less.clone(),
+                None,
+            ),
+            // Faces arrière : une seule fois par pixel, caméra dedans ou dehors.
+            tank: make(
+                "se_render.liquid_tank",
+                "vs_tank",
+                "fs_tank",
+                less,
+                Some(wgpu::Face::Front),
+            ),
+            inside: pipeline(
+                device,
+                ("se_render.liquid_inside", &self.layout),
+                (&self.shader, "vs_screen", "fs_inside"),
+                [HDR_FORMAT, NORMAL_FORMAT],
+                wgpu::ColorWrites::empty(),
+                (
+                    Some(depth_state(false, wgpu::CompareFunction::Always)),
+                    None,
+                    samples,
+                ),
+            ),
+        };
+        self.pipelines.push((samples, pipelines));
+    }
+
+    /// Ordre de dessin : étendues d'abord, puis cuves de la plus lointaine à la plus proche.
+    /// Sous l'eau, l'étendue qui contient la caméra vient en dernier.
+    pub(crate) fn order(
+        &self,
+        eye: Vec3,
+        water: &[WaterSurface],
+        tanks: &[TankSurface],
+    ) -> Vec<Item> {
+        let holds = |w: &WaterSurface| {
+            let d = Vec2::new(eye.x - w.center.x, eye.z - w.center.z).abs() * 2.0;
+            d.x < w.size.x && d.y < w.size.y && eye.y < w.center.y && eye.y > w.center.y - w.depth
+        };
+        let distance = |t: &TankSurface| {
+            let half = Vec3::new(t.size.x / 2.0, 0.0, t.size.z / 2.0);
+            let nearest = eye.clamp(t.base - half, t.base + half + Vec3::Y * t.size.y);
+            nearest.distance(eye)
+        };
+        let mut order: Vec<Item> = (0..water.len())
+            .filter(|i| !holds(&water[*i]))
+            .map(|i| Item::Water(i, false))
+            .collect();
+        let mut by_distance: Vec<(f32, usize)> =
+            tanks.iter().map(distance).zip(0..tanks.len()).collect();
+        by_distance.sort_by(|a, b| b.0.total_cmp(&a.0));
+        order.extend(by_distance.into_iter().map(|(_, i)| Item::Tank(i)));
+        order.extend(
+            (0..water.len())
+                .filter(|i| holds(&water[*i]))
+                .map(|i| Item::Water(i, true)),
+        );
+        order
+    }
+
+    /// Copie l'image et sa profondeur, que les liquides relisent.
+    pub(crate) fn copy_image(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        color: &wgpu::TextureView,
+        readable_depth: &wgpu::TextureView,
+    ) {
+        let Some(background) = &self.background else {
+            return;
+        };
+        let texture = |binding, view| wgpu::BindGroupEntry {
+            binding,
+            resource: wgpu::BindingResource::TextureView(view),
+        };
+        let copy_group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_render.liquid_copy_group"),
+            layout: &self.copy_layout,
+            entries: &[texture(0, color), texture(1, readable_depth)],
+        });
+        let attach = |view| {
+            Some(wgpu::RenderPassColorAttachment {
+                view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })
+        };
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("se_render.liquid_copy_pass"),
+                color_attachments: &[attach(&background.color), attach(&background.depth)],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.copy);
+            pass.set_bind_group(0, &copy_group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+    }
+
+    /// Dessine un liquide ; [`Self::copy_image`] doit venir juste avant.
+    pub(crate) fn draw(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        shared: &wgpu::BindGroup,
+        item: Item,
+        targets: &LiquidTargets<'_>,
+    ) {
+        let index = match item {
+            Item::Water(i, _) => i,
+            Item::Tank(i) => self.waters.len() + i,
+        };
+        let (Some(background), Some(tables), Some((_, group)), Some((_, pipelines))) = (
+            &self.background,
+            &self.tables,
+            self.items.get(index),
+            self.pipelines.iter().find(|(n, _)| *n == targets.msaa),
+        ) else {
+            return;
+        };
+        let texture = |binding, view| wgpu::BindGroupEntry {
+            binding,
+            resource: wgpu::BindingResource::TextureView(view),
+        };
+        let image_group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_render.liquid_image_group"),
+            layout: &self.image_layout,
+            entries: &[
+                texture(0, &background.color),
+                texture(1, &background.depth),
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+                texture(3, tables),
+            ],
+        });
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("se_render.liquid_pass"),
+            color_attachments: targets.attachments,
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: targets.depth,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_bind_group(0, shared, &[]);
+        pass.set_bind_group(1, group, &[]);
+        pass.set_bind_group(2, &image_group, &[]);
+        match item {
+            Item::Water(_, inside) => {
+                if inside {
+                    pass.set_pipeline(&pipelines.inside);
+                    pass.draw(0..3, 0..1);
+                }
+                pass.set_pipeline(&pipelines.water);
+                pass.draw(0..self.waters.get(index).copied().unwrap_or(0), 0..1);
+            }
+            Item::Tank(_) => {
+                pass.set_pipeline(&pipelines.tank);
+                pass.draw(0..36, 0..1);
+            }
+        }
+    }
+}
+
+fn metal(look: &LiquidLook) -> f32 {
+    if look.metal { 1.0 } else { 0.0 }
+}
+
+/// Pipeline à deux cibles ; `second` : écriture de la seconde.
+fn pipeline(
+    device: &wgpu::Device,
+    (label, layout): (&str, &wgpu::PipelineLayout),
+    (shader, vs, fs): (&wgpu::ShaderModule, &str, &str),
+    formats: [wgpu::TextureFormat; 2],
+    second: wgpu::ColorWrites,
+    (depth, cull, samples): (Option<wgpu::DepthStencilState>, Option<wgpu::Face>, u32),
+) -> wgpu::RenderPipeline {
+    debug_assert!(depth.as_ref().is_none_or(|d| d.format == DEPTH_FORMAT));
+    let target = |format, write_mask| {
+        Some(wgpu::ColorTargetState {
+            format,
+            blend: None,
+            write_mask,
+        })
+    };
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some(vs),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            buffers: &[],
+        },
+        primitive: wgpu::PrimitiveState {
+            cull_mode: cull,
+            ..Default::default()
+        },
+        depth_stencil: depth,
+        multisample: wgpu::MultisampleState {
+            count: samples,
+            ..Default::default()
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some(fs),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            targets: &[
+                target(formats[0], wgpu::ColorWrites::ALL),
+                target(formats[1], second),
+            ],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn uniform_matches_the_shader() {
+        assert_eq!(std::mem::size_of::<LiquidUniform>(), 64 + 16 * 8);
+    }
+
+    #[test]
+    fn tables_keep_the_laws() {
+        let look = LiquidLook::new(1.33, |d| [(-d).exp(); 3], |d| [d.min(1.0); 3], None);
+        let [depth, glow, _] = *look.rows;
+        for i in 0..LUT_SIZE {
+            let d = 1e-5 * (i as f32 * 0.5).exp2();
+            if d < 50.0 {
+                assert!((depth[i][0] - d).abs() < 1e-3 * d + 1e-6, "{d}");
+            }
+            assert!((glow[i][1] - d.min(1.0)).abs() < 1e-6);
+        }
+    }
+}
