@@ -1202,6 +1202,27 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Dépendance | `se_gameplay` dépend de `se_brain` et de `se_physics` | Les souvenirs alimentent les dialogues et la ville a des murs ; aucune dépendance externe de plus |
 | Limites connues | Le découpage d'une carte en tuiles (`WorldId`) ne garde pas encore ces liens ; une ville vivante se met dans une scène entière | Hors du sujet de la phase, à traiter avec le monde ouvert |
 
+## Jeux sur téléphone (phase 147, Android)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Fabrication de l'APK | Écrite par nous, en Rust : manifeste et ressources binaires, archive alignée, signature v2 | Aucun Java, Gradle ni Android Studio à installer : le bouton marche sur un PC de débutant |
+| Compilation du runtime | Avec le NDK, une fois par version du moteur ; l'installeur livre le résultat | Le créateur d'un jeu n'a pas à compiler |
+| Application | `NativeActivity`, sans code Java | Une seule bibliothèque, en Rust |
+| Système minimal | Android 9 (API 28), processeur `arm64-v8a` ; `x86_64` pour l'émulateur | Vulkan courant et signature v2 suffisante ; les téléphones 32 bits sont trop faibles pour le moteur |
+| Pages mémoire | Bibliothèque alignée sur 16 Ko | Demandé par Android 15 et Google Play |
+| Signature | ECDSA P-256 (`ring`, certificat `rcgen`), une clé par application, créée au premier build dans les données de l'utilisateur, hors du projet | Une clé dans le projet finirait publiée ; sans la même clé, un téléphone refuse la mise à jour. Le bilan du build dit où elle est et d'en garder une copie |
+| Commandes tactiles | Elles produisent des touches, boutons ou axes déjà connus | Aucun script à changer ; un jeu jouable à la manette l'est au doigt |
+| Qualité | Sur un téléphone, le préréglage de la scène devient « bas » et le jeu est limité à 60 images par seconde ; les effets réglés un à un par le créateur restent | Un préréglage choisi pour un PC ne tient pas sur un téléphone, et 120 images par seconde vident la batterie |
+| Première image 3D | Sur un téléphone, moteur 3D créé et première image dessinée hors écran sur un autre fil, avec une barre d'attente ; la partie commence ensuite | Compiler les shaders prend plusieurs secondes, et Android ferme un jeu qui ne lit pas ses événements pendant 5 secondes |
+| Mise en arrière-plan | Surface de rendu et carte son rendues, partie figée, réglages sauvés | Android ferme sans prévenir une application en arrière-plan |
+| Jeux en ligne | Refusés avec une explication, sauf s'ils ont un mode solo (`menu = true`) | Le client réseau a sa propre boucle, pas encore portée |
+| Essais | Émulateur sur les machines de GitHub | Ni les conteneurs ni le runner interne n'ont le kit Android |
+| Pilote graphique de l'émulateur | `lavapipe` ; avec `swiftshader_indirect`, la 3D sort noire | Défaut du pilote de l'émulateur : la même scène est juste avec SwiftShader sur un PC. Les images par seconde de l'émulateur ne disent rien d'un téléphone |
+| Limites connues | Manettes Bluetooth non lues (`gilrs` ne connaît pas Android) ; bande noire à côté de la caméra sur certains écrans | À voir avec un téléphone réel |
+| Google Play | Un `.apk` seulement ; le format `.aab` exigé par la boutique reste à faire | Le premier but est de jouer sur son téléphone |
+| Reste à faire | 30 images par seconde sur un téléphone réel ; iOS (Mac et compte développeur Apple) | Matériel et compte absents |
+
 ## Foules naturelles (phase 139)
 
 | Sujet | Décision | Pourquoi |
@@ -1248,7 +1269,7 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Normales | Deux canaux ; le bleu se recalcule dans le shader | Toute la précision va aux deux canaux utiles |
 | Textures des `.glb` | Seules les couleurs de base sont converties, et le fichier garde son nom | Ce sont les seules que le moteur dessine ; aucun lien à réécrire. Le type `image/ktx2` sort de la norme glTF : ces fichiers ne vivent que dans le jeu construit |
 | GPU qui ne lit pas le format | Décodage sur le processeur, en RGBA | Un paquet marche partout, plus lourd en mémoire vidéo |
-| Paquet mobile | Assets seuls | Les applications Android et iOS sont l'objet de la phase 147 |
+| Paquet mobile | Assets seuls ; l'APK de la phase 147 embarque exactement ce paquet | Une seule fabrication des textures de téléphone |
 | Réglage `bc7` | Devient `compressed` ; l'ancien nom reste lu | Le format dépend maintenant de la machine |
 | Limites connues | ASTC et ETC2 n'ont pas encore été lus par un vrai GPU mobile (aucun sous la main), seulement par le décodeur indépendant ; un ciel panoramique HDR n'existe pas encore | À vérifier avec la phase 147 |
 
