@@ -1457,7 +1457,6 @@ impl NetApp {
         };
         let mut sprites = collect_sprites(
             &mut self.session.engine.world,
-            &self.session.engine.registry,
             1.0,
             &mut self.textures,
             &mut load,

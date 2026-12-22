@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "description": "Ouvrir un exemple du moteur dans une copie.",
+  "steps": [
+    {"expect": {"widget": "Ouvrir un exemple"}},
+    {"click": "Pong"},
+    {"expect": {"widget": "Hiérarchie", "console": "Pong", "unsaved": false}},
+    {"expect": {"file": "*.seproj"}}
+  ]
+}

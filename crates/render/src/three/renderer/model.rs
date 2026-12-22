@@ -909,10 +909,12 @@ impl Renderer3d {
     }
 
     pub(super) fn check_models(&self, instances: &[ModelInstance]) -> Result<(), RenderError> {
-        if let Some(bad) = instances
-            .iter()
-            .find(|i| i.model.0 as usize >= self.models.len())
-        {
+        let count = self.models.len();
+        // En parallèle : ce seul parcours prenait plusieurs millisecondes pour 100 000 objets.
+        let bad = par_chunks(instances, |part, _| {
+            part.iter().find(|i| i.model.0 as usize >= count).copied()
+        });
+        if let Some(bad) = bad.into_iter().flatten().next() {
             return Err(RenderError::UnknownModel {
                 requested: bad.model.0,
                 existing: format_ids(0..self.models.len() as u32),

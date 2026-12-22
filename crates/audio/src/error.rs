@@ -26,6 +26,12 @@ pub enum AudioError {
     /// Fichier de réglages invalide.
     #[error("réglages audio « {path} » : {reason}")]
     Settings { path: PathBuf, reason: String },
+    /// Fichier son impossible à écrire.
+    #[error("écriture de « {path} » impossible : {reason}")]
+    Write { path: PathBuf, reason: String },
+    /// Choix d'écoute inconnu.
+    #[error("écoute « {name} » inconnue ; choix : auto, headphones, speakers")]
+    UnknownListening { name: String },
     /// Préréglage de réverbération inconnu.
     #[error("préréglage de réverbération « {name} » inconnu ; préréglages : {known}")]
     UnknownPreset { name: String, known: String },

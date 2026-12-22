@@ -881,6 +881,23 @@ Règle publique : [`compatibilite.md`](compatibilite.md).
 | Relecture | Refusée tant que des joueurs sont connectés | Elle remplace le monde |
 | Démarrage de l'enregistrement | Le monde est reposé à neuf, sauf si des joueurs sont connectés | Les caches (physique, scripts) repartent du même point qu'à la relecture |
 
+## Fin de l'audit de fiabilité (phase 107)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Plafond d'argent | `MAX_COINS` = 2^53 − 1 par porte-monnaie ; un gain qui le dépasse est refusé, jamais tronqué | Au-delà, Luau et JSON (nombres `f64`) perdent des pièces à l'unité ; un refus se voit, une perte non |
+| Débordements en version distribuée | `overflow-checks` pour `se_gameplay`, `se_store`, `se_persist` et `server` seulement | Le rendu et la physique n'en paient pas le coût |
+| Récompense qui ne passe pas | La quête ou le combat se termine, la récompense refusée est signalée par un évènement | Un inventaire plein ne doit pas bloquer une partie |
+| Nombres impossibles dans une scène | `NaN` et infini enregistrés à 0 | Une scène qui se rouvre vaut mieux qu'une valeur déjà perdue |
+| Scène sans titre | Premier nom libre (`sans_titre_2.sescene`…), sans fenêtre de choix | Aucune question à un débutant, aucune perte |
+| `empty.sescene` | Modèle copié dans une scène sans fichier, jamais ouvert | Sinon le travail s'enregistre dans le modèle |
+| Scène changée par MCP | Reste annulable ; le fichier ouvert suit la scène, à l'annulation aussi | Ctrl+S écrit toujours dans le fichier de ce qui est affiché |
+| `save_scene` pendant une partie | Refusé dans l'éditeur, autorisé ailleurs (serveur, client) | Même règle que Ctrl+S |
+| Symboles de debug | Numéros de ligne pour nos crates, rien pour les dépendances | Les traces d'erreur restent lisibles ; le dossier de build ne remplit plus le disque |
+| Fuzzing | `cargo-fuzz` (libFuzzer, nightly) dans `fuzz/`, hors workspace | Outil de test seulement ; aucun équivalent en pur Rust aussi efficace |
+| Alertes `cargo audit` | Quatre crates non maintenus ou sans effet pour nous, acceptés un par un dans `.cargo/audit.toml` | Tirés par `rapier`, `egui_dock`, `renet2` et `ab_glyph`, sans version corrigée |
+| Dépendance ajoutée hors liste | `subtle` 2.6 (comparaison à temps constant) | Pur Rust, déjà présent par `ed25519-dalek` |
+
 ## Matériaux réels (phase 152) — 2026-12-21
 
 | Sujet | Décision | Raison |
@@ -929,6 +946,30 @@ Limites connues, à reprendre par la phase indiquée : destruction et corps mous
 | Escalier ou ascenseur | Chaque agent compare la durée : 1 m de montée coûte 2,2 m de marche, l'attente dépend du nombre de personnes devant la cabine | La foule se répartit sans règle écrite à la main |
 | Portes et cabines | Corps cinématiques dont l'état est dans des composants, pilotés à pas fixe par la navigation | Même résultat à chaque exécution, sauvegarde et réplication gratuites |
 | Dépendances | `se_nav` dépend de `se_physics` pour lire `Collider3d` | Une seule description de la forme d'un objet |
+
+## Éditeur testé (phase 146) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Rejouer l'éditeur | Le vrai `EditorUi`, sans fenêtre, avec des évènements de souris et de clavier egui ; les éléments sont trouvés par leur libellé dans l'arbre d'accessibilité (AccessKit, déjà dans egui) | Un parcours vérifie ce que voit et clique une personne, sans dépendance de plus et sans écran en CI |
+| Format | Un fichier JSON `.sejourney` par parcours, embarqué dans l'éditeur | Lisible et écrit aussi bien par un humain que par une IA |
+| `run_journey` | Projet temporaire, dans un fil à part, un seul à la fois ; l'étape `tool` est réservée aux parcours fournis | L'éditeur ouvert ne bouge pas et un client MCP ne contourne pas ses permissions |
+| Bouton « Build » en test | Le jeu copié est un exécutable déjà compilé | Le parcours vérifie l'archive et le dossier produits, pas dix minutes de compilation |
+| Scène « enregistrée » | Comparée à l'état de l'historique, pas au nombre de modifications | Tout annuler ramène vraiment à la scène du fichier |
+| Composants d'une entité | Ceux que le moteur remplit pendant la partie ne sont pas proposés à l'ajout | Ils n'ont pas de sens hors d'une partie ; MCP et Luau y ont toujours accès |
+| 60 images par seconde avec 100 000 objets | Jugé sur le temps médian d'une image entière, GPU compris, en 1920 × 1080 sur le PC fixe (RTX 5070 Ti) | Mesuré le 22 décembre sur `d6110f67` : 3D 6,3 ms à l'arrêt et 15,4 ms en déplaçant un objet, 2D 9,1 ms (objectif 16,6). En 3D, une image sur cent dépasse encore l'objectif : 17 ms à l'arrêt, 22 ms pendant un déplacement |
+
+## Construire vite (phase 145) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Meubles et murs | Calculés par le moteur (`@table`, `@mur`…), sans fichier ; origine au sol, face avant vers +Z | Disponibles dans tout projet dès sa création, sans licence à suivre ni téléchargement |
+| Aimant | Actif par défaut : grille de 0,25 m et angles de 15° ; Ctrl l'inverse le temps d'un geste | Une pièce est alignée sans réglage |
+| Poser un objet | Rayon contre les triangles des modèles, pas contre leur boîte ; l'objet se pose sur la surface visée (sol, table, mur) | Un livre va sur l'étagère visée, pas sur le dessus du meuble |
+| Copies | Numérotées (« chaise 2 ») | Lisible dans la hiérarchie et facile à nommer pour une IA |
+| Plusieurs objets réglés ensemble | Seul le champ modifié est recopié | Le reste des réglages de chaque objet est gardé |
+| Un geste | Une seule entrée d'historique, même pour 50 objets | Un Ctrl+Z annule ce que la personne vient de faire |
+| Validation | Parcours `piece-meublee` : 56 objets posés à la souris en 76 gestes. Le temps humain est estimé par la méthode KLM (temps moyens par geste publiés) : environ 5 minutes | Le parcours est rejoué en CI. C'est une estimation, pas un chronométrage avec une personne |
 
 ## Tout Rust (phase 148) — 2026-12-22
 
@@ -1079,7 +1120,7 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Sujet | Décision | Pourquoi |
 |---|---|---|
 | Niveau d'un bruit | En décibels à 1 m, moins 6 dB à chaque doublement de la distance (loi de l'inverse du carré) | Loi physique, et des valeurs que l'on trouve partout : pas 50, voix 60, cri 85, tir 140 |
-| Murs et sons | Un mur retire 30 dB ; le son peut aussi faire le tour par le chemin le plus court du navmesh, et le plus fort des deux est entendu | Une porte ouverte change ce qu'on entend, sans simuler l'onde ; la phase 129 (propagation du son) pourra remplacer cette règle |
+| Murs et sons | Un mur retire 30 dB ; le son peut aussi faire le tour par le chemin le plus court du navmesh, et le plus fort des deux est entendu | Une porte ouverte change ce qu'on entend, sans simuler l'onde ; règle remplacée par le calcul de la phase 129, le navmesh ne sert plus que si les murs ne sont pas des boîtes |
 | Source des bruits | Journal `se_command::Noises`, rempli par les pas, les chocs, les tirs, les émetteurs et `audio.play` ; consommé au tick suivant | Un seul endroit pour tous les systèmes, sans dépendance du son vers l'IA ; rejoué à l'identique (phase 111) |
 | Pas | Ceux de l'animation s'il y en a (événement `pas`, `step` ou `footstep` du clip), sinon déduits de la distance parcourue ; niveau selon la vitesse | Un personnage sans animation s'entend aussi, un personnage animé s'entend quand son pied touche le sol |
 | Vue | Portée, angle, et trois rayons (tête, torse, jambes) vers tout collider solide ; la certitude monte plus lentement de loin ou à demi caché | Une tête qui dépasse se remarque, mais pas tout de suite ; une porte fermée cache |
@@ -1146,6 +1187,41 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 
 Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 dB, ETC2 42,5 dB. Normales : BC5 53,5 dB, ASTC 52,2 dB, EAC 54,5 dB. HDR : 1,1 % d'erreur moyenne en BC6H, 0,1 % en RGB9E5.
 
+## Foules naturelles (phase 139)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Évitement | Évitement réciproque ORCA (van den Berg, Guy, Lin, Manocha, 2011), réécrit en Rust d'après l'article, sur les 12 voisins les plus proches à moins de 3,5 m, 2 s d'avance | Chacun fait la moitié de l'effort : pas d'hésitation face à face, résultat déterministe, calcul réparti sur les cœurs |
+| Choix d'une file | Une carte du sens de marche par case de 1 m ; chaque PNJ compare sept files devant lui sur 9 m et tient sa droite | L'évitement seul créait un embouteillage de 390 personnes entre deux foules de 500 ; avec les files, 3 au plus s'arrêtent un instant |
+| Aucun chevauchement | Quatre passes d'écartement après le déplacement, corps de 25 cm de rayon | Quand la foule est trop dense, aucune vitesse sûre n'existe : la règle dure reste vraie |
+| Actif par défaut | Tous les PNJ existants en profitent ; `avoidance = false` rend l'ancienne poussée au contact | Un débutant n'a rien à régler |
+| Mesure | Critère : 1000 PNJ dans une rue de 12 m, écart minimal 0,499 m entre deux centres, aucun abandon, 122 s pour un trajet qui en demande 117 sans personne en face, 2,2 ms par tick en moyenne (4 cœurs) | Vérifié par un test, puis refait par MCP |
+| Laisser passer | Quelqu'un à l'arrêt fait un pas de côté quand un autre est coincé derrière lui depuis une demi-seconde | Un groupe de badauds ne ferme pas une rue |
+| Isolé dans la foule d'en face | Celui que la foule emporte à reculons, sans personne de son côté autour de lui, compte comme arrêté : on le contourne | Tenir sa place dès qu'on recule créait des embouteillages ; le critère tient sur 16 placements de départ différents |
+| Choix de la file | Refait tous les quatre ticks, ou tout de suite si l'on est freiné | Même résultat, calcul divisé par deux |
+| Tourner en rond | Sans se rapprocher du but pendant 3 s, un PNJ va droit devant et les gens à l'arrêt s'écartent ; tout près d'un but occupé, il s'arrête | Pièce bondée, sortie d'ascenseur |
+| Nouvelles du quartier (phase 163) | On parle plus entre voisins, et d'abord à ceux près de chez qui le fait s'est produit | « Le vol est connu du voisinage le lendemain » ne tenait que dans certaines villes (38 à 86 % selon la graine) ; il tient maintenant dans les huit villes essayées |
+| Ville `lives.town` | Un poste par personne sur son lieu de travail, 45 élèves par école au plus | Les corps ne se traversent plus : 94 élèves ne tenaient pas dans une pièce de 8 m sur 7 |
+| Files d'attente | L'état est dans l'ECS (`NavQueueTicket` sur chaque personne) ; 1,1 m entre deux personnes par défaut | Survit à un redémarrage ; un passant peut encore couper la file |
+| Groupes | Le chef a un vrai chemin, les autres visent une place autour de lui sans calcul de chemin tant qu'ils la voient ; la place revient au plus proche | Peu coûteux, et personne ne se croise pour changer de côté |
+| Abris | Cherchés par rayons dans le monde physique, quatre recherches par tick au plus, revérifiés deux fois par seconde | Un abri arrête vraiment les tirs, quel que soit le décor ; un obstacle sans collider n'en est pas un |
+| Limites connues | L'état « caché » est dans `NavCover`, mais aucune posture accroupie n'est jouée d'office | À relier avec les personnages (phase 127) |
+## Son en relief (phase 129) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Filtres d'oreille | Mesures KEMAR du MIT (Gardner et Martin, 1994), 710 directions, réduites à 100 Ko et comprises dans le moteur ; auteurs cités dans `crates/audio/data/LISEZMOI.md` | Référence publique, libre d'usage si les auteurs sont cités |
+| Moteur binaural | Maison, en Rust : retard entre les oreilles, puis filtres à phase minimale | Une bibliothèque C++ (Steam Audio) sortirait de la règle « tout en Rust » |
+| Accentuation des filtres | Aucune : amplifier les écarts du spectre selon la direction aide à distinguer devant et derrière, mais la méthode de Brungart et Romigh est brevetée (US 8,428,269 et 9,173,032) | Ne pas exposer les jeux des créateurs à un brevet |
+| Devant et derrière | Le critère est mesuré avec un modèle d'auditeur qui tourne la tête de 10° (93 %) ; tête immobile il tombe à 73 % | Avec une tête qui n'est pas la sienne, la confusion devant/derrière est connue ; tourner la vue la lève, et un joueur tourne la vue |
+| Casque ou enceintes | Automatique : enceintes si le nom du périphérique le dit (HDMI, écran, barre de son), casque sinon ; réglable par `audio.set_listening` et `set_audio_listening` | Windows nomme « Haut-parleurs » la prise casque de la plupart des PC |
+| Murs | Les `AudioOccluder` et les colliders fixes en boîte d'au moins 1 m sur deux côtés ; loi de masse et absorption par bande depuis les matériaux réels (phase 152), 30 dB sans matière connue | Aucun réglage pour un débutant ; une chaise ne cache pas le son |
+| Passage du son | Plus court chemin par les arêtes des murs. Dehors, perte d'un écran (ISO 9613-2). Sous un plafond, au plus 3 dB par coin (coude de gaine non traité, ASHRAE) | Dedans, les parois renvoient le son dans l'ombre du mur : la formule du plein air étoufferait trop une porte ouverte |
+| Pièce | 128 rayons, 12 rebonds, formule d'Eyring et absorption de l'air par bande, dès que l'auditeur a bougé. Une `ReverbZone` avec un préréglage garde la priorité ; `auto` ou aucune zone : calcul | Même durée que Sabine sur une salle simple, juste aussi quand les murs absorbent beaucoup |
+| Porte | 12 kg/m² (porte intérieure alvéolaire) et 2 mm de jour dessous, réglable par `gap` | Une porte en chêne massif laisserait surtout passer le son par le jour, donc toutes les bandes pareil |
+| Coût | Premiers échos pour les 4 sources les plus proches ; 48 voix réelles au plus | 4,0 ms de calcul par image de 16,7 ms sur le conteneur de test, sous le quart du temps réel |
+| Ouïe des PNJ | Même calcul que pour le joueur, sur les mêmes murs | Un garde n'entend pas ce que le joueur, à sa place, n'entendrait pas |
+
 ## Image finale (phase 124) — 2026-12-22
 
 | Sujet | Décision | Pourquoi |
@@ -1204,3 +1280,11 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | Contrôle | `sebuild` relit l'exécutable qu'il vient de compiler et échoue s'il y reste un chemin personnel ; l'installeur fait de même | Une dépendance ajoutée plus tard pourrait écrire un chemin autrement |
 | Racine du moteur | Cherchée au démarrage (`se_starter::engine_root`), jamais écrite avec `env!("CARGO_MANIFEST_DIR")` hors debug | Aucune option du compilateur ne remplace cette valeur ; un test le vérifie |
 | Compilation à la main | `cargo build --release` seul garde les chemins | Les options dépendent du compte et ne peuvent pas être écrites dans le dépôt ; passer par `sebuild` pour distribuer |
+
+## Débit des apparitions et anti-triche (chasse aux bugs) — 2026-12-22
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Apparitions en ligne | Compte à part : un quart des octets libres du tick (trois quarts au-delà de 100 en attente), lots d'environ 1 200 octets | Une apparition par tick, même en dette, privait les positions de débit pendant 10 s |
+| Dette de débit | Une seconde de budget au plus, et un quart du tick toujours gardé pour les positions | Un afflux de mises à jour ne doit jamais figer le monde |
+| Vitesse contrôlée par l'anti-triche | Le trajet marché par le joueur ; portée, poussée et chute sont retirées, un joueur conduit par une animation n'est pas suivi | Le serveur décide de ces mouvements, le joueur n'y peut rien |

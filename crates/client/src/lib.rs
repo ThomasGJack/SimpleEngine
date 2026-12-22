@@ -40,6 +40,7 @@ pub mod mcp_runtime;
 #[path = "mcp_runtime_off.rs"]
 pub mod mcp_runtime;
 pub mod mod_browser;
+mod model_cache;
 pub mod net_game;
 pub mod pacing;
 pub mod pick;

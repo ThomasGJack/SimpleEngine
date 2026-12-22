@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "description": "Changer un réglage du héros sans toucher au script.",
+  "project": "plateforme-2d",
+  "steps": [
+    {"tool": {"name": "select_entity", "args": {"id": 24}}},
+    {"expect": {"selected": "heros"}},
+    {"fill": {"field": {"field": "speed"}, "text": "9"}},
+    {"expect": {"entity": "heros", "component": "Data", "path": "/speed", "value": 9}},
+    {"key": "Ctrl+Z"},
+    {"expect": {"unsaved": false}}
+  ]
+}

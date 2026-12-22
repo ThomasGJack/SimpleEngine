@@ -47,6 +47,11 @@ impl Default for BuildJobs {
     }
 }
 
+/// Phase 146 : exécutable du jeu déjà compilé, à la place de la compilation du runtime
+/// (ressource du monde, facultative).
+#[derive(Resource, Debug, Clone)]
+pub struct BuildRuntime(pub PathBuf);
+
 impl BuildJobs {
     fn get(&self) -> JobState {
         self.0
@@ -252,7 +257,11 @@ pub(crate) fn start(world: &mut World, assets_root: &Path, args: &Map<String, Va
                 steam,
                 target: None,
                 platform,
-                runtime: None,
+                // Le runtime de remplacement est celui de cette machine, pas d'un téléphone.
+                runtime: world
+                    .get_resource::<BuildRuntime>()
+                    .filter(|_| !android)
+                    .map(|r| r.0.clone()),
                 workspace: se_build::default_workspace(),
                 optimize,
             };
