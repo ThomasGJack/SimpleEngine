@@ -63,12 +63,13 @@ pub struct AccountProof {
 /// 22 = phase 158 (élan donné par le vent dans l'état de marche) ;
 /// 23 = phase 159 (`environment.sky` : ciel vivant du serveur, mêmes nuages, averses et éclairs
 /// pour tous) et phase 162 (date dans `environment`, plantations et étendues d'eau connues à toute
-/// distance, glace) et phase 113 (reste exact de la position du joueur, loin du centre du monde) ;
-/// 24 = lot 8 : trame de rotation complète et de taille des objets ([`crate::tilt`]), phase 160
-/// (découpe selon la matière et armatures des objets brisés), phase 161 (étendues d'eau calculées
-/// par le serveur, gouttes et terrain creusé), phase 167 (état du véhicule conduit jusqu'à
-/// 512 octets : trains, remorques, bras ; composants `VehicleRigging` et `RailTrack` répliqués)
-/// et phase 170 (vaisseaux spatiaux, `SpaceTrack`).
+/// distance, glace) ;
+/// 24 = lot 8 : phase 113 (reste exact de la position du joueur, loin du centre du monde), trame de
+/// rotation complète et de taille des objets ([`crate::tilt`]), phase 160 (découpe selon la matière
+/// et armatures des objets brisés), phase 161 (étendues d'eau calculées par le serveur, gouttes et
+/// terrain creusé), phase 167 (état du véhicule conduit jusqu'à 512 octets : trains, remorques,
+/// bras ; composants `VehicleRigging` et `RailTrack` répliqués), phase 168 (eau, trous et air
+/// comprimé d'une coque) et phase 170 (vaisseaux spatiaux, `SpaceTrack`).
 pub const PROTOCOL_VERSION: u32 = 24;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.

@@ -966,6 +966,7 @@ impl NetSession {
         }
         self.vehicles
             .sync_world(&self.net, &mut self.engine.world, dt.as_secs_f32());
+        se_vehicle::wake::update(&mut self.engine.world, dt.as_secs_f32());
         self.destruction
             .update(&mut self.net, &mut self.engine.world, dt.as_secs_f32());
         if let Some(tick) = self.net.display_tick() {

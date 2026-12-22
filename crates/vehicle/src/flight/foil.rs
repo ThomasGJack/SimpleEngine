@@ -125,8 +125,15 @@ fn smooth(t: f32) -> f32 {
 impl Foil {
     /// Coefficient maximal d'une aile ainsi réglée.
     pub fn max_lift_with(&self, setting: &FoilSetting) -> f32 {
+        self.top(setting, self.flap_lift(setting))
+    }
+
+    /// Voir [`Self::max_lift_with`] ; `flap` : [`Self::flap_lift`], coûteuse à recalculer.
+    fn top(&self, setting: &FoilSetting, flap: f32) -> f32 {
         let ice = 1.0 - ICE_LIFT_LOSS * setting.ice.clamp(0.0, 1.0);
-        (self.max_lift + self.stall_gain(setting)).max(0.05) * ice
+        // Aucun gain si toute la surface tourne.
+        let gain = FLAP_AT_STALL * (1.0 - setting.flap_chord.clamp(0.0, 1.0)) * flap;
+        (self.max_lift + gain).max(0.05) * ice
     }
 
     /// Portance ajoutée par la gouverne, à angle égal.
@@ -142,11 +149,6 @@ impl Foil {
             * useful
     }
 
-    /// Gain au coefficient maximal : aucun si toute la surface tourne.
-    fn stall_gain(&self, setting: &FoilSetting) -> f32 {
-        FLAP_AT_STALL * (1.0 - setting.flap_chord.clamp(0.0, 1.0)) * self.flap_lift(setting)
-    }
-
     /// Angle d'attaque (rad) où la portance est maximale.
     pub fn stall_angle(&self, setting: &FoilSetting) -> f32 {
         let slope = lift_slope(setting.aspect / setting.induced.max(0.1));
@@ -159,15 +161,14 @@ impl Foil {
         let induced = setting.induced.clamp(0.1, 1.0);
         let aspect = setting.aspect.max(0.1);
         let slope = lift_slope(aspect / induced);
-        let zero = self.camber_lift + self.flap_lift(setting);
+        let turned = self.flap_lift(setting);
+        let zero = self.camber_lift + turned;
         let ice = setting.ice.clamp(0.0, 1.0);
-        let top = self.max_lift_with(setting);
+        let top = self.top(setting, turned);
         // Sur le dos, un profil cambré porte moins bien.
         let ice_loss = 1.0 - ICE_LIFT_LOSS * ice;
         let bottom =
-            (self.max_lift - 1.2 * self.camber_lift - FLAP_AT_STALL * self.flap_lift(setting))
-                .max(0.05)
-                * ice_loss;
+            (self.max_lift - 1.2 * self.camber_lift - FLAP_AT_STALL * turned).max(0.05) * ice_loss;
 
         // Une droite, puis une parabole de même pente qui culmine au coefficient maximal.
         let linear = zero + slope * angle;
@@ -205,7 +206,7 @@ impl Foil {
         let drag = attached_drag + (plate_drag.max(attached_drag) - attached_drag) * stalled;
 
         // Collé : moment de cambrure. Décollé : la poussée recule vers le milieu de la corde.
-        let camber = -0.2 * self.camber_lift - 0.2 * self.flap_lift(setting);
+        let camber = -0.2 * self.camber_lift - 0.2 * turned;
         let normal = lift * cos + drag * sin;
         let moment = camber * (1.0 - stalled) - 0.25 * normal * stalled;
         FoilCoefficients {
