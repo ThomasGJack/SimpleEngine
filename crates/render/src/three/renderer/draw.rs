@@ -754,7 +754,7 @@ impl Renderer3d {
                 proj * view,
                 !frame.continuous,
             );
-            self.timer.mark(encoder, "éclairage par rayons (ultra)");
+            self.timer.mark(encoder, "éclairage ultra : écriture");
         }
         if has_liquid {
             if has_glass {

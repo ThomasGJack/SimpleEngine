@@ -11,6 +11,7 @@ use glam::{Mat4, Vec3};
 use super::hybrid::{RtFrame, storage, storage_texture, tex, uniform, view_entry};
 use crate::GpuContext;
 use crate::three::post::{SceneWrite, scene_targets};
+use crate::three::profile::GpuTimer;
 use crate::three::reference::{
     LightTargets, RESERVOIR_BYTES, ReferenceTracer, Reuse, TraceRequest,
 };
@@ -473,7 +474,7 @@ impl PathLight {
     pub(crate) fn run(
         &mut self,
         gpu: &GpuContext,
-        encoder: &mut wgpu::CommandEncoder,
+        (encoder, timer): (&mut wgpu::CommandEncoder, &mut GpuTimer),
         (tlas, reference): (super::SceneTlas<'_>, &mut ReferenceTracer),
         (depth, size): (&wgpu::TextureView, (u32, u32)),
         velocity: Option<&wgpu::TextureView>,
@@ -526,6 +527,7 @@ impl PathLight {
                 },
             );
         }
+        timer.mark(encoder, "éclairage ultra : choix des pixels");
         let cached = req.cached && !req.still;
         if self.past.is_none() {
             reference.cache.clear(encoder);
@@ -557,10 +559,12 @@ impl PathLight {
                 reservoirs: [&t.reservoirs[previous], &t.reservoirs[current]],
             },
         );
+        timer.mark(encoder, "éclairage ultra : rayons");
         if cached {
             let still = self.past.is_some_and(|p| p.scene == scene);
             reference.cache.resolve(gpu, encoder, still);
         }
+        timer.mark(encoder, "éclairage ultra : cache");
         let [diffuse, specular, state] = &t.history[current];
         self.filter(
             (gpu, encoder),
@@ -603,6 +607,7 @@ impl PathLight {
                 read = [a, b];
             }
         }
+        timer.mark(encoder, "éclairage ultra : débruitage");
         self.reservoirs_known = reuse.is_some();
         self.past = Some(Past {
             steady_view_proj: req.steady_view_proj,

@@ -434,7 +434,7 @@ impl Renderer3d {
         };
         light.run(
             gpu,
-            encoder,
+            (encoder, &mut self.timer),
             (tlas, reference),
             (g.depth, g.size),
             velocity,

@@ -161,7 +161,9 @@ fn cs_plan(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 
 // Grain relatif sous lequel un pixel n'est plus calculé qu'à son tour.
-const CALM_GRAIN: f32 = 0.3;
+const CALM_GRAIN: f32 = 0.6;
+// Rugosité sous laquelle un reflet est net.
+const SHARP_ROUGHNESS: f32 = 0.35;
 // Tirages en dessous desquels un pixel vient d'apparaître.
 const FRESH: f32 = 4.0;
 const NEW: vec2<f32> = vec2<f32>(1.0, 1.0);
@@ -186,7 +188,8 @@ fn turn_of(p: vec2<i32>) -> vec2<f32> {
     if any(q < vec2<i32>(0)) || any(q >= vec2<i32>(params.size.xy)) {
         return NEW;
     }
-    let old = read_guide(textureLoad(past_guide, q, 0));
+    let raw = textureLoad(past_guide, q, 0);
+    let old = read_guide(raw);
     let t = distance(world, params.prev_camera.xyz);
     if !old.known || abs(old.t - t) > 0.03 * t + 0.02 {
         return NEW;
@@ -206,6 +209,12 @@ fn turn_of(p: vec2<i32>) -> vec2<f32> {
     let l = vec2<f32>(luminance(d.rgb), luminance(s.rgb));
     let spread = sqrt(max(vec2<f32>(d.a, s.a) - l * l, vec2<f32>(0.0)) / state.xy);
     if spread.x + spread.y > CALM_GRAIN * (l.x + l.y) + 1e-4 {
+        return ALWAYS;
+    }
+    // Un reflet net glisse sur sa surface dès que la caméra bouge : une image sur deux ne suffit pas
+    // à le suivre.
+    let seen = l * vec2<f32>(luminance(unpack_color(raw.z)), luminance(unpack_color(raw.w)));
+    if params.pace.y == 0u && !old.glass && old.roughness < SHARP_ROUGHNESS && seen.y > seen.x {
         return ALWAYS;
     }
     let turn = params.pace.x;
