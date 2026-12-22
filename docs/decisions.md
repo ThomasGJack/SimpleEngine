@@ -2248,6 +2248,27 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Mélange du verre | Les fragments d'un pixel sont pris quatre par quatre, du plus proche au plus lointain, sans tableau trié | Un tableau est mis à zéro pour chaque pixel de l'écran, même sans rien de transparent |
 | Rayon d'ombre | Objets opaques et transparents cherchés ensemble ; le détail n'est demandé que si le premier obstacle est du verre | Une surface au soleil, le cas courant, coûte un parcours au lieu de deux |
 
+## Optimisations du lot 8 — 2026-12-22
+
+Mesures dans un conteneur de 4 cœurs sans carte graphique, où un même programme varie de 50 % d'une heure à l'autre : avant et après sont toujours lancés à la suite.
+
+| Sujet | Avant | Après | Décision |
+|---|---|---|---|
+| Ville 3D, 1000 joueurs simulés, 27 000 objets (`bandwidth_city`) | 168 à 181 ms par tick | 42 à 70 ms | Gardé. Une centaine de composants sont répliqués, un objet en porte cinq : seuls ceux qu'il porte sont cherchés. La relecture se partage entre les cœurs, et le message d'apparition s'écrit hors du verrou commun |
+| Vue de l'éditeur, 100 000 objets 2D (`grand_projet`) | 14,5 ms | 9,9 ms | Gardé. La scène est lue en une requête, et un sprite hors de la vue n'est pas envoyé à la carte graphique |
+| Démarrage du client sans fenêtre | 128 ms | 100 ms | Gardé. Les 24 fichiers de matières embarqués sont lus sur quatre fils, ajoutés dans le même ordre |
+
+La ville tient dans les 50 ms d'un tick quand le conteneur est calme, pas toujours sinon ; le PC de référence reste à mesurer.
+
+| Vu, pas fait | Raison |
+|---|---|
+| Messages d'apparition gardés d'un tick à l'autre | Prochain gain probable du serveur ; demande de savoir quand les jeter |
+| Navigation : environ 1 000 allocations par tick dans la grande ville | Le tick entier y prend 2,8 ms, rien à gagner de visible |
+| Cache des pipelines de `wgpu` gardé sur le disque (téléphones, premier lancement) | Ne se mesure que sur une vraie carte graphique |
+| Interface de l'éditeur (7 ms avec 100 000 objets) | La recherche de la sélection parcourt toute la liste ; à reprendre avec la nouvelle interface |
+| Scripts Luau, sons, chargement | Déjà dans leur budget |
+| Taille des jeux exportés, mémoire vidéo | Non mesurées ici |
+
 ## CI finale plus courte — 2026-12-22
 
 | Sujet | Décision | Raison |
