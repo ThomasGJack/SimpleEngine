@@ -413,13 +413,19 @@ fn side_push(p: &BikeParams, air: Vec3, side: Vec3) -> f32 {
     air.dot(side) * air.length() * 0.5 * AIR_DENSITY * p.drag_area * 0.6
 }
 
+/// Poussée (N) que le vent ajoute vers `side`, par rapport au même trajet en air calme.
+fn crosswind(p: &BikeParams, wind: Vec3, velocity: Vec3, side: Vec3) -> f32 {
+    let full = |air: Vec3| {
+        air.dot(side) * air.length() * 0.5 * AIR_DENSITY * p.drag_area + side_push(p, air, side)
+    };
+    full(wind - velocity) - full(-velocity)
+}
+
 /// Inclinaison (rad, positive à gauche) qui tient la ligne droite dans le vent de travers.
 #[must_use]
 pub fn crosswind_lean(p: &BikeParams, s: &BikeState, ground: &dyn Ground) -> f32 {
-    let air = air_at(ground, s.position) - s.velocity;
     let right = Vec3::new(s.yaw().cos(), 0.0, -s.yaw().sin());
-    let push =
-        air.dot(right) * air.length() * 0.5 * AIR_DENSITY * p.drag_area + side_push(p, air, right);
+    let push = crosswind(p, air_at(ground, s.position), s.velocity, right);
     (push / (p.total_mass() * GRAVITY)).atan()
 }
 
@@ -539,9 +545,10 @@ fn substep(p: &BikeParams, n: &mut BikeState, input: &BikeInput, road: &Road<'_>
     let w = p.reflex;
     let push = GRAVITY * tilt.sin() + reach * (w * w * (tilt - goal) + 1.8 * w * tilt_rate);
     let push = push / tilt.cos().max(0.3);
-    // Lacet qui donnerait cette accélération, corrigé du glissement des pneus.
+    // Lacet qui donnerait cette accélération, moins la part que le vent annule, corrigé du
+    // glissement des pneus.
     let quick = speed.max(1.0);
-    let turn = push / quick;
+    let turn = (push - crosswind(p, road.wind, n.velocity, side) / mass) / quick;
     let steer = (p.wheelbase * turn / quick).atan()
         + 0.35 * (turn - omega.dot(road.normal)) * p.wheelbase / quick;
     if !n.fallen {
