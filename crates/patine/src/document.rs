@@ -631,7 +631,10 @@ fn level<'g>(graph: &'g mut Value, inside: &str) -> Result<&'g mut Value, Patine
     Ok(at)
 }
 
-fn write_links(graph: &mut Value, links: &[((String, usize), (String, usize))]) {
+/// Sortie puis entrée d'un lien : nom du nœud et numéro de la prise.
+type Link = ((String, usize), (String, usize));
+
+fn write_links(graph: &mut Value, links: &[Link]) {
     graph["connections"] = links
         .iter()
         .map(|(from, to)| {
@@ -641,7 +644,7 @@ fn write_links(graph: &mut Value, links: &[((String, usize), (String, usize))]) 
 }
 
 /// `true` si `target` dépend de `start`.
-fn reaches(links: &[((String, usize), (String, usize))], start: &str, target: &str) -> bool {
+fn reaches(links: &[Link], start: &str, target: &str) -> bool {
     let mut seen = vec![start];
     let mut at = 0;
     while let Some(name) = seen.get(at).copied() {

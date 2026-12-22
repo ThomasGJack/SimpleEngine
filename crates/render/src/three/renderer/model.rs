@@ -350,12 +350,15 @@ impl ModelSource {
     }
 }
 
+/// Image et usage qu'en fait une matière.
+type SharedKey = (ImageKey, Option<MapRole>);
+
 /// Phase 172 : images communes à plusieurs modèles (une matière posée sur des objets de tailles
 /// différentes), envoyées et réduites une seule fois. Rien n'est gardé au-delà du dernier modèle
 /// qui s'en sert.
 #[derive(Default)]
 pub(super) struct SharedImages {
-    textures: Mutex<HashMap<(ImageKey, Option<MapRole>), Weak<wgpu::Texture>>>,
+    textures: Mutex<HashMap<SharedKey, Weak<wgpu::Texture>>>,
     pyramids: Mutex<HashMap<ImageKey, Weak<Vec<ImageData>>>>,
 }
 

@@ -514,6 +514,7 @@ impl<'g> Generator<'g> {
     }
 
     /// Valeur d'une entrée lue par `$entrée.suffixe(position)`.
+    #[allow(clippy::too_many_arguments)]
     fn input(
         &mut self,
         id: usize,

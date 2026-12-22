@@ -1674,7 +1674,7 @@ where
             }
             // Phase 172 : une matière Patine habille une copie du modèle.
             let dressed = (material.and_then(|m| m.patine.as_ref())).and_then(|patine| {
-                let scale = glam::Vec3::from(transform.scale);
+                let scale = transform.scale;
                 (models.patines).dressed(&models.asset_root, &model.model, patine, scale)
             });
             let id = match dressed {
