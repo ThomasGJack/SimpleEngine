@@ -1048,7 +1048,7 @@ impl Physics3d {
             for driver in drivers.values_mut() {
                 driver.before_substep(&mut self.world, h);
             }
-            self.joints.drive(&mut self.world, (count + 1 - i));
+            self.joints.drive(&mut self.world, count + 1 - i);
             self.world.step_with_events(&rules, &self.contacts);
             self.joints.measure(&mut self.world);
             self.new_bodies = false;

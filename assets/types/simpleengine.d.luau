@@ -98,7 +98,7 @@ declare zone: {
     count: (id: EntityId) -> number,
 }
 
--- Rayons, vitesses, poussées
+-- Rayons, vitesses, poussées, articulations
 declare physics: {
     -- Premier objet touché en partant d'un point dans une direction, ou nil. Deux nombres : monde 2D, trois : monde 3D. ignore = entité à ne pas voir (souvent self).
     raycast: (origin: Vec2 | Vec3, direction: Vec2 | Vec3, distance: number?, ignore: EntityId?) -> RayHit?,

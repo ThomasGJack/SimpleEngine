@@ -343,7 +343,9 @@ fn model_triangles(glb: &[u8]) -> Result<(Vec<Vec3>, Vec<[u32; 3]>), String> {
         triangles.extend(
             part.mesh
                 .indices
-                .chunks_exact(3)
+                .as_chunks::<3>()
+                .0
+                .iter()
                 .map(|t| [t[0] + base, t[1] + base, t[2] + base]),
         );
     }

@@ -11,7 +11,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [timer](#timer) : Attendre, répéter (4)
 - [message](#message) : Messages entre scripts (4)
 - [zone](#zone) : Qui est dans une zone (2)
-- [physics](#physics) : Rayons, vitesses, poussées (13)
+- [physics](#physics) : Rayons, vitesses, poussées, articulations (13)
 - [material](#material) : Matériaux réels : poids, frottement, son, aspect (5)
 - [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (4)
 - [camera](#camera) : Caméra du jeu (5)
@@ -569,7 +569,7 @@ log.info(zone.count(self), "visiteur(s)")
 
 ## physics
 
-Rayons, vitesses, poussées.
+Rayons, vitesses, poussées, articulations.
 
 ### physics.raycast
 
