@@ -196,6 +196,8 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 3 (après les phases 153 et 154)
 - **Livrables :** pression, température et composition du gaz par volume fermé (pièce, réservoir, pneu, cabine), par la loi des gaz parfaits, corrigée aux fortes pressions ; écoulement par les ouvertures, tuyaux, vannes et pompes ; vérins pneumatiques et hydrauliques, compresseurs, pneus qui se gonflent et crèvent (utilisés par la phase 118) ; fuite de gaz, explosion et onde de choc ; réservoir qui éclate selon la résistance de sa matière ; pression de l'eau avec la profondeur, pression de l'air avec l'altitude, décompression ; portance des ballons.
 - **Validé si :** un réservoir chauffé voit sa pression monter comme prévu par la formule, à 2 % près ; un vérin de 5 cm de diamètre à 6 bars pousse avec environ 1 180 N ; deux pièces reliées s'équilibrent sans perte de gaz (moins de 0,1 %) ; un ballon d'hélium monte, le même rempli d'air ne monte pas ; un pneu crevé change la tenue de route.
+- **État :** tout le critère est rejoué par MCP seul (`crates/client/tests/gaz156.rs`, `voitures_realistes_mcp.rs`).
+- **Reste pour d'autres phases :** gaz enflammé par un objet qui brûle et réservoir affaibli par le feu (154), eau qui entre par les trous (161).
 
 ### [ ] Phase 158 — Vent réel
 - **Vague :** 3 (après les phases 114 et 152)

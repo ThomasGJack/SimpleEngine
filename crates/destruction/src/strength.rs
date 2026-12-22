@@ -529,7 +529,7 @@ impl Resistance {
             ),
         };
         let energy = impulse * impulse / (2.0 * self.matter.density * depth) * area;
-        (broken && energy >= self.crack_energy(radius)).then(|| Failure {
+        (broken && energy >= self.crack_energy(radius)).then_some(Failure {
             force: (pressure * area) as f32,
             radius: radius as f32,
             energy: energy as f32,

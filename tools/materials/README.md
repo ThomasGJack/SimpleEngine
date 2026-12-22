@@ -41,6 +41,10 @@ python3 -I tools/materials/import_fluids.py <dossier des sources>
 
 Une couleur choisie faute de mesure est marquée `estimated`.
 
+## Gaz sous pression (phase 156)
+
+`import_gas_state.py` construit `crates/matter/data/gas_state.toml` : point critique, chaleur molaire, combustion et limites d'explosivité de chaque gaz (paquets `CoolProp` et `chemicals`).
+
 ## Règles
 
 - MatWeb n'est pas utilisable (redistribution interdite) : ses valeurs sont refusées par le script, même recopiées ailleurs.
