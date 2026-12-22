@@ -57,6 +57,7 @@ for apk in "$apks"/*.apk; do
   adb shell input tap $((l / 2)) $((h / 2))
   sleep 1
   avant=$(images)
+  processus=$(adb shell pidof "$paquet" || true)
   adb shell input keyevent KEYCODE_HOME
   sleep 5
   adb shell am start -W -n "$paquet/android.app.NativeActivity"
@@ -70,6 +71,11 @@ for apk in "$apks"/*.apk; do
   grep -E " (W|E|F) (vulkan|gfxstream|goldfish|GraphicBuffer|BufferQueue|SurfaceFlinger|RenderEngine|libEGL)" "$out/$nom-complet.txt" | sort -u -k6 | tail -30 || true
   adb shell dumpsys meminfo "$paquet" | grep -E "TOTAL PSS|TOTAL:" || true
   tail -40 "$journal"
+  if [ "$vivant" != "$processus" ]; then
+    echo "$nom : application fermée en arrière-plan puis relancée ($processus puis $vivant)"
+    grep -E "ActivityManager|lowmemorykiller|lmkd|ANR|tombstoned|libc +:|Zygote" "$out/$nom-complet.txt" \
+      | grep -E "$paquet|$processus" | tail -30 || true
+  fi
   if [ -z "$vivant" ] || [ "$apres" -le "$avant" ]; then
     echo "ÉCHEC : $nom ne tourne plus après le retour (processus « $vivant », $avant puis $apres relevés de FPS)"
     grep -E "FATAL|DEBUG|AndroidRuntime|libsimpleengine|panicked" "$out/$nom-complet.txt" | head -60 || true
