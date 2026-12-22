@@ -132,7 +132,7 @@ fn browser_session_and_pc_player_see_each_other() {
     assert!(!scene.is_3d);
     assert_eq!(scene.entities.len(), 2);
     for e in &scene.entities {
-        let sprite = e.sprite.as_ref().expect("sprite répliqué");
+        let sprite = e.look.sprite.as_ref().expect("sprite répliqué");
         assert_eq!(sprite.image, se_net::ServerConfig::default().player_sprite);
     }
     let own = scene.own().unwrap();
@@ -224,4 +224,132 @@ fn browser_loads_the_terrain_files() {
         asked.iter().all(|p| p.starts_with("terrains/")),
         "{asked:?}"
     );
+}
+
+/// Rechargement de la page : avec son jeton, le joueur retrouve sa partie et sa place ; les
+/// messages du serveur lui parviennent.
+#[test]
+fn a_reloaded_page_resumes_its_game() {
+    let config = ServerConfig {
+        bind: [127, 0, 0, 1].into(),
+        port: 0,
+        ..ServerConfig::default()
+    };
+    let mut server = NetServer::bind(&config, ReplicationRegistry::base()).unwrap();
+    let addr = server.local_addr().unwrap();
+    let mut world = World::new();
+    let registry = ComponentRegistry::with_base_components();
+    let step = Duration::from_millis(50);
+    let mut play = |web: &mut Web, x: i8, done: &mut dyn FnMut(&Web) -> bool| {
+        for _ in 0..400 {
+            std::thread::sleep(Duration::from_millis(2));
+            server.receive(step, &mut world);
+            server.apply_inputs(&mut world, step.as_secs_f32());
+            server.send(&mut world, &registry);
+            web.update(
+                step,
+                MoveInput {
+                    x,
+                    ..MoveInput::default()
+                },
+            );
+            if done(web) {
+                return;
+            }
+        }
+        panic!("{}", serde_json::to_string(&web.session.status()).unwrap());
+    };
+    let place = |web: &Web| web.session.scene().own().map(|e| e.transform.translation.x);
+
+    let mut first = Web::connect(addr, "Léa");
+    play(&mut first, 0, &mut |w| place(w).is_some());
+    let start = place(&first).unwrap();
+    play(&mut first, 1, &mut |w| place(w).unwrap() > start + 2.0);
+    let token = first.session.token().unwrap().to_owned();
+    let (left, player) = (place(&first).unwrap(), first.session.player());
+    // La page se recharge.
+    first.session.client.disconnect();
+    first.transport.disconnect();
+    let mut wait = 0;
+    let mut again = Web::connect(addr, "Léa");
+    again.session.resume(token.clone());
+    play(&mut again, 0, &mut |w| {
+        wait += 1;
+        wait > 20 && place(w).is_some()
+    });
+    assert_eq!(again.session.token(), Some(token.as_str()));
+    let back = place(&again).unwrap();
+    assert!((back - left).abs() < 1.0, "{left} → {back} ({player:?})");
+}
+
+/// Une caisse qui bascule, une lampe posée dessus et la même lampe décrochée : le navigateur
+/// montre ce que montre le PC.
+#[test]
+fn tilting_and_attached_objects_match_the_pc() {
+    use glam::Vec3;
+    use se_ecs::{EntityId, LocalTransform, Parent, PointLight, Transform3d};
+    let config = ServerConfig {
+        bind: [127, 0, 0, 1].into(),
+        port: 0,
+        ..ServerConfig::default()
+    };
+    let mut registry = ReplicationRegistry::base();
+    let components = ComponentRegistry::with_base_components();
+    registry.add("PointLight", &components).unwrap();
+    let mut server = NetServer::bind(&config, registry).unwrap();
+    let addr = server.local_addr().unwrap();
+    let mut world = World::new();
+    let step = Duration::from_millis(50);
+    let pose = |rotation: Vec3| Transform3d {
+        rotation,
+        ..Transform3d::from_xyz(3.0, 1.0, 0.0)
+    };
+    let crate_box = world
+        .spawn((EntityId(1), pose(Vec3::ZERO), se_net::Replicated))
+        .id();
+    let local = Transform3d::from_xyz(0.0, 1.0, 0.0);
+    let lamp = world
+        .spawn((
+            EntityId(2),
+            PointLight::default(),
+            local,
+            Parent {
+                id: EntityId(1),
+                local: Some(LocalTransform::D3(local)),
+            },
+            se_net::Replicated,
+        ))
+        .id();
+    let mut web = Web::connect(addr, "Navigateur");
+    let mut shown = Vec::new();
+    for i in 0..260 {
+        std::thread::sleep(Duration::from_millis(1));
+        server.receive(step, &mut world);
+        // La caisse tombe sur le côté, entre les tours 100 et 145.
+        let angle = ((i - 100) as f32 * 2.0).clamp(0.0, 90.0);
+        world
+            .entity_mut(crate_box)
+            .insert(pose(Vec3::new(0.0, 0.0, angle)));
+        se_ecs::propagate_attachments(&mut world);
+        server.send(&mut world, &components);
+        server.send_tilts(&world, |_, _| false);
+        server.flush();
+        web.update(step, MoveInput::default());
+        let scene = web.session.scene();
+        let lit = scene.entities.iter().find(|e| e.look.light.is_some());
+        if let Some(at) = lit.and_then(|e| e.transform3d) {
+            shown.push(at.position().as_vec3());
+        }
+    }
+    let real = world.get::<Transform3d>(lamp).unwrap().position().as_vec3();
+    assert!((real - Vec3::new(2.0, 1.0, 0.0)).length() < 0.01, "{real}");
+    let last = *shown.last().expect("la lampe arrive avec la caisse");
+    assert!((last - real).length() < 0.05, "{last} au lieu de {real}");
+    // En chemin, elle a suivi l'arc sans saut.
+    let jump = shown
+        .windows(2)
+        .map(|w| w[0].distance(w[1]))
+        .fold(0.0, f32::max);
+    assert!(jump < 0.12, "saut de {jump} m");
+    assert!(shown.iter().any(|p| p.x < 2.7 && p.y > 1.4), "pas d'arc");
 }

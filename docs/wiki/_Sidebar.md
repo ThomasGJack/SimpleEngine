@@ -15,6 +15,7 @@
 - [Jeu de voiture](Tutoriel-jeu-de-voiture)
 - [Atelier de véhicules](Atelier-de-vehicules)
 - [Voitures réalistes](Voitures-realistes)
+- [Vaisseaux spatiaux](Vaisseaux-spatiaux)
 - [Arène multijoueur](Tutoriel-arene-multijoueur)
 
 **Comprendre**
