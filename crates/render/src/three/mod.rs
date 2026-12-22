@@ -70,7 +70,7 @@ pub use animation::{
     AnimChannel, AnimProperty, AnimationClip, Interpolation, NodeData, Skeleton, SkinData,
 };
 pub use budget::{BudgetController, BudgetStats, MAX_BUDGET_LEVEL, apply_level, far_update_period};
-pub use builtin::BUILTIN_MODELS;
+pub use builtin::{BUILTIN_MODELS, MISSING_MODEL};
 pub use camera::Camera3d;
 pub use clouds::{CloudFlash, CloudMap, CloudScene, MAX_FLASHES, StratusLayer};
 pub use crowd::{

@@ -298,6 +298,10 @@ impl Capturer {
             (None, None) if let Some((center, height)) = script_view => {
                 Camera2d::new(center, height)
             }
+            // Comme en jeu.
+            (None, None) => {
+                crate::view2d::default_view(sprite_bounds(&sprites[..scene_sprites]), aspect)
+            }
             (Some(c), Some(h)) => Camera2d::new(Vec2::from(c), h),
             _ => {
                 let (min, max) = sprite_bounds(&sprites[..scene_sprites])

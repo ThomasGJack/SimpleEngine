@@ -266,6 +266,18 @@ declare camera: {
     zoom: (value: number) -> (),
 }
 
+-- Niveau suivant, recommencer, retour au menu
+declare scene: {
+    -- Passe à une autre scène au tick suivant. keep = entités à emporter (le score, le héros…) ; les autres disparaissent.
+    load: (path: string, keep: {EntityId}?) -> (),
+    -- Recommence la scène en cours depuis le début, au tick suivant.
+    restart: () -> (),
+    -- Scène en cours (« scenes/niveau1.sescene »), ou nil si elle n'est pas enregistrée.
+    current: () -> string?,
+    -- Scènes du jeu, triées par nom.
+    list: () -> {string},
+}
+
 -- Écrans et menus du jeu
 declare ui: {
     -- Ouvre un écran .seui par-dessus les autres, ou à la place de l'écran courant.

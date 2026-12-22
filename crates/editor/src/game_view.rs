@@ -1,5 +1,5 @@
-//! Jeu de voiture dans l'éditeur (phase 171) : ses écrans pendant la lecture (menu, compteur,
-//! résultats), à la souris et au clavier dans la vue, et sa route refaite quand un point du
+//! Écrans du jeu dans l'éditeur pendant la lecture (menu, compteur, résultats), à la souris et
+//! au clavier dans la vue ; jeu de voiture (phase 171) : sa route refaite quand un point du
 //! circuit bouge.
 
 use std::time::{Duration, Instant};
@@ -18,7 +18,7 @@ const SETTLE: Duration = Duration::from_millis(350);
 /// Écrans du jeu et entrées de la vue.
 #[derive(Default)]
 pub struct GameView {
-    /// Écrans chargés, pendant la lecture d'un jeu de voiture.
+    /// Écrans chargés, pendant la lecture.
     pub ui: Option<GameUi>,
     /// Taille de la vue (pixels).
     pub size: (u32, u32),
@@ -31,6 +31,17 @@ pub struct GameView {
 }
 
 impl EditorState {
+    /// Charge les écrans du jeu (`assets/ui`) avant le premier tick : un script peut ouvrir son
+    /// menu dès `on_start`.
+    pub(crate) fn open_game_screens(&mut self) {
+        if self.game.ui.is_some() || !self.assets_root.join(client::game_ui::UI_DIR).is_dir() {
+            return;
+        }
+        let (ui, messages) = GameUi::load(&mut self.engine.world, &self.assets_root, None);
+        self.game.ui = ui;
+        self.game_io.messages.extend(messages);
+    }
+
     /// Écrans du jeu : boutons, compteur, étape de la partie.
     pub(crate) fn game_screens(&mut self) {
         let world = &mut self.engine.world;
@@ -48,7 +59,7 @@ impl EditorState {
         let events = ui.frame(world, &self.engine.registry, size, pointer, click);
         self.game_io.messages.append(&mut ui.messages);
         for error in client::race_view::after_ui(world, &events) {
-            self.say(Severity::Error, format!("jeu de voiture : {error}"));
+            self.say(Severity::Error, format!("écrans du jeu : {error}"));
         }
         for event in &events {
             if let FlowEvent::Action { action, .. } = event {
