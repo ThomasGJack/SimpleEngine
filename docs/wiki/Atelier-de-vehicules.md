@@ -26,12 +26,50 @@ Dans l'éditeur, ouvre le panneau **Atelier**, à côté de l'inspecteur.
 |---|---|
 | `berline`, `citadine`, `sportive`, `tout-terrain` | voitures |
 | `camionnette`, `camion`, `kart` | utilitaires et loisir |
-| `moto` | routière de 75 ch ; le motard tient l'équilibre |
+| `moto`, `moto-sport`, `moto-cross`, `scooter` | deux-roues à moteur ; le motard tient l'équilibre |
+| `velo`, `vtt` | la force des jambes, en marche avant seulement |
+| `quad` | quatre roues, un guidon |
+| `voiture-caravane`, `camion-remorque` | un véhicule et sa remorque |
+| `train`, `train-marchandises` | une locomotive et ses wagons, avec leur voie |
+| `pelleteuse`, `chargeuse`, `bulldozer` | engins de chantier |
 | `bateau` | vedette de 6 m |
 | `avion` | avion léger à hélice |
 | `helicoptere`, `drone` | rotor principal et anticouple, ou quatre rotors |
 | `sous-marin` | plonge avec ses ballasts |
 | `vaisseau` | propulseurs dans toutes les directions |
+
+## Motos et vélos
+
+Une moto penche pour tourner : à 54 km/h dans un virage de 30 m de rayon, environ 37°. Le motard s'en occupe ; toi, tu tournes. Tu verras aussi :
+
+- la fourche qui plonge au freinage ;
+- la roue avant qui se lève si tu accélères fort en tenant **Page haut** (le poids passe en arrière) ;
+- la chute, si le pneu glisse trop ou si la moto touche un mur. Elle se relève toute seule.
+
+L'aide (`assist`) empêche la moto de se retourner. À 0, c'est à toi de doser.
+
+## Remorques
+
+Dans le panneau **Atelier**, choisis une remorque pour l'accrocher, ou **Dételer**. On peut en atteler jusqu'à quatre.
+
+Mets toujours la charge un peu devant l'essieu. Trop à l'arrière, elle allège le crochet et la remorque se met à osciller : l'atelier affiche la vitesse à ne pas dépasser. Si ça arrive, lâche l'accélérateur.
+
+## Trains
+
+Un train a besoin d'une voie. S'il n'y en a pas à moins de 30 m, l'atelier en pose une en ovale. Pour dessiner la tienne, donne ses points avec `vehicle_rails` (IA) ou `vehicle.rails` (script). Un long train met des centaines de mètres à s'arrêter : freine tôt.
+
+## Engins de chantier
+
+Tiens le **frein à main** (Espace) pour commander le bras :
+
+| Touche | Action |
+|---|---|
+| Flèches haut et bas | flèche (pelleteuse) ou bras (chargeuse) |
+| Page haut, Page bas | balancier |
+| A et E | godet |
+| Flèches gauche et droite | tourelle |
+
+Les curseurs **Bras hydraulique** de l'atelier font la même chose, et règlent la charge portée. Bras tendu et trop chargé, l'engin bascule.
 
 ## Changer une pièce
 
@@ -52,6 +90,9 @@ Chaque pièce a un état, de 100 % à 0. Elle s'use en servant, et un choc abîm
 | `vehicle_design` | crée un véhicule d'une phrase, d'un exemple ou de pièces, et l'essaie |
 | `vehicle_catalog` | liste pièces, réglages et bornes |
 | `vehicle_part` | change, ajoute ou retire une pièce |
+| `vehicle_trailers` | accroche, charge ou détache des remorques et des wagons |
+| `vehicle_arm` | place le bras d'un engin et sa charge |
+| `vehicle_rails` | pose une voie ferrée |
 | `vehicle_bench` | banc d'essai, avec courbes |
 | `vehicle_repair` | répare une pièce ou tout le véhicule |
 | `vehicle_convert` | traduit un ancien véhicule en pièces |
@@ -67,7 +108,7 @@ function on_start(self: EntityId)
 end
 ```
 
-`vehicle.state` donne l'état des pièces, `vehicle.repair` les répare : de quoi faire un garage dans ton jeu. La liste complète est dans l'[API Luau](API-Luau).
+`vehicle.set_trailers`, `vehicle.set_arm` et `vehicle.rails` font la même chose que les outils du même nom. `vehicle.state` donne l'état des pièces, `vehicle.repair` les répare : de quoi faire un garage dans ton jeu. La liste complète est dans l'[API Luau](API-Luau).
 
 ## Anciens véhicules
 
@@ -77,5 +118,6 @@ Les `.sevehicle` d'avant s'ouvrent et se conduisent comme avant. **Traduire en p
 
 - Un véhicule compte 32 pièces au plus, exemplaires symétriques compris.
 - Au serveur et chez celui qui conduit, le calcul est le même : le véhicule répond tout de suite, sans à-coup.
-- Remorques, chenilles et trains, voiles et hydroptères, voltige et vol spatial complet arrivent avec les phases 167 à 170.
+- Une remorque ne s'arrête pas aux murs, une voie n'a pas d'aiguillage et un godet ne creuse pas encore le terrain.
+- Voiles et hydroptères, voltige et vol spatial complet arrivent avec les phases 168 à 170.
 - Pour régler les pneus et les freins d'une voiture dans le détail, voir [Voitures réalistes](Voitures-realistes).

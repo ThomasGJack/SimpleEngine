@@ -9,7 +9,7 @@ use super::bench::{Notes, Rig, TICK, thin};
 use super::{Built, Element, Machine};
 use crate::controls::{BUTTON_HANDBRAKE, BUTTON_THROTTLE_UP, drive_input};
 use crate::land::arm::{ArmState, MAX_LINKS};
-use crate::land::bike::{BikeParams, balance_lean};
+use crate::land::bike::{BikeInput, BikeParams, BikeState, balance_lean, step as bike_step};
 use crate::land::rail::{Rail, RailTrack};
 use crate::land::trailer::{Tower, critical_speed};
 use crate::land::train::Train;
@@ -55,6 +55,49 @@ fn lean(rig: &Rig, s: VehicleState, speed: f32) -> (f32, f32, f32) {
     )
 }
 
+/// Le cercle de référence : 30 m de rayon à 15 m/s, ou à la vitesse que le vélo tient.
+fn circle(notes: &mut Notes, rig: &Rig, p: &BikeParams, top: f32) {
+    const RADIUS: f32 = 30.0;
+    let speed = 15f32
+        .min(top * 0.7)
+        .min((0.8 * p.grip * GRAVITY * RADIUS).sqrt());
+    let mut s = BikeState::new(p, Vec3::ZERO, 0.0, speed);
+    let (mut lean, mut trim) = (0.0, 0.0);
+    let mut points = Vec::new();
+    for k in 0..400 {
+        let rate = (s.rotation * s.spin).y;
+        trim += 0.4 * TICK * (speed / RADIUS - rate);
+        let ask = BikeInput {
+            lean: balance_lean(s.speed(), RADIUS) + trim,
+            gas: (0.3 + (speed - s.speed())).clamp(0.0, 1.0),
+            ..BikeInput::default()
+        };
+        s = bike_step(p, &s, &ask, &rig.ground, TICK);
+        points.push([k as f32 * TICK, s.lean().to_degrees()]);
+        if k >= 300 {
+            lean += s.balance(p) / 100.0;
+        }
+    }
+    notes.check(
+        ("inclinaison sur un cercle de 30 m de rayon", "°"),
+        lean.to_degrees(),
+        (
+            if speed < 15.0 {
+                "atan(v² ÷ g R), du sol au centre de gravité, à la vitesse que le vélo tient"
+            } else {
+                "atan(v² ÷ g R) à 15 m/s, du sol au centre de gravité"
+            },
+            balance_lean(speed, RADIUS).to_degrees(),
+        ),
+        (0.947, 1.053),
+    );
+    notes.curve(
+        "mise sur l'angle",
+        ("temps (s)", "inclinaison (°)"),
+        thin(points),
+    );
+}
+
 pub(super) fn bike(notes: &mut Notes, rig: &Rig, b: &Built, p: &BikeParams) {
     let reach = |goal: f32| {
         let mut s = rig.start(None);
@@ -79,6 +122,7 @@ pub(super) fn bike(notes: &mut Notes, rig: &Rig, b: &Built, p: &BikeParams) {
         ),
         (0.93, 1.12),
     );
+    circle(notes, rig, p, top);
     // Freinage des deux roues, limité par l'adhérence ou par le basculement avant.
     let from = reach(top.min(27.8) * 0.9);
     let (mut s, mut metres) = (from, 0.0);
@@ -114,11 +158,11 @@ pub(super) fn bike(notes: &mut Notes, rig: &Rig, b: &Built, p: &BikeParams) {
         let mut s = drive::bike_state(b, &rig.start(None));
         let mut most = 0.0f32;
         for _ in 0..24 {
-            let ask = crate::land::bike::BikeInput {
+            let ask = BikeInput {
                 gas: 1.0,
                 ..Default::default()
             };
-            s = crate::land::bike::step(&p, &s, &ask, &rig.ground, TICK);
+            s = bike_step(&p, &s, &ask, &rig.ground, TICK);
             most = most.max(s.pitch());
         }
         most > 0.17

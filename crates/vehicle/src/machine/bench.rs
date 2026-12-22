@@ -276,7 +276,7 @@ pub fn trial(built: &Built, kmh: f32) -> Trial {
                         .iter()
                         .any(|(_, _, e)| matches!(e, Element::Track(_)));
                     if let Some(p) = &built.land.bike {
-                        sprint(&mut notes, &rig, m, rig.start(None), 90.0);
+                        sprint(&mut notes, &rig, rig.start(None), 90.0);
                         land_bench::bike(&mut notes, &rig, built, p);
                     } else if crawls {
                         land_bench::crawler(&mut notes, &rig, m);
@@ -348,13 +348,7 @@ fn car(notes: &mut Notes, rig: &Rig, bench: &Bench, speed: f32, alone: bool) {
 }
 
 /// Pleins gaz depuis l'arrêt : vitesse de pointe et courbe.
-fn sprint(
-    notes: &mut Notes,
-    rig: &Rig,
-    m: &Machine,
-    s: VehicleState,
-    seconds: f32,
-) -> VehicleState {
+fn sprint(notes: &mut Notes, rig: &Rig, s: VehicleState, seconds: f32) -> VehicleState {
     let mut points = vec![[0.0, 0.0]];
     let end = rig.run(s, seconds, (1, 0, 0), |t, s| {
         points.push([t, s.speed * 3.6])
@@ -391,7 +385,7 @@ fn corner(rig: &Rig, s: VehicleState, seconds: f32, keys: (i8, i8, u8)) -> (f32,
 
 fn road(notes: &mut Notes, rig: &Rig, m: &Machine, speed: f32) {
     let start = rig.start(None);
-    sprint(notes, rig, m, start, 90.0);
+    sprint(notes, rig, start, 90.0);
     let speed = speed.min(rig.top() * 0.8);
     let mut s = start;
     let mut time = 0.0;
@@ -545,7 +539,7 @@ fn boat(notes: &mut Notes, rig: &Rig, m: &Machine) {
         ("vitesse (km/h)", "résistance (N)"),
         resistance,
     );
-    let end = sprint(notes, rig, m, s, 90.0);
+    let end = sprint(notes, rig, s, 90.0);
     let (radius, _) = corner(rig, end, 6.0, (1, 1, 0));
     let length = m.high.z - m.low.z;
     notes.check(
@@ -680,7 +674,7 @@ fn plane(notes: &mut Notes, rig: &Rig, m: &Machine) {
     let up = rig.start(Some(300.0));
     let up = rig.run(up, 3.0, (0, 0, BUTTON_THROTTLE_UP), |_, _| {});
     let from = up.position.y;
-    let end = sprint_level(notes, rig, m, up);
+    let end = sprint_level(notes, rig, up);
     notes.check(
         ("altitude tenue pendant 90 s", "m"),
         end.position.y,
@@ -696,7 +690,7 @@ fn plane(notes: &mut Notes, rig: &Rig, m: &Machine) {
     );
 }
 
-fn sprint_level(notes: &mut Notes, rig: &Rig, m: &Machine, s: VehicleState) -> VehicleState {
+fn sprint_level(notes: &mut Notes, rig: &Rig, s: VehicleState) -> VehicleState {
     let mut points = Vec::new();
     let end = rig.run(s, 90.0, (0, 0, 0), |t, s| points.push([t, s.speed * 3.6]));
     notes.check(

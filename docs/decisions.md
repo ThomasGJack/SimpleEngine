@@ -1326,3 +1326,19 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | Anciens véhicules | Ils s'ouvrent et se conduisent comme avant ; la traduction en pièces est un choix (`vehicle_convert`). Le cheval n'est pas concerné | Un jeu déjà fait ne change pas de comportement |
 | Banc en Luau | Non proposé : il dure trop longtemps pour un tick de jeu | Il est dans l'éditeur et dans le MCP |
 | Limite | 32 pièces, exemplaires symétriques compris | Tient dans l'état envoyé ; les trains et remorques relèvent de la phase 167 |
+
+## Motos et engins terrestres (phase 167) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Moto et vélo | L'inclinaison est un vrai angle de chute : le pilote contre-braque pour la tenir. La direction du clavier demande un virage, pas un angle de guidon | Une moto dont on tourne le guidon tombe de l'autre côté ; aucun débutant ne la conduirait |
+| Angle à 15 m/s sur 30 m | 37,4° pour la ligne qui va du sol au centre de gravité de l'ensemble ; le cadre penche de 1 à 3° de plus (largeur du pneu), moins si le pilote se déhanche | C'est ce que l'on mesure sur une vraie moto |
+| Remorque | Articulée au crochet, un angle et une vitesse par remorque ; stabilité calculée par linéarisation, retrouvée par la simulation | La vitesse où elle se met à osciller est annoncée avant l'essai |
+| Remorques et décor | Une remorque suit le sol et pousse ce qu'elle touche, mais elle traverse les murs | Le tracteur, lui, s'arrête au mur ; une remorque coincée demande un corps complet par remorque (à reprendre avec 119) |
+| Train | Une abscisse et une vitesse sur la voie pour toute la rame ; attelages rigides ; freinage limité par l'adhérence acier sur acier (0,15) et par la propagation de l'air dans la conduite | La distance d'arrêt d'un train vient de là, pas du jeu des attelages |
+| Voie | `RailTrack` : une suite de points, lissée ; un train créé loin de toute voie reçoit un ovale. Pas d'aiguillage | Une phrase suffit pour voir rouler un train |
+| Envoi des voies | Marqueur `Everywhere` : connu de tous les joueurs, quelle que soit la distance | Le premier point d'une ligne peut être à 2 km du train |
+| Engins de chantier | Vérins à force constante (pression maximale fois surface) ; la charge maximale et le basculement en découlent. Le godet ne creuse pas | Le circuit hydraulique complet vient de `se_gas` (156, lot 7) ; creuser relève du terrain volumique |
+| Parties mobiles | Remorques, wagons, tourelle et bras sont dessinés par chaque programme depuis l'état du véhicule : aucune entité envoyée en plus | Un train de 20 wagons ne coûte que deux nombres par tick |
+| État du conducteur | Paquet porté de 255 à 512 octets | Remorques et bras s'y ajoutent sans être tronqués |
+| Vent | Pas encore sur les deux-roues | `Flow.wind` arrive avec la phase 166 fusionnée au lot |

@@ -360,6 +360,17 @@ impl BikeState {
         right.y.clamp(-1.0, 1.0).asin()
     }
 
+    /// Angle (rad) de la ligne qui va du sol au centre de gravité, pilote compris. C'est lui
+    /// que fixe la loi de l'équilibre ; la machine penche un peu plus, car le pneu est large.
+    #[must_use]
+    pub fn balance(&self, p: &BikeParams) -> f32 {
+        let core = Vec3::Y * p.tyre_section;
+        let weight = Vec3::new(self.rider * p.rider_mass / p.total_mass(), p.cg_height, 0.0);
+        let line = self.rotation * (weight - core) + core;
+        let side = Vec3::new(-self.yaw().cos(), 0.0, self.yaw().sin());
+        line.dot(side).atan2(line.y).abs()
+    }
+
     /// Cabrage (rad), positif roue avant en l'air.
     #[must_use]
     pub fn pitch(&self) -> f32 {

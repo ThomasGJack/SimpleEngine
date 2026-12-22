@@ -881,6 +881,26 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["vehicle_design"]),
     },
     EditorAction {
+        label: "(remorque ou wagon)",
+        place: "Atelier",
+        mcp: tools(&["vehicle_trailers"]),
+    },
+    EditorAction {
+        label: "Dételer",
+        place: "Atelier",
+        mcp: tools(&["vehicle_trailers"]),
+    },
+    EditorAction {
+        label: "(curseurs) tourelle, bras et charge",
+        place: "Atelier",
+        mcp: tools(&["vehicle_arm"]),
+    },
+    EditorAction {
+        label: "Poser une voie ferrée",
+        place: "Atelier",
+        mcp: tools(&["vehicle_rails"]),
+    },
+    EditorAction {
         label: "Retirer la pièce",
         place: "Atelier",
         mcp: tools(&["vehicle_part"]),

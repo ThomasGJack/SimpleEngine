@@ -3,7 +3,7 @@
 //! - [`bike`] : motos et vélos, en équilibre sur deux roues ;
 //! - [`trailer`] : attelages articulés, du van à la semi-remorque ;
 //! - [`train`] : rames sur rails, attelages et freins à air ;
-//! - [`rail`] : voies ferrées ;
+//! - [`rail`] : voies ferrées, et [`lay`] pour les poser sur le terrain ;
 //! - [`tracks`] : engins à chenilles ;
 //! - [`arm`] : tourelle et bras hydrauliques des engins de chantier ;
 //! - [`drive`] : touches du joueur, deux-roues et trains ;
@@ -17,6 +17,7 @@
 pub mod arm;
 pub mod bike;
 pub mod drive;
+pub mod lay;
 pub mod rail;
 pub mod state;
 pub mod tracks;
