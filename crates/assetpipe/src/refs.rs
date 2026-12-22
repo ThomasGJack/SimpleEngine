@@ -493,7 +493,7 @@ mod tests {
         };
         w(
             "scenes/main.sescene",
-            r#"{"version":1,"entities":[{"components":{"Sprite":{"image":"img/a.png"}}},{"components":{"Sprite":{"image":"@white"}}},{"components":{"Sprite":{"image":"img/absent.png"}}}]}"#,
+            r#"{"version":1,"entities":[{"components":{"Sprite":{"image":"img/a.png"},"Script":{"path":"orbit.luau"}}},{"components":{"Sprite":{"image":"@white"}}},{"components":{"Sprite":{"image":"img/absent.png"}}}]}"#,
         );
         w(
             "scripts/orbit.luau",
