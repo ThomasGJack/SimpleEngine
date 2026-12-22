@@ -14,6 +14,7 @@ use se_ecs::Name;
 use se_vehicle::controls::{BUTTON_NAMES, button_bit};
 use se_vehicle::real::bench::{Bench, Road};
 use se_vehicle::seats::{plan_enter, plan_exit, vehicle_ids, vehicle_of};
+use se_vehicle::workshop::edit;
 use se_vehicle::workshop::{Place, edit::components_at};
 use se_vehicle::{
     Built, FLAG_CRASHED, FLAG_ENGINE_OFF, FLAG_EXHAUSTED, FLAG_GROUNDED, FLAG_IN_WATER, FLAG_STALL,
@@ -627,11 +628,19 @@ impl ToolContext<'_> {
             vehicle.params = vehicle.params.merged(patch)?;
         }
         let params = to_value(&vehicle.params)?;
-        let mut commands = vec![Command::SetComponent {
-            id,
-            name: "Vehicle".into(),
-            value: to_value(&vehicle)?,
-        }];
+        let mut commands = match &vehicle.params {
+            // Fait de pièces : le modèle et l'état de chaque pièce suivent le nouveau plan.
+            VehicleParams::Built(built) if patch.is_some() => {
+                let label = format!("réglages du véhicule {id}");
+                let world = &mut self.engine.world;
+                vec![edit::refit_command(world, id, built.clone(), label)?]
+            }
+            _ => vec![Command::SetComponent {
+                id,
+                name: "Vehicle".into(),
+                value: to_value(&vehicle)?,
+            }],
+        };
         if repair || preset.is_some() {
             state.car = se_vehicle::CarState::default();
             state.machine = se_vehicle::MachineState {

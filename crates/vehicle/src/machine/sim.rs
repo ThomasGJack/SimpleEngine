@@ -6,7 +6,9 @@ use se_net::MoveInput;
 use super::aero::{self, Aero, Configuration, gentle, spin_rotor};
 use super::pilot::{Orders, View, orders};
 use super::water::ATMOSPHERE_HEAD;
-use super::{Built, Element, Machine, Sail, WATER_DENSITY, Waves, Wheel, Wing, works};
+use super::{
+    Built, Element, HULL_AIR_DRAG, Machine, Sail, WATER_DENSITY, Waves, Wheel, Wing, works,
+};
 use crate::controls::{
     BUTTON_CONFIG, BUTTON_ENGINE, BUTTON_HANDBRAKE, BUTTON_THROTTLE_DOWN, BUTTON_THROTTLE_UP,
     BUTTON_YAW_LEFT, BUTTON_YAW_RIGHT,
@@ -157,20 +159,31 @@ fn sail_at(s: &Sail, v: Vec3, rho: f32, angle: f32) -> Option<Vec3> {
 /// Angle d'une voile bordée au mieux pour avancer : de bordé plat à perpendiculaire, d'un bord
 /// ou de l'autre. `v` : vitesse du mât dans l'air (repère du véhicule).
 fn trim_sail(s: &Sail, v: Vec3, rho: f32) -> f32 {
-    let mut best = 0.0;
-    let mut score = 0.0;
-    for i in 0..=32 {
-        let angle = (i as f32 - 16.0) * std::f32::consts::FRAC_PI_2 / 16.0;
+    let (mut best, mut score) = (0.0, 0.0);
+    let mut consider = |angle: f32| {
         let Some(force) = sail_at(s, v, rho, angle) else {
-            continue;
+            return best;
         };
         let drive = -force.z - 0.05 * force.x.abs();
         if drive > score {
             score = drive;
             best = angle;
         }
+        best
+    };
+    // De loin en loin, puis de plus en plus près du meilleur.
+    let mut step = std::f32::consts::FRAC_PI_2 / 8.0;
+    let mut near = 0.0;
+    for i in 0..=16 {
+        near = consider((i as f32 - 8.0) * step);
     }
-    best
+    for _ in 0..2 {
+        step *= 0.5;
+        let around = near;
+        consider(around - step);
+        near = consider(around + step);
+    }
+    near
 }
 
 /// Force d'une voile bordée à `sheet`, ou au mieux. Une voile qui ne peut pas faire avancer le
@@ -315,7 +328,10 @@ impl Machine {
                     );
                     let [l, _] = self.levers(*at, e, v, rho, d, k * power);
                     let c = command(&l);
-                    if !water {
+                    if water {
+                        let drag = 0.5 * rho * p.leg_area() * v.z * v.z.abs();
+                        out.push(*at, Vec3::NEG_Z * drag);
+                    } else {
                         // Moteur au ralenti, les pales freinent.
                         let idle = 1.0 - (gas.abs() * k * power * 10.0).min(1.0);
                         let along = v.dot(p.axis);
@@ -370,7 +386,14 @@ impl Machine {
                     }
                 }
                 Element::Hull(_) | Element::Sail(_) if d.probe => {}
-                Element::Hull(h) => self.float(h, *at, body, &flow, &mut out, &mut slow),
+                Element::Hull(h) => {
+                    if !water {
+                        // Le haut de la coque prend le vent.
+                        let area = h.form.side() * (0.5 * HULL_AIR_DRAG * rho);
+                        out.push(*at, -v * v.abs() * Vec3::new(area.x, 0.0, area.z));
+                    }
+                    self.float(h, *at, body, &flow, &mut out, &mut slow);
+                }
                 Element::Ballast { .. } => {}
                 Element::Sail(s) => {
                     let sheet = d.sheets.get(sail).copied().flatten();
@@ -844,6 +867,12 @@ pub fn step(
         gas: o.gas,
         ..Drive::default()
     };
+    if built.family == VehicleKind::Boat && drive.gas > 0.0 {
+        // Nez trop haut, ou coque sortie de l'eau : l'aide lève le pied, comme un pilote.
+        let nose = (body.rotation * Vec3::NEG_Z).y;
+        let calm = 1.0 - ((nose - 0.08) / 0.12).clamp(0.0, 1.0);
+        drive.gas *= 1.0 + (calm - 1.0) * m.assist;
+    }
     if m.has_sails() {
         // Hisser et affaler. L'aide choque les écoutes quand la gîte devient forte.
         let hoist = if o.sheet == 0.0 {

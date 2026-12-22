@@ -244,7 +244,7 @@ fn floating(params: &VehicleParams) -> Option<(Vec3, f32)> {
             let Core::Machine(m) = &b.core else {
                 return None;
             };
-            let hydro = m.hydro?;
+            let hydro = m.hydro.as_ref()?;
             let (low, high) = m.hull_bounds()?;
             Some((
                 Vec3::new(high.z - low.z, hydro.draft, high.x - low.x),

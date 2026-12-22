@@ -66,6 +66,8 @@ pub const RECONNECT_DELAY: Duration = Duration::from_secs(1);
 /// Silence du serveur (aucun instantané) au-delà duquel la connexion est jugée perdue,
 /// sans attendre le délai de `netcode` (15 s) : serveur tué, câble débranché…
 pub const SERVER_SILENCE: Duration = Duration::from_secs(3);
+/// Ce qu'une seule image peut ajouter au silence mesuré.
+const SILENCE_PER_FRAME: Duration = Duration::from_millis(250);
 /// Phase 34 : après un transfert de shard, les entités de l'ancien serveur que le nouveau
 /// n'a pas annoncées dans ce délai sont retirées (hors de sa zone d'intérêt).
 pub const TRANSFER_STALE_AFTER: Duration = Duration::from_secs(1);
@@ -966,7 +968,9 @@ impl NetClient {
             }
         }
         if self.state == ClientState::Connected {
-            self.silence += dt;
+            // Une image figée chez le joueur (chargement, fenêtre bloquée) n'est pas un silence
+            // du serveur : les messages arrivés pendant ce temps viennent d'être lus.
+            self.silence += dt.min(SILENCE_PER_FRAME);
             if self.silence >= SERVER_SILENCE {
                 self.disconnected(format!(
                     "aucune nouvelle du serveur depuis {} s",

@@ -46,6 +46,7 @@ pub fn model_path(design: &Design) -> String {
         }
     };
     eat(design.family.name().as_bytes());
+    eat(design.color.as_bytes());
     for part in super::land::drawn(design) {
         eat(part.kind.name().as_bytes());
         eat(&[u8::from(part.mirror)]);
@@ -94,9 +95,22 @@ pub struct Wish {
     pub trailers: Option<Value>,
     /// Aéronef : instruments de bord à l'écran.
     pub instruments: Option<bool>,
+    /// Couleur de la carrosserie : « rouge » ou `#rrggbb`.
+    pub color: Option<String>,
 }
 
 impl Wish {
+    /// Places dites par la phrase ou celles de l'exemple ; 0 : celles de la famille.
+    #[must_use]
+    pub fn seats(&self) -> u8 {
+        match (&self.text, &self.example) {
+            (Some(text), _) => super::describe(text).ok().and_then(|d| d.seats),
+            (None, Some(name)) => super::describe::usual_seats(name),
+            _ => None,
+        }
+        .unwrap_or(0)
+    }
+
     /// Plan demandé, et ce qui a été compris.
     ///
     /// # Errors
@@ -130,6 +144,9 @@ impl Wish {
         }
         if let Some(on) = self.instruments {
             patch.insert("instruments".into(), on.into());
+        }
+        if let Some(color) = &self.color {
+            patch.insert("color".into(), color.as_str().into());
         }
         Ok((design.merged(&patch)?, understood))
     }

@@ -72,7 +72,7 @@ fn hulled(built: &Built) -> Option<&Machine> {
 #[must_use]
 pub fn stability(built: &Built) -> Option<Stability> {
     let m = hulled(built)?;
-    let hydro = m.hydro;
+    let hydro = m.hydro.as_ref();
     Some(Stability {
         draft_m: hydro.map(|h| h.draft),
         freeboard_m: hydro.map(|h| h.freeboard),

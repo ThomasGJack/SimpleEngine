@@ -396,6 +396,13 @@ pub(super) fn cut(p: [Vec3; 3], d: [f32; 3], mut each: impl FnMut(Patch)) {
 }
 
 impl HullForm {
+    /// Surface vue de côté (x) et de face (z), à peu près : une carène remplit 70 % de sa boîte.
+    #[must_use]
+    pub fn side(&self) -> Vec3 {
+        let size = self.high - self.low;
+        Vec3::new(size.y * size.z, 0.0, size.x * size.y) * 0.7
+    }
+
     /// Coque de dimensions `size` qui remplit la part `fullness` de sa boîte : fuselée d'un
     /// sous-marin (`tube`) ou carène de bateau. Au-delà de ce que la forme permet, elle
     /// s'arrête au plus proche.

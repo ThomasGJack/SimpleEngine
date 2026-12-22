@@ -201,7 +201,10 @@ pub(super) fn orders(family: VehicleKind, m: &Machine, view: &View, input: MoveI
             o.gas = y;
             // Sans moteur, les gaz hissent les voiles ; sinon les touches de montée.
             o.sheet = if m.power > 0.0 { up } else { y };
-            let quick = (0.15 + 0.06 * ahead.abs()).min(0.7);
+            // Pas plus de 0,8 g de côté : plus vite, le virage s'élargit au lieu de renverser.
+            let quick = (0.15 + 0.06 * ahead.abs())
+                .min(0.7)
+                .min(8.0 / ahead.abs().max(1.0));
             o.turn = Vec3::Y * (-x * quick * if ahead < -0.5 { -1.0 } else { 1.0 });
             o.stick = Vec3::new(0.0, -x, 0.0);
         }

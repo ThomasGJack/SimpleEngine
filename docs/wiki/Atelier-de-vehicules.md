@@ -20,6 +20,8 @@ Dans l'éditeur, ouvre le panneau **Atelier**, à côté de l'inspecteur.
 | C | | volets et train, ou parachute | |
 | X | | couper ou relancer le moteur | couper ou relancer le moteur (hélicoptère) |
 
+Une couleur et des places se disent aussi : « une voiture rouge 7 places ». Pour en changer ensuite : « mets-la en bleu ».
+
 **Rendre le volant** arrête la conduite ; **Stop** remet la scène comme avant.
 
 ## Exemples
@@ -77,6 +79,8 @@ Les curseurs **Bras hydraulique** de l'atelier font la même chose, et règlent 
 ## Bateaux et voiliers
 
 Un bateau flotte sur la forme de sa coque : plus il est lourd, plus il s'enfonce. Garde le poids en bas. Une grosse charge sur le pont, et il se couche au premier virage. La section **Flottaison** de l'atelier affiche le tirant d'eau et l'angle à partir duquel il chavire.
+
+Un bateau à moteur se soulève en prenant de la vitesse : « un hors-bord 120 km/h » suffit pour en créer un rapide. Dans les vagues, ralentis avant de tourner.
 
 Le voilier avance avec le vent de la scène. Il ne remonte pas droit face au vent : pars en biais, d'un côté puis de l'autre.
 

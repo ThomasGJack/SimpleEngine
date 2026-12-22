@@ -516,7 +516,7 @@ fn boat(notes: &mut Notes, rig: &Rig, m: &Machine) {
             small = -moment.z;
         }
     }
-    let height = m.hydro.map_or(0.0, |h| h.metacentre);
+    let height = m.hydro.as_ref().map_or(0.0, |h| h.metacentre);
     notes.check(
         ("couple de redressement à 1° de gîte", "N·m"),
         small,
@@ -538,13 +538,17 @@ fn boat(notes: &mut Notes, rig: &Rig, m: &Machine) {
         ("gîte (°)", "couple de redressement (N·m)"),
         righting,
     );
-    let mut resistance = Vec::new();
-    for i in 0..=20 {
-        let v = m.top_speed() * 1.2 * i as f32 / 20.0;
-        let at = s.position + s.rotation() * m.cg;
-        let (force, _) = m.held(s.rotation(), at, Vec3::Z * v, flow);
-        resistance.push([v * 3.6, force.z]);
-    }
+    let shape = m.hull_shape();
+    let resistance = (0..=20)
+        .map(|i| {
+            let v = m.top_speed() * 1.2 * i as f32 / 20.0;
+            let drag = m
+                .hydro
+                .as_ref()
+                .map_or(0.0, |h| h.drag(v.max(0.01), shape, m.mass));
+            [v * 3.6, drag]
+        })
+        .collect();
     notes.curve(
         "résistance au bassin",
         ("vitesse (km/h)", "résistance (N)"),

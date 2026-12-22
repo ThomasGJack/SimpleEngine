@@ -9,7 +9,7 @@ use glam::{EulerRot, Quat, Vec2, Vec3};
 use se_vehicle::controls::{BUTTON_THROTTLE_DOWN, drive_input};
 use se_vehicle::machine::{Core, breach_of};
 use se_vehicle::physics::{initial_state, step};
-use se_vehicle::workshop::{Design, Part, PartKind, example};
+use se_vehicle::workshop::{Design, Part, PartKind, describe, example};
 use se_vehicle::{Built, Ground, VehicleKind, VehicleParams, VehicleState};
 
 /// Eau sans fin de profondeur donnée, avec vent, courant et houle.
@@ -161,7 +161,7 @@ fn a_boat_loaded_too_high_capsizes() {
         t.run(40.0, (0, 0, 0));
         println!(
             "{weight} kg à {height} m : GM {:.2} m, sans retour à {:?}°, gîte finale {:.0}°",
-            t.machine().hydro.unwrap().metacentre,
+            t.machine().hydro.as_ref().unwrap().metacentre,
             t.machine().capsize_angle(),
             t.heel()
         );
@@ -223,7 +223,7 @@ fn compartments_keep_a_holed_boat_afloat_until_too_many_are_open() {
     t.run(4.0, (0, 0, 0));
     let entered = t.machine().flooded(&t.s.machine.water) / 1000.0;
     // Trou à 8 % de la hauteur de la coque, mesurée à ce compartiment.
-    let head = t.machine().hydro.unwrap().draft - 0.08;
+    let head = t.machine().hydro.as_ref().unwrap().draft - 0.08;
     let law = 0.6 * area * (2.0 * 9.81 * head).sqrt() * 4.0;
     assert!((entered / law - 1.0).abs() < 0.2, "{entered} m³ pour {law}");
 }
@@ -343,6 +343,37 @@ fn waves_rock_the_boat_and_a_current_carries_it() {
     t.run(40.0, (0, 0, 0));
     println!("courant : {}", t.s.velocity);
     assert!((t.s.velocity.x - 1.5).abs() < 0.2);
+}
+
+/// Un hors-bord très puissant se soulève et glisse, au lieu de se cabrer et de se retourner.
+#[test]
+fn a_fast_boat_rises_on_the_water_and_stays_upright() {
+    let chop = Sea {
+        swell: (0.2, 14.0),
+        ..CALM
+    };
+    for (text, sea, least) in [
+        ("un hors-bord 200 km/h", CALM, 190.0),
+        ("un bateau", chop, 80.0),
+    ] {
+        let mut t = Trial::new(&describe(text).unwrap().design, sea);
+        let rest = t.s.position.y;
+        let mut lean = 0.0f32;
+        // Tout droit, puis un virage serré sans lever le pied.
+        for i in 0..1400 {
+            let turn = i8::from(i > 1200);
+            t.s = step(&t.params, &t.s, drive_input(1, turn, 0), &t.sea, 0.05);
+            lean = lean.max(t.s.pitch.abs()).max(t.s.roll.abs());
+            if i == 1200 {
+                let kmh = t.s.ground_speed() * 3.6;
+                println!("{kmh:.0} km/h, soulevé de {:.2} m", t.s.position.y - rest);
+                assert!(kmh > least, "{kmh}");
+                assert!(sea.swell.0 > 0.0 || t.s.position.y > rest + 0.15);
+            }
+        }
+        println!("penché de {:.0}° au plus", lean.to_degrees());
+        assert!(lean < 0.8, "{}", lean.to_degrees());
+    }
 }
 
 #[test]

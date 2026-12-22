@@ -26,7 +26,7 @@ use crate::workshop::{Design, MassReport, PartKind};
 pub use crate::flight::Wing;
 pub use aero::FLAPS_DOWN;
 pub use sim::{Flow, Loads, step};
-pub use water::{Hull, Hydro, Waves, breach_area, breach_of, friction, wave_factor};
+pub use water::{Hull, Hydro, Waves, breach_area, breach_of, friction, planing, wave_factor};
 
 /// Masse volumique de l'eau (kg/m³).
 pub const WATER_DENSITY: f32 = 1000.0;
@@ -228,7 +228,21 @@ impl Propeller {
     /// volumique `rho` : théorie du disque actif, `P·η = T·(v + vᵢ)`.
     #[must_use]
     pub fn thrust(&self, power: f32, rho: f32, speed: f32) -> f32 {
-        disc_thrust(power * self.efficiency, rho, self.radius, speed.max(0.0))
+        let thrust = disc_thrust(power * self.efficiency, rho, self.radius, speed.max(0.0));
+        if rho < 0.5 * WATER_DENSITY {
+            return thrust;
+        }
+        thrust.min(CAVITATION * std::f32::consts::PI * self.radius * self.radius)
+    }
+
+    /// Traînée de l'embase qui porte et oriente une hélice marine (Cx × S, m²).
+    #[must_use]
+    pub fn leg_area(&self) -> f32 {
+        if self.steer > 0.0 {
+            0.025 * std::f32::consts::PI * self.radius * self.radius
+        } else {
+            0.0
+        }
     }
 
     /// Traînée de l'hélice arrêtée (Cx × S, m²) : ses pales, en travers.
@@ -237,6 +251,13 @@ impl Propeller {
         0.03 * std::f32::consts::PI * self.radius * self.radius
     }
 }
+
+/// Coefficient de traînée d'une coque dans l'air.
+pub(super) const HULL_AIR_DRAG: f32 = 0.5;
+
+/// Poussée la plus forte d'une hélice marine, par surface de disque (Pa) : au-delà, l'eau bout sur
+/// ses pales (cavitation) et la puissance se perd en bulles.
+const CAVITATION: f32 = 60_000.0;
 
 /// Poussée d'un disque de rayon `radius` qui donne la puissance utile `power` au fluide :
 /// `T = 2ρA(v + w)w` et `P = T(v + w)`, `w` étant la vitesse induite.
@@ -383,7 +404,7 @@ impl Built {
         }
         m.hulls().next()?;
         // Une coque trop chargée se pose au ras de l'eau, puis coule.
-        let level = m.hydro.map_or(m.high.y, |h| h.level);
+        let level = m.hydro.as_ref().map_or(m.high.y, |h| h.level);
         Some(-(level + m.cg.y))
     }
 
@@ -727,7 +748,7 @@ impl Machine {
     /// `None` sans coque, ou s'il coule.
     #[must_use]
     pub fn draft(&self) -> Option<f32> {
-        self.hydro.map(|h| h.draft)
+        self.hydro.as_ref().map(|h| h.draft)
     }
 
     /// Traînée totale vers l'avant (Cx × S, m²) dans l'air.
@@ -738,14 +759,33 @@ impl Machine {
             .map(|(_, _, e)| match e {
                 Element::Drag { area, .. } => area.z,
                 Element::Wing(w) => crate::flight::wing::WING_DRAG * w.area,
-                Element::Hull(h) => {
-                    let size = h.form.high - h.form.low;
-                    h.drag * size.x * size.y
-                }
+                Element::Hull(h) => HULL_AIR_DRAG * h.form.side().z,
                 _ => 0.0,
             })
             .sum::<f32>()
             .max(1e-3)
+    }
+
+    /// Traînée des embases (Cx × S, m²).
+    fn leg_area(&self) -> f32 {
+        self.elements
+            .iter()
+            .map(|(_, _, e)| match e {
+                Element::Propeller(p) => p.leg_area(),
+                _ => 0.0,
+            })
+            .sum()
+    }
+
+    /// Longueur de la plus longue coque (m), et traînée de forme moyenne.
+    pub(super) fn hull_shape(&self) -> (f32, f32) {
+        let (mut drag, mut length, mut n) = (0.0f32, 0.1f32, 0.0f32);
+        for (_, _, h) in self.hulls() {
+            drag += h.drag;
+            length = length.max(h.form.high.z - h.form.low.z);
+            n += 1.0;
+        }
+        (length, drag / n.max(1.0))
     }
 
     /// Il porte une voile.
@@ -767,7 +807,7 @@ impl Machine {
                 .fold(1.0, f32::max);
             return (GRAVITY * length / std::f32::consts::TAU).sqrt();
         }
-        let floats = self.hydro;
+        let floats = self.hydro.as_ref();
         let push = |v: f32| -> f32 {
             self.elements
                 .iter()
@@ -789,20 +829,11 @@ impl Machine {
                 })
                 .sum()
         };
+        let shape = self.hull_shape();
         let hold = |v: f32| -> f32 {
             let air = 0.5 * AIR_DENSITY * self.drag_area() * v * v;
-            let water = floats.map_or(0.0, |f| {
-                let (mut drag, mut length, mut n) = (0.0f32, 0.1f32, 0.0f32);
-                for (_, _, h) in self.hulls() {
-                    drag += h.drag;
-                    length = length.max(h.form.high.z - h.form.low.z);
-                    n += 1.0;
-                }
-                let form = f.wet.shadow.z * drag / n.max(1.0);
-                let waves = wave_factor(v, length, self.mass / WATER_DENSITY);
-                let skin = f.wet.area * friction(v, length);
-                0.5 * WATER_DENSITY * (form * waves + skin) * v * v
-            });
+            let leg = 0.5 * WATER_DENSITY * v * v * floats.map_or(0.0, |_| self.leg_area());
+            let water = leg + floats.map_or(0.0, |f| f.drag(v, shape, self.mass));
             // Portance = poids : traînée induite des ailes.
             let induced: f32 = self.stall_speed().map_or(0.0, |_| {
                 let (area, aspect) = self.wings().fold((0.0, 0.1f32), |(s, a), (_, w)| {
@@ -884,7 +915,7 @@ impl Machine {
                     if angle < 0.0 { "arrière" } else { "avant" }
                 ));
             }
-            if let Some(h) = self.hydro {
+            if let Some(h) = self.hydro.as_ref() {
                 let need = 0.03 * self.hull_bounds().map_or(0.0, |(l, h)| h.x - l.x);
                 if h.metacentre <= 0.0 {
                     out.push(format!(

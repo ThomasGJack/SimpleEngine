@@ -81,8 +81,26 @@ pub fn wave_factor(speed: f32, length: f32, volume: f32) -> f32 {
     1.0 + heavy * (-((froude - 0.5) / 0.15).powi(2)).exp()
 }
 
+/// Pente de portance d'une carène plate qui glisse sur l'eau (par radian), d'après les essais de
+/// Savitsky pour une surface mouillée deux fois plus longue que large.
+const PLANING_SLOPE: f32 = 0.6;
+/// Assiette que prend le fond d'une coque rapide (rad) : la portance penche d'autant en arrière.
+const PLANING_TRIM: f32 = 0.07;
+
+/// Surface des arêtes d'un fond de coque rapide, en part de sa longueur au carré.
+const STRAKES: f32 = 0.007;
+
+/// Part de la portance de glissement à cette vitesse : nulle tant que la coque est prise dans sa
+/// vague, entière une fois passée devant (nombre de Froude 0,5 à 1,2).
+#[must_use]
+pub fn planing(speed: f32, length: f32) -> f32 {
+    let froude = speed / (GRAVITY * length).sqrt();
+    let t = ((froude - 0.5) / 0.7).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
 /// Flottaison d'un véhicule en eau calme.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Hydro {
     /// Tirant d'eau (m).
     pub draft: f32,
@@ -94,6 +112,55 @@ pub struct Hydro {
     pub metacentre: f32,
     /// Franc-bord (m) : hauteur du bord le plus bas au-dessus de l'eau.
     pub freeboard: f32,
+    /// Carène à mesure que la vitesse porte la coque : de rien à tout son poids.
+    pub rising: Box<[Wet; RISES]>,
+}
+
+/// Étapes de [`Hydro::rising`].
+const RISES: usize = 9;
+
+/// Part du poids portée par la vitesse à l'étape `i` : plus serrée vers la fin, où la coque ne
+/// touche plus que par sa quille.
+fn carried(i: usize) -> f32 {
+    1.0 - (1.0 - i as f32 / (RISES - 1) as f32).powi(2)
+}
+
+impl Hydro {
+    /// Carène à la vitesse `speed` (m/s), et force qui la soulève (N). `weight` : poids (N).
+    pub(super) fn at_speed(&self, speed: f32, length: f32, weight: f32) -> (Wet, f32) {
+        let press = 0.5 * WATER_DENSITY * speed * speed * planing(speed, length);
+        // À flot, seul le dessous est mouillé : `shadow`, faite pour un corps fermé, en compte la
+        // moitié.
+        let press = 2.0 * press * PLANING_SLOPE * PLANING_TRIM;
+        // Ce qu'il manque pour tenir à chaque étape : la coque monte jusqu'à l'équilibre.
+        for (i, pair) in self.rising.windows(2).enumerate() {
+            let [low, high] = pair else { continue };
+            let spare = press * high.shadow.y - carried(i + 1) * weight;
+            let had = press * low.shadow.y - carried(i) * weight;
+            if spare <= 0.0 {
+                let t = (had / (had - spare).max(1e-6)).clamp(0.0, 1.0);
+                let mix = |a: f32, b: f32| a + (b - a) * t;
+                let wet = Wet {
+                    volume: mix(low.volume, high.volume),
+                    centre: low.centre.lerp(high.centre, t),
+                    area: mix(low.area, high.area),
+                    shadow: low.shadow.lerp(high.shadow, t),
+                    plane: mix(low.plane, high.plane),
+                    inertia: mix(low.inertia, high.inertia),
+                };
+                return (wet, mix(carried(i), carried(i + 1)) * weight);
+            }
+        }
+        (self.rising[RISES - 1], weight)
+    }
+
+    /// Résistance de l'eau (N) à la vitesse `speed`, coque de longueur `length`.
+    pub(super) fn drag(&self, speed: f32, (length, form): (f32, f32), mass: f32) -> f32 {
+        let (wet, lift) = self.at_speed(speed, length, mass * GRAVITY);
+        let front = wet.shadow.z * form * wave_factor(speed, length, mass / WATER_DENSITY);
+        let skin = wet.area * friction(speed, length);
+        0.5 * WATER_DENSITY * (front + skin) * speed * speed + lift * PLANING_TRIM
+    }
 }
 
 impl Machine {
@@ -192,6 +259,10 @@ impl Machine {
                     .flat_map(move |c| c.rail().map(|p| (at + h.form.turn * p).y))
             })
             .fold(f32::MAX, f32::min);
+        let rising = std::array::from_fn(|i| {
+            self.waterline(Quat::IDENTITY, self.mass * (1.0 - carried(i)))
+                .map_or(wet, |level| self.wet(Quat::IDENTITY, level))
+        });
         Some(Hydro {
             draft: level - bottom,
             level,
@@ -199,6 +270,7 @@ impl Machine {
             // I / V + centre de carène − centre de gravité (l'origine ici).
             metacentre: wet.inertia / wet.volume + wet.centre.y,
             freeboard: rail - level,
+            rising: Box::new(rising),
         })
     }
 
@@ -416,6 +488,8 @@ impl Machine {
         // Un mouvement infime, mis au carré, donnerait des nombres dénormalisés : dix fois plus
         // lents à calculer, pour une force nulle.
         let still = |v: Vec3| Vec3::select(v.abs().cmpgt(Vec3::splat(1e-6)), v, Vec3::ZERO);
+        // Rien ne porte en marche arrière.
+        let plane = near * planing(-local.z, size.z) * PLANING_SLOPE;
         let stream = Stream {
             at,
             local: still(local),
@@ -425,9 +499,17 @@ impl Machine {
             front,
             skin,
             heave: 0.5 * heave,
+            plane,
         };
         for panels in &form.panels {
             stream.push(panels, &depth, !sunk, out, slow);
+        }
+        if plane > 0.0 && depth.iter().any(|d| *d > 0.0) {
+            // Quille et arêtes du fond tiennent le cap. L'effort passe par le centre de gravité :
+            // le pilote penche sa coque vers l'intérieur, il ne la laisse pas verser.
+            let edge = STRAKES * size.z * size.z;
+            let side = 0.5 * WATER_DENSITY * plane * local.z.min(0.0) * local.x * edge;
+            slow.force.x += side;
         }
     }
 
@@ -480,6 +562,8 @@ struct Stream {
     skin: f32,
     /// Amortissement vertical par les vagues que la coque lève.
     heave: f32,
+    /// Portance de glissement par radian d'attaque.
+    plane: f32,
 }
 
 impl Stream {
@@ -503,7 +587,11 @@ impl Stream {
             if press {
                 self.press(f, &d, &whole, out);
             }
-            self.drag(f, &whole, slow);
+            if self.plane > 0.0 {
+                self.drag::<true>(f, &whole, slow);
+            } else {
+                self.drag::<false>(f, &whole, slow);
+            }
         }
         while cuts != 0 {
             let k = cuts.trailing_zeros() as usize;
@@ -525,12 +613,25 @@ impl Stream {
     fn resist(&self, c: Vec3, n: Vec3, area: f32) -> Vec3 {
         let v = self.local + self.spin.cross(c);
         let a = n.abs();
-        let area = Vec3::new(
+        let drag = Vec3::new(
             a.x * self.side,
             a.y * self.side,
             a.z * self.front + area * self.skin,
         );
-        v * v.abs() * area * (-0.5 * WATER_DENSITY) - self.up * (v.dot(self.up) * self.heave * a.y)
+        v * v.abs() * drag * (-0.5 * WATER_DENSITY) - self.up * (v.dot(self.up) * self.heave * a.y)
+            + self.glide(v, n, area.max(1e-9))
+    }
+
+    /// Pression sur un fond qui glisse, de normale × aire `n` et d'aire `area` : elle croît avec
+    /// la vitesse et l'angle d'attaque. Un fond en V y gagne aussi de quoi tenir en virage.
+    fn glide(&self, v: Vec3, n: Vec3, area: f32) -> Vec3 {
+        if n.y >= 0.0 {
+            return Vec3::ZERO;
+        }
+        let ahead = (-v.z).max(0.0);
+        let attack = (ahead * PLANING_TRIM + (v.x * n.x + v.y * n.y) / area).max(0.0);
+        let press = 0.5 * WATER_DENSITY * self.plane * ahead * attack;
+        Vec3::new(-n.x, -n.y, -n.y * PLANING_TRIM) * press
     }
 
     fn press(&self, f: &Panels, d: &[Lane; 3], whole: &Lane, out: &mut Loads) {
@@ -560,7 +661,8 @@ impl Stream {
         out.moment += Vec3::new(mx, my, mz);
     }
 
-    fn drag(&self, f: &Panels, whole: &Lane, slow: &mut Loads) {
+    /// `GLIDE` : la coque va assez vite pour glisser.
+    fn drag<const GLIDE: bool>(&self, f: &Panels, whole: &Lane, slow: &mut Loads) {
         const HALF: f32 = -0.5 * WATER_DENSITY;
         let (at, spin, up, local) = (self.at, self.spin, self.up, self.local);
         let mut sums = [[0.0f32; LANES]; 6];
@@ -581,10 +683,23 @@ impl Stream {
                 f.normal[2][k].abs(),
             ];
             let rise = (v[0] * up.x + v[1] * up.y + v[2] * up.z) * self.heave * n[1];
-            let x = (v[0] * v[0].abs() * n[0] * self.side * HALF - up.x * rise) * whole[k];
-            let y = (v[1] * v[1].abs() * n[1] * self.side * HALF - up.y * rise) * whole[k];
+            // Voir `glide`.
+            let [nx, ny] = [f.normal[0][k], f.normal[1][k]];
+            let press = if GLIDE {
+                let ahead = (-v[2]).max(0.0);
+                let attack = ahead * PLANING_TRIM + (v[0] * nx + v[1] * ny) / f.area[k].max(1e-9);
+                let under = f32::from(u8::from(ny < 0.0));
+                HALF * self.plane * ahead * attack.max(0.0) * under
+            } else {
+                0.0
+            };
+            let x =
+                (v[0] * v[0].abs() * n[0] * self.side * HALF - up.x * rise + press * nx) * whole[k];
+            let y =
+                (v[1] * v[1].abs() * n[1] * self.side * HALF - up.y * rise + press * ny) * whole[k];
             let z = (v[2] * v[2].abs() * (n[2] * self.front + f.area[k] * self.skin) * HALF
-                - up.z * rise)
+                - up.z * rise
+                + press * ny * PLANING_TRIM)
                 * whole[k];
             sums[0][k] = x;
             sums[1][k] = y;
