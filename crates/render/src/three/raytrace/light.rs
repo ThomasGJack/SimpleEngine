@@ -139,6 +139,8 @@ pub(crate) struct PathLight {
     past: Option<Past>,
     current: usize,
     frame: u32,
+    /// Images de suite sans changement de vue ni de scène.
+    settled: u32,
 }
 
 fn guide_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
@@ -273,6 +275,7 @@ impl PathLight {
             past: None,
             current: 0,
             frame: 0,
+            settled: 0,
         }
     }
 
@@ -281,6 +284,11 @@ impl PathLight {
         self.past = None;
         self.current = 0;
         self.frame = 0;
+    }
+
+    /// Images de suite sans changement de vue ni de scène.
+    pub(crate) fn settled(&self) -> u32 {
+        self.settled
     }
 
     /// Tirages gardés au plus : beaucoup quand ni la vue, ni la scène ne changent.
@@ -402,6 +410,11 @@ impl PathLight {
         }
         let scene = reference.scene_key();
         let kept = self.kept_frames(req, scene);
+        self.settled = if kept == STILL_SAMPLES {
+            self.settled.saturating_add(1)
+        } else {
+            0
+        };
         let flags = (req.samples.max(1) << 1) | u32::from(velocity.is_some());
         self.write_params(gpu, (f, req.steady_view_proj), size, kept, flags);
         self.frame = self.frame.wrapping_add(1);

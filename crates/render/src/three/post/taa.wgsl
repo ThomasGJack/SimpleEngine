@@ -49,10 +49,9 @@ fn history_catmull_rom(uv: vec2<f32>) -> vec3<f32> {
     return max(sum / total, vec3<f32>(0.0));
 }
 
-// Un point très lumineux pèse moins : il scintille moins, mais perd de sa lumière. Vue immobile
-// éclairée par rayons (phase 121) : vraie moyenne, comme l'image de référence.
+// Un point très lumineux pèse moins : il scintille moins, mais perd de sa lumière.
 fn tone_weight(c: vec3<f32>) -> f32 {
-    return select(1.0 / (1.0 + luma(c)), 1.0, post.exposure2.w > 0.5);
+    return select(1.0 / (1.0 + luma(c)), 1.0, post.exposure2.w > 0.0);
 }
 
 // Ramène `h` vers le centre de la boîte [lo, hi] (au lieu d'écrêter chaque canal).
@@ -155,6 +154,12 @@ fn fs_taa(in: FsIn) -> @location(0) vec4<f32> {
     let prev = previous_uv(target_uv, closest) - own;
     if any(prev < vec2<f32>(0.0)) || any(prev > vec2<f32>(1.0)) {
         return vec4<f32>(current, alpha);
+    }
+    // Phase 121 : ni la vue, ni la scène ne changent, et la lumière vient des rayons. Vraie moyenne
+    // des images, comme la référence : aucun historique à corriger.
+    if post.exposure2.w > 0.0 {
+        let kept = textureSampleLevel(aux1_tex, lin_sampler, target_uv, 0.0).rgb;
+        return vec4<f32>(mix(kept, current, post.exposure2.w), alpha);
     }
     let mean = m1 / 9.0;
     let sigma = sqrt(max(m2 / 9.0 - mean * mean, vec3<f32>(0.0)));

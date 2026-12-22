@@ -142,6 +142,9 @@ pub(crate) struct PostUniform {
     post_size: [f32; 4],
 }
 
+/// Images moyennées par le TAA quand rien ne change (ultra).
+const SETTLED_FRAMES: u32 = 64;
+
 /// Matrices et temps d'une image, fournis par [`super::Renderer3d`].
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct PostFrame {
@@ -158,8 +161,8 @@ pub(crate) struct PostFrame {
     pub gi_strength: f32,
     /// Garde l'alpha de la scène jusqu'à la cible (fond transparent demandé).
     pub keep_alpha: bool,
-    /// Phase 121 : image entièrement éclairée par rayons (ultra).
-    pub traced: bool,
+    /// Phase 121 : images de suite de la même vue, entièrement éclairée par rayons (ultra).
+    pub settled: u32,
 }
 
 fn flag(b: bool) -> f32 {
@@ -986,8 +989,11 @@ impl PostProcessor {
                 s.exposure.speed,
                 0.0,
                 0.0,
-                // Vue immobile, lumière déjà débruitée : moyenne sans correction (`taa.wgsl`).
-                flag(f.traced && prev == view_proj),
+                // Vue immobile par rayons : poids de cette image dans la moyenne (`taa.wgsl`).
+                match f.settled {
+                    0 => 0.0,
+                    n => 1.0 / (n + 1).min(SETTLED_FRAMES) as f32,
+                },
             ],
             bloom: [
                 s.bloom.intensity,

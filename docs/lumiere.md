@@ -97,7 +97,7 @@ Huit scènes dans `assets/scenes/lumiere/`, à ouvrir avec `load_scene` : `piece
 | Verre | 0,142 | 0,032 | |
 | Extérieur | 0,107 | 0,053 | 0,039 |
 | Salle des lampes | 0,150 | 0,086 | 0,075 |
-| Rue mouillée de nuit | 0,375 | 0,132 | |
+| Rue mouillée de nuit | 0,375 | 0,117 | |
 
 La salle des lampes et la rue de nuit restent au-dessus de l'objectif de 0,05. Ce qui manque : le halo des lampes très fines, et 2 à 6 % de lumière que le débruitage écarte autour des petites sources.
 

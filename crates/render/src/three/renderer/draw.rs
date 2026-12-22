@@ -345,6 +345,11 @@ impl Renderer3d {
             self.sync_maille_proxies(gpu);
             self.maille.update_near(eye, radius);
         }
+        if !frame.continuous
+            && let Some(rt) = self.rt.as_mut()
+        {
+            rt.tracer.forget_motion();
+        }
         let tlas_built = (rays || lueur_hw)
             && self
                 .build_tlas(
@@ -858,7 +863,12 @@ impl Renderer3d {
             },
             // Fond transparent (`clear_color` d'alpha < 1, sans ciel) : l'alpha est gardé.
             keep_alpha: frame.clear_color[3] < 1.0 && frame.sky.is_none(),
-            traced: rt_light,
+            settled: self
+                .rt
+                .as_ref()
+                .and_then(|rt| rt.light.as_ref())
+                .filter(|_| rt_light)
+                .map_or(0, |light| light.settled()),
         };
         // Sortie du style (image finale avant style) ; avec FSR 1, le post-traitement
         // s'arrête à la taille de rendu et l'agrandissement écrit vers cette sortie.

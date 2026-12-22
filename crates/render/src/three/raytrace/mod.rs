@@ -380,6 +380,12 @@ impl RayTracer {
         self.blas.get(&key).map(|b| b.version)
     }
 
+    /// Image isolée : tous les objets rejoignent le décor. Des faces superposées sont départagées
+    /// par la structure où elles sont ; ce qui a été dessiné avant ne doit pas s'y voir.
+    pub fn forget_motion(&mut self) {
+        self.sides = Sides::default();
+    }
+
     /// Construit les BLAS en attente et la TLAS des `instances`.
     /// `buffers(model, mesh)` donne (sommets, indices) d'un maillage ; `stride` = taille
     /// d'un sommet (la position est en tête). `keep_placed` : remplit [`Self::placed`].
