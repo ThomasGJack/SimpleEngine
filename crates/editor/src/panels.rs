@@ -475,7 +475,7 @@ fn entity_name(state: &mut EditorState, id: EntityId) -> String {
 
 /// Composants gérés par le moteur pendant la partie (ou par l'arbre de la Hiérarchie) : les ajouter
 /// à la main n'a pas de sens, le menu ne les propose pas.
-const ENGINE_COMPONENTS: [&str; 16] = [
+const ENGINE_COMPONENTS: [&str; 17] = [
     "CameraFollow",
     "Combatant",
     "Crafting",
@@ -492,6 +492,7 @@ const ENGINE_COMPONENTS: [&str; 16] = [
     "Parent",
     "Party",
     "Terrain",
+    "WetFilm",
 ];
 
 /// Valeur de départ d'un composant ajouté depuis l'Inspecteur : complète, prête à être réglée.
@@ -505,6 +506,10 @@ fn default_component(name: &str) -> Value {
         "Collider" => json!({"shape": {"box": {"half_extents": [0.5, 0.5]}}}),
         "Collider3d" => json!({"shape": {"box": {"half_extents": [0.5, 0.5, 0.5]}}}),
         "CraftingStation" => json!({"kind": "établi"}),
+        "HitBody" => {
+            json!({"zones": [{"part": "head", "a": [0, 1.6, 0], "b": [0, 1.6, 0], "radius": 0.15}]})
+        }
+        "LiquidTank" => json!({"size": [1, 1, 1]}),
         "Health" => json!({"current": 100, "max": 100}),
         "Weapon" => json!({"damage": 25, "range": 30, "cooldown_ticks": 4, "ammo": 30}),
         "Creature" => json!({"kind": "loup", "health": 50}),
@@ -1826,7 +1831,8 @@ impl Viewer<'_> {
                 if is_3d && ui.button("Lumière").clicked() {
                     create = Some(ObjectKind::Light);
                 }
-                if create.is_some() {
+                let liquid = (empty || is_3d) && self.liquid_create_ui(ui);
+                if liquid || create.is_some() {
                     ui.close();
                 }
             });
@@ -1843,7 +1849,6 @@ impl Viewer<'_> {
                 self.state.delete_selected();
             }
         });
-        self.liquid_create_ui(ui);
         ui.add(
             egui::TextEdit::singleline(&mut self.ui_state.hierarchy_filter)
                 .hint_text("Filtrer…")

@@ -375,12 +375,12 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["create_entity"]),
     },
     EditorAction {
-        label: "+ Cuve d'eau",
+        label: "Cuve d'eau",
         place: "Hiérarchie",
         mcp: tools(&["liquid_tank"]),
     },
     EditorAction {
-        label: "+ Étendue d'eau",
+        label: "Étendue d'eau",
         place: "Hiérarchie",
         mcp: tools(&["liquid_surface"]),
     },

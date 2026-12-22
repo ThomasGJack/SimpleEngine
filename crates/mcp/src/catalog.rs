@@ -278,6 +278,7 @@ const GROUPS: &[(&str, &[&str])] = &[
             "export_profile",
             "gpu_timings",
             "get_gpu_recovery",
+            "test_gpu_loss",
             "list_crashes",
             "read_crash",
             "golden_capture",
