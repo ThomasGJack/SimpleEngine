@@ -6103,6 +6103,7 @@ dependencies = [
  "se_command",
  "se_core",
  "se_ecs",
+ "se_gas",
  "se_net",
  "se_physics",
  "se_terrain",
