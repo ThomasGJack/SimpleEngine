@@ -782,6 +782,7 @@ fn run_offscreen(
     if let Some(png) = &o.png {
         // Une image par vue : ville.png → ville_survol.png, ville_voiture.png…
         for view in View::ALL {
+            place_camera(&mut engine, cam, view, 4.0, o.city);
             let (eye, target) = camera_for(&engine, view, 4.0, o.city);
             let image = view3d::render_offscreen(
                 &mut renderer,
