@@ -50,7 +50,8 @@
 //! ```text
 //! ```
 //!
-//! Touches : `F` nearest↔linear, flèches/ZQSD caméra, molette zoom, `V` vsync, `Échap` quitte,
+//! Touches d'une scène ouverte sans projet (un jeu, lui, garde tout son clavier sauf `Échap`) :
+//! `F` nearest↔linear, flèches/ZQSD caméra, molette zoom, `V` vsync, `Échap` quitte,
 //! `Ctrl+Z` annuler, `Ctrl+Y` / `Ctrl+Maj+Z` rétablir, `Espace` pause.
 
 use std::net::SocketAddr;
@@ -1213,6 +1214,14 @@ impl App {
     }
 
     fn on_key(&mut self, event_loop: &ActiveEventLoop, key: &Key) {
+        // Un jeu garde toutes ses touches : les raccourcis de développement (pause, caméra
+        // libre, zoom, annuler…) ne servent qu'à une scène ouverte sans projet.
+        if self.options.game.is_some() {
+            if matches!(key, Key::Named(NamedKey::Escape)) {
+                event_loop.exit();
+            }
+            return;
+        }
         let step = self.camera.view_height * 0.05;
         if self.modifiers.control_key()
             && let Key::Character(c) = key
@@ -1770,7 +1779,7 @@ impl ApplicationHandler for App {
             WindowEvent::MouseWheel { delta, .. } if self.game_io.uses_wheel() => {
                 self.game_io.handle_scroll(delta);
             }
-            WindowEvent::MouseWheel { delta, .. } => {
+            WindowEvent::MouseWheel { delta, .. } if self.options.game.is_none() => {
                 let lines = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y,
                     MouseScrollDelta::PixelDelta(p) => p.y as f32 / 40.0,
@@ -1875,7 +1884,8 @@ fn main() -> Result<()> {
     // Mode multijoueur (phase 8) : options et boucle propres, voir `client::net_game`.
     let args: Vec<String> = std::env::args().skip(1).collect();
     // Jeu en ligne distribué (phase 65) : `multijoueur.toml` à côté de l'exécutable.
-    let launch = if args.is_empty() {
+    let double_clicked = args.is_empty();
+    let launch = if double_clicked {
         std::env::current_exe()
             .ok()
             .and_then(|exe| exe.parent().map(Path::to_path_buf))
@@ -1900,6 +1910,9 @@ fn main() -> Result<()> {
         let dir = se_platform::paths::user_data_dir(&exe);
         if std::fs::create_dir_all(&dir).is_ok() {
             let _ = std::fs::write(dir.join("last_error.txt"), format!("{err:#}\n"));
+        }
+        if double_clicked {
+            se_debug::dialog::fatal(&exe, &format!("{err:#}"));
         }
     }
     result

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use bevy_ecs::world::World;
 use mlua::thread::ThreadStatus;
 use mlua::{Function, Lua, LuaOptions, MultiValue, StdLib, Table, Thread, VmState};
-use se_command::{EntityId, assign_ids};
+use se_command::{EntityId, assign_ids, entity_by_id};
 use se_core::FixedStep;
 use se_ecs::ComponentRegistry;
 
@@ -841,6 +841,12 @@ impl ScriptHost {
             let result = with_api(&self.lua, &self.api, &ctx, || {
                 let mut queue = calls.into_iter();
                 while let Some(call) = queue.next() {
+                    // Entité supprimée plus tôt dans le même tick : plus rien à exécuter.
+                    if let Pending::Fresh(CallKind::Entity(id), ..) = &call
+                        && entity_by_id(&mut ctx.world.borrow_mut(), *id).is_err()
+                    {
+                        continue;
+                    }
                     #[allow(clippy::cast_possible_truncation)]
                     deadline.store(
                         (epoch.elapsed() + budget).as_nanos() as u64,

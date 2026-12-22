@@ -5,6 +5,7 @@
 //! - [`model`] : état de l'interface et actions (sans effet de bord) ;
 //! - [`screens`] : les écrans **Braise** (installation en un clic), **Atelier** (vitrine
 //!   pendant la copie) et **Hub** (versions, mises à jour, réparation, désinstallation) ;
+//! - [`projects`] : nouveau projet et projets récents ;
 //! - [`app`] : la fenêtre `winit` + `softbuffer` et les tâches de fond.
 //!
 //! Les écrans sont des fonctions pures du modèle : les tests les rendent en PNG sans fenêtre.
@@ -13,6 +14,7 @@ pub mod app;
 pub mod demo;
 pub mod model;
 pub mod paint;
+pub mod projects;
 pub mod screens;
 pub mod theme;
 
