@@ -48,7 +48,7 @@ connect = "192.168.1.20:5000"
 
 4. Donne le dossier `game` aux joueurs du même réseau.
 
-Pour connaître ton adresse sous Windows : **Paramètres → Réseau et Internet → Propriétés**, ligne « Adresse IPv4 ». Pour jouer par Internet, il faut un serveur en ligne : voir [Déployer un serveur](Deployer-un-serveur).
+Ton adresse est écrite dans la fenêtre du serveur, à la ligne « à donner aux joueurs du même réseau ». Pour jouer par Internet, il faut un serveur en ligne : voir [Déployer un serveur](Deployer-un-serveur).
 
 ## 6. Continuer
 

@@ -87,7 +87,9 @@ pub use crowd::{
 pub use electric::{
     Bolt, BulbKind, Cable, Device, Electric, ElectricState, Fault, Magnet, Plug, Pole, Power, Shock,
 };
-pub use environment::{Environment, GrassField, Season, Water, WaterKind, Weather, YearClock};
+pub use environment::{
+    Environment, GrassField, Season, Wake, Water, WaterKind, Weather, YearClock,
+};
 pub use error::EcsError;
 pub use gas::{
     GasBlast, GasFlame, GasLink, GasPart, GasPiston, GasPump, GasShape, GasShell, GasVolume,
@@ -114,9 +116,9 @@ pub use living_sky::{
 pub use maille::Maille;
 pub use material::{
     AdvancedRendering, Decal3d, DecalShape, EmitterShape, GpuCapabilities, GpuLossRequest,
-    GpuRecoveries, HdrMode, HdrOutput, Material3d, MaterialStyle, ParticleBlend, ParticleEmitter,
-    PathTraceRequest, Pattern, PresentMode, RayTracing, ReferenceComparison, ReferenceRegion,
-    RenderStyle, Shading, Style, Upscaler,
+    GpuRecoveries, GpuRecoveryStep, HdrMode, HdrOutput, Material3d, MaterialStyle, ParticleBlend,
+    ParticleEmitter, PathTraceRequest, Pattern, PresentMode, RayTracing, ReferenceComparison,
+    ReferenceRegion, RenderStyle, Shading, Style, Upscaler,
 };
 pub use material_text::{Parsed, effect_from_text, material_from_text};
 pub use player_view::PlayerView;
@@ -127,13 +129,13 @@ pub use render_settings::{
     CullingOverride, DepthOfFieldOverride, ExposureOverride, FrameBudgetOverride, GiOverride,
     LueurModeOption, LueurOverride, MotionBlurOverride, MyriadeOverride, RayTracingOverride,
     ReflectionsOverride, RenderInfo, RenderQuality, RenderSettings, ShadowFilterMode,
-    ShadowsOverride, SimpleEffectOverride, SsaoOverride, SsrOverride, StreamingOverride,
-    TonemapMode, TransparencyModeOption, TransparencyOverride, VignetteOverride,
+    ShadowsOverride, SimpleEffectOverride, SkyVaultOverride, SsaoOverride, SsrOverride,
+    StreamingOverride, TonemapMode, TransparencyModeOption, TransparencyOverride, VignetteOverride,
 };
 pub use scatter::ScatterField;
 pub use seasons::{
-    Climate, Cohort, Herd, HerdMember, IceCover, PlantLife, PlantView, PlantZone, Planting,
-    Snowpack, Soil, Sown,
+    BurningCell, Climate, Cohort, Herd, HerdMember, IceCover, PlantLife, PlantView, PlantZone,
+    Planting, Snowpack, Soil, Sown, VegetationFire, Wildfire, WildfireView,
 };
 pub use smoke_fire::{
     EffectPreview, EffectStart, SmokeFire, SmokeFireReport, SmokeFireReports, SparksReport,

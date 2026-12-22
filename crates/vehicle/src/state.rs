@@ -7,6 +7,7 @@ use se_ecs::{Transform3d, join_position, split_position};
 use serde::{Deserialize, Serialize};
 
 use crate::land::LandState;
+use crate::machine::hull::MAX_CELLS;
 use crate::real::CarState;
 use crate::real::state::CAR_STATE_BYTES;
 
@@ -122,6 +123,12 @@ pub struct MachineState {
     pub run: f32,
     /// État de chaque pièce (%), dans l'ordre du véhicule assemblé.
     pub health: [u8; MAX_PARTS],
+    /// Eau dans chaque compartiment de coque (0 à 1).
+    pub water: [f32; MAX_CELLS],
+    /// Voie d'eau de chaque compartiment ([`crate::machine::breach_area`]).
+    pub breach: [u8; MAX_CELLS],
+    /// Part de l'air comprimé des ballasts déjà dépensée (0 à 1).
+    pub air: f32,
     /// Vol.
     pub flight: FlightState,
 }
@@ -136,6 +143,9 @@ impl Default for MachineState {
             used: 0.0,
             run: 0.0,
             health: [100; MAX_PARTS],
+            water: [0.0; MAX_CELLS],
+            breach: [0; MAX_CELLS],
+            air: 0.0,
             flight: FlightState::default(),
         }
     }
@@ -177,6 +187,7 @@ impl MachineState {
             self.ballast,
             self.used,
             self.run,
+            self.air,
         ];
         let mut moving = 0u16;
         for (i, f) in floats.iter().enumerate() {
@@ -187,12 +198,25 @@ impl MachineState {
         for (i, h) in self.health.iter().enumerate() {
             worn |= u32::from(*h != 100) << i;
         }
+        let mut holed = 0u16;
+        for (i, (w, b)) in self.water.iter().zip(&self.breach).enumerate() {
+            holed |= u16::from(w.to_bits() != 0) << i | u16::from(*b != 0) << (i + 8);
+        }
+        // Dernier bit : le masque des coques suit.
+        moving |= u16::from(holed != 0) << 15;
         out.extend_from_slice(&moving.to_le_bytes());
         out.extend_from_slice(&worn.to_le_bytes());
+        if holed != 0 {
+            out.extend_from_slice(&holed.to_le_bytes());
+        }
         for f in floats.iter().filter(|f| f.to_bits() != 0) {
             out.extend_from_slice(&f.to_le_bytes());
         }
         out.extend(self.health.iter().filter(|h| **h != 100));
+        for w in self.water.iter().filter(|w| w.to_bits() != 0) {
+            out.extend_from_slice(&w.to_le_bytes());
+        }
+        out.extend(self.breach.iter().filter(|b| **b != 0));
     }
 
     /// Pièces lues, et ce qui reste du paquet.
@@ -200,7 +224,13 @@ impl MachineState {
         let (moving, rest) = bytes.split_first_chunk::<2>()?;
         let (worn, mut rest) = rest.split_first_chunk::<4>()?;
         let (moving, worn) = (u16::from_le_bytes(*moving), u32::from_le_bytes(*worn));
-        let mut f = [0.0f32; 10];
+        let mut holed = 0;
+        if moving & (1 << 15) != 0 {
+            let (mask, after) = rest.split_first_chunk::<2>()?;
+            holed = u16::from_le_bytes(*mask);
+            rest = after;
+        }
+        let mut f = [0.0f32; 11];
         for (i, v) in f.iter_mut().enumerate() {
             if moving & (1 << i) != 0 {
                 let (word, after) = rest.split_first_chunk::<4>()?;
@@ -216,6 +246,22 @@ impl MachineState {
                 rest = after;
             }
         }
+        let mut water = [0.0; MAX_CELLS];
+        for (i, w) in water.iter_mut().enumerate() {
+            if holed & (1 << i) != 0 {
+                let (word, after) = rest.split_first_chunk::<4>()?;
+                *w = f32::from_le_bytes(*word);
+                rest = after;
+            }
+        }
+        let mut breach = [0; MAX_CELLS];
+        for (i, b) in breach.iter_mut().enumerate() {
+            if holed & (1 << (i + 8)) != 0 {
+                let (value, after) = rest.split_first()?;
+                *b = *value;
+                rest = after;
+            }
+        }
         let state = Self {
             spin: Vec3::new(f[0], f[1], f[2]),
             trim: Vec3::new(f[3], f[4], f[5]),
@@ -224,6 +270,9 @@ impl MachineState {
             used: f[8],
             run: f[9],
             health,
+            water,
+            breach,
+            air: f[10],
             flight: FlightState::default(),
         };
         Some((state, rest))
@@ -584,6 +633,9 @@ mod tests {
         m.machine.trim = Vec3::ONE;
         m.machine.gas = 1.0;
         m.machine.ballast = 1.0;
+        m.machine.water = [0.5; MAX_CELLS];
+        m.machine.breach = [9; MAX_CELLS];
+        m.machine.air = 0.5;
         m.land.wheels = [1.0; 2];
         m.land.arm.links = [1.0; 4];
         assert!(m.encode().len() <= se_net::CONTROL_STATE_MAX);

@@ -148,6 +148,15 @@ fn assets_root() -> PathBuf {
     se_starter::engine_assets()
 }
 
+/// Dossier `assets/` du jeu servi : celui de sa scène, ou celui du moteur sans scène.
+fn game_assets(config: &ServerConfig) -> PathBuf {
+    if config.scene.is_some() {
+        server::asset_root_of(config)
+    } else {
+        assets_root()
+    }
+}
+
 impl Options {
     fn parse() -> Result<Self> {
         let args: Vec<String> = std::env::args().skip(1).collect();
@@ -517,6 +526,7 @@ fn start_mcp(options: &Options) -> Result<Option<ServerMcp>> {
         options.mcp_port,
         options.mcp_stdio.as_deref(),
         0,
+        game_assets(&options.config),
     )
 }
 
@@ -526,8 +536,9 @@ fn start_mcp_with(
     mcp_port: Option<u16>,
     mcp_stdio: Option<&str>,
     offset: u16,
+    assets_root: PathBuf,
 ) -> Result<Option<ServerMcp>> {
-    let mut config = McpConfig::load_or_create(mcp_config)?;
+    let mut config = McpConfig::load_or_create_on(mcp_config, mcp_port)?;
     config.port = mcp_port
         .unwrap_or(config.port.saturating_add(1))
         .saturating_add(offset);
@@ -555,7 +566,7 @@ fn start_mcp_with(
         history: CommandHistory::default(),
         run: RunState::default(),
         log: McpLog::default(),
-        assets_root: assets_root(),
+        assets_root,
     }))
 }
 
@@ -568,6 +579,7 @@ fn run_cluster(options: &Options, map: &std::path::Path) -> Result<()> {
         options.bots
     );
     let mcp = options.mcp;
+    let assets = game_assets(&options.config);
     let (mcp_config, mcp_port) = (options.mcp_config.clone(), options.mcp_port);
     server::cluster::run_cluster(
         map,
@@ -579,7 +591,7 @@ fn run_cluster(options: &Options, map: &std::path::Path) -> Result<()> {
                 return Ok(None);
             }
             let offset = u16::try_from(index).unwrap_or(u16::MAX);
-            start_mcp_with(&mcp_config, mcp_port, None, offset)
+            start_mcp_with(&mcp_config, mcp_port, None, offset, assets.clone())
         },
     )
 }
@@ -682,7 +694,9 @@ fn main() -> Result<()> {
             println!("{line}");
         }
     }
+    // Réglages du chat et de la voix : ceux du moteur, puis ceux du jeu.
     game.social.load_files(&assets_root())?;
+    game.social.load_files(&game_assets(config))?;
     if let Some(master) = &options.master {
         server::lobby::start_registration(&mut game, master, options.public_address.clone())?;
         println!("liste de serveurs : battements de cœur vers {master}");
@@ -705,6 +719,13 @@ fn main() -> Result<()> {
         "{ENGINE_NAME} {ENGINE_VERSION} — serveur « {} » sur UDP {addr}, protocole {PROTOCOL_VERSION}, {} Hz, {} places, {} bots",
         config.name, config.tick_rate, config.slots, options.bots
     );
+    match game.net.lan_addr() {
+        Some(lan) => println!("à donner aux joueurs du même réseau : {lan}"),
+        None if config.bind.is_loopback() => println!(
+            "ouvert à cet ordinateur seulement ; pour les autres : bind = \"0.0.0.0\" dans le .seserver"
+        ),
+        None => {}
+    }
     // Phase 38 (Toile) : adresse à donner à la page du client navigateur.
     let web = game.net.web_access();
     if let Some((url, _)) = &web.webtransport {

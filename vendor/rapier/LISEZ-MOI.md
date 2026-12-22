@@ -6,8 +6,8 @@ Copie de [Rapier](https://github.com/dimforge/rapier) 0.36.1 (Dimforge, licence 
 `[patch.crates-io]` du `Cargo.toml` principal les substitue à ceux de crates.io.
 
 Règle : le résultat de la simulation reste identique, au bit près, à celui de Rapier 0.36.1. Seul
-le temps de calcul change. Une exception, voulue et mesurée : la résolution des contacts en 3D,
-décrite plus bas. Chaque endroit modifié porte un commentaire « SimpleEngine ».
+le temps de calcul change. Deux exceptions, voulues et mesurées : la résolution des contacts en 3D et
+les corps mous, décrites plus bas. Chaque endroit modifié porte un commentaire « SimpleEngine ».
 
 ## Ce qui change
 
@@ -41,6 +41,21 @@ surcoût passe de 39 % à environ 19 %.
 - `src/dynamics/solver/contact_constraint/contact_with_twist_friction.rs` : le calcul lui-même.
 
 Le résultat ne dépend toujours pas du nombre de fils. Il diffère de l'original par les arrondis.
+
+## Corps mous : matrice gardée d'un pas à l'autre
+
+Un corps mou recalculait à chaque sous-pas sa matrice de rigidité et sa factorisation, même
+immobile. Elles sont maintenant gardées tant qu'aucune cellule n'a tourné ou changé de forme de plus
+de 0,005 (radian ou déformation relative). Les forces, elles, restent exactes à chaque sous-pas :
+la forme d'équilibre est la même, seule la façon de s'en approcher change un peu. Une balle de 125
+points posée passe de 8,6 à environ 3 ms par tick.
+
+- `src/dynamics/solver/soft_fem/system/` : matrice, factorisation et réponses gardées, et résolution
+  directe quand la factorisation est celle de la matrice du sous-pas.
+- `src/dynamics/solver/soft_fem/soft_fem_skyline.rs` : produits scalaires huit termes à la fois.
+- `src/dynamics/soft_body/soft_body_shape_matching.rs` : rotation d'une cellule par la méthode de
+  Newton, deux ou trois passages au lieu de huit.
+- `src/dynamics/soft_body/soft_body_accessors.rs` : lecture de la charge des contacts.
 
 ## Changer de version
 

@@ -91,7 +91,7 @@ fn rt_lamp_shadow(shape: u32, center: vec3<f32>, p: vec3<f32>, n: vec3<f32>, sal
     let origin = p + n * (0.004 + max(0.0015 * distance(p, scene.camera_pos.xyz), lod_gap(p)));
     let count = max(u32(rt_shadow_rows[0].y), 1u);
     let q = bitcast<vec3<u32>>(p);
-    var h = q.x * 747796405u ^ q.y * 2891336453u ^ q.z * 277803737u ^ (salt * 9277u);
+    var h = (q.x * 747796405u) ^ (q.y * 2891336453u) ^ (q.z * 277803737u) ^ (salt * 9277u);
     h = (h ^ (h >> 16u)) * 73244475u;
     h = (h ^ (h >> 16u)) * 73244475u;
     h = h ^ (h >> 16u);

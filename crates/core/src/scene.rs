@@ -110,13 +110,19 @@ impl SceneLoads {
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct SceneOrder(pub u64);
 
+/// Entité que le moteur recalcule à partir des autres (intérieur d'un vaisseau, phase 170) :
+/// jamais enregistrée dans une scène.
+#[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Derived;
+
 /// Entités de la scène dans l'ordre de sauvegarde : celles chargées d'abord (ordre du
 /// fichier), puis celles créées ensuite (ordre de création).
 ///
 /// Une entité fait partie de la scène si elle porte au moins un composant enregistré.
 #[must_use]
 pub fn scene_entities(world: &mut World, registry: &ComponentRegistry) -> Vec<Entity> {
-    let mut query = world.query::<(Entity, Option<&SceneOrder>)>();
+    let mut query =
+        world.query_filtered::<(Entity, Option<&SceneOrder>), bevy_ecs::query::Without<Derived>>();
     let mut entities: Vec<(u64, u32, Entity)> = query
         .iter(world)
         .map(|(entity, order)| (order.map_or(u64::MAX, |o| o.0), entity.index_u32(), entity))
@@ -512,7 +518,7 @@ pub fn load_scene_keeping(
     keep: &HashSet<Entity>,
 ) -> Result<usize, CoreError> {
     let path = path.as_ref();
-    let text = std::fs::read_to_string(path).map_err(|source| CoreError::Io {
+    let text = crate::read_text(path, "un fichier .sescene").map_err(|source| CoreError::Io {
         action: "de lire",
         path: path.to_owned(),
         source,
@@ -572,7 +578,7 @@ pub fn load_scene_with_ids(
     next: u64,
 ) -> Result<usize, CoreError> {
     let path = path.as_ref();
-    let text = std::fs::read_to_string(path).map_err(|source| CoreError::Io {
+    let text = crate::read_text(path, "un fichier .sescene").map_err(|source| CoreError::Io {
         action: "de lire",
         path: path.to_owned(),
         source,

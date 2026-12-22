@@ -240,6 +240,12 @@ declare vehicle: {
     switch_rails: (track: EntityId, open: boolean?) -> boolean,
     -- Répare une pièce, ou tout le véhicule et son plein, et renvoie les pièces réparées.
     repair: (vehicle: EntityId, part: string?) -> {string},
+    -- Bateau ou sous-marin : tirant d'eau, stabilité, profondeur, eau embarquée et état de chaque compartiment.
+    naval: (vehicle: EntityId) -> {draft_m: number?, freeboard_m: number?, metacentre_m: number?, capsize_deg: number?, displacement_m3: number, crush_depth_m: number?, dive_trim_deg: number?, depth_m: number?, flooded_kg: number, ballast_percent: number, air_percent: number, compartments: {{volume_m3: number, water_percent: number, hole_cm2: number}}},
+    -- Perce la coque (0 bouche le trou), remplit ou vide un compartiment : 0 à l'avant, tous sans numéro.
+    leak: (vehicle: EntityId, args: {compartment: number?, hole_cm2: number?, water_percent: number?}) -> (),
+    -- Sonar du véhicule : "active" (par défaut) émet et mesure la distance, mais se fait entendre ; "passive" n'écoute que les bruits et ne donne qu'une direction.
+    sonar: (vehicle: EntityId, mode: string?) -> {mode: string, under_water: boolean, sound_speed_ms: number, below_m: number, reach_m: number, contacts: {{id: EntityId, name: string?, bearing_deg: number, margin_db: number, range_m: number?, depth_m: number?, echo_s: number?, closing_ms: number?}}, heard_by: {EntityId}},
 }
 
 -- Casse et corps mous : murs, vitres, caisses, objets déformables
@@ -254,6 +260,26 @@ declare destruction: {
     state: (args: {id: EntityId?}) -> {breakable: {any}, broken: {any}, soft: {any}, breaks: {any}, problems: {any}, totals: any},
     -- Limite les débris gardés, les morceaux par objet et le débit par joueur.
     settings: (args: {max_debris: number?, max_pieces: number?, network_kb: number?}) -> EntityId,
+}
+
+-- Vaisseaux spatiaux : orbites, amarrage, passagers
+declare space: {
+    -- Règle le ciel : "terre", "terre_lune" ou "petite" planète, lieu du centre du monde, temps accéléré en solo.
+    system: (args: {preset: string?, home: string?, latitude: number?, longitude: number?, warp: number?}) -> EntityId,
+    -- Crée ou modifie un vaisseau : "rocket", "shuttle" (pilotage facile), "lander" ou "station", au sol ou en orbite.
+    ship: (args: {id: EntityId?, kind: string?, name: string?, position: {number}?, orbit: {altitude: number, inclination: number?, ahead: number?}?, plan: {[string]: any}?, cabin: {[string]: any}?}) -> EntityId,
+    -- Pilote un vaisseau : but de l'ordinateur de bord ("orbit", "dock", "land" au point de départ ou à `at`, "undock", "stop") ou commandes à la main.
+    fly: (args: {id: EntityId, goal: string?, altitude: number?, target: EntityId?, at: {number}?, throttle: number?, slide: {number}?, turn: {number}?, hold: string?, heading: {number}?, separate: boolean?, keys: {string}?}) -> EntityId,
+    -- Fait monter une entité à bord ; elle y marche normalement, en vol aussi.
+    board: (who: EntityId, ship: EntityId, at: {number}?) -> EntityId,
+    -- Donne les commandes du vaisseau à quelqu'un déjà à bord, ou les lui retire avec false. Un joueur connecté pilote alors au clavier, à la manette ou au doigt.
+    pilot: (who: EntityId, on: boolean?) -> EntityId,
+    -- Fait descendre une entité au pied de son vaisseau posé.
+    leave: (who: EntityId) -> EntityId,
+    -- Vaisseau à bord duquel se trouve une entité, ou nil.
+    aboard: (who: EntityId) -> EntityId?,
+    -- Mesures d'un vaisseau : altitude, speed, orbit, fuel, delta_v, landed, docked_to, computer, helm (pilote)…
+    state: (ship: EntityId) -> {[string]: any},
 }
 
 -- Bâtiments qui portent une charge et s'effondrent, explosions, débris
@@ -887,7 +913,7 @@ declare plants: {
     -- Change l'arrosage, le sol, la repousse ou la distance d'affichage d'une plantation. Arguments : entity = ID de la plantation ; irrigation = arrosage par jour (mm) ; soil = sand, loam, clay ou rocky ; regrows = repousse seule ; draw_distance = distance d'affichage (m).
     set: (args: {entity: EntityId, irrigation: number?, soil: string?, regrows: boolean?, draw_distance: number?}) -> {irrigation: number, soil: string, regrows: boolean, draw_distance: number},
     -- Santé d'une plantation, à jour : par espèce, nombre, taille, étape (seed, growing, flowering, ripe, leafy, autumn, bare, dry), récolte possible ; eau du sol, neige, feuilles mortes. Arguments : entity = ID de la plantation ; x = limiter autour de ce point (X) ; z = limiter autour de ce point (Z) ; radius = rayon (m).
-    state: (args: {entity: EntityId, x: number?, z: number?, radius: number?}) -> {entity: EntityId, species: {{species: string, label: string, plants: number, height_m: number, green: number, stage: string, product: string, harvest_kg: number}}, soil_water_percent: number, snow_cm: number, dead_leaves_g_m2: number, grass_g_m2: number, irrigation: number, zones: number},
+    state: (args: {entity: EntityId, x: number?, z: number?, radius: number?}) -> {entity: EntityId, species: {{species: string, label: string, plants: number, height_m: number, green: number, stage: string, product: string, harvest_kg: number}}, soil_water_percent: number, snow_cm: number, dead_leaves_g_m2: number, grass_g_m2: number, irrigation: number, fire: {burning_m2: number, burnt_percent: number, power_mw: number, killed: number, crowns: boolean}?, fire_risk: {burns_percent: number, speed_m_min: number, flame_m: number, crowns: boolean, air_c: number, humidity_percent: number}, zones: number},
     -- Arrose une plantation, en entier ou autour d'un point. Arguments : entity = ID de la plantation ; mm = eau versée (1 mm = 1 litre par m² ; défaut 20) ; x = centre X ; z = centre Z ; radius = rayon (m).
     water: (args: {entity: EntityId, mm: number?, x: number?, z: number?, radius: number?}) -> {litres: number, zones: number},
     -- Récolte ce qui est mûr, en entier ou autour d'un point, et rend les kilos par produit. Les plantes d'un an sont coupées, les arbres restent. Arguments : entity = ID de la plantation ; x = centre X ; z = centre Z ; radius = rayon (m).
@@ -896,6 +922,10 @@ declare plants: {
     cut: (args: {entity: EntityId, species: string?, x: number?, z: number?, radius: number?}) -> {plants: number, wood_kg: number},
     -- Brûle une plantation, en entier ou autour d'un point : certaines espèces résistent, le reste repousse aux printemps suivants. Arguments : entity = ID de la plantation ; x = centre X ; z = centre Z ; radius = rayon (m).
     burn: (args: {entity: EntityId, x: number?, z: number?, radius: number?}) -> {burnt: number},
+    -- Met vraiment le feu : l'incendie avance seul selon l'herbe, les feuilles mortes, l'humidité, le vent et la pente, gagne les cimes des conifères, et s'arrête devant un terrain sans plantes, l'eau, la neige ou la pluie. plants.state donne fire et fire_risk. Le jeu doit tourner. Arguments : entity = ID de la plantation ; x = départ X (défaut : le centre) ; z = départ Z ; radius = rayon du départ (m, défaut 3).
+    ignite: (args: {entity: EntityId, x: number?, z: number?, radius: number?}) -> {cells: number, fire_risk: {burns_percent: number, speed_m_min: number, flame_m: number, crowns: boolean, air_c: number, humidity_percent: number}},
+    -- Éteint l'incendie d'une plantation, en entier ou autour d'un point. Un jet d'eau (spray.create) l'éteint aussi, comme en vrai. Arguments : entity = ID de la plantation ; x = centre X ; z = centre Z ; radius = rayon (m).
+    extinguish: (args: {entity: EntityId, x: number?, z: number?, radius: number?}) -> {cells: number},
     -- Ressème une plantation à la date du jour : mêmes espèces, ou d'autres. Ce qui poussait est retourné. Arguments : entity = ID de la plantation ; species = espèces, ex. ["corn"] ; density = multiplie la densité habituelle (défaut 1).
     sow: (args: {entity: EntityId, species: {any}?, density: number?}) -> {plants: number, species: {string}},
     -- Liste des espèces : nom, taille, densité, besoins en eau, gel supporté, produit.

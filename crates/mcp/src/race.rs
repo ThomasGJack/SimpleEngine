@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::With;
-use glam::Vec3;
+use glam::DVec3;
 use se_command::{Command, EntityId, assign_ids, existing_ids};
 use se_ecs::{Environment, Transform3d};
 use se_race::brief::{self, Brief, color_of};
@@ -16,12 +16,12 @@ use se_race::ground::sea_level;
 use se_race::layout::{TrackRequest, generate_nodes};
 use se_race::project::{self, HUD_FILE, MENU_FILE, SCENE_FILE, SERVER_FILE, build_project};
 use se_race::scene::{Rebuild, ground_of, node_of, rebuild_commands, track_points};
-use se_race::settings::{MAX_CARS, MAX_POINTS, default_cars, is_night};
+use se_race::settings::{Family, MAX_CARS, MAX_POINTS, WATER_WIDTH, default_grid, is_night};
 use se_race::sim::{TestDrive, test_drive, tune};
 use se_race::track::Node;
 use se_race::{
     CarSpec, CarStyle, Difficulty, Handling, Landscape, Phase, RaceGame, RaceMode, RaceState,
-    TrackPoint,
+    Suspension, TrackPoint,
 };
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -56,6 +56,7 @@ pub fn race_tool_defs() -> Vec<ToolDef> {
     let difficulty = names(Difficulty::ALL, Difficulty::name);
     let style = names(CarStyle::ALL, CarStyle::name);
     let handling = names(Handling::ALL, Handling::name);
+    let suspension = names(Suspension::ALL, Suspension::name);
     let weather =
         json!({ "type": "string", "enum": ["clear", "cloudy", "rain", "storm", "fog", "snow"] });
     let number = json!({ "type": "number" });
@@ -64,14 +65,14 @@ pub fn race_tool_defs() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "race_create",
-            description: "Une phrase → un jeu de voiture complet et jouable, sans code : circuit ou route, relief, décor, voitures, adversaires, menu, compteur, classement, sons, partie en réseau. Ex. « une course de 8 voitures sur une île », « échapper à la police en ville la nuit », « du drift en montagne avec une muscle car noire », « une course réaliste de rallye » (pneus, freins et dégâts simulés). Les autres arguments précisent ou corrigent ce que la phrase laisse libre. `notes` dans la réponse : ce que la phrase demande et que le jeu ne fait pas, à dire à l'utilisateur. L'IA fait un tour d'essai et règle les adversaires. Écrit la scène scenes/course.sescene et le projet, et remplace la scène ouverte (`confirm: true` si elle n'est pas vide). Ensuite : screenshot, race_control, puis race_track, race_rules, race_cars, race_scenery pour retoucher, build_game pour distribuer.",
+            description: "Une phrase → un jeu de course complet et jouable, sans code, en voiture, en moto ou en bateau : circuit ou route, relief, décor, véhicules, adversaires, menu, compteur, classement, sons, partie en réseau. Ex. « une course de 8 voitures sur une île », « échapper à la police en ville la nuit », « du drift en montagne avec une muscle car noire », « une course réaliste de rallye » (pneus, freins et dégâts simulés), « une course de 6 motos en montagne », « une course de bateaux autour d'une île », « 5 jet-skis à la plage » (circuit sur l'eau, entre des bouées), « une moto contre 3 voitures ». Les autres arguments précisent ou corrigent ce que la phrase laisse libre. `notes` dans la réponse : ce que la phrase demande et que le jeu ne fait pas, à dire à l'utilisateur. L'IA fait un tour d'essai et règle les adversaires. Écrit la scène scenes/course.sescene et le projet, et remplace la scène ouverte (`confirm: true` si elle n'est pas vide). Ensuite : screenshot, race_control, puis race_track, race_rules, race_cars, race_scenery pour retoucher, build_game pour distribuer.",
             schema: object(
                 json!({
                     "description": { "type": "string", "description": "Le jeu voulu, en langage courant" },
                     "title": { "type": "string" },
                     "mode": mode,
                     "laps": { "type": "integer", "minimum": 1, "maximum": 99 },
-                    "cars": { "type": "integer", "minimum": 1, "maximum": MAX_CARS, "description": "Voitures sur la grille, joueur compris" },
+                    "cars": { "type": "integer", "minimum": 1, "maximum": MAX_CARS, "description": "Véhicules sur la grille, joueur compris" },
                     "landscape": landscape,
                     "difficulty": difficulty,
                     "length": { "type": "number", "description": "Longueur de la route (m), 300 à 6000" },
@@ -85,7 +86,7 @@ pub fn race_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "race_track",
-            description: "Change le tracé du jeu de voiture. Nouveau tracé tiré au sort : `length` (m), `twisty` (0 larges courbes, 1 sinueux), `relief` (0 plat, 1 montées marquées), `seed`. Tracé dessiné : `points` [[x, y, z], …] (4 à 64, 25 m d'écart au moins, y = hauteur ; sur une île, un tracé dessiné sous la mer est remonté). Réglages gardés avec le tracé actuel si eux seuls sont donnés : `width` (m), `banking` (relevé des virages, degrés), `barriers`, `closed`. Refait la route, le relief et le décor, et rend un tour d'essai. Annulable.",
+            description: "Change le tracé du jeu de course. Nouveau tracé tiré au sort : `length` (m), `twisty` (0 larges courbes, 1 sinueux), `relief` (0 plat, 1 montées marquées), `seed`. Tracé dessiné : `points` [[x, y, z], …] (4 à 64, 25 m d'écart au moins, y = hauteur ; sur une île, un tracé dessiné sous la mer est remonté ; pour des bateaux la hauteur est ignorée). Réglages gardés avec le tracé actuel si eux seuls sont donnés : `width` (m), `banking` (relevé des virages, degrés), `barriers`, `closed`. Refait la route, le relief et le décor, et rend un tour d'essai. Annulable.",
             schema: object(
                 json!({
                     "length": number, "twisty": number, "relief": number,
@@ -129,13 +130,13 @@ pub fn race_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "race_cars",
-            description: "Change les voitures : `count` (nombre sur la grille), et pour la voiture `car` (0 = joueur, défaut ; \"all\" = toutes, \"opponents\" = adversaires) : `name`, `style`, `color` (rouge, bleu… ou #rrggbb), `handling` (facile, normale, glissante, realiste : pneus, suspension, freins, moteur, boîte et dégâts simulés), `max_speed` (km/h), `model` (.glb des assets à la place du modèle fourni, \"\" pour y revenir). Ex. « une petite sportive rouge facile à conduire » → style sportive, color rouge, handling facile. Annulable.",
+            description: "Change les voitures, motos ou bateaux : `count` (nombre sur la grille), et pour la voiture `car` (0 = joueur, défaut ; \"all\" = toutes, \"opponents\" = adversaires) : `name`, `style`, `color` (rouge, bleu… ou #rrggbb), `handling` (facile, normale, glissante, realiste : pneus, suspension, freins, moteur, boîte et dégâts simulés), `suspension` (souple : la caisse plonge et penche davantage ; normale ; ferme : elle reste à plat), `max_speed` (km/h), `model` (.glb des assets à la place du modèle fourni, \"\" pour y revenir ; ses roues tournent et braquent si leurs objets s'appellent wheel_fl, wheel_fr, wheel_rl et wheel_rr). Ex. « une petite sportive rouge facile à conduire » → style sportive, color rouge, handling facile. Motos : moto, moto-sport, moto-cross, scooter, mélangeables avec des voitures. Bateaux : hors-bord, vedette, jet-ski ; donner un bateau au joueur ou à `all` met tout le monde sur l'eau et le circuit entre des bouées (tracé gardé s'il reste praticable), une voiture ou une moto ramène sur la terre. Annulable.",
             schema: object(
                 json!({
                     "count": { "type": "integer", "minimum": 1, "maximum": MAX_CARS },
                     "car": { "description": "Numéro, nom du pilote, \"all\" ou \"opponents\"" },
                     "name": { "type": "string" }, "style": style,
-                    "color": { "type": "string" }, "handling": handling,
+                    "color": { "type": "string" }, "handling": handling, "suspension": suspension,
                     "max_speed": number, "model": { "type": "string" }
                 }),
                 &[],
@@ -144,7 +145,7 @@ pub fn race_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "race_scenery",
-            description: "Change le paysage du jeu de voiture : `landscape`, `decor` (densité 0 à 1), `seed` (autre relief et autre décor), `time_of_day` (0 à 24 h), `weather`, `lights` (route éclairée ; suit l'heure sans ce réglage). Les objets ajoutés à la main restent en place. Annulable.",
+            description: "Change le paysage du jeu de course : `landscape`, `decor` (densité 0 à 1), `seed` (autre relief et autre décor), `time_of_day` (0 à 24 h), `weather`, `lights` (route éclairée ; suit l'heure sans ce réglage). Les objets ajoutés à la main restent en place. Annulable.",
             schema: object(
                 json!({
                     "landscape": landscape, "decor": number,
@@ -181,7 +182,7 @@ pub fn race_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "race_status",
-            description: "État du jeu de voiture : réglages, points de la route (index, position, largeur), voitures, étape de la partie, classement et temps.",
+            description: "État du jeu de course : réglages, points de la route (index, position, largeur), véhicules, étape de la partie, classement et temps.",
             schema: object(json!({}), &[]),
             permission: Read,
         },
@@ -216,7 +217,7 @@ struct TrackArgs {
     twisty: Option<f32>,
     relief: Option<f32>,
     seed: Option<u64>,
-    points: Option<Vec<[f32; 3]>>,
+    points: Option<Vec<[f64; 3]>>,
     width: Option<f32>,
     banking: Option<f32>,
     barriers: Option<bool>,
@@ -228,8 +229,8 @@ struct TrackArgs {
 struct PointArgs {
     index: usize,
     action: Option<String>,
-    position: Option<[f32; 3]>,
-    offset: Option<[f32; 3]>,
+    position: Option<[f64; 3]>,
+    offset: Option<[f64; 3]>,
     width: Option<f32>,
     bank: Option<f32>,
 }
@@ -257,6 +258,7 @@ struct CarsArgs {
     style: Option<CarStyle>,
     color: Option<String>,
     handling: Option<Handling>,
+    suspension: Option<Suspension>,
     max_speed: Option<f32>,
     model: Option<String>,
 }
@@ -312,8 +314,11 @@ const DRY: f32 = 2.0;
 
 /// Point le plus bas, si la mer passe au-dessus de lui ou l'effleure.
 fn under_the_sea(game: &RaceGame, nodes: &[Node]) -> Option<usize> {
+    if game.on_water() {
+        return None;
+    }
     let sea = sea_level(game.landscape)?;
-    let height = |n: &Node| n.position.y;
+    let height = |n: &Node| n.position.y as f32;
     let (index, low) = nodes
         .iter()
         .enumerate()
@@ -327,12 +332,72 @@ fn lift_above_sea(game: &RaceGame, nodes: &mut [Node]) -> bool {
     let (Some(sea), Some(low)) = (sea_level(game.landscape), under_the_sea(game, nodes)) else {
         return false;
     };
-    let lift = sea + DRY - nodes[low].position.y;
+    let lift = f64::from(sea + DRY) - nodes[low].position.y;
     for node in nodes {
         node.position.y += lift;
     }
     true
 }
+
+/// Famille du véhicule du joueur.
+fn family(game: &RaceGame) -> Family {
+    game.cars.first().map_or(Family::Car, |c| c.style.family())
+}
+
+/// L'IA finit un tour de ce tracé.
+fn drivable(game: &RaceGame, nodes: &[Node]) -> bool {
+    ground_of(game, nodes)
+        .is_ok_and(|ground| test_drive(&ground, &game.cars[0].params(), 0.8, 1).finished)
+}
+
+/// Le jeu passe de la terre à l'eau, ou l'inverse : tous les véhicules suivent celui du joueur,
+/// la largeur aussi, et le tracé est gardé s'il reste praticable. Rend le nouveau tracé.
+fn change_ground(
+    before: &RaceGame,
+    game: &mut RaceGame,
+    nodes: &[Node],
+) -> Result<Vec<Node>, String> {
+    let water = game.on_water();
+    let (lead, count) = (game.cars[0].clone(), game.cars.len());
+    let grid = default_grid(count, family(game));
+    for (car, fresh) in game.cars.iter_mut().zip(grid) {
+        if (car.style.family() == Family::Boat) != water {
+            car.style = lead.style;
+            car.max_speed_kmh = lead.max_speed_kmh;
+            car.model = None;
+            if car.color.eq_ignore_ascii_case(POLICE_COLOR) && game.mode != RaceMode::Pursuit {
+                car.color = fresh.color;
+            }
+        }
+    }
+    let mut nodes = nodes.to_vec();
+    game.width = if water { WATER_WIDTH } else { 12.0 };
+    for node in &mut nodes {
+        node.width = game.width;
+        node.bank = None;
+    }
+    lift_above_sea(game, &mut nodes);
+    if drivable(game, &nodes) {
+        return Ok(nodes);
+    }
+    let length = ground_of(before, &nodes).map_or(1800.0, |g| g.track.length);
+    for attempt in 0..6 {
+        let request = TrackRequest {
+            length: length.clamp(25.0 * game.width, 6000.0),
+            twisty: if water { 0.35 } else { 0.5 },
+            relief: 0.45,
+            seed: game.seed + attempt,
+        };
+        let nodes = project::rounded(generate_nodes(&request, game).map_err(|e| e.to_string())?);
+        if drivable(game, &nodes) {
+            return Ok(nodes);
+        }
+    }
+    Err("rien n'a changé : aucun circuit praticable trouvé pour ces véhicules ; refaire le tracé avec race_track, puis réessayer".to_owned())
+}
+
+/// Couleur des voitures de police.
+const POLICE_COLOR: &str = "#f1f1ee";
 
 /// Points de la route, à recréer dans l'ordre.
 fn point_commands(old: &[(EntityId, TrackPoint, Transform3d)], new: &[Node]) -> Vec<Command> {
@@ -434,8 +499,8 @@ impl ToolContext<'_> {
             let _ = se_race::return_to_menu(&mut self.engine.world);
         }
         // Un titre donné d'office suit le jeu ; un titre choisi reste.
-        if game.title == brief::title(open.game.mode, open.game.landscape) {
-            game.title = brief::title(game.mode, game.landscape);
+        if game.title == brief::title(open.game.mode, open.game.landscape, family(&open.game)) {
+            game.title = brief::title(game.mode, game.landscape, family(&game));
         }
         if game.cars.len() != open.game.cars.len()
             && let Ok(text) = std::fs::read_to_string(self.race_file(SERVER_FILE))
@@ -749,7 +814,7 @@ impl ToolContext<'_> {
             let mut nodes: Vec<Node> = points
                 .into_iter()
                 .map(|p| Node {
-                    position: Vec3::from(p),
+                    position: DVec3::from(p),
                     width: game.width,
                     bank: None,
                 })
@@ -765,7 +830,12 @@ impl ToolContext<'_> {
                 relief: a.relief.unwrap_or(0.45),
                 seed: a.seed.unwrap_or(game.seed),
             };
-            project::rounded(generate_nodes(&request, &game).map_err(|e| e.to_string())?)
+            let mut nodes = generate_nodes(&request, &game).map_err(|e| e.to_string())?;
+            // Le nouveau tracé reste dans la même région du monde.
+            for node in &mut nodes {
+                node.position += old.track.origin;
+            }
+            project::rounded(nodes)
         } else if a.width.is_none()
             && a.banking.is_none()
             && a.barriers.is_none()
@@ -784,7 +854,7 @@ impl ToolContext<'_> {
         // Points gardés : les réglages de chacun aussi.
         let kept = !drawn && nodes.len() == open.points.len() && {
             let same = |(n, (_, _, t)): (&Node, &(EntityId, TrackPoint, Transform3d))| {
-                n.position == t.translation
+                n.position == t.position()
             };
             nodes.iter().zip(&open.points).all(same)
         };
@@ -833,10 +903,10 @@ impl ToolContext<'_> {
             "move" => {
                 let mut t = transform;
                 if let Some(p) = a.position {
-                    t.translation = Vec3::from(p);
+                    t.set_position(DVec3::from(p));
                 }
                 if let Some(o) = a.offset {
-                    t.translation += Vec3::from(o);
+                    t.set_position(t.position() + DVec3::from(o));
                 }
                 let p = TrackPoint {
                     index: point.index,
@@ -869,17 +939,14 @@ impl ToolContext<'_> {
                 } else {
                     (nodes[a.index].position + next.position) * 0.5
                 };
-                let position =
-                    a.position.map_or(middle, Vec3::from) + a.offset.map_or(Vec3::ZERO, Vec3::from);
+                let position = a.position.map_or(middle, DVec3::from)
+                    + a.offset.map_or(DVec3::ZERO, DVec3::from);
                 let p = TrackPoint {
                     index: a.index as u32 + 1,
                     width: a.width,
                     bank: a.bank,
                 };
-                let t = Transform3d {
-                    translation: position,
-                    ..Transform3d::default()
-                };
+                let t = Transform3d::at(position);
                 nodes.insert(a.index + 1, node_of(&open.game, &p, &t));
                 renumber(&mut extra, a.index + 1, 1);
                 let point = json!({
@@ -1035,6 +1102,12 @@ impl ToolContext<'_> {
                 car.name.clone_from(name);
             }
             if let Some(style) = a.style {
+                // La vitesse d'une voiture ne va pas à un scooter ni à un bateau.
+                if style != car.style
+                    && (style.family(), car.style.family()) != (Family::Car, Family::Car)
+                {
+                    car.max_speed_kmh = None;
+                }
                 car.style = style;
             }
             if let Some(color) = &color {
@@ -1042,6 +1115,9 @@ impl ToolContext<'_> {
             }
             if let Some(handling) = a.handling {
                 car.handling = handling;
+            }
+            if let Some(suspension) = a.suspension {
+                car.suspension = suspension;
             }
             if let Some(speed) = a.max_speed {
                 car.max_speed_kmh = Some(speed);
@@ -1064,24 +1140,30 @@ impl ToolContext<'_> {
         }
         if game.cars == open.game.cars {
             return Err(
-                "rien à changer : donner count, name, style, color, handling, max_speed ou model"
+                "rien à changer : donner count, name, style, color, handling, suspension, max_speed ou model"
                     .to_owned(),
             );
         }
         // La taille de la grille change le décor du départ ; une couleur, non.
-        let what = if game.cars.len() == open.game.cars.len() {
+        let mut what = if game.cars.len() == open.game.cars.len() {
             Rebuild::Cars
         } else {
             Rebuild::All
         };
-        let nodes = open.nodes();
+        let mut nodes = open.nodes();
+        let mut extra = Vec::new();
+        if game.on_water() != open.game.on_water() {
+            what = Rebuild::All;
+            nodes = change_ground(&open.game, &mut game, &nodes)?;
+            extra = point_commands(&open.points, &nodes);
+        }
         self.race_apply(
             (client, "race_cars"),
             &open,
             game,
             &nodes,
             Some(what),
-            Vec::new(),
+            extra,
         )
     }
 
@@ -1138,10 +1220,8 @@ impl ToolContext<'_> {
         let mut nodes = open.nodes();
         if lift_above_sea(&game, &mut nodes) {
             for ((id, _, t), node) in open.points.iter().zip(&nodes) {
-                let t = Transform3d {
-                    translation: node.position,
-                    ..*t
-                };
+                let mut t = *t;
+                t.set_position(node.position);
                 extra.push(set(
                     *id,
                     "Transform3d",
@@ -1361,18 +1441,23 @@ fn suit_cars(game: &mut RaceGame, before: RaceMode) -> Result<(), String> {
     if game.cars.len() == 1 && wanted > 1 {
         resize_cars(game, wanted)?;
     }
-    let ordinary = default_cars(game.cars.len());
+    let water = game.on_water();
+    let ordinary = default_grid(game.cars.len(), family(game));
     for (i, car) in game.cars.iter_mut().enumerate().skip(1) {
         // Un modèle du projet est un choix : il reste.
         if car.model.is_some() {
             continue;
         }
         if game.mode == RaceMode::Pursuit {
-            car.style = CarStyle::Police;
-            "#f1f1ee".clone_into(&mut car.color);
+            if !water {
+                car.style = CarStyle::Police;
+                car.max_speed_kmh = None;
+            }
+            POLICE_COLOR.clone_into(&mut car.color);
             car.name = format!("Police {i}");
-        } else if before == RaceMode::Pursuit && car.style == CarStyle::Police {
+        } else if before == RaceMode::Pursuit && car.color == POLICE_COLOR {
             car.style = ordinary[i].style;
+            car.max_speed_kmh = ordinary[i].max_speed_kmh;
             car.color.clone_from(&ordinary[i].color);
             car.name.clone_from(&ordinary[i].name);
         }
@@ -1388,12 +1473,22 @@ fn resize_cars(game: &mut RaceGame, count: usize) -> Result<(), String> {
     let old = game.cars.len();
     if count > old {
         let model = game.cars.last().cloned().unwrap_or_default();
-        game.cars
-            .extend(default_cars(count).into_iter().skip(old).map(|c| CarSpec {
-                style: if old > 1 { model.style } else { c.style },
-                handling: model.handling,
-                ..c
-            }));
+        game.cars.extend(
+            default_grid(count, model.style.family())
+                .into_iter()
+                .skip(old)
+                .map(|c| CarSpec {
+                    style: if old > 1 { model.style } else { c.style },
+                    max_speed_kmh: if old > 1 {
+                        model.max_speed_kmh
+                    } else {
+                        c.max_speed_kmh
+                    },
+                    handling: model.handling,
+                    suspension: model.suspension,
+                    ..c
+                }),
+        );
     }
     game.cars.truncate(count);
     Ok(())

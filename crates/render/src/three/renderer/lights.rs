@@ -128,30 +128,33 @@ pub(super) fn capture_set(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
     shader: &wgpu::ShaderModule,
-) -> [wgpu::RenderPipeline; 2] {
-    let targets = [
-        Some(wgpu::ColorTargetState {
-            format: HDR_FORMAT,
-            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-            write_mask: wgpu::ColorWrites::ALL,
-        }),
-        None,
-    ];
-    let make = |label: &str, vs: &str, skinned: bool| {
-        make_pipeline(
-            device,
-            label,
-            layout,
-            (shader, vs),
-            (skinned, 1),
-            Some(wgpu::FragmentState {
-                module: shader,
-                entry_point: Some("fs_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &targets,
-            }),
-            (wgpu::DepthBiasState::default(), true, None),
-        )
+) -> [Later<wgpu::RenderPipeline>; 2] {
+    let make = |label: &'static str, vs: &'static str, skinned: bool| {
+        let (device, layout, shader) = (device.clone(), layout.clone(), shader.clone());
+        Later::new(move || {
+            let targets = [
+                Some(wgpu::ColorTargetState {
+                    format: HDR_FORMAT,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                }),
+                None,
+            ];
+            make_pipeline(
+                &device,
+                label,
+                &layout,
+                (&shader, vs),
+                (skinned, 1),
+                Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_main"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &targets,
+                }),
+                (wgpu::DepthBiasState::default(), true, None),
+            )
+        })
     };
     [
         make("se_render.probe_capture", "vs_main", false),
@@ -165,6 +168,8 @@ pub(super) struct LightingPlan {
     /// (emplacement, matrice) des passes d'ombre.
     pub(super) shadow_views: Vec<(u32, [[f32; 4]; 4])>,
     pub(super) cascade_count: u32,
+    /// Carte de l'abri de la pluie, s'il en faut une.
+    pub(super) cover: Option<CoverView>,
     /// Matrice de la dernière cascade (ombre simple des foules).
     pub(super) last_cascade: Mat4,
     /// (couche de la carte des lumières ponctuelles, emplacement de la matrice).
@@ -490,6 +495,16 @@ impl Renderer3d {
             }
         }
 
+        // Abri de la pluie : une vue de dessus.
+        let cover = CoverView::of(frame, self.origin);
+        if self.cover.prepare(gpu, cover) {
+            self.groups_dirty = true;
+            self.shadow_cache.clear();
+        }
+        if let Some(cover) = cover {
+            shadow_views.push((COVER_SLOT, cover.view_proj().to_cols_array_2d()));
+        }
+
         // GI par sondes : grille ajustée à la scène, mise à jour progressive.
         let gi_on = settings.gi.enabled && !empty;
         let mut gi_probes = Vec::new();
@@ -648,6 +663,7 @@ impl Renderer3d {
             uniform,
             shadow_views,
             cascade_count: cascades.len() as u32,
+            cover,
             last_cascade: cascades.last().map_or(Mat4::IDENTITY, |c| c.view_proj),
             point_passes,
             cascade_info: cascades.iter().map(|c| (c.center, c.radius)).collect(),
@@ -724,6 +740,12 @@ impl Renderer3d {
                         index: slot as usize,
                         center,
                         radius,
+                    }
+                } else if slot == COVER_SLOT {
+                    ShadowKind::Cascade {
+                        index: usize::MAX,
+                        center: plan.cover?.center,
+                        radius: CoverView::HALF,
                     }
                 } else {
                     let layer = plan.point_passes.iter().find(|(_, s)| *s == slot)?.0;

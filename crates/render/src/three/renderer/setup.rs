@@ -226,8 +226,8 @@ impl Renderer3d {
             },
         );
         let view_buffer = slot_buffer(device, "se_render.views3d", VIEW_SLOTS);
-        // Phase 93 : un emplacement de plus pour la pré-passe des occulteurs.
-        let shadow_buffer = slot_buffer(device, "se_render.shadow_views", SHADOW_SLOTS + 1);
+        // Un emplacement de plus pour la pré-passe des occulteurs (phase 93) et un pour l'abri.
+        let shadow_buffer = slot_buffer(device, "se_render.shadow_views", COVER_SLOT + 1);
         let gi_params = slot_buffer(device, "se_render.gi_params", MAX_GI_PROBES / GI_CHUNK);
         let lights_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("se_render.lights3d"),
@@ -238,6 +238,7 @@ impl Renderer3d {
         let sun_shadows = DepthArray::new(device, "se_render.sun_shadows", 1, 1);
         let sun_tint = TintArray::new(device, 1, 1);
         let point_shadows = DepthArray::new(device, "se_render.point_shadows", 1, 6);
+        let cover = CoverMap::new(device);
         let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("se_render.shadow_sampler"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -345,17 +346,15 @@ impl Renderer3d {
                 &morph_pipeline_layout,
                 &glass_pipeline_layout,
             );
-            both(
-                || pbr_set(device, layouts, &shader, variant),
-                || {
-                    both(
-                        || outline_set(device, &pipeline_layout, &shader, 1),
-                        || capture_set(device, &pipeline_layout, &shader),
-                    )
-                },
+            let mut base = PbrSets::new();
+            add_pbr_set(&mut base, device, layouts, &shader, variant);
+            (
+                base,
+                outline_set(device, &pipeline_layout, &shader, 1),
+                capture_set(device, &pipeline_layout, &shader),
             )
         };
-        let ((lueur, rt), ((base, (outlines, capture_pipelines)), others)) = both(
+        let ((lueur, rt), ((base, outlines, capture_pipelines), others)) = both(
             || {
                 both(
                     || LueurRenderer::new(gpu, gpu.ray_tracing().ray_query),
@@ -422,7 +421,6 @@ impl Renderer3d {
         );
         let ((post, effects), ((maille, massive), (nature, (upscaler, volumes)))) = others;
         let post = post?;
-        let base = vec![(variant, base)];
         let outlines = vec![(1, outlines)];
         let myriade = MyriadeGpu::new(device);
         myriade.write_lobes(&gpu.queue);
@@ -449,6 +447,7 @@ impl Renderer3d {
                 lueur: lueur.bindings(),
                 myriade: &myriade,
                 clouds: clouds.shade(),
+                cover: cover.bindings(),
             },
         );
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -467,6 +466,7 @@ impl Renderer3d {
         let white = white_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let instance_capacity = 64;
         let instances = Self::create_instance_buffer(device, instance_capacity);
+        let vault = Vault::new(gpu, nature.shared().0, clouds.shared().0);
         Ok(Self {
             base_module: shader,
             base,
@@ -508,6 +508,7 @@ impl Renderer3d {
             sun_tint_pipelines,
             sun_cascades: 1,
             point_shadows,
+            cover,
             sh_view,
             _sh_texture: sh_texture,
             env: None,
@@ -554,6 +555,7 @@ impl Renderer3d {
             hlod_scratch: Vec::new(),
             nature,
             clouds,
+            vault,
             wind,
             liquid: None,
             lueur,
@@ -582,6 +584,8 @@ impl Renderer3d {
             shadow_pipeline_layout,
             occlusion_pause: 0,
             prepared_msaa: None,
+            background: BackgroundWork::default(),
+            background_planned: false,
             loading_frame: true,
             pipeline_stutters: 0,
             myriade,
@@ -618,20 +622,35 @@ impl Renderer3d {
             lueur: self.lueur.bindings(),
             myriade: &self.myriade,
             clouds: self.clouds.shade(),
+            cover: self.cover.bindings(),
         }
     }
 
     /// Phase 120 : crée d'avance tous les pipelines qu'une partie peut demander avec
-    /// `settings` : passes à l'échantillonnage MSAA choisi et sans MSAA (dernier palier de la
-    /// qualité automatique), ciel, herbe et eau, foule, Maille. Appelé tout seul avant la
-    /// première image continue ; sans effet ensuite tant que les réglages ne changent pas.
-    /// À appeler pendant un écran de chargement pour choisir le moment.
+    /// `settings`, et attend. À appeler pendant un écran de chargement ; sinon, le moteur crée
+    /// ce que montre la première image, puis le reste à côté du jeu.
     pub fn prepare_pipelines(&mut self, gpu: &GpuContext, settings: &PostSettings) {
+        self.plan_pipelines(gpu, settings);
+        self.start_background();
+        self.finish_pipelines();
+    }
+
+    /// Attend la fin des créations lancées à côté du jeu depuis la deuxième image.
+    pub fn finish_pipelines(&mut self) {
+        self.background.finish();
+    }
+
+    /// Prévoit les pipelines d'une partie avec `settings` : passes à l'échantillonnage MSAA
+    /// choisi et sans MSAA (dernier palier de la qualité automatique), ciel, herbe et eau,
+    /// foule, Maille. Les plus longs ([`Later`]) attendent d'être utiles. Sans effet tant que
+    /// les réglages ne changent pas.
+    pub(super) fn plan_pipelines(&mut self, gpu: &GpuContext, settings: &PostSettings) {
         let msaa = self.post.msaa_for(settings.msaa);
         if self.prepared_msaa == Some(msaa) {
             return;
         }
         self.prepared_msaa = Some(msaa);
+        self.background_planned = true;
         self.crowd.get_or_insert_with(|| {
             CrowdRenderer::new(gpu, &self.scene_layout, &self.shadow_layout)
         });
@@ -646,6 +665,9 @@ impl Renderer3d {
             if let Some(liquid) = &mut self.liquid {
                 liquid.ensure_pipelines(&gpu.device, samples);
             }
+            if settings.sky.enabled {
+                self.vault.wake(&gpu.device, false, samples);
+            }
         }
         // Pas de saccade quand apparaît le premier objet à couches ou à style.
         self.ensure_pbr(
@@ -655,6 +677,36 @@ impl Renderer3d {
                 layers_and_style: true,
             },
         );
+    }
+
+    /// Lance à côté du jeu la création des pipelines prévus que rien n'a encore demandés.
+    pub(super) fn start_background(&mut self) {
+        if !std::mem::take(&mut self.background_planned) {
+            return;
+        }
+        let mut jobs = Vec::new();
+        let custom = self.custom.values().map(|c| &c.pipelines);
+        let traced = self.rt.iter().map(|rt| &rt.pipelines);
+        for (variant, set) in std::iter::once(&self.base)
+            .chain(custom)
+            .chain(traced)
+            .flatten()
+        {
+            // Un réglage abandonné ne reviendra sans doute pas.
+            if variant.samples == 1 || Some(variant.samples) == self.prepared_msaa {
+                set.plan(&mut jobs);
+            }
+        }
+        for slot in &self.capture_pipelines {
+            slot.plan(&mut jobs);
+        }
+        if let Some(crowd) = &self.crowd {
+            crowd.plan(&mut jobs);
+        }
+        if let Some(liquid) = &self.liquid {
+            liquid.plan(&mut jobs);
+        }
+        self.background.run(jobs);
     }
 
     /// Phase 147 : dessine `frame` hors écran et attend le GPU. Les shaders sont ensuite
@@ -702,22 +754,19 @@ impl Renderer3d {
             &self.pbr_morph_layout,
             &self.pbr_glass_layout,
         );
-        if for_variant(&self.base, variant).is_none() {
-            let set = pbr_set(device, layouts, &self.base_module, variant);
-            self.base.push((variant, set));
-        }
+        add_pbr_set(&mut self.base, device, layouts, &self.base_module, variant);
         for custom in self.custom.values_mut() {
-            if for_variant(&custom.pipelines, variant).is_none() {
-                let set = pbr_set(device, layouts, &custom.module, variant);
-                custom.pipelines.push((variant, set));
-            }
+            add_pbr_set(
+                &mut custom.pipelines,
+                device,
+                layouts,
+                &custom.module,
+                variant,
+            );
         }
-        if let Some(rt) = self.rt.as_mut()
-            && for_variant(&rt.pipelines, variant).is_none()
-        {
+        if let Some(rt) = self.rt.as_mut() {
             let layouts = (&rt.layouts.0, &rt.layouts.1, &rt.layouts.2);
-            let set = pbr_set(device, layouts, &rt.module, variant);
-            rt.pipelines.push((variant, set));
+            add_pbr_set(&mut rt.pipelines, device, layouts, &rt.module, variant);
         }
     }
 

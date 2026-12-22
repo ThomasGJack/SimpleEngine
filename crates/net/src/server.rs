@@ -57,7 +57,8 @@ use crate::interest::{AutoReach, InterestLayer, NetAudible, NetReach, ViewPoint,
 use crate::interpolation::NetPose;
 use crate::layer::{DEFAULT_LAYER, Layer};
 use crate::movement::{
-    MoveInput, NetId, Player, Replicated, apply_input, plane_of, player_color, walk_freely,
+    AlsoSees, MoveInput, NetId, Player, Replicated, apply_input, plane_of, player_color,
+    walk_freely,
 };
 use crate::priority::{NetImportance, default_importance, priority_gain_sq};
 use crate::protocol::{
@@ -160,6 +161,10 @@ const COMPONENT_CHECK_TICKS: u32 = 4;
 const FAR_POSE_TICKS: u32 = 5 * COMPONENT_CHECK_TICKS;
 /// Octets d'un objet dans une trame d'orientations, en moyenne.
 const TILT_BYTES: usize = 7;
+/// Frémissement d'un corps posé (m et degrés) : en dessous, il ne bouge pas. À 100 m du pivot,
+/// 0,005° font 9 mm, comme l'arrondi des instantanés.
+const QUIVER_METRES: f32 = 0.0002;
+const QUIVER_DEGREES: f32 = 0.005;
 /// Ticks sans déplacement avant qu'un avatar 3D passe « immobile » (200 ms à 20 Hz).
 pub const MOVING_HOLD_TICKS: u8 = 4;
 /// Surcoût estimé par paquet (UDP + IP + `netcode` + `renet2`), pour les mesures de débit.
@@ -512,6 +517,11 @@ struct Tracked {
     still_ticks: u8,
     /// A tourné pendant ce tick.
     turning: bool,
+    /// Pose 3D retenue pour juger l'arrêt : un corps posé frémit sans fin de quelques microns,
+    /// il doit quand même compter comme arrêté.
+    settled: Option<Transform3d>,
+    /// Dernière pose exacte choisie pour l'envoi.
+    posed: Option<Transform3d>,
     /// Dernière rotation complète et taille, pour un objet 3D.
     tilt: Option<(Vec3, Vec3)>,
     /// Penche ou change de taille : ticks depuis le dernier changement. `None` : jamais.
@@ -547,10 +557,12 @@ struct NetLinks {
 }
 
 impl Tracked {
-    /// Un spectateur de la cellule `cell` connaît-il cette entité ? `radius` : cellules de la
-    /// zone d'intérêt.
-    fn in_view(&self, cell: Cell, radius: i32) -> bool {
-        AoiGrid::cell_distance(self.cell, cell) <= radius.saturating_add(self.reach)
+    /// Un spectateur de la cellule `cell`, qui regarde aussi autour de `second`, connaît-il
+    /// cette entité ? `radius` : cellules de la zone d'intérêt.
+    fn in_view(&self, cell: Cell, second: Option<Cell>, radius: i32) -> bool {
+        let radius = radius.saturating_add(self.reach);
+        let close = |to: Cell| AoiGrid::cell_distance(self.cell, to) <= radius;
+        close(cell) || second.is_some_and(close)
     }
 }
 
@@ -696,6 +708,8 @@ struct Viewer {
     known: IdMap<Known>,
     /// Cellule au tick précédent (`None` : zone d'intérêt à recalculer entièrement).
     cell: Option<Cell>,
+    /// Cellule du second point de vue ([`AlsoSees`], phase 170).
+    second: Option<Cell>,
     /// Octets par tick sur la dernière seconde (tampon circulaire).
     bytes: Vec<u32>,
     ticks_seen: u32,
@@ -730,6 +744,7 @@ impl Viewer {
             fall: None,
             known: IdMap::default(),
             cell: None,
+            second: None,
             bytes: vec![0; ring.max(1)],
             ticks_seen: 0,
             layer: DEFAULT_LAYER,
@@ -1154,6 +1169,18 @@ impl NetServer {
         &self.web.access
     }
 
+    /// Adresse par laquelle un autre ordinateur du même réseau rejoint ce serveur ; `None` s'il
+    /// n'écoute que cet ordinateur ou si la machine n'a pas de réseau.
+    #[must_use]
+    pub fn lan_addr(&self) -> Option<SocketAddr> {
+        let port = self.local_addr()?.port();
+        if self.config.bind.is_unspecified() {
+            local_interface_addrs(port).ok()?.first().copied()
+        } else {
+            (!self.config.bind.is_loopback()).then(|| SocketAddr::new(self.config.bind, port))
+        }
+    }
+
     /// Adresse UDP locale réellement ouverte.
     #[must_use]
     pub fn local_addr(&self) -> Option<SocketAddr> {
@@ -1225,8 +1252,13 @@ impl NetServer {
             };
             // Le lacet seul voyage déjà dans les instantanés.
             let now = (Vec3::new(pose.rotation.x, 0.0, pose.rotation.z), pose.scale);
-            let changed = t.tilt.is_some_and(|old| old != now);
-            t.tilt = Some(now);
+            // Comparée à la dernière orientation retenue : un mouvement lent finit par compter.
+            let changed = t.tilt.is_some_and(|old| {
+                old.1 != now.1 || (old.0 - now.0).abs().max_element() > QUIVER_DEGREES
+            });
+            if changed || t.tilt.is_none() {
+                t.tilt = Some(now);
+            }
             if changed {
                 let free = !self.links.parent.contains_key(net_id)
                     && !self.viewers.contains_key(net_id)
@@ -2866,9 +2898,17 @@ impl NetServer {
             let avatar_flag = if avatar { FLAG_AVATAR } else { 0 };
             match self.tracked.get_mut(&net_id) {
                 Some(entry) => {
-                    let moved_now = entry.position != transform.translation
-                        || entry.height != height
-                        || entry.fine != fine;
+                    let pose = world.get::<Transform3d>(entity);
+                    let quivers = matches!(
+                        (&entry.settled, pose), (Some(old), Some(new)) if barely_moved(old, new)
+                    );
+                    if !quivers {
+                        entry.settled = pose.copied();
+                    }
+                    let moved_now = !quivers
+                        && (entry.position != transform.translation
+                            || entry.height != height
+                            || entry.fine != fine);
                     entry.still_ticks = if moved_now {
                         0
                     } else {
@@ -2895,7 +2935,7 @@ impl NetServer {
                     entry.importance =
                         forced.unwrap_or_else(|| default_importance(is_player, entry.idle_ticks));
                     entry.entity = entity;
-                    entry.turning = entry.rotation != transform.rotation;
+                    entry.turning = !quivers && entry.rotation != transform.rotation;
                     entry.position = transform.translation;
                     entry.rotation = transform.rotation;
                     entry.height = height;
@@ -2927,6 +2967,8 @@ impl NetServer {
                             tilt: None,
                             tilting: None,
                             turning: false,
+                            settled: None,
+                            posed: None,
                             key,
                             cell,
                             layer,
@@ -3004,7 +3046,14 @@ impl NetServer {
                 || tracked.reach > 0
             {
                 for name in ["Transform3d", "Transform"] {
-                    let pose = if exact {
+                    // Un frémissement ne renvoie pas la pose.
+                    let kept = tracked.components.contains_key(name)
+                        && matches!(
+                            (&tracked.posed, world.get::<Transform3d>(tracked.entity)),
+                            (Some(old), Some(new)) if barely_moved(old, new)
+                        );
+                    let pose = if exact && !kept {
+                        tracked.posed = world.get::<Transform3d>(tracked.entity).copied();
                         registry.get(world, tracked.entity, name).ok().flatten()
                     } else {
                         tracked.components.get(name).cloned()
@@ -3261,6 +3310,16 @@ fn local_interface_addrs(port: u16) -> std::io::Result<Vec<SocketAddr>> {
     } else {
         vec![SocketAddr::new(ip, port)]
     })
+}
+
+/// `true` si l'écart entre deux poses n'est qu'un frémissement.
+fn barely_moved(old: &Transform3d, new: &Transform3d) -> bool {
+    old.scale == new.scale
+        && ((new.translation - old.translation) + (new.fine - old.fine))
+            .abs()
+            .max_element()
+            <= QUIVER_METRES
+        && (new.rotation - old.rotation).abs().max_element() <= QUIVER_DEGREES
 }
 
 fn has_pose(components: &SerializedComponents) -> bool {

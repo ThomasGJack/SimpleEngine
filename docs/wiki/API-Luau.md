@@ -17,8 +17,9 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [gas](#gas) : Gaz réels : pression, fuites, vérins, explosions (7)
 - [heat](#heat) : Chaleur et feu : allumer, éteindre, mesurer (6)
 - [electric](#electric) : Électricité : brancher, couper, réparer, mesurer (5)
-- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (12)
+- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (15)
 - [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (5)
+- [space](#space) : Vaisseaux spatiaux : orbites, amarrage, passagers (8)
 - [structure](#structure) : Bâtiments qui portent une charge et s'effondrent, explosions, débris (3)
 - [wind](#wind) : Vent réel : force, abris, ventilateurs, drapeaux (5)
 - [camera](#camera) : Caméra du jeu (5)
@@ -56,7 +57,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [crowd](#crowd) : Foules : files d'attente, groupes, abris au combat, évitement (9)
 - [lives](#lives) : Vies des habitants : logement, travail, souvenirs, rumeurs, alertes (15)
 - [season](#season) : Saisons : date, climat, prévisions, neige et glace (5)
-- [plants](#plants) : Plantes vivantes : forêts, champs, arrosage, récolte, coupe (9)
+- [plants](#plants) : Plantes vivantes : forêts, champs, arrosage, récolte, coupe (11)
 - [animals](#animals) : Troupeaux et animaux sauvages (4)
 - [mmo](#mmo) : Classes et combat de groupe (4)
 - [party](#party) : Groupes (4)
@@ -1320,6 +1321,53 @@ vehicle.repair(auto, "moteur")
 log.info(#vehicle.repair(auto), "pièces remises à neuf")
 ```
 
+### vehicle.naval
+
+`vehicle.naval(vehicle: EntityId): {draft_m: number?, freeboard_m: number?, metacentre_m: number?, capsize_deg: number?, displacement_m3: number, crush_depth_m: number?, dive_trim_deg: number?, depth_m: number?, flooded_kg: number, ballast_percent: number, air_percent: number, compartments: {{volume_m3: number, water_percent: number, hole_cm2: number}}}`
+
+Bateau ou sous-marin : tirant d'eau, stabilité, profondeur, eau embarquée et état de chaque compartiment.
+
+```lua
+local sousmarin = vehicle.create({ example = "sous-marin", position = { 20, 0, 0 } })
+log.info("cède à", vehicle.naval(sousmarin).crush_depth_m, "m")
+```
+
+### vehicle.leak
+
+`vehicle.leak(vehicle: EntityId, args: {compartment: number?, hole_cm2: number?, water_percent: number?})`
+
+Perce la coque (0 bouche le trou), remplit ou vide un compartiment : 0 à l'avant, tous sans numéro.
+
+```lua
+local canot = vehicle.create({ example = "bateau", position = { 20, 0, 0 } })
+vehicle.leak(canot, { compartment = 0, hole_cm2 = 40 })
+vehicle.leak(canot, { hole_cm2 = 0, water_percent = 0 })
+```
+
+### vehicle.sonar
+
+`vehicle.sonar(vehicle: EntityId, mode: string?): {mode: string, under_water: boolean, sound_speed_ms: number, below_m: number, reach_m: number, contacts: {{id: EntityId, name: string?, bearing_deg: number, margin_db: number, range_m: number?, depth_m: number?, echo_s: number?, closing_ms: number?}}, heard_by: {EntityId}}`
+
+Sonar du véhicule : "active" (par défaut) émet et mesure la distance, mais se fait entendre ; "passive" n'écoute que les bruits et ne donne qu'une direction.
+
+```lua
+local sousmarin: EntityId?
+
+function on_start(self: EntityId)
+    entity.create({ Transform3d = { translation = { 500, 0, 0 } }, Water = { size = { 400, 400 }, depth = 60 } })
+    sousmarin = vehicle.create({ example = "sous-marin", position = { 500, 0, 0 } })
+    vehicle.create({ example = "bateau", position = { 560, 0, -90 } })
+end
+
+function on_tick(self: EntityId, dt: number)
+    if sousmarin then
+        for _, echo in vehicle.sonar(sousmarin, "active").contacts do
+            log.info(echo.name, "à", echo.range_m, "m")
+        end
+    end
+end
+```
+
 ## destruction
 
 Casse et corps mous : murs, vitres, caisses, objets déformables.
@@ -1379,6 +1427,111 @@ Limite les débris gardés, les morceaux par objet et le débit par joueur.
 
 ```lua
 destruction.settings({ max_debris = 400 })
+```
+
+## space
+
+Vaisseaux spatiaux : orbites, amarrage, passagers.
+
+### space.system
+
+`space.system(args: {preset: string?, home: string?, latitude: number?, longitude: number?, warp: number?}): EntityId`
+
+Règle le ciel : "terre", "terre_lune" ou "petite" planète, lieu du centre du monde, temps accéléré en solo.
+
+```lua
+space.system({ preset = "terre_lune", warp = 1 })
+```
+
+### space.ship
+
+`space.ship(args: {id: EntityId?, kind: string?, name: string?, position: {number}?, orbit: {altitude: number, inclination: number?, ahead: number?}?, plan: {[string]: any}?, cabin: {[string]: any}?}): EntityId`
+
+Crée ou modifie un vaisseau : "rocket", "shuttle" (pilotage facile), "lander" ou "station", au sol ou en orbite.
+
+```lua
+local fusee = space.ship({ kind = "rocket", position = { 0, 0, 30 } })
+log.info("fusée", fusee)
+```
+
+### space.fly
+
+`space.fly(args: {id: EntityId, goal: string?, altitude: number?, target: EntityId?, at: {number}?, throttle: number?, slide: {number}?, turn: {number}?, hold: string?, heading: {number}?, separate: boolean?, keys: {string}?}): EntityId`
+
+Pilote un vaisseau : but de l'ordinateur de bord ("orbit", "dock", "land" au point de départ ou à `at`, "undock", "stop") ou commandes à la main.
+
+```lua
+local fusee = space.ship({ kind = "rocket" })
+space.fly({ id = fusee, goal = "orbit", altitude = 400000 })
+```
+
+### space.board
+
+`space.board(who: EntityId, ship: EntityId, at: {number}?): EntityId`
+
+Fait monter une entité à bord ; elle y marche normalement, en vol aussi.
+
+```lua
+function on_start(self: EntityId)
+    local navette = space.ship({ kind = "shuttle" })
+    space.board(self, navette)
+end
+```
+
+### space.pilot
+
+`space.pilot(who: EntityId, on: boolean?): EntityId`
+
+Donne les commandes du vaisseau à quelqu'un déjà à bord, ou les lui retire avec false. Un joueur connecté pilote alors au clavier, à la manette ou au doigt.
+
+```lua
+function on_start(self: EntityId)
+    local navette = space.ship({ kind = "shuttle" })
+    space.board(self, navette)
+    space.pilot(self)
+    space.pilot(self, false)
+end
+```
+
+### space.leave
+
+`space.leave(who: EntityId): EntityId`
+
+Fait descendre une entité au pied de son vaisseau posé.
+
+```lua
+function on_start(self: EntityId)
+    local navette = space.ship({ kind = "shuttle" })
+    space.board(self, navette)
+    space.leave(self)
+end
+```
+
+### space.aboard
+
+`space.aboard(who: EntityId): EntityId?`
+
+Vaisseau à bord duquel se trouve une entité, ou nil.
+
+```lua
+function on_start(self: EntityId)
+    local navette = space.ship({ kind = "shuttle" })
+    space.board(self, navette)
+    if space.aboard(self) then
+        log.info("à bord")
+    end
+end
+```
+
+### space.state
+
+`space.state(ship: EntityId): {[string]: any}`
+
+Mesures d'un vaisseau : altitude, speed, orbit, fuel, delta_v, landed, docked_to, computer, helm (pilote)…
+
+```lua
+local fusee = space.ship({ kind = "rocket" })
+log.info("altitude", space.state(fusee).altitude)
 ```
 
 ## structure
@@ -4275,7 +4428,7 @@ plants.set({ entity = champ.entity, irrigation = 5 })
 
 ### plants.state
 
-`plants.state(args: {entity: EntityId, x: number?, z: number?, radius: number?}): {entity: EntityId, species: {{species: string, label: string, plants: number, height_m: number, green: number, stage: string, product: string, harvest_kg: number}}, soil_water_percent: number, snow_cm: number, dead_leaves_g_m2: number, grass_g_m2: number, irrigation: number, zones: number}`
+`plants.state(args: {entity: EntityId, x: number?, z: number?, radius: number?}): {entity: EntityId, species: {{species: string, label: string, plants: number, height_m: number, green: number, stage: string, product: string, harvest_kg: number}}, soil_water_percent: number, snow_cm: number, dead_leaves_g_m2: number, grass_g_m2: number, irrigation: number, fire: {burning_m2: number, burnt_percent: number, power_mw: number, killed: number, crowns: boolean}?, fire_risk: {burns_percent: number, speed_m_min: number, flame_m: number, crowns: boolean, air_c: number, humidity_percent: number}, zones: number}`
 
 Santé d'une plantation, à jour : par espèce, nombre, taille, étape (seed, growing, flowering, ripe, leafy, autumn, bare, dry), récolte possible ; eau du sol, neige, feuilles mortes. Arguments : entity = ID de la plantation ; x = limiter autour de ce point (X) ; z = limiter autour de ce point (Z) ; radius = rayon (m).
 
@@ -4330,6 +4483,30 @@ Brûle une plantation, en entier ou autour d'un point : certaines espèces rési
 ```lua
 local foret = plants.create({ kind = "forest", width = 60 })
 plants.burn({ entity = foret.entity, x = 0, z = 0, radius = 15 })
+```
+
+### plants.ignite
+
+`plants.ignite(args: {entity: EntityId, x: number?, z: number?, radius: number?}): {cells: number, fire_risk: {burns_percent: number, speed_m_min: number, flame_m: number, crowns: boolean, air_c: number, humidity_percent: number}}`
+
+Met vraiment le feu : l'incendie avance seul selon l'herbe, les feuilles mortes, l'humidité, le vent et la pente, gagne les cimes des conifères, et s'arrête devant un terrain sans plantes, l'eau, la neige ou la pluie. plants.state donne fire et fire_risk. Le jeu doit tourner. Arguments : entity = ID de la plantation ; x = départ X (défaut : le centre) ; z = départ Z ; radius = rayon du départ (m, défaut 3).
+
+```lua
+local prairie = plants.create({ kind = "meadow", width = 120 })
+local depart = plants.ignite({ entity = prairie.entity, x = 0, z = 0 })
+log.info("le feu avancerait de", depart.fire_risk.speed_m_min, "m par minute")
+```
+
+### plants.extinguish
+
+`plants.extinguish(args: {entity: EntityId, x: number?, z: number?, radius: number?}): {cells: number}`
+
+Éteint l'incendie d'une plantation, en entier ou autour d'un point. Un jet d'eau (spray.create) l'éteint aussi, comme en vrai. Arguments : entity = ID de la plantation ; x = centre X ; z = centre Z ; radius = rayon (m).
+
+```lua
+local prairie = plants.create({ kind = "meadow", width = 120 })
+plants.ignite({ entity = prairie.entity })
+plants.extinguish({ entity = prairie.entity })
 ```
 
 ### plants.sow

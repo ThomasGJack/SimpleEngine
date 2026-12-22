@@ -183,8 +183,24 @@ fn gap(a: &Seen, b: &Seen, from: f64, to: f64) -> (f32, f32, usize) {
     (place, joint, n)
 }
 
+/// Machine figée plus longtemps que le retard d'affichage : l'écran a passé l'instant du coup avant
+/// d'en recevoir les places, on ne peut plus comparer.
+const FROZEN: Duration = Duration::from_millis(100);
+
 #[test]
 fn sword_strike_wounds_and_advances_identically_on_two_clients() {
+    for _ in 0..4 {
+        match strike(FROZEN) {
+            None => return,
+            Some(gap) => eprintln!("machine figée {gap:?} pendant le coup : on recommence"),
+        }
+    }
+    assert_eq!(strike(Duration::MAX), None);
+}
+
+/// Joue et vérifie la scène. Rien n'est vérifié, et l'arrêt est renvoyé, si la machine s'est figée
+/// plus de `frozen` entre deux tours de boucle.
+fn strike(frozen: Duration) -> Option<Duration> {
     let assets = assets();
     let mut config = ServerConfig::load(sources().join("server3d.seserver")).unwrap();
     config.bind = [127, 0, 0, 1].into();
@@ -252,6 +268,7 @@ fn sword_strike_wounds_and_advances_identically_on_two_clients() {
     let mut replies: Vec<(&str, Value)> = Vec::new();
     let mut alice_path: Vec<(u64, bool, Vec3)> = Vec::new();
     let mut last = Instant::now();
+    let mut longest = Duration::ZERO;
     let deadline = Instant::now() + Duration::from_secs(60);
     while !ai.is_finished() {
         game.poll();
@@ -267,6 +284,7 @@ fn sword_strike_wounds_and_advances_identically_on_two_clients() {
         let now = Instant::now();
         let dt = now - last;
         last = now;
+        longest = longest.max(dt);
         for (i, (p, mirror)) in players.iter_mut().zip(mirrors.iter_mut()).enumerate() {
             // Alice appuie sur « avancer » (en travers du coup) dès que le clip la tient.
             let input = MoveInput::new(i8::from(i == 0 && alice_locked), 0);
@@ -286,6 +304,9 @@ fn sword_strike_wounds_and_advances_identically_on_two_clients() {
         thread::sleep(game.until_next_tick().min(Duration::from_millis(1)));
     }
     ai.join().unwrap();
+    if longest > frozen {
+        return Some(longest);
+    }
     replies.extend(rx.try_iter());
     for (who, r) in &replies {
         println!("IA ({who}) : {r}");
@@ -377,6 +398,7 @@ fn sword_strike_wounds_and_advances_identically_on_two_clients() {
         }
     }
     let _ = std::fs::remove_dir_all(&assets);
+    None
 }
 
 /// Capture de l'écran d'Alice (monde miroir), de profil.

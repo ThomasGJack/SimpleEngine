@@ -91,7 +91,7 @@ use crate::game_ui::GameUi;
 use crate::gpu_recovery::{GpuRecovery, GpuState};
 use crate::hud::Hud;
 use crate::net_graph::NetGraph;
-use crate::net_input::{NetTouch, move_input};
+use crate::net_input::{NetTouch, player_input};
 use crate::net_pad::NetPad;
 use crate::player_data::{self, PlayerScreens};
 use crate::race_net::RaceView;
@@ -229,7 +229,7 @@ struct LaunchFile {
     /// Préréglage de rendu.
     #[serde(default)]
     quality: Option<String>,
-    /// Taille de la fenêtre (`1280x720`).
+    /// Taille de la fenêtre (défaut `1280x720`).
     #[serde(default)]
     size: Option<String>,
     /// Plein écran sans bordure.
@@ -295,6 +295,25 @@ pub fn online_args(
     Ok(args)
 }
 
+/// Options qui rouvrent la partie en ligne là où le joueur avait mis la fenêtre du jeu solo.
+pub(crate) fn window_args(window: &Window) -> Vec<String> {
+    let size = window.inner_size();
+    let mut args = Vec::new();
+    if window.fullscreen().is_some() {
+        args.push("--fullscreen".to_owned());
+    } else if size.width >= 64 && size.height >= 64 {
+        args.extend([
+            "--size".to_owned(),
+            format!("{}x{}", size.width, size.height),
+        ]);
+        // Wayland ne dit pas où est la fenêtre : le système la place alors lui-même.
+        if let Ok(at) = window.outer_position() {
+            args.extend(["--position".to_owned(), format!("{},{}", at.x, at.y)]);
+        }
+    }
+    args
+}
+
 /// Options de la partie en ligne d'un jeu qui la joue dans sa propre fenêtre (téléphone) : le
 /// serveur de son `[multiplayer]`, et un cache dans le dossier du jeu.
 ///
@@ -345,7 +364,8 @@ fn read_launch_file(dir: &Path) -> Result<Option<(Vec<String>, bool)>> {
     for (flag, value) in [
         ("--title", file.title),
         ("--quality", file.quality),
-        ("--size", file.size),
+        // Même fenêtre que le jeu en solo.
+        ("--size", file.size.or_else(|| Some("1280x720".to_owned()))),
     ] {
         if let Some(value) = value {
             args.extend([flag.to_owned(), value]);
@@ -533,6 +553,7 @@ impl NetOptions {
                 }
                 "--project" => {
                     let path = PathBuf::from(value("--project", args.next())?);
+                    let path = crate::game::project_file(&path)?;
                     let project =
                         se_build::ProjectFile::load(&path).map_err(anyhow::Error::from)?;
                     let dir = path.parent().unwrap_or(std::path::Path::new("."));
@@ -740,6 +761,8 @@ pub struct NetSession {
 
 /// Position de la caméra 3D par rapport au joueur (m) : derrière (+Z) et au-dessus.
 pub const FOLLOW_OFFSET: Vec3 = Vec3::new(0.0, 7.0, 11.0);
+/// La même, à bord d'un vaisseau.
+const ABOARD_OFFSET: Vec3 = Vec3::new(0.0, 1.75, 1.5);
 
 impl NetSession {
     /// Connexion au serveur.
@@ -790,6 +813,7 @@ impl NetSession {
         engine
             .world
             .insert_resource(se_physics::Physics3d::default());
+        se_space::register_space_components(&mut engine.registry)?;
         // Pieds et corps qui tombent : le sol reçu du serveur, pas un plan à hauteur du modèle.
         engine
             .world
@@ -915,6 +939,18 @@ impl NetSession {
         self.advance(dt, input);
     }
 
+    /// Heure du jeu en ligne : celle du tick affiché. Aucun tick ne tourne ici, or les effets
+    /// (feu, fumée, particules, débris) vivent à cette heure, et ceux qui apparaissent la notent.
+    fn keep_time(&mut self) {
+        let Some(tick) = self.net.display_tick() else {
+            return;
+        };
+        let (rate, world) = (self.net.tick_rate(), &mut self.engine.world);
+        world.insert_resource(se_core::Tick(tick.max(0.0) as u64));
+        world.insert_resource(se_core::FixedStep((1.0 / rate) as f32));
+        world.insert_resource(crate::flag_view::DisplayClock(tick / rate));
+    }
+
     /// Une image avec une entrée déjà dans les axes du monde (casque VR : la direction vient
     /// du regard, pas de la caméra de rue).
     pub fn advance(&mut self, dt: Duration, input: MoveInput) {
@@ -932,10 +968,19 @@ impl NetSession {
         // Même monde physique que le serveur (phase 114) : décor, terrain, obstacles reçus.
         let ground = self.vehicles.ground(&self.net, &self.engine.world);
         self.vehicles.update(&self.net, &ground, dt.as_secs_f32());
+        self.keep_time();
         self.net
             .sync_world(&mut self.engine.world, &self.engine.registry);
+        // Phase 170 : vaisseaux sur leur trajectoire exacte, avec leurs pièces.
+        if let Some(tick) = self.net.display_tick() {
+            se_space::view::follow_tracks(&mut self.engine.world, tick);
+            self.engine
+                .world
+                .insert_resource(crate::space_view::ShownTick(tick));
+        }
         self.vehicles
             .sync_world(&self.net, &mut self.engine.world, dt.as_secs_f32());
+        se_vehicle::wake::update(&mut self.engine.world, dt.as_secs_f32());
         self.destruction
             .update(&mut self.net, &mut self.engine.world, dt.as_secs_f32());
         if let Some(tick) = self.net.display_tick() {
@@ -956,12 +1001,6 @@ impl NetSession {
         se_terrain::terrain_solids_system(&mut self.engine.world);
         se_walk::ClientCharacters::mirror(&mut self.engine.world);
         se_wind::refresh_field(&mut self.engine.world);
-        if let Some(tick) = self.net.display_tick() {
-            let now = tick / self.net.tick_rate();
-            self.engine
-                .world
-                .insert_resource(crate::flag_view::DisplayClock(now));
-        }
         self.scripts
             .frame(&mut self.net, &mut self.engine.world, dt);
         se_pixel::animate_sprites_by(&mut self.engine.world, dt.as_secs_f32());
@@ -1112,12 +1151,23 @@ impl NetSession {
         let car = self.vehicles.display_transform(&self.net);
         let in_race = self.race.update(&mut self.engine.world, dt, car);
         let (transform, camera) = in_city.or(in_race).unwrap_or_else(|| {
+            // À bord d'un vaisseau, la caméra reste entre les parois.
+            let aboard = se_space::cabin::bay_around(player).is_some();
+            let offset = if aboard { ABOARD_OFFSET } else { FOLLOW_OFFSET };
+            let look_at = if aboard { Vec3::Y * 1.3 } else { Vec3::Y };
             (
                 Transform3d {
-                    rotation: se_ecs::look_rotation(Vec3::Y - FOLLOW_OFFSET),
-                    ..Transform3d::at(player + FOLLOW_OFFSET.as_dvec3())
+                    rotation: se_ecs::look_rotation(look_at - offset),
+                    ..Transform3d::at(player + offset.as_dvec3())
                 },
-                Camera3d::default(),
+                Camera3d {
+                    near: if aboard {
+                        0.05
+                    } else {
+                        Camera3d::default().near
+                    },
+                    ..Camera3d::default()
+                },
             )
         });
         let world = &mut self.engine.world;
@@ -1184,6 +1234,49 @@ impl NetSession {
             .and_then(|id| self.net.mirror_entity(id));
         let ground = se_vehicle::WorldGround::new(&self.engine.world, own);
         self.vehicles.instrument_labels(&ground)
+    }
+
+    /// Phase 170 : vaisseau spatial que ce joueur pilote, d'après le serveur.
+    #[must_use]
+    pub fn piloted_ship(&self) -> Option<bevy_ecs::entity::Entity> {
+        let ship = self.net.mirror_entity(self.net.control()?.state.net_id)?;
+        self.engine.world.get::<se_space::Spaceship>(ship)?;
+        Some(ship)
+    }
+
+    /// Ce que la touche F ferait ici avec un vaisseau spatial.
+    pub(crate) fn ship_key(&mut self) -> Option<&'static str> {
+        use se_space::helm::Use;
+        let at = self.player_position_exact()?;
+        let piloting = self.piloted_ship();
+        let what = se_space::helm::use_key(&mut self.engine.world, piloting, at)?;
+        Some(match what {
+            Use::Board(_) => "Embarquer",
+            Use::Take(_) => "Piloter",
+            Use::Release(_) => "Quitter",
+            Use::Leave(_) => "Débarquer",
+        })
+    }
+
+    /// Phase 170 : aide du pilote et des passagers d'un vaisseau, en haut à gauche.
+    #[must_use]
+    pub fn ship_labels(&mut self) -> Vec<se_ecs::UiLabel> {
+        let Some(key) = self.ship_key() else {
+            return Vec::new();
+        };
+        let text = if self.piloted_ship().is_some() {
+            "Espace : avancer   X : reculer   ZQSD, A, E : tourner   C : larguer un étage\n\
+             O : orbite automatique   G : se poser tout seul   F : quitter les commandes"
+                .to_owned()
+        } else {
+            format!("F : {}", key.to_lowercase())
+        };
+        vec![se_ecs::UiLabel {
+            position: [40.0, 40.0],
+            size: 20.0,
+            role: "vaisseau".to_owned(),
+            ..se_ecs::UiLabel::new(text)
+        }]
     }
 
     /// Phase 141 : inventaire, munitions et marque de touche, en bas et au centre de l'écran.
@@ -1462,7 +1555,7 @@ struct NetApp {
     error: Option<anyhow::Error>,
     /// Phase 147 : première image 3D préparée sans bloquer la fenêtre, jeu caché par une autre
     /// application, et application détruite par le système.
-    warmup: Option<Warmup>,
+    warmup: Warmup,
     background: bool,
     frame_gap: FrameGap,
     closed: Option<Rc<dyn Fn() -> bool>>,
@@ -1761,6 +1854,8 @@ impl NetApp {
     }
 
     fn init(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
+        // Le premier son ne doit pas figer le jeu le temps que le système ouvre la carte.
+        se_audio::AudioEngine::prepare();
         let mut attributes = Window::default_attributes()
             .with_title(self.session.window_title())
             .with_inner_size(PhysicalSize::new(
@@ -1832,9 +1927,7 @@ impl NetApp {
                 self.models.gpu_lost();
                 self.hud.gpu_lost();
                 self.touch_overlay.gpu_lost();
-                if let Some(warmup) = &mut self.warmup {
-                    warmup.gpu_lost();
-                }
+                self.warmup.gpu_lost();
                 self.admin_panel.gpu_lost();
                 self.net_graph.gpu_lost();
                 self.update_screen.gpu_lost();
@@ -1868,9 +1961,10 @@ impl NetApp {
     /// Phase 147 : prépare la première image 3D sur un autre fil. `true` tant qu'elle n'est pas
     /// prête : la fenêtre répond et la connexion vit.
     fn warming_up(&mut self, dt: Duration) -> Result<bool> {
-        let (Some(warmup), Some(renderer)) = (&mut self.warmup, &mut self.renderer) else {
+        let Some(renderer) = &mut self.renderer else {
             return Ok(false);
         };
+        let warmup = &mut self.warmup;
         let world = &mut self.session.engine.world;
         if !view3d::has_3d(world) {
             return Ok(false);
@@ -2035,7 +2129,7 @@ impl NetApp {
             self.touch
                 .play(&mut self.session, &mut self.pressed, dt.as_secs_f32());
             let held: HashSet<KeyCode> = self.pressed.union(self.pad.held()).copied().collect();
-            move_input(&held)
+            player_input(&self.session, &held)
         };
         let keys = if racing && !self.session.chat.typing() {
             self.race_input(keys, dt)
@@ -2100,6 +2194,7 @@ impl NetApp {
         let mut labels = self.session.city.labels(self.session.player_position_3d());
         labels.extend(self.session.action_labels());
         labels.extend(self.session.flight_labels());
+        labels.extend(self.session.ship_labels());
         if self.session.net.state() != &ClientState::Connected {
             // Connexion en cours, refusée ou perdue : dit à l'écran, pas seulement au titre.
             labels.push(se_ecs::UiLabel {
@@ -2620,7 +2715,7 @@ pub fn run_session(
         frame_times: Vec::new(),
         last_image: None,
         error: None,
-        warmup: crate::warmup::like_a_phone().then(Warmup::default),
+        warmup: Warmup::default(),
         background: false,
         frame_gap: FrameGap::new(),
         closed,
@@ -2711,6 +2806,14 @@ mod launch_tests {
         };
         let options = parse(&[]);
         assert_eq!(options.assets, dir.join("assets"));
+        let folder = [
+            "--connect",
+            "127.0.0.1:5000",
+            "--project",
+            dir.to_str().unwrap(),
+        ];
+        let folder = NetOptions::parse(folder.map(str::to_owned)).unwrap();
+        assert_eq!(folder.assets, options.assets, "le dossier suffit");
         assert_eq!(options.filter, "nearest".parse().unwrap());
         assert_eq!(
             parse(&["--assets", "ailleurs"]).assets,
@@ -2732,6 +2835,10 @@ mod launch_tests {
         assert_eq!(options.server, "127.0.0.1:5000".parse().unwrap());
         assert_eq!(options.size, (1280, 720));
         assert!(options.name.starts_with("Visiteur "), "{}", options.name);
+        // Sans taille écrite : la même fenêtre que le jeu en solo.
+        write("version = 1\nconnect = \"127.0.0.1:5000\"\n");
+        let options = NetOptions::parse(launch_args(&dir).unwrap().unwrap()).unwrap();
+        assert_eq!(options.size, (1280, 720));
         write("version = 2\nconnect = \"x\"\n");
         assert!(
             launch_args(&dir)

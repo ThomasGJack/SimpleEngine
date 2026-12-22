@@ -4,10 +4,13 @@
 //! le nom figure ici sont envoyés. `Transform` voyage dans les instantanés binaires (chaque
 //! tick), les autres en JSON fiable à l'apparition puis à chaque modification.
 
+#[cfg(feature = "native")]
 use bevy_ecs::change_detection::Tick;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use se_ecs::{ComponentRegistry, ComponentWatch, PARENT, SerializedComponents};
+#[cfg(feature = "native")]
+use se_ecs::ComponentWatch;
+use se_ecs::{ComponentRegistry, PARENT, SerializedComponents};
 
 use crate::{NetError, NetId};
 
@@ -51,6 +54,8 @@ pub const LOCAL_FIELDS: &[(&str, &str)] = &[
     ("NavDoor", "hold"),
     ("NavDoor", "grip"),
     ("Weapon", "last_fire_tick"),
+    // Compte à rebours du séchage : seul le serveur décide quand le film disparaît.
+    ("WetFilm", "seconds"),
 ];
 
 /// `true` si `name` voyage dans les instantanés binaires plutôt qu'en JSON.
@@ -64,6 +69,7 @@ pub fn is_snapshot_component(name: &str) -> bool {
 const LINKED: [&str; 3] = [se_ecs::REACH, se_ecs::LOOK_AT, "LiquidTank"];
 
 /// Surveillance des composants répliqués pendant un tick ([`ReplicationRegistry::watch`]).
+#[cfg(feature = "native")]
 #[derive(Debug)]
 pub(crate) struct Watched<'a> {
     list: Vec<(&'a str, ComponentWatch)>,
@@ -71,6 +77,7 @@ pub(crate) struct Watched<'a> {
     now: Tick,
 }
 
+#[cfg(feature = "native")]
 impl Watched<'_> {
     /// `true` si relire les composants de `entity` redonnerait `sent` : les mêmes composants,
     /// aucun écrit depuis `since`, aucun qui cite une autre entité. Les poses sont à part
@@ -187,6 +194,7 @@ impl ReplicationRegistry {
     }
 
     /// Prépare la surveillance des composants répliqués ; `now` : tick de changement du monde.
+    #[cfg(feature = "native")]
     pub(crate) fn watch(&self, registry: &ComponentRegistry, now: Tick) -> Watched<'_> {
         let watched = |poses: bool| {
             self.names

@@ -1,0 +1,18 @@
+//! Composants visibles → moteur de rendu, communs au client de bureau et au navigateur : une
+//! matière, une lampe ou un feu a le même aspect partout. Aucun accès au disque ni à une fenêtre.
+
+mod fire;
+mod image;
+mod lamp;
+mod living;
+mod material;
+mod scene;
+
+pub use fire::{Hearth, HeatFires, volume_system};
+pub use image::{BUILTIN_WHITE, MISSING_IMAGE, builtin_image};
+pub use lamp::{lamp, push_surface};
+pub use living::{LivingView, glow_at, weather_at};
+pub use material::{
+    decal_instance, material_override, particle_system, style_settings, surface_layers,
+};
+pub use scene::{grass_patch, sky_from_environment, sun, to_render_camera};

@@ -29,9 +29,9 @@ fn fs_over(in: OverOut) -> Veil {
         // Le ciel a déjà ses nuages.
         discard;
     }
-    let ro = nature.camera.xyz;
+    let ro = in_world(nature.camera.xyz);
     let hit = nature.inv_view_proj * vec4<f32>(in.ndc, depth, 1.0);
-    let ray = hit.xyz / hit.w - ro;
+    let ray = hit.xyz / hit.w - nature.camera.xyz;
     let reach = length(ray);
     let lowest = select(
         cloud_data.near_map.w,

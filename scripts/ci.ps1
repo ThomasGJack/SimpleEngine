@@ -11,6 +11,9 @@ function Step([string]$Title, [scriptblock]$Cmd) {
 
 Step "cargo fmt --check"        { cargo fmt --all -- --check }
 Step "cargo clippy -D warnings" { cargo clippy --workspace --all-targets -- -D warnings }
+Step "cible wasm32"            { rustup target add wasm32-unknown-unknown }
+Step "cargo clippy, navigateur" { cargo clippy -p se_web --target wasm32-unknown-unknown -- -D warnings }
+Step "cargo check, jeu distribué" { cargo check -p client --no-default-features }
 Step "cargo build"              { cargo build --workspace }
 # Les tests écrivent des centaines de dossiers : ils vont dans un dossier à part, effacé à la
 # fin, au lieu de remplir le dossier temporaire de Windows.

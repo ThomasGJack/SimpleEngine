@@ -320,7 +320,23 @@ fn mean(image: &ImageData) -> f64 {
 
 #[test]
 fn the_picture_follows_the_current() {
-    let mut s = Session::new("picture");
+    a_lit_room("low");
+}
+
+#[test]
+fn the_picture_follows_the_current_in_medium_quality() {
+    a_lit_room("medium");
+}
+
+/// Une carte graphique récente prend cette qualité d'elle-même.
+#[test]
+fn the_picture_follows_the_current_in_high_quality() {
+    a_lit_room("high");
+}
+
+fn a_lit_room(quality: &str) {
+    let mut s = Session::new(&format!("picture-{quality}"));
+    s.json("set_render_quality", json!({ "quality": quality }));
     // Une pièce la nuit : sol, mur, ampoule au bout de son câble, interrupteur.
     s.create(json!({ "Environment": { "time_of_day": 0.0 } }));
     s.object("concrete", [0.0, -0.05, 0.0], [12.0, 0.1, 12.0]);
@@ -339,7 +355,7 @@ fn the_picture_follows_the_current() {
     let shot = |s: &mut Session, name: &str| {
         s.step(0.5);
         s.shot(
-            name,
+            &format!("{name}_{quality}"),
             json!([1.5, 1.7, 3.5]),
             json!([-0.5, 1.1, -2.0]),
             [960, 540],
@@ -348,8 +364,12 @@ fn the_picture_follows_the_current() {
     let off = shot(&mut s, "piece_eteinte");
     s.device(json!({ "id": switch, "closed": true }));
     let on = shot(&mut s, "piece_allumee");
-    println!("éteinte {:.1}, allumée {:.1}", mean(&off), mean(&on));
-    assert!(mean(&on) > 2.0 * mean(&off));
+    println!(
+        "{quality} : éteinte {:.1}, allumée {:.1}",
+        mean(&off),
+        mean(&on)
+    );
+    assert!(mean(&on) > 2.0 * mean(&off), "{quality}");
     // Tension trop basse : la lampe à filament rougit et faiblit.
     s.device(json!({ "id": source, "volts": 90 }));
     let dim = shot(&mut s, "tension_basse");
@@ -363,17 +383,59 @@ fn the_picture_follows_the_current() {
         };
         sum(0) / sum(2).max(1.0)
     };
-    assert!(mean(&dim) < mean(&on) && warmth(&dim) > warmth(&on));
+    assert!(
+        mean(&dim) < mean(&on) && warmth(&dim) > warmth(&on),
+        "{quality}"
+    );
     s.cable(json!({ "id": cable, "cut": true }));
     let cut = shot(&mut s, "cable_coupe");
-    assert!(mean(&cut) < 1.2 * mean(&off));
+    assert!(mean(&cut) < 1.2 * mean(&off), "{quality}");
+}
 
-    // Foudre sur un arbre.
+/// Une boule lumineuse qui porte sa lumière, comme un débutant la fait : éclairée ou éteinte, la
+/// pièce doit changer autant dans chaque qualité.
+#[test]
+fn a_glowing_ball_lights_the_room_around_it() {
+    for quality in ["low", "medium", "high"] {
+        let mut s = Session::new(&format!("ball-{quality}"));
+        s.json("set_render_quality", json!({ "quality": quality }));
+        s.create(json!({ "Environment": { "time_of_day": 0.0 } }));
+        s.object("concrete", [0.0, -0.05, 0.0], [12.0, 0.1, 12.0]);
+        s.object("concrete", [0.0, 1.5, -3.0], [12.0, 3.0, 0.1]);
+        if !s.gpu() {
+            return;
+        }
+        let shot = |s: &mut Session, name: &str| {
+            let name = format!("{name}_{quality}");
+            s.shot(
+                &name,
+                json!([1.5, 1.7, 3.5]),
+                json!([-0.5, 1.1, -2.0]),
+                [480, 270],
+            )
+        };
+        let off = shot(&mut s, "sans_boule");
+        s.create(json!({
+            "Transform3d": { "translation": [0.5, 1.2, -1.0], "scale": [0.4, 0.4, 0.4] },
+            "Model3d": { "model": "@sphere" },
+            "Material3d": { "base_color": [1, 1, 1, 1], "emissive": [6, 5, 4] },
+            "PointLight": { "intensity": 8 }
+        }));
+        let on = shot(&mut s, "boule");
+        println!("{quality} : sans {:.1}, avec {:.1}", mean(&off), mean(&on));
+        assert!(mean(&on) > 2.0 * mean(&off), "{quality}");
+    }
+}
+
+#[test]
+fn lightning_lights_the_scene() {
     let mut s = Session::new("bolt");
     s.create(json!({ "Environment": { "time_of_day": 21.0, "weather": "cloudy" } }));
     s.object("concrete", [0.0, -0.5, 0.0], [400.0, 1.0, 400.0]);
     s.object("oak", [0.0, 5.0, 0.0], [0.6, 10.0, 0.6]);
-    assert!(s.gpu());
+    if !s.gpu() {
+        return;
+    }
     let (eye, at) = (json!([25, 3, 45]), json!([0, 22, 0]));
     let before = s.shot("avant_la_foudre", eye.clone(), at.clone(), [960, 540]);
     s.json("electric_strike", json!({ "position": [3, 0, 0] }));

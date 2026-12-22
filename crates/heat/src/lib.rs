@@ -19,6 +19,7 @@ mod molten;
 pub mod room;
 pub mod solid;
 pub mod tank;
+pub mod wildfire;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -30,8 +31,8 @@ use glam::Vec3;
 use se_command::{EntityId, Signal, Signals};
 use se_core::{Engine, FixedStep};
 use se_ecs::{
-    CloudCover, Environment, Heat, HeatSource, HeatState, LiquidFlow, LiquidTank, LivingSky,
-    RealMaterial, RoomAir, SmokeFire, Spray, SprayAgent, Transform3d,
+    Climate, CloudCover, Environment, Heat, HeatSource, HeatState, LiquidFlow, LiquidTank,
+    LivingSky, RealMaterial, RoomAir, SmokeFire, Spray, SprayAgent, Transform3d, WildfireView,
 };
 use se_liquid::{Basins, FlowField, LiquidReport};
 use se_matter::{AIR_OXYGEN, Library, STEFAN_BOLTZMANN, Thermal};
@@ -47,6 +48,7 @@ pub use grid::{Block, Grid, Side, long_axis};
 
 pub use fire::Emitter;
 pub use solid::Exposure;
+pub use wildfire::light_plants;
 
 use fire::hotter;
 use molten::MoltenPools;
@@ -123,6 +125,7 @@ pub fn install_heat(engine: &mut Engine) {
     engine.world.insert_resource(Cache::default());
     engine.world.insert_resource(HeatReport::default());
     engine.add_fixed_systems(heat_step);
+    engine.add_fixed_systems(wildfire::wildfire_step);
 }
 
 /// Ce qui demande un calcul.
@@ -132,6 +135,7 @@ type AnyHeat = Or<(
     With<HeatSource>,
     With<Spray>,
     With<RoomAir>,
+    With<WildfireView>,
 )>;
 
 /// Air d'un endroit.
@@ -160,23 +164,23 @@ struct Rooms {
 
 impl Rooms {
     fn read(world: &mut World) -> Self {
-        let mut environments = world.query::<(&Environment, Option<&LivingSky>)>();
+        let mut environments =
+            world.query::<(&Environment, Option<&LivingSky>, Option<&Climate>)>();
         let found = environments.iter(world).next();
-        let environment = found.map(|(e, _)| *e);
+        let environment = found.map(|(e, ..)| *e);
+        let kelvin = found.map_or(Heat::ROOM, |(e, sky, climate)| {
+            273.15 + se_seasons::wildfire::FireWeather::now(e, climate, sky).air
+        });
         let rain = match found {
-            Some((env, Some(sky))) => {
+            Some((env, Some(sky), _)) => {
                 let now = SkyNow::new(sky, env);
                 Rain::Local(Box::new((sky.clone(), now.cover, now.updrafts)))
             }
-            Some((env, None)) => Rain::Even(f64::from(env.rain_rate())),
+            Some((env, None, _)) => Rain::Even(f64::from(env.rain_rate())),
             None => Rain::Even(0.0),
         };
         let outside = Air {
-            kelvin: match found {
-                Some((_, Some(sky))) => 273.15 + f64::from(sky.temperature),
-                Some((env, None)) => f64::from(env.air_temperature()),
-                None => f64::from(Heat::ROOM),
-            },
+            kelvin: f64::from(kelvin),
             oxygen: AIR_OXYGEN,
             wind: environment.map_or([0.0; 2], |e| e.wind),
         };
@@ -266,12 +270,13 @@ impl Rooms {
     }
 }
 
+/// Part rayonnée par un feu courant.
+const RADIANT_SHARE: f64 = 0.3;
+
 /// Tout ce qui flambe dans la scène : les objets en feu, puis les feux posés seuls
 /// ([`SmokeFire`]). [`Emitter::heat`] donne ce que chacun envoie sur une face.
 #[must_use]
 pub fn flames(world: &mut World) -> Vec<Emitter> {
-    /// Part rayonnée par un feu courant.
-    const RADIANT_SHARE: f64 = 0.3;
     /// Puissance d'un mètre carré de foyer (W/m²), pour un feu posé sans taille.
     const PER_AREA: f64 = 5.0e5;
     let mut burning = world.query::<(Entity, &Heat, &Transform3d)>();
@@ -299,6 +304,7 @@ pub fn flames(world: &mut World) -> Vec<Emitter> {
                 (entity, t.translation, radius.max(0.02), power)
             }),
     );
+    found.extend(wildfire::hearths(world));
     if found.is_empty() {
         return Vec::new();
     }
@@ -820,6 +826,18 @@ fn exchange_heat(
             ));
         }
     }
+    // Prairies et forêts en feu, de plantation en plantation.
+    for (entity, base, radius, power) in wildfire::cells_alight(world) {
+        let wind = rooms.wind(base);
+        emitters.push(Emitter::fire(
+            entity,
+            base,
+            radius,
+            power,
+            RADIANT_SHARE,
+            wind,
+        ));
+    }
     // Objets chauds, pour le contact : boîte, découpage et température de chaque cellule.
     let warm: Vec<Warm> = solids.iter().map(Warm::of).collect();
     let sight = Sight::of(world);
@@ -853,6 +871,7 @@ fn exchange_heat(
         let shore = molten.as_ref().and_then(|m| m.near(block));
         (near, touching, shore)
     });
+    let mut targets = Vec::new();
     for (thing, (near, touching, shore)) in things.iter().zip(found) {
         let index = known.get(&thing.block.entity).copied();
         if index.is_none() && near.is_empty() && touching.is_empty() && shore.is_none() {
@@ -868,6 +887,14 @@ fn exchange_heat(
             .map(|e| e.entity == thing.block.entity || sight.clear(world, e, &thing.block))
             .collect();
         let lit = shore.is_some_and(|s| sight.clear(world, &s.emitter(), &thing.block));
+        targets.push((
+            (thing, index, thermal, grid, air),
+            (near, seen, touching, shore, lit),
+        ));
+    }
+    // Des centaines de faces par mur : le gros du calcul, sans rien toucher au monde.
+    let received = se_core::par_map(&targets, 2, |_, target| {
+        let ((thing, index, _, grid, air), (near, seen, touching, shore, lit)) = target;
         let mut wakes = false;
         let exposures: Vec<Exposure> = grid
             .sides()
@@ -875,14 +902,14 @@ fn exchange_heat(
                 let mut out = Exposure::default();
                 let point = thing.block.world(grid.side_center(side));
                 let normal = thing.block.rotation * side.normal();
-                if let (Some(molten), Some(shore)) = (&molten, &shore) {
-                    molten.heat(shore, lit, point, normal, &mut out);
+                if let (Some(molten), Some(shore)) = (&molten, shore) {
+                    molten.heat(shore, *lit, point, normal, &mut out);
                     if out.immersed {
                         wakes = true;
                         return out;
                     }
                 }
-                for (e, seen) in near.iter().zip(&seen) {
+                for (e, seen) in near.iter().zip(seen) {
                     if e.entity == thing.block.entity {
                         // Ses propres flammes lèchent ce qui est au-dessus du foyer.
                         if e.licks(point, normal) {
@@ -893,9 +920,11 @@ fn exchange_heat(
                         e.heat(point, normal, air.kelvin, *seen, &mut out);
                     }
                 }
-                let probe = point + normal * (GAP / 2.0);
-                for w in &touching {
-                    if let Some(cell) = w.grid.cell_at(w.block.local(probe), GAP / 2.0) {
+                let from_center =
+                    thing.block.rotation * grid.side_center(side) + normal * (GAP / 2.0);
+                for w in touching {
+                    let probe = w.block.local_of(&thing.block, from_center);
+                    if let Some(cell) = w.grid.cell_at(probe, GAP / 2.0) {
                         let mine = grid.volume();
                         let theirs = w.grid.volume();
                         // Le plus finement découpé compte l'échange pour les deux.
@@ -915,6 +944,11 @@ fn exchange_heat(
                 out
             })
             .collect();
+        (exposures, wakes)
+    });
+    for (((thing, index, thermal, grid, air), _), (exposures, wakes)) in
+        targets.into_iter().zip(received)
+    {
         match index {
             Some(i) => solids[i].exposures = exposures,
             None if wakes && grid.volume() < HUGE => {
@@ -1197,20 +1231,18 @@ fn share_touch(solids: &mut [Active]) {
             }
             let block = &a.thing.block;
             let normal = block.rotation * side.normal();
-            let probe = block.world(a.grid.side_center(side)) + normal * (GAP / 2.0);
+            let from_center = block.rotation * a.grid.side_center(side) + normal * (GAP / 2.0);
             for (entity, i) in &order {
                 if *entity == block.entity {
                     continue;
                 }
                 let other = &solids[*i];
                 let far = other.thing.block.radius() + GAP;
-                if (other.thing.block.center - probe).length_squared() > far * far {
+                let probe = other.thing.block.local_of(block, from_center);
+                if probe.length_squared() > far * far {
                     continue;
                 }
-                if let Some(cell) = other
-                    .grid
-                    .cell_at(other.thing.block.local(probe), GAP / 2.0)
-                {
+                if let Some(cell) = other.grid.cell_at(probe, GAP / 2.0) {
                     owed.push((*i, cell, *joules));
                     break;
                 }

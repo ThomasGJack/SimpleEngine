@@ -43,10 +43,10 @@ use crate::three::lighting::{
     PointLight, ProbeGrid, ReflectionProbe,
 };
 use crate::three::lights_gpu::{
-    DepthArray, ENV_VIEW_BASE, EnvCube, GI_CAPTURE_SIZE, GI_CHUNK, GiCapture, LightsUniform,
-    MAIN_VIEW, OCCLUDER_SLOT, PointLightRaw, SH_FORMAT, SHADOW_SLOTS, SLOT_STRIDE, SUN_TINT_FORMAT,
-    TintArray, VIEW_SLOTS, fullscreen_pipeline, gi_view_slot, point_shadow_slot, slot_buffer,
-    write_slots,
+    COVER_SLOT, DepthArray, ENV_VIEW_BASE, EnvCube, GI_CAPTURE_SIZE, GI_CHUNK, GiCapture,
+    LightsUniform, MAIN_VIEW, OCCLUDER_SLOT, PointLightRaw, SH_FORMAT, SLOT_STRIDE,
+    SUN_TINT_FORMAT, TintArray, VIEW_SLOTS, fullscreen_pipeline, gi_view_slot, point_shadow_slot,
+    slot_buffer, write_slots,
 };
 use crate::three::lueur::{
     self, LueurBindings, LueurLayout, LueurLight, LueurRenderer, LueurStats,
@@ -60,6 +60,7 @@ use crate::three::volume::VolumeSystem;
 
 use crate::error::format_ids;
 use crate::three::clouds::{CloudRenderer, CloudScene, data_source};
+use crate::three::cover::{self, CoverMap, CoverView};
 use crate::three::maille::{MailleModelId, MailleRenderer, MailleView};
 use crate::three::massive::{FieldId, FieldSettings, MassiveRenderer, ScatterInstance};
 use crate::three::nature::{
@@ -69,6 +70,7 @@ use crate::three::nature::{
 use crate::three::occlusion::{
     self, ArgEntry, Candidate, INSTANCE_BYTES, Occlusion, OcclusionCounts, OcclusionInput,
 };
+use crate::three::pipelines::{BackgroundWork, Later};
 use crate::three::post::{
     AntiAliasing, HDR_FORMAT, PostFrame, PostProcessor, PostSettings, Quality, SceneWrite,
     ShadowFilter, TargetLayout, ViewHistory, scene_targets, taa_jitter,
@@ -91,6 +93,7 @@ use crate::three::shadow_cache::{
     CachePolicy, ShadowCache, ShadowDecision, ShadowKind, ShadowRequest, Signature,
 };
 use crate::three::upscale::{UpscaleMode, Upscaler, Upscaling};
+use crate::three::vault::{SkyGroups, Vault, VaultInput};
 use crate::three::wind_map::{WindBuffer, WindMap};
 use crate::three::{
     Camera3d, CrowdAgent, CrowdModelId, DirectionalLight, ModelData, Skeleton, SkinVertex, Vertex3d,
@@ -196,6 +199,8 @@ pub struct Renderer3d {
     /// suivent : les objets animés seuls, que les rayons ne voient pas.
     sun_cascades: u32,
     point_shadows: DepthArray,
+    /// Ce qui abrite de la pluie et de la neige.
+    cover: CoverMap,
     sh_view: wgpu::TextureView,
     _sh_texture: wgpu::Texture,
     env: Option<EnvCube>,
@@ -204,7 +209,7 @@ pub struct Renderer3d {
     env_sampler: wgpu::Sampler,
     /// Pipelines PBR des captures de sondes (statique, avec squelette) : une seule cible
     /// HDR, sans MSAA.
-    capture_pipelines: [wgpu::RenderPipeline; 2],
+    capture_pipelines: [Later<wgpu::RenderPipeline>; 2],
     gi_capture: Option<GiCapture>,
     gi_project: wgpu::RenderPipeline,
     gi_project_layout: wgpu::BindGroupLayout,
@@ -263,6 +268,8 @@ pub struct Renderer3d {
     nature: NatureRenderer,
     /// Phase 159 : nuages du ciel vivant et leur ombre.
     clouds: CloudRenderer,
+    /// Phase 106 : ciel et nuages repris d'une image à l'autre.
+    vault: Vault,
     /// Vent local (phase 158).
     wind: WindBuffer,
     /// Phase 153 : créé à la première image qui contient un liquide.
@@ -294,8 +301,11 @@ pub struct Renderer3d {
     occluder_pipelines: Vec<(u32, wgpu::RenderPipeline)>,
     shadow_shader: wgpu::ShaderModule,
     shadow_pipeline_layout: wgpu::PipelineLayout,
-    /// Phase 120 : MSAA pour lequel tous les pipelines sont prêts.
+    /// Phase 120 : MSAA pour lequel tous les pipelines sont prêts ou prévus.
     prepared_msaa: Option<u32>,
+    /// Pipelines créés à côté du jeu ; `background_planned` : il en reste à lancer.
+    background: BackgroundWork,
+    background_planned: bool,
     /// Phase 120 : image de chargement (première image, capture) : compiler y est normal.
     loading_frame: bool,
     /// Phase 120 : images continues figées par une création de pipeline.
@@ -422,6 +432,7 @@ impl Renderer3d {
         } else {
             self.view_histories.truncate(count);
         }
+        self.vault.keep_views(count.max(2));
         if before != count || current != index {
             // Pyramide de profondeur, cartes d'ombre : elles suivaient l'autre caméra.
             self.maille.invalidate_hzb();

@@ -15,18 +15,30 @@ pub const ORIGIN_STEP: f64 = 1024.0;
 /// déplacée. À moins de cette distance du centre du monde, l'origine reste au centre.
 pub const ORIGIN_REACH: f64 = 2048.0;
 
+/// Hauteur (m) au-delà de laquelle l'origine monte aussi (phase 170) : à 400 km, des positions
+/// comptées depuis le sol n'auraient plus que 3 cm de précision et la profondeur bien moins.
+pub const ORIGIN_HEIGHT: f64 = 8192.0;
+
 /// Origine à utiliser pour une caméra placée en `eye`, l'origine en cours étant `current`.
 /// Elle ne change que si la caméra s'en est trop éloignée.
 #[must_use]
 pub fn render_origin(eye: DVec3, current: DVec3) -> DVec3 {
-    let near = |o: DVec3| (eye - o).abs().with_y(0.0).max_element() <= ORIGIN_REACH;
+    let near = |o: DVec3| {
+        let away = (eye - o).abs();
+        away.x.max(away.z) <= ORIGIN_REACH && away.y <= ORIGIN_HEIGHT
+    };
     if !eye.is_finite() || near(current) {
         return current;
     }
     if near(DVec3::ZERO) {
         return DVec3::ZERO;
     }
-    ((eye / ORIGIN_STEP).round() * ORIGIN_STEP).with_y(0.0)
+    let origin = (eye / ORIGIN_STEP).round() * ORIGIN_STEP;
+    if eye.y.abs() <= ORIGIN_HEIGHT {
+        origin.with_y(0.0)
+    } else {
+        origin
+    }
 }
 
 impl Renderer3d {
@@ -68,6 +80,18 @@ impl Renderer3d {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn origin_climbs_with_a_ship_and_comes_back_down() {
+        let up = render_origin(DVec3::new(10.0, 400_000.0, 0.0), DVec3::ZERO);
+        assert!((up.y - 400_000.0).abs() <= ORIGIN_STEP);
+        assert_eq!(
+            render_origin(DVec3::new(10.0, 8_000.0, 0.0), up),
+            DVec3::ZERO
+        );
+        let far = DVec3::new(50_000.0, 5_000.0, 0.0);
+        assert_eq!(render_origin(far, up).y, 0.0);
+    }
 
     #[test]
     fn origin_stays_at_the_centre_then_follows_by_whole_steps() {

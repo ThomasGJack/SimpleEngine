@@ -4,7 +4,7 @@
 //! route quand on s'en approche. La même grille sert à la physique et au maillage affiché :
 //! une voiture roule toujours sur ce que l'on voit.
 
-use glam::{Vec2, Vec3};
+use glam::{DVec3, Vec2, Vec3};
 use se_gen::{fbm, value_noise};
 use se_vehicle::{Ground, Surface};
 
@@ -63,6 +63,24 @@ pub fn sea_level(landscape: Landscape) -> Option<f32> {
     (landscape == Landscape::Island).then_some(0.0)
 }
 
+/// Fond d'un circuit sur l'eau (m sous la surface).
+const BED: f32 = -4.5;
+/// Eau libre de chaque côté d'un circuit sur l'eau, avant que le fond ne remonte (m).
+const OPEN_WATER: f32 = 14.0;
+/// Hauteur minimale des berges d'un circuit sur l'eau, loin de la mer (m).
+const BANK: f32 = 3.0;
+
+/// Comme [`natural_height`], autour d'un circuit sur l'eau : les berges restent au sec.
+#[must_use]
+pub fn shore_height(landscape: Landscape, seed: u64, p: Vec2, d: f32) -> f32 {
+    let bank = if landscape == Landscape::Island {
+        0.0
+    } else {
+        BANK
+    };
+    natural_height(landscape, seed, p, d) + bank
+}
+
 /// Obstacle rond et vertical (arbre, rocher, immeuble).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Obstacle {
@@ -104,7 +122,7 @@ pub struct Terrain {
 impl Terrain {
     /// Calcule la grille autour de `track`.
     #[must_use]
-    pub fn build(track: &Track, landscape: Landscape, seed: u64) -> Self {
+    pub fn build(track: &Track, landscape: Landscape, seed: u64, water: bool) -> Self {
         let (lo, hi) = track.bounds();
         let origin = lo - Vec2::splat(MARGIN);
         let size = hi - lo + Vec2::splat(2.0 * MARGIN);
@@ -155,6 +173,10 @@ impl Terrain {
                 let mut d = distances[i];
                 if d > 40.0 && inside(&loop_line, p) {
                     d = 40.0 + (d - 40.0) * 0.15;
+                }
+                if water {
+                    let natural = shore_height(landscape, seed, p, d.max(0.0));
+                    return BED + (natural - BED) * smooth(OPEN_WATER, BLEND, d);
                 }
                 let natural = natural_height(landscape, seed, p, d.max(0.0));
                 let (sum, weight) = sums[i];
@@ -222,6 +244,8 @@ pub struct RaceGround {
     pub terrain: Terrain,
     /// Glissières posées.
     pub barriers: bool,
+    /// Circuit sur l'eau, balisé par des bouées.
+    pub water: bool,
     sea: Option<f32>,
     /// Sol hors de la route.
     around: Surface,
@@ -232,12 +256,27 @@ impl RaceGround {
     /// Sol de `track` dans `landscape`.
     #[must_use]
     pub fn new(track: Track, landscape: Landscape, seed: u64, barriers: bool) -> Self {
-        let terrain = Terrain::build(&track, landscape, seed);
+        Self::build(track, landscape, seed, barriers, false)
+    }
+
+    /// Plan d'eau de `track` dans `landscape`.
+    #[must_use]
+    pub fn on_water(track: Track, landscape: Landscape, seed: u64, barriers: bool) -> Self {
+        Self::build(track, landscape, seed, barriers, true)
+    }
+
+    fn build(track: Track, landscape: Landscape, seed: u64, barriers: bool, water: bool) -> Self {
+        let terrain = Terrain::build(&track, landscape, seed, water);
         Self {
             track,
             terrain,
             barriers,
-            sea: sea_level(landscape),
+            water,
+            sea: if water {
+                Some(0.0)
+            } else {
+                sea_level(landscape)
+            },
             around: match landscape {
                 Landscape::Island | Landscape::Forest => Surface::Grass,
                 Landscape::Desert => Surface::Sand,
@@ -286,8 +325,15 @@ fn key(v: f32) -> i32 {
 }
 
 impl Ground for RaceGround {
+    fn origin(&self) -> DVec3 {
+        self.track.origin
+    }
+
     fn height(&self, x: f32, z: f32) -> f32 {
         let grid = self.terrain.height(x, z);
+        if self.water {
+            return grid;
+        }
         let Some(p) = self.near(x, z) else {
             return grid;
         };

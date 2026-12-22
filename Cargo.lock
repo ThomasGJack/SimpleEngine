@@ -1089,6 +1089,7 @@ dependencies = [
  "se_input",
  "se_liquid",
  "se_living_city",
+ "se_look",
  "se_matter",
  "se_mcp",
  "se_mods",
@@ -1108,6 +1109,7 @@ dependencies = [
  "se_seasons",
  "se_shader",
  "se_sky",
+ "se_space",
  "se_starter",
  "se_terrain",
  "se_tilemap",
@@ -1848,6 +1850,7 @@ dependencies = [
  "se_script",
  "se_script_api",
  "se_shard",
+ "se_space",
  "se_starter",
  "se_store",
  "se_terrain",
@@ -6073,6 +6076,7 @@ dependencies = [
  "se_liquid",
  "se_matter",
  "se_physics",
+ "se_seasons",
  "se_sky",
  "se_wind",
  "serde",
@@ -6157,6 +6161,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_look"
+version = "0.1.0"
+dependencies = [
+ "glam 0.34.3",
+ "se_ecs",
+ "se_render",
+ "se_sky",
+]
+
+[[package]]
 name = "se_matter"
 version = "0.1.0"
 dependencies = [
@@ -6223,6 +6237,7 @@ dependencies = [
  "se_senses",
  "se_shader",
  "se_sky",
+ "se_space",
  "se_starter",
  "se_store",
  "se_terrain",
@@ -6536,6 +6551,7 @@ dependencies = [
  "se_liquid",
  "se_matter",
  "se_physics",
+ "se_space",
  "se_wind",
  "serde",
  "serde_json",
@@ -6623,6 +6639,20 @@ version = "0.1.0"
 dependencies = [
  "glam 0.34.3",
  "se_ecs",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "se_space"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_physics",
  "serde",
  "serde_json",
 ]
@@ -6739,6 +6769,7 @@ dependencies = [
  "se_core",
  "se_ecs",
  "se_gas",
+ "se_liquid",
  "se_matter",
  "se_net",
  "se_physics",
@@ -6793,10 +6824,13 @@ dependencies = [
  "renet2_netcode",
  "se_ecs",
  "se_living_city",
+ "se_look",
  "se_net",
  "se_render",
+ "se_sky",
  "se_terrain",
  "se_walk",
+ "se_wind",
  "serde",
  "serde_json",
  "url",
@@ -7049,6 +7083,7 @@ dependencies = [
  "se_script_api",
  "se_shard",
  "se_sky",
+ "se_space",
  "se_starter",
  "se_terrain",
  "se_ui",

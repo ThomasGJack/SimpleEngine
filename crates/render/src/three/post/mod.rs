@@ -13,8 +13,8 @@ mod settings;
 pub use settings::{
     AntiAliasing, Bloom, Cadence, ColorGrading, ContactShadows, Culling, DepthOfField,
     EFFECT_NAMES, Exposure, FrameBudget, Gi, Lueur, LueurMode, MotionBlur, Myriade, PostSettings,
-    Quality, RayTracingSettings, Reflections, ShadowFilter, Shadows, SimpleEffect, Ssao, Ssr,
-    Streaming, Tonemap, Transparency, TransparencyMode, Vignette,
+    Quality, RayTracingSettings, Reflections, ShadowFilter, Shadows, SimpleEffect, SkyVault, Ssao,
+    Ssr, Streaming, Tonemap, Transparency, TransparencyMode, Vignette,
 };
 
 use glam::{DMat4, DVec3, Mat4, Vec3, Vec4};

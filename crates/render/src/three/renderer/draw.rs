@@ -155,7 +155,9 @@ impl Renderer3d {
         // Tout ce qui précède est du chargement ; la suite ne doit plus rien compiler.
         let first = self.prepared_msaa.is_none();
         if frame.continuous {
-            self.prepare_pipelines(gpu, &settings);
+            // La première image d'abord ; les pipelines qu'elle n'a pas demandés ensuite.
+            self.start_background();
+            self.plan_pipelines(gpu, &settings);
         }
         self.ensure_samples(&gpu.device, msaa);
         self.loading_frame = first || !frame.continuous;
@@ -624,9 +626,14 @@ impl Renderer3d {
             self.nature
                 .prepare(gpu, sky, &frame.camera, aspect, frame.grass);
         }
+        self.timer.mark(encoder, "Maille et nature (préparation)");
+        // Phase 106 : sans image précédente, le ciel est calculé en entier.
+        let vault = settings.sky.enabled && frame.continuous && frame.sky.is_some();
         match (&frame.sky, frame.clouds) {
             (Some(sky), Some(clouds)) if sky.living => {
-                if self.clouds.wake(gpu, self.nature.shared().0, msaa) {
+                // La Voûte a ses propres pipelines (phase 106).
+                let samples = (!vault).then_some(msaa);
+                if self.clouds.wake(gpu, self.nature.shared().0, samples) {
                     self.rebuild_groups(&gpu.device);
                 }
                 // Une capture isolée n'a pas d'images voisines pour lisser le grain.
@@ -640,6 +647,36 @@ impl Renderer3d {
                 );
             }
             _ => self.clouds.rest(gpu),
+        }
+        self.timer.mark(encoder, "ombre des nuages");
+        match &frame.sky {
+            Some(sky) if vault => {
+                let living = frame.clouds.filter(|_| sky.living);
+                self.vault.wake(&gpu.device, living.is_some(), msaa);
+                if living.is_some() {
+                    let layouts = [self.nature.shared().0, self.clouds.shared().0];
+                    self.vault.wake_over(&gpu.device, layouts);
+                }
+                self.vault.prepare(
+                    gpu,
+                    encoder,
+                    SkyGroups {
+                        nature: self.nature.shared().1,
+                        clouds: self.clouds.shared().1,
+                    },
+                    &VaultInput {
+                        sky,
+                        clouds: living,
+                        camera: &frame.camera,
+                        origin: frame.origin,
+                        size,
+                        settings: settings.sky,
+                        view: frame.stereo.map_or(self.split.0, |s| usize::from(s.second)),
+                    },
+                );
+                self.timer.mark(encoder, "nuages (Voûte)");
+            }
+            _ => self.vault.rest(),
         }
         self.shadow_passes(encoder, &culled, &plan, crowd_shadows);
         self.sun_tint_passes(encoder, &culled, &plan);
@@ -683,7 +720,13 @@ impl Renderer3d {
                 .get_or_insert_with(|| {
                     LiquidRenderer::new(gpu, self.nature.shared().0, self.clouds.shared().0)
                 })
-                .prepare(gpu, msaa, size, (frame.water, frame.tanks), has_glass);
+                .prepare(
+                    gpu,
+                    (msaa, size),
+                    frame.camera.position,
+                    (frame.water, frame.tanks),
+                    has_glass,
+                );
         }
         self.effects.set_far_update(settings.budget.far_update_m);
         self.effects.prepare(
@@ -873,9 +916,19 @@ impl Renderer3d {
             if let (Some((depth, _)), Some(targets)) =
                 (self.post.scene_views(), self.post.veil_targets())
             {
-                self.clouds
-                    .draw_over(gpu, encoder, self.nature.shared().1, (targets, depth));
-                self.nature.draw_post(gpu, encoder, targets, depth);
+                if self.vault.active() {
+                    let groups = SkyGroups {
+                        nature: self.nature.shared().1,
+                        clouds: self.clouds.shared().1,
+                    };
+                    self.vault
+                        .draw_over(gpu, encoder, groups, targets, (depth, size));
+                } else {
+                    self.clouds
+                        .draw_over(gpu, encoder, self.nature.shared().1, (targets, depth));
+                }
+                self.nature
+                    .draw_post(gpu, encoder, (targets, depth), self.cover.bindings());
             }
             self.timer.mark(encoder, "brouillard et pluie");
         }

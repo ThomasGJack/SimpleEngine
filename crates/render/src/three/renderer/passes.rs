@@ -161,7 +161,10 @@ impl Renderer3d {
                 true,
             )
         });
-        for (view, slot, is_sun, all) in sun.chain(points) {
+        let cover = plan
+            .cover
+            .map(|_| (self.cover.bindings().0, COVER_SLOT, false, true));
+        for (view, slot, is_sun, all) in sun.chain(points).chain(cover) {
             if culled.reused.contains_key(&slot) {
                 continue;
             }
@@ -252,7 +255,7 @@ impl Renderer3d {
         });
         pass.set_bind_group(0, &self.groups.capture, &[slot_offset(target.view_slot)]);
         let [pipeline, skinned] = &self.capture_pipelines;
-        self.draw_models(&mut pass, groups, [pipeline, skinned], true);
+        self.draw_models(&mut pass, groups, [pipeline.get(), skinned.get()], true);
     }
 
     /// Sondes de GI : capture des 6 faces par lots, puis projection en harmoniques sphériques.
@@ -505,6 +508,14 @@ impl Renderer3d {
         ])
     }
 
+    /// Groupes communs du ciel et des nuages, pour la Voûte (phase 106).
+    pub(super) fn sky_groups(&self) -> SkyGroups<'_> {
+        SkyGroups {
+            nature: self.nature.shared().1,
+            clouds: self.clouds.shared().1,
+        }
+    }
+
     /// Passe principale : ciel, géométrie massive, objets opaques et herbe vers le
     /// tampon HDR + normales.
     pub(super) fn draw_scene(
@@ -539,7 +550,9 @@ impl Renderer3d {
             multiview_mask: None,
         });
         let clouds = self.clouds.shared().1;
-        if self.clouds.active() {
+        if self.vault.active() {
+            self.vault.draw(&mut pass, self.sky_groups(), msaa);
+        } else if self.clouds.active() {
             self.clouds.draw(&mut pass, self.nature.shared().1, msaa);
         } else if frame.sky.is_some() {
             self.nature.draw_sky(&mut pass, msaa);
@@ -789,11 +802,7 @@ impl Renderer3d {
                 pass.set_bind_group(1, material, &[]);
                 pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-                pass.set_pipeline(match (morph, skinned) {
-                    (Some(_), false) => &set.morph,
-                    (Some(_), true) => &set.morph_skinned,
-                    (None, _) => set.get(transparent, skinned),
-                });
+                pass.set_pipeline(set.get(transparent, skinned, morph.is_some()));
                 draw(pass, mesh_index, mesh.index_count);
                 if g.outline && !transparent {
                     bind_scene(pass, None);
