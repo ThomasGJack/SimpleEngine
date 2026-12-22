@@ -190,6 +190,12 @@ impl Blend3d {
             &[Camera3d],
         ),
     ) -> Self {
+        // Les deux images peuvent être mesurées depuis deux points du monde (phase 113).
+        let shift = (a.origin - b.origin).as_vec3();
+        let moved = |m: &Mat4| Mat4 {
+            w_axis: m.w_axis + shift.extend(0.0),
+            ..*m
+        };
         // État montré : les listes des vues, que `apply` déplace.
         let shown = shown.first().unwrap_or(&a.instances);
         // Une entité peut avoir plusieurs instances (pièces d'un personnage) : on les suit
@@ -217,13 +223,10 @@ impl Blend3d {
             if x.model != y.model {
                 continue;
             }
-            if x.transform != y.transform {
+            let from = moved(&x.transform);
+            if from != y.transform {
                 exact.push(y.transform);
-                objects.push((
-                    i,
-                    Placement::new(&x.transform),
-                    Placement::new(&y.transform),
-                ));
+                objects.push((i, Placement::new(&from), Placement::new(&y.transform)));
             }
             if let (Some(p), Some(q)) = (x.pose, y.pose)
                 && p.clip == q.clip
@@ -248,7 +251,7 @@ impl Blend3d {
                 let time = if x.clip == y.clip { x.time } else { y.time };
                 Some((
                     i,
-                    Placement::new(&x.transform),
+                    Placement::new(&moved(&x.transform)),
                     Placement::new(&y.transform),
                     time,
                     y.time,
@@ -263,7 +266,7 @@ impl Blend3d {
                 let at = shown.get(a.instances.len() + k);
                 (
                     x.entity,
-                    at.map_or(x.position, |o| o.transform.w_axis.truncate()),
+                    at.map_or(x.position, |o| o.transform.w_axis.truncate()) + shift,
                 )
             })
             .collect();
@@ -277,13 +280,17 @@ impl Blend3d {
             a.point_lights
                 .iter()
                 .zip(&b.point_lights)
-                .map(|(x, y)| (x.position, y.position))
+                .map(|(x, y)| (x.position + shift, y.position))
                 .collect()
         } else {
             Vec::new()
         };
         let cameras = if cameras_a.len() == cameras_b.len() {
-            pairs(cameras_a, cameras_b)
+            cameras_a
+                .iter()
+                .zip(cameras_b)
+                .map(|(x, y)| (x.moved(shift), *y))
+                .collect()
         } else {
             Vec::new()
         };

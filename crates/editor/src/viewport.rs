@@ -6,7 +6,7 @@ use client::view::{SceneTextures, collect_sprites, load_image};
 use client::view3d::{SceneModels, has_3d};
 use client::view3d_texture::{Boxes, ModelBox, TextureTarget, render_texture};
 use egui::{Pos2, Rect, Vec2 as EVec2};
-use glam::{Vec2, Vec3};
+use glam::{DVec3, Vec2, Vec3};
 use se_command::EntityId;
 use se_core::Engine;
 use se_render::{
@@ -74,6 +74,9 @@ pub struct Viewport {
     pub is_3d: bool,
     /// Caméra libre de la vue 3D ; `None` : reprise de la caméra de la scène.
     pub orbit: Option<Orbit>,
+    /// Phase 113 : point du monde d'où sont mesurés la caméra et les modèles de la dernière
+    /// image 3D.
+    pub origin: DVec3,
     /// Caméra qui suit le véhicule conduit depuis l'atelier (phase 166).
     pub chase: Option<Orbit>,
     /// Caméra de la dernière image 3D.
@@ -109,6 +112,7 @@ impl Viewport {
             three: None,
             is_3d: false,
             orbit: None,
+            origin: DVec3::ZERO,
             chase: None,
             camera3d: Camera3d::default(),
             last_models: Vec::new(),
@@ -135,6 +139,7 @@ impl Viewport {
         next.generation = self.generation + 1;
         next.camera = self.before_play.unwrap_or(self.camera);
         next.camera3d = self.camera3d;
+        next.origin = self.origin;
         next.orbit = self.orbit.take();
         *self = next;
     }
@@ -399,6 +404,10 @@ impl Viewport {
         let alpha = engine.alpha();
         let orbit = &mut self.orbit;
         let chase = self.chase;
+        let eye = match chase {
+            Some(chase) => Some(chase.eye()),
+            None => orbit.as_ref().filter(|_| !game_camera).map(Orbit::eye),
+        };
         let drawn = render_texture(
             TextureTarget {
                 gpu,
@@ -414,14 +423,14 @@ impl Viewport {
             alpha,
             &mut three.models,
             dt,
-            |scene| {
-                let free = orbit.get_or_insert_with(|| Orbit::from_camera(&scene()));
+            (eye, |scene: &dyn Fn() -> Camera3d, origin| {
+                let free = orbit.get_or_insert_with(|| Orbit::from_camera(&scene(), origin));
                 match chase {
-                    Some(chase) => chase.camera(),
+                    Some(chase) => chase.camera(origin),
                     None if game_camera => scene(),
-                    None => free.camera(),
+                    None => free.camera(origin),
                 }
-            },
+            }),
         )
         .map_err(|e| format!("{e:#}"))?;
         let labels = visible_labels(engine);
@@ -456,6 +465,7 @@ impl Viewport {
             timer.after_submit();
         }
         self.camera3d = drawn.camera;
+        self.origin = drawn.origin;
         self.models_revision = drawn.revision;
         match drawn.boxes {
             Boxes::Same => {}
@@ -514,7 +524,7 @@ impl Viewport {
             bounds = Some((min.min(corner), max.max(corner)));
         }
         if let (Some((min, max)), Some(orbit)) = (bounds, &mut self.orbit) {
-            orbit.frame(min, max);
+            orbit.frame(min, max, self.origin);
         }
     }
 

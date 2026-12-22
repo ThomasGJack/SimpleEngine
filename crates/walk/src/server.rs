@@ -9,7 +9,7 @@ use se_physics::{
 };
 use se_wind::WindField;
 
-use crate::{WalkConfig, air_at, face, feet_of, from_state, intent, set_feet, to_state};
+use crate::{WalkConfig, air_at, face, feet_of, from_state, intent, to_state};
 
 /// Identifiant d'une plateforme qui n'est pas répliquée : elle porte, mais le client ne peut
 /// pas la montrer.
@@ -53,12 +53,17 @@ impl ServerCharacters {
         };
         for input in &walk.inputs[..walk.count] {
             let config = &self.config.character;
-            let feet = feet_of(&out.pose);
             let mut wanted = intent(*input, speed, true);
-            wanted.air = air_at(wind, config, feet, out.state.crouched);
-            let step =
-                physics.move_character(config, feet, &out.state, &wanted, dt, Some(walk.avatar));
-            set_feet(&mut out.pose, step.position);
+            wanted.air = air_at(wind, config, feet_of(&out.pose), out.state.crouched);
+            let (step, feet) = physics.move_character_exact(
+                config,
+                out.pose.feet(),
+                &out.state,
+                &wanted,
+                dt,
+                Some(walk.avatar),
+            );
+            out.pose.set_feet(feet);
             face(&mut out.pose, *input);
             out.state = step.state;
             out.pushes.extend(step.pushes);
@@ -186,7 +191,7 @@ impl ServerWalker for ServerCharacters {
             let feet = physics.stand_at(config, feet_of(&pose));
             let step = physics.move_character(config, feet, &start, &still, SETTLE, None);
             world.insert_resource(physics);
-            set_feet(&mut pose, step.position);
+            pose.set_feet(step.position.as_dvec3());
             step.state
         } else {
             let mut physics = world.remove_resource::<Physics>().unwrap_or_default();
@@ -215,7 +220,7 @@ impl ServerWalker for ServerCharacters {
         };
         let feet = physics.glide(&self.config.character, feet_of(&from), feet_of(&to));
         let mut out = to;
-        set_feet(&mut out, feet);
+        out.set_feet(feet.as_dvec3());
         out
     }
 

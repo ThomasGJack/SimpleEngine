@@ -15,7 +15,7 @@
 //! petite largeur qui contient toutes les coordonnées quantifiées de l'instantané (même
 //! pas de [`POSITION_STEP`] qu'en phase 9). Une entité sans rotation coûte 1 bit de rotation.
 
-use glam::Vec2;
+use glam::{Vec2, Vec3};
 
 use crate::NetError;
 use crate::bitpack::{BitReader, BitWriter, bits_needed, gamma_len, unzigzag, zigzag};
@@ -216,6 +216,7 @@ pub fn decode_packed(bytes: &[u8]) -> Result<Snapshot, NetError> {
         ack_input,
         origin,
         own,
+        own_fine: Vec3::ZERO,
         entities,
         // Le format compact ne porte pas d'entité pilotée (phase 30) : le serveur repasse au
         // format type 3 quand le joueur conduit.
@@ -255,6 +256,7 @@ mod tests {
                 position: Vec2::new(10.123, -3.5),
                 rotation: 0.5,
             }),
+            own_fine: Vec3::ZERO,
             entities,
             control: None,
         }
@@ -301,6 +303,7 @@ mod tests {
             ack_input: 0,
             origin: Vec2::ZERO,
             own: None,
+            own_fine: Vec3::ZERO,
             entities: Vec::new(),
             control: None,
         };

@@ -394,7 +394,7 @@ pub(crate) fn move_and_rename(
             .get::<Transform3d>(entity)
             .copied()
             .unwrap_or_default();
-        t.translation = position.into();
+        t.set_position(glam::Vec3::from(position).as_dvec3());
         commands.push(set(id, "Transform3d", json_of(&t)?));
     }
     if let Some(name) = name {

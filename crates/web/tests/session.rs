@@ -142,3 +142,86 @@ fn browser_session_and_pc_player_see_each_other() {
             < 1e-4
     );
 }
+
+/// Phase 113 : le navigateur demande les fichiers du terrain de la carte et en tire le même
+/// sol que le PC, à 100 km du centre aussi.
+#[test]
+fn browser_loads_the_terrain_files() {
+    use glam::{Vec2, Vec3};
+    use se_terrain::{Heightmap, Terrain, TerrainComponent};
+
+    let folder = std::env::temp_dir().join(format!("toile_terrain_{}", std::process::id()));
+    let mut terrain = Terrain::flat("colline", Vec2::splat(64.0), 1.0, 0.0).unwrap();
+    let origin = Vec2::new(100_000.0, -100_000.0);
+    let (cols, rows) = (terrain.heights.cols(), terrain.heights.rows());
+    let data = (0..cols * rows)
+        .map(|k| ((k % cols) as f32 * 0.3).sin() * 2.0 + (k / cols) as f32 * 0.1)
+        .collect();
+    terrain.heights = Heightmap::from_data(cols, rows, 1.0, origin, data).unwrap();
+    terrain
+        .save(&folder.join("terrains/colline.seterrain"))
+        .unwrap();
+
+    let config = ServerConfig {
+        bind: [127, 0, 0, 1].into(),
+        port: 0,
+        ..ServerConfig::default()
+    };
+    let mut world = World::new();
+    let mut registry = ComponentRegistry::with_base_components();
+    se_terrain::register_terrain_components(&mut registry).unwrap();
+    let mut replicated = ReplicationRegistry::base();
+    replicated
+        .add(se_terrain::TERRAIN_COMPONENT, &registry)
+        .unwrap();
+    let mut server = NetServer::bind(&config, replicated).unwrap();
+    let place = |path: &str| {
+        (
+            TerrainComponent {
+                path: path.to_owned(),
+                chunk_size: 256.0,
+                lod: 0,
+            },
+            se_ecs::Transform3d::IDENTITY,
+            se_net::Replicated,
+        )
+    };
+    world.spawn(place("terrains/colline.seterrain"));
+    // Un serveur ne peut pas faire lire au navigateur un fichier hors des assets.
+    world.spawn(place("../secret.seterrain"));
+
+    let mut web = Web::connect(server.local_addr().unwrap(), "Navigateur");
+    let step = Duration::from_millis(50);
+    let mut asked = Vec::new();
+    let spot = Vec3::new(origin.x + 20.5, 50.0, origin.y + 31.25);
+    let start = Instant::now();
+    let ground = loop {
+        std::thread::sleep(Duration::from_millis(8));
+        server.receive(step, &mut world);
+        server.apply_inputs(&mut world, 0.05);
+        server.send(&mut world, &registry);
+        web.update(step, MoveInput::default());
+        for path in web.session.wanted_files() {
+            let content = std::fs::read(folder.join(&path)).map_err(|e| e.to_string());
+            web.session.give_file(&path, content);
+            asked.push(path);
+        }
+        if let Some(y) = web.session.ground(spot) {
+            break y;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "pas de sol : fichiers demandés {asked:?}"
+        );
+    };
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert!(
+        (ground - terrain.height_at(spot.x, spot.z)).abs() < 0.01,
+        "{ground}"
+    );
+    assert_eq!(asked.len(), 5, "{asked:?}");
+    assert!(
+        asked.iter().all(|p| p.starts_with("terrains/")),
+        "{asked:?}"
+    );
+}

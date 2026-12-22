@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-use glam::{Mat4, Vec2, Vec3};
+use glam::{DVec3, Mat4, Vec2, Vec3};
 use se_ecs::{CloudCover, Environment, LivingSky, WeatherSystem, WeatherSystemKind};
 use se_render::{
     Camera3d, CloudScene, CompareSettings, Frame3d, HdrImage, ImageData, MaterialOverride,
@@ -50,14 +50,14 @@ fn shot(
     fov: f32,
 ) -> ImageData {
     let env = Environment::default();
-    let clouds = LivingView::default().scene(living, &env, eye, false);
+    let clouds = LivingView::default().scene(living, &env, (eye.as_dvec3(), DVec3::ZERO), false);
     let mut sky = Sky {
         sun_direction: -sun.normalize(),
         cloud_cover: 0.2,
         fog_density: 0.0,
         ..Sky::default()
     };
-    weather_at(&mut sky, (living, &env), &clouds, eye);
+    weather_at(&mut sky, (living, &env), &clouds, (eye, DVec3::ZERO));
     let mut camera = Camera3d::look_at(eye, eye + look);
     camera.fov_y = fov.to_radians();
     (camera.near, camera.far) = (1.0, 60_000.0);
@@ -360,13 +360,13 @@ fn gap(
     steps: u32,
 ) -> Gap {
     let env = Environment::default();
-    let clouds = LivingView::default().scene(&living, &env, eye, false);
+    let clouds = LivingView::default().scene(&living, &env, (eye.as_dvec3(), DVec3::ZERO), false);
     let mut sky = Sky {
         sun_direction: -sun.normalize(),
         fog_density: 0.0,
         ..Sky::default()
     };
-    weather_at(&mut sky, (&living, &env), &clouds, eye);
+    weather_at(&mut sky, (&living, &env), &clouds, (eye, DVec3::ZERO));
     let mut camera = Camera3d::look_at(eye, eye + look);
     camera.fov_y = 55f32.to_radians();
     let mut view = |clouds: &CloudScene, how: SkyRender| {

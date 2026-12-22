@@ -1,7 +1,7 @@
 //! Déplacer, tourner et redimensionner un ou plusieurs objets ensemble (phase 145) : aperçu en
 //! direct, puis une seule commande annulable au relâchement.
 
-use glam::{Mat3, Vec2, Vec3};
+use glam::{DVec3, Mat3, Vec2, Vec3};
 use se_command::{Command, EntityId};
 use se_ecs::{Transform, Transform3d};
 use serde_json::Value;
@@ -36,10 +36,10 @@ impl Place {
 
     /// Position dans le monde.
     #[must_use]
-    pub fn position(&self) -> Vec3 {
+    pub fn position(&self) -> DVec3 {
         match self {
-            Self::Flat(t) => t.translation.extend(0.0),
-            Self::Solid(t) => t.translation,
+            Self::Flat(t) => t.translation.extend(0.0).as_dvec3(),
+            Self::Solid(t) => t.position(),
         }
     }
 }
@@ -56,14 +56,14 @@ struct Held {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Grip {
     items: Vec<Held>,
-    pivot: Vec3,
+    pivot: DVec3,
 }
 
 /// Changement appliqué à tous les objets saisis, depuis leur départ.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Change {
     /// Déplacement, en mètres.
-    pub by: Vec3,
+    pub by: DVec3,
     /// Rotation en degrés, autour du centre du groupe (axe vertical en 3D).
     pub turn: f32,
     /// Échelle, depuis le centre du groupe.
@@ -73,7 +73,7 @@ pub struct Change {
 impl Default for Change {
     fn default() -> Self {
         Self {
-            by: Vec3::ZERO,
+            by: DVec3::ZERO,
             turn: 0.0,
             scale: Vec3::ONE,
         }
@@ -107,25 +107,25 @@ impl Grip {
 
     /// Centre du groupe au départ.
     #[must_use]
-    pub fn pivot(&self) -> Vec3 {
+    pub fn pivot(&self) -> DVec3 {
         self.pivot
     }
 
     fn changed(&self, start: Place, change: &Change) -> Place {
-        let offset = start.position() - self.pivot;
+        let offset = (start.position() - self.pivot).as_vec3();
         match start {
             Place::Flat(mut t) => {
                 let turn = change.turn.to_radians();
                 let offset =
                     Vec2::from_angle(turn).rotate(offset.truncate()) * change.scale.truncate();
-                t.translation = (self.pivot + change.by).truncate() + offset;
+                t.translation = (self.pivot + change.by).truncate().as_vec2() + offset;
                 t.rotation += turn;
                 t.scale *= change.scale.truncate();
                 Place::Flat(t)
             }
             Place::Solid(mut t) => {
                 let turned = Mat3::from_rotation_y(change.turn.to_radians()) * offset;
-                t.translation = self.pivot + change.by + turned * change.scale;
+                t.set_position(self.pivot + change.by + (turned * change.scale).as_dvec3());
                 if change.turn != 0.0 {
                     t.rotation.y = (t.rotation.y + change.turn).rem_euclid(360.0);
                 }
@@ -160,11 +160,11 @@ impl EditorState {
         if items.is_empty() {
             return None;
         }
-        let sum: Vec3 = items.iter().map(|h| h.start.position()).sum();
+        let sum: DVec3 = items.iter().map(|h| h.start.position()).sum();
         let pivot = if items.len() == 1 {
             items[0].start.position()
         } else {
-            sum / items.len() as f32
+            sum / items.len() as f64
         };
         Some(Grip { items, pivot })
     }

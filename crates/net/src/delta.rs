@@ -26,7 +26,7 @@
 //! suite, et toute l'entrée est renvoyée régulièrement (rafraîchissement), comme le delta
 //! par entité de la phase 9.
 
-use glam::Vec2;
+use glam::{Vec2, Vec3};
 
 use crate::NetError;
 use crate::bitpack::{BitReader, BitWriter, bits_needed, gamma_len, unzigzag, zigzag};
@@ -39,9 +39,13 @@ use crate::protocol::{
 /// Type de paquet de l'instantané à delta par champ.
 pub const KIND_SNAPSHOT_DELTA: u8 = 8;
 
-/// Octets fixes au plus d'un instantané sans entité ni contrôle (joueur local 3D compris).
+/// Octets fixes au plus d'un instantané sans entité ni contrôle (joueur local 3D compris), hors
+/// [`OWN_FINE_BYTES`].
 pub const DELTA_HEADER_BYTES: usize =
-    2 + (32usize + 33 + 64 + 1 + 33 + 64 + 16 + 32 + 8 + 1 + 33 + 10).div_ceil(8);
+    2 + (32usize + 33 + 64 + 1 + 33 + 64 + 16 + 32 + 8 + 1 + 1 + 33 + 10).div_ceil(8);
+
+/// Octets du reste exact de la position du joueur, envoyé loin du centre du monde (phase 113).
+pub const OWN_FINE_BYTES: usize = 12;
 
 /// Champs portés par une entrée de cette dimension.
 #[must_use]
@@ -184,6 +188,13 @@ pub fn encode_delta(snapshot: &Snapshot) -> Vec<u8> {
             if three_d {
                 w.f32(own.height);
                 w.bits(u32::from(own.flags), 8);
+                let fine = snapshot.own_fine;
+                w.bool(fine != Vec3::ZERO);
+                if fine != Vec3::ZERO {
+                    for rest in fine.to_array() {
+                        w.f32(rest);
+                    }
+                }
             }
         }
         None => w.bool(false),
@@ -277,6 +288,7 @@ pub fn decode_delta(bytes: &[u8]) -> Result<Snapshot, NetError> {
     let tick = r.bits(32)?;
     let ack_input = r.gamma()? - 1;
     let origin = Vec2::new(r.f32()?, r.f32()?);
+    let mut own_fine = Vec3::ZERO;
     let own = if r.bool()? {
         let net_id = r.gamma()? - 1;
         let position = Vec2::new(r.f32()?, r.f32()?);
@@ -286,6 +298,9 @@ pub fn decode_delta(bytes: &[u8]) -> Result<Snapshot, NetError> {
         } else {
             (0.0, 0)
         };
+        if three_d && r.bool()? {
+            own_fine = Vec3::new(r.f32()?, r.f32()?, r.f32()?);
+        }
         Some(SnapshotEntity {
             net_id,
             position,
@@ -380,6 +395,7 @@ pub fn decode_delta(bytes: &[u8]) -> Result<Snapshot, NetError> {
         ack_input,
         origin,
         own,
+        own_fine,
         entities,
         control,
     })
@@ -412,6 +428,7 @@ mod tests {
                 flags: FLAG_AVATAR,
                 ..entity(3, FIELDS_ALL)
             }),
+            own_fine: Vec3::ZERO,
             entities,
             control: Some(ControlState {
                 net_id: 900,
