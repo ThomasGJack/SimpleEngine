@@ -158,6 +158,8 @@ struct Basin {
     slope: Vec3,
     /// Houle d'une mer ou d'un lac.
     waves: Option<Waves>,
+    /// Eau calculée case par case : un corps y fait des vagues.
+    flowing: bool,
 }
 
 /// Instant affiché par un client (s) : ses vagues sont alors celles du serveur. Absent, c'est
@@ -204,7 +206,19 @@ impl Sheet {
 impl Stream {
     /// L'eau autour de `p`, comme un petit bassin.
     fn around(&self, p: Vec3) -> Option<Basin> {
-        let sample = self.water.sample(p)?;
+        self.basin(p, self.water.sample(p)?)
+    }
+
+    /// L'eau autour d'un corps qui y prend de la place.
+    fn around_body(&self, solid: &Solid) -> Option<Basin> {
+        let sample = match &self.water {
+            Sheet::Grid(view) => view.around(solid),
+            Sheet::Received(sheet) => sheet.sample(solid.center),
+        };
+        self.basin(solid.center, sample?)
+    }
+
+    fn basin(&self, p: Vec3, sample: FlowSample) -> Option<Basin> {
         // Sous un pont ou dans une cave, l'eau du dessus ne compte pas.
         (p.y >= sample.bed).then(|| Basin {
             id: self.id,
@@ -217,6 +231,7 @@ impl Stream {
             current: Vec3::new(sample.velocity.x, 0.0, sample.velocity.y),
             slope: Vec3::new(sample.slope.x, 0.0, sample.slope.y),
             waves: None,
+            flowing: true,
         })
     }
 }
@@ -256,6 +271,15 @@ impl Basins {
             .map(Cow::Owned)
     }
 
+    /// Liquide autour d'un corps, sans la bosse ou le creux qu'il fait lui-même.
+    fn around_body(&self, solid: &Solid) -> Option<Cow<'_, Basin>> {
+        let mut flows = self.0.flows.iter();
+        match self.0.still.iter().any(|b| b.holds(solid.center)) {
+            true => self.find(solid.center),
+            false => flows.find_map(|f| f.around_body(solid)).map(Cow::Owned),
+        }
+    }
+
     /// `true` si `p` peut toucher un liquide (à `margin` mètres près).
     #[must_use]
     pub fn near(&self, p: Vec3, margin: f32) -> bool {
@@ -273,7 +297,7 @@ impl Basins {
         gravity: Vec3,
         dt: f32,
     ) -> Option<Push> {
-        let basin = self.find(solid.center)?;
+        let basin = self.around_body(solid)?;
         let slices = slices(solid, &basin);
         if slices.is_empty() {
             return None;
@@ -461,7 +485,7 @@ pub fn liquid_step(world: &mut World, any: &mut QueryState<(), AnyLiquid>) {
     Basins::default().share(world);
     let mut pools = Pools::default();
     tank::step_all(world, &mut cache, &bodies, dt, -gravity.y, &mut report);
-    pools.flows = flow::step_flows(world, &mut cache, dt, -gravity.y, &mut report);
+    pools.flows = flow::step_flows(world, &mut cache, &bodies, (dt, -gravity.y), &mut report);
     collect_basins(world, &mut cache, &mut pools.still, &mut report);
     let basins = Basins(Arc::new(pools));
     let touched = push_bodies(world, &bodies, &basins, dt, gravity, &mut report);
@@ -533,6 +557,8 @@ struct Candidate {
     solid: Solid,
     density: f32,
     dynamic: bool,
+    /// Immobile : pour l'eau qui coule, c'est du sol.
+    fixed: bool,
 }
 
 /// Solide du corps, ou `None` si sa forme n'a pas de volume.
@@ -578,6 +604,7 @@ fn collect_bodies(world: &mut World, shapes: &mut Shapes) -> Vec<Candidate> {
                 solid: solid_of(shapes, entity, collider, t)?,
                 density: collider.density,
                 dynamic: body.kind == BodyKind::Dynamic,
+                fixed: body.kind == BodyKind::Fixed,
             })
         })
         .collect();
@@ -637,6 +664,7 @@ fn collect_basins(
             current: Vec3::ZERO,
             slope: Vec3::ZERO,
             waves: None,
+            flowing: false,
         });
     }
     let time = water_time(world);
@@ -665,6 +693,7 @@ fn collect_basins(
                         time,
                     },
                 ),
+                flowing: false,
             }),
             Err(e) => report.problems.push(e),
         }
@@ -697,8 +726,7 @@ fn push_bodies(
     let mut touched = Vec::new();
     let mut pushed = Vec::new();
     for body in bodies {
-        let center = body.solid.center;
-        let Some(basin) = basins.find(center) else {
+        let Some(basin) = basins.around_body(&body.solid) else {
             continue;
         };
         let slices = slices(&body.solid, &basin);
@@ -728,7 +756,15 @@ fn push_bodies(
             };
             let (force, torque) = apply_liquid(&rigid, &immersion, dt);
             // Une surface penchée pousse vers le bas de la pente autant qu'elle porte.
-            let force = force - basin.slope * state.buoyancy;
+            let mut force = force - basin.slope * state.buoyancy;
+            if basin.flowing && submerged < 0.98 * body.solid.volume {
+                let depth = outer.surface - basin.bottom;
+                let density = outer.fluid.density as f32;
+                let brake = flow::radiation(&body.solid, density, depth, gravity.length());
+                // Jamais plus que la moitié de l'élan en un tick.
+                let brake = brake.min(0.5 * body.density * body.solid.volume / dt);
+                force.y -= brake * rigid.velocity.y;
+            }
             let settling = rigid.velocity.length() > STILL.0
                 || rigid.angular_velocity.length() > STILL.1
                 || basin.current != Vec3::ZERO;

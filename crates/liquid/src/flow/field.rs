@@ -16,9 +16,10 @@ use se_physics::{Physics3d, Scenery3d};
 
 use super::bed::{Bounds, read_bed, region_of};
 use super::grid::{Edge, FlowGrid, Flowing, UNITS};
+use super::wake;
 use crate::flow_authoring::{plate_height, plates_of};
 use crate::tank::pour_into;
-use crate::{Cache, LiquidReport, Sheet, Stream};
+use crate::{Cache, Candidate, LiquidReport, Sheet, Solid, Stream};
 
 /// Ticks entre deux examens d'un décor qui change.
 const SETTLE: u32 = 4;
@@ -60,6 +61,8 @@ pub struct FlowField {
     /// Pluie moins absorption qui attend (m).
     sky: f64,
     gates: BTreeMap<Entity, Placed>,
+    /// Corps plongés.
+    afloat: wake::Afloat,
 }
 
 /// Ce que le liquide fait en un point.
@@ -198,6 +201,7 @@ impl FlowField {
             owed: BTreeMap::new(),
             sky: 0.0,
             gates: BTreeMap::new(),
+            afloat: BTreeMap::new(),
         }
     }
 
@@ -480,8 +484,8 @@ type Source = (Entity, Option<EntityId>, LiquidSource, Vec3);
 pub(crate) fn step_flows(
     world: &mut World,
     cache: &mut Cache,
-    dt: f32,
-    gravity: f32,
+    bodies: &[Candidate],
+    (dt, gravity): (f32, f32),
     report: &mut LiquidReport,
 ) -> Vec<Stream> {
     let mut query = world.query::<(Entity, Option<&EntityId>, &LiquidFlow, &Transform3d)>();
@@ -497,6 +501,11 @@ pub(crate) fn step_flows(
     for entity in orphans {
         world.entity_mut(entity).remove::<FlowField>();
     }
+    let solids: Vec<(Entity, &Solid)> = bodies
+        .iter()
+        .filter(|b| !b.fixed)
+        .map(|b| (b.entity, &b.solid))
+        .collect();
     let mut streams = Vec::with_capacity(flows.len());
     if flows.is_empty() {
         return streams;
@@ -576,6 +585,9 @@ pub(crate) fn step_flows(
             yield_stress: flow.yield_stress.max(0.0),
             gravity,
         };
+        if let Some(wanted) = wake::survey(&field.view, &solids, &mut field.afloat, dt) {
+            wake::displace(field.grid_mut(), &wanted);
+        }
         field.step(flow, flowing, weather + f64::from(flow.rain), dt);
         world.entity_mut(*entity).insert(field);
     }

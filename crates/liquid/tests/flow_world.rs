@@ -466,3 +466,110 @@ fn a_buoy_rides_the_waves() {
     println!("bouée entre {low:.2} et {high:.2} m, écart à la surface {off:.2} m");
     assert!(high - low > 0.15 && off < 0.2, "{low} {high} {off}");
 }
+
+fn surface(engine: &Engine, flow: Entity, x: f32, z: f32) -> f32 {
+    let field = engine.world.get::<FlowField>(flow).unwrap();
+    field.sample(Vec3::new(x, 0.1, z)).unwrap().surface
+}
+
+/// Archimède : une caisse posée dans un bassin fait monter l'eau de son volume immergé, et l'eau
+/// redescend quand on l'enlève.
+#[test]
+fn a_floating_crate_raises_the_level() {
+    let mut engine = engine();
+    block(&mut engine, [0.0, -0.5, 0.0], [12.0, 0.5, 12.0]);
+    let pool = FlowPool {
+        level: 2.0,
+        min: [-10.0; 2],
+        max: [10.0; 2],
+    };
+    let water = LiquidFlow {
+        pools: vec![pool],
+        ..walled([20.0, 20.0], 0.5)
+    };
+    let id = flow(&mut engine, water);
+    let half = Vec3::new(2.0, 0.5, 2.0);
+    run(&mut engine, 0.5);
+    let start = volume(&engine, id);
+    let shape = ColliderShape3d::Box { half_extents: half };
+    let mut collider = Collider3d::new(shape);
+    collider.density = 500.0;
+    let body = RigidBody3d::new(BodyKind::Dynamic);
+    let barge = engine.world.spawn((at(0.0, 2.3, 0.0), collider, body)).id();
+    // Moyennes et plus grand écart sur 30 s : l'eau d'un bassin fermé clapote longtemps.
+    let watch = |engine: &mut Engine| {
+        let (mut displaced, mut level, mut most) = (0.0, 0.0, 0.0f32);
+        for _ in 0..300 {
+            run(engine, 0.1);
+            let field = engine.world.get::<FlowField>(id).unwrap();
+            let edge = [[8.0, 8.0], [-8.0, 8.0], [8.0, -8.0], [-8.0, -8.0]]
+                .map(|[x, z]| surface(engine, id, x, z));
+            displaced += field.grid().displaced() / 300.0;
+            level += edge.iter().sum::<f32>() / 1200.0;
+            most = edge.iter().fold(most, |m, e| m.max((e - 2.02).abs()));
+        }
+        println!("place prise {displaced:.3} m³, niveau {level:.4} m, clapot {most:.3} m");
+        (displaced, level, most)
+    };
+    let (_, _, first) = watch(&mut engine);
+    run(&mut engine, 60.0);
+    let (displaced, level, last) = watch(&mut engine);
+    // 16 m³ à moitié plus légers que l'eau : 8 m³ immergés, 2 cm de plus sur 400 m².
+    assert!((displaced - 8.0).abs() < 0.1, "{displaced}");
+    assert!((level - 2.02).abs() < 0.005, "{level}");
+    assert!(last < first, "{first} puis {last}");
+    assert_eq!(volume(&engine, id), start);
+    engine.world.despawn(barge);
+    run(&mut engine, 1.0);
+    let (_, level, _) = watch(&mut engine);
+    let field = engine.world.get::<FlowField>(id).unwrap();
+    assert_eq!(field.grid().displaced(), 0.0);
+    assert_eq!(field.grid().drift(), 0.0);
+    assert!((level - 2.0).abs() < 0.005, "{level}");
+}
+
+/// Un bateau pousse une vague devant lui, laisse un creux derrière, et son sillage s'ouvre.
+#[test]
+fn a_boat_pushes_a_bow_wave() {
+    let mut engine = engine();
+    block(&mut engine, [0.0, -0.5, 0.0], [82.0, 0.5, 32.0]);
+    let pool = FlowPool {
+        level: 3.0,
+        min: [-80.0, -30.0],
+        max: [80.0, 30.0],
+    };
+    let water = LiquidFlow {
+        pools: vec![pool],
+        ..walled([160.0, 60.0], 0.5)
+    };
+    let id = flow(&mut engine, water);
+    let shape = ColliderShape3d::Box {
+        half_extents: Vec3::new(4.0, 1.0, 1.5),
+    };
+    let hull = RigidBody3d::new(BodyKind::Kinematic);
+    let start = -60.0;
+    let boat = engine
+        .world
+        .spawn((at(start, 3.2, 0.0), Collider3d::new(shape), hull))
+        .id();
+    run(&mut engine, 30.0);
+    let speed = 4.0;
+    for tick in 1..=400 {
+        let mut place = engine.world.get_mut::<Transform3d>(boat).unwrap();
+        place.translation.x = start + speed * tick as f32 * 0.05;
+        engine.tick();
+    }
+    let x = start + speed * 20.0;
+    let (bow, under) = (
+        surface(&engine, id, x + 5.0, 0.25),
+        surface(&engine, id, x, 0.25),
+    );
+    let side = surface(&engine, id, x - 20.0, 12.0) - 3.0;
+    let ahead = surface(&engine, id, x + 25.0, 0.25);
+    println!("étrave {bow:.3}, sous la coque {under:.3}, côté {side:.3}, devant {ahead:.3}");
+    // Bernoulli : l'eau accélère sous la coque et sa surface s'y creuse.
+    assert!(bow > 3.1 && bow < 4.0, "{bow}");
+    assert!(under < 2.9 && under > 2.0, "{under}");
+    let field = engine.world.get::<FlowField>(id).unwrap();
+    assert_eq!(field.grid().drift(), 0.0);
+}

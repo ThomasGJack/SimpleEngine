@@ -22,6 +22,9 @@ struct Saved {
     last_dt: f32,
     /// Versé, retiré, sorti, échangé, en unités de hauteur.
     counts: [i64; 4],
+    /// Place prise par les corps plongés : case, unités de hauteur.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    taken: Vec<(u32, u32, i32)>,
     /// Carreaux mouillés : `zstd` puis base64.
     water: String,
 }
@@ -98,6 +101,9 @@ impl Serialize for FlowField {
             filled: self.filled,
             last_dt: self.grid().last_dt,
             counts: [c.added, c.removed, c.left, c.exchanged],
+            taken: (self.grid().taken.iter())
+                .map(|(&(x, z), &t)| (x, z, t))
+                .collect(),
             water: pack(self.grid()).map_err(serde::ser::Error::custom)?,
         }
         .serialize(serializer)
@@ -124,6 +130,10 @@ impl<'de> Deserialize<'de> for FlowField {
             left,
             exchanged,
         };
+        grid.taken = (saved.taken.into_iter())
+            .filter(|(x, z, _)| *x < saved.size[0] && *z < saved.size[1])
+            .map(|(x, z, t)| ((x, z), t))
+            .collect();
         Ok(Self::restored(grid, saved.origin, saved.filled))
     }
 }
