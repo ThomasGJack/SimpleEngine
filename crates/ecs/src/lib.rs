@@ -39,6 +39,7 @@ mod id;
 mod layers;
 mod lights;
 mod liquid;
+mod living_sky;
 mod maille;
 mod material;
 mod material_text;
@@ -77,6 +78,9 @@ pub use layers::{
 };
 pub use lights::{PointLight, ReflectionProbe};
 pub use liquid::{LiquidLayer, LiquidOutlet, LiquidTank, WetFilm};
+pub use living_sky::{
+    CloudCover, DRIFT_ALTITUDES, LivingSky, WeatherSystem, WeatherSystemKind, wind_aloft,
+};
 pub use maille::Maille;
 pub use material::{
     AdvancedRendering, Decal3d, DecalShape, EmitterShape, GpuCapabilities, GpuLossRequest,

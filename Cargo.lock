@@ -5917,6 +5917,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_sky"
+version = "0.1.0"
+dependencies = [
+ "glam 0.34.3",
+ "se_ecs",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "se_starter"
 version = "0.1.0"
 dependencies = [
