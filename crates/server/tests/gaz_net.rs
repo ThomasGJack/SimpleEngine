@@ -139,5 +139,7 @@ fn what_the_ai_creates_while_playing_is_seen_by_the_players() {
             .any(|v| (v.0 == "boum" || v.0 == "grenade") && v.3)
     );
     assert!(seen.iter().any(|v| v.0 == "foyer" && v.3));
+    // La charge a disparu du monde : une longue partie n'accumule pas d'objets invisibles.
+    assert!(!seen.iter().any(|v| v.0 == "boum"), "{seen:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
