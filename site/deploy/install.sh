@@ -22,7 +22,7 @@ construire() {
   local dest="$1"
   rm -rf "$dest"
   mkdir -p "$dest/img/branding" "$dest/fonts" "$dest/media"
-  cp "$SITE"/public/* "$dest/"
+  cp -r "$SITE"/public/* "$dest/"
   cp "$DEPOT"/docs/images/*.jpg "$dest/img/"
   rm -f "$dest"/img/ville_rp*  # capture de la démo : jamais publiée
   cp "$DEPOT"/docs/videos/intro_simpleengine.mp4 "$dest/media/"

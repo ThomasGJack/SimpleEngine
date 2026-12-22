@@ -1,6 +1,13 @@
 // se.simplegames.fr — données en direct (lues dans /data/*.json, mis à jour par se_sync.py)
 "use strict";
 
+/* Langue de la page : <html lang="fr"> à la racine, <html lang="en"> sous /en/ */
+const EN = document.documentElement.lang === "en";
+const T = (fr, en) => (EN ? en : fr);
+const LOC = EN ? "en-GB" : "fr-FR";
+/** Champ traduit d'un objet de données : `titre_en` en anglais s'il existe, sinon `titre`. */
+const tr = (o, k) => (o ? (EN && o[`${k}_en`]) || o[k] || "" : "");
+
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
@@ -23,8 +30,39 @@ async function lire(nom) {
   } catch { return null; }
 }
 
-const taille = (o) => o >= 1e9 ? `${(o / 1e9).toFixed(1)} Go` : o >= 1e6 ? `${Math.round(o / 1e6)} Mo` : `${Math.max(1, Math.round(o / 1e3))} Ko`;
-const dateFr = (d) => d ? new Date(d).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" }) : "";
+const taille = (o) => o >= 1e9 ? `${(o / 1e9).toFixed(1)} ${T("Go", "GB")}` : o >= 1e6 ? `${Math.round(o / 1e6)} ${T("Mo", "MB")}` : `${Math.max(1, Math.round(o / 1e3))} ${T("Ko", "kB")}`;
+const dateFr = (d) => d ? new Date(d).toLocaleDateString(LOC, { day: "numeric", month: "long", year: "numeric" }) : "";
+
+/** Empreinte FNV-1a 32 bits (même calcul que site/i18n/roadmap_en.py). */
+function empreinte(t) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(16).padStart(8, "0");
+}
+
+/** Feuille de route en anglais : chaque texte n'est remplacé que si son original français
+ *  est encore celui qui a été traduit ; sinon le français reste affiché, jamais un vide. */
+function traduireRoadmap(r, en) {
+  if (!r || !en) return r;
+  const ok = (e, champ, fr) => e && e[champ] && Array.isArray(e[`h${champ}`]) && e[`h${champ}`].includes(empreinte(fr || ""));
+  const vagues = (r.vagues || []).map((v) => {
+    const m = /^\s*(\d+)\s*[—–-]/.exec(v.nom);
+    const e = en.vagues && en.vagues[m ? m[1] : "encours"];
+    return ok(e, "t", v.nom) ? { ...v, nom_en: m ? `${m[1]} — ${e.t}` : `en cours — ${e.t}` } : v;
+  });
+  const blocs = r.blocs.map((b) => {
+    const eb = en.blocs && en.blocs[b.lettre];
+    return {
+      ...b,
+      titre: ok(eb, "t", b.titre) ? eb.t : b.titre,
+      phases: b.phases.map((p) => {
+        const e = en.phases && en.phases[p.numero];
+        return { ...p, titre: ok(e, "t", p.titre) ? e.t : p.titre, resume: p.resume && ok(e, "r", p.resume) ? e.r : p.resume };
+      }),
+    };
+  });
+  return { ...r, vagues, blocs };
+}
 
 /* Menu mobile */
 function menu() {
@@ -69,23 +107,23 @@ function suivi() {
 /* Feuille de route */
 /* Feuille de route : trois temps, domaines, horizon (données de ROADMAP.md via se_sync.py) */
 const DOMAINES = [
-  { id: "lumiere", nom: "Lumière et rendu", texte: "Éclairage, matériaux, ciel, ray tracing et styles graphiques.", img: "/media/photos/port-voilier-640.webp", lettres: ["E", "F", "G", "R", "RT", "AC", "AN"] },
-  { id: "physique", nom: "Physique", texte: "Objets, contacts, destruction, fluides, chaleur et électricité.", img: "/media/clips/mur-materiaux.jpg", lettres: ["AB"] },
-  { id: "vehicules", nom: "Véhicules", texte: "Voitures, motos, bateaux, avions et vaisseaux réalistes.", img: "/media/clips/course-pluie.jpg", lettres: ["AM"] },
-  { id: "monde", nom: "Mondes et terrains", texte: "Monde ouvert, terrain, génération procédurale et ressources.", img: "/media/photos/decor-parking-640.webp", lettres: ["H", "T", "AG"] },
-  { id: "personnages", nom: "Personnages", texte: "Créateur, animation, foules et corps crédibles.", img: "/img/perso_foule.jpg", lettres: ["I", "S", "AD"] },
-  { id: "multijoueur", nom: "Multijoueur", texte: "Serveur autoritaire, milliers de joueurs, connexions difficiles.", img: "/img/reseau_shards.jpg", lettres: ["B", "J", "K", "AJ"] },
-  { id: "ia", nom: "IA", texte: "L'IA qui construit le jeu, et les PNJ qui vivent dedans.", img: "/img/ia_pietons.jpg", lettres: ["L", "Q", "AI"] },
-  { id: "editeur", nom: "Éditeur et création", texte: "Créer un jeu en le décrivant, outils, mods et premiers pas.", img: "/media/photos/editeur-reflexion-ia-640.webp", lettres: ["D", "N", "Z", "P", "AL", "M", "C", "V", "AH"] },
-  { id: "son", nom: "Son et interface", texte: "Mixage, son en relief, menus, texte et accessibilité.", img: "/img/ui_maquette_hud.jpg", lettres: ["AE", "AK", "AF"] },
-  { id: "plateformes", nom: "Plateformes", texte: "Windows, Linux, macOS, navigateur, VR, puis mobile.", img: "/img/toile_3d_webgpu.jpg", lettres: ["O", "U"] },
-  { id: "coeur", nom: "Cœur et performances", texte: "Stabilité, tick multicœur, très grands mondes, vitesse.", img: "/media/photos/rendu-foret-640.webp", lettres: ["A", "W", "X", "Y", "AA"] },
+  { id: "lumiere", nom: "Lumière et rendu", texte: "Éclairage, matériaux, ciel, ray tracing et styles graphiques.", nom_en: "Light and rendering", texte_en: "Lighting, materials, sky, ray tracing and visual styles.", img: "/media/photos/port-voilier-640.webp", lettres: ["E", "F", "G", "R", "RT", "AC", "AN"] },
+  { id: "physique", nom: "Physique", texte: "Objets, contacts, destruction, fluides, chaleur et électricité.", nom_en: "Physics", texte_en: "Objects, contacts, destruction, fluids, heat and electricity.", img: "/media/clips/mur-materiaux.jpg", lettres: ["AB"] },
+  { id: "vehicules", nom: "Véhicules", texte: "Voitures, motos, bateaux, avions et vaisseaux réalistes.", nom_en: "Vehicles", texte_en: "Realistic cars, motorcycles, boats, planes and spaceships.", img: "/media/clips/course-pluie.jpg", lettres: ["AM"] },
+  { id: "monde", nom: "Mondes et terrains", texte: "Monde ouvert, terrain, génération procédurale et ressources.", nom_en: "Worlds and terrain", texte_en: "Open worlds, terrain, procedural generation and assets.", img: "/media/photos/decor-parking-640.webp", lettres: ["H", "T", "AG"] },
+  { id: "personnages", nom: "Personnages", texte: "Créateur, animation, foules et corps crédibles.", nom_en: "Characters", texte_en: "Creator, animation, crowds and believable bodies.", img: "/img/perso_foule.jpg", lettres: ["I", "S", "AD"] },
+  { id: "multijoueur", nom: "Multijoueur", texte: "Serveur autoritaire, milliers de joueurs, connexions difficiles.", nom_en: "Multiplayer", texte_en: "Authoritative server, thousands of players, poor connections.", img: "/img/reseau_shards.jpg", lettres: ["B", "J", "K", "AJ"] },
+  { id: "ia", nom: "IA", texte: "L'IA qui construit le jeu, et les PNJ qui vivent dedans.", nom_en: "AI", texte_en: "The AI that builds the game, and the NPCs that live in it.", img: "/img/ia_pietons.jpg", lettres: ["L", "Q", "AI"] },
+  { id: "editeur", nom: "Éditeur et création", texte: "Créer un jeu en le décrivant, outils, mods et premiers pas.", nom_en: "Editor and creation", texte_en: "Making a game by describing it, tools, mods and first steps.", img: "/media/photos/editeur-reflexion-ia-640.webp", lettres: ["D", "N", "Z", "P", "AL", "M", "C", "V", "AH"] },
+  { id: "son", nom: "Son et interface", texte: "Mixage, son en relief, menus, texte et accessibilité.", nom_en: "Sound and interface", texte_en: "Mixing, spatial sound, menus, text and accessibility.", img: "/img/ui_maquette_hud.jpg", lettres: ["AE", "AK", "AF"] },
+  { id: "plateformes", nom: "Plateformes", texte: "Windows, Linux, macOS, navigateur, VR, puis mobile.", nom_en: "Platforms", texte_en: "Windows, Linux, macOS, browser, VR, then mobile.", img: "/img/toile_3d_webgpu.jpg", lettres: ["O", "U"] },
+  { id: "coeur", nom: "Cœur et performances", texte: "Stabilité, tick multicœur, très grands mondes, vitesse.", nom_en: "Core and performance", texte_en: "Stability, multicore tick, very large worlds, speed.", img: "/media/photos/rendu-foret-640.webp", lettres: ["A", "W", "X", "Y", "AA"] },
 ];
 
 const numero = (p) => String(parseInt(p.numero, 10));
 const nomEtape = (nom) => {
   const m = /^(\d+)\s*[—–-]\s*(.+)$/.exec(nom);
-  if (m) return `étape ${m[1]} : ${m[2]}`;
+  if (m) return T(`étape ${m[1]} : ${m[2]}`, `stage ${m[1]}: ${m[2]}`);
   return nom.replace(/^en cours\s*[—–-]\s*/i, "").replace(/^./, (c) => c.toLowerCase());
 };
 
@@ -106,21 +144,22 @@ function carteTemps(p, etat) {
   return el("article", { class: `temps__carte temps__carte--${etat}` },
     el("div", { class: "temps__img" }, el("img", { src: p.domaine.img, alt: "", loading: "lazy", width: "640", height: "360" })),
     el("div", { class: "temps__corps" },
-      el("p", { class: "temps__domaine", text: p.domaine.nom }),
+      el("p", { class: "temps__domaine", text: tr(p.domaine, "nom") }),
       el("h4", { text: p.titre }),
       el("span", { class: "temps__num", text: `Phase ${p.numero}` })));
 }
 
-function roadmap(r) {
+function roadmap(r, en) {
   const zone = $("[data-blocs]");
-  if (!r || !r.blocs) { zone.innerHTML = ""; zone.append(el("p", { class: "chargement" }, "Feuille de route momentanément indisponible. ", el("a", { href: "https://github.com/ThomasGJack/SimpleEngine/blob/main/ROADMAP.md" }, "Consulter ROADMAP.md sur GitHub"), ".")); return; }
+  if (!r || !r.blocs) { zone.innerHTML = ""; zone.append(el("p", { class: "chargement" }, T("Feuille de route momentanément indisponible. ", "The roadmap is temporarily unavailable. "), el("a", { href: "https://github.com/ThomasGJack/SimpleEngine/blob/main/ROADMAP.md" }, T("Consulter ROADMAP.md sur GitHub", "Read ROADMAP.md on GitHub")), ".")); return; }
+  if (EN) r = traduireRoadmap(r, en);
   const pct = Math.round((100 * r.faites) / r.total);
   $("[data-progres-chiffre]").textContent = `${r.faites} / ${r.total}`;
-  $("[data-progres-libelle]").textContent = `phases terminées (${pct} %)`;
+  $("[data-progres-libelle]").textContent = T(`phases terminées (${pct} %)`, `phases completed (${pct}%)`);
   const barre = $(".progres__barre");
   barre.setAttribute("aria-valuenow", String(pct));
   requestAnimationFrame(() => { $("span", barre).style.width = `${pct}%`; });
-  if (r.lu_le) $("[data-progres-maj]").textContent = `Lu sur GitHub le ${new Date(r.lu_le).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" })}.`;
+  if (r.lu_le) $("[data-progres-maj]").textContent = `${T("Lu sur GitHub le", "Read from GitHub on")} ${new Date(r.lu_le).toLocaleString(LOC, { dateStyle: "long", timeStyle: "short" })}.`;
   $$("[data-phases-faites]").forEach((n) => { n.textContent = String(r.faites); });
 
   const doms = domaines(r);
@@ -143,17 +182,18 @@ function roadmap(r) {
     phases.forEach((p) => grille.append(carteTemps(p, etat)));
     return el("div", { class: `temps temps--${etat}` },
       el("div", { class: "temps__tete" }, el("span", { class: "temps__pastille" }), el("h3", { text: titre }), el("p", { class: "petit", text: sous })),
-      grille, reste > 0 ? el("p", { class: "temps__reste petit", text: `et ${reste} autre${reste > 1 ? "s" : ""} phase${reste > 1 ? "s" : ""} dans cette étape.` }) : null);
+      grille, reste > 0 ? el("p", { class: "temps__reste petit", text: T(`et ${reste} autre${reste > 1 ? "s" : ""} phase${reste > 1 ? "s" : ""} dans cette étape.`, `and ${reste} more phase${reste > 1 ? "s" : ""} in this stage.`) }) : null);
   };
   const tempsZone = el("div", { class: "trois-temps" });
-  if (dejaLa.length) tempsZone.append(colonne("Déjà là", "Les dernières avancées livrées, testées et mesurées.", dejaLa, "fait", 0));
+  if (dejaLa.length) tempsZone.append(colonne(T("Déjà là", "Already here"), T("Les dernières avancées livrées, testées et mesurées.", "The latest progress, delivered, tested and measured."), dejaLa, "fait", 0));
   if (maintenant) {
     const a = maintenant.phases.filter((p) => !p.fait);
-    tempsZone.append(colonne("En ce moment", `En chantier : ${nomEtape(maintenant.nom)}. ${maintenant.phases.length - a.length} sur ${maintenant.phases.length} déjà livrées.`, a.slice(0, 6), "encours", a.length - 6));
+    const nom = nomEtape(tr(maintenant, "nom")), faites = maintenant.phases.length - a.length;
+    tempsZone.append(colonne(T("En ce moment", "Right now"), T(`En chantier : ${nom}. ${faites} sur ${maintenant.phases.length} déjà livrées.`, `In the works: ${nom}. ${faites} of ${maintenant.phases.length} already delivered.`), a.slice(0, 6), "encours", a.length - 6));
   }
   if (ensuite) {
     const a = ensuite.phases.filter((p) => !p.fait);
-    tempsZone.append(colonne("Ensuite", `Puis ${nomEtape(ensuite.nom)}.`, a.slice(0, 6), "ensuite", a.length - 6));
+    tempsZone.append(colonne(T("Ensuite", "Next"), T(`Puis ${nomEtape(tr(ensuite, "nom"))}.`, `Then ${nomEtape(tr(ensuite, "nom"))}.`), a.slice(0, 6), "ensuite", a.length - 6));
   }
   if (tempsZone.children.length) zone.append(tempsZone);
 
@@ -161,9 +201,9 @@ function roadmap(r) {
   const fiche = $("[data-fiche]");
   const ouvrir = (d, focus) => {
     if (!fiche || typeof fiche.showModal !== "function") return;
-    $("[data-fiche-titre]", fiche).textContent = d.nom;
+    $("[data-fiche-titre]", fiche).textContent = tr(d, "nom");
     const faites = d.phases.filter((p) => p.fait).length;
-    $("[data-fiche-compte]", fiche).textContent = `${faites} phases livrées sur ${d.phases.length}`;
+    $("[data-fiche-compte]", fiche).textContent = T(`${faites} phases livrées sur ${d.phases.length}`, `${faites} of ${d.phases.length} phases delivered`);
     $("[data-fiche-img]", fiche).src = d.img;
     const liste = $("[data-fiche-liste]", fiche);
     const remplir = (filtre) => {
@@ -173,7 +213,7 @@ function roadmap(r) {
         if (filtre === "fait" && !p.fait) continue;
         if (filtre === "avenir" && p.fait) continue;
         const li = el("li", { class: p.fait ? "fait" : "", id: `phase-${numero(p)}` },
-          el("span", { class: "fiche__etat", text: p.fait ? "Livré" : "À venir" }),
+          el("span", { class: "fiche__etat", text: p.fait ? T("Livré", "Delivered") : T("À venir", "Coming") }),
           el("div", {}, el("b", { text: p.titre }), p.resume ? el("small", { text: p.resume.replace(/^./, (c) => c.toUpperCase()) }) : null, el("span", { class: "fiche__num", text: `Phase ${p.numero} · ${p.bloc}` })));
         liste.append(li);
       }
@@ -197,29 +237,29 @@ function roadmap(r) {
     const bouton = el("button", { type: "button", class: `domaine${faites === total ? " domaine--fini" : ""}` },
       el("span", { class: "domaine__img" }, el("img", { src: d.img, alt: "", loading: "lazy", width: "640", height: "360" })),
       el("span", { class: "domaine__corps" },
-        el("span", { class: "domaine__nom", text: d.nom }),
-        el("span", { class: "domaine__texte", text: d.texte }),
+        el("span", { class: "domaine__nom", text: tr(d, "nom") }),
+        el("span", { class: "domaine__texte", text: tr(d, "texte") }),
         jauge,
-        el("span", { class: "domaine__compte" }, el("b", { text: `${faites} / ${total}` }), prochaine ? ` · ensuite : ${prochaine.titre}` : " · tout est livré")));
+        el("span", { class: "domaine__compte" }, el("b", { text: `${faites} / ${total}` }), prochaine ? T(` · ensuite : ${prochaine.titre}`, ` · next: ${prochaine.titre}`) : T(" · tout est livré", " · all delivered"))));
     bouton.addEventListener("click", () => ouvrir(d));
     grille.append(bouton);
   }
-  const recherche = el("input", { type: "search", class: "fdr__recherche", placeholder: "Chercher une phase : pluie, VR, bateau, 140…", "aria-label": "Chercher une phase" });
+  const recherche = el("input", { type: "search", class: "fdr__recherche", placeholder: T("Chercher une phase : pluie, VR, bateau, 140…", "Search a phase: rain, VR, boat, 140…"), "aria-label": T("Chercher une phase", "Search a phase") });
   const resultats = el("ul", { class: "fdr__resultats", "aria-live": "polite" });
   recherche.addEventListener("input", () => {
     const q = recherche.value.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
     resultats.innerHTML = "";
     if (q.length < 2) return;
-    const trouve = [...toutes.values()].filter((p) => `${p.numero} ${p.titre} ${p.resume} ${p.domaine.nom}`.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").includes(q)).slice(0, 12);
-    if (!trouve.length) { resultats.append(el("li", { class: "petit", text: "Aucune phase ne correspond." })); return; }
+    const trouve = [...toutes.values()].filter((p) => `${p.numero} ${p.titre} ${p.resume} ${tr(p.domaine, "nom")}`.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").includes(q)).slice(0, 12);
+    if (!trouve.length) { resultats.append(el("li", { class: "petit", text: T("Aucune phase ne correspond.", "No phase matches.") })); return; }
     for (const p of trouve) {
-      const b = el("button", { type: "button" }, el("span", { class: `fiche__etat${p.fait ? "" : " fiche__etat--avenir"}`, text: p.fait ? "Livré" : "À venir" }), el("b", { text: p.titre }), el("small", { text: ` ${p.domaine.nom} · phase ${p.numero}` }));
+      const b = el("button", { type: "button" }, el("span", { class: `fiche__etat${p.fait ? "" : " fiche__etat--avenir"}`, text: p.fait ? T("Livré", "Delivered") : T("À venir", "Coming") }), el("b", { text: p.titre }), el("small", { text: ` ${tr(p.domaine, "nom")} · phase ${p.numero}` }));
       b.addEventListener("click", () => ouvrir(p.domaine, numero(p)));
       resultats.append(el("li", {}, b));
     }
   });
   zone.append(el("div", { class: "fdr__domaines" },
-    el("div", { class: "fdr__barre" }, el("div", {}, el("h3", { text: "Par domaine" }), el("p", { class: "petit", text: "Touchez un domaine pour voir chaque étape, livrée ou à venir." })), recherche),
+    el("div", { class: "fdr__barre" }, el("div", {}, el("h3", { text: T("Par domaine", "By area") }), el("p", { class: "petit", text: T("Touchez un domaine pour voir chaque étape, livrée ou à venir.", "Tap an area to see every phase, delivered or coming.") })), recherche),
     resultats, grille));
 
   // 3. Horizon : feuille de route suivante, pas commencée
@@ -228,9 +268,9 @@ function roadmap(r) {
     const ul = el("ul", { class: "horizon__liste" });
     horizon.forEach((b) => b.phases.forEach((p) => ul.append(el("li", {}, el("b", { text: p.titre }), p.resume ? el("small", { text: p.resume.replace(/^./, (c) => c.toUpperCase()) }) : null))));
     zone.append(el("div", { class: "horizon" },
-      el("p", { class: "surtitre", text: "À l'horizon" }),
+      el("p", { class: "surtitre", text: T("À l'horizon", "On the horizon") }),
       el("h3", { text: horizon.map((b) => b.titre).join(" · ") }),
-      el("p", { class: "petit", text: "Prochaine feuille de route, pas encore commencée." }), ul));
+      el("p", { class: "petit", text: T("Prochaine feuille de route, pas encore commencée.", "Next roadmap, not started yet.") }), ul));
   }
 
   // État des technologies maison
@@ -238,7 +278,7 @@ function roadmap(r) {
     const p = toutes.get(a.dataset.phase);
     if (!p) return;
     a.dataset.etat = p.fait ? "fait" : "encours";
-    a.dataset.etatLibelle = p.fait ? "livrée" : "en chantier";
+    a.dataset.etatLibelle = p.fait ? T("livrée", "delivered") : T("en chantier", "in the works");
   });
 }
 const cle = (p) => parseInt(p.numero, 10) + (/bis/.test(p.numero) ? 0.5 : 0);
@@ -254,12 +294,12 @@ function choisirPrincipal(fichiers) {
 }
 
 function libelle(nom) {
-  if (/Setup.*\.exe$/i.test(nom)) return ["Installeur Windows", "recommandé"];
-  if (/Setup.*linux/i.test(nom)) return ["Installeur Linux", "recommandé"];
-  if (/windows.*\.zip$/i.test(nom)) return ["Version portable Windows", ".zip"];
-  if (/linux.*\.zip$/i.test(nom)) return ["Version portable Linux", ".zip"];
-  if (/sources\.zip$/i.test(nom)) return ["Code source de la version", ".zip"];
-  if (/SHA256SUMS/i.test(nom)) return ["Empreintes SHA-256", ".txt"];
+  if (/Setup.*\.exe$/i.test(nom)) return [T("Installeur Windows", "Windows installer"), T("recommandé", "recommended")];
+  if (/Setup.*linux/i.test(nom)) return [T("Installeur Linux", "Linux installer"), T("recommandé", "recommended")];
+  if (/windows.*\.zip$/i.test(nom)) return [T("Version portable Windows", "Portable Windows version"), ".zip"];
+  if (/linux.*\.zip$/i.test(nom)) return [T("Version portable Linux", "Portable Linux version"), ".zip"];
+  if (/sources\.zip$/i.test(nom)) return [T("Code source de la version", "Source code of this version"), ".zip"];
+  if (/SHA256SUMS/i.test(nom)) return [T("Empreintes SHA-256", "SHA-256 checksums"), ".txt"];
   return [nom, ""];
 }
 
@@ -269,10 +309,10 @@ function telechargements(rel) {
   const derniere = liste[0];
   $("[data-dl-titre]").textContent = derniere.nom;
   const badge = $("[data-dl-badge]");
-  badge.textContent = derniere.prerelease ? "préversion" : "dernière version";
+  badge.textContent = derniere.prerelease ? T("préversion", "pre-release") : T("dernière version", "latest version");
   badge.hidden = false;
-  $("[data-dl-date]").textContent = `Publiée le ${dateFr(derniere.date)} · `;
-  $("[data-dl-date]").append(el("a", { href: derniere.url, rel: "noopener", text: "notes de version" }));
+  $("[data-dl-date]").textContent = `${T("Publiée le", "Released on")} ${dateFr(derniere.date)} · `;
+  $("[data-dl-date]").append(el("a", { href: derniere.url, rel: "noopener", text: T("notes de version", "release notes") }));
 
   const boutons = $("[data-dl-boutons]");
   boutons.innerHTML = "";
@@ -282,7 +322,7 @@ function telechargements(rel) {
     boutons.append(el("a", { class: `bouton${i === 0 ? " bouton--plein" : ""}`, href: f.url, rel: "noopener" },
       el("span", { text: `${nom}` }), el("small", { text: `${info ? info + " · " : ""}${taille(f.taille)}` })));
   });
-  if (!principaux.length) boutons.append(el("a", { class: "bouton bouton--plein", href: derniere.url, rel: "noopener", text: "Voir la version sur GitHub" }));
+  if (!principaux.length) boutons.append(el("a", { class: "bouton bouton--plein", href: derniere.url, rel: "noopener", text: T("Voir la version sur GitHub", "See this version on GitHub") }));
 
   const autres = $("[data-dl-autres]");
   const ul = $("ul", autres);
@@ -295,14 +335,14 @@ function telechargements(rel) {
   const hist = $("[data-dl-historique]");
   hist.innerHTML = "";
   const anciennes = liste.slice(1, 8);
-  if (!anciennes.length) hist.append(el("li", { class: "petit", text: "Aucune version antérieure." }));
+  if (!anciennes.length) hist.append(el("li", { class: "petit", text: T("Aucune version antérieure.", "No earlier version.") }));
   anciennes.forEach((r) => hist.append(el("li", {}, el("a", { href: r.url, rel: "noopener", text: r.nom }), el("span", { class: "petit", text: dateFr(r.date) }))));
 
   const hero = $("[data-version-hero]");
-  if (hero) hero.textContent = `Version ${derniere.tag} du ${dateFr(derniere.date)} · Windows et Linux · licence GPL v3 avec exception jeux`;
+  if (hero) hero.textContent = T(`Version ${derniere.tag} du ${dateFr(derniere.date)} · Windows et Linux · licence GPL v3 avec exception jeux`, `Version ${derniere.tag}, ${dateFr(derniere.date)} · Windows and Linux · GPL v3 license with a games exception`);
   if (principaux[0]) {
     const b = $("[data-bouton-dl]");
-    b.textContent = `Télécharger ${derniere.tag}`;
+    b.textContent = `${T("Télécharger", "Download")} ${derniere.tag}`;
   }
 }
 
@@ -311,7 +351,7 @@ function depot(d) {
   if (!x) return;
   $$("[data-etoiles]").forEach((n) => { n.textContent = `★ ${x.etoiles}`; n.hidden = false; });
   const c = $("[data-depot-chiffres]");
-  if (c) c.textContent = `★ ${x.etoiles} étoiles · ${x.forks} forks`;
+  if (c) c.textContent = T(`★ ${x.etoiles} étoiles · ${x.forks} forks`, `★ ${x.etoiles} stars · ${x.forks} forks`);
 }
 
 
@@ -346,7 +386,7 @@ function compteurs() {
       const el = e.target, fin = Number(el.dataset.compteur), suffixe = el.dataset.suffixe || "", t0 = performance.now();
       const pas = (t) => {
         const k = Math.min(1, (t - t0) / 1400), v = Math.round(fin * (1 - Math.pow(1 - k, 3)));
-        el.textContent = `${v.toLocaleString("fr-FR").replace(/\u202f/g, "")}${k === 1 ? suffixe : ""}`;
+        el.textContent = `${v.toLocaleString(LOC).replace(/[\u202f,]/g, "")}${k === 1 ? suffixe : ""}`;
         if (k < 1) requestAnimationFrame(pas);
       };
       requestAnimationFrame(pas);
@@ -383,7 +423,7 @@ function videoHero() {
 }
 
 /* Performances mesurées (public/perfs.json) : la section reste cachée sans vraies mesures */
-const nombreFr = (v, dec) => v.toLocaleString("fr-FR", { minimumFractionDigits: dec, maximumFractionDigits: dec });
+const nombreFr = (v, dec) => v.toLocaleString(LOC, { minimumFractionDigits: dec, maximumFractionDigits: dec });
 function perfs(p) {
   const zone = $("[data-perfs]");
   const liste = p && Array.isArray(p.mesures) ? p.mesures.filter((m) => m && typeof m.valeur === "number" && m.titre) : [];
@@ -393,32 +433,32 @@ function perfs(p) {
   for (const m of liste) {
     const dec = Number.isInteger(m.decimales) ? m.decimales : (Number.isInteger(m.valeur) ? 0 : 1);
     const mach = machines.get(m.machine);
-    const unite = m.unite ? ` ${m.unite}` : "";
+    const unite = tr(m, "unite") ? ` ${tr(m, "unite")}` : "";
     let gain = null;
     if (typeof m.avant === "number" && m.avant > 0 && m.valeur > 0) {
       const r = m.sens === "bas" ? m.avant / m.valeur : m.valeur / m.avant;
-      if (r >= 1.05) gain = m.gain || `×${nombreFr(r, r < 10 ? 1 : 0)}${m.sens === "bas" ? " plus rapide" : ""}`;
+      if (r >= 1.05) gain = tr(m, "gain") || `×${nombreFr(r, r < 10 ? 1 : 0)}${m.sens === "bas" ? T(" plus rapide", " faster") : ""}`;
     }
     const chiffre = el("strong", { class: "mesure__chiffre", "data-valeur": String(m.valeur), "data-decimales": String(dec) }, nombreFr(calme ? m.valeur : 0, dec));
-    const reglage = m.reglage || (mach && mach.reglage) || "";
+    const reglage = tr(m, "reglage") || tr(mach, "reglage");
     const carte = el("article", { class: "mesure", "data-machine": m.machine || "" },
-      el("p", { class: "mesure__titre", text: m.titre }),
-      el("div", { class: "mesure__valeur" }, chiffre, m.unite ? el("span", { class: "mesure__unite", text: m.unite }) : null),
+      el("p", { class: "mesure__titre", text: tr(m, "titre") }),
+      el("div", { class: "mesure__valeur" }, chiffre, unite ? el("span", { class: "mesure__unite", text: tr(m, "unite") }) : null),
       typeof m.avant === "number"
-        ? el("p", { class: "mesure__avant" }, el("span", { text: `Avant : ${nombreFr(m.avant, dec)}${unite}` }), gain ? el("b", { text: gain }) : null)
+        ? el("p", { class: "mesure__avant" }, el("span", { text: `${T("Avant :", "Before:")} ${nombreFr(m.avant, dec)}${unite}` }), gain ? el("b", { text: gain }) : null)
         : null,
-      m.phrase ? el("p", { class: "mesure__phrase", text: m.phrase }) : null,
+      tr(m, "phrase") ? el("p", { class: "mesure__phrase", text: tr(m, "phrase") }) : null,
       el("p", { class: "mesure__machine" },
-        el("span", { class: "mesure__puce", text: mach ? mach.nom : (m.machine || "") }),
+        el("span", { class: "mesure__puce", text: mach ? tr(mach, "nom") : (m.machine || "") }),
         reglage ? el("span", { text: reglage }) : null,
-        m.techno ? el("span", { text: m.techno }) : null));
+        tr(m, "techno") ? el("span", { text: tr(m, "techno") }) : null));
     cartes.push(carte);
     zone.append(carte);
   }
   const filtres = $("[data-perfs-filtres]");
   const ids = [...new Set(liste.map((m) => m.machine).filter(Boolean))];
   if (filtres && ids.length > 1) {
-    const boutons = [["", "Toutes"], ...ids.map((id) => [id, (machines.get(id) || {}).nom || id])].map(([id, nom]) => {
+    const boutons = [["", T("Toutes", "All")], ...ids.map((id) => [id, tr(machines.get(id), "nom") || id])].map(([id, nom]) => {
       const b = el("button", { type: "button", "aria-pressed": String(id === ""), text: nom });
       b.addEventListener("click", () => {
         boutons.forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
@@ -429,8 +469,8 @@ function perfs(p) {
     filtres.append(...boutons);
   }
   const pied = [];
-  for (const m of machines.values()) pied.push(`${m.nom} : ${m.detail}${m.reglage ? `, ${m.reglage}` : ""}`);
-  if (p.mesure_le) pied.push(`Mesuré le ${new Date(p.mesure_le).toLocaleDateString("fr-FR", { dateStyle: "long" })}`);
+  for (const m of machines.values()) pied.push(`${tr(m, "nom")}${T(" : ", ": ")}${tr(m, "detail")}${tr(m, "reglage") ? `, ${tr(m, "reglage")}` : ""}`);
+  if (p.mesure_le) pied.push(`${T("Mesuré le", "Measured on")} ${new Date(p.mesure_le).toLocaleDateString(LOC, { dateStyle: "long" })}`);
   $("[data-perfs-pied]").textContent = pied.join(" · ");
   $("[data-section-perfs]").hidden = false;
   $$("[data-nav-perfs]").forEach((a) => { a.hidden = false; });
@@ -472,13 +512,13 @@ function medias(m, suivre) {
       }
     }, { rootMargin: "200px 0px", threshold: 0.2 }) : null;
     for (const c of clips) {
-      const v = el("video", { muted: "", loop: "", playsinline: "", preload: "none", "aria-label": c.titre || "Clip du moteur" });
+      const v = el("video", { muted: "", loop: "", playsinline: "", preload: "none", "aria-label": tr(c, "titre") || T("Clip du moteur", "Engine clip") });
       v.muted = true;
       if (c.affiche) v.poster = c.affiche;
       const controles = calme || !obs;
       if (controles) { v.controls = true; v.preload = c.affiche ? "none" : "metadata"; v.src = c.fichier; } else { v.dataset.src = c.fichier; obs.observe(v); }
       zone.append(el("figure", { class: `clip${c.vertical ? " clip--vertical" : ""}${controles ? " clip--controles" : ""}` }, v,
-        el("figcaption", {}, c.titre ? el("b", { text: c.titre }) : null, c.legende || null)));
+        el("figcaption", {}, tr(c, "titre") ? el("b", { text: tr(c, "titre") }) : null, tr(c, "legende") || null)));
     }
     $("[data-section-clips]").hidden = false;
     $$("[data-nav-clips]").forEach((a) => { a.hidden = false; });
@@ -487,10 +527,10 @@ function medias(m, suivre) {
   if (demos.length && $("[data-demos]")) {
     const zone = $("[data-demos]");
     for (const d of demos) {
-      zone.append(el("a", { class: "demo", href: d.url, rel: "noopener" },
+      zone.append(el("a", { class: "demo", href: EN ? `${d.url}${d.url.includes("?") ? "&" : "?"}lang=en` : d.url, rel: "noopener" },
         d.image ? el("img", { src: d.image, alt: "", loading: "lazy", width: "640", height: "360" }) : null,
-        el("div", { class: "demo__corps" }, el("h3", { text: d.titre || "Démo" }), d.texte ? el("p", { text: d.texte }) : null,
-          el("span", { class: "demo__jouer", text: "Lancer dans le navigateur →" }))));
+        el("div", { class: "demo__corps" }, el("h3", { text: tr(d, "titre") || T("Démo", "Demo") }), tr(d, "texte") ? el("p", { text: tr(d, "texte") }) : null,
+          el("span", { class: "demo__jouer", text: T("Lancer dans le navigateur →", "Play in your browser →") }))));
     }
     $("[data-section-demos]").hidden = false;
   }
@@ -508,8 +548,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   compteurs();
   videoHero();
   const lirePublic = async (nom) => { try { const r = await fetch(`/${nom}`, { cache: "no-cache" }); return r.ok ? await r.json() : null; } catch { return null; } };
-  const [r, rel, d, m, pf] = await Promise.all([lire("roadmap.json"), lire("releases.json"), lire("depot.json"), lirePublic("medias.json"), lirePublic("perfs.json")]);
-  roadmap(r);
+  const [r, rel, d, m, pf, en] = await Promise.all([lire("roadmap.json"), lire("releases.json"), lire("depot.json"), lirePublic("medias.json"), lirePublic("perfs.json"), EN ? lirePublic("roadmap-en.json") : null]);
+  roadmap(r, en);
   telechargements(rel);
   depot(d);
   medias(m, suivre);

@@ -5,25 +5,33 @@
       "titre": "Démolition",
       "texte": "Lancez un boulet dans un mur de briques, des vitres ou une tour de pierre : chaque objet casse selon sa matière et la force du choc.",
       "url": "/toile/demos/?demo=demolition&go=1",
-      "image": "/media/demos/demo-demolition.jpg"
+      "image": "/media/demos/demo-demolition.jpg",
+      "titre_en": "Demolition",
+      "texte_en": "Throw a wrecking ball at a brick wall, windows or a stone tower: each object breaks according to its material and the force of the impact."
     },
     {
       "titre": "Incendie",
       "texte": "Un marché prend feu la nuit. Les flammes passent d'un étal à l'autre avec le vent ; à vous de les éteindre à la lance.",
       "url": "/toile/demos/?demo=incendie&go=1",
-      "image": "/media/demos/demo-incendie.jpg"
+      "image": "/media/demos/demo-incendie.jpg",
+      "titre_en": "Fire",
+      "texte_en": "A market catches fire at night. The flames spread from stall to stall with the wind; it's up to you to put them out with the hose."
     },
     {
       "titre": "Tempête",
       "texte": "De la brise à l'ouragan : le vent pousse chaque objet selon sa forme et son poids, et le mur abrite ce qui est derrière lui.",
       "url": "/toile/demos/?demo=tempete&go=1",
-      "image": "/media/demos/demo-tempete.jpg"
+      "image": "/media/demos/demo-tempete.jpg",
+      "titre_en": "Storm",
+      "texte_en": "From a breeze to a hurricane: the wind pushes each object according to its shape and weight, and the wall shelters whatever is behind it."
     },
     {
       "titre": "Foule",
       "texte": "Jusqu'à 700 passants sur une place. Chacun choisit son chemin et évite les autres. Jetez un pétard et regardez-les s'écarter.",
       "url": "/toile/demos/?demo=foule&go=1",
-      "image": "/media/demos/demo-foule.jpg"
+      "image": "/media/demos/demo-foule.jpg",
+      "titre_en": "Crowd",
+      "texte_en": "Up to 700 passers-by on a square. Each one picks their own path and avoids the others. Throw a firecracker and watch them scatter."
     }
   ]
 }
