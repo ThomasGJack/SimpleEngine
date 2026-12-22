@@ -289,6 +289,38 @@ fn a_thrown_bottle_and_a_starting_radio_are_heard() {
 }
 
 #[test]
+fn a_guard_hears_a_window_break_behind_him() {
+    use se_audio::contact::{BodySpec, Broken, Burst, Outline, WorldSounds};
+    let mut e = engine();
+    let g = guard(&mut e, Senses::default());
+    let pane = e
+        .world
+        .spawn((at(Vec3::new(0.0, 0.0, 12.0)), EntityId(77)))
+        .id();
+    run(&mut e, 2);
+    let glass = |size: Vec3, mass| BodySpec {
+        material: "glass".into(),
+        outline: Outline::Box(size),
+        mass,
+        wall: None,
+    };
+    e.world.resource_mut::<WorldSounds>().break_apart(Broken {
+        entity: pane,
+        position: Vec3::new(0.0, 1.0, 12.0),
+        shard: glass(Vec3::new(0.1, 0.1, 0.004), Some(0.1)),
+        whole: glass(Vec3::new(1.0, 1.0, 0.004), None),
+        burst: Burst {
+            pieces: 40,
+            energy: 6.0,
+        },
+    });
+    run(&mut e, 2);
+    let m = mind(&e, g);
+    assert_eq!(m.mood, Mood::Curious);
+    assert_eq!(m.percepts[0].kind, "break");
+}
+
+#[test]
 fn a_still_sentry_forgets_after_its_memory() {
     let mut e = engine();
     let g = guard(

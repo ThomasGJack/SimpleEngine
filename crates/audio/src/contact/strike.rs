@@ -2,8 +2,8 @@
 
 use std::f32::consts::PI;
 
-use super::SoundBody;
-use super::body::{AIR_IMPEDANCE, HIGHEST};
+use super::body::{AIR_IMPEDANCE, Form, HIGHEST};
+use super::{Burst, SoundBody};
 
 /// Fréquence d'échantillonnage des sons calculés (Hz).
 pub const RATE: u32 = 48_000;
@@ -159,6 +159,73 @@ pub fn strike(a: &SoundBody, b: &SoundBody, speed: f32, seed: u32) -> Strike {
         partials,
         contact,
         grains,
+        level: decibels(heard.sqrt()),
+        seed: dice.0,
+    }
+}
+
+/// Vitesse d'une fissure rapide, en part de la vitesse du son dans une barre : environ
+/// 1 500 m/s dans le verre, où le son va à 5 200 m/s.
+const CRACK_SPEED: f32 = 0.29;
+/// Éclats calculés un par un ; chacun porte l'énergie de ceux qu'il représente.
+const SHARDS: u32 = 12;
+/// Vibrations gardées dans le bruit d'une casse : les plus fortes.
+const BURST_PARTIALS: usize = 160;
+
+/// Bruit d'un objet qui casse. La matière était tendue ; chaque fissure la relâche d'un coup,
+/// et les éclats se mettent à vibrer, chacun à la hauteur de sa taille. `shard` est un éclat
+/// de taille moyenne. La chute des éclats fait ensuite ses propres chocs.
+#[must_use]
+pub fn shatter(shard: &SoundBody, burst: Burst, seed: u32) -> Strike {
+    let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9) | 1);
+    let s = &shard.substance;
+    let size = match shard.form {
+        Form::Plate { a, .. } => a,
+        Form::Bar { length, .. } | Form::Shell { length, .. } => length,
+        Form::Ball { radius } => 2.0 * radius,
+        Form::Block { size } | Form::Crate { size, .. } => size.abs().max_element(),
+    };
+    // La tension tombe pendant que la fissure traverse l'éclat.
+    let release = size / (CRACK_SPEED * (s.young / s.density).sqrt()).max(1.0);
+    let modes = shard.modes();
+    let weights: Vec<f32> = modes
+        .iter()
+        .map(|m| m.count * pulse(m.hz, release).powi(2))
+        .collect();
+    let total: f32 = weights.iter().sum::<f32>().max(1e-30);
+    let voices = burst.pieces.clamp(1, SHARDS);
+    // Des sons sans rapport entre eux s'ajoutent en énergie, pas en amplitude.
+    let each = VIBRATION_SHARE * burst.energy.max(0.0) / voices as f32;
+    let mut partials = Vec::with_capacity(modes.len() * voices as usize);
+    for _ in 0..voices {
+        // Éclats de la moitié au double de la taille moyenne ; une plaque deux fois plus
+        // petite sonne quatre fois plus haut, un bloc deux fois.
+        let scale = 2.0_f32.powf(dice.signed());
+        let higher = match shard.form {
+            Form::Plate { .. } | Form::Bar { .. } => scale.powi(-2),
+            _ => 1.0 / scale,
+        };
+        for (mode, weight) in modes.iter().zip(&weights) {
+            let place = (PI * dice.next()).sin().max(0.1);
+            let share = each * weight / total;
+            let velocity = (2.0 * share / (mode.count * mode.mass)).sqrt() * place;
+            let hz = mode.hz * higher;
+            if hz < HIGHEST {
+                partials.push(Partial {
+                    hz,
+                    decay: mode.decay * higher,
+                    pressure: velocity * mode.radiation,
+                });
+            }
+        }
+    }
+    partials.sort_by(|a, b| energy(b, FAST).total_cmp(&energy(a, FAST)));
+    partials.truncate(BURST_PARTIALS);
+    let heard = partials.iter().map(|p| energy(p, FAST)).sum::<f32>() / FAST;
+    Strike {
+        partials,
+        contact: release,
+        grains: None,
         level: decibels(heard.sqrt()),
         seed: dice.0,
     }
