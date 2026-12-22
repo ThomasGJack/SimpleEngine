@@ -298,6 +298,9 @@ const OBSTACLE_CELL: f32 = 16.0;
 /// Rayon maximal d'un obstacle (m).
 const MAX_OBSTACLE: f32 = 200.0;
 
+/// Rayon à partir duquel un obstacle cache la vue (m).
+const THICK: f32 = 0.6;
+
 /// Sol complet, branché dans la physique des véhicules.
 #[derive(Debug, Clone)]
 pub struct RaceGround {
@@ -372,6 +375,40 @@ impl RaceGround {
     #[must_use]
     pub fn barrier_line(half: f32) -> f32 {
         half + SHOULDER + BARRIER_GAP
+    }
+
+    /// Distance du premier obstacle au regard sur `max` mètres : relief, mer, rochers et
+    /// immeubles. Un tronc fin ou une glissière ne cachent rien.
+    #[must_use]
+    pub fn sight(&self, from: Vec3, dir: Vec3, max: f32) -> Option<f32> {
+        const STEP: f32 = 0.4;
+        let blocked = |t: f32| {
+            let p = from + dir * t;
+            let floor = self.height(p.x, p.z).max(self.sea.unwrap_or(f32::MIN));
+            p.y < floor + 0.1
+                || self
+                    .obstacles
+                    .get(&(key(p.x), key(p.z)))
+                    .into_iter()
+                    .flatten()
+                    .any(|o| o.radius >= THICK && o.center.distance(Vec2::new(p.x, p.z)) < o.radius)
+        };
+        let steps = (max / STEP).ceil().clamp(1.0, 400.0) as usize;
+        let mut clear = 0.0;
+        for i in 1..=steps {
+            let t = max * i as f32 / steps as f32;
+            if blocked(t) {
+                // Point de contact exact, pour que la caméra ne saute pas d'un pas à l'autre.
+                let (mut lo, mut hi) = (clear, t);
+                for _ in 0..6 {
+                    let mid = (lo + hi) / 2.0;
+                    if blocked(mid) { hi = mid } else { lo = mid }
+                }
+                return Some(lo);
+            }
+            clear = t;
+        }
+        None
     }
 
     fn near(&self, x: f32, z: f32) -> Option<Projection> {
@@ -621,6 +658,30 @@ mod tests {
                 last = Some(h);
             }
         }
+    }
+
+    #[test]
+    fn hills_and_buildings_stop_the_look_but_thin_trunks_do_not() {
+        let block = |radius| {
+            let sample = circle(160.0).sample(100.0);
+            let p = sample.at(0.0);
+            let far = Vec2::new(p.x, p.z) + Vec2::new(sample.dir.x, sample.dir.y) * 6.0;
+            let g = RaceGround::new(circle(160.0), Landscape::City, 9, true).with_obstacles([
+                Obstacle {
+                    center: far,
+                    radius,
+                },
+            ]);
+            let from = p + Vec3::Y * 1.5;
+            (g, from, Vec3::new(sample.dir.x, 0.0, sample.dir.y))
+        };
+        let (g, from, dir) = block(2.0);
+        let hit = g.sight(from, dir, 20.0).unwrap();
+        assert!((hit - 4.0).abs() < 0.05, "{hit}");
+        let (g, from, dir) = block(0.3);
+        assert_eq!(g.sight(from, dir, 8.0), None);
+        let down = g.sight(from, Vec3::NEG_Y, 8.0).unwrap();
+        assert!((down - 1.4).abs() < 0.05, "{down}");
     }
 
     #[test]

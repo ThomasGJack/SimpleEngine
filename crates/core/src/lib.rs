@@ -41,8 +41,8 @@ pub use faults::{SystemFault, SystemFaults, non_send_scope};
 pub use fs::{read_text, write_atomic};
 pub use headless::{HeadlessOptions, HeadlessReport, run_headless};
 pub use interpolation::{
-    PreviousTransform, PreviousTransform3d, interpolated_transform, interpolated_transform3d,
-    snapshot_previous_transforms,
+    PreviousTransform, PreviousTransform3d, ShownPose, interpolated_transform,
+    interpolated_transform3d, show_at, snapshot_previous_transforms,
 };
 pub use memory::{
     AllocCounters, AllocProbe, ComponentMemory, MemoryReport, alloc_counters,

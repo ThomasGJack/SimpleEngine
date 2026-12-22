@@ -43,6 +43,7 @@ const fn drive(throttle: i8, steer: i8, buttons: u8) -> MoveInput {
         x: steer,
         y: throttle,
         buttons,
+        turn: 0,
     }
 }
 

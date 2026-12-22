@@ -70,13 +70,15 @@ use anyhow::{Context, Result, bail};
 use bevy_ecs::entity::Entity;
 use glam::{DVec3, Vec2, Vec3};
 use se_core::{ENGINE_NAME, Engine};
-use se_ecs::{Animator, Camera3d, Transform3d};
+use se_ecs::Animator;
 use se_net::{ClientOptions, ClientState, LagSettings, MoveInput, NetClient, PROTOCOL_VERSION};
 use se_render::ScreenshotRequest;
 use se_render::{Camera2d, FrameStatus, Sprite, TextureFilter, WindowRenderer};
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
-use winit::event::{ElementState, KeyEvent, MouseButton, StartCause, WindowEvent};
+use winit::event::{
+    DeviceEvent, DeviceId, ElementState, KeyEvent, MouseButton, StartCause, WindowEvent,
+};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::platform::run_on_demand::EventLoopExtRunOnDemand;
@@ -96,6 +98,7 @@ use crate::game_io::{GameIo, USER_TOUCH_FILE};
 use crate::game_ui::GameUi;
 use crate::gpu_recovery::{GpuRecovery, GpuState};
 use crate::hud::Hud;
+use crate::net_camera::{self, NetCamera};
 use crate::net_graph::NetGraph;
 use crate::net_input::{NetTouch, player_input};
 use crate::net_pad::NetPad;
@@ -799,6 +802,10 @@ pub struct NetSession {
     pub city: CityView,
     /// Jeu de voiture (phase 171) : route, écrans, caméra.
     pub race: RaceView,
+    /// Caméra du joueur (`PlayerCamera`), hors ville et hors course.
+    pub view: NetCamera,
+    /// L'image va à un écran, pas à un casque : la caméra du joueur sert.
+    on_screen: bool,
     /// Phase 141 : portes, objets et tirs affichés avant la réponse du serveur.
     pub actions: se_action::ActionClient,
     /// Obstacles prêtés à la prédiction du joueur (phase 115).
@@ -922,6 +929,8 @@ impl NetSession {
             voice: VoiceTalk::default(),
             city,
             race,
+            view: NetCamera::default(),
+            on_screen: false,
             walk,
             world_sounds: se_audio::contact::WorldSoundFeed::default(),
             spatial: se_audio::SpatialAudio::new(),
@@ -1016,7 +1025,14 @@ impl NetSession {
             }
             bot => bot.input(self.started.elapsed().as_secs_f32()),
         };
-        let input = self.race.input(self.city.input(input));
+        self.on_screen = true;
+        let mut input = self.race.input(self.city.input(input));
+        // À pied, « avancer » va où regarde la caméra ; un robot suit les axes du monde.
+        if self.options.bot == BotPattern::None
+            && let Some(yaw) = self.view.heading()
+        {
+            input = input.facing(yaw);
+        }
         self.advance(dt, input);
     }
 
@@ -1245,33 +1261,44 @@ impl NetSession {
         let in_city =
             self.city
                 .update(&mut self.engine, dt, server_time, player, vehicle_yaw, body);
-        let car = self.vehicles.display_transform(&self.net);
-        let in_race = self.race.update(&mut self.engine.world, dt, car);
-        let (transform, camera) = in_city.or(in_race).unwrap_or_else(|| {
-            // À bord d'un vaisseau, la caméra reste entre les parois.
-            let aboard = se_space::cabin::bay_around(player).is_some();
-            let offset = if aboard { ABOARD_OFFSET } else { FOLLOW_OFFSET };
-            let look_at = if aboard { Vec3::Y * 1.3 } else { Vec3::Y };
-            (
-                Transform3d {
-                    rotation: se_ecs::look_rotation(look_at - offset),
-                    ..Transform3d::at(player + offset.as_dvec3())
-                },
-                Camera3d {
-                    near: if aboard {
-                        0.05
-                    } else {
-                        Camera3d::default().near
-                    },
-                    ..Camera3d::default()
-                },
-            )
-        });
         let world = &mut self.engine.world;
+        let seen = net_camera::subject(&self.net, &self.vehicles, world);
+        let car = seen.and_then(|s| s.0);
+        let look = self.view.take_look();
+        self.view.leave();
+        let driving = seen.filter(|_| self.vehicles.vehicle().is_some());
+        let in_race = self.race.update(world, dt, driving, look);
+        let in_race = in_race.map(|pose| (pose, self.race.camera().clone()));
         // Phase 136 : un script client a pris la caméra en main (camera.place, camera.follow).
-        if se_script_api::camera::is_scripted(world) {
+        let scripted = se_script_api::camera::is_scripted(world);
+        // À bord d'un vaisseau, la caméra reste entre les parois.
+        let aboard = se_space::cabin::bay_around(player).is_some();
+        let pose = if in_city.is_some() || scripted || aboard {
+            None
+        } else if in_race.is_some() || self.race.active() || !self.on_screen {
+            in_race
+        } else {
+            self.view.update(world, dt, seen, look)
+        };
+        let shown = pose.as_ref().map(|(pose, _)| pose);
+        self.view.stage(world, shown, body.0, car);
+        if scripted {
             return;
         }
+        let (transform, camera) = in_city
+            .or_else(|| pose.map(|(pose, settings)| pose.components(&settings)))
+            .unwrap_or_else(|| {
+                if aboard {
+                    net_camera::fixed(player, ABOARD_OFFSET, Vec3::Y * 1.3, 0.05)
+                } else {
+                    net_camera::fixed(
+                        player,
+                        FOLLOW_OFFSET,
+                        Vec3::Y,
+                        se_ecs::Camera3d::default().near,
+                    )
+                }
+            });
         match self.camera3d.and_then(|e| world.get_entity_mut(e).ok()) {
             Some(mut entity) => {
                 entity.insert((transform, camera));
@@ -1292,6 +1319,10 @@ impl NetSession {
             KeyCode::KeyE if self.vehicles.vehicle().is_none() => {
                 self.actions.interact(&mut self.net, &mut self.engine.world);
             }
+            // V change toujours de vue ; à bord d'un véhicule, C est déjà une commande (phares,
+            // volets).
+            KeyCode::KeyV => self.view.next_view(),
+            KeyCode::KeyC if self.vehicles.vehicle().is_none() => self.view.next_view(),
             KeyCode::KeyH => self.city.toggle_help(),
             KeyCode::F9 => se_physics::CollisionView::toggle(&mut self.engine.world),
             KeyCode::KeyM => crate::city_view::toggle_map(&mut self.engine.world),
@@ -1640,6 +1671,7 @@ struct NetApp {
     /// Dossier des choix du joueur (touches, réglages tactiles).
     user_dir: Option<PathBuf>,
     race_held: (bool, bool),
+    mouse_captured: bool,
     cursor: Option<Vec2>,
     cursor_moved: bool,
     click: bool,
@@ -1830,6 +1862,14 @@ impl NetApp {
             held("race_throttle") - held("race_brake"),
         )
         .with_buttons(buttons);
+        let value = |name: &str| actions.value(name);
+        let look = (
+            value("camera_look_right") - value("camera_look_left"),
+            value("camera_look_up") - value("camera_look_down"),
+        );
+        self.session
+            .view
+            .move_stick(look.0, look.1, dt.as_secs_f32());
         let now = (held("race_respawn") > 0, held("race_camera") > 0);
         let before = std::mem::replace(&mut self.race_held, now);
         if now.0 && !before.0 {
@@ -2024,8 +2064,20 @@ impl NetApp {
             return;
         }
         let size = Vec2::new(size.0 as f32, size.1 as f32);
-        let mouse = self.cursor.filter(|_| self.trigger);
-        if let Some(cursor) = mouse.or_else(|| self.pad.fires_at(size)) {
+        let (mouse, pad) = if self.session.view.active() {
+            // La caméra suit le regard : on vise le milieu de l'image.
+            let middle = Some(size / 2.0);
+            (
+                middle.filter(|_| self.trigger),
+                middle.filter(|_| self.pad.fires_at(size).is_some()),
+            )
+        } else {
+            (
+                self.cursor.filter(|_| self.trigger),
+                self.pad.fires_at(size),
+            )
+        };
+        if let Some(cursor) = mouse.or(pad) {
             self.session.shoot_at(cursor, size, &self.camera);
         }
     }
@@ -2159,6 +2211,31 @@ impl NetApp {
         warmup.draw_waiting(renderer, dt.as_secs_f32())?;
         std::thread::sleep(Duration::from_millis(15));
         Ok(true)
+    }
+
+    /// La souris sert à regarder : ni écran, ni chat, ni carte, ni jeu de voiture.
+    fn looks_with_mouse(&self) -> bool {
+        self.session.view.active()
+            && !self.background
+            && !self.session.chat.typing()
+            && !self.screen_open()
+            && !self.map_open()
+    }
+
+    /// Cache la souris et la garde dans la fenêtre tant qu'elle sert à regarder.
+    fn capture_mouse(&mut self) {
+        let wanted = self.looks_with_mouse();
+        let Some(window) = self
+            .window
+            .as_ref()
+            .filter(|w| wanted != self.mouse_captured && (!wanted || w.has_focus()))
+        else {
+            return;
+        };
+        if let Err(e) = crate::app::grab_mouse(window, wanted) {
+            println!("souris : {e}");
+        }
+        self.mouse_captured = wanted;
     }
 
     /// Relâche tout ce que le joueur tenait.
@@ -2829,7 +2906,17 @@ impl ApplicationHandler for NetApp {
         }
     }
 
+    fn device_event(&mut self, _event_loop: &ActiveEventLoop, _id: DeviceId, event: DeviceEvent) {
+        // Mouvement brut : le regard continue même quand le curseur est bloqué.
+        if let DeviceEvent::MouseMotion { delta: (x, y) } = event
+            && self.mouse_captured
+        {
+            self.session.view.move_mouse(x as f32, y as f32);
+        }
+    }
+
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        self.capture_mouse();
         if self.background && self.closed.as_ref().is_some_and(|closed| closed()) {
             event_loop.exit();
         }
@@ -2927,6 +3014,7 @@ pub fn run_session(
         touch_overlay: TouchOverlay::new(assets),
         user_dir,
         race_held: (false, false),
+        mouse_captured: false,
         cursor: None,
         cursor_moved: false,
         click: false,

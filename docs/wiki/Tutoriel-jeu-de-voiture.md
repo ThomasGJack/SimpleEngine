@@ -25,7 +25,8 @@ Clique sur **Jouer**, puis sur **Jouer** dans le menu du jeu.
 | Flèches ou ZQSD | Gâchettes (ou A et X) et stick gauche | Conduire |
 | Espace | B | Frein à main |
 | R | Y | Se replacer sur la route |
-| C | RB | Changer de vue |
+| C | RB | Changer de vue : derrière, capot, intérieur, de haut |
+| | Stick droit | Regarder autour |
 | L | Croix, haut | Phares : pleins phares, éteints, croisement, automatiques |
 | A et E | Sticks enfoncés | Clignotants gauche et droit ; les deux ensemble : détresse |
 | Échap | Start | Pause |

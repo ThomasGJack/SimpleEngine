@@ -87,6 +87,7 @@ members = [
     "crates/action",
     "crates/senses",
     "crates/race",
+    "crates/camera",
     "crates/compat",
     "crates/zstd",
     "crates/android",
@@ -102,6 +103,7 @@ publish = false
 [workspace.dependencies]
 se_anim = { path = "crates/anim" }
 se_core = { path = "crates/core" }
+se_camera = { path = "crates/camera" }
 se_render = { path = "crates/render" }
 se_color = { path = "crates/color" }
 se_access = { path = "crates/access" }
