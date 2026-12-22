@@ -11,6 +11,7 @@
 //! - [`bots`] : bots conducteurs pour la charge.
 //! - [`ground`] : trait [`Ground`] (hauteur, normale, eau), à brancher sur le terrain.
 //! - [`solid`] : sol, murs et chocs dans le monde physique commun (phase 114).
+//! - [`flight`] : lois du vol, ailes, rotors, hélices, ballons (phase 169).
 //! - [`real`] : voitures réalistes, pièce par pièce (phase 118).
 //! - [`workshop`] : véhicules créés pièce par pièce (phase 166).
 //! - [`machine`] : leur physique, une force par pièce, et leur banc d'essai.
@@ -23,6 +24,7 @@ pub mod components;
 pub mod controls;
 pub mod error;
 pub mod file;
+pub mod flight;
 pub mod ground;
 pub mod impact;
 pub mod machine;
