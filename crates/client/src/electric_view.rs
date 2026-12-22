@@ -189,6 +189,7 @@ pub(crate) fn wires_and_bolts(
         };
         strike(
             (t.seen_from(origin).translation, to),
+            eye,
             bolt,
             entity.to_bits(),
             cube,
@@ -232,6 +233,7 @@ fn zigzag(from: Vec3, to: Vec3, seed: u64, levels: u32) -> Vec<Vec3> {
 /// Éclair : un canal principal, des branches qui n'atteignent pas le sol et une lumière.
 fn strike(
     (from, to): (Vec3, Vec3),
+    eye: Vec3,
     bolt: &Bolt,
     seed: u64,
     cube: ModelId,
@@ -249,9 +251,14 @@ fn strike(
         ..MaterialOverride::default()
     };
     let mut draw = |points: &[Vec3], width: f32, part: f32| {
-        instances.extend(points.windows(2).map(|p| ModelInstance {
-            material: Some(look(part)),
-            ..ModelInstance::new(cube, stick(p[0], p[1], width))
+        instances.extend(points.windows(2).map(|p| {
+            // Ébloui, l'œil voit le canal bien plus large qu'il n'est : de loin, il garde quatre
+            // millièmes de radian au lieu de disparaître entre deux pixels.
+            let seen = 0.004 * (0.5 + 0.5 * part) * eye.distance((p[0] + p[1]) / 2.0);
+            ModelInstance {
+                material: Some(look(part)),
+                ..ModelInstance::new(cube, stick(p[0], p[1], width.max(seen)))
+            }
         }));
     };
     let main = zigzag(from, to, seed, 6);

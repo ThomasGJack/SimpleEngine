@@ -344,48 +344,113 @@ fn a_wall_shelters_a_fire_from_the_wind() {
     assert!(open > 3.0 && behind.abs() < open / 3.0);
 }
 
-/// Phase 159 : la pluie d'un orage refroidit ce qui est dessous, pas ce qui est à côté.
 #[test]
-fn a_storm_rains_only_on_what_is_under_it() {
+fn a_shower_only_puts_out_the_fires_under_it() {
+    use se_ecs::{CloudCover, Environment, LivingSky, WeatherSystem, WeatherSystemKind};
     let mut s = Scene::new();
-    let env = se_ecs::Environment::default();
-    let mut sky = se_ecs::LivingSky {
-        temperature: 12.0,
-        ..se_ecs::LivingSky::default()
+    let mut sky = LivingSky {
+        cover: Some(CloudCover {
+            cumulus: 0.0,
+            stratus: 0.0,
+            cirrus: 0.0,
+            rain: 0.0,
+        }),
+        ..LivingSky::default()
     };
-    sky.add(se_ecs::WeatherSystem {
+    sky.add(WeatherSystem {
         velocity: Some([0.0, 0.0]),
-        ..se_ecs::WeatherSystem::of_kind(se_ecs::WeatherSystemKind::Storm, [0.0, 0.0])
+        life: 0.0,
+        rain: 0.0,
+        ..WeatherSystem::of_kind(WeatherSystemKind::Shower, [0.0, 0.0])
     });
-    sky.advance(1800.0, &env);
-    let now = se_sky::SkyNow::new(&sky, &env);
-    // Le cœur d'une averse de l'orage, et un lieu sec.
-    let under = now
-        .cells(glam::DVec2::ZERO, 3000.0)
-        .into_iter()
-        .max_by(|a, b| a.rain.total_cmp(&b.rain))
-        .unwrap()
-        .center;
-    assert!(now.sample(under.x, under.y).rain > 10.0);
-    assert_eq!(now.sample(under.x, 20_000.0).rain, 0.0);
-    s.0.world.spawn((env, sky));
-    let places = [
-        [under.x as f32, 1.0, under.y as f32],
-        [under.x as f32, 1.0, 20_000.0],
-    ];
-    let mut left = [0.0; 2];
-    for (i, at) in places.into_iter().enumerate() {
-        let id = s.block(i as u64 + 1, "steel", at, [0.3, 0.01, 0.3]);
+    sky.clock += 1200.0;
+    s.0.world.spawn((Environment::default(), sky));
+    // Même planche en feu sous l'averse et dix kilomètres plus loin, au sec.
+    for (id, x) in [(1, 0.0), (2, 10_000.0)] {
+        let plank = s.block(id, "oak", [x, 0.0, 0.0], [1.0, 0.03, 1.0]);
         s.heat(HeatRequest {
-            id: Some(id),
-            start_celsius: Some(300.0),
+            id: Some(plank),
+            ignite: true,
             ..HeatRequest::default()
         });
     }
-    s.seconds(120.0);
-    for (i, left) in left.iter_mut().enumerate() {
-        *left = s.get(EntityId(i as u64 + 1)).unwrap().temperature;
+    // Rien ne tombe encore : les deux brûlent.
+    s.seconds(480.0);
+    for id in [1, 2] {
+        assert!(s.get(EntityId(id)).unwrap().power > 1.0e5);
     }
-    println!("sous la pluie {:.1} K, au sec {:.1} K", left[0], left[1]);
-    assert!(left[0] < left[1] - 2.0, "{left:?}");
+    let mut skies = s.0.world.query::<&mut LivingSky>();
+    for mut sky in skies.iter_mut(&mut s.0.world) {
+        sky.systems[0].rain = 100.0;
+    }
+    let out = |s: &Scene, id: u64| s.fires().contains(&(id, false));
+    let mut waited = 0;
+    while !out(&s, 1) && waited < 400 {
+        s.seconds(5.0);
+        waited += 5;
+    }
+    let dry = s.get(EntityId(2)).unwrap();
+    println!(
+        "averse : éteint en {waited} s ; au sec : {:.0} W",
+        dry.power
+    );
+    assert!(out(&s, 1), "l'averse n'éteint pas le feu");
+    assert!(dry.burning() && !out(&s, 2), "{dry:?}");
+}
+
+#[test]
+fn a_reloaded_fire_stays_behind_its_wall_and_foam_stays_on() {
+    let mut s = Scene::new();
+    // Un feu, un mur de béton, une planche à l'abri derrière lui.
+    let fire = s.block(1, "oak", [0.0, 0.0, 0.0], [1.0, 0.03, 1.0]);
+    s.block(2, "concrete", [1.5, 2.0, 0.0], [0.3, 8.0, 12.0]);
+    let hidden = s.block(3, "oak", [2.2, 0.5, 0.0], [0.05, 1.0, 1.0]);
+    // Une autre, devant, couverte de mousse.
+    let foamed = s.block(4, "oak", [-1.5, 0.5, 0.0], [0.05, 1.0, 1.0]);
+    s.heat(HeatRequest {
+        id: Some(fire),
+        ignite: true,
+        ..HeatRequest::default()
+    });
+    while s.get(fire).unwrap().power < 1.0e5 {
+        s.seconds(1.0);
+        assert!(s.0.tick_count() < 40_000);
+    }
+    assert!(s.get(hidden).is_none(), "le mur ne protège pas");
+    let plan = spray_command(
+        &mut s.0.world,
+        &SprayRequest {
+            target: Some(foamed),
+            agent: Some(se_ecs::SprayAgent::Foam),
+            liters_per_minute: Some(200.0),
+            liters: Some(5.0),
+            ..SprayRequest::default()
+        },
+    )
+    .unwrap();
+    s.run(plan.command);
+    s.seconds(3.0);
+    let foam = |s: &mut Scene| {
+        let e = find_entity(&mut s.0.world, foamed).unwrap();
+        let state = s.0.world.get::<HeatState>(e);
+        state.map_or(0.0, |h| h.foam.iter().copied().fold(0.0, f64::max))
+    };
+    assert!(foam(&mut s) > 60.0);
+
+    let mut copy = Scene::new();
+    for id in 1..=4 {
+        let e = find_entity(&mut s.0.world, EntityId(id)).unwrap();
+        let components = s.0.registry.serialize_entity(&s.0.world, e).unwrap();
+        copy.run(se_command::Command::CreateEntity {
+            id: Some(EntityId(id)),
+            components,
+            scene_order: None,
+        });
+    }
+    for _ in 0..20 {
+        copy.0.tick();
+        assert!(copy.get(hidden).is_none(), "chauffé à travers le mur");
+    }
+    assert!(copy.get(fire).unwrap().burning());
+    assert!(foam(&mut copy) > 50.0, "la mousse a disparu");
 }

@@ -1,7 +1,7 @@
 //! Les nuages qui montent : cumulus du ciel et cellules des averses, orages et fronts. Tous se
 //! déduisent de l'état du ciel : même état, mêmes nuages, sur toutes les machines.
 
-use std::sync::{Mutex, PoisonError};
+use std::cell::RefCell;
 
 use glam::{DVec2, Vec2};
 use se_ecs::{CloudCover, Environment, LivingSky, WeatherSystem, WeatherSystemKind};
@@ -89,27 +89,29 @@ impl Updrafts {
     const FIRST: f32 = 150.0;
     const RATIO: f32 = 1.4;
 
-    /// Table pour cet air.
+    /// Table pour cet air. Son calcul prend un tiers de milliseconde et l'air change rarement :
+    /// chaque fil garde sa dernière table.
     #[must_use]
     pub fn new(air: &Air) -> Self {
-        // Un quart de milliseconde de calcul pour un air qui ne change presque jamais, demandé
-        // par chaque habitant, voiture ou feu qui veut savoir s'il pleut : les derniers airs
-        // sont gardés.
-        static KNOWN: Mutex<Vec<(Air, Updrafts)>> = Mutex::new(Vec::new());
-        let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((_, table)) = known.iter().find(|(a, _)| a == air) {
-            return table.clone();
+        thread_local! {
+            static LAST: RefCell<Option<(Air, Updrafts)>> = const { RefCell::new(None) };
         }
-        let table = Self {
+        LAST.with_borrow_mut(|last| match last {
+            Some((known, table)) if known == air => table.clone(),
+            _ => {
+                let table = Self::compute(air);
+                *last = Some((*air, table.clone()));
+                table
+            }
+        })
+    }
+
+    fn compute(air: &Air) -> Self {
+        Self {
             base: air.cloud_base(),
             table: std::array::from_fn(|i| air.updraft(Self::width(i))),
             fair: std::array::from_fn(|i| air.fair_updraft(Self::width(i))),
-        };
-        if known.len() >= 8 {
-            known.remove(0);
         }
-        known.push((*air, table.clone()));
-        table
     }
 
     fn width(i: usize) -> f32 {
