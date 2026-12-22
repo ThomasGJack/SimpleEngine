@@ -228,7 +228,16 @@ impl McpConfig {
             std::fs::create_dir_all(dir).map_err(|e| io(e.to_string()))?;
         }
         let text = toml::to_string_pretty(self).map_err(|e| io(e.to_string()))?;
-        std::fs::write(path, text).map_err(|e| io(e.to_string()))
+        se_core::write_atomic(path, text).map_err(|e| io(e.to_string()))?;
+        // Le fichier contient les jetons : lisible par son propriétaire seulement. Sous
+        // Windows, le dossier de l'utilisateur est déjà fermé aux autres comptes.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+                .map_err(|e| io(e.to_string()))?;
+        }
+        Ok(())
     }
 }
 

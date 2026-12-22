@@ -232,6 +232,7 @@ pub struct Report {
 
 /// Parcours livrés avec le moteur : (identifiant, contenu).
 pub const BUILTIN: &[(&str, &str)] = &[
+    ("aide", include_str!("../parcours/aide.sejourney")),
     ("arbre", include_str!("../parcours/arbre.sejourney")),
     ("builder", include_str!("../parcours/builder.sejourney")),
     (
@@ -253,6 +254,26 @@ pub const BUILTIN: &[(&str, &str)] = &[
     (
         "erreur-de-script",
         include_str!("../parcours/erreur-de-script.sejourney"),
+    ),
+    (
+        "guide-creer-avec-une-ia",
+        include_str!("../parcours/guide-creer-avec-une-ia.sejourney"),
+    ),
+    (
+        "guide-jeu-de-voiture",
+        include_str!("../parcours/guide-jeu-de-voiture.sejourney"),
+    ),
+    (
+        "guide-jeu-en-ligne",
+        include_str!("../parcours/guide-jeu-en-ligne.sejourney"),
+    ),
+    (
+        "guide-monde-3d",
+        include_str!("../parcours/guide-monde-3d.sejourney"),
+    ),
+    (
+        "guide-premier-jeu-2d",
+        include_str!("../parcours/guide-premier-jeu-2d.sejourney"),
     ),
     (
         "ia-et-humain",
@@ -398,6 +419,7 @@ struct Player {
 fn open_editor(dir: &Path) -> Result<Box<HeadlessEditor>, String> {
     let mut state = EditorState::new(dir.join("brouillon"), dir.join("mcp.toml")).map_err(debug)?;
     state.recent_file = dir.join("projets.json");
+    state.projects_dir = dir.to_owned();
     HeadlessEditor::new(state, WINDOW)
         .map(Box::new)
         .map_err(debug)
