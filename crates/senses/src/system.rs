@@ -222,7 +222,11 @@ pub fn install(engine: &mut Engine) -> Result<(), EcsError> {
         }
     });
     // Les chocs du tick sont connus avant que les PNJ écoutent.
-    engine.add_fixed_systems(senses_step.after(se_audio::contact::collect_world_sounds));
+    engine.add_fixed_systems(
+        (senses_step, crate::gaze::gaze_step)
+            .chain()
+            .after(se_audio::contact::collect_world_sounds),
+    );
     Ok(())
 }
 

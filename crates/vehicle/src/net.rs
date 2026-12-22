@@ -111,8 +111,6 @@ pub struct VehiclePredictionStats {
     pub corrections: u64,
     /// Plus grand écart corrigé (m).
     pub max_correction: f32,
-    /// Dernier écart corrigé (m).
-    pub last_correction: f32,
     /// Pas de physique rejoués au total.
     pub replayed_steps: u64,
 }
@@ -274,7 +272,6 @@ impl VehicleClient {
             if error > 1e-3 {
                 self.stats.corrections += 1;
                 self.stats.max_correction = self.stats.max_correction.max(error);
-                self.stats.last_correction = error;
             }
             // L'affichage ne saute pas : l'écart est résorbé en quelques images.
             self.correction -= d;
