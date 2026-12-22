@@ -12,6 +12,7 @@
 //!   ([`AgentSize`]).
 
 mod agent;
+mod avoid;
 mod error;
 mod flow;
 mod ground;
@@ -23,10 +24,10 @@ mod rng;
 mod shape;
 
 pub use agent::{
-    AgentSize, CrowdSettings, CrowdStats, EXTERNAL_OBSTACLE_BIT, NavAgent, NavGroundSource,
-    NavMode, NavObstacle, NavPath, NavState, NavWander, NavWorld, build_nav_world,
-    build_nav_world_sizes, collect_obstacles, install_nav, nav_step_agents, nav_sync_obstacles,
-    register_nav_components,
+    AgentSize, CrowdBodies, CrowdBody, CrowdSettings, CrowdStats, EXTERNAL_OBSTACLE_BIT, NavAgent,
+    NavGroundSource, NavMode, NavObstacle, NavPath, NavState, NavWander, NavWorld, PATH_UNIT_M,
+    build_nav_world, build_nav_world_sizes, collect_obstacles, install_nav, nav_step_agents,
+    nav_sync_obstacles, register_nav_components,
 };
 pub use error::NavError;
 pub use flow::{FlowCache, FlowField};

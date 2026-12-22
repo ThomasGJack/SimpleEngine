@@ -23,6 +23,7 @@ use se_ecs::{ComponentRegistry, EcsError, MoveLock, Transform3d};
 use se_physics::{BodyKind, Collider3d, RigidBody3d};
 use serde::{Deserialize, Serialize};
 
+use crate::avoid::{Currents, Nearest, Neighbor, avoid, separate};
 use crate::levels::NavSolid;
 use crate::links::{
     CrossPhase, ElevatorPhase, LinkMask, MAX_CABIN, NavAbilities, NavCrossing, NavDoor,
@@ -206,6 +207,8 @@ pub struct NavPath {
     pub goal: Option<Vec3>,
     /// Version du navmesh d'un échec (ne pas réessayer avant qu'il change).
     pub failed_version: Option<u64>,
+    /// Vitesse au dernier tick (m/s) : les autres anticipent d'après elle.
+    pub velocity: Vec2,
 }
 
 impl NavPath {
@@ -286,6 +289,15 @@ pub struct CrowdSettings {
     pub stuck_repath_ticks: u32,
     /// Ticks sans avancer avant d'abandonner la destination (promeneurs : nouvelle cible).
     pub give_up_ticks: u32,
+    /// Évitement anticipé : les PNJ s'écartent avant de se toucher, forment des files qui se
+    /// croisent et ne se chevauchent pas. `false` : simple poussée au contact.
+    pub avoidance: bool,
+    /// Secondes d'avance prises pour éviter quelqu'un.
+    pub horizon: f32,
+    /// Rayon du corps d'un PNJ de taille par défaut (m) : deux centres restent à deux rayons.
+    pub body_radius: f32,
+    /// Côté tenu face à quelqu'un qui arrive : 1 à droite, −1 à gauche, 0 sans préférence.
+    pub keep_side: f32,
 }
 
 impl Default for CrowdSettings {
@@ -296,6 +308,10 @@ impl Default for CrowdSettings {
             flow_cache: 64,
             stuck_repath_ticks: 30,
             give_up_ticks: 200,
+            avoidance: true,
+            horizon: 2.0,
+            body_radius: 0.25,
+            keep_side: 1.0,
         }
     }
 }
@@ -716,7 +732,29 @@ struct Snap {
     crossing: bool,
     /// Ticks à simuler ce tick (LOD de simulation, phase 99) : 0 = attendre.
     ticks: u32,
+    /// Vitesse au tick précédent (m/s).
+    velocity: Vec2,
+    /// Rayon du corps (m).
+    radius: f32,
 }
+
+/// Corps que la foule contourne sans le diriger : joueur, animal, robot… Écrits par
+/// l'application avant [`nav_step_agents`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CrowdBody {
+    /// Identifiant (départage deux corps au même endroit).
+    pub id: u64,
+    /// Position au sol (m).
+    pub position: Vec3,
+    /// Vitesse dans le plan XZ (m/s).
+    pub velocity: Vec2,
+    /// Rayon (m).
+    pub radius: f32,
+}
+
+/// Corps à contourner ce tick (ressource).
+#[derive(Resource, Debug, Clone, Default)]
+pub struct CrowdBodies(pub Vec<CrowdBody>);
 
 /// Grille de hachage spatial triée (déterministe) pour la séparation.
 #[derive(Default)]
@@ -946,6 +984,156 @@ struct Moved {
     /// Hauteur, sur une carte à étages ou dans un passage.
     y: Option<f32>,
     moved: f32,
+}
+
+/// Distance à laquelle un PNJ en voit un autre venir (m).
+const VIEW_M: f32 = 3.5;
+/// Passes d'écartement par tick.
+const SEPARATE_PASSES: usize = 4;
+
+/// Vitesse d'un agent qui anticipe (phase 139) : suit son chemin, tient son côté face à ceux
+/// qui arrivent et évite les collisions à venir.
+fn foresee(
+    settings: &CrowdSettings,
+    mesh: &NavMesh,
+    (view, currents): (&Neighbors, &Currents),
+    snaps: &[Snap],
+    yields: &[bool],
+    m: &Step,
+) -> Vec2 {
+    let levels = mesh.has_levels();
+    let me = &snaps[m.index];
+    let speed = m.speed.max(0.0);
+    let mut near = Nearest::default();
+    view.for_each(me.pos, |j| {
+        let other = &snaps[j];
+        if j == m.index || other.crossing || (levels && (other.y - me.y).abs() > 1.5) {
+            return;
+        }
+        let offset = other.pos - me.pos;
+        let dist = offset.length();
+        if dist > view.cell {
+            return;
+        }
+        near.push(
+            other.id,
+            Neighbor {
+                offset,
+                velocity: other.velocity,
+                radius: me.radius + other.radius + 0.02,
+                share: if yields[j] { 0.5 } else { 1.0 },
+            },
+        );
+    });
+    let wanted = currents.lane(me.pos, me.y, m.dir, me.velocity, settings.keep_side, |p| {
+        if levels {
+            mesh.walk(me.y, p).is_some()
+        } else {
+            mesh.is_walkable(p)
+        }
+    });
+    avoid(
+        me.velocity,
+        wanted * speed,
+        speed * 1.15,
+        &near,
+        settings.horizon.max(0.1),
+        m.dt,
+    )
+}
+
+/// Avance de `step` depuis la position de l'agent, en glissant le long des murs.
+fn walk_to(mesh: &NavMesh, snap: &Snap, step: Vec2, reach: f32) -> Moved {
+    let pos = snap.pos;
+    let candidates = [
+        pos + step,
+        Vec2::new(pos.x + step.x, pos.y),
+        Vec2::new(pos.x, pos.y + step.y),
+    ];
+    let done = |new: Vec2, y| Moved {
+        new,
+        y,
+        moved: new.distance(pos),
+    };
+    if mesh.has_levels() {
+        if mesh.walk(snap.y, pos).is_some() {
+            return candidates
+                .into_iter()
+                .find_map(|c| mesh.walk(snap.y, c).map(|y| done(c, Some(y))))
+                .unwrap_or_else(|| done(pos, Some(snap.y)));
+        }
+        let from = Vec3::new(pos.x, snap.y, pos.y);
+        return mesh
+            .locate(from, 8.0)
+            .map_or(done(pos, Some(snap.y)), |out| {
+                let p = from + (out.world() - from).clamp_length_max(reach * 2.0);
+                done(Vec2::new(p.x, p.z), Some(p.y))
+            });
+    }
+    if mesh.is_walkable(pos) {
+        let new = candidates.into_iter().find(|c| mesh.is_walkable(*c));
+        done(new.unwrap_or(pos), None)
+    } else {
+        let out = mesh.nearest_walkable(pos, 8.0);
+        done(
+            out.map_or(pos, |out| pos + (out - pos).clamp_length_max(reach * 2.0)),
+            None,
+        )
+    }
+}
+
+/// Une passe d'écartement pour l'agent de `m`, d'après les positions `spots`.
+#[allow(clippy::too_many_arguments)]
+fn push_apart(
+    mesh: &NavMesh,
+    grid: &Neighbors,
+    snaps: &[Snap],
+    spots: &[Vec2],
+    yields: &[bool],
+    m: &Step,
+    now: Moved,
+    levels: bool,
+) -> Moved {
+    let me = &snaps[m.index];
+    let mut push = Vec2::ZERO;
+    grid.for_each(me.pos, |j| {
+        let other = &snaps[j];
+        if j == m.index || other.crossing || (levels && (other.y - me.y).abs() > 1.5) {
+            return;
+        }
+        push += separate(
+            now.new,
+            spots[j],
+            me.radius + other.radius,
+            if yields[j] { 0.5 } else { 1.0 },
+            me.id < other.id,
+        );
+    });
+    if push == Vec2::ZERO {
+        return now;
+    }
+    let push = push.clamp_length_max(me.radius);
+    let candidates = [
+        now.new + push,
+        Vec2::new(now.new.x + push.x, now.new.y),
+        Vec2::new(now.new.x, now.new.y + push.y),
+    ];
+    let found = if levels {
+        let y = now.y.unwrap_or(me.y);
+        candidates
+            .into_iter()
+            .find_map(|c| mesh.walk(y, c).map(|y| (c, Some(y))))
+    } else {
+        candidates
+            .into_iter()
+            .find(|c| mesh.is_walkable(*c))
+            .map(|c| (c, None))
+    };
+    found.map_or(now, |(new, y)| Moved {
+        new,
+        y,
+        moved: new.distance(me.pos),
+    })
 }
 
 /// Déplacement d'un agent : séparation (positions du début du tick), vitesse bornée,
@@ -1457,6 +1645,15 @@ struct NavScratch {
     agents: Option<AgentQuery>,
     snaps: Vec<Snap>,
     grid: Neighbors,
+    /// Même grille, à plus grandes cases : voisins vus d'avance.
+    view: Neighbors,
+    /// Sens de marche de la foule, par case.
+    currents: Currents,
+    /// Agents qui évitent ce tick (même ordre que `snaps`).
+    yielding: Vec<bool>,
+    /// Positions de tous pendant l'écartement.
+    spots: Vec<Vec2>,
+    shifted: Vec<Moved>,
     dests: Vec<Option<Vec2>>,
     requests: Vec<Request>,
     mesh_index: Vec<Option<usize>>,
@@ -1518,6 +1715,11 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
         plans,
         moves,
         results,
+        view,
+        currents,
+        yielding,
+        spots,
+        shifted,
         passages,
         elevators,
         doors,
@@ -1549,26 +1751,67 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
                 crossing: false,
                 // Tenu par une animation qui le déplace (phase 125) : il reprendra sa route après.
                 ticks: if held { 0 } else { se_core::sim_ticks(lod) },
+                velocity: Vec2::ZERO,
+                radius: 0.0,
             }),
     );
+    let agent_count = snaps.len();
+    if let Some(bodies) = world.get_resource::<CrowdBodies>() {
+        snaps.extend(bodies.0.iter().map(|b| Snap {
+            entity: Entity::PLACEHOLDER,
+            id: b.id,
+            pos: Vec2::new(b.position.x, b.position.z),
+            y: b.position.y,
+            crossing: false,
+            ticks: 0,
+            velocity: b.velocity,
+            radius: b.radius,
+        }));
+    }
     // Tri sans tampon ; l'entité départage deux `EntityId` en double.
     snaps.sort_unstable_by_key(|s| (s.id, s.entity.to_bits()));
     passages.read(world, elevators, doors);
+    // Rayon des autres tailles (liste vide, sans allocation, dans la plupart des jeux).
+    let (body_radius, sizes) = world.get_resource::<NavWorld>().map_or_else(
+        || (0.25, Vec::new()),
+        |n| {
+            let sizes: Vec<AgentSize> = n.sizes.iter().map(|(s, _)| s.clone()).collect();
+            (n.settings.body_radius, sizes)
+        },
+    );
+    let mut widest = body_radius;
     for snap in snaps.iter_mut() {
         if let Ok((agent, _, path, _)) = query.get_mut(world, snap.entity) {
+            snap.velocity = path.velocity;
+            snap.radius = sizes
+                .iter()
+                .find(|s| s.name == agent.size)
+                .map_or(body_radius, |s| s.radius * 0.8);
             snap.crossing = agent.crossing.is_some_and(|c| c.phase != CrossPhase::Queue);
             if agent.crossing.is_some() || !path.links.is_empty() {
                 passages.count(&agent, &path);
             }
         }
+        widest = widest.max(snap.radius);
     }
     let snaps = &*snaps;
     world.resource_scope::<NavWorld, _>(|world, mut nav| {
         let nav = &mut *nav;
         let radius = nav.mesh.config().agent_radius;
         let contact = radius * 2.0 + 0.2;
-        grid.rebuild(contact.max(1.0), snaps);
+        grid.rebuild(contact.max(1.0).max(widest * 2.0 + 0.4), snaps);
         let grid = &*grid;
+        let avoidance = nav.settings.avoidance;
+        if avoidance {
+            view.rebuild(VIEW_M.max(widest * 2.0 + 1.0), snaps);
+            currents.rebuild(
+                snaps
+                    .iter()
+                    .filter(|s| !s.crossing)
+                    .map(|s| (s.pos, s.y, s.velocity)),
+            );
+        }
+        let (view, currents) = (&*view, &*currents);
         let mut repath_budget = nav.settings.repath_budget;
         let mut flow_budget = nav.settings.flow_budget;
         let settings = nav.settings;
@@ -1577,7 +1820,7 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
             paths_computed: nav.stats.paths_computed,
             paths_invalidated: nav.stats.paths_invalidated,
             gave_up: nav.stats.gave_up,
-            agents: snaps.len(),
+            agents: agent_count,
             ..CrowdStats::default()
         };
 
@@ -1952,6 +2195,17 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
             }
             mesh_index[index].map_or(main, |s| &step_mesh[s].1)
         };
+        yielding.clear();
+        yielding.resize(snaps.len(), false);
+        if avoidance {
+            for m in moves.iter() {
+                yielding[m.index] = m.caught_up.is_none()
+                    && m.separation > 0.0
+                    && matches!(plans[m.index], Plan::Move { .. });
+            }
+        }
+        let yields = &*yielding;
+        let levels_of = |index: usize| size_of(index).has_levels();
         results.clear();
         results.resize(moves.len(), Moved::default());
         se_core::par_fill(moves, results, 256, |_, m| match m.caught_up {
@@ -1960,6 +2214,11 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
                 y,
                 moved: new.distance(snaps[m.index].pos),
             },
+            None if yields[m.index] => {
+                let mesh = size_of(m.index);
+                let velocity = foresee(&settings, mesh, (view, currents), snaps, yields, m);
+                walk_to(mesh, &snaps[m.index], velocity * m.dt, m.speed * m.dt)
+            }
             None => step_agent(
                 size_of(m.index),
                 grid,
@@ -1977,11 +2236,51 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
             ),
         });
 
+        // Écartement : les corps qui se touchent encore se partagent ce qui manque.
+        if avoidance && yielding.contains(&true) {
+            spots.clear();
+            spots.extend(snaps.iter().map(|s| s.pos));
+            shifted.clear();
+            shifted.resize(moves.len(), Moved::default());
+            for _ in 0..SEPARATE_PASSES {
+                for (m, r) in moves.iter().zip(results.iter()) {
+                    spots[m.index] = r.new;
+                }
+                let (spots, before) = (&*spots, &*results);
+                se_core::par_fill(moves, shifted, 256, |k, m| {
+                    if !yields[m.index] {
+                        return before[k];
+                    }
+                    let levels = levels_of(m.index);
+                    push_apart(
+                        size_of(m.index),
+                        grid,
+                        snaps,
+                        spots,
+                        yields,
+                        m,
+                        before[k],
+                        levels,
+                    )
+                });
+                std::mem::swap(results, shifted);
+            }
+        }
+
         // Passe 5 (séquentielle) : application, blocages, arrivées (tirages dans l'ordre).
         let mut next_result = results.iter().copied();
         for (i, snap) in snaps.iter().enumerate() {
             let goal = match plans[i] {
-                Plan::Skip => continue,
+                Plan::Skip => {
+                    // À l'arrêt (sauf si le LOD ne fait que sauter son tour).
+                    if snap.ticks > 0
+                        && let Ok((_, _, mut path, _)) = query.get_mut(world, snap.entity)
+                        && path.velocity != Vec2::ZERO
+                    {
+                        path.velocity = Vec2::ZERO;
+                    }
+                    continue;
+                }
                 Plan::Hold => None,
                 Plan::Move { goal } => Some(goal),
             };
@@ -1994,6 +2293,7 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
                 continue;
             };
             let pos = snap.pos;
+            path.velocity = (new - pos) / (dt * snap.ticks.max(1) as f32);
             let mesh = size_of(i);
             let Some(goal) = goal else {
                 transform.translation = Vec3::new(new.x, y.unwrap_or(snap.y), new.y);
