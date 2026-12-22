@@ -927,6 +927,25 @@ Règle publique : [`compatibilite.md`](compatibilite.md).
 
 Limites connues, à reprendre par la phase indiquée : destruction et corps mous dans l'eau (119) ; ombres et caustiques dans le liquide (121) ; incandescence de la lave et changements d'état (154) ; poussée et pression des gaz (156) ; vagues, mélange et éclaboussures (161). Un objet mouillé prend le frottement « mouillé » même s'il sort de l'huile, et le tube de vidange ignore la tension de surface.
 
+## Fluides simulés (phase 161) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Grandes étendues | Équations de l'eau peu profonde sur une grille de hauteurs, en nombres entiers | Rien ne se perd, même en une heure, et deux machines trouvent le même résultat |
+| Eau immobile | Des carreaux de 16 × 16 cases s'endorment et se réveillent par leurs voisins | Un lac calme ne coûte rien |
+| Petits volumes | Gouttes à densité constante, 4 000 au plus par source ; elles rejoignent la grille en touchant le sol | Un seau ou un jet se voit mal sur une grille |
+| Réseau | Le serveur calcule ; il envoie les carrés d'eau dont l'écart se voit, du plus proche au plus loin. Pour les gouttes, seul le geste part (où, combien, à quelle vitesse) | 16 Ko/s par joueur pendant une crue, 2 Ko/s pour un seau |
+| Corps dans l'eau | Un corps prend la place de l'eau dans la grille | La vague d'étrave et le sillage viennent du calcul, sans effet ajouté |
+| Sols et seuils | Lois publiées : Manning (frottement), Rehbock (muret), Bingham (boue), Kennedy (vague qui casse) | Chaque loi a son test |
+| Érosion | Engelund et Hansen, Meyer-Peter et Müller, seuil de Soulsby, chute de Ferguson et Church, cohésion de Hanson et Simon ; coupée par défaut, réglable jusqu'à 60 fois plus vite | Une digue de sable se vide en 450 s, contre 442 s par la formule de Froehlich ; un débutant ne perd pas sa carte sans l'avoir demandé |
+| Terrain creusé | Composant à part (`TerrainWear`), la carte n'est jamais modifiée | `reset` rend le terrain de l'auteur |
+| Boue | Densité, viscosité et seuil d'écoulement de la rupture de la digue d'Anhui (Jin et Fread, 1997) | Un cas réel mesuré, trois valeurs cohérentes |
+| Lave | À sa température d'éruption, sans seuil ; sa croûte refroidit avec le logarithme de son âge (Hon et al., 1994), pour l'image seulement | Au-dessus de 1 120 °C, une lave basaltique coule comme un liquide simple (Pinkerton et Norton, 1995) |
+| Gerbe d'un objet | Au plus 8 L pris à l'étendue, selon la vitesse d'entrée | Réglage choisi pour l'image : pas de loi simple pour toutes les formes |
+| Lave et chaleur | Ce qui trempe échange 100 W/(m².K) avec une lave, 1 000 avec un métal fondu ; le rayonnement vient d'une croûte à 1 000 K, compté sur la part de lave que voit chaque face, jusqu'à 30 m (valeurs choisies, pas mesurées) | Une lave se fige contre un objet froid et s'en isole ; du bois touché prend en quelques minutes, derrière un mur rien ne chauffe |
+| Courant dans une crue | Deux points se touchent si l'eau va de l'un à l'autre sans sec ni mur, sur 4 096 cases au plus | Deux flaques d'une même étendue ne doivent pas s'électrocuter |
+| Limites connues | Une seule hauteur d'eau par case (pas deux étages) ; un seul liquide par étendue ; la lave ne refroidit pas et ne blesse pas les personnages ; les gouttes sont placées au millimètre jusqu'à 10 km du centre du monde, à 8 mm près à 100 km (les étendues, elles, coulent pareil partout) | À reprendre si un jeu en a besoin |
+
 ## Gaz, pression et pneumatique (phase 156) — 2026-12-22
 
 | Sujet | Décision | Raison |
@@ -1610,7 +1629,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Année accélérée | La météo reste claire quand un jour dure moins d'une minute, et la neige garde un fondu d'au moins cinq secondes | Sans cela, pluie et neige clignotent |
 | Herbe et cultures de loin | Passage direct à l'image, sans maillage simplifié | Des brins regroupés deviennent de grosses lames |
 | Glace | Porteuse à partir de 10 cm | Recommandation courante pour une personne à pied |
-| Fonte et rivières | `Climate.runoff` donne l'eau rendue chaque jour ; la phase 161 la lira | L'eau à grande échelle n'existe pas encore |
+| Fonte et rivières | `Climate.melt` donne la neige fondue du jour ; elle rejoint les étendues `LiquidFlow` petit à petit pendant la journée (phase 161), et la neige qui tombe n'y ajoute rien | La même eau ne doit pas compter deux fois |
 
 ## Véhicules réalistes (phase 118) — 2026-12-22
 
@@ -1805,6 +1824,24 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | En cas de doute | La CI complète tourne (contenu différent, `main` avancé entre-temps, autre branche, dépôt dérivé, API muette) | Un contrôle qui se trompe doit coûter du temps, jamais laisser passer un défaut |
 | Toujours refaits | Format, audit des failles, client navigateur | Courts, et une faille peut être publiée entre-temps |
 
+## Motos et engins terrestres (phase 167) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Moto et vélo | L'inclinaison est un vrai angle de chute : le pilote contre-braque pour la tenir. La direction du clavier demande un virage, pas un angle de guidon | Une moto dont on tourne le guidon tombe de l'autre côté ; aucun débutant ne la conduirait |
+| Angle à 15 m/s sur 30 m | 37,4° pour la ligne qui va du sol au centre de gravité de l'ensemble ; le cadre penche de 1 à 3° de plus (largeur du pneu), moins si le pilote se déhanche | C'est ce que l'on mesure sur une vraie moto |
+| Remorque | Articulée au crochet, un angle et une vitesse par remorque ; stabilité calculée par linéarisation, retrouvée par la simulation | La vitesse où elle se met à osciller est annoncée avant l'essai |
+| Remorques et murs | Une remorque bute contre les murs et retient le véhicule qui la tire. Contact résolu tour à tour avec les attelages (8 passes), seulement quand un mur est à portée ; disques de la largeur de la remorque, plus un petit à chaque coin | Mesuré : au plus 9 cm dans un mur à 108 km/h, 5 cm en coupant un angle avec une semi-remorque. Sans mur, le calcul est le même qu'avant |
+| Train | Une abscisse et une vitesse sur la voie pour toute la rame ; attelages rigides ; freinage limité par l'adhérence acier sur acier (0,15) et par la propagation de l'air dans la conduite | La distance d'arrêt d'un train vient de là, pas du jeu des attelages |
+| Voie | `RailTrack` : une suite de points, lissée ; un train créé loin de toute voie reçoit un ovale | Une phrase suffit pour voir rouler un train |
+| Aiguillages | Trouvés par la forme : un bout de voie posé dans l'alignement d'une autre s'y raccorde. Le conducteur choisit en braquant, sinon le train suit l'aiguille posée. Quatre aiguillages au plus sous un même train quand il recule ; prise en talon, l'aiguille laisse passer sans se déplacer | Rien à relier à la main ; le choix du conducteur est prédit chez lui comme au serveur |
+| Envoi des voies | Marqueur `Everywhere` : connu de tous les joueurs, quelle que soit la distance | Le premier point d'une ligne peut être à 2 km du train |
+| Engins de chantier | Vérins à force constante (pression maximale fois surface) ; la charge maximale et le basculement en découlent | Le circuit hydraulique complet vient de `se_gas` (156, lot 7) |
+| Creuser | Effort de coupe de Reece et McKyes, enfoncement selon la portance de Terzaghi : trop profond, le vérin cale. La terre passe du terrain (`TerrainWear`, phase 161) au godet ou devant la lame, puis revient au sol, au volume près ; même masse volumique (1 650 kg/m³) pour tous les sols dans le godet, sans foisonnement. Roche et route ne se creusent pas ; il faut un terrain, pas un simple sol plat | Le conducteur prédit sa charge avec la même fonction que le serveur : aucune correction. Vidée hors d'un terrain (sur un toit, un camion), la terre disparaît |
+| Outil au bout du bras | Réglage `tool` de la pièce `arm` : 0 rien, 1 godet, 2 lame ; volume tiré des dimensions, sens d'ouverture tiré de la pose | Rien d'autre à régler pour un débutant |
+| Parties mobiles | Remorques, wagons, tourelle et bras sont dessinés par chaque programme depuis l'état du véhicule : aucune entité envoyée en plus | Un train de 20 wagons ne coûte que deux nombres par tick |
+| État du conducteur | Paquet porté de 255 à 512 octets | Remorques et bras s'y ajoutent sans être tronqués |
+| Vent | Poussée de face et de travers sur les deux-roues ; le pilote se penche contre le vent. Rien encore sur les remorques et les trains | Une rafale de travers déporte une moto bien avant un camion |
 ## Lumière optimisée à fond (phase 151) — 2026-12-22
 
 | Sujet | Choix | Raison |

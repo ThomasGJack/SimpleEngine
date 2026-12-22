@@ -6105,15 +6105,20 @@ dependencies = [
 name = "se_liquid"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "bevy_ecs",
  "glam 0.34.3",
  "se_command",
  "se_core",
  "se_ecs",
  "se_matter",
+ "se_net",
  "se_physics",
+ "se_sky",
+ "se_terrain",
  "serde",
  "serde_json",
+ "zstd",
 ]
 
 [[package]]
@@ -6663,6 +6668,7 @@ dependencies = [
 name = "se_terrain"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "bevy_ecs",
  "glam 0.34.3",
  "image 0.25.9",
@@ -6674,6 +6680,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "zstd",
 ]
 
 [[package]]

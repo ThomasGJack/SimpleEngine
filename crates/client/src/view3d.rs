@@ -30,6 +30,8 @@ pub struct SceneModels {
     pub crowd: crate::crowd_view::CrowdView,
     /// Objets brisés et corps mous (phase 119).
     pub rubble: crate::rubble_view::RubbleViews,
+    /// Morceaux de terrain usés par l'eau (phase 161).
+    pub(crate) ground: crate::ground_view::GroundViews,
     /// Catalogue des pièces de personnage (phase 32), lu à la première demande.
     catalog: Option<se_character::Catalog>,
     /// Champs `ScatterField` envoyés au moteur 3D : entité → (description, champ).
@@ -161,6 +163,7 @@ pub fn sync_maille(
     gpu: &GpuContext,
     three: &mut Renderer3d,
 ) -> Result<usize> {
+    sync_ground(world, models, gpu, three)?;
     let origin = models.origin;
     let mut groups: std::collections::BTreeMap<String, (Maille, Vec<glam::Mat4>)> =
         std::collections::BTreeMap::new();
@@ -441,6 +444,27 @@ pub fn sync_fields(
     Ok(models.fields.len())
 }
 
+/// Refait les morceaux de terrain que l'eau a usés (phase 161).
+fn sync_ground(
+    world: &mut World,
+    models: &mut SceneModels,
+    gpu: &GpuContext,
+    three: &mut Renderer3d,
+) -> Result<()> {
+    let mut ground = std::mem::take(&mut models.ground);
+    let known = &models.by_path;
+    let changed = ground.sync(world, (gpu, three), &models.asset_root, |path| {
+        known.get(path).copied()
+    });
+    models.ground = ground;
+    let changed = changed?;
+    if !changed.is_empty() {
+        models.by_path.extend(changed);
+        models.kept = crate::model_cache::ModelCache::default();
+    }
+    Ok(())
+}
+
 /// Affiche les plantations vivantes (phase 162) ; `dt` : voir
 /// [`crate::plants_view::PlantsView::sync`].
 ///
@@ -478,6 +502,7 @@ impl SceneModels {
             crowd: crate::crowd_view::CrowdView::new(asset_root.clone()),
             lamps: crate::lamp_view::ProfileCache::new(asset_root.clone()),
             rubble: crate::rubble_view::RubbleViews::default(),
+            ground: crate::ground_view::GroundViews::default(),
             shaders: crate::effects3d::ShaderCache::new(asset_root.clone()),
             asset_root,
             by_path: HashMap::new(),
@@ -514,6 +539,8 @@ impl SceneModels {
     /// Chemins `Model3d` de la scène pas encore chargés, triés et sans doublon (`None` si le
     /// nombre d'entités `Model3d` n'a pas changé depuis le dernier appel : rien à faire).
     pub fn missing_models(&mut self, world: &mut World) -> Option<Vec<String>> {
+        // Remorques, wagons, bras et voies : des modèles déduits de l'état (phase 167).
+        se_vehicle::land::refresh(world);
         let mut query = world.query::<&Model3d>();
         let count = query.iter(world).len();
         if self.preload_seen == Some(count) {
@@ -1844,7 +1871,11 @@ where
             scene.light = se_look::sun(light);
         }
     }
-    (scene.water, scene.tanks) = crate::liquid_view::surfaces(world, waters, tanks);
+    let eye = scene.camera.map_or(Vec3::ZERO, |c| c.position);
+    let mut flows = crate::flow_view::pictures(world, (eye + origin.as_vec3(), origin), alpha);
+    flows.extend(crate::drops_view::pictures(world, origin, alpha));
+    (scene.water, scene.tanks) =
+        crate::liquid_view::surfaces(world, waters, tanks, flows, &mut scene.point_lights);
     // L'environnement décide du soleil (heure, saison, nuages).
     if let Some(sky) = &scene.sky {
         scene.light = sky.light();

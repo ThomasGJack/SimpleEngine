@@ -201,6 +201,13 @@ impl Solid {
         }
     }
 
+    /// Demi-tailles, le long des axes du monde, de sa boîte englobante tournée.
+    #[must_use]
+    pub fn reach(&self) -> Vec3 {
+        let axes = [Vec3::X, Vec3::Y, Vec3::Z].map(|a| (self.rotation * a).abs());
+        axes[0] * self.half.x + axes[1] * self.half.y + axes[2] * self.half.z
+    }
+
     /// Demi-hauteur verticale dans l'orientation actuelle.
     #[must_use]
     pub fn vertical_half_extent(&self) -> f32 {

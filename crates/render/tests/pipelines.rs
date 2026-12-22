@@ -77,6 +77,7 @@ fn walk(r: &mut OffscreenRenderer, quality: Quality) -> Vec<String> {
         flow: Vec2::ZERO,
         depth: 2.0,
         look: LiquidLook::painted(Vec3::new(0.1, 0.3, 0.4)),
+        flowing: None,
     }];
     let tanks = [TankSurface {
         base: Vec3::ZERO,
