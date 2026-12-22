@@ -1,0 +1,303 @@
+# Nœuds écrits pour SimpleEngine, dans la même forme que ceux de Material Maker.
+# `label`, `place` et `description` sont affichés ; `words` aide la recherche.
+# Une couleur s'écrit "#rrggbb".
+
+[se_tools]
+global = '''
+float se_noise(vec2 uv, vec2 size, float seed) {
+	size = max(floor(size + 0.5), vec2(1.0));
+	vec2 p = uv * size;
+	vec2 i = floor(p);
+	vec2 f = p - i;
+	vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+	vec2 s = vec2(seed * 13.7 + 0.31, seed * 7.3 + 0.17);
+	float a = dot(rand2(mod(i, size) / size + s) * 2.0 - 1.0, f);
+	float b = dot(rand2(mod(i + vec2(1.0, 0.0), size) / size + s) * 2.0 - 1.0, f - vec2(1.0, 0.0));
+	float c = dot(rand2(mod(i + vec2(0.0, 1.0), size) / size + s) * 2.0 - 1.0, f - vec2(0.0, 1.0));
+	float d = dot(rand2(mod(i + vec2(1.0, 1.0), size) / size + s) * 2.0 - 1.0, f - vec2(1.0, 1.0));
+	return clamp(0.5 + 0.95 * mix(mix(a, b, u.x), mix(c, d, u.x), u.y), 0.0, 1.0);
+}
+
+float se_fbm(vec2 uv, vec2 size, int octaves, float seed) {
+	float sum = 0.0;
+	float weight = 0.5;
+	float total = 0.0;
+	for (int o = 0; o < octaves; o++) {
+		sum += weight * se_noise(uv, size, seed + float(o) * 0.37);
+		total += weight;
+		weight *= 0.5;
+		size *= 2.0;
+	}
+	return sum / max(total, 0.0001);
+}
+'''
+
+[se_surface]
+label = "Surface"
+place = "SE/Surface"
+words = ["couleur", "relief", "rugosité", "matière", "base"]
+description = "Donne sa couleur, son relief, sa rugosité et son métal à un motif : des éléments (briques, planches, dalles) séparés par des joints."
+includes = ["se_tools"]
+inputs = [
+    { name = "pattern", type = "f", default = "1.0", label = "Motif", description = "0 dans les joints, 1 sur les éléments" },
+    { name = "variation", type = "f", default = "0.5", label = "Variation", description = "Une valeur au hasard par élément" },
+    { name = "grain", type = "f", default = "0.5", label = "Grain", description = "Petits détails de la surface" },
+]
+outputs = [
+    { type = "rgb", code = "$(name_uv)_color", label = "Couleur" },
+    { type = "f", code = "$(name_uv)_height", label = "Hauteur" },
+    { type = "f", code = "$(name_uv)_rough", label = "Rugosité" },
+    { type = "f", code = "mix($joint_metal, $metal, $(name_uv)_body)", label = "Métal" },
+    { type = "rgb", code = "$glow_color.rgb * $glow * pow(1.0 - $(name_uv)_body, 1.5) * (0.55 + 0.9 * $(name_uv)_g)", label = "Lumière" },
+]
+params = [
+    { name = "dark", type = "color", default = "#6b3226", label = "Couleur sombre" },
+    { name = "middle", type = "color", default = "#8f4433", label = "Couleur moyenne" },
+    { name = "light", type = "color", default = "#b06a50", label = "Couleur claire" },
+    { name = "joint", type = "color", default = "#8d8880", label = "Couleur des joints" },
+    { name = "round", type = "float", default = 0.0, min = 0.0, max = 1.0, label = "Éléments bombés" },
+    { name = "edge", type = "float", default = 0.3, min = 0.01, max = 1.0, label = "Largeur des bords" },
+    { name = "variety", type = "float", default = 0.6, min = 0.0, max = 1.0, label = "Différence entre éléments" },
+    { name = "speckle", type = "float", default = 0.5, min = 0.0, max = 2.0, label = "Grain dans la couleur" },
+    { name = "relief", type = "float", default = 0.7, min = 0.0, max = 1.0, label = "Relief du motif" },
+    { name = "bumps", type = "float", default = 0.15, min = 0.0, max = 1.0, label = "Relief du grain" },
+    { name = "tilt", type = "float", default = 0.1, min = 0.0, max = 1.0, label = "Éléments plus ou moins enfoncés" },
+    { name = "roughness", type = "float", default = 0.8, min = 0.0, max = 1.0, label = "Rugosité" },
+    { name = "uneven", type = "float", default = 0.15, min = 0.0, max = 1.0, label = "Rugosité inégale" },
+    { name = "joint_roughness", type = "float", default = 0.95, min = 0.0, max = 1.0, label = "Rugosité des joints" },
+    { name = "metal", type = "float", default = 0.0, min = 0.0, max = 1.0, label = "Métal" },
+    { name = "joint_metal", type = "float", default = 0.0, min = 0.0, max = 1.0, label = "Métal des joints" },
+    { name = "glow_color", type = "color", default = "#ff5a10", label = "Lumière des joints" },
+    { name = "glow", type = "float", default = 0.0, min = 0.0, max = 1.0, label = "Force de la lumière" },
+]
+code = '''
+float $(name_uv)_p = clamp($pattern($uv), 0.0, 1.0);
+float $(name_uv)_v = $variation($uv);
+float $(name_uv)_g = $grain($uv);
+float $(name_uv)_body = smoothstep(min(0.02, $edge * 0.5), $edge, $(name_uv)_p);
+$(name_uv)_p = mix($(name_uv)_p, sqrt(max(0.0, 1.0 - (1.0 - $(name_uv)_p) * (1.0 - $(name_uv)_p))), $round);
+float $(name_uv)_t = clamp(0.5 + ($(name_uv)_v - 0.5) * $variety + ($(name_uv)_g - 0.5) * $speckle, 0.0, 1.0);
+vec3 $(name_uv)_color = mix($dark.rgb, $middle.rgb, smoothstep(0.0, 0.5, $(name_uv)_t));
+$(name_uv)_color = mix($(name_uv)_color, $light.rgb, smoothstep(0.5, 1.0, $(name_uv)_t));
+$(name_uv)_color = mix($joint.rgb * (0.75 + 0.5 * $(name_uv)_g), $(name_uv)_color, $(name_uv)_body);
+float $(name_uv)_height = 0.5 + ($(name_uv)_p - 0.7) * $relief * 0.6 + ($(name_uv)_g - 0.5) * $bumps * 0.6 + ($(name_uv)_v - 0.5) * $tilt * 0.4 * $(name_uv)_body;
+$(name_uv)_height = clamp($(name_uv)_height, 0.0, 1.0);
+float $(name_uv)_rough = clamp(mix($joint_roughness, $roughness + (0.5 - $(name_uv)_g) * 2.0 * $uneven, $(name_uv)_body), 0.03, 1.0);
+'''
+
+[se_weather]
+label = "Temps et usure"
+place = "SE/Temps et usure"
+words = ["mouillé", "humide", "pluie", "flaque", "sale", "poussière", "mousse", "neige", "rouille", "usé", "wet", "dirt", "moss", "snow", "rust", "wear"]
+description = "Mouille, salit, use, rouille, couvre de mousse ou de neige une surface. La saleté et l'eau vont dans les creux, la neige et l'usure sur les bosses."
+includes = ["se_tools"]
+inputs = [
+    { name = "color", type = "rgb", default = "vec3(0.5)", label = "Couleur" },
+    { name = "height", type = "f", default = "0.5", label = "Hauteur" },
+    { name = "rough", type = "f", default = "0.8", label = "Rugosité" },
+    { name = "metal", type = "f", default = "0.0", label = "Métal" },
+]
+outputs = [
+    { type = "rgb", code = "$(name_uv)_c", label = "Couleur" },
+    { type = "f", code = "$(name_uv)_h", label = "Hauteur" },
+    { type = "f", code = "clamp($(name_uv)_r, 0.02, 1.0)", label = "Rugosité" },
+    { type = "f", code = "clamp($(name_uv)_m, 0.0, 1.0)", label = "Métal" },
+]
+params = [
+    { name = "wet", type = "float", default = 0.0, min = 0.0, max = 1.0, label = "Humidité" },
+    { name = "dirt", type = "float", default = 0.0, min = 0.0, max = 1.0, label = "Saleté" },
+    { name = "wear", type = "float", default = 0.0, min = 0.0, max = 1.0, label = "Usure" },
+    { name = "rust", type = "float", default = 0.0, min = 0.0, max = 1.0, label = "Rouille" },
+    { name = "moss", type = "float", default = 0.0, min = 0.0, max = 1.0, label = "Mousse" },
+    { name = "snow", type = "float", default = 0.0, min = 0.0, max = 1.0, label = "Neige" },
+    { name = "scale", type = "float", default = 4.0, min = 1.0, max = 16.0, step = 1.0, label = "Taille des taches" },
+    { name = "dirt_color", type = "color", default = "#3b3024", label = "Couleur de la saleté" },
+    { name = "moss_color", type = "color", default = "#4a5f22", label = "Couleur de la mousse" },
+]
+code = '''
+vec3 $(name_uv)_c = $color($uv);
+float $(name_uv)_h = $height($uv);
+float $(name_uv)_r = $rough($uv);
+float $(name_uv)_m = $metal($uv);
+float $(name_uv)_n = se_fbm($uv, vec2($scale), 6, $seed);
+float $(name_uv)_f = se_fbm($uv, vec2($scale * 16.0), 3, $seed + 0.71);
+float $(name_uv)_spots = clamp(($(name_uv)_n - 0.5) * 2.6 + 0.5, 0.0, 1.0);
+float $(name_uv)_k = smoothstep(1.02 - $wear, 1.32 - $wear, $(name_uv)_h * 0.55 + $(name_uv)_spots * 0.45 + ($(name_uv)_f - 0.5) * 0.3) * step(0.001, $wear);
+$(name_uv)_c = mix($(name_uv)_c, mix(vec3(dot($(name_uv)_c, vec3(0.299, 0.587, 0.114))), $(name_uv)_c, 0.45) * 1.25 + 0.06, $(name_uv)_k * 0.8);
+$(name_uv)_h -= $(name_uv)_k * 0.05;
+$(name_uv)_r = mix($(name_uv)_r, mix(0.92, 0.35, $(name_uv)_m), $(name_uv)_k * 0.7);
+$(name_uv)_k = smoothstep(1.0 - $rust, 1.25 - $rust, $(name_uv)_spots * 0.75 + $(name_uv)_f * 0.3) * step(0.001, $rust);
+$(name_uv)_c = mix($(name_uv)_c, mix(vec3(0.20, 0.085, 0.045), vec3(0.62, 0.29, 0.11), clamp($(name_uv)_f * 1.5 - 0.3 + ($(name_uv)_spots - 0.6) * 0.5, 0.0, 1.0)), $(name_uv)_k);
+$(name_uv)_h += $(name_uv)_k * (0.03 + 0.07 * $(name_uv)_f);
+$(name_uv)_r = mix($(name_uv)_r, 0.9, $(name_uv)_k);
+$(name_uv)_m = mix($(name_uv)_m, 0.05, $(name_uv)_k);
+$(name_uv)_k = clamp((1.0 - $(name_uv)_h) * 1.2 + ($(name_uv)_spots - 0.5) * 0.7, 0.0, 1.0);
+$(name_uv)_k = smoothstep(1.0 - $dirt, 1.7 - $dirt, $(name_uv)_k + $dirt * 0.15) * step(0.001, $dirt);
+$(name_uv)_c = mix($(name_uv)_c, $dirt_color.rgb * (0.7 + 0.6 * $(name_uv)_f), $(name_uv)_k * 0.92);
+$(name_uv)_r = mix($(name_uv)_r, 0.95, $(name_uv)_k);
+$(name_uv)_m = mix($(name_uv)_m, 0.0, $(name_uv)_k);
+$(name_uv)_k = clamp((1.0 - $(name_uv)_h) * 0.6 + $(name_uv)_spots * 0.7 + ($(name_uv)_f - 0.5) * 0.5, 0.0, 1.3);
+$(name_uv)_k = smoothstep(1.05 - $moss * 0.9, 1.25 - $moss * 0.9, $(name_uv)_k) * step(0.001, $moss);
+$(name_uv)_c = mix($(name_uv)_c, $moss_color.rgb * (0.35 + 1.3 * $(name_uv)_f), $(name_uv)_k);
+$(name_uv)_h += $(name_uv)_k * (0.05 + 0.2 * $(name_uv)_f);
+$(name_uv)_r = mix($(name_uv)_r, 0.95, $(name_uv)_k);
+$(name_uv)_m = mix($(name_uv)_m, 0.0, $(name_uv)_k);
+$(name_uv)_k = $(name_uv)_h * 0.5 + $(name_uv)_spots * 0.5 + ($(name_uv)_f - 0.5) * 0.15;
+$(name_uv)_k = smoothstep(1.0 - $snow * 1.1, 1.18 - $snow * 1.1, $(name_uv)_k) * step(0.001, $snow);
+$(name_uv)_c = mix($(name_uv)_c, vec3(0.90, 0.93, 0.97) * (0.94 + 0.08 * $(name_uv)_f), $(name_uv)_k);
+$(name_uv)_h = mix($(name_uv)_h, 0.72 + 0.2 * $(name_uv)_n + 0.03 * $(name_uv)_f, $(name_uv)_k);
+$(name_uv)_r = mix($(name_uv)_r, 0.75, $(name_uv)_k);
+$(name_uv)_m = mix($(name_uv)_m, 0.0, $(name_uv)_k);
+$(name_uv)_k = $wet * mix(1.0, 0.25, $(name_uv)_m);
+$(name_uv)_c *= mix(1.0, 0.55, $(name_uv)_k * smoothstep(0.15, 0.7, $(name_uv)_r));
+$(name_uv)_r = mix($(name_uv)_r, $(name_uv)_r * 0.35, $wet);
+float $(name_uv)_level = mix(-0.2, 0.4, $wet) + (se_fbm($uv, vec2($scale), 2, $seed) - 0.5) * 0.25;
+$(name_uv)_k = smoothstep(0.0, 0.05, $(name_uv)_level - $(name_uv)_h) * step(0.001, $wet);
+$(name_uv)_c *= mix(1.0, 0.75, $(name_uv)_k);
+$(name_uv)_r = mix($(name_uv)_r, 0.04, $(name_uv)_k);
+$(name_uv)_m = mix($(name_uv)_m, 0.0, $(name_uv)_k);
+$(name_uv)_h = max($(name_uv)_h, mix($(name_uv)_h, $(name_uv)_level, $(name_uv)_k));
+'''
+
+[se_planks]
+label = "Planches"
+place = "SE/Planches"
+words = ["bois", "parquet", "plancher", "lame", "wood", "planks", "floor"]
+description = "Planches de bois avec veines et nœuds. Avec une seule rangée sans joint : un panneau de bois."
+includes = ["se_tools"]
+inputs = []
+outputs = [
+    { type = "f", code = "$(name_uv)_p", label = "Motif" },
+    { type = "f", code = "$(name_uv)_v", label = "Variation" },
+    { type = "f", code = "$(name_uv)_g", label = "Veines" },
+]
+params = [
+    { name = "rows", type = "float", default = 6.0, min = 1.0, max = 32.0, step = 1.0, label = "Planches" },
+    { name = "columns", type = "float", default = 1.0, min = 1.0, max = 8.0, step = 1.0, label = "Longueurs" },
+    { name = "joint", type = "float", default = 0.03, min = 0.0, max = 0.3, label = "Joint" },
+    { name = "veins", type = "float", default = 14.0, min = 2.0, max = 40.0, step = 1.0, label = "Nombre de veines" },
+    { name = "waves", type = "float", default = 0.5, min = 0.0, max = 1.0, label = "Ondulation" },
+]
+code = '''
+float $(name_uv)_row = floor($uv.y * $rows);
+float $(name_uv)_shift = rand(vec2(mod($(name_uv)_row, $rows) * 0.137 + 0.11, $seed));
+float $(name_uv)_x = $uv.x * $columns + $(name_uv)_shift;
+vec2 $(name_uv)_id = vec2(mod(floor($(name_uv)_x), $columns), mod($(name_uv)_row, $rows));
+float $(name_uv)_v = rand($(name_uv)_id * vec2(0.173, 0.291) + vec2($seed, 0.37));
+vec2 $(name_uv)_in = vec2(fract($(name_uv)_x), fract($uv.y * $rows));
+vec2 $(name_uv)_edge = min($(name_uv)_in, 1.0 - $(name_uv)_in) / vec2($columns / $rows, 1.0);
+float $(name_uv)_p = smoothstep($joint * 0.5, $joint * 0.5 + 0.06, min($(name_uv)_edge.x, $(name_uv)_edge.y));
+$(name_uv)_p = mix(1.0, $(name_uv)_p, step(0.0001, $joint));
+float $(name_uv)_bend = se_fbm($uv, vec2(3.0, $rows * 1.0), 3, $seed + $(name_uv)_v * 3.0) - 0.5;
+float $(name_uv)_ring = $uv.y * $veins * 6.2831853 + $(name_uv)_bend * $waves * $veins * 3.0 + $(name_uv)_v * 40.0;
+float $(name_uv)_g = 0.5 + 0.5 * sin($(name_uv)_ring);
+$(name_uv)_g = pow($(name_uv)_g, 0.6);
+float $(name_uv)_fiber = se_fbm($uv, vec2(5.0, $rows * 24.0), 3, $seed + $(name_uv)_v * 5.0);
+$(name_uv)_g = clamp(mix($(name_uv)_g, $(name_uv)_fiber, 0.55), 0.0, 1.0);
+'''
+
+[se_roof]
+label = "Tuiles et écailles"
+place = "SE/Tuiles et écailles"
+words = ["toit", "tuile", "ardoise", "écaille", "roof", "tiles", "scales", "shingles"]
+description = "Rangées de tuiles qui se recouvrent, du bas arrondi (écailles) au bas droit (ardoises)."
+includes = ["se_tools"]
+inputs = []
+outputs = [
+    { type = "f", code = "$(name_uv)_p", label = "Motif" },
+    { type = "f", code = "$(name_uv)_v", label = "Variation" },
+]
+params = [
+    { name = "columns", type = "float", default = 6.0, min = 1.0, max = 32.0, step = 1.0, label = "Tuiles par rangée" },
+    { name = "rows", type = "float", default = 8.0, min = 2.0, max = 32.0, step = 2.0, label = "Rangées" },
+    { name = "round", type = "float", default = 0.6, min = 0.0, max = 1.0, label = "Bas arrondi" },
+    { name = "bulge", type = "float", default = 0.3, min = 0.0, max = 1.0, label = "Galbe" },
+]
+code = '''
+float $(name_uv)_p = 0.0;
+float $(name_uv)_v = 0.5;
+float $(name_uv)_done = 0.0;
+for (int $(name_uv)_i = 1; $(name_uv)_i >= -1; $(name_uv)_i--) {
+	float $(name_uv)_row = floor($uv.y * $rows) - float($(name_uv)_i);
+	float $(name_uv)_x = $uv.x * $columns + 0.5 * mod($(name_uv)_row, 2.0);
+	float $(name_uv)_cx = abs(fract($(name_uv)_x) - 0.5) * 2.0;
+	float $(name_uv)_y = $uv.y * $rows - $(name_uv)_row;
+	float $(name_uv)_len = 1.95 - $round * 0.9 * (1.0 - sqrt(max(0.0, 1.0 - $(name_uv)_cx * $(name_uv)_cx)));
+	float $(name_uv)_in = min(($(name_uv)_len - $(name_uv)_y) * 6.0, (1.0 - $(name_uv)_cx) * 14.0);
+	if ($(name_uv)_done < 0.5 && $(name_uv)_in > 0.0 && $(name_uv)_y >= 0.0) {
+		$(name_uv)_done = 1.0;
+		vec2 $(name_uv)_id = vec2(mod(floor($(name_uv)_x), $columns), mod($(name_uv)_row, $rows));
+		$(name_uv)_v = rand($(name_uv)_id * vec2(0.137, 0.319) + vec2($seed, 0.71));
+		$(name_uv)_p = (0.35 + 0.33 * $(name_uv)_y) * mix(1.0, sqrt(max(0.0, 1.0 - $(name_uv)_cx * $(name_uv)_cx * 0.9)), $bulge) * smoothstep(0.0, 0.5, $(name_uv)_in);
+	}
+}
+'''
+
+[se_blades]
+label = "Brins"
+place = "SE/Brins"
+words = ["herbe", "paille", "foin", "fourrure", "poils", "aiguilles", "grass", "straw", "fur", "hair"]
+description = "Des brins posés dans tous les sens : herbe, paille, aiguilles de pin, poils."
+includes = ["se_tools"]
+inputs = []
+outputs = [
+    { type = "f", code = "$(name_uv)_p", label = "Motif" },
+    { type = "f", code = "$(name_uv)_v", label = "Variation" },
+]
+params = [
+    { name = "count", type = "float", default = 24.0, min = 4.0, max = 64.0, step = 1.0, label = "Brins" },
+    { name = "length", type = "float", default = 0.9, min = 0.2, max = 1.0, label = "Longueur" },
+    { name = "width", type = "float", default = 0.12, min = 0.02, max = 0.4, label = "Largeur" },
+    { name = "angle", type = "float", default = 90.0, min = -180.0, max = 180.0, step = 1.0, label = "Direction" },
+    { name = "mess", type = "float", default = 0.5, min = 0.0, max = 1.0, label = "Désordre" },
+]
+code = '''
+float $(name_uv)_p = 0.0;
+float $(name_uv)_v = 0.5;
+for (int $(name_uv)_l = 0; $(name_uv)_l < 5; $(name_uv)_l++) {
+	vec2 $(name_uv)_cell = floor($uv * $count);
+	for (int $(name_uv)_i = 0; $(name_uv)_i < 9; $(name_uv)_i++) {
+		vec2 $(name_uv)_at = $(name_uv)_cell + vec2(float($(name_uv)_i % 3 - 1), float($(name_uv)_i / 3 - 1));
+		vec3 $(name_uv)_r = rand3(mod($(name_uv)_at, $count) * vec2(0.0137, 0.0291) + vec2($seed + float($(name_uv)_l) * 0.17, 0.53));
+		float $(name_uv)_a = radians($angle) + ($(name_uv)_r.z - 0.5) * 6.2831853 * $mess;
+		vec2 $(name_uv)_d = $uv * $count - $(name_uv)_at - $(name_uv)_r.xy;
+		vec2 $(name_uv)_dir = vec2(cos($(name_uv)_a), -sin($(name_uv)_a));
+		float $(name_uv)_along = dot($(name_uv)_d, $(name_uv)_dir) / $length;
+		float $(name_uv)_side = abs(dot($(name_uv)_d, vec2(-$(name_uv)_dir.y, $(name_uv)_dir.x)) + 0.12 * $(name_uv)_along * $(name_uv)_along * ($(name_uv)_r.x - 0.5));
+		float $(name_uv)_w = $width * (1.0 - $(name_uv)_along) * 0.8;
+		float $(name_uv)_in = step(0.0, $(name_uv)_along) * step($(name_uv)_along, 1.0) * step($(name_uv)_side, $(name_uv)_w);
+		float $(name_uv)_top = (0.25 + 0.75 * $(name_uv)_along) * (0.55 + 0.45 * float($(name_uv)_l) / 4.0) * (1.0 - 0.6 * $(name_uv)_side / max($(name_uv)_w, 0.0001));
+		if ($(name_uv)_in * $(name_uv)_top > $(name_uv)_p) {
+			$(name_uv)_p = $(name_uv)_top;
+			$(name_uv)_v = fract($(name_uv)_r.x * 7.31 + $(name_uv)_r.y);
+		}
+	}
+}
+'''
+
+[se_cloth]
+label = "Tissu"
+place = "SE/Tissu"
+words = ["toile", "coton", "laine", "jean", "tapis", "fabric", "cloth", "wool", "denim"]
+description = "Fils croisés d'une toile, avec leur épaisseur."
+includes = ["se_tools"]
+inputs = []
+outputs = [
+    { type = "f", code = "$(name_uv)_p", label = "Motif" },
+    { type = "f", code = "$(name_uv)_v", label = "Variation" },
+]
+params = [
+    { name = "threads", type = "float", default = 32.0, min = 4.0, max = 128.0, step = 2.0, label = "Fils" },
+    { name = "twill", type = "boolean", default = false, label = "Croisé (jean)" },
+    { name = "loose", type = "float", default = 0.15, min = 0.0, max = 0.5, label = "Écart entre les fils" },
+]
+code = '''
+vec2 $(name_uv)_q = $uv * $threads + (vec2(se_noise($uv, vec2($threads * 0.5), $seed), se_noise($uv, vec2($threads * 0.5), $seed + 0.4)) - 0.5) * 0.25;
+vec2 $(name_uv)_i = floor($(name_uv)_q);
+vec2 $(name_uv)_f = $(name_uv)_q - $(name_uv)_i - 0.5;
+float $(name_uv)_over = $twill ? step(mod($(name_uv)_i.x + $(name_uv)_i.y, 4.0), 1.5) : mod($(name_uv)_i.x + $(name_uv)_i.y, 2.0);
+vec2 $(name_uv)_t = $(name_uv)_over > 0.5 ? $(name_uv)_f.yx : $(name_uv)_f;
+float $(name_uv)_p = sqrt(max(0.0, 1.0 - pow($(name_uv)_t.x / (0.5 - $loose * 0.5), 2.0))) * (1.0 - 1.4 * $(name_uv)_t.y * $(name_uv)_t.y);
+$(name_uv)_p = clamp($(name_uv)_p * 0.9 + 0.1 * sin(($(name_uv)_t.y + $(name_uv)_t.x) * 25.0), 0.0, 1.0);
+float $(name_uv)_v = rand(vec2(mod($(name_uv)_over > 0.5 ? $(name_uv)_i.y : $(name_uv)_i.x + 0.5, $threads) * 0.0173, $seed + $(name_uv)_over * 0.31));
+'''

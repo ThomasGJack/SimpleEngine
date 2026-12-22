@@ -18,9 +18,13 @@
 //! - [`machine`] : leur physique, une force par pièce, et leur banc d'essai.
 //! - [`naval`] / [`sonar`] / [`wake`] : tableau de bord, écoute et sillage des bateaux
 //!   (phase 168).
+//! - [`lights`] : phares, clignotants, feux de frein et de recul.
+//! - [`righting`] : remettre sur ses roues une voiture retournée.
+//! - [`hull`] : forme de collision tirée du modèle ; [`flat`] : contours vus de dessus.
+//! - [`sway`] : plongée et roulis de la caisse.
 //! - [`sound`] : bruit des moteurs et des pneus, à chaque image.
-//! - [`damage`] : pièces nommées d'un modèle ; [`sway`] : plongée et roulis de la caisse.
 //! - [`collide`] / [`impact`] : chocs entre véhicules et contre le décor.
+//! - [`damage`] : tôle froissée, pièces cassées et arrachées, feu du moteur.
 //! - [`models`] : modèles `.glb` simples générés sans dépendance.
 
 pub mod bots;
@@ -31,11 +35,14 @@ pub mod controls;
 pub mod damage;
 pub mod error;
 pub mod file;
+pub mod flat;
 pub mod flight;
 pub mod ground;
+pub mod hull;
 pub mod impact;
 pub mod instruments;
 pub mod land;
+pub mod lights;
 pub mod machine;
 pub mod models;
 pub mod naval;
@@ -45,6 +52,7 @@ pub mod paint;
 pub mod params;
 pub mod physics;
 pub mod real;
+pub mod righting;
 pub mod road;
 pub mod seats;
 pub mod solid;
@@ -66,12 +74,18 @@ pub use components::{
     InputEdge, ScriptedMotion, Seated, Seats, Vehicle, VehicleAi, VehicleControls,
     register_vehicle_components, seat_offset,
 };
+pub use damage::{
+    EngineTrouble, VehicleDamage, VehicleDebris, VehicleShell,
+    step::{Crashes, damage_system},
+};
 pub use error::VehicleError;
 pub use file::{VEHICLE_TYPE_EXTENSION, VEHICLE_TYPE_VERSION, VehicleType, default_model_path};
-pub use ground::{Ground, GroundResource, Lake, SimpleGround, water_depth};
+pub use ground::{Ground, GroundResource, Lake, SimpleGround, Wall, water_depth};
+pub use hull::{Placed, VehicleHull};
 pub use instruments::Instruments;
 pub use land::rail::{Rail, RailTrack, Rails};
 pub use land::{LandState, Rigging, ShownLand, VehicleUnit};
+pub use lights::{Beam, Turn, VehicleLights};
 pub use machine::Built;
 pub use net::{
     ShownDrive, VehicleClient, VehicleControlHook, VehiclePredictionStats, install_net_server,
@@ -80,7 +94,7 @@ pub use net::{
 pub use params::{
     BoatParams, CarParams, HorseParams, MotoParams, PlaneParams, VehicleKind, VehicleParams,
 };
-pub use physics::{GRAVITY, initial_state, resting_height, step};
+pub use physics::{GRAVITY, initial_state, resting_height, step, step_hull};
 pub use real::{CarState, PRESETS, RealCarParams};
 pub use road::road_weather;
 pub use seats::{

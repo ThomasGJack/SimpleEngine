@@ -1,7 +1,9 @@
 //! Modèles sur le GPU : maillages, matières, squelettes et leur chargement.
 
+use std::sync::{Mutex, PoisonError, Weak};
+
 use super::*;
-use crate::texture::MapRole;
+use crate::texture::{ImageKey, MapRole};
 use crate::three::{
     AverageMaterial, MaterialData, MaterialMaps, MaterialOverride, MeshData, ShadingModel,
     TextureMap,
@@ -206,7 +208,7 @@ pub(super) struct GpuModel {
     pub(super) see_through: bool,
     pub(super) skeleton: Option<Skeleton>,
     /// Textures du modèle (vides quand il est déchargé, phase 94).
-    pub(super) textures: Vec<wgpu::Texture>,
+    pub(super) textures: Vec<Arc<wgpu::Texture>>,
 }
 
 /// Tampons de sommets et d'indices d'un maillage.
@@ -269,6 +271,9 @@ pub(super) enum UploadKind {
     Hlod(Option<ModelId>, hlod::MergedParts),
     /// Géométrie calculée par le jeu (phase 119), dans l'emplacement donné s'il y en a un.
     Dynamic(Option<ModelId>),
+    /// Pièce d'un objet découpé, avec ses niveaux de détail déjà calculés, et le modèle
+    /// dynamique dont elle prend les matériaux.
+    Part(Vec<LodLevel>, Option<ModelId>),
     /// Géométrie calculée qui prend les matériaux d'un modèle dynamique déjà envoyé.
     Dressed(Option<ModelId>, ModelId),
 }
@@ -318,7 +323,7 @@ pub(super) struct PoseCache {
 /// Phase 94 : copie CPU d'un modèle et pyramide de ses images (niveaux 1, 2…).
 pub(super) struct ModelSource {
     pub(super) data: ModelData,
-    pub(super) pyramids: Vec<Vec<ImageData>>,
+    pub(super) pyramids: Vec<Arc<Vec<ImageData>>>,
 }
 
 impl ModelSource {
@@ -338,13 +343,62 @@ impl ModelSource {
     /// Octets des textures par niveau (indice = niveau).
     pub(super) fn texture_bytes(&self, features: wgpu::Features) -> Vec<u64> {
         let uses = MapUses::new(&self.data);
-        let levels = 1 + self.pyramids.iter().map(Vec::len).max().unwrap_or(0);
+        let levels = 1 + self.pyramids.iter().map(|p| p.len()).max().unwrap_or(0);
         (0..levels as u8)
             .map(|l| {
                 let images = (0..self.data.images.len()).filter_map(|i| self.image(i, l));
                 image_bytes(images, &uses, features)
             })
             .collect()
+    }
+}
+
+/// Image et usage qu'en fait une matière.
+type SharedKey = (ImageKey, Option<MapRole>);
+
+/// Phase 172 : images communes à plusieurs modèles (une matière posée sur des objets de tailles
+/// différentes), envoyées et réduites une seule fois. Rien n'est gardé au-delà du dernier modèle
+/// qui s'en sert.
+#[derive(Default)]
+pub(super) struct SharedImages {
+    textures: Mutex<HashMap<SharedKey, Weak<wgpu::Texture>>>,
+    pyramids: Mutex<HashMap<ImageKey, Weak<Vec<ImageData>>>>,
+}
+
+fn shared<K: Eq + std::hash::Hash, T, E>(
+    known: &Mutex<HashMap<K, Weak<T>>>,
+    key: K,
+    make: impl FnOnce() -> Result<T, E>,
+) -> Result<Arc<T>, E> {
+    let mut known = known.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(ready) = known.get(&key).and_then(Weak::upgrade) {
+        return Ok(ready);
+    }
+    known.retain(|_, item| item.strong_count() > 0);
+    let made = Arc::new(make()?);
+    known.insert(key, Arc::downgrade(&made));
+    Ok(made)
+}
+
+impl SharedImages {
+    fn texture(
+        &self,
+        image: &ImageData,
+        role: Option<MapRole>,
+        send: impl FnOnce() -> Result<wgpu::Texture, RenderError>,
+    ) -> Result<Arc<wgpu::Texture>, RenderError> {
+        shared(&self.textures, (image.key(), role), send)
+    }
+
+    /// Images réduites, et `true` si un autre modèle les avait déjà.
+    pub(super) fn pyramid(&self, image: &ImageData) -> (Arc<Vec<ImageData>>, bool) {
+        let mut known = true;
+        let make = || {
+            known = false;
+            Ok::<_, std::convert::Infallible>(image_pyramid(image))
+        };
+        let Ok(ready) = shared(&self.pyramids, image.key(), make);
+        (ready, known)
     }
 }
 
@@ -716,7 +770,7 @@ impl Renderer3d {
         model: &ModelData,
         images: &[&ImageData],
         smaller: impl Fn(usize) -> Vec<ImageData>,
-    ) -> Result<(Vec<wgpu::Texture>, Vec<wgpu::BindGroup>), RenderError> {
+    ) -> Result<(Vec<Arc<wgpu::Texture>>, Vec<wgpu::BindGroup>), RenderError> {
         let device = &gpu.device;
         let uses = MapUses::new(model);
         let mut textures = Vec::with_capacity(images.len());
@@ -725,22 +779,22 @@ impl Renderer3d {
             let Some(image) = images.get(i) else {
                 continue;
             };
-            let up = image.upload_map(device.features(), role, &smaller(i));
-            textures.push(create_texture(
-                gpu,
-                &format!("se_render.model_map_{i}"),
-                image,
-                (up.format, up.levels),
-                &up.data,
-            )?);
+            textures.push(self.shared_images.texture(image, Some(role), || {
+                let up = image.upload_map(device.features(), role, &smaller(i));
+                create_texture(
+                    gpu,
+                    &format!("se_render.model_map_{i}"),
+                    image,
+                    (up.format, up.levels),
+                    &up.data,
+                )
+            })?);
         }
         let plain = if uses.first.is_empty() { images } else { &[] };
         for (i, image) in plain.iter().enumerate() {
-            textures.push(upload_color(
-                gpu,
-                &format!("se_render.model_texture_{i}"),
-                image,
-            )?);
+            textures.push(self.shared_images.texture(image, None, || {
+                upload_color(gpu, &format!("se_render.model_texture_{i}"), image)
+            })?);
         }
         let views: Vec<wgpu::TextureView> = textures
             .iter()
@@ -954,6 +1008,22 @@ impl Renderer3d {
         self.upload_model(gpu, model, UploadKind::Dressed(slot, like))
     }
 
+    /// Pièce d'un objet découpé qui ne changera plus (roue, caisse) : comme
+    /// [`Self::load_dynamic_model`] ou [`Self::load_dynamic_model_like`], avec ses niveaux de
+    /// détail `lods`, que [`crate::build_lods`] calcule sur un autre fil.
+    ///
+    /// # Errors
+    /// Voir [`Self::load_dynamic_model_like`].
+    pub fn load_part_model(
+        &mut self,
+        gpu: &GpuContext,
+        model: &ModelData,
+        lods: Vec<LodLevel>,
+        like: Option<ModelId>,
+    ) -> Result<ModelId, RenderError> {
+        self.upload_model(gpu, model, UploadKind::Part(lods, like))
+    }
+
     /// Envoie un modèle au GPU. Un modèle fusionné (HLOD, phase 92) n'a ni niveaux de
     /// détail ni champ de Lueur, et peut réutiliser un emplacement ; il a une structure de
     /// rayons, sinon ses objets manqueraient dans les ombres et reflets ray tracés ;
@@ -967,10 +1037,16 @@ impl Renderer3d {
         let normal = matches!(kind, UploadKind::Normal);
         let like = match kind {
             UploadKind::Dressed(_, like) => Some(like),
+            UploadKind::Part(_, like) => like,
             _ => None,
         };
+        let mut levels = Vec::new();
         let (slot, merged, ready, bounds) = match kind {
             UploadKind::Normal => (None, None, Vec::new(), None),
+            UploadKind::Part(lods, _) => {
+                levels = lods;
+                (None, None, Vec::new(), None)
+            }
             UploadKind::Dynamic(slot) | UploadKind::Dressed(slot, _) => {
                 (slot, None, Vec::new(), None)
             }
@@ -1056,11 +1132,9 @@ impl Renderer3d {
             self.lueur.add_model(id.0, model);
         }
         // Phase 92 : niveaux de détail simplifiés (maillages statiques seulement).
-        let levels = if normal {
-            build_lods(model, LodBuild::default())
-        } else {
-            Vec::new()
-        };
+        if normal {
+            levels = build_lods(model, LodBuild::default());
+        }
         // Phase 92 : géométrie apportée aux HLOD (niveau le plus simple), modèles statiques.
         let hlod_source = (normal && !model.is_skinned())
             .then(|| HlodSource::new(model, levels.last().map(|l| &l.meshes[..])))

@@ -66,6 +66,8 @@ fn build_then_mount_round_trip() {
     let depot = std::fs::read_to_string(out.join("steam/depot_build_481.vdf")).unwrap();
     assert!(depot.contains("\"DepotID\" \"481\""));
     assert!(out.join("build_report.txt").is_file());
+    let licences = std::fs::read_to_string(out.join("game/LICENCES.txt")).unwrap();
+    assert!(licences.contains(se_build::REQUIRED_NOTICE), "{licences}");
 
     let cache = root.join("cache");
     let mounted = mount_pak(&out.join("game/data.sepak"), &cache).unwrap();

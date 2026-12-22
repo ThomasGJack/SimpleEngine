@@ -1116,6 +1116,46 @@ fn lueur_received(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>) -> vec4<f32>
     return li;
 }
 
+// Profondeur d'un habitacle ou d'une petite pièce (m).
+const GLASS_ROOM: f32 = 3.0;
+
+// Phase 121 : reflet du verre. Tracé pour la vitre la plus proche du pixel, et gardé pour ce qui
+// la touche (sa face intérieure). Une vitre vue à travers elle, de l'autre côté d'un habitacle ou
+// d'une pièce, reflète cet intérieur, sombre ; plus loin, ou en verre dépoli, l'image d'ambiance.
+fn glass_mirror(in: VertexOut, env: vec3<f32>, roughness: f32) -> vec3<f32> {
+    if scene.camera_pos.w > 0.5 {
+        return env;
+    }
+    let seen = traced_glass(vec2<i32>(in.clip.xy));
+    let dist = distance(in.world_pos, scene.camera_pos.xyz);
+    if seen.a <= 0.0 {
+        return env;
+    }
+    let behind = dist - seen.a * 1.02;
+    if behind > 0.1 {
+        return env * smoothstep(GLASS_ROOM, 2.0 * GLASS_ROOM, behind);
+    }
+    return mix(seen.rgb, env, smoothstep(0.15, 0.4, roughness));
+}
+
+// Vitre la plus proche : normale tournée vers la caméra et rugosité, pour les rayons.
+@fragment
+fn fs_glass_front(in: VertexOut) -> @location(0) vec4<f32> {
+    var roughness = material.params.y;
+    var glass = material.finish.w > -1.5 && material.finish.z > 0.0;
+    if in.material_index > 0u {
+        let o = load_override(in.material_index);
+        roughness = o.params.y;
+        glass = u32(o.emissive.w + 0.5) == 4u;
+    }
+    if !glass || roughness > 0.4 {
+        discard;
+    }
+    let n = normalize(in.normal);
+    let toward = scene.camera_pos.xyz - in.world_pos;
+    return vec4<f32>(select(n, -n, dot(n, toward) < 0.0), roughness);
+}
+
 struct Indirect {
     diffuse: vec3<f32>,
     // Lumière venant de la direction du reflet.
@@ -1700,6 +1740,11 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
         shading = u32(o.emissive.w + 0.5);
         sss = o.sss;
         toon = o.info.z > 0.5;
+        if LAYERS_AND_STYLE && styled {
+            // Feux d'une voiture : la lumière du modèle, plus ou moins forte.
+            let own = override_extra(in.material_index, 10u);
+            s.emissive *= select(1.0, own.w, own.z > 0.5);
+        }
         apply_pattern(&s, o, in.local_pos);
         if LAYERS_AND_STYLE && extras % 8u > 1u {
             let painted = apply_layers(&s, in.material_index, extras % 8u - 1u, in.local_pos, n, curv);
@@ -1846,7 +1891,7 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
         let shine = brdf_eval(g, n, v, l).specular * shadow * scene.light_color.rgb
             + mapped_point_lights(in.world_pos, n, v, g, false);
         let body = (direct + ambient_diffuse) * (1.0 - fr) * s.opacity;
-        let light = shine + env * fr + body + s.emissive;
+        let light = shine + glass_mirror(in, env, roughness) * fr + body + s.emissive;
         let filter_color = sqrt(clamp(base.rgb, vec3<f32>(1e-4), vec3<f32>(1.0)));
         let clearest = max(filter_color.r, max(filter_color.g, filter_color.b));
         let kept = (1.0 - fr) * (1.0 - s.opacity) * clearest;

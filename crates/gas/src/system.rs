@@ -22,8 +22,8 @@ use se_ecs::{
 use se_heat::Emitter;
 use se_matter::{Gas, GasMix, Library};
 use se_physics::{
-    BodyKind, Collider3d, ExternalForce3d, JointKind, JointMotor, Joints3d, Physics3d,
-    Physics3dConfig, QueryFilter3d, RayQuery3d, RigidBody3d,
+    BodyKind, Collider3d, ExternalForce3d, JointKind, JointMotor, Joints3d, KinematicMass,
+    Physics3d, Physics3dConfig, QueryFilter3d, RayQuery3d, RigidBody3d,
 };
 use se_wind::Airfoil;
 use serde::Serialize;
@@ -1239,7 +1239,9 @@ fn push_waves(world: &mut World, cache: &mut Cache, dt: f32, report: &mut GasRep
                     },
                 );
             }
-            if !*dynamic && !world.entity(*entity).contains::<Breakable>() {
+            // Un véhicule est cinématique, mais sa tôle et ses vitres sentent le souffle.
+            let target = world.entity(*entity);
+            if !*dynamic && !target.contains::<Breakable>() && !target.contains::<KinematicMass>() {
                 continue;
             }
             if let Some(blast) = report.blasts.get_mut(wave.report) {

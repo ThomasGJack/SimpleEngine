@@ -14,8 +14,8 @@
     {"click": "Enregistrer"},
     {"fill": {"field": {"field": "Nom de la scène"}, "text": "Niveau 2"}},
     {"expect": {"no_entity": "heros", "unsaved": false}},
-    {"click": "Assets"},
-    {"fill": {"field": "Chercher un asset", "text": "sescene"}},
+    {"click": "Fichiers"},
+    {"fill": {"field": "Chercher un fichier", "text": "sescene"}},
     {"double_click": "scenes/niveau1.sescene"},
     {"expect": {"entity": "heros", "no_entity": "caisse"}}
   ]

@@ -345,6 +345,11 @@ fn label(world: &World, entity: Entity) -> String {
 /// # Errors
 /// [`EcsError::AttachCycle`] si `parent` est `child` elle-même ou l'un de ses descendants.
 pub fn check_attach(world: &World, child: Entity, parent: Entity) -> Result<(), EcsError> {
+    // Sans enfant, elle n'est l'ancêtre de personne : inutile de remonter la chaîne, ce qui
+    // rendrait quadratique l'ouverture d'une longue file d'objets.
+    if child != parent && world.get::<Attachments>(child).is_none() {
+        return Ok(());
+    }
     let mut current = Some(parent);
     while let Some(e) = current {
         if e == child {
@@ -464,34 +469,35 @@ fn update_child(world: &mut World, child: Entity) {
     {
         return;
     }
-    let local = match (given, &state, &current) {
+    let wanted = match (given, &state, &current) {
         // Placement monde retiré à la main : l'enfant n'est plus qu'un lien logique.
-        (Some(_), Some(_), None) => {
-            forget_local(world, child);
-            return;
-        }
+        (Some(_), Some(_), None) => None,
         // L'enfant a bougé dans le monde (physique, script) : son local suit. Référence =
         // le parent tel qu'il était, pour qu'un passager qui marche sur un bateau en
         // mouvement avance avec lui.
         (Some(given), Some(s), Some(current)) if given == s.local && *current != s.world => {
-            match s.parent_world.relative(current) {
-                Some(local) => local,
-                None => return,
-            }
+            s.parent_world.relative(current)
         }
-        (Some(given), _, _) => given,
-        // Attache sur place.
-        (None, _, Some(current)) => match parent_world.relative(current) {
-            Some(local) => local,
-            None => return,
-        },
-        (None, _, None) => {
-            forget_local(world, child);
-            return;
-        }
+        (given, ..) => given,
     };
-    let Some(pose) = parent_world.compose(&local) else {
-        if current.is_some() {
+    let placed = |local: LocalTransform| {
+        let pose = parent_world.compose(&local)?;
+        // La place 3D l'emporte sur la place 2D : un enfant qui a les deux ne suit pas un
+        // parent 2D.
+        let hidden = matches!(
+            (&pose, &current),
+            (LocalTransform::D2(_), Some(LocalTransform::D3(_)))
+        );
+        (!hidden).then_some((local, pose))
+    };
+    // Sans position locale utilisable : attache sur place. Le résultat ne dépend ainsi que de
+    // ce qui s'enregistre, et tous les éditeurs d'une session trouvent le même.
+    let found = wanted.and_then(placed).or_else(|| {
+        let here = parent_world.relative(current.as_ref()?)?;
+        placed(here)
+    });
+    let Some((local, pose)) = found else {
+        if current.is_some() || (given.is_some() && state.is_some()) {
             forget_local(world, child);
         } else if state.is_some() {
             world.entity_mut(child).remove::<AttachState>();
@@ -602,9 +608,11 @@ fn keep_in_place(world: &mut World, entity: Entity) -> bool {
         (Some(_), None, Some(_)) | (Some(_), Some(_), None) => false,
         (Some(parent_world), Some(local), Some(current)) => {
             let Some(wanted) = parent_world.compose(&local) else {
-                return true;
+                return false;
             };
-            if !nearly(&wanted, &current) {
+            let same_dimension =
+                std::mem::discriminant(&wanted) == std::mem::discriminant(&current);
+            if !same_dimension || !nearly(&wanted, &current) {
                 return false;
             }
             world.entity_mut(entity).insert(AttachState {

@@ -14,9 +14,23 @@ use bevy_ecs::resource::Resource;
 use glam::{DVec3, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
+use crate::damage::CrashLog;
+use crate::hull::Placed;
 use crate::land::dig::Earth;
 use crate::land::rail::Rail;
 use crate::surface::Surface;
+
+/// Mur dans lequel un véhicule s'est enfoncé, vu de dessus (x, z).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Wall {
+    /// Chemin le plus court pour en sortir (m).
+    pub push: Vec2,
+    /// Milieu de la surface touchée.
+    pub at: Vec2,
+}
+
+/// Écart entre deux points essayés le long d'une caisse (m).
+const PROBE_GAP: f32 = 0.2;
 
 /// Sol interrogé par la physique des véhicules (coordonnées monde, Y vers le haut).
 pub trait Ground: Send + Sync {
@@ -116,6 +130,90 @@ pub trait Ground: Send + Sync {
         let _ = (from, delta, radius);
         None
     }
+
+    /// Mur dans lequel la caisse `body` est enfoncée. Par défaut : tout son contour est
+    /// essayé avec [`Ground::push_out_from`].
+    fn touch(&self, body: &Placed<'_>) -> Option<Wall> {
+        let level = body.position.y;
+        let push = |p: Vec2, radius: f32| self.push_out_from(p, radius, level) - p;
+        if push(body.flat(), body.hull.reach()) == Vec2::ZERO {
+            return None;
+        }
+        let outline = body.outline();
+        let mut found: Vec<Wall> = Vec::new();
+        for (i, a) in outline.iter().enumerate() {
+            let b = outline[(i + 1) % outline.len()];
+            let steps = (a.distance(b) / PROBE_GAP).ceil();
+            for k in 0..steps as u32 {
+                let at = a.lerp(b, k as f32 / steps);
+                let push = push(at, 0.01);
+                if push != Vec2::ZERO {
+                    found.push(Wall { push, at });
+                }
+            }
+        }
+        Wall::merge(&found)
+    }
+
+    /// Premier mur sur le trajet `delta` de la caisse `body` : part du trajet parcourue, et le
+    /// mur. Par défaut : le trajet est essayé par petits pas.
+    fn sweep_body(&self, body: &Placed<'_>, delta: Vec3) -> Option<(f32, Wall)> {
+        let length = Vec2::new(delta.x, delta.z).length();
+        // Un disque qui couvre tout le trajet : loin des murs, un seul essai.
+        let middle = body.moved(delta * 0.5).flat();
+        let around = body.hull.reach() + length * 0.5;
+        if self.push_out_from(middle, around, body.position.y) == middle {
+            return None;
+        }
+        let steps = (length / PROBE_GAP).ceil().clamp(1.0, 200.0);
+        (1..=steps as u32).find_map(|k| {
+            let t = k as f32 / steps;
+            self.touch(&body.moved(delta * t)).map(|wall| (t, wall))
+        })
+    }
+
+    /// Où noter les chocs contre les murs, pour plier la tôle. Par défaut : nulle part (le
+    /// conducteur qui prédit n'en décide pas).
+    fn crash_log(&self) -> Option<&CrashLog> {
+        None
+    }
+}
+
+impl Wall {
+    /// Le mur le plus enfoncé de `found`, au milieu des points qui le touchent.
+    #[must_use]
+    pub fn merge(found: &[Self]) -> Option<Self> {
+        let deepest = found.iter().copied().reduce(|a, b| {
+            if b.push.length_squared() > a.push.length_squared() {
+                b
+            } else {
+                a
+            }
+        })?;
+        let way = deepest.push.normalize_or_zero();
+        // Moins de 20° d'écart : le même mur.
+        let wall = || {
+            found
+                .iter()
+                .filter(|w| w.push.dot(way) >= 0.94 * w.push.length())
+        };
+        let along = |w: &Self| w.at.dot(way.perp());
+        let (left, right) = wall()
+            .map(along)
+            .fold((f32::MAX, f32::MIN), |(l, r), s| (l.min(s), r.max(s)));
+        // Milieu entre les deux bouts du contact, plus près du plus enfoncé.
+        let end = |s: f32| {
+            wall()
+                .filter(|w| (along(w) - s).abs() < 0.05)
+                .map(|w| (w.push.length(), w.at))
+                .reduce(|a, b| if b.0 > a.0 { b } else { a })
+        };
+        let ((da, a), (db, b)) = (end(left)?, end(right)?);
+        Some(Self {
+            push: deepest.push,
+            at: (a * da + b * db) / (da + db),
+        })
+    }
 }
 
 /// Un sol lu depuis l'altitude d'un véhicule.
@@ -161,8 +259,20 @@ impl Ground for AtLevel<'_> {
         self.ground.sweep(from, delta, radius)
     }
 
+    fn touch(&self, body: &Placed<'_>) -> Option<Wall> {
+        self.ground.touch(body)
+    }
+
+    fn sweep_body(&self, body: &Placed<'_>, delta: Vec3) -> Option<(f32, Wall)> {
+        self.ground.sweep_body(body, delta)
+    }
+
     fn warmth(&self, at: Vec3) -> f32 {
         self.ground.warmth(at)
+    }
+
+    fn crash_log(&self) -> Option<&CrashLog> {
+        self.ground.crash_log()
     }
 
     fn icing(&self, at: Vec3) -> f32 {

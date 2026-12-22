@@ -708,6 +708,17 @@ impl Renderer3d {
         }
         cpu.mark("ombres et sondes (enregistrement)");
 
+        // Phase 121 : reflets tracés des vitres, que seul le verre à ombres par rayons sait lire.
+        let mirrors = tlas_built
+            && rt_shadows
+            && rt_hybrid
+            && rts.reflections
+            && !rt_light
+            && !rt_path
+            && culled.main.iter().any(|g| self.shows_through(g));
+        if let Some(rt) = self.rt.as_mut() {
+            rt.glass.prepare(gpu, mirrors.then_some(size));
+        }
         let rt_group = if rt_shadows && tlas_built {
             self.rt_scene_group(gpu)
         } else {
@@ -863,6 +874,9 @@ impl Renderer3d {
             if has_glass {
                 self.vitrail.ensure_samples(&gpu.device, 1);
                 self.post.copy_depth(&gpu.device, encoder);
+                if mirrors {
+                    self.trace_glass(gpu, encoder, &culled.main, &rt_frame, frame);
+                }
                 let view = (size, msaa, false);
                 self.accumulate_transparent(gpu, encoder, &settings, &culled, view, &rt_group);
             }
@@ -874,6 +888,10 @@ impl Renderer3d {
         let depth_copied = late || (msaa > 1 && !self.maille.is_empty());
         if depth_copied {
             self.post.copy_depth(&gpu.device, encoder);
+        }
+        if mirrors && !has_liquid {
+            self.trace_glass(gpu, encoder, &culled.main, &rt_frame, frame);
+            self.timer.mark(encoder, "reflets des vitres");
         }
         // Phase 75 : le verre passe par Vitrail (transparence sans tri) entre les décals et
         // les particules.
@@ -903,6 +921,8 @@ impl Renderer3d {
                 self.draw_late(gpu, encoder, LatePart::Decals, msaa);
                 let view = (size, msaa, true);
                 self.accumulate_transparent(gpu, encoder, &settings, &culled, view, &rt_group);
+                self.timer
+                    .mark(encoder, "décals, verre et fumée (éclairage)");
                 self.draw_late(gpu, encoder, LatePart::Rest, msaa);
             } else {
                 self.draw_late(gpu, encoder, LatePart::All, msaa);

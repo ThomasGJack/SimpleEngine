@@ -6,6 +6,9 @@ use glam::Vec2;
 use se_command::Command;
 use se_ecs::ComponentRegistry;
 use se_script::api;
+use se_vehicle::damage::tools::{
+    CrashWish, crash_command, repair_command, report, shell_command, tell,
+};
 use se_vehicle::naval::{Damage, damage_command};
 use se_vehicle::seats::vehicle_of;
 use se_vehicle::sonar::{Mode, listen};
@@ -162,10 +165,55 @@ pub(crate) const FUNCTIONS: Functions = &[
             "repair",
             &[("vehicle", "EntityId"), ("part", "string?")],
             "{string}",
-            "Répare une pièce, ou tout le véhicule et son plein, et renvoie les pièces réparées.",
+            "Répare une pièce, ou tout le véhicule et son plein, et renvoie les pièces réparées. Pièces de l'atelier (« moteur ») ou de carrosserie, en anglais ou en français : hood, door_fl, « portière avant gauche », « vitres », body pour la tôle.",
             "local auto = vehicle.create({ example = \"berline\", position = { 20, 0, 0 } })\nvehicle.repair(auto, \"moteur\")\nlog.info(#vehicle.repair(auto), \"pièces remises à neuf\")",
         ),
         repair,
+    ),
+    (
+        api(
+            "vehicle",
+            "damage",
+            &[("vehicle", "EntityId")],
+            "{intact: boolean, unbreakable: string?, dents: {{face: string, depth_cm: number, width_cm: number, height_cm: number, at: {number}}}, broken: {string}, hanging: {string}, fallen: {string}, cracks: number, engine: string, driving_percent: {front: number, rear: number, left: number, right: number}, known_parts: {string}, on_ground: {{id: EntityId, part: string, position: {number}}}, shell: {enabled: boolean, material: string, stiffness: number, hold: number, glass: boolean, fire: boolean, fire_seconds: number, debris_seconds: number}}",
+            "Carrosserie d'un véhicule : enfoncements (cm), vitres et feux cassés, pièces qui pendent ou tombées, moteur (none, smoke, fire, burnt) et effet sur la conduite (%).",
+            "local auto = vehicle.create({ example = \"berline\", position = { 20, 0, 0 } })\nvehicle.crash(auto, { side = \"left\", speed_kmh = 40 })\nfor _, choc in vehicle.damage(auto).dents do\n    log.info(choc.face, choc.depth_cm, \"cm\")\nend",
+        ),
+        damage,
+    ),
+    (
+        api(
+            "vehicle",
+            "crash",
+            &[
+                ("vehicle", "EntityId"),
+                (
+                    "args",
+                    "{side: string?, point: {number}?, direction: {number}?, speed_kmh: number?, energy_kj: number?, width: number?}?",
+                ),
+            ],
+            "{speed_kmh: number, energy_kj: number, face: string, depth_cm: number, broken: {string}, hanging: {string}, fallen: {string}, engine: string, jolt_kmh: number, driving_percent: {front: number, rear: number, left: number, right: number}}",
+            "Frappe un véhicule comme un vrai choc, sans le déplacer, et renvoie ce qui a cassé. side : front, rear, left, right, roof, front_left, front_right, rear_left, rear_right ; width : 4 m un mur, 0.3 un poteau. Chaque choc, vrai ou d'essai, envoie aussi le message « vehicle_damage ».",
+            "function on_start(self: EntityId)\n    message.on(\"vehicle_damage\", \"choc\")\n    local auto = vehicle.create({ example = \"berline\", position = { 20, 0, 0 } })\n    vehicle.crash(auto, { side = \"front\", speed_kmh = 60, width = 0.3 })\nend\nfunction choc(self: EntityId, info: any, auto: EntityId?)\n    log.info(\"véhicule\", auto, \"moteur\", info.engine, \"pièces tombées\", #info.fallen)\nend",
+        ),
+        crash,
+    ),
+    (
+        api(
+            "vehicle",
+            "shell",
+            &[
+                ("vehicle", "EntityId"),
+                (
+                    "settings",
+                    "{enabled: boolean?, material: string?, stiffness: number?, hold: number?, glass: boolean?, fire: boolean?, fire_seconds: number?, debris_seconds: number?}",
+                ),
+            ],
+            "",
+            "Règle la casse d'un véhicule : matière et raideur de la tôle (3 : blindée, 0.3 : tôle de cinéma), tenue des pièces, verre, feu, durée des pièces au sol. Un réglage absent ne change pas.",
+            "local auto = vehicle.create({ example = \"berline\", position = { 20, 0, 0 } })\nvehicle.shell(auto, { material = \"aluminium_alloy\", stiffness = 3, fire = false })",
+        ),
+        shell,
     ),
     (
         api(
@@ -331,9 +379,40 @@ fn sonar(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value
 
 fn repair(world: &mut World, registry: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
     let part = Some(a.text("part")).filter(|p| !p.is_empty());
-    let (command, repaired) = edit::repair_command(world, a.id("vehicle")?, part)?;
+    let (command, repaired) = repair_command(world, a.id("vehicle")?, part)?;
     run(world, registry, command)?;
     json(repaired)
+}
+
+fn damage(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
+    json(report(world, a.id("vehicle")?)?)
+}
+
+/// Table d'arguments, sans les champs à `nil`.
+fn table(a: &Args<'_>, name: &str) -> Map<String, Value> {
+    let mut table = a
+        .value(name)
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    table.retain(|_, v| !v.is_null());
+    table
+}
+
+fn crash(world: &mut World, registry: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
+    let id = a.id("vehicle")?;
+    let wish: CrashWish =
+        serde_json::from_value(Value::Object(table(a, "args"))).map_err(|e| e.to_string())?;
+    let (command, crash) = crash_command(world, id, &wish)?;
+    run(world, registry, command)?;
+    tell(world, id, &crash.news);
+    json(crash)
+}
+
+fn shell(world: &mut World, registry: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
+    let (command, _) = shell_command(world, Some(a.id("vehicle")?), &table(a, "settings"))?;
+    run(world, registry, command)?;
+    Ok(Value::Null)
 }
 
 fn set_trailers(

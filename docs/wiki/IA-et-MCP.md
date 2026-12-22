@@ -13,6 +13,7 @@ Parle normalement. L'assistant cherche lui-même les bons outils avec `find_tool
 | Commencer un jeu | « Crée un jeu de plateforme 2D et montre-moi une capture » | [Ton premier jeu avec l'IA](Premier-jeu-avec-l-IA) |
 | Un jeu de course | « Fais un circuit sur une île avec 8 voitures » | [Jeu de voiture](Tutoriel-jeu-de-voiture) |
 | Un monde | « Une île avec une forêt, un labyrinthe et un donjon sous la montagne » | [Monde et génération](Monde-et-generation) |
+| Une matière | « Mets un mur de briques mouillé sur la façade » | [Créer des matières](Creer-des-matieres) |
 | Des règles de jeu | « Le joueur perd une vie quand il touche les pics » | [Scripts Luau](Scripts-Luau) |
 | Des personnages | « Ajoute un garde qui fait sa ronde et cherche le joueur » | [PNJ et foules](PNJ-et-foules) |
 | Une petite IA dans le jeu | « Entraîne un loup à poursuivre le joueur » | [Première mini IA](Creer-sa-premiere-mini-IA) |
@@ -25,6 +26,7 @@ Parle normalement. L'assistant cherche lui-même les bons outils avec `find_tool
 | Publier | « Construis le jeu pour Windows » | [Publier et vendre son jeu](Publier-et-vendre-son-jeu) |
 | Des saisons | « Plante un verger et fais passer les saisons » | [Saisons et nature](Saisons-et-nature) |
 | Un engin sur mesure | « Assemble une pelleteuse, puis essaie-la » | [Atelier de véhicules](Atelier-de-vehicules) |
+| Casser une voiture | « Frappe cette voiture de face à 60 km/h, puis répare-la » | [Voitures qui se déforment](Voitures-deformables) |
 | Un vaisseau | « Fais décoller un vaisseau et mets-le en orbite » | [Vaisseaux spatiaux](Vaisseaux-spatiaux) |
 
 La [liste des outils](Outils-MCP) donne tous les noms, classés par sujet.

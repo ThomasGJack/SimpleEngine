@@ -179,7 +179,7 @@ fn extension(path: &str) -> String {
 /// Extensions d'assets connues (pour repérer les références cassées).
 const ASSET_EXTENSIONS: &[&str] = &[
     "png", "hdr", "ktx2", "ogg", "wav", "glb", "sescene", "seprefab", "seanim", "sesprite", "luau",
-    "json", "toml", "seres", "seserver", "ttf",
+    "json", "toml", "seres", "seserver", "ttf", "secine", "setrail",
 ];
 
 /// Normalise `a/./b/../c` → `a/c` ; `None` si le chemin sort du dossier.
@@ -420,7 +420,7 @@ pub fn analyze(assets: &Path, roots: &[String]) -> Result<UsageReport, PipeError
         let ext = extension(&file);
         let mut found: Vec<(String, RefKind)> = Vec::new();
         match ext.as_str() {
-            "sescene" | "seprefab" | "seanim" | "json" | "semanifest" => {
+            "sescene" | "seprefab" | "seanim" | "secine" | "json" | "semanifest" => {
                 let text = std::fs::read_to_string(&path).map_err(|e| PipeError::io(&path, &e))?;
                 if let Ok(value) = serde_json::from_str::<Value>(&text) {
                     let mut strings = Vec::new();
@@ -449,6 +449,35 @@ pub fn analyze(assets: &Path, roots: &[String]) -> Result<UsageReport, PipeError
                         found.extend(rich_icons(&s).map(|icon| (icon, RefKind::Script)));
                         found.push((s, RefKind::Script));
                     }
+                }
+            }
+            // Matière Patine (phase 172) : ses images calculées, et celles que son graphe lit.
+            "sepatine" | "ptex" => {
+                let folder = se_ecs::patine_folder(&file);
+                let images = [
+                    "patine.json",
+                    "color.png",
+                    "normal.png",
+                    "surface.png",
+                    "emission.png",
+                ];
+                found.extend(
+                    images
+                        .map(|name| format!("{folder}/{name}"))
+                        .into_iter()
+                        .filter(|f| files.contains(f))
+                        .map(|f| (f, RefKind::Script)),
+                );
+                let text = std::fs::read_to_string(&path).map_err(|e| PipeError::io(&path, &e))?;
+                if let Ok(value) = serde_json::from_str::<Value>(&text) {
+                    let mut strings = Vec::new();
+                    json_strings(&value, None, None, &mut strings);
+                    found.extend(
+                        (strings.into_iter())
+                            .map(|(s, _)| s.trim_start_matches("res://").to_owned())
+                            .filter(|s| files.contains(s))
+                            .map(|s| (s, RefKind::Script)),
+                    );
                 }
             }
             "toml" | "seres" | "seserver" | "seproj" => {

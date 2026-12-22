@@ -54,6 +54,7 @@ mod living_sky;
 mod maille;
 mod material;
 mod material_text;
+mod patine;
 mod player_view;
 mod real_material;
 mod registry;
@@ -125,6 +126,9 @@ pub use material::{
     ReferenceRegion, RenderStyle, Shading, Style, Upscaler,
 };
 pub use material_text::{Parsed, effect_from_text, material_from_text};
+pub use patine::{
+    PATINE_EXTENSION, Patine, PatinePlacement, PatineSheet, is_patine_file, patine_folder,
+};
 pub use player_view::PlayerView;
 pub use real_material::RealMaterial;
 pub use registry::{ComponentRegistry, ComponentWatch, DecodedComponent, SerializedComponents};

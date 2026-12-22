@@ -14,6 +14,8 @@ slow-timeout = { period = "60s" }
 # ceux-ci en donnent un autre.
 [test-groups]
 gpu = { max-threads = 2 }
+# Windows : le runner interne, avec une vraie carte graphique (RTX) et son pilote.
+gpu-pc = { max-threads = 4 }
 
 # Tests chronométrés : ils mesurent un temps ou jouent une partie en temps réel (tick serveur sous
 # charge, gain FPS, latence simulée, fluidité réseau, budget des scripts, retour après une perte
@@ -26,11 +28,16 @@ gpu = { max-threads = 2 }
 # Ce filtre est aussi le `default-filter` du profil `ci-calme`, mot pour mot :
 # scripts/ci-essais.sh refuse de démarrer si les deux diffèrent.
 [[profile.default.overrides]]
-filter = '((package(server) | package(se_net)) & kind(test) & not binary(valeurs_extremes)) | (package(se_lobby) & binary(master)) | (package(se_voice) & binary(hundred_bots)) | (package(se_render) & binary(upscaling)) | (package(se_gameplay) & binary(luau_api)) | (package(client) & (binary(gpu_loss) | binary(net_resources) | binary(serveur_hostile) | binary(vent158_reseau)))'
+filter = '((package(server) | package(se_net)) & kind(test) & not binary(valeurs_extremes)) | (package(se_lobby) & binary(master)) | (package(se_trail) & binary(chase_two_clients)) | (package(se_voice) & binary(hundred_bots)) | (package(se_render) & binary(upscaling)) | (package(se_gameplay) & binary(luau_api)) | (package(client) & (binary(gpu_loss) | binary(net_resources) | binary(serveur_hostile) | binary(vent158_reseau)))'
 threads-required = "num-test-threads"
 
 [[profile.default.overrides]]
-filter = 'package(se_render) | package(se_render2d) | (package(se_cloth) & binary(solver)) | (package(client) & (binary(character_creator) | binary(saisons_mcp) | binary(character_cloth) | binary(render_scene) | binary(heat154) | binary(electric155) | binary(casse119) | binary(effondrement160) | binary(gaz156) | binary(vent158) | binary(scene3d) | binary(materials) | binary(matter152) | binary(liquid153) | binary(lumiere_reference) | binary(gpu_loss) | binary(net_graph) | binary(images_reference) | binary(layers) | binary(trait_styles) | binary(terrain26) | binary(asset_streaming) | binary(resources_demo) | binary(update_screen))) | (package(editor) & (binary(modeles) | binary(exemples) | binary(parcours) | binary(singe)))'
+platform = 'cfg(windows)'
+filter = 'package(se_render) | package(se_render2d) | (package(se_cloth) & binary(solver)) | (package(client) & (binary(character_creator) | binary(saisons_mcp) | binary(character_cloth) | binary(render_scene) | binary(heat154) | binary(electric155) | binary(gaz156) | binary(casse119) | binary(effondrement160) | binary(vent158) | binary(scene3d) | binary(materials) | binary(matter152) | binary(liquid153) | binary(lumiere_reference) | binary(net_graph) | binary(images_reference) | binary(layers) | binary(trait_styles) | binary(terrain26) | binary(asset_streaming) | binary(resources_demo) | binary(update_screen))) | (package(editor) & (binary(modeles) | binary(exemples) | binary(parcours) | binary(singe)))'
+test-group = "gpu-pc"
+
+[[profile.default.overrides]]
+filter = 'package(se_render) | package(se_render2d) | (package(se_cloth) & binary(solver)) | (package(client) & (binary(character_creator) | binary(saisons_mcp) | binary(character_cloth) | binary(render_scene) | binary(heat154) | binary(electric155) | binary(gaz156) | binary(casse119) | binary(effondrement160) | binary(vent158) | binary(scene3d) | binary(materials) | binary(matter152) | binary(liquid153) | binary(lumiere_reference) | binary(net_graph) | binary(images_reference) | binary(layers) | binary(trait_styles) | binary(terrain26) | binary(asset_streaming) | binary(resources_demo) | binary(update_screen))) | (package(editor) & (binary(modeles) | binary(exemples) | binary(parcours) | binary(singe)))'
 test-group = "gpu"
 
 # Premier passage de la CI : tout sauf les tests chronométrés, sur tous les cœurs. Le PC n'a pas
@@ -50,7 +57,7 @@ path = "junit.xml"
 # Un test GPU qui échoue est relancé une fois : nextest l'affiche alors « FLAKY » dans le résumé
 # final, et un test cassé pour de bon échoue deux fois et reste rouge.
 [[profile.ci.overrides]]
-filter = 'package(se_render) | package(se_render2d) | (package(se_cloth) & binary(solver)) | (package(client) & (binary(character_creator) | binary(saisons_mcp) | binary(character_cloth) | binary(render_scene) | binary(heat154) | binary(electric155) | binary(casse119) | binary(effondrement160) | binary(gaz156) | binary(vent158) | binary(scene3d) | binary(materials) | binary(matter152) | binary(liquid153) | binary(lumiere_reference) | binary(gpu_loss) | binary(net_graph) | binary(images_reference) | binary(layers) | binary(trait_styles) | binary(terrain26) | binary(asset_streaming) | binary(resources_demo) | binary(update_screen))) | (package(editor) & (binary(modeles) | binary(exemples) | binary(parcours) | binary(singe)))'
+filter = 'package(se_render) | package(se_render2d) | (package(se_cloth) & binary(solver)) | (package(client) & (binary(character_creator) | binary(saisons_mcp) | binary(character_cloth) | binary(render_scene) | binary(heat154) | binary(electric155) | binary(gaz156) | binary(casse119) | binary(effondrement160) | binary(vent158) | binary(scene3d) | binary(materials) | binary(matter152) | binary(liquid153) | binary(lumiere_reference) | binary(net_graph) | binary(images_reference) | binary(layers) | binary(trait_styles) | binary(terrain26) | binary(asset_streaming) | binary(resources_demo) | binary(update_screen))) | (package(editor) & (binary(modeles) | binary(exemples) | binary(parcours) | binary(singe)))'
 retries = 1
 
 # Une année entière de forêt : 140 images. 2 min 30 seul sur 4 cœurs sans carte graphique, plus de
@@ -63,7 +70,7 @@ slow-timeout = { period = "60s", terminate-after = 25 }
 # l'horloge (un cinquième de cœur en moyenne, mesuré le 22 décembre 2026) : plusieurs tournent
 # ensemble, avec deux cœurs réservés chacun.
 [profile.ci-calme]
-default-filter = '((package(server) | package(se_net)) & kind(test) & not binary(valeurs_extremes)) | (package(se_lobby) & binary(master)) | (package(se_voice) & binary(hundred_bots)) | (package(se_render) & binary(upscaling)) | (package(se_gameplay) & binary(luau_api)) | (package(client) & (binary(gpu_loss) | binary(net_resources) | binary(serveur_hostile) | binary(vent158_reseau)))'
+default-filter = '((package(server) | package(se_net)) & kind(test) & not binary(valeurs_extremes)) | (package(se_lobby) & binary(master)) | (package(se_trail) & binary(chase_two_clients)) | (package(se_voice) & binary(hundred_bots)) | (package(se_render) & binary(upscaling)) | (package(se_gameplay) & binary(luau_api)) | (package(client) & (binary(gpu_loss) | binary(net_resources) | binary(serveur_hostile) | binary(vent158_reseau)))'
 fail-fast = false
 slow-timeout = { period = "60s", terminate-after = 10 }
 status-level = "slow"
@@ -76,16 +83,16 @@ path = "junit.xml"
 filter = 'package(client) & binary(gpu_loss)'
 retries = 1
 
-# Ceux-là chargent vraiment la machine, ou ont échoué avec trois voisins : toujours seuls,
+# Ceux-là chargent vraiment la machine, ou ont échoué à côté des autres : toujours seuls,
 # et regroupés à la fin (priorité basse) : chacun attend que la machine se vide avant de partir.
 [[profile.ci-calme.overrides]]
-filter = '(package(server) & (binary(load) | binary(personnage_ville) | binary(sons_du_monde))) | (package(se_voice) & binary(hundred_bots)) | (package(se_render) & binary(upscaling)) | (package(se_gameplay) & binary(luau_api)) | (package(client) & binary(gpu_loss))'
+filter = '(package(server) & (binary(load) | binary(personnage_ville) | binary(sons_du_monde) | binary(handshake) | binary(smoothing_mcp) | binary(voice_chat))) | (package(se_voice) & binary(hundred_bots)) | (package(se_render) & binary(upscaling)) | (package(se_gameplay) & binary(luau_api)) | (package(client) & binary(gpu_loss))'
 threads-required = "num-test-threads"
 priority = -10
 
 # Les plus longs partent les premiers : sinon la fin du passage n'attend plus qu'eux.
 [[profile.ci-calme.overrides]]
-filter = 'package(server) & (binary(fire_net) | binary(vehicles))'
+filter = 'package(server) & (binary(ville_inondee) | binary(gouttes_partagees) | binary(ville_totale) | binary(partie_lointaine) | binary(fire_net) | binary(vehicles))'
 priority = 10
 
 [[profile.ci-calme.overrides]]

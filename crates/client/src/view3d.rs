@@ -26,13 +26,17 @@ pub struct SceneModels {
     pub(crate) asset_root: PathBuf,
     by_path: HashMap<String, ModelId>,
     missing: crate::view::Missing,
+    /// Matières Patine (phase 172).
+    patines: crate::patine_view::Patines,
     /// Date du fichier de chaque modèle chargé : un `.glb` refait sous le même nom est relu.
     dates: crate::model_dates::ModelDates,
     /// Chemin foule (phase 33) : personnages animés, réglages `crowd.toml`.
     pub crowd: crate::crowd_view::CrowdView,
     /// Objets brisés et corps mous (phase 119).
     pub rubble: crate::rubble_view::RubbleViews,
-    /// Voitures : roues qui tournent, caisse qui penche.
+    /// Formes de collision affichées.
+    pub collisions: crate::collision_view::CollisionViews,
+    /// Voitures : roues qui tournent, tôle pliée, pièces tombées.
     cars: crate::damage_view::CarViews,
     /// Morceaux de terrain usés par l'eau (phase 161).
     pub(crate) ground: crate::ground_view::GroundViews,
@@ -511,6 +515,7 @@ impl SceneModels {
             crowd: crate::crowd_view::CrowdView::new(asset_root.clone()),
             lamps: crate::lamp_view::ProfileCache::new(asset_root.clone()),
             rubble: crate::rubble_view::RubbleViews::default(),
+            collisions: crate::collision_view::CollisionViews::default(),
             cars: crate::damage_view::CarViews::default(),
             ground: crate::ground_view::GroundViews::default(),
             shaders: crate::effects3d::ShaderCache::new(asset_root.clone()),
@@ -518,6 +523,7 @@ impl SceneModels {
             by_path: HashMap::new(),
             dates: crate::model_dates::ModelDates::default(),
             missing: crate::view::Missing::default(),
+            patines: crate::patine_view::Patines::default(),
             kept: crate::model_cache::ModelCache::default(),
             catalog: None,
             fields: HashMap::new(),
@@ -554,7 +560,7 @@ impl SceneModels {
     pub fn missing_models(&mut self, world: &mut World) -> Option<Vec<String>> {
         // Remorques, wagons, bras et voies : des modèles déduits de l'état (phase 167).
         se_vehicle::land::refresh(world);
-        let mut query = world.query::<&Model3d>();
+        let mut query = world.query::<(&Model3d, Option<&se_ecs::Material3d>)>();
         let count = query.iter(world).len();
         if self.preload_seen == Some(count) {
             return None;
@@ -562,7 +568,11 @@ impl SceneModels {
         self.preload_seen = Some(count);
         let mut missing: Vec<String> = Vec::new();
         let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
-        for model in query.iter(world) {
+        for (model, material) in query.iter(world) {
+            // Un objet habillé a son propre modèle, fait à partir de celui-ci.
+            if material.is_some_and(|m| m.patine.is_some()) {
+                continue;
+            }
             let path = model.model.as_str();
             if !self.by_path.contains_key(path) && seen.insert(path) {
                 missing.push(path.to_owned());
@@ -742,7 +752,7 @@ impl SceneModels {
                 .still(path, &se_core::asset_path(&self.asset_root, path))
     }
 
-    /// Voitures de l'image : roues qui tournent, caisse qui penche.
+    /// Voitures de l'image : roues, tôle pliée, pièces tombées, fumée.
     pub(crate) fn dress_cars(
         &mut self,
         scene: &mut Scene3d,
@@ -751,7 +761,6 @@ impl SceneModels {
         look: crate::damage_view::Look,
     ) {
         let seen = crate::damage_view::Seen {
-            by_path: &self.by_path,
             asset_root: &self.asset_root,
             kept: &mut self.kept,
         };
@@ -833,6 +842,8 @@ pub struct Scene3d {
     pub joint_palette: Vec<glam::Mat4>,
     /// Roues de `instances` qui tournent.
     pub(crate) wheels: Vec<crate::damage_view::Rolling>,
+    /// Lampes de `point_lights` portées par une voiture : place, voiture, rang sur elle.
+    pub(crate) car_lamps: Vec<(usize, bevy_ecs::entity::Entity, u8)>,
     /// Poids de blend shapes (`Frame3d::morph_weights`).
     pub morph_weights: Vec<f32>,
     /// Sprites 2.5D (phase 25), orientés vers la caméra au moment du dessin.
@@ -955,6 +966,9 @@ pub fn load_model_data(path: &Path) -> Result<ModelData, se_render::RenderError>
                 .to_owned(),
         })?;
         return ModelData::from_glb_bytes(&glb, &text);
+    }
+    if text.starts_with(crate::patine_view::PREFIX) {
+        return crate::patine_view::load(&text);
     }
     if text.starts_with('@') {
         return ModelData::builtin(&text).ok_or_else(|| RenderError::Model {
@@ -1527,6 +1541,7 @@ where
         characters: Vec::new(),
         joint_palette: Vec::new(),
         wheels: Vec::new(),
+        car_lamps: Vec::new(),
         morph_weights: Vec::new(),
         sky: None,
         living: None,
@@ -1597,7 +1612,7 @@ where
             .get_entity(*e)
             .is_ok_and(|e| e.contains::<Model3d>() && !e.contains::<Animator>())
     });
-    if posed_alone || models.any_repaired() {
+    if posed_alone | models.any_repaired() | models.patines.changed() {
         models.kept.forget();
     }
     let lent = models
@@ -1659,13 +1674,21 @@ where
             if animator.is_some() || between || advanced.contains(&entity) {
                 scene.moving.insert(entity);
             }
-            let id = match ids.get(model.model.as_str()) {
-                Some(id) => *id,
-                None => {
-                    let id = models.get_or_load(&model.model, load)?;
-                    ids.insert(model.model.as_str(), id);
-                    id
-                }
+            // Phase 172 : une matière Patine habille une copie du modèle.
+            let dressed = (material.and_then(|m| m.patine.as_ref())).and_then(|patine| {
+                let scale = transform.scale;
+                (models.patines).dressed(&models.asset_root, &model.model, patine, scale)
+            });
+            let id = match dressed {
+                Some(name) => models.get_or_load(&name, load)?,
+                None => match ids.get(model.model.as_str()) {
+                    Some(id) => *id,
+                    None => {
+                        let id = models.get_or_load(&model.model, load)?;
+                        ids.insert(model.model.as_str(), id);
+                        id
+                    }
+                },
             };
             let heat = heat.and_then(|(heat, collider)| {
                 crate::effects3d::heat_look(&transform, collider, heat)
@@ -1689,6 +1712,18 @@ where
             ));
             rows.push((entity, id, transform, model.tint, extra));
         }
+    }
+    let repaired: Vec<String> = (models.missing.names())
+        .filter(|name| models.patines.readable(name))
+        .map(str::to_owned)
+        .collect();
+    for file in repaired {
+        models.missing.found(&file);
+    }
+    for (file, path, message) in models.patines.problems() {
+        let message =
+            se_core::missing_asset_message(&models.asset_root, "matière", &file, &message);
+        models.missing.fail(&file, &path, message);
     }
     order.sort_unstable_by_key(|o| o.0);
     let extra_time = alpha.clamp(0.0, 1.0) * step;
@@ -2160,11 +2195,24 @@ pub(crate) fn prepare_post(
     let mut error = None;
     let for_phone = settings.filter(|_| on_phone).map(phone_settings);
     let settings = for_phone.as_ref().or(settings);
+    // Le préréglage choisi par le joueur passe devant celui du jeu ; ses effets réglés un à un
+    // restent.
+    let chosen = world
+        .get_resource::<crate::player_options::PlayerOptions>()
+        .and_then(crate::player_options::PlayerOptions::quality)
+        .map(|quality| RenderSettings {
+            quality: Some(quality),
+            ..settings.cloned().unwrap_or_default()
+        });
+    let settings = chosen.as_ref().or(settings);
     let mut post = resolve_post(settings, detected).unwrap_or_else(|e| {
         error = Some(e);
         PostSettings::preset(detected)
     });
     apply_ray_tracing_mode(&mut post, quality);
+    if let Some(options) = world.get_resource::<crate::player_options::PlayerOptions>() {
+        options.adjust(&mut post);
+    }
     let wanted = post.color_grading.lut.clone();
     if wanted.as_deref() != three.lut_key() {
         let result = match &wanted {
@@ -2419,8 +2467,11 @@ impl WindowFrame {
         models
             .rubble
             .extract(&mut next, world, (gpu, &mut *three), 1.0)?;
-        let look = crate::damage_view::Look::of(&next, None, false);
+        let look = crate::damage_view::Look::of(&next, None, 1.0, false);
         models.dress_cars(&mut next, world, (gpu, &mut *three), look);
+        models
+            .collisions
+            .extract(&mut next, world, (gpu, &mut *three), (None, 1.0))?;
         let agents = models.crowd.extract(&mut next, world, gpu, three);
         let _ = next.apply_animations(three);
         let cameras: Vec<Camera3d> = self.views.iter().map(|v| v.1).collect();
@@ -2501,8 +2552,11 @@ pub fn extract_window(
         models
             .rubble
             .extract(&mut scene, world, (gpu, &mut *three), alpha)?;
-        let look = crate::damage_view::Look::of(&scene, None, false);
+        let look = crate::damage_view::Look::of(&scene, None, alpha, false);
         models.dress_cars(&mut scene, world, (gpu, &mut *three), look);
+        models
+            .collisions
+            .extract(&mut scene, world, (gpu, &mut *three), (None, alpha))?;
         models.crowd.extract(&mut scene, world, gpu, three)
     };
     for error in resolve_shaders(&mut scene, models, renderer) {
@@ -2864,8 +2918,14 @@ fn offscreen_frame<T>(
         models
             .rubble
             .extract(&mut scene, &mut engine.world, (gpu, &mut *three), alpha)?;
-        let look = crate::damage_view::Look::of(&scene, eye, true);
+        let look = crate::damage_view::Look::of(&scene, eye, alpha, true);
         models.dress_cars(&mut scene, &mut engine.world, (gpu, &mut *three), look);
+        models.collisions.extract(
+            &mut scene,
+            &mut engine.world,
+            (gpu, &mut *three),
+            (eye, alpha),
+        )?;
         models.crowd.extract(&mut scene, &engine.world, gpu, three)
     };
     let shader_errors = resolve_shaders(&mut scene, models, renderer);

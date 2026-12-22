@@ -43,7 +43,7 @@ Un serveur lancé avec `--resources DOSSIER` démarre toutes les ressources de c
 `restart survie`, dans la console du serveur, recharge une ressource sans déconnecter personne. Voir [Ressources et mises à jour à chaud](Ressources-et-mises-a-jour-a-chaud).
 
 > [!WARNING]
-> La ligne `resources = ["inventaire", "survie"]` d'un `.seproj` démarre aussi ces scripts dans un jeu solo, mais le jeu n'accepte alors que des scripts rangés dans une ressource : ceux de `assets/scripts/` ne se chargent plus. Garde-la pour un jeu entièrement fait de ressources, et cite aussi leurs dépendances.
+> La ligne `resources = ["inventaire", "survie"]` d'un `.seproj` démarre aussi ces scripts dans un jeu solo, à côté de ceux de `assets/scripts/`. Cite aussi leurs dépendances.
 
 ## Demander à l'IA
 

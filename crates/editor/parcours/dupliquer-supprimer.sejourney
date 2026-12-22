@@ -11,7 +11,7 @@
     {"expect": {"entities": 26, "no_entity": "caisse 2"}},
     {"key": "Ctrl+Z"},
     {"expect": {"entities": 27, "entity": "caisse 2"}},
-    {"click": {"label": "caisse", "in": "Hiérarchie"}},
+    {"click": {"label": "caisse #", "in": "Objets"}},
     {"click": "Supprimer"},
     {"expect": {"no_entity": "caisse", "entities": 26}},
     {"key": "Ctrl+Z"},

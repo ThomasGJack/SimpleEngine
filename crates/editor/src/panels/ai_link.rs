@@ -159,8 +159,8 @@ fn step(ui: &mut Ui, number: usize, title: &str) {
 /// Texte à copier, sur fond sombre.
 fn code(ui: &mut Ui, text: &str) {
     egui::Frame::new()
-        .fill(color::VIEWPORT)
-        .stroke(Stroke::new(1.0, color::BORDER))
+        .fill(color::viewport())
+        .stroke(Stroke::new(1.0, color::border()))
         .corner_radius(CornerRadius::same(theme::CONTROL_RADIUS))
         .inner_margin(Margin::same(8))
         .show(ui, |ui| {
@@ -170,11 +170,15 @@ fn code(ui: &mut Ui, text: &str) {
 }
 
 fn muted(ui: &mut Ui, text: &str) {
-    ui.label(RichText::new(text).color(color::MUTED));
+    ui.label(RichText::new(text).color(color::muted()));
 }
 
 fn problem_ui(ui: &mut Ui, problem: &Problem) {
-    ui.label(RichText::new(problem.title()).color(color::ERROR).strong());
+    ui.label(
+        RichText::new(problem.title())
+            .color(color::error())
+            .strong(),
+    );
     ui.label(problem.advice());
     if let Some(detail) = problem.detail() {
         egui::CollapsingHeader::new("Détail technique")
@@ -309,12 +313,12 @@ impl EditorUi {
         for f in found {
             let connected = state.link_status(f.software).is_some_and(|s| s.connected());
             let (text, tint) = match (connected, f.wiring, f.installed) {
-                (true, ..) => ("Branché et ouvert", color::OK),
-                (_, Wiring::Done, _) => ("Branché", color::OK),
-                (_, Wiring::Outdated, _) => ("À refaire", color::WARN),
-                _ if f.software == Software::Other => ("", color::MUTED),
-                (_, _, true) => ("Installé", color::TEXT),
-                _ => ("Pas trouvé", color::MUTED),
+                (true, ..) => ("Branché et ouvert", color::ok()),
+                (_, Wiring::Done, _) => ("Branché", color::ok()),
+                (_, Wiring::Outdated, _) => ("À refaire", color::warn()),
+                _ if f.software == Software::Other => ("", color::muted()),
+                (_, _, true) => ("Installé", color::text()),
+                _ => ("Pas trouvé", color::muted()),
             };
             ui.horizontal(|ui| {
                 let button = egui::Button::new(RichText::new(f.software.title()).strong())
@@ -322,7 +326,7 @@ impl EditorUi {
                 if ui.add(button).clicked() {
                     self.ai_link.choose(Some(f.software));
                 }
-                ui.label(RichText::new(f.software.summary()).color(color::MUTED));
+                ui.label(RichText::new(f.software.summary()).color(color::muted()));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(RichText::new(text).color(tint));
                 });
@@ -366,7 +370,7 @@ impl EditorUi {
             Some(s) if s.connected() => {
                 ui.label(
                     RichText::new(format!("{} est branché à l'éditeur.", software.title()))
-                        .color(color::OK)
+                        .color(color::ok())
                         .strong(),
                 );
                 if s.calls > 0 {
@@ -390,7 +394,7 @@ impl EditorUi {
             self.ai_link.copy(ui, "phrase", FIRST_PHRASE.to_owned());
         }
         if self.ai_link.just_copied("phrase") {
-            ui.label(RichText::new("Copiée. Colle-la dans la conversation.").color(color::OK));
+            ui.label(RichText::new("Copiée. Colle-la dans la conversation.").color(color::ok()));
         }
     }
 
@@ -405,7 +409,7 @@ impl EditorUi {
         let snippet = software.snippet(program);
         let writable = software.writable(&state.machine);
         if wiring == Wiring::Done && self.ai_link.writing.is_none() {
-            ui.label(RichText::new("Déjà branché.").color(color::OK).strong());
+            ui.label(RichText::new("Déjà branché.").color(color::ok()).strong());
             if ui
                 .button("Débrancher")
                 .on_hover_text(
@@ -485,16 +489,16 @@ impl EditorUi {
                     } else {
                         "Copié. Colle-le dans les réglages du logiciel."
                     })
-                    .color(color::OK),
+                    .color(color::ok()),
                 );
             }
         }
         match &self.ai_link.written {
             Some(Ok(text)) => {
-                ui.label(RichText::new(*text).color(color::OK));
+                ui.label(RichText::new(*text).color(color::ok()));
             }
             Some(Err(e)) => {
-                ui.label(RichText::new(e).color(color::ERROR));
+                ui.label(RichText::new(e).color(color::error()));
             }
             None => {}
         }
@@ -519,7 +523,7 @@ impl EditorUi {
                     RichText::new(format!(
                         "L'éditeur a répondu. Ton IA y trouvera {tools} outils."
                     ))
-                    .color(color::OK)
+                    .color(color::ok())
                     .strong(),
                 );
             }
@@ -530,12 +534,14 @@ impl EditorUi {
 
     /// Pastille de la barre du haut : état des IA, un clic ouvre l'assistant.
     pub(super) fn ai_pill(&mut self, ui: &mut Ui, state: &EditorState) {
+        // Petite fenêtre : la pastille se réduit au lieu de recouvrir les menus.
+        const BESIDE_TEXT: f32 = 44.0;
         let status = state.ai_status();
         let dot = match status {
-            AiStatus::Connected(_) => color::OK,
-            AiStatus::Error(_) => color::ERROR,
-            AiStatus::Ready => color::ACCENT,
-            AiStatus::Off => color::MUTED,
+            AiStatus::Connected(_) => color::ok(),
+            AiStatus::Error(_) => color::error(),
+            AiStatus::Ready => color::accent(),
+            AiStatus::Off => color::muted(),
         };
         let hint = match &status {
             AiStatus::Off => "Aucune IA ne peut entrer. Clique pour changer.".to_owned(),
@@ -543,11 +549,19 @@ impl EditorUi {
             AiStatus::Ready => "Crée ton jeu en parlant à une IA".to_owned(),
             AiStatus::Connected(names) => format!("Ouvertes : {}", names.join(", ")),
         };
-        if theme::pill(ui, &status.label(), dot)
+        let label = status.label();
+        let whole =
+            crate::fx::text_width(ui, &label, &egui::FontId::proportional(12.5)) + BESIDE_TEXT;
+        let shown = if whole <= ui.available_width() {
+            label.as_str()
+        } else {
+            "IA"
+        };
+        let pill = theme::pill(ui, shown, dot)
             .interact(egui::Sense::click())
-            .on_hover_text(hint)
-            .clicked()
-        {
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        pill.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
+        if pill.on_hover_text(hint).clicked() {
             self.open_ai_assistant();
         }
     }

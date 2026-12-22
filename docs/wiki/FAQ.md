@@ -38,7 +38,7 @@ Pas par la connexion MCP de l'éditeur, qui n'écoute que sur ton ordinateur. L'
 ## Plateformes et multijoueur
 
 **Sur quoi puis-je publier mon jeu ?**
-Sur Windows, Linux et le navigateur web, ainsi que sur Android avec le bouton **Build Android**. Le moteur sait aussi préparer un jeu pour macOS et le Steam Deck. L'iPhone n'est pas pris en charge. Les conditions de chaque plateforme sont dans [Plateformes](Plateformes).
+Sur Windows, Linux et le navigateur web, ainsi que sur Android avec le bouton **Exporter → Jeu pour Android**. Le moteur sait aussi préparer un jeu pour macOS et le Steam Deck. L'iPhone n'est pas pris en charge. Les conditions de chaque plateforme sont dans [Plateformes](Plateformes).
 
 **Y a-t-il un installeur pour macOS ?**
 Non, seulement pour Windows et Linux.

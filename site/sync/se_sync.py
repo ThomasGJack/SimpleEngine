@@ -100,14 +100,37 @@ def nettoyer(texte: str) -> str:
     return re.sub(r"\s+", " ", texte).strip()
 
 
+def vague_ligne(ligne: str) -> dict | None:
+    """Une ligne du tableau « ## Ordre » : | nom de la vague | 110, 111, ... |"""
+    cases = [c.strip() for c in ligne.strip().strip("|").split("|")]
+    if len(cases) < 2 or not cases[1] or set(cases[0]) <= set("-: ") or cases[0].lower() == "vague":
+        return None
+    numeros = re.findall(r"\d+", re.sub(r"\([^)]*\)", "", cases[1]))
+    return {"nom": nettoyer(cases[0]), "phases": numeros} if numeros else None
+
+
 def roadmap(md: str) -> dict:
     blocs: list[dict] = []
+    vagues: list[dict] = []
     phase = None
+    section = ""
+    horizon = False  # blocs placés sous « # Feuille de route 3 » : à l'horizon, pas commencés
     for ligne in md.splitlines():
+        if ligne.startswith("# ") and "feuille de route" in ligne.lower() and blocs:
+            horizon = True
+            continue
         m = BLOC.match(ligne)
         if m:
-            blocs.append({"lettre": m.group(1), "titre": nettoyer(m.group(2)), "phases": []})
+            blocs.append({"lettre": m.group(1), "titre": nettoyer(m.group(2)), "phases": [], **({"horizon": True} if horizon else {})})
             phase = None
+            continue
+        if ligne.startswith("## ") and not blocs:
+            section = ligne[3:].strip().lower()
+            continue
+        if section == "ordre" and ligne.startswith("|") and not blocs:
+            v = vague_ligne(ligne)
+            if v:
+                vagues.append(v)
             continue
         if ligne.startswith("## ") and blocs:  # « Jalons » ou autre section : fin des blocs
             break
@@ -127,7 +150,7 @@ def roadmap(md: str) -> dict:
             phase["resume"] = resume if len(resume) <= 260 else resume[:257].rsplit(" ", 1)[0] + "…"
     total = sum(len(b["phases"]) for b in blocs)
     faites = sum(1 for b in blocs for p in b["phases"] if p["fait"])
-    return {"total": total, "faites": faites, "blocs": blocs}
+    return {"total": total, "faites": faites, "blocs": blocs, "vagues": vagues}
 
 
 def cle_phase(p: dict) -> tuple:
@@ -156,7 +179,7 @@ def fusionner(actuelle: dict, archive: dict | None) -> dict:
     blocs.extend(par_lettre.values())
     total = sum(len(b["phases"]) for b in blocs)
     faites = sum(1 for b in blocs for p in b["phases"] if p["fait"])
-    return {"total": total, "faites": faites, "blocs": blocs}
+    return {"total": total, "faites": faites, "blocs": blocs, "vagues": actuelle.get("vagues", [])}
 
 
 def main() -> int:

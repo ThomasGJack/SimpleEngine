@@ -10,7 +10,6 @@
     {"expect": {"widget": "1. Choisis ton logiciel"}},
     {"click": "Cursor"},
     {"expect": {"widget": "2. Accepte le branchement"}},
-    {"expect": {"widget": "Essayer la connexion"}},
     {"click": "J'accepte ce changement, et que Cursor modifie mon projet"},
     {"click": "Changer de logiciel"},
     {"expect": {"widget": "1. Choisis ton logiciel"}},

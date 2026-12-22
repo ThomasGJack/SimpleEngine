@@ -174,7 +174,7 @@ Toutes les zones tournent aujourd'hui dans un seul programme, donc sur une seule
 
 ## Rejoindre un serveur
 
-Le bouton **Build** d'un projet en ligne crée `game`, pour les joueurs, et `serveur`, pour l'hébergement. L'adresse rejointe est dans `game/multijoueur.toml` :
+Le bouton **Exporter → Jeu pour ordinateur** d'un projet en ligne crée `game`, pour les joueurs, et `serveur`, pour l'hébergement. L'adresse rejointe est dans `game/multijoueur.toml` :
 
 ```toml
 version = 1

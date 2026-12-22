@@ -13,11 +13,13 @@
 //! `--project` : dossier du projet ou son `.seproj`, dont la scène de départ est ouverte. Un
 //! dossier sans `.seproj` marche aussi (ses assets sont dans `DOSSIER/assets`, sinon
 //! `DOSSIER`).
+//! La configuration MCP est celle de la personne, dans `se_starter::data_dir()/mcp.toml`
+//! (créée au besoin, jeton aléatoire) : la même par l'accueil, un double-clic sur un `.seproj`
+//! ou `--project`, sinon une IA déjà branchée serait refusée. `--mcp-config FICHIER` en
+//! désigne une autre. Le serveur démarre si elle l'active.
 //! `--mcp-lien CLIENT` : pas de fenêtre ; relie un logiciel d'IA à l'éditeur ouvert, par l'entrée
 //! et la sortie standard (`se_mcp::link`, menu Aide > Brancher une IA). Avec `--mcp-dossier D`
 //! (dossier de liaison) et `--mcp-tous-les-outils`.
-//! La configuration MCP est dans `DOSSIER/.simpleengine/mcp.toml` (créée au besoin, jeton
-//! aléatoire) ; le serveur démarre si elle l'active.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -42,6 +44,7 @@ struct Options {
     scene: Option<PathBuf>,
     seconds: Option<f64>,
     detach: Vec<Tab>,
+    mcp_config: Option<PathBuf>,
 }
 
 impl Options {
@@ -52,6 +55,7 @@ impl Options {
             scene: None,
             seconds: None,
             detach: Vec::new(),
+            mcp_config: None,
         };
         let mut args = std::env::args().skip(1);
         while let Some(arg) = args.next() {
@@ -61,6 +65,10 @@ impl Options {
                         .next()
                         .context("--project attend un dossier ou un fichier .seproj")?;
                     options.project = Some(v.into());
+                }
+                "--mcp-config" => {
+                    let v = args.next().context("--mcp-config attend un fichier")?;
+                    options.mcp_config = Some(v.into());
                 }
                 "--new-project" => options.new_project = true,
                 // Phase 86 : ouvre le jeu à travers son kit de mod (seulement ce qui est ouvert).
@@ -102,7 +110,7 @@ impl Options {
                 }
                 other => {
                     bail!(
-                        "option « {other} » inconnue ; options : --project, --new-project, --modkit, --scene, --seconds, --detach"
+                        "option « {other} » inconnue ; options : --project, --new-project, --modkit, --scene, --seconds, --detach, --mcp-config"
                     )
                 }
             }
@@ -121,18 +129,22 @@ fn assets_of(project: &Path) -> PathBuf {
     }
 }
 
-/// État de départ : projet, simple dossier, ou écran d'accueil (deuxième valeur).
-fn open_state(options: &Options) -> Result<(EditorState, bool)> {
+/// État de départ : projet, simple dossier, ou écran d'accueil (deuxième valeur). `data` :
+/// dossier des réglages de la personne (`se_starter::data_dir()`).
+fn open_state(options: &Options, data: &Path) -> Result<(EditorState, bool)> {
+    let mcp_config = options
+        .mcp_config
+        .clone()
+        .unwrap_or_else(|| data.join("mcp.toml"));
     // `--scene` seul : le dossier courant est le projet, comme avant.
     let path = match (&options.project, &options.scene) {
         (Some(path), _) => path.clone(),
         (None, Some(_)) => PathBuf::from("."),
         (None, None) => {
-            let data = se_starter::data_dir();
             let assets = data.join("brouillon/assets");
             std::fs::create_dir_all(&assets)
                 .with_context(|| format!("dossier « {} » impossible à créer", assets.display()))?;
-            return Ok((EditorState::new(assets, data.join("mcp.toml"))?, true));
+            return Ok((EditorState::new(assets, mcp_config)?, true));
         }
     };
     let is_file = path.is_file();
@@ -146,7 +158,15 @@ fn open_state(options: &Options) -> Result<(EditorState, bool)> {
     let assets = project
         .as_ref()
         .map_or_else(|| assets_of(&dir), OpenProject::assets);
-    let mut state = EditorState::new(assets, dir.join(".simpleengine/mcp.toml"))?;
+    let of_project = dir.join(".simpleengine/mcp.toml");
+    if options.mcp_config.is_none() && of_project.is_file() {
+        println!(
+            "MCP : « {} » n'est plus lu, tous les projets partagent « {} » ; --mcp-config pour le reprendre",
+            of_project.display(),
+            mcp_config.display()
+        );
+    }
+    let mut state = EditorState::new(assets, mcp_config)?;
     println!(
         "{} {} — éditeur, projet « {} »",
         se_core::ENGINE_NAME,
@@ -208,7 +228,7 @@ impl App {
             self.ui.detach(tab);
         }
         let mut viewport = Viewport::new(&gfx.gpu, &self.state.assets_root);
-        let bg = editor::theme::color::VIEWPORT;
+        let bg = editor::theme::color::viewport();
         let lin = |c: u8| {
             let c = f64::from(c) / 255.0;
             if c <= 0.04045 {
@@ -731,7 +751,7 @@ fn main() -> Result<()> {
 }
 
 fn run(options: Options) -> Result<()> {
-    let (mut state, welcome) = open_state(&options)?;
+    let (mut state, welcome) = open_state(&options, &se_starter::data_dir())?;
     state.link_dir = se_starter::data_dir();
     state.machine = editor::guides::software::Machine::current();
     if state.mcp_config.enabled {
@@ -775,4 +795,55 @@ fn run(options: Options) -> Result<()> {
         return Err(e);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use se_mcp::McpConfig;
+
+    /// L'IA branchée depuis l'accueil l'est encore quand on ouvre son jeu par double-clic.
+    #[test]
+    fn a_double_clicked_project_keeps_the_mcp_token() {
+        let root = std::env::temp_dir().join(format!("se_double_clic_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (data, game) = (root.join("reglages"), root.join("jeu"));
+        std::fs::create_dir_all(game.join("assets")).unwrap();
+        // Une ancienne configuration du projet ne reprend pas la main.
+        std::fs::create_dir_all(game.join(".simpleengine")).unwrap();
+        McpConfig::load_or_create(&game.join(".simpleengine/mcp.toml")).unwrap();
+        std::fs::write(
+            game.join("jeu.seproj"),
+            "version = 1\nname = \"Jeu\"\nstart_scene = \"depart.sescene\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            game.join("assets/depart.sescene"),
+            "{ \"version\": 1, \"entities\": [] }",
+        )
+        .unwrap();
+        let options = |project: Option<PathBuf>, mcp_config: Option<PathBuf>| Options {
+            project,
+            new_project: false,
+            scene: None,
+            seconds: None,
+            detach: Vec::new(),
+            mcp_config,
+        };
+        let open = |options: Options| open_state(&options, &data).unwrap();
+        let (home, welcome) = open(options(None, None));
+        assert!(welcome);
+        for path in [game.join("jeu.seproj"), game.clone(), game.join("assets")] {
+            let (state, welcome) = open(options(Some(path.clone()), None));
+            assert!(!welcome);
+            assert_eq!(state.mcp_config, home.mcp_config, "{}", path.display());
+        }
+        let other = root.join("autre.toml");
+        let (state, _) = open(options(Some(game), Some(other.clone())));
+        assert_eq!(state.mcp_config_path, other);
+        assert_ne!(state.mcp_config, home.mcp_config);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

@@ -14,12 +14,12 @@ use glam::{DVec3, Quat, Vec2, Vec3};
 use se_audio::AudioEmitter;
 use se_command::EntityId;
 use se_core::{Engine, FixedStep, SessionHooks, SimLod};
-use se_ecs::{Camera3d, EcsError, SerializedComponents, Transform3d};
+use se_ecs::{Camera3d, EcsError, Model3d, SerializedComponents, Transform3d};
 use se_net::{Bot, Player};
 use se_script::{AudioRequest, ScriptActions, ScriptAudio};
 use se_vehicle::{
-    EngineHint, Ground, GroundResource, Seats, Surface, Vehicle, VehicleControls, VehicleHits,
-    VehicleHush, VehicleKind, VehicleParams, VehicleState,
+    EngineHint, Ground, GroundResource, Placed, Seats, Surface, Vehicle, VehicleControls,
+    VehicleHits, VehicleHush, VehicleKind, VehicleParams, VehicleState, Wall,
 };
 
 use crate::driver::{Driver, Traffic, drive, lane};
@@ -28,13 +28,14 @@ use crate::hud::{clock_text, update_hud};
 use crate::scene::{SceneTrack, ground_on, read_track};
 use crate::settings::{RaceGame, RaceMode, TrackPoint};
 use crate::sim::{craft_on_road, grid_place, lap_length, start_line, state_at};
+use crate::solid::SolidProp;
 use crate::state::{
     CameraView, Phase, RaceCamera, RaceCar, RacePiece, RaceProgress, RaceState,
     register_race_components,
 };
 
 /// Actions d'`input.toml` lues par les jeux de voiture.
-pub const ACTIONS: [&str; 7] = [
+pub const ACTIONS: [&str; 10] = [
     "race_left",
     "race_right",
     "race_throttle",
@@ -42,7 +43,27 @@ pub const ACTIONS: [&str; 7] = [
     "race_handbrake",
     "race_respawn",
     "race_camera",
+    "race_lights",
+    "race_indicator_left",
+    "race_indicator_right",
 ];
+
+/// Boutons de conduite tenus, d'après les actions `held` du joueur.
+#[must_use]
+pub fn buttons(held: impl Fn(&str) -> bool) -> u8 {
+    use se_vehicle::controls as c;
+    [
+        ("race_handbrake", c::BUTTON_HANDBRAKE),
+        // Hors course aussi, la touche tenue remet la voiture sur ses roues.
+        ("race_respawn", c::BUTTON_RIGHTING),
+        ("race_lights", c::BUTTON_LIGHTS),
+        ("race_indicator_left", c::BUTTON_INDICATOR_LEFT),
+        ("race_indicator_right", c::BUTTON_INDICATOR_RIGHT),
+    ]
+    .into_iter()
+    .filter(|(name, _)| held(name))
+    .fold(0, |all, (_, bit)| all | bit)
+}
 
 /// Un joueur en réseau demande à être replacé.
 #[derive(bevy_ecs::component::Component, Debug, Clone, Copy)]
@@ -112,6 +133,12 @@ impl Ground for Shared {
     fn surface(&self, x: f32, z: f32) -> Surface {
         self.0.surface(x, z)
     }
+    fn touch(&self, body: &Placed<'_>) -> Option<Wall> {
+        self.0.touch(body)
+    }
+    fn sweep_body(&self, body: &Placed<'_>, delta: Vec3) -> Option<(f32, Wall)> {
+        self.0.sweep_body(body, delta)
+    }
 }
 
 /// Installe les jeux de voiture dans un moteur : composants, véhicules, règles. Sans
@@ -150,7 +177,7 @@ pub fn race_world(world: &mut World) -> Option<Arc<RaceGround>> {
     let SceneTrack {
         game,
         nodes,
-        obstacles,
+        solids,
         digest,
     } = read_track(world)?;
     if let Some(old) = world.get_resource::<RaceWorld>()
@@ -168,7 +195,9 @@ pub fn race_world(world: &mut World) -> Option<Arc<RaceGround>> {
     }
     let track =
         crate::Track::build_unchecked(&nodes, game.closed, game.banking.to_radians()).ok()?;
-    let ground = Arc::new(ground_on(track, &game).with_obstacles(obstacles));
+    let ground = Arc::new(
+        ground_on(track, &game).with_obstacles(solids.iter().flat_map(SolidProp::obstacles)),
+    );
     world.insert_resource(RaceWorld {
         ground: ground.clone(),
         digest,
@@ -196,7 +225,10 @@ pub fn prepared_world(entities: &[SerializedComponents]) -> Option<RaceWorld> {
         } else if let Some(point) = read::<TrackPoint>(c, "TrackPoint") {
             world.spawn((point, place()?));
         } else if let Some(piece) = read::<RacePiece>(c, "RacePiece") {
-            world.spawn((piece, place()?));
+            let mut entity = world.spawn((piece, place()?));
+            if let Some(model) = read::<Model3d>(c, "Model3d") {
+                entity.insert(model);
+            }
         }
     }
     race_world(&mut world)?;
@@ -361,11 +393,7 @@ fn player_controls(world: &World) -> Option<VehicleControls> {
     Some(VehicleControls {
         steer: held("race_right") - held("race_left"),
         throttle: held("race_throttle") - held("race_brake"),
-        buttons: if held("race_handbrake") > 0 {
-            se_vehicle::controls::BUTTON_HANDBRAKE
-        } else {
-            0
-        },
+        buttons: buttons(|name| actions.pressed(name)),
     })
 }
 
