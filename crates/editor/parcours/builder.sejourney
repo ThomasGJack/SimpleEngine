@@ -4,7 +4,7 @@
   "project": "plateforme-2d",
   "steps": [
     {"click": "Build"},
-    {"expect": {"seconds": 180, "file": "dist/game/data.sepak", "console": "build"}},
-    {"expect": {"file": "dist/game/Parcours*"}}
+    {"expect": {"seconds": 180, "file": "dist/Parcours/data.sepak", "console": "build"}},
+    {"expect": {"file": "dist/Parcours/Parcours*"}}
   ]
 }

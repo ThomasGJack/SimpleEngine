@@ -112,6 +112,7 @@ pub enum Target {
     /// Point du monde dans le viewport : `[x, y]` en 2D, `[x, y, z]` en 3D.
     World {
         /// Coordonnées, en mètres.
+        #[serde(deserialize_with = "numbers")]
         world: Vec<f32>,
     },
     /// Entité de la scène, dans le viewport.
@@ -138,6 +139,17 @@ pub enum Target {
         #[serde(default)]
         nth: usize,
     },
+}
+
+/// Nombres d'une cible : avec `arbitrary_precision`, `serde_json` ne sait pas lire un `f32` dans
+/// une énumération sans étiquette.
+fn numbers<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<f32>, D::Error> {
+    let numbers = Vec::<serde_json::Number>::deserialize(deserializer)?;
+    Ok(numbers
+        .iter()
+        .filter_map(serde_json::Number::as_f64)
+        .map(|n| n as f32)
+        .collect())
 }
 
 /// Vérification : chaque champ présent doit être vrai en même temps.
@@ -214,7 +226,81 @@ pub struct Report {
 }
 
 /// Parcours livrés avec le moteur : (identifiant, contenu).
-pub const BUILTIN: &[(&str, &str)] = &[];
+pub const BUILTIN: &[(&str, &str)] = &[
+    ("arbre", include_str!("../parcours/arbre.sejourney")),
+    ("builder", include_str!("../parcours/builder.sejourney")),
+    (
+        "composants",
+        include_str!("../parcours/composants.sejourney"),
+    ),
+    (
+        "creer-annuler-retablir",
+        include_str!("../parcours/creer-annuler-retablir.sejourney"),
+    ),
+    (
+        "deplacer-a-la-souris",
+        include_str!("../parcours/deplacer-a-la-souris.sejourney"),
+    ),
+    (
+        "dupliquer-supprimer",
+        include_str!("../parcours/dupliquer-supprimer.sejourney"),
+    ),
+    (
+        "erreur-de-script",
+        include_str!("../parcours/erreur-de-script.sejourney"),
+    ),
+    (
+        "ia-et-humain",
+        include_str!("../parcours/ia-et-humain.sejourney"),
+    ),
+    (
+        "inspecteur",
+        include_str!("../parcours/inspecteur.sejourney"),
+    ),
+    (
+        "jouer-arreter",
+        include_str!("../parcours/jouer-arreter.sejourney"),
+    ),
+    (
+        "jouer-en-3d",
+        include_str!("../parcours/jouer-en-3d.sejourney"),
+    ),
+    (
+        "ne-rien-perdre",
+        include_str!("../parcours/ne-rien-perdre.sejourney"),
+    ),
+    (
+        "nouveau-projet",
+        include_str!("../parcours/nouveau-projet.sejourney"),
+    ),
+    ("objets-3d", include_str!("../parcours/objets-3d.sejourney")),
+    (
+        "outils-au-clavier",
+        include_str!("../parcours/outils-au-clavier.sejourney"),
+    ),
+    (
+        "ouvrir-un-exemple",
+        include_str!("../parcours/ouvrir-un-exemple.sejourney"),
+    ),
+    ("palette", include_str!("../parcours/palette.sejourney")),
+    (
+        "pause-et-pas-a-pas",
+        include_str!("../parcours/pause-et-pas-a-pas.sejourney"),
+    ),
+    (
+        "reglages-du-jeu",
+        include_str!("../parcours/reglages-du-jeu.sejourney"),
+    ),
+    (
+        "sauver-rouvrir",
+        include_str!("../parcours/sauver-rouvrir.sejourney"),
+    ),
+    (
+        "tous-les-panneaux",
+        include_str!("../parcours/tous-les-panneaux.sejourney"),
+    ),
+    ("vue-3d", include_str!("../parcours/vue-3d.sejourney")),
+];
 
 impl Journey {
     /// Lit un parcours.

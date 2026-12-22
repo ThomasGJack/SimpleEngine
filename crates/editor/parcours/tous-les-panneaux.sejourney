@@ -42,6 +42,6 @@
     {"key": "F1"},
     {"click": "Paramètres"},
     {"click": "IA (MCP)…"},
-    {"expect": {"widget": "Clients autorisés"}}
+    {"expect": {"widget": "CLIENTS AUTORISÉS"}}
   ]
 }

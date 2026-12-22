@@ -11,9 +11,11 @@
     {"click": {"label": "Annuler", "nth": 1}},
     {"expect": {"no_widget": "Ne pas enregistrer", "entities": 25}},
     {"key": "Ctrl+N"},
-    {"click": {"label": "Enregistrer"}},
-    {"expect": {"no_widget": "Ne pas enregistrer", "no_entity": "heros", "unsaved": false}},
+    {"click": "Enregistrer"},
+    {"fill": {"field": {"field": "Nom de la scène"}, "text": "Niveau 2"}},
+    {"expect": {"no_entity": "heros", "unsaved": false}},
     {"click": "Assets"},
+    {"scroll": {"at": {"label": "images/arbre.png"}, "by": -2000}},
     {"double_click": "scenes/niveau1.sescene"},
     {"expect": {"entity": "heros", "no_entity": "caisse"}}
   ]

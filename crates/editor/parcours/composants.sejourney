@@ -6,9 +6,11 @@
   "steps": [
     {"click": "+ Entité"},
     {"click": "+ Ajouter un composant"},
-    {"click": "AudioSource"},
-    {"expect": {"entity": "carré", "component": "AudioSource"}},
+    {"click": "AudioEmitter"},
+    {"expect": {"entity": "carré", "component": "AudioEmitter"}},
     {"key": "Ctrl+Z"},
-    {"expect": {"no_widget": "AUDIOSOURCE", "entity": "carré"}}
+    {"expect": {"no_widget": "AUDIOEMITTER", "entity": "carré"}},
+    {"key": "Ctrl+Y"},
+    {"expect": {"widget": "AUDIOEMITTER"}}
   ]
 }

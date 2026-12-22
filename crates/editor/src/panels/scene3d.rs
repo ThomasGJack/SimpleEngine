@@ -26,11 +26,12 @@ pub(super) struct Drag3d {
 impl Viewer<'_> {
     /// Caméra, sélection et outils de la vue 3D.
     pub(super) fn viewport_3d_ui(&mut self, ui: &Ui, response: &egui::Response, rect: Rect) {
-        self.camera_3d(ui, response, rect);
         let playing = self.state.mode() == crate::state::PlayMode::Playing;
         if !playing {
             self.edit_3d(ui, response, rect);
         }
+        // Après les outils : un objet saisi à cette image ne fait pas tourner la vue.
+        self.camera_3d(ui, response, rect);
         let painter = ui.painter_at(rect);
         if let Some(id) = self.state.selected
             && !playing

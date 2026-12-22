@@ -365,7 +365,13 @@ fn inspector_order(components: &se_ecs::SerializedComponents) -> Vec<(&String, &
 fn color_button(ui: &mut Ui, color: &mut [f32; 4]) -> egui::Response {
     ui.horizontal(|ui| {
         ui.label("Couleur");
-        ui.color_edit_button_rgba_unmultiplied(color)
+        let mut edited = *color;
+        let r = ui.color_edit_button_rgba_unmultiplied(&mut edited);
+        // egui arrondit la couleur en l'affichant : sans réglage, elle doit rester intacte.
+        if r.changed() {
+            *color = edited;
+        }
+        r
     })
     .inner
 }
@@ -447,15 +453,65 @@ fn entity_name(state: &mut EditorState, id: EntityId) -> String {
         .unwrap_or_default()
 }
 
+/// Composants gérés par le moteur pendant la partie (ou par l'arbre de la Hiérarchie) : les ajouter
+/// à la main n'a pas de sens, le menu ne les propose pas.
+const ENGINE_COMPONENTS: [&str; 14] = [
+    "Combatant",
+    "Crafting",
+    "CrowdOutfit",
+    "DialogueState",
+    "DungeonInstance",
+    "Emote",
+    "Held",
+    "Interaction",
+    "Job",
+    "LifeActivity",
+    "Monster",
+    "Parent",
+    "Party",
+    "Terrain",
+];
+
+/// Valeur de départ d'un composant ajouté depuis l'Inspecteur : complète, prête à être réglée.
 fn default_component(name: &str) -> Value {
     match name {
+        "AnimGraph" => json!({"graph": "graphs/humain.json"}),
+        "Animator" => json!({"clip": "idle"}),
+        "AudioEmitter" => json!({"sound": "audio/son.ogg"}),
+        "AudioOccluder" | "ReverbZone" => json!({"size": [4, 3, 4]}),
+        "CityPiece" => json!({"kind": "maison"}),
+        "Collider" => json!({"shape": {"box": {"half_extents": [0.5, 0.5]}}}),
+        "Collider3d" => json!({"shape": {"box": {"half_extents": [0.5, 0.5, 0.5]}}}),
+        "CraftingStation" => json!({"kind": "établi"}),
+        "Creature" => json!({"kind": "loup", "health": 50}),
+        "CreatureSpawner" => json!({"creature": "loup", "max": 3, "every": 30}),
+        "Crop" => json!({"kind": "blé", "growth": 0}),
+        "Estate" => json!({"name": "Maison", "price": 1000}),
+        "GrassField" => json!({"area": [20, 20]}),
+        "Landmark" => json!({"kind": "mairie"}),
+        "LifeObject" => json!({"activities": ["s'asseoir"]}),
+        "Maille" | "Model3d" => json!({"model": "@cube"}),
+        "MusicTrigger" => json!({"state": "exploration"}),
         "Name" => json!("entité"),
+        "NavObstacle" => json!({"shape": {"box": {"half_extents": [0.5, 0.5]}}}),
+        "Needs" => json!({"values": {"faim": 100}}),
+        "Npc" => json!({"brain": "villageois"}),
+        "NpcPlace" => json!({"tag": "maison"}),
+        "Phone" => json!({"number": "0600000000"}),
+        "RealMaterial" => json!({"material": "acier"}),
+        "ResourceNode" => json!({"kind": "arbre", "charges": 5}),
+        "ScatterField" => json!({"model": "@cube", "count": 50, "area": [20, 20]}),
+        "Script" => json!({"path": "nouveau.luau"}),
+        "Shop" => json!({"entries": []}),
+        "Sprite" => json!({"image": client::view::BUILTIN_WHITE}),
+        "SpriteAnimation" => json!({"anim": "images/animation.seanim"}),
+        "Stroll" => json!({"center": [0, 0], "radius": [5, 5], "speed": 1.4}),
         "Transform" => json!({"translation": [0, 0]}),
         "Transform3d" => json!({"translation": [0, 0, 0]}),
-        "Model3d" => json!({"model": "@cube"}),
         "UiLabel" => json!({"text": "Bonjour"}),
-        "Sprite" => json!({"image": client::view::BUILTIN_WHITE}),
-        "Script" => json!({"path": "nouveau.luau"}),
+        "Vegetation" => json!({"species": "chêne"}),
+        "Wallet" => json!({"coins": 100}),
+        "Water" => json!({"size": [20, 20]}),
         _ => json!({}),
     }
 }
@@ -2085,7 +2141,7 @@ impl Viewer<'_> {
             .registry
             .names()
             .into_iter()
-            .filter(|n| !components.contains_key(*n))
+            .filter(|n| !components.contains_key(*n) && !ENGINE_COMPONENTS.contains(n))
             .collect();
         if !missing.is_empty() {
             if !components.contains_key("Script") {
@@ -2658,4 +2714,29 @@ fn list_files(root: &std::path::Path) -> Vec<PathBuf> {
     }
     out.sort();
     out
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    /// Tout composant proposé par « + Ajouter un composant » s'ajoute vraiment.
+    #[test]
+    fn every_offered_component_has_a_valid_default() {
+        let dir = std::env::temp_dir().join("se_panels_defaults");
+        let state = EditorState::new(&dir, dir.join("mcp.json")).unwrap();
+        let registry = &state.engine.registry;
+        let refused: Vec<String> = registry
+            .names()
+            .into_iter()
+            .filter(|name| !ENGINE_COMPONENTS.contains(name))
+            .filter_map(|name| {
+                let raw = default_component(name).to_string();
+                registry.decode(name, &raw).err().map(|e| e.to_string())
+            })
+            .collect();
+        assert!(refused.is_empty(), "{}", refused.join("\n"));
+    }
 }
