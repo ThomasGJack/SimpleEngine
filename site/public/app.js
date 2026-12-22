@@ -197,6 +197,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   menu();
   galerie();
   suivi();
+  if (!$("[data-blocs]")) { depot(await lire("depot.json")); return; } // page secondaire (Aider)
   const [r, rel, d] = await Promise.all([lire("roadmap.json"), lire("releases.json"), lire("depot.json")]);
   roadmap(r);
   telechargements(rel);

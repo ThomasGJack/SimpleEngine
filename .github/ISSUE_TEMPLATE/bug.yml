@@ -26,7 +26,8 @@ body:
     id: version
     attributes:
       label: Version de SimpleEngine
-      placeholder: "v0.1.0, ou le commit (git rev-parse --short HEAD)"
+      description: Elle est affichée sur l'écran d'accueil de l'éditeur. Depuis les sources, donne le commit (git rev-parse --short HEAD).
+      placeholder: "ex. v0.1.0"
     validations:
       required: true
   - type: dropdown
@@ -45,5 +46,4 @@ body:
     id: logs
     attributes:
       label: Logs ou capture d'écran
-      description: Colle les logs de la console ou de get_logs (MCP). Ils seront affichés comme du code.
-      render: text
+      description: Colle les logs de la console ou de get_logs (MCP). Pour ajouter une image, fais-la glisser dans la case. Ne publie jamais le fichier mcp.toml, il contient un jeton secret, et cache ton nom s'il apparaît dans un chemin.
