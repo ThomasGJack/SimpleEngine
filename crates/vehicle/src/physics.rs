@@ -46,6 +46,9 @@ pub fn step(
     ground: &dyn Ground,
     dt: f32,
 ) -> VehicleState {
+    // Phase 113 : le calcul se fait dans le repère du sol, puis revient dans celui du monde.
+    let origin = ground.origin();
+    let state = &state.seen_from(origin);
     let ground: &dyn Ground = &AtLevel {
         ground,
         level: state.position.y,
@@ -77,7 +80,7 @@ pub fn step(
         stop_at_walls(params, state, &mut next, ground);
         hit_walls(params, &mut next, ground);
     }
-    next
+    next.placed_from(origin)
 }
 
 /// Voiture réaliste, mêlée au modèle « arcade » selon `RealCarParams::arcade`.
@@ -809,7 +812,7 @@ pub fn resting_height(params: &VehicleParams, ground: &dyn Ground, at: Vec2) -> 
     }
 }
 
-/// État initial posé au sol en (x, z), orienté `yaw`. Un avion placé à plus de 10 m du sol
+/// État initial posé au sol en (x, z), mesurés depuis [`Ground::origin`], orienté `yaw`. Un avion placé à plus de 10 m du sol
 /// (`altitude`) apparaît en vol, gaz à 70 %, à 1,3 × la vitesse de portance.
 #[must_use]
 pub fn initial_state(
@@ -848,8 +851,11 @@ pub fn initial_state(
         if b.family == VehicleKind::Plane {
             state.throttle = 0.7;
             state.machine.gas = 0.7;
+            // Train rentré s'il rentre : il vole déjà.
+            state.machine.flight.gear = 0.0;
             state.speed = m.stall_speed().unwrap_or(20.0) * 1.5;
-            state.velocity = plane_forward(yaw, 0.0) * state.speed;
+            // Il vole depuis un moment : la masse d'air l'emporte déjà.
+            state.velocity = plane_forward(yaw, 0.0) * state.speed + ground.wind(state.position);
         } else {
             state.throttle = (1.0 / (1.0 + m.hover_margin())).clamp(0.0, 1.0);
         }
@@ -857,7 +863,7 @@ pub fn initial_state(
     if water_depth(ground, at.x, at.y) > 0.05 {
         state.flags |= FLAG_IN_WATER;
     }
-    state
+    state.placed_from(ground.origin())
 }
 
 #[cfg(test)]

@@ -111,7 +111,8 @@ impl Catalog {
         let text = std::fs::read_to_string(&path).map_err(|e| CharacterError::Catalog {
             path: shown.clone(),
             message: format!(
-                "lecture impossible ({e}) ; le régénérer avec tools/blender/personnage_pieces.py"
+                "lecture impossible ({e}) ; l'outil character_create copie les pièces du moteur dans \
+                 le projet"
             ),
         })?;
         Self::from_json(&text, &shown)

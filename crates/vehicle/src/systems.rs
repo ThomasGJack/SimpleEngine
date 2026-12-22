@@ -34,8 +34,7 @@ fn is_network_driver(world: &World, driver: Option<Entity>) -> bool {
 /// Eau et neige sur la route (0 à 1 chacune), d'après la météo de la scène.
 #[must_use]
 pub fn road_weather(world: &World) -> (f32, f32) {
-    // Une seule entité porte la météo ; en cas de doute, la première.
-    let Some(sky) = world.iter_entities().find_map(|e| e.get::<Environment>()) else {
+    let Some(sky) = crate::solid::only::<Environment>(world) else {
         return (0.0, 0.0);
     };
     let wet = match sky.weather {
@@ -46,16 +45,14 @@ pub fn road_weather(world: &World) -> (f32, f32) {
     (wet, sky.snow.clamp(0.0, 1.0))
 }
 
-/// Avance un véhicule d'un pas : écrit `VehicleState` et `Transform3d`.
-pub fn apply_step(world: &mut World, entity: Entity, input: MoveInput, dt: f32) {
-    let Some(vehicle) = world.get::<Vehicle>(entity).cloned() else {
-        return;
-    };
+/// Véhicule prêt pour son pas : sa sorte et son état, une fois compté le choc rendu par les
+/// objets poussés pendant le dernier pas de la physique.
+fn ready(world: &mut World, entity: Entity) -> Option<(Vehicle, VehicleState)> {
+    let vehicle = world.get::<Vehicle>(entity).cloned()?;
     let mut state = world
         .get::<VehicleState>(entity)
         .copied()
         .unwrap_or_default();
-    // Choc rendu par les objets poussés pendant le dernier pas de la physique.
     let impulse = world
         .get_resource_mut::<Physics3d>()
         .map_or(Vec3::ZERO, |mut p| p.take_reaction(entity));
@@ -71,16 +68,59 @@ pub fn apply_step(world: &mut World, entity: Entity, input: MoveInput, dt: f32) 
         // Dans l'état, donc envoyée au conducteur : il prédit avec la même route mouillée.
         (state.car.wet, state.car.snow) = road_weather(world);
     }
-    let ground = WorldGround::new(world, Some(entity));
-    let next = step(&vehicle.params, &state, input, &ground, dt);
+    Some((vehicle, state))
+}
+
+/// Écrit l'état d'un véhicule après son pas : `VehicleState` et `Transform3d`.
+fn settle(world: &mut World, entity: Entity, state: VehicleState) {
     let mut e = world.entity_mut(entity);
     let base = e.get::<Transform3d>().copied().unwrap_or_default();
-    e.insert((next, next.transform(&base)));
+    e.insert((state, state.transform(&base)));
+}
+
+/// Avance un véhicule d'un pas : écrit `VehicleState` et `Transform3d`.
+pub fn apply_step(world: &mut World, entity: Entity, input: MoveInput, dt: f32) {
+    let Some((vehicle, state)) = ready(world, entity) else {
+        return;
+    };
+    let ground = WorldGround::around(world, Some(entity), state.exact());
+    let next = step(&vehicle.params, &state, input, &ground, dt);
+    settle(world, entity, next);
+}
+
+/// Pas d'un véhicule sans conducteur réseau, calculé sans rien écrire dans le monde.
+struct Job {
+    entity: Entity,
+    vehicle: Vehicle,
+    state: VehicleState,
+    ai: Option<VehicleAi>,
+    input: MoveInput,
+    substeps: u32,
+    dt: f32,
+}
+
+impl Job {
+    fn run(&mut self, world: &World) {
+        if let Some(ai) = &mut self.ai {
+            let ground = WorldGround::new(world, Some(self.entity));
+            self.input = ai_input(ai, &self.vehicle.params, &self.state, &ground);
+        }
+        for _ in 0..self.substeps {
+            let ground = WorldGround::around(world, Some(self.entity), self.state.exact());
+            self.state = step(
+                &self.vehicle.params,
+                &self.state,
+                self.input,
+                &ground,
+                self.dt,
+            );
+        }
+    }
 }
 
 /// Système exclusif : chaque véhicule sans conducteur réseau avance d'un pas (bot, entrée
 /// locale `VehicleControls` ou entrée neutre), dans l'ordre des `EntityId` (déterministe),
-/// puis les passagers sont posés à leur place. Les places d'occupants disparus sont libérées.
+/// puis les passagers sont posés à leur place. Les pas se calculent sur plusieurs fils. Les places d'occupants disparus sont libérées.
 pub fn vehicle_step_system(world: &mut World) {
     let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
     ensure_vehicle_bodies(world);
@@ -103,6 +143,7 @@ pub fn vehicle_step_system(world: &mut World) {
         .map(|(e, id)| (*id, e))
         .collect();
     vehicles.sort_unstable_by_key(|(id, _)| *id);
+    let mut jobs = Vec::new();
     for (id, entity) in vehicles {
         let Some(vehicle) = world.get::<Vehicle>(entity).cloned() else {
             continue;
@@ -136,32 +177,35 @@ pub fn vehicle_step_system(world: &mut World) {
         if ticks == 0 {
             continue;
         }
-        let state = world
-            .get::<VehicleState>(entity)
-            .copied()
-            .unwrap_or_default();
-        let input = if let Some(mut ai) = world.get::<VehicleAi>(entity).copied() {
-            let input = ai_input(
-                &mut ai,
-                &vehicle.params,
-                &state,
-                &WorldGround::new(world, Some(entity)),
-            );
-            world.entity_mut(entity).insert(ai);
-            input
-        } else {
-            world
-                .get::<VehicleControls>(entity)
-                .map_or_else(MoveInput::default, |c| c.input())
+        let Some((vehicle, state)) = ready(world, entity) else {
+            continue;
         };
         let substeps = ticks.div_ceil(MAX_LOD_SUBSTEP_TICKS);
-        let sub_dt = dt * ticks as f32 / substeps as f32;
-        for _ in 0..substeps {
-            apply_step(world, entity, input, sub_dt);
+        jobs.push(Job {
+            entity,
+            vehicle,
+            state,
+            ai: world.get::<VehicleAi>(entity).copied(),
+            input: world
+                .get::<VehicleControls>(entity)
+                .map_or_else(MoveInput::default, |c| c.input()),
+            substeps,
+            dt: dt * ticks as f32 / substeps as f32,
+        });
+    }
+    // Un véhicule ne lit que le décor fixe et le vent, jamais ses voisins : l'ordre et le
+    // nombre de fils ne changent rien au résultat.
+    let shared = &*world;
+    se_core::par_for_each_mut(&mut jobs, 4, |_, job| job.run(shared));
+    for job in jobs {
+        settle(world, job.entity, job.state);
+        if let Some(ai) = job.ai {
+            world.entity_mut(job.entity).insert(ai);
         }
     }
     vehicle_collisions(world, dt);
     place_passengers(world);
+    crate::wash::update_washes(world, |_| 0.0);
 }
 
 /// Pose chaque passager (`Seated`) à sa place dans son véhicule ; un passager dont le
@@ -186,7 +230,7 @@ pub fn place_passengers(world: &mut World) {
                 let pose = seat_transform(vehicle, state, usize::from(s.seat));
                 let mut e = world.entity_mut(entity);
                 if let Some(mut t) = e.get_mut::<Transform3d>() {
-                    t.translation = pose.translation;
+                    t.set_position(pose.position());
                     t.rotation = pose.rotation;
                 } else {
                     e.insert(pose);

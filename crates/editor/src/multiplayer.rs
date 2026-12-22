@@ -85,6 +85,10 @@ fn forward(child: &mut Child, who: &str, tx: &Sender<(Severity, String)>) {
         let (tx, who) = (tx.clone(), who.to_owned());
         std::thread::spawn(move || {
             for line in BufReader::new(stream).lines().map_while(Result::ok) {
+                // Mesures régulières du serveur : elles cacheraient les messages du jeu.
+                if line.starts_with("tick ") {
+                    continue;
+                }
                 if tx.send((severity, format!("[{who}] {line}"))).is_err() {
                     break;
                 }

@@ -8,6 +8,7 @@ use se_render::{
 };
 
 use crate::draw::Color;
+use crate::font::Ink;
 use crate::shape::TextRequest;
 use crate::transition::Effect;
 use crate::{DrawCmd, Picture, Rect, RichText, Ui, UiError};
@@ -49,7 +50,7 @@ impl TextureLoader for OffscreenRenderer {
 }
 
 /// Texte, pixels par unité (bits) et couleur de base.
-type TextKey = (TextRequest, u32, [u8; 3]);
+type TextKey = (TextRequest, u32, Ink);
 
 #[derive(Clone, Copy)]
 struct CachedText {
@@ -85,6 +86,14 @@ impl CachedText {
 }
 
 /// Couleur linéaire → sRGB sur 8 bits (pixels d'une image).
+/// Image blanche, teintée de `color` au dessin.
+fn tinted(color: Color) -> Ink {
+    Ink {
+        dark: Ink::is_dark(to_srgb8(color)),
+        ..Ink::WHITE
+    }
+}
+
 fn to_srgb8([r, g, b, _]: Color) -> [u8; 3] {
     [r, g, b].map(|c| {
         let c = c.clamp(0.0, 1.0);
@@ -254,7 +263,7 @@ impl UiRenderer {
                         continue;
                     }
                     let request = TextRequest::line(RichText::plain(text), size);
-                    let cached = self.text(loader, ui, request, px_per_unit, [255; 3])?;
+                    let cached = self.text(loader, ui, request, px_per_unit, tinted(color))?;
                     sprites.push(cached.sprite(&rect, px_per_unit, color, &world_center, to_world));
                 }
                 DrawCmd::Paragraph {
@@ -270,9 +279,15 @@ impl UiRenderer {
                         .right(right && wrap);
                     // Une seule couleur : l'image est blanche et teintée, comme un texte simple.
                     let (base, tint) = if colored {
-                        (to_srgb8(color), [1.0, 1.0, 1.0, color[3]])
+                        (
+                            Ink {
+                                base: to_srgb8(color),
+                                dark: false,
+                            },
+                            [1.0, 1.0, 1.0, color[3]],
+                        )
                     } else {
-                        ([255; 3], color)
+                        (tinted(color), color)
                     };
                     let layout = ui.font().layout(&request);
                     if !layout.glyphs.is_empty() {
@@ -395,14 +410,14 @@ impl UiRenderer {
         ui: &Ui,
         request: TextRequest,
         px_per_unit: f32,
-        base: [u8; 3],
+        ink: Ink,
     ) -> Result<CachedText, UiError> {
-        let key = (request, px_per_unit.to_bits(), base);
+        let key = (request, px_per_unit.to_bits(), ink);
         if let Some(cached) = self.texts.get_mut(&key) {
             cached.used = true;
             return Ok(*cached);
         }
-        let drawn = ui.font().draw(&key.0, base, px_per_unit)?;
+        let drawn = ui.font().draw(&key.0, ink, px_per_unit)?;
         let texture = match self.free.pop() {
             Some(id) => {
                 loader.replace_texture(id, &drawn.image)?;

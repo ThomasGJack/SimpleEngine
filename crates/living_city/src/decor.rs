@@ -177,5 +177,6 @@ fn plane_transform(flight: &Flight) -> Transform3d {
         translation: pose.position,
         rotation: Vec3::new(0.0, pose.yaw_degrees, pose.roll_degrees),
         scale: Vec3::splat(2.5),
+        ..Transform3d::IDENTITY
     }
 }

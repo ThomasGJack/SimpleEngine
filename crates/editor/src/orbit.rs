@@ -1,6 +1,6 @@
 //! Caméra libre de la vue 3D de l'éditeur : elle tourne autour d'un point.
 
-use glam::{Vec2, Vec3};
+use glam::{DVec3, Vec2, Vec3};
 use se_render::Camera3d;
 
 /// Inclinaison maximale (radians), juste avant la verticale.
@@ -9,8 +9,8 @@ const MAX_PITCH: f32 = 1.55;
 /// Caméra en orbite autour de [`Self::target`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Orbit {
-    /// Point regardé.
-    pub target: Vec3,
+    /// Point regardé, dans le monde.
+    pub target: DVec3,
     /// Angle autour de la verticale, en radians (0 : l'œil est vers +Z).
     pub yaw: f32,
     /// Hauteur de l'œil, en radians (0 : à l'horizontale).
@@ -23,18 +23,18 @@ pub struct Orbit {
 
 impl Default for Orbit {
     fn default() -> Self {
-        Self::from_camera(&Camera3d::default())
+        Self::from_camera(&Camera3d::default(), DVec3::ZERO)
     }
 }
 
 impl Orbit {
-    /// Même point de vue que `camera`.
+    /// Même point de vue que `camera`, mesurée depuis le point `origin` du monde.
     #[must_use]
-    pub fn from_camera(camera: &Camera3d) -> Self {
+    pub fn from_camera(camera: &Camera3d, origin: DVec3) -> Self {
         let offset = camera.position - camera.target;
         let distance = offset.length().max(0.1);
         Self {
-            target: camera.target,
+            target: camera.target.as_dvec3() + origin,
             yaw: offset.x.atan2(offset.z),
             pitch: (offset.y / distance)
                 .clamp(-1.0, 1.0)
@@ -45,15 +45,24 @@ impl Orbit {
         }
     }
 
-    /// Caméra du rendu.
-    #[must_use]
-    pub fn camera(&self) -> Camera3d {
+    /// Du point regardé vers l'œil.
+    fn offset(&self) -> Vec3 {
         let (sy, cy) = self.yaw.sin_cos();
         let (sp, cp) = self.pitch.sin_cos();
-        let mut camera = Camera3d::look_at(
-            self.target + Vec3::new(sy * cp, sp, cy * cp) * self.distance,
-            self.target,
-        );
+        Vec3::new(sy * cp, sp, cy * cp) * self.distance
+    }
+
+    /// Position de l'œil dans le monde.
+    #[must_use]
+    pub fn eye(&self) -> DVec3 {
+        self.target + self.offset().as_dvec3()
+    }
+
+    /// Caméra du rendu, mesurée depuis le point `origin` du monde.
+    #[must_use]
+    pub fn camera(&self, origin: DVec3) -> Camera3d {
+        let target = (self.target - origin).as_vec3();
+        let mut camera = Camera3d::look_at(target + self.offset(), target);
         camera.fov_y = self.fov_y;
         camera.near = (self.distance * 0.01).clamp(0.02, 0.5);
         camera.far = (self.distance * 20.0).max(500.0);
@@ -68,12 +77,12 @@ impl Orbit {
 
     /// Déplace la vue dans son plan ; `height` : hauteur de la vue à l'écran, en points.
     pub fn pan(&mut self, delta: Vec2, height: f32) {
-        let camera = self.camera();
+        let camera = self.camera(self.target);
         let forward = (camera.target - camera.position).normalize_or_zero();
         let right = forward.cross(Vec3::Y).normalize_or_zero();
         let up = right.cross(forward);
         let scale = 2.0 * self.distance * (self.fov_y * 0.5).tan() / height.max(1.0);
-        self.target += (up * delta.y - right * delta.x) * scale;
+        self.target += ((up * delta.y - right * delta.x) * scale).as_dvec3();
     }
 
     /// Rapproche (`factor` < 1) ou éloigne l'œil.
@@ -81,9 +90,9 @@ impl Orbit {
         self.distance = (self.distance * factor).clamp(0.2, 5_000.0);
     }
 
-    /// Cadre la boîte `min`–`max` sans changer d'angle.
-    pub fn frame(&mut self, min: Vec3, max: Vec3) {
-        self.target = (min + max) * 0.5;
+    /// Cadre la boîte `min`–`max`, mesurée depuis `origin`, sans changer d'angle.
+    pub fn frame(&mut self, min: Vec3, max: Vec3, origin: DVec3) {
+        self.target = ((min + max) * 0.5).as_dvec3() + origin;
         let radius = ((max - min).length() * 0.5).max(0.5);
         self.distance = (radius / (self.fov_y * 0.5).sin()).clamp(0.2, 5_000.0);
     }
@@ -122,14 +131,14 @@ mod tests {
     #[test]
     fn keeps_the_point_of_view_of_a_camera() {
         let camera = Camera3d::look_at(Vec3::new(3.0, 7.0, 18.0), Vec3::new(0.0, 1.0, 8.0));
-        let same = Orbit::from_camera(&camera).camera();
+        let same = Orbit::from_camera(&camera, DVec3::ZERO).camera(DVec3::ZERO);
         assert!((same.position - camera.position).length() < 1e-3);
         assert!((same.target - camera.target).length() < 1e-3);
     }
 
     #[test]
     fn ray_and_projection_agree() {
-        let camera = Orbit::default().camera();
+        let camera = Orbit::default().camera(DVec3::ZERO);
         let point = Vec3::new(1.0, 0.5, -1.0);
         let ndc = project(&camera, point, 1.6).unwrap();
         let (origin, direction) = ray(&camera, ndc, 1.6);
@@ -143,9 +152,9 @@ mod tests {
     fn framing_shows_the_whole_box() {
         let mut orbit = Orbit::default();
         let (min, max) = (Vec3::new(10.0, 0.0, 10.0), Vec3::new(14.0, 3.0, 12.0));
-        orbit.frame(min, max);
+        orbit.frame(min, max, DVec3::ZERO);
         for corner in [min, max, Vec3::new(min.x, max.y, max.z)] {
-            let p = project(&orbit.camera(), corner, 1.0).unwrap();
+            let p = project(&orbit.camera(DVec3::ZERO), corner, 1.0).unwrap();
             assert!(p.abs().max_element() <= 1.0, "{p}");
         }
     }

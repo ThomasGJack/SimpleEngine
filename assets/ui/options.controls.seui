@@ -73,7 +73,7 @@
                           {
                             "type": "text",
                             "text": "LB",
-                            "size": 10,
+                            "size": 12,
                             "color": "text"
                           }
                         ]
@@ -93,7 +93,7 @@
                           {
                             "type": "text",
                             "text": "RB",
-                            "size": 10,
+                            "size": 12,
                             "color": "text"
                           }
                         ]
@@ -240,7 +240,7 @@
                         {
                           "type": "text",
                           "text": "LS ↑",
-                          "size": 10,
+                          "size": 12,
                           "color": "text"
                         }
                       ]
@@ -280,7 +280,7 @@
                         {
                           "type": "text",
                           "text": "LS clic",
-                          "size": 10,
+                          "size": 12,
                           "color": "text"
                         }
                       ]
@@ -320,7 +320,7 @@
                         {
                           "type": "text",
                           "text": "A",
-                          "size": 10,
+                          "size": 12,
                           "color": "text"
                         }
                       ]
@@ -372,7 +372,7 @@
                         {
                           "type": "text",
                           "text": "X",
-                          "size": 10,
+                          "size": 12,
                           "color": "text"
                         }
                       ]
@@ -412,7 +412,7 @@
                         {
                           "type": "text",
                           "text": "Y",
-                          "size": 10,
+                          "size": 12,
                           "color": "text"
                         }
                       ]
@@ -452,7 +452,7 @@
                         {
                           "type": "text",
                           "text": "LB",
-                          "size": 10,
+                          "size": 12,
                           "color": "text"
                         }
                       ]
@@ -492,7 +492,7 @@
                         {
                           "type": "text",
                           "text": "—",
-                          "size": 10,
+                          "size": 12,
                           "color": "text"
                         }
                       ]

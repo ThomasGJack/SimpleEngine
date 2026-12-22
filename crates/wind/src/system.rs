@@ -5,13 +5,13 @@ use std::thread::JoinHandle;
 use std::time::Instant;
 
 use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{Has, QueryState, With, Without};
+use bevy_ecs::query::{QueryState, With, Without};
 use bevy_ecs::resource::Resource;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_core::{Engine, FixedStep, SessionHooks};
-use se_ecs::{AttachedTo, EntityId, Environment, Transform3d, WindBlocker, WindSource};
+use se_ecs::{AttachedTo, EntityId, Environment, LivingSky, Transform3d, WindBlocker, WindSource};
 use se_liquid::LiquidReport;
 use se_physics::{
     BodyKind, CharacterController, Collider3d, ColliderShape3d, ExternalForce3d, Physics3d,
@@ -19,10 +19,10 @@ use se_physics::{
 };
 use serde::Serialize;
 
-use crate::drag::Airfoil;
+use crate::drag::{Airfoil, FreeBody};
 use crate::field::{Ambient, WindField};
-use crate::flow::{FlowLimits, FlowMap, Layout, flat_ground};
-use crate::source::Placed;
+use crate::flow::{FlowLimits, FlowMap, FlowTask, Layout, advance, finish, flat_ground};
+use crate::source::{Placed, RotorWashes};
 
 /// Directions de vent qui ont leur carte d'abri (une tous les 10°).
 const HEADINGS: f32 = 36.0;
@@ -82,7 +82,13 @@ struct Job {
     key: Key,
     /// Tick où la carte entre en service : le même à chaque relecture d'une session.
     ready: u64,
-    thread: JoinHandle<(FlowMap, f32)>,
+    work: Work,
+}
+
+enum Work {
+    Thread(JoinHandle<(FlowMap, f32)>),
+    /// Sans fil disponible (navigateur) : un morceau à chaque image.
+    Pieces(FlowTask),
 }
 
 /// Cache du vent, refait depuis l'ECS.
@@ -102,6 +108,7 @@ struct WindCache {
     job: Option<Job>,
     sources: Arc<Vec<Placed>>,
     placed: Vec<Placed>,
+    washes: Arc<Vec<Placed>>,
     pushes: Vec<(Entity, Option<(Vec3, Vec3)>)>,
     /// Objets posés qui tiennent malgré les pires rafales, dans l'ordre de la requête, avec le
     /// souffle local (m/s) qu'ils supportent en plus.
@@ -124,6 +131,7 @@ pub fn install_wind(engine: &mut Engine) {
         .reset("wind", |world, _| {
             world.insert_resource(WindCache::default());
             world.remove_resource::<WindField>();
+            world.remove_resource::<RotorWashes>();
         });
     // L'ordre des appels ne suffit pas : l'ordonnanceur ne le garantit pas.
     engine.add_fixed_systems(
@@ -139,8 +147,11 @@ type Movable = (
     &'static RigidBody3d,
     &'static Collider3d,
     &'static Transform3d,
-    Has<ExternalForce3d>,
+    Option<&'static ExternalForce3d>,
 );
+
+/// Météo de la scène, et ses nuages s'ils vivent.
+type Air = (&'static Environment, Option<&'static LivingSky>);
 
 /// Tout ce qui décide qu'un objet posé tient face au vent. Tant que rien ne change, la réponse
 /// du tick précédent vaut encore.
@@ -168,7 +179,7 @@ struct Climate {
 /// Système exclusif : le champ de vent, puis la poussée de chaque corps dynamique.
 pub fn wind_step(
     world: &mut World,
-    environments: &mut QueryState<&'static Environment>,
+    environments: &mut QueryState<Air>,
     sources: &mut QueryState<(&'static WindSource, &'static Transform3d)>,
     bodies: &mut QueryState<Movable, Without<AttachedTo>>,
 ) {
@@ -219,13 +230,34 @@ pub fn refresh_field(world: &mut World) {
     refresh(world, &mut environments, &mut sources);
 }
 
+/// `true` tant que le vent de `world` se met en place : décor pas encore lu, ou carte d'abri en
+/// cours de calcul.
+#[must_use]
+pub fn is_settling(world: &World) -> bool {
+    world
+        .get_resource::<WindField>()
+        .is_some_and(|f| !f.is_calm())
+        && world
+            .get_resource::<WindCache>()
+            .is_none_or(|c| c.map.is_none() || c.job.is_some())
+}
+
 fn refresh(
     world: &mut World,
-    environments: &mut QueryState<&'static Environment>,
+    environments: &mut QueryState<Air>,
     sources: &mut QueryState<(&'static WindSource, &'static Transform3d)>,
 ) {
-    let environment = environments.query(world).iter().next().copied();
-    let any_source = !sources.query(world).is_empty();
+    let (environment, outflows) = environments
+        .query(world)
+        .iter()
+        .next()
+        .map_or((None, Vec::new()), |(env, sky)| {
+            (Some(*env), sky.map_or_else(Vec::new, se_sky::outflows))
+        });
+    let blowing = world
+        .get_resource::<RotorWashes>()
+        .is_some_and(|w| !w.0.is_empty());
+    let any_source = blowing || !sources.query(world).is_empty();
     if environment.is_none() && !any_source {
         if world.contains_resource::<WindField>() {
             world.remove_resource::<WindField>();
@@ -260,6 +292,15 @@ fn refresh(
     if *cache.sources != cache.placed {
         cache.sources = Arc::new(cache.placed.clone());
     }
+    let washes: Vec<Placed> = world
+        .get_resource::<RotorWashes>()
+        .into_iter()
+        .flat_map(|w| &w.0)
+        .filter_map(|w| Placed::wash(w, cache.ground_at(w.position)))
+        .collect();
+    if *cache.washes != washes {
+        cache.washes = Arc::new(washes);
+    }
     let map = cache.map.as_ref().and_then(|(_, map)| map.clone());
     let fading = cache.fading.as_ref().and_then(|(old, end)| {
         let left = end.saturating_sub(cache.tick);
@@ -274,7 +315,9 @@ fn refresh(
         map,
         fading,
         Arc::clone(&cache.sources),
-    );
+        Arc::clone(&cache.washes),
+    )
+    .with_outflows(outflows);
     world.insert_resource(field);
     world.insert_resource(cache);
 }
@@ -282,7 +325,7 @@ fn refresh(
 /// Empreinte du décor (FNV) : change dès qu'un morceau bouge, apparaît ou disparaît.
 fn signature(scenery: &[Scenery3d]) -> u64 {
     let mut hash = 0xcbf2_9ce4_8422_2325u64;
-    let mut feed = |x: f32| {
+    let mut feed = |x: f64| {
         // Au centimètre près : un client reçoit des positions arrondies.
         let q = (x * 100.0).round() as i64 as u64;
         hash = (hash ^ q).wrapping_mul(0x0100_0000_01b3);
@@ -373,17 +416,32 @@ impl WindCache {
         patient: bool,
     ) {
         // Un client affiche : il prend la carte dès qu'elle est prête, sans jamais l'attendre.
-        if self.job.as_ref().is_some_and(|j| match patient {
-            true => j.thread.is_finished(),
-            false => self.tick >= j.ready,
-        }) && let Some(job) = self.job.take()
-        {
-            // Un fil interrompu laisse le vent sans abri plutôt que d'arrêter la partie.
-            let map = job.thread.join().ok().map(|(map, ms)| {
-                self.report.map_ms = ms;
-                Arc::new(map)
-            });
-            self.adopt(job.key, map);
+        if let Some(mut job) = self.job.take() {
+            let due = !patient && self.tick >= job.ready;
+            let done = match job.work {
+                Work::Thread(thread) if due || patient && thread.is_finished() => {
+                    // Un fil interrompu laisse le vent sans abri plutôt que d'arrêter la partie.
+                    Ok(thread.join().ok().map(|(map, ms)| {
+                        self.report.map_ms = ms;
+                        map
+                    }))
+                }
+                Work::Pieces(task) if due => Ok(Some(finish(task))),
+                Work::Pieces(mut task) => match advance(&mut task) {
+                    Some(map) if patient => Ok(Some(map)),
+                    // Le serveur change de carte à un tick fixé d'avance.
+                    Some(map) => Err(Work::Pieces(Box::pin(std::future::ready(map)))),
+                    None => Err(Work::Pieces(task)),
+                },
+                thread => Err(thread),
+            };
+            match done {
+                Ok(map) => self.adopt(job.key, map.map(Arc::new)),
+                Err(work) => {
+                    job.work = work;
+                    self.job = Some(job);
+                }
+            }
         }
         let blowing = ambient.wind.length_squared() > 0.0;
         if self.tick < 2 || !blowing && !any_source {
@@ -414,7 +472,7 @@ impl WindCache {
         let scenery = Arc::clone(&self.scenery);
         let compute = move || {
             let started = Instant::now();
-            let map = FlowMap::solve(layout.fill(&scenery), wanted.heading, wanted.roughness);
+            let map = finish(layout.solve(scenery, wanted.heading, wanted.roughness));
             (map, started.elapsed().as_secs_f32() * 1000.0)
         };
         self.report.maps += 1;
@@ -428,18 +486,22 @@ impl WindCache {
         let spawned = std::thread::Builder::new()
             .name("vent".to_owned())
             .spawn(compute);
-        match spawned {
-            Ok(thread) => {
-                self.job = Some(Job {
-                    key: wanted,
-                    ready,
-                    thread,
-                });
-                self.report.computing = true;
+        let work = match spawned {
+            Ok(thread) => Work::Thread(thread),
+            Err(_) => {
+                let Some(layout) = Layout::new(&self.scenery, limits) else {
+                    return;
+                };
+                let scenery = Arc::clone(&self.scenery);
+                Work::Pieces(layout.solve(scenery, wanted.heading, wanted.roughness))
             }
-            // Plus de fil disponible : le vent reste sans abri jusqu'au prochain changement.
-            Err(_) => self.adopt(wanted, None),
-        }
+        };
+        self.job = Some(Job {
+            key: wanted,
+            ready,
+            work,
+        });
+        self.report.computing = true;
     }
 
     fn adopt(&mut self, key: Key, map: Option<Arc<FlowMap>>) {
@@ -459,8 +521,8 @@ fn collect_pushes(
     let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
     let gravity = world
         .get_resource::<Physics3dConfig>()
-        .map_or(se_physics::DEFAULT_GRAVITY_3D, |c| c.gravity)
-        .length();
+        .map_or(se_physics::DEFAULT_GRAVITY_3D, |c| c.gravity);
+    let (down, gravity) = (gravity, gravity.length());
     let wet = world
         .get_resource::<LiquidReport>()
         .map_or(&[][..], |r| &r.bodies[..]);
@@ -479,6 +541,8 @@ fn collect_pushes(
     }
     let bodies = bodies.query(world);
     for (rank, (entity, id, body, collider, t, forced)) in bodies.iter().enumerate() {
+        let other = forced.map_or(Vec3::ZERO, |f| f.force);
+        let forced = forced.is_some();
         // Ce qui trempe flotte ou glisse sur le fond : rien ne le retient.
         let submerged = id
             .filter(|_| !wet.is_empty())
@@ -571,7 +635,18 @@ fn collect_pushes(
                 continue;
             }
         }
-        let push = foil.push_during(rotation, relative, body.angular_velocity, mass, gap, dt);
+        // Posé, le sol annule déjà ces forces.
+        let gain = if resting {
+            Vec3::ZERO
+        } else {
+            (down * body.gravity_scale + other / mass) * dt
+        };
+        let free = FreeBody {
+            spin: body.angular_velocity,
+            mass,
+            gain,
+        };
+        let push = foil.push_during(rotation, relative, free, gap, dt);
         cache
             .pushes
             .push((entity, Some((push.force * dry, push.torque * dry))));

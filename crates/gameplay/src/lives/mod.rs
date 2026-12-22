@@ -28,7 +28,7 @@ pub(crate) use system::LivesCursor;
 
 use bevy_ecs::component::Component;
 use se_command::EntityId;
-use se_ecs::{ComponentRegistry, link_id, link_id_keys, link_ids};
+use se_ecs::{ComponentRegistry, each, link_id, link_id_keys, link_ids};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -272,6 +272,17 @@ pub struct Alert {
     pub until: Option<f64>,
     /// Fait correspondant dans la chronique.
     pub fact: u64,
+    /// Feu simulé (phase 154) : objets en flammes en ce moment.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub burning: Vec<EntityId>,
+    /// Feu simulé : nombre d'objets qui ont pris feu ; 0 pour une alerte donnée par le jeu.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub caught: u32,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // Signature voulue par serde.
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// Chronique de la ville (entité unique) : ce qui s'est vraiment passé, et les alertes.
@@ -338,6 +349,9 @@ pub(crate) fn link(registry: &mut ComponentRegistry) {
             for key in ["who", "victim", "place"] {
                 link_id(f.get_mut(key), map);
             }
+        }
+        for alert in each(v.get_mut("alerts")) {
+            link_ids(alert.get_mut("burning"), map);
         }
     });
     registry.link_entities(Relationships::NAME, |v, map| {

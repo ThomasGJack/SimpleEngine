@@ -10,11 +10,11 @@ use bevy_ecs::query::With;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::world::World;
-use glam::{Quat, Vec2, Vec3};
+use glam::{DVec3, Quat, Vec2, Vec3};
 use se_audio::AudioEmitter;
 use se_command::EntityId;
 use se_core::{Engine, FixedStep, SessionHooks, SimLod};
-use se_ecs::{Camera3d, EcsError, Transform3d};
+use se_ecs::{Camera3d, EcsError, SerializedComponents, Transform3d};
 use se_net::{Bot, Player};
 use se_script::{AudioRequest, ScriptActions, ScriptAudio};
 use se_vehicle::{
@@ -26,10 +26,11 @@ use crate::driver::{Driver, Traffic, drive};
 use crate::ground::RaceGround;
 use crate::hud::{clock_text, update_hud};
 use crate::scene::{SceneTrack, read_track};
-use crate::settings::{RaceGame, RaceMode};
+use crate::settings::{RaceGame, RaceMode, TrackPoint};
 use crate::sim::{car_on_road, grid_place, lap_length, start_line, state_at};
 use crate::state::{
-    CameraView, Phase, RaceCamera, RaceCar, RaceProgress, RaceState, register_race_components,
+    CameraView, Phase, RaceCamera, RaceCar, RacePiece, RaceProgress, RaceState,
+    register_race_components,
 };
 
 /// Actions d'`input.toml` lues par les jeux de voiture.
@@ -161,6 +162,35 @@ pub fn race_world(world: &mut World) -> Option<Arc<RaceGround>> {
     });
     world.insert_resource(GroundResource::new(Shared(ground.clone())));
     Some(ground)
+}
+
+/// Sol d'une course décrite par ses composants, calculé d'avance et sans monde : un autre fil
+/// peut le faire. `None` si un composant est illisible ou le tracé impossible.
+#[must_use]
+pub fn prepared_world(entities: &[SerializedComponents]) -> Option<RaceWorld> {
+    fn read<T: serde::de::DeserializeOwned>(c: &SerializedComponents, name: &str) -> Option<T> {
+        serde_json::from_value(c.get(name)?.clone()).ok()
+    }
+    let mut world = World::new();
+    for c in entities {
+        let place = || read::<Transform3d>(c, "Transform3d");
+        if let Some(game) = read::<RaceGame>(c, "RaceGame") {
+            world.spawn(game);
+        } else if let Some(point) = read::<TrackPoint>(c, "TrackPoint") {
+            world.spawn((point, place()?));
+        } else if let Some(piece) = read::<RacePiece>(c, "RacePiece") {
+            world.spawn((piece, place()?));
+        }
+    }
+    race_world(&mut world)?;
+    world.remove_resource::<RaceWorld>()
+}
+
+/// Pose un sol calculé d'avance. [`race_world`] le reprend tel quel si la scène est la même, et
+/// le recalcule sinon.
+pub fn adopt_world(world: &mut World, prepared: RaceWorld) {
+    world.insert_resource(GroundResource::new(Shared(prepared.ground.clone())));
+    world.insert_resource(prepared);
 }
 
 /// Voiture de la course, lue une fois par tick.
@@ -811,9 +841,9 @@ fn follow(
     } else {
         rig.yaw + turn(rig.yaw, wanted) * (1.0 - (-dt * 5.0).exp())
     };
-    let (eye, rotation) = camera_pose(&rig, car.position, car.rotation(), menu, ground);
+    let (eye, rotation) = camera_pose(&rig, car.exact(), car.rotation(), menu, ground);
     camera.target = None;
-    transform.translation = eye;
+    transform.set_position(eye);
     transform.rotation = rotation;
 }
 
@@ -821,11 +851,13 @@ fn follow(
 #[must_use]
 pub fn camera_pose(
     rig: &RaceCamera,
-    position: Vec3,
+    place: DVec3,
     rotation: Quat,
     menu: bool,
     ground: &RaceGround,
-) -> (Vec3, Vec3) {
+) -> (DVec3, Vec3) {
+    // Mesurée depuis la voiture : exacte même loin du centre du monde.
+    let position = Vec3::ZERO;
     let yaw = rig.yaw.to_radians();
     let forward = Vec3::new(-yaw.sin(), 0.0, -yaw.cos());
     let (eye, look) = match (rig.view, menu) {
@@ -847,17 +879,13 @@ pub fn camera_pose(
         ),
     };
     // Jamais sous le sol, ni sous l'eau.
+    let there = place + eye.as_dvec3();
+    let (x, z) = (there.x as f32, there.z as f32);
     let floor = ground
-        .height(eye.x, eye.z)
-        .max(ground.water_level(eye.x, eye.z).unwrap_or(f32::MIN));
-    let eye = Vec3::new(eye.x, eye.y.max(floor + 0.6), eye.z);
-    let to = (look - eye).normalize_or(Vec3::NEG_Z);
-    let angles = Vec3::new(
-        to.y.asin().to_degrees(),
-        (-to.x).atan2(-to.z).to_degrees(),
-        0.0,
-    );
-    (eye, angles)
+        .height(x, z)
+        .max(ground.water_level(x, z).unwrap_or(f32::MIN));
+    let eye = eye.with_y(eye.y.max(floor + 0.6 - place.y as f32));
+    (place + eye.as_dvec3(), se_ecs::look_rotation(look - eye))
 }
 
 /// Régime (1 = ralenti) et rapport d'une voiture à `speed` : cinq vitesses qui se chevauchent.
@@ -883,6 +911,8 @@ fn engines(world: &mut World, list: &[CarView], state: &RaceState) {
             max_distance: 110.0,
             playing: on,
             pitch: revs(view.state.speed, view.params.top_speed()),
+            // Son propre moteur s'entend sans cesse : l'écrire à l'écran cacherait les autres sons.
+            caption: (!view.car.traffic && view.car.slot == 0).then(String::new),
             ..AudioEmitter::new("audio/race/moteur.wav")
         };
         if world.get::<AudioEmitter>(view.entity) != Some(&wanted) {
@@ -899,6 +929,7 @@ fn engines(world: &mut World, list: &[CarView], state: &RaceState) {
         volume: ((slip - 1.6) * 0.13).clamp(0.0, 0.5),
         min_distance: 10.0,
         playing: on,
+        caption: Some(String::new()),
         ..AudioEmitter::new("audio/race/crissement.wav")
     };
     let camera = world

@@ -28,17 +28,31 @@
 //! - [`pipe_flow`], [`drag_coefficient`] : écoulement dans un tube et traînée ;
 //! - [`fresnel`], [`LiquidOptics`] : reflet à tout angle, couleur selon l'épaisseur traversée.
 //!
+//! ## Gaz sous pression (phase 156)
+//!
+//! - [`Library::gas`], [`GasMix::state`] : pression d'un mélange réel et part condensée ;
+//! - [`GasMix::burn`] : combustion à volume constant.
+//!
+//! ## Chaleur et feu (phase 154)
+//!
+//! - [`Library::conductor`] : résistivité, effet de la température, aimantation ;
+//! - [`Library::thermal`] : chaleur massique, conductivité, changements d'état et combustion ;
+//! - [`Thermal::strength`] : résistance qui reste à chaud ; [`blackbody`] : couleur du métal rouge.
+//!
 //! Chaque nombre est un [`Sourced`] : [`Origin`] dit s'il est mesuré, calculé ou choisi
 //! par défaut. Un jeu ajoute ses matériaux dans `assets/materials/*.semat`.
 
 mod appearance;
 mod authoring;
 mod contact;
+mod electric;
 mod element;
 mod error;
 mod finish;
 mod fluid;
 mod fluid_optics;
+mod gas;
+mod heat;
 mod library;
 mod material;
 mod objects;
@@ -52,11 +66,17 @@ pub use authoring::{CustomMaterial, describe_element, describe_material};
 pub use contact::{
     Contact, FrictionPair, PhysicsProfile, ReboundPair, Surface, impact_restitution,
 };
+pub use electric::{CONDUCTS, Conductor, electrode};
 pub use element::{Element, State};
 pub use error::MatterError;
 pub use finish::Finish;
 pub use fluid::{Fluid, PipeFlow, Regime, drag_coefficient, pipe_flow};
 pub use fluid_optics::{LiquidOptics, fresnel, fresnel_absorbing, refracted_cosine};
+pub use gas::{AIR_OXYGEN_SHARE, Combustion, GAS_CONSTANT, Gas, GasFuel, GasMix, GasState};
+pub use heat::{
+    AIR_OXYGEN, CELSIUS, Fuel, HEAT_PER_OXYGEN, STEFAN_BOLTZMANN, Thermal, Weakening,
+    air_convection, blackbody, flame_height,
+};
 pub use library::{Library, Source};
 pub use material::{BandAbsorption, Coefficients, Color, Material};
 pub use objects::{ObjectPlan, REAL_MATERIAL, plan_object};

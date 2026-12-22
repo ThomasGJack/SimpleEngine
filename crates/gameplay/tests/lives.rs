@@ -448,6 +448,42 @@ fn a_town_of_a_thousand_lives_one_story() {
     assert!(engine.world.get::<LifeMemory>(e).unwrap().known.len() >= 2);
 }
 
+/// Phase 154 : un vrai feu près d'une maison fait fuir ses habitants ; une seule chaise brûlée
+/// laisse la maison debout, trois objets la détruisent.
+#[test]
+fn a_simulated_fire_raises_the_alert_and_ends_it() {
+    use se_command::{Signal, Signals};
+    for (objects, expected) in [(1, PlaceState::Open), (3, PlaceState::Burnt)] {
+        let mut h = hamlet();
+        let home = h.house;
+        let center = at(&mut h.engine.world, home);
+        for i in 0..objects {
+            h.engine.world.spawn(EntityId(9_000 + i));
+        }
+        let fire = |h: &mut Hamlet, burning: bool| {
+            let mut signals = h.engine.world.get_resource_or_insert_with(Signals::default);
+            for i in 0..objects {
+                signals.push(Signal::Fire {
+                    entity: EntityId(9_000 + i),
+                    burning,
+                    position: (center + Vec3::X * i as f32).to_array(),
+                    power: 1e5,
+                });
+            }
+            h.engine.run_ticks(5);
+        };
+        let state = |h: &mut Hamlet| {
+            let e = find_entity(&mut h.engine.world, home).unwrap();
+            h.engine.world.get::<LifePlace>(e).unwrap().state
+        };
+        h.engine.run_ticks(5);
+        fire(&mut h, true);
+        assert_eq!(state(&mut h), PlaceState::Burning);
+        fire(&mut h, false);
+        assert_eq!(state(&mut h), expected);
+    }
+}
+
 /// Deux maisons, une forge, un refuge et une place : de quoi tout vérifier à la main.
 struct Hamlet {
     engine: Engine,
@@ -671,4 +707,111 @@ fn a_town_far_from_every_player_still_lives() {
         .filter(|(me, w)| at(world, *me).distance(at(world, *w)) < 4.0)
         .count();
     assert!(there * 10 >= jobs.len() * 9, "{there} sur {}", jobs.len());
+}
+
+/// Un objet en feu qui disparaît (consumé, cassé, retiré par le jeu) ne laisse pas l'alerte en
+/// cours pour toujours, y compris après un rechargement qui change les identifiants.
+#[test]
+fn a_burning_object_that_vanishes_ends_the_alert() {
+    use se_command::{Signal, Signals};
+    let mut h = hamlet();
+    let center = at(&mut h.engine.world, h.house);
+    let crate_ = h
+        .engine
+        .world
+        .spawn((Name("caisse".into()), Transform3d::from_xyz(1.0, 0.0, 0.0)))
+        .id();
+    assign_ids(&mut h.engine.world, &h.engine.registry);
+    let burning = *h.engine.world.get::<EntityId>(crate_).unwrap();
+    h.engine
+        .world
+        .get_resource_or_insert_with(Signals::default)
+        .push(Signal::Fire {
+            entity: burning,
+            burning: true,
+            position: center.to_array(),
+            power: 1e5,
+        });
+    h.engine.run_ticks(5);
+
+    let scene = se_core::scene_to_string(&mut h.engine.world, &h.engine.registry).unwrap();
+    let mut other = engine();
+    for i in 0..7 {
+        other.world.spawn(Name(format!("déjà là {i}")));
+    }
+    assign_ids(&mut other.world, &other.registry);
+    se_core::load_scene_str(&mut other.world, &other.registry, &scene, "essai").unwrap();
+    assign_ids(&mut other.world, &other.registry);
+    let mut q = other.world.query::<(&EntityId, &Name)>();
+    let moved = q
+        .iter(&other.world)
+        .find(|(_, n)| n.0 == "caisse")
+        .map(|(id, _)| *id)
+        .unwrap();
+    let alerts = |engine: &mut Engine| {
+        call(engine, "lives.overview", json!({}))["alerts"]
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    other.run_ticks(25);
+    assert_eq!(alerts(&mut other)[0]["burning"], json!([moved]));
+
+    let e = find_entity(&mut other.world, moved).unwrap();
+    other.world.despawn(e);
+    other.run_ticks(25);
+    assert!(alerts(&mut other).is_empty());
+}
+
+/// Une rumeur entendue plusieurs fois ne compte qu'une fois, même quand la mémoire est pleine.
+#[test]
+fn a_rumour_heard_again_does_not_weigh_twice() {
+    let mut h = hamlet();
+    let hero = player(&mut h.engine, Vec3::new(500.0, 0.0, 0.0), "Lou");
+    let mut report = |kind: &str, args: Value| {
+        let mut args = args;
+        args["kind"] = json!(kind);
+        call(&mut h.engine, "lives.report", args)["fact"].clone()
+    };
+    let theft = report(
+        "theft",
+        json!({ "who": hero, "victim": h.carl, "secret": true, "x": 500 }),
+    );
+    for _ in 0..40 {
+        report("other", json!({ "what": "il a neigé", "x": 0, "z": 1 }));
+    }
+    let opinion = |h: &mut Hamlet| {
+        let r = call(&mut h.engine, "lives.status", json!({ "entity": h.alma }));
+        r["opinions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["id"] == json!(hero))
+            .map_or(0.0, |o| o["opinion"].as_f64().unwrap())
+    };
+    let mut last = None;
+    for _ in 0..4 {
+        call(
+            &mut h.engine,
+            "lives.tell",
+            json!({ "to": h.alma, "fact": theft }),
+        );
+        let now = opinion(&mut h);
+        assert!(last.is_none_or(|l| l == now), "{last:?} puis {now}");
+        last = Some(now);
+    }
+    // Un mort ne se fait pas tuer deux fois.
+    let e = find_entity(&mut h.engine.world, h.bruno).unwrap();
+    h.engine.world.get_mut::<Resident>(e).unwrap().dead = true;
+    h.engine
+        .world
+        .get_resource_or_insert_with(se_command::Signals::default)
+        .push(se_command::Signal::Hurt {
+            target: h.bruno,
+            by: Some(hero),
+            damage: 5.0,
+        });
+    h.engine.run_ticks(5);
+    let f = call(&mut h.engine, "lives.facts", json!({ "kind": "assault" }));
+    assert!(f["facts"].as_array().unwrap().is_empty(), "{f}");
 }

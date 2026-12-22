@@ -918,11 +918,9 @@ impl<N: ScalarType, const LANES: usize> SolverContactGeneric<N, LANES> {
 /// Should a contact be treated as bouncy? (SIMD lanes; `1.0` = bouncy.) Restitution is
 /// per-manifold ([`ContactManifoldData::restitution`]); `is_new` is decoded from bit 31
 /// ([`NEW_CONTACT_BIT`]) of [`SolverContactGeneric::contact_id`].
-pub fn is_bouncy_simd(restitution: SimdReal, is_new: SimdReal) -> SimdReal {
-    use na::{SimdPartialOrd, SimdValue};
-
-    let one = SimdReal::splat(1.0);
-    let zero = SimdReal::splat(0.0);
+pub fn is_bouncy_simd<N: ScalarType>(restitution: N, is_new: N) -> N {
+    let one = N::one();
+    let zero = N::zero();
 
     // Treat new collisions as bouncing at first, unless we have zero restitution.
     let if_new = one.select(restitution.simd_gt(zero), zero);

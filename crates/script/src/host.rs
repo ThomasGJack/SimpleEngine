@@ -790,10 +790,10 @@ impl ScriptHost {
             .set_name(format!("={name}"))
             .set_environment(env.clone())
             .into_function()
-            .and_then(|f| f.call::<()>(()).map(|()| f));
+            .and_then(|f| f.call::<mlua::Value>(()).map(|out| (f, out)));
         self.apply_native(self.native);
         self.disarm();
-        let main = result?;
+        let (main, returned) = result?;
         let on_tick: Option<Function> = env.raw_get("on_tick")?;
         let on_start: Option<Function> = env.raw_get("on_start")?;
         let mut handlers = BTreeMap::new();
@@ -802,6 +802,7 @@ impl ScriptHost {
                 handlers.insert(event.name, f);
             }
         }
+        self.warn_never_called(name, &source, &env, &returned);
         env.set_readonly(true);
         // Phase 102 : environnement gelé → `safeenv` : appels directs des fonctions intégrées
         // (`math.sin`, `string.sub`… sans recherche de nom), `pairs`/`ipairs` rapides. Les
@@ -832,6 +833,49 @@ impl ScriptHost {
         );
         self.failed.remove(name);
         Ok(())
+    }
+
+    /// Prévient d'une fonction `on_…` que le moteur n'appellera jamais : nom inventé, ou
+    /// fonctions rangées dans une table rendue par le script.
+    fn warn_never_called(
+        &mut self,
+        name: &str,
+        source: &str,
+        env: &mlua::Table,
+        returned: &mlua::Value,
+    ) {
+        let functions = |table: &mlua::Table| -> Vec<String> {
+            table
+                .pairs::<String, Function>()
+                .filter_map(Result::ok)
+                .map(|(key, _)| key)
+                .filter(|key| key.starts_with("on_"))
+                .collect()
+        };
+        let known: Vec<&str> = API_EVENTS.iter().map(|e| e.name).collect();
+        let mut warnings = Vec::new();
+        if let mlua::Value::Table(table) = returned
+            && let Some(first) = functions(table).into_iter().min()
+        {
+            warnings.push(format!(
+                "« {first} » est dans une table rendue par « return » : le moteur ne l'appelle \
+                 pas. Écrire « function {first}(self) … end » directement dans le script"
+            ));
+        }
+        let mut unknown = functions(env);
+        // Un nom utilisé ailleurs dans le script est appelé par lui (message, minuteur…).
+        unknown.retain(|f| !known.contains(&f.as_str()) && source.matches(f.as_str()).count() == 1);
+        unknown.sort();
+        for function in unknown {
+            warnings.push(format!(
+                "« {function} » n'est pas un événement du moteur : il ne l'appellera jamais. \
+                 Événements : {}",
+                known.join(", ")
+            ));
+        }
+        for warning in warnings {
+            self.logs.push(LogLevel::Warn, name, None, warning);
+        }
     }
 
     /// (Re)charge le script `name` depuis le disque. En cas d'erreur, l'ancienne version
@@ -1156,6 +1200,22 @@ impl ScriptHost {
                         calls,
                     );
                 }
+                Signal::Burst {
+                    entity,
+                    kind,
+                    position,
+                    energy,
+                } => {
+                    let rest = vec![
+                        EventArg::Text(kind),
+                        EventArg::Json(serde_json::json!(position)),
+                        EventArg::Json(serde_json::json!(energy)),
+                    ];
+                    let mut all = vec![EventArg::Id(entity)];
+                    all.extend(rest.iter().cloned());
+                    self.queue_global_event("on_burst", &all, calls);
+                    self.queue_entity_event(targets, entity, "on_burst", rest, calls);
+                }
                 Signal::Sense {
                     entity,
                     event,
@@ -1193,6 +1253,31 @@ impl ScriptHost {
                     all.extend(rest.iter().cloned());
                     self.queue_global_event("on_anim_event", &all, calls);
                     self.queue_entity_event(targets, entity, "on_anim_event", rest, calls);
+                }
+                Signal::Fire {
+                    entity,
+                    burning,
+                    position,
+                    ..
+                } => {
+                    let rest = vec![
+                        EventArg::Json(burning.into()),
+                        EventArg::Json(serde_json::json!(position)),
+                    ];
+                    let mut all = vec![EventArg::Id(entity)];
+                    all.extend(rest.iter().cloned());
+                    self.queue_global_event("on_fire", &all, calls);
+                    self.queue_entity_event(targets, entity, "on_fire", rest, calls);
+                }
+                Signal::Power { entity, on, fault } => {
+                    let rest = vec![
+                        EventArg::Json(on.into()),
+                        EventArg::Json(fault.map_or(serde_json::Value::Null, |f| f.label().into())),
+                    ];
+                    let mut all = vec![EventArg::Id(entity)];
+                    all.extend(rest.iter().cloned());
+                    self.queue_global_event("on_power", &all, calls);
+                    self.queue_entity_event(targets, entity, "on_power", rest, calls);
                 }
                 Signal::Break {
                     entity,

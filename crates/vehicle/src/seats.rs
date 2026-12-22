@@ -175,15 +175,9 @@ fn list(free: &[usize]) -> String {
 #[must_use]
 pub fn seat_transform(vehicle: &Vehicle, state: &VehicleState, seat: usize) -> Transform3d {
     let offset = seat_offset(&vehicle.params, seat);
-    Transform3d {
-        translation: state.position + state.rotation() * offset,
-        rotation: Vec3::new(
-            state.pitch.to_degrees(),
-            state.yaw.to_degrees(),
-            state.roll.to_degrees(),
-        ),
-        scale: Vec3::ONE,
-    }
+    let mut pose = state.transform(&Transform3d::IDENTITY);
+    pose.translate(state.rotation() * offset);
+    pose
 }
 
 /// Composants à écrire pour faire descendre un passager.
@@ -224,7 +218,9 @@ pub fn plan_exit(
         }
     }
     let own = entity_of(world, seated.vehicle);
-    let ground = crate::WorldGround::new(world, own);
+    let ground = crate::WorldGround::around(world, own, state.exact());
+    let origin = ground.origin();
+    let state = state.seen_from(origin);
     // Côté conducteur (gauche) pour les places paires, droite sinon.
     let side = if seated.seat % 2 == 0 { -1.0 } else { 1.0 };
     let (sin, cos) = state.yaw.sin_cos();
@@ -233,7 +229,8 @@ pub fn plan_exit(
     at.y = ground.height_from(at.x, at.z, at.y);
     // Jamais dans un mur ni dans la voiture d'à côté (phase 114).
     if let Some(physics) = world.get_resource::<se_physics::Physics3d>() {
-        at = physics.stand_at(&se_physics::CharacterConfig::default(), at);
+        let config = se_physics::CharacterConfig::default();
+        at = (physics.stand_at_exact(&config, origin + at.as_dvec3()) - origin).as_vec3();
     }
     if let Some(level) = ground.water_level(at.x, at.z) {
         at.y = at.y.max(level);
@@ -242,9 +239,8 @@ pub fn plan_exit(
         vehicle: seated.vehicle,
         seats,
         transform: Transform3d {
-            translation: at,
             rotation: Vec3::new(0.0, state.yaw.to_degrees(), 0.0),
-            scale: Vec3::ONE,
+            ..Transform3d::at(origin + at.as_dvec3())
         },
     })
 }
@@ -267,7 +263,7 @@ pub fn enter_vehicle(
     let mut p = world.entity_mut(passenger);
     p.insert(plan.seated);
     if let Some(mut t) = p.get_mut::<Transform3d>() {
-        t.translation = plan.transform.translation;
+        t.set_position(plan.transform.position());
         t.rotation = Vec3::new(0.0, plan.transform.rotation.y, 0.0);
     }
     Ok(seat)
@@ -286,7 +282,7 @@ pub fn exit_vehicle(world: &mut World, passenger: Entity, force: bool) -> Result
     let mut p = world.entity_mut(passenger);
     p.remove::<Seated>();
     if let Some(mut t) = p.get_mut::<Transform3d>() {
-        t.translation = plan.transform.translation;
+        t.set_position(plan.transform.position());
         t.rotation = plan.transform.rotation;
     }
     Ok(())
@@ -296,17 +292,29 @@ pub fn exit_vehicle(world: &mut World, passenger: Entity, force: bool) -> Result
 #[must_use]
 pub fn nearest_free_vehicle(world: &mut World, at: Vec3) -> Option<Entity> {
     // Un véhicule conduit par un bot (`VehicleAi`) n'est pas libre.
-    let mut q = world
-        .query_filtered::<(Entity, &Vehicle, &VehicleState, Option<&Seats>), Without<VehicleAi>>();
+    // Chez un joueur en ligne, un véhicule garé n'a que sa place dans la scène, sans état simulé.
+    let mut q = world.query_filtered::<(
+        Entity,
+        &Vehicle,
+        Option<&VehicleState>,
+        Option<&Transform3d>,
+        Option<&Seats>,
+    ), Without<VehicleAi>>();
     let mut best: Option<(f32, Entity)> = None;
-    for (entity, v, state, seats) in q.iter(world) {
+    for (entity, v, state, placed, seats) in q.iter(world) {
+        let Some(position) = state
+            .map(|s| s.position)
+            .or_else(|| placed.map(|t| t.translation))
+        else {
+            continue;
+        };
         let occupied = seats.map_or(0, Seats::count);
         if occupied >= v.seat_count() {
             continue;
         }
-        let d = Vec2::new(state.position.x - at.x, state.position.z - at.z).length();
+        let d = Vec2::new(position.x - at.x, position.z - at.z).length();
         let reach = v.params.length() * 0.5 + ENTER_REACH;
-        if d <= reach && (state.position.y - at.y).abs() < 4.0 && best.is_none_or(|(b, _)| d < b) {
+        if d <= reach && (position.y - at.y).abs() < 4.0 && best.is_none_or(|(b, _)| d < b) {
             best = Some((d, entity));
         }
     }

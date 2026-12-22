@@ -142,6 +142,7 @@ impl ShopSpot {
             translation: Vec3::new(self.door.x, self.ground + 3.4, self.door.y),
             rotation: Vec3::new(0.0, self.yaw_degrees, 0.0),
             scale: Vec3::new(2.6, 0.7, 0.25),
+            ..Transform3d::IDENTITY
         }
     }
 }

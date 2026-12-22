@@ -89,7 +89,11 @@ impl Replicator<'_> {
         let mut entering: Vec<u32> = Vec::new();
         if viewer.cell == Some(cell) {
             for (net_id, entity_cell) in &changes.moved {
-                let distance = AoiGrid::cell_distance(*entity_cell, cell);
+                let distance = if self.tracked.get(net_id).is_some_and(|t| t.wide) {
+                    0
+                } else {
+                    AoiGrid::cell_distance(*entity_cell, cell)
+                };
                 let other_layer = self
                     .tracked
                     .get(net_id)
@@ -106,27 +110,31 @@ impl Replicator<'_> {
         } else {
             let tracked = self.tracked;
             viewer.known.retain(|net_id, _| {
-                let keep = tracked.get(net_id).is_some_and(|t| {
-                    *net_id == viewer_id
-                        || (AoiGrid::cell_distance(t.cell, cell) <= LEAVE_RADIUS
-                            && t.layer == my_layer)
-                });
+                let keep = tracked
+                    .get(net_id)
+                    .is_some_and(|t| *net_id == viewer_id || (t.near(cell) && t.layer == my_layer));
                 if !keep {
                     reliable.push(despawn(*net_id));
                 }
                 keep
             });
-            viewer.pending.retain(|net_id| {
-                tracked
-                    .get(net_id)
-                    .is_some_and(|t| AoiGrid::cell_distance(t.cell, cell) <= LEAVE_RADIUS)
-            });
+            viewer
+                .pending
+                .retain(|net_id| tracked.get(net_id).is_some_and(|t| t.near(cell)));
             entering.extend(
                 self.grid
                     .around(cell, ENTER_RADIUS)
                     .map(|(id, _)| id)
                     .filter(|id| !viewer.known.contains_key(id))
                     .filter(|id| tracked.get(id).is_some_and(|t| t.layer == my_layer)),
+            );
+            entering.extend(
+                tracked
+                    .iter()
+                    .filter(|(id, t)| {
+                        t.wide && t.layer == my_layer && !viewer.known.contains_key(id)
+                    })
+                    .map(|(id, _)| *id),
             );
             if !viewer.known.contains_key(&viewer_id) {
                 entering.push(viewer_id);
@@ -152,7 +160,12 @@ impl Replicator<'_> {
         let control_len = control.as_ref().map_or(0, |c| {
             c.data.len().min(crate::protocol::CONTROL_STATE_MAX) + 6
         });
-        let fixed = PACKET_OVERHEAD + DELTA_HEADER_BYTES + control_len;
+        let far = self
+            .tracked
+            .get(&viewer_id)
+            .is_some_and(|t| t.fine != Vec3::ZERO);
+        let header = DELTA_HEADER_BYTES + if far { OWN_FINE_BYTES } else { 0 };
+        let fixed = PACKET_OVERHEAD + header + control_len;
         if optimized {
             // Phase 35 : les apparitions attendent leur tour (les plus proches d'abord) au
             // lieu d'arriver toutes d'un coup ; seul le joueur local apparaît tout de suite.
@@ -361,9 +374,9 @@ impl Replicator<'_> {
         let known = &viewer.known;
         viewer.pending.retain(|id| {
             !known.contains_key(id)
-                && tracked.get(id).is_some_and(|t| {
-                    *id == viewer_id || AoiGrid::cell_distance(t.cell, cell) <= LEAVE_RADIUS
-                })
+                && tracked
+                    .get(id)
+                    .is_some_and(|t| *id == viewer_id || t.near(cell))
         });
         let mut by_distance: Vec<(f32, u32)> = viewer
             .pending
@@ -419,6 +432,7 @@ impl Replicator<'_> {
             .tracked
             .get(&viewer_id)
             .map_or((0.0, 0, 0.0), |t| (t.height, t.flags, t.rotation));
+        let my_fine = self.tracked.get(&viewer_id).map_or(Vec3::ZERO, |t| t.fine);
         let my_position = view.position;
         let mut candidates: Vec<Candidate> = Vec::new();
         let mut max_coord = 0u32;
@@ -618,6 +632,7 @@ impl Replicator<'_> {
                 flags: my_flags,
                 fields: allowed,
             }),
+            own_fine: my_fine,
             entities,
             control,
         });
@@ -654,6 +669,7 @@ impl Replicator<'_> {
             .tracked
             .get(&viewer_id)
             .map_or((0.0, 0), |t| (t.height, t.flags));
+        let my_fine = self.tracked.get(&viewer_id).map_or(Vec3::ZERO, |t| t.fine);
         let mut candidates: Vec<(f32, u32)> = Vec::new();
         for (net_id, known) in &viewer.known {
             if *net_id == viewer_id || Some(*net_id) == controlled {
@@ -724,12 +740,13 @@ impl Replicator<'_> {
                 height: viewer.forgiven().map_or(my_height, |fall| fall.pose.height),
                 flags: my_flags,
             }),
+            own_fine: my_fine,
             entities,
             control,
         }
         .encode();
         let header = if dimension == SNAPSHOT_DIMENSION_3D {
-            SNAPSHOT_HEADER_BYTES_3D
+            SNAPSHOT_HEADER_BYTES_3D + OWN_FINE_BYTES
         } else {
             SNAPSHOT_HEADER_BYTES
         };

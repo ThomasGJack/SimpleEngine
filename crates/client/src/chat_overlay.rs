@@ -131,10 +131,10 @@ impl ChatOverlay {
         self.owed_samples += dt * f64::from(SAMPLE_RATE);
         let count = self.owed_samples.floor() as usize;
         self.owed_samples -= count as f64;
-        if self.mixer.buffered() == 0 {
-            return Vec::new();
-        }
-        self.mixer.mix(count)
+        let silent = self.mixer.buffered() == 0;
+        // Mixé même en silence : une voix partie finit par être oubliée.
+        let mixed = self.mixer.mix(count);
+        if silent { Vec::new() } else { mixed }
     }
 
     /// `true` pendant la saisie d'une ligne (les touches ne déplacent plus le joueur).
@@ -236,7 +236,7 @@ impl ChatOverlay {
         }
         // Journal en bas à gauche.
         if !self.log.is_empty() || self.typing.is_some() {
-            let mut style = PanelStyle::column(4.0).with_background(hex(0x14_14_18, 0.7), 12.0);
+            let mut style = PanelStyle::column(4.0).with_background(hex(0x14_14_18, 0.94), 12.0);
             style.layout.align_items = se_ui::taffy::AlignItems::FLEX_START;
             style.layout.position = se_ui::taffy::Position::Absolute;
             style.layout.inset = se_ui::taffy::Rect {

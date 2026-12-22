@@ -8,6 +8,8 @@ struct Patch {
     size: vec4<f32>,
     // rgb : couleur d'été ; w : brins par côté de la grille.
     color: vec4<f32>,
+    // Origine de l'image (phase 113) : xy, brins entiers ; zw, reste en mètres.
+    origin: vec4<f32>,
 };
 
 @group(1) @binding(0) var<uniform> grass: Patch;
@@ -17,6 +19,7 @@ struct GrassOut {
     @location(0) color: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) height: f32,
+    @location(3) @interpolate(flat) sun: f32,
 };
 
 @vertex
@@ -26,11 +29,14 @@ fn vs_grass(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) ->
     let spacing = grass.size.z;
     let cam = nature.camera.xyz;
     // Grille fixe dans le monde (les brins ne glissent pas quand la caméra bouge).
-    let origin = floor(cam.xz / spacing) - f32(side / 2u);
-    let cell = origin + vec2<f32>(f32(ii % side), f32(ii / side));
+    let origin = floor((cam.xz + grass.origin.zw) / spacing) - f32(side / 2u);
+    let local = origin + vec2<f32>(f32(ii % side), f32(ii / side));
+    // Numéro du brin dans le monde ; le motif recommence tous les 8192 brins, pour rester fin.
+    let absolute = local + grass.origin.xy;
+    let cell = absolute - 8192.0 * round(absolute / 8192.0);
     let h = hash21(cell);
     let h2 = hash21(cell + 17.3);
-    var base = (cell + vec2<f32>(h, h2)) * spacing;
+    var base = (local + vec2<f32>(h, h2)) * spacing - grass.origin.zw;
     let rel = base - grass.center.xz;
     let dist = distance(base, cam.xz);
     // Hors zone ou trop loin : brin dégénéré (éliminé par le GPU). Moins dense au loin.
@@ -71,6 +77,7 @@ fn vs_grass(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) ->
     out.color = grass.color.rgb * tint * variation;
     out.normal = normalize(vec3<f32>(dir.x * 0.3, 1.0, dir.y * 0.3));
     out.height = t;
+    out.sun = cloud_shadow(vec3<f32>(base.x, grass.center.y, base.y));
     return out;
 }
 
@@ -90,11 +97,12 @@ fn fs_grass(in: GrassOut) -> FlatOut {
     let n = in.normal;
     let l = nature.sun.xyz;
     let ao = 0.35 + 0.65 * in.height;
+    let sun = nature.sun_color.rgb * nature.sun_color.w * in.sun;
     var albedo = in.color;
     albedo = mix(albedo, vec3<f32>(0.9, 0.92, 0.95), nature.params.w * smoothstep(0.2, 0.9, in.height));
-    let direct = albedo / PI * nature.sun_color.rgb * nature.sun_color.w * max(dot(n, l), 0.0);
+    let direct = albedo / PI * sun * max(dot(n, l), 0.0);
     // Lumière qui traverse les brins (contre-jour).
-    let translucent = albedo * nature.sun_color.rgb * nature.sun_color.w * 0.08;
+    let translucent = albedo * sun * 0.08;
     let ambient = nature.ambient.rgb * albedo * 3.0;
     return flat_out(vec4<f32>(tonemap((direct + translucent + ambient) * ao), 1.0));
 }

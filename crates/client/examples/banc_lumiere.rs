@@ -1,363 +1,176 @@
-//! Phase 151 — banc de la lumière : temps GPU par passe et écart à l'image de référence, caméra
-//! immobile puis en mouvement.
+//! Temps de chaque passe sur les scènes d'essai de la lumière (`assets/scenes/lumiere/`), en
+//! images de jeu qui s'enchaînent, caméra en mouvement lent.
 //!
 //! ```text
-//! cargo run --release -p client --example banc_lumiere -- [--scenes miroir,verre]
-//!     [--size 1920x1080] [--quality ultra] [--samples 1024] [--frames 60]
-//!     [--set '{"ray_tracing":{"path_bounces":4}}'] [--png dossier] [--json fichier]
-//!     [--references dossier]
+//! cargo run --release -p client --example banc_lumiere -- [--quality ultra,medium]
+//!     [--scene rue_mouillee_nuit] [--size 1920x1080] [--frames 120]
 //! ```
 //!
-//! Pour chaque scène de `assets/scenes/lumiere` :
-//!
-//! - **immobile** : écart après 32 images continues (ce que voit un joueur arrêté) ;
-//! - **mouvement** : la caméra avance de côté et tourne pendant 32 images, puis l'image est
-//!   comparée à la référence de sa position d'arrivée (traînées, retard de la lumière) ;
-//! - **grain** : écart entre deux passages du même trajet avec d'autres tirages (scintillement) ;
-//! - **temps** : médiane de chaque passe GPU, caméra en mouvement.
-//!
-//! `--set` change des réglages du rendu : une technique se mesure en la coupant.
-//! `--references` garde les images de référence d'un essai à l'autre (vider le dossier si une
-//! scène, un matériau ou une lampe change).
+//! Écrit un tableau par scène et préréglage : temps moyen de l'image, puis de chaque passe.
 
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
-use client::view3d::{SceneModels, with_offscreen_frame};
-use glam::{Quat, Vec3};
+use client::view3d::{self, SceneModels};
+use se_command::CommandHistory;
 use se_core::Engine;
-use se_ecs::{RenderQuality, RenderSettings};
-use se_render::{
-    Camera3d, CompareSettings, Frame3d, ImageData, OffscreenRenderer, PathTraceSettings,
-    PostSettings, RenderError, compare_images,
-};
+use se_ecs::{Camera3d, RenderInfo, Transform3d};
+use se_mcp::{McpLog, McpRequest, RunState, ToolContext, handle_request};
+use se_render::OffscreenRenderer;
 use serde_json::{Value, json};
 
-const SCENES: [&str; 9] = [
-    "piece_noire",
-    "piece_fermee",
-    "miroir",
-    "metal_rugueux",
-    "verre",
-    "exterieur_soleil",
-    "salle_lampes",
-    "rue_mouillee_nuit",
-    "marche_de_nuit",
-];
-/// Images d'un trajet, et images avant de juger une caméra immobile.
-const PATH_FRAMES: u32 = 32;
-/// Vitesse de côté (m/s) et rotation (rad/s) de la caméra : un joueur qui marche en regardant
-/// autour de lui.
-const WALK: f32 = 1.5;
-const TURN: f32 = 0.5;
-/// Passes qui calculent la lumière (début de leur nom dans le profil).
-const LIGHT_PASSES: [&str; 6] = [
-    "Lueur",
-    "ombres",
-    "sondes GI",
-    "sonde de reflets",
-    "éclairage",
-    "post : éclairage écran",
-];
+/// Images avant la mesure : éclairage indirect installé, shaders prêts.
+const WARMUP: u32 = 90;
 
-struct Args {
-    scenes: Vec<String>,
+struct Options {
+    qualities: Vec<String>,
+    scene: Option<String>,
     size: (u32, u32),
-    quality: RenderQuality,
-    samples: u32,
     frames: u32,
-    set: Option<Value>,
-    png: Option<PathBuf>,
-    json: Option<PathBuf>,
-    references: Option<PathBuf>,
 }
 
-fn args() -> Result<Args> {
-    let mut out = Args {
-        scenes: SCENES.map(str::to_owned).to_vec(),
+fn parse() -> Result<Options> {
+    let mut o = Options {
+        qualities: vec!["ultra".to_owned()],
+        scene: None,
         size: (1920, 1080),
-        quality: RenderQuality::Ultra,
-        samples: 1024,
-        frames: 60,
-        set: None,
-        png: None,
-        json: None,
-        references: None,
+        frames: 120,
     };
-    let mut it = std::env::args().skip(1);
-    while let Some(a) = it.next() {
-        let v = it
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        let value = args
             .next()
-            .with_context(|| format!("valeur manquante après {a}"))?;
-        match a.as_str() {
-            "--scenes" => out.scenes = v.split(',').map(str::to_owned).collect(),
+            .with_context(|| format!("{arg} attend une valeur"))?;
+        match arg.as_str() {
+            "--quality" => o.qualities = value.split(',').map(str::to_owned).collect(),
+            "--scene" => o.scene = Some(value),
             "--size" => {
-                let (w, h) = v
+                let (w, h) = value
                     .split_once('x')
-                    .with_context(|| format!("--size attend LxH, reçu {v}"))?;
-                out.size = (w.parse()?, h.parse()?);
+                    .context("--size : LARGEURxHAUTEUR attendu (ex. 1920x1080)")?;
+                o.size = (w.parse()?, h.parse()?);
             }
-            "--quality" => out.quality = serde_json::from_value(json!(v)).context("--quality")?,
-            "--samples" => out.samples = v.parse()?,
-            "--frames" => out.frames = v.parse()?,
-            "--set" => {
-                out.set = Some(serde_json::from_str(&v).context("--set attend un objet JSON")?);
+            "--frames" => {
+                o.frames = value
+                    .parse::<u32>()
+                    .context("--frames : entier attendu")?
+                    .max(1);
             }
-            "--png" => out.png = Some(v.into()),
-            "--json" => out.json = Some(v.into()),
-            "--references" => out.references = Some(v.into()),
-            _ => bail!(
-                "option inconnue « {a} » ; options : --scenes, --size, --quality, --samples, --frames, --set, --png, --json, --references"
-            ),
-        }
-    }
-    if let Some(s) = out.scenes.iter().find(|s| !SCENES.contains(&s.as_str())) {
-        bail!("scène inconnue « {s} » ; scènes : {}", SCENES.join(", "));
-    }
-    Ok(out)
-}
-
-/// Remplace dans `base` les champs présents dans `patch`.
-fn merge(base: &mut Value, patch: &Value) {
-    match (base, patch) {
-        (Value::Object(base), Value::Object(patch)) => {
-            for (k, v) in patch {
-                merge(base.entry(k.clone()).or_insert(Value::Null), v);
+            other => {
+                bail!(
+                    "option « {other} » inconnue ; options : --quality, --scene, --size, --frames"
+                )
             }
         }
-        (base, patch) => *base = patch.clone(),
     }
+    Ok(o)
 }
 
-/// Caméra du trajet, `left` secondes avant l'arrivée (la caméra de la scène).
-fn on_path(end: &Camera3d, left: f32) -> Camera3d {
-    let forward = (end.target - end.position).normalize_or(Vec3::NEG_Z);
-    let side = forward.cross(Vec3::Y).normalize_or(Vec3::X);
-    let position = end.position - side * WALK * left;
-    let look = Quat::from_rotation_y(TURN * left) * (end.target - end.position);
-    Camera3d {
-        position,
-        target: position + look,
-        ..*end
-    }
-}
-
-struct Measure {
-    still: f32,
-    moving: f32,
-    grain: f32,
-    passes: BTreeMap<String, f32>,
-    total: f32,
-}
-
-impl Measure {
-    fn light(&self) -> f32 {
-        self.passes
-            .iter()
-            .filter(|(name, _)| LIGHT_PASSES.iter().any(|p| name.starts_with(p)))
-            .map(|(_, ms)| ms)
-            .sum()
-    }
-}
-
-fn median(values: &mut [f32]) -> f32 {
-    values.sort_by(f32::total_cmp);
-    values.get(values.len() / 2).copied().unwrap_or(0.0)
-}
-
-fn file_error(path: &Path, e: &std::io::Error) -> RenderError {
-    RenderError::Reference(format!("{} : {e}", path.display()))
-}
-
-/// Image de référence et son exposition, relues de `--references` si elles y sont déjà.
-fn reference(
-    r: &mut OffscreenRenderer,
-    frame: &Frame3d<'_>,
-    args: &Args,
-    name: &str,
-) -> Result<(ImageData, f32), RenderError> {
-    let file = args.references.as_ref().map(|dir| {
-        let (w, h) = args.size;
-        dir.join(format!("{name}_{w}x{h}_{}.png", args.samples))
-    });
-    if let Some(path) = &file
-        && let Ok(text) = std::fs::read_to_string(path.with_extension("ev"))
-        && let Ok(ev) = text.trim().parse()
-    {
-        return Ok((ImageData::from_png_file(path)?, ev));
-    }
-    let settings = PathTraceSettings {
-        samples: args.samples,
-        ..PathTraceSettings::default()
+fn call(engine: &mut Engine, assets: &std::path::Path, tool: &str, args: Value) -> Result<()> {
+    let (request, rx) = McpRequest::new("banc_lumiere", tool, args);
+    let mut ctx = ToolContext {
+        engine,
+        history: &mut CommandHistory::default(),
+        run: &mut RunState::default(),
+        log: &mut McpLog::default(),
+        assets_root: assets,
+        screenshot: None,
+        asset_server: None,
     };
-    let out = r.render_reference(frame, settings)?;
-    if let Some(path) = &file {
-        std::fs::write(path, out.image.to_png()?).map_err(|e| file_error(path, &e))?;
-        let ev = path.with_extension("ev");
-        std::fs::write(&ev, out.exposure_ev.to_string()).map_err(|e| file_error(&ev, &e))?;
-    }
-    Ok((out.image, out.exposure_ev))
+    handle_request(&mut ctx, request);
+    rx.blocking_recv()
+        .context("pas de réponse")?
+        .map_err(|e| anyhow::anyhow!("{tool} : {e}"))?;
+    Ok(())
 }
 
-/// Image vue par une caméra arrêtée depuis [`PATH_FRAMES`] images.
-fn stand(r: &mut OffscreenRenderer, frame: &Frame3d<'_>) -> Result<ImageData, RenderError> {
-    let mut f = frame.clone();
-    f.continuous = false;
-    r.draw_3d(&f)?;
-    f.continuous = true;
-    for _ in 2..PATH_FRAMES {
-        r.draw_3d(&f)?;
-        r.gpu().wait_idle()?;
+/// Avance la caméra de quelques millimètres : l'image change, comme dans un jeu.
+fn nudge(engine: &mut Engine, frame: u32) {
+    let side = if frame.is_multiple_of(2) {
+        0.004
+    } else {
+        -0.004
+    };
+    let mut cameras = engine
+        .world
+        .query_filtered::<&mut Transform3d, bevy_ecs::prelude::With<Camera3d>>();
+    for mut camera in cameras.iter_mut(&mut engine.world) {
+        camera.translation.x += side;
     }
-    r.render_3d(&f)
-}
-
-/// Parcourt le trajet et rend l'image d'arrivée. `wait` : images passées au départ, qui
-/// décalent la suite des tirages.
-fn walk(
-    r: &mut OffscreenRenderer,
-    frame: &Frame3d<'_>,
-    wait: u32,
-) -> Result<ImageData, RenderError> {
-    let mut f = frame.clone();
-    f.camera = on_path(&frame.camera, PATH_FRAMES as f32 * f.dt);
-    f.continuous = false;
-    r.draw_3d(&f)?;
-    f.continuous = true;
-    for _ in 0..wait {
-        r.draw_3d(&f)?;
-        r.gpu().wait_idle()?;
-    }
-    for i in (1..PATH_FRAMES).rev() {
-        f.camera = on_path(&frame.camera, i as f32 * f.dt);
-        r.draw_3d(&f)?;
-        r.gpu().wait_idle()?;
-    }
-    f.camera = frame.camera;
-    r.render_3d(&f)
-}
-
-fn measure(
-    r: &mut OffscreenRenderer,
-    scene: &Frame3d<'_>,
-    args: &Args,
-    name: &str,
-) -> Result<Measure, RenderError> {
-    let compare = CompareSettings::default();
-    let mut frame = scene.clone();
-    frame.dt = 1.0 / 60.0;
-    let start = std::time::Instant::now();
-    let step = |what: &str| eprintln!("  {name} : {what} ({:.1} s)", start.elapsed().as_secs_f32());
-    let (truth, exposure) = reference(r, &frame, args, name)?;
-    step("référence");
-    frame.post.exposure.auto = false;
-    frame.post.exposure.compensation = exposure;
-    let still = stand(r, &frame)?;
-    let first = walk(r, &frame, 0)?;
-    let second = walk(r, &frame, 5)?;
-    step("caméra immobile et deux trajets");
-    let moving = compare_images(&truth, &first, compare)?.mean;
-    let grain = compare_images(&first, &second, compare)?.mean;
-
-    let mut times: BTreeMap<String, Vec<f32>> = BTreeMap::new();
-    let mut totals = Vec::new();
-    let mut f = frame.clone();
-    f.continuous = true;
-    for i in 0..args.frames + 8 {
-        // Aller et retour devant la scène.
-        let t = i as f32 * f.dt;
-        f.camera = on_path(&frame.camera, (t * 2.0).sin() * 0.25);
-        r.draw_3d(&f)?;
-        r.gpu().wait_idle()?;
-        let (gpu, three) = r.gpu_and_3d()?;
-        let profile = three.collect_profile(gpu);
-        if i < 8 {
-            continue;
-        }
-        totals.push(profile.gpu_ms);
-        for p in &profile.passes {
-            times.entry(p.name.clone()).or_default().push(p.ms);
-        }
-    }
-    step("temps par passe");
-    if let Some(dir) = &args.png {
-        let save = |suffix: &str, image: &ImageData| -> Result<(), RenderError> {
-            let path = dir.join(format!("{name}_{suffix}.png"));
-            std::fs::write(&path, image.to_png()?).map_err(|e| file_error(&path, &e))
-        };
-        save("reference", &truth)?;
-        save("immobile", &still)?;
-        save("mouvement", &first)?;
-    }
-    Ok(Measure {
-        still: compare_images(&truth, &still, compare)?.mean,
-        moving,
-        grain,
-        passes: times
-            .into_iter()
-            .map(|(name, mut v)| (name, median(&mut v)))
-            .collect(),
-        total: median(&mut totals),
-    })
 }
 
 fn main() -> Result<()> {
-    let args = args()?;
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
-    for dir in [&args.png, &args.references].into_iter().flatten() {
-        std::fs::create_dir_all(dir)?;
+    let o = parse()?;
+    let assets = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets"));
+    let mut scenes: Vec<String> = std::fs::read_dir(assets.join("scenes/lumiere"))?
+        .filter_map(|e| e.ok()?.path().file_stem()?.to_str().map(str::to_owned))
+        .filter(|name| o.scene.as_ref().is_none_or(|s| s == name))
+        .collect();
+    scenes.sort();
+    if scenes.is_empty() {
+        bail!("aucune scène de ce nom dans assets/scenes/lumiere");
     }
-    let mut renderer = OffscreenRenderer::new(args.size.0, args.size.1)?;
-    println!("GPU : {}", renderer.gpu().adapter_summary());
-    let mut rows = Vec::new();
-    println!("| Scène | Immobile | Mouvement | Grain | Lumière (ms) | Image (ms) |");
-    println!("|---|---|---|---|---|---|");
-    for name in &args.scenes {
-        let mut engine = Engine::new(20.0)?;
-        engine.load_scene(root.join(format!("scenes/lumiere/{name}.sescene")))?;
-        let world = &mut engine.world;
-        for mut s in world.query::<&mut RenderSettings>().iter_mut(world) {
-            s.quality = Some(args.quality);
-        }
-        // Un moteur 3D neuf par scène : aucun reste de la précédente.
-        let mut models = SceneModels::new(root.clone());
-        let m = with_offscreen_frame(
-            &mut renderer,
-            args.size,
-            &mut engine,
-            &mut models,
-            |r, frame| {
-                let mut frame = frame.clone();
-                if let Some(patch) = &args.set {
-                    let wrong = |e: serde_json::Error| {
-                        RenderError::Reference(format!("--set : réglage inconnu ({e})"))
-                    };
-                    let mut all = serde_json::to_value(&frame.post).map_err(wrong)?;
-                    merge(&mut all, patch);
-                    frame.post = serde_json::from_value::<PostSettings>(all).map_err(wrong)?;
+    let mut renderer = OffscreenRenderer::new(o.size.0, o.size.1).context("pas de GPU")?;
+    println!(
+        "{}, {}x{}, {} images",
+        renderer.gpu().adapter_summary(),
+        o.size.0,
+        o.size.1,
+        o.frames
+    );
+    for scene in &scenes {
+        for quality in &o.qualities {
+            let mut engine = Engine::new(20.0)?;
+            let mut models = SceneModels::new(assets.clone());
+            call(
+                &mut engine,
+                &assets,
+                "load_scene",
+                json!({"path": format!("scenes/lumiere/{scene}.sescene"), "confirm": true}),
+            )?;
+            call(
+                &mut engine,
+                &assets,
+                "set_render_quality",
+                json!({ "quality": quality }),
+            )?;
+            let mut passes: Vec<(String, f64)> = Vec::new();
+            let mut gpu = 0.0;
+            let mut total = 0.0;
+            for frame in 0..WARMUP + o.frames {
+                nudge(&mut engine, frame);
+                let begin = Instant::now();
+                view3d::draw_offscreen(&mut renderer, o.size, &mut engine, &mut models)?;
+                renderer.gpu().wait_idle()?;
+                if frame < WARMUP {
+                    continue;
                 }
-                measure(r, &frame, &args, name)
-            },
-        )?;
-        println!(
-            "| {name} | {:.3} | {:.3} | {:.3} | {:.2} | {:.2} |",
-            m.still,
-            m.moving,
-            m.grain,
-            m.light(),
-            m.total
-        );
-        for (pass, ms) in m.passes.iter().filter(|(_, ms)| **ms >= 0.01) {
-            println!("    {pass:<50} {ms:>8.3} ms");
+                total += begin.elapsed().as_secs_f64() * 1000.0;
+                let Some(info) = engine.world.get_resource::<RenderInfo>() else {
+                    continue;
+                };
+                gpu += info.profile["gpu_ms"].as_f64().unwrap_or(0.0);
+                for pass in info.profile["passes"].as_array().into_iter().flatten() {
+                    let name = pass["name"].as_str().unwrap_or("?");
+                    let ms = pass["ms"].as_f64().unwrap_or(0.0);
+                    match passes.iter_mut().find(|(n, _)| n == name) {
+                        Some(known) => known.1 += ms,
+                        None => passes.push((name.to_owned(), ms)),
+                    }
+                }
+            }
+            let n = f64::from(o.frames);
+            println!(
+                "\n{scene}, {quality} : image {:.2} ms, GPU {:.2} ms",
+                total / n,
+                gpu / n
+            );
+            passes.sort_by(|a, b| b.1.total_cmp(&a.1));
+            for (name, ms) in passes {
+                println!("  {:7.3} ms  {name}", ms / n);
+            }
         }
-        rows.push(json!({
-            "scene": name, "still": m.still, "moving": m.moving, "grain": m.grain,
-            "light_ms": m.light(), "gpu_ms": m.total, "passes": m.passes,
-        }));
-    }
-    if let Some(path) = &args.json {
-        std::fs::write(path, serde_json::to_string_pretty(&rows)?)?;
     }
     Ok(())
 }

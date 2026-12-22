@@ -5,15 +5,18 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use glam::{Quat, Vec3};
-use se_ecs::{ComponentRegistry, SerializedComponents, Transform, Transform3d};
-use se_net::{ClientWalker, MoveInput, NetPose, Ride, WalkState, from_plane};
+use glam::{DVec3, Quat, Vec3};
+use se_ecs::{
+    ComponentRegistry, Environment, SerializedComponents, Transform, Transform3d, WindBlocker,
+    WindSource,
+};
+use se_net::{ClientWalker, MoveInput, NetPose, Ride, WalkState};
 use se_physics::{
     CharacterConfig, Collider, Collider3d, ColliderShape3d, Physics, Physics3d, QueryFilter3d,
 };
-use se_wind::WindField;
+use se_wind::{WindConfig, WindField};
 
-use crate::{WalkConfig, air_at, face, feet_of, from_state, intent, set_feet, to_state};
+use crate::{WalkConfig, air_at, face, feet_of, from_state, intent, to_state};
 
 /// Mondes physiques prêtés à la prédiction le temps d'une mise à jour du réseau.
 #[derive(Default)]
@@ -98,11 +101,12 @@ struct Predictor {
 }
 
 /// Les pieds posés en `feet` ont-ils un sol dans ce monde ?
-fn stands(physics: &Physics3d, config: &CharacterConfig, feet: Vec3) -> bool {
+fn stands(physics: &Physics3d, config: &CharacterConfig, feet: DVec3) -> bool {
     let shape = ColliderShape3d::Sphere {
         radius: config.radius,
     };
-    let from = feet + Vec3::Y * (config.radius + config.step_height);
+    let origin = se_ecs::local_origin(feet);
+    let from = (feet - origin).as_vec3() + Vec3::Y * (config.radius + config.step_height);
     let down = Vec3::NEG_Y * 2.0 * config.step_height;
     physics
         .sweep(
@@ -110,7 +114,7 @@ fn stands(physics: &Physics3d, config: &CharacterConfig, feet: Vec3) -> bool {
             from,
             Quat::IDENTITY,
             down,
-            &QueryFilter3d::solid_ground(),
+            &QueryFilter3d::solid_ground().measured_from(origin),
         )
         .is_some()
 }
@@ -137,7 +141,7 @@ impl ClientWalker for Predictor {
         let three_d = self.config.is_none_or(|c| c.three_d);
         let mut intent = intent(input, speed, three_d);
         let Some(config) = self.config.map(|c| c.character) else {
-            set_feet(pose, feet_of(pose) + intent.wish * dt);
+            pose.set_feet(pose.feet() + (intent.wish * dt).as_dvec3());
             face(pose, input);
             return;
         };
@@ -149,23 +153,24 @@ impl ClientWalker for Predictor {
                 && shared
                     .three
                     .as_ref()
-                    .is_some_and(|physics| !stands(physics, &config, feet_of(pose)));
+                    .is_some_and(|physics| !stands(physics, &config, pose.feet()));
             self.unseen_ground = missing.then_some(pose.height);
         }
         before.floor = floor.or(self.unseen_ground);
         let mut step = if three_d {
             face(pose, input);
             let Some(physics) = &mut shared.three else {
-                set_feet(pose, feet_of(pose) + intent.wish * dt);
+                pose.set_feet(pose.feet() + (intent.wish * dt).as_dvec3());
                 return;
             };
             if let (Some(ride), Some(entity)) = (ride, carrier) {
-                physics.place(entity, feet_of(&ride.pose));
+                physics.place_exact(entity, ride.pose.feet());
             }
-            let feet = feet_of(pose);
-            intent.air = air_at(shared.wind.as_ref(), &config, feet, before.crouched);
-            let step = physics.move_character(&config, feet, &before, &intent, dt, None);
-            set_feet(pose, step.position);
+            let place = feet_of(pose);
+            intent.air = air_at(shared.wind.as_ref(), &config, place, before.crouched);
+            let (step, feet) =
+                physics.move_character_exact(&config, pose.feet(), &before, &intent, dt, None);
+            pose.set_feet(feet);
             step
         } else {
             let center = pose.transform.translation;
@@ -215,8 +220,16 @@ impl Colliders {
         // Registre neuf : aucun nom ne peut être déjà pris.
         let _ = registry.register::<Collider3d>("Collider3d");
         let _ = registry.register::<Collider>("Collider");
+        let _ = registry.register::<WindBlocker>("WindBlocker");
+        let _ = registry.register::<WindSource>("WindSource");
+        let mut world = World::new();
+        // Le même vent que le serveur : il ralentit ou pousse les marcheurs.
+        world.insert_resource(WindConfig {
+            trust_marks: true,
+            ..WindConfig::default()
+        });
         Self {
-            world: World::new(),
+            world,
             registry,
             ids: HashMap::new(),
             characters: ClientCharacters::new(),
@@ -236,7 +249,7 @@ impl Colliders {
 
     /// Entité apparue ou modifiée ; `null` retire un composant.
     pub fn receive(&mut self, net_id: u32, components: &SerializedComponents) {
-        for name in ["Collider3d", "Collider"] {
+        for name in ["Collider3d", "Collider", "WindBlocker", "WindSource"] {
             let Some(value) = components.get(name) else {
                 continue;
             };
@@ -256,6 +269,23 @@ impl Colliders {
                 eprintln!("marche : {e}");
             }
         }
+    }
+
+    /// Vent, air et météo envoyés par le serveur.
+    pub fn set_environment(&mut self, environment: Environment) {
+        let mut current = self.world.query::<&mut Environment>();
+        if let Some(mut current) = current.iter_mut(&mut self.world).next() {
+            *current = environment;
+        } else {
+            self.world.spawn(environment);
+        }
+    }
+
+    /// `true` tant que les abris du vent se calculent : la prédiction s'écarte alors un peu du
+    /// serveur.
+    #[must_use]
+    pub fn is_settling(&self) -> bool {
+        se_wind::is_settling(&self.world)
     }
 
     /// Entité disparue.
@@ -283,7 +313,7 @@ impl Colliders {
         let read = |name: &str| base.get(name).cloned();
         if let Some(value) = read("Transform3d") {
             let base = serde_json::from_value::<Transform3d>(value).unwrap_or_default();
-            let next = from_plane(&base, &pose.transform, pose.height);
+            let next = pose.on_3d(&base);
             if entity.get::<Transform3d>() != Some(&next) {
                 entity.insert(next);
             }
@@ -304,6 +334,7 @@ impl Colliders {
     /// Met les obstacles à jour puis les prête à la prédiction, jusqu'à [`Self::take_back`].
     pub fn lend(&mut self) {
         ClientCharacters::mirror(&mut self.world);
+        se_wind::refresh_field(&mut self.world);
         let ids: Vec<(u32, Entity)> = self.ids.iter().map(|(id, e)| (*id, *e)).collect();
         self.characters.lend(&mut self.world, ids);
     }

@@ -10,10 +10,11 @@ use std::time::{Duration, Instant};
 
 use bevy_ecs::world::World;
 use glam::Vec2;
+use se_access::{ReaderAction, ReaderActions};
 use se_ecs::{ComponentRegistry, Name};
 use se_input::{Gamepads, InputMap, InputState};
 use se_render::{Camera2d, Sprite};
-use se_ui::{FlowEvent, TextureLoader, Theme, UiFlow, UiInput, UiRenderer};
+use se_ui::{FlowEvent, TextureLoader, Theme, UiFlow, UiInput, UiRenderer, UiValue};
 use winit::event::KeyEvent;
 
 use crate::text_entry;
@@ -182,10 +183,10 @@ fn panel_pointer(
         return Vec::new();
     };
     let size = Vec2::new(screen.0 as f32, screen.1 as f32);
-    let Some((camera, ray)) = crate::pick::camera_view(world, cursor, size) else {
+    let Some(view) = crate::pick::camera_view(world, cursor, size) else {
         return Vec::new();
     };
-    crate::world_panels::pointer(world, &camera, ray, click).1
+    crate::world_panels::pointer(world, &view, click).1
 }
 
 /// Ce que le moteur fait lui-même des événements des écrans : accessibilité et repère de la
@@ -341,6 +342,77 @@ impl GameUi {
         self.input.release_all();
     }
 
+    /// Exécute une demande du lecteur d'écran (une par image, comme un appui du joueur).
+    fn obey_reader(
+        &mut self,
+        world: &mut World,
+        flow: &mut UiFlow,
+        mut input: UiInput,
+    ) -> (UiInput, Vec<FlowEvent>) {
+        let mut events = Vec::new();
+        let Some(mut actions) = world.get_resource_mut::<ReaderActions>() else {
+            return (input, events);
+        };
+        if actions.0.is_empty() {
+            return (input, events);
+        }
+        let action = actions.0.remove(0);
+        let found = flow
+            .current()
+            .zip(flow.top())
+            .and_then(|(name, ui)| se_access::screen_reader::target(name, ui, &action));
+        // L'écran a changé entre-temps : la demande n'a plus d'objet.
+        let Some((widget, key)) = found else {
+            return (input, events);
+        };
+        if let Some(ui) = flow.top_mut() {
+            ui.set_focus(Some(widget));
+        }
+        match action {
+            ReaderAction::Focus(_) => {}
+            ReaderAction::Press(_) => input.accept = true,
+            ReaderAction::Increase(_) => input.right = true,
+            ReaderAction::Decrease(_) => input.left = true,
+            ReaderAction::Set(_, value) => {
+                if let Some(key) = key {
+                    match flow.set_value(&key, UiValue::Number(value)) {
+                        Ok(event) => events.push(event),
+                        Err(e) => self.messages.push(e.to_string()),
+                    }
+                }
+            }
+        }
+        // La souris immobile ne reprend pas le focus.
+        input.pointer = None;
+        (input, events)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn press_for_test(&mut self, key: winit::keyboard::KeyCode, down: bool) {
+        let input = se_input::PhysicalInput::Key(format!("{key:?}"));
+        if down {
+            self.input.press(input);
+        } else {
+            self.input.release(&input);
+        }
+    }
+
+    /// Les menus se parcourent aussi d'une seule main.
+    fn use_hand(&mut self, world: &World) {
+        let hand = world
+            .get_resource::<se_access::PlayerAssist>()
+            .map(|a| a.settings.one_hand)
+            .unwrap_or_default();
+        let mut map = self.input.map().clone();
+        let mut assist = map.assist();
+        if assist.one_hand != hand {
+            assist.one_hand = hand;
+            if map.set_assist(assist).is_ok() {
+                self.input.set_map(map);
+            }
+        }
+    }
+
     /// Une image : entrées, rechargement à chaud, liaisons ECS. `pointer` est en pixels écran.
     pub fn frame(
         &mut self,
@@ -350,6 +422,7 @@ impl GameUi {
         pointer: Option<Vec2>,
         click: bool,
     ) -> Vec<FlowEvent> {
+        self.use_hand(world);
         self.gamepads.poll(&mut self.input);
         self.input.update();
         let Some(mut flow) = world.remove_non_send::<UiFlow>() else {
@@ -388,6 +461,7 @@ impl GameUi {
             pointer,
             click,
         };
+        let (input, asked) = self.obey_reader(world, &mut flow, input);
         let mut events = match flow.frame(&input, size) {
             Ok(e) => e,
             Err(e) => {
@@ -395,6 +469,7 @@ impl GameUi {
                 Vec::new()
             }
         };
+        events.extend(asked);
         // Un menu ouvert garde la souris ; un simple affichage la laisse aux écrans du monde.
         let menu = flow.top().is_some_and(|ui| !ui.focusables().is_empty());
         world.insert_non_send(flow);

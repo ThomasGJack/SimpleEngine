@@ -321,3 +321,140 @@ fn old_vehicle_files_open_and_become_parts() {
     let text = std::fs::read_to_string(rig.assets.join(file["type"].as_str().unwrap())).unwrap();
     assert!(text.contains("version = 2") && text.contains("[[params.built.parts]]"));
 }
+
+/// Phase 169 : planeur, ballon, parachute, avion et hélicoptère, créés, pilotés et mesurés
+/// sans une ligne de code.
+#[test]
+fn an_ai_flies_every_aircraft_by_tools() {
+    let mut rig = Rig::new("atelier_vol");
+    let mut made = Vec::new();
+    for (i, (name, text, family, height)) in [
+        ("voilier", "un planeur de 15 m", "plane", 600),
+        ("ballon", "une montgolfière", "aerostat", 200),
+        ("sauteur", "un parachutiste", "aerostat", 900),
+        ("ligne", "un avion de ligne", "plane", 1500),
+        ("helico", "un hélicoptère de 2 tonnes", "helicopter", 300),
+        ("voltige", "un avion", "plane", 1500),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut wish = json!({ "name": name, "text": text, "position": [i * 400, height, 0] });
+        if name == "voltige" {
+            wish["assist"] = json!(0);
+        }
+        let v = rig.ok("vehicle_design", wish);
+        assert_eq!(v["family"], family, "{v}");
+        assert_eq!(v["bench_passed"], true, "{text}\n{}", v["bench"]);
+        let bench = v["bench"].to_string();
+        let law = match name {
+            "voilier" => "finesse",
+            "helico" => "autorotation",
+            "ligne" => "décrochage",
+            _ => "",
+        };
+        assert!(bench.contains(law), "{law} : {bench}");
+        made.push(v["id"].clone());
+    }
+    let panel = |rig: &mut Rig, id: &Value| {
+        rig.ok("vehicle_status", json!({ "id": id }))["instruments"].clone()
+    };
+    let start = panel(&mut rig, &made[0]);
+    assert!(
+        num(&start["airspeed_kmh"]) > num(&start["stall_kmh"]),
+        "{start}"
+    );
+
+    // L'avion sans aide : manche tiré à fond, moteur réduit. Il décroche, l'alarme le dit.
+    rig.ok(
+        "vehicle_drive",
+        json!({ "id": made[5], "throttle": 1, "buttons": ["throttle_down"] }),
+    );
+    // L'hélicoptère tombe en panne : un appui sur `engine`.
+    rig.ok(
+        "vehicle_drive",
+        json!({ "id": made[4], "buttons": ["engine"] }),
+    );
+    rig.ok("step", json!({ "n": 2 }));
+    rig.ok("vehicle_drive", json!({ "id": made[4] }));
+    let mut stalled = false;
+    for _ in 0..60 {
+        rig.ok("step", json!({ "n": 10 }));
+        let alerts = panel(&mut rig, &made[5])["alerts"].to_string();
+        stalled |= alerts.contains("DÉCROCHAGE");
+    }
+    assert!(stalled, "tiré à fond, l'avion décroche");
+    let failed = rig.ok("vehicle_status", json!({ "id": made[4] }));
+    assert!(
+        failed["flags"].to_string().contains("engine_off"),
+        "{failed}"
+    );
+    assert!(
+        num(&failed["instruments"]["rotor_percent"]) > 80.0,
+        "le rotor tourne sans moteur : {}",
+        failed["instruments"]
+    );
+
+    // L'IA voit le tableau de bord de ce qu'elle pilote.
+    let can_draw = OffscreenRenderer::new(16, 16).is_ok();
+    if can_draw {
+        rig.ok("screenshot", json!({ "width": 1280, "height": 720 }));
+        let png = rig.png.take().unwrap();
+        if let Ok(dir) = std::env::var("SE_SHOT_DIR") {
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(PathBuf::from(dir).join("instruments.png"), &png).unwrap();
+        }
+    }
+    rig.ok("step", json!({ "n": 1200 }));
+    let landed = rig.ok("vehicle_status", json!({ "id": made[4] }));
+    let flags = landed["flags"].to_string();
+    assert!(
+        flags.contains("grounded") && !flags.contains("crashed"),
+        "{landed}"
+    );
+    let glider = panel(&mut rig, &made[0]);
+    assert!(num(&glider["height_m"]) > 100.0, "{glider}");
+    assert!(num(&glider["climb_ms"]) > -1.5, "{glider}");
+
+    // Le tableau de bord se cache.
+    let hidden = rig.ok(
+        "vehicle_design",
+        json!({ "name": "nu", "example": "avion", "instruments": false }),
+    );
+    let text = std::fs::read_to_string(rig.assets.join(hidden["type"].as_str().unwrap())).unwrap();
+    assert!(text.contains("instruments = false"), "{text}");
+}
+
+/// « une voiture rouge », puis « finalement en bleu » ; un vrai camion ; un kart à une place.
+#[test]
+fn a_color_a_weight_and_seats_are_followed() {
+    let mut rig = Rig::new("atelier_couleur");
+    let v = rig.ok(
+        "vehicle_design",
+        json!({ "name": "rouge", "text": "une voiture rouge", "position": [0, 0, 0] }),
+    );
+    let id = v["id"].clone();
+    let model = |rig: &mut Rig| {
+        rig.ok("get_component", json!({ "id": id, "name": "Model3d" }))
+            .to_string()
+    };
+    let red = model(&mut rig);
+    let set = rig.ok(
+        "vehicle_set_params",
+        json!({ "id": id, "params": { "color": "bleu" } }),
+    );
+    assert!(set.to_string().contains("#1f5fd0"), "{set}");
+    assert_ne!(model(&mut rig), red, "la voiture est redessinée");
+
+    let truck = rig.ok(
+        "vehicle_design",
+        json!({ "name": "lourd", "text": "un camion de 40 tonnes", "position": [30, 0, 0] }),
+    );
+    assert_eq!(truck["bench_passed"], true, "{truck}");
+    let kart = rig.ok(
+        "vehicle_design",
+        json!({ "name": "kart", "text": "un kart vert", "position": [60, 0, 0] }),
+    );
+    let status = rig.ok("vehicle_status", json!({ "id": kart["id"] }));
+    assert_eq!(status["seats"].as_array().unwrap().len(), 1, "{status}");
+}

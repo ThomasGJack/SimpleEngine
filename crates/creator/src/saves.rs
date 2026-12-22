@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::error::{read_json, write_json};
+use crate::error::write_json;
 use crate::{CreatorApi, CreatorError, check_name, now_unix, sha256_hex};
 
 /// Extension d'une partie enregistrée.
@@ -246,13 +246,23 @@ impl SaveStore {
         se_core::write_atomic(&path, bytes).map_err(|e| CreatorError::file(&path, e))
     }
 
-    /// Supprime une partie de ce PC, et en ligne si elle y est (`api`).
+    /// `true` si l'emplacement est occupé, même par une partie que ce jeu ne sait pas lire
+    /// (abîmée, ou enregistrée par une version plus récente) et que [`Self::list`] ne montre pas.
+    #[must_use]
+    pub fn is_taken(&self, slot: &str) -> bool {
+        self.path(slot).is_ok_and(|path| path.exists())
+    }
+
+    /// Supprime une partie de ce PC, même illisible, et en ligne si elle y est (`api`).
     ///
     /// # Errors
     /// Emplacement vide, ou serveur injoignable : rien n'est supprimé.
     pub fn delete(&self, slot: &str, api: Option<&CreatorApi>) -> Result<(), CreatorError> {
-        self.load(slot)?;
-        let mut state = self.state();
+        if !self.is_taken(slot) {
+            // Même message que la lecture, avec la liste des parties.
+            self.load(slot)?;
+        }
+        let mut state = self.state()?;
         if let (Some(api), true) = (api, state.slots.contains_key(slot)) {
             account(api, &state)?.json("DELETE", &format!("/sauvegardes/{slot}"), None)?;
         }
@@ -264,11 +274,21 @@ impl SaveStore {
         Ok(())
     }
 
-    fn state(&self) -> SyncState {
-        read_json(&self.dir.join(SYNC_FILE))
-            .ok()
-            .flatten()
-            .unwrap_or_default()
+    /// Compte en ligne et versions connues. Un fichier occupé est une erreur, pas une absence
+    /// de compte : sa clé serait remplacée, et les parties en ligne perdues. Un fichier abîmé
+    /// est gardé à côté.
+    fn state(&self) -> Result<SyncState, CreatorError> {
+        let path = self.dir.join(SYNC_FILE);
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(SyncState::default()),
+            Err(e) => return Err(CreatorError::file(&path, e)),
+        };
+        if let Ok(state) = serde_json::from_slice(&bytes) {
+            return Ok(state);
+        }
+        set_aside(&path)?;
+        Ok(SyncState::default())
     }
 
     fn save_state(&self, state: &SyncState) -> Result<(), CreatorError> {
@@ -278,7 +298,7 @@ impl SaveStore {
     /// Les sauvegardes en ligne sont activées sur ce PC.
     #[must_use]
     pub fn is_online(&self) -> bool {
-        !self.state().account.is_empty()
+        self.state().is_ok_and(|s| !s.account.is_empty())
     }
 
     /// Active les sauvegardes en ligne : crée un compte sans nom ni e-mail.
@@ -286,7 +306,7 @@ impl SaveStore {
     /// # Errors
     /// Serveur injoignable.
     pub fn go_online(&self, api: &CreatorApi) -> Result<(), CreatorError> {
-        if self.is_online() {
+        if !self.state()?.account.is_empty() {
             return Ok(());
         }
         let v = api.json("POST", "/comptes", None)?;
@@ -312,7 +332,7 @@ impl SaveStore {
     /// # Errors
     /// Sauvegardes en ligne non activées ou serveur injoignable.
     pub fn link_code(&self, api: &CreatorApi) -> Result<String, CreatorError> {
-        let v = account(api, &self.state())?.json("POST", "/comptes/code", None)?;
+        let v = account(api, &self.state()?)?.json("POST", "/comptes/code", None)?;
         Ok(v["code"].as_str().unwrap_or_default().to_owned())
     }
 
@@ -333,7 +353,7 @@ impl SaveStore {
     /// # Errors
     /// Serveur injoignable pendant un effacement : rien ne change.
     pub fn go_offline(&self, api: &CreatorApi, erase: bool) -> Result<(), CreatorError> {
-        let state = self.state();
+        let state = self.state()?;
         if state.account.is_empty() {
             return Ok(());
         }
@@ -349,7 +369,7 @@ impl SaveStore {
     /// # Errors
     /// Sauvegardes en ligne non activées ou serveur injoignable.
     pub fn sync(&self, api: &CreatorApi) -> Result<BTreeMap<String, SlotSync>, CreatorError> {
-        let mut state = self.state();
+        let mut state = self.state()?;
         let api = account(api, &state)?;
         let remote = remote_saves(&api)?;
         let mut slots = self.slots();
@@ -388,19 +408,23 @@ impl SaveStore {
                 state.slots.remove(slot);
                 Ok(SlotSync::Same)
             }
-            (None, Some(remote)) => self.receive(api, state, slot, remote, None),
+            (None, Some(remote)) => self.receive(api, state, slot, remote, None, false),
             (Some(bytes), None) => self.push(api, state, slot, &bytes, 0),
             (Some(bytes), Some(remote)) => {
                 if hash.as_deref() == Some(remote.hash.as_str()) {
                     state.slots.insert(slot.to_owned(), remote.known());
                     return Ok(SlotSync::Same);
                 }
+                // Fichier abîmé sur ce PC : la partie en ligne le remplace, il est gardé à côté.
+                if serde_json::from_slice::<serde::de::IgnoredAny>(&bytes).is_err() {
+                    return self.receive(api, state, slot, remote, hash.as_deref(), true);
+                }
                 let local_changed = hash.as_deref() != Some(known.hash.as_str());
                 let remote_changed = remote.revision != known.revision;
                 match (local_changed, remote_changed) {
                     (true, true) => Ok(self.conflict(slot, remote)),
                     (true, false) => self.push(api, state, slot, &bytes, known.revision),
-                    (false, _) => self.receive(api, state, slot, remote, hash.as_deref()),
+                    (false, _) => self.receive(api, state, slot, remote, hash.as_deref(), false),
                 }
             }
         }
@@ -449,7 +473,7 @@ impl SaveStore {
     }
 
     /// Reçoit la version en ligne ; `replaced` : empreinte de la partie de ce PC qu'elle
-    /// remplace (`None` : l'emplacement est vide).
+    /// remplace (`None` : l'emplacement est vide), gardée à côté si elle est `damaged`.
     fn receive(
         &self,
         api: &CreatorApi,
@@ -457,6 +481,7 @@ impl SaveStore {
         slot: &str,
         remote: &Remote,
         replaced: Option<&str>,
+        damaged: bool,
     ) -> Result<SlotSync, CreatorError> {
         let (status, bytes) = api.call("GET", &format!("/sauvegardes/{slot}"), None)?;
         // Une partie coupée en route ne remplace jamais celle de ce PC.
@@ -472,6 +497,9 @@ impl SaveStore {
         // Le joueur a enregistré pendant le téléchargement : sa partie n'est pas écrasée.
         if self.bytes(slot)?.as_deref().map(sha256_hex).as_deref() != replaced {
             return Ok(self.conflict(slot, remote));
+        }
+        if damaged {
+            set_aside(&self.path(slot)?)?;
         }
         self.write(slot, &bytes)?;
         state.slots.insert(slot.to_owned(), remote.known());
@@ -489,7 +517,7 @@ impl SaveStore {
         slot: &str,
         keep: Keep,
     ) -> Result<Option<String>, CreatorError> {
-        let mut state = self.state();
+        let mut state = self.state()?;
         let api = account(api, &state)?;
         let remote = remote_saves(&api)?;
         let Some(remote) = remote.get(slot) else {
@@ -509,7 +537,7 @@ impl SaveStore {
                 copy = Some(name);
             }
             let replaced = local.as_deref().map(sha256_hex);
-            self.receive(&api, &mut state, slot, remote, replaced.as_deref())?;
+            self.receive(&api, &mut state, slot, remote, replaced.as_deref(), false)?;
         }
         self.save_state(&state)?;
         Ok(copy)
@@ -532,6 +560,15 @@ impl Remote {
             hash: self.hash.clone(),
         }
     }
+}
+
+/// Copie un fichier abîmé sous le même nom suivi de `.abime`.
+fn set_aside(path: &Path) -> Result<(), CreatorError> {
+    let mut aside = path.as_os_str().to_owned();
+    aside.push(".abime");
+    std::fs::copy(path, &aside)
+        .map(|_| ())
+        .map_err(|e| CreatorError::file(path, e))
 }
 
 fn account(api: &CreatorApi, state: &SyncState) -> Result<CreatorApi, CreatorError> {

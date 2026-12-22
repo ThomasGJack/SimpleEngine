@@ -114,6 +114,7 @@ fn pose(translation: Vec3, rotation: Vec3, scale: Vec3) -> Transform3d {
         translation,
         rotation,
         scale,
+        ..Transform3d::IDENTITY
     }
 }
 

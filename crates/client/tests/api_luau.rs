@@ -82,6 +82,12 @@ impl Fixture {
         copy_dir(&repo().join("assets/resources"), &dir.join("resources"));
         std::fs::create_dir_all(dir.join("scripts")).unwrap();
         std::fs::create_dir_all(dir.join("i18n")).unwrap();
+        std::fs::create_dir_all(dir.join("scenes")).unwrap();
+        std::fs::write(
+            dir.join("scenes/niveau1.sescene"),
+            r#"{"version": 1, "entities": []}"#,
+        )
+        .unwrap();
         std::fs::write(dir.join("i18n/fr.json"), r#"{"version": 1, "language": "fr", "name": "Français", "strings": {"score": "Score : {points}"}}"#).unwrap();
         let input =
             std::fs::read_to_string(repo().join("examples/quete/assets/input.toml")).unwrap();
@@ -134,6 +140,13 @@ impl Fixture {
             io.messages
         );
         engine.world.insert_non_send(ui_flow());
+        se_script_api::start_scenes(
+            &mut engine.world,
+            &engine.registry,
+            assets,
+            Some(&assets.join("scenes/niveau1.sescene")),
+            None,
+        );
 
         spawn(
             &mut engine,
@@ -612,11 +625,28 @@ fn every_event_example_runs() {
                         queue: hero,
                         entity: other,
                     }),
+                    "on_burst" => Some(Signal::Burst {
+                        entity: hero,
+                        kind: "explosion".into(),
+                        position: [0.0, 1.0, 0.0],
+                        energy: 1e6,
+                    }),
                     "on_anim_event" => Some(Signal::Anim {
                         entity: hero,
                         name: "pas".into(),
                         clip: "marche".into(),
                         data: json!({ "pied": "gauche" }),
+                    }),
+                    "on_fire" => Some(Signal::Fire {
+                        entity: hero,
+                        burning: true,
+                        position: [0.0; 3],
+                        power: 1000.0,
+                    }),
+                    "on_power" => Some(Signal::Power {
+                        entity: hero,
+                        on: false,
+                        fault: Some(se_ecs::Fault::Burnt),
                     }),
                     "on_see" => Some(sense(SenseEvent::See, "")),
                     "on_lose" => Some(sense(SenseEvent::Lose, "")),

@@ -211,6 +211,50 @@ fn cars_are_created_tuned_crashed_and_repaired() {
     assert!((num(&taxi["car"]["arcade"]) - 0.2).abs() < 1e-6);
 }
 
+/// Phase 156 : « crève le pneu avant gauche ».
+#[test]
+fn a_punctured_tyre_empties_and_pulls_the_car() {
+    let mut rig = Rig::new("pneu_mcp");
+    let spawn = |x: i32| json!({ "preset": "berline", "position": [x, 0, 0], "yaw": 0 });
+    let healthy = rig.ok("vehicle_spawn", spawn(0))["id"].clone();
+    let flat = rig.ok("vehicle_spawn", spawn(40))["id"].clone();
+    let err = rig
+        .call("vehicle_tyre", json!({ "id": flat, "wheel": "milieu" }))
+        .unwrap_err();
+    assert!(err.contains("avant gauche"), "{err}");
+    let hit = rig.ok(
+        "vehicle_tyre",
+        json!({ "id": flat, "wheel": "avant gauche", "hole_mm": 6 }),
+    );
+    assert!((num(&hit["car"]["tyre_pressure_bars"][0]) - 2.4).abs() < 0.2);
+    for id in [&healthy, &flat] {
+        rig.ok("vehicle_drive", json!({ "id": id, "throttle": 1 }));
+    }
+    rig.ok("step", json!({ "n": 400 }));
+    let straight = rig.ok("vehicle_status", json!({ "id": healthy }));
+    let pulled = rig.ok("vehicle_status", json!({ "id": flat }));
+    println!("{straight}\n{pulled}");
+    assert!(num(&pulled["car"]["tyre_pressure_bars"][0]) < 1.0);
+    assert!(num(&pulled["car"]["tyre_pressure_bars"][1]) > 2.3);
+    let drift = |v: &Value, x: f64| num(&v["position"][0]) - x;
+    assert!(drift(&straight, 0.0).abs() < 1.0);
+    assert!(drift(&pulled, 40.0) < -2.0);
+
+    let mended = rig.ok(
+        "vehicle_tyre",
+        json!({ "id": flat, "repair": true, "pressure": 1.2 }),
+    );
+    assert!((num(&mended["car"]["tyre_pressure_bars"][0]) - 1.2).abs() < 0.02);
+    // Trop gonflé : il éclate.
+    rig.ok(
+        "vehicle_tyre",
+        json!({ "id": flat, "wheel": "arrière droite", "pressure": 15 }),
+    );
+    rig.ok("step", json!({ "n": 2 }));
+    let burst = rig.ok("vehicle_status", json!({ "id": flat }));
+    assert_eq!(burst["car"]["burst_tyres"], json!([3]));
+}
+
 #[test]
 fn rain_and_snow_reach_the_wheels() {
     let mut rig = Rig::new("meteo_mcp");

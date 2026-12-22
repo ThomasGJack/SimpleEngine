@@ -9,7 +9,8 @@ use egui::{RichText, Sense, Stroke, Ui, Vec2};
 use se_command::{EntityId, entity_by_id};
 use se_mcp::ToolContent;
 use se_vehicle::controls::{
-    BUTTON_HANDBRAKE, BUTTON_THROTTLE_DOWN, BUTTON_THROTTLE_UP, BUTTON_YAW_LEFT, BUTTON_YAW_RIGHT,
+    BUTTON_CONFIG, BUTTON_ENGINE, BUTTON_HANDBRAKE, BUTTON_THROTTLE_DOWN, BUTTON_THROTTLE_UP,
+    BUTTON_YAW_LEFT, BUTTON_YAW_RIGHT,
 };
 use se_vehicle::machine::bench::{Curve, Trial, trial};
 use se_vehicle::workshop::{Design, EXAMPLES, Part, PartKind};
@@ -225,7 +226,9 @@ impl WorkshopPanel {
                     | bit(i.key_down(egui::Key::PageUp), BUTTON_THROTTLE_UP)
                     | bit(i.key_down(egui::Key::PageDown), BUTTON_THROTTLE_DOWN)
                     | bit(i.key_down(egui::Key::A), BUTTON_YAW_LEFT)
-                    | bit(i.key_down(egui::Key::E), BUTTON_YAW_RIGHT),
+                    | bit(i.key_down(egui::Key::E), BUTTON_YAW_RIGHT)
+                    | bit(i.key_down(egui::Key::C), BUTTON_CONFIG)
+                    | bit(i.key_down(egui::Key::X), BUTTON_ENGINE),
             }
         });
         self.steer(
@@ -248,7 +251,7 @@ impl WorkshopPanel {
             .and_then(|v| v.params.built().map(|b| b.size.max_element()))
             .unwrap_or(4.0);
         let chase = Orbit {
-            target: s.position + glam::Vec3::Y * 0.25 * length,
+            target: s.exact() + glam::DVec3::Y * f64::from(0.25 * length),
             yaw: s.yaw,
             pitch: 0.3,
             distance: 2.2 * length,
@@ -365,7 +368,7 @@ impl Viewer<'_> {
     /// Une phrase ou un exemple : le véhicule est posé devant la caméra.
     fn workshop_assistant(&mut self, ui: &mut Ui) {
         theme::section(ui, "Construire un véhicule");
-        let at = self.viewport.orbit.unwrap_or_default().target;
+        let at = self.viewport.orbit.unwrap_or_default().target.as_vec3();
         let panel = &mut self.ui_state.workshop;
         let field = ui.add(
             egui::TextEdit::singleline(&mut panel.text)
@@ -427,7 +430,7 @@ impl Viewer<'_> {
             let pressed = if panel.driving {
                 ui.button("Rendre le volant")
             } else {
-                ui.button("Conduire").on_hover_text("Flèches : diriger et accélérer. Espace : frein à main. Page haut et bas : monter, descendre, gaz. A et E : pivoter.")
+                ui.button("Conduire").on_hover_text("Flèches : diriger et accélérer. Espace : frein à main. Page haut et bas : monter, descendre, gaz. A et E : pivoter. C : volets, train ou parachute. X : moteur.")
             };
             if pressed.clicked() {
                 panel.drive(state, !panel.driving);
@@ -552,6 +555,7 @@ fn family_name(family: VehicleKind) -> &'static str {
         VehicleKind::Helicopter => "Hélicoptère",
         VehicleKind::Submarine => "Sous-marin",
         VehicleKind::Spaceship => "Vaisseau",
+        VehicleKind::Aerostat => "Ballon ou parachute",
         VehicleKind::Horse => "Monture",
     }
 }

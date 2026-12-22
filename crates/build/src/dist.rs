@@ -152,7 +152,7 @@ impl BuildReport {
                 Some(dir) => writeln!(s, "serveur : {}", dir.display()),
                 None => writeln!(
                     s,
-                    "serveur : non inclus (binaire « server » introuvable à côté du runtime)"
+                    "serveur : non inclus, le compiler une fois puis refaire le build : cargo build --profile dist -p server"
                 ),
             };
         }
@@ -471,19 +471,34 @@ fn write_game_pak(
     Ok((assets_dir, pak, pipeline))
 }
 
+/// L'adresse `hôte:port` désigne la machine qui la lit.
+fn is_this_machine(address: &str) -> bool {
+    let host = address.rsplit_once(':').map_or(address, |(host, _)| host);
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    host.eq_ignore_ascii_case("localhost")
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback() || ip.is_unspecified())
+}
+
 /// Phase 147 : `game/<Jeu>.apk`, signé.
 fn build_android(
     options: &BuildOptions,
     project: ProjectFile,
     assets_dir: &Path,
 ) -> Result<BuildReport, BuildError> {
-    // Le client en ligne n'existe pas encore sur téléphone ; un jeu qui a un mode solo passe.
-    if project.multiplayer.as_ref().is_some_and(|m| !m.menu) {
+    // Sur un téléphone, 127.0.0.1 est le téléphone : le jeu n'aurait rien à rejoindre.
+    if let Some(m) = project.multiplayer.as_ref().filter(|m| !m.menu)
+        && is_this_machine(&m.address)
+    {
         return Err(BuildError::Project {
             path: options.project.display().to_string(),
-            reason: "un jeu qui rejoint son serveur au lancement ne tourne pas encore sur \
-                     Android ; un jeu avec un mode solo ([multiplayer] menu = true), oui"
-                .to_owned(),
+            reason: format!(
+                "[multiplayer] address = « {} » désigne le téléphone lui-même : donner l'adresse \
+                 du serveur (réseau local, ex. 192.168.1.20:5000, ou nom.de.domaine:port), ou un \
+                 mode solo (menu = true)",
+                m.address
+            ),
         });
     }
     let abi = Abi::from_target(options.target.as_deref())?;

@@ -110,6 +110,7 @@ pub(super) unsafe fn run_worker(ctx: &SharedCtx, worker_id: usize) {
         let bodies = unsafe { &*ctx.bodies };
         let mut done = 0;
         let mut local_bouncy = false;
+        let mut local_contacts = 0;
         while let Some(claimed) = sync.claim(
             stage,
             &all_chunks,
@@ -144,6 +145,11 @@ pub(super) unsafe fn run_worker(ctx: &SharedCtx, worker_id: usize) {
                     };
                     ctx.store.get(r)
                 });
+                for (r, manifold) in cref_ids.iter().zip(&manifold_refs) {
+                    if !r.is_padding() {
+                        local_contacts += manifold.data.solver_contacts.len();
+                    }
+                }
                 // SAFETY: reads solver bodies (no other writer during this stage),
                 //         writes the claimed constraint slot only.
                 let solver_bodies = unsafe { &(*ctx.velocity_solver).solver_bodies };
@@ -183,6 +189,8 @@ pub(super) unsafe fn run_worker(ctx: &SharedCtx, worker_id: usize) {
         if local_bouncy {
             unsafe { &*ctx.any_bouncy }.store(true, Ordering::Relaxed);
         }
+        ctx.num_contacts
+            .fetch_add(local_contacts, Ordering::Relaxed);
         // One completion flush per worker per stage: per-batch RMWs on the
         // shared counter measurably throttle scalar builds (4x the chunks).
         sync.complete(stage, done, num_chunks);

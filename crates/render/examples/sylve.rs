@@ -178,6 +178,7 @@ fn setup(o: &Options, gpu: &GpuContext, r3: &mut Renderer3d) -> Result<Vec<Model
                     position,
                     yaw: rotation.to_euler(glam::EulerRot::YXZ).0,
                     scale: scale.x,
+                    ..Default::default()
                 }
             })
             .collect();

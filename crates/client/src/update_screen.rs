@@ -107,7 +107,7 @@ impl UpdateScreen {
         } else {
             let banner = ui.panel(
                 root,
-                PanelStyle::column(8.0).with_background(hex(0x14_14_18, 0.85), 20.0),
+                PanelStyle::column(8.0).with_background(hex(0x14_14_18, 0.94), 20.0),
             );
             ui.text(
                 banner,

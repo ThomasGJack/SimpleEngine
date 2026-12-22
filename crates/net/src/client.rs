@@ -15,6 +15,7 @@ use std::net::{SocketAddr, UdpSocket};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use bevy_ecs::entity::Entity;
+use bevy_ecs::query::With;
 use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use renet2::RenetClient;
@@ -30,9 +31,7 @@ use crate::compress::PacketCodec;
 use crate::interpolation::{InterpolationBuffer, NetPose, ServerClock, SmoothingSettings};
 use crate::lag::{LagSettings, LaggySocket, LinkSwitch};
 use crate::monitor::{ConnectionMonitor, NetHealth, NetSample};
-use crate::movement::{
-    DEFAULT_PLAYER_SPEED, MoveInput, NetId, apply_input, apply_input_facing, from_plane, plane_of,
-};
+use crate::movement::{DEFAULT_PLAYER_SPEED, MoveInput, NetId, apply_input, walk_freely};
 use crate::protocol::{
     CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, CombatEvent, ControlState, FIELDS_ALL,
     FLAG_AVATAR, FLAG_MOVING, InputFrame, NETCODE_PROTOCOL_ID, NoticeKind, PROTOCOL_VERSION,
@@ -65,6 +64,8 @@ pub const RECONNECT_DELAY: Duration = Duration::from_secs(1);
 /// Silence du serveur (aucun instantané) au-delà duquel la connexion est jugée perdue,
 /// sans attendre le délai de `netcode` (15 s) : serveur tué, câble débranché…
 pub const SERVER_SILENCE: Duration = Duration::from_secs(3);
+/// Ce qu'une seule image peut ajouter au silence mesuré.
+const SILENCE_PER_FRAME: Duration = Duration::from_millis(250);
 /// Phase 34 : après un transfert de shard, les entités de l'ancien serveur que le nouveau
 /// n'a pas annoncées dans ce délai sont retirées (hors de sa zone d'intérêt).
 pub const TRANSFER_STALE_AFTER: Duration = Duration::from_secs(1);
@@ -361,6 +362,8 @@ pub struct NetClient {
     chat: VecDeque<(String, String)>,
     /// Environnement reçu du serveur, pas encore appliqué au monde (phase 22).
     environment: Option<se_ecs::Environment>,
+    /// Ciel vivant reçu avec l'environnement (phase 159).
+    living_sky: Option<Box<se_ecs::LivingSky>>,
     /// Tick serveur de `environment`.
     environment_tick: u32,
     environment_pending: bool,
@@ -520,6 +523,7 @@ impl NetClient {
             resources: Vec::new(),
             social: SocialInbox::default(),
             environment: None,
+            living_sky: None,
             environment_tick: 0,
             environment_pending: false,
             update: None,
@@ -962,7 +966,9 @@ impl NetClient {
             }
         }
         if self.state == ClientState::Connected {
-            self.silence += dt;
+            // Une image figée chez le joueur (chargement, fenêtre bloquée) n'est pas un silence
+            // du serveur : les messages arrivés pendant ce temps viennent d'être lus.
+            self.silence += dt.min(SILENCE_PER_FRAME);
             if self.silence >= SERVER_SILENCE {
                 self.disconnected(format!(
                     "aucune nouvelle du serveur depuis {} s",
@@ -1065,7 +1071,7 @@ impl NetClient {
                 ride.advance(dt);
             }
         } else if self.three_d {
-            pose.transform = apply_input_facing(pose.transform, input, dt, speed);
+            pose = walk_freely(pose, input, dt, speed);
         } else {
             pose.transform = apply_input(pose.transform, input, dt, speed);
         }
@@ -1293,9 +1299,14 @@ impl NetClient {
                     self.extensions.push((kind, payload));
                 }
             }
-            ServerMessage::Environment { environment, tick } => {
+            ServerMessage::Environment {
+                environment,
+                tick,
+                sky,
+            } => {
                 self.environment = Some(environment);
                 self.environment_tick = tick;
+                self.living_sky = sky;
                 self.environment_pending = true;
             }
             ServerMessage::ChatMessage { message } => {
@@ -1507,6 +1518,13 @@ impl NetClient {
             pose.transform.translation = e.position;
             pose.transform.rotation = e.rotation;
             pose.height = e.height;
+            // Seule la position du joueur local voyage au complet ; les autres sont arrondies
+            // au pas du réseau.
+            pose.fine = if Some(e.net_id) == player {
+                snapshot.own_fine
+            } else {
+                Vec3::ZERO
+            };
             entity.buffer.push_pose_after(tick, pose, previous, shown);
             entity.flags = e.flags;
             if Some(e.net_id) == player {
@@ -1527,6 +1545,7 @@ impl NetClient {
                             ..Transform::IDENTITY
                         },
                         height: last.height,
+                        fine: Vec3::ZERO,
                     },
                     None => pose_of(&e.components)?,
                 };
@@ -1569,7 +1588,7 @@ impl NetClient {
         let before = self.display_pose(id);
         self.shows_server = locked;
         if let (Some(a), Some(b)) = (before, self.display_pose(id)) {
-            self.correction += a.point() - b.point();
+            self.correction += a.since(&b);
         }
     }
 
@@ -1595,7 +1614,7 @@ impl NetClient {
                 self.previous_predicted = Some(replayed);
             }
             Some(old) => {
-                let delta = replayed.point() - old.point();
+                let delta = replayed.since(&old);
                 let error = delta.length();
                 if error > 1e-3 {
                     self.stats.corrections += 1;
@@ -1712,12 +1731,19 @@ impl NetClient {
             wind_drift: drift.unwrap_or(env.wind_drift),
             ..env
         };
-        let mut query = world.query::<&mut se_ecs::Environment>();
-        if let Some(mut current) = query.iter_mut(world).next() {
-            *current = env;
-        } else {
-            world.spawn((env, se_ecs::Name("environnement (serveur)".to_owned())));
-        }
+        let mut query = world.query_filtered::<Entity, With<se_ecs::Environment>>();
+        let known = query.iter(world).next();
+        let entity = known.unwrap_or_else(|| {
+            world
+                .spawn(se_ecs::Name("environnement (serveur)".to_owned()))
+                .id()
+        });
+        let mut entity = world.entity_mut(entity);
+        entity.insert(env);
+        match &self.living_sky {
+            Some(sky) => entity.insert((**sky).clone()),
+            None => entity.remove::<se_ecs::LivingSky>(),
+        };
     }
 
     /// Recopie les entités répliquées dans `world` (monde miroir pour le rendu) : apparitions,
@@ -1813,7 +1839,7 @@ impl NetClient {
             if let Some(pose) = display.filter(|_| !follows) {
                 match transform3d_of(&remote.components) {
                     Some(base) => {
-                        entity_mut.insert(from_plane(&base, &pose.transform, pose.height));
+                        entity_mut.insert(pose.on_3d(&base));
                     }
                     None => {
                         entity_mut.insert(pose.transform);
@@ -1880,14 +1906,8 @@ impl NetClient {
                     .and_then(|r| r.follow.as_mut())
             {
                 follow.shown = se_ecs::world_transform(world, *entity).map(|t| match t {
-                    LocalTransform::D3(t) => {
-                        let (transform, height) = plane_of(&t);
-                        NetPose { transform, height }
-                    }
-                    LocalTransform::D2(transform) => NetPose {
-                        transform,
-                        height: 0.0,
-                    },
+                    LocalTransform::D3(t) => NetPose::from_3d(&t),
+                    LocalTransform::D2(transform) => NetPose::flat(transform),
                 });
             }
         }
@@ -1928,8 +1948,7 @@ fn has_transform(components: &SerializedComponents) -> bool {
 /// Pose réseau d'une entité d'après ses composants (3D projetée au sol, sinon 2D).
 fn pose_of(components: &SerializedComponents) -> Option<NetPose> {
     if let Some(t3) = transform3d_of(components) {
-        let (transform, height) = plane_of(&t3);
-        return Some(NetPose { transform, height });
+        return Some(NetPose::from_3d(&t3));
     }
     transform_of(components).map(NetPose::flat)
 }

@@ -127,11 +127,30 @@ SE_SHOT_DIR=captures SE_PRESETS=low,medium,high,ultra SE_SAMPLES=2048 SE_HEIGHT=
 | 12 | Foule, massifs et Maille : matériau plus simple | Éclairages séparés | La foule suit le même éclairage que les objets | Massifs et Maille gardent un matériau simplifié |
 | 13 | Un métal reflétait sa propre couleur | Sonde de réflexion posée dans un objet | La sonde cherche seule une place libre | |
 
+## Nuages (phase 159)
+
+La référence des nuages suit chaque rayon de goutte en goutte jusqu'à la sortie (`crates/render/src/three/clouds/reference.wgsl`). L'écran, lui, marche dans le nuage et estime la lumière qui a rebondi. Mesures en « ultra » (144 pas), 256 rayons par pixel, par zones de 3° où l'on voit un nuage :
+
+| Vue | Écart par zone | dont hasard de la référence | Écart du modèle | Lumière totale | Écart perceptuel |
+|---|---|---|---|---|---|
+| Cumulus, soleil dans le dos | 13,8 % | 3,3 % | 13,4 % | -0,5 % | 0,140 |
+| Cumulus, soleil de côté | 11,4 % | 3,5 % | 10,8 % | +1,6 % | 0,120 |
+| Cumulus à contre-jour | 9,2 % | 3,8 % | 8,4 % | -3,3 % | 0,121 |
+| Autre ciel, soleil dans le dos | 11,9 % | 4,1 % | 11,2 % | -1,0 % | 0,150 |
+| Autre ciel, à contre-jour | 13,2 % | 3,5 % | 12,7 % | -1,1 % | 0,148 |
+| Sous une couche grise | 9,7 % | 4,6 % | 8,5 % | -0,2 % | 0,126 |
+
+En « medium » (72 pas), l'écart du modèle est de 8,5 à 14,9 %, et la lumière totale juste à 5,4 % près.
+
+**L'objectif de 10 % n'est pas tenu partout** : 10,8 % en moyenne sur les six vues. Il manque du contraste entre le sommet éclairé des cumulus (trop sombre de 10 à 20 %) et leur flanc (trop clair). Les constantes ont été ajustées par moindres carrés, zone par zone : aucun réglage ne fait mieux. La lumière qui a beaucoup rebondi est estimée par six rayons autour du point. La résoudre dans un volume (diffusion sur une grille de 96 × 32 × 96 cellules de 160 m, échanges entre nuages voisins compris, constantes réajustées) a été essayé : 10,6 % en moyenne au lieu de 10,8 %, avec 14,0 % sur la pire vue au lieu de 13,4 %. Ce gain ne paie pas les passes de calcul en plus, l'essai n'est donc pas retenu.
+
+Refaire la mesure : `cargo test -p se_render --test nuages -- --ignored measure_every_view --nocapture` (`SE_ONLY`, `SE_SAMPLES`, `SE_STEPS`, `SE_SHOT_DIR`).
+
 ## Coût
 
 ### Phase 151 : ultra optimisé
 
-RTX 5070 Ti, 1920 × 1080, ultra, `banc_lumiere`. « Avant » est la fin de la phase 121. Écart moyen à la référence, image fixe puis caméra en mouvement (0 : identique).
+RTX 5070 Ti, 1920 × 1080, ultra, `banc_ecart_lumiere`. « Avant » est la fin de la phase 121. Écart moyen à la référence, image fixe puis caméra en mouvement (0 : identique).
 
 | Scène | Lumière avant | Lumière après | Gain | Écart fixe | Écart en mouvement |
 |---|---|---|---|---|---|
@@ -147,7 +166,7 @@ RTX 5070 Ti, 1920 × 1080, ultra, `banc_lumiere`. « Avant » est la fin de la p
 Le critère de la phase (÷2 partout, aucun écart en hausse) n'est pas encore rempli : trois scènes sont sous ÷2, l'écart en mouvement monte un peu sur cinq scènes, et l'écart fixe sur trois (pièce fermée surtout).
 
 ```
-cargo run --release -p client --example banc_lumiere -- --scenes verre --size 1920x1080 --references references
+cargo run --release -p client --example banc_ecart_lumiere -- --scenes verre --size 1920x1080 --references references
 ```
 
 ### Phase 149

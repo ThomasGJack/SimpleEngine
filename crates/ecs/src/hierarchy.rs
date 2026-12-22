@@ -186,11 +186,13 @@ impl LocalTransform {
                 } else {
                     p.quat() * offset
                 };
-                Self::D3(Transform3d {
-                    translation: p.translation + offset,
+                let mut world = Transform3d {
                     rotation,
                     scale: p.scale * l.scale,
-                })
+                    ..*p
+                };
+                world.translate(offset);
+                Self::D3(world)
             }
             (Self::D2(p), Self::D2(l)) => Self::D2(Transform {
                 translation: p.translation
@@ -215,7 +217,7 @@ impl LocalTransform {
                 } else {
                     euler(inverse * w.quat())
                 };
-                let offset = w.translation - p.translation;
+                let offset = (w.position() - p.position()).as_vec3();
                 let offset = if p.rotation == Vec3::ZERO {
                     offset
                 } else {
@@ -225,6 +227,7 @@ impl LocalTransform {
                     translation: safe_div3(offset, p.scale),
                     rotation,
                     scale: safe_div3(w.scale, p.scale),
+                    fine: Vec3::ZERO,
                 })
             }
             (Self::D2(p), Self::D2(w)) => {
@@ -427,7 +430,11 @@ fn update_child(world: &mut World, child: Entity) {
         .copied();
     let current = world_transform(world, child);
     // Parent sans placement (dossier, objet logique) : simple lien de regroupement.
+    // Si le parent retrouve un placement, seule la position locale compte.
     let Some(parent_world) = world_transform(world, parent) else {
+        if state.is_some() {
+            world.entity_mut(child).remove::<AttachState>();
+        }
         return;
     };
     // Phase 127 : l'enfant suit un os du parent.
@@ -442,8 +449,15 @@ fn update_child(world: &mut World, child: Entity) {
         return;
     }
     let local = match (given, &state, &current) {
-        // Placement monde retiré à la main : l'enfant n'est plus qu'un lien logique.
-        (Some(_), Some(_), None) => return,
+        // Placement monde retiré à la main : l'enfant n'est plus qu'un lien logique, et la
+        // scène enregistrée le dit.
+        (Some(_), Some(_), None) => {
+            if let Some(mut link) = world.get_mut::<Parent>(child) {
+                link.local = None;
+            }
+            world.entity_mut(child).remove::<AttachState>();
+            return;
+        }
         // L'enfant a bougé dans le monde (physique, script) : son local suit. Référence =
         // le parent tel qu'il était, pour qu'un passager qui marche sur un bateau en
         // mouvement avance avec lui.

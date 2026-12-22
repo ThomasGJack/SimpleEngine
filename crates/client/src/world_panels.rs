@@ -9,9 +9,9 @@ use std::path::Path;
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use glam::{Mat4, Vec2, Vec3};
+use glam::{DVec3, Mat4, Vec2, Vec3};
 use se_ecs::{ComponentRegistry, Transform3d, WorldPanel};
-use se_physics::{Physics3d, RayQuery3d};
+use se_physics::{Physics3d, QueryFilter3d, RayQuery3d};
 use se_render::{
     Camera2d, Camera3d, GpuContext, ImageData, OffscreenRenderer, Panel3d, PanelId, RenderError,
     Renderer3d, Sprite, SpriteRenderer, TextureId, WindowRenderer,
@@ -19,6 +19,7 @@ use se_render::{
 use se_ui::{DrawCmd, FlowEvent, Layer, TextureLoader, UiFlow, UiInput, UiRenderer};
 
 use crate::game_ui;
+use crate::pick::CameraView;
 
 /// Pixels d'image par pixel virtuel : net de près sans remplir la mémoire vidéo.
 const SHARPNESS: f32 = 1.5;
@@ -47,6 +48,20 @@ pub struct WorldPanels {
     pub messages: Vec<String>,
 }
 
+impl WorldPanels {
+    /// Ce que dit le panneau visé par le joueur (lecteur d'écran), dans l'ordre.
+    #[must_use]
+    pub fn spoken(&self) -> Vec<String> {
+        self.hovered
+            .and_then(|e| self.entries.get(&e))
+            .map(|e| {
+                let nodes = e.layer.ui.access_nodes();
+                nodes.iter().map(se_ui::AccessNode::speech).collect()
+            })
+            .unwrap_or_default()
+    }
+}
+
 /// Placement d'un panneau : carré unité → monde. Tourné vers la caméra (`eye`) si demandé.
 fn placement(transform: &Transform3d, panel: &WorldPanel, camera: Option<&Camera3d>) -> Mat4 {
     let size = Vec3::new(panel.size[0], panel.size[1], 1.0);
@@ -65,7 +80,8 @@ fn placement(transform: &Transform3d, panel: &WorldPanel, camera: Option<&Camera
     transform.matrix() * Mat4::from_scale(size)
 }
 
-fn panels_of(world: &mut World) -> Vec<(Entity, Transform3d, WorldPanel)> {
+/// Panneaux visibles, placés par rapport au point `origin` du monde.
+fn panels_of(world: &mut World, origin: DVec3) -> Vec<(Entity, Transform3d, WorldPanel)> {
     // Une scène sans panneau ne coûte rien.
     if world.component_id::<WorldPanel>().is_none() {
         return Vec::new();
@@ -74,14 +90,14 @@ fn panels_of(world: &mut World) -> Vec<(Entity, Transform3d, WorldPanel)> {
         .query::<(Entity, &Transform3d, &WorldPanel)>()
         .iter(world)
         .filter(|(_, _, p)| p.visible && !p.screen.is_empty())
-        .map(|(e, t, p)| (e, *t, p.clone()))
+        .map(|(e, t, p)| (e, t.seen_from(origin), p.clone()))
         .collect()
 }
 
 /// Construit les écrans des panneaux visibles et leur donne les valeurs de l'ECS. `assets` :
 /// les écrans du projet sont chargés si aucune interface n'est encore ouverte.
 pub fn sync(world: &mut World, registry: &ComponentRegistry, assets: &Path) {
-    let panels = panels_of(world);
+    let panels = panels_of(world, DVec3::ZERO);
     if panels.is_empty() {
         world.remove_non_send::<WorldPanels>();
         return;
@@ -165,13 +181,10 @@ pub fn sync(world: &mut World, registry: &ComponentRegistry, assets: &Path) {
 
 /// Panneau visé par un rayon : entité et point touché, de (0, 0) en haut à gauche à (1, 1).
 #[must_use]
-pub fn hit(
-    world: &mut World,
-    camera: &Camera3d,
-    origin: Vec3,
-    dir: Vec3,
-) -> Option<(Entity, Vec2)> {
-    let (entity, at, distance) = panels_of(world)
+pub fn hit(world: &mut World, view: &CameraView) -> Option<(Entity, Vec2)> {
+    let CameraView { eye, camera, dir } = view;
+    let (origin, dir) = (camera.position, *dir);
+    let (entity, at, distance) = panels_of(world, *eye)
         .into_iter()
         .filter(|(_, t, p)| p.interactive && t.translation.distance(origin) <= p.range)
         .filter_map(|(entity, t, panel)| {
@@ -198,7 +211,7 @@ pub fn hit(
             max_distance: (distance - SUPPORT).max(0.0),
         };
         physics
-            .cast_rays(&[ray])
+            .cast_rays_filtered(&[ray], &QueryFilter3d::default().measured_from(*eye))
             .into_iter()
             .flatten()
             .any(|h| h.entity != entity)
@@ -206,15 +219,10 @@ pub fn hit(
     (!blocked).then_some((entity, at))
 }
 
-/// Souris du joueur sur les panneaux : `ray` part de la caméra. Renvoie les événements des
+/// Souris du joueur sur les panneaux. Renvoie les événements des
 /// écrans ; le booléen est vrai si un panneau est visé (le clic n'est pas pour le monde).
-pub fn pointer(
-    world: &mut World,
-    camera: &Camera3d,
-    (origin, dir): (Vec3, Vec3),
-    click: bool,
-) -> (bool, Vec<FlowEvent>) {
-    let target = hit(world, camera, origin, dir);
+pub fn pointer(world: &mut World, view: &CameraView, click: bool) -> (bool, Vec<FlowEvent>) {
+    let target = hit(world, view);
     let Some(mut state) = world.remove_non_send::<WorldPanels>() else {
         return (false, Vec::new());
     };
@@ -332,14 +340,15 @@ pub(crate) struct PanelImages {
 
 impl PanelImages {
     /// Panneaux à dessiner vus par `cameras` (une par vue : écran partagé), images à jour.
+    /// Caméras et panneaux sont mesurés depuis `origin`.
     pub(crate) fn prepare(
         &mut self,
         world: &mut World,
         assets: &Path,
         target: &mut dyn PanelTarget,
-        cameras: &[Camera3d],
+        (cameras, origin): (&[Camera3d], DVec3),
     ) -> Vec<Vec<Panel3d>> {
-        let panels = panels_of(world);
+        let panels = panels_of(world, origin);
         if panels.is_empty() && self.shown.is_empty() {
             return vec![Vec::new(); cameras.len()];
         }

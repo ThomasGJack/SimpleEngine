@@ -58,6 +58,8 @@ Un nœud `input` est un champ de texte : nom du joueur, recherche, message. Il a
 
 L'accessibilité vient avec le moteur : importe l'écran d'options (`ui_import_template options`), et la taille du texte, le contraste, les sous-titres, le mouvement réduit et le filtre pour daltoniens agissent sur tout le jeu, 3D comprise.
 
+Pour aller plus loin, voir [Un jeu accessible à tous](Accessibilite).
+
 ## Génération procédurale (Semis)
 
 Une phrase suffit : « île avec forêt, un labyrinthe et un donjon sous la montagne ». L'outil `proc_graph_run` la transforme en **graphe Semis** (fichier `.seproc` lisible) et génère la zone : terrain, forêt avec clairières et lisières, labyrinthe sur un replat, donjon à clés sous le sommet avec son tunnel d'accès, chemins entre les lieux. Chaque contenu a aussi son outil (`proc_terrain`, `proc_forest`, `proc_maze`, `proc_dungeon`, `proc_caves`, `proc_rivers_roads`, `proc_village`, `proc_level_2d`). La même **graine** redonne exactement le même monde, chaque appel renvoie un aperçu de dessus et des points de vue pour vérifier par capture, et tout s'annule d'un Ctrl+Z. Dans l'éditeur, le panneau **Semis** montre le graphe en nœuds que l'on déplace, règle et relance.
@@ -67,6 +69,7 @@ Une phrase suffit : « île avec forêt, un labyrinthe et un donjon sous la mont
 - **Agents autonomes** (`se_agents`) : plusieurs IA travaillent en parallèle sur un projet (par exemple la nuit).
 - **Génération de contenu** (`se_gen`, `se_gamegen`) : objets, villages, voire un jeu entier en une conversation.
 - **Vies des habitants** (outils `lives_*`) : « crée une ville de 100 habitants où l'on se souvient de tout » suffit. L'IA crée la ville, signale un vol ou déclenche un incendie, puis lit la vie d'un habitant, la chronique et qui est au courant de quoi.
+- **Saisons et nature** (outils `season_*`, `plants_*`, `animals_*`) : « fais vivre les saisons », « plante un verger », « ajoute un troupeau de cerfs ». Voir [Saisons et nature](Saisons-et-nature).
 - **Foules** (outils `crowd_*`) : « fais la queue devant la boutique », « cette famille marche ensemble », « les gardes se mettent à l'abri du joueur ». `crowd_status` dit si quelqu'un est bloqué ou chevauche son voisin.
 - **Son en relief** (outils `audio_*`) : « mets une radio derrière la porte et vérifie qu'on l'entend moins une fois fermée » suffit. L'IA place le son, lit par où il arrive et combien il perd, puis enregistre ce qu'on entend à un endroit dans un fichier à écouter au casque.
 - **Sons du monde** (outils `world_sound*`) : rien à demander, tout objet qui tombe, frotte ou marche sonne d'après sa matière. « Baisse les bruits de pas » ou « fais entendre du verre qui tombe sur du granit » suffisent pour régler ou essayer. Une vitre ou un mur qui casse s'entend aussi, et chaque éclat tinte en tombant.

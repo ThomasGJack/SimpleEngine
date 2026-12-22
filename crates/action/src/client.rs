@@ -226,9 +226,15 @@ impl ActionClient {
     /// Touche « use » : lâche l'objet porté, sinon agit sur l'objet le plus proche (porte,
     /// objet à ramasser ou à prendre). `None` s'il n'y a rien à portée.
     pub fn interact(&mut self, net: &mut NetClient, world: &mut World) -> Option<Action> {
+        let action = self.next_action(net, world)?;
+        self.perform(net, world, action).then_some(action)
+    }
+
+    /// Ce que ferait [`Self::interact`] maintenant ; `None` : rien à portée.
+    pub fn next_action(&self, net: &NetClient, world: &mut World) -> Option<Action> {
         let player = net.player()?;
         let avatar = net.mirror_entity(player)?;
-        let action = if self.holding(net, world, player).is_some() {
+        Some(if self.holding(net, world, player).is_some() {
             Action::Drop {}
         } else {
             let target = nearest_target(world, chest_of(world, avatar)?, &|t| {
@@ -247,8 +253,7 @@ impl ActionClient {
                 TargetKind::Pickup => Action::Take { target: id },
                 TargetKind::Grab => Action::Grab { target: id },
             }
-        };
-        self.perform(net, world, action).then_some(action)
+        })
     }
 
     fn holding(&self, net: &NetClient, world: &mut World, player: u32) -> Option<u32> {
@@ -692,6 +697,7 @@ fn trace(world: &mut World, avatar: Entity, origin: Vec3, dir: Vec3, range: f32)
         layers: CollisionMask::ALL.without(CollisionLayer::Projectile),
         fixed_only: false,
         exclude: Some(avatar),
+        ..QueryFilter3d::default()
     };
     if let Some(physics) = world.get_resource::<Physics3d>()
         && let Some(wall) = physics.cast_ray_where(
@@ -802,6 +808,7 @@ fn spawn_effects(world: &mut World, from: Vec3, to: Vec3, flat: bool) {
             translation: (from + to) * 0.5,
             rotation: Vec3::new(pitch, yaw, 0.0),
             scale: Vec3::new(0.012, 0.012, length),
+            ..Transform3d::IDENTITY
         },
     ));
 }

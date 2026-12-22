@@ -24,6 +24,9 @@ mod code;
 mod collab;
 mod deploy;
 mod destruction;
+mod electric;
+mod gas;
+mod heat;
 mod layers;
 mod liquid;
 mod lives;
@@ -32,6 +35,7 @@ mod particles;
 mod pixel;
 mod players;
 mod profiler;
+mod sky;
 mod smoke_fire;
 mod talk;
 mod wind;
@@ -275,6 +279,12 @@ pub struct EditorUi {
     matter: matter::MatterPicker,
     /// Recherche de la section « Liquide réel ».
     liquid: liquid::LiquidPicker,
+    /// Section « Ciel et météo ».
+    sky: sky::SkySection,
+    /// Puissance choisie dans la section « Chaleur et feu » (W).
+    heat_watts: f32,
+    /// Appareil d'où part le câble en cours de pose.
+    cable_from: Option<EntityId>,
     json_buffers: std::collections::HashMap<(u64, String), String>,
     /// Valeur d'origine de chaque éditeur JSON : tant que le texte n'a pas été
     /// modifié, il suit la valeur vivante (utile pendant la lecture).
@@ -423,6 +433,9 @@ impl Default for EditorUi {
             hierarchy_filter: String::new(),
             matter: matter::MatterPicker::default(),
             liquid: liquid::LiquidPicker::default(),
+            sky: sky::SkySection::default(),
+            heat_watts: 1000.0,
+            cable_from: None,
             json_buffers: std::collections::HashMap::new(),
             json_bases: std::collections::HashMap::new(),
             transform_drag: TransformDrag::default(),
@@ -490,92 +503,8 @@ fn entity_name(state: &mut EditorState, id: EntityId) -> String {
         .unwrap_or_default()
 }
 
-/// Composants gérés par le moteur pendant la partie (ou par l'arbre de la Hiérarchie) : les ajouter
-/// à la main n'a pas de sens, le menu ne les propose pas.
-const ENGINE_COMPONENTS: [&str; 25] = [
-    "CameraFollow",
-    "Combatant",
-    "Crafting",
-    "CrowdOutfit",
-    "DialogueState",
-    "DungeonInstance",
-    "Emote",
-    "Held",
-    "Interaction",
-    "Job",
-    "JointLine",
-    "LifeActivity",
-    "Monster",
-    "NavGroup",
-    "NavQueueTicket",
-    "NavTrip",
-    "Parent",
-    "Party",
-    "Rubble",
-    "RubbleShards",
-    "Seated",
-    "Seats",
-    "SoftShape",
-    "Terrain",
-    "WetFilm",
-];
-
-/// Valeur de départ d'un composant ajouté depuis l'Inspecteur : complète, prête à être réglée.
-fn default_component(name: &str) -> Value {
-    match name {
-        "AnimGraph" => json!({"graph": "graphs/humain.json"}),
-        "Animator" => json!({"clip": "idle"}),
-        "AudioEmitter" => json!({"sound": "audio/son.ogg"}),
-        "AudioOccluder" | "ReverbZone" => json!({"size": [4, 3, 4]}),
-        "CityPiece" => json!({"kind": "maison"}),
-        "Collider" => json!({"shape": {"box": {"half_extents": [0.5, 0.5]}}}),
-        "Collider3d" => json!({"shape": {"box": {"half_extents": [0.5, 0.5, 0.5]}}}),
-        "CraftingStation" => json!({"kind": "établi"}),
-        "HitBody" => {
-            json!({"zones": [{"part": "head", "a": [0, 1.6, 0], "b": [0, 1.6, 0], "radius": 0.15}]})
-        }
-        "BoneSocket" => json!({"bone": "main_droite"}),
-        "Joints2d" | "Joints3d" => json!({"links": []}),
-        "Vehicle" => json!({"params": {"car": {}}}),
-        "LiquidTank" => json!({"size": [1, 1, 1]}),
-        "Health" => json!({"current": 100, "max": 100}),
-        "Weapon" => json!({"damage": 25, "range": 30, "cooldown_ticks": 4, "ammo": 30}),
-        "Creature" => json!({"kind": "loup", "health": 50}),
-        "CreatureSpawner" => json!({"creature": "loup", "max": 3, "every": 30}),
-        "Crop" => json!({"kind": "blé", "growth": 0}),
-        "Estate" => json!({"name": "Maison", "price": 1000}),
-        "GrassField" => json!({"area": [20, 20]}),
-        "Landmark" => json!({"kind": "mairie"}),
-        "LifeObject" => json!({"activities": ["s'asseoir"]}),
-        "Maille" | "Model3d" => json!({"model": "@cube"}),
-        "MusicTrigger" => json!({"state": "exploration"}),
-        "Name" => json!("entité"),
-        "NavObstacle" => json!({"shape": {"box": {"half_extents": [0.5, 0.5]}}}),
-        "NavSurface" => json!({"half_extents": [5, 0.1, 5]}),
-        "Needs" => json!({"values": {"faim": 100}}),
-        "Npc" => json!({"brain": "villageois"}),
-        "NpcPlace" => json!({"tag": "maison"}),
-        "Phone" => json!({"number": "0600000000"}),
-        "RealMaterial" => json!({"material": "acier"}),
-        "ResourceNode" => json!({"kind": "arbre", "charges": 5}),
-        "ScatterField" => json!({"model": "@cube", "count": 50, "area": [20, 20]}),
-        "Script" => json!({"path": "nouveau.luau"}),
-        "Shop" => json!({"entries": []}),
-        "SoftBody" => {
-            json!({"shape": {"box": {"half_extents": [0.4, 0.4, 0.4]}}, "young": 0.05, "density": 200})
-        }
-        "Sprite" => json!({"image": client::view::BUILTIN_WHITE}),
-        "SpriteAnimation" => json!({"anim": "images/animation.seanim"}),
-        "Stroll" => json!({"center": [0, 0], "radius": [5, 5], "speed": 1.4}),
-        "Transform" => json!({"translation": [0, 0]}),
-        "Transform3d" => json!({"translation": [0, 0, 0]}),
-        "UiLabel" => json!({"text": "Bonjour"}),
-        "Vegetation" => json!({"species": "chêne"}),
-        "Wallet" => json!({"coins": 100}),
-        "Water" => json!({"size": [20, 20]}),
-        _ => json!({}),
-    }
-}
+/// Mémoire d'egui : largeur des boutons de la barre d'outils à partir de « Play ».
+const TOOLBAR_AFTER: &str = "largeur_barre_lecture";
 
 impl EditorUi {
     /// Dessine toute l'interface pour une image.
@@ -807,7 +736,7 @@ impl EditorUi {
                 } else {
                     ObjectKind::Square
                 };
-                state.create_object(kind, glam::Vec3::ZERO);
+                state.create_object(kind, glam::DVec3::ZERO);
             }
             PaletteAction::Frame => self.want_frame_all = true,
             PaletteAction::FrameSelection => self.want_frame_selection = true,
@@ -1078,9 +1007,9 @@ impl EditorUi {
             GizmoTool::Select | GizmoTool::Move => {
                 let step = if fine { 1.0 } else { 0.1 };
                 change.by = if solid {
-                    glam::Vec3::new(dx, 0.0, -dy) * step
+                    glam::Vec3::new(dx, 0.0, -dy).as_dvec3() * step
                 } else {
-                    glam::Vec3::new(dx, dy, 0.0) * step
+                    glam::Vec3::new(dx, dy, 0.0).as_dvec3() * step
                 };
                 "déplacer"
             }
@@ -1307,8 +1236,12 @@ impl EditorUi {
                 self.palette.open_with("");
             }
             let mode = state.mode();
+            // Lecture au milieu, sans pousser les derniers boutons hors de la fenêtre.
             let width = ui.available_width();
-            ui.add_space((width / 2.0 - 170.0).max(0.0));
+            let after = ui.data(|d| d.get_temp::<f32>(egui::Id::unique(TOOLBAR_AFTER)));
+            let gap = (width / 2.0 - 170.0).min(width - after.unwrap_or(width) - 16.0);
+            ui.add_space(gap.max(0.0));
+            let start = ui.cursor().left();
             let play_label = if mode == PlayMode::Playing {
                 "En cours…"
             } else {
@@ -1412,6 +1345,11 @@ impl EditorUi {
             {
                 self.deploy.open();
             }
+            let used = ui.min_rect().right() - start;
+            if after != Some(used) {
+                ui.data_mut(|d| d.insert_temp(egui::Id::unique(TOOLBAR_AFTER), used));
+                ui.ctx().request_repaint();
+            }
         });
     }
 
@@ -1447,7 +1385,7 @@ impl EditorUi {
             ui.label(mono(scene));
             ui.separator();
             let count = state.entity_count();
-            ui.label(mono(format!("{count} entités")));
+            ui.label(mono(se_command::count(count, "entité")));
             ui.separator();
             ui.label(mono(format!("tick {}", state.engine.tick_count())));
             ui.separator();
@@ -1757,7 +1695,7 @@ impl Viewer<'_> {
         if std::mem::take(&mut self.ui_state.want_frame_selection) {
             self.state.focus_request = Some(self.state.selected);
         }
-        if self.ui_state.want_frame_all && !self.viewport.last_sprites.is_empty() {
+        if self.ui_state.want_frame_all && self.viewport.has_content_2d() {
             self.viewport
                 .frame_all(rect.width() / rect.height().max(1.0));
             self.ui_state.want_frame_all = false;
@@ -1866,9 +1804,9 @@ impl Viewer<'_> {
             let at = if is_3d {
                 // Posé sur le sol de la vue (un cube fait 1 m de haut).
                 let target = self.viewport.orbit.unwrap_or_default().target;
-                glam::Vec3::new(target.x, target.y.max(0.5), target.z)
+                glam::DVec3::new(target.x, target.y.max(0.5), target.z)
             } else {
-                self.viewport.camera.position.extend(0.0)
+                self.viewport.camera.position.extend(0.0).as_dvec3()
             };
             let mut create = None;
             let add = ui
@@ -1900,7 +1838,9 @@ impl Viewer<'_> {
                 let liquid = (empty || is_3d) && self.liquid_create_ui(ui);
                 let broken = (empty || is_3d) && self.destruction_create_ui(ui);
                 let wind = (empty || is_3d) && self.wind_create_ui(ui);
-                if liquid || broken || wind || create.is_some() {
+                let electric = (empty || is_3d) && self.electric_create_ui(ui);
+                let gas = (empty || is_3d) && self.gas_create_ui(ui);
+                if liquid || broken || wind || electric || gas || create.is_some() {
                     ui.close();
                 }
             });
@@ -2158,6 +2098,10 @@ impl Viewer<'_> {
         ui.add_space(6.0);
         self.matter_ui(ui, id, entity);
         self.liquid_ui(ui, id, entity);
+        self.sky_ui(ui, id, entity);
+        self.gas_ui(ui, id, entity);
+        self.heat_ui(ui, id, entity);
+        self.electric_ui(ui, id, entity);
         self.destruction_ui(ui, id, entity);
         self.wind_ui(ui, id, entity);
 
@@ -2207,7 +2151,7 @@ impl Viewer<'_> {
             .registry
             .names()
             .into_iter()
-            .filter(|n| !components.contains_key(*n) && !ENGINE_COMPONENTS.contains(n))
+            .filter(|n| !components.contains_key(*n) && !se_mcp::ENGINE_COMPONENTS.contains(n))
             .collect();
         if !missing.is_empty() {
             if !components.contains_key("Script") {
@@ -2245,7 +2189,7 @@ impl Viewer<'_> {
                         }
                     });
                 if let Some(name) = chosen {
-                    let value = default_component(name);
+                    let value = se_mcp::starting_value(name);
                     self.state.component_on_selection(name, Some(&value));
                     ui.close();
                 }
@@ -2338,8 +2282,17 @@ impl Viewer<'_> {
             .spacing([4.0, 4.0])
             .show(ui, |ui| {
                 ui.spacing_mut().button_padding.x = 5.0;
+                ui.label("Position");
+                let mut position = t.position();
+                for (axis, v) in ["x ", "y ", "z "].into_iter().zip(position.as_mut()) {
+                    let field = egui::DragValue::new(v).speed(0.05).max_decimals(2);
+                    responses.push(ui.add(field.prefix(axis)));
+                }
+                if position != t.position() {
+                    t.set_position(position);
+                }
+                ui.end_row();
                 for (label, value, speed, suffix) in [
-                    ("Position", &mut t.translation, 0.05, ""),
                     ("Rotation", &mut t.rotation, 1.0, "°"),
                     ("Échelle", &mut t.scale, 0.02, ""),
                 ] {
@@ -2799,15 +2752,15 @@ mod tests {
         let refused: Vec<String> = registry
             .names()
             .into_iter()
-            .filter(|name| !ENGINE_COMPONENTS.contains(name))
+            .filter(|name| !se_mcp::ENGINE_COMPONENTS.contains(name))
             .filter_map(|name| {
-                let raw = default_component(name).to_string();
+                let raw = se_mcp::starting_value(name).to_string();
                 registry.decode(name, &raw).err().map(|e| e.to_string())
             })
             .collect();
         assert!(
             refused.is_empty(),
-            "nouveau composant : donner sa valeur de départ dans `default_component`, ou l'ajouter \
+            "nouveau composant : donner sa valeur de départ dans `se_mcp::starting_value`, ou l'ajouter \
              à `ENGINE_COMPONENTS` si le moteur le pose seul\n{}",
             refused.join("\n")
         );

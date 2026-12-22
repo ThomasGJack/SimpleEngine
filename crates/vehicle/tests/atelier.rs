@@ -290,8 +290,9 @@ fn the_wind_carries_what_flies_and_spares_what_is_parked() {
             let blown = left_alone(name, wind, Some(200.0), 20);
             let drift = blown.position - calm.position;
             println!("{name} : dérive de {drift}, vitesse {}", blown.velocity);
-            // Poussé par l'air, jamais plus vite que lui ; l'aide au pilotage finit par compenser.
-            assert!(drift.x > 3.0 && blown.velocity.x < 8.5, "{name} : {drift}");
+            // Poussé par l'air, jamais plus vite que lui ; l'hélicoptère finit par compenser.
+            let push = blown.velocity.x - calm.velocity.x;
+            assert!(drift.x > 3.0 && push < 8.5, "{name} : {drift}, {push} m/s");
         }
     }
 }

@@ -411,6 +411,16 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["liquid_surface"]),
     },
     EditorAction {
+        label: "Air d'une pièce, Réservoir d'air comprimé, Ballon d'hélium",
+        place: "Hiérarchie",
+        mcp: tools(&["gas_volume"]),
+    },
+    EditorAction {
+        label: "Vérin",
+        place: "Hiérarchie",
+        mcp: tools(&["gas_piston"]),
+    },
+    EditorAction {
         label: "Objet cassable",
         place: "Hiérarchie",
         mcp: tools(&["destruction_object"]),
@@ -445,6 +455,31 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "(nom d'un liquide réel), litres à verser et Robinet ouvert",
         place: "Inspecteur (Liquide réel)",
         mcp: tools(&["matter_list", "liquid_tank", "liquid_surface"]),
+    },
+    EditorAction {
+        label: "Air, Hélium, Oxygène, Méthane, Propane, pression, température et chauffage",
+        place: "Inspecteur (Gaz)",
+        mcp: tools(&["gas_volume", "gas_state"]),
+    },
+    EditorAction {
+        label: "Étincelle",
+        place: "Inspecteur (Gaz)",
+        mcp: tools(&["gas_ignite"]),
+    },
+    EditorAction {
+        label: "Percer un trou",
+        place: "Inspecteur (Gaz)",
+        mcp: tools(&["gas_link"]),
+    },
+    EditorAction {
+        label: "Vanne ouverte, Clapet anti-retour, Pompe en marche",
+        place: "Inspecteur (Gaz, Ouverture)",
+        mcp: tools(&["gas_link"]),
+    },
+    EditorAction {
+        label: "Sortir, Arrêter, Rentrer",
+        place: "Inspecteur (Vérin)",
+        mcp: tools(&["gas_piston"]),
     },
     EditorAction {
         label: "Rendre cassable",
@@ -482,9 +517,84 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["set_wind", "wind_source", "wind_state"]),
     },
     EditorAction {
+        label: "Passer au ciel vivant",
+        place: "Inspecteur (Ciel et météo)",
+        mcp: tools(&["set_sky"]),
+    },
+    EditorAction {
+        label: "Suivre la météo générale",
+        place: "Inspecteur (Ciel et météo)",
+        mcp: tools(&["set_sky"]),
+    },
+    EditorAction {
+        label: "Ciel simple",
+        place: "Inspecteur (Ciel et météo)",
+        mcp: tools(&["set_sky"]),
+    },
+    EditorAction {
+        label: "Averse, Orage et Front orageux",
+        place: "Inspecteur (Ciel et météo)",
+        mcp: tools(&["add_weather", "remove_weather"]),
+    },
+    EditorAction {
         label: "Vider",
         place: "Inspecteur (Liquide réel)",
         mcp: tools(&["liquid_tank"]),
+    },
+    EditorAction {
+        label: "Allumer",
+        place: "Inspecteur (Chaleur et feu)",
+        mcp: tools(&["heat_object"]),
+    },
+    EditorAction {
+        label: "Éteindre",
+        place: "Inspecteur (Chaleur et feu)",
+        mcp: tools(&["heat_spray"]),
+    },
+    EditorAction {
+        label: "Chauffer",
+        place: "Inspecteur (Chaleur et feu)",
+        mcp: tools(&["heat_object", "heat_state"]),
+    },
+    EditorAction {
+        label: "Arrêter",
+        place: "Inspecteur (Chaleur et feu)",
+        mcp: tools(&["heat_object"]),
+    },
+    EditorAction {
+        label: "Aimant",
+        place: "Hiérarchie",
+        mcp: tools(&["electric_magnet"]),
+    },
+    EditorAction {
+        label: "Foudre",
+        place: "Hiérarchie",
+        mcp: tools(&["electric_strike"]),
+    },
+    EditorAction {
+        label: "Remplacer ou réarmer",
+        place: "Inspecteur (Électricité)",
+        mcp: tools(&["electric_device"]),
+    },
+    EditorAction {
+        label: "Relier à…",
+        place: "Inspecteur (Électricité)",
+        mcp: tools(&["electric_cable"]),
+    },
+    EditorAction {
+        label: "Brancher ici",
+        place: "Inspecteur (Électricité)",
+        mcp: tools(&["electric_cable"]),
+    },
+    EditorAction {
+        label: "Abandonner le câble",
+        place: "Inspecteur (Électricité)",
+        mcp: tools(&["electric_cable"]),
+    },
+    EditorAction {
+        label: "Remettre à 20 °C",
+        place: "Inspecteur (Chaleur et feu)",
+        mcp: tools(&["heat_object"]),
     },
     EditorAction {
         label: "×",
@@ -1154,6 +1264,21 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "(liste) parler à un PNJ",
         place: "Instinct",
         mcp: tools(&["talk_set_persona", "talk_test"]),
+    },
+    EditorAction {
+        label: "Faire vivre les saisons",
+        place: "Inspecteur (saisons)",
+        mcp: tools(&["season_set"]),
+    },
+    EditorAction {
+        label: "Figer la saison",
+        place: "Inspecteur (saisons)",
+        mcp: tools(&["season_stop"]),
+    },
+    EditorAction {
+        label: "(choix) saison, durée d'une année, climat",
+        place: "Inspecteur (saisons)",
+        mcp: tools(&["season_skip", "season_set"]),
     },
 ];
 

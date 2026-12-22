@@ -669,7 +669,7 @@ impl RealCarParams {
             ("track", self.track, 0.5, 4.0),
             ("wheel_radius", self.wheel_radius, 0.1, 1.5),
             ("cg_height", self.cg_height, 0.05, 4.0),
-            ("wheel_inertia", self.wheel_inertia, 0.05, 200.0),
+            ("wheel_inertia", self.wheel_inertia, 0.05, 1000.0),
             ("max_steer", self.max_steer, 0.05, 1.2),
             ("spring_front", self.spring_front, 0.5, 6.0),
             ("spring_rear", self.spring_rear, 0.5, 6.0),
