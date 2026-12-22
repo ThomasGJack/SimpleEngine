@@ -56,6 +56,7 @@ mod inputs;
 mod joints;
 mod journal;
 mod lights;
+pub mod link;
 mod liquid;
 mod living_sky;
 mod locale;

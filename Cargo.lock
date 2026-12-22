@@ -1864,6 +1864,7 @@ dependencies = [
  "se_xr",
  "serde",
  "serde_json",
+ "toml",
  "wgpu",
  "winit",
 ]
@@ -6256,6 +6257,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "toml",
+ "ureq",
 ]
 
 [[package]]

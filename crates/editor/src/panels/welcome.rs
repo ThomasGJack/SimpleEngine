@@ -279,7 +279,21 @@ impl WelcomePage {
                 action = Some(ProjectAction::Tutorial(parent, false));
             }
         });
-        ui.add_space(16.0);
+        ui.add_space(8.0);
+        ui.label(RichText::new("Ou un parcours court, selon ton envie :").color(color::MUTED));
+        ui.horizontal_wrapped(|ui| {
+            for guide in crate::guides::paths::GUIDES {
+                if ui
+                    .button(guide.title)
+                    .on_hover_text(format!("{} {} min.", guide.summary, guide.minutes))
+                    .clicked()
+                {
+                    let parent = PathBuf::from(self.parent.trim());
+                    action = Some(ProjectAction::Guide(parent, guide.id.to_owned()));
+                }
+            }
+        });
+        ui.add_space(12.0);
         ui.label(RichText::new("Projets récents").size(18.0).strong());
         if self.recent.is_empty() {
             ui.label(RichText::new("Aucun projet pour l'instant.").color(color::MUTED));
@@ -392,6 +406,7 @@ impl EditorUi {
                         {
                             self.welcome.open = false;
                         }
+                        self.ai_pill(ui, state);
                     });
                 });
                 if let Some(e) = &self.welcome.error {
@@ -443,6 +458,7 @@ impl EditorUi {
             } => state.create_project(name, parent, template).map(|_| ()),
             ProjectAction::Example(id, parent) => state.open_example(id, parent).map(|_| ()),
             ProjectAction::Tutorial(parent, resume) => state.start_tutorial(parent, *resume),
+            ProjectAction::Guide(parent, id) => state.start_guide(id, parent),
         };
         match result {
             Ok(()) => self.project_changed(state),
@@ -463,6 +479,8 @@ impl EditorUi {
         self.window_requests = old.window_requests;
         self.viewport_pixels = old.viewport_pixels;
         self.show_settings = old.show_settings;
+        self.learn = old.learn;
+        self.ai_link = old.ai_link;
         self.exit_requested = old.exit_requested;
         self.welcome.previews = old.welcome.previews;
         self.seen_project = state.project_generation;

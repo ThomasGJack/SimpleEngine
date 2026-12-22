@@ -10,6 +10,7 @@ pub mod asset_watch;
 pub mod collab;
 pub mod game_view;
 pub mod gfx;
+pub mod guides;
 pub mod headless;
 pub mod journey;
 pub mod mcp_tools;
