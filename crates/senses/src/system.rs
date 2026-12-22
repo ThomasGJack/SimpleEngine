@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::resource::Resource;
+use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::world::World;
 use glam::{Quat, Vec2, Vec3};
 use se_audio::{Acoustics, refresh_acoustics};
@@ -161,6 +162,11 @@ pub fn register_senses_components(registry: &mut ComponentRegistry) -> Result<()
     }
     if !registry.contains("Perception") {
         registry.register::<Perception>("Perception")?;
+        registry.link_entities("Perception", |v, map| {
+            for p in se_ecs::each(v.get_mut("percepts")) {
+                se_ecs::link_id(p.get_mut("entity"), map);
+            }
+        });
     }
     if !registry.contains("NoiseMaker") {
         registry.register::<NoiseMaker>("NoiseMaker")?;
@@ -182,6 +188,8 @@ pub fn install(engine: &mut Engine) -> Result<(), EcsError> {
         return Ok(());
     }
     engine.world.insert_resource(SensesInstalled);
+    // Phase 130 : objets qui se cognent, frottent ou marchent.
+    se_audio::contact::install_world_sounds(engine)?;
     engine.world.init_resource::<Noises>();
     engine.world.init_resource::<SensesStats>();
     let mut hooks = engine
@@ -213,7 +221,12 @@ pub fn install(engine: &mut Engine) -> Result<(), EcsError> {
             world.entity_mut(e).remove::<NoiseTrack>();
         }
     });
-    engine.add_fixed_systems(senses_step);
+    // Les chocs du tick sont connus avant que les PNJ écoutent.
+    engine.add_fixed_systems(
+        (senses_step, crate::gaze::gaze_step)
+            .chain()
+            .after(se_audio::contact::collect_world_sounds),
+    );
     Ok(())
 }
 

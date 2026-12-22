@@ -9,10 +9,10 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::time::Duration;
 
+use crate::vr::{VrFrame, VrHost};
 use anyhow::Result;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use client::vr::{VrFrame, VrHost};
 use glam::Vec3;
 use se_core::Engine;
 use se_ecs::{Camera3d, Transform3d};

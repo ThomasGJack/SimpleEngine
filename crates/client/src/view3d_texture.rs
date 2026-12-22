@@ -180,6 +180,9 @@ pub fn render_texture(
     let mut load =
         |path: &Path| load_model_data(path).and_then(|model| three.load_model(gpu, &model));
     let mut scene = collect_3d(world, registry, alpha, models, &mut load)?;
+    models
+        .rubble
+        .extract(&mut scene, world, (gpu, &mut *three), alpha)?;
     let agents = models.crowd.extract(&mut scene, world, gpu, three);
     for error in resolve_shaders(&mut scene, models, &mut Host { gpu, three }) {
         eprintln!("[rendu] {error}");

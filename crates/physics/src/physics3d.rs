@@ -27,6 +27,7 @@ use serde::{Deserialize, Serialize};
 use crate::contacts::ContactRecorder3d;
 use crate::family::Families;
 use crate::joints::{JointSet3d, Lines};
+use crate::knocks::{ContactKnocks, KnockRecorder};
 use crate::layers::{CollisionLayer, CollisionMask};
 use crate::pairs::{Pairs, library_changed};
 use crate::query3d::owner;
@@ -443,6 +444,39 @@ impl rp::PhysicsHooks for ContactRules {
     }
 }
 
+/// Corps traités d'un bloc par un fil quand la scène est réécrite.
+const MOVED_CHUNK: usize = 256;
+
+/// État d'un corps dynamique après le pas, à écrire dans la scène.
+#[derive(Debug, Clone, Copy)]
+struct Moved {
+    handle: rp::RigidBodyHandle,
+    entity: Entity,
+    translation: Vec3,
+    rotation: Vec3,
+    velocity: Vec3,
+    angular_velocity: Vec3,
+}
+
+impl Moved {
+    /// `None` : corps disparu, ou piloté par son `Transform3d` (rien à réécrire).
+    fn of(bodies: &rp::RigidBodySet, handle: rp::RigidBodyHandle) -> Option<Self> {
+        let rb = bodies
+            .get(handle)
+            .filter(|b| !b.is_fixed() && !b.is_kinematic())?;
+        let p = rb.position();
+        let r = p.rotation;
+        Some(Self {
+            handle,
+            entity: Entity::from_bits(rb.user_data as u64),
+            translation: from_v(p.translation),
+            rotation: degrees(Quat::from_xyzw(r.x, r.y, r.z, r.w)),
+            velocity: from_v(rb.linvel()),
+            angular_velocity: from_v(rb.angvel()),
+        })
+    }
+}
+
 /// Déplacement d'un corps cinématique pendant un tick, réparti sur les sous-pas.
 #[derive(Debug, Clone, Copy)]
 struct KinematicMove {
@@ -518,12 +552,15 @@ struct Entry {
 }
 
 /// État de la simulation 3D (ressource ECS, reconstruite depuis l'ECS).
-#[derive(Resource, Default)]
+#[derive(Resource)]
 pub struct Physics3d {
     world: rp::PhysicsWorld,
     links: HashMap<Entity, Link>,
     /// Contacts du pas en cours (phase 135).
     contacts: ContactRecorder3d,
+    /// Chocs et frottements (phase 130), relevés si quelqu'un les écoute.
+    knocks: KnockRecorder,
+    listened: bool,
     /// Colliders retirés depuis le dernier pas : leur fin de contact arrive après eux.
     removed_colliders: Vec<(rp::ColliderHandle, Option<(u64, bool)>)>,
     /// Entités vues (liées ou ignorées) : sert à repérer les disparitions sans tout relire.
@@ -550,6 +587,8 @@ pub struct Physics3d {
     fast: Vec<rp::RigidBodyHandle>,
     handles: Vec<rp::RigidBodyHandle>,
     gone: Vec<Entity>,
+    /// Corps à réécrire dans la scène.
+    moved: Vec<Option<Moved>>,
     /// Corps poussés par un [`ExternalForce3d`] pendant ce pas.
     pushed: Vec<rp::RigidBodyHandle>,
     /// Requêtes gardées d'un tick à l'autre (recréées si le monde ECS est remplacé).
@@ -578,6 +617,54 @@ pub struct Physics3d {
     pushers: BTreeMap<Entity, rp::ColliderHandle>,
     /// Impulsions reçues au dernier pas par ces véhicules (N·s).
     reactions: BTreeMap<Entity, Vec3>,
+}
+
+impl Default for Physics3d {
+    fn default() -> Self {
+        Self {
+            world: rp::PhysicsWorld {
+                narrow_phase: rp::NarrowPhase::with_query_dispatcher(crate::boxes::Dispatcher),
+                ..rp::PhysicsWorld::default()
+            },
+            links: Default::default(),
+            contacts: Default::default(),
+            removed_colliders: Default::default(),
+            known: Default::default(),
+            skipped: Default::default(),
+            warnings: Default::default(),
+            warnings_dirty: Default::default(),
+            since: Default::default(),
+            applied: Default::default(),
+            removed: Default::default(),
+            forces: Default::default(),
+            stats: Default::default(),
+            entries: Default::default(),
+            new_bodies: Default::default(),
+            family_changes: Default::default(),
+            material_changes: Default::default(),
+            fast: Default::default(),
+            handles: Default::default(),
+            gone: Default::default(),
+            moved: Default::default(),
+            pushed: Default::default(),
+            queries: Default::default(),
+            statics: Default::default(),
+            statics_changed: Default::default(),
+            scenery_revision: 0,
+            drivers: Default::default(),
+            kinematic_moves: Default::default(),
+            tick_dt: Default::default(),
+            families: Default::default(),
+            pairs: Default::default(),
+            joints: Default::default(),
+            lines: Default::default(),
+            workers: Default::default(),
+            pushers: Default::default(),
+            reactions: Default::default(),
+            knocks: Default::default(),
+            listened: Default::default(),
+        }
+    }
 }
 
 /// Requêtes ECS de la synchronisation, mises en cache (phase 101 : pas d'allocation par
@@ -817,6 +904,20 @@ impl Physics3d {
         ))
     }
 
+    /// Collider `rapier3d` de l'objet entier `entity`.
+    #[must_use]
+    pub fn collider_of(&self, entity: Entity) -> Option<rp::ColliderHandle> {
+        self.links.get(&entity).map(|l| l.collider)
+    }
+
+    /// Corps ajouté hors de l'ECS : éveillé au prochain pas, mêmes réglages de sommeil.
+    pub(crate) fn body_added(&mut self, handle: rp::RigidBodyHandle) {
+        self.new_bodies = true;
+        if let (Some(config), Some(rb)) = (self.applied, self.world.bodies.get_mut(handle)) {
+            config.apply_activation(rb);
+        }
+    }
+
     /// Entité d'un collider `rapier3d` (résultat d'une requête avancée).
     #[must_use]
     pub fn entity_of_collider(&self, handle: rp::ColliderHandle) -> Option<Entity> {
@@ -841,7 +942,12 @@ impl Physics3d {
         let (synced, removed) = self.sync(world, dt, &config);
         self.sync_joints(world, dt);
         let synced_at = std::time::Instant::now();
+        self.listened = world.contains_resource::<ContactKnocks>();
         self.advance(world, dt, &config);
+        if let Some(mut heard) = world.get_resource_mut::<ContactKnocks>() {
+            let (knocks, rubs) = self.knocks.end();
+            heard.push(knocks, rubs);
+        }
         let stepped = std::time::Instant::now();
         let written = self.write_back_all(world);
         self.lines.stretch(world, &self.joints, &self.world);
@@ -1081,9 +1187,6 @@ impl Physics3d {
         self.world.gravity = v(config.gravity);
         self.world.integration_parameters.num_solver_iterations = config.solver_iterations.max(1);
         let p = &mut self.world.integration_parameters;
-        p.contact_softness.natural_frequency = config.contact_frequency;
-        // Contre un support fixe, deux fois plus ferme (rapport d'origine de `rapier3d`).
-        p.static_contact_softness.natural_frequency = 2.0 * config.contact_frequency;
         p.contact_recycling = config.recycle_contacts;
         // Malgré son nom, `Simplified` rend exactement le frottement demandé (banc de
         // référence) ; `Coulomb` laisse glisser 6 à 14 % trop facilement selon la forme.
@@ -1106,12 +1209,19 @@ impl Physics3d {
         self.handles.extend(self.world.islands.active_bodies());
         self.handles.sort_unstable_by_key(|h| h.into_raw_parts());
         self.handles.dedup();
-        let handles = std::mem::take(&mut self.handles);
+        // Les poses se calculent sur plusieurs cœurs ; la scène se modifie dans l'ordre.
+        let mut moved = std::mem::take(&mut self.moved);
+        moved.clear();
+        moved.resize(self.handles.len(), None);
+        let bodies = &self.world.bodies;
+        se_core::par_fill(&self.handles, &mut moved, MOVED_CHUNK, |_, h| {
+            Moved::of(bodies, *h)
+        });
         let mut written = 0;
-        for &h in &handles {
-            written += usize::from(self.write_back(world, h));
+        for m in moved.iter().flatten() {
+            written += usize::from(self.write_back(world, m));
         }
-        self.handles = handles;
+        self.moved = moved;
         // Les réécritures ci-dessus ne compteront pas comme des changements au prochain tick.
         self.since = Some(world.increment_change_tick());
         written
@@ -1180,8 +1290,16 @@ impl Physics3d {
         let count = kept.max(steps(needed));
         self.stats.reduced = count < full;
         let h = dt / count as f32;
-        self.world.integration_parameters.dt = h;
+        let p = &mut self.world.integration_parameters;
+        p.dt = h;
+        // Des contacts trop fermes pour des sous-pas longs font trembler les piles : elles ne
+        // s'endormiraient jamais et la scène resterait au-dessus de son budget.
+        let firmness = config.contact_frequency * (count as f32 / full as f32).min(1.0);
+        p.contact_softness.natural_frequency = firmness;
+        // Contre un support fixe, deux fois plus ferme (rapport d'origine de `rapier3d`).
+        p.static_contact_softness.natural_frequency = 2.0 * firmness;
         self.reactions.clear();
+        self.knocks.begin();
         let rules = self.contact_rules();
         let mut drivers = std::mem::take(&mut self.drivers);
         self.joints.begin();
@@ -1205,8 +1323,14 @@ impl Physics3d {
                 driver.before_substep(&mut self.world, h);
             }
             self.joints.drive(&mut self.world, count + 1 - i);
+            if self.listened {
+                self.knocks.watch(&self.world);
+            }
             self.world.step_with_events(&rules, &self.contacts);
             self.joints.measure(&mut self.world);
+            if self.listened {
+                self.knocks.record(&self.world, h, i == count);
+            }
             self.new_bodies = false;
             self.collect_reactions();
         }
@@ -1617,27 +1741,21 @@ impl Physics3d {
     }
 
     /// Réécrit un corps dynamique dans l'ECS ; `true` s'il a été relu.
-    fn write_back(&mut self, world: &mut World, handle: rp::RigidBodyHandle) -> bool {
-        let Some(rb) = self.world.bodies.get(handle) else {
-            return false;
-        };
-        if rb.is_fixed() || rb.is_kinematic() {
-            // Piloté par son Transform3d : rien à réécrire.
-            return false;
-        }
-        let entity = Entity::from_bits(rb.user_data as u64);
+    fn write_back(&mut self, world: &mut World, moved: &Moved) -> bool {
+        let Moved {
+            entity,
+            translation,
+            rotation,
+            velocity,
+            angular_velocity,
+            ..
+        } = *moved;
         let Some(link) = self.links.get_mut(&entity) else {
             return false;
         };
-        if link.body != Some(handle) {
+        if link.body != Some(moved.handle) {
             return false;
         }
-        let p = rb.position();
-        let translation = from_v(p.translation);
-        let r = p.rotation;
-        let rotation = degrees(Quat::from_xyzw(r.x, r.y, r.z, r.w));
-        let velocity = from_v(rb.linvel());
-        let angular_velocity = from_v(rb.angvel());
         let Ok(mut e) = world.get_entity_mut(entity) else {
             return false;
         };
@@ -1660,6 +1778,12 @@ impl Physics3d {
         true
     }
 }
+
+/// Masse (kg) d'un corps cinématique quand il en heurte un autre : `rapier3d` lui donne une
+/// masse infinie. Posé par le système qui le pilote (véhicules) ; ce n'est pas un composant de
+/// scène.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct KinematicMass(pub f32);
 
 /// Force extérieure sur un corps dynamique (liquide, vent…), valable pour le prochain pas et
 /// ajoutée au poids. À réécrire à chaque tick : ce n'est pas un composant de scène. Plusieurs

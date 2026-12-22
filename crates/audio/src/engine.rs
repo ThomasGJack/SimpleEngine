@@ -295,7 +295,7 @@ fn fade(secs: f32) -> Tween {
 }
 
 /// Échantillons mono en mémoire, prêts à jouer.
-fn pcm(samples: &[f32], sample_rate: u32) -> StaticSoundData {
+pub(crate) fn pcm(samples: &[f32], sample_rate: u32) -> StaticSoundData {
     StaticSoundData {
         sample_rate,
         frames: samples
@@ -674,6 +674,14 @@ impl AudioEngine {
         }
     }
 
+    /// Application en arrière-plan (téléphone) : rend la carte son et fige musique et sons ;
+    /// `false` reprend là où ils en étaient.
+    pub fn set_suspended(&mut self, suspended: bool) {
+        if let Manager::Device(m) = &mut self.manager {
+            m.backend_mut().set_suspended(suspended);
+        }
+    }
+
     /// Sortie utilisée (carte son ou muet).
     #[must_use]
     pub fn output(&self) -> AudioOutput {
@@ -974,7 +982,7 @@ impl AudioEngine {
         }
     }
 
-    fn place(
+    pub(crate) fn place(
         &mut self,
         bus: Bus,
         mut data: StaticSoundData,

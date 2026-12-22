@@ -185,6 +185,11 @@ pub const API_TYPES: &[ApiType] = &[
               de la surface.",
     },
     ApiType {
+        name: "SaveInfo",
+        definition: "{slot: string, title: string, saved_at: number, played: number}",
+        doc: "Partie enregistrée : emplacement, titre, date (secondes Unix) et temps de jeu (s).",
+    },
+    ApiType {
         name: "JointMotor",
         definition: "{speed: number?, position: number?, max_force: number?}",
         doc: "Moteur d'une articulation. speed seul : tourne sans fin (°/s ou m/s) ; position : \
@@ -402,6 +407,18 @@ pub const API_EVENTS: &[ApiEvent] = &[
         ],
         doc: "L'animation jouée par l'entité atteint un événement posé sur sa timeline (pas, lancer, hit…).",
         example: "function on_anim_event(self: EntityId, name: string, data: any, clip: string)\n    if name == \"pas\" then\n        log.info(\"un pas dans\", clip)\n    end\nend",
+    },
+    ApiEvent {
+        name: "on_break",
+        params: &[
+            ("self", "EntityId"),
+            ("by", "EntityId?"),
+            ("pieces", "number"),
+            ("position", "Vec3"),
+            ("energy", "number"),
+        ],
+        doc: "L'entité (composant Breakable) vient de se briser : ce qui l'a frappée, son nombre de morceaux, le point d'impact et l'énergie du choc (J).",
+        example: "function on_break(self: EntityId, by: EntityId?, pieces: number, position: Vec3, energy: number)\n    log.info(\"brisé en\", pieces, \"morceaux\")\nend",
     },
     ApiEvent {
         name: "on_hurt",
@@ -1113,12 +1130,18 @@ pub const API_MODULES: &[(&str, &str)] = &[
         "liquid",
         "Liquides réels : cuves, lacs, flottaison, reflets",
     ),
+    (
+        "destruction",
+        "Casse et corps mous : murs, vitres, caisses, objets déformables",
+    ),
     ("wind", "Vent réel : force, abris, ventilateurs, drapeaux"),
     ("camera", "Caméra du jeu"),
     ("ui", "Écrans et menus du jeu"),
     ("nav", "Déplacement des personnages"),
     ("senses", "Vue, ouïe et mémoire des PNJ"),
     ("net", "Messages entre le serveur et les joueurs"),
+    ("save", "Parties enregistrées"),
+    ("stats", "Niveaux suivis par le créateur du jeu"),
     ("input", "Actions du joueur (input.toml)"),
     ("audio", "Sons et musique"),
     ("i18n", "Traductions"),

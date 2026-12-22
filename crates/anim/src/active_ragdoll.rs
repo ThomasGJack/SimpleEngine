@@ -47,7 +47,7 @@ use glam::{Mat4, Quat, Vec2, Vec3};
 use rapier3d::prelude as rp;
 use se_physics::{
     ColliderShape3d, CollisionLayer, CollisionMask, Physics3d, PhysicsDriver, QueryFilter3d,
-    RayQuery3d, StaticCollider3d, StaticShape3d, ray_in,
+    RayQuery3d, StaticCollider3d, StaticShape3d, nearest_in, ray_in,
 };
 use serde::{Deserialize, Serialize};
 
@@ -158,6 +158,14 @@ pub struct ActiveRagdoll {
     /// Temps de calme continu pendant la chute (calculé).
     #[serde(default)]
     pub calm: f32,
+    /// Lieu du centre de masse la dernière fois que le corps a bougé, et secondes depuis
+    /// (calculé).
+    #[serde(default)]
+    pub posed: ([f32; 3], f32),
+    /// Pose tenue par le frottement une fois au sol : position et rotation de chaque membre
+    /// (calculée).
+    #[serde(default)]
+    pub held: Vec<([f32; 3], [f32; 4])>,
     /// Décalage horizontal des pas de rattrapage (calculé).
     #[serde(default)]
     pub step_offset: [f32; 3],
@@ -176,6 +184,9 @@ pub struct ActiveRagdoll {
     /// Relevés manqués depuis la chute, bloqués par le décor (calculé).
     #[serde(default)]
     pub tries: u32,
+    /// Hauteur ajoutée à chaque pied pour passer les marches en se relevant (m, calculé).
+    #[serde(default)]
+    pub lifts: [f32; 2],
 }
 
 impl Default for ActiveRagdoll {
@@ -203,6 +214,9 @@ impl Default for ActiveRagdoll {
             mass: default_mass(),
             lying: None,
             tries: 0,
+            lifts: [0.0; 2],
+            posed: ([0.0; 3], 0.0),
+            held: Vec::new(),
         }
     }
 }
@@ -240,6 +254,12 @@ const GETUP_GATHER: f32 = 0.9;
 const GETUP_END: f32 = 0.86;
 /// Écart du bassin (m) à partir duquel un relevé est manqué.
 const GETUP_MISS: f32 = 0.2;
+/// Hauteur d'un pas fait en se relevant (m).
+const STEP_CLEARANCE: f32 = 0.06;
+/// Écart d'un pied (m) à partir duquel l'animation reprend sous les pieds.
+const GETUP_STRIDE: f32 = 0.2;
+/// Écart d'un pied (m) à partir duquel le relevé est à refaire.
+const GETUP_FAR: f32 = 0.45;
 /// Retard du corps sur le geste qu'il suit (s).
 const GUIDE_LAG: f32 = 0.06;
 /// Vitesses maximales d'un membre pendant le relevé (m/s, puis rad/s).
@@ -256,12 +276,26 @@ const LIMIT_SLACK: f32 = 0.5;
 const SKIN: f32 = 0.015;
 /// Vitesse sous laquelle un membre est posé (m/s).
 const REST_SPEED: f32 = 0.08;
+/// Vitesse sous laquelle le frottement arrête un membre d'un corps couché (m/s).
+const CREEP_SPEED: f32 = 0.3;
+/// Un corps dont le centre de masse bouge de moins que cela (m)…
+const POSED_DRIFT: f32 = 0.02;
+/// … pendant ce temps (s) est posé, même si un membre coincé tremble encore.
+const POSED_TIME: f32 = 1.0;
+/// Vitesse du centre de masse au-delà de laquelle un corps au sol est poussé, porté ou perd son
+/// appui (m/s) : le frottement ne le tient plus.
+const HOLD_SPEED: f32 = 0.3;
+/// Vitesses d'un pied qui se lève par-dessus une marche et qui redescend derrière (m/s).
+const FOOT_UP: f32 = 6.0;
+const FOOT_DOWN: f32 = 3.0;
+/// Passes au plus pour accorder butées et décor avant d'afficher le corps.
+const SETTLE_PASSES: usize = 6;
 /// Durée d'immobilité avant d'être considéré au sol (s).
 const REST_TIME: f32 = 0.4;
 /// Au-delà, un corps qui n'arrive pas à s'immobiliser (sur un objet qui bouge) se relève (s).
 const FALL_LIMIT: f32 = 8.0;
 /// Durée du retour à l'animation après s'être rattrapé (s).
-const RECOVER_TIME: f32 = 0.4;
+const RECOVER_TIME: f32 = 1.0;
 /// Fréquence des sous-pas de la physique tant qu'un corps est simulé (Hz).
 const SUBSTEP_RATE: f32 = 120.0;
 /// Morceau de décor du sol de repli (scène sans aucun sol sous le personnage).
@@ -517,6 +551,16 @@ fn shape_of(role: Role, node: usize, skeleton: &Skeleton, rest: &[Mat4]) -> Shap
 }
 
 impl RagdollSim {
+    /// Oublie ce corps après la remise à neuf du monde physique : ses os n'y sont plus, mais le
+    /// sol de secours, si.
+    pub(crate) fn forget(&self, physics: &mut Physics3d) {
+        if self.is_alive(physics) {
+            self.remove(physics);
+        } else {
+            physics.remove_static(self.0.entity, FALLBACK_GROUND);
+        }
+    }
+
     /// Retire les os du monde physique.
     pub fn remove(&self, physics: &mut Physics3d) {
         physics.remove_driver(self.0.entity);
@@ -766,8 +810,9 @@ impl Rig {
     /// Butées osseuses. Celles du solveur sont des ressorts très raides, qu'un choc sur un
     /// membre léger dépasse un instant : le membre (et ce qu'il porte) revient sur sa butée et
     /// perd la vitesse qui l'y enfonçait. Le centre de masse du corps ne bouge pas.
-    fn hold_limits(&self, world: &mut rp::PhysicsWorld) {
+    fn hold_limits(&self, world: &mut rp::PhysicsWorld) -> bool {
         let mut moved = Vec3::ZERO;
+        let mut changed = false;
         for (k, part) in self.parts.iter().enumerate() {
             let (Some(up), Some(_)) = (part.parent, part.role.part()) else {
                 continue;
@@ -779,6 +824,7 @@ impl Rig {
             let Some(kept) = joints::clamp_joint(angles, part.role.limits(), LIMIT_SLACK) else {
                 continue;
             };
+            changed = true;
             let fix = (parent * kept * turned.inverse()).normalize();
             let back = rotation_vector(Quat::IDENTITY, fix).normalize_or_zero();
             let spin = |k: usize| self.body(world, k).map_or(Vec3::ZERO, |b| gv(b.angvel()));
@@ -811,23 +857,71 @@ impl Rig {
                 }
             }
         }
+        changed
+    }
+
+    /// Position et rotation de chaque membre.
+    fn poses(&self, world: &rp::PhysicsWorld) -> Vec<([f32; 3], [f32; 4])> {
+        (0..self.parts.len())
+            .filter_map(|k| self.body(world, k))
+            .map(|b| (gv(b.translation()).to_array(), gq(*b.rotation()).to_array()))
+            .collect()
+    }
+
+    /// Remet chaque membre à la pose donnée par [`Rig::poses`], sans vitesse.
+    fn put_back(&self, world: &mut rp::PhysicsWorld, poses: &[([f32; 3], [f32; 4])]) {
+        for (k, (at, turn)) in poses.iter().enumerate() {
+            if let Some(b) = self.body_mut(world, k) {
+                b.set_position(pose(v3(at), q4(turn)), true);
+                b.set_linvel(rv(Vec3::ZERO), true);
+                b.set_angvel(rv(Vec3::ZERO), true);
+            }
+        }
+    }
+
+    /// Freine tous les membres : leurs vitesses sont multipliées par `kept`.
+    fn damp(&self, world: &mut rp::PhysicsWorld, kept: f32) {
+        for k in 0..self.parts.len() {
+            if let Some(b) = self.body_mut(world, k) {
+                let (v, w) = (gv(b.linvel()), gv(b.angvel()));
+                b.set_linvel(rv(v * kept), true);
+                b.set_angvel(rv(w * kept), true);
+            }
+        }
+    }
+
+    /// Retire à un corps couché ses vitesses de glissement, comme le frottement d'un tissu.
+    fn hold_still(&self, world: &mut rp::PhysicsWorld) {
+        for k in 0..self.parts.len() {
+            if let Some(b) = self.body_mut(world, k) {
+                let (v, w) = (gv(b.linvel()), gv(b.angvel()));
+                if v.length() < CREEP_SPEED {
+                    b.set_linvel(rv(v * 0.1), true);
+                    b.set_angvel(rv(w * 0.1), true);
+                }
+            }
+        }
     }
 
     /// Remet le corps dans ce qu'un corps permet : articulations dans leurs butées, membres hors
-    /// du décor.
-    fn settle(&self, world: &mut rp::PhysicsWorld) {
-        self.clear_scenery(world, true);
-        self.hold_limits(world);
-        self.clear_scenery(world, false);
+    /// du décor. `true` s'il a fallu corriger.
+    fn settle(&self, world: &mut rp::PhysicsWorld) -> bool {
+        let bent = self.clear_scenery(world, true);
+        let held = self.hold_limits(world);
+        let shifted = self.clear_scenery(world, false);
+        bent || held || shifted
     }
 
     /// Un membre léger coincé sous tout le poids du corps finit par être enfoncé dans une marche :
     /// le solveur partage mal un choc entre 0,5 kg et 70 kg. Quand l'axe d'un membre franchit une
     /// surface, il ressort par où il est entré : il plie d'abord à son articulation (`bend`),
     /// puis c'est le corps entier qui recule.
-    fn clear_scenery(&self, world: &mut rp::PhysicsWorld, bend: bool) {
+    fn clear_scenery(&self, world: &mut rp::PhysicsWorld, bend: bool) -> bool {
+        let mut changed = false;
+        // Un membre plie aussi contre une caisse qui bouge ; le corps entier, lui, ne recule que
+        // devant ce qui est fixe.
         let filter = QueryFilter3d {
-            fixed_only: true,
+            fixed_only: !bend,
             ..QueryFilter3d::solid_ground()
         }
         .excluding(self.entity);
@@ -841,6 +935,7 @@ impl Rig {
                 let from = self.part_pose(world, up).0;
                 if let Some((out, _)) = crossed(world, from, joint, &filter) {
                     self.shift(world, out);
+                    changed = true;
                 }
             }
             let joint = if bend {
@@ -852,6 +947,7 @@ impl Rig {
             let Some((out, normal)) = crossed(world, joint, tip, &filter) else {
                 continue;
             };
+            changed = true;
             if bend && part.parent.is_some() {
                 let (from, to) = (tip - joint, tip + out - joint);
                 let (Some(from), Some(to)) = (from.try_normalize(), to.try_normalize()) else {
@@ -874,6 +970,7 @@ impl Rig {
                 b.set_linvel(rv(v - normal * v.dot(normal).min(0.0)), true);
             }
         }
+        changed
     }
 
     /// Déplace tout le corps.
@@ -952,12 +1049,25 @@ fn crossed(
     let query = RayQuery3d {
         origin: from,
         dir: to - from,
-        max_distance: from.distance(to),
+        max_distance: from.distance(to) + SKIN,
     };
     // À distance nulle, le départ est déjà dans le solide : aucune sortie connue.
-    let hit = ray_in(world, &query, filter).filter(|hit| hit.distance > 1e-4)?;
-    let depth = (hit.point - to).dot(hit.normal) + SKIN;
-    Some((hit.normal * depth, hit.normal))
+    let hit = ray_in(world, &query, filter).filter(|hit| hit.distance > 1e-4);
+    let out = hit.map(|hit| {
+        let depth = (hit.point - to).dot(hit.normal) + SKIN;
+        (hit.normal * depth, hit.normal, depth)
+    });
+    if let Some((by, normal, _)) = out.filter(|out| out.2 > 0.0) {
+        return Some((by, normal));
+    }
+    // Rien de franchi, mais le bout ou le milieu du membre peut raser une surface ou une arête.
+    // Le milieu avance deux fois moins que le bout quand le membre plie.
+    let graze = |at: Vec3, reach: f32| {
+        let near = nearest_in(world, at, SKIN * 0.9, filter)?;
+        let normal = (at - near).try_normalize()?;
+        Some(((near + normal * SKIN - at) * reach, normal))
+    };
+    graze(to, 1.0).or_else(|| graze(from.midpoint(to), 2.0))
 }
 
 /// Centre d'un collider dans le repère de son corps.
@@ -1127,10 +1237,17 @@ pub fn step(
             let from = captured(rag, n);
             let back = from.and_then(|from| blend(skeleton, &from, targets, smoothstep(f)));
             match back {
-                Some(globals) => write_matrices(rag, &globals),
+                Some(mut globals) => {
+                    let place = Place::new(skeleton, physics, entity, root);
+                    let lifts = &mut rag.lifts;
+                    lift_feet(skeleton, &mut globals, &bones.feet, &place, lifts, dt);
+                    hold_pose(skeleton, &mut globals);
+                    write_matrices(rag, &globals);
+                }
                 None => write_pose(rag, &target_pos, &target_rot),
             }
-            rag.physics_weight = 1.0 - smoothstep(f);
+            // Le retour à l'animation est déjà dans la pose : l'affichage ne mélange pas en plus.
+            rag.physics_weight = 1.0;
             if rag.timer >= length {
                 rag.state = RagdollState::Standing;
                 rag.timer = 0.0;
@@ -1162,7 +1279,25 @@ pub fn step(
         return outcome;
     };
     let target_pelvis = bones.pelvis.map_or(target_pos[0], |i| target_pos[i]);
-    s.0.settle(physics.rapier_mut());
+    if rag.state != RagdollState::Down {
+        rag.held.clear();
+    } else if !rag.held.is_empty() && rag.timer < rag.down_time && !impulse {
+        // Au repos, le frottement tient tout : rien ne bouge tant que rien ne pousse le corps ni
+        // ne lui retire son appui.
+        let (_, carried) = s.0.center_of_mass(physics.rapier());
+        if carried.length() < HOLD_SPEED {
+            s.0.put_back(physics.rapier_mut(), &rag.held);
+            return outcome;
+        }
+        rag.held.clear();
+    }
+    // Une correction peut en défaire une autre (butée qui ramène un membre dans le décor) : on
+    // recommence jusqu'à ce que tout s'accorde, en deux passes d'habitude.
+    for _ in 0..SETTLE_PASSES {
+        if !s.0.settle(physics.rapier_mut()) {
+            break;
+        }
+    }
     let globals = s.0.globals(physics.rapier(), skeleton);
     write_matrices(rag, &globals);
     rag.physics_weight = 1.0;
@@ -1192,6 +1327,21 @@ pub fn step(
         .torso
         .map_or(com_now, |i| globals[i].w_axis.truncate());
     let lean_now = horizontal(upper_now - feet_center).length();
+    // Racine du personnage pour que l'animation reprenne sous les pieds actuels.
+    let under_feet = |physics: &Physics3d| {
+        let gy = floor_below(physics, feet_center);
+        let root_offset = horizontal(target_pos[0] - target_pelvis);
+        let at = Vec3::new(feet_center.x, gy, feet_center.z) + root_offset;
+        // Debout contre un mur, pas dedans.
+        let standing = ColliderShape3d::Capsule {
+            half_height: 0.45,
+            radius: 0.3,
+        };
+        let lift = Vec3::Y * 0.9;
+        let filter = QueryFilter3d::solid_ground().excluding(entity);
+        let free = physics.push_out(&standing, at + lift, Quat::IDENTITY, 0.4, &filter);
+        Vec3::new(free.x, gy, free.z)
+    };
     match rag.state {
         RagdollState::Stumbling => {
             let capacity = rag.strength.clamp(0.3, 2.0);
@@ -1207,13 +1357,7 @@ pub fn step(
                 start_fall(rag, dir);
             } else if speed < 0.2 && lean_now < 0.15 && rag.timer > 0.3 {
                 // Rattrapé : l'animation reprend sous les pieds actuels.
-                let gy = floor_below(physics, feet_center);
-                let root_offset = horizontal(target_pos[0] - target_pelvis);
-                outcome.new_root = Some(Vec3::new(
-                    feet_center.x + root_offset.x,
-                    gy,
-                    feet_center.z + root_offset.z,
-                ));
+                outcome.new_root = Some(under_feet(physics));
                 begin_getup(rag, None, RECOVER_TIME);
                 drop_body(sim, physics);
                 return outcome;
@@ -1225,20 +1369,47 @@ pub fn step(
             let fastest = s.0.fastest(physics.rapier());
             // Les muscles se relâchent dès le calme (`calm` > 0) ; le temps de repos ne compte
             // qu'une fois les membres, relâchés, retombés.
-            let limit = if rag.calm > 0.0 { 2.0 } else { 0.8 };
-            rag.calm = if com_vel.length() >= 0.3 || fastest >= limit {
+            // Un membre relâché qui retombe ne les retend pas : seul le corps entier le peut.
+            let (whole, limb) = if rag.calm > 0.0 {
+                (0.6, f32::MAX)
+            } else {
+                (0.3, 0.8)
+            };
+            rag.calm = if com_vel.length() >= whole || fastest >= limb {
                 0.0
             } else if fastest < REST_SPEED {
                 rag.calm + dt
             } else {
                 f32::EPSILON
             };
-            if (rag.timer > 0.5 && rag.calm > REST_TIME) || rag.timer > FALL_LIMIT {
+            if rag.calm > 0.0 {
+                s.0.hold_still(physics.rapier_mut());
+            }
+            // Le corps est posé mais un membre s'agite encore : les frottements l'arrêtent.
+            if rag.timer > 2.0 && com_vel.length() < 0.3 {
+                s.0.damp(physics.rapier_mut(), 0.6);
+            }
+            // Coincé entre deux appuis, un membre peut trembler sans fin alors que le corps ne
+            // bouge plus : il est posé.
+            if com_now.distance(v3(&rag.posed.0)) > POSED_DRIFT {
+                rag.posed = (com_now.to_array(), 0.0);
+            } else {
+                rag.posed.1 += dt;
+            }
+            let still = rag.timer > 0.5 && rag.calm > REST_TIME;
+            let posed = rag.timer > 2.0 && rag.posed.1 > POSED_TIME;
+            if still || posed || rag.timer > FALL_LIMIT {
                 rag.state = RagdollState::Down;
-                rag.timer = 0.0;
+                // Après un relevé manqué il n'est plus sonné : il réessaie aussitôt.
+                rag.timer = if rag.tries > 0 { rag.down_time } else { 0.0 };
+                rag.held = s.0.poses(physics.rapier());
             }
         }
-        RagdollState::Down if rag.timer >= rag.down_time => {
+        RagdollState::Down if rag.timer < rag.down_time => {
+            // Réveillé par ce qui l'a touché.
+            s.0.hold_still(physics.rapier_mut());
+        }
+        RagdollState::Down => {
             let bed = Bed::read(skeleton, &globals, root);
             let (place, yaw) = bed.choose(skeleton, physics, entity, root);
             outcome.new_root = Some(place);
@@ -1264,10 +1435,18 @@ pub fn step(
                     .map(|pose| pose.globals(skeleton, root))
                     .and_then(|pose| blend(skeleton, &pose, targets, end))
                     .unwrap_or_else(|| targets.to_vec());
+                let stride = (bones.feet.iter().flatten())
+                    .map(|&i| position(&globals[i]).distance(position(&goal[i])))
+                    .fold(0.0, f32::max);
                 // Coincé loin de sa place : il se repose et essaie ailleurs.
                 let missed = bones
                     .pelvis
                     .map_or(0.0, |i| position(&globals[i]).distance(position(&goal[i])));
+                // Un pied resté sur une autre marche ou contre un meuble : debout, il glisserait.
+                // Il finit de ramener ses jambes sous lui avant de pousser dessus.
+                if rag.timer > GETUP_GATHER * 0.6 && rag.timer < GETUP_GATHER && stride > 0.2 {
+                    rag.timer -= dt * 0.8;
+                }
                 if f > GETUP_END && missed > GETUP_MISS && rag.tries < 4 {
                     rag.tries += 1;
                     rag.lying = None;
@@ -1277,9 +1456,36 @@ pub fn step(
                     physics.remove_driver(entity);
                     return outcome;
                 }
+                // Presque debout, il finit de poser ses pieds à leur place, un pas après l'autre.
+                if f > GETUP_END && end < 0.02 && stride > 0.1 {
+                    rag.timer -= dt * 0.97;
+                }
+                let blended = |f: f32| smoothstep((f - GETUP_END) / (1.0 - GETUP_END)) >= 0.02;
+                let step = dt / gesture * (1.0 - lying.ready());
+                let entering = blended(f) && !blended(f - step);
+                // Debout, un pied resté sur une autre marche : l'animation reprend là où il est,
+                // au lieu de traîner le pied jusqu'à la place prévue.
+                if entering && stride > GETUP_FAR && rag.tries < 1 {
+                    // Une jambe restée sur un meuble : il se repose et essaie ailleurs.
+                    rag.tries += 1;
+                    rag.lying = None;
+                    rag.state = RagdollState::Falling;
+                    rag.timer = 0.0;
+                    rag.calm = 0.0;
+                    physics.remove_driver(entity);
+                    return outcome;
+                }
+                if entering && stride > GETUP_STRIDE {
+                    outcome.new_root = Some(under_feet(physics));
+                    begin_getup(rag, None, RECOVER_TIME);
+                    drop_body(sim, physics);
+                    return outcome;
+                }
                 if let Some(mut shown) = blend(skeleton, &globals, &goal, end) {
                     if end > 0.0 {
-                        lift_feet(skeleton, &mut shown, &bones.feet, &place);
+                        let lifts = &mut rag.lifts;
+                        lift_feet(skeleton, &mut shown, &bones.feet, &place, lifts, dt);
+                        hold_pose(skeleton, &mut shown);
                     }
                     write_matrices(rag, &shown);
                 }
@@ -1294,6 +1500,8 @@ pub fn step(
                     drop_body(sim, physics);
                     return outcome;
                 }
+                let mut goal = goal;
+                step_over(skeleton, &mut goal, &globals, &bones.feet, &place);
                 guide(rag, &s.0, physics, &goal);
                 return outcome;
             }
@@ -1378,6 +1586,7 @@ fn begin_getup(rag: &mut ActiveRagdoll, lying: Option<Lying>, length: f32) {
     rag.getup_rotations = rag.rotations.clone();
     rag.getup_time = length;
     rag.timer = 0.0;
+    rag.lifts = [0.0; 2];
 }
 
 fn write_pose(rag: &mut ActiveRagdoll, pos: &[Vec3], rot: &[Quat]) {
@@ -1774,12 +1983,54 @@ fn blend(skeleton: &Skeleton, a: &[Mat4], b: &[Mat4], w: f32) -> Option<Vec<Mat4
     Some(out)
 }
 
-/// Pendant le retour à l'animation, un pied qui passe d'une marche à l'autre la contourne par le
-/// dessus : le genou plie jusqu'à ce que le talon et les orteils soient au-dessus du sol.
-fn lift_feet(skeleton: &Skeleton, globals: &mut [Mat4], feet: &[Option<usize>; 2], place: &Place) {
-    let rest = LocalPose::rest(skeleton).globals(skeleton, Mat4::IDENTITY);
+/// Un pied loin de sa place y va par un pas : il se lève au-dessus du sol qui l'en sépare, au
+/// lieu de buter contre le nez d'une marche.
+fn step_over(
+    skeleton: &Skeleton,
+    goal: &mut [Mat4],
+    now: &[Mat4],
+    feet: &[Option<usize>; 2],
+    place: &Place,
+) {
     let to_place = place.root.inverse();
     for foot in feet.iter().flatten().copied() {
+        let (from, to) = (position(&now[foot]), position(&goal[foot]));
+        let away = Vec2::new(to.x - from.x, to.z - from.z).length();
+        if away < 0.08 {
+            continue;
+        }
+        let [a, b] = [from, to].map(|p| to_place.transform_point3(p));
+        let highest = [0.0, 0.25, 0.5, 0.75, 1.0]
+            .map(|w| a.lerp(b, w))
+            .iter()
+            .map(|p| place.ground(p.x, p.z))
+            .fold(f32::MIN, f32::max);
+        let over = (highest - place.ground(b.x, b.z)).min(0.5) + STEP_CLEARANCE;
+        let lift = Vec3::Y * (over * smoothstep((away - 0.08) / 0.12));
+        goal[foot].w_axis += lift.extend(0.0);
+        // Le genou suit le pied.
+        if let Some(knee) = skeleton.nodes[foot].parent {
+            goal[knee].w_axis += (lift * 0.5).extend(0.0);
+        }
+    }
+}
+
+/// Pendant le retour à l'animation, un pied qui passe d'une marche à l'autre la contourne par le
+/// dessus : le genou plie jusqu'à ce que le talon et les orteils soient au-dessus du sol.
+/// `lifts` : hauteur ajoutée à chaque pied au tick d'avant, que celle-ci suit à la vitesse d'une
+/// jambe pendant `dt` secondes.
+fn lift_feet(
+    skeleton: &Skeleton,
+    globals: &mut [Mat4],
+    feet: &[Option<usize>; 2],
+    place: &Place,
+    lifts: &mut [f32; 2],
+    dt: f32,
+) {
+    let rest = LocalPose::rest(skeleton).globals(skeleton, Mat4::IDENTITY);
+    let to_place = place.root.inverse();
+    for (foot, last) in feet.iter().zip(lifts) {
+        let Some(foot) = *foot else { continue };
         let Some(knee) = skeleton.nodes[foot].parent else {
             continue;
         };
@@ -1800,17 +2051,23 @@ fn lift_feet(skeleton: &Skeleton, globals: &mut [Mat4], feet: &[Option<usize>; 2
                 .chain([(0.0, 0)])
             {
                 let side = Vec2::from_angle(turn as f32 * FRAC_PI_2) * r;
-                let step = place.ground(under.x + side.x, under.z + side.y) - under.y;
-                // Un meuble voisin n'est pas une marche.
-                if r == 0.0 || step < 0.3 {
-                    lift = lift.max(step - 1.1 * r);
+                let ground = place.ground(under.x + side.x, under.z + side.y);
+                // Un meuble voisin n'est pas une marche, mais une caisse basse sous le pied
+                // s'enjambe. Hauteur comptée depuis la place où il se relève : la réponse ne
+                // change pas pendant que le pied descend.
+                let highest = if r == 0.0 { 0.6 } else { 0.4 };
+                if ground < highest {
+                    lift = lift.max(ground - under.y - 1.1 * r);
                 }
             }
         }
+        let lift = lift.min(0.45).max(*last - FOOT_DOWN * dt);
+        let lift = lift.min(*last + FOOT_UP * dt);
+        *last = lift;
         if lift < 0.01 {
             continue;
         }
-        let up = place.root.transform_vector3(Vec3::Y * lift.min(0.45));
+        let up = place.root.transform_vector3(Vec3::Y * lift);
         let mut pose = local_pose(skeleton, globals);
         let front = rotation(&globals[hip]) * rotation(&rest[hip]).inverse() * Vec3::NEG_Z;
         let bend = position(&globals[knee]) + front * 0.3;
@@ -1825,6 +2082,19 @@ fn lift_feet(skeleton: &Skeleton, globals: &mut [Mat4], feet: &[Option<usize>; 2
         let goal = at_hip + reach.normalize_or(Vec3::NEG_Y) * reach.length().max(closest);
         two_bone_ik(skeleton, &mut pose, root, chain, goal, bend, 1.0);
         align_hinge(skeleton, &mut pose, root, &rest, chain, -1.0);
+        // La hanche non plus : une jambe ramenée sous le corps ne se tord pas pour y arriver.
+        if let Some(pelvis) = skeleton.nodes[hip].parent {
+            let now = pose.globals(skeleton, root);
+            let up = rotation(&now[pelvis]) * rotation(&rest[pelvis]).inverse();
+            let thigh = rotation(&now[hip]) * rotation(&rest[hip]).inverse();
+            let side = position(&rest[hip]).x.signum();
+            let kept = joints::joint_limits(BodyPart::Thigh, side)
+                .and_then(|l| joints::clamp_joint(joints::joint_angles(up, thigh), l, 0.0));
+            if let Some(kept) = kept {
+                let turned = up * kept * rotation(&rest[hip]);
+                pose.nodes[hip].rotation = (rotation(&now[pelvis]).inverse() * turned).normalize();
+            }
+        }
         // La cheville ne plie pas plus qu'un humain : le talon se lève.
         let now = pose.globals(skeleton, root);
         let shank = rotation(&now[knee]) * rotation(&rest[knee]).inverse();
@@ -1835,6 +2105,31 @@ fn lift_feet(skeleton: &Skeleton, globals: &mut [Mat4], feet: &[Option<usize>; 2
             pose.nodes[foot].rotation = (rotation(&now[knee]).inverse() * flat).normalize();
         }
         globals.copy_from_slice(&pose.globals(skeleton, root));
+    }
+}
+
+/// Ramène chaque articulation dans ses butées : deux poses permises se mélangent parfois en une
+/// qui ne l'est pas.
+fn hold_pose(skeleton: &Skeleton, globals: &mut [Mat4]) {
+    let rest = LocalPose::rest(skeleton).globals(skeleton, Mat4::IDENTITY);
+    let mut pose = local_pose(skeleton, globals);
+    for (i, node) in skeleton.nodes.iter().enumerate() {
+        let (Some(up), Some(part)) = (node.parent, joints::part_of(&node.name)) else {
+            continue;
+        };
+        let side = position(&rest[i]).x.signum();
+        let Some(limits) = joints::joint_limits(part, side) else {
+            continue;
+        };
+        let parent = rotation(&globals[up]) * rotation(&rest[up]).inverse();
+        let turned = rotation(&globals[i]) * rotation(&rest[i]).inverse();
+        let angles = joints::joint_angles(parent, turned);
+        let Some(kept) = joints::clamp_joint(angles, limits, 0.0) else {
+            continue;
+        };
+        let to = parent * kept * rotation(&rest[i]);
+        pose.nodes[i].rotation = (rotation(&globals[up]).inverse() * to).normalize();
+        globals.copy_from_slice(&pose.globals(skeleton, Mat4::IDENTITY));
     }
 }
 
@@ -1905,6 +2200,8 @@ struct Bed {
     pelvis: Vec3,
     /// Lacet du personnage relevé (degrés).
     yaw: f32,
+    /// Pieds là où ils reposent : les ramener de loin les coince dans les marches.
+    feet: [Option<(usize, Vec3)>; 2],
 }
 
 impl Bed {
@@ -1916,6 +2213,7 @@ impl Bed {
                 lying: Lying::Back,
                 pelvis: globals.first().map_or(position(&root), position),
                 yaw: 0.0,
+                feet: [None; 2],
             };
         };
         // Le torse décide : on peut avoir le bassin sur le côté.
@@ -1930,6 +2228,7 @@ impl Bed {
             lying,
             pelvis: position(&globals[pelvis]),
             yaw: lying.yaw(axis),
+            feet: ["pied.G", "pied.D"].map(|name| bone(name).map(|i| (i, position(&globals[i])))),
         }
     }
 
@@ -1990,24 +2289,25 @@ impl Bed {
             for (x, z) in [(0.1, 0.06), (-0.1, 0.06), (0.1, -0.18), (-0.1, -0.18)] {
                 cost += 20.0 * (place.ground(x, z).abs() - 0.02).max(0.0);
             }
-            for f in [self.lying.ready(), 0.45, 0.6, 0.75, 0.9] {
+            for f in [self.lying.ready(), 0.45, 0.6, 0.75, 0.9, 0.96] {
                 let Some(pose) = getup_pose(skeleton, self.lying, f, &|x, z| place.ground(x, z))
                 else {
                     continue;
                 };
-                for (node, m) in skeleton
-                    .nodes
-                    .iter()
-                    .zip(pose.globals(skeleton, place.root))
-                {
+                let pose = pose.globals(skeleton, place.root);
+                if f == self.lying.ready() {
+                    for (foot, from) in self.feet.iter().flatten() {
+                        cost += 0.7 * position(&pose[*foot]).distance(*from) / scale.x;
+                    }
+                }
+                for (node, m) in skeleton.nodes.iter().zip(pose) {
                     let part = joints::part_of(&node.name);
                     // Pieds et mains sont posés exprès sur le sol.
                     if matches!(part, None | Some(BodyPart::Foot | BodyPart::Hand)) {
                         continue;
                     }
-                    cost += physics
-                        .overlap(&limb, position(&m), Quat::IDENTITY, &filter)
-                        .len() as f32;
+                    let touched = physics.overlap(&limb, position(&m), Quat::IDENTITY, &filter);
+                    cost += 3.0 * touched.len() as f32;
                 }
             }
             if cost < best.0 {

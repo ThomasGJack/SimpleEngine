@@ -55,6 +55,7 @@ UPPER_ARM = 0.28
 FOREARM = 0.27
 HAND = 0.08
 FOOT = Vector((0.0, 0.14, -0.05))  # cheville → orteils
+HEEL_Y, TOE_Y = -0.07, 0.17  # bouts de la semelle, comptés depuis la cheville
 
 # --- Squelette ---
 arm_data = bpy.data.armatures.new("squelette")
@@ -153,25 +154,39 @@ def two_bone(root, target, l1, l2, pole):
     return root + axis * a + bend * h, root + axis * d
 
 
+def frame(axis, hinge):
+    """Repère d'un os : son axe, et la charnière ramenée d'équerre."""
+    x = (hinge - axis * hinge.dot(axis)).normalized()
+    return Matrix((axis, x, axis.cross(x))).transposed()
+
+
 def apply_pose(joints):
-    """joints : {os: (tête, queue)} en repère armature. Pose les os, parents d'abord."""
+    """joints : {os: (tête, queue)} en repère armature. Pose les os, parents d'abord.
+
+    Un os du bras porte en plus l'axe de son coude (+X au repos) : le coude reste une
+    charnière, c'est l'épaule qui tourne."""
     for name in bones:
         pb = rig.pose.bones[name]
         rest = rig.data.bones[name]
         h0 = rest.head_local
         d0 = (rest.tail_local - h0).normalized()
-        head, tail = joints[name]
+        head, tail, *hinge = joints[name]
         d = (tail - head).normalized()
-        rot = d0.rotation_difference(d).to_matrix().to_4x4() @ rest.matrix_local.to_3x3().to_4x4()
+        if hinge:
+            turn = frame(d, hinge[0]) @ frame(d0, Vector((1, 0, 0))).transposed()
+        else:
+            turn = d0.rotation_difference(d).to_matrix()
+        rot = turn.to_4x4() @ rest.matrix_local.to_3x3().to_4x4()
         pb.matrix = Matrix.Translation(head) @ rot
         bpy.context.view_layer.update()
 
 
-def body_pose(pelvis, ankles, arms, torso_pitch=0.0, head_yaw=0.0):
+def body_pose(pelvis, ankles, arms, torso_pitch=0.0, head_yaw=0.0, pitches=(0.0, 0.0)):
     """Construit toutes les articulations.
 
     pelvis : position du bassin ; ankles : (cheville G, cheville D) ;
-    arms : (main G, main D) positions des poignets (IK, coude vers le bas et l'arrière).
+    arms : (main G, main D) positions des poignets (IK, coude vers le bas et l'arrière) ;
+    pitches : inclinaison (rad) des pieds G et D, + pointe en bas.
     """
     up = Vector((0, math.sin(torso_pitch), math.cos(torso_pitch)))
     j = {}
@@ -180,19 +195,23 @@ def body_pose(pelvis, ankles, arms, torso_pitch=0.0, head_yaw=0.0):
     j["torse"] = (torso0, torso0 + up * 0.4)
     head_dir = Vector((math.sin(head_yaw) * 0.2, math.sin(torso_pitch), 1.0)).normalized()
     j["tete"] = (torso0 + up * 0.4, torso0 + up * 0.4 + head_dir * 0.3)
-    for side, sign, ankle, wrist in (("G", 1, ankles[0], arms[0]), ("D", -1, ankles[1], arms[1])):
+    for side, sign, ankle, wrist, pitch in (
+        ("G", 1, ankles[0], arms[0], pitches[0]),
+        ("D", -1, ankles[1], arms[1], pitches[1]),
+    ):
         hip = pelvis + Vector((0.1 * sign, 0, 0))
         knee, ankle_reached = two_bone(hip, ankle, THIGH, SHIN, Vector((0, 1, 0)))
         j[f"cuisse.{side}"] = (hip, knee)
         j[f"tibia.{side}"] = (knee, ankle_reached)
-        j[f"pied.{side}"] = (ankle_reached, ankle_reached + FOOT)
+        j[f"pied.{side}"] = (ankle_reached, ankle_reached + Matrix.Rotation(-pitch, 3, "X") @ FOOT)
         shoulder = torso0 + up * 0.35 + Vector((sx * sign, 0, 0))
         pole = Vector((0.4 * sign, -1.0, -0.6))
         elbow, wrist_reached = two_bone(shoulder, wrist, UPPER_ARM, FOREARM, pole)
-        j[f"bras.{side}"] = (shoulder, elbow)
-        j[f"avant-bras.{side}"] = (elbow, wrist_reached)
         hand_dir = (wrist_reached - elbow).normalized()
-        j[f"main.{side}"] = (wrist_reached, wrist_reached + hand_dir * HAND)
+        hinge = (elbow - shoulder).normalized().cross(hand_dir).normalized()
+        j[f"bras.{side}"] = (shoulder, elbow, hinge)
+        j[f"avant-bras.{side}"] = (elbow, wrist_reached, hinge)
+        j[f"main.{side}"] = (wrist_reached, wrist_reached + hand_dir * HAND, hinge)
     return j
 
 
@@ -217,41 +236,66 @@ def record(action_name, duration, pose_at):
         for name in bones:
             pb = rig.pose.bones[name]
             pb.rotation_mode = "QUATERNION"
-            pb.keyframe_insert("rotation_quaternion", frame=1 + f)
-            pb.keyframe_insert("location", frame=1 + f)
+            pb.keyframe_insert("rotation_quaternion", frame=f)
+            pb.keyframe_insert("location", frame=f)
     track = rig.animation_data.nla_tracks.new()
     track.name = action_name
-    track.strips.new(action_name, 1, action)
+    track.strips.new(action_name, 0, action)
     rig.animation_data.action = None
     for pb in rig.pose.bones:
         pb.matrix_basis = Matrix.Identity(4)
 
 
-def gait(speed, period, stance, lift, drop, arm_swing, backward=False):
-    """Cycle de locomotion : appui = fraction `stance` du cycle, cheville au sol qui recule
-    exactement à `speed` (m/s)."""
+def eased(keys, u):
+    """Valeur au temps `u` d'un cycle décrit par des clés (temps, valeur), sans à-coup."""
+    keys = [(keys[-1][0] - 1, keys[-1][1]), *keys, (keys[0][0] + 1, keys[0][1])]
+    for (u0, v0), (u1, v1) in zip(keys, keys[1:]):
+        if u0 <= u <= u1:
+            s = (u - u0) / (u1 - u0)
+            return v0 + (v1 - v0) * s * s * (3 - 2 * s)
+    raise ValueError(f"temps {u} hors du cycle")
+
+
+def rolled_ankle(pitch):
+    """Déplacement de la cheville quand le pied roule sur sa pointe (+) ou sur son talon (−)."""
+    pivot = Vector((0, TOE_Y if pitch > 0 else HEEL_Y, -ANKLE_Z))
+    return pivot - Matrix.Rotation(-pitch, 3, "X") @ pivot
+
+
+def gait(speed, period, stance, lift, drop, bob, arm_swing, roll, backward=False):
+    """Cycle de locomotion : appui = fraction `stance` du cycle, semelle au sol qui recule
+    exactement à `speed` (m/s).
+
+    `roll` : inclinaison du pied (degrés, + pointe en bas) par clés du cycle. Le talon se pose,
+    le pied est à plat, puis le talon se lève : sans cela, la cheville plierait de 48°, bien
+    au-delà des 20° d'un humain. `bob` : le bassin est au plus haut au milieu de l'appui en
+    marchant (+), au plus bas en courant (−).
+    """
     reach = speed * period * stance / 2  # demi-longueur d'appui
 
     def foot(u):
         u %= 1.0
+        pitch = math.radians(eased(roll, u))
         if u < stance:  # appui : de +reach à −reach, au sol
-            return Vector((0, reach - 2 * reach * u / stance, ANKLE_Z))
-        s = (u - stance) / (1 - stance)  # vol : de −reach à +reach, levé
-        y = -reach + 2 * reach * (0.5 - 0.5 * math.cos(math.pi * s))
-        return Vector((0, y, ANKLE_Z + lift * math.sin(math.pi * s)))
+            flat = Vector((0, reach - 2 * reach * u / stance, ANKLE_Z))
+        else:
+            s = (u - stance) / (1 - stance)  # vol : de −reach à +reach, levé
+            y = -reach + 2 * reach * (0.5 - 0.5 * math.cos(math.pi * s))
+            flat = Vector((0, y, ANKLE_Z + lift * math.sin(math.pi * s)))
+        return flat + rolled_ankle(pitch), pitch
 
     def pose(t):
         u = t / period
         if backward:
             u = -u
-        bob = 0.015 * math.cos(4 * math.pi * u)
-        pelvis = Vector((0, 0, HIP_Z - drop + bob))
-        fl = foot(u) + Vector((0.1, 0, 0))
-        fr = foot(u + 0.5) + Vector((-0.1, 0, 0))
+        rise = -bob * math.cos(4 * math.pi * (u - stance / 2 + 0.25))
+        pelvis = Vector((0, 0, HIP_Z - drop + rise))
+        (fl, pl), (fr, pr) = foot(u), foot(u + 0.5)
+        ankles = (fl + Vector((0.1, 0, 0)), fr + Vector((-0.1, 0, 0)))
         phase = math.sin(2 * math.pi * (u + 0.25 - stance / 2))
         wl = hanging_wrist(pelvis, 1, -arm_swing * phase, 0.25)
         wr = hanging_wrist(pelvis, -1, arm_swing * phase, 0.25)
-        return body_pose(pelvis, (fl, fr), (wl, wr), torso_pitch=0.04 * speed)
+        return body_pose(pelvis, ankles, (wl, wr), torso_pitch=0.04 * speed, pitches=(pl, pr))
 
     return pose
 
@@ -275,7 +319,9 @@ def wave(t):
     up = min(t / 0.4, (2.0 - t) / 0.4, 1.0)
     rest = wrists[0]
     raised = Vector((0.42 + 0.08 * math.sin(2 * math.pi * 2 * t), 0.08, 1.72))
-    wl = rest.lerp(raised, max(up, 0.0))
+    up = max(up, 0.0)
+    # La main monte en arc devant l'épaule : en ligne droite, elle la traverserait.
+    wl = rest.lerp(raised, up) + Vector((0.12, 0.3, 0)) * math.sin(math.pi * up)
     return body_pose(pelvis, ankles, (wl, wrists[1]), head_yaw=0.2)
 
 
@@ -292,9 +338,12 @@ def handshake(t):
 
 # Le « repos » au tout début : le squelette lié est celui des os de repos.
 record("repos", 2.0, idle)
-record("marche", 1.0, gait(1.1, 1.0, 0.6, 0.1, 0.06, 0.35))
-record("course", 0.7, gait(2.3, 0.7, 0.4, 0.2, 0.1, 0.7))
-record("recul", 1.2, gait(0.7, 1.2, 0.6, 0.08, 0.05, 0.2, backward=True))
+WALK_ROLL = [(0.0, -14), (0.07, 0), (0.33, 0), (0.55, 34), (0.68, 42), (0.9, -6)]
+RUN_ROLL = [(0.0, 0), (0.1, 0), (0.38, 42), (0.6, 55), (0.9, 5)]
+BACK_ROLL = [(0.0, -5), (0.08, 0), (0.34, 0), (0.6, 28), (0.7, 35), (0.9, 0)]
+record("marche", 1.0, gait(1.1, 1.0, 0.6, 0.04, 0.03, 0.016, 0.35, WALK_ROLL))
+record("course", 0.7, gait(2.3, 0.7, 0.4, 0.12, 0.07, -0.02, 0.7, RUN_ROLL))
+record("recul", 1.2, gait(0.7, 1.2, 0.6, 0.03, 0.025, 0.01, 0.2, BACK_ROLL, backward=True))
 record("salut", 2.0, wave)
 record("poignee_de_main", 3.0, handshake)
 

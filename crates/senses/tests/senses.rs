@@ -289,6 +289,38 @@ fn a_thrown_bottle_and_a_starting_radio_are_heard() {
 }
 
 #[test]
+fn a_guard_hears_a_window_break_behind_him() {
+    use se_audio::contact::{BodySpec, Broken, Burst, Outline, WorldSounds};
+    let mut e = engine();
+    let g = guard(&mut e, Senses::default());
+    let pane = e
+        .world
+        .spawn((at(Vec3::new(0.0, 0.0, 12.0)), EntityId(77)))
+        .id();
+    run(&mut e, 2);
+    let glass = |size: Vec3, mass| BodySpec {
+        material: "glass".into(),
+        outline: Outline::Box(size),
+        mass,
+        wall: None,
+    };
+    e.world.resource_mut::<WorldSounds>().break_apart(Broken {
+        entity: pane,
+        position: Vec3::new(0.0, 1.0, 12.0),
+        shard: glass(Vec3::new(0.1, 0.1, 0.004), Some(0.1)),
+        whole: glass(Vec3::new(1.0, 1.0, 0.004), None),
+        burst: Burst {
+            pieces: 40,
+            energy: 6.0,
+        },
+    });
+    run(&mut e, 2);
+    let m = mind(&e, g);
+    assert_eq!(m.mood, Mood::Curious);
+    assert_eq!(m.percepts[0].kind, "break");
+}
+
+#[test]
 fn a_still_sentry_forgets_after_its_memory() {
     let mut e = engine();
     let g = guard(
@@ -531,4 +563,49 @@ fn a_hill_hides_and_flat_ground_does_not() {
             assert_eq!(mind(&e, g).mood, Mood::Alert);
         }
     }
+}
+
+/// Phase 130 : une caisse qui tombe s'entend sans aucun réglage, et la matière compte.
+#[test]
+fn a_guard_hears_a_crate_fall_on_metal_without_any_setting() {
+    let level = |floor: &str| {
+        let mut e = engine();
+        let real = |id: &str| se_ecs::RealMaterial {
+            material: id.to_owned(),
+            finish: "raw".to_owned(),
+            wet: false,
+        };
+        let ground = wall(
+            &mut e,
+            Vec3::new(0.0, -0.05, 0.0),
+            Vec3::new(20.0, 0.05, 20.0),
+        );
+        e.world.entity_mut(ground).insert(real(floor));
+        // Dans son dos : il ne la voit pas.
+        let who = guard(&mut e, Senses::default());
+        let shape = ColliderShape3d::Box {
+            half_extents: Vec3::splat(0.25),
+        };
+        e.world.spawn((
+            at(Vec3::new(0.0, 1.5, 8.0)),
+            Collider3d {
+                density: 130.0,
+                ..Collider3d::new(shape)
+            },
+            RigidBody3d::new(BodyKind::Dynamic),
+            real("oak"),
+        ));
+        run(&mut e, 40);
+        let heard = mind(&e, who);
+        assert!(
+            events(&e).contains(&SenseEvent::Hear),
+            "sur {floor} : {heard:?}"
+        );
+        e.world
+            .resource::<se_command::Noises>()
+            .recent()
+            .map(|n| n.loudness)
+            .fold(0.0, f32::max)
+    };
+    assert!(level("steel") > level("rubber_floor") + 3.0);
 }

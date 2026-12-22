@@ -53,8 +53,17 @@ fn rt_shadow(p: vec3<f32>, n_dot_l: f32, pixel: vec2<f32>) -> vec3<f32> {
     // Bruit entrelacé par pixel, tourné à chaque image (golden ratio).
     let noise = fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715))));
     let spin = fract(noise + rt_shadow_params.z * 0.618034);
+    // Départs répartis dans la surface vue par le pixel : d'un seul point par pixel, l'ombre d'un
+    // objet plus fin que lui (poteau, câble) sortait en tirets. Bornés pour les vues rasantes.
+    let dx = dpdx(p);
+    let dy = dpdy(p);
+    let across = dx * min(1.0, 0.5 / max(length(dx), 1e-6));
+    let along = dy * min(1.0, 0.5 / max(length(dy), 1e-6));
     var lit = vec3<f32>(0.0);
     for (var i = 0u; i < count; i++) {
+        // Suite R2 : bien répartie quel que soit le nombre de rayons, décalée à chaque image.
+        let s = fract(vec2<f32>(noise, fract(noise * 7.13)) + (f32(i) + rt_shadow_params.z * f32(count)) * vec2<f32>(0.7548777, 0.5698403)) - 0.5;
+        let start = origin + across * s.x + along * s.y;
         var d = dir;
         if cone > 0.0 {
             // Disque de Vogel : échantillons bien répartis dans le cône.
@@ -63,7 +72,7 @@ fn rt_shadow(p: vec3<f32>, n_dot_l: f32, pixel: vec2<f32>) -> vec3<f32> {
             let a = 6.2831853 * fract(f32(i) * 0.618034 + spin);
             d = normalize(dir + (b1 * cos(a) + b2 * sin(a)) * r);
         }
-        lit += rt_shadow_ray(origin, d);
+        lit += rt_shadow_ray(start, d);
     }
     return lit / f32(count);
 }

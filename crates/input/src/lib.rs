@@ -27,6 +27,7 @@ mod gamepad;
 mod map;
 mod players;
 mod state;
+mod touch;
 
 pub use binding::{
     Binding, MouseButton, PhysicalInput, key_names, mouse_button_names, pad_axis_names,
@@ -40,3 +41,6 @@ pub use map::{
 };
 pub use players::{LocalPlayers, PadChange, PadId};
 pub use state::{Capture, DEFAULT_DEADZONE, InputDevice, InputState};
+pub use touch::{
+    TOUCH_FILE, TOUCH_VERSION, TouchControl, TouchControls, TouchLayout, TouchOutput, TouchShape,
+};

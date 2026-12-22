@@ -31,7 +31,7 @@ pub fn defs() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "platform_info",
-            description: "Appareil détecté (système, Steam Deck, SteamOS, raison), profil conseillé (fenêtre 1280×800 et plein écran sur Deck, échelle minimale du texte, manette d'abord, préréglage de rendu, limite d'i/s), état Steam (actif ou raison du mode local) et plateformes de build (windows, linux, macos, steamdeck ; mobile et consoles non pris en charge). Simuler un Deck : lancer le client avec --deck ou SE_DEVICE=steam_deck.",
+            description: "Appareil détecté (système, Steam Deck, SteamOS, raison), profil conseillé (fenêtre 1280×800 et plein écran sur Deck, échelle minimale du texte, manette d'abord, préréglage de rendu, limite d'i/s), état Steam (actif ou raison du mode local) et plateformes de build (windows, linux, macos, steamdeck, android ; iOS et consoles non pris en charge). Simuler un Deck : lancer le client avec --deck ou SE_DEVICE=steam_deck.",
             schema: object(json!({}), &[]),
             permission: Read,
         },
