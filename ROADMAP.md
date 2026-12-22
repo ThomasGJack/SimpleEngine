@@ -252,6 +252,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 3
 - **Livrables :** vecteurs de mouvement par objet (TAA, TAAU, flou de mouvement), sortie HDR, contrôle fin des couleurs.
 - **Validé si :** pas de traînée derrière une voiture à 100 km/h ; sortie HDR vérifiée sur un écran compatible.
+- **Reste :** le code est livré (lot 5) et le test de la voiture passe ; il manque la vérification de la sortie HDR sur un écran réel (`set_hdr_output {"mode": "auto"}`), puis passer ce réglage en `auto` par défaut.
 
 ### [ ] Phase 151 — Lumière optimisée à fond
 - **Vague :** 4 (après les phases 121 et 149)
@@ -378,7 +379,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** retard d'interpolation adaptatif (fixe à 100 ms aujourd'hui), mouvement prolongé en cas de perte, graphique réseau à l'écran.
 - **Validé si :** 5 % de pertes et 50 ms de variation : aucun saut visible des autres joueurs.
 
-### [ ] Phase 141 — Actions instantanées
+### [x] Phase 141 — Actions instantanées
 - **Vague :** 3
 - **Livrables :** tirs, portes et objets prédits puis confirmés par le serveur ; touches par partie du corps en 3D, rembobinées.
 - **Validé si :** à 150 ms de latence, un tir et une porte réagissent dès l'image suivante ; les triches de la phase 41 restent détectées.

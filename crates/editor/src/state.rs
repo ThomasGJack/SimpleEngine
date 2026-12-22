@@ -184,6 +184,8 @@ impl EditorState {
         se_audio::register_audio_components(&mut engine.registry)?;
         // Phase 84 : objets à prendre à la main en VR.
         se_xr::register_xr_components(&mut engine.registry)?;
+        // Phase 141 : objets à ramasser, armes et corps touchables.
+        se_action::register_action_components(&mut engine.registry)?;
         se_mcp::install_populate(&mut engine)?;
         se_terrain::register_terrain_components(&mut engine.registry)?;
         engine

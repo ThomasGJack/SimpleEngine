@@ -117,7 +117,7 @@ const REFRESH_TICKS: u32 = 40;
 /// 200 ms au plus, sans sérialiser 1000 entités à chaque tick.
 const COMPONENT_CHECK_TICKS: u32 = 4;
 /// Ticks sans déplacement avant qu'un avatar 3D passe « immobile » (200 ms à 20 Hz).
-const MOVING_HOLD_TICKS: u8 = 4;
+pub const MOVING_HOLD_TICKS: u8 = 4;
 /// Surcoût estimé par paquet (UDP + IP + `netcode` + `renet2`), pour les mesures de débit.
 pub const PACKET_OVERHEAD: usize = 28 + 40;
 /// Taille estimée d'un message d'apparition JSON (avant compression), pour étaler les

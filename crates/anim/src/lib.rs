@@ -74,7 +74,7 @@ pub use interaction::{step_interactions, sync_interaction_clock};
 pub use pantin::{AuthoredClip, CLIP_EXTENSION, CLIP_VERSION, Curve, LayerMode};
 pub use pose::{BoneMask, LocalPose, Trs, palette};
 pub use ragdoll::Ragdoll;
-pub use retarget::{BoneMap, MIXAMO_BONES, normalize_bone_name, retarget_clip};
+pub use retarget::{BoneMap, MIXAMO_BONES, normalize_bone_name, retarget_clip, standard_name};
 pub use skeleton::{
     AnimChannel, AnimProperty, AnimationClip, Interpolation, NodeData, Skeleton, SkinData,
     load_skeleton_glb,

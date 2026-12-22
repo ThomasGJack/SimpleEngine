@@ -3,6 +3,8 @@
 use std::collections::{HashMap, VecDeque};
 
 use glam::{Vec2, Vec3};
+use se_ecs::Transform;
+use se_net::{POSITION_STEP, dequantize_angle, quantize_angle};
 
 /// Position interpolable : [`Vec2`] dans un monde 2D, [`Vec3`] dans un monde 3D.
 pub trait Position: Copy {
@@ -20,6 +22,48 @@ impl Position for Vec2 {
 impl Position for Vec3 {
     fn mix(self, to: Self, t: f32) -> Self {
         self.lerp(to, t)
+    }
+}
+
+/// Pieds et cap d'un personnage d'un monde 3D (phase 141).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Stance {
+    /// Pieds (m), arrondis au sol comme dans les instantanés.
+    pub position: Vec3,
+    /// Cap (radians), arrondi comme dans les instantanés.
+    yaw: f32,
+}
+
+impl Stance {
+    /// `yaw` en degrés.
+    #[must_use]
+    pub fn new(position: Vec3, yaw: f32) -> Self {
+        let rounded = |value: f32| (value / POSITION_STEP).round() * POSITION_STEP;
+        Self {
+            position: Vec3::new(rounded(position.x), position.y, rounded(position.z)),
+            yaw: dequantize_angle(quantize_angle(yaw.to_radians())),
+        }
+    }
+
+    /// Cap (degrés).
+    #[must_use]
+    pub fn yaw_degrees(&self) -> f32 {
+        self.yaw.to_degrees()
+    }
+}
+
+impl Position for Stance {
+    fn mix(self, to: Self, t: f32) -> Self {
+        // Le même calcul que chez le client, sur les mêmes valeurs : dans un demi-tour, les
+        // deux font tourner le corps du même côté.
+        let turn = |yaw: f32| Transform {
+            rotation: yaw,
+            ..Transform::IDENTITY
+        };
+        Self {
+            position: self.position.lerp(to.position, t),
+            yaw: turn(self.yaw).lerp(&turn(to.yaw), t).rotation,
+        }
     }
 }
 
