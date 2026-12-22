@@ -107,12 +107,12 @@ fn ssr(uv: vec2<f32>, depth: f32, n_world: vec3<f32>, roughness: f32) -> vec4<f3
 // d'ombre rate : pieds, objets posés). Renvoie la part cachée (0 = éclairé, 1 = occulté).
 // Chaque pas compte plus ou moins selon son enfoncement derrière la surface vue, sans seuil
 // net : deux pixels voisins, décalés par le bruit, donnent presque le même résultat.
-fn contact_shadow(uv: vec2<f32>, depth: f32) -> f32 {
+fn contact_shadow(uv: vec2<f32>, depth: f32, n: vec3<f32>) -> f32 {
     let p = view_pos(uv, depth);
     let reach = post.extra.x;
     // Rayon de quelques pixels seulement : il ne lirait que des bords d'objets.
     let pixels = reach * post.proj[1][1] * 0.5 * post.size.y / max(-p.z, 0.05);
-    let near = smoothstep(12.0, 32.0, pixels);
+    let near = smoothstep(2.0, 6.0, pixels);
     if near <= 0.0 {
         return 0.0;
     }
@@ -139,6 +139,12 @@ fn contact_shadow(uv: vec2<f32>, depth: f32) -> f32 {
         // Enfoncement derrière la surface vue ; au-delà de l'épaisseur supposée d'un objet,
         // le rayon passe derrière lui sans le toucher.
         let behind = view_z(proj.xy, scene_depth) - q.z;
+        // Un point du plan éclairé lui-même (sol vu de biais, pixel voisin) ne cache rien.
+        let center = (floor(proj.xy * post.size.xy) + 0.5) / post.size.xy;
+        let above = dot(n, view_pos(center, scene_depth) - p);
+        if above < 2.0 * bias {
+            continue;
+        }
         let inside = smoothstep(bias, 4.0 * bias, behind) * (1.0 - smoothstep(0.2, 0.4, behind));
         hidden = max(hidden, inside * (1.0 - smoothstep(0.5, 1.0, t)));
     }
@@ -224,12 +230,13 @@ fn fs_lighting(in: FsIn) -> @location(0) vec4<f32> {
             color *= textureSampleLevel(aux1_tex, lin_sampler, in.uv, 0.0).r;
         }
     }
-    if post.light.w > 0.5 {
+    if shaded && post.light.w > 0.5 {
         // Part du soleil dans la couleur, rangée dans la longueur de la normale : une surface
         // déjà à l'ombre ou tournée à l'opposé n'a plus rien à perdre.
         let share = clamp(length(normal_at(in.uv).xyz) - 1.0, 0.0, 1.0);
         if share > 0.004 {
-            color *= 1.0 - post.extra.z * share * contact_shadow(in.uv, depth);
+            let n = normalize((post.view * vec4<f32>(n_world, 0.0)).xyz);
+            color *= 1.0 - post.extra.z * share * contact_shadow(in.uv, depth, n);
         }
     }
     if rt_flag(1u) {

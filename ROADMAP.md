@@ -274,7 +274,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** événements posés sur la timeline, déplacement porté par le clip (« root motion »), exposés à Luau, MCP et au réseau.
 - **Validé si :** un coup d'épée blesse à la bonne image et avance le personnage, à l'identique sur deux clients.
 
-### [ ] Phase 126 — Animation légère
+### [x] Phase 126 — Animation légère
 - **Vague :** 4
 - **Livrables :** clips compressés, chargés à la demande, calcul des poses sur plusieurs cœurs.
 - **Validé si :** mémoire des clips divisée par 4 au moins, écart de pose sous 1 mm.

@@ -17,6 +17,14 @@ pub const SHOULDER: f32 = 1.5;
 /// Pente la plus raide acceptée (30 %).
 const MAX_SLOPE: f32 = 0.3;
 const CELL: f32 = 16.0;
+/// Longueur maximale d'une route (m) : au-delà, son modèle ne tiendrait pas en mémoire.
+const MAX_LENGTH: f32 = 30_000.0;
+/// Éloignement maximal d'un point (m), par axe.
+const MAX_COORDINATE: f32 = 50_000.0;
+/// Largeurs acceptées à un point (m).
+const NODE_WIDTH: std::ops::RangeInclusive<f32> = 4.0..=40.0;
+/// Inclinaison maximale imposée à un point (radians) : 45°.
+const MAX_NODE_BANK: f32 = std::f32::consts::FRAC_PI_4;
 
 /// Point de contrôle du tracé.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -137,7 +145,18 @@ impl Track {
                 crate::MAX_POINTS
             )));
         }
+        let mut length = 0.0;
         for (i, n) in nodes.iter().enumerate() {
+            if !(NODE_WIDTH.contains(&n.width) && n.bank.unwrap_or(0.0).abs() <= MAX_NODE_BANK) {
+                return Err(RaceError::Track(format!(
+                    "point {i} : largeur {} m et inclinaison {:.0}° ; de {} à {} m, et {:.0}° au plus",
+                    n.width,
+                    n.bank.unwrap_or(0.0).to_degrees(),
+                    NODE_WIDTH.start(),
+                    NODE_WIDTH.end(),
+                    MAX_NODE_BANK.to_degrees()
+                )));
+            }
             let next = (i + 1) % nodes.len();
             if !closed && next == 0 {
                 break;
@@ -147,6 +166,15 @@ impl Track {
             {
                 return Err(RaceError::Track(format!(
                     "les points {i} et {next} sont confondus (5 m d'écart au moins)"
+                )));
+            }
+            length += n.position.distance(nodes[next].position);
+            if n.position.abs().max_element() > MAX_COORDINATE || length > MAX_LENGTH {
+                return Err(RaceError::Track(format!(
+                    "route trop longue ou trop loin au point {i} : {:.0} km de route et {:.0} km \
+                     du centre au plus",
+                    MAX_LENGTH / 1000.0,
+                    MAX_COORDINATE / 1000.0
                 )));
             }
         }

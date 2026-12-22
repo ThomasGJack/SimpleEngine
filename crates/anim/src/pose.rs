@@ -5,7 +5,7 @@
 use glam::{Mat4, Quat, Vec3};
 
 use crate::AnimError;
-use crate::skeleton::{AnimProperty, AnimationClip, Skeleton, clip_time};
+use crate::skeleton::{AnimationClip, Skeleton, clip_time};
 
 /// Transformation locale d'un nœud.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -78,19 +78,7 @@ impl LocalPose {
     /// Écrase les nœuds animés par `clip` avec leur valeur à `time`.
     pub fn apply_clip(&mut self, clip: &AnimationClip, time: f32, looping: bool) {
         let t = clip_time(time, clip.duration, looping);
-        for channel in &clip.channels {
-            let Some(node) = self.nodes.get_mut(channel.node) else {
-                continue;
-            };
-            let Some(value) = channel.sample(t) else {
-                continue;
-            };
-            match channel.property {
-                AnimProperty::Translation => node.translation = value.truncate(),
-                AnimProperty::Rotation => node.rotation = Quat::from_vec4(value).normalize(),
-                AnimProperty::Scale => node.scale = value.truncate(),
-            }
-        }
+        clip.keys.apply(t, &mut self.nodes);
     }
 
     /// `self ← mélange(self, other, w)` sur tous les nœuds.
@@ -137,12 +125,21 @@ impl LocalPose {
 /// Matrices d'os (palette) à partir des matrices globales **dans le repère du modèle** :
 /// `global × liaison inverse`, toutes peaux à la suite (ordre du GPU).
 pub fn palette(skeleton: &Skeleton, globals: &[Mat4], out: &mut Vec<Mat4>) {
-    for skin in &skeleton.skins {
-        for (joint, inverse_bind) in skin.joints.iter().zip(&skin.inverse_bind) {
-            let g = globals.get(*joint).copied().unwrap_or(Mat4::IDENTITY);
-            out.push(g * *inverse_bind);
-        }
-    }
+    out.extend(palette_of(skeleton, globals));
+}
+
+pub(crate) fn palette_of<'a>(
+    skeleton: &'a Skeleton,
+    globals: &'a [Mat4],
+) -> impl Iterator<Item = Mat4> + 'a {
+    skeleton.skins.iter().flat_map(|skin| {
+        skin.joints
+            .iter()
+            .zip(&skin.inverse_bind)
+            .map(|(joint, inverse_bind)| {
+                globals.get(*joint).copied().unwrap_or(Mat4::IDENTITY) * *inverse_bind
+            })
+    })
 }
 
 /// Masque par os : poids 0..1 par nœud (couches d'animation).
@@ -203,7 +200,7 @@ impl BoneMask {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::skeleton::{AnimChannel, Interpolation, NodeData, SkinData};
+    use crate::skeleton::{AnimChannel, AnimProperty, Interpolation, NodeData, SkinData};
     use glam::Vec4;
 
     /// Chaîne verticale : racine → a (0,1,0) → b (0,1,0) → c (0,1,0), plus d enfant de racine.
@@ -236,7 +233,7 @@ pub(crate) mod tests {
             clips: vec![AnimationClip {
                 name: "plier".into(),
                 duration: 1.0,
-                channels: vec![AnimChannel {
+                keys: vec![AnimChannel {
                     node: 1,
                     property: AnimProperty::Rotation,
                     interpolation: Interpolation::Linear,
@@ -245,7 +242,8 @@ pub(crate) mod tests {
                         Vec4::from(Quat::IDENTITY),
                         Vec4::from(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
                     ],
-                }],
+                }]
+                .into(),
                 ..AnimationClip::default()
             }],
         }
