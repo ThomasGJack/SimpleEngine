@@ -293,7 +293,7 @@ fn normal(m: &Mat4, n: [f32; 3]) -> [f32; 3] {
 /// # Errors
 /// Texte lisible : fichier non glTF, primitive non triangulée, données manquantes.
 pub fn read_glb(bytes: &[u8]) -> Result<Model, String> {
-    let gltf = gltf::Gltf::from_slice(bytes).map_err(|e| format!("glTF illisible : {e}"))?;
+    let gltf = se_anim::glb::open_glb(bytes).map_err(|e| format!("glTF illisible : {e}"))?;
     let blob = gltf.blob.as_deref();
     let doc = &gltf.document;
     let mut model = Model::default();

@@ -29,6 +29,10 @@ impl GameComponent for Wallet {
     const NAME: &'static str = "Wallet";
 }
 
+/// Plus grande somme qu'un porte-monnaie ou une caisse peut contenir (2^53 − 1) : au-delà,
+/// Luau et JSON arrondiraient les montants. Un gain qui la dépasserait est refusé.
+pub const MAX_COINS: i64 = 9_007_199_254_740_991;
+
 const WALLET_HINT: &str = "ajouter {\"Wallet\": {\"coins\": 0}}";
 
 /// Grand livre de l'économie (entité unique « EconomyLedger »).
@@ -71,7 +75,7 @@ pub fn note_created(tx: &mut Tx<'_>, stacks: &[ItemStack], coins: u64) {
         for s in stacks {
             *l.items_created.entry(s.item.clone()).or_insert(0) += u64::from(s.count);
         }
-        l.coins_created += coins;
+        l.coins_created = l.coins_created.saturating_add(coins);
     });
 }
 
@@ -84,7 +88,7 @@ pub fn note_destroyed(tx: &mut Tx<'_>, stacks: &[ItemStack], coins: u64) {
         for s in stacks {
             *l.items_destroyed.entry(s.item.clone()).or_insert(0) += u64::from(s.count);
         }
-        l.coins_destroyed += coins;
+        l.coins_destroyed = l.coins_destroyed.saturating_add(coins);
     });
 }
 
@@ -99,20 +103,45 @@ pub fn wallet(tx: &mut Tx<'_>, id: EntityId) -> GameResult<Wallet> {
 /// Ajoute (ou retire si négatif) des pièces sans création : à combiner dans une même action.
 ///
 /// # Errors
-/// Solde insuffisant.
+/// Solde insuffisant, ou solde qui dépasserait [`MAX_COINS`].
 pub fn add_coins(tx: &mut Tx<'_>, id: EntityId, delta: i64) -> GameResult<()> {
     if delta == 0 {
         return Ok(());
     }
     let mut w = wallet(tx, id)?;
-    if w.coins + delta < 0 {
+    let after = w.coins.saturating_add(delta);
+    if delta < 0 && after < 0 {
         return Err(GameplayError::refused(format!(
             "pas assez de pièces : l'entité {id} a {}, il en faut {}",
-            w.coins, -delta
+            w.coins,
+            delta.unsigned_abs()
         )));
     }
-    w.coins += delta;
+    if delta > 0 && after > MAX_COINS {
+        return Err(GameplayError::refused(format!(
+            "gain refusé : l'entité {id} a {} pièces, {delta} de plus dépasserait la limite de {MAX_COINS}",
+            w.coins
+        )));
+    }
+    w.coins = after;
     tx.set(id, w)
+}
+
+/// Crée `coins` pièces pour une entité (salaire, récompense) : porte-monnaie ajouté s'il
+/// manque, création notée au grand livre.
+///
+/// # Errors
+/// Entité absente, solde qui dépasserait [`MAX_COINS`].
+pub fn reward_coins(tx: &mut Tx<'_>, id: EntityId, coins: i64) -> GameResult<()> {
+    if coins <= 0 {
+        return Ok(());
+    }
+    if tx.get::<Wallet>(id)?.is_none() {
+        tx.set(id, Wallet::default())?;
+    }
+    add_coins(tx, id, coins)?;
+    note_created(tx, &[], coins.unsigned_abs());
+    Ok(())
 }
 
 /// Article de boutique.
@@ -173,22 +202,23 @@ impl ShopEntry {
 }
 
 impl Shop {
-    /// Coût d'achat de `count` unités (prix recalculé à chaque unité).
+    /// Coût d'achat de `count` unités (prix recalculé à chaque unité, plafonné à [`i64::MAX`]).
     #[must_use]
     pub fn buy_cost(&self, entry: &ShopEntry, data: &GameData, count: u32) -> i64 {
         (0..count)
-            .map(|i| entry.unit_price(data, entry.stock.saturating_sub(i + 1)))
-            .sum()
+            .map(|i| entry.unit_price(data, entry.stock.saturating_sub(i).saturating_sub(1)))
+            .fold(0, i64::saturating_add)
     }
 
-    /// Somme reçue en revendant `count` unités.
+    /// Somme reçue en revendant `count` unités (plafonnée à [`i64::MAX`]).
     #[must_use]
     pub fn sell_gain(&self, entry: &ShopEntry, data: &GameData, count: u32) -> i64 {
         (0..count)
             .map(|i| {
-                (entry.unit_price(data, entry.stock + i + 1) as f64 * self.buy_ratio).floor() as i64
+                let stock = entry.stock.saturating_add(i).saturating_add(1);
+                (entry.unit_price(data, stock) as f64 * self.buy_ratio).floor() as i64
             })
-            .sum()
+            .fold(0, i64::saturating_add)
     }
 }
 
@@ -213,10 +243,10 @@ pub fn exchange(
             "une entité ne peut pas échanger avec elle-même",
         ));
     }
-    if a_coins < 0 || b_coins < 0 {
-        return Err(GameplayError::refused(
-            "les montants échangés doivent être positifs",
-        ));
+    if !(0..=MAX_COINS).contains(&a_coins) || !(0..=MAX_COINS).contains(&b_coins) {
+        return Err(GameplayError::refused(format!(
+            "les montants échangés doivent être entre 0 et {MAX_COINS}"
+        )));
     }
     let data = data(tx);
     check_items(&data, a_items)?;
@@ -270,11 +300,11 @@ fn hold_inventories(world: &mut World, items: &mut BTreeMap<String, i64>, coins:
     }
     let mut q = world.query::<&Wallet>();
     for w in q.iter(world) {
-        *coins += w.coins;
+        *coins = coins.saturating_add(w.coins);
     }
     let mut q = world.query::<&Shop>();
     for shop in q.iter(world) {
-        *coins += shop.coins;
+        *coins = coins.saturating_add(shop.coins);
         for e in &shop.entries {
             *items.entry(e.item.clone()).or_insert(0) += i64::from(e.stock);
         }
@@ -285,6 +315,12 @@ fn hold_inventories(world: &mut World, items: &mut BTreeMap<String, i64>, coins:
 #[must_use]
 pub fn holders() -> Vec<Holder> {
     vec![hold_inventories, crate::mmo::hold_auctions]
+}
+
+/// Écart « présent − (créé − détruit) », calculé sans dépassement puis borné.
+fn mismatch(held: i64, created: u64, destroyed: u64) -> i64 {
+    let gap = i128::from(held) - i128::from(created) + i128::from(destroyed);
+    i64::try_from(gap).unwrap_or(if gap > 0 { i64::MAX } else { i64::MIN })
 }
 
 /// Vérifie la conservation des objets et des pièces dans tout le monde.
@@ -304,13 +340,16 @@ pub fn audit(world: &mut World) -> AuditReport {
     keys.dedup();
     for k in keys {
         let held = items.get(&k).copied().unwrap_or(0);
-        let expected = ledger.items_created.get(&k).copied().unwrap_or(0) as i64
-            - ledger.items_destroyed.get(&k).copied().unwrap_or(0) as i64;
-        if held != expected {
-            mismatches.insert(k, held - expected);
+        let gap = mismatch(
+            held,
+            ledger.items_created.get(&k).copied().unwrap_or(0),
+            ledger.items_destroyed.get(&k).copied().unwrap_or(0),
+        );
+        if gap != 0 {
+            mismatches.insert(k, gap);
         }
     }
-    let coin_mismatch = coins - (ledger.coins_created as i64 - ledger.coins_destroyed as i64);
+    let coin_mismatch = mismatch(coins, ledger.coins_created, ledger.coins_destroyed);
     AuditReport {
         items_held: items,
         coins_held: coins,
@@ -331,11 +370,7 @@ fn s_wallet_grant(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
     if coins <= 0 {
         return Err(GameplayError::arg("coins", "entier > 0"));
     }
-    if tx.get::<Wallet>(id)?.is_none() {
-        tx.set(id, Wallet::default())?;
-    }
-    add_coins(tx, id, coins)?;
-    note_created(tx, &[], coins as u64);
+    reward_coins(tx, id, coins)?;
     tx.emit("coins_granted", json!({ "entity": id.0, "coins": coins }));
     Ok(json!({ "entity": id.0, "coins": wallet(tx, id)?.coins }))
 }
@@ -416,7 +451,7 @@ fn s_shop_open(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
             "l'entité {id} tient déjà une boutique (shop.get pour la voir)"
         )));
     }
-    let coins = a.i64_or("coins", start_coins)?.max(0);
+    let coins = a.i64_or("coins", start_coins)?.clamp(0, MAX_COINS);
     let stock: Vec<ItemStack> = entries
         .iter()
         .filter(|e| e.stock > 0)
@@ -489,7 +524,15 @@ fn s_shop_buy(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
     inv.add(item, count, data.max_stack(item))?;
     tx.set(buyer, inv)?;
     shop.entries[i].stock -= count;
-    shop.coins += cost;
+    shop.coins = shop
+        .coins
+        .checked_add(cost)
+        .filter(|c| *c <= MAX_COINS)
+        .ok_or_else(|| {
+            GameplayError::refused(format!(
+                "vente refusée : la caisse de la boutique {sid} dépasserait la limite de {MAX_COINS} pièces"
+            ))
+        })?;
     tx.set(sid, shop)?;
     tx.emit(
         "shop_buy",
@@ -518,7 +561,13 @@ fn s_shop_sell(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
     }
     tx.set(seller, inv)?;
     add_coins(tx, seller, gain)?;
-    shop.entries[i].stock += count;
+    let stock = shop.entries[i].stock;
+    shop.entries[i].stock = stock.checked_add(count).ok_or_else(|| {
+        GameplayError::refused(format!(
+            "la boutique a déjà {stock} « {item} », {count} de plus dépasserait la limite de {}",
+            u32::MAX
+        ))
+    })?;
     shop.coins -= gain;
     tx.set(sid, shop)?;
     tx.emit(

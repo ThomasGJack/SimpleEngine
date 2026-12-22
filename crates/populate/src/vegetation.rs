@@ -374,6 +374,11 @@ pub fn scatter(
     Ok(out)
 }
 
+/// Plantes demandées au plus par un coup de pinceau.
+const MAX_BRUSH_PLANTS: f32 = 200_000.0;
+/// Essais ratés d'affilée au bout desquels le disque est considéré comme plein.
+const BRUSH_FULL_AFTER: usize = 5_000;
+
 /// Coup de pinceau : disque `(center, radius)` et densité.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Brush {
@@ -389,7 +394,7 @@ pub struct Brush {
 /// `(center, radius)`, en respectant l'espacement avec `existing` et les règles.
 ///
 /// # Errors
-/// Espèces invalides, rayon ou densité négatifs.
+/// Espèces invalides, rayon ou densité négatifs, ou plus de 200 000 plantes demandées.
 pub fn brush_add(
     species: &[Species],
     ground: &dyn Ground,
@@ -409,6 +414,13 @@ pub fn brush_add(
             "rayon {radius} m (0 à 500) ou densité {per_100m2} invalides"
         )));
     }
+    let wanted = (std::f32::consts::PI * radius * radius / 100.0 * per_100m2).round();
+    if wanted > MAX_BRUSH_PLANTS {
+        return Err(PopulateError::InvalidParam(format!(
+            "densité {per_100m2} sur un rayon de {radius} m : {wanted:.0} plantes demandées, {MAX_BRUSH_PLANTS} au plus par coup de pinceau"
+        )));
+    }
+    let target = wanted as usize;
     let excl = Exclusions::new(exclusions, 0.5);
     let max_spacing = species.iter().map(|s| s.spacing).fold(0.5, f32::max);
     let mut spacing = Spacing::new(max_spacing);
@@ -422,11 +434,12 @@ pub fn brush_add(
             spacing.insert(p, lookup.get(i.species.as_str()).copied().unwrap_or(1.0));
         }
     }
-    let target = (std::f32::consts::PI * radius * radius / 100.0 * per_100m2).round() as usize;
     let mut out = Vec::new();
     let mut attempts = 0;
-    while out.len() < target && attempts < target * 30 + 30 {
+    let mut missed = 0;
+    while out.len() < target && attempts < target * 30 + 30 && missed < BRUSH_FULL_AFTER {
         attempts += 1;
+        missed += 1;
         let a = rng.range(0.0, std::f32::consts::TAU);
         let p = center + Vec2::new(a.cos(), a.sin()) * radius * rng.next_f32().sqrt();
         let Some(s) = pick_species(species, rng) else {
@@ -436,6 +449,7 @@ pub fn brush_add(
             continue;
         }
         if let Some(h) = accept(s, p, ground, &excl) {
+            missed = 0;
             spacing.insert(p, s.spacing);
             out.push(Instance {
                 species: s.name.clone(),
@@ -672,5 +686,26 @@ mod tests {
         assert!(back.groups.iter().all(|g| g.model.ends_with(".glb")));
         let err = brush_add(&[], &g, &[], &[], brush, &mut rng).unwrap_err();
         assert!(err.to_string().contains("aucune espèce"));
+    }
+
+    #[test]
+    fn a_full_disc_or_an_absurd_density_stops_quickly() {
+        let species = default_species(&default_kit());
+        let g = FlatGround::new(0.0);
+        let mut rng = Rng::new(3);
+        let mut brush = Brush {
+            center: Vec2::ZERO,
+            radius: 1.0,
+            per_100m2: 3.0e6,
+        };
+        let start = std::time::Instant::now();
+        let planted = brush_add(&species, &g, &[], &[], brush, &mut rng).unwrap();
+        assert!(!planted.is_empty() && planted.len() < 100);
+        assert!(start.elapsed().as_secs() < 5);
+        for per_100m2 in [3.0e9, f32::MAX, f32::INFINITY, f32::NAN] {
+            brush.per_100m2 = per_100m2;
+            let err = brush_add(&species, &g, &[], &[], brush, &mut rng).unwrap_err();
+            assert!(err.to_string().contains("densité"), "{err}");
+        }
     }
 }

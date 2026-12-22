@@ -43,6 +43,7 @@ pub mod error;
 pub mod eval;
 pub mod foot_ik;
 pub mod getup;
+pub mod glb;
 pub mod graph;
 pub mod ik;
 pub mod interaction;
