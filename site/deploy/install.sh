@@ -25,6 +25,8 @@ construire() {
   cp "$SITE"/public/* "$dest/"
   cp "$DEPOT"/docs/images/*.jpg "$dest/img/"
   cp "$DEPOT"/docs/videos/intro_simpleengine.mp4 "$dest/media/"
+  # Clips vidéo du moteur (section « En action »), listés dans public/medias.json
+  if [ -d "$SITE/media" ]; then cp -r "$SITE"/media/. "$dest/media/"; fi
   cp "$DEPOT"/assets/branding/favicon/* "$dest/"
   rm -f "$dest/a_coller_dans_le_head.html"
   cp "$DEPOT"/assets/branding/svg/logo_horizontal.svg "$DEPOT"/assets/branding/svg/icone.svg "$dest/img/branding/"

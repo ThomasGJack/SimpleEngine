@@ -1,5 +1,5 @@
 //! Pose finale d'une entité, dans cet ordre : animation de base (interaction, Allure, graphe
-//! ou `Animator`) → couche d'émote → IK des mains (interaction) → IK des pieds → ragdoll
+//! ou `Animator`) → couche d'émote → IK des mains (interaction) → place assise → IK des pieds → ragdoll
 //! (remplace tout). Même calcul pour le pas fixe, le rendu, les tests et les outils MCP.
 
 use std::sync::Arc;
@@ -7,7 +7,7 @@ use std::sync::Arc;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::{EntityRef, World};
 use glam::{DVec3, Mat4, Vec3};
-use se_ecs::{Animator, Model3d, Transform3d};
+use se_ecs::{Animator, Model3d, SeatStyle, Sitting, Transform3d};
 
 use crate::active_ragdoll::{self, ActiveRagdoll};
 use crate::allure::Allure;
@@ -19,6 +19,7 @@ use crate::graph::AnimGraph;
 use crate::interaction::{self, Interaction};
 use crate::pose::{BoneMask, LocalPose, palette};
 use crate::ragdoll::{self, Ragdoll};
+use crate::sitting::apply_sitting;
 use crate::skeleton::Skeleton;
 
 /// Résultat de l'évaluation.
@@ -77,6 +78,7 @@ pub fn has_advanced_anim(entity: &EntityRef<'_>) -> bool {
         || entity.contains::<Interaction>()
         || entity.contains::<ActiveRagdoll>()
         || entity.contains::<BodyState>()
+        || entity.contains::<Sitting>()
         || entity
             .get::<Animator>()
             .is_some_and(|a| is_authored_clip(&a.clip))
@@ -107,6 +109,7 @@ pub fn advanced_anim_entities(
             With<Interaction>,
             With<ActiveRagdoll>,
             With<BodyState>,
+            With<Sitting>,
         )>>()
         .iter(world)
         .collect();
@@ -221,6 +224,10 @@ pub fn evaluate_entity(
         i.time += extra;
         interaction::apply_hand_ik(&i, &skeleton, &mut pose, root, origin);
     }
+    let sitting = entity.get::<Sitting>();
+    if let Some(sitting) = sitting {
+        apply_sitting(sitting, &skeleton, &mut pose, (origin, root), extra);
+    }
     if let Some(body) = entity.get::<BodyState>() {
         apply_body(
             world,
@@ -232,15 +239,19 @@ pub fn evaluate_entity(
             alpha,
         );
     }
-    if let Some(allure) = entity.get::<Allure>() {
+    // Un corps assis a déjà ses pieds au plancher, à l'abri du vent.
+    let afoot = sitting.is_none_or(|s| s.space.style == SeatStyle::Free);
+    if let Some(allure) = entity.get::<Allure>().filter(|_| afoot) {
         let clips = |name: &str| assets.clip(&model.model, name).ok();
         crate::allure::apply_feet(allure, &skeleton, &clips, &mut pose, root, origin, extra);
     }
-    if let Some(fik) = entity.get::<FootIk>() {
+    if let Some(fik) = entity.get::<FootIk>().filter(|_| afoot) {
         foot_ik::apply(fik, &skeleton, &mut pose, root, origin);
     }
     let mut globals = pose.globals(&skeleton, root);
-    crate::gale::lean_pose(world, entity.id(), (&root, origin), &mut globals);
+    if afoot {
+        crate::gale::lean_pose(world, entity.id(), (&root, origin), &mut globals);
+    }
     // Ragdoll actif (phase 33 bis) : pose physique mélangée à l'animation.
     if let Some(rag) = entity.get::<ActiveRagdoll>().filter(|r| r.drives_pose())
         && let Some(mixed) =

@@ -188,8 +188,14 @@ impl CarViews {
             .filter(|r| r.distance < ROLL_DISTANCE)
             .take(MAX_ROLLING)
             .count();
+        let riders: Vec<(Entity, usize, f32)> = se_vehicle::occupants::riders(world)
+            .into_iter()
+            .filter_map(|(rider, vehicle, aboard)| {
+                Some((vehicle, seen.kept.place(rider, &scene.entities)?, aboard))
+            })
+            .collect();
         for (i, row) in rows.iter().enumerate() {
-            self.show(scene, world, &mut gpu, &seen, &look, row, i < near);
+            self.show(scene, world, &mut gpu, &seen, &look, row, &riders, i < near);
         }
     }
 
@@ -247,6 +253,7 @@ impl CarViews {
         seen: &Seen<'_>,
         look: &Look,
         row: &Row,
+        riders: &[(Entity, usize, f32)],
         near: bool,
     ) {
         let (Some(vehicle), Some(model)) = (
@@ -305,12 +312,25 @@ impl CarViews {
         let body_at = car_at
             * Mat4::from_translation(Vec3::Y * settle(&vehicle.params, &car.wheels))
             * view.motion.lean();
+        // Une portière tourne sur sa charnière.
+        let part_at = |slot: Slot| match slot {
+            Slot::Door { index, .. } => {
+                let Some((point, axis)) = car.doors[index] else {
+                    return body_at;
+                };
+                body_at
+                    * Mat4::from_translation(point)
+                    * Mat4::from_axis_angle(axis, view.motion.doors[index])
+                    * Mat4::from_translation(-point)
+            }
+            _ => body_at,
+        };
         let mut body = None;
         let mut wheels = Vec::new();
         for (slot, id) in models {
             match *slot {
                 Slot::Body => body = Some(*id),
-                Slot::Glass => {
+                Slot::Glass | Slot::Door { glass: true, .. } => {
                     let glass = car
                         .glass_color()
                         .filter(|_| base.material.is_none() && row.distance < GLASS_DISTANCE)
@@ -323,7 +343,10 @@ impl CarViews {
                             ..MaterialOverride::default()
                         });
                     let tint = if glass.is_some() { [1.0; 4] } else { base.tint };
-                    add(*id, body_at, tint, glass.or(base.material));
+                    add(*id, part_at(*slot), tint, glass.or(base.material));
+                }
+                Slot::Door { .. } => {
+                    add(*id, part_at(*slot), base.tint, base.material);
                 }
                 Slot::Wheel(i) | Slot::Hub(i) => {
                     let Some(wheel) = car.wheels[i] else {
@@ -352,6 +375,14 @@ impl CarViews {
             }
         }
         scene.wheels.append(&mut wheels);
+        // Ceux qui sont à bord penchent avec la caisse.
+        let shift = body_at * car_at.inverse();
+        for (_, place, aboard) in riders.iter().filter(|r| r.0 == row.entity) {
+            if let Some(rider) = scene.instances.get_mut(*place) {
+                let moved = shift * rider.transform;
+                rider.transform = rider.transform + (moved - rider.transform) * *aboard;
+            }
+        }
         if let (Some(id), Some(slot)) = (body, scene.instances.get_mut(row.place)) {
             slot.model = id;
             slot.transform = body_at;
