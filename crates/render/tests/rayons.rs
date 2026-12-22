@@ -19,7 +19,7 @@ use std::path::PathBuf;
 use glam::{Mat4, Vec3};
 use se_render::{
     Camera3d, DirectionalLight, Frame3d, ImageData, MaterialOverride, ModelData, ModelInstance,
-    Mover, OffscreenRenderer, PostSettings, Quality,
+    Mover, OffscreenRenderer, PostSettings, Quality, ShadingModel,
 };
 
 const W: u32 = 256;
@@ -839,4 +839,80 @@ fn a_simplified_far_hill_does_not_shadow_itself() {
     let (a, b) = (grain(&full, area.0, area.1), grain(&simple, area.0, area.1));
     println!("grain : modèle complet {a:.2}, simplifié {b:.2}");
     assert!(b < a + 0.3, "points d'ombre : {a} complet, {b} simplifié");
+}
+
+/// Phase 121 : une vitre reflète le mur rouge placé derrière la caméra, hors de l'écran, et pas
+/// l'image d'ambiance prise ailleurs ; une seconde vitre derrière elle n'ajoute pas de ciel.
+#[test]
+fn a_window_reflects_what_really_stands_in_front_of_it() {
+    let Ok(mut renderer) = OffscreenRenderer::new(W, H) else {
+        eprintln!("pas de GPU : test ignoré");
+        return;
+    };
+    if !renderer.gpu().ray_tracing().ray_query {
+        eprintln!("pas de ray tracing : test ignoré");
+        return;
+    }
+    let cube = renderer
+        .load_model(&ModelData::cube(1.0, [1.0, 1.0, 1.0, 1.0]))
+        .unwrap();
+    let block = |center: Vec3, size: Vec3, material: MaterialOverride| ModelInstance {
+        material: Some(material),
+        ..ModelInstance::new(
+            cube,
+            Mat4::from_translation(center) * Mat4::from_scale(size),
+        )
+    };
+    let matte = |color: [f32; 3]| MaterialOverride {
+        base_color: [color[0], color[1], color[2], 1.0],
+        roughness: 1.0,
+        ..MaterialOverride::default()
+    };
+    let glass = MaterialOverride {
+        shading: ShadingModel::Glass,
+        opacity: 0.0,
+        roughness: 0.02,
+        ..MaterialOverride::default()
+    };
+    let pane = |z: f32| block(Vec3::new(0.0, 1.5, z), Vec3::new(4.0, 3.0, 0.02), glass);
+    let wall = |color| {
+        block(
+            Vec3::new(0.0, 5.0, 9.0),
+            Vec3::new(60.0, 40.0, 0.3),
+            matte(color),
+        )
+    };
+    let dark = block(
+        Vec3::new(0.0, 1.5, -4.0),
+        Vec3::new(60.0, 10.0, 0.3),
+        matte([0.01; 3]),
+    );
+    // Vue rasante : le verre y reflète le plus.
+    let camera = Camera3d::look_at(Vec3::new(4.0, 1.5, 2.4), Vec3::new(0.0, 1.5, 0.0));
+    let mut post = settings(true);
+    post.exposure.auto = false;
+    let mut shot = |name: &str, instances: &[ModelInstance]| {
+        let mut f = frame(instances, post.clone(), camera);
+        // Le soleil éclaire la face du mur tournée vers la vitre.
+        f.light.direction = Vec3::new(0.1, -0.8, 1.0).normalize();
+        let image = settle(&mut renderer, &f, 4);
+        save(name, &image);
+        mean(&image, 0.4, 0.4, 0.6, 0.6)
+    };
+    let red = shot("vitre_rouge", &[wall([0.9, 0.02, 0.02]), dark, pane(0.0)]);
+    let green = shot("vitre_verte", &[wall([0.02, 0.9, 0.02]), dark, pane(0.0)]);
+    let double = shot(
+        "vitre_double",
+        &[wall([0.9, 0.02, 0.02]), dark, pane(0.0), pane(-1.0)],
+    );
+    println!("vitre : rouge {red:?}, vert {green:?}, double {double:?}");
+    assert!(red[0] > 1.5 * red[1], "le mur rouge se reflète : {red:?}");
+    assert!(
+        green[1] > 1.5 * green[0],
+        "le mur vert se reflète : {green:?}"
+    );
+    assert!(
+        double[2] < red[2] + 12.0,
+        "la vitre du fond n'ajoute pas de ciel : {double:?}"
+    );
 }
