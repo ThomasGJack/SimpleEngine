@@ -6111,6 +6111,7 @@ dependencies = [
  "se_matter",
  "se_net",
  "se_physics",
+ "se_sky",
  "se_terrain",
  "serde",
  "serde_json",

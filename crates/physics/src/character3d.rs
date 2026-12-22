@@ -14,7 +14,7 @@ use crate::character::{
     CharacterWater, Space, Touch, free_place, step,
 };
 use crate::layers::{CollisionLayer, CollisionMask, layer_of};
-use crate::physics3d::{Physics3d, RigidBody3d, exact, from_v, pose_of, single, v};
+use crate::physics3d::{Physics3d, RigidBody3d, exact, from_exact, from_v, pose_of, single, v};
 use crate::query3d::owner;
 
 /// Couches qui arrêtent un personnage : ni les autres personnages (deux joueurs se croisent
@@ -137,9 +137,8 @@ impl Space for Space3d<'_> {
     }
 
     fn water(&self, feet: Vec3) -> Option<CharacterWater> {
-        // L'altitude, elle, est toujours celle du monde ([`frame`]).
         self.waters
-            .and_then(|water| water(feet + from_v(self.origin)))
+            .and_then(|water| water((from_exact(self.origin) + feet.as_dvec3()).as_vec3()))
     }
 
     fn penetration(&self, capsule: Capsule, p: Vec3) -> Option<Vec3> {
