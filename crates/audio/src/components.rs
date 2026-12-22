@@ -79,6 +79,10 @@ pub struct AudioEmitter {
     /// Vitesse de lecture : 1 = normale, 2 = une octave plus haut (régime d'un moteur).
     #[serde(default = "one")]
     pub pitch: f32,
+    /// Ce qu'on lit à l'écran quand le joueur demande la légende des sons : texte ou clé de
+    /// traduction (`@son.porte`). Absent : le nom du fichier ; vide : jamais montré.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption: Option<String>,
 }
 
 impl AudioEmitter {
@@ -94,6 +98,7 @@ impl AudioEmitter {
             max_distance: default_max_distance(),
             playing: true,
             pitch: 1.0,
+            caption: None,
         }
     }
 }

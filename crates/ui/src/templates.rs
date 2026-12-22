@@ -1,9 +1,9 @@
 //! Modèles d'écrans prêts à l'emploi, livrés avec le moteur : l'IA les importe en un appel MCP
 //! (`ui_import_template`) au lieu de tout recréer, puis les adapte (`ui_write_screen`).
 //!
-//! Le menu d'options complet comprend quatre écrans reliés par onglets (graphismes avec
+//! Le menu d'options complet comprend cinq écrans reliés par onglets (graphismes avec
 //! préréglages de qualité, audio par bus, contrôles générés depuis les actions d'`input.toml`,
-//! accessibilité).
+//! accessibilité et ses commandes adaptées).
 
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -14,6 +14,7 @@ use crate::seui::ScreenDoc;
 const GRAPHICS: &str = include_str!("../templates/options.graphics.seui");
 const AUDIO: &str = include_str!("../templates/options.audio.seui");
 const CONTROLS: &str = include_str!("../templates/options.controls.seui");
+const ASSIST: &str = include_str!("../templates/options.assist.seui");
 const ACCESSIBILITY: &str = include_str!("../templates/options.accessibility.seui");
 
 /// Nombre maximal de lignes de touches dans l'écran des contrôles (place à l'écran 720p).
@@ -40,6 +41,7 @@ pub const TEMPLATES: &[Template] = &[
             "options.audio",
             "options.controls",
             "options.accessibility",
+            "options.assist",
         ],
     },
     Template {
@@ -59,8 +61,13 @@ pub const TEMPLATES: &[Template] = &[
     },
     Template {
         name: "options.accessibility",
-        description: "Accessibilité : taille du texte, sous-titres, daltonisme, contraste, mouvements réduits, tremblements, maintien / bascule, lecteur d'écran",
-        screens: &["options.accessibility"],
+        description: "Accessibilité : taille du texte, sous-titres, sons à l'écran, daltonisme, contraste, mouvements réduits, commandes adaptées",
+        screens: &["options.accessibility", "options.assist"],
+    },
+    Template {
+        name: "options.assist",
+        description: "Commandes adaptées : une seule main, un appui au lieu de maintenir, répétition, appuis filtrés, aide à la visée, vitesse du jeu en solo",
+        screens: &["options.assist"],
     },
 ];
 
@@ -102,8 +109,14 @@ fn source(screen: &str) -> Option<&'static str> {
         "options.audio" => Some(AUDIO),
         "options.controls" => Some(CONTROLS),
         "options.accessibility" => Some(ACCESSIBILITY),
+        "options.assist" => Some(ASSIST),
         _ => None,
     }
+}
+
+/// Écran d'options livré avec le moteur ; `None` si ce n'en est pas un.
+pub(crate) fn builtin(name: &str) -> Option<Result<ScreenDoc, UiError>> {
+    source(name).map(|text| ScreenDoc::parse(text, name))
 }
 
 /// Écrans d'un modèle, prêts à écrire. `controls` remplace les lignes de touches de démonstration
@@ -117,7 +130,7 @@ pub fn instantiate(name: &str, controls: Option<&[ControlRow]>) -> Result<Vec<Sc
     for screen in t.screens {
         let text = source(screen).ok_or_else(|| UiError::UnknownScreen {
             name: (*screen).to_owned(),
-            existing: "options.graphics, options.audio, options.controls, options.accessibility"
+            existing: "options.graphics, options.audio, options.controls, options.accessibility, options.assist"
                 .into(),
         })?;
         let doc = match (controls, *screen) {

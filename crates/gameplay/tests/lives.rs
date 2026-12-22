@@ -448,6 +448,39 @@ fn a_town_of_a_thousand_lives_one_story() {
     assert!(engine.world.get::<LifeMemory>(e).unwrap().known.len() >= 2);
 }
 
+/// Phase 154 : un vrai feu près d'une maison fait fuir ses habitants ; une seule chaise brûlée
+/// laisse la maison debout, trois objets la détruisent.
+#[test]
+fn a_simulated_fire_raises_the_alert_and_ends_it() {
+    use se_command::{Signal, Signals};
+    for (objects, expected) in [(1, PlaceState::Open), (3, PlaceState::Burnt)] {
+        let mut h = hamlet();
+        let home = h.house;
+        let center = at(&mut h.engine.world, home);
+        let fire = |h: &mut Hamlet, burning: bool| {
+            let mut signals = h.engine.world.get_resource_or_insert_with(Signals::default);
+            for i in 0..objects {
+                signals.push(Signal::Fire {
+                    entity: EntityId(9_000 + i),
+                    burning,
+                    position: (center + Vec3::X * i as f32).to_array(),
+                    power: 1e5,
+                });
+            }
+            h.engine.run_ticks(5);
+        };
+        let state = |h: &mut Hamlet| {
+            let e = find_entity(&mut h.engine.world, home).unwrap();
+            h.engine.world.get::<LifePlace>(e).unwrap().state
+        };
+        h.engine.run_ticks(5);
+        fire(&mut h, true);
+        assert_eq!(state(&mut h), PlaceState::Burning);
+        fire(&mut h, false);
+        assert_eq!(state(&mut h), expected);
+    }
+}
+
 /// Deux maisons, une forge, un refuge et une place : de quoi tout vérifier à la main.
 struct Hamlet {
     engine: Engine,

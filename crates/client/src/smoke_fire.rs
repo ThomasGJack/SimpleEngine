@@ -4,13 +4,16 @@
 //! que la fumée contourne et où les étincelles rebondissent, mesures publiées dans
 //! [`SmokeFireReports`].
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use bevy_ecs::entity::Entity;
+use bevy_ecs::query::Without;
 use bevy_ecs::world::World;
 use glam::{Quat, Vec3};
 use se_ecs::{
-    EffectPreview, EffectStart, SmokeFire, SmokeFireReport, SmokeFireReports, SparksReport,
+    EffectPreview, EffectStart, Heat, SmokeFire, SmokeFireReport, SmokeFireReports, SparksReport,
+    Transform3d,
 };
 use se_physics::{Collider3d, ColliderShape3d};
 use se_render::{
@@ -103,6 +106,163 @@ pub(crate) fn volume_system(
             seed: fire.seed,
         },
     })
+}
+
+/// Énergie (kJ) d'un gramme du combustible simulé par le rendu.
+const FUEL_KJ_PER_GRAM: f32 = se_render::FUEL_HEAT * 1e-6;
+
+/// Durée d'affichage de la fumée d'un feu éteint (s).
+const LAST_SMOKE: f32 = 30.0;
+
+/// Volumes de l'image d'avant, avec l'instant où le feu s'est éteint. Changer le rayon ou la
+/// zone relance le gaz, alors qu'un feu réel change de puissance sans cesse : on les garde.
+#[derive(bevy_ecs::resource::Resource, Debug, Default)]
+struct ShownFires(HashMap<u64, (VolumeSystem, Option<f32>)>);
+
+/// Foyer de la simulation de chaleur (phase 154).
+#[derive(Debug, Clone, Copy)]
+struct Hearth {
+    key: u64,
+    position: Vec3,
+    /// Rayon de la partie en flammes (m).
+    radius: f32,
+    /// Puissance (kW).
+    power: f32,
+    /// Suie et vapeur (g/s).
+    soot: f32,
+    steam: f32,
+}
+
+impl Hearth {
+    fn of(entity: Entity, heat: &Heat, t: &Transform3d) -> Option<Self> {
+        let steam = if heat.burning() {
+            0.0
+        } else {
+            heat.steam * 1e3
+        };
+        if !(heat.burning() || steam > 0.05) || !t.translation.is_finite() {
+            return None;
+        }
+        let turn = glam::Mat3::from_quat(t.quat());
+        // Boîte de la partie en flammes dans le monde.
+        let half = turn.x_axis.abs() * heat.extent[0]
+            + turn.y_axis.abs() * heat.extent[1]
+            + turn.z_axis.abs() * heat.extent[2];
+        let center = t.translation + turn * Vec3::from(heat.seat);
+        // À plat, les flammes partent du dessus ; sinon, du bas de la partie en feu.
+        let up = if half.y < 0.5 * half.x.min(half.z) {
+            half.y + 0.02
+        } else {
+            -0.7 * half.y
+        };
+        Some(Self {
+            key: entity.to_bits(),
+            position: center + Vec3::Y * up,
+            radius: (4.0 * half.x * half.z / std::f32::consts::PI).sqrt(),
+            power: heat.power * 1e-3,
+            soot: heat.soot * 1e3,
+            steam,
+        })
+    }
+
+    fn joins(&self, other: &Self) -> bool {
+        (self.power > 0.0) == (other.power > 0.0)
+            && self.position.distance(other.position) < self.radius + other.radius + 0.4
+    }
+
+    /// Deux foyers voisins font un seul feu.
+    fn merge(&mut self, other: &Self) {
+        let share = |h: &Self| h.power + h.steam;
+        let part = share(other) / (share(self) + share(other)).max(1e-6);
+        let apart = self.position.distance(other.position);
+        self.position = self.position.lerp(other.position, part);
+        self.radius = self.radius.hypot(other.radius).max(apart / 2.0);
+        self.power += other.power;
+        self.soot += other.soot;
+        self.steam += other.steam;
+    }
+
+    fn effect(&self) -> SmokeFire {
+        let mut fire = SmokeFire {
+            power: self.power,
+            smoke: self.steam,
+            // Une vapeur est blanche ; la suie d'un feu, elle, est calculée.
+            smoke_color: [0.92; 3],
+            smoke_temperature: 100.0,
+            prewarm: Some(0.0),
+            ..SmokeFire::default()
+        };
+        if self.power > 0.0 {
+            fire.soot = (self.soot * FUEL_KJ_PER_GRAM / self.power).clamp(0.0, 0.4);
+            fire.smoke_color = SmokeFire::default().smoke_color;
+        }
+        fire.radius = Some(self.radius.max(0.6 * fire.effective_radius()));
+        fire
+    }
+}
+
+/// Flammes, fumée et vapeur des objets chauds de la scène (phase 154). Les foyers voisins sont
+/// réunis : le rendu ne simule que quelques volumes à la fois.
+pub(crate) fn heat_volumes(world: &mut World, wind: Vec3, time: f32) -> Vec<VolumeSystem> {
+    let mut query = world.query_filtered::<(Entity, &Heat, &Transform3d), Without<SmokeFire>>();
+    let mut hearths: Vec<Hearth> = query
+        .iter(world)
+        .filter_map(|(entity, heat, t)| Hearth::of(entity, heat, t))
+        .collect();
+    let shown = world.remove_resource::<ShownFires>();
+    if hearths.is_empty() && shown.is_none() {
+        return Vec::new();
+    }
+    hearths.sort_by(|a, b| b.power.total_cmp(&a.power).then(a.key.cmp(&b.key)));
+    let field = world.get_resource::<se_wind::WindField>().cloned();
+    let mut shown = shown.unwrap_or_default().0;
+    let mut fires: Vec<Hearth> = Vec::new();
+    for h in hearths {
+        match fires.iter_mut().find(|f| f.joins(&h)) {
+            Some(fire) => {
+                fire.merge(&h);
+                // Un feu déjà affiché garde sa fumée quand un voisin prend plus fort que lui.
+                if !shown.contains_key(&fire.key) && shown.contains_key(&h.key) {
+                    fire.key = h.key;
+                }
+            }
+            None => fires.push(h),
+        }
+    }
+    // Un feu éteint garde sa fumée le temps qu'elle se dissipe.
+    shown.retain(|key, (system, stop)| {
+        if fires.iter().any(|f| f.key == *key) {
+            return true;
+        }
+        let stop = *stop.get_or_insert(time);
+        system.params.duration = stop.max(0.05);
+        (stop..stop + LAST_SMOKE).contains(&time)
+    });
+    for f in &fires {
+        let mut fire = f.effect();
+        let (radius, size) = (fire.effective_radius(), fire.effective_size());
+        let fits = |kept: f32, need: f32| need <= kept && need > 0.15 * kept;
+        let kept = shown
+            .get(&f.key)
+            .map(|(v, _)| (v.params.radius, v.params.size.to_array()))
+            .filter(|(r, s)| fits(*r, radius) && fits(s[1], size[1]) && fits(s[0], size[0]));
+        // De la marge pour grandir.
+        let (radius, size) = kept.unwrap_or((radius * 1.2, size.map(|s| s * 1.3)));
+        // Le vent du lieu : une flamme à l'abri d'un mur monte droit.
+        let wind = field
+            .as_ref()
+            .map_or(wind, |w| w.mean_at(f.position + Vec3::Y * 2.0));
+        (fire.radius, fire.size) = (Some(radius), Some(size));
+        if let Some(system) = volume_system((f.key, f.position), &fire, (0.0, None), wind) {
+            shown.insert(f.key, (system, None));
+        }
+    }
+    let mut volumes: Vec<VolumeSystem> = shown.values().map(|(v, _)| *v).collect();
+    volumes.sort_by_key(|v| v.key);
+    if !shown.is_empty() {
+        world.insert_resource(ShownFires(shown));
+    }
+    volumes
 }
 
 /// Zone d'un effet : `(clé, centre, rayon)`.
@@ -355,6 +515,47 @@ mod tests {
         assert_eq!((off.params.duration, off.params.prewarm), (6.0, 0.0));
         assert!(volume_system(at, &fire, (0.0, Some(0.0)), Vec3::ZERO).is_none());
         assert!(volume_system(at, &SmokeFire::default(), (0.0, None), Vec3::ZERO).is_none());
+    }
+
+    #[test]
+    fn neighbouring_fires_become_one_and_keep_their_shape() {
+        let mut world = World::new();
+        let heat = |kw: f32| Heat {
+            power: kw * 1e3,
+            soot: kw * 1e-6,
+            extent: [0.6, 0.015, 0.4],
+            ..Heat::default()
+        };
+        let at = |x: f32| Transform3d::from_xyz(x, 0.75, 0.0);
+        let table = world.spawn((heat(300.0), at(0.0))).id();
+        world.spawn((heat(100.0), at(0.8)));
+        world.spawn((heat(100.0), at(30.0)));
+        world.spawn((Heat::default(), at(1.0)));
+        let key = table.to_bits();
+        let show = |world: &mut World, time: f32| {
+            let fires = heat_volumes(world, Vec3::ZERO, time);
+            assert!(fires.len() <= 2, "{fires:?}");
+            fires.into_iter().find(|v| v.key == key)
+        };
+        let fire = show(&mut world, 1.0).unwrap();
+        assert_eq!(fire.params.heat_kw, 400.0);
+        assert!((fire.position.x - 0.2).abs() < 1e-3 && fire.position.y > 0.76);
+        // Un feu qui faiblit garde sa zone, même quand un voisin prend plus fort que lui.
+        world.entity_mut(table).insert(heat(60.0));
+        let later = show(&mut world, 2.0).unwrap();
+        assert!((later.params.heat_kw - 160.0).abs() < 0.01);
+        assert_eq!(later.params.radius, fire.params.radius);
+        assert_eq!(later.params.size, fire.params.size);
+        // Tout s'éteint : la fumée reste un moment, puis disparaît.
+        let mut query = world.query::<&mut Heat>();
+        query.iter_mut(&mut world).for_each(|mut h| h.power = 0.0);
+        assert_eq!(show(&mut world, 3.0).unwrap().params.duration, 3.0);
+        assert_eq!(show(&mut world, 20.0).unwrap().params.duration, 3.0);
+        assert!(show(&mut world, 40.0).is_none());
+        // Mouillée et encore chaude, la table donne de la vapeur.
+        world.get_mut::<Heat>(table).unwrap().steam = 0.005;
+        let steam = show(&mut world, 41.0).unwrap().params;
+        assert_eq!((steam.heat_kw, steam.smoke_rate), (0.0, 5.0));
     }
 
     #[test]

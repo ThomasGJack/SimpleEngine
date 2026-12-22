@@ -97,7 +97,7 @@
                           {
                             "type": "text",
                             "text": "LB",
-                            "size": 10,
+                            "size": 12,
                             "color": "text"
                           }
                         ]
@@ -117,7 +117,7 @@
                           {
                             "type": "text",
                             "text": "RB",
-                            "size": 10,
+                            "size": 12,
                             "color": "text"
                           }
                         ]

@@ -48,6 +48,20 @@ pub struct WorldPanels {
     pub messages: Vec<String>,
 }
 
+impl WorldPanels {
+    /// Ce que dit le panneau visé par le joueur (lecteur d'écran), dans l'ordre.
+    #[must_use]
+    pub fn spoken(&self) -> Vec<String> {
+        self.hovered
+            .and_then(|e| self.entries.get(&e))
+            .map(|e| {
+                let nodes = e.layer.ui.access_nodes();
+                nodes.iter().map(se_ui::AccessNode::speech).collect()
+            })
+            .unwrap_or_default()
+    }
+}
+
 /// Placement d'un panneau : carré unité → monde. Tourné vers la caméra (`eye`) si demandé.
 fn placement(transform: &Transform3d, panel: &WorldPanel, camera: Option<&Camera3d>) -> Mat4 {
     let size = Vec3::new(panel.size[0], panel.size[1], 1.0);

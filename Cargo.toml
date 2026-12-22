@@ -3,9 +3,12 @@ exclude = ["vendor"]
 resolver = "3"
 members = [
     "crates/matter",
+    "crates/access",
     "crates/destruction",
     "crates/liquid",
     "crates/wind",
+    "crates/gas",
+    "crates/heat",
     "crates/anim",
     "crates/core",
     "crates/ecs",
@@ -95,6 +98,7 @@ se_anim = { path = "crates/anim" }
 se_core = { path = "crates/core" }
 se_render = { path = "crates/render" }
 se_color = { path = "crates/color" }
+se_access = { path = "crates/access" }
 se_ecs = { path = "crates/ecs" }
 se_command = { path = "crates/command" }
 se_script = { path = "crates/script" }
@@ -158,12 +162,17 @@ se_portal = { path = "crates/portal" }
 se_walk = { path = "crates/walk" }
 se_starter = { path = "crates/starter" }
 se_matter = { path = "crates/matter" }
+se_heat = { path = "crates/heat" }
 se_destruction = { path = "crates/destruction" }
 se_liquid = { path = "crates/liquid" }
 se_wind = { path = "crates/wind" }
+se_gas = { path = "crates/gas" }
 
 # Phase 1 : fenêtre, rendu, maths, images
 winit = "0.30"
+# Lecteurs d'écran du système (phase 165) : Narrateur et NVDA (UI Automation), VoiceOver, Orca.
+accesskit = "0.25"
+accesskit_winit = "0.34"
 wgpu = "30"
 glam = { version = "0.34", features = ["bytemuck", "serde"] }
 # Tests seulement : décodeur indépendant qui contrôle nos encodeurs de textures (phase 134).
@@ -200,7 +209,7 @@ toml = "1"
 # Phase 6 : éditeur
 egui = "0.38"
 egui-wgpu = { version = "0.38", default-features = false }
-egui-winit = { version = "0.38", default-features = false, features = ["clipboard", "links", "wayland", "x11"] }
+egui-winit = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "links", "wayland", "x11"] }
 egui_dock = "0.23"
 
 # Phase 15 : physique, déterministe d'une plateforme à l'autre ; `parallel` (phase 117) est ajouté par `se_physics`
@@ -359,6 +368,12 @@ opt-level = 2
 
 # Phase 158 : la carte des abris d'une ville (1,6 million de cases) arrêtait 13 s le premier tick
 # d'un serveur de développement.
+[profile.dev.package.se_matter]
+opt-level = 2
+
+[profile.dev.package.se_gas]
+opt-level = 2
+
 [profile.dev.package.se_wind]
 opt-level = 2
 

@@ -5,7 +5,7 @@ use std::thread::JoinHandle;
 use std::time::Instant;
 
 use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{Has, QueryState, With, Without};
+use bevy_ecs::query::{QueryState, With, Without};
 use bevy_ecs::resource::Resource;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::world::World;
@@ -19,10 +19,10 @@ use se_physics::{
 };
 use serde::Serialize;
 
-use crate::drag::Airfoil;
+use crate::drag::{Airfoil, FreeBody};
 use crate::field::{Ambient, WindField};
 use crate::flow::{FlowLimits, FlowMap, Layout, flat_ground};
-use crate::source::Placed;
+use crate::source::{Placed, RotorWashes};
 
 /// Directions de vent qui ont leur carte d'abri (une tous les 10°).
 const HEADINGS: f32 = 36.0;
@@ -102,6 +102,7 @@ struct WindCache {
     job: Option<Job>,
     sources: Arc<Vec<Placed>>,
     placed: Vec<Placed>,
+    washes: Arc<Vec<Placed>>,
     pushes: Vec<(Entity, Option<(Vec3, Vec3)>)>,
     /// Objets posés qui tiennent malgré les pires rafales, dans l'ordre de la requête, avec le
     /// souffle local (m/s) qu'ils supportent en plus.
@@ -124,6 +125,7 @@ pub fn install_wind(engine: &mut Engine) {
         .reset("wind", |world, _| {
             world.insert_resource(WindCache::default());
             world.remove_resource::<WindField>();
+            world.remove_resource::<RotorWashes>();
         });
     // L'ordre des appels ne suffit pas : l'ordonnanceur ne le garantit pas.
     engine.add_fixed_systems(
@@ -139,7 +141,7 @@ type Movable = (
     &'static RigidBody3d,
     &'static Collider3d,
     &'static Transform3d,
-    Has<ExternalForce3d>,
+    Option<&'static ExternalForce3d>,
 );
 
 /// Tout ce qui décide qu'un objet posé tient face au vent. Tant que rien ne change, la réponse
@@ -225,7 +227,10 @@ fn refresh(
     sources: &mut QueryState<(&'static WindSource, &'static Transform3d)>,
 ) {
     let environment = environments.query(world).iter().next().copied();
-    let any_source = !sources.query(world).is_empty();
+    let blowing = world
+        .get_resource::<RotorWashes>()
+        .is_some_and(|w| !w.0.is_empty());
+    let any_source = blowing || !sources.query(world).is_empty();
     if environment.is_none() && !any_source {
         if world.contains_resource::<WindField>() {
             world.remove_resource::<WindField>();
@@ -260,6 +265,15 @@ fn refresh(
     if *cache.sources != cache.placed {
         cache.sources = Arc::new(cache.placed.clone());
     }
+    let washes: Vec<Placed> = world
+        .get_resource::<RotorWashes>()
+        .into_iter()
+        .flat_map(|w| &w.0)
+        .filter_map(|w| Placed::wash(w, cache.ground_at(w.position)))
+        .collect();
+    if *cache.washes != washes {
+        cache.washes = Arc::new(washes);
+    }
     let map = cache.map.as_ref().and_then(|(_, map)| map.clone());
     let fading = cache.fading.as_ref().and_then(|(old, end)| {
         let left = end.saturating_sub(cache.tick);
@@ -274,6 +288,7 @@ fn refresh(
         map,
         fading,
         Arc::clone(&cache.sources),
+        Arc::clone(&cache.washes),
     );
     world.insert_resource(field);
     world.insert_resource(cache);
@@ -459,8 +474,8 @@ fn collect_pushes(
     let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
     let gravity = world
         .get_resource::<Physics3dConfig>()
-        .map_or(se_physics::DEFAULT_GRAVITY_3D, |c| c.gravity)
-        .length();
+        .map_or(se_physics::DEFAULT_GRAVITY_3D, |c| c.gravity);
+    let (down, gravity) = (gravity, gravity.length());
     let wet = world
         .get_resource::<LiquidReport>()
         .map_or(&[][..], |r| &r.bodies[..]);
@@ -479,6 +494,8 @@ fn collect_pushes(
     }
     let bodies = bodies.query(world);
     for (rank, (entity, id, body, collider, t, forced)) in bodies.iter().enumerate() {
+        let other = forced.map_or(Vec3::ZERO, |f| f.force);
+        let forced = forced.is_some();
         // Ce qui trempe flotte ou glisse sur le fond : rien ne le retient.
         let submerged = id
             .filter(|_| !wet.is_empty())
@@ -571,7 +588,18 @@ fn collect_pushes(
                 continue;
             }
         }
-        let push = foil.push_during(rotation, relative, body.angular_velocity, mass, gap, dt);
+        // Posé, le sol annule déjà ces forces.
+        let gain = if resting {
+            Vec3::ZERO
+        } else {
+            (down * body.gravity_scale + other / mass) * dt
+        };
+        let free = FreeBody {
+            spin: body.angular_velocity,
+            mass,
+            gain,
+        };
+        let push = foil.push_during(rotation, relative, free, gap, dt);
         cache
             .pushes
             .push((entity, Some((push.force * dry, push.torque * dry))));

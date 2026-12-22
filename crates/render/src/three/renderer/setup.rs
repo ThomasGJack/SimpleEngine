@@ -1,6 +1,7 @@
 //! Création du moteur de rendu et préparation des pipelines.
 
 use super::*;
+use crate::three::pipelines::both;
 
 impl Renderer3d {
     /// Crée les pipelines pour une cible de couleur au format `target_format`.
@@ -259,34 +260,13 @@ impl Renderer3d {
         let overrides = override_buffer(device, override_capacity);
         let morph_weight_capacity = 1024;
         let morph_weights = weight_buffer(device, morph_weight_capacity);
-        let lueur = LueurRenderer::new(gpu, gpu.ray_tracing().ray_query);
-        let myriade = MyriadeGpu::new(device);
-        myriade.write_lobes(&gpu.queue);
-        let groups = make_groups(
-            device,
-            &GroupInputs {
-                scene_layout: &scene_layout,
-                shadow_layout: &shadow_layout,
-                view_buffer: &view_buffer,
-                lights_buffer: &lights_buffer,
-                shadow_buffer: &shadow_buffer,
-                joints: &joints,
-                morph_weights: &morph_weights,
-                overrides: &overrides,
-                sun_shadows: &sun_shadows,
-                sun_tint: &sun_tint.view,
-                sun_cascades: 1,
-                point_shadows: &point_shadows.view,
-                shadow_sampler: &shadow_sampler,
-                sh: &sh_view,
-                env: &dummy_cube,
-                dummy_cube: &dummy_cube,
-                env_sampler: &env_sampler,
-                lueur: lueur.bindings(),
-                myriade: &myriade,
-            },
-        );
-        let rt = {
+        // Phase 151 : chaque famille de pipelines se crée sur son cœur.
+        let wind = WindBuffer::new(device);
+        let variant = PbrVariant {
+            samples: 1,
+            layers_and_style: false,
+        };
+        let ray_traced = || {
             let support = gpu.ray_tracing();
             support.ray_query.then(|| {
                 let mut entries = scene_entries();
@@ -358,6 +338,105 @@ impl Renderer3d {
                 }
             })
         };
+        let pbr = || {
+            let layouts = (
+                &pipeline_layout,
+                &morph_pipeline_layout,
+                &glass_pipeline_layout,
+            );
+            both(
+                || pbr_set(device, layouts, &shader, variant),
+                || {
+                    both(
+                        || outline_set(device, &pipeline_layout, &shader, 1),
+                        || capture_set(device, &pipeline_layout, &shader),
+                    )
+                },
+            )
+        };
+        let ((lueur, rt), ((base, (outlines, capture_pipelines)), others)) = both(
+            || {
+                both(
+                    || LueurRenderer::new(gpu, gpu.ray_tracing().ray_query),
+                    ray_traced,
+                )
+            },
+            || {
+                both(pbr, || {
+                    both(
+                        || {
+                            both(
+                                || PostProcessor::new(gpu, target_format),
+                                || EffectsRenderer::new(gpu, target_format, vitrail.glass_layout()),
+                            )
+                        },
+                        || {
+                            both(
+                                || {
+                                    both(
+                                        || {
+                                            MailleRenderer::new(
+                                                gpu,
+                                                &scene_layout,
+                                                &shadow_layout,
+                                                wind.buffer(),
+                                            )
+                                        },
+                                        || MassiveRenderer::new(gpu, wind.buffer()),
+                                    )
+                                },
+                                || {
+                                    both(
+                                        || NatureRenderer::new(gpu, wind.buffer()),
+                                        || {
+                                            both(
+                                                || Upscaler::new(gpu, target_format),
+                                                || {
+                                                    crate::three::volume::VolumeRenderer::new(
+                                                        gpu,
+                                                        vitrail.glass_layout(),
+                                                    )
+                                                },
+                                            )
+                                        },
+                                    )
+                                },
+                            )
+                        },
+                    )
+                })
+            },
+        );
+        let ((post, effects), ((maille, massive), (nature, (upscaler, volumes)))) = others;
+        let post = post?;
+        let base = vec![(variant, base)];
+        let outlines = vec![(1, outlines)];
+        let myriade = MyriadeGpu::new(device);
+        myriade.write_lobes(&gpu.queue);
+        let groups = make_groups(
+            device,
+            &GroupInputs {
+                scene_layout: &scene_layout,
+                shadow_layout: &shadow_layout,
+                view_buffer: &view_buffer,
+                lights_buffer: &lights_buffer,
+                shadow_buffer: &shadow_buffer,
+                joints: &joints,
+                morph_weights: &morph_weights,
+                overrides: &overrides,
+                sun_shadows: &sun_shadows,
+                sun_tint: &sun_tint.view,
+                sun_cascades: 1,
+                point_shadows: &point_shadows.view,
+                shadow_sampler: &shadow_sampler,
+                sh: &sh_view,
+                env: &dummy_cube,
+                dummy_cube: &dummy_cube,
+                env_sampler: &env_sampler,
+                lueur: lueur.bindings(),
+                myriade: &myriade,
+            },
+        );
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("se_render.material_sampler"),
             address_mode_u: wgpu::AddressMode::Repeat,
@@ -374,28 +453,6 @@ impl Renderer3d {
         let white = white_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let instance_capacity = 64;
         let instances = Self::create_instance_buffer(device, instance_capacity);
-        let variant = PbrVariant {
-            samples: 1,
-            layers_and_style: false,
-        };
-        let base = vec![(
-            variant,
-            pbr_set(
-                device,
-                (
-                    &pipeline_layout,
-                    &morph_pipeline_layout,
-                    &glass_pipeline_layout,
-                ),
-                &shader,
-                variant,
-            ),
-        )];
-        let outlines = vec![(1, outline_set(device, &pipeline_layout, &shader, 1))];
-        let capture_pipelines = capture_set(device, &pipeline_layout, &shader);
-        let post = PostProcessor::new(gpu, target_format)?;
-        let wind = WindBuffer::new(device);
-        let maille = MailleRenderer::new(gpu, &scene_layout, &shadow_layout, wind.buffer());
         Ok(Self {
             base_module: shader,
             base,
@@ -407,15 +464,15 @@ impl Renderer3d {
             custom: HashMap::new(),
             overrides,
             override_capacity,
-            effects: EffectsRenderer::new(gpu, target_format, vitrail.glass_layout()),
+            effects,
             style_target: None,
             panels: None,
-            upscaler: Upscaler::new(gpu, target_format),
+            upscaler,
             shadow_pipeline,
             skinned_shadow_pipeline,
             pbr_morph_layout: morph_pipeline_layout,
             pbr_glass_layout: glass_pipeline_layout,
-            volumes: crate::three::volume::VolumeRenderer::new(gpu, vitrail.glass_layout()),
+            volumes,
             volume_lights: Vec::new(),
             vitrail,
             morph_layout,
@@ -471,7 +528,7 @@ impl Renderer3d {
             reference_hold: false,
             reference_error: None,
             early_submitted: false,
-            massive: MassiveRenderer::new(gpu, wind.buffer()),
+            massive,
             maille,
             maille_proxies: BTreeMap::new(),
             ranks_dirty: false,
@@ -480,7 +537,7 @@ impl Renderer3d {
             sort_scratch: SortScratch::default(),
             hlod_stats: (0, 0),
             hlod_scratch: Vec::new(),
-            nature: NatureRenderer::new(gpu, wind.buffer()),
+            nature,
             wind,
             liquid: None,
             lueur,
@@ -675,13 +732,32 @@ impl Renderer3d {
             );
             self.occluder_pipelines.push((samples, pipeline));
         }
-        self.effects.ensure_samples(device, samples);
-        self.volumes.ensure_samples(device, samples);
-        self.massive.ensure_samples(device, samples);
-        self.maille.ensure_samples(device, samples);
-        if let Some(crowd) = self.crowd.as_mut() {
-            crowd.ensure_samples(device, samples);
-        }
+        let (effects, volumes) = (&mut self.effects, &mut self.volumes);
+        let (massive, maille) = (&mut self.massive, &mut self.maille);
+        let crowd = &mut self.crowd;
+        both(
+            || {
+                both(
+                    || effects.ensure_samples(device, samples),
+                    || volumes.ensure_samples(device, samples),
+                )
+            },
+            || {
+                both(
+                    || massive.ensure_samples(device, samples),
+                    || {
+                        both(
+                            || maille.ensure_samples(device, samples),
+                            || {
+                                if let Some(crowd) = crowd {
+                                    crowd.ensure_samples(device, samples);
+                                }
+                            },
+                        )
+                    },
+                )
+            },
+        );
     }
 
     pub(super) fn create_instance_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
