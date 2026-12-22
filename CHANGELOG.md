@@ -125,7 +125,6 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Jeu exporté avec ses menus.** Les écrans, le mixage, la musique, les réglages d'accessibilité, les matériaux et les scènes citées par un bouton manquaient dans le jeu construit.
 - **Menus et images en ligne.** Un script client ouvre les écrans du projet (`ui.open` répondait « pas d'interface ici ») et reçoit leurs boutons. `client --connect --project jeu.seproj` montre les images du projet au lieu de carrés roses.
 - **Fonction inconnue dans un script.** L'erreur la nomme et donne celles qui existent : « entity.destroy n'existe pas ; fonctions de entity : create, delete… ».
-- **Rejoindre une course ne fige plus l'image.** La route, le décor et les sons se fabriquent en arrière-plan ; un circuit retouché pendant la partie se remplace sans à-coup.
 - **Même lumière indirecte sur toutes les cartes graphiques.** Une façade à l'ombre changeait un peu de teinte entre deux cartes : la place des sondes de Lueur dépendait de leur arrondi.
 - **Nombres relus à l'identique.** Un nombre très précis (position lointaine, dérive des nuages) pouvait changer d'un cheveu en relisant une scène ou une partie ; il revient maintenant exactement.
 - **Textures préparées.** Une entrée abîmée du cache est reconnue et refaite : elle pouvait afficher de mauvais pixels ou réclamer toute la mémoire. Une image préparée deux fois en même temps et un disque plein ne laissent plus de fichier à moitié écrit.
