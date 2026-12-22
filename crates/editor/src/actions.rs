@@ -373,6 +373,27 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Déploiement",
         mcp: tools(&["deploy_server"]),
     },
+    // Fenêtre Joueurs et plantages (phase 164)
+    EditorAction {
+        label: "Joueurs et plantages…",
+        place: "Fichier",
+        mcp: tools(&["creator_dashboard", "creator_crashes"]),
+    },
+    EditorAction {
+        label: "Relire les chiffres",
+        place: "Joueurs et plantages",
+        mcp: tools(&["creator_dashboard", "creator_crashes"]),
+    },
+    EditorAction {
+        label: "Démarrer un serveur d'essai",
+        place: "Joueurs et plantages",
+        mcp: tools(&["creator_setup"]),
+    },
+    EditorAction {
+        label: "Marquer corrigé",
+        place: "Joueurs et plantages",
+        mcp: tools(&["creator_crash_fixed"]),
+    },
     // Hiérarchie
     EditorAction {
         label: "+ Entité",

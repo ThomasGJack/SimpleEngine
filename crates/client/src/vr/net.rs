@@ -120,7 +120,7 @@ impl VrHost for NetVr {
         }
         let movement = update.movement.with_buttons(buttons(image));
         self.session.advance(dt, movement);
-        self.session.play_voice(&mut self.audio, dt);
+        self.session.play_audio(&mut self.audio, dt);
         // Une téléportation ne dure qu'une image : elle attend le prochain envoi.
         self.teleport = update.rig.teleport.or(self.teleport);
         self.since_send += dt;

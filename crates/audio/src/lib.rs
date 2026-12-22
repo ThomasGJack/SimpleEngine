@@ -20,6 +20,7 @@ pub mod bands;
 mod bus;
 mod check;
 mod components;
+pub mod contact;
 #[cfg(feature = "device")]
 mod device;
 mod engine;
@@ -69,7 +70,7 @@ pub use limiter::{LimiterConfig, LimiterMeter, gain_to_db};
 pub use map::{AudioMap, AudioMapOptions, MapPlane, render_audio_map};
 pub use mixer::{
     BusConfig, DuckingConfig, MAX_BUS_GAIN, MAX_BUSES, MIXER_CONFIG_FILE, MIXER_CONFIG_VERSION,
-    MixConfig, MixDirector, MixerConfig, load_mix_director,
+    MixConfig, MixDirector, MixerConfig, WorldMix, load_mix_director,
 };
 pub use music::{
     MUSIC_CONFIG_FILE, MUSIC_CONFIG_VERSION, MusicChange, MusicConfig, MusicDirector, MusicState,

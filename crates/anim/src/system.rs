@@ -87,15 +87,25 @@ pub fn install_anim(
         engine.world.insert_resource(AnimAssets::new(assets_root));
     }
     engine.world.insert_resource(AnimSettings { authority });
-    engine
+    let mut hooks = engine
         .world
-        .get_resource_or_insert_with(se_core::SessionHooks::default)
-        .reset("gestes", crate::body::reset_body);
+        .get_resource_or_insert_with(se_core::SessionHooks::default);
+    hooks.reset("gestes", crate::body::reset_body);
+    // Un corps en pleine chute renaît de ses os, à l'enregistrement comme à la relecture.
+    hooks.reset("ragdolls", |world, _| {
+        let sims = world.remove_resource::<RagdollSims>().unwrap_or_default();
+        if let Some(mut physics) = world.get_resource_mut::<Physics3d>() {
+            for sim in sims.0.values() {
+                sim.forget(&mut physics);
+            }
+        }
+    });
     // Les corps des ragdolls actifs vivent dans le monde physique commun (phase 114).
     if authority && !engine.world.contains_resource::<Physics3d>() {
         add_physics3d_systems(engine, Physics3dConfig::default());
     }
-    engine.add_fixed_systems(anim_step);
+    // Après la physique : un corps qui naît trouve le sol déjà en place.
+    engine.add_fixed_systems(anim_step.after(se_physics::physics3d_step));
     engine.add_fixed_systems(crate::cohue::cohue_step);
     // Après le temps des `Animator` et tout ce qui change une pose.
     engine.add_fixed_systems(

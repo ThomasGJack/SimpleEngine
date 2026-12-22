@@ -51,7 +51,7 @@ pub struct VoiceConfig {
     /// Courbe entre les deux.
     pub attenuation: Attenuation,
     /// Nombre maximal de voix transmises à un auditeur par tick (les plus fortes) : borne le
-    /// débit dans une foule (≈ 4,5 Ko/s par voix).
+    /// débit dans une foule (≈ 2,7 Ko/s par voix).
     pub max_streams_per_listener: usize,
     /// Gain sous lequel une voix n'est pas transmise (économie de débit).
     pub min_gain: f32,

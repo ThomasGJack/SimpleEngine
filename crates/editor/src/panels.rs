@@ -30,6 +30,7 @@ mod lives;
 mod matter;
 mod particles;
 mod pixel;
+mod players;
 mod profiler;
 mod smoke_fire;
 mod talk;
@@ -45,6 +46,7 @@ pub use talk::TalkPanel;
 mod reflection;
 pub use code::{CodePanel, GitPanel, highlight};
 pub use pixel::PixelPanel;
+pub use players::PlayersWindow;
 pub use reflection::{ReflectionPanel, load_flow};
 mod ui_editor;
 pub use ui_editor::UiEditorPanel;
@@ -311,6 +313,8 @@ pub struct EditorUi {
     pub pixel: PixelPanel,
     /// Fenêtre Déploiement (phase 40).
     pub deploy: DeployWindow,
+    /// Fenêtre « Joueurs et plantages » (phase 164).
+    pub players: PlayersWindow,
     /// Panneau cinématique.
     pub cine: CinePanel,
     /// Panneau « Réflexion IA » (phase 44).
@@ -439,6 +443,7 @@ impl Default for EditorUi {
             welcome: WelcomePage::default(),
             pixel: PixelPanel::default(),
             deploy: DeployWindow::default(),
+            players: PlayersWindow::default(),
             cine: CinePanel::default(),
             reflection: ReflectionPanel::default(),
             particles: ParticlesPanel::default(),
@@ -643,6 +648,7 @@ impl EditorUi {
             self.settings_window(ui.ctx(), state);
         }
         self.deploy.show(ui.ctx(), state);
+        self.players.show(ui.ctx(), state);
         self.collab.show(ui.ctx(), state);
         if self.show_shortcuts {
             self.shortcuts_window(ui.ctx());
@@ -1125,6 +1131,16 @@ impl EditorUi {
                 }
                 if ui.button("Ouvrir le dossier du jeu").clicked() {
                     state.open_built_folder();
+                    ui.close();
+                }
+                if ui
+                    .button("Joueurs et plantages…")
+                    .on_hover_text(
+                        "Joueurs, niveau où ils abandonnent, images par seconde, plantages réunis",
+                    )
+                    .clicked()
+                {
+                    self.players.open(state);
                     ui.close();
                 }
                 if ui.button("Collaboration…").clicked() {
