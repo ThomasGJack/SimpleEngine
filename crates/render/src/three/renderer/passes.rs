@@ -538,10 +538,13 @@ impl Renderer3d {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        if frame.sky.is_some() {
+        let clouds = self.clouds.shared().1;
+        if self.clouds.active() {
+            self.clouds.draw(&mut pass, self.nature.shared().1, msaa);
+        } else if frame.sky.is_some() {
             self.nature.draw_sky(&mut pass, msaa);
         }
-        self.massive.draw(&mut pass, msaa);
+        self.massive.draw(&mut pass, clouds, msaa);
         self.maille.draw(&mut pass, &self.groups.scene, msaa);
         if let Some(crowd) = &self.crowd {
             crowd.draw_main(&mut pass, &self.groups.scene, msaa);
@@ -550,7 +553,7 @@ impl Renderer3d {
             self.draw_groups(&mut pass, (groups, indirect), false, rt_group, msaa);
         }
         if frame.sky.is_some() {
-            self.nature.draw_grass(&mut pass, frame.grass, msaa);
+            self.nature.draw_grass(&mut pass, clouds, frame.grass, msaa);
         }
     }
 
@@ -619,7 +622,7 @@ impl Renderer3d {
             liquid.draw(
                 gpu,
                 encoder,
-                self.nature.shared().1,
+                (self.nature.shared().1, self.clouds.shared().1),
                 item,
                 &LiquidTargets {
                     depth: &targets.depth,

@@ -110,10 +110,10 @@ pub fn tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "save_scene",
-            description: "Sauvegarde la scène dans un .sescene (chemin relatif au dossier assets). Écraser un fichier existant demande `confirm: true`.",
+            description: "Enregistre la scène. Dans l'éditeur, sans `path` : dans son propre fichier, comme Ctrl+S. `path` : fichier .sescene relatif au dossier assets ; écraser un autre fichier que celui de la scène ouverte demande `confirm: true`.",
             schema: object(
                 json!({ "path": { "type": "string" }, "confirm": { "type": "boolean" } }),
-                &["path"],
+                &[],
             ),
             permission: Scenes,
         },
@@ -380,9 +380,11 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::materials::defs());
     defs.extend(crate::matter::defs());
     defs.extend(crate::fire::defs());
+    defs.extend(crate::living_sky::defs());
     defs.extend(crate::liquid::defs());
     defs.extend(crate::gas::defs());
     defs.extend(crate::heat::defs());
+    defs.extend(crate::electric::defs());
     defs.extend(crate::destruction::defs());
     defs.extend(crate::wind::defs());
     // Phase 42 : lumières et réglage fin des matériaux.

@@ -108,6 +108,33 @@ fn a_thin_dam_holds_then_floods_when_it_is_gone() {
     assert!((volume(&engine, lake) - kept).abs() < 1e-6);
 }
 
+/// De part et d'autre d'un mur mince, chaque côté garde sa hauteur jusqu'au mur.
+#[test]
+fn levels_do_not_mix_across_a_thin_wall() {
+    let mut engine = engine();
+    block(&mut engine, [0.0, -0.5, 0.0], [30.0, 0.5, 10.0]);
+    block(&mut engine, [0.0, 2.0, 0.0], [0.05, 2.0, 11.0]);
+    let pool = |level, x: [f32; 2]| FlowPool {
+        level,
+        min: [x[0], -10.0],
+        max: [x[1], 10.0],
+    };
+    let lake = flow(
+        &mut engine,
+        LiquidFlow {
+            pools: vec![pool(3.0, [-20.0, 0.0]), pool(1.0, [0.0, 20.0])],
+            ..walled([40.0, 20.0], 1.0)
+        },
+    );
+    run(&mut engine, 2.0);
+    let field = engine.world.get::<FlowField>(lake).unwrap();
+    for (x, level) in [(-0.2, 3.0), (-0.9, 3.0), (0.2, 1.0), (0.9, 1.0)] {
+        let here = field.sample(Vec3::new(x, 0.5, 0.3)).unwrap();
+        assert!((here.surface - level).abs() < 1e-3, "{x} : {here:?}");
+        assert!(here.slope.length() < 1e-3, "{x} : {here:?}");
+    }
+}
+
 /// L'eau contourne une maison et passe sous un pont.
 #[test]
 fn water_goes_around_houses_and_under_bridges() {

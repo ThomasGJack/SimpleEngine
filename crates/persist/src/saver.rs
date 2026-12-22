@@ -210,10 +210,16 @@ impl BatchSaver {
     /// Journal impossible à écrire (disque plein) ; les changements restent en attente en
     /// mémoire.
     pub fn commit(&self, records: Vec<PlayerRecord>) -> Result<(), PersistError> {
-        let (seqs, result) = match self.lock_journal().as_mut().map(|j| j.append(&records)) {
+        let (seqs, result) = match self.lock_journal().as_mut() {
             None => (Vec::new(), Ok(())),
-            Some(Ok(seqs)) => (seqs, Ok(())),
-            Some(Err(e)) => (Vec::new(), Err(e)),
+            Some(journal) => match journal.append(&records) {
+                Ok(seqs) => (seqs, Ok(())),
+                // Le journal les garde en mémoire : la base doit pouvoir les confirmer.
+                Err(e) => (
+                    records.iter().map(|r| journal.seq_of(&r.token)).collect(),
+                    Err(e),
+                ),
+            },
         };
         for (i, record) in records.into_iter().enumerate() {
             let seq = seqs.get(i).copied().unwrap_or(0);
@@ -742,6 +748,8 @@ mod tests {
         assert_eq!(saver.load("a").unwrap().unwrap().data, record.data);
         assert_eq!(saver.stats().journaled, 1);
         // Serveur tué pendant la coupure : ce fil n'écrira plus jamais rien en base.
+        // Le système rend ses fichiers et leur verrou.
+        *saver.lock_journal() = None;
         std::mem::forget(saver);
 
         let fresh = Picky::new();

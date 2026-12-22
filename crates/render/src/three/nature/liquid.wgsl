@@ -19,7 +19,8 @@ struct Liquid {
     size: vec4<f32>,
     // xy : courant (m/s) ; z : hauteur des vagues ; w : 1 si la cuve a des parois de verre.
     flow: vec4<f32>,
-    // x : nombre de couches ; liquide qui coule : y : retard de l'image (s), z : 1 s'il mousse.
+    // x : nombre de couches ; étendue : y : épaisseur de glace (m) ; liquide qui coule :
+    // y : retard de l'image (s), z : 1 s'il mousse.
     count: vec4<f32>,
     // Du fond vers la surface : haut (altitude), indice, 1 pour un métal, ligne de la table.
     layers: array<vec4<f32>, 8>,
@@ -104,10 +105,12 @@ fn heat_glow(kelvin: f32) -> vec3<f32> {
     return red * vec3<f32>(1.0, green, blue);
 }
 
-// Lumière diffusée par une surface blanche horizontale, comme pour les objets de la scène.
-fn illumination() -> vec3<f32> {
+// Lumière diffusée par une surface blanche horizontale en `at`, comme pour les objets de la
+// scène.
+fn illumination(at: vec3<f32>) -> vec3<f32> {
     let sun = max(nature.sun.y, 0.0);
     return nature.sun_color.rgb * nature.sun_color.w * sun * (1.0 - fresnel(1.0, 1.333, sun)) / PI
+        * cloud_shadow(at)
         + nature.ambient.rgb;
 }
 
@@ -122,6 +125,11 @@ struct Hit {
 fn environment(dir: vec3<f32>) -> vec3<f32> {
     if nature.ambient.w < 0.5 {
         return nature.fog_color.rgb;
+    }
+    if cloud_data.toward.w > 0.5 {
+        // Les vaguelettes brouillent le reflet : moins de pas suffisent.
+        let ro = vec3<f32>(nature.camera.x, 0.0, nature.camera.z);
+        return max(living_sky(ro, dir, 0.5, true, 40.0), vec3<f32>(0.0));
     }
     return max(sky_radiance(dir), vec3<f32>(0.0));
 }
@@ -418,7 +426,7 @@ fn fs_water(in: WaterOut) -> LiquidOut {
     }
     let to_camera = nature.camera.xyz - in.world;
     let v = normalize(to_camera);
-    let light = illumination();
+    let light = illumination(in.world);
     var out: LiquidOut;
     out.normal = vec4<f32>(n, 2.0);
     var color: vec3<f32>;
@@ -464,7 +472,7 @@ fn fs_water(in: WaterOut) -> LiquidOut {
     if !beads {
         r = normalize(vec3<f32>(r.x, sqrt(r.y * r.y + rough * rough), r.z));
     }
-    color = seen(in.world, r) * f + glitter(layer, n, v, calm) * gloss * gloss;
+    color = seen(in.world, r) * f + glitter(layer, n, v, calm) * gloss * gloss * cloud_shadow(in.world);
     if layer.z < 0.5 {
         let down = refract(-v, n, 1.0 / layer.y);
         // Vers le large, la vraie profondeur de l'endroit ; ailleurs, celle de l'étendue.
@@ -525,8 +533,27 @@ fn fs_water(in: WaterOut) -> LiquidOut {
         // Ce qu'une surface ne reflète pas, elle l'émet (Kirchhoff) ; 0,85 est déjà compté.
         color += heat_glow(surface_kelvin) * select(1.0, (1.0 - f.g) / 0.85, layer.z > 0.5);
     }
-    // Neige au sol : l'eau gèle un peu sur les bords (simple éclaircissement).
-    color = mix(color, vec3<f32>(0.8), nature.params.w * 0.15);
+    let ice = select(liquid.count.y, 0.0, running);
+    if ice > 0.0 {
+        // Phase 162 : la glace prend par plaques, sombre et transparente quand elle est mince,
+        // blanchie par ses bulles en épaississant, puis couverte par la neige.
+        let at = vec3<f32>(in.world.x, 0.0, in.world.z);
+        let patches = fbm(at * 0.23);
+        let fine = fbm(at * 1.7);
+        let taken = smoothstep(0.0, 0.008, ice - patches * 0.02);
+        let cloudy = (1.0 - exp(-ice * 5.0)) * (0.6 + 0.5 * fine);
+        let crack = smoothstep(0.03, 0.0, abs(patches - 0.5)) * 0.35 * smoothstep(0.02, 0.1, ice);
+        var sheet = mix(color, vec3<f32>(0.42, 0.52, 0.58) * light, clamp(cloudy + crack, 0.0, 1.0));
+        let snow = smoothstep(patches * 0.5, patches * 0.5 + 0.5, nature.params.w);
+        // Même blanc que la neige du sol, à peine creusé par le vent ; rien ne se reflète
+        // avant de l'éclairer, contrairement à l'eau.
+        let sun = max(nature.sun.y, 0.0);
+        let direct = nature.sun_color.rgb * nature.sun_color.w * sun / PI * cloud_shadow(in.world);
+        let drift = 0.9 + 0.2 * fbm(at * vec3<f32>(0.35, 1.0, 0.9));
+        let white = vec3<f32>(0.92, 0.94, 0.97) * (direct * drift + nature.ambient.rgb);
+        sheet = mix(sheet, white, snow * smoothstep(0.02, 0.06, ice));
+        color = mix(color, sheet, taken);
+    }
     out.color = vec4<f32>(tonemap(color), 1.0);
     return out;
 }
@@ -590,7 +617,7 @@ fn fs_inside(in: ScreenOut) -> InsideOut {
         path = 1e4;
     }
     let kept = transmission(layer, path);
-    color = color * kept + glow(layer, path) * illumination();
+    color = color * kept + glow(layer, path) * illumination(eye);
     var out: InsideOut;
     out.color = vec4<f32>(tonemap(color), 1.0);
     let hidden = vec4<f32>(0.0, 0.0, 0.0, 1.0 - dot(kept, vec3<f32>(1.0 / 3.0)));
@@ -668,7 +695,7 @@ fn fs_tank(in: TankOut) -> TankPixel {
     let hi = lo + liquid.size.xyz;
     let count = u32(liquid.count.x);
     let surface = select(lo.y, liquid.layers[max(count, 1u) - 1u].x, count > 0u);
-    let light = illumination();
+    let light = illumination(in.world);
     let glass = liquid.flow.w > 0.5;
 
     let entry = max(ray_box(eye, dir, lo, hi).x, 0.0);

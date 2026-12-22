@@ -25,6 +25,8 @@ pub struct Fluid {
     pub surface_tension: Option<f64>,
     /// Contrainte sous laquelle il ne coule pas (Pa) : 0 pour un vrai liquide, 38 pour une boue.
     pub yield_stress: f64,
+    /// Température où il coule (K) : celle de sa densité, 1 300 K et plus pour une lave.
+    pub kelvin: f64,
 }
 
 impl Library {
@@ -52,6 +54,9 @@ impl Library {
             viscosity: self.viscosity(material),
             surface_tension: material.value(Property::SurfaceTension),
             yield_stress: material.value(Property::YieldStress).unwrap_or(0.0),
+            kelvin: material
+                .get(Property::Density)
+                .map_or(293.15, |q| q.temperature),
         })
     }
 

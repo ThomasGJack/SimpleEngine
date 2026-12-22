@@ -114,6 +114,10 @@ incrémentale).
   mais toutes les PR en parallèle.
 - **Essai sans changer la variable** : Actions → CI → Run workflow, champ « runner » =
   `se-interne` (ou `gh workflow run CI --ref <branche> -f runner=se-interne`).
+- **Vérification Vulkan coupée** (`WGPU_VALIDATION=0`, `WGPU_DEBUG=0` dans `ci.yml`) : le SDK Vulkan
+  est installé sur le PC fixe, et wgpu charge sa couche de validation en version de
+  développement. Aucun test ne lit ses messages, et elle porte à 7 s la première compilation des
+  shaders. Pour chercher une erreur Vulkan : lancer le test à la main, sans ces variables.
 - **PC éteint** : les jobs attendent qu'un runner revienne. Vider `SE_RUNNER` renvoie tout chez
   GitHub.
 

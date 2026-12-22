@@ -122,6 +122,53 @@ impl FlowView {
         (x >= 0.0 && z >= 0.0 && x < w as f32 && z < h as f32).then_some((x as u32, z as u32))
     }
 
+    /// `true` si un muret ou une vanne sépare l'eau de deux cases voisines, coins compris.
+    fn is_apart(&self, a: (u32, u32), b: (u32, u32)) -> bool {
+        let along_x = |z: u32| a.0 != b.0 && self.grid.is_walled(a.0.min(b.0), z, 0);
+        let along_z = |x: u32| a.1 != b.1 && self.grid.is_walled(x, a.1.min(b.1), 1);
+        // D'un coin à l'autre, l'eau peut passer d'un côté ou de l'autre.
+        (along_x(a.1) || along_z(b.0)) && (along_z(a.0) || along_x(b.1))
+    }
+
+    /// `true` si l'eau va de `a` à `b` sans passer au sec. La recherche s'arrête au bout de
+    /// quelques milliers de cases : plus loin, deux points n'ont plus rien à se dire.
+    pub(crate) fn joined(&self, a: Vec3, b: Vec3) -> bool {
+        const MOST: usize = 4096;
+        let (Some(from), Some(to)) = (self.cell_at(a), self.cell_at(b)) else {
+            return false;
+        };
+        let wet = |(x, z): (u32, u32)| self.grid.depth(x, z) > 0.0;
+        if !wet(from) || !wet(to) {
+            return false;
+        }
+        let [w, h] = self.grid.size();
+        // Au plus court d'abord : dans une même flaque, la recherche va presque tout droit.
+        let far = |(x, z): (u32, u32)| x.abs_diff(to.0) + z.abs_diff(to.1);
+        let mut open = std::collections::BinaryHeap::from([(std::cmp::Reverse(far(from)), from)]);
+        let mut seen = std::collections::HashSet::from([from]);
+        while let Some((_, (x, z))) = open.pop() {
+            if (x, z) == to {
+                return true;
+            }
+            if seen.len() > MOST {
+                return false;
+            }
+            let around = [
+                (x.wrapping_sub(1), z),
+                (x + 1, z),
+                (x, z.wrapping_sub(1)),
+                (x, z + 1),
+            ];
+            for next in around {
+                let open_way = next.0 < w && next.1 < h && wet(next);
+                if open_way && !self.is_apart((x, z), next) && seen.insert(next) {
+                    open.push((std::cmp::Reverse(far(next)), next));
+                }
+            }
+        }
+        false
+    }
+
     /// Surface et courant en un point, interpolés entre les cases mouillées. `None` au sec.
     #[must_use]
     pub fn sample(&self, p: Vec3) -> Option<FlowSample> {
@@ -139,7 +186,7 @@ impl FlowView {
         for (dx, dz) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
             let x = (x0 + dx).clamp(0.0, (w - 1) as f32) as u32;
             let z = (z0 + dz).clamp(0.0, (h - 1) as f32) as u32;
-            if self.grid.depth(x, z) <= 0.0 {
+            if self.grid.depth(x, z) <= 0.0 || self.is_apart(here, (x, z)) {
                 continue;
             }
             let weight =
@@ -152,7 +199,12 @@ impl FlowView {
             return None;
         }
         let level = |x: Option<u32>, z: Option<u32>| match (x, z) {
-            (Some(x), Some(z)) if x < w && z < h && self.grid.depth(x, z) > 0.0 => {
+            (Some(x), Some(z))
+                if x < w
+                    && z < h
+                    && self.grid.depth(x, z) > 0.0
+                    && !self.is_apart(here, (x, z)) =>
+            {
                 Some(self.grid.surface(x, z))
             }
             _ => None,

@@ -44,6 +44,9 @@ pub struct Exposure {
     pub pilot: bool,
     /// Face collée contre un objet dont le calcul compte déjà l'échange.
     pub covered: bool,
+    /// Face plongée dans une lave ou un métal fondu, à la température de `gas` : sans air, rien
+    /// n'y brûle.
+    pub immersed: bool,
 }
 
 /// Ce qui entoure l'objet.
@@ -241,6 +244,13 @@ pub fn step(
             heat[cell] += across * (ts - tc) * area * dt;
             state.skin[i] = 0.0;
             out.hottest = out.hottest.max(ts);
+            continue;
+        }
+        if e.immersed {
+            let q = (e.gas.0 - tc) / (1.0 / e.gas.1 + 1.0 / across);
+            heat[cell] += q * area * dt;
+            state.skin[i] = 0.0;
+            out.hottest = out.hottest.max(tc + q / across);
             continue;
         }
         if e.covered || source.is_some_and(|s| s.insulated) {

@@ -392,6 +392,26 @@ title = "Wikipedia, Flash point : table des points d'éclair et d'auto-inflammat
 url = "https://en.wikipedia.org/wiki/Flash_point"
 licence = "faits cités"
 
+[source.hyperphysics-resistivity]
+title = "HyperPhysics, Resistivity and Temperature Coefficient at 20 C"
+url = "https://hyperphysics.gsu.edu/hbase/Tables/rstiv.html"
+licence = "faits cités"
+
+[source.wikipedia-resistivity]
+title = "Wikipedia, Electrical resistivity and conductivity : tables des métaux, alliages et eaux"
+url = "https://en.wikipedia.org/wiki/Ohm_metre"
+licence = "faits cités"
+
+[source.allaboutcircuits-alpha]
+title = "All About Circuits, Temperature Coefficients of Resistance"
+url = "https://www.allaboutcircuits.com/textbook/reference/chpt-3/temperature-coefficients-of-resistance/"
+licence = "faits cités"
+
+[source.ellingson-conductivity]
+title = "S. Ellingson, Electromagnetics I, Conductivity of Some Common Materials"
+url = "https://phys.libretexts.org/Courses/Berea_College/Electromagnetics_I/10%3A_Appendices/10.03%3A_Conductivity_of_Some_Common_Materials"
+licence = "faits cités"
+
 [source.simpleengine]
 title = "Réglage choisi par SimpleEngine : ce n'est pas une mesure"
 url = "https://github.com/ThomasGJack/SimpleEngine"

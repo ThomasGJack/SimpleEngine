@@ -97,7 +97,7 @@ fn light_up(meshes: &[Arc<FlowMesh>], radiance: Vec3, lamps: &mut Vec<PointLight
 /// Étendues et cuves prêtes à dessiner ; les positions sont celles de l'image.
 pub(crate) fn surfaces(
     world: &mut World,
-    waters: Vec<(Water, Vec3)>,
+    waters: Vec<(Water, Vec3, f32)>,
     tanks: Vec<(LiquidTank, Vec3)>,
     flows: Vec<FlowPicture>,
     lamps: &mut Vec<PointLight>,
@@ -129,7 +129,8 @@ pub(crate) fn surfaces(
     let mut look = |world: &World, name: &str| looked(world, name).0;
     let mut waters: Vec<WaterSurface> = waters
         .into_iter()
-        .map(|(water, center)| WaterSurface {
+        .map(|(water, center, ice)| WaterSurface {
+            ice,
             center,
             size: Vec2::from(water.size),
             river: water.kind == WaterKind::River,
@@ -173,6 +174,7 @@ pub(crate) fn surfaces(
             size: flow.size,
             river: true,
             wave_height: 0.0,
+            ice: 0.0,
             flow: Vec2::ZERO,
             depth,
             look,

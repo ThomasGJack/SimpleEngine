@@ -84,6 +84,45 @@ fn every_journey_is_tested() {
     assert!(shipped.len() >= 20, "la phase 146 demande 20 parcours");
 }
 
+/// À la taille d'ouverture de la fenêtre, le tutoriel et le dernier bouton de la barre d'outils
+/// sont entièrement visibles.
+#[test]
+fn nothing_is_cut_at_the_starting_size() {
+    for (name, labels) in [
+        (
+            "accueil",
+            &["Commencer le tutoriel", "Ouvrir un projet…"][..],
+        ),
+        ("barre", &["Play", "Build Android", "Déployer"][..]),
+    ] {
+        let steps = if name == "accueil" {
+            r#"{"wait": 3}"#
+        } else {
+            r#"{"click": "Créer le projet"}, {"wait": 5}"#
+        };
+        let journey = Journey::parse(&format!(
+            r#"{{"version": 1, "description": "{name}", "steps": [{steps}]}}"#
+        ))
+        .unwrap();
+        let dir = folder(name);
+        let (report, editor) = journey.play(&dir).unwrap();
+        assert!(report.ok, "{:?}", report.error);
+        for label in labels {
+            let widget = editor
+                .widgets()
+                .iter()
+                .find(|w| w.label == *label)
+                .unwrap_or_else(|| panic!("« {label} » hors de l'écran"));
+            assert!(
+                widget.rect.right() <= editor::journey::WINDOW.0 as f32,
+                "« {label} » coupé : {:?}",
+                widget.rect
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 /// Essai d'un fichier en cours d'écriture (sans `SE_PARCOURS`, ne fait rien).
 #[test]
 fn essai() {

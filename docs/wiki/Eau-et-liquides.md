@@ -39,7 +39,9 @@ end
 
 ## Autres liquides
 
-`liquid` accepte tous les liquides de la bibliothèque : « boue », « lave », « pétrole », « miel »… Chacun coule selon sa densité et sa viscosité. La boue s'arrête sur une pente, la lave luit et éclaire autour d'elle.
+`liquid` accepte tous les liquides de la bibliothèque : « boue », « lave », « pétrole », « miel »… Chacun coule selon sa densité et sa viscosité. La boue s'arrête sur une pente, la lave luit, éclaire autour d'elle, chauffe ce qu'elle touche et enflamme le bois en quelques minutes.
+
+L'eau d'une crue éteint les feux qu'elle recouvre, conduit le courant d'une lampe tombée dedans, étouffe les sons et reçoit l'eau de la glace qui fond.
 
 ## En ligne
 
@@ -49,4 +51,4 @@ Le serveur calcule l'eau et l'envoie : tous les joueurs voient la même crue, po
 
 - Il n'y a qu'une hauteur d'eau à chaque endroit : une étendue ne peut pas inonder deux étages l'un au-dessus de l'autre.
 - Une étendue contient un seul liquide.
-- La lave ne refroidit pas et n'allume rien.
+- La lave ne refroidit pas et ne blesse pas toute seule les personnages : un script peut le faire avec `liquid.at`.

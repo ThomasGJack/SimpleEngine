@@ -88,6 +88,12 @@ fn change(world: &mut World, entity: Entity, key: &str, value: &UiValue) {
 /// Écran impossible à ouvrir.
 pub fn follow_phase(world: &mut World) -> Result<(), String> {
     let Some((entity, game)) = race_game(world) else {
+        // Le jeu de voiture a quitté la scène : ses écrans aussi.
+        if let Some(mut flow) = world.get_non_send_mut::<UiFlow>() {
+            for screen in SCREENS {
+                while flow.close(screen) {}
+            }
+        }
         return Ok(());
     };
     let phase = match world.get::<RaceState>(entity) {

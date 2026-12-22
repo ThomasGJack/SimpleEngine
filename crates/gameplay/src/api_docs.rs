@@ -1140,6 +1140,124 @@ for _, souvenir in lives.recall({ entity = ville.first_resident }).memories do
     log.info(souvenir.sentence)
 end"#,
     ),
+    (
+        "season_set",
+        "{environment: EntityId, date: string, season: string, year_minutes: number, latitude: number, temperature: number, rain: number}",
+        r#"-- Une année entière passe en deux heures de jeu.
+season.set({ climate = "temperate", month = 4, year_minutes = 120 })"#,
+    ),
+    (
+        "season_state",
+        "{date: string, year: number, season: string, year_minutes: number, daylight_hours: number, temperature: {low: number, mean: number, high: number}, rain_mm: number, snow_cm: number, runoff_mm: number, ice: {{water: EntityId, thickness_cm: number, walkable: boolean}}, plants: number, zones: number, zones_waiting: number, animals: number}",
+        r#"season.set({ month = 1 })
+local jour = season.state()
+log.info(jour.date, jour.temperature.mean, "°C")"#,
+    ),
+    (
+        "season_skip",
+        "{date: string, season: string}",
+        r#"season.set({ month = 5 })
+log.info("trois mois plus tard :", season.skip({ days = 90 }).date)"#,
+    ),
+    (
+        "season_forecast",
+        "{days: {{date: string, low: number, high: number, rain_mm: number, snow: boolean}}}",
+        r#"season.set({ month = 5 })
+for _, jour in season.forecast({ days = 3 }).days do
+    log.info(jour.date, jour.low, jour.high, jour.rain_mm)
+end"#,
+    ),
+    (
+        "season_stop",
+        "{season: string}",
+        r#"season.set({ month = 5 })
+season.stop()"#,
+    ),
+    (
+        "plants_create",
+        "{entity: EntityId, plants: number, species: {string}, zones: number}",
+        r#"local foret = plants.create({ kind = "forest", width = 120 })
+log.info(foret.plants, "plantes")"#,
+    ),
+    (
+        "plants_set",
+        "{irrigation: number, soil: string, regrows: boolean, draw_distance: number}",
+        r#"local champ = plants.create({ kind = "field", species = { "corn" }, width = 40 })
+plants.set({ entity = champ.entity, irrigation = 5 })"#,
+    ),
+    (
+        "plants_state",
+        "{entity: EntityId, species: {{species: string, label: string, plants: number, height_m: number, green: number, stage: string, product: string, harvest_kg: number}}, soil_water_percent: number, snow_cm: number, dead_leaves_g_m2: number, grass_g_m2: number, irrigation: number, zones: number}",
+        r#"local champ = plants.create({ kind = "field", species = { "corn" }, width = 40 })
+for _, plante in plants.state({ entity = champ.entity }).species do
+    log.info(plante.label, plante.stage)
+end"#,
+    ),
+    (
+        "plants_water",
+        "{litres: number, zones: number}",
+        r#"local champ = plants.create({ kind = "field", species = { "corn" }, width = 40 })
+plants.water({ entity = champ.entity, mm = 15 })"#,
+    ),
+    (
+        "plants_harvest",
+        "{products: {[string]: number}, total_kg: number}",
+        r#"season.set({ month = 5 })
+local champ = plants.create({ kind = "field", species = { "corn" }, width = 40 })
+season.skip({ days = 120 })
+log.info("récolte :", plants.harvest({ entity = champ.entity }).total_kg, "kg")"#,
+    ),
+    (
+        "plants_cut",
+        "{plants: number, wood_kg: number}",
+        r#"local foret = plants.create({ kind = "forest", width = 60 })
+log.info("bois :", plants.cut({ entity = foret.entity }).wood_kg, "kg")"#,
+    ),
+    (
+        "plants_burn",
+        "{burnt: number}",
+        r#"local foret = plants.create({ kind = "forest", width = 60 })
+plants.burn({ entity = foret.entity, x = 0, z = 0, radius = 15 })"#,
+    ),
+    (
+        "plants_sow",
+        "{plants: number, species: {string}}",
+        r#"local champ = plants.create({ kind = "field", species = { "corn" }, width = 40 })
+plants.sow({ entity = champ.entity, species = { "wheat" } })"#,
+    ),
+    (
+        "plants_species",
+        "{species: {{name: string, label: string, lives: string, height_m: number, per_m2: number, years_to_grow: number, frost_c: number, drought_days: number, product: string}}}",
+        r#"for _, espece in plants.species().species do
+    log.info(espece.name, espece.label)
+end"#,
+    ),
+    (
+        "animals_add",
+        "{entity: EntityId, species: string, count: number}",
+        r#"animals.add({ species = "deer", count = 12 })"#,
+    ),
+    (
+        "animals_state",
+        "{groups: {{entity: EntityId, species: string, count: number, young: number, health: number, born: number, died: number, position: Vec3}}}",
+        r#"animals.add({ species = "sheep", count = 20 })
+for _, groupe in animals.state().groups do
+    log.info(groupe.species, groupe.count)
+end"#,
+    ),
+    (
+        "animals_hunt",
+        "{killed: number, left: number, meat_kg: number, group: EntityId}",
+        r#"local cerfs = animals.add({ species = "deer", count = 12 })
+log.info("viande :", animals.hunt({ entity = cerfs.entity }).meat_kg, "kg")"#,
+    ),
+    (
+        "animals_species",
+        "{species: {{name: string, label: string, lifespan_years: number, young_per_year: number, food_kg_per_day: number, cold_c: number, meat_kg: number, hunts: boolean}}}",
+        r#"for _, espece in animals.species().species do
+    log.info(espece.name, espece.label)
+end"#,
+    ),
 ];
 
 #[cfg(test)]

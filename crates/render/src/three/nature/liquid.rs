@@ -8,6 +8,7 @@ use wgpu::util::DeviceExt;
 
 use super::{DEPTH_FORMAT, FlowMesh, FlowVertex, WaterSurface, depth_state, source};
 use crate::GpuContext;
+use crate::three::clouds::living_source;
 use crate::three::heat_glow;
 use crate::three::post::{
     HDR_FORMAT, INDIRECT_FORMAT, NORMAL_FORMAT, SPECULAR_FORMAT, SceneWrite, scene_targets,
@@ -229,13 +230,23 @@ fn texture_entry(binding: u32, filterable: bool) -> wgpu::BindGroupLayoutEntry {
     }
 }
 
+/// Shader des liquides : ils reflètent aussi les nuages du ciel vivant.
+fn liquid_source() -> String {
+    source(&[&living_source(3), include_str!("liquid.wgsl")].join("\n"))
+}
+
 impl LiquidRenderer {
-    /// `shared` : disposition de l'uniforme du ciel et de la caméra.
-    pub(crate) fn new(gpu: &GpuContext, shared: &wgpu::BindGroupLayout) -> Self {
+    /// `shared` : disposition de l'uniforme du ciel et de la caméra ; `clouds` : celle du groupe
+    /// des nuages (phase 159).
+    pub(crate) fn new(
+        gpu: &GpuContext,
+        shared: &wgpu::BindGroupLayout,
+        clouds: &wgpu::BindGroupLayout,
+    ) -> Self {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("se_render.liquid_shader"),
-            source: wgpu::ShaderSource::Wgsl(source(include_str!("liquid.wgsl")).into()),
+            source: wgpu::ShaderSource::Wgsl(liquid_source().into()),
         });
         let copy_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("se_render.liquid_copy_shader"),
@@ -287,7 +298,12 @@ impl LiquidRenderer {
         };
         let layout = pipeline_layout(
             "se_render.liquid",
-            &[Some(shared), Some(&item_layout), Some(&image_layout)],
+            &[
+                Some(shared),
+                Some(&item_layout),
+                Some(&image_layout),
+                Some(clouds),
+            ],
         );
         let copy = pipeline(
             device,
@@ -344,7 +360,9 @@ impl LiquidRenderer {
             buffers.used = false;
         }
         for w in water {
-            let calm = w.river || w.wave_height <= 0.0;
+            // La glace étouffe la houle.
+            let waves = w.wave_height.max(0.0) * (1.0 - w.ice / 0.03).clamp(0.0, 1.0);
+            let calm = w.river || waves <= 0.0;
             let grid = if calm { 1 } else { WATER_GRID };
             let shape = match &w.flowing {
                 None => Shape::Grid(grid * grid * 6),
@@ -363,8 +381,11 @@ impl LiquidRenderer {
             uniforms.push(LiquidUniform {
                 center: w.center.extend(kind).to_array(),
                 size: [w.size.x, w.depth, w.size.y, grid as f32],
-                flow: [w.flow.x, w.flow.y, w.wave_height.max(0.0), 0.0],
-                count: [1.0, lag, foams, 0.0],
+                flow: [w.flow.x, w.flow.y, waves, 0.0],
+                count: match w.flowing {
+                    Some(_) => [1.0, lag, foams, 0.0],
+                    None => [1.0, w.ice.max(0.0), foams, 0.0],
+                },
                 layers,
             });
         }
@@ -718,7 +739,7 @@ impl LiquidRenderer {
         &self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
-        shared: &wgpu::BindGroup,
+        (shared, clouds): (&wgpu::BindGroup, &wgpu::BindGroup),
         item: Item,
         targets: &LiquidTargets<'_>,
     ) {
@@ -769,6 +790,7 @@ impl LiquidRenderer {
         pass.set_bind_group(0, shared, &[]);
         pass.set_bind_group(1, group, &[]);
         pass.set_bind_group(2, &image_group, &[]);
+        pass.set_bind_group(3, clouds, &[]);
         match item {
             Item::Water(_, inside) => {
                 if inside {

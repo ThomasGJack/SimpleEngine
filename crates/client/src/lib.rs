@@ -30,6 +30,7 @@ pub mod crowd_view;
 pub mod demo;
 mod drops_view;
 pub mod effects3d;
+mod electric_view;
 pub mod flag_view;
 mod flow_view;
 pub mod frame_blend;
@@ -42,8 +43,10 @@ pub mod hud;
 pub mod keys;
 pub mod lamp_view;
 mod liquid_view;
+pub mod living_view;
 #[cfg(feature = "mcp")]
 pub mod mcp_runtime;
+pub mod plants_view;
 pub mod rubble_view;
 // Build de distribution (sans MCP) : même interface, mais le type ne peut pas être construit.
 #[cfg(not(feature = "mcp"))]
@@ -54,6 +57,7 @@ mod model_cache;
 pub mod net_game;
 pub mod net_graph;
 pub mod net_input;
+pub mod net_pad;
 pub mod pacing;
 pub mod pick;
 pub mod player_data;
