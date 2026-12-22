@@ -34,6 +34,7 @@ mod completion;
 mod component;
 mod convert;
 mod debug;
+mod destruction;
 mod error;
 mod events_api;
 mod extension;
