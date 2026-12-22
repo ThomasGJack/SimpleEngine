@@ -28,6 +28,7 @@ mod matter;
 mod particles;
 mod pixel;
 mod profiler;
+mod sky;
 mod smoke_fire;
 mod talk;
 pub use brain::BrainPanel;
@@ -267,6 +268,8 @@ pub struct EditorUi {
     matter: matter::MatterPicker,
     /// Recherche de la section « Liquide réel ».
     liquid: liquid::LiquidPicker,
+    /// Section « Ciel et météo ».
+    sky: sky::SkySection,
     json_buffers: std::collections::HashMap<(u64, String), String>,
     /// Valeur d'origine de chaque éditeur JSON : tant que le texte n'a pas été
     /// modifié, il suit la valeur vivante (utile pendant la lecture).
@@ -401,6 +404,7 @@ impl Default for EditorUi {
             hierarchy_filter: String::new(),
             matter: matter::MatterPicker::default(),
             liquid: liquid::LiquidPicker::default(),
+            sky: sky::SkySection::default(),
             json_buffers: std::collections::HashMap::new(),
             json_bases: std::collections::HashMap::new(),
             transform_drag: TransformDrag::default(),
@@ -2073,6 +2077,7 @@ impl Viewer<'_> {
         ui.add_space(6.0);
         self.matter_ui(ui, id, entity);
         self.liquid_ui(ui, id, entity);
+        self.sky_ui(ui, id, entity);
 
         let mut remove = None;
         for (name, value) in inspector_order(&components) {

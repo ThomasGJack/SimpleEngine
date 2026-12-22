@@ -68,17 +68,24 @@ fn wet_corner(i: vec2<f32>) -> f32 {
     return fract(sin(dot(i, vec2<f32>(12.9898, 78.233))) * 43758.547);
 }
 
-// Aspect d'une surface sous la pluie. L'eau comble les creux : la lumière rebondit sous le film
-// et se fait absorber plus souvent, donc la couleur s'assombrit (Lekner et Dorf, 1988).
+// Couleur d'une matière poreuse mouillée. L'eau entre les grains renvoie la lumière vers l'avant
+// (asymétrie 0,5 au lieu de 0) : elle s'enfonce, rebondit plus et ressort moins (Twomey, Bohren
+// et Mergenthaler, 1986). Un gris à 30 % tombe à 20 %, un bitume à 10 % tombe à 5,5 %.
+fn soaked_color(dry: vec3<f32>) -> vec3<f32> {
+    let depth = (1.0 - dry) / (1.0 + dry);
+    let absorbed = depth * depth;
+    let wet = sqrt(absorbed / (0.5 + 0.5 * absorbed));
+    return (1.0 - wet) / (1.0 + wet);
+}
+
+// Aspect d'une surface sous la pluie.
 fn wet_surface(p: vec3<f32>, n: vec3<f32>, base: vec3<f32>, roughness: f32, metallic: f32) -> WetSurface {
     let wet = ground_wet(p) * smoothstep(-0.2, 0.6, n.y);
     if wet < 0.002 {
         return WetSurface(base, roughness, 0.0);
     }
     let porous = clamp((roughness - 0.35) / 0.4, 0.0, 1.0) * (1.0 - metallic);
-    // Eau : 4 % reflétés à l'entrée ; 46 % de la lumière diffusée ne ressort pas du film.
-    let absorbed = 0.96 * (1.0 - base) / (1.0 - 0.46 * base);
-    let soaked = min(1.0 - absorbed, base);
+    let soaked = soaked_color(clamp(base, vec3<f32>(0.0), vec3<f32>(1.0)));
     let film = smoothstep(0.0, 0.5, wet);
     var out = WetSurface(mix(base, soaked, film * porous), mix(roughness, min(roughness, 0.25), film * 0.75), 0.0);
     // Flaques dans les creux, quand le sol ne boit plus.

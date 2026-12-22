@@ -6,7 +6,7 @@
 //! Sur un serveur, le changement part chez tous les clients au tick suivant.
 
 use se_command::{Command, EntityId, assign_ids, id_of};
-use se_ecs::{Environment, Season, Weather};
+use se_ecs::{Environment, LivingSky, Season, Weather};
 use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, arg_str, json_text};
@@ -138,6 +138,12 @@ impl ToolContext<'_> {
                 let components = [
                     ("Name".to_owned(), json!("environnement")),
                     ("Environment".to_owned(), value),
+                    // Une scène neuve reçoit un ciel vivant (phase 159) ; les anciennes gardent
+                    // le leur jusqu'à `set_sky` ou `add_weather`.
+                    (
+                        "LivingSky".to_owned(),
+                        serde_json::to_value(LivingSky::default()).map_err(|e| e.to_string())?,
+                    ),
                 ]
                 .into_iter()
                 .collect();

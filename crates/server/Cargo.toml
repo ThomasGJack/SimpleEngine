@@ -51,6 +51,7 @@ se_assets.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+se_sky.workspace = true
 se_input.workspace = true
 # Phase 108 : modèle « Arène multijoueur » joué sur le vrai serveur.
 se_starter.workspace = true
