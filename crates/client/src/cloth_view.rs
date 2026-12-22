@@ -149,7 +149,7 @@ impl ClothSystem {
         cloth: &Cloth,
         key: String,
     ) -> Result<ClothState> {
-        let mut data = ModelData::from_glb_file(self.asset_root.join(model_path))?;
+        let mut data = ModelData::from_glb_file(se_core::asset_path(&self.asset_root, model_path))?;
         let skeleton = data.skeleton.clone();
         let mesh = data
             .meshes

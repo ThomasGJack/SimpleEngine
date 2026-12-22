@@ -804,6 +804,7 @@ dependencies = [
  "image 0.25.9",
  "mlua",
  "se_anim",
+ "se_assetpipe",
  "se_assets",
  "se_audio",
  "se_brain",
@@ -812,6 +813,7 @@ dependencies = [
  "se_chat",
  "se_cine",
  "se_cloth",
+ "se_combat",
  "se_command",
  "se_core",
  "se_debug",
@@ -840,6 +842,7 @@ dependencies = [
  "se_ui",
  "se_vehicle",
  "se_voice",
+ "se_walk",
  "se_xr",
  "serde",
  "serde_json",
@@ -1030,8 +1033,6 @@ dependencies = [
  "block2 0.6.2",
  "coreaudio-rs",
  "dasp_sample",
- "futures-channel",
- "futures-util",
  "jni",
  "js-sys",
  "libc",
@@ -1047,8 +1048,6 @@ dependencies = [
  "objc2-core-audio-types",
  "objc2-core-foundation",
  "objc2-foundation 0.3.2",
- "wasm-bindgen",
- "wasm-bindgen-futures",
  "web-sys",
  "windows",
  "windows-core",
@@ -1536,11 +1535,13 @@ dependencies = [
  "image 0.25.9",
  "pollster",
  "se_anim",
+ "se_assetpipe",
  "se_audio",
  "se_brain",
  "se_build",
  "se_cine",
  "se_collab",
+ "se_combat",
  "se_command",
  "se_core",
  "se_debug",
@@ -2884,7 +2885,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "92df3bfdb0c2f061c5899695d1c1c8616b427005970f4b7fb129f587435b4644"
 dependencies = [
  "atomic-arena",
- "cpal",
  "glam 0.34.3",
  "mint",
  "pastey",
@@ -5049,6 +5049,7 @@ dependencies = [
  "se_command",
  "se_core",
  "se_ecs",
+ "se_physics",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -5089,6 +5090,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bevy_ecs",
+ "cpal",
  "glam 0.34.3",
  "image 0.25.9",
  "kira",
@@ -5114,6 +5116,7 @@ dependencies = [
  "se_nav",
  "se_populate",
  "se_script",
+ "se_senses",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -5127,6 +5130,8 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "se_assetpipe",
+ "se_compat",
+ "se_core",
  "se_render",
  "serde",
  "serde_json",
@@ -5145,6 +5150,7 @@ dependencies = [
  "se_core",
  "se_ecs",
  "se_nav",
+ "se_physics",
  "se_render",
  "se_terrain",
  "serde",
@@ -5230,6 +5236,9 @@ version = "0.1.0"
 dependencies = [
  "bevy_ecs",
  "glam 0.34.3",
+ "se_anim",
+ "se_command",
+ "se_core",
  "se_ecs",
  "se_net",
  "se_physics",
@@ -5244,6 +5253,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "bevy_ecs",
+ "glam 0.34.3",
  "se_core",
  "se_ecs",
  "se_matter",
@@ -5263,6 +5273,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_compat"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "toml",
+]
+
+[[package]]
 name = "se_core"
 version = "0.1.0"
 dependencies = [
@@ -5272,7 +5292,9 @@ dependencies = [
  "se_ecs",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "thiserror 2.0.21",
+ "toml",
 ]
 
 [[package]]
@@ -5310,6 +5332,7 @@ version = "0.1.0"
 dependencies = [
  "bevy_ecs",
  "glam 0.34.3",
+ "se_compat",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -5346,7 +5369,10 @@ dependencies = [
  "se_command",
  "se_core",
  "se_ecs",
+ "se_nav",
+ "se_physics",
  "se_script",
+ "se_senses",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -5403,6 +5429,7 @@ dependencies = [
  "se_gameplay",
  "se_nav",
  "se_net",
+ "se_physics",
  "se_populate",
  "se_vehicle",
  "serde",
@@ -5456,8 +5483,10 @@ dependencies = [
  "se_building",
  "se_character",
  "se_cine",
+ "se_combat",
  "se_command",
  "se_community",
+ "se_compat",
  "se_core",
  "se_debug",
  "se_deploy",
@@ -5479,6 +5508,7 @@ dependencies = [
  "se_resources",
  "se_script",
  "se_script_api",
+ "se_senses",
  "se_shader",
  "se_store",
  "se_terrain",
@@ -5751,6 +5781,7 @@ dependencies = [
  "notify",
  "se_anim",
  "se_command",
+ "se_compat",
  "se_core",
  "se_ecs",
  "se_i18n",
@@ -5775,7 +5806,25 @@ dependencies = [
  "se_net",
  "se_physics",
  "se_script",
+ "se_senses",
  "se_ui",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "se_senses"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_audio",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_nav",
+ "se_physics",
+ "se_script",
  "serde",
  "serde_json",
 ]
@@ -5834,7 +5883,9 @@ dependencies = [
  "bevy_ecs",
  "glam 0.34.3",
  "image 0.25.9",
+ "se_core",
  "se_ecs",
+ "se_physics",
  "se_render",
  "se_world",
  "serde",
@@ -5879,6 +5930,7 @@ dependencies = [
  "bevy_ecs",
  "glam 0.34.3",
  "se_color",
+ "se_core",
  "se_render",
  "serde",
  "serde_json",
@@ -5905,6 +5957,7 @@ dependencies = [
  "se_core",
  "se_ecs",
  "se_net",
+ "se_physics",
  "se_terrain",
  "serde",
  "serde_json",
@@ -5927,6 +5980,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_walk"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_core",
+ "se_ecs",
+ "se_net",
+ "se_physics",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "se_web"
 version = "0.1.0"
 dependencies = [
@@ -5937,8 +6004,10 @@ dependencies = [
  "renet2",
  "renet2_netcode",
  "se_ecs",
+ "se_living_city",
  "se_net",
  "se_render",
+ "se_walk",
  "serde",
  "serde_json",
  "url",
@@ -6118,8 +6187,10 @@ dependencies = [
  "anyhow",
  "bevy_ecs",
  "client",
+ "editor",
  "glam 0.34.3",
  "image 0.25.9",
+ "renet2_netcode",
  "se_admin",
  "se_anim",
  "se_assets",
@@ -6129,11 +6200,13 @@ dependencies = [
  "se_chat",
  "se_combat",
  "se_command",
+ "se_compat",
  "se_core",
  "se_debug",
  "se_deploy",
  "se_ecs",
  "se_gameplay",
+ "se_input",
  "se_living_city",
  "se_lobby",
  "se_mcp",
@@ -6149,8 +6222,11 @@ dependencies = [
  "se_script_api",
  "se_shard",
  "se_starter",
+ "se_terrain",
  "se_vehicle",
  "se_voice",
+ "se_walk",
+ "se_web",
  "se_xr",
  "serde",
  "serde_json",
@@ -6635,6 +6711,12 @@ name = "strsim"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
+
+[[package]]
+name = "structured-zstd"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f781d7a4b17e058535872a45177501004415aa83dc28bcef77200ca3add993da"
 
 [[package]]
 name = "subtle"
@@ -8587,29 +8669,8 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 [[package]]
 name = "zstd"
 version = "0.14.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "465cb081cac3a28a84ef547702dba1fe0f4a9f22e4e57a0b675ceee028c2af80"
 dependencies = [
- "zstd-safe",
-]
-
-[[package]]
-name = "zstd-safe"
-version = "8.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9b09bddd92c53b91833f4df03e0ea07e02d8367cfcd15a3b9acda94fc273f793"
-dependencies = [
- "zstd-sys",
-]
-
-[[package]]
-name = "zstd-sys"
-version = "2.2.0+zstd.1.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c3f4089cda6dda4dc43c43dd9f8964140064fd2f752f3da46c3a483c3c175160"
-dependencies = [
- "cc",
- "pkg-config",
+ "structured-zstd",
 ]
 
 [[package]]

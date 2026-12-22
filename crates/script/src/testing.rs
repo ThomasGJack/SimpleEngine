@@ -257,6 +257,7 @@ fn run_file(
 
     let mut world = World::new();
     let mut logs = ScriptLogs::default();
+    let compat = crate::compat_api::Compat::default();
     let load = (|| -> mlua::Result<Vec<(String, Function)>> {
         env.raw_set("use_script", use_script_fn(&lua, root, &api)?)?;
         lua.load(PRELUDE)
@@ -270,6 +271,7 @@ fn run_file(
             current: std::cell::RefCell::new(rel.to_owned()),
             entity: std::cell::Cell::new(None),
             has_function: &|_, _| Ok(()),
+            compat: &compat,
         };
         with_api(&lua, &api, &ctx, || {
             lua.load(&source)
@@ -323,6 +325,7 @@ fn run_file(
             current: std::cell::RefCell::new(rel.to_owned()),
             entity: std::cell::Cell::new(None),
             has_function: &|_, _| Ok(()),
+            compat: &compat,
         };
         let result = with_api(&lua, &api, &ctx, || f.call::<()>(())).and_then(|r| r);
         let case = match result {

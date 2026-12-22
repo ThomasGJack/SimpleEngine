@@ -1,7 +1,9 @@
 //! Entrées, audio et traductions du jeu pour les scripts Luau (phase 7).
 //!
 //! Le projet fournit (facultatif) `assets/input.toml` et `assets/i18n/<langue>.json`.
-//! À chaque image : clavier + manettes → actions → ressource [`ScriptActions`] ;
+//! À chaque image : clavier, souris et manettes → actions de chaque joueur de l'écran →
+//! ressource [`ScriptActions`] (phase 131 : contextes, touches choisies par le joueur gardées
+//! dans son dossier, vibrations) ;
 //! après les ticks : demandes `audio.*` des scripts ([`ScriptAudio`]) → `se_audio`.
 //! La carte son n'est ouverte qu'au premier son demandé.
 
@@ -10,24 +12,40 @@ use std::time::{Duration, Instant, SystemTime};
 
 use bevy_ecs::world::World;
 use se_audio::{
-    AudioEmitter, AudioEngine, Bus, MUSIC_CONFIG_FILE, MusicDirector, MusicTrigger, SpatialAudio,
-    load_music_director,
+    AudioEmitter, AudioEngine, MIXER_CONFIG_FILE, MUSIC_CONFIG_FILE, MixDirector, MusicDirector,
+    MusicTrigger, SpatialAudio, load_mix_director, load_music_director,
 };
 use se_i18n::Translator;
-use se_input::{Gamepads, InputMap, InputState};
-use se_script::{AudioRequest, ScriptActions, ScriptAudio, ScriptI18n};
-use winit::event::KeyEvent;
+use se_input::{
+    Binding, Capture, Gamepads, InputDevice, InputMap, InputState, LocalPlayers, PadChange,
+};
+use se_script::{AudioRequest, InputRequest, ScriptActions, ScriptAudio, ScriptI18n};
+use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta};
+use winit::keyboard::PhysicalKey;
 
 /// Fichier des actions, relatif aux assets.
 pub const INPUT_FILE: &str = "input.toml";
+/// Touches et réglages choisis par le joueur, dans son dossier de données.
+pub const USER_INPUT_FILE: &str = "input_user.toml";
 /// Dossier des traductions, relatif aux assets.
 pub const I18N_DIR: &str = "i18n";
+
+/// Entrées du jeu : joueurs de l'écran, manettes, choix de touche en cours.
+struct GameInput {
+    players: LocalPlayers,
+    /// Carte du jeu, sans les choix du joueur.
+    base: InputMap,
+    pads: Gamepads,
+    /// Joueur et action dont on attend la nouvelle touche.
+    rebinding: Option<(u8, String)>,
+}
 
 /// Entrées, audio et traductions d'un jeu en cours.
 pub struct GameIo {
     assets: PathBuf,
-    input: Option<InputState>,
-    gamepads: Option<Gamepads>,
+    /// Dossier des données du joueur (`None` : ses touches ne sont pas gardées).
+    user_dir: Option<PathBuf>,
+    input: Option<GameInput>,
     audio: Option<AudioEngine>,
     audio_failed: bool,
     spatial: SpatialAudio,
@@ -46,8 +64,8 @@ impl GameIo {
     pub fn load(world: &mut World, assets: &Path) -> Self {
         let mut io = Self {
             assets: assets.to_path_buf(),
+            user_dir: None,
             input: None,
-            gamepads: None,
             audio: None,
             audio_failed: false,
             spatial: SpatialAudio::new(),
@@ -67,22 +85,7 @@ impl GameIo {
         let input_path = self.assets.join(INPUT_FILE);
         if input_path.exists() {
             match InputMap::load(&input_path) {
-                Ok(map) => {
-                    let names: Vec<String> = map.actions().map(str::to_owned).collect();
-                    self.messages.push(format!(
-                        "entrées : {} action(s) ({})",
-                        names.len(),
-                        names.join(", ")
-                    ));
-                    world.insert_resource(ScriptActions::new(names));
-                    match &mut self.input {
-                        Some(state) => state.set_map(map),
-                        None => self.input = Some(InputState::new(map)),
-                    }
-                    if self.gamepads.is_none() {
-                        self.gamepads = Some(Gamepads::new());
-                    }
-                }
+                Ok(map) => self.use_map(world, map),
                 Err(err) => self.messages.push(err.to_string()),
             }
         }
@@ -117,6 +120,7 @@ impl GameIo {
         if !world.contains_resource::<ScriptAudio>() {
             world.insert_resource(ScriptAudio::default());
         }
+        self.load_console(world);
         match load_music_director(world, &self.assets) {
             Ok(true) => {
                 if let Some(d) = world.get_resource::<MusicDirector>() {
@@ -132,11 +136,92 @@ impl GameIo {
         }
     }
 
+    /// Console de mixage (phase 128) : `audio/mixer.toml`, ou celle par défaut.
+    fn load_console(&mut self, world: &mut World) {
+        if let Err(err) = load_mix_director(world, &self.assets) {
+            self.messages.push(err.to_string());
+            if !world.contains_resource::<MixDirector>() {
+                world.insert_resource(MixDirector::default());
+            }
+        }
+        let Some(config) = world
+            .get_resource::<MixDirector>()
+            .map(|d| d.config().clone())
+        else {
+            return;
+        };
+        if let Some(mut audio) = world.get_resource_mut::<ScriptAudio>() {
+            audio.set_console(
+                config.buses.into_iter().map(|b| b.name).collect(),
+                config.mixes.into_iter().map(|m| m.name).collect(),
+            );
+        }
+    }
+
+    /// Dossier des données du joueur : ses touches y sont relues et gardées.
+    pub fn set_user_dir(&mut self, world: &mut World, dir: PathBuf) {
+        self.user_dir = Some(dir);
+        if let Some(base) = self.input.as_ref().map(|i| i.base.clone()) {
+            self.use_map(world, base);
+        }
+    }
+
+    /// Prend la carte du jeu, y applique les choix du joueur et prévient les scripts.
+    fn use_map(&mut self, world: &mut World, base: InputMap) {
+        let mut map = base.clone();
+        if let Some(path) = self.user_dir.as_ref().map(|d| d.join(USER_INPUT_FILE))
+            && path.exists()
+        {
+            match InputMap::load(&path) {
+                Ok(user) => map.overlay(&user),
+                Err(err) => self
+                    .messages
+                    .push(format!("touches du joueur ignorées : {err}")),
+            }
+        }
+        let names: Vec<&str> = map.actions().collect();
+        let contexts: Vec<&str> = map.contexts().map(|(n, _)| n).collect();
+        self.messages.push(format!(
+            "entrées : {} action(s) ({}){}{}",
+            names.len(),
+            names.join(", "),
+            if contexts.is_empty() {
+                String::new()
+            } else {
+                format!(", contextes : {}", contexts.join(", "))
+            },
+            match map.settings().players {
+                1 => String::new(),
+                n => format!(", {n} joueurs sur cet écran"),
+            }
+        ));
+        let first = self.input.is_none();
+        let input = self.input.get_or_insert_with(|| GameInput {
+            players: LocalPlayers::new(map.clone()),
+            base: base.clone(),
+            pads: Gamepads::new(),
+            rebinding: None,
+        });
+        let new_count = first || input.base.settings().players != base.settings().players;
+        input.base = base;
+        input.players.set_map(&map);
+        if !world.contains_resource::<ScriptActions>() {
+            world.insert_resource(ScriptActions::default());
+        }
+        if let Some(mut actions) = world.get_resource_mut::<ScriptActions>() {
+            describe_map(&map, &mut actions);
+            if new_count {
+                actions.set_player_count(input.players.count());
+            }
+        }
+    }
+
     /// Date de modification la plus récente d'`input.toml`, des traductions et de l'accessibilité.
     fn files_stamp(&self) -> Option<SystemTime> {
         let mut files = vec![
             self.assets.join(INPUT_FILE),
             self.assets.join(MUSIC_CONFIG_FILE),
+            self.assets.join(MIXER_CONFIG_FILE),
             self.assets.join(se_ui::ACCESSIBILITY_FILE),
         ];
         if let Ok(entries) = std::fs::read_dir(self.assets.join(I18N_DIR)) {
@@ -173,36 +258,223 @@ impl GameIo {
     /// Événement clavier de la fenêtre.
     pub fn handle_key_event(&mut self, event: &KeyEvent) {
         if let Some(input) = &mut self.input {
-            input.handle_key_event(event);
+            input.players.handle_key_event(event);
         }
+    }
+
+    /// Bouton de souris de la fenêtre.
+    pub fn handle_mouse_button(&mut self, button: MouseButton, state: ElementState) {
+        if let Some(input) = &mut self.input {
+            input.players.handle_mouse_button(button, state);
+        }
+    }
+
+    /// Molette de la fenêtre.
+    pub fn handle_scroll(&mut self, delta: MouseScrollDelta) {
+        if let Some(input) = &mut self.input {
+            input.players.handle_scroll(delta);
+        }
+    }
+
+    /// Mouvement brut de la souris (vers la droite, vers le bas).
+    pub fn move_mouse(&mut self, right: f32, down: f32) {
+        if let Some(input) = &mut self.input {
+            input.players.move_mouse(right, down);
+        }
+    }
+
+    /// Le jeu utilise cette touche : elle ne doit pas servir de raccourci à la fenêtre.
+    #[must_use]
+    pub fn uses_key(&self, event: &KeyEvent) -> bool {
+        let PhysicalKey::Code(code) = event.physical_key else {
+            return false;
+        };
+        let name = format!("{code:?}");
+        self.uses(|b| matches!(b, Binding::Key(k) if *k == name))
+    }
+
+    /// Le jeu utilise la molette.
+    #[must_use]
+    pub fn uses_wheel(&self) -> bool {
+        self.uses(|b| matches!(b, Binding::Wheel(_)))
+    }
+
+    fn uses(&self, test: impl Fn(&Binding) -> bool) -> bool {
+        self.input.as_ref().is_some_and(|input| {
+            let map = input.players.map();
+            map.actions().any(|a| {
+                map.contexts()
+                    .map(|(name, _)| Some(name))
+                    .chain([None])
+                    .any(|c| map.bindings_in(c, a).iter().any(&test))
+            })
+        })
+    }
+
+    /// La souris doit être cachée et gardée dans la fenêtre : demande d'un script, sinon
+    /// contexte du premier joueur.
+    #[must_use]
+    pub fn wants_mouse_capture(&self, world: &World) -> bool {
+        let Some(input) = &self.input else {
+            return false;
+        };
+        world
+            .get_resource::<ScriptActions>()
+            .and_then(|a| a.capture_mouse)
+            .unwrap_or_else(|| {
+                input
+                    .players
+                    .player(1)
+                    .is_some_and(InputState::wants_mouse_capture)
+            })
     }
 
     /// Relâche toutes les entrées (perte de focus).
     pub fn release_all(&mut self, world: &mut World) {
         if let Some(input) = &mut self.input {
-            input.release_all();
+            input.players.release_all();
         }
         if let Some(mut actions) = world.get_resource_mut::<ScriptActions>() {
             actions.release_all();
         }
     }
 
-    /// Avant les ticks : manettes, puis actions → [`ScriptActions`].
-    pub fn before_ticks(&mut self, world: &mut World) {
+    /// Avant les ticks : demandes des scripts, manettes, puis actions → [`ScriptActions`].
+    /// `elapsed` est la durée de jeu que ces ticks vont couvrir (vitesse de visée au stick).
+    pub fn before_ticks(&mut self, world: &mut World, elapsed: Duration) {
         self.reload_if_changed(world);
         let Some(input) = &mut self.input else {
             return;
         };
-        if let Some(pads) = &mut self.gamepads {
-            pads.poll(input);
-        }
-        input.update();
         let Some(mut actions) = world.get_resource_mut::<ScriptActions>() else {
             return;
         };
+        input.players.set_count(actions.player_count());
+        for change in input.pads.poll_players(&mut input.players) {
+            let (pad, text) = match change {
+                PadChange::Joined(pad, player) => (pad, format!("branchée : joueur {player}")),
+                PadChange::Left(pad, player) => {
+                    (pad, format!("débranchée : joueur {player} en attente"))
+                }
+            };
+            let name = input.pads.name(pad).unwrap_or_default();
+            self.messages.push(format!("manette {name} {text}"));
+        }
+        for player in 1..=input.players.count() {
+            let context = actions.player(player).ok().and_then(|p| p.context.clone());
+            if let (Some(context), Some(state)) = (context, input.players.player_mut(player))
+                && state.context() != Some(context.as_str())
+                && let Err(err) = state.set_context(&context)
+            {
+                self.messages.push(err);
+            }
+        }
+        for request in actions.drain_requests() {
+            let base = input.base.clone();
+            let mut map = input.players.map().clone();
+            match request {
+                InputRequest::Rebind { action, player } => {
+                    if let Some(state) = input.players.player_mut(player) {
+                        state.listen();
+                        input.rebinding = Some((player, action));
+                    }
+                    continue;
+                }
+                InputRequest::CancelRebind => {
+                    if let Some((player, _)) = input.rebinding.take()
+                        && let Some(state) = input.players.player_mut(player)
+                    {
+                        state.stop_listening();
+                    }
+                    continue;
+                }
+                InputRequest::ResetBindings => map = base,
+                InputRequest::MouseSensitivity(value) => {
+                    let mut settings = map.settings();
+                    settings.mouse_sensitivity = value;
+                    if let Err(err) = map.set_settings(settings) {
+                        self.messages.push(err);
+                        continue;
+                    }
+                }
+            }
+            input.players.set_map(&map);
+            describe_map(&map, &mut actions);
+            save_user_map(self.user_dir.as_deref(), &map, input, &mut self.messages);
+        }
+        input.players.advance(elapsed.as_secs_f32());
+        if let Some((player, action)) = input.rebinding.clone()
+            && let Some(capture) = input
+                .players
+                .player_mut(player)
+                .and_then(InputState::take_captured)
+        {
+            input.rebinding = None;
+            if let Capture::Chosen(binding) = capture {
+                let mut map = input.players.map().clone();
+                let context = input
+                    .players
+                    .player(player)
+                    .and_then(|s| s.context().map(str::to_owned));
+                // L'action peut appartenir à un autre contexte que celui en cours (menu).
+                let owner = context
+                    .filter(|c| !map.bindings_in(Some(c), &action).is_empty())
+                    .or_else(|| {
+                        map.contexts()
+                            .find(|(name, _)| !map.bindings_in(Some(name), &action).is_empty())
+                            .filter(|_| map.bindings_in(None, &action).is_empty())
+                            .map(|(name, _)| name.to_owned())
+                    });
+                match map.rebind(owner.as_deref(), &action, binding.clone()) {
+                    Ok(done) => {
+                        self.messages.push(format!(
+                            "« {action} » : {binding}{}",
+                            done.swapped_with
+                                .map(|o| format!(" (échangée avec « {o} »)"))
+                                .unwrap_or_default()
+                        ));
+                        input.players.set_map(&map);
+                        describe_map(&map, &mut actions);
+                        save_user_map(self.user_dir.as_deref(), &map, input, &mut self.messages);
+                    }
+                    Err(err) => self.messages.push(err),
+                }
+            }
+        }
+        let rebinding = input.rebinding.as_ref().map(|(_, action)| action.clone());
+        if actions.rebinding != rebinding {
+            actions.rebinding = rebinding;
+        }
         let names: Vec<String> = actions.known().map(str::to_owned).collect();
-        for name in names {
-            actions.record(&name, input.pressed(&name), input.value(&name));
+        for player in 1..=input.players.count() {
+            let device = if input.players.has_device(player) {
+                match input.players.player(player).map(InputState::last_device) {
+                    _ if player > 1 => "gamepad",
+                    Some(InputDevice::Gamepad) => "gamepad",
+                    _ => "keyboard",
+                }
+            } else {
+                "none"
+            };
+            let (Some(state), Ok(seen)) =
+                (input.players.player(player), actions.player_mut(player))
+            else {
+                continue;
+            };
+            if seen.device != device {
+                device.clone_into(&mut seen.device);
+            }
+            for name in &names {
+                seen.record(name, state.pressed(name), state.value(name));
+                seen.record_motion(name, state.motion(name));
+            }
+        }
+        for rumble in actions.drain_rumbles() {
+            for pad in input.players.pads_of(rumble.player) {
+                input
+                    .pads
+                    .rumble(pad, rumble.strong, rumble.weak, rumble.seconds);
+            }
         }
     }
 
@@ -213,8 +485,10 @@ impl GameIo {
             .get_resource_mut::<ScriptAudio>()
             .map(|mut q| q.drain())
             .unwrap_or_default();
-        let spatial = has_spatial_audio(world);
-        if (requests.is_empty() && !spatial) || self.audio_failed {
+        // Des voix en cours continuent d'être suivies : leur source a pu disparaître.
+        let spatial = has_spatial_audio(world) || self.spatial.has_voices();
+        let idle = requests.is_empty() && !spatial && self.audio.is_none();
+        if idle || self.audio_failed {
             return;
         }
         if self.audio.is_none() {
@@ -230,19 +504,33 @@ impl GameIo {
         let Some(audio) = &mut self.audio else {
             return;
         };
+        self.messages
+            .extend(self.spatial.sync_console(world, audio));
         for request in requests {
             let result = match request {
-                AudioRequest::Play { bus, path } => bus
-                    .parse::<Bus>()
-                    .and_then(|bus| audio.play(bus, self.assets.join(path))),
-                AudioRequest::Music { path } => audio.play_music(self.assets.join(path)),
+                AudioRequest::Play { bus, path } => audio
+                    .bus(&bus)
+                    .and_then(|bus| audio.play(bus, se_core::asset_path(&self.assets, &path))),
+                AudioRequest::Music { path } => {
+                    audio.play_music(se_core::asset_path(&self.assets, &path))
+                }
                 AudioRequest::StopMusic => {
                     audio.stop_music();
                     Ok(())
                 }
-                AudioRequest::Volume { bus, volume } => bus.parse::<Bus>().map(|bus| {
+                AudioRequest::Volume { bus, volume } => audio.bus(&bus).map(|bus| {
                     audio.set_volume(bus, volume);
                 }),
+                AudioRequest::Mix { mix, fade_secs } => {
+                    match (world.get_resource_mut::<MixDirector>(), mix) {
+                        (Some(mut d), Some(mix)) => d.request(&mix, fade_secs),
+                        (Some(mut d), None) => {
+                            d.release(fade_secs);
+                            Ok(())
+                        }
+                        (None, _) => Ok(()),
+                    }
+                }
                 AudioRequest::MusicState {
                     state,
                     hold_secs,
@@ -270,6 +558,12 @@ impl GameIo {
             .last_audio_sync
             .map_or(0.0, |t| now.duration_since(t).as_secs_f32().min(0.25));
         self.last_audio_sync = Some(now);
+        // Relu ici : une demande de musique vient peut-être de l'activer.
+        if !spatial && !has_spatial_audio(world) {
+            let warnings = self.spatial.sync_mix(world, audio, dt);
+            self.messages.extend(warnings);
+            return;
+        }
         let report = self.spatial.sync(world, audio, &self.assets, dt);
         if let Some(change) = report.music_change {
             self.messages
@@ -290,7 +584,25 @@ impl GameIo {
         }
         self.last_audio_sync = None;
         self.release_all(world);
+        if let Some(input) = &mut self.input {
+            if let Some((player, _)) = input.rebinding.take()
+                && let Some(state) = input.players.player_mut(player)
+            {
+                state.stop_listening();
+            }
+            for pad in (1..=input.players.count()).flat_map(|p| input.players.pads_of(p)) {
+                input.pads.rumble(pad, 0.0, 0.0, 0.0);
+            }
+            if let Some(mut actions) = world.get_resource_mut::<ScriptActions>() {
+                actions.reset_session();
+                actions.set_player_count(input.base.settings().players);
+            }
+        }
+        if let Some(mut director) = world.get_resource_mut::<MixDirector>() {
+            director.release(None);
+        }
         if let Some(mut queue) = world.get_resource_mut::<ScriptAudio>() {
+            queue.clear_mix();
             queue.drain();
         }
     }
@@ -301,14 +613,62 @@ impl GameIo {
         self.audio.as_ref()
     }
 
-    /// État des entrées (tests : appuis simulés).
+    /// Entrées du premier joueur (tests : appuis simulés).
     pub fn input_mut(&mut self) -> Option<&mut InputState> {
-        self.input.as_mut()
+        self.input.as_mut().map(|i| i.players.first_mut())
+    }
+
+    /// Entrées de tous les joueurs (tests : manettes simulées).
+    pub fn players_mut(&mut self) -> Option<&mut LocalPlayers> {
+        self.input.as_mut().map(|i| &mut i.players)
     }
 
     /// Remplace le moteur audio (tests : moteur muet).
     pub fn set_audio(&mut self, audio: AudioEngine) {
+        self.spatial = SpatialAudio::new();
         self.audio = Some(audio);
+    }
+}
+
+/// Décrit la carte aux scripts : actions, contextes, touches à afficher.
+fn describe_map(map: &InputMap, actions: &mut ScriptActions) {
+    actions.set_known(
+        map.actions().map(str::to_owned),
+        map.contexts().map(|(name, _)| name.to_owned()),
+        map.start_context().map(str::to_owned),
+    );
+    actions.bindings = map
+        .actions()
+        .map(|a| {
+            let bindings = map.bindings(a).iter().map(ToString::to_string).collect();
+            (a.to_owned(), bindings)
+        })
+        .collect();
+    actions.mouse_sensitivity = map.settings().mouse_sensitivity;
+}
+
+/// Garde ce que le joueur a changé dans son dossier (rien si `dir` est absent).
+fn save_user_map(
+    dir: Option<&Path>,
+    map: &InputMap,
+    input: &GameInput,
+    messages: &mut Vec<String>,
+) {
+    let Some(dir) = dir else { return };
+    let result = map
+        .changes_from(&input.base)
+        .to_toml_string()
+        .map_err(|e| e.to_string())
+        .and_then(|text| {
+            std::fs::create_dir_all(dir)
+                .and_then(|()| std::fs::write(dir.join(USER_INPUT_FILE), text))
+                .map_err(|e| e.to_string())
+        });
+    if let Err(err) = result {
+        messages.push(format!(
+            "touches du joueur non gardées dans « {} » : {err}",
+            dir.display()
+        ));
     }
 }
 

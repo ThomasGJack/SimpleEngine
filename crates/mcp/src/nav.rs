@@ -24,7 +24,7 @@ use crate::tools::object;
 use crate::{Permission, ToolContent, ToolDef};
 
 /// Modèle des PNJ par défaut (kit par défaut).
-const NPC_MODEL: &str = "models/kit/pnj.glb";
+pub(crate) const NPC_MODEL: &str = "models/kit/pnj.glb";
 /// Modèle des barrières par défaut (kit par défaut).
 const BARRIER_MODEL: &str = "models/kit/barriere.glb";
 /// Plafond de PNJ créés par appel.

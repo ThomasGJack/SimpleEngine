@@ -17,12 +17,17 @@ pub use memory::{MEMORY_CAPACITY, MemoryEntry, NpcMemory};
 use std::collections::BTreeMap;
 
 use bevy_ecs::component::Component;
+use bevy_ecs::entity::Entity;
+use bevy_ecs::query::{Or, With, Without};
 use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
-use glam::Vec2;
+use bevy_ecs::world::{Mut, World};
+use glam::{Vec2, Vec3};
 use se_command::EntityId;
 use se_core::FixedStep;
-use se_ecs::{Name, Transform};
+use se_ecs::{Name, Transform, Transform3d};
+use se_nav::{NavAgent, NavState, NavWorld};
+use se_script::Player;
+use se_senses::{Mood, Perception, Senses};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -58,7 +63,7 @@ pub struct Npc {
     /// Secondes d'action restantes (une fois sur place).
     #[serde(default)]
     pub action_left: f32,
-    /// Destination.
+    /// Destination au sol : (x, y) en 2D, (x, z) en 3D.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<Vec2>,
     /// Plan GOAP restant.
@@ -98,7 +103,8 @@ impl GameComponent for NpcPlace {
     const NAME: &'static str = "NpcPlace";
 }
 
-/// Entité qui rapproche les PNJ du niveau de détail 0 (les joueurs).
+/// Entité qui rapproche les PNJ du niveau de détail 0, comme les joueurs (`Player`) : caméra,
+/// point d'intérêt.
 #[derive(Component, Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct NpcObserver {}
@@ -127,6 +133,99 @@ fn hour_of(world: &mut World) -> f32 {
     q.iter(world).next().map_or(12.0, DayCycle::hour)
 }
 
+/// Lieu connu des PNJ : position, et monde 2D ou 3D.
+type Spot = (Vec3, bool);
+
+fn spot(flat: Option<&Transform>, deep: Option<&Transform3d>) -> Option<Spot> {
+    match (deep, flat) {
+        (Some(t), _) => Some((t.translation, false)),
+        (None, Some(t)) => Some((t.translation.extend(0.0), true)),
+        (None, None) => None,
+    }
+}
+
+/// Coordonnées au sol : (x, y) en 2D, (x, z) en 3D.
+fn ground((p, flat): Spot) -> Vec2 {
+    if flat {
+        p.truncate()
+    } else {
+        Vec2::new(p.x, p.z)
+    }
+}
+
+/// Corps d'un PNJ : `Transform` (2D, ligne droite) ou `Transform3d` (3D, par le navmesh s'il
+/// existe).
+struct Legs<'a> {
+    flat: Option<Mut<'a, Transform>>,
+    deep: Option<Mut<'a, Transform3d>>,
+    agent: Option<Mut<'a, NavAgent>>,
+}
+
+impl Legs<'_> {
+    fn spot(&self) -> Spot {
+        spot(self.flat.as_deref(), self.deep.as_deref()).unwrap_or((Vec3::ZERO, true))
+    }
+
+    /// Avance vers `target` ; `true` à l'arrivée.
+    fn walk(&mut self, target: Vec2, dist: f32) -> bool {
+        if let Some(agent) = &self.agent {
+            // La navigation marche à sa place : fini quand elle a rendu la destination.
+            return agent.destination.is_none() || agent.state == NavState::Unreachable;
+        }
+        if let Some(t) = &mut self.deep {
+            let mut p = Vec2::new(t.translation.x, t.translation.z);
+            let d = target - p;
+            let done = step_towards(&mut p, target, dist);
+            t.translation.x = p.x;
+            t.translation.z = p.y;
+            if d.length() > 1e-3 {
+                t.rotation = Vec3::new(0.0, (-d.x).atan2(-d.y).to_degrees(), 0.0);
+            }
+            return done;
+        }
+        self.flat
+            .as_mut()
+            .is_some_and(|t| step_towards(&mut t.translation, target, dist))
+    }
+
+    /// Donne (ou retire) sa destination à la navigation.
+    fn head_to(&mut self, goal: Option<Vec3>, speed: f32) {
+        if let Some(agent) = &mut self.agent {
+            if agent.destination.is_none() && goal.is_none() {
+                return;
+            }
+            agent.destination = goal;
+            if goal.is_some() {
+                agent.speed = speed;
+                if agent.state == NavState::Unreachable {
+                    agent.state = NavState::Waiting;
+                }
+            }
+        }
+    }
+}
+
+/// Variables données par les sens ; `true` si l'état d'esprit vient de changer.
+fn feel(npc: &mut Npc, p: &Perception, here: Vec3) -> bool {
+    let on = |b: bool| if b { 100.0 } else { 0.0 };
+    let mut changed = false;
+    for (name, value) in [
+        ("sees", on(p.mood == Mood::Alert)),
+        ("hears", on(p.mood == Mood::Curious)),
+        ("searches", on(p.mood == Mood::Searching)),
+    ] {
+        // Absente : première perception, rien à interrompre si tout est calme.
+        let before = npc.vars.insert(name.to_owned(), value).unwrap_or(0.0);
+        changed |= (before - value).abs() > f32::EPSILON;
+    }
+    let distance = p
+        .focus()
+        .map_or(100.0, |f| f.position.distance(here).min(100.0));
+    npc.vars.insert("certainty".to_owned(), p.certainty * 100.0);
+    npc.vars.insert("distance".to_owned(), distance);
+    changed
+}
+
 /// Système à pas fixe : niveaux de détail, déplacements, réflexions des PNJ.
 pub fn npc_system(world: &mut World) {
     let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
@@ -136,29 +235,48 @@ pub fn npc_system(world: &mut World) {
         .get_resource::<GameData>()
         .cloned()
         .unwrap_or_default();
-    let mut q = world.query::<(&NpcObserver, &Transform)>();
-    let observers: Vec<Vec2> = q.iter(world).map(|(_, t)| t.translation).collect();
-    let mut q = world.query::<(&NpcPlace, &Transform)>();
-    let mut places: BTreeMap<String, Vec<Vec2>> = BTreeMap::new();
-    for (p, t) in q.iter(world) {
-        places.entry(p.tag.clone()).or_default().push(t.translation);
+    equip(world);
+    let mut q = world.query_filtered::<
+        (Option<&Transform>, Option<&Transform3d>),
+        Or<(With<NpcObserver>, With<Player>)>,
+    >();
+    let observers: Vec<Vec2> = q
+        .iter(world)
+        .filter_map(|(f, d)| spot(f, d).map(ground))
+        .collect();
+    let mut q = world.query::<(&NpcPlace, Option<&Transform>, Option<&Transform3d>)>();
+    let mut places: BTreeMap<String, Vec<Spot>> = BTreeMap::new();
+    for (p, f, d) in q.iter(world) {
+        if let Some(s) = spot(f, d) {
+            places.entry(p.tag.clone()).or_default().push(s);
+        }
     }
     let mut stats = world.remove_resource::<NpcStats>().unwrap_or_default();
     stats.npcs = 0;
     stats.lod = [0; 3];
     let r0 = LOD0_RANGE * LOD0_RANGE;
     let r1 = LOD1_RANGE * LOD1_RANGE;
-    let mut q = world.query::<(&EntityId, &mut Npc, Option<&mut Transform>)>();
-    for (id, mut npc, mut tr) in q.iter_mut(world) {
+    let mut q = world.query::<(
+        &EntityId,
+        &mut Npc,
+        Option<&mut Transform>,
+        Option<&mut Transform3d>,
+        Option<&mut NavAgent>,
+        Option<&Perception>,
+        Option<&Senses>,
+    )>();
+    for (id, mut npc, flat, deep, agent, perception, senses) in q.iter_mut(world) {
+        let mut legs = Legs { flat, deep, agent };
         stats.npcs += 1;
+        let wary = perception.is_some_and(|p| p.mood != Mood::Calm);
         // Niveau de détail : recalculé une fois par seconde, réparti sur les 20 ticks.
         if id.0 % 20 == tick % 20 {
-            let pos = tr.as_ref().map_or(Vec2::ZERO, |t| t.translation);
+            let pos = ground(legs.spot());
             let d = observers
                 .iter()
                 .map(|o| o.distance_squared(pos))
                 .fold(f32::MAX, f32::min);
-            let lod = if d < r0 {
+            let lod = if d < r0 || wary {
                 0
             } else if d < r1 {
                 1
@@ -170,15 +288,33 @@ pub fn npc_system(world: &mut World) {
                 npc.next_think = npc.next_think.min(THINK_INTERVAL[lod as usize]);
             }
         }
+        if let Some(p) = perception
+            && feel(&mut npc, p, legs.spot().0)
+        {
+            // Il voit, entend ou perd quelqu'un : ce qu'il faisait ne compte plus.
+            npc.action = None;
+            npc.target = None;
+            npc.plan.clear();
+            npc.next_think = 0.0;
+            legs.head_to(None, 0.0);
+            if wary {
+                npc.lod = 0;
+            }
+        }
         stats.lod[usize::from(npc.lod.min(2))] += 1;
         let Some(def) = data.npc_brains.get(&npc.brain) else {
             continue;
         };
         npc.since += dt;
+        let speed = npc
+            .action
+            .as_ref()
+            .and_then(|a| data.npc_actions.get(a)?.speed)
+            .unwrap_or(def.speed);
         // Les PNJ proches marchent tick par tick ; les lointains avancent à chaque réflexion.
         if npc.lod < 2
-            && let (Some(target), Some(t)) = (npc.target, tr.as_mut())
-            && step_towards(&mut t.translation, target, def.speed * dt)
+            && let Some(target) = npc.target
+            && legs.walk(target, speed * dt)
         {
             npc.target = None;
         }
@@ -195,15 +331,36 @@ pub fn npc_system(world: &mut World) {
         let since = std::mem::take(&mut npc.since);
         stats.thinks += 1;
         if npc.lod == 2
-            && let (Some(target), Some(t)) = (npc.target, tr.as_mut())
-            && step_towards(&mut t.translation, target, def.speed * since)
+            && let Some(target) = npc.target
+            && legs.walk(target, speed * since)
         {
             npc.target = None;
         }
-        let pos = tr.as_ref().map_or(Vec2::ZERO, |t| t.translation);
-        think(&mut npc, pos, def, &data, &places, hour, since, &mut stats);
+        let around = Around {
+            data: &data,
+            places: &places,
+            perception,
+            senses,
+            hour,
+        };
+        think(&mut npc, &mut legs, def, &around, since, &mut stats);
     }
     world.insert_resource(stats);
+}
+
+/// En 3D, un PNJ à cerveau marche avec la navigation dès qu'un navmesh existe.
+fn equip(world: &mut World) {
+    if !world.contains_resource::<NavWorld>() {
+        return;
+    }
+    let mut q = world.query_filtered::<Entity, (With<Npc>, With<Transform3d>, Without<NavAgent>)>();
+    let bare: Vec<Entity> = q.iter(world).collect();
+    for e in bare {
+        world.entity_mut(e).insert(NavAgent {
+            arrive_radius: 0.6,
+            ..NavAgent::default()
+        });
+    }
 }
 
 fn step_towards(pos: &mut Vec2, target: Vec2, dist: f32) -> bool {
@@ -218,30 +375,67 @@ fn step_towards(pos: &mut Vec2, target: Vec2, dist: f32) -> bool {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Ce qu'un PNJ peut consulter pour décider.
+struct Around<'a> {
+    data: &'a GameData,
+    places: &'a BTreeMap<String, Vec<Spot>>,
+    perception: Option<&'a Perception>,
+    senses: Option<&'a Senses>,
+    hour: f32,
+}
+
+impl Around<'_> {
+    /// Lieu visé par une action : donné par les sens (`@…`), ou le plus proche portant
+    /// l'étiquette.
+    fn goal(&self, tag: &str, from: Spot) -> Option<Spot> {
+        if tag.starts_with('@') {
+            let place = self.perception?.place(tag, self.senses)?;
+            return Some((place, from.1));
+        }
+        self.places
+            .get(tag)?
+            .iter()
+            .filter(|s| s.1 == from.1)
+            .min_by(|a, b| {
+                a.0.distance_squared(from.0)
+                    .total_cmp(&b.0.distance_squared(from.0))
+            })
+            .copied()
+    }
+}
+
 fn think(
     npc: &mut Npc,
-    pos: Vec2,
+    legs: &mut Legs<'_>,
     def: &NpcBrainDef,
-    data: &GameData,
-    places: &BTreeMap<String, Vec<Vec2>>,
-    hour: f32,
+    around: &Around<'_>,
     since: f32,
     stats: &mut NpcStats,
 ) {
+    let (data, hour) = (around.data, around.hour);
     for (k, rate) in &def.drift {
         let v = npc.vars.entry(k.clone()).or_insert(0.0);
         *v = (*v + rate * since).clamp(0.0, 100.0);
     }
     if let Some(action) = npc.action.clone() {
-        if npc.target.is_some() {
-            return; // encore en route
+        let doing = data.npc_actions.get(&action);
+        if let Some(target) = npc.target {
+            // En route ; un lieu donné par les sens peut avoir bougé.
+            if let Some(a) = doing
+                && let Some(tag) = a.goto.as_deref().filter(|t| t.starts_with('@'))
+                && let Some(goal) = around.goal(tag, legs.spot())
+                && ground(goal).distance(target) > 0.4
+            {
+                npc.target = Some(ground(goal));
+                legs.head_to(Some(goal.0), a.speed.unwrap_or(def.speed));
+            }
+            return;
         }
         npc.action_left -= since;
         if npc.action_left > 0.0 {
             return;
         }
-        if let Some(a) = data.npc_actions.get(&action) {
+        if let Some(a) = doing {
             for (k, d) in &a.effects {
                 let v = npc.vars.entry(k.clone()).or_insert(0.0);
                 *v = (*v + d).clamp(0.0, 100.0);
@@ -292,14 +486,12 @@ fn think(
     }
     npc.action = Some(next);
     npc.action_left = a.seconds;
-    // Le lieu le plus proche portant l'étiquette.
-    npc.target = a.goto.as_ref().and_then(|tag| {
-        places
-            .get(tag)?
-            .iter()
-            .min_by(|a, b| a.distance_squared(pos).total_cmp(&b.distance_squared(pos)))
-            .copied()
-    });
+    let goal = a
+        .goto
+        .as_deref()
+        .and_then(|tag| around.goal(tag, legs.spot()));
+    npc.target = goal.map(ground);
+    legs.head_to(goal.map(|g| g.0), a.speed.unwrap_or(def.speed));
 }
 
 /// Système à pas fixe : tension et évènements du directeur.
@@ -478,12 +670,16 @@ fn s_spawn_many(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
 fn s_status(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
     let id = a.id("npc")?;
     let n = tx.require::<Npc>(id, "npc.spawn")?;
-    let pos = tx
-        .get::<Transform>(id)?
-        .map(|t| [t.translation.x, t.translation.y]);
+    let pos = match tx.get::<Transform3d>(id)? {
+        Some(t) => Some(t.translation.to_array().to_vec()),
+        None => tx
+            .get::<Transform>(id)?
+            .map(|t| t.translation.to_array().to_vec()),
+    };
+    let mood = tx.get::<Perception>(id)?.map(|p| p.mood.name());
     Ok(
         json!({ "brain": n.brain, "vars": n.vars, "action": n.action, "plan": n.plan, "lod": n.lod,
-        "target": n.target.map(|t| [t.x, t.y]), "position": pos, "done": n.done }),
+        "target": n.target.map(|t| [t.x, t.y]), "position": pos, "mood": mood, "done": n.done }),
     )
 }
 
@@ -514,13 +710,20 @@ fn s_place(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
     let tag = a.str("tag")?;
     let x = a.f64_or("x", 0.0)? as f32;
     let y = a.f64_or("y", 0.0)? as f32;
-    let id = tx.create(vec![
-        staged(Name(format!("lieu_{tag}"))),
-        staged(Transform {
+    let position = match a.value("z").and_then(Value::as_f64) {
+        Some(z) => staged(Transform3d {
+            translation: Vec3::new(x, y, z as f32),
+            ..Transform3d::default()
+        }),
+        None => staged(Transform {
             translation: Vec2::new(x, y),
             rotation: 0.0,
             scale: Vec2::ONE,
         }),
+    };
+    let id = tx.create(vec![
+        staged(Name(format!("lieu_{tag}"))),
+        position,
         staged(NpcPlace {
             tag: tag.to_owned(),
         }),
@@ -736,7 +939,8 @@ pub fn services() -> Vec<ServiceDef> {
             [
                 req("tag", "string", "étiquette"),
                 opt("x", "number", "X"),
-                opt("y", "number", "Y")
+                opt("y", "number", "Y"),
+                opt("z", "number", "Z, pour un monde 3D")
             ],
             s_place
         ),

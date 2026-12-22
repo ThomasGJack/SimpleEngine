@@ -133,6 +133,9 @@ struct Voxels {
     color: Vec<[f32; 4]>,
     /// Surface par voxel (en faces de voxel).
     area: Vec<f32>,
+    /// Modèle bien plus mince qu'un voxel sur un axe (sol, dalle, panneau) : cet axe et la
+    /// demi-épaisseur en voxels.
+    thin: Option<(usize, f32)>,
 }
 
 impl Voxels {
@@ -146,12 +149,21 @@ impl Voxels {
             inner.z.min(FIELD_MAX_RES) + 2 * PAD,
         ];
         let count = (dims[0] * dims[1] * dims[2]) as usize;
+        // Grille centrée sur le modèle : un grand sol plat n'occupe qu'un voxel en hauteur, et
+        // ce voxel est vu comme une surface en son centre. Calée sur le bas de la boîte, la
+        // surface d'un sol de 120 m montait de 1,9 m : tout ce qui était plus bas se
+        // croyait dans le sol et ne recevait plus de lumière indirecte (phase 105).
+        let size = glam::UVec3::from_array(dims).as_vec3() * voxel;
+        let thin = (0..3)
+            .map(|axis| (axis, extent[axis] / voxel * 0.5))
+            .find(|(_, half)| *half < 0.25);
         Self {
-            origin: min - Vec3::splat(voxel * PAD as f32),
+            origin: (min + max - size) * 0.5,
             voxel,
             dims,
             color: vec![[0.0; 4]; count],
             area: vec![0.0; count],
+            thin,
         }
     }
 
@@ -220,9 +232,23 @@ impl Voxels {
         let data = dist2
             .iter()
             .zip(&nearest)
-            .map(|(d2, rgb)| {
-                // La surface traverse le voxel touché : on retire un demi-voxel.
-                let d = (d2.sqrt() - 0.5).max(0.0);
+            .enumerate()
+            .map(|(k, (d2, rgb))| {
+                // La surface traverse le voxel touché, on ne sait pas où : on retire un
+                // demi-voxel. Un modèle mince passe au centre de sa couche : au-dessus et
+                // au-dessous, la distance est connue. Sans cela, l'air juste au-dessus d'un
+                // grand sol paraissait deux fois plus près de lui, donc dans le sol une fois
+                // la surface épaissie, et le pied des murs restait sans lumière.
+                let layer = |axis: usize| match axis {
+                    0 => k as u32 % dims[0],
+                    1 => (k as u32 / dims[0]) % dims[1],
+                    _ => k as u32 / (dims[0] * dims[1]),
+                };
+                let inset = match self.thin {
+                    Some((axis, half)) if layer(axis) != dims[axis] / 2 => half,
+                    _ => 0.5,
+                };
+                let d = (d2.sqrt() - inset).max(0.0);
                 let q = (d * DIST_STEPS_PER_VOXEL).round().clamp(0.0, 255.0) as u32;
                 to_u8(rgb[0]) | (to_u8(rgb[1]) << 8) | (to_u8(rgb[2]) << 16) | (q << 24)
             })
@@ -400,6 +426,20 @@ mod tests {
         let mut out = Vec::new();
         edt_1d(&f, &mut out);
         assert_eq!(out, vec![1.0, 0.0, 1.0, 4.0, 1.0, 0.0, 1.0]);
+    }
+
+    #[test]
+    fn flat_ground_field_is_centered_on_the_ground() {
+        let plane = ModelData::plane(60.0, [0.5, 0.5, 0.5, 1.0]);
+        let field = MeshField::from_model(&plane).expect("champ du sol");
+        let grid = |p: Vec3| ((p - field.origin) / field.voxel).y;
+        // Le sol passe au centre de son voxel, à mi-hauteur de la grille.
+        assert!((grid(Vec3::ZERO) - field.dims[1] as f32 * 0.5).abs() < 1e-3);
+        // Même distance au-dessus et au-dessous.
+        let h = Vec3::Y * field.voxel;
+        assert!((field.distance(h) - field.distance(-h)).abs() < 1e-3);
+        // Un voxel au-dessus du sol : la vraie distance, à un quart de voxel près.
+        assert!((field.distance(h) - field.voxel).abs() <= 0.25 * field.voxel);
     }
 
     #[test]

@@ -173,8 +173,10 @@ pub fn install(
     config: GameplayConfig,
 ) -> Result<Vec<GameplayError>, EcsError> {
     register_gameplay_components(&mut engine.registry)?;
+    se_senses::register_senses_components(&mut engine.registry)?;
     let mut data = GameData::new(config.data_root);
-    let errors = data.load_all();
+    let mut errors: Vec<GameplayError> = data.merge_builtin().err().into_iter().collect();
+    errors.extend(data.load_all());
     engine.world.insert_resource(data);
     engine.world.init_resource::<GameEvents>();
     engine

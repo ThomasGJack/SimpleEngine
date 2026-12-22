@@ -49,7 +49,9 @@ pub use semis::SemisPanel;
 mod mods;
 pub use mods::ModsPanel;
 mod assets;
+mod compat;
 mod scene2d;
+pub use compat::CompatWindow;
 mod scene3d;
 mod tutorial;
 mod unsaved;
@@ -334,6 +336,8 @@ pub struct EditorUi {
     pub tool: GizmoTool,
     /// Fenêtre des raccourcis (F1).
     pub show_shortcuts: bool,
+    /// Fenêtre « Mettre à jour le projet » (phase 157).
+    pub compat: CompatWindow,
     want_frame_selection: bool,
     /// Sprite à ouvrir dans le panneau Pixel art (palette).
     pending_sprite: Option<String>,
@@ -439,6 +443,7 @@ impl Default for EditorUi {
             palette: CommandPalette::default(),
             tool: GizmoTool::default(),
             show_shortcuts: false,
+            compat: CompatWindow::default(),
             want_frame_selection: false,
             pending_sprite: None,
             pending_focus: None,
@@ -606,6 +611,7 @@ impl EditorUi {
         if self.show_shortcuts {
             self.shortcuts_window(ui.ctx());
         }
+        self.compat_window(ui.ctx(), state);
         self.new_scene_window(ui.ctx(), state);
         self.unsaved_windows(ui.ctx(), state, viewport);
         if self.palette.open {
@@ -1062,6 +1068,10 @@ impl EditorUi {
                 }
                 if ui.button("Enregistrer          Ctrl+S").clicked() {
                     state.save_scene();
+                    ui.close();
+                }
+                if ui.button("Mettre à jour le projet…").clicked() {
+                    self.compat.show(state);
                     ui.close();
                 }
                 if ui
@@ -1669,7 +1679,9 @@ impl Viewer<'_> {
         }
 
         // Zoom (molette) autour du curseur, déplacement (clic droit / milieu).
-        if response.hovered() {
+        // La molette va au jeu en lecture, s'il s'en sert (phase 131).
+        let wheel_to_game = playing && self.state.game_io.uses_wheel();
+        if response.hovered() && !wheel_to_game {
             let scroll = ui.input(|i| i.smooth_scroll_delta.y);
             if scroll != 0.0 {
                 let factor = (-scroll * 0.002).exp();
@@ -2665,7 +2677,10 @@ pub(crate) fn list_files(root: &std::path::Path) -> Vec<PathBuf> {
             let path = entry.path();
             if path.is_dir() {
                 stack.push(path);
-            } else {
+            } else if path
+                .extension()
+                .is_none_or(|e| e != se_core::META_EXTENSION)
+            {
                 out.push(path);
             }
             if out.len() > 2000 {

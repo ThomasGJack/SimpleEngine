@@ -1,0 +1,22 @@
+# Remplace le paquet `zstd` de crates.io (liaison vers la bibliothèque C) dans tout l'arbre,
+# par `[patch.crates-io]` dans le Cargo.toml racine : même nom et même API (la partie utile),
+# mais le codec est en Rust. Le nom et la version doivent rester compatibles avec
+# `zstd = "0.14"`, demandé par `zip`.
+[package]
+name = "zstd"
+version = "0.14.5"
+description = "zstd en Rust pour SimpleEngine (API du paquet zstd, codec structured-zstd)"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Entraînement de dictionnaires (`zstd::dict::from_samples`).
+zdict_builder = ["structured-zstd/dict-builder"]
+
+[dependencies]
+structured-zstd.workspace = true
+
+[lints]
+workspace = true

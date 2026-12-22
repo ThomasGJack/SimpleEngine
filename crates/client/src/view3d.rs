@@ -201,7 +201,7 @@ pub fn sync_maille(
                 let path = if field.model.starts_with('@') {
                     PathBuf::from(&field.model)
                 } else {
-                    models.asset_root.join(&field.model)
+                    se_core::asset_path(&models.asset_root, &field.model)
                 };
                 let data = load_model_data(&path).with_context(|| {
                     format!(
@@ -291,7 +291,7 @@ pub fn sync_maille(
                 let path = if maille.model.starts_with('@') {
                     PathBuf::from(&maille.model)
                 } else {
-                    models.asset_root.join(&maille.model)
+                    se_core::asset_path(&models.asset_root, &maille.model)
                 };
                 let data = load_model_data(&path).with_context(|| {
                     format!(
@@ -383,7 +383,7 @@ pub fn sync_fields(
         let path = if field.model.starts_with('@') {
             PathBuf::from(&field.model)
         } else {
-            models.asset_root.join(&field.model)
+            se_core::asset_path(&models.asset_root, &field.model)
         };
         let model = load_model_data(&path).with_context(|| {
             format!(
@@ -483,7 +483,7 @@ impl SceneModels {
                 if p.starts_with('@') {
                     PathBuf::from(p)
                 } else {
-                    self.asset_root.join(p)
+                    se_core::asset_path(&self.asset_root, p)
                 }
             })
             .collect();
@@ -595,7 +595,7 @@ impl SceneModels {
         let full = if path.starts_with('@') {
             PathBuf::from(path)
         } else {
-            self.asset_root.join(path)
+            se_core::asset_path(&self.asset_root, path)
         };
         let id = load(&full).with_context(|| {
             format!(
@@ -612,6 +612,8 @@ impl SceneModels {
 pub struct Scene3d {
     /// Caméra de la scène (`None` : aucune entité `Camera3d`, cadrer automatiquement).
     pub camera: Option<Camera3d>,
+    /// Phase 131 : vues des joueurs en écran partagé (vide : une seule vue, `camera`).
+    pub views: Vec<(se_render::ViewRect, Camera3d)>,
     /// Soleil (celui par défaut si la scène n'a pas de `DirectionalLight`).
     pub light: DirectionalLight,
     /// Modèles à dessiner, dans l'ordre de la scène.
@@ -867,6 +869,74 @@ impl Scene3d {
     }
 }
 
+/// Réglages d'une image, communs à toutes ses vues.
+struct FrameSettings {
+    post: PostSettings,
+    dt: f32,
+    continuous: bool,
+    upscaling: se_render::Upscaling,
+}
+
+/// Phase 131 : une image par vue (plein écran ou écran partagé).
+impl Scene3d {
+    fn view_list(&self, camera: Camera3d) -> Vec<(se_render::ViewRect, Camera3d)> {
+        if self.views.is_empty() {
+            vec![(se_render::ViewRect::FULL, camera)]
+        } else {
+            self.views.clone()
+        }
+    }
+
+    /// Objets de chaque vue ; une seule liste s'ils ne dépendent pas de la caméra.
+    fn view_instances(
+        &self,
+        views: &[(se_render::ViewRect, Camera3d)],
+    ) -> Vec<std::borrow::Cow<'_, [ModelInstance]>> {
+        let shared = self.billboards.is_empty();
+        views
+            .iter()
+            .take(if shared { 1 } else { views.len() })
+            .map(|(_, camera)| self.all_instances(camera.position))
+            .collect()
+    }
+
+    fn frames<'a>(
+        &'a self,
+        views: &[(se_render::ViewRect, Camera3d)],
+        instances: &'a [std::borrow::Cow<'a, [ModelInstance]>],
+        agents: &'a [se_render::CrowdAgent],
+        settings: &FrameSettings,
+    ) -> Vec<se_render::Frame3d<'a>> {
+        views
+            .iter()
+            .enumerate()
+            .filter_map(|(i, (_, camera))| {
+                let instances = instances.get(i).or_else(|| instances.first())?;
+                Some(se_render::Frame3d {
+                    light: self.light,
+                    post: settings.post.clone(),
+                    dt: settings.dt,
+                    continuous: settings.continuous,
+                    joint_palette: &self.joint_palette,
+                    morph_weights: &self.morph_weights,
+                    sky: self.sky,
+                    water: &self.water,
+                    grass: &self.grass,
+                    crowd: agents,
+                    point_lights: &self.point_lights,
+                    reflection_probe: self.reflection_probe,
+                    time: self.time,
+                    particles: &self.particles,
+                    decals: &self.decals,
+                    style: self.style,
+                    upscaling: settings.upscaling,
+                    ..se_render::Frame3d::new(*camera, instances)
+                })
+            })
+            .collect()
+    }
+}
+
 /// `true` si la scène contient au moins un `Model3d`, une `Camera3d` ou un `Billboard` ou un `Character` :
 /// `true` si la scène contient au moins un `Model3d`, une `Camera3d` un `Billboard` ou un `ScatterField` :
 /// elle s'affiche en 3D.
@@ -907,6 +977,7 @@ where
 {
     let mut scene = Scene3d {
         camera: None,
+        views: Vec::new(),
         light: DirectionalLight::default(),
         instances: Vec::new(),
         settings: None,
@@ -1061,6 +1132,21 @@ where
         models
             .kept
             .remember(scene.instances.len(), moving, reusable);
+    }
+    // Écran partagé : caméras des joueurs. Une seule : elle devient la caméra de la scène.
+    for view in crate::split_view::views_3d(world) {
+        let Ok(entity) = world.get_entity(view.entity) else {
+            continue;
+        };
+        let transform = interpolated_transform3d(&entity, alpha).unwrap_or_default();
+        if let Some(camera) = entity.get::<se_ecs::Camera3d>() {
+            let camera = to_render_camera(&transform, camera);
+            scene.camera.get_or_insert(camera);
+            scene.views.push((view.rect, camera));
+        }
+    }
+    if scene.views.len() < 2 {
+        scene.views.clear();
     }
     for extra in std::mem::take(&mut models.overlay) {
         let id = models.get_or_load(&extra.model, load)?;
@@ -1340,7 +1426,7 @@ pub(crate) fn prepare_post(
     let wanted = post.color_grading.lut.clone();
     if wanted.as_deref() != three.lut_key() {
         let result = match &wanted {
-            Some(rel) => ImageData::from_png_file(asset_root.join(rel))
+            Some(rel) => ImageData::from_png_file(se_core::asset_path(asset_root, rel))
                 .and_then(|img| three.set_lut(gpu, Some(rel), Some(&img)))
                 .map_err(|e| format!("LUT « {rel} » : {e}")),
             None => three.set_lut(gpu, None, None).map_err(|e| e.to_string()),
@@ -1476,37 +1562,31 @@ pub fn render_window(
         &models.asset_root,
         (scene.settings.as_ref(), scene.quality.as_ref()),
     );
-    let instances = scene.all_instances(camera.position);
-    let frame = se_render::Frame3d {
-        light: scene.light,
+    let frame = FrameSettings {
         post,
         dt,
         continuous: true,
-        joint_palette: &scene.joint_palette,
-        morph_weights: &scene.morph_weights,
-        sky: scene.sky,
-        water: &scene.water,
-        grass: &scene.grass,
-        crowd: &agents,
-        point_lights: &scene.point_lights,
-        reflection_probe: scene.reflection_probe,
-        time: scene.time,
-        particles: &scene.particles,
-        decals: &scene.decals,
-        style: scene.style,
         upscaling: models.upscaling_for(scene.quality.as_ref()),
-        ..se_render::Frame3d::new(camera, &instances)
     };
-    let status = renderer.render_3d(&frame)?;
+    let views = scene.view_list(camera);
+    let instances = scene.view_instances(&views);
+    let frames = scene.frames(&views, &instances, &agents, &frame);
+    let status = match frames.as_slice() {
+        [frame] => renderer.render_3d(frame)?,
+        frames => {
+            let rects: Vec<_> = views.iter().map(|(rect, _)| *rect).collect();
+            renderer.render_split_3d(&rects, frames)?
+        }
+    };
+    let count = instances.first().map_or(0, |list| list.len());
     publish_lueur(world, renderer.renderer_3d()?);
     if !agents.is_empty() {
         let stats = models.crowd.stats(renderer.renderer_3d()?, None);
         world.insert_resource(stats);
     }
-    let drawn = instances.len() + agents.len();
     drop(instances);
     models.recycle(scene);
-    Ok((status, drawn))
+    Ok((status, count + agents.len()))
 }
 
 /// Rend la scène 3D du monde hors écran (capture MCP).
@@ -1523,9 +1603,18 @@ pub fn render_offscreen(
     models: &mut SceneModels,
     view: (Option<Vec3>, Option<Vec3>),
 ) -> Result<se_render::ImageData> {
-    offscreen_frame(renderer, size, engine, models, view, true, |r, f| {
-        r.render_3d(f)
-    })
+    offscreen_frame(
+        renderer,
+        size,
+        engine,
+        models,
+        view,
+        true,
+        |r, rects, f| match f {
+            [frame] => r.render_3d(frame),
+            frames => r.render_split_3d(rects, frames),
+        },
+    )
 }
 
 /// Comme [`render_offscreen`], en path tracing (phase 24 ; GPU à ray tracing matériel).
@@ -1540,8 +1629,8 @@ pub fn render_offscreen_path_traced(
     view: (Option<Vec3>, Option<Vec3>),
     settings: se_render::PathTraceSettings,
 ) -> Result<se_render::ImageData> {
-    offscreen_frame(renderer, size, engine, models, view, true, |r, f| {
-        r.render_3d_path_traced(f, settings)
+    offscreen_frame(renderer, size, engine, models, view, true, |r, _, f| {
+        r.render_3d_path_traced(&f[0], settings)
     })
 }
 
@@ -1557,8 +1646,8 @@ pub fn draw_offscreen(
     models: &mut SceneModels,
 ) -> Result<()> {
     let view = (None, None);
-    offscreen_frame(renderer, size, engine, models, view, true, |r, f| {
-        r.draw_3d(f)
+    offscreen_frame(renderer, size, engine, models, view, true, |r, _, f| {
+        r.draw_3d(&f[0])
     })
 }
 
@@ -1627,9 +1716,10 @@ pub fn draw_stereo(
     let size = images[0].size();
     let (cameras, center) = views.cameras(size.0.max(1) as f32 / size.1.max(1) as f32);
     let view = (Some(center.position), Some(center.target));
-    offscreen_frame(renderer, size, engine, models, view, false, |r, f| {
-        let mut frame = f.clone();
-        frame.post = f.post.for_vr();
+    offscreen_frame(renderer, size, engine, models, view, false, |r, _, f| {
+        // Point de vue donné : toujours une seule vue.
+        let mut frame = f[0].clone();
+        frame.post = f[0].post.for_vr();
         frame.post.vignette = se_render::Vignette {
             enabled: views.vignette > 0.0,
             intensity: views.vignette,
@@ -1664,7 +1754,8 @@ fn offscreen_frame<T>(
     strict: bool,
     render: impl FnOnce(
         &mut OffscreenRenderer,
-        &se_render::Frame3d<'_>,
+        &[se_render::ViewRect],
+        &[se_render::Frame3d<'_>],
     ) -> Result<T, se_render::RenderError>,
 ) -> Result<T> {
     let alpha = engine.alpha();
@@ -1721,23 +1812,13 @@ fn offscreen_frame<T>(
             near: 0.1,
             ..Camera3d::look_at(eye, target)
         };
+        // Point de vue libre : une seule vue.
+        scene.views.clear();
     }
-    let instances = scene.all_instances(camera.position);
-    let frame = se_render::Frame3d {
-        light: scene.light,
+    let frame = FrameSettings {
         post,
-        joint_palette: &scene.joint_palette,
-        morph_weights: &scene.morph_weights,
-        sky: scene.sky,
-        water: &scene.water,
-        grass: &scene.grass,
-        crowd: &agents,
-        point_lights: &scene.point_lights,
-        reflection_probe: scene.reflection_probe,
-        time: scene.time,
-        particles: &scene.particles,
-        decals: &scene.decals,
-        style: scene.style,
+        dt: 1.0 / 60.0,
+        continuous: false,
         // Capture : échelle fixe (pas de résolution dynamique hors écran).
         upscaling: scene
             .quality
@@ -1745,9 +1826,12 @@ fn offscreen_frame<T>(
             .map_or_else(se_render::Upscaling::default, |q| {
                 crate::effects3d::upscaling(q, None)
             }),
-        ..se_render::Frame3d::new(camera, &instances)
     };
-    let image = render(renderer, &frame)?;
+    let views = scene.view_list(camera);
+    let instances = scene.view_instances(&views);
+    let frames = scene.frames(&views, &instances, &agents, &frame);
+    let rects: Vec<_> = views.iter().map(|(rect, _)| *rect).collect();
+    let image = render(renderer, &rects, &frames)?;
     publish_lueur(&mut engine.world, renderer.renderer_3d()?);
     if !agents.is_empty() {
         let stats = models.crowd.stats(renderer.renderer_3d()?, None);

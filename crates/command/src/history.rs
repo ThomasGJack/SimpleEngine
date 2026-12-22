@@ -327,5 +327,8 @@ impl CommandHistory {
 /// `false` pour une commande qui n'écrit qu'un fichier (script, donnée) : elle ne rend pas
 /// la scène « non enregistrée ».
 fn touches_world(command: &Command) -> bool {
-    !matches!(command, Command::WriteFile { .. })
+    !matches!(
+        command,
+        Command::WriteFile { .. } | Command::MoveFile { .. }
+    )
 }

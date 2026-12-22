@@ -142,8 +142,19 @@ impl ServerHandler for EngineServer {
             Ok(c) => c,
             Err(e) => return error(e),
         };
-        let tool = request.name.to_string();
         let all = self.all_tools();
+        // Phase 157 : un outil dépassé est encore servi, avec la nouvelle écriture en réponse.
+        let call = match crate::replaced::modernize(
+            se_compat::Replacements::shipped(),
+            se_compat::engine_version(),
+            &request.name,
+            request.arguments.unwrap_or_default(),
+            |name| all.iter().any(|d| d.name == name),
+        ) {
+            Ok(call) => call,
+            Err(message) => return error(message),
+        };
+        let tool = call.tool;
         let Some(def) = all.iter().find(|d| d.name == tool).cloned() else {
             return error(format!(
                 "outil « {tool} » inconnu ; outils : {}",
@@ -162,14 +173,17 @@ impl ServerHandler for EngineServer {
                 }
             ));
         }
-        let args = Value::Object(request.arguments.unwrap_or_default());
+        let args = Value::Object(call.args);
         let timeout = engine_timeout(&tool);
         let (message, reply) = McpRequest::new(client, tool, args);
         if self.requests.send(message).is_err() {
             return error("le moteur est arrêté".to_owned());
         }
         match tokio::time::timeout(timeout, reply).await {
-            Ok(Ok(Ok(content))) => Ok(CallToolResult::success(to_blocks(content)).into()),
+            Ok(Ok(Ok(mut content))) => {
+                content.extend(call.warnings.into_iter().map(ToolContent::Text));
+                Ok(CallToolResult::success(to_blocks(content)).into())
+            }
             Ok(Ok(Err(message))) => error(message),
             Ok(Err(_)) => error("le moteur a abandonné la requête".to_owned()),
             Err(_) => error(format!(

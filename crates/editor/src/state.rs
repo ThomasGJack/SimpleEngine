@@ -183,6 +183,7 @@ impl EditorState {
         mcp_config_path: impl Into<PathBuf>,
     ) -> anyhow::Result<Self> {
         let assets_root = assets_root.into();
+        se_core::register_asset_root(&assets_root);
         let mut engine = Engine::new(se_core::DEFAULT_TICK_RATE)?;
         register_script_component(&mut engine.registry)?;
         se_physics::register_physics_components(&mut engine.registry)?;
@@ -215,6 +216,8 @@ impl EditorState {
         engine.world.insert_non_send(host);
         se_script::add_session_hooks(&mut engine.world);
         engine.add_fixed_systems(run_scripts);
+        // Terrain solide (phase 114), avant la physique du même tick.
+        se_terrain::install_terrain_solids(&mut engine, assets_root.clone())?;
         // Après les scripts, comme dans le client (phase 15).
         se_physics::add_physics_systems(&mut engine, se_physics::PhysicsConfig::default());
         se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());
@@ -223,6 +226,11 @@ impl EditorState {
         engine
             .world
             .insert_resource(se_anim::GroundProvider(se_physics::ground_height_3d));
+        // Phase 125 : déplacement porté par les clips arrêté par les murs, coups qui blessent.
+        engine
+            .world
+            .insert_resource(se_anim::RootMotionRule(se_physics::stop_at_walls));
+        se_combat::install_melee(&mut engine)?;
         let mcp_config_path = mcp_config_path.into();
         let mcp_config = McpConfig::load_or_create(&mcp_config_path)?;
         let game_io = client::game_io::GameIo::load(&mut engine.world, &assets_root);
@@ -561,6 +569,12 @@ impl EditorState {
                 self.clear_autosave();
                 self.scene_path = Some(path);
                 self.mark_saved();
+                // Phase 157 : le projet porte la version du moteur qui l'a enregistré.
+                if let Ok(file) = self.project_file()
+                    && let Err(e) = se_build::upgrade::stamp(&file)
+                {
+                    self.say(Severity::Warn, e.to_string());
+                }
             }
             Err(e) => self.say(Severity::Error, e.to_string()),
         }
@@ -675,6 +689,47 @@ impl EditorState {
             self.clear_autosave();
             self.scene_path = Some(path);
             self.mark_saved();
+        }
+    }
+
+    /// Fichier `.seproj` du projet ouvert (phase 157).
+    ///
+    /// # Errors
+    /// Aucun projet, ou plusieurs dans le même dossier.
+    pub fn project_file(&self) -> Result<PathBuf, String> {
+        if let Some(project) = &self.project {
+            return Ok(project.file.clone());
+        }
+        let dir = self
+            .assets_root
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        se_build::upgrade::find_project(dir, None).map_err(|e| e.to_string())
+    }
+
+    /// Mise à jour proposée pour le projet ouvert (phase 157), sans rien écrire.
+    ///
+    /// # Errors
+    /// Projet absent ou illisible.
+    pub fn upgrade_plan(&self) -> Result<se_build::upgrade::UpgradePlan, String> {
+        let file = self.project_file()?;
+        se_build::upgrade::plan(&file).map_err(|e| e.to_string())
+    }
+
+    /// À l'ouverture : prévient si le projet vient d'une autre version du moteur (phase 157).
+    pub fn announce_compat(&mut self) {
+        if self.project_file().is_err() {
+            return;
+        }
+        match self.upgrade_plan() {
+            Ok(plan) if plan.newer => self.say(Severity::Error, plan.summary()),
+            Ok(plan) if !plan.is_empty() || !plan.manual.is_empty() => {
+                let text = format!("{} — Fichier > Mettre à jour le projet…", plan.summary());
+                self.say(Severity::Info, text);
+            }
+            Ok(_) => {}
+            Err(e) => self.say(Severity::Warn, e),
         }
     }
 
@@ -866,7 +921,13 @@ impl EditorState {
             self.take_snapshot();
         }
         self.run.paused = true;
-        self.game_io.before_ticks(&mut self.engine.world);
+        let step = self
+            .engine
+            .world
+            .get_resource::<se_core::FixedStep>()
+            .map_or(0.05, |s| s.0);
+        let elapsed = Duration::from_secs_f32(step * n as f32);
+        self.game_io.before_ticks(&mut self.engine.world, elapsed);
         self.engine.run_ticks(n);
         self.game_io.after_ticks(&mut self.engine.world);
         self.flush_game_messages();
@@ -939,7 +1000,7 @@ impl EditorState {
                 // Lancé par l'IA (outil `run`) : on mémorise aussi la scène.
                 self.take_snapshot();
             }
-            self.game_io.before_ticks(&mut self.engine.world);
+            self.game_io.before_ticks(&mut self.engine.world, elapsed);
             self.engine.advance(elapsed);
             self.game_io.after_ticks(&mut self.engine.world);
         }

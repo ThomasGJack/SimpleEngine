@@ -40,6 +40,7 @@ pub mod replication;
 pub mod server;
 #[cfg(feature = "native")]
 pub mod snapshot;
+pub mod walk;
 
 pub use aoi::{AoiGrid, DEFAULT_CELL_SIZE};
 pub use bandwidth::{
@@ -49,7 +50,8 @@ pub use bandwidth::{
 pub use bots::BotBrain;
 #[cfg(feature = "native")]
 pub use client::{
-    ClientOptions, ClientState, ControlUpdate, NetClient, QueueStatus, RemoteEntity, UpdateNotice,
+    ClientOptions, ClientState, ControlUpdate, NetClient, PredictionStats, QueueStatus,
+    RemoteEntity, UpdateNotice,
 };
 pub use compress::PacketCodec;
 #[cfg(feature = "native")]
@@ -64,9 +66,8 @@ pub use interpolation::{InterpolationBuffer, NetPose, ServerClock};
 pub use lag::{LagSettings, LaggySocket};
 pub use layer::{DEFAULT_LAYER, Layer};
 pub use movement::{
-    DEFAULT_PLAYER_SPEED, MoveInput, NetId, Player, Replicated, WalkRule, add_session_hooks,
-    apply_input, apply_input_facing, constrain_walk, from_plane, plane_of, player_color,
-    yaw_towards,
+    DEFAULT_PLAYER_SPEED, MoveInput, NetId, Player, Replicated, add_session_hooks, apply_input,
+    apply_input_facing, from_plane, plane_of, player_color, yaw_towards,
 };
 pub use priority::NetImportance;
 pub use protocol::{
@@ -87,3 +88,7 @@ pub use server::{
 };
 #[cfg(feature = "native")]
 pub use snapshot::{WORLD_SAVE_FILE, load_world_snapshot, save_world_snapshot};
+pub use walk::{
+    BUTTON_WALK_CROUCH, BUTTON_WALK_JUMP, ClientWalker, Ride, RideView, ServerWalker, WalkMove,
+    WalkState,
+};

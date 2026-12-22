@@ -159,6 +159,8 @@ impl GameServer {
             world_persistence,
         } = setup;
         let mut engine = Engine::new(config.tick_rate)?;
+        // Terrain solide (phase 114), avant la physique du même tick.
+        se_terrain::install_terrain_solids(&mut engine, asset_root_of(config))?;
         // Physique calculée côté serveur (phase 15) ; enregistre aussi ses composants de scène.
         se_physics::install_physics(&mut engine, se_physics::PhysicsConfig::default())?;
         // Phase 35 : santé, armes et importance réseau dans les scènes et le MCP.
@@ -206,6 +208,11 @@ impl GameServer {
         engine
             .world
             .insert_resource(se_anim::GroundProvider(se_physics::ground_height_3d));
+        // Phase 125 : déplacement porté par les clips arrêté par les murs, coups qui blessent.
+        engine
+            .world
+            .insert_resource(se_anim::RootMotionRule(se_physics::stop_at_walls));
+        se_combat::install_melee(&mut engine)?;
         // Ville vivante (phase 65) : composants connus avant la scène et l'instantané.
         se_living_city::install_server(&mut engine)?;
         let mut restored = false;
@@ -248,6 +255,10 @@ impl GameServer {
             replication.add(name, &engine.registry)?;
         }
         se_vehicle::add_replication(&mut replication, &engine.registry)?;
+        // Phase 115 : obstacles et terrain, pour que la prédiction des clients s'y heurte.
+        for name in ["Collider3d", "Collider", se_terrain::TERRAIN_COMPONENT] {
+            replication.add(name, &engine.registry)?;
+        }
         // Phase 84 : joueurs VR (tête et mains) et objets tenus, décidés par le serveur.
         for name in se_xr::XR_REPLICATED {
             replication.add(name, &engine.registry)?;
@@ -267,9 +278,12 @@ impl GameServer {
             );
         }
         let mut net = NetServer::bind(&config, replication)?;
-        if let Some(city) = &city {
-            city.attach(&mut net);
-        }
+        // Phase 115 : joueurs et bots marchent dans le monde physique, avec la règle que les
+        // clients rejouent. Le décor est posé avant la première arrivée.
+        let walk = se_walk::WalkConfig::from_section(config.character.as_ref(), config.is_3d())
+            .map_err(|e| anyhow::anyhow!("configuration du serveur : {e}"))?;
+        net.set_walker(Some(Box::new(se_walk::ServerCharacters::new(walk))));
+        se_terrain::terrain_solids_system(&mut engine.world);
         se_vehicle::install_net_server(&mut net);
         net.set_join_filter(admin.join_filter());
         net.assign_net_ids(&mut engine.world);
@@ -319,13 +333,21 @@ impl GameServer {
         else {
             return;
         };
-        let ground = se_vehicle::world_ground(&self.engine.world);
+        let world = &self.engine.world;
+        let below = world
+            .get_resource::<se_physics::Physics3d>()
+            .and_then(|p| {
+                let filter = se_physics::QueryFilter3d::solid_ground();
+                p.ground_below(to + glam::Vec3::Y * 0.5, 4000.0, &filter)
+            })
+            .map(|hit| hit.point.y);
+        let height = below.unwrap_or_else(|| se_vehicle::world_ground(world).0.height(to.x, to.z));
         if let Some(mut transform) = self
             .engine
             .world
             .get_mut::<se_ecs::Transform3d>(viewer.entity)
         {
-            transform.translation.y = ground.0.height(to.x, to.z);
+            transform.translation.y = height;
         }
         self.admin
             .guard
@@ -585,7 +607,10 @@ pub fn equip_3d_avatars(world: &mut World) {
             se_physics::Collider3d::new(se_physics::ColliderShape3d::Capsule {
                 half_height: 0.6,
                 radius: 0.3,
-            }),
+            })
+            .in_layer(se_physics::CollisionLayer::Character)
+            // La position d'un personnage est celle de ses pieds.
+            .at_offset(glam::Vec3::Y * 0.9),
         ));
     }
 }

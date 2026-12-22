@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use se_assetpipe::atlas::{AtlasTable, atlas_png, build_atlas_from_files, rewrite_sprites};
-use se_assetpipe::import::import_file;
+use se_assetpipe::ids::plan_import;
 use se_assetpipe::refs::{RefKind, list_files};
 use se_assetpipe::textures::{ktx2_path, rgba_to_ktx2};
 use se_assetpipe::{PipelineOptions, TextureMode, analyze, optimize};
@@ -457,30 +457,22 @@ impl ToolContext<'_> {
     fn import_asset(&mut self, client: &str, args: &Map<String, Value>) -> Out {
         let rel = arg_str(args, "path")?;
         safe_any(self.assets_root, rel, &["psd", "fbx", "ase", "aseprite"])?;
-        let layers = args.get("layers").and_then(Value::as_bool) == Some(true);
-        let files = import_file(self.assets_root, rel, layers).map_err(|e| e.to_string())?;
-        let mut commands = Vec::new();
-        for f in &files {
-            let path = self.assets_root.join(&f.path);
-            if path.exists() && !confirmed(args) {
+        let layers = args.get("layers").and_then(Value::as_bool);
+        let import = plan_import(self.assets_root, rel, layers).map_err(|e| e.to_string())?;
+        for (path, _) in &import.written {
+            if self.assets_root.join(path).exists() && !confirmed(args) {
                 return Err(format!(
-                    "confirmation requise : « {} » existe déjà. Rappelez import_asset avec \"confirm\": true",
-                    f.path
+                    "confirmation requise : « {path} » existe déjà. Rappelez import_asset avec \"confirm\": true (ou asset_reimport pour une source déjà importée)"
                 ));
             }
-            commands.push(write_cmd(&path, f.bytes.clone()));
         }
-        self.execute(
-            client,
-            "import_asset",
-            Command::Batch {
-                label: format!("import {rel}"),
-                commands,
-            },
-        )?;
+        let command = crate::plan_command(self.engine, &format!("import {rel}"), import.plan);
+        self.execute(client, "import_asset", command)?;
+        se_core::forget_asset_index(self.assets_root);
+        let files = import.written;
         let written: Vec<Value> = files
             .iter()
-            .map(|f| json!({ "path": f.path, "bytes": f.bytes.len() }))
+            .map(|(path, bytes)| json!({ "path": path, "bytes": bytes }))
             .collect();
         let summary = format!("« {rel} » importé : {} fichier(s)", files.len());
         Ok((

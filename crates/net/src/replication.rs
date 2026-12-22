@@ -15,6 +15,9 @@ pub const TRANSFORM: &str = "Transform";
 /// Nom du composant 3D transmis par instantanés (phase 18).
 pub const TRANSFORM3D: &str = "Transform3d";
 
+/// Composant qui remplace la prédiction du joueur local par la position du serveur.
+pub(crate) const MOVE_LOCK: &str = "MoveLock";
+
 /// Champs calculés par chaque client et jamais envoyés (composant, champ) : le temps d'une
 /// animation avance à chaque tick ; l'envoyer ferait renvoyer le composant sans cesse.
 /// Le client garde sa propre valeur (voir [`ReplicationRegistry::strip_local`]).
@@ -61,6 +64,7 @@ impl ReplicationRegistry {
             "Animator",
             "DirectionalLight",
             "Model3d",
+            MOVE_LOCK,
             "Name",
             PARENT,
             "Sprite",
@@ -128,7 +132,12 @@ impl ReplicationRegistry {
         with_transform: bool,
     ) -> SerializedComponents {
         let mut out = SerializedComponents::new();
+        // La capsule d'un joueur ne sert qu'au serveur (deux joueurs ne se bloquent pas).
+        let player = world.get::<crate::Player>(entity).is_some();
         for name in &self.names {
+            if player && name == "Collider3d" {
+                continue;
+            }
             if !with_transform && is_snapshot_component(name) {
                 continue;
             }
