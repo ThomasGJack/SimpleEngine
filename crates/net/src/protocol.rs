@@ -60,7 +60,8 @@ pub struct AccountProof {
 /// armes répliqués, gestes confirmés par le serveur) ;
 /// 20 = phase 119 (objets brisés et corps mous, trames de module binaires) ;
 /// 21 = phase 130 (voix en Opus, chocs et frottements du monde envoyés aux joueurs proches) ;
-/// 22 = phase 158 (élan donné par le vent dans l'état de marche).
+/// 22 = phase 158 (élan donné par le vent dans l'état de marche) et phase 160 (découpe selon la
+/// matière et armatures des objets brisés).
 pub const PROTOCOL_VERSION: u32 = 22;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.

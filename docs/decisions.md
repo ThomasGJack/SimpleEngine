@@ -1585,3 +1585,22 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Fusion d'un lot dans `main` | « Clippy et tests » sauté si `main` a le même arbre git que la PR d'intégration, dont la CI est réussie | Même contenu, même machine : 30 minutes de PC fixe pour le même résultat |
 | En cas de doute | La CI complète tourne (contenu différent, `main` avancé entre-temps, autre branche, dépôt dérivé, API muette) | Un contrôle qui se trompe doit coûter du temps, jamais laisser passer un défaut |
 | Toujours refaits | Format, audit des failles, client navigateur | Courts, et une faille peut être publiée entre-temps |
+
+## Effondrement et fracture réels (phase 160) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Calcul d'un bâtiment | Chaque élément est découpé en blocs rigides reliés par la raideur réelle de la matière (Kawai, 1978) ; l'équilibre est résolu exactement, puis ce qui dépasse sa limite cède et l'effort passe aux voisins | Une poutre suit la théorie des poutres : elle casse à la charge de la formule, sans points de vie |
+| Ce que porte une section | Matière fragile : `M = f·I/c` ; métal : moment plastique puis rotation ; béton armé : armatures en flexion, cisaillement de l'ACI 318, rotation limitée par l'EN 1992-1-1 ; poteau : flambement d'Euler et de Rankine | Formules publiées, une par façon de céder |
+| Appui perdu d'un coup | L'effort dépasse le nouvel équilibre de 85 % | Une charge lâchée d'un coup compte presque double ; 2 sans amortissement, ici 5 % |
+| Immeuble par défaut | Poteaux, poutres et dalles préfabriqués, peu liés (`tie`) ; `cast: true` pour un béton coulé d'un seul tenant | Un immeuble coulé retient une bonne part de ses étages quand deux poteaux manquent ; le préfabriqué montre un effondrement local net |
+| Découpe | Verre : éclats en rayons ; bois : échardes le long des fibres ; béton, pierre, brique : blocs ; métal : il plie, puis se rompt en tronçons | Chaque matière se reconnaît à sa cassure |
+| Explosions | Un seul outil, `gas_blast` (phase 156) : son onde pousse chaque face selon l'angle et la distance, en tenant compte de la durée du choc et de la période de l'élément | Deux outils d'explosion auraient donné deux résultats |
+| Feu | La résistance d'un élément est multipliée par `Heat.strength` (phase 154) | Un poteau d'acier de 4 cm porté à 1 000 °C lâche sa dalle quand la chaleur a gagné le cœur, en moins d'une minute |
+| Véhicules | Un corps qui heurte un élément passe par le choc de la phase 119 ; la matière dit s'il tient, plie ou casse | Rien de propre aux voitures : un rocher ou un avion fait de même |
+| Débris | Un morceau coincé dans un tas ne peut pas partir à plus de 3 fois sa vitesse d'arrivée | Le moteur physique éjectait parfois un éclat à 24 m/s |
+| Navigation | Les débris posés sont des obstacles pour les PNJ, relus deux fois par seconde | Un tas barre une rue, un mur tombé ouvre un passage, déblayer le rend |
+| Sauvegarde | La ruine est enregistrée morceau par morceau ; au redémarrage, ce qui était au repos est reposé fixe et ne bouge que si son appui part | Recalculer le tas le faisait s'affaisser de 52 cm ; il reste maintenant à moins de 2 cm |
+| Réseau | Le client recalcule la découpe, seules les poses voyagent ; pendant un effondrement, les morceaux attendent que les éléments entiers soient passés | 17,8 Ko/s au plus fort par joueur, 10 joueurs |
+| Constructions des joueurs | Porteuses sur demande (`structure_object` avec `kind: "pieces"`), puis toute pièce posée contre une pièce porteuse l'est aussi. Les portes ne portent rien | Un jeu de construction existant ne doit pas s'effondrer après une mise à jour |
+| Limites connues | Une pièce qui tombe ne pousse pas encore les gaz ni l'eau ; un élément porteur doit être une boîte | Fluides en phase 161 |
