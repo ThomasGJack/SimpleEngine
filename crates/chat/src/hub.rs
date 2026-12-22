@@ -106,6 +106,9 @@ pub struct ChatHub {
     stats: ChatStats,
 }
 
+/// Traductions en attente au plus.
+const MAX_JOBS: usize = 1000;
+
 impl ChatHub {
     /// Chat vide ; `tick_rate` (Hz) sert au débit autorisé.
     #[must_use]
@@ -435,6 +438,11 @@ impl ChatHub {
                 }
             }
             for (to_language, ids) in by_lang {
+                // Sans traducteur branché, personne ne vide la file : les plus vieilles tâches
+                // cèdent la place.
+                while self.jobs.len() >= MAX_JOBS {
+                    self.jobs.pop_first();
+                }
                 let job = self.next_job;
                 self.next_job += 1;
                 self.jobs.insert(

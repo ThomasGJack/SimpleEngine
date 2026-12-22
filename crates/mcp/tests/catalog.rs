@@ -308,6 +308,69 @@ fn light_and_material_tools() {
     let lights: Value = serde_json::from_str(&list).unwrap();
     assert_eq!(lights["lights"].as_array().unwrap().len(), 3, "{list}");
 
+    // Phase 121 : projecteur en lumens, tourné vers sa cible, et luminaire mesuré.
+    let mut lamps = Rig::new("lamps");
+    let spot = lamps
+        .call(
+            "light_add",
+            json!({ "kind": "spot", "position": [0, 3, 0], "lumens": 1500, "angle": 30, "direction": [1, -1, 0] }),
+        )
+        .unwrap();
+    let spot: Value = serde_json::from_str(&spot).unwrap();
+    assert_eq!(spot["values"]["kind"], "spot", "{spot}");
+    assert!(spot["values"]["range"].as_f64().unwrap() > 50.0, "{spot}");
+    let world = &mut lamps.engine.world;
+    let forward = world
+        .query::<&se_ecs::Transform3d>()
+        .iter(world)
+        .next()
+        .unwrap()
+        .forward();
+    assert!((forward.x - 0.5f32.sqrt()).abs() < 1e-3, "{forward}");
+    assert!((forward.y + 0.5f32.sqrt()).abs() < 1e-3, "{forward}");
+    lamps
+        .call(
+            "light_set",
+            json!({ "id": 1, "values": { "direction": [0, 0, 1], "angle": 50 } }),
+        )
+        .unwrap();
+    let list = lamps.call("light_list", json!({})).unwrap();
+    assert!(
+        list.contains("\"kind\":\"spot\"") || list.contains("\"kind\": \"spot\""),
+        "{list}"
+    );
+    let err = lamps
+        .call(
+            "light_add",
+            json!({ "kind": "point", "position": [0, 3, 0], "ies": "rue.ies" }),
+        )
+        .unwrap_err();
+    assert!(err.contains("rue.ies"), "{err}");
+    std::fs::write(
+        lamps.assets.join("rue.ies"),
+        "IESNA:LM-63-2002\nTILT=NONE\n1 1000 1 3 1 1 2 0 0 0\n1 1 100\n0 45 90\n0\n400 900 0\n",
+    )
+    .unwrap();
+    let street = lamps
+        .call(
+            "light_add",
+            json!({ "kind": "point", "position": [0, 6, 0], "ies": "rue.ies" }),
+        )
+        .unwrap();
+    let street: Value = serde_json::from_str(&street).unwrap();
+    // Portée automatique : là où un faisceau de 900 candelas ne donne plus qu'un lux.
+    let range = street["values"]["range"].as_f64().unwrap();
+    assert!((range - 30.0).abs() < 0.5, "{street}");
+    lamps
+        .call(
+            "lights_add",
+            json!({ "lights": [
+                { "position": [0, 2, 0], "kind": "panel", "size": [1.2, 0.3], "lumens": 3600 },
+                { "position": [1, 2, 0], "kind": "tube" }
+            ] }),
+        )
+        .unwrap();
+
     // Seuls les champs donnés changent.
     let set = rig
         .call(

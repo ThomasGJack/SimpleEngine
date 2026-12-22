@@ -21,12 +21,17 @@ struct VertexInput {
     @location(4) rotation: vec2<f32>,
     // Rectangle UV affiché (u0, v0, u1, v1), v = 0 en haut.
     @location(5) uv_rect: vec4<f32>,
+    // xy : (cos, sin) de la rotation de l'image dans son cadre ; z : rayon des coins (m).
+    @location(6) shape: vec4<f32>,
 };
 
 struct VertexOutput {
     @builtin(position) clip: vec4<f32>,
     @location(0) uv: vec2<f32>,
     @location(1) color: vec4<f32>,
+    // xy : position depuis le centre (m) ; zw : demi-taille (m).
+    @location(2) frame: vec4<f32>,
+    @location(3) @interpolate(flat) radius: f32,
 };
 
 @vertex
@@ -40,7 +45,13 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     out.clip = camera.view_proj * vec4<f32>(world, 0.0, 1.0);
     // Les images sont stockées ligne du haut en premier : v = 0 en haut.
     let t = vec2<f32>(in.corner.x, 1.0 - in.corner.y);
-    out.uv = mix(in.uv_rect.xy, in.uv_rect.zw, t);
+    // L'image tourne autour du centre de sa zone affichée ; v va vers le bas.
+    let extent = in.uv_rect.zw - in.uv_rect.xy;
+    let p = (t - vec2<f32>(0.5)) * extent;
+    let turned = vec2<f32>(p.x * in.shape.x - p.y * in.shape.y, p.x * in.shape.y + p.y * in.shape.x);
+    out.uv = in.uv_rect.xy + extent * 0.5 + turned;
+    out.frame = vec4<f32>(local, abs(in.size) * 0.5);
+    out.radius = min(in.shape.z, min(out.frame.z, out.frame.w));
     out.color = in.color;
     return out;
 }
@@ -48,5 +59,13 @@ fn vs_main(in: VertexInput) -> VertexOutput {
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let c = textureSample(sprite_texture, sprite_sampler, in.uv) * in.color;
-    return vec4<f32>(camera.color_matrix * c.rgb, c.a);
+    var a = c.a;
+    // Distance signée au bord arrondi, adoucie sur un pixel.
+    let q = abs(in.frame.xy) - in.frame.zw + in.radius;
+    let edge = length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - in.radius;
+    let pixel = max(fwidth(in.frame.x) + fwidth(in.frame.y), 1e-6) * 0.5;
+    if in.radius > 0.0 {
+        a *= clamp(0.5 - edge / pixel, 0.0, 1.0);
+    }
+    return vec4<f32>(camera.color_matrix * c.rgb, a);
 }

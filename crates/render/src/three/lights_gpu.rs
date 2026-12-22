@@ -40,6 +40,8 @@ pub(crate) fn point_shadow_slot(slot: usize, face: usize) -> u32 {
 pub(crate) struct PointLightRaw {
     pub pos_range: [f32; 4],
     pub color_shadow: [f32; 4],
+    /// x : numéro de forme (`lamp.wgsl`), 0 pour une ampoule simple.
+    pub shape: [f32; 4],
 }
 
 /// Toutes les lumières de l'image (voir `Lights` dans pbr.wgsl).
@@ -113,6 +115,52 @@ impl DepthArray {
             view,
             layer_views,
             _texture: texture,
+        }
+    }
+}
+
+/// Format de [`TintArray`] : couleur laissée, profondeur de la vitre la plus proche du soleil.
+pub(crate) const SUN_TINT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+
+/// Phase 121 : cartes de teinte du soleil, une couche par cascade.
+pub(crate) struct TintArray {
+    pub size: u32,
+    pub layers: u32,
+    pub view: wgpu::TextureView,
+    pub layer_views: Vec<wgpu::TextureView>,
+}
+
+impl TintArray {
+    pub fn new(device: &wgpu::Device, size: u32, layers: u32) -> Self {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("se_render.sun_tint"),
+            size: wgpu::Extent3d {
+                width: size,
+                height: size,
+                depth_or_array_layers: layers,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: SUN_TINT_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let view = |dimension, base_array_layer, array_layer_count| {
+            texture.create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(dimension),
+                base_array_layer,
+                array_layer_count,
+                ..Default::default()
+            })
+        };
+        Self {
+            size,
+            layers,
+            view: view(wgpu::TextureViewDimension::D2Array, 0, None),
+            layer_views: (0..layers)
+                .map(|k| view(wgpu::TextureViewDimension::D2, k, Some(1)))
+                .collect(),
         }
     }
 }
@@ -203,7 +251,9 @@ pub(crate) struct GiCapture {
     pub array_view: wgpu::TextureView,
     /// Une vue par couche (sonde × 6 + face).
     pub layer_views: Vec<wgpu::TextureView>,
-    pub depth: wgpu::TextureView,
+    /// Profondeurs des mêmes couches (visibilité des sondes).
+    pub depth_view: wgpu::TextureView,
+    pub layer_depths: Vec<wgpu::TextureView>,
     _color: wgpu::Texture,
     _depth: wgpu::Texture,
 }
@@ -229,34 +279,40 @@ impl GiCapture {
             dimension: Some(wgpu::TextureViewDimension::D2Array),
             ..Default::default()
         });
-        let layer_views = (0..layers)
-            .map(|layer| {
-                color.create_view(&wgpu::TextureViewDescriptor {
-                    dimension: Some(wgpu::TextureViewDimension::D2),
-                    base_array_layer: layer,
-                    array_layer_count: Some(1),
-                    ..Default::default()
+        let by_layer = |texture: &wgpu::Texture| {
+            (0..layers)
+                .map(|layer| {
+                    texture.create_view(&wgpu::TextureViewDescriptor {
+                        dimension: Some(wgpu::TextureViewDimension::D2),
+                        base_array_layer: layer,
+                        array_layer_count: Some(1),
+                        ..Default::default()
+                    })
                 })
-            })
-            .collect();
+                .collect()
+        };
         let depth = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("se_render.gi_capture_depth"),
             size: wgpu::Extent3d {
                 width: GI_CAPTURE_SIZE,
                 height: GI_CAPTURE_SIZE,
-                depth_or_array_layers: 1,
+                depth_or_array_layers: layers,
             },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: DEPTH_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
         Self {
             array_view,
-            layer_views,
-            depth: depth.create_view(&wgpu::TextureViewDescriptor::default()),
+            layer_views: by_layer(&color),
+            depth_view: depth.create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(wgpu::TextureViewDimension::D2Array),
+                ..Default::default()
+            }),
+            layer_depths: by_layer(&depth),
             _color: color,
             _depth: depth,
         }
@@ -346,7 +402,7 @@ mod tests {
 
     #[test]
     fn uniform_sizes_match_wgsl() {
-        assert_eq!(std::mem::size_of::<LightsUniform>(), 11344);
+        assert_eq!(std::mem::size_of::<LightsUniform>(), 11600);
     }
 
     #[test]

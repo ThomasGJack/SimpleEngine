@@ -147,6 +147,15 @@ fn formats() -> BTreeMap<String, FormatSurface> {
     {
         out.get_mut("input::INPUT_MAP_VERSION").unwrap().reads_from = 1;
     }
+    // `.sevehicle` : la version 1 (avant l'atelier) est lue telle quelle.
+    let first = "version = 1\nname = \"ancien\"\n[params.car]\nmax_speed = 50.0\n";
+    if se_vehicle::VehicleType::from_toml(first, "ancien.sevehicle")
+        .is_ok_and(|ty| ty.params.top_speed() > 0.0)
+    {
+        out.get_mut("vehicle::VEHICLE_TYPE_VERSION")
+            .unwrap()
+            .reads_from = 1;
+    }
     out
 }
 

@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use se_net::{NetClient, NoticeKind};
 use se_render::{Camera2d, Sprite};
-use se_ui::{PanelStyle, TextStyle, TextureLoader, Ui, UiRenderer, hex};
+use se_ui::{AccessibilitySettings, PanelStyle, TextStyle, TextureLoader, Ui, UiRenderer, hex};
 use winit::keyboard::KeyCode;
 
 /// Durée d'affichage d'un message du serveur.
@@ -25,6 +25,7 @@ pub const NOTICE_DURATION: Duration = Duration::from_secs(8);
 pub struct AdminPanel {
     asset_root: PathBuf,
     ui: Option<Ui>,
+    access: AccessibilitySettings,
     renderer: UiRenderer,
     token: Option<String>,
     /// Panneau ouvert.
@@ -46,6 +47,15 @@ fn kind_label(kind: NoticeKind) -> &'static str {
 }
 
 impl AdminPanel {
+    /// Réglages d'accessibilité du joueur (taille des textes, contraste).
+    pub fn set_accessibility(&mut self, settings: &AccessibilitySettings) {
+        if self.access != *settings {
+            self.access = settings.clone();
+            self.ui = None;
+            self.shown = None;
+        }
+    }
+
     /// Le GPU a été perdu : les textures seront recréées au prochain dessin (phase 120).
     pub fn gpu_lost(&mut self) {
         self.renderer.forget_textures();
@@ -59,6 +69,7 @@ impl AdminPanel {
             renderer: UiRenderer::new(&asset_root),
             asset_root,
             ui: None,
+            access: AccessibilitySettings::default(),
             token: token.filter(|t| !t.trim().is_empty()),
             open: false,
             selected: 0,
@@ -144,7 +155,9 @@ impl AdminPanel {
     fn rebuild(&mut self, net: &NetClient) -> Result<()> {
         if self.ui.is_none() {
             let font = crate::hud::project_font(&self.asset_root)?;
-            self.ui = Some(Ui::new(font));
+            let mut ui = Ui::new(font);
+            self.access.apply_to_ui(&mut ui);
+            self.ui = Some(ui);
         }
         let Some(ui) = self.ui.as_mut() else {
             return Ok(());

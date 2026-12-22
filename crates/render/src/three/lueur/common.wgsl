@@ -55,8 +55,10 @@ struct LueurParams {
     frame: vec4<u32>,
     // x : travaux d'assemblage, y : voxels à assembler, z : groupes en x, w : libre.
     jobs: vec4<u32>,
-    // 8 lumières ponctuelles : (position, portée), (couleur × intensité, 0).
+    // 8 lampes : (position, portée), (couleur × intensité, forme).
     points: array<vec4<f32>, 16>,
+    // Formes des lampes (3 lignes chacune), puis profils moyens (4 lignes chacune).
+    lamp_rows: array<vec4<f32>, 56>,
     // Partie de chaque cascade à reconstruire : premier voxel, puis premier voxel exclu.
     region_min: array<vec4<i32>, 3>,
     region_max: array<vec4<i32>, 3>,
@@ -225,12 +227,21 @@ fn lueur_cache_radiance(p: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
     if c < 0 {
         return vec3<f32>(0.0);
     }
+    var acc = lueur_cache_towards(c, p, dir);
+    if acc.a <= 0.0 {
+        // Coin : aucune face de ce voxel ne regarde le rayon, le voxel d'avant répond.
+        acc = lueur_cache_towards(c, p - dir * lueur_voxel(c), dir);
+    }
+    return acc.rgb / max(acc.a, 1e-4);
+}
+
+// Faces du voxel de `p` tournées vers l'arrivée du rayon, pondérées par le carré du cosinus.
+fn lueur_cache_towards(c: i32, p: vec3<f32>, dir: vec3<f32>) -> vec4<f32> {
     let v = clamp(
         vec3<i32>(floor((p - lueur.cascades[c].xyz) / lueur_voxel(c))),
         vec3<i32>(0),
         vec3<i32>(FIELD_X - 1, FIELD_Y - 1, FIELD_Z - 1),
     );
-    // Faces tournées vers l'arrivée du rayon, pondérées par le carré du cosinus.
     let w = max(-dir, vec3<f32>(0.0));
     let wn = max(dir, vec3<f32>(0.0));
     var acc = vec4<f32>(0.0);
@@ -240,7 +251,7 @@ fn lueur_cache_radiance(p: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
     lueur_cache_face(c, v, 3, wn.x * wn.x, &acc);
     lueur_cache_face(c, v, 4, wn.y * wn.y, &acc);
     lueur_cache_face(c, v, 5, wn.z * wn.z, &acc);
-    return acc.rgb / max(acc.a, 1e-4);
+    return acc;
 }
 
 // Lumière du ciel pour un rayon perdu.

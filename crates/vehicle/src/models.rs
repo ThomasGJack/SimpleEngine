@@ -307,6 +307,8 @@ pub fn kind_parts(kind: VehicleKind) -> Vec<Part> {
             }
             p
         }
+        // Dessinés depuis leurs pièces ([`crate::workshop::glb`]).
+        VehicleKind::Helicopter | VehicleKind::Submarine | VehicleKind::Spaceship => Vec::new(),
     }
 }
 
@@ -419,7 +421,10 @@ pub fn real_car_glb(name: &str, p: &RealCarParams) -> Vec<u8> {
 /// `.glb` du modèle par défaut d'une sorte.
 #[must_use]
 pub fn kind_glb(kind: VehicleKind) -> Vec<u8> {
-    parts_glb(kind.name(), &kind_parts(kind))
+    match crate::VehicleParams::default_for(kind).built() {
+        Some(b) => crate::workshop::glb(kind.name(), &b.design),
+        None => parts_glb(kind.name(), &kind_parts(kind)),
+    }
 }
 
 /// `.glb` d'un sol : grille de `cells` × `cells` sur [`min`, `max`] (x, z), herbe et sable
