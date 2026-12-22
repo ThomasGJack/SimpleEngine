@@ -446,6 +446,18 @@ fn grandstand(m: &mut Model) {
     }
 }
 
+/// Écart au milieu du parcours où la berge est au sec, à la hauteur `s` d'un circuit sur l'eau.
+fn shore(ground: &RaceGround, s: f32, side: f32) -> Option<f32> {
+    let sample = ground.track.sample(s);
+    let line = RaceGround::barrier_line(sample.half);
+    (0..60).map(|i| line + i as f32 * 2.0).find(|out| {
+        [0.0, 5.0, 10.0].iter().all(|more| {
+            let p = sample.at(side * (out + more));
+            ground.height(p.x, p.z) > 0.9
+        })
+    })
+}
+
 /// Décor autour de la route : semé par le paysage, repères de course compris.
 #[must_use]
 pub fn place_props(ground: &RaceGround, game: &RaceGame) -> Vec<Prop> {
@@ -468,7 +480,12 @@ pub fn place_props(ground: &RaceGround, game: &RaceGame) -> Vec<Prop> {
         let span = 2.0 * (RaceGround::barrier_line(sample.half) + 0.8);
         out.push(Prop {
             model: "arche",
-            position: road(s, 0.0),
+            position: if ground.water {
+                // Ses pieds sont dans l'eau.
+                sample.at(0.0) - Vec3::Y * 0.5
+            } else {
+                road(s, 0.0)
+            },
             yaw: sample.yaw(),
             scale: Vec3::new(span, 1.0, 1.0),
             solid: 0.0,
@@ -482,8 +499,15 @@ pub fn place_props(ground: &RaceGround, game: &RaceGame) -> Vec<Prop> {
         for (offset, side) in [(-18.0, 1.0f32), (12.0, 1.0)] {
             let s = track.wrap(start_line(track) + offset);
             let sample = track.sample(s);
-            let lateral = side * (RaceGround::barrier_line(sample.half) + 5.5);
-            let p = road(s, lateral);
+            let line = if ground.water {
+                match shore(ground, s, side) {
+                    Some(line) => line,
+                    None => continue,
+                }
+            } else {
+                RaceGround::barrier_line(sample.half)
+            };
+            let p = road(s, side * (line + 5.5));
             let clear = track
                 .project(Vec2::new(p.x, p.z) + sample.right() * side * 4.0)
                 .distance
@@ -502,7 +526,7 @@ pub fn place_props(ground: &RaceGround, game: &RaceGame) -> Vec<Prop> {
         }
     }
     // Panneaux et pneus à l'extérieur des virages serrés.
-    if race {
+    if race && !ground.water {
         let step = track.step();
         let mut last = -100.0f32;
         for sample in &track.samples {
@@ -578,6 +602,8 @@ pub fn place_props(ground: &RaceGround, game: &RaceGame) -> Vec<Prop> {
     if game.lit || game.landscape == Landscape::City {
         street_lamps(ground, game, &mut out);
     }
+    // Sur l'eau, la berge commence plus loin.
+    let bank = if ground.water { 22.0 } else { 0.0 };
     let wanted = ((count * game.decor) as usize).min(MAX_PROPS.saturating_sub(out.len()));
     let mut taken: std::collections::HashSet<(i32, i32)> = std::collections::HashSet::new();
     let (lo, hi) = (ground.terrain.origin + 8.0, ground.terrain.max() - 8.0);
@@ -592,7 +618,7 @@ pub fn place_props(ground: &RaceGround, game: &RaceGame) -> Vec<Prop> {
             let sample = track.sample(rng.unit() * track.length);
             let side = if rng.unit() < 0.5 { -1.0 } else { 1.0 };
             let spread = rng.unit();
-            let lateral = side * (sample.half + SHOULDER + gap + 55.0 * spread * spread);
+            let lateral = side * (sample.half + SHOULDER + bank + gap + 55.0 * spread * spread);
             let q = sample.at(lateral);
             Vec2::new(q.x, q.z)
         } else {
@@ -659,8 +685,12 @@ fn city(ground: &RaceGround, game: &RaceGame, rng: &mut Rng, out: &mut Vec<Prop>
                 let sample = track.sample(s + w * 0.5);
                 s += w + rng.range(3.0, 9.0) / game.decor.max(0.2);
                 let radius = Vec2::new(w, d).length() * 0.5;
-                let out_by = sample.half + SHOULDER + 7.0 + d * 0.5 + row as f32 * 24.0;
+                let quay = if ground.water { 30.0 } else { 0.0 };
+                let out_by = sample.half + SHOULDER + 7.0 + quay + d * 0.5 + row as f32 * 24.0;
                 let p = flat(sample.at(side * out_by));
+                if ground.water && ground.height(p.x, p.y) < 0.9 {
+                    continue;
+                }
                 let clear = track.project(p).distance > sample.half + SHOULDER + 4.0 + radius;
                 if !clear
                     || blocks.iter().any(|(q, r)| q.distance(p) < r + radius)
@@ -691,7 +721,15 @@ fn street_lamps(ground: &RaceGround, game: &RaceGame, out: &mut Vec<Prop>) {
         let p = sample.at(side * (RaceGround::barrier_line(sample.half) + 0.9));
         out.push(Prop {
             model: if game.lit { LAMP_LIT } else { "lampadaire" },
-            position: Vec3::new(p.x, ground.height(p.x, p.z), p.z),
+            position: Vec3::new(
+                p.x,
+                if ground.water {
+                    -0.4
+                } else {
+                    ground.height(p.x, p.z)
+                },
+                p.z,
+            ),
             // Le bras (vers +X du modèle) revient au-dessus de la route.
             yaw: sample.yaw() + if side > 0.0 { PI } else { 0.0 },
             scale: Vec3::ONE,
@@ -733,6 +771,20 @@ mod tests {
             assert!(props.len() > 40, "{landscape:?} : {}", props.len());
             assert!(props.len() <= MAX_PROPS);
             assert_eq!(props, place_props(&g, &game));
+            let lake = RaceGame {
+                cars: crate::settings::default_grid(4, crate::settings::Family::Boat),
+                lit: true,
+                ..game.clone()
+            };
+            let w = RaceGround::on_water(circle(170.0), *landscape, game.seed, true);
+            let around = place_props(&w, &lake);
+            assert!(around.len() > 60, "{landscape:?} : {}", around.len());
+            for p in around
+                .iter()
+                .filter(|p| p.model != "arche" && p.model != LAMP_LIT)
+            {
+                assert!(p.position.y > 0.5, "{landscape:?} : {p:?} dans l'eau");
+            }
             for p in props.iter().filter(|p| p.model != "arche") {
                 assert!(PROP_NAMES.contains(&p.model));
                 let proj = g.track.project(flat(p.position));
