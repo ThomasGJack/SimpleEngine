@@ -2,7 +2,7 @@
 
 use std::f32::consts::PI;
 
-use super::body::{AIR_IMPEDANCE, Form, HIGHEST};
+use super::body::{AIR_IMPEDANCE, Form, HIGHEST, bounded};
 use super::{Burst, SoundBody};
 
 /// Fréquence d'échantillonnage des sons calculés (Hz).
@@ -114,7 +114,7 @@ const FASTEST: f32 = 1000.0;
 /// vibrations, jamais leur hauteur.
 #[must_use]
 pub fn strike(a: &SoundBody, b: &SoundBody, speed: f32, seed: u32) -> Strike {
-    let speed = speed.max(1e-3).min(FASTEST);
+    let speed = bounded(speed, [1e-3, FASTEST]);
     let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9) | 1);
     let (radius, modulus, mass) = meeting(a, b);
     let grain = a.substance.grain.max(b.substance.grain);

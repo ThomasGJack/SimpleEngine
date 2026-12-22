@@ -93,12 +93,17 @@ pub enum Outline {
 /// millimètre, et rien ne dépasse un grand bâtiment.
 const SIDES: [f32; 2] = [1e-3, 1000.0];
 
+/// `v` entre deux bornes ; la plus basse si ce n'est pas un nombre.
+pub(super) fn bounded(v: f32, [low, high]: [f32; 2]) -> f32 {
+    if v.is_nan() { low } else { v.clamp(low, high) }
+}
+
 impl Outline {
     /// La même forme, aux côtés ramenés dans ce que le calcul sait faire sonner. Une taille
     /// nulle, négative ou illisible (échelle à zéro, réseau abîmé) ne l'arrête pas.
     #[must_use]
     fn sane(self) -> Self {
-        let side = |v: f32| v.abs().max(SIDES[0]).min(SIDES[1]);
+        let side = |v: f32| bounded(v.abs(), SIDES);
         match self {
             Self::Box(size) => Self::Box(Vec3::from_array(size.to_array().map(side))),
             Self::Ball(r) => Self::Ball(side(r)),
