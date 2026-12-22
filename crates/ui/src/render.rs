@@ -3,8 +3,8 @@ use std::path::PathBuf;
 
 use glam::Vec2;
 use se_render::{
-    Camera2d, ImageData, OffscreenRenderer, RenderError, Sprite, TextureFilter, TextureId,
-    WindowRenderer,
+    Camera2d, ImageData, OffscreenRenderer, RenderError, Sprite, SpriteArc, TextureFilter,
+    TextureId, WindowRenderer,
 };
 
 use crate::draw::Color;
@@ -375,6 +375,37 @@ impl UiRenderer {
                     s.color = color;
                     // Écran : sens horaire (Y vers le bas) ; monde : sens anti-horaire.
                     s.rotation = -rotation;
+                    // Un rien d'arrondi : le bord d'une forme penchée est adouci.
+                    s.radius = 0.02 * to_world.y;
+                    s.filter = Some(TextureFilter::Nearest);
+                    sprites.push(s);
+                }
+                DrawCmd::Arc {
+                    center,
+                    radius,
+                    width,
+                    start,
+                    sweep,
+                    color,
+                } => {
+                    let white = self.white(loader)?;
+                    let zone = Rect {
+                        x: center.x - radius,
+                        y: center.y - radius,
+                        w: radius * 2.0,
+                        h: radius * 2.0,
+                    };
+                    let mut s = Sprite::new(
+                        white,
+                        world_center(&zone),
+                        Vec2::splat(radius * 2.0) * to_world,
+                    );
+                    s.color = color;
+                    s.arc = Some(SpriteArc {
+                        start,
+                        sweep,
+                        width: width.min(radius) * to_world.y,
+                    });
                     s.filter = Some(TextureFilter::Nearest);
                     sprites.push(s);
                 }
@@ -500,6 +531,9 @@ fn apply_effect(
         s.position = camera.position + (s.position - camera.position) * effect.scale + shift;
         s.size *= effect.scale;
         s.radius *= effect.scale;
+        if let Some(arc) = &mut s.arc {
+            arc.width *= effect.scale;
+        }
         s.color[3] *= effect.alpha;
     }
 }

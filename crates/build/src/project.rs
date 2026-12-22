@@ -139,6 +139,14 @@ pub struct MultiplayerSettings {
     /// bouton d'écran `online`. Absent ou faux : il le rejoint au lancement.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub menu: bool,
+    /// Noms des autres joueurs au-dessus d'eux, en 3D (défaut : oui). Le joueur peut les cacher
+    /// (`options.game.names`).
+    #[serde(default = "yes", skip_serializing_if = "Clone::clone")]
+    pub names: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 fn default_address() -> String {

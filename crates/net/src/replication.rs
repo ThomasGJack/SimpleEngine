@@ -74,7 +74,13 @@ pub fn is_snapshot_component(name: &str) -> bool {
 
 /// Composants qui citent une autre entité : leur JSON peut changer sans qu'ils soient écrits,
 /// quand l'entité citée reçoit ou perd son identifiant réseau.
-const LINKED: [&str; 4] = [se_ecs::REACH, se_ecs::LOOK_AT, "LiquidTank", SEATED];
+const LINKED: [&str; 5] = [
+    se_ecs::REACH,
+    se_ecs::LOOK_AT,
+    "LiquidTank",
+    "Cable",
+    SEATED,
+];
 
 /// Surveillance des composants répliqués pendant un tick ([`ReplicationRegistry::watch`]).
 #[cfg(feature = "native")]

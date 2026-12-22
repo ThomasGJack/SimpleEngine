@@ -33,6 +33,7 @@ pub mod collide;
 pub mod components;
 pub mod controls;
 pub mod damage;
+pub mod dashboard;
 pub mod error;
 pub mod file;
 pub mod flat;
@@ -78,6 +79,7 @@ pub use damage::{
     EngineTrouble, VehicleDamage, VehicleDebris, VehicleShell,
     step::{Crashes, damage_system},
 };
+pub use dashboard::Dashboard;
 pub use error::VehicleError;
 pub use file::{VEHICLE_TYPE_EXTENSION, VEHICLE_TYPE_VERSION, VehicleType, default_model_path};
 pub use ground::{Ground, GroundResource, Lake, SimpleGround, Wall, water_depth};

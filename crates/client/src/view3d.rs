@@ -1988,7 +1988,7 @@ where
             waters.push((water.clone(), transform.translation, ice));
         }
         if let Some(tank) = entity_ref.get::<se_ecs::LiquidTank>() {
-            tanks.push((tank.clone(), transform.translation));
+            tanks.push((entity, tank.clone(), transform.translation));
         }
         if let Some(cloth) = entity_ref.get::<se_ecs::WindCloth>() {
             scene.flags.push(crate::flag_view::Flag {

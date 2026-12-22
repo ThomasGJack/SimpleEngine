@@ -17,6 +17,7 @@ use se_core::{Engine, FixedStep, SessionHooks, SimLod};
 use se_ecs::{EcsError, Model3d, SerializedComponents, Transform3d};
 use se_net::{Bot, Player};
 use se_script::{AudioRequest, ScriptActions, ScriptAudio};
+use se_vehicle::dashboard::Dashboard;
 use se_vehicle::{
     EngineHint, Ground, GroundResource, Placed, Seats, Surface, Vehicle, VehicleControls,
     VehicleHits, VehicleHush, VehicleKind, VehicleParams, VehicleState, Wall,
@@ -705,6 +706,7 @@ pub(crate) struct Row {
     pub progress: RaceProgress,
     pub speed: f32,
     pub top_speed: f32,
+    pub board: Dashboard,
     /// Consigne d'un véhicule à terre ou retourné.
     pub down: &'static str,
 }
@@ -719,6 +721,7 @@ fn rows(list: &[CarView]) -> Vec<Row> {
             progress: v.progress.clone(),
             speed: v.state.speed,
             top_speed: v.params.top_speed(),
+            board: Dashboard::read(&v.params, &v.state),
             down: down(v),
         })
         .collect();

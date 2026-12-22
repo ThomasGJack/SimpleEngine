@@ -401,6 +401,8 @@ pub struct EditorUi {
     hierarchy_shown: std::ops::Range<usize>,
     hierarchy_selected: Option<EntityId>,
     assets_refreshed: Option<Instant>,
+    /// Scène ouverte à cette lecture : une scène enregistrée sous un nouveau nom paraît aussitôt.
+    assets_scene: Option<std::path::PathBuf>,
     copied: Option<(String, Instant)>,
     journal_view_commands: bool,
     /// Taille voulue du viewport en pixels physiques (pour le prochain rendu).
@@ -558,6 +560,7 @@ impl Default for EditorUi {
             hierarchy_shown: 0..0,
             hierarchy_selected: None,
             assets_refreshed: None,
+            assets_scene: None,
             copied: None,
             journal_view_commands: false,
             viewport_pixels: (960, 540),

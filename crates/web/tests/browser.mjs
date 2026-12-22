@@ -293,7 +293,7 @@ async function connectToken(adminPort, transport) {
   return token;
 }
 
-async function scenario({ label, udp, transports, check, extra = "", secure = false, args = [], play }) {
+async function scenario({ label, udp, transports, check, extra = "", secure = false, args = [], play, walk = true }) {
   const config = serverConfig(label, udp, extra);
   const env = { ...process.env };
   const serverArgs = ["--config", config, "--headless", "--seconds", "90", ...args];
@@ -369,7 +369,7 @@ token_sha256 = "${createHash("sha256").update(LOGIN_TOKEN).digest("hex")}"
       const ownBefore = first.entities.find((e) => e.own).position;
       // Flèche droite tenue jusqu'à ce que les deux joueurs aient bougé (au plus 8 s : le
       // rendu 3D logiciel de Chromium sans GPU tourne à quelques images par seconde).
-      await page.keyboard.down("ArrowRight");
+      if (walk) await page.keyboard.down("ArrowRight");
       let after, moved = 0, advanced = 0;
       const start = Date.now();
       while (Date.now() - start < 8000 * patience) {
@@ -377,11 +377,11 @@ token_sha256 = "${createHash("sha256").update(LOGIN_TOKEN).digest("hex")}"
         after = await status(page);
         moved = Math.hypot(pos(after)[0] - before[0], pos(after)[1] - before[1]);
         advanced = after.entities.find((e) => e.own).position[0] - ownBefore[0];
-        if (moved >= 0.5 && advanced >= 1 && Date.now() - start >= 1500) break;
+        if (moved >= 0.5 && (advanced >= 1 || !walk) && Date.now() - start >= 1500) break;
       }
       await page.keyboard.up("ArrowRight");
       if (moved < 0.5) throw new Error(`${transport} : le joueur PC ne bouge pas dans le navigateur ` + JSON.stringify({...after, entities: undefined}));
-      if (advanced < 1) throw new Error(`${transport} : le joueur navigateur n'avance pas ` + JSON.stringify({...after, entities: undefined}));
+      if (walk && advanced < 1) throw new Error(`${transport} : le joueur navigateur n'avance pas ` + JSON.stringify({...after, entities: undefined}));
       // Rendu : les vrais sprites / modèles, une fois les fichiers téléchargés.
       const drawn = await waitFor(`${label}/${transport} : rendu des assets du jeu`, async () => {
         const s = await status(page);
@@ -455,6 +455,8 @@ spawn = [0.0, 4.0]
 player_model = "@cube"
 `,
       transports: ["wt"],
+      // Il reste devant l'hélicoptère, pour la capture.
+      walk: false,
       // Cabine, rotor et disque flou à part, le rotor en mouvement.
       check: (r) => r.mode === "3d" && r.blades === 1 && r.models >= 5 && r.errors.length === 0,
     });
