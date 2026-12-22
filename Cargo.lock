@@ -6077,6 +6077,7 @@ dependencies = [
  "se_liquid",
  "se_matter",
  "se_physics",
+ "se_seasons",
  "se_sky",
  "se_wind",
  "serde",
@@ -6167,6 +6168,7 @@ dependencies = [
  "glam 0.34.3",
  "se_ecs",
  "se_render",
+ "se_sky",
 ]
 
 [[package]]
@@ -6764,6 +6766,7 @@ version = "0.1.0"
 dependencies = [
  "bevy_ecs",
  "glam 0.34.3",
+ "se_audio",
  "se_command",
  "se_core",
  "se_ecs",
@@ -6826,6 +6829,7 @@ dependencies = [
  "se_look",
  "se_net",
  "se_render",
+ "se_sky",
  "se_terrain",
  "se_walk",
  "se_wind",

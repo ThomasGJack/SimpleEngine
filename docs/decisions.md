@@ -1638,6 +1638,22 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Glace | Porteuse à partir de 10 cm | Recommandation courante pour une personne à pied |
 | Fonte et rivières | `Climate.melt` donne la neige fondue du jour ; elle rejoint les étendues `LiquidFlow` petit à petit pendant la journée (phase 161), et la neige qui tombe n'y ajoute rien | La même eau ne doit pas compter deux fois |
 
+## Incendies de végétation (phases 154 et 162) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Vitesse du feu | Modèle de Rothermel (1972) avec les corrections d'Albini (1976), morts et verts calculés à part, vérifié sur sept combustibles d'Anderson (1982) : 5 % d'écart sur l'herbe, les feuilles et le maquis, 20 % sur des landes vertes, à la limite de s'éteindre | Référence des services forestiers, publiée et libre |
+| Forme | Le front est une ellipse allongée par le vent ; le feu passe de case en case (3 m environ) selon la vitesse dans cette direction | Il recule et s'étale comme un vrai, sans dépendre de la grille |
+| Sous-bois | Les buissons brûlent, et les conifères laissent un tapis d'aiguilles (300 g/m² par an) | Une futaie propre ne porte qu'un feu bas ; c'est le sous-bois qui mène le feu aux cimes |
+| Cimes | Seuil de Van Wagner (1977), puis 3,34 fois la vitesse au sol (Rothermel, 1991) | Un feu de conifères change de nature quand les arbres prennent |
+| Arbres | Hauteur roussie (Van Wagner, 1973) et mort selon l'écorce (Ryan et Reinhardt, 1988) ; chacun est tiré avec la graine | Certains survivent, toujours les mêmes d'une partie à l'autre |
+| Arbres brûlés | Ils restent debout, noircis, tant que leur génération existe | Une forêt qui disparaît d'un coup ne ressemble à rien |
+| Humidité | Celle de l'air et de la température du moment pour ce qui est mort ; l'herbe sèche sur pied quand le sol a perdu plus de la moitié de son eau | La saison et la sécheresse décident du danger, sans réglage |
+| Lien avec les objets | Un foyer de végétation est un feu comme un autre pour `se_heat`, et une flamme allume l'herbe à sa portée | Une toile brûle au passage du front, une voiture en feu allume le talus |
+| Réseau | Le serveur calcule ; les joueurs reçoivent des foyers de 12 m (`WildfireView`), renvoyés seulement quand ils changent vraiment | Un front de plusieurs centaines de mètres tient dans un paquet, au lieu de milliers de cases |
+| Température dehors | Celle du climat ou du ciel vivant quand il y en a un, pour tous les calculs de chaleur | Une seule température dans la scène |
+| Limite | Pas de brandons portés par le vent ; le sol sans plantes n'existe qu'entre deux plantations | À faire quand un jeu en aura besoin ; le client navigateur n'affiche pas encore la végétation, donc pas ces feux non plus |
+
 ## Véhicules réalistes (phase 118) — 2026-12-22
 
 | Sujet | Décision | Pourquoi |
@@ -1862,6 +1878,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Tirages | Suite de Sobol mélangée par arbre (Owen, Burley 2020), un rang par pixel et par tirage réellement fait | Sans ce rang, un pixel éclairé une image sur deux ne verrait que la moitié des directions |
 | Cache de lumière | Table de hachage du monde (Binder 2019, Gautron 2020), lue à partir du premier rebond, sur les surfaces rugueuses non métalliques et loin du point précédent ; un chemin sur huit continue pour la tenir à jour ; un quart de la table est rangé à chaque image | Un chemin s'arrête sur une moyenne déjà connue : moins de rayons et moins de grain |
 | Pixels à tour de rôle | Un pixel n'est sauté que si sa moyenne a au moins 8 tirages et un grain relatif sous 60 % | Sauter la moitié des pixels sans condition augmentait l'écart en mouvement ; un seuil de 12 % ne saute presque rien et rendait la rue de nuit deux fois plus lente |
+| Ombre d'un objet qui bouge | Quand un objet bouge, la moyenne gardée est ramenée dans ce que permettent les 25 tirages voisins de l'image, puis pèse 6 tirages au plus | Le sol, lui, ne bouge pas : l'ombre y restait plusieurs images. Rien à payer dans une scène immobile |
 | Historique en mouvement | Relu avec les poids de Catmull-Rom, borné aux quatre pixels voisins | La moyenne simple de quatre pixels floutait un peu plus ombres et reflets à chaque image |
 | Tirage des sources | Arbre de boîtes descendu selon puissance / distance² (Conty Estevez et Kulla 2018), pour les objets lumineux et, au-delà de 64, pour les lampes | Tirée au hasard parmi des centaines, une lampe est presque toujours trop loin pour compter |
 | Filtre spatial | 25 voisins aux deux premiers passages, 9 aux trois suivants ; un pixel au grain sous 2 % n'est plus lissé | Presque deux fois moins de lectures, écart à la référence inchangé |
@@ -1942,6 +1959,9 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Feu | La résistance d'un élément est multipliée par `Heat.strength` (phase 154) | Un poteau d'acier de 4 cm porté à 1 000 °C lâche sa dalle quand la chaleur a gagné le cœur, en moins d'une minute |
 | Véhicules | Un corps qui heurte un élément passe par le choc de la phase 119 ; la matière dit s'il tient, plie ou casse | Rien de propre aux voitures : un rocher ou un avion fait de même |
 | Élan d'une voiture | Ce que l'élément absorbe avant de céder est rendu au véhicule (`Physics3d::give_reaction`), qui frappe avec la masse de son modèle | Une voiture traversait un poteau sans ralentir, et un camion pesait autant qu'une berline |
+| Voiture contre des débris | La physique pousse les morceaux comme si la voiture avait une masse infinie ; `se_vehicle::recoil` en déduit la masse mise en route et partage l'élan (choc mou) | Un muret de 1,9 t arrêtait net une berline à 70 km/h ; elle en garde la moitié |
+| Énergie d'un choc pour la tôle | `Recoil::energy` : énergie dissipée contre les objets poussés. Celle qui a plié ou brisé le décor n'y est pas ; `Reaction::point` donne le milieu des contacts | La déformation des voitures ne doit rien compter deux fois |
+| Barre de métal creuse | Une barre creuse garde sa section entière, et sa rotule se forme au plus faible de l'attache et de la barre | Une lisse de glissière comptait comme de l'acier plein et freinait six fois trop |
 | Débris | Un morceau coincé dans un tas ne peut pas partir à plus de 3 fois sa vitesse d'arrivée | Le moteur physique éjectait parfois un éclat à 24 m/s |
 | Poids d'un tas | Un corps au repos ne pousse pas plus fort que son poids et celui de ce qui repose sur lui, avec une marge de 1,5 (`burden.rs`) ; une articulation lève la limite | Un débris coincé entre le sol et une poutre la poussait avec 23 fois son poids et faisait tomber la travée voisine |
 | Fin d'un effondrement | Plus un morceau remue lentement et longtemps, plus la place où il compte pour posé s'élargit (6 mm, puis 5 cm au plus en 7 s) | Le calcul laisse ramper sans fin un angle pincé ; 2 morceaux remuent encore après 14 s, contre 50, et le débit tombe à 3,4 Ko/s |
@@ -2038,6 +2058,15 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Images d'un jeu en ligne | Ni planche ni KTX2 : noms et formats du projet gardés, comme pour un jeu moddable | Le serveur désigne les images par leur nom d'origine ; le paquet est un peu plus gros, mais rien ne manque |
 | Assets cités par le serveur seul | Embarqués dans le jeu ; ses scripts et réglages restent chez lui | Une pièce créée par un script du serveur doit s'afficher, sans révéler les règles |
 | Passage du solo à la partie en ligne | Même taille, même place, même plein écran | Le joueur ne doit pas voir une autre application s'ouvrir |
+
+## Bruit des moteurs — 2026-12-22
+
+- **Calculé, pas enregistré.** Aucun son tiers et aucun fichier : chaque cylindre envoie sa détente dans l'échappement, à l'angle que donnent le nombre de cylindres et leur disposition. Le caractère vient de là, pas d'un filtre posé sur une boucle.
+- **Un caractère par défaut pour tout véhicule**, déduit de sa puissance, de son régime et de son poids, ou de son nom de type (« muscle », « sportive »…). Le composant `EngineSound` le remplace.
+- **Le son se décide chez celui qui écoute.** Rien ne passe sur le réseau, sauf un `EngineSound` choisi à la main. La voiture conduite suit sa physique prédite ; pour celles des autres, régime et rapport sont déduits de la vitesse affichée. Le rapport entendu peut donc différer d'un cran de celui du conducteur, et hors d'une course la voiture arrêtée d'un autre joueur se tait après six secondes, même s'il est resté au volant.
+- **La physique d'une voiture réaliste commande** : régime, rapport, temps de passage et glissement des roues viennent de `CarState`. La conduite facile n'a pas de boîte ; `EarGearbox` en donne une au son seulement.
+- **24 moteurs calculés au plus**, les plus proches : les suivants se perdent dans le bruit des premiers. À plus de 35 m, un échantillon calculé sur deux, l'air ayant déjà mangé les aigus.
+- **Sans son pour l'instant** : rotors, réacteurs, propulseurs de vaisseau et sabots.
 
 ## Vaisseaux spatiaux (phase 170)
 

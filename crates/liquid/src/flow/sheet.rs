@@ -211,11 +211,18 @@ pub(super) fn read_patch(grid: &FlowGrid, key: PatchKey) -> Option<Patch> {
         flow: vec![[0.0; 2]; VALUES],
         wet: vec![Wet::Dry; VALUES],
     };
+    let spacing = grid.cell() * (1_u32 << key.level) as f32;
     for z in 0..PATCH_SIDE {
         for x in 0..PATCH_SIDE {
             let (i, at) = (z * PATCH_SIDE + x, (z + 1) * WIDE + x + 1);
             let here = blocks[at];
             patch.bed[i] = here.bed;
+            if here.wet && key.level > 0 && parts(&blocks, at, WIDE, spacing) {
+                patch.wet[i] = Wet::Shore;
+                patch.height[i] = here.height;
+                patch.bed[i] = here.span[1];
+                continue;
+            }
             if here.wet {
                 patch.wet[i] = Wet::Wet;
                 patch.height[i] = here.height;
@@ -228,7 +235,14 @@ pub(super) fn read_patch(grid: &FlowGrid, key: PatchKey) -> Option<Patch> {
             let place = (x0 + 1 + x as i64, z0 + 1 + z as i64);
             let near = |dx: i64, dz: i64| {
                 let b = blocks[(at as i64 + dz * WIDE as i64 + dx) as usize];
-                (b.wet && (key.level > 0 || !walled(grid, place, (dx, dz)))).then_some(b.height)
+                let stopped = if key.level > 0 {
+                    // Une chute plus haute qu'une valeur : un mur mince la retient peut-être.
+                    b.height - here.span[0] > spacing
+                        && held(grid, key.level, place, (dx, dz), b.height)
+                } else {
+                    walled(grid, place, (dx, dz))
+                };
+                (b.wet && !stopped).then_some(b.height)
             };
             let sides = [(-1, 0), (1, 0), (0, -1), (0, 1)];
             let corners = [(-1, -1), (1, -1), (-1, 1), (1, 1)];
@@ -239,7 +253,6 @@ pub(super) fn read_patch(grid: &FlowGrid, key: PatchKey) -> Option<Patch> {
             if let Some(surface) = mean(sides).or_else(|| mean(corners)) {
                 // Au loin, un mur plus mince qu'une valeur : l'eau ne ressort pas derrière.
                 let [low, high] = here.span;
-                let spacing = grid.cell() * (1_u32 << key.level) as f32;
                 if low < surface && high > surface && high - low > spacing {
                     continue;
                 }
@@ -253,6 +266,41 @@ pub(super) fn read_patch(grid: &FlowGrid, key: PatchKey) -> Option<Patch> {
         }
     }
     Some(patch)
+}
+
+/// Au loin, un bloc mouillé contient-il un mur entre deux eaux de hauteurs différentes, ou entre
+/// l'eau et un sol bien plus bas ?
+fn parts(blocks: &[Block], at: usize, wide: usize, spacing: f32) -> bool {
+    let here = blocks[at];
+    let sides = [at - 1, at + 1, at - wide, at + wide];
+    here.span[1] > here.height
+        && sides.iter().any(|n| {
+            let next = blocks[*n];
+            let level = if next.wet { next.height } else { next.span[0] };
+            next.inside && here.span[1] > level && (level - here.height).abs() > spacing * 0.5
+        })
+}
+
+/// Du bloc `(x, z)` à son voisin mouillé, un mur dépasse-t-il la surface `height` ?
+fn held(grid: &FlowGrid, level: u8, (x, z): (i64, i64), (dx, dz): (i64, i64), height: f32) -> bool {
+    let size = 1_i64 << level;
+    let [w, h] = grid.size().map(i64::from);
+    let (cx, cz) = (x * size + size / 2, z * size + size / 2);
+    // Jusqu'au bord opposé du voisin : l'eau peut n'en mouiller que le fond.
+    let last = size + size / 2;
+    let inside = |at: i64, count: i64| (0..count).contains(&at);
+    (0..=last).any(|n| {
+        let (px, pz) = (cx + dx * n, cz + dz * n);
+        // En biais au bord de l'étendue, on finit tout droit.
+        let next = (
+            if inside(px + dx, w) { dx } else { 0 },
+            if inside(pz + dz, h) { dz } else { 0 },
+        );
+        inside(px, w)
+            && inside(pz, h)
+            && (grid.bed(px as u32, pz as u32) > height
+                || (n < last && walled(grid, (px, pz), next)))
+    })
 }
 
 /// Un muret sépare-t-il deux cases voisines ? En biais, un des deux chemins doit être libre.
@@ -413,3 +461,61 @@ impl FlowSheet {
 
 /// Niveau le plus grossier d'une grille de côté maximal.
 const MAX_LEVEL: u32 = (super::grid::MAX_SIDE / PATCH_SIDE as u32).trailing_zeros();
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    /// Un barrage d'une seule case retient 2,8 m d'eau : à aucun niveau l'image ne montre d'eau
+    /// de l'autre côté.
+    #[test]
+    fn thin_dam_leaks_at_no_level() {
+        for (thin, film) in [(false, 0.0), (true, 0.0), (false, 0.05)] {
+            for dam in 60..64_u32 {
+                let mut grid = FlowGrid::new([128, 128], 0.4).unwrap();
+                for x in 0..128 {
+                    if thin {
+                        grid.set_wall(x, dam - 1, 1, Some(3.6), None);
+                    } else {
+                        grid.set_bed(x, dam, 3.6);
+                    }
+                    for z in 0..dam {
+                        grid.pour(x, z, 2.8 * 0.4 * 0.4);
+                    }
+                }
+                for x in 0..128 {
+                    for z in dam + 1..128 {
+                        grid.pour(x, z, film * 0.16);
+                    }
+                }
+                for level in 1..=2_u8 {
+                    let side = (128 / PATCH_SIDE as u16) >> level;
+                    for (x, z) in (0..side).flat_map(|x| (0..side).map(move |z| (x, z))) {
+                        let Some(patch) = read_patch(&grid, PatchKey { level, x, z }) else {
+                            continue;
+                        };
+                        if film > 0.0 {
+                            // Une flaque derrière : jamais deux eaux voisines sans le mur.
+                            for i in (0..VALUES - PATCH_SIDE).filter(|i| {
+                                [*i, i + PATCH_SIDE].map(|n| patch.wet[n]) == [Wet::Wet; 2]
+                            }) {
+                                let fall = patch.height[i] - patch.height[i + PATCH_SIDE];
+                                assert!(fall.abs() < 0.5, "niveau {level}, mur {dam} : {fall}");
+                            }
+                            continue;
+                        }
+                        let low = (0..VALUES)
+                            .filter(|i| patch.wet[*i] != Wet::Dry)
+                            .map(|i| patch.height[i])
+                            .fold(f32::MAX, f32::min);
+                        assert!(
+                            low > 2.7,
+                            "niveau {level}, mur {dam} (mince : {thin}) : {low}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}

@@ -13,7 +13,7 @@ use se_render::{
     WaterSurface,
 };
 
-#[path = "../../client/src/living_view.rs"]
+#[path = "../../look/src/living.rs"]
 mod living_view;
 use living_view::{LivingView, weather_at};
 
