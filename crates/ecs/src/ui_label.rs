@@ -29,6 +29,31 @@ pub struct UiLabel {
     /// Masqué sans être supprimé.
     #[serde(default = "yes")]
     pub visible: bool,
+    /// Phase 131 : joueur dont la vue porte ce texte, en écran partagé (`position` part alors
+    /// du coin de sa vue) ; 0 : tout l'écran.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub player: u8,
+    /// Phase 131 : point de départ de `position`.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub anchor: LabelAnchor,
+    /// Fond sombre derrière le texte (à couper pour un viseur).
+    #[serde(default = "yes", skip_serializing_if = "Clone::clone")]
+    pub background: bool,
+}
+
+/// Point de départ de la position d'un [`UiLabel`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LabelAnchor {
+    /// Coin haut gauche de l'écran (ou de la vue du joueur).
+    #[default]
+    TopLeft,
+    /// Centre de l'écran (ou de la vue) : le texte y est centré, puis décalé de `position`.
+    Center,
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 fn default_position() -> [f32; 2] {
@@ -55,6 +80,9 @@ impl UiLabel {
             color: default_color(),
             role: String::new(),
             visible: true,
+            player: 0,
+            anchor: LabelAnchor::TopLeft,
+            background: true,
         }
     }
 }

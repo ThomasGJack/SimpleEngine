@@ -96,6 +96,15 @@ const GROUPS: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "physique",
+        &[
+            "physics_raycast",
+            "physics_sweep",
+            "physics_world",
+            "physics_reference",
+        ],
+    ),
+    (
         "débogueur",
         &[
             "debug_lines",
@@ -153,6 +162,10 @@ const GROUPS: &[(&str, &[&str])] = &[
         &[
             "list_input_actions",
             "set_input_action",
+            "apply_input_preset",
+            "set_input_context",
+            "set_input_settings",
+            "setup_local_players",
             "list_translations",
             "set_translation",
             "check_sound",

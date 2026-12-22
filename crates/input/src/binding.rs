@@ -4,12 +4,24 @@ use std::sync::OnceLock;
 
 use gilrs::{Axis, Button};
 
-/// Une liaison d'`input.toml` : `Key:<nom>`, `Pad:<bouton>` ou `PadAxis:<axe>+` / `-`.
+/// Une liaison d'`input.toml` : `Key:<nom>`, `Mouse:<bouton>`, `MouseAxis:X+`, `Wheel:Up`,
+/// `Pad:<bouton>` ou `PadAxis:<axe>+` / `-`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Binding {
     /// Touche physique du clavier (noms `winit::keyboard::KeyCode` : `KeyW`, `ArrowUp`, `Enter`…).
     Key(String),
-    /// Bouton de manette (n'importe quelle manette).
+    /// Bouton de souris.
+    MouseButton(MouseButton),
+    /// Mouvement de la souris : `X+` vers la droite, `Y+` vers le haut.
+    MouseAxis {
+        /// `true` : horizontal ; `false` : vertical.
+        horizontal: bool,
+        /// Sens retenu.
+        positive: bool,
+    },
+    /// Cran de molette vers le haut (`true`) ou vers le bas.
+    Wheel(bool),
+    /// Bouton de manette (celle du joueur).
     PadButton(Button),
     /// Demi-axe de manette : `positive = true` pour `+` (droite / haut).
     PadAxis {
@@ -25,8 +37,62 @@ pub enum Binding {
 pub enum PhysicalInput {
     /// Touche clavier (même nom que dans [`Binding::Key`]).
     Key(String),
+    /// Bouton de souris.
+    MouseButton(MouseButton),
     /// Bouton de manette.
     PadButton(Button),
+}
+
+/// Bouton de souris.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MouseButton {
+    /// Bouton gauche.
+    Left,
+    /// Bouton droit.
+    Right,
+    /// Clic de la molette.
+    Middle,
+    /// Bouton latéral « précédent ».
+    Back,
+    /// Bouton latéral « suivant ».
+    Forward,
+}
+
+impl MouseButton {
+    /// Bouton `winit` équivalent (`None` : bouton sans nom).
+    #[must_use]
+    pub fn from_winit(button: winit::event::MouseButton) -> Option<Self> {
+        use winit::event::MouseButton as W;
+        match button {
+            W::Left => Some(Self::Left),
+            W::Right => Some(Self::Right),
+            W::Middle => Some(Self::Middle),
+            W::Back => Some(Self::Back),
+            W::Forward => Some(Self::Forward),
+            W::Other(_) => None,
+        }
+    }
+}
+
+const MOUSE_BUTTONS: [(&str, MouseButton); 5] = [
+    ("Left", MouseButton::Left),
+    ("Right", MouseButton::Right),
+    ("Middle", MouseButton::Middle),
+    ("Back", MouseButton::Back),
+    ("Forward", MouseButton::Forward),
+];
+
+const MOUSE_AXES: [(&str, (bool, bool)); 4] = [
+    ("X+", (true, true)),
+    ("X-", (true, false)),
+    ("Y+", (false, true)),
+    ("Y-", (false, false)),
+];
+
+/// Noms acceptés après `Mouse:`.
+#[must_use]
+pub fn mouse_button_names() -> Vec<&'static str> {
+    MOUSE_BUTTONS.iter().map(|(n, _)| *n).collect()
 }
 
 const BUTTONS: [(&str, Button); 20] = [
@@ -145,12 +211,30 @@ pub fn key_names() -> &'static [String] {
     })
 }
 
+impl Binding {
+    /// Liaison de manette (sinon : clavier ou souris).
+    #[must_use]
+    pub fn is_gamepad(&self) -> bool {
+        matches!(self, Self::PadButton(_) | Self::PadAxis { .. })
+    }
+}
+
+impl From<PhysicalInput> for Binding {
+    fn from(input: PhysicalInput) -> Self {
+        match input {
+            PhysicalInput::Key(k) => Self::Key(k),
+            PhysicalInput::MouseButton(b) => Self::MouseButton(b),
+            PhysicalInput::PadButton(b) => Self::PadButton(b),
+        }
+    }
+}
+
 impl FromStr for Binding {
     type Err = String;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let (kind, name) = s.split_once(':').ok_or_else(|| {
-            "forme attendue « Key:<touche> », « Pad:<bouton> » ou « PadAxis:<axe>+ »".to_owned()
+            "forme attendue « Key:<touche> », « Mouse:<bouton> », « MouseAxis:X+ », « Wheel:Up », « Pad:<bouton> » ou « PadAxis:<axe>+ »".to_owned()
         })?;
         match kind {
             "Key" => {
@@ -162,6 +246,33 @@ impl FromStr for Binding {
                     ))
                 }
             }
+            "Mouse" => MOUSE_BUTTONS
+                .iter()
+                .find(|(n, _)| *n == name)
+                .map(|(_, b)| Binding::MouseButton(*b))
+                .ok_or_else(|| {
+                    format!(
+                        "bouton de souris « {name} » inconnu ; boutons : {}",
+                        mouse_button_names().join(", ")
+                    )
+                }),
+            "MouseAxis" => MOUSE_AXES
+                .iter()
+                .find(|(n, _)| *n == name)
+                .map(|(_, (horizontal, positive))| Binding::MouseAxis {
+                    horizontal: *horizontal,
+                    positive: *positive,
+                })
+                .ok_or_else(|| {
+                    format!(
+                        "mouvement de souris « {name} » inconnu ; mouvements : X+ (droite), X- (gauche), Y+ (haut), Y- (bas)"
+                    )
+                }),
+            "Wheel" => match name {
+                "Up" => Ok(Binding::Wheel(true)),
+                "Down" => Ok(Binding::Wheel(false)),
+                _ => Err(format!("cran de molette « {name} » inconnu ; crans : Up, Down")),
+            },
             "Pad" => BUTTONS
                 .iter()
                 .find(|(n, _)| *n == name && *n != "Unknown")
@@ -193,7 +304,7 @@ impl FromStr for Binding {
                     })
             }
             other => Err(format!(
-                "type « {other} » inconnu ; types : Key, Pad, PadAxis"
+                "type « {other} » inconnu ; types : Key, Mouse, MouseAxis, Wheel, Pad, PadAxis"
             )),
         }
     }
@@ -203,6 +314,17 @@ impl fmt::Display for Binding {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Binding::Key(k) => write!(f, "Key:{k}"),
+            Binding::MouseButton(b) => write!(f, "Mouse:{b:?}"),
+            Binding::MouseAxis {
+                horizontal,
+                positive,
+            } => write!(
+                f,
+                "MouseAxis:{}{}",
+                if *horizontal { 'X' } else { 'Y' },
+                if *positive { '+' } else { '-' }
+            ),
+            Binding::Wheel(up) => write!(f, "Wheel:{}", if *up { "Up" } else { "Down" }),
             Binding::PadButton(b) => write!(f, "Pad:{}", button_name(*b)),
             Binding::PadAxis { axis, positive } => write!(
                 f,
@@ -223,6 +345,11 @@ mod tests {
         for text in [
             "Key:KeyW",
             "Key:ArrowUp",
+            "Mouse:Left",
+            "Mouse:Forward",
+            "MouseAxis:X+",
+            "MouseAxis:Y-",
+            "Wheel:Down",
             "Pad:South",
             "PadAxis:LeftStickY-",
         ] {
@@ -239,6 +366,10 @@ mod tests {
         assert!(e.contains("+ ou -"), "{e}");
         let e = "Key:Zz".parse::<Binding>().unwrap_err();
         assert!(e.contains("KeyW"), "{e}");
+        let e = "Mouse:Gauche".parse::<Binding>().unwrap_err();
+        assert!(e.contains("Left") && e.contains("Middle"), "{e}");
+        assert!("MouseAxis:Z+".parse::<Binding>().is_err());
+        assert!("Wheel:Left".parse::<Binding>().is_err());
         assert!("Souris:Gauche".parse::<Binding>().is_err());
     }
 }

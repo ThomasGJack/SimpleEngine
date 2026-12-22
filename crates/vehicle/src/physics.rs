@@ -25,7 +25,7 @@ use crate::controls::{
     BUTTON_HANDBRAKE, BUTTON_JUMP, BUTTON_SLOW, BUTTON_SPRINT, BUTTON_THROTTLE_DOWN,
     BUTTON_THROTTLE_UP, BUTTON_YAW_LEFT, BUTTON_YAW_RIGHT,
 };
-use crate::ground::{Ground, water_depth};
+use crate::ground::{AtLevel, Ground, water_depth};
 use crate::params::{BoatParams, CarParams, HorseParams, MotoParams, PlaneParams, VehicleParams};
 use crate::state::{FLAG_CRASHED, FLAG_EXHAUSTED, FLAG_GROUNDED, FLAG_IN_WATER, VehicleState};
 
@@ -41,6 +41,10 @@ pub fn step(
     ground: &dyn Ground,
     dt: f32,
 ) -> VehicleState {
+    let ground: &dyn Ground = &AtLevel {
+        ground,
+        level: state.position.y,
+    };
     let mut next = match params {
         VehicleParams::Car(p) => step_wheeled(&Wheeled::car(p), state, input, ground, dt),
         VehicleParams::Moto(p) => step_wheeled(&Wheeled::moto(p), state, input, ground, dt),
@@ -49,13 +53,67 @@ pub fn step(
         VehicleParams::Horse(p) => step_horse(p, state, input, ground, dt),
     };
     next.last_buttons = input.buttons;
-    if matches!(
-        params,
-        VehicleParams::Car(_) | VehicleParams::Moto(_) | VehicleParams::Horse(_)
-    ) {
+    if let VehicleParams::Plane(_) = params {
+        crash_on_walls(params, state, &mut next, ground);
+    } else {
+        stop_at_walls(params, state, &mut next, ground);
         hit_walls(params, &mut next, ground);
     }
     next
+}
+
+/// Retire de la vitesse la part qui s'enfonce dans un mur de normale `normal` (à plat).
+fn lose_speed_into(state: &mut VehicleState, normal: Vec2) {
+    let into = state.velocity.x * normal.x + state.velocity.z * normal.y;
+    if into < 0.0 {
+        state.velocity.x -= normal.x * into;
+        state.velocity.z -= normal.y * into;
+        // Cheval et bateau : vitesse au sol tenue à part.
+        let limit = state.ground_speed();
+        state.speed = state.speed.clamp(-limit, limit);
+    }
+}
+
+/// Un véhicule rapide franchit plusieurs mètres par pas : son avant est balayé sur tout le
+/// trajet pour qu'il ne passe pas à travers un mur mince (phase 114).
+fn stop_at_walls(
+    params: &VehicleParams,
+    before: &VehicleState,
+    next: &mut VehicleState,
+    ground: &dyn Ground,
+) {
+    let radius = (params.width() * 0.5).max(0.3);
+    let delta = next.position - before.position;
+    if Vec2::new(delta.x, delta.z).length() < radius * 0.5 {
+        return;
+    }
+    let (fwd, _) = heading(before.yaw);
+    let reach = (params.length() * 0.5 - radius).max(0.0);
+    let lead = fwd * (reach * delta.dot(fwd).signum());
+    if let Some((fraction, normal)) = ground.sweep(before.position + lead, delta, radius * 0.5) {
+        next.position.x = before.position.x + delta.x * fraction;
+        next.position.z = before.position.z + delta.z * fraction;
+        lose_speed_into(next, Vec2::new(normal.x, normal.z).normalize_or_zero());
+    }
+}
+
+/// Un avion qui touche un mur en vol ou au roulage s'y écrase (phase 114).
+fn crash_on_walls(
+    params: &VehicleParams,
+    before: &VehicleState,
+    next: &mut VehicleState,
+    ground: &dyn Ground,
+) {
+    let delta = next.position - before.position;
+    let nose = plane_forward(before.yaw, before.pitch) * (params.length() * 0.5 - 0.7).max(0.0);
+    let Some((fraction, _)) = ground.sweep(before.position + nose, delta, 0.7) else {
+        return;
+    };
+    next.position = before.position + delta * fraction;
+    next.velocity = Vec3::ZERO;
+    next.speed = 0.0;
+    next.throttle = 0.0;
+    next.flags |= FLAG_CRASHED;
 }
 
 /// Murs (phase 65) : le véhicule, vu comme deux disques (avant et arrière), est repoussé hors
@@ -73,14 +131,7 @@ fn hit_walls(params: &VehicleParams, state: &mut VehicleState, ground: &dyn Grou
         }
         state.position.x += push.x;
         state.position.z += push.y;
-        let normal = push.normalize_or_zero();
-        let into = state.velocity.x * normal.x + state.velocity.z * normal.y;
-        if into < 0.0 {
-            state.velocity.x -= normal.x * into;
-            state.velocity.z -= normal.y * into;
-            // Cheval : vitesse au sol tenue à part.
-            state.speed = state.speed.min(state.ground_speed());
-        }
+        lose_speed_into(state, push.normalize_or_zero());
     }
 }
 

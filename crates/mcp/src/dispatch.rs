@@ -1018,7 +1018,9 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_code(other, args) => out,
             other if let Some(out) = self.call_debugger(other, args) => out,
             other if let Some(out) = self.call_script_events(other, args) => out,
+            other if let Some(out) = self.call_physics(other, args) => out,
             other if let Some(out) = self.call_audio(client, other, args) => out,
+            other if let Some(out) = self.call_mixer(client, other, args) => out,
             other if let Some(out) = crate::generation::call(self.assets_root, other, args) => out,
             other if let Some(out) = crate::gamegen::call(self.assets_root, other, args) => out,
             other if let Some(out) = self.call_world(client, other, args) => out,
@@ -1057,6 +1059,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_quality(client, other, args) => out,
             other if let Some(out) = self.call_community(client, other, args) => out,
             other if let Some(out) = self.call_debug(client, other, args) => out,
+            other if let Some(out) = self.call_inputs(client, other, args) => out,
             other
                 if let Some(out) =
                     crate::locale::call(&mut self.engine.world, self.assets_root, other, args) =>
