@@ -105,6 +105,104 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Inspecteur",
         mcp: tools(&["add_script"]),
     },
+    // Guides et aide
+    EditorAction {
+        label: "Quitter le parcours",
+        place: "Parcours guidé",
+        mcp: tools(&["tutorial_stop"]),
+    },
+    EditorAction {
+        label: "Terminer",
+        place: "Fin d'un parcours guidé",
+        mcp: tools(&["tutorial_stop"]),
+    },
+    EditorAction {
+        label: "(clic) commencer un parcours guidé",
+        place: "Écran d'accueil, Apprendre",
+        mcp: tools(&["tutorial_start"]),
+    },
+    EditorAction {
+        label: "Faire le parcours",
+        place: "Apprendre",
+        mcp: tools(&["tutorial_start"]),
+    },
+    EditorAction {
+        label: "Ouvrir l'exemple",
+        place: "Apprendre",
+        mcp: tools(&["open_example"]),
+    },
+    EditorAction {
+        label: "Apprendre et chercher de l'aide",
+        place: "Aide",
+        mcp: tools(&["search_help"]),
+    },
+    EditorAction {
+        label: "Toute l'aide",
+        place: "Apprendre",
+        mcp: tools(&["search_help"]),
+    },
+    EditorAction {
+        label: "?",
+        place: "Inspecteur (aide sur un composant)",
+        mcp: tools(&["search_help"]),
+    },
+    EditorAction {
+        label: "Fermer l'aide",
+        place: "Apprendre",
+        mcp: Mcp::UiOnly("disposition : ferme le panneau d'aide"),
+    },
+    EditorAction {
+        label: "Brancher une IA…",
+        place: "Aide",
+        mcp: Mcp::UiOnly("sécurité : seul l'utilisateur donne accès à un logiciel d'IA"),
+    },
+    EditorAction {
+        label: "Ouvrir l'assistant",
+        place: "Apprendre",
+        mcp: Mcp::UiOnly("sécurité : seul l'utilisateur donne accès à un logiciel d'IA"),
+    },
+    EditorAction {
+        label: "Autoriser les IA",
+        place: "Brancher une IA",
+        mcp: Mcp::UiOnly("sécurité : seul l'utilisateur ouvre l'accès MCP"),
+    },
+    EditorAction {
+        label: "Changer de logiciel",
+        place: "Brancher une IA",
+        mcp: Mcp::UiOnly("disposition : revient à la liste des logiciels"),
+    },
+    EditorAction {
+        label: "Brancher",
+        place: "Brancher une IA",
+        mcp: Mcp::UiOnly(
+            "sécurité : écrit les réglages d'un autre logiciel, avec l'accord de l'utilisateur",
+        ),
+    },
+    EditorAction {
+        label: "Débrancher",
+        place: "Brancher une IA",
+        mcp: Mcp::UiOnly("sécurité : seul l'utilisateur retire l'accès d'un logiciel d'IA"),
+    },
+    EditorAction {
+        label: "Copier et autoriser",
+        place: "Brancher une IA",
+        mcp: Mcp::UiOnly("sécurité : seul l'utilisateur donne accès à un logiciel d'IA"),
+    },
+    EditorAction {
+        label: "Essayer la connexion",
+        place: "Brancher une IA",
+        mcp: Mcp::UiOnly("sécurité : essai d'un accès réservé à l'utilisateur"),
+    },
+    EditorAction {
+        label: "Copier la phrase",
+        place: "Brancher une IA, parcours guidé",
+        mcp: Mcp::UiOnly("disposition : copie une phrase d'exemple dans le presse-papiers"),
+    },
+    EditorAction {
+        label: "Réglages avancés",
+        place: "Brancher une IA",
+        mcp: Mcp::UiOnly("sécurité : ouvre les réglages de l'accès MCP"),
+    },
     // Construire vite (phase 145)
     EditorAction {
         label: "Grouper",

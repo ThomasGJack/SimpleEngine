@@ -169,10 +169,11 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "tutorial_start",
-            description: "Commence le tutoriel interactif de l'éditeur (premier objet, premier script, premier build) dans un nouveau projet. `folder` : dossier absolu qui contiendra le projet (défaut Documents/SimpleEngine) ; `resume` = true : reprend celui qui n'est pas terminé. Refusé si la scène ouverte a des modifications non enregistrées, sauf `discard` = true. Renvoie l'étape à faire ; les étapes avancent seules quand l'action est faite, à la souris ou par les outils.",
+            description: "Commence le tutoriel interactif de l'éditeur (premier objet, premier script, premier build) dans un nouveau projet. `folder` : dossier absolu qui contiendra le projet (défaut Documents/SimpleEngine) ; `resume` = true : reprend celui qui n'est pas terminé. `guide` : un parcours court à la place (premier-jeu-2d, monde-3d, jeu-de-voiture, jeu-en-ligne, creer-avec-une-ia ; tutorial_status sans tutoriel les décrit). Refusé si la scène ouverte a des modifications non enregistrées, sauf `discard` = true. Renvoie l'étape à faire ; les étapes avancent seules quand l'action est faite, à la souris ou par les outils.",
             schema: object(json!({
                 "folder": { "type": "string" },
                 "resume": { "type": "boolean" },
+                "guide": { "type": "string", "enum": crate::guides::paths::GUIDES.iter().map(|g| g.id).collect::<Vec<_>>() },
                 "discard": { "type": "boolean" }
             })),
             permission: Permission::Scenes,
@@ -194,6 +195,12 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
             description: "Quitte le tutoriel. L'avancement est gardé : tutorial_start avec `resume` = true pour reprendre.",
             schema: object(json!({})),
             permission: Permission::Scenes,
+        },
+        ToolDef {
+            name: "search_help",
+            description: "Cherche dans l'aide de l'éditeur, avec des mots simples (« éclairer », « jouer à plusieurs »). Renvoie des explications courtes à donner à un débutant, et la page du wiki. Sans `query` : tous les articles.",
+            schema: object(json!({ "query": { "type": "string" } })),
+            permission: Permission::Read,
         },
         ToolDef {
             name: "make_multiplayer",
@@ -964,11 +971,16 @@ impl EditorState {
             "tutorial_start" => {
                 let parent = folder(args, &self.projects_dir)?;
                 self.check_saved(args)?;
-                self.start_tutorial(&parent, flag(args, "resume"))?;
+                match text(args, "guide")?.map(str::to_owned) {
+                    Some(guide) => self.start_guide(&guide, &parent)?,
+                    None => self.start_tutorial(&parent, flag(args, "resume"))?,
+                }
                 Ok(self.tutorial_status().to_string())
             }
             "tutorial_status" => Ok(self.tutorial_status().to_string()),
-            "tutorial_skip" | "tutorial_stop" if self.tutorial.is_none() => {
+            "tutorial_skip" | "tutorial_stop"
+                if self.tutorial.is_none() && self.guide.is_none() =>
+            {
                 Err("aucun tutoriel en cours : tutorial_start pour commencer".to_owned())
             }
             "tutorial_skip" => {
@@ -978,6 +990,24 @@ impl EditorState {
             "tutorial_stop" => {
                 self.stop_tutorial();
                 Ok("tutoriel quitté, avancement gardé".to_owned())
+            }
+            "search_help" => {
+                use crate::guides::help;
+                let found = help::search(text(args, "query")?.unwrap_or_default());
+                if found.is_empty() {
+                    return Err("aucun article ; sans `query`, search_help les liste tous".into());
+                }
+                let found: Vec<Value> = found
+                    .into_iter()
+                    .map(|a| {
+                        json!({
+                            "title": a.title,
+                            "text": a.text,
+                            "page": a.page.map(|p| format!("{}{p}", help::WIKI)),
+                        })
+                    })
+                    .collect();
+                Ok(json!(found).to_string())
             }
             "make_multiplayer" => {
                 let hero = args.get("hero").and_then(Value::as_str);

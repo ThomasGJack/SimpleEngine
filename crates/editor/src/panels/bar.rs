@@ -200,20 +200,7 @@ impl EditorUi {
                         },
                     );
                 }
-                let (text, dot) = match (&state.mcp, &state.mcp_error) {
-                    (Some(_), _) => ("IA : prête", color::ok()),
-                    (None, Some(_)) => ("IA : erreur", color::error()),
-                    (None, None) => ("Brancher une IA", color::muted()),
-                };
-                let pill = theme::pill(ui, text, dot)
-                    .interact(Sense::click())
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text(
-                        "Claude, Codex ou LM Studio peuvent construire le jeu avec vous",
-                    );
-                if pill.clicked() {
-                    self.show_settings = true;
-                }
+                self.ai_pill(ui, state);
             });
         });
     }
@@ -363,8 +350,17 @@ impl EditorUi {
     }
 
     fn help_menu(&mut self, ui: &mut Ui, state: &mut EditorState) {
-        ui.menu_button("Aide", |ui| {
+        let help = ui.menu_button("Aide", |ui| {
             let parent = state.projects_dir.clone();
+            if ui.button("Brancher une IA…").clicked() {
+                self.open_ai_assistant();
+                ui.close();
+            }
+            if ui.button("Apprendre et chercher de l'aide").clicked() {
+                self.open_learn();
+                ui.close();
+            }
+            ui.separator();
             if state.tutorial.is_none()
                 && state.tutorial_resumable()
                 && ui.button("Reprendre le tutoriel").clicked()
@@ -389,6 +385,7 @@ impl EditorUi {
                 ui.close();
             }
         });
+        tutorial::spotlight(ui.ctx(), state, Target::Help, &help.response);
     }
 
     pub(super) fn toolbar(&mut self, ui: &mut Ui, state: &mut EditorState) {
@@ -399,10 +396,9 @@ impl EditorUi {
                 |s| format!("Annuler ({s}), Ctrl+Z"),
             );
             ui.add_enabled_ui(state.history.undo_len() > 0, |ui| {
-                if fx::icon_button(ui, Icon::Undo, "Annuler")
-                    .on_hover_text(undo_hint)
-                    .clicked()
-                {
+                let undo = fx::icon_button(ui, Icon::Undo, "Annuler").on_hover_text(undo_hint);
+                tutorial::spotlight(ui.ctx(), state, Target::Undo, &undo);
+                if undo.clicked() {
                     state.undo();
                 }
             });
@@ -479,21 +475,22 @@ impl EditorUi {
             .as_ref()
             .is_some_and(|p| p.settings.multiplayer.is_some());
         if state.multiplayer_running() {
-            if fx::icon_text_button(ui, Icon::People, "Arrêter la partie")
-                .on_hover_text("Ferme les fenêtres de jeu et le serveur local")
-                .clicked()
-            {
+            let stop = fx::icon_text_button(ui, Icon::People, "Arrêter la partie")
+                .on_hover_text("Ferme les fenêtres de jeu et le serveur local");
+            tutorial::spotlight(ui.ctx(), state, Target::Together, &stop);
+            if stop.clicked() {
                 state.stop_multiplayer();
             }
-        } else if online
-            && fx::icon_text_button(ui, Icon::People, "Jouer à plusieurs")
+        } else if online {
+            let together = fx::icon_text_button(ui, Icon::People, "Jouer à plusieurs")
                 .on_hover_text(
                     "Enregistre la scène, lance le serveur sur cet ordinateur et ouvre deux \
                      fenêtres de jeu",
-                )
-                .clicked()
-        {
-            self.play_multiplayer(state);
+                );
+            tutorial::spotlight(ui.ctx(), state, Target::Together, &together);
+            if together.clicked() {
+                self.play_multiplayer(state);
+            }
         }
     }
 

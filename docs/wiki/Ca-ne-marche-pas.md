@@ -104,15 +104,17 @@ Menu **Affichage**, **Réinitialiser la disposition**.
 
 ## L'assistant IA
 
-### « MCP en erreur » en haut à droite
+### « IA : erreur » en haut à droite
 
-Un autre programme utilise déjà le port de l'éditeur, le plus souvent un deuxième éditeur ouvert. Ferme-le, ou change le port dans **Paramètres**, **IA (MCP)…**, puis clique sur **Enregistrer et appliquer** et copie de nouveau la configuration.
+Un autre programme utilise déjà le port de l'éditeur, le plus souvent un deuxième éditeur ouvert. Ferme-le, puis clique sur l'étiquette et sur **Autoriser les IA**. Tu peux aussi changer le port dans **Paramètres**, **IA (MCP)…**.
 
-### L'assistant ne se connecte pas, ou « jeton MCP inconnu »
+### L'assistant ne voit pas SimpleEngine
 
-1. L'éditeur doit être ouvert et afficher **MCP actif**.
-2. Le jeton dépend de la façon dont tu as ouvert le projet : un projet ouvert par un double-clic sur son fichier `.seproj` a son propre jeton, différent de celui de l'écran d'accueil. Ouvre toujours tes projets de la même façon, de préférence depuis l'écran d'accueil.
-3. Copie de nouveau la configuration dans **Paramètres**, **IA (MCP)…** et remplace l'ancienne dans ton assistant.
+1. Ouvre l'éditeur, puis le menu **Aide > Brancher une IA**, et choisis ton logiciel.
+2. Clique sur **Essayer la connexion** : l'éditeur dit ce qui bloque et quoi faire.
+3. Si l'essai réussit, ferme complètement ton assistant et rouvre-le : il lit ses réglages à son démarrage.
+
+« Jeton MCP inconnu » n'arrive qu'avec une configuration copiée à la main. Refais le branchement avec l'assistant de l'éditeur, qui n'a pas besoin de jeton.
 
 Le détail pour chaque assistant est dans [Connecter une IA](Connecter-une-IA).
 

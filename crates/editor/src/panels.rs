@@ -66,8 +66,10 @@ mod workshop;
 pub use pantin::PantinPanel;
 pub use semis::SemisPanel;
 pub use workshop::WorkshopPanel;
+mod learn;
 mod mods;
 pub use mods::ModsPanel;
+mod ai_link;
 mod assets;
 mod bar;
 mod compat;
@@ -342,6 +344,8 @@ pub struct EditorUi {
     thumbs: Thumbs,
     assets_shown: assets::Shown,
     field_edit: Option<fields::Pending>,
+    learn: learn::LearnPanel,
+    ai_link: ai_link::AiLinkWindow,
     hierarchy_filter: String,
     /// Recherche de la section « Matière réelle » de l'inspecteur.
     matter: matter::MatterPicker,
@@ -507,6 +511,8 @@ impl Default for EditorUi {
             thumbs: Thumbs::default(),
             assets_shown: assets::Shown::default(),
             field_edit: None,
+            learn: learn::LearnPanel::default(),
+            ai_link: ai_link::AiLinkWindow::default(),
             hierarchy_filter: String::new(),
             matter: matter::MatterPicker::default(),
             liquid: liquid::LiquidPicker::default(),
@@ -608,6 +614,7 @@ impl EditorUi {
         }
         if self.welcome.open {
             self.welcome_ui(ui, state);
+            self.ai_link_window(ui.ctx(), state);
             self.unsaved_windows(ui.ctx(), state, viewport);
             if self.show_display {
                 self.display_window(ui.ctx(), state);
@@ -640,6 +647,7 @@ impl EditorUi {
             )
             .show(ui, |ui| self.statusbar(ui, state));
         self.tutorial_panel(ui, state);
+        self.learn_panel(ui, state);
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(color::app_bg()))
             .show(ui, |ui| {
@@ -673,6 +681,7 @@ impl EditorUi {
         if self.show_display {
             self.display_window(ui.ctx(), state);
         }
+        self.ai_link_window(ui.ctx(), state);
         self.deploy.show(ui.ctx(), state);
         self.players.show(ui.ctx(), state);
         self.collab.show(ui.ctx(), state);
@@ -858,6 +867,10 @@ impl EditorUi {
             PaletteAction::Stop => state.stop(),
             PaletteAction::Build => state.build(),
             PaletteAction::Settings => self.show_settings = true,
+            PaletteAction::Learn => self.open_learn(),
+            PaletteAction::Help(id) => self.open_help(id),
+            PaletteAction::Guide(id) => self.open_guide(id, state),
+            PaletteAction::AiAssistant => self.open_ai_assistant(),
             PaletteAction::Shortcuts => self.show_shortcuts = !self.show_shortcuts,
             PaletteAction::Tool(tool) => self.tool = tool,
             PaletteAction::Select(id) => {
@@ -1363,9 +1376,13 @@ impl TabViewer for Viewer<'_> {
     }
 
     fn on_tab_button(&mut self, tab: &mut Tab, response: &egui::Response) {
-        if *tab == Tab::Code {
-            tutorial::spotlight(&response.ctx, self.state, Target::Code, response);
-        }
+        let target = match tab {
+            Tab::Code => Target::Code,
+            Tab::Hierarchy => Target::Hierarchy,
+            Tab::Inspector => Target::Inspector,
+            _ => return,
+        };
+        tutorial::spotlight(&response.ctx, self.state, target, response);
     }
 
     fn is_closeable(&self, _tab: &Tab) -> bool {
@@ -1580,7 +1597,7 @@ impl Viewer<'_> {
                     ObjectKind::Square
                 });
             }
-            ui.menu_button("Autres", |ui| {
+            let other = ui.menu_button("Autres", |ui| {
                 // Une scène est 2D ou 3D : seuls ses objets sont proposés, les deux si elle
                 // est vide.
                 if (empty || !is_3d) && ui.button("Carré 2D").clicked() {
@@ -1605,6 +1622,7 @@ impl Viewer<'_> {
                     ui.close();
                 }
             });
+            tutorial::spotlight(ui.ctx(), self.state, Target::Other, &other.response);
             if let Some(kind) = create {
                 self.state.create_object(kind, at);
             }
@@ -1865,8 +1883,11 @@ impl Viewer<'_> {
                         egui::Id::unique(("composant", name)),
                         true,
                     );
-                    if component_header(ui, name, &mut open) {
-                        remove = Some(name.clone());
+                    let article = crate::guides::help::for_component(name);
+                    match component_header(ui, name, &mut open, article) {
+                        Some(HeaderAsk::Remove) => remove = Some(name.clone()),
+                        Some(HeaderAsk::Help(id)) => self.ui_state.open_help(id),
+                        None => {}
                     }
                     // Champs clairs sur la carte.
                     ui.visuals_mut().widgets.inactive.bg_fill = color::panel();
@@ -2524,16 +2545,24 @@ fn shortcut_list(ui: &mut Ui, id: &str, shortcuts: &[(&str, &str, &str)]) {
         });
 }
 
-/// Titre d'une carte de composant : cliquer dessus la replie. Rend `true` si la croix est cliquée.
+/// Demande faite dans le titre d'une carte de composant.
+enum HeaderAsk {
+    Remove,
+    Help(&'static str),
+}
+
+/// Titre d'une carte de composant : cliquer dessus la replie.
 fn component_header(
     ui: &mut Ui,
     name: &str,
     open: &mut egui::collapsing_header::CollapsingState,
-) -> bool {
+    article: Option<&'static crate::guides::help::Article>,
+) -> Option<HeaderAsk> {
     let height = ui.spacing().interact_size.y + 6.0;
-    let mut remove = false;
+    let mut ask = None;
     ui.horizontal(|ui| {
-        let width = (ui.available_width() - height - 14.0).max(40.0);
+        let bubble = if article.is_some() { 30.0 } else { 0.0 };
+        let width = (ui.available_width() - height - 14.0 - bubble).max(40.0);
         let (rect, r) = ui.allocate_exact_size(egui::vec2(width, height), Sense::click());
         let title = names::title(name);
         let verb = if open.is_open() {
@@ -2568,9 +2597,16 @@ fn component_header(
             open.toggle(ui);
         }
         r.on_hover_text(name);
-        remove = fx::icon_button(ui, Icon::Close, "Retirer le composant").clicked();
+        if let Some(article) = article
+            && learn::help_button(ui, article).clicked()
+        {
+            ask = Some(HeaderAsk::Help(article.id));
+        }
+        if fx::icon_button(ui, Icon::Close, "Retirer le composant").clicked() {
+            ask = Some(HeaderAsk::Remove);
+        }
     });
-    remove
+    ask
 }
 
 /// Icône d'un objet, d'après ce qu'il porte.

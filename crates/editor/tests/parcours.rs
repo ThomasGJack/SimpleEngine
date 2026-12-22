@@ -51,6 +51,7 @@ macro_rules! journeys {
 }
 
 journeys! {
+    aide => "aide",
     arbre => "arbre",
     builder => "builder",
     composants => "composants",
@@ -58,6 +59,11 @@ journeys! {
     deplacer_a_la_souris => "deplacer-a-la-souris",
     dupliquer_supprimer => "dupliquer-supprimer",
     erreur_de_script => "erreur-de-script",
+    guide_creer_avec_une_ia => "guide-creer-avec-une-ia",
+    guide_jeu_de_voiture => "guide-jeu-de-voiture",
+    guide_jeu_en_ligne => "guide-jeu-en-ligne",
+    guide_monde_3d => "guide-monde-3d",
+    guide_premier_jeu_2d => "guide-premier-jeu-2d",
     ia_et_humain => "ia-et-humain",
     inspecteur => "inspecteur",
     jouer_arreter => "jouer-arreter",

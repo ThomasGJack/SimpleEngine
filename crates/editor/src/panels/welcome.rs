@@ -619,6 +619,17 @@ impl WelcomePage {
                 }
             });
         }
+        heading(ui, "Apprendre en jouant");
+        let guides = crate::guides::paths::GUIDES;
+        let details: Vec<String> = guides
+            .iter()
+            .map(|g| format!("{} min. {}", g.minutes, g.summary))
+            .collect();
+        let list = guides.iter().map(|g| g.title);
+        let list = list.zip(details.iter().map(String::as_str));
+        if let Some(guide) = small_cards(ui, Icon::Book, 3, list).and_then(|i| guides.get(i)) {
+            action = Some(ProjectAction::Guide(parent.clone(), guide.id.to_owned()));
+        }
         ui.add_space(18.0);
         ui.horizontal(|ui| {
             ui.label(RichText::new("Projets récents").font(theme::bold(16.0)));
@@ -652,7 +663,7 @@ impl WelcomePage {
         {
             action = Some(ProjectAction::Open(project.path.clone()));
         }
-        action.or(self.examples_ui(ui, 6))
+        action.or(self.examples_ui(ui, 3))
     }
 
     /// Exemples du moteur, à copier puis à ouvrir.
@@ -729,7 +740,7 @@ impl EditorUi {
                                     Page::Examples => self.welcome.examples_ui(ui, usize::MAX),
                                 };
                                 if ai {
-                                    self.show_settings = true;
+                                    self.open_ai_assistant();
                                 }
                                 if done.is_some() {
                                     action = done;
@@ -793,6 +804,7 @@ impl EditorUi {
             } => state.create_project(name, parent, template).map(|_| ()),
             ProjectAction::Example(id, parent) => state.open_example(id, parent).map(|_| ()),
             ProjectAction::Tutorial(parent, resume) => state.start_tutorial(parent, *resume),
+            ProjectAction::Guide(parent, id) => state.start_guide(id, parent),
         };
         match result {
             Ok(()) => self.project_changed(state),
@@ -808,6 +820,8 @@ impl EditorUi {
     pub(super) fn project_changed(&mut self, state: &EditorState) {
         let fresh = Self::default();
         let old = std::mem::replace(self, fresh);
+        self.learn = old.learn;
+        self.ai_link = old.ai_link;
         self.dock = old.dock;
         self.os_windows = old.os_windows;
         self.window_requests = old.window_requests;

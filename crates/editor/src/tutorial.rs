@@ -90,6 +90,32 @@ pub enum Target {
     File,
     /// Bouton « Build ».
     Build,
+    /// Onglet « Hiérarchie ».
+    Hierarchy,
+    /// Onglet « Inspecteur ».
+    Inspector,
+    /// Menu « Autre » de la hiérarchie.
+    Other,
+    /// Bouton « Jouer à plusieurs » ou « Arrêter la partie ».
+    Together,
+    /// Menu « Aide ».
+    Help,
+    /// Bouton « Annuler ».
+    Undo,
+}
+
+/// Premier nom de projet libre dans `parent` : « Mon jeu », « Mon jeu 2 »…
+pub(crate) fn free_project_name(base: &str, parent: &Path) -> String {
+    (1..1_000)
+        .map(|n| {
+            if n == 1 {
+                base.to_owned()
+            } else {
+                format!("{base} {n}")
+            }
+        })
+        .find(|n| se_starter::planned_dir(n, parent).is_ok())
+        .unwrap_or_else(|| base.to_owned())
 }
 
 impl Step {
@@ -277,16 +303,7 @@ impl EditorState {
             self.enter_step(progress.step);
             return Ok(());
         }
-        let name = (1..1_000)
-            .map(|n| {
-                if n == 1 {
-                    PROJECT_NAME.to_owned()
-                } else {
-                    format!("{PROJECT_NAME} {n}")
-                }
-            })
-            .find(|n| se_starter::planned_dir(n, parent).is_ok())
-            .unwrap_or_else(|| PROJECT_NAME.to_owned());
+        let name = free_project_name(PROJECT_NAME, parent);
         let created = self.create_project(&name, parent, TEMPLATE)?;
         self.tutorial = Some(Tutorial::new(Step::Play, created.dir));
         self.enter_step(Step::Play);
@@ -296,10 +313,12 @@ impl EditorState {
     /// Quitte le tutoriel ; l'avancement est gardé.
     pub fn stop_tutorial(&mut self) {
         self.tutorial = None;
+        self.guide = None;
     }
 
     /// Passe à l'étape suivante sans attendre l'action.
     pub fn skip_tutorial_step(&mut self) {
+        self.skip_guide_step();
         if let Some(step) = self.tutorial.as_ref().map(|t| t.step) {
             self.enter_step(step.next());
         }
@@ -482,8 +501,16 @@ impl EditorState {
     /// État du tutoriel pour l'outil MCP `tutorial_status`.
     #[must_use]
     pub fn tutorial_status(&self) -> Value {
+        if let Some(guide) = self.guide_status() {
+            return guide;
+        }
         match &self.tutorial {
-            None => json!({ "running": false, "resumable": self.tutorial_resumable() }),
+            None => json!({ "running": false,
+                "resumable": self.tutorial_resumable(),
+                "guides": crate::guides::paths::GUIDES.iter().map(|g| json!({
+                    "guide": g.id, "title": g.title, "summary": g.summary, "minutes": g.minutes,
+                })).collect::<Vec<_>>(),
+            }),
             Some(t) => json!({
                 "running": true,
                 "step": t.step,
