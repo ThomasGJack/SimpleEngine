@@ -19,6 +19,8 @@ use crate::three::pipelines;
 const NOISE_SIDE: u32 = 128;
 /// Côté de la carte d'ombre.
 const SHADOW_SIDE: u32 = 512;
+/// Images pour refaire toute la carte d'ombre, bande par bande.
+const SHADOW_BANDS: u32 = 8;
 /// Éclairs montrés à la fois.
 pub const MAX_FLASHES: usize = 4;
 /// Part de la lumière que renvoie le sol sous les nuages.
@@ -187,8 +189,8 @@ struct Engine {
     shader: wgpu::ShaderModule,
     pipeline_layout: wgpu::PipelineLayout,
     pipelines: Vec<(u32, wgpu::RenderPipeline)>,
-    over: wgpu::RenderPipeline,
-    depth_layout: wgpu::BindGroupLayout,
+    /// Nuages devant le décor, sans la Voûte, et la disposition de leur profondeur.
+    over: Option<(wgpu::RenderPipeline, wgpu::BindGroupLayout)>,
     shadow: wgpu::ComputePipeline,
     shadow_out: wgpu::BindGroup,
     write_group: wgpu::BindGroup,
@@ -214,6 +216,28 @@ pub(crate) struct CloudRenderer {
     engine: Option<Engine>,
     active: bool,
     frame: u32,
+    /// Dernière carte d'ombre complète ou en cours de reprise.
+    shadow: Option<ShadowState>,
+}
+
+/// Ce qui rend une carte d'ombre inutilisable pour l'image suivante.
+#[derive(Debug, Clone, Copy)]
+struct ShadowState {
+    /// Centre de la carte vu de l'air qui dérive : les nuages n'y bougent pas.
+    anchor: Vec2,
+    half: f32,
+    toward: Vec3,
+    band: u32,
+}
+
+impl ShadowState {
+    /// Bande à refaire après `self` pour dessiner `next` ; `None` : la carte entière.
+    fn next_band(&self, next: &Self) -> Option<u32> {
+        let same = self.anchor.distance(next.anchor) < 1.0
+            && self.half == next.half
+            && self.toward.dot(next.toward) > 0.999_96;
+        same.then_some((self.band + 1) % SHADOW_BANDS)
+    }
 }
 
 /// Liaisons de l'état des nuages, de leur ombre et de son échantillonneur dans le groupe des
@@ -467,6 +491,7 @@ impl CloudRenderer {
             engine: None,
             active: false,
             frame: 0,
+            shadow: None,
         }
     }
 
@@ -486,18 +511,19 @@ impl CloudRenderer {
     }
 
     /// Crée au besoin ce que demande un ciel vivant. Renvoie `true` si la carte d'ombre est
-    /// nouvelle. `nature` : disposition du groupe commun du ciel.
+    /// nouvelle. `nature` : disposition du groupe commun du ciel ; `samples` : échantillons à
+    /// l'écran, `None` si la Voûte s'occupe de l'image (phase 106).
     pub(crate) fn wake(
         &mut self,
         gpu: &GpuContext,
         nature: &wgpu::BindGroupLayout,
-        samples: u32,
+        samples: Option<u32>,
     ) -> bool {
         let new = self.engine.is_none();
         if new {
             self.engine = Some(self.start(gpu, nature));
         }
-        if let Some(engine) = &mut self.engine
+        if let (Some(engine), Some(samples)) = (&mut self.engine, samples)
             && !engine.pipelines.iter().any(|(n, _)| *n == samples)
         {
             let pipeline = NatureTargets::sky_pipeline(
@@ -507,6 +533,18 @@ impl CloudRenderer {
                 samples,
             );
             engine.pipelines.push((samples, pipeline));
+        }
+        if let (Some(engine), Some(_)) = (&mut self.engine, samples) {
+            engine.over.get_or_insert_with(|| {
+                let source = sky_source(include_str!("over.wgsl"));
+                let shader = gpu
+                    .device
+                    .create_shader_module(wgpu::ShaderModuleDescriptor {
+                        label: Some("se_render.clouds_over"),
+                        source: wgpu::ShaderSource::Wgsl(source.into()),
+                    });
+                NatureTargets::over_pipeline(&gpu.device, &shader, [nature, &self.layout])
+            });
         }
         new
     }
@@ -547,15 +585,9 @@ impl CloudRenderer {
             bind_group_layouts: &[Some(nature), Some(&self.layout)],
             immediate_size: 0,
         });
-        let (over, depth_layout) = NatureTargets::over_pipeline(
-            device,
-            &module("se_render.clouds_over", include_str!("over.wgsl")),
-            [nature, &self.layout],
-        );
         self.group = self.bind(device, true);
         Engine {
-            over,
-            depth_layout,
+            over: None,
             shader: module("se_render.living_sky", include_str!("draw.wgsl")),
             pipeline_layout,
             pipelines: Vec::new(),
@@ -582,6 +614,7 @@ impl CloudRenderer {
 
     /// Image sans ciel vivant : pas d'ombre de nuage.
     pub(crate) fn rest(&mut self, gpu: &GpuContext) {
+        self.shadow = None;
         if std::mem::take(&mut self.active) {
             let none: CloudUniform = bytemuck::Zeroable::zeroed();
             gpu.queue
@@ -601,7 +634,20 @@ impl CloudRenderer {
     ) {
         self.active = true;
         self.frame = if moving { self.frame % 64 + 1 } else { 0 };
-        let uniform = uniform_of(sky, scene, steps, self.frame);
+        let mut uniform = uniform_of(sky, scene, steps, self.frame);
+        let [x, y, z, _] = uniform.toward;
+        let mut state = ShadowState {
+            anchor: scene.near.center - scene.drift[0],
+            half: scene.near.half,
+            toward: Vec3::new(x, y, z),
+            band: 0,
+        };
+        // Vue de l'air qui dérive, l'ombre ne change que lentement : une bande par image suffit.
+        let band = (self.shadow.filter(|_| moving)).and_then(|last| last.next_band(&state));
+        state.band = band.unwrap_or(0);
+        self.shadow = Some(state);
+        let rows = SHADOW_SIDE / if band.is_some() { SHADOW_BANDS } else { 1 };
+        uniform.wet_map[3] = (state.band * rows) as f32;
         gpu.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
         let near = self.views.near.update(gpu, &scene.near);
@@ -625,8 +671,7 @@ impl CloudRenderer {
         pass.set_bind_group(0, nature, &[]);
         pass.set_bind_group(1, &engine.write_group, &[]);
         pass.set_bind_group(2, &engine.shadow_out, &[]);
-        let n = SHADOW_SIDE / 8;
-        pass.dispatch_workgroups(n, n, 1);
+        pass.dispatch_workgroups(SHADOW_SIDE / 8, rows / 8, 1);
     }
 
     /// Nuages et rideaux de pluie devant le décor, par-dessus `targets` (image, lumière
@@ -639,19 +684,20 @@ impl CloudRenderer {
         nature: &wgpu::BindGroup,
         (targets, depth): ([&wgpu::TextureView; 3], &wgpu::TextureView),
     ) {
-        let Some(engine) = self.engine.as_ref().filter(|_| self.active) else {
+        let engine = self.engine.as_ref().filter(|_| self.active);
+        let Some((over, depth_layout)) = engine.and_then(|e| e.over.as_ref()) else {
             return;
         };
         let depth = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("se_render.clouds_depth"),
-            layout: &engine.depth_layout,
+            layout: depth_layout,
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
                 resource: wgpu::BindingResource::TextureView(depth),
             }],
         });
         let mut pass = NatureTargets::over_pass(encoder, targets);
-        pass.set_pipeline(&engine.over);
+        pass.set_pipeline(over);
         pass.set_bind_group(0, nature, &[]);
         pass.set_bind_group(1, &self.group, &[]);
         pass.set_bind_group(2, &depth, &[]);

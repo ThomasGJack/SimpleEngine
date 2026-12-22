@@ -5,6 +5,7 @@ use se_gen::Rng;
 
 use crate::RaceError;
 use crate::ground::natural_height;
+use crate::scene::course_nodes;
 use crate::settings::{Landscape, RaceGame};
 use crate::track::{Node, Track};
 
@@ -165,14 +166,16 @@ fn lift(plan: &[Vec2], request: &TrackRequest, game: &RaceGame, calm: f32) -> Ve
             heights[i] = old[i] * 0.5 + (a + b) * 0.25;
         }
     }
-    plan.iter()
+    let nodes: Vec<Node> = plan
+        .iter()
         .zip(heights)
         .map(|(p, y)| Node {
-            position: Vec3::new(p.x, y, p.y),
+            position: Vec3::new(p.x, y, p.y).as_dvec3(),
             width: game.width,
             bank: None,
         })
-        .collect()
+        .collect();
+    course_nodes(game, &nodes)
 }
 
 #[cfg(test)]

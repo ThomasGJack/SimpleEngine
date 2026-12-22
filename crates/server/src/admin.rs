@@ -9,6 +9,7 @@
 //! passent par des `Command::SetComponent` (annulables), les bans sont écrits dans
 //! `sanctions.json` et déclenchent une alerte Discord.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -89,6 +90,8 @@ pub struct ServerAdmin {
     pub data_dir: Option<PathBuf>,
     started: Instant,
     last_guard: Instant,
+    /// Vaisseau où se trouvait chaque joueur au dernier contrôle (phase 170).
+    aboard: HashMap<String, Option<glam::DVec3>>,
     last_data: Instant,
     next_history: Instant,
     next_checks: Instant,
@@ -134,6 +137,7 @@ impl ServerAdmin {
             data_dir: setup.data_dir.clone(),
             started: now,
             last_guard: now,
+            aboard: HashMap::new(),
             last_data: now,
             history: PlayerHistory::new(config.history_keep),
             config,
@@ -504,6 +508,14 @@ fn guard_pass(game: &mut GameServer) {
             game.admin.guard.reset_motion(&v.name);
             continue;
         }
+        // Phase 170 : monter à bord ou descendre est un déplacement voulu par le serveur.
+        let cabin = world
+            .get::<se_ecs::Transform3d>(v.entity)
+            .and_then(|t| se_space::cabin::bay_around(t.position()));
+        if game.admin.aboard.get(&v.name).copied().flatten() != cabin {
+            game.admin.guard.reset_motion(&v.name);
+        }
+        game.admin.aboard.insert(v.name.clone(), cabin);
         if let Some(pos) = plane_position(game, v.entity) {
             let flat = world.get::<se_ecs::Transform>(v.entity).is_some();
             let up = if flat { carried.y } else { -carried.z };

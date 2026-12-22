@@ -222,7 +222,7 @@ struct Life {
 // Hachage d'un point du modèle, par petites cases : une feuille tombe d'un bloc.
 fn grain_at(p: vec3<f32>, rank: f32) -> f32 {
     let c = vec3<i32>(floor(p * 9.0));
-    let h = u32(c.x) * 73856093u ^ u32(c.y) * 19349663u ^ u32(c.z) * 83492791u;
+    let h = (u32(c.x) * 73856093u) ^ (u32(c.y) * 19349663u) ^ (u32(c.z) * 83492791u);
     return fract(hash_u32(h) + rank * 7.31);
 }
 
@@ -281,7 +281,7 @@ struct SurfaceOut {
 // `plant` : 0 pour un décor (teinte de saison par la couleur), 1 pour le bois d'une plante
 // vivante, 2 pour ses feuilles.
 fn shade(albedo_in: vec3<f32>, n: vec3<f32>, at: vec3<f32>, plant: u32) -> SurfaceOut {
-    let albedo = nature_albedo(wet_surface(at, n, albedo_in, 0.9, 0.0).base, n, plant > 0u);
+    let albedo = nature_albedo(wet_surface(at, n, albedo_in, 0.9, 0.0, 1.0).base, n, plant > 0u);
     let l = normalize(-scene.light_dir.xyz);
     let n_dot_l = dot(n, l);
     // Feuillage : un peu de lumière traverse les feuilles (même règle que Maille Sylve, pour

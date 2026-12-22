@@ -40,6 +40,8 @@ const STEP_UP: f32 = 0.5;
 const STEEP_UP: f32 = 4.0;
 /// Profondeur des rayons (m).
 const DEPTH: f32 = 4000.0;
+/// Altitude d'où l'on cherche l'eau en dessous (m) : au-dessus de toute étendue, hors des cuves.
+const SKY: f32 = 10_000.0;
 /// Bas de la carrosserie au-dessus de la position du véhicule (m).
 const CLEARANCE: f32 = 0.1;
 
@@ -50,6 +52,7 @@ pub struct WorldGround<'a> {
     physics: Option<&'a Physics3d>,
     terrains: Option<&'a se_terrain::TerrainSolids>,
     wind: Option<&'a se_wind::WindField>,
+    basins: Option<&'a se_liquid::Basins>,
     base: GroundResource,
     exclude: Option<Entity>,
     origin: DVec3,
@@ -64,6 +67,7 @@ impl<'a> WorldGround<'a> {
             physics: world.get_resource::<Physics3d>(),
             terrains: world.get_resource::<se_terrain::TerrainSolids>(),
             wind: world.get_resource::<se_wind::WindField>(),
+            basins: world.get_resource::<se_liquid::Basins>(),
             base: world
                 .get_resource::<GroundResource>()
                 .cloned()
@@ -71,6 +75,32 @@ impl<'a> WorldGround<'a> {
             exclude: vehicle,
             origin: DVec3::ZERO,
         }
+    }
+
+    /// Eau de la scène à la verticale de (x, z).
+    fn water(&self, x: f32, z: f32) -> Option<se_liquid::FlowSample> {
+        let (x, z) = self.round(x, z);
+        self.basins?.surface_at(Vec3::new(x, SKY, z))
+    }
+
+    /// Fond de l'eau de la scène en (x, z), sauf si le sol de repli connaît lui-même cette eau :
+    /// une île de course sait où elle sort de la mer.
+    fn bed(&self, x: f32, z: f32) -> Option<f32> {
+        let sample = self.water(x, z)?;
+        let (x, z) = self.in_base(x, z);
+        self.base
+            .0
+            .water_level(x as f32, z as f32)
+            .is_none()
+            .then_some(sample.bed)
+    }
+
+    /// Sans terrain : le fond de l'eau, sinon le sol de repli.
+    fn floor(&self, x: f32, z: f32) -> f32 {
+        self.bed(x, z).unwrap_or_else(|| {
+            let (x, z) = self.in_base(x, z);
+            read_between(x, z, |x, z| self.base.0.height(x, z))
+        })
     }
 
     /// Le même sol, mesuré depuis un point proche de `position` : exact même à 100 km du
@@ -88,7 +118,14 @@ impl<'a> WorldGround<'a> {
         (self.origin.x + f64::from(x), self.origin.z + f64::from(z))
     }
 
-    /// Les mêmes, arrondies : assez pour un revêtement ou un lac.
+    /// Coordonnées (x, z) vues par le sol de repli, qui a sa propre origine.
+    fn in_base(&self, x: f32, z: f32) -> (f64, f64) {
+        let (x, z) = self.place(x, z);
+        let origin = self.base.0.origin();
+        (x - origin.x, z - origin.z)
+    }
+
+    /// Les coordonnées du monde, arrondies : assez pour un revêtement ou un lac.
     fn round(&self, x: f32, z: f32) -> (f32, f32) {
         let (x, z) = self.place(x, z);
         (x as f32, z as f32)
@@ -146,19 +183,16 @@ impl Ground for WorldGround<'_> {
     /// Sans altitude de référence, seul le terrain compte (pas le toit des bâtiments).
     fn height(&self, x: f32, z: f32) -> f32 {
         let terrain = CollisionMask::of(&[CollisionLayer::Terrain]);
-        self.hit(x, z, DEPTH, 2.0 * DEPTH, terrain).map_or_else(
-            || {
-                let (x, z) = self.place(x, z);
-                read_between(x, z, |x, z| self.base.0.height(x, z))
-            },
-            |h| h.point.y,
-        )
+        self.hit(x, z, DEPTH, 2.0 * DEPTH, terrain)
+            .map_or_else(|| self.floor(x, z), |h| h.point.y)
     }
 
     fn height_from(&self, x: f32, z: f32, level: f32) -> f32 {
         let fallback = || {
-            let (x, z) = self.place(x, z);
-            read_between(x, z, |x, z| self.base.0.height_from(x, z, level))
+            self.bed(x, z).unwrap_or_else(|| {
+                let (x, z) = self.in_base(x, z);
+                read_between(x, z, |x, z| self.base.0.height_from(x, z, level))
+            })
         };
         let Some(hit) = self
             .hit(x, z, level + STEP_UP, DEPTH, solid_layers())
@@ -180,15 +214,25 @@ impl Ground for WorldGround<'_> {
     }
 
     fn water_level(&self, x: f32, z: f32) -> Option<f32> {
-        let (x, z) = self.round(x, z);
-        self.terrains
-            .and_then(|t| t.water_at(x, z))
-            .or_else(|| self.base.0.water_level(x, z))
+        // Étendues d'eau et eau qui coule de la scène, vagues comprises (phase 161).
+        if let Some(sample) = self.water(x, z) {
+            return Some(sample.surface);
+        }
+        let (wx, wz) = self.round(x, z);
+        self.terrains.and_then(|t| t.water_at(wx, wz)).or_else(|| {
+            let (x, z) = self.in_base(x, z);
+            self.base.0.water_level(x as f32, z as f32)
+        })
     }
 
     fn wind(&self, p: Vec3) -> Vec3 {
         self.wind
             .map_or(Vec3::ZERO, |field| field.mean_at(p + self.origin.as_vec3()))
+    }
+
+    fn current(&self, p: Vec3) -> Vec3 {
+        self.water(p.x, p.z)
+            .map_or(Vec3::ZERO, |s| Vec3::new(s.velocity.x, 0.0, s.velocity.y))
     }
 
     /// Température moyenne de la saison en climat tempéré ; il gèle quand il neige.
@@ -259,19 +303,21 @@ impl Ground for WorldGround<'_> {
     fn surface_from(&self, x: f32, z: f32, level: f32) -> Surface {
         let hit = self.hit(x, z, level + STEP_UP, DEPTH, solid_layers());
         let on_terrain = hit.is_none_or(|h| h.layer == CollisionLayer::Terrain);
-        let (x, z) = self.round(x, z);
         if on_terrain {
+            let (x, z) = self.round(x, z);
             if let Some(layer) = self.terrains.and_then(|t| t.layer_at(x, z)) {
                 return Surface::of_material(&layer).unwrap_or_default();
             }
         } else if let Some(material) = hit.and_then(|h| self.world.get::<RealMaterial>(h.entity)) {
             return Surface::of_material(&material.material).unwrap_or_default();
         }
-        self.base.0.surface_from(x, z, level)
+        let (x, z) = self.in_base(x, z);
+        self.base.0.surface_from(x as f32, z as f32, level)
     }
 
     fn push_out_from(&self, center: Vec2, radius: f32, level: f32) -> Vec2 {
-        let there = Vec2::from(self.round(center.x, center.y));
+        let (x, z) = self.in_base(center.x, center.y);
+        let there = Vec2::new(x as f32, z as f32);
         let center = center + (self.base.0.push_out_from(there, radius, level) - there);
         let Some(physics) = self.physics else {
             return center;

@@ -38,6 +38,8 @@ struct Params {
 @group(0) @binding(6) var past_diffuse: texture_2d<f32>;
 @group(0) @binding(7) var past_specular: texture_2d<f32>;
 @group(0) @binding(8) var past_state: texture_2d<f32>;
+// Place du point dans l'image précédente si l'objet n'avait pas bougé, moins sa vraie place : à
+// retrancher.
 @group(0) @binding(9) var velocity_tex: texture_2d<f32>;
 @group(0) @binding(10) var depth_tex: texture_2d<f32>;
 @group(0) @binding(11) var direct_tex: texture_2d<f32>;
@@ -221,7 +223,7 @@ fn turn_of(p: vec2<i32>) -> vec2<f32> {
     }
     var from_uv = uv + shift(world);
     if (params.size.w & 1u) != 0u {
-        from_uv += textureLoad(velocity_tex, p, 0).xy;
+        from_uv -= textureLoad(velocity_tex, p, 0).xy;
     }
     let q = vec2<i32>(floor(from_uv * vec2<f32>(params.size.xy)));
     if any(q < vec2<i32>(0)) || any(q >= vec2<i32>(params.size.xy)) {
@@ -298,7 +300,7 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
     if params.camera.w < 0.5 {
         var moved = vec2<f32>(0.0);
         if (params.size.w & 1u) != 0u {
-            moved = textureLoad(velocity_tex, p, 0).xy;
+            moved = -textureLoad(velocity_tex, p, 0).xy;
         }
         let world = params.camera.xyz + dir * g.t;
         let before = params.prev_view_proj * vec4<f32>(world, 1.0);

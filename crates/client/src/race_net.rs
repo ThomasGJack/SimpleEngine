@@ -15,7 +15,7 @@ use se_audio::AudioEmitter;
 use se_core::Engine;
 use se_ecs::{Camera3d, Model3d, SerializedComponents, Transform3d};
 use se_net::{MoveInput, NetClient, Player};
-use se_race::driver::{Driver, drive};
+use se_race::driver::{Driver, drive, lane};
 use se_race::net::{COURSE_KIND, Course, RESPAWN_KIND, STATE_KIND, StateMessage, course_entity};
 use se_race::state::{Phase, RaceCamera, RaceState};
 use se_race::systems::{RaceWorld, adopt_world, camera_pose, prepared_world, race_world, revs};
@@ -333,12 +333,16 @@ impl RaceView {
             .map(|v| v.params.clone());
         if let (Some(state), Some(params), Some(ground)) =
             (vehicles.predicted_state(), params, race_world(world))
-            && let Some(car) = se_race::sim::car_on_road(&params, &state)
+            && let Some(car) = se_race::sim::craft_on_road(&params, &state)
         {
             let at = ground
                 .track
                 .project(Vec2::new(state.position.x, state.position.z));
-            let driver = Driver::new(0.95);
+            let slot = self.state.as_ref().map_or(0, |s| s.slot);
+            let driver = Driver {
+                offset: lane(params.kind(), slot, at.sample.half),
+                ..Driver::new(0.95)
+            };
             self.decided = drive(
                 &ground.track,
                 &at,

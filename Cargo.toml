@@ -6,7 +6,9 @@ members = [
     "crates/access",
     "crates/destruction",
     "crates/liquid",
+    "crates/space",
     "crates/wind",
+    "crates/look",
     "crates/gas",
     "crates/heat",
     "crates/electric",
@@ -171,7 +173,9 @@ se_heat = { path = "crates/heat" }
 se_electric = { path = "crates/electric" }
 se_destruction = { path = "crates/destruction" }
 se_liquid = { path = "crates/liquid" }
+se_space = { path = "crates/space" }
 se_wind = { path = "crates/wind" }
+se_look = { path = "crates/look" }
 se_gas = { path = "crates/gas" }
 
 # Phase 1 : fenêtre, rendu, maths, images
@@ -318,6 +322,17 @@ overflow-checks = true
 [profile.release.package.server]
 overflow-checks = true
 
+# Client navigateur (`sebuild --web`) : il se télécharge à chaque première visite, la taille
+# passe avant le temps de compilation.
+[profile.web]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+opt-level = "s"
+# `wasm-bindgen` lit la liste des fonctions du processeur, qu'un `strip` complet efface ; il
+# retire ensuite les noms.
+strip = "debuginfo"
+
 [profile.dist]
 inherits = "release"
 lto = "thin"
@@ -397,6 +412,10 @@ opt-level = 2
 opt-level = 2
 
 [profile.dev.package.se_wind]
+opt-level = 2
+
+# Phase 170 : des millions de pas d'orbite dans les tests.
+[profile.dev.package.se_space]
 opt-level = 2
 
 # Phase 161 : eau sur grille (jusqu'à un million de cases par tick).

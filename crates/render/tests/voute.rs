@@ -1,0 +1,503 @@
+//! Validation phase 106 — Voûte : le même ciel qu'en calcul complet, sans traînée quand la caméra
+//! tourne, avance ou que l'heure change. `SE_SHOT_DIR=dossier` enregistre les images.
+
+#![allow(clippy::unwrap_used)]
+
+use std::path::PathBuf;
+
+use glam::{DVec3, Mat4, Quat, Vec3};
+use se_ecs::{CloudCover, Environment, LivingSky, WeatherSystem, WeatherSystemKind};
+use se_render::{
+    Camera3d, CloudFlash, CloudScene, Frame3d, ImageData, ModelData, ModelId, ModelInstance,
+    OffscreenRenderer, PlanetBelow, PostSettings, Quality, Sky, SkyVault,
+};
+
+#[path = "../../client/src/living_view.rs"]
+mod living_view;
+use living_view::{LivingView, weather_at};
+
+const W: u32 = 640;
+const H: u32 = 360;
+const DT: f32 = 1.0 / 60.0;
+
+fn save(name: &str, image: &ImageData) {
+    if let Ok(dir) = std::env::var("SE_SHOT_DIR") {
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = PathBuf::from(dir).join(format!("{name}.png"));
+        std::fs::write(file, image.to_png().unwrap()).unwrap();
+    }
+}
+
+fn renderer(width: u32, height: u32) -> Option<OffscreenRenderer> {
+    match OffscreenRenderer::new(width, height) {
+        Ok(r) => Some(r),
+        Err(e) if std::env::var("SE_REQUIRE_GPU").as_deref() != Ok("1") => {
+            eprintln!("test GPU ignoré : {e}");
+            None
+        }
+        Err(e) => panic!("{e}"),
+    }
+}
+
+/// Un ciel et son mouvement.
+struct Case {
+    name: &'static str,
+    /// `None` : ciel simple.
+    living: Option<LivingSky>,
+    eye: Vec3,
+    look: Vec3,
+    sun: Vec3,
+    /// Vitesses : regard (degrés/s), caméra (m/s), soleil (degrés/s).
+    turn: f32,
+    speed: Vec3,
+    day: f32,
+    /// Part de l'air laissée sous soi (phase 170).
+    vacuum: f32,
+}
+
+impl Case {
+    fn new(name: &'static str, living: Option<LivingSky>) -> Self {
+        Self {
+            name,
+            living,
+            eye: Vec3::new(0.0, 2.0, 0.0),
+            look: Vec3::new(0.0, 0.35, -1.0),
+            sun: Vec3::new(0.5, 0.75, 0.3),
+            turn: 0.0,
+            speed: Vec3::ZERO,
+            day: 0.0,
+            vacuum: 0.0,
+        }
+    }
+}
+
+fn still(cover: [f32; 4]) -> LivingSky {
+    let [cumulus, stratus, cirrus, rain] = cover;
+    let mut sky = LivingSky {
+        cover: Some(CloudCover {
+            cumulus,
+            stratus,
+            cirrus,
+            rain,
+        }),
+        ..LivingSky::default()
+    };
+    sky.advance(1.0, &Environment::default());
+    sky
+}
+
+fn storm() -> LivingSky {
+    let mut sky = still([0.08, 0.0, 0.0, 0.0]);
+    sky.add(WeatherSystem {
+        velocity: Some([0.0, 0.0]),
+        life: 0.0,
+        ..WeatherSystem::of_kind(WeatherSystemKind::Storm, [0.0, -17000.0])
+    });
+    sky.advance(1500.0, &Environment::default());
+    sky
+}
+
+fn cases() -> Vec<Case> {
+    let fair = || Some(still([0.35, 0.0, 0.2, 0.0]));
+    vec![
+        Case::new("simple", None),
+        Case {
+            turn: 40.0,
+            ..Case::new("simple, regard qui tourne", None)
+        },
+        Case::new("cumulus", fair()),
+        Case {
+            turn: 40.0,
+            ..Case::new("cumulus, regard qui tourne", fair())
+        },
+        Case {
+            day: 1.0,
+            sun: Vec3::new(1.0, 0.15, -0.4),
+            ..Case::new("cumulus, soir qui tombe", fair())
+        },
+        Case {
+            sun: Vec3::new(0.3, 0.5, -1.0),
+            ..Case::new("contre-jour", fair())
+        },
+        Case {
+            sun: Vec3::new(0.7, 0.4, 0.3),
+            look: Vec3::new(0.0, 0.25, -1.0),
+            ..Case::new("orage", Some(storm()))
+        },
+        Case {
+            eye: Vec3::new(0.0, 2600.0, 0.0),
+            look: Vec3::new(0.0, -0.25, -1.0),
+            speed: Vec3::new(0.0, 0.0, -150.0),
+            ..Case::new("avion au-dessus", fair())
+        },
+        Case {
+            eye: Vec3::new(0.0, 700.0, -6000.0),
+            look: Vec3::new(0.0, -0.05, -1.0),
+            speed: Vec3::new(0.0, 0.0, -80.0),
+            sun: Vec3::new(0.7, 0.4, 0.3),
+            ..Case::new("vers la pluie", Some(storm()))
+        },
+    ]
+}
+
+/// Le sol et le moteur de rendu, communs à toutes les images.
+struct Studio {
+    r: OffscreenRenderer,
+    cube: ModelId,
+}
+
+/// Une image de la suite.
+#[derive(Clone, Copy)]
+struct Shot {
+    /// Rang de l'image, et rang de la première de la suite.
+    at: u32,
+    first: u32,
+    vault: SkyVault,
+    flash: bool,
+    /// Origine de l'image (phase 113).
+    origin: DVec3,
+}
+
+impl Shot {
+    fn new(at: u32, first: u32, vault: SkyVault) -> Self {
+        Self {
+            at,
+            first,
+            vault,
+            flash: false,
+            origin: DVec3::ZERO,
+        }
+    }
+
+    /// Même instant, image isolée : le calcul complet.
+    fn truth(self) -> Self {
+        Self {
+            first: self.at,
+            ..self
+        }
+    }
+}
+
+impl Studio {
+    fn new(mut r: OffscreenRenderer) -> Self {
+        let cube = r
+            .load_model(&ModelData::cube(1.0, [0.2, 0.26, 0.12, 1.0]))
+            .unwrap();
+        Self { r, cube }
+    }
+
+    fn frame(&mut self, case: &Case, shot: Shot, view: &mut LivingView) -> ImageData {
+        let env = Environment::default();
+        let time = shot.at as f32 * DT;
+        let angle = (case.turn * time).to_radians();
+        let look = Mat4::from_rotation_y(angle).transform_vector3(case.look);
+        let world = (case.eye + case.speed * time).as_dvec3();
+        let eye = (world - shot.origin).as_vec3();
+        let axis = case.sun.cross(Vec3::Y).normalize();
+        let sun = Mat4::from_axis_angle(axis, -(case.day * time).to_radians())
+            .transform_vector3(case.sun);
+        let mut sky = Sky {
+            sun_direction: -sun.normalize(),
+            cloud_cover: 0.45,
+            fog_density: 0.0,
+            time: 100.0 + time,
+            vacuum: case.vacuum,
+            planet: (case.vacuum > 0.0).then(|| PlanetBelow {
+                center: Vec3::new(0.0, -6_360.0 - world.y as f32 / 1_000.0, 0.0),
+                radius: 6_360.0,
+                turn: Quat::IDENTITY,
+                altitude: world.y as f32 / 1_000.0,
+                air: 8.0,
+                alive: true,
+            }),
+            ..Sky::default()
+        };
+        let clouds: Option<CloudScene> = case.living.clone().map(|mut living| {
+            living.advance(time, &env);
+            let mut clouds = view.scene(&living, &env, (world, shot.origin), shot.at > shot.first);
+            weather_at(&mut sky, (&living, &env), &clouds, (eye, shot.origin));
+            clouds.flashes = if shot.flash {
+                vec![CloudFlash {
+                    position: Vec3::new(0.0, 1800.0, -2500.0) - shot.origin.as_vec3(),
+                    power: 4.0,
+                    foot: None,
+                    seed: 0.4,
+                }]
+            } else {
+                Vec::new()
+            };
+            clouds
+        });
+        let mut camera = Camera3d::look_at(eye, eye + look);
+        camera.fov_y = 60f32.to_radians();
+        (camera.near, camera.far) = (1.0, 60_000.0);
+        let ground = [ModelInstance::new(
+            self.cube,
+            Mat4::from_translation(Vec3::new(eye.x, -0.5, eye.z))
+                * Mat4::from_scale(Vec3::new(40_000.0, 1.0, 40_000.0)),
+        )];
+        let frame = Frame3d {
+            origin: shot.origin,
+            light: sky.light(),
+            sky: Some(sky),
+            clouds: clouds.as_ref(),
+            continuous: shot.at > shot.first,
+            time: sky.time,
+            post: PostSettings {
+                sky: shot.vault,
+                ..PostSettings::off()
+            },
+            ..Frame3d::new(camera, if eye.y > 100.0 { &ground } else { &[] })
+        };
+        self.r.render_3d(&frame).unwrap()
+    }
+
+    /// Dernière image d'une suite, de `first` à `last`, et temps GPU médian de son ciel (ms).
+    fn sequence(
+        &mut self,
+        case: &Case,
+        first: u32,
+        last: u32,
+        vault: SkyVault,
+    ) -> (ImageData, f32) {
+        let mut view = LivingView::default();
+        let mut times = Vec::new();
+        let mut image = None;
+        for at in first..=last {
+            image = Some(self.frame(case, Shot::new(at, first, vault), &mut view));
+            if at > first + 6 {
+                times.push(self.sky_ms());
+            }
+        }
+        times.sort_by(f32::total_cmp);
+        (
+            image.unwrap(),
+            times.get(times.len() / 2).copied().unwrap_or(0.0),
+        )
+    }
+
+    fn sky_ms(&mut self) -> f32 {
+        let passes = &self.r.renderer_3d().unwrap().profile().passes;
+        let of_sky = |name: &str| {
+            ["ciel", "nuages", "brouillard"]
+                .iter()
+                .any(|n| name.contains(n))
+        };
+        passes
+            .iter()
+            .filter(|p| of_sky(&p.name))
+            .map(|p| p.ms)
+            .sum()
+    }
+
+    /// Calcul complet de l'image `at`.
+    fn truth(&mut self, case: &Case, at: u32) -> ImageData {
+        let shot = Shot::new(at, at, SkyVault::default());
+        self.frame(case, shot, &mut LivingView::default())
+    }
+}
+
+const OFF: SkyVault = SkyVault {
+    enabled: false,
+    resolution: 1,
+    refresh: 1,
+};
+
+/// Écart moyen, et écart que dépasse un pixel sur mille, en niveaux (0 à 255).
+fn gap(a: &ImageData, b: &ImageData) -> (f32, f32) {
+    let mut worst: Vec<f32> = a
+        .rgba()
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(b.rgba().as_chunks::<4>().0)
+        .map(|(a, b)| {
+            (0..3)
+                .map(|c| (f32::from(a[c]) - f32::from(b[c])).abs())
+                .sum::<f32>()
+                / 3.0
+        })
+        .collect();
+    let mean = worst.iter().sum::<f32>() / worst.len() as f32;
+    worst.sort_by(f32::total_cmp);
+    (mean, worst[worst.len() * 999 / 1000])
+}
+
+/// Le ciel repris d'une image à l'autre ressemble autant au calcul complet que l'image d'avant la
+/// phase 106, même quand la caméra tourne ou avance.
+#[test]
+fn the_sky_looks_the_same_while_moving() {
+    let Some(r) = renderer(W, H) else { return };
+    let mut studio = Studio::new(r);
+    for name in [
+        "simple, regard qui tourne",
+        "cumulus, regard qui tourne",
+        "avion au-dessus",
+    ] {
+        let case = cases().into_iter().find(|c| c.name == name).unwrap();
+        let truth = studio.truth(&case, 20);
+        let before = gap(&truth, &studio.sequence(&case, 18, 20, OFF).0);
+        for quality in [Quality::Low, Quality::Medium] {
+            let vault = PostSettings::preset(quality).sky;
+            let after = gap(&truth, &studio.sequence(&case, 0, 20, vault).0);
+            println!("{name}, {quality:?} : avant {before:?}, après {after:?}");
+            assert!(
+                after.0 < before.0.max(1.2) * 1.15,
+                "{name} : {before:?} {after:?}"
+            );
+            assert!(
+                after.1 < before.1.max(50.0) * 1.1,
+                "{name} : {before:?} {after:?}"
+            );
+        }
+    }
+}
+
+/// Un éclair se voit dès son image, et ne laisse rien après lui.
+#[test]
+fn a_flash_leaves_no_trail() {
+    let Some(r) = renderer(W / 2, H / 2) else {
+        return;
+    };
+    let mut studio = Studio::new(r);
+    let case = Case::new("éclair", Some(still([0.6, 0.0, 0.0, 0.0])));
+    let mut view = LivingView::default();
+    let mut shown = Vec::new();
+    for at in 0..12 {
+        let shot = Shot {
+            flash: (8..10).contains(&at),
+            ..Shot::new(at, 0, SkyVault::default())
+        };
+        let image = studio.frame(&case, shot, &mut view);
+        if at >= 7 {
+            shown.push((shot, image));
+        }
+    }
+    let calm = gap(
+        &studio.frame(&case, shown[0].0.truth(), &mut LivingView::default()),
+        &shown[0].1,
+    );
+    let lit = gap(&shown[0].1, &shown[1].1);
+    println!("éclair : {lit:?}");
+    assert!(lit.0 > 3.0, "éclair invisible : {lit:?}");
+    for (shot, image) in &shown[1..] {
+        let truth = studio.frame(&case, shot.truth(), &mut LivingView::default());
+        let now = gap(&truth, image);
+        println!(
+            "image {}, éclair {} : {now:?}, au calme {calm:?}",
+            shot.at, shot.flash
+        );
+        assert!(now.0 < calm.0 * 1.3 + 0.3, "{} : {now:?} {calm:?}", shot.at);
+    }
+}
+
+/// Phase 113 : l'origine de l'image se déplace, les nuages non.
+#[test]
+fn moving_the_origin_does_not_move_the_clouds() {
+    let Some(r) = renderer(W / 2, H / 2) else {
+        return;
+    };
+    let mut studio = Studio::new(r);
+    for living in [None, Some(still([0.5, 0.0, 0.0, 0.0]))] {
+        let case = Case::new("origine", living);
+        let mut run = |origin: DVec3| {
+            let mut view = LivingView::default();
+            let mut image = None;
+            for at in 0..8 {
+                let mut shot = Shot::new(at, 0, SkyVault::default());
+                if at >= 6 {
+                    shot.origin = origin;
+                }
+                image = Some(studio.frame(&case, shot, &mut view));
+            }
+            image.unwrap()
+        };
+        let still = run(DVec3::ZERO);
+        for origin in [
+            DVec3::new(2048.0, 0.0, -1024.0),
+            DVec3::new(0.0, 1024.0, 0.0),
+        ] {
+            let gap = gap(&still, &run(origin));
+            assert!(gap.0 < 0.5, "{origin} : {gap:?}");
+        }
+    }
+}
+
+/// Phase 170 : un vaisseau qui monte voit la planète et le ciel noir, comme en calcul complet.
+#[test]
+fn a_climbing_ship_sees_the_same_sky() {
+    let Some(r) = renderer(W / 2, H / 2) else {
+        return;
+    };
+    let mut studio = Studio::new(r);
+    let climb = [(9_000.0, 0.2), (12_000.0, 0.6), (60_000.0, 1.0)];
+    for (altitude, vacuum) in climb {
+        for living in [None, Some(still([0.35, 0.0, 0.2, 0.0]))] {
+            let kind = if living.is_some() { "vivant" } else { "simple" };
+            let case = Case {
+                eye: Vec3::new(0.0, altitude, 0.0),
+                look: Vec3::new(0.0, -0.1, -1.0),
+                speed: Vec3::new(0.0, 100.0, 0.0),
+                vacuum,
+                ..Case::new("vaisseau", living)
+            };
+            let shot = |at, vault| Shot {
+                origin: DVec3::new(0.0, f64::from(altitude), 0.0),
+                ..Shot::new(at, 0, vault)
+            };
+            let mut run = |vault| {
+                let mut view = LivingView::default();
+                let images = (0..12).map(|at| studio.frame(&case, shot(at, vault), &mut view));
+                images.last().unwrap()
+            };
+            let (vaulted, before) = (run(SkyVault::default()), run(OFF));
+            let truth = studio.frame(&case, shot(11, OFF).truth(), &mut LivingView::default());
+            save(&format!("vaisseau {vacuum} {kind}"), &vaulted);
+            let (now, old) = (gap(&truth, &vaulted), gap(&truth, &before));
+            println!("vide {vacuum}, ciel {kind} : {now:?}, avant {old:?}");
+            assert!(
+                now.0 < old.0 * 1.3 + 0.5,
+                "{vacuum} {kind} : {now:?} {old:?}"
+            );
+        }
+    }
+}
+
+/// Tableau de `docs/lumiere.md`. `SE_ONLY` : un seul ciel ; `SE_COUNT` : images de chaque suite ;
+/// `SE_SIZE` : hauteur de l'image.
+#[test]
+#[ignore = "mesure complète, plusieurs minutes sans carte graphique"]
+fn measure_every_sky() {
+    let number =
+        |name: &str, default: u32| std::env::var(name).map_or(default, |v| v.parse().unwrap());
+    let height = number("SE_SIZE", H);
+    let Some(r) = renderer(height * 16 / 9, height) else {
+        return;
+    };
+    let mut studio = Studio::new(r);
+    let want = std::env::var("SE_ONLY").unwrap_or_default();
+    let last = number("SE_COUNT", 40).max(2) - 1;
+    for case in cases().iter().filter(|c| c.name.contains(&want)) {
+        let truth = studio.truth(case, last);
+        save(&format!("{} - complet", case.name), &truth);
+        for (name, resolution, refresh) in [
+            ("avant", 0, 0),
+            ("1 sur 1 par 4", 1, 4),
+            ("1 sur 1 par 16", 1, 16),
+            ("1 sur 2 par 4", 2, 4),
+        ] {
+            let vault = SkyVault {
+                enabled: resolution > 0,
+                resolution,
+                refresh,
+            };
+            let (image, ms) = studio.sequence(case, 0, last, vault);
+            let (mean, worst) = gap(&truth, &image);
+            save(&format!("{} - {name}", case.name), &image);
+            println!(
+                "{:28} {name:15} écart {mean:5.2}, pire {worst:5.1} ; ciel {ms:7.3} ms",
+                case.name
+            );
+        }
+    }
+}

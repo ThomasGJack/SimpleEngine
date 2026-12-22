@@ -13,6 +13,7 @@
 //! Tout le réseau tourne sur le fil du moteur (sockets UDP non bloquantes) : pas de `tokio`.
 
 pub mod aoi;
+pub mod attach;
 pub mod bandwidth;
 pub mod bitpack;
 pub mod bots;
@@ -75,8 +76,9 @@ pub use lag::{LagSettings, LaggySocket, LinkSwitch};
 pub use layer::{DEFAULT_LAYER, Layer};
 pub use monitor::{ConnectionMonitor, NetHealth, NetQuality, NetSample};
 pub use movement::{
-    DEFAULT_PLAYER_SPEED, Everywhere, MoveInput, NetId, Player, Replicated, add_session_hooks,
-    apply_input, apply_input_facing, from_plane, plane_of, player_color, walk_freely, yaw_towards,
+    AlsoSees, DEFAULT_PLAYER_SPEED, Everywhere, MoveInput, NetId, Player, Replicated,
+    add_session_hooks, apply_input, apply_input_facing, from_plane, plane_of, player_color,
+    walk_freely, yaw_towards,
 };
 pub use priority::NetImportance;
 pub use protocol::{

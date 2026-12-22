@@ -157,6 +157,14 @@ Derrière un proxy qui sert le WebSocket en `wss://` (Caddy, nginx : obligatoire
 
 Au démarrage, le serveur affiche l'adresse à donner à la page (`index.html?wt=…&cert=…&ws=…`). La page elle-même se construit en un clic : bouton **Build web** de l'éditeur, `sebuild --web`, ou en demandant à l'IA (`build_game` avec `platform: "web"`). Le dossier `dist/web` se sert avec n'importe quel serveur HTTP.
 
-Le navigateur dessine le jeu avec le même moteur de rendu que le PC : sprites 2D, modèles 3D animés, soleil de la carte. Il télécharge les images et modèles depuis le dossier `assets/` placé à côté de la page (le build web le copie quand on lui donne le projet). La 3D demande WebGPU (Chrome, Edge, Firefox et Safari récents) ; avec WebGL2 seul, la 2D marche et la 3D est remplacée par des repères. Avec `secure = true`, chaque joueur, navigateur compris, entre avec son propre jeton. Le service de connexion du jeu (un administrateur au rôle `login` dans `admin.toml`) le demande au serveur avec l'outil `admin_connect_token`, puis ajoute le `page_query` reçu (`wt_token=…&cert=…`) à l'adresse de la page. Une page sans jeton est refusée.
+Quand le projet a un `.seserver` avec la section `[web]`, la page construite connaît déjà son serveur : il suffit de l'ouvrir. `create_game` écrit cette section.
+
+Le navigateur dessine le jeu avec le même moteur de rendu que le PC : sprites 2D, modèles 3D animés, soleil, ciel, lampes, feux, fumées, particules, matières, marques et herbe. Il joue aussi les sons posés dans la carte, dès que le joueur a cliqué ou appuyé sur une touche. Les images, modèles et sons viennent du dossier `assets/` placé à côté de la page (le build web le copie quand on lui donne le projet).
+
+Sur un écran tactile, un doigt glisse pour marcher et un second fait sauter. Si la connexion tombe, la page reprend la partie toute seule pendant deux minutes ; recharger la page la garde aussi. `&debug=1` dans l'adresse affiche l'état technique.
+
+La 3D demande WebGPU (Chrome, Edge, Firefox et Safari récents) ; avec WebGL2 seul, la 2D marche et un jeu 3D montre une vue simplifiée avec un message. Le navigateur ne fait pas encore : la voix, les scripts et les écrans d'interface côté client, les personnages composés, le dessin du terrain, l'eau, les drapeaux, les panneaux, les véhicules de l'atelier, le tir à la souris et, en 2D, les grilles de tuiles, les lumières et les décors à défilement. Un jeu qui en dépend se joue sur PC.
+
+Avec `secure = true`, chaque joueur, navigateur compris, entre avec son propre jeton. Le service de connexion du jeu (un administrateur au rôle `login` dans `admin.toml`) le demande au serveur avec l'outil `admin_connect_token`, puis ajoute le `page_query` reçu (`wt_token=…&cert=…`) à l'adresse de la page. Une page sans jeton est refusée.
 
 <p align="center"><img src="https://raw.githubusercontent.com/ThomasGJack/SimpleEngine/main/docs/images/toile_3d_webgpu.jpg" alt="Le village 3D dans Chromium (WebGPU)" width="640"></p>

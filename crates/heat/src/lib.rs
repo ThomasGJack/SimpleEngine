@@ -853,6 +853,7 @@ fn exchange_heat(
         let shore = molten.as_ref().and_then(|m| m.near(block));
         (near, touching, shore)
     });
+    let mut targets = Vec::new();
     for (thing, (near, touching, shore)) in things.iter().zip(found) {
         let index = known.get(&thing.block.entity).copied();
         if index.is_none() && near.is_empty() && touching.is_empty() && shore.is_none() {
@@ -868,6 +869,14 @@ fn exchange_heat(
             .map(|e| e.entity == thing.block.entity || sight.clear(world, e, &thing.block))
             .collect();
         let lit = shore.is_some_and(|s| sight.clear(world, &s.emitter(), &thing.block));
+        targets.push((
+            (thing, index, thermal, grid, air),
+            (near, seen, touching, shore, lit),
+        ));
+    }
+    // Des centaines de faces par mur : le gros du calcul, sans rien toucher au monde.
+    let received = se_core::par_map(&targets, 2, |_, target| {
+        let ((thing, index, _, grid, air), (near, seen, touching, shore, lit)) = target;
         let mut wakes = false;
         let exposures: Vec<Exposure> = grid
             .sides()
@@ -875,14 +884,14 @@ fn exchange_heat(
                 let mut out = Exposure::default();
                 let point = thing.block.world(grid.side_center(side));
                 let normal = thing.block.rotation * side.normal();
-                if let (Some(molten), Some(shore)) = (&molten, &shore) {
-                    molten.heat(shore, lit, point, normal, &mut out);
+                if let (Some(molten), Some(shore)) = (&molten, shore) {
+                    molten.heat(shore, *lit, point, normal, &mut out);
                     if out.immersed {
                         wakes = true;
                         return out;
                     }
                 }
-                for (e, seen) in near.iter().zip(&seen) {
+                for (e, seen) in near.iter().zip(seen) {
                     if e.entity == thing.block.entity {
                         // Ses propres flammes lèchent ce qui est au-dessus du foyer.
                         if e.licks(point, normal) {
@@ -893,9 +902,11 @@ fn exchange_heat(
                         e.heat(point, normal, air.kelvin, *seen, &mut out);
                     }
                 }
-                let probe = point + normal * (GAP / 2.0);
-                for w in &touching {
-                    if let Some(cell) = w.grid.cell_at(w.block.local(probe), GAP / 2.0) {
+                let from_center =
+                    thing.block.rotation * grid.side_center(side) + normal * (GAP / 2.0);
+                for w in touching {
+                    let probe = w.block.local_of(&thing.block, from_center);
+                    if let Some(cell) = w.grid.cell_at(probe, GAP / 2.0) {
                         let mine = grid.volume();
                         let theirs = w.grid.volume();
                         // Le plus finement découpé compte l'échange pour les deux.
@@ -915,6 +926,11 @@ fn exchange_heat(
                 out
             })
             .collect();
+        (exposures, wakes)
+    });
+    for (((thing, index, thermal, grid, air), _), (exposures, wakes)) in
+        targets.into_iter().zip(received)
+    {
         match index {
             Some(i) => solids[i].exposures = exposures,
             None if wakes && grid.volume() < HUGE => {
@@ -1197,20 +1213,18 @@ fn share_touch(solids: &mut [Active]) {
             }
             let block = &a.thing.block;
             let normal = block.rotation * side.normal();
-            let probe = block.world(a.grid.side_center(side)) + normal * (GAP / 2.0);
+            let from_center = block.rotation * a.grid.side_center(side) + normal * (GAP / 2.0);
             for (entity, i) in &order {
                 if *entity == block.entity {
                     continue;
                 }
                 let other = &solids[*i];
                 let far = other.thing.block.radius() + GAP;
-                if (other.thing.block.center - probe).length_squared() > far * far {
+                let probe = other.thing.block.local_of(block, from_center);
+                if probe.length_squared() > far * far {
                     continue;
                 }
-                if let Some(cell) = other
-                    .grid
-                    .cell_at(other.thing.block.local(probe), GAP / 2.0)
-                {
+                if let Some(cell) = other.grid.cell_at(probe, GAP / 2.0) {
                     owed.push((*i, cell, *joules));
                     break;
                 }

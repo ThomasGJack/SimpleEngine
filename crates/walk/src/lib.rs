@@ -115,6 +115,26 @@ fn intent(input: MoveInput, speed: f32, three_d: bool) -> CharacterInput {
     }
 }
 
+/// Le même personnage, avec la pesanteur du lieu, à l'abri du vent (intérieur d'un vaisseau,
+/// phase 170).
+fn weighed(
+    config: &CharacterConfig,
+    zones: &se_physics::GravityZones,
+    feet: glam::DVec3,
+) -> CharacterConfig {
+    match zones.at(feet) {
+        Some(gravity) => CharacterConfig {
+            gravity: gravity.max(0.1),
+            wind_area: 0.0,
+            ..*config
+        },
+        None => CharacterConfig {
+            gravity: config.gravity.max(0.1),
+            ..*config
+        },
+    }
+}
+
 /// Air autour d'un marcheur. Le vent moyen, sans rafales, comme pour les véhicules conduits :
 /// le client prédit alors le même pas que le serveur.
 fn air_at(wind: Option<&WindField>, config: &CharacterConfig, feet: Vec3, crouched: bool) -> Vec3 {

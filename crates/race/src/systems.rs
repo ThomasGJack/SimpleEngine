@@ -18,16 +18,16 @@ use se_ecs::{Camera3d, EcsError, SerializedComponents, Transform3d};
 use se_net::{Bot, Player};
 use se_script::{AudioRequest, ScriptActions, ScriptAudio};
 use se_vehicle::{
-    Ground, GroundResource, Seats, Surface, Vehicle, VehicleControls, VehicleHits, VehicleParams,
-    VehicleState,
+    Ground, GroundResource, Seats, Surface, Vehicle, VehicleControls, VehicleHits, VehicleKind,
+    VehicleParams, VehicleState,
 };
 
-use crate::driver::{Driver, Traffic, drive};
+use crate::driver::{Driver, Traffic, drive, lane};
 use crate::ground::RaceGround;
 use crate::hud::{clock_text, update_hud};
-use crate::scene::{SceneTrack, read_track};
+use crate::scene::{SceneTrack, ground_on, read_track};
 use crate::settings::{RaceGame, RaceMode, TrackPoint};
-use crate::sim::{car_on_road, grid_place, lap_length, start_line, state_at};
+use crate::sim::{craft_on_road, grid_place, lap_length, start_line, state_at};
 use crate::state::{
     CameraView, Phase, RaceCamera, RaceCar, RacePiece, RaceProgress, RaceState,
     register_race_components,
@@ -97,6 +97,9 @@ pub struct RaceServer;
 struct Shared(Arc<RaceGround>);
 
 impl Ground for Shared {
+    fn origin(&self) -> DVec3 {
+        self.0.origin()
+    }
     fn height(&self, x: f32, z: f32) -> f32 {
         self.0.height(x, z)
     }
@@ -157,9 +160,7 @@ pub fn race_world(world: &mut World) -> Option<Arc<RaceGround>> {
     }
     let track =
         crate::Track::build_unchecked(&nodes, game.closed, game.banking.to_radians()).ok()?;
-    let ground = Arc::new(
-        RaceGround::new(track, game.landscape, game.seed, game.barriers).with_obstacles(obstacles),
-    );
+    let ground = Arc::new(ground_on(track, &game).with_obstacles(obstacles));
     world.insert_resource(RaceWorld {
         ground: ground.clone(),
         digest,
@@ -448,8 +449,8 @@ fn race_before(world: &mut World) {
         progress.human = human && local.is_some();
         let controls = if human {
             local.unwrap_or_default()
-        } else if let Some(car) = car_on_road(&view.params, &view.state) {
-            let at = track.project(Vec2::new(view.state.position.x, view.state.position.z));
+        } else if let Some(car) = craft_on_road(&view.params, &view.state) {
+            let at = track.locate(view.state.exact());
             let traffic: Vec<Traffic> = others
                 .iter()
                 .filter(|o| o.0 != view.entity)
@@ -546,7 +547,7 @@ fn pilot(
     }
     Driver {
         skill: (skill + spread).clamp(0.4, 1.0),
-        offset: ((nth * 0.382).fract() - 0.5) * 1.6,
+        offset: lane(view.params.kind(), view.car.slot, half),
         limit: f32::INFINITY,
     }
 }
@@ -627,6 +628,8 @@ pub(crate) struct Row {
     pub progress: RaceProgress,
     pub speed: f32,
     pub top_speed: f32,
+    /// Consigne d'un véhicule à terre ou retourné.
+    pub down: &'static str,
 }
 
 fn rows(list: &[CarView]) -> Vec<Row> {
@@ -639,10 +642,27 @@ fn rows(list: &[CarView]) -> Vec<Row> {
             progress: v.progress.clone(),
             speed: v.state.speed,
             top_speed: v.params.top_speed(),
+            down: down(v),
         })
         .collect();
     rows.sort_by_key(|r| r.progress.rank);
     rows
+}
+
+/// Coque en l'air ou bateau couché sur le flanc : il ne se redresse pas tout seul.
+fn overturned(view: &CarView) -> bool {
+    view.params.kind() == VehicleKind::Boat && view.state.roll.cos() * view.state.pitch.cos() < 0.2
+}
+
+/// Consigne affichée à qui est tombé.
+fn down(view: &CarView) -> &'static str {
+    if view.state.land.fallen {
+        "Accélérez pour vous relever"
+    } else if overturned(view) {
+        "Retourné : remise à flot…"
+    } else {
+        ""
+    }
 }
 
 /// Son d'un choc qui touche la voiture du joueur.
@@ -678,9 +698,10 @@ fn progress(
     let mut list = cars(world);
     let mut sounds = Vec::new();
     for view in &mut list {
+        let over = overturned(view);
         let p = &mut view.progress;
         let s = &view.state;
-        let at = track.project(Vec2::new(s.position.x, s.position.z));
+        let at = track.locate(s.exact());
         let step = track.advance(p.s, at.s);
         // Un raccourci d'une branche à l'autre de la route ne fait pas avancer.
         let honest = step.abs() < 12.0;
@@ -696,9 +717,12 @@ fn progress(
             0.0
         };
         let far = !honest || at.distance > at.sample.half + 30.0;
-        let wet = s.has(se_vehicle::FLAG_IN_WATER);
+        // Un bateau est chez lui dans l'eau.
+        let wet = !ground.water && s.has(se_vehicle::FLAG_IN_WATER);
         let stuck = s.ground_speed() < 1.0 && !view.remote && !p.human;
-        p.lost = if far || wet || stuck {
+        // Moto relevée à contresens, ou voiture qui pousse un mur : elle bouge sans avancer.
+        let astray = forward < 1.0 && !view.remote && !p.human;
+        p.lost = if far || wet || stuck || over || astray {
             p.lost + dt
         } else {
             0.0
@@ -725,8 +749,14 @@ fn progress(
         }
         let asked = respawn && view.car.slot == 0 && !view.car.traffic && !view.remote
             || world.entity_mut(view.entity).take::<AskRespawn>().is_some();
-        let limit = if wet { 1.0 } else { 3.0 };
-        let free = matches!(game.mode, RaceMode::FreeRoam) && !wet && !stuck;
+        let limit = if wet {
+            1.0
+        } else if over {
+            2.0
+        } else {
+            3.0
+        };
+        let free = matches!(game.mode, RaceMode::FreeRoam) && !wet && !stuck && !over && !astray;
         if asked || (p.lost > limit && !free) {
             p.lost = 0.0;
             p.respawns += 1;
@@ -793,7 +823,7 @@ fn finished(game: &RaceGame, state: &mut RaceState, list: &[CarView], dt: f32) -
             let near = racers
                 .iter()
                 .skip(1)
-                .any(|v| v.state.position.distance(player.state.position) < 7.0);
+                .any(|v| v.state.exact().distance(player.state.exact()) < 7.0);
             state.caught = if near && player.state.ground_speed() < 4.0 {
                 state.caught + dt
             } else {
@@ -893,7 +923,7 @@ pub fn camera_pose(
         ),
     };
     // Jamais sous le sol, ni sous l'eau.
-    let there = place + eye.as_dvec3();
+    let there = place - ground.track.origin + eye.as_dvec3();
     let (x, z) = (there.x as f32, there.z as f32);
     let floor = ground
         .height(x, z)
@@ -912,6 +942,19 @@ pub fn revs(speed: f32, top: f32) -> f32 {
     0.85 + 1.75 * (low + (1.0 - low) * in_gear)
 }
 
+/// Hauteur du bruit de moteur : une moto monte plus haut qu'une voiture, une hélice n'a pas de
+/// rapports.
+fn engine_pitch(params: &VehicleParams, speed: f32) -> f32 {
+    let top = params.top_speed();
+    match params {
+        VehicleParams::Built(b) if b.afloat().is_some() => {
+            0.8 + 1.3 * (speed.abs() / top.max(1.0)).min(1.0).sqrt()
+        }
+        VehicleParams::Built(b) if b.land.bike.is_some() => revs(speed, top) * 1.35,
+        _ => revs(speed, top),
+    }
+}
+
 /// Bruit des moteurs (hauteur selon le régime) et crissement des pneus du joueur.
 fn engines(world: &mut World, list: &[CarView], state: &RaceState) {
     let on = !state.paused;
@@ -924,7 +967,7 @@ fn engines(world: &mut World, list: &[CarView], state: &RaceState) {
             min_distance: 5.0,
             max_distance: 110.0,
             playing: on,
-            pitch: revs(view.state.speed, view.params.top_speed()),
+            pitch: engine_pitch(&view.params, view.state.speed),
             // Son propre moteur s'entend sans cesse : l'écrire à l'écran cacherait les autres sons.
             caption: (!view.car.traffic && view.car.slot == 0).then(String::new),
             ..AudioEmitter::new("audio/race/moteur.wav")
@@ -939,8 +982,13 @@ fn engines(world: &mut World, list: &[CarView], state: &RaceState) {
     let s = &player.state;
     let right = Vec3::new(s.yaw.cos(), 0.0, -s.yaw.sin());
     let slip = s.velocity.dot(right).abs();
+    let tyres = !matches!(&player.params, VehicleParams::Built(b) if b.afloat().is_some());
     let wanted = AudioEmitter {
-        volume: ((slip - 1.6) * 0.13).clamp(0.0, 0.5),
+        volume: if tyres {
+            ((slip - 1.6) * 0.13).clamp(0.0, 0.5)
+        } else {
+            0.0
+        },
         min_distance: 10.0,
         playing: on,
         caption: Some(String::new()),
