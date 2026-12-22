@@ -24,6 +24,7 @@ mod error;
 mod events;
 mod inventory;
 mod life;
+mod lives;
 mod mmo;
 mod npc;
 mod progression;
@@ -51,6 +52,12 @@ pub use inventory::{INVENTORY_HINT, Inventory, ItemStack, give, take, transfer};
 pub use life::{
     ActiveMoodlet, ActivityDef, Autonomy, InteractionDef, LifeActivity, LifeObject, LifeRng, Mood,
     MoodletDef, NEEDS, Needs, Relation, Relationships, interact, life_system,
+};
+pub use lives::{
+    Alert, AlertDef, AlertKind, Doing, Fact, Happening, Kin, Known, LifeMemory, LifeNeeds,
+    LifePlace, LivesStats, PLACE_RADIUS, PlaceKind, PlaceState, RESIDENT_BRAIN, Reported, Resident,
+    Sighting, Town, TownOptions, TownPlan, Via, at_place, clear_alert, conversation, lives_system,
+    plan_town, raise_alert, recollections, report,
 };
 pub use mmo::{
     AuctionHouse, ClassDef, Combatant, DungeonDef, DungeonInstance, EncounterDef, Listing, Monster,
@@ -160,6 +167,11 @@ pub fn register_gameplay_components(registry: &mut ComponentRegistry) -> Result<
     reg::<NpcObserver>(registry)?;
     reg::<NpcMemory>(registry)?;
     reg::<Director>(registry)?;
+    reg::<Resident>(registry)?;
+    reg::<LifeMemory>(registry)?;
+    reg::<LifePlace>(registry)?;
+    reg::<Town>(registry)?;
+    lives::link(registry);
     Ok(())
 }
 
@@ -174,6 +186,7 @@ pub fn install(
 ) -> Result<Vec<GameplayError>, EcsError> {
     register_gameplay_components(&mut engine.registry)?;
     se_senses::register_senses_components(&mut engine.registry)?;
+    se_brain::talk::ecs::register_talk_components(&mut engine.registry)?;
     let mut data = GameData::new(config.data_root);
     let mut errors: Vec<GameplayError> = data.merge_builtin().err().into_iter().collect();
     errors.extend(data.load_all());
@@ -185,10 +198,17 @@ pub fn install(
     install_script_services(&mut engine.world);
     engine
         .world
-        .get_resource_or_insert_with(se_core::SessionHooks::default)
-        .reset("mini vies", |world, _| {
-            world.insert_resource(life::LifeRng::default());
-        });
+        .insert_resource(se_brain::talk::ecs::TalkMemories(conversation));
+    let mut hooks = engine
+        .world
+        .get_resource_or_insert_with(se_core::SessionHooks::default);
+    hooks.reset("mini vies", |world, _| {
+        world.insert_resource(life::LifeRng::default());
+    });
+    hooks.reset("vies de PNJ", |world, _| {
+        world.insert_resource(lives::LivesCursor::default());
+        world.insert_resource(LivesStats::default());
+    });
     engine.add_fixed_systems(
         (
             craft_system,
@@ -197,6 +217,7 @@ pub fn install(
             rp_system,
             life_system,
             mmo_system,
+            lives_system,
             npc_system,
             director_system,
             quest_system,

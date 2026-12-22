@@ -134,6 +134,16 @@ overrides!(
         temperature: f32,
         /// Teinte (−1..1).
         tint: f32,
+        /// Couleur ajoutée aux ombres, rouge, vert, bleu (−1..1).
+        shadows: [f32; 3],
+        /// Couleur ajoutée aux tons moyens (−1..1).
+        midtones: [f32; 3],
+        /// Couleur ajoutée aux hautes lumières (−1..1).
+        highlights: [f32; 3],
+        /// Saturation des couleurs ternes seulement (−1..1).
+        vibrance: f32,
+        /// Rotation des teintes, en degrés (−180..180).
+        hue: f32,
         /// LUT PNG (bande N tuiles N×N), relative aux assets.
         lut: String,
         /// Mélange de la LUT.
@@ -378,6 +388,8 @@ overrides!(
         half_resolution: bool,
         /// Débruitage temporel + spatial.
         denoise: bool,
+        /// Éclairage calculé comme la référence, débruité en temps réel (ultra).
+        path_lighting: bool,
         /// Image entière en path tracing (référence).
         path_tracing: bool,
         /// Rebonds du path tracing (0 à 64).

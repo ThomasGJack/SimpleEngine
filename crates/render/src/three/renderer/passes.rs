@@ -435,7 +435,7 @@ impl Renderer3d {
         ])
     }
 
-    /// Passe principale : ciel, géométrie massive, objets opaques, eau et herbe vers le
+    /// Passe principale : ciel, géométrie massive, objets opaques et herbe vers le
     /// tampon HDR + normales.
     pub(super) fn draw_scene(
         &self,
@@ -480,8 +480,75 @@ impl Renderer3d {
             self.draw_groups(&mut pass, (groups, indirect), false, rt_group, msaa);
         }
         if frame.sky.is_some() {
-            self.nature
-                .draw_surfaces(&mut pass, frame.water, frame.grass, msaa);
+            self.nature.draw_grass(&mut pass, frame.grass, msaa);
+        }
+    }
+
+    /// Phase 75 : range les objets transparents dans les listes de Vitrail, devant la
+    /// profondeur actuelle.
+    pub(super) fn accumulate_glass(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        settings: &PostSettings,
+        culled: &CulledViews,
+        (size, msaa): ((u32, u32), u32),
+        rt_group: &Option<wgpu::BindGroup>,
+    ) {
+        let transparent = culled.main.iter().filter(|g| g.transparent).count() as u32;
+        if let Some(depth) = self.post.scene_views().map(|(d, _)| d) {
+            self.vitrail.prepare(
+                gpu,
+                encoder,
+                size,
+                &settings.transparency,
+                depth,
+                transparent,
+            );
+        }
+        if let Some((mut pass, group)) = self.vitrail.begin_accumulate(encoder) {
+            pass.set_bind_group(2, group, &[]);
+            let groups = (culled.main.as_slice(), None);
+            self.draw_groups(&mut pass, groups, true, rt_group.as_ref(), msaa);
+        }
+    }
+
+    /// Phase 153 : liquides, du plus loin au plus proche. Chacun relit l'image où les
+    /// précédents sont déjà dessinés, pour voir une cuve à travers une autre.
+    pub(super) fn draw_liquids(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: &Frame3d<'_>,
+        msaa: u32,
+        (late, has_glass): (bool, bool),
+    ) {
+        let (Some(liquid), Some(targets)) = (&self.liquid, self.post.targets.as_ref()) else {
+            return;
+        };
+        let order = liquid.order(frame.camera.position, frame.water, frame.tanks);
+        let last = order.len().saturating_sub(1);
+        for (i, item) in order.into_iter().enumerate() {
+            self.post.copy_depth(&gpu.device, encoder);
+            liquid.copy_image(gpu, encoder, &targets.hdr[0], targets.post_depth());
+            if let Some(mut pass) = liquid.begin_glass(encoder).filter(|_| has_glass) {
+                self.vitrail.composite(&mut pass, 1);
+            }
+            // L'image MSAA ne sert plus après le dernier liquide, sauf à la passe tardive.
+            let Some(attachments) = self.scene_attachments(None, late || i < last) else {
+                return;
+            };
+            liquid.draw(
+                gpu,
+                encoder,
+                self.nature.shared().1,
+                item,
+                &LiquidTargets {
+                    depth: &targets.depth,
+                    attachments: &attachments,
+                    msaa,
+                },
+            );
         }
     }
 

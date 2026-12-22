@@ -87,6 +87,14 @@ impl Renderer3d {
         });
         self.timer
             .mark(early.as_mut().unwrap_or(&mut *encoder), "début");
+        // Phase 121 : une seule caméra à la fois (historique), sans MSAA (la TAA lisse les bords).
+        let rt_light = settings.ray_tracing.wants_path_lighting()
+            && self.rt.is_some()
+            && frame.stereo.is_none()
+            && self.split.1 <= 1;
+        if rt_light {
+            settings.msaa = 1;
+        }
         settings.msaa = self.post.msaa_for(settings.msaa);
         let msaa = settings.msaa;
         let out_size = (target_size.0.max(1), target_size.1.max(1));
@@ -112,6 +120,9 @@ impl Renderer3d {
                 msaa,
                 bloom_levels: settings.bloom.levels,
                 half_res: settings.half_res_effects,
+                motion: rt_light
+                    || settings.anti_aliasing == AntiAliasing::Taa
+                    || settings.motion_blur.enabled,
             },
         );
         // Tout ce qui précède est du chargement ; la suite ne doit plus rien compiler.
@@ -290,11 +301,12 @@ impl Renderer3d {
         let rts = settings.ray_tracing;
         let rt_shadows = (frame.ray_traced_shadows || rts.wants_shadows()) && sun_shadows;
         let rt_path = rts.wants_path_tracing() && !empty && self.rt.is_some();
+        let rt_light = rt_light && !empty;
         let rt_hybrid = rts.wants_hybrid() && !empty && self.rt.is_some();
         let lueur_hw = lueur_on && self.lueur.wants_hardware(&settings.lueur);
         // Phase 91 : pour Lueur seule, la TLAS ne garde que les objets à portée de ses
         // volumes (les ombres RT, les reflets, l'AO et le path tracing gardent toute la scène).
-        let reach = (lueur_hw && !rt_shadows && !rt_hybrid && !rt_path).then(|| {
+        let reach = (lueur_hw && !rt_shadows && !rt_hybrid && !rt_path && !rt_light).then(|| {
             LueurLayout::around(
                 frame.shared_camera().position,
                 settings.lueur.voxel_size,
@@ -303,7 +315,7 @@ impl Renderer3d {
             .reach()
         });
         // Phase 73 : arbres et modèles Maille proches, vus par Lueur et par les rayons.
-        let rays = rt_shadows || rt_hybrid || rt_path;
+        let rays = rt_shadows || rt_hybrid || rt_path || rt_light;
         if lueur_on || rays {
             let eye = frame.camera.position;
             let lueur_radius = if lueur_on {
@@ -322,7 +334,7 @@ impl Renderer3d {
             self.sync_maille_proxies(gpu);
             self.maille.update_near(eye, radius);
         }
-        let tlas_built = (rt_shadows || lueur_hw || rt_hybrid || rt_path)
+        let tlas_built = (rays || lueur_hw)
             && self
                 .build_tlas(
                     gpu,
@@ -566,7 +578,22 @@ impl Renderer3d {
         if let Some(sky) = &frame.sky {
             self.nature.ensure_samples(&gpu.device, msaa);
             self.nature
-                .prepare(gpu, sky, &frame.camera, aspect, frame.water, frame.grass);
+                .prepare(gpu, sky, &frame.camera, aspect, frame.grass);
+        }
+        let has_glass = culled.main.iter().any(|g| g.transparent);
+        let has_liquid = !frame.water.is_empty() || !frame.tanks.is_empty();
+        if has_liquid {
+            if frame.sky.is_none() {
+                self.nature.prepare_without_sky(
+                    gpu,
+                    &frame.camera,
+                    aspect,
+                    (&frame.light, frame.clear_color, frame.time),
+                );
+            }
+            self.liquid
+                .get_or_insert_with(|| LiquidRenderer::new(gpu, self.nature.shared().0))
+                .prepare(gpu, msaa, size, (frame.water, frame.tanks), has_glass);
         }
         self.effects.set_far_update(settings.budget.far_update_m);
         self.effects.prepare(
@@ -589,17 +616,86 @@ impl Renderer3d {
             self.record_occlusion(gpu, encoder, &culled, main_view_proj, (size, msaa));
             self.timer.mark(encoder, "pré-passe et occlusion (Hi-Z)");
         }
-        let has_glass = culled.main.iter().any(|g| g.transparent);
+        let rt_frame = RtFrame {
+            view_proj: jitter_ndc * proj * view,
+            camera: frame.camera.position,
+            sun_dir: light.direction,
+            sun_color: light.color * light.intensity.max(0.0),
+            sun_on: light.intensity > 0.0,
+            sky: frame.sky.map_or(
+                {
+                    let [r, g, b, _] = frame.clear_color.map(|c| c as f32);
+                    [r, g, b, 0.0]
+                },
+                |_| [0.0, 0.0, 0.0, 1.0],
+            ),
+            ambient: light.ambient,
+            // L'historique des rayons suit une seule caméra.
+            reset: !frame.continuous || self.split.1 > 1,
+        };
+        // Phases 121 et 149 : matériaux, textures et lampes de la scène, lus par les rayons.
+        self.reference_error = None;
+        if tlas_built
+            && (rt_path || rt_light)
+            && let Err(e) = self.prepare_reference(gpu, encoder, frame, &order, rts.shadow_softness)
+        {
+            self.reference_error = Some(e);
+        }
+        let rt_light = rt_light && tlas_built && self.reference_error.is_none();
+        if rt_light {
+            // Le verre est dessiné par les rayons, réfraction comprise.
+            gpu.queue.write_buffer(
+                &self.lights_buffer,
+                (std::mem::offset_of!(LightsUniform, gi_counts) + 12) as u64,
+                bytemuck::bytes_of(&1.0_f32),
+            );
+        }
         let late = self.effects.has_late_work() || has_glass;
         self.draw_scene(
             encoder,
             frame,
             (&culled.main, culled.occlusion.as_ref()),
             order.is_empty(),
-            (msaa, late),
+            (msaa, late || has_liquid),
             rt_group.as_ref(),
         );
         self.timer.mark(encoder, "scène (opaques, ciel, foules)");
+        // Phase 124 : vitesse des objets, pour l'éclairage ultra, la TAA et le flou de mouvement.
+        self.velocity_pass(
+            gpu,
+            encoder,
+            frame,
+            (view, proj, jitter_ndc),
+            (
+                LodMetric::Perspective {
+                    eye: frame.camera.position,
+                    focal,
+                    tolerance: settings.culling.lod_error_px,
+                },
+                frame.continuous && (rt_light || taa || settings.motion_blur.enabled),
+            ),
+        );
+        self.timer.mark(encoder, "vitesse des objets");
+        if rt_light {
+            self.run_path_light(
+                gpu,
+                encoder,
+                &rts,
+                &rt_frame,
+                proj * view,
+                !frame.continuous,
+            );
+            self.timer.mark(encoder, "éclairage par rayons (ultra)");
+        }
+        if has_liquid {
+            if has_glass {
+                self.vitrail.ensure_samples(&gpu.device, 1);
+                self.post.copy_depth(&gpu.device, encoder);
+                self.accumulate_glass(gpu, encoder, &settings, &culled, (size, msaa), &rt_group);
+            }
+            self.draw_liquids(gpu, encoder, frame, msaa, (late, has_glass));
+            self.timer.mark(encoder, "liquides");
+        }
         // Passe tardive : décals (profondeur lue), verre et particules (profondeur testée).
         // Maille relit aussi la profondeur (pyramide pour l'image suivante).
         let depth_copied = late || (msaa > 1 && !self.maille.is_empty());
@@ -610,23 +706,8 @@ impl Renderer3d {
         // les particules.
         if late {
             if has_glass {
-                let transparent = culled.main.iter().filter(|g| g.transparent).count() as u32;
-                if let Some(depth) = self.post.scene_views().map(|(d, _)| d) {
-                    self.vitrail.prepare(
-                        gpu,
-                        encoder,
-                        size,
-                        &settings.transparency,
-                        depth,
-                        transparent,
-                    );
-                }
                 self.draw_late(gpu, encoder, LatePart::Decals, msaa);
-                if let Some((mut pass, group)) = self.vitrail.begin_accumulate(encoder) {
-                    pass.set_bind_group(2, group, &[]);
-                    let groups = (culled.main.as_slice(), None);
-                    self.draw_groups(&mut pass, groups, true, rt_group.as_ref(), msaa);
-                }
+                self.accumulate_glass(gpu, encoder, &settings, &culled, (size, msaa), &rt_group);
                 self.draw_late(gpu, encoder, LatePart::Rest, msaa);
             } else {
                 self.draw_late(gpu, encoder, LatePart::All, msaa);
@@ -634,7 +715,11 @@ impl Renderer3d {
             self.timer
                 .mark(encoder, "passe tardive (verre, décals, particules)");
         }
-        if frame.stereo.is_some() {
+        if has_liquid {
+            // La surface est dans la profondeur : ce qui est vu à travers ne doit pas être
+            // tenu pour caché à l'image suivante.
+            self.maille.invalidate_hzb();
+        } else if frame.stereo.is_some() {
             // L'image suivante est celle de l'autre œil : une pyramide faite ici y cacherait
             // des objets visibles de lui seul.
             self.maille.invalidate_hzb();
@@ -659,34 +744,9 @@ impl Renderer3d {
         }
 
         // Phase 104 : reflets / AO ray tracés depuis le G-buffer, ou image path tracée.
-        let rt_frame = RtFrame {
-            view_proj: jitter_ndc * proj * view,
-            camera: frame.camera.position,
-            sun_dir: light.direction,
-            sun_color: light.color * light.intensity.max(0.0),
-            sun_on: light.intensity > 0.0,
-            sky: frame.sky.map_or(
-                {
-                    let [r, g, b, _] = frame.clear_color.map(|c| c as f32);
-                    [r, g, b, 0.0]
-                },
-                |_| [0.0, 0.0, 0.0, 1.0],
-            ),
-            ambient: light.ambient,
-            // L'historique des rayons suit une seule caméra.
-            reset: !frame.continuous || self.split.1 > 1,
-        };
         let (hybrid_out, path_done) = if tlas_built && (rt_hybrid || rt_path) {
             if !late && frame.sky.is_none() {
                 self.post.copy_depth(&gpu.device, encoder);
-            }
-            // Phase 149 : le path tracing lit la scène entière (matériaux, textures, lampes).
-            self.reference_error = None;
-            if rt_path
-                && let Err(e) =
-                    self.prepare_reference(gpu, encoder, frame, &order, rts.shadow_softness)
-            {
-                self.reference_error = Some(e);
             }
             let path = rt_path && self.reference_error.is_none();
             self.run_ray_traced(gpu, encoder, &rts, &rt_frame, (rt_hybrid, path), frame)

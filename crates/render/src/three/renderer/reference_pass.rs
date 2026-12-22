@@ -51,6 +51,7 @@ impl Renderer3d {
                     tint: [1.0; 4],
                     material: None,
                     transparent: false,
+                    approximate: true,
                     radius: 0.0,
                 });
                 continue;
@@ -84,6 +85,10 @@ impl Renderer3d {
                     .filter(|m| !m.keep_model_color)
                     .map(OverrideGpu::from),
                 transparent: placed.transparent,
+                approximate: instance
+                    .material
+                    .as_ref()
+                    .is_some_and(|m| !m.matches_reference()),
                 radius: model.radius
                     * placed
                         .transform
@@ -126,7 +131,6 @@ impl Renderer3d {
                 points: frame.point_lights,
                 background,
                 snow: frame.sky.map_or(0.0, |s| s.snow_cover),
-                time: frame.time,
             },
             &mut rt.sky,
         )

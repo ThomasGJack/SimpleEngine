@@ -15,6 +15,7 @@ mod rays;
 mod reference_pass;
 mod setup;
 mod streaming;
+mod velocity;
 mod views;
 
 use std::collections::{BTreeMap, HashMap};
@@ -50,7 +51,10 @@ use crate::three::simplify::{LodBuild, build_lods};
 use crate::error::format_ids;
 use crate::three::maille::{MailleModelId, MailleRenderer, MailleView};
 use crate::three::massive::{FieldId, FieldSettings, MassiveRenderer, ScatterInstance};
-use crate::three::nature::{FoliageParams, GrassPatch, NatureRenderer, Sky, WaterSurface};
+use crate::three::nature::{
+    FoliageParams, GrassPatch, LiquidRenderer, LiquidTargets, NatureRenderer, Sky, TankSurface,
+    WaterSurface,
+};
 use crate::three::occlusion::{
     self, ArgEntry, Candidate, INSTANCE_BYTES, Occlusion, OcclusionCounts, OcclusionInput,
 };
@@ -94,6 +98,9 @@ use parallel::*;
 use passes::*;
 use rays::*;
 pub(crate) use reference_pass::reference_batch;
+pub use velocity::Mover;
+use velocity::VelocityPass;
+pub(crate) use velocity::{MotionHistory, VELOCITY_FORMAT};
 use views::*;
 
 /// Format du tampon de profondeur (caméra et carte d'ombre).
@@ -219,6 +226,8 @@ pub struct Renderer3d {
     /// Phase 73 : doubles des modèles Maille (champ de Lueur, géométrie du ray tracing).
     maille_proxies: BTreeMap<u32, MailleRays>,
     nature: NatureRenderer,
+    /// Phase 153 : créé à la première image qui contient un liquide.
+    liquid: Option<LiquidRenderer>,
     /// Phase 70 : éclairage global dynamique.
     lueur: LueurRenderer,
     /// Phase 71 : tampons de Myriade et état de la dernière image.
@@ -273,6 +282,8 @@ pub struct Renderer3d {
     split: (usize, usize),
     /// Phase 131 : historique des vues qui ne sont pas en cours (vide sans écran partagé).
     view_histories: Vec<ViewHistory>,
+    /// Phase 124 : passe de vitesse des objets.
+    velocity: Option<VelocityPass>,
 }
 
 impl Renderer3d {
@@ -348,6 +359,12 @@ impl Renderer3d {
     #[must_use]
     pub fn last_post_settings(&self) -> &PostSettings {
         &self.post.last_settings
+    }
+
+    /// Phase 124 : marge des hautes lumières sur un écran HDR, en multiples du blanc de
+    /// l'interface. Sans effet si le moteur n'a pas été créé pour une cible `Rgba16Float`.
+    pub fn set_hdr_headroom(&mut self, headroom: f32) {
+        self.post.set_headroom(headroom);
     }
 
     /// Chemin de la LUT d'étalonnage chargée.
@@ -449,6 +466,9 @@ impl Renderer3d {
         self.env_position = None;
         if let Some(rt) = self.rt.as_mut() {
             rt.hybrid.forget();
+            if let Some(light) = rt.light.as_mut() {
+                light.forget();
+            }
         }
         if let Some(crowd) = self.crowd.as_mut() {
             crowd.forget_levels();

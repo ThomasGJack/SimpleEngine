@@ -1,10 +1,13 @@
 //! Rayons matériels : structure d'accélération et passes hybrides.
 
 use super::*;
-use crate::three::raytrace::HitMaterial;
+use crate::three::raytrace::{HitMaterial, LightRequest, PathLight};
 
 /// Images entre deux calculs du ciel vu dans les reflets, quand il change.
 const SKY_REFRESH: u32 = 16;
+
+/// Phase 121 : tirages par pixel d'une capture en ultra, au moins.
+const STILL_LIGHT_SAMPLES: u32 = 16;
 
 /// Phase 73 : distance (m) jusqu'à laquelle les modèles Maille entrent dans les ombres, les
 /// reflets et le path tracing par rayons.
@@ -37,6 +40,8 @@ pub(super) struct RtState {
     pub(super) sky: SkyTable,
     /// Phase 104 : reflets, AO, path tracing temps réel et débruitage.
     pub(super) hybrid: HybridTracer,
+    /// Phase 121 : éclairage du préréglage ultra, créé à la première demande.
+    pub(super) light: Option<PathLight>,
     /// Phase 104 : uniforme des ombres RT douces.
     pub(super) shadow_params: wgpu::Buffer,
 }
@@ -321,6 +326,65 @@ impl Renderer3d {
         };
         let out = rt.hybrid.run_hybrid(gpu, encoder, &scene, &g, f, &req);
         (out, false)
+    }
+
+    /// Phase 121 : éclairage complet par rayons, posé dans l'image de la scène.
+    pub(super) fn run_path_light(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        rts: &crate::three::post::RayTracingSettings,
+        f: &RtFrame,
+        steady_view_proj: Mat4,
+        capture: bool,
+    ) -> bool {
+        let Some(rt) = self.rt.as_mut() else {
+            return false;
+        };
+        let (Some(reference), Some(tlas), Some(g)) =
+            (rt.reference.as_ref(), rt.tracer.tlas(), self.post.gbuffer())
+        else {
+            return false;
+        };
+        let motion = &self.post.motion;
+        let velocity = self
+            .post
+            .velocity_target(motion.current)
+            .filter(|_| motion.live[motion.current])
+            .map(|(view, _)| view);
+        let light = rt
+            .light
+            .get_or_insert_with(|| PathLight::new(gpu, DEPTH_FORMAT));
+        let samples = if capture {
+            reference_batch(g.size).max(STILL_LIGHT_SAMPLES)
+        } else {
+            1
+        };
+        let request = LightRequest {
+            bounces: rts.path_bounces,
+            samples,
+            denoise: rts.denoise,
+            still: capture,
+            steady_view_proj,
+        };
+        light.run(
+            gpu,
+            encoder,
+            (tlas, reference),
+            (g.depth, g.size),
+            velocity,
+            f,
+            &request,
+        );
+        let (Some(attachments), Some(targets), Some(light)) = (
+            self.scene_attachments(None, true),
+            self.post.targets.as_ref(),
+            self.rt.as_ref().and_then(|rt| rt.light.as_ref()),
+        ) else {
+            return false;
+        };
+        light.compose(gpu, encoder, &attachments, &targets.depth, rts.denoise);
+        true
     }
 
     /// Phase 104 : ce que le ray tracing a fait à cette image, et les replis utilisés.

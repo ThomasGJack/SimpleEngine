@@ -832,25 +832,20 @@ fn reflection_kept(roughness: f32) -> f32 {
     return select(smoothstep(limit * 0.75, limit, roughness), 0.0, limit >= 1.0);
 }
 
-// Vrai si la lumière indirecte diffuse est tracée depuis l'écran (préréglage ultra).
-fn diffuse_is_traced() -> bool {
+// Vrai si l'éclairage « ultra » dessine lui-même le verre, réfraction comprise.
+fn glass_is_traced() -> bool {
     return lights.gi_counts.w > 0.5 && scene.camera_pos.w < 0.5;
 }
 
 // Lumière indirecte d'une surface : ce qui entre dans la couleur, et ce que les passes de
 // l'écran doivent en savoir (occlusion ambiante, reflets). `under` : part visible sous un vernis.
 fn scene_out_lit(direct: vec3<f32>, alpha: f32, n: vec3<f32>, m: BrdfView, light: Indirect, under: f32) -> FragmentOut {
-    let traced = diffuse_is_traced();
     let kept = reflection_kept(m.roughness);
     let diffuse = light.diffuse * under;
     let specular = m.specular_albedo * under;
-    var color = direct + light.env * specular * kept;
-    if !traced {
-        color += diffuse;
-    }
-    var out = scene_out(color, alpha, n, m.roughness);
+    var out = scene_out(direct + light.env * specular * kept + diffuse, alpha, n, m.roughness);
     let luminance = dot(light.env, vec3<f32>(0.2126, 0.7152, 0.0722));
-    out.indirect = vec4<f32>(select(diffuse, m.diffuse_albedo * under, traced), luminance * kept);
+    out.indirect = vec4<f32>(diffuse, luminance * kept);
     out.specular = vec4<f32>(specular, 1.0);
     return out;
 }
@@ -1405,7 +1400,10 @@ fn shade(in: VertexOut, front: bool) -> FragmentOut {
         let fr = r0 + (1.0 - r0) * pow(1.0 - n_dot_v, 5.0);
         let tint = base.rgb * scene.ambient.rgb * 3.0;
         let color = tint * (1.0 - fr) + env * 1.5 * fr + specular * shadow * scene.light_color.rgb + s.emissive;
-        let alpha = clamp(mix(s.opacity, 1.0, fr), 0.0, 1.0);
+        var alpha = clamp(mix(s.opacity, 1.0, fr), 0.0, 1.0);
+        if glass_is_traced() {
+            alpha = 0.0;
+        }
         return scene_out(color, alpha, n, roughness);
     }
     var color = direct + extra + s.emissive;

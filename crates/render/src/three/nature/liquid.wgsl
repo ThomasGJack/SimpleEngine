@@ -1,0 +1,669 @@
+// Liquides réels (phase 153) : reflet exact de Fresnel, réfraction, couleur selon l'épaisseur
+// traversée. Étendues à vagues de Gerstner, et cuves dont le contenu est parcouru par le rayon.
+//
+// Ce qui est vu à travers ou reflété vient de l'image déjà dessinée (`background`) : le rayon
+// réfracté ou réfléchi y est suivi en espace écran, puis dans le ciel s'il n'y trouve rien.
+
+const MAX_LAYERS: u32 = 8u;
+const LUT_SIZE: i32 = 64;
+const GLASS_IOR: f32 = 1.523;
+// Un trajet sous-marin plus long que cela n'est pas suivi sur l'image.
+const FAR_UNDER_WATER: f32 = 200.0;
+const FAR_IN_AIR: f32 = 400.0;
+
+struct Liquid {
+    // xyz : centre de la surface (étendue) ou du fond (cuve) ; w : 1 pour une rivière.
+    center: vec4<f32>,
+    // xyz : taille (étendue : X, profondeur, Z) ; w : sommets par côté.
+    size: vec4<f32>,
+    // xy : courant (m/s) ; z : hauteur des vagues ; w : 1 si la cuve a des parois de verre.
+    flow: vec4<f32>,
+    // x : nombre de couches.
+    count: vec4<f32>,
+    // Du fond vers la surface : haut (altitude), indice, 1 pour un métal, ligne de la table.
+    layers: array<vec4<f32>, 8>,
+};
+
+@group(1) @binding(0) var<uniform> liquid: Liquid;
+
+@group(2) @binding(0) var background: texture_2d<f32>;
+@group(2) @binding(1) var background_depth: texture_2d<f32>;
+@group(2) @binding(2) var linear_sampler: sampler;
+// Trois lignes par liquide : épaisseur optique, lumière renvoyée (selon l'épaisseur, 1e-5 m ×
+// 2^(i/2)), reflet d'un métal (selon le cosinus).
+@group(2) @binding(3) var tables: texture_2d<f32>;
+
+// --- Lois ---------------------------------------------------------------------------------
+
+// Part réfléchie, lumière non polarisée, entre deux milieux transparents ; 1 en réflexion totale.
+fn fresnel(n1: f32, n2: f32, cosine: f32) -> f32 {
+    let ci = clamp(cosine, 0.0, 1.0);
+    let ratio = n1 / n2;
+    let s2 = ratio * ratio * (1.0 - ci * ci);
+    if s2 >= 1.0 {
+        return 1.0;
+    }
+    let ct = sqrt(1.0 - s2);
+    let rs = (n1 * ci - n2 * ct) / (n1 * ci + n2 * ct);
+    let rp = (n1 * ct - n2 * ci) / (n1 * ct + n2 * ci);
+    return 0.5 * (rs * rs + rp * rp);
+}
+
+fn table(row: i32, x: f32) -> vec3<f32> {
+    let u = clamp(x, 0.0, f32(LUT_SIZE - 1));
+    let i = min(i32(u), LUT_SIZE - 2);
+    let a = textureLoad(tables, vec2<i32>(i, row), 0).rgb;
+    let b = textureLoad(tables, vec2<i32>(i + 1, row), 0).rgb;
+    return mix(a, b, u - f32(i));
+}
+
+// Entrée de la table des épaisseurs : entière sur les nœuds, linéaire en mètres entre eux.
+fn thickness_entry(d: f32) -> f32 {
+    let x = clamp(2.0 * log2(max(d, 1e-9) / 1e-5), 0.0, f32(LUT_SIZE - 1));
+    let i = floor(x);
+    let lo = 1e-5 * exp2(i * 0.5);
+    return i + clamp((d - lo) / (lo * 0.41421356), 0.0, 1.0);
+}
+
+// Loi de Beer-Lambert, couleur par couleur.
+fn transmission(layer: vec4<f32>, d: f32) -> vec3<f32> {
+    let row = i32(layer.w);
+    if d < 1e-5 {
+        return exp(-table(row, 0.0) * d / 1e-5);
+    }
+    return exp(-table(row, thickness_entry(d)));
+}
+
+// Part de lumière diffuse renvoyée par une épaisseur de liquide (Kubelka-Munk).
+fn glow(layer: vec4<f32>, d: f32) -> vec3<f32> {
+    return table(i32(layer.w) + 1, thickness_entry(d)) * min(d / 1e-5, 1.0);
+}
+
+fn reflectance(layer: vec4<f32>, cosine: f32) -> vec3<f32> {
+    if layer.z > 0.5 {
+        return table(i32(layer.w) + 2, clamp(cosine, 0.0, 1.0) * f32(LUT_SIZE - 1));
+    }
+    return vec3<f32>(fresnel(1.0, layer.y, cosine));
+}
+
+// Lumière diffusée par une surface blanche horizontale, comme pour les objets de la scène.
+fn illumination() -> vec3<f32> {
+    let sun = max(nature.sun.y, 0.0);
+    return nature.sun_color.rgb * nature.sun_color.w * sun * (1.0 - fresnel(1.0, 1.333, sun)) / PI
+        + nature.ambient.rgb;
+}
+
+// --- Image déjà dessinée ------------------------------------------------------------------
+
+struct Hit {
+    found: bool,
+    color: vec3<f32>,
+    distance: f32,
+};
+
+fn environment(dir: vec3<f32>) -> vec3<f32> {
+    if nature.ambient.w < 0.5 {
+        return nature.fog_color.rgb;
+    }
+    return max(sky_radiance(dir), vec3<f32>(0.0));
+}
+
+fn load_depth(uv: vec2<f32>) -> f32 {
+    let size = vec2<f32>(textureDimensions(background_depth));
+    return textureLoad(background_depth, vec2<i32>(clamp(uv * size, vec2<f32>(0.0), size - 1.0)), 0).r;
+}
+
+// Profondeur (m, le long de l'axe de vue) de ce qui est dessiné à cet endroit ; énorme sinon.
+fn drawn_at(uv: vec2<f32>) -> f32 {
+    let depth = load_depth(uv);
+    if depth >= 1.0 {
+        return 1e30;
+    }
+    let ndc = vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
+    return 1.0 / (nature.inv_view_proj * vec4<f32>(ndc, depth, 1.0)).w;
+}
+
+fn drawn_point(uv: vec2<f32>, depth: f32) -> vec3<f32> {
+    let ndc = vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
+    let p = nature.inv_view_proj * vec4<f32>(ndc, depth, 1.0);
+    return p.xyz / p.w;
+}
+
+fn to_uv(clip: vec4<f32>) -> vec2<f32> {
+    return vec2<f32>(clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5);
+}
+
+// Suit un rayon jusqu'à ce qu'il passe derrière un objet dessiné.
+fn trace(origin: vec3<f32>, dir: vec3<f32>, reach: f32, steps: i32) -> Hit {
+    var miss: Hit;
+    miss.found = false;
+    miss.distance = reach;
+    let start = nature.view_proj * vec4<f32>(origin, 1.0);
+    let slope = nature.view_proj * vec4<f32>(dir, 0.0);
+    var before = 0.0;
+    for (var i = 1; i <= steps; i++) {
+        let s = f32(i) / f32(steps);
+        let t = reach * s * s;
+        let clip = start + slope * t;
+        if clip.w <= 1e-4 {
+            return miss;
+        }
+        let uv = to_uv(clip);
+        if any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) {
+            return miss;
+        }
+        if clip.w > drawn_at(uv) {
+            var lo = before;
+            var hi = t;
+            for (var k = 0; k < 10; k++) {
+                let middle = 0.5 * (lo + hi);
+                let c = start + slope * middle;
+                if c.w > drawn_at(to_uv(c)) {
+                    hi = middle;
+                } else {
+                    lo = middle;
+                }
+            }
+            let c = start + slope * hi;
+            let at = to_uv(c);
+            // Le rayon passe derrière un objet sans le toucher : on continue.
+            if c.w - drawn_at(at) < 0.02 + 0.01 * c.w {
+                var hit: Hit;
+                hit.found = true;
+                hit.color = textureSampleLevel(background, linear_sampler, at, 0.0).rgb;
+                hit.distance = hi;
+                return hit;
+            }
+        }
+        before = t;
+    }
+    return miss;
+}
+
+fn seen(origin: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
+    let hit = trace(origin, dir, FAR_IN_AIR, 40);
+    if hit.found {
+        return hit.color;
+    }
+    return environment(dir);
+}
+
+// Ce qui est dessiné juste à cet endroit : un objet collé contre une paroi, comme la table sous
+// une cuve.
+fn touching(p: vec3<f32>) -> Hit {
+    var hit: Hit;
+    hit.found = false;
+    let clip = nature.view_proj * vec4<f32>(p, 1.0);
+    let uv = to_uv(clip);
+    if clip.w > 0.0 && all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))
+        && abs(clip.w - drawn_at(uv)) < 0.002 + 0.004 * clip.w {
+        hit.found = true;
+        hit.color = textureSampleLevel(background, linear_sampler, uv, 0.0).rgb;
+    }
+    return hit;
+}
+
+// Reflet du soleil sur les vaguelettes trop petites pour l'image : pentes gaussiennes selon le
+// vent (Cox et Munk, 1954). Sur un liquide calme, le disque du soleil est dans le ciel reflété.
+fn glitter(layer: vec4<f32>, n: vec3<f32>, v: vec3<f32>, roughness: f32) -> vec3<f32> {
+    let sun = nature.sun.xyz;
+    if roughness <= 0.0 || dot(n, sun) <= 0.0 {
+        return vec3<f32>(0.0);
+    }
+    let h = normalize(v + sun);
+    let variance = (0.003 + 0.00512 * length(nature.wind.xy)) * roughness;
+    let c2 = max(dot(n, h) * dot(n, h), 1e-4);
+    let slopes = exp(-(1.0 - c2) / (c2 * variance)) / (PI * variance * c2 * c2);
+    let f = reflectance(layer, max(dot(h, v), 0.0));
+    return f * slopes / (4.0 * max(dot(n, v), 0.05)) * nature.sun_color.rgb * nature.sun_color.w;
+}
+
+struct LiquidOut {
+    @location(0) color: vec4<f32>,
+    // Rugosité 1 : les reflets d'écran du post-traitement ne s'ajoutent pas à ceux d'ici.
+    @location(1) normal: vec4<f32>,
+    // 0 : ni occlusion ni reflet ajoutés après coup.
+    @location(2) indirect: vec4<f32>,
+    @location(3) specular: vec4<f32>,
+};
+
+// --- Étendues -----------------------------------------------------------------------------
+
+struct WaterOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) world: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) crest: f32,
+};
+
+// Somme de 4 vagues de Gerstner orientées autour du vent ; renvoie le déplacement (xyz) et
+// remplit la normale.
+fn gerstner(p: vec2<f32>, time: f32, normal: ptr<function, vec3<f32>>) -> vec3<f32> {
+    var wind = nature.wind.xy;
+    if dot(wind, wind) < 0.01 {
+        wind = vec2<f32>(1.0, 0.0);
+    }
+    let base = atan2(wind.y, wind.x);
+    let strength = clamp(length(nature.wind.xy) / 6.0, 0.3, 2.0);
+    var offset = vec3<f32>(0.0);
+    var n = vec3<f32>(0.0, 1.0, 0.0);
+    let angles = array<f32, 4>(0.0, 0.6, -0.45, 1.2);
+    let lengths = array<f32, 4>(38.0, 21.0, 13.0, 7.0);
+    for (var i = 0; i < 4; i++) {
+        let a = base + angles[i];
+        let d = vec2<f32>(cos(a), sin(a));
+        let wavelength = lengths[i];
+        let k = 2.0 * PI / wavelength;
+        let speed = sqrt(9.81 / k);
+        let amp = liquid.flow.z * strength * wavelength / 38.0 * 0.5;
+        let steep = 0.55 / (k * amp * 4.0 + 0.001);
+        let phase = k * (dot(d, p) - speed * time);
+        let c = cos(phase);
+        let s = sin(phase);
+        let q = min(steep, 1.0) * amp;
+        offset += vec3<f32>(d.x * q * c, amp * s, d.y * q * c);
+        n -= vec3<f32>(d.x * k * amp * c, 0.0, d.y * k * amp * c);
+    }
+    *normal = normalize(n);
+    return offset;
+}
+
+@vertex
+fn vs_water(@builtin(vertex_index) vi: u32) -> WaterOut {
+    let n = u32(liquid.size.w);
+    let quad = vi / 6u;
+    let corner = array<vec2<u32>, 6>(
+        vec2<u32>(0u, 0u), vec2<u32>(0u, 1u), vec2<u32>(1u, 0u),
+        vec2<u32>(1u, 0u), vec2<u32>(0u, 1u), vec2<u32>(1u, 1u),
+    )[vi % 6u];
+    let cell = vec2<u32>(quad % n, quad / n) + corner;
+    let uv = vec2<f32>(cell) / f32(n);
+    let local = (uv - 0.5) * liquid.size.xz;
+    var p = vec3<f32>(liquid.center.x + local.x, liquid.center.y, liquid.center.z + local.y);
+    var normal = vec3<f32>(0.0, 1.0, 0.0);
+    var crest = 0.0;
+    if liquid.center.w < 0.5 && liquid.flow.z > 0.0 {
+        let off = gerstner(p.xz, nature.camera.w, &normal);
+        p += off;
+        crest = off.y / max(liquid.flow.z, 0.01);
+    }
+    var out: WaterOut;
+    out.clip = nature.view_proj * vec4<f32>(p, 1.0);
+    out.world = p;
+    out.normal = normal;
+    out.crest = crest;
+    return out;
+}
+
+@fragment
+fn fs_water(in: WaterOut) -> LiquidOut {
+    let layer = liquid.layers[0];
+    var n = normalize(in.normal);
+    let time = nature.camera.w;
+    // Rides : aucune sur un liquide calme, dont la surface est un miroir plan.
+    let calm = clamp(liquid.flow.z * 4.0 + length(liquid.flow.xy) * 0.3, 0.0, 1.0);
+    if calm > 0.0 {
+        let flow = liquid.flow.xy * time;
+        let q = vec3<f32>(in.world.x - flow.x, time * 0.6, in.world.z - flow.y) * 0.9;
+        let e = 0.15;
+        let h0 = fbm(q);
+        let hx = fbm(q + vec3<f32>(e, 0.0, 0.0));
+        let hz = fbm(q + vec3<f32>(0.0, 0.0, e));
+        let ripple = 0.35 + 0.25 * clamp(length(nature.wind.xy) / 8.0, 0.0, 1.0);
+        n = normalize(n + vec3<f32>(h0 - hx, 0.0, h0 - hz) * ripple * 1.3 * calm);
+    }
+    let to_camera = nature.camera.xyz - in.world;
+    let v = normalize(to_camera);
+    let light = illumination();
+    var out: LiquidOut;
+    out.normal = vec4<f32>(n, 1.0);
+    var color: vec3<f32>;
+
+    if nature.camera.y < in.world.y && dot(in.normal, v) < 0.0 {
+        // Vue de dessous : on voit l'air dans un cône, puis la réflexion totale.
+        let down = -n;
+        let cosine = max(dot(down, v), 0.0);
+        let f = fresnel(layer.y, 1.0, cosine);
+        let deep = glow(layer, 1e4) * light;
+        color = deep * f;
+        let under = trace(in.world, reflect(-v, down), FAR_UNDER_WATER, 40);
+        if under.found {
+            color = (under.color * transmission(layer, 2.0 * under.distance) + deep) * f;
+        }
+        if f < 1.0 {
+            color += seen(in.world, refract(-v, down, layer.y)) * (1.0 - f);
+        }
+        let path = length(to_camera);
+        color = color * transmission(layer, path) + glow(layer, path) * light;
+        out.color = vec4<f32>(tonemap(color), 1.0);
+        return out;
+    }
+    if dot(n, v) < 0.0 {
+        n = normalize(n + v * (0.01 - dot(n, v)));
+    }
+    let f = reflectance(layer, dot(n, v));
+    var r = reflect(-v, n);
+    r.y = abs(r.y);
+    color = seen(in.world, r) * f + glitter(layer, n, v, calm);
+    if layer.z < 0.5 {
+        let down = refract(-v, n, 1.0 / layer.y);
+        let bottom = liquid.size.y / max(-down.y, 0.05);
+        let hit = trace(in.world, down, min(bottom, FAR_UNDER_WATER), 40);
+        var body = glow(layer, liquid.size.y) * light;
+        if hit.found {
+            // La lumière descend jusqu'à l'objet, puis remonte vers l'œil.
+            let under = hit.distance * -down.y;
+            body = hit.color * transmission(layer, hit.distance + under) + glow(layer, under) * light;
+        }
+        color += body * (1.0 - f);
+        let foam = smoothstep(0.55, 0.95, in.crest) * 0.7;
+        color = mix(color, light, foam);
+    }
+    // Neige au sol : l'eau gèle un peu sur les bords (simple éclaircissement).
+    color = mix(color, vec3<f32>(0.8), nature.params.w * 0.15);
+    out.color = vec4<f32>(tonemap(color), 1.0);
+    return out;
+}
+
+struct ScreenOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+};
+
+@vertex
+fn vs_screen(@builtin(vertex_index) vi: u32) -> ScreenOut {
+    let uv = vec2<f32>(f32((vi << 1u) & 2u), f32(vi & 2u));
+    var out: ScreenOut;
+    out.clip = vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0);
+    out.uv = uv;
+    return out;
+}
+
+fn view_ray(uv: vec2<f32>) -> vec3<f32> {
+    return normalize(drawn_point(uv, 1.0) - nature.camera.xyz);
+}
+
+// Distances d'entrée et de sortie d'une boîte ; raté si la sortie précède l'entrée.
+fn ray_box(origin: vec3<f32>, dir: vec3<f32>, lo: vec3<f32>, hi: vec3<f32>) -> vec2<f32> {
+    let safe = select(dir, vec3<f32>(1e-8), abs(dir) < vec3<f32>(1e-8));
+    let a = (lo - origin) / safe;
+    let b = (hi - origin) / safe;
+    let near = min(a, b);
+    let far = max(a, b);
+    return vec2<f32>(max(near.x, max(near.y, near.z)), min(far.x, min(far.y, far.z)));
+}
+
+struct InsideOut {
+    @location(0) color: vec4<f32>,
+    // Alpha : part de l'image d'origine cachée par le liquide.
+    @location(2) indirect: vec4<f32>,
+    @location(3) specular: vec4<f32>,
+};
+
+// Caméra sous la surface : tout ce qui est vu l'est à travers le liquide.
+@fragment
+fn fs_inside(in: ScreenOut) -> InsideOut {
+    let layer = liquid.layers[0];
+    let eye = nature.camera.xyz;
+    let dir = view_ray(in.uv);
+    let half = vec3<f32>(liquid.size.x, 0.0, liquid.size.z) * 0.5;
+    let lo = liquid.center.xyz - half - vec3<f32>(0.0, liquid.size.y, 0.0);
+    let exit = ray_box(eye, dir, lo, liquid.center.xyz + half).y;
+    let depth = load_depth(in.uv);
+    var path = exit;
+    var color = textureSampleLevel(background, linear_sampler, in.uv, 0.0).rgb;
+    if depth < 1.0 {
+        let p = drawn_point(in.uv, depth);
+        let there = distance(p, eye);
+        if there < exit {
+            path = there;
+            color *= transmission(layer, max(liquid.center.y - p.y, 0.0));
+        }
+    } else if dir.y < 0.0 {
+        color = vec3<f32>(0.0);
+        path = 1e4;
+    }
+    let kept = transmission(layer, path);
+    color = color * kept + glow(layer, path) * illumination();
+    var out: InsideOut;
+    out.color = vec4<f32>(tonemap(color), 1.0);
+    let hidden = vec4<f32>(0.0, 0.0, 0.0, 1.0 - dot(kept, vec3<f32>(1.0 / 3.0)));
+    out.indirect = hidden;
+    out.specular = hidden;
+    return out;
+}
+
+// --- Cuves --------------------------------------------------------------------------------
+
+struct TankOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) world: vec3<f32>,
+};
+
+@vertex
+fn vs_tank(@builtin(vertex_index) vi: u32) -> TankOut {
+    // Une boîte : 6 faces de 2 triangles.
+    let face = vi / 6u;
+    let corner = array<vec2<f32>, 6>(
+        vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 0.0), vec2<f32>(1.0, 1.0),
+        vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 1.0), vec2<f32>(0.0, 1.0),
+    )[vi % 6u];
+    let side = f32(face & 1u);
+    var unit: vec3<f32>;
+    switch face / 2u {
+        case 0u: { unit = vec3<f32>(side, select(corner.yx, corner.xy, side > 0.5)); }
+        case 1u: {
+            let c = select(corner.yx, corner.xy, side > 0.5);
+            unit = vec3<f32>(c.y, side, c.x);
+        }
+        default: {
+            let c = select(corner.yx, corner.xy, side > 0.5);
+            unit = vec3<f32>(c.x, c.y, side);
+        }
+    }
+    let p = liquid.center.xyz + (unit - vec3<f32>(0.5, 0.0, 0.5)) * liquid.size.xyz;
+    var out: TankOut;
+    out.clip = nature.view_proj * vec4<f32>(p, 1.0);
+    out.world = p;
+    return out;
+}
+
+// Couche à cette altitude ; le nombre de couches s'il n'y a que de l'air.
+fn layer_at(y: f32) -> u32 {
+    let count = u32(liquid.count.x);
+    for (var i = 0u; i < count; i++) {
+        if y < liquid.layers[i].x {
+            return i;
+        }
+    }
+    return count;
+}
+
+fn ior_of(index: u32) -> f32 {
+    if index >= u32(liquid.count.x) {
+        return 1.0;
+    }
+    return liquid.layers[index].y;
+}
+
+struct TankPixel {
+    @location(0) color: vec4<f32>,
+    @location(1) normal: vec4<f32>,
+    @location(2) indirect: vec4<f32>,
+    @location(3) specular: vec4<f32>,
+    @builtin(frag_depth) depth: f32,
+};
+
+@fragment
+fn fs_tank(in: TankOut) -> TankPixel {
+    let eye = nature.camera.xyz;
+    var dir = normalize(in.world - eye);
+    let lo = liquid.center.xyz - vec3<f32>(liquid.size.x, 0.0, liquid.size.z) * 0.5;
+    let hi = lo + liquid.size.xyz;
+    let count = u32(liquid.count.x);
+    let surface = select(lo.y, liquid.layers[max(count, 1u) - 1u].x, count > 0u);
+    let light = illumination();
+    let glass = liquid.flow.w > 0.5;
+
+    let entry = max(ray_box(eye, dir, lo, hi).x, 0.0);
+    var p = eye + dir * entry;
+    var out: TankPixel;
+    let clip = nature.view_proj * vec4<f32>(p, 1.0);
+    out.depth = clamp(clip.z / clip.w, 0.0, 1.0);
+    out.normal = vec4<f32>(-dir, 1.0);
+
+    var color = vec3<f32>(0.0);
+    var through = vec3<f32>(1.0);
+    var medium = layer_at(p.y);
+
+    if entry > 0.0 {
+        // Face d'entrée : la paroi de verre, puis ce qui est derrière.
+        let d = min(abs(p - lo), abs(p - hi));
+        var n = vec3<f32>(0.0);
+        if d.x <= d.y && d.x <= d.z {
+            n.x = -sign(dir.x);
+        } else if d.y <= d.z {
+            n.y = -sign(dir.y);
+        } else {
+            n.z = -sign(dir.z);
+        }
+        out.normal = vec4<f32>(n, 1.0);
+        let open = n.y > 0.5;
+        let cosine = max(dot(-dir, n), 0.0);
+        var f = vec3<f32>(0.0);
+        if glass && !open {
+            let outer = fresnel(1.0, GLASS_IOR, cosine);
+            let inside = sqrt(1.0 - (1.0 - cosine * cosine) / (GLASS_IOR * GLASS_IOR));
+            var inner = vec3<f32>(outer);
+            if medium < count {
+                if liquid.layers[medium].z > 0.5 {
+                    inner = reflectance(liquid.layers[medium], cosine);
+                } else {
+                    inner = vec3<f32>(fresnel(GLASS_IOR, ior_of(medium), inside));
+                }
+            }
+            // Allers-retours entre les deux faces de la paroi.
+            f = outer + (1.0 - outer) * (1.0 - outer) * inner / (1.0 - outer * inner);
+        } else if medium < count {
+            f = reflectance(liquid.layers[medium], cosine);
+        }
+        if max(f.x, max(f.y, f.z)) > 0.0 {
+            color += seen(p, reflect(dir, n)) * f;
+            through *= 1.0 - f;
+        }
+        if medium < count {
+            if liquid.layers[medium].z > 0.5 {
+                out.color = vec4<f32>(tonemap(color), 1.0);
+                return out;
+            }
+            dir = refract(dir, n, 1.0 / ior_of(medium));
+        }
+    }
+
+    var left = false;
+    for (var bounce = 0; bounce < 8; bounce++) {
+        // Prochaine paroi, et prochain changement de couche.
+        let side = ray_box(p, dir, lo, hi).y;
+        var plane = 1e30;
+        var next = medium;
+        if dir.y > 1e-6 && medium < count {
+            plane = (liquid.layers[medium].x - p.y) / dir.y;
+            next = medium + 1u;
+        } else if dir.y < -1e-6 && medium > 0u && count > 0u {
+            plane = (liquid.layers[medium - 1u].x - p.y) / dir.y;
+            next = medium - 1u;
+        }
+        plane = max(plane, 0.0);
+        let segment = max(min(side, plane), 0.0);
+        let hit = trace(p, dir, segment, 24);
+        if hit.found {
+            // Un objet plongé.
+            let at = p + dir * hit.distance;
+            var seen_color = hit.color;
+            if medium < count {
+                let layer = liquid.layers[medium];
+                seen_color = seen_color * transmission(layer, hit.distance + max(surface - at.y, 0.0))
+                    + glow(layer, hit.distance) * light;
+            }
+            color += through * seen_color;
+            left = false;
+            through = vec3<f32>(0.0);
+            break;
+        }
+        if medium < count {
+            let layer = liquid.layers[medium];
+            color += through * glow(layer, segment) * light;
+            through *= transmission(layer, segment);
+        }
+        p += dir * segment;
+        if max(through.x, max(through.y, through.z)) < 1e-3 {
+            break;
+        }
+        if plane < side {
+            // Surface libre, ou limite entre deux liquides.
+            let n = vec3<f32>(0.0, -sign(dir.y), 0.0);
+            let cosine = abs(dir.y);
+            let from_air = medium >= count;
+            var f = vec3<f32>(fresnel(ior_of(medium), ior_of(next), cosine));
+            if from_air {
+                f = reflectance(liquid.layers[next], cosine);
+            }
+            if f.x >= 1.0 && !from_air {
+                dir = reflect(dir, n);
+                continue;
+            }
+            if from_air {
+                color += through * f * seen(p, reflect(dir, n));
+                if liquid.layers[next].z > 0.5 {
+                    through = vec3<f32>(0.0);
+                    break;
+                }
+            }
+            through *= 1.0 - f;
+            dir = refract(dir, n, ior_of(medium) / ior_of(next));
+            medium = next;
+            p.y += sign(dir.y) * 1e-5;
+        } else {
+            // Paroi. Ce qui la touche est vu directement, sans réflexion totale.
+            let contact = touching(p);
+            if contact.found {
+                var lit = vec3<f32>(1.0);
+                if medium < count {
+                    lit = transmission(liquid.layers[medium], max(surface - p.y, 0.0));
+                }
+                color += through * contact.color * lit;
+                break;
+            }
+            // Le verre à faces parallèles ne change que la réflexion.
+            let d = min(abs(p - lo), abs(p - hi));
+            var n = vec3<f32>(0.0);
+            if d.x <= d.y && d.x <= d.z {
+                n.x = -sign(dir.x);
+            } else if d.y <= d.z {
+                n.y = -sign(dir.y);
+            } else {
+                n.z = -sign(dir.z);
+            }
+            let f = fresnel(ior_of(medium), 1.0, abs(dot(dir, n)));
+            if f >= 1.0 {
+                dir = reflect(dir, n);
+                p += n * 1e-5;
+                continue;
+            }
+            if medium < count {
+                through *= 1.0 - f;
+                dir = refract(dir, n, ior_of(medium));
+            } else if glass && n.y > -0.5 {
+                let one = fresnel(1.0, GLASS_IOR, abs(dot(dir, n)));
+                through *= 1.0 - 2.0 * one / (1.0 + one);
+            }
+            left = true;
+            break;
+        }
+    }
+    if left {
+        color += through * seen(p, dir);
+    }
+    out.color = vec4<f32>(tonemap(color), 1.0);
+    return out;
+}

@@ -1,0 +1,382 @@
+// Phase 121 — éclairage « ultra » : débruitage de la lumière calculée par `cs_light`
+// (`reference/trace.wgsl`) et écriture dans l'image de la scène.
+//
+// 1. `cs_temporal` : moyenne avec les images précédentes, retrouvées en suivant la caméra et
+//    la vitesse des objets (un reflet net suit le point reflété, pas la surface).
+// 2. `cs_variance`, puis `cs_atrous` à pas croissant : moyenne des voisins de même surface,
+//    d'autant plus large que le grain mesuré est fort (Schied 2017, SVGF).
+// 3. `fs_compose` : lumière × matériau, à la place des surfaces tramées connues des rayons.
+
+struct Params {
+    inv_view_proj: mat4x4<f32>,
+    view_proj: mat4x4<f32>,
+    prev_view_proj: mat4x4<f32>,
+    // xyz : caméra ; w : 1 = historique à oublier.
+    camera: vec4<f32>,
+    // xyz : caméra précédente ; w : images gardées au plus.
+    prev_camera: vec4<f32>,
+    // Taille (l, h), pas du filtre (px), 1 = vitesse des objets connue.
+    size: vec4<u32>,
+};
+
+@group(0) @binding(0) var<uniform> params: Params;
+// Repère du pixel : x normale (24 bits) et rugosité, y distance à la caméra, z teinte diffuse et
+// 1 si la surface est connue (3 : matériau approché), w teinte du reflet et 1 pour du verre.
+@group(0) @binding(1) var guide_tex: texture_2d<u32>;
+@group(0) @binding(2) var diffuse_tex: texture_2d<f32>;
+@group(0) @binding(3) var specular_tex: texture_2d<f32>;
+@group(0) @binding(4) var state_tex: texture_2d<f32>;
+@group(0) @binding(5) var past_guide: texture_2d<u32>;
+@group(0) @binding(6) var past_diffuse: texture_2d<f32>;
+@group(0) @binding(7) var past_specular: texture_2d<f32>;
+@group(0) @binding(8) var past_state: texture_2d<f32>;
+@group(0) @binding(9) var velocity_tex: texture_2d<f32>;
+@group(0) @binding(10) var depth_tex: texture_2d<f32>;
+@group(0) @binding(11) var direct_tex: texture_2d<f32>;
+@group(0) @binding(12) var diffuse_out: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(13) var specular_out: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(14) var state_out: texture_storage_2d<rgba16float, write>;
+
+struct Guide {
+    known: bool,
+    // Matériau propre à la scène tramée, que les rayons ne savent pas rendre.
+    approximate: bool,
+    glass: bool,
+    normal: vec3<f32>,
+    roughness: f32,
+    t: f32,
+};
+
+fn unpack_color(v: u32) -> vec3<f32> {
+    let c = vec3<f32>(f32(v & 1023u), f32((v >> 10u) & 1023u), f32((v >> 20u) & 1023u)) / 1023.0;
+    return c * c;
+}
+
+fn read_guide(raw: vec4<u32>) -> Guide {
+    var g: Guide;
+    g.known = (raw.z >> 30u) != 0u;
+    g.approximate = (raw.z >> 31u) != 0u;
+    g.glass = (raw.w >> 30u) != 0u;
+    let p = vec2<f32>(f32(raw.x & 4095u), f32((raw.x >> 12u) & 4095u)) / 4095.0 * 2.0 - 1.0;
+    var n = vec3<f32>(p, 1.0 - abs(p.x) - abs(p.y));
+    if n.z < 0.0 {
+        n = vec3<f32>((1.0 - abs(p.yx)) * select(vec2<f32>(-1.0), vec2<f32>(1.0), p >= vec2<f32>(0.0)), n.z);
+    }
+    g.normal = normalize(n);
+    g.roughness = f32(raw.x >> 24u) / 255.0;
+    g.t = bitcast<f32>(raw.y);
+    return g;
+}
+
+fn luminance(c: vec3<f32>) -> f32 {
+    return dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+}
+
+fn view_dir(uv: vec2<f32>) -> vec3<f32> {
+    let far = params.inv_view_proj * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0, 1.0);
+    return normalize(far.xyz / far.w - params.camera.xyz);
+}
+
+fn pixel_uv(p: vec2<i32>) -> vec2<f32> {
+    return (vec2<f32>(p) + 0.5) / vec2<f32>(params.size.xy);
+}
+
+struct Past {
+    // Part des quatre voisins encore valables (0 : rien à garder).
+    weight: f32,
+    diffuse: vec4<f32>,
+    specular: vec4<f32>,
+    state: vec4<f32>,
+};
+
+// Historique vu en `uv`, sur la même surface : normale proche, distance `t` à la caméra.
+fn recall(uv: vec2<f32>, g: Guide, t: f32) -> Past {
+    var out: Past;
+    let size = vec2<i32>(params.size.xy);
+    let at = uv * vec2<f32>(params.size.xy) - 0.5;
+    let base = vec2<i32>(floor(at));
+    let f = at - floor(at);
+    for (var k = 0; k < 4; k++) {
+        let o = vec2<i32>(k & 1, k >> 1u);
+        let q = base + o;
+        if any(q < vec2<i32>(0)) || any(q >= size) {
+            continue;
+        }
+        let old = read_guide(textureLoad(past_guide, q, 0));
+        if !old.known || dot(old.normal, g.normal) < 0.85 || abs(old.t - t) > 0.03 * t + 0.02
+            || abs(old.roughness - g.roughness) > 0.1 || old.glass != g.glass {
+            continue;
+        }
+        let w = select(1.0 - f.x, f.x, o.x == 1) * select(1.0 - f.y, f.y, o.y == 1);
+        out.weight += w;
+        out.diffuse += w * textureLoad(past_diffuse, q, 0);
+        out.specular += w * textureLoad(past_specular, q, 0);
+        out.state += w * textureLoad(past_state, q, 0);
+    }
+    if out.weight < 0.01 {
+        out.weight = 0.0;
+        return out;
+    }
+    out.diffuse /= out.weight;
+    out.specular /= out.weight;
+    out.state /= out.weight;
+    return out;
+}
+
+// État : x images accumulées (diffus), y (reflet), z distance du point reflété (0 : inconnue),
+// w 1 si la lumière calculée remplace la scène tramée.
+@compute @workgroup_size(8, 8)
+fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
+    if any(id.xy >= params.size.xy) {
+        return;
+    }
+    let p = vec2<i32>(id.xy);
+    let g = read_guide(textureLoad(guide_tex, p, 0));
+    if !g.known {
+        textureStore(diffuse_out, p, vec4<f32>(0.0));
+        textureStore(specular_out, p, vec4<f32>(0.0));
+        textureStore(state_out, p, vec4<f32>(0.0));
+        return;
+    }
+    let uv = pixel_uv(p);
+    let dir = view_dir(uv);
+    // Objet absent des rayons (personnage animé, herbe…) ou niveau de détail différent : la
+    // scène tramée reste.
+    let depth = textureLoad(depth_tex, p, 0).r;
+    var drawn = 1e9;
+    if depth < 1.0 {
+        let w = params.inv_view_proj * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
+        drawn = distance(w.xyz / w.w, params.camera.xyz);
+    }
+    let slack = 0.02 * g.t + 0.02;
+    let used = !g.approximate && g.t < drawn + slack && (g.glass || g.t > drawn - slack);
+
+    let d = textureLoad(diffuse_tex, p, 0).rgb;
+    let s = textureLoad(specular_tex, p, 0);
+    let ld = luminance(d);
+    let ls = luminance(s.rgb);
+    var diffuse = vec4<f32>(d, ld * ld);
+    var specular = vec4<f32>(s.rgb, ls * ls);
+    var state = vec4<f32>(1.0, 1.0, s.w, f32(used));
+    if params.camera.w < 0.5 {
+        var moved = vec2<f32>(0.0);
+        if params.size.w == 1u {
+            moved = textureLoad(velocity_tex, p, 0).xy;
+        }
+        let world = params.camera.xyz + dir * g.t;
+        let before = params.prev_view_proj * vec4<f32>(world, 1.0);
+        if before.w > 0.0 {
+            let past_uv = vec2<f32>(before.x, -before.y) / before.w * 0.5 + 0.5 + moved;
+            let t = distance(world, params.prev_camera.xyz);
+            let past = recall(past_uv, g, t);
+            if past.weight > 0.0 {
+                state.x = min(past.state.x + 1.0, params.prev_camera.w);
+                diffuse = mix(past.diffuse, diffuse, 1.0 / state.x);
+                let far = select(past.state.z, mix(past.state.z, s.w, 0.2), s.w > 0.0 && past.state.z > 0.0);
+                state.z = select(far, s.w, past.state.z <= 0.0);
+                // Reflet net : l'image reflétée est derrière la surface, à la distance du point vu.
+                var seen = past;
+                if g.roughness < 0.35 && state.z > 0.0 && !g.glass {
+                    let image = params.camera.xyz + dir * (g.t + state.z);
+                    let b = params.prev_view_proj * vec4<f32>(image, 1.0);
+                    let image_uv = vec2<f32>(b.x, -b.y) / max(b.w, 1e-4) * 0.5 + 0.5 + moved;
+                    seen = recall(mix(image_uv, past_uv, smoothstep(0.15, 0.35, g.roughness)), g, t);
+                }
+                if seen.weight > 0.0 {
+                    state.y = min(seen.state.y + 1.0, params.prev_camera.w);
+                    specular = mix(seen.specular, specular, 1.0 / state.y);
+                }
+            }
+        }
+    }
+    textureStore(diffuse_out, p, diffuse);
+    textureStore(specular_out, p, specular);
+    textureStore(state_out, p, state);
+}
+
+struct Neighbour {
+    p: vec2<i32>,
+    // Ressemblance des surfaces (0 à 1) et distance au centre (m).
+    same: f32,
+    away: f32,
+};
+
+fn neighbour(p: vec2<i32>, o: vec2<i32>, g: Guide, world: vec3<f32>) -> Neighbour {
+    var out: Neighbour;
+    out.p = p + o;
+    if any(out.p < vec2<i32>(0)) || any(out.p >= vec2<i32>(params.size.xy)) {
+        return out;
+    }
+    let h = read_guide(textureLoad(guide_tex, out.p, 0));
+    if !h.known || h.glass != g.glass || abs(h.roughness - g.roughness) > 0.1 {
+        return out;
+    }
+    let to = params.camera.xyz + view_dir(pixel_uv(out.p)) * h.t - world;
+    // Écart au plan de la surface, rapporté à la taille d'un pixel.
+    let off = abs(dot(to, g.normal));
+    out.away = length(to);
+    out.same = exp(-off / (0.004 * g.t + 0.002)) * pow(max(dot(g.normal, h.normal), 0.0), 64.0);
+    return out;
+}
+
+// Rayon (m) sur la surface où les reflets montrent encore à peu près la même chose.
+fn lobe_radius(g: Guide, reflected: f32) -> f32 {
+    let alpha = g.roughness * g.roughness;
+    return alpha * 0.5 * max(reflected, 0.05);
+}
+
+fn lobe_weight(g: Guide, reflected: f32, away: f32) -> f32 {
+    let r = lobe_radius(g, reflected);
+    return exp(-(away * away) / max(2.0 * r * r, 1e-9));
+}
+
+// Grain de chaque pixel : mesuré dans le temps, ou parmi les voisins tant que l'historique est
+// court.
+@compute @workgroup_size(8, 8)
+fn cs_variance(@builtin(global_invocation_id) id: vec3<u32>) {
+    if any(id.xy >= params.size.xy) {
+        return;
+    }
+    let p = vec2<i32>(id.xy);
+    var diffuse = textureLoad(diffuse_tex, p, 0);
+    var specular = textureLoad(specular_tex, p, 0);
+    let g = read_guide(textureLoad(guide_tex, p, 0));
+    if !g.known {
+        textureStore(diffuse_out, p, vec4<f32>(0.0));
+        textureStore(specular_out, p, vec4<f32>(0.0));
+        return;
+    }
+    let state = textureLoad(state_tex, p, 0);
+    let count = state.xy;
+    let l = vec2<f32>(luminance(diffuse.rgb), luminance(specular.rgb));
+    // Variance de la moyenne des images gardées.
+    var variance = max(vec2<f32>(diffuse.a, specular.a) - l * l, vec2<f32>(0.0)) / max(count, vec2<f32>(1.0));
+    if min(count.x, count.y) < 6.0 {
+        let world = params.camera.xyz + view_dir(pixel_uv(p)) * g.t;
+        var m1 = l;
+        var m2 = l * l;
+        var total = vec2<f32>(1.0);
+        for (var y = -2; y <= 2; y++) {
+            for (var x = -2; x <= 2; x++) {
+                if x == 0 && y == 0 {
+                    continue;
+                }
+                let q = neighbour(p, vec2<i32>(x, y), g, world);
+                if q.same <= 0.01 {
+                    continue;
+                }
+                let lq = vec2<f32>(
+                    luminance(textureLoad(diffuse_tex, q.p, 0).rgb),
+                    luminance(textureLoad(specular_tex, q.p, 0).rgb),
+                );
+                let w = vec2<f32>(q.same, q.same * lobe_weight(g, state.z, q.away));
+                m1 += w * lq;
+                m2 += w * lq * lq;
+                total += w;
+            }
+        }
+        m1 /= total;
+        let spatial = max(m2 / total - m1 * m1, vec2<f32>(0.0));
+        variance = select(variance, max(variance, spatial), count < vec2<f32>(6.0));
+    }
+    textureStore(diffuse_out, p, vec4<f32>(diffuse.rgb, variance.x));
+    textureStore(specular_out, p, vec4<f32>(specular.rgb, variance.y));
+}
+
+@compute @workgroup_size(8, 8)
+fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
+    if any(id.xy >= params.size.xy) {
+        return;
+    }
+    let p = vec2<i32>(id.xy);
+    let diffuse = textureLoad(diffuse_tex, p, 0);
+    let specular = textureLoad(specular_tex, p, 0);
+    let g = read_guide(textureLoad(guide_tex, p, 0));
+    if !g.known {
+        textureStore(diffuse_out, p, diffuse);
+        textureStore(specular_out, p, specular);
+        return;
+    }
+    let state = textureLoad(state_tex, p, 0);
+    let world = params.camera.xyz + view_dir(pixel_uv(p)) * g.t;
+    // Variance lissée sur 3×3 : la mesure est elle-même bruitée.
+    var v = vec2<f32>(0.0);
+    var vw = 0.0;
+    for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) {
+            let q = clamp(p + vec2<i32>(x, y), vec2<i32>(0), vec2<i32>(params.size.xy) - 1);
+            let k = f32(4 >> u32(abs(x) + abs(y)));
+            v += k * vec2<f32>(textureLoad(diffuse_tex, q, 0).a, textureLoad(specular_tex, q, 0).a);
+            vw += k;
+        }
+    }
+    let spread = 3.0 * sqrt(v / vw) + vec2<f32>(1e-4);
+    let l = vec2<f32>(luminance(diffuse.rgb), luminance(specular.rgb));
+    let step = i32(params.size.z);
+    let kernel = array<f32, 3>(0.375, 0.25, 0.0625);
+    let own = kernel[0] * kernel[0];
+    var sum_d = diffuse * vec4<f32>(vec3<f32>(own), own * own);
+    var sum_s = specular * vec4<f32>(vec3<f32>(own), own * own);
+    var total = vec2<f32>(own);
+    for (var y = -2; y <= 2; y++) {
+        for (var x = -2; x <= 2; x++) {
+            if x == 0 && y == 0 {
+                continue;
+            }
+            let q = neighbour(p, vec2<i32>(x, y) * step, g, world);
+            if q.same <= 0.001 {
+                continue;
+            }
+            let dq = textureLoad(diffuse_tex, q.p, 0);
+            let sq = textureLoad(specular_tex, q.p, 0);
+            let lq = vec2<f32>(luminance(dq.rgb), luminance(sq.rgb));
+            let k = kernel[abs(x)] * kernel[abs(y)] * q.same;
+            let w = k * exp(-abs(lq - l) / spread) * vec2<f32>(1.0, lobe_weight(g, state.z, q.away));
+            sum_d += dq * vec4<f32>(vec3<f32>(w.x), w.x * w.x);
+            sum_s += sq * vec4<f32>(vec3<f32>(w.y), w.y * w.y);
+            total += w;
+        }
+    }
+    textureStore(diffuse_out, p, sum_d / vec4<f32>(vec3<f32>(total.x), total.x * total.x));
+    textureStore(specular_out, p, sum_s / vec4<f32>(vec3<f32>(total.y), total.y * total.y));
+}
+
+// --- Écriture dans la scène -----------------------------------------------------------------
+
+@vertex
+fn vs_compose(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {
+    let uv = vec2<f32>(f32((vi << 1u) & 2u), f32(vi & 2u));
+    return vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0);
+}
+
+struct Composed {
+    @location(0) color: vec4<f32>,
+    @location(1) normal: vec4<f32>,
+    // Alpha négatif : pixel terminé, ni occlusion, ni ombre de contact, ni reflet ajoutés.
+    @location(2) indirect: vec4<f32>,
+    @location(3) specular: vec4<f32>,
+    @builtin(frag_depth) depth: f32,
+};
+
+@fragment
+fn fs_compose(@builtin(position) pos: vec4<f32>) -> Composed {
+    let p = vec2<i32>(pos.xy);
+    let state = textureLoad(state_tex, p, 0);
+    if state.w < 0.5 {
+        discard;
+    }
+    let raw = textureLoad(guide_tex, p, 0);
+    let g = read_guide(raw);
+    let direct = textureLoad(direct_tex, p, 0);
+    let lit = textureLoad(diffuse_tex, p, 0).rgb * unpack_color(raw.z)
+        + textureLoad(specular_tex, p, 0).rgb * unpack_color(raw.w);
+    let world = params.camera.xyz + view_dir(pixel_uv(p)) * g.t;
+    let clip = params.view_proj * vec4<f32>(world, 1.0);
+    var out: Composed;
+    out.color = vec4<f32>(direct.rgb + lit * direct.a, 1.0);
+    out.normal = vec4<f32>(g.normal, g.roughness);
+    out.indirect = vec4<f32>(0.0, 0.0, 0.0, -1.0);
+    out.specular = vec4<f32>(0.0);
+    out.depth = clamp(clip.z / clip.w, 0.0, 1.0);
+    return out;
+}

@@ -181,7 +181,7 @@ struct Targets {
     accum: [wgpu::TextureView; 2],
 }
 
-fn storage_texture(
+pub(super) fn storage_texture(
     device: &wgpu::Device,
     label: &str,
     size: (u32, u32),
@@ -230,7 +230,7 @@ impl Targets {
     }
 }
 
-fn tex(binding: u32) -> wgpu::BindGroupLayoutEntry {
+pub(super) fn tex(binding: u32) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::COMPUTE,
@@ -243,7 +243,7 @@ fn tex(binding: u32) -> wgpu::BindGroupLayoutEntry {
     }
 }
 
-fn storage(binding: u32, format: wgpu::TextureFormat) -> wgpu::BindGroupLayoutEntry {
+pub(super) fn storage(binding: u32, format: wgpu::TextureFormat) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::COMPUTE,
@@ -269,7 +269,7 @@ fn read_buffer(binding: u32) -> wgpu::BindGroupLayoutEntry {
     }
 }
 
-fn uniform(binding: u32, dynamic: bool) -> wgpu::BindGroupLayoutEntry {
+pub(super) fn uniform(binding: u32, dynamic: bool) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::COMPUTE,
@@ -282,7 +282,7 @@ fn uniform(binding: u32, dynamic: bool) -> wgpu::BindGroupLayoutEntry {
     }
 }
 
-fn view_entry(binding: u32, view: &wgpu::TextureView) -> wgpu::BindGroupEntry<'_> {
+pub(super) fn view_entry(binding: u32, view: &wgpu::TextureView) -> wgpu::BindGroupEntry<'_> {
     wgpu::BindGroupEntry {
         binding,
         resource: wgpu::BindingResource::TextureView(view),

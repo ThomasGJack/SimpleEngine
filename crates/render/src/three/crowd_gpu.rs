@@ -883,6 +883,10 @@ impl CrowdRenderer {
 
     /// Boîte englobante (monde) des personnages dessinés en maillage (cadrage de l'ombre).
     #[must_use]
+    pub(crate) fn shape(&self, id: CrowdModelId) -> Option<CrowdShape> {
+        self.models.get(id.0 as usize).map(|m| m.shape)
+    }
+
     pub(crate) fn bounds(&self) -> Option<(Vec3, Vec3)> {
         self.bounds
     }

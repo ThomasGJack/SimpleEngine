@@ -12,6 +12,7 @@
 //! d'ombre et la capture classique (voir [`crate::GpuContext::ray_tracing`]).
 
 mod hybrid;
+mod light;
 
 use std::collections::HashMap;
 
@@ -23,6 +24,7 @@ pub use hybrid::RayTracingStats;
 pub(crate) use hybrid::{
     GBuffer, HybridOutput, HybridRequest, HybridTracer, PathRequest, RayScene, RtFrame,
 };
+pub(crate) use light::{LightRequest, PathLight};
 
 /// BLAS d'un maillage et la description de sa géométrie.
 struct MeshBlas {

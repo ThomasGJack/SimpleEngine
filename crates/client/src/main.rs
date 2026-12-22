@@ -621,6 +621,8 @@ fn build_engine(options: &Options) -> Result<Engine> {
     se_audio::register_audio_components(&mut engine.registry)?;
     // Phase 84 : objets à prendre à la main.
     se_xr::register_xr_components(&mut engine.registry)?;
+    // Phase 141 : objets à ramasser, armes et corps touchables.
+    se_action::register_action_components(&mut engine.registry)?;
     // Phase 28 : PNJ (navigation), villes et végétation.
     se_nav::install_nav(&mut engine)?;
     // Phase 136 : physique, caméra, interface, navigation et réseau dans les scripts.
@@ -707,6 +709,7 @@ fn build_engine(options: &Options) -> Result<Engine> {
     se_terrain::install_terrain_solids(&mut engine, asset_root(options))?;
     // Après les scripts : la physique voit leurs déplacements dans le même tick.
     add_physics_systems(&mut engine, PhysicsConfig::default());
+    se_liquid::install_liquids(&mut engine);
     se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());
     // Animation avancée après la physique : IK des pieds sur le sol de ce tick.
     se_anim::install_anim(&mut engine, asset_root(options), true)?;

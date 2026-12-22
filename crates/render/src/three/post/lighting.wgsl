@@ -208,6 +208,10 @@ fn fs_lighting(in: FsIn) -> @location(0) vec4<f32> {
     // Lumière indirecte et reflet compris dans l'image : seules parts que ces effets touchent.
     // Le soleil et les lampes ont leurs propres ombres.
     let indirect = textureLoad(indirect_tex, pixel, 0);
+    if indirect.a < 0.0 {
+        // Éclairage complet par rayons (ultra) : rien à ajouter.
+        return base;
+    }
     let specular = textureLoad(specular_tex, pixel, 0).rgb;
     let n = normalize((post.view * vec4<f32>(nr.xyz, 0.0)).xyz);
     let n_dot_v = clamp(dot(-normalize(view_pos(in.uv, depth)), n), 0.0, 1.0);
