@@ -200,6 +200,12 @@ pub const PRESETS: [(&str, &str); 9] = [
 ];
 
 impl RealCarParams {
+    /// Poids lourd : la cabine est à l'avant, haute, et le reste est une caisse.
+    #[must_use]
+    pub fn is_truck(&self) -> bool {
+        self.mass > 6000.0
+    }
+
     /// Modèle prêt à l'emploi.
     ///
     /// # Errors

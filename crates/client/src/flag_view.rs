@@ -122,6 +122,7 @@ fn sheet(cloth: &WindCloth) -> Result<ModelData> {
         images.push(ImageData::from_rgba(width, 4, line.repeat(4))?);
     }
     Ok(ModelData {
+        notes: Vec::new(),
         origin: "tissu au vent".to_owned(),
         meshes: vec![MeshData {
             name: "tissu".to_owned(),
@@ -130,6 +131,7 @@ fn sheet(cloth: &WindCloth) -> Result<ModelData> {
             material: 0,
             skin: Vec::new(),
             morph_targets: Vec::new(),
+            detail: Vec::new(),
         }],
         materials: vec![MaterialData {
             name: "tissu".to_owned(),

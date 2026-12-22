@@ -414,6 +414,7 @@ impl ToolContext<'_> {
         };
         let built = Arc::new(design.assemble()?);
         let ty = VehicleType {
+            cabin: Default::default(),
             version: VEHICLE_TYPE_VERSION,
             name: name.clone(),
             model: Some(format!("models/vehicles/{name}.glb")),

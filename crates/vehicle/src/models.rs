@@ -333,7 +333,7 @@ pub fn real_car_parts(p: &RealCarParams, color: [f32; 4]) -> Vec<Part> {
             color,
         )
     };
-    let mut parts = if p.mass > 6000.0 {
+    let mut parts = if p.is_truck() {
         let cab = front + p.length * 0.24;
         vec![
             block(0.0, floor, p.height * 0.86, front, cab, p.width, color),

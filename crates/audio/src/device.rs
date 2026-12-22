@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample, SupportedStreamConfig};
 
+use crate::microphone::{InputFactory, InputSystem, MicSink};
 use crate::output::{DeviceInfo, MixSource, OutputFactory, OutputStream, OutputSystem};
 
 /// Fabrique de la sortie système.
@@ -120,6 +121,70 @@ fn open<T: SizedSample + FromSample<f32>>(
             None,
         )
         .map_err(|e| e.to_string())?;
+    stream.play().map_err(|e| e.to_string())?;
+    Ok(Box::new(SystemStream {
+        _stream: stream,
+        failure,
+    }))
+}
+
+/// Micro du système : celui que le joueur a choisi par défaut.
+#[must_use]
+pub fn system_microphone() -> InputFactory {
+    Arc::new(|| Box::new(SystemInput))
+}
+
+struct SystemInput;
+
+impl InputSystem for SystemInput {
+    fn open(&mut self, sink: MicSink) -> Result<Box<dyn OutputStream>, String> {
+        let device = cpal::default_host()
+            .default_input_device()
+            .ok_or_else(|| "aucun micro branché".to_owned())?;
+        let config = device
+            .default_input_config()
+            .map_err(|e| format!("micro refusé par le système ({e})"))?;
+        match config.sample_format() {
+            SampleFormat::F32 => record::<f32>(&device, &config, sink),
+            SampleFormat::F64 => record::<f64>(&device, &config, sink),
+            SampleFormat::I32 => record::<i32>(&device, &config, sink),
+            SampleFormat::I16 => record::<i16>(&device, &config, sink),
+            SampleFormat::U16 => record::<u16>(&device, &config, sink),
+            SampleFormat::U8 => record::<u8>(&device, &config, sink),
+            other => Err(format!(
+                "le micro donne le format {other}, non pris en charge (f32, f64, i32, i16, u16, u8)"
+            )),
+        }
+    }
+}
+
+fn record<T: SizedSample>(
+    device: &cpal::Device,
+    config: &SupportedStreamConfig,
+    sink: MicSink,
+) -> Result<Box<dyn OutputStream>, String>
+where
+    f32: FromSample<T>,
+{
+    let channels = config.channels();
+    let failure = Arc::new(Mutex::new(None));
+    let report = failure.clone();
+    sink.start(config.sample_rate());
+    let stream = device
+        .build_input_stream(
+            config.config(),
+            move |heard: &[T], _| {
+                sink.push(heard.iter().map(|s| f32::from_sample_(*s)), channels);
+            },
+            move |error| {
+                if is_fatal(error.kind()) {
+                    *report.lock().unwrap_or_else(PoisonError::into_inner) =
+                        Some(error.to_string());
+                }
+            },
+            None,
+        )
+        .map_err(|e| format!("micro refusé par le système ({e})"))?;
     stream.play().map_err(|e| e.to_string())?;
     Ok(Box::new(SystemStream {
         _stream: stream,

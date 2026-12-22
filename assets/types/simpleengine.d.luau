@@ -64,6 +64,10 @@ declare entity: {
 declare world: {
     -- Numéros des entités qui ont tous ces composants, triés.
     query: (...string) -> {EntityId},
+    -- Entité qui porte ce nom, ou nil. S'il y en a plusieurs, la première.
+    find: (name: string) -> EntityId?,
+    -- Entités de ce nom, numérotées ou non : « piece », « piece 2 », « piece 3 ».
+    find_all: (name: string) -> {EntityId},
     -- Numéro du tick courant.
     tick: () -> number,
 }
