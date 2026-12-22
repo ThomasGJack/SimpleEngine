@@ -5,7 +5,9 @@ use std::path::Path;
 
 use se_build::{MobileSettings, ProjectFile};
 use se_command::Command;
-use se_input::{InputMap, TOUCH_FILE, TOUCH_VERSION, TouchLayout, TouchSettings};
+use se_input::{
+    InputMap, TOUCH_FILE, TOUCH_ONLINE_FILE, TOUCH_VERSION, TouchLayout, TouchSettings,
+};
 use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, confirmed, json_text};
@@ -28,7 +30,7 @@ pub fn defs() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "get_mobile_settings",
-            description: "Ce que donnera le jeu sur téléphone : identifiant de l'application, sens de l'écran, icône, numéro de version, et commandes tactiles (`source` : « touch.toml », « manette » si elles sont déduites des liaisons de manette d'input.toml, « aucune » si le jeu ne reçoit que des touchers simples, comme des clics) avec leurs réglages, dont le gyroscope. Construire avec build_game, platform = android.",
+            description: "Ce que donnera le jeu sur téléphone : identifiant de l'application, sens de l'écran, icône, numéro de version, et commandes tactiles (`source` : « touch.toml », « manette » si elles sont déduites des liaisons de manette d'input.toml, « aucune » si le jeu ne reçoit que des touchers simples, comme des clics) avec leurs réglages, dont le gyroscope ; `touch.online` : commandes des parties en ligne, « moteur » si le jeu n'a pas de touch_online.toml. Construire avec build_game, platform = android.",
             schema: object(json!({ "project": project }), &[]),
             permission: Read,
         },
@@ -49,11 +51,12 @@ pub fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "set_touch_controls",
-            description: "Écrit les manches, zones de visée et boutons à l'écran d'un téléphone (assets/touch.toml). `controls` : liste de {kind: \"stick\", zone: [gauche, haut, droite, bas], left, right, up, down}, de {kind: \"look\", zone, degrees, tap} (le doigt fait tourner la vue comme la souris, de `degrees` par hauteur d'écran, 140 par défaut ; un toucher bref enfonce `tap`) et de {kind: \"button\", at: [x, y], size, label, binding} ; positions de 0 à 1 depuis le coin en haut à gauche, taille en part de la hauteur, liaisons comme dans set_input_action (« Key:Space », « Pad:South », « PadAxis:LeftStickX- »). Les scripts ne changent pas : un bouton tactile enfonce la touche indiquée. Sans `controls` : disposition déduite des liaisons de manette, prête à retoucher. `settings` : réglages de départ, que le joueur peut changer ensuite : scale, opacity, left_handed, look_sensitivity, invert_look_y, gyro (« off », « on » ou « touching » : seulement avec un doigt sur la zone de visée), gyro_sensitivity ; seuls ceux donnés changent, et `settings` seul garde les commandes. Remplacer les commandes d'un fichier existant demande `confirm: true`. Essayer avec touch_play. Elles apparaissent au premier toucher (téléphone ou PC à écran tactile). Annulable.",
+            description: "Écrit les manches, zones de visée et boutons à l'écran d'un téléphone (assets/touch.toml). `controls` : liste de {kind: \"stick\", zone: [gauche, haut, droite, bas], left, right, up, down}, de {kind: \"look\", zone, degrees, tap} (le doigt fait tourner la vue comme la souris, de `degrees` par hauteur d'écran, 140 par défaut ; un toucher bref enfonce `tap`) et de {kind: \"button\", at: [x, y], size, label, binding} ; positions de 0 à 1 depuis le coin en haut à gauche, taille en part de la hauteur, liaisons comme dans set_input_action (« Key:Space », « Pad:South », « PadAxis:LeftStickX- »). Les scripts ne changent pas : un bouton tactile enfonce la touche indiquée. Sans `controls` : disposition déduite des liaisons de manette, prête à retoucher. `settings` : réglages de départ, que le joueur peut changer ensuite : scale, opacity, left_handed, look_sensitivity, invert_look_y, gyro (« off », « on » ou « touching » : seulement avec un doigt sur la zone de visée), gyro_sensitivity ; seuls ceux donnés changent, et `settings` seul garde les commandes. Remplacer les commandes d'un fichier existant demande `confirm: true`. Essayer avec touch_play. `online: true` : commandes des parties en ligne (assets/touch_online.toml), où les touches sont celles du client en ligne (KeyW, KeyA, KeyS, KeyD pour marcher, KeyE pour agir, Space pour sauter…) ; sans ce fichier, le moteur montre un manche et les boutons utiles sur le moment. Elles apparaissent au premier toucher (téléphone ou PC à écran tactile). Annulable.",
             schema: object(
                 json!({
                     "controls": { "type": "array", "items": { "type": "object" } },
                     "settings": { "type": "object" },
+                    "online": { "type": "boolean" },
                     "confirm": { "type": "boolean" }
                 }),
                 &[],
@@ -140,6 +143,13 @@ impl ToolContext<'_> {
             "controls": layout.as_ref().map(|l| &l.controls),
             "settings": layout.as_ref().map(|l| &l.settings),
         });
+        let online = self.assets_root.join(TOUCH_ONLINE_FILE);
+        value["touch"]["online"] = if online.exists() {
+            let layout = TouchLayout::load(&online).map_err(|e| e.to_string())?;
+            json!({ "source": TOUCH_ONLINE_FILE, "controls": layout.controls, "settings": layout.settings })
+        } else {
+            json!({ "source": "moteur" })
+        };
         let summary = format!(
             "{} sur téléphone, commandes tactiles : {source}",
             project.application_id()
@@ -184,12 +194,23 @@ impl ToolContext<'_> {
     }
 
     fn set_touch_controls(&mut self, client: &str, args: &Map<String, Value>) -> Out {
-        let path = self.assets_root.join(TOUCH_FILE);
+        let online = args.get("online").and_then(Value::as_bool) == Some(true);
+        let file = if online {
+            TOUCH_ONLINE_FILE
+        } else {
+            TOUCH_FILE
+        };
+        let path = self.assets_root.join(file);
         let existing = path.exists();
         let only_settings = args.contains_key("settings") && !args.contains_key("controls");
+        if online && !existing && !args.contains_key("controls") {
+            return Err(format!(
+                "{TOUCH_ONLINE_FILE} n'existe pas : donner `controls`. Sans ce fichier, le moteur montre ses commandes en ligne avec les réglages de {TOUCH_FILE}"
+            ));
+        }
         if existing && !only_settings && !confirmed(args) {
             return Err(format!(
-                "confirmation requise : {TOUCH_FILE} existe déjà. Rappelez set_touch_controls avec \"confirm\": true pour le remplacer"
+                "confirmation requise : {file} existe déjà. Rappelez set_touch_controls avec \"confirm\": true pour le remplacer"
             ));
         }
         let old = if existing {
@@ -227,7 +248,7 @@ impl ToolContext<'_> {
         let summary = format!("{} commandes tactiles", layout.controls.len());
         Ok((
             vec![json_text(
-                &json!({ "file": TOUCH_FILE, "controls": layout.controls, "settings": layout.settings }),
+                &json!({ "file": file, "controls": layout.controls, "settings": layout.settings }),
             )],
             summary,
         ))
