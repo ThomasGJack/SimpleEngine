@@ -196,7 +196,7 @@ fn cars(world: &mut World) -> Vec<CarView> {
         .map(|(entity, car, vehicle, state, progress, seats)| CarView {
             entity,
             car: car.clone(),
-            params: vehicle.params,
+            params: vehicle.params.clone(),
             state: state.copied().unwrap_or_default(),
             progress: progress.cloned().unwrap_or_default(),
             remote: seats

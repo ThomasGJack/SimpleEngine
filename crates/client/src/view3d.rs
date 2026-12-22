@@ -774,6 +774,15 @@ pub struct BillboardItem {
 /// liste des noms possibles est donnée).
 pub fn load_model_data(path: &Path) -> Result<ModelData, se_render::RenderError> {
     let text = path.to_string_lossy();
+    if text.starts_with(se_vehicle::workshop::edit::MODEL_PREFIX) {
+        // Véhicule de l'atelier : sa forme vient de ses pièces, sans fichier.
+        let glb = se_vehicle::workshop::model_glb(&text).ok_or_else(|| RenderError::Model {
+            origin: text.to_string(),
+            message: "forme de véhicule inconnue : aucun véhicule de la scène n'a ces pièces"
+                .to_owned(),
+        })?;
+        return ModelData::from_glb_bytes(&glb, &text);
+    }
     if text.starts_with('@') {
         return ModelData::builtin(&text).ok_or_else(|| RenderError::Model {
             origin: text.to_string(),

@@ -1845,6 +1845,7 @@ dependencies = [
  "se_trail",
  "se_ui",
  "se_vcs",
+ "se_vehicle",
  "se_wind",
  "se_world",
  "se_xr",
@@ -6472,6 +6473,7 @@ dependencies = [
  "se_script",
  "se_senses",
  "se_ui",
+ "se_vehicle",
  "serde",
  "serde_json",
 ]
@@ -6623,6 +6625,7 @@ dependencies = [
  "se_command",
  "se_core",
  "se_ecs",
+ "se_matter",
  "se_net",
  "se_physics",
  "se_terrain",
