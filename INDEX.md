@@ -359,7 +359,7 @@ Pilotage en ligne : `crates/server/src/helm.rs` (`ShipControlHook`, devant les v
 | `system` | `crates/gas/src/system.rs` | `install_gas`, `gas_step`, `GasReport`, `surroundings` | Système à pas fixe, avant le vent et la physique 3D |
 | `authoring` | `crates/gas/src/authoring.rs` | `volume_command`, `link_command`, `piston_command`, `ignite_command`, `blast_command`, `describe_state`, `describe_point` | Création et mesure, communes au MCP, à Luau et à l'éditeur |
 
-Composants dans `crates/ecs/src/gas.rs` (`GasVolume`, `GasLink`, `GasPiston`, `GasBlast`). Lois des gaz réels dans `crates/matter/src/gas.rs` (`Library::gas`, `GasMix`, `GasState`). Pneus percés dans `crates/vehicle/src/real/tyre.rs` (`leak`, `flatness`). Ondes sur les objets cassables : `Ruins::blow`, `Resistance::blast` (`se_destruction`). Outils MCP dans `crates/mcp/src/gas.rs`, Luau dans `crates/script/src/gas.rs`, éditeur dans `crates/editor/src/panels/gas.rs`.
+Composants dans `crates/ecs/src/gas.rs` (`GasVolume`, `GasLink`, `GasPiston`, `GasBlast` ; `vanish` : la charge disparaît après sa boule de feu). Lois des gaz réels dans `crates/matter/src/gas.rs` (`Library::gas`, `GasMix`, `GasState`). Pneus percés dans `crates/vehicle/src/real/tyre.rs` (`leak`, `flatness`). Ondes sur les objets cassables : `Ruins::blow`, `Resistance::blast` (`se_destruction`). Outils MCP dans `crates/mcp/src/gas.rs`, Luau dans `crates/script/src/gas.rs`, éditeur dans `crates/editor/src/panels/gas.rs`.
 
 ### wind (`se_wind`)
 

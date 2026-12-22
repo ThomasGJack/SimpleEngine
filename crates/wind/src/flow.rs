@@ -119,6 +119,54 @@ pub(crate) struct Grid {
     ground: Vec<f32>,
 }
 
+/// Tableaux d'une carte qui ne sert plus, repris par la suivante.
+#[derive(Default)]
+pub(crate) struct Spare {
+    shut: [Vec<u8>; 3],
+    air: Vec<[f32; 3]>,
+}
+
+/// Tableau de `count` marques nulles, dans la place de `old`.
+fn cleared(mut old: Vec<u8>, count: usize) -> Vec<u8> {
+    old.clear();
+    old.reserve_exact(count);
+    old.resize(count, 0);
+    old
+}
+
+/// Nombres dont un calcul a besoin par case : trois parts ouvertes et quatre champs.
+const FIELDS: usize = 7;
+
+/// Champs de travail d'un calcul, un nombre par case dans chacun. Ils se suivent dans un seul
+/// bloc, nul au départ : assez gros, le système le reprend en entier à la fin. Un serveur refait
+/// sa carte chaque fois que le vent tourne ; sept blocs à part morcelleraient sa mémoire, et
+/// celle qu'il occupe ne cesserait de monter.
+struct Fields<'a> {
+    open: [&'a mut [f32]; 3],
+    share: &'a mut [f32],
+    divergence: &'a mut [f32],
+    weight: &'a mut [f32],
+    potential: &'a mut [f32],
+}
+
+impl<'a> Fields<'a> {
+    fn split(block: &'a mut [f32], cells: usize) -> Self {
+        let mut rest = block;
+        let mut next = || {
+            let (field, after) = std::mem::take(&mut rest).split_at_mut(cells);
+            rest = after;
+            field
+        };
+        Self {
+            open: [next(), next(), next()],
+            share: next(),
+            divergence: next(),
+            weight: next(),
+            potential: next(),
+        }
+    }
+}
+
 /// Vent autour du décor, pour un vent de 1 m/s à 10 m de hauteur.
 pub struct FlowMap {
     grid: Grid,
@@ -264,22 +312,28 @@ impl Layout {
 
     /// Calcul de l'écoulement d'un vent de direction `heading` (X, Z) sur un sol de rugosité
     /// `z0`. Long : à finir dans un fil à part, ou à avancer image par image.
-    pub(crate) fn solve(self, scenery: Arc<Vec<Scenery3d>>, heading: Vec2, z0: f32) -> FlowTask {
+    pub(crate) fn solve(
+        self,
+        scenery: Arc<Vec<Scenery3d>>,
+        heading: Vec2,
+        z0: f32,
+        spare: Spare,
+    ) -> FlowTask {
         Box::pin(async move {
             let mut pace = Pace::default();
-            let grid = self.fill(&scenery, &mut pace).await;
-            FlowMap::solve(grid, heading, z0, &mut pace).await
+            let grid = self.fill(&scenery, spare.shut, &mut pace).await;
+            FlowMap::solve(grid, heading, z0, spare.air, &mut pace).await
         })
     }
 
     /// Remplit les cases.
-    async fn fill(self, scenery: &[Scenery3d], pace: &mut Pace) -> Grid {
+    async fn fill(self, scenery: &[Scenery3d], shut: [Vec<u8>; 3], pace: &mut Pace) -> Grid {
         let count = self.cells();
         let mut grid = Grid {
             origin: self.origin,
             step: self.step,
             n: self.n,
-            shut: [vec![0; count], vec![0; count], vec![0; count]],
+            shut: shut.map(|old| cleared(old, count)),
             ground: vec![self.origin.y; self.n[0] * self.n[2]],
         };
         grid.lay_ground(scenery, &self.bounds, &self.roles);
@@ -408,15 +462,15 @@ impl Grid {
     }
 
     /// Part ouverte de la face entre une case et la suivante sur un axe (0 sous le sol).
-    fn openings(&self) -> [Vec<f32>; 3] {
+    /// `air` : tableau de travail.
+    fn openings(&self, open: &mut [&mut [f32]; 3], air: &mut [f32]) {
         let [nx, ny, nz] = self.n;
         let strides = [1, nx * nz, nx];
-        let mut open = [0, 1, 2].map(|_| vec![0.0f32; self.cells()]);
-        let mut air = vec![false; self.cells()];
         for k in 0..ny {
             for j in 0..nz {
                 for i in 0..nx {
-                    air[self.index(i, k, j)] = self.center(i, k, j).y > self.ground_at(i, j);
+                    air[self.index(i, k, j)] =
+                        f32::from(self.center(i, k, j).y > self.ground_at(i, j));
                 }
             }
         }
@@ -427,14 +481,13 @@ impl Grid {
                     let position = [i, k, j];
                     for axis in 0..3 {
                         let last = position[axis] + 1 == self.n[axis];
-                        if air[at] && (last || air[at + strides[axis]]) {
+                        if air[at] > 0.0 && (last || air[at + strides[axis]] > 0.0) {
                             open[axis][at] = open_share(self.shut[axis][at]);
                         }
                     }
                 }
             }
         }
-        open
     }
 
     /// L'air passe-t-il en ligne droite de `a` à `b` ? Part ouverte de la face la plus fermée.
@@ -505,17 +558,35 @@ fn diffuse(line: &mut [f32], links: &[f32], end: Option<f32>, work: &mut Vec<[f3
 }
 
 impl FlowMap {
-    async fn solve(grid: Grid, heading: Vec2, z0: f32, pace: &mut Pace) -> Self {
+    async fn solve(
+        grid: Grid,
+        heading: Vec2,
+        z0: f32,
+        air: Vec<[f32; 3]>,
+        pace: &mut Pace,
+    ) -> Self {
         let heading = heading.normalize_or(Vec2::X);
-        let open = grid.openings();
-        let mut share = march(&grid, &open, heading, z0, 1.0, pace).await;
+        let mut block = vec![0.0f32; FIELDS * grid.cells()];
+        let mut fields = Fields::split(&mut block, grid.cells());
+        grid.openings(&mut fields.open, fields.weight);
+        let open = fields.open.each_ref().map(|field| &**field);
+        march(&grid, open, (heading, z0, 1.0), fields.share, pace).await;
         // En remontant le vent : l'air n'entre pas dans une pièce d'où il ne peut pas sortir.
-        let exits = march(&grid, &open, -heading, z0, EXIT_MIXING, pace).await;
-        for (share, exit) in share.iter_mut().zip(exits) {
-            *share *= (exit * 4.0).min(1.0);
+        let exits = &mut *fields.divergence;
+        march(&grid, open, (-heading, z0, EXIT_MIXING), exits, pace).await;
+        for (share, exit) in fields.share.iter_mut().zip(exits) {
+            *share *= (*exit * 4.0).min(1.0);
         }
-        let air = conserve_mass(&grid, &open, &share, heading, z0, pace).await;
+        let air = conserve_mass(&grid, fields, (heading, z0), air, pace).await;
         Self { grid, air, heading }
+    }
+
+    /// Une carte qui ne sert plus laisse sa place à la prochaine.
+    pub(crate) fn recycle(self) -> Spare {
+        Spare {
+            shut: self.grid.shut,
+            air: self.air,
+        }
     }
 
     /// Vent en `p` pour 1 m/s à 10 m, `None` hors de la carte. Se raccorde au vent libre au bord.
@@ -572,15 +643,15 @@ impl FlowMap {
     }
 }
 
-/// Part du vent libre qui reste en chaque case (0 : arrêté, 1 : intact), avant correction.
+/// Remplit `share`, nul au départ : part du vent libre qui reste en chaque case (0 : arrêté,
+/// 1 : intact), avant correction.
 async fn march(
     grid: &Grid,
-    open: &[Vec<f32>; 3],
-    heading: Vec2,
-    z0: f32,
-    boost: f32,
+    open: [&[f32]; 3],
+    (heading, z0, boost): (Vec2, f32, f32),
+    share: &mut [f32],
     pace: &mut Pace,
-) -> Vec<f32> {
+) {
     let [nx, ny, nz] = grid.n;
     let [h, dy] = grid.step;
     let along_x = heading.x.abs() >= heading.y.abs();
@@ -609,7 +680,6 @@ async fn march(
             grid.ground_at(c, s)
         }
     };
-    let mut share = vec![0.0f32; grid.cells()];
     let mut work = Vec::new();
     let mut line = Vec::new();
     let mut links = Vec::new();
@@ -715,7 +785,6 @@ async fn march(
             }
         }
     }
-    share
 }
 
 /// 1 si la case d'avant est sous le sol : l'air a suivi la pente, il n'a pas heurté un mur.
@@ -732,27 +801,31 @@ fn underground(grid: &Grid, slice: usize, column: usize, k: usize, along_x: bool
 /// Corrige le moins possible le champ de départ pour qu'il conserve l'air (projection).
 async fn conserve_mass(
     grid: &Grid,
-    open: &[Vec<f32>; 3],
-    share: &[f32],
-    heading: Vec2,
-    z0: f32,
+    fields: Fields<'_>,
+    (heading, z0): (Vec2, f32),
+    mut air: Vec<[f32; 3]>,
     pace: &mut Pace,
 ) -> Vec<[f32; 3]> {
     let [nx, ny, nz] = grid.n;
     let steps = [grid.step[0], grid.step[1], grid.step[0]];
     let strides = [1, nx * nz, nx];
     let cells = grid.cells();
-    let speed: Vec<f32> = (0..cells)
-        .map(|at| {
-            let (k, rest) = (at / strides[1], at % strides[1]);
-            let y = grid.origin.y + (k as f32 + 0.5) * steps[1] - grid.ground[rest];
-            if y > 0.0 {
-                share[at] * height_factor(y, z0)
-            } else {
-                0.0
-            }
-        })
-        .collect();
+    let Fields {
+        open,
+        share: speed,
+        divergence,
+        weight,
+        potential,
+    } = fields;
+    for (at, speed) in speed.iter_mut().enumerate() {
+        let (k, rest) = (at / strides[1], at % strides[1]);
+        let y = grid.origin.y + (k as f32 + 0.5) * steps[1] - grid.ground[rest];
+        *speed = if y > 0.0 {
+            *speed * height_factor(y, z0)
+        } else {
+            0.0
+        };
+    }
     let position = |at: usize| {
         let rest = at % strides[1];
         [rest % nx, at / strides[1], rest / nx]
@@ -767,8 +840,6 @@ async fn conserve_mass(
         };
         open[axis][at] * v * toward[axis]
     };
-    let mut divergence = vec![0.0f32; cells];
-    let mut weight = vec![0.0f32; cells];
     // Coefficients vers +axe et, à l'entrée, vers le dehors.
     let link = |axis: usize, at: usize| open[axis][at] / (steps[axis] * steps[axis]);
     for at in 0..cells {
@@ -792,7 +863,6 @@ async fn conserve_mass(
         weight[at] = if total > 1e-9 { 1.0 / total } else { 0.0 };
     }
     // Potentiel nul hors du domaine : l'air entre et sort librement.
-    let mut potential = vec![0.0f32; cells];
     let omega = 2.0 / (1.0 + std::f32::consts::PI / nx.min(nz).clamp(8, 48) as f32);
     for sweep in 0..SWEEPS {
         // Sur-relaxation montée doucement (Tchebychev) : pas de dépassement au départ.
@@ -833,34 +903,35 @@ async fn conserve_mass(
             }
         }
     }
-    (0..cells)
-        .map(|at| {
-            if weight[at] == 0.0 {
-                return [0.0; 3];
-            }
-            let p = position(at);
-            std::array::from_fn(|axis| {
-                let last = p[axis] + 1 == grid.n[axis];
-                let next = if last {
-                    0.0
-                } else {
-                    potential[at + strides[axis]]
-                };
-                let ahead =
-                    start(axis, at, last) - open[axis][at] * (next - potential[at]) / steps[axis];
-                let behind = if p[axis] > 0 {
-                    let back = at - strides[axis];
-                    start(axis, back, false)
-                        - open[axis][back] * (potential[at] - potential[back]) / steps[axis]
-                } else if axis != 1 {
-                    speed[at] * toward[axis] - potential[at] / steps[axis]
-                } else {
-                    0.0
-                };
-                (ahead + behind) / 2.0
-            })
+    air.clear();
+    air.reserve_exact(cells);
+    air.extend((0..cells).map(|at| {
+        if weight[at] == 0.0 {
+            return [0.0; 3];
+        }
+        let p = position(at);
+        std::array::from_fn(|axis| {
+            let last = p[axis] + 1 == grid.n[axis];
+            let next = if last {
+                0.0
+            } else {
+                potential[at + strides[axis]]
+            };
+            let ahead =
+                start(axis, at, last) - open[axis][at] * (next - potential[at]) / steps[axis];
+            let behind = if p[axis] > 0 {
+                let back = at - strides[axis];
+                start(axis, back, false)
+                    - open[axis][back] * (potential[at] - potential[back]) / steps[axis]
+            } else if axis != 1 {
+                speed[at] * toward[axis] - potential[at] / steps[axis]
+            } else {
+                0.0
+            };
+            (ahead + behind) / 2.0
         })
-        .collect()
+    }));
+    air
 }
 
 #[cfg(test)]
@@ -882,7 +953,7 @@ mod tests {
 
     fn flow(scenery: &[Scenery3d], heading: Vec2) -> FlowMap {
         let layout = Layout::new(scenery, &FlowLimits::default()).unwrap();
-        finish(layout.solve(Arc::new(scenery.to_vec()), heading, 0.05))
+        finish(layout.solve(Arc::new(scenery.to_vec()), heading, 0.05, Spare::default()))
     }
 
     /// Sans fil disponible, la même carte arrive par petits morceaux.
@@ -891,7 +962,7 @@ mod tests {
         let scenery = Arc::new(vec![floor(), slab([0.0, 10.0, 0.0], [20.0, 20.0, 20.0])]);
         let layout = || Layout::new(&scenery, &FlowLimits::default()).unwrap();
         let cells = layout().cells();
-        let mut task = layout().solve(Arc::clone(&scenery), Vec2::X, 0.05);
+        let mut task = layout().solve(Arc::clone(&scenery), Vec2::X, 0.05, Spare::default());
         let mut pieces = 1;
         let map = loop {
             if let Some(map) = advance(&mut task) {
@@ -901,6 +972,22 @@ mod tests {
         };
         assert!(pieces > SWEEPS * cells / STRIDE, "{pieces} morceaux");
         assert_eq!(map.air, flow(&scenery, Vec2::X).air);
+    }
+
+    /// Vent qui tourne : une carte prend la place d'une ancienne sans rien en garder.
+    #[test]
+    fn a_map_made_in_the_place_of_another_is_the_same() {
+        let scenery = Arc::new(vec![floor(), slab([0.0, 5.0, 0.0], [10.0, 10.0, 10.0])]);
+        let mut spare = Spare::default();
+        for turn in 0..4 {
+            let heading = Vec2::from_angle(turn as f32);
+            let layout = Layout::new(&scenery, &FlowLimits::default()).unwrap();
+            let place = spare.air.as_ptr();
+            let map = finish(layout.solve(Arc::clone(&scenery), heading, 0.05, spare));
+            assert_eq!(map.air, flow(&scenery, heading).air, "direction {turn}");
+            assert!(turn == 0 || map.air.as_ptr() == place, "place non reprise");
+            spare = map.recycle();
+        }
     }
 
     fn floor() -> Scenery3d {
