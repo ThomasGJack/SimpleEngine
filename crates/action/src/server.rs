@@ -287,6 +287,9 @@ impl ActionServer {
                     return Err(format!("objet {target} introuvable").into());
                 };
                 self.reach(world, avatar, entity, pickup.reach, "objet", target)?;
+                if let Some(holder) = carrier(world, entity).filter(|h| *h != player) {
+                    return Err(already_carried(target, holder).into());
+                }
                 take(world, registry, avatar, entity, &pickup).map_err(Refusal::from)
             }
             Action::Grab { target } => {
@@ -298,14 +301,8 @@ impl ActionServer {
                         .to_owned()
                         .into());
                 }
-                if let Some(held) = world.get::<Held>(entity)
-                    && held.slot == HoldSlot::Carry
-                {
-                    return Err(format!(
-                        "l'objet {target} est déjà porté par le joueur {}",
-                        held.holder
-                    )
-                    .into());
+                if let Some(holder) = carrier(world, entity) {
+                    return Err(already_carried(target, holder).into());
                 }
                 xr.carry(world, player, entity);
                 Ok(())
@@ -390,6 +387,16 @@ fn wall_between(world: &World, avatar: Entity, entity: Entity, from: glam::Vec3)
         Some(name) => format!("« {} »", name.0),
         None => "un mur".to_owned(),
     })
+}
+
+/// Joueur qui a l'objet dans les bras.
+fn carrier(world: &World, entity: Entity) -> Option<u32> {
+    let held = world.get::<Held>(entity)?;
+    (held.slot == HoldSlot::Carry).then_some(held.holder)
+}
+
+fn already_carried(target: u32, holder: u32) -> String {
+    format!("l'objet {target} est déjà porté par le joueur {holder}")
 }
 
 /// Met l'objet dans l'inventaire du joueur (créé s'il n'en a pas) et le retire du monde.

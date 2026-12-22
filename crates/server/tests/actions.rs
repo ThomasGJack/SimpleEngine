@@ -321,6 +321,48 @@ fn one_object_two_hands_and_no_copy() {
     );
 }
 
+/// Une caisse à la fois saisissable et ramassable, dans les bras d'Ana : Bob ne peut pas la
+/// mettre dans son sac. Ana, si.
+#[test]
+fn an_object_in_someone_s_arms_cannot_be_pocketed_by_another() {
+    let mut s = Stage::new(&["Ana", "Bob"]);
+    let between = (s.stand(0) + s.stand(1)) * 0.5 + Vec3::Y * 0.8;
+    let bread = Pickup {
+        item: "pain".to_owned(),
+        count: 1,
+        reach: 10.0,
+    };
+    let grab = Grabbable {
+        reach: 10.0,
+        ..Grabbable::default()
+    };
+    let (crate_, id) = s.place((model(between), bread, grab));
+    s.players[0].perform(Action::Grab { target: id });
+    s.run(1.0, MoveInput::default());
+    assert!(s.game.engine.world.get::<Held>(crate_).is_some());
+
+    // Le jeu ne le propose pas ; un client modifié qui insiste est refusé.
+    assert_eq!(s.players[1].interact(), None);
+    s.players[1].perform(Action::Take { target: id });
+    s.run(1.0, MoveInput::default());
+    assert!(
+        s.players[1]
+            .outcomes()
+            .iter()
+            .any(|o| o.refused("déjà porté"))
+    );
+    assert_eq!(s.players[1].inventory("pain"), 0);
+    assert!(s.game.engine.world.get::<Held>(crate_).is_some());
+
+    s.players[0].perform(Action::Take { target: id });
+    s.run(1.0, MoveInput::default());
+    assert_eq!(s.players[0].inventory("pain"), 1);
+    // Ses bras sont libres.
+    let ana = s.players[0].id();
+    assert!(se_xr::XrServer::carried(&mut s.game.engine.world, ana).is_none());
+    assert_eq!(s.players[0].interact(), None);
+}
+
 #[test]
 fn carried_object_follows_without_delay_and_stays_where_it_is_dropped() {
     let mut s = Stage::new(&["Ana"]);
