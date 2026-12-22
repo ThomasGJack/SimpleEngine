@@ -24,6 +24,7 @@ const DEFAULT_SMOOTH: f32 = 0.15;
 #[serde(default, deny_unknown_fields)]
 pub struct Camera2d {
     /// Hauteur visible, en mètres (zoom).
+    #[serde(alias = "view_height")]
     pub height: f32,
 }
 

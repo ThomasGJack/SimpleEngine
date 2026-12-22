@@ -361,7 +361,7 @@ pub fn cached(
 }
 
 /// Version des encodeurs : à augmenter quand l'un change, pour ne plus relire l'ancien cache.
-const TEXTURE_CACHE_VERSION: u32 = 2;
+const TEXTURE_CACHE_VERSION: u32 = 3;
 
 /// Réduit le PNG `assets/rel` si son plus grand côté dépasse `max`, en gardant ses
 /// proportions. Les côtés sont arrondis à un multiple de 4 pour rester compressibles.

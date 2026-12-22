@@ -739,6 +739,7 @@ fn main() -> Result<()> {
             .spawn_builders(&mut game.engine, options.builders)?;
         say!("{n} bot(s) bâtisseur(s) ajouté(s)");
     }
+    game.settle();
     let addr = game
         .net
         .local_addr()

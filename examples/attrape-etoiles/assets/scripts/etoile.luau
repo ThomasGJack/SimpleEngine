@@ -6,19 +6,9 @@ local TOP: number = 5 -- hauteur de départ
 local GROUND: number = -5 -- hauteur du sol
 local LIMIT: number = 9 -- elle tombe entre -9 et 9
 
--- Cherche l'objet qui porte ce nom dans la hiérarchie.
-local function find(name: string): number?
-    for _, id in world.query("Name") do
-        if entity.get(id, "Name") == name then
-            return id
-        end
-    end
-    return nil
-end
-
 -- Ajoute des points et met à jour le texte. Le score est rangé dans l'objet « score ».
 local function add_points(amount: number)
-    local score = find("score")
+    local score = world.find("score")
     if score == nil then
         return
     end
@@ -36,7 +26,7 @@ function on_tick(self: number, dt: number)
     star[2] -= SPEED * dt
 
     local caught = false
-    local basket = find("panier")
+    local basket = world.find("panier")
     if basket ~= nil then
         local p = entity.get(basket, "Transform").translation
         caught = math.abs(star[1] - p[1]) < 1.3 and math.abs(star[2] - p[2]) < 0.6

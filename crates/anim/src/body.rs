@@ -104,26 +104,26 @@ pub struct BodyState {
 
 /// Bras d'un squelette et repère de sa main.
 #[derive(Debug, Clone, Copy)]
-struct Arm {
+pub(crate) struct Arm {
     /// Bras, avant-bras, main.
-    chain: [usize; 3],
+    pub(crate) chain: [usize; 3],
     /// Repère de la main (voir [`BoneSocket`]) dans celui de l'os.
-    grip: Quat,
+    pub(crate) grip: Quat,
     /// Côté : +1 à droite, −1 à gauche.
-    side: f32,
+    pub(crate) side: f32,
     /// Longueur du bras et de l'avant-bras (m, modèle à l'échelle 1).
-    length: f32,
+    pub(crate) length: f32,
     /// Distance du poignet au creux de la paume (m).
-    palm: f32,
+    pub(crate) palm: f32,
 }
 
 /// Ce que les gestes ont besoin de savoir d'un squelette humanoïde.
 #[derive(Debug, Clone)]
 pub(crate) struct Rig {
-    rest: Vec<Mat4>,
-    arms: [Option<Arm>; 2],
-    torso: Option<usize>,
-    head: Option<usize>,
+    pub(crate) rest: Vec<Mat4>,
+    pub(crate) arms: [Option<Arm>; 2],
+    pub(crate) torso: Option<usize>,
+    pub(crate) head: Option<usize>,
 }
 
 pub(crate) fn rotation(m: &Mat4) -> Quat {
@@ -557,7 +557,7 @@ pub(crate) fn apply_body(
 
 /// Amène une main sur `goal`, paume contre la surface de direction sortante `normal`.
 #[allow(clippy::too_many_arguments)]
-fn place_hand(
+pub(crate) fn place_hand(
     skeleton: &Skeleton,
     pose: &mut LocalPose,
     root: Mat4,

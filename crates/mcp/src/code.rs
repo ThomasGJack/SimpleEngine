@@ -28,7 +28,7 @@ pub(crate) fn code_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "check_script",
-            description: "Vérifie la syntaxe d'un script Luau sans l'exécuter : `source` (texte) ou `path` (fichier du dossier des scripts). Renvoie {ok, line, message}.",
+            description: "Vérifie la syntaxe d'un script Luau sans l'exécuter : `source` (texte) ou `path` (fichier du dossier des scripts, ou d'une ressource : « resources/arene/server/main.luau »). Renvoie {ok, line, message}.",
             schema: object(json!({ "path": path, "source": { "type": "string" } }), &[]),
             permission: Read,
         },
@@ -144,14 +144,16 @@ impl ToolContext<'_> {
             return Ok((vec![json_text(&json!({ "scripts": list }))], summary));
         };
         let (file, _) = self.script_file(rel)?;
-        let text = std::fs::read_to_string(&file).map_err(|e| {
-            format!(
-                "script « {rel} » illisible : {e} ; scripts existants : {}",
-                self.all_scripts().join(", ")
-            )
-        })?;
+        let text = std::fs::read_to_string(&file).map_err(|e| self.unreadable(rel, &e))?;
         let summary = format!("« {rel} » : {} ligne(s)", text.lines().count());
         Ok((vec![crate::ToolContent::Text(text)], summary))
+    }
+
+    fn unreadable(&self, rel: &str, error: &std::io::Error) -> String {
+        format!(
+            "script « {rel} » illisible : {error} ; scripts existants : {}",
+            self.all_scripts().join(", ")
+        )
     }
 
     /// Scripts du projet, écrits comme `read_script` et `write_script` les attendent.
@@ -200,8 +202,7 @@ impl ToolContext<'_> {
             "argument « source » (texte) ou « path » (fichier .luau) requis".to_owned()
         })?;
         let (file, _) = self.script_file(rel)?;
-        let text = std::fs::read_to_string(&file)
-            .map_err(|e| format!("script « {rel} » illisible : {e}"))?;
+        let text = std::fs::read_to_string(&file).map_err(|e| self.unreadable(rel, &e))?;
         Ok((rel.to_owned(), text))
     }
 

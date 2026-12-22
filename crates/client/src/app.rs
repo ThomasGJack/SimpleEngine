@@ -2680,6 +2680,11 @@ fn run_with_window(
         drop(app);
         return crate::net_game::run_session(*session, &mut event_loop, closed, true);
     }
+    if app.options.closed.as_ref().is_some_and(|closed| closed()) {
+        // Android attend la fin du jeu, et rendre la carte graphique attend les images en cours :
+        // plusieurs secondes sur un téléphone lent. Le système reprend tout avec le processus.
+        std::mem::forget(app);
+    }
     Ok(())
 }
 

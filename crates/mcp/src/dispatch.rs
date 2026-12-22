@@ -488,10 +488,7 @@ impl ToolContext<'_> {
             .unwrap_or_default();
         for name in &with {
             if !self.engine.registry.contains(name) {
-                return Err(format!(
-                    "composant « {name} » inconnu ; composants enregistrés : {}",
-                    self.engine.registry.names().join(", ")
-                ));
+                return Err(self.engine.registry.unknown(name).to_string());
             }
         }
         let needle = args
