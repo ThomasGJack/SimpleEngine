@@ -17,8 +17,10 @@ use std::time::{Duration, Instant};
 const NAP: Duration = Duration::from_micros(500);
 /// Ticks plus courts : aucun retard d'affichage.
 const LIGHT: Duration = Duration::from_millis(4);
-/// Baisse du retard à chaque tick plus court que prévu (l'accélération ne se voit pas).
+/// Baisse la plus petite du retard à chaque tick plus court que prévu (l'accélération ne se
+/// voit pas) ; très au-dessus de la durée utile, il baisse d'un vingtième de l'écart.
 const EASE: Duration = Duration::from_micros(500);
+const EASE_PART: u32 = 20;
 
 /// Exécute `logic` sur ce fil et, tant qu'elle n'a pas fini, `draw` sur un autre à partir de
 /// `due`, puis tous les `gap`. `draw` renvoie `true` si l'image a été montrée. Renvoie le
@@ -98,7 +100,8 @@ impl DisplayClock {
     /// Un tick (et la préparation de l'image qui suit) a pris `spent`, pour un pas de `step`.
     pub fn ticked(&mut self, spent: Duration, step: Duration) {
         let wanted = if spent < LIGHT { Duration::ZERO } else { spent };
-        self.lag = wanted.max(self.lag.saturating_sub(EASE)).min(step);
+        let ease = EASE.max(self.lag.saturating_sub(wanted) / EASE_PART);
+        self.lag = wanted.max(self.lag.saturating_sub(ease)).min(step);
         if self.lag < LIGHT {
             self.lag = Duration::ZERO;
         }
@@ -192,5 +195,17 @@ mod tests {
             clock.ticked(Duration::from_millis(1), step);
         }
         assert!(clock.lag().is_zero());
+    }
+
+    /// Un pic de chargement ne laisse pas un long retard : il a disparu en deux secondes.
+    #[test]
+    fn a_loading_spike_is_soon_forgotten() {
+        let (turn, most) = (Duration::from_millis(45), Duration::from_millis(250));
+        let mut clock = DisplayClock::default();
+        clock.ticked(most, most);
+        for _ in 0..45 {
+            clock.ticked(turn, most);
+        }
+        assert!(clock.lag() < Duration::from_millis(60), "{:?}", clock.lag());
     }
 }
