@@ -1,0 +1,16 @@
+Utilisation : launcher [OPTIONS]
+
+  --master <URL>       Adresse du serveur maître.
+  --game <ID>          Filtre les serveurs par jeu.
+  --news <SOURCE>      Source des actualités.
+  --manifest <SOURCE>  Source du manifeste de mise à jour.
+  --servers <SOURCE>   Source de la liste des serveurs.
+  --client <CHEMIN>     Chemin du client à lancer.
+  --name <NOM>         Nom du joueur.
+  --installed <VER>    Version installée à comparer au manifeste.
+  --assets <DOSSIER>   Dossier des ressources graphiques.
+  --headless          Affiche l'état au format JSON sans ouvrir de fenêtre.
+  --screenshot <PNG>   Enregistre une capture sans ouvrir de fenêtre.
+  --size <LxH>         Dimensions en pixels, par défaut 1280x720.
+  --seconds <N>        Ferme la fenêtre après N secondes.
+  -h, --help           Affiche cette aide et quitte.
