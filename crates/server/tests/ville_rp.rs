@@ -8,14 +8,19 @@
 
 #![allow(clippy::unwrap_used)]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use client::net_game::{NetOptions, NetSession};
+use client::net_input::NetTouch;
+use client::net_pad::NetPad;
+use client::winit::event::TouchPhase;
 use glam::{Vec2, Vec3};
 use se_ecs::Transform3d;
 use se_gameplay::{Inventory, Wallet};
+use se_input::TouchShape;
+use se_input::gilrs::Button;
 use se_living_city::LivingCity;
 use se_net::{MoveInput, ServerConfig};
 use se_vehicle::controls::BUTTON_USE;
@@ -182,14 +187,45 @@ fn the_minimap_follows_the_player_in_the_demo_city() {
     assert!(walked > 5.0, "la carte n'a pas bougé : {walked} m");
     shot(&mut play, "ville_minimap_1.png");
 
-    // Grande carte : toute la ville, avec ses commerces.
-    play.session
-        .engine
-        .world
-        .get_non_send_mut::<se_ui::UiFlow>()
-        .unwrap()
-        .open(client::city_view::MAP_SCREEN)
-        .unwrap();
+    // Grande carte : toute la ville, avec ses commerces. La manette l'ouvre et la ferme, puis le
+    // doigt l'ouvre avec le bouton « Carte ».
+    let shown = |play: &Play| {
+        let flow = play.session.engine.world.get_non_send::<se_ui::UiFlow>();
+        flow.unwrap().current() == Some(client::city_view::MAP_SCREEN)
+    };
+    let mut pad = NetPad::new().unwrap();
+    for open in [true, false] {
+        for pressed in [true, false] {
+            pad.players.pad_button(0, Button::Select, pressed);
+            pad.play(&mut play.session, true, 0.016);
+        }
+        assert_eq!(shown(&play), open, "manette");
+    }
+    let screen = (2400, 1080);
+    let mut touch = NetTouch::load(&kit).0;
+    let mut pressed = HashSet::new();
+    // Les commandes n'apparaissent qu'après un premier doigt.
+    for phase in [TouchPhase::Started, TouchPhase::Ended] {
+        let _ = touch
+            .input
+            .handle(9, phase, Vec2::splat(500.0), screen, false);
+    }
+    touch.play(&mut play.session, &mut pressed, 0.016);
+    let at = touch
+        .input
+        .shapes(screen)
+        .into_iter()
+        .find_map(|s| match s {
+            TouchShape::Button { label, at, .. } if label == "Carte" => {
+                Some(Vec2::new(at[0] * 2400.0, at[1] * 1080.0))
+            }
+            _ => None,
+        });
+    touch
+        .input
+        .handle(1, TouchPhase::Started, at.unwrap(), screen, false);
+    touch.play(&mut play.session, &mut pressed, 0.016);
+    assert!(shown(&play), "doigt");
     let (_, points) = center(&mut play);
     assert!(points >= 12, "{points} repères");
     shot(&mut play, "ville_carte.png");
