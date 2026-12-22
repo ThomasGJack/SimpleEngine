@@ -48,6 +48,7 @@ mod mod_tools;
 mod model_info;
 mod mods;
 mod nav;
+mod nav_levels;
 mod pantin;
 mod pixel;
 mod platform;

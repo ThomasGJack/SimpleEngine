@@ -9,22 +9,34 @@
 //! Dynamique : ajouter, déplacer ou retirer un obstacle ne reconstruit que les tuiles qu'il
 //! touche ; la version du navmesh change et les tuiles modifiées sont signalées pour que
 //! les chemins qui les traversent soient recalculés.
+//!
+//! Phase 137 : des solides ([`NavSolid`]) ajoutent des étages (module `levels`) et des
+//! passages ([`NavLinkDef`] : échelle, saut, ascenseur) relient des régions sans contact.
 
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap};
 use std::sync::Arc;
 
-use glam::Vec2;
+use glam::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
-use crate::hier::{Corridor, CorridorCache, PathCacheStats};
+use crate::hier::{Corridor, CorridorCache, CorridorPath, PathCacheStats};
+use crate::levels::{LevelTile, NavPoint, NavSolid};
+use crate::links::{LinkMask, NavLinkDef};
 use crate::{Footprint, Ground, NavError, Rng};
 
 /// Aucune région (cellule non marchable).
-const NONE: u32 = u32::MAX;
+pub(crate) const NONE: u32 = u32::MAX;
 /// Bits réservés au numéro de région dans une tuile (`tile_cells² ≤ 2048`).
-const LOCAL_BITS: u32 = 11;
+pub(crate) const LOCAL_BITS: u32 = 11;
 /// Plafond d'expansions d'A* (évite les recherches sans fin sur une carte immense).
 const MAX_EXPANSIONS: usize = 200_000;
+/// Un mètre de dénivelé (escalier, rampe) coûte autant que cette distance à plat : on monte
+/// un escalier environ deux fois moins vite qu'on ne marche.
+pub const CLIMB_COST: f32 = 2.2;
+/// Recherche d'un sol autour d'une extrémité de chemin (m).
+const SNAP_RADIUS: f32 = 4.0;
+/// Recherche d'un sol autour d'une extrémité de passage (m).
+const LINK_SNAP_RADIUS: f32 = 1.0;
 
 /// Paramètres de construction du navmesh.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -36,6 +48,10 @@ pub struct NavConfig {
     pub tile_cells: u32,
     /// Rayon des agents (m) : les obstacles sont agrandis d'autant.
     pub agent_radius: f32,
+    /// Hauteur des agents (m) : hauteur libre exigée sous un plafond.
+    pub agent_height: f32,
+    /// Plus haute marche franchie sans saut (m).
+    pub max_step: f32,
     /// Pente maximale marchable (degrés).
     pub max_slope_degrees: f32,
     /// Coin minimal `(x, z)` de la zone couverte.
@@ -52,6 +68,8 @@ impl Default for NavConfig {
             cell_size: 0.5,
             tile_cells: 32,
             agent_radius: 0.4,
+            agent_height: 1.8,
+            max_step: 0.4,
             max_slope_degrees: 35.0,
             min: [-50.0, -50.0],
             max: [50.0, 50.0],
@@ -83,6 +101,18 @@ impl NavConfig {
         }
         if !(self.agent_radius >= 0.0 && self.agent_radius < 50.0) {
             return bad(format!("agent_radius = {} invalide", self.agent_radius));
+        }
+        if !(self.agent_height > 0.1 && self.agent_height < 100.0) {
+            return bad(format!(
+                "agent_height = {} (attendu entre 0,1 et 100 m)",
+                self.agent_height
+            ));
+        }
+        if !(self.max_step >= 0.0 && self.max_step < self.agent_height * 0.5) {
+            return bad(format!(
+                "max_step = {} (attendu entre 0 et la moitié de agent_height = {})",
+                self.max_step, self.agent_height
+            ));
         }
         let size = Vec2::from(self.max) - Vec2::from(self.min);
         if !(size.x > 0.0 && size.y > 0.0) {
@@ -133,8 +163,25 @@ impl PolyId {
 pub struct NavRoute {
     /// Départ (recalé sur le navmesh), coins, arrivée.
     pub points: Vec<Vec2>,
+    /// Hauteur du sol à chaque point.
+    pub heights: Vec<f32>,
     /// Régions traversées, dans l'ordre.
     pub polys: Vec<PolyId>,
+    /// Passages empruntés (échelle, saut, ascenseur), dans l'ordre.
+    pub links: Vec<RouteLink>,
+    /// Coût en mètres de marche à plat : dénivelé et passages compris.
+    pub cost: f32,
+    /// Colonnes de tuiles de la carte (pour [`Self::tiles`]).
+    pub(crate) columns: u32,
+}
+
+/// Passage emprunté par un chemin : il mène du point `at` au point `at + 1`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RouteLink {
+    /// Rang du point de départ du passage dans [`NavRoute::points`].
+    pub at: usize,
+    /// Le passage.
+    pub link: NavLinkDef,
 }
 
 impl NavRoute {
@@ -147,7 +194,11 @@ impl NavRoute {
     /// Tuiles traversées (triées, sans doublon).
     #[must_use]
     pub fn tiles(&self) -> Vec<u32> {
-        let set: BTreeSet<u32> = self.polys.iter().map(|p| p.tile()).collect();
+        let set: BTreeSet<u32> = self
+            .polys
+            .iter()
+            .map(|p| p.tile() % self.columns.max(1))
+            .collect();
         set.into_iter().collect()
     }
 }
@@ -159,8 +210,14 @@ pub struct NavStats {
     pub cells: usize,
     /// Cellules marchables.
     pub walkable_cells: usize,
-    /// Régions convexes.
+    /// Régions convexes, étages compris.
     pub regions: usize,
+    /// Régions portées par des solides (étages, escaliers, rampes).
+    pub level_regions: usize,
+    /// Solides connus.
+    pub solids: usize,
+    /// Passages utilisables (échelles, sauts, trajets d'ascenseur).
+    pub links: usize,
     /// Tuiles.
     pub tiles: usize,
     /// Obstacles connus.
@@ -171,22 +228,29 @@ pub struct NavStats {
 
 /// Le navmesh : grille marchable, régions, portails, obstacles dynamiques.
 pub struct NavMesh {
-    config: NavConfig,
-    origin: Vec2,
-    width: usize,
-    depth: usize,
-    tiles_x: usize,
-    tiles_z: usize,
-    ground: Arc<dyn Ground>,
-    ground_ok: Vec<bool>,
-    walkable: Vec<bool>,
-    region: Vec<u32>,
-    tiles: Vec<Vec<CellRect>>,
-    obstacles: BTreeMap<u64, Footprint>,
-    version: u64,
-    tiles_rebuilt: u64,
+    pub(crate) config: NavConfig,
+    pub(crate) origin: Vec2,
+    pub(crate) width: usize,
+    pub(crate) depth: usize,
+    pub(crate) tiles_x: usize,
+    pub(crate) tiles_z: usize,
+    pub(crate) ground: Arc<dyn Ground>,
+    pub(crate) ground_ok: Vec<bool>,
+    pub(crate) walkable: Vec<bool>,
+    pub(crate) region: Vec<u32>,
+    pub(crate) tiles: Vec<Vec<CellRect>>,
+    pub(crate) obstacles: BTreeMap<u64, Footprint>,
+    pub(crate) version: u64,
+    pub(crate) tiles_rebuilt: u64,
+    /// Phase 137 : solides, solides par tuile, étages par tuile, passages.
+    pub(crate) solids: BTreeMap<u64, NavSolid>,
+    pub(crate) solid_index: BTreeMap<u32, BTreeSet<u64>>,
+    pub(crate) levels: Vec<Option<Box<LevelTile>>>,
+    links: Vec<ResolvedLink>,
+    links_from: HashMap<PolyId, Vec<u32>>,
+    link_defs: Vec<NavLinkDef>,
     /// Phase 102 : corridors partagés et hiérarchie (caches, recalculables).
-    paths: CorridorCache,
+    pub(crate) paths: CorridorCache,
 }
 
 impl std::fmt::Debug for NavMesh {
@@ -199,12 +263,23 @@ impl std::fmt::Debug for NavMesh {
     }
 }
 
+/// Passage dont les deux bouts sont posés sur le navmesh.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ResolvedLink {
+    pub(crate) def: NavLinkDef,
+    pub(crate) from: NavPoint,
+    pub(crate) to: NavPoint,
+}
+
 #[derive(Clone, Copy)]
 struct Node {
     g: f32,
     parent: Option<PolyId>,
     entry: Vec2,
-    portal: (Vec2, Vec2),
+    /// Hauteur du point d'entrée (cartes à étages).
+    height: f32,
+    /// Passage emprunté pour entrer (`NONE` : portail).
+    link: u32,
     closed: bool,
 }
 
@@ -218,6 +293,21 @@ impl NavMesh {
         config: NavConfig,
         ground: Arc<dyn Ground>,
         obstacles: impl IntoIterator<Item = (u64, Footprint)>,
+    ) -> Result<Self, NavError> {
+        Self::build_with_levels(config, ground, obstacles, [], [])
+    }
+
+    /// Comme [`Self::build`], avec les solides du décor (étages, escaliers, murs) et les
+    /// passages (échelles, sauts, ascenseurs).
+    ///
+    /// # Errors
+    /// [`NavError::InvalidConfig`].
+    pub fn build_with_levels(
+        config: NavConfig,
+        ground: Arc<dyn Ground>,
+        obstacles: impl IntoIterator<Item = (u64, Footprint)>,
+        solids: impl IntoIterator<Item = (u64, NavSolid)>,
+        links: impl IntoIterator<Item = NavLinkDef>,
     ) -> Result<Self, NavError> {
         let (width, depth) = config.validate()?;
         let tc = config.tile_cells as usize;
@@ -245,16 +335,32 @@ impl NavMesh {
             obstacles: obstacles.into_iter().collect(),
             version: 1,
             tiles_rebuilt: 0,
+            solids: solids.into_iter().collect(),
+            solid_index: BTreeMap::new(),
+            levels: Vec::new(),
+            links: Vec::new(),
+            links_from: HashMap::new(),
+            link_defs: links.into_iter().collect(),
             paths: CorridorCache::default(),
         };
+        if !mesh.solids.is_empty() && (mesh.tiles_x * mesh.tiles_z) >> (31 - LOCAL_BITS) != 0 {
+            return Err(NavError::InvalidConfig(format!(
+                "{} tuiles : trop pour une carte à étages ; augmentez tile_cells ou cell_size",
+                mesh.tiles_x * mesh.tiles_z
+            )));
+        }
+        mesh.index_solids();
         mesh.tiles = vec![Vec::new(); mesh.tiles_x * mesh.tiles_z];
         let all: Vec<Footprint> = mesh.obstacles.values().copied().collect();
         for footprint in &all {
             mesh.rasterize(footprint, (0, 0, width, depth));
         }
+        let columns: Vec<u32> = mesh.solid_index.keys().copied().collect();
+        mesh.rebuild_levels(&columns);
         for t in 0..mesh.tiles.len() {
             mesh.build_regions(t);
         }
+        mesh.resolve_links();
         Ok(mesh)
     }
 
@@ -300,7 +406,10 @@ impl NavMesh {
         NavStats {
             cells: self.width * self.depth,
             walkable_cells: self.walkable.iter().filter(|w| **w).count(),
-            regions: self.tiles.iter().map(Vec::len).sum(),
+            regions: self.tiles.iter().map(Vec::len).sum::<usize>() + self.level_polys().count(),
+            level_regions: self.level_polys().count(),
+            solids: self.solids.len(),
+            links: self.links.len(),
             tiles: self.tiles.len(),
             obstacles: self.obstacles.len(),
             tiles_rebuilt: self.tiles_rebuilt,
@@ -310,11 +419,11 @@ impl NavMesh {
     /// Distance d'agrandissement des obstacles : rayon de l'agent + demi-diagonale de
     /// cellule (garantit qu'un agent dans une cellule marchable n'entre jamais dans
     /// l'empreinte d'un obstacle).
-    fn inflate(&self) -> f32 {
+    pub(crate) fn inflate(&self) -> f32 {
         self.config.agent_radius + self.config.cell_size * std::f32::consts::FRAC_1_SQRT_2
     }
 
-    fn cell_center(&self, x: usize, z: usize) -> Vec2 {
+    pub(crate) fn cell_center(&self, x: usize, z: usize) -> Vec2 {
         self.origin + (Vec2::new(x as f32, z as f32) + 0.5) * self.config.cell_size
     }
 
@@ -353,6 +462,9 @@ impl NavMesh {
     /// Rectangle de cellules d'une région (`None` si elle n'existe plus).
     #[must_use]
     pub fn rect(&self, poly: PolyId) -> Option<CellRect> {
+        if poly.tile() as usize >= self.tiles.len() {
+            return self.level_rect(poly);
+        }
         let local = (poly.0 & ((1 << LOCAL_BITS) - 1)) as usize;
         self.tiles.get(poly.tile() as usize)?.get(local).copied()
     }
@@ -370,9 +482,13 @@ impl NavMesh {
 
     /// Toutes les régions (pour l'affichage de débogage).
     pub fn polys(&self) -> impl Iterator<Item = PolyId> + '_ {
-        self.tiles.iter().enumerate().flat_map(|(t, rects)| {
-            (0..rects.len()).map(move |i| PolyId(((t as u32) << LOCAL_BITS) | i as u32))
-        })
+        self.tiles
+            .iter()
+            .enumerate()
+            .flat_map(|(t, rects)| {
+                (0..rects.len()).map(move |i| PolyId(((t as u32) << LOCAL_BITS) | i as u32))
+            })
+            .chain(self.level_polys())
     }
 
     /// Hauteur du sol en `p`.
@@ -381,7 +497,7 @@ impl NavMesh {
         self.ground.height(p.x, p.y)
     }
 
-    fn tile_bounds(&self, t: usize) -> (usize, usize, usize, usize) {
+    pub(crate) fn tile_bounds(&self, t: usize) -> (usize, usize, usize, usize) {
         let tc = self.config.tile_cells as usize;
         let (tx, tz) = (t % self.tiles_x, t / self.tiles_x);
         (
@@ -405,7 +521,15 @@ impl NavMesh {
         let z1 = (hi.y.max(0.0) as usize).min(bounds.3);
         for z in z0..z1 {
             for x in x0..x1 {
-                if footprint.contains(self.cell_center(x, z), inflate) {
+                let c = self.cell_center(x, z);
+                if footprint.contains(c, inflate)
+                    && (footprint.vertical.is_none()
+                        || footprint.blocks_height(
+                            self.ground.height(c.x, c.y),
+                            self.config.agent_height,
+                            self.config.max_step,
+                        ))
+                {
                     self.walkable[z * self.width + x] = false;
                 }
             }
@@ -450,7 +574,7 @@ impl NavMesh {
         self.tiles[t] = rects;
     }
 
-    fn tiles_touching(&self, min: Vec2, max: Vec2, out: &mut BTreeSet<u32>) {
+    pub(crate) fn tiles_touching(&self, min: Vec2, max: Vec2, out: &mut BTreeSet<u32>) {
         let size = self.config.tile_cells as f32 * self.config.cell_size;
         let lo = ((min - self.origin) / size).floor();
         let hi = ((max - self.origin) / size).floor();
@@ -517,37 +641,177 @@ impl NavMesh {
         dirty
     }
 
-    fn rebuild_tiles(&mut self, dirty: &BTreeSet<u32>) {
+    /// Obstacles qui touchent la tuile de bornes `bounds` (en cellules).
+    pub(crate) fn obstacles_near(&self, bounds: (usize, usize, usize, usize)) -> Vec<Footprint> {
         let inflate = self.inflate();
-        let size = self.config.tile_cells as f32 * self.config.cell_size;
+        let cs = self.config.cell_size;
+        let tmin = self.origin + Vec2::new(bounds.0 as f32, bounds.1 as f32) * cs;
+        let tmax = tmin + Vec2::splat(self.config.tile_cells as f32 * cs);
+        self.obstacles
+            .values()
+            .filter(|f| {
+                let (a, b) = f.aabb(inflate);
+                a.x <= tmax.x && b.x >= tmin.x && a.y <= tmax.y && b.y >= tmin.y
+            })
+            .copied()
+            .collect()
+    }
+
+    fn rebuild_tiles(&mut self, dirty: &BTreeSet<u32>) {
         for &t in dirty {
-            let t = t as usize;
-            let bounds = self.tile_bounds(t);
+            let bounds = self.tile_bounds(t as usize);
             let (x0, z0, x1, z1) = bounds;
             for z in z0..z1 {
                 let row = z * self.width;
                 self.walkable[row + x0..row + x1]
                     .copy_from_slice(&self.ground_ok[row + x0..row + x1]);
             }
-            let tmin = self.origin + Vec2::new(x0 as f32, z0 as f32) * self.config.cell_size;
-            let tmax = tmin + Vec2::splat(size);
-            let hits: Vec<Footprint> = self
-                .obstacles
-                .values()
-                .filter(|f| {
-                    let (a, b) = f.aabb(inflate);
-                    a.x <= tmax.x && b.x >= tmin.x && a.y <= tmax.y && b.y >= tmin.y
-                })
-                .copied()
-                .collect();
-            for f in &hits {
+            for f in &self.obstacles_near(bounds) {
                 self.rasterize(f, bounds);
             }
-            self.build_regions(t);
+        }
+        let columns: Vec<u32> = dirty.iter().copied().collect();
+        self.rebuild_levels(&columns);
+        for &t in dirty {
+            self.build_regions(t as usize);
             self.tiles_rebuilt += 1;
         }
         self.version += 1;
         self.paths.invalidate();
+        self.resolve_links();
+    }
+
+    /// Recalcule les étages de ces tuiles (en parallèle) et ferme les cellules du sol naturel
+    /// prises dans un solide.
+    fn rebuild_levels(&mut self, columns: &[u32]) {
+        if self.solids.is_empty() {
+            self.levels.clear();
+            return;
+        }
+        self.levels.resize(self.tiles.len(), None);
+        let scans = {
+            let mesh = &*self;
+            se_core::par_map(columns, 1, |_, t| mesh.scan_levels(*t as usize))
+        };
+        for (&t, (tile, blocked)) in columns.iter().zip(scans) {
+            self.levels[t as usize] = tile;
+            for cell in blocked {
+                self.walkable[cell] = false;
+            }
+        }
+    }
+
+    fn index_solids(&mut self) {
+        let mut index: BTreeMap<u32, BTreeSet<u64>> = BTreeMap::new();
+        for (key, solid) in &self.solids {
+            let mut tiles = BTreeSet::new();
+            self.solid_tiles(solid, &mut tiles);
+            for t in tiles {
+                index.entry(t).or_default().insert(*key);
+            }
+        }
+        self.solid_index = index;
+    }
+
+    /// Ajoute, déplace (`Some`) ou retire (`None`) des solides, puis reconstruit les tuiles
+    /// touchées. Renvoie ces tuiles (vide si rien n'a changé).
+    pub fn update_solids(
+        &mut self,
+        changes: impl IntoIterator<Item = (u64, Option<NavSolid>)>,
+    ) -> BTreeSet<u32> {
+        let mut dirty = BTreeSet::new();
+        for (key, solid) in changes {
+            if self.solids.get(&key) == solid.as_ref() {
+                continue;
+            }
+            let old = match solid {
+                Some(s) => {
+                    self.solid_tiles(&s, &mut dirty);
+                    self.solids.insert(key, s)
+                }
+                None => self.solids.remove(&key),
+            };
+            if let Some(old) = old {
+                self.solid_tiles(&old, &mut dirty);
+            }
+        }
+        if !dirty.is_empty() {
+            self.index_solids();
+            self.rebuild_tiles(&dirty);
+        }
+        dirty
+    }
+
+    /// Passages déclarés.
+    #[must_use]
+    pub fn links(&self) -> &[NavLinkDef] {
+        &self.link_defs
+    }
+
+    /// Passages déclarés dont un bout n'est pas sur le navmesh (mal placés, ou bouchés).
+    #[must_use]
+    pub fn broken_links(&self) -> Vec<NavLinkDef> {
+        self.link_defs
+            .iter()
+            .filter(|d| !self.links.iter().any(|l| l.def == **d))
+            .copied()
+            .collect()
+    }
+
+    pub(crate) fn resolved_links(&self) -> &[ResolvedLink] {
+        &self.links
+    }
+
+    /// Remplace les passages. Renvoie les tuiles des passages ajoutés ou retirés (vide si
+    /// rien n'a changé).
+    pub fn set_links(&mut self, links: &[NavLinkDef]) -> BTreeSet<u32> {
+        let mut dirty = BTreeSet::new();
+        if self.link_defs == links {
+            return dirty;
+        }
+        for (list, other) in [(&self.link_defs[..], links), (links, &self.link_defs[..])] {
+            for link in list.iter().filter(|l| !other.contains(l)) {
+                for end in [link.from, link.to] {
+                    let p = Vec2::new(end.x, end.z);
+                    self.tiles_touching(p, p, &mut dirty);
+                }
+            }
+        }
+        self.link_defs = links.to_vec();
+        self.version += 1;
+        self.paths.invalidate();
+        self.resolve_links();
+        dirty
+    }
+
+    /// Pose les bouts des passages sur les régions courantes.
+    fn resolve_links(&mut self) {
+        self.links.clear();
+        self.links_from.clear();
+        for def in &self.link_defs {
+            if def.max_radius > 0.0 && self.config.agent_radius > def.max_radius {
+                continue;
+            }
+            let (Some(from), Some(to)) = (
+                self.locate(def.from, LINK_SNAP_RADIUS),
+                self.locate(def.to, LINK_SNAP_RADIUS),
+            ) else {
+                continue;
+            };
+            // Un bout tombé à un autre étage : passage inutilisable.
+            if (from.height - def.from.y).abs() > 1.0 || (to.height - def.to.y).abs() > 1.0 {
+                continue;
+            }
+            self.links_from
+                .entry(from.poly)
+                .or_default()
+                .push(self.links.len() as u32);
+            self.links.push(ResolvedLink {
+                def: *def,
+                from,
+                to,
+            });
+        }
     }
 
     /// Appelle `f(voisine, a, b)` pour chaque portail de la région : segment `[a, b]`
@@ -556,6 +820,10 @@ impl NavMesh {
         let Some(r) = self.rect(poly) else {
             return;
         };
+        if self.has_levels() {
+            self.for_each_level_portal(poly, r, &mut f);
+            return;
+        }
         let (w, cs, o) = (self.width, self.config.cell_size, self.origin);
         let (x0, z0, x1, z1) = (r.x0 as usize, r.z0 as usize, r.x1 as usize, r.z1 as usize);
         // Côtés verticaux (X fixe) : balayage le long de Z.
@@ -713,21 +981,36 @@ impl NavMesh {
         self.paths.stats()
     }
 
-    fn endpoints(&self, from: Vec2, to: Vec2) -> Result<(Vec2, Vec2, PolyId, PolyId), NavError> {
-        let start = self.snap(from)?;
-        let goal = self.snap(to)?;
-        let (Some(sp), Some(gp)) = (self.poly_at(start), self.poly_at(goal)) else {
-            return Err(NavError::NotWalkable {
-                x: from.x,
-                z: from.y,
-                radius: 4.0,
-            });
-        };
-        Ok((start, goal, sp, gp))
+    /// Pose les extrémités d'un chemin : `y` à `None` = sol naturel.
+    fn endpoint(&self, p: Vec2, y: Option<f32>) -> Result<NavPoint, NavError> {
+        if let Some(y) = y.filter(|_| self.has_levels()) {
+            if self.cell_of(p).is_none() {
+                return Err(self.out_of_bounds(p));
+            }
+            return self
+                .locate(Vec3::new(p.x, y, p.y), SNAP_RADIUS)
+                .ok_or(NavError::NotWalkable {
+                    x: p.x,
+                    z: p.y,
+                    radius: SNAP_RADIUS,
+                });
+        }
+        let position = self.snap(p)?;
+        let poly = self.poly_at(position).ok_or(NavError::NotWalkable {
+            x: p.x,
+            z: p.y,
+            radius: SNAP_RADIUS,
+        })?;
+        Ok(NavPoint {
+            position,
+            height: self.height(position),
+            poly,
+            rank: 0,
+        })
     }
 
-    /// Chemin le plus court (approché) de `from` à `to`. Les extrémités sont recalées sur
-    /// le navmesh.
+    /// Chemin le plus court (approché) de `from` à `to`, au niveau du sol naturel. Les
+    /// extrémités sont recalées sur le navmesh.
     ///
     /// Phase 102 : le corridor (suite de régions) est cherché entre les centres de la
     /// cellule de départ et de celle d'arrivée, par la hiérarchie de grappes (HPA*) pour un
@@ -737,41 +1020,88 @@ impl NavMesh {
     /// # Errors
     /// Point hors zone ou non marchable, ou points non reliés.
     pub fn find_path(&self, from: Vec2, to: Vec2) -> Result<NavRoute, NavError> {
-        let (start, goal, sp, gp) = self.endpoints(from, to)?;
-        if sp == gp {
-            return Ok(NavRoute {
-                points: vec![start, goal],
-                polys: vec![sp],
-            });
-        }
-        let (Some(sc), Some(gc)) = (self.cell_of(start), self.cell_of(goal)) else {
-            return Err(self.out_of_bounds(start));
+        self.route(
+            self.endpoint(from, None)?,
+            self.endpoint(to, None)?,
+            LinkMask::ALL,
+        )
+    }
+
+    /// Phase 137 : chemin entre deux points du monde, à n'importe quel étage, par les
+    /// passages permis (`allowed`).
+    ///
+    /// # Errors
+    /// Point hors zone ou sans sol proche, ou points non reliés.
+    pub fn find_path_3d(
+        &self,
+        from: Vec3,
+        to: Vec3,
+        allowed: LinkMask,
+    ) -> Result<NavRoute, NavError> {
+        self.route(
+            self.endpoint(Vec2::new(from.x, from.z), Some(from.y))?,
+            self.endpoint(Vec2::new(to.x, to.z), Some(to.y))?,
+            allowed,
+        )
+    }
+
+    /// Clé d'un sol dans le cache de corridors : cellule et rang dans la colonne.
+    fn spot_key(&self, p: &NavPoint) -> Result<(u64, Vec2), NavError> {
+        let (x, z) = self
+            .cell_of(p.position)
+            .ok_or_else(|| self.out_of_bounds(p.position))?;
+        Ok((
+            (z * self.width + x) as u64 | (u64::from(p.rank) << 32),
+            self.cell_center(x, z),
+        ))
+    }
+
+    fn route(
+        &self,
+        start: NavPoint,
+        goal: NavPoint,
+        allowed: LinkMask,
+    ) -> Result<NavRoute, NavError> {
+        let single = |poly| CorridorPath {
+            polys: vec![poly],
+            links: Vec::new(),
         };
-        let key = (
-            (sc.1 * self.width + sc.0) as u32,
-            (gc.1 * self.width + gc.0) as u32,
-        );
+        if start.poly == goal.poly {
+            return Ok(self.build_route(start, goal, &single(start.poly)));
+        }
+        let ((a_key, a), (b_key, b)) = (self.spot_key(&start)?, self.spot_key(&goal)?);
+        // Sans passage, le masque ne change rien : une seule entrée de cache.
+        let mask = if self.links.is_empty() { 0 } else { allowed.0 };
+        let key = (a_key | (u64::from(mask) << 56), b_key);
         let corridor = match self.paths.get(key) {
             Some(c) => c,
             None => {
-                let (a, b) = (start, goal);
-                let c = self.corridor(sp, gp, a, b);
+                let from = NavPoint {
+                    position: a,
+                    ..start
+                };
+                let to = NavPoint {
+                    position: b,
+                    ..goal
+                };
+                let c = self.corridor(&from, &to, allowed);
                 self.paths.put(key, c.clone());
                 c
             }
         };
         match corridor {
-            Ok(polys) => {
-                let portals = self.corridor_portals(&polys);
-                Ok(self.funnel_route(start, goal, polys.to_vec(), portals))
-            }
-            Err(explored) => Err(NavError::NoPath {
-                from_x: from.x,
-                from_z: from.y,
-                to_x: to.x,
-                to_z: to.y,
-                explored,
-            }),
+            Ok(path) => Ok(self.build_route(start, goal, &path)),
+            Err(explored) => Err(self.no_path(&start, &goal, explored)),
+        }
+    }
+
+    fn no_path(&self, from: &NavPoint, to: &NavPoint, explored: usize) -> NavError {
+        NavError::NoPath {
+            from_x: from.position.x,
+            from_z: from.position.y,
+            to_x: to.position.x,
+            to_z: to.position.y,
+            explored,
         }
     }
 
@@ -781,36 +1111,28 @@ impl NavMesh {
     /// # Errors
     /// Comme [`Self::find_path`].
     pub fn find_path_direct(&self, from: Vec2, to: Vec2) -> Result<NavRoute, NavError> {
-        let (start, goal, sp, gp) = self.endpoints(from, to)?;
-        if sp == gp {
-            return Ok(NavRoute {
-                points: vec![start, goal],
-                polys: vec![sp],
-            });
-        }
-        match self.astar(sp, gp, start, goal, None) {
-            Ok((polys, portals)) => Ok(self.funnel_route(start, goal, polys, portals)),
-            Err(explored) => Err(NavError::NoPath {
-                from_x: from.x,
-                from_z: from.y,
-                to_x: to.x,
-                to_z: to.y,
-                explored,
-            }),
+        let (start, goal) = (self.endpoint(from, None)?, self.endpoint(to, None)?);
+        match self.astar(&start, &goal, LinkMask::ALL, None) {
+            Ok(path) => Ok(self.build_route(start, goal, &path)),
+            Err(explored) => Err(self.no_path(&start, &goal, explored)),
         }
     }
 
-    /// Corridor de `sp` (point `a`) à `gp` (point `b`) : pur, même entrée, même sortie.
-    fn corridor(&self, sp: PolyId, gp: PolyId, a: Vec2, b: Vec2) -> Corridor {
+    /// Corridor de `from` à `to` : pur, même entrée, même sortie.
+    fn corridor(&self, from: &NavPoint, to: &NavPoint, allowed: LinkMask) -> Corridor {
         let tiles_x = self.tiles_x as i64;
-        let (ta, tb) = (i64::from(sp.tile()), i64::from(gp.tile()));
+        let n = self.column_count();
+        let (ta, tb) = (
+            i64::from(from.poly.tile() % n),
+            i64::from(to.poly.tile() % n),
+        );
         let far = (ta % tiles_x - tb % tiles_x)
             .abs()
             .max((ta / tiles_x - tb / tiles_x).abs())
             >= 2;
         if far {
             let h = self.paths.hierarchy(self);
-            if let (Some(ca), Some(cb)) = (h.cluster_of(sp), h.cluster_of(gp)) {
+            if let (Some(ca), Some(cb)) = (h.cluster_of(from.poly), h.cluster_of(to.poly)) {
                 // Grappes non reliées = régions non reliées : inutile de chercher plus loin.
                 let path = h.cluster_path(ca, cb).ok_or(0usize)?;
                 self.paths
@@ -818,58 +1140,69 @@ impl NavMesh {
                     .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 let mask = h.corridor_mask(&path);
                 let allow = |p: PolyId| h.cluster_of(p).is_some_and(|c| mask[c as usize]);
-                if let Ok((polys, _)) = self.astar(sp, gp, a, b, Some(&allow)) {
-                    return Ok(polys.into());
+                if let Ok(path) = self.astar(from, to, allowed, Some(&allow)) {
+                    return Ok(path.into());
                 }
             }
         }
-        self.astar(sp, gp, a, b, None)
-            .map(|(polys, _)| polys.into())
+        self.astar(from, to, allowed, None).map(Into::into)
     }
 
-    /// Portails entre régions consécutives d'un corridor (le plus long s'il y en a plusieurs).
-    fn corridor_portals(&self, polys: &[PolyId]) -> Vec<(Vec2, Vec2)> {
-        polys
-            .windows(2)
-            .map(|w| {
-                let mut best: Option<(Vec2, Vec2)> = None;
-                self.for_each_portal(w[0], |next, a, b| {
-                    if next == w[1] && best.is_none_or(|(p, q)| a.distance(b) > p.distance(q)) {
-                        best = Some((a, b));
-                    }
-                });
-                best.unwrap_or_else(|| {
-                    let c = (self.poly_center(w[0]) + self.poly_center(w[1])) * 0.5;
-                    (c, c)
-                })
-            })
-            .collect()
+    /// Portail entre deux régions qui se touchent (le plus long s'il y en a plusieurs).
+    fn portal_between(&self, from: PolyId, to: PolyId) -> (Vec2, Vec2) {
+        let mut best: Option<(Vec2, Vec2)> = None;
+        self.for_each_portal(from, |next, a, b| {
+            if next == to && best.is_none_or(|(p, q)| a.distance(b) > p.distance(q)) {
+                best = Some((a, b));
+            }
+        });
+        best.unwrap_or_else(|| {
+            let c = (self.poly_center(from) + self.poly_center(to)) * 0.5;
+            (c, c)
+        })
     }
 
-    /// A* sur les régions (limité à `allow` s'il est donné). Renvoie les régions et les
-    /// portails traversés, ou le nombre d'expansions en cas d'échec.
-    #[allow(clippy::type_complexity)]
+    /// Coût d'un déplacement à pied entre deux points d'un même tronçon.
+    fn walk_cost(&self, a: Vec2, ya: f32, b: Vec2, yb: f32) -> f32 {
+        a.distance(b) + (yb - ya).abs() * CLIMB_COST
+    }
+
+    /// A* sur les régions (limité à `allow` s'il est donné), par les portails et les
+    /// passages permis. Renvoie le corridor, ou le nombre d'expansions en cas d'échec.
     fn astar(
         &self,
-        sp: PolyId,
-        gp: PolyId,
-        start: Vec2,
-        goal: Vec2,
+        from: &NavPoint,
+        to: &NavPoint,
+        allowed: LinkMask,
         allow: Option<&dyn Fn(PolyId) -> bool>,
-    ) -> Result<(Vec<PolyId>, Vec<(Vec2, Vec2)>), usize> {
+    ) -> Result<CorridorPath, usize> {
+        let levels = self.has_levels();
+        let goal = to.position;
+        // Distance à vol d'oiseau : jamais plus que le vrai coût.
+        let guess = |p: Vec2, y: f32| {
+            if levels {
+                Vec3::new(p.x, y, p.y).distance(to.world())
+            } else {
+                p.distance(goal)
+            }
+        };
         let mut nodes: HashMap<PolyId, Node> = HashMap::new();
         let mut open: BinaryHeap<std::cmp::Reverse<(u32, PolyId)>> = BinaryHeap::new();
         nodes.insert(
-            sp,
+            from.poly,
             Node {
                 g: 0.0,
                 parent: None,
-                entry: start,
-                portal: (start, start),
+                entry: from.position,
+                height: from.height,
+                link: NONE,
                 closed: false,
             },
         );
-        open.push(std::cmp::Reverse((start.distance(goal).to_bits(), sp)));
+        open.push(std::cmp::Reverse((
+            guess(from.position, from.height).to_bits(),
+            from.poly,
+        )));
         let mut expansions = 0;
         let mut found = false;
         while let Some(std::cmp::Reverse((_, poly))) = open.pop() {
@@ -880,8 +1213,8 @@ impl NavMesh {
                 continue;
             }
             node.closed = true;
-            let (g, entry) = (node.g, node.entry);
-            if poly == gp {
+            let (g, entry, height) = (node.g, node.entry, node.height);
+            if poly == to.poly {
                 found = true;
                 break;
             }
@@ -889,64 +1222,165 @@ impl NavMesh {
             if expansions > MAX_EXPANSIONS {
                 break;
             }
-            self.for_each_portal(poly, |next, a, b| {
-                if allow.is_some_and(|ok| !ok(next)) {
-                    return;
-                }
-                let mid = (a + b) * 0.5;
-                // Point d'entrée : le point du portail le plus proche de la droite
-                // entrée → but, borné au segment (meilleure estimation qu'un milieu).
-                let cross = closest_on_segment(a, b, entry, goal).unwrap_or(mid);
-                let ng = g + entry.distance(cross);
-                let better = nodes.get(&next).is_none_or(|n| !n.closed && ng < n.g);
-                if better {
+            let mut reach = |next: PolyId, ng: f32, cross: Vec2, y: f32, link: u32| {
+                if nodes.get(&next).is_none_or(|n| !n.closed && ng < n.g) {
                     nodes.insert(
                         next,
                         Node {
                             g: ng,
                             parent: Some(poly),
                             entry: cross,
-                            portal: (a, b),
+                            height: y,
+                            link,
                             closed: false,
                         },
                     );
-                    let f = ng + cross.distance(goal);
+                    let f = ng + guess(cross, y);
                     open.push(std::cmp::Reverse((f.to_bits(), next)));
                 }
+            };
+            self.for_each_portal(poly, |next, a, b| {
+                if allow.is_some_and(|ok| !ok(next)) {
+                    return;
+                }
+                // Point d'entrée : le point du portail le plus proche de la droite
+                // entrée → but, borné au segment (meilleure estimation qu'un milieu).
+                let cross = closest_on_segment(a, b, entry, goal).unwrap_or((a + b) * 0.5);
+                let (y, ng) = if levels {
+                    let y = self.poly_height(next, cross);
+                    (y, g + self.walk_cost(entry, height, cross, y))
+                } else {
+                    (0.0, g + entry.distance(cross))
+                };
+                reach(next, ng, cross, y, NONE);
             });
+            for &i in self.links_from.get(&poly).into_iter().flatten() {
+                let link = &self.links[i as usize];
+                if !allowed.allows(link.def.kind) || allow.is_some_and(|ok| !ok(link.to.poly)) {
+                    continue;
+                }
+                let walk = self.walk_cost(entry, height, link.from.position, link.from.height);
+                let cost = link
+                    .def
+                    .cost
+                    .max(link.from.world().distance(link.to.world()));
+                reach(
+                    link.to.poly,
+                    g + walk + cost,
+                    link.to.position,
+                    link.to.height,
+                    i,
+                );
+            }
         }
         if !found {
             return Err(expansions);
         }
         // Corridor : de l'arrivée vers le départ.
-        let mut polys = vec![gp];
-        let mut portals = Vec::new();
-        let mut cur = gp;
+        let mut polys = vec![to.poly];
+        let mut entries = Vec::new();
+        let mut cur = to.poly;
         while let Some(node) = nodes.get(&cur) {
             let Some(parent) = node.parent else {
                 break;
             };
-            portals.push(node.portal);
+            entries.push(node.link);
             polys.push(parent);
             cur = parent;
         }
         polys.reverse();
-        portals.reverse();
-        Ok((polys, portals))
+        entries.reverse();
+        let links = entries
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| **l != NONE)
+            .map(|(i, l)| (i as u32, *l))
+            .collect();
+        Ok(CorridorPath { polys, links })
+    }
+
+    /// Chemin le long d'un corridor : un entonnoir par tronçon à pied, un point de départ et
+    /// un point d'arrivée par passage.
+    fn build_route(&self, start: NavPoint, goal: NavPoint, path: &CorridorPath) -> NavRoute {
+        let mut route = NavRoute {
+            points: Vec::new(),
+            heights: Vec::new(),
+            polys: path.polys.clone(),
+            links: Vec::new(),
+            cost: 0.0,
+            columns: self.column_count(),
+        };
+        let mut from = start;
+        let mut first = 0usize;
+        for &(i, link) in &path.links {
+            let i = i as usize;
+            let link = &self.links[link as usize];
+            self.walk_leg(from, link.from, &path.polys[first..=i], &mut route);
+            route.links.push(RouteLink {
+                at: route.points.len() - 1,
+                link: NavLinkDef {
+                    from: link.from.world(),
+                    to: link.to.world(),
+                    ..link.def
+                },
+            });
+            route.cost += link.def.cost;
+            from = link.to;
+            first = i + 1;
+        }
+        self.walk_leg(from, goal, &path.polys[first..], &mut route);
+        route
+    }
+
+    /// Ajoute au chemin le tronçon à pied `from → to` le long de `polys`.
+    fn walk_leg(&self, from: NavPoint, to: NavPoint, polys: &[PolyId], route: &mut NavRoute) {
+        let points = if polys.len() <= 1 {
+            vec![from.position, to.position]
+        } else {
+            self.funnel_points(from.position, to.position, polys)
+        };
+        let last = points.len() - 1;
+        let mut region = 0;
+        let mut previous: Option<(Vec2, f32)> = None;
+        for (i, p) in points.into_iter().enumerate() {
+            let y = if i == 0 {
+                from.height
+            } else if i == last {
+                to.height
+            } else if self.has_levels() {
+                // Les coins suivent le corridor : première région qui touche le point.
+                let eps = self.config.cell_size * 0.35;
+                while region + 1 < polys.len()
+                    && !self
+                        .rect_world(polys[region])
+                        .is_some_and(|(a, b)| p.cmpge(a - eps).all() && p.cmple(b + eps).all())
+                {
+                    region += 1;
+                }
+                self.poly_height(polys[region], p)
+            } else {
+                self.height(p)
+            };
+            if let Some((q, yq)) = previous {
+                route.cost += if self.has_levels() {
+                    self.walk_cost(q, yq, p, y)
+                } else {
+                    q.distance(p)
+                };
+            }
+            previous = Some((p, y));
+            route.points.push(p);
+            route.heights.push(y);
+        }
     }
 
     /// Entonnoir le long d'un corridor.
-    fn funnel_route(
-        &self,
-        start: Vec2,
-        goal: Vec2,
-        polys: Vec<PolyId>,
-        portals: Vec<(Vec2, Vec2)>,
-    ) -> NavRoute {
+    fn funnel_points(&self, start: Vec2, goal: Vec2, polys: &[PolyId]) -> Vec<Vec2> {
         let shrink = self.config.cell_size * 0.3;
-        let mut funnel = Vec::with_capacity(portals.len() + 2);
+        let mut funnel = Vec::with_capacity(polys.len() + 1);
         funnel.push((start, start));
-        for (w, (p, q)) in polys.windows(2).zip(portals) {
+        for w in polys.windows(2) {
+            let (p, q) = self.portal_between(w[0], w[1]);
             let (ca, cb) = (self.poly_center(w[0]), self.poly_center(w[1]));
             let dir = cb - ca;
             let len = p.distance(q);
@@ -962,10 +1396,7 @@ impl NavMesh {
             }
         }
         funnel.push((goal, goal));
-        NavRoute {
-            points: string_pull(&funnel),
-            polys,
-        }
+        string_pull(&funnel)
     }
 
     fn poly_center(&self, poly: PolyId) -> Vec2 {

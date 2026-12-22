@@ -804,3 +804,14 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Couleur des métaux | Calculée depuis l'indice optique complexe et l'œil standard CIE 1931, jamais réglée à la main | Critère de la phase |
 | Couleur des autres matériaux | Mesurée quand elle existe, sinon estimée et signalée | Peu de matériaux courants ont un indice publié |
 | Sources | Données libres, avec licence notée par source ; MatWeb et compilations du NIST exclus | Redistribution interdite |
+
+## Navigation à étages (phase 137)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Source des étages | Les colliders fixes (et `NavSurface` pour un décor sans collision) sont lus comme des solides ; aucun maillage de navigation à dessiner | Un débutant pose ses murs et ses dalles, les PNJ suivent |
+| Couche du sol | Inchangée ; les étages s'ajoutent tuile par tuile, là où il y a des solides | Une ville sans étage garde ses chemins et ses temps de calcul |
+| Tailles d'agent | Un maillage par taille déclarée (`AgentSize`) | Exact et simple à lire ; un seul maillage avec des largeurs par portail serait plus court en mémoire, mais plus lent à chaque recherche |
+| Escalier ou ascenseur | Chaque agent compare la durée : 1 m de montée coûte 2,2 m de marche, l'attente dépend du nombre de personnes devant la cabine | La foule se répartit sans règle écrite à la main |
+| Portes et cabines | Corps cinématiques dont l'état est dans des composants, pilotés à pas fixe par la navigation | Même résultat à chaque exécution, sauvegarde et réplication gratuites |
+| Dépendances | `se_nav` dépend de `se_physics` pour lire `Collider3d` | Une seule description de la forme d'un objet |
