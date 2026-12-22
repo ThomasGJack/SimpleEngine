@@ -296,7 +296,7 @@ async function connectToken(adminPort, transport) {
 async function scenario({ label, udp, transports, check, extra = "", secure = false, args = [], play, walk = true }) {
   const config = serverConfig(label, udp, extra);
   const env = { ...process.env };
-  const serverArgs = ["--config", config, "--headless", "--seconds", "90", ...args];
+  const serverArgs = ["--config", config, "--headless", "--seconds", `${90 * patience}`, ...args];
   const adminPort = udp + 9;
   if (secure) {
     env.SE_NET_KEY = randomBytes(32).toString("hex");
