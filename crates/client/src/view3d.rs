@@ -1232,7 +1232,7 @@ fn rare_entities(world: &mut World, registry: &ComponentRegistry) -> Vec<Entity>
     list.into_iter().map(|(_, _, e)| e).collect()
 }
 
-fn to_render_camera(transform: &Transform3d, camera: &se_ecs::Camera3d) -> Camera3d {
+pub(crate) fn to_render_camera(transform: &Transform3d, camera: &se_ecs::Camera3d) -> Camera3d {
     let target = camera
         .target
         .unwrap_or_else(|| transform.translation + transform.forward());
@@ -1510,6 +1510,28 @@ pub fn render_offscreen_path_traced(
 ) -> Result<se_render::ImageData> {
     offscreen_frame(renderer, size, engine, models, view, true, |r, f| {
         r.render_3d_path_traced(f, settings)
+    })
+}
+
+/// Phase 149 : rend la scène en temps réel et en image de référence, et mesure l'écart.
+///
+/// # Errors
+/// Ray tracing indisponible (avec la raison), modèle introuvable, erreur GPU.
+pub fn compare_offscreen(
+    renderer: &mut OffscreenRenderer,
+    size: (u32, u32),
+    engine: &mut se_core::Engine,
+    models: &mut SceneModels,
+    view: (Option<Vec3>, Option<Vec3>),
+    settings: se_render::PathTraceSettings,
+) -> Result<se_render::ReferenceReport> {
+    // Zones listées de taille comparable quelle que soit la définition.
+    let compare = se_render::CompareSettings {
+        region_size: (size.1 / 9).max(16),
+        ..se_render::CompareSettings::default()
+    };
+    offscreen_frame(renderer, size, engine, models, view, true, |r, f| {
+        r.compare_with_reference(f, settings, compare)
     })
 }
 

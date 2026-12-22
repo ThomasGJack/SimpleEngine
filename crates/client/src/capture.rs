@@ -166,6 +166,24 @@ impl Capturer {
             renderer.set_overlay(camera, hud);
             // Phase 24 : capture path tracée si l'outil l'a demandé.
             let image = match engine.world.remove_resource::<se_ecs::PathTraceRequest>() {
+                Some(pt) if pt.compare => {
+                    let report = view3d::compare_offscreen(
+                        renderer,
+                        size,
+                        engine,
+                        &mut self.models,
+                        view,
+                        se_render::PathTraceSettings {
+                            samples: pt.samples,
+                            bounces: pt.bounces,
+                        },
+                    )
+                    .map_err(|e| format!("comparaison impossible : {e:#}"))?;
+                    engine
+                        .world
+                        .insert_resource(reference_comparison(&report).map_err(|e| e.to_string())?);
+                    Ok(report.realtime)
+                }
                 Some(pt) => view3d::render_offscreen_path_traced(
                     renderer,
                     size,
@@ -231,7 +249,11 @@ impl Capturer {
         .map_err(|e| format!("{e:#}"))?;
         let scene_sprites = sprites.len();
         let aspect = size.0 as f32 / size.1 as f32;
+        let script_view = se_script_api::camera::view_2d(&mut engine.world, alpha);
         let camera = match (request.center, request.view_height) {
+            (None, None) if let Some((center, height)) = script_view => {
+                Camera2d::new(center, height)
+            }
             (Some(c), Some(h)) => Camera2d::new(Vec2::from(c), h),
             _ => {
                 let (min, max) = sprite_bounds(&sprites[..scene_sprites])
@@ -268,6 +290,40 @@ impl Capturer {
     }
 }
 
+/// Phase 149 : résultat d'une comparaison, sous la forme lue par l'outil MCP.
+fn reference_comparison(
+    report: &se_render::ReferenceReport,
+) -> Result<se_ecs::ReferenceComparison, se_render::RenderError> {
+    let c = &report.comparison;
+    let stats = report.reference.stats;
+    Ok(se_ecs::ReferenceComparison {
+        reference_png: report.reference.image.to_png()?,
+        heatmap_png: c.heatmap.to_png()?,
+        difference: c.mean,
+        difference_p95: c.p95,
+        visible_share: c.visible,
+        luminance_ratio: c.luminance_ratio,
+        exposure_ev: report.reference.exposure_ev,
+        regions: c
+            .regions
+            .iter()
+            .map(|r| se_ecs::ReferenceRegion {
+                rect: [r.x, r.y, r.width, r.height],
+                difference: r.difference,
+                direction: r.direction().to_owned(),
+                reference_luminance: r.reference_luminance,
+                realtime_luminance: r.test_luminance,
+            })
+            .collect(),
+        samples: report.reference.samples,
+        instances: stats.instances,
+        emitters: stats.emitters,
+        lights: stats.lights,
+        skipped: stats.skipped,
+        simplified: stats.simplified,
+    })
+}
+
 /// Phase 24 : capacités du GPU (ray tracing) pour l'outil MCP `get_render_capabilities`.
 #[must_use]
 pub fn gpu_capabilities(gpu: &se_render::GpuContext) -> se_ecs::GpuCapabilities {
@@ -275,7 +331,7 @@ pub fn gpu_capabilities(gpu: &se_render::GpuContext) -> se_ecs::GpuCapabilities 
     se_ecs::GpuCapabilities {
         adapter: gpu.adapter_summary(),
         ray_query: rt.ray_query,
-        path_tracing: rt.vertex_return,
+        path_tracing: rt.ray_query,
         reason: rt.reason,
     }
 }

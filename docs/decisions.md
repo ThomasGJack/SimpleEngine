@@ -38,6 +38,9 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 |---|---|---|
 | Langage | Luau via `mlua` | Syntaxe Lua connue, typage optionnel, sandbox intégrée, très connu des IA |
 | Règle | L'état vit dans l'ECS, jamais dans Luau | Hot reload sans perte |
+| Événements (phase 135) | Fonctions nommées (`on_enter`, `timer.after(2, "close")`), jamais de fonction Luau gardée ; pas de `wait()` qui suspend un script | Une fonction ou une coroutine en attente serait perdue au rechargement et ne se sauvegarde pas |
+| Zones | Composant `Zone` testé sur la position des entités, sans rapier | Les joueurs réseau n'ont pas de corps physique ; marche en 2D, en 3D et sans physique |
+| Ordre d'un tick de scripts | `on_start`, événements et messages, minuteries, `on_tick` ; un message est reçu au tick suivant | Déterministe, aucune boucle infinie de messages |
 
 ## Éditeur et IA
 
@@ -723,6 +726,10 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 |---|---|---|
 | Langage des briques | Tout en Rust ; une brique existante n'est reprise que si elle est en Rust, très bonne et modifiable pour SE | Choix du mainteneur |
 | Lumière, physique, ragdolls | Calcul fondé sur les lois physiques, comparé à une référence (phases 149 et 150), puis optimisé à fond sans changer le résultat au-delà du seuil d'écart | Exigence du mainteneur : rendu réaliste et cohérent, puis le plus rapide possible |
+| Formules de matériau (phase 149) | Un seul modèle, `brdf.wgsl`, pour le temps réel et la référence : GGX, Smith corrélé, rebonds entre microfacettes par une table d'énergie calculée d'avance | Sans formules communes, un écart entre les deux images ne dit rien ; la table est plus juste qu'une formule ajustée (0,7 % d'erreur) |
+| Atténuation des lampes (phase 149) | 1/d² exact dans les deux rendus, borné à 5 cm ; la portée éteint la lampe en temps réel seulement | Loi physique ; l'extinction à la portée sert à ne calculer que les lampes proches |
+| Mesure d'écart d'image (phase 149) | Méthode FLIP réécrite en Rust d'après l'article de 2020, sans dépendance | Proche de ce que voit un joueur, contrairement à une différence de pixels |
+| Caustiques de la référence (phase 149) | Reflets de lampes et de soleil après un rebond mat floutés (rugosité 0,35 au moins), énergie gardée | Sans cela, l'image garde des points blancs même après des milliers d'échantillons |
 | Données des matériaux | Une seule bibliothèque pour la lumière, la physique et le son (phases 152 et 153) ; valeurs mesurées, avec unité et source, tirées de données libres ; une valeur inconnue reste marquée inconnue | MatWeb interdit la redistribution, et les compilations du NIST sont sous droits |
 | Chaleur, électricité, pression | Simulées par zones, objets et réseaux avec les lois réelles (phases 154 à 156), décidées au serveur ; pas de simulation de fluide complète dans tout le monde | Trop coûteux en temps réel avec 1000 joueurs ; les résultats utiles au jeu restent justes |
 | Compatibilité | Un projet ancien doit s'ouvrir et se jouer avec une version plus récente (phase 157) | Des jeux seront vendus et doivent durer |
@@ -736,6 +743,10 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Voix | Opus par une bibliothèque Rust (phase 130), à la place de l'ADPCM maison | Moins de débit à qualité égale |
 | Texte | Mise en forme par une bibliothèque Rust (phase 143) | Écritures arabe, hébraïque et indiennes |
 | Mobile | Android et iOS deviennent des plateformes officielles (phase 147) | Objectif du moteur |
+| API Luau | Une seule table décrit chaque fonction (types, explication, exemple) ; complétion, fichier `.d.luau`, wiki, MCP et tests en sortent. Les nouvelles fonctions prennent des arguments à la suite, contrôlés avant l'appel ; les services de gameplay gardent leur table d'arguments, partagée avec le MCP (phase 136) | Une documentation écrite à part finit fausse ; un débutant lit `camera.follow(self)` sans aide |
+| Réseau des scripts | Messages `net.*` sur le canal d'extension existant, expéditeur donné par la connexion, 32 messages par joueur et par tick ; rien ne passe par `message.*` (préfixe `net:` réservé) (phase 136) | Un client ne peut ni usurper un joueur ni déclencher un message interne du serveur |
+| Poussée et impulsion | `physics.push` ajoute une vitesse, quelle que soit la masse ; `physics.impulse` donne une quantité de mouvement (N·s) (phase 136) | Un débutant règle un saut en m/s ; la version physique reste disponible |
+| Navigation des scripts | `nav.go_to` construit seul le maillage des chemins s'il n'existe pas (phase 136) | Marche dès le premier essai, sans réglage |
 
 ## Nouveau projet et modèles de jeu (phase 108)
 
@@ -825,3 +836,16 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Escalier ou ascenseur | Chaque agent compare la durée : 1 m de montée coûte 2,2 m de marche, l'attente dépend du nombre de personnes devant la cabine | La foule se répartit sans règle écrite à la main |
 | Portes et cabines | Corps cinématiques dont l'état est dans des composants, pilotés à pas fixe par la navigation | Même résultat à chaque exécution, sauvegarde et réplication gratuites |
 | Dépendances | `se_nav` dépend de `se_physics` pour lire `Collider3d` | Une seule description de la forme d'un objet |
+
+## Animation qui agit (phase 125)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Où vivent les événements et le déplacement | Dans le `.seclip`, à côté des clés ; un `.glb` exporté les perd et l'outil le dit | Une seule timeline à éditer ; glTF n'a pas de place standard pour eux |
+| Instant d'un événement | Instant exact du clip et place exacte du personnage à cet instant, même entre deux ticks | Un coup a la même portée à 10, 20 ou 60 Hz |
+| Émotes sur le réseau | Ancrées sur un tick du serveur (`EmoteClock`), plus sur l'horloge de chaque client | Même image au même tick chez tous ; écart mesuré entre deux clients : 0 m |
+| Clients | Ils retrouvent seuls les événements dans le clip, pour les sons et les effets ; seul le serveur déplace et blesse | Aucun message réseau de plus, serveur autoritaire |
+| Joueur qui frappe | `MoveLock` tant que son clip le déplace : les touches sont lues mais ne le font pas marcher, et il se voit à la place du serveur | Prédire une marche que le serveur refuse le ferait trembler |
+| Coup qui blesse | Événement `hit` appliqué au même tick par `se_combat` : portée, ouverture, hauteur, décor fixe entre les deux | Une épée marche sans script ; un autre nom d'événement laisse la règle au jeu |
+| Obstacles | Rayons à deux hauteurs et glissement le long du mur (`stop_at_walls`) | Suffisant pour un pas ; le personnage solide de la phase 115 pourra remplacer cette règle, branchée par `RootMotionRule` |
+| Pieds du geste « coup d'épée » | Cibles IK calculées à partir de l'avancée du corps | Un pied posé ne glisse pas pendant que le personnage avance |

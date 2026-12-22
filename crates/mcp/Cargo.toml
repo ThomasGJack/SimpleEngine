@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 se_core.workspace = true
 se_anim.workspace = true
+se_combat.workspace = true
 se_ecs.workspace = true
 se_shader.workspace = true
 se_command.workspace = true
@@ -60,6 +61,9 @@ axum.workspace = true
 base64.workspace = true
 tokio-util.workspace = true
 image = { workspace = true, features = ["gif"] }
+
+[dev-dependencies]
+se_script_api.workspace = true
 
 [lints]
 workspace = true

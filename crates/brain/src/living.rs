@@ -24,7 +24,7 @@ use se_command::{EntityId, entity_by_id, existing_ids};
 use se_core::FixedStep;
 use se_ecs::{ComponentRegistry, EcsError, Transform, Transform3d};
 use se_nav::{CrowdSettings, NavAgent, NavConfig, NavMode, build_nav_world};
-use se_script::ScriptExtensions;
+use se_script::{ApiFunction, ApiSpec, ScriptExtensions, api};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -399,17 +399,53 @@ fn spawn(world: &mut World, args: &Value) -> Result<Value, String> {
     Ok(Value::Bool(true))
 }
 
+/// Description de `living.setup` (phase 136).
+const SETUP: ApiSpec = api(
+    "living",
+    "setup",
+    &[("args", "{min: Vec2, max: Vec2, cell: number?}")],
+    "{walkable_cells: number, tiles: number}",
+    "Prépare les chemins de la zone (x, z) où se promènent les mini vies. cell = précision en mètres (1 par défaut).",
+    "local zone_prete = living.setup({ min = { -20, -20 }, max = { 20, 20 } })\nlog.info(\"cases\", zone_prete.walkable_cells)",
+);
+
+/// Description de `living.place` (phase 136).
+const PLACE: ApiSpec = api(
+    "living",
+    "place",
+    &[(
+        "args",
+        "{entity: EntityId, satisfies: {string}, gain: number?, radius: number?}",
+    )],
+    "boolean",
+    "Fait d'une entité un lieu qui satisfait des besoins. gain = points par minute, radius = portée en mètres.",
+    "local taverne = entity.create({ Name = \"Taverne\", Transform3d = { translation = { 8, 0, 0 } } })\nliving.place({ entity = taverne, satisfies = { \"faim\", \"social\" }, radius = 5 })",
+);
+
+/// Description de `living.spawn` (phase 136).
+const SPAWN: ApiSpec = api(
+    "living",
+    "spawn",
+    &[(
+        "args",
+        "{entity: EntityId, brain: string, speed: number?, needs: {[string]: number}?}",
+    )],
+    "boolean",
+    "Donne à une entité une vie autonome : besoins, mini IA et déplacements.",
+    "living.setup({ min = { -20, -20 }, max = { 20, 20 } })\nliving.spawn({ entity = self, brain = \"mini-vie/data/villageois.sebrain\", needs = { faim = 40 } })",
+);
+
 /// Ajoute `living.setup`, `living.place` et `living.spawn` à l'API Luau.
 pub fn install_living_script_api(world: &mut World) {
     let mut ext = world
         .remove_resource::<ScriptExtensions>()
         .unwrap_or_default();
     type Call = fn(&mut World, &Value) -> Result<Value, String>;
-    let calls: [(&str, Call); 3] = [("setup", setup), ("place", place), ("spawn", spawn)];
-    for (name, f) in calls {
+    let calls: [(&ApiSpec, Call); 3] = [(&SETUP, setup), (&PLACE, place), (&SPAWN, spawn)];
+    for (spec, f) in calls {
         let call =
             Arc::new(move |world: &mut World, _: &ComponentRegistry, args: Value| f(world, &args));
-        let _ = ext.add("living", name, call);
+        let _ = ext.add_described(ApiFunction::from(spec), call);
     }
     world.insert_resource(ext);
 }

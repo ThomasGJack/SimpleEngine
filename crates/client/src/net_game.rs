@@ -507,13 +507,25 @@ impl NetScripts {
                 Err(e) => eprintln!("ressources : {e}"),
             }
         }
+        // Phase 136 : messages des scripts du serveur, pour net.on.
+        for payload in net.drain_extensions_of(se_script_api::net::SCRIPT_MESSAGE_KIND) {
+            if let Err(e) = se_script_api::receive(world, &payload, None) {
+                eprintln!("message du serveur ignoré : {e}");
+            }
+        }
         let step = Duration::from_secs_f64(1.0 / se_core::DEFAULT_TICK_RATE);
         self.accumulator += dt;
         let mut ticks = 0;
         while self.accumulator >= step && ticks < 5 {
             self.accumulator -= step;
             self.host.run_tick(world, step.as_secs_f32());
+            se_script_api::camera_step(world, step.as_secs_f32());
             ticks += 1;
+        }
+        if let Some(mut outbox) = world.get_resource_mut::<se_script_api::NetOutbox>() {
+            for message in outbox.0.drain(..) {
+                net.send_extension(se_script_api::net::SCRIPT_MESSAGE_KIND, message.payload);
+            }
         }
         if ticks == 5 {
             self.accumulator = Duration::ZERO;
@@ -584,6 +596,8 @@ impl NetSession {
             .world
             .insert_resource(se_anim::AnimAssets::new(options.assets.clone()));
         se_vehicle::register_vehicle_components(&mut engine.registry)?;
+        se_script_api::install_world(&mut engine.world, &mut engine.registry)?;
+        engine.world.insert_resource(se_script_api::NetRole::Client);
         // Phase 84 : mains des joueurs VR et objets tenus.
         se_xr::register_xr_components(&mut engine.registry)?;
         let cache = options.resource_cache.clone().unwrap_or_else(|| {
@@ -746,6 +760,10 @@ impl NetSession {
             )
         });
         let world = &mut self.engine.world;
+        // Phase 136 : un script client a pris la caméra en main (camera.place, camera.follow).
+        if se_script_api::camera::is_scripted(world) {
+            return;
+        }
         match self.camera3d.and_then(|e| world.get_entity_mut(e).ok()) {
             Some(mut entity) => {
                 entity.insert((transform, camera));
@@ -1051,6 +1069,11 @@ impl NetApp {
         self.session.play_voice(&mut self.audio, dt);
         if let Some(position) = self.session.player_position() {
             self.camera = Camera2d::new(position, self.session.options.view_height);
+        }
+        if let Some((center, height)) =
+            se_script_api::camera::view_2d(&mut self.session.engine.world, 1.0)
+        {
+            self.camera = Camera2d::new(center, height);
         }
         // GPU perdu : la partie et la connexion continuent, le rendu est recréé (phase 120).
         match self

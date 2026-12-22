@@ -216,7 +216,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** reprise après une perte du GPU (périphérique et ressources recréés), pipelines préparés avant la partie, `renderer.rs` découpé en modules, images de référence vérifiées sur les deux PC.
 - **Validé si :** une perte de GPU forcée en pleine partie : le jeu revient en moins de 5 s ; aucune saccade de compilation de shader dans la ville de démo.
 
-### [ ] Phase 149 — Lumière de référence
+### [x] Phase 149 — Lumière de référence
 - **Vague :** 1
 - **Livrables :** le path tracer (phases 24 et 104) devient l'image de vérité : textures, normales, rugosité, transparence, lampes ponctuelles, matériaux émissifs et ciel, que son mode temps réel ignore en partie aujourd'hui (couleur de base seule, pas de lampes ponctuelles) ; mêmes formules de matériau dans le path tracer et le rendu temps réel ; outil qui compare les deux images et montre où elles diffèrent (mesure d'écart perceptuel écrite en Rust), lancé par les tests et par MCP ; scènes d'essai : pièce fermée, miroir, métal rugueux, verre, rue mouillée de nuit, extérieur au soleil.
 - **Validé si :** une surface blanche dans une lumière uniforme ne crée ni ne perd d'énergie (écart sous 1 %) ; une lampe suit la loi en 1/d² à 1 % près ; pour chaque scène d'essai, l'écart du rendu temps réel est mesuré, et chaque défaut (reflet faux, fuite de lumière, ombre décollée) est listé avec sa cause.
@@ -260,7 +260,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 *(Relier l'animation au reste du jeu.)*
 
-### [ ] Phase 125 — Animation qui agit
+### [x] Phase 125 — Animation qui agit
 - **Vague :** 2
 - **Livrables :** événements posés sur la timeline, déplacement porté par le clip (« root motion »), exposés à Luau, MCP et au réseau.
 - **Validé si :** un coup d'épée blesse à la bonne image et avance le personnage, à l'identique sur deux clients.
@@ -324,14 +324,14 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 ## Bloc AH — Scripts Luau
 
-*(Aujourd'hui, un script n'a que `on_start` et `on_tick`.)*
+*(Avant la phase 135, un script n'avait que `on_start` et `on_tick`.)*
 
-### [ ] Phase 135 — Événements et minuteries
+### [x] Phase 135 — Événements et minuteries
 - **Vague :** 1
 - **Livrables :** contact, zone, clic, arrivée et départ d'un joueur, attente, messages entre scripts ; abonnements et minuteries rangés dans l'ECS, jamais dans Luau.
 - **Validé si :** une porte automatique s'écrit en moins de 10 lignes et survit à un rechargement du script.
 
-### [ ] Phase 136 — API complète et typée
+### [x] Phase 136 — API complète et typée
 - **Vague :** 2
 - **Livrables :** physique, caméra, interface, navigation, réseau ; types, documentation et auto-complétion produits depuis une seule source.
 - **Validé si :** un test vérifie que chaque fonction a son type, sa documentation et un exemple qui tourne.

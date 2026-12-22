@@ -269,15 +269,11 @@ fn real_time_path_tracing_accumulates_and_restarts_when_camera_moves() {
     let f = frame(&s.instances, post.clone(), camera());
     let first = settle(&mut renderer, &f, 1);
     let stats = renderer.renderer_3d().unwrap().ray_tracing_stats().clone();
-    if !support.vertex_return {
-        // Pas de lecture des sommets : repli sur le rendu hybride, expliqué.
-        assert!(!stats.path_tracing, "{stats:?}");
-        if support.ray_query {
-            assert!(
-                stats.fallbacks.iter().any(|f| f.contains("path tracing")),
-                "{stats:?}"
-            );
-        }
+    if !support.ray_query {
+        assert!(
+            !stats.path_tracing && !stats.fallbacks.is_empty(),
+            "{stats:?}"
+        );
         return;
     }
     assert!(stats.path_tracing && stats.path_samples == 1, "{stats:?}");

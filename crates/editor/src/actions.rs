@@ -576,7 +576,7 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
     EditorAction {
         label: "(Ctrl+Espace, « . ») auto-complétion",
         place: "Code",
-        mcp: tools(&["complete_script"]),
+        mcp: tools(&["complete_script", "script_api"]),
     },
     EditorAction {
         label: "(en direct) vérification de syntaxe",
@@ -722,6 +722,16 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["proc_graph_run"]),
     },
     // Pantin (phase 80)
+    EditorAction {
+        label: "Poser ici",
+        place: "Pantin",
+        mcp: tools(&["pantin_event"]),
+    },
+    EditorAction {
+        label: "Sans déplacement",
+        place: "Pantin",
+        mcp: tools(&["pantin_root_motion"]),
+    },
     EditorAction {
         label: "Nouveau clip",
         place: "Pantin",

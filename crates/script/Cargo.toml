@@ -23,13 +23,14 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 mlua.workspace = true
+glam.workspace = true
 notify.workspace = true
 sha2.workspace = true
 
 [dev-dependencies]
-glam.workspace = true
 anyhow.workspace = true
 se_anim.workspace = true
+se_physics.workspace = true
 
 [lints]
 workspace = true

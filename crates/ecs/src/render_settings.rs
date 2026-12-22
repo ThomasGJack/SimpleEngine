@@ -380,7 +380,7 @@ overrides!(
         denoise: bool,
         /// Image entière en path tracing (référence).
         path_tracing: bool,
-        /// Rebonds du path tracing (0 à 8).
+        /// Rebonds du path tracing (0 à 64).
         path_bounces: u32,
         /// Échantillons max par pixel avant de figer l'image.
         path_max_samples: u32,

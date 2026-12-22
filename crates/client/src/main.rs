@@ -623,6 +623,8 @@ fn build_engine(options: &Options) -> Result<Engine> {
     se_xr::register_xr_components(&mut engine.registry)?;
     // Phase 28 : PNJ (navigation), villes et végétation.
     se_nav::install_nav(&mut engine)?;
+    // Phase 136 : physique, caméra, interface, navigation et réseau dans les scripts.
+    se_script_api::install(&mut engine)?;
     se_populate::register_populate_components(&mut engine.registry)?;
     // Phase 69 : mini IA (cerveaux, mini vies, dialogues) avant l'hôte de scripts. Les
     // cerveaux sont relatifs aux ressources, les modèles de dialogue aux assets.
@@ -708,6 +710,11 @@ fn build_engine(options: &Options) -> Result<Engine> {
     engine
         .world
         .insert_resource(se_anim::GroundProvider(se_physics::ground_height_3d));
+    // Phase 125 : déplacement porté par les clips arrêté par les murs, coups qui blessent.
+    engine
+        .world
+        .insert_resource(se_anim::RootMotionRule(se_physics::stop_at_walls));
+    se_combat::install_melee(&mut engine)?;
     let count = engine.load_scene(&options.scene)?;
     assign_ids(&mut engine.world, &engine.registry);
     say!(
@@ -1026,6 +1033,8 @@ struct App {
     cursor: Option<Vec2>,
     cursor_moved: bool,
     click: bool,
+    /// Phase 135 : boutons cliqués depuis la dernière image, pour `on_click`.
+    script_clicks: Vec<&'static str>,
     error: Option<anyhow::Error>,
 }
 
@@ -1089,6 +1098,7 @@ impl App {
             cursor: None,
             cursor_moved: false,
             click: false,
+            script_clicks: Vec::new(),
             options,
             engine,
             textures,
@@ -1286,6 +1296,7 @@ impl App {
             scene.reload_changed(r2d, renderer.gpu());
         }
         let time = client::view2d::scene_time(&self.engine);
+        let script_view = se_script_api::camera::view_2d(&mut self.engine.world, alpha);
         let content = scene.collect(
             &mut self.engine.world,
             &self.engine.registry,
@@ -1299,6 +1310,9 @@ impl App {
         if !self.camera_fitted {
             self.camera = client::view2d::fit_camera(&content, aspect, None, None);
             self.camera_fitted = true;
+        }
+        if let Some((center, height)) = script_view {
+            self.camera = Camera2d::new(center, height);
         }
         let sprites = content.sprites(&self.camera, aspect);
         self.sprite_count = sprites.len();
@@ -1370,6 +1384,11 @@ impl App {
             }
             self.camera_fitted = true;
         }
+        if let Some((center, height)) =
+            se_script_api::camera::view_2d(&mut self.engine.world, alpha)
+        {
+            self.camera = Camera2d::new(center, height);
+        }
         // Phase 64 : filtre daltonisme du projet (assets/accessibility.toml, relu à chaud).
         renderer.sprites_mut().color_matrix = self.game_io.accessibility.color_matrix();
         let labels = client::hud::visible_labels(&mut self.engine);
@@ -1382,9 +1401,10 @@ impl App {
     }
 
     /// UI en jeu : entrées, liaisons ECS, actions (« quit » ferme le client).
-    fn frame_ui(&mut self, event_loop: &ActiveEventLoop) {
+    /// Renvoie `true` si elle a réagi (le clic est pour elle, pas pour le monde).
+    fn frame_ui(&mut self, event_loop: &ActiveEventLoop) -> bool {
         let (Some(ui), Some(renderer)) = (&mut self.game_ui, &self.renderer) else {
-            return;
+            return false;
         };
         let pointer = self.cursor.filter(|_| self.cursor_moved || self.click);
         let events = ui.frame(
@@ -1410,6 +1430,26 @@ impl App {
                 && let Err(err) = self.mod_browser_action(action)
             {
                 say!("navigateur de mods : {err:#}");
+            }
+        }
+        !events.is_empty() || client::game_ui::GameUi::is_open(&self.engine.world)
+    }
+
+    /// Phase 135 : transmet aux scripts (`on_click`) les clics que l'interface n'a pas pris.
+    fn click_world(&mut self, taken_by_ui: bool) {
+        let clicks = std::mem::take(&mut self.script_clicks);
+        let (Some(cursor), Some(renderer), false) = (self.cursor, &self.renderer, taken_by_ui)
+        else {
+            return;
+        };
+        let (w, h) = renderer.size();
+        let size = Vec2::new(w as f32, h as f32);
+        let world = &mut self.engine.world;
+        for button in clicks {
+            if let Some(target) =
+                client::pick::pick(world, &self.engine.registry, &self.camera, cursor, size)
+            {
+                client::pick::send_click(world, target, button);
             }
         }
     }
@@ -1524,7 +1564,8 @@ impl App {
         profiler: &se_debug::ProfilerHandle,
     ) -> Result<()> {
         self.game_logic(elapsed, profiler);
-        self.frame_ui(event_loop);
+        let taken = self.frame_ui(event_loop);
+        self.click_world(taken);
         print_script_logs(&mut self.engine, &mut self.log_seq);
 
         // GPU perdu (pilote réinitialisé, carte débranchée) : le rendu est recréé et le jeu
@@ -1683,9 +1724,17 @@ impl ApplicationHandler for App {
             }
             WindowEvent::MouseInput {
                 state: ElementState::Pressed,
-                button: winit::event::MouseButton::Left,
+                button,
                 ..
-            } => self.click = true,
+            } => match button {
+                winit::event::MouseButton::Left => {
+                    self.click = true;
+                    self.script_clicks.push("left");
+                }
+                winit::event::MouseButton::Right => self.script_clicks.push("right"),
+                winit::event::MouseButton::Middle => self.script_clicks.push("middle"),
+                _ => {}
+            },
             WindowEvent::MouseWheel { delta, .. } if self.options.game.is_none() => {
                 let lines = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y,

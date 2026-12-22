@@ -1,5 +1,9 @@
 //! Rendu hors écran : sans fenêtre, avec relecture des pixels (tests, serveur, captures).
 
+mod reference;
+
+pub use reference::{ReferenceImage, ReferenceReport};
+
 use crate::{
     Camera2d, Frame3d, GpuContext, GpuTimer, ImageData, ModelData, ModelId, RenderError,
     Renderer3d, Sprite, SpriteRenderer,
@@ -327,37 +331,6 @@ impl OffscreenRenderer {
     /// comme [`crate::WindowRenderer::set_overlay`].
     pub fn set_overlay(&mut self, camera: Camera2d, sprites: Vec<Sprite>) {
         self.overlay = (!sprites.is_empty()).then_some((camera, sprites));
-    }
-
-    /// Phase 24 : rend une image 3D en path tracing (GPU à ray tracing matériel seulement).
-    ///
-    /// # Errors
-    /// [`RenderError::RayTracingUnavailable`] (avec la raison) sur un GPU sans ray tracing.
-    pub fn render_3d_path_traced(
-        &mut self,
-        frame: &Frame3d<'_>,
-        settings: crate::PathTraceSettings,
-    ) -> Result<ImageData, RenderError> {
-        self.renderer_3d()?;
-        let view = self
-            .target
-            .create_view(&wgpu::TextureViewDescriptor::default());
-        let mut encoder = self
-            .gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("se_render.offscreen_path_trace"),
-            });
-        if let Some(three) = self.three.as_mut() {
-            three.path_trace(
-                &self.gpu,
-                &mut encoder,
-                (&view, (self.width, self.height)),
-                frame,
-                settings,
-            )?;
-        }
-        self.read_back(encoder, false)
     }
 
     /// Rend une image 3D et la soumet au GPU sans relire les pixels (mesures de
