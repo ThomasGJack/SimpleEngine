@@ -94,7 +94,7 @@ Huit scènes dans `assets/scenes/lumiere/`, à ouvrir avec `load_scene` : `piece
 | Pièce fermée | 0,191 | 0,048 | |
 | Miroir | 0,117 | 0,042 | |
 | Métal rugueux | 0,115 | 0,046 | |
-| Verre | 0,142 | 0,032 | |
+| Verre | 0,133 | 0,032 | |
 | Extérieur | 0,107 | 0,053 | 0,039 |
 | Salle des lampes | 0,150 | 0,086 | 0,075 |
 | Rue mouillée de nuit | 0,223 | 0,117 | |
