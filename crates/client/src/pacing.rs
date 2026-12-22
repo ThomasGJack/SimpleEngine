@@ -123,6 +123,8 @@ pub struct Pacing {
     during_ticks: u64,
     lag: Duration,
     render_thread: bool,
+    /// Shaders compilés en pleine partie.
+    late_pipelines: u32,
 }
 
 impl Pacing {
@@ -138,6 +140,7 @@ impl Pacing {
             during_ticks: 0,
             lag: Duration::ZERO,
             render_thread: true,
+            late_pipelines: 0,
         }
     }
 
@@ -179,13 +182,14 @@ impl Pacing {
     pub fn report(&self) -> String {
         let cadence = self.stats.summary();
         format!(
-            "cadence : médiane {:.1} ms, 99e centile {:.1} ms, pire {:.1} ms, {} saccades ; {} images montrées pendant la logique, retard d'affichage {:.0} ms",
+            "cadence : médiane {:.1} ms, 99e centile {:.1} ms, pire {:.1} ms, {} saccades ; {} images montrées pendant la logique, retard d'affichage {:.0} ms ; {} shaders compilés en cours de partie",
             cadence.p50_ms,
             cadence.p99_ms,
             cadence.max_ms,
             cadence.stutters,
             self.during_ticks,
-            self.lag.as_secs_f64() * 1000.0
+            self.lag.as_secs_f64() * 1000.0,
+            self.late_pipelines
         )
     }
 
@@ -236,6 +240,7 @@ impl Pacing {
             self.stats.clear();
         }
         self.last_target = Some(target);
+        self.late_pipelines = renderer.late_pipelines();
         let now = Instant::now();
         if presented {
             self.stats.tick(now);
