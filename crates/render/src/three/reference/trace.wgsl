@@ -299,7 +299,11 @@ fn surface_point(index: u32, triangle: u32, bary: vec2<f32>, dir: vec3<f32>) -> 
         p.emission += max(s.base_color.rgb, vec3<f32>(0.0));
         p.base = vec3<f32>(0.0);
     } else {
-        let snow = params.misc.x * smoothstep(0.55, 0.9, p.normal.y);
+        var snow = params.misc.x * smoothstep(0.55, 0.9, p.normal.y);
+        // Sous un toit, pas de neige (même règle que `open_sky` du temps réel).
+        if snow > 0.0 && blocked(p.position + p.normal * 0.3 + vec3<f32>(0.0, 0.45, 0.0), vec3<f32>(0.0, 1.0, 0.0), 200.0, MASK_OPAQUE) {
+            snow = 0.0;
+        }
         p.base = mix(p.base, vec3<f32>(0.92, 0.94, 0.97), snow);
     }
     if !p.front && (mesh.w & 8u) != 0u {

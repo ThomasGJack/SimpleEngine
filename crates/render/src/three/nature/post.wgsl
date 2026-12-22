@@ -58,6 +58,10 @@ fn precip_layer(rd: vec3<f32>, wind: vec2<f32>, d: f32, scene_dist: f32, snowing
     if h > nature.params.z * 0.9 {
         return 0.0;
     }
+    // Rien ne tombe à travers un toit.
+    if !drop_falls(p) {
+        return 0.0;
+    }
     let local = fract(vec2<f32>(u, v) / cell) - vec2<f32>(0.5);
     let offset = (hash21(id * 1.7 + 4.1) - 0.5) * 0.6;
     if snowing {

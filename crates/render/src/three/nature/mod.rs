@@ -16,6 +16,7 @@ pub use liquid::{LiquidLook, MAX_TANK_LAYERS, TankLayer, TankSurface};
 pub(crate) use liquid::{LiquidRenderer, LiquidTargets};
 
 use crate::three::clouds::shade_source;
+use crate::three::cover;
 use crate::three::post::{SceneWrite, scene_targets};
 use crate::{Camera3d, DirectionalLight, GpuContext};
 
@@ -531,6 +532,7 @@ pub struct NatureRenderer {
     group: wgpu::BindGroup,
     item_layout: wgpu::BindGroupLayout,
     depth_layout: wgpu::BindGroupLayout,
+    cover_layout: wgpu::BindGroupLayout,
     items: Vec<(wgpu::Buffer, wgpu::BindGroup)>,
     /// Empreinte du ciel (image de référence, phase 149).
     sky_key: u64,
@@ -568,7 +570,10 @@ impl NatureRenderer {
             "se_render.grass_shader",
             &[include_str!("grass.wgsl"), &shade_source(2)].concat(),
         );
-        let post = module("se_render.nature_post_shader", include_str!("post.wgsl"));
+        let post = module(
+            "se_render.nature_post_shader",
+            &[include_str!("post.wgsl"), &cover::source(2, [0, 1])].concat(),
+        );
         let uniform_entry = |binding, visibility| wgpu::BindGroupLayoutEntry {
             binding,
             visibility,
@@ -594,6 +599,7 @@ impl NatureRenderer {
             entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT)],
         });
         let depth_layout = depth_layout(device);
+        let cover_layout = cover::layout(device);
         let sky_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("se_render.sky"),
             bind_group_layouts: &[Some(&layout)],
@@ -606,7 +612,7 @@ impl NatureRenderer {
         });
         let post_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("se_render.nature_post"),
-            bind_group_layouts: &[Some(&layout), Some(&depth_layout)],
+            bind_group_layouts: &[Some(&layout), Some(&depth_layout), Some(&cover_layout)],
             immediate_size: 0,
         });
         // Brouillard et pluie : par-dessus l'image HDR résolue (pas de MSAA).
@@ -650,6 +656,7 @@ impl NatureRenderer {
             group,
             item_layout,
             depth_layout,
+            cover_layout,
             items: Vec::new(),
             sky_key: 0,
             origin: DVec3::ZERO,
@@ -853,14 +860,15 @@ impl NatureRenderer {
     }
 
     /// Brouillard + pluie / neige, dans une passe à part qui lit la profondeur `depth`.
-    /// `targets` : image HDR, lumière indirecte et reflet.
+    /// `targets` : image HDR, lumière indirecte et reflet ; `cover` : abri de la pluie.
     pub fn draw_post(
         &self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
-        targets: [&wgpu::TextureView; 3],
-        depth: &wgpu::TextureView,
+        (targets, depth): ([&wgpu::TextureView; 3], &wgpu::TextureView),
+        cover: (&wgpu::TextureView, &wgpu::Buffer),
     ) {
+        let cover_group = cover::group(&gpu.device, &self.cover_layout, cover);
         let depth_group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("se_render.nature_depth_group"),
             layout: &self.depth_layout,
@@ -873,6 +881,7 @@ impl NatureRenderer {
         pass.set_pipeline(&self.post_pipeline);
         pass.set_bind_group(0, &self.group, &[]);
         pass.set_bind_group(1, &depth_group, &[]);
+        pass.set_bind_group(2, &cover_group, &[]);
         pass.draw(0..3, 0..1);
     }
 }

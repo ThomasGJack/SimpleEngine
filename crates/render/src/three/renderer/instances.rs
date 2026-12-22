@@ -125,7 +125,24 @@ impl Renderer3d {
         let cull = settings.culling.enabled;
         self.cull_grid.build(spheres);
         let queries: Vec<(Frustum, SizeTest)> = views.iter().map(|v| (v.frustum, v.size)).collect();
-        let lists: Vec<(Vec<u32>, ViewCounts)> = self.cull_grid.query_many(spheres, &queries, cull);
+        let mut lists: Vec<(Vec<u32>, ViewCounts)> =
+            self.cull_grid.query_many(spheres, &queries, cull);
+        if let Some(k) = views
+            .iter()
+            .position(|v| v.slot == COVER_SLOT && v.kind == ViewKind::Shadow)
+        {
+            // Ce qui bouge ou s'anime n'abrite pas de la pluie.
+            let moving = cover::moving(frame);
+            let models = &self.models;
+            lists[k].0.retain(|&i| {
+                let instance = order[i as usize];
+                instance.morph_weights.is_none()
+                    && !moving.contains(&std::ptr::from_ref(instance))
+                    && !models
+                        .get(instance.model.0 as usize)
+                        .is_some_and(|m| m.is_animated())
+            });
+        }
         // Données d'instance des seules instances vues au moins une fois.
         // Ces tampons gardent leur mémoire d'une image à l'autre : avec 200 000 objets, demander
         // des dizaines de mégaoctets au système à chaque image coûtait plus que les remplir.

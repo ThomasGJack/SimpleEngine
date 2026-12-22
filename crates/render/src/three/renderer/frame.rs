@@ -146,7 +146,7 @@ pub struct Frame3d<'a> {
 impl<'a> Frame3d<'a> {
     /// Caméra que suivent les effets communs à toute l'image (ombres du soleil, Lueur) :
     /// celle du milieu des yeux en stéréo, sinon la caméra.
-    pub(super) fn shared_camera(&self) -> &Camera3d {
+    pub(in crate::three) fn shared_camera(&self) -> &Camera3d {
         self.stereo.as_ref().map_or(&self.camera, |s| &s.center)
     }
 

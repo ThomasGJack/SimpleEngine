@@ -28,6 +28,7 @@ mod budget;
 mod builtin;
 mod camera;
 mod clouds;
+mod cover;
 mod crowd;
 mod crowd_gpu;
 mod cull;
