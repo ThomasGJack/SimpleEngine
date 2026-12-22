@@ -27,7 +27,7 @@ pub(crate) fn material_source() -> String {
 /// Table d'énergie, 4 valeurs par ligne (tableau d'un uniforme WGSL).
 pub(crate) fn table_rows() -> [[u32; 4]; 264] {
     let mut rows = [[0; 4]; 264];
-    for (row, values) in rows.iter_mut().zip(BRDF_TABLE.chunks_exact(4)) {
+    for (row, values) in rows.iter_mut().zip(BRDF_TABLE.as_chunks::<4>().0) {
         row.copy_from_slice(values);
     }
     rows
