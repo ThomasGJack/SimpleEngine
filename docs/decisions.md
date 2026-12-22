@@ -1175,9 +1175,12 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Signature | ECDSA P-256 (`ring`, certificat `rcgen`), une clé par application, créée au premier build dans les données de l'utilisateur, hors du projet | Une clé dans le projet finirait publiée ; sans la même clé, un téléphone refuse la mise à jour. Le bilan du build dit où elle est et d'en garder une copie |
 | Commandes tactiles | Elles produisent des touches, boutons ou axes déjà connus | Aucun script à changer ; un jeu jouable à la manette l'est au doigt |
 | Qualité | Sur un téléphone, le préréglage de la scène devient « bas » et le jeu est limité à 60 images par seconde ; les effets réglés un à un par le créateur restent | Un préréglage choisi pour un PC ne tient pas sur un téléphone, et 120 images par seconde vident la batterie |
+| Première image 3D | Sur un téléphone, moteur 3D créé et première image dessinée hors écran sur un autre fil, avec une barre d'attente ; la partie commence ensuite | Compiler les shaders prend plusieurs secondes, et Android ferme un jeu qui ne lit pas ses événements pendant 5 secondes |
 | Mise en arrière-plan | Surface de rendu et carte son rendues, partie figée, réglages sauvés | Android ferme sans prévenir une application en arrière-plan |
 | Jeux en ligne | Refusés avec une explication, sauf s'ils ont un mode solo (`menu = true`) | Le client réseau a sa propre boucle, pas encore portée |
 | Essais | Émulateur sur les machines de GitHub | Ni les conteneurs ni le runner interne n'ont le kit Android |
+| Pilote graphique de l'émulateur | `lavapipe` ; avec `swiftshader_indirect`, la 3D sort noire | Défaut du pilote de l'émulateur : la même scène est juste avec SwiftShader sur un PC. Les images par seconde de l'émulateur ne disent rien d'un téléphone |
+| Limites connues | Manettes Bluetooth non lues (`gilrs` ne connaît pas Android) ; bande noire à côté de la caméra sur certains écrans | À voir avec un téléphone réel |
 | Google Play | Un `.apk` seulement ; le format `.aab` exigé par la boutique reste à faire | Le premier but est de jouer sur son téléphone |
 | Reste à faire | 30 images par seconde sur un téléphone réel ; iOS (Mac et compte développeur Apple) | Matériel et compte absents |
 

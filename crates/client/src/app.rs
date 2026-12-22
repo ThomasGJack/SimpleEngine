@@ -68,6 +68,7 @@ use crate::render_thread::DisplayClock;
 use crate::touch_view::Pointer;
 use crate::view::{SceneTextures, collect_sprites, find_asset_root, load_image, sprite_bounds};
 use crate::view3d::{self, SceneModels};
+use crate::warmup::WarmupState;
 use anyhow::{Context, Result, bail};
 use glam::Vec2;
 use se_assets::{AssetEvent, AssetServer, AssetStreamer, StreamerConfig, SyncReport, ZoneSet};
@@ -1042,6 +1043,9 @@ struct App {
     renderer: Option<WindowRenderer>,
     /// Reprise après une perte du GPU (phase 120).
     gpu: GpuRecovery,
+    /// Phase 147 : préparation du moteur 3D sur un autre fil ; vide sur un ordinateur, sauf
+    /// avec la variable `SE_WARMUP` (essais).
+    warmup: Option<crate::warmup::Warmup>,
     /// Phase 122 : dernière image montrée, redessinée pendant un tick long.
     shown: Option<Shown>,
     clock: DisplayClock,
@@ -1183,6 +1187,8 @@ impl App {
             window: None,
             renderer: None,
             gpu: GpuRecovery::default(),
+            warmup: (cfg!(target_os = "android") || std::env::var_os("SE_WARMUP").is_some())
+                .then(crate::warmup::Warmup::default),
             shown: None,
             clock: DisplayClock::default(),
             ticked: None,
@@ -2019,6 +2025,9 @@ impl App {
         (now, elapsed): (Instant, Duration),
         profiler: &se_debug::ProfilerHandle,
     ) -> Result<()> {
+        if self.warming_up(elapsed)? {
+            return Ok(());
+        }
         self.advance_game(now, elapsed, profiler);
         let taken = self.frame_ui(event_loop);
         self.click_world(taken);
@@ -2036,6 +2045,9 @@ impl App {
                 self.lit2d = None;
                 self.hud.gpu_lost();
                 self.touch_overlay.gpu_lost();
+                if let Some(warmup) = &mut self.warmup {
+                    warmup.gpu_lost();
+                }
                 if let Some(ui) = &mut self.game_ui {
                     ui.gpu_lost();
                 }
@@ -2052,6 +2064,35 @@ impl App {
             return Ok(());
         }
         drawn
+    }
+
+    /// Phase 147 : prépare la première image 3D sur un autre fil. `true` tant que le jeu
+    /// attend : la fenêtre répond, la partie n'a pas commencé.
+    fn warming_up(&mut self, elapsed: Duration) -> Result<bool> {
+        let (Some(warmup), Some(renderer)) = (&mut self.warmup, &mut self.renderer) else {
+            return Ok(false);
+        };
+        if !view3d::has_3d(&mut self.engine.world) {
+            return Ok(false);
+        }
+        match warmup.advance(renderer)? {
+            WarmupState::Ready => return Ok(false),
+            WarmupState::NeedsFrame => {
+                let frame = view3d::extract_window(
+                    renderer,
+                    &mut self.engine.world,
+                    &self.engine.registry,
+                    1.0,
+                    &mut self.models,
+                    0.0,
+                )?;
+                warmup.first_frame(renderer, frame)?;
+            }
+            WarmupState::Busy => {}
+        }
+        warmup.draw_waiting(renderer, elapsed.as_secs_f32())?;
+        std::thread::sleep(Duration::from_millis(15));
+        Ok(true)
     }
 
     fn draw_window(

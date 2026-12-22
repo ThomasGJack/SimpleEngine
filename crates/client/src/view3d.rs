@@ -1739,26 +1739,43 @@ impl WindowFrame {
         self.instances.first().map_or(0, Vec::len) + self.agents.len()
     }
 
-    /// Dessine et présente l'image.
-    fn draw(&self, renderer: &mut WindowRenderer) -> Result<FrameStatus, se_render::RenderError> {
+    /// Images à dessiner, une par vue.
+    fn with_frames<R>(&self, draw: impl FnOnce(&[se_render::Frame3d<'_>]) -> R) -> R {
         let instances: Vec<_> = self
             .instances
             .iter()
             .map(|list| std::borrow::Cow::Borrowed(list.as_slice()))
             .collect();
-        let frames = self.scene.frames(
+        draw(&self.scene.frames(
             &self.views,
             &instances,
             (&self.agents, &self.movers),
             &self.settings,
-        );
-        match frames.as_slice() {
+        ))
+    }
+
+    /// Dessine et présente l'image.
+    fn draw(&self, renderer: &mut WindowRenderer) -> Result<FrameStatus, se_render::RenderError> {
+        self.with_frames(|frames| match frames {
             [frame] => renderer.render_3d(frame),
             frames => {
                 let rects: Vec<_> = self.views.iter().map(|(rect, _)| *rect).collect();
                 renderer.render_split_3d(&rects, frames)
             }
-        }
+        })
+    }
+
+    /// Phase 147 : dessine la première vue hors écran, pour tout compiler d'avance.
+    pub(crate) fn warm_up(
+        &self,
+        gpu: &GpuContext,
+        three: &mut Renderer3d,
+        size: (u32, u32),
+    ) -> Result<(), se_render::RenderError> {
+        self.with_frames(|frames| match frames.first() {
+            Some(frame) => three.warm_up(gpu, size, frame),
+            None => Ok(()),
+        })
     }
 
     /// Phase 122, jeu en réseau : fait partir cette image, pas encore montrée, de l'état où

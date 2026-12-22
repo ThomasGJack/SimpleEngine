@@ -417,6 +417,16 @@ impl WindowRenderer {
             .ok_or_else(|| RenderError::SurfaceLost("moteur 3D indisponible".to_owned()))
     }
 
+    /// Retire le moteur 3D, pour le préparer sur un autre fil (phase 147).
+    pub fn take_3d(&mut self) -> Option<Renderer3d> {
+        self.three.take()
+    }
+
+    /// Donne un moteur 3D préparé ailleurs, avec ce contexte GPU et [`Self::format`].
+    pub fn set_3d(&mut self, three: Renderer3d) {
+        self.three = Some(three);
+    }
+
     /// Contexte GPU et moteur 3D (créé à la première demande), empruntés ensemble.
     ///
     /// # Errors

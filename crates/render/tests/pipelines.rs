@@ -201,3 +201,28 @@ fn no_pipeline_is_created_during_the_game() {
         assert!(late.is_empty(), "{quality:?} : {late:#?}");
     }
 }
+
+/// Phase 147 : après une image hors écran sur un autre fil, la première image à l'écran ne
+/// compile plus rien.
+#[test]
+fn a_warm_up_on_another_thread_leaves_nothing_to_compile() {
+    let Some(mut r) = renderer() else { return };
+    let gpu = r.gpu().clone();
+    let cube = r
+        .load_model(&ModelData::cube(1.0, [0.8, 0.7, 0.6, 1.0]))
+        .unwrap();
+    let instances = [ModelInstance::new(cube, Mat4::IDENTITY)];
+    let camera = Camera3d::look_at(Vec3::new(0.0, 2.0, 8.0), Vec3::ZERO);
+    let frame = Frame3d {
+        continuous: true,
+        ..Frame3d::new(camera, &instances)
+    };
+    let three = r.renderer_3d().unwrap();
+    std::thread::scope(|scope| {
+        let job = scope.spawn(|| three.warm_up(&gpu, (160, 90), &frame));
+        job.join().unwrap().unwrap();
+    });
+    r.draw_3d(&frame).unwrap();
+    let profile = r.renderer_3d().unwrap().profile();
+    assert_eq!(profile.pipelines_created, 0);
+}
