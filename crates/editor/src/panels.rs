@@ -482,7 +482,7 @@ fn entity_name(state: &mut EditorState, id: EntityId) -> String {
 
 /// Composants gérés par le moteur pendant la partie (ou par l'arbre de la Hiérarchie) : les ajouter
 /// à la main n'a pas de sens, le menu ne les propose pas.
-const ENGINE_COMPONENTS: [&str; 26] = [
+const ENGINE_COMPONENTS: [&str; 25] = [
     "CameraFollow",
     "Combatant",
     "Crafting",
@@ -547,7 +547,6 @@ fn default_component(name: &str) -> Value {
         "NpcPlace" => json!({"tag": "maison"}),
         "Phone" => json!({"number": "0600000000"}),
         "RoomAir" => json!({"size": [4, 2.5, 4], "opening": [0.9, 2.0]}),
-        "SoftBody" => json!({"shape": {"box": {"half_extents": [0.5, 0.5, 0.5]}}}),
         "Spray" => json!({"liters_per_minute": 100, "radius": 1.0}),
         "RealMaterial" => json!({"material": "acier"}),
         "ResourceNode" => json!({"kind": "arbre", "charges": 5}),
