@@ -31,6 +31,7 @@ fn settings_schema() -> Map<String, Value> {
         "notice_seconds": { "type": "number", "minimum": 0 },
         "eye_height": { "type": "number", "minimum": 0 },
         "hearing": { "type": "boolean" },
+        "gaze": { "type": "boolean" },
         "acuity": { "type": "number", "minimum": -100, "maximum": 100 },
         "memory_seconds": { "type": "number", "minimum": 0 },
         "detects": { "type": "array", "items": { "type": "string" } },
@@ -69,7 +70,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "senses_set",
-            description: "Donne la vue, l'ouïe et une mémoire à une entité (composant Senses), ou règle les siennes ; seuls les réglages donnés changent. `range` portée de vue (25 m), `angle` champ de vision total (120°), `close_range` présence sentie même dans le dos (1,5 m), `notice_seconds` temps pour repérer (0,5 s), `eye_height` hauteur des yeux, `hearing` false = sourd, `acuity` finesse d'oreille en dB (10 = chien de garde, −10 = dur d'oreille), `memory_seconds` durée de recherche avant d'abandonner (15 s), `detects` composants guettés ([\"Player\"]), `patrol` points de ronde. `remove: true` retire les sens. Annulable.",
+            description: "Donne la vue, l'ouïe et une mémoire à une entité (composant Senses), ou règle les siennes ; seuls les réglages donnés changent. `range` portée de vue (25 m), `angle` champ de vision total (120°), `close_range` présence sentie même dans le dos (1,5 m), `notice_seconds` temps pour repérer (0,5 s), `eye_height` hauteur des yeux, `hearing` false = sourd, `gaze` false = ne tourne pas la tête vers ce qu'il perçoit, `acuity` finesse d'oreille en dB (10 = chien de garde, −10 = dur d'oreille), `memory_seconds` durée de recherche avant d'abandonner (15 s), `detects` composants guettés ([\"Player\"]), `patrol` points de ronde. `remove: true` retire les sens. Annulable.",
             schema: object(
                 with_settings(json!({
                     "id": { "type": "integer", "minimum": 1 },
@@ -171,6 +172,9 @@ fn apply(senses: &mut Senses, args: &Map<String, Value>) -> Result<(), String> {
     }
     if let Some(on) = args.get("hearing").and_then(Value::as_bool) {
         senses.hearing.enabled = on;
+    }
+    if let Some(on) = args.get("gaze").and_then(Value::as_bool) {
+        senses.gaze = on;
     }
     if let Some(v) = args.get("detects").filter(|v| !v.is_null()) {
         senses.detects = serde_json::from_value(v.clone())

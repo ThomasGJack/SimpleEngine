@@ -748,7 +748,7 @@ mod tests {
     #[test]
     fn uniform_sizes_are_16_byte_aligned() {
         assert_eq!(std::mem::size_of::<NatureUniform>(), 272);
-        assert_eq!(std::mem::size_of::<GrassUniform>(), 48);
+        assert_eq!(std::mem::size_of::<GrassUniform>(), 64);
     }
 
     #[test]

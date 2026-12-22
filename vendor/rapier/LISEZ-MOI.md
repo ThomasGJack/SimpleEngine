@@ -17,6 +17,10 @@ décrite plus bas. Chaque endroit modifié porte un commentaire « SimpleEngine 
 | `src/geometry/narrow_phase/mod.rs` | La liste des paires à revoir se faisait sur un seul fil, puis se triait | Chaque fil parcourt une partie des corps éveillés, et un tableau de bits remplace le tri |
 | `src/pipeline/physics_pipeline/substep.rs` | Une plateforme mobile faisait relire tous les objets du monde à chaque pas dès qu'un objet allait vite | La liste des décors fixes n'est refaite que si un décor fixe change |
 | `src/geometry/narrow_phase/contacts.rs`, `src/data/arena.rs` | Chaque paire attendait que la mémoire lui apporte ses deux objets | Les objets des paires suivantes sont demandés d'avance : environ 10 % de temps en moins par pas |
+| `src/geometry/broad_phase_bvh/`, `src/pipeline/physics_pipeline/solve.rs` | Les paires qui apparaissent ou disparaissent étaient notées deux fois à la suite, par la recherche des voisins puis par celle des contacts | Les deux carnets se remplissent en même temps |
+| `src/geometry/narrow_phase/pair_management.rs`, `src/geometry/interaction_graph.rs` | Chaque paire ajoutée ou retirée était cherchée sur un seul fil | Tous les fils les cherchent d'avance ; une place qui a bougé depuis est revérifiée |
+| `src/dynamics/solver/staged_island_solver/` | Les couleurs de peu de contacts se résolvaient sur un seul fil, à chaque passe | Elles se partagent à partir de 8 paquets, dans le même ordre |
+| `src/dynamics/solver/staged_island_solver/`, `src/dynamics/solver/solver_body.rs` | À chaque pas, un seul fil relisait tous les contacts pour les compter et remettait à zéro des tampons aussitôt réécrits | Les fils comptent les contacts en les préparant, et les tampons réécrits ne sont plus effacés |
 
 ## Contacts 3D : positions en 64 bits, efforts en 32 bits
 

@@ -1933,7 +1933,11 @@ impl App {
         // Phase 171 : le menu rejoint la partie en ligne, dans une nouvelle fenêtre.
         let online = |e: &se_ui::FlowEvent| matches!(e, se_ui::FlowEvent::Action { action, .. } if action == "online");
         if events.iter().any(online) {
-            let joined = crate::net_game::online_args(self.options.game.as_ref()).and_then(|a| {
+            let joined = crate::net_game::online_args(
+                self.options.game.as_ref(),
+                self.options.project.as_deref(),
+            )
+            .and_then(|a| {
                 let exe = std::env::current_exe()?;
                 std::process::Command::new(exe).args(a).spawn()?;
                 Ok(())

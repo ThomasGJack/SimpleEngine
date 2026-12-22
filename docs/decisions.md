@@ -1075,6 +1075,7 @@ Test à 1000 joueurs sur le PC fixe, optimisé, 5 passes avant et 5 après en al
 | Enregistrement commencé pendant une chute | Le corps renaît de ses os, sans son élan, à l'enregistrement comme à la relecture | Les deux partent du même état, donc la partie se rejoue à l'identique |
 | Relevé, pied resté sur une autre marche | L'animation reprend sous les pieds réels ; très loin de sa place, il se repose et réessaie une fois | Traîner le pied jusqu'à la place prévue le faisait traverser le nez de la marche |
 | Corps posé au sol | Sa pose est tenue tant que rien ne le pousse ni ne lui retire son appui (centre de masse sous 0,3 m/s) | Le frottement réel retient un membre coincé ; le solveur le faisait trembler sans fin |
+| Regard d'un PNJ | Les sens posent un `LookAt` marqué `auto` vers ce qui est vu ou entendu, 3 s après la perte, et le retirent au calme | Un seul système de regard, répliqué comme les autres ; un regard donné par un script ou l'IA passe avant |
 
 ## Jeu de voiture en quelques phrases (phase 171)
 
@@ -1310,6 +1311,8 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | Mesure de la voix | PESQ, huit enregistrements réels. ADPCM 33 kbit/s : 3,51 en bande téléphone, 2,66 en bande large. Opus 17 kbit/s : 3,91 et 3,58. Encodage 53 µs, décodage 15 µs par trame de 20 ms | Meilleur partout pour la moitié du débit ; l'ADPCM ne reste dans le code que comme point de comparaison |
 | Trame perdue | Reconstruite par le décodeur, jusqu'à 100 ms | Une perte ne fait plus de trou |
 
+**Bruit de la casse (phases 119 et 130).** Un objet qui se brise rend l'énergie élastique que sa matière gardait au moment de céder : σ²/2E au plus tendu, un neuvième en moyenne pour une plaque pliée, fois le volume libéré. La moitié passe en vibrations des éclats, chacun à la hauteur de sa taille. Le temps de relâchement est celui que met la fissure à traverser l'éclat (0,29 fois la vitesse du son, 1 500 m/s dans le verre). Ordres de grandeur obtenus à 1 m : 117 dB pour une vitre, 106 dB pour un pan de brique. Le partage de l'énergie et l'étalement des tailles (de la moitié au double) sont des réglages, pas des mesures. Ensuite chaque éclat qui tombe sonne d'après sa propre taille. En ligne, la casse voyage dans une liste à part du message `world_sound` : le protocole ne change pas.
+
 ## Image finale (phase 124) — 2026-12-22
 
 | Sujet | Décision | Pourquoi |
@@ -1430,12 +1433,13 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | Son | Mesuré depuis l'auditeur | Même raison, et même code au centre |
 | Physique 3D | Rapier en double précision (`rapier3d-f64`, même famille que `rapier3d`), conversions réunies dans `se_physics::convert` ; la 2D reste en simple précision | Une seule physique pour tous les joueurs, où qu'ils soient : décaler l'origine n'aide pas un serveur dont les joueurs sont à 200 km les uns des autres |
 | Prix de la double précision | Rapier tel quel : 39 % de temps en plus sur la scène de la phase 117 (un cœur, conteneur) | Un vecteur du processeur porte deux fois moins de nombres en 64 bits qu'en 32 |
+| Une seule physique, en 64 bits | Sur le PC fixe, scène de la phase 117 à 16 fils : 9,33 ms en simple précision, 10,75 ms après la fusion. On garde le 64 bits partout, et le temps manquant se gagne sur ce que Rapier faisait encore sur un seul cœur (enregistrement des paires, couleurs de peu de contacts, statistiques, tampons), sans changer le résultat au bit près | Deux physiques, une près du centre et une au loin, doubleraient les essais et feraient changer un objet de règles en route |
 | Contacts 3D en précision mixte | Dans notre copie de Rapier, les efforts de contact se résolvent en 32 bits dans un repère centré sur l'un des deux corps ; positions, vitesses, recherche des contacts et articulations restent en 64 bits | Seules les positions ont besoin de 64 bits. Le surcoût tombe à 19 % ; le résultat reste identique quel que soit le nombre de cœurs, et une scène à 100 km se joue comme au centre |
 | Lecture anticipée | La recherche des contacts demande d'avance à la mémoire les objets des paires suivantes | Environ 10 % de temps en moins par pas, même résultat au bit près |
 | Repères locaux | `se_ecs::local_origin` : multiple de 1 024 m sur X et Z, le centre du monde à moins de 1 024 m. Marche, véhicules, débris, corps mous, animations et ragdolls calculent en simple précision depuis lui ; `QueryFilter3d::measured_from` interroge le monde dans ce repère | Le même calcul au millimètre partout, sans tout passer en double précision |
 | Repère d'un véhicule | Multiple de 16 m, tout près de lui | Il avance de moins d'un millimètre par sous-pas : à 500 m de l'origine, les arrondis s'ajoutaient (2 mm par seconde de virage) |
 | Chutes | Un ragdoll garde le repère de son départ | Le changer pendant la chute déplacerait ses os d'un arrondi |
-| Sensibilité d'une chute ou d'un choc | À 100 km, la même chute à moins de 0,1 mm (10 microns mesurés) tant qu'aucun contact ne se joue à un arrondi près (une seconde dans l'essai), puis les mêmes étapes | Un corps articulé qui heurte un escalier amplifie toute différence, au centre aussi |
+| Sensibilité d'une chute ou d'un choc | À 100 km, la même chute à moins d'un millimètre pendant la première seconde (0,14 mm mesuré, moins d'un micron avant le premier choc), puis les mêmes étapes | Un corps articulé qui heurte un escalier amplifie toute différence, au centre aussi |
 | Réseau | Protocole 22 : le reste exact de la position voyage en 12 octets, seulement loin du centre | Aucun octet de plus dans un petit monde |
 | Terrain du navigateur | Demandé par `WebSession::wanted_files`, limité au dossier des assets ; la hauteur du serveur sert de sol jusqu'à son arrivée | Même sol que le client de bureau, donc même prédiction |
 | Limite connue | Le point d'impact d'un tir et le point visé par une main ou un regard restent en simple précision (4 mm d'écart au plus à 100 km) | Sous l'épaisseur d'une peau ; un seul point, sans accumulation |
@@ -1504,4 +1508,4 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | Parties en ligne | Compte sans e-mail, relié à un autre PC par un code de huit lettres valable dix minutes et une seule fois ; code saisi à l'écran lettre par lettre | Aucune donnée personnelle ; marche à la manette |
 | Conflit | Rien n'est écrasé : garder celle de ce PC, celle en ligne, ou les deux | Le joueur seul sait laquelle compte |
 | Contenu d'une partie | Toute la scène et l'état des scripts, au tick suivant l'appel | L'état vit dans l'ECS : rien à lister pour un débutant |
-| Multijoueur | `save.*` refusé sur un serveur ; l'accord n'est pas demandé quand on rejoint une partie en ligne | Les personnages y sont gardés par la persistance du serveur ; la question en ligne viendra avec l'écran de connexion |
+| Multijoueur | `save.*` refusé sur un serveur et en ligne ; l'accord est demandé aussi en rejoignant une partie, et la réponse vaut pour le solo ; `/vieprivee` dans le chat rouvre l'écran ; ni robot, ni casque VR | Les personnages y sont gardés par la persistance du serveur ; un jeu en ligne n'a pas toujours de menu de pause |

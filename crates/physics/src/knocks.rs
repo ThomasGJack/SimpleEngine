@@ -27,6 +27,9 @@ pub struct Knock {
     /// Les deux objets.
     #[serde(skip)]
     pub between: [Entity; 2],
+    /// Morceau touché de chacun, pour un objet en plusieurs morceaux (débris) ; 0 sinon.
+    #[serde(skip)]
+    pub parts: [u64; 2],
     /// Endroit du contact (m).
     pub position: Vec3,
     /// Vitesse à laquelle les deux points de contact se rapprochaient (m/s).
@@ -43,6 +46,9 @@ pub struct Rub {
     /// Les deux objets.
     #[serde(skip)]
     pub between: [Entity; 2],
+    /// Morceau touché de chacun, comme pour [`Knock::parts`].
+    #[serde(skip)]
+    pub parts: [u64; 2],
     /// Endroit du contact (m).
     pub position: Vec3,
     /// Vitesse de glissement au contact (m/s).
@@ -118,7 +124,7 @@ pub(crate) struct KnockRecorder {
     /// Vitesses (déplacement, rotation) des corps avant le sous-pas, rangées par numéro de
     /// corps ; la marque dit de quel sous-pas elles datent.
     before: Vec<(u32, Vec3, Vec3)>,
-    knocks: BTreeMap<[Entity; 2], Knock>,
+    knocks: BTreeMap<[(Entity, u64); 2], Knock>,
     rubs: Vec<Rub>,
 }
 
@@ -192,7 +198,10 @@ impl KnockRecorder {
             if inverse <= 0.0 {
                 continue;
             }
-            let mut between = [one, two].map(|c| Entity::from_bits(c.user_data as u64));
+            let mut touching = [one, two].map(|c| {
+                let part = (c.user_data >> 64) as u64;
+                (Entity::from_bits(c.user_data as u64), part)
+            });
             // Vitesse d'approche au point de contact, et jamais plus que n'en explique l'élan
             // reçu ici : le reste vient d'un autre contact du même objet.
             let approach = |c: &rp::Collider| {
@@ -209,17 +218,20 @@ impl KnockRecorder {
             let closing = approach(one).unwrap_or(0.0) - approach(two).unwrap_or(0.0);
             let push = (impulse - before * 1.2) * inverse;
             let speed = closing.min(push) - 1.5 * gravity * h;
-            between.sort_unstable();
+            touching.sort_unstable();
+            let between = touching.map(|(entity, _)| entity);
+            let parts = touching.map(|(_, part)| part);
             let position = from_v(place);
             if speed > MIN_KNOCK {
                 let knock = Knock {
                     between,
+                    parts,
                     position,
                     speed,
                     impulse: speed / inverse,
                     mass: 1.0 / inverse,
                 };
-                let kept = self.knocks.entry(between).or_insert(knock);
+                let kept = self.knocks.entry(touching).or_insert(knock);
                 if kept.speed < speed {
                     *kept = knock;
                 }
@@ -238,6 +250,7 @@ impl KnockRecorder {
             if slip > MIN_SLIDE || roll > MIN_SLIDE {
                 self.rubs.push(Rub {
                     between,
+                    parts,
                     position,
                     slip,
                     roll: roll.max(0.0),
