@@ -12,7 +12,11 @@ if [ ! -f "$target/CACHEDIR.TAG" ]; then
   exit 0
 fi
 
-mapfile -t nous < <(git ls-files '*Cargo.toml' | xargs -d '\n' sed -n 's/^name = "\([^"]*\)".*/\1/p' | tr -d '\r' | sort -u)
+# Compatible avec le vieux bash de macOS (3.2) : ni `mapfile`, ni options propres à GNU.
+nous=()
+while IFS= read -r nom; do
+  nous+=("$nom")
+done < <(git ls-files -z '*Cargo.toml' | xargs -0 sed -n 's/^name = "\([^"]*\)".*/\1/p' | tr -d '\r' | sort -u)
 [ "${#nous[@]}" -gt 0 ] || { echo "Aucun crate trouvé dans le dépôt." >&2; exit 1; }
 
 # Un profil (debug, release, dist, <cible>/dist…) est un dossier qui contient `.cargo-lock` ou
