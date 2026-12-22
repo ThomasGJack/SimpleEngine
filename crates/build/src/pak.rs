@@ -288,11 +288,31 @@ pub fn mount_pak(pak: &Path, cache_root: &Path) -> Result<MountedPak, BuildError
         });
     }
     let hash = hash_file(pak)?;
-    let root = cache_root.join(&hash);
-    let reused = root.join(MOUNT_MARKER).is_file();
-    if !reused {
-        extract(pak, cache_root, &root)?;
+    if let Some(mounted) = mounted_pak(&hash, cache_root)? {
+        return Ok(mounted);
     }
+    extract(pak, cache_root, &cache_root.join(&hash))?;
+    open_mount(hash, cache_root, false)
+}
+
+/// Archive d'empreinte `hash` déjà extraite dans `cache_root` ; `None` sinon. Évite de recopier
+/// l'archive d'une application Android à chaque lancement (phase 147).
+///
+/// # Errors
+/// Projet extrait invalide.
+pub fn mounted_pak(hash: &str, cache_root: &Path) -> Result<Option<MountedPak>, BuildError> {
+    // L'empreinte vient d'un fichier : jamais un chemin.
+    if hash.is_empty() || !hash.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Ok(None);
+    }
+    if !cache_root.join(hash).join(MOUNT_MARKER).is_file() {
+        return Ok(None);
+    }
+    open_mount(hash.to_owned(), cache_root, true).map(Some)
+}
+
+fn open_mount(hash: String, cache_root: &Path, reused: bool) -> Result<MountedPak, BuildError> {
+    let root = cache_root.join(&hash);
     purge_old_mounts(cache_root, &hash);
     let project_path = root.join(PAK_PROJECT_FILE);
     let project = ProjectFile::load(&project_path)?;

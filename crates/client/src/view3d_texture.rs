@@ -174,15 +174,19 @@ pub fn render_texture(
     let mut load =
         |path: &Path| load_model_data(path).and_then(|model| three.load_model(gpu, &model));
     let mut scene = collect_3d(world, registry, alpha, models, &mut load)?;
+    models
+        .rubble
+        .extract(&mut scene, world, (gpu, &mut *three), alpha)?;
     let agents = models.crowd.extract(&mut scene, world, gpu, three);
     for error in resolve_shaders(&mut scene, models, &mut Host { gpu, three }) {
         eprintln!("[rendu] {error}");
     }
     // Clip inconnu : pose de repos, comme dans la fenêtre du jeu.
     let _ = scene.apply_animations(three);
-    scene.simulate_cloth(world, gpu, three);
+    scene.simulate_cloth(world, gpu, three, false);
     let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
     let camera = choose(&|| scene.camera_or_framing(three, aspect));
+    scene.map_wind(world, camera.position);
     let post = prepare_post(
         world,
         gpu,

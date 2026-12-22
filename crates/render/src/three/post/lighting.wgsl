@@ -145,7 +145,7 @@ fn contact_shadow(uv: vec2<f32>, depth: f32, n: vec3<f32>) -> f32 {
         if above < 2.0 * bias {
             continue;
         }
-        let inside = smoothstep(bias, 4.0 * bias, behind) * (1.0 - smoothstep(0.2, 0.4, behind));
+        let inside = smoothstep(bias, 4.0 * bias, behind) * (1.0 - smoothstep(0.1, 0.25, behind));
         hidden = max(hidden, inside * (1.0 - smoothstep(0.5, 1.0, t)));
     }
     return hidden * near;
