@@ -53,7 +53,7 @@ pub(crate) const EFFECTS: [&str; 27] = [
 
 macro_rules! effect_help {
     () => {
-        "exposure {auto, compensation (EV), min_ev, max_ev, speed}, bloom {enabled, intensity, threshold, radius, levels 2-7}, color_grading {enabled, contrast, saturation, temperature -1..1, tint -1..1, shadows / midtones / highlights ([r, g, b] ajoutés à chaque zone de luminosité, -1..1), vibrance -1..1 (sature les couleurs ternes), hue (degrés, -180..180), lut (PNG bande N tuiles N×N relative aux assets), lut_strength} (ambiances toutes prêtes : apply_color_look), vignette {enabled, intensity, smoothness}, grain {enabled, intensity}, chromatic_aberration {enabled, intensity}, depth_of_field {enabled, focus_distance (m), focus_range (m), max_blur (px)}, motion_blur {enabled, intensity (part de l'image où l'obturateur est ouvert), samples} (caméra et objets en mouvement), ssao {enabled, radius (m), intensity, samples}, ssr {enabled, intensity, max_distance (m), steps}, anti_aliasing \"none\"|\"fxaa\"|\"smaa\"|\"taa\", msaa 1|2|4, render_scale 0.25-2, sharpen 0-1, tonemap \"none\"|\"reinhard\"|\"aces\"|\"agx\", shadows {enabled, cascades 1-4, resolution (px), distance (m), filter \"pcf\"|\"pcss\", softness 0-1, point_shadows, point_resolution (px), cache (ombres inchangées non redessinées), far_cascade_interval 1-8 (cascades lointaines redessinées une image sur N), point_faces_per_frame 0-24 (budget de faces ponctuelles, 0 = sans limite)}, contact_shadows {enabled, length (m), intensity 0-1}, gi {enabled, intensity, probe_spacing (m), probes_per_frame, hysteresis 0-0.98}, reflections {enabled, intensity, resolution (px)}, lueur {enabled, mode \"auto\"|\"software\"|\"hardware\", intensity, cascades 1-3, voxel_size (m, 0.1-1), rays_per_probe 16-64, response (s), reflections} (éclairage global dynamique : remplace gi quand il est actif ; état par get_lueur), myriade {enabled, shadow_rays 0-4, ray_steps 8-64, stochastic, shadow_maps 0-16 (lumières les plus proches ombrées par cubemap), half_res} (milliers de lumières ponctuelles en grappes, ombres par lancer de rayons dans le champ de Lueur ; état par get_myriade), ray_tracing {enabled, shadows, shadow_softness (degrés, 0 = net), shadow_samples 1-8, reflections, reflection_roughness 0-1, ao, ao_radius (m), ao_samples 1-8, half_resolution, denoise, path_tracing, path_bounces 0-8, path_max_samples} (ray tracing matériel, préréglages high/ultra ; ignoré sans GPU RT, repli carte d'ombre/SSAO/SSR ; état par get_ray_tracing), culling {enabled, min_screen_px (diamètre minimal à l'écran, 0-64), shadow_min_texels (diamètre minimal dans une carte d'ombre, 0-64), lod_error_px (écart toléré à l'écran avant un niveau de détail plus simple, 0 = modèle complet), shadow_lod_scale (tolérance des ombres, 1-16), hlod_distance (m : au-delà, objets immobiles fusionnés par carrés de 64 m, 0 = jamais), occlusion (Hi-Z sur le GPU : objets cachés derrière les gros objets non dessinés)} (Tamis : objets hors champ, trop petits ou cachés non dessinés, niveaux de détail automatiques ; effet mesuré par get_render_profile), streaming {enabled, budget_mb (mémoire vidéo des modèles), upload_mb (Mo envoyés par image), keep_seconds, prefetch_m} (modèles non vus déchargés sous budget puis renvoyés à l'approche, textures plus fines selon la taille à l'écran), budget {enabled, target_ms, min_render_scale 0.25-1, far_update_m (0 = coupé)} (qualité baissée automatiquement si l'image dépasse target_ms ; animations et particules lointaines mises à jour moins souvent), cadence {early_submit (Lueur soumis au GPU avant le tri des vues), spread_lueur (cascades lointaines de Lueur une image sur 2 ou 4)} (Tamis : travail du GPU réparti dans le temps ; rythme des images par set_frame_pacing), transparency {mode \"exact\"|\"weighted\", max_layers 4-32, fragments_per_pixel 1-16} (Vitrail : transparence sans tri ; exact = listes de fragments par pixel triées, weighted = une passe approchée, préréglage bas)"
+        "exposure {auto, compensation (EV), min_ev, max_ev, speed}, bloom {enabled, intensity, threshold, radius, levels 2-7}, color_grading {enabled, contrast, saturation, temperature -1..1, tint -1..1, shadows / midtones / highlights ([r, g, b] ajoutés à chaque zone de luminosité, -1..1), vibrance -1..1 (sature les couleurs ternes), hue (degrés, -180..180), lut (PNG bande N tuiles N×N relative aux assets), lut_strength} (ambiances toutes prêtes : apply_color_look), vignette {enabled, intensity, smoothness}, grain {enabled, intensity}, chromatic_aberration {enabled, intensity}, depth_of_field {enabled, focus_distance (m), focus_range (m), max_blur (px)}, motion_blur {enabled, intensity (part de l'image où l'obturateur est ouvert), samples} (caméra et objets en mouvement), ssao {enabled, radius (m), intensity, samples}, ssr {enabled, intensity, max_distance (m), steps}, anti_aliasing \"none\"|\"fxaa\"|\"smaa\"|\"taa\", msaa 1|2|4, render_scale 0.25-2, sharpen 0-1, tonemap \"none\"|\"reinhard\"|\"aces\"|\"agx\", shadows {enabled, cascades 1-4, resolution (px), distance (m), filter \"pcf\"|\"pcss\", softness 0-1, point_shadows, point_resolution (px), cache (ombres inchangées non redessinées), far_cascade_interval 1-8 (cascades lointaines redessinées une image sur N), point_faces_per_frame 0-24 (budget de faces ponctuelles, 0 = sans limite)}, contact_shadows {enabled, length (m), intensity 0-1}, gi {enabled, intensity, probe_spacing (m), probes_per_frame, hysteresis 0-0.98}, reflections {enabled, intensity, resolution (px)}, lueur {enabled, mode \"auto\"|\"software\"|\"hardware\", intensity, cascades 1-3, voxel_size (m, 0.1-1), rays_per_probe 16-64, response (s), reflections} (éclairage global dynamique : remplace gi quand il est actif ; état par get_lueur), myriade {enabled, shadow_rays 0-4, ray_steps 8-64, stochastic, shadow_maps 0-16 (lumières les plus proches ombrées par cubemap), half_res} (milliers de lumières ponctuelles en grappes, ombres par lancer de rayons dans le champ de Lueur ; état par get_myriade), ray_tracing {enabled, shadows, shadow_softness (degrés, 0 = net), shadow_samples 1-8, reflections, reflection_roughness 0-1, ao, ao_radius (m), ao_samples 1-8, half_resolution, denoise, path_lighting (éclairage de chaque pixel calculé comme l'image de référence puis débruité, préréglage ultra), path_tracing, path_bounces 0-8, path_max_samples} (ray tracing matériel, préréglages high/ultra ; ignoré sans GPU RT, repli carte d'ombre/SSAO/SSR ; état par get_ray_tracing), culling {enabled, min_screen_px (diamètre minimal à l'écran, 0-64), shadow_min_texels (diamètre minimal dans une carte d'ombre, 0-64), lod_error_px (écart toléré à l'écran avant un niveau de détail plus simple, 0 = modèle complet), shadow_lod_scale (tolérance des ombres, 1-16), hlod_distance (m : au-delà, objets immobiles fusionnés par carrés de 64 m, 0 = jamais), occlusion (Hi-Z sur le GPU : objets cachés derrière les gros objets non dessinés)} (Tamis : objets hors champ, trop petits ou cachés non dessinés, niveaux de détail automatiques ; effet mesuré par get_render_profile), streaming {enabled, budget_mb (mémoire vidéo des modèles), upload_mb (Mo envoyés par image), keep_seconds, prefetch_m} (modèles non vus déchargés sous budget puis renvoyés à l'approche, textures plus fines selon la taille à l'écran), budget {enabled, target_ms, min_render_scale 0.25-1, far_update_m (0 = coupé)} (qualité baissée automatiquement si l'image dépasse target_ms ; animations et particules lointaines mises à jour moins souvent), cadence {early_submit (Lueur soumis au GPU avant le tri des vues), spread_lueur (cascades lointaines de Lueur une image sur 2 ou 4)} (Tamis : travail du GPU réparti dans le temps ; rythme des images par set_frame_pacing), transparency {mode \"exact\"|\"weighted\", max_layers 4-32, fragments_per_pixel 1-16} (Vitrail : transparence sans tri ; exact = listes de fragments par pixel triées, weighted = une passe approchée, préréglage bas)"
     };
 }
 
@@ -102,7 +102,7 @@ pub(crate) fn render_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "lights_add",
-            description: "Ajoute des lumières ponctuelles en une commande annulable (jusqu'à 4096) : une entité par lumière avec Transform3d + PointLight. `lights` : [{\"position\": [x, y, z], \"color\": [r, g, b] (défaut blanc chaud), \"intensity\" (défaut 8), \"range\" (m, défaut 8), \"shadows\" (défaut true), \"name\"}]. Myriade (phase 71) les affiche toutes : les 4 plus importantes ombrées par cubemap, les autres par rayons. Vérifier avec screenshot puis get_myriade.",
+            description: "Ajoute des lampes en une commande annulable (jusqu'à 4096) : une entité par lumière avec Transform3d + PointLight. `lights` : [{\"position\": [x, y, z], \"color\": [r, g, b] (défaut blanc chaud), \"intensity\" (défaut 8), \"range\" (m, défaut 8), \"shadows\" (défaut true), \"name\", et comme light_add : \"kind\" (point, spot, panel, tube), \"lumens\", \"angle\", \"blend\", \"size\", \"ies\", \"visible\", \"direction\"}]. Myriade (phase 71) les affiche toutes : les 4 plus importantes ombrées par cubemap, les autres par rayons. Vérifier avec screenshot puis get_myriade.",
             schema: object(
                 json!({
                     "lights": {
@@ -115,7 +115,15 @@ pub(crate) fn render_tool_defs() -> Vec<ToolDef> {
                                 "intensity": { "type": "number" },
                                 "range": { "type": "number" },
                                 "shadows": { "type": "boolean" },
-                                "name": { "type": "string" }
+                                "name": { "type": "string" },
+                                "kind": { "type": "string", "enum": ["point", "spot", "panel", "tube"] },
+                                "lumens": { "type": "number", "minimum": 0 },
+                                "angle": { "type": "number" },
+                                "blend": { "type": "number" },
+                                "size": { "type": "array", "items": { "type": "number" } },
+                                "ies": { "type": "string" },
+                                "visible": { "type": "boolean" },
+                                "direction": { "type": "array", "items": { "type": "number" } }
                             },
                             "required": ["position"]
                         }
@@ -602,31 +610,33 @@ impl ToolContext<'_> {
                 some => vec3(some)
                     .ok_or_else(|| format!("lumière {i} : « color » doit être [r, g, b]"))?,
             };
-            let number = |key: &str, default: f64| -> Result<f64, String> {
-                match light.get(key) {
-                    None => Ok(default),
-                    Some(v) => v
-                        .as_f64()
-                        .filter(|x| x.is_finite() && *x >= 0.0)
-                        .ok_or_else(|| format!("lumière {i} : « {key} » doit être un nombre ≥ 0")),
+            let mut fields = light.as_object().cloned().unwrap_or_default();
+            fields.insert("color".into(), json!(color));
+            for key in ["intensity", "range", "lumens"] {
+                if fields
+                    .get(key)
+                    .is_some_and(|v| !v.as_f64().is_some_and(|x| x.is_finite() && x >= 0.0))
+                {
+                    return Err(format!("lumière {i} : « {key} » doit être un nombre ≥ 0"));
                 }
-            };
+            }
+            let kind = light.get("kind").and_then(Value::as_str).unwrap_or("point");
+            if !["point", "spot", "panel", "tube"].contains(&kind) {
+                return Err(format!(
+                    "lumière {i} : « kind » {kind} inconnu ; valeurs : point, spot, panel, tube"
+                ));
+            }
+            let (lamp, transform) =
+                crate::lights::lamp_components(self.assets_root, kind, position, &fields)
+                    .map_err(|e| format!("lumière {i} : {e}"))?;
             let mut c = SerializedComponents::new();
             let name = light
                 .get("name")
                 .and_then(Value::as_str)
                 .map_or_else(|| format!("lumière {i}"), str::to_owned);
             c.insert("Name".into(), json!(name));
-            c.insert("Transform3d".into(), json!({ "translation": position }));
-            c.insert(
-                "PointLight".into(),
-                json!({
-                    "color": color,
-                    "intensity": number("intensity", 8.0)?,
-                    "range": number("range", 8.0)?,
-                    "shadows": light.get("shadows").and_then(Value::as_bool).unwrap_or(true),
-                }),
-            );
+            c.insert("Transform3d".into(), transform);
+            c.insert("PointLight".into(), lamp);
             commands.push(Command::CreateEntity {
                 id: None,
                 components: c,

@@ -278,7 +278,7 @@ fn formats(assets: &Path, scratch: &Path) -> Vec<Format> {
         Box::new(move |b| {
             let doc = se_ui::ScreenDoc::parse(text(b)?, "essai.seui").map_err(|e| e.to_string())?;
             let mut ui = se_ui::Ui::new(se_ui::Font::from_file(&font).unwrap());
-            se_ui::build_screen(&mut ui, &doc, &|_| None).map_err(|e| e.to_string())?;
+            se_ui::build_screen(&mut ui, &doc, &|_| None, &|_| None).map_err(|e| e.to_string())?;
             ui.layout(1280.0, 720.0).map_err(|e| e.to_string())
         }),
     );

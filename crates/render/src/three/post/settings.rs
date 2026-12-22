@@ -327,7 +327,7 @@ impl Default for Ssr {
     fn default() -> Self {
         Self {
             enabled: false,
-            intensity: 0.5,
+            intensity: 1.0,
             max_distance: 20.0,
             steps: 32,
         }
@@ -764,6 +764,10 @@ pub struct RayTracingSettings {
     /// Débruitage : accumulation temporelle + filtre spatial à trous guidé par la
     /// profondeur et les normales.
     pub denoise: bool,
+    /// Éclairage calculé comme l'image de référence (préréglage ultra) : un chemin de lumière
+    /// complet par pixel et par image, débruité en temps réel. Les objets que les rayons ne
+    /// connaissent pas (personnages animés, herbe, foules) gardent l'éclairage ordinaire.
+    pub path_lighting: bool,
     /// Mode « référence » : l'image entière est path tracée et s'affine tant que la caméra
     /// ne bouge pas (GPU avec lecture des sommets touchés). Très lourd : à garder pour les
     /// vérifications de lumière et les captures.
@@ -782,12 +786,14 @@ impl Default for RayTracingSettings {
             shadow_softness: 0.5,
             shadow_samples: 2,
             reflections: true,
-            reflection_roughness: 0.6,
+            reflection_roughness: 1.0,
             ao: true,
-            ao_radius: 1.0,
+            // Lueur connaît déjà les ombres plus larges que l'écart entre ses sondes.
+            ao_radius: 0.35,
             ao_samples: 2,
             half_resolution: true,
             denoise: true,
+            path_lighting: false,
             path_tracing: false,
             path_bounces: 3,
             path_max_samples: 1024,
@@ -806,6 +812,12 @@ impl RayTracingSettings {
     #[must_use]
     pub fn wants_hybrid(&self) -> bool {
         self.enabled && !self.path_tracing && (self.reflections || self.ao)
+    }
+
+    /// Éclairage complet par rayons demandé.
+    #[must_use]
+    pub fn wants_path_lighting(&self) -> bool {
+        self.enabled && self.path_lighting && !self.path_tracing
     }
 
     /// Path tracing temps réel demandé.
@@ -879,6 +891,14 @@ pub struct PostSettings {
     /// Phase 96 : SSAO et reflets en espace écran calculés en demi-résolution (quatre fois
     /// moins de pixels), puis ramenés à pleine résolution en suivant la profondeur.
     pub half_res_effects: bool,
+    /// Phase 144 : filtre de couleur du joueur (daltonisme), en RGB linéaire, appliqué à
+    /// l'image finale. Réglage de la personne qui joue, jamais écrit dans une scène.
+    #[serde(skip, default = "no_filter")]
+    pub color_matrix: se_color::ColorMatrix,
+}
+
+fn no_filter() -> se_color::ColorMatrix {
+    se_color::IDENTITY
 }
 
 impl Default for PostSettings {
@@ -944,6 +964,7 @@ impl PostSettings {
             culling: Culling::default(),
             streaming: Streaming::default(),
             budget: FrameBudget::default(),
+            color_matrix: no_filter(),
             cadence: Cadence::default(),
             myriade: Myriade::default(),
             half_res_effects: true,
@@ -1087,8 +1108,9 @@ impl PostSettings {
                 },
                 ray_tracing: RayTracingSettings {
                     enabled: true,
+                    path_lighting: true,
+                    path_bounces: 8,
                     shadow_samples: 2,
-                    reflection_roughness: 0.8,
                     ao_samples: 4,
                     half_resolution: false,
                     ..base.ray_tracing
@@ -1287,8 +1309,8 @@ impl PostSettings {
         let rt = &mut s.ray_tracing;
         rt.shadow_softness = finite_or(rt.shadow_softness, 0.5).clamp(0.0, 10.0);
         rt.shadow_samples = rt.shadow_samples.clamp(1, 8);
-        rt.reflection_roughness = finite_or(rt.reflection_roughness, 0.6).clamp(0.0, 1.0);
-        rt.ao_radius = finite_or(rt.ao_radius, 1.0).clamp(0.05, 20.0);
+        rt.reflection_roughness = finite_or(rt.reflection_roughness, 1.0).clamp(0.0, 1.0);
+        rt.ao_radius = finite_or(rt.ao_radius, 0.35).clamp(0.05, 20.0);
         rt.ao_samples = rt.ao_samples.clamp(1, 8);
         rt.path_bounces = rt.path_bounces.min(PathTraceSettings::MAX_BOUNCES);
         rt.path_max_samples = rt.path_max_samples.clamp(1, PathTraceSettings::MAX_SAMPLES);
@@ -1400,7 +1422,7 @@ mod tests {
         s.ray_tracing.path_tracing = true;
         let s = s.sanitized();
         assert_eq!(s.ray_tracing.shadow_samples, 8);
-        assert_eq!(s.ray_tracing.ao_radius, 1.0);
+        assert_eq!(s.ray_tracing.ao_radius, 0.35);
         assert!(s.ray_tracing.wants_path_tracing() && !s.ray_tracing.wants_hybrid());
         let json: RayTracingSettings = serde_json::from_str(r#"{"enabled": true}"#).unwrap();
         assert!(json.reflections && json.ao);

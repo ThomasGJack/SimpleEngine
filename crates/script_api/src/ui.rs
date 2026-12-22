@@ -4,7 +4,7 @@ use bevy_ecs::world::World;
 use se_command::{Signal, Signals};
 use se_ecs::ComponentRegistry;
 use se_script::api;
-use se_ui::{FlowEvent, UiFlow, UiValue};
+use se_ui::{FlowEvent, Subtitles, UiFlow, UiValue};
 use serde_json::{Value, json};
 
 use crate::{Args, Functions, json};
@@ -76,7 +76,65 @@ pub(crate) const FUNCTIONS: Functions = &[
         ),
         set,
     ),
+    (
+        api(
+            "ui",
+            "subtitle",
+            &[
+                ("text", "string"),
+                ("speaker", "string?"),
+                ("seconds", "number?"),
+            ],
+            "",
+            "Affiche la réplique d'un personnage en sous-titre, si le joueur les a gardés. Sans durée : le temps de la lire.",
+            "ui.subtitle(\"Le port est fermé.\", \"Ana\")",
+        ),
+        subtitle,
+    ),
+    (
+        api(
+            "ui",
+            "caption",
+            &[("text", "string"), ("seconds", "number?")],
+            "",
+            "Décrit un son important pour les joueurs qui n'entendent pas : montré si le joueur a demandé les légendes des sons.",
+            "ui.caption(\"Une porte grince à gauche\")",
+        ),
+        caption,
+    ),
 ];
+
+fn seconds(a: &Args<'_>, text: &str) -> f32 {
+    a.number("seconds")
+        .unwrap_or_else(|| se_ui::reading_time(text))
+        .clamp(0.5, 60.0)
+}
+
+fn subtitle(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
+    let text = a.text("text");
+    let speaker = Some(a.text("speaker")).filter(|s| !s.is_empty());
+    let time = seconds(a, text);
+    world
+        .get_resource_or_insert_with(Subtitles::default)
+        .say(speaker, text, time);
+    Ok(Value::Null)
+}
+
+fn caption(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
+    let text = a.text("text");
+    let time = seconds(a, text);
+    world
+        .get_resource_or_insert_with(Subtitles::default)
+        .caption(text, time);
+    Ok(Value::Null)
+}
+
+/// Fait passer le temps des sous-titres.
+pub fn subtitles_step(world: &mut World, dt: f32) {
+    if let Some(mut subtitles) = world.get_resource_mut::<Subtitles>() {
+        subtitles.update(dt);
+    }
+}
 
 fn with_flow<T>(
     world: &mut World,
@@ -148,6 +206,11 @@ pub fn report_events(world: &mut World, events: &[FlowEvent]) {
             FlowEvent::Changed { key, value } => Some(Signal::UiChange {
                 key: key.clone(),
                 value: serde_json::to_value(value).unwrap_or_default(),
+            }),
+            // Clic sur une carte : `on_ui_change(carte, {x, y})`, en mètres.
+            FlowEvent::MapClicked { key, position } => Some(Signal::UiChange {
+                key: key.clone(),
+                value: json!(position),
             }),
             _ => None,
         })

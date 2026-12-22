@@ -227,7 +227,8 @@
             0.24,
             1.0
           ],
-          "visible": true
+          "visible": true,
+          "background": true
         },
         "Script": {
           "path": "quete.luau"
@@ -251,7 +252,8 @@
             1,
             1
           ],
-          "visible": false
+          "visible": false,
+          "background": true
         }
       }
     }

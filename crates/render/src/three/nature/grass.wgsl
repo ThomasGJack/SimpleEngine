@@ -76,8 +76,19 @@ fn vs_grass(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) ->
     return out;
 }
 
+// Surface sans occlusion ni reflet ajoutés après coup : les cibles 2 et 3 restent à 0.
+struct FlatOut {
+    @location(0) color: vec4<f32>,
+    @location(2) indirect: vec4<f32>,
+    @location(3) specular: vec4<f32>,
+};
+
+fn flat_out(color: vec4<f32>) -> FlatOut {
+    return FlatOut(color, vec4<f32>(0.0), vec4<f32>(0.0));
+}
+
 @fragment
-fn fs_grass(in: GrassOut) -> @location(0) vec4<f32> {
+fn fs_grass(in: GrassOut) -> FlatOut {
     let n = in.normal;
     let l = nature.sun.xyz;
     let ao = 0.35 + 0.65 * in.height;
@@ -88,5 +99,5 @@ fn fs_grass(in: GrassOut) -> @location(0) vec4<f32> {
     // Lumière qui traverse les brins (contre-jour).
     let translucent = albedo * sun * 0.08;
     let ambient = nature.ambient.rgb * albedo * 3.0;
-    return vec4<f32>(tonemap((direct + translucent + ambient) * ao), 1.0);
+    return flat_out(vec4<f32>(tonemap((direct + translucent + ambient) * ao), 1.0));
 }

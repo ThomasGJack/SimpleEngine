@@ -1,0 +1,650 @@
+//! Pièces d'un véhicule (phase 166) : ce qu'elles sont, où elles sont, comment elles sont
+//! réglées. Repère du véhicule : X vers la droite, Y vers le haut, −Z vers l'avant.
+
+use std::collections::BTreeMap;
+
+use glam::{EulerRot, Quat, Vec3};
+use serde::{Deserialize, Serialize};
+
+/// Sorte de pièce.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PartKind {
+    /// Structure qui porte les autres pièces.
+    Chassis,
+    /// Carrosserie, fuselage : ce que l'air (ou l'eau) freine.
+    Body,
+    /// Moteur thermique ou électrique : entraîne roues, hélices et rotors.
+    Engine,
+    /// Roue et son pneu.
+    Wheel,
+    /// Ressort et amortisseur de la roue la plus proche.
+    Suspension,
+    /// Frein de la roue la plus proche.
+    Brake,
+    /// Aile, gouverne, dérive, barre de plongée ou safran : une surface portante.
+    Wing,
+    /// Hélice, dans l'air ou dans l'eau : pousse vers l'avant de la pièce.
+    Propeller,
+    /// Rotor : pousse vers le haut de la pièce.
+    Rotor,
+    /// Coque étanche : flotte.
+    Hull,
+    /// Réservoir de carburant.
+    Tank,
+    /// Ballast : se remplit d'eau pour descendre.
+    Ballast,
+    /// Propulseur à réaction : pousse vers l'avant de la pièce.
+    Thruster,
+    /// Toile de parachute : freine la chute une fois ouverte.
+    Parachute,
+    /// Enveloppe de montgolfière et son brûleur.
+    Balloon,
+    /// Siège et son occupant.
+    Seat,
+    /// Charge quelconque.
+    Load,
+}
+
+/// Réglage d'une pièce.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Setting {
+    /// Nom dans les fichiers.
+    pub name: &'static str,
+    /// Valeur de départ.
+    pub default: f32,
+    /// Bornes acceptées.
+    pub range: (f32, f32),
+    /// Explication, avec l'unité.
+    pub help: &'static str,
+}
+
+const fn set(name: &'static str, default: f32, range: (f32, f32), help: &'static str) -> Setting {
+    Setting {
+        name,
+        default,
+        range,
+        help,
+    }
+}
+
+impl PartKind {
+    /// Toutes les sortes.
+    pub const ALL: [Self; 17] = [
+        Self::Chassis,
+        Self::Body,
+        Self::Engine,
+        Self::Wheel,
+        Self::Suspension,
+        Self::Brake,
+        Self::Wing,
+        Self::Propeller,
+        Self::Rotor,
+        Self::Hull,
+        Self::Tank,
+        Self::Ballast,
+        Self::Thruster,
+        Self::Parachute,
+        Self::Balloon,
+        Self::Seat,
+        Self::Load,
+    ];
+
+    /// Nom dans les fichiers.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Chassis => "chassis",
+            Self::Body => "body",
+            Self::Engine => "engine",
+            Self::Wheel => "wheel",
+            Self::Suspension => "suspension",
+            Self::Brake => "brake",
+            Self::Wing => "wing",
+            Self::Propeller => "propeller",
+            Self::Rotor => "rotor",
+            Self::Hull => "hull",
+            Self::Tank => "tank",
+            Self::Ballast => "ballast",
+            Self::Thruster => "thruster",
+            Self::Parachute => "parachute",
+            Self::Balloon => "balloon",
+            Self::Seat => "seat",
+            Self::Load => "load",
+        }
+    }
+
+    /// Nom affiché.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Chassis => "Châssis",
+            Self::Body => "Carrosserie",
+            Self::Engine => "Moteur",
+            Self::Wheel => "Roue",
+            Self::Suspension => "Suspension",
+            Self::Brake => "Frein",
+            Self::Wing => "Aile ou gouverne",
+            Self::Propeller => "Hélice",
+            Self::Rotor => "Rotor",
+            Self::Hull => "Coque",
+            Self::Tank => "Réservoir",
+            Self::Ballast => "Ballast",
+            Self::Thruster => "Propulseur",
+            Self::Parachute => "Parachute",
+            Self::Balloon => "Ballon à air chaud",
+            Self::Seat => "Siège",
+            Self::Load => "Charge",
+        }
+    }
+
+    /// Sorte d'après son nom.
+    ///
+    /// # Errors
+    /// Message qui liste les sortes.
+    pub fn parse(name: &str) -> Result<Self, String> {
+        Self::ALL
+            .into_iter()
+            .find(|k| k.name() == name)
+            .ok_or_else(|| {
+                format!(
+                    "pièce « {name} » inconnue ; pièces : {}",
+                    Self::ALL.map(Self::name).join(", ")
+                )
+            })
+    }
+
+    /// Réglages de la pièce.
+    #[must_use]
+    pub fn settings(self) -> &'static [Setting] {
+        match self {
+            Self::Chassis | Self::Seat | Self::Load => &[],
+            Self::Body => {
+                const S: &[Setting] = &[
+                    set(
+                        "drag",
+                        0.32,
+                        (0.02, 2.0),
+                        "coefficient de traînée vu de face (Cx)",
+                    ),
+                    set(
+                        "drag_side",
+                        0.9,
+                        (0.02, 2.5),
+                        "coefficient de traînée vu de côté et de dessus",
+                    ),
+                ];
+                S
+            }
+            Self::Engine => {
+                const S: &[Setting] = &[
+                    set(
+                        "power_kw",
+                        110.0,
+                        (0.05, 60_000.0),
+                        "puissance maximale (kW ; 1 ch = 0,736 kW)",
+                    ),
+                    set("electric", 0.0, (0.0, 1.0), "1 = électrique, 0 = thermique"),
+                    set(
+                        "redline_rpm",
+                        6500.0,
+                        (300.0, 25_000.0),
+                        "régime maximal (tr/min)",
+                    ),
+                    set(
+                        "consumption",
+                        270.0,
+                        (0.0, 2000.0),
+                        "carburant brûlé (g par kWh fourni)",
+                    ),
+                    set("gears", 6.0, (1.0, 8.0), "nombre de rapports de la boîte"),
+                    set(
+                        "limit_kmh",
+                        0.0,
+                        (0.0, 1500.0),
+                        "voiture : vitesse bridée (km/h), 0 = aucune",
+                    ),
+                ];
+                S
+            }
+            Self::Wheel => {
+                const S: &[Setting] = &[
+                    set(
+                        "steer",
+                        0.0,
+                        (0.0, 60.0),
+                        "braquage maximal (degrés), 0 = roue fixe",
+                    ),
+                    set("drive", 0.0, (0.0, 1.0), "1 = entraînée par le moteur"),
+                    set("grip", 1.0, (0.1, 3.0), "adhérence sur asphalte sec"),
+                    set("softness", 0.4, (0.0, 1.0), "gomme : 0 dure, 1 tendre"),
+                    set("winter", 0.0, (0.0, 1.0), "part de gomme hiver"),
+                    set(
+                        "retract",
+                        0.0,
+                        (0.0, 1.0),
+                        "1 = train d'avion qui rentre en vol",
+                    ),
+                    set("pressure", 2.4, (0.5, 12.0), "pression à froid (bar)"),
+                ];
+                S
+            }
+            Self::Suspension => {
+                const S: &[Setting] = &[
+                    set("frequency", 1.5, (0.5, 6.0), "raideur du ressort (Hz)"),
+                    set(
+                        "bump",
+                        0.25,
+                        (0.0, 2.0),
+                        "amortissement en compression (1 = critique)",
+                    ),
+                    set(
+                        "rebound",
+                        0.45,
+                        (0.0, 2.0),
+                        "amortissement en détente (1 = critique)",
+                    ),
+                    set("travel", 0.1, (0.01, 1.0), "débattement avant la butée (m)"),
+                    set(
+                        "antiroll",
+                        15_000.0,
+                        (0.0, 1_000_000.0),
+                        "barre antiroulis (N par mètre)",
+                    ),
+                ];
+                S
+            }
+            Self::Brake => {
+                const S: &[Setting] = &[
+                    set(
+                        "force",
+                        0.35,
+                        (0.0, 2.0),
+                        "freinage de cette roue, en multiple du poids du véhicule",
+                    ),
+                    set("drum", 0.0, (0.0, 1.0), "1 = tambour, 0 = disque"),
+                    set(
+                        "fade_temp",
+                        280.0,
+                        (100.0, 1200.0),
+                        "température où il commence à faiblir (°C)",
+                    ),
+                    set("abs", 1.0, (0.0, 1.0), "1 = antiblocage"),
+                ];
+                S
+            }
+            Self::Wing => {
+                const S: &[Setting] = &[
+                    set("incidence", 0.0, (-20.0, 20.0), "calage (degrés)"),
+                    set(
+                        "control",
+                        0.0,
+                        (0.0, 1.0),
+                        "part mobile : 0 fixe, 1 toute la surface tourne",
+                    ),
+                    set(
+                        "camber",
+                        0.0,
+                        (-1.0, 1.0),
+                        "portance sans incidence (Cz0), profil bombé",
+                    ),
+                    set(
+                        "flap",
+                        0.0,
+                        (0.0, 0.5),
+                        "volets : part de la corde, sur la moitié proche du fuselage",
+                    ),
+                    set("stall", 15.0, (5.0, 40.0), "angle de décrochage (degrés)"),
+                ];
+                S
+            }
+            Self::Propeller => {
+                const S: &[Setting] = &[
+                    set("efficiency", 0.8, (0.1, 1.0), "rendement en croisière"),
+                    set(
+                        "steer",
+                        0.0,
+                        (0.0, 60.0),
+                        "orientable (degrés), comme un moteur hors-bord",
+                    ),
+                    set("reverse", 0.5, (0.0, 1.0), "poussée en marche arrière"),
+                ];
+                S
+            }
+            Self::Rotor => {
+                const S: &[Setting] = &[
+                    set(
+                        "efficiency",
+                        0.7,
+                        (0.1, 1.0),
+                        "figure de mérite en vol stationnaire",
+                    ),
+                    set(
+                        "tip_speed",
+                        0.0,
+                        (0.0, 300.0),
+                        "vitesse du bout des pales (m/s) ; 0 = courante pour cette taille",
+                    ),
+                    set(
+                        "tilt",
+                        8.0,
+                        (0.0, 90.0),
+                        "inclinaison maximale du disque (degrés)",
+                    ),
+                ];
+                S
+            }
+            Self::Hull => {
+                const S: &[Setting] = &[
+                    set(
+                        "fullness",
+                        0.6,
+                        (0.1, 1.0),
+                        "part de la boîte réellement remplie par la coque",
+                    ),
+                    set(
+                        "drag",
+                        0.12,
+                        (0.005, 2.0),
+                        "traînée vers l'avant, rapportée à la section immergée",
+                    ),
+                    set(
+                        "drag_side",
+                        1.0,
+                        (0.05, 2.5),
+                        "traînée de côté et de haut en bas",
+                    ),
+                ];
+                S
+            }
+            Self::Tank => {
+                const S: &[Setting] = &[
+                    set(
+                        "capacity",
+                        50.0,
+                        (0.0, 2_000_000.0),
+                        "contenance (L), ou kWh pour une batterie",
+                    ),
+                    set(
+                        "density",
+                        0.745,
+                        (0.0, 2.0),
+                        "masse d'un litre (kg) ; 0 pour une batterie",
+                    ),
+                ];
+                S
+            }
+            Self::Ballast => {
+                const S: &[Setting] = &[set(
+                    "fill_time",
+                    20.0,
+                    (0.5, 600.0),
+                    "durée de remplissage (s)",
+                )];
+                S
+            }
+            Self::Thruster => {
+                const S: &[Setting] = &[
+                    set(
+                        "thrust",
+                        5000.0,
+                        (0.1, 50_000_000.0),
+                        "poussée maximale (N)",
+                    ),
+                    set(
+                        "isp",
+                        300.0,
+                        (20.0, 20_000.0),
+                        "impulsion spécifique (s) : sobriété",
+                    ),
+                    set(
+                        "jet",
+                        0.0,
+                        (0.0, 1.0),
+                        "1 = réacteur d'avion, qui brûle l'air ambiant",
+                    ),
+                    set(
+                        "gimbal",
+                        0.0,
+                        (0.0, 30.0),
+                        "orientation de la tuyère (degrés)",
+                    ),
+                ];
+                S
+            }
+            Self::Parachute => {
+                const S: &[Setting] = &[
+                    set(
+                        "drag",
+                        0.8,
+                        (0.1, 2.0),
+                        "coefficient de traînée de la toile",
+                    ),
+                    set(
+                        "glide",
+                        0.0,
+                        (0.0, 6.0),
+                        "finesse : 0 parachute rond, 3 aile de parachutiste",
+                    ),
+                ];
+                S
+            }
+            Self::Balloon => {
+                const S: &[Setting] = &[
+                    set(
+                        "burner_kw",
+                        2500.0,
+                        (10.0, 50_000.0),
+                        "puissance du brûleur (kW)",
+                    ),
+                    set(
+                        "max_temperature",
+                        120.0,
+                        (40.0, 200.0),
+                        "température que la toile supporte (°C)",
+                    ),
+                    set(
+                        "drag",
+                        0.45,
+                        (0.1, 2.0),
+                        "coefficient de traînée de l'enveloppe",
+                    ),
+                ];
+                S
+            }
+        }
+    }
+
+    /// Matière et part de matière pleine quand la masse n'est pas donnée.
+    #[must_use]
+    pub fn default_matter(self) -> (&'static str, f32) {
+        match self {
+            Self::Chassis => ("steel", 0.03),
+            Self::Body | Self::Hull => ("aluminium_alloy", 0.02),
+            Self::Engine => ("aluminium_alloy", 0.45),
+            Self::Wheel => ("aluminium_alloy", 0.17),
+            Self::Suspension | Self::Brake => ("steel", 0.35),
+            Self::Wing => ("aluminium_alloy", 0.05),
+            Self::Propeller | Self::Rotor => ("aluminium_alloy", 0.05),
+            Self::Tank | Self::Ballast => ("aluminium_alloy", 0.06),
+            Self::Thruster => ("steel", 0.1),
+            Self::Parachute | Self::Balloon => ("water", 1.0e-5),
+            Self::Seat | Self::Load => ("water", 0.2),
+        }
+    }
+
+    /// Durée de vie de référence, en heures d'usage à pleine charge.
+    #[must_use]
+    pub fn life_hours(self) -> f32 {
+        match self {
+            Self::Engine | Self::Thruster => 2000.0,
+            Self::Wheel => 400.0,
+            Self::Brake => 300.0,
+            Self::Suspension => 1500.0,
+            Self::Propeller | Self::Rotor => 1500.0,
+            _ => 20_000.0,
+        }
+    }
+}
+
+/// Une pièce.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Part {
+    /// Nom unique dans le véhicule.
+    pub name: String,
+    /// Sorte.
+    pub kind: PartKind,
+    /// Centre (m).
+    #[serde(default)]
+    pub position: [f32; 3],
+    /// Orientation (degrés, autour de X, Y, Z).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub rotation: [f32; 3],
+    /// Dimensions (m) : largeur, hauteur, longueur. Roue, hélice et rotor : le diamètre est
+    /// la plus grande.
+    pub size: [f32; 3],
+    /// Deuxième exemplaire symétrique, de l'autre côté du véhicule.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mirror: bool,
+    /// Masse d'un exemplaire (kg) ; sinon calculée depuis `material` et `solid`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mass: Option<f32>,
+    /// Matériau de la bibliothèque (phase 152).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub material: Option<String>,
+    /// Part du volume réellement occupée par la matière (0 à 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub solid: Option<f32>,
+    /// Réglages propres à la sorte ; ce qui manque prend sa valeur de départ.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub settings: BTreeMap<String, f32>,
+}
+
+fn is_zero(v: &[f32; 3]) -> bool {
+    *v == [0.0; 3]
+}
+
+impl Part {
+    /// Pièce de sorte `kind`, réglages de départ.
+    #[must_use]
+    pub fn new(name: &str, kind: PartKind, position: [f32; 3], size: [f32; 3]) -> Self {
+        Self {
+            name: name.to_owned(),
+            kind,
+            position,
+            rotation: [0.0; 3],
+            size,
+            mirror: false,
+            mass: None,
+            material: None,
+            solid: None,
+            settings: BTreeMap::new(),
+        }
+    }
+
+    /// Avec un exemplaire symétrique.
+    #[must_use]
+    pub fn mirrored(mut self) -> Self {
+        self.mirror = true;
+        self
+    }
+
+    /// Masse d'un exemplaire (kg).
+    #[must_use]
+    pub fn weighing(mut self, mass: f32) -> Self {
+        self.mass = Some(mass);
+        self
+    }
+
+    /// Orientation (degrés).
+    #[must_use]
+    pub fn turned(mut self, rotation: [f32; 3]) -> Self {
+        self.rotation = rotation;
+        self
+    }
+
+    /// Règle `name`.
+    #[must_use]
+    pub fn with(mut self, name: &str, value: f32) -> Self {
+        self.settings.insert(name.to_owned(), value);
+        self
+    }
+
+    /// Valeur d'un réglage, ou sa valeur de départ.
+    #[must_use]
+    pub fn get(&self, name: &str) -> f32 {
+        self.settings.get(name).copied().unwrap_or_else(|| {
+            self.kind
+                .settings()
+                .iter()
+                .find(|s| s.name == name)
+                .map_or(0.0, |s| s.default)
+        })
+    }
+
+    /// Dimensions.
+    #[must_use]
+    pub fn dims(&self) -> Vec3 {
+        Vec3::from_array(self.size)
+    }
+
+    /// Orientation.
+    #[must_use]
+    pub fn quat(&self) -> Quat {
+        let [x, y, z] = self.rotation.map(f32::to_radians);
+        Quat::from_euler(EulerRot::YXZ, y, x, z)
+    }
+
+    /// Vérifie dimensions, réglages et nom.
+    ///
+    /// # Errors
+    /// Ce qui ne va pas et ce qui est accepté.
+    pub fn check(&self) -> Result<(), String> {
+        let who = format!("pièce « {} »", self.name);
+        if self.name.trim().is_empty() {
+            return Err(format!("une pièce ({}) n'a pas de nom", self.kind.name()));
+        }
+        if !self.size.iter().all(|v| (0.001..=200.0).contains(v)) {
+            return Err(format!(
+                "{who} : dimensions {:?} hors limites (0,001 à 200 m chacune)",
+                self.size
+            ));
+        }
+        if !self.position.iter().all(|v| v.abs() <= 200.0)
+            || !self.rotation.iter().all(|v| v.is_finite())
+        {
+            return Err(format!("{who} : position ou orientation hors limites"));
+        }
+        if let Some(mass) = self.mass.filter(|m| !(0.0..=1.0e7).contains(m)) {
+            return Err(format!(
+                "{who} : masse {mass} kg hors limites (0 à 10 000 000)"
+            ));
+        }
+        if let Some(solid) = self.solid.filter(|s| !(0.0..=1.0).contains(s)) {
+            return Err(format!("{who} : `solid` vaut {solid}, 0 à 1 attendu"));
+        }
+        for (name, value) in &self.settings {
+            let known = self.kind.settings();
+            let Some(setting) = known.iter().find(|s| s.name == name) else {
+                return Err(format!(
+                    "{who} : réglage « {name} » inconnu ; réglages d'une pièce « {} » : {}",
+                    self.kind.name(),
+                    if known.is_empty() {
+                        "aucun".to_owned()
+                    } else {
+                        known.iter().map(|s| s.name).collect::<Vec<_>>().join(", ")
+                    }
+                ));
+            };
+            let (min, max) = setting.range;
+            if !(min..=max).contains(value) {
+                return Err(format!(
+                    "{who} : `{name}` vaut {value}, {min} à {max} attendu ({})",
+                    setting.help
+                ));
+            }
+        }
+        Ok(())
+    }
+}

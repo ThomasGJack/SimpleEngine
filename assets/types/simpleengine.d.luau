@@ -156,6 +156,26 @@ declare liquid: {
     optics: (args: {liquid: string, angles: {number}?, meters: {number}?}) -> any,
 }
 
+-- Atelier de véhicules : créer, régler, réparer pièce par pièce
+declare vehicle: {
+    -- Crée un véhicule d'une phrase, d'un exemple ou de pièces, et le pose dans la scène.
+    create: (args: {text: string?, example: string?, family: string?, parts: any?, assist: number?, wear: number?, instruments: boolean?, position: {number}?, yaw: number?, name: string?}) -> EntityId,
+    -- Noms des exemples de l'atelier : un ou plusieurs par famille de véhicule.
+    examples: () -> {string},
+    -- Masse (kg), vitesse, énergie restante (0 à 1) et état de chaque pièce (0 à 100).
+    state: (vehicle: EntityId) -> {family: string, mass: number, speed_kmh: number, energy_left: number, parts: {{name: string, kind: string, state: number}}},
+    -- Règle une pièce pendant la partie, ou en ajoute une (kind, size), et renvoie la masse du véhicule (kg).
+    set_part: (vehicle: EntityId, part: string, settings: any) -> number,
+    -- Instruments de bord d'un aéronef : vitesse dans l'air, hauteur, montée, assiette, volets, train, rotor et alertes.
+    instruments: (vehicle: EntityId) -> {airspeed_kmh: number, ground_speed_kmh: number, altitude_m: number, height_m: number, climb_ms: number, heading_deg: number, pitch_deg: number, bank_deg: number, throttle_percent: number, engine_on: boolean?, rotor_percent: number?, flaps_percent: number?, gear_percent: number?, canopy_percent: number?, stall_kmh: number?, ice_percent: number, energy_percent: number, alerts: {string}},
+    -- Tient les commandes d'un véhicule sans joueur, jusqu'au prochain appel : throttle et steer valent -1, 0 ou 1 ; boutons d'un aéronef : throttle_up, throttle_down, yaw_left, yaw_right, config (volets, train, parachute), engine.
+    drive: (vehicle: EntityId, controls: {throttle: number?, steer: number?, buttons: {string}?}) -> (),
+    -- Retire une pièce et renvoie la masse du véhicule (kg).
+    remove_part: (vehicle: EntityId, part: string) -> number,
+    -- Répare une pièce, ou tout le véhicule et son plein, et renvoie les pièces réparées.
+    repair: (vehicle: EntityId, part: string?) -> {string},
+}
+
 -- Casse et corps mous : murs, vitres, caisses, objets déformables
 declare destruction: {
     -- Crée un objet cassable (wall, pane, floor, crate, vase, block), rend cassable un objet existant ou le répare. Sa résistance est celle de sa matière réelle.
@@ -212,6 +232,10 @@ declare ui: {
     get: (key: string) -> UiValue,
     -- Change la valeur d'un élément de l'écran du dessus.
     set: (key: string, value: UiValue) -> (),
+    -- Affiche la réplique d'un personnage en sous-titre, si le joueur les a gardés. Sans durée : le temps de la lire.
+    subtitle: (text: string, speaker: string?, seconds: number?) -> (),
+    -- Décrit un son important pour les joueurs qui n'entendent pas : montré si le joueur a demandé les légendes des sons.
+    caption: (text: string, seconds: number?) -> (),
 }
 
 -- Déplacement des personnages

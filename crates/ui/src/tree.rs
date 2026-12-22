@@ -4,8 +4,12 @@ use glam::Vec2;
 use taffy::prelude::*;
 
 use crate::draw::{Color, DrawCmd, Rect, hex};
+use crate::edit::LineEditor;
+use crate::map::{self, MapLook, MapView};
+use crate::reader::{AccessNode, AccessRole};
 use crate::theme::Theme;
-use crate::{Font, UiError};
+use crate::transition::Effect;
+use crate::{Font, RichText, UiError};
 
 /// Hauteur de la résolution virtuelle par défaut : l'UI est pensée pour 720 unités de haut,
 /// puis agrandie ou réduite à la taille réelle de l'écran.
@@ -30,6 +34,8 @@ pub struct TextStyle {
     pub color: Color,
     /// Retour à la ligne automatique à la largeur disponible.
     pub wrap: bool,
+    /// Lit les balises de [`RichText`] : `[b]`, `[u]`, `[color=#f2782a]`, `[icon=…]`.
+    pub rich: bool,
 }
 
 impl TextStyle {
@@ -40,6 +46,7 @@ impl TextStyle {
             size,
             color: [1.0; 4],
             wrap: false,
+            rich: false,
         }
     }
 
@@ -48,6 +55,22 @@ impl TextStyle {
     pub fn wrapped(mut self) -> Self {
         self.wrap = true;
         self
+    }
+
+    /// Même style, avec lecture des balises de [`RichText`].
+    #[must_use]
+    pub fn rich(mut self) -> Self {
+        self.rich = true;
+        self
+    }
+
+    /// Contenu à mettre en forme.
+    fn content(&self, text: &str) -> RichText {
+        if self.rich {
+            RichText::parse(text)
+        } else {
+            RichText::plain(text)
+        }
     }
 
     /// Même style, autre couleur.
@@ -121,7 +144,7 @@ impl ButtonStyle {
             border_color: theme.border,
             focus_background: theme.accent,
             focus_text_color: theme.on_accent,
-            focus_border_color: hex(0xffc08a, 1.0),
+            focus_border_color: theme.focus_border,
             radius: theme.control_radius,
             align_left: true,
         }
@@ -287,11 +310,25 @@ enum Kind {
         options: Vec<String>,
         index: usize,
     },
+    Input {
+        editor: LineEditor,
+        placeholder: String,
+        size: f32,
+        action: Option<String>,
+    },
     Bar {
         value: f64,
         max: f64,
         color: Color,
         text: bool,
+        /// Valeur dessinée, qui rejoint `value` en douceur (`None` : jamais animée).
+        shown: Option<f64>,
+    },
+    Map {
+        /// Distance du centre au bord (m) ; 0 : le monde entier.
+        range: f64,
+        look: MapLook,
+        view: Box<MapView>,
     },
     Slot {
         item: String,
@@ -312,7 +349,9 @@ impl Kind {
             Self::Toggle { .. } => "Toggle",
             Self::Slider { .. } => "Slider",
             Self::Choice { .. } => "Choice",
+            Self::Input { .. } => "Input",
             Self::Bar { .. } => "ValueBar",
+            Self::Map { .. } => "Map",
             Self::Slot { .. } => "Slot",
         }
     }
@@ -324,6 +363,7 @@ impl Kind {
                 | Self::Toggle { .. }
                 | Self::Slider { .. }
                 | Self::Choice { .. }
+                | Self::Input { .. }
                 | Self::Slot { .. }
         )
     }
@@ -441,7 +481,7 @@ pub struct UiInput {
 }
 
 /// Ce qui s'est passé dans l'UI pendant [`Ui::handle_input`].
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct UiResponse {
     /// Bouton activé (validation ou clic).
     pub activated: Option<WidgetId>,
@@ -453,6 +493,8 @@ pub struct UiResponse {
     pub adjust: i32,
     /// Widget dont la valeur vient de changer (interrupteur, curseur, choix).
     pub changed: Option<WidgetId>,
+    /// Carte cliquée et point du monde visé (m).
+    pub map_click: Option<(WidgetId, Vec2)>,
 }
 
 /// Arbre d'UI : widgets, mise en page taffy, focus.
@@ -466,7 +508,14 @@ pub struct Ui {
     text_scale: f32,
     high_contrast: bool,
     keys: HashMap<String, WidgetId>,
+    /// Descriptions données par l'écran (`alt`), lues par un lecteur d'écran.
+    alts: HashMap<usize, String>,
     theme: Theme,
+    contrast: Theme,
+    right_to_left: bool,
+    /// Dessins ajoutés par-dessus les widgets.
+    overlay: Vec<DrawCmd>,
+    effect: Effect,
 }
 
 /// Bornes de l'échelle du texte (accessibilité).
@@ -503,7 +552,12 @@ impl Ui {
             text_scale: 1.0,
             high_contrast: false,
             keys: HashMap::new(),
+            alts: HashMap::new(),
             theme: Theme::forge_doux(),
+            contrast: Theme::forge_doux().high_contrast(),
+            right_to_left: false,
+            overlay: Vec::new(),
+            effect: Effect::NONE,
         };
         ui.clear();
         ui
@@ -514,6 +568,7 @@ impl Ui {
         self.taffy = TaffyTree::new();
         self.widgets.clear();
         self.keys.clear();
+        self.alts.clear();
         self.focus = None;
         let mut style = PanelStyle::column(18.0).layout;
         style.size = Size {
@@ -557,7 +612,44 @@ impl Ui {
 
     /// Change le thème.
     pub fn set_theme(&mut self, theme: Theme) {
+        self.contrast = theme.high_contrast();
         self.theme = theme;
+    }
+
+    /// Transformation de l'écran entier au dessin (transition entre écrans).
+    #[must_use]
+    pub fn effect(&self) -> Effect {
+        self.effect
+    }
+
+    /// Change la transformation de l'écran entier (la mise en page et les clics ne bougent pas).
+    pub fn set_effect(&mut self, effect: Effect) {
+        self.effect = effect;
+    }
+
+    /// Fait avancer les barres vers leur valeur (`dt` en secondes, infini : tout de suite).
+    /// Sans appel à cette fonction, une barre saute à sa valeur.
+    pub fn animate(&mut self, dt: f32) {
+        let k = f64::from(1.0 - (-dt.max(0.0) * BAR_SPEED).exp());
+        for w in &mut self.widgets {
+            if let Kind::Bar {
+                value, max, shown, ..
+            } = &mut w.kind
+            {
+                let from = shown.unwrap_or(*value);
+                let next = from + (*value - from) * k;
+                *shown = Some(if (*value - next).abs() < *max * 0.001 {
+                    *value
+                } else {
+                    next
+                });
+            }
+        }
+    }
+
+    /// Hauteur d'un contrôle d'une ligne à la taille du texte choisie par le joueur.
+    fn control_height(&self, base: f32) -> f32 {
+        base * self.text_scale.max(1.0)
     }
 
     /// Échelle appliquée à tous les textes (accessibilité), bornée à [`TEXT_SCALE_RANGE`].
@@ -568,6 +660,21 @@ impl Ui {
             1.0
         };
         if (scale - self.text_scale).abs() > f32::EPSILON {
+            // Les contrôles d'une ligne grandissent avec leur texte.
+            let ratio = scale.max(1.0) / self.text_scale.max(1.0);
+            for i in 0..self.widgets.len() {
+                let id = WidgetId(i);
+                if matches!(
+                    self.widgets[i].kind,
+                    Kind::Slider { .. } | Kind::Choice { .. } | Kind::Input { .. }
+                ) {
+                    let mut style = self.layout_of(id);
+                    if let taffy::ExpandedDimension::Length(h) = style.size.height.expand() {
+                        style.size.height = length(h * ratio);
+                        self.set_layout(id, style);
+                    }
+                }
+            }
             self.text_scale = scale;
             self.mark_all_dirty();
         }
@@ -588,6 +695,30 @@ impl Ui {
     #[must_use]
     pub fn high_contrast(&self) -> bool {
         self.high_contrast
+    }
+
+    /// Met l'interface en miroir pour les langues qui se lisent de droite à gauche (arabe,
+    /// hébreu) : colonnes, alignements, curseurs et flèches sont inversés, les images non.
+    pub fn set_right_to_left(&mut self, on: bool) {
+        self.right_to_left = on;
+    }
+
+    /// Interface en miroir.
+    #[must_use]
+    pub fn right_to_left(&self) -> bool {
+        self.right_to_left
+    }
+
+    /// Zone telle qu'elle est affichée (en miroir si besoin).
+    fn shown(&self, r: Rect) -> Rect {
+        if self.right_to_left {
+            Rect {
+                x: self.size.x - r.x - r.w,
+                ..r
+            }
+        } else {
+            r
+        }
     }
 
     fn mark_all_dirty(&mut self) {
@@ -693,7 +824,7 @@ impl Ui {
         let layout = Style {
             size: Size {
                 width: auto(),
-                height: length(24.0),
+                height: length(self.control_height(24.0)),
             },
             flex_grow: 1.0,
             min_size: Size {
@@ -721,13 +852,107 @@ impl Ui {
         let layout = Style {
             size: Size {
                 width: auto(),
-                height: length(36.0),
+                height: length(self.control_height(36.0)),
             },
             flex_grow: 1.0,
             ..Style::default()
         };
         let index = index.min(options.len().saturating_sub(1));
         self.add(parent, layout, Kind::Choice { options, index })
+    }
+
+    /// Ajoute un champ de texte d'une ligne (nom du joueur, chat, recherche). `placeholder`
+    /// s'affiche en grisé tant qu'il est vide ; `size` : taille du texte.
+    pub fn input(
+        &mut self,
+        parent: WidgetId,
+        editor: LineEditor,
+        placeholder: impl Into<String>,
+        size: f32,
+    ) -> WidgetId {
+        let layout = Style {
+            size: Size {
+                width: auto(),
+                height: length(self.control_height(size * 2.4)),
+            },
+            min_size: Size {
+                width: length(120.0),
+                height: auto(),
+            },
+            // S'étire en largeur, jamais en hauteur dans une colonne.
+            max_size: Size {
+                width: auto(),
+                height: length(size * 2.4),
+            },
+            flex_grow: 1.0,
+            ..Style::default()
+        };
+        self.add(
+            parent,
+            layout,
+            Kind::Input {
+                editor,
+                placeholder: placeholder.into(),
+                size,
+                action: None,
+            },
+        )
+    }
+
+    /// Ligne en cours de saisie d'un champ de texte.
+    pub fn editor_mut(&mut self, id: WidgetId) -> Option<&mut LineEditor> {
+        match &mut self.widgets.get_mut(id.0)?.kind {
+            Kind::Input { editor, .. } => Some(editor),
+            _ => None,
+        }
+    }
+
+    /// Champ de texte qui a le focus et sa ligne : les touches du clavier lui reviennent.
+    #[must_use]
+    pub fn focused_input(&self) -> Option<(WidgetId, &LineEditor)> {
+        let id = self.focus?;
+        match &self.widgets.get(id.0)?.kind {
+            Kind::Input { editor, .. } => Some((id, editor)),
+            _ => None,
+        }
+    }
+
+    /// Curseur du champ de texte qui a le focus, tel qu'affiché : l'IME place sa liste de mots
+    /// à côté.
+    #[must_use]
+    pub fn caret_rect(&self) -> Option<Rect> {
+        let (id, editor) = self.focused_input()?;
+        let widget = self.widgets.get(id.0)?;
+        let Kind::Input { size, .. } = &widget.kind else {
+            return None;
+        };
+        let size = size * self.text_scale;
+        let (text, caret) = editor.visible(&self.font, size, input_width(&widget.rect));
+        Some(self.input_text(&widget.rect, &text, size, caret).1)
+    }
+
+    /// Zones du texte et du curseur d'un champ, telles qu'affichées. En miroir, la ligne est
+    /// collée à droite mais le curseur suit le texte, qui garde son propre sens de lecture.
+    fn input_text(&self, rect: &Rect, text: &RichText, size: f32, caret: f32) -> (Rect, Rect) {
+        let (w, h) = self.font.measure_rich(text, size, None);
+        let shown = self.shown(*rect);
+        let zone = Rect {
+            x: if self.right_to_left {
+                shown.x + shown.w - INPUT_PADDING - w
+            } else {
+                shown.x + INPUT_PADDING
+            },
+            y: rect.y + (rect.h - self.font.line_height(size)) * 0.5,
+            w,
+            h,
+        };
+        let caret = Rect {
+            x: zone.x + caret,
+            y: rect.y + (rect.h - size) * 0.5,
+            w: 2.0,
+            h: size,
+        };
+        (zone, caret)
     }
 
     /// Ajoute une barre de valeur (vie, endurance, progression) de la couleur donnée.
@@ -757,8 +982,71 @@ impl Ui {
                 max,
                 color,
                 text,
+                shown: None,
             },
         )
+    }
+
+    /// Ajoute une carte de `size` unités (0 : place laissée par le parent). `range` : mètres du
+    /// centre au bord le plus proche, 0 pour le monde entier. Son contenu est donné par
+    /// [`Ui::set_map`].
+    pub fn map(&mut self, parent: WidgetId, range: f64, look: MapLook, size: Vec2) -> WidgetId {
+        let side = |v: f32| if v > 0.0 { length(v) } else { auto() };
+        let layout = Style {
+            size: Size {
+                width: side(size.x),
+                height: side(size.y),
+            },
+            flex_grow: if size.x > 0.0 { 0.0 } else { 1.0 },
+            flex_shrink: 0.0,
+            ..Style::default()
+        };
+        self.add(
+            parent,
+            layout,
+            Kind::Map {
+                range: map_range(range),
+                look,
+                view: Box::default(),
+            },
+        )
+    }
+
+    /// Contenu d'une carte pour cette image.
+    pub fn set_map(&mut self, id: WidgetId, new: MapView) {
+        if let Some(Widget {
+            kind: Kind::Map { view, .. },
+            ..
+        }) = self.widgets.get_mut(id.0)
+        {
+            **view = new;
+        }
+    }
+
+    /// Contenu affiché par une carte.
+    #[must_use]
+    pub fn map_view(&self, id: WidgetId) -> Option<&MapView> {
+        match &self.widgets.get(id.0)?.kind {
+            Kind::Map { view, .. } => Some(view),
+            _ => None,
+        }
+    }
+
+    /// Point du monde sous un point de l'écran (unités virtuelles), et la carte touchée.
+    #[must_use]
+    pub fn map_at(&self, point: Vec2) -> Option<(WidgetId, Vec2)> {
+        self.widgets.iter().enumerate().rev().find_map(|(i, w)| {
+            let Kind::Map { view, look, .. } = &w.kind else {
+                return None;
+            };
+            let rect = self.shown(w.rect);
+            let half = rect.w.min(rect.h) * 0.5;
+            if !rect.contains(point) || half <= 0.0 {
+                return None;
+            }
+            let local = (point - rect.center()) / half;
+            (!look.round || local.length() <= 1.0).then(|| (WidgetId(i), view.unproject(local)))
+        })
     }
 
     /// Ajoute un emplacement d'inventaire carré (`item` vide = libre ; `color` teinte l'icône).
@@ -827,11 +1115,22 @@ impl Ui {
         }
     }
 
-    /// Action d'un bouton, s'il en a une.
+    /// Donne à un champ de texte l'action lancée par Entrée.
+    pub fn set_input_action(&mut self, id: WidgetId, new: Option<String>) {
+        if let Some(Widget {
+            kind: Kind::Input { action, .. },
+            ..
+        }) = self.widgets.get_mut(id.0)
+        {
+            *action = new;
+        }
+    }
+
+    /// Action d'un bouton ou d'un champ de texte, s'il en a une.
     #[must_use]
     pub fn action_of(&self, id: WidgetId) -> Option<&str> {
         match &self.widgets.get(id.0)?.kind {
-            Kind::Button { action, .. } => action.as_deref(),
+            Kind::Button { action, .. } | Kind::Input { action, .. } => action.as_deref(),
             _ => None,
         }
     }
@@ -840,6 +1139,209 @@ impl Ui {
     pub fn set_key(&mut self, id: WidgetId, key: impl Into<String>) {
         if id.0 < self.widgets.len() {
             self.keys.insert(key.into(), id);
+        }
+    }
+
+    /// Donne une description à un widget qui n'a pas de texte (image, bouton à icône) : c'est
+    /// elle que lit un lecteur d'écran. Vide : élément décoratif, à passer.
+    pub fn set_alt(&mut self, id: WidgetId, alt: impl Into<String>) {
+        self.alts.insert(id.0, alt.into());
+    }
+
+    /// Textes et contrôles dans l'ordre de lecture, tels qu'un lecteur d'écran les dit (après
+    /// [`Ui::layout`]).
+    #[must_use]
+    pub fn access_nodes(&self) -> Vec<AccessNode> {
+        // Libellé des lignes d'option, pour nommer leur contrôle.
+        let mut rows: HashMap<usize, String> = HashMap::new();
+        for w in &self.widgets {
+            if let Kind::Panel(PanelLook {
+                highlight_for: Some(target),
+                ..
+            }) = &w.kind
+                && let Some(text) = self.first_text(w)
+            {
+                self.name_controls(target.0, &text, &mut rows);
+            }
+        }
+        let mut out = Vec::new();
+        self.collect_access(self.root(), &rows, None, &mut out);
+        // Une ligne d'option est dite une fois, avec son contrôle.
+        let labels: Vec<&String> = rows.values().collect();
+        out.retain(|n: &AccessNode| n.role != AccessRole::Text || !labels.contains(&&n.name));
+        out
+    }
+
+    /// Une ligne nomme son contrôle, ou tous ceux du groupe qu'elle contient (touche et bouton
+    /// de manette d'une action).
+    fn name_controls(&self, id: usize, row: &str, rows: &mut HashMap<usize, String>) {
+        let Some(w) = self.widgets.get(id) else {
+            return;
+        };
+        if w.kind.focusable() || w.children.is_empty() {
+            rows.insert(id, row.to_owned());
+        }
+        for child in &w.children {
+            self.name_controls(child.0, row, rows);
+        }
+    }
+
+    /// Taille d'un texte (`None` : ce n'en est pas un).
+    #[must_use]
+    pub fn text_size(&self, id: WidgetId) -> Option<f32> {
+        match &self.widgets.get(id.0)?.kind {
+            Kind::Text { style, .. } => Some(style.size),
+            _ => None,
+        }
+    }
+
+    fn first_text(&self, w: &Widget) -> Option<String> {
+        w.children.iter().find_map(|c| {
+            let child = self.widgets.get(c.0)?;
+            match &child.kind {
+                Kind::Text { text, style } if !text.trim().is_empty() => {
+                    Some(style.content(text).to_plain())
+                }
+                _ => self.first_text(child),
+            }
+        })
+    }
+
+    /// `before` : dernier texte lu dans le même groupe, qui nomme un contrôle sans libellé.
+    fn collect_access(
+        &self,
+        id: WidgetId,
+        rows: &HashMap<usize, String>,
+        before: Option<&str>,
+        out: &mut Vec<AccessNode>,
+    ) {
+        let Some(w) = self.widgets.get(id.0) else {
+            return;
+        };
+        let alt = self.alts.get(&id.0);
+        if alt.is_some_and(|a| a.trim().is_empty()) {
+            return;
+        }
+        let near = || {
+            rows.get(&id.0)
+                .cloned()
+                .or_else(|| before.map(str::to_owned))
+                .unwrap_or_default()
+        };
+        let percent = |v: f64, max: f64| {
+            if max > 0.0 {
+                format!("{} %", (v / max * 100.0).round())
+            } else {
+                String::new()
+            }
+        };
+        let mut on = None;
+        let mut number = None;
+        let (role, name, value) = match &w.kind {
+            Kind::Panel(_) => (None, String::new(), String::new()),
+            Kind::Text { text, style } => (
+                (!text.trim().is_empty()).then_some(AccessRole::Text),
+                style.content(text).to_plain(),
+                String::new(),
+            ),
+            // Une image sans description est décorative : le contrôle du projet la signale.
+            Kind::Image { .. } => (
+                alt.is_some().then_some(AccessRole::Image),
+                String::new(),
+                String::new(),
+            ),
+            Kind::Button { label, hint, .. } => {
+                let hint = hint.clone().unwrap_or_default();
+                match rows.get(&id.0) {
+                    // « Commandes adaptées : Régler » : la ligne dit de quoi il s'agit.
+                    Some(row) => (Some(AccessRole::Button), row.clone(), label.clone()),
+                    None => (Some(AccessRole::Button), label.clone(), hint),
+                }
+            }
+            Kind::Toggle { on: state } => {
+                on = Some(*state);
+                (Some(AccessRole::Toggle), near(), String::new())
+            }
+            Kind::Slider {
+                value,
+                min,
+                max,
+                step,
+                suffix,
+            } => {
+                number = Some([*value, *min, *max, *step]);
+                let digits = usize::from(value.fract().abs() > 1e-6);
+                (
+                    Some(AccessRole::Slider),
+                    near(),
+                    format!("{value:.digits$}{suffix}"),
+                )
+            }
+            Kind::Choice { options, index } => (
+                Some(AccessRole::Choice),
+                near(),
+                options.get(*index).cloned().unwrap_or_default(),
+            ),
+            Kind::Input {
+                editor,
+                placeholder,
+                ..
+            } => {
+                let row = near();
+                let name = if row.is_empty() {
+                    placeholder.clone()
+                } else {
+                    row
+                };
+                (Some(AccessRole::Input), name, editor.text().to_owned())
+            }
+            Kind::Bar { value, max, .. } => {
+                number = Some([*value, 0.0, *max, 0.0]);
+                (Some(AccessRole::Progress), near(), percent(*value, *max))
+            }
+            Kind::Map { .. } => (Some(AccessRole::Map), String::new(), String::new()),
+            Kind::Slot {
+                item, qty, label, ..
+            } => {
+                let name = label.clone().unwrap_or_else(|| item.clone());
+                let value = if item.is_empty() {
+                    "vide".to_owned()
+                } else if *qty > 1 {
+                    format!("{qty}")
+                } else {
+                    String::new()
+                };
+                (Some(AccessRole::Slot), name, value)
+            }
+        };
+        if let Some(role) = role {
+            out.push(AccessNode {
+                id,
+                key: self.key_of(id).map(str::to_owned),
+                role,
+                name: alt.cloned().unwrap_or(name),
+                value,
+                on,
+                number,
+                focusable: w.kind.focusable(),
+                focused: self.focus == Some(id),
+                rect: self.shown(w.rect),
+            });
+        }
+        let mut last: Option<String> = None;
+        for child in &w.children {
+            self.collect_access(*child, rows, last.as_deref(), out);
+            // Un texte nomme le contrôle qui le suit, pas ceux d'après.
+            last = match self.widgets.get(child.0) {
+                Some(c) => match &c.kind {
+                    Kind::Text { text, style } if !text.trim().is_empty() => {
+                        Some(style.content(text).to_plain())
+                    }
+                    Kind::Panel(_) if c.children.len() == 1 => self.first_text(c),
+                    _ => None,
+                },
+                None => None,
+            };
         }
     }
 
@@ -886,12 +1388,14 @@ impl Ui {
         match &w.kind {
             Kind::Toggle { on } => UiValue::Bool(*on),
             Kind::Slider { value, .. } | Kind::Bar { value, .. } => UiValue::Number(*value),
+            Kind::Map { range, .. } => UiValue::Number(*range),
             Kind::Choice { options, index } => {
                 UiValue::Text(options.get(*index).cloned().unwrap_or_default())
             }
             Kind::Text { text, .. } | Kind::Button { label: text, .. } => {
                 UiValue::Text(text.clone())
             }
+            Kind::Input { editor, .. } => UiValue::Text(editor.text().to_owned()),
             Kind::Slot { item, qty, .. } => UiValue::Item {
                 item: item.clone(),
                 qty: *qty,
@@ -928,6 +1432,7 @@ impl Ui {
                 UiValue::Number(n),
             ) => *v = snap(*n, *min, *max, *step),
             (Kind::Bar { value: v, .. }, UiValue::Number(n)) => *v = *n,
+            (Kind::Map { range, .. }, UiValue::Number(n)) => *range = map_range(*n),
             (Kind::Choice { options, index }, UiValue::Text(t)) => {
                 *index = options
                     .iter()
@@ -953,20 +1458,34 @@ impl Ui {
                 *qty = *q;
             }
             (Kind::Text { text, .. } | Kind::Button { label: text, .. }, UiValue::Text(t)) => {
-                text.clone_from(t);
-                let _ = self.taffy.mark_dirty(widget.node);
-                self.dirty = true;
+                // Un texte lié à l'ECS revient à chaque image : pas de mise en page s'il n'a
+                // pas changé.
+                if text != t {
+                    text.clone_from(t);
+                    let _ = self.taffy.mark_dirty(widget.node);
+                    self.dirty = true;
+                }
+            }
+            (Kind::Input { editor, .. }, UiValue::Text(t)) => {
+                if editor.text() != t {
+                    editor.set_text(t);
+                }
             }
             (Kind::Toggle { .. }, _) => return Err(bad("true ou false")),
             (Kind::Slider { min, max, .. }, _) => {
                 return Err(bad(&format!("un nombre de {min} à {max}")));
             }
             (Kind::Bar { .. }, _) => return Err(bad("un nombre")),
+            (Kind::Map { .. }, _) => {
+                return Err(bad("une distance en mètres (0 : le monde entier)"));
+            }
             (Kind::Choice { options, .. }, _) => {
                 return Err(bad(&format!("une option parmi : {}", options.join(", "))));
             }
             (Kind::Slot { .. }, _) => return Err(bad("{\"item\": \"…\", \"qty\": n}")),
-            (Kind::Text { .. } | Kind::Button { .. }, _) => return Err(bad("un texte")),
+            (Kind::Text { .. } | Kind::Button { .. } | Kind::Input { .. }, _) => {
+                return Err(bad("un texte"));
+            }
             (Kind::Panel(_) | Kind::Image { .. }, _) => {
                 return Err(bad("rien : ce widget n'a pas de valeur"));
             }
@@ -995,13 +1514,25 @@ impl Ui {
         let (label, options, range, action) = match &w.kind {
             Kind::Button { label, action, .. } => (label.clone(), Vec::new(), None, action.clone()),
             Kind::Text { text, .. } => (text.clone(), Vec::new(), None, None),
+            Kind::Input {
+                placeholder,
+                action,
+                ..
+            } => (placeholder.clone(), Vec::new(), None, action.clone()),
             Kind::Choice { options, .. } => (String::new(), options.clone(), None, None),
             Kind::Slider { min, max, step, .. } => {
                 (String::new(), Vec::new(), Some([*min, *max, *step]), None)
             }
             Kind::Bar { max, .. } => (String::new(), Vec::new(), Some([0.0, *max, 0.0]), None),
+            Kind::Map { .. } => (
+                String::new(),
+                Vec::new(),
+                Some([0.0, MAP_RANGE.1, 0.0]),
+                None,
+            ),
             _ => (String::new(), Vec::new(), None, None),
         };
+        let rect = self.shown(w.rect);
         WidgetInfo {
             key,
             kind: w.kind.name(),
@@ -1012,7 +1543,7 @@ impl Ui {
             action,
             focused: self.focus == Some(id),
             focusable: w.kind.focusable(),
-            rect: [w.rect.x, w.rect.y, w.rect.w, w.rect.h],
+            rect: [rect.x, rect.y, rect.w, rect.h],
         }
     }
 
@@ -1208,17 +1739,13 @@ impl Ui {
                             });
                             let content = widget
                                 .map(|w| match &w.kind {
-                                    Kind::Text { text, style } if style.wrap => {
-                                        let lines =
-                                            wrap_lines(font, text, style.size * scale, avail);
-                                        let width = lines
-                                            .iter()
-                                            .map(|l| font.measure(l, style.size * scale).0)
-                                            .fold(0.0, f32::max);
-                                        let height = font.line_height(style.size * scale)
-                                            * 1.3
-                                            * lines.len() as f32;
-                                        (width, height)
+                                    Kind::Text { text, style } if style.wrap || style.rich => {
+                                        let max = avail.filter(|_| style.wrap);
+                                        font.measure_rich(
+                                            &style.content(text),
+                                            style.size * scale,
+                                            max.map(|w| w + 0.5),
+                                        )
                                     }
                                     Kind::Text { text, style } => {
                                         font.measure(text, style.size * scale)
@@ -1275,7 +1802,7 @@ impl Ui {
     /// Zone d'un widget après la dernière mise en page.
     #[must_use]
     pub fn rect(&self, id: WidgetId) -> Option<Rect> {
-        self.widgets.get(id.0).map(|w| w.rect)
+        self.widgets.get(id.0).map(|w| self.shown(w.rect))
     }
 
     /// Widgets focalisables (boutons, interrupteurs, curseurs, choix, emplacements), dans l'ordre de création.
@@ -1388,6 +1915,10 @@ impl Ui {
                     response.activated = Some(hit);
                 }
             }
+        } else if input.click
+            && let Some(pointer) = input.pointer
+        {
+            response.map_click = self.map_at(pointer);
         }
         let adjustable = self
             .focus
@@ -1406,8 +1937,9 @@ impl Ui {
             let horizontal = matches!(nav, Nav::Left | Nav::Right);
             if (horizontal && adjustable) || !self.navigate(nav) {
                 match nav {
-                    Nav::Left => response.adjust -= 1,
-                    Nav::Right => response.adjust += 1,
+                    // En miroir, un curseur se remplit vers la gauche.
+                    Nav::Left => response.adjust -= if self.right_to_left { -1 } else { 1 },
+                    Nav::Right => response.adjust += if self.right_to_left { -1 } else { 1 },
                     Nav::Up | Nav::Down => {}
                 }
             }
@@ -1438,7 +1970,10 @@ impl Ui {
     }
 
     /// Clic sur un widget à valeur : bascule, place le curseur, choix précédent / suivant.
-    fn click_value(&mut self, id: WidgetId, pointer: Vec2) -> bool {
+    fn click_value(&mut self, id: WidgetId, mut pointer: Vec2) -> bool {
+        if self.right_to_left {
+            pointer.x = self.size.x - pointer.x;
+        }
         let Some(w) = self.widgets.get_mut(id.0) else {
             return false;
         };
@@ -1455,7 +1990,7 @@ impl Ui {
                 step,
                 ..
             } => {
-                let track = slider_track(&rect);
+                let track = slider_track(&rect, self.text_scale);
                 let t = f64::from(((pointer.x - track.x) / track.w.max(1.0)).clamp(0.0, 1.0));
                 *value = snap(*min + (*max - *min) * t, *min, *max, *step);
                 true
@@ -1472,11 +2007,26 @@ impl Ui {
         }
     }
 
+    /// Dessins ajoutés par-dessus les widgets, en unités de l'écran virtuel (repères de sons,
+    /// flèches…). Remplace les précédents.
+    pub fn set_overlay(&mut self, commands: Vec<DrawCmd>) {
+        self.overlay = commands;
+    }
+
     /// Primitives de dessin, du fond vers l'avant (après [`Ui::layout`]).
     #[must_use]
     pub fn draw_list(&self) -> Vec<DrawCmd> {
         let mut out = Vec::new();
         self.draw_widget(self.root(), &mut out);
+        if self.right_to_left {
+            for cmd in &mut out {
+                if let Some(rect) = cmd.rect_mut() {
+                    *rect = self.shown(*rect);
+                }
+            }
+        }
+        // Jamais en miroir : une flèche à droite reste à droite.
+        out.extend(self.overlay.iter().cloned());
         out
     }
 
@@ -1488,11 +2038,13 @@ impl Ui {
         let hc = self.high_contrast;
         let scale = self.text_scale;
         let focused = self.focus == Some(id);
-        let t = &self.theme;
+        let t = if hc { &self.contrast } else { &self.theme };
         match &widget.kind {
             Kind::Panel(look) => {
                 if let Some((width, color)) = look.border {
+                    let color = if hc { t.border } else { color };
                     if let Some(bg) = look.background {
+                        let bg = if hc { contrast::panel() } else { bg };
                         round(out, rect, color, look.radius);
                         round(out, rect.inset(width), bg, (look.radius - width).max(0.0));
                     } else {
@@ -1555,25 +2107,32 @@ impl Ui {
                 } else {
                     style.color
                 };
-                if style.wrap {
-                    let line_h = self.font.line_height(size) * 1.3;
-                    for (i, line) in wrap_lines(&self.font, text, size, Some(rect.w + 0.5))
-                        .into_iter()
-                        .enumerate()
-                    {
-                        let (w, h) = self.font.measure(&line, size);
-                        out.push(DrawCmd::Text {
-                            rect: Rect {
-                                x: rect.x,
-                                y: rect.y + i as f32 * line_h,
-                                w,
-                                h,
-                            },
-                            text: line,
-                            size,
-                            color,
-                        });
+                if style.wrap || style.rich {
+                    let mut text = style.content(text);
+                    if hc {
+                        // Contraste élevé : une couleur choisie par le jeu pourrait être illisible.
+                        for span in &mut text.spans {
+                            span.color = None;
+                        }
                     }
+                    let mut zone = rect;
+                    if !style.wrap {
+                        let (w, h) = self.font.measure_rich(&text, size, None);
+                        zone = Rect {
+                            y: rect.y + (rect.h - h) * 0.5,
+                            w,
+                            h,
+                            ..rect
+                        };
+                    }
+                    out.push(DrawCmd::Paragraph {
+                        rect: zone,
+                        text,
+                        size,
+                        color,
+                        wrap: style.wrap,
+                        right: self.right_to_left,
+                    });
                 } else {
                     // Aligné à gauche et centré verticalement dans sa zone (comme en CSS).
                     let (w, h) = self.font.measure(text, size);
@@ -1650,7 +2209,10 @@ impl Ui {
                     let size = style.text_size * 0.8 * scale;
                     let (hw, hh) = self.font.measure(hint, size);
                     let mut c = fg;
-                    c[3] *= 0.75;
+                    // Un texte sombre sur un bouton de couleur ne supporte pas d'être pâli.
+                    if c[0].max(c[1]).max(c[2]) > 0.5 {
+                        c[3] *= 0.75;
+                    }
                     out.push(DrawCmd::Text {
                         rect: Rect {
                             x: rect.x + rect.w - style.padding.0 - hw,
@@ -1696,7 +2258,7 @@ impl Ui {
                 suffix,
                 step,
             } => {
-                let track = slider_track(&rect);
+                let track = slider_track(&rect, scale);
                 let frac = if max > min {
                     ((value - min) / (max - min)).clamp(0.0, 1.0) as f32
                 } else {
@@ -1720,7 +2282,7 @@ impl Ui {
                 round(out, centered(cx, cy, 20.0), t.accent, 10.0);
                 round(out, centered(cx, cy, 12.0), t.text, 6.0);
                 let text = format_value(*value, *step, suffix);
-                let size = 14.0;
+                let size = 14.0 * scale;
                 let (w, h) = self.font.measure(&text, size);
                 out.push(DrawCmd::Text {
                     rect: Rect {
@@ -1738,7 +2300,7 @@ impl Ui {
                 let border = if focused { t.accent } else { t.border };
                 round(out, rect, border, 10.0);
                 round(out, rect.inset(1.0), t.field, 9.0);
-                let size = 15.0;
+                let size = 15.0 * scale;
                 let label = options.get(*index).cloned().unwrap_or_default();
                 let (w, h) = self.font.measure(&label, size);
                 out.push(DrawCmd::Text {
@@ -1752,8 +2314,13 @@ impl Ui {
                     size,
                     color: t.text,
                 });
-                for (glyph, left) in [("‹", true), ("›", false)] {
-                    let (gw, gh) = self.font.measure(glyph, 22.0);
+                let arrows = if self.right_to_left {
+                    ["›", "‹"]
+                } else {
+                    ["‹", "›"]
+                };
+                for (glyph, left) in arrows.into_iter().zip([true, false]) {
+                    let (gw, gh) = self.font.measure(glyph, 22.0 * scale);
                     let x = if left {
                         rect.x + 14.0
                     } else {
@@ -1767,7 +2334,7 @@ impl Ui {
                             h: gh,
                         },
                         text: glyph.to_owned(),
-                        size: 22.0,
+                        size: 22.0 * scale,
                         color: t.accent,
                     });
                 }
@@ -1793,16 +2360,61 @@ impl Ui {
                     }
                 }
             }
+            Kind::Input {
+                editor,
+                placeholder,
+                size,
+                ..
+            } => {
+                let (field, border, ink) = match (hc, focused) {
+                    (true, true) => (contrast::panel(), contrast::focus(), contrast::text()),
+                    (true, false) => (contrast::panel(), contrast::text(), contrast::text()),
+                    (false, true) => (t.field, t.accent, t.text),
+                    (false, false) => (t.field, t.border, t.text),
+                };
+                let width = if focused { 2.0 } else { 1.0 };
+                round(out, rect, border, 10.0);
+                round(out, rect.inset(width), field, 10.0 - width);
+                let size = size * scale;
+                let (mut text, caret) = editor.visible(&self.font, size, input_width(&rect));
+                let empty = text.spans.is_empty();
+                if empty {
+                    text = RichText::plain(placeholder.clone());
+                }
+                let (zone, caret) = self.input_text(&rect, &text, size, caret);
+                out.push(DrawCmd::Paragraph {
+                    // Déjà en miroir : `draw_list` refait le même calcul.
+                    rect: self.shown(zone),
+                    text,
+                    size,
+                    color: if empty && !hc { t.text_muted } else { ink },
+                    wrap: false,
+                    right: self.right_to_left,
+                });
+                if focused {
+                    out.push(DrawCmd::Rect {
+                        rect: self.shown(caret),
+                        color: border,
+                    });
+                }
+            }
             Kind::Bar {
                 value,
                 max,
                 color,
                 text,
+                shown,
             } => {
                 let r = rect.h * 0.5;
-                round(out, rect, hex(0x000000, 0.5), r);
+                if hc {
+                    // Contour blanc : la longueur totale se voit même quand la barre est vide.
+                    round(out, expand(rect, 1.5), t.border, r + 1.5);
+                    round(out, rect, t.bg, r);
+                } else {
+                    round(out, rect, hex(0x000000, 0.5), r);
+                }
                 let frac = if *max > 0.0 {
-                    (value / max).clamp(0.0, 1.0) as f32
+                    (shown.unwrap_or(*value) / max).clamp(0.0, 1.0) as f32
                 } else {
                     0.0
                 };
@@ -1819,7 +2431,7 @@ impl Ui {
                 }
                 if *text {
                     let label = format!("{}", value.round());
-                    let size = (rect.h * 0.9).clamp(10.0, 14.0);
+                    let size = (rect.h * 0.9).clamp(10.0, 14.0) * scale;
                     let (w, h) = self.font.measure(&label, size);
                     out.push(DrawCmd::Text {
                         rect: Rect {
@@ -1832,6 +2444,17 @@ impl Ui {
                         size,
                         color: t.text,
                     });
+                }
+            }
+            Kind::Map { view, look, .. } => {
+                let start = out.len();
+                let font = (&self.font, 12.0 * scale);
+                map::draw(out, self.shown(rect), view, *look, t, font);
+                // Une carte ne se lit pas à l'envers : `draw_list` refait le même miroir.
+                for cmd in &mut out[start..] {
+                    if let Some(rect) = cmd.rect_mut() {
+                        *rect = self.shown(*rect);
+                    }
                 }
             }
             Kind::Slot {
@@ -1848,7 +2471,11 @@ impl Ui {
                 };
                 let bw = if focused || *selected { 2.0 } else { 1.0 };
                 round(out, rect, border, 10.0);
-                round(out, rect.inset(bw), hex(0x18_19_1c, 0.85), 10.0 - bw);
+                let mut fill = t.bg;
+                if !hc {
+                    fill[3] = 0.85;
+                }
+                round(out, rect.inset(bw), fill, 10.0 - bw);
                 if !item.is_empty() {
                     let s = rect.w * 0.48;
                     round(
@@ -1873,7 +2500,7 @@ impl Ui {
                 }
                 if *qty > 1 {
                     let q = qty.to_string();
-                    let (w, h) = self.font.measure(&q, 12.0);
+                    let (w, h) = self.font.measure(&q, 12.0 * scale);
                     out.push(DrawCmd::Text {
                         rect: Rect {
                             x: rect.x + rect.w - w - 5.0,
@@ -1882,21 +2509,21 @@ impl Ui {
                             h,
                         },
                         text: q,
-                        size: 12.0,
+                        size: 12.0 * scale,
                         color: t.text,
                     });
                 }
                 if let Some(l) = label {
-                    let (w, h) = self.font.measure(l, 10.0);
+                    let (w, h) = self.font.measure(l, 12.0 * scale);
                     out.push(DrawCmd::Text {
                         rect: Rect {
-                            x: rect.x + 5.0,
+                            x: rect.x + 3.0,
                             y: rect.y + 3.0,
                             w,
                             h,
                         },
                         text: l.clone(),
-                        size: 10.0,
+                        size: 12.0 * scale,
                         color: t.text_muted,
                     });
                 }
@@ -1906,6 +2533,14 @@ impl Ui {
             self.draw_widget(*child, out);
         }
     }
+}
+
+/// Marge intérieure d'un champ de texte.
+const INPUT_PADDING: f32 = 12.0;
+
+/// Place laissée au texte d'un champ.
+fn input_width(rect: &Rect) -> f32 {
+    (rect.w - 2.0 * INPUT_PADDING).max(1.0)
 }
 
 fn round(out: &mut Vec<DrawCmd>, rect: Rect, color: Color, radius: f32) {
@@ -1941,12 +2576,26 @@ fn centered(cx: f32, cy: f32, size: f32) -> Rect {
     }
 }
 
-/// Piste d'un curseur : laisse 72 unités à droite pour la valeur.
-fn slider_track(rect: &Rect) -> Rect {
+/// Vitesse à laquelle une barre rejoint sa valeur (1/s) : 95 % du trajet en 0,3 s.
+const BAR_SPEED: f32 = 10.0;
+
+/// Bornes de la portée d'une carte (m), hors 0 (monde entier).
+const MAP_RANGE: (f64, f64) = (5.0, 20_000.0);
+
+fn map_range(v: f64) -> f64 {
+    if v.is_finite() && v > 0.0 {
+        v.clamp(MAP_RANGE.0, MAP_RANGE.1)
+    } else {
+        0.0
+    }
+}
+
+/// Piste d'un curseur : laisse 72 unités à droite pour la valeur, plus si le texte est agrandi.
+fn slider_track(rect: &Rect, text_scale: f32) -> Rect {
     Rect {
         x: rect.x + 10.0,
         y: rect.y + rect.h * 0.5 - 3.0,
-        w: (rect.w - 92.0).max(10.0),
+        w: (rect.w - 20.0 - 72.0 * text_scale.max(1.0)).max(10.0),
         h: 6.0,
     }
 }
@@ -1973,37 +2622,6 @@ fn format_value(v: f64, step: f64, suffix: &str) -> String {
     } else {
         format!("{n} {suffix}")
     }
-}
-
-/// Coupe un texte en lignes qui tiennent dans `max_width` (mots entiers).
-pub(crate) fn wrap_lines(
-    font: &Font,
-    text: &str,
-    size: f32,
-    max_width: Option<f32>,
-) -> Vec<String> {
-    let Some(max) = max_width else {
-        return vec![text.to_owned()];
-    };
-    let mut lines = Vec::new();
-    for paragraph in text.split('\n') {
-        let mut line = String::new();
-        for word in paragraph.split(' ') {
-            let candidate = if line.is_empty() {
-                word.to_owned()
-            } else {
-                format!("{line} {word}")
-            };
-            if font.measure(&candidate, size).0 <= max || line.is_empty() {
-                line = candidate;
-            } else {
-                lines.push(std::mem::take(&mut line));
-                line = word.to_owned();
-            }
-        }
-        lines.push(line);
-    }
-    lines
 }
 
 fn list_or_none(items: &[&str]) -> String {

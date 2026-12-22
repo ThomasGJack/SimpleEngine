@@ -629,14 +629,15 @@ impl CloudRenderer {
         pass.dispatch_workgroups(n, n, 1);
     }
 
-    /// Nuages et rideaux de pluie devant le décor, par-dessus l'image `target` ; `depth` :
+    /// Nuages et rideaux de pluie devant le décor, par-dessus `targets` (image, lumière
+    /// indirecte et reflet) ; `depth` :
     /// profondeur de la scène.
     pub(crate) fn draw_over(
         &self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         nature: &wgpu::BindGroup,
-        (target, depth): (&wgpu::TextureView, &wgpu::TextureView),
+        (targets, depth): ([&wgpu::TextureView; 3], &wgpu::TextureView),
     ) {
         let Some(engine) = self.engine.as_ref().filter(|_| self.active) else {
             return;
@@ -649,7 +650,7 @@ impl CloudRenderer {
                 resource: wgpu::BindingResource::TextureView(depth),
             }],
         });
-        let mut pass = NatureTargets::over_pass(encoder, target);
+        let mut pass = NatureTargets::over_pass(encoder, targets);
         pass.set_pipeline(&engine.over);
         pass.set_bind_group(0, nature, &[]);
         pass.set_bind_group(1, &self.group, &[]);
@@ -687,7 +688,7 @@ impl CloudRenderer {
             [nature.0, &self.layout],
             format,
         );
-        let mut pass = NatureTargets::over_pass(encoder, target);
+        let mut pass = NatureTargets::over_pass(encoder, [target]);
         pass.set_pipeline(&pipeline);
         pass.set_bind_group(0, nature.1, &[]);
         pass.set_bind_group(1, &self.group, &[]);

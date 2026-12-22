@@ -788,6 +788,7 @@ impl GpuVolume {
             intensity,
             range: (intensity / LIGHT_CUTOFF).sqrt().clamp(2.0, 120.0),
             shadows: system.params.light_shadows,
+            ..Default::default()
         })
     }
 

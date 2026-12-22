@@ -263,10 +263,19 @@ fn wind_offset(base: vec3<f32>, height: f32) -> vec3<f32> {
     return vec3<f32>(wind.x, 0.0, wind.y) * sway;
 }
 
+struct SurfaceOut {
+    @location(0) color: vec4<f32>,
+    // xyz : normale monde, w : rugosité.
+    @location(1) normal: vec4<f32>,
+    // Lumière indirecte comprise dans la couleur ; pas de reflet.
+    @location(2) indirect: vec4<f32>,
+    @location(3) specular: vec4<f32>,
+};
+
 // `at` : point éclairé.
 // `plant` : 0 pour un décor (teinte de saison par la couleur), 1 pour le bois d'une plante
 // vivante, 2 pour ses feuilles.
-fn shade(albedo_in: vec3<f32>, n: vec3<f32>, at: vec3<f32>, plant: u32) -> vec3<f32> {
+fn shade(albedo_in: vec3<f32>, n: vec3<f32>, at: vec3<f32>, plant: u32) -> SurfaceOut {
     let albedo = nature_albedo(wet_surface(at, n, albedo_in, 0.9, 0.0).base, n, plant > 0u);
     let l = normalize(-scene.light_dir.xyz);
     let n_dot_l = dot(n, l);
@@ -278,7 +287,7 @@ fn shade(albedo_in: vec3<f32>, n: vec3<f32>, at: vec3<f32>, plant: u32) -> vec3<
     let direct = albedo / PI * scene.light_color.rgb * wrap * cloud_shadow(at);
     let ambient = scene.ambient.rgb * (0.75 + 0.25 * n.y) * albedo;
     // Couleur linéaire HDR : le tone mapping est fait par le post-traitement (phase 19).
-    return direct + ambient;
+    return SurfaceOut(vec4<f32>(direct + ambient, 1.0), vec4<f32>(n, 1.0), vec4<f32>(ambient, 0.0), vec4<f32>(0.0));
 }
 
 struct MeshIn {
@@ -316,7 +325,7 @@ fn vs_mesh(in: MeshIn, @builtin(instance_index) ii: u32) -> MeshOut {
 }
 
 @fragment
-fn fs_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+fn fs_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> SurfaceOut {
     var n = normalize(in.normal);
     if !front {
         n = -n;
@@ -326,7 +335,7 @@ fn fs_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4
         discard;
     }
     let kind = select(0u, select(1u, 2u, in.color.a < 0.9), looks[in.look].life.w > 0.5);
-    return vec4<f32>(shade(part.rgb, n, in.world, kind), 1.0);
+    return shade(part.rgb, n, in.world, kind);
 }
 
 struct ImpostorOut {
@@ -383,7 +392,7 @@ fn vs_impostor(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32)
 }
 
 @fragment
-fn fs_impostor(in: ImpostorOut) -> @location(0) vec4<f32> {
+fn fs_impostor(in: ImpostorOut) -> SurfaceOut {
     var albedo = textureSample(atlas_color, atlas_sampler, in.uv);
     let below = in.uv + vec2<f32>(0.0, 0.5);
     let bare = textureSample(atlas_color, atlas_sampler, below);
@@ -407,5 +416,5 @@ fn fs_impostor(in: ImpostorOut) -> @location(0) vec4<f32> {
         kind = 1u;
     }
     let n = normalize(in.right * t.x + vec3<f32>(0.0, 1.0, 0.0) * t.y + in.to_cam * t.z);
-    return vec4<f32>(shade(color, n, in.world, kind), 1.0);
+    return shade(color, n, in.world, kind);
 }

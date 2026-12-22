@@ -24,7 +24,7 @@ pub const ACCESSIBILITY_FILE: &str = "accessibility.toml";
 pub const SUBTITLE_SCALE_RANGE: (f32, f32) = (0.75, 2.0);
 
 /// Réglages d'accessibilité du joueur.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, bevy_ecs::resource::Resource)]
 #[serde(default, deny_unknown_fields)]
 pub struct AccessibilitySettings {
     /// Version du format.
@@ -193,7 +193,7 @@ pub struct SubtitleLine {
 }
 
 /// File de sous-titres : les plus récents en bas, 3 lignes au plus.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, bevy_ecs::resource::Resource)]
 pub struct Subtitles {
     lines: Vec<SubtitleLine>,
 }
@@ -259,6 +259,17 @@ impl Subtitles {
             .collect()
     }
 
+    /// Mêmes lignes, sans regarder le temps restant.
+    #[must_use]
+    pub fn same_text(&self, other: &Self) -> bool {
+        self.lines.len() == other.lines.len()
+            && self
+                .lines
+                .iter()
+                .zip(&other.lines)
+                .all(|(a, b)| a.text == b.text && a.speaker == b.speaker && a.kind == b.kind)
+    }
+
     /// Vide la file.
     pub fn clear(&mut self) {
         self.lines.clear();
@@ -301,6 +312,12 @@ impl Subtitles {
         }
         Some(panel)
     }
+}
+
+/// Temps de lecture d'une ligne (s) : environ 15 signes par seconde, deux secondes au moins.
+#[must_use]
+pub fn reading_time(text: &str) -> f32 {
+    (1.0 + text.chars().count() as f32 / 15.0).clamp(2.0, 12.0)
 }
 
 #[cfg(test)]

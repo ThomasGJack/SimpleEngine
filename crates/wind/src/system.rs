@@ -22,7 +22,7 @@ use serde::Serialize;
 use crate::drag::Airfoil;
 use crate::field::{Ambient, WindField};
 use crate::flow::{FlowLimits, FlowMap, Layout, flat_ground};
-use crate::source::Placed;
+use crate::source::{Placed, RotorWashes};
 
 /// Directions de vent qui ont leur carte d'abri (une tous les 10°).
 const HEADINGS: f32 = 36.0;
@@ -102,6 +102,7 @@ struct WindCache {
     job: Option<Job>,
     sources: Arc<Vec<Placed>>,
     placed: Vec<Placed>,
+    washes: Arc<Vec<Placed>>,
     pushes: Vec<(Entity, Option<(Vec3, Vec3)>)>,
     /// Objets posés qui tiennent malgré les pires rafales, dans l'ordre de la requête, avec le
     /// souffle local (m/s) qu'ils supportent en plus.
@@ -124,6 +125,7 @@ pub fn install_wind(engine: &mut Engine) {
         .reset("wind", |world, _| {
             world.insert_resource(WindCache::default());
             world.remove_resource::<WindField>();
+            world.remove_resource::<RotorWashes>();
         });
     // L'ordre des appels ne suffit pas : l'ordonnanceur ne le garantit pas.
     engine.add_fixed_systems(
@@ -234,7 +236,10 @@ fn refresh(
         .map_or((None, Vec::new()), |(env, sky)| {
             (Some(*env), sky.map_or_else(Vec::new, se_sky::outflows))
         });
-    let any_source = !sources.query(world).is_empty();
+    let blowing = world
+        .get_resource::<RotorWashes>()
+        .is_some_and(|w| !w.0.is_empty());
+    let any_source = blowing || !sources.query(world).is_empty();
     if environment.is_none() && !any_source {
         if world.contains_resource::<WindField>() {
             world.remove_resource::<WindField>();
@@ -269,6 +274,15 @@ fn refresh(
     if *cache.sources != cache.placed {
         cache.sources = Arc::new(cache.placed.clone());
     }
+    let washes: Vec<Placed> = world
+        .get_resource::<RotorWashes>()
+        .into_iter()
+        .flat_map(|w| &w.0)
+        .filter_map(|w| Placed::wash(w, cache.ground_at(w.position)))
+        .collect();
+    if *cache.washes != washes {
+        cache.washes = Arc::new(washes);
+    }
     let map = cache.map.as_ref().and_then(|(_, map)| map.clone());
     let fading = cache.fading.as_ref().and_then(|(old, end)| {
         let left = end.saturating_sub(cache.tick);
@@ -283,6 +297,7 @@ fn refresh(
         map,
         fading,
         Arc::clone(&cache.sources),
+        Arc::clone(&cache.washes),
     )
     .with_outflows(outflows);
     world.insert_resource(field);

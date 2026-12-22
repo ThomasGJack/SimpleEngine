@@ -28,6 +28,7 @@ use glam::{IVec2, IVec3, Mat4, Vec3};
 pub use field::{FIELD_MAX_RES, MeshField};
 
 use super::keyed::KeyMap;
+use super::lamp::{LAMP_WGSL, LampRows};
 use super::maille::NearInstance;
 use super::post::{Lueur, LueurMode};
 use super::raytrace::SceneTlas;
@@ -69,6 +70,8 @@ const MAX_STEPS: f32 = 64.0;
 /// Durée (s) de la convergence accélérée après un changement de la scène.
 const FAST_CONVERGENCE_TIME: f32 = 0.5;
 const MAX_SPLAT_VOXELS: u32 = 16 * 1024 * 1024;
+/// Travaux d'assemblage au plus (n° sur 21 bits dans les clés).
+const MAX_SPLATS: usize = (1 << 21) - 1;
 /// Voxels d'une cascade.
 const FIELD_SIZE: IVec3 = IVec3::new(
     LUEUR_FIELD_DIMS[0] as i32,
@@ -76,7 +79,7 @@ const FIELD_SIZE: IVec3 = IVec3::new(
     LUEUR_FIELD_DIMS[2] as i32,
 );
 /// Taille d'un emplacement de paramètres (tampon à décalage dynamique).
-const PARAM_STRIDE: u64 = 768;
+const PARAM_STRIDE: u64 = 1536;
 /// Emplacements : image courante + itérations d'une capture isolée.
 const PARAM_SLOTS: u64 = LUEUR_CAPTURE_ITERATIONS as u64 + 1;
 
@@ -304,6 +307,8 @@ pub(crate) struct LueurParams {
     frame: [u32; 4],
     jobs: [u32; 4],
     points: [[f32; 4]; 16],
+    // Phase 121 : formes des 8 lampes (3 lignes chacune), puis profils moyens (4 lignes).
+    lamp_rows: [[f32; 4]; 56],
     region_min: [[i32; 4]; 3],
     region_max: [[i32; 4]; 3],
 }
@@ -314,17 +319,24 @@ struct SplatRaw {
     inv: [[f32; 4]; 4],
     fwd: [[f32; 4]; 4],
     dims: [u32; 4],
+    /// x : taille d'un voxel du champ (m), négative quand la teinte remplace la couleur du modèle.
     scale_tint: [f32; 4],
     box_min: [i32; 4],
     box_size: [i32; 4],
+    /// Lumière émise ; w : premier mot du champ d'émission (0 : aucun).
+    emission: [f32; 3],
+    emission_block: u32,
 }
 
 /// Occurrence assemblée dans la scène de Lueur.
 struct Included<'a> {
     transform: &'a Mat4,
     slot: &'a FieldSlot,
-    /// Teinte (multiplie la couleur du champ).
+    /// Teinte (multiplie la couleur du champ, ou la remplace : `own_color`).
     tint: [f32; 3],
+    own_color: bool,
+    /// Lumière émise par toute la surface ; `None` : celle du modèle.
+    emission: Option<[f32; 3]>,
     /// Empreinte de l'objet (0 : modèle Maille, suivi par la version de l'ensemble).
     hash: u64,
 }
@@ -400,6 +412,32 @@ fn too_small(c: usize, cascade: &LueurCascade, lo: Vec3, hi: Vec3) -> bool {
 struct FieldSlot {
     field: MeshField,
     offset: u32,
+    /// Premier mot du champ d'émission (0 : le modèle n'émet pas).
+    emission: u32,
+    /// Couleur qui multiplie la texture du modèle ; `None` : modèle sans texture.
+    under_texture: Option<[f32; 3]>,
+}
+
+impl FieldSlot {
+    fn new(field: MeshField, under_texture: Option<[f32; 3]>) -> Self {
+        Self {
+            field,
+            under_texture,
+            offset: 0,
+            emission: 0,
+        }
+    }
+}
+
+/// Une lampe vue par Lueur.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct LueurLamp {
+    pub position: Vec3,
+    pub range: f32,
+    /// Couleur × intensité.
+    pub color: Vec3,
+    /// Forme et profil moyen (`lamp::lueur_rows`) ; `None` : ampoule simple.
+    pub shape: Option<LampRows>,
 }
 
 /// Lumière de l'image utile à Lueur (fournie par le moteur de rendu).
@@ -408,7 +446,7 @@ pub(crate) struct LueurLight {
     pub sun_color: Vec3,
     pub sun_on: bool,
     pub sky: Vec3,
-    pub points: Vec<(Vec3, f32, Vec3)>,
+    pub points: Vec<LueurLamp>,
 }
 
 /// Ressources lourdes, créées à la première image où Lueur est actif.
@@ -418,6 +456,7 @@ struct Resources {
     probes: wgpu::Buffer,
     rays: wgpu::Buffer,
     field_view: wgpu::TextureView,
+    emission_view: wgpu::TextureView,
     cache_view: wgpu::TextureView,
     irr_a: wgpu::Texture,
     irr_a_view: wgpu::TextureView,
@@ -428,6 +467,7 @@ struct Resources {
     vis_b: wgpu::Texture,
     vis_b_view: wgpu::TextureView,
     _field: wgpu::Texture,
+    _emission: wgpu::Texture,
     _cache: wgpu::Texture,
 }
 
@@ -446,6 +486,46 @@ pub(crate) struct LueurBindings<'a> {
     pub vis: &'a wgpu::TextureView,
     pub probes: &'a wgpu::Buffer,
     pub sampler: &'a wgpu::Sampler,
+}
+
+impl<'a> LueurBindings<'a> {
+    /// Liaisons 13 à 19 (voir [`pbr_block`]).
+    pub(crate) fn entries(&self) -> [wgpu::BindGroupEntry<'a>; 7] {
+        [
+            wgpu::BindGroupEntry {
+                binding: 13,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: self.params,
+                    offset: 0,
+                    size: wgpu::BufferSize::new(std::mem::size_of::<LueurParams>() as u64),
+                }),
+            },
+            wgpu::BindGroupEntry {
+                binding: 14,
+                resource: wgpu::BindingResource::TextureView(self.field),
+            },
+            wgpu::BindGroupEntry {
+                binding: 15,
+                resource: wgpu::BindingResource::TextureView(self.cache),
+            },
+            wgpu::BindGroupEntry {
+                binding: 16,
+                resource: wgpu::BindingResource::TextureView(self.irr),
+            },
+            wgpu::BindGroupEntry {
+                binding: 17,
+                resource: wgpu::BindingResource::TextureView(self.vis),
+            },
+            wgpu::BindGroupEntry {
+                binding: 18,
+                resource: self.probes.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 19,
+                resource: wgpu::BindingResource::Sampler(self.sampler),
+            },
+        ]
+    }
 }
 
 struct Dummies {
@@ -503,9 +583,10 @@ pub(crate) fn compute_source(hardware: bool) -> String {
         1,
     );
     let source = format!(
-        "{}\n{}\n{}",
+        "{}\n{}\n{}\n{}",
         include_str!("common.wgsl"),
         include_str!("../falloff.wgsl"),
+        LAMP_WGSL,
         body
     );
     if hardware {
@@ -529,9 +610,8 @@ pub(crate) fn pbr_block() -> String {
     )
 }
 
-/// Entrées de disposition du PBR pour Lueur (liaisons 13 à 19).
-pub(crate) fn pbr_layout_entries() -> Vec<wgpu::BindGroupLayoutEntry> {
-    let f = wgpu::ShaderStages::FRAGMENT;
+/// Entrées de disposition du PBR (et des reflets ray tracés) pour Lueur (liaisons 13 à 19).
+pub(crate) fn pbr_layout_entries(f: wgpu::ShaderStages) -> Vec<wgpu::BindGroupLayoutEntry> {
     vec![
         uniform(13, f),
         texture(
@@ -654,6 +734,9 @@ enum Slot {
     IrrOut,
     VisOut,
     Tlas,
+    HitMaterials,
+    EmissionOut,
+    Emission,
     TlasMoving,
 }
 
@@ -678,7 +761,10 @@ impl Slot {
             Slot::IrrOut => 16,
             Slot::VisOut => 17,
             Slot::Tlas => 18,
-            Slot::TlasMoving => 19,
+            Slot::HitMaterials => 21,
+            Slot::EmissionOut => 19,
+            Slot::Emission => 20,
+            Slot::TlasMoving => 22,
         }
     }
 
@@ -700,14 +786,18 @@ impl Slot {
                 count: None,
             },
             Slot::Keys | Slot::ProbesRw | Slot::RaysRw => storage(b, c, false),
-            Slot::MeshFields | Slot::Splats | Slot::Probes | Slot::RaysRo => storage(b, c, true),
+            Slot::MeshFields | Slot::Splats | Slot::Probes | Slot::RaysRo | Slot::HitMaterials => {
+                storage(b, c, true)
+            }
             Slot::FieldOut => storage_texture(b, FIELD_FORMAT, wgpu::TextureViewDimension::D3),
-            Slot::CacheOut => storage_texture(b, CACHE_FORMAT, wgpu::TextureViewDimension::D3),
+            Slot::CacheOut | Slot::EmissionOut => {
+                storage_texture(b, CACHE_FORMAT, wgpu::TextureViewDimension::D3)
+            }
             Slot::IrrOut | Slot::VisOut => {
                 storage_texture(b, ATLAS_FORMAT, wgpu::TextureViewDimension::D2)
             }
             Slot::Field => texture(b, c, float3, wgpu::TextureViewDimension::D3),
-            Slot::Cache => texture(
+            Slot::Cache | Slot::Emission => texture(
                 b,
                 c,
                 wgpu::TextureSampleType::Uint,
@@ -734,7 +824,14 @@ impl Slot {
 
 const CLEAR_SLOTS: &[Slot] = &[Slot::Params, Slot::Keys];
 const SPLAT_SLOTS: &[Slot] = &[Slot::Params, Slot::Keys, Slot::MeshFields, Slot::Splats];
-const FINALIZE_SLOTS: &[Slot] = &[Slot::Params, Slot::Keys, Slot::FieldOut];
+const FINALIZE_SLOTS: &[Slot] = &[
+    Slot::Params,
+    Slot::Keys,
+    Slot::MeshFields,
+    Slot::Splats,
+    Slot::FieldOut,
+    Slot::EmissionOut,
+];
 const LIGHT_SLOTS: &[Slot] = &[
     Slot::Params,
     Slot::Field,
@@ -743,6 +840,7 @@ const LIGHT_SLOTS: &[Slot] = &[
     Slot::Vis,
     Slot::Probes,
     Slot::CacheOut,
+    Slot::Emission,
 ];
 const RELOCATE_SLOTS: &[Slot] = &[Slot::Params, Slot::Field, Slot::Sampler, Slot::ProbesRw];
 const TRACE_SLOTS: &[Slot] = &[
@@ -765,7 +863,7 @@ const BLEND_SLOTS: &[Slot] = &[
 
 fn with_tlas(slots: &[Slot]) -> Vec<Slot> {
     let mut v = slots.to_vec();
-    v.extend([Slot::Tlas, Slot::TlasMoving]);
+    v.extend([Slot::Tlas, Slot::TlasMoving, Slot::HitMaterials]);
     v
 }
 
@@ -875,6 +973,14 @@ impl Resources {
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_SRC,
         );
+        let (emission, emission_view) = make_texture(
+            device,
+            "se_render.lueur_emission",
+            (fx, fy * LUEUR_MAX_CASCADES, fz),
+            wgpu::TextureDimension::D3,
+            CACHE_FORMAT,
+            wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+        );
         let (cache, cache_view) = make_texture(
             device,
             "se_render.lueur_cache",
@@ -917,6 +1023,7 @@ impl Resources {
             probes,
             rays,
             field_view,
+            emission_view,
             cache_view,
             irr_a,
             irr_a_view,
@@ -927,6 +1034,7 @@ impl Resources {
             vis_b,
             vis_b_view,
             _field: field,
+            _emission: emission,
             _cache: cache,
         }
     }
@@ -1061,8 +1169,13 @@ impl LueurRenderer {
         if self.fields.len() <= index {
             self.fields.resize_with(index + 1, || None);
         }
+        let under_texture = data
+            .materials
+            .iter()
+            .find(|m| m.base_color_texture.is_some())
+            .map(|m| [m.base_color[0], m.base_color[1], m.base_color[2]]);
         self.fields[index] =
-            MeshField::from_model(data).map(|field| FieldSlot { field, offset: 0 });
+            MeshField::from_model(data).map(|field| FieldSlot::new(field, under_texture));
         self.fields_dirty = true;
     }
 
@@ -1078,7 +1191,7 @@ impl LueurRenderer {
         match field {
             Some(field) => {
                 self.maille_fields
-                    .insert(model, FieldSlot { field, offset: 0 });
+                    .insert(model, FieldSlot::new(field, None));
             }
             None => {
                 self.maille_fields.remove(&model);
@@ -1173,7 +1286,8 @@ impl LueurRenderer {
         // Phase 73 : occurrences Maille proches et version de l'ensemble.
         (maille, maille_version): (&[NearInstance], u64),
         timing: (f32, bool, bool),
-        tlas: Option<SceneTlas<'_>>,
+        // TLAS et matériaux de leurs objets.
+        rays: Option<(SceneTlas<'_>, &wgpu::Buffer)>,
     ) -> bool {
         // Phase 97 : `spread` répartit les cascades lointaines sur plusieurs images.
         let (dt, continuous, spread) = timing;
@@ -1233,27 +1347,36 @@ impl LueurRenderer {
                 else {
                     continue;
                 };
-                if !instance.transform.is_finite() {
+                // Phase 121 : la lumière d'une lampe est calculée à part, sa surface ne cache rien.
+                let over = instance.material.as_ref();
+                if !instance.transform.is_finite() || over.is_some_and(|m| m.lamp) {
                     continue;
                 }
                 if !in_reach(&slot.field, &instance.transform) {
                     continue;
                 }
                 let t = instance.tint;
-                let color = instance
-                    .material
-                    .as_ref()
-                    .map_or([1.0; 4], |m| m.base_color);
+                let color = over.map_or([1.0; 4], |m| m.base_color);
+                let emission = over.and_then(|m| m.emitted(t));
+                // Un matériau posé sur l'objet remplace la couleur du modèle (et garde sa texture).
+                let replaced = over.is_some_and(|m| !m.keep_model_color);
+                let mut tint = [t[0] * color[0], t[1] * color[1], t[2] * color[2]];
+                if let (true, Some(under)) = (replaced, slot.under_texture) {
+                    tint = std::array::from_fn(|k| tint[k] / under[k].max(0.01));
+                }
                 let mut sig = Signature::default();
                 sig.add(instance.model.0);
                 sig.add_matrix(&instance.transform.to_cols_array_2d());
-                for v in t.iter().chain(&color) {
+                sig.add(u32::from(replaced) | (u32::from(emission.is_some()) << 1));
+                for v in t.iter().chain(&color).chain(emission.iter().flatten()) {
                     sig.add(v.to_bits());
                 }
                 near.push(Included {
                     transform: &instance.transform,
                     slot,
-                    tint: [t[0] * color[0], t[1] * color[1], t[2] * color[2]],
+                    tint,
+                    own_color: replaced && slot.under_texture.is_none(),
+                    emission,
                     hash: sig.finish().max(1),
                 });
             }
@@ -1277,6 +1400,8 @@ impl LueurRenderer {
                     transform: &instance.transform,
                     slot,
                     tint: [1.0; 3],
+                    own_color: false,
+                    emission: None,
                     hash: 0,
                 });
             }
@@ -1337,6 +1462,8 @@ impl LueurRenderer {
                     transform,
                     slot,
                     tint,
+                    own_color,
+                    emission,
                     ..
                 } = object;
                 let f = &slot.field;
@@ -1355,7 +1482,7 @@ impl LueurRenderer {
                         continue;
                     }
                     let count = (box_size.x * box_size.y * box_size.z) as u32;
-                    if total.saturating_add(count) > MAX_SPLAT_VOXELS {
+                    if total.saturating_add(count) > MAX_SPLAT_VOXELS || raw.len() >= MAX_SPLATS {
                         self.placed.truncated = true;
                         continue;
                     }
@@ -1372,9 +1499,16 @@ impl LueurRenderer {
                         inv: to_field.to_cols_array_2d(),
                         fwd: from_field.to_cols_array_2d(),
                         dims: [f.dims[0], f.dims[1], f.dims[2], slot.offset],
-                        scale_tint: [min_scale(transform) * f.voxel, tint[0], tint[1], tint[2]],
+                        scale_tint: [
+                            min_scale(transform) * f.voxel * if *own_color { -1.0 } else { 1.0 },
+                            tint[0],
+                            tint[1],
+                            tint[2],
+                        ],
                         box_min: [a.x, a.y, a.z, c as i32],
                         box_size: [box_size.x, box_size.y, box_size.z, total as i32],
+                        emission: emission.unwrap_or([0.0; 3]),
+                        emission_block: if emission.is_some() { 0 } else { slot.emission },
                     });
                     total += count;
                     used = true;
@@ -1398,7 +1532,7 @@ impl LueurRenderer {
         }
 
         // Mode de traçage.
-        let hardware = self.wants_hardware(settings) && tlas.is_some();
+        let hardware = self.wants_hardware(settings) && rays.is_some();
         let reason = match (settings.mode, self.hardware.is_some(), hardware) {
             (_, _, true) => "RT matériel : rayons dans la TLAS (triangles exacts)".to_owned(),
             (LueurMode::Software, _, _) => "logiciel forcé (mode « software »)".to_owned(),
@@ -1437,9 +1571,15 @@ impl LueurRenderer {
         let wg_y = workgroups.div_ceil(wg_x).max(1);
         let mut points = [[0.0f32; 4]; 16];
         let point_count = light.points.len().min(8);
-        for (i, (pos, range, color)) in light.points.iter().take(8).enumerate() {
-            points[i * 2] = pos.extend(*range).to_array();
-            points[i * 2 + 1] = color.extend(0.0).to_array();
+        let mut lamp_rows = [[0.0f32; 4]; 56];
+        for (i, lamp) in light.points.iter().take(8).enumerate() {
+            points[i * 2] = lamp.position.extend(lamp.range).to_array();
+            let shape = lamp.shape.map_or(0.0, |_| i as f32 + 1.0);
+            points[i * 2 + 1] = lamp.color.extend(shape).to_array();
+            if let Some((shape, profile)) = &lamp.shape {
+                lamp_rows[i * 3..i * 3 + 3].copy_from_slice(shape);
+                lamp_rows[24 + i * 4..28 + i * 4].copy_from_slice(profile);
+            }
         }
         // Phase 97 : période de mise à jour de chaque cascade (0 = sautée cette image).
         // Une cascade qui vient de glisser (nouvelles sondes) est toujours mise à jour.
@@ -1498,6 +1638,7 @@ impl LueurRenderer {
             frame: [self.frame, flags, point_count as u32, dirty],
             jobs: [raw.len() as u32, total, wg_x, 0],
             points,
+            lamp_rows,
             region_min: regions.map(|(a, _)| a.extend(0).to_array()),
             region_max: regions.map(|(_, b)| b.extend(0).to_array()),
         };
@@ -1552,6 +1693,9 @@ impl LueurRenderer {
                         Slot::FieldOut | Slot::Field => {
                             wgpu::BindingResource::TextureView(&res.field_view)
                         }
+                        Slot::EmissionOut | Slot::Emission => {
+                            wgpu::BindingResource::TextureView(&res.emission_view)
+                        }
                         Slot::Sampler => wgpu::BindingResource::Sampler(&self.sampler),
                         Slot::Irr => wgpu::BindingResource::TextureView(&res.irr_a_view),
                         Slot::Vis => wgpu::BindingResource::TextureView(&res.vis_a_view),
@@ -1562,10 +1706,11 @@ impl LueurRenderer {
                         Slot::RaysRw | Slot::RaysRo => res.rays.as_entire_binding(),
                         Slot::IrrOut => wgpu::BindingResource::TextureView(&res.irr_b_view),
                         Slot::VisOut => wgpu::BindingResource::TextureView(&res.vis_b_view),
-                        Slot::Tlas => wgpu::BindingResource::AccelerationStructure(tlas?.still),
+                        Slot::Tlas => wgpu::BindingResource::AccelerationStructure(rays?.0.still),
                         Slot::TlasMoving => {
-                            wgpu::BindingResource::AccelerationStructure(tlas?.moving)
+                            wgpu::BindingResource::AccelerationStructure(rays?.0.moving)
                         }
+                        Slot::HitMaterials => rays?.1.as_entire_binding(),
                     };
                     Some(wgpu::BindGroupEntry {
                         binding: s.binding(),
@@ -1853,6 +1998,11 @@ impl LueurRenderer {
         for slot in slots.chain(self.maille_fields.values_mut()) {
             slot.offset = words.len() as u32;
             words.extend_from_slice(&slot.field.data);
+            slot.emission = 0;
+            if !slot.field.emission.is_empty() {
+                slot.emission = words.len() as u32;
+                words.extend_from_slice(&slot.field.emission);
+            }
         }
         if words.is_empty() {
             words.push(0);
@@ -2030,9 +2180,9 @@ mod tests {
 
     #[test]
     fn params_match_wgsl_layout() {
-        assert_eq!(std::mem::size_of::<LueurParams>(), 576);
+        assert_eq!(std::mem::size_of::<LueurParams>(), 1472);
         assert!(std::mem::size_of::<LueurParams>() as u64 <= PARAM_STRIDE);
-        assert_eq!(std::mem::size_of::<SplatRaw>(), 192);
+        assert_eq!(std::mem::size_of::<SplatRaw>(), 208);
         assert_eq!(ATLAS_SIZE, (1024, 384));
     }
 
