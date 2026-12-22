@@ -103,6 +103,17 @@ impl LaggySocket {
     }
 }
 
+/// Fermer ne rattrape pas les paquets déjà en route : l'adieu du joueur arrive au serveur, qui
+/// libère sa place sans attendre l'expiration de la connexion.
+impl Drop for LaggySocket {
+    fn drop(&mut self) {
+        self.outgoing.sort_by_key(|p| p.due);
+        for packet in std::mem::take(&mut self.outgoing) {
+            let _ = ClientSocket::send(&mut self.inner, packet.addr, &packet.data);
+        }
+    }
+}
+
 impl ClientSocket for LaggySocket {
     fn is_encrypted(&self) -> bool {
         false

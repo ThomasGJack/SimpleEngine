@@ -47,6 +47,25 @@ pub fn pick_3d(world: &World, origin: Vec3, dir: Vec3) -> Option<EntityId> {
     world.get::<EntityId>(hit.entity).copied()
 }
 
+/// Rayon de la caméra 3D de la scène sous le pixel `cursor` d'une image de `size` pixels :
+/// départ et direction unitaire. `None` sans caméra 3D.
+#[must_use]
+pub fn camera_ray(world: &mut World, cursor: Vec2, size: Vec2) -> Option<(Vec3, Vec3)> {
+    let cam = world
+        .query::<(&Transform3d, &se_ecs::Camera3d)>()
+        .iter(world)
+        .next()
+        .map(|(t, c)| crate::view3d::to_render_camera(t, c))?;
+    let size = size.max(Vec2::ONE);
+    let ndc = Vec2::new(cursor.x / size.x * 2.0 - 1.0, 1.0 - cursor.y / size.y * 2.0);
+    let forward = (cam.target - cam.position).normalize_or(Vec3::NEG_Z);
+    let right = forward.cross(cam.up).normalize_or(Vec3::X);
+    let up = right.cross(forward);
+    let half = (cam.fov_y * 0.5).tan();
+    let dir = forward + right * (ndc.x * half * size.x / size.y) + up * (ndc.y * half);
+    Some((cam.position, dir.normalize()))
+}
+
 /// Entité sous le pixel `cursor` d'une fenêtre de `size` pixels : caméra 3D de la scène s'il
 /// y en a une, sinon caméra 2D `camera`.
 #[must_use]
@@ -57,20 +76,8 @@ pub fn pick(
     cursor: Vec2,
     size: Vec2,
 ) -> Option<EntityId> {
-    let scene_camera = world
-        .query::<(&Transform3d, &se_ecs::Camera3d)>()
-        .iter(world)
-        .next()
-        .map(|(t, c)| crate::view3d::to_render_camera(t, c));
-    if let Some(cam) = scene_camera {
-        let size = size.max(Vec2::ONE);
-        let ndc = Vec2::new(cursor.x / size.x * 2.0 - 1.0, 1.0 - cursor.y / size.y * 2.0);
-        let forward = (cam.target - cam.position).normalize_or(Vec3::NEG_Z);
-        let right = forward.cross(cam.up).normalize_or(Vec3::X);
-        let up = right.cross(forward);
-        let half = (cam.fov_y * 0.5).tan();
-        let dir = forward + right * (ndc.x * half * size.x / size.y) + up * (ndc.y * half);
-        return pick_3d(world, cam.position, dir.normalize());
+    if let Some((origin, dir)) = camera_ray(world, cursor, size) {
+        return pick_3d(world, origin, dir);
     }
     pick_2d(world, registry, camera.screen_to_world(cursor, size))
 }
