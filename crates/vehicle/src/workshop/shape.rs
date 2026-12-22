@@ -145,7 +145,13 @@ fn triangle(mesh: &mut Mesh, c: [Vec3; 3]) {
 #[must_use]
 pub fn glb(name: &str, design: &Design) -> Vec<u8> {
     let mut sketch = Sketch::default();
-    let color = paint(design.family);
+    let color = crate::paint::parse_color(&design.color).map_or_else(
+        || paint(design.family),
+        |[r, g, b]| {
+            let c = crate::paint::linear;
+            [c(r), c(g), c(b), 1.0]
+        },
+    );
     for part in &design.parts {
         let at = Vec3::from_array(part.position);
         let q = part.quat();

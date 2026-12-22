@@ -46,6 +46,7 @@ pub fn workshop_tool_defs() -> Vec<ToolDef> {
                     "assist": { "type": "number", "minimum": 0, "maximum": 1 },
                     "wear": { "type": "number", "minimum": 0 },
                     "instruments": { "type": "boolean" },
+                    "color": { "type": "string", "description": "Carrosserie : rouge, bleu… ou #rrggbb" },
                     "seats": { "type": "integer", "minimum": 1, "maximum": 16 },
                     "position": vec3,
                     "yaw": { "type": "number" },
@@ -114,7 +115,7 @@ pub fn workshop_tool_defs() -> Vec<ToolDef> {
 }
 
 /// Arguments qui décrivent le véhicule voulu.
-const WISH: [&str; 7] = [
+const WISH: [&str; 8] = [
     "text",
     "example",
     "family",
@@ -122,6 +123,7 @@ const WISH: [&str; 7] = [
     "assist",
     "wear",
     "instruments",
+    "color",
 ];
 
 fn round3(v: glam::Vec3) -> [f64; 3] {
@@ -262,8 +264,11 @@ impl ToolContext<'_> {
             // Un véhicule de la scène devient un modèle réutilisable.
             let id = arg_entity(args, "id")?;
             let (built, _) = edit::built_of(&mut self.engine.world, id)?;
-            let base =
+            let mut base =
                 Map::from_iter([("parts".to_owned(), wish.parts.clone().unwrap_or(json!({})))]);
+            if let Some(color) = &wish.color {
+                base.insert("color".to_owned(), json!(color));
+            }
             (
                 built.design.merged(&base)?,
                 vec![format!("véhicule {id} de la scène")],
@@ -276,7 +281,10 @@ impl ToolContext<'_> {
             version: VEHICLE_TYPE_VERSION,
             name: name.clone(),
             model: Some(format!("models/vehicles/{name}.glb")),
-            seats: arg_between(args, "seats", 0.0, 1.0..=16.0)? as u8,
+            seats: match arg_between(args, "seats", 0.0, 1.0..=16.0)? as u8 {
+                0 => wish.seats(),
+                seats => seats,
+            },
             params: VehicleParams::Built(built.clone()),
         };
         let files = self.design_files(&ty, confirmed(args))?;

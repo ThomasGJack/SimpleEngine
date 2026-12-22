@@ -159,7 +159,7 @@ declare liquid: {
 -- Atelier de véhicules : créer, régler, réparer pièce par pièce
 declare vehicle: {
     -- Crée un véhicule d'une phrase, d'un exemple ou de pièces, et le pose dans la scène.
-    create: (args: {text: string?, example: string?, family: string?, parts: any?, assist: number?, wear: number?, instruments: boolean?, position: {number}?, yaw: number?, name: string?}) -> EntityId,
+    create: (args: {text: string?, example: string?, family: string?, parts: any?, assist: number?, wear: number?, instruments: boolean?, color: string?, position: {number}?, yaw: number?, name: string?}) -> EntityId,
     -- Noms des exemples de l'atelier : un ou plusieurs par famille de véhicule.
     examples: () -> {string},
     -- Masse (kg), vitesse, énergie restante (0 à 1) et état de chaque pièce (0 à 100).

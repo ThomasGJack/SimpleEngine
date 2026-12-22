@@ -29,15 +29,22 @@ const WORDS: &[(&str, &str)] = &[
     ("avion de ligne", "avion-de-ligne"),
     ("avion-de-ligne", "avion-de-ligne"),
     ("airliner", "avion-de-ligne"),
+    ("jet ski", "bateau"),
+    ("jet-ski", "bateau"),
+    ("scooter des mers", "bateau"),
     ("jet", "avion-de-ligne"),
     ("avion", "avion"),
+    ("ulm", "avion"),
+    ("aircraft", "avion"),
     ("plane", "avion"),
     ("bateau", "bateau"),
     ("vedette", "bateau"),
+    ("yacht", "bateau"),
     ("hors-bord", "bateau"),
     ("boat", "bateau"),
     ("moto", "moto"),
     ("scooter", "moto"),
+    ("monster truck", "tout-terrain"),
     ("camionnette", "camionnette"),
     ("fourgon", "camionnette"),
     ("utilitaire", "camionnette"),
@@ -52,12 +59,22 @@ const WORDS: &[(&str, &str)] = &[
     ("voiture de sport", "sportive"),
     ("voiture de course", "sportive"),
     ("supercar", "sportive"),
+    ("sports car", "sportive"),
+    ("sport car", "sportive"),
+    ("race car", "sportive"),
+    ("racing car", "sportive"),
+    ("bolide", "sportive"),
+    ("ferrari", "sportive"),
+    ("lamborghini", "sportive"),
+    ("porsche", "sportive"),
     ("tout-terrain", "tout-terrain"),
     ("tout terrain", "tout-terrain"),
     ("4x4", "tout-terrain"),
     ("suv", "tout-terrain"),
     ("jeep", "tout-terrain"),
     ("berline", "berline"),
+    ("limousine", "berline"),
+    ("taxi", "berline"),
     ("voiture", "berline"),
     ("sedan", "berline"),
     ("car", "berline"),
@@ -72,6 +89,8 @@ pub struct Described {
     pub design: Design,
     /// Ce qui a été compris, en clair.
     pub understood: Vec<String>,
+    /// Places demandées, ou celles de l'exemple si sa famille en a un autre nombre.
+    pub seats: Option<u8>,
 }
 
 /// Minuscules sans accents.
@@ -190,6 +209,12 @@ pub fn describe(text: &str) -> Result<Described, String> {
     let mut design = if let Some(mut spec) = CarSpec::named(base) {
         let old = spec.mass;
         if let Some(m) = mass {
+            let (low, high) = ((old * 0.3).floor(), (old * 6.0).ceil());
+            if !(low..=high).contains(&m) {
+                return Err(format!(
+                    "{m:.0} kg demandés : un véhicule « {base} » pèse de {low:.0} à {high:.0} kg"
+                ));
+            }
             // Une voiture plus lourde grandit peu : surtout de la matière.
             let ratio = (m / old).powf(0.25).clamp(0.7, 1.5);
             spec.size = spec.size.map(|v| v * ratio);
@@ -292,10 +317,55 @@ pub fn describe(text: &str) -> Result<Described, String> {
         }
     } else if let Some(v) = speed {
         super::convert::tune_speed(&mut design, v)?;
-        understood.push(format!("vitesse de pointe : {:.0} km/h", v * 3.6));
+        let reached = design.assemble()?.top_speed();
+        understood.push(if reached < v * 0.95 {
+            format!(
+                "vitesse de pointe : {:.0} km/h, {:.0} km/h hors d'atteinte avec cette forme",
+                reached * 3.6,
+                v * 3.6
+            )
+        } else {
+            format!("vitesse de pointe : {:.0} km/h", v * 3.6)
+        });
+    }
+    // Ce que l'atelier ne sait pas faire d'une phrase est dit, jamais ignoré en silence.
+    for (words, note) in [
+        (
+            &["qui vole", "volante", "flying"][..],
+            "non fait : une voiture ne vole pas ; partir d'un avion ou d'un helicoptere, ou ajouter des pièces avec vehicle_part",
+        ),
+        (
+            &["amphibie", "amphibious"],
+            "non fait : pas de coque amphibie toute faite ; ajouter des flotteurs et une hélice avec vehicle_part",
+        ),
+        (
+            &["6 roues", "six roues", "8 roues", "huit roues"],
+            "non fait : le plan a quatre roues ; en ajouter avec vehicle_part",
+        ),
+        (
+            &["avion de chasse", "fighter"],
+            "approché : pas d'avion de chasse tout fait, le plan part d'un avion léger",
+        ),
+        (
+            &["jet ski", "jet-ski", "scooter des mers"],
+            "approché : pas de scooter des mers tout fait, le plan part d'un bateau",
+        ),
+    ] {
+        if has(&text, words) {
+            understood.push(note.into());
+        }
+    }
+    if let Some(word) = words.iter().find(|w| crate::paint::color_word(w).is_some()) {
+        design.color = crate::paint::color_of(word)?;
+        understood.push(format!("couleur : {word}"));
     }
     if let Some(n) = seats {
-        understood.push(format!("{n:.0} places (`seats` au moment de le poser)"));
+        let kept = n.clamp(1.0, 16.0);
+        understood.push(if kept == n {
+            format!("{n:.0} places")
+        } else {
+            format!("{n:.0} places demandées : {kept:.0} (de 1 à 16)")
+        });
     }
     if has(&text, &["facile", "arcade"]) {
         design.assist = 1.0;
@@ -308,7 +378,21 @@ pub fn describe(text: &str) -> Result<Described, String> {
         example: base,
         design,
         understood,
+        seats: seats
+            .map(|n| n.clamp(1.0, 16.0) as u8)
+            .or_else(|| usual_seats(base)),
     })
+}
+
+/// Places d'un exemple quand elles ne sont pas celles de sa famille.
+#[must_use]
+pub fn usual_seats(example: &str) -> Option<u8> {
+    match example {
+        "kart" => Some(1),
+        "sportive" => Some(2),
+        "camion" | "camionnette" => Some(3),
+        _ => None,
+    }
 }
 
 fn engine_power(p: &super::part::Part) -> f32 {
@@ -316,5 +400,76 @@ fn engine_power(p: &super::part::Part) -> f32 {
         p.get("power_kw")
     } else {
         0.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn everyday_words_find_their_family() {
+        for (text, base) in [
+            ("a red sports car", "sportive"),
+            ("une Ferrari", "sportive"),
+            ("un taxi", "berline"),
+            ("un monster truck", "tout-terrain"),
+            ("un ULM", "avion"),
+            ("un jet privé", "avion-de-ligne"),
+            ("un jet ski", "bateau"),
+        ] {
+            assert_eq!(describe(text).unwrap().example, base, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_color_and_seats_are_kept() {
+        let d = describe("une voiture rouge 7 places").unwrap();
+        assert_eq!((d.design.color.as_str(), d.seats), ("#c8161d", Some(7)));
+        assert_eq!(describe("un kart").unwrap().seats, Some(1));
+        assert_eq!(describe("un bus de 50 places").unwrap().seats, Some(16));
+        // Une autre couleur, un autre modèle dessiné.
+        let blue = describe("une voiture bleue").unwrap().design;
+        let path = crate::workshop::model_path;
+        assert_ne!(path(&d.design), path(&blue));
+        assert!(
+            describe("un camion vertical")
+                .unwrap()
+                .design
+                .color
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_weight_in_the_announced_range_always_works() {
+        for name in [
+            "berline",
+            "citadine",
+            "sportive",
+            "tout-terrain",
+            "camionnette",
+            "camion",
+            "kart",
+        ] {
+            let mass = CarSpec::named(name).unwrap().mass;
+            for ratio in [0.3, 0.5, 2.0, 4.0, 6.0] {
+                let text = format!("{name} de {:.0} kg", mass * ratio);
+                describe(&text).unwrap_or_else(|e| panic!("{text} : {e}"));
+            }
+        }
+        describe("un camion de 40 tonnes").unwrap();
+    }
+
+    #[test]
+    fn an_impossible_request_is_explained() {
+        for text in ["une voiture de 1 kg", "un camion de 500 tonnes"] {
+            let error = describe(text).unwrap_err();
+            assert!(error.contains("pèse de"), "{error}");
+        }
+        for text in ["une voiture qui vole", "une voiture à 6 roues"] {
+            let understood = describe(text).unwrap().understood;
+            assert!(understood.iter().any(|u| u.contains("non fait")), "{text}");
+        }
     }
 }
