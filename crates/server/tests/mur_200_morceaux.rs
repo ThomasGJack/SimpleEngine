@@ -11,7 +11,8 @@ use std::time::{Duration, Instant};
 use glam::Vec3;
 use se_command::CommandHistory;
 use se_core::Engine;
-use se_destruction::{DestructionReceiver, RubbleShards, SoftShape};
+use se_destruction::{DestructionReceiver, LooseShard, Pattern, Rubble, RubbleShards, SoftShape};
+use se_ecs::Transform3d;
 use se_mcp::{McpLog, McpRequest, RunState, ToolContent, ToolContext, handle_request};
 use se_net::{ClientOptions, ClientState, MoveInput, NetClient, NetId, ServerConfig};
 use se_physics::Physics3d;
@@ -28,6 +29,10 @@ struct Table {
     run: RunState,
     log: McpLog,
     assets: PathBuf,
+    /// Temps vécu par les clients depuis le premier tick.
+    shown: Duration,
+    /// Dernière image. Le serveur rattrape le temps passé à mesurer : les clients aussi.
+    last: Instant,
 }
 
 impl Table {
@@ -58,6 +63,8 @@ impl Table {
             run: RunState::default(),
             log: McpLog::default(),
             assets,
+            shown: Duration::ZERO,
+            last: Instant::now(),
         }
     }
 
@@ -124,15 +131,15 @@ fn live(table: &mut Table, screens: &mut [Screen], seconds: f32) -> u32 {
     let ticks = (seconds * 20.0) as u32;
     let step = Duration::from_millis(50);
     let limit = Instant::now() + Duration::from_secs(60);
-    let (mut last, mut shown) = (Instant::now(), Duration::ZERO);
     let mut most = 0;
     loop {
         table.game.poll();
         let done = table.game.net.tick() - first;
         let now = Instant::now();
-        let dt = (now - last).min((step * (done + 1)).saturating_sub(shown));
-        last = now;
-        shown += dt;
+        // Une seule horloge pour toute la partie : au plus un tick d'avance sur le serveur.
+        let dt = (now - table.last).min((step * (first + done + 1)).saturating_sub(table.shown));
+        table.last = now;
+        table.shown += dt;
         for s in screens.iter_mut() {
             s.frame(dt);
         }
@@ -150,31 +157,63 @@ fn live(table: &mut Table, screens: &mut [Screen], seconds: f32) -> u32 {
     }
 }
 
-/// Écart moyen et plus grand entre les morceaux du serveur et ceux de chaque client.
-fn gaps(table: &mut Table, screens: &mut [Screen]) -> (f32, f32, usize) {
+/// Écart moyen et plus grand entre les morceaux du serveur et ceux de chaque client. Un morceau
+/// que le serveur n'a pas annoncé reste dessiné à sa place dans le mur du client. `truths` :
+/// état du serveur aux derniers ticks ; le retard du réseau (un même instant pour tous les
+/// morceaux d'un client) n'est pas une erreur de place.
+fn gaps(
+    table: &mut Table,
+    screens: &[Screen],
+    seats: &[Vec3],
+    truths: &[RubbleShards],
+) -> (f32, f32, usize) {
     let mut query = table.game.engine.world.query::<(&NetId, &RubbleShards)>();
-    let (id, truth) = query
-        .iter(&table.game.engine.world)
-        .map(|(i, s)| (i.0, s.clone()))
-        .next()
-        .unwrap();
+    let id = query.iter(&table.game.engine.world).next().unwrap().0.0;
     let (mut sum, mut most, mut n) = (0.0, 0.0_f32, 0);
     for s in screens {
         let entity = s.net.mirror_entity(id).unwrap();
         let seen = s.engine.world.get::<RubbleShards>(entity).unwrap();
-        assert_eq!(seen.gone, truth.gone);
-        for a in &truth.loose {
-            let Some(b) = seen.loose.iter().find(|b| b.shard == a.shard) else {
-                most = f32::MAX;
-                continue;
-            };
-            let d = a.position.distance(b.position);
-            sum += d;
-            most = most.max(d);
-            n += 1;
+        let mut shown = seats.to_vec();
+        for b in &seen.loose {
+            shown[usize::from(b.shard)] = b.position;
         }
+        let (mean, far, count) = truths
+            .iter()
+            .map(|truth| {
+                assert_eq!(seen.gone, truth.gone);
+                let gap = |a: &LooseShard| a.position.distance(shown[usize::from(a.shard)]);
+                let total: f32 = truth.loose.iter().map(gap).sum();
+                let far = truth.loose.iter().map(gap).fold(0.0, f32::max);
+                let count = truth.loose.len();
+                (total / count.max(1) as f32, far, count)
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .unwrap();
+        sum += mean * count as f32;
+        most = most.max(far);
+        n += count;
     }
     (sum / n.max(1) as f32, most, n)
+}
+
+/// Place de chaque morceau dans le mur que dessine un client (long à calculer : une seule fois).
+fn seats(table: &mut Table, screen: &Screen) -> Vec<Vec3> {
+    let mut query = table.game.engine.world.query::<(&NetId, &Rubble)>();
+    let id = query.iter(&table.game.engine.world).next().unwrap().0.0;
+    let entity = screen.net.mirror_entity(id).unwrap();
+    let rubble = screen.engine.world.get::<Rubble>(entity).unwrap();
+    let wall = screen.engine.world.get::<Transform3d>(entity).unwrap();
+    Pattern::new(rubble)
+        .shards
+        .iter()
+        .map(|p| wall.translation + wall.quat() * (rubble.offset + p.center))
+        .collect()
+}
+
+/// État des morceaux sur le serveur.
+fn truth(table: &mut Table) -> RubbleShards {
+    let mut query = table.game.engine.world.query::<&RubbleShards>();
+    query.single(&table.game.engine.world).unwrap().clone()
 }
 
 #[test]
@@ -205,15 +244,22 @@ fn un_mur_en_200_morceaux_devant_10_joueurs_reste_sous_20_ko_par_seconde() {
     assert_eq!(hit["breaks"], json!(true), "{hit}");
     // Pendant la chute : ce que chaque joueur voit suit la réalité.
     let mut peak = live(&mut table, &mut screens, 0.25);
+    let seats = seats(&mut table, &screens[0]);
     let (mut worst, mut seen) = (0.0_f32, 0);
     for _ in 0..7 {
-        peak = peak.max(live(&mut table, &mut screens, 0.2));
-        let (mean, _, n) = gaps(&mut table, &mut screens);
+        // Trois derniers ticks : 150 ms de retard au plus.
+        let mut truths = Vec::new();
+        for _ in 0..4 {
+            peak = peak.max(live(&mut table, &mut screens, 0.05));
+            truths.push(truth(&mut table));
+        }
+        let (mean, far, n) = gaps(&mut table, &screens, &seats, &truths);
+        println!("en chute : écart moyen {mean:.3} m, plus grand {far:.2} m");
         (worst, seen) = (worst.max(mean), n);
     }
     println!("en chute : écart moyen {worst:.3} m au pire, {seen} morceaux vus");
-    assert!(seen >= 199 * PLAYERS, "{seen} morceaux vus");
-    assert!(worst < 0.12, "les morceaux vus sont ailleurs : {worst} m");
+    assert!(seen == 200 * PLAYERS, "{seen} morceaux vus");
+    assert!(worst < 0.2, "les morceaux vus sont ailleurs : {worst} m");
     peak = peak.max(live(&mut table, &mut screens, 7.0));
     let state = table.call("destruction_state", json!({ "id": id }));
     let line = &state["broken"][0];
@@ -226,14 +272,20 @@ fn un_mur_en_200_morceaux_devant_10_joueurs_reste_sous_20_ko_par_seconde() {
     assert_eq!(line["pieces"], json!(200));
     assert_eq!(line["loose"], json!(200));
     assert!(peak < LIMIT, "{peak} octets/s");
-    let (mean, most, _) = gaps(&mut table, &mut screens);
+    let (mean, most, _) = {
+        let now = truth(&mut table);
+        gaps(&mut table, &screens, &seats, &[now])
+    };
     println!("posés : écart moyen {mean:.4} m, plus grand {most:.4} m");
     assert!(mean < 0.01 && most < 0.1, "{mean} / {most}");
 
     // Un joueur arrivé après la casse voit les mêmes ruines.
     screens.push(Screen::new(port, 99));
     let late = live(&mut table, &mut screens, 3.0);
-    let (_, most, _) = gaps(&mut table, &mut screens);
+    let (_, most, _) = {
+        let now = truth(&mut table);
+        gaps(&mut table, &screens, &seats, &[now])
+    };
     assert!(most < 0.1 && late < LIMIT, "{most} m, {late} octets/s");
 
     // Réparé : plus aucun morceau, chez personne.

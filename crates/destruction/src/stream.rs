@@ -652,14 +652,19 @@ impl DestructionReceiver {
         }
         for bytes in frames {
             match Frame::decode(&bytes) {
-                Some(frame) => self.read(frame, 0.0),
+                Some(frame) => {
+                    let (Frame::Shards(ShardFrame { tick, .. })
+                    | Frame::Soft(SoftFrame { tick, .. })) = &frame;
+                    let age = net.age_of(*tick) as f32;
+                    self.read(frame, age.min(EARLY.0 * 0.5));
+                }
                 None => eprintln!("réseau : trame de morceaux illisible ignorée"),
             }
         }
         self.show(world, &known, dt);
     }
 
-    /// Applique une trame reçue il y a `wait` secondes, ou la garde pour plus tard.
+    /// Applique une trame partie il y a `wait` secondes, ou la garde pour plus tard.
     fn read(&mut self, frame: Frame, wait: f32) {
         let ready = match &frame {
             Frame::Shards(f) => self

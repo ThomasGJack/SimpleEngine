@@ -1549,6 +1549,14 @@ impl NetClient {
         self.clock.now()
     }
 
+    /// Âge (s) d'un message parti au tick `tick` du serveur : un paquet retenu en route
+    /// raconte un instant déjà passé.
+    #[must_use]
+    pub fn age_of(&self, tick: u32) -> f64 {
+        let now = self.clock.now().unwrap_or(f64::from(tick));
+        (now - f64::from(tick)).max(0.0) / self.tick_rate()
+    }
+
     /// Tick (fractionnaire) affiché pour les entités interpolées : horloge serveur estimée
     /// moins le délai d'interpolation (envoyé avec les tirs, phase 35).
     #[must_use]

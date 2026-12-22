@@ -23,6 +23,8 @@ pub const RESTING: usize = 12;
 pub const FLYING: usize = 23;
 /// Octets d'un morceau retiré ou remis en place.
 pub const MARK: usize = 3;
+/// Frottement prévu d'un morceau qui glisse : celui des maçonneries sur un sol dur.
+const SLIDING: f32 = 0.6;
 /// Points d'un corps mou au plus.
 const MAX_POINTS: usize = 4096;
 
@@ -44,28 +46,36 @@ pub struct Flight {
 }
 
 impl Flight {
-    /// Place et orientation au bout de `t` secondes.
+    /// Place et orientation au bout de `t` secondes : chute libre, puis glissade freinée par le
+    /// frottement une fois au sol.
     #[must_use]
     pub fn at(&self, t: f32, gravity: f32) -> (Vec3, Quat) {
         let g = if self.coasting { 0.0 } else { gravity };
-        let mut t = t.max(0.0);
-        // Hauteur qui reste avant l'appui : il s'arrête là.
-        let drop = self.place.y - self.floor;
-        if self.place.y + self.velocity.y * t - 0.5 * g * t * t < self.floor {
-            let vy = self.velocity.y;
+        let t = t.max(0.0);
+        let mut air = t;
+        // Hauteur qui reste avant l'appui : la chute s'arrête là.
+        let drop = (self.place.y - self.floor).max(0.0);
+        let vy = self.velocity.y;
+        if self.place.y + vy * t - 0.5 * g * t * t < self.floor {
             let fall = if g > 0.0 {
-                (vy + (vy * vy + 2.0 * g * drop.max(0.0)).sqrt()) / g
+                (vy + (vy * vy + 2.0 * g * drop).sqrt()) / g
             } else if vy < 0.0 {
-                drop.max(0.0) / -vy
+                drop / -vy
             } else {
                 0.0
             };
-            t = t.min(fall.max(0.0));
+            air = t.min(fall.max(0.0));
         }
-        let place = self.place + self.velocity * t - Vec3::Y * 0.5 * g * t * t;
+        let along = Vec3::new(self.velocity.x, 0.0, self.velocity.z);
+        let free = if self.coasting { 0.0 } else { air };
+        let brake = SLIDING * gravity;
+        let speed = along.length();
+        let slide = (t - free).min(speed / brake.max(f32::MIN_POSITIVE));
+        let run = free + slide - 0.5 * brake * slide * slide / speed.max(f32::MIN_POSITIVE);
+        let place = self.place + along * run + Vec3::Y * (vy * air - 0.5 * g * air * air);
         (
             place,
-            (Quat::from_scaled_axis(self.spin * t) * self.turn).normalize(),
+            (Quat::from_scaled_axis(self.spin * air) * self.turn).normalize(),
         )
     }
 }
