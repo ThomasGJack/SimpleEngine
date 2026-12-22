@@ -1120,26 +1120,6 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["talk_set_persona", "talk_test"]),
     },
     EditorAction {
-        label: "Passer au ciel vivant",
-        place: "Inspecteur (ciel et météo)",
-        mcp: tools(&["set_sky"]),
-    },
-    EditorAction {
-        label: "Suivre la météo générale",
-        place: "Inspecteur (ciel et météo)",
-        mcp: tools(&["set_sky"]),
-    },
-    EditorAction {
-        label: "Ciel simple",
-        place: "Inspecteur (ciel et météo)",
-        mcp: tools(&["set_sky"]),
-    },
-    EditorAction {
-        label: "(boutons) averse, orage, front",
-        place: "Inspecteur (ciel et météo)",
-        mcp: tools(&["add_weather", "remove_weather"]),
-    },
-    EditorAction {
         label: "Faire vivre les saisons",
         place: "Inspecteur (saisons)",
         mcp: tools(&["season_set"]),
