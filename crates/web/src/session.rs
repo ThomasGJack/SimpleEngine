@@ -25,7 +25,7 @@ use se_net::{
     Snapshot, SnapshotEntity, WalkState, connection_config, from_plane, plane_of,
 };
 use se_walk::Colliders;
-use serde::Serialize;
+use serde::{Deserialize as _, Serialize};
 
 /// Entrées non confirmées gardées pour la prédiction.
 const MAX_PENDING: usize = 64;
@@ -71,7 +71,7 @@ impl WebEntity {
     fn component<T: serde::de::DeserializeOwned>(&self, name: &str) -> Option<T> {
         self.components
             .get(name)
-            .and_then(|v| serde_json::from_value(v.clone()).ok())
+            .and_then(|v| T::deserialize(v).ok())
     }
 }
 
@@ -834,13 +834,13 @@ fn name_of(components: &SerializedComponents) -> Option<String> {
 fn pose_of(components: &SerializedComponents) -> Option<NetPose> {
     if let Some(t3) = components
         .get("Transform3d")
-        .and_then(|v| serde_json::from_value::<Transform3d>(v.clone()).ok())
+        .and_then(|v| Transform3d::deserialize(v).ok())
     {
         let (transform, height) = plane_of(&t3);
         return Some(NetPose { transform, height });
     }
     components
         .get("Transform")
-        .and_then(|v| serde_json::from_value::<Transform>(v.clone()).ok())
+        .and_then(|v| Transform::deserialize(v).ok())
         .map(NetPose::flat)
 }

@@ -28,6 +28,7 @@ use std::net::{SocketAddr, UdpSocket};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use bevy_ecs::change_detection::Tick;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
@@ -497,6 +498,9 @@ struct Tracked {
     /// Composants répliqués tels qu'envoyés la dernière fois, sans `Transform` (il voyage
     /// dans les instantanés), sauf la dernière pose d'arrêt des obstacles.
     components: SerializedComponents,
+    /// Dernière lecture de ces composants (tick de changement du monde), et si elle comprenait
+    /// la pose exacte.
+    read: Option<(Tick, bool)>,
     position: Vec2,
     rotation: f32,
     /// Hauteur (Y) d'une entité 3D, 0 en 2D.
@@ -2956,6 +2960,7 @@ impl NetServer {
                         Tracked {
                             entity,
                             components: SerializedComponents::new(),
+                            read: None,
                             position: transform.translation,
                             rotation: transform.rotation,
                             height,
@@ -2999,11 +3004,33 @@ impl NetServer {
         let tick = self.tick;
         // Portée au-delà des instantanés, zone d'intérêt ordinaire comprise.
         let far = reach_cells(replicate::SNAPSHOT_RANGE, self.grid.cell_size()) - ENTER_RADIUS;
+        // Tout ce qui est écrit après cette ligne portera un tick plus récent.
+        let read_at = world.increment_change_tick();
+        let world: &World = world;
+        let watched = self.replication.watch(registry, world.read_change_tick());
         for (net_id, tracked) in &mut self.tracked {
             let first = tracked.components.is_empty();
             if !first && (tick.wrapping_add(*net_id)) % COMPONENT_CHECK_TICKS != 0 {
                 continue;
             }
+            let resting = tracked.still_ticks >= MOVING_HOLD_TICKS
+                && !tracked.turning
+                && tracked.tilting.is_none_or(|t| t >= MOVING_HOLD_TICKS);
+            let far_away = tracked.reach > far && tick.wrapping_add(*net_id) % FAR_POSE_TICKS == 0;
+            let exact = resting || first || far_away;
+            // Un décor immobile n'est pas relu : mettre en JSON des milliers d'objets qui n'ont
+            // pas changé coûtait plus cher que tout le reste de ce passage.
+            if let Some((since, posed)) = tracked.read.filter(|_| !first)
+                && watched.untouched(world, tracked.entity, &tracked.components, since)
+            {
+                // Une pose écrite pendant le mouvement reste à envoyer à l'arrêt.
+                let posed = posed && watched.pose_untouched(world, tracked.entity, since);
+                if posed || !exact {
+                    tracked.read = Some((read_at, posed));
+                    continue;
+                }
+            }
+            tracked.read = Some((read_at, exact));
             let mut current = self
                 .replication
                 .serialize(world, registry, tracked.entity, false);
@@ -3016,13 +3043,8 @@ impl NetServer {
                 || tracked.tilting.is_some()
                 || tracked.reach > 0
             {
-                let resting = tracked.still_ticks >= MOVING_HOLD_TICKS
-                    && !tracked.turning
-                    && tracked.tilting.is_none_or(|t| t >= MOVING_HOLD_TICKS);
-                let far_away =
-                    tracked.reach > far && tick.wrapping_add(*net_id) % FAR_POSE_TICKS == 0;
                 for name in ["Transform3d", "Transform"] {
-                    let pose = if resting || first || far_away {
+                    let pose = if exact {
                         registry.get(world, tracked.entity, name).ok().flatten()
                     } else {
                         tracked.components.get(name).cloned()

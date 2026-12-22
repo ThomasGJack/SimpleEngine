@@ -1431,6 +1431,7 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | Éclair et câble | Portée d'un éclair : 10 km ; d'un câble : son tracé | Un éclair de 0,4 s se voit à des kilomètres ; un câble part d'un bout et mène loin |
 | Recopie dans le monde du client | Composants comparés quand il en arrive, puis une image sur 16 | Tout comparer à chaque image prenait le tiers du temps d'un client entouré de 100 avions ; un script du client qui change un composant est repris en un quart de seconde |
 | Objet dans les bras | Le client attend 12 ticks le composant `Held` après l'accord du serveur | L'accord part aussitôt, le composant à la comparaison suivante (4 ticks) |
+| Composants relus par le serveur | Seulement ceux que l'ECS marque modifiés ; `Parent`, `Reach`, `LookAt` et `LiquidTank` toujours, car ils citent une autre entité | Un décor de milliers d'objets immobiles était remis en JSON cinq fois par seconde ; une écriture faite par `bypass_change_detection` ne part donc pas |
 | Hors de portée des instantanés (250 m) | Pose exacte de l'apparition, puis de chaque arrêt | Une position sur 16 bits n'y tient pas |
 | Rotation complète et taille | Trame à part, seulement pendant le changement, un quart du débit au plus ; véhicules exclus | Un joueur debout n'a besoin que du lacet : les instantanés restent aussi petits |
 | Entité de grande portée en mouvement au-delà de 250 m | Pose exacte environ une fois par seconde par le canal fiable | Les instantanés n'écrivent qu'à ± 256 m ; assez précis pour une carte, et presque gratuit |
