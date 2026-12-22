@@ -468,7 +468,12 @@ fn s_set_time(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
     if let Some(h) = a.value("hour").and_then(Value::as_f64) {
         c.time = (h as f32).rem_euclid(24.0) / 24.0 * c.day_length;
     }
-    c.day_length = a.f64_or("day_length", f64::from(c.day_length))?.max(10.0) as f32;
+    // Changer la durée du jour garde l'heure affichée.
+    let old = c.day_length;
+    c.day_length = a.f64_or("day_length", f64::from(old))?.max(10.0) as f32;
+    if old > 0.0 {
+        c.time = c.time / old * c.day_length;
+    }
     tx.set(id, c.clone())?;
     Ok(json!({ "day": c.day, "hour": c.hour() }))
 }
@@ -641,9 +646,16 @@ fn s_attack(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
     tx.delete(target)?;
     let mut drops = Vec::new();
     if let Some(def) = &def {
+        // Inventaire plein : la créature meurt quand même, son butin est perdu.
         if !def.drops.is_empty() && tx.get::<crate::Inventory>(id)?.is_some() {
-            give(tx, id, &def.drops)?;
-            drops.clone_from(&def.drops);
+            if tx.attempt(|tx| give(tx, id, &def.drops)).is_ok() {
+                drops.clone_from(&def.drops);
+            } else {
+                tx.emit(
+                    "loot_lost",
+                    json!({ "entity": id.0, "items": def.drops, "reason": "inventaire plein" }),
+                );
+            }
         }
         if let (Some(skill), true) = (&def.skill, def.xp > 0) {
             add_xp(tx, id, skill, def.xp)?;

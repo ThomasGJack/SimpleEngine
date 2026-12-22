@@ -52,6 +52,11 @@ impl EditorState {
                 "une session de collaboration est déjà ouverte (collab_leave d'abord)".into(),
             );
         }
+        // La scène de l'hôte va remplacer celle-ci : ses modifications restent récupérables.
+        self.stop();
+        if self.has_unsaved_changes() {
+            self.autosave_now();
+        }
         let session = CollabSession::join(address, token, name, kind).map_err(|e| e.to_string())?;
         let me = session.peer_id();
         self.history.set_record_applied(true);
@@ -129,8 +134,7 @@ impl EditorState {
                     );
                 }
                 CollabEvent::Synced { entities } => {
-                    self.history.clear();
-                    self.selected = None;
+                    self.detach_from_file();
                     self.say(
                         Severity::Info,
                         format!("collaboration : scène de l'hôte reçue ({entities} entités)"),

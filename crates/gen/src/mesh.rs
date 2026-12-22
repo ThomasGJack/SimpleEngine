@@ -26,6 +26,9 @@ pub struct Material {
     pub roughness: f32,
     /// 0 = diélectrique, 1 = métal.
     pub metallic: f32,
+    /// Lumière émise, RGB linéaire (0 : aucune).
+    #[serde(default)]
+    pub emissive: [f32; 3],
     /// Texture PNG facultative.
     #[serde(skip)]
     pub texture: Option<Vec<u8>>,

@@ -169,14 +169,17 @@ impl ServerMcp {
         }
         while let Ok(request) = self.server.requests.try_recv() {
             let line = format!("[mcp] {} → {}", request.client, request.tool);
-            if DEFERRED.contains(&request.tool.as_str()) {
-                println!("{line} : essai demandé");
-                self.handle_server_tool(game, request);
-                handled += 1;
-                continue;
-            }
-            if server_tool_defs().iter().any(|d| d.name == request.tool) {
-                self.handle_server_tool(game, request);
+            if let Some(def) = server_tool_defs()
+                .into_iter()
+                .find(|d| d.name == request.tool)
+            {
+                let probe = DEFERRED.contains(&request.tool.as_str());
+                self.handle_server_tool(game, &def, request);
+                if probe {
+                    println!("{line} : essai demandé");
+                    handled += 1;
+                    continue;
+                }
             } else {
                 let mut ctx = ToolContext {
                     engine: &mut game.engine,
@@ -200,7 +203,11 @@ impl ServerMcp {
         handled
     }
 
-    fn handle_server_tool(&mut self, game: &mut GameServer, request: McpRequest) {
+    fn handle_server_tool(&mut self, game: &mut GameServer, def: &ToolDef, request: McpRequest) {
+        if let Err(e) = se_mcp::check_bounds(&def.schema, &request.args) {
+            self.answer(request, Err(e));
+            return;
+        }
         // Répond quand l'essai est fini, sans arrêter le serveur.
         if DEFERRED.contains(&request.tool.as_str()) {
             let refused = if request.tool == "net_probe" {

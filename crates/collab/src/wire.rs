@@ -1,7 +1,8 @@
 //! Messages échangés (une ligne JSON par message).
 
-use std::io::{BufRead, BufReader, Write};
-use std::net::TcpStream;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{Shutdown, TcpStream};
+use std::time::Duration;
 
 use se_command::{Command, EntityId};
 use se_ecs::SerializedComponents;
@@ -84,18 +85,54 @@ pub(crate) fn send(stream: &mut TcpStream, msg: &Msg) -> std::io::Result<()> {
     stream.write_all(&line)
 }
 
+/// Temps laissé à un nouveau venu pour envoyer son bonjour, et à un éditeur pour lire ce
+/// qu'on lui envoie (au-delà, il est déconnecté au lieu de figer l'hôte).
+pub(crate) const IO_TIMEOUT: Duration = Duration::from_secs(5);
+/// Taille du bonjour, envoyé avant que le jeton soit vérifié.
+pub(crate) const MAX_HELLO: u64 = 64 << 10;
+/// Taille des messages d'un invité admis (un lot de commandes).
+pub(crate) const MAX_COMMANDS: u64 = 64 << 20;
+/// Taille des messages de l'hôte (scène entière comprise).
+pub(crate) const MAX_SCENE: u64 = 1 << 30;
+
 /// Lit les messages d'un flux jusqu'à sa fermeture ; `on_msg` renvoie `false` pour arrêter.
-pub(crate) fn read_loop(stream: TcpStream, mut on_msg: impl FnMut(Result<Msg, String>) -> bool) {
-    let reader = BufReader::new(stream);
-    for line in reader.lines() {
-        let Ok(line) = line else { break };
-        if line.trim().is_empty() {
+/// Un message plus long que la limite (`first` pour le premier, puis `next`) coupe la
+/// connexion : sans cela, une ligne sans fin remplirait la mémoire.
+pub(crate) fn read_loop(
+    stream: TcpStream,
+    first: u64,
+    next: u64,
+    mut on_msg: impl FnMut(Result<Msg, String>) -> bool,
+) {
+    let mut reader = BufReader::new(stream);
+    let mut limit = first;
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        match reader.by_ref().take(limit).read_until(b'\n', &mut line) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+        if line.last() != Some(&b'\n') {
+            if line.len() as u64 >= limit {
+                on_msg(Err(format!(
+                    "message de plus de {limit} octets : connexion coupée"
+                )));
+            }
+            break;
+        }
+        if line.iter().all(u8::is_ascii_whitespace) {
             continue;
         }
+        if limit == first {
+            let _ = reader.get_ref().set_read_timeout(None);
+        }
+        limit = next;
         let msg =
-            serde_json::from_str::<Msg>(&line).map_err(|e| format!("message illisible : {e}"));
+            serde_json::from_slice::<Msg>(&line).map_err(|e| format!("message illisible : {e}"));
         if !on_msg(msg) {
             break;
         }
     }
+    let _ = reader.get_ref().shutdown(Shutdown::Both);
 }

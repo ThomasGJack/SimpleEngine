@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "description": "L'IA crée et modifie, l'utilisateur annule son travail comme le sien.",
+  "project": "plateforme-2d",
+  "empty_scene": true,
+  "steps": [
+    {"tool": {"name": "create_entity", "args": {"components": {"Name": "tour", "Transform": {"translation": [0, 2]}, "Sprite": {"image": "@white"}}}}},
+    {"expect": {"entity": "tour", "entities": 1}},
+    {"click": {"entity": "tour"}},
+    {"expect": {"selected": "tour"}},
+    {"key": "W"},
+    {"key": "Maj+Droite"},
+    {"expect": {"entity": "tour", "component": "Transform", "path": "/translation/0", "value": 1, "within": 0.02}},
+    {"click": "Journal IA"},
+    {"expect": {"widget": "create_entity"}},
+    {"key": "Ctrl+Z"},
+    {"key": "Ctrl+Z"},
+    {"expect": {"entities": 0}},
+    {"key": "Ctrl+Y"},
+    {"expect": {"entity": "tour"}}
+  ]
+}

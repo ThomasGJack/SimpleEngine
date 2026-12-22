@@ -599,6 +599,10 @@ fn every_event_example_runs() {
                         entity: hero,
                         reached: true,
                     }),
+                    "on_served" => Some(Signal::Served {
+                        queue: hero,
+                        entity: other,
+                    }),
                     "on_anim_event" => Some(Signal::Anim {
                         entity: hero,
                         name: "pas".into(),

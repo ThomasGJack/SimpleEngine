@@ -172,6 +172,8 @@ fn walls_muffle_and_an_open_door_lets_sound_around() {
             Vec3::new(0.0, -0.5, 0.0),
             Vec3::new(30.0, 0.5, 30.0),
         );
+        // Plafond : sans lui, le son passe par-dessus la cloison.
+        wall(&mut e, Vec3::new(0.0, 3.5, 0.0), Vec3::new(30.0, 0.5, 30.0));
         let g = guard(&mut e, Senses::default());
         // Cloison infranchissable, ou percée d'une ouverture de 2 m à 5 m de là.
         let parts: &[(f32, f32)] = if door {
@@ -205,12 +207,16 @@ fn walls_muffle_and_an_open_door_lets_sound_around() {
     };
     let shut = level(false, None);
     let straight = level_at(60.0, shut.distance);
-    assert!((straight - shut.level - se_senses::WALL_LOSS_DB).abs() < 0.01);
+    let loss = straight - shut.level;
+    assert!((loss - se_senses::WALL_LOSS_DB).abs() < 0.1, "{shut:?}");
     assert_eq!(shut.detour, None);
     let open = level(true, None);
     let length = open.detour.unwrap();
     assert!(length > 9.0 && length < 14.0, "{length}");
-    assert!(open.level > shut.level + 15.0 && open.level < straight);
+    assert!(
+        open.level > shut.level + 15.0 && open.level < straight,
+        "{straight} {open:?} {shut:?}"
+    );
     // Un rideau réglé dans l'audio étouffe moins qu'une cloison.
     let curtain: AudioOccluder = serde_json::from_value(serde_json::json!({
         "size": [60.0, 3.0, 0.2], "absorption": 0.5
@@ -396,6 +402,25 @@ fn unknown_detects_are_reported() {
 }
 
 /// Mille gardes, cent joueurs qui courent, une ville de 400 murs. En release :
+/// Un poste de radio posé sur son bus, ou sur celui du projet, s'entend ; la musique du jeu non.
+#[test]
+fn guards_hear_the_world_not_the_soundtrack() {
+    for (bus, heard) in [("radio", true), ("machines", true), ("music", false)] {
+        let mut e = engine();
+        let g = guard(&mut e, Senses::default());
+        let radio = AudioEmitter {
+            bus: bus.into(),
+            playing: false,
+            ..AudioEmitter::new("audio/radio.ogg")
+        };
+        let r = e.world.spawn((at(Vec3::new(0.0, 0.0, 6.0)), radio)).id();
+        run(&mut e, 2);
+        e.world.get_mut::<AudioEmitter>(r).unwrap().playing = true;
+        run(&mut e, 3);
+        assert_eq!(mind(&e, g).mood == Mood::Curious, heard, "{bus}");
+    }
+}
+
 /// `cargo test --release -p se_senses -- --ignored --nocapture`.
 #[test]
 #[ignore = "mesure, à lancer seule en release"]

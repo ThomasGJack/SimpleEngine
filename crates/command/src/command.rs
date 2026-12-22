@@ -3,8 +3,9 @@
 use bevy_ecs::world::World;
 use se_core::SceneOrder;
 use se_ecs::{
-    AttachedTo, ComponentRegistry, KeepWhenParentRemoved, PARENT, Parent, SerializedComponents,
-    check_attach, children_of, descendants_of, ensure_id, find_entity, refresh_attachments,
+    AttachedTo, ComponentRegistry, KeepWhenParentRemoved, LocalTransform, PARENT, Parent,
+    SerializedComponents, check_attach, children_of, descendants_of, ensure_id, find_entity,
+    refresh_attachments, world_transform,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -328,6 +329,22 @@ fn delete(
     ))
 }
 
+/// L'entité est attachée et son placement `name` découle de sa position locale. Un
+/// `Transform` posé sur un enfant placé en 3D, par exemple, n'en découle pas.
+fn follows_parent(world: &World, entity: bevy_ecs::entity::Entity, name: &str) -> bool {
+    let (Some(parent), Some(local)) = (
+        world.get::<AttachedTo>(entity),
+        world.get::<Parent>(entity).and_then(|p| p.local),
+    ) else {
+        return false;
+    };
+    match world_transform(world, parent.0).and_then(|p| p.compose(&local)) {
+        Some(LocalTransform::D3(_)) => name == "Transform3d",
+        Some(LocalTransform::D2(_)) => name == "Transform",
+        None => false,
+    }
+}
+
 fn set(
     world: &mut World,
     registry: &ComponentRegistry,
@@ -342,7 +359,7 @@ fn set(
     let previous = registry.get(world, entity, &name)?;
     // Placement d'une entité attachée : la position locale fait foi, c'est elle que
     // l'annulation remet (la position monde en découle, au bit près).
-    let local = if is_transform(&name) && world.get::<AttachedTo>(entity).is_some() {
+    let local = if is_transform(&name) && follows_parent(world, entity, &name) {
         registry.get(world, entity, PARENT)?
     } else {
         None

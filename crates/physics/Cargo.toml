@@ -10,15 +10,22 @@ publish.workspace = true
 se_core.workspace = true
 se_ecs.workspace = true
 se_command.workspace = true
+se_matter.workspace = true
 bevy_ecs.workspace = true
 glam.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 rapier2d.workspace = true
 rapier3d.workspace = true
 
+# Calcul sur plusieurs cœurs (phase 117) ; le navigateur n'a qu'un fil.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rapier2d = { workspace = true, features = ["parallel"] }
+rapier3d = { workspace = true, features = ["parallel"] }
+rayon.workspace = true
+
 [dev-dependencies]
-serde_json.workspace = true
 se_render.workspace = true
 se_mcp.workspace = true
 anyhow.workspace = true

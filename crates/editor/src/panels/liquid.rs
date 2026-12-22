@@ -38,25 +38,26 @@ fn name_of(library: &Library, id: &str) -> String {
 }
 
 impl Viewer<'_> {
-    /// Boutons de création, dans la hiérarchie.
-    pub(super) fn liquid_create_ui(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui| {
-            if ui.button("+ Cuve d'eau").clicked() {
-                let request = TankRequest {
-                    contents: Some(vec![Pour {
-                        liquid: "water".to_owned(),
-                        liters: 500.0,
-                    }]),
-                    ..TankRequest::default()
-                };
-                let plan = tank_command(&mut self.state.engine.world, request);
-                self.run_liquid(plan);
-            }
-            if ui.button("+ Étendue d'eau").clicked() {
-                let plan = surface_command(&mut self.state.engine.world, SurfaceRequest::default());
-                self.run_liquid(plan);
-            }
-        });
+    /// Entrées du menu « Autre » de la hiérarchie ; `true` si l'une est choisie.
+    pub(super) fn liquid_create_ui(&mut self, ui: &mut Ui) -> bool {
+        let tank = ui.button("Cuve d'eau").clicked();
+        let surface = ui.button("Étendue d'eau").clicked();
+        if tank {
+            let request = TankRequest {
+                contents: Some(vec![Pour {
+                    liquid: "water".to_owned(),
+                    liters: 500.0,
+                }]),
+                ..TankRequest::default()
+            };
+            let plan = tank_command(&mut self.state.engine.world, request);
+            self.run_liquid(plan);
+        }
+        if surface {
+            let plan = surface_command(&mut self.state.engine.world, SurfaceRequest::default());
+            self.run_liquid(plan);
+        }
+        tank || surface
     }
 
     pub(super) fn liquid_ui(

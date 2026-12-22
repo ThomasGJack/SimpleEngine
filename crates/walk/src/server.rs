@@ -27,6 +27,7 @@ struct Walked {
     pose: NetPose,
     state: CharacterState,
     pushes: Vec<CharacterPush>,
+    carried: Vec3,
 }
 
 impl ServerCharacters {
@@ -41,6 +42,7 @@ impl ServerCharacters {
             pose: walk.pose,
             state: to_state(&walk.state),
             pushes: Vec::new(),
+            carried: Vec3::ZERO,
         };
         for input in &walk.inputs[..walk.count] {
             let step = physics.move_character(
@@ -55,6 +57,7 @@ impl ServerCharacters {
             face(&mut out.pose, *input);
             out.state = step.state;
             out.pushes.extend(step.pushes);
+            out.carried += step.carried;
         }
         out
     }
@@ -64,6 +67,7 @@ impl ServerCharacters {
             pose: walk.pose,
             state: to_state(&walk.state),
             pushes: Vec::new(),
+            carried: Vec3::ZERO,
         };
         for input in &walk.inputs[..walk.count] {
             let step = physics.move_character(
@@ -77,6 +81,7 @@ impl ServerCharacters {
             out.pose.transform.translation = step.position.truncate();
             out.state = step.state;
             out.pushes.extend(step.pushes);
+            out.carried += step.carried;
         }
         out
     }
@@ -85,6 +90,7 @@ impl ServerCharacters {
 /// Écrit le résultat dans la marche ; la plateforme porteuse voyage par son [`NetId`].
 fn store(world: &World, walk: &mut WalkMove, walked: &Walked) {
     walk.pose = walked.pose;
+    walk.carried = walked.carried;
     let s = &walked.state;
     let ride = s
         .ground

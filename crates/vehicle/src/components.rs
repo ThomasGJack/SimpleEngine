@@ -11,12 +11,17 @@ use se_ecs::{ComponentRegistry, EcsError};
 use se_net::MoveInput;
 use serde::{Deserialize, Serialize};
 
+use crate::error::VehicleError;
 use crate::params::{VehicleKind, VehicleParams};
 use crate::state::VehicleState;
 
 /// Un véhicule ou une monture : sorte et paramètres physiques. Répliqué vers les clients
 /// (le conducteur en a besoin pour prédire), envoyé à l'apparition puis à chaque changement.
+///
+/// Les paramètres sont vérifiés à la lecture ([`VehicleParams::validate`]) : une scène, un
+/// mod ou le réseau ne peuvent pas créer un véhicule qui casse la physique.
 #[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "RawVehicle")]
 pub struct Vehicle {
     /// Nom du type (`.sevehicle`) d'où il vient, vide si créé à la main.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -26,6 +31,29 @@ pub struct Vehicle {
     /// Nombre de places, conducteur compris (0 = valeur par défaut de la sorte).
     #[serde(default)]
     pub seats: u8,
+}
+
+/// [`Vehicle`] tel qu'il est écrit, avant vérification.
+#[derive(Deserialize)]
+struct RawVehicle {
+    #[serde(default)]
+    type_name: String,
+    params: VehicleParams,
+    #[serde(default)]
+    seats: u8,
+}
+
+impl TryFrom<RawVehicle> for Vehicle {
+    type Error = VehicleError;
+
+    fn try_from(raw: RawVehicle) -> Result<Self, VehicleError> {
+        raw.params.validate()?;
+        Ok(Self {
+            type_name: raw.type_name,
+            params: raw.params,
+            seats: raw.seats,
+        })
+    }
 }
 
 impl Vehicle {
@@ -176,6 +204,7 @@ pub fn seat_offset(params: &VehicleParams, seat: usize) -> Vec3 {
     let side = if seat.is_multiple_of(2) { -1.0 } else { 1.0 };
     match params {
         VehicleParams::Car(p) => Vec3::new(side * 0.4, -p.ride_height + 0.15, 0.1 + row * 0.9),
+        VehicleParams::RealCar(p) => Vec3::new(side * 0.4, -p.ride_height + 0.15, 0.1 + row * 0.9),
         VehicleParams::Moto(_) => Vec3::new(0.0, 0.15, 0.1 + seat as f32 * 0.5),
         VehicleParams::Boat(p) => Vec3::new(side * 0.5, 0.1, p.length * 0.15 - row * 1.2),
         VehicleParams::Plane(_) => Vec3::new(0.0, -0.2, -0.6 + seat as f32 * 1.0),

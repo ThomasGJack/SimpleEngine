@@ -16,6 +16,7 @@
 
 mod api_docs;
 mod craft;
+mod crowd;
 mod data;
 mod data_services;
 mod dialogue;
@@ -43,8 +44,8 @@ pub use dialogue::{
     Action, ChoiceDef, Condition, DialogueDef, DialogueState, NodeDef, view as dialogue_view,
 };
 pub use economy::{
-    AuditReport, EconomyLedger, Holder, Shop, ShopEntry, Wallet, add_coins, audit, exchange,
-    holders, note_created, note_destroyed,
+    AuditReport, EconomyLedger, Holder, MAX_COINS, Shop, ShopEntry, Wallet, add_coins, audit,
+    exchange, holders, note_created, note_destroyed, reward_coins,
 };
 pub use error::{GameResult, GameplayError};
 pub use events::{EVENT_CAPACITY, GameEvent, GameEvents};
@@ -172,6 +173,7 @@ pub fn register_gameplay_components(registry: &mut ComponentRegistry) -> Result<
     reg::<LifePlace>(registry)?;
     reg::<Town>(registry)?;
     lives::link(registry);
+    se_nav::register_nav_components(registry)?;
     Ok(())
 }
 
@@ -192,6 +194,7 @@ pub fn install(
     errors.extend(data.load_all());
     engine.world.insert_resource(data);
     engine.world.init_resource::<GameEvents>();
+    engine.world.init_resource::<se_nav::CrowdBodies>();
     engine
         .world
         .insert_resource(GameplayRegistry(engine.registry.clone()));
@@ -221,6 +224,7 @@ pub fn install(
             npc_system,
             director_system,
             quest_system,
+            crowd::crowd_players_system,
         )
             .chain(),
     );

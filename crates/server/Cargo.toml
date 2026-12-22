@@ -33,6 +33,7 @@ se_brain.workspace = true
 se_nav.workspace = true
 # Phase 65 : ville vivante de la démo publique.
 se_living_city.workspace = true
+se_race.workspace = true
 serde_json.workspace = true
 bevy_ecs.workspace = true
 se_mcp.workspace = true
@@ -47,14 +48,13 @@ glam.workspace = true
 se_mods.workspace = true
 # Phase 140 : graphique réseau de `net_probe` en PNG.
 image.workspace = true
+se_starter.workspace = true
 se_assets.workspace = true
 # Arrêt propre sur Ctrl+C / SIGTERM (fil « signaux », voir src/shutdown.rs).
 tokio.workspace = true
 
 [dev-dependencies]
 se_input.workspace = true
-# Phase 108 : modèle « Arène multijoueur » joué sur le vrai serveur.
-se_starter.workspace = true
 # Phase 98 : banc CPU (ville procédurale de la démo RP, sans GPU).
 se_populate.workspace = true
 # Phase 101 : allocations par étape du tick (banc CPU, test « zéro allocation »).

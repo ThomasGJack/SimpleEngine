@@ -18,7 +18,11 @@ struct Harness {
 
 impl Harness {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!("se_assetpipe_mcp_{}", std::process::id()));
+        Self::new_in("pipeline")
+    }
+
+    fn new_in(name: &str) -> Self {
+        let root = std::env::temp_dir().join(format!("se_assetpipe_{name}_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let assets = root.join("assets");
         std::fs::create_dir_all(&assets).unwrap();
@@ -121,10 +125,13 @@ fn ai_drives_asset_pipeline_and_prefabs() {
 
     // KTX2 BC7.
     let tex = h.ok("compress_textures", json!({"images": ["img/vieux.png"]}));
-    assert_eq!(tex[0]["vram_bc7"], 64 * 64);
+    assert_eq!(tex[0]["vram_after"], 64 * 64);
     let img = se_render::ImageData::from_file(h.assets.join("img/vieux.ktx2")).unwrap();
     assert_eq!(img.width(), 64);
-    assert!(img.bc7_blocks().is_some());
+    assert_eq!(
+        img.compressed_format(),
+        Some(se_render::ktx2::TextureFormat::Bc7Srgb)
+    );
 
     // Import PSD (fichier 2×2 minimal).
     let mut psd = Vec::new();
@@ -198,4 +205,67 @@ fn ai_drives_asset_pipeline_and_prefabs() {
     assert_eq!(s["color"], json!([1.0, 0.0, 0.0, 1.0]));
     h.ok("undo", json!({}));
     assert_eq!(existing_ids(&mut h.engine.world).len(), before);
+}
+
+/// Phase 134 : le même projet se construit pour PC et pour mobile, tout par MCP.
+#[test]
+fn ai_builds_a_mobile_package() {
+    let mut h = Harness::new_in("mobile");
+    h.write("img/mur.png", &png(64, 64, [200, 120, 40, 255]));
+    h.write("img/mur_n.png", &png(64, 64, [128, 128, 255, 255]));
+    h.write(
+        "scenes/main.sescene",
+        br#"{"version": 2, "entities": [{"id": 1, "components": {
+            "Sprite": {"image": "img/mur.png", "size": [2, 2]},
+            "SpriteNormal": {"image": "img/mur_n.png"}}}]}"#,
+    );
+    // Le projet est en pixel art (filtre par défaut) : ces deux images demandent la
+    // compression dans leur fiche.
+    for path in ["img/mur.png", "img/mur_n.png"] {
+        h.ok(
+            "asset_import_settings",
+            json!({"path": path, "compress": "compressed"}),
+        );
+    }
+    let formats = |textures: &Value| -> Vec<String> {
+        let list = textures.as_array().unwrap();
+        let mut out: Vec<String> = list
+            .iter()
+            .map(|t| t["format"].as_str().unwrap().to_owned())
+            .collect();
+        out.sort_unstable();
+        out
+    };
+    let report = h.ok("asset_report", json!({}));
+    assert_eq!(formats(&report["textures"]), ["BC5", "BC7 sRGB"]);
+    let report = h.ok("asset_report", json!({"target": "mobile_etc2"}));
+    assert_eq!(formats(&report["textures"]), ["EAC RG", "ETC2 sRGB"]);
+    let error = h.call("asset_report", json!({"target": "console"}));
+    assert!(error.unwrap_err().contains("pc, mobile, mobile_etc2"));
+
+    h.ok("build_game", json!({"platform": "mobile"}));
+    let status = (0..600)
+        .find_map(|_| {
+            let status = h.ok("build_status", json!({}));
+            if status["state"] == "running" {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                return None;
+            }
+            Some(status)
+        })
+        .unwrap();
+    assert_eq!(status["state"], "done", "{status}");
+    let report = &status["report"];
+    assert_eq!(formats(&report["textures"]), ["ASTC 4×4", "ASTC 4×4 sRGB"]);
+    assert!(std::path::Path::new(report["pak"].as_str().unwrap()).is_file());
+
+    // Conversion à la main, avec le rôle de l'image.
+    let done = h.ok(
+        "compress_textures",
+        json!({"images": ["img/mur_n.png"], "target": "mobile", "usage": "normal"}),
+    );
+    assert_eq!(done[0]["format"], "ASTC 4×4");
+    h.ok("undo", json!({}));
+    assert!(!h.assets.join("img/mur_n.ktx2").exists());
+    let _ = std::fs::remove_dir_all(h.assets.parent().unwrap());
 }

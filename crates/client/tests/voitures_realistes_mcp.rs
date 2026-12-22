@@ -1,0 +1,290 @@
+//! Phase 118 : une IA règle, essaie, conduit et abîme des voitures réalistes, uniquement par
+//! les outils MCP, puis fait un jeu de course à la conduite réaliste.
+//!
+//! `SE_SHOT_DIR=dossier` enregistre la capture des neuf modèles.
+
+#![allow(clippy::unwrap_used)]
+
+use std::path::PathBuf;
+
+use client::capture::Capturer;
+use se_command::CommandHistory;
+use se_core::Engine;
+use se_mcp::{McpLog, McpRequest, RunState, ToolContent, ToolContext, handle_request};
+use se_render::{ImageData, OffscreenRenderer, TextureFilter};
+use serde_json::{Value, json};
+
+struct Rig {
+    engine: Engine,
+    history: CommandHistory,
+    run: RunState,
+    log: McpLog,
+    root: PathBuf,
+    assets: PathBuf,
+    capturer: Capturer,
+    png: Option<Vec<u8>>,
+}
+
+impl Rig {
+    fn new(name: &str) -> Self {
+        let root = std::env::temp_dir().join(format!("se_{name}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let assets = root.join("assets");
+        std::fs::create_dir_all(&assets).unwrap();
+        let mut engine = Engine::new(20.0).unwrap();
+        se_race::install(&mut engine).unwrap();
+        Self {
+            engine,
+            history: CommandHistory::default(),
+            run: RunState { paused: true },
+            log: McpLog::default(),
+            capturer: Capturer::new(assets.clone(), TextureFilter::Linear),
+            root,
+            assets,
+            png: None,
+        }
+    }
+
+    fn call(&mut self, tool: &str, args: Value) -> Result<Value, String> {
+        let size = client::game_ui::ui_size((1280, 720));
+        let assets = self.assets.clone();
+        // Ce que fait la boucle du client avant chaque appel.
+        for line in client::race_view::headless_ui(
+            &mut self.engine.world,
+            &self.engine.registry,
+            &assets,
+            size,
+        ) {
+            assert!(line.starts_with("UI en jeu"), "{line}");
+        }
+        let (request, mut rx) = McpRequest::new("test", tool, args);
+        let capturer = &mut self.capturer;
+        let mut capture =
+            |engine: &mut Engine, r: &se_mcp::ScreenshotRequest| capturer.capture(engine, r);
+        let mut ctx = ToolContext {
+            engine: &mut self.engine,
+            history: &mut self.history,
+            run: &mut self.run,
+            log: &mut self.log,
+            assets_root: &assets,
+            screenshot: Some(&mut capture),
+            asset_server: None,
+        };
+        handle_request(&mut ctx, request);
+        let content = rx.try_recv().unwrap()?;
+        let mut out = Value::Null;
+        for c in content {
+            match c {
+                ToolContent::Text(t) => {
+                    out = serde_json::from_str(&t).unwrap_or(Value::String(t));
+                }
+                ToolContent::Json(v) => out = v,
+                ToolContent::Png(p) => self.png = Some(p),
+            }
+        }
+        client::race_view::headless_ui(
+            &mut self.engine.world,
+            &self.engine.registry,
+            &assets,
+            size,
+        );
+        Ok(out)
+    }
+
+    fn ok(&mut self, tool: &str, args: Value) -> Value {
+        self.call(tool, args)
+            .unwrap_or_else(|e| panic!("{tool} : {e}"))
+    }
+}
+
+impl Drop for Rig {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+fn num(v: &Value) -> f64 {
+    v.as_f64().unwrap_or_else(|| panic!("nombre attendu : {v}"))
+}
+
+#[test]
+fn the_bench_measures_and_tunes_a_car() {
+    let mut rig = Rig::new("banc_mcp");
+    // Sans rien préciser : une berline sur route sèche, à 100 km/h.
+    let dry = rig.ok("vehicle_bench", json!({}));
+    let stop = num(&dry["stop_m"]["measured"]);
+    assert!((stop - 39.3).abs() < 3.9, "{}", dry["summary"]);
+    assert!((num(&dry["stop_m"]["law"]) - 39.3).abs() < 0.2);
+    let snow = rig.ok("vehicle_bench", json!({ "surface": "snow", "stops": 1 }));
+    assert!(num(&snow["stop_m"]["measured"]) > 2.5 * stop);
+    // Dix freinages de suite : disques brûlants, arrêt plus long.
+    let stops = dry["repeated_stops"].as_array().unwrap();
+    assert_eq!(stops.len(), 10);
+    assert!(num(&stops[9]["disc"]) > num(&stops[0]["disc"]) + 200.0);
+    assert!(num(&stops[9]["metres"]) > 1.1 * num(&stops[0]["metres"]));
+    // « Mets des pneus de course » : l'IA essaie le réglage sans toucher à la scène.
+    let grippy = rig.ok(
+        "vehicle_bench",
+        json!({ "preset": "berline", "params": { "tyre_grip": 1.3 }, "stops": 1 }),
+    );
+    assert!(num(&grippy["stop_m"]["measured"]) < 0.92 * stop);
+
+    for (args, part) in [
+        (json!({ "preset": "tank" }), "camion"),
+        (json!({ "surface": "lave" }), "asphalt"),
+        (json!({ "params": { "ailes": 2 } }), "tyre_pressure"),
+        (json!({ "speed_kmh": 900 }), "20 à 250"),
+    ] {
+        let err = rig.call("vehicle_bench", args).unwrap_err();
+        assert!(err.contains(part), "{err}");
+    }
+}
+
+#[test]
+fn cars_are_created_tuned_crashed_and_repaired() {
+    let mut rig = Rig::new("realistes_mcp");
+    let truck = rig.ok(
+        "vehicle_spawn",
+        json!({ "preset": "camion", "position": [0, 0, 40], "yaw": 0 }),
+    )["id"]
+        .clone();
+    let car = rig.ok(
+        "vehicle_spawn",
+        json!({ "preset": "citadine", "position": [0, 0, 0], "yaw": 0 }),
+    )["id"]
+        .clone();
+    // Un camion de 12 tonnes arrive par l'arrière.
+    rig.ok("vehicle_drive", json!({ "id": truck, "throttle": 1 }));
+    rig.ok("step", json!({ "n": 240 }));
+    let hit = rig.ok("vehicle_status", json!({ "id": car }));
+    assert!(
+        num(&hit["car"]["damage_percent"]["rear"]) > 15.0,
+        "{}",
+        hit["car"]
+    );
+    assert_eq!(num(&hit["car"]["damage_percent"]["front"]), 0.0);
+    let pusher = rig.ok("vehicle_status", json!({ "id": truck }));
+    assert!(num(&pusher["car"]["gear"]) >= 2.0 && num(&pusher["car"]["rpm"]) > 500.0);
+    assert!(num(&pusher["car"]["energy_left"]) < 250.0);
+
+    // Réparer, annuler, refaire.
+    rig.ok("vehicle_set_params", json!({ "id": car, "repair": true }));
+    let new = rig.ok("vehicle_status", json!({ "id": car }));
+    assert_eq!(num(&new["car"]["damage_percent"]["rear"]), 0.0);
+    rig.ok("undo", json!({}));
+    let old = rig.ok("vehicle_status", json!({ "id": car }));
+    assert_eq!(old["car"]["damage_percent"], hit["car"]["damage_percent"]);
+
+    // De réaliste à facile, et tous les crans entre les deux.
+    let half = rig.ok(
+        "vehicle_set_params",
+        json!({ "id": car, "params": { "arcade": 0.5 } }),
+    );
+    assert_eq!(num(&half["params"]["real_car"]["arcade"]), 0.5);
+    let easy = rig.ok(
+        "vehicle_set_params",
+        json!({ "id": car, "preset": "arcade" }),
+    );
+    assert!(easy["params"]["car"].is_object(), "{easy}");
+    let back = rig.ok(
+        "vehicle_set_params",
+        json!({ "id": car, "preset": "sportive", "params": { "brake_bias": 0.55 } }),
+    );
+    assert!((num(&back["params"]["real_car"]["brake_bias"]) - 0.55).abs() < 1e-6);
+    let err = rig
+        .call("vehicle_set_params", json!({ "id": car, "preset": "tank" }))
+        .unwrap_err();
+    assert!(err.contains("berline") && err.contains("arcade"), "{err}");
+
+    // Un type réutilisable, avec ses réglages.
+    let made = rig.ok(
+        "vehicle_create_type",
+        json!({ "name": "taxi", "preset": "berline", "params": { "mass": 1550, "arcade": 0.2 } }),
+    );
+    assert_eq!(made["path"], "vehicles/taxi.sevehicle");
+    let taxi = rig.ok(
+        "vehicle_spawn",
+        json!({ "type": "vehicles/taxi.sevehicle", "position": [12, 0, 0] }),
+    );
+    let taxi = rig.ok("vehicle_status", json!({ "id": taxi["id"] }));
+    assert_eq!(taxi["type"], "taxi");
+    assert!((num(&taxi["car"]["arcade"]) - 0.2).abs() < 1e-6);
+}
+
+#[test]
+fn rain_and_snow_reach_the_wheels() {
+    let mut rig = Rig::new("meteo_mcp");
+    let car = rig.ok(
+        "vehicle_spawn",
+        json!({ "preset": "berline", "position": [0, 0, 0] }),
+    )["id"]
+        .clone();
+    rig.ok(
+        "create_entity",
+        json!({ "components": { "Name": "Ciel", "Environment": { "weather": "rain" } } }),
+    );
+    rig.ok("step", json!({ "n": 2 }));
+    let status = rig.ok("vehicle_status", json!({ "id": car }));
+    assert!(num(&status["car"]["road_wet"]) > 0.5, "{}", status["car"]);
+}
+
+/// « réaliste » dans la phrase suffit.
+#[test]
+fn a_realistic_racing_game_from_one_sentence() {
+    let mut rig = Rig::new("course_realiste");
+    let made = rig.ok(
+        "race_create",
+        json!({ "description": "un jeu de course réaliste avec 4 voitures en montagne" }),
+    );
+    for car in made["game"]["cars"].as_array().unwrap() {
+        assert_eq!(car["handling"], "realiste", "{car}");
+    }
+    assert_eq!(
+        made["test_drive"]["finished"], true,
+        "{}",
+        made["test_drive"]
+    );
+}
+
+#[test]
+fn the_nine_models_stand_side_by_side() {
+    let mut rig = Rig::new("neuf_modeles");
+    if OffscreenRenderer::new(16, 16).is_err() {
+        assert!(std::env::var("SE_REQUIRE_GPU").is_err(), "pas de GPU");
+        return;
+    }
+    rig.ok(
+        "create_entity",
+        json!({ "components": { "Name": "Soleil", "Transform3d": { "translation": [0, 10, 0], "rotation": [-50, 35, 0] },
+                "DirectionalLight": { "intensity": 3.0 } } }),
+    );
+    let mut x = -13.0;
+    for (name, p) in se_vehicle::PRESETS
+        .map(|(name, _)| (name, se_vehicle::RealCarParams::preset(name).unwrap()))
+    {
+        rig.ok(
+            "vehicle_spawn",
+            json!({ "preset": name, "position": [x + p.width / 2.0, 0, 0], "yaw": 25 }),
+        );
+        x += p.width + 1.1;
+    }
+    rig.ok("step", json!({ "n": 20 }));
+    rig.ok(
+        "screenshot",
+        json!({ "eye": [-2, 5.5, -19], "look_at": [0, 0.8, 0], "width": 1280, "height": 560 }),
+    );
+    let png = rig.png.take().unwrap();
+    if let Ok(dir) = std::env::var("SE_SHOT_DIR") {
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(PathBuf::from(dir).join("neuf_modeles.png"), &png).unwrap();
+    }
+    let image = ImageData::from_png_bytes(&png, "neuf_modeles").unwrap();
+    let colours: std::collections::HashSet<_> = image
+        .rgba()
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|p| (p[0] / 32, p[1] / 32, p[2] / 32))
+        .collect();
+    assert!(colours.len() > 12, "{} couleurs", colours.len());
+}

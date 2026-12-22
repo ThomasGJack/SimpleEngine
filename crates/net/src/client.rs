@@ -36,8 +36,8 @@ use crate::movement::{
 use crate::protocol::{
     CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, CombatEvent, ControlState, FIELDS_ALL,
     FLAG_AVATAR, FLAG_MOVING, InputFrame, NETCODE_PROTOCOL_ID, NoticeKind, PROTOCOL_VERSION,
-    SNAPSHOT_DIMENSION_3D, ServerMessage, Snapshot, SnapshotEntity, connection_config, decode_json,
-    encode_json,
+    SNAPSHOT_DIMENSION_3D, ServerMessage, Snapshot, SnapshotEntity, check_welcome,
+    connection_config, decode_json, encode_json,
 };
 use crate::replication::{MOVE_LOCK, TRANSFORM};
 use crate::replication::{ReplicationRegistry, TRANSFORM3D};
@@ -1125,6 +1125,11 @@ impl NetClient {
                 smoothing,
                 ..
             } => {
+                if let Err(message) = check_welcome(tick_rate, player_speed) {
+                    self.state = ClientState::Rejected(message);
+                    self.client.disconnect();
+                    return;
+                }
                 if self.transferring.take().is_some() {
                     // Phase 34 : nouveau shard, même partie. Rien n'est oublié : les ticks
                     // du nouveau serveur sont recalés, les entités qu'il n'annonce pas sont
@@ -1317,7 +1322,12 @@ impl NetClient {
                 }
                 self.apply_smoothing();
             }
-            ServerMessage::Combat(event) => self.combat.push(event),
+            ServerMessage::Combat(event) => {
+                // Un jeu sans tir ne les lit jamais.
+                if self.combat.len() < 256 {
+                    self.combat.push(event);
+                }
+            }
             ServerMessage::Queued {
                 position,
                 total,
@@ -1657,12 +1667,27 @@ impl NetClient {
                 world.despawn(entity);
             }
         }
-        self.mirror.retain(|net_id, entity| {
-            let keep = self.entities.contains_key(net_id);
-            if !keep {
-                world.despawn(*entity);
+        // Supprimer un parent supprime ses enfants : ceux que le serveur garde sont détachés
+        // avant.
+        for (net_id, entity) in &self.mirror {
+            let orphan = self
+                .entities
+                .get(net_id)
+                .and_then(|remote| parent_link(&remote.components))
+                .is_none_or(|(parent, _)| !self.entities.contains_key(&parent));
+            if orphan && let Ok(mut entity) = world.get_entity_mut(*entity) {
+                entity.remove::<Parent>();
             }
-            keep
+        }
+        self.mirror.retain(|net_id, entity| {
+            if !self.entities.contains_key(net_id) {
+                if let Ok(entity) = world.get_entity_mut(*entity) {
+                    entity.despawn();
+                }
+                return false;
+            }
+            // Supprimée par un script client ou avec son parent : recréée ci-dessous.
+            world.get_entity(*entity).is_ok()
         });
         let ids: Vec<u32> = self.entities.keys().copied().collect();
         for net_id in ids {

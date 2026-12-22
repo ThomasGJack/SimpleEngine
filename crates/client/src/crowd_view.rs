@@ -209,6 +209,14 @@ impl CrowdView {
             }
             return Vec::new();
         }
+        if scene.animations.is_empty() {
+            // Rien ne peut rejoindre la foule : inutile de recopier toute la scène (phase 146).
+            scene.crowd_bounds = None;
+            if let Some(crowd) = three.crowd_mut() {
+                crowd.set_config(to_config(&self.settings));
+            }
+            return Vec::new();
+        }
         let animated: HashMap<usize, (String, f32, bool)> = scene
             .animations
             .iter()
