@@ -89,6 +89,15 @@ impl TerrainSolids {
         })
     }
 
+    /// Hauteur du sol sous le point `(x, y, z)`, si un terrain passe là.
+    #[must_use]
+    pub fn ground_below(&self, x: f32, y: f32, z: f32) -> Option<f32> {
+        self.loaded.values().find_map(|l| match l.source.as_ref()? {
+            Source::Heights(t) => t.heights.contains(x, z).then(|| t.height_at(x, z)),
+            Source::Relief(r) => r.ground_below(x, y, z),
+        })
+    }
+
     /// Met le décor solide de `physics` d'accord avec les entités `Terrain` de `world`.
     pub fn update(&mut self, world: &mut World, physics: &mut Physics3d) {
         let wanted: BTreeMap<Entity, String> = world

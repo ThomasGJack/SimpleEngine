@@ -18,6 +18,10 @@ struct Emitter {
     spawn: vec4<u32>,
     // dt, temps.
     time: vec4<f32>,
+    // Phase 123 — rebond, frottement, nombre d'obstacles, 1 si les particules touchent le décor.
+    contact: vec4<f32>,
+    // Éclairée par la scène, traînée (s), fondu près du décor (m).
+    look: vec4<f32>,
 };
 
 struct Particle {
@@ -31,5 +35,9 @@ struct Camera {
     view_proj: mat4x4<f32>,
     right: vec4<f32>,
     up: vec4<f32>,
+    eye: vec4<f32>,
+    // Taille de la cible, 1 / taille.
+    target_size: vec4<f32>,
+    inv_view_proj: mat4x4<f32>,
 };
 

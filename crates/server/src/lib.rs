@@ -104,6 +104,8 @@ pub struct GameServer {
     pub probe: Option<actions::ProbeRun>,
     /// Phase 65 : ville vivante, si la scène contient un `LivingCity`.
     pub city: Option<se_living_city::CityServer>,
+    /// Course du serveur, si la scène est un jeu de voiture (phase 171).
+    pub race: Option<se_race::net::RaceHost>,
     /// Phase 135 : joueurs annoncés aux scripts.
     script_players: script_players::ScriptPlayers,
     next_tick: Instant,
@@ -241,6 +243,11 @@ impl GameServer {
         se_combat::install_melee(&mut engine)?;
         // Ville vivante (phase 65) : composants connus avant la scène et l'instantané.
         se_living_city::install_server(&mut engine)?;
+        // Véhicules et montures (phase 30) : pas fixe serveur, réplication du composant
+        // `Vehicle`, conduite par les entrées des joueurs (crochet de contrôle).
+        se_vehicle::install_server(&mut engine)?;
+        // Jeux de voiture (phase 171) : composants connus avant la scène, règles de course.
+        se_race::install(&mut engine)?;
         let mut restored = false;
         if let Some(dir) = restore {
             let count = load_world_snapshot(&mut engine.world, &engine.registry, dir)?;
@@ -264,9 +271,6 @@ impl GameServer {
         let admin = ServerAdmin::start(&admin, &config.name)?;
         // Monde modifiable (phase 29) : installé, rechargé depuis la base (qui fait foi).
         let building = BuildingState::start(&mut engine, world_persistence)?;
-        // Véhicules et montures (phase 30) : pas fixe serveur, réplication du composant
-        // `Vehicle`, conduite par les entrées des joueurs (crochet de contrôle).
-        se_vehicle::install_server(&mut engine)?;
         let mut replication = ReplicationRegistry::base();
         replication.add("Health", &engine.registry)?;
         // Phase 31 : animation avancée décidée par le serveur (phase 79 : Allure).
@@ -310,6 +314,11 @@ impl GameServer {
                 city.plan.parked.len()
             );
         }
+        // Phase 171 : la scène est un jeu de voiture → course tenue par le serveur.
+        let race = se_race::net::RaceHost::from_scene(&mut engine)?;
+        if let Some(race) = &race {
+            race.configure(&mut config);
+        }
         let mut net = NetServer::bind(&config, replication)?;
         // Phase 115 : joueurs et bots marchent dans le monde physique, avec la règle que les
         // clients rejouent. Le décor est posé avant la première arrivée.
@@ -318,6 +327,9 @@ impl GameServer {
         net.set_walker(Some(Box::new(se_walk::ServerCharacters::new(walk))));
         se_terrain::terrain_solids_system(&mut engine.world);
         se_vehicle::install_net_server(&mut net);
+        if let Some(race) = &race {
+            race.attach(&mut net);
+        }
         net.set_join_filter(admin.join_filter());
         net.assign_net_ids(&mut engine.world);
         se_net::add_session_hooks(&mut engine.world);
@@ -348,6 +360,7 @@ impl GameServer {
             actions: se_action::ActionServer::default(),
             probe: None,
             city,
+            race,
             script_players: script_players::ScriptPlayers::default(),
             next_tick: now,
             last_receive: now,
@@ -529,6 +542,10 @@ impl GameServer {
         if let Some(city) = &self.city {
             city.on_events(&mut self.net, &mut self.engine.world, &events);
             city.pump(&mut self.net, &mut self.engine);
+        }
+        if let Some(race) = &mut self.race {
+            race.on_events(&mut self.net, &mut self.engine.world, &events);
+            race.pump(&mut self.net, &mut self.engine);
         }
         if let Some(p) = self.persistence.as_mut() {
             for session in self.net.drain_departed() {

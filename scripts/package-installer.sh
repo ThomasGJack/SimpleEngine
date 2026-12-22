@@ -10,7 +10,9 @@ case "$(uname -m)" in
   *) target="linux-x64" ;;
 esac
 echo "==> SimpleEngine $version ($target)"
-cargo build --release --locked -p editor -p client -p server -p installer
+cargo build --release --locked -p editor -p client -p server
+# À part : l’installeur ne doit pas recevoir le modèle « Jeu de voiture » (et le moteur avec).
+cargo build --release --locked -p installer
 # Runtime des jeux : le bouton « Build » de l'éditeur installé le copie, sans Rust.
 cargo build --profile dist --locked -p client --no-default-features
 

@@ -115,3 +115,34 @@ fn music_is_streamed_and_crossfades() {
         Some(asset("music_combat.ogg").as_path())
     );
 }
+
+/// Phase 171 : une voix plus aiguë va plus vite, virtuelle ou non ; hors bornes, elle est
+/// ramenée à une hauteur audible.
+#[test]
+fn a_higher_voice_plays_faster() {
+    let mut audio = AudioEngine::new_silent().unwrap();
+    audio.set_max_real_voices(0);
+    let bounce = asset("bounce.ogg");
+    let duration = se_audio::sound_info(&bounce).unwrap().duration_secs;
+    let id = audio
+        .play_spatial(Bus::Effects, &bounce, false, &hearing(0.8))
+        .unwrap();
+    assert_eq!(audio.voice_pitch(id), Some(1.0));
+    assert!(audio.set_voice_pitch(id, 2.0));
+    let steps = (duration * 0.5 * 60.0).ceil() as usize + 2;
+    for _ in 0..steps {
+        audio.rebalance(1.0 / 60.0);
+    }
+    assert!(
+        audio.voice_finished(id),
+        "deux fois plus vite, donc deux fois plus court"
+    );
+
+    let id = audio
+        .play_spatial(Bus::Effects, &bounce, true, &hearing(0.8))
+        .unwrap();
+    audio.set_voice_pitch(id, f32::NAN);
+    assert_eq!(audio.voice_pitch(id), Some(1.0));
+    audio.set_voice_pitch(id, 100.0);
+    assert_eq!(audio.voice_pitch(id), Some(8.0));
+}
