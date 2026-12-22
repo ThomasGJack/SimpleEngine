@@ -1,6 +1,8 @@
 //! Fenêtre de l'éditeur : surface wgpu + egui (egui-winit, egui-wgpu).
 
+use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use se_render::GpuContext;
@@ -21,7 +23,21 @@ pub struct WindowGfx {
     pub egui_state: egui_winit::State,
     /// Rendu egui.
     pub renderer: egui_wgpu::Renderer,
+    /// Copie des textures d'egui (police, aperçus) : egui ne les envoie qu'une fois, il faut
+    /// pouvoir les redonner à un nouveau GPU (phase 120).
+    textures: HashMap<egui::TextureId, egui::epaint::ImageDelta>,
 }
+
+/// Ce qui survit à une perte du GPU dans une fenêtre (phase 120).
+pub struct KeptWindow {
+    window: Arc<Window>,
+    egui: egui::Context,
+    egui_state: egui_winit::State,
+    textures: HashMap<egui::TextureId, egui::epaint::ImageDelta>,
+}
+
+/// Délai pendant lequel on attend le retour du pilote.
+const REOPEN_FOR: Duration = Duration::from_secs(30);
 
 /// GPU partagé et fenêtre principale de l'éditeur.
 pub struct Gfx {
@@ -46,6 +62,46 @@ impl Gfx {
         Ok(Self { gpu, main })
     }
 
+    /// Rouvre la fenêtre principale sur un nouveau périphérique après une perte du GPU
+    /// (phase 120). Réessaie pendant 30 s : un pilote qui redémarre met une à deux secondes.
+    ///
+    /// # Errors
+    /// Aucun GPU utilisable à la fin du délai.
+    pub fn reopen(main: KeptWindow) -> Result<Self> {
+        let start = Instant::now();
+        let (gpu, surface) = loop {
+            let instance = GpuContext::create_instance();
+            let opened = instance
+                .create_surface(main.window.clone())
+                .context("création de la surface impossible")
+                .and_then(|surface| {
+                    let gpu =
+                        pollster::block_on(GpuContext::from_instance(instance, Some(&surface)))?;
+                    Ok((gpu, surface))
+                });
+            match opened {
+                Ok(pair) => break pair,
+                Err(e) if start.elapsed() > REOPEN_FOR => return Err(e),
+                Err(_) => std::thread::sleep(Duration::from_millis(250)),
+            }
+        };
+        let main = main.open(surface, &gpu)?;
+        Ok(Self { gpu, main })
+    }
+
+    /// Rouvre une fenêtre détachée après une perte du GPU.
+    ///
+    /// # Errors
+    /// Surface impossible à créer.
+    pub fn reopen_window(&self, kept: KeptWindow) -> Result<WindowGfx> {
+        let surface = self
+            .gpu
+            .instance
+            .create_surface(kept.window.clone())
+            .context("création de la surface impossible")?;
+        kept.open(surface, &self.gpu)
+    }
+
     /// Ouvre une fenêtre de plus sur le même GPU (panneau détaché).
     ///
     /// # Errors
@@ -60,7 +116,60 @@ impl Gfx {
     }
 }
 
+impl KeptWindow {
+    fn open(self, surface: wgpu::Surface<'static>, gpu: &GpuContext) -> Result<WindowGfx> {
+        let mut gfx = WindowGfx::with_surface(self.window, surface, gpu)?;
+        gfx.egui = self.egui;
+        gfx.egui_state = self.egui_state;
+        for (id, image) in &self.textures {
+            gfx.renderer
+                .update_texture(&gpu.device, &gpu.queue, *id, image);
+        }
+        gfx.textures = self.textures;
+        Ok(gfx)
+    }
+}
+
+/// Reporte `delta` sur la copie : image entière, ou rectangle d'une image déjà connue.
+fn mirror_texture(
+    textures: &mut HashMap<egui::TextureId, egui::epaint::ImageDelta>,
+    id: egui::TextureId,
+    delta: &egui::epaint::ImageDelta,
+) {
+    let Some([x0, y0]) = delta.pos else {
+        textures.insert(id, delta.clone());
+        return;
+    };
+    let Some(kept) = textures.get_mut(&id) else {
+        return;
+    };
+    let egui::ImageData::Color(part) = &delta.image;
+    let egui::ImageData::Color(whole) = &mut kept.image;
+    let whole = Arc::make_mut(whole);
+    let (width, part_width) = (whole.resolution()[0], part.resolution()[0]);
+    if part_width == 0 || x0 + part_width > width {
+        return;
+    }
+    for (row, pixels) in part.pixels().chunks_exact(part_width).enumerate() {
+        let start = (y0 + row) * width + x0;
+        if let Some(target) = whole.pixels_mut().get_mut(start..start + part_width) {
+            target.copy_from_slice(pixels);
+        }
+    }
+}
+
 impl WindowGfx {
+    /// Libère ce qui dépend du GPU et garde la fenêtre, l'état de l'interface et ses images.
+    #[must_use]
+    pub fn keep(self) -> KeptWindow {
+        KeptWindow {
+            window: self.window,
+            egui: self.egui,
+            egui_state: self.egui_state,
+            textures: self.textures,
+        }
+    }
+
     fn with_surface(
         window: Arc<Window>,
         surface: wgpu::Surface<'static>,
@@ -99,6 +208,7 @@ impl WindowGfx {
             egui,
             egui_state,
             renderer,
+            textures: HashMap::new(),
         })
     }
 
@@ -120,10 +230,16 @@ impl WindowGfx {
         let jobs = self
             .egui
             .tessellate(std::mem::take(&mut output.shapes), ppp);
+        for (id, deltas) in &output.textures_delta.set {
+            for delta in deltas {
+                mirror_texture(&mut self.textures, *id, delta);
+            }
+        }
         let to_free = update_textures(gpu, &mut self.renderer, &mut output.textures_delta);
         self.draw(gpu, &jobs, ppp);
         for id in &to_free {
             self.renderer.free_texture(id);
+            self.textures.remove(id);
         }
     }
 
@@ -206,4 +322,37 @@ pub(crate) fn draw_egui(
     }
     gpu.queue
         .submit(extra.into_iter().chain([encoder.finish()]));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{Color32, ColorImage, TextureId, TextureOptions, epaint::ImageDelta};
+
+    #[test]
+    fn mirror_follows_partial_updates() {
+        let id = TextureId::Managed(0);
+        let mut textures = HashMap::new();
+        let whole = ColorImage::filled([4, 3], Color32::BLACK);
+        mirror_texture(
+            &mut textures,
+            id,
+            &ImageDelta::full(whole, TextureOptions::LINEAR),
+        );
+        let part = ColorImage::filled([2, 1], Color32::RED);
+        mirror_texture(
+            &mut textures,
+            id,
+            &ImageDelta::partial([1, 2], part, TextureOptions::LINEAR),
+        );
+        let egui::ImageData::Color(image) = &textures[&id].image;
+        let red: Vec<usize> = image
+            .pixels()
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| **c == Color32::RED)
+            .map(|(i, _)| i)
+            .collect();
+        assert_eq!(red, vec![9, 10]);
+    }
 }

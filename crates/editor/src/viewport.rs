@@ -110,6 +110,18 @@ impl Viewport {
         *self = next;
     }
 
+    /// Repart de zéro sur un nouveau GPU (phase 120) : même projet, mêmes caméras ; textures,
+    /// modèles et image sont recréés au prochain rendu.
+    pub fn gpu_restored(&mut self, gpu: &GpuContext) {
+        let mut next = Self::new(gpu, &self.asset_root);
+        next.sprites.clear_color = self.sprites.clear_color;
+        next.generation = self.generation + 1;
+        next.camera = self.camera;
+        next.camera3d = self.camera3d;
+        next.orbit = self.orbit.take();
+        *self = next;
+    }
+
     /// Vue de la texture du viewport telle qu'egui la lit (à enregistrer dans le rendu egui
     /// d'une autre fenêtre). `None` avant le premier rendu.
     #[must_use]

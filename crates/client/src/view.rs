@@ -77,6 +77,12 @@ impl SceneTextures {
         }
     }
 
+    /// Oublie les textures chargées (GPU perdu, phase 120) ; elles sont relues au prochain
+    /// dessin, depuis les mêmes fichiers.
+    pub fn gpu_lost(&mut self) {
+        self.by_image.clear();
+    }
+
     /// Fichier à lire pour `image` : objet du cache de streaming s'il le contient, sinon
     /// le dossier d'assets local.
     #[must_use]

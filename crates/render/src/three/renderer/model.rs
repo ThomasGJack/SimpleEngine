@@ -1,0 +1,895 @@
+//! Modèles sur le GPU : maillages, matières, squelettes et leur chargement.
+
+use super::*;
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub(super) struct SceneUniform {
+    pub(super) view_proj: [[f32; 4]; 4],
+    pub(super) light_view_proj: [[f32; 4]; 4],
+    pub(super) camera_pos: [f32; 4],
+    pub(super) light_dir: [f32; 4],
+    pub(super) light_color: [f32; 4],
+    pub(super) ambient: [f32; 4],
+    pub(super) shadow: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub(super) struct MaterialUniform {
+    pub(super) base_color: [f32; 4],
+    pub(super) emissive: [f32; 4],
+    pub(super) params: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
+pub(super) struct InstanceRaw {
+    pub(super) model: [[f32; 4]; 4],
+    pub(super) normal: [[f32; 4]; 3],
+    pub(super) tint: [f32; 4],
+    /// x : premier os de l'instance dans le tampon des os ; y : premier poids de blend shape ; z : matériau remplacé (phase 23, 0 = aucun).
+    pub(super) joints: [u32; 4],
+}
+
+impl InstanceRaw {
+    pub(super) fn from_instance(instance: &ModelInstance) -> Self {
+        let n = Mat3::from_mat4(instance.transform).inverse().transpose();
+        let n = if n.is_finite() { n } else { Mat3::IDENTITY };
+        Self {
+            model: instance.transform.to_cols_array_2d(),
+            normal: [
+                n.x_axis.extend(0.0),
+                n.y_axis.extend(0.0),
+                n.z_axis.extend(0.0),
+            ]
+            .map(|c| c.to_array()),
+            tint: instance.tint,
+            joints: [0; 4],
+        }
+    }
+}
+
+/// Phase 105 : tampons du tri des instances, gardés d'une image à l'autre.
+#[derive(Default)]
+pub(super) struct InstanceScratch {
+    /// Place de chaque instance dans `base` (`u32::MAX` : vue nulle part).
+    pub(super) slot_of: Vec<u32>,
+    /// Données des instances vues au moins une fois.
+    pub(super) base: Vec<InstanceRaw>,
+    /// Contenu du tampon du GPU, un segment par vue.
+    pub(super) raw: Vec<InstanceRaw>,
+}
+
+pub(super) struct GpuMesh {
+    pub(super) vertices: wgpu::Buffer,
+    pub(super) indices: wgpu::Buffer,
+    pub(super) index_count: u32,
+    pub(super) material: usize,
+    pub(super) skin: Option<wgpu::Buffer>,
+    /// Blend shapes du maillage (groupe de liaison 2 des pipelines « morph »).
+    pub(super) morph: Option<wgpu::BindGroup>,
+    /// Couleur de base vue par les reflets ray tracés (phase 24).
+    pub(super) base_color: [f32; 4],
+    /// Matériau complet (image de référence, phase 149).
+    pub(super) surface: MeshSurface,
+}
+
+/// Phase 92 : niveau de détail simplifié d'un modèle (maillages statiques seulement).
+pub(super) struct GpuLod {
+    pub(super) meshes: Vec<GpuMesh>,
+    /// Écart avec le modèle complet, en mètres dans le repère du modèle.
+    pub(super) error: f32,
+}
+
+pub(super) struct GpuModel {
+    /// Phase 105 : rang de dessin, tiré du nom du modèle et non de son ordre de chargement
+    /// (voir [`Renderer3d::rank_models`]).
+    pub(super) rank: u32,
+    pub(super) origin: String,
+    pub(super) meshes: Vec<GpuMesh>,
+    /// Niveaux de détail simplifiés, du plus fin au plus grossier (phase 92).
+    pub(super) lods: Vec<GpuLod>,
+    /// Demi-diagonale de la boîte du modèle (passage du rayon d'une instance à son échelle).
+    pub(super) radius: f32,
+    /// Géométrie apportée aux HLOD (`None` : modèle animé, trop lourd ou déjà fusionné).
+    pub(super) hlod_source: Option<Arc<HlodSource>>,
+    pub(super) morph_names: Vec<String>,
+    pub(super) materials: Vec<wgpu::BindGroup>,
+    pub(super) bounds: (Vec3, Vec3),
+    pub(super) skeleton: Option<Skeleton>,
+    /// Textures du modèle (vides quand il est déchargé, phase 94).
+    pub(super) textures: Vec<wgpu::Texture>,
+}
+
+/// Sorte de modèle envoyé au GPU.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum UploadKind {
+    /// Modèle chargé par le jeu.
+    Normal,
+    /// Carré fusionné (HLOD), dans l'emplacement donné s'il y en a un.
+    Hlod(Option<ModelId>, [f32; 4]),
+}
+
+impl GpuModel {
+    /// Maillages du niveau `lod` (0 = modèle complet).
+    pub(super) fn level(&self, lod: u8) -> &[GpuMesh] {
+        match lod.checked_sub(1) {
+            Some(i) => self
+                .lods
+                .get(usize::from(i))
+                .map_or(&self.meshes[..], |l| &l.meshes[..]),
+            None => &self.meshes,
+        }
+    }
+
+    /// Niveau le plus simple dont l'écart reste sous `tolerance` (même unité que
+    /// `error_scale` × l'écart en mètres du modèle).
+    pub(super) fn pick_lod(&self, error_scale: f32, tolerance: f32) -> u8 {
+        let mut lod = 0;
+        for (i, level) in self.lods.iter().enumerate() {
+            if level.error * error_scale > tolerance {
+                break;
+            }
+            lod = i as u8 + 1;
+        }
+        lod
+    }
+}
+
+/// Phase 94 : poses des instances lointaines, partagées dans une image.
+pub(super) struct PoseCache {
+    pub(super) eye: Vec3,
+    pub(super) far: f32,
+    /// (modèle, clip, temps arrondi, boucle) → premier os dans le tampon des os.
+    pub(super) shared: HashMap<(u32, u32, u32, bool), u32>,
+    pub(super) hits: u32,
+}
+
+/// Phase 94 : copie CPU d'un modèle et pyramide de ses images (niveaux 1, 2…).
+pub(super) struct ModelSource {
+    pub(super) data: ModelData,
+    pub(super) pyramids: Vec<Vec<ImageData>>,
+}
+
+impl ModelSource {
+    /// Image `index` au niveau `level` (le plus petit disponible au-delà).
+    pub(super) fn image(&self, index: usize, level: u8) -> Option<&ImageData> {
+        let base = self.data.images.get(index)?;
+        if level == 0 {
+            return Some(base);
+        }
+        let pyramid = self.pyramids.get(index)?;
+        pyramid
+            .get(level as usize - 1)
+            .or_else(|| pyramid.last())
+            .or(Some(base))
+    }
+
+    /// Octets des textures par niveau (indice = niveau).
+    pub(super) fn texture_bytes(&self) -> Vec<u64> {
+        let levels = 1 + self.pyramids.iter().map(Vec::len).max().unwrap_or(0);
+        (0..levels as u8)
+            .map(|l| {
+                (0..self.data.images.len())
+                    .filter_map(|i| self.image(i, l))
+                    .map(image_bytes)
+                    .sum()
+            })
+            .collect()
+    }
+}
+
+/// Phase 94 : vérifie un modèle sans l'envoyer (mêmes erreurs que l'envoi).
+pub(super) fn validate_model(gpu: &GpuContext, model: &ModelData) -> Result<(), RenderError> {
+    let max = gpu.max_texture_size();
+    for image in &model.images {
+        if image.width() > max || image.height() > max {
+            return Err(RenderError::InvalidImageSize {
+                width: image.width(),
+                height: image.height(),
+                max,
+            });
+        }
+    }
+    for material in &model.materials {
+        if let Some(index) = material.base_color_texture
+            && index >= model.images.len()
+        {
+            return Err(RenderError::Model {
+                origin: model.origin.clone(),
+                message: format!(
+                    "le matériau « {} » utilise l'image n° {index} ; images présentes : {}",
+                    material.name,
+                    format_ids(0..model.images.len() as u32)
+                ),
+            });
+        }
+    }
+    for mesh in model.meshes.iter().filter(|m| !m.indices.is_empty()) {
+        if mesh.material >= model.materials.len() {
+            return Err(RenderError::Model {
+                origin: model.origin.clone(),
+                message: format!(
+                    "le maillage « {} » utilise le matériau n° {} ; matériaux : {}",
+                    mesh.name,
+                    mesh.material,
+                    format_ids(0..model.materials.len() as u32)
+                ),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Octets d'une texture RGBA8 sans mips.
+pub(super) fn image_bytes(image: &ImageData) -> u64 {
+    u64::from(image.width()) * u64::from(image.height()) * 4
+}
+
+/// Octets des maillages d'un modèle en mémoire vidéo (sommets, indices, peau, blend shapes).
+pub(super) fn mesh_bytes(model: &ModelData) -> u64 {
+    model
+        .meshes
+        .iter()
+        .filter(|m| !m.indices.is_empty())
+        .map(|m| {
+            let v = m.vertices.len() as u64;
+            v * std::mem::size_of::<Vertex3d>() as u64
+                + m.indices.len() as u64 * 4
+                + std::mem::size_of_val(m.skin.as_slice()) as u64
+                + m.morph_targets.len() as u64 * v * 32
+        })
+        .sum()
+}
+
+/// Phase 91 : sphère englobante (tri des vues) et boîte monde exacte d'une instance.
+pub(super) fn instance_bounds(
+    i: &ModelInstance,
+    model: &GpuModel,
+) -> (Sphere, Option<(Vec3, Vec3)>) {
+    let (lo, hi) = model.bounds;
+    if !(lo.cmple(hi).all() && lo.is_finite() && hi.is_finite()) {
+        return (Sphere::unknown(), None);
+    }
+    // Os et blend shapes peuvent sortir de la boîte de repos.
+    let deformable = model.skeleton.is_some() || !model.morph_names.is_empty();
+    let sphere = Sphere::of_box(&i.transform, (lo, hi), if deformable { 1.5 } else { 1.0 });
+    (sphere, Some(world_box(&i.transform, (lo, hi))))
+}
+
+/// Boîte monde exacte d'une boîte locale : centre transformé, demi-taille par la matrice
+/// absolue.
+pub(super) fn world_box(transform: &Mat4, (lo, hi): (Vec3, Vec3)) -> (Vec3, Vec3) {
+    let m = Mat3::from_mat4(*transform);
+    let center = transform.transform_point3((lo + hi) * 0.5);
+    let half = (hi - lo) * 0.5;
+    let half = Vec3::new(
+        m.row(0).abs().dot(half),
+        m.row(1).abs().dot(half),
+        m.row(2).abs().dot(half),
+    );
+    (center - half, center + half)
+}
+
+/// Nombre maximal de blend shapes par modèle.
+pub const MAX_MORPH_TARGETS: usize = 64;
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub(super) struct MorphInfo {
+    /// x : nombre de sommets ; y : nombre de blend shapes du maillage.
+    pub(super) counts: [u32; 4],
+    /// Indice, dans les poids du modèle, de chaque blend shape du maillage.
+    pub(super) map: [[u32; 4]; MAX_MORPH_TARGETS / 4],
+}
+
+pub(super) fn weight_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("se_render.morph_weights"),
+        size: (capacity.max(1) * 4) as wgpu::BufferAddress,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+pub(super) fn joint_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("se_render.joints"),
+        size: (capacity.max(1) * std::mem::size_of::<Mat4>()) as wgpu::BufferAddress,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+pub(super) fn upload_rgba(
+    gpu: &GpuContext,
+    label: &str,
+    image: &ImageData,
+) -> Result<wgpu::Texture, RenderError> {
+    upload_rgba_format(gpu, label, image, wgpu::TextureFormat::Rgba8UnormSrgb)
+}
+
+/// Envoie une image RGBA au GPU dans le format `format`.
+pub(crate) fn upload_rgba_format(
+    gpu: &GpuContext,
+    label: &str,
+    image: &ImageData,
+    format: wgpu::TextureFormat,
+) -> Result<wgpu::Texture, RenderError> {
+    let max = gpu.max_texture_size();
+    if image.width() > max || image.height() > max {
+        return Err(RenderError::InvalidImageSize {
+            width: image.width(),
+            height: image.height(),
+            max,
+        });
+    }
+    Ok(gpu.device.create_texture_with_data(
+        &gpu.queue,
+        &wgpu::TextureDescriptor {
+            label: Some(label),
+            size: wgpu::Extent3d {
+                width: image.width(),
+                height: image.height(),
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        },
+        wgpu::util::TextureDataOrder::LayerMajor,
+        image.rgba(),
+    ))
+}
+
+pub(super) fn override_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("se_render.material_overrides"),
+        size: (capacity.max(1) * std::mem::size_of::<OverrideGpu>()) as wgpu::BufferAddress,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+/// Matériau `index` du modèle, tel que lu par l'image de référence.
+pub(super) fn mesh_surface(model: &ModelData, index: usize) -> MeshSurface {
+    let default = crate::three::model::MaterialData::default();
+    let m = model.materials.get(index).unwrap_or(&default);
+    MeshSurface {
+        base_color: m.base_color,
+        metallic: m.metallic,
+        roughness: m.roughness,
+        emissive: m.emissive,
+        texture: m.base_color_texture,
+    }
+}
+
+impl Renderer3d {
+    /// Envoie les textures (images `images`, une par image du modèle) et crée les groupes
+    /// de matériaux d'un modèle.
+    pub(super) fn upload_materials(
+        &self,
+        gpu: &GpuContext,
+        model: &ModelData,
+        images: &[&ImageData],
+    ) -> Result<(Vec<wgpu::Texture>, Vec<wgpu::BindGroup>), RenderError> {
+        let device = &gpu.device;
+        let mut textures = Vec::with_capacity(images.len());
+        for (i, image) in images.iter().enumerate() {
+            textures.push(upload_rgba(
+                gpu,
+                &format!("se_render.model_texture_{i}"),
+                image,
+            )?);
+        }
+        let views: Vec<wgpu::TextureView> = textures
+            .iter()
+            .map(|t| t.create_view(&wgpu::TextureViewDescriptor::default()))
+            .collect();
+        let mut materials = Vec::with_capacity(model.materials.len());
+        for material in &model.materials {
+            let view = match material.base_color_texture {
+                Some(index) => views.get(index).ok_or_else(|| RenderError::Model {
+                    origin: model.origin.clone(),
+                    message: format!(
+                        "le matériau « {} » utilise l'image n° {index} ; images présentes : {}",
+                        material.name,
+                        format_ids(0..views.len() as u32)
+                    ),
+                })?,
+                None => &self.white,
+            };
+            let uniform = MaterialUniform {
+                base_color: material.base_color,
+                emissive: [
+                    material.emissive[0],
+                    material.emissive[1],
+                    material.emissive[2],
+                    0.0,
+                ],
+                params: [
+                    material.metallic,
+                    material.roughness,
+                    if material.base_color_texture.is_some() {
+                        1.0
+                    } else {
+                        0.0
+                    },
+                    0.0,
+                ],
+            };
+            let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("se_render.material_uniform"),
+                contents: bytemuck::bytes_of(&uniform),
+                usage: wgpu::BufferUsages::UNIFORM,
+            });
+            materials.push(device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("se_render.material_group"),
+                layout: &self.material_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: buffer.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    },
+                ],
+            }));
+        }
+        Ok((textures, materials))
+    }
+
+    /// Envoie les maillages d'un modèle (sommets, indices, peau, blend shapes).
+    pub(super) fn upload_meshes(
+        &self,
+        gpu: &GpuContext,
+        model: &ModelData,
+        morph_names: &[String],
+        material_count: usize,
+    ) -> Result<Vec<GpuMesh>, RenderError> {
+        let device = &gpu.device;
+        let rt_usage = if self.rt.is_some() {
+            // COPY_SRC : géométrie relue par l'image de référence (phase 149).
+            wgpu::BufferUsages::BLAS_INPUT | wgpu::BufferUsages::COPY_SRC
+        } else {
+            wgpu::BufferUsages::empty()
+        };
+        let mut meshes = Vec::with_capacity(model.meshes.len());
+        for mesh in &model.meshes {
+            if mesh.indices.is_empty() {
+                continue;
+            }
+            let morph = (!mesh.morph_targets.is_empty()).then(|| {
+                let mut info = MorphInfo {
+                    counts: [
+                        mesh.vertices.len() as u32,
+                        mesh.morph_targets.len() as u32,
+                        0,
+                        0,
+                    ],
+                    map: [[0; 4]; MAX_MORPH_TARGETS / 4],
+                };
+                let mut deltas: Vec<[f32; 4]> =
+                    Vec::with_capacity(mesh.morph_targets.len() * mesh.vertices.len() * 2);
+                for (t, target) in mesh.morph_targets.iter().enumerate() {
+                    let global = morph_names
+                        .iter()
+                        .position(|n| *n == target.name)
+                        .unwrap_or_default();
+                    info.map[t / 4][t % 4] = global as u32;
+                    for (p, n) in target.positions.iter().zip(&target.normals) {
+                        deltas.push([p[0], p[1], p[2], 0.0]);
+                        deltas.push([n[0], n[1], n[2], 0.0]);
+                    }
+                }
+                let info_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("se_render.morph_info"),
+                    contents: bytemuck::bytes_of(&info),
+                    usage: wgpu::BufferUsages::UNIFORM,
+                });
+                let delta_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("se_render.morph_deltas"),
+                    contents: bytemuck::cast_slice(&deltas),
+                    usage: wgpu::BufferUsages::STORAGE,
+                });
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("se_render.morph_group"),
+                    layout: &self.morph_layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: info_buffer.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: delta_buffer.as_entire_binding(),
+                        },
+                    ],
+                })
+            });
+            if mesh.material >= material_count {
+                return Err(RenderError::Model {
+                    origin: model.origin.clone(),
+                    message: format!(
+                        "le maillage « {} » utilise le matériau n° {} ; matériaux : {}",
+                        mesh.name,
+                        mesh.material,
+                        format_ids(0..material_count as u32)
+                    ),
+                });
+            }
+            meshes.push(GpuMesh {
+                vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("se_render.mesh_vertices"),
+                    contents: bytemuck::cast_slice(&mesh.vertices),
+                    // STORAGE + COPY_DST : maillages déformés hors du moteur de rendu (tissu
+                    // simulé en calcul GPU, phase 32).
+                    // BLAS_INPUT : géométrie des structures d'accélération (phase 24).
+                    usage: wgpu::BufferUsages::VERTEX
+                        | wgpu::BufferUsages::STORAGE
+                        | wgpu::BufferUsages::COPY_DST
+                        | rt_usage,
+                }),
+                indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("se_render.mesh_indices"),
+                    contents: bytemuck::cast_slice(&mesh.indices),
+                    usage: wgpu::BufferUsages::INDEX | rt_usage,
+                }),
+                index_count: mesh.indices.len() as u32,
+                material: mesh.material,
+                skin: (!mesh.skin.is_empty()).then(|| {
+                    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some("se_render.mesh_skin"),
+                        contents: bytemuck::cast_slice(&mesh.skin),
+                        usage: wgpu::BufferUsages::VERTEX,
+                    })
+                }),
+                morph,
+                base_color: model
+                    .materials
+                    .get(mesh.material)
+                    .map_or([0.8; 4], |m| m.base_color),
+                surface: mesh_surface(model, mesh.material),
+            });
+        }
+        Ok(meshes)
+    }
+
+    /// Envoie un modèle au GPU et renvoie son identifiant.
+    ///
+    /// # Errors
+    /// [`RenderError::Model`] si un matériau référence une image absente,
+    /// [`RenderError::InvalidImageSize`] pour une texture trop grande.
+    ///
+    /// Phase 94 : avec le streaming actif (réglage `streaming`, actif par défaut), une copie
+    /// du modèle reste en mémoire vive pour le renvoyer au GPU après un déchargement.
+    pub fn load_model(
+        &mut self,
+        gpu: &GpuContext,
+        model: &ModelData,
+    ) -> Result<ModelId, RenderError> {
+        self.upload_model(gpu, model, UploadKind::Normal)
+    }
+
+    /// Envoie un modèle au GPU. Un modèle fusionné (HLOD, phase 92) n'a ni niveaux de
+    /// détail ni champ de Lueur, et peut réutiliser un emplacement ; il a une structure de
+    /// rayons, sinon ses objets manqueraient dans les ombres et reflets ray tracés ;
+    /// il reste toujours en mémoire vidéo (phase 94).
+    pub(super) fn upload_model(
+        &mut self,
+        gpu: &GpuContext,
+        model: &ModelData,
+        kind: UploadKind,
+    ) -> Result<ModelId, RenderError> {
+        let normal = kind == UploadKind::Normal;
+        let device = &gpu.device;
+        let morph_names = model.morph_names();
+        if morph_names.len() > MAX_MORPH_TARGETS {
+            return Err(RenderError::Model {
+                origin: model.origin.clone(),
+                message: format!(
+                    "{} blend shapes ; {MAX_MORPH_TARGETS} au plus par modèle",
+                    morph_names.len()
+                ),
+            });
+        }
+        // Phase 94 : avec le streaming, un modèle qui ferait dépasser le budget n'est pas
+        // envoyé tout de suite : il le sera quand une vue le demandera.
+        let full = mesh_bytes(model) + model.images.iter().map(image_bytes).sum::<u64>();
+        let deferred = normal
+            && self.streaming_on
+            && self.residency.resident_bytes() + full > self.stream_budget;
+        let (textures, materials, meshes) = if deferred {
+            validate_model(gpu, model)?;
+            (Vec::new(), Vec::new(), Vec::new())
+        } else {
+            let images: Vec<&ImageData> = model.images.iter().collect();
+            let (textures, materials) = self.upload_materials(gpu, model, &images)?;
+            let mut meshes = self.upload_meshes(gpu, model, &morph_names, materials.len())?;
+            if let UploadKind::Hlod(_, color) = kind {
+                // Les rayons ne lisent pas la palette : couleur moyenne du carré.
+                for mesh in &mut meshes {
+                    mesh.base_color = color;
+                }
+            }
+            (textures, materials, meshes)
+        };
+        let id = match kind {
+            UploadKind::Hlod(Some(slot), _) if (slot.0 as usize) < self.models.len() => slot,
+            _ => ModelId(self.models.len() as u32),
+        };
+        if let Some(rt) = self.rt.as_mut() {
+            // Maillages statiques seulement : squelette et blend shapes gardent la carte d'ombre.
+            for (index, mesh) in model.meshes.iter().enumerate() {
+                if mesh.skin.is_empty() && mesh.morph_targets.is_empty() && !mesh.indices.is_empty()
+                {
+                    rt.tracer.add_mesh(
+                        &gpu.device,
+                        (id.0, index),
+                        mesh.vertices.len() as u32,
+                        mesh.indices.len() as u32,
+                    );
+                }
+            }
+        }
+        // Phase 70 : champ de distance du modèle (scène simplifiée de Lueur).
+        if normal {
+            self.lueur.add_model(id.0, model);
+        }
+        // Phase 92 : niveaux de détail simplifiés (maillages statiques seulement).
+        let levels = if normal {
+            build_lods(model, LodBuild::default())
+        } else {
+            Vec::new()
+        };
+        // Phase 92 : géométrie apportée aux HLOD (niveau le plus simple), modèles statiques.
+        let hlod_source = (normal && !model.is_skinned())
+            .then(|| HlodSource::new(model, levels.last().map(|l| &l.meshes[..])))
+            .flatten()
+            .map(Arc::new);
+        let lods = levels
+            .into_iter()
+            .map(|level| GpuLod {
+                meshes: level
+                    .meshes
+                    .iter()
+                    .map(|mesh| GpuMesh {
+                        vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                            label: Some("se_render.lod_vertices"),
+                            contents: bytemuck::cast_slice(&mesh.vertices),
+                            usage: wgpu::BufferUsages::VERTEX,
+                        }),
+                        indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                            label: Some("se_render.lod_indices"),
+                            contents: bytemuck::cast_slice(&mesh.indices),
+                            usage: wgpu::BufferUsages::INDEX,
+                        }),
+                        index_count: mesh.indices.len() as u32,
+                        material: mesh.material,
+                        skin: None,
+                        morph: None,
+                        base_color: model
+                            .materials
+                            .get(mesh.material)
+                            .map_or([0.8; 4], |m| m.base_color),
+                        surface: mesh_surface(model, mesh.material),
+                    })
+                    .collect(),
+                error: level.error,
+            })
+            .collect();
+        let bounds = model.bounds().unwrap_or((Vec3::ZERO, Vec3::ZERO));
+        let gpu_model = GpuModel {
+            // Carrés fusionnés : après tous les modèles du jeu.
+            rank: HLOD_RANK | id.0,
+            origin: if normal {
+                model.origin.clone()
+            } else {
+                String::new()
+            },
+            meshes,
+            lods,
+            hlod_source,
+            radius: (bounds.1 - bounds.0).length() * 0.5,
+            morph_names,
+            materials,
+            bounds,
+            skeleton: model.is_skinned().then(|| model.skeleton.clone()),
+            textures,
+        };
+        match self.models.get_mut(id.0 as usize) {
+            Some(slot) => *slot = gpu_model,
+            None => {
+                self.models.push(gpu_model);
+                // Phase 94 : un modèle fusionné (HLOD) est suivi mais épinglé.
+                if normal {
+                    self.ranks_dirty = true;
+                    self.track_model(model, !deferred);
+                } else {
+                    self.track_pinned(model);
+                }
+            }
+        }
+        Ok(id)
+    }
+
+    /// Phase 105 : classe les modèles du jeu par nom. À profondeur égale, le dernier dessiné
+    /// gagne le pixel : avec le numéro de chargement comme clé, la même scène rechargée dans
+    /// un autre ordre donnait une image un peu différente.
+    pub(super) fn rank_models(&mut self) {
+        if !std::mem::take(&mut self.ranks_dirty) {
+            return;
+        }
+        let mut ids: Vec<usize> = (0..self.models.len())
+            .filter(|&i| !self.models[i].origin.is_empty())
+            .collect();
+        ids.sort_by(|&a, &b| {
+            self.models[a]
+                .origin
+                .cmp(&self.models[b].origin)
+                .then(a.cmp(&b))
+        });
+        for (rank, i) in ids.into_iter().enumerate() {
+            self.models[i].rank = rank as u32;
+        }
+    }
+
+    /// Noms des blend shapes du modèle `id` (ordre des poids de
+    /// [`ModelInstance::morph_weights`]) ; vide si le modèle n'en a pas ou n'existe pas.
+    #[must_use]
+    pub fn morph_names(&self, id: ModelId) -> &[String] {
+        self.models
+            .get(id.0 as usize)
+            .map_or(&[], |m| m.morph_names.as_slice())
+    }
+
+    /// Tampon de sommets ([`Vertex3d`], usages `VERTEX | STORAGE | COPY_DST`) du maillage
+    /// `mesh` du modèle `id` : un shader de calcul peut y écrire directement (tissu simulé).
+    #[must_use]
+    pub fn mesh_vertex_buffer(&mut self, id: ModelId, mesh: usize) -> Option<&wgpu::Buffer> {
+        // Phase 94 : tampon écrit hors du moteur de rendu : le modèle n'est plus déchargé.
+        self.residency.pin(id.0);
+        Some(&self.models.get(id.0 as usize)?.meshes.get(mesh)?.vertices)
+    }
+
+    /// Remplace les sommets du maillage `mesh` du modèle `id` (même nombre de sommets).
+    ///
+    /// # Errors
+    /// [`RenderError::Model`] si le modèle ou le maillage n'existe pas ou si le nombre de
+    /// sommets diffère.
+    pub fn update_mesh_vertices(
+        &mut self,
+        gpu: &GpuContext,
+        id: ModelId,
+        mesh: usize,
+        vertices: &[Vertex3d],
+    ) -> Result<(), RenderError> {
+        let fail = |message: String| RenderError::Model {
+            origin: format!("modèle {}", id.0),
+            message,
+        };
+        // Phase 94 : sommets modifiés hors du moteur de rendu : plus de déchargement.
+        self.residency.pin(id.0);
+        let model = self.models.get(id.0 as usize).ok_or_else(|| {
+            fail(format!(
+                "introuvable ; modèles chargés : {}",
+                format_ids(0..self.models.len() as u32)
+            ))
+        })?;
+        let gpu_mesh = model.meshes.get(mesh).ok_or_else(|| {
+            fail(format!(
+                "maillage {mesh} introuvable ; maillages : {}",
+                format_ids(0..model.meshes.len() as u32)
+            ))
+        })?;
+        let expected = gpu_mesh.vertices.size() as usize / std::mem::size_of::<Vertex3d>();
+        if vertices.len() != expected {
+            return Err(fail(format!(
+                "{} sommets fournis pour le maillage {mesh} qui en a {expected}",
+                vertices.len()
+            )));
+        }
+        gpu.queue
+            .write_buffer(&gpu_mesh.vertices, 0, bytemuck::cast_slice(vertices));
+        Ok(())
+    }
+
+    /// Remplace la boîte englobante d'un modèle (maillage déformé : cadrage, ombres).
+    pub fn set_model_bounds(&mut self, id: ModelId, bounds: (Vec3, Vec3)) {
+        if let Some(model) = self.models.get_mut(id.0 as usize) {
+            model.bounds = bounds;
+        }
+    }
+
+    /// Nombre de modèles chargés.
+    #[must_use]
+    pub fn model_count(&self) -> usize {
+        self.models.len()
+    }
+
+    /// Squelette (nœuds, peaux, clips) du modèle `id`, s'il en a un.
+    #[must_use]
+    pub fn skeleton(&self, id: ModelId) -> Option<&Skeleton> {
+        self.models.get(id.0 as usize)?.skeleton.as_ref()
+    }
+
+    /// Indice du clip d'animation `name` du modèle `id`.
+    ///
+    /// # Errors
+    /// [`RenderError::Model`] avec la liste des clips existants si `name` est inconnu ou
+    /// si le modèle n'a pas de squelette.
+    pub fn clip_index(&self, id: ModelId, name: &str) -> Result<usize, RenderError> {
+        let skeleton = self
+            .models
+            .get(id.0 as usize)
+            .and_then(|m| m.skeleton.as_ref());
+        match skeleton {
+            Some(skeleton) => skeleton.clip_index(name).ok_or_else(|| RenderError::Model {
+                origin: format!("modèle {}", id.0),
+                message: format!(
+                    "animation « {name} » introuvable ; animations : {}",
+                    skeleton.clip_names().join(", ")
+                ),
+            }),
+            None => Err(RenderError::Model {
+                origin: format!("modèle {}", id.0),
+                message: format!("pas de squelette : impossible de jouer « {name} »"),
+            }),
+        }
+    }
+
+    /// Boîte englobante d'un modèle (repère du modèle).
+    #[must_use]
+    pub fn model_bounds(&self, id: ModelId) -> Option<(Vec3, Vec3)> {
+        self.models.get(id.0 as usize).map(|m| m.bounds)
+    }
+
+    /// Boîte englobante (monde) de toutes les instances ; `None` si la liste est vide.
+    #[must_use]
+    pub fn scene_bounds(&self, instances: &[ModelInstance]) -> Option<(Vec3, Vec3)> {
+        let mut acc: Option<(Vec3, Vec3)> = None;
+        for instance in instances {
+            let Some((lo, hi)) = self.model_bounds(instance.model) else {
+                continue;
+            };
+            for i in 0..8 {
+                let corner = Vec3::new(
+                    if i & 1 == 0 { lo.x } else { hi.x },
+                    if i & 2 == 0 { lo.y } else { hi.y },
+                    if i & 4 == 0 { lo.z } else { hi.z },
+                );
+                let p = instance.transform.transform_point3(corner);
+                acc = Some(match acc {
+                    None => (p, p),
+                    Some((min, max)) => (min.min(p), max.max(p)),
+                });
+            }
+        }
+        acc
+    }
+
+    pub(super) fn check_models(&self, instances: &[ModelInstance]) -> Result<(), RenderError> {
+        let count = self.models.len();
+        // En parallèle : ce seul parcours prenait plusieurs millisecondes pour 100 000 objets.
+        let bad = par_chunks(instances, |part, _| {
+            part.iter().find(|i| i.model.0 as usize >= count).copied()
+        });
+        if let Some(bad) = bad.into_iter().flatten().next() {
+            return Err(RenderError::UnknownModel {
+                requested: bad.model.0,
+                existing: format_ids(0..self.models.len() as u32),
+            });
+        }
+        Ok(())
+    }
+}
