@@ -1,0 +1,160 @@
+version = 2
+name = "planeur"
+model = "models/vehicles/planeur.glb"
+seats = 0
+
+[params.built]
+family = "plane"
+assist = 1.0
+wear = 1.0
+
+[[params.built.parts]]
+name = "fuselage"
+kind = "body"
+position = [
+    0.0,
+    0.0,
+    0.9,
+]
+size = [
+    0.6,
+    0.8,
+    6.6,
+]
+mass = 110.0
+
+[params.built.parts.settings]
+drag = 0.06
+drag_side = 0.5
+
+[[params.built.parts]]
+name = "ailes"
+kind = "wing"
+position = [
+    3.75,
+    0.3,
+    0.0,
+]
+rotation = [
+    0.0,
+    0.0,
+    3.0,
+]
+size = [
+    7.3,
+    0.1,
+    0.7,
+]
+mirror = true
+mass = 62.0
+
+[params.built.parts.settings]
+camber = 0.4
+control = 0.2
+flap = 0.15
+incidence = 1.0
+
+[[params.built.parts]]
+name = "empennage"
+kind = "wing"
+position = [
+    0.65,
+    1.1,
+    4.0,
+]
+size = [
+    1.25,
+    0.05,
+    0.45,
+]
+mirror = true
+mass = 4.0
+
+[params.built.parts.settings]
+control = 0.3
+
+[[params.built.parts]]
+name = "dérive"
+kind = "wing"
+position = [
+    0.0,
+    0.65,
+    3.9,
+]
+rotation = [
+    0.0,
+    0.0,
+    90.0,
+]
+size = [
+    1.2,
+    0.06,
+    0.8,
+]
+mass = 5.0
+
+[params.built.parts.settings]
+control = 0.4
+
+[[params.built.parts]]
+name = "siège"
+kind = "seat"
+position = [
+    0.0,
+    0.0,
+    -0.95,
+]
+size = [
+    0.5,
+    0.7,
+    1.2,
+]
+mass = 90.0
+
+[[params.built.parts]]
+name = "roue"
+kind = "wheel"
+position = [
+    0.0,
+    -0.45,
+    -0.2,
+]
+size = [
+    0.12,
+    0.35,
+    0.35,
+]
+mass = 5.0
+
+[[params.built.parts]]
+name = "roue de queue"
+kind = "wheel"
+position = [
+    0.0,
+    -0.3,
+    3.6,
+]
+size = [
+    0.08,
+    0.2,
+    0.2,
+]
+mass = 1.0
+
+[[params.built.parts]]
+name = "frein"
+kind = "brake"
+position = [
+    0.0,
+    -0.45,
+    -0.2,
+]
+size = [
+    0.04,
+    0.15,
+    0.15,
+]
+mass = 1.0
+
+[params.built.parts.settings]
+force = 0.3

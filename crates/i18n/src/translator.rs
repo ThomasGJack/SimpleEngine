@@ -49,6 +49,7 @@ impl LocaleFile {
     /// # Errors
     /// [`I18nError::Parse`] ou [`I18nError::Version`].
     pub fn from_json(text: &str, origin: &Path) -> Result<Self, I18nError> {
+        let text = text.trim_start_matches('\u{feff}');
         let file: Self = serde_json::from_str(text).map_err(|e| I18nError::Parse {
             path: origin.to_path_buf(),
             reason: e.to_string(),

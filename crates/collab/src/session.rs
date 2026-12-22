@@ -160,12 +160,16 @@ fn apply_snapshot(world: &mut World, registry: &ComponentRegistry, snap: Snapsho
     // Objets attachés : chaque parent existe avant ses enfants.
     let snap = se_ecs::parents_first(snap, |(id, c)| (Some(id.0), se_ecs::parent_id(c)));
     for (id, components) in snap {
-        let create = Command::CreateEntity {
+        let create = |components| Command::CreateEntity {
             id: Some(id),
             components,
             scene_order: None,
         };
-        if create.apply(world, registry).is_ok() {
+        let mut free = components.clone();
+        // Parent absent de la scène reçue : l'objet est gardé, sans son lien.
+        if create(components).apply(world, registry).is_ok()
+            || free.remove(se_ecs::PARENT).is_some() && create(free).apply(world, registry).is_ok()
+        {
             n += 1;
         }
     }
@@ -368,6 +372,17 @@ impl CollabSession {
         });
         world.insert_resource(IdAllocator::starting_at(next));
         self.local_open = true;
+    }
+
+    /// À la place de [`Self::after_local`] pendant un essai du jeu : ce que la partie change
+    /// disparaîtra à l'arrêt et ne part donc pas chez les autres.
+    pub fn after_play(&mut self, world: &World, history: &mut CommandHistory) {
+        if std::mem::take(&mut self.local_open)
+            && let Some(alloc) = world.get_resource::<IdAllocator>()
+        {
+            self.own_next = Some(alloc.peek());
+        }
+        history.take_applied();
     }
 
     /// À appeler après les modifications locales : envoie les commandes appliquées par

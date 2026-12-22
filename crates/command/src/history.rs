@@ -44,6 +44,14 @@ pub struct HistoryStacks {
     state: u64,
 }
 
+impl HistoryStacks {
+    /// Plus rien à annuler ni à rétablir.
+    pub fn clear(&mut self) {
+        self.undo.clear();
+        self.redo.clear();
+    }
+}
+
 /// Exécuteur de commandes : historique d'annulation, de rétablissement et journal.
 #[derive(Debug, Clone)]
 pub struct CommandHistory {

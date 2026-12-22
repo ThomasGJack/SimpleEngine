@@ -7,8 +7,9 @@ use std::collections::HashMap;
 
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
+use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
+use bevy_ecs::world::{DeferredWorld, World};
 use serde::{Deserialize, Serialize};
 
 use crate::ComponentRegistry;
@@ -18,7 +19,33 @@ use crate::ComponentRegistry;
     Component, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
 )]
 #[serde(transparent)]
+#[component(immutable, on_insert = index_id, on_discard = forget_id)]
 pub struct EntityId(pub u64);
+
+fn index_id(mut world: DeferredWorld<'_>, ctx: HookContext) {
+    let Some(id) = world.get::<EntityId>(ctx.entity).copied() else {
+        return;
+    };
+    if let Some(mut index) = world.get_resource_mut::<EntityIndex>()
+        && index
+            .map
+            .insert(id, ctx.entity)
+            .is_some_and(|e| e != ctx.entity)
+    {
+        index.shared_id = true;
+    }
+}
+
+fn forget_id(mut world: DeferredWorld<'_>, ctx: HookContext) {
+    let Some(id) = world.get::<EntityId>(ctx.entity).copied() else {
+        return;
+    };
+    if let Some(mut index) = world.get_resource_mut::<EntityIndex>()
+        && index.map.get(&id) == Some(&ctx.entity)
+    {
+        index.map.remove(&id);
+    }
+}
 
 impl std::fmt::Display for EntityId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -92,13 +119,14 @@ pub fn assign_ids(world: &mut World, registry: &ComponentRegistry) -> usize {
 ///
 /// Chaque entrée est vérifiée avant usage (l'entité existe encore et porte bien cet ID) :
 /// une entité supprimée, recréée ou renumérotée ne peut jamais donner un faux résultat.
-/// Une entrée absente ou périmée reconstruit l'index en un seul parcours. Les scripts, le
-/// MCP et les commandes passent ainsi d'un parcours de toutes les entités par appel à une
-/// recherche directe.
+/// Construit à la première recherche, il suit ensuite chaque ID posé ou retiré : un ID absent
+/// se sait sans parcourir le monde (recréer 20 000 entités en vérifie autant).
 #[derive(Resource, Debug, Default, Clone)]
 pub struct EntityIndex {
     map: HashMap<EntityId, Entity>,
     rebuilds: u64,
+    /// Deux entités ont porté le même ID : une absence se vérifie par un parcours.
+    shared_id: bool,
 }
 
 impl EntityIndex {
@@ -123,18 +151,21 @@ impl EntityIndex {
 
 /// Entité portant `id`, ou `None`.
 pub fn find_entity(world: &mut World, id: EntityId) -> Option<Entity> {
-    if let Some(index) = world.get_resource::<EntityIndex>()
-        && let Some(&entity) = index.map.get(&id)
-        && world.get::<EntityId>(entity) == Some(&id)
-    {
-        return Some(entity);
+    if let Some(index) = world.get_resource::<EntityIndex>() {
+        match index.map.get(&id) {
+            Some(&entity) if world.get::<EntityId>(entity) == Some(&id) => return Some(entity),
+            None if !index.shared_id => return None,
+            _ => {}
+        }
     }
-    // Absente ou périmée : un parcours reconstruit tout l'index.
+    // Première recherche, ou ID en double : un parcours reconstruit tout l'index.
     let mut query = world.query::<(Entity, &EntityId)>();
     let map: HashMap<EntityId, Entity> = query.iter(world).map(|(e, i)| (*i, e)).collect();
     let found = map.get(&id).copied();
+    let shared_id = query.iter(world).count() > map.len();
     let mut index = world.get_resource_or_insert_with(EntityIndex::default);
     index.map = map;
+    index.shared_id = shared_id;
     index.rebuilds += 1;
     found
 }
@@ -143,11 +174,14 @@ pub fn find_entity(world: &mut World, id: EntityId) -> Option<Entity> {
 /// parcouru (sans reconstruire l'index).
 #[must_use]
 pub fn peek_entity(world: &World, id: EntityId) -> Option<Entity> {
-    world
-        .get_resource::<EntityIndex>()
+    let index = world.get_resource::<EntityIndex>();
+    index
         .and_then(|index| index.map.get(&id).copied())
         .filter(|e| world.get::<EntityId>(*e) == Some(&id))
         .or_else(|| {
+            if index.is_some_and(|i| !i.shared_id && !i.map.contains_key(&id)) {
+                return None;
+            }
             world
                 .iter_entities()
                 .find(|e| e.get::<EntityId>() == Some(&id))
@@ -173,4 +207,37 @@ pub fn ensure_id(world: &mut World, entity: Entity) -> Option<EntityId> {
         .allocate();
     world.entity_mut(entity).insert(id);
     Some(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_index_follows_every_change_without_a_new_scan() {
+        let mut world = World::new();
+        let a = world.spawn(EntityId(1)).id();
+        assert_eq!(find_entity(&mut world, EntityId(1)), Some(a));
+        let b = world.spawn(EntityId(2)).id();
+        assert_eq!(find_entity(&mut world, EntityId(2)), Some(b));
+        assert_eq!(find_entity(&mut world, EntityId(3)), None);
+        assert_eq!(peek_entity(&world, EntityId(3)), None);
+        world.entity_mut(b).insert(EntityId(3));
+        assert_eq!(find_entity(&mut world, EntityId(2)), None);
+        assert_eq!(find_entity(&mut world, EntityId(3)), Some(b));
+        world.despawn(a);
+        assert_eq!(find_entity(&mut world, EntityId(1)), None);
+        assert_eq!(world.resource::<EntityIndex>().rebuilds(), 1);
+    }
+
+    #[test]
+    fn an_id_carried_twice_is_still_found_after_one_leaves() {
+        let mut world = World::new();
+        assert_eq!(find_entity(&mut world, EntityId(7)), None);
+        let first = world.spawn(EntityId(7)).id();
+        let second = world.spawn(EntityId(7)).id();
+        world.despawn(second);
+        assert_eq!(peek_entity(&world, EntityId(7)), Some(first));
+        assert_eq!(find_entity(&mut world, EntityId(7)), Some(first));
+    }
 }
