@@ -349,6 +349,12 @@ impl ScriptHost {
         &self.registry
     }
 
+    /// Remplace le registre : un système installé après l'hôte ajoute ses composants, et les
+    /// scripts doivent pouvoir les lire et les poser.
+    pub fn set_registry(&mut self, registry: ComponentRegistry) {
+        self.registry = registry;
+    }
+
     /// Hôte pour les scripts du dossier `root`, avec le registre de composants du moteur
     /// (il doit contenir `Script`, voir [`crate::register_script_component`]).
     ///

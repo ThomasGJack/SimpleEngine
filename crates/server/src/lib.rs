@@ -364,6 +364,11 @@ impl GameServer {
         for name in shown::SHOWN {
             replication.add(name, &engine.registry)?;
         }
+        // Animation, véhicules, course… sont installés après les ressources : leurs scripts
+        // connaissent maintenant tous les composants du serveur.
+        if let Some(mut host) = engine.world.get_non_send_mut::<se_script::ScriptHost>() {
+            host.set_registry(engine.registry.clone());
+        }
         // En dernier : la taille des entités est celle de la fin du tick.
         engine.add_fixed_systems(shown::update_reach);
         // Phase 65 : la scène (ou l'instantané) contient un `LivingCity` → ville habitée.

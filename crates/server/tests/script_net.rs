@@ -203,3 +203,42 @@ fn client_and_server_scripts_talk() {
     );
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_resource_script_knows_every_component_of_the_server() {
+    // L'animation, le corps mou et les véhicules sont installés après les ressources.
+    const SCRIPT: &str = r#"--!strict
+function on_start()
+    entity.create({ Name = "décor", AnimGraph = { path = "anim/perso.seanimgraph" } })
+end
+"#;
+    let tmp = std::env::temp_dir().join(format!("se_script_registre_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let resource = tmp.join("coffre");
+    std::fs::create_dir_all(resource.join("server")).unwrap();
+    std::fs::write(resource.join("coffre.seres"), MANIFEST).unwrap();
+    std::fs::write(resource.join("server/coffre.luau"), SCRIPT).unwrap();
+    let mut game = GameServer::with_setup(
+        &ServerConfig {
+            port: free_port(),
+            bind: [127, 0, 0, 1].into(),
+            ..ServerConfig::default()
+        },
+        ServerSetup {
+            resources: Some(&tmp),
+            ..ServerSetup::default()
+        },
+    )
+    .unwrap();
+    for _ in 0..3 {
+        game.tick(Duration::from_millis(50));
+    }
+    let engine = game.engine();
+    let graphs = engine
+        .world
+        .query::<&se_anim::graph::AnimGraph>()
+        .iter(&engine.world)
+        .count();
+    assert_eq!(graphs, 1, "AnimGraph doit être connu des scripts");
+    std::fs::remove_dir_all(&tmp).unwrap();
+}
