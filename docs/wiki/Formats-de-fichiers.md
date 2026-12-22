@@ -23,37 +23,12 @@ Garde tes fichiers dans Git, y compris les `.semeta`. Le dossier `.simpleengine/
 
 | Extension | Contenu | Format |
 |---|---|---|
-<<<<<<< HEAD
-| `.seproj` | Projet de jeu : nom, version, description, filtre 2D, ressources activées, serveur (`[multiplayer]`) | TOML |
-| `.sescene` | Scène ou carte : entités et composants | JSON |
-| `.seprefab` | Modèle d'entité réutilisable (imbricable, avec variantes) | JSON |
-| `.seres` | Manifeste d'une ressource | TOML |
-| `.seserver` | Configuration serveur : port, places, tick, `respawn_mode` | TOML |
-| `.semeta` | Fiche d'un asset, à côté de lui : identifiant stable, anciens chemins, réglages d'import | TOML |
-| `.semanifest` | Liste des assets et de leurs empreintes, pour le streaming | JSON |
-| `.sepak` | Archive d'assets pour distribuer un jeu | Zip |
-| `.sesprite` | Sprite pixel art éditable : calques, images, palette | JSON |
-| `.seanim` | Animations d'une planche de sprites | JSON |
-| `.sepalette` | Palette du projet | JSON |
-| `.sebrain` | Mini IA : sens, actions, architecture (+ poids `.sebrain.bin`) | TOML |
-| `.setalk` | Modèle de dialogue maison : architecture, fiche du PNJ, lore, versions notées (+ `.setalk.bin`) | TOML |
-| `.seflow` | Réflexion IA : déroulé expliqué d'un script | JSON |
-| `.serelief` | Relief : terrain volumique en maillage (sol de base, arches, surplombs, tunnels) | JSON |
-| `.semat` | Matériaux réels ajoutés par un jeu ou un mod (`materials/` des assets) : grandeurs avec unité et source, couleur, finitions, tenue à la chaleur et au feu | TOML |
-| `.seproc` | Semis : graphe de génération procédurale (terrain, forêt, labyrinthe, donjon…) | JSON |
-| `.sepatine` | Patine : matière par graphe de nœuds et ses réglages simples (+ dossier `.patine` : ses images PNG) | JSON |
-| `.setrail` | Sillage : trajet enregistré ou généré (position, rotation, vitesse, entrées par tick) pour poursuites, PNJ, hélicoptères, caméras | JSON |
-| `.sesession` | Partie rejouable : état de départ, entrées et empreinte de l'état à chaque tick, pour reproduire un bug | JSON |
-| `.sesave` | Partie enregistrée par un joueur : scène, état des scripts, données du jeu, titre et temps de jeu | JSON |
-| `.luau` | Script | Luau |
-=======
 | `.seproj` | Le projet : nom, scène de départ, filtre 2D, ressources, réglages en ligne et mobiles | TOML |
 | `.sescene` | Une scène : ses entités et leurs composants | JSON |
 | `.seprefab` | Un modèle d'entité à réutiliser, avec ses variantes | JSON |
 | `.seui` | Un écran d'interface : menu, score, pause | JSON |
 | `.semeta` | La fiche d'une image, d'un son ou d'un modèle : identifiant et réglages d'import | TOML |
 | `.sepak` | L'archive d'un jeu terminé | Zip |
->>>>>>> origin/chore/integration-lot-8
 
 ## Les images et les personnages
 
@@ -74,6 +49,7 @@ Garde tes fichiers dans Git, y compris les `.semeta`. Le dossier `.simpleengine/
 | `.seterrain`, `.serelief` | Un terrain sculpté ; un terrain avec arches et tunnels | JSON |
 | `.seworld` | Un grand monde découpé en tuiles | JSON |
 | `.seproc` | Un graphe de génération : forêt, donjon, labyrinthe | JSON |
+| `.sepatine` | Patine : matière par graphe de nœuds et ses réglages simples (+ dossier `.patine` : ses images PNG) | JSON |
 | `.sevehicle` | Un type de véhicule | TOML |
 | `.semat` | Des matériaux réels ajoutés par ton jeu | TOML |
 | `.setrail` | Un trajet enregistré, à rejouer | JSON |
