@@ -305,6 +305,9 @@ pub fn phone_options(game: &crate::game::GameSource) -> Result<NetOptions> {
     Ok(options)
 }
 
+/// Temps entre deux relevés d'images par seconde dans la console.
+const FPS_EVERY: Duration = Duration::from_secs(5);
+
 /// Nom d'un joueur qui n'en a pas choisi.
 fn visitor_name() -> String {
     let number = std::time::SystemTime::now()
@@ -1374,6 +1377,8 @@ struct NetApp {
     warmup: Option<Warmup>,
     background: bool,
     closed: Option<Rc<dyn Fn() -> bool>>,
+    /// Images montrées depuis le dernier relevé de la console.
+    fps: (Instant, u32),
     /// La partie suit le jeu en solo, dans la même fenêtre.
     follows_solo: bool,
 }
@@ -2091,6 +2096,18 @@ impl NetApp {
             }
             self.last_title = Instant::now();
         }
+        let (since, images) = &mut self.fps;
+        *images += 1;
+        let window = since.elapsed();
+        if window >= FPS_EVERY {
+            println!(
+                "{:.1} FPS — tick {} — {}",
+                f64::from(*images) / window.as_secs_f64(),
+                self.session.engine.tick_count(),
+                self.session.status()
+            );
+            self.fps = (Instant::now(), 0);
+        }
         if self.session.finished() {
             event_loop.exit();
         }
@@ -2335,6 +2352,7 @@ pub fn run_session(
         warmup: crate::warmup::like_a_phone().then(Warmup::default),
         background: false,
         closed,
+        fps: (Instant::now(), 0),
         follows_solo,
     };
     let user_dir = app.user_dir.clone();
