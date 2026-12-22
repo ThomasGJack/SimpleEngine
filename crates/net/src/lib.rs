@@ -23,6 +23,7 @@ pub mod compress;
 #[cfg(feature = "native")]
 pub mod config;
 pub mod delta;
+pub mod environment;
 pub mod error;
 pub mod idhash;
 pub mod interest;
@@ -62,6 +63,7 @@ pub use config::{
     BrainLearningConfig, ModsServerConfig, PlayerSave, RespawnMode, SERVER_CONFIG_EXTENSION,
     SERVER_CONFIG_VERSION, ServerConfig, WebConfig,
 };
+pub use environment::{EnvironmentState, EnvironmentWatch, environment_of, write_environment};
 pub use error::NetError;
 pub use interest::{InterestLayer, NetAudible, ViewPoint};
 pub use interpolation::{InterpolationBuffer, NetPose, ServerClock, SmoothingSettings};

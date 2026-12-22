@@ -29,12 +29,13 @@ use glam::Vec3;
 use se_command::{EntityId, Signal, Signals};
 use se_core::{Engine, FixedStep};
 use se_ecs::{
-    Environment, Heat, HeatSource, HeatState, LiquidTank, RealMaterial, RoomAir, SmokeFire, Spray,
-    SprayAgent, Transform3d,
+    Environment, Heat, HeatSource, HeatState, LiquidTank, LivingSky, RealMaterial, RoomAir,
+    SmokeFire, Spray, SprayAgent, Transform3d,
 };
 use se_liquid::LiquidReport;
 use se_matter::{AIR_OXYGEN, Library, STEFAN_BOLTZMANN, Thermal};
 use se_physics::{Collider3d, Physics3d, RayQuery3d};
+use se_sky::SkyNow;
 use se_wind::WindField;
 
 pub use authoring::{
@@ -137,11 +138,14 @@ struct Air {
     kelvin: f64,
     oxygen: f64,
     wind: [f32; 2],
-    rain: f64,
 }
 
 struct Rooms {
     outside: Air,
+    /// Pluie (kg/(m².s)) de la météo générale.
+    rain: f64,
+    /// Ciel vivant (phase 159) : la pluie dépend du lieu.
+    sky: Option<(LivingSky, Environment)>,
     /// Vent réel de la scène (phase 158) : abris et ventilateurs compris.
     field: Option<WindField>,
     rooms: Vec<(Entity, Vec3, RoomAir)>,
@@ -149,13 +153,19 @@ struct Rooms {
 
 impl Rooms {
     fn read(world: &mut World) -> Self {
-        let mut environments = world.query::<&Environment>();
-        let environment = environments.iter(world).next().copied();
+        let mut environments = world.query::<(&Environment, Option<&LivingSky>)>();
+        let (environment, sky) = environments
+            .iter(world)
+            .next()
+            .map_or((None, None), |(e, sky)| (Some(*e), sky.cloned()));
         let outside = Air {
-            kelvin: environment.map_or(f64::from(Heat::ROOM), |e| f64::from(e.air_temperature())),
+            kelvin: match (&sky, environment) {
+                (Some(sky), _) => 273.15 + f64::from(sky.temperature),
+                (None, Some(e)) => f64::from(e.air_temperature()),
+                (None, None) => f64::from(Heat::ROOM),
+            },
             oxygen: AIR_OXYGEN,
             wind: environment.map_or([0.0; 2], |e| e.wind),
-            rain: environment.map_or(0.0, |e| f64::from(e.rain_rate())),
         };
         let mut query = world.query::<(Entity, &RoomAir, &Transform3d)>();
         let mut rooms: Vec<_> = query
@@ -166,6 +176,8 @@ impl Rooms {
         let field = world.get_resource::<WindField>().cloned();
         Self {
             outside,
+            rain: environment.map_or(0.0, |e| f64::from(e.rain_rate())),
+            sky: sky.zip(environment),
             field,
             rooms,
         }
@@ -175,6 +187,22 @@ impl Rooms {
         self.rooms
             .iter()
             .position(|(_, at, r)| r.contains(*at, point))
+    }
+
+    /// Pluie (kg/(m².s)) qui tombe en `point` : aucune dans une pièce.
+    fn rain(&self, point: Vec3) -> f64 {
+        if self.index(point).is_some() {
+            return 0.0;
+        }
+        let Some((sky, env)) = &self.sky else {
+            return self.rain;
+        };
+        let here = SkyNow::new(sky, env).sample(point.x.into(), point.z.into());
+        if here.snowing {
+            0.0
+        } else {
+            f64::from(here.rain) / 3600.0
+        }
     }
 
     fn air(&self, point: Vec3) -> Air {
@@ -190,7 +218,6 @@ impl Rooms {
                     kelvin: f64::from(room.temperature),
                     oxygen: f64::from(room.oxygen),
                     wind,
-                    rain: 0.0,
                 }
             },
         )
@@ -1028,7 +1055,7 @@ fn advance(a: &Active, rooms: &Rooms, dt: f64) -> (HeatState, solid::Burn) {
             .count();
         source = Some(plain_source(s, hit as f64));
     }
-    let rain = rooms.air(a.thing.block.center).rain;
+    let rain = rooms.rain(a.thing.block.center);
     if rain > 0.0 {
         for side in a.grid.sides() {
             let up = (a.thing.block.rotation * side.normal()).y;

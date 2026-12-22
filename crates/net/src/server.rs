@@ -50,6 +50,7 @@ use crate::bots::BotBrain;
 use crate::compress::PacketCodec;
 use crate::config::RespawnMode;
 use crate::delta::{self, DELTA_HEADER_BYTES};
+use crate::environment::{EnvironmentWatch, environment_of};
 use crate::idhash::IdMap;
 use crate::interest::{InterestLayer, NetAudible, ViewPoint};
 use crate::interpolation::NetPose;
@@ -520,28 +521,6 @@ struct Tracked {
     anchor: Vec2,
 }
 
-/// La date n'est plus celle que chaque client a calculée depuis le dernier envoi (phase 162).
-fn date_departs(
-    last: Option<se_ecs::YearClock>,
-    now: Option<se_ecs::YearClock>,
-    elapsed: f32,
-) -> bool {
-    match (last, now) {
-        (None, None) => false,
-        (Some(last), Some(now)) => {
-            let passed = if last.seconds_per_day > 0.0 {
-                f64::from(elapsed / last.seconds_per_day)
-            } else {
-                0.0
-            };
-            last.seconds_per_day != now.seconds_per_day
-                || last.latitude != now.latitude
-                || (now.day - last.day - passed).abs() > 0.5
-        }
-        _ => true,
-    }
-}
-
 impl Tracked {
     /// À garder pour un spectateur de la cellule `cell`.
     fn near(&self, cell: Cell) -> bool {
@@ -822,7 +801,7 @@ pub struct NetServer {
     /// Phase 38 : sockets des joueurs navigateur (leur runtime vit avec le serveur).
     web: web::WebSockets,
     /// Dernier environnement envoyé et ticks depuis (phase 22).
-    environment_sent: Option<(se_ecs::Environment, Option<Box<se_ecs::LivingSky>>, u32)>,
+    environment_sent: Option<EnvironmentWatch>,
     /// Phase 36 : chat et voix reçus des joueurs, lus par `se_chat` / `se_voice`.
     social: SocialInbox,
     /// Phase 100 : messages fiables gardés pour entraîner le dictionnaire zstd.
@@ -967,17 +946,6 @@ fn set_pose(world: &mut World, entity: Entity, pose: &NetPose) {
     } else if let Some(mut t) = world.get_mut::<Transform>(entity) {
         *t = pose.transform;
     }
-}
-
-/// `Environment` du monde et son ciel vivant (phase 159).
-fn environment_of(
-    world: &mut World,
-) -> Option<(se_ecs::Environment, Option<Box<se_ecs::LivingSky>>)> {
-    world
-        .query::<(&se_ecs::Environment, Option<&se_ecs::LivingSky>)>()
-        .iter(world)
-        .next()
-        .map(|(env, sky)| (*env, sky.cloned().map(Box::new)))
 }
 
 impl NetServer {
@@ -1587,47 +1555,18 @@ impl NetServer {
     /// [`ENVIRONMENT_RESYNC_TICKS`] ticks. À appeler après chaque tick (`step` = durée d'un
     /// tick en secondes). Renvoie `true` si un envoi a eu lieu.
     pub fn sync_environment(&mut self, world: &mut World, step: f32) -> bool {
-        let Some((env, sky)) = environment_of(world) else {
+        let Some(state) = environment_of(world) else {
             self.environment_sent = None;
             return false;
         };
-        let due = match &mut self.environment_sent {
-            Some((last, last_sky, ticks)) => {
-                *ticks += 1;
-                let changed = last.weather != env.weather
-                    || last.season != env.season
-                    || last.wind != env.wind
-                    || last.gusts != env.gusts
-                    || last.roughness != env.roughness
-                    || last.day_length != env.day_length
-                    || date_departs(last.year, env.year, *ticks as f32 * step)
-                    // Avec une date, la neige vient du climat du serveur : le client l'attend.
-                    || (last.snow - env.snow).abs() > if env.year.is_some() { 0.03 } else { 0.1 }
-                    // Heure changée à la main (pas seulement avancée).
-                    || {
-                        let expected = *ticks as f32 * step * 24.0
-                            / last.day_length.max(1e-3);
-                        let delta = (env.time_of_day - last.time_of_day - expected).rem_euclid(24.0);
-                        last.day_length > 0.0 && delta.min(24.0 - delta) > 0.05
-                            || last.day_length <= 0.0 && last.time_of_day != env.time_of_day
-                    };
-                // Phase 159 : le ciel que chaque client a dû calculer depuis le dernier envoi.
-                if let Some(sky) = last_sky {
-                    sky.advance(step, &env);
-                }
-                let other_sky = match (&last_sky, &sky) {
-                    (Some(expected), Some(sky)) => sky.departs_from(expected),
-                    (None, None) => false,
-                    _ => true,
-                };
-                changed || other_sky || *ticks >= ENVIRONMENT_RESYNC_TICKS
-            }
-            None => true,
-        };
+        let due = self.environment_sent.as_mut().is_none_or(|sent| {
+            sent.departs(&state, step) || sent.ticks() >= ENVIRONMENT_RESYNC_TICKS
+        });
         if due {
-            self.environment_sent = Some((env, sky.clone(), 0));
+            self.environment_sent = Some(EnvironmentWatch::new(state.clone()));
+            let (environment, sky) = state;
             self.broadcast(&ServerMessage::Environment {
-                environment: env,
+                environment,
                 tick: self.tick(),
                 sky,
             });

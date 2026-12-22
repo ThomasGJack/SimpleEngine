@@ -18,6 +18,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use glam::Vec2;
+use se_ecs::{Environment, LivingSky, WeatherSystem, WeatherSystemKind};
 use se_net::{ClientOptions, ClientState, MoveInput, NetClient, ServerConfig};
 use se_shard::ClusterMap;
 use server::cluster::LockstepCluster;
@@ -164,6 +165,21 @@ fn real_client_crosses_border() {
     for game in &mut cluster.zones {
         game.net.spawn_bots(&mut game.engine.world, 3);
     }
+    // Un orage qui passe, réglé dans la première zone ; la troisième tourne depuis bien plus
+    // longtemps que les autres (ses ticks n'ont rien à voir avec les leurs).
+    let mut sky = LivingSky::default();
+    sky.add(WeatherSystem::of_kind(
+        WeatherSystemKind::Storm,
+        [-2000.0, 0.0],
+    ));
+    let wind = Environment {
+        wind: [8.0, 2.0],
+        ..Environment::default()
+    };
+    cluster.zones[0].engine.world.spawn((wind, sky));
+    for _ in 0..300 {
+        cluster.zones[2].tick();
+    }
     let addr = cluster.zones[0].net.local_addr().unwrap();
     // Chaque zone tourne un demi-tick après la précédente, comme des serveurs séparés : le
     // client transféré se présente avant que son état soit arrivé.
@@ -182,6 +198,8 @@ fn real_client_crosses_border() {
     let mut frames = 0u32;
     let mut servers = Vec::new();
     let mut saw_ghost = false;
+    let mut screen = se_core::Engine::new(20.0).unwrap();
+    let mut weather: Option<(f64, [f32; 2], Instant)> = None;
     loop {
         std::thread::sleep(Duration::from_millis(4));
         for game in &mut cluster.zones {
@@ -196,6 +214,29 @@ fn real_client_crosses_border() {
             MoveInput::default()
         };
         client.update(dt, input);
+        client.sync_world(&mut screen.world, &screen.registry);
+        screen.advance(dt);
+        if let Some((env, Some(sky))) = se_net::environment_of(&mut screen.world) {
+            if let Some((clock, drift, at)) = weather {
+                let passed = at.elapsed().as_secs_f64();
+                let jump = (sky.clock - clock - passed).abs();
+                assert!(
+                    jump < 0.35,
+                    "le ciel saute de {jump:.2} s, transferts {}",
+                    client.transfers()
+                );
+                let period = Environment::GUST_PERIOD;
+                let gone = (env.wind_drift[0] - drift[0] - 8.0 * passed as f32).rem_euclid(period);
+                assert!(
+                    gone.min(period - gone) < 8.0 * 0.35,
+                    "les rafales sautent de {gone} m, transferts {}",
+                    client.transfers()
+                );
+            }
+            weather = Some((sky.clock, env.wind_drift, Instant::now()));
+        } else {
+            assert!(weather.is_none(), "le ciel a disparu");
+        }
         if client.state() == &ClientState::Connected && displayed(&client).is_some() {
             connected = true;
         }
@@ -272,7 +313,89 @@ fn real_client_crosses_border() {
         vec![2],
         "le joueur appartient à la zone est seulement"
     );
+    assert!(weather.is_some(), "aucun ciel reçu");
     client.disconnect();
+}
+
+/// Phase 159 : une seule météo pour tout le monde, quelle que soit la zone où on la règle.
+#[test]
+fn every_zone_has_the_same_sky() {
+    let map = ClusterMap::strips(3, 40.0, 40.0).unwrap();
+    let mut cluster = LockstepCluster::new(map, &base_config(5.0)).unwrap();
+    // La zone du milieu n'a pas d'environnement, celle de l'est en a un autre.
+    let year = Some(se_ecs::YearClock {
+        seconds_per_day: 2.0,
+        ..se_ecs::YearClock::default()
+    });
+    cluster.zones[0].engine.world.spawn((
+        se_ecs::EntityId(9000),
+        Environment {
+            year,
+            ..Environment::default()
+        },
+        se_ecs::Climate::default(),
+    ));
+    cluster.zones[2]
+        .engine
+        .world
+        .spawn((se_ecs::EntityId(9000), Environment::default()));
+    let weather = |cluster: &mut LockstepCluster| {
+        let mut out = Vec::new();
+        for game in &mut cluster.zones {
+            out.push(se_net::environment_of(&mut game.engine.world).unwrap());
+        }
+        out
+    };
+    let agree = |all: &[se_net::EnvironmentState]| {
+        for (env, sky) in &all[1..] {
+            let (first, first_sky) = &all[0];
+            assert_eq!(env.weather, first.weather);
+            assert_eq!(env.wind, first.wind);
+            assert_eq!(env.season, first.season);
+            assert!((env.snow - first.snow).abs() < 0.05);
+            let day = |e: &Environment| e.year.unwrap().day;
+            assert!((day(env) - day(first)).abs() < 0.1);
+            match (sky, first_sky) {
+                (Some(a), Some(b)) => assert!(!a.departs_from(b), "{a:?} {b:?}"),
+                (a, b) => assert_eq!(a, b),
+            }
+        }
+    };
+    for _ in 0..5 {
+        cluster.step();
+    }
+    agree(&weather(&mut cluster));
+
+    // Un orage réglé à l'est, par le même chemin que les outils.
+    let world = &mut cluster.zones[2].engine.world;
+    let mut query =
+        world.query_filtered::<bevy_ecs::entity::Entity, bevy_ecs::query::With<Environment>>();
+    let entity = query.single(world).unwrap();
+    let mut sky = LivingSky::default();
+    sky.add(WeatherSystem::of_kind(
+        WeatherSystemKind::Storm,
+        [500.0, 0.0],
+    ));
+    world.entity_mut(entity).insert(sky);
+    world.get_mut::<Environment>(entity).unwrap().wind = [12.0, 0.0];
+    for _ in 0..3 {
+        cluster.step();
+    }
+    let all = weather(&mut cluster);
+    agree(&all);
+    assert_eq!(all[0].0.wind, [12.0, 0.0]);
+    assert_eq!(all[0].1.as_ref().unwrap().systems.len(), 1);
+
+    // Dix jours de climat : les zones restent d'accord sans se renvoyer la météo en boucle.
+    let before = cluster.host.hub.bytes();
+    let ticks = 400;
+    for _ in 0..ticks {
+        cluster.step();
+        agree(&weather(&mut cluster));
+    }
+    let per_tick = (cluster.host.hub.bytes() - before) / ticks;
+    println!("lien entre zones : {per_tick} octets par tick");
+    assert!(per_tick < 600, "{per_tick} octets par tick");
 }
 
 fn tool(

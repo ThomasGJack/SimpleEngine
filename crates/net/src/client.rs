@@ -15,7 +15,6 @@ use std::net::{SocketAddr, UdpSocket};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use bevy_ecs::entity::Entity;
-use bevy_ecs::query::With;
 use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use renet2::RenetClient;
@@ -366,8 +365,10 @@ pub struct NetClient {
     environment: Option<se_ecs::Environment>,
     /// Ciel vivant reçu avec l'environnement (phase 159).
     living_sky: Option<Box<se_ecs::LivingSky>>,
-    /// Tick serveur de `environment`.
-    environment_tick: u32,
+    /// Tick de `environment`, recalé comme ceux des instantanés.
+    environment_tick: i64,
+    /// `environment` est arrivé avant le recalage des ticks d'un nouveau shard.
+    environment_early: bool,
     environment_pending: bool,
     /// Phase 36 : messages de chat riches et trames de voix reçus, pas encore lus.
     social: SocialInbox,
@@ -527,6 +528,7 @@ impl NetClient {
             environment: None,
             living_sky: None,
             environment_tick: 0,
+            environment_early: false,
             environment_pending: false,
             update: None,
             reconnect_since: None,
@@ -1194,6 +1196,8 @@ impl NetClient {
                     self.clock = ServerClock::default();
                     self.last_snapshot_tick = 0;
                     self.tick_offset = 0;
+                    self.environment = None;
+                    self.environment_pending = false;
                     self.pending.clear();
                     self.input_seq = 0;
                     self.predicted = None;
@@ -1307,7 +1311,8 @@ impl NetClient {
                 sky,
             } => {
                 self.environment = Some(environment);
-                self.environment_tick = tick;
+                self.environment_tick = i64::from(tick) + self.tick_offset;
+                self.environment_early = self.rebase_ticks;
                 self.living_sky = sky;
                 self.environment_pending = true;
             }
@@ -1462,7 +1467,11 @@ impl NetClient {
                 .last_snapshot_at
                 .map_or(1.0, |at| at.elapsed().as_secs_f64() * self.tick_rate());
             let expected = i64::from(self.last_snapshot_tick) + (elapsed.round() as i64).max(1);
-            self.tick_offset = expected - i64::from(snapshot.tick);
+            let offset = expected - i64::from(snapshot.tick);
+            if std::mem::take(&mut self.environment_early) {
+                self.environment_tick += offset - self.tick_offset;
+            }
+            self.tick_offset = offset;
         }
         let mapped = (i64::from(snapshot.tick) + self.tick_offset).clamp(0, i64::from(u32::MAX));
         let snapshot_tick = mapped as u32;
@@ -1702,42 +1711,48 @@ impl NetClient {
     /// Recopie l'environnement reçu dans le monde (une entité `Environment`, créée au
     /// besoin) ; ensuite le moteur l'avance seul à chaque tick.
     fn apply_environment(&mut self, world: &mut World) {
+        // Ticks d'un nouveau shard pas encore recalés : l'instant du message est inconnu.
+        if self.environment_early {
+            return;
+        }
         let Some(env) = self.environment else {
             return;
         };
-        // Rafales : placées par le tick affiché, donc au même endroit chez tous les joueurs et
-        // d'accord avec les objets qu'elles poussent (phase 158).
-        let drift = self.display_tick().map(|tick| {
-            env.drift_after((tick - f64::from(self.environment_tick)) / self.tick_rate())
-        });
-        if !std::mem::take(&mut self.environment_pending) {
-            if let Some(drift) = drift
-                && let Some(mut current) = world
-                    .query::<&mut se_ecs::Environment>()
-                    .iter_mut(world)
-                    .next()
-            {
-                current.wind_drift = drift;
-            }
+        // Rafales et ciel : placés par le tick affiché, donc au même endroit chez tous les
+        // joueurs et d'accord avec les objets qu'ils poussent (phases 158 et 159).
+        let age = self
+            .display_tick()
+            .map(|tick| (tick - self.environment_tick as f64) / self.tick_rate());
+        let drift = age.map(|age| env.drift_after(age));
+        let sky_now = |sky: &se_ecs::LivingSky| {
+            let mut sky = sky.clone();
+            sky.advance(age.unwrap_or(0.0) as f32, &env);
+            sky
+        };
+        if std::mem::take(&mut self.environment_pending) {
+            let env = se_ecs::Environment {
+                wind_drift: drift.unwrap_or(env.wind_drift),
+                ..env
+            };
+            let sky = self.living_sky.as_deref().map(|sky| Box::new(sky_now(sky)));
+            crate::write_environment(world, (env, sky));
             return;
         }
-        let env = se_ecs::Environment {
-            wind_drift: drift.unwrap_or(env.wind_drift),
-            ..env
+        let (Some(drift), Some(age)) = (drift, age) else {
+            return;
         };
-        let mut query = world.query_filtered::<Entity, With<se_ecs::Environment>>();
-        let known = query.iter(world).next();
-        let entity = known.unwrap_or_else(|| {
-            world
-                .spawn(se_ecs::Name("environnement (serveur)".to_owned()))
-                .id()
-        });
-        let mut entity = world.entity_mut(entity);
-        entity.insert(env);
-        match &self.living_sky {
-            Some(sky) => entity.insert((**sky).clone()),
-            None => entity.remove::<se_ecs::LivingSky>(),
+        let mut query = world.query::<(&mut se_ecs::Environment, Option<&mut se_ecs::LivingSky>)>();
+        let Some((mut current, shown)) = query.iter_mut(world).next() else {
+            return;
         };
+        current.wind_drift = drift;
+        // Un jeu figé un moment (fenêtre déplacée, machine chargée) reprend l'heure du ciel.
+        if let (Some(sky), Some(mut shown)) = (self.living_sky.as_deref(), shown)
+            && (sky.clock + age * f64::from(sky.speed) - shown.clock).abs()
+                > 0.25 * f64::from(sky.speed.max(1.0))
+        {
+            *shown = sky_now(sky);
+        }
     }
 
     /// Recopie les entités répliquées dans `world` (monde miroir pour le rendu) : apparitions,

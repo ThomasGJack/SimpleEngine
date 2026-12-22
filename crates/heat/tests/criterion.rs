@@ -343,3 +343,49 @@ fn a_wall_shelters_a_fire_from_the_wind() {
     println!("derrière le mur {behind:.2} m/s, à découvert {open:.2} m/s");
     assert!(open > 3.0 && behind.abs() < open / 3.0);
 }
+
+/// Phase 159 : la pluie d'un orage refroidit ce qui est dessous, pas ce qui est à côté.
+#[test]
+fn a_storm_rains_only_on_what_is_under_it() {
+    let mut s = Scene::new();
+    let env = se_ecs::Environment::default();
+    let mut sky = se_ecs::LivingSky {
+        temperature: 12.0,
+        ..se_ecs::LivingSky::default()
+    };
+    sky.add(se_ecs::WeatherSystem {
+        velocity: Some([0.0, 0.0]),
+        ..se_ecs::WeatherSystem::of_kind(se_ecs::WeatherSystemKind::Storm, [0.0, 0.0])
+    });
+    sky.advance(1800.0, &env);
+    let now = se_sky::SkyNow::new(&sky, &env);
+    // Le cœur d'une averse de l'orage, et un lieu sec.
+    let under = now
+        .cells(glam::DVec2::ZERO, 3000.0)
+        .into_iter()
+        .max_by(|a, b| a.rain.total_cmp(&b.rain))
+        .unwrap()
+        .center;
+    assert!(now.sample(under.x, under.y).rain > 10.0);
+    assert_eq!(now.sample(under.x, 20_000.0).rain, 0.0);
+    s.0.world.spawn((env, sky));
+    let places = [
+        [under.x as f32, 1.0, under.y as f32],
+        [under.x as f32, 1.0, 20_000.0],
+    ];
+    let mut left = [0.0; 2];
+    for (i, at) in places.into_iter().enumerate() {
+        let id = s.block(i as u64 + 1, "steel", at, [0.3, 0.01, 0.3]);
+        s.heat(HeatRequest {
+            id: Some(id),
+            start_celsius: Some(300.0),
+            ..HeatRequest::default()
+        });
+    }
+    s.seconds(120.0);
+    for (i, left) in left.iter_mut().enumerate() {
+        *left = s.get(EntityId(i as u64 + 1)).unwrap().temperature;
+    }
+    println!("sous la pluie {:.1} K, au sec {:.1} K", left[0], left[1]);
+    assert!(left[0] < left[1] - 2.0, "{left:?}");
+}
