@@ -20,6 +20,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Modifié
 - **Grandes scènes plus fluides au démarrage (phase 105).** La fusion du décor lointain se fait sur d'autres fils pendant que le jeu continue, et le tri des objets est réparti sur les cœurs du processeur.
+- **Site et wiki mis à jour avec le lot 4** : liens vers les pages pour débutants (Créer son jeu de zéro, trois tutoriels, Ça ne marche pas) dans la section Documentation du site ; wiki republié.
 - Client : une touche utilisée par le jeu ne sert plus de raccourci à la fenêtre (Espace ne met plus en pause un jeu où l'on saute avec Espace).
 - **Phase 148 — zstd en Rust.** La compression des paquets réseau, des textures et des archives `.sepak` n'utilise plus la bibliothèque C mais un codec en Rust (`crates/zstd`, codec `structured-zstd`), y compris dans `zip`. Même format et mêmes tailles : les jeux déjà distribués et les fichiers existants restent lisibles. Les bibliothèques de chiffrement `ring` et `aws-lc` restent, faute d'équivalent Rust assez éprouvé (`docs/decisions.md`).
 - **Phase 148 — briques non Rust sous contrôle.** `docs/briques-non-rust.toml` liste chaque brique non Rust autorisée et sa raison ; un test lancé par la CI refuse toute brique hors liste.
