@@ -69,7 +69,8 @@ pub(super) struct Replicator<'a> {
 }
 
 /// Distance (m) servie par les instantanés : ils n'écrivent une position qu'à ± 256 m de leur
-/// origine. Plus loin, une entité de grande portée garde la dernière pose exacte reçue.
+/// origine. Plus loin, une entité garde la dernière pose exacte reçue : grande portée, ou cellules
+/// d'intérêt plus larges que cela.
 pub(super) const SNAPSHOT_RANGE: f32 = 250.0;
 
 fn in_snapshot_range(position: Vec2, origin: Vec2) -> bool {
@@ -493,7 +494,7 @@ impl Replicator<'_> {
             let Some(t) = self.tracked.get(net_id) else {
                 continue;
             };
-            if t.reach > 0 && !in_snapshot_range(t.position, origin) {
+            if !in_snapshot_range(t.position, origin) {
                 known.sent = None;
                 continue;
             }
@@ -718,7 +719,7 @@ impl Replicator<'_> {
             let Some(t) = self.tracked.get(net_id) else {
                 continue;
             };
-            if t.reach > 0 && !in_snapshot_range(t.position, origin) {
+            if !in_snapshot_range(t.position, origin) {
                 known.sent = None;
                 continue;
             }

@@ -640,3 +640,28 @@ fn a_warm_object_keeps_its_temperature_when_its_matter_changes() {
     scene.seconds(0.1);
     assert!(scene.get(id).is_none(), "le feu brûle sans matière");
 }
+
+/// Une source s'éteint seule au bout de `seconds` : un script qui l'arrête ensuite continue.
+#[test]
+fn stopping_a_source_that_is_already_out_is_not_an_error() {
+    let mut scene = Scene::new();
+    let id = scene.block(1, "acier", [0.0, 1.0, 0.0], [0.2; 3]);
+    let stop = HeatRequest {
+        id: Some(id),
+        stop: true,
+        ..HeatRequest::default()
+    };
+    scene.heat(HeatRequest {
+        id: Some(id),
+        watts: Some(100.0),
+        ..HeatRequest::default()
+    });
+    scene.heat(stop.clone());
+    scene.heat(stop.clone());
+    let plan = heat_command(&mut scene.0.world, &stop).unwrap();
+    assert!(
+        plan.summary.contains("déjà sans source"),
+        "{}",
+        plan.summary
+    );
+}

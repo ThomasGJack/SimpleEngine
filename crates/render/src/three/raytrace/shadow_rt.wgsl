@@ -35,13 +35,11 @@ fn mask_blocked(origin: vec3<f32>, d: vec3<f32>, t_max: f32, mask: u32) -> bool 
 //#transmission
 
 fn rt_shadow_ray(origin: vec3<f32>, d: vec3<f32>) -> vec3<f32> {
-    if mask_blocked(origin, d, 2000.0, 0x01u) {
-        return vec3<f32>(0.0);
-    }
-    return light_through(origin, d, 2000.0);
+    return light_past(origin, d, 2000.0);
 }
 
-fn rt_shadow(p: vec3<f32>, n_dot_l: f32, pixel: vec2<f32>) -> vec3<f32> {
+// `footprint` : dérivées de `p` à l'écran.
+fn rt_shadow(p: vec3<f32>, n_dot_l: f32, pixel: vec2<f32>, footprint: mat2x3<f32>) -> vec3<f32> {
     let dir = -normalize(scene.light_dir.xyz);
     // Départ décollé de la surface (plus sur les faces rasantes) : pas d'auto-ombrage.
     let origin = p + dir * (0.02 + 0.08 * (1.0 - clamp(n_dot_l, 0.0, 1.0)));
@@ -55,8 +53,8 @@ fn rt_shadow(p: vec3<f32>, n_dot_l: f32, pixel: vec2<f32>) -> vec3<f32> {
     let spin = fract(noise + rt_shadow_params.z * 0.618034);
     // Départs répartis dans la surface vue par le pixel : d'un seul point par pixel, l'ombre d'un
     // objet plus fin que lui (poteau, câble) sortait en tirets. Bornés pour les vues rasantes.
-    let dx = dpdx(p);
-    let dy = dpdy(p);
+    let dx = footprint[0];
+    let dy = footprint[1];
     let across = dx * min(1.0, 0.5 / max(length(dx), 1e-6));
     let along = dy * min(1.0, 0.5 / max(length(dy), 1e-6));
     var lit = vec3<f32>(0.0);
@@ -84,7 +82,7 @@ fn rt_lamp_shadow(shape: u32, center: vec3<f32>, p: vec3<f32>, n: vec3<f32>, sal
     let origin = p + n * (0.004 + 0.0015 * distance(p, scene.camera_pos.xyz));
     let count = max(u32(rt_shadow_params.y), 1u);
     let q = bitcast<vec3<u32>>(p);
-    var h = q.x * 747796405u ^ q.y * 2891336453u ^ q.z * 277803737u ^ (salt * 9277u);
+    var h = (q.x * 747796405u) ^ (q.y * 2891336453u) ^ (q.z * 277803737u) ^ (salt * 9277u);
     h = (h ^ (h >> 16u)) * 73244475u;
     h = (h ^ (h >> 16u)) * 73244475u;
     h = h ^ (h >> 16u);
@@ -102,10 +100,7 @@ fn rt_lamp_shadow(shape: u32, center: vec3<f32>, p: vec3<f32>, n: vec3<f32>, sal
 }
 
 fn rt_lamp_ray(origin: vec3<f32>, d: vec3<f32>, t_max: f32) -> vec3<f32> {
-    if mask_blocked(origin, d, t_max, 0x01u) {
-        return vec3<f32>(0.0);
-    }
-    return light_through(origin, d, t_max);
+    return light_past(origin, d, t_max);
 }
 
 fn rt_misses_animated() -> bool {

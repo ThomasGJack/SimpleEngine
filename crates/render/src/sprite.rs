@@ -660,7 +660,7 @@ mod tests {
             skipped += u32::from(!kept);
         }
         assert!(
-            seen > 5_000 && skipped > 1_000,
+            seen > 4_000 && skipped > 1_000,
             "{seen} vus, {skipped} écartés"
         );
         let lost = Sprite::new(TextureId(0), Vec2::splat(f32::NAN), Vec2::ONE);

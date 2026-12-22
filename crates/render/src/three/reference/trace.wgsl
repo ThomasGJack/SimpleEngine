@@ -330,7 +330,56 @@ struct Point {
     shading: u32,
     opacity: f32,
     ior: f32,
+    // Vernis posé sur la surface : force, rugosité et normale, sans le relief du dessous.
+    coat: f32,
+    coat_roughness: f32,
+    smooth_normal: vec3<f32>,
 };
+
+// Cartes d'une matière, à la suite des sommets dans `geometry` : premier mot des détails de
+// sommets, trois textures (premier texel, largeur, hauteur), puis `places`, `factors`, `glow` et
+// `finish` de `Material` (pbr.wgsl).
+fn map_row(block: u32, row: u32) -> vec4<f32> {
+    let b = block + 10u + 4u * row;
+    return bitcast<vec4<f32>>(vec4<u32>(geometry[b], geometry[b + 1u], geometry[b + 2u], geometry[b + 3u]));
+}
+
+// Image `map` (0 couleur, 1 relief, 2 surface, 3 émission) ; `none` si elle n'existe pas.
+fn map_sample(block: u32, map: u32, color: vec4<u32>, uv: vec2<f32>, uv1: vec2<f32>, none: vec4<f32>) -> vec4<f32> {
+    var tex = color;
+    if map > 0u {
+        let b = block + 3u * map - 2u;
+        tex = vec4<u32>(geometry[b], geometry[b + 1u], geometry[b + 2u], 0u);
+    }
+    if tex.y == 0u {
+        return none;
+    }
+    let u = map_row(block, 2u * map);
+    let at = vec3<f32>(select(uv, uv1, u.w > 0.5), 1.0);
+    return sample_texture(tex, vec2<f32>(dot(u.xyz, at), dot(map_row(block, 2u * map + 1u).xyz, at)));
+}
+
+// Détail d'un sommet : tangente (w : sens), couleur, second jeu de coordonnées.
+struct DetailVertex {
+    tangent: vec4<f32>,
+    color: vec4<f32>,
+    uv: vec2<f32>,
+};
+
+fn load_detail(mesh: vec4<u32>, block: u32, corner: u32) -> DetailVertex {
+    let b = geometry[block] + geometry[mesh.y + corner] * 4u;
+    let packed = geometry[b];
+    let e = vec2<f32>(vec2<u32>(packed & 0x7fffu, (packed >> 15u) & 0x7fffu)) / 16383.0 - 1.0;
+    let z = 1.0 - abs(e.x) - abs(e.y);
+    let fold = max(-z, 0.0);
+    let t = vec3<f32>(e.x - select(-fold, fold, e.x >= 0.0), e.y - select(-fold, fold, e.y >= 0.0), z);
+    let c = unpack4x8unorm(geometry[b + 1u]);
+    return DetailVertex(
+        vec4<f32>(normalize(t), select(1.0, -1.0, ((packed >> 30u) & 1u) == 1u)),
+        c * c,
+        vec2<f32>(bitcast<f32>(geometry[b + 2u]), bitcast<f32>(geometry[b + 3u])),
+    );
+}
 
 fn surface_point(index: u32, triangle: u32, bary: vec2<f32>, dir: vec3<f32>) -> Point {
     let mesh = instances[index].mesh;
@@ -362,17 +411,47 @@ fn surface_point(index: u32, triangle: u32, bary: vec2<f32>, dir: vec3<f32>) -> 
         p.geometric = -p.geometric;
     }
     p.front = dot(p.geometric, dir) <= 0.0;
+    let raised = p.normal;
     if !p.front {
         p.geometric = -p.geometric;
         p.normal = -p.normal;
     }
+    p.smooth_normal = p.normal;
 
     let uv = a.uv * w + b.uv * bary.x + c.uv * bary.y;
     let tint = instances[index].tint;
     let tex = instances[index].texture;
     var tex_color = vec4<f32>(1.0);
-    if tex.y > 0u {
+    let block = tex.w;
+    if block == 0u && tex.y > 0u {
         tex_color = sample_texture(tex, uv);
+    }
+    var glow = vec4<f32>(0.0);
+    var factors = vec4<f32>(0.0);
+    var finish = vec4<f32>(0.0);
+    if block > 0u {
+        let da = load_detail(mesh, block, triangle * 3u);
+        let db = load_detail(mesh, block, triangle * 3u + 1u);
+        let dc = load_detail(mesh, block, triangle * 3u + 2u);
+        let uv1 = da.uv * w + db.uv * bary.x + dc.uv * bary.y;
+        factors = map_row(block, 8u);
+        glow = map_row(block, 9u);
+        finish = map_row(block, 10u);
+        tex_color = map_sample(block, 0u, tex, uv, uv1, vec4<f32>(1.0))
+            * (da.color * w + db.color * bary.x + dc.color * bary.y);
+        let surface_tex = map_sample(block, 2u, tex, uv, uv1, vec4<f32>(1.0));
+        factors = vec4<f32>(factors.x * surface_tex.b, factors.y * surface_tex.g, factors.zw);
+        glow = vec4<f32>(glow.rgb * map_sample(block, 3u, tex, uv, uv1, vec4<f32>(1.0)).rgb, glow.w);
+        if factors.z != 0.0 {
+            let bump = map_sample(block, 1u, tex, uv, uv1, vec4<f32>(0.5, 0.5, 1.0, 1.0)).xy * 2.0 - 1.0;
+            let t = da.tangent.xyz * w + db.tangent.xyz * bary.x + dc.tangent.xyz * bary.y;
+            let tw = vec3<f32>(dot(r0.xyz, t), dot(r1.xyz, t), dot(r2.xyz, t));
+            let mirror = select(1.0, -1.0, dot(cross(r0.xyz, r1.xyz), r2.xyz) < 0.0);
+            let side = cross(raised, tw) * da.tangent.w * mirror;
+            let xy = bump * factors.z;
+            let mapped = normalize(tw * xy.x + side * xy.y + raised * sqrt(max(1.0 - dot(bump, bump), 0.0)));
+            p.normal = select(-mapped, mapped, p.front);
+        }
     }
     var s: Surface;
     s.base_color = instances[index].base_color * tint * tex_color;
@@ -381,8 +460,26 @@ fn surface_point(index: u32, triangle: u32, bary: vec2<f32>, dir: vec3<f32>) -> 
     s.roughness = instances[index].params.y;
     s.opacity = 1.0;
     p.ior = 1.5;
+    if block > 0u {
+        s.emissive = glow.rgb;
+        s.metallic = factors.x;
+        s.roughness = factors.y;
+        p.ior = max(glow.w, 1.0001);
+        p.coat = finish.x;
+        p.coat_roughness = max(finish.y, BRDF_MIN_ROUGHNESS);
+        if finish.w < -1.5 {
+            p.shading = 5u;
+        } else if finish.z > 0.0 {
+            p.shading = 4u;
+            s.opacity = 1.0 - finish.z;
+        }
+        if finish.w > 0.0 {
+            s.base_color.a = step(finish.w, s.base_color.a);
+        }
+    }
     if (mesh.w & 2u) != 0u {
         let o = instances[index].material;
+        p.coat = 0.0;
         s.base_color = o.base_color * tint * tex_color;
         s.emissive = o.emissive.rgb;
         s.metallic = o.params.x;
@@ -1045,7 +1142,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
         if facing < 1e-3 {
             s.normal = normalize(s.normal + v * (1e-3 - facing));
         }
-        let veil = skip_alpha && !first.seen && s.shading != 4u && (instances[hit.instance].mesh.w & 1u) != 0u;
+        let veil = skip_alpha && !first.seen && s.shading != 4u && (instances[hit.instance].mesh.w & 17u) == 1u;
         if veil || (s.alpha < 1.0 && rand() >= s.alpha) {
             crossings += 1u;
             awaiting = false;
@@ -1151,6 +1248,22 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
 
         if bounce > max_bounces {
             break;
+        }
+        if s.coat > 0.0 {
+            // Vernis : le chemin suit soit son reflet, soit la surface qu'il recouvre, chacun
+            // compté à l'inverse de sa probabilité.
+            let c = brdf_view(vec3<f32>(0.0), 0.0, s.coat_roughness, max(dot(s.smooth_normal, v), 1e-3));
+            let shine = c.specular_albedo.x * s.coat;
+            let pick = clamp(shine / (shine + (1.0 - shine) * max(luminance(s.base), 0.05)), 0.1, 0.9);
+            if rand() < pick {
+                through *= s.coat / pick;
+                s.base = vec3<f32>(0.0);
+                s.metallic = 0.0;
+                s.roughness = s.coat_roughness;
+                s.normal = s.smooth_normal;
+            } else {
+                through *= (1.0 - shine) / (1.0 - pick);
+            }
         }
         let m = brdf_view(s.base, s.metallic, s.roughness, dot(s.normal, v));
         if cached && bounce > 0u && s.shading != 4u && s.roughness >= CACHE_ROUGHNESS && s.metallic < 0.5 {
@@ -1425,7 +1538,7 @@ fn light_pixel(id: vec2<u32>, turn: u32) {
     }
     let part = same / f32(count);
     // Matériau que les rayons ne connaissent qu'à peu près : la scène tramée reste.
-    let approximate = !center.glass && (instances[center.instance].mesh.w & 4u) != 0u;
+    let approximate = !center.glass && (instances[center.instance].mesh.w & 36u) != 0u;
     let mean_distance = select(0.0, reflected / max(reflected_t, 1e-6), reflected > 0.0);
     textureStore(diffuse_out, p, vec4<f32>(diffuse / same, select(-1.0, moments.x / same, lit)));
     textureStore(specular_out, p, vec4<f32>(specular / same, moments.y / same));

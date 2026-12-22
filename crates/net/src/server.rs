@@ -164,6 +164,10 @@ const MIN_READS_PER_THREAD: usize = 32;
 const FAR_POSE_TICKS: u32 = 5 * COMPONENT_CHECK_TICKS;
 /// Octets d'un objet dans une trame d'orientations, en moyenne.
 const TILT_BYTES: usize = 7;
+/// Frémissement d'un corps posé (m et degrés) : en dessous, il ne bouge pas. À 100 m du pivot,
+/// 0,005° font 9 mm, comme l'arrondi des instantanés.
+const QUIVER_METRES: f32 = 0.0002;
+const QUIVER_DEGREES: f32 = 0.005;
 /// Ticks sans déplacement avant qu'un avatar 3D passe « immobile » (200 ms à 20 Hz).
 pub const MOVING_HOLD_TICKS: u8 = 4;
 /// Surcoût estimé par paquet (UDP + IP + `netcode` + `renet2`), pour les mesures de débit.
@@ -516,6 +520,11 @@ struct Tracked {
     still_ticks: u8,
     /// A tourné pendant ce tick.
     turning: bool,
+    /// Pose 3D retenue pour juger l'arrêt : un corps posé frémit sans fin de quelques microns,
+    /// il doit quand même compter comme arrêté.
+    settled: Option<Transform3d>,
+    /// Dernière pose exacte choisie pour l'envoi.
+    posed: Option<Transform3d>,
     /// Dernière rotation complète et taille, pour un objet 3D.
     tilt: Option<(Vec3, Vec3)>,
     /// Penche ou change de taille : ticks depuis le dernier changement. `None` : jamais.
@@ -596,6 +605,8 @@ enum Reread {
     Same { posed: bool },
     Read {
         exact: bool,
+        /// Dernière pose exacte choisie pour l'envoi.
+        posed: Option<Transform3d>,
         components: SerializedComponents,
         /// Ce qui diffère du dernier envoi.
         change: Option<ComponentChange>,
@@ -714,6 +725,7 @@ fn reread(
     replication: &ReplicationRegistry,
     watched: &Watched<'_>,
     tracked: &Tracked,
+    wide: bool,
     far_away: bool,
 ) -> Reread {
     let first = tracked.components.is_empty();
@@ -734,6 +746,7 @@ fn reread(
     }
     let mut current =
         replication.serialize_watched(world, registry, watched, tracked.entity, false);
+    let mut posed = tracked.posed;
     // Phase 115 : un obstacle arrêté envoie une fois sa pose exacte. Les instantanés
     // l'arrondissent à 8 mm, assez pour que le client, prédit contre lui, bute un pas
     // plus tôt ou plus tard que le serveur. Un obstacle qui perd sa collision (brisé)
@@ -744,9 +757,16 @@ fn reread(
         || has_pose(&tracked.components)
         || tracked.tilting.is_some()
         || tracked.reach > 0
+        || wide
     {
+        // Un frémissement ne renvoie pas la pose.
+        let now = world.get::<Transform3d>(tracked.entity);
+        let quivers = matches!(
+            (&tracked.posed, now), (Some(old), Some(new)) if barely_moved(old, new)
+        );
         for name in ["Transform3d", "Transform"] {
-            let pose = if exact {
+            let pose = if exact && !(quivers && tracked.components.contains_key(name)) {
+                posed = now.copied();
                 registry.get(world, tracked.entity, name).ok().flatten()
             } else {
                 tracked.components.get(name).cloned()
@@ -760,6 +780,7 @@ fn reread(
         .then(|| ComponentChange::between(&tracked.components, &current));
     Reread::Read {
         exact,
+        posed,
         components: current,
         change,
     }
@@ -1396,8 +1417,13 @@ impl NetServer {
             };
             // Le lacet seul voyage déjà dans les instantanés.
             let now = (Vec3::new(pose.rotation.x, 0.0, pose.rotation.z), pose.scale);
-            let changed = t.tilt.is_some_and(|old| old != now);
-            t.tilt = Some(now);
+            // Comparée à la dernière orientation retenue : un mouvement lent finit par compter.
+            let changed = t.tilt.is_some_and(|old| {
+                old.1 != now.1 || (old.0 - now.0).abs().max_element() > QUIVER_DEGREES
+            });
+            if changed || t.tilt.is_none() {
+                t.tilt = Some(now);
+            }
             if changed {
                 let free = !self.links.parent.contains_key(net_id)
                     && !self.viewers.contains_key(net_id)
@@ -3043,9 +3069,17 @@ impl NetServer {
             let avatar_flag = if avatar { FLAG_AVATAR } else { 0 };
             match self.tracked.get_mut(&net_id) {
                 Some(entry) => {
-                    let moved_now = entry.position != transform.translation
-                        || entry.height != height
-                        || entry.fine != fine;
+                    let pose = world.get::<Transform3d>(entity);
+                    let quivers = matches!(
+                        (&entry.settled, pose), (Some(old), Some(new)) if barely_moved(old, new)
+                    );
+                    if !quivers {
+                        entry.settled = pose.copied();
+                    }
+                    let moved_now = !quivers
+                        && (entry.position != transform.translation
+                            || entry.height != height
+                            || entry.fine != fine);
                     entry.still_ticks = if moved_now {
                         0
                     } else {
@@ -3072,7 +3106,7 @@ impl NetServer {
                     entry.importance =
                         forced.unwrap_or_else(|| default_importance(is_player, entry.idle_ticks));
                     entry.entity = entity;
-                    entry.turning = entry.rotation != transform.rotation;
+                    entry.turning = !quivers && entry.rotation != transform.rotation;
                     entry.position = transform.translation;
                     entry.rotation = transform.rotation;
                     entry.height = height;
@@ -3104,6 +3138,8 @@ impl NetServer {
                             tilt: None,
                             tilting: None,
                             turning: false,
+                            settled: None,
+                            posed: None,
                             key,
                             cell,
                             layer,
@@ -3139,6 +3175,8 @@ impl NetServer {
         let tick = self.tick;
         // Portée au-delà des instantanés, zone d'intérêt ordinaire comprise.
         let far = reach_cells(replicate::SNAPSHOT_RANGE, self.grid.cell_size()) - ENTER_RADIUS;
+        // De grandes cellules (`aoi_cell_size`) font voir n'importe quel objet au-delà.
+        let wide = self.grid.cell_size() * (LEAVE_RADIUS + 1) as f32 > replicate::SNAPSHOT_RANGE;
         // Tout ce qui est écrit après cette ligne portera un tick plus récent.
         let read_at = world.increment_change_tick();
         let world: &World = world;
@@ -3154,8 +3192,17 @@ impl NetServer {
         let replication = &self.replication;
         // Lecture seule du monde : les fils se partagent les entités.
         let reads = se_core::par_map(&due, MIN_READS_PER_THREAD, |_, (net_id, tracked)| {
-            let far_away = tracked.reach > far && tick.wrapping_add(*net_id) % FAR_POSE_TICKS == 0;
-            reread(world, registry, replication, &watched, tracked, far_away)
+            let far_away =
+                (wide || tracked.reach > far) && tick.wrapping_add(*net_id) % FAR_POSE_TICKS == 0;
+            reread(
+                world,
+                registry,
+                replication,
+                &watched,
+                tracked,
+                wide,
+                far_away,
+            )
         });
         let ids: Vec<u32> = due.into_iter().map(|(net_id, _)| net_id).collect();
         for (net_id, read) in ids.into_iter().zip(reads) {
@@ -3166,9 +3213,11 @@ impl NetServer {
                 Reread::Same { posed } => tracked.read = Some((read_at, posed)),
                 Reread::Read {
                     exact,
+                    posed,
                     components,
                     change,
                 } => {
+                    tracked.posed = posed;
                     tracked.read = Some((read_at, exact));
                     let first = tracked.components.is_empty();
                     tracked.components = components;
@@ -3384,6 +3433,16 @@ fn local_interface_addrs(port: u16) -> std::io::Result<Vec<SocketAddr>> {
     } else {
         vec![SocketAddr::new(ip, port)]
     })
+}
+
+/// `true` si l'écart entre deux poses n'est qu'un frémissement.
+fn barely_moved(old: &Transform3d, new: &Transform3d) -> bool {
+    old.scale == new.scale
+        && ((new.translation - old.translation) + (new.fine - old.fine))
+            .abs()
+            .max_element()
+            <= QUIVER_METRES
+        && (new.rotation - old.rotation).abs().max_element() <= QUIVER_DEGREES
 }
 
 fn has_pose(components: &SerializedComponents) -> bool {

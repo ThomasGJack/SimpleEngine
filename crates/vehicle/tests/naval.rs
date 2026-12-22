@@ -447,6 +447,7 @@ fn ram(own: f32, speed: f32, angle: f32, offset: f32) -> (f32, f32) {
     let ids = [0, 1].map(|i: usize| {
         let vehicle = Vehicle {
             type_name: String::new(),
+            cabin: Default::default(),
             params: boats[i].params.clone(),
             seats: 0,
         };

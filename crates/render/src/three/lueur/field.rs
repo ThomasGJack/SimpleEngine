@@ -12,6 +12,7 @@
 
 use glam::{Vec2, Vec3};
 
+use super::super::maps::UvPlace;
 use super::super::model::ModelData;
 
 /// Voxels sur le plus grand axe du champ d'un modèle (bordure non comprise).
@@ -57,6 +58,14 @@ impl MeshField {
             let texture = material
                 .and_then(|m| m.base_color_texture)
                 .and_then(|t| model.images.get(t));
+            let maps = material.map(|m| m.maps).unwrap_or_default();
+            // Le verre et ce qui est mélangé laissent passer la lumière.
+            if maps.see_through() && emissive == [0.0; 3] {
+                continue;
+            }
+            let glow = maps
+                .emissive
+                .and_then(|e| Some((model.images.get(e.image)?, e.place)));
             for tri in mesh.indices.as_chunks::<3>().0 {
                 let v: Vec<_> = tri
                     .iter()
@@ -75,12 +84,32 @@ impl MeshField {
                     Vec2::from(v[1].uv),
                     Vec2::from(v[2].uv),
                 ];
-                voxels.add(p, emissive, |[c, a, b]| {
-                    let rgb = match texture {
-                        Some(image) => sample_srgb(image, uv[0] * c + uv[1] * a + uv[2] * b),
+                let detail = tri.map(|i| mesh.detail.get(i as usize).copied());
+                let place = |place: UvPlace, w: [f32; 3]| {
+                    let corner = |k: usize| match (place.set, detail[k]) {
+                        (1, Some(d)) => Vec2::from(d.uv),
+                        _ => uv[k],
+                    };
+                    let at = corner(0) * w[0] + corner(1) * w[1] + corner(2) * w[2];
+                    Vec2::from(place.apply(at.into()))
+                };
+                voxels.add(p, emissive != [0.0; 3], |w| {
+                    let mut rgb = match texture {
+                        Some(image) => sample_srgb(image, place(maps.color_place, w)),
                         None => [1.0; 3],
                     };
-                    [rgb[0] * base[0], rgb[1] * base[1], rgb[2] * base[2]]
+                    if let [Some(a), Some(b), Some(c)] = detail {
+                        let [a, b, c] = [a.color(), b.color(), c.color()];
+                        for k in 0..3 {
+                            rgb[k] *= a[k] * w[0] + b[k] * w[1] + c[k] * w[2];
+                        }
+                    }
+                    let light =
+                        glow.map_or([1.0; 3], |(image, at)| sample_srgb(image, place(at, w)));
+                    [
+                        [rgb[0] * base[0], rgb[1] * base[1], rgb[2] * base[2]],
+                        std::array::from_fn(|k| emissive[k] * light[k]),
+                    ]
                 });
             }
         }
@@ -102,8 +131,9 @@ impl MeshField {
             .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))?;
         let mut voxels = Voxels::new(min, max);
         for t in triangles {
-            voxels.add(t.map(|v| v.0), [0.0; 3], |w| {
-                std::array::from_fn(|k| (0..3).map(|i| w[i] * t[i].1[k]).sum())
+            voxels.add(t.map(|v| v.0), false, |w| {
+                let color = std::array::from_fn(|k| (0..3).map(|i| w[i] * t[i].1[k]).sum());
+                [color, [0.0; 3]]
             });
         }
         voxels.finish(min_area)
@@ -189,8 +219,10 @@ impl Voxels {
 
     /// Ajoute un triangle ; `rgb` : couleur linéaire aux poids barycentriques donnés.
     /// `emissive` : lumière qu'il émet.
-    fn add(&mut self, p: [Vec3; 3], emissive: [f32; 3], rgb: impl Fn([f32; 3]) -> [f32; 3]) {
-        if emissive != [0.0; 3] && self.emission.is_empty() {
+    /// Ajoute un triangle ; `look` : couleur et émission en un point (barycentriques), `glows` :
+    /// il émet.
+    fn add(&mut self, p: [Vec3; 3], glows: bool, look: impl Fn([f32; 3]) -> [[f32; 3]; 2]) {
+        if glows && self.emission.is_empty() {
             // Ce qui est déjà ajouté n'émet pas : il compte pour zéro dans la moyenne.
             self.emission = self.color.iter().map(|c| [0.0, 0.0, 0.0, c[3]]).collect();
         }
@@ -211,7 +243,7 @@ impl Voxels {
                 let Some(k) = self.index(p[0] * c + p[1] * a + p[2] * b) else {
                     continue;
                 };
-                let rgb = rgb([c, a, b]);
+                let [rgb, emissive] = look([c, a, b]);
                 let cell = &mut self.color[k];
                 for (sum, x) in cell.iter_mut().zip(rgb) {
                     *sum += x;

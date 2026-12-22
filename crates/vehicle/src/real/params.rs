@@ -200,6 +200,12 @@ pub const PRESETS: [(&str, &str); 9] = [
 ];
 
 impl RealCarParams {
+    /// Poids lourd : la cabine est à l'avant, haute, et le reste est une caisse.
+    #[must_use]
+    pub fn is_truck(&self) -> bool {
+        self.mass > 6000.0
+    }
+
     /// Modèle prêt à l'emploi.
     ///
     /// # Errors
@@ -305,8 +311,13 @@ impl RealCarParams {
                 front_weight: 0.54,
                 wheel_radius: 0.35,
                 wheel_inertia: 1.6,
-                antiroll_front: 30000.0,
-                antiroll_rear: 11000.0,
+                spring_front: 1.25,
+                spring_rear: 1.35,
+                damper_bump: 0.22,
+                damper_rebound: 0.4,
+                antiroll_front: 18000.0,
+                antiroll_rear: 7000.0,
+                suspension_travel: 0.11,
                 tyre_grip: 1.02,
                 tyre_softness: 0.55,
                 brake_bias: 0.66,

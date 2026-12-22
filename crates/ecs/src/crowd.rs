@@ -46,6 +46,14 @@ pub struct CrowdSettings {
     /// Nombre maximal de personnages au LOD 0 (hors amis et groupe, toujours détaillés).
     #[serde(default = "CrowdSettings::default_budget")]
     pub detailed_budget: u32,
+    /// Distance (m) en deçà de laquelle un personnage dont le modèle a du relief, de la
+    /// rugosité ou de grandes images est dessiné comme un objet, avec toutes ses cartes : la
+    /// foule n'en garde que la couleur, réduite. 0 = jamais.
+    #[serde(default = "CrowdSettings::default_full_distance")]
+    pub full_distance: f32,
+    /// Nombre maximal de personnages dessinés ainsi, les plus proches d'abord.
+    #[serde(default = "CrowdSettings::default_full_budget")]
+    pub full_budget: u32,
     /// Fréquence d'animation (Hz) par niveau : LOD 0, LOD 1, LOD 2, imposteur.
     /// 0 = chaque image.
     #[serde(default = "CrowdSettings::default_anim_rates")]
@@ -81,6 +89,12 @@ impl CrowdSettings {
     }
     fn default_budget() -> u32 {
         100
+    }
+    fn default_full_distance() -> f32 {
+        20.0
+    }
+    fn default_full_budget() -> u32 {
+        24
     }
     fn default_anim_rates() -> [f32; 4] {
         [0.0, 30.0, 15.0, 10.0]
@@ -126,6 +140,8 @@ impl CrowdSettings {
         "hysteresis",
         "fade_band",
         "detailed_budget",
+        "full_distance",
+        "full_budget",
         "anim_rates",
         "max_distance",
         "shadows",
@@ -163,6 +179,12 @@ impl CrowdSettings {
                 self.anim_rates
             ));
         }
+        if !(self.full_distance.is_finite() && self.full_distance >= 0.0) {
+            return Err(format!(
+                "crowd.toml : full_distance ({}) doit être ≥ 0 (0 = jamais)",
+                self.full_distance
+            ));
+        }
         if self.max_distance <= 0.0 {
             return Err("crowd.toml : max_distance doit être > 0".to_owned());
         }
@@ -181,6 +203,8 @@ impl Default for CrowdSettings {
             hysteresis: Self::default_hysteresis(),
             fade_band: Self::default_fade_band(),
             detailed_budget: Self::default_budget(),
+            full_distance: Self::default_full_distance(),
+            full_budget: Self::default_full_budget(),
             anim_rates: Self::default_anim_rates(),
             max_distance: Self::default_max_distance(),
             shadows: true,
@@ -396,6 +420,8 @@ pub struct CrowdStats {
     /// Personnages par niveau : LOD 0, LOD 1, LOD 2, imposteur (un personnage en fondu
     /// compte dans les deux).
     pub per_level: [u32; 4],
+    /// Personnages proches dessinés avec toutes les cartes de leur modèle, hors de `total`.
+    pub full: u32,
     /// Amis et groupe dessinés.
     pub friends: u32,
     /// Personnages rétrogradés du LOD 0 au LOD 1 faute de budget.

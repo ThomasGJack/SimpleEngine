@@ -59,6 +59,8 @@ pub const LOCAL_FIELDS: &[(&str, &str)] = &[
     ("NavDoor", "hold"),
     ("NavDoor", "grip"),
     ("Weapon", "last_fire_tick"),
+    // Compte à rebours du séchage : seul le serveur décide quand le film disparaît.
+    ("WetFilm", "seconds"),
 ];
 
 /// `true` si `name` voyage dans les instantanés binaires plutôt qu'en JSON.
@@ -347,6 +349,76 @@ mod tests {
     use se_ecs::{Animator, Name, Transform, Transform3d};
 
     use super::*;
+
+    /// Lire les seuls composants présents doit redonner la lecture complète, et `untouched` voir
+    /// chaque écriture, ajout ou retrait.
+    #[cfg(feature = "native")]
+    #[test]
+    fn reading_only_present_components_changes_nothing() {
+        /// La capsule d'un joueur ne part jamais sur le réseau.
+        #[derive(bevy_ecs::component::Component, serde::Serialize, serde::Deserialize)]
+        struct Capsule {}
+
+        let mut registry = ComponentRegistry::with_base_components();
+        registry.register::<Capsule>("Collider3d").unwrap();
+        let mut replication = ReplicationRegistry::base();
+        replication.add("Collider3d", &registry).unwrap();
+        let mut world = World::new();
+        let named = |i: u32| (NetId(i), Name::new(format!("objet {i}")));
+        let list = [
+            world.spawn((named(1), Transform::default())).id(),
+            world
+                .spawn((named(2), Transform3d::default(), Animator::new("marche")))
+                .id(),
+            world
+                .spawn((
+                    named(3),
+                    Transform3d::default(),
+                    crate::Player {
+                        client_id: 1,
+                        name: "Ana".into(),
+                    },
+                ))
+                .id(),
+            // Sans numéro réseau : son archétype n'est pas préparé.
+            world.spawn(Name::new("seul")).id(),
+        ];
+        world.entity_mut(list[2]).insert(Capsule {});
+        let read = |world: &World, entity| {
+            let watched = replication.watch(&registry, world);
+            for poses in [false, true] {
+                assert_eq!(
+                    replication.serialize_watched(world, &registry, &watched, entity, poses),
+                    replication.serialize(world, &registry, entity, poses)
+                );
+            }
+            replication.serialize(world, &registry, entity, false)
+        };
+        let still = |world: &World, entity, sent: &SerializedComponents, since| {
+            replication
+                .watch(&registry, world)
+                .untouched(world, entity, sent, since)
+        };
+        for entity in list {
+            let sent = read(&world, entity);
+            let since = world.increment_change_tick();
+            assert!(still(&world, entity, &sent, since));
+
+            world.get_mut::<Name>(entity).unwrap().0.push('!');
+            assert!(!still(&world, entity, &sent, since), "écriture");
+            let sent = read(&world, entity);
+            let since = world.increment_change_tick();
+
+            world.entity_mut(entity).remove::<Name>();
+            assert!(!still(&world, entity, &sent, since), "retrait");
+            let sent = read(&world, entity);
+            let since = world.increment_change_tick();
+
+            world.entity_mut(entity).insert(Name::new("nouveau"));
+            assert!(!still(&world, entity, &sent, since), "ajout");
+            read(&world, entity);
+        }
+    }
 
     #[test]
     fn only_listed_components_are_serialized() {
