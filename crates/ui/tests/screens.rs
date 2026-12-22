@@ -385,7 +385,7 @@ const PAUSE: &str = r#"{ "version": 1, "name": "pause", "overlay": true,
 
 #[test]
 fn screens_appear_and_leave_smoothly() {
-    let size = glam::Vec2::new(1280.0, 720.0);
+    let size = Vec2::new(1280.0, 720.0);
     let mut flow = flow_of(&[GAME, PAUSE]);
     // Sans fenêtre, tout est posé tout de suite : les captures sont stables.
     flow.open("jeu").unwrap();
@@ -426,7 +426,7 @@ fn screens_appear_and_leave_smoothly() {
 fn bars_glide_to_their_value() {
     let mut flow = flow_of(&[GAME]);
     flow.open("jeu").unwrap();
-    let size = glam::Vec2::new(1280.0, 720.0);
+    let size = Vec2::new(1280.0, 720.0);
     let width = |f: &mut UiFlow| {
         f.frame(&UiInput::default(), size).unwrap();
         let DrawCmd::RoundRect { rect, .. } = f.top().unwrap().draw_list()[1] else {
@@ -504,7 +504,7 @@ fn a_theme_file_changes_open_screens() {
 fn a_map_shows_what_the_game_gives_and_answers_clicks() {
     let mut flow = flow_of(&[GAME]);
     flow.open("jeu").unwrap();
-    let size = glam::Vec2::new(1280.0, 720.0);
+    let size = Vec2::new(1280.0, 720.0);
     let view = se_ui::MapView {
         center: glam::Vec2::new(100.0, 50.0),
         range: 40.0,
@@ -537,4 +537,69 @@ fn a_map_shows_what_the_game_gives_and_answers_clicks() {
     // `ui_set` règle la portée.
     flow.set_value("carte", UiValue::Number(200.0)).unwrap();
     assert_eq!(flow.value("carte").unwrap(), UiValue::Number(200.0));
+}
+
+/// Écran d'un bouton, avec les réglages `extra`.
+fn one_button(name: &str, extra: &str) -> ScreenDoc {
+    let text = format!(
+        r#"{{"version":1,"name":"{name}",{extra}"root":{{"type":"panel","children":[
+            {{"type":"button","id":"ok","text":"Reprendre","action":"back"}}]}}}}"#
+    );
+    ScreenDoc::parse(&text, name).unwrap()
+}
+
+#[test]
+fn a_menu_opened_alone_can_be_closed_but_a_main_menu_stays() {
+    let mut flow = flow();
+    flow.insert(one_button("seul", r#""overlay":true,"#))
+        .unwrap();
+    flow.insert(one_button("principal", "")).unwrap();
+    let back = UiInput {
+        back: true,
+        ..UiInput::default()
+    };
+    let size = Vec2::new(1280.0, 720.0);
+    // Bouton « Reprendre », puis Échap, sur une pause ouverte seule.
+    flow.open("seul").unwrap();
+    flow.click("ok").unwrap();
+    assert!(flow.stack().is_empty());
+    flow.open("seul").unwrap();
+    flow.frame(&back, size).unwrap();
+    assert!(flow.stack().is_empty());
+    // Échap ne laisse pas un écran vide à la place du menu principal.
+    flow.open("principal").unwrap();
+    flow.frame(&back, size).unwrap();
+    assert_eq!(flow.stack(), ["principal"]);
+    assert!(flow.close_top());
+    assert!(!flow.close_top());
+}
+
+#[test]
+fn a_game_display_leaves_the_keys_to_the_game() {
+    let mut flow = flow();
+    flow.insert(one_button("score", r#""hud":true,"#)).unwrap();
+    flow.insert(one_button("menu", "")).unwrap();
+    flow.open("score").unwrap();
+    assert!(!flow.takes_input());
+    let size = Vec2::new(1280.0, 720.0);
+    let accept = UiInput {
+        accept: true,
+        ..UiInput::default()
+    };
+    assert!(flow.frame(&accept, size).unwrap().is_empty());
+    // Le doigt touche quand même son bouton.
+    let ui = flow.top().unwrap();
+    let at = ui.rect(ui.find("ok").unwrap()).unwrap().center();
+    let touch = UiInput {
+        pointer: Some(at),
+        click: true,
+        ..UiInput::default()
+    };
+    let events = flow.frame(&touch, size).unwrap();
+    assert!(events.iter().any(|e| matches!(e, FlowEvent::Action { .. })));
+    flow.open("score").unwrap();
+    flow.open("menu").unwrap();
+    assert!(flow.takes_input());
+    flow.close_menus();
+    assert_eq!(flow.stack(), ["score"]);
 }

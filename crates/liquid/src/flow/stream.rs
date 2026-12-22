@@ -13,7 +13,7 @@ use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_core::FixedStep;
-use se_ecs::{LiquidSource, LiquidTank, Transform3d, Water};
+use se_ecs::{LiquidSource, Transform3d};
 use se_net::{NetClient, NetServer};
 use se_terrain::{TerrainComponent, TerrainWear, WearKey};
 use serde::{Deserialize, Serialize};
@@ -40,8 +40,8 @@ const FORGET: u32 = 200;
 const PACKET: usize = 1100;
 /// Écart visible, par mètre de distance : moins d'un pixel. L'eau arrêtée est toujours exacte.
 const SIGHT: f32 = 0.0007;
-/// Distance au-delà de laquelle le contenu d'une cuve n'est plus tenu à jour (m).
-const TANK_REACH: f32 = 120.0;
+/// Distance au-delà de laquelle un nouveau jet ou un seau versé n'est pas annoncé (m).
+const DROPS_REACH: f32 = 120.0;
 
 type Address = (u16, PatchKey);
 /// Une entité, et laquelle de ses eaux.
@@ -51,15 +51,10 @@ type Named = (Entity, u32);
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Kind {
-    Water(Water),
-    Tank(LiquidTank),
     /// Robinet, tuyau percé : le client refait les gouttes.
     Jet(LiquidSource),
     /// Seau versé d'un coup.
-    Spill {
-        liquid: String,
-        thrown: Thrown,
-    },
+    Spill { liquid: String, thrown: Thrown },
     Flow {
         size: [u32; 2],
         cell: f32,
@@ -171,21 +166,10 @@ impl FlowStream {
         &self.bytes
     }
 
-    /// Relève les étendues, lacs et cuves de la scène.
+    /// Relève l'eau qui coule, les jets et les gouttes. Lacs (`Water`) et cuves (`LiquidTank`) sont
+    /// des composants répliqués : ils voyagent avec leur entité.
     fn survey(&mut self, world: &mut World) {
         let mut found: Vec<(Named, Vec3, Kind, Option<FlowView>)> = Vec::new();
-        let mut waters = world.query::<(Entity, &Water, &Transform3d)>();
-        found.extend(
-            waters
-                .iter(world)
-                .map(|(e, w, t)| ((e, 0), t.translation, Kind::Water(w.clone()), None)),
-        );
-        let mut tanks = world.query::<(Entity, &LiquidTank, &Transform3d)>();
-        found.extend(
-            tanks
-                .iter(world)
-                .map(|(e, tank, t)| ((e, 0), t.translation, Kind::Tank(tank.clone()), None)),
-        );
         if let Some(basins) = world.get_resource::<Basins>() {
             found.extend(basins.views().map(|(entity, liquid, view)| {
                 let kind = Kind::Flow {
@@ -370,12 +354,11 @@ impl FlowStream {
         for (id, body) in &self.bodies {
             let known = viewer.bodies.get(id);
             let away = body.body.at.distance(eye);
-            let far = matches!(body.body.kind, Kind::Tank(_)) && away > TANK_REACH;
             let small = matches!(body.body.kind, Kind::Jet(_) | Kind::Spill { .. });
-            if small && known.is_none() && away > TANK_REACH {
+            if small && known.is_none() && away > DROPS_REACH {
                 continue;
             }
-            if known != Some(&body.version) && !(known.is_some() && far) {
+            if known != Some(&body.version) {
                 let news = Told::Body(*id);
                 // Un carré n'a de sens qu'une fois son étendue connue.
                 let priority = f32::MAX;
@@ -711,7 +694,12 @@ impl FlowReceiver {
 
     /// Comme [`Self::update`], avec des trames déjà lues.
     pub fn receive(&mut self, frames: &[Vec<u8>], world: &mut World, dt: f32) {
-        if frames.is_empty() && self.bodies.is_empty() && self.falling.is_empty() {
+        if frames.is_empty()
+            && self.bodies.is_empty()
+            && self.falling.is_empty()
+            && !crate::has_liquid(world)
+        {
+            crate::clear_basins(world);
             return;
         }
         for frame in frames {
@@ -846,18 +834,6 @@ fn place(world: &mut World, old: Option<Entity>, body: &Body) -> Option<Entity> 
         translation: body.at,
         ..Transform3d::default()
     };
-    if let Kind::Water(water) = &body.kind {
-        let mut query = world.query::<(Entity, &Water, &Transform3d)>();
-        let twin = query.iter(world).any(|(e, w, t)| {
-            Some(e) != old && w.size == water.size && t.translation.distance(body.at) < 0.1
-        });
-        if twin {
-            return old.and_then(|e| {
-                world.despawn(e);
-                None
-            });
-        }
-    }
     if matches!(body.kind, Kind::Ground { .. }) {
         return None;
     }
@@ -867,8 +843,6 @@ fn place(world: &mut World, old: Option<Entity>, body: &Body) -> Option<Entity> 
     };
     e.insert(at);
     match &body.kind {
-        Kind::Water(water) => e.insert(water.clone()),
-        Kind::Tank(tank) => e.insert(tank.clone()),
         Kind::Flow { .. } => e.insert(FlowSheet::default()),
         // Le terrain est déjà dans la scène.
         Kind::Ground { .. } => &mut e,

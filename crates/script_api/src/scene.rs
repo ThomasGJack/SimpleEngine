@@ -11,11 +11,13 @@ use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
 use se_command::{EntityId, assign_ids, entity_by_id};
 use se_ecs::{ComponentRegistry, children_of};
-use se_script::{LogLevel, ScriptHost, api};
+use se_script::{LogLevel, ScriptActions, ScriptHost, api};
+use se_ui::UiFlow;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::{Args, Functions, NetRole, find, json};
+use crate::creator::PlayerData;
+use crate::{Args, Functions, NetRole, find, json, physics};
 
 /// Scènes du jeu : leur dossier, celle qui est jouée et le changement demandé.
 #[derive(Resource, Clone)]
@@ -24,6 +26,8 @@ pub struct GameScenes {
     registry: ComponentRegistry,
     /// Scène du lancement telle que l'éditeur la montrait, si elle n'est pas enregistrée.
     unsaved: Option<(String, String)>,
+    /// Gravité du projet, remise à chaque changement de scène.
+    gravity: Option<Value>,
     state: State,
 }
 
@@ -56,15 +60,87 @@ pub fn start_scenes(
         .map(|p| p.to_string_lossy().replace('\\', "/"))
         .or_else(|| unsaved.is_some().then(|| UNSAVED.to_owned()));
     let unsaved = current.clone().zip(unsaved);
+    let gravity = physics::read_gravity(world);
+    world
+        .get_resource_or_insert_with(PlayerData::default)
+        .begin();
     world.insert_resource(GameScenes {
         root: root.to_path_buf(),
         registry: registry.clone(),
         unsaved,
+        gravity,
         state: State {
             current,
             next: None,
         },
     });
+}
+
+/// La partie est arrêtée (Stop de l'éditeur) : ce qu'elle a changé hors des entités est remis.
+pub fn stop_scenes(world: &mut World) {
+    let gravity = world
+        .remove_resource::<GameScenes>()
+        .and_then(|s| s.gravity);
+    if let Some(gravity) = gravity {
+        let _ = physics::write_gravity(world, &gravity);
+    }
+}
+
+/// La scène en cours a été ouverte autrement que par un script (outil `load_scene`).
+pub fn scene_opened(world: &mut World, path: &str) {
+    if let Some(mut scenes) = world.get_resource_mut::<GameScenes>() {
+        scenes.state = State {
+            current: Some(path.to_owned()),
+            next: None,
+        };
+    }
+}
+
+/// Ce qu'une partie enregistrée garde en plus des entités et des scripts : scène en cours,
+/// gravité, contexte d'entrées de chaque joueur.
+pub(crate) fn game_state(world: &mut World) -> Value {
+    let scene = world
+        .get_resource::<GameScenes>()
+        .and_then(|s| s.state.current.clone());
+    let contexts: Vec<Option<String>> = world
+        .get_resource::<ScriptActions>()
+        .map(|a| {
+            (1..=a.player_count())
+                .map(|p| a.player(p).ok().and_then(|p| p.context.clone()))
+                .collect()
+        })
+        .unwrap_or_default();
+    json!({ "scene": scene, "gravity": physics::read_gravity(world), "contexts": contexts })
+}
+
+/// Remet [`game_state`]. Une partie plus ancienne n'en a pas : la scène en cours reste alors.
+pub(crate) fn resume_game(world: &mut World, state: &Value) -> Result<(), String> {
+    if let Some(mut scenes) = world.get_resource_mut::<GameScenes>() {
+        scenes.state.next = None;
+        if let Some(scene) = state["scene"].as_str() {
+            scenes.state.current = Some(scene.to_owned());
+        }
+    }
+    if !state["gravity"].is_null() {
+        physics::write_gravity(world, &state["gravity"])?;
+    }
+    if let Some(mut actions) = world.get_resource_mut::<ScriptActions>() {
+        actions.reset_session();
+        for (i, context) in state["contexts"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .enumerate()
+        {
+            // Un joueur parti ou un contexte retiré du jeu depuis : contexte de départ.
+            if let Some(name) = context.as_str()
+                && let Ok(player) = u8::try_from(i + 1)
+            {
+                let _ = actions.set_context(player, name);
+            }
+        }
+    }
+    Ok(())
 }
 
 pub(crate) const FUNCTIONS: Functions = &[
@@ -155,22 +231,63 @@ fn ask(world: &mut World, mut to: GameScenes, scene: String, keep: Vec<EntityId>
     world.insert_resource(to);
 }
 
+/// Début de l'action d'un bouton qui ouvre une scène : `scene:niveau2`.
+const SCENE_ACTION: &str = "scene:";
+/// Action d'un bouton qui recommence la scène en cours.
+const RESTART_ACTION: &str = "scene_restart";
+
+/// Boutons des écrans `.seui` : changer de scène sans écrire de script. Les menus se ferment.
+pub(crate) fn ui_action(world: &mut World, action: &str) {
+    let asked = if let Some(name) = action.strip_prefix(SCENE_ACTION) {
+        scenes(world).and_then(|to| {
+            let scene = find_scene(&to, name)?;
+            ask(world, to, scene, Vec::new());
+            Ok(())
+        })
+    } else if action == RESTART_ACTION {
+        ask_restart(world)
+    } else {
+        return;
+    };
+    match asked {
+        Ok(()) => {
+            if let Some(mut flow) = world.get_non_send_mut::<UiFlow>() {
+                flow.close_menus();
+            }
+        }
+        Err(e) => {
+            if let Some(mut host) = world.get_non_send_mut::<ScriptHost>() {
+                let text = format!("bouton « {action} » : {e}");
+                host.logs.push(LogLevel::Error, "scene", None, text);
+            }
+        }
+    }
+}
+
+/// Chemin complet de la scène demandée : « niveau2 » suffit, le dossier et l'extension sont
+/// toujours les mêmes.
+fn find_scene(to: &GameScenes, wanted: &str) -> Result<String, String> {
+    let known = all(&to.root);
+    let full = format!("scenes/{wanted}.sescene");
+    known
+        .iter()
+        .find(|s| *s == wanted || **s == full)
+        .cloned()
+        .ok_or_else(|| {
+            format!(
+                "scène « {wanted} » introuvable ; scènes du jeu : {}",
+                if known.is_empty() {
+                    "aucune".to_owned()
+                } else {
+                    known.join(", ")
+                }
+            )
+        })
+}
+
 fn load(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
     let to = scenes(world)?;
-    let wanted = a.text("path");
-    let known = all(&to.root);
-    // « niveau2 » suffit : le dossier et l'extension sont toujours les mêmes.
-    let full = format!("scenes/{wanted}.sescene");
-    let Some(scene) = known.iter().find(|s| *s == wanted || **s == full).cloned() else {
-        return Err(format!(
-            "scène « {wanted} » introuvable ; scènes du jeu : {}",
-            if known.is_empty() {
-                "aucune".to_owned()
-            } else {
-                known.join(", ")
-            }
-        ));
-    };
+    let scene = find_scene(&to, a.text("path"))?;
     let mut keep = Vec::new();
     for id in a
         .value("keep")
@@ -190,12 +307,16 @@ fn load(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value,
 }
 
 fn restart(world: &mut World, _: &ComponentRegistry, _: &Args<'_>) -> Result<Value, String> {
+    ask_restart(world).map(|()| Value::Null)
+}
+
+fn ask_restart(world: &mut World) -> Result<(), String> {
     let to = scenes(world)?;
     let Some(scene) = to.state.current.clone() else {
         return Err("aucune scène en cours à recommencer".to_owned());
     };
     ask(world, to, scene, Vec::new());
-    Ok(Value::Null)
+    Ok(())
 }
 
 fn current(world: &mut World, _: &ComponentRegistry, _: &Args<'_>) -> Result<Value, String> {
@@ -223,6 +344,7 @@ pub(crate) fn switch_system(world: &mut World) {
         return;
     };
     let (path, registry) = (scenes.root.join(&next.scene), scenes.registry.clone());
+    let gravity = scenes.gravity.clone();
     let unsaved = scenes
         .unsaved
         .as_ref()
@@ -247,6 +369,16 @@ pub(crate) fn switch_system(world: &mut World) {
     match loaded {
         Ok(_) => {
             assign_ids(world, &registry);
+            // La nouvelle scène part comme au lancement du jeu.
+            if let Some(gravity) = gravity {
+                let _ = physics::write_gravity(world, &gravity);
+            }
+            if let Some(mut actions) = world.get_resource_mut::<ScriptActions>() {
+                actions.reset_session();
+            }
+            world
+                .get_resource_or_insert_with(PlayerData::default)
+                .enter_scene(&next.scene);
             if let Some(mut scenes) = world.get_resource_mut::<GameScenes>() {
                 scenes.state.current = Some(next.scene);
             }
