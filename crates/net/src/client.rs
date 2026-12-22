@@ -45,6 +45,8 @@ pub const DEFAULT_INTERPOLATION_DELAY: Duration = Duration::from_millis(100);
 const CORRECTION_RATE: f32 = 12.0;
 /// Entrées non confirmées gardées au maximum (≈ 3 s à 20 Hz).
 const MAX_PENDING_INPUTS: usize = 64;
+/// Trames de module en attente de lecture, au maximum.
+const MAX_WAITING_FRAMES: usize = 4096;
 /// Délai après lequel une connexion `netcode` toujours en cours est relancée de zéro.
 ///
 /// Si le tout premier paquet de confirmation du serveur est perdu, `renetcode2` peut rester
@@ -356,6 +358,8 @@ pub struct NetClient {
     social: SocialInbox,
     /// Phase 65 : messages de module du serveur, pas encore lus (sorte, contenu).
     extensions: Vec<(String, serde_json::Value)>,
+    /// Trames binaires de module (phase 119).
+    frames: Vec<(u8, Vec<u8>)>,
 }
 
 /// Phase 36 : chat et voix reçus par le client.
@@ -523,6 +527,7 @@ impl NetClient {
             combat: Vec::new(),
             queue: None,
             extensions: Vec::new(),
+            frames: Vec::new(),
             notices: VecDeque::new(),
             chat: VecDeque::new(),
         })
@@ -841,6 +846,9 @@ impl NetClient {
             self.hello_sent = true;
         }
         while let Some(bytes) = self.client.receive_message(CHANNEL_RELIABLE) {
+            if self.take_frame(&bytes) {
+                continue;
+            }
             // Phase 35 : un message peut être un lot (compressé ou non) de messages JSON.
             match self.codec.unpack_reliable(&bytes) {
                 Ok(messages) => {
@@ -852,6 +860,9 @@ impl NetClient {
             }
         }
         while let Some(bytes) = self.client.receive_message(CHANNEL_UNRELIABLE) {
+            if self.take_frame(&bytes) {
+                continue;
+            }
             let bytes = self.codec.unpack_unreliable(&bytes).unwrap_or_default();
             if let Some((&crate::protocol::KIND_VOICE_DOWN, payload)) = bytes.split_first() {
                 self.social.voice.push(payload.to_vec());
@@ -1016,6 +1027,27 @@ impl NetClient {
             .partition(|(k, _)| k == kind);
         self.extensions = rest;
         mine.into_iter().map(|(_, payload)| payload).collect()
+    }
+
+    /// Trames binaires de module de la sorte `kind` (phase 119), dans l'ordre d'arrivée.
+    pub fn drain_frames_of(&mut self, kind: u8) -> Vec<Vec<u8>> {
+        let (mine, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.frames)
+            .into_iter()
+            .partition(|(k, _)| *k == kind);
+        self.frames = rest;
+        mine.into_iter().map(|(_, payload)| payload).collect()
+    }
+
+    /// Range une trame de module ; `false` si `bytes` est autre chose.
+    fn take_frame(&mut self, bytes: &[u8]) -> bool {
+        let [crate::protocol::KIND_MODULE_DOWN, kind, payload @ ..] = bytes else {
+            return false;
+        };
+        // Un programme qui ne lit pas cette sorte ne doit pas remplir la mémoire.
+        if self.frames.len() < MAX_WAITING_FRAMES {
+            self.frames.push((*kind, payload.to_vec()));
+        }
+        true
     }
 
     fn on_reliable(&mut self, bytes: &[u8]) {
@@ -1531,6 +1563,14 @@ impl NetClient {
     #[must_use]
     pub fn predicted_tick(&self) -> Option<f64> {
         self.clock.now()
+    }
+
+    /// Âge (s) d'un message parti au tick `tick` du serveur : un paquet retenu en route
+    /// raconte un instant déjà passé.
+    #[must_use]
+    pub fn age_of(&self, tick: u32) -> f64 {
+        let now = self.clock.now().unwrap_or(f64::from(tick));
+        (now - f64::from(tick)).max(0.0) / self.tick_rate()
     }
 
     /// Tick (fractionnaire) affiché pour les entités interpolées : horloge serveur estimée

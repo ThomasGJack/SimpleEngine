@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/matter",
+    "crates/destruction",
     "crates/liquid",
     "crates/anim",
     "crates/core",
@@ -152,6 +153,7 @@ se_portal = { path = "crates/portal" }
 se_walk = { path = "crates/walk" }
 se_starter = { path = "crates/starter" }
 se_matter = { path = "crates/matter" }
+se_destruction = { path = "crates/destruction" }
 se_liquid = { path = "crates/liquid" }
 
 # Phase 1 : fenêtre, rendu, maths, images
@@ -202,7 +204,7 @@ libloading = "0.8"
 # Phase 84 (Immersion) : casques VR par OpenXR ; `ash` est déjà dans l'arbre par wgpu
 openxr = { version = "0.22", default-features = false, features = ["loaded"] }
 ash = { version = "0.38", default-features = false, features = ["loaded", "std"] }
-rapier3d = { package = "rapier3d-f64", version = "0.36", features = ["enhanced-determinism"] }
+rapier3d = { package = "rapier3d-f64", version = "0.36", features = ["enhanced-determinism", "fem"] }
 # Phase 16 : build et Steam
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs", "zstd"] }
 steamworks = { version = "0.13", default-features = false }

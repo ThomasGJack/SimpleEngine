@@ -234,6 +234,13 @@ impl RayTracer {
         self.blas.remove(&key);
     }
 
+    /// Les sommets d'un maillage ont changé (phase 119) : sa BLAS est à refaire.
+    pub fn mesh_changed(&mut self, key: (u32, usize)) {
+        if let Some(mesh) = self.blas.get_mut(&key) {
+            mesh.built = false;
+        }
+    }
+
     /// Vrai si le maillage a une BLAS.
     pub fn has_mesh(&self, key: (u32, usize)) -> bool {
         self.blas.contains_key(&key)

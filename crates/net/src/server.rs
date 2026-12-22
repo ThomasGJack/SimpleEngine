@@ -1103,6 +1103,45 @@ impl NetServer {
         );
     }
 
+    /// `true` si le client du joueur `viewer` connaît l'entité `net_id` : son apparition lui a
+    /// été envoyée et elle est dans sa zone d'intérêt.
+    #[must_use]
+    pub fn knows(&self, viewer: u32, net_id: u32) -> bool {
+        self.viewers
+            .get(&viewer)
+            .is_some_and(|v| v.known.contains_key(&net_id))
+    }
+
+    /// Phase 119 : envoie une trame binaire de module au joueur `viewer`, comptée dans son
+    /// débit ; lue avec [`crate::NetClient::drain_frames_of`]. À suivre de
+    /// [`NetServer::flush`]. Un bot la compte sans la recevoir.
+    pub fn send_frame(&mut self, viewer: u32, reliable: bool, kind: u8, payload: &[u8]) {
+        let ring = self.ring_len();
+        let slot = self.tick as usize % ring;
+        let Some(v) = self.viewers.get_mut(&viewer) else {
+            return;
+        };
+        let size = payload.len() + 2 + PACKET_OVERHEAD;
+        v.bytes[slot] += size as u32;
+        self.bytes_sent_last_tick += size;
+        if let ViewerKind::Remote { client_id } = v.kind {
+            let mut bytes = Vec::with_capacity(payload.len() + 2);
+            bytes.extend([crate::protocol::KIND_MODULE_DOWN, kind]);
+            bytes.extend_from_slice(payload);
+            let channel = if reliable {
+                CHANNEL_RELIABLE
+            } else {
+                CHANNEL_UNRELIABLE
+            };
+            self.server.send_message(client_id, channel, bytes);
+        }
+    }
+
+    /// Fait partir les trames de module déjà confiées, sans attendre le tick suivant.
+    pub fn flush(&mut self) {
+        self.transport.send_packets(&mut self.server);
+    }
+
     /// Sessions des joueurs en jeu, avec leur position actuelle (sauvegarde par lots).
     #[must_use]
     pub fn connected_sessions(&self, world: &World) -> Vec<PlayerSession> {

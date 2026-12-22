@@ -213,7 +213,7 @@ fn raycast(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Val
                 return Err(missing_physics("3D"));
             };
             let seen = |_: rp::ColliderHandle, c: &rp::Collider| {
-                ignore.is_none_or(|e| c.user_data != u128::from(e.to_bits()))
+                ignore.is_none_or(|e| entity_from(c.user_data) != e)
             };
             let origin = exact_point(a, "origin", origin);
             let direction = direction.as_dvec3();
@@ -248,7 +248,7 @@ fn raycast(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Val
                 return Err(missing_physics("2D"));
             };
             let seen = |_: rp::ColliderHandle, c: &rp::Collider| {
-                ignore.is_none_or(|e| c.user_data != u128::from(e.to_bits()))
+                ignore.is_none_or(|e| entity_from(c.user_data) != e)
             };
             let ray = rp::Ray::new(
                 rp::Vector::new(origin.x, origin.y),

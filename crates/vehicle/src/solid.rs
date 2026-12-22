@@ -7,8 +7,8 @@ use bevy_ecs::world::World;
 use glam::{Quat, Vec2, Vec3};
 use se_ecs::RealMaterial;
 use se_physics::{
-    BodyKind, Collider3d, ColliderShape3d, CollisionLayer, CollisionMask, Physics3d, QueryFilter3d,
-    RayHit3d, RigidBody3d,
+    BodyKind, Collider3d, ColliderShape3d, CollisionLayer, CollisionMask, KinematicMass, Physics3d,
+    QueryFilter3d, RayHit3d, RigidBody3d,
 };
 
 use crate::components::Vehicle;
@@ -209,6 +209,14 @@ pub fn ensure_vehicle_bodies(world: &mut World) {
         if !e.contains::<RigidBody3d>() {
             e.insert(RigidBody3d::new(BodyKind::Kinematic));
         }
+    }
+    let weightless: Vec<(Entity, f32)> = world
+        .query_filtered::<(Entity, &Vehicle), Without<KinematicMass>>()
+        .iter(world)
+        .map(|(e, v)| (e, mass(v.kind())))
+        .collect();
+    for (entity, mass) in weightless {
+        world.entity_mut(entity).insert(KinematicMass(mass));
     }
 }
 

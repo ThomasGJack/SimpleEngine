@@ -103,9 +103,7 @@ impl QueryFilter3d {
 
     fn accepts(&self, collider: &rp::Collider) -> bool {
         self.layers.contains(layer_of(collider))
-            && self
-                .exclude
-                .is_none_or(|e| u128::from(e.to_bits()) != collider.user_data)
+            && self.exclude.is_none_or(|e| e != owner(collider))
     }
 
     /// Exécute `run` avec le filtre `rapier3d` équivalent.

@@ -41,6 +41,7 @@ end
 | `on_contact(self, other)` / `on_contact_end(self, other)` | les colliders se touchent, ou se séparent |
 | `on_click(self, button, by)` | on clique sur l'entité (`"left"`, `"right"`, `"middle"`) ; en 3D, il lui faut un `Collider3d` |
 | `on_anim_event(self, name, data, clip)` | l'animation de l'entité atteint un événement posé sur sa timeline |
+| `on_break(self, by, pieces, position, energy)` | l'entité (composant `Breakable`) vient de se briser |
 | `on_hurt(self, damage, by)` | l'entité (composant `Health`) est blessée par un coup |
 | `on_see(self, other)` / `on_lose(self, other, position)` | l'entité (composant `Senses`) voit quelqu'un, ou le perd de vue |
 | `on_hear(self, kind, position, source)` | elle entend un bruit : un pas, un tir, un son du jeu |
