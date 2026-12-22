@@ -3,7 +3,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Binding, InputError};
+use crate::{Binding, InputAssist, InputError};
 
 /// Version actuelle du format `input.toml`. La version 2 ajoute `start`, `[settings]` et
 /// `[contexts.<nom>]` ; les fichiers en version 1 (actions seules) restent lus.
@@ -22,6 +22,8 @@ struct RawMap {
     start: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     settings: Option<InputSettings>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    assist: Option<InputAssist>,
     #[serde(default)]
     actions: RawActions,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -120,6 +122,7 @@ pub struct Rebound {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct InputMap {
     settings: Option<InputSettings>,
+    assist: Option<InputAssist>,
     start: Option<String>,
     actions: Actions,
     contexts: BTreeMap<String, InputContext>,
@@ -200,6 +203,9 @@ impl InputMap {
         if let Some(settings) = &raw.settings {
             settings.check().map_err(invalid)?;
         }
+        if let Some(assist) = &raw.assist {
+            assist.check().map_err(invalid)?;
+        }
         if let Some(start) = &raw.start
             && !raw.contexts.contains_key(start)
         {
@@ -220,6 +226,7 @@ impl InputMap {
         }
         Ok(Self {
             settings: raw.settings,
+            assist: raw.assist,
             start: raw.start,
             actions: parse_actions(&raw.actions)?,
             contexts,
@@ -232,11 +239,12 @@ impl InputMap {
     /// # Errors
     /// Erreur de sérialisation TOML (ne devrait pas arriver).
     pub fn to_toml_string(&self) -> Result<String, toml::ser::Error> {
-        let simple = self.settings.is_none() && self.contexts.is_empty();
+        let simple = self.settings.is_none() && self.assist.is_none() && self.contexts.is_empty();
         let raw = RawMap {
             version: if simple { 1 } else { INPUT_MAP_VERSION },
             start: self.start.clone(),
             settings: self.settings,
+            assist: self.assist.clone(),
             actions: raw_actions(&self.actions),
             contexts: self
                 .contexts
@@ -267,6 +275,46 @@ impl InputMap {
         settings.check()?;
         self.settings = Some(settings);
         Ok(())
+    }
+
+    /// Aides aux commandes (phase 165) ; aucune par défaut.
+    #[must_use]
+    pub fn assist(&self) -> InputAssist {
+        self.assist.clone().unwrap_or_default()
+    }
+
+    pub(crate) fn assist_ref(&self) -> Option<&InputAssist> {
+        self.assist.as_ref()
+    }
+
+    /// Remplace les aides aux commandes.
+    ///
+    /// # Errors
+    /// Texte lisible si une valeur sort de ses bornes ou si une action n'existe pas.
+    pub fn set_assist(&mut self, assist: InputAssist) -> Result<(), String> {
+        assist.check()?;
+        for action in assist.toggle.iter().chain(&assist.auto_repeat) {
+            if !self.contains(action) {
+                return Err(format!(
+                    "[assist] action « {action} » inconnue ; actions : {}",
+                    names(self.actions())
+                ));
+            }
+        }
+        self.assist = Some(assist);
+        Ok(())
+    }
+
+    /// Remplace les liaisons d'une action existante, même par une liste vide.
+    pub(crate) fn replace_bindings(
+        &mut self,
+        context: Option<&str>,
+        action: &str,
+        bindings: Vec<Binding>,
+    ) {
+        if let Some(slot) = self.layer_mut(context).and_then(|l| l.get_mut(action)) {
+            *slot = bindings;
+        }
     }
 
     /// Liaisons d'une action : celles de `[actions]`, sinon celles du premier contexte qui la
@@ -458,6 +506,7 @@ impl InputMap {
         };
         Self {
             settings: (self.settings() != base.settings()).then(|| self.settings()),
+            assist: (self.assist() != base.assist()).then(|| self.assist()),
             start: None,
             actions: changed(&self.actions, Some(&base.actions)),
             contexts: self
@@ -485,6 +534,12 @@ impl InputMap {
                 players: self.settings().players,
                 ..settings
             });
+        }
+        if let Some(assist) = &user.assist {
+            let mut assist = assist.clone();
+            assist.toggle.retain(|a| self.contains(a));
+            assist.auto_repeat.retain(|a| self.contains(a));
+            self.assist = Some(assist);
         }
         let layers = std::iter::once((None, &user.actions)).chain(
             user.contexts

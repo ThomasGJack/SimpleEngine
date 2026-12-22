@@ -15,19 +15,24 @@
 //! fire       = ["Mouse:Left", "Pad:RightTrigger2"]
 //! look_right = ["MouseAxis:X+", "PadAxis:RightStickX+"]
 //! next       = ["Wheel:Up", "Pad:DPadRight"]
+//! [assist]                       # aides aux commandes ([`InputAssist`], phase 165)
+//! toggle = ["fire"]              # un appui tient, un second relâche
 //! ```
 //!
 //! Les touches sont **physiques** (position sur le clavier) : `KeyW` est la touche Z d'un clavier
 //! AZERTY. Sources : clavier et souris `winit`, manettes `gilrs`. À plusieurs sur un écran,
 //! [`LocalPlayers`] donne une manette à chacun.
 
+mod assist;
 mod binding;
 mod error;
 mod gamepad;
 mod map;
+mod one_hand;
 mod players;
 mod state;
 
+pub use assist::{Hand, InputAssist};
 pub use binding::{
     Binding, MouseButton, PhysicalInput, key_names, mouse_button_names, pad_axis_names,
     pad_button_names,
@@ -38,5 +43,6 @@ pub use gilrs;
 pub use map::{
     INPUT_MAP_VERSION, InputContext, InputMap, InputSettings, MAX_LOCAL_PLAYERS, Rebound,
 };
+pub use one_hand::OneHandLayout;
 pub use players::{LocalPlayers, PadChange, PadId};
 pub use state::{Capture, DEFAULT_DEADZONE, InputDevice, InputState};
