@@ -62,6 +62,34 @@ fn clip_to_box(h: vec3<f32>, lo: vec3<f32>, hi: vec3<f32>) -> vec3<f32> {
     return h;
 }
 
+fn load_clamped(tex: texture_2d<f32>, texel: vec2<i32>) -> vec2<f32> {
+    let last = vec2<i32>(textureDimensions(tex)) - vec2<i32>(1);
+    return textureLoad(tex, clamp(texel, vec2<i32>(0), last), 0).xy;
+}
+
+// Phase 124 : 1 si l'historique en `prev` montre autre chose que ce point : le décor qu'un
+// objet vient de découvrir, ou un objet qui arrive. Reconnu à la vitesse de l'image
+// précédente (aux3), différente de celle d'ici (`own`). Sans cela, l'objet laisse derrière
+// lui une traînée que la boîte de variance ne retire qu'en partie.
+fn revealed(own: vec2<f32>, prev: vec2<f32>, in_size: vec2<f32>) -> f32 {
+    let texel = vec2<i32>(floor(prev * in_size));
+    let speed = length(own * post.post_size.xy);
+    var nearest = 1e9;
+    var fastest = 0.0;
+    for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) {
+            let past = load_clamped(aux3_tex, texel + vec2<i32>(x, y));
+            nearest = min(nearest, length((past - own) * post.post_size.xy));
+            fastest = max(fastest, length(past * post.post_size.xy));
+        }
+    }
+    if speed < 0.1 {
+        return smoothstep(0.25, 1.0, fastest);
+    }
+    // Un objet qui accélère garde son historique.
+    return smoothstep(1.0, 3.0, nearest - 0.5 * speed);
+}
+
 @fragment
 fn fs_taa(in: FsIn) -> @location(0) vec4<f32> {
     let in_dims = vec2<i32>(textureDimensions(src_tex));
@@ -81,6 +109,7 @@ fn fs_taa(in: FsIn) -> @location(0) vec4<f32> {
     var m1 = vec3<f32>(0.0);
     var m2 = vec3<f32>(0.0);
     var closest = 1.0;
+    var closest_texel = center;
     for (var y = -1; y <= 1; y++) {
         for (var x = -1; x <= 1; x++) {
             let texel = clamp(center + vec2<i32>(x, y), vec2<i32>(0), in_dims - vec2<i32>(1));
@@ -105,6 +134,7 @@ fn fs_taa(in: FsIn) -> @location(0) vec4<f32> {
             let z = depth_at(tuv);
             if z < closest {
                 closest = z;
+                closest_texel = texel;
             }
         }
     }
@@ -114,7 +144,9 @@ fn fs_taa(in: FsIn) -> @location(0) vec4<f32> {
     }
 
     // Reprojection par la profondeur la plus proche (bords nets des objets en mouvement).
-    let prev = previous_uv(target_uv, closest);
+    // Phase 124 : un objet qui bouge ajoute son propre déplacement à celui de la caméra.
+    let own = load_clamped(aux2_tex, closest_texel);
+    let prev = previous_uv(target_uv, closest) - own;
     if any(prev < vec2<f32>(0.0)) || any(prev > vec2<f32>(1.0)) {
         return vec4<f32>(current, alpha);
     }
@@ -134,7 +166,8 @@ fn fs_taa(in: FsIn) -> @location(0) vec4<f32> {
     // Poids de l'image courante : un échantillon pile sur le point compte plein, un point
     // entre deux échantillons (TAAU) garde surtout l'historique.
     let base = clamp(0.1 * best / 0.95, 0.03, 0.1);
-    let blend = clamp(base + motion_px * 0.015, base, 0.5);
+    var blend = clamp(base + motion_px * 0.015, base, 0.5);
+    blend = mix(blend, 1.0, revealed(own, prev, in_size));
     let wc = blend / (1.0 + luma(current));
     let wh = (1.0 - blend) / (1.0 + luma(history));
     return vec4<f32>((current * wc + history * wh) / (wc + wh), alpha);
