@@ -38,9 +38,13 @@ fn new_server_online_in_under_five_minutes_from_editor() {
         .ok()
         .and_then(|p| p.parse().ok())
         .unwrap_or(5099);
-    let project = std::env::temp_dir().join(format!("se_p40_project_{}", std::process::id()));
+    // Le jeu d'un débutant : le modèle « arène multijoueur », avec ses règles.
+    let tmp = std::env::temp_dir().join(format!("se_p40_project_{}", std::process::id()));
+    std::fs::create_dir_all(&tmp).unwrap();
+    let project = se_starter::create_project("Mon arène", &tmp, "arene-multijoueur")
+        .unwrap()
+        .dir;
     let assets = project.join("assets");
-    std::fs::create_dir_all(&assets).unwrap();
     let mut target = DeployTarget::local_docker();
     target.name = "validation".into();
     target.docker.port = port;
@@ -121,5 +125,5 @@ fn new_server_online_in_under_five_minutes_from_editor() {
         docker(&["rm", "-f", CONTAINER]);
         docker(&["volume", "rm", &format!("{CONTAINER}-data")]);
     }
-    let _ = std::fs::remove_dir_all(&project);
+    let _ = std::fs::remove_dir_all(&tmp);
 }

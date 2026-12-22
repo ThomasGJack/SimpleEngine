@@ -130,7 +130,7 @@ fn came_from(p: vec2<i32>, uv: vec2<f32>, position: vec3<f32>) -> vec2<f32> {
     let moved = b.xy / max(b.w, 1e-4) - a.xy / max(a.w, 1e-4);
     var from_uv = uv + vec2<f32>(moved.x, -moved.y) * 0.5;
     if textureDimensions(velocity_tex).x > 1u {
-        from_uv += textureLoad(velocity_tex, p, 0).xy;
+        from_uv -= textureLoad(velocity_tex, p, 0).xy;
     }
     return from_uv * vec2<f32>(params.size.xy);
 }

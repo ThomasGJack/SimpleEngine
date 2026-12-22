@@ -130,7 +130,8 @@ Un écran = un fichier JSON dans `assets/ui/<nom>.seui` :
 - Textes (phase 143) : `"text": "@menu.play"` prend la traduction de la clé dans la langue du jeu ; `"rich": true` lit `[b]gras[/b]`, `[u]souligné[/u]`, `[color=#f2782a]couleur[/color]` et `[icon=ui/piece.png]` (`[[` pour un crochet). En arabe et en hébreu, l'écran est affiché en miroir.
 - `input` : champ de texte d'une ligne. `text` = indication grisée, `value` = texte de départ, `max` = nombre de lettres, `action` = lancée par Entrée.
 - Couleurs : `#rrggbb`, jeton du thème (`accent`, `panel`, `muted`…), opacité `accent@40`.
-- Actions : `back`, `open:<écran>` (sous-menu), `replace:<écran>`, `reset:<écran>`, `none`, sinon événement `action` envoyé au jeu (ex. `quit`).
+- Actions : `back`, `open:<écran>` (sous-menu), `replace:<écran>`, `reset:<écran>`, `none`, sinon événement `action` envoyé au jeu (ex. `quit`). Actions du client : `quit`, `online`, `host`, `menu` (voir `crates/client/src/online_menu.rs`).
+- Valeurs gardées d'une partie à l'autre, dans le dossier du joueur : `player.name`, `online.address`, `race.car`, `race.color` et `options.*` (`crates/client/src/menu_memory.rs`). `bind` accepte aussi le nom d'une valeur d'écran, ex. `"bind": "online.lan"`.
 - Liaisons : `"bind": "Joueur.Data.health"` lit la valeur dans l'ECS à chaque image (le HUD suit le jeu, l'état reste dans l'ECS).
 - `scene:niveau2` ouvre une scène du projet et `scene_restart` recommence la scène en cours ; les menus se ferment.
 - `pause: true` : le jeu solo s'arrête (scripts, minuteries, physique) tant que l'écran est ouvert. Sans effet en ligne.

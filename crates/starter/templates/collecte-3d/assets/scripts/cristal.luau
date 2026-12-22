@@ -6,15 +6,6 @@ local TURN_SPEED: number = 90 -- degrés par seconde
 local REACH: number = 1.1 -- distance de ramassage, en mètres
 local SIZE: number = 0.5 -- taille du cristal, en mètres
 
-local function find(name: string): number?
-    for _, id in world.query("Name") do
-        if entity.get(id, "Name") == name then
-            return id
-        end
-    end
-    return nil
-end
-
 function on_tick(self: number, dt: number)
     local transform = entity.get(self, "Transform3d")
     local data = entity.get(self, "Data")
@@ -25,7 +16,7 @@ function on_tick(self: number, dt: number)
     transform.rotation = { 45, (world.tick() * dt * TURN_SPEED) % 360, 45 }
     transform.scale = { SIZE, SIZE, SIZE }
 
-    local hero = find("heros")
+    local hero = world.find("heros")
     -- Une partie qui recommence replace d'abord le héros au départ (champ « respawn »).
     if hero ~= nil and not entity.get(hero, "Data").respawn then
         local p = entity.get(hero, "Transform3d").translation

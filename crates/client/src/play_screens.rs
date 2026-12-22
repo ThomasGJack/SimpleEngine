@@ -208,13 +208,17 @@ impl PlayScreens {
 
     /// Ouvre le menu de pause du jeu. `false` : le jeu n'en a pas, ou un menu est déjà ouvert.
     pub fn open_pause(&mut self, world: &mut World) -> bool {
-        if !has(world, PAUSE_SCREEN) || crate::game_ui::GameUi::takes_input(world) {
+        if crate::game_ui::GameUi::takes_input(world) {
             return false;
         }
-        if let Some(mut flow) = world.get_non_send_mut::<UiFlow>() {
-            flow.close(PLAYERS_SCREEN);
-        }
-        self.open(world, PAUSE_SCREEN)
+        let Some(mut flow) = world.get_non_send_mut::<UiFlow>() else {
+            return false;
+        };
+        let Some(menu) = flow.main_menu().map(str::to_owned) else {
+            return false;
+        };
+        flow.close(PLAYERS_SCREEN);
+        self.open(world, &menu)
     }
 
     /// Montre les touches à la première partie du joueur, dès qu'aucun menu n'est ouvert.

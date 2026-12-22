@@ -8,22 +8,13 @@ local GATE_REACH: number = 6 -- distance à laquelle une porte est franchie, en 
 local ORANGE = { 1, 0.35, 0.03, 1 }
 local GREY = { 0.5, 0.5, 0.5, 1 }
 
-local function find(name: string): number?
-    for _, id in world.query("Name") do
-        if entity.get(id, "Name") == name then
-            return id
-        end
-    end
-    return nil
-end
-
 local function seconds(time: number): string
     return string.format("%.1f s", time)
 end
 
 function on_tick(self: number, dt: number)
     local race = entity.get(self, "Data")
-    local car = find("voiture")
+    local car = world.find("voiture")
     if car == nil then
         return
     end

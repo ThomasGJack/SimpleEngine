@@ -6,6 +6,7 @@
 
 use glam::{Vec2, Vec3};
 
+use crate::damage::crush::absorbed;
 use crate::params::VehicleParams;
 use crate::real::sim::{current_mass, damage, yaw_inertia};
 use crate::state::VehicleState;
@@ -99,8 +100,9 @@ impl Body {
         self.spin += lever(point - self.center).dot(impulse) * self.inv_inertia;
     }
 
-    /// Facilité à bouger le point `point` dans la direction `axis`.
-    fn ease(&self, point: Vec2, axis: Vec2) -> f32 {
+    /// Facilité à bouger le point `point` dans la direction `axis` (1/kg).
+    #[must_use]
+    pub fn ease(&self, point: Vec2, axis: Vec2) -> f32 {
         let turn = lever(point - self.center).dot(axis);
         self.inv_mass + turn * turn * self.inv_inertia
     }
@@ -120,7 +122,7 @@ impl Body {
         if let Some(b) = params.built() {
             state.machine.spin.y += self.spin - old.spin;
             let local = state.rotation().inverse() * Vec3::new(change.x, 0.0, change.y);
-            b.strike(&mut state.machine.health, local);
+            b.crash(&mut state.machine, local);
         }
     }
 }
@@ -153,11 +155,22 @@ pub fn collide(a: &mut Body, b: &mut Body, point: Vec2, normal: Vec2, friction: 
 }
 
 /// Choc d'une voiture contre un mur, au point `point`, normale `normal` qui sort du mur.
-pub fn hit_wall(params: &VehicleParams, state: &mut VehicleState, point: Vec2, normal: Vec2) {
+/// Renvoie l'énergie que la tôle absorbe (J) et le changement de vitesse (m/s).
+pub fn hit_wall(
+    params: &VehicleParams,
+    state: &mut VehicleState,
+    point: Vec2,
+    normal: Vec2,
+) -> (f32, f32) {
     let mut body = Body::of(params, state);
-    if collide(&mut body, &mut Body::wall(), point, -normal, BODY_FRICTION) > 0.0 {
-        body.give_back(params, state);
+    let old = body.velocity;
+    let ease = body.ease(point, normal);
+    let closing = collide(&mut body, &mut Body::wall(), point, -normal, BODY_FRICTION);
+    if closing <= 0.0 {
+        return (0.0, 0.0);
     }
+    body.give_back(params, state);
+    (absorbed(closing, ease), (body.velocity - old).length())
 }
 
 #[cfg(test)]

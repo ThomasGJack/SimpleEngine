@@ -5,11 +5,16 @@
 //! avec les outils propres au serveur (`list_players`, `server_metrics`, `spawn_bots`,
 //! `kick_bots`) en plus de ceux du moteur, et les ressources de la phase 11.
 
+#[macro_use]
+pub mod say;
+
 pub mod actions;
 pub mod admin;
 pub mod building;
 pub mod cluster;
+mod dropped;
 pub mod endurance;
+pub mod helm;
 pub mod lobby;
 pub mod mcp;
 pub mod metrics;
@@ -26,6 +31,7 @@ pub mod shown;
 pub mod shutdown;
 pub mod smoothing;
 pub mod social;
+pub mod walking;
 pub mod world_sounds;
 
 use std::path::{Path, PathBuf};
@@ -49,6 +55,9 @@ pub use building::{BuildingMetrics, BuildingState, WorldPersistence};
 pub use mcp::{ServerMcp, server_tool_defs};
 pub use metrics::{ServerMetrics, TickMetrics};
 pub use persistence::{PersistMetrics, Persistence};
+
+/// Ticks joués par [`GameServer::settle`] : le vent attend que la physique ait lu la scène.
+const SETTLE_TICKS: usize = 2;
 
 /// Options de démarrage de [`GameServer::with_setup`].
 #[derive(Default)]
@@ -112,6 +121,8 @@ pub struct GameServer {
     pub xr: se_xr::XrServer,
     /// Dernier refus VR écrit dans la console.
     xr_logged: Option<Instant>,
+    /// Allure des joueurs donnée à leurs animations.
+    graph_feed: walking::GraphFeed,
     /// Phase 141 : gestes des joueurs (portes, objets) validés et confirmés.
     pub actions: se_action::ActionServer,
     /// Phase 141 : essai `action_probe` en cours.
@@ -187,6 +198,9 @@ impl GameServer {
             world_persistence,
         } = setup;
         let mut engine = Engine::new(config.tick_rate)?;
+        // Pour les systèmes qui lisent un modèle sans connaître le dossier du jeu (pièces
+        // d'une voiture qui se casse).
+        se_core::register_asset_root(asset_root_of(config));
         // Terrain solide (phase 114), avant la physique du même tick.
         se_terrain::install_terrain_solids(&mut engine, asset_root_of(config))?;
         // Physique calculée côté serveur (phase 15) ; enregistre aussi ses composants de scène.
@@ -217,6 +231,12 @@ impl GameServer {
             ..se_wind::WindConfig::default()
         });
         se_wind::install_wind(&mut engine);
+        // Phase 170 : vaisseaux, connus de tous même en orbite.
+        engine.world.insert_resource(se_space::SpaceRules {
+            solo: true,
+            share: Some(share_ship),
+        });
+        se_space::install_space(&mut engine)?;
         se_heat::install_heat(&mut engine);
         se_electric::install_electricity(&mut engine);
         se_destruction::register_destruction_components(&mut engine.registry)?;
@@ -234,11 +254,11 @@ impl GameServer {
             &mut engine,
             se_gameplay::GameplayConfig::new(data_root.clone()),
         )? {
-            println!("données de gameplay : {e}");
+            say!("données de gameplay : {e}");
         }
         // Matériaux réels (phase 152) : `material.*` et les `.semat` du projet.
         if let Err(e) = se_script::install_matter(&mut engine.world, &asset_root_of(config)) {
-            println!("matériaux du projet : {e}");
+            say!("matériaux du projet : {e}");
         }
         // Phase 69 : mini IA (cerveaux sur le navmesh, mini vies, dialogues, apprentissage
         // borné), avant les ressources pour que leurs scripts aient `living.*` et `talk.*`.
@@ -246,15 +266,22 @@ impl GameServer {
         // Phase 136 : physique, navigation et réseau dans les scripts.
         se_script_api::install(&mut engine)?;
         engine.world.insert_resource(se_script_api::NetRole::Server);
+        engine
+            .world
+            .insert_resource(se_trail::TrailLibrary::new(&asset_root_of(config)));
         if let Some(dir) = resources {
-            let manager = resources::start_resources(&mut engine, dir)?;
+            let manager = resources::start_resources(&mut engine, dir, &asset_root_of(config))?;
             engine.world.insert_non_send(manager);
+        } else {
+            resources::start_scene_scripts(&mut engine, &asset_root_of(config))?;
         }
         let resources = resources.is_some();
         // Animation avancée (phase 31) : interactions à deux décidées ici, graphes, émotes.
         se_anim::install_anim(&mut engine, asset_root_of(config), true)?;
-        // Phase 141 : les tirs sont jugés sur la pose animée du modèle.
+        // Phase 141 : les tirs sont jugés sur la pose animée du modèle. Une forme intégrée
+        // (`@cube`…) n'a ni fichier ni os : le corps droit est le bon.
         if let Some(model) = &config.player_model
+            && !model.starts_with('@')
             && let Err(e) = engine
                 .world
                 .resource::<se_anim::AnimAssets>()
@@ -286,11 +313,12 @@ impl GameServer {
         if !engine.registry.contains("Data") {
             se_script::register_script_component(&mut engine.registry)?;
         }
+        se_script::share_registry(&mut engine.world, &engine.registry);
         let mut restored = false;
         if let Some(dir) = restore {
             let count = load_world_snapshot(&mut engine.world, &engine.registry, dir)?;
             if let Some(count) = count {
-                println!(
+                say!(
                     "monde restauré depuis « {} » : {count} entités répliquées",
                     dir.join(WORLD_SAVE_FILE).display()
                 );
@@ -299,7 +327,7 @@ impl GameServer {
         }
         if let Some(scene) = config.scene.as_ref().filter(|_| !restored) {
             let count = load_replicated_scene(&mut engine, scene)?;
-            println!("scène « {} » : {count} entités répliquées", scene.display());
+            say!("scène « {} » : {count} entités répliquées", scene.display());
         }
         let admin = ServerAdmin::start(&admin, &config.name)?;
         // Monde modifiable (phase 29) : installé, rechargé depuis la base (qui fait foi).
@@ -336,10 +364,13 @@ impl GameServer {
             replication.add(name, &engine.registry)?;
         }
         // Phase 162 : végétation vivante et glace des lacs (l'eau est dans `SHOWN`).
-        for name in ["Planting", "PlantView", "IceCover"] {
+        for name in ["Planting", "PlantView", "WildfireView", "IceCover"] {
             replication.add(name, &engine.registry)?;
         }
         // Phase 158 : de quoi refaire le même vent chez chaque client.
+        for name in se_space::REPLICATED {
+            replication.add(name, &engine.registry)?;
+        }
         for name in ["WindBlocker", "WindCloth", "WindSource"] {
             replication.add(name, &engine.registry)?;
         }
@@ -360,7 +391,7 @@ impl GameServer {
         let mut config = config.clone();
         if let Some(city) = &city {
             city.configure(&mut config);
-            println!(
+            say!(
                 "ville vivante : {} bâtiments, {} commerces, {} piétons, {} voitures, {} à conduire",
                 city.plan.city.buildings.len(),
                 city.plan.shops.len(),
@@ -384,7 +415,9 @@ impl GameServer {
             .map_err(|e| anyhow::anyhow!("configuration du serveur : {e}"))?;
         net.set_walker(Some(Box::new(se_walk::ServerCharacters::new(walk))));
         se_terrain::terrain_solids_system(&mut engine.world);
-        se_vehicle::install_net_server(&mut net);
+        net.set_control_hook(Box::new(helm::ShipControlHook(
+            se_vehicle::VehicleControlHook,
+        )));
         if let Some(race) = &race {
             race.attach(&mut net);
         }
@@ -395,9 +428,7 @@ impl GameServer {
             if let Some(dir) = journal {
                 let recovered = p.open_journal(dir)?;
                 if recovered > 0 {
-                    println!(
-                        "journal des joueurs : {recovered} joueur(s) repris, pas encore en base"
-                    );
+                    say!("journal des joueurs : {recovered} joueur(s) repris, pas encore en base");
                 }
             }
             net.set_session_loader(p.loader());
@@ -412,6 +443,7 @@ impl GameServer {
         net.set_state_keeper(Box::new(player_state::AvatarState::new(
             engine.registry.clone(),
             player_save.clone(),
+            config.respawn_mode == se_net::RespawnMode::LastPosition,
         )));
         let mut combat = Combat::new(CombatConfig::new(config.tick_rate));
         // Phase 140 : un tireur est jugé sur ce qu'il a vu, retard d'affichage compris.
@@ -438,6 +470,7 @@ impl GameServer {
             mods: None,
             xr: se_xr::XrServer::default(),
             xr_logged: None,
+            graph_feed: walking::GraphFeed::default(),
             actions: se_action::ActionServer::default(),
             probe: None,
             net_probe: None,
@@ -451,10 +484,42 @@ impl GameServer {
         })
     }
 
+    /// Finit le chargement avant d'accueillir les joueurs : au premier tick la physique lit la
+    /// scène et les gravats se découpent, au deuxième le vent calcule sa carte d'abri. Le monde
+    /// avance de ces deux ticks, comme il l'aurait fait en attendant le premier joueur.
+    pub fn settle(&mut self) {
+        for _ in 0..SETTLE_TICKS {
+            self.tick();
+        }
+        self.ticks = TickMetrics::new(1.0 / self.engine.step().as_secs_f64());
+        self.last_receive = Instant::now();
+        self.next_tick = self.last_receive + self.engine.step();
+    }
+
     /// Un tick logique complet : entrées, logique, réplication. Mesuré.
     pub fn tick(&mut self) {
         self.tick_simulate();
         self.tick_replicate();
+    }
+
+    /// Phase 170 : un passager voit aussi ce qui entoure son vaisseau.
+    fn look_out_of_ships(&mut self) {
+        let world = &mut self.engine.world;
+        for viewer in self.net.viewers_info() {
+            let outside = se_space::ship_of(world, viewer.entity)
+                .and_then(|(ship, _)| Some(world.get::<se_ecs::Transform3d>(ship)?.position()));
+            let Ok(mut player) = world.get_entity_mut(viewer.entity) else {
+                continue;
+            };
+            match outside {
+                Some(at) => {
+                    player.insert(se_net::AlsoSees(at));
+                }
+                None => {
+                    player.remove::<se_net::AlsoSees>();
+                }
+            }
+        }
     }
 
     /// Arrivée d'une téléportation VR (phase 84) : sur le sol du serveur, sans alerter
@@ -476,7 +541,8 @@ impl GameServer {
                 p.ground_below(to + glam::Vec3::Y * 0.5, 4000.0, &filter)
             })
             .map(|hit| hit.point.y);
-        let height = below.unwrap_or_else(|| se_vehicle::world_ground(world).0.height(to.x, to.z));
+        let height =
+            below.unwrap_or_else(|| se_vehicle::world_ground(world).ground.height(to.x, to.z));
         if let Some(mut transform) = self
             .engine
             .world
@@ -503,7 +569,9 @@ impl GameServer {
         let step = self.engine.step().as_secs_f32();
         {
             let _s = profiler.scope("entrées");
+            se_action::ActionServer::hold_dead_players(&mut self.engine.world);
             self.net.apply_inputs(&mut self.engine.world, step);
+            self.graph_feed.run(&mut self.engine.world, step);
             se_action::ActionServer::free_dead_hands(&mut self.engine.world, &mut self.xr);
             self.xr.tick(&mut self.net, &mut self.engine.world);
             for event in self.xr.drain_events() {
@@ -523,9 +591,13 @@ impl GameServer {
                             eprintln!("VR : joueur {player} : {reason}");
                         }
                     }
+                    se_xr::XrEvent::Released { object, .. } => {
+                        dropped::let_go(&mut self.engine.world, object);
+                    }
                     _ => {}
                 }
             }
+            dropped::fall(&mut self.engine.world, step);
             equip_3d_avatars(&mut self.engine.world);
             // Aussi sans scripts : les zones, les PNJ et les pas reconnaissent les joueurs.
             self.script_players
@@ -542,6 +614,12 @@ impl GameServer {
             let _s = profiler.scope("logique");
             self.net.begin_logic(&self.engine.world);
             self.building.act(&mut self.engine);
+            // Phase 170 : le temps ne s'accélère que pour un joueur seul.
+            let alone = self.net.viewers_info().len() <= 1;
+            if let Some(mut rules) = self.engine.world.get_resource_mut::<se_space::SpaceRules>() {
+                rules.solo = alone;
+            }
+            self.look_out_of_ships();
             self.engine.tick();
             self.net.end_logic(&self.engine.world);
             for fault in self.engine.take_new_faults() {
@@ -840,14 +918,20 @@ pub fn equip_3d_avatars(world: &mut World) {
     }
 }
 
-/// Dossier d'assets du serveur : celui qui contient le dossier `scenes/` de la scène de la
-/// configuration, sinon `assets` (chemins des modèles et des `.seanimgraph`).
+/// Dossier d'assets du serveur : le dossier parent `assets` de la scène de la configuration,
+/// celui qui contient son dossier `scenes/`, sinon `assets` (chemins des modèles et des
+/// `.seanimgraph`).
 #[must_use]
 pub fn asset_root_of(config: &ServerConfig) -> std::path::PathBuf {
-    config
-        .scene
-        .as_ref()
-        .and_then(|scene| scene.parent())
+    let folder = config.scene.as_ref().and_then(|scene| scene.parent());
+    if let Some(assets) = folder
+        .into_iter()
+        .flat_map(Path::ancestors)
+        .find(|dir| dir.file_name().is_some_and(|n| n == "assets"))
+    {
+        return assets.to_path_buf();
+    }
+    folder
         .filter(|dir| dir.file_name().is_some_and(|n| n == "scenes"))
         .and_then(Path::parent)
         .map_or_else(|| std::path::PathBuf::from("assets"), Path::to_path_buf)
@@ -885,4 +969,17 @@ pub fn load_replicated_scene(engine: &mut Engine, scene: &Path) -> Result<usize>
         engine.world.entity_mut(entity).insert(Replicated);
     }
     Ok(count)
+}
+
+/// Phase 170 : une pièce de vaisseau part vers les clients, le vaisseau lui-même même de loin.
+fn share_ship(world: &mut World, entity: Entity, far: bool) {
+    let Ok(mut entity) = world.get_entity_mut(entity) else {
+        return;
+    };
+    if !entity.contains::<se_net::Replicated>() {
+        entity.insert(se_net::Replicated);
+    }
+    if far && !entity.contains::<se_net::Everywhere>() {
+        entity.insert(se_net::Everywhere);
+    }
 }

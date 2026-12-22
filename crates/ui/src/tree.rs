@@ -385,7 +385,7 @@ impl Kind {
 
 /// Valeur d'un widget, lue et écrite par le jeu, les scripts et l'IA (MCP `ui_get` / `ui_set`).
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(untagged)]
+#[serde(untagged, try_from = "serde_json::Value")]
 pub enum UiValue {
     /// Interrupteur.
     Bool(bool),
@@ -402,6 +402,32 @@ pub enum UiValue {
     },
     /// Pas de valeur (panneau, image).
     None,
+}
+
+/// Lue par `serde_json::Value` : avec les nombres exacts de `serde_json`, un choix sans étiquette
+/// (`untagged`) lu directement dans un texte refuse les nombres.
+impl TryFrom<serde_json::Value> for UiValue {
+    type Error = String;
+
+    fn try_from(value: serde_json::Value) -> Result<Self, String> {
+        use serde_json::Value;
+        let slot = |v: &Value| {
+            let qty = u32::try_from(v.get("qty")?.as_u64()?).ok()?;
+            Some((v.get("item")?.as_str()?.to_owned(), qty))
+        };
+        match value {
+            Value::Null => Ok(Self::None),
+            Value::Bool(b) => Ok(Self::Bool(b)),
+            Value::Number(n) => Ok(Self::Number(n.as_f64().unwrap_or(f64::NAN))),
+            Value::String(text) => Ok(Self::Text(text)),
+            other => match slot(&other) {
+                Some((item, qty)) => Ok(Self::Item { item, qty }),
+                None => Err(format!(
+                    "{other} : attendu vrai ou faux, un nombre, un texte ou {{\"item\": …, \"qty\": …}}"
+                )),
+            },
+        }
+    }
 }
 
 impl std::fmt::Display for UiValue {

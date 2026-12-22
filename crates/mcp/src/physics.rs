@@ -17,8 +17,8 @@ use se_matter::Surface;
 use se_physics::load::{self, LoadScene};
 use se_physics::reference::{self, ReferenceMatter, SCENES};
 use se_physics::{
-    ColliderShape3d, CollisionLayer, CollisionMask, Physics3d, Physics3dConfig, QueryFilter3d,
-    RayQuery3d,
+    ColliderShape3d, CollisionLayer, CollisionMask, CollisionView, Physics3d, Physics3dConfig,
+    QueryFilter3d, RayQuery3d,
 };
 use serde_json::{Map, Value, json};
 
@@ -108,6 +108,15 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                     "threads": { "type": "integer", "minimum": 0, "maximum": 256, "description": "Fils du second essai (0, par défaut : automatique)" },
                     "sounds": { "type": "boolean", "description": "Relever aussi les chocs et les frottements, comme dans un jeu qui a du son (défaut : false)" }
                 }),
+                &[],
+            ),
+            permission: Permission::Read,
+        },
+        ToolDef {
+            name: "physics_show",
+            description: "Dessine les formes de collision par-dessus les modèles, ou les cache (touche F9 en jeu et dans l'éditeur) : bleu le décor, orange les véhicules, vert ce qui bouge, violet les zones traversables, rouge les glissières et obstacles d'une course. Prendre ensuite un `screenshot` pour voir si une forme colle à son modèle. Sans `on` : bascule. Ne change rien à la scène.",
+            schema: object(
+                json!({ "on": { "type": "boolean", "description": "true : montrer, false : cacher" } }),
                 &[],
             ),
             permission: Permission::Read,
@@ -385,6 +394,21 @@ impl ToolContext<'_> {
         Ok((vec![json_text(&value)], summary))
     }
 
+    fn physics_show(&mut self, args: &Map<String, Value>) -> Out {
+        let on = match args.get("on").filter(|v| !v.is_null()) {
+            Some(v) => v
+                .as_bool()
+                .ok_or("argument « on » invalide : true ou false attendu")?,
+            None => !CollisionView::is_on(&self.engine.world),
+        };
+        self.engine.world.insert_resource(CollisionView(on));
+        let what = if on { "affichées" } else { "cachées" };
+        Ok((
+            vec![json_text(&json!({ "on": on }))],
+            format!("collisions {what}"),
+        ))
+    }
+
     pub(crate) fn call_physics(&mut self, tool: &str, args: &Map<String, Value>) -> Option<Out> {
         Some(match tool {
             "physics_raycast" => self.physics_raycast(args),
@@ -392,6 +416,7 @@ impl ToolContext<'_> {
             "physics_world" => self.physics_world(),
             "physics_reference" => self.physics_reference(args),
             "physics_load" => self.physics_load(args),
+            "physics_show" => self.physics_show(args),
             _ => return None,
         })
     }

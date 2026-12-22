@@ -40,7 +40,7 @@ se.simplegames.fr, se.217-182-175-155.sslip.io {
 		root * /var/www/se.simplegames.fr
 		@longtemps path /img/* /fonts/* /media/*
 		header @longtemps Cache-Control "public, max-age=604800"
-		@court path / /index.html /aider /aider.html /style.css /app.js
+		@court path / /index.html /aider /aider.html /style.css /app.js /medias.json
 		header @court Cache-Control "no-cache"
 		try_files {path} {path}.html
 		file_server

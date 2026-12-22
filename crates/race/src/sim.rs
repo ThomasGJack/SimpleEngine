@@ -2,12 +2,14 @@
 //! il coince, et régler la force des adversaires.
 
 use glam::Vec2;
+use se_vehicle::machine::Built;
 use se_vehicle::{
-    CarParams, FLAG_IN_WATER, Surface, VehicleParams, VehicleState, initial_state, step,
+    CarParams, FLAG_IN_WATER, Surface, VehicleKind, VehicleParams, VehicleState, initial_state,
+    step,
 };
 use serde::Serialize;
 
-use crate::driver::{Driver, drive};
+use crate::driver::{Craft, Driver, GRAVITY, Steering, drive};
 use crate::ground::RaceGround;
 use crate::settings::Difficulty;
 use crate::track::Track;
@@ -60,34 +62,108 @@ impl TestDrive {
     }
 }
 
-/// Ce qu'un pilote doit savoir de sa voiture, si ce véhicule en est une. D'une voiture
-/// réaliste, il garde une marge sur ce que les pneus tiennent au mieux.
+/// Ce qu'un pilote doit savoir de son véhicule, s'il peut courir avec. D'un véhicule réaliste,
+/// il garde une marge sur ce que les pneus ou la coque tiennent au mieux.
 #[must_use]
-pub fn car_of(params: &VehicleParams) -> Option<CarParams> {
+pub fn craft_of(params: &VehicleParams) -> Option<Craft> {
+    let wheels = |body: CarParams| Craft {
+        body,
+        steering: Steering::Wheel,
+    };
     match params {
-        VehicleParams::Car(car) => Some(*car),
+        VehicleParams::Car(car) => Some(wheels(*car)),
         VehicleParams::RealCar(p) => {
             let car = p.as_arcade(p.top_speed());
-            Some(CarParams {
+            Some(wheels(CarParams {
                 brake: car.brake * 0.85,
                 max_lateral_accel: car.max_lateral_accel * 0.85,
                 ..car
-            })
+            }))
         }
+        VehicleParams::Moto(p) => Some(wheels(CarParams {
+            max_speed: p.max_speed,
+            acceleration: p.acceleration,
+            brake: p.brake,
+            wheelbase: p.wheelbase,
+            max_steer: p.max_steer,
+            steer_rate: p.steer_rate,
+            steer_falloff_speed: p.steer_falloff_speed,
+            max_lateral_accel: p.max_lateral_accel,
+            ride_height: p.ride_height,
+            length: p.length,
+            width: p.width,
+            ..CarParams::default()
+        })),
+        VehicleParams::Boat(p) => Some(Craft {
+            body: CarParams {
+                max_speed: p.max_speed,
+                // Pas de frein : marche arrière et traînée de l'eau.
+                brake: p.thrust * (p.reverse_ratio + 0.2),
+                max_lateral_accel: 11.0,
+                ride_height: p.draft,
+                length: p.length,
+                width: p.width,
+                ..CarParams::default()
+            },
+            steering: Steering::Rudder(p.turn_rate, p.rudder_speed),
+        }),
+        VehicleParams::Built(b) => built_craft(params, b),
         _ => None,
     }
 }
 
-/// Comme [`car_of`], sur la route du moment : un pilote ralentit sous la pluie et la neige.
-#[must_use]
-pub fn car_on_road(params: &VehicleParams, state: &VehicleState) -> Option<CarParams> {
-    let mut car = car_of(params)?;
-    if let VehicleParams::RealCar(p) = params {
-        let road = Surface::Asphalt.grip(state.car.wet, state.car.snow, p.tyre_winter);
-        car.brake *= road.grip;
-        car.max_lateral_accel *= road.grip;
+/// Moto ou bateau fait de pièces.
+fn built_craft(params: &VehicleParams, b: &Built) -> Option<Craft> {
+    let body = CarParams {
+        max_speed: params.top_speed(),
+        length: b.size.z,
+        width: b.body_width(),
+        ..CarParams::default()
+    };
+    if let Some(p) = &b.land.bike {
+        // Le pneu, l'angle et la roue arrière qui se lève bornent chacun la moto.
+        let most = p.max_lean.min((0.8 * p.grip).atan());
+        return Some(Craft {
+            body: CarParams {
+                brake: (p.grip * GRAVITY).min(p.stoppie_deceleration()) * 0.32,
+                max_lateral_accel: GRAVITY * most.tan() * 0.62,
+                wheelbase: p.wheelbase,
+                ..body
+            },
+            steering: Steering::Lean(most),
+        });
     }
-    Some(car)
+    (b.family == VehicleKind::Boat).then_some(Craft {
+        body: CarParams {
+            // L'eau seule freine une coque.
+            brake: 2.0,
+            max_lateral_accel: 5.0,
+            ..body
+        },
+        steering: Steering::Helm,
+    })
+}
+
+/// Comme [`craft_of`], sur la route du moment : un pilote ralentit sous la pluie et la neige.
+#[must_use]
+pub fn craft_on_road(params: &VehicleParams, state: &VehicleState) -> Option<Craft> {
+    let mut craft = craft_of(params)?;
+    let road = match params {
+        VehicleParams::RealCar(p) => {
+            Surface::Asphalt.grip(state.car.wet, state.car.snow, p.tyre_winter)
+        }
+        VehicleParams::Built(b) => {
+            let Some(p) = &b.land.bike else {
+                return Some(craft);
+            };
+            let [wet, snow] = state.land.road;
+            Surface::Asphalt.grip(wet, snow, p.winter)
+        }
+        _ => return Some(craft),
+    };
+    craft.body.brake *= road.grip;
+    craft.body.max_lateral_accel *= road.grip;
+    Some(craft)
 }
 
 /// Place de départ `slot` : deux files derrière la ligne.
@@ -156,14 +232,14 @@ pub fn test_drive(ground: &RaceGround, params: &VehicleParams, skill: f32, laps:
         stuck_at_m: None,
         slowest: Vec::new(),
     };
-    let Some(car) = car_of(params) else {
+    let Some(car) = craft_of(params) else {
         return report;
     };
     let laps = if track.closed { laps.max(1) } else { 1 };
     let driver = Driver::new(skill);
     let (s, lateral) = grid_place(track, 0);
     let mut state = state_at(ground, params, s, lateral);
-    let mut last = track.project(Vec2::new(state.position.x, state.position.z));
+    let mut last = track.locate(state.exact());
     let mut travelled = track.advance(start_line(track), last.s);
     let start = travelled;
     let lap = lap_length(track);
@@ -176,7 +252,7 @@ pub fn test_drive(ground: &RaceGround, params: &VehicleParams, skill: f32, laps:
     for tick in 1..=limit {
         let input = drive(track, &last, &car, &state, &driver, &[], &mut debt, DT);
         state = step(params, &state, input, ground, DT);
-        let now = track.project(Vec2::new(state.position.x, state.position.z));
+        let now = track.locate(state.exact());
         travelled += track.advance(last.s, now.s);
         last = now;
         time = tick as f32 * DT;
@@ -187,7 +263,7 @@ pub fn test_drive(ground: &RaceGround, params: &VehicleParams, skill: f32, laps:
         if travelled > lap.min(60.0) {
             speeds.push((now.s, state.speed));
         }
-        stuck = if state.ground_speed() < 1.0 || state.has(FLAG_IN_WATER) {
+        stuck = if state.ground_speed() < 1.0 || (state.has(FLAG_IN_WATER) && !ground.water) {
             stuck + 1
         } else {
             0
@@ -273,7 +349,10 @@ pub fn tune(
 mod tests {
     use super::*;
     use crate::layout::{TrackRequest, generate_nodes};
-    use crate::settings::{CarSpec, CarStyle, Handling, Landscape, RaceGame};
+    use crate::scene::ground_of;
+    use crate::settings::{
+        CarSpec, CarStyle, Family, Handling, Landscape, RaceGame, WATER_WIDTH, default_grid,
+    };
 
     pub(crate) fn ground(
         seed: u64,
@@ -297,6 +376,25 @@ mod tests {
         RaceGround::new(track, landscape, seed, barriers)
     }
 
+    /// Circuit sur l'eau, dessiné comme le fait `race_create`.
+    fn lake(seed: u64, landscape: Landscape, closed: bool) -> RaceGround {
+        let game = RaceGame {
+            seed,
+            landscape,
+            closed,
+            width: WATER_WIDTH,
+            cars: default_grid(4, Family::Boat),
+            ..RaceGame::default()
+        };
+        let request = TrackRequest {
+            seed,
+            twisty: (seed % 10) as f32 / 9.0,
+            ..TrackRequest::default()
+        };
+        let nodes = generate_nodes(&request, &game).unwrap();
+        ground_of(&game, &nodes).unwrap()
+    }
+
     #[test]
     fn the_ai_finishes_generated_tracks_and_stays_on_the_road() {
         for seed in 0..10 {
@@ -314,16 +412,83 @@ mod tests {
 
     #[test]
     fn every_car_can_be_driven() {
-        let g = ground(4, Landscape::Island, true, true);
+        let road = ground(4, Landscape::Island, true, true);
+        let lake = lake(4, Landscape::Island, true);
         for style in CarStyle::ALL {
+            let g = if style.family() == Family::Boat {
+                &lake
+            } else {
+                &road
+            };
             for handling in Handling::ALL {
                 let spec = CarSpec {
                     style: *style,
                     handling: *handling,
                     ..CarSpec::default()
                 };
-                let r = test_drive(&g, &spec.params(), 0.9, 1);
+                let r = test_drive(g, &spec.params(), 0.9, 1);
                 assert!(r.finished, "{style:?} {handling:?} : {r:?}");
+                if style.family() != Family::Car {
+                    let VehicleParams::Built(b) = spec.params() else {
+                        panic!("{style:?} : véhicule de secours");
+                    };
+                    assert_eq!(b.land.bike.is_some(), style.family() == Family::Bike);
+                    // Un long hors-bord qui dérape frotte les bouées de toute sa coque.
+                    assert!(r.off_road_s < 7.0, "{style:?} {handling:?} : {r:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn boats_keep_to_the_circuit_with_every_handling() {
+        let mut outside = 0.0;
+        for seed in 1..7 {
+            let g = lake(seed, Landscape::Island, true);
+            for handling in Handling::ALL {
+                let spec = CarSpec {
+                    style: CarStyle::Speedboat,
+                    handling: *handling,
+                    ..CarSpec::default()
+                };
+                for skill in [0.5, 0.75, 1.0] {
+                    let r = test_drive(&g, &spec.params(), skill, 1);
+                    // Une coque longue peut glisser contre la bordure d'une ligne droite, sans
+                    // ralentir : sa poupe l'empêche de pivoter. Rare, voir la somme.
+                    assert!(
+                        r.finished && r.off_road_s < 10.0,
+                        "circuit {seed}, {handling:?}, {skill} : {r:?}"
+                    );
+                    outside += r.off_road_s;
+                }
+            }
+        }
+        // 72 essais : la bordure ne sert pas de rail.
+        assert!(outside < 30.0, "{outside} s hors du circuit");
+    }
+
+    #[test]
+    fn bikes_and_boats_race_at_every_level_on_every_circuit() {
+        for seed in 1..7 {
+            for (style, g) in [
+                (
+                    CarStyle::MotoSport,
+                    ground(seed, Landscape::Forest, true, true),
+                ),
+                (CarStyle::Speedboat, lake(seed, Landscape::Island, true)),
+            ] {
+                let params = CarSpec {
+                    style,
+                    ..CarSpec::default()
+                }
+                .params();
+                let lap = |skill| {
+                    let r = test_drive(&g, &params, skill, 2);
+                    r.best_lap()
+                        .unwrap_or_else(|| panic!("{style:?}, circuit {seed}, {skill} : {r:?}"))
+                };
+                let (weak, strong) = (lap(0.5), lap(1.0));
+                assert!(strong < weak, "{style:?} {seed} : {strong} {weak}");
             }
         }
     }

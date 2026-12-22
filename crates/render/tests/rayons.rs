@@ -19,7 +19,7 @@ use std::path::PathBuf;
 use glam::{Mat4, Vec3};
 use se_render::{
     Camera3d, DirectionalLight, Frame3d, ImageData, MaterialOverride, ModelData, ModelInstance,
-    OffscreenRenderer, PostSettings, Quality,
+    Mover, OffscreenRenderer, PostSettings, Quality, ShadingModel,
 };
 
 const W: u32 = 256;
@@ -223,16 +223,19 @@ fn ray_traced_reflections_ao_and_shadows_or_clean_fallback() {
     );
 
     // Occlusion : le pied du coin (mur du fond + mur de gauche + sol) s'assombrit, à
-    // reflets égaux (seule l'AO change entre les deux images).
-    let mut no_ao = settings(true);
+    // reflets et exposition égaux (seule l'AO change entre les deux images).
+    let mut with_ao = settings(true);
+    with_ao.exposure.auto = false;
+    let mut no_ao = with_ao.clone();
     no_ao.ray_tracing.ao = false;
+    let occluded = settle(&mut renderer, &frame(&s.instances, with_ao, camera()), 12);
     let without = settle(&mut renderer, &frame(&s.instances, no_ao, camera()), 12);
     let corner = (0.39, 0.45, 0.45, 0.5);
     let c_off = luma(mean(&without, corner.0, corner.1, corner.2, corner.3));
-    let c_on = luma(mean(&on, corner.0, corner.1, corner.2, corner.3));
+    let c_on = luma(mean(&occluded, corner.0, corner.1, corner.2, corner.3));
     let open = (0.75, 0.62, 0.85, 0.7);
     let o_off = luma(mean(&without, open.0, open.1, open.2, open.3));
-    let o_on = luma(mean(&on, open.0, open.1, open.2, open.3));
+    let o_on = luma(mean(&occluded, open.0, open.1, open.2, open.3));
     println!("coin : sans AO {c_off:.1}, avec AO {c_on:.1} ; sol dégagé {o_off:.1} → {o_on:.1}");
     // L'occlusion ne retire que la lumière rebondie : le soleil garde ses propres ombres.
     assert!(
@@ -639,4 +642,277 @@ fn a_shadow_thinner_than_a_pixel_is_not_lost() {
     // Un seul rayon par pixel, lancé d'un seul point : 1,0 en moyenne. Répartis : 3,0.
     let mean = depth.iter().sum::<i32>() as f32 / depth.len() as f32;
     assert!(mean > 2.0, "ombre perdue, moyenne {mean} : {depth:?}");
+}
+
+/// Grain d'un rectangle (pixels) : écart moyen de chaque pixel à ses quatre voisins.
+fn grain(image: &ImageData, (x0, y0): (u32, u32), (x1, y1): (u32, u32)) -> f32 {
+    let at = |x: u32, y: u32| {
+        let i = ((y * image.width() + x) * 4) as usize;
+        let p = &image.rgba()[i..i + 3];
+        luma([f32::from(p[0]), f32::from(p[1]), f32::from(p[2])])
+    };
+    let mut sum = 0.0;
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let around = at(x - 1, y) + at(x + 1, y) + at(x, y - 1) + at(x, y + 1);
+            sum += (at(x, y) - 0.25 * around).abs();
+        }
+    }
+    sum / ((x1 - x0) * (y1 - y0)) as f32
+}
+
+/// Une voiture brillante suivie par la caméra : sa carrosserie se couvrait de points, et un sol
+/// coloré par une image s'y reflétait en blanc.
+#[test]
+fn a_glossy_object_on_the_move_keeps_a_clean_reflection() {
+    let Ok(mut renderer) = OffscreenRenderer::new(320, 200) else {
+        eprintln!("pas de GPU : test ignoré");
+        return;
+    };
+    if !renderer.gpu().ray_tracing().ray_query {
+        eprintln!("GPU sans ray tracing : test ignoré");
+        return;
+    }
+    // Sol vert, par sa texture seulement.
+    let mut ground = ModelData::plane(400.0, [1.0; 4]);
+    ground.images = vec![ImageData::from_rgba(1, 1, vec![30, 130, 30, 255]).unwrap()];
+    ground.materials[0].base_color_texture = Some(0);
+    let ground = renderer.load_model(&ground).unwrap();
+    let ball = renderer
+        .load_model(&ModelData::sphere(2.0, [1.0; 4]))
+        .unwrap();
+    let post_box = renderer
+        .load_model(&ModelData::cube(1.0, [1.0; 4]))
+        .unwrap();
+    let paint = MaterialOverride {
+        base_color: [0.9, 0.9, 0.9, 1.0],
+        metallic: 1.0,
+        roughness: 0.2,
+        ..MaterialOverride::default()
+    };
+    let mut instances = vec![
+        ModelInstance::new(ground, Mat4::IDENTITY),
+        ModelInstance {
+            material: Some(paint),
+            ..ModelInstance::new(ball, Mat4::IDENTITY)
+        },
+    ];
+    // Poteaux clairs et sombres le long de la route : un reflet très contrasté.
+    for i in -30..60 {
+        for side in [-3.0, 3.0] {
+            let shade = if i % 2 == 0 { 1.0 } else { 0.02 };
+            let at = Vec3::new(side, 1.5, i as f32 * -1.2);
+            instances.push(ModelInstance {
+                tint: [shade, shade, shade, 1.0],
+                ..ModelInstance::new(
+                    post_box,
+                    Mat4::from_translation(at) * Mat4::from_scale(Vec3::new(0.6, 3.0, 0.6)),
+                )
+            });
+        }
+    }
+    let movers = [Mover {
+        instance: 1,
+        key: 7,
+    }];
+    let mut post = PostSettings::preset(Quality::High);
+    post.exposure.auto = false;
+    post.vignette.enabled = false;
+    // 25 m/s, 60 images par seconde.
+    const FRAMES: u32 = 30;
+    let mut drive = |renderer: &mut OffscreenRenderer, i: u32| {
+        let z = -(i as f32) * 25.0 / 60.0;
+        instances[1].transform = Mat4::from_translation(Vec3::new(0.0, 1.0, z));
+        let camera = Camera3d::look_at(Vec3::new(0.0, 1.8, z + 4.0), Vec3::new(0.0, 0.9, z));
+        let f = Frame3d {
+            movers: &movers,
+            dt: 1.0 / 60.0,
+            clear_color: [0.35, 0.45, 0.6, 1.0],
+            ..frame(&instances, post.clone(), camera)
+        };
+        if i + 1 < FRAMES {
+            renderer.draw_3d(&f).unwrap();
+            return None;
+        }
+        let moving = renderer.render_3d(&f).unwrap();
+        let still = Frame3d {
+            continuous: false,
+            ..f
+        };
+        Some((moving, renderer.render_3d(&still).unwrap()))
+    };
+    let (moving, still) = (0..FRAMES).find_map(|i| drive(&mut renderer, i)).unwrap();
+    save("mouvement", &moving);
+    save("mouvement_isole", &still);
+    // Sphère entière, contour exclu.
+    let area = ((118, 55), (202, 135));
+    let noise = grain(&moving, area.0, area.1);
+    let low = mean(&moving, 0.44, 0.62, 0.56, 0.68);
+    // Écart à la même vue calculée d'un coup, sans images précédentes.
+    let mut gap = 0.0;
+    for y in area.0.1..area.1.1 {
+        for x in area.0.0..area.1.0 {
+            let i = ((y * 320 + x) * 4) as usize;
+            for c in i..i + 3 {
+                gap += f32::from(moving.rgba()[c].abs_diff(still.rgba()[c]));
+            }
+        }
+    }
+    gap /= (3 * (area.1.0 - area.0.0) * (area.1.1 - area.0.1)) as f32;
+    println!(
+        "écart {gap:.2}, grain en mouvement {noise:.2}, image isolée {:.2} ; bas de la sphère {low:?}",
+        grain(&still, area.0, area.1)
+    );
+    assert!(noise < 1.35, "reflet couvert de points : {noise}");
+    assert!(gap < 9.0, "reflet traînant ou flou : {gap}");
+    assert!(
+        low[1] > 3.5 * low[0],
+        "le sol vert se reflète vert : {low:?}"
+    );
+}
+
+/// Un relief lointain est affiché simplifié, alors que les rayons voient le modèle complet : il ne
+/// se couvre pas de points d'ombre.
+#[test]
+fn a_simplified_far_hill_does_not_shadow_itself() {
+    let Ok(mut renderer) = OffscreenRenderer::new(320, 200) else {
+        eprintln!("pas de GPU : test ignoré");
+        return;
+    };
+    if !renderer.gpu().ray_tracing().ray_query {
+        eprintln!("GPU sans ray tracing : test ignoré");
+        return;
+    }
+    // Colline bosselée de 200 m, un sommet tous les 2 m.
+    const SIDE: u32 = 101;
+    let height = |x: f32, z: f32| {
+        40.0 * (-(x * x + z * z) / 5000.0).exp()
+            + 0.25 * (x * 0.9).sin() * (z * 0.7).cos()
+            + 0.15 * (x * 0.37 + z * 1.3).sin()
+    };
+    let mut hill = ModelData::plane(200.0, [0.5, 0.5, 0.5, 1.0]);
+    let mesh = &mut hill.meshes[0];
+    let flat = mesh.vertices[0];
+    mesh.vertices.clear();
+    mesh.indices.clear();
+    for k in 0..SIDE * SIDE {
+        let (x, z) = (
+            (k % SIDE) as f32 * 2.0 - 100.0,
+            (k / SIDE) as f32 * 2.0 - 100.0,
+        );
+        let slope = Vec3::new(
+            height(x - 0.1, z) - height(x + 0.1, z),
+            0.2,
+            height(x, z - 0.1) - height(x, z + 0.1),
+        );
+        let mut v = flat;
+        v.position = [x, height(x, z), z];
+        v.normal = slope.normalize().to_array();
+        mesh.vertices.push(v);
+        if k % SIDE + 1 < SIDE && k / SIDE + 1 < SIDE {
+            mesh.indices
+                .extend([k, k + SIDE, k + 1, k + 1, k + SIDE, k + SIDE + 1]);
+        }
+    }
+    let hill = renderer.load_model(&hill).unwrap();
+    let instances = [ModelInstance::new(hill, Mat4::IDENTITY)];
+    let camera = Camera3d::look_at(Vec3::new(0.0, 45.0, 420.0), Vec3::new(0.0, 18.0, 0.0));
+    let mut shot = |simplified: bool| {
+        let mut post = PostSettings::preset(Quality::High);
+        post.exposure.auto = false;
+        post.culling.enabled = simplified;
+        let mut f = frame(
+            &instances,
+            post,
+            Camera3d {
+                fov_y: 0.5,
+                ..camera
+            },
+        );
+        f.light.direction = Vec3::new(-0.8, -0.6, -0.3).normalize();
+        settle(&mut renderer, &f, 12)
+    };
+    let (full, simple) = (shot(false), shot(true));
+    save("colline", &full);
+    save("colline_simplifiee", &simple);
+    let area = ((100, 70), (220, 120));
+    let (a, b) = (grain(&full, area.0, area.1), grain(&simple, area.0, area.1));
+    println!("grain : modèle complet {a:.2}, simplifié {b:.2}");
+    assert!(b < a + 0.3, "points d'ombre : {a} complet, {b} simplifié");
+}
+
+/// Phase 121 : une vitre reflète le mur rouge placé derrière la caméra, hors de l'écran, et pas
+/// l'image d'ambiance prise ailleurs ; une seconde vitre derrière elle n'ajoute pas de ciel.
+#[test]
+fn a_window_reflects_what_really_stands_in_front_of_it() {
+    let Ok(mut renderer) = OffscreenRenderer::new(W, H) else {
+        eprintln!("pas de GPU : test ignoré");
+        return;
+    };
+    if !renderer.gpu().ray_tracing().ray_query {
+        eprintln!("pas de ray tracing : test ignoré");
+        return;
+    }
+    let cube = renderer
+        .load_model(&ModelData::cube(1.0, [1.0, 1.0, 1.0, 1.0]))
+        .unwrap();
+    let block = |center: Vec3, size: Vec3, material: MaterialOverride| ModelInstance {
+        material: Some(material),
+        ..ModelInstance::new(
+            cube,
+            Mat4::from_translation(center) * Mat4::from_scale(size),
+        )
+    };
+    let matte = |color: [f32; 3]| MaterialOverride {
+        base_color: [color[0], color[1], color[2], 1.0],
+        roughness: 1.0,
+        ..MaterialOverride::default()
+    };
+    let glass = MaterialOverride {
+        shading: ShadingModel::Glass,
+        opacity: 0.0,
+        roughness: 0.02,
+        ..MaterialOverride::default()
+    };
+    let pane = |z: f32| block(Vec3::new(0.0, 1.5, z), Vec3::new(4.0, 3.0, 0.02), glass);
+    let wall = |color| {
+        block(
+            Vec3::new(0.0, 5.0, 9.0),
+            Vec3::new(60.0, 40.0, 0.3),
+            matte(color),
+        )
+    };
+    let dark = block(
+        Vec3::new(0.0, 1.5, -4.0),
+        Vec3::new(60.0, 10.0, 0.3),
+        matte([0.01; 3]),
+    );
+    // Vue rasante : le verre y reflète le plus.
+    let camera = Camera3d::look_at(Vec3::new(4.0, 1.5, 2.4), Vec3::new(0.0, 1.5, 0.0));
+    let mut post = settings(true);
+    post.exposure.auto = false;
+    let mut shot = |name: &str, instances: &[ModelInstance]| {
+        let mut f = frame(instances, post.clone(), camera);
+        // Le soleil éclaire la face du mur tournée vers la vitre.
+        f.light.direction = Vec3::new(0.1, -0.8, 1.0).normalize();
+        let image = settle(&mut renderer, &f, 4);
+        save(name, &image);
+        mean(&image, 0.4, 0.4, 0.6, 0.6)
+    };
+    let red = shot("vitre_rouge", &[wall([0.9, 0.02, 0.02]), dark, pane(0.0)]);
+    let green = shot("vitre_verte", &[wall([0.02, 0.9, 0.02]), dark, pane(0.0)]);
+    let double = shot(
+        "vitre_double",
+        &[wall([0.9, 0.02, 0.02]), dark, pane(0.0), pane(-1.0)],
+    );
+    println!("vitre : rouge {red:?}, vert {green:?}, double {double:?}");
+    assert!(red[0] > 1.5 * red[1], "le mur rouge se reflète : {red:?}");
+    assert!(
+        green[1] > 1.5 * green[0],
+        "le mur vert se reflète : {green:?}"
+    );
+    assert!(
+        double[2] < red[2] + 12.0,
+        "la vitre du fond n'ajoute pas de ciel : {double:?}"
+    );
 }

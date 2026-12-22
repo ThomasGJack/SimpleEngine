@@ -94,10 +94,10 @@ Huit scènes dans `assets/scenes/lumiere/`, à ouvrir avec `load_scene` : `piece
 | Pièce fermée | 0,191 | 0,048 | |
 | Miroir | 0,117 | 0,042 | |
 | Métal rugueux | 0,115 | 0,046 | |
-| Verre | 0,142 | 0,032 | |
+| Verre | 0,133 | 0,032 | |
 | Extérieur | 0,107 | 0,053 | 0,039 |
 | Salle des lampes | 0,150 | 0,086 | 0,075 |
-| Rue mouillée de nuit | 0,375 | 0,117 | |
+| Rue mouillée de nuit | 0,223 | 0,117 | |
 
 La salle des lampes et la rue de nuit restent au-dessus de l'objectif de 0,05. Ce qui manque : le halo des lampes très fines, et 2 à 6 % de lumière que le débruitage écarte autour des petites sources.
 
@@ -127,6 +127,20 @@ SE_SHOT_DIR=captures SE_PRESETS=low,medium,high,ultra SE_SAMPLES=2048 SE_HEIGHT=
 | 12 | Foule, massifs et Maille : matériau plus simple | Éclairages séparés | La foule suit le même éclairage que les objets | Massifs et Maille gardent un matériau simplifié |
 | 13 | Un métal reflétait sa propre couleur | Sonde de réflexion posée dans un objet | La sonde cherche seule une place libre | |
 
+### Reflets en mouvement
+
+En « haut », les surfaces lisses (rugosité sous 0,4 : carrosserie, vitre, chrome) sont tracées à pleine résolution, le reste à demi-résolution. Un reflet ne se déplace pas comme la surface qui le montre : sur un toit il reste avec le décor, sur une aile bombée il glisse. À chaque pixel, `denoise.wgsl` cherche l'endroit de la surface qui montrait le même point à l'image précédente, à partir des positions, des normales voisines (la courbure) et de la vitesse de l'objet. L'historique est ensuite ramené parmi les reflets voisins de l'image actuelle, car l'ombre de la voiture se déplace avec elle.
+
+Le verre transparent a son propre reflet (`raytrace/glass.rs`, entrée `cs_glass` de `hybrid.wgsl`) : la vitre la plus proche de chaque pixel est dessinée à part, puis un seul rayon part de chaque pixel de verre. Un reflet de verre est net, il n'a pas besoin de débruitage. Limites : le verre dépoli (rugosité au-dessus de 0,4), les vitres lointaines vues à travers une autre et les scènes sans aucune ombre (ni soleil ni lampe) gardent l'image d'ambiance. Le temps passé apparaît sous « reflets des vitres » quand la scène n'a pas de liquide.
+
+| Boule chromée à 90 km/h entre des poteaux | Écart à l'image calculée d'un coup | Grain |
+|---|---|---|
+| Suivi par la seule distance du point reflété | 6,1 / 255 | 1,67 |
+| Suivi avec la courbure | 7,7 / 255 | 1,14 |
+| Image calculée d'un coup | 0 | 1,26 |
+
+L'écart restant est un léger étalement des détails sombres au bord de la boule. Les textures en plus prennent environ 180 Mo en 1080p. La rotation de l'objet entre deux images n'est pas prise en compte. Essais : `a_glossy_object_on_the_move_keeps_a_clean_reflection` et `a_simplified_far_hill_does_not_shadow_itself` (`crates/render/tests/rayons.rs`).
+
 ## Nuages (phase 159)
 
 La référence des nuages suit chaque rayon de goutte en goutte jusqu'à la sortie (`crates/render/src/three/clouds/reference.wgsl`). L'écran, lui, marche dans le nuage et estime la lumière qui a rebondi. Mesures en « ultra » (144 pas), 256 rayons par pixel, par zones de 3° où l'on voit un nuage :
@@ -145,6 +159,36 @@ En « medium » (72 pas), l'écart du modèle est de 8,5 à 12,1 %, et la lumiè
 **L'objectif de 10 % n'est pas tenu partout** : 10,1 % en moyenne sur les six vues, deux sous 10 %, une à 10,0 %, et 11,7 % au pire. Il manque du contraste entre le sommet éclairé des cumulus (trop sombre de 10 à 20 %) et leur flanc (trop clair). Les constantes ont été ajustées par moindres carrés, zone par zone : aucun réglage ne fait mieux. La lumière qui a beaucoup rebondi est estimée par six rayons autour du point. La résoudre dans un volume (diffusion sur une grille de 96 × 32 × 96 cellules de 160 m, échanges entre nuages voisins compris, constantes réajustées) a été essayé sur les formes précédentes, plus hautes et étroites : 10,6 % en moyenne au lieu de 10,8 %, avec 14,0 % sur la pire vue au lieu de 13,4 %. Ce gain ne paie pas les passes de calcul en plus, l'essai n'est donc pas retenu. Autre essai : 74 termes candidats (atténuations, distances aux bords, cônes autour du soleil et du ciel, angles) rendus un par un, puis combinés par moindres carrés. Tous ensemble, ils laissent encore 10,3 % sur la vue à contre-jour ; onze termes donnent de 6,1 à 11,1 %, avec des poids négatifs qui n'ont pas de sens physique. Des pas quatre fois plus fins ne gagnent rien non plus. Le modèle actuel est donc gardé.
 
 Refaire la mesure : `cargo test -p se_render --test nuages -- --ignored measure_every_view --nocapture` (`SE_ONLY`, `SE_SAMPLES`, `SE_STEPS`, `SE_SHOT_DIR`).
+
+## Coût du ciel (phase 106, Voûte)
+
+Radeon 780M du portable, 1920 × 1080, 2026-12-22, commit ea7c86eb, `measure_every_sky` : temps GPU médian du ciel sur 40 images qui se suivent. L'écart est la différence moyenne, sur 255, avec la même image au calcul complet et trois fois plus fin.
+
+| Ciel | Avant | Tout refait en 16 images (moyen, haut) | Tout refait en 4 images (ultra) | Moitié, en 4 images (bas) | Écart avant → moyen |
+|---|---|---|---|---|---|
+| Simple | 43,8 ms | 6,6 ms (÷6,7) | 14,0 ms | 6,1 ms | 0,00 → 0,34 |
+| Simple, regard qui tourne | 44,4 ms | 6,5 ms (÷6,8) | 13,9 ms | 6,8 ms | 0,00 → 1,08 |
+| Cumulus | 254,6 ms | 36,8 ms (÷6,9) | 93,8 ms | 35,5 ms | 3,22 → 2,82 |
+| Cumulus, regard qui tourne | 248,1 ms | 36,3 ms (÷6,8) | 89,6 ms | 34,9 ms | 2,85 → 2,46 |
+| Cumulus, soir qui tombe | 248,4 ms | 36,7 ms (÷6,8) | 93,7 ms | 35,2 ms | 11,55 → 10,99 |
+| Cumulus à contre-jour | 268,1 ms | 39,8 ms (÷6,7) | 101,0 ms | 40,4 ms | 4,09 → 3,81 |
+| Orage | 131,7 ms | 21,5 ms (÷6,1) | 48,6 ms | 20,2 ms | 2,71 → 2,47 |
+| Avion au-dessus | 234,8 ms | 56,3 ms (÷4,2) | 85,9 ms | 55,2 ms | 1,62 → 1,52 |
+| Vers la pluie | 137,6 ms | 24,3 ms (÷5,7) | 50,7 ms | 23,5 ms | 2,25 → 2,12 |
+
+Les rapports sont fiables, les durées sont celles du banc : le ciel y remplit presque toute l'image et chaque image est relue. Elles dépassent de loin les 7 ms relevées en jeu avant la phase 159, écart inexpliqué. Le coût en jeu sur cette carte reste à mesurer.
+
+Ciel reflété par l'eau, sans carte graphique (lavapipe, 480 × 270, caméra qui tourne, 2026-12-22) : temps du ciel et de l'eau, et écart moyen de l'eau à la même image rendue quatre fois plus grande (lac calme : ciel de cette image calculé en 600 pas au lieu de 40).
+
+| Lac | Avant | Moyen, haut | Bas | Écart avant → moyen |
+|---|---|---|---|---|
+| Calme, cumulus | 295 ms | 89 ms (÷3,3) | 82 ms | 2,77 → 2,24 |
+| Agité, cumulus | 331 ms | 115 ms (÷2,9) | 100 ms | 4,30 → 3,88 |
+| Calme, ciel simple | 78 ms | 48 ms (÷1,6) | 41 ms | 0,82 → 0,56 |
+
+Les rapports sur une vraie carte graphique restent à mesurer.
+
+Une image où tout change d'un coup (éclair, téléportation, saut de l'heure) est recalculée en entier et coûte comme avant. Refaire la mesure : `cargo test -p se_render --release --test voute -- --ignored measure_every_sky --nocapture` (`SE_SIZE=1080`, `SE_ONLY`, `SE_COUNT`, `SE_SHOT_DIR`).
 
 ## Coût
 

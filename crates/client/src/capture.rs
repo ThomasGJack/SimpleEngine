@@ -18,7 +18,7 @@ pub struct Capturer {
     textures: SceneTextures,
     models: SceneModels,
     /// Phase 25 : rendu 2D éclairé (créé à la première scène 2D avancée).
-    lit2d: Option<(Renderer2d, Scene2d)>,
+    lit2d: Option<Box<(Renderer2d, Scene2d)>>,
     asset_root: std::path::PathBuf,
     filter: TextureFilter,
     /// Dernière synchronisation du streaming (réappliquée si le contexte GPU change).
@@ -277,11 +277,12 @@ impl Capturer {
             return image.to_png().map_err(|e| e.to_string());
         }
         if advanced {
-            let (r2d, scene) = self.lit2d.get_or_insert_with(|| {
+            let lit2d = self.lit2d.get_or_insert_with(|| {
                 let mut r2d = Renderer2d::new(renderer.gpu(), renderer.format());
                 r2d.set_default_filter(self.filter);
-                (r2d, Scene2d::new(self.asset_root.clone()))
+                Box::new((r2d, Scene2d::new(self.asset_root.clone())))
             });
+            let (r2d, scene) = &mut **lit2d;
             r2d.color_matrix = crate::accessibility::color_matrix(&engine.world);
             let alpha = engine.alpha();
             let time = view2d::scene_time(engine);

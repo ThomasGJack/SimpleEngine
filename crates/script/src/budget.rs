@@ -20,6 +20,9 @@ pub const DEFAULT_SCRIPTS_TICK_BUDGET: Duration = Duration::from_millis(5);
 /// lente : les avertissements « script lent » n'y auraient aucun sens (et rempliraient la
 /// console de l'éditeur et les journaux des tests).
 const DEBUG_SLOWDOWN: u32 = if cfg!(debug_assertions) { 50 } else { 1 };
+/// Ticks de suite au-dessus du budget avant d'avertir : un seul tick long vient presque toujours
+/// d'un ordinateur occupé ailleurs, pas du script.
+const SLOW_TICKS: u32 = 3;
 /// Poids du dernier tick dans la moyenne glissante.
 const EMA: f64 = 0.1;
 
@@ -90,6 +93,8 @@ struct Entry {
     tick_calls: u32,
     tick_time: Duration,
     ran: bool,
+    /// Ticks de suite au-dessus du budget.
+    slow_ticks: u32,
 }
 
 /// Chronomètre des scripts, tenu par l'hôte.
@@ -142,8 +147,8 @@ impl ScriptProfiler {
         entry.timing.max_call_us = entry.timing.max_call_us.max(us(elapsed));
     }
 
-    /// Clôt le tick : moyennes, dépassements. Renvoie les fichiers qui viennent de
-    /// dépasser leur budget (pour un avertissement, une fois par série de dépassements).
+    /// Clôt le tick : moyennes, dépassements. Renvoie les fichiers qui dépassent
+    /// leur budget depuis [`SLOW_TICKS`] ticks (un avertissement par série de dépassements).
     pub fn end_tick(&mut self) -> Vec<(String, f64)> {
         let mut total = Duration::ZERO;
         let mut calls = 0;
@@ -155,7 +160,6 @@ impl ScriptProfiler {
             total += e.tick_time;
             calls += e.tick_calls;
             let t = &mut e.timing;
-            let was_over = t.last_us > us(self.budget.per_script);
             t.calls = e.tick_calls;
             t.last_us = us(e.tick_time);
             t.avg_us = if t.avg_us == 0.0 {
@@ -165,9 +169,12 @@ impl ScriptProfiler {
             };
             if e.tick_time > self.budget.per_script {
                 t.over_budget += 1;
-                if !was_over {
+                e.slow_ticks = e.slow_ticks.saturating_add(1);
+                if e.slow_ticks == SLOW_TICKS {
                     newly_over.push((name.clone(), t.last_us));
                 }
+            } else {
+                e.slow_ticks = 0;
             }
             e.tick_calls = 0;
             e.tick_time = Duration::ZERO;
@@ -237,23 +244,37 @@ mod tests {
             per_script: Duration::from_micros(100),
             per_tick: Duration::from_micros(150),
         });
-        for _ in 0..3 {
+        for tick in 1..=5 {
             p.record("a.luau", Duration::from_micros(40));
             p.record("a.luau", Duration::from_micros(80));
             p.record("b.luau", Duration::from_micros(10));
             let over = p.end_tick();
             // Averti une seule fois par série de dépassements.
-            assert!(over.len() <= 1);
+            assert_eq!(over.len(), usize::from(tick == 3));
         }
         let r = p.report(false);
-        assert_eq!(r.ticks, 3);
+        assert_eq!(r.ticks, 5);
         assert_eq!(r.calls, 3);
         assert_eq!(r.scripts[0].script, "a.luau");
         assert_eq!(r.scripts[0].calls, 2);
-        assert_eq!(r.scripts[0].over_budget, 3);
+        assert_eq!(r.scripts[0].over_budget, 5);
         assert_eq!(r.scripts[1].over_budget, 0);
         assert_eq!(r.over_budget_ticks, 0, "130 µs < 150 µs");
         assert!((r.last_tick_us - 130.0).abs() < 1e-6);
         assert!((r.scripts[0].max_call_us - 80.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_single_long_tick_is_counted_but_not_reported() {
+        let mut p = ScriptProfiler::default();
+        p.set_budget(ScriptBudget {
+            per_script: Duration::from_micros(100),
+            per_tick: Duration::from_micros(150),
+        });
+        for micros in [900, 10, 900, 900, 10] {
+            p.record("a.luau", Duration::from_micros(micros));
+            assert!(p.end_tick().is_empty());
+        }
+        assert_eq!(p.report(false).scripts[0].over_budget, 3);
     }
 }

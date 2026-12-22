@@ -4,19 +4,21 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use bevy_ecs::entity::Entity;
+use bevy_ecs::query::With;
 use bevy_ecs::world::World;
 use glam::{DVec3, Quat, Vec3};
 use se_ecs::{
-    ComponentRegistry, Environment, SerializedComponents, Transform, Transform3d, WindBlocker,
-    WindSource,
+    ComponentRegistry, Environment, LivingSky, SerializedComponents, Transform, Transform3d,
+    WindBlocker, WindSource,
 };
 use se_net::{ClientWalker, MoveInput, NetPose, Ride, WalkState};
 use se_physics::{
-    CharacterConfig, Collider, Collider3d, ColliderShape3d, Physics, Physics3d, QueryFilter3d,
+    CharacterConfig, Collider, Collider3d, ColliderShape3d, GravityZones, Physics, Physics3d,
+    QueryFilter3d,
 };
 use se_wind::{WindConfig, WindField};
 
-use crate::{WalkConfig, air_at, face, feet_of, from_state, intent, to_state};
+use crate::{WalkConfig, air_at, face, feet_of, from_state, intent, to_state, weighed};
 
 /// Mondes physiques prêtés à la prédiction le temps d'une mise à jour du réseau.
 #[derive(Default)]
@@ -27,6 +29,7 @@ struct Shared {
     wind: Option<WindField>,
     /// Entités miroir par identifiant réseau (plateformes).
     ids: HashMap<u32, Entity>,
+    zones: GravityZones,
 }
 
 /// Obstacles connus d'un client. Chaque image : [`Self::lend`] avant la mise à jour du
@@ -64,6 +67,10 @@ impl ClientCharacters {
         let mut shared = self.shared();
         shared.three = world.remove_resource::<Physics3d>();
         shared.two = world.remove_resource::<Physics>();
+        shared.zones = world
+            .get_resource::<GravityZones>()
+            .cloned()
+            .unwrap_or_default();
         shared.wind = world.get_resource::<WindField>().cloned();
         shared.ids.clear();
         shared.ids.extend(ids);
@@ -144,6 +151,11 @@ impl ClientWalker for Predictor {
             pose.set_feet(pose.feet() + (intent.wish * dt).as_dvec3());
             face(pose, input);
             return;
+        };
+        let config = if three_d {
+            weighed(&config, &shared.zones, pose.feet())
+        } else {
+            config
         };
         let carrier = ride.and_then(|r| shared.ids.get(&r.net_id).copied());
         let mut before = to_state(state);
@@ -272,13 +284,25 @@ impl Colliders {
     }
 
     /// Vent, air et météo envoyés par le serveur.
-    pub fn set_environment(&mut self, environment: Environment) {
-        let mut current = self.world.query::<&mut Environment>();
-        if let Some(mut current) = current.iter_mut(&mut self.world).next() {
-            *current = environment;
-        } else {
-            self.world.spawn(environment);
-        }
+    /// `sky` : ciel vivant, dont les orages soufflent aussi au sol.
+    pub fn set_environment(&mut self, environment: Environment, sky: Option<LivingSky>) {
+        let mut current = self.world.query_filtered::<Entity, With<Environment>>();
+        let entity = current.iter(&self.world).next();
+        let mut entity = match entity.and_then(|e| self.world.get_entity_mut(e).ok()) {
+            Some(entity) => entity,
+            None => self.world.spawn_empty(),
+        };
+        entity.insert(environment);
+        match sky {
+            Some(sky) => entity.insert(sky),
+            None => entity.remove::<LivingSky>(),
+        };
+    }
+
+    /// Vent autour du décor, après [`Self::set_environment`].
+    #[must_use]
+    pub fn wind(&self) -> Option<WindField> {
+        self.world.get_resource::<WindField>().cloned()
     }
 
     /// `true` tant que les abris du vent se calculent : la prédiction s'écarte alors un peu du

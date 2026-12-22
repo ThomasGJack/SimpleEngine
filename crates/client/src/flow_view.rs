@@ -20,6 +20,8 @@ const WHITE_WATER: [f32; 2] = [1.6, 3.5];
 const FILM: f32 = 0.01;
 /// Durée de vie de l'écume (s).
 const FOAM_LIFE: f32 = 2.5;
+/// Déplacement de la caméra qui fait relire l'eau d'un jeu en pause (m).
+const MOVED: f32 = 2.0;
 
 /// Étendue prête à dessiner.
 pub(crate) struct FlowPicture {
@@ -46,6 +48,8 @@ struct Known {
     /// Eau calculée ici : relue à chaque tick.
     sheet: FlowSheet,
     tick: u64,
+    /// D'où elle a été lue.
+    eye: Vec3,
     kept: BTreeMap<PatchKey, Kept>,
     /// Origine de l'image pour laquelle les maillages sont faits (phase 113).
     origin: DVec3,
@@ -97,12 +101,14 @@ pub(crate) fn pictures(
         entry.seen = true;
         entry.follow(origin);
         let elapsed = tick.wrapping_sub(entry.tick) as f32 * step;
-        if entry.tick != tick || entry.kept.is_empty() {
+        // En pause aussi, une caméra qui s'approche doit voir l'eau fine.
+        let moved = entry.eye.distance(eye) > MOVED;
+        if entry.tick != tick || moved || entry.kept.is_empty() {
             let skipped = tick != entry.tick.wrapping_add(1);
             entry
                 .sheet
                 .refresh(field.view(), &flow.liquid, eye, skipped);
-            entry.tick = tick;
+            (entry.tick, entry.eye) = (tick, eye);
             let sheet = &entry.sheet;
             rebuild(&mut entry.kept, sheet, elapsed, origin);
         }
@@ -199,6 +205,9 @@ fn rebuild(kept: &mut BTreeMap<PatchKey, Kept>, sheet: &FlowSheet, elapsed: f32,
     }
 }
 
+/// Les quatre cases voisines.
+const SIDES: [(i64, i64); 4] = [(-1, 0), (1, 0), (0, -1), (0, 1)];
+
 /// Ce que vaut un coin de case.
 #[derive(Clone, Copy, Default)]
 struct Corner {
@@ -223,13 +232,42 @@ impl Corner {
     }
 }
 
+/// Un mur mince sépare-t-il deux eaux de hauteurs différentes, comme un barrage ? Une seule
+/// surface ne peut pas relier les deux : chacune finit dans l'épaisseur du mur.
+fn divides(sheet: &FlowSheet, level: u8, x: i64, z: i64) -> bool {
+    let Some((patch, i)) = sheet.value(level, x, z) else {
+        return false;
+    };
+    if patch.wet[i] != Wet::Shore || patch.bed[i] < patch.height[i] {
+        return false;
+    }
+    let spacing = (1_u32 << level) as f32 * sheet.cell;
+    let (low, high) = SIDES
+        .iter()
+        .filter_map(|(dx, dz)| sheet.value(level, x + dx, z + dz))
+        // Le sol humide au pied du mur compte aussi : sa nappe s'y termine.
+        .filter(|(patch, i)| patch.wet[*i] != Wet::Dry)
+        .map(|(patch, i)| patch.height[i])
+        .fold((f32::MAX, f32::MIN), |(l, h), s| (l.min(s), h.max(s)));
+    high - low > spacing * 0.5
+}
+
+/// Hauteur de l'eau d'une case mouillée.
+fn surface(sheet: &FlowSheet, level: u8, x: i64, z: i64) -> Option<f32> {
+    let (patch, i) = sheet.value(level, x, z)?;
+    (patch.wet[i] == Wet::Wet).then(|| patch.height[i])
+}
+
 /// Coin (`x`, `z`) de la trame du niveau `level` : la moyenne des cases autour. Au bord d'un
 /// carré plus grossier, le coin suit son arête : la surface n'a pas de fente.
 fn corner(sheet: &FlowSheet, level: u8, x: i64, z: i64) -> Option<Corner> {
     let mut around = [None; 4];
     for (n, slot) in around.iter_mut().enumerate() {
         let (dx, dz) = (n as i64 % 2, n as i64 / 2);
-        *slot = sheet.value(level, x - 1 + dx, z - 1 + dz);
+        let (cx, cz) = (x - 1 + dx, z - 1 + dz);
+        *slot = sheet
+            .value(level, cx, cz)
+            .filter(|_| !divides(sheet, level, cx, cz));
     }
     let coarsest = around
         .iter()
@@ -374,6 +412,37 @@ fn mesh(
             if patch.wet[z * PATCH_SIDE + x] == Wet::Dry {
                 continue;
             }
+            let (gx, gz) = (x0 + x as i64, z0 + z as i64);
+            if divides(sheet, key.level, gx, gz) {
+                // Chaque eau se prolonge jusqu'au milieu du mur, à sa propre hauteur.
+                for (dx, dz) in SIDES {
+                    if surface(sheet, key.level, gx + dx, gz + dz).is_none() {
+                        continue;
+                    }
+                    let at = |side: i64, across: usize| match side {
+                        -1 => 0,
+                        1 => 1,
+                        _ => across,
+                    };
+                    let edge = [0, 1].map(|n| vertex(&mut out, x + at(dx, n), z + at(dz, n)));
+                    if let [Some(a), Some(b)] = edge {
+                        let [c, d] = [a, b].map(|near| {
+                            let mut inner = out.vertices[usize::from(near)];
+                            inner.position[0] -= dx as f32 * spacing * 0.5;
+                            inner.position[2] -= dz as f32 * spacing * 0.5;
+                            out.vertices.push(inner);
+                            out.vertices.len() as u16 - 1
+                        });
+                        // Même sens que les autres cases, vues du dessus.
+                        if dx > dz {
+                            out.indices.extend([c, d, a, a, d, b]);
+                        } else {
+                            out.indices.extend([a, b, c, c, b, d]);
+                        }
+                    }
+                }
+                continue;
+            }
             let corners =
                 [(0, 0), (0, 1), (1, 0), (1, 1)].map(|(dx, dz)| vertex(&mut out, x + dx, z + dz));
             if let [Some(a), Some(b), Some(c), Some(d)] = corners {
@@ -382,4 +451,78 @@ fn mesh(
         }
     }
     (out, foam)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Un barrage d'une case, 2,8 m d'eau d'un côté et une flaque de l'autre : aucune nappe ne
+    /// relie les deux, et chacune entre dans le mur, tournée vers le haut.
+    #[test]
+    fn dam_between_two_waters_shows_no_curtain() {
+        const DAM: usize = 16;
+        for (turned, beyond) in [
+            (false, Wet::Wet),
+            (true, Wet::Wet),
+            (false, Wet::Shore),
+            (true, Wet::Shore),
+        ] {
+            let key = PatchKey {
+                level: 0,
+                x: 0,
+                z: 0,
+            };
+            let count = PATCH_SIDE * PATCH_SIDE;
+            let mut patch = Patch {
+                key,
+                height: vec![0.0; count],
+                bed: vec![0.0; count],
+                flow: vec![[0.0; 2]; count],
+                wet: vec![Wet::Wet; count],
+            };
+            for i in 0..count {
+                let across = if turned {
+                    i % PATCH_SIDE
+                } else {
+                    i / PATCH_SIDE
+                };
+                patch.height[i] = if across < DAM { 2.8 } else { 0.02 };
+                if across > DAM {
+                    patch.wet[i] = beyond;
+                }
+                if across == DAM {
+                    (patch.height[i], patch.bed[i], patch.wet[i]) = (1.41, 3.2, Wet::Shore);
+                }
+            }
+            let mut sheet = FlowSheet::default();
+            sheet.cell = 0.4;
+            sheet.size = [PATCH_SIDE as u32; 2];
+            sheet.patches.insert(key, Arc::new(patch));
+            let (mesh, _) = mesh(&sheet, key, None, 0.0, Vec3::ZERO);
+            let middle = (DAM as f32 + 0.5) * 0.4;
+            let mut reach = [f32::MIN, f32::MAX];
+            for v in &mesh.vertices {
+                let across = v.position[if turned { 0 } else { 2 }];
+                if v.position[1] > 2.7 {
+                    reach[0] = reach[0].max(across);
+                } else {
+                    assert!(v.position[1] < 0.1, "nappe à {:?}", v.position);
+                    reach[1] = reach[1].min(across);
+                }
+            }
+            assert!((reach[0] - middle).abs() < 1e-4, "{reach:?}");
+            if beyond == Wet::Wet {
+                assert!((reach[1] - middle).abs() < 1e-4, "{reach:?}");
+            }
+            for t in mesh.indices.as_chunks::<3>().0 {
+                let [a, b, c] =
+                    [0, 1, 2].map(|n| Vec3::from(mesh.vertices[usize::from(t[n])].position));
+                assert!(
+                    (b - a).cross(c - a).y > 0.0,
+                    "triangle retourné : {a} {b} {c}"
+                );
+            }
+        }
+    }
 }

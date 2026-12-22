@@ -1,7 +1,7 @@
 //! Composants vivants d'une partie : phase, progression de chaque voiture, affichage, caméra.
 
 use bevy_ecs::component::Component;
-use se_ecs::{ComponentRegistry, EcsError};
+use se_ecs::{ComponentRegistry, DriveView, EcsError};
 use serde::{Deserialize, Serialize};
 
 use crate::settings::{RaceGame, TrackPoint};
@@ -186,8 +186,32 @@ pub enum CameraView {
     Poursuite,
     /// Sur le capot.
     Capot,
+    /// À la place du conducteur.
+    Interieur,
     /// De haut, le nord en haut.
     Haut,
+}
+
+impl From<DriveView> for CameraView {
+    fn from(view: DriveView) -> Self {
+        match view {
+            DriveView::Chase => Self::Poursuite,
+            DriveView::Hood => Self::Capot,
+            DriveView::Interior => Self::Interieur,
+            DriveView::Top => Self::Haut,
+        }
+    }
+}
+
+impl From<CameraView> for DriveView {
+    fn from(view: CameraView) -> Self {
+        match view {
+            CameraView::Poursuite => Self::Chase,
+            CameraView::Capot => Self::Hood,
+            CameraView::Interieur => Self::Interior,
+            CameraView::Haut => Self::Top,
+        }
+    }
 }
 
 impl CameraView {
@@ -196,7 +220,8 @@ impl CameraView {
     pub fn next(self) -> Self {
         match self {
             Self::Poursuite => Self::Capot,
-            Self::Capot => Self::Haut,
+            Self::Capot => Self::Interieur,
+            Self::Interieur => Self::Haut,
             Self::Haut => Self::Poursuite,
         }
     }
@@ -212,7 +237,7 @@ pub struct RaceCamera {
     pub distance: f32,
     /// Hauteur au-dessus de la voiture (m).
     pub height: f32,
-    /// Lacet lissé (degrés), tenu par le moteur.
+    /// Lacet de la voiture suivie (degrés), tenu par le moteur.
     #[serde(skip_serializing_if = "is_zero")]
     pub yaw: f32,
 }

@@ -106,7 +106,7 @@ impl QueryFilter3d {
     }
 
     /// Place exacte, dans le monde, du point `at` de la question.
-    fn place(&self, at: Vec3) -> DVec3 {
+    pub(crate) fn place(&self, at: Vec3) -> DVec3 {
         self.origin + at.as_dvec3()
     }
 
@@ -243,7 +243,7 @@ impl Physics3d {
 
     /// Pousse le corps dynamique de `entity` d'une impulsion (N·s) au point `at` (balle,
     /// explosion). `false` s'il n'en a pas.
-    pub fn apply_impulse(&mut self, entity: Entity, impulse: Vec3, at: Vec3) -> bool {
+    pub fn apply_impulse(&mut self, entity: Entity, impulse: Vec3, at: DVec3) -> bool {
         let Some(handle) = self.body_of(entity) else {
             return false;
         };
@@ -253,7 +253,7 @@ impl Physics3d {
         if !body.is_dynamic() {
             return false;
         }
-        body.apply_impulse_at_point(v(impulse), v(at), true);
+        body.apply_impulse_at_point(v(impulse), exact(at), true);
         true
     }
 

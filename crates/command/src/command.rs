@@ -247,11 +247,7 @@ fn create(
     // Vérifie tout avant de toucher au monde.
     for name in components.keys() {
         if !registry.contains(name) {
-            return Err(se_ecs::EcsError::UnknownComponent {
-                name: name.clone(),
-                known: registry.names().join(", "),
-            }
-            .into());
+            return Err(registry.unknown(name).into());
         }
     }
     if let Some(parent) = components.get(PARENT) {
@@ -508,7 +504,17 @@ fn set(
     } else {
         None
     };
-    let places = placement_at_stake(world, registry, entity, &name, previous.is_some())?;
+    // Une position locale d'une autre dimension que l'objet lui ajoute une place : l'ancien lien
+    // ne suffirait pas à la retirer.
+    let new_place = name == PARENT
+        && match (value.get("local"), world_transform(world, entity)) {
+            (Some(local), Some(LocalTransform::D2(_))) => {
+                local["translation"].as_array().map(Vec::len) == Some(3)
+            }
+            _ => false,
+        };
+    let replaced = previous.is_some() && !new_place;
+    let places = placement_at_stake(world, registry, entity, &name, replaced)?;
     registry.insert(&mut world.entity_mut(entity), &name, value)?;
     if name == PARENT || is_transform(&name) {
         refresh_attachments(world, entity);

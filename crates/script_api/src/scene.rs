@@ -61,6 +61,8 @@ pub fn start_scenes(
         .or_else(|| unsaved.is_some().then(|| UNSAVED.to_owned()));
     let unsaved = current.clone().zip(unsaved);
     let gravity = physics::read_gravity(world);
+    crate::start_cinematics(world, registry, root);
+    world.insert_resource(se_trail::TrailLibrary::new(root));
     world
         .get_resource_or_insert_with(PlayerData::default)
         .begin();

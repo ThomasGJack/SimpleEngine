@@ -36,6 +36,7 @@
 //!                     (`restart <ressource>`, `list`, `stop`, `start`, `ensure`, `help`)
 //!   --pak FICHIER     lance le jeu d'une archive .sepak (défaut : data.sepak à côté de l'exe)
 //!   --project F       lance le jeu d'un fichier .seproj (développement)
+//!   --position X,Y    coin haut gauche de la fenêtre ; --fullscreen : plein écran
 //!   --achievement ID  débloque un succès au lancement (test de l'intégration Steam)
 //!   --deck            simule un Steam Deck : profil 1280×800, manette d'abord (sur un vrai
 //!                     Deck, détecté tout seul, la fenêtre passe en plein écran)
@@ -57,12 +58,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+#[cfg(feature = "mcp")]
 use crate::capture::Capturer;
 use crate::console::Console;
 use crate::demo::spin_scene;
 use crate::frame_blend::{Picture, Shown, View2dState};
 use crate::frame_gap::FrameGap;
-#[cfg(feature = "mcp")]
 use crate::game::{GameSource, PlayerSettings, SETTINGS_FILE};
 use crate::gpu_recovery::{GpuRecovery, GpuState};
 use crate::mcp_runtime::McpRuntime;
@@ -103,7 +104,7 @@ mod local_vr;
 const TEXTURE_RELOAD_INTERVAL: Duration = Duration::from_millis(500);
 
 const OPTIONS_LIST: &str = "--headless, --ticks, --fast, --tick-rate, --tick-cost, --save, \
-                            --demo-spin, --seconds, --filter, --no-vsync, --window-size, --quality, --assets, --scripts, --mcp, \
+                            --demo-spin, --seconds, --filter, --no-vsync, --window-size, --position, --fullscreen, --quality, --assets, --scripts, --mcp, \
                             --mcp-config, --mcp-port, --mcp-stdio, --paused, --serve-assets, \
                             --asset-server, --asset-cache, --zones, --resources, --pak, \
                             --project, --achievement, --ui, --mods, --no-mods, --fps-limit, \
@@ -139,6 +140,10 @@ struct Options {
     vsync: bool,
     /// Taille de la fenêtre en pixels ; celle de l'appareil par défaut.
     window_size: Option<(u32, u32)>,
+    /// Coin haut gauche de la fenêtre, en pixels de l'écran.
+    position: Option<(i32, i32)>,
+    /// Plein écran sans bordure.
+    fullscreen: bool,
     /// Qualité imposée à la scène, pour comparer deux machines.
     quality: Option<se_ecs::RenderQuality>,
     /// Rythme des images (phase 97) : `--fps-limit`, `--present`, `--latency`.
@@ -210,6 +215,8 @@ impl Default for Options {
             filter: TextureFilter::Nearest,
             vsync: true,
             window_size: None,
+            position: None,
+            fullscreen: false,
             quality: None,
             pacing: crate::pacing::PacingOptions::default(),
             scripts: None,
@@ -274,6 +281,11 @@ impl Options {
                     options.filter_explicit = true;
                 }
                 "--no-vsync" => options.vsync = false,
+                "--position" => {
+                    let text = args.next().context("--position attend X,Y")?;
+                    options.position = Some(crate::net_game::parse_position(&text)?);
+                }
+                "--fullscreen" => options.fullscreen = true,
                 "--window-size" => {
                     let text = args.next().context("--window-size attend 1920x1080")?;
                     let size = text
@@ -392,8 +404,11 @@ impl Options {
                     );
                 }
                 "--project" => {
-                    options.project =
-                        Some(args.next().context("--project attend un fichier")?.into());
+                    options.project = Some(
+                        args.next()
+                            .context("--project attend un dossier ou un .seproj")?
+                            .into(),
+                    );
                 }
                 "--deck" => options.deck = true,
                 "--achievement" => {
@@ -726,9 +741,18 @@ fn build_engine(options: &Options) -> Result<Engine> {
         say!("données de gameplay : {e}");
     }
     if let Some(dir) = &options.resources {
-        // Ressources : les scripts vivent dans les ressources, l'hôte a leur dossier pour racine.
+        // Ressources : l'hôte a leur dossier pour racine.
+        se_core::register_asset_root(asset_root(options));
         let mut manager = ResourceManager::scan(dir.clone(), Side::Local)?;
         let mut host = ScriptHost::new(dir.clone(), engine.registry.clone())?;
+        // Les scripts du projet hors ressources tournent aussi, comme dans l'éditeur.
+        let loose = options
+            .scripts
+            .clone()
+            .unwrap_or_else(|| asset_root(options).join("scripts"));
+        if loose.is_dir() {
+            host.set_loose_folder(loose);
+        }
         host.watch()?;
         manager.install_filter(&mut host);
         for report in manager.start_all(&mut host) {
@@ -779,6 +803,7 @@ fn build_engine(options: &Options) -> Result<Engine> {
     se_liquid::install_liquids(&mut engine);
     se_gas::install_gas(&mut engine);
     se_wind::install_wind(&mut engine);
+    se_space::install_space(&mut engine)?;
     se_heat::install_heat(&mut engine);
     se_electric::install_electricity(&mut engine);
     se_destruction::register_destruction_components(&mut engine.registry)?;
@@ -794,12 +819,27 @@ fn build_engine(options: &Options) -> Result<Engine> {
         .insert_resource(se_anim::GroundProvider(se_physics::ground_height_3d));
     // Phase 171 : jeux de voiture (circuit, pilotes, règles).
     se_race::install(&mut engine)?;
+    // Caméra du joueur, si la scène porte un `PlayerCamera`.
+    se_camera::install(&mut engine);
     // Phase 125 : déplacement porté par les clips arrêté par les murs, coups qui blessent.
     engine
         .world
         .insert_resource(se_anim::RootMotionRule(se_physics::stop_at_walls));
     se_combat::install_melee(&mut engine)?;
-    let count = engine.load_scene(&options.scene)?;
+    se_script::share_registry(&mut engine.world, &engine.registry);
+    // Un projet neuf se construit par MCP : sa scène de départ n'existe pas encore.
+    let to_build = (options.mcp || options.mcp_stdio.is_some())
+        && options.game.is_some()
+        && !options.scene.exists();
+    let count = if to_build {
+        say!(
+            "scène de départ « {} » absente : la partie commence vide, save_scene (`path`) l'écrit",
+            options.scene.display()
+        );
+        0
+    } else {
+        engine.load_scene(&options.scene)?
+    };
     if let Some(quality) = options.quality {
         force_quality(&mut engine.world, quality);
     }
@@ -941,10 +981,7 @@ fn start_mcp_server(
     with_capture: bool,
     asset_server: &mut Option<AssetServer>,
 ) -> Result<Option<McpRuntime>> {
-    let mut config = McpConfig::load_or_create(&options.mcp_config)?;
-    if let Some(port) = options.mcp_port {
-        config.port = port;
-    }
+    let config = McpConfig::load_or_create_on(&options.mcp_config, options.mcp_port)?;
     let server = match &options.mcp_stdio {
         Some(client) => McpServer::start_stdio(config.clone(), client),
         None => McpServer::start_http(config.clone()),
@@ -1169,9 +1206,9 @@ struct App {
     launched: Instant,
     /// Partie en ligne à ouvrir dans cette fenêtre quand le jeu en solo s'arrête (téléphone).
     online: Option<Box<crate::net_game::NetSession>>,
-    /// Recherche de l'adresse du serveur, sur un autre fil : un téléphone sans réseau peut y
+    /// Recherche ou lancement du serveur, sur un autre fil : un téléphone sans réseau peut y
     /// passer longtemps, et Android ferme un jeu qui ne répond plus.
-    joining: Option<std::thread::JoinHandle<Result<crate::net_game::NetOptions>>>,
+    online_menu: crate::online_menu::OnlineMenu,
     /// Phase 122 : dernière image montrée, redessinée pendant un tick long.
     shown: Option<Shown>,
     clock: DisplayClock,
@@ -1211,6 +1248,7 @@ struct App {
     player: crate::player_data::PlayerScreens,
     /// Actions, audio et traductions des scripts (phase 7).
     game_io: crate::game_io::GameIo,
+    window_choice: crate::player_options::WindowChoice,
     /// UI en jeu (écrans `.seui`, phase 56).
     game_ui: Option<crate::game_ui::GameUi>,
     /// Aide des touches à la première partie.
@@ -1271,6 +1309,19 @@ const NO_WINDOW: &str = "fenêtre pas encore ouverte";
 /// Vue 2D d'un joueur et sa caméra.
 type View2d = (crate::split_view::ActiveView, Camera2d);
 
+/// Cache la souris et la garde dans `window` (`true`), ou la rend.
+pub(crate) fn grab_mouse(window: &Window, wanted: bool) -> Result<(), winit::error::ExternalError> {
+    window.set_cursor_visible(!wanted);
+    if !wanted {
+        return window.set_cursor_grab(CursorGrabMode::None);
+    }
+    // Selon le système, un seul des deux modes existe ; sans aucun, la visée marche encore,
+    // mais la souris peut sortir de la fenêtre.
+    window
+        .set_cursor_grab(CursorGrabMode::Locked)
+        .or_else(|_| window.set_cursor_grab(CursorGrabMode::Confined))
+}
+
 impl App {
     fn new(
         mut options: Options,
@@ -1300,6 +1351,11 @@ impl App {
         }
         let (mut game_ui, mut ui_messages) =
             crate::game_ui::GameUi::load(&mut engine.world, &asset_root, options.ui.as_deref());
+        if let Some(game) = &options.game {
+            let dir = se_platform::paths::user_data_dir(&game.project.executable_name());
+            ui_messages.extend(crate::menu_memory::open(&mut engine.world, &dir));
+            crate::online_menu::OnlineMenu::show_address(&mut engine.world, Some(game));
+        }
         let player = open_player_data(&options, &mut engine);
         if player.must_ask(&engine.world) {
             if game_ui.is_none() {
@@ -1329,6 +1385,7 @@ impl App {
         let pacing = options.pacing;
         Self {
             game_io,
+            window_choice: crate::player_options::WindowChoice::default(),
             game_ui,
             screens,
             player,
@@ -1354,7 +1411,7 @@ impl App {
             warmup: crate::warmup::Warmup::default(),
             launched: now,
             online: None,
-            joining: None,
+            online_menu: crate::online_menu::OnlineMenu::default(),
             shown: None,
             clock: DisplayClock::default(),
             ticked: None,
@@ -1408,7 +1465,10 @@ impl App {
                 |(width, height)| PhysicalSize::new(width, height),
             ))
             .with_visible(false);
-        if real_deck && profile.fullscreen {
+        if let Some((x, y)) = self.options.position {
+            attributes = attributes.with_position(winit::dpi::PhysicalPosition::new(x, y));
+        }
+        if (real_deck && profile.fullscreen) || self.options.fullscreen {
             attributes = attributes.with_fullscreen(Some(Fullscreen::Borderless(None)));
         }
         let window = Arc::new(
@@ -1670,19 +1730,9 @@ impl App {
         else {
             return;
         };
-        // Selon le système, un seul des deux modes existe ; sans aucun, la visée marche
-        // encore, mais la souris peut sortir de la fenêtre.
-        let mode = if wanted {
-            window
-                .set_cursor_grab(CursorGrabMode::Locked)
-                .or_else(|_| window.set_cursor_grab(CursorGrabMode::Confined))
-        } else {
-            window.set_cursor_grab(CursorGrabMode::None)
-        };
-        if let Err(e) = mode {
+        if let Err(e) = grab_mouse(window, wanted) {
             say!("souris : {e}");
         }
-        window.set_cursor_visible(!wanted);
         self.mouse_captured = wanted;
     }
 
@@ -2056,50 +2106,33 @@ impl App {
         {
             event_loop.exit();
         }
-        // Phase 171 : le menu rejoint la partie en ligne, dans une nouvelle fenêtre ; un
-        // téléphone n'en a qu'une, la partie en ligne la reprend.
-        let online = |e: &se_ui::FlowEvent| matches!(e, se_ui::FlowEvent::Action { action, .. } if action == "online");
-        if events.iter().any(online) && crate::warmup::like_a_phone() {
-            match self.options.game.clone() {
-                Some(game) if self.joining.is_none() => {
-                    say!("connexion à la partie en ligne…");
-                    self.joining = Some(std::thread::spawn(move || {
-                        crate::net_game::phone_options(&game)
-                    }));
-                }
-                Some(_) => {}
-                None => say!("partie en ligne : lancer le jeu avec --project"),
-            }
-        }
-        if let Some(joining) = self.joining.take_if(|joining| joining.is_finished()) {
-            let joined = joining
-                .join()
-                .unwrap_or_else(|_| Err(anyhow::anyhow!("recherche du serveur interrompue")))
-                .and_then(crate::net_game::NetSession::new);
-            match joined {
-                Ok(session) => {
-                    self.online = Some(Box::new(session));
-                    event_loop.exit();
-                }
-                Err(e) => say!("partie en ligne : {e:#}"),
-            }
-        }
-        if events.iter().any(online) && !crate::warmup::like_a_phone() {
-            let joined = crate::net_game::online_args(
-                self.options.game.as_ref(),
-                self.options.project.as_deref(),
-            )
-            .and_then(|mut a| {
-                if let Some(window) = &self.window {
-                    a.extend(crate::net_game::window_args(window));
-                }
-                let exe = std::env::current_exe()?;
-                std::process::Command::new(exe).args(a).spawn()?;
-                Ok(())
-            });
-            match joined {
+        // Phase 171 : le menu héberge ou rejoint une partie en ligne, dans une nouvelle fenêtre ;
+        // un téléphone n'en a qu'une, la partie en ligne la reprend.
+        if let Some(ready) = self.online_menu.frame(
+            &mut self.engine.world,
+            &events,
+            self.options.game.as_ref(),
+            self.options.project.as_deref(),
+        ) {
+            let opened = if crate::warmup::like_a_phone() {
+                self.options
+                    .game
+                    .as_ref()
+                    .context("jeu introuvable")
+                    .and_then(|game| crate::net_game::phone_options(game, ready.args))
+                    .and_then(crate::net_game::NetSession::new)
+                    .map(|session| self.online = Some(Box::new(session)))
+            } else {
+                let window = self.window.as_deref();
+                let window = window.map(crate::net_game::window_args);
+                ready.open_window(window.unwrap_or_default()).map(drop)
+            };
+            match opened {
                 Ok(()) => event_loop.exit(),
-                Err(e) => say!("partie en ligne : {e:#}"),
+                Err(e) => {
+                    let line = format!("Partie en ligne impossible : {e:#}");
+                    crate::online_menu::status(&mut self.engine.world, &line);
+                }
             }
         }
         for e in &events {
@@ -2232,6 +2265,21 @@ impl App {
                 self.ticked = Some(started.elapsed());
             }
             self.game_io.after_ticks(&mut self.engine.world);
+        }
+        // Même en pause : c'est là que le joueur règle ses options.
+        self.game_io.apply_volumes(&self.engine.world);
+        if let (Some(window), Some(renderer)) = (&self.window, &mut self.renderer) {
+            let mut filter = renderer.sprites().default_filter();
+            self.window_choice.apply(
+                &mut self.engine.world,
+                window,
+                &mut self.options.vsync,
+                &mut filter,
+            );
+            renderer.sprites_mut().set_default_filter(filter);
+            if let Some((r2d, _)) = &mut self.lit2d {
+                r2d.set_default_filter(filter);
+            }
         }
         for message in self.game_io.messages.drain(..) {
             say!("{message}");
@@ -2480,6 +2528,9 @@ impl ApplicationHandler for App {
         }
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::Focused(true) => {
+                crate::player_options::set_background(&mut self.engine.world, false);
+            }
             WindowEvent::Resized(size) => {
                 if let Some(renderer) = &mut self.renderer {
                     renderer.resize(size.width, size.height);
@@ -2487,6 +2538,12 @@ impl ApplicationHandler for App {
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 let event = back_as_escape(event);
+                if event.logical_key == Key::Named(NamedKey::F9)
+                    && event.state == ElementState::Pressed
+                    && !event.repeat
+                {
+                    se_physics::CollisionView::toggle(&mut self.engine.world);
+                }
                 self.game_io.handle_key_event(&event);
                 crate::key_labels::learn(&mut self.engine.world, &event);
                 if let Some(ui) = &mut self.game_ui {
@@ -2531,6 +2588,7 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::Focused(false) => {
+                crate::player_options::set_background(&mut self.engine.world, true);
                 crate::keys::release_all(&mut self.engine.world);
                 self.game_io.release_all(&mut self.engine.world);
                 if let Some(ui) = &mut self.game_ui {
@@ -2673,6 +2731,11 @@ fn run_with_window(
         drop(app);
         return crate::net_game::run_session(*session, &mut event_loop, closed, true);
     }
+    if app.options.closed.as_ref().is_some_and(|closed| closed()) {
+        // Android attend la fin du jeu, et rendre la carte graphique attend les images en cours :
+        // plusieurs secondes sur un téléphone lent. Le système reprend tout avec le processus.
+        std::mem::forget(app);
+    }
     Ok(())
 }
 
@@ -2789,7 +2852,10 @@ pub fn run_android(
     let closed: std::rc::Rc<dyn Fn() -> bool> = std::rc::Rc::new(closed);
     let multiplayer = game.project.multiplayer.as_ref();
     if multiplayer.is_some_and(|m| !m.menu) {
-        let session = crate::net_game::NetSession::new(crate::net_game::phone_options(&game)?)?;
+        let session = crate::net_game::NetSession::new(crate::net_game::phone_options(
+            &game,
+            crate::net_game::online_args(Some(&game), None)?,
+        )?)?;
         return crate::net_game::run_session(session, &mut open_event_loop()?, Some(closed), false);
     }
     let mut options = Options {

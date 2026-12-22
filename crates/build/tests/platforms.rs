@@ -52,6 +52,7 @@ fn macos_build_is_an_app_bundle() {
     let contents = out.join("game/Mon_Jeu___Co.app/Contents");
     assert_eq!(report.executable, contents.join("MacOS/Mon_Jeu___Co"));
     assert!(report.executable.is_file());
+    assert!(contents.join("Resources/LICENCES.txt").is_file());
     let plist = std::fs::read_to_string(contents.join("Info.plist")).unwrap();
     assert!(
         plist.contains("<string>Mon Jeu &amp; Co</string>"),
@@ -59,6 +60,8 @@ fn macos_build_is_an_app_bundle() {
     );
     assert!(plist.contains("<string>1.2.0</string>"));
     assert!(plist.contains("CFBundleIconFile"));
+    // Jeu en solo : aucune raison de demander le micro.
+    assert!(!plist.contains("NSMicrophoneUsageDescription"));
     assert!(contents.join("Resources/icon.icns").is_file());
     let pak = contents.join("Resources/data.sepak");
     assert!(!out.join("game/data.sepak").exists());

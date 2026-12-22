@@ -3,7 +3,7 @@
 //! Le nom enregistré est celui écrit dans les fichiers `.sescene` (et plus tard utilisé par
 //! les outils MCP `set_component` / `get_component`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use bevy_ecs::change_detection::Tick;
 use bevy_ecs::component::Component;
@@ -197,6 +197,9 @@ fn cable_links(value: &mut Value, map: &mut dyn FnMut(u64) -> Option<u64>) {
 #[derive(Default, Clone)]
 pub struct ComponentRegistry {
     entries: Vec<Registration>,
+    /// Place de chaque nom dans `entries` : le réseau, les scripts et les scènes cherchent un
+    /// composant par son nom des centaines de milliers de fois par seconde.
+    places: HashMap<&'static str, usize>,
     /// Phase 157 : table des composants renommés d'une version à venir (tests) ; par défaut,
     /// celle livrée avec le moteur.
     replaced: Option<(std::sync::Arc<Replacements>, Version)>,
@@ -222,6 +225,7 @@ impl ComponentRegistry {
         let _ = registry.register::<Transform3d>("Transform3d");
         let _ = registry.register::<Model3d>("Model3d");
         let _ = registry.register::<Camera3d>("Camera3d");
+        let _ = registry.register::<crate::PlayerCamera>("PlayerCamera");
         let _ = registry.register::<DirectionalLight>("DirectionalLight");
         let _ = registry.register::<Animator>("Animator");
         let _ = registry.register::<MoveLock>("MoveLock");
@@ -254,6 +258,8 @@ impl ComponentRegistry {
         let _ = registry.register::<crate::Planting>("Planting");
         let _ = registry.register::<crate::PlantLife>("PlantLife");
         let _ = registry.register::<crate::PlantView>("PlantView");
+        let _ = registry.register::<crate::Wildfire>("Wildfire");
+        let _ = registry.register::<crate::WildfireView>("WildfireView");
         let _ = registry.register::<crate::Herd>("Herd");
         let _ = registry.register::<crate::HerdMember>("HerdMember");
         let _ = registry.register::<crate::IceCover>("IceCover");
@@ -312,6 +318,19 @@ impl ComponentRegistry {
         registry.link_entities("LiquidTank", |v, map| {
             crate::link_id(v.pointer_mut("/outlet/into"), map);
         });
+        // Un tuyau dont le volume n'existe plus reste bouché : sans volume, il donnerait sur
+        // l'air libre.
+        registry.link_entities("GasLink", |v, map| {
+            crate::link_id_or_zero(v.get_mut("from"), map);
+            crate::link_id_or_zero(v.get_mut("to"), map);
+        });
+        registry.link_entities("GasPiston", |v, map| {
+            crate::link_id_or_zero(v.get_mut("chamber"), map);
+        });
+        registry.link_entities("LiquidSource", |v, map| {
+            crate::link_id(v.get_mut("into"), map);
+            crate::link_id(v.get_mut("from"), map);
+        });
         registry
     }
 
@@ -323,9 +342,10 @@ impl ComponentRegistry {
     where
         T: Component + Serialize + DeserializeOwned,
     {
-        if self.entries.iter().any(|e| e.name == name) {
+        if self.places.contains_key(name) {
             return Err(EcsError::DuplicateName(name.to_owned()));
         }
+        self.places.insert(name, self.entries.len());
         self.entries.push(Registration {
             name,
             contains: contains_component::<T>,
@@ -383,7 +403,7 @@ impl ComponentRegistry {
     /// Entrée de `name`, ou du composant qui remplace cet ancien nom pendant la période
     /// d'annonce (phase 157). La table n'est lue que pour un nom inconnu.
     fn find(&self, name: &str) -> Option<&Registration> {
-        let by_name = |name: &str| self.entries.iter().find(|e| e.name == name);
+        let by_name = |name: &str| self.entries.get(*self.places.get(name)?);
         by_name(name).or_else(|| {
             let (table, engine) = self.replacements();
             let entry = table.find(Kind::Component, name)?;
@@ -409,9 +429,36 @@ impl ComponentRegistry {
                 .map_or_else(String::new, |e| format!(" ; {}", e.message(engine)));
             EcsError::UnknownComponent {
                 name: name.to_owned(),
-                known: self.known() + &hint,
+                known: self.what_exists(name) + &hint,
             }
         })
+    }
+
+    /// Erreur d'un composant absent : ce qu'on cherchait sans doute, puis ce qui existe.
+    #[must_use]
+    pub fn unknown(&self, name: &str) -> EcsError {
+        EcsError::UnknownComponent {
+            name: name.to_owned(),
+            known: self.what_exists(name),
+        }
+    }
+
+    fn what_exists(&self, name: &str) -> String {
+        let names = self.names();
+        let mut text = String::new();
+        if let Some(near) = crate::unknown::meant(name, &names) {
+            text = format!("{near} ; ");
+        }
+        // Le registre complet d'un jeu dépasse 150 noms : l'erreur deviendrait illisible.
+        if names.len() > 100 {
+            text.push_str(&format!(
+                "{} composants existent, describe_component les décrit",
+                names.len()
+            ));
+        } else {
+            text.push_str(&format!("composants enregistrés : {}", self.known()));
+        }
+        text
     }
 
     /// `true` si `name` est enregistré.
@@ -620,22 +667,23 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(
-            err.starts_with("composant « Health » inconnu ; composants enregistrés : ")
-                && [
-                    "Model3d",
-                    "Material3d",
-                    "Name",
-                    "ParticleEmitter",
-                    "Occluder2d",
-                    "ScatterField",
-                    "SmokeFire",
-                    "Sprite",
-                    "Tilemap",
-                    "Transform3d",
-                    "Water",
-                ]
-                .iter()
-                .all(|c| err.contains(c)),
+            err.starts_with(
+                "composant « Health » inconnu ; noms proches : Heat ; composants enregistrés : "
+            ) && [
+                "Model3d",
+                "Material3d",
+                "Name",
+                "ParticleEmitter",
+                "Occluder2d",
+                "ScatterField",
+                "SmokeFire",
+                "Sprite",
+                "Tilemap",
+                "Transform3d",
+                "Water",
+            ]
+            .iter()
+            .all(|c| err.contains(c)),
             "{err}"
         );
     }

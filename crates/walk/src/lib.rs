@@ -16,7 +16,9 @@ pub use client::{ClientCharacters, Colliders};
 pub use server::ServerCharacters;
 
 use glam::Vec3;
-use se_net::{BUTTON_WALK_CROUCH, BUTTON_WALK_JUMP, MoveInput, NetPose, WalkState};
+use se_net::{
+    BUTTON_WALK_CROUCH, BUTTON_WALK_JUMP, BUTTON_WALK_SPRINT, MoveInput, NetPose, WalkState,
+};
 use se_physics::{CharacterConfig, CharacterInput, CharacterState, CharacterView};
 use se_wind::WindField;
 use serde::{Deserialize, Serialize};
@@ -74,6 +76,9 @@ fn to_state(walk: &WalkState) -> CharacterState {
         floor: walk.floor,
         ground_velocity: walk.ride.map_or(Vec3::ZERO, |(_, v)| v),
         blown: walk.blown,
+        moving: walk.moving,
+        effort: walk.effort,
+        winded: walk.winded,
         ground: None,
     }
 }
@@ -88,6 +93,9 @@ fn from_state(state: &CharacterState, ride: Option<(u32, Vec3)>) -> WalkState {
         floor: state.floor,
         ride,
         blown: state.blown,
+        moving: state.moving,
+        effort: state.effort,
+        winded: state.winded,
     }
 }
 
@@ -102,7 +110,28 @@ fn intent(input: MoveInput, speed: f32, three_d: bool) -> CharacterInput {
         },
         jump: input.pressed(BUTTON_WALK_JUMP),
         crouch: input.pressed(BUTTON_WALK_CROUCH),
+        sprint: input.pressed(BUTTON_WALK_SPRINT),
         air: Vec3::ZERO,
+    }
+}
+
+/// Le même personnage, avec la pesanteur du lieu, à l'abri du vent (intérieur d'un vaisseau,
+/// phase 170).
+fn weighed(
+    config: &CharacterConfig,
+    zones: &se_physics::GravityZones,
+    feet: glam::DVec3,
+) -> CharacterConfig {
+    match zones.at(feet) {
+        Some(gravity) => CharacterConfig {
+            gravity: gravity.max(0.1),
+            wind_area: 0.0,
+            ..*config
+        },
+        None => CharacterConfig {
+            gravity: config.gravity.max(0.1),
+            ..*config
+        },
     }
 }
 

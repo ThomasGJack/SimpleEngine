@@ -171,6 +171,7 @@ impl ToolContext<'_> {
             if tick > 0 {
                 self.engine.run_ticks(1);
             }
+            se_vehicle::update_vehicle_sounds(&mut self.engine.world, dt, None);
             let report = spatial.sync(&mut self.engine.world, &mut audio, self.assets_root, dt);
             heard = heard.max(report.voices + report.virtual_voices);
             for w in report.warnings {
@@ -208,7 +209,7 @@ impl ToolContext<'_> {
         write_wav(&path, &ears).map_err(|e| format!("écriture de « {rel} » impossible : {e}"))?;
         let [left, right] = [levels(&ears[0]), levels(&ears[1])];
         let summary = if heard == 0 {
-            format!("« {rel} » : silence, aucun AudioEmitter en marche dans la scène")
+            format!("« {rel} » : silence, aucun AudioEmitter ni moteur en marche dans la scène")
         } else {
             format!("« {rel} » : {secs:.1} s, {heard} source(s), à écouter au casque")
         };

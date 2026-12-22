@@ -3,7 +3,7 @@
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use glam::Vec3;
+use glam::{DVec3, Vec3};
 use se_command::{Command, EntityId, IdAllocator, MatterLibrary, entity_by_id};
 use se_ecs::{ComponentRegistry, RealMaterial, Transform3d};
 use se_matter::{Library, Property, plan_object};
@@ -122,7 +122,7 @@ pub struct ObjectRequest {
     /// Nom affiché dans la hiérarchie.
     pub name: Option<String>,
     /// Milieu du dessous (m), à la création.
-    pub position: Option<[f32; 3]>,
+    pub position: Option<[f64; 3]>,
     /// Largeur, hauteur, épaisseur (m), à la création.
     pub size: Option<[f32; 3]>,
     /// Rotation autour de la verticale (degrés), à la création.
@@ -177,7 +177,7 @@ pub struct SoftRequest {
     /// Largeur, hauteur, profondeur (m).
     pub size: Option<[f32; 3]>,
     /// Centre (m).
-    pub position: Option<[f32; 3]>,
+    pub position: Option<[f64; 3]>,
     /// Matière réelle.
     pub material: Option<String>,
     /// Module d'Young imposé (MPa) ; 0 : celui de la matière.
@@ -268,6 +268,16 @@ pub(crate) fn sizes(size: [f32; 3]) -> Result<Vec3, String> {
         within("size", v, 0.001, 200.0)?;
     }
     Ok(Vec3::from_array(size))
+}
+
+/// Position demandée, exacte même loin du centre du monde (phase 113).
+pub(crate) fn place_of(p: [f64; 3]) -> Result<DVec3, String> {
+    let p = DVec3::from(p);
+    if p.is_finite() {
+        Ok(p)
+    } else {
+        Err("« position » contient un nombre infini ou invalide".to_owned())
+    }
 }
 
 pub(crate) fn point(name: &str, value: [f32; 3]) -> Result<Vec3, String> {
@@ -461,12 +471,10 @@ pub fn object_command(
     } else {
         let preset = request.kind.unwrap_or_default().preset();
         let size = request.size.map_or(Ok(preset.size), sizes)?;
-        let at = request
-            .position
-            .map_or(Ok(Vec3::ZERO), |p| point("position", p))?
-            + Vec3::Y * size.y * 0.5;
+        let at = request.position.map_or(Ok(DVec3::ZERO), place_of)?
+            + (Vec3::Y * size.y * 0.5).as_dvec3();
         let yaw = within("yaw", request.yaw.unwrap_or(0.0), -3600.0, 3600.0)?;
-        let mut place = Transform3d::from_xyz(at.x, at.y, at.z);
+        let mut place = Transform3d::at(at);
         place.rotation.y = yaw;
         // Une boîte est le cube du moteur mis à l'échelle ; une forme ronde se dessine
         // d'après sa découpe.
@@ -529,7 +537,10 @@ pub fn object_command(
         .unwrap_or("concrete")
         .to_owned();
     // Une matière qui plie au lieu de casser est refusée ici, avec le remède.
-    Brittle::of(&library, &material)?;
+    let matter = Brittle::of(&library, &material)?;
+    if let Some(shell) = breakable.shell {
+        weigh_hollow(&mut draft, shell, matter.density as f32)?;
+    }
     draft.set("Breakable", json_of(&breakable)?);
     let id = draft.id;
     let what = if request.repair {
@@ -561,6 +572,29 @@ fn tune(b: &mut Breakable, request: &ObjectRequest) -> Result<(), String> {
     }
     b.anchors = request.anchors.unwrap_or(b.anchors);
     b.seed = request.seed.unwrap_or(b.seed);
+    Ok(())
+}
+
+/// Un objet creux ne pèse que ses parois : la physique le croit plein, sa masse volumique
+/// moyenne en tient compte.
+fn weigh_hollow(draft: &mut Draft, shell: f32, solid: f32) -> Result<(), String> {
+    let Some(collider) = draft.after.get("Collider3d") else {
+        return Ok(());
+    };
+    let mut collider: se_physics::Collider3d =
+        serde_json::from_value(collider.clone()).map_err(|e| e.to_string())?;
+    let scale = match draft.after.get("Transform3d") {
+        Some(t) => {
+            serde_json::from_value::<Transform3d>(t.clone())
+                .map_err(|e| e.to_string())?
+                .scale
+        }
+        None => Vec3::ONE,
+    };
+    let size: Vec3 = 2.0 * crate::half_extents(&collider.shape.scaled(scale));
+    let inside = ((size - 2.0 * shell) / size.max(Vec3::splat(1e-6))).clamp(Vec3::ZERO, Vec3::ONE);
+    collider.density = solid * (1.0 - inside.element_product());
+    draft.set("Collider3d", json_of(&collider)?);
     Ok(())
 }
 
@@ -672,21 +706,16 @@ pub fn soft_command(
     body.pinned = request.pinned.unwrap_or(body.pinned);
 
     if draft.entity.is_none() {
-        let at = request
-            .position
-            .map_or(Ok(Vec3::Y), |p| point("position", p))?;
+        let at = request.position.map_or(Ok(DVec3::Y), place_of)?;
         draft.set("Name", json!("Corps mou"));
-        draft.set(
-            "Transform3d",
-            json_of(&Transform3d::from_xyz(at.x, at.y, at.z))?,
-        );
+        draft.set("Transform3d", json_of(&Transform3d::at(at))?);
         draft.set("Material3d", json!({}));
     } else if let (Some(position), Some(entity)) = (request.position, draft.entity) {
         let mut place = world
             .get::<Transform3d>(entity)
             .copied()
             .unwrap_or_default();
-        place.translation = point("position", position)?;
+        place.set_position(place_of(position)?);
         draft.set("Transform3d", json_of(&place)?);
         draft.drop(&["SoftShape"]);
     }

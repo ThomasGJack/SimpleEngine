@@ -26,14 +26,6 @@ pub struct Dashboard {
     pub gear: String,
 }
 
-/// Régime d'une voiture simple à `speed` (1 = moteur qui tourne doucement, sert aussi de hauteur
-/// au son) : cinq vitesses qui se chevauchent.
-#[must_use]
-pub fn revs(speed: f32, top: f32) -> f32 {
-    let (_, turn) = simple_gear(speed, top);
-    0.85 + 1.75 * turn
-}
-
 /// Rapport (1 à 5) et part du régime (0 à 1) d'une voiture simple.
 fn simple_gear(speed: f32, top: f32) -> (u8, f32) {
     let x = (speed.abs() / top.max(1.0)).clamp(0.0, 1.0) * 5.0;

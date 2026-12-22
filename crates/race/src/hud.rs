@@ -158,6 +158,7 @@ pub(crate) fn hud_for(
         Phase::Racing if state.clock < go && game.mode != RaceMode::FreeRoam => {
             "Partez !".to_owned()
         }
+        Phase::Racing if !me.down.is_empty() => me.down.to_owned(),
         Phase::Racing if p.wrong > 1.5 => "Contresens".to_owned(),
         Phase::Racing if state.caught > 0.5 => "Dégagez-vous !".to_owned(),
         _ => String::new(),

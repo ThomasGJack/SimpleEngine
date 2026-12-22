@@ -231,7 +231,18 @@ impl Pacing {
         };
         self.render_thread = quality.as_ref().is_none_or(|q| q.render_thread)
             && std::env::var("SE_RENDER_THREAD").as_deref() != Ok("off");
-        let target = resolve(quality.as_ref(), &self.options, vsync);
+        let mut target = resolve(quality.as_ref(), &self.options, vsync);
+        if let Some(options) = world.get_resource::<crate::player_options::PlayerOptions>() {
+            // Choix du joueur dans l'écran d'options.
+            target.fps_limit = options.fps_limit().unwrap_or(target.fps_limit);
+            if let Some(vsync) = options.vsync() {
+                target.present = if vsync {
+                    PresentChoice::Vsync
+                } else {
+                    PresentChoice::Immediate
+                };
+            }
+        }
         renderer.set_present(target.present);
         renderer.set_frame_latency(target.latency);
         self.limiter.set_fps(target.fps_limit);

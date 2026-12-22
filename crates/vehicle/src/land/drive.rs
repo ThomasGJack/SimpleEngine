@@ -243,7 +243,7 @@ pub fn step_train(
     // À gauche ou à droite au prochain aiguillage ; sinon, comme il est posé.
     ask.hand = -input.x.signum();
     ask.gas *= if dry { 0.0 } else { engine };
-    let (next, speed, _) = train.step(rails, &state, s.speed, &ask, dt);
+    let (next, speed, _) = train.step(rails, &state, s.speed, &ask, &|p| ground.wind(p), dt);
     let work = next.gas.abs();
     n.land.rail = next;
     if let Some((at, q)) = train.poses(rails, &next).first() {

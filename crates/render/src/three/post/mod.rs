@@ -13,13 +13,14 @@ mod settings;
 pub use settings::{
     AntiAliasing, Bloom, Cadence, ColorGrading, ContactShadows, Culling, DepthOfField,
     EFFECT_NAMES, Exposure, FrameBudget, Gi, Lueur, LueurMode, MotionBlur, Myriade, PostSettings,
-    Quality, RayTracingSettings, Reflections, ShadowFilter, Shadows, SimpleEffect, Ssao, Ssr,
-    Streaming, Tonemap, Transparency, TransparencyMode, Vignette,
+    Quality, RayTracingSettings, Reflections, ShadowFilter, Shadows, SimpleEffect, SkyVault, Ssao,
+    Ssr, Streaming, Tonemap, Transparency, TransparencyMode, Vignette,
 };
 
 use glam::{DMat4, DVec3, Mat4, Vec3, Vec4};
 
 use super::profile::GpuTimer;
+use super::raytrace::smooth_source;
 use super::renderer::{MotionHistory, VELOCITY_FORMAT};
 use crate::{GpuContext, ImageData, RenderError};
 
@@ -566,7 +567,7 @@ impl PostProcessor {
             },
             tex_entry(3, false),
         ];
-        entries.extend((4..=10).map(|b| tex_entry(b, true)));
+        entries.extend((4..=11).map(|b| tex_entry(b, true)));
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.post_layout"),
             entries: &entries,
@@ -583,7 +584,10 @@ impl PostProcessor {
             })
         };
         let ssao = module("se_render.ssao", include_str!("ssao.wgsl"));
-        let lighting = module("se_render.lighting", include_str!("lighting.wgsl"));
+        let lighting = module(
+            "se_render.lighting",
+            &include_str!("lighting.wgsl").replacen("//#smooth", &smooth_source(), 1),
+        );
         let taa = module("se_render.taa", include_str!("taa.wgsl"));
         let dof = module("se_render.dof", include_str!("dof.wgsl"));
         let motion = module("se_render.motion", include_str!("motion.wgsl"));
@@ -926,6 +930,13 @@ impl PostProcessor {
                 tex(8, aux3.unwrap_or(&self.dummy)),
                 tex(9, &targets.indirect),
                 tex(10, &targets.specular),
+                tex(
+                    11,
+                    self.rt
+                        .as_ref()
+                        .and_then(|rt| rt.smooth.as_ref())
+                        .unwrap_or(&self.dummy),
+                ),
             ],
         })
     }
@@ -973,8 +984,11 @@ impl PostProcessor {
         let rt_ao = self.rt.as_ref().is_some_and(|r| r.ao.is_some());
         let rt_refl = self.rt.as_ref().is_some_and(|r| r.reflections.is_some());
         let rt_half = self.rt.as_ref().is_some_and(|r| r.half);
-        let rt_flags =
-            (u32::from(rt_refl) | (u32::from(rt_ao) << 1) | (u32::from(rt_half) << 2)) as f32;
+        let rt_smooth = self.rt.as_ref().is_some_and(|r| r.smooth.is_some());
+        let rt_flags = (u32::from(rt_refl)
+            | (u32::from(rt_ao) << 1)
+            | (u32::from(rt_half) << 2)
+            | (u32::from(rt_smooth) << 3)) as f32;
         let view_proj = f.proj * f.view;
         let prev = self.prev_view_proj.unwrap_or(view_proj);
         let m = |m: Mat4| m.to_cols_array_2d();
@@ -1140,6 +1154,11 @@ impl PostProcessor {
             normal: &t.normal,
             hdr: &t.hdr[0],
             specular: &t.specular,
+            velocity: t
+                .velocity
+                .as_ref()
+                .map(|v| &v[self.motion.current])
+                .filter(|_| self.motion.live[self.motion.current]),
             size: t.layout.size,
         })
     }
@@ -1255,7 +1274,8 @@ impl PostProcessor {
 
         // Phase 104 : l'AO et les reflets ray tracés remplacent SSAO et SSR ; une image path
         // tracée n'en reçoit aucun (sa lumière est déjà complète).
-        let rt = self.rt.take();
+        // Gardé jusqu'à l'éclairage, qui lit aussi les reflets des surfaces lisses.
+        let rt = self.rt.clone();
         let rt_ao = rt.as_ref().and_then(|r| r.ao.clone());
         let rt_refl = rt.as_ref().and_then(|r| r.reflections.clone());
         let ssao = settings.ssao.enabled && rt_ao.is_none() && !path_traced;
@@ -1289,6 +1309,7 @@ impl PostProcessor {
             slot = Slot::Hdr(1);
             mark(encoder, "post : éclairage écran (AO, SSR, contact)");
         }
+        self.rt = None;
         // Phase 124 : vitesse des objets de cette image et de la précédente (texture neutre,
         // nulle, si rien ne bouge).
         let velocity_of = |index: usize| {

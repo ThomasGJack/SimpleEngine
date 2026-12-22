@@ -1,10 +1,47 @@
 # Phase 103 (Élan 6) : configuration de cargo-nextest (tests en parallèle sur tous les cœurs).
-# Usage : `cargo nextest run --workspace` (local) ou `--profile ci` (CI). Voir docs/ci.md.
+# Usage : `cargo nextest run --workspace` (local, tout d'un coup) ou `scripts/ci-essais.sh` (CI :
+# d'abord tout ce qui supporte la charge, puis les tests chronométrés). Voir docs/ci.md.
 
 [profile.default]
 # Un test qui dépasse 60 s est signalé « lent » (sans échouer).
 slow-timeout = { period = "60s" }
 
+# Tests GPU : sur les machines GitHub, ils passent par lavapipe (Vulkan logiciel), qui plante
+# parfois (SIGSEGV) quand beaucoup de processus l'utilisent en même temps. Ils tournent donc au
+# plus deux à la fois (groupe `gpu`).
+#
+# Les réglages de `profile.default` valent aussi pour les profils `ci` et `ci-calme`, sauf là où
+# ceux-ci en donnent un autre.
+[test-groups]
+gpu = { max-threads = 2 }
+# Windows : le runner interne, avec une vraie carte graphique (RTX) et son pilote.
+gpu-pc = { max-threads = 4 }
+
+# Tests chronométrés : ils mesurent un temps ou jouent une partie en temps réel (tick serveur sous
+# charge, gain FPS, latence simulée, fluidité réseau, budget des scripts, retour après une perte
+# du GPU). La charge des voisins fausserait la mesure : dans une suite complète, chacun tourne
+# seul. Leurs seuils ne sont PAS relâchés par ce réglage.
+#
+# Tous les tests d'intégration de `server` et de `se_net` en sont, sans avoir à les nommer : presque
+# tous jouent une partie en ligne. Exception : `valeurs_extremes`, long calcul sans horloge.
+#
+# Ce filtre est aussi le `default-filter` du profil `ci-calme`, mot pour mot :
+# scripts/ci-essais.sh refuse de démarrer si les deux diffèrent.
+[[profile.default.overrides]]
+filter = '((package(server) | package(se_net)) & kind(test) & not binary(valeurs_extremes)) | (package(se_lobby) & binary(master)) | (package(se_trail) & binary(chase_two_clients)) | (package(se_voice) & binary(hundred_bots)) | (package(se_render) & binary(upscaling)) | (package(se_gameplay) & binary(luau_api)) | (package(client) & (binary(gpu_loss) | binary(net_resources) | binary(serveur_hostile) | binary(vent158_reseau)))'
+threads-required = "num-test-threads"
+
+[[profile.default.overrides]]
+platform = 'cfg(windows)'
+filter = 'package(se_render) | package(se_render2d) | (package(se_cloth) & binary(solver)) | (package(client) & (binary(character_creator) | binary(saisons_mcp) | binary(character_cloth) | binary(render_scene) | binary(heat154) | binary(electric155) | binary(gaz156) | binary(casse119) | binary(effondrement160) | binary(vent158) | binary(scene3d) | binary(materials) | binary(matter152) | binary(liquid153) | binary(lumiere_reference) | binary(net_graph) | binary(images_reference) | binary(layers) | binary(trait_styles) | binary(terrain26) | binary(asset_streaming) | binary(resources_demo) | binary(update_screen))) | (package(editor) & (binary(modeles) | binary(exemples) | binary(parcours) | binary(singe)))'
+test-group = "gpu-pc"
+
+[[profile.default.overrides]]
+filter = 'package(se_render) | package(se_render2d) | (package(se_cloth) & binary(solver)) | (package(client) & (binary(character_creator) | binary(saisons_mcp) | binary(character_cloth) | binary(render_scene) | binary(heat154) | binary(electric155) | binary(gaz156) | binary(casse119) | binary(effondrement160) | binary(vent158) | binary(scene3d) | binary(materials) | binary(matter152) | binary(liquid153) | binary(lumiere_reference) | binary(net_graph) | binary(images_reference) | binary(layers) | binary(trait_styles) | binary(terrain26) | binary(asset_streaming) | binary(resources_demo) | binary(update_screen))) | (package(editor) & (binary(modeles) | binary(exemples) | binary(parcours) | binary(singe)))'
+test-group = "gpu"
+
+# Premier passage de la CI : tout sauf les tests chronométrés, sur tous les cœurs. Le PC n'a pas
+# besoin d'être au calme.
 [profile.ci]
 # Tout lancer même après un échec : la CI liste tous les tests cassés d'un coup.
 fail-fast = false
@@ -13,52 +50,51 @@ slow-timeout = { period = "60s", terminate-after = 10 }
 status-level = "slow"
 final-status-level = "flaky"
 
-# Tests qui mesurent un temps (tick serveur sous charge, gain FPS, latence simulée et fluidité
-# réseau en temps réel, budget des scripts) : ils tournent seuls, sans autre test en parallèle, sinon la charge des voisins
-# fausse la mesure (tick à 51 ms au lieu de < 50 ms sur le runner interne quand tout le reste
-# tournait en même temps). Leurs seuils ne sont PAS relâchés par ce réglage : une vraie
-# régression échoue toujours.
-#
-# La reprise après une perte du GPU (`gpu_loss`) mesure aussi un temps : moins de 5 s pour tout
-# recréer, shaders compris, sur une machine que rien d'autre n'occupe.
-#
-# Tests GPU : sur les machines GitHub, ils passent par lavapipe (Vulkan logiciel), qui plante
-# parfois (SIGSEGV) quand beaucoup de processus l'utilisent en même temps. Ils tournent donc au
-# plus deux à la fois (groupe `gpu`), et en CI un test GPU qui échoue est relancé une fois :
-# nextest l'affiche alors « FLAKY » dans le résumé final, et un test cassé pour de bon échoue
-# deux fois et reste rouge.
+# Durée de chaque test, gardée avec la CI : sans elle, impossible de voir où passe le temps.
+[profile.ci.junit]
+path = "junit.xml"
 
-[test-groups]
-gpu = { max-threads = 2 }
-
-[[profile.default.overrides]]
-filter = 'package(client) & binary(gpu_loss)'
-threads-required = "num-test-threads"
-
-[[profile.default.overrides]]
-filter = 'package(se_render) | package(se_render2d) | (package(se_cloth) & binary(solver)) | (package(client) & (binary(character_creator) | binary(saisons_mcp) | binary(character_cloth) | binary(render_scene) | binary(heat154) | binary(electric155) | binary(gaz156) | binary(casse119) | binary(effondrement160) | binary(vent158) | binary(scene3d) | binary(materials) | binary(matter152) | binary(liquid153) | binary(lumiere_reference) | binary(net_graph) | binary(images_reference) | binary(layers) | binary(trait_styles) | binary(terrain26) | binary(asset_streaming) | binary(resources_demo) | binary(update_screen))) | (package(editor) & (binary(modeles) | binary(exemples) | binary(parcours) | binary(singe)))'
-test-group = "gpu"
-
-[[profile.default.overrides]]
-filter = '(package(server) & (binary(load) | binary(personnage_ville) | binary(sword_net) | binary(ville_rp) | binary(actions) | binary(actions_mcp) | binary(smoothing_mcp) | binary(endurance) | binary(player_save) | binary(combat) | binary(voice_chat) | binary(sons_du_monde) | binary(anticheat) | binary(shard) | binary(admin) | binary(vehicles) | binary(queue) | binary(vr_teleport) | binary(effondrement) | binary(effondrement_liens) | binary(mur_200_morceaux))) | (package(se_net) & (binary(two_clients) | binary(smoothing))) | (package(se_lobby) & binary(master)) | (package(se_voice) & binary(hundred_bots)) | (package(se_render) & binary(upscaling)) | (package(se_gameplay) & binary(luau_api))'
-threads-required = "num-test-threads"
-
-[[profile.ci.overrides]]
-filter = 'package(client) & binary(gpu_loss)'
-threads-required = "num-test-threads"
-retries = 1
-
+# Un test GPU qui échoue est relancé une fois : nextest l'affiche alors « FLAKY » dans le résumé
+# final, et un test cassé pour de bon échoue deux fois et reste rouge.
 [[profile.ci.overrides]]
 filter = 'package(se_render) | package(se_render2d) | (package(se_cloth) & binary(solver)) | (package(client) & (binary(character_creator) | binary(saisons_mcp) | binary(character_cloth) | binary(render_scene) | binary(heat154) | binary(electric155) | binary(gaz156) | binary(casse119) | binary(effondrement160) | binary(vent158) | binary(scene3d) | binary(materials) | binary(matter152) | binary(liquid153) | binary(lumiere_reference) | binary(net_graph) | binary(images_reference) | binary(layers) | binary(trait_styles) | binary(terrain26) | binary(asset_streaming) | binary(resources_demo) | binary(update_screen))) | (package(editor) & (binary(modeles) | binary(exemples) | binary(parcours) | binary(singe)))'
-test-group = "gpu"
 retries = 1
-
-[[profile.ci.overrides]]
-filter = '(package(server) & (binary(load) | binary(personnage_ville) | binary(sword_net) | binary(ville_rp) | binary(actions) | binary(actions_mcp) | binary(smoothing_mcp) | binary(endurance) | binary(player_save) | binary(combat) | binary(voice_chat) | binary(sons_du_monde) | binary(anticheat) | binary(shard) | binary(admin) | binary(vehicles) | binary(queue) | binary(vr_teleport) | binary(effondrement) | binary(effondrement_liens) | binary(mur_200_morceaux))) | (package(se_net) & (binary(two_clients) | binary(smoothing))) | (package(se_lobby) & binary(master)) | (package(se_voice) & binary(hundred_bots)) | (package(se_render) & binary(upscaling)) | (package(se_gameplay) & binary(luau_api))'
-threads-required = "num-test-threads"
 
 # Une année entière de forêt : 140 images. 2 min 30 seul sur 4 cœurs sans carte graphique, plus de
 # 10 min quand d'autres tests dessinent à côté.
 [[profile.ci.overrides]]
 filter = 'package(client) & binary(saisons_mcp)'
 slow-timeout = { period = "60s", terminate-after = 25 }
+
+# Second passage de la CI : les tests chronométrés, machine au calme. Presque tous attendent
+# l'horloge (un cinquième de cœur en moyenne, mesuré le 22 décembre 2026) : plusieurs tournent
+# ensemble, avec deux cœurs réservés chacun.
+[profile.ci-calme]
+default-filter = '((package(server) | package(se_net)) & kind(test) & not binary(valeurs_extremes)) | (package(se_lobby) & binary(master)) | (package(se_trail) & binary(chase_two_clients)) | (package(se_voice) & binary(hundred_bots)) | (package(se_render) & binary(upscaling)) | (package(se_gameplay) & binary(luau_api)) | (package(client) & (binary(gpu_loss) | binary(net_resources) | binary(serveur_hostile) | binary(vent158_reseau)))'
+fail-fast = false
+slow-timeout = { period = "60s", terminate-after = 10 }
+status-level = "slow"
+final-status-level = "flaky"
+
+[profile.ci-calme.junit]
+path = "junit.xml"
+
+[[profile.ci-calme.overrides]]
+filter = 'package(client) & binary(gpu_loss)'
+retries = 1
+
+# Ceux-là chargent vraiment la machine, ou ont échoué à côté des autres : toujours seuls,
+# et regroupés à la fin (priorité basse) : chacun attend que la machine se vide avant de partir.
+[[profile.ci-calme.overrides]]
+filter = '(package(server) & (binary(load) | binary(personnage_ville) | binary(sons_du_monde) | binary(handshake) | binary(smoothing_mcp) | binary(voice_chat))) | (package(se_voice) & binary(hundred_bots)) | (package(se_render) & binary(upscaling)) | (package(se_gameplay) & binary(luau_api)) | (package(client) & binary(gpu_loss))'
+threads-required = "num-test-threads"
+priority = -10
+
+# Les plus longs partent les premiers : sinon la fin du passage n'attend plus qu'eux.
+[[profile.ci-calme.overrides]]
+filter = 'package(server) & (binary(ville_inondee) | binary(gouttes_partagees) | binary(ville_totale) | binary(partie_lointaine) | binary(fire_net) | binary(vehicles))'
+priority = 10
+
+[[profile.ci-calme.overrides]]
+filter = 'all()'
+threads-required = 2

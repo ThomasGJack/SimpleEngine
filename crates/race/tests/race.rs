@@ -255,3 +255,219 @@ fn a_ground_prepared_elsewhere_is_the_one_used() {
     let next = race_world(&mut engine.world).unwrap();
     assert!(!std::sync::Arc::ptr_eq(&next, &expected), "sol périmé");
 }
+
+#[test]
+fn bikes_and_boats_race_to_the_end() {
+    for sentence in [
+        "une course de 6 motos en montagne",
+        "une course de 5 jet-skis à la plage",
+        "une course de bateaux autour d'une île",
+        "une moto contre 3 voitures",
+    ] {
+        let mut e = engine(sentence, |b| b.game.laps = 1);
+        autopilot(&mut e);
+        start_race(&mut e.world).unwrap();
+        let end = run_to_end(&mut e, 240);
+        let report = race_report(&mut e.world).unwrap();
+        assert_eq!(end.phase, Phase::Finished, "{sentence} : {report:#}");
+        for p in e.world.query::<&RaceProgress>().iter(&e.world) {
+            assert!(p.travelled > 700.0, "{sentence} : {p:?}");
+            assert!(p.respawns <= 3, "{sentence} : {p:?}");
+        }
+    }
+}
+
+#[test]
+fn a_boat_on_its_back_is_set_upright() {
+    use se_vehicle::VehicleState;
+    let mut e = engine("une course de 2 bateaux sur un lac", |_| {});
+    start_race(&mut e.world).unwrap();
+    e.run_ticks(80);
+    let roll = |e: &mut Engine, set: Option<f32>| {
+        let mut q = e.world.query::<(&se_race::RaceCar, &mut VehicleState)>();
+        let (_, mut s) = q.iter_mut(&mut e.world).find(|(c, _)| c.slot == 0).unwrap();
+        if let Some(angle) = set {
+            s.roll = angle;
+        }
+        s.roll
+    };
+    roll(&mut e, Some(3.1));
+    e.run_ticks(10);
+    let message = |e: &mut Engine| {
+        let mut q = e.world.query::<&se_race::RaceHud>();
+        q.iter(&e.world).next().unwrap().message.clone()
+    };
+    assert_eq!(message(&mut e), "Retourné : remise à flot…");
+    e.run_ticks(50);
+    assert!(roll(&mut e, None).abs() < 0.3);
+    assert_eq!(message(&mut e), "");
+}
+
+/// Phase 113 : la même course à 100 km du centre du monde. Les huit voitures suivent la même
+/// route, au centimètre près, et l'IA de chacune la finit.
+#[test]
+fn the_race_is_the_same_a_hundred_kilometres_away() {
+    let far = glam::DVec3::new(98_304.0, 0.0, -98_304.0);
+    let run = |shift: glam::DVec3| {
+        let mut e = engine(
+            "fais-moi un jeu de course avec 8 voitures sur une île",
+            |b| b.game.laps = 1,
+        );
+        let mut places = e.world.query::<&mut se_ecs::Transform3d>();
+        for mut t in places.iter_mut(&mut e.world) {
+            let moved = t.position() + shift;
+            t.set_position(moved);
+        }
+        start_race(&mut e.world).unwrap();
+        autopilot(&mut e);
+        let mut track = Vec::new();
+        for _ in 0..30 {
+            e.run_ticks(20);
+            let mut cars: Vec<_> = e
+                .world
+                .query::<(&se_race::RaceCar, &se_vehicle::VehicleState, &RaceProgress)>()
+                .iter(&e.world)
+                .map(|(c, s, p)| (c.slot, s.exact() - shift, p.travelled))
+                .collect();
+            cars.sort_by_key(|c| c.0);
+            track.push(cars);
+        }
+        assert_eq!(run_to_end(&mut e, 400).phase, Phase::Finished);
+        let mut finish: Vec<(u32, f32)> = e
+            .world
+            .query::<(&se_race::RaceCar, &RaceProgress)>()
+            .iter(&e.world)
+            .map(|(c, p)| (c.slot, p.finish))
+            .collect();
+        finish.sort_by_key(|c| c.0);
+        (track, finish)
+    };
+    let ((near, end), (away, far_end)) = (run(glam::DVec3::ZERO), run(far));
+    let gaps: Vec<f64> = near
+        .iter()
+        .zip(&away)
+        .map(|(a, b)| {
+            let gap =
+                |(a, b): (&(u32, glam::DVec3, f32), &(u32, glam::DVec3, f32))| a.1.distance(b.1);
+            a.iter().zip(b).map(gap).fold(0.0, f64::max)
+        })
+        .collect();
+    println!("écart par seconde (m) : {gaps:.4?}");
+    println!("arrivées (s) : {end:?} / {far_end:?}");
+    assert!(near[29].iter().all(|c| c.2 > 200.0), "{:?}", near[29]);
+    // L'IA tourne à la touche, tout ou rien : passé dix secondes, un arrondi de 0,1 mm décale
+    // une touche d'un tick, au centre du monde comme ailleurs.
+    assert!(gaps[..10].iter().all(|g| *g < 0.001), "{gaps:.4?}");
+    assert!(gaps.iter().all(|g| *g < 2.0), "{gaps:.4?}");
+    for (a, b) in end.iter().zip(&far_end) {
+        assert!((a.1 - b.1).abs() < 1.0, "{end:?} / {far_end:?}");
+    }
+}
+
+#[test]
+fn an_emptied_scene_does_not_keep_the_ground_of_the_race() {
+    use se_race::systems::race_world;
+    use se_vehicle::{Ground, WorldGround};
+    let mut engine = engine("course de 4 voitures en montagne", |_| {});
+    let ground = race_world(&mut engine.world).unwrap();
+    let at = (-40..40)
+        .map(|i| i as f32 * 25.0)
+        .find(|x| ground.height(*x, 60.0).abs() > 1.0)
+        .unwrap();
+    let height = |engine: &Engine| WorldGround::new(&engine.world, None).height(at, 60.0);
+    assert!(height(&engine).abs() > 1.0);
+    let all: Vec<_> = engine
+        .world
+        .query_filtered::<bevy_ecs::entity::Entity, bevy_ecs::query::With<se_command::EntityId>>()
+        .iter(&engine.world)
+        .collect();
+    for entity in all {
+        engine.world.despawn(entity);
+    }
+    assert_eq!(height(&engine), 0.0);
+}
+
+/// Chaque voiture a son moteur : au ralenti dans le menu, coups d'accélérateur sur la grille,
+/// rapports qui montent en course, silence pendant la pause.
+#[test]
+fn every_car_has_its_own_engine() {
+    use se_audio::EngineDrive;
+    use se_vehicle::update_vehicle_sounds;
+
+    let mut e = engine("course de 6 voitures", |_| {});
+    let drives = |e: &mut Engine| -> Vec<EngineDrive> {
+        update_vehicle_sounds(&mut e.world, 0.05, None);
+        e.world
+            .query::<(&se_race::RaceCar, &EngineDrive)>()
+            .iter(&e.world)
+            .filter(|(c, _)| !c.traffic)
+            .map(|(_, d)| d.clone())
+            .collect()
+    };
+    e.run_ticks(5);
+    let menu = drives(&mut e);
+    assert_eq!(menu.len(), 6);
+    assert!(menu.iter().all(|d| d.running && d.load < 0.01), "{menu:?}");
+    assert!(
+        menu.iter().any(|d| d.design != menu[0].design),
+        "toutes les voitures ont le même moteur"
+    );
+
+    autopilot(&mut e);
+    start_race(&mut e.world).unwrap();
+    let mut revved = [false; 6];
+    while state(&mut e).phase != Phase::Racing {
+        e.run_ticks(1);
+        for (r, d) in revved.iter_mut().zip(drives(&mut e)) {
+            *r |= d.rpm > 1.6 * d.design.idle_rpm;
+        }
+    }
+    assert_eq!(revved, [true; 6], "coups d'accélérateur sur la grille");
+
+    let mut gears = [0; 6];
+    for _ in 0..160 {
+        e.run_ticks(1);
+        for (g, d) in gears.iter_mut().zip(drives(&mut e)) {
+            *g = d.gear.max(*g);
+            assert!(d.rpm <= d.design.redline_rpm * 1.02, "{d:?}");
+        }
+    }
+    assert!(gears.iter().all(|g| *g >= 3), "{gears:?}");
+    for mut s in e.world.query::<&mut RaceState>().iter_mut(&mut e.world) {
+        s.paused = true;
+    }
+    e.run_ticks(1);
+    assert!(
+        drives(&mut e).is_empty(),
+        "moteurs en marche pendant la pause"
+    );
+}
+
+/// Motos et bateaux de course ont aussi leur moteur, qui monte quand ils avancent.
+#[test]
+fn bikes_and_boats_are_heard_too() {
+    use se_audio::EngineDrive;
+    use se_vehicle::update_vehicle_sounds;
+
+    for sentence in ["course de 4 motos", "course de 4 bateaux"] {
+        let mut e = engine(sentence, |_| {});
+        autopilot(&mut e);
+        start_race(&mut e.world).unwrap();
+        let mut highest = [0.0_f32; 4];
+        for _ in 0..240 {
+            e.run_ticks(1);
+            update_vehicle_sounds(&mut e.world, 0.05, None);
+            let drives: Vec<EngineDrive> = e
+                .world
+                .query::<&EngineDrive>()
+                .iter(&e.world)
+                .cloned()
+                .collect();
+            assert_eq!(drives.len(), 4, "{sentence}");
+            for (h, d) in highest.iter_mut().zip(&drives) {
+                *h = h.max(d.rpm / d.design.redline_rpm);
+            }
+        }
+        assert!(highest.iter().all(|h| *h > 0.6), "{sentence} : {highest:?}");
+    }
+}

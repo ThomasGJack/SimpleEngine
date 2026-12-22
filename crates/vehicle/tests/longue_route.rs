@@ -7,21 +7,41 @@
 #![allow(clippy::unwrap_used)]
 
 use bevy_ecs::entity::Entity;
+use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_core::Engine;
-use se_ecs::Transform3d;
+use se_ecs::{Environment, Transform3d};
+use se_vehicle::ground::{Lake, SimpleGround};
 use se_vehicle::workshop::{EXAMPLES, example};
-use se_vehicle::{VehicleAi, VehicleKind, VehicleParams, VehicleState, VehicleType};
+use se_vehicle::{
+    GroundResource, RailTrack, VehicleAi, VehicleKind, VehicleParams, VehicleState, VehicleType,
+};
+
+/// Ceux qui demandent de l'eau, puis ceux qui demandent des rails : essayés à part.
+const BOATS: [&str; 3] = ["bateau", "voilier", "sous-marin"];
+const TRAINS: [&str; 2] = ["train", "train-marchandises"];
+/// Sans moteur ni altitude, ceux-là restent posés.
+const STILL: [&str; 2] = ["planeur", "parachute"];
+
+fn built(name: &str) -> VehicleType {
+    let family = EXAMPLES.iter().find(|e| e.name == name).unwrap().family;
+    VehicleType {
+        cabin: Default::default(),
+        name: name.to_owned(),
+        params: VehicleParams::Built(std::sync::Arc::new(
+            example(name).unwrap().assemble().unwrap(),
+        )),
+        ..VehicleType::builtin(family)
+    }
+}
+
+/// Chacun chez soi, loin des autres.
+fn home(i: usize) -> Vec2 {
+    Vec2::new((i % 8) as f32, (i / 8) as f32) * 3000.0
+}
 
 #[test]
 fn every_vehicle_drives_for_hours() {
-    let ticks: usize = std::env::var("SE_ROUTE_TICKS")
-        .ok()
-        .and_then(|t| t.parse().ok())
-        .unwrap_or(6_000);
-    let talk = std::env::var_os("SE_ROUTE_BAVARD").is_some();
-    let mut engine = Engine::new(20.0).unwrap();
-    se_vehicle::install(&mut engine).unwrap();
     let mut types: Vec<VehicleType> = [
         VehicleKind::Car,
         VehicleKind::Moto,
@@ -31,23 +51,70 @@ fn every_vehicle_drives_for_hours() {
     .map(VehicleType::builtin)
     .into();
     types.extend(se_vehicle::PRESETS.map(|(name, _)| VehicleType::preset(name).unwrap()));
-    // Sans eau ni moteur, ceux-là restent posés.
-    let still = ["bateau", "sous-marin", "planeur", "parachute"];
-    let moving = EXAMPLES.iter().filter(|e| !still.contains(&e.name));
-    types.extend(moving.map(|e| VehicleType {
-        name: e.name.to_owned(),
-        params: VehicleParams::Built(std::sync::Arc::new(
-            example(e.name).unwrap().assemble().unwrap(),
-        )),
-        ..VehicleType::builtin(e.family)
-    }));
-    let ground = se_vehicle::ground::SimpleGround::flat();
+    let elsewhere = [&BOATS[..], &TRAINS, &STILL].concat();
+    let moving = EXAMPLES.iter().filter(|e| !elsewhere.contains(&e.name));
+    types.extend(moving.map(|e| built(e.name)));
+    drive(&types, SimpleGround::flat(), |_| ());
+}
+
+/// Bateaux et sous-marin sur un lac, le voilier avec 7 m/s de vent.
+#[test]
+fn every_boat_sails_for_hours() {
+    let types = BOATS.map(built);
+    let lakes = (0..types.len()).fold(SimpleGround::flat(), |ground, i| {
+        let (at, half) = (home(i), Vec2::splat(500.0));
+        ground.with_lake(Lake {
+            min: at - half,
+            max: at + half,
+            level: 0.0,
+            depth: 20.0,
+        })
+    });
+    drive(&types, lakes, |world| {
+        world.spawn(Environment {
+            wind: [7.0, 0.0],
+            ..Environment::default()
+        });
+    });
+}
+
+/// Trains sur une voie en boucle de 300 m de rayon.
+#[test]
+fn every_train_runs_for_hours() {
+    let types = TRAINS.map(built);
+    drive(&types, SimpleGround::flat(), |world| {
+        for i in 0..TRAINS.len() {
+            // La boucle passe par la place de départ du train, dans son axe.
+            let centre = home(i) + Vec2::X * 300.0;
+            let points = (0..72)
+                .map(|k| {
+                    let (sin, cos) = (k as f32 * std::f32::consts::TAU / 72.0).sin_cos();
+                    Vec3::new(centre.x - 300.0 * cos, 0.2, centre.y + 300.0 * sin)
+                })
+                .collect();
+            world.spawn(RailTrack::new(points, true, 1.435).unwrap());
+        }
+    });
+}
+
+/// Conduit `types` par des bots, chacun chez soi : tous bougent, tout le temps.
+fn drive(types: &[VehicleType], ground: SimpleGround, prepare: impl FnOnce(&mut World)) {
+    let ticks: usize = std::env::var("SE_ROUTE_TICKS")
+        .ok()
+        .and_then(|t| t.parse().ok())
+        .unwrap_or(6_000);
+    let talk = std::env::var_os("SE_ROUTE_BAVARD").is_some();
+    let mut engine = Engine::new(20.0).unwrap();
+    se_vehicle::install(&mut engine).unwrap();
+    engine
+        .world
+        .insert_resource(GroundResource::new(ground.clone()));
+    prepare(&mut engine.world);
     let all: Vec<(String, Entity)> = types
         .iter()
         .enumerate()
         .map(|(i, t)| {
-            // Chacun chez soi, loin des autres.
-            let home = Vec2::new((i % 8) as f32, (i / 8) as f32) * 3000.0;
+            let home = home(i);
             let state = se_vehicle::physics::initial_state(&t.params, &ground, home, None, 0.0);
             let area = Vec2::splat(400.0);
             let e = engine
@@ -68,6 +135,7 @@ fn every_vehicle_drives_for_hours() {
         let mut seen: Vec<(Vec3, Vec3)> = vec![(Vec3::MAX, Vec3::MIN); all.len()];
         let begin = std::time::Instant::now();
         for tick in 0..ticks / parts {
+            se_wind::refresh_field(&mut engine.world);
             engine.tick();
             if tick % 20 == 0 {
                 for ((_, e), (low, high)) in all.iter().zip(&mut seen) {

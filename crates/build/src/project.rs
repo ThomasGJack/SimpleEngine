@@ -291,7 +291,8 @@ impl ProjectFile {
     /// # Errors
     /// Fichier illisible ou invalide.
     pub fn load(path: &Path) -> Result<Self, BuildError> {
-        let text = std::fs::read_to_string(path).map_err(|e| BuildError::io(path, &e))?;
+        let text =
+            se_core::read_text(path, "un fichier .seproj").map_err(|e| BuildError::io(path, &e))?;
         Self::from_toml(&text, &path.display().to_string())
     }
 

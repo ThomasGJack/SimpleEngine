@@ -1,6 +1,13 @@
 //! Modèles sur le GPU : maillages, matières, squelettes et leur chargement.
 
+use std::sync::{Mutex, PoisonError, Weak};
+
 use super::*;
+use crate::texture::{ImageKey, MapRole};
+use crate::three::{
+    AverageMaterial, MaterialData, MaterialMaps, MaterialOverride, MeshData, ShadingModel,
+    TextureMap,
+};
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -16,10 +23,62 @@ pub(super) struct SceneUniform {
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-pub(super) struct MaterialUniform {
+pub(crate) struct MaterialUniform {
     pub(super) base_color: [f32; 4],
     pub(super) emissive: [f32; 4],
     pub(super) params: [f32; 4],
+    pub(crate) factors: [f32; 4],
+    pub(crate) glow: [f32; 4],
+    pub(crate) finish: [f32; 4],
+    pub(crate) places: [[f32; 4]; 8],
+}
+
+impl MaterialUniform {
+    fn new(model: &ModelData, index: usize, m: &MaterialData) -> Self {
+        let maps = &m.maps;
+        let average = if maps.is_active() {
+            model.average_material(index)
+        } else {
+            AverageMaterial {
+                texture: [1.0; 3],
+                metallic: m.metallic,
+                roughness: m.roughness,
+                emissive: m.emissive,
+            }
+        };
+        let [r, g, b] = average.emissive;
+        let [er, eg, eb] = m.emissive;
+        let place = |map: Option<TextureMap>| map.map(|m| m.place).unwrap_or_default().rows();
+        let [c0, c1] = maps.color_place.rows();
+        let [n0, n1] = place(maps.normal);
+        let [s0, s1] = place(maps.surface);
+        let [e0, e1] = place(maps.emissive);
+        let textured = f32::from(u8::from(m.base_color_texture.is_some()));
+        Self {
+            base_color: m.base_color,
+            emissive: [r, g, b, 0.0],
+            params: [average.metallic, average.roughness, textured, 0.0],
+            factors: [
+                m.metallic,
+                m.roughness,
+                maps.normal.map_or(0.0, |_| maps.normal_scale),
+                maps.surface.map_or(0.0, |_| maps.occlusion),
+            ],
+            glow: [er, eg, eb, maps.ior],
+            finish: [
+                maps.coat,
+                maps.coat_roughness,
+                maps.transmission,
+                match maps.alpha {
+                    _ if maps.unlit => -2.0,
+                    AlphaMode::Plain => 0.0,
+                    AlphaMode::Cut(at) => at.max(1e-3),
+                    AlphaMode::Blend => -1.0,
+                },
+            ],
+            places: [c0, c1, n0, n1, s0, s1, e0, e1],
+        }
+    }
 }
 
 #[repr(C)]
@@ -90,12 +149,28 @@ pub(super) struct GpuMesh {
     pub(super) index_count: u32,
     pub(super) material: usize,
     pub(super) skin: Option<wgpu::Buffer>,
+    /// Tangentes et couleurs des sommets ; `None` : matière simple.
+    pub(super) detail: Option<wgpu::Buffer>,
+    /// Dessiné avec les transparents (verre ou matière mélangée du modèle).
+    pub(super) see_through: bool,
+    /// Matière découpée par l'alpha de sa texture.
+    pub(super) cut: bool,
+    /// Rien ne se voit à travers la matière.
+    pub(super) opaque: bool,
+    /// Pareil sans les pipelines des cartes, où l'alpha de la texture compte toujours.
+    pub(super) opaque_texture: bool,
     /// Blend shapes du maillage (groupe de liaison 2 des pipelines « morph »).
     pub(super) morph: Option<wgpu::BindGroup>,
-    /// Couleur de base vue par les reflets ray tracés (phase 24).
+    /// Couleur de base vue par les reflets ray tracés (phase 24), sans la texture.
     pub(super) base_color: [f32; 4],
+    /// Moyenne de la texture et des couleurs de sommets, que ces reflets ne lisent pas.
+    pub(super) texture_color: [f32; 3],
     /// Matériau complet (image de référence, phase 149).
     pub(super) surface: MeshSurface,
+    /// Cartes lues par l'image de référence.
+    pub(super) maps: Option<Box<MeshMaps>>,
+    /// Matière transparente du modèle, telle que les rayons la traversent.
+    pub(super) glass: Option<Box<MaterialOverride>>,
 }
 
 /// Phase 92 : niveau de détail simplifié d'un modèle (maillages statiques seulement).
@@ -129,20 +204,18 @@ pub(super) struct GpuModel {
     pub(super) live: bool,
     /// Le modèle remplit sa boîte (voir [`ModelData::fills_its_box`]).
     pub(super) solid: bool,
+    /// Au moins un maillage est transparent.
+    pub(super) see_through: bool,
     pub(super) skeleton: Option<Skeleton>,
     /// Textures du modèle (vides quand il est déchargé, phase 94).
-    pub(super) textures: Vec<wgpu::Texture>,
+    pub(super) textures: Vec<Arc<wgpu::Texture>>,
 }
 
 /// Tampons de sommets et d'indices d'un maillage.
 pub(super) type MeshBuffers = (wgpu::Buffer, wgpu::Buffer);
 
 /// Crée et remplit les tampons d'un maillage ; `rays` : aussi lus par les rayons.
-pub(super) fn mesh_buffers(
-    device: &wgpu::Device,
-    mesh: &crate::three::model::MeshData,
-    rays: bool,
-) -> MeshBuffers {
+pub(super) fn mesh_buffers(device: &wgpu::Device, mesh: &MeshData, rays: bool) -> MeshBuffers {
     let rt_usage = if rays {
         // BLAS_INPUT : géométrie des structures d'accélération (phase 24).
         // COPY_SRC : géométrie relue par l'image de référence (phase 149).
@@ -169,6 +242,27 @@ pub(super) fn mesh_buffers(
     )
 }
 
+/// Tangentes et couleurs des sommets d'une matière à cartes.
+fn detail_buffer(device: &wgpu::Device, mesh: &MeshData) -> Option<wgpu::Buffer> {
+    // Autant d'entrées que de sommets, sinon le GPU lirait au-delà.
+    (!mesh.detail.is_empty() && mesh.detail.len() == mesh.vertices.len()).then(|| {
+        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("se_render.mesh_detail"),
+            contents: bytemuck::cast_slice(&mesh.detail),
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_SRC,
+        })
+    })
+}
+
+/// Cartes de la matière d'un maillage.
+fn maps_of(model: &ModelData, mesh: &MeshData) -> MaterialMaps {
+    model
+        .materials
+        .get(mesh.material)
+        .map(|m| m.maps)
+        .unwrap_or_default()
+}
+
 /// Sorte de modèle envoyé au GPU.
 pub(super) enum UploadKind {
     /// Modèle chargé par le jeu.
@@ -177,6 +271,11 @@ pub(super) enum UploadKind {
     Hlod(Option<ModelId>, hlod::MergedParts),
     /// Géométrie calculée par le jeu (phase 119), dans l'emplacement donné s'il y en a un.
     Dynamic(Option<ModelId>),
+    /// Pièce d'un objet découpé, avec ses niveaux de détail déjà calculés, et le modèle
+    /// dynamique dont elle prend les matériaux.
+    Part(Vec<LodLevel>, Option<ModelId>),
+    /// Géométrie calculée qui prend les matériaux d'un modèle dynamique déjà envoyé.
+    Dressed(Option<ModelId>, ModelId),
 }
 
 impl GpuModel {
@@ -224,7 +323,7 @@ pub(super) struct PoseCache {
 /// Phase 94 : copie CPU d'un modèle et pyramide de ses images (niveaux 1, 2…).
 pub(super) struct ModelSource {
     pub(super) data: ModelData,
-    pub(super) pyramids: Vec<Vec<ImageData>>,
+    pub(super) pyramids: Vec<Arc<Vec<ImageData>>>,
 }
 
 impl ModelSource {
@@ -243,13 +342,63 @@ impl ModelSource {
 
     /// Octets des textures par niveau (indice = niveau).
     pub(super) fn texture_bytes(&self, features: wgpu::Features) -> Vec<u64> {
-        let levels = 1 + self.pyramids.iter().map(Vec::len).max().unwrap_or(0);
+        let uses = MapUses::new(&self.data);
+        let levels = 1 + self.pyramids.iter().map(|p| p.len()).max().unwrap_or(0);
         (0..levels as u8)
             .map(|l| {
                 let images = (0..self.data.images.len()).filter_map(|i| self.image(i, l));
-                image_bytes(images, features)
+                image_bytes(images, &uses, features)
             })
             .collect()
+    }
+}
+
+/// Image et usage qu'en fait une matière.
+type SharedKey = (ImageKey, Option<MapRole>);
+
+/// Phase 172 : images communes à plusieurs modèles (une matière posée sur des objets de tailles
+/// différentes), envoyées et réduites une seule fois. Rien n'est gardé au-delà du dernier modèle
+/// qui s'en sert.
+#[derive(Default)]
+pub(super) struct SharedImages {
+    textures: Mutex<HashMap<SharedKey, Weak<wgpu::Texture>>>,
+    pyramids: Mutex<HashMap<ImageKey, Weak<Vec<ImageData>>>>,
+}
+
+fn shared<K: Eq + std::hash::Hash, T, E>(
+    known: &Mutex<HashMap<K, Weak<T>>>,
+    key: K,
+    make: impl FnOnce() -> Result<T, E>,
+) -> Result<Arc<T>, E> {
+    let mut known = known.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(ready) = known.get(&key).and_then(Weak::upgrade) {
+        return Ok(ready);
+    }
+    known.retain(|_, item| item.strong_count() > 0);
+    let made = Arc::new(make()?);
+    known.insert(key, Arc::downgrade(&made));
+    Ok(made)
+}
+
+impl SharedImages {
+    fn texture(
+        &self,
+        image: &ImageData,
+        role: Option<MapRole>,
+        send: impl FnOnce() -> Result<wgpu::Texture, RenderError>,
+    ) -> Result<Arc<wgpu::Texture>, RenderError> {
+        shared(&self.textures, (image.key(), role), send)
+    }
+
+    /// Images réduites, et `true` si un autre modèle les avait déjà.
+    pub(super) fn pyramid(&self, image: &ImageData) -> (Arc<Vec<ImageData>>, bool) {
+        let mut known = true;
+        let make = || {
+            known = false;
+            Ok::<_, std::convert::Infallible>(image_pyramid(image))
+        };
+        let Ok(ready) = shared(&self.pyramids, image.key(), make);
+        (ready, known)
     }
 }
 
@@ -266,9 +415,13 @@ pub(super) fn validate_model(gpu: &GpuContext, model: &ModelData) -> Result<(), 
         }
     }
     for material in &model.materials {
-        if let Some(index) = material.base_color_texture
-            && index >= model.images.len()
-        {
+        let maps = &material.maps;
+        let mut images = [maps.normal, maps.surface, maps.emissive]
+            .into_iter()
+            .flatten()
+            .map(|m| m.image)
+            .chain(material.base_color_texture);
+        if let Some(index) = images.find(|&i| i >= model.images.len()) {
             return Err(RenderError::Model {
                 origin: model.origin.clone(),
                 message: format!(
@@ -295,16 +448,78 @@ pub(super) fn validate_model(gpu: &GpuContext, model: &ModelData) -> Result<(), 
     Ok(())
 }
 
-/// Octets des textures `images` en mémoire vidéo, sans mips, sur un GPU qui a ces
-/// `features`.
+/// Rôle de chaque image d'un modèle à cartes ; vide pour un modèle simple, dont les
+/// textures restent sans images réduites.
+pub(super) struct MapUses {
+    /// Rôle de l'image de même indice.
+    first: Vec<MapRole>,
+    /// Images utilisées aussi dans un autre rôle.
+    more: Vec<(usize, MapRole)>,
+}
+
+impl MapUses {
+    pub(super) fn new(model: &ModelData) -> Self {
+        let mut uses = Self {
+            first: Vec::new(),
+            more: Vec::new(),
+        };
+        if !model.materials.iter().any(|m| m.maps.is_active()) {
+            return uses;
+        }
+        let mut found: Vec<Option<MapRole>> = vec![None; model.images.len()];
+        for m in &model.materials {
+            let map = |map: Option<TextureMap>| map.map(|m| m.image);
+            for (image, role) in [
+                (m.base_color_texture, MapRole::Color),
+                (map(m.maps.normal), MapRole::Normal),
+                (map(m.maps.surface), MapRole::Data),
+                (map(m.maps.emissive), MapRole::Color),
+            ] {
+                let Some((i, slot)) = image.and_then(|i| Some((i, found.get_mut(i)?))) else {
+                    continue;
+                };
+                if *slot.get_or_insert(role) != role && !uses.more.contains(&(i, role)) {
+                    uses.more.push((i, role));
+                }
+            }
+        }
+        uses.first = found
+            .into_iter()
+            .map(|role| role.unwrap_or(MapRole::Color))
+            .collect();
+        uses
+    }
+
+    /// Place de l'image dans les textures envoyées.
+    fn slot(&self, image: usize, role: MapRole) -> usize {
+        if self.first.get(image).is_none_or(|r| *r == role) {
+            return image;
+        }
+        self.more
+            .iter()
+            .position(|u| *u == (image, role))
+            .map_or(image, |k| self.first.len() + k)
+    }
+}
+
+/// Octets des textures `images` en mémoire vidéo, sur un GPU qui a ces `features`.
 pub(super) fn image_bytes<'a>(
     images: impl IntoIterator<Item = &'a ImageData>,
+    uses: &MapUses,
     features: wgpu::Features,
 ) -> u64 {
-    images
-        .into_iter()
-        .map(|image| image.upload(features, false).data.len() as u64)
-        .sum()
+    let mut total = 0;
+    for (i, image) in images.into_iter().enumerate() {
+        let bytes = |role| image.upload(features, role == MapRole::Normal).data.len() as u64;
+        let Some(&role) = uses.first.get(i) else {
+            total += bytes(MapRole::Color);
+            continue;
+        };
+        let more = uses.more.iter().filter(|u| u.0 == i).map(|u| bytes(u.1));
+        // Un tiers de plus pour les images réduites.
+        total += (bytes(role) + more.sum::<u64>()) * 4 / 3;
+    }
+    total
 }
 
 /// Octets des maillages d'un modèle en mémoire vidéo (sommets, indices, peau, blend shapes).
@@ -318,6 +533,7 @@ pub(super) fn mesh_bytes(model: &ModelData) -> u64 {
             v * std::mem::size_of::<Vertex3d>() as u64
                 + m.indices.len() as u64 * 4
                 + std::mem::size_of_val(m.skin.as_slice()) as u64
+                + std::mem::size_of_val(m.detail.as_slice()) as u64
                 + m.morph_targets.len() as u64 * v * 32
         })
         .sum()
@@ -389,7 +605,7 @@ pub(super) fn upload_color(
     image: &ImageData,
 ) -> Result<wgpu::Texture, RenderError> {
     let up = image.upload(gpu.device.features(), false);
-    create_texture(gpu, label, image, up.format, up.data)
+    create_texture(gpu, label, image, (up.format, 1), up.data)
 }
 
 /// Envoie une image RGBA au GPU dans le format `format`.
@@ -399,14 +615,14 @@ pub(crate) fn upload_rgba_format(
     image: &ImageData,
     format: wgpu::TextureFormat,
 ) -> Result<wgpu::Texture, RenderError> {
-    create_texture(gpu, label, image, format, image.rgba())
+    create_texture(gpu, label, image, (format, 1), image.rgba())
 }
 
 fn create_texture(
     gpu: &GpuContext,
     label: &str,
     image: &ImageData,
-    format: wgpu::TextureFormat,
+    (format, levels): (wgpu::TextureFormat, u32),
     data: &[u8],
 ) -> Result<wgpu::Texture, RenderError> {
     let max = gpu.max_texture_size();
@@ -426,7 +642,7 @@ fn create_texture(
                 height: image.height(),
                 depth_or_array_layers: 1,
             },
-            mip_level_count: 1,
+            mip_level_count: levels,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format,
@@ -447,16 +663,101 @@ pub(super) fn override_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::B
     })
 }
 
-/// Matériau `index` du modèle, tel que lu par l'image de référence.
-pub(super) fn mesh_surface(model: &ModelData, index: usize) -> MeshSurface {
-    let default = crate::three::model::MaterialData::default();
-    let m = model.materials.get(index).unwrap_or(&default);
-    MeshSurface {
-        base_color: m.base_color,
-        metallic: m.metallic,
-        roughness: m.roughness,
-        emissive: m.emissive,
-        texture: m.base_color_texture,
+/// Ce que les rayons savent de chaque matière d'un modèle.
+struct RaySurfaces {
+    uses: MapUses,
+    average: Vec<AverageMaterial>,
+    /// Part couverte par chaque matière découpée ou mélangée (moyenne de l'alpha).
+    cover: Vec<f32>,
+    /// Matières dont la texture de couleur est opaque partout.
+    opaque: Vec<bool>,
+}
+
+impl RaySurfaces {
+    fn new(model: &ModelData) -> Self {
+        let count = 0..model.materials.len();
+        Self {
+            uses: MapUses::new(model),
+            average: count.clone().map(|i| model.average_material(i)).collect(),
+            cover: count.clone().map(|i| model.alpha_cover(i)).collect(),
+            opaque: count.map(|i| model.has_opaque_texture(i)).collect(),
+        }
+    }
+
+    /// Maillage prêt à dessiner, avec ce que les rayons en voient.
+    fn mesh(
+        &self,
+        device: &wgpu::Device,
+        model: &ModelData,
+        mesh: &MeshData,
+        (vertices, indices): MeshBuffers,
+    ) -> GpuMesh {
+        let default = MaterialData::default();
+        let m = model.materials.get(mesh.material).unwrap_or(&default);
+        let average = self.average.get(mesh.material);
+        let own = mesh.mean_color();
+        let mean = average.map_or([1.0; 3], |a| a.texture);
+        let mut texture: [f32; 3] = std::array::from_fn(|k| mean[k] * own[k]);
+        if model.materials.is_empty() {
+            texture = [0.8; 3];
+        }
+        let slot = |map: Option<TextureMap>, role| map.map(|t| self.uses.slot(t.image, role));
+        let maps = &m.maps;
+        let see_through = maps.see_through();
+        let cut = maps.shadow_cut().is_some();
+        let cover = self.cover.get(mesh.material).copied().unwrap_or(1.0);
+        let glass = (see_through || cut).then(|| {
+            let [r, g, b, a] = m.base_color;
+            Box::new(MaterialOverride {
+                base_color: [r * texture[0], g * texture[1], b * texture[2], a * cover],
+                shading: if maps.transmission > 0.0 {
+                    ShadingModel::Glass
+                } else {
+                    ShadingModel::Standard
+                },
+                opacity: 1.0 - maps.transmission,
+                ior: maps.ior,
+                metallic: average.map_or(m.metallic, |a| a.metallic),
+                roughness: average.map_or(m.roughness, |a| a.roughness),
+                emissive: average.map_or(m.emissive, |a| a.emissive),
+                ..MaterialOverride::default()
+            })
+        });
+        GpuMesh {
+            vertices,
+            indices,
+            index_count: mesh.indices.len() as u32,
+            material: mesh.material,
+            skin: None,
+            detail: detail_buffer(device, mesh),
+            see_through,
+            cut,
+            opaque: m.base_color[3] >= 1.0 && !see_through && !cut,
+            opaque_texture: self.opaque.get(mesh.material).copied().unwrap_or(true),
+            morph: None,
+            base_color: m.base_color,
+            texture_color: texture,
+            surface: MeshSurface {
+                base_color: m.base_color,
+                metallic: average.map_or(m.metallic, |a| a.metallic),
+                roughness: average.map_or(m.roughness, |a| a.roughness),
+                emissive: average.map_or(m.emissive, |a| a.emissive),
+                texture: m
+                    .base_color_texture
+                    .map(|i| self.uses.slot(i, MapRole::Color)),
+            },
+            maps: (!mesh.detail.is_empty()).then(|| {
+                Box::new(MeshMaps {
+                    uniform: MaterialUniform::new(model, mesh.material, m),
+                    textures: [
+                        slot(maps.normal, MapRole::Normal),
+                        slot(maps.surface, MapRole::Data),
+                        slot(maps.emissive, MapRole::Color),
+                    ],
+                })
+            }),
+            glass,
+        }
     }
 }
 
@@ -468,52 +769,58 @@ impl Renderer3d {
         gpu: &GpuContext,
         model: &ModelData,
         images: &[&ImageData],
-    ) -> Result<(Vec<wgpu::Texture>, Vec<wgpu::BindGroup>), RenderError> {
+        smaller: impl Fn(usize) -> Vec<ImageData>,
+    ) -> Result<(Vec<Arc<wgpu::Texture>>, Vec<wgpu::BindGroup>), RenderError> {
         let device = &gpu.device;
+        let uses = MapUses::new(model);
         let mut textures = Vec::with_capacity(images.len());
-        for (i, image) in images.iter().enumerate() {
-            textures.push(upload_color(
-                gpu,
-                &format!("se_render.model_texture_{i}"),
-                image,
-            )?);
+        let mapped = uses.first.iter().copied().enumerate();
+        for (i, role) in mapped.chain(uses.more.iter().copied()) {
+            let Some(image) = images.get(i) else {
+                continue;
+            };
+            textures.push(self.shared_images.texture(image, Some(role), || {
+                let up = image.upload_map(device.features(), role, &smaller(i));
+                create_texture(
+                    gpu,
+                    &format!("se_render.model_map_{i}"),
+                    image,
+                    (up.format, up.levels),
+                    &up.data,
+                )
+            })?);
+        }
+        let plain = if uses.first.is_empty() { images } else { &[] };
+        for (i, image) in plain.iter().enumerate() {
+            textures.push(self.shared_images.texture(image, None, || {
+                upload_color(gpu, &format!("se_render.model_texture_{i}"), image)
+            })?);
         }
         let views: Vec<wgpu::TextureView> = textures
             .iter()
             .map(|t| t.create_view(&wgpu::TextureViewDescriptor::default()))
             .collect();
         let mut materials = Vec::with_capacity(model.materials.len());
-        for material in &model.materials {
-            let view = match material.base_color_texture {
-                Some(index) => views.get(index).ok_or_else(|| RenderError::Model {
-                    origin: model.origin.clone(),
-                    message: format!(
-                        "le matériau « {} » utilise l'image n° {index} ; images présentes : {}",
-                        material.name,
-                        format_ids(0..views.len() as u32)
-                    ),
-                })?,
-                None => &self.white,
+        for (index, material) in model.materials.iter().enumerate() {
+            let uniform = MaterialUniform::new(model, index, material);
+            let view_of = |image: Option<usize>, role| match image {
+                Some(index) => views.get(uses.slot(index, role)).ok_or_else(|| {
+                    RenderError::Model {
+                        origin: model.origin.clone(),
+                        message: format!(
+                            "le matériau « {} » utilise l'image n° {index} ; images présentes : {}",
+                            material.name,
+                            format_ids(0..images.len() as u32)
+                        ),
+                    }
+                }),
+                None => Ok(&self.white),
             };
-            let uniform = MaterialUniform {
-                base_color: material.base_color,
-                emissive: [
-                    material.emissive[0],
-                    material.emissive[1],
-                    material.emissive[2],
-                    0.0,
-                ],
-                params: [
-                    material.metallic,
-                    material.roughness,
-                    if material.base_color_texture.is_some() {
-                        1.0
-                    } else {
-                        0.0
-                    },
-                    0.0,
-                ],
-            };
+            let map = |map: Option<TextureMap>| map.map(|m| m.image);
+            let color = view_of(material.base_color_texture, MapRole::Color)?;
+            let normal = view_of(map(material.maps.normal), MapRole::Normal)?;
+            let surface = view_of(map(material.maps.surface), MapRole::Data)?;
+            let emissive = view_of(map(material.maps.emissive), MapRole::Color)?;
             let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("se_render.material_uniform"),
                 contents: bytemuck::bytes_of(&uniform),
@@ -529,11 +836,28 @@ impl Renderer3d {
                     },
                     wgpu::BindGroupEntry {
                         binding: 1,
-                        resource: wgpu::BindingResource::TextureView(view),
+                        resource: wgpu::BindingResource::TextureView(color),
                     },
                     wgpu::BindGroupEntry {
                         binding: 2,
-                        resource: wgpu::BindingResource::Sampler(&self.sampler),
+                        // Un modèle simple garde ses textures sans images réduites.
+                        resource: wgpu::BindingResource::Sampler(if uses.first.is_empty() {
+                            &self.sampler
+                        } else {
+                            &self.map_sampler
+                        }),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: wgpu::BindingResource::TextureView(normal),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 4,
+                        resource: wgpu::BindingResource::TextureView(surface),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 5,
+                        resource: wgpu::BindingResource::TextureView(emissive),
                     },
                 ],
             }));
@@ -552,6 +876,7 @@ impl Renderer3d {
     ) -> Result<Vec<GpuMesh>, RenderError> {
         let device = &gpu.device;
         let mut ready = ready.into_iter();
+        let surfaces = RaySurfaces::new(model);
         let mut meshes = Vec::with_capacity(model.meshes.len());
         for mesh in &model.meshes {
             if mesh.indices.is_empty() {
@@ -616,15 +941,11 @@ impl Renderer3d {
                     ),
                 });
             }
-            let (vertices, indices) = match ready.next() {
+            let buffers = match ready.next() {
                 Some(buffers) => buffers,
                 None => mesh_buffers(device, mesh, self.rt.is_some()),
             };
             meshes.push(GpuMesh {
-                vertices,
-                indices,
-                index_count: mesh.indices.len() as u32,
-                material: mesh.material,
                 skin: (!mesh.skin.is_empty()).then(|| {
                     device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                         label: Some("se_render.mesh_skin"),
@@ -633,11 +954,7 @@ impl Renderer3d {
                     })
                 }),
                 morph,
-                base_color: model
-                    .materials
-                    .get(mesh.material)
-                    .map_or([0.8; 4], |m| m.base_color),
-                surface: mesh_surface(model, mesh.material),
+                ..surfaces.mesh(device, model, mesh, buffers)
             });
         }
         Ok(meshes)
@@ -674,6 +991,39 @@ impl Renderer3d {
         self.upload_model(gpu, model, UploadKind::Dynamic(slot))
     }
 
+    /// Comme [`Self::load_dynamic_model`], avec les matériaux et les textures du modèle
+    /// dynamique `like`, sans les renvoyer : les pièces d'une voiture abîmée. `model` a les
+    /// mêmes matériaux, dans le même ordre ; ses images ne servent qu'aux couleurs moyennes
+    /// des reflets.
+    ///
+    /// # Errors
+    /// Voir [`Self::load_model`] ; `like` inconnu.
+    pub fn load_dynamic_model_like(
+        &mut self,
+        gpu: &GpuContext,
+        model: &ModelData,
+        slot: Option<ModelId>,
+        like: ModelId,
+    ) -> Result<ModelId, RenderError> {
+        self.upload_model(gpu, model, UploadKind::Dressed(slot, like))
+    }
+
+    /// Pièce d'un objet découpé qui ne changera plus (roue, caisse) : comme
+    /// [`Self::load_dynamic_model`] ou [`Self::load_dynamic_model_like`], avec ses niveaux de
+    /// détail `lods`, que [`crate::build_lods`] calcule sur un autre fil.
+    ///
+    /// # Errors
+    /// Voir [`Self::load_dynamic_model_like`].
+    pub fn load_part_model(
+        &mut self,
+        gpu: &GpuContext,
+        model: &ModelData,
+        lods: Vec<LodLevel>,
+        like: Option<ModelId>,
+    ) -> Result<ModelId, RenderError> {
+        self.upload_model(gpu, model, UploadKind::Part(lods, like))
+    }
+
     /// Envoie un modèle au GPU. Un modèle fusionné (HLOD, phase 92) n'a ni niveaux de
     /// détail ni champ de Lueur, et peut réutiliser un emplacement ; il a une structure de
     /// rayons, sinon ses objets manqueraient dans les ombres et reflets ray tracés ;
@@ -685,14 +1035,27 @@ impl Renderer3d {
         kind: UploadKind,
     ) -> Result<ModelId, RenderError> {
         let normal = matches!(kind, UploadKind::Normal);
+        let like = match kind {
+            UploadKind::Dressed(_, like) => Some(like),
+            UploadKind::Part(_, like) => like,
+            _ => None,
+        };
+        let mut levels = Vec::new();
         let (slot, merged, ready, bounds) = match kind {
             UploadKind::Normal => (None, None, Vec::new(), None),
-            UploadKind::Dynamic(slot) => (slot, None, Vec::new(), None),
+            UploadKind::Part(lods, _) => {
+                levels = lods;
+                (None, None, Vec::new(), None)
+            }
+            UploadKind::Dynamic(slot) | UploadKind::Dressed(slot, _) => {
+                (slot, None, Vec::new(), None)
+            }
             UploadKind::Hlod(slot, ready) => {
                 (slot, Some(ready.color), ready.buffers, Some(ready.bounds))
             }
         };
         let device = &gpu.device;
+        self.detail_used |= model.meshes.iter().any(|m| !m.detail.is_empty());
         let morph_names = model.morph_names();
         if morph_names.len() > MAX_MORPH_TARGETS {
             return Err(RenderError::Model {
@@ -705,7 +1068,8 @@ impl Renderer3d {
         }
         // Phase 94 : avec le streaming, un modèle qui ferait dépasser le budget n'est pas
         // envoyé tout de suite : il le sera quand une vue le demandera.
-        let full = mesh_bytes(model) + image_bytes(&model.images, device.features());
+        let full =
+            mesh_bytes(model) + image_bytes(&model.images, &MapUses::new(model), device.features());
         let deferred = normal
             && self.streaming_on
             && self.residency.resident_bytes() + full > self.stream_budget;
@@ -713,14 +1077,34 @@ impl Renderer3d {
             validate_model(gpu, model)?;
             (Vec::new(), Vec::new(), Vec::new())
         } else {
-            let images: Vec<&ImageData> = model.images.iter().collect();
-            let (textures, materials) = self.upload_materials(gpu, model, &images)?;
+            let (textures, materials) = match like {
+                Some(like) => {
+                    let known = self.models.get(like.0 as usize).filter(|m| {
+                        m.origin.is_empty() && m.materials.len() == model.materials.len()
+                    });
+                    let known = known.ok_or_else(|| RenderError::Model {
+                        origin: model.origin.clone(),
+                        message: format!(
+                            "le modèle {} n'a pas les {} matériaux attendus ; modèles chargés : {}",
+                            like.0,
+                            model.materials.len(),
+                            format_ids(0..self.models.len() as u32)
+                        ),
+                    })?;
+                    (known.textures.clone(), known.materials.clone())
+                }
+                None => {
+                    let images: Vec<&ImageData> = model.images.iter().collect();
+                    self.upload_materials(gpu, model, &images, |_| Vec::new())?
+                }
+            };
             let mut meshes =
                 self.upload_meshes(gpu, model, &morph_names, materials.len(), ready)?;
             if let Some(color) = merged {
                 // Les rayons ne lisent pas la palette : couleur moyenne du carré.
                 for mesh in &mut meshes {
                     mesh.base_color = color;
+                    mesh.texture_color = [1.0; 3];
                 }
             }
             (textures, materials, meshes)
@@ -748,42 +1132,42 @@ impl Renderer3d {
             self.lueur.add_model(id.0, model);
         }
         // Phase 92 : niveaux de détail simplifiés (maillages statiques seulement).
-        let levels = if normal {
-            build_lods(model, LodBuild::default())
-        } else {
-            Vec::new()
-        };
+        if normal {
+            levels = build_lods(model, LodBuild::default());
+        }
         // Phase 92 : géométrie apportée aux HLOD (niveau le plus simple), modèles statiques.
         let hlod_source = (normal && !model.is_skinned())
             .then(|| HlodSource::new(model, levels.last().map(|l| &l.meshes[..])))
             .flatten()
             .map(Arc::new);
+        let surfaces = RaySurfaces::new(model);
         let lods = levels
             .into_iter()
             .map(|level| GpuLod {
                 meshes: level
                     .meshes
                     .iter()
-                    .map(|mesh| GpuMesh {
-                        vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                            label: Some("se_render.lod_vertices"),
-                            contents: bytemuck::cast_slice(&mesh.vertices),
-                            usage: wgpu::BufferUsages::VERTEX,
-                        }),
-                        indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                            label: Some("se_render.lod_indices"),
-                            contents: bytemuck::cast_slice(&mesh.indices),
-                            usage: wgpu::BufferUsages::INDEX,
-                        }),
-                        index_count: mesh.indices.len() as u32,
-                        material: mesh.material,
-                        skin: None,
-                        morph: None,
-                        base_color: model
-                            .materials
-                            .get(mesh.material)
-                            .map_or([0.8; 4], |m| m.base_color),
-                        surface: mesh_surface(model, mesh.material),
+                    .map(|mesh| {
+                        let init = |label: &str, contents: &[u8], usage| {
+                            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                                label: Some(label),
+                                contents,
+                                usage,
+                            })
+                        };
+                        let buffers = (
+                            init(
+                                "se_render.lod_vertices",
+                                bytemuck::cast_slice(&mesh.vertices),
+                                wgpu::BufferUsages::VERTEX,
+                            ),
+                            init(
+                                "se_render.lod_indices",
+                                bytemuck::cast_slice(&mesh.indices),
+                                wgpu::BufferUsages::INDEX,
+                            ),
+                        );
+                        surfaces.mesh(device, model, mesh, buffers)
                     })
                     .collect(),
                 error: level.error,
@@ -814,6 +1198,7 @@ impl Renderer3d {
             morph_names,
             materials,
             bounds,
+            see_through: model.meshes.iter().any(|m| maps_of(model, m).see_through()),
             solid: normal && !model.is_skinned() && model.fills_its_box(),
             skeleton: model.is_skinned().then(|| model.skeleton.clone()),
             textures,

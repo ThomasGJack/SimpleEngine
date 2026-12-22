@@ -207,7 +207,11 @@ fn fast_kinematic_pushes_at_its_own_speed_and_feels_the_crate() {
         // 10 m/s.
         e.world.get_mut::<Transform3d>(car).unwrap().translation.x += 0.5;
         e.run_ticks(1);
-        impulse += e.world.resource_mut::<Physics3d>().take_reaction(car);
+        impulse += e
+            .world
+            .resource_mut::<Physics3d>()
+            .take_reaction(car)
+            .pushed;
     }
     let body = *e.world.get::<RigidBody3d>(crate_).unwrap();
     assert!(
