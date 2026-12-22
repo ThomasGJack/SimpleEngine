@@ -1,6 +1,80 @@
 [workspace]
 resolver = "3"
-members = ["crates/matter", "crates/liquid", "crates/anim", "crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script", "crates/script_api", "crates/mcp", "crates/physics", "crates/input", "crates/audio", "crates/ui", "crates/i18n", "crates/net", "crates/server", "crates/assets", "crates/pixel", "crates/build", "crates/platform", "crates/resources", "crates/persist", "crates/cine", "crates/assetpipe", "crates/agents", "crates/deploy", "crates/tilemap", "crates/render2d", "crates/admin", "crates/gen", "crates/gamegen", "crates/world", "crates/lobby", "crates/nav", "crates/populate", "crates/terrain", "crates/building", "crates/combat", "crates/gameplay", "crates/vehicle", "crates/shard", "crates/chat", "crates/voice", "crates/character", "crates/cloth", "crates/shader", "crates/brain", "crates/installer", "crates/vcs", "crates/collab", "crates/proc", "crates/xr", "crates/openxr", "crates/mods", "crates/color", "crates/debug", "crates/store", "crates/community", "crates/launcher", "crates/trail", "crates/web", "crates/native_mods", "crates/native_mods/fixture", "crates/portal", "crates/living_city", "crates/starter", "crates/walk", "crates/senses", "crates/compat"]
+members = [
+    "crates/matter",
+    "crates/liquid",
+    "crates/anim",
+    "crates/core",
+    "crates/ecs",
+    "crates/render",
+    "crates/editor",
+    "crates/client",
+    "crates/command",
+    "crates/script",
+    "crates/script_api",
+    "crates/mcp",
+    "crates/physics",
+    "crates/input",
+    "crates/audio",
+    "crates/ui",
+    "crates/i18n",
+    "crates/net",
+    "crates/server",
+    "crates/assets",
+    "crates/pixel",
+    "crates/build",
+    "crates/platform",
+    "crates/resources",
+    "crates/persist",
+    "crates/cine",
+    "crates/assetpipe",
+    "crates/agents",
+    "crates/deploy",
+    "crates/tilemap",
+    "crates/render2d",
+    "crates/admin",
+    "crates/gen",
+    "crates/gamegen",
+    "crates/world",
+    "crates/lobby",
+    "crates/nav",
+    "crates/populate",
+    "crates/terrain",
+    "crates/building",
+    "crates/combat",
+    "crates/gameplay",
+    "crates/vehicle",
+    "crates/shard",
+    "crates/chat",
+    "crates/voice",
+    "crates/character",
+    "crates/cloth",
+    "crates/shader",
+    "crates/brain",
+    "crates/installer",
+    "crates/vcs",
+    "crates/collab",
+    "crates/proc",
+    "crates/xr",
+    "crates/openxr",
+    "crates/mods",
+    "crates/color",
+    "crates/debug",
+    "crates/store",
+    "crates/community",
+    "crates/launcher",
+    "crates/trail",
+    "crates/web",
+    "crates/native_mods",
+    "crates/native_mods/fixture",
+    "crates/portal",
+    "crates/living_city",
+    "crates/starter",
+    "crates/walk",
+    "crates/senses",
+    "crates/compat",
+    "crates/zstd",
+]
 
 [workspace.package]
 version = "0.1.0"
@@ -131,6 +205,8 @@ steamworks = { version = "0.13", default-features = false }
 
 # Phase 7 : input, audio, UI en jeu
 gilrs = "0.11"
+# Carte son : déjà utilisé par kira ; se_audio l'ouvre lui-même pour survivre aux casques débranchés.
+cpal = "0.18"
 kira = { version = "0.12", default-features = false, features = ["ogg", "vorbis", "wav", "pcm"] }
 taffy = { version = "0.17", default-features = false, features = ["std", "taffy_tree", "flexbox", "block_layout", "content_size"] }
 ab_glyph = "0.2"
@@ -157,7 +233,10 @@ tracing-tracy = "0.12"
 # Phase 64 : langue de l'interface du système (Windows, macOS ; Linux par variables d'environnement)
 sys-locale = "0.3"
 # Phase 35 (paquets réseau) et 60 (pipeline d'assets : KTX2, archives, PSD) : zstd
+# Phase 148 : ce nom désigne `crates/zstd` (voir `[patch.crates-io]` en bas), un codec en Rust.
 zstd = { version = "0.14", default-features = false }
+# Phase 148 : le codec zstd lui-même. Utilisé seulement par `crates/zstd`.
+structured-zstd = { version = "0.5", default-features = false, features = ["std", "kernel-scalar", "kernel-sse", "kernel-bmi2", "kernel-avx2", "kernel-neon", "kernel-simd128"] }
 # Phase 101 : réserve de fils persistante (Élan) : lancer des fils à chaque tick coûtait
 # des allocations et ~50 µs par fil ; `join` de rayon n'alloue pas.
 rayon = "1"
@@ -230,3 +309,8 @@ unsafe_code = "deny"
 [workspace.lints.clippy]
 unwrap_used = "deny"
 expect_used = "deny"
+
+# Phase 148 (tout Rust) : le paquet `zstd` de crates.io compile la bibliothèque C. Notre crate
+# le remplace dans tout l'arbre, y compris pour `zip`, avec un codec en Rust.
+[patch.crates-io]
+zstd = { path = "crates/zstd" }

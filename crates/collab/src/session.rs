@@ -100,10 +100,12 @@ pub struct CollabSession {
     /// `before_local` a posé notre allocateur d'IDs (et `after_local` doit le relire).
     local_open: bool,
     pending_snapshot: Option<Snapshot>,
-    /// (Invité) pour chacune de nos commandes pas encore relayées : nombre de commandes
-    /// étrangères appliquées au moment de l'envoi.
-    own_unacked: VecDeque<u64>,
-    foreign_count: u64,
+    /// (Invité) pour chacune de nos commandes en attente de réponse de l'hôte : valeur de
+    /// `replay_count` à l'envoi, ou `None` si une scène de référence l'a effacée depuis.
+    own_unacked: VecDeque<Option<u64>>,
+    /// (Invité) nombre de commandes reçues de l'hôte et appliquées ici (celles des autres,
+    /// et les nôtres quand il a fallu les rejouer).
+    replay_count: u64,
     stop: Arc<AtomicBool>,
 }
 
@@ -183,7 +185,7 @@ impl CollabSession {
             local_open: false,
             pending_snapshot: None,
             own_unacked: VecDeque::new(),
-            foreign_count: 0,
+            replay_count: 0,
             stop,
         })
     }
@@ -249,7 +251,7 @@ impl CollabSession {
                         local_open: false,
                         pending_snapshot: Some(snapshot),
                         own_unacked: VecDeque::new(),
-                        foreign_count: 0,
+                        replay_count: 0,
                         stop: Arc::new(AtomicBool::new(false)),
                     });
                 }
@@ -367,7 +369,7 @@ impl CollabSession {
             }
             Role::Guest { stream, connected } => {
                 for _ in &commands {
-                    self.own_unacked.push_back(self.foreign_count);
+                    self.own_unacked.push_back(Some(self.replay_count));
                 }
                 if send(stream, &Msg::Commands { commands }).is_err() {
                     *connected = false;
@@ -566,23 +568,30 @@ impl CollabSession {
             Incoming::Msg(_, Ok(Msg::Apply { origin, command })) => {
                 if origin == self.me {
                     // Notre commande, relayée dans l'ordre de l'hôte : déjà appliquée ici,
-                    // sauf si une commande d'un autre est passée entre-temps.
-                    let sent_at = self.own_unacked.pop_front();
-                    if sent_at != Some(self.foreign_count) {
+                    // sauf si une autre commande est passée entre-temps ou si une scène de
+                    // référence l'a effacée. La rejouer peut écraser nos commandes suivantes :
+                    // elles seront donc rejouées à leur tour.
+                    let sent_at = self.own_unacked.pop_front().flatten();
+                    if sent_at != Some(self.replay_count) {
                         let _ = command.apply(world, registry);
+                        self.replay_count += 1;
                     }
                 } else {
                     let kind = command.kind();
                     if let Some(command) = shareable(command) {
                         let _ = command.apply(world, registry);
                     }
-                    self.foreign_count += 1;
+                    self.replay_count += 1;
                     events.push(CollabEvent::Applied { origin, kind });
                 }
             }
             Incoming::Msg(_, Ok(Msg::Resync { reason, snapshot })) => {
                 apply_snapshot(world, registry, snapshot);
-                self.own_unacked.clear();
+                // L'hôte répond dans l'ordre : la commande refusée est la plus ancienne. Les
+                // suivantes sont encore en route, absentes de cette scène : il faudra les
+                // appliquer quand l'hôte les relaiera.
+                self.own_unacked.pop_front();
+                self.own_unacked.iter_mut().for_each(|sent| *sent = None);
                 events.push(CollabEvent::Resynced { reason });
             }
             Incoming::Msg(_, Ok(Msg::Roster { peers })) => self.peers = peers,

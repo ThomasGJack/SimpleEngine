@@ -234,23 +234,53 @@ declare net: {
 declare input: {
     -- Touche physique enfoncée ("w", "space"…).
     key_down: (key: string) -> boolean,
-    -- Action de input.toml enfoncée.
-    pressed: (action: string) -> boolean,
+    -- Action de input.toml enfoncée (joueur 1 par défaut).
+    pressed: (action: string, player: number?) -> boolean,
     -- Action enfoncée pendant ce tick.
-    just_pressed: (action: string) -> boolean,
+    just_pressed: (action: string, player: number?) -> boolean,
     -- Action relâchée pendant ce tick.
-    just_released: (action: string) -> boolean,
+    just_released: (action: string, player: number?) -> boolean,
     -- Valeur analogique d'une action (0 à 1).
-    value: (action: string) -> number,
+    value: (action: string, player: number?) -> number,
     -- Axe de -1 à 1 à partir de deux actions.
-    axis: (negative: string, positive: string) -> number,
+    axis: (negative: string, positive: string, player: number?) -> number,
+    -- Visée depuis le tick précédent, en degrés (souris ou stick) ; crans pour la molette.
+    motion: (negative: string, positive: string, player: number?) -> number,
     -- Noms des actions connues (input.toml).
     actions: () -> {string},
+    -- Contexte d'entrées du joueur (à pied, en voiture, menu…), ou nil.
+    context: (player: number?) -> string?,
+    -- Change le contexte d'entrées du joueur (`[contexts.menu]` de input.toml) : seules ses actions répondent, avec celles valables partout.
+    set_context: (name: string, player: number?) -> (),
+    -- Nombre de joueurs sur cet écran.
+    players: () -> number,
+    -- Change le nombre de joueurs sur cet écran (1 à 8).
+    set_players: (count: number) -> (),
+    -- Appareil du joueur : "keyboard", "gamepad" ou "none".
+    device: (player: number?) -> string,
+    -- Fait vibrer la manette du joueur (forces de 0 à 1).
+    rumble: (strong: number, weak: number, seconds: number, player: number?) -> (),
+    -- Cache et garde la souris dans la fenêtre ; sans argument, le contexte décide.
+    capture_mouse: (on: boolean?) -> (),
+    -- Touches actuelles d'une action, à afficher dans un menu.
+    bindings: (action: string) -> {string},
+    -- Attend la prochaine touche du joueur pour cette action (Échap annule).
+    rebind: (action: string, player: number?) -> (),
+    -- Action dont on attend la nouvelle touche, ou nil.
+    rebinding: () -> string?,
+    -- Abandonne le choix de touche en cours.
+    cancel_rebind: () -> (),
+    -- Revient aux touches prévues par le jeu.
+    reset_bindings: () -> (),
+    -- Sensibilité de la souris.
+    mouse_sensitivity: () -> number,
+    -- Règle la sensibilité de la souris (0 à 10).
+    set_mouse_sensitivity: (value: number) -> (),
 }
 
 -- Sons et musique
 declare audio: {
-    -- Joue un son sur un bus : "music", "effects" ou "ui".
+    -- Joue un son sur un bus : "music", "effects", "ui", "voice", "ambience", "radio" ou un bus du jeu.
     play: (bus: string, sound: string) -> (),
     -- Lance une musique en boucle.
     music: (sound: string) -> (),
@@ -264,6 +294,12 @@ declare audio: {
     set_volume: (bus: string, volume: number) -> (),
     -- Volume actuel d'un bus.
     volume: (bus: string) -> number,
+    -- Noms des bus du jeu.
+    buses: () -> {string},
+    -- Passe à un mixage ("game", "menu", "pause", "cinematic"…) ; nil revient à celui par défaut.
+    set_mix: (mix: string?, fade: number?) -> (),
+    -- Mixage demandé, ou nil.
+    mix: () -> string?,
 }
 
 -- Traductions

@@ -116,7 +116,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** origine qui suit le joueur (rendu, physique, audio), positions précises loin du centre, compatible avec le découpage en tuiles et le réseau.
 - **Validé si :** à 100 km du centre, ni tremblement d'image ni écart de physique par rapport au centre.
 
-### [ ] Phase 148 — Tout Rust
+### [x] Phase 148 — Tout Rust
 - **Vague :** 2
 - **Livrables :** `zstd` (C) et le chiffrement `ring` / `aws-lc` (C, assembleur) remplacés par des équivalents Rust s'ils sont aussi rapides et aussi sûrs, sinon le blocage est documenté ; liste des briques non Rust autorisées, vérifiée en CI.
 - **Validé si :** la CI refuse une nouvelle brique non Rust hors liste ; débit réseau et temps de chargement à 10 % près des mesures d'avant la phase.
@@ -280,10 +280,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 *(Un vrai mixage et une écoute en relief, écrits en Rust.)*
 
-### [ ] Phase 128 — Vrai mixage
+### [x] Phase 128 — Vrai mixage
 - **Vague :** 2
 - **Livrables :** bus libres (voix, ambiance, radio), réglages par état du jeu, musique qui baisse sous la voix, limiteur, reprise si le périphérique change ou apparaît après le lancement.
 - **Validé si :** casque débranché puis rebranché en partie : le son revient seul ; 200 sons simultanés ne saturent jamais.
+- **Résultat :** 200 notes à pleine échelle sortent sous −1 dBFS sans déformation ; carte son simulée débranchée, changée, figée ou branchée après le lancement, et vrai serveur de son arrêté puis relancé : le son revient seul (`crates/audio/tests/mixer.rs`). Critère refait par MCP avec `audio_mix_check` (`crates/mcp/tests/audio_tools.rs`).
 
 ### [ ] Phase 129 — Son en relief
 - **Vague :** 3
@@ -299,10 +300,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 *(Aujourd'hui, `se_input` ne connaît que le clavier et la manette.)*
 
-### [ ] Phase 131 — Entrées complètes
+### [x] Phase 131 — Entrées complètes
 - **Vague :** 2
 - **Livrables :** souris et molette dans les actions, contextes (à pied, en voiture, menu), touches modifiables en jeu, vibrations, une manette par joueur local et écran partagé.
 - **Validé si :** un jeu de tir se joue à la souris ou à la manette, et 4 joueurs jouent sur un même écran.
+- **Résultat :** `examples/arene`, joué à la souris, à la manette et à 4 sur un écran, puis refait par MCP (`crates/client/tests/arene.rs`).
 
 ### [ ] Phase 132 — Tactile et gyroscope
 - **Vague :** 4
