@@ -129,7 +129,7 @@ Les personnages guidés par la navigation ouvrent déjà seuls les portes battan
 
 ### Un garde qui voit et qui entend
 
-Le composant **`Senses`** donne la vue, l'ouïe et une mémoire à un personnage. Un mur cache ce qui est derrière et étouffe les sons ; une porte ouverte les laisse passer. Quand il perd quelqu'un, le garde se souvient du dernier endroit, y va, fouille autour, puis abandonne.
+Le composant **`Senses`** donne la vue, l'ouïe et une mémoire à un personnage. Un mur cache ce qui est derrière et étouffe les sons ; une porte ouverte les laisse passer. Quand il perd quelqu'un, le garde se souvient du dernier endroit, y va, fouille autour, puis abandonne. Sa tête se tourne d'elle-même vers ce qu'il voit ou entend ; un regard donné par un script (`anim.look_at`) passe avant.
 
 ```lua
 --!strict
