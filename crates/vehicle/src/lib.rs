@@ -23,6 +23,7 @@
 //! - [`models`] : modèles `.glb` simples générés sans dépendance.
 
 pub mod bots;
+pub mod cabin;
 pub mod collide;
 pub mod components;
 pub mod controls;
@@ -38,6 +39,7 @@ pub mod machine;
 pub mod models;
 pub mod naval;
 pub mod net;
+pub mod occupants;
 pub mod paint;
 pub mod params;
 pub mod physics;
@@ -56,6 +58,7 @@ mod wind;
 pub mod workshop;
 
 pub use bots::{ai_input, bot_start};
+pub use cabin::{Cabin, SeatPlace};
 pub use collide::{VehicleHit, VehicleHits, vehicle_collisions};
 pub use components::{
     InputEdge, ScriptedMotion, Seated, Seats, Vehicle, VehicleAi, VehicleControls,

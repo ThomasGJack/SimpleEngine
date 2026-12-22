@@ -185,8 +185,19 @@ pub fn anim_step(world: &mut World) {
 }
 
 /// Un corps lancé par un choc ([`Thrown`]) tombe par la physique : il reçoit un ragdoll actif
-/// s'il n'en a pas.
+/// s'il n'en a pas, et son joueur ne marche plus tant qu'il n'est pas relevé.
 fn throw_bodies(world: &mut World) {
+    let mut fallen = world.query::<(Entity, &MoveLock, Option<&ActiveRagdoll>)>();
+    let up: Vec<Entity> = fallen
+        .iter(world)
+        .filter(|(_, lock, rag)| {
+            lock.by == FALL_LOCK && rag.is_none_or(|r| r.state == crate::RagdollState::Standing)
+        })
+        .map(|(e, ..)| e)
+        .collect();
+    for e in up {
+        world.entity_mut(e).remove::<MoveLock>();
+    }
     let mut query = world.query::<(Entity, &Thrown, Option<&ActiveRagdoll>)>();
     let mut thrown: Vec<(Entity, ActiveRagdoll)> = query
         .iter(world)
@@ -203,6 +214,11 @@ fn throw_bodies(world: &mut World) {
         entity.remove::<Thrown>();
         if entity.contains::<Model3d>() {
             entity.insert(rag);
+            if !entity.contains::<MoveLock>() {
+                entity.insert(MoveLock {
+                    by: FALL_LOCK.to_owned(),
+                });
+            }
         }
     }
 }
@@ -664,6 +680,7 @@ fn lock_movement(world: &mut World, driven: &[Entity]) {
 }
 
 const EMOTE_LOCK: &str = "emote";
+const FALL_LOCK: &str = "chute";
 
 /// Avance le temps d'une émote et ancre son horloge (autorité). Renvoie l'instant précédent.
 fn advance_emote(emote: &mut Emote, dt: f32, authority: bool, tick: Option<f64>) -> f32 {

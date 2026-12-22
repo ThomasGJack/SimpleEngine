@@ -25,6 +25,7 @@ mod brain_train;
 mod bridge;
 mod build;
 mod building;
+mod cabin;
 mod catalog;
 mod character;
 mod cine;

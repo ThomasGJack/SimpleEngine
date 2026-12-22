@@ -2054,3 +2054,13 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Grosse américaine | Ressorts à 1,25 et 1,35 Hz, barres plus fines : 3,6° de roulis à fond | Elle penchait autant qu'une berline |
 | Réglage simple | `suspension` souple, normale ou ferme : raideur × 0,62, 1 ou 1,7 | Un mot suffit ; chaque ressort reste réglable un par un |
 | Distance | Roues animées jusqu'à 70 m, 24 voitures au plus | Au-delà, le mouvement ne se voit plus et la voiture reste un seul modèle |
+
+### Conducteur et passagers (lot 8)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Réseau | Seule la place occupée est envoyée ; chaque écran calcule la même pose à partir du véhicule affiché | Rien de plus sur le réseau, et le corps ne glisse pas dans la voiture |
+| Tête et toit | Le corps se tasse, puis incline le dossier, jusqu'à 3 cm sous le toit | Un grand gabarit tient dans une voiture basse sans traverser le pavillon |
+| Volant trop loin | Le siège avance de 18 cm au plus, puis le buste se penche | C'est ce que fait un vrai conducteur |
+| Éjection | Perte de vitesse de 13 m/s en voiture, 5 m/s à moto et à cheval, 11 m/s en bateau ; en voiture, seulement les places avant et sur un choc de face | On sort par le pare-brise ; un choc latéral garde les occupants à bord |
+| Pendant la chute | Le joueur ne marche pas tant qu'il n'est pas relevé | Un corps à terre ne se déplace pas |

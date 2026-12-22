@@ -4,7 +4,8 @@
 //! tailles. Le bassin se pose sur le coussin, le dos s'incline (et le cou plie) jusqu'à ce que
 //! le crâne passe sous le toit, les pieds trouvent le plancher ou les repose-pieds, les mains
 //! le volant, le guidon ou les cuisses. Monter enchaîne quelques pas, la main au montant, la
-//! tête baissée sous le pavillon, une jambe puis l'autre ; descendre fait le chemin inverse.
+//! tête baissée sous le pavillon, une jambe puis l'autre ; descendre fait le chemin inverse, les
+//! bras libres.
 //!
 //! Chaque machine refait le même calcul à partir de la place occupée : rien n'est envoyé.
 
@@ -185,6 +186,7 @@ fn seated(body: &Body, rig: &Rig, space: &SeatSpace) -> Stance {
         feet: [(Vec3::ZERO, 0.0); 2],
         spread: if saddle { 0.75 } else { 0.18 },
     };
+    let back = body.trunk[0] + body.trunk[1] * 0.87;
     // Sous un toit bas : on s'enfonce dans le siège, puis on baisse la tête.
     if let Some(roof) = space.roof {
         let start = s;
@@ -194,9 +196,8 @@ fn seated(body: &Body, rig: &Rig, space: &SeatSpace) -> Stance {
             s.pelvis = mix(start.pelvis, SLOUCH.max(start.pelvis), lying);
             s.torso = mix(start.torso, (SLOUCH * 0.92).max(start.torso), lying);
             s.head = mix(start.head, -NECK, ((k - 0.4) / 0.6).max(0.0));
-            // Le haut du dos reste contre le dossier : c'est le bassin qui avance.
-            let back = body.trunk[0] + body.trunk[1] * 0.6;
-            s.hips.z = start.hips.z - back * (s.torso.sin() - start.torso.sin()) * 0.7;
+            // Les épaules restent contre le dossier : c'est le bassin qui avance.
+            s.hips.z = start.hips.z - back * (s.torso.sin() - start.torso.sin());
             if s.hips.y + body.sitting_height(&s) <= roof - HEADROOM {
                 break;
             }
@@ -207,32 +208,39 @@ fn seated(body: &Body, rig: &Rig, space: &SeatSpace) -> Stance {
             s.hips.y = (s.hips.y - over).max(space.floor + flesh * 0.5);
         }
     }
-    // Un volant un peu loin : le buste vient à lui.
+    // Un volant un peu loin : on avance son siège, puis le buste vient à lui.
     if let (Some(wheel), Some(arm)) = (&space.wheel, rig.arms[1]) {
-        let reach = (arm.length * 0.93 + arm.palm) * body.scale;
+        let reach = (arm.length * 0.97 + arm.palm) * body.scale;
+        let aside = rig
+            .rest
+            .get(arm.chain[0])
+            .map_or(0.2, |m| position(m).x.abs())
+            * body.scale;
         let shoulder = |s: &Stance| {
             let chest = body.trunk[1] * 0.87;
-            let arm_x = body.half * 2.0;
             s.hips
                 + Vec3::new(
-                    arm_x,
+                    aside,
                     body.trunk[0] * s.pelvis.cos() + chest * s.torso.cos(),
                     body.trunk[0] * s.pelvis.sin() + chest * s.torso.sin(),
                 )
         };
         let grip = grips(wheel, space.style, 0.0)[1].0;
-        for _ in 0..16 {
+        for i in 0..32 {
             if (grip - shoulder(&s)).length() <= reach {
                 break;
             }
-            s.torso -= 0.05;
-            if saddle {
-                s.pelvis -= 0.03;
+            let before = s;
+            if !saddle && i < 9 {
+                s.hips.z -= 0.02;
+                continue;
             }
+            s.torso -= 0.04;
+            s.pelvis -= 0.03;
             let top = s.hips.y + body.sitting_height(&s);
             if space.roof.is_some_and(|roof| top > roof - HEADROOM) {
-                s.torso += 0.05;
-                break;
+                s = before;
+                s.hips.z -= 0.02;
             }
         }
     }
@@ -246,7 +254,8 @@ fn seated(body: &Body, rig: &Rig, space: &SeatSpace) -> Stance {
         } else {
             let toes = 0.17 * body.scale;
             let far = ((body.leg * 0.93).powi(2) - drop * drop).max(0.0).sqrt();
-            let ahead = far.min(space.legroom - toes).max(0.12 * body.scale);
+            let room = s.hips.z - (space.cushion.z - space.legroom + toes);
+            let ahead = far.min(room).max(0.12 * body.scale);
             let pedal = if space.wheel.is_some() { 0.35 } else { 0.0 };
             let x = s.hips.x + side * body.half * 1.15;
             (Vec3::new(x, ankle, s.hips.z - ahead), pedal)
@@ -258,12 +267,7 @@ fn seated(body: &Body, rig: &Rig, space: &SeatSpace) -> Stance {
 /// Debout, les pieds en `at`.
 fn standing(body: &Body, at: Vec3, yaw: f32) -> Stance {
     let across = Quat::from_rotation_y(yaw) * Vec3::X;
-    let foot = |side: f32| {
-        (
-            at + across * (side * body.half) + Vec3::Y * body.ankle,
-            0.0,
-        )
-    };
+    let foot = |side: f32| (at + across * (side * body.half) + Vec3::Y * body.ankle, 0.0);
     Stance {
         hips: at + Vec3::Y * (body.hip_height * 0.985),
         yaw,
@@ -353,7 +357,11 @@ fn boarding(body: &Body, space: &SeatSpace, end: &Stance, stand: (Vec3, f32), u:
     }
     for (index, foot) in s.feet.iter_mut().enumerate() {
         let (from, to) = (start.feet[index], end.feet[index]);
-        let span = if index == first { (0.08, 0.5) } else { (0.5, 0.97) };
+        let span = if index == first {
+            (0.08, 0.5)
+        } else {
+            (0.5, 0.97)
+        };
         let t = part(u, span.0, span.1);
         let arc = bump(u, span.0, span.1);
         foot.0 = from.0.lerp(to.0, t);
@@ -375,7 +383,14 @@ fn boarding(body: &Body, space: &SeatSpace, end: &Stance, stand: (Vec3, f32), u:
 }
 
 /// Place l'os `i` en `at` avec la rotation `turn` (repère de calcul).
-fn set_global(skeleton: &Skeleton, pose: &mut LocalPose, root: Mat4, i: usize, at: Vec3, turn: Quat) {
+fn set_global(
+    skeleton: &Skeleton,
+    pose: &mut LocalPose,
+    root: Mat4,
+    i: usize,
+    at: Vec3,
+    turn: Quat,
+) {
     set_global_rotation(skeleton, pose, root, i, turn);
     let globals = pose.globals(skeleton, root);
     let parent = skeleton
@@ -458,6 +473,7 @@ fn hands(
     u: f32,
     turn: f32,
     from_left: bool,
+    leaving: bool,
 ) -> [Grip; 2] {
     let axes = rotation(&frame);
     let globals = pose.globals(skeleton, root);
@@ -467,7 +483,7 @@ fn hands(
     for (index, grip) in out.iter_mut().enumerate() {
         let inner = (index == 1) == from_left;
         // Montant, puis toit : la main côté véhicule aide à descendre dans le siège.
-        let help = bump(u, 0.02, 0.62);
+        let help = if leaving { 0.0 } else { bump(u, 0.02, 0.62) };
         if hold <= 0.0 {
             if inner && help > 0.0 {
                 let side = if from_left { -1.0 } else { 1.0 };
@@ -485,7 +501,8 @@ fn hands(
             let (p, n) = points[index];
             (frame.transform_point3(p), axes * n)
         } else {
-            let [hip, knee, _] = body.legs[index].map(|i| globals.get(i).map_or(Vec3::ZERO, position));
+            let [hip, knee, _] =
+                body.legs[index].map(|i| globals.get(i).map_or(Vec3::ZERO, position));
             let along = (knee - hip).normalize_or(axes * Vec3::NEG_Z);
             let up = axes * Vec3::Y;
             let up = (up - along * up.dot(along)).normalize_or(up);
@@ -575,25 +592,28 @@ pub(crate) fn apply_sitting(
     let turn = sitting.turn.0 + sitting.turn.1 * extra;
     let from_left = (if leaving { from.0.x } else { space.door.x }) < end.hips.x;
     let wanted = hands(
-        skeleton, &body, &made, space, root, frame, u, turn, from_left,
+        skeleton, &body, &made, space, root, frame, u, turn, from_left, leaving,
     );
     for (index, grip) in wanted.into_iter().enumerate() {
         let (Some((goal, normal, weight)), Some(arm)) = (grip, rig.arms[1 - index]) else {
             continue;
         };
+        // Le geste complet, puis un mélange : le coude ne saute pas quand la main se lève.
+        let mut held = made.clone();
         place_hand(
             skeleton,
-            &mut made,
+            &mut held,
             root,
             &rig,
             &arm,
             goal,
             Some(normal),
-            weight,
+            1.0,
         );
         if space.wheel.is_some() {
-            curl(skeleton, &rig, &mut made, root, index, weight);
+            curl(skeleton, &rig, &mut held, root, index, 1.0);
         }
+        made.blend(&held, weight);
     }
     // Du geste en cours au calcul, et retour à la marche.
     let own = if leaving {
