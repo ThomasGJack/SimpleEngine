@@ -41,6 +41,7 @@ mod model;
 mod myriade;
 mod nature;
 mod occlusion;
+mod panels;
 mod pipelines;
 mod post;
 mod profile;
@@ -104,6 +105,8 @@ pub use nature::{
     FoliageParams, GrassPatch, LiquidLook, MAX_TANK_LAYERS, NatureRenderer, Sky, TankLayer,
     TankSurface, WaterSurface, sky_radiance_cpu, sun_transmittance,
 };
+pub(crate) use panels::PanelRenderer;
+pub use panels::{MAX_PANEL_SIZE, Panel3d, PanelId};
 pub use post::{
     AntiAliasing, Bloom, Cadence, ColorGrading, ContactShadows, Culling, DepthOfField,
     EFFECT_NAMES, Exposure, FrameBudget, Gi, Lueur, LueurMode, MotionBlur, Myriade, PostSettings,

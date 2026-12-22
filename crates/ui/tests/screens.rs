@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use glam::Vec2;
-use se_ui::{FlowEvent, Font, Theme, UiFlow, UiInput, UiValue};
+use se_ui::{DrawCmd, FlowEvent, Font, ScreenDoc, Theme, UiFlow, UiInput, UiValue};
 
 fn assets() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets")
@@ -352,4 +352,189 @@ fn right_to_left_mirrors_screens_and_input() {
     flow.set_language(std::collections::BTreeMap::new(), false)
         .unwrap();
     assert_eq!(flow.value("nom").unwrap(), UiValue::Text("abc日本".into()));
+}
+
+fn flow_of(screens: &[&str]) -> UiFlow {
+    let dir = std::env::temp_dir().join(format!(
+        "se_ui_144_{}_{:?}",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut flow = UiFlow::new(
+        &dir,
+        Font::from_file(assets().join("fonts/Manrope.ttf")).unwrap(),
+        Theme::forge_doux(),
+    )
+    .unwrap();
+    for s in screens {
+        flow.insert(ScreenDoc::parse(s, "test").unwrap()).unwrap();
+    }
+    flow
+}
+
+const GAME: &str = r#"{ "version": 1, "name": "jeu", "root": { "type": "panel", "children": [
+    { "type": "bar", "id": "vie", "value": 100, "max": 100, "width": 200, "height": 10 },
+    { "type": "minimap", "id": "carte", "value": 40 },
+    { "type": "panel", "direction": "row", "children": [
+        { "type": "choice", "id": "choix", "options": ["Un", "Deux"] } ] } ] } }"#;
+const PAUSE: &str = r#"{ "version": 1, "name": "pause", "overlay": true,
+    "transition": { "kind": "slide_up", "seconds": 0.2 },
+    "root": { "type": "panel", "children": [ { "type": "text", "text": "Pause" } ] } }"#;
+
+#[test]
+fn screens_appear_and_leave_smoothly() {
+    let size = glam::Vec2::new(1280.0, 720.0);
+    let mut flow = flow_of(&[GAME, PAUSE]);
+    // Sans fenêtre, tout est posé tout de suite : les captures sont stables.
+    flow.open("jeu").unwrap();
+    assert!(!flow.in_transition());
+    flow.advance(0.016);
+    flow.open("pause").unwrap();
+    flow.frame(&UiInput::default(), size).unwrap();
+    let alpha = |f: &UiFlow| f.visible().last().unwrap().effect().alpha;
+    assert_eq!(alpha(&flow), 0.0);
+    flow.advance(0.1);
+    let half = flow.visible().last().unwrap().effect();
+    assert!(half.alpha > 0.5 && half.alpha < 1.0 && half.offset.y > 0.0);
+    flow.advance(0.2);
+    assert_eq!(alpha(&flow), 1.0);
+    // Fermer rend la main tout de suite ; l'écran finit de disparaître par-dessus.
+    assert!(flow.back());
+    assert_eq!(flow.current(), Some("jeu"));
+    assert_eq!(flow.visible().len(), 2);
+    flow.advance(0.1);
+    assert!(flow.in_transition());
+    flow.advance(0.15);
+    assert_eq!(flow.visible().len(), 1);
+
+    // Mouvement réduit : aucune transition.
+    flow.set_accessibility(&se_ui::AccessibilitySettings {
+        reduced_motion: true,
+        ..Default::default()
+    })
+    .unwrap();
+    flow.open("pause").unwrap();
+    assert_eq!(alpha(&flow), 1.0);
+    flow.back();
+    flow.advance(0.0);
+    assert_eq!(flow.visible().len(), 1);
+}
+
+#[test]
+fn bars_glide_to_their_value() {
+    let mut flow = flow_of(&[GAME]);
+    flow.open("jeu").unwrap();
+    let size = glam::Vec2::new(1280.0, 720.0);
+    let width = |f: &mut UiFlow| {
+        f.frame(&UiInput::default(), size).unwrap();
+        let DrawCmd::RoundRect { rect, .. } = f.top().unwrap().draw_list()[1] else {
+            panic!("barre attendue");
+        };
+        rect.w
+    };
+    flow.advance(0.016);
+    assert_eq!(width(&mut flow), 200.0);
+    flow.set_value("vie", UiValue::Number(50.0)).unwrap();
+    flow.advance(0.05);
+    let w = width(&mut flow);
+    assert!(w > 110.0 && w < 190.0, "{w}");
+    flow.advance(2.0);
+    assert_eq!(width(&mut flow), 100.0);
+}
+
+#[test]
+fn accessibility_reaches_every_screen() {
+    let mut flow = flow_of(&[GAME, PAUSE]);
+    flow.open("jeu").unwrap();
+    flow.set_accessibility(&se_ui::AccessibilitySettings {
+        text_scale: 2.0,
+        high_contrast: true,
+        ..Default::default()
+    })
+    .unwrap();
+    // Écran déjà ouvert et écran ouvert ensuite.
+    for _ in 0..2 {
+        let ui = flow.top().unwrap();
+        assert_eq!(ui.text_scale(), 2.0);
+        assert!(ui.high_contrast());
+        flow.open("pause").unwrap();
+    }
+    flow.back();
+    flow.back();
+    let ui = flow.top().unwrap();
+    let choice = ui.rect(ui.find("choix").unwrap()).unwrap();
+    assert_eq!(choice.h, 72.0);
+    let sizes: Vec<f32> = ui
+        .draw_list()
+        .iter()
+        .filter_map(|c| match c {
+            DrawCmd::Text { text, size, .. } if text == "Un" => Some(*size),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(sizes, [30.0]);
+}
+
+#[test]
+fn a_theme_file_changes_open_screens() {
+    let mut flow = flow_of(&[GAME]);
+    flow.open("jeu").unwrap();
+    let file = flow.dir().join(se_ui::THEME_FILE);
+    std::fs::write(&file, "version = 1\nbase = \"parchment\"\n").unwrap();
+    flow.scan().unwrap();
+    let wanted = Theme::preset("parchment").unwrap();
+    assert_eq!(flow.top().unwrap().theme(), &wanted);
+    // Fichier cassé : l'erreur est dite, le thème reste.
+    std::fs::write(&file, "version = 1\nbase = \"rose bonbon\"\n").unwrap();
+    flow.scan().unwrap();
+    assert!(
+        flow.errors()[0].contains("parchment"),
+        "{:?}",
+        flow.errors()
+    );
+    assert_eq!(flow.theme(), &wanted);
+    std::fs::remove_file(&file).unwrap();
+    flow.scan().unwrap();
+    assert_eq!(flow.theme(), &Theme::forge_doux());
+}
+
+#[test]
+fn a_map_shows_what_the_game_gives_and_answers_clicks() {
+    let mut flow = flow_of(&[GAME]);
+    flow.open("jeu").unwrap();
+    let size = glam::Vec2::new(1280.0, 720.0);
+    let view = se_ui::MapView {
+        center: glam::Vec2::new(100.0, 50.0),
+        range: 40.0,
+        ..Default::default()
+    };
+    let mut asked = Vec::new();
+    flow.update_maps(&mut |r| {
+        asked.push((r.screen.to_owned(), r.range, r.source.follow.clone()));
+        view.clone()
+    });
+    assert_eq!(asked, [("jeu".to_owned(), 40.0, None)]);
+    flow.frame(&UiInput::default(), size).unwrap();
+    let ui = flow.top().unwrap();
+    let rect = ui.rect(ui.find("carte").unwrap()).unwrap();
+    assert_eq!((rect.w, rect.h), (180.0, 180.0));
+    let click = UiInput {
+        // À mi-chemin du bord droit : 20 m à l'est.
+        pointer: Some(rect.center() + glam::Vec2::new(45.0, 0.0)),
+        click: true,
+        ..UiInput::default()
+    };
+    let events = flow.frame(&click, size).unwrap();
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, FlowEvent::MapClicked { key, position }
+            if key == "carte" && (position[0] - 120.0).abs() < 0.01 && position[1] == 50.0)),
+        "{events:?}"
+    );
+    // `ui_set` règle la portée.
+    flow.set_value("carte", UiValue::Number(200.0)).unwrap();
+    assert_eq!(flow.value("carte").unwrap(), UiValue::Number(200.0));
 }

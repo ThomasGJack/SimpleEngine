@@ -344,6 +344,7 @@ impl Renderer3d {
             override_capacity,
             effects: EffectsRenderer::new(gpu, target_format),
             style_target: None,
+            panels: None,
             upscaler: Upscaler::new(gpu, target_format),
             shadow_pipeline,
             skinned_shadow_pipeline,

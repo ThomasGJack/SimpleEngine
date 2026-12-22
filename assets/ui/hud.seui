@@ -7,7 +7,7 @@
     "children": [
       {
         "type": "panel",
-        "background": "#18191c@0.85",
+        "background": "bg@0.85",
         "radius": 16,
         "border": "border",
         "absolute": true,
@@ -61,7 +61,7 @@
                 "width": 10,
                 "height": 10,
                 "radius": 3,
-                "background": "#ff7b72"
+                "background": "error"
               },
               {
                 "type": "bar",
@@ -70,7 +70,7 @@
                 "max": 100,
                 "width": 180,
                 "height": 8,
-                "color": "#ff7b72",
+                "color": "error",
                 "bind": "Joueur.Data.health"
               },
               {
@@ -238,7 +238,7 @@
         "height": 30,
         "align": "center",
         "justify": "center",
-        "background": "#18191c@0.85",
+        "background": "bg@0.85",
         "radius": 10,
         "children": [
           {
@@ -311,7 +311,7 @@
           10
         ],
         "radius": 8,
-        "background": "#18191c@0.85",
+        "background": "bg@0.85",
         "children": [
           {
             "type": "text",
@@ -324,7 +324,7 @@
       },
       {
         "type": "panel",
-        "background": "#18191c@0.85",
+        "background": "bg@0.85",
         "radius": 16,
         "border": "border",
         "absolute": true,
@@ -418,7 +418,7 @@
         "children": [
           {
             "type": "panel",
-            "background": "#18191c@0.9",
+            "background": "bg@0.9",
             "radius": 16,
             "border": "border",
             "padding": 12,
@@ -446,7 +446,7 @@
           },
           {
             "type": "panel",
-            "background": "#18191c@0.9",
+            "background": "bg@0.9",
             "radius": 16,
             "border": "border",
             "padding": 12,
@@ -489,7 +489,7 @@
           10
         ],
         "radius": 10,
-        "background": "#18191c@0.9",
+        "background": "bg@0.9",
         "border": "border",
         "children": [
           {
@@ -527,7 +527,7 @@
       },
       {
         "type": "panel",
-        "background": "#18191c@0.7",
+        "background": "bg@0.7",
         "radius": 16,
         "border": "border",
         "absolute": true,
@@ -592,7 +592,7 @@
         "bottom": 20,
         "padding": 6,
         "radius": 12,
-        "background": "#18191c@0.85",
+        "background": "bg@0.85",
         "children": [
           {
             "type": "slots",
@@ -621,7 +621,7 @@
               [
                 "potion",
                 3,
-                "#6fa8ff"
+                "info"
               ],
               [],
               [
@@ -633,7 +633,7 @@
               [
                 "pièce",
                 1,
-                "#f2c14e"
+                "warn"
               ]
             ],
             "count": 9,
@@ -655,7 +655,7 @@
           10
         ],
         "radius": 10,
-        "background": "#18191c@0.85",
+        "background": "bg@0.85",
         "children": [
           {
             "type": "text",
@@ -677,7 +677,7 @@
           12
         ],
         "radius": 8,
-        "background": "#18191c@0.85",
+        "background": "bg@0.85",
         "children": [
           {
             "type": "text",

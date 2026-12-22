@@ -1,3 +1,6 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use crate::RichText;
 
 /// Couleur RGBA linéaire (0 à 1).
@@ -61,6 +64,76 @@ impl Rect {
     }
 }
 
+/// Image RGBA calculée par le jeu (carte d'un monde). Son numéro reste le même quand son contenu
+/// change : le rendu met à jour la même texture.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Picture {
+    id: u64,
+    revision: u64,
+    size: (u32, u32),
+    rgba: Vec<u8>,
+}
+
+impl std::fmt::Debug for Picture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "Picture {{ id: {}, revision: {}, size: {:?} }}",
+            self.id, self.revision, self.size
+        )
+    }
+}
+
+impl Picture {
+    /// Image `width` × `height` (sRGB, 4 octets par pixel, ligne du haut d'abord). `None` si la
+    /// taille ne correspond pas aux données.
+    #[must_use]
+    pub fn new(width: u32, height: u32, rgba: Vec<u8>) -> Option<Self> {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        (width > 0 && height > 0 && rgba.len() == width as usize * height as usize * 4).then(|| {
+            Self {
+                id: NEXT.fetch_add(1, Ordering::Relaxed),
+                revision: 0,
+                size: (width, height),
+                rgba,
+            }
+        })
+    }
+
+    /// Même image avec un nouveau contenu. `None` si les données n'ont pas la bonne longueur.
+    #[must_use]
+    pub fn updated(&self, width: u32, height: u32, rgba: Vec<u8>) -> Option<Self> {
+        let mut new = Self::new(width, height, rgba)?;
+        new.id = self.id;
+        new.revision = self.revision + 1;
+        Some(new)
+    }
+
+    /// Numéro, unique pendant la vie du programme.
+    #[must_use]
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
+    /// Augmente à chaque changement de contenu.
+    #[must_use]
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Taille en pixels.
+    #[must_use]
+    pub fn size(&self) -> (u32, u32) {
+        self.size
+    }
+
+    /// Pixels sRGB, ligne du haut d'abord.
+    #[must_use]
+    pub fn rgba(&self) -> &[u8] {
+        &self.rgba
+    }
+}
+
 /// Primitive de dessin produite par [`crate::Ui::draw_list`], dans l'ordre (fond d'abord).
 #[derive(Debug, Clone, PartialEq)]
 pub enum DrawCmd {
@@ -106,6 +179,31 @@ pub enum DrawCmd {
         /// Rayon des coins (unités virtuelles).
         radius: f32,
     },
+    /// Image calculée par le jeu (carte), dont on montre une partie, éventuellement tournée,
+    /// dans un cadre qui ne bouge pas (phase 144).
+    Picture {
+        /// Cadre.
+        rect: Rect,
+        /// Image.
+        picture: Arc<Picture>,
+        /// Partie affichée `[u0, v0, u1, v1]`.
+        uv: [f32; 4],
+        /// Rotation de l'image dans le cadre (radians, sens anti-horaire).
+        rotation: f32,
+        /// Rayon des coins (moitié du côté = disque).
+        radius: f32,
+    },
+    /// Rectangle plein tourné autour de son centre (flèches et losanges d'une carte).
+    Shape {
+        /// Centre.
+        center: glam::Vec2,
+        /// Largeur, hauteur.
+        size: glam::Vec2,
+        /// Rotation (radians, sens horaire à l'écran).
+        rotation: f32,
+        /// Couleur.
+        color: Color,
+    },
     /// Image PNG.
     Image {
         /// Zone.
@@ -128,15 +226,17 @@ impl DrawCmd {
         }
     }
 
-    /// Zone de la primitive.
-    pub fn rect_mut(&mut self) -> &mut Rect {
-        match self {
+    /// Zone de la primitive (`None` pour une forme tournée, placée par son centre).
+    pub fn rect_mut(&mut self) -> Option<&mut Rect> {
+        Some(match self {
             Self::Rect { rect, .. }
             | Self::Text { rect, .. }
             | Self::Paragraph { rect, .. }
             | Self::RoundRect { rect, .. }
+            | Self::Picture { rect, .. }
             | Self::Image { rect, .. } => rect,
-        }
+            Self::Shape { .. } => return None,
+        })
     }
 }
 

@@ -45,7 +45,7 @@
       },
       {
         "type": "panel",
-        "background": "#18191c@0.92",
+        "background": "bg@0.92",
         "radius": 16,
         "border": "border",
         "absolute": true,
