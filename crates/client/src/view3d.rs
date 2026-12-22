@@ -25,6 +25,7 @@ use se_render2d::{Facing, billboard_matrix};
 pub struct SceneModels {
     pub(crate) asset_root: PathBuf,
     by_path: HashMap<String, ModelId>,
+    missing: crate::view::Missing,
     /// Chemin foule (phase 33) : personnages animés, réglages `crowd.toml`.
     pub crowd: crate::crowd_view::CrowdView,
     /// Objets brisés et corps mous (phase 119).
@@ -438,6 +439,7 @@ impl SceneModels {
             shaders: crate::effects3d::ShaderCache::new(asset_root.clone()),
             asset_root,
             by_path: HashMap::new(),
+            missing: crate::view::Missing::default(),
             kept: crate::model_cache::ModelCache::default(),
             catalog: None,
             fields: HashMap::new(),
@@ -579,6 +581,25 @@ impl SceneModels {
             .context("catalogue des personnages indisponible")
     }
 
+    /// Catalogue des personnages ; absent, l'erreur est dite une fois et le reste de la scène
+    /// s'affiche.
+    fn catalog_or_missing(&mut self) -> Option<se_character::Catalog> {
+        const FILE: &str = "characters/catalog.json";
+        match self.catalog().cloned() {
+            Ok(catalog) => {
+                self.missing.found(FILE);
+                Some(catalog)
+            }
+            Err(e) => {
+                if !self.missing.contains(FILE) {
+                    let path = self.asset_root.join(FILE);
+                    self.missing.fail(FILE, &path, e.to_string());
+                }
+                None
+            }
+        }
+    }
+
     /// Nombre de modèles chargés.
     #[must_use]
     pub fn len(&self) -> usize {
@@ -614,10 +635,23 @@ impl SceneModels {
         self.by_path.is_empty()
     }
 
+    fn any_repaired(&self) -> bool {
+        self.missing.names().any(|path| self.repaired(path))
+    }
+
+    /// `true` si le fichier d'un modèle remplacé vient d'apparaître ou de changer.
+    fn repaired(&self, path: &str) -> bool {
+        self.missing.contains(path)
+            && !self
+                .missing
+                .still(path, &se_core::asset_path(&self.asset_root, path))
+    }
+
     /// Modèle `path`, chargé avec `load` à la première demande.
     ///
     /// # Errors
-    /// Erreur de `load`, avec le chemin complet essayé.
+    /// Un fichier absent ou illisible est remplacé par [`se_render::MISSING_MODEL`] ; erreur
+    /// seulement si ce remplaçant ne se charge pas non plus.
     pub fn get_or_load<E>(
         &mut self,
         path: &str,
@@ -626,7 +660,9 @@ impl SceneModels {
     where
         E: std::error::Error + Send + Sync + 'static,
     {
-        if let Some(id) = self.by_path.get(path) {
+        if let Some(id) = self.by_path.get(path)
+            && (self.missing.is_empty() || !self.repaired(path))
+        {
             return Ok(*id);
         }
         let full = if path.starts_with('@') {
@@ -634,12 +670,24 @@ impl SceneModels {
         } else {
             se_core::asset_path(&self.asset_root, path)
         };
-        let id = load(&full).with_context(|| {
-            format!(
-                "modèle « {path} » introuvable ou invalide (dossier d'assets : « {} »)",
-                self.asset_root.display()
-            )
-        })?;
+        let id = match load(&full) {
+            Ok(id) => {
+                self.missing.found(path);
+                id
+            }
+            Err(e) => {
+                let message = se_core::missing_asset_message(
+                    &self.asset_root,
+                    "modèle",
+                    path,
+                    &e.to_string(),
+                );
+                let drawn =
+                    load(Path::new(se_render::MISSING_MODEL)).with_context(|| message.clone())?;
+                self.missing.fail(path, &full, message);
+                drawn
+            }
+        };
         self.by_path.insert(path.to_owned(), id);
         Ok(id)
     }
@@ -1323,6 +1371,9 @@ where
     // Lignes en colonnes ; seul l'ordre (16 octets par ligne) est trié. Matériaux et
     // animations, rares dans une grande scène, sont rangés à part.
     // Phase 146 : une liste qui n'a pas changé resert.
+    if models.any_repaired() {
+        models.kept.forget();
+    }
     let lent = models.kept.lend(world, alpha, models.hidden);
     let collected = lent.is_none();
     if !collected {
@@ -1530,7 +1581,9 @@ where
         if let Some(character) = entity_ref.get::<se_character::Character>()
             && models.hidden != Some(entity)
         {
-            let catalog = models.catalog()?.clone();
+            let Some(catalog) = models.catalog_or_missing() else {
+                continue;
+            };
             let mut load_part = |path: &str| models.get_or_load(path, load);
             let mut slot = crate::character_view::push_character(
                 &mut scene.instances,
@@ -1709,6 +1762,7 @@ where
     scene
         .moving
         .merge(&std::mem::replace(&mut models.moved_before, moving));
+    models.missing.publish(world);
     Ok(scene)
 }
 

@@ -552,7 +552,11 @@ impl EditorState {
                 se_debug::crash::set_scene(Some(&path.display().to_string()));
                 self.say(
                     Severity::Info,
-                    format!("scène « {} » ouverte : {count} entités", path.display()),
+                    format!(
+                        "scène « {} » ouverte : {}",
+                        path.display(),
+                        se_command::count(count, "entité")
+                    ),
                 );
             }
             Err(e) => self.say(Severity::Error, e.to_string()),
@@ -918,6 +922,17 @@ impl EditorState {
     pub(crate) fn remember_scene(&mut self) {
         if self.snapshot.is_none() {
             self.take_snapshot();
+            let unsaved = (self.scene_path.is_none() || self.has_unsaved_changes())
+                .then(|| se_core::scene_to_string(&mut self.engine.world, &self.engine.registry))
+                .and_then(Result::ok);
+            se_script_api::start_scenes(
+                &mut self.engine.world,
+                &self.engine.registry,
+                &self.assets_root,
+                self.scene_path.as_deref(),
+                unsaved,
+            );
+            self.open_game_screens();
         }
     }
 
@@ -940,9 +955,7 @@ impl EditorState {
 
     /// Exécute `n` ticks (met en pause d'abord).
     pub fn step(&mut self, n: u64) {
-        if self.snapshot.is_none() {
-            self.take_snapshot();
-        }
+        self.remember_scene();
         self.run.paused = true;
         let step = self
             .engine
@@ -1021,10 +1034,8 @@ impl EditorState {
         }
         let _s = profiler.scope("logique");
         if !self.run.paused {
-            if self.snapshot.is_none() {
-                // Lancé par l'IA (outil `run`) : on mémorise aussi la scène.
-                self.take_snapshot();
-            }
+            // Lancé par l'IA (outil `run`) : on mémorise aussi la scène.
+            self.remember_scene();
             self.game_io.before_ticks(&mut self.engine.world, elapsed);
             self.engine
                 .advance(se_access::game_time(&self.engine.world, elapsed));
