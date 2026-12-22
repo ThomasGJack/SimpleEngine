@@ -73,9 +73,31 @@ fn cascade_dirty(c: u32) -> bool {
 
 // --- 1. Assemblage de la scène ------------------------------------------------------------
 
-// Une face de voxel existe si la distance à la matière augmente au moins de cette part de voxel
-// jusqu'à un voxel devant elle.
+// Une face de voxel existe si la distance à la matière remonte au moins de cette part de voxel
+// en un demi-voxel dans son sens.
 const FACING: f32 = 0.25;
+
+// Faces du voxel qui portent une surface (un bit par face). La distance n'a pas de signe : elle
+// descend jusqu'à la surface puis remonte. 0 : on ne sait pas (creux d'un coin), toutes comptent.
+fn lueur_facing(p: vec3<f32>, center: f32, voxel: f32) -> u32 {
+    var bits = 0u;
+    for (var axis = 0; axis < 3; axis++) {
+        let half = lueur_axis(axis) * (0.5 * voxel);
+        let a = lueur_distance(p - half * 2.0).x;
+        let b = lueur_distance(p - half).x;
+        let c = lueur_distance(p + half).x;
+        let d = lueur_distance(p + half * 2.0).x;
+        let up = max(max(center - b, c - center), d - c);
+        let down = max(max(center - c, b - center), a - b);
+        if up >= FACING * voxel {
+            bits |= 1u << u32(axis);
+        }
+        if down >= FACING * voxel {
+            bits |= 8u << u32(axis);
+        }
+    }
+    return bits;
+}
 
 // Éclairement moyen, ombre comprise, d'une face de voxel par la lampe `i` : une lampe proche
 // change vite d'un bord à l'autre, elle est vue de quatre points.
@@ -207,7 +229,7 @@ fn splat(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) 
 
 // Part de la lumière que renvoie le reflet d'un non-métal, en moyenne sur toutes les directions
 // (`brdf.wgsl`, `spec_avg`).
-const DIELECTRIC_REFLECTED: f32 = 0.07;
+const DIELECTRIC_REFLECTED: f32 = 0.06;
 
 @compute @workgroup_size(4, 4, 4)
 fn finalize(@builtin(global_invocation_id) id: vec3<u32>) {
@@ -355,7 +377,7 @@ fn light(@builtin(global_invocation_id) id: vec3<u32>) {
     let field = textureLoad(lueur_field, vec3<i32>(id), 0);
     if field.r > voxel * 1.5 {
         for (var face = 0; face < 6; face++) {
-            textureStore(cache_out, lueur_cache_texel(c, v, face), vec4<u32>(0u));
+            textureStore(cache_out, lueur_cache_texel(c, v, face), vec4<u32>(LUEUR_BURIED));
             textureStore(cache_out, lueur_cache_texel(c, v, face + 6), vec4<u32>(LUEUR_BURIED));
         }
         return;
@@ -366,16 +388,15 @@ fn light(@builtin(global_invocation_id) id: vec3<u32>) {
     let to_sun = -normalize(lueur.sun_dir.xyz);
     let far = length(lueur_extent(lueur_cascade_count() - 1));
     let steps = i32(lueur.misc.w);
+    let facing = lueur_facing(p, field.r, voxel);
     for (var face = 0; face < 6; face++) {
         let n = lueur_axis(face);
         let start = p + n * voxel;
         // Face enfouie (dans un mur, un sol) : personne ne la voit, et la lumière d'en
         // face (de l'autre côté du mur) fuirait par elle. Marquée pour être ignorée.
-        // De même si aucune surface n'est traversée dans ce sens (côtés d'un sol) : cette face
-        // sombre assombrirait les rebonds. La distance n'a pas de signe : elle remonte après la
-        // surface, d'où le point à mi-chemin.
+        // De même pour les côtés d'un sol : cette face sombre assombrirait les rebonds.
         let ahead = lueur_distance(start).x;
-        if ahead < -voxel * 0.25 || ahead - min(field.r, lueur_distance(p + n * voxel * 0.5).x) < voxel * FACING {
+        if ahead < -voxel * 0.25 || (facing != 0u && (facing & (1u << u32(face))) == 0u) {
             textureStore(cache_out, lueur_cache_texel(c, v, face), vec4<u32>(LUEUR_BURIED));
             textureStore(cache_out, lueur_cache_texel(c, v, face + 6), vec4<u32>(LUEUR_BURIED));
             continue;
