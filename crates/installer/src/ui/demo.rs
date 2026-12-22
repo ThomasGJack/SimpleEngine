@@ -43,7 +43,7 @@ fn manifest() -> PayloadManifest {
 }
 
 fn root() -> PathBuf {
-    PathBuf::from(r"C:\Users\thomas\AppData\Local\Programs\SimpleEngine")
+    PathBuf::from(r"C:\Users\joueur\AppData\Local\Programs\SimpleEngine")
 }
 
 fn release(tag: &str, name: &str, date: &str, pre: bool) -> Release {
@@ -138,7 +138,7 @@ pub fn model(name: &str) -> Option<Model> {
             m.projects.recent = [("Mon jeu", "Mon jeu"), ("L'île", "L'île"), ("Pong", "Pong")]
                 .map(|(name, dir)| se_starter::RecentProject {
                     name: name.into(),
-                    path: PathBuf::from(r"C:\Users\thomas\Documents\SimpleEngine").join(dir),
+                    path: PathBuf::from(r"C:\Users\joueur\Documents\SimpleEngine").join(dir),
                     opened: 0,
                 })
                 .to_vec();

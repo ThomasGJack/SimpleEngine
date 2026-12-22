@@ -33,6 +33,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ### Modifié
 - Un mur fixe (collider en boîte) étouffe maintenant le son sans `AudioOccluder`, et un lieu sans `ReverbZone` a la réverbération de ses murs.
 - Les PNJ entendent aussi les sons posés sur les bus `radio` et ceux du projet ; musique, interface, voix et ambiance restent pour le joueur seul.
+- **Aucun chemin personnel dans les programmes distribués.** Le compilateur écrivait dans l'exécutable le chemin des fichiers sources, donc le nom du compte de la personne qui compile. `sebuild` (Windows, Linux, macOS, navigateur) et l'installeur remplacent ces chemins, y compris ceux du C++, puis relisent l'exécutable et refusent d'en livrer un qui en contient encore. Pour ses propres scripts : `sebuild --cargo build …` et `sebuild --check fichier`.
 - **Portes battantes.** Elles s'ouvrent en s'éloignant de celui qui les pousse, une fois sa main posée.
 - **Gestes créés par un texte** (`pantin_from_text`). La main droite est vraiment celle de droite, et la main suit l'avant-bras : la lame du coup d'épée tourne avec le bras. Les clips déjà enregistrés gardent leurs clés ; une main guidée par une cible IK y suit maintenant l'avant-bras.
 - **Grandes scènes plus fluides au démarrage (phase 105).** La fusion du décor lointain se fait sur d'autres fils pendant que le jeu continue, et le tri des objets est réparti sur les cœurs du processeur.
@@ -57,6 +58,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Tests instables en CI.** Les tests qui mesurent un temps (charge serveur, combat avec latence simulée, voix à 100 bots, anti-triche, sharding, admin, gain FSR, budget Luau) tournent seuls dans nextest ; les tests GPU tournent au plus deux à la fois (groupe `gpu`, lavapipe plantait sous forte concurrence) et sont relancés une fois en CI, affichés « FLAKY » s'ils passent au second essai. Pic du tick social toléré à 100 ms sous `CI` (moyenne du routage vérifiée à part) ; l'avertissement de budget « script lent » ne fait plus échouer le test Luau du gameplay. Sur le PC fixe, chaque runner installe nextest dans son propre dossier (deux installations simultanées se gênaient).
 
 ### Corrigé
+- **Ville RP : les voitures de la circulation roulent sur la route.** Elles étaient enfoncées d'un demi-mètre, roues presque cachées.
 - **PNJ avec Allure immobiles.** Un personnage animé par Allure revenait sur son pied d'appui et annulait la marche de la navigation ou d'un script ; il suit maintenant ce déplacement.
 - **Objets attachés en ligne.** Un objet attaché en cours de partie à un personnage ou à un véhicule n'apparaissait pas chez les joueurs.
 - **Phase 107 — argent et quantités.** Un porte-monnaie est plafonné à 2^53 − 1 pièces : un gain au-delà est refusé avec un message clair au lieu de déborder. Quantités de fabrication, prix, expérience et salaires sont vérifiés de la même façon, et les règles de jeu du serveur gardent le contrôle des débordements en version distribuée. Une quête, un boss ou un salaire n'est plus bloqué par un inventaire plein ou un porte-monnaie plein, et un joueur déconnecté ne bloque plus son groupe.
@@ -75,6 +77,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Pinceau de végétation.** Une densité démesurée ne gèle plus l'éditeur : le pinceau s'arrête quand le disque est plein et refuse plus de 200 000 plantes par coup.
 - **Édition à plusieurs.** Une entité créée pendant qu'une autre modification était refusée pouvait disparaître chez un seul éditeur. Chaque invité rejoue maintenant ses modifications en route par-dessus l'ordre de l'hôte : toutes les scènes restent identiques.
 - **Jetons comparés à temps constant** (jeton MCP, mot de passe du serveur) : le temps de réponse ne renseigne plus sur le début du secret.
+- **Objets ordinaires : moins de surcoût dû aux couches et aux styles.** Le code d'Alliage et de Trait (phases 74 et 76) restait dans le shader de tous les objets. Seuls les objets qui s'en servent passent maintenant par la version complète. Dans la ville de 50 000 objets (RTX 5070 Ti), la passe de la scène est 3 à 5 % plus rapide ; l'image ne change pas.
 - **Portes posées en cours de partie.** Une porte ajoutée par une IA sur un serveur ouvert est maintenant envoyée aux joueurs connectés.
 - **Latence simulée : départ d'un joueur.** Un client lancé avec `--latency-ms` prévient bien le serveur quand il ferme ; sa place est libérée tout de suite.
 - Build : un script désigné par une scène (`Script.path`, relatif à `scripts/`) n'est plus pris pour un fichier inutilisé et retiré du jeu.
