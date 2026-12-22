@@ -1371,7 +1371,7 @@ Tests : `crates/populate/tests/city_crowd.rs` (**validation phase 28** : ville 6
 | racine | `crates/living_city/src/lib.rs` | `CITY_MESSAGE_KIND`, `BUY_MESSAGE_KIND`, `LivingCityError` | Messages réseau de la ville |
 | `plan` | `crates/living_city/src/plan.rs` | composant `LivingCity`, `LivingPlan` (`new`, `place_shops`, `destinations`, `spawn_point`), `ShopSpot`, `ParkedSpot`, `spawn_forest`, `MAX_CITY_SIZE` | Réglages → plan déterministe, identique au serveur et chez les clients |
 | `ground` | `crates/living_city/src/ground.rs` | `CityGround` (`height`, `push_out`, `walk_rule`, `free_fraction`) | Sol et murs : marche, véhicules, navmesh, caméra |
-| `server` | `crates/living_city/src/server.rs` | `install_server`, `populate_from_scene`, `CityServer` (`configure`, `attach`, `on_events`, `pump`), `nearest_shop`, `LivingPart` | Piétons (attente devant les voitures), circulation, voitures à conduire, commerces |
+| `server` | `crates/living_city/src/server.rs` | `install_server`, `populate_from_scene`, `CityServer` (`configure`, `attach`, `on_events`, `pump`), `nearest_shop`, `LivingPart` | Piétons (attente et contournement des voitures), circulation, voitures à conduire, commerces |
 | `decor` | `crates/living_city/src/decor.rs` | `Decor` (`build`, `update`, `shop_near`, `objects`, `remove`), `ensure_kit_models` | Bâtiments, enseignes, forêt et avions du client |
 Démo en ligne : `assets/ville_rp.seserver` + `assets/scenes/ville_rp.sescene`.
 

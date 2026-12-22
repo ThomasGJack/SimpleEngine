@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{Or, With, Without};
+use bevy_ecs::query::{Has, Or, With, Without};
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
@@ -141,13 +141,57 @@ struct Waiting {
     since: f32,
 }
 
-/// Un piéton attend au plus ce temps (s) devant une voiture immobile, puis passe.
+/// Piéton qui contourne une voiture : sens de rotation gardé autour d'elle (il n'hésite pas
+/// entre les deux côtés), et temps depuis le dernier contact.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+struct Detour {
+    sense: f32,
+    clear: f32,
+}
+
+/// Un piéton attend au plus ce temps (s) devant une voiture arrêtée dans la circulation, puis
+/// la contourne.
 const MAX_WAIT: f32 = 8.0;
 /// Demi-tailles (largeur, longueur) d'une voiture, marge comprise (m).
 const CAR_HALF: Vec2 = Vec2::new(1.25, 2.5);
 
-/// Les piétons s'arrêtent avant d'entrer dans une voiture (les voitures, elles, freinent
-/// devant eux : [`se_populate::traffic_step`]).
+/// Piéton au contact d'une voiture (centre et avant) : position ramenée au bord et avancée le
+/// long de la carrosserie, sens suivi.
+fn slide_around(
+    (at, forward): (Vec2, Vec2),
+    p: Vec2,
+    heading: Vec2,
+    step: f32,
+    sense: Option<f32>,
+) -> (Vec2, f32) {
+    let side = Vec2::new(-forward.y, forward.x);
+    let d = p - at;
+    let local = Vec2::new(d.dot(side), d.dot(forward));
+    let gap = CAR_HALF - local.abs();
+    // Face la plus proche : sa normale, et le point ramené dessus.
+    let (normal, on_face) = if gap.x < gap.y {
+        let s = 1f32.copysign(local.x);
+        (Vec2::new(s, 0.0), Vec2::new(s * CAR_HALF.x, local.y))
+    } else {
+        let s = 1f32.copysign(local.y);
+        (Vec2::new(0.0, s), Vec2::new(local.x, s * CAR_HALF.y))
+    };
+    let along = normal.perp();
+    let wish = Vec2::new(heading.dot(side), heading.dot(forward)).dot(along);
+    // Premier contact : du côté où il va déjà, sinon vers le coin le plus proche.
+    let sense = sense.unwrap_or_else(|| {
+        1f32.copysign(if wish.abs() > 0.5 {
+            wish
+        } else {
+            on_face.dot(along)
+        })
+    });
+    let moved = on_face + along * sense * step * (1.0 - wish * sense).max(0.0);
+    (at + side * moved.x + forward * moved.y, sense)
+}
+
+/// Les piétons s'arrêtent devant une voiture de la circulation et contournent les voitures
+/// garées (les voitures, elles, freinent devant eux : [`se_populate::traffic_step`]).
 fn hold_walkers(world: &mut World, dt: f32) {
     const CELL: f32 = 8.0;
     let cell = |p: Vec2| ((p.x / CELL).floor() as i32, (p.y / CELL).floor() as i32);
@@ -155,43 +199,63 @@ fn hold_walkers(world: &mut World, dt: f32) {
         let yaw = yaw_degrees.to_radians();
         Vec2::new(-yaw.sin(), -yaw.cos())
     };
-    let mut grid: HashMap<(i32, i32), Vec<(Vec2, Vec2)>> = HashMap::new();
-    let mut cars =
-        world.query_filtered::<&Transform3d, Or<(With<TrafficCar>, With<VehicleState>)>>();
-    for t in cars.iter(world) {
+    // Voitures par case : centre, avant, garée ou non.
+    let mut grid: HashMap<(i32, i32), Vec<(Vec2, Vec2, bool)>> = HashMap::new();
+    let mut cars = world
+        .query_filtered::<(&Transform3d, Has<TrafficCar>), Or<(With<TrafficCar>, With<VehicleState>)>>(
+        );
+    for (t, traffic) in cars.iter(world) {
         let p = Vec2::new(t.translation.x, t.translation.z);
         grid.entry(cell(p))
             .or_default()
-            .push((p, ahead(t.rotation.y)));
+            .push((p, ahead(t.rotation.y), !traffic));
     }
-    let blocked = |p: Vec2| {
+    let car_at = |p: Vec2| {
         let (cx, cz) = cell(p);
-        (cx - 1..=cx + 1).any(|x| {
-            (cz - 1..=cz + 1).any(|z| {
-                grid.get(&(x, z)).is_some_and(|cars| {
-                    cars.iter().any(|(at, forward)| {
-                        let d = p - *at;
-                        d.dot(*forward).abs() < CAR_HALF.y
-                            && d.perp_dot(*forward).abs() < CAR_HALF.x
-                    })
-                })
+        (cx - 1..=cx + 1)
+            .flat_map(|x| (cz - 1..=cz + 1).map(move |z| (x, z)))
+            .filter_map(|key| grid.get(&key))
+            .flatten()
+            .find(|(at, forward, _)| {
+                let d = p - *at;
+                d.dot(*forward).abs() < CAR_HALF.y && d.perp_dot(*forward).abs() < CAR_HALF.x
             })
-        })
+            .copied()
     };
     let mut stop = Vec::new();
     let mut go = Vec::new();
+    let mut detours = Vec::new();
     let mut walkers = world.query_filtered::<(
         Entity,
-        &Transform3d,
+        &mut Transform3d,
         &mut NavAgent,
         &mut Animator,
         Option<&mut Waiting>,
+        Option<&mut Detour>,
     ), With<LivingPart>>();
-    for (entity, t, mut agent, mut animator, waiting) in walkers.iter_mut(world) {
+    for (entity, mut t, mut agent, mut animator, waiting, detour) in walkers.iter_mut(world) {
         let p = Vec2::new(t.translation.x, t.translation.z);
-        // Déjà contre la voiture (elle vient de s'arrêter là) : il s'en écarte en marchant.
-        let inside = blocked(p);
-        let hold = !inside && blocked(p + ahead(t.rotation.y) * 0.9);
+        let heading = ahead(t.rotation.y);
+        // Au contact d'une voiture : il la longe au lieu de la traverser.
+        let touching = car_at(p);
+        if let Some((at, forward, _)) = touching {
+            let sense = detour.as_ref().map(|d| d.sense);
+            let (to, sense) = slide_around((at, forward), p, heading, agent.speed * dt, sense);
+            t.translation.x = to.x;
+            t.translation.z = to.y;
+            match detour {
+                Some(mut d) => d.clear = 0.0,
+                None => detours.push((entity, Some(Detour { sense, clear: 0.0 }))),
+            }
+        } else if let Some(mut d) = detour {
+            d.clear += dt;
+            if d.clear > 1.0 {
+                detours.push((entity, None));
+            }
+        }
+        let inside = touching.is_some();
+        let hold =
+            !inside && car_at(p + heading * 0.9).is_some_and(|(_, _, stationary)| !stationary);
         match waiting {
             None if hold => {
                 stop.push((
@@ -217,6 +281,12 @@ fn hold_walkers(world: &mut World, dt: f32) {
             }
             None => {}
         }
+    }
+    for (entity, detour) in detours {
+        match detour {
+            Some(d) => world.entity_mut(entity).insert(d),
+            None => world.entity_mut(entity).remove::<Detour>(),
+        };
     }
     for (entity, waiting) in stop {
         world.entity_mut(entity).insert(waiting);
@@ -671,5 +741,70 @@ mod tests {
         assert!(speed(&world) > 0.0, "jamais bloqué pour toujours");
         hold_walkers(&mut world, 0.05);
         assert!(speed(&world) > 0.0);
+    }
+
+    #[test]
+    fn a_walker_goes_around_a_parked_car() {
+        // Voiture garée en long, en travers, ou en biais sur le chemin, plus ou moins centrée.
+        for (angle, offset) in [
+            (0.0, 0.0),
+            (0.0, 0.8),
+            (90.0, 0.0),
+            (90.0, -1.5),
+            (35.0, 0.3),
+        ] {
+            let mut world = World::new();
+            world.spawn((
+                Transform3d {
+                    rotation: Vec3::new(0.0, angle, 0.0),
+                    ..Transform3d::from_xyz(offset, 0.0, -6.0)
+                },
+                VehicleState::default(),
+            ));
+            let walker = world
+                .spawn((
+                    Transform3d::from_xyz(0.0, 0.0, 0.0),
+                    NavAgent::default(),
+                    Animator {
+                        clip: "marche".to_owned(),
+                        time: 0.0,
+                        speed: 1.0,
+                        looping: true,
+                    },
+                    LivingPart {},
+                ))
+                .id();
+            let target = Vec2::new(0.0, -12.0);
+            let dt = 0.05;
+            let mut arrived = None;
+            for tick in 0..600 {
+                let mut t = world.get_mut::<Transform3d>(walker).unwrap();
+                let p = Vec2::new(t.translation.x, t.translation.z);
+                if p.distance(target) < 0.3 {
+                    arrived = Some(tick);
+                    break;
+                }
+                let dir = (target - p).normalize();
+                t.rotation.y = (-dir.x).atan2(-dir.y).to_degrees();
+                let step = dir * NavAgent::default().speed * dt;
+                t.translation.x += step.x;
+                t.translation.z += step.y;
+                hold_walkers(&mut world, dt);
+                let t = world.get::<Transform3d>(walker).unwrap();
+                let d = Vec2::new(t.translation.x - offset, t.translation.z + 6.0);
+                let yaw = f32::to_radians(angle);
+                let forward = Vec2::new(-yaw.sin(), -yaw.cos());
+                assert!(
+                    d.dot(forward).abs() > CAR_HALF.y - 0.1
+                        || d.perp_dot(forward).abs() > CAR_HALF.x - 0.1,
+                    "dans la voiture ({angle}°, {offset} m) : {d}"
+                );
+            }
+            // 12 m à 1,4 m/s : 8,6 s tout droit, quelques secondes de plus pour le détour.
+            assert!(
+                arrived.is_some_and(|tick| tick < 340),
+                "arrivée ({angle}°, {offset} m) : {arrived:?}"
+            );
+        }
     }
 }
