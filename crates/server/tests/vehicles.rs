@@ -229,9 +229,10 @@ fn hundred_vehicles_smooth_at_150_ms() {
                         centre[1] + fz * area[1] * 1.6,
                     )
                 } else {
-                    let angle = f64::from(ring) * std::f64::consts::TAU / 72.0;
+                    // Arc de 220° du côté opposé au lac.
+                    let angle = (f64::from(ring) / 72.0 - 0.5) * 220f64.to_radians();
                     ring += 1;
-                    let radius = 58.0 + fx * 10.0;
+                    let radius = 82.0 + fx * 16.0;
                     (angle.cos() * radius, angle.sin() * radius)
                 };
                 let out = ai.call(
