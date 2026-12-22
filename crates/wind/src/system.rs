@@ -14,8 +14,8 @@ use se_core::{Engine, FixedStep, SessionHooks};
 use se_ecs::{AttachedTo, EntityId, Environment, LivingSky, Transform3d, WindBlocker, WindSource};
 use se_liquid::LiquidReport;
 use se_physics::{
-    BodyKind, Collider3d, ColliderShape3d, ExternalForce3d, Physics3d, Physics3dConfig,
-    RigidBody3d, Scenery3d,
+    BodyKind, CharacterController, Collider3d, ColliderShape3d, ExternalForce3d, Physics3d,
+    Physics3dConfig, RigidBody3d, Scenery3d,
 };
 use serde::Serialize;
 
@@ -177,7 +177,9 @@ pub fn wind_step(
 ) {
     let started = Instant::now();
     refresh(world, environments, sources);
-    let Some(field) = world.get_resource::<WindField>().cloned() else {
+    let field = world.get_resource::<WindField>().cloned();
+    breathe(world, field.as_ref().filter(|f| !f.is_calm()));
+    let Some(field) = field else {
         return;
     };
     let Some(mut cache) = world.remove_resource::<WindCache>() else {
@@ -193,6 +195,24 @@ pub fn wind_step(
     cache.report.step_ms = started.elapsed().as_secs_f32() * 1000.0;
     world.insert_resource(cache.report);
     world.insert_resource(cache);
+}
+
+/// Donne à chaque personnage marcheur l'air qui l'entoure.
+fn breathe(world: &mut World, field: Option<&WindField>) {
+    if world.component_id::<CharacterController>().is_none() {
+        return;
+    }
+    let mut walkers =
+        world.query_filtered::<(&Transform3d, &mut CharacterController), Without<AttachedTo>>();
+    for (t, mut walker) in walkers.iter_mut(world) {
+        let height = walker.config.wind_height(walker.state.crouched);
+        let air = field
+            .filter(|_| walker.config.wind_area > 0.0)
+            .map_or(Vec3::ZERO, |f| f.at(t.translation + Vec3::Y * height));
+        if walker.input.air != air {
+            walker.input.air = air;
+        }
+    }
 }
 
 /// Met le champ à jour sans pousser les corps : monde miroir d'un client, partie en pause.

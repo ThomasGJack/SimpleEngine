@@ -290,6 +290,8 @@ const FOOT_UP: f32 = 6.0;
 const FOOT_DOWN: f32 = 3.0;
 /// Passes au plus pour accorder butées et décor avant d'afficher le corps.
 const SETTLE_PASSES: usize = 6;
+/// Part de sa prise au vent qu'un corps garde une fois couché.
+const LYING_AREA: f32 = 0.35;
 /// Durée d'immobilité avant d'être considéré au sol (s).
 const REST_TIME: f32 = 0.4;
 /// Au-delà, un corps qui n'arrive pas à s'immobiliser (sur un objet qui bouge) se relève (s).
@@ -775,6 +777,20 @@ impl Rig {
         world.bodies.get_mut(self.parts[k].body)
     }
 
+    /// Pousse chaque membre par la loi de la traînée. `area` : surface de traînée par kilo
+    /// (m²/kg), la même pour tous les membres.
+    fn blow(&self, world: &mut rp::PhysicsWorld, air: Vec3, area: f32, dt: f32) {
+        for k in 0..self.parts.len() {
+            if let Some(b) = self.body_mut(world, k) {
+                let v = gv(b.linvel());
+                let flow = air - v;
+                let rate = 0.5 * se_wind::AIR_DENSITY * area * flow.length() * dt;
+                // Pas implicite : un corps léger prend la vitesse du vent sans la dépasser.
+                b.set_linvel(rv(v + flow * (rate / (1.0 + rate))), true);
+            }
+        }
+    }
+
     fn part_pose(&self, world: &rp::PhysicsWorld, k: usize) -> (Vec3, Quat) {
         self.body(world, k)
             .map_or((Vec3::ZERO, Quat::IDENTITY), |b| {
@@ -1135,7 +1151,8 @@ impl Bones {
 /// Avance le ragdoll actif d'un tick `dt` (autorité seulement) : lit les os dans `physics`
 /// après son dernier pas, décide de l'état, règle les muscles du pas suivant. `targets` = pose
 /// animée (matrices monde par nœud) ; `root` = place du personnage ; `sim` = corps gardé entre
-/// les ticks (créé au besoin, retiré de `physics` quand il ne sert plus).
+/// les ticks (créé au besoin, retiré de `physics` quand il ne sert plus) ; `air` = vitesse du
+/// vent autour de lui (m/s).
 #[allow(clippy::too_many_arguments)]
 pub fn step(
     rag: &mut ActiveRagdoll,
@@ -1145,6 +1162,7 @@ pub fn step(
     root: Mat4,
     physics: &mut Physics3d,
     entity: Entity,
+    air: Vec3,
     dt: f32,
 ) -> StepOutcome {
     let n = skeleton.nodes.len();
@@ -1162,10 +1180,17 @@ pub fn step(
         .collect();
     let bones = Bones::find(skeleton);
     rag.timer += dt;
-    let push = Vec3::from(rag.push);
+    let stance = crate::gale::body_stance(rag.mass);
+    let mut push = Vec3::from(rag.push);
+    if rag.state == RagdollState::Standing {
+        // Une rafale plus forte que l'adhérence des semelles l'emporte.
+        push += stance.blow(Vec3::ZERO, Vec3::ZERO, air, true, dt);
+    }
     let trip = Vec3::from(rag.trip);
     rag.push = [0.0; 3];
     rag.trip = [0.0; 3];
+    // Couché, il offre bien moins de prise : seul un ouragan l'emporte.
+    let swept = stance.force(air).length() * LYING_AREA > stance.hold();
     let impulse = push.length_squared() > 1e-6 || trip.length_squared() > 1e-6;
     if sim.as_ref().is_some_and(|s| !s.is_alive(physics)) {
         *sim = None;
@@ -1281,7 +1306,7 @@ pub fn step(
     let target_pelvis = bones.pelvis.map_or(target_pos[0], |i| target_pos[i]);
     if rag.state != RagdollState::Down {
         rag.held.clear();
-    } else if !rag.held.is_empty() && rag.timer < rag.down_time && !impulse {
+    } else if !rag.held.is_empty() && rag.timer < rag.down_time && !impulse && !swept {
         // Au repos, le frottement tient tout : rien ne bouge tant que rien ne pousse le corps ni
         // ne lui retire son appui.
         let (_, carried) = s.0.center_of_mass(physics.rapier());
@@ -1511,6 +1536,15 @@ pub fn step(
     if impulse {
         let world = physics.rapier_mut();
         apply_impulses(&s.0, world, skeleton, &rag.push_bone, push, trip);
+    }
+    if air != Vec3::ZERO {
+        let exposed = if rag.state == RagdollState::Down {
+            LYING_AREA
+        } else {
+            1.0
+        };
+        let world = physics.rapier_mut();
+        s.0.blow(world, air, stance.area * exposed / stance.mass, dt);
     }
     prepare_step(
         rag,

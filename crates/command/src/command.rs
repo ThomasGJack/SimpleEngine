@@ -533,10 +533,14 @@ fn batch(
                 for inverse in inverses.into_iter().rev() {
                     let _ = inverse.apply(world, registry);
                 }
-                return Err(CommandError::Ecs(format!(
+                let message = format!(
                     "lot « {label} », commande n° {} sur {count} : {e} (lot annulé)",
                     index + 1
-                )));
+                );
+                return Err(match e {
+                    CommandError::Io(_) => CommandError::Io(message),
+                    _ => CommandError::Ecs(message),
+                });
             }
         }
     }

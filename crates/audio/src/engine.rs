@@ -6,11 +6,12 @@ use std::time::Duration;
 use kira::sound::FromFileError;
 use kira::sound::PlaybackState;
 use kira::sound::static_sound::{StaticSoundData, StaticSoundHandle};
-use kira::sound::streaming::{StreamingSoundData, StreamingSoundHandle};
+use kira::sound::streaming::StreamingSoundHandle;
 use kira::track::{MainTrackBuilder, SendTrackBuilder, SendTrackHandle, TrackBuilder, TrackHandle};
 use kira::{AudioManager, AudioManagerSettings, Capacities, Decibels, PlaybackRate, Tween};
 
 use crate::acoustics::{Ambience, Hearing, ReverbParams, reverb_preset};
+use crate::info::{load_sound, stream_sound};
 use crate::limiter::{LimiterBuilder, LimiterMeter, LimiterShared, db_to_gain, gain_to_db};
 use crate::mixer::{MixConfig, MixerConfig};
 use crate::output::{
@@ -729,10 +730,7 @@ impl AudioEngine {
         if let Some(data) = self.cache.get(path) {
             return Ok(data.clone());
         }
-        let data = StaticSoundData::from_file(path).map_err(|e| AudioError::Load {
-            path: path.to_path_buf(),
-            reason: e.to_string(),
-        })?;
+        let data = load_sound(path)?;
         self.cache.insert(path.to_path_buf(), data.clone());
         Ok(data)
     }
@@ -792,13 +790,7 @@ impl AudioEngine {
         path: &Path,
         fade_in: Option<Tween>,
     ) -> Result<MusicHandle, AudioError> {
-        let load_error = |e: FromFileError| AudioError::Load {
-            path: path.to_path_buf(),
-            reason: e.to_string(),
-        };
-        let mut data = StreamingSoundData::from_file(path)
-            .map_err(load_error)?
-            .loop_region(..);
+        let mut data = stream_sound(path)?.loop_region(..);
         if let Some(t) = fade_in {
             data = data.fade_in_tween(t);
         }

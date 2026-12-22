@@ -187,7 +187,7 @@ thiserror = "2"
 # tant que tous les systèmes sont actifs.
 bevy_ecs = { version = "0.20", default-features = false, features = ["std", "debug", "bevy_debug_stepping"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order", "raw_value"] }
+serde_json = { version = "1", features = ["arbitrary_precision", "float_roundtrip", "preserve_order", "raw_value"] }
 
 # Phase 4 : scripts Luau, hot reload
 mlua = { version = "0.12", features = ["luau", "send"] }
