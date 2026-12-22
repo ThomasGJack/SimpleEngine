@@ -669,6 +669,9 @@ fn sun_tint(world_pos: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(1.0);
 }
 
+// Demi-largeur du bord adouci d'une ombre à filtre simple (m).
+const SOFT_EDGE: f32 = 0.05;
+
 // Ombre lue dans les cartes en cascades, à partir de la couche `first`.
 fn cascade_shadow(world_pos: vec3<f32>, n: vec3<f32>, n_dot_l: f32, pixel: vec2<f32>, first: i32) -> f32 {
     let count = i32(lights.main_cam_pos.w);
@@ -709,7 +712,10 @@ fn cascade_shadow(world_pos: vec3<f32>, n: vec3<f32>, n_dot_l: f32, pixel: vec2<
     if lights.main_cam_fwd.w > 0.5 {
         return pcss(uv, depth, first + index, angle, range, texel, plane);
     }
-    return pcf(uv, depth, first + index, 1.0 + lights.shadow.y * 3.0, angle, plane);
+    // Bord adouci sur quelques texels, sans dépasser `SOFT_EDGE` : dans une carte grossière, il
+    // éclaircirait l'ombre jusque sous un objet bas. Un texel reste le minimum contre l'escalier.
+    let radius = clamp(SOFT_EDGE / texel, 1.0, 1.0 + lights.shadow.y * 3.0);
+    return pcf(uv, depth, first + index, radius, angle, plane);
 }
 
 // Ombre d'une lumière ponctuelle : face de la cubemap selon l'axe dominant.
