@@ -1,25 +1,21 @@
 # Contribuer
 
-SimpleEngine est un projet communautaire : les issues, idées, corrections et pull requests sont les bienvenues.
+SimpleEngine est un projet communautaire. Tu peux aider sans coder : essayer le moteur sur ta machine, traduire, améliorer ce wiki ou créer un petit jeu d'exemple.
+
+## Commencer
+
+1. Choisis une [tâche facile](https://github.com/ThomasGJack/SimpleEngine/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22). Il y en a aussi [sans code](https://github.com/ThomasGJack/SimpleEngine/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22sans%20code%22).
+2. Écris un commentaire dans l'issue pour dire que tu t'en occupes.
+3. Suis le [guide de contribution](https://github.com/ThomasGJack/SimpleEngine/blob/main/CONTRIBUTING.md) : il explique comment modifier un texte depuis le navigateur, préparer sa machine et envoyer son travail.
+
+Une question ? Demande dans l'issue ou sur [Discord](https://discord.gg/WWAdCtxHwz).
 
 ## Signaler
 
-- **Bug** ou **idée** : [ouvrir une issue](https://github.com/ThomasGJack/SimpleEngine/issues/new/choose) (des formulaires te guident).
+- **Bug**, **idée** ou **question** : [ouvrir une issue](https://github.com/ThomasGJack/SimpleEngine/issues/new/choose) (des formulaires te guident).
 - **Faille de sécurité** : [signalement privé](https://github.com/ThomasGJack/SimpleEngine/security/advisories/new), jamais dans une issue publique.
 
-## Proposer du code
-
-1. Fais un **fork** du dépôt.
-2. Crée une branche depuis `main` : `feat/<sujet>`, `fix/<sujet>` ou `docs/<sujet>`.
-3. Lis [`CLAUDE.md`](https://github.com/ThomasGJack/SimpleEngine/blob/main/CLAUDE.md) (règles d'architecture), [`INDEX.md`](https://github.com/ThomasGJack/SimpleEngine/blob/main/INDEX.md) (où est quoi) et [`ROADMAP.md`](https://github.com/ThomasGJack/SimpleEngine/blob/main/ROADMAP.md) (règles, vagues et phases à venir ; les phases terminées sont dans [`docs/roadmap-archive.md`](https://github.com/ThomasGJack/SimpleEngine/blob/main/docs/roadmap-archive.md)).
-4. Vérifie avant d'envoyer :
-   ```bash
-   cargo fmt
-   cargo clippy -- -D warnings
-   cargo test
-   ```
-5. Ajoute une ligne dans la section **Non publié** de `CHANGELOG.md`.
-6. Ouvre une pull request vers `main` : le modèle se remplit tout seul, la CI vérifie tout.
+## Après l'envoi
 
 La branche `main` est protégée : la CI doit être verte et c'est le mainteneur qui relit et fusionne. Détails : [`CONTRIBUTING.md`](https://github.com/ThomasGJack/SimpleEngine/blob/main/CONTRIBUTING.md) et [`docs/depot.md`](https://github.com/ThomasGJack/SimpleEngine/blob/main/docs/depot.md).
 
