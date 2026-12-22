@@ -355,7 +355,7 @@ impl Journey {
     ///
     /// # Errors
     /// Éditeur impossible à créer ; un échec du parcours est dans le [`Report`].
-    pub fn play(&self, dir: &Path) -> Result<(Report, HeadlessEditor), String> {
+    pub fn play(&self, dir: &Path) -> Result<(Report, Box<HeadlessEditor>), String> {
         let started = Instant::now();
         let mut player = Player::new(self, dir)?;
         let mut done = 0;
@@ -385,7 +385,8 @@ impl Journey {
 
 /// Éditeur en train de rejouer un parcours.
 struct Player {
-    editor: HeadlessEditor,
+    /// Sur le tas : sur la pile d'un fil, un éditeur entier ne laisse plus de place au rendu.
+    editor: Box<HeadlessEditor>,
     dir: PathBuf,
     /// Jeu déjà compilé, copié par le bouton « Build » au lieu d'attendre une compilation.
     runtime: Option<PathBuf>,
@@ -397,7 +398,7 @@ impl Player {
         let mut state =
             EditorState::new(dir.join("brouillon"), dir.join("mcp.toml")).map_err(debug)?;
         state.recent_file = dir.join("projets.json");
-        let mut editor = HeadlessEditor::new(state, WINDOW).map_err(debug)?;
+        let mut editor = Box::new(HeadlessEditor::new(state, WINDOW).map_err(debug)?);
         editor.ui.welcome.set_parent(dir);
         match &journey.project {
             Some(template) => {

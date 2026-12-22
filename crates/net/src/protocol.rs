@@ -63,8 +63,9 @@ pub struct AccountProof {
 /// 22 = phase 158 (élan donné par le vent dans l'état de marche) ;
 /// 23 = phase 113 (reste exact de la position du joueur, loin du centre du monde ;
 /// état du véhicule conduit jusqu'à 512 octets) ;
-/// 24 = phase 170 (`SpaceTrack`, objets connus de loin).
-pub const PROTOCOL_VERSION: u32 = 24;
+/// 24 = phase 167 (engins terrestres) ;
+/// 25 = phase 170 (`SpaceTrack`, objets connus de loin).
+pub const PROTOCOL_VERSION: u32 = 25;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
