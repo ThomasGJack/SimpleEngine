@@ -712,6 +712,37 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Réflexion IA",
         mcp: tools(&["get_script_flow"]),
     },
+    // Vies des habitants (phase 163)
+    EditorAction {
+        label: "(liste) choisir un habitant",
+        place: "Vies",
+        mcp: tools(&["lives_status", "lives_overview", "lives_facts"]),
+    },
+    EditorAction {
+        label: "Créer une ville",
+        place: "Vies",
+        mcp: tools(&["lives_town", "nav_build"]),
+    },
+    EditorAction {
+        label: "Terminer l'alerte",
+        place: "Vies",
+        mcp: tools(&["lives_end_alert"]),
+    },
+    EditorAction {
+        label: "Mettre le feu",
+        place: "Vies",
+        mcp: tools(&["lives_alert"]),
+    },
+    EditorAction {
+        label: "Couper le courant",
+        place: "Vies",
+        mcp: tools(&["lives_alert"]),
+    },
+    EditorAction {
+        label: "Réparer le lieu",
+        place: "Vies",
+        mcp: tools(&["lives_repair"]),
+    },
     // Instinct (phase 67)
     EditorAction {
         label: "(liste) choisir un cerveau",

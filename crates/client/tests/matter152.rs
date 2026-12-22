@@ -251,9 +251,20 @@ fn the_ai_reads_the_library_and_defines_its_own_material() {
     assert!(error.contains("adamantium"), "{error}");
 }
 
+/// Défaut n° 13 de `docs/lumiere.md` : la sonde de réflexion est posée au milieu de la scène,
+/// donc ici dans le cube, et le métal reflète sa propre couleur (écart de 0,15).
 #[test]
-fn metals_show_their_true_colour_on_a_capture() {
-    let mut s = Session::new("metals");
+#[ignore = "défaut connu, à corriger dans la phase 121"]
+fn metals_show_their_true_colour_in_high_quality() {
+    if let Some((_, worst)) = metal_colour_error("high") {
+        assert!(worst < 0.02, "écart de couleur {worst}");
+    }
+}
+
+/// Rapport de lumière de l'or et du cuivre à l'aluminium, au centre d'un cube brossé, comparé à
+/// celui de leurs couleurs. Rend la session et le plus grand écart ; `None` sans GPU.
+fn metal_colour_error(quality: &str) -> Option<(Session, f32)> {
+    let mut s = Session::new(&format!("metals-{quality}"));
     s.capturer = Some(Capturer::new(s.root.clone(), TextureFilter::Nearest));
     if let Err(e) = s.call("screenshot", json!({ "width": 64, "height": 64 })) {
         assert!(
@@ -261,11 +272,9 @@ fn metals_show_their_true_colour_on_a_capture() {
             "GPU requis (SE_REQUIRE_GPU=1) : {e}"
         );
         eprintln!("rendu ignoré : {e}");
-        return;
+        return None;
     }
-    // Préréglage fixe : celui par défaut dépend de la carte graphique, et les reflets des
-    // préréglages hauts ajoutent au métal la couleur de l'objet lui-même (phase 121).
-    s.json("set_render_quality", json!({ "quality": "low" }));
+    s.json("set_render_quality", json!({ "quality": quality }));
     s.create(json!({ "DirectionalLight": { "direction": [-0.4, -1.0, -0.6], "intensity": 3.0 } }));
     // Même cube, même place, même lumière : le rapport entre deux métaux ne dépend que de
     // leur couleur de réflexion, calculée depuis l'indice optique.
@@ -297,16 +306,27 @@ fn metals_show_their_true_colour_on_a_capture() {
         seen.push((name, color, center(&image)));
     }
     let (_, reference, reference_light) = seen[0];
+    let mut worst = 0.0_f32;
     for (name, color, light) in &seen[1..] {
         for k in 0..3 {
             let expected = color[k] / reference[k];
             let measured = light[k] / reference_light[k];
             println!("{name} canal {k} : attendu {expected:.3}, mesuré {measured:.3}");
-            assert!((measured - expected).abs() < 0.02, "{name} canal {k}");
+            worst = worst.max((measured - expected).abs());
         }
     }
     s.call("delete_entity", json!({ "id": id, "confirm": true }))
         .unwrap();
+    Some((s, worst))
+}
+
+#[test]
+fn metals_show_their_true_colour_on_a_capture() {
+    // Préréglage fixe : celui par défaut dépend de la carte graphique.
+    let Some((mut s, worst)) = metal_colour_error("low") else {
+        return;
+    };
+    assert!(worst < 0.02, "écart de couleur {worst}");
 
     let settings = json!({ "auto": true, "compensation": 0.0 });
     s.json(

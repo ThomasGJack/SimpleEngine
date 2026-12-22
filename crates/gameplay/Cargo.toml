@@ -12,15 +12,14 @@ se_ecs.workspace = true
 se_command.workspace = true
 se_script.workspace = true
 se_nav.workspace = true
+se_physics.workspace = true
 se_senses.workspace = true
 bevy_ecs.workspace = true
 glam.workspace = true
+se_brain.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-
-[dev-dependencies]
-se_physics.workspace = true
 
 [lints]
 workspace = true
