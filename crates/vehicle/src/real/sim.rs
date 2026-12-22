@@ -39,6 +39,8 @@ struct Demand {
     handbrake: bool,
     /// Couple de freinage demandé en plus à chaque roue (N·m), par le correcteur.
     correction: [f32; WHEELS],
+    /// Part des gaz que le correcteur laisse passer.
+    power: f32,
 }
 
 /// Masse actuelle, carburant compris (kg).
@@ -64,6 +66,7 @@ fn driver(
     input: MoveInput,
     local: Vec3,
     grip: f32,
+    peak: (f32, f32),
     dt: f32,
 ) -> Demand {
     let forward = -local.z;
@@ -83,31 +86,46 @@ fn driver(
     car.brake = approach(car.brake, brake, PEDAL_RATE);
     shift(p, car, forward.abs(), reverse, dt);
 
-    // Braquage : au clavier, pas plus que ce que les pneus avant peuvent tenir.
+    // Braquage au clavier : pas plus que ce que les pneus avant peuvent tenir.
     let speed = forward.abs().max(1.0);
-    let hold = (p.wheelbase * grip * GRAVITY / (speed * speed)).atan() + p.tyre_peak_angle;
-    let limit = p
-        .max_steer
-        .min(p.max_steer + (hold - p.max_steer) * p.steer_help);
-    let mut target = -f32::from(input.x) * limit.min(p.max_steer);
-    if forward > 5.0 {
-        // Contre-braquage : les roues avant suivent la trajectoire quand l'arrière part.
-        let drift = (-local.x).atan2(forward);
-        let past = (drift.abs() - 0.06).max(0.0) * drift.signum();
-        target += past * p.steer_help;
-    }
-    let target = target.clamp(-p.max_steer, p.max_steer);
+    let wish = -f32::from(input.x);
+    let swing = n.yaw_rate * p.wheelbase * 0.5;
+    // Direction du mouvement de chaque essieu, dans le sens du braquage.
+    let front_way = (swing - local.x).atan2(speed);
+    let rear_way = (-swing - local.x).atan2(speed);
+    // Part de dérive de l'arrière au-delà de ce qu'il tient, vers l'extérieur du virage.
+    let over = (-rear_way * wish / peak.1 - 0.6).max(0.0);
+    // Lacet au-delà de ce que l'adhérence permet de tenir à cette vitesse.
+    let rush = (n.yaw_rate * wish - 0.9 * grip * GRAVITY / speed).max(0.0);
+    let hold = (p.wheelbase * grip * GRAVITY / (speed * speed)).atan() + peak.0;
+    let slow = wish * hold.min(p.max_steer);
+    // Lancée : les roues avant travaillent à leur meilleure dérive par rapport à la route, et
+    // rendent la main (contre-braquage) dès que l'arrière décroche.
+    let fast = if input.x == 0 {
+        (front_way.abs() - 0.03).max(0.0).copysign(front_way)
+    } else {
+        front_way + wish * (peak.0 * (1.0 - over).max(-1.0) - (0.4 * rush).min(peak.0))
+    };
+    let quick = ((forward - 4.0) / 6.0).clamp(0.0, 1.0);
+    let helped = slow + (fast - slow) * quick;
+    let free = wish * p.max_steer;
+    let target =
+        (free + (helped - free) * p.steer_help.clamp(0.0, 1.0)).clamp(-p.max_steer, p.max_steer);
     n.steer = approach(n.steer, target, p.steer_rate);
 
-    // Correcteur de trajectoire : freine une roue quand la voiture tourne trop ou pas assez.
+    // Correcteur de trajectoire : freine une roue et réduit les gaz quand la voiture tourne
+    // trop, pas assez, ou que l'arrière dérive au-delà de son maximum.
     let mut correction = [0.0; WHEELS];
+    let mut power = 1.0;
     if p.stability_control > 0.0 && forward > 6.0 && !handbrake {
         let limit = grip * GRAVITY / speed;
         let wanted =
-            (forward * n.steer / (p.wheelbase + 0.003 * speed * speed) * 1.0).clamp(-limit, limit);
+            (forward * n.steer / (p.wheelbase + 0.003 * speed * speed)).clamp(-limit, limit);
         let excess = n.yaw_rate - wanted;
+        let drifts = (rear_way.abs() / peak.1 - 1.0).max(0.0);
         let spins = n.yaw_rate.abs() > wanted.abs() || n.yaw_rate * wanted < 0.0;
-        let error = (excess.abs() - 0.08).max(0.0);
+        let error = (excess.abs() - 0.08).max(0.0) + if spins { 0.3 * drifts } else { 0.0 };
+        power = (1.0 - p.stability_control * (3.0 * error + drifts)).clamp(0.0, 1.0);
         let torque = p.stability_control * error * 6.0 * p.mass * p.wheel_radius;
         // Lacet positif = à gauche. Survirage : roue avant extérieure ; sous-virage : roue
         // arrière intérieure.
@@ -124,6 +142,7 @@ fn driver(
         reverse,
         handbrake,
         correction,
+        power,
     }
 }
 
@@ -197,7 +216,9 @@ pub fn step(
 
     let grip = tyres.iter().flatten().map(|t| t.mu).sum::<f32>() / WHEELS as f32;
     let local = q.inverse() * s.velocity;
-    let demand = driver(p, &mut n, input, local, grip, dt);
+    let best = |i: usize| tyres[i].map_or(p.tyre_peak_angle, |t| t.peak_angle);
+    let peak = (best(0).min(best(1)), best(2).min(best(3)));
+    let demand = driver(p, &mut n, input, local, grip, peak, dt);
     let car = &mut n.car;
 
     let inertia = Vec3::new(
@@ -297,7 +318,7 @@ pub fn step(
         car.rpm = wheel_rpm.max(launch).min(p.redline_rpm * 1.05);
         let powered = car.shift <= 0.0 && !drowned && !empty;
         let mut torque = if powered {
-            car.gas * full_torque(p, car.rpm) * engine_health
+            car.gas * demand.power * full_torque(p, car.rpm) * engine_health
         } else {
             0.0
         };

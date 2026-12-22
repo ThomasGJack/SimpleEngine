@@ -11,13 +11,14 @@ use se_net::{Bot, MoveInput, Player, Replicated};
 use se_physics::{Physics3d, Physics3dConfig, install_physics3d};
 
 use crate::bots::ai_input;
+use crate::collide::vehicle_collisions;
 use crate::components::{
     ScriptedMotion, Seated, Seats, Vehicle, VehicleAi, VehicleControls, register_vehicle_components,
 };
 use crate::ground::GroundResource;
 use crate::physics::step;
 use crate::seats::{ensure_id, seat_transform};
-use crate::solid::{WorldGround, ensure_vehicle_bodies, mass, recoil};
+use crate::solid::{WorldGround, ensure_vehicle_bodies, recoil};
 use crate::state::VehicleState;
 
 /// Sous-pas maximal (en ticks) d'un véhicule lointain qui rattrape son retard.
@@ -43,7 +44,7 @@ pub fn apply_step(world: &mut World, entity: Entity, input: MoveInput, dt: f32) 
         .get_resource_mut::<Physics3d>()
         .map_or(Vec3::ZERO, |mut p| p.take_reaction(entity));
     if impulse != Vec3::ZERO {
-        state.velocity += recoil(state.velocity, impulse, mass(vehicle.kind()));
+        state.velocity += recoil(state.velocity, impulse, vehicle.params.mass());
         let limit = state.ground_speed();
         state.speed = state.speed.clamp(-limit, limit);
     }
@@ -136,6 +137,7 @@ pub fn vehicle_step_system(world: &mut World) {
             apply_step(world, entity, input, sub_dt);
         }
     }
+    vehicle_collisions(world, dt);
     place_passengers(world);
 }
 

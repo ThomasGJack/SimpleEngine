@@ -3,8 +3,8 @@
 //! [`step`] est la **seule** règle d'évolution d'un véhicule : le serveur l'applique
 //! (autorité) et le client du conducteur la rejoue pour prédire, avec les mêmes entrées, le
 //! même pas fixe et le même sol, donc le même résultat au bit près. Pas de hasard, pas de
-//! somme dépendante d'un ordre de parcours, pas d'interaction entre véhicules (chacun ne
-//! dépend que de son état, de son entrée et du sol).
+//! somme dépendante d'un ordre de parcours. Les chocs entre véhicules sont à part
+//! ([`crate::collide`]) : ici, chacun ne dépend que de son état, de son entrée et du sol.
 //!
 //! Modèles « cinématiques » maison, choisis pour la stabilité réseau plutôt que le réalisme :
 //! - voiture / moto : modèle bicyclette (lacet = v · tan(braquage) / empattement), dérive
@@ -26,6 +26,7 @@ use crate::controls::{
     BUTTON_THROTTLE_UP, BUTTON_YAW_LEFT, BUTTON_YAW_RIGHT,
 };
 use crate::ground::{AtLevel, Ground, water_depth};
+use crate::impact::hit_wall;
 use crate::params::{BoatParams, CarParams, HorseParams, MotoParams, PlaneParams, VehicleParams};
 use crate::real::RealCarParams;
 use crate::state::{FLAG_CRASHED, FLAG_EXHAUSTED, FLAG_GROUNDED, FLAG_IN_WATER, VehicleState};
@@ -127,7 +128,14 @@ fn stop_at_walls(
     if let Some((fraction, normal)) = ground.sweep(before.position + lead, delta, radius * 0.5) {
         next.position.x = before.position.x + delta.x * fraction;
         next.position.z = before.position.z + delta.z * fraction;
-        lose_speed_into(next, Vec2::new(normal.x, normal.z).normalize_or_zero());
+        let normal = Vec2::new(normal.x, normal.z).normalize_or_zero();
+        if let VehicleParams::RealCar(_) = params {
+            let nose = next.position + lead;
+            let at = Vec2::new(nose.x, nose.z) - normal * (radius * 0.5);
+            hit_wall(params, next, at, normal);
+        } else {
+            lose_speed_into(next, normal);
+        }
     }
 }
 
@@ -165,7 +173,12 @@ fn hit_walls(params: &VehicleParams, state: &mut VehicleState, ground: &dyn Grou
         }
         state.position.x += push.x;
         state.position.z += push.y;
-        lose_speed_into(state, push.normalize_or_zero());
+        let normal = push.normalize_or_zero();
+        if let VehicleParams::RealCar(_) = params {
+            hit_wall(params, state, at + push - normal * radius, normal);
+        } else {
+            lose_speed_into(state, normal);
+        }
     }
 }
 

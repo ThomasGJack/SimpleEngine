@@ -11,14 +11,18 @@
 //! - [`bots`] : bots conducteurs pour la charge.
 //! - [`ground`] : trait [`Ground`] (hauteur, normale, eau), à brancher sur le terrain.
 //! - [`solid`] : sol, murs et chocs dans le monde physique commun (phase 114).
+//! - [`real`] : voitures réalistes, pièce par pièce (phase 118).
+//! - [`collide`] / [`impact`] : chocs entre véhicules et contre le décor.
 //! - [`models`] : modèles `.glb` simples générés sans dépendance.
 
 pub mod bots;
+pub mod collide;
 pub mod components;
 pub mod controls;
 pub mod error;
 pub mod file;
 pub mod ground;
+pub mod impact;
 pub mod models;
 pub mod net;
 pub mod params;
@@ -31,6 +35,7 @@ pub mod surface;
 pub mod systems;
 
 pub use bots::{ai_input, bot_start};
+pub use collide::{VehicleHit, VehicleHits, vehicle_collisions};
 pub use components::{
     InputEdge, ScriptedMotion, Seated, Seats, Vehicle, VehicleAi, VehicleControls,
     register_vehicle_components, seat_offset,

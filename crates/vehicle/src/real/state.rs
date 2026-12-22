@@ -34,6 +34,8 @@ pub struct CarState {
     pub brake: f32,
     /// Temps restant du passage de vitesse (s).
     pub shift: f32,
+    /// Empressement du conducteur (0 à 1) : suit vite l'accélérateur, retombe en quelques secondes.
+    pub haste: f32,
     /// Carburant consommé (L) ou énergie consommée (kWh).
     pub fuel_used: f32,
     /// Eau sur la route (0 à 1), donnée par la météo du serveur.
@@ -60,6 +62,7 @@ impl Default for CarState {
             gas: 0.0,
             brake: 0.0,
             shift: 0.0,
+            haste: 0.0,
             fuel_used: 0.0,
             wet: 0.0,
             snow: 0.0,
@@ -69,7 +72,7 @@ impl Default for CarState {
     }
 }
 
-const FLOATS: usize = 2 + 4 * WHEELS + 4 + 7;
+const FLOATS: usize = 2 + 4 * WHEELS + 4 + 8;
 
 /// Taille de [`CarState::encode`] (octets).
 pub const CAR_STATE_BYTES: usize = FLOATS * 4 + 2;
@@ -94,6 +97,7 @@ impl CarState {
                 self.gas,
                 self.brake,
                 self.shift,
+                self.haste,
                 self.fuel_used,
                 self.wet,
                 self.snow,
@@ -133,6 +137,7 @@ impl CarState {
             gas: one(),
             brake: one(),
             shift: one(),
+            haste: one(),
             fuel_used: one(),
             wet: one(),
             snow: one(),
@@ -160,6 +165,7 @@ mod tests {
             gas: 0.75,
             brake: 0.25,
             shift: 0.05,
+            haste: 0.9,
             fuel_used: 12.5,
             wet: 0.6,
             snow: 0.1,

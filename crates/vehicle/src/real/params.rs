@@ -79,6 +79,8 @@ params_struct!(
         tyre_winter: 0.0,
         /// Pression à froid (bar).
         tyre_pressure: 2.4,
+        /// Pression à froid prévue par le constructeur (bar) : la meilleure adhérence.
+        tyre_best_pressure: 2.4,
         /// Température de meilleure adhérence (°C).
         tyre_best_temp: 65.0,
         /// Écart de température (°C) qui coûte 4 % d'adhérence.
@@ -395,6 +397,7 @@ impl RealCarParams {
                 tyre_softness: 0.3,
                 tyre_winter: 0.4,
                 tyre_pressure: 2.2,
+                tyre_best_pressure: 2.2,
                 tyre_peak_angle: 0.17,
                 rolling_resistance: 0.014,
                 disc_front: 10.0,
@@ -483,6 +486,7 @@ impl RealCarParams {
                 tyre_grip: 1.5,
                 tyre_softness: 1.0,
                 tyre_pressure: 1.9,
+                tyre_best_pressure: 1.9,
                 tyre_best_temp: 90.0,
                 tyre_temp_range: 35.0,
                 tyre_peak_angle: 0.1,
@@ -545,6 +549,7 @@ impl RealCarParams {
                 tyre_grip: 0.78,
                 tyre_softness: 0.1,
                 tyre_pressure: 7.5,
+                tyre_best_pressure: 7.5,
                 tyre_peak_angle: 0.26,
                 rolling_resistance: 0.02,
                 brake_force: 0.85,
@@ -666,6 +671,7 @@ impl RealCarParams {
             ("damper_rebound", self.damper_rebound, 0.0, 2.0),
             ("tyre_grip", self.tyre_grip, 0.1, 3.0),
             ("tyre_pressure", self.tyre_pressure, 0.5, 12.0),
+            ("tyre_best_pressure", self.tyre_best_pressure, 0.5, 12.0),
             ("tyre_peak_angle", self.tyre_peak_angle, 0.03, 0.6),
             ("tyre_peak_ratio", self.tyre_peak_ratio, 0.03, 0.6),
             ("disc_front", self.disc_front, 0.5, 200.0),

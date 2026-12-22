@@ -72,6 +72,10 @@ pub fn total_ratio(p: &RealCarParams, gear: i8) -> f32 {
 /// Boîte automatique : choisit le rapport d'après la vitesse de la voiture (pas des roues :
 /// un patinage ne fait pas passer la vitesse) et la pédale.
 pub fn shift(p: &RealCarParams, car: &mut CarState, speed: f32, reverse: bool, dt: f32) {
+    // Un conducteur pressé le reste quelques secondes : relâcher un instant ne fait pas
+    // passer la vitesse.
+    let rate = if car.gas > car.haste { 4.0 } else { 0.3 };
+    car.haste += (car.gas - car.haste).clamp(-rate * dt, rate * dt);
     if car.shift > 0.0 {
         car.shift = (car.shift - dt).max(0.0);
         return;
@@ -84,7 +88,7 @@ pub fn shift(p: &RealCarParams, car: &mut CarState, speed: f32, reverse: bool, d
     } else {
         let rpm = |gear: i8| speed.max(0.0) / p.wheel_radius * total_ratio(p, gear).abs() * RPM;
         // Pied au plancher : jusqu'à la zone rouge ; conduite douce : tôt.
-        let up = p.idle_rpm + (p.redline_rpm * 0.96 - p.idle_rpm) * (0.45 + 0.55 * car.gas);
+        let up = p.idle_rpm + (p.redline_rpm * 0.96 - p.idle_rpm) * (0.45 + 0.55 * car.haste);
         if car.gear < gear_count(p) && rpm(car.gear) > up {
             car.gear += 1;
         } else if car.gear > 1 && rpm(car.gear - 1) < 0.75 * up {

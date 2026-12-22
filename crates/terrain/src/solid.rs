@@ -89,6 +89,17 @@ impl TerrainSolids {
         })
     }
 
+    /// Couche dominante (`grass`, `road`…) du terrain sous (x, z), `None` sans terrain.
+    #[must_use]
+    pub fn layer_at(&self, x: f32, z: f32) -> Option<String> {
+        self.loaded.values().find_map(|l| match l.source.as_ref()? {
+            Source::Heights(t) if t.heights.contains(x, z) => {
+                Some(t.layers.dominant_at(&t.heights, x, z).to_owned())
+            }
+            _ => None,
+        })
+    }
+
     /// Met le décor solide de `physics` d'accord avec les entités `Terrain` de `world`.
     pub fn update(&mut self, world: &mut World, physics: &mut Physics3d) {
         let wanted: BTreeMap<Entity, String> = world

@@ -5,6 +5,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{With, Without};
 use bevy_ecs::world::World;
 use glam::{Quat, Vec2, Vec3};
+use se_ecs::RealMaterial;
 use se_physics::{
     BodyKind, Collider3d, ColliderShape3d, CollisionLayer, CollisionMask, Physics3d, QueryFilter3d,
     RayHit3d, RigidBody3d,
@@ -13,6 +14,7 @@ use se_physics::{
 use crate::components::Vehicle;
 use crate::ground::{Ground, GroundResource};
 use crate::params::{VehicleKind, VehicleParams};
+use crate::surface::Surface;
 
 /// Une surface dont la normale monte plus que cela se roule, les autres arrêtent.
 const WALKABLE_Y: f32 = 0.6;
@@ -28,6 +30,7 @@ const CLEARANCE: f32 = 0.1;
 /// Sol et murs du monde physique commun, vus par un véhicule. Là où il n'y a rien, le sol de
 /// repli ([`GroundResource`]) prend le relais, eau comprise.
 pub struct WorldGround<'a> {
+    world: &'a World,
     physics: Option<&'a Physics3d>,
     terrains: Option<&'a se_terrain::TerrainSolids>,
     base: GroundResource,
@@ -39,6 +42,7 @@ impl<'a> WorldGround<'a> {
     #[must_use]
     pub fn new(world: &'a World, vehicle: Option<Entity>) -> Self {
         Self {
+            world,
             physics: world.get_resource::<Physics3d>(),
             terrains: world.get_resource::<se_terrain::TerrainSolids>(),
             base: world
@@ -112,6 +116,23 @@ impl Ground for WorldGround<'_> {
         self.terrains
             .and_then(|t| t.water_at(x, z))
             .or_else(|| self.base.0.water_level(x, z))
+    }
+
+    fn surface(&self, x: f32, z: f32) -> Surface {
+        self.surface_from(x, z, DEPTH)
+    }
+
+    fn surface_from(&self, x: f32, z: f32, level: f32) -> Surface {
+        let hit = self.hit(x, z, level + STEP_UP, DEPTH, solid_layers());
+        let on_terrain = hit.is_none_or(|h| h.layer == CollisionLayer::Terrain);
+        if on_terrain {
+            if let Some(layer) = self.terrains.and_then(|t| t.layer_at(x, z)) {
+                return Surface::of_material(&layer).unwrap_or_default();
+            }
+        } else if let Some(material) = hit.and_then(|h| self.world.get::<RealMaterial>(h.entity)) {
+            return Surface::of_material(&material.material).unwrap_or_default();
+        }
+        self.base.0.surface_from(x, z, level)
     }
 
     fn push_out_from(&self, center: Vec2, radius: f32, level: f32) -> Vec2 {

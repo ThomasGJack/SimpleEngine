@@ -10,9 +10,9 @@ use super::state::AIR_TEMPERATURE;
 use crate::surface::SurfaceGrip;
 
 /// Température (°C) à laquelle un pneu éclate.
-pub const BURST_TEMPERATURE: f32 = 165.0;
+pub const BURST_TEMPERATURE: f32 = 180.0;
 /// Capacité thermique de la bande de roulement (J/K).
-const TREAD_HEAT: f32 = 5500.0;
+const TREAD_HEAT: f32 = 8000.0;
 /// Énergie de glissement (J) qui use un pneu ordinaire jusqu'à la corde.
 const WEAR_ENERGY: f32 = 4.0e7;
 
@@ -80,7 +80,8 @@ impl Tyre {
     ) -> Self {
         let pressure = hot_pressure(p.tyre_pressure, temperature);
         // Trop ou trop peu gonflé : moins de gomme au sol.
-        let gap = pressure / 2.5 - 1.0;
+        let inflated = pressure / (p.tyre_best_pressure * 1.1).max(0.1);
+        let gap = inflated - 1.0;
         let inflation = (1.0 - 0.25 * gap * gap).max(0.6);
         let worn = 1.0 - 0.2 * ((wear - 0.8) / 0.2).clamp(0.0, 1.0) - 0.3 * wear * wet;
         let float = ((speed / aquaplaning_speed(pressure) - 0.8) / 0.4).clamp(0.0, 1.0);
@@ -91,8 +92,8 @@ impl Tyre {
             * inflation
             * worn
             * water;
-        let soft = on.softness * (2.5 / pressure).clamp(0.3, 3.0).powf(0.3);
-        let mut rolling = p.rolling_resistance * on.rolling * (2.5 / pressure).clamp(0.3, 4.0);
+        let soft = on.softness * (1.0 / inflated).clamp(0.3, 3.0).powf(0.3);
+        let mut rolling = p.rolling_resistance * on.rolling * (1.0 / inflated).clamp(0.3, 4.0);
         let mut peak_angle = p.tyre_peak_angle * soft;
         if burst {
             mu *= 0.45;
@@ -233,7 +234,7 @@ mod tests {
         for _ in 0..200 {
             s = heat_and_wear(&p, s, 40_000.0, 200.0, 5.0, 0.0, 0.05);
         }
-        assert!(s.0 > 45.0 && s.1 > 0.0, "{s:?}");
+        assert!(s.0 > 40.0 && s.1 > 0.0, "{s:?}");
         for _ in 0..20_000 {
             s = heat_and_wear(&p, s, 0.0, 0.0, 20.0, 0.0, 0.05);
         }

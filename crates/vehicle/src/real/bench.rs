@@ -88,6 +88,8 @@ impl Bench {
         let mut s = initial_state(&params, &self.ground(), Vec2::ZERO, None, 0.0);
         s.car.wet = self.road.wet;
         s.car.snow = self.road.snow;
+        // Pneus déjà chauds, comme après quelques kilomètres.
+        s.car.tyre_temp = [self.params.tyre_best_temp; 4];
         s
     }
 
@@ -103,10 +105,12 @@ impl Bench {
         s.velocity = glam::Vec3::new(-sin * v, 0.0, -cos * v);
         s.speed = v;
         s.car.wheel_speed = [v / self.params.wheel_radius; 4];
+        s.car.haste = 1.0;
         for _ in 0..8 {
             super::engine::shift(&self.params, &mut s.car, v, false, 10.0);
         }
         s.car.shift = 0.0;
+        s.car.haste = 1.0;
         s
     }
 
@@ -185,10 +189,14 @@ impl Bench {
         for tick in 0..to {
             // Gaz par petites touches : la vitesse reste celle demandée.
             let throttle = i8::from(s.speed * 3.6 < kmh);
+            let old = Vec2::new(s.velocity.x, s.velocity.z);
             s = self.advance(&s, throttle, 1);
             if tick >= from {
-                speed += s.ground_speed();
-                lateral += s.ground_speed() * s.yaw_rate.abs();
+                // Vitesse à laquelle la trajectoire tourne, et non la voiture : un tête-à-queue
+                // n'est pas un virage.
+                let new = Vec2::new(s.velocity.x, s.velocity.z);
+                speed += new.length();
+                lateral += new.length() * old.angle_to(new).abs() / TICK;
             }
         }
         let n = (to - from) as f32;
