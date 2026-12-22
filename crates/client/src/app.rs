@@ -1128,6 +1128,7 @@ struct App {
     game_io: crate::game_io::GameIo,
     /// UI en jeu (écrans `.seui`, phase 56).
     game_ui: Option<crate::game_ui::GameUi>,
+    ime: crate::text_entry::ImeWindow,
     /// Greffe : navigateur de mods en jeu (ouvert par l'action « mods »).
     mod_browser: Option<crate::mod_browser::ModBrowser>,
     /// Phase 131 : souris cachée et gardée dans la fenêtre.
@@ -1238,6 +1239,7 @@ impl App {
             game_io,
             game_ui,
             player,
+            ime: crate::text_entry::ImeWindow::default(),
             mouse_captured: false,
             background: false,
             mouse_freed: false,
@@ -1586,6 +1588,7 @@ impl App {
         };
         let size = renderer.size();
         let labels = crate::hud::visible_labels(&mut self.engine);
+        self.hud.sync(&self.engine.world);
         let mut sprites = self.hud.sprites(&labels, renderer, camera, size)?;
         if let Some(ui) = &mut self.game_ui {
             sprites.extend(ui.sprites(&self.engine.world, renderer, camera, size)?);
@@ -1617,6 +1620,8 @@ impl App {
             self.last_reload_check = now;
             scene.reload_changed(r2d, renderer.gpu());
         }
+        r2d.color_matrix = crate::accessibility::color_matrix(&self.engine.world);
+        renderer.sprites_mut().color_matrix = r2d.color_matrix;
         let time = crate::view2d::scene_time(&self.engine);
         let script_view = se_script_api::camera::view_2d(&mut self.engine.world, alpha);
         let content = scene.collect(
@@ -1708,8 +1713,9 @@ impl App {
         let mut sprites =
             collect_sprites(&mut self.engine.world, alpha, &mut self.textures, &mut load)?;
         self.sprite_count = sprites.len();
-        // Phase 64 : filtre daltonisme du projet (assets/accessibility.toml, relu à chaud).
-        renderer.sprites_mut().color_matrix = self.game_io.accessibility.color_matrix();
+        // Phase 64 : filtre daltonisme du joueur ou du projet.
+        renderer.sprites_mut().color_matrix =
+            crate::accessibility::color_matrix(&self.engine.world);
         if !views.is_empty() {
             // Phase 131 : une vue par joueur.
             let rects: Vec<_> = views.iter().map(|(v, _)| v.rect).collect();
@@ -2316,6 +2322,11 @@ impl ApplicationHandler for App {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        if self.game_ui.is_some()
+            && crate::game_ui::GameUi::handle_text_event(&mut self.engine.world, &event)
+        {
+            return;
+        }
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => {
@@ -2417,6 +2428,8 @@ impl ApplicationHandler for App {
             ControlFlow::Poll
         });
         if let Some(window) = self.window.as_ref().filter(|_| !self.background) {
+            let caret = crate::game_ui::GameUi::caret(&self.engine.world);
+            self.ime.update(window, caret);
             window.request_redraw();
         }
     }

@@ -230,11 +230,7 @@ pub fn step(
     let demand = driver(p, &mut n, input, local, grip, peak, dt);
     let car = &mut n.car;
 
-    let inertia = Vec3::new(
-        p.length * p.length + p.height * p.height,
-        p.length * p.length + p.width * p.width,
-        p.width * p.width + p.height * p.height,
-    ) * (mass / 12.0);
+    let inertia = inertia(p, mass);
     let spring = |i: usize| {
         let f = if i < 2 { p.spring_front } else { p.spring_rear };
         let w = std::f32::consts::TAU * f;
@@ -600,10 +596,21 @@ fn hull(
     }
 }
 
+/// Inertie autour de X, Y et Z (kg·m²) : donnée, sinon celle d'une boîte.
+fn inertia(p: &RealCarParams, mass: f32) -> Vec3 {
+    let of_box = Vec3::new(
+        p.length * p.length + p.height * p.height,
+        p.length * p.length + p.width * p.width,
+        p.width * p.width + p.height * p.height,
+    ) * (mass / 12.0);
+    let given = Vec3::new(p.inertia_pitch, p.inertia_yaw, p.inertia_roll);
+    Vec3::select(given.cmpgt(Vec3::ZERO), given, of_box)
+}
+
 /// Inertie autour de la verticale (kg·m²).
 #[must_use]
 pub fn yaw_inertia(p: &RealCarParams, mass: f32) -> f32 {
-    mass / 12.0 * (p.length * p.length + p.width * p.width)
+    inertia(p, mass).y
 }
 
 /// Dégâts d'un choc : `change` est le changement de vitesse subi (m/s, à plat, dans le

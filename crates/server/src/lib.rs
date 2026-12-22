@@ -552,7 +552,14 @@ impl GameServer {
         }
         self.combat.equip_players(&mut self.engine.world);
         let step = self.engine.step().as_secs_f32();
-        self.social.tick(&mut self.net, &self.engine.world, step);
+        {
+            let sanctions = admin::lock(&self.admin.sanctions);
+            let now = se_admin::now_unix();
+            self.social
+                .tick(&mut self.net, &self.engine.world, step, |name, token| {
+                    sanctions.mute_of(name, token, now).is_some()
+                });
+        }
         // Phase 142 : un objet gagné est à l'abri avant que le joueur le voie.
         let changed = self.net.changed_sessions(&mut self.engine.world);
         if let Some(p) = &self.persistence {
@@ -667,7 +674,18 @@ impl GameServer {
             let event = self
                 .combat
                 .resolve(&mut self.engine.world, &request, self.net.tick());
-            self.net.send_combat_event(&event);
+            // Un tir refusé ne regarde que le tireur : diffusé, il suffirait d'en envoyer des
+            // milliers pour saturer la connexion des voisins.
+            let refused = self
+                .combat
+                .recent_shots()
+                .next_back()
+                .is_some_and(|shot| shot.verdict.refused());
+            if refused {
+                self.net.answer_shooter(request.client_id, &event);
+            } else {
+                self.net.send_combat_event(&event);
+            }
             if let Some(shot) = self.combat.recent_shots().next_back()
                 && shot
                     .verdict

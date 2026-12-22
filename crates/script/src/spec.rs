@@ -1196,6 +1196,10 @@ pub const API_MODULES: &[(&str, &str)] = &[
         "Électricité : brancher, couper, réparer, mesurer",
     ),
     (
+        "vehicle",
+        "Atelier de véhicules : créer, régler, réparer pièce par pièce",
+    ),
+    (
         "destruction",
         "Casse et corps mous : murs, vitres, caisses, objets déformables",
     ),

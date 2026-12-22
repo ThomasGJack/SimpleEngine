@@ -288,3 +288,126 @@ fn ai_imports_a_ready_made_options_menu() {
     assert!(!h.assets.join("ui/options.graphics.seui").exists());
     assert!(!h.assets.join("ui/options.controls.seui").exists());
 }
+
+#[test]
+fn theme_transition_and_map_by_mcp() {
+    let mut h = Harness::new("vivante");
+    // Thème : base et accent, puis annulation.
+    let out = h.ok(
+        "ui_set_theme",
+        json!({ "base": "midnight", "colors": { "accent": "#4fd1c5" } }),
+    );
+    assert_eq!(out["low_contrast"], json!([]), "{out}");
+    let accent = |h: &Harness| {
+        h.engine
+            .world
+            .get_non_send::<UiFlow>()
+            .unwrap()
+            .theme()
+            .accent
+    };
+    assert_eq!(accent(&h), se_ui::hex(0x4f_d1_c5, 1.0));
+    let out = h.ok(
+        "ui_set_theme",
+        json!({ "colors": { "text": "#202020" }, "panel_radius": 4 }),
+    );
+    assert!(!out["low_contrast"].as_array().unwrap().is_empty());
+    assert_eq!(out["theme"]["base"], "midnight");
+    let err = h
+        .call("ui_set_theme", json!({ "base": "rose" }))
+        .unwrap_err();
+    assert!(err.contains("parchment"), "{err}");
+    let err = h
+        .call("ui_set_theme", json!({ "colors": { "fond": "#000000" } }))
+        .unwrap_err();
+    assert!(err.contains("accent"), "{err}");
+    h.ok("undo", json!({}));
+    h.ok("undo", json!({}));
+    assert!(!h.assets.join("ui/theme.toml").exists());
+
+    // Minimap sans rien d'autre : l'écran est créé et ouvert ; rappeler l'outil la règle.
+    let out = h.ok("ui_add_minimap", json!({ "full_map": true }));
+    assert_eq!(out["created_screen"], true);
+    assert!(h.assets.join("ui/carte.seui").exists());
+    let list = h.ok("ui_list", json!({}));
+    assert_eq!(list["stack"], json!(["hud"]));
+    h.ok(
+        "ui_add_minimap",
+        json!({ "corner": "bottom_left", "range": 120, "rotate": false }),
+    );
+    let doc = h.ok("ui_get_screen", json!({ "screen": "hud" }));
+    let maps = doc["root"]["children"].as_array().unwrap();
+    assert_eq!(maps.len(), 1, "{doc}");
+    assert_eq!(maps[0]["value"], 120.0);
+    assert!(maps[0].get("top").is_none() && maps[0]["left"] == 20);
+    let err = h
+        .call("ui_add_minimap", json!({ "follow": "Personne" }))
+        .unwrap_err();
+    assert!(err.contains("Personne"), "{err}");
+
+    h.ok(
+        "ui_set_transition",
+        json!({ "screen": "hud", "kind": "slide_up", "seconds": 0.3 }),
+    );
+    let doc = h.ok("ui_get_screen", json!({ "screen": "hud" }));
+    assert_eq!(doc["transition"]["kind"], "slide_up");
+
+    // Repère et panneau : entités ordinaires, annulables.
+    let shop = h.ok(
+        "create_entity",
+        json!({ "components": { "Name": "Boulangerie", "Transform3d": { "translation": [4, 0, 2] } } }),
+    );
+    let id = shop["id"].clone();
+    let out = h.ok(
+        "add_map_marker",
+        json!({ "id": id, "label": "Boulangerie", "color": "#ff0000", "category": "shops" }),
+    );
+    assert_eq!(out["marker"]["color"], json!([1.0, 0.0, 0.0, 1.0]));
+    // Un second appel ne change que ce qu'il donne.
+    let out = h.ok("add_map_marker", json!({ "id": id, "edge": true }));
+    assert_eq!(out["marker"]["label"], "Boulangerie");
+    let panel = h.ok(
+        "add_world_panel",
+        json!({ "text": "Ouvert", "on": id, "above": 3 }),
+    );
+    assert_eq!(panel["panel"]["billboard"], true);
+    assert!(h.assets.join("ui/panneau_1.seui").exists());
+    h.ok("undo", json!({}));
+    assert!(!h.assets.join("ui/panneau_1.seui").exists());
+    let err = h
+        .call("add_world_panel", json!({ "text": "?" }))
+        .unwrap_err();
+    assert!(err.contains("position"), "{err}");
+    let err = h
+        .call(
+            "add_world_panel",
+            json!({ "screen": "absent", "position": [0, 1, 0] }),
+        )
+        .unwrap_err();
+    assert!(err.contains("carte"), "{err}");
+
+    // Accessibilité et sous-titres.
+    h.ok(
+        "set_accessibility",
+        json!({ "values": { "high_contrast": true } }),
+    );
+    let live = h
+        .engine
+        .world
+        .get_resource::<se_ui::AccessibilitySettings>()
+        .unwrap();
+    assert!(live.high_contrast);
+    h.ok("undo", json!({}));
+    assert!(!h.assets.join("accessibility.toml").exists());
+    h.ok(
+        "show_subtitle",
+        json!({ "text": "Le port est fermé.", "speaker": "Ana" }),
+    );
+    let subtitles = h.engine.world.get_resource::<se_ui::Subtitles>().unwrap();
+    assert_eq!(
+        subtitles
+            .visible(&se_ui::AccessibilitySettings::default())
+            .len(),
+        1
+    );
+}

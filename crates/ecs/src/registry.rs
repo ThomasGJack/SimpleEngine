@@ -242,6 +242,9 @@ impl ComponentRegistry {
         let _ = registry.register::<Tilemap>("Tilemap");
         let _ = registry.register::<Billboard>("Billboard");
         let _ = registry.register::<crate::UiLabel>("UiLabel");
+        // Phase 144 : repères de carte, écrans posés dans la scène.
+        let _ = registry.register::<crate::MapMarker>("MapMarker");
+        let _ = registry.register::<crate::WorldPanel>("WorldPanel");
         let _ = registry.register::<crate::PlayerView>("PlayerView");
         let _ = registry.register::<crate::Environment>("Environment");
         let _ = registry.register::<crate::Water>("Water");

@@ -85,6 +85,35 @@ pub use web::{WebAccess, WebTransportKind};
 
 /// Messages de module gardés par joueur en attendant que leur module les lise.
 const MAX_PENDING_EXTENSIONS: usize = 256;
+/// Messages fiables lus par joueur et par tick ; les suivants attendent dans son canal, dont la
+/// mémoire est bornée : qui en envoie sans arrêt se fait déconnecter.
+const MAX_RELIABLE_PER_TICK: u32 = 64;
+/// Tirs d'un joueur examinés par tick ; les suivants sont oubliés.
+const MAX_SHOTS_PER_TICK: u32 = 16;
+/// Trames de voix d'un joueur gardées par tick (une seconde de voix) ; les suivantes sont
+/// oubliées.
+const MAX_VOICE_PER_TICK: u32 = 50;
+
+/// Ce qu'un joueur a envoyé pendant le tick en cours.
+#[derive(Debug, Clone, Copy, Default)]
+struct Received {
+    tick: u32,
+    reliable: u32,
+    shots: u32,
+    voice: u32,
+}
+
+/// Texte d'un joueur sur une ligne, sans caractère de contrôle ni d'inversion du sens
+/// d'écriture : il finit dans la console du serveur et chez les autres joueurs.
+fn clean_line(text: &str, max: usize) -> String {
+    text.chars()
+        .map(|c| if c.is_whitespace() { ' ' } else { c })
+        .filter(|c| {
+            !c.is_control() && !matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        })
+        .take(max)
+        .collect()
+}
 
 /// Nom affichable : sans caractère de contrôle (un retour à la ligne fabriquerait de fausses
 /// lignes de journal) ni caractère invisible ou de sens d'écriture (deux noms identiques à
@@ -408,6 +437,7 @@ struct ClientSlot {
     state: SlotState,
     /// Phase 37 : compte vérifié de la connexion.
     account: Option<se_lobby::AccountId>,
+    received: Received,
     /// Dernier paquet reçu de cette connexion.
     heard: Instant,
 }
@@ -1333,6 +1363,7 @@ impl NetServer {
                                 since: Instant::now(),
                             },
                             account: None,
+                            received: Received::default(),
                             heard: Instant::now(),
                         },
                     );
@@ -1345,14 +1376,27 @@ impl NetServer {
         let ids: Vec<u64> = self.clients.keys().copied().collect();
         for client_id in ids {
             let mut heard = false;
-            while let Some(bytes) = self.server.receive_message(client_id, CHANNEL_RELIABLE) {
+            while self
+                .received(client_id)
+                .is_some_and(|r| r.reliable < MAX_RELIABLE_PER_TICK)
+            {
+                let Some(bytes) = self.server.receive_message(client_id, CHANNEL_RELIABLE) else {
+                    break;
+                };
+                if let Some(received) = self.received(client_id) {
+                    received.reliable += 1;
+                }
                 heard = true;
                 self.on_reliable(client_id, &bytes, world);
             }
             while let Some(bytes) = self.server.receive_message(client_id, CHANNEL_UNRELIABLE) {
                 heard = true;
                 if bytes.first() == Some(&crate::protocol::KIND_VOICE_UP) {
-                    if let Some(net_id) = self.playing_net_id(client_id) {
+                    let room = self.received(client_id).is_some_and(|r| {
+                        r.voice += 1;
+                        r.voice <= MAX_VOICE_PER_TICK
+                    });
+                    if room && let Some(net_id) = self.playing_net_id(client_id) {
                         self.social.voice.push((net_id, bytes[1..].to_vec()));
                     }
                 } else if let Ok(frame) = InputFrame::decode(&bytes) {
@@ -1626,6 +1670,19 @@ impl NetServer {
             .push(ServerEvent::Rejected { client_id, reason });
     }
 
+    /// Compte des messages d'une connexion, remis à zéro à chaque tick.
+    fn received(&mut self, client_id: u64) -> Option<&mut Received> {
+        let tick = self.tick;
+        let received = &mut self.clients.get_mut(&client_id)?.received;
+        if received.tick != tick {
+            *received = Received {
+                tick,
+                ..Received::default()
+            };
+        }
+        Some(received)
+    }
+
     fn on_reliable(&mut self, client_id: u64, bytes: &[u8], world: &mut World) {
         let playing = match self.clients.get(&client_id).map(|s| &s.state) {
             Some(SlotState::AwaitingHello { .. }) => None,
@@ -1646,6 +1703,13 @@ impl NetServer {
                     aim_height,
                     render_tick,
                 }) => {
+                    let room = self.received(client_id).is_some_and(|r| {
+                        r.shots += 1;
+                        r.shots <= MAX_SHOTS_PER_TICK
+                    });
+                    if !room {
+                        return;
+                    }
                     self.fire_requests.push(FireRequest {
                         shooter: net_id,
                         client_id,
@@ -1665,7 +1729,7 @@ impl NetServer {
                             name,
                             what: format!(
                                 "message de module « {} » refusé ({size} octets, {} au plus)",
-                                kind.chars().take(32).collect::<String>(),
+                                clean_line(&kind, 32),
                                 MAX_EXTENSION_BYTES
                             ),
                         }
@@ -1699,19 +1763,19 @@ impl NetServer {
                     net_id,
                     name,
                     token,
-                    command: command.chars().take(500).collect(),
+                    command: clean_line(&command, 500),
                 },
                 Ok(ClientMessage::Chat { text }) => ServerEvent::Chat {
                     client_id,
                     net_id,
                     name,
-                    text: text.chars().take(1000).collect(),
+                    text: clean_line(&text, 1000),
                 },
                 Ok(ClientMessage::Report { target, reason }) => ServerEvent::Report {
                     net_id,
                     name,
-                    target: target.chars().take(64).collect(),
-                    reason: reason.chars().take(300).collect(),
+                    target: clean_line(&target, 64),
+                    reason: clean_line(&reason, 300),
                 },
                 Ok(ClientMessage::Hello { .. }) => ServerEvent::Suspicious {
                     net_id,
@@ -1721,7 +1785,10 @@ impl NetServer {
                 Err(err) => ServerEvent::Suspicious {
                     net_id,
                     name,
-                    what: format!("message illisible ({} octets) : {err}", bytes.len()),
+                    what: clean_line(
+                        &format!("message illisible ({} octets) : {err}", bytes.len()),
+                        300,
+                    ),
                 },
             };
             self.events.push(event);
@@ -2898,6 +2965,11 @@ impl NetServer {
     /// Demandes de tir reçues depuis le dernier appel (phase 35).
     pub fn drain_fire_requests(&mut self) -> Vec<FireRequest> {
         std::mem::take(&mut self.fire_requests)
+    }
+
+    /// Envoie le résultat d'un tir refusé au seul tireur.
+    pub fn answer_shooter(&mut self, client_id: u64, event: &CombatEvent) {
+        self.send_reliable(client_id, &ServerMessage::Combat(event.clone()));
     }
 
     /// Envoie le résultat d'un tir au tireur et à tous les joueurs qui voient la cible ou

@@ -14,6 +14,7 @@ fn fs_final(in: FsIn) -> @location(0) vec4<f32> {
             + textureSampleLevel(src_tex, lin_sampler, in.uv + vec2<f32>(t.x, 0.0), 0.0).rgb;
         c = clamp(c + (c * 4.0 - n) * s * 0.25, vec3<f32>(0.0), vec3<f32>(post.jitter.w));
     }
+    c = for_player(c);
     if post.misc.y > 0.5 {
         c = srgb_to_linear(c);
     }

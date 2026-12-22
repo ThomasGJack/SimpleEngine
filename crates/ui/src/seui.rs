@@ -19,15 +19,23 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use taffy::prelude::*;
 
+use crate::LineEditor;
 use crate::UiError;
 use crate::draw::{Color, hex};
+use crate::map::MapLook;
 use crate::theme::Theme;
+use crate::transition::Transition;
 use crate::tree::{ButtonStyle, PanelStyle, TextStyle, Ui, UiValue, WidgetId};
 
 /// Version actuelle du format `.seui`.
 pub const SEUI_VERSION: u32 = 1;
 /// Extension des fichiers d'écran.
 pub const SEUI_EXTENSION: &str = "seui";
+
+/// Côté d'une minimap sans taille écrite (unités virtuelles).
+const MINIMAP_SIZE: f32 = 180.0;
+/// Portée d'une minimap sans valeur écrite (m).
+const MINIMAP_RANGE: f64 = 60.0;
 
 /// Un écran d'UI.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -46,6 +54,10 @@ pub struct ScreenDoc {
     /// Écran dessiné par-dessus le précédent (pause sur le HUD) au lieu de le remplacer.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub overlay: bool,
+    /// Apparition et disparition : `fade` (défaut), `none`, `slide_up`, `slide_down`,
+    /// `slide_left`, `slide_right`, `zoom`, ou `{ "kind": …, "seconds": … }`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transition: Option<Transition>,
     /// Préréglages : quand le choix `clé` prend la valeur `libellé`, les widgets listés reçoivent
     /// leur valeur d'un coup (ex. `options.graphics.preset` = « Bas » → ombres, distance…).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -71,12 +83,20 @@ pub enum NodeType {
     Slider,
     /// Sélecteur ‹ valeur ›.
     Choice,
+    /// Champ de texte d'une ligne (`text` : indication grisée, `value` : texte de départ,
+    /// `max` : nombre de lettres, `action` : lancée par Entrée).
+    Input,
     /// Barre de valeur (vie, progression).
     Bar,
     /// Emplacement d'inventaire.
     Slot,
     /// Grille d'emplacements.
     Slots,
+    /// Petite carte ronde qui suit le joueur (`value` : mètres du centre au bord, 60 par défaut).
+    Minimap,
+    /// Carte rectangulaire avec les noms des repères (`value` : mètres du centre au bord ;
+    /// absent ou 0 : le monde entier).
+    Map,
     /// Image PNG.
     Image,
     /// Ligne d'option : libellé + contrôle (`control`), surlignée au focus.
@@ -154,6 +174,16 @@ pub struct Node {
     /// Chemin d'une image (relatif aux assets).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
+    /// Entité au centre d'une carte (par son nom) ; absent : le joueur, sinon la caméra.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub follow: Option<String>,
+    /// Carte qui tourne pour garder le cap du joueur en haut (`minimap` : oui par défaut en
+    /// 3D ; `map` : nord en haut par défaut).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rotate: Option<bool>,
+    /// Cadre d'une carte : `round` ou `square`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shape: Option<String>,
     /// Contrôle d'un `setting`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub control: Option<Box<Node>>,
@@ -171,6 +201,10 @@ pub struct Node {
     /// Retour à la ligne automatique.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub wrap: bool,
+    /// Texte enrichi : `[b]gras[/b]`, `[u]souligné[/u]`, `[color=#f2782a]…[/color]`,
+    /// `[icon=ui/piece.png]` ; un crochet s'écrit `[[`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub rich: bool,
 
     // --- Mise en page (taffy) ---
     /// Largeur (nombre ou « 50% »).
@@ -252,7 +286,7 @@ impl ScreenDoc {
         let doc: Self = serde_json::from_str(text).map_err(|e| UiError::Screen {
             path: origin.to_owned(),
             reason: format!(
-                "{e} (types de nœud : panel, text, button, toggle, slider, choice, bar, slot, slots, image, setting, hints, radial)"
+                "{e} (types de nœud : panel, text, button, toggle, slider, choice, input, bar, slot, slots, image, setting, hints, radial)"
             ),
         })?;
         doc.validate(origin)?;
@@ -284,6 +318,9 @@ impl ScreenDoc {
                 "nom « {} » invalide : lettres, chiffres, « . », « _ », « - »",
                 self.name
             )));
+        }
+        if let Some(t) = &self.transition {
+            t.validate().map_err(err)?;
         }
         let theme = Theme::forge_doux();
         let mut ids = std::collections::HashSet::new();
@@ -325,6 +362,19 @@ impl ScreenDoc {
         let mut out = Vec::new();
         collect_ids(&self.root, &mut out);
         out
+    }
+
+    /// Nœud qui porte cet identifiant.
+    #[must_use]
+    pub fn node(&self, id: &str) -> Option<&Node> {
+        fn find<'a>(node: &'a Node, id: &str) -> Option<&'a Node> {
+            if node.id.as_deref() == Some(id) {
+                return Some(node);
+            }
+            let control = node.control.as_deref().and_then(|c| find(c, id));
+            control.or_else(|| node.children.iter().find_map(|c| find(c, id)))
+        }
+        find(&self.root, id)
     }
 }
 
@@ -582,9 +632,21 @@ impl Node {
 pub struct Bindings {
     /// (widget, valeur liée, maximum lié).
     pub entries: Vec<(WidgetId, String, Option<String>)>,
+    /// Cartes à remplir avec le monde.
+    pub maps: Vec<(WidgetId, MapSource)>,
 }
 
-/// Construit un écran dans `ui` (vidé d'abord). `stored` donne les valeurs mémorisées par identifiant.
+/// Ce qu'une carte montre du monde.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct MapSource {
+    /// Entité suivie, par son nom ; `None` : le joueur, sinon la caméra.
+    pub follow: Option<String>,
+    /// Tourne avec l'entité suivie ; `None` : oui dans un monde 3D.
+    pub rotate: Option<bool>,
+}
+
+/// Construit un écran dans `ui` (vidé d'abord). `stored` donne les valeurs mémorisées par identifiant ;
+/// `translate` traduit les textes écrits `@clé` (`@menu.play`).
 ///
 /// # Errors
 /// [`UiError::Screen`] si une couleur est invalide.
@@ -592,6 +654,7 @@ pub fn build_screen(
     ui: &mut Ui,
     doc: &ScreenDoc,
     stored: &dyn Fn(&str) -> Option<UiValue>,
+    translate: &dyn Fn(&str) -> Option<String>,
 ) -> Result<Bindings, UiError> {
     ui.clear();
     let theme = ui.theme().clone();
@@ -599,6 +662,7 @@ pub fn build_screen(
         ui,
         theme,
         stored,
+        translate,
         bindings: Bindings::default(),
         origin: doc.name.clone(),
     };
@@ -624,6 +688,7 @@ struct Builder<'a> {
     ui: &'a mut Ui,
     theme: Theme,
     stored: &'a dyn Fn(&str) -> Option<UiValue>,
+    translate: &'a dyn Fn(&str) -> Option<String>,
     bindings: Bindings,
     origin: String,
 }
@@ -635,6 +700,15 @@ impl Builder<'_> {
                 path: self.origin.clone(),
                 reason,
             })
+        })
+    }
+
+    /// Texte `@clé` traduit dans la langue du jeu ; une clé inconnue reste visible à l'écran.
+    fn translated(&self, text: Option<&String>) -> Option<String> {
+        text.map(|t| {
+            t.strip_prefix('@')
+                .and_then(|key| (self.translate)(key))
+                .unwrap_or_else(|| t.clone())
         })
     }
 
@@ -655,7 +729,7 @@ impl Builder<'_> {
     #[allow(clippy::too_many_lines)]
     fn node(&mut self, parent: WidgetId, node: &Node) -> Result<WidgetId, UiError> {
         let t = self.theme.clone();
-        let text = node.text.clone().unwrap_or_default();
+        let text = self.translated(node.text.as_ref()).unwrap_or_default();
         let w = match node.kind {
             NodeType::Panel => {
                 let mut style = PanelStyle::plain(node.layout());
@@ -678,6 +752,7 @@ impl Builder<'_> {
                 let mut style = TextStyle::new(node.size.unwrap_or(15.0))
                     .color(self.color(node.color.as_ref(), t.text)?);
                 style.wrap = node.wrap;
+                style.rich = node.rich;
                 let w = self.ui.text(parent, text, style);
                 if node.wrap {
                     self.ui.set_layout(w, node.layout());
@@ -732,8 +807,11 @@ impl Builder<'_> {
                     layout.inset = extra.inset;
                 }
                 self.ui.set_layout(b, layout);
-                self.ui
-                    .set_button_extra(b, node.action.clone(), node.hint.clone());
+                self.ui.set_button_extra(
+                    b,
+                    node.action.clone(),
+                    self.translated(node.hint.as_ref()),
+                );
                 b
             }
             NodeType::Toggle => {
@@ -762,6 +840,54 @@ impl Builder<'_> {
                     _ => 0,
                 };
                 self.ui.choice(parent, node.options.clone(), index)
+            }
+            NodeType::Input => {
+                let value = node.value.as_ref().and_then(Value::as_str).unwrap_or("");
+                let max = node
+                    .max
+                    .map_or(crate::DEFAULT_MAX_CHARS, |m| m.max(1.0) as usize);
+                let size = node.size.unwrap_or(15.0);
+                let w = self
+                    .ui
+                    .input(parent, LineEditor::new(value, max), text, size);
+                self.ui.set_input_action(w, node.action.clone());
+                w
+            }
+            NodeType::Minimap | NodeType::Map => {
+                let mini = node.kind == NodeType::Minimap;
+                let round = match node.shape.as_deref() {
+                    None => mini,
+                    Some("round") => true,
+                    Some("square") => false,
+                    Some(other) => {
+                        return Err(UiError::Screen {
+                            path: self.origin.clone(),
+                            reason: format!(
+                                "cadre de carte « {other} » inconnu ; cadres : round, square"
+                            ),
+                        });
+                    }
+                };
+                let range = node.value.as_ref().and_then(Value::as_f64);
+                let side = if mini { MINIMAP_SIZE } else { 0.0 };
+                let size = glam::Vec2::new(
+                    px(node.width.as_ref()).unwrap_or(side),
+                    px(node.height.as_ref()).unwrap_or(side),
+                );
+                let look = MapLook {
+                    round,
+                    labels: !mini,
+                };
+                let default = if mini { MINIMAP_RANGE } else { 0.0 };
+                let w = self.ui.map(parent, range.unwrap_or(default), look, size);
+                self.bindings.maps.push((
+                    w,
+                    MapSource {
+                        follow: node.follow.clone(),
+                        rotate: node.rotate.or((!mini).then_some(false)),
+                    },
+                ));
+                w
             }
             NodeType::Bar => {
                 let color = self.color(node.color.as_ref(), t.accent)?;
@@ -1032,6 +1158,7 @@ impl Builder<'_> {
                 }
                 if node.height.is_some() && node.kind != NodeType::Image {
                     layout.size.height = extra.size.height;
+                    layout.max_size.height = px(node.height.as_ref()).map_or_else(auto, length);
                 }
             }
             self.ui.set_layout(w, layout);

@@ -87,9 +87,11 @@ mod tools;
 mod trail;
 mod twod;
 mod ui;
+mod ui_world;
 mod upgrade;
 mod vehicle;
 mod wind;
+mod workshop;
 mod world;
 
 pub use asset_links::plan_command;

@@ -4,6 +4,7 @@
 //! frames et tags (→ clips) sont conservés.
 
 use std::io::Cursor;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use asefile::{AsepriteFile, LayerType};
 
@@ -18,6 +19,71 @@ pub fn import_aseprite(bytes: &[u8], file: &str) -> Result<SpriteDoc, PixelError
         file: file.to_owned(),
         reason,
     };
+    // `asefile` s'arrête net sur certains fichiers abîmés.
+    catch_unwind(AssertUnwindSafe(|| read(bytes, &bad)))
+        .unwrap_or_else(|_| Err(bad("contenu abîmé".to_owned())))
+}
+
+/// Pixels d'un calque ou d'un jeu de tuiles au plus (4096 × 4096).
+const MAX_PIXELS: u64 = 1 << 24;
+
+/// Vérifie les tailles annoncées avant de lire : `asefile` réserve la mémoire d'après elles, et
+/// un en-tête abîmé en demande 17 Go. Une structure illisible est laissée à `asefile`, qui sait
+/// la décrire.
+fn check_sizes(bytes: &[u8]) -> Result<(), String> {
+    let word = |at: usize| -> Option<u64> {
+        let b = bytes.get(at..at + 2)?;
+        Some(u64::from(u16::from_le_bytes([b[0], b[1]])))
+    };
+    let long = |at: usize| Some(word(at)? | word(at + 2)? << 16);
+    let too_big = |what: &str, pixels: u64| {
+        if pixels > MAX_PIXELS {
+            return Err(format!(
+                "{what} de {pixels} pixels ({MAX_PIXELS} au plus) : fichier abîmé"
+            ));
+        }
+        Ok(())
+    };
+    let mut frame = 128;
+    while let (Some(size), Some(old), Some(new)) = (long(frame), word(frame + 6), long(frame + 12))
+    {
+        let mut chunk = frame + 16;
+        for _ in 0..if new == 0 { old } else { new } {
+            let (Some(length), Some(kind)) = (long(chunk), word(chunk + 4)) else {
+                break;
+            };
+            if length < 6 || length > (bytes.len() - chunk) as u64 {
+                return Err("un bloc dépasse la fin du fichier".to_owned());
+            }
+            let data = chunk + 6;
+            match kind {
+                0x2005 => {
+                    if let (Some(w), Some(h)) = (word(data + 16), word(data + 18)) {
+                        too_big("calque", w * h)?;
+                    }
+                }
+                0x2023 => {
+                    if let (Some(count), Some(w), Some(h)) =
+                        (long(data + 8), word(data + 12), word(data + 14))
+                    {
+                        too_big("jeu de tuiles", count.saturating_mul(w * h))?;
+                    }
+                }
+                _ => {}
+            }
+            chunk += length as usize;
+        }
+        if size < 16 {
+            break;
+        }
+        // `asefile` lit la suite là où finit le dernier bloc.
+        frame = chunk;
+    }
+    Ok(())
+}
+
+fn read(bytes: &[u8], bad: &dyn Fn(String) -> PixelError) -> Result<SpriteDoc, PixelError> {
+    check_sizes(bytes).map_err(bad)?;
     let ase = AsepriteFile::read(Cursor::new(bytes))
         .map_err(|e| bad(format!("lecture Aseprite impossible : {e}")))?;
     let (w, h) = (
