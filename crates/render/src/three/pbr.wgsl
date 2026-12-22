@@ -69,7 +69,7 @@ struct Material {
     base_color: vec4<f32>,
     emissive: vec4<f32>,
     // x : metallic, y : roughness, z : 1 si texture de couleur. Avec des cartes, moyennes de
-    // la matière (captures de sondes).
+    // la matière (captures de sondes). w : grain du sol vu de près (`ground.wgsl`).
     params: vec4<f32>,
     // Cartes des modèles glTF (`fs_detail`). x : metallic, y : roughness, z : force du relief,
     // w : force de l'occlusion.
@@ -1071,6 +1071,7 @@ fn scene_out_lit(direct: vec3<f32>, sunlight: vec3<f32>, alpha: f32, n: vec3<f32
 //#surface
 
 //#pattern
+//#ground
 
 // Lumières ponctuelles directes. Avec Myriade (`clustered`), seulement celles à cubemap.
 fn mapped_point_lights(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView, clustered: bool) -> vec3<f32> {
@@ -1756,6 +1757,8 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
         if (extras & 16u) != 0u {
             apply_heat(&s, in.material_index, in.local_pos);
         }
+    } else if material.params.w > 0.0 {
+        grained_ground(&s, in.local_pos, footprint, material.params.w);
     }
     s = surface(s);
 

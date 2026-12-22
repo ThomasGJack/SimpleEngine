@@ -110,6 +110,9 @@ pub struct MaterialMaps {
     pub alpha: AlphaMode,
     /// Couleur affichée telle quelle, sans lumière (`KHR_materials_unlit`).
     pub unlit: bool,
+    /// Sol vu de près : grain fin calculé sans image (0 = aucun, 1 = terre ou herbe). Fichier
+    /// glTF : nombre `se_ground` dans les `extras` de la matière.
+    pub ground: f32,
 }
 
 impl Default for MaterialMaps {
@@ -128,6 +131,7 @@ impl Default for MaterialMaps {
             ior: 1.5,
             alpha: AlphaMode::Plain,
             unlit: false,
+            ground: 0.0,
         }
     }
 }
@@ -136,7 +140,12 @@ impl MaterialMaps {
     /// Cette matière demande le shader complet (cartes, vernis, verre, découpe).
     #[must_use]
     pub fn is_active(&self) -> bool {
-        *self != Self::default()
+        // Le grain du sol est dans tous les shaders : il n'en demande pas un plus lourd.
+        *self
+            != Self {
+                ground: self.ground,
+                ..Self::default()
+            }
     }
 
     /// Dessinée avec les objets transparents.

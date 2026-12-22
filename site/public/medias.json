@@ -56,5 +56,12 @@
       "legende": "Les arbres poussent, jaunissent et perdent leurs feuilles au fil des jours."
     }
   ],
-  "demos": []
+  "demos": [
+    {
+      "titre": "Casse-briques",
+      "texte": "Un petit jeu 2D complet, avec balles bonus et niveaux. Marche aussi sur les téléphones sans WebGPU.",
+      "url": "/toile/demos/?demo=briques&go=1",
+      "image": "/media/demos/demo-briques.jpg"
+    }
+  ]
 }

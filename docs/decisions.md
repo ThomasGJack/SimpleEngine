@@ -2289,6 +2289,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Verre (Vitrail) | Un carré de 2 × 2 pixels entièrement caché est jeté avant le calcul de la lumière | Le test se faisait après. Jeter par carré entier garde les dérivées, donc la même image |
 | Mélange du verre | Les fragments d'un pixel sont pris quatre par quatre, du plus proche au plus lointain, sans tableau trié | Un tableau est mis à zéro pour chaque pixel de l'écran, même sans rien de transparent |
 | Fil de rendu en ligne | Retard d'affichage seulement si la logique seule dépasse la moitié de la durée habituelle d'une image | La mesure comprenait l'attente de la carte graphique : le mode s'entretenait seul, sans une image de plus |
+| Sol vu de près | Grain calculé en mètres dans le repère du modèle, sur les matières de sol écrites par le moteur ou marquées `se_ground` | Le groupe de textures du shader est plein (16) ; une image plus fine sur 1 km pèserait des centaines de Mo ; chaque taille de grain s'efface avant de scintiller |
 | Rayon d'ombre | Objets opaques et transparents cherchés ensemble ; le détail n'est demandé que si le premier obstacle est du verre | Une surface au soleil, le cas courant, coûte un parcours au lieu de deux |
 
 ## Optimisations du lot 8 — 2026-12-22

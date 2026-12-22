@@ -741,7 +741,7 @@ impl Renderer3d {
         self.background.run(jobs);
     }
 
-    /// Phase 147 : dessine `frame` hors écran et attend le GPU. Les shaders sont ensuite
+    /// Phase 147 : dessine `frame` hors écran et attend le GPU. Tous les shaders sont ensuite
     /// compilés et les données envoyées : l'image suivante, à l'écran, ne fait plus attendre.
     ///
     /// # Errors
@@ -775,6 +775,10 @@ impl Renderer3d {
         self.select_view(0, 1);
         self.draw(gpu, &mut encoder, &view, size, frame)?;
         self.submit(gpu, encoder);
+        // Les matières que cette image n'a pas montrées : créées pendant le jeu, elles
+        // prendraient au téléphone le peu de cœurs qu'il a, et figeraient ses premières images.
+        self.start_background();
+        self.finish_pipelines();
         gpu.wait_idle()
     }
 

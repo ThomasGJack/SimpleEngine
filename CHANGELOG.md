@@ -11,6 +11,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Ajouté
 - **Des pales qui tournent.** Les rotors d'hélicoptère et les hélices d'avion, de bateau et de sous-marin tournent à l'écran selon le régime du moteur : arrêtés sans pilote, lancés en une seconde, freinés après la coupure, avec un disque flou à haut régime. C'est vrai pour les engins de l'atelier, l'avion par défaut et un modèle Blender dont l'objet s'appelle `rotor`, `rotor_queue` ou `helice`. En ligne, chaque joueur le voit sans donnée de plus sur le réseau.
+- **Sols nets de près.** Le terrain et la route des courses, et les terrains cuits par `terrain_bake`, gagnent un grain fin (touffes, terre, gravillons) calculé sans image : la leur n'a qu'un point tous les 0,4 à 1 m. Rien à refaire pour les jeux existants. Un modèle importé l'obtient avec le nombre `se_ground` (0 à 1) dans les propriétés de sa matière sous Blender.
 
 - **Démos du site** : cinq démos se jouent dans le navigateur, sans installation ni serveur
   (démolition, incendie et lance à eau, tempête, foule, casse-briques), au doigt, à la souris et au
@@ -333,6 +334,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Client en ligne plus léger.** À chaque image, il comparait tous les composants de tous les objets reçus et relisait leur position depuis leur texte. Il ne le fait plus que pour les objets qui changent.
 - **Pieds et corps au sol en ligne.** Chez les joueurs d'un serveur, un corps qui tombe ou un pied qui se pose cherchait un sol plat à hauteur du personnage : il trouve maintenant le vrai plancher, l'escalier ou le terrain. Les réglages `FootIk` et les cibles de l'aide à la visée (`AimTarget`) arrivent aussi aux joueurs.
 - **Android : jeu 3D lent à se fermer.** Quand le système fermait un jeu 3D, celui-ci attendait encore plusieurs secondes que la carte graphique finisse ses images ; il s'arrête maintenant dès que la partie est sauvegardée.
+- **Android : premières images figées.** Derrière la barre d'attente, le jeu ne préparait que les matières de la première image ; les autres se compilaient pendant la partie et pouvaient la figer plusieurs secondes sur un téléphone lent. Tout est prêt quand la barre disparaît. La fermeture du jeu ne passe plus non plus pour un plantage dans le journal du téléphone.
 - **Premier son sans à-coup.** Sous Windows, le premier son d'une partie figeait l'image jusqu'à une demi-seconde, le temps d'ouvrir la carte son ; elle s'ouvre maintenant à part, au lancement du jeu.
 - **Véhicules des autres sans à-coups.** Quand une image durait plus longtemps que prévu ou que la connexion faiblissait, le conducteur voyait les voitures et les avions des autres faire un bond en avant. Leur vitesse se mesure maintenant à l'horloge du serveur.
 - **Reprise après un gel du serveur.** Quand le serveur se figeait un court instant, l'écran des joueurs prenait plusieurs ticks d'avance et devinait les mouvements pendant trois secondes ; il attend maintenant le serveur en moins d'une seconde.
