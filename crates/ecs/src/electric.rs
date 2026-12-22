@@ -69,7 +69,7 @@ pub enum Device {
         watts: f32,
         /// À filament ou à DEL.
         #[serde(default)]
-        kind: LampKind,
+        kind: BulbKind,
     },
     /// Moteur. Il fait tourner la charnière (`Joints3d` avec un moteur) de l'entité.
     Motor {
@@ -197,7 +197,7 @@ impl Device {
 /// Genre de lampe.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum LampKind {
+pub enum BulbKind {
     /// À filament : baisse et rougit quand la tension baisse, grille quand elle monte.
     Filament,
     /// À DEL : même lumière tant que la tension suffit.

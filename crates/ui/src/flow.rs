@@ -581,12 +581,23 @@ impl UiFlow {
         true
     }
 
+    /// Un écran d'options livré avec le moteur s'ouvre même si le projet ne l'a pas importé.
+    fn add_builtin(&mut self, name: &str) -> Result<(), UiError> {
+        if !self.docs.contains_key(name)
+            && let Some(doc) = crate::templates::builtin(name)
+        {
+            self.insert(doc?)?;
+        }
+        Ok(())
+    }
+
     /// Empile un écran.
     ///
     /// # Errors
     /// [`UiError::UnknownScreen`].
     pub fn open(&mut self, name: &str) -> Result<(), UiError> {
         self.held = None;
+        self.add_builtin(name)?;
         let layer = self.build(name)?;
         self.enter(layer);
         Ok(())
@@ -647,6 +658,7 @@ impl UiFlow {
     /// [`UiError::UnknownScreen`].
     pub fn replace(&mut self, name: &str) -> Result<(), UiError> {
         self.held = None;
+        self.add_builtin(name)?;
         let layer = self.build(name)?;
         let old = self.layers.pop();
         self.leave(old);
@@ -660,6 +672,7 @@ impl UiFlow {
     /// [`UiError::UnknownScreen`].
     pub fn reset(&mut self, name: &str) -> Result<(), UiError> {
         self.held = None;
+        self.add_builtin(name)?;
         let layer = self.build(name)?;
         let old = self.layers.pop();
         self.layers.clear();

@@ -3,7 +3,8 @@
 // À chaque image (dans cet ordre) :
 //   1. `clear` + `splat` + `finalize` (seulement si la scène ou une cascade a bougé) :
 //      les champs de distance des modèles sont assemblés dans les volumes de la scène
-//      (clé atomique = distance quantifiée | couleur 565, le plus proche gagne) ;
+//      (clé atomique = distance quantifiée | n° du travail, le plus proche gagne ; `finalize`
+//      relit sa couleur et la lumière qu'il émet) ;
 //   2. `light` : cache monde — chaque voxel de surface reçoit, pour ses 6 faces, le soleil
 //      (rayon d'ombre), les lumières ponctuelles et la lumière indirecte des sondes ;
 //   3. `relocate` : les sondes coincées dans un mur sont poussées dehors (ou éteintes) ;
@@ -30,10 +31,16 @@
 @group(0) @binding(15) var<storage, read> rays_ro: array<vec4<f32>>;
 @group(0) @binding(16) var irr_out: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(17) var vis_out: texture_storage_2d<rgba16float, write>;
+// Lumière émise par la surface de chaque voxel (rgb9e5).
+@group(0) @binding(19) var emission_out: texture_storage_3d<r32uint, write>;
+@group(0) @binding(20) var emission_in: texture_3d<u32>;
 
 const VOXELS_PER_CASCADE: u32 = 131072u;
 const MAX_RAYS: u32 = 64u;
 const EMPTY_KEY: u32 = 0xFFFFFFFFu;
+// Clé : distance en 1/16 de voxel sur 11 bits, puis n° du travail sur 21 bits.
+const KEY_JOB_BITS: u32 = 21u;
+const KEY_MAX_DIST: f32 = 2046.0;
 
 struct Splat {
     // Monde → coordonnées continues du champ du modèle (en voxels du champ).
@@ -49,6 +56,8 @@ struct Splat {
     box_min: vec4<i32>,
     // xyz : taille de la boîte en voxels, w : premier voxel de ce travail (somme préfixe).
     box_size: vec4<i32>,
+    // rgb : lumière émise par toute la surface, w : premier mot du champ d'émission (0 : aucun).
+    emission: vec4<f32>,
 };
 
 //#lueur_trace
@@ -66,6 +75,83 @@ fn voxel_dirty(c: u32, v: vec3<i32>) -> bool {
 
 // --- 1. Assemblage de la scène ------------------------------------------------------------
 
+// Une face de voxel existe si la distance à la matière remonte au moins de cette part de voxel
+// en un demi-voxel dans son sens.
+const FACING: f32 = 0.25;
+
+// Faces du voxel qui portent une surface (un bit par face). La distance n'a pas de signe : elle
+// descend jusqu'à la surface puis remonte. 0 : on ne sait pas (creux d'un coin), toutes comptent.
+fn lueur_facing(p: vec3<f32>, center: f32, voxel: f32) -> u32 {
+    var bits = 0u;
+    for (var axis = 0; axis < 3; axis++) {
+        let half = lueur_axis(axis) * (0.5 * voxel);
+        let a = lueur_distance(p - half * 2.0).x;
+        let b = lueur_distance(p - half).x;
+        let c = lueur_distance(p + half).x;
+        let d = lueur_distance(p + half * 2.0).x;
+        let up = max(max(center - b, c - center), d - c);
+        let down = max(max(center - c, b - center), a - b);
+        if up >= FACING * voxel {
+            bits |= 1u << u32(axis);
+        }
+        if down >= FACING * voxel {
+            bits |= 8u << u32(axis);
+        }
+    }
+    return bits;
+}
+
+// Éclairement moyen, ombre comprise, d'une face de voxel par la lampe `i` : une lampe proche
+// change vite d'un bord à l'autre, elle est vue de quatre points.
+fn lueur_lamp_received(i: u32, p: vec3<f32>, n: vec3<f32>, voxel: f32) -> f32 {
+    let lamp = lueur.points[i * 2u];
+    let to = lamp.xyz - p;
+    let near = dot(to, to) < 36.0 * voxel * voxel;
+    let count = select(1u, 4u, near);
+    let t = n.yzx * (0.25 * voxel);
+    let b = n.zxy * (0.25 * voxel);
+    var sum = 0.0;
+    for (var k = 0u; k < count; k++) {
+        var q = p;
+        if near {
+            q += t * (f32(k & 1u) * 2.0 - 1.0) + b * (f32(k >> 1u) * 2.0 - 1.0);
+        }
+        let dist = distance(lamp.xyz, q);
+        if dist >= lamp.w || dist < 1e-3 {
+            continue;
+        }
+        let received = lueur_lamp(i, q, n, (lamp.xyz - q) / dist);
+        if received <= 0.0 {
+            continue;
+        }
+        let height = max(dot(n, lamp.xyz - q), 0.0);
+        let start = q + n * min(LAMP_RAY_START * voxel, 0.5 * height);
+        let l = lamp.xyz - start;
+        let far = length(l);
+        sum += received * lueur_shadow(start, l / max(far, 1e-4), max(far - LAMP_RAY_END * voxel - 0.02, 0.0), 32);
+    }
+    return sum / f32(count);
+}
+
+fn lamp_word(i: u32) -> f32 {
+    return lueur.lamp_rows[i / 4u][i % 4u];
+}
+
+// Éclairement de la lampe `i`, sans ombre ; son profil mesuré est moyenné autour de l'axe.
+fn lueur_lamp(i: u32, p: vec3<f32>, n: vec3<f32>, dir: vec3<f32>) -> f32 {
+    let shape = u32(lueur.points[i * 2u + 1u].w + 0.5);
+    var received = lamp_irradiance(shape, lueur.points[i * 2u], p, n);
+    if shape > 0u && received > 0.0 {
+        let x = acos(clamp(dot(-dir, lamp_shape(shape).axis), -1.0, 1.0)) / LAMP_PI * 15.0;
+        let k = min(u32(x), 14u);
+        let row = 24u + i * 4u;
+        let a = lueur.lamp_rows[row + k / 4u][k % 4u];
+        let b = lueur.lamp_rows[row + (k + 1u) / 4u][(k + 1u) % 4u];
+        received *= mix(a, b, x - f32(k));
+    }
+    return received;
+}
+
 @compute @workgroup_size(64)
 fn clear(@builtin(global_invocation_id) id: vec3<u32>) {
     let i = id.x;
@@ -80,10 +166,19 @@ fn clear(@builtin(global_invocation_id) id: vec3<u32>) {
     atomicStore(&keys[i], EMPTY_KEY);
 }
 
-fn field_word(s: Splat, v: vec3<i32>) -> u32 {
+// Position de `p` (monde) dans le champ du modèle, en voxels.
+fn field_position(s: Splat, p: vec3<f32>) -> vec3<f32> {
+    return (s.inv * vec4<f32>(p, 1.0)).xyz - vec3<f32>(0.5);
+}
+
+fn field_index(s: Splat, v: vec3<i32>) -> u32 {
     let d = vec3<i32>(s.dims.xyz);
     let c = clamp(v, vec3<i32>(0), d - vec3<i32>(1));
-    return mesh_fields[s.dims.w + u32(c.x + d.x * (c.y + d.y * c.z))];
+    return u32(c.x + d.x * (c.y + d.y * c.z));
+}
+
+fn field_word(s: Splat, v: vec3<i32>) -> u32 {
+    return mesh_fields[s.dims.w + field_index(s, v)];
 }
 
 fn field_dist(s: Splat, v: vec3<i32>) -> f32 {
@@ -118,7 +213,7 @@ fn splat(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) 
     }
     let voxel = lueur.cascades[c].w;
     let p = lueur.cascades[c].xyz + (vec3<f32>(v) + vec3<f32>(0.5)) * voxel;
-    let fp = (s.inv * vec4<f32>(p, 1.0)).xyz - vec3<f32>(0.5);
+    let fp = field_position(s, p);
     let dims = vec3<f32>(s.dims.xyz) - vec3<f32>(1.0);
     let g = clamp(fp, vec3<f32>(0.0), dims);
     let outside = length((s.fwd * vec4<f32>(fp - g, 0.0)).xyz);
@@ -131,17 +226,17 @@ fn splat(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) 
     let d11 = mix(field_dist(s, b + vec3<i32>(0, 1, 1)), field_dist(s, b + vec3<i32>(1, 1, 1)), f.x);
     let d_in = mix(mix(d00, d10, f.y), mix(d01, d11, f.y), f.z);
     // Intérieur : échelle minimale (borne basse sûre) ; extérieur : vraie distance en mètres.
-    let world = max(outside, d_in * s.scale_tint.x - outside);
+    let world = max(outside, d_in * abs(s.scale_tint.x) - outside);
     let stored = world / voxel - lueur.misc.x;
-    let enc = u32(clamp((stored + 4.0) * 16.0, 0.0, 65534.0));
-    let word = field_word(s, vec3<i32>(round(g)));
-    let rgb = vec3<f32>(f32(word & 255u), f32((word >> 8u) & 255u), f32((word >> 16u) & 255u)) / 255.0
-        * s.scale_tint.yzw;
-    let q = vec3<u32>(round(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * vec3<f32>(31.0, 63.0, 31.0)));
-    let key = (enc << 16u) | (q.x << 11u) | (q.y << 5u) | q.z;
+    let enc = u32(clamp((stored + 4.0) * 16.0, 0.0, KEY_MAX_DIST));
+    let key = (enc << KEY_JOB_BITS) | lo;
     let index = u32(c) * VOXELS_PER_CASCADE + u32(v.x + FIELD_X * (v.y + FIELD_Y * v.z));
     atomicMin(&keys[index], key);
 }
+
+// Part de la lumière que renvoie le reflet d'un non-métal, en moyenne sur toutes les directions
+// (`brdf.wgsl`, `spec_avg`).
+const DIELECTRIC_REFLECTED: f32 = 0.06;
 
 @compute @workgroup_size(4, 4, 4)
 fn finalize(@builtin(global_invocation_id) id: vec3<u32>) {
@@ -156,17 +251,42 @@ fn finalize(@builtin(global_invocation_id) id: vec3<u32>) {
     let voxel = lueur.cascades[c].w;
     let key = atomicLoad(&keys[c * VOXELS_PER_CASCADE + v.x + u32(FIELD_X) * (v.y + u32(FIELD_Y) * v.z)]);
     var out = vec4<f32>((lueur.misc.z - lueur.misc.x) * voxel, 0.0, 0.0, 0.0);
+    var emission = 0u;
     if key != EMPTY_KEY {
-        let d = (f32(key >> 16u) / 16.0 - 4.0) * voxel;
-        let rgb = vec3<f32>(f32((key >> 11u) & 31u) / 31.0, f32((key >> 5u) & 63u) / 63.0, f32(key & 31u) / 31.0);
-        out = vec4<f32>(d, rgb);
+        let d = (f32(key >> KEY_JOB_BITS) / 16.0 - 4.0) * voxel;
+        let s = splats[key & ((1u << KEY_JOB_BITS) - 1u)];
+        let p = lueur.cascades[c].xyz + (vec3<f32>(v) + vec3<f32>(0.5)) * voxel;
+        let cell = vec3<i32>(round(clamp(field_position(s, p), vec3<f32>(0.0), vec3<f32>(s.dims.xyz) - vec3<f32>(1.0))));
+        let word = field_word(s, cell);
+        // Taille négative : la couleur du matériau remplace celle du modèle.
+        let own = vec3<f32>(f32(word & 255u), f32((word >> 8u) & 255u), f32((word >> 16u) & 255u)) / 255.0;
+        let rgb = select(own, vec3<f32>(1.0), s.scale_tint.x < 0.0) * s.scale_tint.yzw;
+        let color = clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+        // Un non-métal renvoie aussi son reflet : sans lui, chaque rebond perdrait cette part.
+        // (Pour un métal, déjà clair, l'écart est négligeable.)
+        out = vec4<f32>(d, mix(color, vec3<f32>(1.0), DIELECTRIC_REFLECTED));
+        // Seuls les voxels de surface sont lus : inutile d'allumer l'air autour.
+        if d <= voxel * 1.5 {
+            let block = bitcast<u32>(s.emission.w);
+            if block != 0u {
+                emission = mesh_fields[block + field_index(s, cell)];
+            } else {
+                emission = lueur_pack_rgb9e5(s.emission.rgb);
+            }
+        }
     }
     textureStore(field_out, vec3<i32>(id), out);
+    textureStore(emission_out, vec3<i32>(id), vec4<u32>(emission));
 }
 
 // --- 2. Cache monde -----------------------------------------------------------------------
 
 const GATHER_RAYS: i32 = 6;
+
+// Lumière émise par la surface du voxel (texel du champ).
+fn voxel_emission(texel: vec3<i32>) -> vec3<f32> {
+    return lueur_unpack_rgb9e5(textureLoad(emission_in, texel, 0).r);
+}
 
 // Irradiance mesurée sur place : rayons répartis selon le cosinus autour de `n`. Toujours les
 // mêmes directions : pas de scintillement. Au point touché, le cache monde est en cours
@@ -183,16 +303,21 @@ fn lueur_gather(origin: vec3<f32>, n: vec3<f32>, far: f32, steps: i32) -> vec3<f
         let phi = 2.39996323 * f32(i);
         let r = sqrt(r2);
         let dir = t0 * (r * cos(phi)) + t1 * (r * sin(phi)) + n * sqrt(1.0 - r2);
-        let t = lueur_trace(origin, dir, far, steps);
+        let t = lueur_trace_outside(origin, dir, far, steps);
+        if t < -1.5 {
+            count -= 1.0;
+            continue;
+        }
         if t < 0.0 {
             sum += lueur_sky(dir);
             continue;
         }
+        let emitted = hit_emission;
         let hit = origin + dir * t;
         let c = lueur_cascade_at(hit, 0.5);
         // Hors des volumes : ciel atténué, comme dans `trace`.
         if c < 0 {
-            sum += lueur_sky(dir) * 0.25;
+            sum += lueur_sky(dir) * 0.25 + emitted;
             continue;
         }
         // Contact immédiat (champ grossier : le départ touche déjà la surface épaissie) : ce
@@ -229,7 +354,7 @@ fn lueur_gather(origin: vec3<f32>, n: vec3<f32>, far: f32, steps: i32) -> vec3<f
         if lueur.sun_dir.w > 0.5 && ndl > 0.0 {
             e += lueur.sun_color.rgb * ndl * lueur_shadow(base, to_sun, far, steps);
         }
-        sum += albedo * e / LUEUR_PI;
+        sum += albedo * e / LUEUR_PI + emitted + voxel_emission(vec3<i32>(v.x, v.y + FIELD_Y * c, v.z)) * EMISSION_IN_CACHE;
     }
     return sum / max(count, 1.0) * LUEUR_PI;
 }
@@ -259,22 +384,26 @@ fn light(@builtin(global_invocation_id) id: vec3<u32>) {
     let field = textureLoad(lueur_field, vec3<i32>(id), 0);
     if field.r > voxel * 1.5 {
         for (var face = 0; face < 6; face++) {
-            textureStore(cache_out, lueur_cache_texel(c, v, face), vec4<u32>(0u));
+            textureStore(cache_out, lueur_cache_texel(c, v, face), vec4<u32>(LUEUR_BURIED));
             textureStore(cache_out, lueur_cache_texel(c, v, face + 6), vec4<u32>(LUEUR_BURIED));
         }
         return;
     }
     let albedo = min(field.gba, vec3<f32>(0.9));
+    let emission = voxel_emission(vec3<i32>(id));
     let p = lueur.cascades[c].xyz + (vec3<f32>(v) + vec3<f32>(0.5)) * voxel;
     let to_sun = -normalize(lueur.sun_dir.xyz);
     let far = length(lueur_extent(lueur_cascade_count() - 1));
     let steps = i32(lueur.misc.w);
+    let facing = lueur_facing(p, field.r, voxel);
     for (var face = 0; face < 6; face++) {
         let n = lueur_axis(face);
         let start = p + n * voxel;
         // Face enfouie (dans un mur, un sol) : personne ne la voit, et la lumière d'en
         // face (de l'autre côté du mur) fuirait par elle. Marquée pour être ignorée.
-        if lueur_distance(start).x < -voxel * 0.25 {
+        // De même pour les côtés d'un sol : cette face sombre assombrirait les rebonds.
+        let ahead = lueur_distance(start).x;
+        if ahead < -voxel * 0.25 || (facing != 0u && (facing & (1u << u32(face))) == 0u) {
             textureStore(cache_out, lueur_cache_texel(c, v, face), vec4<u32>(LUEUR_BURIED));
             textureStore(cache_out, lueur_cache_texel(c, v, face + 6), vec4<u32>(LUEUR_BURIED));
             continue;
@@ -284,24 +413,17 @@ fn light(@builtin(global_invocation_id) id: vec3<u32>) {
         if lueur.sun_dir.w > 0.5 && ndl > 0.0 {
             e += lueur.sun_color.rgb * ndl * lueur_shadow(start, to_sun, far, steps);
         }
+        // Lampes : reçues sur la surface elle-même, pas au centre du voxel (une applique est à
+        // quelques centimètres de son mur).
+        // Cherchée depuis l'air : le centre du voxel peut être derrière un mur mince.
+        let on_surface = start - n * clamp(ahead + lueur.misc.x * voxel, 0.0, 1.5 * voxel);
         for (var i = 0u; i < lueur.frame.z; i++) {
-            let pos = lueur.points[i * 2u];
-            let l = pos.xyz - p;
-            let dist = length(l);
-            if dist >= pos.w || dist < 1e-3 {
-                continue;
-            }
-            let dir = l / dist;
-            let pdl = dot(n, dir);
-            if pdl <= 0.0 {
-                continue;
-            }
-            let atten = light_falloff(dist * dist, pos.w);
-            let vis = lueur_shadow(start, dir, max(dist - voxel, 0.0), 32);
-            e += lueur.points[i * 2u + 1u].rgb * atten * pdl * vis;
+            e += lueur.points[i * 2u + 1u].rgb * lueur_lamp_received(i, on_surface, n, voxel);
         }
         // Lumière indirecte (image précédente) : un rebond de plus à chaque image.
-        var irr = lueur_irradiance(p + n * voxel * 0.5, n, n, 0.0);
+        // Mesurée devant la surface : le centre du voxel peut être dans le mur, où le test de
+        // segment laisserait passer des sondes de l'autre côté.
+        var irr = lueur_irradiance(on_surface + n * voxel * 0.25, n, n, 0.0);
         if irr.r + irr.g + irr.b <= 0.0 {
             // Aucune sonde ne voit cette face (ruelle plus étroite que l'écart des sondes,
             // bord des volumes) : sans rien, elle resterait noire. Quelques rayons d'ici.
@@ -309,7 +431,7 @@ fn light(@builtin(global_invocation_id) id: vec3<u32>) {
         }
         e += irr.rgb;
         textureStore(cache_out, lueur_cache_texel(c, v, face + 6), vec4<u32>(lueur_pack_rgb9e5(irr.rgb)));
-        let radiance = albedo * e / LUEUR_PI;
+        let radiance = albedo * e / LUEUR_PI + emission * EMISSION_IN_CACHE;
         textureStore(cache_out, lueur_cache_texel(c, v, face), vec4<u32>(lueur_pack_rgb9e5(radiance)));
     }
 }
@@ -430,13 +552,13 @@ fn trace(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) 
     let t = lueur_trace(origin, dir, far, i32(lueur.misc.w));
     var out = vec4<f32>(lueur_sky(dir), 1e4);
     if t >= 0.0 {
-        let hit = origin + dir * (t + lueur_voxel(c) * 0.5);
+        let hit = origin + dir * (t + lueur_voxel(c) * HIT_DEPTH);
         // Touché hors des volumes (RT matériel seulement) : pas de cache, ciel atténué.
         var radiance = lueur_sky(dir) * 0.25;
         if lueur_cascade_at(hit, 0.0) >= 0 {
             radiance = lueur_cache_radiance(hit, dir);
         }
-        out = vec4<f32>(radiance, t);
+        out = vec4<f32>(radiance + hit_emission, t);
     }
     if ray < rays {
         rays_rw[u32(index) * MAX_RAYS + ray] = out;

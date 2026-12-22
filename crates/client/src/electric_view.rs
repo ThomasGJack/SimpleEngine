@@ -6,7 +6,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{Or, With};
 use bevy_ecs::world::World;
 use glam::{Mat4, Quat, Vec3};
-use se_ecs::{Bolt, Cable, Device, Electric, EntityId, LampKind, Model3d, Power, Transform3d};
+use se_ecs::{Bolt, BulbKind, Cable, Device, Electric, EntityId, Model3d, Power, Transform3d};
 use se_render::{HEAT_POINTS, HeatLook, MaterialOverride, ModelId, ModelInstance, PointLight};
 
 /// Morceaux dessinés pour un câble qui pend.
@@ -28,7 +28,7 @@ pub(crate) fn lamp_light(electric: Option<&Electric>, power: Option<&Power>) -> 
     if level <= 0.0 {
         return Some(Vec3::ZERO);
     }
-    if kind == LampKind::Led {
+    if kind == BulbKind::Led {
         return Some(Vec3::splat(level));
     }
     // La lumière suit la tension puissance 3,4 et la température, puissance 0,42 : un filament
@@ -268,6 +268,7 @@ fn strike(
         intensity: 4000.0 * bright * strong,
         range: 200.0,
         shadows: true,
+        ..PointLight::default()
     });
 }
 
@@ -292,13 +293,13 @@ mod tests {
             level,
             ..Power::default()
         };
-        let full = lamp_light(Some(&lamp(LampKind::Filament)), Some(&power(1.0))).unwrap();
+        let full = lamp_light(Some(&lamp(BulbKind::Filament)), Some(&power(1.0))).unwrap();
         assert!((full - Vec3::ONE).length() < 1e-3, "{full}");
-        let dim = lamp_light(Some(&lamp(LampKind::Filament)), Some(&power(0.05))).unwrap();
+        let dim = lamp_light(Some(&lamp(BulbKind::Filament)), Some(&power(0.05))).unwrap();
         assert!(dim.x > 2.0 * dim.z, "{dim}");
-        let led = lamp_light(Some(&lamp(LampKind::Led)), Some(&power(0.5))).unwrap();
+        let led = lamp_light(Some(&lamp(BulbKind::Led)), Some(&power(0.5))).unwrap();
         assert_eq!(led, Vec3::splat(0.5));
-        assert_eq!(lamp_light(Some(&lamp(LampKind::Led)), None), None);
+        assert_eq!(lamp_light(Some(&lamp(BulbKind::Led)), None), None);
     }
 
     #[test]

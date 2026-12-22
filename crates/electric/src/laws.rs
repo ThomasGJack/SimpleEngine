@@ -1,6 +1,6 @@
 //! Lois des appareils : ce qui relie tension, courant, chaleur et temps.
 
-use se_ecs::{Device, LampKind};
+use se_ecs::{BulbKind, Device};
 
 /// Conductance (S) d'un contact ouvert ou d'un isolant : presque rien, jamais zéro.
 pub const OPEN: f64 = 1e-10;
@@ -104,7 +104,7 @@ pub fn load_conductance(device: &Device, volts: f64, on: bool) -> f64 {
         Device::Lamp {
             volts: rated,
             watts,
-            kind: LampKind::Filament,
+            kind: BulbKind::Filament,
         } => {
             // Courant proportionnel à la tension puissance 0,55 : le filament chaud résiste plus.
             let ratio = (volts.abs() / f64::from(rated)).max(0.02);
@@ -113,7 +113,7 @@ pub fn load_conductance(device: &Device, volts: f64, on: bool) -> f64 {
         Device::Lamp {
             volts: rated,
             watts,
-            kind: LampKind::Led,
+            kind: BulbKind::Led,
         }
         | Device::Appliance {
             volts: rated,
@@ -137,13 +137,13 @@ pub fn load_conductance(device: &Device, volts: f64, on: bool) -> f64 {
 
 /// Lumière d'une lampe rapportée à celle prévue.
 #[must_use]
-pub fn lamp_light(volts: f64, rated: f32, kind: LampKind, on: bool) -> f64 {
+pub fn lamp_light(volts: f64, rated: f32, kind: BulbKind, on: bool) -> f64 {
     match kind {
-        LampKind::Filament => {
+        BulbKind::Filament => {
             let light = (volts.abs() / f64::from(rated)).powf(3.4);
             if light < 1e-3 { 0.0 } else { light.min(4.0) }
         }
-        LampKind::Led => f64::from(u8::from(on)),
+        BulbKind::Led => f64::from(u8::from(on)),
     }
 }
 

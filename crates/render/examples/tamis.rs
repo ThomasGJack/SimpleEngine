@@ -452,6 +452,7 @@ fn main() -> Result<()> {
             intensity: 20.0,
             range: 12.0,
             shadows: true,
+            ..PointLight::default()
         })
         .collect();
     let upscaling = match (value("--fsr"), value("--taau")) {

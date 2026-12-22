@@ -223,6 +223,9 @@ struct LiquidOut {
     // w = 2, au-delà de toute rugosité : le post-traitement n'ajoute ni reflet d'écran, ni
     // occlusion, ni ombre de contact à une surface qui ne fait que refléter et transmettre.
     @location(1) normal: vec4<f32>,
+    // 0 : ni occlusion ni reflet ajoutés après coup.
+    @location(2) indirect: vec4<f32>,
+    @location(3) specular: vec4<f32>,
 };
 
 // --- Étendues -----------------------------------------------------------------------------
@@ -391,9 +394,16 @@ fn ray_box(origin: vec3<f32>, dir: vec3<f32>, lo: vec3<f32>, hi: vec3<f32>) -> v
     return vec2<f32>(max(near.x, max(near.y, near.z)), min(far.x, min(far.y, far.z)));
 }
 
+struct InsideOut {
+    @location(0) color: vec4<f32>,
+    // Alpha : part de l'image d'origine cachée par le liquide.
+    @location(2) indirect: vec4<f32>,
+    @location(3) specular: vec4<f32>,
+};
+
 // Caméra sous la surface : tout ce qui est vu l'est à travers le liquide.
 @fragment
-fn fs_inside(in: ScreenOut) -> @location(0) vec4<f32> {
+fn fs_inside(in: ScreenOut) -> InsideOut {
     let layer = liquid.layers[0];
     let eye = nature.camera.xyz;
     let dir = view_ray(in.uv);
@@ -414,8 +424,14 @@ fn fs_inside(in: ScreenOut) -> @location(0) vec4<f32> {
         color = vec3<f32>(0.0);
         path = 1e4;
     }
-    color = color * transmission(layer, path) + glow(layer, path) * illumination();
-    return vec4<f32>(tonemap(color), 1.0);
+    let kept = transmission(layer, path);
+    color = color * kept + glow(layer, path) * illumination();
+    var out: InsideOut;
+    out.color = vec4<f32>(tonemap(color), 1.0);
+    let hidden = vec4<f32>(0.0, 0.0, 0.0, 1.0 - dot(kept, vec3<f32>(1.0 / 3.0)));
+    out.indirect = hidden;
+    out.specular = hidden;
+    return out;
 }
 
 // --- Cuves --------------------------------------------------------------------------------
@@ -474,6 +490,8 @@ fn ior_of(index: u32) -> f32 {
 struct TankPixel {
     @location(0) color: vec4<f32>,
     @location(1) normal: vec4<f32>,
+    @location(2) indirect: vec4<f32>,
+    @location(3) specular: vec4<f32>,
     @builtin(frag_depth) depth: f32,
 };
 

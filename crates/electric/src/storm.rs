@@ -9,7 +9,7 @@ use bevy_ecs::world::World;
 use glam::Vec3;
 use se_combat::Health;
 use se_command::EntityId;
-use se_ecs::{Bolt, Device, Electric, Fault, LampKind, RealMaterial, Transform3d};
+use se_ecs::{Bolt, BulbKind, Device, Electric, Fault, RealMaterial, Transform3d};
 use se_heat::Block;
 use se_physics::Collider3d;
 use serde::Serialize;
@@ -172,7 +172,7 @@ fn hit(world: &mut World, entity: Entity, out: &mut Strike) {
             unit.electric.map(|e| e.device),
             Some(
                 Device::Lamp {
-                    kind: LampKind::Led,
+                    kind: BulbKind::Led,
                     ..
                 } | Device::Appliance { .. }
                     | Device::Fuse { .. }

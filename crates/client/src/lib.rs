@@ -36,6 +36,7 @@ pub mod game_ui;
 pub mod gpu_recovery;
 pub mod hud;
 pub mod keys;
+pub mod lamp_view;
 mod liquid_view;
 #[cfg(feature = "mcp")]
 pub mod mcp_runtime;
@@ -54,6 +55,7 @@ pub mod player_data;
 pub mod pong;
 pub mod race_net;
 pub mod race_view;
+pub mod reader;
 pub mod render_thread;
 mod smoke_fire;
 pub mod split_view;

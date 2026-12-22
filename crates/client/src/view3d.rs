@@ -42,6 +42,8 @@ pub struct SceneModels {
     maille_warned: bool,
     /// Shaders de matériaux (phase 23), relus à chaud.
     shaders: crate::effects3d::ShaderCache,
+    /// Profils IES des lampes (phase 121), relus à chaud.
+    lamps: crate::lamp_view::ProfileCache,
     /// Résolution dynamique (phase 24) et instant de la dernière image à l'écran.
     dynamic: Option<(se_render::DynamicResolution, std::time::Instant)>,
     /// Nombre d'entités `Model3d` vues au dernier préchargement (phase 101) : on ne
@@ -431,6 +433,7 @@ impl SceneModels {
         let asset_root = asset_root.into();
         Self {
             crowd: crate::crowd_view::CrowdView::new(asset_root.clone()),
+            lamps: crate::lamp_view::ProfileCache::new(asset_root.clone()),
             rubble: crate::rubble_view::RubbleViews::default(),
             shaders: crate::effects3d::ShaderCache::new(asset_root.clone()),
             asset_root,
@@ -698,6 +701,8 @@ pub struct Scene3d {
     pub quality: Option<se_ecs::AdvancedRendering>,
     /// Lumières ponctuelles (composants `PointLight`, position du `Transform3d`, phase 20).
     pub point_lights: Vec<PointLight>,
+    /// Lampes dont le profil IES reste à charger (phase 121).
+    pub profile_requests: Vec<crate::lamp_view::ProfileRequest>,
     /// Sonde de réflexion (premier composant `ReflectionProbe`, phase 20).
     pub reflection_probe: Option<ReflectionProbe>,
     /// Vent réel à l'instant affiché (phase 158).
@@ -1030,8 +1035,8 @@ impl Scene3d {
 }
 
 /// Donne à chaque instance l'identifiant de son shader de matériau (chargé ou rechargé à
-/// chaud). Renvoie les erreurs (chemin, ligne, colonne) ; l'instance garde alors le shader
-/// du moteur, ou la dernière version valide.
+/// chaud), et à chaque lampe son profil mesuré. Renvoie les erreurs (chemin, ligne, colonne) ;
+/// l'instance garde alors le shader du moteur, ou la dernière version valide.
 pub fn resolve_shaders(
     scene: &mut Scene3d,
     models: &mut SceneModels,
@@ -1052,6 +1057,12 @@ pub fn resolve_shaders(
             Err(e) => errors.push(e),
         }
     }
+    models.lamps.resolve(
+        host,
+        &mut scene.point_lights,
+        std::mem::take(&mut scene.profile_requests),
+        &mut errors,
+    );
     errors.sort();
     errors.dedup();
     errors
@@ -1263,6 +1274,7 @@ where
         grass: Vec::new(),
         time: 0.0,
         shader_requests: Vec::new(),
+        profile_requests: Vec::new(),
         particles: Vec::new(),
         volumes: Vec::new(),
         obstacles: Vec::new(),
@@ -1641,14 +1653,32 @@ where
             });
         }
         if let Some(light) = entity_ref.get::<se_ecs::PointLight>() {
-            let part = crate::electric_view::lamp_light(entity_ref.get(), entity_ref.get());
-            scene.point_lights.push(PointLight {
-                position: transform.translation,
-                color: Vec3::from(light.color) * part.unwrap_or(Vec3::ONE),
-                intensity: light.intensity,
-                range: light.range,
-                shadows: light.shadows,
-            });
+            let mut lamp = crate::lamp_view::lamp(light, &transform);
+            // Phase 155 : une lampe branchée éclaire selon sa tension.
+            if let Some(part) = crate::electric_view::lamp_light(entity_ref.get(), entity_ref.get())
+            {
+                lamp.color *= part;
+            }
+            if !light.ies.is_empty() && !lamp.shape.is_area() {
+                scene
+                    .profile_requests
+                    .push(crate::lamp_view::ProfileRequest {
+                        light: scene.point_lights.len(),
+                        path: light.ies.clone(),
+                        lumens: light.lumens,
+                    });
+            }
+            if lamp.modelled {
+                let mut model = |path: &str| models.get_or_load(path, load);
+                crate::lamp_view::push_surface(
+                    &mut scene.instances,
+                    &lamp,
+                    &transform,
+                    &mut model,
+                )?;
+                scene.entities.resize(scene.instances.len(), entity);
+            }
+            scene.point_lights.push(lamp);
         }
         if scene.reflection_probe.is_none() && entity_ref.contains::<se_ecs::ReflectionProbe>() {
             scene.reflection_probe = Some(ReflectionProbe {
@@ -1660,7 +1690,9 @@ where
             scene.light = DirectionalLight {
                 direction: light.direction,
                 color: Vec3::from(light.color),
-                intensity: light.intensity,
+                intensity: light
+                    .lux
+                    .map_or(light.intensity, |lux| lux / se_render::LUX_PER_UNIT),
                 ambient: Vec3::from(light.ambient),
                 shadows: light.shadows,
             };
@@ -2264,7 +2296,7 @@ pub fn render_offscreen(
         engine,
         models,
         view,
-        true,
+        (true, false),
         |r, rects, f| match f {
             [frame] => r.render_3d(frame),
             frames => r.render_split_3d(rects, frames),
@@ -2284,9 +2316,15 @@ pub fn render_offscreen_path_traced(
     view: (Option<Vec3>, Option<Vec3>),
     settings: se_render::PathTraceSettings,
 ) -> Result<se_render::ImageData> {
-    offscreen_frame(renderer, size, engine, models, view, true, |r, _, f| {
-        r.render_3d_path_traced(&f[0], settings)
-    })
+    offscreen_frame(
+        renderer,
+        size,
+        engine,
+        models,
+        view,
+        (true, false),
+        |r, _, f| r.render_3d_path_traced(&f[0], settings),
+    )
 }
 
 /// Phase 149 : rend la scène en temps réel et en image de référence, et mesure l'écart.
@@ -2306,13 +2344,19 @@ pub fn compare_offscreen(
         region_size: (size.1 / 9).max(16),
         ..se_render::CompareSettings::default()
     };
-    offscreen_frame(renderer, size, engine, models, view, true, |r, _, f| {
-        r.compare_with_reference(&f[0], settings, compare)
-    })
+    offscreen_frame(
+        renderer,
+        size,
+        engine,
+        models,
+        view,
+        (true, false),
+        |r, _, f| r.compare_with_reference(&f[0], settings, compare),
+    )
 }
 
-/// Comme [`render_offscreen`], mais soumet l'image sans relire les pixels (mesures de
-/// performance, exemple `crowd --offscreen --bench`).
+/// Comme [`render_offscreen`], mais dessine une image de jeu, à la suite de la précédente, sans
+/// relire les pixels (mesures de performance, exemple `crowd --offscreen --bench`).
 ///
 /// # Errors
 /// Modèle introuvable, erreur GPU.
@@ -2323,9 +2367,15 @@ pub fn draw_offscreen(
     models: &mut SceneModels,
 ) -> Result<()> {
     let view = (None, None);
-    offscreen_frame(renderer, size, engine, models, view, true, |r, _, f| {
-        r.draw_3d(&f[0])
-    })
+    offscreen_frame(
+        renderer,
+        size,
+        engine,
+        models,
+        view,
+        (true, true),
+        |r, _, f| r.draw_3d(&f[0]),
+    )
 }
 
 /// Point de vue d'un joueur VR (phase 84).
@@ -2393,32 +2443,40 @@ pub fn draw_stereo(
     let size = images[0].size();
     let (cameras, center) = views.cameras(size.0.max(1) as f32 / size.1.max(1) as f32);
     let view = (Some(center.position), Some(center.target));
-    offscreen_frame(renderer, size, engine, models, view, false, |r, _, f| {
-        // Point de vue donné : toujours une seule vue.
-        let mut frame = f[0].clone();
-        frame.post = f[0].post.for_vr();
-        frame.post.vignette = se_render::Vignette {
-            enabled: views.vignette > 0.0,
-            intensity: views.vignette,
-            smoothness: 0.6,
-        };
-        // Pas d'accumulation temporelle : elle mélangerait les deux yeux.
-        if frame.upscaling.mode == se_render::UpscaleMode::Temporal {
-            frame.upscaling.mode = se_render::UpscaleMode::Fsr1;
-        }
-        frame.continuous = true;
-        for (i, (image, camera)) in images.iter().zip(cameras).enumerate() {
-            frame.camera = camera;
-            frame.stereo = Some(se_render::StereoEye {
-                center,
-                second: i == 1,
-            });
-            // Le temps n'avance qu'une fois par image : même exposition dans les deux yeux.
-            frame.dt = if i == 0 { dt } else { 0.0 };
-            r.draw_3d_into(image, &frame)?;
-        }
-        Ok(())
-    })
+    offscreen_frame(
+        renderer,
+        size,
+        engine,
+        models,
+        view,
+        (false, false),
+        |r, _, f| {
+            // Point de vue donné : toujours une seule vue.
+            let mut frame = f[0].clone();
+            frame.post = f[0].post.for_vr();
+            frame.post.vignette = se_render::Vignette {
+                enabled: views.vignette > 0.0,
+                intensity: views.vignette,
+                smoothness: 0.6,
+            };
+            // Pas d'accumulation temporelle : elle mélangerait les deux yeux.
+            if frame.upscaling.mode == se_render::UpscaleMode::Temporal {
+                frame.upscaling.mode = se_render::UpscaleMode::Fsr1;
+            }
+            frame.continuous = true;
+            for (i, (image, camera)) in images.iter().zip(cameras).enumerate() {
+                frame.camera = camera;
+                frame.stereo = Some(se_render::StereoEye {
+                    center,
+                    second: i == 1,
+                });
+                // Le temps n'avance qu'une fois par image : même exposition dans les deux yeux.
+                frame.dt = if i == 0 { dt } else { 0.0 };
+                r.draw_3d_into(image, &frame)?;
+            }
+            Ok(())
+        },
+    )
 }
 
 /// `strict` : une animation ou un shader fautif arrête la capture au lieu d'être ignoré.
@@ -2428,7 +2486,7 @@ fn offscreen_frame<T>(
     engine: &mut se_core::Engine,
     models: &mut SceneModels,
     (eye, look_at): (Option<Vec3>, Option<Vec3>),
-    strict: bool,
+    (strict, continuous): (bool, bool),
     render: impl FnOnce(
         &mut OffscreenRenderer,
         &[se_render::ViewRect],
@@ -2499,7 +2557,7 @@ fn offscreen_frame<T>(
     let frame = FrameSettings {
         post,
         dt: 1.0 / 60.0,
-        continuous: false,
+        continuous,
         ahead: 0.0,
         // Capture : échelle fixe (pas de résolution dynamique hors écran).
         upscaling: scene

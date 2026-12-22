@@ -6,7 +6,7 @@ use bevy_ecs::world::World;
 use glam::Vec3;
 use se_command::{Command, EntityId, IdAllocator, MatterLibrary, entity_by_id};
 use se_ecs::{
-    Bolt, Cable, Device, Electric, ElectricState, LampKind, Magnet, Name, Plug, Pole, Power,
+    Bolt, BulbKind, Cable, Device, Electric, ElectricState, Magnet, Name, Plug, Pole, Power,
     RealMaterial, Shock, Transform3d,
 };
 use serde::Deserialize;
@@ -323,11 +323,11 @@ pub fn title(device: &Device) -> String {
 }
 
 /// Lumière (lm) d'une lampe à sa tension prévue.
-fn lumens(watts: f32, kind: LampKind) -> f32 {
+fn lumens(watts: f32, kind: BulbKind) -> f32 {
     watts
         * match kind {
-            LampKind::Filament => 14.0,
-            LampKind::Led => 100.0,
+            BulbKind::Filament => 14.0,
+            BulbKind::Led => 100.0,
         }
 }
 
@@ -337,8 +337,8 @@ fn looks(device: &Device) -> Vec<(&'static str, Value)> {
         Device::Lamp { watts, kind, .. } => {
             let light = lumens(*watts, *kind);
             let color = match kind {
-                LampKind::Filament => [1.0, 0.72, 0.42],
-                LampKind::Led => [1.0, 0.92, 0.82],
+                BulbKind::Filament => [1.0, 0.72, 0.42],
+                BulbKind::Led => [1.0, 0.92, 0.82],
             };
             return vec![
                 ("Transform3d", json!({ "scale": [0.12, 0.12, 0.12] })),

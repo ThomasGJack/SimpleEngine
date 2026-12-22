@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use bevy_ecs::entity::Entity;
 use glam::Vec3;
-use se_ecs::{Cable, Device, Electric, ElectricState, Fault, LampKind, Pole, Power};
+use se_ecs::{BulbKind, Cable, Device, Electric, ElectricState, Fault, Pole, Power};
 use se_matter::{Conductor, STEFAN_BOLTZMANN};
 
 use crate::laws::{self, CONTACT, EARTH, Guard, MotorLaw, OPEN};
@@ -594,7 +594,7 @@ impl Circuit {
             if let Some(
                 Device::Lamp {
                     volts: rated,
-                    kind: LampKind::Led,
+                    kind: BulbKind::Led,
                     ..
                 }
                 | Device::Appliance { volts: rated, .. },
@@ -730,7 +730,7 @@ impl Circuit {
                 }
                 Device::Lamp {
                     volts: rated,
-                    kind: LampKind::Filament,
+                    kind: BulbKind::Filament,
                     ..
                 } => {
                     let wear = laws::filament_wear(volts, rated);

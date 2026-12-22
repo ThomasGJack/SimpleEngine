@@ -3,7 +3,8 @@
 //
 // Liaisons partagées par toutes les passes (une seule disposition de groupe) :
 //   0 uniformes, 1 échantillonneur linéaire, 2 échantillonneur au plus proche,
-//   3 profondeur (non filtrable), 4 normales + rugosité, 5 source, 6..8 auxiliaires.
+//   3 profondeur (non filtrable), 4 normales + rugosité, 5 source, 6..8 auxiliaires,
+//   9 lumière indirecte, 10 reflet.
 
 struct Post {
     view_proj: mat4x4<f32>,
@@ -71,6 +72,10 @@ struct Post {
 @group(0) @binding(6) var aux1_tex: texture_2d<f32>;
 @group(0) @binding(7) var aux2_tex: texture_2d<f32>;
 @group(0) @binding(8) var aux3_tex: texture_2d<f32>;
+// Phase 121 — lumière indirecte comprise dans l'image (rgb) et luminance de son reflet (a) ;
+// part réfléchie par la surface (rgb).
+@group(0) @binding(9) var indirect_tex: texture_2d<f32>;
+@group(0) @binding(10) var specular_tex: texture_2d<f32>;
 
 struct FsIn {
     @builtin(position) pos: vec4<f32>,
