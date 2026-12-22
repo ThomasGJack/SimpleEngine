@@ -223,6 +223,7 @@ impl Cinematic {
     /// # Errors
     /// JSON invalide, version inconnue, durée ou champ de caméra invalide.
     pub fn from_json(text: &str, file: &str) -> Result<Self, CineError> {
+        let text = text.trim_start_matches('\u{feff}');
         let value: Value = serde_json::from_str(text).map_err(|e| CineError::Parse {
             file: file.to_owned(),
             message: e.to_string(),

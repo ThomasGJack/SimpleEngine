@@ -31,6 +31,8 @@ pub struct PlayerData {
     pub game_version: String,
     /// Nom du niveau en cours, donné par un script ou par la scène.
     pub level: String,
+    /// Un script nomme les niveaux (`stats.level`) : la scène ne le fait plus.
+    named: bool,
     dir: Option<PathBuf>,
     played: f64,
     data: Value,
@@ -77,6 +79,22 @@ impl PlayerData {
         }
     }
 
+    /// La scène a changé : elle donne le nom du niveau, si aucun script ne s'en charge.
+    pub(crate) fn enter_scene(&mut self, path: &str) {
+        if !self.named {
+            let name = std::path::Path::new(path).file_stem();
+            self.enter_level(&name.unwrap_or_default().to_string_lossy());
+        }
+    }
+
+    /// Nouvelle partie : temps de jeu, données et demandes de la précédente oubliés.
+    pub(crate) fn begin(&mut self) {
+        self.played = 0.0;
+        self.data = Value::Null;
+        self.requests.clear();
+        self.named = false;
+    }
+
     /// Le joueur vient de répondre : la partie en cours commence à être notée s'il accepte.
     ///
     /// # Errors
@@ -108,12 +126,14 @@ pub fn write_save(
     title: &str,
     data: Value,
 ) -> Result<SaveMeta, String> {
-    let scene = se_core::world_to_scene(world, registry).map_err(|e| e.to_string())?;
+    let scene = se_core::world_snapshot(world, registry).map_err(|e| e.to_string())?;
+    let game = crate::scene::game_state(world);
     let scripts = world
         .get_resource::<GlobalScriptStates>()
         .cloned()
         .unwrap_or_default();
     let mut player = world.get_resource_or_insert_with(PlayerData::default);
+    let level = player.level.clone();
     let title = if title.trim().is_empty() {
         player.level.clone()
     } else {
@@ -128,7 +148,7 @@ pub fn write_save(
             // Date et système : remplis à l'écriture.
             ..SaveMeta::default()
         },
-        world: json!({ "scene": scene, "scripts": scripts }),
+        world: json!({ "scene": scene, "scripts": scripts, "level": level, "game": game }),
         data: data.clone(),
     };
     let meta = player
@@ -156,7 +176,7 @@ pub fn load_save(
         .map_err(|e| e.to_string())?;
     let origin = format!("partie « {slot} »");
     let scene = file.world["scene"].to_string();
-    se_core::load_scene_str(world, registry, &scene, &origin).map_err(|e| e.to_string())?;
+    se_core::restore_scene_str(world, registry, &scene, &origin).map_err(|e| e.to_string())?;
     se_command::assign_ids(world, registry);
     resume(world, &file, &origin)?;
     Ok(file.meta)
@@ -174,6 +194,17 @@ pub fn resume(world: &mut World, file: &SaveFile, origin: &str) -> Result<(), St
     let mut player = world.get_resource_or_insert_with(PlayerData::default);
     player.played = file.meta.played;
     player.data = file.data.clone();
+    if let Some(level) = file.world["level"].as_str()
+        && level != player.level
+    {
+        player.enter_level(level);
+    }
+    crate::scene::resume_game(world, &file.world["game"])
+        .map_err(|e| format!("{origin} : état du jeu illisible : {e}"))?;
+    // La partie reprend : ni menu principal ni pause ne restent devant elle.
+    if let Some(mut flow) = world.get_non_send_mut::<se_ui::UiFlow>() {
+        flow.close_menus();
+    }
     world
         .get_resource_or_insert_with(Signals::default)
         .push(Signal::Message {
@@ -185,13 +216,20 @@ pub fn resume(world: &mut World, file: &SaveFile, origin: &str) -> Result<(), St
     Ok(())
 }
 
-/// Compte le temps de jeu et exécute les demandes des scripts. Une erreur va dans la console.
+/// Compte le temps de jeu et exécute les demandes des scripts.
 pub(crate) fn step(world: &mut World) {
     let dt = world.get_resource::<FixedStep>().map_or(0.0, |s| s.0);
+    if let Some(mut player) = world.get_resource_mut::<PlayerData>() {
+        player.played += f64::from(dt);
+    }
+    run_requests(world);
+}
+
+/// Exécute les demandes des scripts, même en pause. Une erreur va dans la console.
+pub(crate) fn run_requests(world: &mut World) {
     let Some(mut player) = world.get_resource_mut::<PlayerData>() else {
         return;
     };
-    player.played += f64::from(dt);
     if player.requests.is_empty() {
         return;
     }
@@ -362,7 +400,9 @@ fn data(world: &mut World, _: &ComponentRegistry, _: &Args<'_>) -> Out {
 }
 
 fn level(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Out {
-    player(world).enter_level(a.text("name"));
+    let mut player = player(world);
+    player.named = true;
+    player.enter_level(a.text("name"));
     Ok(Value::Null)
 }
 

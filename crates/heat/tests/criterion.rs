@@ -344,6 +344,110 @@ fn a_wall_shelters_a_fire_from_the_wind() {
     assert!(open > 3.0 && behind.abs() < open / 3.0);
 }
 
+fn pool(s: &mut Scene, liquid: &str, level: f32) -> EntityId {
+    s.block(900, "concrete", [0.0, -0.5, 0.0], [20.0, 1.0, 20.0]);
+    let components: std::collections::BTreeMap<String, Value> = [
+        ("Transform3d", json!({ "translation": [0, 0, 0] })),
+        (
+            "LiquidFlow",
+            json!({ "size": [8, 8], "cell": 0.25, "liquid": liquid,
+                "edges": ["wall", "wall", "wall", "wall"],
+                "pools": [{ "level": level, "min": [-4, -4], "max": [4, 4] }] }),
+        ),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_owned(), v))
+    .collect();
+    s.run(se_command::Command::CreateEntity {
+        id: Some(EntityId(901)),
+        components,
+        scene_order: None,
+    });
+    EntityId(901)
+}
+
+/// Phase 161 : une coulée de lave enflamme le bois qu'elle touche et celui qu'elle éclaire, sans
+/// que personne n'ait mis le feu ; derrière un mur ou au loin, rien ne brûle.
+#[test]
+fn lava_burns_what_it_reaches() {
+    let mut s = Scene::new();
+    pool(&mut s, "lava", 0.3);
+    let dipped = s.block(1, "wood_oak_white_white", [0.0, 0.5, 0.0], [0.4, 1.0, 0.4]);
+    let beside = s.block(2, "wood_oak_white_white", [4.6, 0.7, 0.0], [0.2, 1.0, 0.6]);
+    s.block(3, "concrete", [0.0, 1.0, 4.3], [8.0, 2.0, 0.2]);
+    let hidden = s.block(4, "wood_oak_white_white", [0.0, 0.5, 5.0], [0.4, 0.8, 0.2]);
+    let away = s.block(5, "wood_oak_white_white", [9.5, 0.5, 0.0], [0.4, 0.8, 0.4]);
+    let steel = s.block(6, "steel", [-2.0, 0.1, 0.0], [0.1, 0.1, 0.1]);
+    // Une bûche contre une braise prend en quelques minutes, pas d'un coup.
+    s.seconds(300.0);
+    let fires: Vec<u64> = s.fires().iter().filter(|f| f.1).map(|f| f.0).collect();
+    println!(
+        "en feu : {fires:?} ; acier {:?}",
+        s.get(steel).map(|h| h.temperature)
+    );
+    println!(
+        "à côté {:?} ; au loin {:?}",
+        s.get(beside).map(|h| h.surface),
+        s.get(away).map(|h| h.surface)
+    );
+    assert!(fires.contains(&dipped.0), "le poteau dans la lave brûle");
+    assert!(
+        !fires.contains(&hidden.0) && !fires.contains(&away.0),
+        "{fires:?}"
+    );
+    assert!(
+        s.get(beside).unwrap().surface > 100.0,
+        "la lave rayonne à côté"
+    );
+    s.seconds(300.0);
+    let hot = s.get(steel).unwrap().temperature;
+    assert!(hot > 900.0, "l'acier prend la chaleur de la lave : {hot} K");
+}
+
+/// Phase 161 : une crue éteint un décor en feu, et la glace qui fond la grossit.
+#[test]
+fn a_flood_puts_fires_out_and_takes_melted_ice() {
+    let mut s = Scene::new();
+    let flood = pool(&mut s, "water", 1.0);
+    let volume = |s: &mut Scene| {
+        let e = find_entity(&mut s.0.world, flood).unwrap();
+        s.0.world
+            .get::<se_liquid::FlowField>(e)
+            .unwrap()
+            .grid()
+            .volume()
+    };
+    let beam = s.block(1, "wood_oak_white_white", [0.0, 0.3, 0.0], [0.5, 0.2, 0.2]);
+    let dry = s.block(2, "wood_oak_white_white", [6.0, 0.3, 0.0], [0.5, 0.2, 0.2]);
+    s.seconds(1.0);
+    let before = volume(&mut s);
+    for id in [beam, dry] {
+        s.heat(HeatRequest {
+            id: Some(id),
+            ignite: true,
+            ..HeatRequest::default()
+        });
+    }
+    s.seconds(100.0);
+    assert!(s.get(dry).unwrap().burning());
+    assert!(
+        !s.get(beam).is_some_and(|h| h.burning()),
+        "sous l'eau, rien ne brûle"
+    );
+    let ice = s.block(3, "ice", [2.0, 1.0, 0.0], [0.1, 0.1, 0.1]);
+    s.heat(HeatRequest {
+        id: Some(ice),
+        watts: Some(20_000.0),
+        ..HeatRequest::default()
+    });
+    s.seconds(60.0);
+    let gained = volume(&mut s) - before;
+    assert!(
+        (gained - 0.000_917).abs() < 0.000_05,
+        "0,92 litre attendu : {gained}"
+    );
+}
+
 #[test]
 fn a_shower_only_puts_out_the_fires_under_it() {
     use se_ecs::{CloudCover, Environment, LivingSky, WeatherSystem, WeatherSystemKind};
@@ -453,4 +557,48 @@ fn a_reloaded_fire_stays_behind_its_wall_and_foam_stays_on() {
     }
     assert!(copy.get(fire).unwrap().burning());
     assert!(foam(&mut copy) > 50.0, "la mousse a disparu");
+}
+
+/// Changer la matière d'un objet chaud garde sa température ; la lui retirer éteint son feu.
+#[test]
+fn a_warm_object_keeps_its_temperature_when_its_matter_changes() {
+    let mut scene = Scene::new();
+    let id = scene.block(1, "wood_oak_white_white", [0.0, 1.0, 0.0], [0.2; 3]);
+    scene.heat(HeatRequest {
+        id: Some(id),
+        start_celsius: Some(80.0),
+        ..HeatRequest::default()
+    });
+    scene.seconds(1.0);
+    let warm = scene.get(id).unwrap().temperature;
+    let set = |scene: &mut Scene, material: Option<&str>| {
+        let e = find_entity(&mut scene.0.world, id).unwrap();
+        let mut entity = scene.0.world.entity_mut(e);
+        match material {
+            Some(m) => entity.insert(se_ecs::RealMaterial {
+                material: m.to_owned(),
+                ..entity.get::<se_ecs::RealMaterial>().unwrap().clone()
+            }),
+            None => entity.remove::<se_ecs::RealMaterial>(),
+        };
+    };
+    set(&mut scene, Some("steel"));
+    scene.seconds(1.0);
+    let after = scene.get(id).unwrap();
+    assert!(
+        (after.temperature - warm).abs() < 5.0,
+        "{warm} → {}",
+        after.temperature
+    );
+    set(&mut scene, Some("wood_oak_white_white"));
+    scene.heat(HeatRequest {
+        id: Some(id),
+        ignite: true,
+        ..HeatRequest::default()
+    });
+    scene.seconds(60.0);
+    assert!(scene.get(id).unwrap().burning());
+    set(&mut scene, None);
+    scene.seconds(0.1);
+    assert!(scene.get(id).is_none(), "le feu brûle sans matière");
 }

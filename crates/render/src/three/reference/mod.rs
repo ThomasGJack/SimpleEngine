@@ -10,7 +10,9 @@
 //! personnalisés, peau, tissu et cheveux rendus avec le matériau standard ; lumière d'une
 //! source ponctuelle à travers un verre en ligne droite (pas de caustique).
 
+pub(crate) mod cache;
 mod sky;
+mod tree;
 
 use std::collections::HashMap;
 
@@ -26,7 +28,9 @@ use super::material::OverrideGpu;
 use super::post::{AntiAliasing, PostSettings};
 use super::raytrace::SceneTlas;
 use crate::GpuContext;
+use cache::LightCache;
 pub(crate) use sky::{SKY_LOOKUP_WGSL, SkyTable};
+use tree::Source;
 
 /// Mots d'un sommet ([`super::Vertex3d`]).
 const VERTEX_WORDS: u64 = 8;
@@ -122,8 +126,9 @@ pub(crate) struct SceneInstance<'a> {
     pub approximate: bool,
     /// Surface d'une lampe : ne brille que du côté de ses normales.
     pub lamp: bool,
-    /// Rayon de la boîte de l'objet dans le monde (choix des sources).
+    /// Rayon et centre de la boîte de l'objet dans le monde (choix des sources).
     pub radius: f32,
+    pub center: Vec3,
 }
 
 /// Ciel de la scène.
@@ -158,7 +163,41 @@ pub(crate) struct TraceRequest {
     pub bounces: u32,
     /// Luminance maximale d'un échantillon (0 = aucune limite, exact).
     pub clamp: f32,
+    /// Phase 151 : tirages répartis entre images et pixels voisins (`cs_light` seulement).
+    pub stratified: bool,
+    /// Phase 151 : lit et remplit le cache de lumière (`cs_light` seulement).
+    pub cached: bool,
+    /// Phase 151 : tirages réemployés entre pixels et entre images (`cs_light` seulement).
+    pub reuse: Option<Reuse>,
+    /// Phase 151 : sources proches et puissantes tirées en priorité (`cs_light` seulement).
+    pub guided: bool,
 }
+
+/// Vues nécessaires au réemploi des tirages (`reuse.wgsl`).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Reuse {
+    pub steady_view_proj: Mat4,
+    pub prev_view_proj: Mat4,
+    pub prev_camera: Vec3,
+    /// Les réservoirs de l'image précédente sont remplis.
+    pub known: bool,
+}
+
+/// Textures et tampons propres à `cs_light`.
+pub(crate) struct LightTargets<'a> {
+    /// Diffus, reflet, lumière de la surface, repère (voir `raytrace/light.wgsl`).
+    pub outputs: [&'a wgpu::TextureView; 4],
+    /// Pixels à éclairer ; un seul texel : tous.
+    pub plan: &'a wgpu::TextureView,
+    /// Repère de l'image précédente et vitesse des objets (un seul texel : inconnue).
+    pub past_guide: &'a wgpu::TextureView,
+    pub velocity: &'a wgpu::TextureView,
+    /// Réservoirs de l'image précédente, puis de celle-ci.
+    pub reservoirs: [&'a wgpu::Buffer; 2],
+}
+
+/// Octets d'un réservoir par pixel (`RESERVOIR_WORDS`).
+pub(crate) const RESERVOIR_BYTES: u64 = 24;
 
 /// Contenu de la scène de référence.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
@@ -175,6 +214,15 @@ pub struct ReferenceStats {
     /// tissu, cheveux, aplats).
     pub simplified: u32,
 }
+
+/// Taille d'une case du cache de lumière par mètre de distance à la caméra.
+const CACHE_CELL: f32 = 0.02;
+/// Au-delà, les lampes sont tirées par leur arbre au lieu d'être toutes comparées (même nombre que
+/// `direct_ideal` de `trace.wgsl`).
+const MANY_LAMPS: u32 = 64;
+/// Demi-taille donnée à une lampe dans l'arbre (m) : une surface qui la touche ne l'attire pas à
+/// l'infini.
+const LAMP_HALF: f32 = 0.25;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -201,6 +249,11 @@ struct ParamsRaw {
     size: [u32; 4],
     scene: [u32; 4],
     misc: [f32; 4],
+    cache: [f32; 4],
+    steady_view_proj: [[f32; 4]; 4],
+    prev_view_proj: [[f32; 4]; 4],
+    prev_camera: [f32; 4],
+    rays: [u32; 4],
     brdf_table: [[u32; 4]; 264],
 }
 
@@ -221,6 +274,8 @@ struct Scene {
     lights: wgpu::Buffer,
     sky: wgpu::Buffer,
     params: ParamsRaw,
+    /// Première ligne des arbres : objets lumineux, lampes (0 : pas d'arbre).
+    trees: [f32; 2],
     key: u64,
 }
 
@@ -236,6 +291,7 @@ pub(crate) struct ReferenceTracer {
     params: wgpu::Buffer,
     pool: Option<Pool>,
     scene: Option<Scene>,
+    pub cache: LightCache,
     pub stats: ReferenceStats,
 }
 
@@ -247,6 +303,7 @@ fn trace_source() -> String {
         .replacen("//#falloff", brdf::FALLOFF_WGSL, 1)
         .replacen("//#lamp", LAMP_WGSL, 1)
         .replacen("//#pattern", brdf::PATTERN_WGSL, 1)
+        .replacen("//#reuse", include_str!("reuse.wgsl"), 1)
         .replacen("//#sky_lookup", SKY_LOOKUP_WGSL, 1)
 }
 
@@ -360,6 +417,7 @@ impl ReferenceTracer {
             layout_entry(4, read),
             layout_entry(5, read),
             layout_entry(6, read),
+            layout_entry(15, write),
         ];
         let storage = |binding, format| {
             layout_entry(
@@ -391,6 +449,18 @@ impl ReferenceTracer {
                 storage(10, wgpu::TextureFormat::Rgba16Float),
                 storage(11, wgpu::TextureFormat::Rgba32Float),
                 storage(12, wgpu::TextureFormat::Rgba32Uint),
+                layout_entry(14, texture_type()),
+                layout_entry(
+                    16,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Uint,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                ),
+                layout_entry(17, texture_type()),
+                layout_entry(18, read),
+                layout_entry(19, write),
             ],
         );
         let texel_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -434,6 +504,7 @@ impl ReferenceTracer {
             }),
             pool: None,
             scene: None,
+            cache: LightCache::new(device),
             stats: ReferenceStats::default(),
         }
     }
@@ -483,6 +554,7 @@ impl ReferenceTracer {
         lights.extend(&lamps.rows[..shapes_at]);
         let point_count = lamps.count;
         let mut emitters = 0;
+        let mut glowing = Vec::new();
         if total > 0.0 {
             let mut sum = 0.0;
             for (index, p) in power.iter().enumerate().filter(|(_, p)| **p > 0.0) {
@@ -490,10 +562,41 @@ impl ReferenceTracer {
                 raw[index].normal[0][3] = p / total;
                 lights.push([f32::from_bits(index as u32), sum, 0.0, 0.0]);
                 emitters += 1;
+                glowing.push(Source {
+                    center: instances[index].center,
+                    half: Vec3::splat(instances[index].radius / 3f32.sqrt()),
+                    power: *p,
+                    index: index as u32,
+                });
             }
         }
         let shapes_row = lights.len();
         lights.extend(&lamps.rows[shapes_at..]);
+        let mut trees = [0.0; 2];
+        if glowing.len() > 1 {
+            let (rows, trails) = tree::build(&glowing);
+            trees[0] = lights.len() as f32;
+            lights.extend(rows);
+            for (source, trail) in glowing.iter().zip(trails) {
+                raw[source.index as usize].normal[1][3] = f32::from_bits(trail);
+            }
+        }
+        if point_count > MANY_LAMPS {
+            let sources: Vec<Source> = lamps.rows[..shapes_at]
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .enumerate()
+                .map(|(index, [at, light])| Source {
+                    center: Vec3::new(at[0], at[1], at[2]),
+                    half: Vec3::splat(LAMP_HALF),
+                    power: luminance([light[0], light[1], light[2]]),
+                    index: index as u32,
+                })
+                .collect();
+            trees[1] = lights.len() as f32;
+            lights.extend(tree::build(&sources).0);
+        }
         if lights.is_empty() {
             lights.push([0.0; 4]);
         }
@@ -528,6 +631,11 @@ impl ReferenceTracer {
                 u32::from(instances.iter().any(|i| i.transparent)),
             ],
             misc: [light.snow, 0.0, 0.0, shapes_row as f32],
+            cache: [0.0; 4],
+            steady_view_proj: [[0.0; 4]; 4],
+            prev_view_proj: [[0.0; 4]; 4],
+            prev_camera: [0.0; 4],
+            rays: [0; 4],
             brdf_table: brdf::table_rows(),
         };
         let mut key = hash_words(HASH_START ^ pool.key, bytemuck::cast_slice(&raw));
@@ -556,6 +664,7 @@ impl ReferenceTracer {
             lights: storage("se_render.reference_lights", bytemuck::cast_slice(&lights)),
             sky: sky.buffer.clone(),
             params,
+            trees,
             key,
         });
         Ok(())
@@ -575,9 +684,8 @@ impl ReferenceTracer {
         self.trace_scene(gpu, encoder, tlas, request, false, pass, &outputs);
     }
 
-    /// Phase 121 : lumière de chaque pixel, séparée pour le débruitage. `outputs` : diffus,
-    /// reflet, lumière de la surface, repère (voir `raytrace/light.wgsl`). `spread` : les
-    /// échantillons couvrent tout le pixel au lieu de viser son centre.
+    /// Phase 121 : lumière de chaque pixel, séparée pour le débruitage. `spread` : les échantillons
+    /// couvrent tout le pixel au lieu de viser son centre.
     pub(crate) fn dispatch_light(
         &self,
         gpu: &GpuContext,
@@ -585,13 +693,20 @@ impl ReferenceTracer {
         tlas: SceneTlas<'_>,
         request: &TraceRequest,
         spread: bool,
-        outputs: [&wgpu::TextureView; 4],
+        targets: &LightTargets<'_>,
     ) {
-        let mut binding = 8;
-        let outputs = outputs.map(|view| {
-            binding += 1;
-            bind_view(binding, view)
-        });
+        let [diffuse, specular, direct, guide] = targets.outputs;
+        let outputs = [
+            bind_view(9, diffuse),
+            bind_view(10, specular),
+            bind_view(11, direct),
+            bind_view(12, guide),
+            bind_view(14, targets.plan),
+            bind_view(16, targets.past_guide),
+            bind_view(17, targets.velocity),
+            bind(18, targets.reservoirs[0]),
+            bind(19, targets.reservoirs[1]),
+        ];
         let pass = (&self.light_layout, &self.light);
         self.trace_scene(gpu, encoder, tlas, request, spread, pass, &outputs);
     }
@@ -620,7 +735,20 @@ impl ReferenceTracer {
             request.samples,
         ];
         params.scene[0] = request.bounces;
+        params.misc[1] = f32::from(u8::from(request.stratified));
         params.misc[2] = f32::from(u8::from(spread));
+        params.cache = [f32::from(u8::from(request.cached)), CACHE_CELL, 0.0, 0.0];
+        if request.guided {
+            [params.cache[2], params.cache[3]] = scene.trees;
+        }
+        params.rays[0] = u32::from(tlas.any_moving);
+        params.prev_camera = [0.0; 4];
+        if let Some(reuse) = &request.reuse {
+            params.steady_view_proj = reuse.steady_view_proj.to_cols_array_2d();
+            params.prev_view_proj = reuse.prev_view_proj.to_cols_array_2d();
+            let known = if reuse.known { 2.0 } else { 1.0 };
+            params.prev_camera = reuse.prev_camera.extend(known).to_array();
+        }
         gpu.queue
             .write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
         let inputs = [
@@ -638,6 +766,7 @@ impl ReferenceTracer {
             bind(4, &pool.texels),
             bind(5, &scene.lights),
             bind(6, &scene.sky),
+            bind(15, &self.cache.cells),
         ];
         let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("se_render.reference_group"),
@@ -866,13 +995,17 @@ mod tests {
         validate(&trace_source());
         validate(&sky::sky_source());
         validate(include_str!("texels.wgsl"));
+        validate(include_str!("cache.wgsl"));
         validate(include_str!("../raytrace/light.wgsl"));
     }
 
     #[test]
     fn uniforms_have_wgsl_sizes() {
         assert_eq!(std::mem::size_of::<InstanceRaw>(), 12 * 16 + 7 * 16);
-        assert_eq!(std::mem::size_of::<ParamsRaw>(), 64 + 7 * 16 + 264 * 16);
+        assert_eq!(
+            std::mem::size_of::<ParamsRaw>(),
+            64 + 8 * 16 + 2 * 64 + 2 * 16 + 264 * 16
+        );
     }
 
     #[test]

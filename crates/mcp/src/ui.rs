@@ -94,7 +94,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "ui_write_screen",
-            description: "Crée ou remplace un écran assets/ui/<name>.seui (JSON validé). Document : {\"version\": 1, \"name\": \"hud\", \"focus\": \"id\", \"back\": \"back|open:pause|none\", \"overlay\": false, \"root\": nœud}. Nœud : {\"type\": panel|text|button|toggle|slider|choice|input|bar|slot|slots|image|setting|hints|radial, \"id\", \"text\" (« @menu.play » : clé traduite dans la langue du jeu), \"rich\": true (text lit [b]gras[/b], [u]souligné[/u], [color=#f2782a]…[/color], [icon=ui/piece.png]), \"action\" (back, open:x, replace:x, reset:x, ou action du jeu), \"variant\" (primary, ghost, tab, danger), \"value\", \"min\", \"max\", \"step\", \"suffix\", \"options\", \"bind\" (\"Joueur.Data.health\" : valeur lue dans l'ECS, qui remplace {} dans \"text\" : « Vies : {} »), \"bind_max\", \"items\", \"count\", \"columns\", \"control\" (setting), \"children\", style : \"size\", \"color\", \"wrap\", \"width\", \"height\", \"grow\", \"direction\" (row|column), \"gap\", \"padding\", \"align\", \"justify\" (start|center|end|between), \"absolute\" + \"left/top/right/bottom\", \"background\", \"radius\", \"border\"}. Couleurs : #rrggbb, jetons du thème (accent, panel, text_muted, ok, warn, error, info…), opacité « accent@0.16 ». `input` = champ de texte (text : indication grisée, max : nombre de lettres, action lancée par Entrée). L'arabe et l'hébreu mettent l'écran en miroir tout seuls. Écran virtuel 1280 × 720. Remplacer demande `confirm: true`. Annulable ; le jeu recharge l'écran à chaud.",
+            description: "Crée ou remplace un écran assets/ui/<name>.seui (JSON validé). Document : {\"version\": 1, \"name\": \"hud\", \"focus\": \"id\", \"back\": \"back|open:pause|none\", \"overlay\": false (true : posé sur le jeu, Échap le ferme), \"pause\": true (le jeu solo s'arrête tant que l'écran est ouvert), \"hud\": true (score, vie, boutons à toucher : le clavier et la manette restent au jeu), \"root\": nœud}. Nœud : {\"type\": panel|text|button|toggle|slider|choice|input|bar|slot|slots|image|setting|hints|radial, \"id\", \"text\" (« @menu.play » : clé traduite dans la langue du jeu), \"rich\": true (text lit [b]gras[/b], [u]souligné[/u], [color=#f2782a]…[/color], [icon=ui/piece.png]), \"action\" (back, open:x, replace:x, reset:x, scene:niveau2 (ouvre la scène), scene_restart (recommence), saves (parties enregistrées), quit, ou action du jeu reçue par on_ui_action), \"variant\" (primary, ghost, tab, danger), \"value\", \"min\", \"max\", \"step\", \"suffix\", \"options\", \"bind\" (\"Joueur.Data.health\" : valeur lue dans l'ECS, qui remplace {} dans \"text\" : « Vies : {} »), \"bind_max\", \"items\", \"count\", \"columns\", \"control\" (setting), \"children\", style : \"size\", \"color\", \"wrap\", \"width\", \"height\", \"grow\", \"direction\" (row|column), \"gap\", \"padding\", \"align\", \"justify\" (start|center|end|between), \"absolute\" + \"left/top/right/bottom\", \"background\", \"radius\", \"border\"}. Couleurs : #rrggbb, jetons du thème (accent, panel, text_muted, ok, warn, error, info…), opacité « accent@0.16 ». `input` = champ de texte (text : indication grisée, max : nombre de lettres, action lancée par Entrée). L'arabe et l'hébreu mettent l'écran en miroir tout seuls. Écran virtuel 1280 × 720. Remplacer demande `confirm: true`. Annulable ; le jeu recharge l'écran à chaud.",
             schema: object(
                 json!({ "screen": { "type": "object", "description": "Document .seui complet" }, "confirm": { "type": "boolean" } }),
                 &["screen"],
@@ -636,7 +636,12 @@ impl ToolContext<'_> {
                         }
                     }
                 };
-                let events = flow.run_action(&action, None).map_err(|e| e.to_string())?;
+                let events = if mode == "back" {
+                    flow.close_top();
+                    Vec::new()
+                } else {
+                    flow.run_action(&action, None).map_err(|e| e.to_string())?
+                };
                 flow.push_events(events.iter().cloned());
                 let out = json!({ "stack": flow.stack(), "focus": focused(flow), "events": events_json(&events) });
                 Ok((vec![json_text(&out)], format!("pile : {}", flow.stack().join(" › "))))

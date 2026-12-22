@@ -12,6 +12,8 @@ use se_net::MoveInput;
 use serde::{Deserialize, Serialize};
 
 use crate::error::VehicleError;
+use crate::land::rail::RailTrack;
+use crate::land::state::Rigging;
 use crate::params::{VehicleKind, VehicleParams};
 use crate::state::VehicleState;
 
@@ -197,6 +199,20 @@ impl Default for VehicleAi {
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct InputEdge(pub u8);
 
+/// Suivi des commandes reçues d'un conducteur en ligne (côté serveur, non sérialisé). Quand sa
+/// connexion se tait, le véhicule continue seul au lieu de rester figé en plein vol ; les pas
+/// faits sans lui sont repris sur les commandes en retard, qui ne donnent donc pas de temps en
+/// plus.
+#[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct DriverLink {
+    /// Une commande a déjà fait avancer le véhicule pendant ce tick.
+    pub(crate) stepped: bool,
+    /// Ticks de suite sans commande.
+    pub(crate) silent: u32,
+    /// Pas faits sans le conducteur, pas encore repris.
+    pub(crate) owed: u32,
+}
+
 /// Position locale (repère du véhicule, −Z = avant) des pieds du passager de la place `seat`.
 #[must_use]
 pub fn seat_offset(params: &VehicleParams, seat: usize) -> Vec3 {
@@ -214,7 +230,7 @@ pub fn seat_offset(params: &VehicleParams, seat: usize) -> Vec3 {
 }
 
 /// Enregistre les composants « Vehicle », « VehicleState », « Seats », « Seated »,
-/// « VehicleControls », « VehicleAi ». Sans effet s'ils le sont déjà.
+/// « VehicleControls », « VehicleAi », « VehicleRigging » et « RailTrack ». Sans effet s'ils le sont déjà.
 ///
 /// # Errors
 /// Nom déjà pris par un autre composant.
@@ -236,5 +252,7 @@ pub fn register_vehicle_components(registry: &mut ComponentRegistry) -> Result<(
     });
     registry.register::<VehicleControls>("VehicleControls")?;
     registry.register::<VehicleAi>("VehicleAi")?;
+    registry.register::<Rigging>("VehicleRigging")?;
+    registry.register::<RailTrack>("RailTrack")?;
     Ok(())
 }

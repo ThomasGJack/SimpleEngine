@@ -32,6 +32,7 @@ pub mod solid;
 pub mod spline;
 pub mod stream;
 pub mod terrain;
+pub mod wear;
 
 pub use bake::{BakeOptions, BakeOutput, BakedChunk, bake, bake_color};
 pub use brush::{Brush, BrushKind, Falloff};
@@ -53,3 +54,4 @@ pub use solid::{TerrainSolids, install_terrain_solids, terrain_colliders, terrai
 pub use spline::{SplineKind, TerrainSpline};
 pub use stream::TerrainTileLoader;
 pub use terrain::{ChunkCoord, SurfaceSample, Terrain};
+pub use wear::{TERRAIN_WEAR, TerrainWear, WEAR_SIDE, WearKey, WearTile, is_terrain_piece};

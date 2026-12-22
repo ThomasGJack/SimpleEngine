@@ -492,7 +492,12 @@ impl SpatialAudio {
                 }
             }
         }
-        storm.clock = Some(sky.clock);
+        // L'horloge d'un joueur recule d'un rien quand elle se recale sur le serveur : ce qui a
+        // déjà été entendu ne l'est pas deux fois.
+        storm.clock = Some(match storm.clock {
+            Some(before) if (0.0..=2.0 * speed).contains(&(before - sky.clock)) => before,
+            _ => sky.clock,
+        });
         let mut started = 0;
         storm.coming.retain_mut(|(left, samples)| {
             *left -= dt;

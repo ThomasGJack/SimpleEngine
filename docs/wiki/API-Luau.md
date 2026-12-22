@@ -13,12 +13,13 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [zone](#zone) : Qui est dans une zone (2)
 - [physics](#physics) : Rayons, vitesses, poussées, articulations (13)
 - [material](#material) : Matériaux réels : poids, frottement, son, aspect (5)
-- [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (4)
+- [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (9)
 - [gas](#gas) : Gaz réels : pression, fuites, vérins, explosions (7)
 - [heat](#heat) : Chaleur et feu : allumer, éteindre, mesurer (6)
 - [electric](#electric) : Électricité : brancher, couper, réparer, mesurer (5)
-- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (8)
+- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (12)
 - [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (5)
+- [structure](#structure) : Bâtiments qui portent une charge et s'effondrent, explosions, débris (3)
 - [wind](#wind) : Vent réel : force, abris, ventilateurs, drapeaux (5)
 - [camera](#camera) : Caméra du jeu (5)
 - [scene](#scene) : Niveau suivant, recommencer, retour au menu (4)
@@ -879,9 +880,9 @@ log.info("lac", lac)
 
 ### liquid.state
 
-`liquid.state(args: {id: EntityId?}): {tanks: {any}, bodies: {any}, problems: {string}}`
+`liquid.state(args: {id: EntityId?}): {tanks: {any}, flows: {any}, worn_grounds: {any}, drops: {any}, bodies: {any}, problems: {string}}`
 
-Niveaux et débits des cuves, part immergée des objets, au dernier tick.
+Niveaux et débits des cuves, volume des étendues qui coulent, terrain creusé et déposé, gouttes en l'air, part immergée des objets, au dernier tick.
 
 ```lua
 for _, corps in liquid.state({}).bodies do
@@ -898,6 +899,61 @@ Reflet selon l'angle (degrés) et couleur selon l'épaisseur (mètres) d'un liqu
 ```lua
 local eau = liquid.optics({ liquid = "eau", angles = { 0, 80 } })
 log.info("reflet de face", eau.reflectance_by_angle["0"])
+```
+
+### liquid.flow
+
+`liquid.flow(args: {id: EntityId?, name: string?, position: {number}?, size: {number}?, cell: number?, liquid: string?, pools: {{level: number, min: {number}, max: {number}}}?, edges: any?, ground: string?, yield_stress: number?, rain: number?, absorption: number?, erosion: number?, soil: string?, reset: boolean?}): EntityId`
+
+Crée ou modifie une étendue où un liquide coule sur le sol, déborde et inonde.
+
+```lua
+local crue = liquid.flow({ position = { 0, 0, 0 }, size = { 60, 60 }, rain = 50, edges = "wall" })
+log.info("étendue", crue)
+```
+
+### liquid.source
+
+`liquid.source(args: {id: EntityId?, name: string?, position: {number}?, liters_per_second: number?, radius: number?, open: boolean?, into: EntityId?, jet: {number}?, from: EntityId?, liquid: string?}): EntityId`
+
+Crée ou modifie une source ; un débit négatif pompe, vers la cuve ou l'entité « into ».
+
+```lua
+local tuyau = liquid.source({ position = { 0, 0, 0 }, liters_per_second = 20 })
+liquid.source({ id = tuyau, open = false })
+```
+
+### liquid.gate
+
+`liquid.gate(args: {id: EntityId?, name: string?, position: {number}?, yaw: number?, width: number?, height: number?, opening: number?}): EntityId`
+
+Crée ou modifie une vanne ; « opening » va de 0 (fermée) à 1 (levée).
+
+```lua
+local vanne = liquid.gate({ position = { 0, 0, 0 }, width = 6, height = 3 })
+liquid.gate({ id = vanne, opening = 0.5 })
+```
+
+### liquid.pour
+
+`liquid.pour(args: {position: {number}, liters: number, radius: number?, liquid: string?, velocity: {number}?}): EntityId`
+
+Verse un seau (ou en retire, si négatif) et renvoie l'étendue qui l'a reçu.
+
+```lua
+liquid.pour({ position = { 0, 0, 0 }, liters = 10 })
+```
+
+### liquid.at
+
+`liquid.at(position: {number}): {position: {number}, wet: boolean, surface: number?, depth: number?, velocity: {number}?}`
+
+Eau en un point, vagues comprises : sous l'eau ou non, hauteur de la surface, profondeur, courant.
+
+```lua
+if liquid.at({ 0, 1, 0 }).wet then
+    log.info("la tête est sous l'eau")
+end
 ```
 
 ## gas
@@ -1125,7 +1181,7 @@ Atelier de véhicules : créer, régler, réparer pièce par pièce.
 
 ### vehicle.create
 
-`vehicle.create(args: {text: string?, example: string?, family: string?, parts: any?, assist: number?, wear: number?, instruments: boolean?, color: string?, position: {number}?, yaw: number?, name: string?}): EntityId`
+`vehicle.create(args: {text: string?, example: string?, family: string?, parts: any?, trailers: any?, assist: number?, wear: number?, instruments: boolean?, color: string?, position: {number}?, yaw: number?, name: string?}): EntityId`
 
 Crée un véhicule d'une phrase, d'un exemple ou de pièces, et le pose dans la scène.
 
@@ -1205,6 +1261,53 @@ vehicle.set_part(auto, "coffre", { kind = "load", size = { 1, 0.4, 0.6 }, mass =
 vehicle.remove_part(auto, "coffre")
 ```
 
+### vehicle.set_trailers
+
+`vehicle.set_trailers(vehicle: EntityId, trailers: any): number`
+
+Attelle des remorques ou des wagons (noms, ou tables example, count, parts), et renvoie leur nombre. Une table vide dételle.
+
+```lua
+local auto = vehicle.create({ example = "tout-terrain", position = { 20, 0, 0 } })
+log.info(vehicle.set_trailers(auto, { "caravane" }), "remorque attelée")
+vehicle.set_trailers(auto, {})
+```
+
+### vehicle.set_arm
+
+`vehicle.set_arm(vehicle: EntityId, angles: any, payload: number?): {tip: {number}, payload: number, lift_limit: number}`
+
+Place tourelle et bras hydraulique (degrés par nom de pièce) et charge le bout du bras (kg). Renvoie le bout du bras et la charge que les vérins lèvent encore.
+
+```lua
+local pelle = vehicle.create({ example = "pelleteuse", position = { 20, 0, 0 } })
+local bras = vehicle.set_arm(pelle, { ["flèche"] = 10, tourelle = 45 }, 800)
+log.info("charge maximale", bras.lift_limit)
+```
+
+### vehicle.rails
+
+`vehicle.rails(args: {points: {{number}}?, closed: boolean?, gauge: number?, name: string?, siding_of: EntityId?, position: {number}?, length: number?, right: boolean?}): EntityId`
+
+Trace une voie ferrée : points {x, z} posés sur le terrain, ou {x, y, z}. Un bout posé près d'une autre voie s'y raccorde par un aiguillage ; siding_of trace seul un évitement.
+
+```lua
+vehicle.rails({ points = { { 0, 0 }, { 0, -200 }, { 60, -400 } } })
+vehicle.create({ example = "train", position = { 0, 0, -180 } })
+```
+
+### vehicle.switch_rails
+
+`vehicle.switch_rails(track: EntityId, open: boolean?): boolean`
+
+Manœuvre les aiguillages qui mènent à une voie : vers elle (true), tout droit (false), ou l'inverse de maintenant sans valeur. Renvoie leur nouvelle position.
+
+```lua
+local ligne = vehicle.rails({ points = { { 0, 0 }, { 0, -800 } } })
+local garage = vehicle.rails({ siding_of = ligne })
+log.info("vers le garage", vehicle.switch_rails(garage, true))
+```
+
 ### vehicle.repair
 
 `vehicle.repair(vehicle: EntityId, part: string?): {string}`
@@ -1276,6 +1379,44 @@ Limite les débris gardés, les morceaux par objet et le débit par joueur.
 
 ```lua
 destruction.settings({ max_debris = 400 })
+```
+
+## structure
+
+Bâtiments qui portent une charge et s'effondrent, explosions, débris.
+
+### structure.object
+
+`structure.object(args: {id: EntityId?, kind: string?, name: string?, position: {number}?, size: {number}?, yaw: number?, material: string?, finish: string?, rebar: number?, tie: number?, resting: boolean?, load: number?, strength: number?, joint: number?, shell: number?, floors: number?, bays: {number}?, bay: number?, storey: number?, cast: boolean?, repair: boolean?}): {EntityId}`
+
+Crée un élément porteur (post, beam, slab, wall) ou un immeuble (building), rend porteuses les constructions des joueurs (pieces) ou un objet existant, ou répare. Renvoie les éléments touchés.
+
+```lua
+local poteau = structure.object({ kind = "post", position = { 0, 0, -5 } })[1]
+structure.object({ id = poteau, load = 20000 })
+```
+
+### structure.clear
+
+`structure.clear(args: {id: EntityId?, position: {number}?, radius: number?}): number`
+
+Déblaie les morceaux détachés et les éléments tombés d'une zone, d'un objet ou de la scène ; renvoie leur nombre.
+
+```lua
+local retires = structure.clear({ position = { 0, 0, 0 }, radius = 8 })
+log.info(retires, "débris déblayés")
+```
+
+### structure.state
+
+`structure.state(args: {id: EntityId?}): {totals: any, most_loaded: {any}, fallen: {EntityId}, broken: {EntityId}, breaks: {any}, problems: {any}}`
+
+Part de la résistance employée par chaque élément (used, 1 = rupture), éléments tombés et brisés, dernières ruptures.
+
+```lua
+for _, piece in structure.state({}).most_loaded do
+    log.info(piece.name, piece.used)
+end
 ```
 
 ## wind

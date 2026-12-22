@@ -4,7 +4,7 @@
 //!   entrée d'un vrai joueur. Au volant, elle fait avancer **son** véhicule d'un pas
 //!   ([`crate::physics::step`]) au lieu de faire marcher l'avatar ; `USE` (front montant)
 //!   fait monter dans le véhicule libre le plus proche ou descendre. L'état complet du
-//!   véhicule (67 octets) part dans l'instantané du conducteur.
+//!   véhicule (67 octets, plus ses remorques, son bras ou ses wagons) part dans l'instantané du conducteur.
 //! - Client : [`VehicleClient`] relit cet état, rejoue les entrées pas encore confirmées
 //!   avec la même fonction (prédiction : réponse immédiate aux commandes), mesure l'écart
 //!   et le résorbe en douceur à l'affichage ; les autres véhicules sont interpolés par
@@ -18,9 +18,10 @@ use glam::{DVec3, Vec3};
 use se_ecs::Transform3d;
 use se_net::{ControlHook, ControlState, MoveInput, NetClient, NetId, NetServer};
 
-use crate::components::{InputEdge, Seated, Vehicle, VehicleControls};
+use crate::components::{DriverLink, InputEdge, ScriptedMotion, Seated, Vehicle, VehicleControls};
 use crate::controls::BUTTON_USE;
 use crate::ground::{Ground, GroundResource};
+use crate::land::{LandState, Rigging, ShownLand, refresh};
 use crate::params::{VehicleKind, VehicleParams};
 use crate::physics::{GRAVITY, step, wrap_angle};
 use crate::seats::{enter_vehicle, entity_of, exit_vehicle, nearest_free_vehicle, seat_transform};
@@ -52,7 +53,11 @@ impl ControlHook for VehicleControlHook {
                 let _ = exit_vehicle(world, avatar, false);
                 return true;
             }
-            if seated.seat == 0 {
+            // Sur un trajet imposé, le conducteur n'est qu'un passager.
+            if seated.seat == 0
+                && world.get::<ScriptedMotion>(vehicle).is_none()
+                && takes_step(world, vehicle)
+            {
                 apply_step(world, vehicle, input, dt);
                 if let (Some(v), Some(s)) = (
                     world.get::<Vehicle>(vehicle).cloned(),
@@ -88,6 +93,9 @@ impl ControlHook for VehicleControlHook {
             .iter_entities()
             .find(|e| e.get::<se_command::EntityId>() == Some(&seated.vehicle))?
             .id();
+        if world.get::<ScriptedMotion>(entity).is_some() {
+            return None;
+        }
         let net_id = world.get::<NetId>(entity)?.0;
         let state = world.get::<VehicleState>(entity)?;
         Some(ControlState {
@@ -95,6 +103,24 @@ impl ControlHook for VehicleControlHook {
             data: state.encode(),
         })
     }
+}
+
+/// `true` si la commande reçue fait avancer le véhicule. Une seconde commande dans le même tick
+/// vient d'un conducteur qui rattrape son retard : elle ne compte pas si le véhicule a déjà
+/// avancé sans lui.
+fn takes_step(world: &mut World, vehicle: Entity) -> bool {
+    let mut link = world
+        .get::<DriverLink>(vehicle)
+        .copied()
+        .unwrap_or_default();
+    let late = link.stepped && link.owed > 0;
+    if late {
+        link.owed -= 1;
+    } else {
+        link.stepped = true;
+    }
+    world.entity_mut(vehicle).insert(link);
+    !late
 }
 
 /// Branche la conduite des véhicules sur le serveur réseau.
@@ -142,6 +168,7 @@ struct Visual {
     yaw_rate: f32,
     pitch: f32,
     roll: f32,
+    land: LandState,
 }
 
 impl VehicleClient {
@@ -365,7 +392,18 @@ impl VehicleClient {
                 }
             }
         }
-        self.remote_visuals(client, world, dt);
+        let mut shown = ShownLand::default();
+        if let (Some(net_id), Some((_, now))) = (self.vehicle, &self.predicted)
+            && let Some(entity) = client.mirror_entity(net_id)
+        {
+            let before = self.previous.as_ref().unwrap_or(now);
+            let land = before.land.between(&now.land, client.tick_alpha());
+            shown.0.insert(entity, land);
+        }
+        self.remote_visuals(client, world, dt, &mut shown);
+        world.insert_resource(shown);
+        // Remorques, wagons et bras suivent la pose qui vient d'être écrite.
+        refresh(world);
         // Souffle des rotors, que le vent de l'image emporte.
         let speeds: HashMap<bevy_ecs::entity::Entity, f32> = self
             .visuals
@@ -379,7 +417,13 @@ impl VehicleClient {
         crate::wash::update_washes(world, |e| speeds.get(&e).copied().unwrap_or(0.0));
     }
 
-    fn remote_visuals(&mut self, client: &NetClient, world: &mut World, dt: f32) {
+    fn remote_visuals(
+        &mut self,
+        client: &NetClient,
+        world: &mut World,
+        dt: f32,
+        shown: &mut ShownLand,
+    ) {
         let dt = dt.max(1e-4);
         let mut seen = Vec::new();
         for (net_id, remote) in client.entities() {
@@ -414,7 +458,14 @@ impl VehicleClient {
                 yaw_rate: 0.0,
                 pitch: 0.0,
                 roll: 0.0,
+                land: LandState::default(),
             });
+            // Angles des remorques et du bras, assiette d'une moto cabrée ou tombée.
+            let rigging: Rigging = remote
+                .components
+                .get("VehicleRigging")
+                .and_then(|v| serde_json::from_value(v.clone()).ok())
+                .unwrap_or_default();
             // Vitesse et lacet lissés d'après la pose interpolée (aucune donnée en plus sur
             // le réseau : les instantanés ne portent que le plan, la hauteur et le lacet).
             let smooth = 1.0 - (-8.0 * dt).exp();
@@ -436,9 +487,9 @@ impl VehicleClient {
                     0.0,
                     (horizontal * entry.yaw_rate / GRAVITY)
                         .atan()
-                        .clamp(-0.8, 0.8),
+                        .clamp(-1.0, 1.0),
                 ),
-                VehicleKind::Submarine | VehicleKind::Aerostat => (0.0, 0.0),
+                VehicleKind::Submarine | VehicleKind::Aerostat | VehicleKind::Train => (0.0, 0.0),
                 VehicleKind::Helicopter | VehicleKind::Spaceship => (
                     -(horizontal / 60.0).min(1.0) * 0.25,
                     (horizontal * entry.yaw_rate / GRAVITY)
@@ -459,6 +510,9 @@ impl VehicleClient {
                     )
                 }
             };
+            let (pitch, roll) = rigging.attitude().unwrap_or((pitch, roll));
+            entry.land = rigging.blend(&entry.land, smooth);
+            shown.0.insert(entity, entry.land);
             entry.pitch += (pitch - entry.pitch) * smooth;
             entry.roll += (roll - entry.roll) * smooth;
             t.rotation.x = entry.pitch.to_degrees();

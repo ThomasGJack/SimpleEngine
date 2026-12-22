@@ -439,6 +439,27 @@ struct Acting {
     moves: bool,
 }
 
+/// Ramène à leur premier tour les clips en boucle joués depuis des heures.
+fn fold_animators(world: &mut World) {
+    let mut query = world.query::<(Entity, &Animator, &Model3d)>();
+    let Some(assets) = world.get_resource::<AnimAssets>() else {
+        return;
+    };
+    let folded: Vec<(Entity, f32)> = query
+        .iter(world)
+        .filter(|(_, a, _)| a.looping && a.time.abs() > se_ecs::LONG_PLAY)
+        .filter_map(|(entity, a, model)| {
+            let clip = assets.clip(&model.model, &a.clip).ok()?;
+            Some((entity, se_ecs::fold_loop(a.time, f64::from(clip.duration))?))
+        })
+        .collect();
+    for (entity, time) in folded {
+        if let Some(mut animator) = world.get_mut::<Animator>(entity) {
+            animator.time = time;
+        }
+    }
+}
+
 /// Lectures des `Animator` dont le clip vient de l'éditeur.
 fn acting_animators(world: &mut World, dt: f32, out: &mut Vec<Acting>) {
     let mut query = world.query_filtered::<(
@@ -660,6 +681,7 @@ fn step_world(world: &mut World, dt: f32, authority: bool, tick: Option<f64>) {
     let mut views: Vec<(Entity, EmoteView)> = Vec::new();
     let mut acting: Vec<Acting> = Vec::new();
     let mut driven: Vec<Entity> = Vec::new();
+    fold_animators(world);
     acting_animators(world, dt, &mut acting);
     if let Some(assets) = world.get_resource::<AnimAssets>() {
         for &e in &entities {
@@ -676,8 +698,9 @@ fn step_world(world: &mut World, dt: f32, authority: bool, tick: Option<f64>) {
                     && let Some(clip) = clips(name)
                 {
                     // Même état : suite de la lecture ; sinon le clip vient de commencer.
-                    let from = if next.state == graph.state && next.phase >= graph.phase {
-                        graph.phase * clip.duration
+                    let before = AnimGraph::folded(graph.phase);
+                    let from = if next.state == graph.state && next.phase >= before {
+                        before * clip.duration
                     } else {
                         0.0
                     };

@@ -233,6 +233,7 @@ impl SessionHooks {
                 Ok(())
             },
         );
+        hooks.channel("paused", crate::GamePaused::read, crate::GamePaused::write);
         hooks
     }
 
@@ -750,6 +751,14 @@ impl Engine {
         }
     }
 
+    /// Ramène l'horloge du jeu à `tick` et oublie ce que les briques gardent hors de l'ECS
+    /// (contacts, vent, minuteries…) : la partie suivante repart comme la première. `seed` :
+    /// graine des tirages au hasard. Les entités ne changent pas.
+    pub fn rewind(&mut self, tick: u64, seed: u64) {
+        self.world.insert_resource(Tick(tick));
+        self.reset_caches(seed);
+    }
+
     /// Rejoue une partie et compare l'empreinte de l'état à chaque tick.
     ///
     /// # Errors
@@ -784,7 +793,9 @@ impl Engine {
         let tick = self.tick_count();
         let disabled = self.disabled_systems();
 
+        self.replaying = true;
         let result = self.run_session(session, options);
+        self.replaying = false;
         if options.keep && result.is_ok() {
             return result;
         }

@@ -23,6 +23,7 @@ pub mod compress;
 #[cfg(feature = "native")]
 pub mod config;
 pub mod delta;
+pub mod environment;
 pub mod error;
 pub mod idhash;
 pub mod interest;
@@ -43,7 +44,9 @@ pub mod replication;
 pub mod server;
 #[cfg(feature = "native")]
 pub mod snapshot;
+pub mod tilt;
 pub mod walk;
+pub mod world_ids;
 
 pub use aoi::{AoiGrid, DEFAULT_CELL_SIZE};
 pub use bandwidth::{
@@ -62,16 +65,17 @@ pub use config::{
     BrainLearningConfig, ModsServerConfig, PlayerSave, RespawnMode, SERVER_CONFIG_EXTENSION,
     SERVER_CONFIG_VERSION, ServerConfig, WebConfig,
 };
+pub use environment::{EnvironmentState, EnvironmentWatch, environment_of, write_environment};
 pub use error::NetError;
-pub use interest::{InterestLayer, NetAudible, ViewPoint};
+pub use interest::{AutoReach, InterestLayer, NetAudible, NetReach, ViewPoint, reach_cells};
 pub use interpolation::{InterpolationBuffer, NetPose, ServerClock, SmoothingSettings};
 #[cfg(feature = "native")]
 pub use lag::{LagSettings, LaggySocket, LinkSwitch};
 pub use layer::{DEFAULT_LAYER, Layer};
 pub use monitor::{ConnectionMonitor, NetHealth, NetQuality, NetSample};
 pub use movement::{
-    DEFAULT_PLAYER_SPEED, MoveInput, NetId, Player, Replicated, add_session_hooks, apply_input,
-    apply_input_facing, from_plane, plane_of, player_color, walk_freely, yaw_towards,
+    DEFAULT_PLAYER_SPEED, Everywhere, MoveInput, NetId, Player, Replicated, add_session_hooks,
+    apply_input, apply_input_facing, from_plane, plane_of, player_color, walk_freely, yaw_towards,
 };
 pub use priority::NetImportance;
 pub use protocol::{
@@ -97,3 +101,4 @@ pub use walk::{
     BUTTON_WALK_CROUCH, BUTTON_WALK_JUMP, ClientWalker, Ride, RideView, ServerWalker, WalkMove,
     WalkState,
 };
+pub use world_ids::{WorldIds, give_back_id, remember_id};

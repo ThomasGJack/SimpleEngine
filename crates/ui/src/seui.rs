@@ -54,6 +54,13 @@ pub struct ScreenDoc {
     /// Écran dessiné par-dessus le précédent (pause sur le HUD) au lieu de le remplacer.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub overlay: bool,
+    /// Affichage de jeu (score, vie, boutons à toucher) : ses boutons se cliquent, mais le
+    /// clavier et la manette restent au jeu.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hud: bool,
+    /// Le jeu solo s'arrête tant que cet écran est ouvert (menu de pause).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pause: bool,
     /// Apparition et disparition : `fade` (défaut), `none`, `slide_up`, `slide_down`,
     /// `slide_left`, `slide_right`, `zoom`, ou `{ "kind": …, "seconds": … }`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -288,6 +295,7 @@ impl ScreenDoc {
     /// # Errors
     /// [`UiError::Screen`].
     pub fn parse(text: &str, origin: &str) -> Result<Self, UiError> {
+        let text = text.trim_start_matches('\u{feff}');
         let doc: Self = serde_json::from_str(text).map_err(|e| UiError::Screen {
             path: origin.to_owned(),
             reason: format!(
@@ -687,7 +695,8 @@ pub fn build_screen(
         .as_deref()
         .and_then(|k| b.ui.find(k))
         .or_else(|| b.ui.focusables().first().copied());
-    b.ui.set_focus(focus);
+    // Un affichage de jeu n'a pas de bouton choisi d'avance : le clavier reste au jeu.
+    b.ui.set_focus(focus.filter(|_| !doc.hud));
     Ok(b.bindings)
 }
 

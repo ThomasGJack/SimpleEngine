@@ -199,6 +199,20 @@ fn unknown_parameters_are_reported() {
     assert!(!clean.contains("inconnu"), "{clean}");
 }
 
+/// Un nom d'outil deviné mène d'abord à l'outil qui fait la même chose.
+#[test]
+fn a_guessed_tool_name_leads_to_the_right_one() {
+    let mut rig = Rig::new("devine");
+    for (guess, right) in [
+        ("open_scene", "load_scene"),
+        ("add_entity", "create_entity"),
+        ("remove_entity", "delete_entity"),
+    ] {
+        let err = rig.call(guess, json!({})).unwrap_err();
+        assert!(err.contains(&format!("proches : {right}")), "{err}");
+    }
+}
+
 #[test]
 fn new_scene_and_remove_component() {
     let mut rig = Rig::new("editing");

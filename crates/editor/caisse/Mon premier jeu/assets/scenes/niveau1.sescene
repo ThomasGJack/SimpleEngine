@@ -1,0 +1,229 @@
+{
+  "version": 2,
+  "entities": [
+    {
+      "components": {
+        "Name": "ciel",
+        "Transform": { "translation": [0, 0] },
+        "Sprite": { "image": "images/ciel.png", "size": [28, 14] }
+      }
+    },
+    {
+      "components": {
+        "Name": "montagnes",
+        "Transform": { "translation": [0, -0.5] },
+        "Sprite": { "image": "images/montagnes.png", "size": [28, 14] }
+      }
+    },
+    {
+      "components": {
+        "Name": "collines",
+        "Transform": { "translation": [0, -1.5] },
+        "Sprite": { "image": "images/collines.png", "size": [28, 14] }
+      }
+    },
+    {
+      "components": {
+        "Name": "arbre 1",
+        "Transform": { "translation": [-8.5, -3.5] },
+        "Sprite": { "image": "images/arbre.png", "size": [2, 3] }
+      }
+    },
+    {
+      "components": {
+        "Name": "arbre 2",
+        "Transform": { "translation": [8, -3.2] },
+        "Sprite": { "image": "images/arbre.png", "size": [2.4, 3.6] }
+      }
+    },
+    {
+      "components": {
+        "Name": "sol",
+        "Transform": { "translation": [0, -6] },
+        "Sprite": { "image": "images/sol.png", "size": [28, 2] },
+        "RigidBody": { "kind": "fixed" },
+        "Collider": { "shape": {"box": {"half_extents": [14, 1]}} }
+      }
+    },
+    {
+      "components": {
+        "Name": "plateforme 1",
+        "Transform": { "translation": [-6, -2.9] },
+        "Sprite": { "image": "images/plateforme.png", "size": [4, 0.75] },
+        "RigidBody": { "kind": "fixed" },
+        "Collider": { "shape": {"box": {"half_extents": [2, 0.375]}} }
+      }
+    },
+    {
+      "components": {
+        "Name": "plateforme 2",
+        "Transform": { "translation": [-1, -1] },
+        "Sprite": { "image": "images/plateforme.png", "size": [4, 0.75] },
+        "RigidBody": { "kind": "fixed" },
+        "Collider": { "shape": {"box": {"half_extents": [2, 0.375]}} }
+      }
+    },
+    {
+      "components": {
+        "Name": "plateforme 3",
+        "Transform": { "translation": [4, 0.8] },
+        "Sprite": { "image": "images/plateforme.png", "size": [4, 0.75] },
+        "RigidBody": { "kind": "fixed" },
+        "Collider": { "shape": {"box": {"half_extents": [2, 0.375]}} }
+      }
+    },
+    {
+      "components": {
+        "Name": "plateforme 4",
+        "Transform": { "translation": [9.5, -0.9] },
+        "Sprite": { "image": "images/plateforme.png", "size": [4, 0.75] },
+        "RigidBody": { "kind": "fixed" },
+        "Collider": { "shape": {"box": {"half_extents": [2, 0.375]}} }
+      }
+    },
+    {
+      "components": {
+        "Name": "plateforme 5",
+        "Transform": { "translation": [-6.5, 1.6] },
+        "Sprite": { "image": "images/plateforme.png", "size": [4, 0.75] },
+        "RigidBody": { "kind": "fixed" },
+        "Collider": { "shape": {"box": {"half_extents": [2, 0.375]}} }
+      }
+    },
+    {
+      "components": {
+        "Name": "caisse",
+        "Transform": { "translation": [-2.5, -4.5] },
+        "Sprite": { "image": "images/caisse.png", "size": [1, 1] },
+        "RigidBody": { "kind": "dynamic" },
+        "Collider": { "shape": {"box": {"half_extents": [0.5, 0.5]}} }
+      }
+    },
+    {
+      "components": {
+        "Name": "pics 1",
+        "Transform": { "translation": [1.5, -4.5] },
+        "Sprite": { "image": "images/pics.png", "size": [2, 1] },
+        "Script": { "path": "pics.luau" }
+      }
+    },
+    {
+      "components": {
+        "Name": "pics 2",
+        "Transform": { "translation": [6.5, -4.5] },
+        "Sprite": { "image": "images/pics.png", "size": [2, 1] },
+        "Script": { "path": "pics.luau" }
+      }
+    },
+    {
+      "components": {
+        "Name": "drapeau",
+        "Transform": { "translation": [12, -4] },
+        "Sprite": { "image": "images/drapeau.png", "size": [1, 2] },
+        "Script": { "path": "drapeau.luau" }
+      }
+    },
+    {
+      "components": {
+        "Name": "piece 1",
+        "Transform": { "translation": [-5, -2] },
+        "Sprite": { "image": "images/piece.png", "size": [0.9, 0.9] },
+        "Script": { "path": "piece.luau" },
+        "Data": { "taken": false }
+      }
+    },
+    {
+      "components": {
+        "Name": "piece 2",
+        "Transform": { "translation": [-1.8, -0.1] },
+        "Sprite": { "image": "images/piece.png", "size": [0.9, 0.9] },
+        "Script": { "path": "piece.luau" },
+        "Data": { "taken": false }
+      }
+    },
+    {
+      "components": {
+        "Name": "piece 3",
+        "Transform": { "translation": [-0.2, -0.1] },
+        "Sprite": { "image": "images/piece.png", "size": [0.9, 0.9] },
+        "Script": { "path": "piece.luau" },
+        "Data": { "taken": false }
+      }
+    },
+    {
+      "components": {
+        "Name": "piece 4",
+        "Transform": { "translation": [4, 1.7] },
+        "Sprite": { "image": "images/piece.png", "size": [0.9, 0.9] },
+        "Script": { "path": "piece.luau" },
+        "Data": { "taken": false }
+      }
+    },
+    {
+      "components": {
+        "Name": "piece 5",
+        "Transform": { "translation": [9, 0] },
+        "Sprite": { "image": "images/piece.png", "size": [0.9, 0.9] },
+        "Script": { "path": "piece.luau" },
+        "Data": { "taken": false }
+      }
+    },
+    {
+      "components": {
+        "Name": "piece 6",
+        "Transform": { "translation": [10.2, 0] },
+        "Sprite": { "image": "images/piece.png", "size": [0.9, 0.9] },
+        "Script": { "path": "piece.luau" },
+        "Data": { "taken": false }
+      }
+    },
+    {
+      "components": {
+        "Name": "piece 7",
+        "Transform": { "translation": [-7, 2.5] },
+        "Sprite": { "image": "images/piece.png", "size": [0.9, 0.9] },
+        "Script": { "path": "piece.luau" },
+        "Data": { "taken": false }
+      }
+    },
+    {
+      "components": {
+        "Name": "piece 8",
+        "Transform": { "translation": [4, -4.4] },
+        "Sprite": { "image": "images/piece.png", "size": [0.9, 0.9] },
+        "Script": { "path": "piece.luau" },
+        "Data": { "taken": false }
+      }
+    },
+    {
+      "components": {
+        "Name": "heros",
+        "Transform": { "translation": [-11, -4.5] },
+        "Sprite": { "image": "images/heros.png", "size": [1, 1] },
+        "RigidBody": { "kind": "dynamic", "gravity_scale": 3, "lock_rotation": true },
+        "Collider": { "shape": {"box": {"half_extents": [0.35, 0.5]}}, "friction": 0 },
+        "Data": { "speed": 7, "jump": 13, "start": [-11, -4.5] },
+        "Script": { "path": "heros.luau" }
+      }
+    },
+    {
+      "components": {
+        "Name": "score",
+        "UiLabel": { "text": "Pièces : 0 / 8", "position": [24, 24], "size": 28, "role": "score" },
+        "Data": { "coins": 0, "won": false },
+        "Script": { "path": "partie.luau" }
+      }
+    },
+    {
+      "components": {
+        "Name": "consigne",
+        "UiLabel": {
+          "text": "Flèches ou ZQSD pour bouger, Espace pour sauter",
+          "position": [24, 660],
+          "size": 20,
+          "role": "consigne"
+        }
+      }
+    }
+  ]
+}
