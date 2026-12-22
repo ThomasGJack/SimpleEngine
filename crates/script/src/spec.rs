@@ -1033,6 +1033,10 @@ pub const API_MODULES: &[(&str, &str)] = &[
         "material",
         "Matériaux réels : poids, frottement, son, aspect",
     ),
+    (
+        "liquid",
+        "Liquides réels : cuves, lacs, flottaison, reflets",
+    ),
     ("camera", "Caméra du jeu"),
     ("ui", "Écrans et menus du jeu"),
     ("nav", "Déplacement des personnages"),
@@ -1062,6 +1066,10 @@ pub const API_MODULES: &[(&str, &str)] = &[
     ("police", "Police"),
     ("medic", "Médecins"),
     ("life", "Simulation de vie"),
+    (
+        "lives",
+        "Vies des habitants : logement, travail, souvenirs, rumeurs, alertes",
+    ),
     ("mmo", "Classes et combat de groupe"),
     ("party", "Groupes"),
     ("dungeon", "Donjons"),

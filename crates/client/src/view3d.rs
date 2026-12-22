@@ -654,6 +654,8 @@ pub struct Scene3d {
     pub sky: Option<Sky>,
     /// Étendues d'eau.
     pub water: Vec<WaterSurface>,
+    /// Cuves de liquide (phase 153).
+    pub tanks: Vec<se_render::TankSurface>,
     /// Zones d'herbe.
     pub grass: Vec<GrassPatch>,
     /// Temps de la scène en secondes (particules, shaders animés).
@@ -886,11 +888,11 @@ impl Scene3d {
 }
 
 /// Réglages d'une image, communs à toutes ses vues.
-struct FrameSettings {
-    post: PostSettings,
-    dt: f32,
-    continuous: bool,
-    upscaling: se_render::Upscaling,
+pub(crate) struct FrameSettings {
+    pub post: PostSettings,
+    pub dt: f32,
+    pub continuous: bool,
+    pub upscaling: se_render::Upscaling,
 }
 
 /// Phase 131 : une image par vue (plein écran ou écran partagé).
@@ -904,7 +906,7 @@ impl Scene3d {
     }
 
     /// Objets de chaque vue ; une seule liste s'ils ne dépendent pas de la caméra.
-    fn view_instances(
+    pub(crate) fn view_instances(
         &self,
         views: &[(se_render::ViewRect, Camera3d)],
     ) -> Vec<std::borrow::Cow<'_, [ModelInstance]>> {
@@ -916,7 +918,7 @@ impl Scene3d {
             .collect()
     }
 
-    fn frames<'a>(
+    pub(crate) fn frames<'a>(
         &'a self,
         views: &[(se_render::ViewRect, Camera3d)],
         instances: &'a [std::borrow::Cow<'a, [ModelInstance]>],
@@ -937,6 +939,7 @@ impl Scene3d {
                     morph_weights: &self.morph_weights,
                     sky: self.sky,
                     water: &self.water,
+                    tanks: &self.tanks,
                     grass: &self.grass,
                     crowd: agents,
                     point_lights: &self.point_lights,
@@ -968,6 +971,7 @@ pub fn has_3d(world: &mut World) -> bool {
             bevy_ecs::query::With<Billboard>,
             bevy_ecs::query::With<se_ecs::Environment>,
             bevy_ecs::query::With<se_ecs::Water>,
+            bevy_ecs::query::With<se_ecs::LiquidTank>,
             bevy_ecs::query::With<se_ecs::GrassField>,
             bevy_ecs::query::With<se_ecs::ParticleEmitter>,
             bevy_ecs::query::With<se_ecs::Decal3d>,
@@ -1006,6 +1010,7 @@ where
         morph_weights: Vec::new(),
         sky: None,
         water: Vec::new(),
+        tanks: Vec::new(),
         grass: Vec::new(),
         time: 0.0,
         shader_requests: Vec::new(),
@@ -1174,6 +1179,7 @@ where
     }
     // Composants rares (personnages, caméra, lumières, effets…), dans l'ordre de la scène.
     let rare = rare_entities(world, registry);
+    let (mut waters, mut tanks) = (Vec::new(), Vec::new());
     for entity in rare {
         let Ok(entity_ref) = world.get_entity(entity) else {
             continue;
@@ -1253,14 +1259,10 @@ where
             scene.sky = Some(sky_from_environment(env, time));
         }
         if let Some(water) = entity_ref.get::<se_ecs::Water>() {
-            scene.water.push(WaterSurface {
-                center: transform.translation,
-                size: glam::Vec2::from(water.size),
-                river: water.kind == se_ecs::WaterKind::River,
-                wave_height: water.wave_height,
-                flow: glam::Vec2::from(water.flow),
-                color: Vec3::from(water.color),
-            });
+            waters.push((water.clone(), transform.translation));
+        }
+        if let Some(tank) = entity_ref.get::<se_ecs::LiquidTank>() {
+            tanks.push((tank.clone(), transform.translation));
         }
         if let Some(grass) = entity_ref.get::<se_ecs::GrassField>() {
             scene.grass.push(GrassPatch {
@@ -1297,6 +1299,7 @@ where
             };
         }
     }
+    (scene.water, scene.tanks) = crate::liquid_view::surfaces(world, waters, tanks);
     // L'environnement décide du soleil (heure, saison, nuages).
     if let Some(sky) = &scene.sky {
         scene.light = sky.light();
@@ -1349,6 +1352,7 @@ fn rare_entities(world: &mut World, registry: &ComponentRegistry) -> Vec<Entity>
         With<se_ecs::AdvancedRendering>,
         With<se_ecs::Environment>,
         With<se_ecs::Water>,
+        With<se_ecs::LiquidTank>,
         With<se_ecs::GrassField>,
         With<se_ecs::PointLight>,
         With<se_ecs::ReflectionProbe>,

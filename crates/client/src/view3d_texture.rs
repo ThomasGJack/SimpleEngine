@@ -17,8 +17,8 @@ use se_render::{
 
 use crate::effects3d::ShaderHost;
 use crate::view3d::{
-    FieldHost, SceneModels, collect_3d, load_model_data, prepare_post, publish_lueur,
-    resolve_shaders, sync_fields, sync_maille,
+    FieldHost, FrameSettings, SceneModels, collect_3d, load_model_data, prepare_post,
+    publish_lueur, resolve_shaders, sync_fields, sync_maille,
 };
 
 /// Moteur 3D emprunté, avec le GPU qui va avec.
@@ -190,28 +190,18 @@ pub fn render_texture(
         &models.asset_root,
         (scene.settings.as_ref(), scene.quality.as_ref()),
     );
-    let instances = scene.all_instances(camera.position);
-    let frame = se_render::Frame3d {
-        light: scene.light,
+    // La vue de l'éditeur a sa propre caméra : jamais d'écran partagé.
+    let views = [(se_render::ViewRect::FULL, camera)];
+    let instances = scene.view_instances(&views);
+    let settings = FrameSettings {
         post,
         dt,
         continuous: true,
-        joint_palette: &scene.joint_palette,
-        morph_weights: &scene.morph_weights,
-        sky: scene.sky,
-        water: &scene.water,
-        grass: &scene.grass,
-        crowd: &agents,
-        point_lights: &scene.point_lights,
-        reflection_probe: scene.reflection_probe,
-        time: scene.time,
-        particles: &scene.particles,
-        decals: &scene.decals,
-        style: scene.style,
         upscaling: models.upscaling_for(scene.quality.as_ref()),
-        ..se_render::Frame3d::new(camera, &instances)
     };
-    three.draw(gpu, encoder, view, size, &frame)?;
+    for frame in &scene.frames(&views, &instances, &agents, &settings) {
+        three.draw(gpu, encoder, view, size, frame)?;
+    }
     publish_lueur(world, three);
     let revision = models.only_models(&scene).then(|| models.model_revision());
     drop(instances);

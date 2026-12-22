@@ -138,6 +138,11 @@ fn insert_component<T: Component + DeserializeOwned>(
     Ok(())
 }
 
+/// Parcourt les identifiants d'entités ([`EntityId`](crate::EntityId)) cités dans le JSON d'un
+/// composant et les remplace par ce que rend la fonction ; `None` : l'entité n'existe plus, la
+/// citation est retirée.
+pub type EntityLinks = fn(&mut Value, &mut dyn FnMut(u64) -> Option<u64>);
+
 /// Registre des composants que le moteur sait lire et écrire en JSON.
 ///
 /// Seuls les composants enregistrés sont sauvegardés dans les scènes ; les autres
@@ -148,6 +153,8 @@ pub struct ComponentRegistry {
     /// Phase 157 : table des composants renommés d'une version à venir (tests) ; par défaut,
     /// celle livrée avec le moteur.
     replaced: Option<(std::sync::Arc<Replacements>, Version)>,
+    /// Phase 163 : composants qui citent d'autres entités.
+    links: Vec<(&'static str, EntityLinks)>,
 }
 
 impl ComponentRegistry {
@@ -192,6 +199,8 @@ impl ComponentRegistry {
         let _ = registry.register::<crate::PlayerView>("PlayerView");
         let _ = registry.register::<crate::Environment>("Environment");
         let _ = registry.register::<crate::Water>("Water");
+        let _ = registry.register::<crate::LiquidTank>("LiquidTank");
+        let _ = registry.register::<crate::WetFilm>("WetFilm");
         let _ = registry.register::<crate::GrassField>("GrassField");
         let _ = registry.register::<crate::Material3d>("Material3d");
         let _ = registry.register::<crate::RealMaterial>("RealMaterial");
@@ -226,6 +235,19 @@ impl ComponentRegistry {
             decode: decode_component::<T>,
         });
         Ok(())
+    }
+
+    /// Déclare que le composant `name` cite d'autres entités par leur identifiant : une scène
+    /// enregistrée puis rechargée garde ces liens, même si les identifiants changent.
+    pub fn link_entities(&mut self, name: &'static str, links: EntityLinks) {
+        self.links.retain(|(n, _)| *n != name);
+        self.links.push((name, links));
+    }
+
+    /// Parcours des entités citées par le composant `name`, s'il en cite.
+    #[must_use]
+    pub fn entity_links(&self, name: &str) -> Option<EntityLinks> {
+        self.links.iter().find(|(n, _)| *n == name).map(|l| l.1)
     }
 
     /// Nombre de composants enregistrés.

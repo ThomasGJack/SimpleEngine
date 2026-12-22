@@ -103,8 +103,8 @@ pub use myriade::{
     cluster_index, depth_slice,
 };
 pub use nature::{
-    FoliageParams, GrassPatch, NatureRenderer, Sky, WaterSurface, sky_radiance_cpu,
-    sun_transmittance,
+    FoliageParams, GrassPatch, LiquidLook, MAX_TANK_LAYERS, NatureRenderer, Sky, TankLayer,
+    TankSurface, WaterSurface, sky_radiance_cpu, sun_transmittance,
 };
 pub use post::{
     AntiAliasing, Bloom, Cadence, ColorGrading, ContactShadows, Culling, DepthOfField,
