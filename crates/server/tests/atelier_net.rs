@@ -155,3 +155,45 @@ fn the_same_plan_moves_the_same_way_on_both_sides() {
         );
     }
 }
+
+#[test]
+fn a_hundred_built_vehicles_fit_in_a_tick() {
+    let mut engine = se_core::Engine::new(20.0).unwrap();
+    se_vehicle::install(&mut engine).unwrap();
+    let names = ["berline", "moto", "helicoptere", "vaisseau"];
+    for i in 0..100u64 {
+        let wish = Wish {
+            example: Some(names[(i % 4) as usize].to_owned()),
+            ..Wish::default()
+        };
+        let place = Place {
+            name: format!("véhicule {i}"),
+            at: Vec2::new((i % 10) as f32 * 30.0, (i / 10) as f32 * 30.0),
+            ..Place::default()
+        };
+        let (command, id) =
+            edit::create_command(&mut engine.world, wish.design().unwrap().0, &place).unwrap();
+        command
+            .apply_forward(&mut engine.world, &engine.registry)
+            .unwrap();
+        let car = entity_by_id(&mut engine.world, id).unwrap();
+        engine
+            .world
+            .entity_mut(car)
+            .insert(se_vehicle::VehicleControls {
+                steer: 1,
+                throttle: 1,
+                buttons: BUTTON_SPRINT,
+            });
+    }
+    let mut times: Vec<f32> = (0..200)
+        .map(|_| {
+            let start = Instant::now();
+            se_vehicle::vehicle_step_system(&mut engine.world);
+            start.elapsed().as_secs_f32() * 1000.0
+        })
+        .collect();
+    times.sort_unstable_by(f32::total_cmp);
+    println!("100 véhicules en pièces : {:.2} ms par tick", times[100]);
+    assert!(times[100] < 50.0, "{} ms", times[100]);
+}

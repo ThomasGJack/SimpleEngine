@@ -58,7 +58,9 @@ impl Desk {
             ..egui::RawInput::default()
         };
         let (ui, state, viewport) = (&mut self.ui, &mut self.bench.state, &mut self.viewport);
-        let mut output = self.ctx.run_ui(input, |root| ui.show(root, state, viewport));
+        let mut output = self
+            .ctx
+            .run_ui(input, |root| ui.show(root, state, viewport));
         output.textures_delta.clear();
         self.texts.clear();
         for s in &output.shapes {
@@ -135,7 +137,7 @@ fn a_beginner_builds_tunes_and_drives_a_car() {
     desk.click("Construire");
     assert!(desk.sees("Voiture de 1500 kg"), "{:?}", desk.texts);
     let (car, start) = desk.vehicle();
-    assert!(desk.sees("moteur : "), "{:?}", desk.texts);
+    assert!(desk.sees("moteur"), "{:?}", desk.texts);
 
     // Le banc dit si elle marche, avec ses courbes.
     desk.click("Essayer au banc");
@@ -165,17 +167,25 @@ fn a_beginner_builds_tunes_and_drives_a_car() {
     desk.play(100);
     let slow = desk.vehicle().1.ground_speed();
     assert!(desk.ui.workshop.driving);
-    assert!(slow < 0.4 * state.ground_speed(), "{} puis {slow} m/s", state.ground_speed());
+    assert!(
+        slow < 0.4 * state.ground_speed(),
+        "{} puis {slow} m/s",
+        state.ground_speed()
+    );
     desk.bench.state.stop();
     desk.frame();
     assert!(desk.viewport.chase.is_none() && !desk.ui.workshop.driving);
     assert_eq!(desk.vehicle().1.position, start.position);
 
     // Un exemple d'une autre famille, enregistré comme modèle.
-    desk.click("helicoptere");
+    desk.click("hélicoptère");
     assert!(desk.sees("Hélicoptère de"), "{:?}", desk.texts);
     desk.click("Enregistrer le véhicule");
-    let saved = desk.bench.state.assets_root.join("vehicles/helicoptere.sevehicle");
+    let saved = desk
+        .bench
+        .state
+        .assets_root
+        .join("vehicles/helicoptere.sevehicle");
     assert!(saved.exists(), "{}", desk.ui.workshop.message);
 
     // Un ancien véhicule s'ouvre et se traduit.

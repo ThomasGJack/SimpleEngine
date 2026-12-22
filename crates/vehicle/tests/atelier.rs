@@ -1,6 +1,8 @@
 //! Atelier de véhicules (phase 166) : chaque exemple s'assemble, roule, flotte ou vole, et
 //! suit au banc les lois du mouvement.
 
+#![allow(clippy::unwrap_used)]
+
 use std::sync::Arc;
 
 use glam::Vec3;

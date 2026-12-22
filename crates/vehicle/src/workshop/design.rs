@@ -720,7 +720,7 @@ fn gear_for(p: &mut RealCarParams, gears: f32) {
         };
         // Écarts de plus en plus serrés vers le haut.
         let k = 1.0 - (1.0 - k).powf(1.25);
-        *r = 0.85 * (first / last).max(1.0).min(12.0).powf(1.0 - k);
+        *r = 0.85 * (first / last).clamp(1.0, 12.0).powf(1.0 - k);
     }
     [
         p.gear_1, p.gear_2, p.gear_3, p.gear_4, p.gear_5, p.gear_6, p.gear_7, p.gear_8,

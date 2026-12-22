@@ -815,6 +815,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["vehicle_drive"]),
     },
     EditorAction {
+        label: "Rendre le volant",
+        place: "Atelier",
+        mcp: tools(&["vehicle_drive"]),
+    },
+    EditorAction {
         label: "Essayer au banc",
         place: "Atelier",
         mcp: tools(&["vehicle_bench"]),

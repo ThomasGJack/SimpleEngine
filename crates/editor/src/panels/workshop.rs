@@ -5,7 +5,7 @@
 //! clavier. Chaque bouton passe par l'outil MCP du même nom : même logique, même journal IA,
 //! annulable.
 
-use egui::{Color32, RichText, Sense, Stroke, Ui, Vec2};
+use egui::{RichText, Sense, Stroke, Ui, Vec2};
 use se_command::{EntityId, entity_by_id};
 use se_mcp::ToolContent;
 use se_vehicle::controls::{
@@ -247,11 +247,13 @@ impl WorkshopPanel {
             .get::<se_vehicle::Vehicle>(entity)
             .and_then(|v| v.params.built().map(|b| b.size.max_element()))
             .unwrap_or(4.0);
-        let mut chase = Orbit::default();
-        chase.target = s.position + glam::Vec3::Y * 0.25 * length;
-        chase.yaw = s.yaw;
-        chase.pitch = 0.3;
-        chase.distance = 2.2 * length;
+        let chase = Orbit {
+            target: s.position + glam::Vec3::Y * 0.25 * length,
+            yaw: s.yaw,
+            pitch: 0.3,
+            distance: 2.2 * length,
+            ..Orbit::default()
+        };
         viewport.chase = Some(chase);
         ui.ctx().request_repaint();
     }
@@ -321,6 +323,7 @@ fn part_ui(ui: &mut Ui, part: &mut Part) -> Option<Value> {
                     let drag = egui::DragValue::new(v)
                         .range(range.clone())
                         .speed(speed)
+                        .max_decimals(2)
                         .prefix(axis)
                         .suffix(" m");
                     moved |= finished(&ui.add(drag));
@@ -377,7 +380,7 @@ impl Viewer<'_> {
         ui.horizontal_wrapped(|ui| {
             for example in EXAMPLES {
                 if ui
-                    .button(example.name)
+                    .button(shown_name(example.name))
                     .on_hover_text(example.help)
                     .clicked()
                 {
@@ -421,13 +424,13 @@ impl Viewer<'_> {
             ui.label(RichText::new(advice).color(color::WARN));
         }
         ui.horizontal_wrapped(|ui| {
-            let mut driving = panel.driving;
-            if ui
-                .toggle_value(&mut driving, "Conduire")
-                .on_hover_text("Flèches : diriger et accélérer. Espace : frein à main. Page haut et bas : monter, descendre, gaz. A et E : pivoter.")
-                .changed()
-            {
-                panel.drive(state, driving);
+            let pressed = if panel.driving {
+                ui.button("Rendre le volant")
+            } else {
+                ui.button("Conduire").on_hover_text("Flèches : diriger et accélérer. Espace : frein à main. Page haut et bas : monter, descendre, gaz. A et E : pivoter.")
+            };
+            if pressed.clicked() {
+                panel.drive(state, !panel.driving);
             }
             if ui.button("Essayer au banc").clicked() {
                 panel.bench(state);
@@ -464,40 +467,42 @@ impl Viewer<'_> {
             .and_then(|e| state.engine.world.get::<VehicleState>(e))
             .map(|s| s.machine.health);
         panel.part = panel.part.min(design.parts.len().saturating_sub(1));
-        for (i, part) in design.parts.iter().enumerate() {
+        let mut change: Option<(String, Option<Value>)> = None;
+        for (i, part) in design.parts.iter_mut().enumerate() {
             // La pièce et son double symétrique partagent une ligne : la plus abîmée compte.
-            let state_percent = built
+            let double = format!("{} (", part.name);
+            let left = built
                 .fitted
                 .iter()
                 .zip(health.unwrap_or([100; se_vehicle::MAX_PARTS]))
-                .filter(|(f, _)| {
-                    f.name == part.name || f.name.starts_with(&format!("{} (", part.name))
-                })
+                .filter(|(f, _)| f.name == part.name || f.name.starts_with(&double))
                 .map(|(_, h)| h)
                 .min()
                 .unwrap_or(100);
-            let mut text = RichText::new(if state_percent < 100 {
-                format!("{} : {}, {state_percent} %", part.name, part.kind.label())
+            let mut text = RichText::new(if left < 100 {
+                format!("{}, {left} %", part.name)
             } else {
-                format!("{} : {}", part.name, part.kind.label())
+                part.name.clone()
             });
-            if state_percent < 50 {
-                text = text.color(Color32::from_rgb(214, 90, 74));
+            if left < 50 {
+                text = text.color(color::ERROR);
             }
-            if ui.selectable_label(panel.part == i, text).clicked() {
+            let row = ui.selectable_label(panel.part == i, text);
+            if row.on_hover_text(part.kind.label()).clicked() {
                 panel.part = i;
             }
-        }
-        let mut change: Option<(String, Option<Value>)> = None;
-        if let Some(part) = design.parts.get_mut(panel.part) {
-            ui.separator();
-            let name = part.name.clone();
-            if let Some(set) = part_ui(ui, part) {
-                change = Some((name.clone(), Some(set)));
+            if panel.part != i {
+                continue;
             }
-            if ui.button("Retirer la pièce").clicked() {
-                change = Some((name, None));
-            }
+            ui.indent(("atelier-piece", i), |ui| {
+                let name = part.name.clone();
+                if let Some(set) = part_ui(ui, part) {
+                    change = Some((name.clone(), Some(set)));
+                }
+                if ui.button("Retirer la pièce").clicked() {
+                    change = Some((name, None));
+                }
+            });
         }
         ui.horizontal(|ui| {
             egui::ComboBox::from_id_salt("atelier-sorte")
@@ -527,6 +532,14 @@ impl Viewer<'_> {
         } else if !ui.ctx().egui_is_using_pointer() {
             panel.follow(state);
         }
+    }
+}
+
+/// Nom d'exemple tel qu'on l'écrit ; les fichiers et les outils s'en tiennent à l'ASCII.
+fn shown_name(example: &'static str) -> &'static str {
+    match example {
+        "helicoptere" => "hélicoptère",
+        other => other,
     }
 }
 
