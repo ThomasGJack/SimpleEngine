@@ -273,17 +273,33 @@
 <section class="section section--sombre" id="roadmap">
   <div class="section__tete">
     <p class="surtitre">Feuille de route</p>
-    <h2>Une ligne directrice par système</h2>
-    <p class="chapo">Objectif : rendre chaque système du moteur plus stable, plus rapide, plus complet et plus réaliste, et permettre à chacun de créer son jeu en le décrivant. Chaque phase est validée par un test mesurable, et chaque nouveauté se crée et se vérifie par l'IA à partir d'une simple phrase. Source : <a href="https://github.com/ThomasGJack/SimpleEngine/blob/main/ROADMAP.md" rel="noopener">ROADMAP.md</a>.</p>
+    <h2>Où va le moteur</h2>
+    <p class="chapo">Chaque système du moteur gagne en stabilité, en vitesse et en réalisme, étape par étape. Une étape n'est marquée livrée qu'une fois testée et mesurée. Tout vient de <a href="https://github.com/ThomasGJack/SimpleEngine/blob/main/ROADMAP.md" rel="noopener">ROADMAP.md</a>, mis à jour automatiquement.</p>
   </div>
   <div class="progres" data-progres>
     <div class="progres__texte"><strong data-progres-chiffre>…</strong> <span data-progres-libelle>phases terminées</span></div>
     <div class="progres__barre" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Avancement de la feuille de route"><span></span></div>
     <p class="petit" data-progres-maj></p>
   </div>
-  <div data-blocs>
+  <div class="fdr" data-blocs>
     <p class="chargement">Chargement de la feuille de route…</p>
   </div>
+  <dialog class="fiche" data-fiche aria-labelledby="fiche-titre">
+    <div class="fiche__tete">
+      <img data-fiche-img alt="" width="640" height="360">
+      <div>
+        <h3 id="fiche-titre" data-fiche-titre></h3>
+        <p class="petit" data-fiche-compte></p>
+      </div>
+      <form method="dialog"><button class="fiche__fermer" aria-label="Fermer">✕</button></form>
+    </div>
+    <div class="fiche__filtres" role="group" aria-label="Filtrer les phases">
+      <button type="button" data-filtre="tout">Tout</button>
+      <button type="button" data-filtre="avenir">À venir</button>
+      <button type="button" data-filtre="fait">Livré</button>
+    </div>
+    <ul class="fiche__liste" data-fiche-liste></ul>
+  </dialog>
 </section>
 
 <section class="section" id="telecharger">

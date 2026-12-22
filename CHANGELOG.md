@@ -5,6 +5,7 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [Sem
 Chaque PR complète la section **Non publié** ; à la sortie d'une version, cette section devient `## [X.Y.Z] - AAAA-MM-JJ` et ses notes deviennent celles de la release GitHub.
 
 ## [Non publié]
+- Site : nouvelle présentation de la feuille de route (« Déjà là », « En ce moment », « Ensuite », domaines avec progression, fiche détaillée, recherche et horizon), lue depuis ROADMAP.md.
 
 ### Ajouté
 - **Éditeur redessiné.** Un accueil avec trois débuts clairs : nouveau jeu, premier jeu guidé, brancher une IA. Des panneaux aux noms simples (Objets, Scène, Fichiers, Messages), des icônes, des vignettes pour chaque modèle et chaque image, et des réglages en champs au lieu de texte JSON. Thème sombre ou clair, affichage simple ou complet, taille réglable, recherche partout avec Ctrl+K.

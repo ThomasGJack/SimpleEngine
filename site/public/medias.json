@@ -14,10 +14,10 @@
       "legende": "Relief, forêt, chemins et labyrinthe sortent d’une phrase et d’une graine."
     },
     {
-      "fichier": "/media/clips/mur-briques.mp4",
-      "affiche": "/media/clips/mur-briques.jpg",
-      "titre": "Un mur qui casse pour de vrai",
-      "legende": "200 morceaux, chacun avec sa masse et ses chocs, calculés par la physique."
+      "fichier": "/media/clips/mur-materiaux.mp4",
+      "affiche": "/media/clips/mur-materiaux.jpg",
+      "titre": "Un mur, huit matériaux",
+      "legende": "Même mur, même choc : brique, verre, béton, chêne, marbre, glace, granit et plâtre cassent chacun à leur façon."
     }
   ],
   "demos": []
