@@ -6,11 +6,10 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use anyhow::Result;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::With;
 use bevy_ecs::world::World;
-use glam::{Mat4, Quat, Vec3};
+use glam::{DVec3, Mat4, Quat, Vec3};
 use se_destruction::geometry::Convex;
 use se_destruction::rebar::{Rod, rods};
 use se_destruction::{
@@ -20,10 +19,23 @@ use se_destruction::{
 use se_ecs::{Material3d, Model3d, Transform3d, local_origin};
 use se_physics::{Collider3d, ColliderShape3d};
 use se_render::{
-    GpuContext, MaterialData, MeshData, ModelData, ModelId, ModelInstance, Renderer3d, Vertex3d,
+    GpuContext, MaterialData, MeshData, ModelData, ModelId, ModelInstance, RenderError, Renderer3d,
+    Vertex3d,
 };
 
-use crate::view3d::Scene3d;
+type Result<T> = std::result::Result<T, RenderError>;
+
+/// Image en préparation, où s'ajoutent les morceaux.
+pub struct RubbleScene<'a> {
+    /// Point du monde d'où l'image est mesurée.
+    pub origin: DVec3,
+    /// Modèles à dessiner.
+    pub instances: &'a mut Vec<ModelInstance>,
+    /// Entité de chaque modèle (même ordre que `instances`).
+    pub entities: &'a mut Vec<Entity>,
+    /// Shaders de matériau demandés : indice dans `instances`, chemin.
+    pub shader_requests: &'a mut Vec<(usize, String)>,
+}
 
 /// Au-delà de cet écart entre deux ticks (m), pas d'interpolation : l'objet a été déplacé.
 const JUMP: f32 = 4.0;
@@ -200,7 +212,7 @@ impl RubbleViews {
         data: &ModelData,
     ) -> Result<ModelId> {
         let slot = self.free.pop();
-        Ok(three.load_dynamic_model(gpu, data, slot)?)
+        three.load_dynamic_model(gpu, data, slot)
     }
 
     /// Oublie ce qui n'existe plus et rend les emplacements.
@@ -241,7 +253,7 @@ impl RubbleViews {
     /// Géométrie refusée par le GPU.
     pub fn extract(
         &mut self,
-        scene: &mut Scene3d,
+        scene: &mut RubbleScene<'_>,
         world: &mut World,
         (gpu, three): (&GpuContext, &mut Renderer3d),
         alpha: f32,
@@ -321,7 +333,7 @@ impl RubbleViews {
 
     fn show_broken(
         &mut self,
-        scene: &mut Scene3d,
+        scene: &mut RubbleScene<'_>,
         world: &World,
         (gpu, three): (&GpuContext, &mut Renderer3d),
         (entity, (place, shift)): (Entity, (Transform3d, Vec3)),
@@ -468,7 +480,7 @@ impl RubbleViews {
 
     fn show_soft(
         &mut self,
-        scene: &mut Scene3d,
+        scene: &mut RubbleScene<'_>,
         world: &World,
         (gpu, three): (&GpuContext, &mut Renderer3d),
         (entity, (place, shift)): (Entity, (Transform3d, Vec3)),
@@ -586,16 +598,13 @@ impl Look {
         }
     }
 
-    fn push(&self, scene: &mut Scene3d, entity: Entity, model: ModelId, transform: Mat4) {
+    fn push(&self, scene: &mut RubbleScene<'_>, entity: Entity, model: ModelId, transform: Mat4) {
         if let Some(path) = self.material.as_ref().and_then(|m| m.shader.clone()) {
             scene.shader_requests.push((scene.instances.len(), path));
         }
         scene.instances.push(ModelInstance {
             tint: self.tint,
-            material: self
-                .material
-                .as_ref()
-                .map(crate::effects3d::material_override),
+            material: self.material.as_ref().map(crate::material_override),
             ..ModelInstance::new(model, transform)
         });
         scene.entities.push(entity);

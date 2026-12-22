@@ -217,6 +217,15 @@ pub struct RenderReport {
     pub errors: Vec<String>,
 }
 
+/// Ce que la page ajoute à une image 3D, dans le repère de l'image (mesuré depuis `origin`).
+pub struct Extra3d<'a> {
+    pub gpu: &'a GpuContext,
+    pub three: &'a mut Renderer3d,
+    pub origin: DVec3,
+    pub instances: &'a mut Vec<ModelInstance>,
+    pub crowd: &'a mut Vec<se_render::CrowdAgent>,
+}
+
 /// Rendu de la page.
 pub struct Renderer {
     gpu: GpuContext,
@@ -245,6 +254,12 @@ pub struct Renderer {
     capture: Option<Rc<RefCell<Option<CaptureReadback>>>>,
     /// Format de dessin (sRGB), vue de la surface.
     render_format: wgpu::TextureFormat,
+    /// Qualité et effets de la 3D.
+    pub post: PostSettings,
+    /// Largeur et hauteur du monde toujours visibles en 2D (m).
+    pub view_2d: Vec2,
+    /// Pixels dessinés par pixel affiché, au plus (un téléphone en a trois).
+    pub max_density: f64,
 }
 
 /// Image copiée du GPU, en attente de lecture.
@@ -365,7 +380,7 @@ impl Renderer {
         // Erreurs GPU et perte du périphérique : dans la console (et dans `__toile` par les
         // journaux), sinon WebGPU les tait.
         device.on_uncaptured_error(std::sync::Arc::new(|e: wgpu::Error| {
-            crate::browser::log(&format!("Toile : erreur GPU : {e}"));
+            crate::log(&format!("Toile : erreur GPU : {e}"));
             let first = e.to_string().lines().next().unwrap_or_default().to_owned();
             if let Ok(mut errors) = GPU_ERRORS.lock()
                 && errors.len() < MAX_ERRORS
@@ -374,7 +389,7 @@ impl Renderer {
             }
         }));
         device.set_device_lost_callback(|reason, message| {
-            crate::browser::log(&format!("Toile : GPU perdu ({reason:?}) : {message}"));
+            crate::log(&format!("Toile : GPU perdu ({reason:?}) : {message}"));
         });
         let (width, height) = (canvas.width().max(1), canvas.height().max(1));
         let mut config = surface
@@ -430,6 +445,9 @@ impl Renderer {
             report: RenderReport::default(),
             capture: None,
             render_format,
+            post: PostSettings::preset(Quality::Low),
+            view_2d: Vec2::new(0.0, VIEW_HEIGHT),
+            max_density: f64::INFINITY,
         })
     }
 
@@ -451,7 +469,7 @@ impl Renderer {
     }
 
     fn error(&mut self, text: String) {
-        crate::browser::log(&format!("Toile : {text}"));
+        crate::log(&format!("Toile : {text}"));
         if self.report.errors.len() >= MAX_ERRORS {
             self.report.errors.remove(0);
         }
@@ -566,7 +584,9 @@ impl Renderer {
 
     /// Taille du canvas = taille affichée × densité de pixels.
     fn fit_canvas(&mut self) {
-        let ratio = web_sys::window().map_or(1.0, |w| w.device_pixel_ratio());
+        let ratio = web_sys::window()
+            .map_or(1.0, |w| w.device_pixel_ratio())
+            .min(self.max_density);
         let w = (f64::from(self.canvas.client_width()) * ratio)
             .round()
             .max(1.0) as u32;
@@ -588,6 +608,11 @@ impl Renderer {
         (self.config.width, self.config.height)
     }
 
+    /// Appelle `done` quand la carte graphique a fini tout ce qui lui a été envoyé.
+    pub fn when_done(&self, done: impl FnOnce() + Send + 'static) {
+        self.gpu.queue.on_submitted_work_done(done);
+    }
+
     /// La carte est en 3D et ce navigateur ne sait pas la dessiner.
     #[must_use]
     pub fn lacks_3d(&self) -> bool {
@@ -596,6 +621,17 @@ impl Renderer {
 
     /// Dessine une image. `dt` : secondes depuis la précédente.
     pub fn draw(&mut self, scene: &WebScene, dt: f32) {
+        self.draw_with(scene, dt, &mut |_| Ok(()));
+    }
+
+    /// Comme [`Self::draw`] ; `extra` ajoute à l'image 3D ce que `scene` ne décrit pas (morceaux,
+    /// foule).
+    pub fn draw_with(
+        &mut self,
+        scene: &WebScene,
+        dt: f32,
+        extra: &mut dyn FnMut(Extra3d<'_>) -> Result<(), String>,
+    ) {
         self.fit_canvas();
         self.receive_assets();
         if scene.is_3d && self.three.is_none() {
@@ -634,7 +670,7 @@ impl Renderer {
         let size = (self.config.width, self.config.height);
         let scene_3d = scene.is_3d && matches!(self.three, Some(Ok(_)));
         let result = if scene_3d {
-            self.draw_3d(scene, dt, &mut encoder, &target, size)
+            self.draw_3d((scene, dt), extra, &mut encoder, &target, size)
         } else {
             self.draw_2d(scene, &mut encoder, &target, size)
         };
@@ -746,7 +782,9 @@ impl Renderer {
             *center += (p - *center) * 0.15;
         }
         let center = self.view_center.unwrap_or(Vec2::ZERO);
-        let camera = Camera2d::new(center, VIEW_HEIGHT);
+        let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
+        let height = self.view_2d.y.max(self.view_2d.x / aspect);
+        let camera = Camera2d::new(center, height);
         let mut sprites = Vec::with_capacity(scene.entities.len());
         for e in &scene.entities {
             let t = &e.transform;
@@ -786,8 +824,8 @@ impl Renderer {
 
     fn draw_3d(
         &mut self,
-        scene: &WebScene,
-        dt: f32,
+        (scene, dt): (&WebScene, f32),
+        extra: &mut dyn FnMut(Extra3d<'_>) -> Result<(), String>,
         encoder: &mut wgpu::CommandEncoder,
         target: &wgpu::TextureView,
         size: (u32, u32),
@@ -889,6 +927,14 @@ impl Renderer {
             }
             instances.push(instance);
         }
+        let mut crowd = Vec::new();
+        extra(Extra3d {
+            gpu: &self.gpu,
+            three: &mut *three,
+            origin,
+            instances: &mut instances,
+            crowd: &mut crowd,
+        })?;
         volumes.extend(
             self.fires
                 .volumes(hearths, time, wind_at)
@@ -933,7 +979,7 @@ impl Renderer {
         };
         let frame = Frame3d {
             light,
-            post: PostSettings::preset(Quality::Low),
+            post: self.post.clone(),
             dt,
             time,
             sky,
@@ -943,6 +989,7 @@ impl Renderer {
             particles: &particles,
             decals: &decals,
             grass: &grass,
+            crowd: &crowd,
             continuous: true,
             origin,
             ..Frame3d::new(camera, &instances)

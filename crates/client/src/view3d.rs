@@ -29,7 +29,7 @@ pub struct SceneModels {
     /// Chemin foule (phase 33) : personnages animés, réglages `crowd.toml`.
     pub crowd: crate::crowd_view::CrowdView,
     /// Objets brisés et corps mous (phase 119).
-    pub rubble: crate::rubble_view::RubbleViews,
+    pub rubble: se_look::RubbleViews,
     /// Morceaux de terrain usés par l'eau (phase 161).
     pub(crate) ground: crate::ground_view::GroundViews,
     /// Catalogue des pièces de personnage (phase 32), lu à la première demande.
@@ -506,7 +506,7 @@ impl SceneModels {
         Self {
             crowd: crate::crowd_view::CrowdView::new(asset_root.clone()),
             lamps: crate::lamp_view::ProfileCache::new(asset_root.clone()),
-            rubble: crate::rubble_view::RubbleViews::default(),
+            rubble: se_look::RubbleViews::default(),
             ground: crate::ground_view::GroundViews::default(),
             shaders: crate::effects3d::ShaderCache::new(asset_root.clone()),
             asset_root,
@@ -959,6 +959,16 @@ const FLOWING_DISTANCE: f32 = 30.0;
 const FLOWING_WIND: f32 = 1.0;
 
 impl Scene3d {
+    /// De quoi ajouter les objets brisés et les corps mous à la scène.
+    pub(crate) fn rubble(&mut self) -> se_look::RubbleScene<'_> {
+        se_look::RubbleScene {
+            origin: self.origin,
+            instances: &mut self.instances,
+            entities: &mut self.entities,
+            shader_requests: &mut self.shader_requests,
+        }
+    }
+
     /// Résout les noms de clips des `Animator` et pose les instances.
     ///
     /// # Errors
@@ -2360,7 +2370,7 @@ impl WindowFrame {
         let (gpu, three) = renderer.gpu_and_3d()?;
         models
             .rubble
-            .extract(&mut next, world, (gpu, &mut *three), 1.0)?;
+            .extract(&mut next.rubble(), world, (gpu, &mut *three), 1.0)?;
         let agents = models.crowd.extract(&mut next, world, gpu, three);
         let _ = next.apply_animations(three);
         let cameras: Vec<Camera3d> = self.views.iter().map(|v| v.1).collect();
@@ -2440,7 +2450,7 @@ pub fn extract_window(
         let (gpu, three) = renderer.gpu_and_3d()?;
         models
             .rubble
-            .extract(&mut scene, world, (gpu, &mut *three), alpha)?;
+            .extract(&mut scene.rubble(), world, (gpu, &mut *three), alpha)?;
         models.crowd.extract(&mut scene, world, gpu, three)
     };
     for error in resolve_shaders(&mut scene, models, renderer) {
@@ -2799,9 +2809,12 @@ fn offscreen_frame<T>(
     )?;
     let agents = {
         let (gpu, three) = renderer.gpu_and_3d()?;
-        models
-            .rubble
-            .extract(&mut scene, &mut engine.world, (gpu, &mut *three), alpha)?;
+        models.rubble.extract(
+            &mut scene.rubble(),
+            &mut engine.world,
+            (gpu, &mut *three),
+            alpha,
+        )?;
         models.crowd.extract(&mut scene, &engine.world, gpu, three)
     };
     let shader_errors = resolve_shaders(&mut scene, models, renderer);

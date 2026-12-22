@@ -2037,3 +2037,20 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Planète vue de l'espace | Celle qui paraît la plus grande est calculée au pixel dans le ciel ; les autres sont des globes dessinés plus près et plus petits dans la même proportion | Net à toute altitude, et pas de plan lointain à des millions de mètres |
 | Origine de l'image | Elle monte aussi avec la caméra au-dessus de 8 km | À 400 km de haut, la profondeur manquait de précision et des pièces se traversaient |
 | Exposition dans l'espace | Jamais plus forte qu'en plein jour | Le ciel noir faisait paraître la Terre toute blanche |
+
+## Démos du site dans le navigateur — 2026-12-22
+
+- **La simulation tourne dans la page**, sans serveur : rien à héberger que des fichiers, et aucune
+  charge sur le serveur de jeu. Le crate `se_demos` prend `se_web` et `se_destruction` sans leur
+  feature `online` (par défaut).
+- **`web-time` 1.1** (déjà dans l'arbre par `winit`) remplace `std::time::Instant` dans `core`,
+  `physics`, `nav` et `wind` : l'horloge standard arrête un programme WebAssembly. Sur PC, c'est la
+  même horloge.
+- **`se_audio` se compile pour le navigateur** : `kira` n'y lit pas la musique au fur et à mesure,
+  elle est lue d'un coup. Les démos sont muettes pour l'instant.
+- **La 3D demande WebGPU** ; sans lui, la page le dit avant de télécharger et propose le
+  casse-briques, qui marche en WebGL2.
+- **Qualité** : base « basse » avec de meilleures ombres, puis des crans plus légers si l'image
+  passe sous 38 images par seconde. Pas encore mesuré sur une vraie carte graphique.
+- **Caisses de la démolition** : résistance multipliée par quatre. Au réglage d'origine, une caisse
+  en pin de 2 cm casse sous le poids de celles posées dessus dès les premiers ticks.

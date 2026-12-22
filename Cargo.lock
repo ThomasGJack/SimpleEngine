@@ -5883,6 +5883,7 @@ dependencies = [
  "sha2 0.10.9",
  "thiserror 2.0.21",
  "toml",
+ "web-time",
 ]
 
 [[package]]
@@ -5914,6 +5915,32 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "tracing-tracy",
+]
+
+[[package]]
+name = "se_demos"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "js-sys",
+ "se_command",
+ "se_core",
+ "se_destruction",
+ "se_ecs",
+ "se_heat",
+ "se_liquid",
+ "se_look",
+ "se_nav",
+ "se_physics",
+ "se_render",
+ "se_web",
+ "se_wind",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
 ]
 
 [[package]]
@@ -6163,8 +6190,12 @@ dependencies = [
 name = "se_look"
 version = "0.1.0"
 dependencies = [
+ "bevy_ecs",
  "glam 0.34.3",
+ "se_core",
+ "se_destruction",
  "se_ecs",
+ "se_physics",
  "se_render",
 ]
 
@@ -6308,6 +6339,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "web-time",
 ]
 
 [[package]]
@@ -6375,6 +6407,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "web-time",
 ]
 
 [[package]]
@@ -6820,6 +6853,7 @@ dependencies = [
  "js-sys",
  "renet2",
  "renet2_netcode",
+ "se_core",
  "se_ecs",
  "se_living_city",
  "se_look",
@@ -6852,6 +6886,7 @@ dependencies = [
  "se_sky",
  "serde",
  "serde_json",
+ "web-time",
 ]
 
 [[package]]

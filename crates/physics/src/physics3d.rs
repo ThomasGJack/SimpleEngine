@@ -1069,23 +1069,23 @@ impl Physics3d {
     /// Calcule un tick : ECS → `rapier3d` (entités modifiées seulement), un pas de `dt`
     /// secondes, `rapier3d` → ECS (corps éveillés seulement).
     pub fn step(&mut self, world: &mut World, dt: f32, config: Physics3dConfig) {
-        let started = std::time::Instant::now();
+        let started = web_time::Instant::now();
         let (synced, removed) = self.sync(world, dt, &config);
         self.sync_joints(world, dt);
-        let synced_at = std::time::Instant::now();
+        let synced_at = web_time::Instant::now();
         self.listened = world.contains_resource::<ContactKnocks>();
         self.prepare(world, &config);
         let active = self.handles.len();
         let mut workers = std::mem::take(&mut self.workers);
         let ((stepped, written), threads) = workers.run(config.threads, active, || {
             self.advance(world, dt, active, &config);
-            let stepped = std::time::Instant::now();
+            let stepped = web_time::Instant::now();
             (stepped, self.write_back_all(world))
         });
         self.workers = workers;
         self.stats.threads = threads;
         self.lines.stretch(world, &self.joints, &self.world);
-        let done = std::time::Instant::now();
+        let done = web_time::Instant::now();
         self.stats = Physics3dStats {
             bodies: self.body_count(),
             active_bodies: self.world.islands.active_bodies().count(),

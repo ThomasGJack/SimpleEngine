@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 use std::thread::JoinHandle;
-use std::time::Instant;
+use web_time::Instant;
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{QueryState, With, Without};

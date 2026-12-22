@@ -186,6 +186,41 @@ impl Look {
             emitter,
         }
     }
+
+    /// Aspect d'une entité d'un monde simulé dans la page.
+    pub(crate) fn of(e: bevy_ecs::world::EntityRef<'_>) -> Self {
+        Self {
+            sprite: e.get().cloned(),
+            model: e.get().cloned(),
+            material: e.get().cloned(),
+            light: e.get().cloned(),
+            sun: e.get().copied(),
+            heat: e.get().cloned(),
+            decal: e.get().cloned(),
+            grass: e.get().cloned(),
+            style: e.get().copied(),
+            camera: e.get().copied(),
+            start: e.get().copied(),
+            fire: e.get().cloned(),
+            emitter: e.get().cloned(),
+            ..Self::default()
+        }
+    }
+
+    /// Rien à dessiner.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.sprite.is_none()
+            && self.model.is_none()
+            && self.light.is_none()
+            && self.sun.is_none()
+            && self.heat.is_none()
+            && self.decal.is_none()
+            && self.grass.is_none()
+            && self.style.is_none()
+            && self.camera.is_none()
+            && self.fire.is_none()
+            && self.emitter.is_none()
+    }
 }
 
 /// Entité vue par le navigateur.

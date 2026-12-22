@@ -197,7 +197,7 @@ pub fn render_texture(
     let mut scene = collect_3d(world, registry, alpha, models, &mut load)?;
     models
         .rubble
-        .extract(&mut scene, world, (gpu, &mut *three), alpha)?;
+        .extract(&mut scene.rubble(), world, (gpu, &mut *three), alpha)?;
     let agents = models.crowd.extract(&mut scene, world, gpu, three);
     for error in resolve_shaders(&mut scene, models, &mut Host { gpu, three }) {
         eprintln!("[rendu] {error}");

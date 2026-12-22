@@ -20,7 +20,8 @@ use se_physics::{
 };
 
 use crate::components::{
-    Breakable, DestructionSettings, LooseShard, Rubble, RubbleShards, SoftBody, SoftShape,
+    Breakable, DestructionSettings, LooseShard, Rubble, RubbleShards, SmoothMotion, SoftBody,
+    SoftShape,
 };
 use crate::pattern::Pattern;
 use crate::soft_mesh::SoftMesh;
@@ -649,11 +650,6 @@ struct SoftView {
     frame: Option<SoftFrame>,
     age: f32,
 }
-
-/// Présente dans un monde miroir : les poses changent à chaque image, déjà lissées. L'affichage
-/// ne les interpole pas entre deux ticks.
-#[derive(Resource, Debug, Clone, Copy, Default)]
-pub struct SmoothMotion;
 
 /// Morceaux et corps mous reçus du serveur (à garder par le client).
 #[derive(Default)]

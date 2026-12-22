@@ -43,6 +43,7 @@ Fuzzing : `fuzz/` (hors workspace ; cibles `net_server`, `net_client`, `sescene`
 | `net` (paquet `se_net`) | Protocole, réplication, prédiction, AOI | 8–9 | Phase 8 faite (renet2, handshake versionné, jetons de session, réplication des composants marqués, prédiction, interpolation, latence simulée) |
 | `look` (paquet `se_look`) | Des composants au rendu, partagé par le client PC et le navigateur | 38 | Sorti de `crates/client` |
 | `web` (paquet `se_web`, wasm + rlib) | Toile : client navigateur (WebGPU, WebGL2 de secours ; WebTransport, WebSocket de secours) | 38 | Phase 38 faite (`WebSession`, sprites et modèles 3D animés par `se_render`, mode sécurisé par jeton, build `sebuild --web`) |
+| `demos` (paquet `se_demos`, wasm + rlib) | Démos techniques du site, simulées et dessinées dans la page, sans serveur | 38 | Cinq démos : démolition, incendie, tempête, foule, casse-briques ; construction par `scripts/demos-navigateur.sh` |
 | `server` (paquet `server`, binaire) | Serveur headless autoritaire | 8 | Phase 8 faite (`.seserver`, scène répliquée, physique, 20 Hz) |
 | `client` (paquet `client`, binaire + bibliothèque) | Runtime du jeu | 2, 8 | Phase 2 : affiche une scène ou tourne en `--headless` ; phase 8 : mode multijoueur `--connect` |
 | `persist` (paquet `se_persist`) | PostgreSQL | 10, 29 | Fait : stockage des joueurs, sauvegarde par lots, branché sur le serveur ; phase 29 : objets du monde modifiable (`WorldStore`, table `world_objects`) |
@@ -305,7 +306,7 @@ Tests : `crates/electric/tests/criterion.rs` (dix circuits de référence, crit�
 | `step` | `crates/destruction/src/step.rs` | `install_physics_with_destruction`, `Ruins` (`strike`, `pattern`, `history`), `weaken`, `resistance_of` | Chocs, balles, charges, chute, repos et budget ; `weaken(world, entity, strength)` affaiblit une structure (chaleur, phase 154) |
 | `soft`, `soft_mesh` | `crates/destruction/src/soft.rs`, `soft_mesh.rs` | `Softs`, `SoftMatter`, `SoftMesh`, `DEFAULT_SOFT_MATTER` | Objets déformables par éléments finis, poussés par les liquides |
 | `authoring` | `crates/destruction/src/authoring.rs` | `ObjectRequest`, `HitRequest`, `SoftRequest`, `SettingsRequest`, `object_command`, `hit`, `soft_command`, `settings_command`, `describe_state` | Commandes annulables communes au MCP, à Luau et à l'éditeur |
-| `wire`, `stream` | `crates/destruction/src/wire.rs`, `stream.rs` | `ShardFrame`, `SoftFrame`, `Flight`, `stream::send`, `DestructionStream`, `DestructionReceiver`, `SmoothMotion` | Envoi des morceaux aux joueurs par trajectoires prévues, dans un débit limité |
+| `wire`, `stream` | `crates/destruction/src/wire.rs`, `stream.rs` | `ShardFrame`, `SoftFrame`, `Flight`, `stream::send`, `DestructionStream`, `DestructionReceiver` | Envoi des morceaux aux joueurs par trajectoires prévues, dans un débit limité (feature `online`, par défaut ; `SmoothMotion` est dans `components`) |
 | `structure` (phase 160) | `crates/destruction/src/structure/mod.rs` | `bearing` | Bâtiments porteurs : sous-modules ci-dessous |
 | `structure::law`, `shape`, `matrix`, `model` | `crates/destruction/src/structure/*.rs` | `Law`, `Section`, `Capacity`, `Mode`, `Part`, `Contact`, `Stiffness`, `Building`, `Outcome` | Ce que porte une section selon sa matière, découpe en cellules, équilibre, rotules et ruptures |
 | `structure::step` | `crates/destruction/src/structure/step.rs` | `Structures` (`push`, `explode`, `state`, `building_of`, `stats`), `PartState`, `structure_step` | Lien avec l'ECS à chaque tick : charges posées, chaleur (`Heat.strength`), souffle, report des efforts, chute |
@@ -1594,6 +1595,7 @@ Tests : `crates/build/tests/pak_dist.rs` (aller-retour build → montage, déter
 | `material` | `crates/look/src/material.rs` | `material_override`, `surface_layers`, `particle_system`, `decal_instance`, `style_settings` | Matières, particules, marques, style de l'image |
 | `scene` | `crates/look/src/scene.rs` | `sky_from_environment`, `to_render_camera`, `sun`, `grass_patch` | Ciel, caméra, soleil, herbe |
 | `image` | `crates/look/src/image.rs` | `builtin_image`, `BUILTIN_WHITE`, `MISSING_IMAGE` | Images intégrées (`@white`, image manquante) |
+| `rubble` (feature `rubble`) | `crates/look/src/rubble.rs` | `RubbleViews` (`extract`), `RubbleScene` | Phase 119 : modèles 3D des objets brisés et des corps mous, emplacements réutilisés, poses interpolées ; PC et navigateur |
 
 Un composant visible nouveau se convertit ici, pas dans `crates/client` : le navigateur le dessine alors aussi (`crates/web/src/canvas.rs`).
 
@@ -1606,9 +1608,19 @@ Un composant visible nouveau se convertit ici, pas dans `crates/client` : le nav
 | `bench` | `crates/web/src/bench.rs` | `Bench` (`new`, `frame`), `BenchResult` | Adresse `&bench=SECONDES` : première image, images par seconde, durée médiane et du 99e centile, envoyées à `/mesure` |
 | `sound` (wasm32) | `crates/web/src/sound.rs` | `Sounds` (`unlock`, `update`, `playing`) | Sons des `AudioEmitter` par Web Audio, dès le premier geste du joueur |
 | `browser` (wasm32) | `crates/web/src/browser.rs` | `start` (`#[wasm_bindgen(start)]`) | Adresse de la page (`wt`, `wt_socket`, `cert`, `ws`, `ws_socket`, `name`, `backend=webgl`, `assets` ; mode sécurisé : `wt_token` ou `ws_token`, jeton qui porte l'adresse du serveur), WebTransport sinon WebSocket, clavier et doigts, reconnexion automatique, jeton gardé dans l'onglet, `debug=1` (état technique), `requestAnimationFrame`, état JSON dans `window.__toile` (dont `render`), paniques dans la console |
-| `canvas` (wasm32) | `crates/web/src/canvas.rs` | `Renderer` (`new`, `draw`, `report`, `lacks_3d`), `RenderReport` | Rendu par `se_render` et `se_look` (lampes, feux, particules, marques, herbe, matières, ciel) : `SpriteRenderer` (2D) et `Renderer3d` (3D, caméra qui suit le joueur, qualité basse), vue sRGB ; PNG et `.glb` téléchargés à la demande (repère de couleur en attendant) ; erreurs GPU relevées ; capture `window.__toile_want_capture` → `window.__toile_capture` (PNG) |
+| `canvas` (wasm32) | `crates/web/src/canvas.rs` | `Renderer` (`new`, `draw`, `draw_with`, `when_done`, `report`, `lacks_3d`, `post`, `view_2d`, `max_density`), `Extra3d`, `RenderReport` | Rendu par `se_render` et `se_look` (lampes, feux, particules, marques, herbe, matières, ciel) : `SpriteRenderer` (2D) et `Renderer3d` (3D, caméra qui suit le joueur, qualité basse), vue sRGB ; PNG et `.glb` téléchargés à la demande (repère de couleur en attendant) ; erreurs GPU relevées ; capture `window.__toile_want_capture` → `window.__toile_capture` (PNG) |
+| `local` | `crates/web/src/local.rs` | `WebScene::of_world` | Monde simulé dans la page, sans serveur, prêt à dessiner |
 
 Mesure sur la carte graphique de la machine : `cargo run --release -p se_web --example mesure_navigateur` (`crates/web/examples/mesure_navigateur.rs`, environ une minute, préparation décrite en tête du fichier).
+
+### demos (`se_demos`)
+
+| Module | Fichier | Contenu | Rôle |
+|---|---|---|---|
+| `stage` | `crates/demos/src/stage.rs` | `Stage` (trait d'une démo), `Rig` (caméra), `Ray`, `Walker`, `open`, `NAMES`, `TICKS` | Ce qu'une démo sait faire ; en ajouter une : un fichier, un nom dans `open`, une fiche dans `page/demo.js` |
+| `demolition`, `fire`, `wind`, `crowd`, `bricks` | `crates/demos/src/<module>.rs` | `Demolition`, `Blaze`, `Storm`, `Crowd`, `Bricks` | Les cinq scènes, jouées aussi sans fenêtre (`crates/demos/tests/play.rs`) |
+| `page` (wasm32) | `crates/demos/src/page.rs` | `Demo` (`open`, `frame`, `pointer`, `key`, `set`, `status`, `shown`) | Boucle à pas fixe, gestes, qualité qui baisse sur un appareil lent |
+| page | `crates/demos/page/` | `index.html`, `demo.js`, `demo.css`, `images/` | Textes, réglages, chargement après le clic, message si le navigateur ne convient pas |
 
 Tests : `crates/web/tests/session.rs` (session + joueur PC sur un vrai serveur, UDP) ; `crates/web/tests/browser.mjs` (validation : Chromium + Playwright, WebSocket/WebGL2 puis WebTransport/WebGPU, à côté d'un joueur PC `client --connect` ; scénarios 2D, 3D, 3D sans WebGPU (`3d-webgl`) et mode sécurisé avec jetons de `admin_connect_token`) ; `crates/net/tests/web_token.rs` (jetons web, feature `web`). CI : job « Client navigateur (wasm32) » (clippy sur la cible wasm32). WebGPU dans Chromium sans écran : lancer le test avec un écran (`DISPLAY`, Xvfb), sinon le GPU est perdu à la première image.
 Phase 60 : `ProjectFile.pipeline` = `PipelineSettings` (`[pipeline]` : `keep`, `strip_unused`, `atlas`, `textures` = `auto|compressed|png`, `mobile_textures` = `astc|etc2`, `minify_json`) ; `BuildOptions.optimize` (`sebuild --no-optimize` pour l'ancien comportement) ; `write_pak_with` + `PakCompression` (`Deflate`, `Zstd`) ; `BuildReport.pipeline`. Exemple chiffré : `cargo run -p se_build --example pipeline_report -- dossier` (`report.json`, `atlas.png`, BC7 avant/après).
@@ -1774,7 +1786,6 @@ Tests : `crates/cloth/tests/solver.rs` (CPU = PyTorch < 1e-4 sur `tests/data/ned
 | `se_audio` | `crates/audio/src/info.rs` | `sound_envelope`, `sound_samples` | Enveloppe d'amplitude (lip sync), échantillons mono (Miroir) |
 | `client` | `crates/client/src/character_view.rs` | `push_character`, `resolve_characters`, `CharacterSlot`, `CharacterRenderer` (`render`), `portrait_camera`, `install_preview` | Personnages dans `collect_3d` : une palette d'os partagée par toutes les pièces, poids de blend shapes (morphs + bouche) |
 | `client` | `crates/client/src/cloth_view.rs` | `ClothSystem` (`new`, `simulate`, `tick`, `inspect`, `uses_nedo`), `NEDO_WEIGHTS` | Composant `Cloth` → `GpuCloth` (épingles skinnées, capsules sur les os) ; ressource non-`Send`, utilisée par `Scene3d::simulate_cloth` |
-| `client` | `crates/client/src/rubble_view.rs` | `RubbleViews` (`extract`) | Phase 119 : modèles 3D des objets brisés et des corps mous, emplacements réutilisés, poses interpolées |
 | `client` | `crates/client/src/creator.rs` | `CharacterCreator` (`new`, `apply`, `frame_input`, `update`, `render`, `sprites`, `render_preview`, `character`, `focus`, `focused_label`, `status`, `wants_quit`), `CreatorAction`, `CreatorTextures` | Créateur en jeu (`se_ui`), chaque choix est une `Command` |
 | `client` | `crates/client/examples/character_creator.rs` | — | `cargo run -p client --example character_creator [-- --seed N --mcp \| --screenshot f.png --actions down,right]` |
 

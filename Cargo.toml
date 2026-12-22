@@ -77,6 +77,7 @@ members = [
     "crates/launcher",
     "crates/trail",
     "crates/web",
+    "crates/demos",
     "crates/native_mods",
     "crates/native_mods/fixture",
     "crates/portal",
@@ -191,6 +192,9 @@ image = { version = "0.25", default-features = false, features = ["png", "hdr"] 
 gltf = { version = "1.4", default-features = false, features = ["utils", "names"] }
 bytemuck = { version = "1", features = ["derive"] }
 pollster = "1"
+# `Instant` qui marche aussi dans le navigateur (celui de `std` y panique) ; sur PC, c'est
+# exactement `std::time`. Déjà dans l'arbre via winit.
+web-time = "1.1"
 # Phase 23 : validation WGSL hors GPU (déjà dans l'arbre via wgpu)
 naga = { version = "30", features = ["wgsl-in"] }
 anyhow = "1"

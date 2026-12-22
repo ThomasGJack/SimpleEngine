@@ -10,7 +10,13 @@ description = "Toile : client navigateur SimpleEngine (WebGPU + WebTransport, We
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+default = ["online"]
+# Page du jeu en ligne (`browser`). Sans elle, `se_demos` prend le rendu et le son sans la connexion.
+online = []
+
 [dependencies]
+se_core.workspace = true
 se_net = { path = "../net", default-features = false }
 se_ecs.workspace = true
 se_walk.workspace = true
