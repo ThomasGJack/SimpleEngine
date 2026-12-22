@@ -944,6 +944,8 @@ Textures relues depuis le cache (`banc_chargement`) : 36,1 ms avant, 35,7 ms apr
 assets du dépôt : 24,0 → 24,2 Mo, ouverte en 63 ms dans les deux cas ; celle écrite par la bibliothèque C
 donne les mêmes fichiers.
 
+Test à 1000 joueurs sur le PC fixe, optimisé, 5 passes avant et 5 après en alternance : tick moyen 29,1 ms avant, 29,2 ms après ; 8,0 Ko/s par joueur et 20 ticks par seconde dans les deux cas. Ce test compresse peu : il montre que rien n'a ralenti, pas la vitesse du codec. Il échoue avant comme après, car sa limite relative (1,6 fois l'ancien mode de réplication + 5 ms, soit 26 ms) est dépassée : défaut antérieur, à traiter côté réseau.
+
 ## Animation qui agit (phase 125)
 
 | Sujet | Décision | Pourquoi |
