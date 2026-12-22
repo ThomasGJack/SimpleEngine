@@ -154,6 +154,8 @@ struct Options {
     mods: Option<PathBuf>,
     /// Lance le jeu sans aucun mod.
     no_mods: bool,
+    /// Phase 147 : dit si le système a détruit l'application en arrière-plan.
+    closed: Option<Box<dyn Fn() -> bool>>,
     /// Phase 89 : profil de mods, dépôt, modpack (code court) et mise à jour.
     profile: Option<String>,
     depot: Option<PathBuf>,
@@ -215,6 +217,7 @@ impl Default for Options {
             project: None,
             mods: None,
             no_mods: false,
+            closed: None,
             profile: None,
             depot: None,
             modpack: None,
@@ -1120,6 +1123,8 @@ fn print_script_logs(engine: &mut Engine, seq: &mut u64) {
     }
 }
 
+/// Attente entre deux réveils d'un jeu en arrière-plan.
+const BACKGROUND_NAP: Duration = Duration::from_millis(250);
 /// Écran sans fréquence connue : 60 Hz.
 const DEFAULT_REFRESH: Duration = Duration::from_micros(16_667);
 const NO_WINDOW: &str = "fenêtre pas encore ouverte";
@@ -2310,7 +2315,16 @@ impl ApplicationHandler for App {
         }
     }
 
-    fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if self.background && self.options.closed.as_ref().is_some_and(|closed| closed()) {
+            event_loop.exit();
+        }
+        // En arrière-plan, rien à dessiner : ne pas user la batterie.
+        event_loop.set_control_flow(if self.background {
+            ControlFlow::WaitUntil(Instant::now() + BACKGROUND_NAP)
+        } else {
+            ControlFlow::Poll
+        });
         if let Some(window) = self.window.as_ref().filter(|_| !self.background) {
             window.request_redraw();
         }
@@ -2448,7 +2462,10 @@ fn run_local() -> Result<()> {
 /// # Errors
 /// APK incomplet, stockage plein, projet invalide ou GPU inutilisable.
 #[cfg(target_os = "android")]
-pub fn run_android(android: winit::platform::android::activity::AndroidApp) -> Result<()> {
+pub fn run_android(
+    android: winit::platform::android::activity::AndroidApp,
+    closed: impl Fn() -> bool + 'static,
+) -> Result<()> {
     use std::io::Read;
 
     use winit::platform::android::EventLoopBuilderExtAndroid;
@@ -2484,6 +2501,7 @@ pub fn run_android(android: winit::platform::android::activity::AndroidApp) -> R
     })?;
     let mut options = Options {
         no_mods: true,
+        closed: Some(Box::new(closed)),
         ..Options::default()
     };
     options.use_game(Some(game))?;

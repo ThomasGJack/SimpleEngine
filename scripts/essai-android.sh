@@ -76,6 +76,26 @@ for apk in "$apks"/*.apk; do
   adb exec-out screencap -p >"$out/$nom-3-retour.png"
   apres=$(images)
   vivant=$(adb shell pidof "$paquet" || true)
+  # Un réglage du téléphone change : la partie continue, l'activité n'est pas recréée.
+  departs() { adb logcat -d -s RustStdoutStderr:V | grep -c "plateforme :" || true; }
+  debut=$(departs)
+  adb shell settings put system font_scale 1.3
+  adb shell cmd uimode night yes >/dev/null
+  sleep 6
+  adb shell settings put system font_scale 1.0
+  if [ "$(departs)" -ne "$debut" ]; then
+    echo "ÉCHEC : $nom repart de zéro quand un réglage du téléphone change"
+    echecs=$((echecs + 1))
+  fi
+  # Le système détruit l'activité : le jeu doit s'arrêter seul, sans être déclaré bloqué.
+  adb shell settings put global always_finish_activities 1
+  adb shell input keyevent KEYCODE_HOME
+  sleep 6
+  if [ -n "$(adb shell pidof "$paquet" || true)" ]; then
+    echo "ÉCHEC : $nom reste bloqué quand le système détruit son activité"
+    echecs=$((echecs + 1))
+  fi
+  adb shell settings put global always_finish_activities 0
   adb logcat -d >"$out/$nom-complet.txt"
   adb logcat -d -s RustStdoutStderr:V >"$journal"
   grep -E " (W|E|F) (vulkan|gfxstream|goldfish|GraphicBuffer|BufferQueue|SurfaceFlinger|RenderEngine|libEGL)" "$out/$nom-complet.txt" | sort -u -k6 | tail -30 || true
