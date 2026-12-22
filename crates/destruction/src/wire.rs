@@ -461,16 +461,21 @@ mod tests {
         let land = (2.0_f32 * 4.9 / 9.81).sqrt();
         let (p, _) = f.at(0.5, 9.81);
         assert!((p.y - (5.0 - 0.5 * 9.81 * 0.25)).abs() < 1e-4);
-        for t in [land + 0.1, 10.0] {
+        // Au sol, il glisse encore v² / (2·µ·g), puis ne bouge plus.
+        let slide = 2.0_f32.powi(2) / (2.0 * SLIDING * 9.81);
+        for t in [land + 0.4, 10.0] {
             let (p, _) = f.at(t, 9.81);
             assert!(
-                (p.y - 0.1).abs() < 1e-3 && (p.x - 2.0 * land).abs() < 1e-3,
+                (p.y - 0.1).abs() < 1e-3 && (p.x - 2.0 * land - slide).abs() < 1e-3,
                 "{p}"
             );
         }
-        // Sous son appui dès le départ : il ne bouge pas.
+        let (p, _) = f.at(land + 0.05, 9.81);
+        assert!(p.x > 2.0 * land && p.x < 2.0 * land + slide);
+        // Sans élan de côté, sous son appui dès le départ : il ne bouge pas.
         let low = Flight {
             place: Vec3::ZERO,
+            velocity: Vec3::ZERO,
             ..f
         };
         assert!(low.at(1.0, 9.81).0.length() < 1e-3);
