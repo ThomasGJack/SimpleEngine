@@ -1626,6 +1626,20 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Glace | Porteuse à partir de 10 cm | Recommandation courante pour une personne à pied |
 | Fonte et rivières | `Climate.melt` donne la neige fondue du jour ; elle rejoint les étendues `LiquidFlow` petit à petit pendant la journée (phase 161), et la neige qui tombe n'y ajoute rien | La même eau ne doit pas compter deux fois |
 
+## Incendies de végétation (phases 154 et 162) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Vitesse du feu | Modèle de Rothermel (1972) avec les corrections d'Albini (1976), vérifié sur quatre combustibles d'Anderson (1982) : 4 % d'écart au plus pour les feux qui courent, 4 m par heure pour celui qui rampe | Référence des services forestiers, publiée et libre |
+| Forme | Le front est une ellipse allongée par le vent ; le feu passe de case en case (3 m environ) selon la vitesse dans cette direction | Il recule et s'étale comme un vrai, sans dépendre de la grille |
+| Cimes | Seuil de Van Wagner (1977), puis 3,34 fois la vitesse au sol (Rothermel, 1991) | Un feu de conifères change de nature quand les arbres prennent |
+| Arbres | Hauteur roussie (Van Wagner, 1973) et mort selon l'écorce (Ryan et Reinhardt, 1988) ; chacun est tiré avec la graine | Certains survivent, toujours les mêmes d'une partie à l'autre |
+| Humidité | Celle de l'air et de la température du moment pour ce qui est mort ; l'herbe sèche sur pied quand le sol a perdu plus de la moitié de son eau | La saison et la sécheresse décident du danger, sans réglage |
+| Lien avec les objets | Un foyer de végétation est un feu comme un autre pour `se_heat`, et une flamme allume l'herbe à sa portée | Une toile brûle au passage du front, une voiture en feu allume le talus |
+| Réseau | Le serveur calcule ; les joueurs reçoivent des foyers de 12 m (`WildfireView`), renvoyés seulement quand ils changent vraiment | Un front de plusieurs centaines de mètres tient dans un paquet, au lieu de milliers de cases |
+| Température dehors | Celle du climat ou du ciel vivant quand il y en a un, pour tous les calculs de chaleur | Une seule température dans la scène |
+| Limite | Pas de brandons portés par le vent ; le sol sans plantes n'existe qu'entre deux plantations | À faire quand un jeu en aura besoin |
+
 ## Véhicules réalistes (phase 118) — 2026-12-22
 
 | Sujet | Décision | Pourquoi |

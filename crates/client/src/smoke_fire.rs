@@ -13,7 +13,7 @@ use bevy_ecs::world::World;
 use glam::{Quat, Vec3};
 use se_ecs::{
     EffectPreview, EffectStart, Heat, SmokeFire, SmokeFireReport, SmokeFireReports, SparksReport,
-    Transform3d,
+    Transform3d, VegetationFire, WildfireView,
 };
 use se_physics::{Collider3d, ColliderShape3d};
 use se_render::{
@@ -131,6 +131,8 @@ struct Hearth {
     /// Suie et vapeur (g/s).
     soot: f32,
     steam: f32,
+    /// Front d'un incendie de végétation : chaque foyer garde sa place le long du front.
+    plants: bool,
 }
 
 impl Hearth {
@@ -162,11 +164,28 @@ impl Hearth {
             power: heat.power * 1e-3,
             soot: heat.soot * 1e3,
             steam,
+            plants: false,
         })
     }
 
+    /// Foyer de l'incendie qui parcourt la plantation `entity`.
+    fn of_plants(entity: Entity, fire: &VegetationFire) -> Self {
+        Self {
+            // Le bit de poids fort sépare ces clés de celles des objets.
+            key: entity.to_bits().rotate_left(32) ^ u64::from(fire.block) ^ (1 << 63),
+            position: Vec3::from(fire.at) + Vec3::Y * 0.1,
+            radius: fire.radius,
+            power: fire.power,
+            // 15 g de suie par kg d'herbe ou d'aiguilles brûlées (18 600 kJ/kg).
+            soot: fire.power / 18_600.0 * 15.0,
+            steam: 0.0,
+            plants: true,
+        }
+    }
+
     fn joins(&self, other: &Self) -> bool {
-        (self.power > 0.0) == (other.power > 0.0)
+        !(self.plants && other.plants)
+            && (self.power > 0.0) == (other.power > 0.0)
             && self.position.distance(other.position) < self.radius + other.radius + 0.4
     }
 
@@ -209,6 +228,10 @@ pub(crate) fn heat_volumes(world: &mut World, wind: Vec3, time: f32) -> Vec<Volu
         .iter(world)
         .filter_map(|(entity, heat, t)| Hearth::of(entity, heat, t))
         .collect();
+    let mut plants = world.query::<(Entity, &WildfireView)>();
+    for (entity, view) in plants.iter(world) {
+        hearths.extend(view.fires.iter().map(|f| Hearth::of_plants(entity, f)));
+    }
     let shown = world.remove_resource::<ShownFires>();
     if hearths.is_empty() && shown.is_none() {
         return Vec::new();

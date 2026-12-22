@@ -516,6 +516,120 @@ impl IceCover {
     pub const BEARS: f32 = 0.10;
 }
 
+/// Incendie d'une plantation, case par case. Il naît d'un vrai feu (`se_heat`) et suit
+/// l'humidité, le vent et la pente (`se_seasons::wildfire`). État du serveur ; les clients
+/// reçoivent [`WildfireView`].
+#[derive(Component, Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Wildfire {
+    /// Cases déjà atteintes par le feu, en suites (première, nombre), dans l'ordre.
+    pub reached: Vec<[u32; 2]>,
+    /// Cases en feu.
+    pub burning: Vec<BurningCell>,
+    /// Cases que le feu approche : numéro et part du chemin faite (0 à 1).
+    pub warming: Vec<(u32, f32)>,
+    /// Plantes tuées depuis le début de l'incendie.
+    pub killed: u64,
+}
+
+/// Une case en feu.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct BurningCell {
+    /// Numéro, rangée par rangée.
+    pub cell: u32,
+    /// Depuis combien de temps (s).
+    pub age: f32,
+    /// Énergie encore à dégager (kJ/m²).
+    pub fuel: f32,
+    /// Puissance (kW/m²).
+    pub power: f32,
+    /// Pente du terrain (montée par mètre vers X et vers Z).
+    pub slope: [f32; 2],
+    /// Hauteur du sol (m).
+    pub ground: f32,
+    /// Le feu a pris les cimes.
+    pub crown: bool,
+}
+
+impl Wildfire {
+    /// Le feu est-il passé dans la case `cell` ?
+    #[must_use]
+    pub fn has_reached(&self, cell: u32) -> bool {
+        let next = self.reached.partition_point(|r| r[0] <= cell);
+        next > 0 && cell < self.reached[next - 1][0] + self.reached[next - 1][1]
+    }
+
+    /// Approche `cell` de l'inflammation de la part `by` (1 : elle s'allume au prochain pas).
+    /// `false` : le feu y est déjà passé.
+    pub fn approach(&mut self, cell: u32, by: f32) -> bool {
+        if self.has_reached(cell) {
+            return false;
+        }
+        match self.warming.binary_search_by_key(&cell, |w| w.0) {
+            Ok(i) => self.warming[i].1 += by,
+            Err(i) => self.warming.insert(i, (cell, by)),
+        }
+        true
+    }
+
+    /// Note le passage du feu dans `cell`. `false` : il y était déjà passé.
+    pub fn reach(&mut self, cell: u32) -> bool {
+        let next = self.reached.partition_point(|r| r[0] <= cell);
+        let joins_next = self.reached.get(next).is_some_and(|r| r[0] == cell + 1);
+        if let Some(run) = next.checked_sub(1).and_then(|i| self.reached.get_mut(i)) {
+            let end = run[0] + run[1];
+            if cell < end {
+                return false;
+            }
+            if cell == end {
+                run[1] += 1;
+                if joins_next {
+                    let more = self.reached.remove(next)[1];
+                    self.reached[next - 1][1] += more;
+                }
+                return true;
+            }
+        }
+        if joins_next {
+            self.reached[next][0] = cell;
+            self.reached[next][1] += 1;
+        } else {
+            self.reached.insert(next, [cell, 1]);
+        }
+        true
+    }
+
+    /// Nombre de cases atteintes.
+    #[must_use]
+    pub fn count(&self) -> u32 {
+        self.reached.iter().map(|r| r[1]).sum()
+    }
+}
+
+/// Foyers d'un incendie tels que les joueurs les voient et que les objets les sentent : les
+/// cases voisines sont réunies. Absent quand rien ne brûle.
+#[derive(Component, Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct WildfireView {
+    /// Foyers, dans l'ordre de leur numéro.
+    pub fires: Vec<VegetationFire>,
+}
+
+/// Un foyer de quelques mètres.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct VegetationFire {
+    /// Numéro, le même tant que le foyer dure.
+    pub block: u32,
+    /// Centre, au sol (monde).
+    pub at: [f32; 3],
+    /// Rayon (m).
+    pub radius: f32,
+    /// Puissance (kW).
+    pub power: f32,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

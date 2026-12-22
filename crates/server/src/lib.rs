@@ -333,7 +333,7 @@ impl GameServer {
             replication.add(name, &engine.registry)?;
         }
         // Phase 162 : végétation vivante et glace des lacs (l'eau est dans `SHOWN`).
-        for name in ["Planting", "PlantView", "IceCover"] {
+        for name in ["Planting", "PlantView", "WildfireView", "IceCover"] {
             replication.add(name, &engine.registry)?;
         }
         // Phase 158 : de quoi refaire le même vent chez chaque client.
