@@ -6,6 +6,7 @@
 //! d'entité par `Command::CreateEntity` : annulable, journalisé.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use se_assetpipe::atlas::{AtlasTable, atlas_png, build_atlas_from_files, rewrite_sprites};
 use se_assetpipe::ids::plan_import;
@@ -266,7 +267,11 @@ impl ToolContext<'_> {
         if let Some(a) = args.get("atlas").and_then(Value::as_bool) {
             options.atlas = a;
         }
-        let tmp = std::env::temp_dir().join(format!("se_asset_report_{}", std::process::id()));
+        // Un dossier par rapport : deux demandes en même temps ne s'effacent pas l'une l'autre.
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let rank = NEXT.fetch_add(1, Ordering::Relaxed);
+        let name = format!("se_asset_report_{}_{rank}", std::process::id());
+        let tmp = std::env::temp_dir().join(name);
         let result = optimize(self.assets_root, &tmp, &options);
         let _ = std::fs::remove_dir_all(&tmp);
         let report = result.map_err(|e| e.to_string())?;

@@ -69,6 +69,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Tests instables en CI.** Les tests qui mesurent un temps (charge serveur, combat avec latence simulée, voix à 100 bots, anti-triche, sharding, admin, gain FSR, budget Luau) tournent seuls dans nextest ; les tests GPU tournent au plus deux à la fois (groupe `gpu`, lavapipe plantait sous forte concurrence) et sont relancés une fois en CI, affichés « FLAKY » s'ils passent au second essai. Pic du tick social toléré à 100 ms sous `CI` (moyenne du routage vérifiée à part) ; l'avertissement de budget « script lent » ne fait plus échouer le test Luau du gameplay. Sur le PC fixe, chaque runner installe nextest dans son propre dossier (deux installations simultanées se gênaient).
 
 ### Corrigé
+- Deux rapports d'assets (`asset_report`) demandés en même temps ne s'effacent plus l'un l'autre.
 - Un personnage qui se relève ne traverse plus le décor avec un bras ou une jambe, et son mouvement n'a plus d'à-coup quand la physique rend la main à l'animation.
 - **Cônes intégrés.** Le disque du dessous des cônes (sapins) était tourné vers l'intérieur et ne se voyait pas.
 - **Copies numérotées.** Une copie s'appelle « chaise 2 », « chaise 3 » au lieu de « chaise (copie) (copie) ».
