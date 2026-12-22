@@ -79,6 +79,7 @@ mod twod;
 mod ui;
 mod upgrade;
 mod vehicle;
+mod workshop;
 mod world;
 
 pub use asset_links::plan_command;

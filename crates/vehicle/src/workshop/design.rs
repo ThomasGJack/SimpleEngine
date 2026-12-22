@@ -696,7 +696,13 @@ fn gear_for(p: &mut RealCarParams, gears: f32) {
         top += 0.5;
     }
     let wheel_at_top = top / p.wheel_radius * RPM;
-    let last = p.power_rpm * 1.05 / wheel_at_top;
+    // Un seul rapport : le moteur électrique va presque au bout de son régime.
+    let at_top = if p.electric > 0.5 {
+        p.redline_rpm * 0.95
+    } else {
+        p.power_rpm * 1.05
+    };
+    let last = at_top / wheel_at_top;
     let push = 1.1 * p.tyre_grip * 0.6 * p.mass * GRAVITY;
     let first = (push * p.wheel_radius / (p.torque_nm * p.driveline_efficiency)).max(last);
     let count = if p.electric > 0.5 {

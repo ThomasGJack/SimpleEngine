@@ -20,8 +20,9 @@ use crate::components::Vehicle;
 use crate::params::{VehicleKind, VehicleParams};
 use crate::real::RealCarParams;
 
-/// Version du format `.sevehicle`.
-pub const VEHICLE_TYPE_VERSION: u32 = 1;
+/// Version du format `.sevehicle`. 2 (phase 166) ajoute les véhicules faits de pièces
+/// (`[params.built]`) ; les fichiers de version 1 s'ouvrent sans changement.
+pub const VEHICLE_TYPE_VERSION: u32 = 2;
 /// Extension des types de véhicules.
 pub const VEHICLE_TYPE_EXTENSION: &str = "sevehicle";
 
@@ -92,14 +93,14 @@ impl VehicleType {
             .get("version")
             .and_then(toml::Value::as_integer)
             .unwrap_or(0);
-        if version != i64::from(VEHICLE_TYPE_VERSION) {
+        if !(1..=i64::from(VEHICLE_TYPE_VERSION)).contains(&version) {
             return Err(VehicleError::Version {
                 path: origin.to_owned(),
                 found: u32::try_from(version).unwrap_or(0),
                 expected: VEHICLE_TYPE_VERSION,
             });
         }
-        let ty: Self = value
+        let mut ty: Self = value
             .try_into()
             .map_err(|e: toml::de::Error| VehicleError::File {
                 path: origin.to_owned(),
@@ -108,6 +109,7 @@ impl VehicleType {
                     VehicleKind::ALL.map(VehicleKind::name).join(", ")
                 ),
             })?;
+        ty.version = VEHICLE_TYPE_VERSION;
         ty.params.validate()?;
         Ok(ty)
     }

@@ -74,7 +74,11 @@ pub(super) fn orders(family: VehicleKind, m: &Machine, view: &View, input: MoveI
             let pitch_rate = if view.on_ground && ahead < 1.05 * view.stall {
                 hold(0.0, pitch, 0.3)
             } else if y > 0.0 && !slow {
-                if pitch < 0.2 { 0.35 } else { hold(0.25, pitch, 0.3) }
+                if pitch < 0.2 {
+                    0.35
+                } else {
+                    hold(0.25, pitch, 0.3)
+                }
             } else if y < 0.0 {
                 if pitch > -0.5 {
                     -0.45
@@ -111,7 +115,8 @@ pub(super) fn orders(family: VehicleKind, m: &Machine, view: &View, input: MoveI
             } else {
                 -0.28 * y
             };
-            let lean = (view.local.x * 0.15).clamp(-0.2, 0.2) + (ahead * turn / GRAVITY).atan().clamp(-0.5, 0.5);
+            let lean = (view.local.x * 0.15).clamp(-0.2, 0.2)
+                + (ahead * turn / GRAVITY).atan().clamp(-0.5, 0.5);
             o.gas = y;
             o.turn = rates(
                 view.rotation,

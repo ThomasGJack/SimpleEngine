@@ -468,7 +468,11 @@ fn roll(
 }
 
 fn grip_left(m: &Machine, most: f32) -> f32 {
-    if m.assist >= 0.3 { 0.7 * most } else { 2.0 * most }
+    if m.assist >= 0.3 {
+        0.7 * most
+    } else {
+        2.0 * most
+    }
 }
 
 /// La structure touche le sol : force (monde), point, vitesse perdue.
@@ -565,7 +569,7 @@ pub fn step(
         o.gas *= (1.0 - (nose - 0.05) * 10.0).clamp(0.0, 1.0);
         o.brake *= (1.0 + (nose + 0.05) * 10.0).clamp(0.0, 1.0);
         // Penché, le pneu tient déjà le virage : il reste moins pour freiner.
-        o.brake *= (0.65 - s.roll.abs()).max(0.15);
+        o.brake *= (1.0 - s.roll.abs()).max(0.15);
     }
 
     // Portance verticale : tient la vitesse de montée demandée.
@@ -634,7 +638,7 @@ pub fn step(
     let turning = if m.wheelbase > 0.0 {
         let count = road.wheels.len().max(1) as f32;
         let grip = road.wheels.iter().map(|w| w.grip).sum::<f32>() / count;
-        let hold = if m.balance { 0.7 } else { 0.8 };
+        let hold = if m.balance { 0.85 } else { 0.8 };
         let most = hold * grip * GRAVITY / ahead.abs().max(1.0);
         let sharp = ahead * o.steer.abs() / m.wheelbase;
         (o.steer.signum() * sharp).clamp(-most, most)

@@ -398,6 +398,80 @@ impl Built {
         ))
     }
 
+    /// Remet à neuf la pièce `part` (nom du plan, exemplaires symétriques compris), ou toutes.
+    /// Renvoie les pièces réparées.
+    ///
+    /// # Errors
+    /// Pièce inconnue : le message les liste.
+    pub fn repair(
+        &self,
+        state: &mut crate::VehicleState,
+        part: Option<&str>,
+    ) -> Result<Vec<String>, String> {
+        let Some(name) = part else {
+            state.machine.health = [100; crate::MAX_PARTS];
+            state.machine.used = 0.0;
+            state.machine.run = 0.0;
+            // Pneus, freins, tôle et plein d'une voiture ; la route, elle, reste mouillée.
+            state.car = crate::CarState {
+                wet: state.car.wet,
+                snow: state.car.snow,
+                ..crate::CarState::default()
+            };
+            return Ok(self.fitted.iter().map(|p| p.name.clone()).collect());
+        };
+        let kind = self.design.parts[self.design.part(name)?].kind;
+        let mut done = Vec::new();
+        for (fitted, health) in self.fitted.iter().zip(&mut state.machine.health) {
+            let own = fitted.name == name
+                || fitted
+                    .name
+                    .strip_prefix(name)
+                    .is_some_and(|rest| rest == " (gauche)" || rest == " (droite)");
+            if own {
+                *health = 100;
+                done.push(fitted.name.clone());
+            }
+        }
+        match kind {
+            PartKind::Wheel => {
+                for (i, wear) in state.car.tyre_wear.iter_mut().enumerate() {
+                    if self.wheel_belongs(i, name) {
+                        *wear = 0.0;
+                        state.car.burst &= !(1 << i);
+                    }
+                }
+            }
+            PartKind::Tank => {
+                state.machine.used = 0.0;
+                state.car.fuel_used = 0.0;
+            }
+            PartKind::Engine | PartKind::Body => {
+                let side = usize::from(
+                    kind == PartKind::Engine
+                        && self.design.parts[self.design.part(name)?].position[2] > 0.0,
+                );
+                if kind == PartKind::Body {
+                    state.car.damage = [0.0; 4];
+                } else {
+                    state.car.damage[side] = 0.0;
+                }
+            }
+            _ => {}
+        }
+        Ok(done)
+    }
+
+    /// Roue `index` d'une voiture (avant gauche, avant droite, arrière gauche, arrière
+    /// droite) : fait-elle partie de la pièce `name` ?
+    fn wheel_belongs(&self, index: usize, name: &str) -> bool {
+        self.design.parts.iter().any(|p| {
+            p.name == name
+                && (p.position[2] < 0.0) == (index < 2)
+                && (p.mirror || (p.position[0] > 0.0) == (index % 2 == 1))
+        })
+    }
+
     /// Vitesse de pointe approximative (m/s).
     #[must_use]
     pub fn top_speed(&self) -> f32 {

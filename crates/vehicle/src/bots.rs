@@ -250,9 +250,13 @@ mod tests {
             depth: 3.0,
         });
         let land = SimpleGround::flat().with_hills(2.0, 90.0);
+        let mut deep = lake.clone();
+        deep.lakes[0].depth = 12.0;
         for kind in VehicleKind::ALL {
             let g = if kind == VehicleKind::Boat {
                 &lake
+            } else if kind == VehicleKind::Submarine {
+                &deep
             } else {
                 &land
             };
