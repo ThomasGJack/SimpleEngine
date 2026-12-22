@@ -122,11 +122,12 @@ pub fn anim_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "ragdoll_settings",
-            description: "Règle le ragdoll actif d'un personnage (l'ajoute s'il manque) : « strength » tonus (0 pantin, 1 normal, 2 solide), « fall_lean » penché max avant chute (m), « protect » réflexe des mains, « down_time » temps au sol avant relevé (s). Annulable.",
+            description: "Règle le ragdoll actif d'un personnage (l'ajoute s'il manque) : « strength » tonus (0 pantin, 1 normal, 2 solide), « fall_lean » penché max avant chute (m), « protect » réflexe des mains, « down_time » temps au sol avant relevé (s), « mass » masse du corps (kg, 75 par défaut ; chaque membre en prend sa part anatomique, une armure ou un enfant se règlent ici). Annulable.",
             schema: object(
                 json!({ "id": id_prop("Entité"), "strength": { "type": "number", "minimum": 0 },
                         "fall_lean": { "type": "number", "minimum": 0 }, "protect": { "type": "boolean" },
-                        "down_time": { "type": "number", "minimum": 0 } }),
+                        "down_time": { "type": "number", "minimum": 0 },
+                        "mass": { "type": "number", "minimum": 5, "maximum": 500 } }),
                 &["id"],
             ),
             permission: Scenes,
@@ -570,9 +571,15 @@ impl ToolContext<'_> {
                 if let Some(b) = args.get("protect").and_then(Value::as_bool) {
                     rag.protect = b;
                 }
+                if let Some(x) = num("mass") {
+                    if !(5.0..=500.0).contains(&x) {
+                        return Err(format!("« mass » = {x} kg : attendu entre 5 et 500"));
+                    }
+                    rag.mass = x;
+                }
                 format!(
-                    "entité {id} : tonus {}, penché max {} m, protection {}, au sol {} s",
-                    rag.strength, rag.fall_lean, rag.protect, rag.down_time
+                    "entité {id} : {} kg, tonus {}, penché max {} m, protection {}, au sol {} s",
+                    rag.mass, rag.strength, rag.fall_lean, rag.protect, rag.down_time
                 )
             }
         };
@@ -592,6 +599,7 @@ impl ToolContext<'_> {
             "timer": rag.timer,
             "falls": rag.falls,
             "physics_weight": rag.physics_weight,
+            "mass": rag.mass,
             "strength": rag.strength,
             "fall_lean": rag.fall_lean,
             "protect": rag.protect,

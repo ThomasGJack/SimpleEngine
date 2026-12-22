@@ -46,6 +46,7 @@ pub mod getup;
 pub mod graph;
 pub mod ik;
 pub mod interaction;
+pub mod joints;
 pub mod pantin;
 pub mod pose;
 pub mod ragdoll;
@@ -62,7 +63,9 @@ pub use allure::{
 pub use anatomy::{BODY_MASS, BodyPart, JointRange, Segment};
 pub use assets::AnimAssets;
 pub use blend_tree::{weights_1d, weights_2d};
-pub use body::{BONE_ALIASES, body_report, check_bone, held_transforms, step_sockets};
+pub use body::{
+    BONE_ALIASES, anatomy_report, body_report, check_bone, held_transforms, step_sockets,
+};
 pub use cohue::{CrowdGait, Stroll, cohue_step, natural_speed};
 pub use emote::{Emote, EmoteClock};
 pub use error::AnimError;
@@ -79,6 +82,7 @@ pub use graph::{
 pub use ik::two_bone_ik;
 pub use interaction::{HANDSHAKE, Interaction};
 pub use interaction::{step_interactions, sync_interaction_clock};
+pub use joints::{JointReading, joint_limits, joint_strength, mass_center, read_joints};
 pub use pantin::{AuthoredClip, CLIP_EXTENSION, CLIP_VERSION, Curve, LayerMode};
 pub use pose::{BoneMask, LocalPose, Trs, palette};
 pub use ragdoll::Ragdoll;

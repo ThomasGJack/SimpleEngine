@@ -327,12 +327,11 @@ impl App {
         });
     }
 
-    /// Ouvre un projet dans l'éditeur de la version courante, puis ferme le hub.
+    /// Ouvre un projet dans l'éditeur de la version qui l'a enregistré, puis ferme le hub.
     fn open_project(&mut self, event_loop: &ActiveEventLoop, dir: &Path) {
         let m = &mut self.model;
         let Some(state) = &m.state else { return };
-        let args = ["--project".to_owned(), dir.display().to_string()];
-        match system::launch(&m.root, state, &args) {
+        match system::launch_project(&m.root, state, dir) {
             Ok(()) => event_loop.exit(),
             Err(e) => m.projects.error = Some(e.to_string()),
         }

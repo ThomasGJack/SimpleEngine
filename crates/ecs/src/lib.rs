@@ -42,6 +42,7 @@ mod lights;
 mod maille;
 mod material;
 mod material_text;
+mod player_view;
 mod real_material;
 mod registry;
 mod render_settings;
@@ -81,6 +82,7 @@ pub use material::{
     RayTracing, RenderStyle, Shading, Style, Upscaler,
 };
 pub use material_text::{Parsed, effect_from_text, material_from_text};
+pub use player_view::PlayerView;
 pub use real_material::RealMaterial;
 pub use registry::{ComponentRegistry, DecodedComponent, SerializedComponents};
 pub use render_settings::{
@@ -92,4 +94,4 @@ pub use render_settings::{
     TonemapMode, TransparencyModeOption, TransparencyOverride, VignetteOverride,
 };
 pub use scatter::ScatterField;
-pub use ui_label::UiLabel;
+pub use ui_label::{LabelAnchor, UiLabel};

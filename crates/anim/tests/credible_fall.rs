@@ -1,0 +1,319 @@
+//! Phase 127, critère de validation mesuré : centre de masse en chute libre à 2 % de la
+//! gravité, articulations dans les limites humaines, corps immobile au repos, chute dans un
+//! escalier meublé puis relevé sans traverser le décor.
+
+#![allow(clippy::unwrap_used)]
+
+use bevy_ecs::entity::Entity;
+use bevy_ecs::world::{Mut, World};
+use glam::{Mat4, Quat, Vec3};
+use se_anim::active_ragdoll::{RagdollSim, step};
+use se_anim::{
+    ActiveRagdoll, LocalPose, RagdollState, Skeleton, load_skeleton_glb, mass_center, read_joints,
+};
+use se_ecs::Transform3d;
+use se_physics::{
+    BodyKind, Collider3d, ColliderShape3d, CollisionLayer, Physics3d, Physics3dConfig,
+    QueryFilter3d, RigidBody3d, physics3d_step,
+};
+
+const DT: f32 = 0.05;
+
+struct Stage {
+    world: World,
+    skeleton: Skeleton,
+    entity: Entity,
+    root: Vec3,
+    yaw: f32,
+    rag: ActiveRagdoll,
+    sim: Option<RagdollSim>,
+}
+
+impl Stage {
+    fn new(at: Vec3) -> Self {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/models/personnage.glb");
+        let mut world = World::new();
+        world.insert_resource(Physics3dConfig::default());
+        world.insert_resource(Physics3d::default());
+        let entity = world.spawn_empty().id();
+        Self {
+            world,
+            skeleton: load_skeleton_glb(&path).unwrap(),
+            entity,
+            root: at,
+            yaw: 0.0,
+            rag: ActiveRagdoll::default(),
+            sim: None,
+        }
+    }
+
+    fn solid(&mut self, center: Vec3, half: Vec3, layer: CollisionLayer) {
+        self.world.spawn((
+            Transform3d::from_xyz(center.x, center.y, center.z),
+            Collider3d::new(ColliderShape3d::Box { half_extents: half }).in_layer(layer),
+        ));
+    }
+
+    fn step(&mut self) {
+        physics3d_step(&mut self.world);
+        let place = Mat4::from_rotation_translation(
+            Quat::from_rotation_y(self.yaw.to_radians()),
+            self.root,
+        );
+        let targets = LocalPose::rest(&self.skeleton).globals(&self.skeleton, place);
+        let out = self.world.resource_scope(|_, mut physics: Mut<Physics3d>| {
+            step(
+                &mut self.rag,
+                &mut self.sim,
+                &self.skeleton,
+                &targets,
+                place,
+                &mut physics,
+                self.entity,
+                DT,
+            )
+        });
+        self.root = out.new_root.unwrap_or(self.root);
+        self.yaw = out.new_yaw.unwrap_or(self.yaw);
+    }
+
+    fn bones(&self) -> Vec<Mat4> {
+        let rag = &self.rag;
+        rag.points
+            .iter()
+            .zip(&rag.rotations)
+            .map(|(p, q)| {
+                Mat4::from_rotation_translation(Quat::from_array(*q).normalize(), Vec3::from(*p))
+            })
+            .collect()
+    }
+
+    /// Articulation la plus au-delà de sa limite : dépassement (degrés) et description.
+    fn worst_joint(&self) -> (f32, String) {
+        read_joints(&self.skeleton, &self.bones())
+            .into_iter()
+            .map(|j| {
+                (
+                    j.excess(),
+                    format!("{} {} {:?}", j.bone, j.angles, j.limits),
+                )
+            })
+            .fold((0.0, String::new()), |a, b| if b.0 > a.0 { b } else { a })
+    }
+
+    /// Os dont l'axe est dans un solide : combien un membre s'enfonce-t-il au-delà de sa peau ?
+    fn inside(&self) -> Vec<String> {
+        let physics = self.world.resource::<Physics3d>();
+        let filter = QueryFilter3d::solid_ground().excluding(self.entity);
+        let probe = ColliderShape3d::Sphere { radius: 0.005 };
+        let bones = self.bones();
+        let mut found = Vec::new();
+        for (i, node) in self.skeleton.nodes.iter().enumerate() {
+            if se_anim::BodyPart::of_bone(&node.name).is_none() {
+                continue;
+            }
+            let at = bones[i].w_axis.truncate();
+            // Milieu du membre aussi.
+            let from = node
+                .parent
+                .filter(|&p| se_anim::BodyPart::of_bone(&self.skeleton.nodes[p].name).is_some())
+                .map_or(at, |p| bones[p].w_axis.truncate());
+            for p in [at, at.midpoint(from)] {
+                if !physics
+                    .overlap(&probe, p, Quat::IDENTITY, &filter)
+                    .is_empty()
+                {
+                    found.push(format!("{} en {p}", node.name));
+                }
+            }
+        }
+        found
+    }
+}
+
+/// Escalier de 11 marches vers −Z, murs des deux côtés, meubles en bas et sur le palier.
+fn furnished_stairs() -> Stage {
+    let mut s = Stage::new(Vec3::new(0.0, 0.0, -0.3));
+    let (terrain, building) = (CollisionLayer::Terrain, CollisionLayer::Building);
+    for i in 0..=10 {
+        let top = -0.17 * i as f32;
+        let front = -0.5 - 0.28 * i as f32;
+        let back = if i == 0 { 4.0 } else { front + 0.28 };
+        let front = if i == 10 { -9.0 } else { front };
+        s.solid(
+            Vec3::new(0.0, top - 1.0, (front + back) * 0.5),
+            Vec3::new(3.0, 1.0, (back - front) * 0.5),
+            terrain,
+        );
+    }
+    for x in [-1.0, 1.0] {
+        s.solid(Vec3::new(x, 0.5, -2.0), Vec3::new(0.08, 3.0, 2.0), building);
+    }
+    // Commode contre le mur, table, puis une caisse et un tabouret qui bougent.
+    s.solid(
+        Vec3::new(-0.7, -1.3, -4.2),
+        Vec3::new(0.25, 0.4, 0.5),
+        building,
+    );
+    s.solid(
+        Vec3::new(0.9, -1.35, -5.0),
+        Vec3::new(0.6, 0.35, 0.4),
+        building,
+    );
+    for (at, half, density) in [
+        (Vec3::new(0.35, -1.45, -4.0), 0.25, 60.0),
+        (Vec3::new(-0.3, -1.5, -5.2), 0.2, 120.0),
+    ] {
+        s.world.spawn((
+            Transform3d::from_xyz(at.x, at.y, at.z),
+            RigidBody3d::new(BodyKind::Dynamic),
+            Collider3d {
+                density,
+                ..Collider3d::new(ColliderShape3d::Box {
+                    half_extents: Vec3::splat(half),
+                })
+            },
+        ));
+    }
+    s
+}
+
+#[test]
+fn airborne_body_follows_gravity_within_two_percent() {
+    let mut s = Stage::new(Vec3::new(0.0, 30.0, 0.0));
+    s.solid(
+        Vec3::NEG_Y * 0.5,
+        Vec3::new(20.0, 0.5, 20.0),
+        CollisionLayer::Terrain,
+    );
+    for _ in 0..3 {
+        s.step();
+    }
+    // Balayé, bousculé : il part en vrille, bras et jambes en mouvement.
+    s.rag.trip = [0.8, 0.0, 1.0];
+    s.rag.push = [0.0, 2.0, -1.5];
+    s.step();
+    let mut track = Vec::new();
+    for _ in 0..36 {
+        s.step();
+        assert_eq!(s.rag.state, RagdollState::Falling);
+        track.push(mass_center(&s.skeleton, &s.bones()).unwrap());
+    }
+    // Vitesse moyenne entre images, puis accélération sur toute la chute.
+    let n = track.len();
+    let v = |i: usize| (track[i + 1] - track[i]) / DT;
+    let time = (n - 2) as f32 * DT;
+    let a = (v(n - 2) - v(0)) / time;
+    println!("accélération du centre de masse : {a} m/s² sur {time:.2} s");
+    assert!((a.y + 9.81).abs() < 0.02 * 9.81, "{a}");
+    assert!(a.x.abs() < 0.2 && a.z.abs() < 0.2, "{a}");
+    // Et la trajectoire elle-même : une parabole.
+    let (p0, v0) = (track[0], v(0) - Vec3::Y * -9.81 * DT * 0.5);
+    let t = (n - 1) as f32 * DT;
+    let expected = p0 + v0 * t + Vec3::Y * (-9.81 * 0.5 * t * t);
+    let fallen = p0.y - track[n - 1].y;
+    let gap = expected.distance(track[n - 1]);
+    println!("tombé de {fallen:.2} m, écart à la parabole {gap:.3} m");
+    assert!(gap < 0.02 * fallen, "{gap} m sur {fallen} m");
+}
+
+#[test]
+fn falls_down_furnished_stairs_and_gets_up() {
+    // Trois sens de départ (de face, de dos, de côté) et des poussées variées.
+    let mut cases = Vec::new();
+    for yaw in [0.0f32, 180.0, 90.0] {
+        for k in 0..10 {
+            let k = k as f32;
+            let push = Vec3::new((k * 2.4).sin() * 1.2, 0.0, -2.0 - (k * 0.37).fract() * 2.6);
+            cases.push((yaw, push.to_array()));
+        }
+    }
+    for (n, (yaw, push)) in cases.into_iter().enumerate() {
+        let mut s = furnished_stairs();
+        s.yaw = yaw;
+        let mut states = Vec::new();
+        let mut worst = (0.0f32, String::new());
+        let mut worst_up = worst.clone();
+        let mut inside = Vec::new();
+        let mut shake = 0.0f32;
+        let mut last: Option<Vec<Mat4>> = None;
+        let mut fastest = 0.0f32;
+        let mut fast = String::new();
+        let mut down = 0;
+        for tick in 0..400 {
+            if tick == 4 {
+                s.rag.push = push;
+            }
+            s.step();
+            if states.last() != Some(&s.rag.state) {
+                states.push(s.rag.state);
+            }
+            if s.rag.state == RagdollState::Standing {
+                last = None;
+                if s.rag.falls > 0 {
+                    break;
+                }
+                continue;
+            }
+            let joint = s.worst_joint();
+            let kept = if s.rag.state == RagdollState::GettingUp {
+                &mut worst_up
+            } else {
+                &mut worst
+            };
+            if joint.0 > kept.0 {
+                *kept = (joint.0, format!("{tick} {:?} {}", s.rag.state, joint.1));
+            }
+            inside.extend(
+                s.inside()
+                    .into_iter()
+                    .map(|b| format!("{tick} {:?} {b}", s.rag.state)),
+            );
+            let bones = s.bones();
+            let none = String::new();
+            down = if s.rag.state == RagdollState::Down {
+                down + 1
+            } else {
+                0
+            };
+            if let Some(last) = &last {
+                let (speed, who) = bones
+                    .iter()
+                    .zip(last)
+                    .zip(&s.skeleton.nodes)
+                    .filter(|(_, n)| se_anim::BodyPart::of_bone(&n.name).is_some())
+                    .map(|((a, b), n)| (a.w_axis.distance(b.w_axis) / DT, &n.name))
+                    .fold((0.0, &none), |a, b| if b.0 > a.0 { b } else { a });
+                if down > 4 {
+                    shake = shake.max(speed);
+                }
+                if s.rag.state == RagdollState::GettingUp {
+                    if speed > fastest {
+                        fast = format!("{tick} {who}");
+                    }
+                    fastest = fastest.max(speed);
+                }
+            }
+            last = Some(bones);
+        }
+        println!(
+            "chute {n} ({yaw}°, {push:.1?}) : butée {:.2}° puis {:.2}°, au repos {shake:.3} m/s, relevé {fastest:.2} m/s ({fast}), {:?}, dans le décor {} : {:?}",
+            worst.0,
+            worst_up.0,
+            s.rag.state,
+            inside.len(),
+            &inside[..inside.len().min(4)]
+        );
+        assert_eq!(
+            s.rag.state,
+            RagdollState::Standing,
+            "chute {n} : pas relevé"
+        );
+        assert!(worst.0 < 1.0, "chute {n} : {}", worst.1);
+        assert!(worst_up.0 < 1.0, "relevé {n} : {}", worst_up.1);
+        assert!(inside.is_empty(), "chute {n} : {inside:?}");
+        assert!(shake < 0.2, "chute {n} : tremble à {shake} m/s");
+        assert!(fastest < 7.0, "relevé {n} : {fast} à {fastest} m/s");
+    }
+}

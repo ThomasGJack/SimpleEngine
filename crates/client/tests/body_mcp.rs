@@ -102,7 +102,11 @@ impl Session {
 }
 
 fn session() -> Session {
-    let assets = std::env::temp_dir().join(format!("se_phase127_{}", std::process::id()));
+    let assets = std::env::temp_dir().join(format!(
+        "se_phase127_{}_{:?}",
+        std::process::id(),
+        std::thread::current().id()
+    ));
     std::fs::create_dir_all(assets.join("models")).unwrap();
     let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/models");
     std::fs::copy(
@@ -259,6 +263,12 @@ fn a_guard_holds_opens_looks_and_touches() {
     println!("{body}");
     s.shot("3_regard_et_table", [-1.4, 1.9, -8.6], [0.4, 1.0, -5.5]);
     assert_eq!(body["pose"]["left"]["touching"], true, "{body}");
+    let excess = body["anatomy"]["worst_excess_deg"].as_f64().unwrap();
+    assert!(
+        excess < 10.0,
+        "bras tordu de {excess}° : {}",
+        body["anatomy"]
+    );
     assert_eq!(body["held"][0]["item"], sword);
 
     // Tout s'annule, tout se relâche, et les erreurs guident.
@@ -273,5 +283,158 @@ fn a_guard_holds_opens_looks_and_touches() {
     assert!(e.contains("main_droite"), "{e}");
     let e = s.call("anim_reach", json!({"id": guard})).unwrap_err();
     assert!(e.contains("target"), "{e}");
+    let _ = std::fs::remove_dir_all(&s.assets);
+}
+
+/// « Crée un immeuble avec un escalier, meuble-le, puis fais tomber le gardien dans l'escalier
+/// après lui avoir fait ouvrir la porte. »
+#[test]
+fn a_guard_opens_a_door_falls_downstairs_and_gets_up() {
+    let mut s = session();
+    s.create(json!({ "Name": "soleil",
+        "DirectionalLight": { "direction": [-0.4, -1.0, 0.5], "intensity": 3.0 } }));
+    let tower = s.ok(
+        "nav_tower_create",
+        json!({"position": [0, 0, 0], "floors": 1}),
+    );
+    let room: [f32; 3] = serde_json::from_value(tower["floors"][1]["room_center"].clone()).unwrap();
+    // Escalier du fond : il descend vers −X, de x = 0,66 à −4,1, entre z = 5,5 et 6,8.
+    let block = |name: &str, at: [f32; 3], size: [f32; 3], tint: [f32; 4]| {
+        json!({
+            "Name": name,
+            "Transform3d": {"translation": at, "scale": size},
+            "Model3d": {"model": "models/building/cube.glb", "tint": tint},
+            "Collider3d": {"shape": {"box": {"half_extents": [0.5, 0.5, 0.5]}}}
+        })
+    };
+    let wood = [0.45, 0.28, 0.14, 1.0];
+    s.create(block("commode", [-4.9, 0.5, 6.5], [0.9, 0.8, 0.5], wood));
+    s.create(block("coffre", [-2.55, 1.35, 6.62], [0.5, 0.45, 0.3], wood));
+    let mut stool = block("tabouret", [-4.7, 0.3, 5.6], [0.35, 0.4, 0.35], wood);
+    stool["RigidBody3d"] = json!({"kind": "dynamic"});
+    stool["Collider3d"]["density"] = json!(120.0);
+    s.create(stool);
+    let guard = s.create(person("gardien", room, 180.0));
+
+    s.ok("nav_build", json!({"min": [-10, -9], "max": [10, 9]}));
+    s.ok(
+        "set_component",
+        json!({"id": guard, "name": "NavAgent", "value": {}}),
+    );
+    s.ok(
+        "crowd_goto",
+        json!({"destination": [1.15, 3.1, 6.15], "ids": [guard], "spread": [0, 0]}),
+    );
+    let doors: Vec<u64> = {
+        let world = &mut s.engine.world;
+        let mut q = world.query::<(&se_command::EntityId, &se_nav::NavDoor)>();
+        q.iter(world).map(|(id, _)| id.0).collect()
+    };
+    let mut touched = 0;
+    let mut arrived = false;
+    for tick in 0..600 {
+        s.ok("step", json!({"n": 1}));
+        let opening = doors.iter().any(|d| {
+            let open = s.component(*d, "NavDoor")["open"].as_f64().unwrap();
+            open > 0.0 && open < 0.35
+        });
+        if opening {
+            let body = s.ok("body_state", json!({"id": guard}));
+            let hand = |side: &str| body["pose"][side]["touching"] == true;
+            if hand("left") || hand("right") {
+                touched += 1;
+                if touched == 1 {
+                    s.shot("4_porte_de_l_etage", [room[0], 4.7, 0.0], [3.0, 4.0, 2.2]);
+                }
+            }
+        }
+        let at = &s.component(guard, "Transform3d")["translation"];
+        let (x, z) = (at[0].as_f64().unwrap(), at[2].as_f64().unwrap());
+        if (x - 1.15).abs() < 0.25 && (z - 6.15).abs() < 0.25 {
+            println!("en haut de l'escalier au tick {tick}");
+            arrived = true;
+            break;
+        }
+    }
+    assert!(arrived, "{}", s.component(guard, "Transform3d"));
+    assert!(touched > 0, "porte ouverte sans la main");
+    // Il s'arrête, se tourne vers l'escalier et tombe.
+    s.call(
+        "crowd_goto",
+        json!({"destination": [1.0, 3.1, 6.15], "ids": [guard], "spread": [0, 0]}),
+    )
+    .unwrap();
+    s.ok("step", json!({"n": 15}));
+    s.ok("remove_component", json!({"id": guard, "name": "NavAgent"}));
+    s.ok(
+        "ragdoll_push",
+        json!({"id": guard, "velocity": [-3.2, 0, 0]}),
+    );
+    let mut worst = 0.0f64;
+    let mut inside: Vec<String> = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+    let mut lowest = f64::MAX;
+    for tick in 0..500 {
+        s.ok("step", json!({"n": 1}));
+        let state = s.ok("ragdoll_state", json!({"id": guard}));
+        let name = state["state"].as_str().unwrap().to_owned();
+        let body = s.ok("body_state", json!({"id": guard}));
+        let anatomy = &body["anatomy"];
+        lowest = lowest.min(anatomy["mass_center"][1].as_f64().unwrap());
+        // Au premier tick, l'écran montre encore l'animation : la physique vient de naître.
+        if name != "standing" && tick > 0 {
+            worst = worst.max(anatomy["worst_excess_deg"].as_f64().unwrap());
+            if !anatomy["over_limit"].as_array().unwrap().is_empty() {
+                println!("{tick} {name} {}", anatomy["over_limit"]);
+            }
+            for b in anatomy["in_scenery"].as_array().unwrap() {
+                inside.push(format!("{tick} {name} {b}"));
+            }
+        }
+        if seen.last() != Some(&name) {
+            println!(
+                "tick {tick} : {name}, {}",
+                s.component(guard, "Transform3d")
+            );
+            seen.push(name.clone());
+        }
+        let (eye, target) = ([-4.8, 1.5, 1.0], [-2.3, 1.75, 6.1]);
+        match tick {
+            16 => s.shot("5_chute", eye, target),
+            24 => s.shot("6_chute", eye, target),
+            _ => {}
+        }
+        if name == "down" && seen.len() > 2 && state["timer"].as_f64().unwrap() > 0.9 {
+            s.shot("7_au_sol", eye, target);
+        }
+        let up = state["timer"].as_f64().unwrap();
+        if name == "getting_up" && (up - 1.5).abs() < 0.026 {
+            s.shot("8_se_releve", eye, target);
+        }
+        if name == "standing" && state["falls"].as_u64().unwrap() > 0 {
+            s.ok("step", json!({"n": 5}));
+            s.shot("9_debout", eye, target);
+            break;
+        }
+    }
+    println!("butées dépassées d'au plus {worst:.2}°, dans le décor : {inside:?}");
+    println!("centre de masse descendu à {lowest:.2} m, états : {seen:?}");
+    assert_eq!(seen.last().unwrap(), "standing");
+    assert!(seen.iter().any(|x| x == "falling") && seen.iter().any(|x| x == "getting_up"));
+    assert!(
+        lowest < 2.2,
+        "il n'est pas tombé dans l'escalier : {lowest} m"
+    );
+    assert!(worst < 2.0, "articulation dépassée de {worst}°");
+    assert!(inside.is_empty(), "{inside:?}");
+    // Le réglage de la masse s'annule comme le reste.
+    s.ok("ragdoll_settings", json!({"id": guard, "mass": 110}));
+    assert_eq!(s.component(guard, "ActiveRagdoll")["mass"], 110.0);
+    s.ok("undo", json!({}));
+    assert_eq!(s.component(guard, "ActiveRagdoll")["mass"], 75.0);
+    let e = s
+        .call("ragdoll_settings", json!({"id": guard, "mass": 0}))
+        .unwrap_err();
+    assert!(e.contains("entre 5 et 500"), "{e}");
     let _ = std::fs::remove_dir_all(&s.assets);
 }

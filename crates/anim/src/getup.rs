@@ -13,14 +13,16 @@
 //! [`crate::pantin::from_text`]).
 
 use glam::{Mat4, Quat, Vec3};
+use serde::{Deserialize, Serialize};
 
 use crate::body::{arm_chain, position, rotation, set_global_rotation, standard_bone};
-use crate::ik::two_bone_ik;
+use crate::ik::{align_hinge, two_bone_ik};
 use crate::pose::LocalPose;
 use crate::skeleton::Skeleton;
 
 /// Côté sur lequel le personnage est couché.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Lying {
     /// Sur le dos.
     Back,
@@ -45,6 +47,16 @@ impl Lying {
         match self {
             Self::Back => 2.4,
             Self::Front => 2.2,
+        }
+    }
+
+    /// Fraction du geste où le corps a quitté le sol : assis en appui sur les mains, ou à quatre
+    /// pattes. Le ragdoll rejoint cette pose, puis suit le geste.
+    #[must_use]
+    pub fn ready(self) -> f32 {
+        match self {
+            Self::Back => 0.26,
+            Self::Front => 0.32,
         }
     }
 
@@ -387,6 +399,7 @@ pub fn getup_pose(
             knee,
             1.0,
         );
+        align_hinge(skeleton, &mut pose, root, &rest, [thigh, shank, foot], -1.0);
         // Le talon se lève plutôt que de plier la cheville plus qu'un humain (une marche haute
         // ramène le genou en avant).
         let mut flat = Quat::from_rotation_x(v(&|k| k.feet[i].extra).to_radians());
@@ -440,6 +453,7 @@ pub fn getup_pose(
                 elbow,
                 weight * (1.0 - far),
             );
+            align_hinge(skeleton, &mut pose, root, &rest, chain, 1.0);
             // Paume vers le sol, sans plier le poignet plus qu'un humain.
             let globals = pose.globals(skeleton, root);
             let straight = rotation(&globals[chain[1]])

@@ -216,7 +216,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "write_script",
-            description: "Écrit un script Luau (chemin relatif au dossier scripts, extension .luau), vérifie sa syntaxe puis le recharge à chaud. Écraser un script existant demande `confirm: true`. Un script attaché à une entité par le composant {\"Script\": {\"path\": \"x.luau\"}} définit `function on_tick(self: number, dt: number)` et, s'il en a besoin, `on_start(self)`, `on_enter(self, other)` / `on_exit(self, other)` (composant Zone : {\"size\": [4, 3, 4]}), `on_contact(self, other)` / `on_contact_end(self, other)` (colliders), `on_click(self, button, by)`, `on_player_join(self, player, name)` / `on_player_leave(self, player, name)`. Attendre : timer.after(secondes, \"fonction\", donnée?), timer.every, timer.cancel ; parler à un autre script : message.on(nom, \"fonction\"), message.send(id, nom, donnée?), message.broadcast(nom, donnée?) ; zone.inside(id)/count(id). La fonction est désignée par son nom (globale, sans `local`) : tout survit au rechargement. API : entity.get/set/patch/create/delete/exists, world.query/tick, input.pressed/just_pressed/just_released/value/axis(action) (actions d'input.toml, clavier + manette) et input.key_down(touche), audio.play(bus, chemin)/music(chemin)/stop_music()/set_volume(bus, v) (bus : music, effects, ui), i18n.t(clé, {arguments})/language()/set_language(code), log.info/warn/error.",
+            description: "Écrit un script Luau (chemin relatif au dossier scripts, extension .luau), vérifie sa syntaxe puis le recharge à chaud. Écraser un script existant demande `confirm: true`. Un script attaché à une entité par le composant {\"Script\": {\"path\": \"x.luau\"}} définit `function on_tick(self: number, dt: number)` et, s'il en a besoin, `on_start(self)`, `on_enter(self, other)` / `on_exit(self, other)` (composant Zone : {\"size\": [4, 3, 4]}), `on_contact(self, other)` / `on_contact_end(self, other)` (colliders), `on_click(self, button, by)`, `on_player_join(self, player, name)` / `on_player_leave(self, player, name)`. Attendre : timer.after(secondes, \"fonction\", donnée?), timer.every, timer.cancel ; parler à un autre script : message.on(nom, \"fonction\"), message.send(id, nom, donnée?), message.broadcast(nom, donnée?) ; zone.inside(id)/count(id). La fonction est désignée par son nom (globale, sans `local`) : tout survit au rechargement. API : entity.get/set/patch/create/delete/exists, world.query/tick, input.pressed/just_pressed/just_released/value/axis(action, joueur?) (actions d'input.toml, clavier, souris et manette), input.motion(négatif, positif) (visée en degrés), input.set_context(nom) et input.key_down(touche), audio.play(bus, chemin)/music(chemin)/stop_music()/set_volume(bus, v) (bus : music, effects, ui, voice, ambience, radio, ou un bus créé avec set_audio_bus)/set_mix(mixage) (game, menu, pause, cinematic…), i18n.t(clé, {arguments})/language()/set_language(code), log.info/warn/error.",
             schema: object(
                 json!({
                     "path": { "type": "string" },
@@ -310,6 +310,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
         },
     ];
     // Phase 7 : actions d'entrée, traductions, sons.
+    defs.extend(crate::inputs::defs());
     defs.extend(crate::game_data::defs());
     defs.extend(crate::pixel::pixel_tool_defs());
     defs.extend(crate::ui::defs());
@@ -324,7 +325,10 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::code::code_tool_defs());
     defs.extend(crate::debugger::debugger_tool_defs());
     defs.extend(crate::script_events::defs());
+    // Phase 114 : un seul monde physique.
+    defs.extend(crate::physics::defs());
     defs.extend(crate::audio::audio_tool_defs());
+    defs.extend(crate::mixer::mixer_tool_defs());
     defs.extend(crate::generation::defs());
     defs.extend(crate::gamegen::defs());
     defs.extend(crate::world::world_tool_defs());
@@ -346,9 +350,12 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::reliability::defs());
     // Phase 60 : pipeline d'assets et prefabs.
     defs.extend(crate::assetpipe::assetpipe_tool_defs());
+    defs.extend(crate::asset_links::asset_link_tool_defs());
+    defs.extend(crate::upgrade::upgrade_tool_defs());
     // Phase 44 : voir la réflexion de l'IA.
     defs.extend(crate::flow_tools::defs());
     defs.extend(crate::populate::defs());
+    defs.extend(crate::senses::defs());
     // Phase 82 : Semis, génération procédurale par graphes.
     defs.extend(crate::proc::defs());
     // Phase 77 : Figure, personnages réalistes.

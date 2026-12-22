@@ -16,9 +16,10 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [camera](#camera) : Caméra du jeu (5)
 - [ui](#ui) : Écrans et menus du jeu (6)
 - [nav](#nav) : Déplacement des personnages (7)
+- [senses](#senses) : Vue, ouïe et mémoire des PNJ (8)
 - [net](#net) : Messages entre le serveur et les joueurs (9)
-- [input](#input) : Actions du joueur (input.toml) (7)
-- [audio](#audio) : Sons et musique (7)
+- [input](#input) : Actions du joueur (input.toml) (22)
+- [audio](#audio) : Sons et musique (10)
 - [i18n](#i18n) : Traductions (4)
 - [anim](#anim) : Animation des personnages (12)
 - [log](#log) : Console (3)
@@ -162,6 +163,46 @@ Fin d'un trajet lancé par nav.go_to : true si le but est atteint, false s'il es
 ```lua
 function on_arrive(self: EntityId, reached: boolean)
     log.info(if reached then "arrivé" else "pas de chemin")
+end
+```
+
+### on_see
+
+L'entité, qui porte des sens (composant Senses), vient de repérer quelqu'un.
+
+```lua
+function on_see(self: EntityId, other: EntityId?)
+    log.info("halte !", other)
+end
+```
+
+### on_lose
+
+Elle ne le voit plus ; position : le dernier endroit où elle l'a vu.
+
+```lua
+function on_lose(self: EntityId, other: EntityId?, position: Vec3)
+    nav.go_to(self, position)
+end
+```
+
+### on_hear
+
+Elle entend un bruit : "step", "sound", "impact", "shot" ou un genre choisi par senses.noise. La position est approximative.
+
+```lua
+function on_hear(self: EntityId, kind: string, position: Vec3, source: EntityId?)
+    log.info("bruit", kind, position[1], position[3])
+end
+```
+
+### on_give_up
+
+Elle abandonne ses recherches et retrouve son calme.
+
+```lua
+function on_give_up(self: EntityId)
+    log.info("sans doute un chat")
 end
 ```
 
@@ -897,6 +938,95 @@ local p = nav.random_point({ 0, 0, 0 }, 15)
 if p then nav.go_to(self, p) end
 ```
 
+## senses
+
+Vue, ouïe et mémoire des PNJ.
+
+### senses.give
+
+`senses.give(id: EntityId, range: number?, angle: number?, detects: {string}?)`
+
+Donne la vue et l'ouïe à une entité, ou règle les siennes : portée en mètres (25), angle de vue en degrés (120), composants guettés ({ "Player" }).
+
+```lua
+senses.give(self, 30, 110)
+```
+
+### senses.mood
+
+`senses.mood(id: EntityId): "calm" | "curious" | "alert" | "searching"`
+
+État d'esprit : calme, curieux (a entendu un bruit), en alerte (voit sa cible) ou en pleine recherche.
+
+```lua
+if senses.mood(self) == "alert" then log.info("intrus !") end
+```
+
+### senses.perceived
+
+`senses.perceived(id: EntityId): { entity: EntityId?, by: "sight" | "hearing", kind: string, position: Vec3, age: number, visible: boolean, certainty: number }?`
+
+Ce qui occupe l'entité : dernière position connue, ancienneté en secondes, visible ou non, certitude de 0 à 1. nil si tout est calme.
+
+```lua
+local cible = senses.perceived(self)
+if cible then log.info("vu il y a", cible.age, "s") end
+```
+
+### senses.all
+
+`senses.all(id: EntityId): {{ entity: EntityId?, by: "sight" | "hearing", kind: string, position: Vec3, age: number, visible: boolean }}`
+
+Tous ses souvenirs, le plus important d'abord.
+
+```lua
+for _, souvenir in senses.all(self) do
+    log.info(souvenir.by, souvenir.age)
+end
+```
+
+### senses.place
+
+`senses.place(id: EntityId, name: "@perceived" | "@search" | "@home" | "@patrol"): Vec3?`
+
+Un lieu calculé par les sens : dernière position de la cible, prochain endroit à fouiller, poste de départ ou point de ronde. nil s'il n'y en a pas.
+
+```lua
+local ou_chercher = senses.place(self, "@search")
+if ou_chercher then nav.go_to(self, ou_chercher, 3) end
+```
+
+### senses.can_see
+
+`senses.can_see(id: EntityId, other: EntityId): boolean`
+
+L'entité peut-elle voir cette autre entité en ce moment : portée, angle et obstacles compris.
+
+```lua
+local joueur = world.query("Player")[1]
+if joueur and senses.can_see(self, joueur) then log.info("je te vois") end
+```
+
+### senses.noise
+
+`senses.noise(position: Vec2 | Vec3, loudness: number?, kind: string?, source: EntityId?)`
+
+Fait un bruit que les PNJ peuvent entendre, sans rien jouer. Niveau en décibels à 1 m : pas 50, conversation 60 (défaut), cri 85, coup de feu 140.
+
+```lua
+senses.noise({ 4, 0, 2 }, 85, "cri", self)
+```
+
+### senses.forget
+
+`senses.forget(id: EntityId)`
+
+L'entité oublie tout ce qu'elle a perçu et redevient calme.
+
+```lua
+senses.forget(self)
+```
+
 ## net
 
 Messages entre le serveur et les joueurs.
@@ -1023,9 +1153,9 @@ if input.key_down("space") then log.info("saut") end
 
 ### input.pressed
 
-`input.pressed(action: string): boolean`
+`input.pressed(action: string, player: number?): boolean`
 
-Action de input.toml enfoncée.
+Action de input.toml enfoncée (joueur 1 par défaut).
 
 ```lua
 local nom = input.actions()[1]
@@ -1034,7 +1164,7 @@ if input.pressed(nom) then log.info(nom) end
 
 ### input.just_pressed
 
-`input.just_pressed(action: string): boolean`
+`input.just_pressed(action: string, player: number?): boolean`
 
 Action enfoncée pendant ce tick.
 
@@ -1045,7 +1175,7 @@ if input.just_pressed(nom) then log.info(nom) end
 
 ### input.just_released
 
-`input.just_released(action: string): boolean`
+`input.just_released(action: string, player: number?): boolean`
 
 Action relâchée pendant ce tick.
 
@@ -1056,7 +1186,7 @@ if input.just_released(nom) then log.info(nom) end
 
 ### input.value
 
-`input.value(action: string): number`
+`input.value(action: string, player: number?): number`
 
 Valeur analogique d'une action (0 à 1).
 
@@ -1067,13 +1197,24 @@ log.info(nom, input.value(nom))
 
 ### input.axis
 
-`input.axis(negative: string, positive: string): number`
+`input.axis(negative: string, positive: string, player: number?): number`
 
 Axe de -1 à 1 à partir de deux actions.
 
 ```lua
 local noms = input.actions()
 log.info("direction", input.axis(noms[1], noms[2]))
+```
+
+### input.motion
+
+`input.motion(negative: string, positive: string, player: number?): number`
+
+Visée depuis le tick précédent, en degrés (souris ou stick) ; crans pour la molette.
+
+```lua
+local noms = input.actions()
+log.info("tourne de", input.motion(noms[1], noms[2]))
 ```
 
 ### input.actions
@@ -1086,6 +1227,149 @@ Noms des actions connues (input.toml).
 log.info(table.concat(input.actions(), ", "))
 ```
 
+### input.context
+
+`input.context(player: number?): string?`
+
+Contexte d'entrées du joueur (à pied, en voiture, menu…), ou nil.
+
+```lua
+input.set_context("menu")
+log.info("contexte", input.context())
+```
+
+### input.set_context
+
+`input.set_context(name: string, player: number?)`
+
+Change le contexte d'entrées du joueur (`[contexts.menu]` de input.toml) : seules ses actions répondent, avec celles valables partout.
+
+```lua
+input.set_context("menu")
+```
+
+### input.players
+
+`input.players(): number`
+
+Nombre de joueurs sur cet écran.
+
+```lua
+log.info(input.players(), "joueur(s)")
+```
+
+### input.set_players
+
+`input.set_players(count: number)`
+
+Change le nombre de joueurs sur cet écran (1 à 8).
+
+```lua
+input.set_players(2)
+```
+
+### input.device
+
+`input.device(player: number?): string`
+
+Appareil du joueur : "keyboard", "gamepad" ou "none".
+
+```lua
+if input.device() == "gamepad" then log.info("manette") end
+```
+
+### input.rumble
+
+`input.rumble(strong: number, weak: number, seconds: number, player: number?)`
+
+Fait vibrer la manette du joueur (forces de 0 à 1).
+
+```lua
+input.rumble(0.8, 0.3, 0.2)
+```
+
+### input.capture_mouse
+
+`input.capture_mouse(on: boolean?)`
+
+Cache et garde la souris dans la fenêtre ; sans argument, le contexte décide.
+
+```lua
+input.capture_mouse(true)
+```
+
+### input.bindings
+
+`input.bindings(action: string): {string}`
+
+Touches actuelles d'une action, à afficher dans un menu.
+
+```lua
+local nom = input.actions()[1]
+log.info(nom, table.concat(input.bindings(nom), ", "))
+```
+
+### input.rebind
+
+`input.rebind(action: string, player: number?)`
+
+Attend la prochaine touche du joueur pour cette action (Échap annule).
+
+```lua
+input.rebind(input.actions()[1])
+```
+
+### input.rebinding
+
+`input.rebinding(): string?`
+
+Action dont on attend la nouvelle touche, ou nil.
+
+```lua
+input.rebind(input.actions()[1])
+if input.rebinding() then log.info("Appuie sur une touche") end
+```
+
+### input.cancel_rebind
+
+`input.cancel_rebind()`
+
+Abandonne le choix de touche en cours.
+
+```lua
+input.cancel_rebind()
+```
+
+### input.reset_bindings
+
+`input.reset_bindings()`
+
+Revient aux touches prévues par le jeu.
+
+```lua
+input.reset_bindings()
+```
+
+### input.mouse_sensitivity
+
+`input.mouse_sensitivity(): number`
+
+Sensibilité de la souris.
+
+```lua
+log.info("sensibilité", input.mouse_sensitivity())
+```
+
+### input.set_mouse_sensitivity
+
+`input.set_mouse_sensitivity(value: number)`
+
+Règle la sensibilité de la souris (0 à 10).
+
+```lua
+input.set_mouse_sensitivity(1.5)
+```
+
 ## audio
 
 Sons et musique.
@@ -1094,7 +1378,7 @@ Sons et musique.
 
 `audio.play(bus: string, sound: string)`
 
-Joue un son sur un bus : "music", "effects" ou "ui".
+Joue un son sur un bus : "music", "effects", "ui", "voice", "ambience", "radio" ou un bus du jeu.
 
 ```lua
 audio.play("effects", "audio/bounce.ogg")
@@ -1158,6 +1442,37 @@ Volume actuel d'un bus.
 
 ```lua
 log.info("musique", audio.volume("music"))
+```
+
+### audio.buses
+
+`audio.buses(): {string}`
+
+Noms des bus du jeu.
+
+```lua
+log.info(table.concat(audio.buses(), ", "))
+```
+
+### audio.set_mix
+
+`audio.set_mix(mix: string?, fade: number?)`
+
+Passe à un mixage ("game", "menu", "pause", "cinematic"…) ; nil revient à celui par défaut.
+
+```lua
+audio.set_mix("pause", 0.5)
+```
+
+### audio.mix
+
+`audio.mix(): string?`
+
+Mixage demandé, ou nil.
+
+```lua
+audio.set_mix("pause")
+log.info("mixage", audio.mix() or "par défaut")
 ```
 
 ## i18n
@@ -2847,7 +3162,7 @@ npc.spawn_many({ brain = "villageois", count = 20, radius = 15 })
 
 ### npc.status
 
-`npc.status(args: {npc: EntityId}): {brain: string, vars: {[string]: number}, action: string?, plan: {string}, lod: number, target: Vec2?, position: Vec2?, done: number}`
+`npc.status(args: {npc: EntityId}): {brain: string, vars: {[string]: number}, action: string?, plan: {string}, lod: number, target: Vec2?, position: (Vec2 | Vec3)?, mood: string?, done: number}`
 
 Cerveau, variables, action, plan GOAP, niveau de détail, position, actions terminées. Arguments : npc = PNJ.
 
@@ -2880,9 +3195,9 @@ npc.observe({ entity = self })
 
 ### npc.place
 
-`npc.place(args: {tag: string, x: number?, y: number?}): {entity: EntityId, tag: string}`
+`npc.place(args: {tag: string, x: number?, y: number?, z: number?}): {entity: EntityId, tag: string}`
 
-Crée un lieu étiqueté (taverne, forge, lit…) où les actions `goto` envoient les PNJ. Arguments : tag = étiquette ; x = X ; y = Y.
+Crée un lieu étiqueté (taverne, forge, lit…) où les actions `goto` envoient les PNJ. Arguments : tag = étiquette ; x = X ; y = Y ; z = Z, pour un monde 3D.
 
 ```lua
 npc.place({ tag = "taverne", x = 12, y = -4 })

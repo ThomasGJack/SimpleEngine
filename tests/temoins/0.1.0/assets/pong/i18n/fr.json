@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "language": "fr",
+  "name": "Français",
+  "strings": {
+    "menu.title": "PONG",
+    "menu.subtitle": "Une démo SimpleEngine",
+    "menu.solo": "1 joueur",
+    "menu.duo": "2 joueurs",
+    "menu.options": "Options",
+    "menu.quit": "Quitter",
+    "options.title": "Options",
+    "options.music": "Musique : < {value} >",
+    "options.effects": "Effets : < {value} >",
+    "options.ui": "Interface : < {value} >",
+    "options.language": "Langue : {value}",
+    "options.back": "Retour",
+    "pause.title": "Pause",
+    "pause.resume": "Reprendre",
+    "pause.options": "Options",
+    "pause.menu": "Menu principal",
+    "over.winner": "{player} gagne !",
+    "over.replay": "Rejouer",
+    "over.menu": "Menu principal",
+    "player.left": "Joueur 1",
+    "player.right": "Joueur 2",
+    "player.cpu": "L'ordinateur",
+    "hint.keyboard": "Flèches : choisir · Entrée : valider · Échap : retour",
+    "hint.gamepad": "Croix : choisir · A : valider · B : retour",
+    "hud.keyboard": "Z / S et ↑ / ↓ : raquettes · Échap : pause",
+    "hud.gamepad": "Sticks : raquettes · Start : pause"
+  }
+}

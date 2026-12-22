@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 
 use client::game_io::GameIo;
 use mlua::{Function, MultiValue, Table, Value as LuaValue};
-use se_command::{Command, EntityId, Signal, Signals};
+use se_command::{Command, EntityId, SenseEvent, Signal, Signals};
 use se_core::Engine;
 use se_script::{
     API_EVENTS, API_MODULES, API_TYPES, ApiFunction, LogLevel, LuaType, ScriptHost, TypeList,
@@ -83,9 +83,11 @@ impl Fixture {
         std::fs::create_dir_all(dir.join("scripts")).unwrap();
         std::fs::create_dir_all(dir.join("i18n")).unwrap();
         std::fs::write(dir.join("i18n/fr.json"), r#"{"version": 1, "language": "fr", "name": "Français", "strings": {"score": "Score : {points}"}}"#).unwrap();
-        std::fs::copy(
-            repo().join("examples/quete/assets/input.toml"),
+        let input =
+            std::fs::read_to_string(repo().join("examples/quete/assets/input.toml")).unwrap();
+        std::fs::write(
             dir.join("input.toml"),
+            input + "\n[contexts.menu.actions]\nvalidate = [\"Key:Enter\"]\n",
         )
         .unwrap();
         Self { dir }
@@ -152,6 +154,11 @@ impl Fixture {
                 "Name": "Héros", "Transform3d": { "translation": [0, 0.4, 0] },
                 "RigidBody3d": {}, "Collider3d": { "shape": { "capsule": { "radius": 0.4, "half_height": 0.5 } } },
                 "Zone": { "radius": 3.0 }, "Data": { "vie": 100 },
+                "Senses": {},
+                "Perception": {
+                    "mood": "searching", "search": [1, 0, 2],
+                    "percepts": [{ "entity": 3, "position": [1, 0, 0], "notice": 1, "seen": true }],
+                },
             }),
         );
         let entity = se_command::entity_by_id(&mut engine.world, hero).unwrap();
@@ -544,6 +551,13 @@ fn every_event_example_runs() {
             &record,
             |engine, hero| {
                 let other = EntityId(3);
+                let sense = |event: SenseEvent, kind: &str| Signal::Sense {
+                    entity: hero,
+                    event,
+                    other: Some(other),
+                    kind: kind.to_owned(),
+                    position: [1.0, 0.0, 2.0],
+                };
                 let signal = match event.name {
                     "on_start" | "on_tick" => None,
                     "on_contact" => Some(Signal::Contact {
@@ -591,6 +605,10 @@ fn every_event_example_runs() {
                         clip: "marche".into(),
                         data: json!({ "pied": "gauche" }),
                     }),
+                    "on_see" => Some(sense(SenseEvent::See, "")),
+                    "on_lose" => Some(sense(SenseEvent::Lose, "")),
+                    "on_hear" => Some(sense(SenseEvent::Hear, "step")),
+                    "on_give_up" => Some(sense(SenseEvent::GiveUp, "")),
                     "on_hurt" => Some(Signal::Hurt {
                         target: hero,
                         damage: 25.0,

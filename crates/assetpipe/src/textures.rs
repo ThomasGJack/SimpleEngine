@@ -115,31 +115,100 @@ pub fn should_compress(mode: TextureMode, w: u32, h: u32, linear: bool) -> bool 
 /// # Errors
 /// Image illisible ou dimensions incompatibles.
 pub fn compress_file(assets: &Path, rel: &str) -> Result<CompressedTexture, PipeError> {
+    compress_file_cached(assets, rel, None).map(|(done, _)| done)
+}
+
+/// Comme [`compress_file`], en gardant le résultat dans le dossier `cache`, au nom de
+/// l'empreinte du PNG : un build ne recompresse que les images modifiées (phase 133). Le
+/// second résultat est le nom de l'entrée du cache, s'il y en a un.
+///
+/// # Errors
+/// Image illisible ou dimensions incompatibles. Un cache inutilisable est ignoré.
+pub fn compress_file_cached(
+    assets: &Path,
+    rel: &str,
+    cache: Option<&Path>,
+) -> Result<(CompressedTexture, Option<String>), PipeError> {
     let path = assets.join(rel);
-    let img = image::open(&path)
-        .map_err(|e| PipeError::Invalid {
-            what: rel.to_owned(),
-            reason: format!("image illisible : {e}"),
-        })?
-        .into_rgba8();
-    let (w, h) = img.dimensions();
-    let bytes = rgba_to_ktx2(w, h, img.as_raw()).map_err(|e| PipeError::Invalid {
-        what: rel.to_owned(),
-        reason: e.to_string(),
-    })?;
+    let png = std::fs::read(&path).map_err(|e| PipeError::io(&path, &e))?;
+    let entry = cache.map(|dir| {
+        let name = format!(
+            "bc7-v{TEXTURE_CACHE_VERSION}-{}.ktx2",
+            se_core::content_hash(&png)
+        );
+        (dir.join(&name), name)
+    });
+    let (w, h) = png_size(&path)?;
+    let cached = entry.as_ref().and_then(|(p, _)| std::fs::read(p).ok());
+    let bytes = match cached {
+        Some(bytes) => bytes,
+        None => {
+            let img = image::load_from_memory(&png)
+                .map_err(|e| PipeError::Invalid {
+                    what: rel.to_owned(),
+                    reason: format!("image illisible : {e}"),
+                })?
+                .into_rgba8();
+            let bytes = rgba_to_ktx2(w, h, img.as_raw()).map_err(|e| PipeError::Invalid {
+                what: rel.to_owned(),
+                reason: e.to_string(),
+            })?;
+            if let Some((p, _)) = &entry
+                && let Some(dir) = p.parent()
+                && std::fs::create_dir_all(dir).is_ok()
+            {
+                let _ = se_core::write_atomic(p, &bytes);
+            }
+            bytes
+        }
+    };
     let output = ktx2_path(rel);
     let out_path = assets.join(&output);
     std::fs::write(&out_path, &bytes).map_err(|e| PipeError::io(&out_path, &e))?;
-    let png_bytes = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
     let pixels = u64::from(w) * u64::from(h);
-    Ok(CompressedTexture {
+    let done = CompressedTexture {
         source: rel.to_owned(),
         output,
-        png_bytes,
+        png_bytes: png.len() as u64,
         ktx2_bytes: bytes.len() as u64,
         vram_before: pixels * 4,
         vram_after: pixels,
-    })
+    };
+    Ok((done, entry.map(|(_, name)| name)))
+}
+
+/// Version de l'encodeur : à augmenter quand il change, pour ne plus relire l'ancien cache.
+const TEXTURE_CACHE_VERSION: u32 = 1;
+
+/// Réduit le PNG `assets/rel` si son plus grand côté dépasse `max`, en gardant ses
+/// proportions. Les côtés sont arrondis à un multiple de 4 pour rester compressibles.
+/// Renvoie la nouvelle taille, ou `None` si l'image tient déjà.
+///
+/// # Errors
+/// Image illisible ou écriture impossible.
+pub fn shrink_file(assets: &Path, rel: &str, max: u32) -> Result<Option<(u32, u32)>, PipeError> {
+    let path = assets.join(rel);
+    let (w, h) = png_size(&path)?;
+    if w.max(h) <= max {
+        return Ok(None);
+    }
+    let side = |v: u32| {
+        let scaled = u64::from(v) * u64::from(max) / u64::from(w.max(h));
+        u32::try_from(scaled / 4 * 4).unwrap_or(max).max(4)
+    };
+    let (nw, nh) = (side(w), side(h));
+    let img = image::open(&path).map_err(|e| PipeError::Invalid {
+        what: rel.to_owned(),
+        reason: format!("image illisible : {e}"),
+    })?;
+    img.resize_exact(nw, nh, image::imageops::FilterType::Lanczos3)
+        .into_rgba8()
+        .save_with_format(&path, image::ImageFormat::Png)
+        .map_err(|e| PipeError::Invalid {
+            what: rel.to_owned(),
+            reason: format!("écriture impossible : {e}"),
+        })?;
+    Ok(Some((nw, nh)))
 }
 
 /// `img/a.png` → `img/a.ktx2`.

@@ -768,8 +768,9 @@ impl AuthoredClip {
                 let pole = pole.unwrap_or_else(|| current_pole(skeleton, &pose, chain));
                 // Une main suit son avant-bras (la lame tourne avec le bras) ; un pied garde sa
                 // direction, donc reste à plat.
-                let wrist = (standard_part(&track.end) == Some(crate::anatomy::BodyPart::Hand))
-                    .then(|| pose.nodes[chain[2]].rotation);
+                let wrist = (crate::joints::part_of(&track.end)
+                    == Some(crate::anatomy::BodyPart::Hand))
+                .then(|| pose.nodes[chain[2]].rotation);
                 two_bone_ik(
                     skeleton,
                     &mut pose,
@@ -1802,7 +1803,7 @@ fn gesture(w: &mut Writer<'_, '_>, name: &str) {
 /// Relevé (phase 127) : le geste du ragdoll, posé sur un sol plat, en clés de tous les os.
 fn get_up(w: &mut Writer<'_, '_>, from: Lying) {
     let skeleton = w.rig.skeleton;
-    let steps = ((w.end - w.start) * 20.0).round().max(8.0) as usize;
+    let steps = ((w.end - w.start) * 30.0).round().max(8.0) as usize;
     for i in 0..=steps {
         let f = i as f32 / steps as f32;
         let Some(pose) = crate::getup::getup_pose(skeleton, from, f, &|_, _| 0.0) else {
@@ -1810,7 +1811,7 @@ fn get_up(w: &mut Writer<'_, '_>, from: Lying) {
         };
         let t = w.at(f);
         for (node, now) in skeleton.nodes.iter().zip(&pose.nodes) {
-            if standard_part(&node.name).is_none() {
+            if crate::joints::part_of(&node.name).is_none() {
                 continue;
             }
             let moved = now.translation - node.translation;
@@ -1826,13 +1827,6 @@ fn get_up(w: &mut Writer<'_, '_>, from: Lying) {
             );
         }
     }
-}
-
-/// Membre d'un os du moteur ou Mixamo.
-fn standard_part(name: &str) -> Option<crate::anatomy::BodyPart> {
-    crate::anatomy::BodyPart::of_bone(name).or_else(|| {
-        crate::retarget::standard_name(name).and_then(crate::anatomy::BodyPart::of_bone)
-    })
 }
 
 /// Coup d'épée : armer derrière l'épaule, fente avant, coupe en diagonale, retour. Le

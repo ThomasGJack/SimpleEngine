@@ -79,7 +79,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "body_state",
-            description: "Mesure la pose d'un personnage : chaque main (poids, distance entre la paume et son but, contact), regard (angles, hors de portée) et objets tenus.",
+            description: "Mesure la pose d'un personnage : chaque main (poids, distance entre la paume et son but, contact), regard (angles, hors de portée), objets tenus, et anatomie : centre de masse, articulations au-delà de la limite humaine, membres dans le décor.",
             schema: object(json!({ "id": entity_prop("Personnage") }), &["id"]),
             permission: Read,
         },
@@ -473,6 +473,7 @@ impl ToolContext<'_> {
             "look_at": world.get::<LookAt>(entity),
             "held": held,
             "pose": body,
+            "anatomy": se_anim::anatomy_report(world, entity),
         });
         Ok((vec![json_text(&out)], format!("gestes de l'entité {id}")))
     }

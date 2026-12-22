@@ -1,25 +1,42 @@
-//! Système d'actions de SimpleEngine : le jeu lit des **actions** (`p1_up`, `ui_accept`…),
+//! Système d'actions de SimpleEngine : le jeu lit des **actions** (`fire`, `ui_accept`…),
 //! jamais des touches. Les liaisons vivent dans `input.toml` :
 //!
 //! ```toml
-//! version = 1
-//! [actions]
-//! ui_up     = ["Key:ArrowUp", "Key:KeyW", "Pad:DPadUp", "PadAxis:LeftStickY+"]
-//! ui_accept = ["Key:Enter", "Key:Space", "Pad:South"]
+//! version = 2
+//! start = "on_foot"
+//! [settings]
+//! mouse_sensitivity = 0.1        # degrés par unité de mouvement
+//! players = 1                    # joueurs sur le même écran
+//! [actions]                      # valables partout
+//! pause = ["Key:Escape", "Pad:Start"]
+//! [contexts.on_foot]
+//! capture_mouse = true
+//! [contexts.on_foot.actions]
+//! fire       = ["Mouse:Left", "Pad:RightTrigger2"]
+//! look_right = ["MouseAxis:X+", "PadAxis:RightStickX+"]
+//! next       = ["Wheel:Up", "Pad:DPadRight"]
 //! ```
 //!
 //! Les touches sont **physiques** (position sur le clavier) : `KeyW` est la touche Z d'un clavier
-//! AZERTY. Sources : clavier `winit`, manettes `gilrs`.
+//! AZERTY. Sources : clavier et souris `winit`, manettes `gilrs`. À plusieurs sur un écran,
+//! [`LocalPlayers`] donne une manette à chacun.
 
 mod binding;
 mod error;
 mod gamepad;
 mod map;
+mod players;
 mod state;
 
-pub use binding::{Binding, PhysicalInput, key_names, pad_axis_names, pad_button_names};
+pub use binding::{
+    Binding, MouseButton, PhysicalInput, key_names, mouse_button_names, pad_axis_names,
+    pad_button_names,
+};
 pub use error::InputError;
-pub use gamepad::Gamepads;
+pub use gamepad::{Gamepads, MAX_RUMBLE_SECS};
 pub use gilrs;
-pub use map::{INPUT_MAP_VERSION, InputMap};
-pub use state::{DEFAULT_DEADZONE, InputDevice, InputState};
+pub use map::{
+    INPUT_MAP_VERSION, InputContext, InputMap, InputSettings, MAX_LOCAL_PLAYERS, Rebound,
+};
+pub use players::{LocalPlayers, PadChange, PadId};
+pub use state::{Capture, DEFAULT_DEADZONE, InputDevice, InputState};

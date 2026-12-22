@@ -187,3 +187,78 @@ fn ai_sets_up_combat_music() {
     let text = std::fs::read_to_string(h.assets.join("audio/music.toml")).unwrap();
     assert!(!text.contains("music_combat.ogg"), "{text}");
 }
+
+/// Phase 128, critère refait par l'IA : « ajoute un volume pour les pas, baisse la musique
+/// quand quelqu'un parle, et vérifie que ça ne sature pas même si on débranche le casque ».
+#[test]
+fn ai_mixes_the_game_and_proves_it() {
+    let mut h = Harness::new("console");
+    // Sans aucun réglage, tout existe déjà.
+    let console = json_of(&h.ok("audio_console", json!({})));
+    assert_eq!(console["buses"].as_array().unwrap().len(), 6);
+    let check = json_of(&h.ok("audio_mix_check", json!({ "unplug": true })));
+    assert_eq!(check["mix"]["sounds"], 200);
+    assert_eq!(check["mix"]["saturated"], 0);
+    assert!(check["mix"]["would_saturate"].as_u64().unwrap() > 50_000);
+    assert_eq!(check["device"]["ok"], true, "{check}");
+    assert!((check["ducking"][0]["during_db"].as_f64().unwrap() + 10.0).abs() < 0.2);
+
+    h.ok(
+        "set_audio_bus",
+        json!({ "name": "footsteps", "parent": "effects", "volume": 0.6 }),
+    );
+    h.ok(
+        "set_audio_ducking",
+        json!({ "trigger": "voice", "amount_db": -18 }),
+    );
+    h.ok(
+        "set_audio_mix",
+        json!({ "name": "combat", "volumes": { "ambience": 0.3 }, "music_state": "combat" }),
+    );
+    let check = json_of(&h.ok(
+        "audio_mix_check",
+        json!({ "bus": "footsteps", "sound": "audio/radio.ogg", "mix": "combat", "secs": 0.5 }),
+    ));
+    assert_eq!(check["mix"]["ok"], true, "{check}");
+    assert!((check["ducking"][0]["during_db"].as_f64().unwrap() + 18.0).abs() < 0.3);
+    let text = std::fs::read_to_string(h.assets.join("audio/mixer.toml")).unwrap();
+    assert!(text.contains("footsteps") && text.contains("version = 1"));
+
+    // Le jeu en cours suit, et tout s'annule.
+    h.ok("request_audio_mix", json!({ "mix": "combat" }));
+    let director = h.engine.world.resource::<se_audio::MixDirector>();
+    assert_eq!(director.requested(), Some("combat"));
+    h.ok("undo", json!({}));
+    let console = json_of(&h.ok("audio_console", json!({})));
+    assert!(!console["mixes"].to_string().contains("combat"));
+    assert!(console["buses"].to_string().contains("footsteps"));
+
+    // Erreurs utiles, confirmation avant suppression.
+    let err = h
+        .call(
+            "set_audio_mix",
+            json!({ "name": "nuit", "volumes": { "grillons": 1 } }),
+        )
+        .unwrap_err();
+    assert!(
+        err.contains("« grillons » inconnu") && err.contains("footsteps"),
+        "{err}"
+    );
+    let err = h
+        .call(
+            "set_audio_bus",
+            json!({ "name": "footsteps", "remove": true }),
+        )
+        .unwrap_err();
+    assert!(err.contains("confirm"), "{err}");
+    h.ok(
+        "set_audio_bus",
+        json!({ "name": "footsteps", "remove": true, "confirm": true }),
+    );
+    assert!(
+        h.call("audio_status", json!({}))
+            .unwrap_err()
+            .contains("audio_mix_check")
+    );
+    std::fs::remove_dir_all(&h.assets).unwrap();
+}

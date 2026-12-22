@@ -24,10 +24,12 @@ use glam::{EulerRot, Mat3, Mat4, Quat, Vec3};
 use se_command::EntityId;
 use se_core::{FixedStep, PreviousTransform3d, SceneOrder};
 use se_ecs::{BoneSocket, HandTarget, LookAt, Model3d, Parent, Reach, Transform3d};
+use se_physics::{ColliderShape3d, Physics3d, QueryFilter3d};
 
+use crate::anatomy::BodyPart;
 use crate::assets::AnimAssets;
 use crate::eval::{base_pose, evaluate_entity};
-use crate::ik::two_bone_ik;
+use crate::ik::{align_hinge, two_bone_ik};
 use crate::pose::LocalPose;
 use crate::retarget::standard_name;
 use crate::skeleton::Skeleton;
@@ -584,7 +586,27 @@ fn place_hand(
     let right = root.transform_vector3(Vec3::X).normalize_or_zero();
     // Coude vers le bas, un peu vers l'extérieur et l'arrière.
     let pole = shoulder + Vec3::NEG_Y + right * (0.35 * arm.side) - toward * 0.1;
-    two_bone_ik(skeleton, pose, root, arm.chain, wrist, pole, weight);
+    // Le coude tourne autour de l'axe épaule-poignet, juste assez pour que l'épaule reste dans
+    // ses limites.
+    let axis = (wrist - shoulder).normalize_or(toward);
+    let mut best: Option<(f32, LocalPose)> = None;
+    for turn in (0..=18i32).flat_map(|k| [k * 5, -k * 5]) {
+        let mut tried = pose.clone();
+        let swivel = Quat::from_axis_angle(axis, (turn as f32).to_radians());
+        let pole = shoulder + swivel * (pole - shoulder);
+        two_bone_ik(skeleton, &mut tried, root, arm.chain, wrist, pole, weight);
+        align_hinge(skeleton, &mut tried, root, &rig.rest, arm.chain, 1.0);
+        let excess = shoulder_excess(skeleton, &rig.rest, &tried, arm);
+        if best.as_ref().is_none_or(|(least, _)| excess < least - 0.5) {
+            best = Some((excess, tried));
+        }
+        if excess <= 0.5 {
+            break;
+        }
+    }
+    if let Some((_, tried)) = best {
+        *pose = tried;
+    }
 
     let globals = pose.globals(skeleton, root);
     let hand = arm.chain[2];
@@ -612,7 +634,45 @@ fn place_hand(
         }
         None => straight,
     };
-    set_global_rotation(skeleton, pose, root, hand, now.slerp(aim, weight));
+    let turned = now.slerp(aim, weight);
+    // Ni l'écartement ni la torsion du poignet ne dépassent ceux d'un humain.
+    let below = forearm * rotation(&rig.rest[arm.chain[1]]).inverse();
+    let own = rotation(&rig.rest[hand]);
+    let angles = crate::joints::joint_angles(below, turned * own.inverse());
+    let limits = crate::joints::joint_limits(BodyPart::Hand, position(&rig.rest[hand]).x.signum());
+    let kept = limits.and_then(|l| crate::joints::clamp_joint(angles, l, 0.0));
+    let Some(kept) = kept else {
+        set_global_rotation(skeleton, pose, root, hand, turned);
+        return;
+    };
+    let kept = turned.slerp(below * kept * own, weight);
+    set_global_rotation(skeleton, pose, root, hand, kept);
+    // La paume a tourné avec la main : le bras la ramène sur la surface.
+    let center = |q: Quat| q * arm.grip * Vec3::NEG_Z * (arm.palm * scale);
+    let elbow = globals.get(arm.chain[1]).map_or(pole, position);
+    let wrist = position(&globals[hand]) + center(turned) - center(kept);
+    two_bone_ik(skeleton, pose, root, arm.chain, wrist, elbow, 1.0);
+    align_hinge(skeleton, pose, root, &rig.rest, arm.chain, 1.0);
+}
+
+/// Dépassement de l'épaule de `arm` au-delà de ses butées (degrés).
+fn shoulder_excess(skeleton: &Skeleton, rest: &[Mat4], pose: &LocalPose, arm: &Arm) -> f32 {
+    let globals = pose.globals(skeleton, Mat4::IDENTITY);
+    let turned = |i: usize| rotation(&globals[i]) * rotation(&rest[i]).inverse();
+    let upper = arm.chain[0];
+    let Some(chest) = skeleton.nodes[upper].parent else {
+        return 0.0;
+    };
+    let side = position(&rest[upper]).x.signum();
+    crate::joints::joint_limits(BodyPart::UpperArm, side).map_or(0.0, |limits| {
+        crate::joints::JointReading {
+            bone: String::new(),
+            part: BodyPart::UpperArm,
+            angles: crate::joints::joint_angles(turned(chest), turned(upper)),
+            limits,
+        }
+        .excess()
+    })
 }
 
 /// Repère de l'os `bone` de `entity`, relatif à l'entité.
@@ -769,6 +829,66 @@ pub fn body_report(world: &World, entity: Entity) -> Option<serde_json::Value> {
             "out_of_reach": state.lost,
         },
     }))
+}
+
+/// Contrôle anatomique de la pose affichée : centre de masse, articulations au-delà de leur
+/// butée (plus d'un degré), membres dans le décor. `None` sans squelette de personnage.
+#[must_use]
+pub fn anatomy_report(world: &World, entity: Entity) -> Option<serde_json::Value> {
+    let pose = evaluate_entity(world, entity, 0.0, None)?;
+    let (skeleton, globals) = (&pose.skeleton, &pose.globals);
+    let center = crate::joints::mass_center(skeleton, globals)?;
+    let joints = crate::joints::read_joints(skeleton, globals);
+    let over: Vec<_> = joints
+        .iter()
+        .filter(|j| j.excess() > 1.0)
+        .map(|j| {
+            serde_json::json!({
+                "bone": j.bone, "excess_deg": j.excess(),
+                "angles": j.angles.to_array(), "limits": j.limits,
+            })
+        })
+        .collect();
+    let worst = joints.iter().map(|j| j.excess()).fold(0.0, f32::max);
+    Some(serde_json::json!({
+        "mass_center": center.to_array(),
+        "joints": joints.len(),
+        "worst_excess_deg": worst,
+        "over_limit": over,
+        "in_scenery": bones_in_scenery(world, entity, skeleton, globals),
+    }))
+}
+
+/// Os dont l'articulation ou le milieu est dans un solide du décor.
+fn bones_in_scenery(
+    world: &World,
+    entity: Entity,
+    skeleton: &Skeleton,
+    globals: &[Mat4],
+) -> Vec<String> {
+    let Some(physics) = world.get_resource::<Physics3d>() else {
+        return Vec::new();
+    };
+    let filter = QueryFilter3d::solid_ground().excluding(entity);
+    let probe = ColliderShape3d::Sphere { radius: 0.005 };
+    let known = |i: usize| crate::joints::part_of(&skeleton.nodes[i].name).is_some();
+    let mut found = Vec::new();
+    for (i, node) in skeleton.nodes.iter().enumerate().filter(|(i, _)| known(*i)) {
+        let at = position(&globals[i]);
+        let from = node
+            .parent
+            .filter(|&p| known(p))
+            .map_or(at, |p| position(&globals[p]));
+        let inside = |p: Vec3| {
+            !physics
+                .overlap(&probe, p, Quat::IDENTITY, &filter)
+                .is_empty()
+        };
+        if inside(at) || inside(at.midpoint(from)) {
+            found.push(node.name.clone());
+        }
+    }
+    found
 }
 
 /// Recommence les gestes de zéro (enregistrement et relecture d'une partie).

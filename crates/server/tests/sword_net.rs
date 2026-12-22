@@ -75,7 +75,7 @@ fn assets() -> PathBuf {
             "Collider3d": { "shape": { "box": { "half_extents": half } } },
         }})
     };
-    let mut ground = boxed("sol", [0.0; 3], [30.0, 0.01, 30.0]);
+    let mut ground = boxed("sol", [0.0, -0.01, 0.0], [30.0, 0.01, 30.0]);
     ground["components"]["Model3d"] = json!({ "model": "models/sol.glb" });
     let scene = json!({ "version": 1, "entities": [
         { "components": { "Name": "soleil",
@@ -341,6 +341,10 @@ fn sword_strike_wounds_and_advances_identically_on_two_clients() {
             assert!((events[0].time - 0.5).abs() < 1e-3);
             let server = hit["position"][2].as_f64().unwrap() as f32;
             assert!((events[0].position[2] - server).abs() < 0.03, "{events:?}");
+            println!(
+                "fin affichée {} / serveur {end}",
+                s.frames.last().unwrap().at
+            );
             assert!(s.frames.last().unwrap().at.distance(end) < 2e-3);
         }
 
