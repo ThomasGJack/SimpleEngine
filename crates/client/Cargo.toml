@@ -25,6 +25,7 @@ se_electric.workspace = true
 se_liquid.workspace = true
 se_gas.workspace = true
 se_wind.workspace = true
+se_look.workspace = true
 se_physics.workspace = true
 se_input.workspace = true
 se_access.workspace = true

@@ -132,7 +132,7 @@ fn browser_session_and_pc_player_see_each_other() {
     assert!(!scene.is_3d);
     assert_eq!(scene.entities.len(), 2);
     for e in &scene.entities {
-        let sprite = e.sprite.as_ref().expect("sprite répliqué");
+        let sprite = e.look.sprite.as_ref().expect("sprite répliqué");
         assert_eq!(sprite.image, se_net::ServerConfig::default().player_sprite);
     }
     let own = scene.own().unwrap();
@@ -224,4 +224,60 @@ fn browser_loads_the_terrain_files() {
         asked.iter().all(|p| p.starts_with("terrains/")),
         "{asked:?}"
     );
+}
+
+/// Rechargement de la page : avec son jeton, le joueur retrouve sa partie et sa place ; les
+/// messages du serveur lui parviennent.
+#[test]
+fn a_reloaded_page_resumes_its_game() {
+    let config = ServerConfig {
+        bind: [127, 0, 0, 1].into(),
+        port: 0,
+        ..ServerConfig::default()
+    };
+    let mut server = NetServer::bind(&config, ReplicationRegistry::base()).unwrap();
+    let addr = server.local_addr().unwrap();
+    let mut world = World::new();
+    let registry = ComponentRegistry::with_base_components();
+    let step = Duration::from_millis(50);
+    let mut play = |web: &mut Web, x: i8, done: &mut dyn FnMut(&Web) -> bool| {
+        for _ in 0..400 {
+            std::thread::sleep(Duration::from_millis(2));
+            server.receive(step, &mut world);
+            server.apply_inputs(&mut world, step.as_secs_f32());
+            server.send(&mut world, &registry);
+            web.update(
+                step,
+                MoveInput {
+                    x,
+                    ..MoveInput::default()
+                },
+            );
+            if done(web) {
+                return;
+            }
+        }
+        panic!("{}", serde_json::to_string(&web.session.status()).unwrap());
+    };
+    let place = |web: &Web| web.session.scene().own().map(|e| e.transform.translation.x);
+
+    let mut first = Web::connect(addr, "Léa");
+    play(&mut first, 0, &mut |w| place(w).is_some());
+    let start = place(&first).unwrap();
+    play(&mut first, 1, &mut |w| place(w).unwrap() > start + 2.0);
+    let token = first.session.token().unwrap().to_owned();
+    let (left, player) = (place(&first).unwrap(), first.session.player());
+    // La page se recharge.
+    first.session.client.disconnect();
+    first.transport.disconnect();
+    let mut wait = 0;
+    let mut again = Web::connect(addr, "Léa");
+    again.session.resume(token.clone());
+    play(&mut again, 0, &mut |w| {
+        wait += 1;
+        wait > 20 && place(w).is_some()
+    });
+    assert_eq!(again.session.token(), Some(token.as_str()));
+    let back = place(&again).unwrap();
+    assert!((back - left).abs() < 1.0, "{left} → {back} ({player:?})");
 }

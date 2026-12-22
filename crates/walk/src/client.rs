@@ -281,6 +281,12 @@ impl Colliders {
         }
     }
 
+    /// Vent autour du décor, après [`Self::set_environment`].
+    #[must_use]
+    pub fn wind(&self) -> Option<WindField> {
+        self.world.get_resource::<WindField>().cloned()
+    }
+
     /// `true` tant que les abris du vent se calculent : la prédiction s'écarte alors un peu du
     /// serveur.
     #[must_use]

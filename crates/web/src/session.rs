@@ -8,12 +8,17 @@
 //! interpolés.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::sync::Arc;
 use std::time::Duration;
 
 use bevy_ecs::entity::Entity;
 use glam::Vec3;
 use renet2::RenetClient;
-use se_ecs::{DirectionalLight, Model3d, SerializedComponents, Sprite, Transform, Transform3d};
+use se_ecs::{
+    Animator, Camera3d, Decal3d, DirectionalLight, EffectStart, Environment, GrassField, Heat,
+    Material3d, Model3d, ParticleEmitter, PointLight, RenderStyle, SerializedComponents, SmokeFire,
+    Sprite, Transform, Transform3d,
+};
 use se_net::ClientWalker;
 use se_net::protocol::FIELDS_ALL;
 use se_net::protocol::{
@@ -26,6 +31,7 @@ use se_net::{
 };
 use se_terrain::{TerrainComponent, TerrainSolids, terrain_solids_system};
 use se_walk::Colliders;
+use se_wind::WindField;
 use serde::Serialize;
 
 /// Entrées non confirmées gardées pour la prédiction.
@@ -49,6 +55,130 @@ pub enum SessionState {
     Disconnected(String),
 }
 
+/// Son placé dans le monde : le composant `AudioEmitter`, avec ses valeurs par défaut (le moteur
+/// audio du bureau n'est pas dans la page).
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+#[serde(default)]
+pub struct SoundSource {
+    /// Fichier, relatif aux assets.
+    pub sound: String,
+    /// Volume propre (0 à 1).
+    pub volume: f32,
+    /// En boucle, ou une seule fois.
+    pub looping: bool,
+    /// Volume plein en dessous de cette distance (m).
+    pub min_distance: f32,
+    /// Silence au-delà (m).
+    pub max_distance: f32,
+    /// `false` coupe la source.
+    pub playing: bool,
+    /// Vitesse de lecture.
+    pub pitch: f32,
+}
+
+impl Default for SoundSource {
+    fn default() -> Self {
+        Self {
+            sound: String::new(),
+            volume: 1.0,
+            looping: true,
+            min_distance: 1.0,
+            max_distance: 30.0,
+            playing: true,
+            pitch: 1.0,
+        }
+    }
+}
+
+impl SoundSource {
+    /// Volume à `distance` mètres : même courbe que `se_audio::acoustics::distance_attenuation`.
+    #[must_use]
+    pub fn gain(&self, distance: f32) -> f32 {
+        let min = self.min_distance.max(0.01);
+        let max = self.max_distance.max(min + 0.01);
+        let near = if distance <= min {
+            1.0
+        } else if distance >= max {
+            0.0
+        } else {
+            min / distance * (1.0 - (distance - min) / (max - min)).sqrt()
+        };
+        near * self.volume.clamp(0.0, 1.0)
+    }
+}
+
+/// Composants visibles d'une entité, lus une fois à chaque changement (et non à chaque image).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Look {
+    /// Image 2D.
+    pub sprite: Option<Sprite>,
+    /// Modèle 3D.
+    pub model: Option<Model3d>,
+    /// Matière de l'objet.
+    pub material: Option<Material3d>,
+    /// Lampe.
+    pub light: Option<PointLight>,
+    /// Soleil de la carte.
+    pub sun: Option<DirectionalLight>,
+    /// Feu, fumée ou explosion.
+    pub fire: Option<SmokeFire>,
+    /// Objet chaud ou en feu.
+    pub heat: Option<Heat>,
+    /// Particules.
+    pub emitter: Option<ParticleEmitter>,
+    /// Marque au sol ou sur un mur.
+    pub decal: Option<Decal3d>,
+    /// Herbe.
+    pub grass: Option<GrassField>,
+    /// Son de l'objet.
+    pub sound: Option<SoundSource>,
+    /// Style de l'image.
+    pub style: Option<RenderStyle>,
+    /// Caméra 3D de la carte (vue tant que le joueur n'est pas là).
+    pub camera: Option<Camera3d>,
+    /// Départ de l'effet (feu, gerbe d'étincelles), en temps du serveur.
+    pub start: Option<EffectStart>,
+    animator: Option<Animator>,
+    base2d: Transform,
+    base3d: Option<Transform3d>,
+}
+
+impl Look {
+    /// `before` : aspect précédent ; `now` : temps du jeu (s).
+    fn read(components: &SerializedComponents, before: &Self, now: f32) -> Self {
+        fn get<T: serde::de::DeserializeOwned>(c: &SerializedComponents, name: &str) -> Option<T> {
+            c.get(name)
+                .filter(|v| !v.is_null())
+                .and_then(|v| T::deserialize(v).ok())
+        }
+        let fire: Option<SmokeFire> = get(components, "SmokeFire");
+        let emitter: Option<ParticleEmitter> = get(components, "ParticleEmitter");
+        // Même règle que le moteur : le feu décide du départ de ses étincelles.
+        let lit = fire
+            .map(|f| f.enabled)
+            .or_else(|| emitter.as_ref().filter(|e| e.burst > 0).map(|e| e.enabled));
+        Self {
+            sprite: get(components, "Sprite"),
+            model: get(components, "Model3d"),
+            material: get(components, "Material3d"),
+            light: get(components, "PointLight"),
+            sun: get(components, "DirectionalLight"),
+            heat: get(components, "Heat"),
+            decal: get(components, "Decal3d"),
+            grass: get(components, "GrassField"),
+            sound: get::<SoundSource>(components, "AudioEmitter").filter(|s| !s.sound.is_empty()),
+            style: get(components, "RenderStyle"),
+            camera: get(components, "Camera3d"),
+            start: lit.map(|lit| EffectStart::updated(before.start, lit, now)),
+            animator: get(components, "Animator"),
+            base2d: get(components, "Transform").unwrap_or_default(),
+            base3d: get(components, "Transform3d"),
+            fire,
+            emitter,
+        }
+    }
+}
+
 /// Entité vue par le navigateur.
 #[derive(Debug, Clone, Default)]
 struct WebEntity {
@@ -56,6 +186,8 @@ struct WebEntity {
     buffer: InterpolationBuffer,
     /// Composants répliqués (même JSON que les scènes), mis à jour par `update`.
     components: SerializedComponents,
+    /// Les mêmes, prêts à dessiner.
+    look: Arc<Look>,
     /// Pose exacte de l'apparition, puis de chaque arrêt d'un obstacle.
     rest: Option<NetPose>,
     /// Drapeaux 3D du dernier instantané (avatar, en marche).
@@ -69,10 +201,9 @@ struct WebEntity {
 }
 
 impl WebEntity {
-    fn component<T: serde::de::DeserializeOwned>(&self, name: &str) -> Option<T> {
-        self.components
-            .get(name)
-            .and_then(|v| serde_json::from_value(v.clone()).ok())
+    /// À appeler quand les composants ont changé. `now` : temps du jeu (s).
+    fn refresh(&mut self, now: f32) {
+        self.look = Arc::new(Look::read(&self.components, &self.look, now));
     }
 }
 
@@ -107,7 +238,7 @@ pub struct DrawAnimation {
 }
 
 /// Entité à dessiner avec ses composants visibles (rendu du navigateur).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct DrawEntity {
     /// Identifiant réseau.
     pub net_id: u32,
@@ -117,21 +248,25 @@ pub struct DrawEntity {
     pub transform: Transform,
     /// Pose 3D affichée (entités qui ont un `Transform3d`).
     pub transform3d: Option<Transform3d>,
-    /// Sprite répliqué.
-    pub sprite: Option<Sprite>,
-    /// Modèle répliqué.
-    pub model: Option<Model3d>,
+    /// Composants visibles.
+    pub look: Arc<Look>,
     /// Animation du modèle (composant `Animator`, ou marche / repos des avatars).
     pub animation: Option<DrawAnimation>,
 }
 
 /// Ce que le navigateur dessine à une image.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Clone, Default)]
 pub struct WebScene {
     /// Entités, dans l'ordre des identifiants réseau (ordre de la scène).
     pub entities: Vec<DrawEntity>,
     /// Soleil répliqué (`DirectionalLight` de la carte).
     pub sun: Option<DirectionalLight>,
+    /// Heure et météo du serveur.
+    pub environment: Option<Environment>,
+    /// Vent autour du décor.
+    pub wind: Option<WindField>,
+    /// Temps du jeu (s) à l'instant affiché.
+    pub time: f32,
     /// Le monde est en 3D (au moins un `Model3d` ou un `Transform3d`).
     pub is_3d: bool,
 }
@@ -141,6 +276,20 @@ impl WebScene {
     #[must_use]
     pub fn own(&self) -> Option<&DrawEntity> {
         self.entities.iter().find(|e| e.own)
+    }
+
+    /// Sources sonores et leur place par rapport au joueur (X à sa droite).
+    #[must_use]
+    pub fn sounds(&self) -> Vec<(u32, Vec3, SoundSource)> {
+        let at = |e: &DrawEntity| match &e.transform3d {
+            Some(t) => t.position(),
+            None => e.transform.translation.extend(0.0).as_dvec3(),
+        };
+        let ear = self.own().map(at).unwrap_or_default();
+        self.entities
+            .iter()
+            .filter_map(|e| Some((e.net_id, (at(e) - ear).as_vec3(), e.look.sound.clone()?)))
+            .collect()
     }
 
     /// Position 3D du joueur local (monde 3D).
@@ -167,6 +316,21 @@ pub struct SessionStatus {
     /// Entités vues.
     pub entities: Vec<ViewEntity>,
 }
+
+/// Message du serveur montré au joueur.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Note {
+    /// Texte.
+    pub text: String,
+    /// Temps restant à l'écran (s).
+    pub seconds: f32,
+    /// Remplacé par le message suivant de même sorte (place dans la file, redémarrage).
+    #[serde(skip)]
+    topic: Option<&'static str>,
+}
+
+/// Messages montrés en même temps.
+const MAX_NOTES: usize = 6;
 
 struct Welcome {
     player: u32,
@@ -212,6 +376,12 @@ pub struct WebSession {
     city: Option<Entity>,
     /// Réglages de ville reçus, bâtie à l'image suivante.
     new_city: Option<serde_json::Value>,
+    /// Heure et météo reçues, avancées entre deux messages.
+    environment: Option<Environment>,
+    /// Messages du serveur au joueur, le plus récent à la fin.
+    notes: VecDeque<Note>,
+    /// Jeton de la partie en cours, à redonner pour la reprendre.
+    token: Option<String>,
     /// Terrains de la carte, dans le monde des obstacles.
     terrains: BTreeMap<u32, Entity>,
 }
@@ -227,6 +397,9 @@ impl WebSession {
             .insert_resource(TerrainSolids::delivered());
         Self {
             terrains: BTreeMap::new(),
+            environment: None,
+            notes: VecDeque::new(),
+            token: None,
             previous: None,
             correction: Vec3::ZERO,
             max_correction: 0.0,
@@ -253,6 +426,42 @@ impl WebSession {
             pending: VecDeque::new(),
             predicted: None,
         }
+    }
+
+    /// Reprend la partie laissée avec ce jeton ([`Self::token`]) : à appeler avant la première
+    /// mise à jour. Un jeton que le serveur ne connaît plus donne une nouvelle partie.
+    pub fn resume(&mut self, token: String) {
+        self.token = Some(token);
+    }
+
+    /// Jeton de la partie en cours, à garder pour la reprendre après un rechargement.
+    #[must_use]
+    pub fn token(&self) -> Option<&str> {
+        self.token.as_deref()
+    }
+
+    /// Messages du serveur à montrer au joueur, du plus ancien au plus récent.
+    pub fn notes(&self) -> impl Iterator<Item = &Note> {
+        self.notes.iter()
+    }
+
+    fn note(&mut self, topic: Option<&'static str>, text: String, seconds: f32) {
+        if topic.is_some() {
+            self.notes.retain(|n| n.topic != topic);
+        }
+        self.notes.push_back(Note {
+            text,
+            seconds,
+            topic,
+        });
+        while self.notes.len() > MAX_NOTES {
+            self.notes.pop_front();
+        }
+    }
+
+    /// Temps du jeu (s) au dernier tick reçu.
+    fn game_time(&self) -> f32 {
+        self.last_tick as f32 * self.step()
     }
 
     /// État actuel.
@@ -288,7 +497,7 @@ impl WebSession {
             let hello = ClientMessage::Hello {
                 protocol_version: PROTOCOL_VERSION,
                 name: self.name.clone(),
-                session_token: None,
+                session_token: self.token.clone(),
                 account: None,
                 password: None,
                 mods: Vec::new(),
@@ -308,6 +517,13 @@ impl WebSession {
         self.colliders.lend();
         self.receive(dt, input);
         self.colliders.take_back();
+        for note in &mut self.notes {
+            note.seconds -= dt.as_secs_f32();
+        }
+        self.notes.retain(|n| n.seconds > 0.0);
+        if let Some(environment) = &mut self.environment {
+            environment.advance(dt.as_secs_f32());
+        }
         self.correction *= (-dt.as_secs_f32() / CORRECTION_SECONDS).exp();
         let step = self.step();
         let shown = self.ride_view.net_id(self.ride.as_ref());
@@ -572,6 +788,7 @@ impl WebSession {
                 idle_clip,
                 character,
                 smoothing,
+                session_token,
                 ..
             } => {
                 if let Err(message) = se_net::protocol::check_welcome(tick_rate, player_speed) {
@@ -591,6 +808,8 @@ impl WebSession {
                     smoothing: smoothing.unwrap_or_default(),
                 });
                 self.apply_smoothing();
+                self.token = Some(session_token);
+                self.notes.retain(|n| n.topic.is_none());
                 self.state = SessionState::Connected;
             }
             ServerMessage::Reject { message, .. } => {
@@ -602,6 +821,7 @@ impl WebSession {
                     name: name_of(&components),
                     buffer: InterpolationBuffer::with_reach(self.reach_ticks()),
                     components: SerializedComponents::new(),
+                    look: Arc::default(),
                     rest: pose_of(&components),
                     flags: 0,
                     last: None,
@@ -617,11 +837,13 @@ impl WebSession {
                 self.colliders.receive(net_id, &components);
                 self.on_terrain(net_id, &components);
                 entity.components = components;
+                entity.refresh(self.game_time());
                 self.entities.insert(net_id, entity);
             }
             ServerMessage::Update { net_id, components } => {
                 self.colliders.receive(net_id, &components);
                 self.on_terrain(net_id, &components);
+                let now = self.game_time();
                 if let Some(entity) = self.entities.get_mut(&net_id) {
                     if let Some(name) = name_of(&components) {
                         entity.name = Some(name);
@@ -635,10 +857,12 @@ impl WebSession {
                         }
                     }
                     entity.rest = pose_of(&entity.components);
+                    entity.refresh(now);
                 }
             }
             ServerMessage::Patch { net_id, components } => {
                 let patched = components.contains_key(se_terrain::TERRAIN_COMPONENT);
+                let now = self.game_time();
                 if let Some(entity) = self.entities.get_mut(&net_id) {
                     for (name, patch) in components {
                         let target = entity
@@ -651,6 +875,7 @@ impl WebSession {
                         entity.name = Some(name);
                     }
                     entity.rest = pose_of(&entity.components);
+                    entity.refresh(now);
                     self.colliders.receive(net_id, &entity.components);
                     if patched {
                         let components = entity.components.clone();
@@ -670,12 +895,43 @@ impl WebSession {
                 self.entities.remove(&net_id);
             }
             ServerMessage::Environment { environment, .. } => {
+                self.environment = Some(environment);
                 self.colliders.set_environment(environment);
             }
             ServerMessage::Extension { kind, payload }
                 if kind == se_living_city::CITY_MESSAGE_KIND =>
             {
                 self.new_city = Some(payload);
+            }
+            ServerMessage::Notice { message, .. } => self.note(None, message, 10.0),
+            ServerMessage::Chat { from, text } => self.note(None, format!("{from} : {text}"), 12.0),
+            ServerMessage::ChatMessage { message } => {
+                let read = |name: &str| message.get(name).and_then(|v| v.as_str());
+                if let Some(text) = read("text") {
+                    let text = match read("from_name").filter(|f| !f.is_empty()) {
+                        Some(from) => format!("{from} : {text}"),
+                        None => text.to_owned(),
+                    };
+                    self.note(None, text, 12.0);
+                }
+            }
+            ServerMessage::Queued {
+                position, total, ..
+            } => self.note(
+                Some("queue"),
+                format!("Serveur plein : place {position} sur {total} dans la file d'attente"),
+                f32::MAX,
+            ),
+            ServerMessage::UpdateAnnounce {
+                seconds_left,
+                message,
+            } => self.note(
+                Some("update"),
+                format!("{message} ({:.0} s)", seconds_left.max(0.0)),
+                15.0,
+            ),
+            ServerMessage::Restarting { message } => {
+                self.note(Some("update"), message, 60.0);
             }
             _ => {}
         }
@@ -801,8 +1057,8 @@ impl WebSession {
                     name: e.name.clone(),
                     position: position.to_array(),
                     own,
-                    sprite: e.component::<Sprite>("Sprite").map(|s| s.image),
-                    model: e.component::<Model3d>("Model3d").map(|m| m.model),
+                    sprite: e.look.sprite.as_ref().map(|s| s.image.clone()),
+                    model: e.look.model.as_ref().map(|m| m.model.clone()),
                 })
             })
             .collect()
@@ -815,10 +1071,16 @@ impl WebSession {
     pub fn scene(&self) -> WebScene {
         let latest = |e: &WebEntity| e.buffer.latest_tick().and_then(|t| e.buffer.sample_pose(t));
         let player = self.player();
-        let mut scene = WebScene::default();
+        let time = self.clock.render().map_or(0.0, |tick| tick as f32) * self.step();
+        let mut scene = WebScene {
+            environment: self.environment,
+            wind: self.colliders.wind(),
+            time,
+            ..WebScene::default()
+        };
         for (net_id, e) in &self.entities {
             if scene.sun.is_none() {
-                scene.sun = e.component::<DirectionalLight>("DirectionalLight");
+                scene.sun = e.look.sun;
             }
             let own = Some(*net_id) == player;
             let sampled = if own {
@@ -830,17 +1092,13 @@ impl WebSession {
                 continue;
             };
             self.ride_view.apply(*net_id, &mut pose);
-            let base2d = e.component::<Transform>("Transform").unwrap_or_default();
             let transform = Transform {
                 translation: pose.transform.translation,
                 rotation: pose.transform.rotation,
-                scale: base2d.scale,
+                scale: e.look.base2d.scale,
             };
-            let transform3d = e
-                .component::<Transform3d>("Transform3d")
-                .map(|base| pose.on_3d(&base));
-            let model = e.component::<Model3d>("Model3d");
-            scene.is_3d |= transform3d.is_some() || model.is_some();
+            let transform3d = e.look.base3d.as_ref().map(|base| pose.on_3d(base));
+            scene.is_3d |= transform3d.is_some() || e.look.model.is_some();
             let animation = self
                 .welcome
                 .as_ref()
@@ -850,8 +1108,7 @@ impl WebSession {
                 own,
                 transform,
                 transform3d,
-                sprite: e.component::<Sprite>("Sprite"),
-                model,
+                look: e.look.clone(),
                 animation: animation.map(|(clip, _, looping)| DrawAnimation {
                     clip,
                     time: e.anim_time,
@@ -905,8 +1162,10 @@ fn animation_of(
         return Some((clip.to_owned(), 1.0, true));
     }
     entity
-        .component::<se_ecs::Animator>("Animator")
-        .map(|a| (a.clip, a.speed, a.looping))
+        .look
+        .animator
+        .as_ref()
+        .map(|a| (a.clip.clone(), a.speed, a.looping))
 }
 
 fn name_of(components: &SerializedComponents) -> Option<String> {

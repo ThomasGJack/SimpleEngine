@@ -2,22 +2,28 @@
 <html lang="fr">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="icon" href="data:,">
   <title>{{TITLE}}</title>
   <!-- Serveur par défaut du build (si l'adresse de la page n'en donne pas), lu par main.js. -->
   <meta name="se-server" content="{{DEFAULT_SERVER}}">
   <style>
     html, body { margin: 0; height: 100%; background: #18191c; color: #e6e7ea;
                  font-family: system-ui, sans-serif; overflow: hidden; }
-    #toile { width: 100vw; height: 100vh; display: block; }
-    #hud { position: fixed; left: 12px; bottom: 10px; padding: 6px 12px; border-radius: 10px;
+    #toile { width: 100vw; height: 100vh; height: 100dvh; display: block; touch-action: none; }
+    #hud { position: fixed; pointer-events: none; left: 12px; bottom: 10px; padding: 6px 12px; border-radius: 10px;
            background: rgba(35, 36, 40, 0.85); font-size: 13px; }
+    #hud:empty, #messages:empty { display: none; }
+    #messages { position: fixed; left: 12px; top: 10px; max-width: min(90vw, 560px); padding: 8px 14px;
+                border-radius: 10px; background: rgba(24, 25, 28, 0.85); font-size: 15px;
+                white-space: pre-line; pointer-events: none; }
     #hud b { color: #f08a2c; }
   </style>
 </head>
 <body>
   <canvas id="toile" tabindex="0"></canvas>
-  <div id="hud"><b>{{TITLE}}</b> · chargement…</div>
+  <div id="messages" role="log" aria-live="polite"></div>
+  <div id="hud" role="status"><b>{{TITLE}}</b> · chargement…</div>
   <!-- Pas de script en ligne : la page marche avec une CSP « script-src 'self' 'wasm-unsafe-eval' ». -->
   <script type="module" src="./main.js"></script>
 </body>

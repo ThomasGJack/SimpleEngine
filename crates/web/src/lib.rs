@@ -16,7 +16,10 @@ pub mod session;
 mod browser;
 #[cfg(target_arch = "wasm32")]
 mod canvas;
+#[cfg(target_arch = "wasm32")]
+mod sound;
 
 pub use session::{
-    DrawAnimation, DrawEntity, SessionState, SessionStatus, ViewEntity, WebScene, WebSession,
+    DrawAnimation, DrawEntity, Look, Note, SessionState, SessionStatus, SoundSource, ViewEntity,
+    WebScene, WebSession,
 };
