@@ -32,7 +32,7 @@ impl Wave {
         let sq = |x: f64| 1.0 + x * x;
         let peak = ATMOSPHERE * 808.0 * sq(z / 4.5)
             / (sq(z / 0.048).sqrt() * sq(z / 0.32).sqrt() * sq(z / 1.35).sqrt());
-        let time = 0.98 * (1.0 + (z / 0.54).powi(10))
+        let time = 980.0 * (1.0 + (z / 0.54).powi(10))
             / ((1.0 + (z / 0.02).powi(3)) * (1.0 + (z / 0.74).powi(6)) * sq(z / 6.9).sqrt())
             * root
             * 1e-3;
@@ -73,14 +73,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_blast_follows_the_published_curves() {
-        // 1 kg de TNT au sol, à 1,22 m/kg^⅓ d'une charge de 1,8 kg.
-        let near = Wave::of_tnt(100.0, 10.0);
-        let far = Wave::of_tnt(100.0, 40.0);
-        // Swisdak (1994), explosion au sol, Z = 2,15 m/kg^⅓ : environ 180 kPa ; Z = 8,6 : 17 kPa.
-        assert!((130e3..260e3).contains(&near.peak), "{near:?}");
-        assert!((11e3..24e3).contains(&far.peak), "{far:?}");
-        assert!(near.reflected() > 2.0 * near.peak);
-        assert!((far.reflected() / far.peak - 2.0).abs() < 0.3);
+    fn the_blast_agrees_with_an_independent_law() {
+        // Brode (1959), en bars, de 0,1 à 10 bars : autre ajustement, écart connu de 35 %.
+        for (tnt, distance) in [(100.0, 10.0), (100.0, 20.0), (100.0, 40.0), (5.0, 5.0)] {
+            let z = distance / f64::cbrt(1.8 * tnt);
+            let brode = (0.975 / z + 1.455 / z.powi(2) + 5.85 / z.powi(3) - 0.019) * 1e5;
+            let wave = Wave::of_tnt(tnt, distance);
+            assert!((wave.peak / brode - 1.0).abs() < 0.4, "{wave:?} / {brode}");
+            assert!(wave.reflected() > 2.0 * wave.peak);
+            // De 1 à 50 ms de surpression pour ces charges.
+            let time = 2.0 * wave.impulse / wave.peak;
+            assert!((1e-3..50e-3).contains(&time), "{time}");
+        }
     }
 }

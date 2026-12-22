@@ -117,6 +117,8 @@ pub(crate) struct Live {
     pub(crate) pattern: Arc<Pattern>,
     /// Corps de chaque morceau détaché.
     bodies: Vec<Option<rp::RigidBodyHandle>>,
+    /// Ticks depuis lesquels un petit éclat ne va plus nulle part.
+    calm: Vec<u8>,
     pub(crate) held: Vec<bool>,
     rest: Vec<Rest>,
     /// Dernières modifications connues : tout autre changement vient d'ailleurs (annulation,
@@ -555,6 +557,7 @@ fn rebuild(world: &mut World, physics: &mut Physics3d, ruins: &mut Ruins, entity
     let n = pattern.shards.len();
     let mut live = Live {
         bodies: vec![None; n],
+        calm: vec![0; n],
         held: (0..n).map(|i| shards.held(i)).collect(),
         rest: vec![Rest::default(); n],
         seen: stamps(world, entity),
@@ -589,6 +592,10 @@ fn hold(physics: &mut Physics3d, entity: Entity, frame: &Frame, pattern: &Patter
     // Un éclat trop mince pour avoir un volume n'arrête rien.
     let _ = physics.insert_static(entity, i as u64, &part);
 }
+
+/// Petit éclat : rayon (m), vitesse de sa pointe (m/s) et ticks après lesquels il est posé. Il est si léger
+/// que le solveur peut le faire tourner sur place sans fin.
+const SPLINTER: (f32, f32, u8) = (0.25, 0.2, 20);
 
 /// Crée le corps d'un morceau détaché.
 fn release(
@@ -1531,6 +1538,16 @@ fn read_shards(world: &mut World, physics: &mut Physics3d, ruins: &mut Ruins) {
             };
             body.reset_forces(false);
             body.reset_torques(false);
+            let i = usize::from(s.shard);
+            let radius = live.pattern.shards[i].radius;
+            if radius < SPLINTER.0 && !body.is_sleeping() {
+                let fastest = body.linvel().length() + radius * body.angvel().length();
+                let slow = fastest < SPLINTER.1;
+                live.calm[i] = if slow { SPLINTER.2.min(live.calm[i] + 1) } else { 0 };
+                if live.calm[i] == SPLINTER.2 {
+                    body.sleep();
+                }
+            }
             let resting = body.is_sleeping() || !body.is_dynamic();
             if resting && s.resting {
                 continue;
