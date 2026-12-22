@@ -26,6 +26,9 @@ pub const MAX_TRAILERS: usize = 4;
 const SLIP_SPEED: f32 = 1.0;
 /// Dérive (rad) où un pneu de remorque donne toute son adhérence.
 pub(crate) const PEAK_ANGLE: f32 = 0.12;
+/// Angle (rad) où un attelage bute, en montant ou en descendant : 25°. La norme des boules
+/// demande 20° au moins.
+const HITCH_PITCH: f32 = 0.436;
 /// Part de l'écart d'un attelage rattrapée à chaque petit pas.
 const CLOSE: f32 = 0.2;
 /// Rayon (m) des disques posés aux coins d'une remorque.
@@ -477,6 +480,23 @@ impl<'a> Convoy<'a> {
                     .min(if i == 0 { pull.inertia.z } else { f32::MAX });
                 let w = std::f32::consts::TAU * 5.0;
                 torque -= along * (least * (w * w * tilt + w * relative.dot(along)));
+            }
+            // Butée de l'attelage en tangage : sans elle, un choc plie l'ensemble en V et la
+            // voiture reste debout sur le nez.
+            let along = b.q * Vec3::NEG_Z;
+            let front_up = front_q * Vec3::Y;
+            let rise = along.dot(front_up).clamp(-1.0, 1.0).asin();
+            let past = rise - rise.clamp(-HITCH_PITCH, HITCH_PITCH);
+            if past != 0.0 {
+                let axis = along.cross(front_up).normalize_or_zero();
+                let ahead = if i == 0 {
+                    pull.inertia.x
+                } else {
+                    self.trailers[i - 1].inertia.x
+                };
+                let least = t.inertia.x.min(ahead);
+                let w = std::f32::consts::TAU * 5.0;
+                torque -= axis * (least * (w * w * past + w * relative.dot(axis)));
             }
             wrench[i].1 += torque;
             if i == 0 {
