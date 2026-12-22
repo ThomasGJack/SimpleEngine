@@ -196,6 +196,12 @@ impl WindField {
         self.sample(p, false)
     }
 
+    /// Souffle en `p` (m/s) des seules sources locales (ventilateurs…), murs compris.
+    #[must_use]
+    pub fn blown_at(&self, p: Vec3) -> Vec3 {
+        self.blown(self.sources.iter(), p)
+    }
+
     /// Vent moyen en `p` (m/s) si le décor n'existait pas : charge de calcul d'un bâtiment.
     #[must_use]
     pub fn open_at(&self, p: Vec3) -> Vec3 {
@@ -366,7 +372,7 @@ impl WindField {
                 }
             }
         }
-        still.mean += self.blown(self.sources.iter(), p);
+        still.mean += self.blown_at(p);
         still
     }
 

@@ -14,10 +14,10 @@ use se_ecs::{
     Style,
 };
 use se_render::{
-    DecalInstance, DecalKind, EmitterKind, MAX_SURFACE_LAYERS, MaterialOverride, NprStyle,
-    OffscreenRenderer, ParticleParams, ParticleSystem, RenderError, ShaderId, ShadingModel,
-    StyleMode, StyleSettings, SurfaceLayer, SurfaceLayerKind, SurfaceLayerMask, SurfacePattern,
-    WindowRenderer,
+    DecalInstance, DecalKind, EmitterKind, HEAT_POINTS, HeatLook, MAX_SURFACE_LAYERS,
+    MaterialOverride, NprStyle, OffscreenRenderer, ParticleParams, ParticleSystem, RenderError,
+    ShaderId, ShadingModel, StyleMode, StyleSettings, SurfaceLayer, SurfaceLayerKind,
+    SurfaceLayerMask, SurfacePattern, WindowRenderer,
 };
 
 /// Matériau du moteur de rendu (sans shader personnalisé : voir [`ShaderCache`]).
@@ -70,8 +70,67 @@ pub fn material_override(m: &se_ecs::Material3d) -> MaterialOverride {
         outline_color: m.outline_color,
         shader: None,
         layers: surface_layers(&m.layers),
+        heat: None,
         lamp: false,
     }
+}
+
+/// Phase 154 : aspect d'un objet chaud ou noirci ; `None` s'il n'y a rien à voir.
+#[must_use]
+pub fn heat_look(
+    transform: &se_ecs::Transform3d,
+    collider: Option<&se_physics::Collider3d>,
+    heat: &se_ecs::Heat,
+) -> Option<HeatLook> {
+    /// En dessous (K), aucune lumière visible, même dans le noir.
+    const DARK: f32 = 700.0;
+    let hottest = heat
+        .profile
+        .iter()
+        .copied()
+        .fold(heat.temperature, f32::max);
+    if hottest < DARK && heat.char <= 0.0 {
+        return None;
+    }
+    let last = heat.profile.len().saturating_sub(1);
+    let kelvin = std::array::from_fn(|i| {
+        if heat.profile.is_empty() {
+            return heat.temperature;
+        }
+        // Le profil peut avoir moins de points.
+        let at = i as f32 * last as f32 / (HEAT_POINTS - 1) as f32;
+        let low = (at as usize).min(last);
+        let (a, b) = (heat.profile[low], heat.profile[(low + 1).min(last)]);
+        a + (b - a) * (at - low as f32)
+    });
+    Some(HeatLook {
+        axis: se_heat::long_axis(transform, collider),
+        kelvin,
+        char: heat.char,
+    })
+}
+
+/// Matériau d'instance (et son shader) d'un objet, chaleur comprise. Un objet chaud sans
+/// matériau garde les couleurs de son modèle.
+#[must_use]
+pub fn hot_material(
+    material: Option<&se_ecs::Material3d>,
+    heat: Option<HeatLook>,
+) -> Option<(MaterialOverride, Option<String>)> {
+    let (mut look, shader) = match material {
+        Some(m) => (material_override(m), m.shader.clone()),
+        None => {
+            heat?;
+            let look = MaterialOverride {
+                base_color: [1.0; 4],
+                keep_model_color: true,
+                ..MaterialOverride::default()
+            };
+            (look, None)
+        }
+    };
+    look.heat = heat;
+    Some((look, shader))
 }
 
 /// Phase 74 : couches de l'ECS → couches du rendu (les couches en trop sont ignorées).

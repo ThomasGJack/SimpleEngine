@@ -24,6 +24,8 @@ mod code;
 mod collab;
 mod deploy;
 mod destruction;
+mod gas;
+mod heat;
 mod layers;
 mod liquid;
 mod lives;
@@ -278,6 +280,8 @@ pub struct EditorUi {
     liquid: liquid::LiquidPicker,
     /// Section « Ciel et météo ».
     sky: sky::SkySection,
+    /// Puissance choisie dans la section « Chaleur et feu » (W).
+    heat_watts: f32,
     json_buffers: std::collections::HashMap<(u64, String), String>,
     /// Valeur d'origine de chaque éditeur JSON : tant que le texte n'a pas été
     /// modifié, il suit la valeur vivante (utile pendant la lecture).
@@ -427,6 +431,7 @@ impl Default for EditorUi {
             matter: matter::MatterPicker::default(),
             liquid: liquid::LiquidPicker::default(),
             sky: sky::SkySection::default(),
+            heat_watts: 1000.0,
             json_buffers: std::collections::HashMap::new(),
             json_bases: std::collections::HashMap::new(),
             transform_drag: TransformDrag::default(),
@@ -496,7 +501,7 @@ fn entity_name(state: &mut EditorState, id: EntityId) -> String {
 
 /// Composants gérés par le moteur pendant la partie (ou par l'arbre de la Hiérarchie) : les ajouter
 /// à la main n'a pas de sens, le menu ne les propose pas.
-const ENGINE_COMPONENTS: [&str; 30] = [
+const ENGINE_COMPONENTS: [&str; 31] = [
     "CameraFollow",
     "Combatant",
     "Crafting",
@@ -504,6 +509,7 @@ const ENGINE_COMPONENTS: [&str; 30] = [
     "DialogueState",
     "DungeonInstance",
     "Emote",
+    "GasPiston",
     "Held",
     "HerdMember",
     "IceCover",
@@ -553,6 +559,11 @@ fn default_component(name: &str) -> Value {
         "CreatureSpawner" => json!({"creature": "loup", "max": 3, "every": 30}),
         "Crop" => json!({"kind": "blé", "growth": 0}),
         "Estate" => json!({"name": "Maison", "price": 1000}),
+        "GasBlast" => json!({"tnt": 1}),
+        "GasLink" => json!({"diameter": 0.1}),
+        "GasVolume" => {
+            json!({"size": [4, 2.5, 4], "shape": "box", "contents": [{"gas": "air", "mass": 48.2}]})
+        }
         "GrassField" => json!({"area": [20, 20]}),
         "Planting" => {
             json!({"area": [60, 60], "plants": [{"species": "oak", "density": 0.05}]})
@@ -570,6 +581,8 @@ fn default_component(name: &str) -> Value {
         "Npc" => json!({"brain": "villageois"}),
         "NpcPlace" => json!({"tag": "maison"}),
         "Phone" => json!({"number": "0600000000"}),
+        "RoomAir" => json!({"size": [4, 2.5, 4], "opening": [0.9, 2.0]}),
+        "Spray" => json!({"liters_per_minute": 100, "radius": 1.0}),
         "RealMaterial" => json!({"material": "acier"}),
         "ResourceNode" => json!({"kind": "arbre", "charges": 5}),
         "ScatterField" => json!({"model": "@cube", "count": 50, "area": [20, 20]}),
@@ -1914,7 +1927,8 @@ impl Viewer<'_> {
                 let liquid = (empty || is_3d) && self.liquid_create_ui(ui);
                 let broken = (empty || is_3d) && self.destruction_create_ui(ui);
                 let wind = (empty || is_3d) && self.wind_create_ui(ui);
-                if liquid || broken || wind || create.is_some() {
+                let gas = (empty || is_3d) && self.gas_create_ui(ui);
+                if liquid || broken || wind || gas || create.is_some() {
                     ui.close();
                 }
             });
@@ -2173,6 +2187,8 @@ impl Viewer<'_> {
         self.matter_ui(ui, id, entity);
         self.liquid_ui(ui, id, entity);
         self.sky_ui(ui, id, entity);
+        self.gas_ui(ui, id, entity);
+        self.heat_ui(ui, id, entity);
         self.destruction_ui(ui, id, entity);
         self.wind_ui(ui, id, entity);
 

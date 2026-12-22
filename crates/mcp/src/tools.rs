@@ -382,6 +382,8 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::fire::defs());
     defs.extend(crate::living_sky::defs());
     defs.extend(crate::liquid::defs());
+    defs.extend(crate::gas::defs());
+    defs.extend(crate::heat::defs());
     defs.extend(crate::destruction::defs());
     defs.extend(crate::wind::defs());
     // Phase 42 : lumières et réglage fin des matériaux.

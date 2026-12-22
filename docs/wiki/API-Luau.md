@@ -14,6 +14,8 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [physics](#physics) : Rayons, vitesses, poussées, articulations (13)
 - [material](#material) : Matériaux réels : poids, frottement, son, aspect (5)
 - [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (4)
+- [gas](#gas) : Gaz réels : pression, fuites, vérins, explosions (7)
+- [heat](#heat) : Chaleur et feu : allumer, éteindre, mesurer (6)
 - [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (8)
 - [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (5)
 - [wind](#wind) : Vent réel : force, abris, ventilateurs, drapeaux (5)
@@ -177,6 +179,18 @@ function on_arrive(self: EntityId, reached: boolean)
 end
 ```
 
+### on_fire
+
+L'objet prend feu (true) ou s'éteint (false) ; position : centre des flammes. Un objet entièrement brûlé a déjà disparu : seuls les scripts globaux reçoivent alors l'extinction.
+
+```lua
+function on_fire(self: EntityId, burning: boolean, position: Vec3)
+    if burning then
+        log.warn("au feu !", position)
+    end
+end
+```
+
 ### on_served
 
 Quelqu'un en tête de la file d'attente de l'entité (crowd.queue) vient d'être servi.
@@ -184,6 +198,16 @@ Quelqu'un en tête de la file d'attente de l'entité (crowd.queue) vient d'être
 ```lua
 function on_served(self: EntityId, other: EntityId)
     log.info("au suivant !", other)
+end
+```
+
+### on_burst
+
+Le volume de gaz ou la charge de l'entité vient d'exploser ; kind : explosion, burst (la paroi cède) ou implosion ; energy en joules.
+
+```lua
+function on_burst(self: EntityId, kind: string, position: Vec3, energy: number)
+    log.info(kind, energy)
 end
 ```
 
@@ -860,6 +884,166 @@ Reflet selon l'angle (degrés) et couleur selon l'épaisseur (mètres) d'un liqu
 ```lua
 local eau = liquid.optics({ liquid = "eau", angles = { 0, 80 } })
 log.info("reflet de face", eau.reflectance_by_angle["0"])
+```
+
+## gas
+
+Gaz réels : pression, fuites, vérins, explosions.
+
+### gas.volume
+
+`gas.volume(args: {id: EntityId?, name: string?, kind: string?, position: {number}?, size: {number}?, shape: string?, gas: string?, mix: {{gas: string, share: number?, mass: number?}}?, add: {{gas: string, share: number?, mass: number?}}?, pressure: number?, mass: number?, temperature: number?, heating: number?, insulated: boolean?, shell: {material: string?, thickness_mm: number?}?, breakable: boolean?, movable: boolean?}): EntityId`
+
+Crée ou règle un volume de gaz réel : kind = "room", "tank", "balloon" ou "cabin" ; pression en bars au-dessus de l'air, température en °C.
+
+```lua
+local ballon = gas.volume({ kind = "balloon", gas = "hélium", position = { 0, 2, 0 } })
+log.info("il s'envole", ballon)
+```
+
+### gas.link
+
+`gas.link(args: {id: EntityId?, name: string?, from: EntityId?, to: EntityId?, position: {number}?, diameter: number?, length: number?, open: number?, one_way: boolean?, pump: {flow: number?, max_pressure: number?, on: boolean?}?}): EntityId`
+
+Relie deux volumes de gaz (trou, porte, tuyau, vanne, pompe) ; sans « to », le gaz fuit dans l'air autour.
+
+```lua
+local cuve = gas.volume({ kind = "tank" })
+local vanne = gas.link({ from = cuve, diameter = 0.01, open = 0 })
+gas.link({ id = vanne, open = 1 })
+```
+
+### gas.piston
+
+`gas.piston(args: {id: EntityId?, name: string?, position: {number}?, direction: {number}?, diameter: number?, rod: number?, stroke: number?, chamber: EntityId?, pressure: number?, flow: number?, drive: number?}): EntityId`
+
+Crée un vérin et renvoie sa tige, ou la commande : drive = 1 la sort, -1 la rentre, 0 l'arrête. « flow » (L/min) en fait un vérin hydraulique.
+
+```lua
+function on_start(self: EntityId)
+    local verin = gas.piston({ position = { 0, 0, 0 }, pressure = 6 })
+    timer.after(2, "rentrer", verin)
+end
+function rentrer(self: EntityId, verin: EntityId)
+    gas.piston({ id = verin, drive = -1 })
+end
+```
+
+### gas.ignite
+
+`gas.ignite(args: {id: EntityId}): EntityId`
+
+Allume une étincelle dans un volume ; erreur si le mélange ne peut pas brûler.
+
+```lua
+local piece = gas.volume({ mix = { { gas = "air", share = 90 }, { gas = "méthane", share = 10 } } })
+gas.ignite({ id = piece })
+```
+
+### gas.blast
+
+`gas.blast(args: {name: string?, position: {number}?, tnt: number?}): EntityId`
+
+Fait exploser une charge (kg de TNT) : onde de choc, objets projetés, boule de feu.
+
+```lua
+gas.blast({ position = { 0, 1, 0 }, tnt = 0.5 })
+```
+
+### gas.state
+
+`gas.state(args: {id: EntityId?}): {volumes: {any}, openings: {any}, pistons: {any}, blasts: {any}, problems: {string}}`
+
+Pressions, températures, débits, forces et explosions du dernier tick.
+
+```lua
+for _, volume in gas.state({}).volumes do
+    log.info(volume.id, volume.pressure_bars)
+end
+```
+
+### gas.pressure
+
+`gas.pressure(args: {point: {number}}): {point: {number}, absolute_bars: number, temperature_celsius: number, density: number, depth: number, liquid: string?, inside: EntityId?}`
+
+Pression en un point : altitude, profondeur sous l'eau ou intérieur d'un volume.
+
+```lua
+local plongeur = gas.pressure({ point = { 0, -30, 0 } })
+log.info(plongeur.absolute_bars)
+```
+
+## heat
+
+Chaleur et feu : allumer, éteindre, mesurer.
+
+### heat.object
+
+`heat.object(args: {id: EntityId, ignite: boolean?, watts: number?, celsius: number?, face: string?, insulated: boolean?, seconds: number?, start_celsius: number?, stop: boolean?}): EntityId`
+
+Allume, chauffe ou refroidit un objet en vraie matière ou une cuve ; renvoie son identifiant.
+
+```lua
+local caisse = entity.create({ Transform3d = { translation = { 0, 1, 0 } } })
+material.apply({ entity = caisse, material = "pin" })
+heat.object({ id = caisse, ignite = true })
+```
+
+### heat.room
+
+`heat.room(args: {id: EntityId?, name: string?, position: {number}?, size: {number}?, opening: {number}?, open: boolean?}): EntityId`
+
+Crée ou modifie l'air d'une pièce fermée : chaleur, oxygène et fumée.
+
+```lua
+local piece = heat.room({ position = { 0, 0, 0 }, size = { 4, 2.5, 4 } })
+heat.room({ id = piece, open = false })
+```
+
+### heat.spray
+
+`heat.spray(args: {id: EntityId?, name: string?, target: EntityId?, position: {number}?, agent: string?, liters_per_minute: number?, radius: number?, liters: number?, on: boolean?}): EntityId`
+
+Verse de l'eau ("water") ou de la mousse ("foam") sur un objet ou un endroit.
+
+```lua
+heat.spray({ position = { 0, 1, 0 }, radius = 2, liters = 30, agent = "foam" })
+```
+
+### heat.state
+
+`heat.state(args: {id: EntityId?}): {objects: {any}, rooms: {any}, computed: number, problems: {string}}`
+
+Températures en °C, flammes, combustible et résistance restants de tout ce qui est chaud.
+
+```lua
+for _, objet in heat.state({}).objects do
+    log.info(objet.id, objet.celsius, objet.burning)
+end
+```
+
+### heat.at
+
+`heat.at(position: {number}): {air_celsius: number, oxygen_percent: number, smoke_g_per_m3: number, radiation_kw_per_m2: number, in_flames: boolean, danger: string}`
+
+Ce que subit quelqu'un à cet endroit ; danger : "aucun", "douloureux" ou "mortel".
+
+```lua
+local ici = heat.at({ 0, 1, 0 })
+if ici.danger ~= "aucun" then
+    log.warn("trop chaud", ici.radiation_kw_per_m2)
+end
+```
+
+### heat.glow
+
+`heat.glow(celsius: number): {celsius: number, color: {number}, luminance_cd_per_m2: number, visible: boolean}`
+
+Couleur d'un objet chauffé à cette température (loi de Planck).
+
+```lua
+local rouge = heat.glow(800).color
+log.info(rouge[1], rouge[2], rouge[3])
 ```
 
 ## vehicle

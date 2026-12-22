@@ -45,6 +45,7 @@ end
 | `on_hurt(self, damage, by)` | l'entité (composant `Health`) est blessée par un coup |
 | `on_see(self, other)` / `on_lose(self, other, position)` | l'entité (composant `Senses`) voit quelqu'un, ou le perd de vue |
 | `on_hear(self, kind, position, source)` | elle entend un bruit : un pas, un tir, un son du jeu |
+| `on_fire(self, burning, position)` | elle prend feu, ou son feu s'éteint |
 | `on_give_up(self)` | elle a cherché sans trouver et abandonne |
 | `on_player_join(self, player, name)` / `on_player_leave(self, player, name)` | un joueur arrive sur le serveur, ou part |
 

@@ -1,5 +1,5 @@
 //! Modèles intégrés au moteur, utilisables sans fichier : `@sapin`, `@arbre`, `@cube`, `@plan`,
-//! `@sphere`, `@cylindre`, les meubles de [`super::furniture`], les plantes et les animaux de
+//! `@sphere`, `@bouteille` (de gaz), `@cylindre`, les meubles de [`super::furniture`], les plantes et les animaux de
 //! [`super::wildlife`].
 //! Pratiques pour l'IA (forêt de test en une ligne) et pour les tests.
 
@@ -12,22 +12,23 @@ use super::wildlife::{WILDLIFE, wildlife};
 use super::{MaterialData, MeshData, ModelData, Vertex3d};
 
 /// Noms des modèles intégrés acceptés par [`ModelData::builtin`].
-pub const BUILTIN_MODELS: [&str; 48] = {
-    let mut names = ["@sapin"; 48];
+pub const BUILTIN_MODELS: [&str; 49] = {
+    let mut names = ["@sapin"; 49];
     names[1] = "@arbre";
     names[2] = "@feuillu";
     names[3] = "@cube";
     names[4] = "@plan";
     names[5] = "@sphere";
-    names[6] = "@cylindre";
+    names[6] = "@bouteille";
+    names[7] = "@cylindre";
     let mut i = 0;
     while i < FURNITURE.len() {
-        names[7 + i] = FURNITURE[i].0;
+        names[8 + i] = FURNITURE[i].0;
         i += 1;
     }
     let mut i = 0;
     while i < WILDLIFE.len() {
-        names[7 + FURNITURE.len() + i] = WILDLIFE[i].0;
+        names[8 + FURNITURE.len() + i] = WILDLIFE[i].0;
         i += 1;
     }
     names
@@ -44,6 +45,7 @@ impl ModelData {
             "@cube" => Some(Self::cube(1.0, [0.8, 0.8, 0.8, 1.0])),
             "@plan" => Some(Self::plane(1.0, [0.8, 0.8, 0.8, 1.0])),
             "@sphere" => Some(Self::sphere(1.0, [0.8, 0.8, 0.8, 1.0])),
+            "@bouteille" => Some(Self::turned(name, &gas_bottle())),
             "@cylindre" => Some(Self::cylinder(0.5, 1.0, 32, [0.8, 0.8, 0.8, 1.0])),
             _ => furniture::furniture(name).or_else(|| wildlife(name)),
         }
@@ -130,6 +132,51 @@ impl ModelData {
         Self::two_materials("@feuillu", trunk, leaves, [0.20, 0.42, 0.12, 1.0])
     }
 
+    /// Solide de révolution autour de Y ; chaque bande a ses propres normales.
+    fn turned(name: &str, bands: &[Vec<Ring>]) -> Self {
+        const SIDES: u32 = 48;
+        let mut mesh = MeshData::empty(name, 0);
+        for band in bands {
+            let start = mesh.vertices.len() as u32;
+            for ring in band {
+                for i in 0..=SIDES {
+                    let u = i as f32 / SIDES as f32;
+                    let (s, c) = (u * TAU).sin_cos();
+                    mesh.vertices.push(Vertex3d {
+                        position: [ring.at[0] * s, ring.at[1], ring.at[0] * c],
+                        normal: [ring.normal[0] * s, ring.normal[1], ring.normal[0] * c],
+                        uv: [u, 0.5 - ring.at[1]],
+                    });
+                }
+            }
+            for (row, pair) in band.windows(2).enumerate() {
+                for i in 0..SIDES {
+                    let a = start + row as u32 * (SIDES + 1) + i;
+                    let b = a + SIDES + 1;
+                    // Sur l'axe, un des deux triangles n'a pas de surface.
+                    if pair[0].at[0] > 0.0 {
+                        mesh.indices.extend([a, a + 1, b + 1]);
+                    }
+                    if pair[1].at[0] > 0.0 {
+                        mesh.indices.extend([a, b + 1, b]);
+                    }
+                }
+            }
+        }
+        Self {
+            origin: name.to_owned(),
+            meshes: vec![mesh],
+            materials: vec![MaterialData {
+                name: "métal".to_owned(),
+                base_color: [0.8, 0.8, 0.8, 1.0],
+                roughness: 0.5,
+                ..MaterialData::default()
+            }],
+            images: Vec::new(),
+            skeleton: super::Skeleton::default(),
+        }
+    }
+
     fn two_materials(origin: &str, trunk: MeshData, leaves: MeshData, green: [f32; 4]) -> Self {
         Self {
             origin: origin.to_owned(),
@@ -152,6 +199,59 @@ impl ModelData {
             skeleton: super::Skeleton::default(),
         }
     }
+}
+
+/// Tour d'un solide de révolution : (rayon, hauteur) et sa normale dans le même plan.
+struct Ring {
+    at: [f32; 2],
+    normal: [f32; 2],
+}
+
+/// Disque plat, vers le haut (`up`) ou le bas.
+fn disc(radius: f32, y: f32, up: bool) -> Vec<Ring> {
+    let normal = [0.0, if up { 1.0 } else { -1.0 }];
+    let ends = if up { [radius, 0.0] } else { [0.0, radius] };
+    ends.map(|r| Ring { at: [r, y], normal }).into()
+}
+
+/// Paroi droite de `a` à `b`, du bas vers le haut.
+fn wall(a: [f32; 2], b: [f32; 2]) -> Vec<Ring> {
+    let normal = glam::Vec2::new(b[1] - a[1], a[0] - b[0]).normalize();
+    [a, b]
+        .map(|at| Ring {
+            at,
+            normal: normal.to_array(),
+        })
+        .into()
+}
+
+/// Quart d'ellipse, du bas (`from`) vers le haut (`to`), en degrés depuis l'horizontale.
+fn curve(center: [f32; 2], radii: [f32; 2], from: f32, to: f32) -> Vec<Ring> {
+    const STEPS: u8 = 12;
+    (0..=STEPS)
+        .map(|i| {
+            let angle = from + (to - from) * f32::from(i) / f32::from(STEPS);
+            let (s, c) = angle.to_radians().sin_cos();
+            let normal = glam::Vec2::new(c / radii[0], s / radii[1]).normalize();
+            Ring {
+                at: [center[0] + radii[0] * c, center[1] + radii[1] * s],
+                normal: normal.to_array(),
+            }
+        })
+        .collect()
+}
+
+/// Bouteille de gaz debout, dans une boîte de 1 m : fond arrondi, épaule bombée et col.
+fn gas_bottle() -> Vec<Vec<Ring>> {
+    vec![
+        disc(0.36, -0.5, false),
+        curve([0.36, -0.45], [0.14, 0.05], -90.0, 0.0),
+        wall([0.5, -0.45], [0.5, 0.31]),
+        curve([0.12, 0.31], [0.38, 0.13], 0.0, 90.0),
+        wall([0.12, 0.43], [0.12, 0.49]),
+        curve([0.11, 0.49], [0.01, 0.01], 0.0, 90.0),
+        disc(0.11, 0.5, true),
+    ]
 }
 
 impl MeshData {
@@ -299,6 +399,24 @@ mod tests {
                 [tri[0], tri[1], tri[2]].map(|i| Vec3::from(mesh.vertices[i as usize].position));
             let n = (b - a).cross(c - a);
             assert!(n.length() > 0.0 && n.dot(a + b + c) > 0.0, "{a} {b} {c}");
+        }
+    }
+
+    #[test]
+    fn turned_models_fill_a_unit_box_and_face_outward() {
+        for name in ["@bouteille", "@cylindre"] {
+            let model = ModelData::builtin(name).unwrap();
+            let (lo, hi) = model.bounds().unwrap();
+            assert!(lo.distance(Vec3::splat(-0.5)) < 1e-3, "{name} {lo}");
+            assert!(hi.distance(Vec3::splat(0.5)) < 1e-3, "{name} {hi}");
+            let mesh = &model.meshes[0];
+            for tri in mesh.indices.chunks(3) {
+                let [a, b, c] = [tri[0], tri[1], tri[2]].map(|i| &mesh.vertices[i as usize]);
+                let at = |v: &Vertex3d| Vec3::from(v.position);
+                let face = (at(b) - at(a)).cross(at(c) - at(a));
+                let normal = [a, b, c].map(|v| Vec3::from(v.normal)).iter().sum::<Vec3>();
+                assert!(face.dot(normal) > 0.0, "{name} {face} {normal}");
+            }
         }
     }
 
