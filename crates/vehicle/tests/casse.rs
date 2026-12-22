@@ -8,6 +8,7 @@ use se_core::Engine;
 use se_ecs::{Model3d, Transform3d};
 use se_physics::{BodyKind, Collider3d, ColliderShape3d, CollisionLayer, RigidBody3d};
 use se_vehicle::damage::parts::usual_place;
+use se_vehicle::damage::tools::{CrashWish, DAMAGE_MESSAGE, crash_command};
 use se_vehicle::damage::{Role, step::body_box};
 use se_vehicle::{
     EngineTrouble, RealCarParams, Vehicle, VehicleControls, VehicleDamage, VehicleDebris,
@@ -288,4 +289,53 @@ fn a_car_without_damage_stays_whole() {
     });
     run(&mut e, 30);
     assert!(e.world.get::<VehicleDamage>(c).is_none());
+}
+
+/// Le choc d'essai des outils casse autant que le même mur pris en roulant.
+#[test]
+fn a_test_crash_matches_the_real_one() {
+    let mut e = game();
+    wall(&mut e, Vec3::new(0.0, 1.5, -11.0), Vec3::new(6.0, 1.5, 1.0));
+    let real = car(&mut e, 1, Vec2::ZERO, 0.0, 60.0);
+    let still = car(&mut e, 2, Vec2::new(40.0, 0.0), 0.7, 0.0);
+    run(&mut e, 20);
+    let wish = CrashWish {
+        speed_kmh: Some(60.0),
+        ..CrashWish::default()
+    };
+    let (command, report) = crash_command(&mut e.world, EntityId(2), &wish).unwrap();
+    command.apply(&mut e.world, &e.registry).unwrap();
+    let deep = |c: Entity| {
+        let d = e.world.get::<VehicleDamage>(c).unwrap();
+        d.dents.iter().map(|d| d.depth).fold(0.0, f32::max)
+    };
+    let (a, b) = (deep(real), deep(still));
+    assert!((a / b - 1.0).abs() < 0.12, "{a} {b} {report:?}");
+    let front = |c: Entity| e.world.get::<VehicleState>(c).unwrap().car.damage[0];
+    assert!((front(real) - front(still)).abs() < 0.12, "{report:?}");
+}
+
+/// Un vrai choc prévient les scripts, avec le véhicule comme expéditeur.
+#[test]
+fn a_crash_is_told_to_scripts() {
+    let mut e = game();
+    wall(&mut e, Vec3::new(0.0, 1.5, -11.0), Vec3::new(6.0, 1.5, 1.0));
+    car(&mut e, 7, Vec2::ZERO, 0.0, 60.0);
+    run(&mut e, 20);
+    let signals = e.world.resource::<se_command::Signals>();
+    let told: Vec<_> = signals
+        .since(0)
+        .0
+        .filter_map(|s| match s {
+            se_command::Signal::Message {
+                name, data, from, ..
+            } if name == DAMAGE_MESSAGE => Some((data.clone(), *from)),
+            _ => None,
+        })
+        .collect();
+    let (data, from) = told.first().expect("un message");
+    assert_eq!(*from, Some(EntityId(7)));
+    let fallen = data["fallen"].as_array().unwrap();
+    assert!(fallen.contains(&"bumper_front".into()), "{data}");
+    assert!(data["jolt_kmh"].as_f64().unwrap() > 40.0, "{data}");
 }

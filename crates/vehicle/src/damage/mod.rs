@@ -5,6 +5,7 @@
 //! - [`shape`] : la forme froissée, la même chez tous les joueurs.
 //! - [`strike`] : ce qu'un choc plie, casse et arrache.
 //! - [`step`] : les chocs du tick, le feu, les pièces tombées.
+//! - [`tools`] : lire, régler, essayer, réparer (éditeur, MCP, Luau).
 //!
 //! Le serveur décide et réplique [`VehicleDamage`] ; chaque programme en tire la forme. Les
 //! dégâts qui changent la conduite restent dans l'état de la voiture
@@ -15,11 +16,13 @@ pub mod parts;
 pub mod shape;
 pub mod step;
 pub mod strike;
+pub mod tools;
 
 use std::sync::Mutex;
 
 use bevy_ecs::component::Component;
 use glam::Vec3;
+use se_command::EntityId;
 use serde::{Deserialize, Serialize};
 
 pub use parts::{Layout, Named, Parts, Role};
@@ -184,6 +187,9 @@ pub struct VehicleDebris {
     pub dents: Vec<Dent>,
     /// Milieu de la caisse (voir [`shape::bent`]).
     pub center: Vec3,
+    /// Véhicule d'où elle vient : une réparation complète la fait disparaître.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<EntityId>,
 }
 
 /// Choc reçu par un véhicule pendant un pas, dans son repère.

@@ -8,6 +8,7 @@
 use std::sync::Arc;
 
 use se_command::{Command, EntityId};
+use se_vehicle::damage::tools::repair_command;
 use se_vehicle::land::trailer::{Tower, critical_speed};
 use se_vehicle::machine::Core;
 use se_vehicle::machine::bench::trial;
@@ -94,7 +95,7 @@ pub fn workshop_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "vehicle_repair",
-            description: "Répare le véhicule `id` : toutes ses pièces et le plein, ou seulement `part`. Les pièces s'usent en servant et cassent dans les chocs ; vehicle_status donne leur état en %. Annulable.",
+            description: "Répare le véhicule `id` : toutes ses pièces, sa tôle et le plein, ou seulement `part` : une pièce de l'atelier (« moteur ») ou de carrosserie, en anglais ou en français (hood, door_fl, « portière avant gauche », « vitres », body pour la tôle). Une réparation complète enlève aussi ses pièces tombées de la route. vehicle_status donne l'usure en %, vehicle_damage l'état de la carrosserie. Annulable.",
             schema: object(
                 json!({
                     "id": { "type": "integer", "minimum": 1 },
@@ -679,15 +680,18 @@ impl ToolContext<'_> {
     fn vehicle_repair(&mut self, client: &str, args: &Map<String, Value>) -> Out {
         let id = arg_entity(args, "id")?;
         let part = args.get("part").and_then(Value::as_str);
-        let (command, repaired) = edit::repair_command(&mut self.engine.world, id, part)?;
+        let (command, repaired) = repair_command(&mut self.engine.world, id, part)?;
         let out = self.execute(client, "vehicle_repair", command)?;
-        let (b, state) = edit::built_of(&mut self.engine.world, id)?;
-        let value = json!({
+        let (_, vehicle, state, _) =
+            vehicle_of(&mut self.engine.world, id).map_err(|e| e.to_string())?;
+        let mut value = json!({
             "id": id.0,
             "repaired": repaired,
-            "parts": parts_health(&b, &state),
             "summary": out["summary"],
         });
+        if let Some(b) = vehicle.params.built() {
+            value["parts"] = parts_health(b, &state);
+        }
         Ok((
             vec![json_text(&value)],
             format!("véhicule {id} : {} pièces réparées", repaired.len()),
