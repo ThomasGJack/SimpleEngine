@@ -4,8 +4,12 @@ mod bed;
 mod field;
 mod grid;
 mod save;
+mod sheet;
 mod step;
+pub mod stream;
+mod wire;
 
 pub(crate) use field::step_flows;
 pub use field::{FlowField, FlowSample, FlowView};
 pub use grid::{Edge, FlowGrid, Flowing, Ledger, MAX_SIDE};
+pub use sheet::{FlowSheet, PATCH_SIDE, Patch, PatchKey, Wet};

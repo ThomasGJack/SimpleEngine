@@ -16,7 +16,7 @@ use se_physics::{Physics3d, Scenery3d};
 use super::bed::{Bounds, read_bed, region_of};
 use super::grid::{Edge, FlowGrid, Flowing, UNITS};
 use crate::tank::pour_into;
-use crate::{Cache, LiquidReport, Stream};
+use crate::{Cache, LiquidReport, Sheet, Stream};
 
 /// Ticks entre deux examens d'un décor qui change.
 const SETTLE: u32 = 4;
@@ -585,7 +585,12 @@ pub(crate) fn step_flows(
             && field.revision.is_some()
         {
             let view = field.view.clone();
-            streams.push(Stream { id, fluid, view });
+            streams.push(Stream {
+                entity: Some(entity),
+                id,
+                fluid,
+                water: Sheet::Grid(view),
+            });
         }
     }
     streams

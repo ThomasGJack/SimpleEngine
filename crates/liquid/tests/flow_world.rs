@@ -431,3 +431,38 @@ fn a_strong_current_sweeps_a_character_away() {
         assert!(moved || x.abs() < 0.01, "{x}");
     }
 }
+
+/// Une bouée monte et descend avec la houle, à la hauteur que donne `surface_at`.
+#[test]
+fn a_buoy_rides_the_waves() {
+    let mut engine = engine();
+    let water: Water = serde_json::from_value(
+        serde_json::json!({ "size": [400.0, 400.0], "depth": 50.0, "wave_height": 0.8 }),
+    )
+    .unwrap();
+    engine.world.spawn((water, at(0.0, 0.0, 0.0)));
+    let shape = ColliderShape3d::Sphere { radius: 0.4 };
+    let buoy = engine
+        .world
+        .spawn((
+            at(0.0, 0.0, 0.0),
+            RigidBody3d::new(BodyKind::Dynamic),
+            Collider3d {
+                density: 500.0,
+                ..Collider3d::new(shape)
+            },
+        ))
+        .id();
+    run(&mut engine, 5.0);
+    let (mut low, mut high, mut off) = (f32::MAX, f32::MIN, 0.0_f32);
+    for _ in 0..400 {
+        engine.tick();
+        let p = place(&engine, buoy);
+        let basins = engine.world.resource::<se_liquid::Basins>();
+        let surface = basins.surface_at(p).unwrap().surface;
+        (low, high) = (low.min(p.y), high.max(p.y));
+        off = off.max((p.y - surface).abs());
+    }
+    println!("bouée entre {low:.2} et {high:.2} m, écart à la surface {off:.2} m");
+    assert!(high - low > 0.15 && off < 0.2, "{low} {high} {off}");
+}

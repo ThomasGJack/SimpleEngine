@@ -16,6 +16,7 @@ mod body;
 mod flow;
 mod geometry;
 mod tank;
+mod waves;
 mod wetting;
 
 use std::borrow::Cow;
@@ -27,9 +28,12 @@ use bevy_ecs::query::{Or, QueryState, With};
 use bevy_ecs::resource::Resource;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::world::World;
-use glam::{Quat, Vec3};
+use glam::{Quat, Vec2, Vec3};
 use se_core::{Engine, FixedStep};
-use se_ecs::{ComponentRegistry, EntityId, LiquidFlow, LiquidTank, Transform3d, Water, WetFilm};
+use se_ecs::{
+    ComponentRegistry, EntityId, Environment, LiquidFlow, LiquidTank, Transform3d, Water,
+    WaterKind, WetFilm,
+};
 use se_matter::{Fluid, Library, PipeFlow};
 use se_physics::{
     BodyKind, CharacterWater, Collider3d, ColliderShape3d, ExternalForce3d, Physics3d,
@@ -42,12 +46,18 @@ pub use authoring::{
     surface_command, tank_command,
 };
 pub use body::{Immersion, LiquidSlice, apply_liquid};
-pub use flow::{Edge, FlowField, FlowGrid, FlowSample, FlowView, Flowing, Ledger, MAX_SIDE};
+pub use flow::{
+    Edge, FlowField, FlowGrid, FlowSample, FlowSheet, FlowView, Flowing, Ledger, MAX_SIDE,
+    PATCH_SIDE, Patch, PatchKey, Wet, stream,
+};
 pub use geometry::{Cut, Solid};
 pub use tank::{TankChange, step_tank};
+pub use waves::{WavePoint, Waves};
 
 /// Vitesses (m/s, rad/s) sous lesquelles un objet plongé est immobile.
 const STILL: (f32, f32) = (0.002, 0.005);
+/// Vent d'une scène sans `Environment`, celui du ciel par défaut (m/s).
+const DEFAULT_WIND: Vec2 = Vec2::new(2.0, 1.0);
 
 /// Objet touché par un liquide au dernier tick.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -141,7 +151,14 @@ struct Basin {
     current: Vec3,
     /// Pente de la surface (X, Z) : l'eau pousse vers le bas de la vague.
     slope: Vec3,
+    /// Houle d'une mer ou d'un lac.
+    waves: Option<Waves>,
 }
+
+/// Instant affiché par un client (s) : ses vagues sont alors celles du serveur. Absent, c'est
+/// le tick du moteur.
+#[derive(Resource, Debug, Clone, Copy, PartialEq)]
+pub struct WaterClock(pub f64);
 
 /// Liquides de la scène au dernier tick, pour les corps qui ne sont pas des entités simples
 /// (débris, corps mous).
@@ -158,26 +175,43 @@ struct Pools {
 
 /// Étendue qui coule et son liquide.
 struct Stream {
+    entity: Option<Entity>,
     id: Option<EntityId>,
     fluid: Fluid,
-    view: FlowView,
+    water: Sheet,
+}
+
+/// Eau d'une étendue : calculée ici, ou reçue du serveur.
+enum Sheet {
+    Grid(FlowView),
+    Received(FlowSheet),
+}
+
+impl Sheet {
+    fn sample(&self, p: Vec3) -> Option<FlowSample> {
+        match self {
+            Self::Grid(view) => view.sample(p),
+            Self::Received(sheet) => sheet.sample(p),
+        }
+    }
 }
 
 impl Stream {
     /// L'eau autour de `p`, comme un petit bassin.
     fn around(&self, p: Vec3) -> Option<Basin> {
-        let sample = self.view.sample(p)?;
+        let sample = self.water.sample(p)?;
         // Sous un pont ou dans une cave, l'eau du dessus ne compte pas.
         (p.y >= sample.bed).then(|| Basin {
             id: self.id,
             center: p,
-            half: [self.view.grid().cell(); 2],
+            half: [0.0; 2],
             bottom: sample.bed,
             top: f32::MAX,
             tank: false,
             layers: vec![(sample.surface, self.fluid.clone())],
             current: Vec3::new(sample.velocity.x, 0.0, sample.velocity.y),
             slope: Vec3::new(sample.slope.x, 0.0, sample.slope.y),
+            waves: None,
         })
     }
 }
@@ -205,7 +239,10 @@ impl Basins {
     /// Liquide qui entoure `p`.
     fn find(&self, p: Vec3) -> Option<Cow<'_, Basin>> {
         if let Some(basin) = self.0.still.iter().find(|b| b.holds(p)) {
-            return Some(Cow::Borrowed(basin));
+            return Some(match basin.waves {
+                Some(waves) => Cow::Owned(basin.lifted(&waves, p)),
+                None => Cow::Borrowed(basin),
+            });
         }
         self.0
             .flows
@@ -264,6 +301,20 @@ impl Basins {
         })
     }
 
+    /// Surface, fond, courant et pente à la verticale de `p`, vagues comprises : la même
+    /// réponse au serveur et chez le client. `None` hors de l'eau (ou plus bas que son fond).
+    #[must_use]
+    pub fn surface_at(&self, p: Vec3) -> Option<FlowSample> {
+        let basin = self.find(p)?;
+        let (surface, _) = basin.layers.last()?;
+        Some(FlowSample {
+            surface: *surface,
+            bed: basin.bottom,
+            velocity: Vec2::new(basin.current.x, basin.current.z),
+            slope: Vec2::new(basin.slope.x, basin.slope.z),
+        })
+    }
+
     /// Pression du liquide au point `p` (Pa), au-dessus de celle de l'air : le poids de la
     /// colonne au-dessus, couche par couche. `None` hors du liquide.
     #[must_use]
@@ -305,6 +356,14 @@ impl Basins {
         })
     }
 
+    /// Étendues qui coulent, calculées ici : entité, liquide, eau.
+    pub(crate) fn views(&self) -> impl Iterator<Item = (Entity, &str, &FlowView)> {
+        self.0.flows.iter().filter_map(|f| match &f.water {
+            Sheet::Grid(view) => Some((f.entity?, f.fluid.id.as_str(), view)),
+            Sheet::Received(_) => None,
+        })
+    }
+
     /// Fait connaître (ou oublier) l'eau aux personnages.
     fn share(&self, world: &mut World) {
         if let Some(mut physics) = world.get_resource_mut::<Physics3d>() {
@@ -317,6 +376,22 @@ impl Basins {
 }
 
 impl Basin {
+    /// Le même, avec la vague qui passe en `p`.
+    fn lifted(&self, waves: &Waves, p: Vec3) -> Self {
+        let here = waves.at(Vec2::new(p.x, p.z));
+        let mut out = self.clone();
+        let mut below = 0.0;
+        if let Some((top, _)) = out.layers.last_mut() {
+            *top += here.rise;
+            below = (*top - p.y).max(0.0);
+        }
+        // Le mouvement s'éteint avec la profondeur : e⁻ᵏᶻ pour une vague de 20 m.
+        let fade = (-below * std::f32::consts::TAU / 20.0).exp();
+        out.current += here.velocity * fade;
+        out.slope += Vec3::new(here.slope.x, 0.0, here.slope.y) * fade;
+        out
+    }
+
     fn holds(&self, p: Vec3) -> bool {
         (p.x - self.center.x).abs() <= self.half[0]
             && (p.z - self.center.z).abs() <= self.half[1]
@@ -395,6 +470,37 @@ pub fn liquid_step(world: &mut World, any: &mut QueryState<(), AnyLiquid>) {
     if world.get_resource::<LiquidReport>() != Some(&report) {
         world.insert_resource(report);
     }
+}
+
+/// `true` si le monde contient une étendue, un lac ou une cuve.
+pub(crate) fn has_liquid(world: &mut World) -> bool {
+    type Any = Or<(With<Water>, With<LiquidTank>, With<LiquidFlow>)>;
+    let mut query = world.query_filtered::<(), Any>();
+    query.iter(world).next().is_some()
+}
+
+/// Client : l'eau reçue du serveur entoure le joueur et ce que le client simule.
+pub(crate) fn share_received(world: &mut World) {
+    let mut cache = world.remove_resource::<Cache>().unwrap_or_default();
+    cache.refresh(world);
+    let mut report = LiquidReport::default();
+    let mut pools = Pools::default();
+    let mut sheets = world.query::<&FlowSheet>();
+    for sheet in sheets.iter(world) {
+        if let Ok(fluid) = cache.fluid(&sheet.liquid) {
+            pools.flows.push(Stream {
+                entity: None,
+                id: None,
+                fluid,
+                water: Sheet::Received(sheet.clone()),
+            });
+        }
+    }
+    collect_basins(world, &mut cache, &mut pools.still, &mut report);
+    world.insert_resource(cache);
+    let basins = Basins(Arc::new(pools));
+    basins.share(world);
+    world.insert_resource(basins);
 }
 
 fn clear_basins(world: &mut World) {
@@ -479,6 +585,22 @@ fn rotation(t: &Transform3d) -> Quat {
     t.quat()
 }
 
+/// Instant des vagues (s).
+#[must_use]
+pub fn water_time(world: &World) -> f32 {
+    let now = world.get_resource::<WaterClock>().map_or_else(
+        || {
+            let tick = world.get_resource::<se_core::Tick>().map_or(0, |t| t.0);
+            tick as f64
+                * world
+                    .get_resource::<FixedStep>()
+                    .map_or(0.05, |s| f64::from(s.0))
+        },
+        |clock| clock.0,
+    );
+    now as f32
+}
+
 fn collect_basins(
     world: &mut World,
     cache: &mut Cache,
@@ -509,8 +631,15 @@ fn collect_basins(
             layers,
             current: Vec3::ZERO,
             slope: Vec3::ZERO,
+            waves: None,
         });
     }
+    let time = water_time(world);
+    let wind = world
+        .query::<&Environment>()
+        .iter(world)
+        .next()
+        .map_or(DEFAULT_WIND, |e| Vec2::from(e.wind));
     let mut waters = world.query::<(Option<&EntityId>, &Water, &Transform3d)>();
     for (id, water, t) in waters.iter(world) {
         match cache.fluid(&water.liquid) {
@@ -524,6 +653,13 @@ fn collect_basins(
                 layers: vec![(t.translation.y, fluid)],
                 current: Vec3::new(water.flow[0], 0.0, water.flow[1]),
                 slope: Vec3::ZERO,
+                waves: (water.kind == WaterKind::Ocean && water.wave_height > 0.0).then_some(
+                    Waves {
+                        height: water.wave_height,
+                        wind,
+                        time,
+                    },
+                ),
             }),
             Err(e) => report.problems.push(e),
         }

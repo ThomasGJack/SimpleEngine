@@ -628,6 +628,8 @@ pub struct NetSession {
     pub vehicles: se_vehicle::VehicleClient,
     /// Phase 119 : morceaux et corps mous du serveur.
     destruction: se_destruction::DestructionReceiver,
+    /// Phase 161 : lacs, cuves et eau qui coule du serveur.
+    water: se_liquid::stream::FlowReceiver,
     /// Ville vivante (phase 65) : décor, caméra, achats.
     pub city: CityView,
     /// Jeu de voiture (phase 171) : route, écrans, caméra.
@@ -740,6 +742,7 @@ impl NetSession {
             camera3d: None,
             vehicles: se_vehicle::VehicleClient::new(),
             destruction: se_destruction::DestructionReceiver::default(),
+            water: se_liquid::stream::FlowReceiver::default(),
             actions: se_action::ActionClient::new(),
         })
     }
@@ -784,6 +787,14 @@ impl NetSession {
         self.vehicles
             .sync_world(&self.net, &mut self.engine.world, dt.as_secs_f32());
         self.destruction
+            .update(&mut self.net, &mut self.engine.world, dt.as_secs_f32());
+        if let Some(tick) = self.net.display_tick() {
+            let now = tick / self.net.tick_rate();
+            self.engine
+                .world
+                .insert_resource(se_liquid::WaterClock(now));
+        }
+        self.water
             .update(&mut self.net, &mut self.engine.world, dt.as_secs_f32());
         // Phase 141 : gestes en cours, par-dessus l'état du serveur et avant le miroir physique.
         self.actions

@@ -288,6 +288,31 @@ impl FlowGrid {
         }
     }
 
+    /// `true` si un muret ou une vanne fermée dépasse l'eau des deux côtés de l'arête.
+    pub(super) fn is_walled(&self, x: u32, z: u32, axis: usize) -> bool {
+        let Some((t, c)) = self.at(x, z) else {
+            return false;
+        };
+        let Some(walls) = &self.walls[t] else {
+            return false;
+        };
+        let (dx, dz) = if axis == 0 { (1, 0) } else { (0, 1) };
+        let other = self
+            .at(x + dx, z + dz)
+            .map_or(0, |(t, c)| self.bed[t][c] + self.depth[t][c]);
+        walls.sill[axis][c] > (self.bed[t][c] + self.depth[t][c]).max(other)
+    }
+
+    /// `true` si l'eau bouge dans ces cases (début et fin exclue, X puis Z).
+    pub(super) fn is_moving(&self, x: std::ops::Range<u32>, z: std::ops::Range<u32>) -> bool {
+        let tiles = |r: std::ops::Range<u32>, count: usize| {
+            r.start as usize / TILE..((r.end as usize + 2).div_ceil(TILE)).min(count)
+        };
+        let (xs, zs) = (tiles(x, self.tiles[0]), tiles(z, self.tiles[1]));
+        zs.into_iter()
+            .any(|z| xs.clone().any(|x| self.hot[z * self.tiles[0] + x]))
+    }
+
     /// Épaisseur de liquide sur une case (m).
     #[must_use]
     pub fn depth(&self, x: u32, z: u32) -> f32 {
