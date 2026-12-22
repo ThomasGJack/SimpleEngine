@@ -272,6 +272,17 @@ pub struct Alert {
     pub until: Option<f64>,
     /// Fait correspondant dans la chronique.
     pub fact: u64,
+    /// Feu simulé (phase 154) : objets en flammes en ce moment.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub burning: Vec<EntityId>,
+    /// Feu simulé : nombre d'objets qui ont pris feu ; 0 pour une alerte donnée par le jeu.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub caught: u32,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // Signature voulue par serde.
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// Chronique de la ville (entité unique) : ce qui s'est vraiment passé, et les alertes.

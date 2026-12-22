@@ -156,6 +156,40 @@ declare liquid: {
     optics: (args: {liquid: string, angles: {number}?, meters: {number}?}) -> any,
 }
 
+-- Gaz réels : pression, fuites, vérins, explosions
+declare gas: {
+    -- Crée ou règle un volume de gaz réel : kind = "room", "tank", "balloon" ou "cabin" ; pression en bars au-dessus de l'air, température en °C.
+    volume: (args: {id: EntityId?, name: string?, kind: string?, position: {number}?, size: {number}?, shape: string?, gas: string?, mix: {{gas: string, share: number?, mass: number?}}?, add: {{gas: string, share: number?, mass: number?}}?, pressure: number?, mass: number?, temperature: number?, heating: number?, insulated: boolean?, shell: {material: string?, thickness_mm: number?}?, breakable: boolean?, movable: boolean?}) -> EntityId,
+    -- Relie deux volumes de gaz (trou, porte, tuyau, vanne, pompe) ; sans « to », le gaz fuit dans l'air autour.
+    link: (args: {id: EntityId?, name: string?, from: EntityId?, to: EntityId?, position: {number}?, diameter: number?, length: number?, open: number?, one_way: boolean?, pump: {flow: number?, max_pressure: number?, on: boolean?}?}) -> EntityId,
+    -- Crée un vérin et renvoie sa tige, ou la commande : drive = 1 la sort, -1 la rentre, 0 l'arrête. « flow » (L/min) en fait un vérin hydraulique.
+    piston: (args: {id: EntityId?, name: string?, position: {number}?, direction: {number}?, diameter: number?, rod: number?, stroke: number?, chamber: EntityId?, pressure: number?, flow: number?, drive: number?}) -> EntityId,
+    -- Allume une étincelle dans un volume ; erreur si le mélange ne peut pas brûler.
+    ignite: (args: {id: EntityId}) -> EntityId,
+    -- Fait exploser une charge (kg de TNT) : onde de choc, objets projetés, boule de feu.
+    blast: (args: {name: string?, position: {number}?, tnt: number?}) -> EntityId,
+    -- Pressions, températures, débits, forces et explosions du dernier tick.
+    state: (args: {id: EntityId?}) -> {volumes: {any}, openings: {any}, pistons: {any}, blasts: {any}, problems: {string}},
+    -- Pression en un point : altitude, profondeur sous l'eau ou intérieur d'un volume.
+    pressure: (args: {point: {number}}) -> {point: {number}, absolute_bars: number, temperature_celsius: number, density: number, depth: number, liquid: string?, inside: EntityId?},
+}
+
+-- Chaleur et feu : allumer, éteindre, mesurer
+declare heat: {
+    -- Allume, chauffe ou refroidit un objet en vraie matière ou une cuve ; renvoie son identifiant.
+    object: (args: {id: EntityId, ignite: boolean?, watts: number?, celsius: number?, face: string?, insulated: boolean?, seconds: number?, start_celsius: number?, stop: boolean?}) -> EntityId,
+    -- Crée ou modifie l'air d'une pièce fermée : chaleur, oxygène et fumée.
+    room: (args: {id: EntityId?, name: string?, position: {number}?, size: {number}?, opening: {number}?, open: boolean?}) -> EntityId,
+    -- Verse de l'eau ("water") ou de la mousse ("foam") sur un objet ou un endroit.
+    spray: (args: {id: EntityId?, name: string?, target: EntityId?, position: {number}?, agent: string?, liters_per_minute: number?, radius: number?, liters: number?, on: boolean?}) -> EntityId,
+    -- Températures en °C, flammes, combustible et résistance restants de tout ce qui est chaud.
+    state: (args: {id: EntityId?}) -> {objects: {any}, rooms: {any}, computed: number, problems: {string}},
+    -- Ce que subit quelqu'un à cet endroit ; danger : "aucun", "douloureux" ou "mortel".
+    at: (position: {number}) -> {air_celsius: number, oxygen_percent: number, smoke_g_per_m3: number, radiation_kw_per_m2: number, in_flames: boolean, danger: string},
+    -- Couleur d'un objet chauffé à cette température (loi de Planck).
+    glow: (celsius: number) -> {celsius: number, color: {number}, luminance_cd_per_m2: number, visible: boolean},
+}
+
 -- Atelier de véhicules : créer, régler, réparer pièce par pièce
 declare vehicle: {
     -- Crée un véhicule d'une phrase, d'un exemple ou de pièces, et le pose dans la scène.
