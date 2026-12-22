@@ -794,3 +794,77 @@ fn a_shock_wave_stops_with_its_scene() {
         t.translation
     );
 }
+
+/// Le son d'une explosion suit la même loi que son onde de choc, une fois loin.
+#[test]
+fn the_noise_of_a_blast_is_its_shock_wave_far_away() {
+    use se_audio::contact::{blast_duration, blast_level};
+    for energy in [4.6e4_f64, 4.6e6, 4.6e8] {
+        let away = 200.0 * (energy / TNT).cbrt();
+        let wave = shock(energy, away);
+        let at_one_metre = 20.0 * (wave.pressure * away / 20e-6).log10();
+        let level = f64::from(blast_level(energy as f32));
+        assert!((level - at_one_metre).abs() < 0.1, "{level} {at_one_metre}");
+        let duration = f64::from(blast_duration(energy as f32));
+        assert!((duration / wave.duration - 1.0).abs() < 0.02, "{duration}");
+    }
+}
+
+/// Une bouteille qui éclate fait du bruit pour le joueur, pas seulement pour les PNJ.
+#[test]
+fn a_charge_is_heard() {
+    use se_audio::contact::{WorldSoundKind, WorldSounds, install_world_sounds};
+    let mut engine = scene();
+    install_world_sounds(&mut engine).unwrap();
+    engine.world.spawn((
+        EntityId(77),
+        se_ecs::GasBlast { tnt: 0.1 },
+        Transform3d::from_xyz(0.0, 1.0, 0.0),
+    ));
+    for _ in 0..3 {
+        engine.tick();
+    }
+    let sounds = engine.world.resource::<WorldSounds>();
+    let blasts = sounds
+        .recent()
+        .filter(|s| s.kind == WorldSoundKind::Blast)
+        .count();
+    assert_eq!(blasts, 1);
+}
+
+/// Une bouteille percée siffle tant qu'elle se vide, puis se tait.
+#[test]
+fn a_leak_hisses_until_the_bottle_is_empty() {
+    use se_audio::contact::{WorldSounds, install_world_sounds};
+    let mut engine = scene();
+    install_world_sounds(&mut engine).unwrap();
+    let bottle = volume(
+        &mut engine,
+        VolumeRequest {
+            pressure: Some(10.0),
+            size: Some([0.2, 0.6, 0.2]),
+            position: Some([0.0, 2.0, 0.0]),
+            ..of_kind("tank")
+        },
+    );
+    link(
+        &mut engine,
+        LinkRequest {
+            from: Some(bottle),
+            position: Some([0.0, 1.6, 0.0]),
+            diameter: Some(0.01),
+            ..LinkRequest::default()
+        },
+    );
+    let jets = |engine: &Engine| -> Vec<f32> {
+        let sounds = engine.world.resource::<WorldSounds>();
+        let jets = sounds.rubs().iter().filter(|r| r.jet);
+        jets.map(|r| r.level).collect()
+    };
+    seconds(&mut engine, 0.2);
+    let start = jets(&engine);
+    assert_eq!(start.len(), 1);
+    assert!((70.0..140.0).contains(&start[0]), "{start:?}");
+    seconds(&mut engine, 30.0);
+    assert!(jets(&engine).is_empty(), "{:?}", jets(&engine));
+}

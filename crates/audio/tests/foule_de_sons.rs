@@ -7,7 +7,8 @@ use std::path::Path;
 use bevy_ecs::world::World;
 use glam::Vec3;
 use se_audio::contact::{
-    BodySpec, Burst, Outline, WorldSound, WorldSoundKind, WorldSounds, hear_knock,
+    BodySpec, Burst, Explosion, Outline, WorldRub, WorldSound, WorldSoundKind, WorldSounds,
+    hear_knock,
 };
 use se_audio::{AudioEmitter, AudioEngine, Bus, Listener, SpatialAudio};
 use se_ecs::Transform3d;
@@ -191,4 +192,52 @@ fn a_voice_received_in_pieces_plays_without_cracks() {
         .filter(|c| c.iter().fold(0.0f32, |a, v| a.max(v.abs())) < 0.8 * peak)
         .count();
     assert_eq!(quiet, 0, "trous dans la voix");
+}
+
+/// Une explosion au loin s'entend, après le temps que le son met à venir.
+#[test]
+fn a_far_explosion_is_heard_after_its_travel_time() {
+    let mut room = Room::new();
+    let explosion = Explosion {
+        position: Vec3::X * 343.0,
+        energy: 4.6e6,
+        source: None,
+    };
+    let sound = explosion.sound(1);
+    room.world.resource_mut::<WorldSounds>().push(sound);
+    let mut first = None;
+    for i in 0..60 * 3 {
+        room.spatial
+            .sync(&mut room.world, &mut room.audio, Path::new("assets"), DT);
+        let mut loud = false;
+        room.audio
+            .render_offline(6, |block| loud |= block.iter().any(|s| s.abs() > 0.01));
+        if loud && first.is_none() {
+            first = Some(i as f32 * DT);
+        }
+    }
+    let first = first.expect("explosion muette");
+    assert!((first - 1.0).abs() < 0.1, "arrivée à {first} s");
+}
+
+/// Une fuite souffle tant qu'elle dure, puis rend sa place.
+#[test]
+fn a_leak_is_heard_until_it_stops() {
+    let mut room = Room::new();
+    let leak = WorldRub::jet(1, Vec3::X * 3.0, 4000.0, 95.0);
+    room.world
+        .resource_mut::<WorldSounds>()
+        .set_rubs(vec![leak]);
+    let begin = std::time::Instant::now();
+    // Le souffle se calcule sur un autre fil.
+    while loudest(&room) < 0.05 {
+        assert!(begin.elapsed().as_secs() < 20, "fuite muette");
+        room.frame();
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    room.world.resource_mut::<WorldSounds>().set_rubs(vec![]);
+    for _ in 0..60 {
+        room.frame();
+    }
+    assert_eq!(room.audio.voice_count(), 0);
 }

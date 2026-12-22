@@ -201,7 +201,8 @@ fn knocks(world: &mut World) -> Vec<Noise> {
         .map(WorldSounds::this_tick)
         .unwrap_or_default()
         .iter()
-        .filter(|s| s.kind != WorldSoundKind::Step)
+        // Les gaz annoncent eux-mêmes leurs explosions aux PNJ.
+        .filter(|s| !matches!(s.kind, WorldSoundKind::Step | WorldSoundKind::Blast))
         .map(|s| Noise {
             position: s.position,
             loudness: s.level,
