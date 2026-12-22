@@ -2045,3 +2045,15 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Planète vue de l'espace | Celle qui paraît la plus grande est calculée au pixel dans le ciel ; les autres sont des globes dessinés plus près et plus petits dans la même proportion | Net à toute altitude, et pas de plan lointain à des millions de mètres |
 | Origine de l'image | Elle monte aussi avec la caméra au-dessus de 8 km | À 400 km de haut, la profondeur manquait de précision et des pièces se traversaient |
 | Exposition dans l'espace | Jamais plus forte qu'en plein jour | Le ciel noir faisait paraître la Terre toute blanche |
+
+## Roues et suspensions à l'écran — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Voitures des autres joueurs | Plongée et roulis déduits de leur mouvement, avec les ressorts de leur voiture | Rien de plus sur le réseau ; l'angle retombe sur la loi du poids reporté |
+| Conduite simple | La caisse penche à l'écran seulement (`body_lean`), la conduite ne change pas | Un débutant voit une voiture vivante sans perdre une conduite facile |
+| Roues | Chacune est posée sur le sol réel sous elle ; la caisse penche sans elles | Une roue ne quitte pas la route parce que la caisse roule |
+| Garde au sol | La caisse d'un modèle est posée à la hauteur de ses propres roues | Un modèle de Blender n'a pas toujours la garde au sol simulée : il flottait de 5 cm |
+| Grosse américaine | Ressorts à 1,25 et 1,35 Hz, barres plus fines : 3,6° de roulis à fond | Elle penchait autant qu'une berline |
+| Réglage simple | `suspension` souple, normale ou ferme : raideur × 0,62, 1 ou 1,7 | Un mot suffit ; chaque ressort reste réglable un par un |
+| Distance | Roues animées jusqu'à 70 m, 24 voitures au plus | Au-delà, le mouvement ne se voit plus et la voiture reste un seul modèle |
