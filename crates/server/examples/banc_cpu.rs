@@ -251,6 +251,7 @@ fn build(engine: &mut Engine, o: &Options) -> Result<Counts> {
             engine,
             Physics3dConfig {
                 incremental_sync: !o.full_sync,
+                threads: o.threads.unwrap_or(0),
                 ..Physics3dConfig::default()
             },
         )?;
@@ -317,6 +318,44 @@ fn build(engine: &mut Engine, o: &Options) -> Result<Counts> {
     se_command::assign_ids(&mut engine.world, &engine.registry);
     counts.entities = engine.world.entities().count_spawned();
     Ok(counts)
+}
+
+/// Empreinte de l'état de la simulation (positions, décisions, chemins, animations) : la même
+/// quel que soit le nombre de fils.
+fn state_fingerprint(engine: &mut Engine) -> u64 {
+    use std::fmt::Write as _;
+    use std::hash::{Hash, Hasher};
+    // `DefaultHasher::new` a une clé fixe : comparable d'un lancement à l'autre.
+    let mut hasher = std::hash::DefaultHasher::new();
+    let mut query = engine.world.query::<(
+        &se_command::EntityId,
+        &Transform3d,
+        Option<&NavAgent>,
+        Option<&se_nav::NavPath>,
+        Option<&se_nav::NavWander>,
+        Option<&Animator>,
+        Option<&RigidBody3d>,
+    )>();
+    let mut rows: Vec<_> = query.iter(&engine.world).collect();
+    rows.sort_unstable_by_key(|r| r.0.0);
+    let mut text = String::new();
+    for (id, t, agent, path, wander, animator, body) in rows {
+        id.0.hash(&mut hasher);
+        for v in t
+            .translation
+            .to_array()
+            .into_iter()
+            .chain(t.rotation.to_array())
+        {
+            v.to_bits().hash(&mut hasher);
+        }
+        if agent.is_some() || animator.is_some() || body.is_some() {
+            text.clear();
+            let _ = write!(text, "{agent:?}{path:?}{wander:?}{animator:?}{body:?}");
+            text.hash(&mut hasher);
+        }
+    }
+    hasher.finish()
 }
 
 fn main() -> Result<()> {
@@ -396,8 +435,11 @@ fn main() -> Result<()> {
             s.write_back_ms
         );
     }
+    let fingerprint = format!("{:016x}", state_fingerprint(&mut engine));
+    println!("empreinte de l'état : {fingerprint}");
     let report = json!({
         "version": 1,
+        "fingerprint": fingerprint,
         "bench": "banc_cpu",
         "threads": se_core::worker_threads(),
         "counts": counts,

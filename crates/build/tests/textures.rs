@@ -226,6 +226,23 @@ fn one_project_gives_a_pc_package_and_a_mobile_package() {
     ];
     assert_eq!(found, BTreeMap::from(want));
 
+    // L'application Android (phase 147) embarque exactement ce paquet mobile.
+    se_platform::paths::set_base_dir(root.join("utilisateur"));
+    let library = root.join("libfausse.so");
+    std::fs::write(&library, b"moteur").unwrap();
+    let apk = build(&BuildOptions {
+        project: project.clone(),
+        out: root.join("apk"),
+        steam: false,
+        target: None,
+        platform: Some(DistPlatform::Android),
+        runtime: Some(library),
+        workspace: PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."),
+        optimize: true,
+    })
+    .unwrap();
+    assert_eq!(apk.pak.hash, astc.pak.hash);
+
     // Un second build du même projet relit le cache et donne le même paquet.
     let (again, _) = mobile(None, "mobile");
     assert_eq!(again.pak.hash, astc.pak.hash);

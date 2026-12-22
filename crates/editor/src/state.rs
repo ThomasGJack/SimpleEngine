@@ -227,7 +227,13 @@ impl EditorState {
         // Après les scripts, comme dans le client (phase 15).
         se_physics::add_physics_systems(&mut engine, se_physics::PhysicsConfig::default());
         se_liquid::install_liquids(&mut engine);
-        se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());
+        se_wind::install_wind(&mut engine);
+        se_destruction::register_destruction_components(&mut engine.registry)?;
+        // Phase 119 : la casse et les corps mous entourent le pas de physique.
+        se_destruction::install_physics_with_destruction(
+            &mut engine,
+            se_physics::Physics3dConfig::default(),
+        );
         // Phase 31 : animation avancée (graphes, IK, ragdoll, interactions).
         se_anim::install_anim(&mut engine, assets_root.clone(), true)?;
         engine
@@ -1077,6 +1083,14 @@ impl EditorState {
     /// Bouton « Build web » (phase 38) : version navigateur dans `dist/web`.
     pub fn build_web(&mut self) {
         match se_mcp::start_web_build(&mut self.engine.world, &self.assets_root) {
+            Ok(summary) => self.say(Severity::Info, summary),
+            Err(e) => self.say(Severity::Error, e),
+        }
+    }
+
+    /// Bouton « Build Android » (phase 147) : `<Jeu>.apk` signé dans `dist/android`.
+    pub fn build_android(&mut self) {
+        match se_mcp::start_android_build(&mut self.engine.world, &self.assets_root) {
             Ok(summary) => self.say(Severity::Info, summary),
             Err(e) => self.say(Severity::Error, e),
         }

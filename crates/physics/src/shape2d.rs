@@ -5,7 +5,7 @@ use rapier2d::prelude as rp;
 use serde::{Deserialize, Serialize};
 
 use crate::points::Shared;
-use crate::shape3d::{MAX_CONVEX_POINTS, positive};
+use crate::shape3d::{MAX_CONVEX_POINTS, MAX_SHAPE_SIZE, size};
 
 /// Forme d'un collider, en mètres, avant l'échelle du `Transform`.
 ///
@@ -72,8 +72,12 @@ pub const SHAPES_2D: &str = "{\"box\": {\"half_extents\": [x, y]}}, {\"circle\":
     {\"compound\": {\"parts\": [{\"shape\": {…}, \"offset\": [x, y], \"rotation\": a}]}}";
 
 fn finite(points: &[Vec2]) -> Result<(), String> {
-    match points.iter().position(|p| !p.is_finite()) {
-        Some(i) => Err(format!("points[{i}] = {} (valeur non finie)", points[i])),
+    let near = |p: &Vec2| p.is_finite() && p.abs().max_element() <= MAX_SHAPE_SIZE;
+    match points.iter().position(|p| !near(p)) {
+        Some(i) => Err(format!(
+            "points[{i}] = {} (valeur non finie ou au-delà de {MAX_SHAPE_SIZE} m)",
+            points[i]
+        )),
         None => Ok(()),
     }
 }
@@ -103,19 +107,16 @@ impl ColliderShape {
     pub fn validate(&self) -> Result<(), String> {
         match self {
             Self::Box { half_extents: h } => {
-                if h.is_finite() && h.x > 0.0 && h.y > 0.0 {
-                    Ok(())
-                } else {
-                    Err(format!("half_extents = [{}, {}] (attendu : > 0)", h.x, h.y))
-                }
+                size("half_extents.x", h.x)?;
+                size("half_extents.y", h.y)
             }
-            Self::Circle { radius } => positive("radius", *radius),
+            Self::Circle { radius } => size("radius", *radius),
             Self::Capsule {
                 half_height,
                 radius,
             } => {
-                positive("radius", *radius)?;
-                positive("half_height", *half_height)
+                size("radius", *radius)?;
+                size("half_height", *half_height)
             }
             Self::Convex { points } => {
                 if !(3..=MAX_CONVEX_POINTS).contains(&points.len()) {

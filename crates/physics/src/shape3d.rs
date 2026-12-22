@@ -97,6 +97,21 @@ pub const SHAPES_3D: &str = "{\"box\": {\"half_extents\": [x, y, z]}}, \
     {\"mesh\": {\"vertices\": [[x, y, z], …], \"triangles\": [[0, 1, 2], …]}}, \
     {\"compound\": {\"parts\": [{\"shape\": {…}, \"offset\": [x, y, z], \"rotation\": [x, y, z]}]}}";
 
+/// Plus grande dimension d'une forme (m). Au-delà, les calculs débordent et la physique de tout
+/// le monde s'arrête, pas seulement celle de cette forme.
+pub(crate) const MAX_SHAPE_SIZE: f32 = 1_000_000.0;
+
+/// Dimension d'une forme.
+pub(crate) fn size(name: &str, v: f32) -> Result<(), String> {
+    if v > 0.0 && v <= MAX_SHAPE_SIZE {
+        Ok(())
+    } else {
+        Err(format!(
+            "{name} = {v} (doit être > 0, et de {MAX_SHAPE_SIZE} m au plus)"
+        ))
+    }
+}
+
 pub(crate) fn positive(name: &str, v: f32) -> Result<(), String> {
     if v.is_finite() && v > 0.0 {
         Ok(())
@@ -105,10 +120,14 @@ pub(crate) fn positive(name: &str, v: f32) -> Result<(), String> {
     }
 }
 
-/// Premier point non fini.
+/// Premier point non fini ou trop loin.
 fn finite(name: &str, points: &[Vec3]) -> Result<(), String> {
-    match points.iter().position(|p| !p.is_finite()) {
-        Some(i) => Err(format!("{name}[{i}] = {} (valeur non finie)", points[i])),
+    let near = |p: &Vec3| p.is_finite() && p.abs().max_element() <= MAX_SHAPE_SIZE;
+    match points.iter().position(|p| !near(p)) {
+        Some(i) => Err(format!(
+            "{name}[{i}] = {} (valeur non finie ou au-delà de {MAX_SHAPE_SIZE} m)",
+            points[i]
+        )),
         None => Ok(()),
     }
 }
@@ -121,28 +140,30 @@ impl ColliderShape3d {
     pub fn validate(&self) -> Result<(), String> {
         match self {
             Self::Box { half_extents } => {
-                positive("half_extents.x", half_extents.x)?;
-                positive("half_extents.y", half_extents.y)?;
-                positive("half_extents.z", half_extents.z)
+                size("half_extents.x", half_extents.x)?;
+                size("half_extents.y", half_extents.y)?;
+                size("half_extents.z", half_extents.z)
             }
-            Self::Sphere { radius } => positive("radius", *radius),
+            Self::Sphere { radius } => size("radius", *radius),
             Self::Capsule {
                 half_height,
                 radius,
             } => {
-                positive("radius", *radius)?;
-                if half_height.is_finite() && *half_height >= 0.0 {
+                size("radius", *radius)?;
+                if (0.0..=MAX_SHAPE_SIZE).contains(half_height) {
                     Ok(())
                 } else {
-                    Err(format!("half_height = {half_height} (doit être ≥ 0)"))
+                    Err(format!(
+                        "half_height = {half_height} (entre 0 et {MAX_SHAPE_SIZE} m)"
+                    ))
                 }
             }
             Self::Cylinder {
                 half_height,
                 radius,
             } => {
-                positive("radius", *radius)?;
-                positive("half_height", *half_height)
+                size("radius", *radius)?;
+                size("half_height", *half_height)
             }
             Self::Convex { points } => {
                 if !(4..=MAX_CONVEX_POINTS).contains(&points.len()) {
@@ -183,8 +204,9 @@ impl ColliderShape3d {
                             "parts[{i}] : un morceau est box, sphere, capsule, cylinder ou convex"
                         ));
                     }
-                    if !(part.offset.is_finite() && part.rotation.is_finite()) {
-                        return Err(format!("parts[{i}] : position ou rotation non finie"));
+                    finite("offset", &[part.offset]).map_err(|e| format!("parts[{i}] : {e}"))?;
+                    if !part.rotation.is_finite() {
+                        return Err(format!("parts[{i}] : rotation non finie"));
                     }
                     part.shape
                         .validate()
@@ -254,6 +276,90 @@ impl ColliderShape3d {
     pub fn half_size(&self) -> Vec3 {
         let (a, b) = self.bounds();
         (b - a) * 0.5
+    }
+
+    /// La même forme à l'échelle `scale`, comme la voit la physique.
+    #[must_use]
+    pub fn scaled(&self, scale: Vec3) -> Self {
+        let scale = scale.abs();
+        let round = scale.x.max(scale.z);
+        let all = |points: &[Vec3]| points.iter().map(|p| *p * scale).collect::<Vec<_>>();
+        match self {
+            Self::Box { half_extents } => Self::Box {
+                half_extents: *half_extents * scale,
+            },
+            Self::Sphere { radius } => Self::Sphere {
+                radius: radius * scale.max_element(),
+            },
+            Self::Capsule {
+                half_height,
+                radius,
+            } => Self::Capsule {
+                half_height: half_height * scale.y,
+                radius: radius * round,
+            },
+            Self::Cylinder {
+                half_height,
+                radius,
+            } => Self::Cylinder {
+                half_height: half_height * scale.y,
+                radius: radius * round,
+            },
+            Self::Convex { points } => Self::Convex {
+                points: all(points).into(),
+            },
+            Self::Mesh {
+                vertices,
+                triangles,
+            } => Self::Mesh {
+                vertices: all(vertices).into(),
+                triangles: triangles.clone(),
+            },
+            Self::Compound { parts } => Self::Compound {
+                parts: parts
+                    .iter()
+                    .map(|part| {
+                        let q = part.quat();
+                        let along = |axis: Vec3| (scale * (q * axis)).length();
+                        let local = Vec3::new(along(Vec3::X), along(Vec3::Y), along(Vec3::Z));
+                        ShapePart3d {
+                            shape: part.shape.scaled(local),
+                            offset: part.offset * scale,
+                            rotation: part.rotation,
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .into(),
+            },
+        }
+    }
+
+    /// Volume (m³) ; 0 pour une simple surface.
+    #[must_use]
+    pub fn volume(&self) -> f32 {
+        use std::f32::consts::PI;
+        match self {
+            Self::Box { half_extents: h } => 8.0 * h.x * h.y * h.z,
+            Self::Sphere { radius: r } => 4.0 / 3.0 * PI * r * r * r,
+            Self::Capsule {
+                half_height,
+                radius: r,
+            } => PI * r * r * (2.0 * half_height + 4.0 / 3.0 * r),
+            Self::Cylinder {
+                half_height,
+                radius: r,
+            } => 2.0 * PI * r * r * half_height,
+            Self::Mesh { .. } => 0.0,
+            Self::Convex { .. } | Self::Compound { .. } => {
+                self.polyhedron(Vec3::ONE).map_or(0.0, |p| p.volume)
+            }
+        }
+    }
+
+    /// Forme `rapier3d` d'une forme déjà à l'échelle ; `None` si elle est inutilisable.
+    #[must_use]
+    pub fn shared(&self) -> Option<rp::SharedShape> {
+        self.build(Vec3::ONE).ok()
     }
 
     /// Forme `rapier3d`, à l'échelle `scale` (positive).

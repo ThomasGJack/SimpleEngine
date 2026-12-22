@@ -234,6 +234,10 @@ impl ComponentRegistry {
         let _ = registry.register::<crate::PlayerView>("PlayerView");
         let _ = registry.register::<crate::Environment>("Environment");
         let _ = registry.register::<crate::Water>("Water");
+        // Phase 158 : vent.
+        let _ = registry.register::<crate::WindSource>("WindSource");
+        let _ = registry.register::<crate::WindCloth>("WindCloth");
+        let _ = registry.register::<crate::WindBlocker>("WindBlocker");
         let _ = registry.register::<crate::LiquidTank>("LiquidTank");
         let _ = registry.register::<crate::WetFilm>("WetFilm");
         let _ = registry.register::<crate::GrassField>("GrassField");
