@@ -1872,6 +1872,17 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Rejoindre une course | Route, décor, sol et sons fabriqués sur un autre fil ; le compteur et les sons attendent la route ; une course retouchée en direct garde l'ancienne route jusque-là | Tout tenait dans une seule image, figée environ une seconde |
 | Image figée | 250 ms de silence comptées au plus par image ; un serveur vraiment muet est vu en 3 s | Le gel vient de la machine du joueur, pas du serveur |
 
+## Démarrage et ombres (décembre 2026)
+
+| Sujet | Choix | Pourquoi |
+|---|---|---|
+| Pipelines de la première image | Les plus longs (matières, captures de sondes, foules, liquides) se créent à leur première utilisation (`Later`) ; ceux qu'elle n'a pas demandés suivent sur un quart des cœurs, 4 au plus | La première image attendait 141 pipelines, dont 24 variantes de matières qui prenaient 80 % du temps |
+| Objet d'un genre nouveau dans les premières secondes | L'image attend son pipeline s'il n'est pas encore prêt, et le profil compte la saccade | Un écran de chargement qui veut l'éviter appelle `prepare_pipelines` |
+| Cache de pipelines sur disque | Non : `create_pipeline_cache` est `unsafe` dans wgpu, et le pilote garde déjà les siens | L'interdiction d'`unsafe` vaut plus que ce gain |
+| Barre d'attente | Aussi sur ordinateur (elle était réservée aux téléphones) | Une fenêtre figée passe pour un jeu planté |
+| Marge des ombres du soleil | Chaque échantillon est comparé au plan de la surface ; il ne reste que 1 cm de marge, plus un décalage qui suit l'inclinaison | L'ancienne marge, en texels, décollait l'ombre des pieds. Le plan ne sert que du côté qui remonte vers le soleil : prolongé de l'autre côté, il passait sous le sol et noircissait le bas des murs |
+| Modèles du kit de ville déjà écrits dans un projet | Gardés tels quels ; les supprimer pour recevoir les nouveaux murs | Un créateur a pu les retoucher |
+
 ## Effondrement et fracture réels (phase 160) — 2026-12-22
 
 | Sujet | Décision | Pourquoi |
@@ -1936,5 +1947,4 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 |---|---|---|
 | Images d'un jeu en ligne | Ni planche ni KTX2 : noms et formats du projet gardés, comme pour un jeu moddable | Le serveur désigne les images par leur nom d'origine ; le paquet est un peu plus gros, mais rien ne manque |
 | Assets cités par le serveur seul | Embarqués dans le jeu ; ses scripts et réglages restent chez lui | Une pièce créée par un script du serveur doit s'afficher, sans révéler les règles |
-| Premier lancement en 3D | Barre d'attente partout, plus seulement sur téléphone | Une fenêtre noire fait croire à un plantage |
 | Passage du solo à la partie en ligne | Même taille, même place, même plein écran | Le joueur ne doit pas voir une autre application s'ouvrir |

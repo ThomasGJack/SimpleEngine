@@ -1,8 +1,8 @@
 //! Phase 147 : prépare le moteur 3D sans bloquer la fenêtre.
 //!
-//! La première image 3D compile tous les shaders : plusieurs secondes sur un téléphone ou un
-//! ordinateur modeste. Android ferme un jeu qui ne lit pas ses événements pendant 5 secondes, et
-//! Windows écrit « ne répond pas » sur sa fenêtre noire. Le moteur 3D est donc créé,
+//! La première image 3D compile ses shaders : une à plusieurs secondes selon la machine. Android
+//! ferme un jeu qui ne lit pas ses événements pendant 5 secondes, et Windows annonce qu'il ne
+//! répond pas. Le moteur 3D est donc créé,
 //! puis dessine une première image hors écran, sur un autre fil ; pendant ce temps la fenêtre
 //! montre une barre d'attente et répond.
 
@@ -17,7 +17,7 @@ use se_render::{
 use crate::view3d::WindowFrame;
 
 /// Le jeu tourne sur un téléphone, ou doit s'y comporter comme (`SE_WARMUP=1`, pour essayer) :
-/// une seule fenêtre.
+/// une seule fenêtre, et rien de long sur le fil des événements.
 #[must_use]
 pub fn like_a_phone() -> bool {
     cfg!(target_os = "android") || std::env::var_os("SE_WARMUP").is_some()
