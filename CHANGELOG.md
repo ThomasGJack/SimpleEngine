@@ -110,6 +110,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Tests instables en CI.** Les tests qui mesurent un temps (charge serveur, combat avec latence simulée, voix à 100 bots, anti-triche, sharding, admin, gain FSR, budget Luau) tournent seuls dans nextest ; les tests GPU tournent au plus deux à la fois (groupe `gpu`, lavapipe plantait sous forte concurrence) et sont relancés une fois en CI, affichés « FLAKY » s'ils passent au second essai. Pic du tick social toléré à 100 ms sous `CI` (moyenne du routage vérifiée à part) ; l'avertissement de budget « script lent » ne fait plus échouer le test Luau du gameplay. Sur le PC fixe, chaque runner installe nextest dans son propre dossier (deux installations simultanées se gênaient).
 
 ### Corrigé
+- Rejouer un parcours (`.sejourney`) dans un projet 3D n’arrête plus l’éditeur sans fenêtre : il est rangé hors de la pile du fil.
 - **Annuler après une simulation.** L'annulation échouait quand la simulation avait déjà retiré ce qu'il fallait enlever.
 - MCP : `query_entities` trouve les objets d'une scène chargée par le serveur dès le premier appel.
 - **Jeux de course demandés en une phrase.** « Sans adversaires », « sans barrières », « route de 15 m de large », « contre 5 adversaires » ou « ma voiture est bleue et les autres jaunes » sont suivis à la lettre. Ce que le moteur ne fait pas encore (course de motos, écran partagé…) est dit dans `notes` au lieu d'être ignoré.
