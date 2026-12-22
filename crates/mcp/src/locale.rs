@@ -544,7 +544,7 @@ mod tests {
         let cov = text(&run("translation_coverage", json!({"dir": "i18n"})).unwrap());
         assert_eq!(
             cov["supported_languages_missing"].as_array().unwrap().len(),
-            8
+            11
         );
         let err = run(
             "set_translations",
