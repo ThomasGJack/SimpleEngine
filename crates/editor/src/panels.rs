@@ -477,7 +477,7 @@ fn entity_name(state: &mut EditorState, id: EntityId) -> String {
 
 /// Composants gérés par le moteur pendant la partie (ou par l'arbre de la Hiérarchie) : les ajouter
 /// à la main n'a pas de sens, le menu ne les propose pas.
-const ENGINE_COMPONENTS: [&str; 22] = [
+const ENGINE_COMPONENTS: [&str; 25] = [
     "CameraFollow",
     "Combatant",
     "Crafting",
@@ -496,8 +496,11 @@ const ENGINE_COMPONENTS: [&str; 22] = [
     "NavTrip",
     "Parent",
     "Party",
+    "Rubble",
+    "RubbleShards",
     "Seated",
     "Seats",
+    "SoftShape",
     "Terrain",
     "WetFilm",
 ];
@@ -543,6 +546,9 @@ fn default_component(name: &str) -> Value {
         "ScatterField" => json!({"model": "@cube", "count": 50, "area": [20, 20]}),
         "Script" => json!({"path": "nouveau.luau"}),
         "Shop" => json!({"entries": []}),
+        "SoftBody" => {
+            json!({"shape": {"box": {"half_extents": [0.4, 0.4, 0.4]}}, "young": 0.05, "density": 200})
+        }
         "Sprite" => json!({"image": client::view::BUILTIN_WHITE}),
         "SpriteAnimation" => json!({"anim": "images/animation.seanim"}),
         "Stroll" => json!({"center": [0, 0], "radius": [5, 5], "speed": 1.4}),
