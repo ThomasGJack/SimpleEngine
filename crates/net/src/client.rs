@@ -1358,7 +1358,7 @@ impl NetClient {
                 let (latest, shown) = (f64::from(self.last_snapshot_tick), self.render_tick());
                 let empty = self.new_buffer();
                 if let Some(entity) = self.entities.get_mut(&net_id) {
-                    let moved = has_transform(&components);
+                    let mut moved = has_transform(&components);
                     entity.components.extend(components);
                     entity.fresh = true;
                     if moved {
@@ -1370,6 +1370,8 @@ impl NetClient {
                         // Détachée : repart de l'endroit où elle est affichée, pas de sa
                         // position d'avant l'attache.
                         entity.buffer = empty;
+                        // Au loin, sa place exacte a pu arriver pendant l'attache.
+                        moved = true;
                         if let Some(pose) = follow.shown {
                             entity
                                 .buffer
