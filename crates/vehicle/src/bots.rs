@@ -177,6 +177,8 @@ fn built_input(
     steer: i8,
 ) -> MoveInput {
     match b.family {
+        // Un train suit sa voie : il avance.
+        VehicleKind::Train => drive_input(1, 0, 0),
         VehicleKind::Car | VehicleKind::Moto | VehicleKind::Horse => {
             let sharp = error.abs() > 0.9 && state.ground_speed() > 12.0;
             drive_input(i8::from(!sharp), steer, 0)

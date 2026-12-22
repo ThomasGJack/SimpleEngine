@@ -68,6 +68,8 @@ pub struct BikeParams {
     pub wheelie_control: bool,
     /// Adhérence des pneus.
     pub grip: f32,
+    /// Part de gomme hiver.
+    pub winter: f32,
     /// Résistance au roulement.
     pub rolling: f32,
     /// Traînée : Cx × surface (m²).
@@ -108,6 +110,7 @@ const ROADSTER: BikeParams = BikeParams {
     abs: true,
     wheelie_control: true,
     grip: 1.1,
+    winter: 0.0,
     rolling: 0.014,
     drag_area: 0.42,
     max_steer: 0.6,
@@ -302,6 +305,8 @@ pub struct BikeInput {
     pub rear_brake: f32,
     /// Poids du pilote vers l'arrière (1) ou vers l'avant (−1).
     pub weight_back: f32,
+    /// Avance (1) ou recule (−1) à pied, au plus à 1,2 m/s.
+    pub walk: f32,
     /// Laisse la roue avant se lever, même avec l'antidécollage.
     pub wheelie: bool,
 }
@@ -527,6 +532,11 @@ fn substep(p: &BikeParams, n: &mut BikeState, input: &BikeInput, road: &Road<'_>
     if p.wheelie_control && !input.wheelie {
         let light = load[0] / (mass * GRAVITY * p.front_weight);
         drive *= (light * 5.0).clamp(0.0, 1.0);
+    }
+    // À pied, il pousse la moto entre ses jambes.
+    let pace = 1.2 * input.walk.clamp(-1.0, 1.0);
+    if !n.fallen && pace != 0.0 && load[0] + load[1] > 0.0 {
+        force += flat * (mass * (pace - speed) * 4.0).clamp(-250.0, 250.0);
     }
     let radius = p.wheel_radius;
     let mut wheels = Vec3::ZERO;

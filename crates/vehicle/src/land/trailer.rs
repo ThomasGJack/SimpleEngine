@@ -714,14 +714,14 @@ mod tests {
         let mut peak = 0.0f32;
         for k in 0..(seconds / 0.05) as u32 {
             if k == 20 {
-                s.tows[0].spin.y += 0.1;
+                s.land.tows[0].spin.y += 0.1;
             }
-            let before = s.tows[0].turn.x;
+            let before = s.land.tows[0].turn.x;
             s = step_towing(&p, Some((&trailers, HOOK)), &s, input, &ground, 0.05);
             if k <= 20 {
                 continue;
             }
-            let now = s.tows[0].turn.x;
+            let now = s.land.tows[0].turn.x;
             if before * now < 0.0 {
                 crossings.push(k as f32 * 0.05);
                 peaks.push(peak);

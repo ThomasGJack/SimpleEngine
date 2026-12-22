@@ -230,6 +230,23 @@ impl Train {
             .collect()
     }
 
+    /// Véhicules en file derrière la locomotive, loin de toute voie.
+    #[must_use]
+    pub fn in_line(&self, position: Vec3, rotation: Quat) -> Vec<(Vec3, Quat)> {
+        let Some(first) = self.cars.first() else {
+            return Vec::new();
+        };
+        let mut back = first.ends[0];
+        self.cars
+            .iter()
+            .map(|c| {
+                let at = Vec3::new(0.0, first.ground - c.ground, back - c.ends[0]);
+                back += c.length();
+                (position + rotation * at, rotation)
+            })
+            .collect()
+    }
+
     /// Pose le train sur la voie la plus proche de sa locomotive.
     #[must_use]
     pub fn place(&self, rails: &[Arc<Rail>], position: Vec3, rotation: Quat) -> Option<RailState> {

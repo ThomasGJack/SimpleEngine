@@ -169,7 +169,7 @@ pub(super) fn orders(family: VehicleKind, m: &Machine, view: &View, input: MoveI
             o.turn = Vec3::Y * (-x * quick * if ahead < -0.5 { -1.0 } else { 1.0 });
             o.stick = Vec3::new(0.0, -x, 0.0);
         }
-        VehicleKind::Car | VehicleKind::Moto | VehicleKind::Horse => {
+        VehicleKind::Car | VehicleKind::Moto | VehicleKind::Horse | VehicleKind::Train => {
             o.steer = -x;
             // En marche arrière : au pas pour une moto.
             let slowest = if m.balance { 1.5 } else { 8.0 };

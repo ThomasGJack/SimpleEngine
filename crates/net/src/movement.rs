@@ -24,6 +24,11 @@ pub struct NetId(pub u32);
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Replicated;
 
+/// Marque une entité [`Replicated`] que tous les joueurs de sa couche connaissent, même très
+/// loin d'elle : une voie ferrée longue de plusieurs kilomètres, par exemple. À garder rare.
+#[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Everywhere;
+
 /// Entité contrôlée par un joueur connecté (côté serveur).
 #[derive(Component, Debug, Clone, PartialEq, Eq)]
 pub struct Player {

@@ -6,7 +6,7 @@ use glam::{Quat, Vec3};
 use se_ecs::Transform3d;
 use serde::{Deserialize, Serialize};
 
-use crate::land::trailer::{MAX_TRAILERS, TowState};
+use crate::land::LandState;
 use crate::real::CarState;
 use crate::real::state::CAR_STATE_BYTES;
 
@@ -18,10 +18,6 @@ pub const FLAG_IN_WATER: u8 = 2;
 pub const FLAG_CRASHED: u8 = 4;
 /// Cheval : épuisé, pas de galop avant d'avoir récupéré.
 pub const FLAG_EXHAUSTED: u8 = 8;
-
-fn straight(tows: &[TowState; MAX_TRAILERS]) -> bool {
-    *tows == [TowState::default(); MAX_TRAILERS]
-}
 
 fn is_new(car: &CarState) -> bool {
     *car == CarState::default()
@@ -180,9 +176,9 @@ pub struct VehicleState {
     /// Pièces d'un véhicule assemblé.
     #[serde(skip_serializing_if = "MachineState::is_new")]
     pub machine: MachineState,
-    /// Remorques, de la première à la dernière.
-    #[serde(skip_serializing_if = "straight")]
-    pub tows: [TowState; MAX_TRAILERS],
+    /// Moto, remorques, chenilles, bras et train.
+    #[serde(skip_serializing_if = "LandState::is_new")]
+    pub land: LandState,
 }
 
 impl Default for VehicleState {
@@ -204,10 +200,13 @@ impl Default for VehicleState {
             last_buttons: 0,
             car: CarState::default(),
             machine: MachineState::default(),
-            tows: [TowState::default(); MAX_TRAILERS],
+            land: LandState::default(),
         }
     }
 }
+
+/// Bit de `gait` : un [`LandState`] suit.
+const LAND_FOLLOWS: u8 = 0x80;
 
 /// Taille de [`VehicleState::encode`] (octets), sans les pièces d'une voiture réaliste.
 pub const STATE_BYTES: usize = 16 * 4 + 3;
@@ -280,9 +279,14 @@ impl VehicleState {
         for f in floats {
             out.extend_from_slice(&f.to_le_bytes());
         }
-        out.push(self.gait);
+        // Le bit de poids fort de l'allure annonce l'état d'un engin terrestre.
+        let has_land = !self.land.is_new();
+        out.push(self.gait | if has_land { LAND_FOLLOWS } else { 0 });
         out.push(self.flags);
         out.push(self.last_buttons);
+        if has_land {
+            self.land.encode(&mut out);
+        }
         // Les autres véhicules n'envoient rien de plus qu'avant.
         if !is_new(&self.car) {
             self.car.encode(&mut out);
@@ -300,6 +304,11 @@ impl VehicleState {
             return None;
         }
         let (bytes, extra) = bytes.split_at(STATE_BYTES);
+        let (land, extra) = if bytes[64] & LAND_FOLLOWS == 0 {
+            (LandState::default(), extra)
+        } else {
+            LandState::decode(extra)?
+        };
         // La longueur dit ce qui suit : l'état d'une voiture est toujours le plus long.
         let (car, machine) = if extra.len() < CAR_STATE_BYTES {
             (&[][..], extra)
@@ -334,12 +343,12 @@ impl VehicleState {
             speed: f(12),
             sink: f(13),
             stamina: f(14),
-            gait: tail[0],
+            gait: tail[0] & !LAND_FOLLOWS,
             flags: tail[1],
             last_buttons: tail[2],
             car,
             machine,
-            tows: Default::default(),
+            land,
         })
     }
 }
@@ -385,6 +394,11 @@ mod tests {
             health: [7; MAX_PARTS],
             ..MachineState::default()
         };
+        // Et quatre remorques derrière la voiture.
+        for t in &mut m.land.tows {
+            t.turn = Vec3::ONE;
+            t.spin = Vec3::ONE;
+        }
         assert!(m.encode().len() <= se_net::CONTROL_STATE_MAX);
         assert_eq!(VehicleState::decode(&m.encode()), Some(m));
         m.car = CarState::default();
@@ -392,8 +406,20 @@ mod tests {
         m.machine.trim = Vec3::ONE;
         m.machine.gas = 1.0;
         m.machine.ballast = 1.0;
+        m.land.wheels = [1.0; 2];
+        m.land.arm.links = [1.0; 4];
         assert!(m.encode().len() <= se_net::CONTROL_STATE_MAX);
         assert_eq!(VehicleState::decode(&m.encode()), Some(m));
+        // Un train de trente-deux véhicules, tous en mouvement et usés.
+        let mut train = s;
+        train.machine.health = [7; MAX_PARTS];
+        train.machine.run = 12.0;
+        train.land.rail.rail = 1;
+        for c in &mut train.land.rail.cars {
+            c.speed = -5;
+        }
+        assert!(train.encode().len() <= se_net::CONTROL_STATE_MAX);
+        assert_eq!(VehicleState::decode(&train.encode()), Some(train));
         let t = s.transform(&Transform3d::IDENTITY);
         assert!((t.quat().dot(s.rotation()).abs() - 1.0).abs() < 1e-5);
     }

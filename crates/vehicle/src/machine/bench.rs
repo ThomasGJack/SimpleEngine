@@ -7,10 +7,12 @@ use std::sync::Arc;
 use glam::{EulerRot, Quat, Vec2, Vec3};
 use serde::Serialize;
 
+use super::land_bench;
 use super::sim::{Drive, Motion};
 use super::{Built, Core, Element, Flow, Machine, WATER_DENSITY};
 use crate::controls::{BUTTON_HANDBRAKE, BUTTON_THROTTLE_DOWN, BUTTON_THROTTLE_UP, drive_input};
-use crate::ground::{Lake, SimpleGround};
+use crate::ground::{Ground, Lake, SimpleGround};
+use crate::land::rail::Rail;
 use crate::params::{VehicleKind, VehicleParams};
 use crate::physics::{GRAVITY, initial_state, step};
 use crate::real::bench::{Bench, Road};
@@ -18,7 +20,7 @@ use crate::real::params::AIR_DENSITY;
 use crate::state::{FLAG_GROUNDED, VehicleState};
 
 /// Pas du banc (s) : celui du serveur.
-const TICK: f32 = 0.05;
+pub(super) const TICK: f32 = 0.05;
 
 /// Une mesure face à sa loi.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -94,13 +96,33 @@ impl Trial {
     }
 }
 
-struct Rig {
-    params: VehicleParams,
-    ground: SimpleGround,
+/// Sol du banc, avec une voie ferrée droite pour les trains.
+pub(super) struct Field {
+    flat: SimpleGround,
+    rails: Vec<Arc<Rail>>,
+}
+
+impl Ground for Field {
+    fn height(&self, x: f32, z: f32) -> f32 {
+        self.flat.height(x, z)
+    }
+
+    fn water_level(&self, x: f32, z: f32) -> Option<f32> {
+        self.flat.water_level(x, z)
+    }
+
+    fn rails(&self) -> &[Arc<Rail>] {
+        &self.rails
+    }
+}
+
+pub(super) struct Rig {
+    pub params: VehicleParams,
+    pub ground: Field,
 }
 
 impl Rig {
-    fn new(built: &Built) -> Self {
+    pub fn new(built: &Built) -> Self {
         let mut ground = SimpleGround::flat();
         if built.afloat().is_some() {
             ground.lakes.push(Lake {
@@ -112,11 +134,26 @@ impl Rig {
         }
         Self {
             params: VehicleParams::Built(Arc::new(built.clone())),
-            ground,
+            ground: Field {
+                flat: ground,
+                rails: if built.land.train.is_some() {
+                    land_bench::line()
+                } else {
+                    Vec::new()
+                },
+            },
         }
     }
 
-    fn start(&self, altitude: Option<f32>) -> VehicleState {
+    /// Vitesse maximale du véhicule (m/s).
+    pub fn top(&self) -> f32 {
+        match &self.params {
+            VehicleParams::Built(b) => b.top_speed(),
+            _ => 0.0,
+        }
+    }
+
+    pub fn start(&self, altitude: Option<f32>) -> VehicleState {
         let mut s = initial_state(&self.params, &self.ground, Vec2::ZERO, altitude, 0.0);
         // Posé : la suspension et la flottaison se calment avant la mesure.
         if altitude.is_none() {
@@ -127,7 +164,7 @@ impl Rig {
         s
     }
 
-    fn drive(&self, s: &VehicleState, y: i8, x: i8, buttons: u8) -> VehicleState {
+    pub fn drive(&self, s: &VehicleState, y: i8, x: i8, buttons: u8) -> VehicleState {
         step(
             &self.params,
             s,
@@ -138,7 +175,7 @@ impl Rig {
     }
 
     /// Conduit `seconds` secondes ; `each` voit chaque état avec le temps écoulé.
-    fn run(
+    pub fn run(
         &self,
         mut s: VehicleState,
         seconds: f32,
@@ -153,14 +190,14 @@ impl Rig {
     }
 }
 
-struct Notes {
+pub(super) struct Notes {
     checks: Vec<Check>,
     curves: Vec<Curve>,
 }
 
 impl Notes {
     /// Mesure acceptée entre `range.0` et `range.1` fois la valeur attendue.
-    fn check(
+    pub fn check(
         &mut self,
         (name, unit): (&'static str, &'static str),
         measured: f32,
@@ -178,7 +215,7 @@ impl Notes {
         });
     }
 
-    fn curve(
+    pub fn curve(
         &mut self,
         name: &'static str,
         (x, y): (&'static str, &'static str),
@@ -189,7 +226,7 @@ impl Notes {
 }
 
 /// Une valeur sur dix : une courbe reste lisible et légère.
-fn thin(points: Vec<[f32; 2]>) -> Vec<[f32; 2]> {
+pub(super) fn thin(points: Vec<[f32; 2]>) -> Vec<[f32; 2]> {
     let step = (points.len() / 80).max(1);
     points.into_iter().step_by(step).collect()
 }
@@ -207,12 +244,17 @@ pub fn trial(built: &Built, kmh: f32) -> Trial {
         (built.top_speed() * 0.6).min(100.0 / 3.6)
     };
     match &built.core {
-        Core::Car(p) => car(
-            &mut notes,
-            &Rig::new(built),
-            &Bench::new(**p, Road::default()),
-            speed,
-        ),
+        Core::Car(p) => {
+            let rig = Rig::new(built);
+            car(
+                &mut notes,
+                &rig,
+                &Bench::new(**p, Road::default()),
+                speed,
+                built.land.trailers.is_empty(),
+            );
+            land_bench::towing(&mut notes, &rig, built, p);
+        }
         Core::Machine(m) => {
             let rig = Rig::new(built);
             match built.family {
@@ -223,8 +265,25 @@ pub fn trial(built: &Built, kmh: f32) -> Trial {
                 }
                 VehicleKind::Plane => plane(&mut notes, &rig, m),
                 VehicleKind::Helicopter | VehicleKind::Spaceship => hover(&mut notes, &rig, m),
+                VehicleKind::Train => {
+                    if let Some(t) = &built.land.train {
+                        land_bench::train(&mut notes, &rig, t, kmh);
+                    }
+                }
                 VehicleKind::Car | VehicleKind::Moto | VehicleKind::Horse => {
-                    road(&mut notes, &rig, m, speed);
+                    let crawls = m
+                        .elements
+                        .iter()
+                        .any(|(_, _, e)| matches!(e, Element::Track(_)));
+                    if let Some(p) = &built.land.bike {
+                        sprint(&mut notes, &rig, m, rig.start(None), 90.0);
+                        land_bench::bike(&mut notes, &rig, built, p);
+                    } else if crawls {
+                        land_bench::crawler(&mut notes, &rig, m);
+                    } else {
+                        road(&mut notes, &rig, m, speed);
+                    }
+                    land_bench::arm(&mut notes, &rig, built, m);
                 }
             }
         }
@@ -239,14 +298,13 @@ pub fn trial(built: &Built, kmh: f32) -> Trial {
     }
 }
 
-fn car(notes: &mut Notes, rig: &Rig, bench: &Bench, speed: f32) {
+fn car(notes: &mut Notes, rig: &Rig, bench: &Bench, speed: f32, alone: bool) {
     let kmh = speed * 3.6;
     let report = bench.report(kmh, 1);
     let run = bench.accelerate(kmh);
     let p = &bench.params;
     // Lancée un peu sous sa pointe, la dernière seconde ne prend pas dix minutes.
     let near = bench.rolling(p.top_speed() * 3.6 * 0.95);
-    let fast = rig.run(near, 60.0, (1, 0, 0), |_, _| {});
     notes.check(
         ("durée de 0 à la vitesse d'essai", "s"),
         report.acceleration_s.unwrap_or(f32::NAN),
@@ -267,12 +325,15 @@ fn car(notes: &mut Notes, rig: &Rig, bench: &Bench, speed: f32) {
         ("adhérence des pneus", report.corner_g.law),
         (0.75, 1.1),
     );
-    notes.check(
-        ("vitesse maximale", "km/h"),
-        fast.speed * 3.6,
-        ("puissance = traînée + roulement", p.top_speed() * 3.6),
-        (0.9, 1.1),
-    );
+    if alone {
+        let fast = rig.run(near, 60.0, (1, 0, 0), |_, _| {});
+        notes.check(
+            ("vitesse maximale", "km/h"),
+            fast.speed * 3.6,
+            ("puissance = traînée + roulement", rig.top() * 3.6),
+            (0.9, 1.1),
+        );
+    }
     let speeds = |c: &[[f32; 3]]| c.iter().map(|s| [s[0], s[2]]).collect();
     notes.curve(
         "accélération",
@@ -301,7 +362,7 @@ fn sprint(
     notes.check(
         ("vitesse maximale", "km/h"),
         end.velocity.length() * 3.6,
-        ("poussée = traînée", m.top_speed() * 3.6),
+        ("poussée = traînée, ou vitesse bridée", rig.top() * 3.6),
         (0.8, 1.15),
     );
     notes.curve(
@@ -331,6 +392,7 @@ fn corner(rig: &Rig, s: VehicleState, seconds: f32, keys: (i8, i8, u8)) -> (f32,
 fn road(notes: &mut Notes, rig: &Rig, m: &Machine, speed: f32) {
     let start = rig.start(None);
     sprint(notes, rig, m, start, 90.0);
+    let speed = speed.min(rig.top() * 0.8);
     let mut s = start;
     let mut time = 0.0;
     while s.speed < speed && time < 60.0 {
@@ -354,7 +416,8 @@ fn road(notes: &mut Notes, rig: &Rig, m: &Machine, speed: f32) {
             _ => None,
         })
         .sum::<f32>();
-    let (_, lateral) = corner(rig, s, 3.0, (0, 1, 0));
+    // Un engin lent garde les gaz : sinon il s'arrête avant la fin de la mesure.
+    let (_, lateral) = corner(rig, s, 3.0, (i8::from(speed < 12.0), 1, 0));
     notes.check(
         ("accélération latérale en virage", "g"),
         lateral,
@@ -639,7 +702,7 @@ fn sprint_level(notes: &mut Notes, rig: &Rig, m: &Machine, s: VehicleState) -> V
     notes.check(
         ("vitesse maximale en palier", "km/h"),
         end.speed * 3.6,
-        ("poussée = traînée", m.top_speed() * 3.6),
+        ("poussée = traînée, ou vitesse bridée", rig.top() * 3.6),
         (0.8, 1.15),
     );
     notes.curve(

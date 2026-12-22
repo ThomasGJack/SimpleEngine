@@ -552,6 +552,7 @@ fn family_name(family: VehicleKind) -> &'static str {
         VehicleKind::Helicopter => "Hélicoptère",
         VehicleKind::Submarine => "Sous-marin",
         VehicleKind::Spaceship => "Vaisseau",
+        VehicleKind::Train => "Train",
         VehicleKind::Horse => "Monture",
     }
 }

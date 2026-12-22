@@ -186,7 +186,7 @@ pub fn step_towing(
     let mut convoy = tow.map(|(trailers, hook)| {
         let convoy = Convoy::start(
             trailers,
-            &s.tows,
+            &s.land.tows,
             (s.position, q, hook),
             (s.velocity, q * spin),
             ground,
@@ -549,7 +549,7 @@ pub fn step_towing(
         n.position = position;
     }
     if let Some((convoy, _)) = &convoy {
-        convoy.finish(q, &mut n.tows);
+        convoy.finish(q, &mut n.land.tows);
     }
     n.velocity = velocity;
     let (yaw, pitch, roll) = q.to_euler(EulerRot::YXZ);

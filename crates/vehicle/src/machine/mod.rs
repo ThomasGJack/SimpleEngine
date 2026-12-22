@@ -4,12 +4,15 @@
 //! vaisseaux. Les voitures à quatre roues passent par [`crate::real`], plus détaillé.
 
 pub mod bench;
+mod land_bench;
 mod pilot;
 mod sim;
 
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
+use crate::land::Land;
+use crate::land::tracks::Track;
 use crate::params::VehicleKind;
 use crate::physics::GRAVITY;
 use crate::real::RealCarParams;
@@ -42,6 +45,8 @@ pub struct Built {
     pub fitted: Vec<Fitted>,
     /// Physique.
     pub core: Core,
+    /// Deux-roues, remorques, train, bras (phase 167).
+    pub land: Land,
 }
 
 impl PartialEq for Built {
@@ -144,6 +149,8 @@ pub enum Element {
     Thruster(Thruster),
     /// Roue.
     Wheel(Wheel),
+    /// Chenille.
+    Track(Track),
 }
 
 /// Surface portante.
@@ -477,9 +484,14 @@ impl Built {
     /// Vitesse de pointe approximative (m/s).
     #[must_use]
     pub fn top_speed(&self) -> f32 {
-        match &self.core {
+        let free = match &self.core {
             Core::Car(p) => p.top_speed(),
             Core::Machine(m) => m.top_speed(),
+        };
+        if self.land.limit > 0.0 {
+            free.min(self.land.limit)
+        } else {
+            free
         }
     }
 
@@ -569,6 +581,7 @@ impl Machine {
             .iter()
             .filter_map(|(at, _, e)| match e {
                 Element::Wheel(w) => Some(at.y - w.radius),
+                Element::Track(t) => Some(at.y - t.radius),
                 _ => None,
             })
             .fold(f32::MAX, f32::min);

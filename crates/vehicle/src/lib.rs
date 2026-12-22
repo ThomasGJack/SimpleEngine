@@ -48,6 +48,8 @@ pub use components::{
 pub use error::VehicleError;
 pub use file::{VEHICLE_TYPE_EXTENSION, VEHICLE_TYPE_VERSION, VehicleType, default_model_path};
 pub use ground::{Ground, GroundResource, Lake, SimpleGround, water_depth};
+pub use land::rail::{Rail, RailTrack, Rails};
+pub use land::{LandState, Rigging, ShownLand, VehicleUnit};
 pub use machine::Built;
 pub use net::{
     VehicleClient, VehicleControlHook, VehiclePredictionStats, install_net_server,

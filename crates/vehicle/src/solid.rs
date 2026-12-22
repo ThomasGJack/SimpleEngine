@@ -13,6 +13,7 @@ use se_physics::{
 
 use crate::components::Vehicle;
 use crate::ground::{Ground, GroundResource};
+use crate::land::rail::{Rail, Rails};
 use crate::params::{VehicleKind, VehicleParams};
 use crate::surface::Surface;
 
@@ -147,6 +148,10 @@ impl Ground for WorldGround<'_> {
         Vec2::new(out.x, out.z)
     }
 
+    fn rails(&self) -> &[std::sync::Arc<Rail>] {
+        self.world.get_resource::<Rails>().map_or(&[], |r| &r.0)
+    }
+
     fn sweep(&self, from: Vec3, delta: Vec3, radius: f32) -> Option<(f32, Vec3)> {
         let shape = ColliderShape3d::Sphere { radius };
         let at = from + Vec3::Y * (CLEARANCE + radius);
@@ -171,6 +176,7 @@ pub fn mass(kind: VehicleKind) -> f32 {
         VehicleKind::Helicopter => 1000.0,
         VehicleKind::Submarine => 24_000.0,
         VehicleKind::Spaceship => 5000.0,
+        VehicleKind::Train => 80_000.0,
     }
 }
 

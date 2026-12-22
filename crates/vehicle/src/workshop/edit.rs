@@ -42,7 +42,7 @@ pub fn model_path(design: &Design) -> String {
         }
     };
     eat(design.family.name().as_bytes());
-    for part in &design.parts {
+    for part in super::land::drawn(design) {
         eat(part.kind.name().as_bytes());
         eat(&[u8::from(part.mirror)]);
         for v in part.position.iter().chain(&part.rotation).chain(&part.size) {
@@ -63,6 +63,9 @@ pub fn model_path(design: &Design) -> String {
 /// Modèle `.glb` de `path` (`@atelier/…`), s'il a été vu dans ce programme.
 #[must_use]
 pub fn model_glb(path: &str) -> Option<Vec<u8>> {
+    if let Some(piece) = path.strip_prefix(crate::land::view::RAIL_PREFIX) {
+        return crate::land::view::rail_glb(path, piece);
+    }
     let shapes = SHAPES.lock().unwrap_or_else(PoisonError::into_inner);
     shapes.get(path).map(|design| super::glb(path, design))
 }
