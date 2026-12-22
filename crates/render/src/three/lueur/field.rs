@@ -33,6 +33,9 @@ pub struct MeshField {
     /// Un `u32` par voxel (x d'abord, puis y, puis z) : octets R, G, B (couleur de surface
     /// linéaire) et distance en quarts de voxel dans l'octet de poids fort.
     pub data: Vec<u32>,
+    /// Lumière émise par la surface la plus proche, un mot rgb9e5 par voxel ; vide si le modèle
+    /// n'éclaire pas (phase 121).
+    pub emission: Vec<u32>,
     /// Voxels touchés par la surface.
     pub surface_voxels: u32,
 }
@@ -50,6 +53,7 @@ impl MeshField {
         for mesh in &model.meshes {
             let material = model.materials.get(mesh.material);
             let base = material.map_or([0.8, 0.8, 0.8, 1.0], |m| m.base_color);
+            let emissive = material.map_or([0.0; 3], |m| m.emissive);
             let texture = material
                 .and_then(|m| m.base_color_texture)
                 .and_then(|t| model.images.get(t));
@@ -71,7 +75,7 @@ impl MeshField {
                     Vec2::from(v[1].uv),
                     Vec2::from(v[2].uv),
                 ];
-                voxels.add(p, |[c, a, b]| {
+                voxels.add(p, emissive, |[c, a, b]| {
                     let rgb = match texture {
                         Some(image) => sample_srgb(image, uv[0] * c + uv[1] * a + uv[2] * b),
                         None => [1.0; 3],
@@ -98,7 +102,7 @@ impl MeshField {
             .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))?;
         let mut voxels = Voxels::new(min, max);
         for t in triangles {
-            voxels.add(t.map(|v| v.0), |w| {
+            voxels.add(t.map(|v| v.0), [0.0; 3], |w| {
                 std::array::from_fn(|k| (0..3).map(|i| w[i] * t[i].1[k]).sum())
             });
         }
@@ -131,6 +135,8 @@ struct Voxels {
     dims: [u32; 3],
     /// Couleur accumulée par voxel touché (somme RGB, nombre d'échantillons).
     color: Vec<[f32; 4]>,
+    /// Lumière émise accumulée par voxel touché ; vide tant que rien n'émet.
+    emission: Vec<[f32; 4]>,
     /// Surface par voxel (en faces de voxel).
     area: Vec<f32>,
     /// Modèle bien plus mince qu'un voxel sur un axe (sol, dalle, panneau) : cet axe et la
@@ -162,6 +168,7 @@ impl Voxels {
             voxel,
             dims,
             color: vec![[0.0; 4]; count],
+            emission: Vec::new(),
             area: vec![0.0; count],
             thin,
         }
@@ -181,7 +188,12 @@ impl Voxels {
     }
 
     /// Ajoute un triangle ; `rgb` : couleur linéaire aux poids barycentriques donnés.
-    fn add(&mut self, p: [Vec3; 3], rgb: impl Fn([f32; 3]) -> [f32; 3]) {
+    /// `emissive` : lumière qu'il émet.
+    fn add(&mut self, p: [Vec3; 3], emissive: [f32; 3], rgb: impl Fn([f32; 3]) -> [f32; 3]) {
+        if emissive != [0.0; 3] && self.emission.is_empty() {
+            // Ce qui est déjà ajouté n'émet pas : il compte pour zéro dans la moyenne.
+            self.emission = self.color.iter().map(|c| [0.0, 0.0, 0.0, c[3]]).collect();
+        }
         let longest = (p[1] - p[0])
             .length()
             .max((p[2] - p[1]).length())
@@ -205,6 +217,12 @@ impl Voxels {
                     *sum += x;
                 }
                 cell[3] += 1.0;
+                if let Some(cell) = self.emission.get_mut(k) {
+                    for (sum, x) in cell.iter_mut().zip(emissive) {
+                        *sum += x;
+                    }
+                    cell[3] += 1.0;
+                }
                 self.area[k] += area;
             }
         }
@@ -215,6 +233,11 @@ impl Voxels {
         let dims = self.dims;
         if min_area > 0.0 && self.area.iter().any(|a| *a >= min_area) {
             for (cell, area) in self.color.iter_mut().zip(&self.area) {
+                if *area < min_area {
+                    *cell = [0.0; 4];
+                }
+            }
+            for (cell, area) in self.emission.iter_mut().zip(&self.area) {
                 if *area < min_area {
                     *cell = [0.0; 4];
                 }
@@ -258,9 +281,33 @@ impl Voxels {
             voxel: self.voxel,
             dims,
             data,
+            emission: if self.emission.is_empty() {
+                Vec::new()
+            } else {
+                nearest_colors(&self.emission, dims)
+                    .into_iter()
+                    .map(pack_rgb9e5)
+                    .collect()
+            },
             surface_voxels,
         })
     }
+}
+
+/// Couleur HDR en un mot (rgb9e5) : même code que `lueur_pack_rgb9e5` (common.wgsl).
+fn pack_rgb9e5(c: [f32; 3]) -> u32 {
+    let c = c.map(|v| v.clamp(0.0, 65408.0));
+    let max = c[0].max(c[1]).max(c[2]);
+    if max < 1e-7 {
+        return 0;
+    }
+    let mut exponent = (max.log2().floor() as i32 + 1).max(-16);
+    if (max * 2f32.powi(9 - exponent)).round() > 511.0 {
+        exponent += 1;
+    }
+    let scale = 2f32.powi(9 - exponent);
+    let [r, g, b] = c.map(|v| ((v * scale).round() as u32).min(511));
+    r | (g << 9) | (b << 18) | (((exponent + 15).clamp(0, 31) as u32) << 27)
 }
 
 fn to_u8(v: f32) -> u32 {

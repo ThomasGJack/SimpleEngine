@@ -127,10 +127,11 @@ impl TileExtent {
     /// Nombre de tuiles en X et en Z.
     #[must_use]
     pub fn size(self) -> (u32, u32) {
-        (
-            (self.max.x - self.min.x + 1).max(0) as u32,
-            (self.max.z - self.min.z + 1).max(0) as u32,
-        )
+        let side = |min: i32, max: i32| {
+            let count = i64::from(max) - i64::from(min) + 1;
+            u32::try_from(count.max(0)).unwrap_or(u32::MAX)
+        };
+        (side(self.min.x, self.max.x), side(self.min.z, self.max.z))
     }
 }
 

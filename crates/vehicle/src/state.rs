@@ -7,6 +7,7 @@ use se_ecs::{Transform3d, join_position, split_position};
 use serde::{Deserialize, Serialize};
 
 use crate::real::CarState;
+use crate::real::state::CAR_STATE_BYTES;
 
 /// Le véhicule touche le sol (ou l'eau pour un bateau).
 pub const FLAG_GROUNDED: u8 = 1;
@@ -23,6 +24,117 @@ fn is_zero(v: &Vec3) -> bool {
 
 fn is_new(car: &CarState) -> bool {
     *car == CarState::default()
+}
+
+/// Pièces d'un véhicule assemblé, au plus.
+pub const MAX_PARTS: usize = 32;
+
+/// État des pièces d'un véhicule assemblé (phase 166).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MachineState {
+    /// Vitesse de rotation (rad/s, repère du véhicule).
+    pub spin: Vec3,
+    /// Moment d'équilibrage tenu par le pilote automatique (N·m).
+    pub trim: Vec3,
+    /// Commande de poussée, qui suit la demande (−1 à 1).
+    pub gas: f32,
+    /// Remplissage des ballasts (0 à 1).
+    pub ballast: f32,
+    /// Part du carburant consommée (0 à 1).
+    pub used: f32,
+    /// Usage des pièces (s à pleine charge).
+    pub run: f32,
+    /// État de chaque pièce (%), dans l'ordre du véhicule assemblé.
+    pub health: [u8; MAX_PARTS],
+}
+
+impl Default for MachineState {
+    fn default() -> Self {
+        Self {
+            spin: Vec3::ZERO,
+            trim: Vec3::ZERO,
+            gas: 0.0,
+            ballast: 0.0,
+            used: 0.0,
+            run: 0.0,
+            health: [100; MAX_PARTS],
+        }
+    }
+}
+
+/// Place maximale d'un [`MachineState`] encodé (octets) : toujours moins que [`CarState`].
+const MACHINE_BYTES_MAX: usize = 6 + 10 * 4 + MAX_PARTS;
+const _: () = assert!(MACHINE_BYTES_MAX < CAR_STATE_BYTES);
+
+impl MachineState {
+    fn is_new(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Un paquet de conduite est limité à 255 octets : seules les valeurs non nulles et les
+    /// pièces abîmées voyagent, derrière deux masques.
+    fn encode(&self, out: &mut Vec<u8>) {
+        let (s, t) = (self.spin, self.trim);
+        let floats = [
+            s.x,
+            s.y,
+            s.z,
+            t.x,
+            t.y,
+            t.z,
+            self.gas,
+            self.ballast,
+            self.used,
+            self.run,
+        ];
+        let mut moving = 0u16;
+        for (i, f) in floats.iter().enumerate() {
+            // Au bit près : « −0 » voyage aussi.
+            moving |= u16::from(f.to_bits() != 0) << i;
+        }
+        let mut worn = 0u32;
+        for (i, h) in self.health.iter().enumerate() {
+            worn |= u32::from(*h != 100) << i;
+        }
+        out.extend_from_slice(&moving.to_le_bytes());
+        out.extend_from_slice(&worn.to_le_bytes());
+        for f in floats.iter().filter(|f| f.to_bits() != 0) {
+            out.extend_from_slice(&f.to_le_bytes());
+        }
+        out.extend(self.health.iter().filter(|h| **h != 100));
+    }
+
+    fn decode(bytes: &[u8]) -> Option<Self> {
+        let (moving, rest) = bytes.split_first_chunk::<2>()?;
+        let (worn, mut rest) = rest.split_first_chunk::<4>()?;
+        let (moving, worn) = (u16::from_le_bytes(*moving), u32::from_le_bytes(*worn));
+        let mut f = [0.0f32; 10];
+        for (i, v) in f.iter_mut().enumerate() {
+            if moving & (1 << i) != 0 {
+                let (word, after) = rest.split_first_chunk::<4>()?;
+                *v = f32::from_le_bytes(*word);
+                rest = after;
+            }
+        }
+        let mut health = [100u8; MAX_PARTS];
+        for (i, h) in health.iter_mut().enumerate() {
+            if worn & (1 << i) != 0 {
+                let (value, after) = rest.split_first()?;
+                *h = *value;
+                rest = after;
+            }
+        }
+        rest.is_empty().then_some(Self {
+            spin: Vec3::new(f[0], f[1], f[2]),
+            trim: Vec3::new(f[3], f[4], f[5]),
+            gas: f[6],
+            ballast: f[7],
+            used: f[8],
+            run: f[9],
+            health,
+        })
+    }
 }
 
 /// État dynamique : tout ce que la physique lit et écrit à chaque pas.
@@ -67,6 +179,9 @@ pub struct VehicleState {
     /// Reste de `position`, loin du centre du monde (phase 113, voir [`Self::exact`]).
     #[serde(skip_serializing_if = "is_zero")]
     pub fine: Vec3,
+    /// Pièces d'un véhicule assemblé.
+    #[serde(skip_serializing_if = "MachineState::is_new")]
+    pub machine: MachineState,
 }
 
 impl Default for VehicleState {
@@ -88,6 +203,7 @@ impl Default for VehicleState {
             last_buttons: 0,
             car: CarState::default(),
             fine: Vec3::ZERO,
+            machine: MachineState::default(),
         }
     }
 }
@@ -207,6 +323,9 @@ impl VehicleState {
         if !is_new(&self.car) {
             self.car.encode(&mut out);
         }
+        if !self.machine.is_new() {
+            self.machine.encode(&mut out);
+        }
         out
     }
 
@@ -228,10 +347,21 @@ impl VehicleState {
             fine = Vec3::new(read(rest, 0), read(rest, 1), read(rest, 2));
             extra = after;
         }
-        let car = if extra.is_empty() {
+        // La longueur dit ce qui suit : l'état d'une voiture est toujours le plus long.
+        let (car, machine) = if extra.len() < CAR_STATE_BYTES {
+            (&[][..], extra)
+        } else {
+            extra.split_at(CAR_STATE_BYTES)
+        };
+        let car = if car.is_empty() {
             CarState::default()
         } else {
-            CarState::decode(extra)?
+            CarState::decode(car)?
+        };
+        let machine = if machine.is_empty() {
+            MachineState::default()
+        } else {
+            MachineState::decode(machine)?
         };
         let f = |i: usize| read(bytes, i);
         let tail = &bytes[64..];
@@ -252,6 +382,7 @@ impl VehicleState {
             last_buttons: tail[2],
             car,
             fine,
+            machine,
         })
     }
 }
@@ -294,6 +425,38 @@ mod tests {
             far.transform(&Transform3d::IDENTITY).position(),
             far.exact()
         );
+        let mut m = s;
+        m.machine.spin = Vec3::new(0.1, 0.2, 0.3);
+        m.machine.health[3] = 42;
+        assert_eq!(VehicleState::decode(&m.encode()), Some(m));
+        m.car.rpm = 900.0;
+        assert_eq!(VehicleState::decode(&m.encode()), Some(m));
+        // Le pire cas tient dans un paquet : voiture au plein usage, toutes pièces abîmées ;
+        // ou machine sans roues, tous ses états en mouvement.
+        m.machine = MachineState {
+            used: 0.5,
+            run: 12.0,
+            health: [7; MAX_PARTS],
+            ..MachineState::default()
+        };
+        assert!(m.encode().len() <= se_net::CONTROL_STATE_MAX);
+        // Loin du centre aussi, avec le reste de la position.
+        let mut away = m;
+        away.set_exact(DVec3::new(100_000.001_25, 3.0, -99_999.123_4));
+        assert!(away.encode().len() <= se_net::CONTROL_STATE_MAX);
+        assert_eq!(VehicleState::decode(&away.encode()), Some(away));
+        assert_eq!(VehicleState::decode(&m.encode()), Some(m));
+        m.car = CarState::default();
+        m.machine.spin = Vec3::ONE;
+        m.machine.trim = Vec3::ONE;
+        m.machine.gas = 1.0;
+        m.machine.ballast = 1.0;
+        assert!(m.encode().len() <= se_net::CONTROL_STATE_MAX);
+        let mut away = m;
+        away.set_exact(DVec3::new(100_000.001_25, 3.0, -99_999.123_4));
+        assert!(away.encode().len() <= se_net::CONTROL_STATE_MAX);
+        assert_eq!(VehicleState::decode(&away.encode()), Some(away));
+        assert_eq!(VehicleState::decode(&m.encode()), Some(m));
         let t = s.transform(&Transform3d::IDENTITY);
         assert!((t.quat().dot(s.rotation()).abs() - 1.0).abs() < 1e-5);
     }

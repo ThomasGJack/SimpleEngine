@@ -12,14 +12,17 @@ use se_physics::{
     CharacterConfig, Collider, Collider3d, ColliderShape3d, GravityZones, Physics, Physics3d,
     QueryFilter3d,
 };
+use se_wind::WindField;
 
-use crate::{WalkConfig, face, from_state, intent, to_state, weighed};
+use crate::{WalkConfig, air_at, face, feet_of, from_state, intent, to_state, weighed};
 
 /// Mondes physiques prêtés à la prédiction le temps d'une mise à jour du réseau.
 #[derive(Default)]
 struct Shared {
     three: Option<Physics3d>,
     two: Option<Physics>,
+    /// Vent recalculé par le client.
+    wind: Option<WindField>,
     /// Entités miroir par identifiant réseau (plateformes).
     ids: HashMap<u32, Entity>,
     zones: GravityZones,
@@ -64,6 +67,7 @@ impl ClientCharacters {
             .get_resource::<GravityZones>()
             .cloned()
             .unwrap_or_default();
+        shared.wind = world.get_resource::<WindField>().cloned();
         shared.ids.clear();
         shared.ids.extend(ids);
     }
@@ -138,7 +142,7 @@ impl ClientWalker for Predictor {
         let mut shared = self.shared.lock().unwrap_or_else(PoisonError::into_inner);
         let shared = &mut *shared;
         let three_d = self.config.is_none_or(|c| c.three_d);
-        let intent = intent(input, speed, three_d);
+        let mut intent = intent(input, speed, three_d);
         let Some(config) = self.config.map(|c| c.character) else {
             pose.set_feet(pose.feet() + (intent.wish * dt).as_dvec3());
             face(pose, input);
@@ -170,6 +174,8 @@ impl ClientWalker for Predictor {
             if let (Some(ride), Some(entity)) = (ride, carrier) {
                 physics.place_exact(entity, ride.pose.feet());
             }
+            let place = feet_of(pose);
+            intent.air = air_at(shared.wind.as_ref(), &config, place, before.crouched);
             let (step, feet) =
                 physics.move_character_exact(&config, pose.feet(), &before, &intent, dt, None);
             pose.set_feet(feet);

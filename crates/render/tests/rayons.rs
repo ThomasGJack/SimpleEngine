@@ -65,6 +65,8 @@ fn settings(rt: bool) -> PostSettings {
     s.ssr.enabled = false;
     s.ssr.intensity = 1.0;
     s.ray_tracing.enabled = rt;
+    // Portée large : l'occlusion se mesure sur une zone de l'image, pas au ras du mur.
+    s.ray_tracing.ao_radius = 1.5;
     s
 }
 
@@ -171,10 +173,12 @@ fn ray_traced_reflections_ao_and_shadows_or_clean_fallback() {
         2,
     );
     save("off", &off);
+    // Assez d'images pour que la lumière rebondie (un rebond de plus par image) soit installée :
+    // les images suivantes se comparent alors entre elles.
     let on = settle(
         &mut renderer,
         &frame(&s.instances, settings(true), camera()),
-        12,
+        72,
     );
     save("on", &on);
     let stats = renderer.renderer_3d().unwrap().ray_tracing_stats().clone();
@@ -230,8 +234,9 @@ fn ray_traced_reflections_ao_and_shadows_or_clean_fallback() {
     let o_off = luma(mean(&without, open.0, open.1, open.2, open.3));
     let o_on = luma(mean(&on, open.0, open.1, open.2, open.3));
     println!("coin : sans AO {c_off:.1}, avec AO {c_on:.1} ; sol dégagé {o_off:.1} → {o_on:.1}");
+    // L'occlusion ne retire que la lumière rebondie : le soleil garde ses propres ombres.
     assert!(
-        c_on < c_off - 3.0,
+        c_on < c_off - 2.0,
         "l'AO RT doit assombrir le coin ({c_off} → {c_on})"
     );
     assert!(
@@ -570,4 +575,68 @@ fn far_scenery_waits_for_its_merge_outside_the_ray_structure() {
         moving > near && moving < near + 300,
         "{near} puis {moving} objets"
     );
+}
+
+/// L'ombre d'un poteau plus fine qu'un pixel se voit encore (elle sortait en tirets ou se
+/// perdait quand chaque pixel lançait ses rayons d'un seul point).
+#[test]
+fn a_shadow_thinner_than_a_pixel_is_not_lost() {
+    let (w, h) = (480_u32, 270_u32);
+    let Ok(mut renderer) = OffscreenRenderer::new(w, h) else {
+        eprintln!("pas de GPU : test ignoré");
+        return;
+    };
+    if !renderer.gpu().ray_tracing().ray_query {
+        eprintln!("GPU sans ray tracing : test ignoré");
+        return;
+    }
+    let ground = renderer
+        .load_model(&ModelData::plane(200.0, [0.9, 0.9, 0.9, 1.0]))
+        .unwrap();
+    let cube = renderer
+        .load_model(&ModelData::cube(1.0, [0.7; 4]))
+        .unwrap();
+    // Poteau de 5 cm à 15 m, hors champ à droite de son ombre.
+    let instances = [
+        ModelInstance::new(ground, Mat4::IDENTITY),
+        ModelInstance::new(
+            cube,
+            Mat4::from_translation(Vec3::new(6.0, 3.0, -6.0))
+                * Mat4::from_scale(Vec3::new(0.05, 6.0, 0.05)),
+        ),
+    ];
+    let camera = Camera3d::look_at(Vec3::new(0.0, 5.0, 8.0), Vec3::new(0.0, 0.0, -6.0));
+    let mut post = PostSettings::preset(Quality::High);
+    post.exposure.auto = false;
+    let mut shot = |instances: &[ModelInstance]| {
+        let mut f = Frame3d {
+            continuous: true,
+            ..frame(instances, post.clone(), camera)
+        };
+        f.light.direction = Vec3::new(-1.0, -0.8, 0.1).normalize();
+        settle(&mut renderer, &f, 12)
+    };
+    let empty = shot(&instances[..1]);
+    let image = shot(&instances);
+    save("poteau", &image);
+    // Colonnes traversées par l'ombre, entre la base du poteau et la moitié de sa longueur.
+    let column = |x: f32| {
+        let p = camera.view_projection(w as f32 / h as f32) * Vec3::new(x, 0.0, -6.0).extend(1.0);
+        ((p.x / p.w * 0.5 + 0.5) * w as f32) as u32
+    };
+    let (from, to) = (column(0.0), column(5.0));
+    assert!(to > from + 30, "{from}..{to}");
+    let level = |i: &ImageData, x: u32, y: u32| i32::from(i.rgba()[((y * w + x) * 4 + 1) as usize]);
+    let depth: Vec<i32> = (from..to)
+        .map(|x| {
+            (h / 2 - 40..h / 2 + 40)
+                .map(|y| level(&empty, x, y) - level(&image, x, y))
+                .max()
+                .unwrap()
+        })
+        .collect();
+    println!("assombrissement par colonne : {depth:?}");
+    // Un seul rayon par pixel, lancé d'un seul point : 1,0 en moyenne. Répartis : 3,0.
+    let mean = depth.iter().sum::<i32>() as f32 / depth.len() as f32;
+    assert!(mean > 2.0, "ombre perdue, moyenne {mean} : {depth:?}");
 }

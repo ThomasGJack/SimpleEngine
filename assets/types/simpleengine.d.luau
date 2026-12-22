@@ -156,6 +156,22 @@ declare liquid: {
     optics: (args: {liquid: string, angles: {number}?, meters: {number}?}) -> any,
 }
 
+-- Atelier de véhicules : créer, régler, réparer pièce par pièce
+declare vehicle: {
+    -- Crée un véhicule d'une phrase, d'un exemple ou de pièces, et le pose dans la scène.
+    create: (args: {text: string?, example: string?, family: string?, parts: any?, assist: number?, wear: number?, position: {number}?, yaw: number?, name: string?}) -> EntityId,
+    -- Noms des exemples de l'atelier : un ou plusieurs par famille de véhicule.
+    examples: () -> {string},
+    -- Masse (kg), vitesse, énergie restante (0 à 1) et état de chaque pièce (0 à 100).
+    state: (vehicle: EntityId) -> {family: string, mass: number, speed_kmh: number, energy_left: number, parts: {{name: string, kind: string, state: number}}},
+    -- Règle une pièce pendant la partie, ou en ajoute une (kind, size), et renvoie la masse du véhicule (kg).
+    set_part: (vehicle: EntityId, part: string, settings: any) -> number,
+    -- Retire une pièce et renvoie la masse du véhicule (kg).
+    remove_part: (vehicle: EntityId, part: string) -> number,
+    -- Répare une pièce, ou tout le véhicule et son plein, et renvoie les pièces réparées.
+    repair: (vehicle: EntityId, part: string?) -> {string},
+}
+
 -- Casse et corps mous : murs, vitres, caisses, objets déformables
 declare destruction: {
     -- Crée un objet cassable (wall, pane, floor, crate, vase, block), rend cassable un objet existant ou le répare. Sa résistance est celle de sa matière réelle.
@@ -212,6 +228,10 @@ declare ui: {
     get: (key: string) -> UiValue,
     -- Change la valeur d'un élément de l'écran du dessus.
     set: (key: string, value: UiValue) -> (),
+    -- Affiche la réplique d'un personnage en sous-titre, si le joueur les a gardés. Sans durée : le temps de la lire.
+    subtitle: (text: string, speaker: string?, seconds: number?) -> (),
+    -- Décrit un son important pour les joueurs qui n'entendent pas : montré si le joueur a demandé les légendes des sons.
+    caption: (text: string, seconds: number?) -> (),
 }
 
 -- Déplacement des personnages
@@ -342,6 +362,16 @@ declare input: {
     mouse_sensitivity: () -> number,
     -- Règle la sensibilité de la souris (0 à 10).
     set_mouse_sensitivity: (value: number) -> (),
+    -- Doigts posés sur l'écran, places de 0 à 1 depuis le coin en haut à gauche. Pour jouer, lier plutôt un geste à une action (« Touch:Tap », « Touch:SwipeLeft »…).
+    touches: () -> { { id: number, x: number, y: number } },
+    -- L'appareil a un gyroscope pour viser.
+    has_gyro: () -> boolean,
+    -- Réglages tactiles du joueur : scale, opacity, left_handed, look_sensitivity, invert_look_y, gyro (off, on, touching), gyro_sensitivity, places. Vide sans commandes tactiles.
+    touch_settings: () -> { [string]: any },
+    -- Change des réglages tactiles, gardés chez le joueur. `gyro = "touching"` vise au gyroscope tant qu'un doigt tient la zone de visée.
+    set_touch_settings: (changes: { [string]: any }) -> (),
+    -- Laisse le joueur déplacer ses boutons du doigt (true), puis garde leur place et reprend le jeu (false).
+    edit_touch: (editing: boolean) -> (),
 }
 
 -- Sons et musique

@@ -1,6 +1,7 @@
 //! Éclairage de la phase 20, côté CPU : lumières ponctuelles, cascades d'ombre du soleil,
 //! faces des ombres ponctuelles, grille de sondes de GI, et modèle jour / nuit.
 
+use super::lamp::LampShape;
 use glam::{DVec3, Mat4, Vec3};
 
 use super::Camera3d;
@@ -16,7 +17,8 @@ pub const MAX_CASCADES: usize = 4;
 /// Nombre maximal de sondes de GI.
 pub const MAX_GI_PROBES: u32 = 256;
 
-/// Lumière ponctuelle (ampoule, torche) : rayonne dans toutes les directions.
+/// Lampe : ampoule qui rayonne partout, ou projecteur, panneau, tube et profil mesuré selon
+/// `shape` (phase 121).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PointLight {
     /// Position dans le monde.
@@ -29,6 +31,11 @@ pub struct PointLight {
     pub range: f32,
     /// Ombres portées (cubemap d'ombre).
     pub shadows: bool,
+    /// Forme et orientation.
+    pub shape: LampShape,
+    /// Un objet lumineux montre déjà cette lampe dans la scène (panneau, tube) : l'image de
+    /// référence et « ultra » prennent sa lumière au lieu de celle-ci.
+    pub modelled: bool,
 }
 
 impl Default for PointLight {
@@ -39,6 +46,8 @@ impl Default for PointLight {
             intensity: 8.0,
             range: 8.0,
             shadows: true,
+            shape: LampShape::default(),
+            modelled: false,
         }
     }
 }
@@ -306,16 +315,14 @@ impl ProbeGrid {
         let extent = max - min;
         let mut spacing = spacing.max(0.5);
         loop {
-            let counts = [extent.x, extent.y, extent.z]
-                .map(|e| ((e / spacing).ceil() as u32 + 1).clamp(2, 16));
+            let counts =
+                [extent.x, extent.y, extent.z].map(|e| ((e / spacing).ceil() as u32).clamp(2, 16));
             if counts.iter().product::<u32>() <= MAX_GI_PROBES {
-                let step = Vec3::new(
-                    extent.x / (counts[0] - 1) as f32,
-                    extent.y / (counts[1] - 1) as f32,
-                    extent.z / (counts[2] - 1) as f32,
-                );
+                let step = extent / Vec3::from(counts.map(|c| c as f32));
+                // Au centre des cellules : posées sur les bords, les sondes d'une pièce fermée
+                // seraient toutes dans ses murs ou dehors.
                 return Self {
-                    origin: min,
+                    origin: min + step * 0.5,
                     spacing: step,
                     counts,
                 };
@@ -440,8 +447,9 @@ mod tests {
         let g = ProbeGrid::fit(Vec3::splat(-100.0), Vec3::splat(100.0), 1.0);
         assert!(g.len() <= MAX_GI_PROBES && g.len() >= 8);
         let last = g.position(g.len() - 1);
+        let edge = last + g.spacing * 0.5;
         assert!(
-            (last - Vec3::new(100.0, 101.0, 100.0)).length() < 1e-3,
+            (edge - Vec3::new(100.0, 101.0, 100.0)).length() < 1e-3,
             "{last}"
         );
     }

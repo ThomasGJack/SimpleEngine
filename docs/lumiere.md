@@ -5,7 +5,7 @@ SimpleEngine calcule chaque image de deux façons :
 - le **rendu temps réel**, celui du jeu, plein de raccourcis pour tenir 60 images par seconde ;
 - l'**image de référence**, calculée par path tracing : des milliers de chemins de lumière par pixel, sans raccourci artistique.
 
-La référence dit ce que la lumière doit donner. Un outil compare les deux et montre où le temps réel se trompe (phase 149). Les défauts listés plus bas se corrigent dans la phase 121.
+La référence dit ce que la lumière doit donner. Un outil compare les deux et montre où le temps réel se trompe (phase 149). La phase 121 a corrigé les défauts trouvés ; ils sont listés plus bas avec ce qu'il en reste.
 
 ## Comparer une scène
 
@@ -61,25 +61,45 @@ Les formules de matériau sont **les mêmes** que celles du temps réel : un seu
 - Reflet d'une lampe ou du soleil vu après un rebond mat : flouté (rugosité 0,35 au moins), sans perte d'énergie. Sans cela, l'image se couvre de points blancs.
 - Objets Maille : maillage simplifié utilisé pour les rayons, avec une couleur moyenne.
 
+## Lampes et unités
+
+Composant `PointLight`, outil MCP `light_add` :
+
+| `kind` | Lampe | Réglages propres |
+|---|---|---|
+| `point` | Ampoule sans direction | `ies` pour un luminaire mesuré |
+| `spot` | Projecteur, phare, lampe torche | `angle` (demi-angle du cône), `blend` (douceur du bord) |
+| `panel` | Dalle, écran, enseigne plate | `size` [largeur, hauteur] |
+| `tube` | Néon | `size` [longueur, diamètre] |
+
+L'avant d'une lampe est son axe −Z ; un tube suit son axe X. `visible` montre la surface lumineuse d'un panneau ou d'un tube.
+
+- `lumens` : le flux écrit sur l'emballage. Une ampoule de salon donne environ 800 lm, un phare 1 000 à 1 500 lm, un tube de 1,2 m 2 500 lm. Sans `lumens`, `intensity` garde le réglage libre d'avant (1 = 100 candelas).
+- `lux` sur le soleil : 100 000 en plein midi, 400 au lever du jour.
+- `ies` : fichier photométrique du fabricant, posé dans les assets (exemple : `assets/lights/applique.ies`). Le flux vient du fichier si `lumens` est absent.
+
+Mesuré par `crates/render/tests/lampes.rs` : projecteur à 1,9 % de la référence, panneau et tube à 4 % sur un sol mat, profil IES à 0,1 %, lumens et lux à 1 %.
+
 ## Scènes d'essai
 
-Six scènes dans `assets/scenes/lumiere/`, à ouvrir avec `load_scene` : `piece_fermee`, `miroir`, `metal_rugueux`, `verre`, `rue_mouillee_nuit`, `exterieur_soleil`. Une septième, `piece_noire`, est la pièce fermée sans sa lampe, en plein soleil dehors : tout ce qui s'y voit est une fuite de lumière.
+Huit scènes dans `assets/scenes/lumiere/`, à ouvrir avec `load_scene` : `piece_fermee`, `miroir`, `metal_rugueux`, `verre`, `rue_mouillee_nuit`, `exterieur_soleil`, `salle_lampes` (une lampe de chaque type). `piece_noire` est la pièce fermée sans sa lampe, en plein soleil dehors : tout ce qui s'y voit est une fuite de lumière.
 
 ### Écarts mesurés
 
-RTX 5070 Ti, 960 × 540, 2048 échantillons par pixel. Écart perceptuel moyen par préréglage, et luminosité en « high ».
+Écart moyen à la référence (0 : identique), image de 90 lignes, 256 rayons par pixel en ultra et 64 en haute. Sur une image aussi petite, une lampe plus fine qu'un pixel pèse lourd : les mêmes scènes en 270 lignes sont données à part.
 
-| Scène | low | medium | high | ultra | Luminosité |
-|---|---|---|---|---|---|
-| `piece_fermee` | 0,781 | 0,941 | 0,934 | 0,926 | ×0,09 |
-| `miroir` | 0,238 | 0,203 | 0,225 | 0,231 | ×0,81 |
-| `metal_rugueux` | 0,196 | 0,196 | 0,220 | 0,215 | ×0,85 |
-| `verre` | 0,282 | 0,227 | 0,254 | 0,263 | ×0,85 |
-| `rue_mouillee_nuit` | 0,431 | 0,407 | 0,382 | 0,375 | ×0,66 |
-| `exterieur_soleil` | 0,431 | 0,234 | 0,225 | 0,227 | ×1,05 |
-| `piece_noire` (512 échantillons) | 0,951 | 0,264 | 0,242 | 0,264 | ×9,6 |
+| Scène | Haute | Ultra | Ultra, 270 lignes |
+|---|---|---|---|
+| Pièce noire | 0,000 | 0,000 | |
+| Pièce fermée | 0,191 | 0,048 | |
+| Miroir | 0,117 | 0,042 | |
+| Métal rugueux | 0,115 | 0,046 | |
+| Verre | 0,142 | 0,032 | |
+| Extérieur | 0,107 | 0,053 | 0,039 |
+| Salle des lampes | 0,150 | 0,086 | 0,075 |
+| Rue mouillée de nuit | 0,375 | 0,117 | |
 
-Les préréglages légers ne sont pas toujours plus faux : l'occlusion et les reflets des préréglages « high » et « ultra » portent eux-mêmes des défauts (n° 2 à 4). Aucune scène ne passe encore sous 0,05, l'objectif de la phase 121. La référence de `piece_noire` est entièrement noire : tout son écart est une fuite, énorme en « low » (défaut n° 9).
+La salle des lampes et la rue de nuit restent au-dessus de l'objectif de 0,05. Ce qui manque : le halo des lampes très fines, et 2 à 6 % de lumière que le débruitage écarte autour des petites sources.
 
 Pour refaire le tableau :
 
@@ -89,25 +109,23 @@ SE_SHOT_DIR=captures SE_PRESETS=low,medium,high,ultra SE_SAMPLES=2048 SE_HEIGHT=
 
 `SE_SCENE` limite à une scène. `SE_OVERRIDE='{"ssao": {"enabled": false}}'` coupe un effet, pour savoir de quoi vient un écart.
 
-## Défauts du temps réel et leurs causes
+## Défauts trouvés par la phase 149 et corrections
 
-Classés par importance. « Vérifié » : l'effet a été coupé, ou la valeur lue sur les deux images.
-
-| # | Défaut | Où le voir | Cause | Vérification |
+| # | Défaut | Cause | Correction (phase 121) | Reste |
 |---|---|---|---|---|
-| 1 | Un objet lumineux n'éclaire rien autour de lui | Pièce fermée environ dix fois trop sombre, façades de la rue | Lueur ne connaît pas l'émission des matériaux : son cache de surface ne garde que la couleur et la lumière reçue du soleil et des lampes (`lueur/lueur.wgsl`) | Aucune émission dans les shaders de Lueur ; seul le halo (bloom) apparaît autour du panneau |
-| 2 | Reflets faux dans les miroirs : objets en double, décalés ou à la mauvaise taille | Miroir | Le reflet tracé n'est mélangé qu'à 25 % quand on regarde une surface de face (`mix(fresnel, 1, 0.25)` dans `post/lighting.wgsl`, avec un F0 fixe de 0,04). Le reste vient de la sonde de réflexion, prise depuis un seul point | Couper les reflets tracés change l'écart de 0,002 seulement ; couper la sonde le réduit |
-| 3 | Reflet identique sur tous les matériaux, sans la teinte du métal | Métal rugueux, vitres | Le G-buffer ne garde ni F0 ni couleur : au-dessous de 0,6 de rugosité, tout reçoit au moins 25 % de reflet non teinté | Lecture du code |
-| 4 | Ombres trop noires au pied des objets | Sous les boules : 0,3 fois la référence | L'occlusion ambiante multiplie toute l'image, lumière directe comprise, et s'ajoute à Lueur qui compte déjà cette ombre | Sans occlusion : 0,75 fois la référence, et l'écart de la scène passe de 0,233 à 0,184 |
-| 5 | Ombres sans bleu dehors, sol trop jaune | Extérieur au soleil : le bleu de l'ombre vaut 0,47 fois la référence | Lueur prend la couleur du brouillard pour tout le ciel, au lieu du ciel lui-même | Valeurs lues sur les deux images |
-| 6 | Ombre opaque sous le verre | Boule de verre : 0,15 fois la référence | La carte d'ombre et les rayons d'ombre traitent le verre comme un mur | Valeurs lues sur les deux images |
-| 7 | Verre sans réfraction : l'objet derrière reste droit | Boule de verre | Le verre est dessiné par transparence simple | Visible sur les images |
-| 8 | Reflets qui montrent un ciel inventé et des objets sans lampes | Vitres de la maison, sol mouillé | Un rayon de reflet qui sort de l'écran est éclairé par un ciel approché (`sky()` de `hybrid.wgsl`), sans lampes ponctuelles ni objets lumineux | Lecture du code |
-| 9 | Fuite de lumière : une pièce fermée et éteinte n'est pas noire | Pièce noire | Avec Lueur, la part fixe de `ambient` ajoutée partout (5 %). Sans Lueur, la lumière traverse aussi les murs : `ambient` compte pour 15 % et les sondes de GI prennent la lumière du dehors | Avec Lueur et `ambient` à zéro : noir parfait. Sans Lueur et `ambient` à zéro : la pièce reste très claire |
-| 10 | Ombres des lampes à bord net, un peu décollées | Miroir, métal rugueux | Lampe sans taille, carte d'ombre par face de cube avec un décalage fixe | Lecture du code |
-| 11 | Lampe coupée à sa portée | Lampes à faible `range` | Fenêtre d'extinction voulue, pour ne calculer que les lampes proches | Formule ; moins de 1 % jusqu'au quart de la portée |
-| 12 | Foule, massifs et Maille : matériau plus simple | Hors des scènes d'essai | Ces rendus ont leur propre éclairage au lieu de `brdf.wgsl` | Lecture du code |
-| 13 | Un métal reflète sa propre couleur | Un cube d'or seul dans la scène, en « medium » et plus : bleu à 0,25 au lieu de 0,40 | Sans position choisie, la sonde de réflexion se pose au milieu de la scène (`renderer/lights.rs`), donc parfois dans un objet, dont elle photographie l'intérieur | Un petit objet lointain, qui déplace le milieu de la scène, rend la bonne valeur (0,394). Test ignoré `metals_show_their_true_colour_in_high_quality` |
+| 1 | Un objet lumineux n'éclairait rien autour de lui | Lueur ne connaissait pas l'émission des matériaux | Émission par objet, lue au point touché par chaque rayon | |
+| 2 | Reflets en double, décalés ou à la mauvaise taille | Reflet mélangé à 25 %, par-dessus celui de la sonde | Le reflet vient des rayons ou de la sonde, jamais des deux | |
+| 3 | Reflet sans la teinte du métal | Matériau absent du G-buffer | Part réfléchie par la surface gardée pour chaque pixel | |
+| 4 | Ombres trop noires au pied des objets | L'occlusion assombrissait aussi la lumière directe | Elle ne touche que la lumière indirecte | |
+| 5 | Ombres sans bleu dehors | Lueur prenait la couleur du brouillard pour tout le ciel | Vrai ciel, vu par les rayons | |
+| 6 | Ombre opaque sous le verre | Verre traité comme un mur | La lumière traverse et prend la teinte du verre, avec ou sans ray tracing | Pas de caustique ; sans ray tracing, la lumière des lampes (pas celle du soleil) traverse le verre sans teinte |
+| 7 | Verre sans réfraction | Transparence simple | Réfraction exacte en « ultra » | Dans les autres préréglages, le fond prend la bonne teinte, mais n'est pas dévié |
+| 8 | Ciel inventé et objets sans lampes dans les reflets | Éclairage approché au point touché | Ciel, lampes, objets lumineux et Lueur au point touché | Objets animés absents des reflets par rayons |
+| 9 | Une pièce fermée et éteinte n'était pas noire | Part fixe de `ambient`, sondes à travers les murs | Plus de part fixe ; une sonde sait à quelle distance est le mur | Le préréglage bas garde une ambiance uniforme. Sans Lueur, une fuite huit fois plus faible qu'avant reste possible |
+| 10 | Ombres des lampes à bord net | Lampe sans taille | Panneaux et tubes ont une taille ; ombre douce en « ultra » | Dans les autres préréglages, leur ombre part du centre de la lampe |
+| 11 | Lampe coupée à sa portée | Voulu, pour le coût | Une lampe en lumens reçoit une portée où elle ne donne plus que 1 lux | Portée courte choisie à la main |
+| 12 | Foule, massifs et Maille : matériau plus simple | Éclairages séparés | La foule suit le même éclairage que les objets | Massifs et Maille gardent un matériau simplifié |
+| 13 | Un métal reflétait sa propre couleur | Sonde de réflexion posée dans un objet | La sonde cherche seule une place libre | |
 
 ## Coût
 

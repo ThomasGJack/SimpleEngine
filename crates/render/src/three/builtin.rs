@@ -40,56 +40,50 @@ impl ModelData {
             "@cube" => Some(Self::cube(1.0, [0.8, 0.8, 0.8, 1.0])),
             "@plan" => Some(Self::plane(1.0, [0.8, 0.8, 0.8, 1.0])),
             "@sphere" => Some(Self::sphere(1.0, [0.8, 0.8, 0.8, 1.0])),
-            "@cylindre" => Some(Self::tapered("@cylindre", 0.5)),
-            "@cone" => Some(Self::tapered("@cone", 0.0)),
+            "@cylindre" => Some(Self::cylinder(0.5, 1.0, 48, [0.8, 0.8, 0.8, 1.0])),
+            "@cone" => Some(Self::cone()),
             "@planete_bleue" => Some(super::planet::planet(name, true)),
             "@planete_grise" => Some(super::planet::planet(name, false)),
             _ => furniture::furniture(name),
         }
     }
 
-    /// Cylindre ou cône de 1 m de haut et de diamètre, centré sur l'origine, faces fermées.
-    fn tapered(name: &str, top: f32) -> Self {
-        const SIDES: u32 = 48;
-        let mut mesh = MeshData::empty(&name[1..], 0);
-        mesh.add_cone(Vec3::NEG_Y * 0.5, 0.5, top, 1.0, SIDES);
-        for (y, radius, up) in [(-0.5, 0.5, -1.0f32), (0.5, top, 1.0)] {
-            if radius <= 0.0 {
-                continue;
-            }
-            let center = mesh.vertices.len() as u32;
-            let mut point = |x: f32, z: f32| {
-                mesh.vertices.push(Vertex3d {
-                    position: [x * radius, y, z * radius],
-                    normal: [0.0, up, 0.0],
-                    uv: [x * 0.5 + 0.5, z * 0.5 + 0.5],
-                });
-            };
-            point(0.0, 0.0);
-            for i in 0..=SIDES {
-                let (s, c) = (i as f32 / SIDES as f32 * TAU).sin_cos();
-                point(c, s);
-            }
-            for i in 1..=SIDES {
-                let (a, b) = if up > 0.0 { (i + 1, i) } else { (i, i + 1) };
-                mesh.indices.extend([center, center + a, center + b]);
-            }
-        }
-        Self::single_mesh(name, mesh, [0.8, 0.8, 0.8, 1.0])
+    /// Cône de 1 m de haut et de diamètre, centré sur l'origine, pointe en haut.
+    fn cone() -> Self {
+        let mut mesh = MeshData::empty("cone", 0);
+        mesh.add_cone(Vec3::NEG_Y * 0.5, 0.5, 0.0, 1.0, 48);
+        Self::single("@cone", mesh.vertices, mesh.indices, [0.8, 0.8, 0.8, 1.0])
     }
 
-    fn single_mesh(name: &str, mesh: MeshData, color: [f32; 4]) -> Self {
-        Self {
-            origin: name.to_owned(),
-            meshes: vec![mesh],
-            materials: vec![MaterialData {
-                name: name.to_owned(),
-                base_color: color,
-                ..MaterialData::default()
-            }],
-            images: Vec::new(),
-            skeleton: super::Skeleton::default(),
+    /// Cylindre vertical fermé, centré sur l'origine.
+    #[must_use]
+    pub fn cylinder(radius: f32, height: f32, sides: u32, color: [f32; 4]) -> Self {
+        let sides = sides.max(3);
+        let mut mesh = MeshData::empty("cylindre", 0);
+        let base = Vec3::new(0.0, -height * 0.5, 0.0);
+        mesh.add_cone(base, radius, radius, height, sides);
+        // `add_cone` ne ferme que le bas : le haut, tourné vers +Y.
+        let center = mesh.vertices.len() as u32;
+        mesh.vertices.push(Vertex3d {
+            position: [0.0, height * 0.5, 0.0],
+            normal: [0.0, 1.0, 0.0],
+            uv: [0.5, 0.5],
+        });
+        for i in 0..=sides {
+            let (s, c) = (i as f32 / sides as f32 * TAU).sin_cos();
+            for (normal, y) in [(1.0, height * 0.5), (-1.0, -height * 0.5)] {
+                mesh.vertices.push(Vertex3d {
+                    position: [c * radius, y, s * radius],
+                    normal: [0.0, normal, 0.0],
+                    uv: [0.5 + 0.5 * c, 0.5 + 0.5 * s],
+                });
+            }
         }
+        for i in 0..sides {
+            let a = center + 1 + i * 2;
+            mesh.indices.extend([center, a + 2, a]);
+        }
+        Self::single("@cylindre", mesh.vertices, mesh.indices, color)
     }
 
     /// Sapin low-poly d'environ 8 m : tronc + trois cônes de feuillage.

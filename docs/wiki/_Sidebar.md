@@ -13,6 +13,7 @@
 - [Jeu de plateforme 2D](Tutoriel-jeu-de-plateforme-2D)
 - [Aventure 3D](Tutoriel-aventure-3D)
 - [Jeu de voiture](Tutoriel-jeu-de-voiture)
+- [Atelier de véhicules](Atelier-de-vehicules)
 - [Voitures réalistes](Voitures-realistes)
 - [Vaisseaux spatiaux](Vaisseaux-spatiaux)
 - [Arène multijoueur](Tutoriel-arene-multijoueur)

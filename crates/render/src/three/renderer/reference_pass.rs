@@ -32,6 +32,7 @@ impl Renderer3d {
                 else {
                     return Err(format!("modèle Maille {} sans maillage", placed.model));
                 };
+                let [r, g, b] = placed.material.color;
                 list.push(SceneInstance {
                     mesh: SceneMesh {
                         key: (placed.model, placed.mesh),
@@ -39,7 +40,7 @@ impl Renderer3d {
                         indices,
                         texture: None,
                         surface: MeshSurface {
-                            base_color: placed.color,
+                            base_color: [r, g, b, 1.0],
                             metallic: 0.0,
                             roughness: 0.9,
                             emissive: [0.0; 3],
@@ -50,6 +51,8 @@ impl Renderer3d {
                     tint: [1.0; 4],
                     material: None,
                     transparent: false,
+                    approximate: true,
+                    lamp: false,
                     radius: 0.0,
                 });
                 continue;
@@ -82,7 +85,12 @@ impl Renderer3d {
                     .as_ref()
                     .filter(|m| !m.keep_model_color)
                     .map(OverrideGpu::from),
-                transparent: placed.transparent,
+                transparent: placed.through,
+                lamp: placed.lamp,
+                approximate: instance
+                    .material
+                    .as_ref()
+                    .is_some_and(|m| !m.matches_reference()),
                 radius: model.radius
                     * placed
                         .transform
@@ -118,16 +126,16 @@ impl Renderer3d {
         reference.prepare(
             gpu,
             encoder,
-            &list,
+            (&list, rt.tracer.revision()),
             &SceneLight {
                 sun: frame.light,
                 sun_degrees,
                 points: frame.point_lights,
+                profiles: &self.light_profiles,
                 background,
                 snow: frame.sky.map_or(0.0, |s| s.snow_cover),
-                time: frame.time,
             },
-            rt.tracer.revision(),
+            &mut rt.sky,
         )
     }
 

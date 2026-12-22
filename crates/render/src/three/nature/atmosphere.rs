@@ -9,7 +9,11 @@ const BETA_R: Vec3 = Vec3::new(5.8e-6, 13.5e-6, 33.1e-6);
 const BETA_M: f32 = 21e-6;
 const H_R: f32 = 7994.0;
 const H_M: f32 = 1200.0;
-pub(super) const SUN_POWER: f32 = 22.0;
+/// Soleil au-dessus de l'atmosphère, dans l'échelle des lumières du moteur.
+pub(super) const SUN_INTENSITY: f32 = 3.4;
+/// Le calcul ne suit qu'une diffusion ; les suivantes doublent à peu près la lumière. Le ciel
+/// affiché est ainsi celui qui éclaire la scène. Même valeur dans `common.wgsl`.
+const SUN_POWER: f32 = 2.0 * SUN_INTENSITY;
 
 fn ray_sphere_exit(ro: Vec3, rd: Vec3, r: f32) -> f32 {
     let b = ro.dot(rd);

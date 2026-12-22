@@ -77,6 +77,7 @@ impl Stage {
                 place,
                 &mut physics,
                 self.entity,
+                Vec3::ZERO,
                 DT,
             )
         });
@@ -228,6 +229,16 @@ fn airborne_body_follows_gravity_within_two_percent() {
 
 #[test]
 fn falls_down_furnished_stairs_and_gets_up() {
+    tumble_down_stairs(DVec3::ZERO);
+}
+
+/// Phase 113 : à 100 km du centre, il se relève aussi à l'écart des murs et des meubles.
+#[test]
+fn gets_up_clear_of_walls_a_hundred_kilometres_away() {
+    tumble_down_stairs(DVec3::new(98.0 * 1024.0, 0.0, -98.0 * 1024.0));
+}
+
+fn tumble_down_stairs(origin: DVec3) {
     // Trois sens de départ (de face, de dos, de côté) et des poussées variées.
     let mut cases = Vec::new();
     for yaw in [0.0f32, 180.0, 90.0] {
@@ -239,7 +250,7 @@ fn falls_down_furnished_stairs_and_gets_up() {
     }
     let mut failures = Vec::new();
     for (n, (yaw, push)) in cases.into_iter().enumerate() {
-        let mut s = furnished_stairs(DVec3::ZERO);
+        let mut s = furnished_stairs(origin);
         s.yaw = yaw;
         let mut states = Vec::new();
         let mut worst = (0.0f32, String::new());

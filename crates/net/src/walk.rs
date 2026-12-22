@@ -35,6 +35,8 @@ pub struct WalkState {
     pub floor: Option<f32>,
     /// Sol porteur en mouvement : entité réseau et vitesse (m/s).
     pub ride: Option<(u32, Vec3)>,
+    /// Vitesse horizontale donnée par le vent (m/s).
+    pub blown: Vec3,
 }
 
 const GROUNDED: u8 = 1;
@@ -44,6 +46,7 @@ const SETTLED: u8 = 8;
 const FALLING: u8 = 16;
 const FLOOR: u8 = 32;
 const RIDE: u8 = 64;
+const BLOWN: u8 = 128;
 
 impl WalkState {
     /// Debout sur un sol immobile : l'état ordinaire, qui ne voyage pas.
@@ -55,9 +58,10 @@ impl WalkState {
         settled: true,
         floor: None,
         ride: None,
+        blown: Vec3::ZERO,
     };
 
-    /// Octets de l'état (1 à 25), nombres en pleine précision.
+    /// Octets de l'état (1 à 33), nombres en pleine précision.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut flags = 0;
@@ -69,6 +73,7 @@ impl WalkState {
             (self.vertical_speed != 0.0, FALLING),
             (self.floor.is_some(), FLOOR),
             (self.ride.is_some(), RIDE),
+            (self.blown != Vec3::ZERO, BLOWN),
         ] {
             if on {
                 flags |= bit;
@@ -86,6 +91,10 @@ impl WalkState {
             for x in v.to_array() {
                 out.extend(x.to_le_bytes());
             }
+        }
+        if self.blown != Vec3::ZERO {
+            out.extend(self.blown.x.to_le_bytes());
+            out.extend(self.blown.z.to_le_bytes());
         }
         out
     }
@@ -118,6 +127,10 @@ impl WalkState {
             let id = u32::from_le_bytes(word()?);
             let mut number = || word().map(f32::from_le_bytes).filter(|x| x.is_finite());
             state.ride = Some((id, Vec3::new(number()?, number()?, number()?)));
+        }
+        if has(BLOWN) {
+            let mut number = || word().map(f32::from_le_bytes).filter(|x| x.is_finite());
+            state.blown = Vec3::new(number()?, 0.0, number()?);
         }
         rest.is_empty().then_some(state)
     }
@@ -292,6 +305,7 @@ mod tests {
                 settled: true,
                 floor: Some(1.5),
                 ride: Some((77, Vec3::new(1.0, -2.0, 0.5))),
+                blown: Vec3::new(0.5, 0.0, -1.25),
                 ..WalkState::default()
             },
         ];

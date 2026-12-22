@@ -591,6 +591,13 @@ def export(rig, obj, path):
 # Ajustement des vêtements à la carrure (échelle 0,86 / 1,16 ; corpulence = +28 % radial).
 FIT = {"corps_mince": -0.45, "corps_costaud": 0.62}
 
+# Pièces souples, que le vent soulève : hauteur attachée sous le haut (m), masse (kg/m²).
+SOFT = {
+    "cheveux_longs": {"pin_height": 0.2, "density": 0.8, "stretch": 100.0, "friction": 0.4},
+    "bas_jupe": {"pin_height": 0.13, "density": 0.2},
+    "cape_longue": {"pin_height": 0.03, "density": 0.3},
+}
+
 catalog = {"version": 1, "skeleton_bones": list(BONES), "parts": []}
 for slot, part_id, tags, factory in PARTS:
     reset()
@@ -606,6 +613,8 @@ for slot, part_id, tags, factory in PARTS:
     if part_id in FIT:
         # Vêtements taillés pour « corps_moyen » : morph ajouté aux autres pièces.
         entry["fit"] = {"corpulence": FIT[part_id]}
+    if part_id in SOFT:
+        entry["soft"] = SOFT[part_id]
     catalog["parts"].append(entry)
     print(f"exporté : {rel} ({len(obj.data.vertices)} sommets, morphs : {morphs})")
 

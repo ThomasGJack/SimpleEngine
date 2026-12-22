@@ -229,6 +229,10 @@ cpal = "0.18"
 kira = { version = "0.12", default-features = false, features = ["ogg", "vorbis", "wav", "pcm"] }
 taffy = { version = "0.17", default-features = false, features = ["std", "taffy_tree", "flexbox", "block_layout", "content_size"] }
 ab_glyph = "0.2"
+# Mise en forme de toutes les écritures (arabe, hébreu, hindi…), sens de lecture et coupure des
+# lignes. 0.13 : mêmes HarfRust et Skrifa que l'éditeur (egui), rien en double.
+parley = { version = "0.13", default-features = false, features = ["std"] }
+unicode-segmentation = "1.14"
 
 # Installeur SimpleEngine : fenêtre en rendu logiciel (aucun GPU requis pour installer)
 softbuffer = "0.4"
@@ -278,6 +282,17 @@ getrandom = "0.2"
 # Phase 107 : dans le serveur et les règles d'argent et d'objets, un dépassement d'entier
 # s'arrête au lieu de donner en silence un montant faux. Les calculs prévus passent par
 # `checked_*` / `saturating_*` ; ceci est le dernier filet. `dist` en hérite.
+# Phase 113 : le calcul de la physique tient dans ces crates ; compilés d'un seul tenant, comme
+# dans `dist`, ils vont plus vite.
+[profile.release.package.rapier3d-f64]
+codegen-units = 1
+
+[profile.release.package.parry3d-f64]
+codegen-units = 1
+
+[profile.release.package.se_physics]
+codegen-units = 1
+
 [profile.release.package.se_gameplay]
 overflow-checks = true
 
@@ -364,6 +379,12 @@ opt-level = 2
 # Jeux de voiture (phase 171) : maillage du terrain, textures et essais du circuit.
 [profile.dev.package.se_race]
 opt-level = 2
+
+# Phase 143 : en debug, ce crate écrit une ligne par mot japonais ou chinois mesuré (« No
+# segmentation model » : les dictionnaires, inutiles ici, ne sont pas embarqués).
+[profile.dev.package.icu_provider]
+opt-level = 2
+debug-assertions = false
 
 [workspace.lints.rust]
 unsafe_code = "deny"

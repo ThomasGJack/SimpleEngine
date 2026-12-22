@@ -6,6 +6,7 @@
 //! lumière que renvoie le reflet simple, selon l'angle et la rugosité.
 
 use super::brdf_table::BRDF_TABLE;
+use super::lamp::{LAMP_AREA_WGSL, LAMP_WGSL};
 
 /// Formules de matériau (WGSL).
 pub(crate) const BRDF_WGSL: &str = include_str!("brdf.wgsl");
@@ -20,7 +21,11 @@ pub(crate) const PATTERN_WGSL: &str = include_str!("pattern.wgsl");
 pub(crate) fn material_source() -> String {
     include_str!("pbr.wgsl")
         .replacen("//#override", OVERRIDE_WGSL, 1)
-        .replacen("//#brdf", &format!("{BRDF_WGSL}\n{FALLOFF_WGSL}"), 1)
+        .replacen(
+            "//#brdf",
+            &format!("{BRDF_WGSL}\n{FALLOFF_WGSL}\n{LAMP_WGSL}\n{LAMP_AREA_WGSL}"),
+            1,
+        )
         .replacen("//#pattern", PATTERN_WGSL, 1)
 }
 

@@ -40,9 +40,9 @@ fn forward(yaw: f32) -> Vec2 {
 
 /// Centre de gravité devant la position du véhicule (m).
 fn balance(params: &VehicleParams) -> f32 {
-    match params {
-        VehicleParams::RealCar(p) => p.wheelbase * (p.front_weight - 0.5),
-        _ => 0.0,
+    match params.real_car() {
+        Some(p) => p.wheelbase * (p.front_weight - 0.5),
+        None => params.built().map_or(0.0, |b| -b.center().z),
     }
 }
 
@@ -62,12 +62,12 @@ impl Body {
     /// Corps d'un véhicule.
     #[must_use]
     pub fn of(params: &VehicleParams, state: &VehicleState) -> Self {
-        let mass = match params {
-            VehicleParams::RealCar(p) => current_mass(p, &state.car),
-            _ => params.mass(),
-        };
-        let inertia = match params {
-            VehicleParams::RealCar(p) => yaw_inertia(p, mass),
+        let mass = params
+            .real_car()
+            .map_or_else(|| params.mass(), |p| current_mass(p, &state.car));
+        let inertia = match (params.real_car(), params.built()) {
+            (Some(p), _) => yaw_inertia(p, mass),
+            (None, Some(b)) => b.masses.inertia.y,
             _ => mass / 12.0 * (params.length().powi(2) + params.width().powi(2)),
         };
         let arm = forward(state.yaw) * balance(params);
@@ -113,8 +113,14 @@ impl Body {
         state.velocity = Vec3::new(flat.x, state.velocity.y, flat.y);
         state.yaw_rate = self.spin;
         state.speed = flat.dot(forward(state.yaw));
-        if let VehicleParams::RealCar(p) = params {
-            damage(p, state, self.velocity - old.velocity);
+        let change = self.velocity - old.velocity;
+        if let Some(p) = params.real_car() {
+            damage(p, state, change);
+        }
+        if let Some(b) = params.built() {
+            state.machine.spin.y += self.spin - old.spin;
+            let local = state.rotation().inverse() * Vec3::new(change.x, 0.0, change.y);
+            b.strike(&mut state.machine.health, local);
         }
     }
 }

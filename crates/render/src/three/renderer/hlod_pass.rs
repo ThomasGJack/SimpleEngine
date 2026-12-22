@@ -37,9 +37,10 @@ impl Renderer3d {
         let mut info = std::mem::take(&mut self.hlod_scratch);
         par_fill(&mut info, frame.instances.len(), |index| {
             let i = &frame.instances[index];
-            let (transparent, layers_and_style, shader, outline, _) = draw_key(i);
+            let (transparent, layers_and_style, shader, outline, _, lamp) = draw_key(i);
             let model = models.get(i.model.0 as usize)?;
             if transparent
+                || lamp
                 || layers_and_style
                 || shader.is_some()
                 || outline

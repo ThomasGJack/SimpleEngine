@@ -39,6 +39,14 @@ Un feu se décrit par sa puissance, une explosion par sa masse de combustible ; 
 
 Côté IA : `fire_create`, `fire_set`, `fire_measure` (image et mesures à l'âge voulu, sans lancer le jeu). Huit effets simulés au plus par image, les plus proches de la caméra ; pour des dizaines de petits effets, préférer `effect_from_text`. Scène d'exemple : `scenes/explosion_nuit.sescene`.
 
+### Lampes réalistes
+
+Quatre lampes : ampoule (`point`), projecteur (`spot`), panneau (`panel`) et tube (`tube`), plus le soleil. Leur puissance s'écrit en **lumens**, comme sur l'emballage, et celle du soleil en **lux**. Dites à l'IA « ajoute un néon rose de 2 mètres au-dessus de la porte » ou « mets une lampe torche de 1000 lumens dans la main du joueur » : elle utilise `light_add` (`kind`, `lumens`, `angle`, `size`, `direction`), puis `light_set` pour ajuster.
+
+- Un fichier **IES** d'un fabricant de luminaires, déposé dans les assets et nommé dans `ies`, donne la vraie forme de sa lumière.
+- Un objet au matériau lumineux (`emissive`) éclaire vraiment ce qui l'entoure, à partir du préréglage moyen.
+- « Vérifie que la lumière de ma scène est juste » : `compare_with_reference` compare l'image du jeu à une image calculée rayon par rayon et montre les écarts.
+
 ### Image finale : mouvement, couleurs, HDR
 
 - **Mouvement net** : l'anticrénelage temporel suit chaque objet. Rien à régler : une voiture qui passe ne laisse pas de traînée. Le flou de mouvement (`motion_blur`) suit la caméra et les objets.
