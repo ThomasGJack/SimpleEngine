@@ -32,8 +32,8 @@ pub use asset_ids::{
     register_asset_root, scan_assets,
 };
 pub use engine::{
-    DEFAULT_TICK_RATE, Engine, FixedStep, KnownComponents, PressedKeys, SystemStatus, Tick,
-    advance_environment,
+    DEFAULT_TICK_RATE, Engine, FixedStep, GamePaused, KnownComponents, PauseWhen, PressedKeys,
+    SystemStatus, Tick, advance_environment,
 };
 pub use error::CoreError;
 pub use faults::{SystemFault, SystemFaults, non_send_scope};
@@ -64,8 +64,8 @@ pub use profile::{PROFILE_WINDOW, StageStats, TickProfile, TickProfileReport, sh
 pub use scene::{
     SCENE_EXTENSION, SCENE_VERSION, SceneEntity, SceneFile, SceneLoads, SceneOrder, load_scene,
     load_scene_keeping, load_scene_str, load_scene_str_keeping, parent_id, resolve_scene_ids,
-    resolve_scene_links, save_scene, scene_entities, scene_entities_with, scene_of_entities,
-    scene_to_string, set_parent_id, world_to_scene,
+    resolve_scene_links, restore_scene_str, save_scene, scene_entities, scene_entities_with,
+    scene_of_entities, scene_to_string, set_parent_id, world_snapshot, world_to_scene,
 };
 pub use session::{
     DEFAULT_SESSION_TICKS, Divergence, Fingerprint, RecordingStatus, ReplayOptions,

@@ -1037,6 +1037,14 @@ impl ScriptHost {
         }
         self.queue_entity_starts(world, &targets, &mut calls);
         self.queue_signals(world, &targets, &mut calls);
+        // Menu de pause : les boutons répondent encore, le temps du jeu est arrêté.
+        if se_core::GamePaused::is_on(world) {
+            return if calls.is_empty() {
+                0
+            } else {
+                self.execute(world, dt, calls)
+            };
+        }
         self.queue_timers(world, dt, &mut calls);
         for name in &self.globals {
             if let Some(f) = self.scripts.get(name).and_then(|l| l.on_tick.clone()) {

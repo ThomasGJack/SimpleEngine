@@ -606,6 +606,18 @@ impl NetOptions {
     }
 }
 
+/// Un script a ouvert un écran, ou la scène porte un écran posé dans le monde.
+fn has_screens(world: &mut bevy_ecs::world::World) -> bool {
+    world
+        .get_non_send::<se_ui::UiFlow>()
+        .is_some_and(|flow| flow.current().is_some())
+        || world
+            .query::<&se_ecs::WorldPanel>()
+            .iter(world)
+            .next()
+            .is_some()
+}
+
 /// Scripts client des ressources du serveur (phase 11).
 pub struct NetScripts {
     /// Ressources reçues (cache local).
@@ -656,6 +668,7 @@ impl NetScripts {
         let mut ticks = 0;
         while self.accumulator >= step && ticks < 5 {
             self.accumulator -= step;
+            se_script_api::ui::report_pending(world);
             self.host.run_tick(world, step.as_secs_f32());
             se_script_api::camera_step(world, step.as_secs_f32());
             se_script_api::ui::subtitles_step(world, step.as_secs_f32());
@@ -790,6 +803,11 @@ impl NetSession {
         let scripts = NetScripts::new(cache, &engine)?;
         if let Some(error) = crate::accessibility::load(&mut engine.world, &options.assets) {
             eprintln!("{error}");
+        }
+        // Écrans du projet, pour les scripts client (`ui.open`).
+        let (_, messages) = crate::game_ui::load_flow(&mut engine.world, &options.assets, None);
+        for message in messages {
+            println!("{message}");
         }
         let chat = ChatOverlay::new(options.assets.clone());
         let city = CityView::new(options.assets.clone(), options.quality);
@@ -1558,7 +1576,7 @@ impl NetApp {
             return;
         };
         if self.game_ui.is_none() {
-            let (ui, messages) = GameUi::load_empty(world, &self.session.options.assets);
+            let (ui, messages) = GameUi::attach(world, &self.session.options.assets);
             self.game_ui = ui;
             for message in messages {
                 println!("{message}");
@@ -1570,7 +1588,7 @@ impl NetApp {
     }
 
     /// Un écran est ouvert hors d'un jeu de voiture : il prend le clavier.
-    /// La minimap et la carte de la ville laissent marcher.
+    /// La minimap, la carte de la ville et un simple affichage (score, jauges) laissent marcher.
     fn screen_open(&self) -> bool {
         use crate::city_view::{HUD_SCREEN, MAP_SCREEN};
         self.game_ui.is_some()
@@ -1579,6 +1597,7 @@ impl NetApp {
                 .engine
                 .world
                 .get_non_send::<se_ui::UiFlow>()
+                .filter(|flow| flow.takes_input())
                 .and_then(|flow| flow.current())
                 .is_some_and(|screen| screen != HUD_SCREEN && screen != MAP_SCREEN)
     }
@@ -1656,13 +1675,8 @@ impl NetApp {
                         }
                     }
                 }
-            } else if world
-                .query::<&se_ecs::WorldPanel>()
-                .iter(world)
-                .next()
-                .is_some()
-            {
-                let (loaded, messages) = GameUi::load(world, assets, None);
+            } else if self.ui_failed.is_none() && has_screens(world) {
+                let (loaded, messages) = GameUi::attach(world, assets);
                 for message in messages {
                     if self.ui_failed.is_none() {
                         println!("{message}");

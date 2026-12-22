@@ -214,6 +214,53 @@ pub fn scene_of_entities(
     })
 }
 
+/// Photo de la partie en cours : comme [`world_to_scene`], mais chaque entité garde son
+/// identifiant. Les scripts rangent des numéros d'entité dans leurs données ; ils doivent encore
+/// désigner la même chose à la reprise. À relire avec [`restore_scene_str`].
+///
+/// # Errors
+/// Voir [`world_to_scene`].
+pub fn world_snapshot(
+    world: &mut World,
+    registry: &ComponentRegistry,
+) -> Result<SceneFile, CoreError> {
+    let entities = scene_entities(world, registry);
+    let mut scene = scene_of_entities(world, registry, &entities)?;
+    let ids: Vec<Option<u64>> = entities
+        .iter()
+        .map(|e| world.get::<EntityId>(*e).map(|i| i.0))
+        .collect();
+    // Les `id` du fichier sont donnés dans l'ordre des entités : on les remplace par les vrais.
+    let mut cited = scene
+        .entities
+        .iter()
+        .zip(&ids)
+        .filter(|(e, _)| e.id.is_some())
+        .map(|(_, id)| id.unwrap_or(0))
+        .collect::<Vec<_>>()
+        .into_iter();
+    resolve_scene_links(&mut scene.entities, registry, "partie", || {
+        cited.next().unwrap_or(0)
+    })?;
+    for (entity, id) in scene.entities.iter_mut().zip(ids) {
+        entity.id = id;
+    }
+    Ok(scene)
+}
+
+/// Relit une photo de [`world_snapshot`] : les entités retrouvent leur identifiant.
+///
+/// # Errors
+/// Voir [`load_scene`].
+pub fn restore_scene_str(
+    world: &mut World,
+    registry: &ComponentRegistry,
+    text: &str,
+    origin: &str,
+) -> Result<usize, CoreError> {
+    load_scene_text(world, registry, text, origin, &HashSet::new(), true)
+}
+
 /// Remplace les entités citées par les composants (hors `Parent`).
 fn rewrite_links(
     registry: &ComponentRegistry,
@@ -495,6 +542,18 @@ pub fn load_scene_str_keeping(
     origin: &str,
     keep: &HashSet<Entity>,
 ) -> Result<usize, CoreError> {
+    load_scene_text(world, registry, text, origin, keep, false)
+}
+
+/// `exact` : les `id` du fichier sont ceux du monde (partie enregistrée), à garder tels quels.
+fn load_scene_text(
+    world: &mut World,
+    registry: &ComponentRegistry,
+    text: &str,
+    origin: &str,
+    keep: &HashSet<Entity>,
+    exact: bool,
+) -> Result<usize, CoreError> {
     let format_error = |message: String| CoreError::SceneFormat {
         origin: origin.to_owned(),
         message,
@@ -519,7 +578,7 @@ pub fn load_scene_str_keeping(
         let mut value: Value =
             serde_json::from_str(text).map_err(|e| format_error(e.to_string()))?;
         crate::upgrade(FileKind::Scene, &mut value, origin)?;
-        return load_scene_str_keeping(world, registry, &value.to_string(), origin, keep);
+        return load_scene_text(world, registry, &value.to_string(), origin, keep, exact);
     }
     if let Some(field) = raw.unknown {
         return Err(format_error(format!(
@@ -543,7 +602,13 @@ pub fn load_scene_str_keeping(
     let linked = links.iter().any(|(id, _)| id.is_some());
     let ids = if linked || links.iter().any(|(_, parent)| parent.is_some()) {
         let mut alloc = id_allocator(world);
-        let ids = map_scene_ids(&links, origin, &mut || alloc.allocate().0)?;
+        let mut ids = map_scene_ids(&links, origin, &mut || alloc.allocate().0)?;
+        if exact {
+            for (file, id) in &mut ids {
+                *id = *file;
+                alloc.reserve(EntityId(*file));
+            }
+        }
         world.insert_resource(alloc);
         ids
     } else {

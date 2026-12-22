@@ -279,14 +279,12 @@ impl PlayerScreens {
                 out.extend(self.ask(world).err().map(|e| format!("{e:#}")));
             }
         }
-        let events = world
+        // Les scripts d'abord : une partie en pause n'a pas de tick pour les leur donner.
+        se_script_api::ui::report_pending(world);
+        let mine = world
             .get_non_send_mut::<UiFlow>()
-            .map(|mut flow| flow.take_events())
+            .map(|mut flow| flow.take_events_if(is_mine))
             .unwrap_or_default();
-        let (mine, others): (Vec<_>, Vec<_>) = events.into_iter().partition(is_mine);
-        if let Some(mut flow) = world.get_non_send_mut::<UiFlow>() {
-            flow.push_events(others);
-        }
         out.extend(self.frame(world, registry, &mine));
         out
     }
@@ -803,6 +801,7 @@ fn screen(name: &str, focus: Option<&str>, width: u32, children: &[Value]) -> Re
     let mut doc = json!({
         "version": se_ui::SEUI_VERSION,
         "name": name,
+        "pause": true,
         "root": { "type": "panel", "direction": "column", "align": "center",
                   "justify": "center", "background": "#0c0d10@0.85", "children": [
             { "type": "panel", "direction": "column", "gap": 12.0, "padding": 24.0,

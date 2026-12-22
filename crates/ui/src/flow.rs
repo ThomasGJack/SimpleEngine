@@ -76,6 +76,8 @@ pub struct Layer {
     pub ui: Ui,
     bindings: Bindings,
     overlay: bool,
+    hud: bool,
+    pause: bool,
     back: String,
     transition: Transition,
     /// Avancement de l'apparition (1 = posé).
@@ -180,6 +182,10 @@ pub struct UiFlow {
     size: Vec2,
     errors: Vec<String>,
     pending: Vec<FlowEvent>,
+    /// Nombre d'événements en attente, depuis le premier, que les scripts ont déjà reçus.
+    told: usize,
+    /// L'image en cours est celle d'un panneau posé dans le monde : il ne se ferme pas.
+    in_panel: bool,
     /// Emplacement dont l'objet est « en main » (glisser-déposer à la manette : A prend, A pose).
     held: Option<String>,
     translations: BTreeMap<String, String>,
@@ -216,6 +222,8 @@ impl UiFlow {
             size: Vec2::new(1280.0, 720.0),
             errors: Vec::new(),
             pending: Vec::new(),
+            told: 0,
+            in_panel: false,
             held: None,
             translations: BTreeMap::new(),
             right_to_left: false,
@@ -488,14 +496,18 @@ impl UiFlow {
         let layers = std::mem::replace(&mut self.layers, vec![panel]);
         let leaving = std::mem::take(&mut self.leaving);
         let pending = std::mem::take(&mut self.pending);
+        let told = std::mem::take(&mut self.told);
         let held = self.held.take();
         self.animated = false;
+        self.in_panel = true;
         let result = self.frame(input, size);
+        self.in_panel = false;
         (self.size, self.animated) = before;
         self.leaving = leaving;
         self.held = held;
         let queued = std::mem::replace(&mut self.pending, pending);
         self.pending.extend(queued);
+        self.told = told;
         let mut shown = std::mem::replace(&mut self.layers, layers);
         let panel = shown.remove(0);
         for layer in shown {
@@ -520,7 +532,12 @@ impl UiFlow {
             ui,
             bindings,
             overlay: doc.overlay,
-            back: doc.back.clone().unwrap_or_else(|| "back".to_owned()),
+            hud: doc.hud,
+            pause: doc.pause,
+            back: doc
+                .back
+                .clone()
+                .unwrap_or_else(|| if doc.hud { "none" } else { "back" }.to_owned()),
             transition: doc.transition.unwrap_or_default(),
             progress: 1.0,
         })
@@ -693,6 +710,38 @@ impl UiFlow {
         }
     }
 
+    /// Ferme l'écran au sommet, même s'il est seul : le jeu reprend la main. `false` s'il n'y en
+    /// avait pas.
+    pub fn close_top(&mut self) -> bool {
+        self.held = None;
+        let old = self.layers.pop();
+        let closed = old.is_some();
+        self.leave(old);
+        closed
+    }
+
+    /// Ferme tous les menus ; les affichages de jeu (score, vie) restent.
+    pub fn close_menus(&mut self) {
+        self.held = None;
+        self.layers
+            .retain(|l| !l.pause && (l.hud || l.ui.focusables().is_empty()));
+    }
+
+    /// Un menu est ouvert : il prend le clavier, la manette et le doigt. Un simple affichage
+    /// (textes seuls, ou écran `hud`) les laisse au jeu.
+    #[must_use]
+    pub fn takes_input(&self) -> bool {
+        self.layers
+            .last()
+            .is_some_and(|l| !l.hud && !l.ui.focusables().is_empty())
+    }
+
+    /// Un écran ouvert arrête le jeu solo (`"pause": true`).
+    #[must_use]
+    pub fn pauses_game(&self) -> bool {
+        self.layers.iter().any(|l| l.pause)
+    }
+
     /// Ferme l'écran `name` où qu'il soit dans la pile, même s'il est seul. `false` s'il n'était
     /// pas ouvert.
     pub fn close(&mut self, name: &str) -> bool {
@@ -856,6 +905,17 @@ impl UiFlow {
         Ok(event)
     }
 
+    /// Comme [`Self::set_value`], sans événement : le changement ne vient pas du joueur.
+    ///
+    /// # Errors
+    /// [`UiError::UnknownKey`], [`UiError::BadValue`].
+    pub fn set_value_quietly(&mut self, key: &str, value: UiValue) -> Result<(), UiError> {
+        let waiting = self.pending.len();
+        let done = self.set_value(key, value);
+        self.pending.truncate(waiting);
+        done.map(|_| ())
+    }
+
     /// Active un bouton de l'écran au sommet comme un clic (et exécute son action).
     ///
     /// # Errors
@@ -894,6 +954,35 @@ impl UiFlow {
         self.size
     }
 
+    /// Événements en attente que les scripts n'ont pas encore reçus. Ils restent en attente
+    /// pour l'affichage.
+    pub fn take_untold(&mut self) -> Vec<FlowEvent> {
+        let new = self.pending.get(self.told..).unwrap_or_default().to_vec();
+        self.told = self.pending.len();
+        new
+    }
+
+    /// Retire les événements en attente choisis par `mine` ; les autres attendent encore.
+    pub fn take_events_if(&mut self, mine: impl Fn(&FlowEvent) -> bool) -> Vec<FlowEvent> {
+        let told = std::mem::take(&mut self.told);
+        let mut taken = Vec::new();
+        for (i, event) in std::mem::take(&mut self.pending).into_iter().enumerate() {
+            if mine(&event) {
+                taken.push(event);
+            } else {
+                self.told += usize::from(i < told);
+                self.pending.push(event);
+            }
+        }
+        taken
+    }
+
+    /// Nombre d'événements en attente.
+    #[must_use]
+    pub fn waiting(&self) -> usize {
+        self.pending.len()
+    }
+
     /// Remet des événements en attente : le jeu les recevra à sa prochaine [`UiFlow::frame`].
     pub fn push_events(&mut self, events: impl IntoIterator<Item = FlowEvent>) {
         self.pending.extend(events);
@@ -901,6 +990,7 @@ impl UiFlow {
 
     /// Événements en attente (venus du MCP) ; [`UiFlow::frame`] les rend aussi.
     pub fn take_events(&mut self) -> Vec<FlowEvent> {
+        self.told = 0;
         std::mem::take(&mut self.pending)
     }
 
@@ -986,6 +1076,12 @@ impl UiFlow {
         }
         if action == "back" {
             if !self.back() {
+                // Écran seul : un bouton « Reprendre » le ferme ; Échap ferme un menu posé sur le
+                // jeu, mais pas un menu principal, qui laisserait un écran vide.
+                let over_game = self.takes_input() && self.layers.last().is_some_and(|l| l.overlay);
+                if !self.in_panel && (widget.is_some() || over_game) {
+                    self.close_top();
+                }
                 return Ok(vec![FlowEvent::Action {
                     action: "back".into(),
                     screen,
@@ -1062,11 +1158,26 @@ impl UiFlow {
         for l in &mut self.leaving {
             l.ui.layout(size.x, size.y)?;
         }
-        let mut events = std::mem::take(&mut self.pending);
+        let mut events = self.take_events();
         let Some(layer) = self.layers.last_mut() else {
             return Ok(events);
         };
+        let kept;
+        let input = if layer.hud {
+            kept = UiInput {
+                back: input.back,
+                pointer: input.pointer,
+                click: input.click,
+                ..UiInput::default()
+            };
+            &kept
+        } else {
+            input
+        };
         let response = layer.ui.handle_input(input);
+        if layer.hud && input.pointer.is_none() {
+            layer.ui.set_focus(None);
+        }
         if response.focus_changed {
             events.push(FlowEvent::Focus);
         }

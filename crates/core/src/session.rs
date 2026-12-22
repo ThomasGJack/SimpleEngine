@@ -233,6 +233,7 @@ impl SessionHooks {
                 Ok(())
             },
         );
+        hooks.channel("paused", crate::GamePaused::read, crate::GamePaused::write);
         hooks
     }
 
@@ -784,7 +785,9 @@ impl Engine {
         let tick = self.tick_count();
         let disabled = self.disabled_systems();
 
+        self.replaying = true;
         let result = self.run_session(session, options);
+        self.replaying = false;
         if options.keep && result.is_ok() {
             return result;
         }
