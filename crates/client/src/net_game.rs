@@ -91,7 +91,7 @@ use crate::game_ui::GameUi;
 use crate::gpu_recovery::{GpuRecovery, GpuState};
 use crate::hud::Hud;
 use crate::net_graph::NetGraph;
-use crate::net_input::{NetTouch, move_input};
+use crate::net_input::{NetTouch, player_input};
 use crate::net_pad::NetPad;
 use crate::player_data::{self, PlayerScreens};
 use crate::race_net::RaceView;
@@ -1235,6 +1235,49 @@ impl NetSession {
         self.vehicles.instrument_labels(&ground)
     }
 
+    /// Phase 170 : vaisseau spatial que ce joueur pilote, d'après le serveur.
+    #[must_use]
+    pub fn piloted_ship(&self) -> Option<bevy_ecs::entity::Entity> {
+        let ship = self.net.mirror_entity(self.net.control()?.state.net_id)?;
+        self.engine.world.get::<se_space::Spaceship>(ship)?;
+        Some(ship)
+    }
+
+    /// Ce que la touche F ferait ici avec un vaisseau spatial.
+    pub(crate) fn ship_key(&mut self) -> Option<&'static str> {
+        use se_space::helm::Use;
+        let at = self.player_position_exact()?;
+        let piloting = self.piloted_ship();
+        let what = se_space::helm::use_key(&mut self.engine.world, piloting, at)?;
+        Some(match what {
+            Use::Board(_) => "Embarquer",
+            Use::Take(_) => "Piloter",
+            Use::Release(_) => "Quitter",
+            Use::Leave(_) => "Débarquer",
+        })
+    }
+
+    /// Phase 170 : aide du pilote et des passagers d'un vaisseau, en haut à gauche.
+    #[must_use]
+    pub fn ship_labels(&mut self) -> Vec<se_ecs::UiLabel> {
+        let Some(key) = self.ship_key() else {
+            return Vec::new();
+        };
+        let text = if self.piloted_ship().is_some() {
+            "Espace : avancer   X : reculer   ZQSD, A, E : tourner   C : larguer un étage\n\
+             O : orbite automatique   G : se poser tout seul   F : quitter les commandes"
+                .to_owned()
+        } else {
+            format!("F : {}", key.to_lowercase())
+        };
+        vec![se_ecs::UiLabel {
+            position: [40.0, 40.0],
+            size: 20.0,
+            role: "vaisseau".to_owned(),
+            ..se_ecs::UiLabel::new(text)
+        }]
+    }
+
     /// Phase 141 : inventaire, munitions et marque de touche, en bas et au centre de l'écran.
     #[must_use]
     pub fn action_labels(&self) -> Vec<se_ecs::UiLabel> {
@@ -2085,7 +2128,7 @@ impl NetApp {
             self.touch
                 .play(&mut self.session, &mut self.pressed, dt.as_secs_f32());
             let held: HashSet<KeyCode> = self.pressed.union(self.pad.held()).copied().collect();
-            move_input(&held)
+            player_input(&self.session, &held)
         };
         let keys = if racing && !self.session.chat.typing() {
             self.race_input(keys, dt)
@@ -2150,6 +2193,7 @@ impl NetApp {
         let mut labels = self.session.city.labels(self.session.player_position_3d());
         labels.extend(self.session.action_labels());
         labels.extend(self.session.flight_labels());
+        labels.extend(self.session.ship_labels());
         if self.session.net.state() != &ClientState::Connected {
             // Connexion en cours, refusée ou perdue : dit à l'écran, pas seulement au titre.
             labels.push(se_ecs::UiLabel {

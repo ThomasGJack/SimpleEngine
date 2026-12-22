@@ -19,6 +19,7 @@
 //! - [`naval`] / [`sonar`] / [`wake`] : tableau de bord, écoute et sillage des bateaux
 //!   (phase 168).
 //! - [`sound`] : bruit des moteurs et des pneus, à chaque image.
+//! - [`damage`] : pièces nommées d'un modèle ; [`sway`] : plongée et roulis de la caisse.
 //! - [`collide`] / [`impact`] : chocs entre véhicules et contre le décor.
 //! - [`models`] : modèles `.glb` simples générés sans dépendance.
 
@@ -26,6 +27,7 @@ pub mod bots;
 pub mod collide;
 pub mod components;
 pub mod controls;
+pub mod damage;
 pub mod error;
 pub mod file;
 pub mod flight;
@@ -48,6 +50,7 @@ pub mod sonar;
 pub mod sound;
 pub mod state;
 pub mod surface;
+pub mod sway;
 pub mod systems;
 pub mod wake;
 pub mod wash;
@@ -68,7 +71,7 @@ pub use land::rail::{Rail, RailTrack, Rails};
 pub use land::{LandState, Rigging, ShownLand, VehicleUnit};
 pub use machine::Built;
 pub use net::{
-    VehicleClient, VehicleControlHook, VehiclePredictionStats, install_net_server,
+    ShownDrive, VehicleClient, VehicleControlHook, VehiclePredictionStats, install_net_server,
     set_local_controls, world_ground,
 };
 pub use params::{

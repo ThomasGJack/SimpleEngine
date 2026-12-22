@@ -5,6 +5,7 @@ use glam::{DQuat, DVec3, Vec3};
 use se_ecs::{ComponentRegistry, EcsError, EntityId};
 use serde::{Deserialize, Serialize};
 
+use crate::helm::{Helm, HelmKeys};
 use crate::kepler::{Motion, propagate};
 use crate::pilot::Pilot;
 use crate::ship::{Controls, Reading, ShipPlan, ShipState};
@@ -116,6 +117,9 @@ pub struct Cabin {
     /// `true` : la pesanteur est celle qu'on ressent vraiment (poussée, freinage) ; en chute
     /// libre, des semelles aimantées gardent au sol.
     pub felt: bool,
+    /// `true` : un joueur connecté monte à bord, prend les commandes et descend d'une touche.
+    /// `false` : seuls les scripts et le MCP en décident.
+    pub open: bool,
 }
 
 impl Default for Cabin {
@@ -124,6 +128,7 @@ impl Default for Cabin {
             door: Vec3::new(0.0, -4.5, 0.0),
             gravity: 9.81,
             felt: false,
+            open: true,
         }
     }
 }
@@ -245,14 +250,17 @@ pub fn register_space_components(registry: &mut ComponentRegistry) -> Result<(),
     registry.register::<SpaceFlight>("SpaceFlight")?;
     registry.register::<SpacePart>("SpacePart")?;
     registry.register::<SpaceTrack>("SpaceTrack")?;
+    registry.register::<Helm>("Helm")?;
+    registry.register::<HelmKeys>("HelmKeys")?;
     Ok(())
 }
 
 /// Composants envoyés aux clients.
-pub const REPLICATED: [&str; 5] = [
+pub const REPLICATED: [&str; 6] = [
     "SpaceSystem",
     "SpaceClock",
     "Spaceship",
     "SpacePart",
     "SpaceTrack",
+    "Helm",
 ];

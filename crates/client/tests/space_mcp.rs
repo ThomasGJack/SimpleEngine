@@ -194,6 +194,32 @@ fn a_whole_trip_by_mcp() {
 }
 
 #[test]
+fn a_pilot_at_the_helm_by_mcp() {
+    let mut s = session();
+    let ship = s.ok("space_ship", json!({ "kind": "shuttle" }))["id"]
+        .as_u64()
+        .unwrap();
+    let pilot = s.create(person("Ada", [6.0, 0.0, 0.0], 0.0));
+    let keys = |keys: Value| json!({ "id": ship, "keys": keys });
+    let alone = s.call("space_fly", keys(json!(["push"]))).unwrap_err();
+    assert!(alone.contains("space_board"), "{alone}");
+    s.ok(
+        "space_board",
+        json!({ "id": pilot, "ship": ship, "pilot": true }),
+    );
+    assert_eq!(s.ship(ship)["helm"]["name"], "Ada");
+    s.ok("space_fly", keys(json!(["push"])));
+    s.ok("step", json!({ "n": 40 }));
+    assert_eq!(s.ship(ship)["helm"]["keys"], json!(["push"]));
+    s.ok("space_fly", keys(json!(["back"])));
+    s.fly_until(ship, |r| r["landed"] == true);
+    s.ok("space_board", json!({ "id": pilot, "pilot": false }));
+    assert!(s.ship(ship)["helm"].is_null());
+    s.ok("undo", json!({}));
+    assert_eq!(s.ship(ship)["helm"]["name"], "Ada");
+}
+
+#[test]
 fn views_from_the_ground_to_space() {
     let mut s = session();
     sky(&mut s, 10.0);

@@ -172,6 +172,34 @@ choices!(
     }
 );
 
+choices!(
+    /// Ressorts et amortisseurs, autour de ceux de l'allure choisie.
+    Suspension {
+        /// Souple : la caisse plonge et penche davantage, avale les bosses.
+        Soft = "souple",
+        /// Celle de la voiture.
+        #[default]
+        Normal = "normale",
+        /// Ferme : la caisse reste à plat, saute sur les bosses.
+        Firm = "ferme",
+    }
+);
+
+impl Suspension {
+    fn is_normal(&self) -> bool {
+        *self == Self::Normal
+    }
+
+    /// Raideur face à celle de la voiture.
+    fn stiffness(self) -> f32 {
+        match self {
+            Self::Soft => 0.62,
+            Self::Normal => 1.0,
+            Self::Firm => 1.7,
+        }
+    }
+}
+
 /// Une voiture de la grille.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -184,6 +212,9 @@ pub struct CarSpec {
     pub color: String,
     /// Conduite.
     pub handling: Handling,
+    /// Suspension (voitures) ; absente : celle de l'allure.
+    #[serde(skip_serializing_if = "Suspension::is_normal")]
+    pub suspension: Suspension,
     /// Vitesse maximale (km/h) ; absente : celle du style.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_speed_kmh: Option<f32>,
@@ -202,6 +233,7 @@ impl Default for CarSpec {
             style: CarStyle::default(),
             color: "#c8161d".to_owned(),
             handling: Handling::default(),
+            suspension: Suspension::default(),
             max_speed_kmh: None,
             model: None,
             engine_sound: None,
@@ -282,6 +314,14 @@ impl CarSpec {
             length,
             width,
             ride_height,
+            body_lean: match self.style {
+                CarStyle::Gt => 0.5,
+                CarStyle::Sport => 0.65,
+                CarStyle::Rally => 0.9,
+                CarStyle::City => 1.25,
+                CarStyle::Muscle => 1.4,
+                _ => 1.0,
+            } / self.suspension.stiffness(),
             ..CarParams::default()
         };
         if self.handling == Handling::Realistic {
@@ -318,7 +358,18 @@ impl CarSpec {
         let base = RealCarParams::default();
         let preset = |name: &str| RealCarParams::preset(name).unwrap_or(base);
         let mut p = match self.style {
-            CarStyle::Sport | CarStyle::Gt => preset("sportive"),
+            CarStyle::Gt => preset("sportive"),
+            // Moins radicale qu'une grand tourisme : elle bouge davantage sur ses ressorts.
+            CarStyle::Sport => RealCarParams {
+                spring_front: 1.7,
+                spring_rear: 1.85,
+                damper_bump: 0.3,
+                damper_rebound: 0.52,
+                antiroll_front: 26000.0,
+                antiroll_rear: 11000.0,
+                suspension_travel: 0.075,
+                ..preset("sportive")
+            },
             CarStyle::Rally => preset("rallye"),
             CarStyle::City => preset("citadine"),
             CarStyle::Muscle => preset("muscle"),
@@ -338,6 +389,7 @@ impl CarSpec {
         p.wheelbase = length * 0.6;
         p.track = width - 0.25;
         p.ride_height = ride_height;
+        p.stiffen(self.suspension.stiffness());
         if let Some(kmh) = self.max_speed_kmh {
             // La puissance qu'il faut contre l'air croît comme le cube de la vitesse.
             for _ in 0..4 {
@@ -606,6 +658,39 @@ pub struct TrackPoint {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_style_and_choice_has_its_own_suspension() {
+        let lean = |style, handling, suspension| {
+            let spec = CarSpec {
+                style,
+                handling,
+                suspension,
+                ..CarSpec::default()
+            };
+            match spec.params() {
+                VehicleParams::Car(p) => p.body_springs(),
+                VehicleParams::RealCar(p) => p.body_springs(),
+                other => panic!("{other:?}"),
+            }
+        };
+        for handling in [Handling::Easy, Handling::Realistic] {
+            let own = |style| lean(style, handling, Suspension::Normal).roll;
+            assert!(own(CarStyle::Gt) < own(CarStyle::Sport));
+            assert!(own(CarStyle::Sport) < own(CarStyle::Police));
+            assert!(own(CarStyle::Police) < own(CarStyle::Muscle));
+            let soft = lean(CarStyle::Sport, handling, Suspension::Soft);
+            let firm = lean(CarStyle::Sport, handling, Suspension::Firm);
+            assert!(soft.pitch > 2.0 * firm.pitch && soft.roll > 2.0 * firm.roll);
+        }
+        let spec = CarSpec {
+            suspension: Suspension::Firm,
+            ..CarSpec::default()
+        };
+        let text = serde_json::to_string(&spec).unwrap();
+        assert!(text.contains(r#""suspension":"ferme""#), "{text}");
+        assert_eq!(serde_json::from_str::<CarSpec>(&text).unwrap(), spec);
+    }
 
     #[test]
     fn defaults_are_valid_and_round_trip() {
