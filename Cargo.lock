@@ -5407,6 +5407,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_electric"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_combat",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_heat",
+ "se_liquid",
+ "se_matter",
+ "se_physics",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "se_gamegen"
 version = "0.1.0"
 dependencies = [

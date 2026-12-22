@@ -84,6 +84,8 @@ properties! {
     BoilingPoint = "boiling_point", "K", "point d'ébullition", 4.0, 6500.0;
     /// Résistivité électrique.
     ElectricalResistivity = "electrical_resistivity", "ohm.m", "résistivité électrique", 1e-9, 1e26;
+    /// Hausse relative de la résistivité par kelvin, autour de 20 °C.
+    ResistivityTemperatureCoefficient = "resistivity_temperature_coefficient", "1/K", "effet de la température sur la résistivité", -0.1, 0.1;
     /// Émissivité infrarouge.
     Emissivity = "emissivity", "1", "émissivité", 0.0, 1.0;
     /// Indice de réfraction à 590 nm.

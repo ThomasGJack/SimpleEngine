@@ -140,6 +140,17 @@ struct Basin {
 #[derive(Resource, Default)]
 pub struct Basins(Vec<Basin>);
 
+/// Liquide trouvé à un endroit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Pool<'a> {
+    /// Rang du bassin : deux points du même bassin baignent dans la même eau.
+    pub index: usize,
+    /// Identifiant du liquide.
+    pub liquid: &'a str,
+    /// Étendue d'eau posée sur le sol ; `false` : cuve, isolée de la terre.
+    pub earthed: bool,
+}
+
 /// Ce qu'un liquide fait à un solide.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Push {
@@ -224,6 +235,19 @@ impl Basins {
             }
         }
         (total > 0.0).then_some(total * gravity)
+    }
+
+    /// Bassin et liquide au point `p`, pour l'électricité (phase 155).
+    #[must_use]
+    pub fn pool(&self, p: Vec3) -> Option<Pool<'_>> {
+        let index = self.0.iter().position(|b| b.holds(p))?;
+        let basin = &self.0[index];
+        let (_, fluid) = basin.layers.iter().find(|(top, _)| p.y <= *top)?;
+        Some(Pool {
+            index,
+            liquid: &fluid.id,
+            earthed: !basin.tank,
+        })
     }
 
     /// Liquide au point `p` : densité (kg/m³), viscosité (Pa·s) et courant (m/s).
