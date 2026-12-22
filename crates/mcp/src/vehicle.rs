@@ -120,11 +120,11 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "vehicle_enter",
-            description: "Fait monter l'entité `passenger` (joueur, PNJ) dans le véhicule `id`, à la place `seat` (0 = conducteur ; défaut : première libre en commençant par le volant). Le passager suit le véhicule. Annulable.",
+            description: "Fait monter l'entité `passenger` (joueur, PNJ ; ID d'entité ou nom du joueur) dans le véhicule `id`, à la place `seat` (0 = conducteur ; défaut : première libre en commençant par le volant). Le passager suit le véhicule. Annulable.",
             schema: object(
                 json!({
                     "id": { "type": "integer", "minimum": 1 },
-                    "passenger": { "type": "integer", "minimum": 1 },
+                    "passenger": { "type": ["integer", "string"], "minimum": 1 },
                     "seat": { "type": "integer", "minimum": 0 }
                 }),
                 &["id", "passenger"],
@@ -136,7 +136,7 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
             description: "Fait descendre l'entité `passenger` de son véhicule ; elle est posée au sol à côté. Refusé au-delà de 2,5 m/s sauf `force: true`. Annulable.",
             schema: object(
                 json!({
-                    "passenger": { "type": "integer", "minimum": 1 },
+                    "passenger": { "type": ["integer", "string"], "minimum": 1 },
                     "force": { "type": "boolean" }
                 }),
                 &["passenger"],
@@ -804,9 +804,39 @@ impl ToolContext<'_> {
         Ok((vec![json_text(&value)], format!("type « {rel} » écrit")))
     }
 
+    /// Entité citée par son ID ou, pour un joueur, par son nom.
+    fn arg_player(&mut self, args: &Map<String, Value>, name: &str) -> Result<EntityId, String> {
+        let Some(wanted) = args.get(name).and_then(Value::as_str) else {
+            return arg_entity(args, name);
+        };
+        let world = &mut self.engine.world;
+        se_command::assign_ids(world, &self.engine.registry);
+        let mut players: Vec<(String, EntityId)> = world
+            .query::<(&se_script::Player, &EntityId)>()
+            .iter(world)
+            .map(|(p, id)| (p.name.clone(), *id))
+            .collect();
+        players.sort();
+        if let Some((_, id)) = players.iter().find(|(n, _)| n == wanted) {
+            return Ok(*id);
+        }
+        let known: Vec<String> = players
+            .iter()
+            .map(|(n, id)| format!("« {n} » (ID {id})"))
+            .collect();
+        Err(format!(
+            "joueur « {wanted} » introuvable ; joueurs présents : {}",
+            if known.is_empty() {
+                "aucun".to_owned()
+            } else {
+                known.join(", ")
+            }
+        ))
+    }
+
     fn vehicle_enter(&mut self, client: &str, args: &Map<String, Value>) -> Out {
         let id = arg_entity(args, "id")?;
-        let passenger = arg_entity(args, "passenger")?;
+        let passenger = self.arg_player(args, "passenger")?;
         se_command::entity_by_id(&mut self.engine.world, passenger).map_err(|e| e.to_string())?;
         let seat = match args.get("seat") {
             None => None,
@@ -864,7 +894,7 @@ impl ToolContext<'_> {
     }
 
     fn vehicle_exit(&mut self, client: &str, args: &Map<String, Value>) -> Out {
-        let passenger = arg_entity(args, "passenger")?;
+        let passenger = self.arg_player(args, "passenger")?;
         let force = args.get("force").and_then(Value::as_bool) == Some(true);
         let mut plan =
             plan_exit(&mut self.engine.world, passenger, force).map_err(|e| e.to_string())?;

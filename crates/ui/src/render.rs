@@ -121,6 +121,8 @@ pub struct UiRenderer {
     texts: HashMap<TextKey, CachedText>,
     images: HashMap<String, (TextureId, Vec2)>,
     asset_root: PathBuf,
+    /// Images à télécharger, quand il n'y a pas de dossier d'assets ([`UiRenderer::remote`]).
+    wanted: Option<Vec<String>>,
 }
 
 impl UiRenderer {
@@ -134,7 +136,29 @@ impl UiRenderer {
             texts: HashMap::new(),
             images: HashMap::new(),
             asset_root: asset_root.into(),
+            wanted: None,
         }
+    }
+
+    /// Sans dossier d'assets (navigateur) : une image absente n'est pas dessinée et se demande
+    /// par [`UiRenderer::wanted_images`] ; la donner avec [`UiRenderer::give_image`].
+    #[must_use]
+    pub fn remote() -> Self {
+        Self {
+            wanted: Some(Vec::new()),
+            ..Self::new("")
+        }
+    }
+
+    /// Images que les écrans affichés attendent, chacune une fois.
+    pub fn wanted_images(&mut self) -> Vec<String> {
+        self.wanted.as_mut().map(std::mem::take).unwrap_or_default()
+    }
+
+    /// Donne une image demandée.
+    pub fn give_image(&mut self, path: &str, texture: TextureId, size: (u32, u32)) {
+        let size = Vec2::new(size.0 as f32, size.1 as f32);
+        self.images.insert(path.to_owned(), (texture, size));
     }
 
     /// Oublie toutes les textures : le moteur de sprites qui les portait n'existe plus (GPU
@@ -442,6 +466,14 @@ impl UiRenderer {
     ) -> Result<(TextureId, Vec2), UiError> {
         if let Some(found) = self.images.get(path) {
             return Ok(*found);
+        }
+        if let Some(wanted) = &mut self.wanted {
+            // Rien à voir en attendant : une image vide tient la place.
+            let image = ImageData::from_rgba(1, 1, vec![0; 4])?;
+            let empty = (loader.load_texture(&image)?, Vec2::ONE);
+            wanted.push(path.to_owned());
+            self.images.insert(path.to_owned(), empty);
+            return Ok(empty);
         }
         let image = ImageData::from_png_file(se_core::asset_path(&self.asset_root, path))?;
         let entry = (
