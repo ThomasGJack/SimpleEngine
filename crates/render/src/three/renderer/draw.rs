@@ -173,7 +173,7 @@ impl Renderer3d {
             .enumerate()
             .map(|(index, p)| (p.0 | index as u128, index as u32))
             .collect();
-        keyed.sort_unstable_by_key(|k| k.0);
+        par_sort_by_key(&mut keyed, |k| k.0);
         let order: Vec<&ModelInstance> = keyed
             .iter()
             .map(|&(_, index)| all[index as usize])

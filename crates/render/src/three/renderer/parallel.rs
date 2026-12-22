@@ -174,6 +174,29 @@ pub(super) fn par_jobs_if<T, F: Fn(usize) -> T>(_work: usize, n: usize, f: F) ->
     (0..n).map(f).collect()
 }
 
+/// Phase 105 : trie par clé (toutes différentes) : un bloc par fil, puis réunion des blocs, que
+/// le tri de la bibliothèque standard reconnaît comme des suites déjà triées.
+pub(super) fn par_sort_by_key<T: Send, K: Ord>(items: &mut [T], key: impl Fn(&T) -> K + Sync) {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        const MIN_PER_THREAD: usize = 8192;
+        let threads = std::thread::available_parallelism()
+            .map_or(1, std::num::NonZeroUsize::get)
+            .min(8)
+            .min(items.len() / MIN_PER_THREAD);
+        if threads > 1 {
+            let chunk = items.len().div_ceil(threads);
+            let key = &key;
+            std::thread::scope(|scope| {
+                for part in items.chunks_mut(chunk) {
+                    scope.spawn(move || part.sort_unstable_by_key(key));
+                }
+            });
+        }
+    }
+    items.sort_by_key(key);
+}
+
 /// Phase 105 : calcul confié à un fil à part, repris quelques images plus tard.
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug)]
