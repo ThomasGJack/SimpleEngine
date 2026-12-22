@@ -663,12 +663,56 @@ fn a_thin_drum_collapses_under_vacuum() {
         shell: Some(se_ecs::GasShell {
             material: "steel".into(),
             thickness,
+            temperature: None,
         }),
         ..GasVolume::new(se_ecs::GasShape::Cylinder, [0.57, 0.85, 0.57])
     };
-    let burst = burst_pressure(&drum(0.001), &library).unwrap().unwrap();
-    let crush = collapse_pressure(&drum(0.001), &library).unwrap().unwrap();
+    let burst = burst_pressure(&drum(0.001), library).unwrap().unwrap();
+    let crush = collapse_pressure(&drum(0.001), library).unwrap().unwrap();
     println!("fût : {burst} Pa dedans, {crush} Pa dehors");
     assert!(burst > 5e5 && crush < 0.7 * SEA_LEVEL && crush > 0.2 * SEA_LEVEL);
-    assert!(collapse_pressure(&drum(0.004), &library).unwrap().unwrap() > SEA_LEVEL);
+    assert!(collapse_pressure(&drum(0.004), library).unwrap().unwrap() > SEA_LEVEL);
+}
+
+/// Une bouteille de propane prise dans un feu : sa paroi chauffe, la pression monte, puis
+/// l'acier ramolli cède. La même bouteille loin du feu ne change pas.
+#[test]
+fn a_propane_bottle_in_a_fire_heats_up_then_bursts() {
+    let mut engine = scene();
+    let bottle = |x: f32| VolumeRequest {
+        position: Some([x, 1.0, 0.0]),
+        gas: Some("propane".into()),
+        mass: Some(5.0),
+        shell: Some(ShellRequest {
+            material: Some("steel".into()),
+            thickness_mm: Some(2.0),
+        }),
+        ..of_kind("tank")
+    };
+    let hot = volume(&mut engine, bottle(0.0));
+    let far = volume(&mut engine, bottle(60.0));
+    engine.world.spawn((
+        EntityId(500),
+        Transform3d::from_xyz(0.0, 0.2, 0.0),
+        SmokeFire {
+            power: 1500.0,
+            ..SmokeFire::default()
+        },
+    ));
+    seconds(&mut engine, 60.0);
+    let (early, calm) = (gas(&mut engine, hot), gas(&mut engine, far));
+    let wall = early.shell.as_ref().unwrap().temperature.unwrap();
+    println!(
+        "après 1 min : paroi {wall} K, gaz {} K, {} Pa",
+        early.temperature, early.pressure
+    );
+    assert!(wall > 400.0 && early.temperature > 300.0 && early.pressure > calm.pressure);
+    assert!(calm.shell.as_ref().unwrap().temperature.is_none());
+    let mut minutes = 1.0;
+    while !gas(&mut engine, hot).burst && minutes < 30.0 {
+        seconds(&mut engine, 30.0);
+        minutes += 0.5;
+    }
+    println!("éclate après {minutes} min");
+    assert!((2.0..30.0).contains(&minutes) && !gas(&mut engine, far).burst);
 }

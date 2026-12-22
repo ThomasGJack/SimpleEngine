@@ -951,6 +951,7 @@ Limites connues, à reprendre par la phase indiquée : destruction et corps mous
 | Onde de choc | Kinney et Graham en champ libre ; derrière un mur, il en reste 30 % (choix de notre part) | Mesures réelles ; suivre l'onde autour de chaque mur demanderait une simulation de fluide |
 | Vitres et murs | Une onde longue compte double, une onde plus brève que l'oscillation du mur compte par son impulsion | Diagramme pression-impulsion ; une vitre casse bien plus loin qu'un mur, sans réglage |
 | Pneus | Fuite calculée dans l'état de la voiture, pas par un `GasVolume` ; raideur de 80 kN/m par bar, ordre de grandeur d'un pneu de tourisme | Le client prédit la voiture avec le même calcul ; un test compare la fuite à celle de `se_gas` |
+| Bouteille dans un feu | Six faces reçoivent les flammes de la phase 154 ; le gaz liquéfié refroidit la partie qu'il mouille, la partie sèche chauffe et perd sa résistance | C'est ainsi qu'éclate une bouteille dans un incendie ; le flux vient du feu de la phase 154, calé sur de petites flammes, donc un grand incendie met plus longtemps qu'en vrai |
 | Limites connues | Pas de chaleur de condensation ; l'eau n'entre pas par les trous ; l'aspiration d'un jet est un peu forte en altitude | À reprendre avec les fluides simulés (phase 161) |
 
 ## Chaleur et feu (phase 154) — 2026-12-22

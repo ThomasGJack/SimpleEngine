@@ -298,6 +298,7 @@ fn preset(kind: &str) -> Result<Preset, String> {
         Some(GasShell {
             material: material.to_owned(),
             thickness,
+            temperature: None,
         })
     };
     Ok(match kind {
@@ -594,6 +595,7 @@ fn shape_volume(
         let shell = volume.shell.get_or_insert(GasShell {
             material: "steel".to_owned(),
             thickness: 0.003,
+            temperature: None,
         });
         if let Some(material) = &wanted.material {
             let material = library.material(material).map_err(|e| e.to_string())?;
@@ -1188,6 +1190,11 @@ fn describe_volume(
         "lift_newtons": rounded(lift, 5),
         "bursts_at_bars": limit.map(|l| rounded(l / BAR, 4)),
         "crushed_at_bars": collapse_pressure(volume, library)?.map(|l| rounded(l / BAR, 4)),
+        "wall_celsius": volume
+            .shell
+            .as_ref()
+            .and_then(|s| s.temperature)
+            .map(|k| rounded(f64::from(k) - ZERO_CELSIUS, 1)),
         "flammable": flammable,
         "burning": volume.flame.is_some(),
         "outside": outside,
