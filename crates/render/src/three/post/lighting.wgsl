@@ -3,7 +3,8 @@
 // part réfléchie par la surface (teinte du métal, Fresnel, rugosité).
 // Phase 104 : avec le ray tracing, aux1 = AO tracée, aux2 = reflets tracés (prémultipliés par
 // la part touchée), aux3 = profondeur de vue des pixels tracés (remontée bilatérale depuis la
-// mi-résolution). Drapeaux dans post.extra.w : 1 reflets, 2 AO, 4 mi-résolution.
+// mi-résolution). Drapeaux dans post.extra.w : 1 reflets, 2 AO, 4 mi-résolution,
+// 8 reflets des surfaces lisses à part, à pleine résolution.
 
 fn rt_flag(bit: u32) -> bool {
     return (u32(post.extra.w) & bit) != 0u;
@@ -20,8 +21,8 @@ fn same_side(n: vec3<f32>, uv: vec2<f32>) -> f32 {
 
 // Lecture d'une texture ray tracée ; à mi-résolution, les 4 texels voisins sont pondérés par
 // la ressemblance de leur profondeur et de leur normale avec celles du pixel (pas de halo aux
-// bords des objets).
-fn rt_fetch(tex: texture_2d<f32>, uv: vec2<f32>, z: f32, n: vec3<f32>) -> vec4<f32> {
+// bords des objets). `traced` : un texel sans reflet (surface lisse, tracée à part) ne compte pas.
+fn rt_fetch(tex: texture_2d<f32>, uv: vec2<f32>, z: f32, n: vec3<f32>, traced: bool) -> vec4<f32> {
     if !rt_flag(4u) {
         return textureSampleLevel(tex, lin_sampler, uv, 0.0);
     }
@@ -38,11 +39,23 @@ fn rt_fetch(tex: texture_2d<f32>, uv: vec2<f32>, z: f32, n: vec3<f32>) -> vec4<f
         let bw = mix(1.0 - f.x, f.x, o.x) * mix(1.0 - f.y, f.y, o.y);
         let zq = textureLoad(aux3_tex, q, 0).x;
         let side = same_side(n, (vec2<f32>(q) + 0.25) / dims);
-        let w = bw * side * exp(-abs(zq - z) / (0.02 * z + 0.02)) + 1e-6 * bw;
-        sum += textureLoad(tex, q, 0) * w;
+        let c = textureLoad(tex, q, 0);
+        let w = select(1.0, 0.0, traced && c.a <= 0.0)
+            * (bw * side * exp(-abs(zq - z) / (0.02 * z + 0.02)) + 1e-6 * bw);
+        sum += c * w;
         total += w;
     }
-    return sum / max(total, 1e-5);
+    return sum / max(total, 1e-9);
+}
+
+//#smooth
+
+// Reflet ray tracé du pixel.
+fn rt_reflection(pixel: vec2<i32>, uv: vec2<f32>, z: f32, n: vec3<f32>, roughness: f32) -> vec3<f32> {
+    if rt_flag(8u) && roughness < SMOOTH {
+        return textureLoad(smooth_tex, pixel, 0).rgb;
+    }
+    return rt_fetch(aux2_tex, uv, z, n, true).rgb;
 }
 
 fn ssr(uv: vec2<f32>, depth: f32, n_world: vec3<f32>, roughness: f32) -> vec4<f32> {
@@ -236,7 +249,7 @@ fn fs_lighting(in: FsIn) -> @location(0) vec4<f32> {
     if !shaded {
         // Rien à assombrir.
     } else if rt_flag(2u) {
-        ao = rt_fetch(aux1_tex, in.uv, z, n_world).r;
+        ao = rt_fetch(aux1_tex, in.uv, z, n_world, false).r;
     } else if post.ssao.w > 0.5 {
         if post.exposure2.z > 0.5 {
             ao = ao_upsample(in.uv, depth, n_world);
@@ -263,7 +276,7 @@ fn fs_lighting(in: FsIn) -> @location(0) vec4<f32> {
     }
     if rt_flag(1u) {
         // Le shader de la surface a laissé ce reflet aux rayons.
-        color += specular * rt_fetch(aux2_tex, in.uv, z, n_world).rgb * post.ssr.x;
+        color += specular * rt_reflection(pixel, in.uv, z, n_world, nr.w) * post.ssr.x;
     } else if post.ssr.w > 0.5 {
         var hit: vec4<f32>;
         if post.exposure2.y > 0.5 {
