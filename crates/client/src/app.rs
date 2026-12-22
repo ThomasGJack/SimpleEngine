@@ -57,12 +57,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+#[cfg(feature = "mcp")]
 use crate::capture::Capturer;
 use crate::console::Console;
 use crate::demo::spin_scene;
 use crate::frame_blend::{Picture, Shown, View2dState};
 use crate::frame_gap::FrameGap;
-#[cfg(feature = "mcp")]
 use crate::game::{GameSource, PlayerSettings, SETTINGS_FILE};
 use crate::gpu_recovery::{GpuRecovery, GpuState};
 use crate::mcp_runtime::McpRuntime;

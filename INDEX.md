@@ -2022,18 +2022,19 @@ Démo en ligne : `assets/ville_rp.seserver` + `assets/scenes/ville_rp.sescene`.
 |---|---|---|---|
 | racine | `crates/race/src/lib.rs` | `HUD_NAME` (entité `Course`), `install`, `start_race`, `return_to_menu`, `race_report` | Installe les règles dans un moteur (client, éditeur, serveur) |
 | `brief` | `crates/race/src/brief.rs` | `Brief` (`from_text`, `notes` = ce qui n'est pas suivi), `title`, `COLORS`, `color_of` (de `se_vehicle::paint`) | Phrase en français → réglages du jeu |
-| `settings` | `crates/race/src/settings.rs` | composants `RaceGame`, `TrackPoint` ; `RaceMode`, `Difficulty`, `Landscape`, `CarSpec`, `CarStyle`, `Handling`, `default_cars` | Tout ce qui se règle, avec bornes vérifiées |
+| `settings` | `crates/race/src/settings.rs` | composants `RaceGame`, `TrackPoint` ; `RaceMode`, `Difficulty`, `Landscape`, `CarSpec`, `CarStyle` (voitures, motos, bateaux), `Family`, `Handling`, `default_cars` | Tout ce qui se règle, avec bornes vérifiées |
 | `layout`, `track` | `crates/race/src/layout.rs`, `track.rs` | `generate_nodes` ; `Track` (`build`, `origin`, `origin_of`, `locate`, `sample`, `project`, `advance`), `Node`, `Sample`, `Projection` | Tracé tiré au sort ou dessiné, courbe de la route, virages relevés |
 | `ground` | `crates/race/src/ground.rs` | `RaceGround` (`Ground` des véhicules) | Relief, mer, barrières et décor solide |
-| `mesh`, `props`, `cars` | `crates/race/src/mesh.rs`, `props.rs`, `cars.rs` | `road_model`, `terrain_model` ; `place_props`, `prop_model` ; `car_model` | Modèles `.glb` calculés, sans image externe |
+| `mesh`, `props` | `crates/race/src/mesh.rs`, `props.rs` | `road_model` (bouées sur l'eau), `terrain_model` ; `place_props`, `prop_model` | Modèles `.glb` calculés, sans image externe |
+| `cars`, `rides` | `crates/race/src/cars.rs`, `rides.rs` | `car_glb` (tout véhicule), `car_model` ; `ride_model` (motos et bateaux avec leur pilote) | Véhicules de la grille, à la couleur demandée |
 | `scene` | `crates/race/src/scene.rs` | `build_road`, `build_cars`, `read_track`, `rebuild_commands`, `is_stale`, `Rebuild`, `ground_of` | Points et réglages → objets ; route refaite en gardant ce qui a été ajouté à la main |
-| `driver`, `sim` | `crates/race/src/driver.rs`, `sim.rs` | `Driver`, `drive` ; `test_drive`, `tune`, `grid_place` | Pilote (mêmes entrées qu'un joueur), tour d'essai, réglage des adversaires |
+| `driver`, `sim` | `crates/race/src/driver.rs`, `sim.rs` | `Driver`, `Craft`, `Steering`, `drive`, `lane` (couloir) ; `test_drive`, `tune`, `grid_place` | Pilote (mêmes entrées qu'un joueur), tour d'essai, réglage des adversaires |
 | `state`, `systems`, `hud` | `crates/race/src/state.rs`, `systems.rs`, `hud.rs` | `RaceState`, `RaceProgress`, `RaceHud`, `RaceCamera`, `RaceCar`, `RacePiece`, `Phase` ; `race_world`, `prepared_world` et `adopt_world` (sol calculé sur un autre fil), `camera_pose`, `refresh_view` | Règles à pas fixe : départ, tours, places, arrivée, chocs, caméra, moteurs |
 | `ui`, `sounds` | `crates/race/src/ui.rs`, `sounds.rs`, `crates/race/ui/*.seui` | `SCREENS`, `handle_events`, `follow_phase` ; `sound_files` | Menu, compteur, pause, résultats ; sons calculés |
 | `project` | `crates/race/src/project.rs` | `build_project`, `RaceProject`, `common_files`, `menu_screen`, `server_config`, `renamed`, `SECTIONS` | Projet complet : scène, écrans, commandes, `.seserver`, `.seproj` |
 | `net` | `crates/race/src/net.rs` | `RaceHost` (`from_scene`, `configure`, `attach`, `on_events`, `pump`), `Course` (`build`), `StateMessage` | En ligne : joueurs assis dans les places libres, IA aux autres, parties enchaînées ; route recalculée chez chaque joueur |
 
-Tests : `crates/race/tests/race.rs` (course à 8, déterminisme, tous les modes), `crates/client/tests/race_mcp.rs` (**validation phase 171** : la phrase et cinq retouches par MCP), `crates/server/tests/course.rs` (quatre joueurs et quatre IA sur le vrai serveur), `crates/editor/tests/course.rs` (modèle, menu à la souris, route qui suit les points). Captures : `cargo run -p client --example course -- DOSSIER "course de nuit en ville"`.
+Tests : `crates/race/tests/race.rs` (course à 8, déterminisme, tous les modes, motos et bateaux), `crates/client/tests/race_mcp.rs` (**validation phase 171** : la phrase et cinq retouches par MCP), `crates/server/tests/course.rs` (quatre joueurs et l'IA sur le vrai serveur, en voiture, à moto et en bateau), `crates/editor/tests/course.rs` (modèle, menu à la souris, route qui suit les points). Captures : `cargo run -p client --example course -- DOSSIER "course de nuit en ville"`.
 
 Test `crates/race/tests/hostile.rs` : tracés et réglages absurdes, construits vite ou refusés (`SE_COURSE_GRAINE` change le tirage). Bornes du tracé en tête de `track.rs`.
 
