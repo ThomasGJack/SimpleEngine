@@ -3,10 +3,12 @@
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{With, Without};
 use bevy_ecs::world::World;
+use glam::Vec3;
 use se_command::EntityId;
 use se_core::{Engine, FixedStep, SimLod};
 use se_ecs::{ComponentRegistry, EcsError, Transform3d};
 use se_net::{Bot, MoveInput, Player, Replicated};
+use se_physics::{Physics3d, Physics3dConfig, install_physics3d};
 
 use crate::bots::ai_input;
 use crate::components::{
@@ -15,6 +17,7 @@ use crate::components::{
 use crate::ground::GroundResource;
 use crate::physics::step;
 use crate::seats::{ensure_id, seat_transform};
+use crate::solid::{WorldGround, ensure_vehicle_bodies, mass, recoil};
 use crate::state::VehicleState;
 
 /// Sous-pas maximal (en ticks) d'un véhicule lointain qui rattrape son retard.
@@ -28,18 +31,24 @@ fn is_network_driver(world: &World, driver: Option<Entity>) -> bool {
 
 /// Avance un véhicule d'un pas : écrit `VehicleState` et `Transform3d`.
 pub fn apply_step(world: &mut World, entity: Entity, input: MoveInput, dt: f32) {
-    let ground = world
-        .get_resource::<GroundResource>()
-        .cloned()
-        .unwrap_or_default();
     let Some(vehicle) = world.get::<Vehicle>(entity).cloned() else {
         return;
     };
-    let state = world
+    let mut state = world
         .get::<VehicleState>(entity)
         .copied()
         .unwrap_or_default();
-    let next = step(&vehicle.params, &state, input, ground.0.as_ref(), dt);
+    // Choc rendu par les objets poussés pendant le dernier pas de la physique.
+    let impulse = world
+        .get_resource_mut::<Physics3d>()
+        .map_or(Vec3::ZERO, |mut p| p.take_reaction(entity));
+    if impulse != Vec3::ZERO {
+        state.velocity += recoil(state.velocity, impulse, mass(vehicle.kind()));
+        let limit = state.ground_speed();
+        state.speed = state.speed.clamp(-limit, limit);
+    }
+    let ground = WorldGround::new(world, Some(entity));
+    let next = step(&vehicle.params, &state, input, &ground, dt);
     let mut e = world.entity_mut(entity);
     let base = e.get::<Transform3d>().copied().unwrap_or_default();
     e.insert((next, next.transform(&base)));
@@ -50,9 +59,7 @@ pub fn apply_step(world: &mut World, entity: Entity, input: MoveInput, dt: f32) 
 /// puis les passagers sont posés à leur place. Les places d'occupants disparus sont libérées.
 pub fn vehicle_step_system(world: &mut World) {
     let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
-    let ground = world
-        .get_resource_or_insert_with(GroundResource::default)
-        .clone();
+    ensure_vehicle_bodies(world);
     // Véhicules sans identifiant (bots créés par le serveur) : on leur en donne un.
     let missing: Vec<Entity> = world
         .query_filtered::<Entity, (With<Vehicle>, Without<EntityId>)>()
@@ -110,7 +117,12 @@ pub fn vehicle_step_system(world: &mut World) {
             .copied()
             .unwrap_or_default();
         let input = if let Some(mut ai) = world.get::<VehicleAi>(entity).copied() {
-            let input = ai_input(&mut ai, &vehicle.params, &state, ground.0.as_ref());
+            let input = ai_input(
+                &mut ai,
+                &vehicle.params,
+                &state,
+                &WorldGround::new(world, Some(entity)),
+            );
             world.entity_mut(entity).insert(ai);
             input
         } else {
@@ -186,6 +198,13 @@ pub fn install(engine: &mut Engine) -> Result<(), EcsError> {
     if engine.world.get_resource::<GroundResource>().is_none() {
         engine.world.insert_resource(GroundResource::default());
     }
+    // Les véhicules vivent dans le monde physique commun (phase 114).
+    let physics = engine
+        .world
+        .get_resource::<Physics3dConfig>()
+        .copied()
+        .unwrap_or_default();
+    install_physics3d(engine, physics)?;
     engine.add_fixed_systems(vehicle_step_system);
     Ok(())
 }

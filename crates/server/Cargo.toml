@@ -17,6 +17,8 @@ se_net = { workspace = true, features = ["web"] }
 se_combat.workspace = true
 se_lobby.workspace = true
 se_physics.workspace = true
+se_terrain.workspace = true
+se_walk.workspace = true
 se_persist.workspace = true
 se_building.workspace = true
 se_resources.workspace = true
@@ -61,6 +63,9 @@ glam.workspace = true
 se_admin.workspace = true
 # Phase 31 : capture GPU de la poignée de main vue par un client (test handshake).
 client = { path = "../client" }
+# Phase 115 : le client navigateur marche dans la ville (test personnage_ville).
+se_web = { path = "../web" }
+renet2_netcode.workspace = true
 editor = { path = "../editor" }
 se_compat.workspace = true
 se_render.workspace = true

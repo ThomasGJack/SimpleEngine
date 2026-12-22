@@ -3,12 +3,16 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use bevy_ecs::entity::Entity;
+use bevy_ecs::query::{With, Without};
 use bevy_ecs::world::World;
-use glam::Vec2;
+use glam::{Quat, Vec2, Vec3};
 use se_command::{EntityId, Noise, Noises};
-use se_ecs::Transform;
+use se_ecs::{Transform, Transform3d};
 use se_net::{CombatEvent, FireRequest, NetId};
-use se_physics::{Aabb, Collider, ColliderShape, RigidBody};
+use se_physics::{
+    Aabb, Collider, Collider3d, ColliderShape, ColliderShape3d, CollisionLayer, CollisionMask,
+    Physics3d, QueryFilter3d, RayQuery3d, RigidBody, ray_shape,
+};
 use serde::Serialize;
 
 use crate::components::{Health, Weapon};
@@ -100,6 +104,42 @@ pub struct ShotRecord {
     pub target_rewound: Option<[f32; 2]>,
     /// Position actuelle de cette cible.
     pub target_now: Option<[f32; 2]>,
+    /// Phase 114, monde 3D : départ de la balle, puis point où elle s'arrête (m, Y en haut).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path_3d: Option<[[f32; 3]; 2]>,
+}
+
+/// Ce que [`Combat::judge`] a mesuré en jugeant un tir.
+#[derive(Debug, Default)]
+struct ShotTrace {
+    origin: Vec2,
+    target_rewound: Option<Vec2>,
+    target_now: Option<Vec2>,
+    path_3d: Option<[Vec3; 2]>,
+}
+
+/// Quantité de mouvement (N·s) donnée par une balle à l'objet qui l'arrête : 8 g à 375 m/s.
+const BULLET_MOMENTUM: f32 = 3.0;
+/// Hauteur (m) des yeux au-dessus des pieds d'un personnage sans forme de collision.
+const EYE_HEIGHT: f32 = 1.6;
+
+/// Point du monde 3D → plan du réseau `(x, −z)`.
+fn plane(p: Vec3) -> Vec2 {
+    Vec2::new(p.x, -p.z)
+}
+
+/// Forme touchable d'un personnage 3D : son collider, sinon un corps debout de 1,8 m.
+fn body_shape(collider: Option<&Collider3d>) -> (ColliderShape3d, Vec3) {
+    collider.map_or(
+        (
+            ColliderShape3d::Capsule {
+                half_height: 0.6,
+                radius: 0.3,
+            },
+            Vec3::Y * 0.9,
+        ),
+        |c| (c.shape, c.offset),
+    )
 }
 
 /// Copie sérialisable d'un [`CombatEvent`].
@@ -148,6 +188,8 @@ pub struct Combat {
     /// Réglages.
     pub config: CombatConfig,
     history: PositionHistory,
+    /// Positions du monde 3D (`Transform3d` seul).
+    history_3d: PositionHistory<Vec3>,
     stats: CombatStats,
     recent: VecDeque<ShotRecord>,
 }
@@ -161,6 +203,7 @@ impl Combat {
     pub fn new(config: CombatConfig) -> Self {
         Self {
             history: PositionHistory::new(config.history_ticks),
+            history_3d: PositionHistory::new(config.history_ticks),
             config,
             stats: CombatStats::default(),
             recent: VecDeque::new(),
@@ -210,6 +253,13 @@ impl Combat {
             .map(|(id, t, _)| (id.0, t.translation))
             .collect();
         self.history.record(tick, positions);
+        let mut query =
+            world.query_filtered::<(&NetId, &Transform3d), (With<Health>, Without<Transform>)>();
+        let positions: Vec<(u32, Vec3)> = query
+            .iter(world)
+            .map(|(id, t)| (id.0, t.translation))
+            .collect();
+        self.history_3d.record(tick, positions);
     }
 
     fn ms(&self, ticks: f64) -> f32 {
@@ -229,18 +279,8 @@ impl Combat {
             rewind_ms: 0.0,
             reason: None,
         };
-        let mut origin = Vec2::ZERO;
-        let mut target_rewound = None;
-        let mut target_now = None;
-        let verdict = self.judge(
-            world,
-            request,
-            now,
-            &mut event,
-            &mut origin,
-            &mut target_rewound,
-            &mut target_now,
-        );
+        let mut trace = ShotTrace::default();
+        let verdict = self.judge(world, request, now, &mut event, &mut trace);
         self.stats.shots += 1;
         match verdict {
             ShotVerdict::Hit => self.stats.hits += 1,
@@ -263,18 +303,25 @@ impl Combat {
         }
         if !verdict.refused() {
             // Phase 138 : un coup de feu s'entend de loin.
-            let source = entity_index(world)
-                .get(&event.shooter)
-                .and_then(|e| world.get::<EntityId>(*e).copied());
-            world
-                .get_resource_or_insert_with(Noises::default)
-                .push(Noise {
-                    position: origin.extend(0.0),
-                    loudness: SHOT_DB,
-                    kind: "shot".to_owned(),
-                    source,
-                    flat: true,
-                });
+            let shooter = entity_index(world).get(&event.shooter).copied();
+            let source = shooter.and_then(|e| world.get::<EntityId>(e).copied());
+            let place = shooter.and_then(|e| {
+                let flat = world.get::<Transform>(e);
+                let solid = world.get::<Transform3d>(e);
+                flat.map(|t| (t.translation.extend(0.0), true))
+                    .or_else(|| solid.map(|t| (t.translation, false)))
+            });
+            if let Some((position, flat)) = place {
+                world
+                    .get_resource_or_insert_with(Noises::default)
+                    .push(Noise {
+                        position,
+                        loudness: SHOT_DB,
+                        kind: "shot".to_owned(),
+                        source,
+                        flat,
+                    });
+            }
         }
         self.recent.push_back(ShotRecord {
             event: CombatEventView {
@@ -288,10 +335,11 @@ impl Combat {
             verdict,
             tick: now,
             render_tick: request.render_tick,
-            origin: origin.to_array(),
+            origin: trace.origin.to_array(),
             aim: request.aim.to_array(),
-            target_rewound: target_rewound.map(|v| v.to_array()),
-            target_now: target_now.map(|v| v.to_array()),
+            target_rewound: trace.target_rewound.map(|v| v.to_array()),
+            target_now: trace.target_now.map(|v| v.to_array()),
+            path_3d: trace.path_3d.map(|p| p.map(|v| v.to_array())),
         });
         while self.recent.len() > RECENT_SHOTS {
             self.recent.pop_front();
@@ -299,16 +347,13 @@ impl Combat {
         event
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn judge(
         &mut self,
         world: &mut World,
         request: &FireRequest,
         now: u32,
         event: &mut CombatEvent,
-        origin_out: &mut Vec2,
-        target_rewound: &mut Option<Vec2>,
-        target_now: &mut Option<Vec2>,
+        trace: &mut ShotTrace,
     ) -> ShotVerdict {
         let entities = entity_index(world);
         let refuse = |event: &mut CombatEvent, verdict: ShotVerdict, reason: String| {
@@ -338,7 +383,20 @@ impl Combat {
         let origin = world
             .get::<Transform>(shooter)
             .map_or(Vec2::ZERO, |t| t.translation);
-        *origin_out = origin;
+        // Phase 114 : tireur d'un monde 3D, la balle part de ses yeux.
+        let shot_3d = match world.get::<Transform3d>(shooter) {
+            Some(t) if world.get::<Transform>(shooter).is_none() => {
+                let eye = world
+                    .get::<Collider3d>(shooter)
+                    .map_or(EYE_HEIGHT, eye_height);
+                let from = t.translation + Vec3::Y * eye;
+                let height = request.aim_height.unwrap_or(from.y);
+                Some((from, Vec3::new(request.aim.x, height, -request.aim.y)))
+            }
+            _ => None,
+        };
+        let origin = shot_3d.map_or(origin, |(from, _)| plane(from));
+        trace.origin = origin;
         let weapon = match (world.get::<Weapon>(shooter), self.config.default_weapon) {
             (Some(w), _) => *w,
             (None, Some(w)) => {
@@ -396,7 +454,7 @@ impl Combat {
         event.rewind_ms = rewind_ms.max(0.0);
         // 4. Portée.
         let to_aim = request.aim - origin;
-        let distance = to_aim.length();
+        let distance = shot_3d.map_or(to_aim.length(), |(from, aim)| from.distance(aim));
         if !distance.is_finite() || distance > weapon.range {
             return refuse(
                 event,
@@ -415,6 +473,16 @@ impl Combat {
         if distance < 1e-4 {
             event.reason = Some("point visé sur le tireur".into());
             return ShotVerdict::Miss;
+        }
+        if let Some((from, aim)) = shot_3d {
+            let ray = RayQuery3d {
+                origin: from,
+                dir: aim - from,
+                max_distance: weapon.range,
+            };
+            return self.trace_3d(
+                world, request, &entities, shooter, &ray, &weapon, event, trace,
+            );
         }
         let dir = to_aim / distance * weapon.range;
         // 5. Cibles rembobinées au tick vu par le tireur.
@@ -444,9 +512,9 @@ impl Combat {
                 Some("aucune cible sur la trajectoire (au moment vu par le tireur)".into());
             return ShotVerdict::Miss;
         };
-        *target_rewound = Some(pos);
+        trace.target_rewound = Some(pos);
         let target_entity = entities.get(&target).copied();
-        *target_now = target_entity
+        trace.target_now = target_entity
             .and_then(|e| world.get::<Transform>(e))
             .map(|t| t.translation);
         if !alive {
@@ -479,18 +547,143 @@ impl Combat {
             }
         }
         // 7. Dégâts.
-        event.target = Some(target);
-        event.hit = true;
-        event.damage = weapon.damage;
-        if let Some(entity) = target_entity
-            && let Some(mut health) = world.get_mut::<Health>(entity)
-        {
-            health.current = (health.current - weapon.damage).max(0.0);
-            event.health_left = Some(health.current);
-            event.killed = !health.alive();
-        }
+        hurt(world, target, target_entity, &weapon, event);
         ShotVerdict::Hit
     }
+
+    /// Phase 114 : trajectoire dans le monde physique commun. Les cibles avec de la santé sont
+    /// testées là où le tireur les voyait ; tout le reste (terrain, murs, véhicules, caisses)
+    /// arrête la balle là où il est, et un objet mobile encaisse son élan.
+    #[allow(clippy::too_many_arguments)]
+    fn trace_3d(
+        &self,
+        world: &mut World,
+        request: &FireRequest,
+        entities: &BTreeMap<u32, Entity>,
+        shooter: Entity,
+        ray: &RayQuery3d,
+        weapon: &Weapon,
+        event: &mut CombatEvent,
+        trace: &mut ShotTrace,
+    ) -> ShotVerdict {
+        let dir = ray.dir.normalize_or_zero();
+        let mut best: Option<(f32, u32, Vec3)> = None;
+        let mut rewound = Vec::new();
+        for id in self.history_3d.ids_near(request.render_tick) {
+            let (Some(&entity), Some(at)) = (
+                entities.get(&id),
+                self.history_3d.sample(id, request.render_tick),
+            ) else {
+                continue;
+            };
+            rewound.push(entity);
+            if entity == shooter {
+                continue;
+            }
+            let yaw = world
+                .get::<Transform3d>(entity)
+                .map_or(Quat::IDENTITY, Transform3d::quat);
+            let (shape, offset) = body_shape(world.get::<Collider3d>(entity));
+            if let Some(t) = ray_shape(ray, &shape, at + yaw * offset, yaw)
+                && best.is_none_or(|b| (t, id) < (b.0, b.1))
+            {
+                best = Some((t, id, at));
+            }
+        }
+        let reach = best.map_or(ray.max_distance, |(t, _, _)| t);
+        let filter = QueryFilter3d {
+            layers: CollisionMask::ALL.without(CollisionLayer::Projectile),
+            fixed_only: false,
+            exclude: Some(shooter),
+        };
+        let blocker = world.get_resource::<Physics3d>().and_then(|physics| {
+            let path = RayQuery3d {
+                max_distance: reach,
+                ..*ray
+            };
+            // Une cible rembobinée ne se protège pas elle-même.
+            physics.cast_ray_where(&path, &filter, &|e| !rewound.contains(&e))
+        });
+        let end = ray.origin + dir * blocker.map_or(reach, |b| b.distance);
+        trace.path_3d = Some([ray.origin, end]);
+        if let Some((_, id, at)) = best {
+            trace.target_rewound = Some(plane(at));
+            trace.target_now = entities
+                .get(&id)
+                .and_then(|e| world.get::<Transform3d>(*e))
+                .map(|t| plane(t.translation));
+        }
+        if let Some(hit) = blocker {
+            if let Some(mut physics) = world.remove_resource::<Physics3d>() {
+                if physics.apply_impulse(hit.entity, dir * BULLET_MOMENTUM, hit.point) {
+                    physics.publish_velocity(world, hit.entity);
+                }
+                world.insert_resource(physics);
+            }
+            let name = match (
+                world.get::<NetId>(hit.entity),
+                world.get::<EntityId>(hit.entity),
+            ) {
+                (Some(id), _) => format!("entité {}", id.0),
+                (None, Some(id)) => format!("entité de scène {}", id.0),
+                (None, None) => format!("couche « {} »", hit.layer.name()),
+            };
+            event.reason = Some(format!("balle arrêtée par {name} à {:.2} m", hit.distance));
+            return if best.is_some() {
+                ShotVerdict::Blocked
+            } else {
+                ShotVerdict::Miss
+            };
+        }
+        let Some((_, target, _)) = best else {
+            event.reason =
+                Some("aucune cible sur la trajectoire (au moment vu par le tireur)".into());
+            return ShotVerdict::Miss;
+        };
+        let entity = entities.get(&target).copied();
+        if entity
+            .and_then(|e| world.get::<Health>(e))
+            .is_some_and(|h| !h.alive())
+        {
+            event.reason = Some(format!("la cible {target} est déjà morte"));
+            return ShotVerdict::Miss;
+        }
+        hurt(world, target, entity, weapon, event);
+        ShotVerdict::Hit
+    }
+}
+
+/// Applique les dégâts de `weapon` à la cible touchée.
+fn hurt(
+    world: &mut World,
+    target: u32,
+    entity: Option<Entity>,
+    weapon: &Weapon,
+    event: &mut CombatEvent,
+) {
+    event.target = Some(target);
+    event.hit = true;
+    event.damage = weapon.damage;
+    if let Some(entity) = entity
+        && let Some(mut health) = world.get_mut::<Health>(entity)
+    {
+        health.current = (health.current - weapon.damage).max(0.0);
+        event.health_left = Some(health.current);
+        event.killed = !health.alive();
+    }
+}
+
+/// Hauteur des yeux au-dessus des pieds : 20 cm sous le haut du corps (accroupi compris).
+fn eye_height(collider: &Collider3d) -> f32 {
+    let half = match collider.shape {
+        ColliderShape3d::Box { half_extents } => half_extents.y,
+        ColliderShape3d::Sphere { radius } => radius,
+        ColliderShape3d::Capsule {
+            half_height,
+            radius,
+        } => half_height + radius,
+    };
+    collider.offset.y + half - 0.2
 }
 
 fn collider_half(c: &Collider) -> Vec2 {
@@ -531,6 +724,7 @@ mod tests {
             client_id: 0,
             seq,
             aim,
+            aim_height: None,
             render_tick,
             received_tick: 0,
         }

@@ -53,6 +53,7 @@ mod mods;
 mod nav;
 mod nav_levels;
 mod pantin;
+mod physics;
 mod pixel;
 mod platform;
 mod play;

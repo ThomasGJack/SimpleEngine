@@ -842,6 +842,7 @@ dependencies = [
  "se_ui",
  "se_vehicle",
  "se_voice",
+ "se_walk",
  "se_xr",
  "serde",
  "serde_json",
@@ -5048,6 +5049,7 @@ dependencies = [
  "se_command",
  "se_core",
  "se_ecs",
+ "se_physics",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -5148,6 +5150,7 @@ dependencies = [
  "se_core",
  "se_ecs",
  "se_nav",
+ "se_physics",
  "se_render",
  "se_terrain",
  "serde",
@@ -5426,6 +5429,7 @@ dependencies = [
  "se_gameplay",
  "se_nav",
  "se_net",
+ "se_physics",
  "se_populate",
  "se_vehicle",
  "serde",
@@ -5877,7 +5881,9 @@ dependencies = [
  "bevy_ecs",
  "glam 0.34.3",
  "image 0.25.9",
+ "se_core",
  "se_ecs",
+ "se_physics",
  "se_render",
  "se_world",
  "serde",
@@ -5949,6 +5955,7 @@ dependencies = [
  "se_core",
  "se_ecs",
  "se_net",
+ "se_physics",
  "se_terrain",
  "serde",
  "serde_json",
@@ -5971,6 +5978,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_walk"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_core",
+ "se_ecs",
+ "se_net",
+ "se_physics",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "se_web"
 version = "0.1.0"
 dependencies = [
@@ -5981,8 +6002,10 @@ dependencies = [
  "renet2",
  "renet2_netcode",
  "se_ecs",
+ "se_living_city",
  "se_net",
  "se_render",
+ "se_walk",
  "serde",
  "serde_json",
  "url",
@@ -6165,6 +6188,7 @@ dependencies = [
  "editor",
  "glam 0.34.3",
  "image 0.25.9",
+ "renet2_netcode",
  "se_admin",
  "se_anim",
  "se_assets",
@@ -6196,8 +6220,11 @@ dependencies = [
  "se_script_api",
  "se_shard",
  "se_starter",
+ "se_terrain",
  "se_vehicle",
  "se_voice",
+ "se_walk",
+ "se_web",
  "se_xr",
  "serde",
  "serde_json",
