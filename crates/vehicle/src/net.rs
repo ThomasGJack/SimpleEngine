@@ -161,6 +161,8 @@ pub struct VehicleClient {
     yaw_correction: f32,
     stats: VehiclePredictionStats,
     visuals: HashMap<u32, Visual>,
+    /// Avance (s) donnée aux autres véhicules.
+    ahead: f32,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -172,6 +174,9 @@ struct Visual {
     pitch: f32,
     roll: f32,
     land: LandState,
+    /// Déplacement et lacet avancés, tels qu'affichés.
+    way: Vec3,
+    turn: f32,
 }
 
 impl VehicleClient {
@@ -458,7 +463,9 @@ impl VehicleClient {
     ) {
         let dt = dt.max(1e-4);
         let mut seen = Vec::new();
-        let ahead = self.lead(client);
+        // Les entrées arrivent au serveur par à-coups : l'avance, elle, ne saute pas.
+        self.ahead += (self.lead(client) - self.ahead) * (1.0 - (-2.0 * dt).exp());
+        let ahead = if self.ahead > 1e-3 { self.ahead } else { 0.0 };
         // Déplacement de chaque véhicule avancé et milieu de sa rotation, pour ses occupants.
         let mut led: Vec<Lead> = Vec::new();
         for (net_id, remote) in client.entities() {
@@ -494,6 +501,8 @@ impl VehicleClient {
                 pitch: 0.0,
                 roll: 0.0,
                 land: LandState::default(),
+                way: Vec3::ZERO,
+                turn: 0.0,
             });
             // Angles des remorques et du bras, assiette d'une moto cabrée ou tombée.
             let rigging: Rigging = remote
@@ -508,9 +517,10 @@ impl VehicleClient {
             let yaw_rate = wrap_angle(yaw - entry.yaw) / dt;
             // Un choc change la vitesse d'un coup : la suivre sans attendre, sinon le véhicule
             // avancé continuerait sur sa lancée.
-            let shock = (velocity - entry.velocity).length() > SHOCK;
+            let shock =
+                (velocity - entry.velocity).length() > SHOCK + 0.25 * entry.velocity.length();
             let follow = if shock {
-                1.0 - (-40.0 * dt).exp()
+                1.0 - (-20.0 * dt).exp()
             } else {
                 smooth
             };
@@ -561,9 +571,14 @@ impl VehicleClient {
             t.rotation.x = entry.pitch.to_degrees();
             t.rotation.z = entry.roll.to_degrees();
             if ahead > 0.0 && kind != VehicleKind::Train {
-                let turn = entry.yaw_rate.clamp(-MAX_TURN, MAX_TURN) * ahead;
+                let goal = entry.yaw_rate.clamp(-MAX_TURN, MAX_TURN) * ahead;
+                let ease = 1.0 - (-12.0 * dt).exp();
+                entry.turn += (goal - entry.turn) * ease;
+                let turn = entry.turn;
                 // La route tourne avec la voiture : la corde de l'arc, et non la tangente.
-                let way = Quat::from_rotation_y(turn * 0.5) * entry.velocity * ahead;
+                let goal = Quat::from_rotation_y(turn * 0.5) * entry.velocity * ahead;
+                entry.way += (goal - entry.way) * ease;
+                let way = entry.way;
                 let hull = world.get::<VehicleHull>(entity);
                 let (low, high) = hull.map_or(MOUNT, VehicleHull::bounds);
                 led.push(Lead {
