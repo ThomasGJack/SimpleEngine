@@ -3,7 +3,7 @@
 //! Le nom enregistré est celui écrit dans les fichiers `.sescene` (et plus tard utilisé par
 //! les outils MCP `set_component` / `get_component`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use bevy_ecs::change_detection::Tick;
 use bevy_ecs::component::Component;
@@ -197,6 +197,9 @@ fn cable_links(value: &mut Value, map: &mut dyn FnMut(u64) -> Option<u64>) {
 #[derive(Default, Clone)]
 pub struct ComponentRegistry {
     entries: Vec<Registration>,
+    /// Place de chaque nom dans `entries` : le réseau, les scripts et les scènes cherchent un
+    /// composant par son nom des centaines de milliers de fois par seconde.
+    places: HashMap<&'static str, usize>,
     /// Phase 157 : table des composants renommés d'une version à venir (tests) ; par défaut,
     /// celle livrée avec le moteur.
     replaced: Option<(std::sync::Arc<Replacements>, Version)>,
@@ -323,9 +326,10 @@ impl ComponentRegistry {
     where
         T: Component + Serialize + DeserializeOwned,
     {
-        if self.entries.iter().any(|e| e.name == name) {
+        if self.places.contains_key(name) {
             return Err(EcsError::DuplicateName(name.to_owned()));
         }
+        self.places.insert(name, self.entries.len());
         self.entries.push(Registration {
             name,
             contains: contains_component::<T>,
@@ -383,7 +387,7 @@ impl ComponentRegistry {
     /// Entrée de `name`, ou du composant qui remplace cet ancien nom pendant la période
     /// d'annonce (phase 157). La table n'est lue que pour un nom inconnu.
     fn find(&self, name: &str) -> Option<&Registration> {
-        let by_name = |name: &str| self.entries.iter().find(|e| e.name == name);
+        let by_name = |name: &str| self.entries.get(*self.places.get(name)?);
         by_name(name).or_else(|| {
             let (table, engine) = self.replacements();
             let entry = table.find(Kind::Component, name)?;
