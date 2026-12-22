@@ -66,9 +66,13 @@ pub(super) fn solve(
             return round;
         }
         let far = (size / along) as f32;
-        se_core::par_for_each_mut(x, CHUNK, |i, x| *x += way[i] * far);
-        se_core::par_for_each_mut(&mut rest, CHUNK, |i, r| *r -= pushed[i] * far);
-        se_core::par_fill(&rest, &mut eased, CHUNK, |i, r| r * inverse(i));
+        se_core::par_join(
+            || se_core::par_for_each_mut(x, CHUNK, |i, x| *x += way[i] * far),
+            || {
+                se_core::par_for_each_mut(&mut rest, CHUNK, |i, r| *r -= pushed[i] * far);
+                se_core::par_fill(&rest, &mut eased, CHUNK, |i, r| r * inverse(i));
+            },
+        );
         let next = dot(&rest, &eased);
         let keep = (next / size) as f32;
         size = next;
@@ -97,7 +101,6 @@ impl Grid {
             place[*i as usize] = n;
         }
         let grid = &*self;
-        let strides = grid.strides();
         let scale = dt / (liquid.density * grid.cell * grid.cell);
         let rows: Vec<(Row, f32)> = se_core::par_map(&grid.liquid, 512, |_, i| {
             let i = *i as usize;
@@ -111,12 +114,12 @@ impl Grid {
             let mut inside = true;
             for a in AXES {
                 for side in 0..2 {
-                    let face = i + side * strides[a];
                     let other = if side == 1 {
-                        i + strides[a]
+                        grid.up(a, i)
                     } else {
-                        i - strides[a]
+                        grid.down(a, i)
                     };
+                    let face = if side == 1 { other } else { i };
                     let sign = if side == 1 { 1.0 } else { -1.0 };
                     let open = grid.open(a, face);
                     let free = grid.velocity[a][face];
@@ -187,17 +190,17 @@ impl Grid {
         for a in AXES {
             let mut velocity = std::mem::take(&mut self.velocity[a]);
             let grid = &*self;
-            let s = strides[a];
             let place = &place;
             se_core::par_for_each_mut(&mut velocity, 4096, |i, v| {
-                if i < s || (place[i] == NONE && place[i - s] == NONE) || grid.open(a, i) <= 0.0 {
+                let under = grid.down(a, i);
+                if (place[i] == NONE && place[under] == NONE) || grid.open(a, i) <= 0.0 {
                     return;
                 }
-                let (front, back) = (place[i] != NONE, place[i - s] != NONE);
+                let (front, back) = (place[i] != NONE, place[under] != NONE);
                 let change = if front && back {
-                    grid.pressure[i] - grid.pressure[i - s]
+                    grid.pressure[i] - grid.pressure[under]
                 } else {
-                    let (full, empty) = if front { (i, i - s) } else { (i - s, i) };
+                    let (full, empty) = if front { (i, under) } else { (under, i) };
                     if grid.full[empty] <= 0.0 && grid.wall_at_center(empty) <= 0.0 {
                         return;
                     }

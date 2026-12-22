@@ -13,7 +13,6 @@ mod viscous;
 
 use glam::{IVec3, Vec3};
 
-pub use grid::Region;
 pub use matter::{Cooling, Liquid, Thickness};
 
 use grid::Grid;
@@ -21,11 +20,9 @@ use grid::Grid;
 /// Particules par cellule.
 const PER_CELL: f32 = 8.0;
 /// Cellules parcourues au plus en un pas.
-const CFL: f32 = 3.0;
-/// Particules par lot de calcul.
-const CHUNK: usize = 512;
+const CFL: f32 = 4.0;
 /// Plus long pas de calcul (s).
-const LONGEST: f32 = 1.0 / 100.0;
+const LONGEST: f32 = 1.0 / 60.0;
 /// Température de l'air (K).
 const ROOM: f32 = 293.15;
 
@@ -125,6 +122,11 @@ impl Bulk {
     #[must_use]
     pub fn volume(&self) -> f32 {
         self.parcels.len() as f32 * self.parcel_volume()
+    }
+
+    /// Le décor a changé : les parois seront relevées de nouveau.
+    pub fn walls_changed(&mut self) {
+        self.grid.forget_walls();
     }
 
     /// Remplit de liquide au repos les points de la boîte `low`..`high` que `inside` accepte.
@@ -230,7 +232,7 @@ impl Bulk {
         self.grid.fit(&mut self.parcels, &self.nozzles, &whole);
         self.grid.gather(&self.parcels, &self.liquid);
         self.grid.push(self.gravity * dt);
-        self.grid.pull_surface(&self.liquid, dt);
+        self.grid.pull_surface(&self.liquid);
         let grid = lap();
         let viscous_rounds = self.grid.thicken(&self.liquid, dt);
         let viscous = lap();
@@ -274,11 +276,5 @@ impl Bulk {
                 });
             }
         }
-    }
-
-    /// Champ de la surface pour l'image : distance signée (m) au centre de chaque cellule.
-    #[must_use]
-    pub fn surface(&self) -> Region<'_> {
-        self.grid.region()
     }
 }

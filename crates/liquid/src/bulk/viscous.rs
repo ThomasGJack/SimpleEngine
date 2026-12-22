@@ -9,7 +9,7 @@ use super::pressure::solve;
 const CHUNK: usize = 1024;
 const NONE: u32 = u32::MAX;
 const ROUNDS: usize = 200;
-const ERROR: f64 = 1e-3;
+const ERROR: f64 = 1e-2;
 /// Part de liquide sous laquelle une face ne compte pas.
 const LEAST: f32 = 0.02;
 /// Cisaillement (1/s) sous lequel une boue compte comme arrêtée.
@@ -33,7 +33,6 @@ struct Strain {
 struct Face {
     strains: [u32; 6],
     parts: [f32; 6],
-    count: u8,
     mass: f32,
     diagonal: f32,
 }
@@ -45,17 +44,18 @@ impl Grid {
 
     /// Vitesse de déformation au centre de chaque cellule liquide (1/s).
     fn shear(&self, i: usize) -> f32 {
-        let s = self.strides();
         let mut sum = 0.0;
         for a in AXES {
-            let along = (self.velocity[a][i + s[a]] - self.velocity[a][i]) / self.cell;
+            let v = &self.velocity[a];
+            let along = (v[self.up(a, i)] - v[i]) / self.cell;
             sum += 2.0 * along * along;
             let b = (a + 1) % 3;
             let slope = |v: &[f32], own: usize, other: usize| {
-                (v[i + other] + v[i + other + own] - v[i - other] - v[i - other + own])
+                let (over, under) = (self.up(other, i), self.down(other, i));
+                (v[over] + v[self.up(own, over)] - v[under] - v[self.up(own, under)])
                     / (4.0 * self.cell)
             };
-            let cross = slope(&self.velocity[a], s[a], s[b]) + slope(&self.velocity[b], s[b], s[a]);
+            let cross = slope(v, a, b) + slope(&self.velocity[b], b, a);
             sum += cross * cross;
         }
         sum.sqrt()
@@ -69,13 +69,12 @@ impl Grid {
             return 0;
         }
         let grid = &*self;
-        let strides = grid.strides();
         let mut thick = vec![0.0_f32; grid.depth.len()];
         let varies = liquid.yield_stress > 0.0 || liquid.cooling.is_some();
         se_core::par_for_each_mut(&mut thick, 4096, |i, out| {
             if !varies {
                 *out = usual;
-            } else if grid.depth[i] < 1.5 * grid.cell && grid.is_inner(grid.coords(i)) {
+            } else if i >= 64 && grid.full[i] > 0.0 || grid.wall_at_center(i) <= 0.0 {
                 *out = liquid.thickness.at(grid.kelvin[i]);
                 if liquid.yield_stress > 0.0 {
                     *out += liquid.yield_stress / (grid.shear(i) + FROZEN);
@@ -86,11 +85,10 @@ impl Grid {
         let mut names = [Vec::new(), Vec::new(), Vec::new()];
         let mut faces: Vec<(usize, u32, f32)> = Vec::new();
         for a in AXES {
-            let s = strides[a];
             let mut parts = vec![0.0_f32; grid.depth.len()];
             se_core::par_for_each_mut(&mut parts, 4096, |i, out| {
-                if i >= s && grid.weight[a][i] > 0.0 && grid.is_inner(grid.coords(i)) {
-                    *out = grid.part((grid.depth[i] + grid.depth[i - s]) / 2.0);
+                if grid.weight[a][i] > 0.0 && i >= 64 {
+                    *out = grid.part((grid.depth[i] + grid.depth[grid.down(a, i)]) / 2.0);
                 }
             });
             let mut name = vec![NONE; parts.len()];
@@ -105,74 +103,82 @@ impl Grid {
         if faces.is_empty() {
             return 0;
         }
+        // Une face de plus, toujours immobile, remplace les absentes.
+        let still = faces.len() as u32;
         // Efforts : trois étirements au centre de chaque cellule, trois cisaillements par arête.
-        let mut wanted: Vec<(u8, u32)> = Vec::new();
-        {
-            let mut seen = vec![0_u8; grid.depth.len()];
-            for (a, i, _) in &faces {
-                let i = *i as usize;
-                let (b, c) = ((a + 1) % 3, (a + 2) % 3);
-                seen[i] |= 1 << a;
-                seen[i - strides[*a]] |= 1 << a;
-                // Arête du plan (a, b) : rangée sous le troisième axe.
-                seen[i] |= 1 << (3 + c) | 1 << (3 + b);
-                seen[i + strides[b]] |= 1 << (3 + c);
-                seen[i + strides[c]] |= 1 << (3 + b);
+        // Celui d'une arête est rangé sous l'axe qu'elle suit.
+        let around = |a: usize, i: usize| {
+            let (b, c) = ((a + 1) % 3, (a + 2) % 3);
+            [
+                (i, a),
+                (grid.down(a, i), a),
+                (i, 3 + c),
+                (grid.up(b, i), 3 + c),
+                (i, 3 + b),
+                (grid.up(c, i), 3 + b),
+            ]
+        };
+        let mut slots = vec![[0_u32; 6]; grid.depth.len()];
+        for (a, i, _) in &faces {
+            for (j, kind) in around(*a, *i as usize) {
+                slots[j][kind] = 1;
             }
-            for (i, bits) in (0_u32..).zip(&seen) {
-                for kind in 0..6 {
-                    if bits >> kind & 1 == 1 {
-                        wanted.push((kind, i));
-                    }
+        }
+        // Le premier effort est nul : il remplace les absents.
+        let mut wanted: Vec<(u8, u32)> = vec![(0, 0)];
+        for (i, slots) in (0_u32..).zip(&mut slots) {
+            for (kind, slot) in (0_u8..).zip(slots) {
+                if *slot != 0 {
+                    *slot = wanted.len() as u32;
+                    wanted.push((kind, i));
                 }
             }
         }
         let cell = grid.cell;
+        let scale = dt / (cell * cell);
         let strains: Vec<Strain> = se_core::par_map(&wanted, CHUNK, |_, (kind, i)| {
-            grid.strain(
-                *kind as usize,
-                *i as usize,
-                &names,
-                &thick,
-                dt / (cell * cell),
-            )
+            let mut s = grid.strain(*kind as usize, *i as usize, &names, &thick, scale);
+            for f in &mut s.faces {
+                if *f == NONE || s.stiff <= 0.0 {
+                    *f = still;
+                }
+            }
+            s
         });
-        let mut rows: Vec<Face> = faces
-            .iter()
-            .map(|(_, _, part)| Face {
+        let found = se_core::par_map(&faces, CHUNK, |n, (a, i, part)| {
+            let mass = part * liquid.density;
+            let mut row = Face {
                 strains: [0; 6],
                 parts: [0.0; 6],
-                count: 0,
-                mass: part * liquid.density,
-                diagonal: part * liquid.density,
-            })
-            .collect();
-        let mut goal: Vec<f32> = faces
-            .iter()
-            .map(|(a, i, part)| part * liquid.density * grid.velocity[*a][*i as usize])
-            .collect();
-        for (n, strain) in (0_u32..).zip(&strains) {
-            if strain.stiff <= 0.0 {
-                continue;
-            }
-            for (face, part) in strain.faces.iter().zip(&strain.parts) {
-                if *face == NONE {
-                    continue;
+                mass,
+                diagonal: mass,
+            };
+            let mut goal = mass * grid.velocity[*a][*i as usize];
+            for (k, (j, kind)) in around(*a, *i as usize).into_iter().enumerate() {
+                let slot = slots[j][kind];
+                let strain = &strains[slot as usize];
+                if let Some(own) = strain.faces.iter().position(|f| *f as usize == n) {
+                    let part = strain.parts[own];
+                    row.strains[k] = slot;
+                    row.parts[k] = part;
+                    row.diagonal += strain.stiff * part * part;
+                    goal -= strain.stiff * part * strain.wall;
                 }
-                let row = &mut rows[*face as usize];
-                let k = usize::from(row.count);
-                if k < 6 {
-                    row.strains[k] = n;
-                    row.parts[k] = *part;
-                    row.count += 1;
-                }
-                row.diagonal += strain.stiff * part * part;
-                goal[*face as usize] -= strain.stiff * part * strain.wall;
             }
-        }
+            (row, goal)
+        });
+        let (mut rows, mut goal): (Vec<Face>, Vec<f32>) = found.into_iter().unzip();
+        rows.push(Face {
+            strains: [0; 6],
+            parts: [0.0; 6],
+            mass: 1.0,
+            diagonal: 1.0,
+        });
+        goal.push(0.0);
         let mut x: Vec<f32> = faces
             .iter()
             .map(|(a, i, _)| grid.velocity[*a][*i as usize])
+            .chain([0.0])
             .collect();
         let stress = std::cell::RefCell::new(vec![0.0_f32; strains.len()]);
         let rounds = solve(
@@ -182,19 +188,18 @@ impl Grid {
             |v, out| {
                 let mut stress = stress.borrow_mut();
                 se_core::par_fill(&strains, &mut stress, CHUNK, |_, s| {
-                    let mut sum = 0.0;
-                    for (face, part) in s.faces.iter().zip(&s.parts) {
-                        if *face != NONE {
-                            sum += part * v[*face as usize];
-                        }
-                    }
-                    sum * s.stiff
+                    let [a, b, c, d] = s.faces;
+                    s.stiff
+                        * (s.parts[0] * v[a as usize]
+                            + s.parts[1] * v[b as usize]
+                            + s.parts[2] * v[c as usize]
+                            + s.parts[3] * v[d as usize])
                 });
                 let stress = &*stress;
                 se_core::par_fill(&rows, out, CHUNK, |i, row| {
                     let mut sum = row.mass * v[i];
-                    for k in 0..usize::from(row.count) {
-                        sum += row.parts[k] * stress[row.strains[k] as usize];
+                    for (n, part) in row.strains.iter().zip(&row.parts) {
+                        sum += part * stress[*n as usize];
                     }
                     sum
                 });
@@ -218,7 +223,6 @@ impl Grid {
         thick: &[f32],
         scale: f32,
     ) -> Strain {
-        let s = self.strides();
         let mut out = Strain {
             faces: [NONE; 4],
             parts: [0.0; 4],
@@ -241,7 +245,7 @@ impl Grid {
         };
         if kind < 3 {
             let part = self.part(self.depth[i]);
-            let whole = add(0, kind, i + s[kind], 1.0) && add(1, kind, i, -1.0);
+            let whole = add(0, kind, self.up(kind, i), 1.0) && add(1, kind, i, -1.0);
             if whole {
                 out.stiff = 2.0 * thick[i] * part * scale;
             }
@@ -249,7 +253,8 @@ impl Grid {
         }
         let axis = kind - 3;
         let (a, b) = ((axis + 1) % 3, (axis + 2) % 3);
-        let around = [i, i - s[a], i - s[b], i - s[a] - s[b]];
+        let (under_a, under_b) = (self.down(a, i), self.down(b, i));
+        let around = [i, under_a, under_b, self.down(a, under_b)];
         let part = self.part(around.iter().map(|c| self.depth[*c]).sum::<f32>() / 4.0);
         // Près d'une paroi, la vraie distance compte : la paroi passe entre deux faces.
         let near = |axis: usize, one: usize, two: usize| {
@@ -261,11 +266,11 @@ impl Grid {
             let (d, e) = (self.wall_at_face(axis, free), self.wall_at_face(axis, wall));
             (d / (d - e)).clamp(NEAREST, 1.0).sqrt().recip()
         };
-        let (one, two) = (near(a, i, i - s[b]), near(b, i, i - s[a]));
+        let (one, two) = (near(a, i, under_b), near(b, i, under_a));
         let whole = add(0, a, i, one)
-            && add(1, a, i - s[b], -one)
+            && add(1, a, under_b, -one)
             && add(2, b, i, two)
-            && add(3, b, i - s[a], -two);
+            && add(3, b, under_a, -two);
         if whole {
             let mean = around.iter().map(|c| thick[*c]).sum::<f32>() / 4.0;
             out.stiff = mean * part * scale;

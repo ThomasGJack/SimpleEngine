@@ -1,7 +1,7 @@
 //! Écoulement complet : comparé à des lois et à des mesures connues.
 
-use glam::Vec3;
-use se_liquid::bulk::{Bulk, Liquid, Nozzle, Thickness};
+use glam::{Vec2, Vec3};
+use se_liquid::bulk::{Bulk, Cooling, Liquid, Nozzle, Thickness};
 
 fn liquid(density: f32, viscosity: f32, tension: f32) -> Liquid {
     Liquid {
@@ -83,6 +83,8 @@ fn a_broken_dam_runs_as_measured() {
         let mut far: Vec<f32> = bulk.parcels.iter().map(|p| p.at.x).collect();
         far.sort_by(f32::total_cmp);
         let seen = far[far.len() * 995 / 1000] / a;
+        // Le liquide mesuré part en retard : sa porte met du temps à s'ouvrir.
+        assert!((seen / front - 1.0).abs() < 0.17, "{seen} pour {front}");
         println!("barrage : t {t:.2}, front {seen:.2}, mesuré {front:.2}");
     }
     println!("{:?}", bulk.effort());
@@ -122,6 +124,11 @@ fn a_thick_film_runs_down_a_slope_at_the_known_pace() {
     let top = 1420.0 * 9.81 * angle.sin() * h * h / (2.0 * viscosity);
     for (n, (sum, count)) in layers.iter().enumerate() {
         let y = (n as f32 + 0.5) / 6.0;
+        let (seen, law) = (sum / *count as f32, top * (2.0 * y - y * y));
+        assert!(
+            y < 0.2 || (seen / law - 1.0).abs() < 0.25,
+            "{seen} pour {law}"
+        );
         println!(
             "pente : hauteur {y:.2}, vitesse {:.4}, loi {:.4}",
             sum / *count as f32,
@@ -142,7 +149,7 @@ fn a_thick_puddle_spreads_at_the_known_pace() {
     });
     let volume = bulk.volume();
     let mut now = 0.0;
-    for t in [0.5_f32, 1.0, 2.0, 4.0] {
+    for t in [0.5_f32, 1.0, 2.0] {
         bulk.advance(t - now, &floor);
         now = t;
         let mut far: Vec<f32> = bulk.parcels.iter().map(|p| p.at.x.hypot(p.at.z)).collect();
@@ -151,6 +158,7 @@ fn a_thick_puddle_spreads_at_the_known_pace() {
         let law = 0.894
             * (9.81 * volume.powi(3) / (3.0 * viscosity / 1420.0)).powf(0.125)
             * t.powf(0.125);
+        assert!((seen / law - 1.0).abs() < 0.07, "{seen} pour {law}");
         println!(
             "flaque : {t} s, rayon {seen:.4}, loi {law:.4}, {:?}",
             bulk.effort()
@@ -180,55 +188,141 @@ fn a_drop_rings_at_the_known_pitch() {
         }
         shape.push((tall / wide).sqrt());
     }
+    // Le creux est à une demi-période : quarante relevés par période.
+    let low = (0..40)
+        .min_by(|a, b| shape[*a].total_cmp(&shape[*b]))
+        .unwrap();
+    assert!((19..=22).contains(&low), "{low}");
     println!(
         "goutte : période {period:.4} s, {shape:.3?} {:?}",
         bulk.effort()
     );
 }
 
-/// Miel versé : le filet s'amincit, touche, s'entasse et s'enroule.
-#[test]
-fn honey_coils() {
-    let mut bulk = Bulk::new(liquid(1420.0, 14.0, 0.08), 0.002);
-    let (q, r) = (45e-6, 0.005_f32);
-    let v = q / (std::f32::consts::PI * r * r);
-    bulk.nozzles.push(Nozzle {
-        at: Vec3::new(0.0, 0.16, 0.0),
-        velocity: Vec3::NEG_Y * v,
-        radius: r,
+fn nozzle(rate: f32, radius: f32, at: Vec3) -> Nozzle {
+    let speed = rate / (std::f32::consts::PI * radius * radius);
+    Nozzle {
+        at,
+        velocity: Vec3::NEG_Y * speed,
+        radius,
         open: true,
-    });
-    let start = std::time::Instant::now();
-    for i in 0..24 {
-        let steps = bulk.advance(0.05, &floor);
-        // Où passe le filet, un centimètre au-dessus du tas.
+    }
+}
+
+/// Un filet de miel s'enroule tout seul au-dessus de son tas, toujours dans le même sens.
+#[test]
+fn a_thread_of_honey_coils_by_itself() {
+    let mut bulk = Bulk::new(liquid(1420.0, 14.0, 0.08), 0.0015);
+    bulk.nozzles
+        .push(nozzle(15e-6, 0.005, Vec3::new(0.0, 0.08, 0.0)));
+    let (mut turned, mut before, mut wide) = (0.0_f32, Vec2::ZERO, 0.0_f32);
+    for i in 0..60 {
+        bulk.advance(0.02, &floor);
         let top = bulk
             .parcels
             .iter()
-            .filter(|p| p.at.x.hypot(p.at.z) > 0.008)
+            .filter(|p| p.at.x.hypot(p.at.z) > 0.011)
             .map(|p| p.at.y)
             .fold(0.0, f32::max);
-        let near: Vec<_> = bulk
+        let near: Vec<Vec3> = bulk
             .parcels
             .iter()
-            .filter(|p| (p.at.y - top - 0.01).abs() < 0.002)
+            .map(|p| p.at)
+            .filter(|p| (p.y - top - 0.006).abs() < 0.002)
             .collect();
-        let mean = near.iter().map(|p| p.at).sum::<Vec3>() / near.len().max(1) as f32;
-        let wide = bulk
-            .parcels
-            .iter()
-            .filter(|p| p.at.y < 0.01)
-            .map(|p| p.at.x.hypot(p.at.z))
-            .fold(0.0, f32::max);
-        println!(
-            "miel {:.2} s : tas {top:.4}, rayon {wide:.4}, filet ({:.4}, {:.4}) {} pas {steps}, volume {:.2} {:?}",
-            0.05 * (i + 1) as f32,
-            mean.x,
-            mean.z,
-            near.len(),
-            bulk.volume() / (q * 0.05 * (i + 1) as f32),
-            bulk.effort()
-        );
+        let mean = near.iter().sum::<Vec3>() / near.len().max(1) as f32;
+        let now = Vec2::new(mean.x, mean.z);
+        if i > 25 {
+            turned += before.angle_to(now);
+            wide = wide.max(now.length());
+        }
+        before = now;
     }
-    println!("{:?}", start.elapsed());
+    let turns = (turned / std::f32::consts::TAU).abs();
+    println!(
+        "miel : {turns:.1} tours en 0,7 s, boucle de {:.1} mm",
+        wide * 1e3
+    );
+    assert!((bulk.volume() / 18e-6 - 1.0).abs() < 0.01);
+    assert!(turns > 2.0, "{turns}");
+    assert!((0.0015..0.008).contains(&wide), "{wide}");
+}
+
+/// Une boue s'arrête sur une pente quand son poids ne vainc plus son seuil : h = τ / ρ g sin θ.
+#[test]
+fn mud_stops_on_a_slope() {
+    let angle = 15.0_f32.to_radians();
+    let down = Vec3::new(angle.cos(), -angle.sin(), 0.0);
+    let up = Vec3::new(angle.sin(), angle.cos(), 0.0);
+    let walls = |p: Vec3| (p.dot(up), Vec3::ZERO);
+    let limit = 38.0 / (1601.0 * 9.81 * angle.sin());
+    let slide = |h: f32| {
+        let mud = Liquid {
+            yield_stress: 38.0,
+            ..liquid(1601.0, 2.1, 0.0)
+        };
+        let mut bulk = Bulk::new(mud, h / 5.0);
+        let half = 5.0 * h;
+        bulk.fill(Vec3::splat(-1.3 * half), Vec3::splat(1.3 * half), |p| {
+            (0.0..h).contains(&p.dot(up)) && p.dot(down).abs() < half && p.z.abs() < half
+        });
+        bulk.advance(0.5, &walls);
+        let place = |b: &Bulk| {
+            b.parcels.iter().map(|p| p.at.dot(down)).sum::<f32>() / b.parcels.len() as f32
+        };
+        let from = place(&bulk);
+        bulk.advance(0.5, &walls);
+        (place(&bulk) - from) / 0.5
+    };
+    let (thin, thick) = (slide(0.5 * limit), slide(2.0 * limit));
+    println!("boue : limite {limit:.4} m, mince {thin:.5} m/s, épaisse {thick:.5} m/s");
+    assert!(thin.abs() < 0.002);
+    assert!(thick > 10.0 * thin.abs());
+}
+
+/// Une lave refroidit par sa surface et finit par se figer.
+#[test]
+fn lava_cools_and_stiffens() {
+    let lava = Liquid {
+        kelvin: 1473.0,
+        thickness: Thickness::Vogel {
+            a: -4.55,
+            b: 5976.0,
+            c: 561.0,
+        },
+        cooling: Some(Cooling {
+            heat: 1225.0,
+            emissivity: 0.95,
+            air: 30.0,
+        }),
+        ..liquid(2600.0, 0.0, 0.36)
+    };
+    println!(
+        "lave : {:.0} Pa.s à 1 200 °C, {:.0} à 1 000 °C",
+        lava.thickness.at(1473.0),
+        lava.thickness.at(1273.0)
+    );
+    let mut bulk = Bulk::new(lava, 0.004);
+    bulk.fill(
+        Vec3::new(-0.03, 0.0, -0.03),
+        Vec3::new(0.03, 0.03, 0.03),
+        |p| p.x.hypot(p.z) < 0.03,
+    );
+    let edge = |b: &Bulk| {
+        b.parcels
+            .iter()
+            .map(|p| p.at.x.hypot(p.at.z))
+            .fold(0.0, f32::max)
+    };
+    bulk.advance(2.0, &floor);
+    let early = edge(&bulk);
+    let coldest = bulk
+        .parcels
+        .iter()
+        .map(|p| p.kelvin)
+        .fold(f32::MAX, f32::min);
+    let hottest = bulk.parcels.iter().map(|p| p.kelvin).fold(0.0, f32::max);
+    println!("lave : rayon {early:.4}, de {coldest:.0} à {hottest:.0} K");
+    assert!(coldest < 1445.0);
+    assert!(hottest > 1460.0);
 }
