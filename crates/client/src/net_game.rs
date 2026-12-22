@@ -77,6 +77,7 @@ use crate::chat_overlay::ChatOverlay;
 use crate::city_view::CityView;
 use crate::game_io::GameIo;
 use crate::game_ui::GameUi;
+use crate::gpu_recovery::{GpuRecovery, GpuState};
 use crate::hud::Hud;
 use crate::race_net::RaceView;
 use crate::update_screen::UpdateScreen;
@@ -1036,6 +1037,8 @@ struct NetApp {
     session: NetSession,
     window: Option<Arc<Window>>,
     renderer: Option<WindowRenderer>,
+    /// Reprise après une perte du GPU (phase 120).
+    gpu: GpuRecovery,
     textures: SceneTextures,
     models: SceneModels,
     update_screen: UpdateScreen,
@@ -1228,11 +1231,6 @@ impl NetApp {
     }
 
     fn redraw(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
-        // GPU perdu (pilote réinitialisé, carte débranchée) : arrêt propre avec un message
-        // clair plutôt qu'un plantage au prochain appel wgpu.
-        if let Some(reason) = self.renderer.as_ref().and_then(|r| r.gpu().health.lost()) {
-            return Err(anyhow::anyhow!("{reason} ; relancez le jeu"));
-        }
         let now = Instant::now();
         let dt = (now - self.last_frame).min(Duration::from_millis(250));
         self.last_frame = now;
@@ -1265,6 +1263,39 @@ impl NetApp {
         {
             self.camera = Camera2d::new(center, height);
         }
+        // GPU perdu : la partie et la connexion continuent, le rendu est recréé (phase 120).
+        match self
+            .gpu
+            .check(&mut self.renderer, &mut self.session.engine.world)?
+        {
+            GpuState::Ready => {}
+            GpuState::Restored => {
+                self.textures.gpu_lost();
+                self.models.gpu_lost();
+                self.hud.gpu_lost();
+                self.admin_panel.gpu_lost();
+                self.update_screen.gpu_lost();
+                self.session.chat.gpu_lost();
+                if let Some(ui) = &mut self.race_ui {
+                    ui.gpu_lost();
+                }
+            }
+            GpuState::Waiting => {
+                std::thread::sleep(Duration::from_millis(5));
+                if self.session.finished() {
+                    event_loop.exit();
+                }
+                return Ok(());
+            }
+        }
+        let drawn = self.draw_window(event_loop, dt);
+        if drawn.is_err() && GpuRecovery::explains_failure(self.renderer.as_ref()) {
+            return Ok(());
+        }
+        drawn
+    }
+
+    fn draw_window(&mut self, event_loop: &ActiveEventLoop, dt: Duration) -> Result<()> {
         let Some(renderer) = &mut self.renderer else {
             return Ok(());
         };
@@ -1355,6 +1386,7 @@ impl NetApp {
     }
 
     fn finish_frame(&mut self, event_loop: &ActiveEventLoop) {
+        self.gpu.frame_shown(&mut self.session.engine.world);
         if let Some(renderer) = &mut self.renderer {
             self.pacing.after_frame(
                 renderer,
@@ -1520,6 +1552,7 @@ fn run_window(options: NetOptions) -> Result<()> {
         session,
         window: None,
         renderer: None,
+        gpu: GpuRecovery::default(),
         update_screen: UpdateScreen::new(assets.clone()),
         audio: None,
         xr_avatars: crate::vr::avatars::XrAvatars::default(),

@@ -1,0 +1,157 @@
+//! Ce que l'appelant demande d'afficher : instances, poses et description de l'image.
+
+use super::*;
+
+/// Identifiant d'un modèle chargé dans un [`Renderer3d`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ModelId(pub u32);
+
+/// Une occurrence d'un modèle dans le monde.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ModelInstance {
+    /// Modèle à dessiner.
+    pub model: ModelId,
+    /// Placement (modèle → monde).
+    pub transform: Mat4,
+    /// Teinte RGBA multipliée à la couleur des matériaux.
+    pub tint: [f32; 4],
+    /// Pose d'animation (modèles à squelette) ; `None` = pose de repos.
+    pub pose: Option<AnimationPose>,
+    /// Matrices d'os déjà calculées (mélanges, IK, ragdoll… phase 31) : `[début, nombre]`
+    /// dans [`Frame3d::joint_palette`]. Prioritaires sur [`Self::pose`] quand le nombre égale
+    /// [`Skeleton::joint_count`].
+    pub joints: Option<[u32; 2]>,
+    /// Matériau qui remplace ceux du modèle (phase 23) ; `None` = matériaux du modèle.
+    pub material: Option<MaterialOverride>,
+    /// Poids des blend shapes (phase 32) : `[début, nombre]` dans [`Frame3d::morph_weights`],
+    /// dans l'ordre de [`Renderer3d::morph_names`] ; ignoré si le nombre diffère. `None` = 0.
+    pub morph_weights: Option<[u32; 2]>,
+}
+
+impl ModelInstance {
+    /// Instance sans teinte, en pose de repos.
+    #[must_use]
+    pub fn new(model: ModelId, transform: Mat4) -> Self {
+        Self {
+            model,
+            transform,
+            tint: [1.0; 4],
+            pose: None,
+            joints: None,
+            material: None,
+            morph_weights: None,
+        }
+    }
+}
+
+/// Instant d'un clip d'animation à afficher.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AnimationPose {
+    /// Indice du clip (voir [`Renderer3d::clip_index`]) ; `None` = pose de repos.
+    pub clip: Option<usize>,
+    /// Temps dans le clip, en secondes.
+    pub time: f32,
+    /// Rejoue en boucle (sinon reste sur la dernière image).
+    pub looping: bool,
+}
+
+/// Phase 84 : image d'un œil d'un rendu stéréo (casque VR). Les deux yeux sont dessinés
+/// l'un après l'autre par le même [`Renderer3d`], chacun dans son propre lot de commandes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StereoEye {
+    /// Caméra commune aux deux yeux (milieu des yeux, champ englobant) : les ombres et
+    /// Lueur la suivent, donc elles sont identiques dans les deux yeux.
+    pub center: Camera3d,
+    /// Second œil : garde l'éclairage global calculé pour le premier.
+    pub second: bool,
+}
+
+/// Tout ce qu'il faut pour dessiner une image 3D.
+#[derive(Debug, Clone)]
+pub struct Frame3d<'a> {
+    /// Point de vue.
+    pub camera: Camera3d,
+    /// Soleil + ambiante.
+    pub light: DirectionalLight,
+    /// Objets à dessiner.
+    pub instances: &'a [ModelInstance],
+    /// Couleur du fond (ciel), RGBA linéaire. Ignorée si `sky` est donné.
+    pub clear_color: [f64; 4],
+    /// Réglages HDR et post-traitement (phase 19).
+    pub post: PostSettings,
+    /// Temps écoulé depuis l'image précédente, en secondes (exposition auto, flou).
+    pub dt: f32,
+    /// `true` si cette image suit la précédente (fenêtre) : TAA, flou de mouvement et
+    /// adaptation de l'exposition utilisent l'historique. `false` pour une capture isolée.
+    pub continuous: bool,
+    /// Matrices d'os calculées hors du moteur de rendu, désignées par
+    /// [`ModelInstance::joints`].
+    pub joint_palette: &'a [Mat4],
+    /// Personnages de foule (phase 33) : animation sur GPU, LOD, imposteurs ; voir
+    /// [`Renderer3d::load_crowd_model`].
+    pub crowd: &'a [CrowdAgent],
+    /// Poids de blend shapes désignés par [`ModelInstance::morph_weights`].
+    pub morph_weights: &'a [f32],
+    /// Ciel physique, nuages, brouillard, pluie / neige, vent et saison (phase 22).
+    pub sky: Option<Sky>,
+    /// Étendues d'eau (dessinées seulement avec un `sky`).
+    pub water: &'a [WaterSurface],
+    /// Zones d'herbe dense (dessinées seulement avec un `sky`).
+    pub grass: &'a [GrassPatch],
+    /// Temps en secondes (particules, shaders animés, grain).
+    pub time: f32,
+    /// Émetteurs de particules (phase 23).
+    pub particles: &'a [ParticleSystem],
+    /// Décals projetés (phase 23).
+    pub decals: &'a [DecalInstance],
+    /// Style de l'image (phase 23).
+    pub style: StyleSettings,
+    /// Phase 24 : rendu à résolution réduite puis agrandi (FSR 1). Désactivé par défaut.
+    pub upscaling: Upscaling,
+    /// Phase 24 : ombres du soleil ray tracées (ignoré sur un GPU sans ray tracing).
+    pub ray_traced_shadows: bool,
+    /// Lumières ponctuelles (phase 20) : les [`MAX_POINT_LIGHTS`] plus importantes sont utilisées,
+    /// les [`MAX_SHADOWED_POINT_LIGHTS`] premières avec `shadows` projettent des ombres.
+    pub point_lights: &'a [PointLight],
+    /// Position de la sonde de réflexion (phase 20) ; `None` : au centre de la scène.
+    pub reflection_probe: Option<ReflectionProbe>,
+    /// Phase 84 : œil d'un rendu stéréo (`None` : image ordinaire).
+    pub stereo: Option<StereoEye>,
+}
+
+impl<'a> Frame3d<'a> {
+    /// Caméra que suivent les effets communs à toute l'image (ombres du soleil, Lueur) :
+    /// celle du milieu des yeux en stéréo, sinon la caméra.
+    pub(super) fn shared_camera(&self) -> &Camera3d {
+        self.stereo.as_ref().map_or(&self.camera, |s| &s.center)
+    }
+
+    /// Image avec la lumière et le fond par défaut.
+    #[must_use]
+    pub fn new(camera: Camera3d, instances: &'a [ModelInstance]) -> Self {
+        Self {
+            camera,
+            light: DirectionalLight::default(),
+            instances,
+            clear_color: [0.32, 0.45, 0.62, 1.0],
+            post: PostSettings::default(),
+            dt: 1.0 / 60.0,
+            continuous: false,
+            joint_palette: &[],
+            crowd: &[],
+            morph_weights: &[],
+            sky: None,
+            water: &[],
+            grass: &[],
+            time: 0.0,
+            particles: &[],
+            decals: &[],
+            style: StyleSettings::default(),
+            upscaling: Upscaling::default(),
+            ray_traced_shadows: false,
+            point_lights: &[],
+            reflection_probe: None,
+            stereo: None,
+        }
+    }
+}

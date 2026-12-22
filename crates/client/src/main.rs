@@ -65,6 +65,7 @@ use client::capture::Capturer;
 use client::console::Console;
 use client::demo::spin_scene;
 use client::game::{GameSource, PlayerSettings, SETTINGS_FILE};
+use client::gpu_recovery::{GpuRecovery, GpuState};
 use client::mcp_runtime::McpRuntime;
 use client::view::{SceneTextures, collect_sprites, find_asset_root, load_image, sprite_bounds};
 use client::view3d::{self, SceneModels};
@@ -1008,6 +1009,8 @@ struct App {
     lit2d: Option<(se_render2d::Renderer2d, client::view2d::Scene2d)>,
     window: Option<Arc<Window>>,
     renderer: Option<WindowRenderer>,
+    /// Reprise après une perte du GPU (phase 120).
+    gpu: GpuRecovery,
     camera: Camera2d,
     camera_fitted: bool,
     /// Phase 43 : textes `UiLabel` par-dessus la scène.
@@ -1130,6 +1133,7 @@ impl App {
             hud: client::hud::Hud::new(asset_root.clone()),
             window: None,
             renderer: None,
+            gpu: GpuRecovery::default(),
             camera: Camera2d::default(),
             camera_fitted: false,
             last_frame: now,
@@ -1621,11 +1625,6 @@ impl App {
     }
 
     fn redraw(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
-        // GPU perdu (pilote réinitialisé, carte débranchée) : arrêt propre avec un message
-        // clair plutôt qu'un plantage au prochain appel wgpu.
-        if let Some(reason) = self.renderer.as_ref().and_then(|r| r.gpu().health.lost()) {
-            return Err(anyhow::anyhow!("{reason} ; relancez le jeu"));
-        }
         let now = Instant::now();
         // Une image très longue (fenêtre déplacée…) ne doit pas déclencher un rattrapage énorme.
         let elapsed = (now - self.last_frame).min(Duration::from_millis(250));
@@ -1700,6 +1699,38 @@ impl App {
         self.update_mouse_capture();
         print_script_logs(&mut self.engine, &mut self.log_seq);
 
+        // GPU perdu (pilote réinitialisé, carte débranchée) : le rendu est recréé et le jeu
+        // continue (phase 120).
+        match self.gpu.check(&mut self.renderer, &mut self.engine.world)? {
+            GpuState::Ready => {}
+            GpuState::Restored => {
+                self.textures.gpu_lost();
+                self.models.gpu_lost();
+                self.lit2d = None;
+                self.hud.gpu_lost();
+                if let Some(ui) = &mut self.game_ui {
+                    ui.gpu_lost();
+                }
+            }
+            GpuState::Waiting => {
+                // La logique continue ; rien à montrer, on laisse le pilote redémarrer.
+                std::thread::sleep(Duration::from_millis(5));
+                return Ok(());
+            }
+        }
+        let drawn = self.draw_window(event_loop, elapsed, profiler);
+        if drawn.is_err() && GpuRecovery::explains_failure(self.renderer.as_ref()) {
+            return Ok(());
+        }
+        drawn
+    }
+
+    fn draw_window(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        elapsed: Duration,
+        profiler: &se_debug::ProfilerHandle,
+    ) -> Result<()> {
         if self.renderer.is_none() {
             return Ok(());
         }
@@ -1753,6 +1784,7 @@ impl App {
             );
         }
         if status == FrameStatus::Presented {
+            self.gpu.frame_shown(&mut self.engine.world);
             self.total_frames += 1;
             self.fps_frames += 1;
             let window = self.fps_window.elapsed();

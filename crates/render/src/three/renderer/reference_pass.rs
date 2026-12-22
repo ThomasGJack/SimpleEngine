@@ -1,0 +1,176 @@
+//! Image de référence (phase 149) : scène transmise au traceur et accumulation.
+
+use super::*;
+
+/// Échantillons par pixel d'un envoi au GPU : assez peu pour qu'il réponde en moins d'une
+/// seconde (au-delà de 2 s, Windows réinitialise le pilote).
+pub(crate) fn reference_batch(size: (u32, u32)) -> u32 {
+    let pixels = u64::from(size.0.max(1)) * u64::from(size.1.max(1));
+    (8_000_000 / pixels).clamp(1, 64) as u32
+}
+
+impl Renderer3d {
+    /// Phase 149 : range la scène de l'image de référence dans les tampons du GPU.
+    pub(super) fn prepare_reference(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: &Frame3d<'_>,
+        order: &[&ModelInstance],
+        sun_degrees: f32,
+    ) -> Result<(), String> {
+        let Some(rt) = self.rt.as_mut() else {
+            return Err("ray tracing matériel absent".to_owned());
+        };
+        let mut list = Vec::with_capacity(rt.tracer.placed.len());
+        for placed in &rt.tracer.placed {
+            if placed.source == NO_SOURCE {
+                let Some((vertices, indices)) = self
+                    .maille_proxies
+                    .get(&(placed.model & !MAILLE_RAY_KEY))
+                    .and_then(|p| p.buffers.as_ref())
+                else {
+                    return Err(format!("modèle Maille {} sans maillage", placed.model));
+                };
+                list.push(SceneInstance {
+                    mesh: SceneMesh {
+                        key: (placed.model, placed.mesh),
+                        vertices,
+                        indices,
+                        texture: None,
+                        surface: MeshSurface {
+                            base_color: placed.color,
+                            metallic: 0.0,
+                            roughness: 0.9,
+                            emissive: [0.0; 3],
+                            texture: None,
+                        },
+                    },
+                    transform: placed.transform,
+                    tint: [1.0; 4],
+                    material: None,
+                    transparent: false,
+                    radius: 0.0,
+                });
+                continue;
+            }
+            let (Some(instance), Some(model)) = (
+                order.get(placed.source as usize),
+                self.models.get(placed.model as usize),
+            ) else {
+                return Err(format!("modèle {} absent de la scène", placed.model));
+            };
+            let Some(mesh) = model.meshes.get(placed.mesh) else {
+                return Err(format!(
+                    "maillage {} du modèle {} déchargé de la mémoire vidéo",
+                    placed.mesh, placed.model
+                ));
+            };
+            list.push(SceneInstance {
+                mesh: SceneMesh {
+                    key: (placed.model, placed.mesh),
+                    vertices: &mesh.vertices,
+                    indices: &mesh.indices,
+                    texture: mesh.surface.texture.and_then(|t| model.textures.get(t)),
+                    surface: mesh.surface,
+                },
+                transform: placed.transform,
+                tint: instance.tint,
+                // Un style par objet peut garder l'aspect du modèle (phase 76).
+                material: instance
+                    .material
+                    .as_ref()
+                    .filter(|m| !m.keep_model_color)
+                    .map(OverrideGpu::from),
+                transparent: placed.transparent,
+                radius: model.radius
+                    * placed
+                        .transform
+                        .to_scale_rotation_translation()
+                        .0
+                        .abs()
+                        .max_element(),
+            });
+        }
+        let reference = rt
+            .reference
+            .get_or_insert_with(|| ReferenceTracer::new(gpu));
+        reference.stats.skipped = order
+            .iter()
+            .filter(|i| {
+                self.models.get(i.model.0 as usize).is_some_and(|m| {
+                    (0..m.meshes.len()).any(|k| !rt.tracer.has_mesh((i.model.0, k)))
+                })
+            })
+            .count() as u32;
+        reference.stats.simplified = order
+            .iter()
+            .filter_map(|i| i.material.as_ref())
+            .filter(|m| !m.matches_reference())
+            .count() as u32;
+        let background = match &frame.sky {
+            Some(_) => Background::Sky(self.nature.uniform(), self.nature.sky_key()),
+            None => {
+                let [r, g, b, _] = frame.clear_color.map(|c| c as f32);
+                Background::Color([r, g, b])
+            }
+        };
+        reference.prepare(
+            gpu,
+            encoder,
+            &list,
+            &SceneLight {
+                sun: frame.light,
+                sun_degrees,
+                points: frame.point_lights,
+                background,
+                snow: frame.sky.map_or(0.0, |s| s.snow_cover),
+                time: frame.time,
+            },
+            rt.tracer.revision(),
+        )
+    }
+
+    /// Phase 149 : prochaine image dessinée = image de référence, calculée en plusieurs envois
+    /// (l'accumulation est gardée d'un dessin à l'autre). À refermer avec `false`.
+    pub(crate) fn hold_reference(&mut self, on: bool) {
+        self.reference_hold = on;
+    }
+
+    /// Phase 149 : ajoute `samples` échantillons à l'image de référence en cours ; vrai s'il en
+    /// reste à tracer.
+    pub(crate) fn accumulate_reference(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        samples: u32,
+    ) -> bool {
+        let Some(rt) = self.rt.as_mut() else {
+            return false;
+        };
+        let (Some(reference), Some(tlas)) = (rt.reference.as_ref(), rt.tracer.tlas()) else {
+            return false;
+        };
+        rt.hybrid.accumulate(gpu, encoder, reference, tlas, samples)
+    }
+
+    /// Phase 149 : image de référence accumulée (HDR linéaire, RGBA32F).
+    pub(crate) fn reference_texture(&self) -> Option<&wgpu::Texture> {
+        self.rt.as_ref()?.hybrid.accumulated()
+    }
+
+    /// Phase 149 : contenu de la dernière image de référence, ou pourquoi elle manque.
+    ///
+    /// # Errors
+    /// Raison lisible si la scène n'a pas pu être tracée.
+    pub fn reference_stats(&self) -> Result<ReferenceStats, String> {
+        if let Some(e) = &self.reference_error {
+            return Err(e.clone());
+        }
+        self.rt
+            .as_ref()
+            .and_then(|rt| rt.reference.as_ref())
+            .map(|r| r.stats)
+            .ok_or_else(|| "aucune image de référence calculée".to_owned())
+    }
+}
