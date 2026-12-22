@@ -45,6 +45,12 @@ for apk in "$apks"/*.apk; do
   adb shell am start -W -n "$paquet/android.app.NativeActivity"
   images() { adb logcat -d -s RustStdoutStderr:V | grep -c "FPS — tick" || true; }
   for _ in $(seq 60); do [ "$(images)" -ge 3 ] && break; sleep 2; done
+  if [ "$(images)" -eq 0 ]; then
+    echo "$nom : aucune image après deux minutes, ce que fait chaque fil :"
+    adb root >/dev/null 2>&1 && sleep 3 && adb wait-for-device
+    adb shell "debuggerd -b \$(pidof $paquet)" | grep -vE "^ *$" | cut -c1-160 | head -250 || true
+    grep -iE "error|fail|fatal|vulkan" "$out/emulateur.txt" | tail -20 || true
+  fi
   adb exec-out screencap -p >"$out/$nom-1.png"
   taille=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1)
   # Le jeu est couché : la largeur est le grand côté.
