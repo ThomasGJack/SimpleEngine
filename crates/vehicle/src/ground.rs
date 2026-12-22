@@ -60,6 +60,12 @@ pub trait Ground: Send + Sync {
         Vec3::ZERO
     }
 
+    /// Courant de l'eau en `p` (m/s, phase 168). Par défaut : eau immobile.
+    fn current(&self, p: Vec3) -> Vec3 {
+        let _ = p;
+        Vec3::ZERO
+    }
+
     /// Revêtement en (x, z). Par défaut : asphalte.
     fn surface(&self, x: f32, z: f32) -> Surface {
         let _ = (x, z);
@@ -97,6 +103,10 @@ impl Ground for AtLevel<'_> {
 
     fn wind(&self, p: Vec3) -> Vec3 {
         self.ground.wind(p)
+    }
+
+    fn current(&self, p: Vec3) -> Vec3 {
+        self.ground.current(p)
     }
 
     fn push_out(&self, center: Vec2, radius: f32) -> Vec2 {

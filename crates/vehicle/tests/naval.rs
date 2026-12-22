@@ -1,0 +1,346 @@
+//! Bateaux et sous-marins (phase 168) : les critères de la feuille de route, mesurés dans la
+//! même physique qu'en jeu.
+
+#![allow(clippy::unwrap_used)]
+
+use std::sync::Arc;
+
+use glam::{EulerRot, Quat, Vec2, Vec3};
+use se_vehicle::controls::{BUTTON_THROTTLE_DOWN, drive_input};
+use se_vehicle::machine::{Core, breach_of};
+use se_vehicle::physics::{initial_state, step};
+use se_vehicle::workshop::{Design, Part, PartKind, example};
+use se_vehicle::{Built, Ground, VehicleKind, VehicleParams, VehicleState};
+
+/// Eau sans fin de profondeur donnée, avec vent, courant et houle.
+#[derive(Clone, Copy)]
+struct Sea {
+    depth: f32,
+    wind: Vec3,
+    current: Vec3,
+    /// Creux et longueur d'une houle qui court le long de X.
+    swell: (f32, f32),
+}
+
+const CALM: Sea = Sea {
+    depth: 400.0,
+    wind: Vec3::ZERO,
+    current: Vec3::ZERO,
+    swell: (0.0, 1.0),
+};
+
+impl Ground for Sea {
+    fn height(&self, _: f32, _: f32) -> f32 {
+        -self.depth
+    }
+
+    fn normal(&self, _: f32, _: f32) -> Vec3 {
+        Vec3::Y
+    }
+
+    fn water_level(&self, x: f32, _: f32) -> Option<f32> {
+        let (height, length) = self.swell;
+        Some(0.5 * height * (x * std::f32::consts::TAU / length).sin())
+    }
+
+    fn wind(&self, _: Vec3) -> Vec3 {
+        self.wind
+    }
+
+    fn current(&self, _: Vec3) -> Vec3 {
+        self.current
+    }
+}
+
+struct Trial {
+    params: VehicleParams,
+    sea: Sea,
+    s: VehicleState,
+}
+
+impl Trial {
+    fn new(design: &Design, sea: Sea) -> Self {
+        let params = VehicleParams::Built(Arc::new(design.assemble().unwrap()));
+        let s = initial_state(&params, &sea, Vec2::ZERO, None, 0.0);
+        Self { params, sea, s }
+    }
+
+    fn built(&self) -> &Built {
+        self.params.built().unwrap()
+    }
+
+    fn machine(&self) -> &se_vehicle::machine::Machine {
+        match &self.built().core {
+            Core::Machine(m) => m,
+            Core::Car(_) => panic!("une coque attendue"),
+        }
+    }
+
+    fn run(&mut self, seconds: f32, keys: (i8, i8, u8)) {
+        for _ in 0..(seconds * 20.0) as u32 {
+            let input = drive_input(keys.0, keys.1, keys.2);
+            self.s = step(&self.params, &self.s, input, &self.sea, 0.05);
+        }
+    }
+
+    /// Gîte (degrés), 180 la quille en l'air.
+    fn heel(&self) -> f32 {
+        (self.s.rotation() * Vec3::Y)
+            .y
+            .clamp(-1.0, 1.0)
+            .acos()
+            .to_degrees()
+    }
+}
+
+/// Coque nue, chargée d'un poids au centre.
+fn hull(size: [f32; 3], sections: serde_json::Value, mass: f32, weight_at: f32) -> Design {
+    let mut design = Design::new(
+        VehicleKind::Boat,
+        vec![
+            Part::new("coque", PartKind::Hull, [0.0; 3], size).weighing(mass * 0.2),
+            Part::new(
+                "charge",
+                PartKind::Load,
+                [0.0, weight_at, 0.0],
+                [0.5, 0.2, 1.0],
+            )
+            .weighing(mass * 0.8),
+        ],
+    );
+    design
+        .edit("coque", &serde_json::json!({ "sections": sections }))
+        .unwrap();
+    design
+}
+
+#[test]
+fn the_draft_of_simple_hulls_follows_archimedes_within_2_percent() {
+    // Barge : m / (ρ L l). Coin (fond en V) : l'aire immergée est d² l / h. Cylindre : la
+    // moitié du volume est sous l'eau quand il pèse la moitié de son volume d'eau.
+    let (l, w, h) = (8.0f32, 3.0f32, 2.0f32);
+    let barge = serde_json::json!([[-1, 1, -1, 1, 60], [1, 1, -1, 1, 60]]);
+    let wedge = serde_json::json!([[-1, 1, -1, 1, 1], [1, 1, -1, 1, 1]]);
+    let tube = serde_json::json!([[-1, 1, -1, 1, 2], [1, 1, -1, 1, 2]]);
+    let disc = std::f32::consts::FRAC_PI_4 * h * h * l * 1000.0;
+    for (name, size, form, mass, draft) in [
+        ("barge", [w, h, l], &barge, 24_000.0, 1.0),
+        ("barge légère", [w, h, l], &barge, 9_600.0, 0.4),
+        ("coin", [w, h, l], &wedge, 6_000.0, (6.0 / l * h / w).sqrt()),
+        ("cylindre", [h, h, l], &tube, 0.5 * disc, 1.0),
+    ] {
+        let mut t = Trial::new(&hull(size, form.clone(), mass, -0.8), CALM);
+        t.run(20.0, (0, 0, 0));
+        assert!(t.heel() < 0.5, "{name} : gîte de {}", t.heel());
+        let measured = 0.5 * h - t.s.position.y;
+        println!("{name} : {measured:.4} m pour {draft:.4}");
+        assert!(
+            (measured / draft - 1.0).abs() < 0.02,
+            "{name} : {measured} m au lieu de {draft}"
+        );
+    }
+}
+
+#[test]
+fn a_boat_loaded_too_high_capsizes() {
+    let pushed = |weight: f32, height: f32| {
+        let mut design = example("bateau").unwrap();
+        design.parts.push(
+            Part::new(
+                "cargaison",
+                PartKind::Load,
+                [0.0, height, 0.0],
+                [0.6, 0.6, 0.6],
+            )
+            .weighing(weight),
+        );
+        let built = design.assemble().unwrap();
+        let warned = built.warnings.iter().any(|w| w.contains("chavire"));
+        let mut t = Trial::new(&design, CALM);
+        t.s.roll = 0.05;
+        t.run(40.0, (0, 0, 0));
+        println!(
+            "{weight} kg à {height} m : GM {:.2} m, sans retour à {:?}°, gîte finale {:.0}°",
+            t.machine().hydro.unwrap().metacentre,
+            t.machine().capsize_angle(),
+            t.heel()
+        );
+        (t.heel(), warned)
+    };
+    // La même charge, au fond puis en haut d'un mât.
+    let (low, warned) = pushed(450.0, 0.0);
+    assert!(low < 5.0 && !warned, "chargé en bas : gîte de {low}°");
+    let (high, warned) = pushed(450.0, 3.0);
+    assert!(high > 90.0 && warned, "chargé en haut : gîte de {high}°");
+}
+
+#[test]
+fn a_heeled_boat_comes_back_until_its_point_of_no_return() {
+    let design = example("bateau").unwrap();
+    let limit = Trial::new(&design, CALM).machine().capsize_angle().unwrap();
+    for (angle, returns) in [(limit - 12.0, true), (limit + 12.0, false)] {
+        let mut t = Trial::new(&design, CALM);
+        t.s.roll = angle.to_radians();
+        // Tenu à la gîte, à la hauteur qui le porte, puis lâché.
+        let turn = Quat::from_euler(EulerRot::YXZ, 0.0, 0.0, t.s.roll);
+        let level = t.machine().waterline(turn, t.machine().mass).unwrap();
+        t.s.position = Vec3::Y * -level - turn * t.machine().cg;
+        t.run(40.0, (0, 0, 0));
+        println!("lâché à {angle}° (limite {limit}°) : {:.0}°", t.heel());
+        assert_eq!(t.heel() < 20.0, returns, "lâché à {angle}° : {}°", t.heel());
+    }
+}
+
+#[test]
+fn compartments_keep_a_holed_boat_afloat_until_too_many_are_open() {
+    let mut design = example("bateau").unwrap();
+    design
+        .edit("coque", &serde_json::json!({ "compartments": 4 }))
+        .unwrap();
+    let holed = |open: &[usize]| {
+        let mut t = Trial::new(&design, CALM);
+        for i in open {
+            t.s.machine.breach[*i] = breach_of(0.02);
+        }
+        t.run(180.0, (0, 0, 0));
+        println!(
+            "percé en {open:?} : eau {:?}, hauteur {:.1} m",
+            t.s.machine.water, t.s.position.y
+        );
+        t
+    };
+    let one = holed(&[1]);
+    assert!(one.s.position.y > -1.0);
+    // L'eau s'arrête au niveau du dehors, dans le seul compartiment ouvert.
+    assert!(one.s.machine.water[1] > 0.2 && one.s.machine.water[0] == 0.0);
+    let all = holed(&[0, 1, 2, 3]);
+    assert!(all.s.position.y < -50.0, "il doit couler");
+
+    // Le débit d'une voie d'eau suit Torricelli : C A √(2 g h).
+    let mut t = Trial::new(&design, CALM);
+    t.s.machine.breach[1] = breach_of(0.001);
+    let area = se_vehicle::machine::breach_area(t.s.machine.breach[1]);
+    t.run(4.0, (0, 0, 0));
+    let entered = t.machine().flooded(&t.s.machine.water) / 1000.0;
+    // Trou à 8 % de la hauteur de la coque, mesurée à ce compartiment.
+    let head = t.machine().hydro.unwrap().draft - 0.08;
+    let law = 0.6 * area * (2.0 * 9.81 * head).sqrt() * 4.0;
+    assert!((entered / law - 1.0).abs() < 0.2, "{entered} m³ pour {law}");
+}
+
+#[test]
+fn a_balanced_submarine_holds_its_depth_then_its_hull_gives_way() {
+    let mut t = Trial::new(&example("sous-marin").unwrap(), CALM);
+    let limit = t.machine().crush().unwrap();
+    assert!(t.machine().dive_trim().unwrap().abs() < 3.0);
+    println!("limite calculée : {limit:.1} m");
+    assert!((60.0..380.0).contains(&limit), "{limit}");
+    t.run(40.0, (0, 0, BUTTON_THROTTLE_DOWN));
+    t.run(20.0, (0, 0, 0));
+    let from = t.s.position.y;
+    assert!(from < -5.0, "il a plongé à {from} m");
+    t.run(120.0, (0, 0, 0));
+    println!("de {from:.2} à {:.2} m en deux minutes", t.s.position.y);
+    assert!((t.s.position.y - from).abs() < 0.5);
+    assert_eq!(t.s.machine.breach, [0; 6]);
+    // Il descend : intact au-dessus de la limite, ouvert juste dessous.
+    let mut last = 0.0;
+    for _ in 0..12_000 {
+        last = -(t.s.position + t.s.rotation() * Vec3::ZERO).y;
+        t.run(0.05, (0, 0, BUTTON_THROTTLE_DOWN));
+        if t.s.machine.breach[0] > 0 {
+            break;
+        }
+    }
+    println!("rupture à {last:.1} m");
+    assert!((last / limit - 1.0).abs() < 0.02, "{last} m pour {limit}");
+    t.run(30.0, (0, 0, 0));
+    assert!(t.s.position.y < -limit - 5.0, "plein d'eau, il coule");
+}
+
+#[test]
+fn compressed_air_runs_out_faster_when_deep() {
+    let design = {
+        let mut d = example("sous-marin").unwrap();
+        for name in ["ballast avant", "ballast arrière"] {
+            d.edit(name, &serde_json::json!({ "air": 4 })).unwrap();
+        }
+        d
+    };
+    let spent = |depth: f32| {
+        let mut t = Trial::new(&design, CALM);
+        t.s.position.y = -depth;
+        t.s.machine.ballast = 0.8;
+        t.run(2.0, (0, 0, se_vehicle::controls::BUTTON_THROTTLE_UP));
+        t.s.machine.air / (0.8 - t.s.machine.ballast)
+    };
+    // Boyle et Mariotte : (10,3 + 40) / (10,3 + 10) fois plus d'air à 40 m qu'à 10 m.
+    let ratio = spent(40.0) / spent(10.0);
+    assert!((ratio / 2.48 - 1.0).abs() < 0.1, "{ratio}");
+}
+
+#[test]
+fn a_sailboat_goes_where_the_wind_allows() {
+    // Vent du nord (il souffle vers le sud, +Z) de 7 m/s ; cap compté depuis le vent.
+    let wind = Vec3::Z * 7.0;
+    let sail = |heading: f32| {
+        let sea = Sea { wind, ..CALM };
+        let mut t = Trial::new(&example("voilier").unwrap(), sea);
+        t.s.yaw = heading.to_radians();
+        // Un barreur tient le cap.
+        for _ in 0..1800 {
+            let error = se_vehicle::physics::wrap_angle(t.s.yaw - heading.to_radians());
+            let x = if error > 0.02 {
+                1
+            } else if error < -0.02 {
+                -1
+            } else {
+                0
+            };
+            t.run(0.05, (1, x, 0));
+        }
+        let v = t.s.velocity;
+        println!(
+            "à {heading}° du vent : {:.2} m/s, au vent {:.2} m/s, gîte {:.0}°",
+            v.length(),
+            -v.z,
+            t.heel()
+        );
+        v
+    };
+    let mut fastest = 0.0f32;
+    for heading in [60.0, 90.0, 120.0, 180.0] {
+        let v = sail(heading).length();
+        assert!((1.2..6.0).contains(&v), "{heading}° : {v} m/s");
+        fastest = fastest.max(v);
+    }
+    // Au près, il gagne au vent ; face au vent, il n'avance pas.
+    assert!(-sail(48.0).z > 0.5);
+    assert!(-sail(0.0).z < 0.2);
+    assert!(sail(90.0).length() > sail(180.0).length() * 0.9);
+}
+
+#[test]
+fn waves_rock_the_boat_and_a_current_carries_it() {
+    let design = example("bateau").unwrap();
+    let mut t = Trial::new(
+        &design,
+        Sea {
+            swell: (0.8, 12.0),
+            ..CALM
+        },
+    );
+    t.run(10.0, (0, 0, 0));
+    // En travers de la houle, il prend la pente de l'eau.
+    assert!(t.heel() > 1.0, "{}", t.heel());
+    let mut t = Trial::new(
+        &design,
+        Sea {
+            current: Vec3::X * 1.5,
+            ..CALM
+        },
+    );
+    t.run(40.0, (0, 0, 0));
+    println!("courant : {}", t.s.velocity);
+    assert!((t.s.velocity.x - 1.5).abs() < 0.2);
+}

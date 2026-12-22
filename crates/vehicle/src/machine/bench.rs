@@ -10,7 +10,7 @@ use serde::Serialize;
 use super::sim::{Drive, Motion};
 use super::{Built, Core, Element, Flow, Machine, WATER_DENSITY};
 use crate::controls::{BUTTON_HANDBRAKE, BUTTON_THROTTLE_DOWN, BUTTON_THROTTLE_UP, drive_input};
-use crate::ground::{Lake, SimpleGround};
+use crate::ground::{Ground, Lake, SimpleGround};
 use crate::params::{VehicleKind, VehicleParams};
 use crate::physics::{GRAVITY, initial_state, step};
 use crate::real::bench::{Bench, Road};
@@ -94,9 +94,29 @@ impl Trial {
     }
 }
 
+/// Terrain du banc, avec du vent pour les voiliers.
+struct Yard {
+    flat: SimpleGround,
+    wind: Vec3,
+}
+
+impl Ground for Yard {
+    fn height(&self, x: f32, z: f32) -> f32 {
+        self.flat.height(x, z)
+    }
+
+    fn water_level(&self, x: f32, z: f32) -> Option<f32> {
+        self.flat.water_level(x, z)
+    }
+
+    fn wind(&self, _: Vec3) -> Vec3 {
+        self.wind
+    }
+}
+
 struct Rig {
     params: VehicleParams,
-    ground: SimpleGround,
+    ground: Yard,
 }
 
 impl Rig {
@@ -112,7 +132,10 @@ impl Rig {
         }
         Self {
             params: VehicleParams::Built(Arc::new(built.clone())),
-            ground,
+            ground: Yard {
+                flat: ground,
+                wind: Vec3::ZERO,
+            },
         }
     }
 
@@ -393,80 +416,67 @@ impl Machine {
         let loads = self.fluid(&body, flow, &Drive::default(), &[], 1.0);
         (rotation * loads.force, rotation * loads.moment)
     }
-
-    /// Hauteur métacentrique (m) d'une coque en boîte : `I/V + (centre de carène − centre
-    /// de gravité)`, à flot.
-    fn metacentric_height(&self) -> Option<f32> {
-        let draft = self.draft()?;
-        let (mut inertia, mut volume, mut centre) = (0.0, 0.0, 0.0);
-        for (at, _, e) in &self.elements {
-            if let Element::Hull(h) = e {
-                let area = h.size.x * h.size.z * h.fullness;
-                inertia += area * (h.size.x.powi(2) / 12.0 + at.x * at.x);
-                volume += area * draft;
-                centre += area * draft * (at.y - 0.5 * h.size.y + 0.5 * draft);
-            }
-        }
-        Some((inertia + centre) / volume)
-    }
 }
 
 fn boat(notes: &mut Notes, rig: &Rig, m: &Machine) {
     let s = rig.start(None);
-    let bottom = m
-        .elements
-        .iter()
-        .filter_map(|(at, _, e)| match e {
-            Element::Hull(h) => Some(at.y - 0.5 * h.size.y),
-            _ => None,
+    let above = (s.rotation() * m.cg).y + s.position.y;
+    let wet = m.wet(s.rotation(), -above);
+    notes.check(
+        ("eau déplacée", "kg"),
+        wet.volume * WATER_DENSITY,
+        ("Archimède : masse du véhicule", m.mass),
+        (0.98, 1.02),
+    );
+    // À l'assiette prise par la coque, l'enfoncement qui porte la masse.
+    let level = m.waterline(s.rotation(), m.mass).unwrap_or(f32::NAN);
+    let keel = m
+        .hulls()
+        .flat_map(|(at, _, h)| {
+            h.form
+                .points
+                .iter()
+                .map(move |p| (s.rotation() * (at + *p)).y)
         })
         .fold(f32::MAX, f32::min);
-    let deep = -(s.position.y + (s.rotation() * m.cg).y + bottom);
     notes.check(
         ("tirant d'eau", "m"),
-        deep,
-        (
-            "Archimède : volume immergé = masse ÷ 1000",
-            m.draft().unwrap_or(0.0),
-        ),
-        (0.85, 1.15),
+        -above - keel,
+        ("volume immergé = masse ÷ 1000", level - keel),
+        (0.98, 1.02),
     );
     // Bassin : couple de rappel à chaque gîte, coque tenue à son tirant d'eau.
-    let flow = Flow {
-        water: Some(0.0),
-        wind: Vec3::ZERO,
-    };
+    let flow = Flow::calm(Some(0.0));
     let mut righting = Vec::new();
     let mut small = 0.0;
-    for i in 0..=18 {
-        let angle = (i as f32 * 5.0).to_radians();
-        let turn = Quat::from_euler(EulerRot::YXZ, 0.0, 0.0, angle);
-        // Le poids doit rester porté : on cherche la hauteur qui l'équilibre.
-        let (mut low, mut high) = (-6.0f32, 6.0f32);
-        for _ in 0..24 {
-            let middle = (low + high) * 0.5;
-            let (force, _) = m.held(turn, Vec3::Y * middle, Vec3::ZERO, flow);
-            if force.y > m.mass * GRAVITY {
-                low = middle;
-            } else {
-                high = middle;
-            }
-        }
-        let (_, moment) = m.held(turn, Vec3::Y * low, Vec3::ZERO, flow);
-        righting.push([i as f32 * 5.0, -moment.z]);
+    for i in 0..=36 {
+        // Le premier point sert de mesure : la formule ne vaut qu'aux petits angles.
+        let degrees = if i == 1 { 1.0 } else { i as f32 * 5.0 };
+        let turn = Quat::from_euler(EulerRot::YXZ, 0.0, 0.0, degrees.to_radians());
+        // Le poids doit rester porté : la coque s'enfonce jusqu'à l'équilibre.
+        let level = m.waterline(turn, m.mass).unwrap_or(0.0);
+        let (_, moment) = m.held(turn, Vec3::Y * -level, Vec3::ZERO, flow);
+        righting.push([degrees, -moment.z]);
         if i == 1 {
             small = -moment.z;
         }
     }
-    let height = m.metacentric_height().unwrap_or(0.0);
+    let height = m.hydro.map_or(0.0, |h| h.metacentre);
     notes.check(
-        ("couple de redressement à 5° de gîte", "N·m"),
+        ("couple de redressement à 1° de gîte", "N·m"),
         small,
         (
-            "masse × g × hauteur métacentrique × sin 5°",
-            m.mass * GRAVITY * height * 5f32.to_radians().sin(),
+            "masse × g × hauteur métacentrique × sin 1°",
+            m.mass * GRAVITY * height * 1f32.to_radians().sin(),
         ),
-        (0.6, 1.4),
+        (0.95, 1.05),
+    );
+    let gauge = m.capsize_angle().unwrap_or(0.0);
+    notes.check(
+        ("gîte sans retour", "°"),
+        gauge,
+        ("40° au moins pour un petit bateau", 40.0),
+        (1.0, 4.5),
     );
     notes.curve(
         "stabilité au bassin",
@@ -485,8 +495,17 @@ fn boat(notes: &mut Notes, rig: &Rig, m: &Machine) {
         ("vitesse (km/h)", "résistance (N)"),
         resistance,
     );
-    let end = sprint(notes, rig, m, s, 90.0);
-    let (radius, _) = corner(rig, end, 6.0, (1, 1, 0));
+    let sails = m
+        .elements
+        .iter()
+        .any(|(_, _, e)| matches!(e, Element::Sail(_)));
+    let end = if sails && m.power <= 0.0 {
+        regatta(notes, rig, m, s)
+    } else {
+        sprint(notes, rig, m, s, 90.0)
+    };
+    let warm = if sails { 1.0 } else { 6.0 };
+    let (radius, _) = corner(rig, end, warm, (1, 1, 0));
     let length = m.high.z - m.low.z;
     notes.check(
         ("rayon de virage", "m"),
@@ -494,6 +513,46 @@ fn boat(notes: &mut Notes, rig: &Rig, m: &Machine) {
         ("une à quinze longueurs de coque", length * 5.0),
         (0.1, 4.0),
     );
+}
+
+/// Voilier : sa vitesse à chaque allure, dans un vent de 7 m/s. Renvoie l'état au travers.
+fn regatta(notes: &mut Notes, rig: &Rig, m: &Machine, s: VehicleState) -> VehicleState {
+    let windy = Rig {
+        params: rig.params.clone(),
+        ground: Yard {
+            flat: rig.ground.flat.clone(),
+            wind: Vec3::Z * 7.0,
+        },
+    };
+    let mut polar = Vec::new();
+    let mut reach = s;
+    for degrees in [30.0f32, 45.0, 60.0, 90.0, 120.0, 150.0, 180.0] {
+        let course = degrees.to_radians();
+        let mut now = s;
+        now.yaw = course;
+        for _ in 0..1000 {
+            // Un barreur tient le cap.
+            let error = crate::physics::wrap_angle(now.yaw - course);
+            let helm = i8::from(error > 0.02) - i8::from(error < -0.02);
+            now = windy.drive(&now, 1, helm, 0);
+        }
+        polar.push([degrees, now.speed * 3.6]);
+        if degrees == 90.0 {
+            reach = now;
+        }
+    }
+    notes.check(
+        ("vitesse vent de travers (7 m/s)", "km/h"),
+        reach.speed * 3.6,
+        ("vitesse de carène √(g L ÷ 2π)", m.top_speed() * 3.6),
+        (0.5, 1.6),
+    );
+    notes.curve(
+        "polaire des vitesses, vent de 7 m/s",
+        ("angle au vent (°)", "vitesse (km/h)"),
+        polar,
+    );
+    reach
 }
 
 fn dive(notes: &mut Notes, rig: &Rig, m: &Machine) {
@@ -531,10 +590,7 @@ fn dive(notes: &mut Notes, rig: &Rig, m: &Machine) {
 }
 
 fn plane(notes: &mut Notes, rig: &Rig, m: &Machine) {
-    let flow = Flow {
-        water: None,
-        wind: Vec3::ZERO,
-    };
+    let flow = Flow::calm(None);
     let v = m.stall_speed().unwrap_or(20.0) * 1.4;
     let (mut lift, mut drag, mut trim) = (Vec::new(), Vec::new(), Vec::new());
     let mut best = 0.0f32;
@@ -657,10 +713,7 @@ fn sprint_level(notes: &mut Notes, rig: &Rig, m: &Machine, s: VehicleState) -> V
 }
 
 fn hover(notes: &mut Notes, rig: &Rig, m: &Machine) {
-    let flow = Flow {
-        water: None,
-        wind: Vec3::ZERO,
-    };
+    let flow = Flow::calm(None);
     let full = Drive {
         lift: 1.0,
         ..Drive::default()

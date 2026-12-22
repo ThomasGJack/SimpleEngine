@@ -19,6 +19,8 @@ pub(super) struct Orders {
     pub stick: Vec3,
     /// Poussée vers l'avant (−1 à 1).
     pub gas: f32,
+    /// Hisser (positif) ou affaler les voiles (−1 à 1).
+    pub sheet: f32,
     /// Vitesse verticale voulue (m/s).
     pub climb: f32,
     /// Freins (0 à 1).
@@ -165,6 +167,8 @@ pub(super) fn orders(family: VehicleKind, m: &Machine, view: &View, input: MoveI
         }
         VehicleKind::Boat => {
             o.gas = y;
+            // Sans moteur, les gaz hissent les voiles ; sinon les touches de montée.
+            o.sheet = if m.power > 0.0 { up } else { y };
             let quick = (0.15 + 0.06 * ahead.abs()).min(0.7);
             o.turn = Vec3::Y * (-x * quick * if ahead < -0.5 { -1.0 } else { 1.0 });
             o.stick = Vec3::new(0.0, -x, 0.0);

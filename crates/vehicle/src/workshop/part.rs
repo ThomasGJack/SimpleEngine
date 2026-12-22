@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 use glam::{EulerRot, Quat, Vec3};
 use serde::{Deserialize, Serialize};
 
+use crate::machine::hull::{HullForm, Section};
+
 /// Sorte de pièce.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -40,6 +42,10 @@ pub enum PartKind {
     Seat,
     /// Charge quelconque.
     Load,
+    /// Voile : le vent la pousse et la tire vers l'avant.
+    Sail,
+    /// Sonar : entend et repère sous l'eau.
+    Sonar,
 }
 
 /// Réglage d'une pièce.
@@ -66,7 +72,7 @@ const fn set(name: &'static str, default: f32, range: (f32, f32), help: &'static
 
 impl PartKind {
     /// Toutes les sortes.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 17] = [
         Self::Chassis,
         Self::Body,
         Self::Engine,
@@ -82,6 +88,8 @@ impl PartKind {
         Self::Thruster,
         Self::Seat,
         Self::Load,
+        Self::Sail,
+        Self::Sonar,
     ];
 
     /// Nom dans les fichiers.
@@ -103,6 +111,8 @@ impl PartKind {
             Self::Thruster => "thruster",
             Self::Seat => "seat",
             Self::Load => "load",
+            Self::Sail => "sail",
+            Self::Sonar => "sonar",
         }
     }
 
@@ -125,6 +135,8 @@ impl PartKind {
             Self::Thruster => "Propulseur",
             Self::Seat => "Siège",
             Self::Load => "Charge",
+            Self::Sail => "Voile",
+            Self::Sonar => "Sonar",
         }
     }
 
@@ -326,6 +338,42 @@ impl PartKind {
                         (0.05, 2.5),
                         "traînée de côté et de haut en bas",
                     ),
+                    set(
+                        "compartments",
+                        1.0,
+                        (1.0, 6.0),
+                        "compartiments étanches, séparés par des cloisons (6 en tout au plus)",
+                    ),
+                    set(
+                        "deck",
+                        1.0,
+                        (0.0, 1.0),
+                        "1 = pontée, 0 = ouverte : l'eau entre quand le bord est submergé",
+                    ),
+                    set(
+                        "foam",
+                        0.0,
+                        (0.0, 1.0),
+                        "part du volume que l'eau ne remplit jamais (mousse, bois)",
+                    ),
+                    set(
+                        "pump",
+                        0.0,
+                        (0.0, 1.0e6),
+                        "débit des pompes de cale (L/min)",
+                    ),
+                    set(
+                        "thickness",
+                        0.0,
+                        (0.0, 1.0),
+                        "sous-marin : épaisseur de la coque (m), 0 = déduite de sa masse",
+                    ),
+                    set(
+                        "frames",
+                        0.6,
+                        (0.05, 20.0),
+                        "sous-marin : distance entre deux couples (m)",
+                    ),
                 ];
                 S
             }
@@ -347,12 +395,50 @@ impl PartKind {
                 S
             }
             Self::Ballast => {
-                const S: &[Setting] = &[set(
-                    "fill_time",
-                    20.0,
-                    (0.5, 600.0),
-                    "durée de remplissage (s)",
-                )];
+                const S: &[Setting] = &[
+                    set("fill_time", 20.0, (0.5, 600.0), "durée de remplissage (s)"),
+                    set(
+                        "air",
+                        30.0,
+                        (0.0, 10_000.0),
+                        "air comprimé : fois où il peut se vider en surface (0 = sans limite) ; à 10 m de fond, deux fois moins",
+                    ),
+                ];
+                S
+            }
+            Self::Sail => {
+                const S: &[Setting] = &[
+                    set(
+                        "camber",
+                        0.35,
+                        (0.0, 1.0),
+                        "creux de la toile : portance sans incidence",
+                    ),
+                    set("stall", 16.0, (5.0, 40.0), "angle de décrochage (degrés)"),
+                ];
+                S
+            }
+            Self::Sonar => {
+                const S: &[Setting] = &[
+                    set(
+                        "power_db",
+                        210.0,
+                        (100.0, 260.0),
+                        "niveau d'émission (dB à 1 m, référence 1 µPa)",
+                    ),
+                    set(
+                        "frequency_khz",
+                        10.0,
+                        (0.5, 500.0),
+                        "fréquence (kHz) : basse, elle porte plus loin ; haute, elle est plus fine",
+                    ),
+                    set(
+                        "beam",
+                        360.0,
+                        (5.0, 360.0),
+                        "ouverture vers l'avant (degrés)",
+                    ),
+                ];
                 S
             }
             Self::Thruster => {
@@ -395,6 +481,8 @@ impl PartKind {
             Self::Tank | Self::Ballast => ("aluminium_alloy", 0.06),
             Self::Thruster => ("steel", 0.1),
             Self::Seat | Self::Load => ("water", 0.2),
+            Self::Sail => ("cotton_curtain", 0.01),
+            Self::Sonar => ("steel", 0.3),
         }
     }
 
@@ -444,6 +532,10 @@ pub struct Part {
     /// Réglages propres à la sorte ; ce qui manque prend sa valeur de départ.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub settings: BTreeMap<String, f32>,
+    /// Coque sur mesure : sections de l'avant vers l'arrière, `[place, demi-largeur, bas,
+    /// haut, rondeur]` en parts des demi-dimensions ; vide : la forme suit `fullness`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sections: Vec<Section>,
 }
 
 fn is_zero(v: &[f32; 3]) -> bool {
@@ -465,6 +557,7 @@ impl Part {
             material: None,
             solid: None,
             settings: BTreeMap::new(),
+            sections: Vec::new(),
         }
     }
 
@@ -479,6 +572,13 @@ impl Part {
     #[must_use]
     pub fn weighing(mut self, mass: f32) -> Self {
         self.mass = Some(mass);
+        self
+    }
+
+    /// Matériau de la bibliothèque.
+    #[must_use]
+    pub fn made_of(mut self, material: &str) -> Self {
+        self.material = Some(material.to_owned());
         self
     }
 
@@ -512,6 +612,16 @@ impl Part {
     #[must_use]
     pub fn dims(&self) -> Vec3 {
         Vec3::from_array(self.size)
+    }
+
+    /// Volume étanche d'une coque, `cells` compartiments ; `turn` : son orientation.
+    #[must_use]
+    pub(crate) fn hull(&self, tube: bool, cells: usize, turn: Quat) -> HullForm {
+        if self.sections.is_empty() {
+            HullForm::fitted(self.dims(), self.get("fullness"), tube, cells, turn)
+        } else {
+            HullForm::new(self.dims(), &self.sections, cells, turn)
+        }
     }
 
     /// Orientation.
@@ -548,6 +658,27 @@ impl Part {
         }
         if let Some(solid) = self.solid.filter(|s| !(0.0..=1.0).contains(s)) {
             return Err(format!("{who} : `solid` vaut {solid}, 0 à 1 attendu"));
+        }
+        if !self.sections.is_empty() {
+            if self.kind != PartKind::Hull {
+                return Err(format!(
+                    "{who} : seule une coque (« hull ») a des `sections`"
+                ));
+            }
+            let ordered = self.sections.windows(2).all(|w| w[0].along < w[1].along);
+            let sane = self.sections.iter().all(|s| {
+                s.along.abs() <= 1.0
+                    && (0.0..=1.0).contains(&s.half)
+                    && s.low.abs() <= 2.0
+                    && s.high.abs() <= 2.0
+                    && s.low < s.high
+                    && (1.0..=60.0).contains(&s.bulge)
+            });
+            if !ordered || !sane || !(2..=24).contains(&self.sections.len()) {
+                return Err(format!(
+                    "{who} : `sections` attend 2 à 24 lignes [place −1 à 1 croissante, demi-largeur 0 à 1, bas, haut (−2 à 2, bas < haut), rondeur 1 à 60], ex. [[-1, 0.1, 0.2, 1, 2], [0, 1, -1, 1, 6], [1, 0.9, -1, 1, 6]]"
+                ));
+            }
         }
         for (name, value) in &self.settings {
             let known = self.kind.settings();

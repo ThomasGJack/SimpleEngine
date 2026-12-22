@@ -1,11 +1,13 @@
 //! Pas de simulation d'un véhicule assemblé : somme des forces de ses pièces.
 
-use glam::{EulerRot, Quat, Vec3};
+use glam::{EulerRot, Quat, Vec2, Vec3, Vec3Swizzles};
 use se_net::MoveInput;
 
 use super::pilot::{Orders, View, orders};
+use super::water::ATMOSPHERE_HEAD;
 use super::{
-    BLADE_TIP_SPEED, Built, Element, Hull, Machine, WATER_DENSITY, Wheel, Wing, disc_thrust, works,
+    BLADE_TIP_SPEED, Built, Element, Machine, Sail, WATER_DENSITY, Waves, Wheel, Wing, disc_thrust,
+    works,
 };
 use crate::controls::{BUTTON_THROTTLE_DOWN, BUTTON_THROTTLE_UP};
 use crate::ground::Ground;
@@ -15,13 +17,13 @@ use crate::real::params::AIR_DENSITY;
 use crate::state::{FLAG_CRASHED, FLAG_GROUNDED, FLAG_IN_WATER, VehicleState};
 
 /// Petit pas (s).
-const SUBSTEP: f32 = 0.005;
+pub(super) const SUBSTEP: f32 = 0.005;
 /// Traînée d'une aile sans portance (Cz = 0).
 pub(super) const WING_DRAG: f32 = 0.012;
 /// Débattement maximal d'une gouverne (rad).
 const DEFLECTION: f32 = 0.3;
-/// Colonnes d'eau d'une coque : largeur, longueur.
-const COLUMNS: (usize, usize) = (3, 5);
+/// Durée de recharge de l'air comprimé en surface (s).
+const AIR_REFILL: f32 = 120.0;
 
 /// Fluide autour du véhicule.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -30,16 +32,31 @@ pub struct Flow {
     pub water: Option<f32>,
     /// Vent (m/s, dans le monde).
     pub wind: Vec3,
+    /// Courant de l'eau (m/s, dans le monde).
+    pub stream: Vec3,
+    /// Vagues autour du véhicule.
+    pub waves: Option<Waves>,
 }
 
 impl Flow {
-    /// Masse volumique à l'altitude `y` : eau, ou air de l'atmosphère standard.
+    /// Eau calme au niveau `water`, sans vent ni courant.
     #[must_use]
-    pub fn density(&self, y: f32) -> f32 {
-        if self.water.is_some_and(|w| y < w) {
+    pub fn calm(water: Option<f32>) -> Self {
+        Self {
+            water,
+            wind: Vec3::ZERO,
+            stream: Vec3::ZERO,
+            waves: None,
+        }
+    }
+
+    /// Masse volumique en `p` : eau, ou air de l'atmosphère standard.
+    #[must_use]
+    pub fn density(&self, p: Vec3) -> f32 {
+        if self.water_at(p).is_some_and(|w| p.y < w) {
             WATER_DENSITY
         } else {
-            AIR_DENSITY * (-y.max(0.0) / 8500.0).exp()
+            AIR_DENSITY * (-p.y.max(0.0) / 8500.0).exp()
         }
     }
 }
@@ -54,7 +71,7 @@ pub struct Loads {
 }
 
 impl Loads {
-    fn push(&mut self, at: Vec3, force: Vec3) {
+    pub(super) fn push(&mut self, at: Vec3, force: Vec3) {
         self.force += force;
         self.moment += at.cross(force);
     }
@@ -110,6 +127,51 @@ pub(super) struct Drive {
     pub gas: f32,
     /// Part de la poussée verticale disponible (0 à 1).
     pub lift: f32,
+    /// Part des voiles établie (0 à 1).
+    pub canvas: f32,
+}
+
+/// Force d'une voile, bordée au mieux pour avancer. `v` : vitesse du mât dans l'air (repère
+/// du véhicule).
+fn sail_force(s: &Sail, v: Vec3, rho: f32) -> Vec3 {
+    let air = -v;
+    let mut best = Vec3::ZERO;
+    let mut score = 0.0;
+    for i in 0..=32 {
+        // Écoute : de bordée plat à perpendiculaire, d'un bord ou de l'autre.
+        let angle = (i as f32 - 16.0) * std::f32::consts::FRAC_PI_2 / 16.0;
+        let along = Quat::from_rotation_y(angle) * Vec3::NEG_Z;
+        let flat = along.cross(Vec3::Y);
+        // La toile se creuse sous le vent.
+        let normal = if air.dot(flat) >= 0.0 { flat } else { -flat };
+        let wing = Wing {
+            area: s.area,
+            aspect: s.aspect,
+            pair: 1.0,
+            along,
+            normal,
+            incidence: 0.0,
+            camber: s.camber,
+            control: 0.0,
+            stall: s.stall,
+        };
+        // Trop près du vent, la toile faseye : elle ne porte rien, elle traîne.
+        let entry = air.dot(normal).atan2(air.dot(-along));
+        if entry < 0.05 {
+            continue;
+        }
+        let force = wing_force(&wing, v, rho, 0.0);
+        let drive = -force.z - 0.05 * force.x.abs();
+        if drive > score {
+            score = drive;
+            best = force;
+        }
+    }
+    if score > 0.0 {
+        best
+    } else {
+        v * v.length() * (-0.5 * rho * s.area * 0.1)
+    }
 }
 
 /// Moment qu'une commande pleine donne à chaque pièce orientable.
@@ -185,15 +247,16 @@ impl Machine {
         power: f32,
     ) -> Loads {
         let mut out = Loads::default();
-        let local = body.rotation.inverse() * body.velocity;
+        let local = body.rotation.inverse() * (body.velocity - flow.stream);
         // Ce que la pièce rencontre dans l'air : sa vitesse, moins le vent.
         let airborne = body.rotation.inverse() * (body.velocity - flow.wind);
+        let mut slow = Loads::default();
         let mut reaction = 0.0;
         let mut single = 0u32;
         for (at, part, e) in &self.elements {
             let k = self.health(health, *part);
             let place = body.at + body.rotation * *at;
-            let rho = flow.density(place.y);
+            let rho = flow.density(place);
             let water = rho > 100.0;
             let v = if water { local } else { airborne } + body.spin.cross(*at);
             // Commande d'une pièce : chacune aide selon le moment qu'elle peut donner.
@@ -281,8 +344,14 @@ impl Machine {
                         out.moment.y += d.turn.y * torque * 0.6;
                     }
                 }
-                Element::Hull(h) => hull(self, h, *at, body, flow, k, &mut out),
+                Element::Hull(h) => self.float(h, *at, body, &flow, &mut out, &mut slow),
                 Element::Ballast { .. } => {}
+                Element::Sail(s) => {
+                    if !water && d.canvas > 0.0 {
+                        let force = sail_force(s, v, rho);
+                        out.push(*at, force * (d.canvas * (0.3 + 0.7 * k)));
+                    }
+                }
                 Element::Thruster(t) => {
                     let lifts = t.axis.y > 0.5;
                     let arm = at.cross(t.axis);
@@ -312,6 +381,9 @@ impl Machine {
             }
         }
         out.moment.y += reaction;
+        let slow = self.tame(slow, body);
+        out.force += slow.force;
+        out.moment += slow.moment;
         out
     }
 
@@ -343,53 +415,6 @@ impl Machine {
             (m.y * i.z - m.z * yz) / det,
             (m.z * i.y - m.y * yz) / det,
         )
-    }
-}
-
-/// Poussée d'Archimède et résistance de l'eau, colonne par colonne.
-fn hull(m: &Machine, h: &Hull, at: Vec3, body: &Motion, flow: Flow, k: f32, out: &mut Loads) {
-    let Some(water) = flow.water else { return };
-    let up = body.rotation.inverse() * Vec3::Y;
-    let reach = 0.5 * h.size.length();
-    let middle = body.at + body.rotation * at;
-    if middle.y - reach > water {
-        return;
-    }
-    let (nx, nz) = COLUMNS;
-    let n = (nx * nz) as f32;
-    // Coque percée : elle prend l'eau à mesure qu'elle s'abîme.
-    let volume = h.size.x * h.size.y * h.size.z * h.fullness / n * (0.25 + 0.75 * k);
-    let flat = h.size.x * h.size.z * h.fullness;
-    let heave = 0.5 * (WATER_DENSITY * GRAVITY * flat * m.mass).sqrt() / n;
-    let local = body.rotation.inverse() * body.velocity;
-    let steep = up.y.abs().max(0.3);
-    for ix in 0..nx {
-        for iz in 0..nz {
-            let spot = Vec3::new(
-                ((ix as f32 + 0.5) / nx as f32 - 0.5) * h.size.x,
-                0.0,
-                ((iz as f32 + 0.5) / nz as f32 - 0.5) * h.size.z,
-            );
-            let c = at + spot;
-            let y = body.at.y + (body.rotation * c).y;
-            // Part de la colonne sous l'eau.
-            let sunk = ((water - y) / (h.size.y * steep) + 0.5).clamp(0.0, 1.0);
-            if sunk <= 0.0 {
-                continue;
-            }
-            let centre = c + Vec3::Y * ((sunk - 1.0) * 0.5 * h.size.y * up.y.signum());
-            out.push(centre, up * (WATER_DENSITY * GRAVITY * volume * sunk));
-            let v = local + body.spin.cross(centre);
-            let area = Vec3::new(
-                h.size.y * h.size.z * h.drag_side,
-                h.size.x * h.size.z * h.drag_side,
-                h.size.x * h.size.y * h.drag,
-            ) * (sunk / n);
-            let drag = v * v.abs() * area * (-0.5 * WATER_DENSITY);
-            let most = 0.3 * m.mass / n * v.length() / SUBSTEP;
-            let slow = -up * (v.dot(up) * heave * sunk);
-            out.push(centre, (drag + slow).clamp_length_max(most));
-        }
     }
 }
 
@@ -530,14 +555,29 @@ pub fn step(
         .water_level(s.position.x, s.position.z)
         .filter(|w| *w > ground.height(s.position.x, s.position.z));
     // Une valeur pour tout le pas .
-    let wind = ground.wind(s.position + Vec3::Y);
+    let finite = |v: Vec3| if v.is_finite() { v } else { Vec3::ZERO };
+    let floats = m.hulls().next().is_some();
+    let waves = water.filter(|_| floats).and_then(|calm| {
+        let ahead = (body.rotation * Vec3::NEG_Z).xz().normalize_or(Vec2::NEG_Y);
+        let half = m.low.abs().max(m.high.abs()).xz();
+        let centre = (body.at + body.velocity * (0.5 * dt)).xz();
+        Waves::read(centre, ahead, half, calm, |p| ground.water_level(p.x, p.y))
+    });
     let flow = Flow {
         water,
-        wind: if wind.is_finite() { wind } else { Vec3::ZERO },
+        wind: finite(ground.wind(s.position + Vec3::Y)),
+        stream: if water.is_some() {
+            finite(ground.current(s.position))
+        } else {
+            Vec3::ZERO
+        },
+        waves,
     };
     let road = survey(m, &body, s, ground, dt);
     let dry = m.endurance > 0.0 && state.used >= 1.0;
-    let power = if dry { 0.0 } else { 1.0 };
+    // Compartiments pleins : le moteur se noie.
+    let drowned = floats && m.flooded(&state.water) > 0.6 * m.displacement() * WATER_DENSITY;
+    let power = if dry || drowned { 0.0 } else { 1.0 };
     let stall = m.stall_speed().unwrap_or(0.0);
 
     // Gaz mémorisés : avion toujours, les autres selon l'aide.
@@ -589,7 +629,23 @@ pub fn step(
         turn: Vec3::ZERO,
         gas: o.gas,
         lift: 0.0,
+        canvas: 0.0,
     };
+    if m.elements
+        .iter()
+        .any(|(_, _, e)| matches!(e, Element::Sail(_)))
+    {
+        // Hisser et affaler. L'aide choque les écoutes quand la gîte devient forte.
+        let hoist = if o.sheet == 0.0 {
+            0.0
+        } else {
+            o.sheet * 0.4 * dt
+        };
+        n.throttle = (s.throttle + hoist).clamp(0.0, 1.0);
+        let heel = 1.0 - (body.rotation * Vec3::Y).y.clamp(-1.0, 1.0);
+        let ease = (1.0 - (heel - 0.09) * 12.0).clamp(0.05, 1.0);
+        drive.canvas = n.throttle * (1.0 + (ease - 1.0) * m.assist);
+    }
     if hover > 0.0 {
         let resting = s.has(FLAG_GROUNDED) && o.climb <= 0.0;
         let wanted = if resting {
@@ -615,12 +671,15 @@ pub fn step(
     let mut tanks = 0.0;
     let mut hold = Vec3::ZERO;
     let mut fill_time = 1.0f32;
+    let mut bottles = 0.0;
     for (at, _, e) in &m.elements {
         if let Element::Ballast {
             volume,
             fill_time: t,
+            air,
         } = e
         {
+            bottles += air * volume;
             tanks += volume;
             hold += *at * *volume;
             fill_time = fill_time.max(*t);
@@ -636,10 +695,23 @@ pub fn step(
             spare + (body.velocity.y - o.climb) * 0.4 / (spare.abs() * 2.0 + 0.2)
         };
         let step = dt / fill_time;
-        state.ballast += (target.clamp(0.0, 1.0) - state.ballast).clamp(-step, step);
+        let mut change = (target.clamp(0.0, 1.0) - state.ballast).clamp(-step, step);
+        // Chasser l'eau à l'air comprimé : à 10 m, il faut deux fois plus d'air qu'en
+        // surface (Boyle et Mariotte). Les petites corrections se font à la pompe.
+        if o.climb > 0.0 && change < 0.0 && bottles > 0.0 {
+            let deep = water.map_or(0.0, |w| (w - body.at.y).max(0.0));
+            let price = tanks * (1.0 + deep / ATMOSPHERE_HEAD) / bottles;
+            change = change.max(-(1.0 - state.air).max(0.0) / price);
+            state.air = (state.air - change * price).min(1.0);
+        } else if surfaced {
+            state.air = (state.air - dt / AIR_REFILL).max(0.0);
+        }
+        state.ballast = (state.ballast + change).clamp(0.0, 1.0);
     }
     let water_mass = tanks * state.ballast * WATER_DENSITY;
-    let whole = mass + water_mass;
+    let burst = floats && m.flood(&body, &flow, state, dt);
+    let flooded = m.flooded(&state.water);
+    let whole = mass + water_mass + flooded;
     let scale = whole / m.mass;
 
     // Braquage : la vitesse de virage que les pneus tiennent, corrigée par l'écart mesuré.
@@ -693,6 +765,9 @@ pub fn step(
         loads.force += down * (mass * GRAVITY);
         if water_mass > 0.0 {
             loads.push(hold, down * (water_mass * GRAVITY));
+        }
+        if flooded > 0.0 {
+            m.bilge(&state.water, down, &mut loads);
         }
         touching = 0.0;
         let mut wheel = 0;
@@ -762,9 +837,12 @@ pub fn step(
             n.flags |= FLAG_GROUNDED;
         }
     }
+    if burst {
+        n.flags |= FLAG_CRASHED;
+    }
     if lost > 2.0 {
         let change = body.rotation.inverse() * road.normal * lost;
-        built.strike(&mut n.machine.health, change);
+        built.crash(&mut n.machine, change);
         if lost > 10.0 {
             n.flags |= FLAG_CRASHED;
         }
