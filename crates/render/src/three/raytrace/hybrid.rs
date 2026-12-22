@@ -17,7 +17,9 @@ use serde::Serialize;
 
 use super::SceneTlas;
 use crate::GpuContext;
-use crate::three::reference::{ReferenceTracer, TraceRequest};
+use crate::three::lamp::{LAMP_WGSL, RayLamps};
+use crate::three::reference::{ReferenceTracer, SKY_LOOKUP_WGSL, TraceRequest};
+use crate::three::{brdf, lueur};
 
 /// Format des textures des effets (lisibles avec filtrage par le post-traitement).
 const RT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -25,6 +27,8 @@ const RT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const ACCUM_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 /// Écart entre deux tranches d'uniformes du débruitage (alignement des décalages dynamiques).
 const DENOISE_SLOT: u64 = 256;
+/// Lampes vues dans les reflets, les plus proches de la caméra.
+pub(crate) const MAX_LAMPS: usize = 256;
 /// Tranches d'uniformes : 1 temporelle + 4 passes à trous au plus.
 const DENOISE_SLOTS: u64 = 5;
 
@@ -37,6 +41,7 @@ struct TraceParams {
     sun_dir: [f32; 4],
     sun_color: [f32; 4],
     sky: [f32; 4],
+    ambient: [f32; 4],
     opts: [u32; 4],
     tune: [f32; 4],
     full: [u32; 4],
@@ -89,7 +94,10 @@ pub(crate) struct RtFrame {
     pub sun_dir: Vec3,
     pub sun_color: Vec3,
     pub sun_on: bool,
+    /// Fond uniforme (rgb) ; w = 1 : la table du ciel.
     pub sky: [f32; 4],
+    /// Lumière ambiante, sans Lueur.
+    pub ambient: Vec3,
     /// Historique à oublier (coupure de caméra, capture).
     pub reset: bool,
 }
@@ -99,7 +107,19 @@ pub(crate) struct GBuffer<'a> {
     pub depth: &'a wgpu::TextureView,
     pub normal: &'a wgpu::TextureView,
     pub hdr: &'a wgpu::TextureView,
+    pub specular: &'a wgpu::TextureView,
     pub size: (u32, u32),
+}
+
+/// Scène vue par les rayons.
+pub(crate) struct RayScene<'a> {
+    pub tlas: SceneTlas<'a>,
+    pub materials: &'a wgpu::Buffer,
+    /// Table du ciel.
+    pub sky: &'a wgpu::Buffer,
+    /// Lampes : (position, portée), (couleur × intensité, 0).
+    pub lamps: &'a RayLamps,
+    pub lueur: lueur::LueurBindings<'a>,
 }
 
 /// Résultats prêts pour l'éclairage en espace écran : reflets, occlusion, profondeur de vue
@@ -165,7 +185,7 @@ struct Targets {
     accum: [wgpu::TextureView; 2],
 }
 
-fn storage_texture(
+pub(super) fn storage_texture(
     device: &wgpu::Device,
     label: &str,
     size: (u32, u32),
@@ -214,7 +234,7 @@ impl Targets {
     }
 }
 
-fn tex(binding: u32) -> wgpu::BindGroupLayoutEntry {
+pub(super) fn tex(binding: u32) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::COMPUTE,
@@ -227,7 +247,7 @@ fn tex(binding: u32) -> wgpu::BindGroupLayoutEntry {
     }
 }
 
-fn storage(binding: u32, format: wgpu::TextureFormat) -> wgpu::BindGroupLayoutEntry {
+pub(super) fn storage(binding: u32, format: wgpu::TextureFormat) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::COMPUTE,
@@ -240,7 +260,20 @@ fn storage(binding: u32, format: wgpu::TextureFormat) -> wgpu::BindGroupLayoutEn
     }
 }
 
-fn uniform(binding: u32, dynamic: bool) -> wgpu::BindGroupLayoutEntry {
+fn read_buffer(binding: u32) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::COMPUTE,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Storage { read_only: true },
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
+    }
+}
+
+pub(super) fn uniform(binding: u32, dynamic: bool) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::COMPUTE,
@@ -253,7 +286,7 @@ fn uniform(binding: u32, dynamic: bool) -> wgpu::BindGroupLayoutEntry {
     }
 }
 
-fn view_entry(binding: u32, view: &wgpu::TextureView) -> wgpu::BindGroupEntry<'_> {
+pub(super) fn view_entry(binding: u32, view: &wgpu::TextureView) -> wgpu::BindGroupEntry<'_> {
     wgpu::BindGroupEntry {
         binding,
         resource: wgpu::BindingResource::TextureView(view),
@@ -262,7 +295,12 @@ fn view_entry(binding: u32, view: &wgpu::TextureView) -> wgpu::BindGroupEntry<'_
 
 /// Source WGSL de la passe de tracé selon la lecture des sommets touchés.
 pub(crate) fn hybrid_source(vertex_return: bool) -> String {
-    let src = include_str!("hybrid.wgsl");
+    let src = &include_str!("hybrid.wgsl")
+        .replacen("//#falloff", brdf::FALLOFF_WGSL, 1)
+        .replacen("//#lamp", LAMP_WGSL, 1)
+        .replacen("//#transmission", super::TRANSMISSION_WGSL, 1)
+        .replacen("//#sky_lookup", SKY_LOOKUP_WGSL, 1)
+        .replacen("//#lueur", &lueur::pbr_block(), 1);
     if vertex_return {
         src.replacen(
             "//#vertex_return_enable",
@@ -272,7 +310,7 @@ pub(crate) fn hybrid_source(vertex_return: bool) -> String {
         .replacen(
             "//#tlas_binding",
             "@group(0) @binding(1) var tlas: acceleration_structure<vertex_return>;\n\
-             @group(0) @binding(10) var tlas_moving: acceleration_structure<vertex_return>;",
+             @group(0) @binding(11) var tlas_moving: acceleration_structure<vertex_return>;",
             1,
         )
         .replace("RAY_QUERY_TYPE", "ray_query<vertex_return>")
@@ -288,7 +326,7 @@ pub(crate) fn hybrid_source(vertex_return: bool) -> String {
             .replacen(
                 "//#tlas_binding",
                 "@group(0) @binding(1) var tlas: acceleration_structure;\n\
-                 @group(0) @binding(10) var tlas_moving: acceleration_structure;",
+                 @group(0) @binding(11) var tlas_moving: acceleration_structure;",
                 1,
             )
             .replace("RAY_QUERY_TYPE", "ray_query")
@@ -308,9 +346,8 @@ pub(crate) struct HybridTracer {
     blit_layout: wgpu::BindGroupLayout,
     blit: wgpu::RenderPipeline,
     params: wgpu::Buffer,
+    lamps: wgpu::Buffer,
     denoise_params: wgpu::Buffer,
-    colors: wgpu::Buffer,
-    colors_capacity: usize,
     targets: Option<Targets>,
     prev_view_proj: Option<Mat4>,
     hist_cur: usize,
@@ -321,15 +358,6 @@ pub(crate) struct HybridTracer {
     path_view: Option<TraceRequest>,
     path_max: u32,
     accum_cur: usize,
-}
-
-fn colors_buffer(device: &wgpu::Device, count: usize) -> wgpu::Buffer {
-    device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("se_render.rt_colors"),
-        size: (count.max(1) * 16) as u64,
-        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    })
 }
 
 /// Empreinte d'une vue, de ses réglages et de la scène (relance du path tracing).
@@ -368,27 +396,24 @@ impl HybridTracer {
                     count: None,
                 },
                 wgpu::BindGroupLayoutEntry {
-                    binding: 10,
+                    binding: 11,
                     visibility: wgpu::ShaderStages::COMPUTE,
                     ty: wgpu::BindingType::AccelerationStructure { vertex_return },
                     count: None,
                 },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Storage { read_only: true },
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
+                read_buffer(2),
                 tex(3),
                 tex(4),
                 tex(5),
                 storage(6, RT_FORMAT),
                 storage(7, RT_FORMAT),
-            ],
+                read_buffer(8),
+                read_buffer(9),
+                tex(10),
+            ]
+            .into_iter()
+            .chain(lueur::pbr_layout_entries(wgpu::ShaderStages::COMPUTE))
+            .collect::<Vec<_>>(),
         });
         let compute =
             |label: &str, layout: &wgpu::BindGroupLayout, m: &wgpu::ShaderModule, entry: &str| {
@@ -505,6 +530,7 @@ impl HybridTracer {
         });
         Self {
             vertex_return,
+            lamps: lamp_buffer(device, 4096),
             layout,
             hybrid,
             denoise_layout,
@@ -514,8 +540,6 @@ impl HybridTracer {
             blit,
             params,
             denoise_params,
-            colors: colors_buffer(device, 64),
-            colors_capacity: 64,
             targets: None,
             prev_view_proj: None,
             hist_cur: 0,
@@ -555,17 +579,6 @@ impl HybridTracer {
         }
     }
 
-    fn upload_colors(&mut self, gpu: &GpuContext, colors: &[[f32; 4]]) {
-        if colors.len() > self.colors_capacity {
-            self.colors_capacity = colors.len().next_power_of_two();
-            self.colors = colors_buffer(&gpu.device, self.colors_capacity);
-        }
-        if !colors.is_empty() {
-            gpu.queue
-                .write_buffer(&self.colors, 0, bytemuck::cast_slice(colors));
-        }
-    }
-
     fn trace_params(
         &self,
         f: &RtFrame,
@@ -585,6 +598,7 @@ impl HybridTracer {
                 .to_array(),
             sun_color: f.sun_color.extend(1.0).to_array(),
             sky: f.sky,
+            ambient: f.ambient.extend(0.0).to_array(),
             opts: [size.0, size.1, self.frame, flags],
             tune,
             full,
@@ -595,36 +609,47 @@ impl HybridTracer {
     fn trace_group(
         &self,
         device: &wgpu::Device,
-        tlas: SceneTlas<'_>,
+        scene: &RayScene<'_>,
         g: &GBuffer<'_>,
         t: &Targets,
     ) -> wgpu::BindGroup {
+        let mut entries = vec![
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: self.params.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::AccelerationStructure(scene.tlas.still),
+            },
+            wgpu::BindGroupEntry {
+                binding: 11,
+                resource: wgpu::BindingResource::AccelerationStructure(scene.tlas.moving),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: scene.materials.as_entire_binding(),
+            },
+            view_entry(3, g.depth),
+            view_entry(4, g.normal),
+            view_entry(5, g.hdr),
+            view_entry(6, &t.raw_refl),
+            view_entry(7, &t.raw_ao),
+            wgpu::BindGroupEntry {
+                binding: 8,
+                resource: self.lamps.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 9,
+                resource: scene.sky.as_entire_binding(),
+            },
+            view_entry(10, g.specular),
+        ];
+        entries.extend(scene.lueur.entries());
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("se_render.rt_hybrid_group"),
             layout: &self.layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: self.params.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::AccelerationStructure(tlas.still),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 10,
-                    resource: wgpu::BindingResource::AccelerationStructure(tlas.moving),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: self.colors.as_entire_binding(),
-                },
-                view_entry(3, g.depth),
-                view_entry(4, g.normal),
-                view_entry(5, g.hdr),
-                view_entry(6, &t.raw_refl),
-                view_entry(7, &t.raw_ao),
-            ],
+            entries: &entries,
         })
     }
 
@@ -691,7 +716,8 @@ impl HybridTracer {
         f: &RtFrame,
         t: &Targets,
         g: &GBuffer<'_>,
-        reset: bool,
+        // Historique à oublier, taches isolées à retirer (image unique).
+        (reset, still): (bool, bool),
         path: bool,
         accumulate: bool,
     ) {
@@ -713,7 +739,7 @@ impl HybridTracer {
                     t.size.0,
                     t.size.1,
                     if t.half { 2 } else { 1 },
-                    u32::from(reset),
+                    u32::from(reset) | (u32::from(still && accumulate) << 1),
                 ],
                 tune: [step, max_refl, max_ao, if path { 1.0 } else { 0.0 }],
                 full: [g.size.0, g.size.1, 0, 0],
@@ -739,7 +765,7 @@ impl HybridTracer {
         &mut self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
-        (tlas, colors): (SceneTlas<'_>, &[[f32; 4]]),
+        scene: &RayScene<'_>,
         g: &GBuffer<'_>,
         f: &RtFrame,
         req: &HybridRequest,
@@ -755,11 +781,19 @@ impl HybridTracer {
         };
         self.ensure(device, size, req.half_resolution, false);
         self.path_state = None;
-        self.upload_colors(gpu, colors);
         self.frame = self.frame.wrapping_add(1);
         let flags = u32::from(req.reflections)
             | (u32::from(req.ao) << 1)
             | (u32::from(req.half_resolution) << 2);
+        let lamps = &scene.lamps.rows;
+        let bytes = std::mem::size_of_val(lamps.as_slice()) as u64;
+        if bytes > self.lamps.size() {
+            self.lamps = lamp_buffer(device, bytes.next_power_of_two());
+        }
+        if !lamps.is_empty() {
+            gpu.queue
+                .write_buffer(&self.lamps, 0, bytemuck::cast_slice(lamps));
+        }
         let params = self.trace_params(
             f,
             size,
@@ -770,16 +804,22 @@ impl HybridTracer {
                 req.ao_samples as f32,
                 0.0,
             ],
-            [g.size.0, g.size.1, 0, req.rays_multiplier.clamp(1, 32)],
+            [
+                g.size.0,
+                g.size.1,
+                scene.lamps.count,
+                req.rays_multiplier.clamp(1, 32),
+            ],
         );
         gpu.queue
             .write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
         let t = self.targets.as_ref()?;
-        let trace = self.trace_group(device, tlas, g, t);
+        let trace = self.trace_group(device, scene, g, t);
         Self::dispatch(encoder, &self.hybrid, &trace, None, size);
 
         let reset = f.reset || self.prev_view_proj.is_none();
-        self.write_denoise(gpu, f, t, g, reset, false, req.denoise);
+        let still = req.rays_multiplier > 1;
+        self.write_denoise(gpu, f, t, g, (reset, still), false, req.denoise);
         let prev = self.hist_cur;
         let cur = 1 - prev;
         let temporal = self.denoise_group(
@@ -880,7 +920,7 @@ impl HybridTracer {
         };
         let mut shown = t.accum[self.accum_cur].clone();
         if passes > 0 {
-            self.write_denoise(gpu, f, t, g, true, true, false);
+            self.write_denoise(gpu, f, t, g, (true, false), true, false);
             let mut ping = 0;
             for pass in 1..=passes as u64 {
                 let group = self.denoise_group(
@@ -996,13 +1036,23 @@ fn fs_blit(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
 }
 ";
 
+/// Tampon des lampes, de leurs formes et de leurs profils.
+fn lamp_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("se_render.rt_lamps"),
+        size,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn uniforms_have_wgsl_sizes() {
-        assert_eq!(std::mem::size_of::<TraceParams>(), 240);
+        assert_eq!(std::mem::size_of::<TraceParams>(), 256);
         assert_eq!(std::mem::size_of::<DenoiseParams>(), 240);
         assert!(std::mem::size_of::<DenoiseParams>() as u64 <= DENOISE_SLOT);
     }

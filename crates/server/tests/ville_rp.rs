@@ -116,6 +116,85 @@ fn join(game: GameServer) -> Play {
     play
 }
 
+/// Phase 144 : la minimap de la ville suit le joueur pas à pas, montre les commerces, et la
+/// grande carte s'ouvre. `SE_INTERFACE_PNG=<dossier>` garde les captures.
+#[test]
+fn the_minimap_follows_the_player_in_the_demo_city() {
+    let city = LivingCity {
+        size: [240.0, 240.0],
+        walkers: 20,
+        cars: 10,
+        parked: 6,
+        shops: 12,
+        trees: 200,
+        ..LivingCity::default()
+    };
+    let mut play = join(start(Some(city), "se_ville_carte"));
+    let kit = std::env::temp_dir().join(format!("se_ville_client_{}", std::process::id()));
+    let world = &mut play.session.engine.world;
+    client::game_ui::GameUi::with_screens(world, &kit, &client::city_view::SCREENS).unwrap();
+    world
+        .get_non_send_mut::<se_ui::UiFlow>()
+        .unwrap()
+        .reset(client::city_view::HUD_SCREEN)
+        .unwrap();
+    let shot = |play: &mut Play, name: &str| {
+        if let Ok(dir) = std::env::var("SE_INTERFACE_PNG") {
+            std::fs::create_dir_all(&dir).unwrap();
+            // Modèles que le serveur enverrait à un vrai joueur.
+            for folder in ["models", "models/vehicles"] {
+                std::fs::create_dir_all(kit.join(folder)).unwrap();
+                for file in std::fs::read_dir(assets().join(folder)).unwrap() {
+                    let file = file.unwrap();
+                    if file.path().is_file() {
+                        let to = kit.join(folder).join(file.file_name());
+                        std::fs::copy(file.path(), to).unwrap();
+                    }
+                }
+            }
+            play.session
+                .screenshot(&std::path::Path::new(&dir).join(name))
+                .unwrap();
+        }
+    };
+    let center = |play: &mut Play| {
+        let world = &mut play.session.engine.world;
+        client::world_map::update(world, &kit, true);
+        let flow = world.get_non_send::<se_ui::UiFlow>().unwrap();
+        let (_, view) = flow.map_views().pop().unwrap();
+        assert!(view.ground.is_some(), "plan de la ville");
+        (view.center, view.points.len())
+    };
+    let mut walked = 0.0;
+    let mut last = center(&mut play).0;
+    shot(&mut play, "ville_minimap_0.png");
+    for (x, y) in [(1, 0), (0, 1), (-1, 0), (0, -1)] {
+        play.run(1.5, MoveInput::new(x, y), |_| {});
+        let (now, _) = center(&mut play);
+        let player = play.session.player_position_3d().unwrap();
+        assert!(
+            now.distance(Vec2::new(player.x, -player.z)) < 0.3,
+            "carte {now}, joueur {player}"
+        );
+        walked += now.distance(last);
+        last = now;
+    }
+    assert!(walked > 5.0, "la carte n'a pas bougé : {walked} m");
+    shot(&mut play, "ville_minimap_1.png");
+
+    // Grande carte : toute la ville, avec ses commerces.
+    play.session
+        .engine
+        .world
+        .get_non_send_mut::<se_ui::UiFlow>()
+        .unwrap()
+        .open(client::city_view::MAP_SCREEN)
+        .unwrap();
+    let (_, points) = center(&mut play);
+    assert!(points >= 12, "{points} repères");
+    shot(&mut play, "ville_carte.png");
+}
+
 #[test]
 fn a_player_walks_buys_and_drives_in_the_shared_city() {
     let city = LivingCity {

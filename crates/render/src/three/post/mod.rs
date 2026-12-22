@@ -27,6 +27,75 @@ use crate::{GpuContext, ImageData, RenderError};
 pub(crate) const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// Format du tampon des normales (xyz monde) + rugosité (w).
 pub(crate) const NORMAL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+/// Lumière indirecte diffuse comprise dans l'image HDR (rgb) et luminance du reflet qu'elle
+/// contient (a) : l'occlusion ambiante et les reflets n'agissent que sur ces parts (phase 121).
+pub(crate) const INDIRECT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+/// Part de lumière réfléchie par la surface, teintée (rgb).
+pub(crate) const SPECULAR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+
+/// Ce qu'un pipeline écrit dans les cibles de la scène, en plus de la couleur.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SceneWrite {
+    /// Surface éclairée : normale, lumière indirecte, reflet.
+    Surface,
+    /// Surface sans normale connue : ni occlusion ni reflet ajoutés après coup. Le shader écrit
+    /// 0 dans les cibles 2 et 3.
+    Flat,
+    /// Voile transparent : atténue aussi la lumière indirecte et le reflet de ce qu'il couvre.
+    /// Le shader écrit son opacité dans l'alpha des cibles 2 et 3.
+    Veil,
+    /// Couleur seule.
+    Overlay,
+}
+
+/// Cibles des pipelines de la passe HDR : couleur, normale + rugosité, lumière indirecte,
+/// reflet.
+pub(crate) fn scene_targets(
+    blend: Option<wgpu::BlendState>,
+    write: SceneWrite,
+) -> [Option<wgpu::ColorTargetState>; 4] {
+    let mask = |on: bool| {
+        if on {
+            wgpu::ColorWrites::ALL
+        } else {
+            wgpu::ColorWrites::empty()
+        }
+    };
+    let surface = |format| {
+        Some(wgpu::ColorTargetState {
+            format,
+            blend: (write == SceneWrite::Veil).then_some(VEIL_BLEND),
+            write_mask: mask(write != SceneWrite::Overlay),
+        })
+    };
+    [
+        Some(wgpu::ColorTargetState {
+            format: HDR_FORMAT,
+            blend,
+            write_mask: wgpu::ColorWrites::ALL,
+        }),
+        Some(wgpu::ColorTargetState {
+            format: NORMAL_FORMAT,
+            blend: None,
+            write_mask: mask(write == SceneWrite::Surface),
+        }),
+        surface(INDIRECT_FORMAT),
+        surface(SPECULAR_FORMAT),
+    ]
+}
+
+/// Fond × (1 − opacité).
+pub(crate) const VEIL_BLEND: wgpu::BlendState = {
+    let fade = wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::Zero,
+        dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+        operation: wgpu::BlendOperation::Add,
+    };
+    wgpu::BlendState {
+        color: fade,
+        alpha: fade,
+    }
+};
 /// Bords et poids du SMAA, et image après le tone mapping sur un écran ordinaire.
 const LDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const AO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
@@ -71,7 +140,13 @@ pub(crate) struct PostUniform {
     /// Phase 96 : taille de sortie du post-traitement (l, h, 1/l, 1/h) ; plus grande que
     /// `size` quand l'upscaling temporel agrandit l'image.
     post_size: [f32; 4],
+    /// Phase 144 : filtre de couleur du joueur, une ligne de la matrice par vecteur ; le `w`
+    /// de la première dit s'il est actif.
+    vision: [[f32; 4]; 3],
 }
+
+/// Images moyennées par le TAA quand rien ne change (ultra).
+const SETTLED_FRAMES: u32 = 64;
 
 /// Matrices et temps d'une image, fournis par [`super::Renderer3d`].
 #[derive(Debug, Clone, Copy)]
@@ -89,6 +164,8 @@ pub(crate) struct PostFrame {
     pub gi_strength: f32,
     /// Garde l'alpha de la scène jusqu'à la cible (fond transparent demandé).
     pub keep_alpha: bool,
+    /// Phase 121 : images de suite de la même vue, entièrement éclairée par rayons (ultra).
+    pub settled: u32,
 }
 
 fn flag(b: bool) -> f32 {
@@ -185,10 +262,14 @@ pub(crate) struct Targets {
     layout: TargetLayout,
     pub hdr_ms: Option<wgpu::TextureView>,
     pub normal_ms: Option<wgpu::TextureView>,
+    pub indirect_ms: Option<wgpu::TextureView>,
+    pub specular_ms: Option<wgpu::TextureView>,
     pub depth: wgpu::TextureView,
     depth_copy: Option<wgpu::TextureView>,
     pub hdr: [wgpu::TextureView; 2],
     pub normal: wgpu::TextureView,
+    pub indirect: wgpu::TextureView,
+    pub specular: wgpu::TextureView,
     /// Historique de la TAA, à la taille `post_size`.
     history: [wgpu::TextureView; 2],
     /// Images HDR à la taille `post_size` (upscaling temporel seulement).
@@ -257,6 +338,12 @@ impl Targets {
             make("se_render.hdr_b", size, HDR_FORMAT, 1, 1),
         ];
         let normal = make("se_render.normal", size, NORMAL_FORMAT, 1, 1);
+        let mut surface = |label: &str, format| {
+            let ms = (msaa > 1).then(|| make(&format!("{label}_ms"), size, format, msaa, 1));
+            (ms, make(label, size, format, 1, 1))
+        };
+        let (indirect_ms, indirect) = surface("se_render.indirect", INDIRECT_FORMAT);
+        let (specular_ms, specular) = surface("se_render.specular", SPECULAR_FORMAT);
         let history = [
             make("se_render.taa_a", post_size, HDR_FORMAT, 1, 1),
             make("se_render.taa_b", post_size, HDR_FORMAT, 1, 1),
@@ -321,10 +408,14 @@ impl Targets {
             layout,
             hdr_ms,
             normal_ms,
+            indirect_ms,
+            specular_ms,
             depth,
             depth_copy,
             hdr,
             normal,
+            indirect,
+            specular,
             history,
             post_hdr,
             ao,
@@ -475,7 +566,7 @@ impl PostProcessor {
             },
             tex_entry(3, false),
         ];
-        entries.extend((4..=8).map(|b| tex_entry(b, true)));
+        entries.extend((4..=10).map(|b| tex_entry(b, true)));
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.post_layout"),
             entries: &entries,
@@ -640,14 +731,20 @@ impl PostProcessor {
             .into_iter()
             .filter(|&n| {
                 n == 1
-                    || [HDR_FORMAT, NORMAL_FORMAT, super::renderer::DEPTH_FORMAT]
-                        .iter()
-                        .all(|f| {
-                            gpu.adapter
-                                .get_texture_format_features(*f)
-                                .flags
-                                .sample_count_supported(n)
-                        })
+                    || [
+                        HDR_FORMAT,
+                        NORMAL_FORMAT,
+                        INDIRECT_FORMAT,
+                        SPECULAR_FORMAT,
+                        super::renderer::DEPTH_FORMAT,
+                    ]
+                    .iter()
+                    .all(|f| {
+                        gpu.adapter
+                            .get_texture_format_features(*f)
+                            .flags
+                            .sample_count_supported(n)
+                    })
             })
             .collect();
         Ok(Self {
@@ -827,6 +924,8 @@ impl PostProcessor {
                 tex(6, aux1.unwrap_or(&self.dummy)),
                 tex(7, aux2.unwrap_or(&self.dummy)),
                 tex(8, aux3.unwrap_or(&self.dummy)),
+                tex(9, &targets.indirect),
+                tex(10, &targets.specular),
             ],
         })
     }
@@ -910,7 +1009,16 @@ impl PostProcessor {
                 s.exposure.min_ev,
                 s.exposure.max_ev,
             ],
-            exposure2: [s.exposure.speed, 0.0, 0.0, 0.0],
+            exposure2: [
+                s.exposure.speed,
+                0.0,
+                0.0,
+                // Vue immobile par rayons : poids de cette image dans la moyenne (`taa.wgsl`).
+                match f.settled {
+                    0 => 0.0,
+                    n => 1.0 / (n + 1).min(SETTLED_FRAMES) as f32,
+                },
+            ],
             bloom: [
                 s.bloom.intensity,
                 s.bloom.threshold,
@@ -996,6 +1104,11 @@ impl PostProcessor {
                 [length, f.gi_strength, intensity, rt_flags]
             },
             post_size: sz(post_size),
+            vision: {
+                let [r, g, b] = s.color_matrix;
+                let active = s.color_matrix != se_color::IDENTITY;
+                [tone(r, flag(active)), tone(g, 0.0), tone(b, 0.0)]
+            },
         }
     }
 
@@ -1021,17 +1134,14 @@ impl PostProcessor {
 
     /// Phase 104 : G-buffer de l'image (profondeur lisible, normales + rugosité, HDR résolu,
     /// taille interne) pour les passes ray tracées.
-    pub(crate) fn gbuffer(
-        &self,
-    ) -> Option<(
-        &wgpu::TextureView,
-        &wgpu::TextureView,
-        &wgpu::TextureView,
-        (u32, u32),
-    )> {
-        self.targets
-            .as_ref()
-            .map(|t| (t.post_depth(), &t.normal, &t.hdr[0], t.layout.size))
+    pub(crate) fn gbuffer(&self) -> Option<super::raytrace::GBuffer<'_>> {
+        self.targets.as_ref().map(|t| super::raytrace::GBuffer {
+            depth: t.post_depth(),
+            normal: &t.normal,
+            hdr: &t.hdr[0],
+            specular: &t.specular,
+            size: t.layout.size,
+        })
     }
 
     /// Taille interne des tampons (0 × 0 avant la première image).
@@ -1047,6 +1157,13 @@ impl PostProcessor {
     ) {
         self.rt = hybrid;
         self.path_traced = path_traced;
+    }
+
+    /// Image HDR résolue, lumière indirecte et reflet : cibles d'un voile plein écran.
+    pub(crate) fn veil_targets(&self) -> Option<[&wgpu::TextureView; 3]> {
+        self.targets
+            .as_ref()
+            .map(|t| [&t.hdr[0], &t.indirect, &t.specular])
     }
 
     /// Profondeur de la scène lisible comme flottant (copie R32Float en MSAA) et image HDR
@@ -1423,8 +1540,8 @@ mod tests {
 
     #[test]
     fn uniform_matches_wgsl_size() {
-        // 6 matrices + 21 vecteurs, comme `struct Post` dans common.wgsl.
-        assert_eq!(std::mem::size_of::<PostUniform>(), 6 * 64 + 21 * 16);
+        // 6 matrices + 24 vecteurs, comme `struct Post` dans common.wgsl.
+        assert_eq!(std::mem::size_of::<PostUniform>(), 6 * 64 + 24 * 16);
     }
 
     #[test]

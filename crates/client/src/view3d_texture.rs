@@ -48,6 +48,12 @@ impl ShaderHost for Host<'_> {
     fn set_material_shader(&mut self, name: &str, source: &str) -> Result<ShaderId, RenderError> {
         self.three.set_material_shader(self.gpu, name, source)
     }
+
+    fn gpu_and_3d(
+        &mut self,
+    ) -> Result<(&se_render::GpuContext, &mut se_render::Renderer3d), RenderError> {
+        Ok((self.gpu, self.three))
+    }
 }
 
 /// Boîte d'un modèle affiché, pour la sélection à la souris.
@@ -137,6 +143,8 @@ pub struct TextureTarget<'a> {
     pub gpu: &'a GpuContext,
     /// Moteur 3D créé pour le format de `view`.
     pub three: &'a mut Renderer3d,
+    /// Moteur de sprites du même format, pour les écrans posés dans la scène.
+    pub sprites: &'a mut se_render::SpriteRenderer,
     /// Commandes de l'image.
     pub encoder: &'a mut wgpu::CommandEncoder,
     /// Texture visée.
@@ -169,6 +177,7 @@ pub fn render_texture(
     let TextureTarget {
         gpu,
         three,
+        sprites,
         encoder,
         view,
         size,
@@ -202,6 +211,16 @@ pub fn render_texture(
         &models.asset_root,
         (scene.settings.as_ref(), scene.quality.as_ref()),
     );
+    sprites.color_matrix = crate::accessibility::color_matrix(world);
+    crate::world_panels::sync(world, registry, &models.asset_root);
+    let mut target = crate::world_panels::TexturePanels {
+        gpu,
+        three,
+        sprites,
+    };
+    let panels = models
+        .panels
+        .prepare(world, &models.asset_root, &mut target, (&[camera], origin));
     scene.gather_solids(world, three);
     let movers = scene.movers();
     // La vue de l'éditeur a sa propre caméra : jamais d'écran partagé.
@@ -217,7 +236,7 @@ pub fn render_texture(
                 .map_or(0.0, |s| s.0),
         upscaling: models.upscaling_for(scene.quality.as_ref()),
     };
-    for frame in &scene.frames(&views, &instances, (&agents, &movers), &settings) {
+    for frame in &scene.frames(&views, &instances, (&agents, &movers), &panels, &settings) {
         three.draw(gpu, encoder, view, size, frame)?;
     }
     publish_lueur(world, gpu, three);

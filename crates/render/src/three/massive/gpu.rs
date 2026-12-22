@@ -9,7 +9,7 @@ use super::{
     StreamGrid,
 };
 use crate::error::format_ids;
-use crate::three::post::{HDR_FORMAT, NORMAL_FORMAT};
+use crate::three::post::{SceneWrite, scene_targets};
 use crate::{Camera3d, DirectionalLight, GpuContext, ModelData, RenderError};
 
 /// Nombre d'angles pré-rendus par imposteur.
@@ -200,18 +200,7 @@ fn draw_pipelines(
     (mesh_layout, impostor_layout): (&wgpu::PipelineLayout, &wgpu::PipelineLayout),
     samples: u32,
 ) -> (wgpu::RenderPipeline, wgpu::RenderPipeline) {
-    let target = [
-        Some(wgpu::ColorTargetState {
-            format: HDR_FORMAT,
-            blend: None,
-            write_mask: wgpu::ColorWrites::ALL,
-        }),
-        Some(wgpu::ColorTargetState {
-            format: NORMAL_FORMAT,
-            blend: None,
-            write_mask: wgpu::ColorWrites::empty(),
-        }),
-    ];
+    let target = scene_targets(None, SceneWrite::Surface);
     let vertex_layouts = [Some(lod_vertex_layout())];
     let multisample = wgpu::MultisampleState {
         count: samples,

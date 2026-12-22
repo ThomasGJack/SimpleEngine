@@ -444,7 +444,12 @@ impl ModelData {
         Self::single("sphère", vertices, indices, color)
     }
 
-    fn single(name: &str, vertices: Vec<Vertex3d>, indices: Vec<u32>, color: [f32; 4]) -> Self {
+    pub(crate) fn single(
+        name: &str,
+        vertices: Vec<Vertex3d>,
+        indices: Vec<u32>,
+        color: [f32; 4],
+    ) -> Self {
         Self {
             origin: name.to_owned(),
             meshes: vec![MeshData {

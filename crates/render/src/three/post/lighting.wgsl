@@ -1,4 +1,6 @@
 // Éclairage en espace écran appliqué à l'image HDR : occlusion ambiante (aux1) et reflets (SSR).
+// Phase 121 : l'occlusion n'agit que sur la lumière indirecte, et un reflet est multiplié par la
+// part réfléchie par la surface (teinte du métal, Fresnel, rugosité).
 // Phase 104 : avec le ray tracing, aux1 = AO tracée, aux2 = reflets tracés (prémultipliés par
 // la part touchée), aux3 = profondeur de vue des pixels tracés (remontée bilatérale depuis la
 // mi-résolution). Drapeaux dans post.extra.w : 1 reflets, 2 AO, 4 mi-résolution.
@@ -215,57 +217,63 @@ fn fs_lighting(in: FsIn) -> @location(0) vec4<f32> {
         return base;
     }
     let z = -view_z(in.uv, depth);
-    let surface = normal_at(in.uv);
-    let n_world = normalize(surface.xyz);
+    let nr = normal_at(in.uv);
+    let n_world = normalize(nr.xyz);
+    let pixel = vec2<i32>(in.pos.xy);
+    // Lumière indirecte et reflet compris dans l'image : seules parts que ces effets touchent.
+    // Le soleil et les lampes ont leurs propres ombres.
+    let indirect = textureLoad(indirect_tex, pixel, 0);
+    if indirect.a < 0.0 {
+        // Éclairage complet par rayons (ultra) : rien à ajouter.
+        return base;
+    }
+    let specular = textureLoad(specular_tex, pixel, 0).rgb;
+    let n = normalize((post.view * vec4<f32>(nr.xyz, 0.0)).xyz);
+    let n_dot_v = clamp(dot(-normalize(view_pos(in.uv, depth)), n), 0.0, 1.0);
+    var ao = 1.0;
     // Liquides (liquid.wgsl) : une occlusion assombrit la lumière diffuse, pas un reflet.
-    let shaded = surface.w < 1.5;
+    let shaded = nr.w < 1.5;
     if !shaded {
         // Rien à assombrir.
     } else if rt_flag(2u) {
-        color *= rt_fetch(aux1_tex, in.uv, z, n_world).r;
+        ao = rt_fetch(aux1_tex, in.uv, z, n_world).r;
     } else if post.ssao.w > 0.5 {
         if post.exposure2.z > 0.5 {
-            color *= ao_upsample(in.uv, depth, n_world);
+            ao = ao_upsample(in.uv, depth, n_world);
         } else {
-            color *= textureSampleLevel(aux1_tex, lin_sampler, in.uv, 0.0).r;
+            ao = textureSampleLevel(aux1_tex, lin_sampler, in.uv, 0.0).r;
         }
     }
+    var open = 1.0;
+    if shaded {
+        // Occlusion du reflet déduite de l'ambiante (Lagarde et de Rousiers, 2014).
+        open = clamp(pow(n_dot_v + ao, exp2(-16.0 * nr.w - 1.0)) - 1.0 + ao, 0.0, 1.0);
+        color -= indirect.rgb * (1.0 - ao) + specular * indirect.a * (1.0 - open);
+    }
     if shaded && post.light.w > 0.5 {
-        // Part du soleil dans la couleur, rangée dans la longueur de la normale : une surface
-        // déjà à l'ombre ou tournée à l'opposé n'a plus rien à perdre.
-        let share = clamp(length(normal_at(in.uv).xyz) - 1.0, 0.0, 1.0);
+        // Part du soleil dans la couleur de la surface, rangée dans la longueur de la normale :
+        // une surface déjà à l'ombre ou tournée à l'opposé n'a plus rien à perdre. L'occlusion
+        // ambiante a pu assombrir le reste depuis : la part est ramenée à la couleur actuelle.
+        let weights = vec3<f32>(0.2126, 0.7152, 0.0722);
+        let sunlight = clamp(length(nr.xyz) - 1.0, 0.0, 1.0) * dot(base.rgb, weights);
+        let share = min(sunlight / max(dot(color, weights), 1e-5), 1.0);
         if share > 0.004 {
-            let n = normalize((post.view * vec4<f32>(n_world, 0.0)).xyz);
             color *= 1.0 - post.extra.z * share * contact_shadow(in.uv, depth, n);
         }
     }
     if rt_flag(1u) {
-        let hit = rt_fetch(aux2_tex, in.uv, z, n_world);
-        if hit.a > 0.002 {
-            let nr = normal_at(in.uv);
-            let p = view_pos(in.uv, depth);
-            let n = normalize((post.view * vec4<f32>(nr.xyz, 0.0)).xyz);
-            let cos_v = clamp(dot(-normalize(p), n), 0.0, 1.0);
-            let fresnel = 0.04 + 0.96 * pow(1.0 - cos_v, 5.0);
-            let k = clamp(post.ssr.x * hit.a * mix(fresnel, 1.0, 0.25), 0.0, 1.0);
-            color = mix(color, hit.rgb / hit.a, k);
-        }
+        // Le shader de la surface a laissé ce reflet aux rayons.
+        color += specular * rt_fetch(aux2_tex, in.uv, z, n_world).rgb * post.ssr.x;
     } else if post.ssr.w > 0.5 {
-        let nr = normal_at(in.uv);
         var hit: vec4<f32>;
         if post.exposure2.y > 0.5 {
             hit = ssr_upsample(in.uv, n_world);
         } else {
             hit = ssr(in.uv, depth, nr.xyz, nr.w);
         }
-        if hit.a > 0.0 {
-            let p = view_pos(in.uv, depth);
-            let n = normalize((post.view * vec4<f32>(nr.xyz, 0.0)).xyz);
-            let cos_v = clamp(dot(-normalize(p), n), 0.0, 1.0);
-            let fresnel = 0.04 + 0.96 * pow(1.0 - cos_v, 5.0);
-            let k = clamp(post.ssr.x * hit.a * mix(fresnel, 1.0, 0.25), 0.0, 1.0);
-            color = mix(color, hit.rgb, k);
-        }
+        // Le point vu à l'écran remplace le reflet de la sonde.
+        let k = clamp(post.ssr.x * hit.a, 0.0, 1.0);
+        color += specular * (hit.rgb - vec3<f32>(indirect.a * open)) * k;
     }
-    return vec4<f32>(color, base.a);
+    return vec4<f32>(max(color, vec3<f32>(0.0)), base.a);
 }

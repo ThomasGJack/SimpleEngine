@@ -70,6 +70,8 @@ pub struct Viewport {
     /// Phase 113 : point du monde d'où sont mesurés la caméra et les modèles de la dernière
     /// image 3D.
     pub origin: DVec3,
+    /// Caméra qui suit le véhicule conduit depuis l'atelier (phase 166).
+    pub chase: Option<Orbit>,
     /// Caméra de la dernière image 3D.
     pub camera3d: Camera3d,
     /// Modèles de la dernière image 3D (sélection à la souris).
@@ -101,6 +103,7 @@ impl Viewport {
             is_3d: false,
             orbit: None,
             origin: DVec3::ZERO,
+            chase: None,
             camera3d: Camera3d::default(),
             last_models: Vec::new(),
             models_revision: None,
@@ -245,6 +248,8 @@ impl Viewport {
             return Ok(());
         };
         let labels = visible_labels(engine);
+        self.hud.sync(&engine.world);
+        self.sprites.color_matrix = client::accessibility::color_matrix(&engine.world);
         let mut loader = HudLoader {
             sprites: &mut self.sprites,
             gpu,
@@ -306,11 +311,16 @@ impl Viewport {
         }
         let alpha = engine.alpha();
         let orbit = &mut self.orbit;
-        let eye = orbit.as_ref().filter(|_| !game_camera).map(Orbit::eye);
+        let chase = self.chase;
+        let eye = match chase {
+            Some(chase) => Some(chase.eye()),
+            None => orbit.as_ref().filter(|_| !game_camera).map(Orbit::eye),
+        };
         let drawn = render_texture(
             TextureTarget {
                 gpu,
                 three: &mut three.renderer,
+                sprites: &mut self.sprites,
                 encoder: &mut encoder,
                 view,
                 size: *size,
@@ -323,15 +333,17 @@ impl Viewport {
             dt,
             (eye, |scene: &dyn Fn() -> Camera3d, origin| {
                 let free = orbit.get_or_insert_with(|| Orbit::from_camera(&scene(), origin));
-                if game_camera {
-                    scene()
-                } else {
-                    free.camera(origin)
+                match chase {
+                    Some(chase) => chase.camera(origin),
+                    None if game_camera => scene(),
+                    None => free.camera(origin),
                 }
             }),
         )
         .map_err(|e| format!("{e:#}"))?;
         let labels = visible_labels(engine);
+        self.hud.sync(&engine.world);
+        self.sprites.color_matrix = client::accessibility::color_matrix(&engine.world);
         let camera = Camera2d::new(Vec2::ZERO, 10.0);
         let mut loader = HudLoader {
             sprites: &mut self.sprites,

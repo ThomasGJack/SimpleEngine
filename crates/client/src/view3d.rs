@@ -42,6 +42,8 @@ pub struct SceneModels {
     maille_warned: bool,
     /// Shaders de matériaux (phase 23), relus à chaud.
     shaders: crate::effects3d::ShaderCache,
+    /// Profils IES des lampes (phase 121), relus à chaud.
+    lamps: crate::lamp_view::ProfileCache,
     /// Résolution dynamique (phase 24) et instant de la dernière image à l'écran.
     dynamic: Option<(se_render::DynamicResolution, std::time::Instant)>,
     /// Nombre d'entités `Model3d` vues au dernier préchargement (phase 101) : on ne
@@ -58,6 +60,8 @@ pub struct SceneModels {
     moved_before: MovingSet,
     /// Phase 113 : origine de l'image, voir [`Self::origin`].
     origin: DVec3,
+    /// Phase 144 : images des écrans posés dans la scène.
+    pub(crate) panels: crate::world_panels::PanelImages,
 }
 
 /// Modèle dessiné en plus de la scène (voir [`SceneModels::overlay`]).
@@ -448,6 +452,7 @@ impl SceneModels {
         let asset_root = asset_root.into();
         Self {
             crowd: crate::crowd_view::CrowdView::new(asset_root.clone()),
+            lamps: crate::lamp_view::ProfileCache::new(asset_root.clone()),
             rubble: crate::rubble_view::RubbleViews::default(),
             shaders: crate::effects3d::ShaderCache::new(asset_root.clone()),
             asset_root,
@@ -464,6 +469,7 @@ impl SceneModels {
             hidden: None,
             origin: DVec3::ZERO,
             moved_before: MovingSet::default(),
+            panels: crate::world_panels::PanelImages::default(),
         }
     }
 
@@ -717,6 +723,8 @@ pub struct Scene3d {
     pub quality: Option<se_ecs::AdvancedRendering>,
     /// Lumières ponctuelles (composants `PointLight`, position du `Transform3d`, phase 20).
     pub point_lights: Vec<PointLight>,
+    /// Lampes dont le profil IES reste à charger (phase 121).
+    pub profile_requests: Vec<crate::lamp_view::ProfileRequest>,
     /// Sonde de réflexion (premier composant `ReflectionProbe`, phase 20).
     pub reflection_probe: Option<ReflectionProbe>,
     /// Vent réel à l'instant affiché (phase 158).
@@ -793,6 +801,15 @@ pub struct BillboardItem {
 /// liste des noms possibles est donnée).
 pub fn load_model_data(path: &Path) -> Result<ModelData, se_render::RenderError> {
     let text = path.to_string_lossy();
+    if text.starts_with(se_vehicle::workshop::edit::MODEL_PREFIX) {
+        // Véhicule de l'atelier : sa forme vient de ses pièces, sans fichier.
+        let glb = se_vehicle::workshop::model_glb(&text).ok_or_else(|| RenderError::Model {
+            origin: text.to_string(),
+            message: "forme de véhicule inconnue : aucun véhicule de la scène n'a ces pièces"
+                .to_owned(),
+        })?;
+        return ModelData::from_glb_bytes(&glb, &text);
+    }
     if text.starts_with('@') {
         return ModelData::builtin(&text).ok_or_else(|| RenderError::Model {
             origin: text.to_string(),
@@ -1050,8 +1067,8 @@ impl Scene3d {
 }
 
 /// Donne à chaque instance l'identifiant de son shader de matériau (chargé ou rechargé à
-/// chaud). Renvoie les erreurs (chemin, ligne, colonne) ; l'instance garde alors le shader
-/// du moteur, ou la dernière version valide.
+/// chaud), et à chaque lampe son profil mesuré. Renvoie les erreurs (chemin, ligne, colonne) ;
+/// l'instance garde alors le shader du moteur, ou la dernière version valide.
 pub fn resolve_shaders(
     scene: &mut Scene3d,
     models: &mut SceneModels,
@@ -1072,6 +1089,12 @@ pub fn resolve_shaders(
             Err(e) => errors.push(e),
         }
     }
+    models.lamps.resolve(
+        host,
+        &mut scene.point_lights,
+        std::mem::take(&mut scene.profile_requests),
+        &mut errors,
+    );
     errors.sort();
     errors.dedup();
     errors
@@ -1176,6 +1199,7 @@ impl Scene3d {
         views: &[(se_render::ViewRect, Camera3d)],
         instances: &'a [std::borrow::Cow<'a, [ModelInstance]>],
         (agents, movers): (&'a [se_render::CrowdAgent], &'a [se_render::Mover]),
+        panels: &'a [Vec<se_render::Panel3d>],
         settings: &FrameSettings,
     ) -> Vec<se_render::Frame3d<'a>> {
         views
@@ -1209,6 +1233,7 @@ impl Scene3d {
                     style: self.style,
                     upscaling: settings.upscaling,
                     origin: self.origin,
+                    panels: panels.get(i).map_or(&[], Vec::as_slice),
                     ..se_render::Frame3d::new(*camera, instances)
                 })
             })
@@ -1298,6 +1323,7 @@ where
         grass: Vec::new(),
         time: 0.0,
         shader_requests: Vec::new(),
+        profile_requests: Vec::new(),
         particles: Vec::new(),
         volumes: Vec::new(),
         obstacles: Vec::new(),
@@ -1653,13 +1679,27 @@ where
             });
         }
         if let Some(light) = entity_ref.get::<se_ecs::PointLight>() {
-            scene.point_lights.push(PointLight {
-                position: transform.translation,
-                color: Vec3::from(light.color),
-                intensity: light.intensity,
-                range: light.range,
-                shadows: light.shadows,
-            });
+            let lamp = crate::lamp_view::lamp(light, &transform);
+            if !light.ies.is_empty() && !lamp.shape.is_area() {
+                scene
+                    .profile_requests
+                    .push(crate::lamp_view::ProfileRequest {
+                        light: scene.point_lights.len(),
+                        path: light.ies.clone(),
+                        lumens: light.lumens,
+                    });
+            }
+            if lamp.modelled {
+                let mut model = |path: &str| models.get_or_load(path, load);
+                crate::lamp_view::push_surface(
+                    &mut scene.instances,
+                    &lamp,
+                    &transform,
+                    &mut model,
+                )?;
+                scene.entities.resize(scene.instances.len(), entity);
+            }
+            scene.point_lights.push(lamp);
         }
         if scene.reflection_probe.is_none() && entity_ref.contains::<se_ecs::ReflectionProbe>() {
             scene.reflection_probe = Some(ReflectionProbe {
@@ -1671,7 +1711,9 @@ where
             scene.light = DirectionalLight {
                 direction: light.direction,
                 color: Vec3::from(light.color),
-                intensity: light.intensity,
+                intensity: light
+                    .lux
+                    .map_or(light.intensity, |lux| lux / se_render::LUX_PER_UNIT),
                 ambient: Vec3::from(light.ambient),
                 shadows: light.shadows,
             };
@@ -1876,6 +1918,12 @@ pub(crate) fn prepare_post(
     } else if wanted.is_some() && three.lut_key().is_none() {
         post.color_grading.lut = None;
     }
+    // Phase 144 : accessibilité du joueur, par-dessus les réglages du jeu.
+    let access = crate::accessibility::current(world);
+    post.color_matrix = access.color_matrix();
+    if access.reduced_motion {
+        post.motion_blur.enabled = false;
+    }
     let info = RenderInfo {
         gpu: gpu.adapter_summary(),
         detected_quality: detected.name().to_owned(),
@@ -1986,6 +2034,8 @@ pub struct WindowFrame {
     /// Une liste par vue, que les images intermédiaires déplacent ; une seule, prise à la
     /// scène, quand les vues partagent leurs objets.
     instances: Vec<Vec<ModelInstance>>,
+    /// Écrans posés dans la scène, une liste par vue (phase 144).
+    panels: Vec<Vec<se_render::Panel3d>>,
     settings: FrameSettings,
     blend: Option<crate::frame_blend::Blend3d>,
 }
@@ -2047,6 +2097,7 @@ impl WindowFrame {
             &self.views,
             &instances,
             (&self.agents, &self.movers),
+            &self.panels,
             &self.settings,
         ))
     }
@@ -2216,6 +2267,14 @@ pub fn extract_window(
     };
     scene.gather_solids(world, renderer.renderer_3d()?);
     let views = scene.view_list(camera);
+    renderer.sprites_mut().color_matrix = crate::accessibility::color_matrix(world);
+    let cameras: Vec<Camera3d> = views.iter().map(|(_, c)| *c).collect();
+    let panels = models.panels.prepare(
+        world,
+        &models.asset_root,
+        renderer,
+        (&cameras, scene.origin),
+    );
     let movers = scene.movers();
     // Les images intermédiaires (phase 122) déplacent ces listes ; [`WindowFrame::recycle`]
     // remet les objets en place.
@@ -2231,6 +2290,7 @@ pub fn extract_window(
     Ok(WindowFrame {
         instances,
         movers,
+        panels,
         views,
         scene,
         agents,
@@ -2533,7 +2593,16 @@ fn offscreen_frame<T>(
     let views = scene.view_list(camera);
     let instances = scene.view_instances(&views);
     let movers = scene.movers();
-    let frames = scene.frames(&views, &instances, (&agents, &movers), &frame);
+    renderer.sprites_mut().color_matrix = crate::accessibility::color_matrix(&engine.world);
+    crate::world_panels::sync(&mut engine.world, &engine.registry, &models.asset_root);
+    let cameras: Vec<Camera3d> = views.iter().map(|(_, c)| *c).collect();
+    let panels = models.panels.prepare(
+        &mut engine.world,
+        &models.asset_root,
+        renderer,
+        (&cameras, scene.origin),
+    );
+    let frames = scene.frames(&views, &instances, (&agents, &movers), &panels, &frame);
     let rects: Vec<_> = views.iter().map(|(rect, _)| *rect).collect();
     let image = render(renderer, &rects, &frames)?;
     let (gpu, three) = renderer.gpu_and_renderer_3d()?;

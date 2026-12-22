@@ -1171,6 +1171,10 @@ pub const API_MODULES: &[(&str, &str)] = &[
         "Liquides réels : cuves, lacs, flottaison, reflets",
     ),
     (
+        "vehicle",
+        "Atelier de véhicules : créer, régler, réparer pièce par pièce",
+    ),
+    (
         "destruction",
         "Casse et corps mous : murs, vitres, caisses, objets déformables",
     ),

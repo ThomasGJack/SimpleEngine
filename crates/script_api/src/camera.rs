@@ -353,6 +353,7 @@ pub fn camera_step(world: &mut World, dt: f32) {
 pub(crate) fn follow_system(world: &mut World) {
     let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
     camera_step(world, dt);
+    crate::ui::subtitles_step(world, dt);
 }
 
 /// Caméra 2D choisie par le jeu : centre (interpolé entre deux ticks) et hauteur visible.

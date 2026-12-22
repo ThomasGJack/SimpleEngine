@@ -352,6 +352,10 @@ pub struct DirectionalLight {
     /// Ombres portées.
     #[serde(default = "DirectionalLight::default_shadows")]
     pub shadows: bool,
+    /// Éclairement en lux (plein soleil : 100 000 ; ciel couvert : 10 000 ; pleine lune : 0,25) ;
+    /// remplace `intensity`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lux: Option<f32>,
 }
 
 impl Default for DirectionalLight {
@@ -362,6 +366,7 @@ impl Default for DirectionalLight {
             intensity: Self::default_intensity(),
             ambient: Self::default_ambient(),
             shadows: true,
+            lux: None,
         }
     }
 }
