@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::recall::{Recollection, choose};
 use super::tokenizer::{Special, Tokenizer};
 
 /// Fiche d'un PNJ qui parle.
@@ -68,6 +69,9 @@ pub struct TalkWorld {
     pub lore: Vec<LoreFact>,
     /// Quêtes existantes.
     pub quests: Vec<QuestInfo>,
+    /// Souvenirs du PNJ, le plus important d'abord (phase 163).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub memories: Vec<Recollection>,
 }
 
 /// Dernier échange gardé en mémoire courte.
@@ -225,10 +229,14 @@ pub fn ground(persona: &Persona, world: &TalkWorld, question: &str, memory: &[Tu
             .collect();
         fiche.push_str(&format!(" Je vends : {}.", items.join(", ")));
     }
-    let lore = retrieve(world, question, memory, 3)
-        .into_iter()
-        .map(|f| f.text.clone())
-        .collect();
+    // Un souvenir qui répond à la question suffit : le modèle n'a que lui à raconter.
+    let lore = match choose(&world.memories, question, memory) {
+        Some(i) => vec![world.memories[i].sentence()],
+        None => retrieve(world, question, memory, 3)
+            .into_iter()
+            .map(|f| f.text.clone())
+            .collect(),
+    };
     let quests = persona
         .quests
         .iter()
@@ -305,7 +313,7 @@ mod tests {
                     text: "La mine d'argent est fermée depuis l'hiver.".into(),
                 },
             ],
-            quests: vec![],
+            ..TalkWorld::default()
         };
         let got = retrieve(&world, "Où se trouve le moulin ?", &[], 3);
         assert_eq!(got.len(), 1);

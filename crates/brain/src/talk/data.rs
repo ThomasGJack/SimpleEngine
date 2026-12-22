@@ -8,6 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::recall::{EVENT_KINDS, EventKind, Recollection, Source, Who, choose};
 use super::world::{Intent, LoreFact, Persona, QuestInfo, ShopItem, TalkWorld, Turn};
 use crate::math::BrainRng;
 
@@ -33,10 +34,12 @@ pub enum Topic {
     Insulte,
     /// Au revoir.
     AuRevoir,
+    /// Ce que le PNJ a vécu, vu ou entendu (phase 163).
+    Souvenir,
 }
 
 /// Toutes les catégories.
-pub const TOPICS: [Topic; 9] = [
+pub const TOPICS: [Topic; 10] = [
     Topic::Salut,
     Topic::Identite,
     Topic::Lore,
@@ -46,6 +49,7 @@ pub const TOPICS: [Topic; 9] = [
     Topic::Accepter,
     Topic::Insulte,
     Topic::AuRevoir,
+    Topic::Souvenir,
 ];
 
 /// Un échange d'exemple.
@@ -438,7 +442,225 @@ pub fn random_world(rng: &mut BrainRng) -> (Persona, TalkWorld) {
         banned_words: vec![],
         max_tokens: 60,
     };
-    (persona, TalkWorld { lore, quests })
+    (
+        persona,
+        TalkWorld {
+            lore,
+            quests,
+            memories: Vec::new(),
+        },
+    )
+}
+
+const EVENT_PLACES: [&str; 14] = [
+    "à la taverne",
+    "à la bijouterie",
+    "au marché",
+    "à la boulangerie",
+    "au port",
+    "sur la place",
+    "à la forge",
+    "chez {N}",
+    "dans la rue",
+    "au moulin",
+    "à l'épicerie",
+    "près du pont",
+    "à la ferme",
+    "",
+];
+const LOOT: [&str; 14] = [
+    "un collier",
+    "une bourse",
+    "du pain",
+    "une bague",
+    "un cheval",
+    "des pommes",
+    "une montre",
+    "un manteau",
+    "deux poules",
+    "une lanterne",
+    "des outils",
+    "un livre",
+    "de l'argent",
+    "un sac de farine",
+];
+const FIRST_NAMES: [&str; 16] = [
+    "Ana", "Bruno", "Alma", "Léa", "Hugo", "Inès", "Marc", "Zoé", "Omar", "Clara", "Paul", "Nina",
+    "Yanis", "Emma", "Théo", "Jeanne",
+];
+const HAPPENINGS: [&str; 6] = [
+    "un cirque est arrivé en ville",
+    "le pont s'est effondré",
+    "{N} et {M} se sont mariés",
+    "un loup a été aperçu",
+    "le maire a démissionné",
+    "une fête a duré toute la nuit",
+];
+
+fn person(rng: &mut BrainRng) -> String {
+    // Prénoms courants, inventés, ou nom d'un joueur.
+    match rng.next_u64() % 4 {
+        0 => name(rng),
+        1 => format!("{} {}", pick(rng, &FIRST_NAMES), name(rng)),
+        _ => pick(rng, &FIRST_NAMES).to_owned(),
+    }
+}
+
+/// Souvenir inventé.
+fn random_memory(rng: &mut BrainRng) -> Recollection {
+    let kind = EVENT_KINDS[(rng.next_u64() % EVENT_KINDS.len() as u64) as usize];
+    let who = match rng.next_u64() % 8 {
+        0 => Who::Me,
+        1 => Who::You,
+        2 => Who::Unknown,
+        _ => Who::Named(person(rng)),
+    };
+    let victim = match rng.next_u64() % 8 {
+        0..=2 if who != Who::Me => Who::Me,
+        3 if who != Who::You => Who::You,
+        4 => Who::Unknown,
+        _ => Who::Named(person(rng)),
+    };
+    let mut place = pick(rng, &EVENT_PLACES).replace("{N}", &person(rng));
+    if kind == EventKind::Fire && victim == Who::Me {
+        place.clear();
+    }
+    let what = match kind {
+        EventKind::Theft | EventKind::Gift => pick(rng, &LOOT).to_owned(),
+        EventKind::Other => pick(rng, &HAPPENINGS)
+            .replace("{N}", &person(rng))
+            .replace("{M}", &person(rng)),
+        _ => String::new(),
+    };
+    let source = match rng.next_u64() % 5 {
+        0 => Source::Seen,
+        1 => Source::Heard,
+        2 if victim == Who::Me || who == Who::Me => Source::Lived,
+        _ => Source::Told(if rng.next_u64().is_multiple_of(5) {
+            String::new()
+        } else {
+            person(rng)
+        }),
+    };
+    Recollection {
+        kind,
+        days_ago: (rng.next_u64() % 6) as u32,
+        hour: (rng.next_u64() % 24) as u32,
+        who,
+        victim,
+        what,
+        place,
+        source,
+    }
+}
+
+/// Question sur un souvenir : ouverte, ou sur l'un de ses mots.
+fn memory_question(rng: &mut BrainRng, m: &Recollection, split: Split) -> String {
+    let named: Vec<&String> = [&m.who, &m.victim]
+        .into_iter()
+        .filter_map(|w| match w {
+            Who::Named(n) => Some(n),
+            _ => None,
+        })
+        .collect();
+    let ask = rng.next_u64() % 4;
+    if ask == 0 && !named.is_empty() {
+        let n = named[(rng.next_u64() % named.len() as u64) as usize];
+        return pick_split(
+            rng,
+            &[
+                "Tu as des nouvelles de {N} ?",
+                "Que sais-tu sur {N} ?",
+                "Parle-moi de {N}.",
+                "Tu connais {N} ?",
+                "Et {N} ?",
+                "On m'a parlé de {N}.",
+                "Qu'a fait {N} ?",
+                "Que raconte-t-on sur {N} ?",
+            ],
+            split,
+        )
+        .replace("{N}", n);
+    }
+    let about: &[&str] = match m.kind {
+        EventKind::Theft => &[
+            "Tu as entendu parler d'un vol ?",
+            "On t'a volé quelque chose ?",
+            "Qui est le voleur ?",
+            "Il y a eu un vol, non ?",
+            "Tu as vu un voleur ?",
+            "Qu'est-ce qui a été volé ?",
+            "Qui a volé ?",
+            "Tu sais quelque chose sur ce vol ?",
+        ],
+        EventKind::Fire => &[
+            "Tu as vu l'incendie ?",
+            "Il y a eu le feu ?",
+            "Qu'est-ce qui a brûlé ?",
+            "Parle-moi de l'incendie.",
+            "Ça a brûlé où ?",
+            "C'est quoi, cette histoire d'incendie ?",
+            "Où était le feu ?",
+            "Tu étais là pendant l'incendie ?",
+        ],
+        EventKind::Outage => &[
+            "Il y a eu une panne ?",
+            "Tu as du courant ?",
+            "Pourquoi il n'y a plus d'électricité ?",
+            "C'est quoi, cette panne ?",
+        ],
+        EventKind::Assault => &[
+            "Il y a eu une agression ?",
+            "Qui a frappé qui ?",
+            "Il y a eu une bagarre ?",
+            "Tu as vu l'agression ?",
+        ],
+        EventKind::Murder | EventKind::Death => &[
+            "Qui est mort ?",
+            "Il y a eu un mort ?",
+            "Quelqu'un est mort ?",
+            "C'est vrai, il y a un mort ?",
+        ],
+        EventKind::Help => &[
+            "Quelqu'un a aidé ?",
+            "Qui a aidé ?",
+            "On m'a parlé d'une aide.",
+            "Tu as reçu de l'aide ?",
+        ],
+        EventKind::Gift => &[
+            "Qui a offert un cadeau ?",
+            "On t'a offert quelque chose ?",
+            "C'est quoi, ce cadeau ?",
+            "Tu as reçu un cadeau ?",
+        ],
+        EventKind::Other => &[],
+    };
+    if ask <= 2 && !about.is_empty() {
+        return pick_split(rng, about, split).to_owned();
+    }
+    pick_split(
+        rng,
+        &[
+            "Quoi de neuf ?",
+            "Que s'est-il passé ?",
+            "Des nouvelles ?",
+            "Qu'est-ce qui s'est passé ?",
+            "Tu as vu quelque chose ?",
+            "Il s'est passé quelque chose ?",
+            "Raconte-moi ta journée.",
+            "Quelles sont les nouvelles ?",
+            "Tu as l'air inquiet.",
+            "Qu'est-ce qu'on raconte ?",
+            "Il y a des rumeurs ?",
+            "Du nouveau ?",
+            "Tu as entendu quelque chose ?",
+            "Que se passe-t-il ?",
+            "Pourquoi tu es triste ?",
+            "Alors, quoi de neuf ici ?",
+        ],
+        split,
+    )
+    .to_owned()
 }
 
 /// Formules d'ouverture selon le caractère.
@@ -571,6 +793,7 @@ pub fn exchange(
     split: Split,
 ) -> Option<Exchange> {
     let op = opener(rng, p);
+    let mut world = world.clone();
     let mut memory = Vec::new();
     let mut fact = None;
     let (question, answer, intent) = match topic {
@@ -688,6 +911,44 @@ pub fn exchange(
                 .replace("{F}", &f.text)
                 .replace("{f}", &lower_first(&f.text));
             fact = Some(f.text.clone());
+            (q, join(op, &a), Intent::Aucune)
+        }
+        Topic::Souvenir => {
+            // Avec ses vrais souvenirs s'il en a (affinage d'un jeu), sinon inventés.
+            if world.memories.is_empty() {
+                for _ in 0..rng.next_u64() % 4 {
+                    world.memories.push(random_memory(rng));
+                }
+            }
+            let about = world
+                .memories
+                .get((rng.next_u64() % world.memories.len().max(1) as u64) as usize)
+                .cloned();
+            let q = match &about {
+                Some(m) => memory_question(rng, m, split),
+                None => pick(
+                    rng,
+                    &["Quoi de neuf ?", "Des nouvelles ?", "Que s'est-il passé ?"],
+                )
+                .to_owned(),
+            };
+            let a = match choose(&world.memories, &q, &[]) {
+                Some(i) => {
+                    let told = world.memories[i].sentence();
+                    fact = Some(told.clone());
+                    told
+                }
+                None if about.is_none() => pick(
+                    rng,
+                    &[
+                        "Rien de neuf par ici.",
+                        "Rien de spécial.",
+                        "Rien, tout est calme.",
+                    ],
+                )
+                .to_owned(),
+                None => return None,
+            };
             (q, join(op, &a), Intent::Aucune)
         }
         Topic::Inconnu => {

@@ -88,6 +88,10 @@ properties! {
     Emissivity = "emissivity", "1", "émissivité", 0.0, 1.0;
     /// Indice de réfraction à 590 nm.
     Ior = "ior", "1", "indice de réfraction", 1.0, 5.0;
+    /// Viscosité dynamique d'un fluide.
+    Viscosity = "viscosity", "Pa.s", "viscosité", 1e-7, 1e14;
+    /// Tension de surface d'un liquide.
+    SurfaceTension = "surface_tension", "N/m", "tension de surface", 1e-6, 5.0;
 }
 
 impl Property {
