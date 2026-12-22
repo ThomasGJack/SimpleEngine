@@ -513,6 +513,7 @@ fn default_component(name: &str) -> Value {
         "HitBody" => {
             json!({"zones": [{"part": "head", "a": [0, 1.6, 0], "b": [0, 1.6, 0], "radius": 0.15}]})
         }
+        "BoneSocket" => json!({"bone": "main_droite"}),
         "Joints2d" | "Joints3d" => json!({"links": []}),
         "Vehicle" => json!({"params": {"car": {}}}),
         "LiquidTank" => json!({"size": [1, 1, 1]}),
@@ -2752,6 +2753,11 @@ mod tests {
                 registry.decode(name, &raw).err().map(|e| e.to_string())
             })
             .collect();
-        assert!(refused.is_empty(), "{}", refused.join("\n"));
+        assert!(
+            refused.is_empty(),
+            "nouveau composant : donner sa valeur de départ dans `default_component`, ou l'ajouter \
+             à `ENGINE_COMPONENTS` si le moteur le pose seul\n{}",
+            refused.join("\n")
+        );
     }
 }
