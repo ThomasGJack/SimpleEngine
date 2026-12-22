@@ -176,6 +176,7 @@ pub fn render_texture(
         &models.asset_root,
         (scene.settings.as_ref(), scene.quality.as_ref()),
     );
+    scene.gather_solids(world, three);
     let instances = scene.all_instances(camera.position);
     let movers = scene.movers();
     let frame = se_render::Frame3d {
@@ -193,15 +194,22 @@ pub fn render_texture(
         movers: &movers,
         point_lights: &scene.point_lights,
         reflection_probe: scene.reflection_probe,
-        time: scene.time,
+        time: scene.time
+            + alpha.clamp(0.0, 1.0)
+                * world
+                    .get_resource::<se_core::FixedStep>()
+                    .map_or(0.0, |s| s.0),
         particles: &scene.particles,
+        volumes: &scene.volumes,
+        obstacles: &scene.obstacles,
+        grounds: &scene.grounds,
         decals: &scene.decals,
         style: scene.style,
         upscaling: models.upscaling_for(scene.quality.as_ref()),
         ..se_render::Frame3d::new(camera, &instances)
     };
     three.draw(gpu, encoder, view, size, &frame)?;
-    publish_lueur(world, three);
+    publish_lueur(world, gpu, three);
     let boxes = scene
         .entities
         .iter()

@@ -77,7 +77,7 @@ pub struct ShapePart3d {
 }
 
 impl ShapePart3d {
-    /// Rotation du morceau dans le repère du collider.
+    /// Rotation du morceau.
     #[must_use]
     pub fn quat(&self) -> Quat {
         let r = self.rotation;

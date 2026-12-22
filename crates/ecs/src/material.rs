@@ -485,6 +485,31 @@ pub struct ParticleEmitter {
     /// Graine du hasard.
     #[serde(default)]
     pub seed: u32,
+    /// Particules lancées d'un coup quand l'effet commence (gerbe d'étincelles, éclats).
+    #[serde(default)]
+    pub burst: u32,
+    /// La gerbe recommence toutes les `repeat` secondes ; 0 : une seule fois.
+    #[serde(default)]
+    pub repeat: f32,
+    /// Les particules touchent le sol et les objets solides.
+    #[serde(default)]
+    pub collide: bool,
+    /// Part de la vitesse gardée à chaque rebond (0 à 1).
+    #[serde(default = "ParticleEmitter::default_bounce")]
+    pub bounce: f32,
+    /// Frottement contre le décor (0 = glace).
+    #[serde(default = "ParticleEmitter::default_friction")]
+    pub friction: f32,
+    /// Éclairées et ombrées par la scène (fumée, poussière, neige) ; sinon elles ont leur
+    /// propre lumière (étincelles, magie).
+    #[serde(default)]
+    pub lit: bool,
+    /// Traînée (s) : la particule s'étire sur le chemin parcouru pendant cette durée.
+    #[serde(default)]
+    pub streak: f32,
+    /// Distance au décor (m) sur laquelle la particule s'efface au lieu d'être coupée net.
+    #[serde(default)]
+    pub soft: f32,
 }
 
 impl Default for ParticleEmitter {
@@ -508,6 +533,14 @@ impl Default for ParticleEmitter {
             intensity: Self::default_intensity(),
             blend: ParticleBlend::Additive,
             seed: 0,
+            burst: 0,
+            repeat: 0.0,
+            collide: false,
+            bounce: Self::default_bounce(),
+            friction: Self::default_friction(),
+            lit: false,
+            streak: 0.0,
+            soft: 0.0,
         }
     }
 }
@@ -551,6 +584,12 @@ impl ParticleEmitter {
     }
     fn default_intensity() -> f32 {
         1.0
+    }
+    fn default_bounce() -> f32 {
+        0.4
+    }
+    fn default_friction() -> f32 {
+        0.3
     }
 
     /// Vérifie les valeurs.
@@ -603,6 +642,23 @@ impl ParticleEmitter {
             return Err(format!(
                 "« intensity » doit être entre 0 et 1000 (reçu {})",
                 self.intensity
+            ));
+        }
+        check_unit("bounce", self.bounce)?;
+        for (name, v, max) in [
+            ("repeat", self.repeat, 1e6),
+            ("friction", self.friction, 10.0),
+            ("streak", self.streak, 1.0),
+            ("soft", self.soft, 10.0),
+        ] {
+            if !(0.0..=max).contains(&v) {
+                return Err(format!("« {name} » doit être entre 0 et {max} (reçu {v})"));
+            }
+        }
+        if self.burst > self.max_particles {
+            return Err(format!(
+                "« burst » ({}) dépasse « max_particles » ({})",
+                self.burst, self.max_particles
             ));
         }
         Ok(())
