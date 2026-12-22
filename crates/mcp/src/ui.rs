@@ -112,7 +112,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
             description: "Importe un modèle d'écrans dans assets/ui/ en un appel (ex. « options » = 4 écrans d'options reliés par onglets). L'écran des contrôles reçoit une ligne par action d'input.toml (touche + bouton manette), ou seulement les actions listées dans « actions » (chaîne ou {\"action\", \"label\"}), au plus 9. Ensuite, adaptez avec ui_get_screen / ui_write_screen. Remplacer des écrans existants demande `confirm: true`. Annulable en un undo ; rechargé à chaud dans le jeu.",
             schema: object(
                 json!({
-                    "template": { "type": "string", "description": "options, options.graphics, options.audio, options.controls, options.accessibility" },
+                    "template": { "type": "string", "description": "options, options.graphics, options.audio, options.controls, options.accessibility, options.assist" },
                     "actions": { "type": "array", "description": "Actions d'input.toml à montrer dans l'écran des contrôles, dans l'ordre (défaut : toutes)", "items": {} },
                     "confirm": { "type": "boolean" }
                 }),

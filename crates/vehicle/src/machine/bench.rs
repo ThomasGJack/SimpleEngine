@@ -9,13 +9,16 @@ use serde::Serialize;
 
 use super::sim::{Drive, Motion};
 use super::{Built, Core, Element, Flow, Machine, WATER_DENSITY};
-use crate::controls::{BUTTON_HANDBRAKE, BUTTON_THROTTLE_DOWN, BUTTON_THROTTLE_UP, drive_input};
+use crate::controls::{
+    BUTTON_CONFIG, BUTTON_HANDBRAKE, BUTTON_THROTTLE_DOWN, BUTTON_THROTTLE_UP, drive_input,
+};
+use crate::flight::Air;
 use crate::ground::{Lake, SimpleGround};
 use crate::params::{VehicleKind, VehicleParams};
 use crate::physics::{GRAVITY, initial_state, step};
 use crate::real::bench::{Bench, Road};
 use crate::real::params::AIR_DENSITY;
-use crate::state::{FLAG_GROUNDED, VehicleState};
+use crate::state::{FLAG_ENGINE_OFF, FLAG_GROUNDED, FLAG_STALL, FlightState, VehicleState};
 
 /// Pas du banc (s) : celui du serveur.
 const TICK: f32 = 0.05;
@@ -214,7 +217,14 @@ pub fn trial(built: &Built, kmh: f32) -> Trial {
             speed,
         ),
         Core::Machine(m) => {
-            let rig = Rig::new(built);
+            let mut flown = built.clone();
+            if let Core::Machine(m) = &mut flown.core
+                && built.flies()
+            {
+                // Le banc mesure l'appareil, pas son pilote : l'aide tient les commandes.
+                m.assist = 1.0;
+            }
+            let rig = Rig::new(&flown);
             match built.family {
                 VehicleKind::Boat => boat(&mut notes, &rig, m),
                 VehicleKind::Submarine => {
@@ -223,6 +233,7 @@ pub fn trial(built: &Built, kmh: f32) -> Trial {
                 }
                 VehicleKind::Plane => plane(&mut notes, &rig, m),
                 VehicleKind::Helicopter | VehicleKind::Spaceship => hover(&mut notes, &rig, m),
+                VehicleKind::Aerostat => aerostat(&mut notes, &rig, m),
                 VehicleKind::Car | VehicleKind::Moto | VehicleKind::Horse => {
                     road(&mut notes, &rig, m, speed);
                 }
@@ -390,7 +401,10 @@ impl Machine {
             velocity: -wind,
             spin: Vec3::ZERO,
         };
-        let loads = self.fluid(&body, flow, &Drive::default(), &[], 1.0);
+        let drive = Drive::default();
+        let flight = FlightState::default();
+        let aero = self.aero(&body, flow, &drive, &[], flight, f32::NEG_INFINITY);
+        let loads = self.fluid(&body, flow, &drive, &[], 1.0, &aero);
         (rotation * loads.force, rotation * loads.moment)
     }
 
@@ -434,7 +448,7 @@ fn boat(notes: &mut Notes, rig: &Rig, m: &Machine) {
     // Bassin : couple de rappel à chaque gîte, coque tenue à son tirant d'eau.
     let flow = Flow {
         water: Some(0.0),
-        wind: Vec3::ZERO,
+        ..Flow::default()
     };
     let mut righting = Vec::new();
     let mut small = 0.0;
@@ -531,10 +545,7 @@ fn dive(notes: &mut Notes, rig: &Rig, m: &Machine) {
 }
 
 fn plane(notes: &mut Notes, rig: &Rig, m: &Machine) {
-    let flow = Flow {
-        water: None,
-        wind: Vec3::ZERO,
-    };
+    let flow = Flow::default();
     let v = m.stall_speed().unwrap_or(20.0) * 1.4;
     let (mut lift, mut drag, mut trim) = (Vec::new(), Vec::new(), Vec::new());
     let mut best = 0.0f32;
@@ -555,7 +566,7 @@ fn plane(notes: &mut Notes, rig: &Rig, m: &Machine) {
             "√(2 m g ÷ ρ S Cz max)",
             m.stall_speed().unwrap_or(0.0) * 3.6,
         ),
-        (0.75, 1.15),
+        (0.9, 1.1),
     );
     // Stable : plus il cabre, plus l'empennage le ramène vers le bas.
     let slope = (trim[16][1] - trim[8][1]) / 8f32.to_radians();
@@ -563,10 +574,10 @@ fn plane(notes: &mut Notes, rig: &Rig, m: &Machine) {
         ("stabilité en tangage", "N·m/rad"),
         slope,
         (
-            "négative : le nez revient",
-            -0.5 * AIR_DENSITY * v * v * 4.0,
+            "Σ portance par radian × bras : le nez revient",
+            m.pitch_stiffness(0.5 * AIR_DENSITY * v * v),
         ),
-        (0.02, 60.0),
+        (0.6, 1.5),
     );
     notes.curve(
         "portance en soufflerie",
@@ -584,6 +595,11 @@ fn plane(notes: &mut Notes, rig: &Rig, m: &Machine) {
         trim,
     );
 
+    stall_flight(notes, rig, m);
+    glide(notes, rig, m);
+    if !m.pushed() {
+        return;
+    }
     let mut s = rig.start(None);
     let rotate = m.stall_speed().unwrap_or(20.0) * 1.1;
     let mut metres = 0.0;
@@ -604,7 +620,7 @@ fn plane(notes: &mut Notes, rig: &Rig, m: &Machine) {
         .iter()
         .map(|(_, _, e)| match e {
             Element::Propeller(p) => p.thrust(p.power, AIR_DENSITY, 0.6 * rotate),
-            Element::Thruster(t) => t.thrust * t.axis.z.abs(),
+            Element::Thruster(t) => t.push(1.0, 0.6 * rotate, &Air::standard(0.0)) * t.axis.z.abs(),
             _ => 0.0,
         })
         .sum::<f32>()
@@ -639,6 +655,126 @@ fn plane(notes: &mut Notes, rig: &Rig, m: &Machine) {
     );
 }
 
+/// Sans aide ni moteur, le pilote tire pour rester à la même altitude : la plus petite vitesse
+/// qui porte encore le poids, comme pour certifier un avion (`V ÷ √n`).
+fn stall_flight(notes: &mut Notes, rig: &Rig, m: &Machine) {
+    let VehicleParams::Built(built) = &rig.params else {
+        return;
+    };
+    let mut raw = built.as_ref().clone();
+    if let Core::Machine(free) = &mut raw.core {
+        free.assist = 0.0;
+    }
+    let rig = Rig {
+        params: VehicleParams::Built(Arc::new(raw)),
+        ground: rig.ground.clone(),
+    };
+    let mut s = rig.start(Some(1000.0));
+    s.flags |= FLAG_ENGINE_OFF;
+    s.machine.flight.lever = 0;
+    s.machine.flight.gear = 0.0;
+    // Une touche ne connaît que −1, 0 et 1 : le pilote la presse par petits coups.
+    let key = |error: f32| i8::from(error > 0.01) - i8::from(error < -0.01);
+    let mut slowest = f32::MAX;
+    let mut curve = Vec::new();
+    for i in 0..1200 {
+        let pull = (-s.velocity.y * 0.05).clamp(-0.1, 0.15) - s.machine.spin.x;
+        let level = s.roll + 0.5 * s.machine.spin.z;
+        let before = s.velocity;
+        s = rig.drive(&s, key(pull), key(level), 0);
+        let v = s.velocity;
+        let up = (Vec3::Y - v * v.y / v.length_squared().max(0.1)).normalize_or(Vec3::Y);
+        let load = ((v - before) / TICK + Vec3::Y * GRAVITY).dot(up) / GRAVITY;
+        curve.push([i as f32 * TICK, v.length() * 3.6]);
+        if i > 20 {
+            slowest = slowest.min(v.length() / load.max(0.01).sqrt());
+        }
+        if s.has(FLAG_STALL) {
+            break;
+        }
+    }
+    let thin_air = (AIR_DENSITY / Air::standard(s.position.y).density).sqrt();
+    notes.check(
+        ("décrochage en vol, à 1 000 m", "km/h"),
+        slowest * 3.6,
+        (
+            "√(2 m g ÷ ρ S Cz max)",
+            m.stall_speed().unwrap_or(0.0) * thin_air * 3.6,
+        ),
+        (0.95, 1.05),
+    );
+    notes.curve(
+        "décrochage en vol",
+        ("temps (s)", "vitesse (km/h)"),
+        thin(curve),
+    );
+}
+
+/// Moteur coupé à 2 000 m : il descend selon sa finesse, sans arriver assez bas pour sortir
+/// volets et train.
+fn glide(notes: &mut Notes, rig: &Rig, m: &Machine) {
+    let Some((speed, ratio)) = m.best_glide() else {
+        return;
+    };
+    let mut s = rig.start(Some(2000.0));
+    s.velocity = s.velocity.normalize_or(Vec3::NEG_Z) * speed;
+    s.flags |= FLAG_ENGINE_OFF;
+    let mut path = Vec::new();
+    let calm = rig.run(s, 40.0, (0, 0, 0), |_, _| {});
+    let end = rig.run(calm, 60.0, (0, 0, 0), |_, s| {
+        path.push([(s.position - calm.position).length(), s.position.y]);
+    });
+    let gone = end.position - calm.position;
+    notes.check(
+        ("finesse moteur coupé", "m par mètre perdu"),
+        Vec2::new(gone.x, gone.z).length() / -gone.y,
+        ("½ √(π A e ÷ Cx₀)", ratio),
+        (0.85, 1.1),
+    );
+    notes.curve("plané", ("distance (m)", "altitude (m)"), thin(path));
+}
+
+/// Panne de moteur en vol : l'air qui remonte fait tourner le rotor jusqu'au sol.
+fn autorotation(notes: &mut Notes, rig: &Rig, m: &Machine) {
+    let mut s = rig.start(Some(300.0));
+    s.velocity = Vec3::ZERO;
+    let mut s = rig.run(s, 3.0, (0, 0, 0), |_, _| {});
+    s.flags |= FLAG_ENGINE_OFF;
+    let mut path = Vec::new();
+    let (mut steady, mut slowest, mut before) = (0.0f32, f32::MAX, s);
+    for i in 0..2400 {
+        before = s;
+        s = rig.drive(&s, 0, 0, 0);
+        path.push([i as f32 * TICK, s.position.y]);
+        if s.position.y > 80.0 && s.position.y < 150.0 {
+            steady = steady.max(s.sink);
+            slowest = slowest.min(s.machine.flight.rotor);
+        }
+        if s.has(FLAG_GROUNDED) {
+            break;
+        }
+    }
+    notes.check(
+        ("descente en autorotation", "m/s"),
+        steady,
+        ("√(2 m g ÷ ρ A × 1,2)", m.autorotation_sink()),
+        (0.75, 1.3),
+    );
+    notes.check(
+        ("régime du rotor sans moteur", "%"),
+        slowest * 100.0,
+        ("proche du régime nominal", 100.0),
+        (0.8, 1.2),
+    );
+    notes.check(
+        ("vitesse au toucher, moteur en panne", "m/s"),
+        before.sink,
+        ("3 m/s au plus : les pales rendent leur élan", 3.0),
+        (0.0, 1.0),
+    );
+    notes.curve("autorotation", ("temps (s)", "altitude (m)"), thin(path));
+}
+
 fn sprint_level(notes: &mut Notes, rig: &Rig, m: &Machine, s: VehicleState) -> VehicleState {
     let mut points = Vec::new();
     let end = rig.run(s, 90.0, (0, 0, 0), |t, s| points.push([t, s.speed * 3.6]));
@@ -657,10 +793,7 @@ fn sprint_level(notes: &mut Notes, rig: &Rig, m: &Machine, s: VehicleState) -> V
 }
 
 fn hover(notes: &mut Notes, rig: &Rig, m: &Machine) {
-    let flow = Flow {
-        water: None,
-        wind: Vec3::ZERO,
-    };
+    let flow = Flow::default();
     let full = Drive {
         lift: 1.0,
         ..Drive::default()
@@ -671,7 +804,9 @@ fn hover(notes: &mut Notes, rig: &Rig, m: &Machine) {
         velocity: Vec3::ZERO,
         spin: Vec3::ZERO,
     };
-    let push = m.fluid(&body, flow, &full, &[], 1.0).force.y;
+    let flight = FlightState::default();
+    let aero = m.aero(&body, flow, &full, &[], flight, f32::NEG_INFINITY);
+    let push = m.fluid(&body, flow, &full, &[], 1.0, &aero).force.y;
     notes.check(
         ("poussée verticale maximale", "N"),
         push,
@@ -722,6 +857,10 @@ fn hover(notes: &mut Notes, rig: &Rig, m: &Machine) {
         ("temps (s)", "vitesse (km/h)"),
         thin(points),
     );
+    // Des pales trop légères n'ont pas l'élan qu'il faut : un drone tombe.
+    if m.rotor_energy() > 300.0 * m.mass {
+        autorotation(notes, rig, m);
+    }
     // Résistance de l'air vue par une soufflerie, de face.
     let mut drag = Vec::new();
     for i in 0..=20 {
@@ -734,4 +873,65 @@ fn hover(notes: &mut Notes, rig: &Rig, m: &Machine) {
         ("vitesse (km/h)", "traînée (N)"),
         drag,
     );
+}
+
+fn aerostat(notes: &mut Notes, rig: &Rig, m: &Machine) {
+    let mut path = Vec::new();
+    if let Some(canopy) = m.canopy() {
+        // Saut de 1 500 m : chute, ouverture, descente sous la toile.
+        let mut s = rig.start(Some(1500.0));
+        s.velocity = Vec3::ZERO;
+        let fall = rig.run(s, 10.0, (0, 0, 0), |t, s| path.push([t, s.position.y]));
+        let open = rig.run(fall, 20.0, (0, 0, BUTTON_CONFIG), |t, s| {
+            path.push([10.0 + t, s.position.y]);
+        });
+        let slow = (1.0 + canopy.glide * canopy.glide).powf(-0.75);
+        notes.check(
+            ("vitesse de descente sous la toile", "m/s"),
+            open.sink,
+            (
+                "√(2 m g ÷ ρ S Cx), divisée par la finesse",
+                canopy
+                    .sail
+                    .descent_speed(m.mass, Air::standard(1000.0).density)
+                    * slow,
+            ),
+            (0.8, 1.2),
+        );
+        notes.check(
+            ("vitesse de chute avant l'ouverture", "m/s"),
+            fall.sink,
+            ("plus de deux fois la descente", 2.0 * open.sink),
+            (1.0, 40.0),
+        );
+    }
+    if let Some((_, b)) = m.balloon() {
+        let s = rig.start(None);
+        let up = rig.run(s, 60.0, (0, 0, BUTTON_THROTTLE_UP), |t, s| {
+            path.push([t, s.position.y]);
+        });
+        let calm = rig.run(up, 40.0, (0, 0, 0), |t, s| {
+            path.push([60.0 + t, s.position.y]);
+        });
+        let kept = rig.run(calm, 30.0, (0, 0, 0), |t, s| {
+            path.push([100.0 + t, s.position.y]);
+        });
+        notes.check(
+            ("altitude tenue pendant 30 s", "m"),
+            kept.position.y,
+            ("altitude au départ", calm.position.y),
+            (0.9, 1.1),
+        );
+        let air = Air::standard(kept.position.y);
+        notes.check(
+            ("température de l'air du ballon", "°C"),
+            m.balloon_heat(b, &kept.machine.flight) - 273.15,
+            (
+                "Archimède : (ρ dehors − ρ dedans) × volume = masse",
+                b.hot.temperature_for(m.mass, &air).unwrap_or(f32::NAN) - 273.15,
+            ),
+            (0.95, 1.05),
+        );
+    }
+    notes.curve("vol", ("temps (s)", "altitude (m)"), thin(path));
 }

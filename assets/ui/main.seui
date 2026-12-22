@@ -12,13 +12,13 @@
         "width": 520,
         "height": "100%",
         "padding": [
+          40,
           72,
-          72,
-          72,
+          40,
           72
         ],
-        "gap": 10,
-        "background": "#121316@0.86",
+        "gap": 8,
+        "background": "#121316",
         "children": [
           {
             "type": "panel",
@@ -28,6 +28,7 @@
             "children": [
               {
                 "type": "image",
+                "alt": "Logo du jeu",
                 "path": "branding/png/icone/icone_128.png",
                 "width": 40,
                 "height": 40
@@ -105,18 +106,25 @@
                 "width": 340
               },
               {
-                "type": "button",
-                "id": "main.mods",
-                "text": "Mods",
-                "action": "mods",
-                "width": 340
-              },
-              {
-                "type": "button",
-                "id": "main.credits",
-                "text": "Crédits",
-                "action": "credits",
-                "width": 340
+                "type": "panel",
+                "direction": "row",
+                "gap": 10,
+                "children": [
+                  {
+                    "type": "button",
+                    "id": "main.mods",
+                    "text": "Mods",
+                    "action": "mods",
+                    "width": 165
+                  },
+                  {
+                    "type": "button",
+                    "id": "main.credits",
+                    "text": "Crédits",
+                    "action": "credits",
+                    "width": 165
+                  }
+                ]
               },
               {
                 "type": "button",

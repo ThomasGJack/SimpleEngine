@@ -59,4 +59,4 @@ Après dix freinages de suite, les disques dépassent 500 °C et la même voitur
 
 ## À savoir
 
-Les camions ont deux essieux. Remorques, engins, motos, bateaux et avions réalistes viendront avec les phases 166 à 169.
+Les camions ont deux essieux. Remorques, engins, motos et bateaux réalistes viendront avec les phases 167 et 168 ; les avions sont dans l'[atelier](Atelier-de-vehicules).

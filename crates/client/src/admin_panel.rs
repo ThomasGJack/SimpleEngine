@@ -175,7 +175,7 @@ impl AdminPanel {
         if let Some(last) = recent.iter().rev().find(|n| n.kind != NoticeKind::Admin) {
             let banner = ui.panel(
                 column,
-                PanelStyle::column(4.0).with_background(hex(0x14_14_18, 0.88), 16.0),
+                PanelStyle::column(4.0).with_background(hex(0x14_14_18, 0.94), 16.0),
             );
             ui.text(
                 banner,

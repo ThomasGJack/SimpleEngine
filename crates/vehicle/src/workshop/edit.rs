@@ -83,6 +83,8 @@ pub struct Wish {
     pub assist: Option<f32>,
     /// Vitesse d'usure (1 réelle, 0 jamais).
     pub wear: Option<f32>,
+    /// Aéronef : instruments de bord à l'écran.
+    pub instruments: Option<bool>,
 }
 
 impl Wish {
@@ -113,6 +115,9 @@ impl Wish {
             if let Some(v) = v {
                 patch.insert(key.into(), v.into());
             }
+        }
+        if let Some(on) = self.instruments {
+            patch.insert("instruments".into(), on.into());
         }
         Ok((design.merged(&patch)?, understood))
     }
