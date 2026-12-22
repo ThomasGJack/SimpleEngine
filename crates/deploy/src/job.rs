@@ -774,15 +774,18 @@ mod tests {
             .to_string();
         assert!(e.contains("introuvable dans le PATH"), "{e}");
         let lines = Mutex::new(Vec::new());
-        let e = run_command(
-            &CommandSpec::new("sh", &["-c", "echo bonjour; echo oups >&2; exit 3"]),
-            |l| {
-                lines.lock().unwrap().push(l);
-            },
-        )
+        // Windows n'a pas de `sh`.
+        let command = if cfg!(windows) {
+            CommandSpec::new("cmd", &["/C", "echo bonjour& echo oups>&2& exit 3"])
+        } else {
+            CommandSpec::new("sh", &["-c", "echo bonjour; echo oups >&2; exit 3"])
+        };
+        let e = run_command(&command, |l| {
+            lines.lock().unwrap().push(l);
+        })
         .unwrap_err()
         .to_string();
         assert!(e.contains("oups") && e.contains('3'), "{e}");
-        assert!(lines.lock().unwrap().iter().any(|l| l == "bonjour"));
+        assert!(lines.lock().unwrap().iter().any(|l| l.trim() == "bonjour"));
     }
 }
