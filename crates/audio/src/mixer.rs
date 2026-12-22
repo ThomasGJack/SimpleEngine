@@ -193,7 +193,7 @@ pub struct WorldMix {
     pub frictions: f32,
     /// Pas des personnages.
     pub steps: f32,
-    /// Objets qui cassent.
+    /// Objets qui cassent, et explosions.
     pub breaks: f32,
 }
 

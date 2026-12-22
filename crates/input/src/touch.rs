@@ -717,6 +717,8 @@ impl TouchControls {
     /// Un doigt se pose en `at` (parts de l'écran). `false` : aucune commande à cet endroit,
     /// le doigt sert de souris.
     pub fn start(&mut self, id: u64, at: [f32; 2], aspect: f32) -> bool {
+        // Fin jamais reçue : l'ancien doigt resterait appuyé pour toujours.
+        self.cancel(id);
         let free = |i: usize| !self.fingers.iter().any(|f| f.control == i);
         let is_button = |c: &TouchControl| matches!(c, TouchControl::Button { .. });
         let hit = |buttons: bool, wanted: &dyn Fn(usize) -> bool| {
@@ -792,6 +794,15 @@ impl TouchControls {
             self.taps.push((tap.clone(), self.now + TAP_PRESS));
         }
         true
+    }
+
+    /// Le système a repris ce doigt (volet des notifications, geste « Retour », paume) : sa
+    /// commande est lâchée, sans toucher bref ni geste. `true` s'il tenait une commande.
+    pub fn cancel(&mut self, id: u64) -> bool {
+        self.gestures.cancel(id);
+        let before = self.fingers.len();
+        self.fingers.retain(|f| f.id != id);
+        self.fingers.len() != before
     }
 
     /// Relâche tout (jeu mis en arrière-plan).
@@ -1039,6 +1050,29 @@ binding = "Key:Space"
             TouchOutput::Aim(x, y) => [sum[0] + x, sum[1] + y],
             _ => sum,
         })
+    }
+
+    #[test]
+    fn a_finger_taken_by_the_system_neither_fires_nor_sticks() {
+        let mut touch = shooter();
+        touch.start(1, [0.6, 0.5], ASPECT);
+        assert!(touch.cancel(1));
+        assert!(!touch.end(1, ASPECT));
+        assert!(touch.outputs(ASPECT, 0.05).is_empty(), "un tir est parti");
+
+        // Fin jamais reçue, puis le même numéro ailleurs : un seul doigt tient quelque chose.
+        touch.start(1, [0.6, 0.5], ASPECT);
+        touch.start(1, [0.7, 0.4], ASPECT);
+        assert_eq!(touch.touches(), [(1, [0.7, 0.4])]);
+        touch.end(1, ASPECT);
+        assert!(touch.touches().is_empty());
+
+        // Un geste interrompu n'est pas un toucher.
+        let mut free = Gestures::default();
+        free.start(1, [0.5, 0.5], 0.0);
+        free.cancel(1);
+        free.end(1, 0.1, ASPECT);
+        assert!(free.take(0.1, ASPECT).is_empty());
     }
 
     #[test]

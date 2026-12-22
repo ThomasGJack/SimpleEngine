@@ -389,6 +389,7 @@ const GROUPS: &[(&str, &[&str])] = &[
     ("liquides réels", crate::liquid::TOOLS),
     ("gaz, pression et vérins", crate::gas::TOOLS),
     ("chaleur et feu", crate::heat::TOOLS),
+    ("électricité", crate::electric::TOOLS),
     ("destruction et corps mous", crate::destruction::TOOLS),
     ("vent", crate::wind::TOOLS),
     ("lumières", crate::lights::TOOLS),
