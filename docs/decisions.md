@@ -1985,6 +1985,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Outils de mesure de l'IA | `audio_record`, `check_flashes`, `perf_baseline`, `perf_check`, `replay_record`, `session_record` et `brain_record_demo` rendent la scène éditée juste après | Mesurer faisait avancer le jeu : les objets tombaient sans annulation possible |
 | Registre de matériaux | Créé avec la première dépense ou le premier gain, dans la même annulation | Il était créé dans la scène dès la première lecture, sans annulation possible |
 | Lecture par l'IA | Un service de lecture ne change jamais la scène ; les scripts gardent la création du registre au premier appel | Demander l'heure ajoutait un objet |
+| Fichiers écrits par l'IA | Scripts, traductions et guide de style passent par `WriteFile` ; captures et contenus générés restent hors de l'historique | Un texte écrit à la main ne se refait pas, un modèle généré se refait avec la même graine |
 
 ## Version navigateur (chasse aux bugs) — 2026-12-22
 
@@ -2028,6 +2029,11 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Trajectoires | Solution exacte de Kepler à chaque pas, les autres astres et la poussée ajoutés par-dessus | Une orbite ne dérive pas, même avec un temps mille fois plus rapide |
 | Marcher en vol | Les passagers marchent dans une copie immobile de la cabine, à l'écart du monde (Y = −50 000 m) ; seul l'affichage les replace dans le vaisseau | Physique, prédiction et réseau restent ceux de la marche au sol : rien ne peut trembler, quels que soient la vitesse et le cap |
 | Vue des passagers | Le serveur envoie à un passager ce qui entoure sa cabine et ce qui entoure son vaisseau | Il voit les autres passagers et regarde par le hublot |
+| Pilotage en ligne | Le client n'envoie que ses touches, dans les entrées de déplacement existantes ; le serveur vérifie à chaque tick que le pilote est à bord (`Helm`, `HelmKeys` sur le vaisseau) | Protocole inchangé, et un client modifié ne peut rien faire de plus que tenir des touches |
+| Réponse aux commandes en ligne | Pas de prédiction chez le pilote : il voit le vol du serveur, comme tous | Un vaisseau est lourd, un aller-retour réseau s'y sent peu ; aucune correction visible |
+| Touche F et vaisseaux | Au pied : monter, aux commandes si elles sont libres. Aux commandes : les quitter. Près de la porte d'un vaisseau posé : descendre. Ailleurs à bord : piloter | Un débutant part et revient avec une seule touche ; `cabin.open = false` la désactive |
+| Pilote qui part | Un but de l'ordinateur de bord continue. Sinon, la navette tient l'altitude, une orbite se garde, et une fusée en vol va se poser | Quitter, tomber en panne de réseau ou descendre ne fait jamais chuter le vaisseau. Sans nouvelle depuis 0,5 s, les touches sont relâchées, la place est gardée |
+| Navette près du sol, en ligne | Sous 60 m elle se redresse quand on ne la tourne pas, et sa descente est limitée à 0,3 m/s par mètre de hauteur | Se poser à la main sans réglage. Les fusées gardent les vraies lois : G les pose |
 | Origine d'un vaisseau | Son nez, où se trouve l'amarre | Larguer un étage ne déplace pas l'entité |
 | Vaisseaux en réseau | Le client calcule leur place d'après leur trajectoire, sans recevoir de positions à chaque tick | 7,7 km/s font 380 m par tick : des positions interpolées trembleraient |
 | Temps accéléré | Refusé dès qu'il y a deux joueurs | Le temps est commun à tous |

@@ -10,6 +10,7 @@ pub mod admin;
 pub mod building;
 pub mod cluster;
 pub mod endurance;
+pub mod helm;
 pub mod lobby;
 pub mod mcp;
 pub mod metrics;
@@ -395,7 +396,9 @@ impl GameServer {
             .map_err(|e| anyhow::anyhow!("configuration du serveur : {e}"))?;
         net.set_walker(Some(Box::new(se_walk::ServerCharacters::new(walk))));
         se_terrain::terrain_solids_system(&mut engine.world);
-        se_vehicle::install_net_server(&mut net);
+        net.set_control_hook(Box::new(helm::ShipControlHook(
+            se_vehicle::VehicleControlHook,
+        )));
         if let Some(race) = &race {
             race.attach(&mut net);
         }
