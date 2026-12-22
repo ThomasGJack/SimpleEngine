@@ -927,6 +927,7 @@ impl EditorState {
     /// Lance (ou reprend) la simulation. Au premier lancement, la scène est mémorisée.
     pub fn play(&mut self) {
         self.remember_scene();
+        se_mcp::prepare_saves(&mut self.engine.world, &self.assets_root);
         self.run.paused = false;
     }
 

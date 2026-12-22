@@ -82,6 +82,7 @@ use se_platform::{DeviceProfile, Platform, PlatformConfig, Startup};
 use se_render::{Camera2d, FrameStatus, TextureFilter, WindowRenderer};
 use se_resources::{ResourceManager, Side};
 use se_script::{InputRequest, ScriptActions, ScriptHost, register_script_component, run_scripts};
+use se_script_api::creator::PlayerData;
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
 use winit::event::{
@@ -154,6 +155,8 @@ struct Options {
     mods: Option<PathBuf>,
     /// Lance le jeu sans aucun mod.
     no_mods: bool,
+    /// Phase 147 : dit si le système a détruit l'application en arrière-plan.
+    closed: Option<Box<dyn Fn() -> bool>>,
     /// Phase 89 : profil de mods, dépôt, modpack (code court) et mise à jour.
     profile: Option<String>,
     depot: Option<PathBuf>,
@@ -215,6 +218,7 @@ impl Default for Options {
             project: None,
             mods: None,
             no_mods: false,
+            closed: None,
             profile: None,
             depot: None,
             modpack: None,
@@ -960,6 +964,7 @@ fn run_headless_mcp(
     let mut last = Instant::now();
     let mut log_seq = 0;
     let console = start_console(options);
+    let mut player = open_player_data(options, &mut engine);
     loop {
         mcp.pump(&mut engine);
         pump_console(console.as_ref(), &mut engine);
@@ -984,6 +989,9 @@ fn run_headless_mcp(
         }
         let assets = mcp.assets_root.clone();
         let size = crate::game_ui::ui_size((1280, 720));
+        for line in player.headless_ui(&mut engine.world, &engine.registry, &assets) {
+            say!("{line}");
+        }
         for line in
             crate::race_view::headless_ui(&mut engine.world, &engine.registry, &assets, size)
         {
@@ -994,6 +1002,9 @@ fn run_headless_mcp(
             break;
         }
         std::thread::sleep(Duration::from_millis(2));
+    }
+    if let Err(e) = crate::player_data::close(&mut engine.world) {
+        say!("données du joueur : {e}");
     }
     save_if_asked(&mut engine, options.save.as_deref())?;
     say!("headless MCP : {} ticks, arrêt propre", engine.tick_count());
@@ -1037,6 +1048,25 @@ fn run_without_window(options: &mut Options) -> Result<()> {
         report.ticks as f64 / seconds.max(1e-9)
     );
     Ok(())
+}
+
+/// Phase 164 : parties enregistrées, et lien avec le créateur si le jeu en a un.
+fn open_player_data(options: &Options, engine: &mut Engine) -> crate::player_data::PlayerScreens {
+    let project = options.game.as_ref().map(|g| &g.project);
+    let name = project.map_or_else(
+        || "simpleengine-essai".to_owned(),
+        se_build::ProjectFile::executable_name,
+    );
+    let level = options
+        .scene
+        .file_stem()
+        .map_or(String::new(), |s| s.to_string_lossy().into_owned());
+    let dir = se_platform::paths::user_data_dir(&name);
+    let (screens, messages) = crate::player_data::open(&mut engine.world, project, &dir, &level);
+    for message in messages {
+        say!("données du joueur : {message}");
+    }
+    screens
 }
 
 struct App {
@@ -1088,6 +1118,8 @@ struct App {
     paused: bool,
     last_reload_check: Instant,
     modifiers: ModifiersState,
+    /// Phase 164 : accord du joueur et parties enregistrées.
+    player: crate::player_data::PlayerScreens,
     /// Actions, audio et traductions des scripts (phase 7).
     game_io: crate::game_io::GameIo,
     /// UI en jeu (écrans `.seui`, phase 56).
@@ -1118,14 +1150,25 @@ fn print_script_logs(engine: &mut Engine, seq: &mut u64) {
     for fault in engine.take_new_faults() {
         say!("{fault}");
     }
+    let mut errors = Vec::new();
     if let Some(host) = engine.world.get_non_send::<ScriptHost>() {
         for log in host.logs.since(*seq) {
             say!("{log}");
             *seq = log.seq;
+            if log.level == se_script::LogLevel::Error {
+                let line = log.line.map_or(String::new(), |l| format!(":{l}"));
+                errors.push(format!("{}{line} : {}", log.file, log.message));
+            }
         }
+    }
+    // Phase 164 : elles partent avec les plantages, si le joueur est d'accord.
+    for error in errors {
+        crate::player_data::script_error(&mut engine.world, &error);
     }
 }
 
+/// Attente entre deux réveils d'un jeu en arrière-plan.
+const BACKGROUND_NAP: Duration = Duration::from_millis(250);
 /// Écran sans fréquence connue : 60 Hz.
 const DEFAULT_REFRESH: Duration = Duration::from_micros(16_667);
 const NO_WINDOW: &str = "fenêtre pas encore ouverte";
@@ -1156,8 +1199,20 @@ impl App {
         for message in game_io.messages.drain(..) {
             say!("{message}");
         }
-        let (game_ui, ui_messages) =
+        let (mut game_ui, mut ui_messages) =
             crate::game_ui::GameUi::load(&mut engine.world, &asset_root, options.ui.as_deref());
+        let player = open_player_data(&options, &mut engine);
+        if player.must_ask(&engine.world) {
+            if game_ui.is_none() {
+                let (ui, messages) =
+                    crate::game_ui::GameUi::load_empty(&mut engine.world, &asset_root);
+                game_ui = ui;
+                ui_messages.extend(messages);
+            }
+            if let Err(e) = player.ask(&mut engine.world) {
+                ui_messages.push(format!("données du joueur : {e:#}"));
+            }
+        }
         for message in ui_messages {
             say!("{message}");
         }
@@ -1177,6 +1232,7 @@ impl App {
         Self {
             game_io,
             game_ui,
+            player,
             mouse_captured: false,
             background: false,
             mouse_freed: false,
@@ -1256,6 +1312,16 @@ impl App {
             .sprites_mut()
             .set_default_filter(self.options.filter);
         say!("GPU : {}", renderer.gpu().adapter_summary());
+        if let Some(link) = self
+            .engine
+            .world
+            .get_resource_mut::<PlayerData>()
+            .as_mut()
+            .and_then(|p| p.link.as_mut())
+        {
+            let (w, h) = renderer.size();
+            link.set_machine(&renderer.gpu().adapter_summary(), [w, h]);
+        }
         self.window = Some(window);
         self.renderer = Some(renderer);
         self.update_refresh();
@@ -1730,6 +1796,7 @@ impl App {
         let clock = self.clock;
         let gap = self.pacing.interval(self.refresh);
         let mut last = self.last_drawn;
+        let shown_before = last;
         let ((), images) = crate::render_thread::run_beside(
             last + gap,
             gap,
@@ -1751,6 +1818,12 @@ impl App {
         self.lit2d = lit;
         self.last_drawn = last;
         self.note_ticks(extraction, step);
+        let mut before = shown_before;
+        for at in &images {
+            let seconds = at.saturating_duration_since(before).as_secs_f32();
+            crate::player_data::image_shown(&mut self.engine.world, seconds);
+            before = *at;
+        }
         if let Some(at) = images.last() {
             self.models.image_shown(*at);
         }
@@ -1845,6 +1918,12 @@ impl App {
         }
         for error in crate::race_view::after_ui(&mut self.engine.world, &events) {
             say!("jeu de voiture : {error}");
+        }
+        for line in self
+            .player
+            .frame(&mut self.engine.world, &self.engine.registry, &events)
+        {
+            say!("{line}");
         }
         if events
             .iter()
@@ -2189,6 +2268,7 @@ impl App {
         }
         if status == FrameStatus::Presented {
             self.gpu.frame_shown(&mut self.engine.world);
+            crate::player_data::image_shown(&mut self.engine.world, dt);
             self.total_frames += 1;
             self.fps_frames += 1;
             let window = self.fps_window.elapsed();
@@ -2316,7 +2396,16 @@ impl ApplicationHandler for App {
         }
     }
 
-    fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if self.background && self.options.closed.as_ref().is_some_and(|closed| closed()) {
+            event_loop.exit();
+        }
+        // En arrière-plan, rien à dessiner : ne pas user la batterie.
+        event_loop.set_control_flow(if self.background {
+            ControlFlow::WaitUntil(Instant::now() + BACKGROUND_NAP)
+        } else {
+            ControlFlow::Poll
+        });
         if let Some(window) = self.window.as_ref().filter(|_| !self.background) {
             window.request_redraw();
         }
@@ -2363,6 +2452,9 @@ fn run_with_window(
     event_loop.set_control_flow(ControlFlow::Poll);
     let mut app = App::new(options, engine, mcp, streamer, asset_server);
     event_loop.run_app(&mut app)?;
+    if let Err(e) = crate::player_data::close(&mut app.engine.world) {
+        say!("données du joueur : {e}");
+    }
     if let Some(err) = app.error.take() {
         return Err(err);
     }
@@ -2454,7 +2546,10 @@ fn run_local() -> Result<()> {
 /// # Errors
 /// APK incomplet, stockage plein, projet invalide ou GPU inutilisable.
 #[cfg(target_os = "android")]
-pub fn run_android(android: winit::platform::android::activity::AndroidApp) -> Result<()> {
+pub fn run_android(
+    android: winit::platform::android::activity::AndroidApp,
+    closed: impl Fn() -> bool + 'static,
+) -> Result<()> {
     use std::io::Read;
 
     use winit::platform::android::EventLoopBuilderExtAndroid;
@@ -2490,6 +2585,7 @@ pub fn run_android(android: winit::platform::android::activity::AndroidApp) -> R
     })?;
     let mut options = Options {
         no_mods: true,
+        closed: Some(Box::new(closed)),
         ..Options::default()
     };
     options.use_game(Some(game))?;

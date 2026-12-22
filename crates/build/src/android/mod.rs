@@ -227,8 +227,10 @@ fn manifest(project: &ProjectFile) -> Element {
         MobileOrientation::Portrait => 7,
         MobileOrientation::Auto => 13,
     };
-    // Tourner l'écran, brancher un clavier ou changer de langue ne relance pas le jeu.
-    let config_changes = 0x4000_3ff4;
+    // Toutes les configurations (écran, clavier, langue, opérateur, thème, polices) : aucune ne
+    // relance le jeu, qui repartirait de zéro. Le bit de poids fort couvre les couleurs et les
+    // polices du système, qui changent aussi juste après le démarrage du téléphone.
+    let config_changes = 0xd000_ffff;
     let feature = |name: &str, required: bool| {
         Element::new("uses-feature")
             .with("name", name)
