@@ -196,7 +196,7 @@ impl WindField {
         self.sample(p, false)
     }
 
-    /// Souffle en `p` (m/s) des seules sources locales (ventilateurs…), murs compris.
+    /// Souffle en `p` (m/s) des seules sources locales (ventilateurs, rotors…), murs compris.
     #[must_use]
     pub fn blown_at(&self, p: Vec3) -> Vec3 {
         self.blown(self.sources.iter(), p)

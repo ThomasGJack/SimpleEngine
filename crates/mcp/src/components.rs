@@ -70,7 +70,7 @@ const USUAL: &[(&str, &str)] = &[
 
 /// Composants gérés par le moteur pendant la partie (ou par l'arbre de la Hiérarchie) : les ajouter
 /// à la main n'a pas de sens, le menu ne les propose pas.
-pub const ENGINE_COMPONENTS: [&str; 38] = [
+pub const ENGINE_COMPONENTS: [&str; 41] = [
     "Bolt",
     "Cable",
     "CameraFollow",
@@ -81,6 +81,7 @@ pub const ENGINE_COMPONENTS: [&str; 38] = [
     "DungeonInstance",
     "ElectricState",
     "Emote",
+    "Fallen",
     "FlowField",
     "GasPiston",
     "Held",
@@ -106,8 +107,10 @@ pub const ENGINE_COMPONENTS: [&str; 38] = [
     "Seats",
     "Shock",
     "SoftShape",
+    "StructureWear",
     "Terrain",
     "TerrainWear",
+    "VehicleRigging",
     "WetFilm",
 ];
 
@@ -163,6 +166,7 @@ pub fn starting_value(name: &str) -> Value {
         "Phone" => json!({"number": "0600000000"}),
         "RoomAir" => json!({"size": [4, 2.5, 4], "opening": [0.9, 2.0]}),
         "Spray" => json!({"liters_per_minute": 100, "radius": 1.0}),
+        "RailTrack" => json!({"points": [[0, 0.7, 0], [0, 0.7, -200]]}),
         "RealMaterial" => json!({"material": "acier"}),
         "ResourceNode" => json!({"kind": "arbre", "charges": 5}),
         "ScatterField" => json!({"model": "@cube", "count": 50, "area": [20, 20]}),

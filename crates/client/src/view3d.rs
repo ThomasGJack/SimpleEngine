@@ -539,6 +539,8 @@ impl SceneModels {
     /// Chemins `Model3d` de la scène pas encore chargés, triés et sans doublon (`None` si le
     /// nombre d'entités `Model3d` n'a pas changé depuis le dernier appel : rien à faire).
     pub fn missing_models(&mut self, world: &mut World) -> Option<Vec<String>> {
+        // Remorques, wagons, bras et voies : des modèles déduits de l'état (phase 167).
+        se_vehicle::land::refresh(world);
         let mut query = world.query::<&Model3d>();
         let count = query.iter(world).len();
         if self.preload_seen == Some(count) {
@@ -2607,6 +2609,33 @@ pub fn draw_offscreen(
         view,
         (true, true),
         |r, _, f| r.draw_3d(&f[0]),
+    )
+}
+
+/// Prête la scène extraite à `run`, qui la dessine autant de fois qu'il veut, avec ses propres
+/// réglages et sa caméra (bancs de mesure, exemple `banc_ecart_lumiere`).
+///
+/// # Errors
+/// Modèle introuvable, erreur GPU, ou erreur de `run`.
+pub fn with_offscreen_frame<T>(
+    renderer: &mut OffscreenRenderer,
+    size: (u32, u32),
+    engine: &mut se_core::Engine,
+    models: &mut SceneModels,
+    run: impl FnOnce(
+        &mut OffscreenRenderer,
+        &se_render::Frame3d<'_>,
+    ) -> Result<T, se_render::RenderError>,
+) -> Result<T> {
+    let view = (None, None);
+    offscreen_frame(
+        renderer,
+        size,
+        engine,
+        models,
+        view,
+        (true, true),
+        |r, _, f| run(r, &f[0]),
     )
 }
 

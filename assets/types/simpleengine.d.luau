@@ -217,7 +217,7 @@ declare electric: {
 -- Atelier de véhicules : créer, régler, réparer pièce par pièce
 declare vehicle: {
     -- Crée un véhicule d'une phrase, d'un exemple ou de pièces, et le pose dans la scène.
-    create: (args: {text: string?, example: string?, family: string?, parts: any?, assist: number?, wear: number?, instruments: boolean?, color: string?, position: {number}?, yaw: number?, name: string?}) -> EntityId,
+    create: (args: {text: string?, example: string?, family: string?, parts: any?, trailers: any?, assist: number?, wear: number?, instruments: boolean?, color: string?, position: {number}?, yaw: number?, name: string?}) -> EntityId,
     -- Noms des exemples de l'atelier : un ou plusieurs par famille de véhicule.
     examples: () -> {string},
     -- Masse (kg), vitesse, énergie restante (0 à 1) et état de chaque pièce (0 à 100).
@@ -230,6 +230,14 @@ declare vehicle: {
     drive: (vehicle: EntityId, controls: {throttle: number?, steer: number?, buttons: {string}?}) -> (),
     -- Retire une pièce et renvoie la masse du véhicule (kg).
     remove_part: (vehicle: EntityId, part: string) -> number,
+    -- Attelle des remorques ou des wagons (noms, ou tables example, count, parts), et renvoie leur nombre. Une table vide dételle.
+    set_trailers: (vehicle: EntityId, trailers: any) -> number,
+    -- Place tourelle et bras hydraulique (degrés par nom de pièce) et charge le bout du bras (kg). Renvoie le bout du bras et la charge que les vérins lèvent encore.
+    set_arm: (vehicle: EntityId, angles: any, payload: number?) -> {tip: {number}, payload: number, lift_limit: number},
+    -- Trace une voie ferrée : points {x, z} posés sur le terrain, ou {x, y, z}. Un bout posé près d'une autre voie s'y raccorde par un aiguillage ; siding_of trace seul un évitement.
+    rails: (args: {points: {{number}}?, closed: boolean?, gauge: number?, name: string?, siding_of: EntityId?, position: {number}?, length: number?, right: boolean?}) -> EntityId,
+    -- Manœuvre les aiguillages qui mènent à une voie : vers elle (true), tout droit (false), ou l'inverse de maintenant sans valeur. Renvoie leur nouvelle position.
+    switch_rails: (track: EntityId, open: boolean?) -> boolean,
     -- Répare une pièce, ou tout le véhicule et son plein, et renvoie les pièces réparées.
     repair: (vehicle: EntityId, part: string?) -> {string},
 }
@@ -246,6 +254,16 @@ declare destruction: {
     state: (args: {id: EntityId?}) -> {breakable: {any}, broken: {any}, soft: {any}, breaks: {any}, problems: {any}, totals: any},
     -- Limite les débris gardés, les morceaux par objet et le débit par joueur.
     settings: (args: {max_debris: number?, max_pieces: number?, network_kb: number?}) -> EntityId,
+}
+
+-- Bâtiments qui portent une charge et s'effondrent, explosions, débris
+declare structure: {
+    -- Crée un élément porteur (post, beam, slab, wall) ou un immeuble (building), rend porteuses les constructions des joueurs (pieces) ou un objet existant, ou répare. Renvoie les éléments touchés.
+    object: (args: {id: EntityId?, kind: string?, name: string?, position: {number}?, size: {number}?, yaw: number?, material: string?, finish: string?, rebar: number?, tie: number?, resting: boolean?, load: number?, strength: number?, joint: number?, shell: number?, floors: number?, bays: {number}?, bay: number?, storey: number?, cast: boolean?, repair: boolean?}) -> {EntityId},
+    -- Déblaie les morceaux détachés et les éléments tombés d'une zone, d'un objet ou de la scène ; renvoie leur nombre.
+    clear: (args: {id: EntityId?, position: {number}?, radius: number?}) -> number,
+    -- Part de la résistance employée par chaque élément (used, 1 = rupture), éléments tombés et brisés, dernières ruptures.
+    state: (args: {id: EntityId?}) -> {totals: any, most_loaded: {any}, fallen: {EntityId}, broken: {EntityId}, breaks: {any}, problems: {any}},
 }
 
 -- Vent réel : force, abris, ventilateurs, drapeaux
