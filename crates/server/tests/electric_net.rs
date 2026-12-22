@@ -1,0 +1,154 @@
+//! Phase 155 : une coupure éteint le même quartier chez dix clients, sous 20 Ko/s par joueur.
+//!
+//! Vrai serveur et vrais clients UDP ; le temps du jeu avance plus vite que l'horloge.
+
+#![allow(clippy::unwrap_used)]
+
+use std::time::Duration;
+
+use bevy_ecs::world::World;
+use se_command::CommandHistory;
+use se_ecs::{ComponentRegistry, Power};
+use se_mcp::{McpLog, McpRequest, RunState, ToolContent, ToolContext, handle_request};
+use se_net::{ClientOptions, MoveInput, NetClient, ServerConfig};
+use serde_json::{Value, json};
+use server::GameServer;
+
+const PLAYERS: usize = 10;
+const TICK: Duration = Duration::from_millis(50);
+/// Logements par quartier.
+const HOMES: usize = 12;
+
+struct Room {
+    game: GameServer,
+    history: CommandHistory,
+    run: RunState,
+    log: McpLog,
+    assets: std::path::PathBuf,
+}
+
+impl Room {
+    fn tool(&mut self, name: &str, args: Value) -> Value {
+        let (request, rx) = McpRequest::new("ia", name, args);
+        let mut ctx = ToolContext {
+            engine: &mut self.game.engine,
+            history: &mut self.history,
+            run: &mut self.run,
+            log: &mut self.log,
+            assets_root: &self.assets,
+            screenshot: None,
+            asset_server: None,
+        };
+        handle_request(&mut ctx, request);
+        match rx.blocking_recv().unwrap().unwrap().remove(0) {
+            ToolContent::Json(v) => v,
+            ToolContent::Text(t) => serde_json::from_str(&t).unwrap_or(Value::Null),
+            ToolContent::Png(_) => Value::Null,
+        }
+    }
+}
+
+/// Mesures de chaque appareil ou câble nommé.
+fn powers(world: &mut World) -> Vec<(String, Power)> {
+    let mut query = world.query::<(&se_ecs::Name, &Power)>();
+    let mut found: Vec<_> = query.iter(world).map(|(n, p)| (n.0.clone(), *p)).collect();
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+    found
+}
+
+#[test]
+fn a_cut_turns_off_the_same_district_for_ten_clients() {
+    let assets = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let mut config = ServerConfig::load(assets.join("server.seserver")).unwrap();
+    config.bind = [127, 0, 0, 1].into();
+    config.port = 0;
+    config.slots = 16;
+    config.scene = None;
+    let game = GameServer::new(&config).unwrap();
+    let udp = game.net.local_addr().unwrap();
+    let mut room = Room {
+        game,
+        history: CommandHistory::default(),
+        run: RunState::default(),
+        log: McpLog::default(),
+        assets,
+    };
+    let id = |v: Value| v["id"].as_u64().unwrap();
+    let source = id(room.tool(
+        "electric_device",
+        json!({ "kind": "generator", "name": "centrale", "watts": 1e6 }),
+    ));
+    let mut breakers = Vec::new();
+    for district in 0..2 {
+        let z = f64::from(district) * 6.0;
+        let breaker = id(room.tool("electric_device", json!({ "kind": "breaker", "amps": 100, "name": format!("disjoncteur {district}"), "position": [1, 0, z] })));
+        room.tool("electric_cable", json!({ "from": source, "to": breaker, "section": 50, "name": format!("ligne {district}") }));
+        let mut last = breaker;
+        for home in 0..HOMES {
+            let lamp = id(room.tool("electric_device", json!({ "kind": "lamp", "name": format!("lampe {district}.{home}"), "position": [2 + home, 0, z] })));
+            room.tool(
+                "electric_cable",
+                json!({ "from": last, "to": lamp, "name": format!("câble {district}.{home}") }),
+            );
+            last = lamp;
+        }
+        breakers.push(breaker);
+    }
+    let mut registry = ComponentRegistry::with_base_components();
+    se_physics::register_physics3d_components(&mut registry).unwrap();
+    let mut players: Vec<(NetClient, World)> = (0..PLAYERS)
+        .map(|i| {
+            let options = ClientOptions::new(udp, format!("joueur{i}"));
+            (NetClient::connect(options).unwrap(), World::new())
+        })
+        .collect();
+    let run = |room: &mut Room, players: &mut Vec<(NetClient, World)>, ticks: usize| -> usize {
+        let mut worst = 0;
+        for _ in 0..ticks {
+            room.game.net.receive(TICK, &mut room.game.engine.world);
+            room.game.tick();
+            for (client, world) in players.iter_mut() {
+                client.update(TICK, MoveInput::default());
+                client.sync_world(world, &registry);
+            }
+            worst = worst.max(room.game.net.bytes_sent_last_tick());
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        worst
+    };
+    run(&mut room, &mut players, 80);
+    assert_eq!(room.game.net.viewers_info().len(), PLAYERS);
+    for (cut, lit) in [
+        (None, [true, true]),
+        (Some(0), [false, true]),
+        (Some(1), [false, false]),
+    ] {
+        if let Some(cut) = cut {
+            room.tool(
+                "electric_device",
+                json!({ "id": breakers[cut], "closed": false }),
+            );
+        }
+        let worst = run(&mut room, &mut players, 40);
+        let truth = powers(&mut room.game.engine.world);
+        assert!(truth.len() > 4 * HOMES, "{}", truth.len());
+        for (district, lit) in lit.into_iter().enumerate() {
+            let lamps = truth
+                .iter()
+                .filter(|(n, _)| n.starts_with(&format!("lampe {district}.")));
+            assert!(lamps.clone().count() == HOMES);
+            assert!(
+                lamps.clone().all(|(_, p)| (p.level > 0.9) == lit),
+                "quartier {district}"
+            );
+        }
+        for (i, (_, world)) in players.iter_mut().enumerate() {
+            assert_eq!(powers(world), truth, "joueur{i}");
+        }
+        let kb = worst as f64 * 20.0 / PLAYERS as f64 / 1000.0;
+        println!("quartiers allumés {lit:?} : pire tick {kb:.2} Ko/s par joueur");
+        if cut.is_some() {
+            assert!(kb < 20.0, "{kb}");
+        }
+    }
+}
