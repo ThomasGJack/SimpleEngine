@@ -227,6 +227,33 @@ pub fn scene_of_entities(
     })
 }
 
+/// Photo de la partie en cours : comme [`world_to_scene`], mais chaque entité garde son
+/// identifiant. Les scripts rangent des numéros d'entité dans leurs données ; ils doivent encore
+/// désigner la même chose à la reprise. À relire avec [`restore_scene_str`].
+///
+/// # Errors
+/// Voir [`world_to_scene`].
+pub fn world_snapshot(
+    world: &mut World,
+    registry: &ComponentRegistry,
+) -> Result<SceneFile, CoreError> {
+    let entities = scene_entities(world, registry);
+    scene_with_ids(world, registry, &entities)
+}
+
+/// Relit une photo de [`world_snapshot`] : les entités retrouvent leur identifiant.
+///
+/// # Errors
+/// Voir [`load_scene`].
+pub fn restore_scene_str(
+    world: &mut World,
+    registry: &ComponentRegistry,
+    text: &str,
+    origin: &str,
+) -> Result<usize, CoreError> {
+    load_text(world, registry, text, origin, &HashSet::new(), Some(1))
+}
+
 /// Comme [`scene_of_entities`], mais chaque entité garde son identifiant du monde, et ce qui cite
 /// une entité absente de `entities` (un joueur) reste écrit. À relire avec
 /// [`load_scene_with_ids`]. Les entités doivent déjà avoir un identifiant.

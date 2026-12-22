@@ -41,6 +41,28 @@ pub const FULL_RATE_DISTANCE: f32 = 50.0;
 #[derive(Component, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct NetAudible(pub f32);
 
+/// Rayon (m) de ce qui se voit ou s'entend de loin : un grand sol, un lac, le soleil. Le joueur
+/// garde l'entité tant qu'il est à moins de ce rayon **en plus** de la zone d'intérêt.
+/// `{"NetReach": 400.0}` dans une scène ou via `set_component` ; sinon le serveur le déduit de
+/// la taille ([`AutoReach`]).
+#[derive(Component, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct NetReach(pub f32);
+
+/// Rayon déduit par le serveur, quand [`NetReach`] n'est pas posé. Infini : connue partout.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct AutoReach(pub f32);
+
+/// Rayon `reach` (m) en cellules de `cell_size` mètres.
+#[must_use]
+pub fn reach_cells(reach: f32, cell_size: f32) -> i32 {
+    // Une valeur absurde ne rend jamais l'entité moins visible ; la borne évite tout débordement.
+    if reach > 0.0 {
+        (reach / cell_size).ceil().min(1e9) as i32
+    } else {
+        0
+    }
+}
+
 /// Couche d'intérêt d'une entité pour un spectateur.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]

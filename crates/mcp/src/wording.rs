@@ -55,7 +55,10 @@ pub fn understand(
         .map(|(said, _)| (said.clone(), format!("{said}s")))
         .filter(|(_, meant)| {
             !args.contains_key(meant)
-                && known.get(meant).and_then(|p| p.get("type")).and_then(Value::as_str)
+                && known
+                    .get(meant)
+                    .and_then(|p| p.get("type"))
+                    .and_then(Value::as_str)
                     == Some("array")
         })
         .collect();

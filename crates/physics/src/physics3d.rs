@@ -732,6 +732,8 @@ pub struct Physics3d {
     pushers: BTreeMap<Entity, rp::ColliderHandle>,
     /// Impulsions reçues au dernier pas par ces véhicules (N·s).
     reactions: BTreeMap<Entity, Vec3>,
+    /// Impulsions à rendre au prochain pas (choc réglé par un autre système, N·s).
+    owed: BTreeMap<Entity, Vec3>,
 }
 
 impl Default for Physics3d {
@@ -777,6 +779,7 @@ impl Default for Physics3d {
             workers: Default::default(),
             pushers: Default::default(),
             reactions: Default::default(),
+            owed: Default::default(),
             knocks: Default::default(),
             listened: Default::default(),
         }
@@ -942,6 +945,12 @@ impl Physics3d {
     /// dernier pas. Lue une seule fois : la lecture la remet à zéro.
     pub fn take_reaction(&mut self, entity: Entity) -> Vec3 {
         self.reactions.remove(&entity).unwrap_or(Vec3::ZERO)
+    }
+
+    /// Rend `impulse` (N·s) au véhicule cinématique `entity`, en plus de ce que les corps
+    /// dynamiques lui renverront pendant le prochain pas : l'élan pris par un mur qui casse.
+    pub fn give_reaction(&mut self, entity: Entity, impulse: Vec3) {
+        *self.owed.entry(entity).or_default() += impulse;
     }
 
     /// `true` si le corps de `entity` dort (immobile, plus simulé).
@@ -1436,7 +1445,7 @@ impl Physics3d {
         p.contact_softness.natural_frequency = firmness.into();
         // Contre un support fixe, deux fois plus ferme (rapport d'origine de `rapier3d`).
         p.static_contact_softness.natural_frequency = 2.0 * rp::Real::from(firmness);
-        self.reactions.clear();
+        self.reactions = std::mem::take(&mut self.owed);
         self.knocks.begin();
         let rules = self.contact_rules();
         let mut drivers = std::mem::take(&mut self.drivers);
