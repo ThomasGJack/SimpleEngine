@@ -362,6 +362,7 @@ fn land_status(b: &Built, state: &VehicleState, value: &mut Value) {
             "soil_kg": arm.digger.map(|_| state.land.arm.soil.round()),
             "bucket_m3": arm.digger.map(|d| round2(d.capacity)),
             "lift_limit_kg": round2(arm.lift_limit(&state.land.arm)),
+            "pressure_bar": arm.pressures(&state.land.arm).iter().map(|p| (p * 1e-5).round()).collect::<Vec<_>>(),
         });
     }
     if let Some(train) = &land.train {

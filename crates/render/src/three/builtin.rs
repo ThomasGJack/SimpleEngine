@@ -207,6 +207,7 @@ impl ModelData {
             }],
             images: Vec::new(),
             skeleton: super::Skeleton::default(),
+            notes: Vec::new(),
         }
     }
 
@@ -230,6 +231,7 @@ impl ModelData {
             ],
             images: Vec::new(),
             skeleton: super::Skeleton::default(),
+            notes: Vec::new(),
         }
     }
 }
@@ -296,6 +298,7 @@ impl MeshData {
             material,
             skin: Vec::new(),
             morph_targets: Vec::new(),
+            detail: Vec::new(),
         }
     }
 

@@ -33,7 +33,7 @@ pub fn defs() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "crowd_settings_get",
-            description: "Réglages du rendu de foule (assets/crowd.toml, valeurs par défaut s'il manque) : lod_distances [LOD1, LOD2] et impostor_distance (m, pour 1,8 m vu à 50°), hysteresis, fade_band, detailed_budget (personnages au LOD 0 hors amis), anim_rates (Hz par niveau, 0 = chaque image), max_distance, impostors, shadows, debug_colors (vert LOD 0, jaune LOD 1, orange LOD 2, rouge imposteur, bleu ami), enabled.",
+            description: "Réglages du rendu de foule (assets/crowd.toml, valeurs par défaut s'il manque) : lod_distances [LOD1, LOD2] et impostor_distance (m, pour 1,8 m vu à 50°), hysteresis, fade_band, detailed_budget (personnages au LOD 0 hors amis), full_distance et full_budget (m et nombre de personnages proches dessinés avec le relief, la rugosité et les images complètes de leur modèle ; 0 = jamais), anim_rates (Hz par niveau, 0 = chaque image), max_distance, impostors, shadows, debug_colors (vert LOD 0, jaune LOD 1, orange LOD 2, rouge imposteur, bleu ami), enabled.",
             schema: object(json!({}), &[]),
             permission: Read,
         },

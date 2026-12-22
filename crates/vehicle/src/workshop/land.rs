@@ -353,6 +353,7 @@ fn trailer(design: &Design, m: &Machine, pieces: &[Piece]) -> Result<Trailer, St
         low,
         high,
         saddle: get("saddle") >= 0.5,
+        press: 0.5 * (low + high),
         damping: get("damping"),
     };
     if t.drawbar() < 0.3 {
@@ -398,6 +399,15 @@ fn rail_car(m: &Machine, pieces: &[Piece]) -> Result<RailCar, String> {
             * m.mass
             * GRAVITY,
         drag: m.drag_area(),
+        side: m
+            .elements
+            .iter()
+            .filter_map(|(_, _, e)| match e {
+                Element::Drag { area, .. } => Some(area.x),
+                _ => None,
+            })
+            .fold(0.0, f32::max),
+        press: 0.5 * (low.y + high.y) - ground,
     })
 }
 

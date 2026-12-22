@@ -35,6 +35,7 @@ mod crowd_gpu;
 mod cull;
 mod effects;
 mod furniture;
+mod gltf_material;
 mod hlod;
 mod ies;
 mod keyed;
@@ -46,6 +47,7 @@ mod lighting;
 mod lights_gpu;
 mod lueur;
 mod maille;
+mod maps;
 mod massive;
 mod material;
 mod model;
@@ -83,7 +85,7 @@ pub use crowd::{
     IMPOSTOR_ANGLES, IMPOSTOR_FRAMES, IMPOSTOR_LEVEL, PlannedInstance, impostor_fade, joint_names,
     look_slot_of, pack_look_color, quantize_time, select_level,
 };
-pub use crowd_gpu::{CrowdRenderer, IMPOSTOR_TILE};
+pub use crowd_gpu::{CROWD_TEXTURE_SIZE, CrowdRenderer, IMPOSTOR_TILE};
 pub use cull::{CullGrid, Frustum, Side, SizeTest, Sphere, ViewCounts};
 pub use effects::{
     DecalInstance, DecalKind, EffectsRenderer, EmitterKind, GROUND_PATCH_SIDE, GroundPatch,
@@ -108,6 +110,7 @@ pub use maille::{
     MailleModelId, MailleNode, MailleRenderer, MailleSettings, MailleStats, MailleView,
     TreeSettings, projected_error, rock_mesh, tree_mesh,
 };
+pub use maps::{AlphaMode, AverageMaterial, DetailVertex, MaterialMaps, TextureMap, UvPlace};
 pub use massive::{
     FieldId, FieldLook, FieldSettings, LodChain, LodMesh, LodVertex, MAX_LOOKS, MassiveRenderer,
     MassiveStats, PAGE_SIZE, ScatterInstance, ScatterSettings,

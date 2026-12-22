@@ -8,9 +8,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{Or, With, Without};
 use bevy_ecs::world::World;
 use glam::Vec3;
-use se_action::{
-    Action, ActionRequest, Pickup, Probe, ProbeEvent, ProbeReport, ProbeSettings, ProbeTargets,
-};
+use se_action::{Action, Pickup, Probe, ProbeEvent, ProbeReport, ProbeSettings, ProbeTargets};
 use se_building::WorldObject;
 use se_combat::{Health, Weapon};
 use se_command::EntityId;
@@ -148,7 +146,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "action_perform",
-            description: "Fait agir un joueur ou un bot sur un objet, avec exactement les vérifications d'un vrai client (vivant, portée, mur, verrou, bras libres, place dans l'inventaire, cadence) : `player` = `id` de list_players, `action` = « open » / « close » (porte, nav_door_add), « take » (objet Pickup, action_object_add), « grab » (objet Grabbable) ou « drop » (lâche ce qu'il porte), `target` = ID d'entité de l'objet (inutile pour drop). Renvoie accepté ou la raison du refus.",
+            description: "Fait agir un joueur ou un bot sur un objet, avec exactement les vérifications d'un vrai client (vivant, portée, mur, verrou, bras libres, place dans l'inventaire) : `player` = `id` de list_players, `action` = « open » / « close » (porte, nav_door_add), « take » (objet Pickup, action_object_add), « grab » (objet Grabbable) ou « drop » (lâche ce qu'il porte), `target` = ID d'entité de l'objet (inutile pour drop). Renvoie accepté ou la raison du refus ; un refus ne compte pas pour l'anti-triche.",
             schema: object(
                 json!({
                     "player": { "type": "integer", "minimum": 1 },
@@ -288,12 +286,12 @@ fn perform(game: &mut GameServer, args: &Map<String, Value>) -> Out {
         }
     };
     let (tick, rate) = (game.net.tick(), game.net.config().tick_rate.max(1.0) as f32);
-    let result = game.actions.resolve(
+    let result = game.actions.rehearse(
         &mut game.engine.world,
         &game.engine.registry,
         &mut game.xr,
         player,
-        ActionRequest { seq: 0, action },
+        action,
         tick,
         rate,
     );
