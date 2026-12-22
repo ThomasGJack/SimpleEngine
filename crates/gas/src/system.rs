@@ -22,7 +22,7 @@ use se_ecs::{
 use se_heat::Emitter;
 use se_matter::{Gas, GasMix, Library};
 use se_physics::{
-    BodyKind, Collider3d, ExternalForce3d, JointKind, JointMotor, Joints3d, Physics3d,
+    BodyKind, Collider3d, ExternalForce3d, JointKind, JointMotor, Joints3d, KinematicMass, Physics3d,
     Physics3dConfig, QueryFilter3d, RayQuery3d, RigidBody3d,
 };
 use se_wind::Airfoil;
