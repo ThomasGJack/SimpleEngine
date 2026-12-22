@@ -60,9 +60,7 @@ const ENGINE_ROOT_DEPTH: usize = 8;
 
 /// `src` : un paquet Cargo (`crates/editor`) a aussi ses polices et ses `examples`.
 fn is_engine_root(dir: &Path) -> bool {
-    dir.join("assets/fonts").is_dir()
-        && dir.join("examples").is_dir()
-        && !dir.join("src").exists()
+    dir.join("assets/fonts").is_dir() && dir.join("examples").is_dir() && !dir.join("src").exists()
 }
 
 fn engine_root_above(path: &Path) -> Option<PathBuf> {
