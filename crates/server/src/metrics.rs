@@ -18,6 +18,31 @@ pub struct TickMetrics {
     stamps: VecDeque<Instant>,
     total: u64,
     overruns: u64,
+    interval: TickInterval,
+}
+
+/// Ticks d'un intervalle, voir [`TickMetrics::take_interval`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TickInterval {
+    /// Ticks exécutés.
+    pub ticks: u64,
+    /// Dont plus longs que le pas.
+    pub late: u64,
+    /// Durée totale.
+    pub sum: Duration,
+    /// Tick le plus long.
+    pub worst: Duration,
+}
+
+impl TickInterval {
+    /// Durée moyenne (ms).
+    #[must_use]
+    pub fn mean_ms(&self) -> f64 {
+        if self.ticks == 0 {
+            return 0.0;
+        }
+        self.sum.as_secs_f64() * 1000.0 / self.ticks as f64
+    }
 }
 
 impl TickMetrics {
@@ -30,6 +55,7 @@ impl TickMetrics {
             stamps: VecDeque::with_capacity(WINDOW),
             total: 0,
             overruns: 0,
+            interval: TickInterval::default(),
         }
     }
 
@@ -42,9 +68,18 @@ impl TickMetrics {
         self.durations.push_back(duration);
         self.stamps.push_back(Instant::now());
         self.total += 1;
+        self.interval.ticks += 1;
+        self.interval.sum += duration;
+        self.interval.worst = self.interval.worst.max(duration);
         if duration.as_secs_f64() > 1.0 / self.target_hz {
             self.overruns += 1;
+            self.interval.late += 1;
         }
+    }
+
+    /// Ticks depuis le dernier appel : aucun n'échappe à qui relève régulièrement.
+    pub fn take_interval(&mut self) -> TickInterval {
+        std::mem::take(&mut self.interval)
     }
 
     /// Durée moyenne (ms) sur la fenêtre.
