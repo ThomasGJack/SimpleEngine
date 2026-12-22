@@ -11,7 +11,7 @@
     {"expect": {"console": "casse.luau"}},
     {"key": "Maj+F5"},
     {"expect": {"mode": "edition", "entity": "robot"}},
-    {"click": "+ Entité"},
+    {"click": "Ajouter"},
     {"expect": {"entities": 2}}
   ]
 }

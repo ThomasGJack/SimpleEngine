@@ -4,7 +4,7 @@
 //! sans l'utilisateur. Le test `tests/mcp_coverage.rs` :
 //!
 //! 1. trouve tout seul les boutons du code de l'éditeur (`button("…")`, `small_button`,
-//!    `Button::new`, `accent_button`, `toggle_value`) et exige une entrée ici pour chacun ;
+//!    `Button::new`, `accent_button`, `toggle_value`, boutons à icône de `fx`) et exige une entrée ici pour chacun ;
 //! 2. vérifie que chaque outil cité existe vraiment (outils `se_mcp` + outils de l'éditeur) ;
 //! 3. exige 100 % de couverture : seules les préférences d'affichage personnelles et les
 //!    réglages de sécurité de l'IA elle-même peuvent être [`Mcp::UiOnly`].
@@ -206,42 +206,42 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
     // Construire vite (phase 145)
     EditorAction {
         label: "Grouper",
-        place: "Inspecteur, Hiérarchie (Ctrl+G)",
+        place: "Inspecteur, Objets (Ctrl+G)",
         mcp: tools(&["group_entities"]),
     },
     EditorAction {
         label: "Dégrouper",
-        place: "Hiérarchie (Ctrl+Maj+G)",
+        place: "Objets (Ctrl+Maj+G)",
         mcp: tools(&["ungroup_entities"]),
     },
     EditorAction {
         label: "Dupliquer",
-        place: "Inspecteur, Hiérarchie",
+        place: "Inspecteur, Objets",
         mcp: tools(&["duplicate_entities"]),
     },
     EditorAction {
         label: "Poser dessous",
-        place: "Inspecteur, Hiérarchie (Fin)",
+        place: "Inspecteur, Objets (Fin)",
         mcp: tools(&["drop_entities"]),
     },
     EditorAction {
         label: "(Ctrl ou Maj + clic, cadre, Ctrl+A) sélection multiple",
-        place: "Viewport, Hiérarchie",
+        place: "Scène, Objets",
         mcp: tools(&["select_entities", "get_selection"]),
     },
     EditorAction {
         label: "(glisser) déplacer, tourner, redimensionner la sélection",
-        place: "Viewport",
+        place: "Scène",
         mcp: tools(&["move_entities"]),
     },
     EditorAction {
         label: "(glisser un asset) poser dans la scène",
-        place: "Assets, Viewport",
+        place: "Fichiers, Scène",
         mcp: tools(&["place_assets"]),
     },
     EditorAction {
         label: "(recherche) assets",
-        place: "Assets",
+        place: "Fichiers",
         mcp: tools(&["search_assets"]),
     },
     EditorAction {
@@ -265,25 +265,25 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "barre d'outils",
         mcp: tools(&["stop_multiplayer"]),
     },
-    // Hiérarchie > Autre (phase 108)
+    // Objets > Autres (phase 108)
     EditorAction {
         label: "Carré 2D",
-        place: "Hiérarchie > Autre",
+        place: "Objets > Autres",
         mcp: tools(&["create_entity"]),
     },
     EditorAction {
         label: "Cube 3D",
-        place: "Hiérarchie > Autre",
+        place: "Objets > Autres",
         mcp: tools(&["create_entity"]),
     },
     EditorAction {
         label: "Texte à l'écran",
-        place: "Hiérarchie > Autre",
+        place: "Objets > Autres",
         mcp: tools(&["create_entity"]),
     },
     EditorAction {
         label: "Lumière",
-        place: "Hiérarchie > Autre",
+        place: "Objets > Autres",
         mcp: tools(&["create_entity"]),
     },
     // Menu Fichier
@@ -361,26 +361,31 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["redo"]),
     },
     EditorAction {
-        label: "Supprimer l'entité",
+        label: "Supprimer l'objet",
         place: "Édition",
         mcp: tools(&["delete_entity"]),
     },
     EditorAction {
         label: "Supprimer",
-        place: "Hiérarchie",
+        place: "Objets",
         mcp: tools(&["delete_entity"]),
     },
     EditorAction {
         label: "glisser une entité sur une autre : l'attacher",
-        place: "Hiérarchie",
+        place: "Objets",
         mcp: tools(&["attach_entity", "get_hierarchy"]),
     },
     EditorAction {
         label: "Détacher",
-        place: "Hiérarchie, clic droit",
+        place: "Objets, clic droit",
         mcp: tools(&["detach_entity"]),
     },
     // Menu Affichage
+    EditorAction {
+        label: "Montrer les collisions",
+        place: "Affichage",
+        mcp: Mcp::UiOnly("disposition : montre ou cache les formes de collision dans la vue"),
+    },
     EditorAction {
         label: "Cadrer la scène",
         place: "Affichage",
@@ -424,9 +429,39 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Paramètres > IA",
         mcp: Mcp::UiOnly("sécurité : seul l'utilisateur change la configuration MCP"),
     },
+    EditorAction {
+        label: "Affichage…",
+        place: "Paramètres",
+        mcp: Mcp::UiOnly("disposition : thème, taille et animations de l'éditeur de la personne"),
+    },
+    EditorAction {
+        label: "Thème, taille et animations…",
+        place: "Affichage",
+        mcp: Mcp::UiOnly("disposition : thème, taille et animations de l'éditeur de la personne"),
+    },
+    EditorAction {
+        label: "Accueil",
+        place: "Barre de menus",
+        mcp: tools(&["list_project_templates", "list_projects", "list_examples"]),
+    },
+    EditorAction {
+        label: "Tous les exemples",
+        place: "Écran d'accueil",
+        mcp: tools(&["list_examples"]),
+    },
+    EditorAction {
+        label: "Copier le chemin",
+        place: "Fichiers, clic droit",
+        mcp: tools(&["search_assets"]),
+    },
+    EditorAction {
+        label: "Retirer le composant",
+        place: "Inspecteur",
+        mcp: tools(&["remove_component"]),
+    },
     // Barre d'outils
     EditorAction {
-        label: "Play",
+        label: "(libellé calculé) Jouer / Reprendre",
         place: "barre d'outils",
         mcp: tools(&["run"]),
     },
@@ -436,32 +471,32 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["pause"]),
     },
     EditorAction {
-        label: "Step",
+        label: "Un pas",
         place: "barre d'outils",
         mcp: tools(&["step"]),
     },
     EditorAction {
-        label: "Stop",
-        place: "barre d'outils",
-        mcp: tools(&["stop"]),
+        label: "Arrêter",
+        place: "barre d'outils, Inspecteur (Chaleur et feu)",
+        mcp: tools(&["stop", "heat_object"]),
     },
     EditorAction {
-        label: "(libellé calculé) Build / Build…",
+        label: "Jeu pour ordinateur",
         place: "barre d'outils",
         mcp: tools(&["build_game", "build_status"]),
     },
     EditorAction {
-        label: "Build web",
-        place: "Barre d'outils (phase 38, version navigateur)",
+        label: "Jeu pour navigateur",
+        place: "Barre d'outils > Exporter (phase 38, version navigateur)",
         mcp: tools(&["build_game"]),
     },
     EditorAction {
-        label: "Build Android",
-        place: "Barre d'outils (phase 147, téléphones)",
+        label: "Jeu pour Android",
+        place: "Barre d'outils > Exporter (phase 147, téléphones)",
         mcp: tools(&["build_game"]),
     },
     EditorAction {
-        label: "(libellé calculé) Déployer / Déployer…",
+        label: "Mettre le serveur en ligne…",
         place: "barre d'outils",
         mcp: tools(&["deploy_server", "deploy_status"]),
     },
@@ -497,70 +532,70 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Joueurs et plantages",
         mcp: tools(&["creator_crash_fixed"]),
     },
-    // Hiérarchie
+    // Objets
     EditorAction {
-        label: "+ Entité",
-        place: "Hiérarchie",
+        label: "Ajouter",
+        place: "Objets",
         mcp: tools(&["create_entity"]),
     },
     EditorAction {
         label: "Cuve d'eau",
-        place: "Hiérarchie",
+        place: "Objets",
         mcp: tools(&["liquid_tank"]),
     },
     EditorAction {
         label: "Étendue d'eau",
-        place: "Hiérarchie",
+        place: "Objets",
         mcp: tools(&["liquid_surface"]),
     },
     EditorAction {
         label: "Eau qui coule",
-        place: "Hiérarchie",
+        place: "Objets",
         mcp: tools(&["liquid_flow"]),
     },
     EditorAction {
         label: "Source d'eau",
-        place: "Hiérarchie",
+        place: "Objets",
         mcp: tools(&["liquid_source"]),
     },
     EditorAction {
         label: "Vanne",
-        place: "Hiérarchie",
+        place: "Objets",
         mcp: tools(&["liquid_gate"]),
     },
     EditorAction {
         label: "Air d'une pièce, Réservoir d'air comprimé, Ballon d'hélium",
-        place: "Hiérarchie",
+        place: "Objets",
         mcp: tools(&["gas_volume"]),
     },
     EditorAction {
         label: "Vérin",
-        place: "Hiérarchie",
+        place: "Objets",
         mcp: tools(&["gas_piston"]),
     },
     EditorAction {
         label: "Objet cassable",
-        place: "Hiérarchie",
+        place: "Objets",
         mcp: tools(&["destruction_object"]),
     },
     EditorAction {
         label: "Objet mou",
-        place: "Hiérarchie",
+        place: "Objets",
         mcp: tools(&["soft_body"]),
     },
     EditorAction {
         label: "Ventilateur, Tornade",
-        place: "Hiérarchie",
+        place: "Objets",
         mcp: tools(&["wind_source"]),
     },
     EditorAction {
         label: "Drapeau",
-        place: "Hiérarchie",
+        place: "Objets",
         mcp: tools(&["wind_cloth"]),
     },
     EditorAction {
         label: "(clic) sélectionner une entité",
-        place: "Hiérarchie, Viewport",
+        place: "Objets, Scène",
         mcp: tools(&["select_entity", "query_entities"]),
     },
     // Inspecteur
@@ -651,12 +686,12 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
     },
     EditorAction {
         label: "Tout remettre en place",
-        place: "Hiérarchie",
+        place: "Objets",
         mcp: tools(&["structure_object"]),
     },
     EditorAction {
         label: "Déblayer les débris",
-        place: "Hiérarchie",
+        place: "Objets",
         mcp: tools(&["debris_clear"]),
     },
     EditorAction {
@@ -725,18 +760,13 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["heat_object", "heat_state"]),
     },
     EditorAction {
-        label: "Arrêter",
-        place: "Inspecteur (Chaleur et feu)",
-        mcp: tools(&["heat_object"]),
-    },
-    EditorAction {
         label: "Aimant",
-        place: "Hiérarchie",
+        place: "Objets",
         mcp: tools(&["electric_magnet"]),
     },
     EditorAction {
         label: "Foudre",
-        place: "Hiérarchie",
+        place: "Objets",
         mcp: tools(&["electric_strike"]),
     },
     EditorAction {
@@ -770,7 +800,7 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["remove_component"]),
     },
     EditorAction {
-        label: "(menu) + Ajouter un composant",
+        label: "+ Ajouter un composant",
         place: "Inspecteur",
         mcp: tools(&["set_component"]),
     },
@@ -781,7 +811,7 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
     },
     EditorAction {
         label: "(glisser) position, rotation, taille",
-        place: "Inspecteur, Viewport",
+        place: "Inspecteur, Scène",
         mcp: tools(&["set_component"]),
     },
     // Phase 74 : onglet « Alliage » (couches des matériaux)
@@ -807,7 +837,7 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
     },
     // Phase 57 : palette, raccourcis, outils du viewport
     EditorAction {
-        label: "Dupliquer l'entité",
+        label: "Dupliquer l'objet",
         place: "Édition, palette (Ctrl+D)",
         mcp: tools(&["get_component", "create_entity"]),
     },
@@ -828,7 +858,7 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
     },
     EditorAction {
         label: "(outils Q / W / E / R, flèches) déplacer, tourner, redimensionner",
-        place: "Barre d'outils, Viewport",
+        place: "Barre d'outils, Scène",
         mcp: tools(&["set_component"]),
     },
     EditorAction {
@@ -876,18 +906,18 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
     // Assets
     EditorAction {
         label: "(double-clic) ouvrir une scène",
-        place: "Assets",
+        place: "Fichiers",
         mcp: tools(&["load_scene"]),
     },
     EditorAction {
         label: "(double-clic) ouvrir un sprite",
-        place: "Assets",
+        place: "Fichiers",
         mcp: tools(&["sprite_preview"]),
     },
     // Viewport
     EditorAction {
         label: "(molette, clic droit) zoomer, déplacer la vue",
-        place: "Viewport",
+        place: "Scène",
         mcp: tools(&["screenshot"]),
     },
     // Pixel art

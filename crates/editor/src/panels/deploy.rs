@@ -24,21 +24,21 @@ pub struct DeployWindow {
 
 fn phase_badge(phase: DeployPhase) -> (&'static str, Color32) {
     match phase {
-        DeployPhase::Idle => ("aucun déploiement", color::MUTED),
-        DeployPhase::Running => ("en cours", color::WARN),
-        DeployPhase::Online => ("en ligne", color::OK),
-        DeployPhase::Planned => ("simulation", color::MUTED),
-        DeployPhase::Failed => ("échec", color::ERROR),
+        DeployPhase::Idle => ("aucun déploiement", color::muted()),
+        DeployPhase::Running => ("en cours", color::warn()),
+        DeployPhase::Online => ("en ligne", color::ok()),
+        DeployPhase::Planned => ("simulation", color::muted()),
+        DeployPhase::Failed => ("échec", color::error()),
     }
 }
 
 fn step_icon(state: StepState) -> (&'static str, Color32) {
     match state {
-        StepState::Pending => ("○", color::MUTED),
-        StepState::Running => ("✱", color::WARN),
-        StepState::Done => ("✓", color::OK),
-        StepState::Failed => ("✗", color::ERROR),
-        StepState::Skipped => ("–", color::MUTED),
+        StepState::Pending => ("○", color::muted()),
+        StepState::Running => ("✱", color::warn()),
+        StepState::Done => ("✓", color::ok()),
+        StepState::Failed => ("✗", color::error()),
+        StepState::Skipped => ("–", color::muted()),
     }
 }
 
@@ -128,12 +128,12 @@ impl DeployWindow {
                 "Docker : image du serveur, conteneur relancé seul, port UDP publié, \
                  vérifié par un vrai handshake réseau. Sauvegardes S3 : variables SE_S3_*.",
             )
-            .color(color::MUTED)
+            .color(color::muted())
             .small(),
         );
         ui.add_space(8.0);
         let Some(status) = status else {
-            ui.label(RichText::new("Aucun déploiement lancé.").color(color::MUTED));
+            ui.label(RichText::new("Aucun déploiement lancé.").color(color::muted()));
             return;
         };
         theme::section(ui, "État");
@@ -145,24 +145,24 @@ impl DeployWindow {
                 ui.label(
                     RichText::new(format!("UDP {addr}"))
                         .monospace()
-                        .color(color::OK),
+                        .color(color::ok()),
                 );
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(
                     RichText::new(format!("{:.1} s", status.seconds))
                         .monospace()
-                        .color(color::MUTED),
+                        .color(color::muted()),
                 );
             });
         });
         if let Some(e) = &status.error {
-            ui.label(RichText::new(e).color(color::ERROR));
+            ui.label(RichText::new(e).color(color::error()));
         }
         ui.add_space(4.0);
         egui::Frame::new()
-            .fill(color::PANEL_HEADER)
-            .stroke(Stroke::new(1.0, color::BORDER))
+            .fill(color::panel_header())
+            .stroke(Stroke::new(1.0, color::border()))
             .corner_radius(CornerRadius::same(theme::CONTROL_RADIUS))
             .inner_margin(Margin::same(8))
             .show(ui, |ui| {
@@ -179,7 +179,7 @@ impl DeployWindow {
                             } else {
                                 format!("{:.1} s", step.seconds)
                             };
-                            ui.label(RichText::new(secs).monospace().color(color::MUTED));
+                            ui.label(RichText::new(secs).monospace().color(color::muted()));
                             ui.end_row();
                         }
                     });

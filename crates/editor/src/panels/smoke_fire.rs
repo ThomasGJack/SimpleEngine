@@ -125,7 +125,7 @@ impl Viewer<'_> {
             self.create_fire(text);
         }
         if !self.ui_state.particles.fire.message.is_empty() {
-            ui.label(RichText::new(&self.ui_state.particles.fire.message).color(color::WARN));
+            ui.label(RichText::new(&self.ui_state.particles.fire.message).color(color::warn()));
         }
         let current = self.state.selected.and_then(|id| {
             let e = self.state.entity(id)?;

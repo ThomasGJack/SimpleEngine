@@ -54,7 +54,7 @@ impl Viewer<'_> {
             }
             if found.len() != found.len().min(SHOWN) || found.is_empty() {
                 let text = format!("{} matériau(x) trouvé(s)", found.len());
-                ui.label(RichText::new(text).small().color(color::MUTED));
+                ui.label(RichText::new(text).small().color(color::muted()));
             }
         }
         if let Some(wanted) = wanted {
@@ -86,7 +86,7 @@ impl Viewer<'_> {
 fn current_ui(ui: &mut Ui, library: &Library, current: &RealMaterial) -> Option<RealMaterial> {
     let Ok(material) = library.material(&current.material) else {
         let text = format!("« {} » n'est plus dans la bibliothèque", current.material);
-        ui.label(RichText::new(text).color(color::MUTED));
+        ui.label(RichText::new(text).color(color::muted()));
         return None;
     };
     let mut next = current.clone();

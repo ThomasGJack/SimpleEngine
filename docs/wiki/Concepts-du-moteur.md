@@ -25,7 +25,7 @@ Créer une entité, changer un composant, écrire un fichier : chaque modificati
 
 - Dans l'éditeur, **Ctrl+Z** annule aussi ce qu'a fait l'IA.
 - Le **Journal IA** garde la liste des appels de l'IA, avec leurs paramètres et leur résultat.
-- Pendant une partie, les scripts modifient le jeu des dizaines de fois par seconde. Ces changements ne vont pas dans l'historique : le bouton **Stop** remet la scène comme elle était avant **Play**.
+- Pendant une partie, les scripts modifient le jeu des dizaines de fois par seconde. Ces changements ne vont pas dans l'historique : le bouton **Arrêter** remet la scène comme elle était avant **Jouer**.
 
 ## 3. Un temps découpé en ticks
 

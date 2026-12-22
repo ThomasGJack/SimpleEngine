@@ -32,7 +32,7 @@ Vérifie aussi la licence des images, sons et modèles que tu n'as pas faits toi
 
 ## Construire ton jeu
 
-Dans l'éditeur, clique sur **Build** (Ctrl+B). Le résultat est dans `dist`, dans le dossier de ton projet : le programme du jeu, sans éditeur ni accès pour une IA, et tes fichiers réunis dans `data.sepak`. Il se lance sur un PC où rien d'autre n'est installé.
+Dans l'éditeur, clique sur **Exporter → Jeu pour ordinateur** (Ctrl+B). Le résultat est dans `dist`, dans le dossier de ton projet : le programme du jeu, sans éditeur ni accès pour une IA, et tes fichiers réunis dans `data.sepak`. Il se lance sur un PC où rien d'autre n'est installé.
 
 Le build est fait pour ton système. Pour les autres, voir [Plateformes](Plateformes).
 
@@ -76,7 +76,7 @@ Le moteur sait utiliser les succès, les sauvegardes Steam Cloud et l'overlay. L
 ## Android
 
 1. Choisis l'identifiant de ton application avant la première publication, car il ne change plus ensuite : voir [les réglages du téléphone](Formats-de-fichiers#téléphone).
-2. Clique sur **Build Android**. Le fichier `.apk` est dans `dist/android/game`. Depuis les sources du moteur, il faut le NDK d'Android ; un moteur installé contient déjà le nécessaire.
+2. Clique sur **Exporter → Jeu pour Android**. Le fichier `.apk` est dans `dist/android/game`. Depuis les sources du moteur, il faut le NDK d'Android ; un moteur installé contient déjà le nécessaire.
 3. Copie le fichier sur ton téléphone et ouvre-le. Android demande d'autoriser l'installation depuis cette source.
 
 > [!IMPORTANT]

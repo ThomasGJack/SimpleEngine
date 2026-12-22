@@ -66,7 +66,7 @@ impl EditorUi {
                 match &self.compat.plan {
                     Some(Ok(plan)) => plan_ui(ui, plan, &mut action),
                     Some(Err(e)) => {
-                        ui.colored_label(color::MUTED, e);
+                        ui.colored_label(color::muted(), e);
                     }
                     None => {}
                 }
@@ -144,7 +144,7 @@ fn plan_ui(ui: &mut egui::Ui, plan: &UpgradePlan, action: &mut Option<Action>) {
                         ui.label(
                             RichText::new(format!("{line} − {before}"))
                                 .monospace()
-                                .color(color::MUTED),
+                                .color(color::muted()),
                         );
                         ui.label(RichText::new(format!("{line} + {after}")).monospace());
                     }

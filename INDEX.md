@@ -1412,7 +1412,7 @@ Se branche via `WindowRenderer::render_custom` / `OffscreenRenderer::render_cust
 | `selection` | `crates/editor/src/selection.rs` | `EditorState::{selection, select, select_more, toggle_selected, select_everything, delete_selected, duplicate_selected, duplicate, group, ungroup, execute_all}` | Phase 145 : sélection multiple, copies, groupes, réglage de plusieurs objets |
 | `placing` | `crates/editor/src/placing.rs` | `Snap`, `AssetKind`, `library`, `matches`, `EditorState::{set_down, drop_down, place}` | Phase 145 : aimant, rayon contre les triangles, poser un asset au sol, sur un objet ou contre un mur |
 | `moving` | `crates/editor/src/moving.rs` | `Change`, `EditorState::{grip, preview, put, release, change_places}` | Phase 145 : déplacer, tourner et redimensionner la sélection en un seul geste annulable |
-| `panels::assets` | `crates/editor/src/panels/assets.rs` | (interne) | Phase 145 : panneau Assets (recherche, genres, glisser dans la scène) |
+| `panels::assets` | `crates/editor/src/panels/assets.rs` | (interne) | Phase 145 : panneau Fichiers en tuiles avec vignettes (recherche, genres, glisser dans la scène) |
 | `panels::scene2d` | `crates/editor/src/panels/scene2d.rs` | (interne) | Phase 145 : vue 2D : cadre de sélection, déplacement, dépôt d'assets |
 | `orbit` | `crates/editor/src/orbit.rs` | `Orbit` (`ray`, `project`, `on_plane`) | Phase 108 : caméra orbitale de la vue 3D |
 | `panels::scene3d` | `crates/editor/src/panels/scene3d.rs` | (interne) | Phase 108 : vue 3D : orbite, translation, zoom, sélection, déplacement (Maj : hauteur), rotation, échelle ; phase 145 : cadre de sélection, dépôt d'assets, copie avec Alt |
@@ -1431,7 +1431,14 @@ Se branche via `WindowRenderer::render_custom` / `OffscreenRenderer::render_cust
 | `gfx` | `crates/editor/src/gfx.rs` | `Gfx` (`open_window`), `WindowGfx` (`resize`, `paint`) | GPU partagé ; chaque fenêtre (principale ou panneau détaché, phase 57) a sa surface wgpu, son contexte egui-winit et son rendu egui-wgpu |
 | `actions` | `crates/editor/src/actions.rs` | `EDITOR_ACTIONS`, `EditorAction`, `Mcp` (`Tools`, `UiOnly`), `action_for`, `normalize_label` | Phase 42 : chaque action de l'éditeur et son outil MCP ; **ajouter un bouton = ajouter sa ligne ici** |
 | `mcp_tools` | `crates/editor/src/mcp_tools.rs` | `editor_tool_defs` | Phase 42 : outils propres à l'éditeur `stop`, `select_entity`, `focus_view` (`EditorState::focus_request`), `clear_console`, phase 58 : `collab_host`, `collab_join` (`kind` human / ai), `collab_status`, `collab_leave` ; `run_tool` passe aussi par ces outils ; `run`/`step` par MCP mémorisent la scène comme Play ; phase 145 : `select_entities`, `get_selection`, `search_assets`, `place_assets`, `duplicate_entities`, `move_entities`, `drop_entities`, `group_entities`, `ungroup_entities`, `set_snap` |
-| `theme` | `crates/editor/src/theme.rs` | `color::*`, `apply`, `panel_frame`, `section`, `pill`, `accent_button` | Thème « Forge Doux » (polices Manrope + JetBrains Mono, `crates/editor/assets/fonts`, licence OFL) |
+| `theme` | `crates/editor/src/theme.rs` | `color::*` (fonctions, selon le thème), `Palette` (`DARK`, `LIGHT`), `apply`, `follow`, `bold`, `shadow`, `panel_frame`, `section`, `pill`, `accent_button` | Thèmes sombre « Forge Doux » et clair, fondu de l'un à l'autre (polices Manrope + JetBrains Mono, `crates/editor/assets/fonts/`) |
+| `prefs` | `crates/editor/src/prefs.rs` | `Prefs` (`file`, `load`, `save`, `light`), `Look`, `ZOOM` | Affichage de la personne : thème, simple ou complet, animations, taille (`affichage.json`) |
+| `icons` | `crates/editor/src/icons.rs` | `Icon`, `paint`, `show` | Icônes vectorielles de l'éditeur |
+| `fx` | `crates/editor/src/fx.rs` | `icon_button`, `icon_toggle`, `icon_text_button`, `primary_button`, `segments`, `search_field`, `empty_state`, `appear`, `glow`, `embers`, `live_frame`, `toasts` | Boutons, animations et effets communs à tous les panneaux |
+| `names` | `crates/editor/src/names.rs` | `COMPONENTS`, `Family`, `title`, `icon`, `family`, `field` | Noms compréhensibles des composants et de leurs réglages. Nouveau composant : ajouter sa ligne |
+| `thumbs` | `crates/editor/src/thumbs.rs` | `Thumbs` (`get`, `refresh`), `draw_model` | Vignettes des modèles et des images, calculées par le processeur |
+| `panels::bar` | `crates/editor/src/panels/bar.rs` | (interne) | Menus, barre d'outils, barre d'état, fenêtre « Paramètres d'affichage », messages à l'écran |
+| `panels::fields` | `crates/editor/src/panels/fields.rs` | (interne) `Viewer::auto_fields` | Champs de l'inspecteur déduits de la valeur d'un composant |
 
 Validation phase 145 : `crates/editor/tests/construire.rs` (outils MCP), parcours `piece-meublee` et `selection-multiple`.
 

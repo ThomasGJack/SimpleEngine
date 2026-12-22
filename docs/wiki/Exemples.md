@@ -10,7 +10,7 @@ Le moteur est livré avec quatre modèles de projet et huit exemples. Ce sont de
 
 Si un projet est déjà ouvert, l'écran d'accueil revient par **Fichier**, **Nouveau projet ou ouvrir…**.
 
-Clique ensuite sur **Play** et place la souris sur la vue. Pour un jeu en ligne, clique plutôt sur **Jouer à plusieurs**. Les touches sont données pour un clavier AZERTY ; sur un clavier QWERTY, ZQSD devient WASD.
+Clique ensuite sur **Jouer** et place la souris sur la vue. Pour un jeu en ligne, clique plutôt sur **Jouer à plusieurs**. Les touches sont données pour un clavier AZERTY ; sur un clavier QWERTY, ZQSD devient WASD.
 
 ## Lequel choisir
 
@@ -110,7 +110,7 @@ Un jeu du loup en ligne : le loup est rouge, et chaque seconde passée sans l'ê
 
 Deux cents habitants vont manger, dormir et se retrouver selon leurs besoins. Une mini IA, un très petit cerveau entraîné à l'avance, choisit pour chacun. On ne joue pas : on regarde. À l'image, les habitants sont des points de couleur et les lieux des carrés.
 
-Le village se peuple dans le jeu compilé : clique sur **Build**, puis lance le jeu depuis son dossier. **Guide** : [Créer sa première mini IA](Creer-sa-premiere-mini-IA).
+Le village se peuple dans le jeu compilé : clique sur **Exporter → Jeu pour ordinateur**, puis lance le jeu depuis son dossier. **Guide** : [Créer sa première mini IA](Creer-sa-premiere-mini-IA).
 
 ## Lire le code sans rien installer
 
