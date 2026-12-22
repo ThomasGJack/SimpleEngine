@@ -7,6 +7,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Feuille de route 3 ouverte, avec la phase 178 : créateur d'arbres.** Un arbre détaillé à partir d'une phrase, comme « un vieux sapin enneigé ». Rien n'est encore codé.
 - **Conducteur et passagers à leur place.** Dans une voiture, sur une moto, à cheval ou aux commandes d'un avion, chacun est assis selon le siège et la hauteur du toit : tête dans l'habitacle, mains sur le volant qui tourne, pieds au plancher, quelle que soit sa taille. On monte et on descend par la portière, qui s'ouvre et se referme. Un gros choc éjecte et le corps tombe par la physique, puis se relève. Tous les joueurs voient la même chose. Rien à régler ; `vehicle_cabin` (IA) ou `cabin` dans le `.sevehicle` ajuste sièges, volant, toit et force d'éjection pour un modèle particulier.
 - **Les modèles Blender gardent toutes leurs textures.** Relief, rugosité, métal, occlusion, émission, couleurs de sommets, vernis, verre et découpe d'un `.glb` s'affichent, sur les objets, les véhicules et les personnages animés, dans l'éditeur, le jeu et les reflets. Avant, seule l'image de couleur était lue. Rien à régler : réexporter le modèle suffit. Les textures JPEG sont acceptées.
 - **Savoir ce qu'un modèle perd.** Ce que le moteur n'affiche pas (velouté, irisation…) est dit une fois dans la console, et `inspect_model` liste les cartes de chaque matière avec ses avertissements.
