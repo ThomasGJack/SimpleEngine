@@ -493,6 +493,8 @@ fn default_component(name: &str) -> Value {
         "Collider" => json!({"shape": {"box": {"half_extents": [0.5, 0.5]}}}),
         "Collider3d" => json!({"shape": {"box": {"half_extents": [0.5, 0.5, 0.5]}}}),
         "CraftingStation" => json!({"kind": "établi"}),
+        "Health" => json!({"current": 100, "max": 100}),
+        "Weapon" => json!({"damage": 25, "range": 30, "cooldown_ticks": 4, "ammo": 30}),
         "Creature" => json!({"kind": "loup", "health": 50}),
         "CreatureSpawner" => json!({"creature": "loup", "max": 3, "every": 30}),
         "Crop" => json!({"kind": "blé", "growth": 0}),
