@@ -1149,6 +1149,7 @@ Test à 1000 joueurs sur le PC fixe, optimisé, 5 passes avant et 5 après en al
 | Sujet | Décision | Raison |
 |---|---|---|
 | Perte du GPU | Tout le rendu est recréé (périphérique, textures, modèles, écrans) à partir de l'ECS et des assets ; aucun état de jeu ne vit sur la carte graphique | Rien à sauvegarder avant la perte, qui arrive sans prévenir |
+| Pilote pendant la reprise | Gardé chargé jusqu'à la réouverture, puis relu du disque si elle échoue | Sans shader à compiler, une scène 2D mettait 9,8 s à revenir sur une machine chargée, contre 0,1 s de travail pour le moteur |
 | Essai de la reprise | Outil MCP `test_gpu_loss`, qui détruit vraiment le périphérique | Une reprise jamais essayée ne marche pas le jour où elle sert |
 | Pipelines | Créés avant la première image continue pour la qualité choisie et pour le dernier palier de la qualité automatique ; toute création passe par `three/pipelines.rs`, qui la compte | Une compilation en pleine partie fige l'image ; le compteur rend l'oubli visible dans un test |
 | `renderer.rs` | Découpé en modules d'un même dossier, sans changer le contenu des fonctions | Plusieurs phases peuvent y travailler en même temps |
