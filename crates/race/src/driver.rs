@@ -221,11 +221,20 @@ pub fn drive(
         .min_by(|a, b| a.ahead.total_cmp(&b.ahead));
     if let Some(o) = blocker {
         let sides = [o.lateral - gap, o.lateral + gap];
+        // Derrière un arrêté, une voiture arrêtée plus loin en arrière ne gêne pas : sinon
+        // tout le peloton attend celui qui ne démarre pas.
+        let halted = v < 3.0 && o.speed < 1.0;
+        let clear_behind = |x: &Traffic| halted && x.speed < 1.0 && x.ahead < -car.length - 0.5;
         let free = |side: f32| {
             side.abs() <= room
                 && !others
                     .iter()
-                    .any(|x| x.ahead.abs() < 10.0 && x != o && (x.lateral - side).abs() < car.width)
+                    .any(|x| {
+                        x.ahead.abs() < 10.0
+                            && x != o
+                            && (x.lateral - side).abs() < car.width
+                            && !clear_behind(x)
+                    })
         };
         let best = sides
             .into_iter()
