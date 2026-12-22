@@ -11,8 +11,8 @@ use se_matter::Library;
 
 use super::world::WorldRub;
 use super::{
-    BodySpec, Burst, RATE, Rendered, RubKind, WorldSound, WorldSoundKind, blast, scrape, shatter,
-    strike,
+    BodySpec, Burst, RATE, Rendered, RubKind, WorldSound, WorldSoundKind, blast, hiss, scrape,
+    shatter, strike,
 };
 use crate::acoustics::{Acoustics, HearOptions, Listener, Source};
 use crate::engine::pcm;
@@ -326,7 +326,8 @@ impl ContactVoices {
             let source = source(l.rub.position, l.level, l.volume);
             // Plus vite, les mêmes aspérités passent plus souvent.
             let base = 2.0_f32.powf(step_of(l.rub.speed) as f32 / 2.0);
-            let pitch = (l.rub.speed.max(1e-3) / base).powf(0.3).clamp(0.8, 1.25);
+            let power = if l.rub.jet { 1.0 } else { 0.3 };
+            let pitch = (l.rub.speed.max(1e-3) / base).powf(power).clamp(0.8, 1.25);
             if let Some(voice) = l.voice {
                 engine.move_voice(voice, &hear(&source, l.detour), dt, false);
                 engine.set_voice_pitch(voice, pitch);
@@ -347,7 +348,7 @@ impl ContactVoices {
     fn follow(&mut self, rub: &WorldRub, library: &Library, volume: f32) {
         // Garder le son en cours tant que la vitesse n'a pas changé d'une octave.
         if let Some(l) = self.loops.get_mut(&rub.key)
-            && l.rub.rolling == rub.rolling
+            && (l.rub.rolling, l.rub.jet) == (rub.rolling, rub.jet)
             && (step_of(rub.speed) - step_of(l.rub.speed)).abs() < 2
         {
             let speed = l.rub.speed;
@@ -361,16 +362,25 @@ impl ContactVoices {
         }
         let step = step_of(rub.speed);
         let kind = RubKind::of(rub.rolling);
-        let Some(sound) = key(&rub.bodies, library, (step, kind, "rub")) else {
+        let sound = if rub.jet {
+            let mut hasher = DefaultHasher::new();
+            ("jet", step).hash(&mut hasher);
+            Some(hasher.finish())
+        } else {
+            key(&rub.bodies, library, (step, kind, "rub"))
+        };
+        let Some(sound) = sound else {
             return;
         };
         if self.cached(sound).is_none() && !self.pending.contains_key(&sound) {
-            let [Some(a), Some(b)] = [0, 1].map(|i: usize| rub.bodies[i].body(library)) else {
-                return;
-            };
             let speed = 2.0_f32.powf(step as f32 / 2.0);
-            let force = rub.force;
-            let make = move || scrape(&a, &b, kind, speed, force, 7).render();
+            let bodies = [0, 1].map(|i: usize| rub.bodies[i].body(library));
+            let (jet, level, force) = (rub.jet, rub.level, rub.force);
+            let make = move || match bodies {
+                _ if jet => hiss(speed, level, 7),
+                [Some(a), Some(b)] => scrape(&a, &b, kind, speed, force, 7).render(),
+                _ => silence(),
+            };
             let (sender, _) = self.workshop.get_or_insert_with(channel);
             let sender = sender.clone();
             let work = std::thread::Builder::new()
@@ -383,7 +393,7 @@ impl ContactVoices {
                 self.pending.insert(sound, ());
             } else {
                 // Pas de fil d'exécution (navigateur) : calcul sur place.
-                self.keep(sound, make_here(&rub.bodies, library, kind, speed, force));
+                self.keep(sound, make());
             }
         }
         // L'ancienne boucle s'éteint d'elle-même, sous une clé qui ne sera plus suivie.
@@ -419,18 +429,9 @@ impl ContactVoices {
     }
 }
 
-fn make_here(
-    bodies: &[BodySpec; 2],
-    library: &Library,
-    kind: RubKind,
-    speed: f32,
-    force: f32,
-) -> Rendered {
-    match [0, 1].map(|i: usize| bodies[i].body(library)) {
-        [Some(a), Some(b)] => scrape(&a, &b, kind, speed, force, 7).render(),
-        _ => Rendered {
-            samples: vec![0.0; 480],
-            level: 0.0,
-        },
+fn silence() -> Rendered {
+    Rendered {
+        samples: vec![0.0; 480],
+        level: 0.0,
     }
 }
