@@ -114,6 +114,14 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
   - Outils MCP : `system_list`, `system_enable`, `test_panic`, `upgrade_files`, `session_record`, `session_stop`, `session_replay`.
   - Les signaux, les minuteries des scripts globaux, la gravité changée par un script et les tirages de `nav` font partie de la partie rejouable.
 - **Matériaux réels (phase 152).** Une bibliothèque unique, `se_matter`, pour le poids, le frottement, le rebond, le son et l'aspect : les 118 éléments et plus de 600 matériaux, chaque valeur avec son unité, sa marge et sa source ; ce qui n'a jamais été mesuré reste « inconnu ». Dans l'inspecteur, par Luau (`material.apply`) ou par MCP (`matter_apply`), choisir « acier », « chêne » ou « verre » règle tout d'un coup, en une seule étape annulable. La couleur de l'or, du cuivre et de l'aluminium est calculée depuis leur indice optique. Un jeu ou un mod ajoute ses matériaux dans `materials/*.semat` (`matter_define`).
+- **Phase 158 — vent réel.**
+  - Le vent est un champ calculé au serveur, identique pour tous les joueurs : il forcit avec la hauteur, souffle par rafales, contourne murs, immeubles et collines, accélère dans les rues et entre par les ouvertures.
+  - Il pousse les objets selon leur forme et leur poids, sans réglage : en tempête un carton vide s'envole et une caisse pleine reste. Les bateaux et les avions dérivent.
+  - Herbe, arbres, pluie, neige, particules, vêtements et drapeaux penchent du même côté, sous la même rafale.
+  - Nouveau composant `WindCloth` : drapeau, rideau ou voile simulés. Nouveau composant `WindSource` : ventilateur, souffle d'hélicoptère, tornade.
+  - Il s'entend : souffle, sifflement près des constructions, feuillage ; moins fort à l'abri.
+  - Outils MCP `set_wind` (force de Beaufort, point cardinal, rafales, sorte de sol), `wind_source`, `wind_cloth`, `wind_state` ; API Luau `wind.*` ; section « Vent » de l'éditeur.
+  - Un vêtement simulé reste visible et juste à toute distance de l'origine et de la caméra.
 - **Phase 153 — liquides et gaz réels.**
   - 83 liquides et 25 gaz rejoignent la bibliothèque : eau douce, eau de mer, huiles, essence, alcools, lait, sang, miel, mercure, lave… avec densité, viscosité, tension de surface, gel, ébullition et optique, chaque valeur avec sa source.
   - Les objets flottent ou coulent selon leur vraie densité : la glace flotte avec 90 % de son volume sous l'eau, l'acier coule. La traînée vient de la densité et de la viscosité du liquide.

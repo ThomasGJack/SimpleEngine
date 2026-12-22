@@ -267,8 +267,7 @@ impl ClothSystem {
         slots: &[CharacterSlot],
         instances: &mut [se_render::ModelInstance],
         palette: &[Mat4],
-        dt: f32,
-        air: Option<(&se_wind::WindField, f64)>,
+        (dt, air): (f32, Option<(&se_wind::WindField, f64)>),
     ) {
         let mut seen = Vec::new();
         let owner = std::ptr::from_ref::<Renderer3d>(renderer) as usize;

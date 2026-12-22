@@ -898,6 +898,25 @@ Règle publique : [`compatibilite.md`](compatibilite.md).
 
 Limites connues, à reprendre par la phase indiquée : destruction et corps mous dans l'eau (119) ; ombres et caustiques dans le liquide (121) ; incandescence de la lave et changements d'état (154) ; poussée et pression des gaz (156) ; vagues, mélange et éclaboussures (161). Un objet mouillé prend le frottement « mouillé » même s'il sort de l'huile, et le tube de vidange ignore la tension de surface.
 
+## Vent réel (phase 158) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Transport | Le serveur n'envoie que les réglages, le tick et ce qui arrête le vent (`WindBlocker`) ; chaque client recalcule le même champ | Même rafale pour tous sans débit ; écart mesuré de 0,02 m/s au plus entre deux clients et le serveur |
+| Rafales | Turbulence figée transportée par le vent moyen (hypothèse de Taylor), énergie selon la rugosité du sol | Une fonction du lieu et du temps, sans état à synchroniser |
+| Abris | Modèle à bilan de masse (Sasaki 1970, Röckle 1990) : sillages, puis correction pour que l'air ne disparaisse nulle part ; calculé sur un fil à part quand le décor ou la direction change | Une vraie simulation de fluide ne tient pas dans 0,5 ms par tick ; un mur baisse le vent de plus de moitié et une rue l'accélère |
+| Traînée | `½ ρ C A v²` par axe de la forme de collision, coefficients de Hoerner ; formes quelconques par leur surface vue de chaque côté | 288 N mesurés pour 290 attendus sur 1 m² à 20 m/s |
+| Objets posés | Tant que rien ne change et que le frottement suffit, l'objet n'est pas repoussé | Une ville de 3 000 objets laisse dormir la physique |
+| Véhicules conduits | Vent moyen du lieu, sans rafales | Le conducteur prédit en avance sur le serveur : une rafale lue à deux instants différents ferait trembler l'image |
+| Drapeaux, vêtements | Simulés à l'écran par `se_cloth`, avec la force d'une plaque inclinée ; le battement est une onde de travers qui descend le vent | Une surface seule ne bat pas : son sillage n'est pas calculé. L'amplitude est donc approchée, pas prédite |
+| Fluides et vent | `se_liquid` ajoute sa force au lieu d'écraser celle des autres | Un bateau reçoit l'eau et le vent |
+| Son | Fabriqué par calcul : pression en `U³` (Curle), sifflement à la fréquence de Strouhal | Aucun fichier à fournir, et le son suit la rafale |
+| Dépendances | Aucune nouvelle | |
+
+Une « caisse légère » du critère est un carton vide de 1 m et 4,5 kg : à force 11, il est emporté sur plus de 100 m par petits bonds d'environ 15 cm. Une caisse de 8 kg glisse sans presque décoller.
+
+Limites connues : derrière un mur, l'air est calme au lieu de tourbillonner ; un objet mobile n'abrite pas ; la carte des abris s'arrête à 4 km ; les personnages ne sont pas poussés ; un tir instantané ne dévie pas ; les cheveux ne bougent pas ; les vagues et les nuages suivent le vent général ; un client n'abrite que derrière le décor qu'il a reçu ; seuls les 12 tissus les plus proches sont simulés à chaque image. Le feu (phase 154) lit `WindField::at`.
+
 ## Navigation à étages (phase 137)
 
 | Sujet | Décision | Pourquoi |

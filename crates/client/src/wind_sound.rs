@@ -42,11 +42,11 @@ fn looped(mut next: impl FnMut() -> f32) -> Vec<f32> {
     let (length, fade) = ((LOOP_SECONDS * RATE as f32) as usize, RATE as usize / 2);
     let raw: Vec<f32> = (0..length + fade).map(|_| next()).collect();
     let mut out: Vec<f32> = raw[fade..].to_vec();
-    for i in 0..fade {
+    for (i, before) in raw.iter().enumerate().take(fade) {
         let k = i as f32 / fade as f32;
         let at = length - fade + i;
         // Puissance constante : les deux bruits sont indépendants.
-        out[at] = out[at] * (1.0 - k).sqrt() + raw[i] * k.sqrt();
+        out[at] = out[at] * (1.0 - k).sqrt() + before * k.sqrt();
     }
     let peak = out.iter().fold(1e-6f32, |m, x| m.max(x.abs()));
     for x in &mut out {

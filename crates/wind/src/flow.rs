@@ -630,11 +630,11 @@ fn march(grid: &Grid, open: &[Vec<f32>; 3], heading: Vec2, z0: f32, boost: f32) 
         for k in 0..ny {
             line.clear();
             links.clear();
-            for c in 0..width {
+            for (c, &wake) in wakes.iter().enumerate().take(width) {
                 let at = index(s, c, k);
                 let y = grid.origin.y + (k as f32 + 0.5) * dy - ground(s, c);
                 line.push(share[at]);
-                links.push(open[cross_axis][at] * mixing(y.max(dy), wakes[c]) * travel / (h * h));
+                links.push(open[cross_axis][at] * mixing(y.max(dy), wake) * travel / (h * h));
             }
             diffuse(&mut line, &links, None, &mut work);
             for (c, v) in line.iter().enumerate() {

@@ -17,6 +17,7 @@ Fichiers racine : `README.md` (présentation), `LICENSE` (GNU GPL v3), `EXCEPTIO
 | `ecs` (paquet `se_ecs`) | Composants de base, sérialisation | 2, 17 | Phase 2 faite (`Transform`, `Sprite`, `Name`, registre) ; phase 17 : `Transform3d`, `Model3d`, `Camera3d`, `DirectionalLight` |
 | `matter` (paquet `se_matter`) | Matériaux réels et tableau périodique : une seule source pour la physique, la lumière, le son et la destruction | 152 | Phase 152 |
 | `liquid` (paquet `se_liquid`) | Liquides réels en jeu : flottaison, traînée, cuves, écoulement, objets mouillés | 153 | Phase 153 |
+| `wind` (paquet `se_wind`) | Vent réel : champ de vent identique pour tous, abris, rafales, sources locales, poussée des objets, son | 158 | Phase 158 |
 | `command` (paquet `se_command`) | Commandes, undo/redo, journal | 3 | Phase 3 faite (`Command`, `CommandHistory`, `Journal`, `EntityId`) |
 | `render` (paquet `se_render`) | wgpu, sprites, caméra, capture, 3D | 1, 17, 19 | Phase 1 faite (fenêtre, sprites, caméra 2D, filtrage, rendu hors écran) ; phase 17 : `.glb`, caméra perspective, PBR, ombres ; phase 19 : pipeline HDR, post-traitement, préréglages |
 | `script` (paquet `se_script`) | Luau, sandbox, hot reload | 4, 58 | Phase 4 faite (`ScriptHost`, composant `Script`, API `entity`/`world`/`log`) ; phase 58 : débogueur, auto-complétion, tests Luau ; phases 135 et 136 : événements, API décrite dans une seule table |
@@ -210,6 +211,24 @@ Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibli
 | `authoring` | `crates/liquid/src/authoring.rs` | `TankRequest`, `SurfaceRequest`, `Pour`, `OutletRequest`, `Plan`, `tank_command`, `surface_command`, `describe_state`, `describe_optics` | Commandes annulables communes au MCP, à Luau et à l'éditeur |
 
 Tests : `crates/liquid/tests/criterion.rs` (lois et critère), `crates/client/tests/liquid153.rs` (critère rejoué par MCP, avec captures).
+
+### wind (`se_wind`)
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `field` | `crates/wind/src/field.rs` | `WindField` (`at`, `mean_at`, `open_at`, `exposure`, `ground_at`, `reference`, `later`) | Phase 158 : ressource lue par tout ce qui veut connaître le vent en un point |
+| `gust`, `profile` | `crates/wind/src/gust.rs`, `profile.rs` | `gust_factor`, `height_factor` | Rafales figées dans l'air qui passe (Taylor), vent selon la hauteur et le sol |
+| `flow` | `crates/wind/src/flow.rs` | `FlowLimits` | Carte des abris : écoulement autour du décor immobile, calculé sur un fil à part |
+| `source` | `crates/wind/src/source.rs` | (interne) | Ventilateur, souffle d'hélicoptère, tornade |
+| `drag` | `crates/wind/src/drag.rs` | `Airfoil`, `AirPush`, `AIR_DENSITY` | Traînée, soulèvement et couple selon la forme de collision |
+| `system` | `crates/wind/src/system.rs` | `install_wind`, `wind_step`, `refresh_field`, `WindConfig`, `WindReport` | Système à pas fixe, avant la physique 3D |
+| `patch` | `crates/wind/src/patch.rs` | `WindPatch` | Vent autour de la caméra pour l'herbe, les arbres et la pluie |
+| `sound` | `crates/wind/src/sound.rs` | `WindSound`, `leaves_near`, `WindField::sound` | Souffle, sifflement et feuillage entendus en un point |
+| `authoring` | `crates/wind/src/authoring.rs` | `WindRequest`, `SourceRequest`, `ClothRequest`, `Plan`, `*_command`, `describe_at`, `describe_state` | Commandes annulables communes au MCP, à Luau et à l'éditeur |
+
+Composants : `WindSource`, `WindCloth`, `WindBlocker` dans `crates/ecs/src/wind.rs` ; `gusts` et `roughness` dans `Environment`. Image : `crates/client/src/flag_view.rs` (`FlagSystem`, `DisplayClock`), `crates/render/src/three/wind_map.rs` (`WindMap`), `ClothAir` dans `crates/cloth/src/params.rs`. Son : `crates/client/src/wind_sound.rs` (`WindVoices`), `AudioEngine::play_loop`, `set_voice_speed`. Véhicules : `crates/vehicle/src/wind.rs`, `Ground::wind`.
+
+Tests : `crates/wind/tests/criterion.rs` (lois ; coût d'une ville avec `--release -- --ignored`), `crates/client/tests/vent158.rs` (critère rejoué par MCP, avec captures), `crates/client/tests/vent158_reseau.rs` (deux clients, même rafale).
 
 ### zstd (`zstd`)
 

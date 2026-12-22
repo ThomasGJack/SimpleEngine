@@ -36,7 +36,7 @@ const SURE: f32 = 0.8;
 const STILL: f32 = 0.05;
 
 /// Réglages du vent.
-#[derive(Resource, Debug, Clone, Copy, PartialEq)]
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Default)]
 pub struct WindConfig {
     /// Taille des cartes d'abri.
     pub limits: FlowLimits,
@@ -44,16 +44,6 @@ pub struct WindConfig {
     pub mark_scenery: bool,
     /// Client : seules les entités marquées arrêtent le vent (il ne sait pas ce qui bouge).
     pub trust_marks: bool,
-}
-
-impl Default for WindConfig {
-    fn default() -> Self {
-        Self {
-            limits: FlowLimits::default(),
-            mark_scenery: false,
-            trust_marks: false,
-        }
-    }
 }
 
 /// Mesures du dernier tick.

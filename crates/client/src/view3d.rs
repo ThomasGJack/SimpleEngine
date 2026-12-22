@@ -893,8 +893,7 @@ impl Scene3d {
             &self.characters,
             &mut self.instances,
             &self.joint_palette,
-            dt,
-            self.wind.as_ref().map(|wind| (wind, self.instant)),
+            (dt, self.wind.as_ref().map(|wind| (wind, self.instant))),
         );
         world.insert_non_send(system);
     }
