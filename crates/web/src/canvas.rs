@@ -101,7 +101,14 @@ impl Assets {
             Some(_) => None,
             None => {
                 self.images.insert(path.to_owned(), Slot::Loading);
-                self.request(Kind::Image, path);
+                match se_look::builtin_image(path) {
+                    Some(image) => self.inbox.borrow_mut().push((
+                        Kind::Image,
+                        path.to_owned(),
+                        image.and_then(|i| i.to_png()).map_err(|e| e.to_string()),
+                    )),
+                    None => self.request(Kind::Image, path),
+                }
                 None
             }
         }
@@ -139,7 +146,7 @@ fn js_error(e: &wasm_bindgen::JsValue) -> String {
 }
 
 /// Télécharge `url` (même origine que la page, ou CORS autorisé).
-async fn fetch_bytes(url: &str) -> Result<Vec<u8>, String> {
+pub(crate) async fn fetch_bytes(url: &str) -> Result<Vec<u8>, String> {
     let window = web_sys::window().ok_or("pas de fenêtre")?;
     let response: web_sys::Response = JsFuture::from(window.fetch_with_str(url))
         .await
@@ -196,7 +203,15 @@ pub struct RenderReport {
     pub models: usize,
     /// Modèles animés (clip trouvé).
     pub animated: usize,
-    /// Entités dessinées en repère (fichier pas encore reçu, manquant, ou rien à dessiner).
+    /// Lampes allumées.
+    pub lights: usize,
+    /// Feux et fumées simulés.
+    pub fires: usize,
+    /// Gerbes de particules.
+    pub particles: usize,
+    /// Entités dont l'image ou le modèle se télécharge.
+    pub loading: usize,
+    /// Entités dessinées en repère de couleur (3D indisponible, joueur sans image).
     pub markers: usize,
     /// Dernières erreurs (fichier manquant, modèle invalide, 3D indisponible…).
     pub errors: Vec<String>,
@@ -210,16 +225,19 @@ pub struct Renderer {
     canvas: web_sys::HtmlCanvasElement,
     /// `"WebGPU"` ou `"WebGL2"`.
     pub backend: String,
+    /// Carte graphique, telle que le navigateur la nomme (souvent vide).
+    pub adapter: String,
     sprites: SpriteRenderer,
     /// Créé au premier monde 3D ; `Err` si le GPU ne le permet pas (WebGL2).
     three: Option<Result<Renderer3d, String>>,
     assets: Assets,
     disc: Option<TextureId>,
+    /// Feux des objets chauds, gardés d'une image à l'autre.
+    fires: se_look::HeatFires,
     view_center: Option<Vec2>,
     focus3d: Option<DVec3>,
     /// Point du monde d'où l'image est mesurée ([`se_render::render_origin`]).
     origin: DVec3,
-    time: f32,
     /// Bilan de la dernière image.
     pub report: RenderReport,
     /// Capture demandée par la page (`window.__toile_want_capture = true`) : PNG publié
@@ -321,6 +339,7 @@ impl Renderer {
         };
         let info = adapter.get_info();
         let gl = info.backend == wgpu::Backend::Gl;
+        let adapter_name = format!("{} {}", info.name, info.driver).trim().to_owned();
         let backend = match info.backend {
             wgpu::Backend::BrowserWebGpu => "WebGPU".to_owned(),
             wgpu::Backend::Gl => "WebGL2".to_owned(),
@@ -400,13 +419,14 @@ impl Renderer {
             canvas,
             backend,
             sprites,
+            adapter: adapter_name,
             three: None,
             assets: Assets::new(assets),
             disc,
+            fires: se_look::HeatFires::default(),
             view_center: None,
             focus3d: None,
             origin: DVec3::ZERO,
-            time: 0.0,
             report: RenderReport::default(),
             capture: None,
             render_format,
@@ -496,6 +516,11 @@ impl Renderer {
         }
     }
 
+    /// Dossier des assets, terminé par `/`.
+    pub fn assets_base(&self) -> &str {
+        &self.assets.base
+    }
+
     /// Télécharge les fichiers que la partie demande (terrains).
     pub fn request_files(&self, paths: Vec<String>) {
         for path in paths {
@@ -515,11 +540,26 @@ impl Renderer {
     fn failed(&mut self, kind: Kind, path: &str) {
         match kind {
             Kind::File => {}
+            // Même remplacement voyant que sur PC : l'objet reste à sa place et à sa taille.
             Kind::Image => {
-                self.assets.images.insert(path.to_owned(), Slot::Failed);
+                let stand_in = se_look::builtin_image(se_look::MISSING_IMAGE)
+                    .and_then(Result::ok)
+                    .and_then(|image| {
+                        let size = (image.width(), image.height());
+                        let id = self.sprites.load_texture(&self.gpu, &image).ok()?;
+                        Some((id, size))
+                    });
+                let slot = stand_in.map_or(Slot::Failed, Slot::Ready);
+                self.assets.images.insert(path.to_owned(), slot);
             }
             Kind::Model => {
-                self.assets.models.insert(path.to_owned(), Slot::Failed);
+                let stand_in = match self.three.as_mut() {
+                    Some(Ok(three)) => ModelData::builtin(se_render::MISSING_MODEL)
+                        .and_then(|data| three.load_model(&self.gpu, &data).ok()),
+                    _ => None,
+                };
+                let slot = stand_in.map_or(Slot::Failed, Slot::Ready);
+                self.assets.models.insert(path.to_owned(), slot);
             }
         }
     }
@@ -542,13 +582,29 @@ impl Renderer {
         }
     }
 
+    /// Taille de l'image (pixels).
+    #[must_use]
+    pub fn size(&self) -> (u32, u32) {
+        (self.config.width, self.config.height)
+    }
+
+    /// La carte est en 3D et ce navigateur ne sait pas la dessiner.
+    #[must_use]
+    pub fn lacks_3d(&self) -> bool {
+        matches!(self.three, Some(Err(_)))
+    }
+
     /// Dessine une image. `dt` : secondes depuis la précédente.
     pub fn draw(&mut self, scene: &WebScene, dt: f32) {
-        self.time += dt;
         self.fit_canvas();
         self.receive_assets();
         if scene.is_3d && self.three.is_none() {
-            let three = Renderer3d::new(&self.gpu, self.render_format).map_err(|e| e.to_string());
+            // WebGL2 accepte de créer le rendu 3D, puis ne dessine rien et ne signale rien.
+            let three = if self.backend == "WebGL2" {
+                Err("il demande WebGPU".to_owned())
+            } else {
+                Renderer3d::new(&self.gpu, self.render_format).map_err(|e| e.to_string())
+            };
             if let Err(e) = &three {
                 self.error(format!(
                     "rendu 3D indisponible avec {} ({e}) : repères à la place",
@@ -691,21 +747,14 @@ impl Renderer {
         }
         let center = self.view_center.unwrap_or(Vec2::ZERO);
         let camera = Camera2d::new(center, VIEW_HEIGHT);
-        let mut sprites = Vec::with_capacity(scene.entities.len() + 400);
-        // Repères au sol (un point tous les 2 m) sous les entités.
-        let (gx, gy) = (
-            (center.x / 2.0).round() as i32,
-            (center.y / 2.0).round() as i32,
-        );
-        for i in -12..=12 {
-            for j in -6..=6 {
-                let p = Vec2::new((gx + i) as f32 * 2.0, (gy + j) as f32 * 2.0);
-                sprites.extend(self.marker(p, 0.1, [0.25, 0.26, 0.3, 1.0]));
-            }
-        }
+        let mut sprites = Vec::with_capacity(scene.entities.len());
         for e in &scene.entities {
             let t = &e.transform;
-            let drawn = e.sprite.as_ref().and_then(|s| {
+            // Rien à montrer (caméra, zone, monde 3D sans rendu 3D : repère).
+            if e.look.sprite.is_none() && !scene.is_3d && !e.own {
+                continue;
+            }
+            let drawn = e.look.sprite.as_ref().and_then(|s| {
                 let (texture, texture_size) = self.assets.image(&s.image)?;
                 Some(Sprite {
                     rotation: t.rotation,
@@ -722,6 +771,7 @@ impl Renderer {
                     report.sprites += 1;
                     sprites.push(sprite);
                 }
+                None if e.look.sprite.is_some() => report.loading += 1,
                 None => {
                     report.markers += 1;
                     sprites.extend(self.marker(t.translation, MARKER_SIZE, marker_color(e)));
@@ -755,17 +805,78 @@ impl Renderer {
         self.origin =
             se_render::render_origin(eye.map_or(DVec3::ZERO, |t| t.position()), self.origin);
         let origin = self.origin;
+        let time = scene.time;
+        let mean_wind = scene
+            .environment
+            .map_or(Vec3::ZERO, |e| Vec3::new(e.wind[0], 0.0, e.wind[1]));
+        let wind_at = |at: Vec3| scene.wind.as_ref().map_or(mean_wind, |w| w.mean_at(at));
         let mut instances = Vec::with_capacity(scene.entities.len());
+        let (mut lights, mut volumes, mut particles) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut decals, mut grass, mut hearths) = (Vec::new(), Vec::new(), Vec::new());
+        let mut style = se_render::StyleSettings::default();
+        let mut map_camera = None;
         for e in &scene.entities {
-            let (Some(model), Some(t)) = (&e.model, &e.transform3d) else {
+            let look = &*e.look;
+            if let Some(s) = &look.style {
+                style = se_look::style_settings(s);
+            }
+            let Some(t) = &e.transform3d else {
+                continue;
+            };
+            let placed = t.seen_from(origin);
+            let key = u64::from(e.net_id);
+            if let (None, Some(camera)) = (map_camera, &look.camera) {
+                map_camera = Some(se_look::to_render_camera(t, camera, origin));
+            }
+            let start = look.start.map_or(0.0, |s| s.start).min(time);
+            if let Some(fire) = &look.fire {
+                let burned = look.start.and_then(|s| s.stop.map(|stop| stop - s.start));
+                volumes.extend(se_look::volume_system(
+                    (key, placed.translation),
+                    fire,
+                    (start, burned),
+                    wind_at(t.translation + Vec3::Y * 2.0),
+                ));
+            } else if let Some(heat) = &look.heat {
+                hearths.extend(se_look::Hearth::of(key, heat, t));
+            }
+            if let Some(emitter) = &look.emitter {
+                let mut system = se_look::particle_system(key, placed.matrix(), emitter);
+                let at = t.translation + Vec3::Y * 0.5;
+                system.params.wind = wind_at(at);
+                system.params.wind_above = wind_at(at + Vec3::Y * 8.0);
+                system.params.start = start;
+                particles.push(system);
+            }
+            if let Some(decal) = &look.decal {
+                decals.push(se_look::decal_instance(placed.matrix(), decal));
+            }
+            if let Some(field) = &look.grass {
+                grass.push(se_look::grass_patch(placed.translation, field));
+            }
+            if let Some(light) = &look.light {
+                let lamp = se_look::lamp(light, &placed);
+                if lamp.modelled {
+                    let (gpu, assets) = (&self.gpu, &mut self.assets);
+                    let mut load = |path: &str| {
+                        assets
+                            .model(path, gpu, three)
+                            .ok_or("modèle intégré absent")
+                    };
+                    se_look::push_surface(&mut instances, &lamp, &placed, &mut load)?;
+                }
+                lights.push(lamp);
+            }
+            let Some(model) = &look.model else {
                 continue;
             };
             let Some(id) = self.assets.model(&model.model, &self.gpu, three) else {
-                report.markers += 1;
+                report.loading += 1;
                 continue;
             };
-            let mut instance = ModelInstance::new(id, t.seen_from(origin).matrix());
+            let mut instance = ModelInstance::new(id, placed.matrix());
             instance.tint = model.tint;
+            instance.material = look.material.as_ref().map(se_look::material_override);
             if let Some(anim) = &e.animation
                 && let Ok(clip) = three.clip_index(id, &anim.clip)
             {
@@ -778,6 +889,17 @@ impl Renderer {
             }
             instances.push(instance);
         }
+        volumes.extend(
+            self.fires
+                .volumes(hearths, time, wind_at)
+                .into_iter()
+                .map(|mut fire| {
+                    fire.position = (fire.position.as_dvec3() - origin).as_vec3();
+                    fire
+                }),
+        );
+        (report.lights, report.fires, report.particles) =
+            (lights.len(), volumes.len(), particles.len());
         report.models = instances.len();
         let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
         let camera = match eye {
@@ -788,26 +910,39 @@ impl Renderer {
                 let focus = (*focus - origin).as_vec3();
                 Camera3d::look_at(focus + FOLLOW_OFFSET, focus + Vec3::Y)
             }
-            None => match three.scene_bounds(&instances) {
-                Some((min, max)) => Camera3d::framing(min, max, Vec3::new(0.0, 0.6, 1.0), aspect),
+            None => match map_camera.map_or_else(
+                || three.scene_bounds(&instances).map(Err),
+                |camera| Some(Ok(camera)),
+            ) {
+                Some(Ok(camera)) => camera,
+                Some(Err((min, max))) => {
+                    Camera3d::framing(min, max, Vec3::new(0.0, 0.6, 1.0), aspect)
+                }
                 None => Camera3d::look_at(FOLLOW_OFFSET, Vec3::Y),
             },
         };
-        let light = scene
-            .sun
+        let sky = scene
+            .environment
             .as_ref()
-            .map_or_else(DirectionalLight::default, |s| DirectionalLight {
-                direction: s.direction.normalize_or(Vec3::NEG_Y),
-                color: Vec3::from(s.color),
-                intensity: s.intensity,
-                ambient: Vec3::from(s.ambient),
-                shadows: s.shadows,
-            });
+            .map(|env| se_look::sky_from_environment(env, time));
+        // L'environnement décide du soleil (heure, saison, nuages), comme sur PC.
+        let light = match (&sky, &scene.sun) {
+            (Some(sky), _) => sky.light(),
+            (None, Some(sun)) => se_look::sun(sun),
+            (None, None) => DirectionalLight::default(),
+        };
         let frame = Frame3d {
             light,
             post: PostSettings::preset(Quality::Low),
             dt,
-            time: self.time,
+            time,
+            sky,
+            style,
+            point_lights: &lights,
+            volumes: &volumes,
+            particles: &particles,
+            decals: &decals,
+            grass: &grass,
             continuous: true,
             origin,
             ..Frame3d::new(camera, &instances)

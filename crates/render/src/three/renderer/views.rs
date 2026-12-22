@@ -328,21 +328,25 @@ impl Renderer3d {
             },
         }];
         for (i, (slot, cols)) in plan.shadow_views.iter().enumerate() {
-            let size = if (i as u32) < plan.cascade_count && c.shadow_min_texels > 0.0 {
-                SizeTest::Ortho {
-                    min_size: plan.uniform.cascade_texel[i.min(3)] * c.shadow_min_texels,
-                }
+            // Taille d'un texel des vues sans perspective : cascades et abri de la pluie.
+            let texel = if *slot == COVER_SLOT {
+                Some(CoverView::TEXEL)
             } else {
-                SizeTest::None
+                ((i as u32) < plan.cascade_count).then(|| plan.uniform.cascade_texel[i.min(3)])
+            };
+            let size = match texel {
+                Some(texel) if c.shadow_min_texels > 0.0 => SizeTest::Ortho {
+                    min_size: texel * c.shadow_min_texels,
+                },
+                _ => SizeTest::None,
             };
             // Cascades : texels de la carte ; faces des lumières ponctuelles : modèle complet.
-            let lod = if lod_on && (i as u32) < plan.cascade_count {
-                LodMetric::Ortho {
-                    texel: plan.uniform.cascade_texel[i.min(3)],
+            let lod = match texel {
+                Some(texel) if lod_on => LodMetric::Ortho {
+                    texel,
                     tolerance: coarse,
-                }
-            } else {
-                LodMetric::Full
+                },
+                _ => LodMetric::Full,
             };
             out.push(CullView {
                 kind: ViewKind::Shadow,
