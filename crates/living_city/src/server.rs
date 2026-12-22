@@ -152,6 +152,8 @@ struct Detour {
 /// Un piéton attend au plus ce temps (s) devant une voiture arrêtée dans la circulation, puis
 /// la contourne.
 const MAX_WAIT: f32 = 8.0;
+/// Voiture vue par les piétons : centre, avant, et `true` si elle est garée.
+type CarSpot = (Vec2, Vec2, bool);
 /// Demi-tailles (largeur, longueur) d'une voiture, marge comprise (m).
 const CAR_HALF: Vec2 = Vec2::new(1.25, 2.5);
 
@@ -200,7 +202,7 @@ fn hold_walkers(world: &mut World, dt: f32) {
         Vec2::new(-yaw.sin(), -yaw.cos())
     };
     // Voitures par case : centre, avant, garée ou non.
-    let mut grid: HashMap<(i32, i32), Vec<(Vec2, Vec2, bool)>> = HashMap::new();
+    let mut grid: HashMap<(i32, i32), Vec<CarSpot>> = HashMap::new();
     let mut cars = world
         .query_filtered::<(&Transform3d, Has<TrafficCar>), Or<(With<TrafficCar>, With<VehicleState>)>>(
         );
@@ -254,8 +256,7 @@ fn hold_walkers(world: &mut World, dt: f32) {
             }
         }
         let inside = touching.is_some();
-        let hold =
-            !inside && car_at(p + heading * 0.9).is_some_and(|(_, _, stationary)| !stationary);
+        let hold = !inside && car_at(p + heading * 0.9).is_some_and(|(_, _, parked)| !parked);
         match waiting {
             None if hold => {
                 stop.push((
