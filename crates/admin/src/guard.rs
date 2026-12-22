@@ -16,6 +16,7 @@
 //! | `action_rate` | compteur d'actions qui monte plus vite que `actions_per_second` |
 //! | `input_flood` | plus de `inputs_per_second` paquets d'entrées par seconde |
 //! | `malformed_packets` | messages réseau illisibles ou falsifiés |
+//! | `impossible_action` | gestes ou tirs impossibles répétés (objet loin, tir venu du futur) |
 //! | `chat_spam` | messages au-delà de la limite du chat |
 //! | `toxic_chat` | message refusé par la modération |
 //! | `admin_bruteforce` | jetons d'admin faux répétés |
@@ -57,11 +58,13 @@ pub enum CheatKind {
     ToxicChat,
     /// Jetons d'admin faux répétés.
     AdminBruteforce,
+    /// Gestes ou tirs impossibles : objet hors de portée, tir venu du futur (phase 141).
+    ImpossibleAction,
 }
 
 impl CheatKind {
     /// Tous les types.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Speed,
         Self::Teleport,
         Self::OutOfBounds,
@@ -74,6 +77,7 @@ impl CheatKind {
         Self::ChatSpam,
         Self::ToxicChat,
         Self::AdminBruteforce,
+        Self::ImpossibleAction,
     ];
 
     /// Nom (`speed`, `teleport`…).
@@ -92,6 +96,7 @@ impl CheatKind {
             Self::ChatSpam => "chat_spam",
             Self::ToxicChat => "toxic_chat",
             Self::AdminBruteforce => "admin_bruteforce",
+            Self::ImpossibleAction => "impossible_action",
         }
     }
 }
@@ -128,6 +133,8 @@ pub struct GuardSettings {
     pub inputs_per_second: u32,
     /// Messages illisibles tolérés par minute.
     pub malformed_per_minute: u32,
+    /// Gestes ou tirs impossibles tolérés par minute.
+    pub impossible_actions_per_minute: u32,
     /// Jetons d'admin faux tolérés par minute.
     pub admin_failures_per_minute: u32,
     /// Avertissements avant le ban automatique (0 = jamais de ban automatique).
@@ -155,6 +162,7 @@ impl Default for GuardSettings {
             actions_per_second: 10.0,
             inputs_per_second: 60,
             malformed_per_minute: 5,
+            impossible_actions_per_minute: 5,
             admin_failures_per_minute: 5,
             ban_after: 3,
             strike_window: 600,
@@ -207,6 +215,7 @@ struct PlayerTrack {
     economy: VecDeque<(f64, f64, f64, f64)>,
     inputs: VecDeque<(f64, u32)>,
     malformed: VecDeque<f64>,
+    impossible: VecDeque<f64>,
     admin_failures: VecDeque<f64>,
     strikes: VecDeque<i64>,
     /// Dernière détection par type (une par type et par 10 s au plus).
@@ -544,6 +553,36 @@ impl CheatGuard {
         Vec::new()
     }
 
+    /// Phase 141 : un geste ou un tir qu'un client honnête n'enverrait pas. Quelques-uns par
+    /// minute sont tolérés (coupure du réseau), pas davantage.
+    pub fn observe_impossible_action(
+        &mut self,
+        now: i64,
+        t: f64,
+        player: &str,
+        what: &str,
+    ) -> Vec<Verdict> {
+        let limit = self.settings.impossible_actions_per_minute;
+        let track = self.track(player);
+        track.impossible.push_back(t);
+        trim_before(&mut track.impossible, |tt| t - tt < 60.0);
+        let n = track.impossible.len() as u32;
+        if n > limit {
+            return self
+                .report(
+                    now,
+                    player,
+                    CheatKind::ImpossibleAction,
+                    format!("{n} gestes impossibles en 1 min (dernier : {what})"),
+                    f64::from(n),
+                    f64::from(limit),
+                )
+                .into_iter()
+                .collect();
+        }
+        Vec::new()
+    }
+
     /// Un jeton d'admin faux présenté par un joueur.
     pub fn observe_admin_failure(&mut self, now: i64, t: f64, player: &str) -> Vec<Verdict> {
         let limit = self.settings.admin_failures_per_minute;
@@ -699,6 +738,12 @@ mod tests {
             CheatKind::MalformedPackets
         );
         assert_eq!(g.detections(Some("C")).len(), 2);
+        for i in 0..5 {
+            let t = f64::from(i);
+            assert!(g.observe_impossible_action(0, t, "d", "x").is_empty());
+        }
+        let found = g.observe_impossible_action(0, 6.0, "d", "porte à 40 m");
+        assert_eq!(found[0].detection.kind, CheatKind::ImpossibleAction);
         g.forget("c");
         assert!(g.detections(Some("c")).is_empty());
     }

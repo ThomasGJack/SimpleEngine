@@ -30,6 +30,20 @@ pub struct BandAbsorption {
     pub note: Option<String>,
 }
 
+/// Absorption ou diffusion par mètre traversé, en rouge, vert et bleu.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Coefficients {
+    /// Coefficients (1/m) dans le rouge, le vert et le bleu.
+    pub value: [f64; 3],
+    /// Source.
+    pub source: String,
+    /// `true` : choisis pour l'affichage, jamais mesurés.
+    pub estimated: bool,
+    /// Remarque.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
 /// Matériau réel.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Material {
@@ -66,6 +80,12 @@ pub struct Material {
     /// Couleur, absente si elle se calcule depuis le spectre.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub color: Option<Color>,
+    /// Absorption de la lumière dans la masse d'un liquide sans spectre mesuré.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub absorption: Option<Coefficients>,
+    /// Diffusion réduite de la lumière dans la masse (lait, sang).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scattering: Option<Coefficients>,
     /// Absorption acoustique, absente si jamais mesurée.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sound_absorption: Option<BandAbsorption>,
@@ -97,6 +117,18 @@ impl Material {
     #[must_use]
     pub fn is_transparent(&self) -> bool {
         self.shading == "glass"
+    }
+
+    /// `true` pour un liquide.
+    #[must_use]
+    pub fn is_liquid(&self) -> bool {
+        self.is("liquid")
+    }
+
+    /// `true` pour un gaz.
+    #[must_use]
+    pub fn is_gas(&self) -> bool {
+        self.is("gas")
     }
 
     /// Classes cherchées dans les tables de contact, de la plus précise à la plus large.

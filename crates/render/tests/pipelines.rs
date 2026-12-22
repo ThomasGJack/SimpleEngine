@@ -9,9 +9,9 @@
 
 use glam::{Mat4, Vec2, Vec3};
 use se_render::{
-    Camera3d, DecalInstance, DecalKind, Frame3d, GrassPatch, MaterialOverride, ModelData,
-    ModelInstance, OffscreenRenderer, ParticleParams, ParticleSystem, PointLight, PostSettings,
-    Quality, Sky, StyleMode, StyleSettings, WaterSurface,
+    Camera3d, DecalInstance, DecalKind, Frame3d, GrassPatch, LiquidLook, MaterialOverride,
+    ModelData, ModelInstance, OffscreenRenderer, ParticleParams, ParticleSystem, PointLight,
+    PostSettings, Quality, Sky, StyleMode, StyleSettings, TankLayer, TankSurface, WaterSurface,
 };
 
 fn renderer() -> Option<OffscreenRenderer> {
@@ -73,7 +73,17 @@ fn walk(r: &mut OffscreenRenderer, quality: Quality) -> Vec<String> {
         river: false,
         wave_height: 0.1,
         flow: Vec2::ZERO,
-        color: Vec3::new(0.1, 0.3, 0.4),
+        depth: 2.0,
+        look: LiquidLook::painted(Vec3::new(0.1, 0.3, 0.4)),
+    }];
+    let tanks = [TankSurface {
+        base: Vec3::ZERO,
+        size: Vec3::ONE,
+        glass: true,
+        layers: vec![TankLayer {
+            top: 0.6,
+            look: LiquidLook::painted(Vec3::new(0.1, 0.3, 0.4)),
+        }],
     }];
     let particles = [ParticleSystem {
         key: 1,
@@ -133,6 +143,14 @@ fn walk(r: &mut OffscreenRenderer, quality: Quality) -> Vec<String> {
                 }),
                 grass: &grass,
                 water: &water,
+                ..base.clone()
+            },
+        ),
+        (
+            "cuve et verre, sans ciel",
+            Frame3d {
+                instances: &glass,
+                tanks: &tanks,
                 ..base.clone()
             },
         ),

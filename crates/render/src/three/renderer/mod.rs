@@ -55,7 +55,10 @@ use crate::three::volume::VolumeSystem;
 use crate::error::format_ids;
 use crate::three::maille::{MailleModelId, MailleRenderer, MailleView};
 use crate::three::massive::{FieldId, FieldSettings, MassiveRenderer, ScatterInstance};
-use crate::three::nature::{FoliageParams, GrassPatch, NatureRenderer, Sky, WaterSurface};
+use crate::three::nature::{
+    FoliageParams, GrassPatch, LiquidRenderer, LiquidTargets, NatureRenderer, Sky, TankSurface,
+    WaterSurface,
+};
 use crate::three::occlusion::{
     self, ArgEntry, Candidate, INSTANCE_BYTES, Occlusion, OcclusionCounts, OcclusionInput,
 };
@@ -227,6 +230,8 @@ pub struct Renderer3d {
     /// Phase 73 : doubles des modèles Maille (champ de Lueur, géométrie du ray tracing).
     maille_proxies: BTreeMap<u32, MailleRays>,
     nature: NatureRenderer,
+    /// Phase 153 : créé à la première image qui contient un liquide.
+    liquid: Option<LiquidRenderer>,
     /// Phase 70 : éclairage global dynamique.
     lueur: LueurRenderer,
     /// Phase 71 : tampons de Myriade et état de la dernière image.

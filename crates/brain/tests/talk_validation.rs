@@ -77,6 +77,7 @@ fn forgeron() -> (Persona, TalkWorld) {
                 summary: "Porter une lettre au château, contre 20 pièces.".into(),
             },
         ],
+        ..TalkWorld::default()
     };
     (persona, world)
 }

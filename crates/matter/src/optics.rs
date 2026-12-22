@@ -22,9 +22,25 @@ pub struct Spectrum {
     pub n: Vec<f64>,
     /// Extinction, aux mêmes longueurs d'onde.
     pub k: Vec<f64>,
+    /// Diffusion réduite dans la masse (1/m), quand elle est connue.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scattering: Option<Vec<f64>>,
+    /// Origine de la diffusion.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scattering_note: Option<String>,
 }
 
 impl Spectrum {
+    /// Absorption (1/m) à chaque longueur d'onde, depuis l'extinction.
+    #[must_use]
+    pub fn absorption(&self) -> Vec<f64> {
+        self.k
+            .iter()
+            .enumerate()
+            .map(|(i, k)| 4.0 * std::f64::consts::PI * k / (Self::wavelength(i) * 1e-9))
+            .collect()
+    }
+
     /// Longueur d'onde (nm) de l'échantillon `index`.
     #[must_use]
     pub fn wavelength(index: usize) -> f64 {
@@ -44,12 +60,9 @@ impl Spectrum {
     /// Part de lumière transmise à travers `thickness` mètres (Beer-Lambert), par échantillon.
     #[must_use]
     pub fn transmittance(&self, thickness: f64) -> Vec<f64> {
-        self.k
+        self.absorption()
             .iter()
-            .enumerate()
-            .map(|(i, k)| {
-                (-4.0 * std::f64::consts::PI * k * thickness / (Self::wavelength(i) * 1e-9)).exp()
-            })
+            .map(|a| (-a * thickness).exp())
             .collect()
     }
 }

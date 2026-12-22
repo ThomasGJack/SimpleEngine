@@ -94,8 +94,10 @@ pub struct Frame3d<'a> {
     pub morph_weights: &'a [f32],
     /// Ciel physique, nuages, brouillard, pluie / neige, vent et saison (phase 22).
     pub sky: Option<Sky>,
-    /// Étendues d'eau (dessinées seulement avec un `sky`).
+    /// Étendues d'eau ou d'un autre liquide.
     pub water: &'a [WaterSurface],
+    /// Cuves, verres et aquariums (phase 153).
+    pub tanks: &'a [TankSurface],
     /// Zones d'herbe dense (dessinées seulement avec un `sky`).
     pub grass: &'a [GrassPatch],
     /// Temps en secondes (particules, shaders animés, grain).
@@ -150,6 +152,7 @@ impl<'a> Frame3d<'a> {
             morph_weights: &[],
             sky: None,
             water: &[],
+            tanks: &[],
             grass: &[],
             time: 0.0,
             particles: &[],
