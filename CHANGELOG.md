@@ -56,6 +56,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Corrigé
 - **Occlusion ambiante d'écran.** Sur une carte graphique récente, un sol ou un plan d'eau vu de biais s'assombrissait lui-même (jusqu'à 33 % vers l'horizon). Un plan nu garde maintenant toute sa lumière, et l'occlusion comme les ombres de contact n'assombrissent plus le reflet d'un liquide.
+- **Effets d'écran avec le MSAA.** En qualité ultra, l'occlusion, les reflets d'écran, les ombres de contact, la profondeur de champ et le flou de mouvement lisaient une profondeur vide dans une scène sans ciel ni verre : ils n'avaient aucun effet, ou un effet faux.
 - **Ville RP : les voitures de la circulation roulent sur la route.** Elles étaient enfoncées d'un demi-mètre, roues presque cachées.
 - **PNJ avec Allure immobiles.** Un personnage animé par Allure revenait sur son pied d'appui et annulait la marche de la navigation ou d'un script ; il suit maintenant ce déplacement.
 - **Objets attachés en ligne.** Un objet attaché en cours de partie à un personnage ou à un véhicule n'apparaissait pas chez les joueurs.

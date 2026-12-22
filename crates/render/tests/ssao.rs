@@ -42,7 +42,9 @@ fn a_bare_floor_is_not_darkened_at_any_angle() {
     let floor = r
         .load_model(&ModelData::plane(4000.0, [0.5, 0.5, 0.5, 1.0]))
         .unwrap();
-    let cube = r.load_model(&ModelData::cube(1.0, [0.5; 4])).unwrap();
+    let cube = r
+        .load_model(&ModelData::cube(1.0, [0.5, 0.5, 0.5, 1.0]))
+        .unwrap();
     let bare = [ModelInstance::new(floor, Mat4::IDENTITY)];
     let furnished = [
         bare[0].clone(),
@@ -75,7 +77,7 @@ fn a_bare_floor_is_not_darkened_at_any_angle() {
             let part = kept(quality, &bare, Vec3::new(0.0, 20.0 * cos, 20.0 * sin));
             println!("{quality:?} {angle:>5}° : {part:.3}");
             // Un niveau d'image sur 255 vaut ici 1 %.
-            assert!((part - 1.0).abs() < 0.02, "{quality:?} {angle}° : {part}");
+            assert!((part - 1.0).abs() < 0.011, "{quality:?} {angle}° : {part}");
         }
         let foot = kept(quality, &furnished, Vec3::new(0.0, 2.0, 2.0));
         println!("{quality:?} pied d'un cube : {foot:.3}");
