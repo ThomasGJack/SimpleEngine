@@ -25,14 +25,15 @@ use se_render::TextureFilter;
 use serde_json::{Value, json};
 
 /// Scènes d'essai et plus grand écart perceptuel accepté (réglage « high »). Ces bornes
-/// empêchent un recul ; la phase 121 les abaisse.
-const SCENES: [(&str, f64); 6] = [
-    ("piece_fermee", 1.0),
-    ("miroir", 1.0),
-    ("metal_rugueux", 1.0),
-    ("verre", 1.0),
-    ("rue_mouillee_nuit", 1.0),
-    ("exterieur_soleil", 1.0),
+/// empêchent un recul par rapport aux mesures de `docs/lumiere.md` ; la phase 121 les abaisse.
+const SCENES: [(&str, f64); 7] = [
+    ("piece_fermee", 0.97),
+    ("piece_noire", 0.30),
+    ("miroir", 0.25),
+    ("metal_rugueux", 0.25),
+    ("verre", 0.28),
+    ("rue_mouillee_nuit", 0.42),
+    ("exterieur_soleil", 0.25),
 ];
 
 struct Session {
@@ -158,7 +159,11 @@ fn an_ai_compares_a_scene_with_the_reference() {
     assert_eq!(report["emitters"], 1, "panneau du plafond : {report}");
     assert_eq!(report["skipped"], 0);
     let difference = report["difference"].as_f64().unwrap();
-    assert!(difference > 0.0 && difference < 0.5, "{report}");
+    // Cette pièce est très fausse en temps réel (Lueur ignore les objets lumineux) : l'outil
+    // doit le dire. À inverser quand la phase 121 aura corrigé ce défaut.
+    assert!(difference > 0.5, "{report}");
+    assert_eq!(report["verdict"], "nettement différent de la référence");
+    assert_eq!(report["regions"][0]["direction"], "trop sombre");
     assert!(!report["regions"].as_array().unwrap().is_empty());
 
     // Rien ne reste pour la capture suivante, et les erreurs disent quoi corriger.

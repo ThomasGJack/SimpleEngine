@@ -115,7 +115,8 @@ pub struct Comparison {
     pub max: f32,
     /// Part des pixels dont l'écart dépasse 0,1 (visible sans chercher).
     pub visible: f32,
-    /// Luminance affichée moyenne de l'image testée divisée par celle de la référence.
+    /// Luminance affichée moyenne de l'image testée divisée par celle de la référence (ajoutées
+    /// à 0,001 : une référence noire donne un grand nombre, pas l'infini).
     pub luminance_ratio: f32,
     /// Écart quadratique moyen des valeurs linéaires affichées.
     pub rmse: f32,
@@ -205,7 +206,7 @@ pub fn compare_images(
         p95,
         max: sorted.last().copied().unwrap_or(0.0),
         visible: visible as f32,
-        luminance_ratio: ((sum(&lum_test) + 1e-6) / (sum(&lum_ref) + 1e-6)) as f32,
+        luminance_ratio: ((sum(&lum_test) + n * 1e-3) / (sum(&lum_ref) + n * 1e-3)) as f32,
         rmse: (square / (n * 3.0)).sqrt() as f32,
         regions,
         heatmap: ImageData::from_rgba(w, h, rgba)?,
