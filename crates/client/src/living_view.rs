@@ -2,6 +2,8 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use glam::{DVec2, Vec2, Vec3};
 use se_ecs::{Environment, LivingSky};
@@ -24,6 +26,52 @@ const DRIFT_PERIOD: f64 = 40_960.0;
 /// Numéro de la prochaine carte, unique dans tout le programme : le GPU s'y fie.
 static REVISION: AtomicU64 = AtomicU64::new(1);
 
+/// Calcul fait à côté de l'image, qui montre l'ancien résultat en attendant : une carte prend une
+/// trentaine de millisecondes, deux images.
+#[derive(Debug)]
+struct Aside<T> {
+    thread: Option<JoinHandle<(T, Duration)>>,
+    /// Pas de nouveau calcul avant cet instant.
+    rest: Option<Instant>,
+}
+
+impl<T> Default for Aside<T> {
+    fn default() -> Self {
+        Self {
+            thread: None,
+            rest: None,
+        }
+    }
+}
+
+impl<T: Send + 'static> Aside<T> {
+    /// Résultat, s'il vient d'arriver.
+    fn take(&mut self) -> Option<T> {
+        let thread = self.thread.take_if(|t| t.is_finished())?;
+        // Un calcul interrompu laisse l'ancien résultat à l'écran.
+        let (result, spent) = thread.join().ok()?;
+        // Un cinquième d'un cœur au plus, même quand le ciel passe en accéléré.
+        self.rest = Some(Instant::now() + spent * 4);
+        Some(result)
+    }
+
+    /// Lance `compute`, sauf si un calcul est en cours ou vient de finir.
+    fn start(&mut self, compute: impl FnOnce() -> T + Send + 'static) {
+        if self.thread.is_some() || self.rest.is_some_and(|t| Instant::now() < t) {
+            return;
+        }
+        // Plus de fil disponible : nouvel essai à l'image suivante.
+        self.thread = std::thread::Builder::new()
+            .name("nuages".to_owned())
+            .spawn(move || {
+                let started = Instant::now();
+                let result = compute();
+                (result, started.elapsed())
+            })
+            .ok();
+    }
+}
+
 /// Carte gardée d'une image à l'autre.
 #[derive(Debug, Clone, Default)]
 struct Kept {
@@ -31,15 +79,77 @@ struct Kept {
     /// Centre dans l'air qui dérive, et horloge du ciel au calcul.
     anchor: DVec2,
     clock: f64,
+    /// Plus haut sommet des nuages de la carte.
+    top: f32,
+    /// Réglages du ciel qui ont servi, voir [`LivingView::recipe`].
+    recipe: u64,
+}
+
+impl Kept {
+    /// Carte `k` autour de `around`, calée sur ses points dans l'air qui dérive : les nuages ne
+    /// tremblent pas quand la caméra avance.
+    fn new(k: usize, now: &SkyNow<'_>, around: DVec2, recipe: u64) -> Self {
+        let (half, side) = (HALVES[k], SIDES[k]);
+        let drift = DVec2::from(now.sky.drift[0]);
+        let step = 2.0 * half / side as f64;
+        let anchor = ((around - drift) / step).round() * step;
+        let cells = now.cells(anchor + drift, half * std::f64::consts::SQRT_2);
+        let map = now.map_of(&cells, anchor + drift, half, side);
+        Self {
+            map: CloudMap {
+                center: Vec2::ZERO,
+                half: half as f32,
+                side: side as u32,
+                texels: Arc::new(map.texels),
+                revision: REVISION.fetch_add(1, Ordering::Relaxed),
+            },
+            anchor,
+            clock: now.sky.clock,
+            top: cells
+                .iter()
+                .map(|c| c.top)
+                .fold(now.updrafts.base, f32::max),
+            recipe,
+        }
+    }
 }
 
 /// Film d'eau au sol (mm) autour de la caméra, gardé d'une image à l'autre.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Default)]
 struct WetGround {
     films: Vec<f32>,
     center: DVec2,
     clock: f64,
+    recipe: u64,
     map: CloudMap,
+    history: Aside<Soaked>,
+}
+
+/// Sol retrouvé en rejouant les dernières pluies.
+#[derive(Debug)]
+struct Soaked {
+    films: Vec<f32>,
+    center: DVec2,
+    clock: f64,
+    recipe: u64,
+}
+
+impl Soaked {
+    fn new(sky: &LivingSky, env: &Environment, around: DVec2, recipe: u64) -> Self {
+        let step = 2.0 * WET_HALF / WET_SIDE as f64;
+        let center = (around / step).round() * step;
+        Self {
+            films: se_sky::films(
+                sky,
+                env,
+                &WetGround::places(center),
+                (center, WET_HALF * std::f64::consts::SQRT_2),
+            ),
+            center,
+            clock: sky.clock,
+            recipe,
+        }
+    }
 }
 
 impl WetGround {
@@ -53,39 +163,15 @@ impl WetGround {
             .collect()
     }
 
-    /// Met le sol à l'heure du ciel : un pas de plus, ou toute l'histoire si on ne la connaît
-    /// pas (première image, caméra partie loin).
-    fn follow(&mut self, now: &SkyNow<'_>, env: &Environment, around: DVec2) {
-        let sky = now.sky;
-        let step = 2.0 * WET_HALF / WET_SIDE as f64;
-        let dt = sky.clock - self.clock;
-        let far = self.center.distance(around) > 0.3 * WET_HALF;
-        if self.films.is_empty() || far || !(0.0..60.0).contains(&dt) {
-            self.center = (around / step).round() * step;
-            self.films = se_sky::films(
-                sky,
-                env,
-                &Self::places(self.center),
-                (self.center, WET_HALF * std::f64::consts::SQRT_2),
-            );
-        } else if dt >= WET_REFRESH {
-            let cells = now.cells(self.center, WET_HALF * std::f64::consts::SQRT_2);
-            let raining: Vec<_> = cells.into_iter().filter(|c| c.rain > 0.0).collect();
-            let everywhere = now.layer_rain();
-            if raining.is_empty() && everywhere <= 0.0 && self.films.iter().all(|f| *f <= 0.0) {
-                self.clock = sky.clock;
-                return;
-            }
-            let dry = se_sky::evaporation(sky, env, now.cover.stratus);
-            for (film, at) in self.films.iter_mut().zip(Self::places(self.center)) {
-                let rain = everywhere + raining.iter().map(|c| c.rain_at(at)).sum::<f32>();
-                let drying = if rain > 0.1 { 0.0 } else { dry };
-                *film = se_sky::film_step(*film, rain, drying, dt as f32);
-            }
-        } else {
-            return;
-        }
-        self.clock = sky.clock;
+    fn adopt(&mut self, soaked: Soaked) {
+        self.films = soaked.films;
+        self.center = soaked.center;
+        self.clock = soaked.clock;
+        self.recipe = soaked.recipe;
+        self.show();
+    }
+
+    fn show(&mut self) {
         self.map = CloudMap {
             center: self.center.as_vec2(),
             half: WET_HALF as f32,
@@ -99,15 +185,53 @@ impl WetGround {
             revision: REVISION.fetch_add(1, Ordering::Relaxed),
         };
     }
+
+    /// Met le sol à l'heure du ciel : un pas de plus, ou toute l'histoire si on ne la connaît
+    /// pas (première image, caméra partie loin, ciel changé).
+    fn follow(&mut self, now: &SkyNow<'_>, env: &Environment, around: DVec2, recipe: u64) {
+        let sky = now.sky;
+        if self.films.is_empty() {
+            self.adopt(Soaked::new(sky, env, around, recipe));
+            return;
+        }
+        if let Some(soaked) = self.history.take() {
+            self.adopt(soaked);
+        }
+        let dt = sky.clock - self.clock;
+        let far = self.center.distance(around) > 0.3 * WET_HALF;
+        if far || self.recipe != recipe || !(0.0..60.0).contains(&dt) {
+            let (sky, env) = (sky.clone(), *env);
+            self.history
+                .start(move || Soaked::new(&sky, &env, around, recipe));
+        }
+        if (WET_REFRESH..60.0).contains(&dt) {
+            let cells = now.cells(self.center, WET_HALF * std::f64::consts::SQRT_2);
+            let raining: Vec<_> = cells.into_iter().filter(|c| c.rain > 0.0).collect();
+            let everywhere = now.layer_rain();
+            if raining.is_empty() && everywhere <= 0.0 && self.films.iter().all(|f| *f <= 0.0) {
+                self.clock = sky.clock;
+                return;
+            }
+            let dry = se_sky::evaporation(sky, env, now.cover.stratus);
+            for (film, at) in self.films.iter_mut().zip(Self::places(self.center)) {
+                let rain = everywhere + raining.iter().map(|c| c.rain_at(at)).sum::<f32>();
+                let drying = if rain > 0.1 { 0.0 } else { dry };
+                *film = se_sky::film_step(*film, rain, drying, dt as f32);
+            }
+            self.clock = sky.clock;
+            self.show();
+        }
+    }
 }
 
 /// Nuages montrés, gardés d'une image à l'autre.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Default)]
 pub struct LivingView {
     maps: [Option<Kept>; 2],
-    /// Couvertures et réglages qui ont servi aux cartes.
+    asides: [Aside<Kept>; 2],
+    /// Réglages montrés, et leur numéro : il change avec eux.
     made_of: Option<(LivingSky, Environment)>,
-    top: f32,
+    recipe: u64,
     ground: WetGround,
 }
 
@@ -134,56 +258,59 @@ impl LivingView {
         let now = SkyNow::new(sky, env);
         let drift = DVec2::from(sky.drift[0]);
         let around = DVec2::new(f64::from(eye.x), f64::from(eye.z));
-        let known = continuous
-            && self
-                .made_of
-                .as_ref()
-                .is_some_and(|(s, e)| same_recipe(s, sky) && e.weather == env.weather);
-        if !known {
-            self.maps = [None, None];
+        let last = self.made_of.as_ref();
+        if !last.is_some_and(|(s, e)| same_recipe(s, sky) && e.weather == env.weather) {
+            // Un ciel réglé en jeu garde ses anciens nuages quelques images ; un autre ciel, non.
+            if last.is_none_or(|(s, _)| s.seed != sky.seed) {
+                *self = Self {
+                    recipe: self.recipe,
+                    ..Self::default()
+                };
+            }
             self.made_of = Some((sky.clone(), *env));
-            self.top = 0.0;
+            self.recipe += 1;
+        }
+        let recipe = self.recipe;
+        if !continuous {
+            self.maps = [None, None];
+            self.asides = Default::default();
             self.ground = WetGround::default();
         }
-        self.ground.follow(&now, env, around);
+        self.ground.follow(&now, env, around, recipe);
         let mut maps = [CloudMap::default(), CloudMap::default()];
         for (k, out) in maps.iter_mut().enumerate() {
-            let (half, side) = (HALVES[k], SIDES[k]);
-            let fresh = self.maps[k].as_ref().is_some_and(|kept| {
-                let age = sky.clock - kept.clock;
-                (0.0..REFRESH[k]).contains(&age)
-                    && (kept.anchor + drift).distance(around) < half * 0.1
-            });
-            if !fresh {
-                // Calé sur les points de la carte, dans l'air qui dérive : les nuages ne
-                // tremblent pas quand la caméra avance.
-                let step = 2.0 * half / side as f64;
-                let anchor = ((around - drift) / step).round() * step;
-                let cells = now.cells(anchor + drift, half * std::f64::consts::SQRT_2);
-                if k == 1 || self.top == 0.0 {
-                    self.top = cells
-                        .iter()
-                        .map(|c| c.top)
-                        .fold(now.updrafts.base, f32::max);
+            let aside = &mut self.asides[k];
+            if let Some(kept) = aside.take() {
+                self.maps[k] = Some(kept);
+            }
+            let half = HALVES[k];
+            let away = |kept: &Kept| (kept.anchor + drift).distance(around);
+            // La carte montrée ne couvre plus la caméra, ou le ciel est revenu en arrière (bien
+            // plus que l'horloge d'un client qui se recale).
+            let lost = |kept: &Kept| away(kept) > half * 0.5 || kept.clock > sky.clock + 5.0;
+            let kept = match self.maps[k].take().filter(|kept| !lost(kept)) {
+                Some(kept) => {
+                    if kept.recipe != recipe
+                        || sky.clock - kept.clock >= REFRESH[k]
+                        || away(&kept) >= half * 0.1
+                    {
+                        let (sky, env) = (sky.clone(), *env);
+                        aside.start(move || Kept::new(k, &SkyNow::new(&sky, &env), around, recipe));
+                    }
+                    kept
                 }
-                let map = now.map_of(&cells, anchor + drift, half, side);
-                self.maps[k] = Some(Kept {
-                    map: CloudMap {
-                        center: Vec2::ZERO,
-                        half: half as f32,
-                        side: side as u32,
-                        texels: Arc::new(map.texels),
-                        revision: REVISION.fetch_add(1, Ordering::Relaxed),
-                    },
-                    anchor,
-                    clock: sky.clock,
-                });
-            }
-            if let Some(kept) = &self.maps[k] {
-                *out = kept.map.clone();
-                out.center = (kept.anchor + drift).as_vec2();
-            }
+                None => Kept::new(k, &now, around, recipe),
+            };
+            *out = kept.map.clone();
+            out.center = (kept.anchor + drift).as_vec2();
+            self.maps[k] = Some(kept);
         }
+        let top = self
+            .maps
+            .iter()
+            .flatten()
+            .map(|kept| kept.top)
+            .fold(now.updrafts.base, f32::max);
         let [near, far] = maps;
         let cover = now.cover;
         // Couche basse : plus elle pleut, plus elle est épaisse et proche du sol.
@@ -201,7 +328,7 @@ impl LivingView {
             },
             cirrus: cover.cirrus,
             cirrus_altitude: 9500.0,
-            top: self.top,
+            top,
             drift: [
                 wrapped(sky.drift[0], DRIFT_PERIOD).as_vec2(),
                 DVec2::from(sky.drift[2]).as_vec2(),
@@ -264,4 +391,61 @@ pub fn weather_at(
     sky.snowing = here.snowing;
     sky.wind += here.gust;
     sky.glow = glow_at(&clouds.flashes, eye);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sky() -> LivingSky {
+        LivingSky {
+            clock: 1200.0,
+            ..LivingSky::default()
+        }
+    }
+
+    #[test]
+    fn a_moving_sky_never_makes_the_image_wait() {
+        let env = Environment::default();
+        let mut sky = sky();
+        let mut view = LivingView::default();
+        let first = view.scene(&sky, &env, Vec3::ZERO, true);
+        // Le ciel avance : l'image reçoit d'abord l'ancienne carte, puis la nouvelle.
+        sky.clock += 10.0;
+        let next = view.scene(&sky, &env, Vec3::ZERO, true);
+        assert_eq!(next.near.revision, first.near.revision);
+        assert_eq!(next.far.revision, first.far.revision);
+        let started = Instant::now();
+        loop {
+            let later = view.scene(&sky, &env, Vec3::ZERO, true);
+            if later.near.revision != first.near.revision
+                && later.far.revision != first.far.revision
+            {
+                // La même que celle d'une image isolée.
+                let alone = LivingView::default().scene(&sky, &env, Vec3::ZERO, false);
+                assert_eq!(later.near.texels, alone.near.texels);
+                assert_eq!(later.far.texels, alone.far.texels);
+                break;
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(60),
+                "carte jamais refaite"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn another_sky_or_place_is_shown_at_once() {
+        let env = Environment::default();
+        let mut view = LivingView::default();
+        let first = view.scene(&sky(), &env, Vec3::ZERO, true);
+        let far = view.scene(&sky(), &env, Vec3::new(60_000.0, 0.0, 0.0), true);
+        assert!((far.near.center.x - 60_000.0).abs() < 100.0);
+        assert!((far.far.center.x - 60_000.0).abs() < 200.0);
+        let other = LivingSky { seed: 77, ..sky() };
+        let shown = view.scene(&other, &env, Vec3::new(60_000.0, 0.0, 0.0), true);
+        assert_ne!(shown.near.revision, first.near.revision);
+        assert_ne!(shown.near.revision, far.near.revision);
+    }
 }
