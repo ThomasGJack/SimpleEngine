@@ -52,6 +52,8 @@ pub mod shape2d;
 pub mod shape3d;
 pub mod statics;
 pub mod touch;
+mod view;
+mod walls;
 mod workers;
 pub mod world;
 pub mod zones;
@@ -88,6 +90,8 @@ pub use shape2d::{ColliderShape, ShapePart};
 pub use shape3d::{ColliderShape3d, Polyhedron, ShapePart3d};
 pub use statics::{StaticCollider3d, StaticShape3d};
 pub use touch::touch_point;
+pub use view::CollisionView;
+pub use walls::{SolidShape, WallContact};
 pub use world::{
     DEFAULT_GRAVITY, Physics, PhysicsConfig, add_physics_systems, install_physics, physics_step,
     register_physics_components,

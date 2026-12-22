@@ -17,12 +17,12 @@ const USUAL: &[(&str, &str)] = &[
     ),
     (
         "Sprite",
-        "Image 2D (image des assets) ou, sans image, rectangle de couleur ; size en mètres.",
+        "Image 2D (image des assets) ou, sans image, rectangle de couleur ; size en mètres ; layer : plan d'affichage, le plus grand passe devant (0 par défaut).",
     ),
     ("SpriteAnimation", "Animation d'un sprite (.seanim)."),
     (
         "Camera2d",
-        "Vue 2D : view_height = hauteur visible en mètres.",
+        "Vue 2D, centrée sur son Transform : height = hauteur visible en mètres.",
     ),
     ("RigidBody", "Corps physique 2D ; il lui faut un Collider."),
     ("Collider", "Forme solide 2D."),
@@ -70,7 +70,7 @@ const USUAL: &[(&str, &str)] = &[
 
 /// Composants gérés par le moteur pendant la partie (ou par l'arbre de la Hiérarchie) : les ajouter
 /// à la main n'a pas de sens, le menu ne les propose pas.
-pub const ENGINE_COMPONENTS: [&str; 49] = [
+pub const ENGINE_COMPONENTS: [&str; 52] = [
     "Bolt",
     "Cable",
     "CameraFollow",
@@ -116,6 +116,9 @@ pub const ENGINE_COMPONENTS: [&str; 49] = [
     "StructureWear",
     "Terrain",
     "TerrainWear",
+    "VehicleDamage",
+    "VehicleDebris",
+    "VehicleHull",
     "VehicleRigging",
     "WetFilm",
     "Wildfire",
@@ -140,6 +143,7 @@ pub fn starting_value(name: &str) -> Value {
         "BoneSocket" => json!({"bone": "main_droite"}),
         "Joints2d" | "Joints3d" => json!({"links": []}),
         "Vehicle" => json!({"params": {"car": {}}}),
+        "VehicleShell" => json!({"material": "steel", "stiffness": 1, "hold": 1}),
         "LiquidFlow" => json!({"size": [100, 100], "cell": 0.5}),
         "LiquidGate" => json!({"width": 4, "height": 3}),
         "LiquidSource" => json!({"rate": 0.01}),

@@ -289,3 +289,79 @@ fn a_soft_cylinder_keeps_its_shape_when_resized() {
         body.shape
     );
 }
+
+#[test]
+fn a_hollow_crate_carries_two_others() {
+    let mut e = engine();
+    let ids: Vec<EntityId> = (0..3)
+        .map(|k| {
+            let plan = object(
+                &mut e,
+                ObjectRequest {
+                    kind: Some(ObjectKind::Crate),
+                    position: Some(
+                        serde_json::from_value(json!([0.0, 0.8 * f64::from(k), 0.0])).unwrap(),
+                    ),
+                    ..ObjectRequest::default()
+                },
+            )
+            .unwrap();
+            run(&mut e, plan.command);
+            plan.id
+        })
+        .collect();
+    e.run_ticks(60);
+    for id in &ids {
+        let state = whole(&mut e, *id);
+        assert!(state.get("Breakable").is_some(), "{state}");
+        let entity = entity_by_id(&mut e.world, *id).unwrap();
+        let mass = e.world.resource::<se_physics::Physics3d>().mass_of(entity);
+        // Six planches de 2 cm : une trentaine de kilos, pas 200.
+        assert!(mass.is_some_and(|m| (20.0..45.0).contains(&m)), "{mass:?}");
+    }
+}
+
+#[test]
+fn an_object_struck_again_and_again_is_announced_once() {
+    let mut e = engine();
+    e.world.insert_resource(se_command::Signals::default());
+    let plan = object(
+        &mut e,
+        ObjectRequest {
+            kind: Some(ObjectKind::Wall),
+            ..ObjectRequest::default()
+        },
+    )
+    .unwrap();
+    run(&mut e, plan.command);
+    let strike = |e: &mut Engine| {
+        for _ in 0..4 {
+            hit(
+                &mut e.world,
+                &HitRequest {
+                    id: Some(plan.id),
+                    speed: Some(30.0),
+                    mass: Some(200.0),
+                    ..HitRequest::default()
+                },
+            )
+            .unwrap();
+            e.run_ticks(2);
+        }
+        e.world.resource::<se_command::Signals>().last_seq()
+    };
+    assert_eq!(strike(&mut e), 1);
+    // Réparé, il peut casser de nouveau.
+    let repair = object(
+        &mut e,
+        ObjectRequest {
+            id: Some(plan.id),
+            repair: true,
+            ..ObjectRequest::default()
+        },
+    )
+    .unwrap();
+    run(&mut e, repair.command);
+    e.run_ticks(2);
+    assert_eq!(strike(&mut e), 2);
+}

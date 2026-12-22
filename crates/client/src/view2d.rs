@@ -337,6 +337,8 @@ impl Scene2d {
             time,
             ..World2d::default()
         };
+        // Plan de chaque élément : une tilemap est au plan 0.
+        let mut layers: Vec<i32> = Vec::new();
         for entity in scene_entities(world, registry) {
             let Ok(e) = world.get_entity(entity) else {
                 continue;
@@ -451,10 +453,18 @@ impl Scene2d {
                     .or_else(|| self.colors.filter_of(&sprite.image)),
                 lit: true,
             };
+            layers.resize(out.items.len(), 0);
+            layers.push(sprite.layer);
             out.items.push(match parallax {
                 Some(layer) => Item::Parallax(s, layer),
                 None => Item::Sprite(s),
             });
+        }
+        if layers.iter().any(|l| *l != 0) {
+            layers.resize(out.items.len(), 0);
+            let mut items: Vec<_> = layers.into_iter().zip(out.items).collect();
+            items.sort_by_key(|(layer, _)| *layer);
+            out.items = items.into_iter().map(|(_, item)| item).collect();
         }
         self.colors.missing.publish(world);
         self.normals.missing.publish(world);

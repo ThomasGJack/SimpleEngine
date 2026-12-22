@@ -5,6 +5,7 @@
 //! |---|---|---|---|
 //! | voiture, moto | accélérer / freiner puis reculer | braquer | `HANDBRAKE` (frein à main, dérapage) |
 //! | voiture, moto (feux) | — | — | `INDICATOR_LEFT` / `INDICATOR_RIGHT` (clignotants, les deux : détresse), `LIGHTS` (phares) |
+//! | voiture, moto retournée | — | — | `RIGHTING` tenu une seconde (remise sur les roues) |
 //! | bateau | gaz / marche arrière | gouvernail | — |
 //! | avion | cabrer (tirer le manche) / piquer | roulis (au sol : roulette) | `THROTTLE_UP` / `THROTTLE_DOWN` (gaz), `YAW_LEFT` / `YAW_RIGHT` (palonnier) ; `y` = −1 au sol : freins |
 //! | cheval | avancer (trot) / reculer | tourner | `SPRINT` (galop), `SLOW` (pas), `JUMP` (saut) |
@@ -43,6 +44,8 @@ pub const BUTTON_INDICATOR_LEFT: u8 = BUTTON_YAW_LEFT;
 pub const BUTTON_INDICATOR_RIGHT: u8 = BUTTON_YAW_RIGHT;
 /// Voiture, moto : réglage suivant des phares (front montant ; même bit que les volets : touche C).
 pub const BUTTON_LIGHTS: u8 = BUTTON_CONFIG;
+/// Voiture, moto : tenu une seconde, remet sur ses roues un véhicule retourné (touche R).
+pub const BUTTON_RIGHTING: u8 = BUTTON_ENGINE;
 
 /// Noms des boutons (outils MCP `vehicle_drive`) → bit.
 pub const BUTTON_NAMES: &[(&str, u8)] = &[
@@ -60,6 +63,7 @@ pub const BUTTON_NAMES: &[(&str, u8)] = &[
     ("indicator_left", BUTTON_INDICATOR_LEFT),
     ("indicator_right", BUTTON_INDICATOR_RIGHT),
     ("lights", BUTTON_LIGHTS),
+    ("righting", BUTTON_RIGHTING),
 ];
 
 /// Bit d'un bouton d'après son nom.

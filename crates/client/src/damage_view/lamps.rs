@@ -67,11 +67,12 @@ pub(super) fn beam_profile(high: bool) -> LightProfile {
 const LOW_BEAM: f32 = 240.0;
 const HIGH_BEAM: f32 = 500.0;
 
-/// Points d'où part la lumière, dans le repère du modèle. Gauche puis droite.
+/// Points d'où part la lumière, dans le repère du modèle. Gauche puis droite ; `None` : feu
+/// cassé ou tombé.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Sockets {
-    pub(super) front: [Vec3; 2],
-    pub(super) rear: [Vec3; 2],
+    pub(super) front: [Option<Vec3>; 2],
+    pub(super) rear: [Option<Vec3>; 2],
 }
 
 /// Ce que montrent les feux d'une voiture en ce moment.
@@ -198,7 +199,7 @@ pub(super) fn turned(
     let angle = match detail {
         // Le braquage est positif à gauche.
         Detail::SteeringWheel => -motion.steer * STEERING_RATIO,
-        Detail::Needle(Gauge::Speed(most)) => share(motion.speed * 3.6, f32::from(most)),
+        Detail::Needle(Gauge::Speed(most)) => share(motion.dial * 3.6, f32::from(most)),
         Detail::Needle(Gauge::Rpm(most)) => share(motion.rpm * on, f32::from(most)),
         Detail::Needle(Gauge::Fuel) => {
             let used = state
@@ -242,7 +243,7 @@ pub(super) fn halos(at: &Mat4, sockets: &Sockets, shine: Shine, eye: Vec3) -> Ve
         (sockets.front, ahead, [1.0, 0.94, 0.84], white, 0.0016),
         (sockets.rear, -ahead, [1.0, 0.03, 0.02], red, 0.0011),
     ] {
-        for point in points {
+        for point in points.into_iter().flatten() {
             let at = at.transform_point3(point);
             let to = eye - at;
             let facing = to.normalize_or_zero().dot(axis);
@@ -336,16 +337,21 @@ impl Torches {
                 shape,
                 ..PointLight::default()
             };
-            let [l, r] = sockets.front;
-            if split {
-                torch.add(0, l, axis, light);
-                torch.add(1, r, axis, light);
-            } else {
-                let both = PointLight {
-                    intensity: 2.0 * strength,
-                    ..light
-                };
-                torch.add(0, (l + r) * 0.5, axis, both);
+            match sockets.front {
+                [Some(l), Some(r)] if !split => {
+                    let both = PointLight {
+                        intensity: 2.0 * strength,
+                        ..light
+                    };
+                    torch.add(0, (l + r) * 0.5, axis, both);
+                }
+                points => {
+                    for (rank, point) in (0..).zip(points) {
+                        if let Some(point) = point {
+                            torch.add(rank, point, axis, light);
+                        }
+                    }
+                }
             }
         }
         if self.glows >= GLOWS || distance > GLOW_DISTANCE {
@@ -370,18 +376,28 @@ impl Torches {
         };
         let behind = Vec3::new(0.0, -0.6, 1.0);
         let [l, r] = sockets.rear;
-        if red > 0.0 {
-            torch.add(2, (l + r) * 0.5, behind, bulb([1.0, 0.04, 0.02], red, 7.0));
-        }
-        if shine.reverse {
-            torch.add(3, (l + r) * 0.5, behind, bulb([1.0, 0.97, 0.9], 1.6, 9.0));
+        let middle = match (l, r) {
+            (Some(l), Some(r)) => Some((l + r) * 0.5),
+            (one, other) => one.or(other),
+        };
+        if let Some(middle) = middle {
+            if red > 0.0 {
+                torch.add(2, middle, behind, bulb([1.0, 0.04, 0.02], red, 7.0));
+            }
+            if shine.reverse {
+                torch.add(3, middle, behind, bulb([1.0, 0.97, 0.9], 1.6, 9.0));
+            }
         }
         let [fl, fr] = sockets.front;
         for (on, rank, back, front) in [(shine.left, 4, l, fl), (shine.right, 6, r, fr)] {
             if on {
                 let amber = bulb([1.0, 0.38, 0.03], 0.9, 5.0);
-                torch.add(rank, back, behind, amber);
-                torch.add(rank + 1, front, behind * Vec3::new(1.0, 1.0, -1.0), amber);
+                let ahead = behind * Vec3::new(1.0, 1.0, -1.0);
+                for (rank, point, axis) in [(rank, back, behind), (rank + 1, front, ahead)] {
+                    if let Some(point) = point {
+                        torch.add(rank, point, axis, amber);
+                    }
+                }
             }
         }
     }
@@ -472,7 +488,7 @@ mod tests {
         };
         let params = VehicleParams::default_for(VehicleKind::Car);
         let mut motion = Motion::default();
-        motion.speed = 50.0;
+        motion.dial = 50.0;
         motion.steer = 0.1;
         let tip =
             |detail| turned(detail, &axle, &motion, &params, None, true).transform_vector3(Vec3::Y);

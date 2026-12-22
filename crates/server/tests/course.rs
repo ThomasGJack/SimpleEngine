@@ -173,9 +173,22 @@ fn play(sentence: &str, count: usize) {
         let slot = state.slot as usize;
         let put = cars(&mut server)[slot].1.respawns > 0;
         assert!(
-            put || stats.max_correction < 2.5,
+            put || stats.max_correction < 0.8,
             "{sentence} {slot} {stats:?}"
         );
+        // Chaque voiture affichée a son moteur, qui suit sa vitesse.
+        let mut audio = None;
+        for _ in 0..30 {
+            client.play_audio(&mut audio, Duration::from_millis(50));
+        }
+        let world = &mut client.engine.world;
+        let engines: Vec<_> = world
+            .query::<&se_audio::EngineDrive>()
+            .iter(world)
+            .map(|d| (d.running, d.rpm / d.design.idle_rpm))
+            .collect();
+        assert_eq!(engines.len(), count, "{engines:?}");
+        assert!(engines.iter().all(|e| e.0), "{engines:?}");
         let mut cars = client.engine.world.query::<&se_vehicle::Vehicle>();
         assert_eq!(cars.iter(&client.engine.world).count(), count);
         // Chacun voit les feux de toutes les voitures conduites ; un bateau n'en a pas.

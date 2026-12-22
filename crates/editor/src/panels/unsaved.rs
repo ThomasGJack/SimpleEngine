@@ -56,6 +56,8 @@ pub enum ProjectAction {
     Example(String, PathBuf),
     /// Tutoriel : dossier parent du projet, reprise de celui en cours.
     Tutorial(PathBuf, bool),
+    /// Parcours guidé : dossier parent du projet, nom du parcours.
+    Guide(PathBuf, String),
 }
 
 impl DiscardAction {

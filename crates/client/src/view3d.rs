@@ -26,11 +26,15 @@ pub struct SceneModels {
     pub(crate) asset_root: PathBuf,
     by_path: HashMap<String, ModelId>,
     missing: crate::view::Missing,
+    /// Date du fichier de chaque modèle chargé : un `.glb` refait sous le même nom est relu.
+    dates: crate::model_dates::ModelDates,
     /// Chemin foule (phase 33) : personnages animés, réglages `crowd.toml`.
     pub crowd: crate::crowd_view::CrowdView,
     /// Objets brisés et corps mous (phase 119).
     pub rubble: crate::rubble_view::RubbleViews,
-    /// Voitures : roues qui tournent, caisse qui penche.
+    /// Formes de collision affichées.
+    pub collisions: crate::collision_view::CollisionViews,
+    /// Voitures : roues qui tournent, tôle pliée, pièces tombées.
     cars: crate::damage_view::CarViews,
     /// Morceaux de terrain usés par l'eau (phase 161).
     pub(crate) ground: crate::ground_view::GroundViews,
@@ -60,7 +64,7 @@ pub struct SceneModels {
     /// Phase 84 : entité à ne pas dessiner (son propre corps, vu depuis sa tête).
     pub hidden: Option<Entity>,
     /// Modèles de l'image précédente (phase 146).
-    kept: crate::model_cache::ModelCache,
+    pub(crate) kept: crate::model_cache::ModelCache,
     /// Phase 124 : entités en mouvement à l'image précédente.
     moved_before: MovingSet,
     /// Phase 113 : origine de l'image, voir [`Self::origin`].
@@ -509,11 +513,13 @@ impl SceneModels {
             crowd: crate::crowd_view::CrowdView::new(asset_root.clone()),
             lamps: crate::lamp_view::ProfileCache::new(asset_root.clone()),
             rubble: crate::rubble_view::RubbleViews::default(),
+            collisions: crate::collision_view::CollisionViews::default(),
             cars: crate::damage_view::CarViews::default(),
             ground: crate::ground_view::GroundViews::default(),
             shaders: crate::effects3d::ShaderCache::new(asset_root.clone()),
             asset_root,
             by_path: HashMap::new(),
+            dates: crate::model_dates::ModelDates::default(),
             missing: crate::view::Missing::default(),
             kept: crate::model_cache::ModelCache::default(),
             catalog: None,
@@ -602,9 +608,10 @@ impl SceneModels {
             decode_ms,
             ..PreloadReport::default()
         };
-        for (path, model) in missing.into_iter().zip(decoded) {
+        for ((path, model), full) in missing.into_iter().zip(decoded).zip(&full) {
             match model.ok().map(|m| upload(&m)) {
                 Some(Ok(id)) => {
+                    self.dates.loaded(&path, full);
                     self.by_path.insert(path, id);
                     report.loaded += 1;
                 }
@@ -717,6 +724,15 @@ impl SceneModels {
         self.by_path.is_empty()
     }
 
+    /// Oublie les modèles dont le fichier a changé depuis leur chargement : ils seront relus au
+    /// prochain dessin. `every` : tous les fichiers (capture) ; sinon quelques-uns par image.
+    pub(crate) fn notice_new_files(&mut self, every: bool) {
+        for path in self.dates.changed(&self.asset_root, every) {
+            self.by_path.remove(&path);
+            self.kept.forget();
+        }
+    }
+
     fn any_repaired(&self) -> bool {
         self.missing.names().any(|path| self.repaired(path))
     }
@@ -729,7 +745,7 @@ impl SceneModels {
                 .still(path, &se_core::asset_path(&self.asset_root, path))
     }
 
-    /// Voitures de l'image : roues qui tournent, caisse qui penche.
+    /// Voitures de l'image : roues, tôle pliée, pièces tombées, fumée.
     pub(crate) fn dress_cars(
         &mut self,
         scene: &mut Scene3d,
@@ -771,6 +787,7 @@ impl SceneModels {
         let id = match load(&full) {
             Ok(id) => {
                 self.missing.found(path);
+                self.dates.loaded(path, &full);
                 id
             }
             Err(e) => {
@@ -968,7 +985,9 @@ pub fn load_model_data(path: &Path) -> Result<ModelData, se_render::RenderError>
             }
         });
     }
-    ModelData::from_glb_file(path)
+    let model = ModelData::from_glb_file(path)?;
+    crate::model_notes::record(path, &model.notes);
+    Ok(model)
 }
 
 pub use se_look::sky_from_environment;
@@ -1577,10 +1596,19 @@ where
     // Lignes en colonnes ; seul l'ordre (16 octets par ligne) est trié. Matériaux et
     // animations, rares dans une grande scène, sont rangés à part.
     // Phase 146 : une liste qui n'a pas changé resert.
-    if models.any_repaired() {
+    models.notice_new_files(false);
+    // Une pose calculée sans `Animator` change l'image sans changer de composant.
+    let posed_alone = advanced.iter().any(|e| {
+        world
+            .get_entity(*e)
+            .is_ok_and(|e| e.contains::<Model3d>() && !e.contains::<Animator>())
+    });
+    if posed_alone || models.any_repaired() {
         models.kept.forget();
     }
-    let lent = models.kept.lend(world, alpha, (models.hidden, origin));
+    let lent = models
+        .kept
+        .lend(world, alpha, (models.hidden, origin), &held);
     let collected = lent.is_none();
     if !collected {
         for entity in models.kept.moving() {
@@ -1589,28 +1617,36 @@ where
     }
     let mut moving = Vec::new();
     (scene.instances, scene.entities) = lent.unwrap_or_else(|| models.kept.buffers());
-    let mut order: Vec<((u64, u32), u32)> = Vec::new();
+    let mut order: Vec<((bool, u64, u32), u32)> = Vec::new();
     let mut rows: Vec<(Entity, ModelId, Transform3d, [f32; 4], u32)> = Vec::new();
     let mut extras: Vec<ModelExtras> = Vec::new();
-    if collected {
-        let mut q = world.query::<(
+    {
+        type Row = (
             Entity,
-            Option<&se_core::SceneOrder>,
-            &Model3d,
-            Option<&Transform3d>,
-            Option<&se_core::PreviousTransform3d>,
-            Option<&se_ecs::Material3d>,
-            Option<&Animator>,
-            Option<(&se_ecs::Heat, Option<&se_physics::Collider3d>)>,
-        )>();
-        let count = q.iter(world).len();
+            Option<&'static se_core::SceneOrder>,
+            &'static Model3d,
+            Option<&'static Transform3d>,
+            Option<&'static se_core::PreviousTransform3d>,
+            Option<&'static se_ecs::Material3d>,
+            Option<&'static Animator>,
+            Option<(
+                &'static se_ecs::Heat,
+                Option<&'static se_physics::Collider3d>,
+            )>,
+        );
+        let mut still = world.query_filtered::<Row, bevy_ecs::query::Without<Animator>>();
+        let mut animated = world.query_filtered::<Row, bevy_ecs::query::With<Animator>>();
+        // Les modèles animés sont relus à chaque image, après la liste gardée des autres.
+        let listed = collected.then(|| still.iter(world));
+        let count = listed.as_ref().map_or(0, ExactSizeIterator::len);
         order.reserve(count);
         rows.reserve(count);
+        let listed = listed.into_iter().flatten();
         // Cache local chemin → modèle au hachage rapide (FNV).
         let mut ids: HashMap<&str, ModelId, std::hash::BuildHasherDefault<Fnv>> =
             HashMap::default();
         for (entity, scene_order, model, current, previous, material, animator, heat) in
-            q.iter(world)
+            listed.chain(animated.iter(world))
         {
             if models.hidden == Some(entity) {
                 continue;
@@ -1623,7 +1659,7 @@ where
             }
             .seen_from(origin);
             let between = crate::model_cache::is_moving(current, previous);
-            if between {
+            if animator.is_none() && (between || held.contains_key(&entity)) {
                 moving.push(entity);
             }
             if animator.is_some() || between || advanced.contains(&entity) {
@@ -1650,7 +1686,11 @@ where
                 u32::MAX
             };
             order.push((
-                (scene_order.map_or(u64::MAX, |o| o.0), entity.index_u32()),
+                (
+                    animator.is_some(),
+                    scene_order.map_or(u64::MAX, |o| o.0),
+                    entity.index_u32(),
+                ),
                 rows.len() as u32,
             ));
             rows.push((entity, id, transform, model.tint, extra));
@@ -1658,6 +1698,7 @@ where
     }
     order.sort_unstable_by_key(|o| o.0);
     let extra_time = alpha.clamp(0.0, 1.0) * step;
+    let still = order.partition_point(|o| !o.0.0);
     scene.instances.reserve(order.len());
     scene.entities.reserve(order.len());
     // Animation avancée (phase 31) : poses calculées sur le CPU, à l'instant affiché.
@@ -1725,12 +1766,9 @@ where
         }
     }
     if collected {
-        // Une animation ou un shader change l'image sans changer de composant.
-        let reusable =
-            advanced.is_empty() && scene.animations.is_empty() && scene.shader_requests.is_empty();
-        models
-            .kept
-            .remember(scene.instances.len(), moving, reusable);
+        // Un shader change l'image sans changer de composant.
+        let reusable = !posed_alone && scene.shader_requests.iter().all(|r| r.0 >= still);
+        models.kept.remember(still, moving, reusable);
     }
     scene.revision = models.kept.revision();
     // Écran partagé : caméras des joueurs. Une seule : elle devient la caméra de la scène.
@@ -1983,6 +2021,7 @@ where
         .moving
         .merge(&std::mem::replace(&mut models.moved_before, moving));
     models.missing.publish(world);
+    crate::model_notes::publish(world);
     Ok(scene)
 }
 
@@ -2386,8 +2425,11 @@ impl WindowFrame {
         models
             .rubble
             .extract(&mut next, world, (gpu, &mut *three), 1.0)?;
-        let look = crate::damage_view::Look::of(&next, None, false);
+        let look = crate::damage_view::Look::of(&next, None, 1.0, false);
         models.dress_cars(&mut next, world, (gpu, &mut *three), look);
+        models
+            .collisions
+            .extract(&mut next, world, (gpu, &mut *three), (None, 1.0))?;
         let agents = models.crowd.extract(&mut next, world, gpu, three);
         let _ = next.apply_animations(three);
         let cameras: Vec<Camera3d> = self.views.iter().map(|v| v.1).collect();
@@ -2438,7 +2480,7 @@ pub fn render_window_kept(
 ) -> Result<(FrameStatus, WindowFrame)> {
     let frame = extract_window(renderer, world, registry, alpha, models, dt)?;
     let status = frame.draw(renderer)?;
-    publish_window(renderer, world, models, &frame)?;
+    publish_window(renderer, world, models)?;
     Ok((status, frame))
 }
 
@@ -2468,8 +2510,11 @@ pub fn extract_window(
         models
             .rubble
             .extract(&mut scene, world, (gpu, &mut *three), alpha)?;
-        let look = crate::damage_view::Look::of(&scene, None, false);
+        let look = crate::damage_view::Look::of(&scene, None, alpha, false);
         models.dress_cars(&mut scene, world, (gpu, &mut *three), look);
+        models
+            .collisions
+            .extract(&mut scene, world, (gpu, &mut *three), (None, alpha))?;
         models.crowd.extract(&mut scene, world, gpu, three)
     };
     for error in resolve_shaders(&mut scene, models, renderer) {
@@ -2544,11 +2589,10 @@ pub fn publish_window(
     renderer: &mut WindowRenderer,
     world: &mut World,
     models: &SceneModels,
-    frame: &WindowFrame,
 ) -> Result<()> {
     let (gpu, three) = renderer.gpu_and_renderer_3d()?;
     publish_lueur(world, gpu, three);
-    if !frame.agents.is_empty() {
+    if models.crowd.shown() {
         let stats = models.crowd.stats(renderer.renderer_3d()?, None);
         world.insert_resource(stats);
     }
@@ -2755,7 +2799,7 @@ pub fn draw_stereo(
         engine,
         models,
         view,
-        (false, false),
+        (false, true),
         |r, _, f| {
             let near = |c: Camera3d| c.moved((-f[0].origin).as_vec3());
             let (cameras, center) = (cameras.map(near), near(center));
@@ -2812,6 +2856,7 @@ fn offscreen_frame<T>(
     let (eye, look_at) = (eye.map(near), look_at.map(near));
     sync_fields(&mut engine.world, models, renderer)?;
     sync_plants(&mut engine.world, models, renderer, None)?;
+    models.notice_new_files(true);
     models.preload(&mut engine.world, |model| renderer.load_model(model));
     {
         let (gpu, three) = renderer.gpu_and_renderer_3d()?;
@@ -2831,8 +2876,14 @@ fn offscreen_frame<T>(
         models
             .rubble
             .extract(&mut scene, &mut engine.world, (gpu, &mut *three), alpha)?;
-        let look = crate::damage_view::Look::of(&scene, eye, true);
+        let look = crate::damage_view::Look::of(&scene, eye, alpha, true);
         models.dress_cars(&mut scene, &mut engine.world, (gpu, &mut *three), look);
+        models.collisions.extract(
+            &mut scene,
+            &mut engine.world,
+            (gpu, &mut *three),
+            (eye, alpha),
+        )?;
         models.crowd.extract(&mut scene, &engine.world, gpu, three)
     };
     let shader_errors = resolve_shaders(&mut scene, models, renderer);
@@ -2895,7 +2946,8 @@ fn offscreen_frame<T>(
             }),
     };
     scene.gather_solids(&mut engine.world, renderer.renderer_3d()?);
-    scene.look_up(models, &camera, (0.0, false));
+    // Une suite d'images garde ses cartes de nuages ; une capture isolée les recalcule.
+    scene.look_up(models, &camera, (0.0, continuous));
     let views = scene.view_list(camera);
     let instances = scene.view_instances(&views);
     let movers = scene.movers();
@@ -2911,9 +2963,12 @@ fn offscreen_frame<T>(
     let frames = scene.frames(&views, &instances, (&agents, &movers), &panels, &frame);
     let rects: Vec<_> = views.iter().map(|(rect, _)| *rect).collect();
     let image = render(renderer, &rects, &frames)?;
+    drop(frames);
+    drop(instances);
+    models.recycle(scene);
     let (gpu, three) = renderer.gpu_and_renderer_3d()?;
     publish_lueur(&mut engine.world, gpu, three);
-    if !agents.is_empty() {
+    if models.crowd.shown() {
         let stats = models.crowd.stats(renderer.renderer_3d()?, None);
         engine.world.insert_resource(stats);
     }

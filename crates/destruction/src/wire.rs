@@ -43,6 +43,9 @@ pub struct Flight {
     pub floor: f32,
     /// Il glisse, roule ou flotte : pas de chute.
     pub coasting: bool,
+    /// Freinage de l'air (1/m, voir `Shard::drag`). Il ne voyage pas : chacun le tire de la
+    /// découpe.
+    pub drag: f32,
 }
 
 impl Flight {
@@ -69,9 +72,18 @@ impl Flight {
         let along = Vec3::new(self.velocity.x, 0.0, self.velocity.z);
         let free = if self.coasting { 0.0 } else { air };
         let brake = SLIDING * gravity;
-        let speed = along.length();
+        let start = along.length();
+        // Dans l'air, `dv/dt = −k v²` : le chemin est `ln(1 + k v t) / k`.
+        let slowed = 1.0 + self.drag * start * free;
+        let flown = if slowed > 1.0 + 1e-4 {
+            slowed.ln() / (self.drag * start)
+        } else {
+            free
+        };
+        let speed = start / slowed;
         let slide = (t - free).min(speed / brake.max(f32::MIN_POSITIVE));
-        let run = free + slide - 0.5 * brake * slide * slide / speed.max(f32::MIN_POSITIVE);
+        let slid = speed * slide - 0.5 * brake * slide * slide;
+        let run = flown + slid / start.max(f32::MIN_POSITIVE);
         let place = self.place + along * run + Vec3::Y * (vy * air - 0.5 * g * air * air);
         (
             place,
@@ -252,6 +264,7 @@ impl Reader<'_> {
                 spin: Vec3::from_array(self.take::<3>()?.map(|b| f32::from(b as i8) * SPIN_STEP)),
                 floor: center.y + f32::from(i16::from_le_bytes(self.take()?)) * PLACE_STEP,
                 coasting: kind == 2,
+                drag: 0.0,
             }),
         };
         Some((head & 0x3fff, news))
@@ -383,6 +396,7 @@ mod tests {
             spin: Vec3::new(2.0, -7.0, 0.5),
             floor: 0.02,
             coasting: false,
+            drag: 0.0,
         };
         let frame = ShardFrame {
             net_id: 77,
@@ -457,6 +471,7 @@ mod tests {
             spin: Vec3::ZERO,
             floor: 0.1,
             coasting: false,
+            drag: 0.0,
         };
         let land = (2.0_f32 * 4.9 / 9.81).sqrt();
         let (p, _) = f.at(0.5, 9.81);

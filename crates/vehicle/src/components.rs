@@ -11,7 +11,10 @@ use se_ecs::{ComponentRegistry, EcsError};
 use se_net::MoveInput;
 use serde::{Deserialize, Serialize};
 
+use crate::cabin::Cabin;
+use crate::damage::{VehicleDamage, VehicleDebris, VehicleShell};
 use crate::error::VehicleError;
+use crate::hull::VehicleHull;
 use crate::land::rail::RailTrack;
 use crate::land::state::Rigging;
 use crate::params::{VehicleKind, VehicleParams};
@@ -33,6 +36,9 @@ pub struct Vehicle {
     /// Nombre de places, conducteur compris (0 = valeur par défaut de la sorte).
     #[serde(default)]
     pub seats: u8,
+    /// Habitacle : sièges, toit et volant, là où le calcul ne tombe pas juste sur le modèle.
+    #[serde(default, skip_serializing_if = "Cabin::is_default")]
+    pub cabin: Cabin,
 }
 
 /// [`Vehicle`] tel qu'il est écrit, avant vérification.
@@ -43,6 +49,8 @@ struct RawVehicle {
     params: VehicleParams,
     #[serde(default)]
     seats: u8,
+    #[serde(default)]
+    cabin: Cabin,
 }
 
 impl TryFrom<RawVehicle> for Vehicle {
@@ -50,10 +58,12 @@ impl TryFrom<RawVehicle> for Vehicle {
 
     fn try_from(raw: RawVehicle) -> Result<Self, VehicleError> {
         raw.params.validate()?;
+        raw.cabin.validate()?;
         Ok(Self {
             type_name: raw.type_name,
             params: raw.params,
             seats: raw.seats,
+            cabin: raw.cabin,
         })
     }
 }
@@ -66,6 +76,7 @@ impl Vehicle {
             type_name: String::new(),
             params: VehicleParams::default_for(kind),
             seats: 0,
+            cabin: Cabin::default(),
         }
     }
 
@@ -220,6 +231,12 @@ pub fn seat_offset(params: &VehicleParams, seat: usize) -> Vec3 {
     let side = if seat.is_multiple_of(2) { -1.0 } else { 1.0 };
     match params {
         VehicleParams::Car(p) => Vec3::new(side * 0.4, -p.ride_height + 0.15, 0.1 + row * 0.9),
+        // Cabine d'un camion : à l'avant, une seule rangée devant la caisse.
+        VehicleParams::RealCar(p) if p.is_truck() => Vec3::new(
+            side * p.width * 0.26,
+            p.wheel_radius * 0.75 + 0.2 - p.ride_height,
+            p.length * (0.17 - 0.5) + row * 0.6,
+        ),
         VehicleParams::RealCar(p) => Vec3::new(side * 0.4, -p.ride_height + 0.15, 0.1 + row * 0.9),
         VehicleParams::Moto(_) => Vec3::new(0.0, 0.15, 0.1 + seat as f32 * 0.5),
         VehicleParams::Boat(p) => Vec3::new(side * 0.5, 0.1, p.length * 0.15 - row * 1.2),
@@ -230,7 +247,8 @@ pub fn seat_offset(params: &VehicleParams, seat: usize) -> Vec3 {
 }
 
 /// Enregistre les composants « Vehicle », « VehicleState », « Seats », « Seated »,
-/// « VehicleControls », « VehicleAi », « VehicleRigging », « VehicleLights » et « RailTrack ». Sans effet s'ils le sont déjà.
+/// « VehicleControls », « VehicleAi », « VehicleRigging », « VehicleLights »,
+/// « VehicleHull », « VehicleDamage », « VehicleShell », « VehicleDebris » et « RailTrack ». Sans effet s'ils le sont déjà.
 ///
 /// # Errors
 /// Nom déjà pris par un autre composant.
@@ -254,6 +272,13 @@ pub fn register_vehicle_components(registry: &mut ComponentRegistry) -> Result<(
     registry.register::<VehicleAi>("VehicleAi")?;
     registry.register::<Rigging>("VehicleRigging")?;
     registry.register::<crate::lights::VehicleLights>("VehicleLights")?;
+    registry.register::<VehicleHull>("VehicleHull")?;
+    registry.register::<VehicleDamage>("VehicleDamage")?;
+    registry.register::<VehicleShell>("VehicleShell")?;
+    registry.register::<VehicleDebris>("VehicleDebris")?;
+    registry.link_entities("VehicleDebris", |v, map| {
+        se_ecs::link_id(v.get_mut("owner"), map);
+    });
     registry.register::<RailTrack>("RailTrack")?;
     Ok(())
 }

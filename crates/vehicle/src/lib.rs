@@ -18,20 +18,27 @@
 //! - [`machine`] : leur physique, une force par pièce, et leur banc d'essai.
 //! - [`naval`] / [`sonar`] / [`wake`] : tableau de bord, écoute et sillage des bateaux
 //!   (phase 168).
-//! - [`damage`] : pièces nommées d'un modèle ; [`sway`] : plongée et roulis de la caisse.
 //! - [`lights`] : phares, clignotants, feux de frein et de recul.
+//! - [`righting`] : remettre sur ses roues une voiture retournée.
+//! - [`hull`] : forme de collision tirée du modèle ; [`flat`] : contours vus de dessus.
+//! - [`sway`] : plongée et roulis de la caisse.
+//! - [`sound`] : bruit des moteurs et des pneus, à chaque image.
 //! - [`collide`] / [`impact`] : chocs entre véhicules et contre le décor.
+//! - [`damage`] : tôle froissée, pièces cassées et arrachées, feu du moteur.
 //! - [`models`] : modèles `.glb` simples générés sans dépendance.
 
 pub mod bots;
+pub mod cabin;
 pub mod collide;
 pub mod components;
 pub mod controls;
 pub mod damage;
 pub mod error;
 pub mod file;
+pub mod flat;
 pub mod flight;
 pub mod ground;
+pub mod hull;
 pub mod impact;
 pub mod instruments;
 pub mod land;
@@ -40,14 +47,17 @@ pub mod machine;
 pub mod models;
 pub mod naval;
 pub mod net;
+pub mod occupants;
 pub mod paint;
 pub mod params;
 pub mod physics;
 pub mod real;
+pub mod righting;
 pub mod road;
 pub mod seats;
 pub mod solid;
 pub mod sonar;
+pub mod sound;
 pub mod state;
 pub mod surface;
 pub mod sway;
@@ -58,14 +68,20 @@ mod wind;
 pub mod workshop;
 
 pub use bots::{ai_input, bot_start};
+pub use cabin::{Cabin, SeatPlace};
 pub use collide::{VehicleHit, VehicleHits, vehicle_collisions};
 pub use components::{
     InputEdge, ScriptedMotion, Seated, Seats, Vehicle, VehicleAi, VehicleControls,
     register_vehicle_components, seat_offset,
 };
+pub use damage::{
+    EngineTrouble, VehicleDamage, VehicleDebris, VehicleShell,
+    step::{Crashes, damage_system},
+};
 pub use error::VehicleError;
 pub use file::{VEHICLE_TYPE_EXTENSION, VEHICLE_TYPE_VERSION, VehicleType, default_model_path};
-pub use ground::{Ground, GroundResource, Lake, SimpleGround, water_depth};
+pub use ground::{Ground, GroundResource, Lake, SimpleGround, Wall, water_depth};
+pub use hull::{Placed, VehicleHull};
 pub use instruments::Instruments;
 pub use land::rail::{Rail, RailTrack, Rails};
 pub use land::{LandState, Rigging, ShownLand, VehicleUnit};
@@ -78,7 +94,7 @@ pub use net::{
 pub use params::{
     BoatParams, CarParams, HorseParams, MotoParams, PlaneParams, VehicleKind, VehicleParams,
 };
-pub use physics::{GRAVITY, initial_state, resting_height, step};
+pub use physics::{GRAVITY, initial_state, resting_height, step, step_hull};
 pub use real::{CarState, PRESETS, RealCarParams};
 pub use road::road_weather;
 pub use seats::{
@@ -86,6 +102,7 @@ pub use seats::{
     exit_vehicle, nearest_free_vehicle, plan_enter, plan_exit, seat_transform, vehicle_of,
 };
 pub use solid::{Recoil, WorldGround, default_collider, ensure_vehicle_bodies, mass, recoil};
+pub use sound::{EngineHint, VehicleHush, engine_sound_of, update_vehicle_sounds};
 pub use state::{
     FLAG_CRASHED, FLAG_ENGINE_OFF, FLAG_EXHAUSTED, FLAG_GROUNDED, FLAG_IN_WATER, FLAG_STALL,
     MAX_PARTS, MachineState, STATE_BYTES, VehicleState,

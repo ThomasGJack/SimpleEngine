@@ -1,7 +1,7 @@
 //! Pièces d'une carrosserie : leurs noms dans un modèle, leur place et leur charnière.
 //!
 //! Un modèle venu de Blender nomme ses objets (`door_fl`, `capot`…, voir la page de wiki
-//! « Voitures réalistes »). Un modèle d'un seul bloc n'a que sa caisse.
+//! « Des voitures qui se déforment »). Un modèle d'un seul bloc n'a que sa caisse.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -287,7 +287,9 @@ impl Group {
         }
     }
 
-    fn roles(self) -> &'static [Role] {
+    /// Pièces de ce genre.
+    #[must_use]
+    pub fn roles(self) -> &'static [Role] {
         use Role as R;
         match self {
             Self::Doors => &[R::DoorFl, R::DoorFr, R::DoorRl, R::DoorRr],
@@ -417,12 +419,9 @@ pub(super) fn sides(rest: &str) -> (bool, bool, bool, bool) {
     found
 }
 
-/// Pièce désignée par le nom d'un objet ; `None` : un nom inconnu, qui suit la caisse.
-#[must_use]
-pub fn named(name: &str) -> Option<Named> {
-    let own = name.split('.').next().unwrap_or(name);
-    let text: String = own
-        .chars()
+/// Nom en minuscules, sans accent, mots séparés par « _ ».
+pub(super) fn plain(name: &str) -> String {
+    name.chars()
         .flat_map(char::to_lowercase)
         .map(|c| match c {
             'é' | 'è' | 'ê' | 'ë' => 'e',
@@ -432,7 +431,14 @@ pub fn named(name: &str) -> Option<Named> {
             ' ' | '-' => '_',
             c => c,
         })
-        .collect();
+        .collect()
+}
+
+/// Pièce désignée par le nom d'un objet ; `None` : un nom inconnu, qui suit la caisse.
+#[must_use]
+pub fn named(name: &str) -> Option<Named> {
+    let own = name.split('.').next().unwrap_or(name);
+    let text = plain(own);
     let (rest, what) = WORDS.iter().find_map(|(word, what)| {
         let rest = text.strip_prefix(word)?;
         (rest.is_empty() || rest.starts_with(['_', '0', '1', '2', '3', '4']))

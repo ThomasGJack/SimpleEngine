@@ -64,6 +64,10 @@ declare entity: {
 declare world: {
     -- Numéros des entités qui ont tous ces composants, triés.
     query: (...string) -> {EntityId},
+    -- Entité qui porte ce nom, ou nil. S'il y en a plusieurs, la première.
+    find: (name: string) -> EntityId?,
+    -- Entités de ce nom, numérotées ou non : « piece », « piece 2 », « piece 3 ».
+    find_all: (name: string) -> {EntityId},
     -- Numéro du tick courant.
     tick: () -> number,
 }
@@ -238,8 +242,14 @@ declare vehicle: {
     rails: (args: {points: {{number}}?, closed: boolean?, gauge: number?, name: string?, siding_of: EntityId?, position: {number}?, length: number?, right: boolean?}) -> EntityId,
     -- Manœuvre les aiguillages qui mènent à une voie : vers elle (true), tout droit (false), ou l'inverse de maintenant sans valeur. Renvoie leur nouvelle position.
     switch_rails: (track: EntityId, open: boolean?) -> boolean,
-    -- Répare une pièce, ou tout le véhicule et son plein, et renvoie les pièces réparées.
+    -- Répare une pièce, ou tout le véhicule et son plein, et renvoie les pièces réparées. Pièces de l'atelier (« moteur ») ou de carrosserie, en anglais ou en français : hood, door_fl, « portière avant gauche », « vitres », body pour la tôle.
     repair: (vehicle: EntityId, part: string?) -> {string},
+    -- Carrosserie d'un véhicule : enfoncements (cm), vitres et feux cassés, pièces qui pendent ou tombées, moteur (none, smoke, fire, burnt) et effet sur la conduite (%).
+    damage: (vehicle: EntityId) -> {intact: boolean, unbreakable: string?, dents: {{face: string, depth_cm: number, width_cm: number, height_cm: number, at: {number}}}, broken: {string}, hanging: {string}, fallen: {string}, cracks: number, engine: string, driving_percent: {front: number, rear: number, left: number, right: number}, known_parts: {string}, on_ground: {{id: EntityId, part: string, position: {number}}}, shell: {enabled: boolean, material: string, stiffness: number, hold: number, glass: boolean, fire: boolean, fire_seconds: number, debris_seconds: number}},
+    -- Frappe un véhicule comme un vrai choc, sans le déplacer, et renvoie ce qui a cassé. side : front, rear, left, right, roof, front_left, front_right, rear_left, rear_right ; width : 4 m un mur, 0.3 un poteau. Chaque choc, vrai ou d'essai, envoie aussi le message « vehicle_damage ».
+    crash: (vehicle: EntityId, args: {side: string?, point: {number}?, direction: {number}?, speed_kmh: number?, energy_kj: number?, width: number?}?) -> {speed_kmh: number, energy_kj: number, face: string, depth_cm: number, broken: {string}, hanging: {string}, fallen: {string}, engine: string, jolt_kmh: number, driving_percent: {front: number, rear: number, left: number, right: number}},
+    -- Règle la casse d'un véhicule : matière et raideur de la tôle (3 : blindée, 0.3 : tôle de cinéma), tenue des pièces, verre, feu, durée des pièces au sol. Un réglage absent ne change pas.
+    shell: (vehicle: EntityId, settings: {enabled: boolean?, material: string?, stiffness: number?, hold: number?, glass: boolean?, fire: boolean?, fire_seconds: number?, debris_seconds: number?}) -> (),
     -- Bateau ou sous-marin : tirant d'eau, stabilité, profondeur, eau embarquée et état de chaque compartiment.
     naval: (vehicle: EntityId) -> {draft_m: number?, freeboard_m: number?, metacentre_m: number?, capsize_deg: number?, displacement_m3: number, crush_depth_m: number?, dive_trim_deg: number?, depth_m: number?, flooded_kg: number, ballast_percent: number, air_percent: number, compartments: {{volume_m3: number, water_percent: number, hole_cm2: number}}},
     -- Perce la coque (0 bouche le trou), remplit ou vide un compartiment : 0 à l'avant, tous sans numéro.
@@ -334,18 +344,18 @@ declare scene: {
 
 -- Écrans et menus du jeu
 declare ui: {
-    -- Ouvre un écran .seui par-dessus les autres, ou à la place de l'écran courant.
-    open: (screen: string, replace: boolean?) -> (),
-    -- Ferme l'écran du dessus ; faux s'il n'y en avait pas.
-    close: () -> boolean,
+    -- Ouvre un écran .seui par-dessus les autres, ou à la place de l'écran courant. Depuis le serveur, donner le joueur : l'écran s'ouvre chez lui, et net.on("ui.action", …) dit quels boutons il presse.
+    open: (screen: string, replace: boolean?, player: EntityId?) -> (),
+    -- Ferme l'écran du dessus ; faux s'il n'y en avait pas. Depuis le serveur, donner le joueur.
+    close: (player: EntityId?) -> boolean,
     -- Nom de l'écran du dessus, ou nil.
     current: () -> string?,
     -- Noms des écrans du jeu.
     screens: () -> {string},
     -- Valeur d'un élément de l'écran du dessus, ou dernière valeur choisie par le joueur.
     get: (key: string) -> UiValue,
-    -- Change la valeur d'un élément de l'écran du dessus.
-    set: (key: string, value: UiValue) -> (),
+    -- Change la valeur d'un élément de l'écran du dessus. Depuis le serveur, donner le joueur.
+    set: (key: string, value: UiValue, player: EntityId?) -> (),
     -- Affiche la réplique d'un personnage en sous-titre, si le joueur les a gardés. Sans durée : le temps de la lire.
     subtitle: (text: string, speaker: string?, seconds: number?) -> (),
     -- Décrit un son important pour les joueurs qui n'entendent pas : montré si le joueur a demandé les légendes des sons.

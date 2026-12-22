@@ -100,6 +100,7 @@ pub fn billboard_model(image: &ImageData, name: &str) -> Result<Option<ModelData
         return Ok(None);
     }
     Ok(Some(ModelData {
+        notes: Vec::new(),
         origin: format!("sprite 2.5D « {name} »"),
         meshes: vec![MeshData {
             name: name.to_owned(),
@@ -108,6 +109,7 @@ pub fn billboard_model(image: &ImageData, name: &str) -> Result<Option<ModelData
             material: 0,
             skin: Vec::new(),
             morph_targets: Vec::new(),
+            detail: Vec::new(),
         }],
         materials: vec![MaterialData {
             name: name.to_owned(),
@@ -116,6 +118,7 @@ pub fn billboard_model(image: &ImageData, name: &str) -> Result<Option<ModelData
             metallic: 0.0,
             roughness: 0.9,
             emissive: [0.0; 3],
+            maps: se_render::MaterialMaps::default(),
         }],
         images: vec![dilate(image)?],
         skeleton: se_render::Skeleton::default(),

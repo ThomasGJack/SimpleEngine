@@ -78,6 +78,9 @@ impl EditorState {
         next.autosave_interval = self.autosave_interval;
         next.project_generation = self.project_generation + 1;
         next.recent_file.clone_from(&self.recent_file);
+        next.projects_dir.clone_from(&self.projects_dir);
+        next.link_dir.clone_from(&self.link_dir);
+        next.machine.clone_from(&self.machine);
         // Un build lancé avant le changement continue : son résultat sera annoncé ici.
         if let Some(jobs) = self.engine.world.remove_resource::<BuildJobs>() {
             next.engine.world.insert_resource(jobs);

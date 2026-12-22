@@ -6,6 +6,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use glam::{DVec3, Mat4, Vec3};
 use se_render::ModelInstance;
+use se_vehicle::occupants::OpenDoors;
 use se_vehicle::real::engine::likely_rpm;
 use se_vehicle::sway::Sway;
 use se_vehicle::{Ground, RealCarParams, ShownDrive, VehicleParams, VehicleState, WorldGround};
@@ -31,6 +32,9 @@ pub(crate) struct Rolling {
     /// Centre de la roue dans le modèle.
     pub(crate) seat: Vec3,
 }
+
+/// Angle d'une portière grande ouverte (rad).
+const DOOR_SWING: f32 = 1.13;
 
 impl Rolling {
     /// Placement du modèle de la roue.
@@ -58,9 +62,13 @@ pub(super) struct Motion {
     pub(super) turn: [f64; 4],
     pub(super) steer: f32,
     pub(super) sink: [f32; 4],
-    /// Vitesse (m/s) et régime (tr/min) montrés par les compteurs.
+    /// Vitesse vers l'avant (m/s).
     pub(super) speed: f32,
+    /// Vitesse (m/s) et régime (tr/min) montrés par les compteurs.
+    pub(super) dial: f32,
     pub(super) rpm: f32,
+    /// Ouverture des portières (rad).
+    pub(super) doors: [f32; 4],
     sway: Sway,
 }
 
@@ -87,6 +95,15 @@ impl Motion {
         self.last = Some((position, yaw, scene.instant));
         let moved = (position - last).as_vec3();
         let dt = (scene.instant - then) as f32;
+        let open = world.get::<OpenDoors>(entity).map_or([0.0; 4], |d| d.0);
+        for (door, wanted) in self.doors.iter_mut().zip(open) {
+            let follow = if dt == 0.0 {
+                1.0
+            } else {
+                1.0 - (-14.0 * dt.abs()).exp()
+            };
+            *door += (wanted * DOOR_SWING - *door) * follow;
+        }
         // Ce programme simule la voiture, ou la conduit : ses roues sont connues.
         let driven = world
             .get_resource::<ShownDrive>()
@@ -119,6 +136,10 @@ impl Motion {
                 // Vers l'avant (−Z), le haut de la roue avance : tour négatif autour de X.
                 self.turn[i] -= f64::from(turn);
             }
+            if dt.abs() > 1e-4 {
+                let blend = 1.0 - (-8.0 * dt.abs()).exp();
+                self.speed += (along / dt - self.speed) * blend;
+            }
             match &state {
                 Some(s) => self.steer = s.steer,
                 None if along.abs() > 0.01 => {
@@ -139,7 +160,7 @@ impl Motion {
         let speed = match &state {
             Some(s) => s.speed.abs(),
             None if moved.length() < JUMP && dt.abs() > 1e-4 => (moved.dot(ahead) / dt).abs(),
-            None => self.speed,
+            None => self.dial,
         };
         let own = state.as_ref().map_or(0.0, |s| s.car.rpm);
         let rpm = match params.real_car() {
@@ -148,7 +169,7 @@ impl Motion {
             None => likely_rpm(&RealCarParams::default(), speed),
         };
         let needle = blend(dt, 9.0);
-        self.speed += (speed - self.speed) * needle;
+        self.dial += (speed - self.dial) * needle;
         self.rpm += (rpm - self.rpm) * needle;
         if distance > GROUND_DISTANCE {
             self.sink = [0.0; 4];

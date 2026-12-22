@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "description": "Chercher dans l'aide et ouvrir la bulle d'un composant.",
+  "project": "plateforme-2d",
+  "steps": [
+    {"click": {"label": "caisse", "in": "Hiérarchie"}},
+    {"click": {"label": "?", "in": "Inspecteur"}},
+    {"expect": {"widget": "Lire la suite sur le wiki"}},
+    {"click": "Toute l'aide"},
+    {"expect": {"widget": "PARCOURS GUIDÉS"}},
+    {"fill": {"field": {"field": "Fermer l'aide"}, "text": "éclairer"}},
+    {"expect": {"widget": "Lire la suite sur le wiki"}},
+    {"click": "Fermer l'aide"},
+    {"expect": {"no_widget": "Fermer l'aide"}}
+  ]
+}
