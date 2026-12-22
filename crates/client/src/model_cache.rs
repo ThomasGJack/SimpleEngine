@@ -101,7 +101,8 @@ impl ModelCache {
                 &mut slot.insert((world.id(), SystemState::new(world))).1
             }
         };
-        let usable = std::mem::take(&mut self.ready) && self.hidden == hidden && self.origin == origin;
+        let usable =
+            std::mem::take(&mut self.ready) && self.hidden == hidden && self.origin == origin;
         (self.hidden, self.origin) = (hidden, origin);
         let mut touched = std::mem::take(&mut self.moving);
         let Ok((moved, remade, models, a, b, c, d, e, f)) = watch.get(world) else {

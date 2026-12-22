@@ -214,11 +214,7 @@ impl Blend3d {
             }
             let from = moved(&x.transform);
             if from != y.transform {
-                objects.push((
-                    i,
-                    Placement::new(&from),
-                    Placement::new(&y.transform),
-                ));
+                objects.push((i, Placement::new(&from), Placement::new(&y.transform)));
             }
             if let (Some(p), Some(q)) = (x.pose, y.pose)
                 && p.clip == q.clip

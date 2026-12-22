@@ -221,9 +221,10 @@ fn raycast(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Val
             let filter = rp::QueryFilter::default()
                 .exclude_sensors()
                 .predicate(&seen);
-            let Some((handle, hit)) = physics
-                .rapier()
-                .cast_ray_and_get_normal(&ray, f64::from(distance), true, filter)
+            let Some((handle, hit)) =
+                physics
+                    .rapier()
+                    .cast_ray_and_get_normal(&ray, f64::from(distance), true, filter)
             else {
                 return Ok(Value::Null);
             };
