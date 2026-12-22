@@ -217,10 +217,16 @@ fn ai_edits_blender_scene_through_mcp() {
     assert!(text.contains("1.5") && !text.contains("-3.0"), "{text}");
     // Puis à l'image : même vue que « tonneau ajouté », donc même image au bit près (phase
     // 105 : une capture ne garde rien des précédentes).
+    // La vue de dessus a une autre taille : le rendu a été recréé et les modèles rechargés
+    // dans un autre ordre, ce qui ne doit rien changer non plus.
     let undone = session.screenshot("5_apres_undo").unwrap();
-    assert!(
-        with_barrel.rgba() == undone.rgba(),
-        "{} px d'écart après undo",
-        different_pixels(&with_barrel, &undone)
-    );
+    let exact = with_barrel
+        .rgba()
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(undone.rgba().as_chunks::<4>().0)
+        .filter(|(a, b)| a != b)
+        .count();
+    assert_eq!(exact, 0, "{exact} px d'écart après undo");
 }

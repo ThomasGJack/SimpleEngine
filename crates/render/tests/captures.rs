@@ -82,11 +82,16 @@ struct Scene {
 
 /// Rue bordée de façades alignées. Beaucoup de cubes se touchent ou se traversent avec des
 /// faces dans le même plan et des couleurs différentes : l'ordre de dessin s'y voit.
-fn street(r: &mut OffscreenRenderer) -> Scene {
-    let cube = r.load_model(&ModelData::cube(1.0, [1.0; 4])).unwrap();
-    let ground = r
-        .load_model(&ModelData::plane(120.0, [0.4, 0.4, 0.42, 1.0]))
-        .unwrap();
+fn street(r: &mut OffscreenRenderer, ground_first: bool) -> Scene {
+    let cube = ModelData::cube(1.0, [1.0; 4]);
+    let ground = ModelData::plane(120.0, [0.4, 0.4, 0.42, 1.0]);
+    let (cube, ground) = if ground_first {
+        let ground = r.load_model(&ground).unwrap();
+        (r.load_model(&cube).unwrap(), ground)
+    } else {
+        let cube = r.load_model(&cube).unwrap();
+        (cube, r.load_model(&ground).unwrap())
+    };
     let mut seed = 105u64;
     let mut instances = vec![ModelInstance::new(ground, Mat4::IDENTITY)];
     let mut push = |scale: Vec3, rotation: Quat, position: Vec3, seed: &mut u64| {
@@ -128,6 +133,14 @@ fn street(r: &mut OffscreenRenderer) -> Scene {
             &mut seed,
         );
     }
+    // Barre d'immeubles à l'horizon, plus large que la moitié de l'écran : l'occlusion la
+    // teste avec le dernier niveau de la pyramide de profondeur.
+    push(
+        Vec3::new(4.0, 40.0, 300.0),
+        Quat::IDENTITY,
+        Vec3::new(150.0, 20.0, 0.0),
+        &mut seed,
+    );
     let lights = (0..6)
         .map(|i| PointLight {
             position: Vec3::new(-30.0 + i as f32 * 10.0, 3.0, 0.0),
@@ -176,7 +189,7 @@ fn captures_do_not_depend_on_what_was_drawn_before() {
         let Some(mut r) = renderer() else {
             return;
         };
-        let s = street(&mut r);
+        let s = street(&mut r, false);
         let post = PostSettings::preset(quality);
         let [here, there] = views();
         let first = r.render_3d(&frame(&s, &post, here, false)).unwrap();
@@ -204,7 +217,7 @@ fn occlusion_changes_no_pixel() {
         let Some(mut r) = renderer() else {
             return;
         };
-        let s = street(&mut r);
+        let s = street(&mut r, false);
         let mut post = PostSettings::preset(quality);
         for (k, camera) in views().into_iter().enumerate() {
             post.culling.occlusion = true;
@@ -219,4 +232,20 @@ fn occlusion_changes_no_pixel() {
             assert_same(&format!("{name} occlusion vue {k}"), &with, &without);
         }
     }
+}
+
+/// Un rendu recréé recharge les modèles dans un autre ordre : même image au bit près.
+#[test]
+fn model_loading_order_changes_no_pixel() {
+    let post = PostSettings::preset(Quality::High);
+    let mut images = Vec::new();
+    for ground_first in [false, true] {
+        let Some(mut r) = renderer() else {
+            return;
+        };
+        let s = street(&mut r, ground_first);
+        let [here, _] = views();
+        images.push(r.render_3d(&frame(&s, &post, here, false)).unwrap());
+    }
+    assert_same("ordre de chargement", &images[0], &images[1]);
 }

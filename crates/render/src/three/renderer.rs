@@ -10,7 +10,7 @@ use super::budget::{BudgetController, apply_level, far_update_period};
 use super::crowd_gpu::CrowdRenderer;
 use super::cull::{CullGrid, Frustum, SizeTest, Sphere, ViewCounts};
 use super::effects::{DecalInstance, EffectsRenderer, ParticleSystem, StyleSettings};
-use super::hlod::{self, HlodCache, HlodSource};
+use super::hlod::{self, HlodCache, HlodSource, PendingGrid};
 use super::lighting::{
     self, CascadeAnchors, MAX_CASCADES, MAX_GI_PROBES, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS,
     PointLight, ProbeGrid, ReflectionProbe,
@@ -35,7 +35,9 @@ use super::post::{
     AntiAliasing, HDR_FORMAT, NORMAL_FORMAT, PostFrame, PostProcessor, PostSettings, Quality,
     ShadowFilter, TargetLayout, taa_jitter,
 };
-use super::profile::{CpuTimer, GpuTimer, PassTime, RenderProfile};
+use super::profile::{
+    CpuTimer, EARLY_SUBMIT_STAGE, GpuTimer, PassTime, RenderProfile, SUBMIT_STAGE,
+};
 use super::raytrace::{
     GBuffer, HybridOutput, HybridRequest, HybridTracer, PathRequest, PathTraceSettings, PathTracer,
     RayTracer, RayTracingStats, RtFrame, TraceInstance, TraceView,
@@ -261,6 +263,10 @@ struct GpuLod {
 }
 
 struct GpuModel {
+    /// Phase 105 : rang de dessin, tiré du nom du modèle et non de son ordre de chargement
+    /// (voir [`Renderer3d::rank_models`]).
+    rank: u32,
+    origin: String,
     meshes: Vec<GpuMesh>,
     /// Niveaux de détail simplifiés, du plus fin au plus grossier (phase 92).
     lods: Vec<GpuLod>,
@@ -275,6 +281,13 @@ struct GpuModel {
     /// Textures du modèle (vides quand il est déchargé, phase 94).
     textures: Vec<wgpu::Texture>,
 }
+
+/// Phase 105 : rayons d'ombre par pixel d'une image isolée (une image continue en lance un
+/// ou deux et compte sur le TAA).
+const STILL_SHADOW_RAYS: u32 = 32;
+
+/// Rang du premier carré fusionné (HLOD) : au-dessus de tous les modèles du jeu.
+const HLOD_RANK: u32 = 1 << 31;
 
 /// Sorte de modèle envoyé au GPU.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -488,6 +501,8 @@ pub struct Renderer3d {
     /// Phase 97 : Lueur est parti au GPU dans un lot à part dans la dernière image.
     early_submitted: bool,
     massive: MassiveRenderer,
+    /// Phase 105 : un modèle vient d'être chargé, les rangs sont à refaire.
+    ranks_dirty: bool,
     /// Phase 92 : carrés lointains fusionnés (HLOD) et leurs modèles.
     hlod: HlodCache,
     /// Phase 92 : carrés fusionnés dessinés et objets qu'ils remplacent (dernière image).
@@ -848,15 +863,16 @@ type HlodInfo = ((i32, i32), u64, Vec3, f32);
 
 type Prepared = (u128, Sphere, Option<(Vec3, Vec3)>);
 
-/// Phase 91 : clé de tri compacte (`draw_key` sur les bits 32 à 127 ; les 32 bits bas
-/// reçoivent l'indice de l'instance).
+/// Phase 91 : clé de tri compacte (`draw_key` sur les bits 32 à 127, le modèle par son rang ;
+/// les 32 bits bas reçoivent l'indice de l'instance).
 fn pack_key(
-    (transparent, shader, outline, model): (bool, Option<ShaderId>, bool, ModelId),
+    (transparent, shader, outline, _): (bool, Option<ShaderId>, bool, ModelId),
+    rank: u32,
 ) -> u128 {
     (u128::from(transparent) << 98)
         | (shader.map_or(0, |s| u128::from(s.0) + 1) << 65)
         | (u128::from(outline) << 64)
-        | (u128::from(model.0) << 32)
+        | (u128::from(rank) << 32)
 }
 
 /// Phase 91 : la clé compacte (sans indice) désigne-t-elle un objet transparent ?
@@ -996,6 +1012,26 @@ fn par_chunks<T: Sync, R: Send, F: Fn(&[T], usize) -> R + Sync>(items: &[T], f: 
             .enumerate()
             .map(|(k, part)| scope.spawn(move || f(part, k * chunk)))
             .collect();
+        handles.into_iter().filter_map(|h| h.join().ok()).collect()
+    })
+}
+
+/// Navigateur (phase 38) : comme [`par_jobs`] natif, en séquentiel.
+#[cfg(target_arch = "wasm32")]
+fn par_jobs<T, F: Fn(usize) -> T>(n: usize, f: F) -> Vec<T> {
+    (0..n).map(f).collect()
+}
+
+/// Phase 105 : `f(0..n)` pour quelques tâches lourdes, un fil par tâche ; résultats dans
+/// l'ordre.
+#[cfg(not(target_arch = "wasm32"))]
+fn par_jobs<T: Send, F: Fn(usize) -> T + Sync>(n: usize, f: F) -> Vec<T> {
+    if n < 2 {
+        return (0..n).map(f).collect();
+    }
+    let f = &f;
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..n).map(|k| scope.spawn(move || f(k))).collect();
         handles.into_iter().filter_map(|h| h.join().ok()).collect()
     })
 }
@@ -2163,6 +2199,7 @@ impl Renderer3d {
             massive: MassiveRenderer::new(gpu),
             maille,
             maille_proxies: BTreeMap::new(),
+            ranks_dirty: false,
             hlod: HlodCache::default(),
             hlod_stats: (0, 0),
             hlod_scratch: Vec::new(),
@@ -2659,6 +2696,13 @@ impl Renderer3d {
             .collect();
         let bounds = model.bounds().unwrap_or((Vec3::ZERO, Vec3::ZERO));
         let gpu_model = GpuModel {
+            // Carrés fusionnés : après tous les modèles du jeu.
+            rank: HLOD_RANK | id.0,
+            origin: if normal {
+                model.origin.clone()
+            } else {
+                String::new()
+            },
             meshes,
             lods,
             hlod_source,
@@ -2675,6 +2719,7 @@ impl Renderer3d {
                 self.models.push(gpu_model);
                 // Phase 94 : un modèle fusionné (HLOD) est suivi mais épinglé.
                 if normal {
+                    self.ranks_dirty = true;
                     self.track_model(model, !deferred);
                 } else {
                     self.track_pinned(model);
@@ -2682,6 +2727,27 @@ impl Renderer3d {
             }
         }
         Ok(id)
+    }
+
+    /// Phase 105 : classe les modèles du jeu par nom. À profondeur égale, le dernier dessiné
+    /// gagne le pixel : avec le numéro de chargement comme clé, la même scène rechargée dans
+    /// un autre ordre donnait une image un peu différente.
+    fn rank_models(&mut self) {
+        if !std::mem::take(&mut self.ranks_dirty) {
+            return;
+        }
+        let mut ids: Vec<usize> = (0..self.models.len())
+            .filter(|&i| !self.models[i].origin.is_empty())
+            .collect();
+        ids.sort_by(|&a, &b| {
+            self.models[a]
+                .origin
+                .cmp(&self.models[b].origin)
+                .then(a.cmp(&b))
+        });
+        for (rank, i) in ids.into_iter().enumerate() {
+            self.models[i].rank = rank as u32;
+        }
     }
 
     /// Phase 94 : suit un modèle juste chargé (résident au niveau 0) et garde sa copie CPU
@@ -3069,6 +3135,7 @@ impl Renderer3d {
         self.check_shaders(frame.instances)?;
         let cpu_start = crate::clock::Instant::now();
         let mut cpu = CpuTimer::start();
+        let mut early_submit_ms = 0.0;
         self.timer.begin_frame(&gpu.device);
         if let Some(occlusion) = self.occlusion.as_mut() {
             occlusion.poll(&gpu.device);
@@ -3195,11 +3262,13 @@ impl Renderer3d {
             None => frame.instances.iter().collect(),
         };
         cpu.mark("HLOD");
+        self.rank_models();
         let models = &self.models;
         let prepared: Vec<Prepared> = par_map(all.len(), |index| {
             let i = all[index];
-            let key = pack_key(draw_key(i));
-            match models.get(i.model.0 as usize) {
+            let model = models.get(i.model.0 as usize);
+            let key = pack_key(draw_key(i), model.map_or(u32::MAX, |m| m.rank));
+            match model {
                 Some(model) => {
                     let (sphere, aabb) = instance_bounds(i, model);
                     (key, sphere, aabb)
@@ -3347,6 +3416,8 @@ impl Renderer3d {
                     &order,
                     &spheres,
                     reach,
+                    // Le path tracing dessine la scène avec ces rayons : rien n'y manque.
+                    !rt_path,
                 )
                 .is_some();
         if rt_shadows && let Some(rt) = self.rt.as_ref() {
@@ -3356,7 +3427,12 @@ impl Renderer3d {
                 0.0
             };
             let samples = if rts.enabled && cone > 0.0 {
-                rts.shadow_samples
+                // Image isolée (capture) : pas d'images suivantes pour lisser la pénombre.
+                if frame.continuous {
+                    rts.shadow_samples
+                } else {
+                    rts.shadow_samples.max(STILL_SHADOW_RAYS)
+                }
             } else {
                 1
             };
@@ -3431,13 +3507,15 @@ impl Renderer3d {
         // avec le lot principal, soumis après celui-ci.
         if let Some(mut early) = early.take() {
             self.timer.mark(&mut early, "Lueur (GI dynamique)");
+            cpu.mark("Lueur et TLAS");
             gpu.queue.submit(std::iter::once(early.finish()));
+            early_submit_ms = cpu.mark(EARLY_SUBMIT_STAGE);
             self.early_submitted = true;
             self.timer.mark(encoder, EARLY_WAIT_PASS);
         } else {
             self.timer.mark(encoder, "Lueur (GI dynamique)");
+            cpu.mark("Lueur et TLAS");
         }
-        cpu.mark("Lueur et TLAS");
         let main_view_proj = jitter_ndc * proj * view;
         let main_view = SceneUniform {
             view_proj: main_view_proj.to_cols_array_2d(),
@@ -3733,6 +3811,7 @@ impl Renderer3d {
         cpu.mark("scène et post-traitement (enregistrement)");
         self.profile.cpu_stages = cpu.stages;
         self.profile.cpu_ms = cpu_start.elapsed().as_secs_f32() * 1000.0;
+        self.profile.submit_ms = early_submit_ms;
         self.profile.gpu_timing = self.timer.available();
         self.profile.passes.clone_from(&self.timer.last);
         self.profile.gpu_ms = busy_gpu_ms(&self.timer.last, self.timer.last_total);
@@ -4818,13 +4897,14 @@ impl Renderer3d {
     ) -> Result<(Option<Vec<u32>>, Vec<ModelInstance>), RenderError> {
         let distance = settings.culling.hlod_distance;
         self.hlod_stats = (0, 0);
+        self.hlod.pending = PendingGrid::default();
         // Image isolée : objets d'origine. Les carrés fusionnés dépendent des images d'avant
         // (stabilité, distance de fusion) ; la capture en dépendrait aussi.
         if !frame.continuous {
             return Ok((None, Vec::new()));
         }
         if !settings.culling.enabled || distance <= 0.0 {
-            let HlodCache { cells, free } = &mut self.hlod;
+            let HlodCache { cells, free, .. } = &mut self.hlod;
             free.extend(
                 cells
                     .drain()
@@ -4897,6 +4977,7 @@ impl Renderer3d {
         let slot = |cell: (i32, i32)| (cell.0 - min.0) as usize + (cell.1 - min.1) as usize * width;
         let empty = (0_u64, Vec3::splat(f32::MAX), Vec3::splat(f32::MIN), 0_u32);
         let cells_count = width * depth as usize;
+        self.hlod.pending = PendingGrid::new(min, (width, depth as usize));
         let mut grid: Vec<(u64, Vec3, Vec3, u32)> = vec![empty; cells_count];
         for part in par_chunks(&info, |part, _| {
             let mut local = vec![empty; cells_count];
@@ -4926,7 +5007,11 @@ impl Renderer3d {
             })
             .collect();
         // Carrés disparus : leurs modèles fusionnés sont libérés.
-        let HlodCache { cells, free } = &mut self.hlod;
+        let HlodCache {
+            cells,
+            free,
+            pending,
+        } = &mut self.hlod;
         cells.retain(|key, c| {
             let keep = seen.contains_key(key);
             if !keep
@@ -4961,7 +5046,10 @@ impl Renderer3d {
                         to_build.push(*key);
                     }
                 }
-                _ => to_build.push(*key),
+                _ => {
+                    to_build.push(*key);
+                    pending.set(*key, true);
+                }
             }
         }
         // Nouveaux carrés d'abord, puis les plus proches : ce sont ceux qui coûtent le plus
@@ -4976,35 +5064,52 @@ impl Renderer3d {
             ra.0.cmp(&rb.0).then(ra.1.total_cmp(&rb.1))
         });
         to_build.truncate(hlod::BUILDS_PER_FRAME);
-        for key in to_build {
-            let members: Vec<&ModelInstance> = info
-                .iter()
-                .zip(frame.instances)
-                .filter(|(i, _)| i.as_ref().is_some_and(|i| i.0 == key))
-                .map(|(_, instance)| instance)
-                .collect();
+        // Objets des carrés choisis, en un seul parcours, puis une fusion par fil.
+        let mut members: Vec<Vec<&ModelInstance>> = vec![Vec::new(); to_build.len()];
+        if !to_build.is_empty() {
+            for (i, instance) in info.iter().zip(frame.instances) {
+                if let Some(i) = i
+                    && let Some(k) = to_build.iter().position(|key| *key == i.0)
+                {
+                    members[k].push(instance);
+                }
+            }
+        }
+        // Distance de la caméra à chaque carré, qui fixe la taille d'un pixel : les objets de
+        // moins de `min_screen_px` y disparaissent, ceux de moins de 3 pixels deviennent des
+        // boîtes.
+        let distances: Vec<f32> = to_build
+            .iter()
+            .map(|key| {
+                cells.get(key).map_or(distance, |c| {
+                    eye.clamp(c.bounds.0, c.bounds.1).distance(eye)
+                })
+            })
+            .collect();
+        let models = &self.models;
+        let min_screen_px = settings.culling.min_screen_px;
+        let merged = par_jobs(to_build.len(), |k| {
+            let key = to_build[k];
             let origin = Vec3::new(
                 (key.0 as f32 + 0.5) * hlod::HLOD_CELL,
                 0.0,
                 (key.1 as f32 + 0.5) * hlod::HLOD_CELL,
             );
-            let models = &self.models;
-            // Taille d'un pixel à la distance du carré : les objets de moins de
-            // `min_screen_px` y disparaissent, ceux de moins de 3 pixels deviennent des boîtes.
-            let d = self.hlod.cells.get(&key).map_or(distance, |c| {
-                eye.clamp(c.bounds.0, c.bounds.1).distance(eye)
-            });
-            let pixel = d / focal.max(1.0);
+            let pixel = distances[k] / focal.max(1.0);
             let sizes = hlod::MergeSizes {
-                drop_below: settings.culling.min_screen_px * pixel,
+                drop_below: min_screen_px * pixel,
                 box_below: 3.0 * pixel,
             };
-            let Some(merged) = hlod::merge_cell(
-                &members,
+            hlod::merge_cell(
+                &members[k],
                 |id| models.get(id.0 as usize)?.hlod_source.clone(),
                 origin,
                 sizes,
-            ) else {
+            )
+        });
+        for ((key, d), merged) in to_build.into_iter().zip(distances).zip(merged) {
+            self.hlod.pending.set(key, false);
+            let Some(merged) = merged else {
                 // Rien de visible à cette distance : carré vide, ses objets sont écartés.
                 if let Some(cell) = self.hlod.cells.get_mut(&key) {
                     if let Some((_, old)) = cell.built
@@ -5186,6 +5291,21 @@ impl Renderer3d {
             }
             skeleton.sample_pose(p.clip, p.time, p.looping, pose);
         }
+    }
+
+    /// Finit `encoder` (celui qui a reçu [`Self::draw`]) et le remet au GPU, en comptant ce
+    /// temps dans le profil de l'image : wgpu y vérifie toutes les ressources utilisées, ce
+    /// qui peut coûter plus que l'enregistrement lui-même.
+    pub fn submit(&mut self, gpu: &GpuContext, encoder: wgpu::CommandEncoder) {
+        let start = crate::clock::Instant::now();
+        gpu.queue.submit(std::iter::once(encoder.finish()));
+        let ms = start.elapsed().as_secs_f32() * 1000.0;
+        self.profile.submit_ms += ms;
+        self.profile.cpu_ms += ms;
+        self.profile.cpu_stages.push(PassTime {
+            name: SUBMIT_STAGE.to_owned(),
+            ms,
+        });
     }
 
     /// Profil de la dernière image : temps CPU, temps GPU par passe (deux images de
@@ -5728,14 +5848,26 @@ impl Renderer3d {
         instances: &[&ModelInstance],
         spheres: &[Sphere],
         reach: Option<(Vec3, Vec3)>,
+        defer_pending: bool,
     ) -> Option<()> {
         let rt = self.rt.as_mut()?;
         let models = &self.models;
+        // Phase 105 : pendant la fusion du décor lointain, les objets en attente entrent
+        // dans la TLAS avec leur carré fusionné, pas un par un.
+        let pending = (defer_pending
+            && instances.len() > hlod::DEFER_RAYS_ABOVE
+            && !self.hlod.pending.is_empty())
+        .then_some(&self.hlod.pending);
         let mut list = Vec::with_capacity(instances.len());
         for (k, instance) in instances.iter().enumerate() {
             if let (Some((lo, hi)), Some(s)) = (reach, spheres.get(k))
                 && s.radius >= 0.0
                 && s.center.clamp(lo, hi).distance_squared(s.center) > s.radius * s.radius
+            {
+                continue;
+            }
+            if let (Some(pending), Some(s)) = (pending, spheres.get(k))
+                && pending.contains(hlod::hlod_cell(s.center))
             {
                 continue;
             }
@@ -5972,7 +6104,7 @@ impl Renderer3d {
         self.sync_maille_proxies(gpu);
         self.maille
             .update_near(frame.camera.position, MAILLE_RAY_DISTANCE);
-        self.build_tlas(gpu, encoder, &order, &[], None);
+        self.build_tlas(gpu, encoder, &order, &[], None, false);
         let Some(rt) = self.rt.as_ref() else {
             return Ok(());
         };

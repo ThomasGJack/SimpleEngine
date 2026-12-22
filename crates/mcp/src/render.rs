@@ -163,9 +163,10 @@ impl ToolContext<'_> {
         client: &str,
         tool: &str,
         settings: &RenderSettings,
+        summary: &str,
     ) -> Result<Value, String> {
         let value = serde_json::to_value(settings).map_err(|e| e.to_string())?;
-        match self.render_settings_entity() {
+        let mut out = match self.render_settings_entity() {
             Some((id, _)) => self.execute(
                 client,
                 tool,
@@ -189,7 +190,11 @@ impl ToolContext<'_> {
                     },
                 )
             }
-        }
+        }?;
+        // La réponse décrit le réglage, pas la commande qui l'a porté (« entité 4 créée »
+        // quand le composant n'existait pas encore) ; `id` reste celui de la commande.
+        out["summary"] = json!(summary);
+        Ok(out)
     }
 
     fn get_render_settings(&mut self) -> Out {
@@ -253,7 +258,7 @@ impl ToolContext<'_> {
             })
             .unwrap_or_default();
         let summary = format!(
-            "{} objets, {} dessinés par la caméra ({} hors champ, {} trop petits, {} simplifiés, {} cachés), CPU {:.2} ms, GPU {}{slowest}",
+            "{} objets, {} dessinés par la caméra ({} hors champ, {} trop petits, {} simplifiés, {} cachés), CPU {:.2} ms (dont envoi au GPU {:.2}), GPU {}{slowest}",
             num("instances"),
             num("main_drawn"),
             num("main_outside"),
@@ -261,6 +266,7 @@ impl ToolContext<'_> {
             num("main_lod"),
             num("main_occluded"),
             num("cpu_ms"),
+            num("submit_ms"),
             if p.get("gpu_timing").and_then(Value::as_bool) == Some(true) {
                 format!("{:.2} ms", num("gpu_ms"))
             } else {
@@ -525,8 +531,8 @@ impl ToolContext<'_> {
             _ => RenderSettings::default(),
         };
         settings.quality = Some(quality);
-        let out = self.write_render_settings(client, "set_render_quality", &settings)?;
         let summary = format!("préréglage de rendu : {text}");
+        let out = self.write_render_settings(client, "set_render_quality", &settings, &summary)?;
         Ok((vec![json_text(&out)], summary))
     }
 
@@ -570,12 +576,12 @@ impl ToolContext<'_> {
         let settings: RenderSettings = serde_json::from_value(value).map_err(|e| {
             format!("réglage « {effect} » refusé : {e}. Champs possibles : {EFFECT_HELP}")
         })?;
-        let out = self.write_render_settings(client, "set_render_effect", &settings)?;
         let now = serde_json::to_value(&settings)
             .ok()
             .and_then(|v| v.get(effect).cloned())
             .unwrap_or(Value::Null);
         let summary = format!("effet {effect} : {now}");
+        let out = self.write_render_settings(client, "set_render_effect", &settings, &summary)?;
         Ok((
             vec![json_text(&json!({ "result": out, effect: now }))],
             summary,

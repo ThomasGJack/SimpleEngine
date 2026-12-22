@@ -94,7 +94,9 @@ fn visible(c: Candidate) -> bool {
         if (l != level) {
             continue;
         }
-        let dims = textureDimensions(hiz, l);
+        // Taille calculée, pas demandée à la texture : lavapipe la donne fausse au dernier
+        // niveau, et la lecture hors de la texture (0) cachait les plus grands objets.
+        let dims = max(vec2<u32>(size) >> vec2<u32>(l, l), vec2<u32>(1u, 1u));
         let a = hiz_texel(lo_texel, l, dims);
         // L'étendue tient dans deux texels du niveau choisi ; trois par prudence au plus.
         let b = min(hiz_texel(hi_texel, l, dims), a + vec2<u32>(2u, 2u));
