@@ -364,6 +364,8 @@ fn layered_and_styled_objects_stay_out_of_the_hlod() {
         for _ in 0..20 {
             r.render_3d(&Frame3d {
                 post: post.clone(),
+                // Une image isolée montre toujours les vrais objets (phase 105).
+                continuous: true,
                 ..Frame3d::new(camera, &instances)
             })
             .unwrap();

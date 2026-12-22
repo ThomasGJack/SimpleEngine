@@ -148,7 +148,10 @@ fn million_trees_with_wind_shadows_and_volume() {
         )
         .unwrap();
 
-    let calm = frame(0.0, &ground);
+    // Images qui se suivent, comme en jeu : les arbres cachés sont écartés grâce à la profondeur
+    // de l'image précédente, qu'une image isolée oublie (phase 105).
+    let mut calm = frame(0.0, &ground);
+    calm.continuous = true;
     for _ in 0..6 {
         r.render_3d(&calm).unwrap();
     }
@@ -166,7 +169,8 @@ fn million_trees_with_wind_shadows_and_volume() {
     assert!(foliage_pixels(&still) > 480 * 270 / 5, "forêt absente");
 
     // Le vent anime toute la forêt : deux instants différents donnent deux images.
-    let gust = frame(1.3, &ground);
+    let mut gust = frame(1.3, &ground);
+    gust.continuous = true;
     for _ in 0..2 {
         r.render_3d(&gust).unwrap();
     }
