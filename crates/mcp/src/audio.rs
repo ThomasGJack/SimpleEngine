@@ -8,12 +8,12 @@
 use bevy_ecs::world::World;
 use glam::Vec3;
 use se_audio::{
-    AudioEmitter, AudioMapOptions, MUSIC_CONFIG_FILE, MapPlane, MusicConfig, MusicDirector,
-    MusicState, OCCLUDER_MATERIALS, REVERB_PRESETS, collect_acoustics, emitter_source, entity_pose,
-    find_listener, load_music_director, render_audio_map,
+    AudioEmitter, AudioMapOptions, BAND_HZ, HearOptions, MUSIC_CONFIG_FILE, MapPlane, MusicConfig,
+    MusicDirector, MusicState, OCCLUDER_MATERIALS, REVERB_PRESETS, Surface, collect_acoustics,
+    emitter_source, entity_pose, find_listener, load_music_director, render_audio_map,
 };
 use se_command::{Command, id_of};
-use se_ecs::Name;
+use se_ecs::{Name, root_of};
 use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, arg_str, confirmed, json_text, safe_path};
@@ -27,7 +27,7 @@ pub fn audio_tool_defs() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "audio_probe",
-            description: "Ce que l'auditeur entend de chaque source sonore (AudioEmitter), sans carte son : distance, volume (gain 0-1), panoramique, nombre d'obstacles traversés, coupure des aigus (cutoff_hz, 20000 = clair, < 2000 = étouffé par un mur), envoi en réverbération, pièce de la source ; plus la pièce et la réverbération de l'auditeur et l'état de la musique. `listener` [x, y, z] simule l'auditeur ailleurs (défaut : entité AudioListener, sinon caméra) ; `id` limite à une source.",
+            description: "Ce que l'auditeur entend de chaque source sonore (AudioEmitter), sans carte son : distance, volume (gain 0-1), panoramique, nombre d'obstacles traversés, coupure des aigus (cutoff_hz, 20000 = clair, < 2000 = étouffé par un mur), envoi en réverbération, pièce de la source, et `arrivals`, les trajets du son (direct, à travers le mur, par une ouverture) avec leur longueur, leur retard et leurs gains par bande (`bands_hz`) ; plus la pièce de l'auditeur (`room` : durée de réverbération par bande, volume, surface) et l'état de la musique. `listener` [x, y, z] simule l'auditeur ailleurs (défaut : entité AudioListener, sinon caméra) ; `id` limite à une source.",
             schema: object(
                 json!({
                     "listener": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
@@ -52,7 +52,7 @@ pub fn audio_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "list_audio_options",
-            description: "Liste les préréglages de réverbération (ReverbZone.preset), les matériaux d'obstacles (AudioOccluder.material) et les états de musique dynamique (audio/music.toml), avec des exemples de composants à poser via create_entity.",
+            description: "Liste les préréglages de réverbération (ReverbZone.preset ; « auto » ou pas de zone = calculée depuis les murs), les matériaux d'obstacles (AudioOccluder.material) et les états de musique dynamique (audio/music.toml), avec des exemples de composants à poser via create_entity.",
             schema: object(json!({}), &[]),
             permission: Read,
         },
@@ -89,7 +89,7 @@ pub fn audio_tool_defs() -> Vec<ToolDef> {
     ]
 }
 
-fn vec3_arg(args: &Map<String, Value>, name: &str) -> Result<Option<Vec3>, String> {
+pub(crate) fn vec3_arg(args: &Map<String, Value>, name: &str) -> Result<Option<Vec3>, String> {
     match args.get(name) {
         None | Some(Value::Null) => Ok(None),
         Some(v) => serde_json::from_value::<[f32; 3]>(v.clone())
@@ -142,7 +142,11 @@ fn probe(world: &mut World, args: &Map<String, Value>) -> Out {
         if only.is_some() && id != only {
             continue;
         }
-        let hearing = acoustics.hear(&listener, &emitter_source(em, pos));
+        let options = HearOptions {
+            ignore: [Some(root_of(world, e.id())), None],
+            ..HearOptions::default()
+        };
+        let hearing = acoustics.hear_with(&listener, &emitter_source(em, pos), &options);
         emitters.push(json!({
             "id": id,
             "name": e.get::<Name>().map(|n| n.0.clone()),
@@ -171,10 +175,11 @@ fn probe(world: &mut World, args: &Map<String, Value>) -> Out {
         emitters.len()
     );
     let value = json!({
-        "listener": { "position": listener.position.to_array(), "zone": ambience.zone, "reverb": ambience.reverb },
+        "listener": { "position": listener.position.to_array(), "zone": ambience.zone, "reverb": ambience.reverb, "room": ambience.room },
         "emitters": emitters,
-        "zones": acoustics.zones.len(),
-        "obstacles": acoustics.obstacles.len(),
+        "bands_hz": BAND_HZ,
+        "zones": acoustics.zones().len(),
+        "obstacles": acoustics.obstacles().len(),
         "music": music_json(world),
         "warnings": warnings,
     });
@@ -211,14 +216,18 @@ fn options(assets: &std::path::Path) -> Out {
     let music = MusicConfig::load(&assets.join(MUSIC_CONFIG_FILE));
     let value = json!({
         "reverb_presets": REVERB_PRESETS.iter().map(|(n, p)| json!({ "name": n, "params": p })).collect::<Vec<_>>(),
-        "occluder_materials": OCCLUDER_MATERIALS.iter().map(|(n, a)| json!({ "name": n, "absorption": a })).collect::<Vec<_>>(),
+        "occluder_materials": OCCLUDER_MATERIALS.iter().map(|n| {
+            let s = Surface::named(n, 0.2);
+            json!({ "name": n, "loss_db_20cm": s.map(|s| s.loss_db), "absorption": s.map(|s| s.absorption) })
+        }).collect::<Vec<_>>(),
+        "bands_hz": BAND_HZ,
         "music": match &music {
             Ok(c) => serde_json::to_value(c).unwrap_or_default(),
             Err(e) => json!(e.to_string()),
         },
         "examples": {
             "source": { "Transform3d": { "translation": [0, 1, 0] }, "AudioEmitter": { "sound": "audio/radio.ogg", "volume": 0.9, "max_distance": 25 } },
-            "piece": { "Transform3d": { "translation": [0, 1.5, 0] }, "ReverbZone": { "size": [6, 3, 8], "preset": "room" } },
+            "piece": { "Transform3d": { "translation": [0, 1.5, 0] }, "ReverbZone": { "size": [6, 3, 8], "preset": "auto" } },
             "mur": { "Transform3d": { "translation": [3, 1.5, 0] }, "AudioOccluder": { "size": [0.2, 3, 8], "material": "brick" } },
             "auditeur": { "Transform3d": { "translation": [0, 1.7, 0] }, "AudioListener": { "enabled": true } },
             "ennemi": { "Transform3d": { "translation": [10, 0, 0] }, "MusicTrigger": { "state": "combat", "radius": 15 } }

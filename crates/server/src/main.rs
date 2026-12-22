@@ -122,7 +122,7 @@ fn parse_value<T: std::str::FromStr>(flag: &str, value: Option<String>) -> Resul
 }
 
 fn assets_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets")
+    se_starter::engine_assets()
 }
 
 impl Options {

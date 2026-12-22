@@ -20,7 +20,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [senses](#senses) : Vue, ouïe et mémoire des PNJ (8)
 - [net](#net) : Messages entre le serveur et les joueurs (9)
 - [input](#input) : Actions du joueur (input.toml) (22)
-- [audio](#audio) : Sons et musique (10)
+- [audio](#audio) : Sons et musique (11)
 - [i18n](#i18n) : Traductions (4)
 - [anim](#anim) : Animation des personnages (12)
 - [log](#log) : Console (3)
@@ -1577,6 +1577,16 @@ Mixage demandé, ou nil.
 ```lua
 audio.set_mix("pause")
 log.info("mixage", audio.mix() or "par défaut")
+```
+
+### audio.set_listening
+
+`audio.set_listening(mode: string)`
+
+Écoute du joueur : "headphones" (son en relief tout autour de la tête), "speakers" (gauche et droite) ou "auto" (d'après le périphérique branché).
+
+```lua
+audio.set_listening("headphones")
 ```
 
 ## i18n

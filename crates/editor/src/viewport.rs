@@ -227,14 +227,8 @@ impl Viewport {
             self.sprites.load_texture(gpu, &img).map(|id| (id, size))
         };
         let alpha = engine.alpha();
-        let mut sprites = collect_sprites(
-            &mut engine.world,
-            &engine.registry,
-            alpha,
-            &mut self.textures,
-            &mut load,
-        )
-        .map_err(|e| format!("{e:#}"))?;
+        let mut sprites = collect_sprites(&mut engine.world, alpha, &mut self.textures, &mut load)
+            .map_err(|e| format!("{e:#}"))?;
         // Associe chaque sprite à son entité (même ordre que `collect_sprites`).
         let ids = sprite_ids(engine);
         self.last_sprites = ids.into_iter().zip(sprites.iter().copied()).collect();
@@ -486,7 +480,7 @@ fn rotate(v: Vec2, angle: f32) -> Vec2 {
 
 fn sprite_ids(engine: &mut Engine) -> Vec<EntityId> {
     let world = &mut engine.world;
-    se_core::scene_entities_with::<bevy_ecs::query::With<se_ecs::Sprite>>(world, &engine.registry)
+    se_core::scene_entities_with::<se_ecs::Sprite>(world)
         .into_iter()
         .map(|e| world.get::<EntityId>(e).copied().unwrap_or(EntityId(0)))
         .collect()
