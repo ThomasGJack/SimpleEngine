@@ -266,8 +266,8 @@ pub(crate) type Capsule = (f32, f32, f32);
 pub(crate) trait Space {
     /// Balaye la capsule de `from` à `from + delta`, en gardant `skin` d'écart.
     fn sweep(&self, capsule: Capsule, from: Vec3, delta: Vec3, skin: f32) -> Option<Touch>;
-    /// Normale du sol sous `from`, sur `depth` mètres.
-    fn ray_down(&self, from: Vec3, depth: f32) -> Option<Vec3>;
+    /// Hauteur et normale du sol sous `from`, sur `depth` mètres.
+    fn ray_down(&self, from: Vec3, depth: f32) -> Option<(f32, Vec3)>;
     /// Correction qui sort la capsule de l'obstacle où elle est le plus enfoncée.
     fn penetration(&self, capsule: Capsule, at: Vec3) -> Option<Vec3>;
 }
@@ -310,7 +310,9 @@ impl<S: Space> Mover<'_, S> {
             return false;
         }
         let from = touch.point - outward.normalize() * 0.02 + Vec3::Y * 0.05;
-        self.space.ray_down(from, 0.1).is_some_and(|n| n.y >= limit)
+        self.space
+            .ray_down(from, 0.1)
+            .is_some_and(|(_, n)| n.y >= limit)
     }
 
     fn push(&mut self, touch: &Touch, wish: Vec3) {
@@ -572,6 +574,13 @@ pub(crate) fn step<S: Space>(
     }
 
     if let Some(touch) = support {
+        // Contre une dalle de plusieurs centaines de mètres, le balayage peut finir deux
+        // centimètres trop bas ; le rayon, lui, est exact.
+        if let Some((ground, _)) =
+            space.ray_down(p + Vec3::Y * config.step_height, config.step_height)
+        {
+            p.y = p.y.max(ground);
+        }
         s.grounded = true;
         s.vertical_speed = 0.0;
         s.ground_velocity = touch.velocity;

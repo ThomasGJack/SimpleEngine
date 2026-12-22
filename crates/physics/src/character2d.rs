@@ -92,10 +92,10 @@ impl Space for Space2d<'_> {
         })
     }
 
-    fn ray_down(&self, from: Vec3, depth: f32) -> Option<Vec3> {
+    fn ray_down(&self, from: Vec3, depth: f32) -> Option<(f32, Vec3)> {
         let ray = rp::Ray::new(v(from), v(Vec3::NEG_Y));
         self.with(|f| self.world.cast_ray_and_get_normal(&ray, depth, true, f))
-            .map(|(_, hit)| from_v(hit.normal))
+            .map(|(_, hit)| (from.y - hit.time_of_impact, from_v(hit.normal)))
     }
 
     fn penetration(&self, capsule: Capsule, p: Vec3) -> Option<Vec3> {
