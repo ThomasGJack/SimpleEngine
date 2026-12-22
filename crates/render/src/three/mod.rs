@@ -47,6 +47,7 @@ mod residency;
 mod shadow_cache;
 mod simplify;
 mod upscale;
+mod vitrail;
 
 pub use animation::{
     AnimChannel, AnimProperty, AnimationClip, Interpolation, NodeData, Skeleton, SkinData,
@@ -85,7 +86,10 @@ pub use massive::{
     FieldId, FieldSettings, LodChain, LodMesh, LodVertex, MassiveRenderer, MassiveStats,
     ScatterInstance, ScatterSettings,
 };
-pub use material::{MaterialOverride, ShaderId, ShadingModel, SurfacePattern};
+pub use material::{
+    MAX_SURFACE_LAYERS, MaterialOverride, NprStyle, ShaderId, ShadingModel, SurfaceLayer,
+    SurfaceLayerKind, SurfaceLayerMask, SurfacePattern,
+};
 pub use model::{MaterialData, MeshData, ModelData, MorphTarget, SkinVertex, Vertex3d};
 pub use myriade::{
     CLUSTER_COUNT, CLUSTER_INDEX_CAPACITY, CLUSTER_X, CLUSTER_Y, CLUSTER_Z, ClusterLight, Clusters,
@@ -100,12 +104,13 @@ pub use post::{
     AntiAliasing, Bloom, Cadence, ColorGrading, ContactShadows, Culling, DepthOfField,
     EFFECT_NAMES, Exposure, FrameBudget, Gi, Lueur, LueurMode, MotionBlur, Myriade, PostSettings,
     Quality, RayTracingSettings, Reflections, ShadowFilter, Shadows, SimpleEffect, Ssao, Ssr,
-    Streaming, Tonemap, Vignette,
+    Streaming, Tonemap, Transparency, TransparencyMode, Vignette,
 };
 pub use profile::{PassTime, RenderProfile};
 pub use raytrace::{PathTraceSettings, RayTracingStats};
 pub use renderer::{
     AnimationPose, Frame3d, MAX_MORPH_TARGETS, ModelId, ModelInstance, Renderer3d, SHADOW_MAP_SIZE,
+    StereoEye,
 };
 pub use residency::{
     MIN_STREAMED_SIDE, ModelNeed, ResidencyAction, ResidencyLimits, ResidencyPlanner,
@@ -113,3 +118,4 @@ pub use residency::{
 };
 pub use simplify::{LodBuild, LodLevel, build_lods, simplify_mesh};
 pub use upscale::{DynamicResolution, UpscaleMode, Upscaler, Upscaling};
+pub use vitrail::VitrailStats;

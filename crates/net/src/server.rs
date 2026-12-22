@@ -973,6 +973,30 @@ impl NetServer {
         self.walk_rule = rule;
     }
 
+    /// Où mène une marche en ligne droite de `from` vers `to` (plan réseau `(x, −z)`) : au
+    /// but, ou contre le premier mur. Sert aux déplacements rapides décidés par le serveur
+    /// (téléportation VR), qui ne traversent rien.
+    #[must_use]
+    pub fn walk_towards(&self, from: Vec2, to: Vec2) -> Vec2 {
+        /// Pas du trajet (m), plus fin que le rayon d'un joueur.
+        const STEP: f32 = 0.2;
+        let Some(rule) = &self.walk_rule else {
+            return to;
+        };
+        let steps = (from.distance(to) / STEP).ceil().max(1.0);
+        let stride = (to - from) / steps;
+        let mut at = from;
+        for _ in 0..steps as u32 {
+            let wanted = at + stride;
+            let next = rule(at, wanted);
+            if next.distance(wanted) > STEP * 0.5 {
+                break;
+            }
+            at = next;
+        }
+        at
+    }
+
     /// Entité de l'avatar d'un joueur ou d'un bot en jeu.
     #[must_use]
     pub fn entity_of(&self, net_id: u32) -> Option<Entity> {

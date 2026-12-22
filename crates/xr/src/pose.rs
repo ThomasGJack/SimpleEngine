@@ -204,14 +204,20 @@ pub fn eye_views(head: &XrPose, ipd: f32, fovs: [EyeFov; 2], near: f32, far: f32
             position: head.position + head.right() * offset,
             orientation: head.orientation,
         };
-        EyeView {
-            eye,
-            pose,
-            fov,
-            view: pose.matrix().inverse(),
-            projection: fov.projection(near, far),
-        }
+        eye_view(eye, pose, fov, near, far)
     })
+}
+
+/// Vue d'un œil à `pose` dans le monde (pose et champ donnés par le runtime du casque).
+#[must_use]
+pub fn eye_view(eye: Eye, pose: XrPose, fov: EyeFov, near: f32, far: f32) -> EyeView {
+    EyeView {
+        eye,
+        pose,
+        fov,
+        view: pose.matrix().inverse(),
+        projection: fov.projection(near, far),
+    }
 }
 
 /// Rectangle de rendu (pixels).

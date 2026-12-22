@@ -20,6 +20,7 @@ mod cine;
 mod code;
 mod collab;
 mod deploy;
+mod layers;
 mod particles;
 mod pixel;
 mod profiler;
@@ -28,6 +29,7 @@ pub use brain::BrainPanel;
 pub use cine::CinePanel;
 pub use collab::CollabWindow;
 pub use deploy::DeployWindow;
+pub use layers::LayersPanel;
 pub use particles::ParticlesPanel;
 pub use talk::TalkPanel;
 mod reflection;
@@ -70,6 +72,8 @@ pub enum Tab {
     Reflection,
     /// Phase 23 : réglage des émetteurs de particules.
     Particles,
+    /// Phase 74 : couches des matériaux (Alliage).
+    Layers,
     /// Phase 67 : mini IA (entraînement, courbe, vue fantôme).
     Brains,
     /// Éditeur de code Luau (phase 58).
@@ -127,6 +131,7 @@ impl Tab {
             Self::Cinematic => "Cinématique",
             Self::Reflection => "Réflexion IA",
             Self::Particles => "Particules",
+            Self::Layers => "Alliage",
             Self::Brains => "Instinct",
             Self::Code => "Code",
             Self::Git => "Git",
@@ -148,6 +153,7 @@ pub fn default_layout() -> DockState<Tab> {
         Tab::Cinematic,
         Tab::Reflection,
         Tab::Particles,
+        Tab::Layers,
         Tab::Brains,
         Tab::Code,
         Tab::UiEditor,
@@ -272,6 +278,7 @@ pub struct EditorUi {
     pub reflection: ReflectionPanel,
     /// Panneau « Particules » (phase 23).
     pub particles: ParticlesPanel,
+    pub layers: LayersPanel,
     /// Panneau « Instinct » (mini IA) (phase 67).
     pub brain: BrainPanel,
     /// Panneau Code (Luau).
@@ -346,6 +353,7 @@ impl Default for EditorUi {
             cine: CinePanel::default(),
             reflection: ReflectionPanel::default(),
             particles: ParticlesPanel::default(),
+            layers: LayersPanel::default(),
             brain: BrainPanel::default(),
             code: CodePanel::default(),
             git: GitPanel::default(),
@@ -1301,6 +1309,7 @@ impl TabViewer for Viewer<'_> {
             Tab::Cinematic => self.cine_ui(ui),
             Tab::Reflection => self.reflection_ui(ui),
             Tab::Particles => self.particles_ui(ui),
+            Tab::Layers => self.layers_ui(ui),
             Tab::Code => self.code_ui(ui),
             Tab::Git => self.git_ui(ui),
             Tab::UiEditor => self.ui_editor_ui(ui),
