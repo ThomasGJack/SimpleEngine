@@ -22,7 +22,7 @@ Le **MCP** (Model Context Protocol) est un protocole ouvert qui permet à un ass
 | Ressources | `list_resources`, `restart_resource`, `push_assets` |
 | Serveur | `list_players`, `server_metrics`, `spawn_bots`, `kick_bots` |
 | Physique | `mechanism_create` (porte, pont de corde, grue), `joint_create`, `joint_set`, `collider_fit`, `physics_raycast` |
-| Véhicules | `vehicle_spawn`, `vehicle_set_params`, `vehicle_bench`, `vehicle_status` ([Voitures réalistes](Voitures-realistes)) |
+| Véhicules | `vehicle_design`, `vehicle_part`, `vehicle_repair` ([Atelier de véhicules](Atelier-de-vehicules)), `vehicle_spawn`, `vehicle_set_params`, `vehicle_bench`, `vehicle_status` ([Voitures réalistes](Voitures-realistes)) |
 | Pixel art | `sprite_create`, `sprite_draw`, `sprite_recolor`, `sprite_preview`, `anim_add_frame`, `anim_generate` |
 | Build | `build_game`, `build_status` |
 | Fiabilité | `system_list`, `system_enable`, `tick_threads`, `test_panic`, `upgrade_files`, `session_record`, `session_stop`, `session_replay` |
@@ -57,6 +57,8 @@ Un nœud `input` est un champ de texte : nom du joueur, recherche, message. Il a
 - « Fais arriver l'inventaire par le bas » : `ui_set_transition`.
 
 L'accessibilité vient avec le moteur : importe l'écran d'options (`ui_import_template options`), et la taille du texte, le contraste, les sous-titres, le mouvement réduit et le filtre pour daltoniens agissent sur tout le jeu, 3D comprise.
+
+Pour aller plus loin, voir [Un jeu accessible à tous](Accessibilite).
 
 ## Génération procédurale (Semis)
 

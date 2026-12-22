@@ -1,7 +1,8 @@
 //! Phase 42 : outils MCP des lumières et réglage fin des matériaux.
 //!
 //! - `light_list` : toutes les lumières de la scène (soleil, ponctuelles, 2D) ;
-//! - `light_add` : ajoute une lumière (`point`, `sun` ou `2d`) à une position ;
+//! - `light_add` : ajoute une lumière à une position (`point`, `spot`, `panel`, `tube`, `sun` ou
+//!   `2d`), en lumens, en lux, avec un profil IES au besoin (phase 121) ;
 //! - `light_set` : modifie seulement les champs donnés de la lumière d'une entité ;
 //! - `material_set` : modifie seulement les champs donnés du `Material3d` d'une entité
 //!   (complément de `material_from_text`).
@@ -9,7 +10,12 @@
 //! Toute modification passe par `Command` (annulable, notée au journal IA). Les champs
 //! inconnus sont refusés par le registre de composants, avec la liste des champs valides.
 
+use std::path::Path;
+
+use glam::Vec3;
 use se_command::{Command, EntityId, entity_by_id, existing_ids};
+use se_ecs::LampKind;
+use se_render::{LampShape, LightProfile};
 use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, arg_id, arg_str, json_text};
@@ -24,13 +30,126 @@ const LIGHTS: &[(&str, &str)] = &[
     ("point", "PointLight"),
     ("sun", "DirectionalLight"),
     ("2d", "Light2d"),
+    ("spot", "PointLight"),
+    ("panel", "PointLight"),
+    ("tube", "PointLight"),
 ];
+
+/// Champs de `PointLight` acceptés tels quels par `light_add` et `lights_add`.
+const LAMP_FIELDS: &[&str] = &[
+    "color",
+    "intensity",
+    "range",
+    "shadows",
+    "lumens",
+    "angle",
+    "blend",
+    "size",
+    "ies",
+    "visible",
+];
+
+/// Éclairement (lux) jugé négligeable : la portée d'une lampe donnée en lumens s'arrête là.
+const FAINT_LUX: f32 = 1.0;
+
+/// Trois nombres finis non tous nuls.
+fn direction_of(v: &Value) -> Result<Vec3, String> {
+    serde_json::from_value::<[f32; 3]>(v.clone())
+        .ok()
+        .map(Vec3::from)
+        .filter(|d| d.is_finite() && d.length_squared() > 1e-12)
+        .map(Vec3::normalize)
+        .ok_or_else(|| format!("« direction » : [x, y, z] non nul attendu, reçu {v}"))
+}
+
+/// Rotation (degrés) d'une entité dont l'avant (−Z), ou l'axe X pour un tube, suit `d`.
+fn rotation_toward(d: Vec3, tube: bool) -> [f32; 3] {
+    let up = d.y.clamp(-1.0, 1.0).asin().to_degrees();
+    if tube {
+        [0.0, (-d.z).atan2(d.x).to_degrees(), up]
+    } else {
+        let flat = d.x.abs() + d.z.abs() > 1e-6;
+        let turn = if flat { (-d.x).atan2(-d.z) } else { 0.0 };
+        [up, turn.to_degrees(), 0.0]
+    }
+}
+
+/// Composants `PointLight` et `Transform3d` d'une lampe décrite par `args`.
+pub(crate) fn lamp_components(
+    assets: &Path,
+    kind: &str,
+    position: [f64; 3],
+    args: &Map<String, Value>,
+) -> Result<(Value, Value), String> {
+    let mut lamp = Map::new();
+    if kind != "point" {
+        lamp.insert("kind".into(), json!(kind));
+    }
+    for key in LAMP_FIELDS {
+        if let Some(v) = args.get(*key).filter(|v| !v.is_null()) {
+            lamp.insert((*key).to_owned(), v.clone());
+        }
+    }
+    let light: se_ecs::PointLight = serde_json::from_value(Value::Object(lamp.clone()))
+        .map_err(|e| format!("{e} ; champs valides : {}", fields_of("PointLight")))?;
+    let profile = match light.ies.as_str() {
+        "" => None,
+        rel => Some(read_profile(assets, rel)?),
+    };
+    // Portée d'une lampe donnée en lumens : jusqu'à ce qu'elle n'éclaire presque plus.
+    if !lamp.contains_key("range") && (light.lumens.is_some() || profile.is_some()) {
+        let candela = match (&profile, light.lumens) {
+            (Some(p), Some(lumens)) => lumens / p.lumens_per_candela().max(1e-4),
+            (Some(p), None) => p.candela,
+            (None, lumens) => {
+                let [a, b] = light.size_or_default();
+                let shape = match light.kind {
+                    LampKind::Point => LampShape::default(),
+                    LampKind::Spot => {
+                        LampShape::spot(light.angle * (1.0 - light.blend), light.angle)
+                    }
+                    LampKind::Panel => LampShape::panel(a, b),
+                    LampKind::Tube => LampShape::tube(a, b * 0.5),
+                };
+                lumens.unwrap_or(0.0) / shape.lumens_per_candela(None)
+            }
+        };
+        let range = (candela / FAINT_LUX).sqrt().clamp(2.0, 200.0);
+        lamp.insert("range".into(), json!((range * 10.0).round() / 10.0));
+    }
+    let tube = light.kind == LampKind::Tube;
+    let direction = match args.get("direction").filter(|v| !v.is_null()) {
+        Some(v) => Some(direction_of(v)?),
+        // Sans indication : un projecteur, un panneau et un luminaire éclairent vers le bas.
+        None if tube || (kind == "point" && light.ies.is_empty()) => None,
+        None => Some(Vec3::NEG_Y),
+    };
+    let mut transform = json!({ "translation": position });
+    if let Some(d) = direction {
+        transform["rotation"] = json!(rotation_toward(d, tube));
+    }
+    Ok((Value::Object(lamp), transform))
+}
+
+/// Profil IES `rel` des assets.
+fn read_profile(assets: &Path, rel: &str) -> Result<LightProfile, String> {
+    let path = se_core::asset_path(assets, rel);
+    let bytes = std::fs::read(&path).map_err(|e| {
+        format!(
+            "profil IES « {rel} » illisible dans {} : {e} (déposer le fichier .ies du fabricant dans les assets)",
+            assets.display()
+        )
+    })?;
+    LightProfile::parse(&String::from_utf8_lossy(&bytes)).map_err(|e| format!("« {rel} » : {e}"))
+}
 
 /// Champs modifiables de chaque composant (pour les messages d'erreur).
 fn fields_of(component: &str) -> &'static str {
     match component {
-        "PointLight" => "color, intensity, range, shadows",
-        "DirectionalLight" => "direction, color, intensity, ambient, shadows",
+        "PointLight" => {
+            "kind (point | spot | panel | tube), color, intensity, lumens, range, shadows, angle, blend, size, ies, visible"
+        }
+        "DirectionalLight" => "direction, color, intensity, lux, ambient, shadows",
         "Light2d" => {
             "kind (point | spot), color, intensity, radius, height, direction, angle, shadows"
         }
@@ -43,13 +162,13 @@ pub(crate) fn defs() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "light_list",
-            description: "Liste les lumières de la scène : soleil (DirectionalLight), lumières ponctuelles 3D (PointLight, 8 au plus par image dont 4 avec ombres) et lumières 2D (Light2d). Pour chacune : id, nom, type, position et réglages.",
+            description: "Liste les lumières de la scène : soleil (DirectionalLight), lampes 3D (PointLight : ampoules, projecteurs, panneaux, tubes) et lumières 2D (Light2d). Pour chacune : id, nom, type, position et réglages.",
             schema: object(json!({}), &[]),
             permission: Permission::Read,
         },
         ToolDef {
             name: "light_add",
-            description: "Ajoute une lumière. `kind` : point (lampe, torche ; Transform3d à `position` [x, y, z]), sun (soleil ; pour modifier le soleil existant, utiliser plutôt light_set) ou 2d (Transform à `position` [x, y]). Réglages facultatifs : `color` [r, g, b] linéaire, `intensity`, `range` (point) ou `radius` (2d), `shadows`, `direction` ([x, y, z] pour sun, degrés pour 2d). Renvoie l'id. Annulable.",
+            description: "Ajoute une lumière. `kind` : point (ampoule, torche ; Transform3d à `position` [x, y, z]), spot (projecteur, phare, lampe torche : `angle` du cône en degrés, `blend` 0 à 1 pour un bord doux), panel (dalle lumineuse : `size` [largeur, hauteur] en m), tube (néon : `size` [longueur, diamètre] en m), sun (soleil ; pour modifier le soleil existant, utiliser plutôt light_set) ou 2d (Transform à `position` [x, y]). Réglages facultatifs : `color` [r, g, b] linéaire, `lumens` (flux réel d'une lampe : ampoule de salon 800, dalle de bureau 3600, phare 1500, lampadaire 10000 ; la portée est alors calculée) ou `intensity`, `lux` (sun : plein soleil 100000, ciel couvert 10000, pleine lune 0.25), `range` (lampe) ou `radius` (2d), `shadows`, `ies` (fichier .ies d'un vrai luminaire dans les assets, kind point), `visible` (panel, tube : montrer la surface lumineuse), `direction` ([x, y, z] ; vers le bas par défaut pour spot, panel et ies ; axe du tube ; degrés pour 2d). Renvoie l'id. Annulable.",
             schema: object(
                 json!({
                     "kind": { "type": "string", "enum": kinds },
@@ -57,6 +176,13 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                     "name": { "type": "string" },
                     "color": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
                     "intensity": { "type": "number", "minimum": 0 },
+                    "lumens": { "type": "number", "minimum": 0 },
+                    "lux": { "type": "number", "minimum": 0 },
+                    "angle": { "type": "number", "minimum": 0.5, "maximum": 179 },
+                    "blend": { "type": "number", "minimum": 0, "maximum": 1 },
+                    "size": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+                    "ies": { "type": "string" },
+                    "visible": { "type": "boolean" },
                     "range": { "type": "number", "minimum": 0 },
                     "radius": { "type": "number", "minimum": 0 },
                     "shadows": { "type": "boolean" },
@@ -68,7 +194,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "light_set",
-            description: "Modifie la lumière de l'entité `id` : seuls les champs de `values` changent, les autres sont gardés. PointLight : color, intensity, range, shadows ; DirectionalLight : direction, color, intensity, ambient, shadows ; Light2d : kind, color, intensity, radius, height, direction, angle, shadows. Annulable.",
+            description: "Modifie la lumière de l'entité `id` : seuls les champs de `values` changent, les autres sont gardés. PointLight : kind (point, spot, panel, tube), color, intensity, lumens, range, shadows, angle, blend, size, ies, visible, et direction [x, y, z] qui tourne l'entité ; DirectionalLight : direction, color, intensity, lux, ambient, shadows ; Light2d : kind, color, intensity, radius, height, direction, angle, shadows. Annulable.",
             schema: object(
                 json!({ "id": { "type": "integer", "minimum": 1 }, "values": { "type": "object" } }),
                 &["id", "values"],
@@ -126,8 +252,10 @@ impl ToolContext<'_> {
             let Ok(components) = self.components_of(id) else {
                 continue;
             };
-            for (kind, component) in LIGHTS {
+            for (kind, component) in &LIGHTS[..3] {
                 if let Some(value) = components.get(*component) {
+                    let lamp = value.get("kind").and_then(Value::as_str);
+                    let kind = lamp.filter(|_| *component == "PointLight").unwrap_or(kind);
                     let position = components
                         .get("Transform3d")
                         .or_else(|| components.get("Transform"))
@@ -167,36 +295,40 @@ impl ToolContext<'_> {
                 .filter(|p| p.len() == dims)
                 .ok_or_else(|| format!("« position » : {dims} nombres attendus, reçu {v}"))?,
         };
-        let mut value = Value::Object(Map::new());
-        let mut settings = Map::new();
-        for key in [
-            "color",
-            "intensity",
-            "range",
-            "radius",
-            "shadows",
-            "direction",
-        ] {
-            if let Some(v) = args.get(key).filter(|v| !v.is_null()) {
-                settings.insert(key.to_owned(), v.clone());
+        let (value, transform) = if *component == "PointLight" {
+            lamp_components(
+                self.assets_root,
+                kind,
+                [position[0], position[1], position[2]],
+                args,
+            )?
+        } else {
+            let mut settings = Map::new();
+            for key in [
+                "color",
+                "intensity",
+                "lux",
+                "radius",
+                "shadows",
+                "direction",
+            ] {
+                if let Some(v) = args.get(key).filter(|v| !v.is_null()) {
+                    settings.insert(key.to_owned(), v.clone());
+                }
             }
-        }
-        merge(&mut value, &settings);
+            (Value::Object(settings), json!({ "translation": position }))
+        };
         let name = args
             .get("name")
             .and_then(Value::as_str)
             .map_or_else(|| format!("lumière {kind}"), str::to_owned);
-        let transform = if is_2d {
-            ("Transform".to_owned(), json!({ "translation": position }))
-        } else {
-            ("Transform3d".to_owned(), json!({ "translation": position }))
-        };
+        let place = if is_2d { "Transform" } else { "Transform3d" };
         let mut components: Vec<(String, Value)> = vec![
             ("Name".to_owned(), json!(name)),
             ((*component).to_owned(), value.clone()),
         ];
         if *kind != "sun" {
-            components.push(transform);
+            components.push((place.to_owned(), transform));
         }
         let res = self
             .execute(
@@ -285,6 +417,28 @@ impl ToolContext<'_> {
                 present.join(", ")
             ));
         };
+        // La direction d'une lampe est celle de son entité.
+        if component == "PointLight"
+            && let Some(direction) = values.get("direction")
+        {
+            let direction = direction_of(direction)?;
+            let mut values = values.clone();
+            values.remove("direction");
+            let kind = values.get("kind").or_else(|| current.get("kind"));
+            let tube = kind.and_then(Value::as_str) == Some("tube");
+            let place = components
+                .get("Transform3d")
+                .cloned()
+                .unwrap_or_else(|| json!({ "translation": [0, 0, 0] }));
+            let turn = json!({ "rotation": rotation_toward(direction, tube) });
+            let turn = turn.as_object().cloned().unwrap_or_default();
+            let turned =
+                self.merge_component(client, "light_set", id, "Transform3d", place, &turn)?;
+            if values.is_empty() {
+                return Ok(turned);
+            }
+            return self.merge_component(client, "light_set", id, component, current, &values);
+        }
         self.merge_component(client, "light_set", id, component, current, values)
     }
 

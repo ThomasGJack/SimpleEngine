@@ -21,6 +21,7 @@ pub mod palette;
 pub mod panels;
 pub mod placing;
 pub mod project;
+pub mod reader;
 pub mod scenes;
 pub mod selection;
 pub mod state;

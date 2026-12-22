@@ -190,6 +190,22 @@ declare heat: {
     glow: (celsius: number) -> {celsius: number, color: {number}, luminance_cd_per_m2: number, visible: boolean},
 }
 
+-- Atelier de véhicules : créer, régler, réparer pièce par pièce
+declare vehicle: {
+    -- Crée un véhicule d'une phrase, d'un exemple ou de pièces, et le pose dans la scène.
+    create: (args: {text: string?, example: string?, family: string?, parts: any?, assist: number?, wear: number?, position: {number}?, yaw: number?, name: string?}) -> EntityId,
+    -- Noms des exemples de l'atelier : un ou plusieurs par famille de véhicule.
+    examples: () -> {string},
+    -- Masse (kg), vitesse, énergie restante (0 à 1) et état de chaque pièce (0 à 100).
+    state: (vehicle: EntityId) -> {family: string, mass: number, speed_kmh: number, energy_left: number, parts: {{name: string, kind: string, state: number}}},
+    -- Règle une pièce pendant la partie, ou en ajoute une (kind, size), et renvoie la masse du véhicule (kg).
+    set_part: (vehicle: EntityId, part: string, settings: any) -> number,
+    -- Retire une pièce et renvoie la masse du véhicule (kg).
+    remove_part: (vehicle: EntityId, part: string) -> number,
+    -- Répare une pièce, ou tout le véhicule et son plein, et renvoie les pièces réparées.
+    repair: (vehicle: EntityId, part: string?) -> {string},
+}
+
 -- Casse et corps mous : murs, vitres, caisses, objets déformables
 declare destruction: {
     -- Crée un objet cassable (wall, pane, floor, crate, vase, block), rend cassable un objet existant ou le répare. Sa résistance est celle de sa matière réelle.

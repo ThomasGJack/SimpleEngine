@@ -176,6 +176,9 @@ pub struct MaterialOverride {
     pub layers: [Option<SurfaceLayer>; MAX_SURFACE_LAYERS],
     /// Objet chaud ou brûlé (phase 154).
     pub heat: Option<HeatLook>,
+    /// Phase 121 : surface d'une lampe (panneau, tube) dont une [`crate::PointLight`] calcule déjà
+    /// la lumière ; elle n'éclaire que du côté de ses normales.
+    pub lamp: bool,
 }
 
 /// Points de mesure d'un [`HeatLook`].
@@ -249,6 +252,7 @@ impl Default for MaterialOverride {
             keep_model_color: false,
             layers: [None; MAX_SURFACE_LAYERS],
             heat: None,
+            lamp: false,
         }
     }
 }
@@ -258,6 +262,38 @@ impl MaterialOverride {
     #[must_use]
     pub fn is_transparent(&self) -> bool {
         self.shading == ShadingModel::Glass || self.base_color[3] < 0.999
+    }
+
+    /// Verre qui ne laisse pas passer toutes les couleurs également.
+    pub(crate) fn is_tinted_glass(&self, tint: [f32; 4]) -> bool {
+        let [r, g, b, _]: [f32; 4] = std::array::from_fn(|k| self.base_color[k] * tint[k]);
+        self.shading == ShadingModel::Glass && (r != g || g != b)
+    }
+
+    /// Part de chaque couleur laissée par une face de ce matériau, vue droit devant ; `None` :
+    /// opaque. Un objet fermé en a deux : le verre y teinte de √couleur à chaque fois.
+    pub(crate) fn let_through(&self, tint: [f32; 4]) -> Option<[f32; 3]> {
+        if !self.is_transparent() {
+            return None;
+        }
+        let [r, g, b, a] = std::array::from_fn(|k| (self.base_color[k] * tint[k]).clamp(0.0, 1.0));
+        if self.shading != ShadingModel::Glass {
+            return Some([1.0 - a; 3]);
+        }
+        let r0 = ((self.ior - 1.0) / (self.ior + 1.0)).powi(2);
+        let kept = (1.0 - r0) * (1.0 - self.opacity).clamp(0.0, 1.0);
+        Some([r, g, b].map(|c| kept * c.sqrt()))
+    }
+
+    /// Lumière émise par toute la surface, aplats compris ; `None` : celle du modèle.
+    pub(crate) fn emitted(&self, tint: [f32; 4]) -> Option<[f32; 3]> {
+        if self.keep_model_color {
+            return None;
+        }
+        let unlit = f32::from(u8::from(self.shading == ShadingModel::Unlit));
+        Some(std::array::from_fn(|k| {
+            (self.emissive[k] + unlit * self.base_color[k] * tint[k]).max(0.0)
+        }))
     }
 
     /// L'image de référence (phase 149) rend exactement ce matériau ; sinon elle prend le

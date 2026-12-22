@@ -980,6 +980,62 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Semis",
         mcp: tools(&["proc_graph_run"]),
     },
+    // Atelier de véhicules (phase 166)
+    EditorAction {
+        label: "Construire",
+        place: "Atelier",
+        mcp: tools(&["vehicle_design"]),
+    },
+    EditorAction {
+        label: "(exemple de véhicule)",
+        place: "Atelier",
+        mcp: tools(&["vehicle_design"]),
+    },
+    EditorAction {
+        label: "Traduire en pièces",
+        place: "Atelier",
+        mcp: tools(&["vehicle_convert"]),
+    },
+    EditorAction {
+        label: "Conduire",
+        place: "Atelier",
+        mcp: tools(&["vehicle_drive"]),
+    },
+    EditorAction {
+        label: "Rendre le volant",
+        place: "Atelier",
+        mcp: tools(&["vehicle_drive"]),
+    },
+    EditorAction {
+        label: "Essayer au banc",
+        place: "Atelier",
+        mcp: tools(&["vehicle_bench"]),
+    },
+    EditorAction {
+        label: "Réparer tout",
+        place: "Atelier",
+        mcp: tools(&["vehicle_repair"]),
+    },
+    EditorAction {
+        label: "Enregistrer le véhicule",
+        place: "Atelier",
+        mcp: tools(&["vehicle_design"]),
+    },
+    EditorAction {
+        label: "Retirer la pièce",
+        place: "Atelier",
+        mcp: tools(&["vehicle_part"]),
+    },
+    EditorAction {
+        label: "Ajouter la pièce",
+        place: "Atelier",
+        mcp: tools(&["vehicle_part"]),
+    },
+    EditorAction {
+        label: "(curseurs) place, taille et réglages d'une pièce",
+        place: "Atelier",
+        mcp: tools(&["vehicle_part", "vehicle_catalog"]),
+    },
     // Pantin (phase 80)
     EditorAction {
         label: "Poser ici",

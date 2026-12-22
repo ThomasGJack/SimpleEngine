@@ -1194,6 +1194,10 @@ pub const API_MODULES: &[(&str, &str)] = &[
     ("gas", "Gaz réels : pression, fuites, vérins, explosions"),
     ("heat", "Chaleur et feu : allumer, éteindre, mesurer"),
     (
+        "vehicle",
+        "Atelier de véhicules : créer, régler, réparer pièce par pièce",
+    ),
+    (
         "destruction",
         "Casse et corps mous : murs, vitres, caisses, objets déformables",
     ),
