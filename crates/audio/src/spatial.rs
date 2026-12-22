@@ -220,6 +220,7 @@ impl SpatialAudio {
         for (entity, (emitter, bus, hearing)) in wanted {
             if let Some(v) = self.voices.get(&entity) {
                 engine.update_voice(v.id, &hearing);
+                engine.set_voice_pitch(v.id, emitter.pitch);
                 continue;
             }
             if !emitter.looping
@@ -237,6 +238,7 @@ impl SpatialAudio {
                 &hearing,
             ) {
                 Ok(id) => {
+                    engine.set_voice_pitch(id, emitter.pitch);
                     self.voices.insert(
                         entity,
                         ActiveVoice {

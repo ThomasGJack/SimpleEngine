@@ -34,7 +34,13 @@ pub struct Template {
     pub preview: &'static [u8],
     /// Fichiers copiés dans le projet.
     pub files: &'static [TemplateFile],
+    /// Fichiers calculés à la création, d'après le nom du projet : chemins relatifs aux
+    /// assets, contenus. Pour un modèle trop lourd à embarquer.
+    pub generate: Option<Generate>,
 }
+
+/// Calcule les fichiers d'un modèle pour le projet nommé.
+pub type Generate = fn(&str) -> Result<Vec<(String, Vec<u8>)>, String>;
 
 /// Fichier propre au modèle.
 macro_rules! own {
@@ -93,6 +99,7 @@ const PLATEFORME_2D: Template = Template {
         shared!("assets/images/heros.png", "2d/heros.png"),
         shared!("assets/images/montagnes.png", "2d/montagnes.png"),
     ],
+    generate: None,
 };
 
 const COLLECTE_3D: Template = Template {
@@ -114,6 +121,7 @@ const COLLECTE_3D: Template = Template {
         shared!("assets/audio/victoire.ogg", "audio/ui_accept.ogg"),
         shared!("assets/models/personnage.glb", "models/personnage.glb"),
     ],
+    generate: None,
 };
 
 const ARENE_MULTIJOUEUR: Template = Template {
@@ -146,10 +154,40 @@ address = "127.0.0.1:5000"
         shared!("assets/images/joueur.png", "net/player_16.png"),
         shared!("assets/images/rocher.png", "net/rock_16.png"),
     ],
+    generate: None,
+};
+
+/// Phase 171 : circuit, décor, voitures, sons et écrans sont produits par `se_race`, comme
+/// avec l'outil MCP `race_create`.
+#[cfg(feature = "course")]
+const JEU_DE_VOITURE: Template = Template {
+    id: "jeu-de-voiture",
+    title: "Jeu de voiture",
+    summary: "Huit voitures, une île, trois tours : menu, adversaires, classement et partie en ligne. Tout se change en le demandant à l'IA.",
+    start_scene: se_race::project::SCENE_FILE,
+    filter: "linear",
+    extra: se_race::project::SECTIONS,
+    preview: include_bytes!("../templates/jeu-de-voiture/apercu.png"),
+    files: &[],
+    generate: Some(|name| {
+        let mut brief = se_race::brief::Brief::from_text("course de 8 voitures sur une île");
+        name.clone_into(&mut brief.game.title);
+        let project = se_race::project::build_project(&brief).map_err(|e| e.to_string())?;
+        Ok([project.files, project.scene.files].concat())
+    }),
 };
 
 /// Tous les modèles, du plus simple au plus avancé.
+#[cfg(not(feature = "course"))]
 pub const TEMPLATES: [Template; 3] = [PLATEFORME_2D, COLLECTE_3D, ARENE_MULTIJOUEUR];
+/// Tous les modèles, du plus simple au plus avancé.
+#[cfg(feature = "course")]
+pub const TEMPLATES: [Template; 4] = [
+    PLATEFORME_2D,
+    COLLECTE_3D,
+    JEU_DE_VOITURE,
+    ARENE_MULTIJOUEUR,
+];
 
 /// Modèle d'identifiant `id`.
 ///

@@ -976,6 +976,24 @@ donne les mêmes fichiers.
 | Obstacles | Rayons à deux hauteurs et glissement le long du mur (`stop_at_walls`) | Suffisant pour un pas ; le personnage solide de la phase 115 pourra remplacer cette règle, branchée par `RootMotionRule` |
 | Pieds du geste « coup d'épée » | Cibles IK calculées à partir de l'avancée du corps | Un pied posé ne glisse pas pendant que le personnage avance |
 
+## Jeu de voiture en quelques phrases (phase 171)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Compréhension de la phrase | Mots-clés français dans le moteur (`Brief::from_text`) ; l'IA précise le reste avec les arguments des outils | Même résultat à chaque fois, sans modèle de langage dans le moteur |
+| Modèles, relief et sons | Calculés par `se_race` et écrits en `.glb` et `.wav` ; le nom suit le contenu | Aucun fichier à fournir, aucun droit d'auteur, rien à recharger à la main |
+| Circuit livré | Toujours essayé par l'IA avant d'être rendu ; un tracé qu'elle ne termine pas est refusé avec l'endroit du blocage | Un débutant ne reçoit jamais un circuit impossible |
+| Difficulté | Adversaires réglés pour finir 15, 8 ou 2 % plus lentement que l'IA d'essai, sur ce circuit et avec cette voiture | « Facile » veut dire la même chose partout |
+| Pilotes | Mêmes entrées qu'un clavier, même physique que le joueur | Aucune triche, et l'IA prouve que le jeu est jouable |
+| Conduite | Véhicules « arcade » actuels | Les phases 118 et 166 remplaceront la physique sans changer les outils |
+| En ligne | Le serveur envoie les réglages et les points ; chaque joueur calcule la route et le décor. Seules les voitures passent par le réseau | Moins de 5 Ko/s par joueur à 8 voitures |
+| Places libres | Tenues par l'IA, qui rend le volant à l'arrivée d'un joueur et le reprend à son départ | On joue tout de suite, seul ou à plusieurs |
+| Point déplacé dans l'éditeur | Route refaite après 0,35 s sans mouvement, jointe à la modification : une seule annulation | Aucun bouton à connaître |
+| Modèle « Jeu de voiture » | Calculé à la création, dans l'éditeur seulement ; l'installeur propose les trois modèles embarqués | Les fichiers font 12 Mo, et l'installeur devrait embarquer une bonne partie du moteur |
+| Nuit | La route s'éclaire toute seule (`RaceGame.lit`) : lampadaires avec une vraie lumière, fenêtres allumées. Pas de phares qui éclairent : le moteur n'a pas encore de projecteur | On voit la route sans rien régler |
+| Plus de 16 lumières sans Myriade | Les plus importantes vues de la caméra, au lieu des premières de la scène | Une longue rue garde ses lampadaires proches |
+| Moto, bateau, avion | Pas encore : les outils s'étendront avec les phases 167 à 169 | Prévu par la roadmap |
+
 ## Rendu solide (phase 120) — 2026-12-22
 
 | Sujet | Décision | Raison |

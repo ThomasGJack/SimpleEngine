@@ -16,6 +16,9 @@ pub enum StarterError {
         /// Modèles existants.
         known: String,
     },
+    /// Fichiers du modèle impossibles à calculer.
+    #[error("modèle impossible à préparer : {0}")]
+    Generate(String),
     /// Exemple inconnu.
     #[error("exemple « {name} » introuvable ; exemples disponibles : {known}")]
     UnknownExample {

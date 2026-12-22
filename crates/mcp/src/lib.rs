@@ -64,6 +64,7 @@ mod play;
 mod populate;
 mod proc;
 mod quality;
+mod race;
 mod reliability;
 mod render;
 mod replaced;

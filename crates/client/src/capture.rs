@@ -172,6 +172,18 @@ impl Capturer {
         // Interface posée par-dessus la 3D, la 2D éclairée et les vues des joueurs.
         let screen = Camera2d::new(Vec2::ZERO, se_ui::DEFAULT_VIRTUAL_HEIGHT);
         let traced = engine.world.contains_resource::<se_ecs::PathTraceRequest>();
+        if is_3d && request.eye.is_none() && !traced {
+            // Phase 171 : écrans du jeu, comme dans la fenêtre. Un point de vue libre (`eye`)
+            // montre la scène nue.
+            for line in crate::race_view::headless_ui(
+                &mut engine.world,
+                &engine.registry,
+                &self.asset_root,
+                crate::game_ui::ui_size(size),
+            ) {
+                eprintln!("[capture] {line}");
+            }
+        }
         if (is_3d && request.eye.is_none() && !traced) || advanced || !views.is_empty() {
             let sprites =
                 interface_sprites(&mut self.hud, &mut self.ui, engine, renderer, &screen, size)?;
