@@ -5,6 +5,7 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [Sem
 Chaque PR complète la section **Non publié** ; à la sortie d'une version, cette section devient `## [X.Y.Z] - AAAA-MM-JJ` et ses notes deviennent celles de la release GitHub.
 
 ## [Non publié]
+- Site : montage du moteur en haut de l'accueil, huit clips dans « En action » (graines de Semis, mur en huit matériaux, explosion, Lueur, vent, foule, forêt), vidéos chargées seulement à l'approche.
 - Site : nouvelle présentation de la feuille de route (« Déjà là », « En ce moment », « Ensuite », domaines avec progression, fiche détaillée, recherche et horizon), lue depuis ROADMAP.md.
 
 ### Ajouté

@@ -8,16 +8,46 @@
       "legende": "Un jeu de course complet, créé avec une seule phrase : circuit, voitures, pilotes et météo."
     },
     {
-      "fichier": "/media/clips/ile-semis.mp4",
-      "affiche": "/media/clips/ile-semis.jpg",
-      "titre": "Une île générée par Semis",
-      "legende": "Relief, forêt, chemins et labyrinthe sortent d’une phrase et d’une graine."
+      "fichier": "/media/clips/semis-30-graines.mp4",
+      "affiche": "/media/clips/semis-30-graines.jpg",
+      "titre": "Trente graines, trente îles",
+      "legende": "La même description donne une île différente à chaque graine : relief, forêt, lac et labyrinthe changent."
     },
     {
       "fichier": "/media/clips/mur-materiaux.mp4",
       "affiche": "/media/clips/mur-materiaux.jpg",
       "titre": "Un mur, huit matériaux",
       "legende": "Même mur, même choc : brique, verre, béton, chêne, marbre, glace, granit et plâtre cassent chacun à leur façon."
+    },
+    {
+      "fichier": "/media/clips/explosion.mp4",
+      "affiche": "/media/clips/explosion.jpg",
+      "titre": "Explosion, fumée et étincelles",
+      "legende": "La fumée est simulée en volume et le feu éclaire ce qui l’entoure."
+    },
+    {
+      "fichier": "/media/clips/lueur.mp4",
+      "affiche": "/media/clips/lueur.jpg",
+      "titre": "Lueur, la lumière qui rebondit",
+      "legende": "Un volet s’ouvre et le soleil éclaire toute la pièce, sans rien précalculer."
+    },
+    {
+      "fichier": "/media/clips/vent.mp4",
+      "affiche": "/media/clips/vent.jpg",
+      "titre": "Le vent dans l’herbe et les drapeaux",
+      "legende": "Le même vent pousse chaque brin d’herbe et chaque drapeau."
+    },
+    {
+      "fichier": "/media/clips/foule.mp4",
+      "affiche": "/media/clips/foule.jpg",
+      "titre": "Une foule où chacun est différent",
+      "legende": "Chaque passant a son allure, ses vêtements et sa démarche. La scène en compte 1 000."
+    },
+    {
+      "fichier": "/media/clips/foret.mp4",
+      "affiche": "/media/clips/foret.jpg",
+      "titre": "Une forêt sous les rafales",
+      "legende": "Chaque arbre plie avec le vent, et l’ombre des feuilles bouge avec lui."
     }
   ],
   "demos": []
