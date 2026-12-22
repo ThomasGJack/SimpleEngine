@@ -119,6 +119,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Corrigé
 - **Lampe électrique en qualité moyenne et au-dessus.** Le verre de l'ampoule faisait de l'ombre à sa propre lumière : la pièce restait presque noire avec une bonne carte graphique. Elle éclaire maintenant pareil dans toutes les qualités.
+- **Journal des joueurs sous Windows.** Le serveur ne pouvait pas vider son journal de sauvegarde (« Accès refusé ») ni empêcher un second serveur d'utiliser le même dossier.
+- **Android : jeu lent fermé par le système.** À 2 images par seconde, quitter puis rouvrir un jeu plusieurs fois le faisait déclarer bloqué. Après une image lente, il lit maintenant toutes les commandes du téléphone avant de dessiner la suivante.
 - **Objets figés après une casse.** Quand un objet cassable apparaissait, un objet endormi déplacé au même instant restait suspendu en l'air, et la physique pouvait s'arrêter dans une version de débogage. Trouvé par une longue partie jouée à plusieurs avec pertes et coupures.
 - **Redémarrage refusé.** Un serveur sans dossier de ressources ne relisait plus sa propre sauvegarde, ni une scène, dès qu'un objet portait des données (`Data`). Un essai pose, sauve et relit maintenant chaque sorte d'objet du moteur.
 - Loin du centre de la carte, les nuages bas sur l'horizon, les câbles électriques, les éclairs, les plantations et les troupeaux gardent leur place exacte.
