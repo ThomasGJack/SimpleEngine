@@ -22,7 +22,7 @@ use renet2::RenetClient;
 use renet2_netcode::{ClientAuthentication, NetcodeClientTransport, generate_random_bytes};
 use se_core::SceneOrder;
 use se_ecs::{
-    Animator, ComponentRegistry, LocalTransform, Parent, SerializedComponents, Transform,
+    Animator, ComponentRegistry, LocalTransform, PARENT, Parent, SerializedComponents, Transform,
     Transform3d,
 };
 use serde::Deserialize as _;

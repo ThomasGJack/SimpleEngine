@@ -35,7 +35,7 @@ use se_net::{
 use se_terrain::{TerrainComponent, TerrainSolids, terrain_solids_system};
 use se_walk::Colliders;
 use se_wind::WindField;
-use serde::Serialize;
+use serde::{Deserialize as _, Serialize};
 
 /// Parents en chaîne suivis au plus.
 const MAX_PARENTS: u32 = 32;

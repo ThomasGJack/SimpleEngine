@@ -20,6 +20,9 @@ const QUAT_BITS: u32 = 10;
 const MAX_SAMPLES: usize = 32;
 /// Après ce silence (ticks), la pose exacte reçue par le canal fiable reprend la main.
 const HOLD_TICKS: f64 = 20.0;
+/// Ticks pendant lesquels une rotation continue sur sa lancée quand la trame suivante tarde, comme
+/// les positions (250 ms).
+const EXTEND_TICKS: f64 = 5.0;
 /// Objets d'une trame : elle tient dans un paquet.
 pub const MAX_PER_FRAME: usize = 100;
 
@@ -136,7 +139,22 @@ impl TiltBuffer {
             (Some((a, from)), Some((b, to))) => {
                 Some(from.between(to, ((tick - a) / (b - a)) as f32))
             }
-            (Some((_, only)), None) | (None, Some((_, only))) => Some(*only),
+            (Some((b, to)), None) => {
+                // Le serveur répète l'orientation d'un objet qui s'arrête : deux échantillons
+                // différents veulent dire qu'il tournait encore.
+                let before = after.checked_sub(2).and_then(|i| self.samples.get(i));
+                let Some((a, from)) = before.filter(|(_, from)| from != to) else {
+                    return Some(*to);
+                };
+                let late = (tick - b).min(EXTEND_TICKS);
+                Some(Tilt {
+                    rotation: from
+                        .rotation
+                        .slerp(to.rotation, (1.0 + late / (b - a)) as f32),
+                    scale: to.scale,
+                })
+            }
+            (None, Some((_, only))) => Some(*only),
             (None, None) => None,
         }
     }
@@ -174,6 +192,26 @@ mod tests {
         for end in 0..bytes.len() {
             let _ = decode(&bytes[..end]); // jamais de panique
         }
+    }
+
+    /// Une trame en retard ne fige pas l'objet, et un objet arrêté ne continue pas.
+    #[test]
+    fn a_late_frame_does_not_freeze_the_turn() {
+        let at = |degrees: f32| Tilt {
+            rotation: Quat::from_rotation_x(degrees.to_radians()),
+            scale: Vec3::ONE,
+        };
+        let shown = |buffer: &TiltBuffer, tick: f64| {
+            let turned = buffer.sample(tick).unwrap().rotation;
+            at(0.0).rotation.angle_between(turned).to_degrees()
+        };
+        let mut buffer = TiltBuffer::default();
+        buffer.push(10.0, at(9.0), Some(at(0.0)));
+        buffer.push(11.0, at(18.0), None);
+        assert!((shown(&buffer, 11.5) - 22.5).abs() < 0.05);
+        assert!((shown(&buffer, 60.0) - 63.0).abs() < 0.1, "bornée");
+        buffer.push(12.0, at(18.0), None);
+        assert!((shown(&buffer, 14.0) - 18.0).abs() < 0.05);
     }
 
     #[test]
