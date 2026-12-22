@@ -118,6 +118,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ### Corrigé
 - **Nombres relus à l'identique.** Un nombre très précis (position lointaine, dérive des nuages) pouvait changer d'un cheveu en relisant une scène ou une partie ; il revient maintenant exactement.
 - La version navigateur compile de nouveau : la création des shaders sur plusieurs cœurs ne concerne que les versions PC et mobile.
+- **Rejoindre une course ne fige plus l'image.** La route, le décor et les sons se fabriquent en arrière-plan ; un circuit retouché pendant la partie se remplace sans à-coup.
 - **Jeux de course demandés en une phrase.** « Sans adversaires », « sans barrières », « route de 15 m de large », « contre 5 adversaires » ou « ma voiture est bleue et les autres jaunes » sont suivis à la lettre. Ce que le moteur ne fait pas encore (course de motos, écran partagé…) est dit dans `notes` au lieu d'être ignoré.
 - Une course obtenue en changeant le mode d'un contre-la-montre a des adversaires, une poursuite a sa police, et le titre donné d'office suit le mode et le paysage.
 - En ligne, un jeu de voiture n'a jamais plus de places que de voitures : un joueur ne reste plus à pied au bord de la route. Changer le nombre de joueurs garde le port et les autres réglages du serveur.
