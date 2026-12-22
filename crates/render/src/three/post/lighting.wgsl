@@ -118,7 +118,7 @@ fn contact_shadow(uv: vec2<f32>, depth: f32) -> f32 {
         let scene_z = view_z(proj.xy, scene_depth);
         // Occulté si la surface est devant le rayon, sur une épaisseur limitée.
         let delta = scene_z - q.z;
-        if delta > 0.02 && delta < 0.4 {
+        if delta > 0.02 && delta < 0.2 {
             return 1.0 - smoothstep(0.6, 1.0, f32(i) / f32(steps));
         }
     }

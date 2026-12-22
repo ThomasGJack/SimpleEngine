@@ -105,7 +105,7 @@ fn blended_bone(inst: CrowdInstance, joint: u32) -> mat4x4<f32> {
 }
 
 // Matrice de déformation du sommet (skinning linéaire, 4 os).
-fn skin_matrix(v: CrowdVertexIn, inst: CrowdInstance) -> mat4x4<f32> {
+fn crowd_skin_matrix(v: CrowdVertexIn, inst: CrowdInstance) -> mat4x4<f32> {
     let total = v.weights.x + v.weights.y + v.weights.z + v.weights.w;
     if total < 0.001 {
         return mat4x4<f32>(

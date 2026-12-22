@@ -35,6 +35,7 @@ pub enum Msg {
     WorkDone(std::result::Result<(InstallState, String), String>),
     Releases(std::result::Result<Vec<Release>, String>),
     Picked(Option<PathBuf>),
+    ProjectsFolder(Option<PathBuf>),
     Notice(String, Option<InstallState>),
 }
 
@@ -326,6 +327,17 @@ impl App {
         });
     }
 
+    /// Ouvre un projet dans l'éditeur de la version courante, puis ferme le hub.
+    fn open_project(&mut self, event_loop: &ActiveEventLoop, dir: &Path) {
+        let m = &mut self.model;
+        let Some(state) = &m.state else { return };
+        let args = ["--project".to_owned(), dir.display().to_string()];
+        match system::launch(&m.root, state, &args) {
+            Ok(()) => event_loop.exit(),
+            Err(e) => m.projects.error = Some(e.to_string()),
+        }
+    }
+
     fn act(&mut self, event_loop: &ActiveEventLoop, action: Action) {
         let m = &mut self.model;
         match action {
@@ -403,6 +415,31 @@ impl App {
                     }
                 }
             }
+            Action::ShowProjects => {
+                m.projects
+                    .refresh(&se_starter::RecentProjects::default_file());
+                m.screen = Screen::Projects;
+            }
+            Action::ShowHub => m.screen = Screen::Hub,
+            Action::FocusField(field) => m.projects.focus = Some(field),
+            Action::PickTemplate(i) => m.projects.template = i,
+            Action::BrowseProjects => {
+                let start = PathBuf::from(m.projects.parent.trim());
+                let start = start
+                    .ancestors()
+                    .find(|p| p.is_dir())
+                    .map_or_else(std::env::temp_dir, Path::to_path_buf);
+                let proxy = self.proxy.clone();
+                std::thread::spawn(move || {
+                    let picked = se_starter::pick_folder("Dossier du nouveau projet", &start);
+                    let _ = proxy.send_event(Msg::ProjectsFolder(picked));
+                });
+            }
+            Action::CreateProject => match m.projects.create() {
+                Ok(dir) => self.open_project(event_loop, &dir),
+                Err(e) => m.projects.error = Some(e),
+            },
+            Action::OpenProject(dir) => self.open_project(event_loop, &dir),
             Action::Repair => self.repair(),
             Action::Update(v) => self.start_download(v, true),
             Action::InstallSide(v) => self.start_download(v, false),
@@ -583,6 +620,12 @@ impl ApplicationHandler<Msg> for App {
                     m.root_text = p.display().to_string();
                 }
             }
+            Msg::ProjectsFolder(p) => {
+                if let Some(p) = p {
+                    m.projects.parent = p.display().to_string();
+                    m.projects.error = None;
+                }
+            }
             Msg::Notice(text, state) => {
                 m.notice = Some(text);
                 if state.is_some() {
@@ -635,6 +678,7 @@ impl ApplicationHandler<Msg> for App {
                             self.act(event_loop, Action::Drag);
                         }
                         self.model.path_focused = false;
+                        self.model.projects.focus = None;
                     }
                 }
                 ElementState::Released => {
@@ -645,25 +689,36 @@ impl ApplicationHandler<Msg> for App {
             WindowEvent::ModifiersChanged(mods) => self.modifiers = mods.state(),
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
                 let m = &mut self.model;
-                if m.path_focused {
+                let typing = if m.path_focused {
+                    Some(&mut m.root_text)
+                } else if m.screen == Screen::Projects {
+                    m.projects.focused()
+                } else {
+                    None
+                };
+                if let Some(buffer) = typing {
                     match &event.logical_key {
                         Key::Named(NamedKey::Backspace) => {
-                            m.root_text.pop();
+                            buffer.pop();
                         }
-                        Key::Named(NamedKey::Enter | NamedKey::Escape) => m.path_focused = false,
+                        Key::Named(NamedKey::Enter | NamedKey::Escape) => {
+                            m.path_focused = false;
+                            m.projects.focus = None;
+                        }
                         Key::Character(c) if self.modifiers.control_key() => {
                             if c.as_str().eq_ignore_ascii_case("v")
                                 && let Some(t) = system::clipboard_text()
                             {
-                                m.root_text = t;
+                                *buffer = t;
                             }
                         }
                         _ => {
                             if let Some(t) = &event.text {
-                                m.root_text.extend(t.chars().filter(|c| !c.is_control()));
+                                buffer.extend(t.chars().filter(|c| !c.is_control()));
                             }
                         }
                     }
+                    m.projects.error = None;
                 } else if event.logical_key == Key::Named(NamedKey::Escape) {
                     if m.confirm.is_some() {
                         m.confirm = None;
@@ -684,7 +739,8 @@ impl ApplicationHandler<Msg> for App {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        if self.model.animating() || self.model.path_focused {
+        if self.model.animating() || self.model.path_focused || self.model.projects.focus.is_some()
+        {
             event_loop.set_control_flow(ControlFlow::WaitUntil(
                 Instant::now() + Duration::from_millis(33),
             ));

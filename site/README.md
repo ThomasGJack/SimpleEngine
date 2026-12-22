@@ -35,4 +35,5 @@ il suffit de pousser `ROADMAP.md` sur `main` ou de publier une release.
 
 Le même fichier Caddy publie aussi, pour le **serveur SE de test** du dédié :
 `/test/ws` (WebSocket des joueurs navigateur, vers `127.0.0.1:5001`) et `/toile/` (build web déposé
-dans `/var/lib/se-test/toile`).
+dans `/var/lib/se-test/toile`). `/demo/` sert la démo Ville RP à télécharger, déposée dans
+`/var/lib/se-demo` (archive et empreinte produites par `scripts/paquet-ville-rp.ps1`).

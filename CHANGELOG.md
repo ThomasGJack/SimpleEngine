@@ -21,6 +21,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Tests instables en CI.** Les tests qui mesurent un temps (charge serveur, combat avec latence simulée, voix à 100 bots, anti-triche, sharding, admin, gain FSR, budget Luau) tournent seuls dans nextest ; les tests GPU tournent au plus deux à la fois (groupe `gpu`, lavapipe plantait sous forte concurrence) et sont relancés une fois en CI, affichés « FLAKY » s'ils passent au second essai. Pic du tick social toléré à 100 ms sous `CI` (moyenne du routage vérifiée à part) ; l'avertissement de budget « script lent » ne fait plus échouer le test Luau du gameplay. Sur le PC fixe, chaque runner installe nextest dans son propre dossier (deux installations simultanées se gênaient).
 
 ### Corrigé
+- **Éclairage extérieur : lumière du ciel juste.** Lueur éclairait la scène avec la luminance affichée de l'horizon, environ dix fois trop forte : sols délavés, ombres effacées. Elle reçoit maintenant l'éclairement réel du ciel (`Sky::diffuse_light`, intégrale de l'atmosphère à l'échelle du soleil). Le reflet du ciel sur les surfaces mates suit le modèle GGX au lieu du Fresnel seul.
+- **Personnages de foule éclairés comme le décor.** Leur shader partage celui des objets : cascades d'ombre, Lueur ou sondes, lumières ponctuelles. Avec les ombres par rayons (qualités haute et ultra), les objets animés, que les rayons ne voient pas, gardent leur ombre grâce à des cartes à part. Le biais des ombres du soleil est en mètres : une ombre ne s'efface plus dans un grand monde, et la pénombre suit la taille réelle du soleil.
+- **Ville RP : passages piétons libres.** Les voitures s'arrêtent avant le passage, les piétons attendent une voiture arrêtée et contournent celles qui sont garées, au lieu de les traverser. Un joueur qui ferme le jeu libère sa place tout de suite.
 - Une scène de serveur peut contenir des objets `Grabbable` : le composant n'était connu qu'après le chargement de la scène, qui échouait. `xr.toml` est toujours gardé dans un jeu exporté.
 - **Téléportation VR sûre en ligne.** Le serveur la traite comme une marche rapide : elle s'arrête aux murs, arrive sur le sol et se recharge avec le temps (en moyenne, au plus deux fois la vitesse de marche). L'anti-triche ne la confond plus avec une triche.
 - **Anti-triche : plus de bannissement d'innocents.** Deux joueurs du même nom étaient suivis comme un seul, qui semblait se téléporter : le serveur donne maintenant un nom distinct à chacun (« Ana », « Ana (2) »). Le rattrapage après une coupure réseau ne passe plus pour de la triche : la vitesse est jugée en moyenne sur 8 s, ou sur un seul relevé au-delà de 2,5 fois la vitesse du joueur. Un joueur n'arrive plus dans un mur.
@@ -41,6 +44,29 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - `se_ui` compile de nouveau sans sa feature `render` (cassé par la phase 64, ce qui empêchait `cargo test -p se_mcp`) : les filtres de couleur d'accessibilité passent dans le petit crate sans GPU `se_color`, réexporté par `se_render`.
 
 ### Ajouté
+- **Phase 109 — tutoriels et aide aux débutants** (reste à valider avec une personne débutante).
+  - Tutoriel interactif dans l'éditeur : dix étapes, du premier objet au jeu compilé, avec le bouton à utiliser entouré. Il s'interrompt et se reprend.
+  - Bouton « Ajouter un script » dans l'inspecteur, fenêtre « Nouvelle scène » avec choix de la scène de départ, « Définir comme scène de départ » et « Ouvrir le dossier du jeu » dans le menu Fichier.
+  - Quatre exemples commentés : Attrape-étoiles, Circuit 3D, Le loup (en ligne) et Survie.
+  - Wiki : Premiers pas sans terminal, « Créer son jeu de zéro », un tutoriel par modèle de jeu, page « Ça ne marche pas ».
+  - Un jeu ou l'éditeur qui ne peut pas démarrer l'explique dans une fenêtre, au lieu de se fermer sans rien dire.
+  - Corrigé : un jeu compilé perdait les scripts nommés sans leur dossier (`heros.luau`) et restait immobile.
+  - Corrigé : dans un jeu compilé, les flèches déplaçaient aussi la caméra et Espace mettait la partie en pause. Le jeu garde maintenant toutes ses touches, sauf Échap qui le quitte.
+  - Corrigé : un objet supprimé par un script ne provoque plus d'erreur dans son propre script au même tick.
+  - Éditeur : glisser prend l'objet sous le point de clic, Play montre la vue, une ligne de code longue défile au lieu de passer à la suivante.
+  - Outils MCP : `tutorial_start`, `tutorial_status`, `tutorial_skip`, `tutorial_stop`, `create_scene`, `set_start_scene`, `add_script`, `run_built_game`.
+- **Phase 108 — nouveau projet et modèles de jeu.** Créer, lancer et modifier un jeu ne demande plus de terminal.
+  - Écran d'accueil de l'éditeur : nouveau projet (nom, dossier, modèle avec aperçu), projets récents, exemples. L'écran « Projets » du hub fait la même chose depuis l'installeur, et un `.seproj` s'ouvre d'un double-clic.
+  - Trois modèles jouables dès la création, aux scripts commentés : jeu de plateforme 2D, aventure 3D, arène multijoueur (`se_starter`).
+  - Bouton « Jouer à plusieurs » : lance un serveur sur l'ordinateur et deux fenêtres de jeu reliées à lui.
+  - Scènes 3D éditables dans le viewport : caméra orbitale, sélection, déplacement au sol ou en hauteur, rotation, échelle. Le menu « Autre » de la hiérarchie crée un carré 2D, un cube 3D, un texte ou une lumière.
+  - Textes du jeu (`UiLabel`) affichés aussi dans les fenêtres 3D, les captures 3D, le client réseau et l'éditeur ; `UiLabel` est répliqué par le serveur.
+  - Build sans Rust : l'installeur livre un runtime précompilé (`bin/runtime/`). Un projet avec une section `[multiplayer]` produit aussi le dossier `serveur/`, prêt à lancer.
+  - Chaque exemple a son `.seproj` et s'ouvre dans une copie, l'original reste intact.
+  - Inspecteur : position, réglages du jeu et apparence en premier ; champs pour les valeurs de `Data`, sélecteur de couleur pour les sprites et les modèles.
+  - Un projet sans police utilise celle du moteur, un texte peut contenir plusieurs lignes, et la fenêtre d'un jeu en ligne porte le nom du jeu.
+  - Corrigé : une ressource qui n'a que des scripts serveur ne provoque plus d'erreur chez le client.
+  - Outils MCP : `list_project_templates`, `create_project`, `list_projects`, `open_project`, `list_examples`, `open_example`, `play_multiplayer`, `stop_multiplayer`, `read_console`.
 - **Phase 110 — Objets attachés.** Une entité peut en suivre une autre : les roues, les phares et le passager suivent la voiture. Le composant `Parent` (`{ "id": 12, "local": { … } }`) garde la place de l'enfant par rapport à son parent ; `Transform` et `Transform3d` restent la position dans le monde, rien ne change donc pour le rendu, la physique ou les scripts existants. Déplacer un enfant (un passager qui marche sur un bateau) met à jour sa place locale tout seul. Supprimer un parent supprime ses enfants, et l'annulation les recrée attachés ; un joueur, lui, est détaché et reste en jeu. Éditeur : hiérarchie en arbre, glisser une entité sur une autre l'attache, « Dupliquer » copie toute la famille. Luau : `entity.attach`, `detach`, `parent`, `children`. MCP : `attach_entity`, `detach_entity`, `get_hierarchy`, `delete_entity` avec `keep_children`. Scènes et prefabs passent en version 2 (les fichiers en version 1 s'ouvrent toujours). Réseau (`PROTOCOL_VERSION` 17) : la famille apparaît chez le client dans le même lot et suit son parent sans un octet d'instantané. Un corps dynamique attaché suit son parent au lieu de tomber.
 - **Phase 111 — Cœur increvable.**
   - Un système qui panique n'arrête plus le jeu ni le serveur : il est isolé, signalé (console, éditeur, `get_logs`) et désactivé ; les autres continuent et les joueurs restent connectés. `system_enable` le relance une fois la cause corrigée.

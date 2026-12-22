@@ -10,6 +10,7 @@
 //! `golden_check`, `perf_check`…).
 
 pub mod crash;
+pub mod dialog;
 mod error;
 pub mod golden;
 pub mod perf;

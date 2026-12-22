@@ -249,3 +249,30 @@ fn runaway_allocation_hits_memory_limit_not_the_process() {
     assert!(h.used_memory() < 32 * 1024 * 1024);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Une entité supprimée par un autre script pendant le tick n'est plus appelée.
+#[test]
+fn a_despawned_entity_is_not_called_again() {
+    let dir = temp_dir("despawn");
+    std::fs::write(
+        dir.join("move.luau"),
+        "function on_tick(self, dt)\n  for _, id in world.query(\"Transform\") do\n    \
+         if id ~= self then entity.delete(id) end\n  end\nend\n",
+    )
+    .unwrap();
+    let (mut engine, _) = engine_with_scripts(&dir);
+    engine
+        .world
+        .spawn((Transform::from_xy(1.0, 0.0), Script::new("move.luau")));
+    engine.tick();
+    let mut q = engine.world.query::<&EntityId>();
+    assert_eq!(q.iter(&engine.world).count(), 1);
+    let host = engine.world.non_send::<ScriptHost>();
+    let errors: Vec<_> = host
+        .logs
+        .entries()
+        .filter(|l| l.level == LogLevel::Error)
+        .collect();
+    assert!(errors.is_empty(), "{errors:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
