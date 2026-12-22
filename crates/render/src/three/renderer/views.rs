@@ -411,3 +411,27 @@ pub(super) fn view_lods(
     }
     lods
 }
+
+#[cfg(test)]
+mod tests {
+    use super::group_by_key;
+
+    #[test]
+    fn grouping_matches_a_stable_sort() {
+        // Clés comme celles du rendu : transparence, shader, contour et rang du modèle.
+        let key = |i: usize| {
+            let r = (i as u128).wrapping_mul(0x9E37_79B9) >> 7;
+            ((r % 2) << 98) | ((r % 5) << 65) | ((r % 700) << 32)
+        };
+        for n in [0, 1, 40, 20_000] {
+            let mut expected: Vec<u32> = (0..n as u32).collect();
+            expected.sort_by_key(|&i| key(i as usize));
+            // Restes d'une image précédente plus grande.
+            let (mut sorted, mut keys) = (vec![7; 30_000], vec![9; 30_000]);
+            group_by_key(n, key, &mut sorted, &mut keys);
+            assert_eq!(sorted, expected);
+            let wanted: Vec<u128> = expected.iter().map(|&i| key(i as usize) >> 32).collect();
+            assert_eq!(keys, wanted);
+        }
+    }
+}
