@@ -602,6 +602,79 @@ pub(crate) fn with_api<R>(
             })?,
         )?;
         input.set(
+            "touches",
+            scope.create_function(|lua, ()| {
+                let list = lua.create_table()?;
+                if let Some(a) = ctx.world.borrow().get_resource::<ScriptActions>() {
+                    for (id, [x, y]) in &a.touch.fingers {
+                        let finger = lua.create_table()?;
+                        finger.set("id", *id)?;
+                        finger.set("x", *x)?;
+                        finger.set("y", *y)?;
+                        list.push(finger)?;
+                    }
+                }
+                Ok(list)
+            })?,
+        )?;
+        input.set(
+            "has_gyro",
+            scope.create_function(|_, ()| {
+                let world = ctx.world.borrow();
+                Ok(world
+                    .get_resource::<ScriptActions>()
+                    .is_some_and(|a| a.touch.gyro))
+            })?,
+        )?;
+        input.set(
+            "touch_settings",
+            scope.create_function(|lua, ()| {
+                let settings = ctx
+                    .world
+                    .borrow()
+                    .get_resource::<ScriptActions>()
+                    .map(|a| a.touch.settings.clone())
+                    .unwrap_or_default();
+                json_to_lua(lua, &settings.into())
+            })?,
+        )?;
+        input.set(
+            "set_touch_settings",
+            scope.create_function(|_, changes: Table| {
+                let changes = match lua_to_json(&LuaValue::Table(changes), 0)? {
+                    serde_json::Value::Object(map) => map,
+                    _ => serde_json::Map::new(),
+                };
+                let mut world = ctx.world.borrow_mut();
+                let mut a = all_actions_mut(&mut world)?;
+                // Sans écran tactile (serveur, essai sans fenêtre), rien à régler.
+                if a.touch.settings.is_empty() {
+                    return Ok(());
+                }
+                if let Some(name) = changes.keys().find(|k| !a.touch.settings.contains_key(*k)) {
+                    return Err(runtime(format!(
+                        "réglage tactile « {name} » inconnu ; réglages : {}",
+                        a.touch
+                            .settings
+                            .keys()
+                            .map(String::as_str)
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )));
+                }
+                a.request(InputRequest::Touch(changes));
+                Ok(())
+            })?,
+        )?;
+        input.set(
+            "edit_touch",
+            scope.create_function(|_, editing: bool| {
+                all_actions_mut(&mut ctx.world.borrow_mut())?
+                    .request(InputRequest::EditTouch(editing));
+                Ok(())
+            })?,
+        )?;
+        input.set(
             "actions",
             scope.create_function(|_, ()| {
                 let world = ctx.world.borrow();

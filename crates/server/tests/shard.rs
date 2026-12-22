@@ -165,6 +165,13 @@ fn real_client_crosses_border() {
         game.net.spawn_bots(&mut game.engine.world, 3);
     }
     let addr = cluster.zones[0].net.local_addr().unwrap();
+    // Chaque zone tourne un demi-tick après la précédente, comme des serveurs séparés : le
+    // client transféré se présente avant que son état soit arrivé.
+    std::thread::sleep(Duration::from_millis(350));
+    for game in &mut cluster.zones {
+        game.poll();
+        std::thread::sleep(Duration::from_millis(25));
+    }
     let mut client = NetClient::connect(ClientOptions::new(addr, "marcheur")).unwrap();
 
     let start = Instant::now();

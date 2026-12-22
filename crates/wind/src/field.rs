@@ -11,6 +11,11 @@ use crate::gust::Gusts;
 use crate::profile::{gust_factor, height_factor};
 use crate::source::Placed;
 
+/// Vent le plus fort par axe (m/s) : au-delà des rafales mesurées dans les tornades.
+pub(crate) const MAX_WIND: f32 = 150.0;
+/// Rafales les plus fortes (1 = celles du terrain).
+pub(crate) const MAX_GUSTS: f32 = 3.0;
+
 /// Vent libre d'un instant : moyenne, sol, rafales.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Ambient {
@@ -31,10 +36,12 @@ impl Ambient {
 
     pub(crate) fn of(env: &Environment) -> Self {
         let wind = Vec2::from(env.wind);
+        // Une scène mal réglée ne doit pas souffler tous les objets hors du monde.
+        let wind = if wind.is_finite() { wind } else { Vec2::ZERO };
         Self {
-            wind: if wind.is_finite() { wind } else { Vec2::ZERO },
+            wind: wind.clamp(Vec2::splat(-MAX_WIND), Vec2::splat(MAX_WIND)),
             gusts: if env.gusts.is_finite() {
-                env.gusts.max(0.0)
+                env.gusts.clamp(0.0, MAX_GUSTS)
             } else {
                 0.0
             },

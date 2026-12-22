@@ -64,6 +64,9 @@ pub fn register_anim_components(registry: &mut ComponentRegistry) -> Result<(), 
     registry.register::<FootIk>("FootIk")?;
     registry.register::<Ragdoll>("Ragdoll")?;
     registry.register::<Interaction>("Interaction")?;
+    registry.link_entities("Interaction", |v, map| {
+        se_ecs::link_id_or_zero(v.get_mut("partner"), map);
+    });
     registry.register::<ActiveRagdoll>("ActiveRagdoll")?;
     registry.register::<Allure>("Allure")?;
     registry.register::<crate::cohue::CrowdGait>("CrowdGait")?;

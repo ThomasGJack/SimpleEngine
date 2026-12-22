@@ -226,6 +226,14 @@ pub fn register_vehicle_components(registry: &mut ComponentRegistry) -> Result<(
     registry.register::<VehicleState>("VehicleState")?;
     registry.register::<Seats>("Seats")?;
     registry.register::<Seated>("Seated")?;
+    registry.link_entities("Seats", |v, map| {
+        for place in se_ecs::each(v.get_mut("occupants")) {
+            se_ecs::link_id(Some(place), map);
+        }
+    });
+    registry.link_entities("Seated", |v, map| {
+        se_ecs::link_id_or_zero(v.get_mut("vehicle"), map);
+    });
     registry.register::<VehicleControls>("VehicleControls")?;
     registry.register::<VehicleAi>("VehicleAi")?;
     Ok(())

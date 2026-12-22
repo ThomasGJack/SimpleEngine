@@ -384,7 +384,12 @@ pub enum ServerMessage {
         /// Réglages du personnage (phase 115), pour une prédiction identique au serveur.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         character: Option<serde_json::Value>,
+        /// Réglages de fluidité du serveur (phase 140) ; absents : ceux par défaut.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        smoothing: Option<crate::interpolation::SmoothingSettings>,
     },
+    /// Réglages de fluidité changés en cours de partie (phase 140).
+    Smoothing(crate::interpolation::SmoothingSettings),
     /// Handshake refusé ; le serveur coupe la connexion juste après.
     Reject {
         /// Raison structurée.

@@ -76,6 +76,8 @@ pub struct Senses {
     pub patrol: Vec<Vec3>,
     /// Vérifications de la vue par seconde.
     pub rate_hz: f32,
+    /// Tourne la tête vers ce qu'il voit ou entend (personnages 3D).
+    pub gaze: bool,
 }
 
 impl Default for Senses {
@@ -87,6 +89,7 @@ impl Default for Senses {
             detects: vec!["Player".to_owned()],
             patrol: Vec::new(),
             rate_hz: 5.0,
+            gaze: true,
         }
     }
 }

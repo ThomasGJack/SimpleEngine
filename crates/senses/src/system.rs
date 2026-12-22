@@ -162,6 +162,11 @@ pub fn register_senses_components(registry: &mut ComponentRegistry) -> Result<()
     }
     if !registry.contains("Perception") {
         registry.register::<Perception>("Perception")?;
+        registry.link_entities("Perception", |v, map| {
+            for p in se_ecs::each(v.get_mut("percepts")) {
+                se_ecs::link_id(p.get_mut("entity"), map);
+            }
+        });
     }
     if !registry.contains("NoiseMaker") {
         registry.register::<NoiseMaker>("NoiseMaker")?;
@@ -217,7 +222,11 @@ pub fn install(engine: &mut Engine) -> Result<(), EcsError> {
         }
     });
     // Les chocs du tick sont connus avant que les PNJ écoutent.
-    engine.add_fixed_systems(senses_step.after(se_audio::contact::collect_world_sounds));
+    engine.add_fixed_systems(
+        (senses_step, crate::gaze::gaze_step)
+            .chain()
+            .after(se_audio::contact::collect_world_sounds),
+    );
     Ok(())
 }
 

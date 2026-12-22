@@ -9,6 +9,10 @@ use se_ecs::{Transform3d, WindSource, WindSourceKind};
 const FAINT: f32 = 0.2;
 /// Longueur du cœur d'un jet rond, en diamètres (Rajaratnam, 1976).
 const CORE: f32 = 6.0;
+/// Rayon le plus grand d'une source (m).
+pub(crate) const MAX_RADIUS: f32 = 2000.0;
+/// Souffle le plus fort d'une source (m/s).
+pub(crate) const MAX_SPEED: f32 = 200.0;
 
 /// Souffle d'un rotor en vol, pour un tick.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -50,13 +54,15 @@ fn jet(radius: f32, speed: f32, along: f32, across: f32) -> f32 {
 }
 
 impl Placed {
-    pub(crate) fn new(source: WindSource, t: &Transform3d, ground: f32) -> Option<Self> {
+    pub(crate) fn new(mut source: WindSource, t: &Transform3d, ground: f32) -> Option<Self> {
         let usable = source.on
             && source.radius.is_finite()
             && source.radius > 0.0
             && source.speed.is_finite()
             && source.speed > 0.0
             && t.translation.is_finite();
+        source.radius = source.radius.min(MAX_RADIUS);
+        source.speed = source.speed.min(MAX_SPEED);
         let rotation: Quat = t.quat();
         usable.then(|| Self {
             source,

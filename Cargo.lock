@@ -5113,6 +5113,9 @@ name = "se_android"
 version = "0.1.0"
 dependencies = [
  "client",
+ "jni",
+ "ndk-sys",
+ "se_input",
  "winit",
 ]
 
@@ -5438,6 +5441,7 @@ dependencies = [
  "bevy_ecs",
  "glam 0.34.3",
  "rapier3d",
+ "se_audio",
  "se_command",
  "se_core",
  "se_ecs",

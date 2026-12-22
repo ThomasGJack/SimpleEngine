@@ -24,7 +24,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [net](#net) : Messages entre le serveur et les joueurs (9)
 - [save](#save) : Parties enregistrées (5)
 - [stats](#stats) : Niveaux suivis par le créateur du jeu (2)
-- [input](#input) : Actions du joueur (input.toml) (22)
+- [input](#input) : Actions du joueur (input.toml) (27)
 - [audio](#audio) : Sons et musique (11)
 - [i18n](#i18n) : Traductions (4)
 - [anim](#anim) : Animation des personnages (12)
@@ -1827,6 +1827,56 @@ Règle la sensibilité de la souris (0 à 10).
 
 ```lua
 input.set_mouse_sensitivity(1.5)
+```
+
+### input.touches
+
+`input.touches(): { { id: number, x: number, y: number } }`
+
+Doigts posés sur l'écran, places de 0 à 1 depuis le coin en haut à gauche. Pour jouer, lier plutôt un geste à une action (« Touch:Tap », « Touch:SwipeLeft »…).
+
+```lua
+for _, doigt in input.touches() do log.info(doigt.id, doigt.x, doigt.y) end
+```
+
+### input.has_gyro
+
+`input.has_gyro(): boolean`
+
+L'appareil a un gyroscope pour viser.
+
+```lua
+if input.has_gyro() then log.info("viser en tournant le téléphone") end
+```
+
+### input.touch_settings
+
+`input.touch_settings(): { [string]: any }`
+
+Réglages tactiles du joueur : scale, opacity, left_handed, look_sensitivity, invert_look_y, gyro (off, on, touching), gyro_sensitivity, places. Vide sans commandes tactiles.
+
+```lua
+log.info("taille des boutons", input.touch_settings().scale)
+```
+
+### input.set_touch_settings
+
+`input.set_touch_settings(changes: { [string]: any })`
+
+Change des réglages tactiles, gardés chez le joueur. `gyro = "touching"` vise au gyroscope tant qu'un doigt tient la zone de visée.
+
+```lua
+input.set_touch_settings({ scale = 1.2, gyro = "touching" })
+```
+
+### input.edit_touch
+
+`input.edit_touch(editing: boolean)`
+
+Laisse le joueur déplacer ses boutons du doigt (true), puis garde leur place et reprend le jeu (false).
+
+```lua
+input.edit_touch(false)
 ```
 
 ## audio
