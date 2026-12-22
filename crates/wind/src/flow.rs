@@ -16,6 +16,7 @@ use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 
 use glam::{Vec2, Vec3};
+use se_physics::convert::{from_v, single, v};
 use se_physics::rapier3d::parry::query::Ray;
 use se_physics::rapier3d::parry::shape::ShapeType;
 use se_physics::rapier3d::prelude as rp;
@@ -150,8 +151,8 @@ struct Bounds {
 fn aabb(s: &Scenery3d) -> Bounds {
     let b = s.shape.compute_aabb(&s.pose);
     Bounds {
-        min: Vec3::new(b.mins.x, b.mins.y, b.mins.z),
-        max: Vec3::new(b.maxs.x, b.maxs.y, b.maxs.z),
+        min: from_v(b.mins),
+        max: from_v(b.maxs),
     }
 }
 
@@ -334,14 +335,11 @@ impl Grid {
             for j in self.range(2, b.min.z, b.max.z, 0) {
                 for i in self.range(0, b.min.x, b.max.x, 0) {
                     let c = self.center(i, 0, j);
-                    let ray = Ray::new(
-                        rp::Vector::new(c.x, b.max.y + 1.0, c.z),
-                        rp::Vector::new(0.0, -1.0, 0.0),
-                    );
-                    let Some(depth) = s.shape.cast_ray(&s.pose, &ray, reach, false) else {
+                    let ray = Ray::new(v(Vec3::new(c.x, b.max.y + 1.0, c.z)), v(Vec3::NEG_Y));
+                    let Some(depth) = s.shape.cast_ray(&s.pose, &ray, reach.into(), false) else {
                         continue;
                     };
-                    let y = b.max.y + 1.0 - depth;
+                    let y = b.max.y + 1.0 - single(depth);
                     let at = j * self.n[0] + i;
                     if *role == Role::Terrain {
                         terrain[at] = terrain[at].max(y);
@@ -394,8 +392,8 @@ impl Grid {
                             }) {
                                 continue;
                             }
-                            let ray = Ray::new(rp::Vector::new(p.x, p.y, p.z), dir);
-                            if s.shape.cast_ray(&s.pose, &ray, step, true).is_some() {
+                            let ray = Ray::new(v(p), dir);
+                            if s.shape.cast_ray(&s.pose, &ray, step.into(), true).is_some() {
                                 self.shut[axis][at] |= mask;
                             }
                         }
@@ -872,8 +870,11 @@ mod tests {
 
     fn slab(center: [f32; 3], size: [f32; 3]) -> Scenery3d {
         Scenery3d {
-            shape: rp::SharedShape::cuboid(size[0] / 2.0, size[1] / 2.0, size[2] / 2.0),
-            pose: rp::Pose::from_translation(rp::Vector::new(center[0], center[1], center[2])),
+            shape: {
+                let [x, y, z] = size.map(|s| f64::from(s) / 2.0);
+                rp::SharedShape::cuboid(x, y, z)
+            },
+            pose: se_physics::convert::pose_of(Vec3::from(center), glam::Quat::IDENTITY),
             layer: CollisionLayer::Object,
             entity: Entity::PLACEHOLDER,
         }
@@ -990,9 +991,9 @@ mod tests {
             30.0 * (-(x / 30.0).powi(2)).exp()
         };
         // Lignes en Z, colonnes en X.
-        let grid = rp::Array2::from_fn(n, n, |_, c| height(c));
+        let grid = rp::Array2::from_fn(n, n, |_, c| height(c).into());
         let hill = Scenery3d {
-            shape: rp::SharedShape::heightfield(grid, rp::Vector::new(size, 1.0, size)),
+            shape: rp::SharedShape::heightfield(grid, v(Vec3::new(size, 1.0, size))),
             layer: CollisionLayer::Terrain,
             ..slab([0.0; 3], [1.0; 3])
         };

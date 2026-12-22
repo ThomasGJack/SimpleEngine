@@ -568,6 +568,7 @@ impl Renderer3d {
             split: (0, 1),
             view_histories: Vec::new(),
             velocity: None,
+            origin: DVec3::ZERO,
             shadow_cache: ShadowCache::default(),
             cascade_anchors: CascadeAnchors::default(),
             point_slots: [None; MAX_SHADOWED_POINT_LIGHTS],

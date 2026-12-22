@@ -568,7 +568,12 @@ impl Renderer3d {
 
         // Maille d'abord : ses clusters retenus pour la caméra projettent aussi leur ombre.
         self.wind.write(gpu, frame.wind_map);
-        let foliage = frame.sky.as_ref().map(FoliageParams::from);
+        let mut foliage = frame.sky.as_ref().map(FoliageParams::from);
+        if let Some(f) = foliage.as_mut() {
+            // Les rafales traversent la forêt sans saut quand l'origine se déplace : leur
+            // phase (`wind_offset`) compte la place de l'origine comme une avance de temps.
+            f.time -= (self.origin.x * 0.11 + self.origin.z * 0.07) as f32 / 1.6;
+        }
         self.maille.prepare(
             gpu,
             encoder,
@@ -626,7 +631,7 @@ impl Renderer3d {
         self.massive.prepare(
             gpu,
             encoder,
-            (&frame.camera, aspect),
+            (&frame.camera, aspect, frame.origin),
             &frame.light,
             foliage,
             frame.continuous,

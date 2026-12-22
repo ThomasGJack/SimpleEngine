@@ -5,7 +5,7 @@
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use glam::Vec3;
+use glam::DVec3;
 use se_ecs::{Transform, Transform3d};
 use serde::{Deserialize, Serialize};
 
@@ -49,9 +49,9 @@ pub(crate) fn step_3d(world: &mut World, dt: f32) {
         return;
     }
     let mut query = world.query::<(Entity, &Transform3d, &CharacterController)>();
-    let walkers: Vec<(Entity, Vec3, CharacterController)> = query
+    let walkers: Vec<(Entity, DVec3, CharacterController)> = query
         .iter(world)
-        .map(|(e, t, c)| (e, t.translation, *c))
+        .map(|(e, t, c)| (e, t.position(), *c))
         .collect();
     if walkers.is_empty() {
         return;
@@ -60,20 +60,28 @@ pub(crate) fn step_3d(world: &mut World, dt: f32) {
     if physics.is_fresh() {
         physics.mirror(world);
     }
-    let steps: Vec<Result<CharacterStep, String>> = se_core::par_map(&walkers, 16, |_, w| {
-        let (entity, feet, c) = w;
-        c.config.validate()?;
-        Ok(physics.move_character(&c.config, *feet, &c.state, &c.input, dt, Some(*entity)))
-    });
+    let steps: Vec<Result<(CharacterStep, DVec3), String>> =
+        se_core::par_map(&walkers, 16, |_, w| {
+            let (entity, feet, c) = w;
+            c.config.validate()?;
+            Ok(physics.move_character_exact(
+                &c.config,
+                *feet,
+                &c.state,
+                &c.input,
+                dt,
+                Some(*entity),
+            ))
+        });
     for ((entity, feet, controller), step) in walkers.into_iter().zip(steps) {
         match step {
-            Ok(step) => {
+            Ok((step, place)) => {
                 let wish = controller.input.wish;
                 let turns = wish.x != 0.0 || wish.z != 0.0;
-                if (step.position != feet || turns)
+                if (place != feet || turns)
                     && let Some(mut t) = world.get_mut::<Transform3d>(entity)
                 {
-                    t.translation = step.position;
+                    t.set_position(place);
                     if turns {
                         t.rotation.y = (-wish.x).atan2(-wish.z).to_degrees();
                     }

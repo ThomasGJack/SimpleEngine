@@ -367,6 +367,7 @@ impl Renderer3d {
         } else {
             self.cascade_anchors = CascadeAnchors::default();
         }
+        self.cascade_anchors.origin = self.origin;
         let cascades = if sun_on {
             lighting::cascades_anchored(
                 frame.shared_camera(),

@@ -185,9 +185,8 @@ pub struct Ride {
 impl Ride {
     /// Avance de `dt` secondes (repère réseau : plan (X, −Z) et hauteur).
     pub fn advance(&mut self, dt: f32) {
-        self.pose.transform.translation.x += self.velocity.x * dt;
-        self.pose.transform.translation.y -= self.velocity.z * dt;
-        self.pose.height += self.velocity.y * dt;
+        let v = self.velocity;
+        self.pose.shift(Vec3::new(v.x, -v.z, v.y) * dt);
     }
 }
 
@@ -227,7 +226,7 @@ impl RideView {
         if old_ride.net_id != new_ride.net_id || self.net_id != Some(new_ride.net_id) {
             return;
         }
-        let local = |player: &NetPose, ride: &Ride| player.point() - ride.pose.point();
+        let local = |player: &NetPose, ride: &Ride| player.since(&ride.pose);
         self.slack += local(&new, &new_ride) - local(&old, &old_ride);
     }
 
@@ -253,7 +252,7 @@ impl RideView {
             if let Some(late) = late {
                 let mut now = *ride;
                 now.advance(-back);
-                self.offset = now.pose.point() - late.point() + correction + self.slack;
+                self.offset = now.pose.since(&late) + correction + self.slack;
             }
         }
         let goal = if ride.is_some() { 1.0 } else { 0.0 };

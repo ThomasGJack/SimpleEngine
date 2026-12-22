@@ -145,7 +145,7 @@ impl<N: ScalarType> ContactConstraintTangentPart<N> {
             // the tangents and pumps the friction-only mode of large stacks into ejection.
             let k11 = self.r[0];
             let k22 = self.r[1];
-            let k12 = self.r[2] * N::splat(0.5);
+            let k12 = self.r[2] * na::convert(0.5f64);
             let inv_det = crate::utils::simd_inv(k11 * k22 - k12 * k12);
             let delta_impulse = na::vector![
                 (k22 * dvel_0 - k12 * dvel_1) * inv_det,
@@ -364,7 +364,7 @@ impl<N: ScalarType> ContactConstraintNormalPart<N> {
             * (prev_impulse.y - r_b * (dvel.y + k12 * (degraded_a - prev_impulse.x)))
                 .simd_max(zero);
         let degraded = Vector2::new(degraded_a, degraded_b);
-        let use_block = block_flag.simd_gt(N::splat(0.5));
+        let use_block = block_flag.simd_gt(na::convert(0.5f64));
         block_result.select(use_block, degraded)
     }
 
@@ -678,7 +678,7 @@ where
         // for why the directional approximation must not be used here.
         let k11 = self.r[0];
         let k22 = self.r[1];
-        let k12 = self.r[2] * N::splat(0.5);
+        let k12 = self.r[2] * na::convert(0.5f64);
         let inv_det = crate::utils::simd_inv(k11 * k22 - k12 * k12);
         let delta_impulse = na::vector![
             (k22 * dvel_0 - k12 * dvel_1) * inv_det,

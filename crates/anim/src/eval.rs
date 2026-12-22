@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::{EntityRef, World};
-use glam::{Mat4, Vec3};
+use glam::{DVec3, Mat4, Vec3};
 use se_ecs::{Animator, Model3d, Transform3d};
 
 use crate::active_ragdoll::{self, ActiveRagdoll};
@@ -25,13 +25,26 @@ use crate::skeleton::Skeleton;
 pub struct PoseResult {
     /// Squelette du modèle.
     pub skeleton: Arc<Skeleton>,
-    /// Matrice monde du modèle.
+    /// Point du monde d'où sont mesurées les matrices.
+    pub origin: DVec3,
+    /// Matrice du modèle.
     pub root: Mat4,
-    /// Matrices monde de tous les nœuds.
+    /// Matrices de tous les nœuds.
     pub globals: Vec<Mat4>,
 }
 
 impl PoseResult {
+    /// Matrices monde de tous les nœuds, arrondies au `f32` : préférer `globals` et `origin`
+    /// loin du centre.
+    #[must_use]
+    pub fn world_globals(&self) -> Vec<Mat4> {
+        let origin = self.origin.as_vec3().extend(0.0);
+        self.globals
+            .iter()
+            .map(|m| Mat4::from_cols(m.x_axis, m.y_axis, m.z_axis, m.w_axis + origin))
+            .collect()
+    }
+
     /// Palette d'os dans le repère du modèle (pour `Frame3d::joint_palette`).
     #[must_use]
     pub fn palette(&self) -> Vec<Mat4> {
@@ -46,7 +59,9 @@ impl PoseResult {
     #[must_use]
     pub fn position(&self, name: &str) -> Option<Vec3> {
         let i = self.skeleton.node_index(name)?;
-        self.globals.get(i).map(|m| m.w_axis.truncate())
+        self.globals
+            .get(i)
+            .map(|m| (self.origin + m.w_axis.truncate().as_dvec3()).as_vec3())
     }
 }
 
@@ -153,13 +168,13 @@ pub(crate) fn base_pose(
 }
 
 /// Pose finale de `entity`. `extra` : avance en secondes depuis le dernier tick ; `root` :
-/// matrice monde du modèle (défaut : son `Transform3d`).
+/// place affichée du modèle (défaut : son `Transform3d`).
 #[must_use]
 pub fn evaluate_entity(
     world: &World,
     entity: Entity,
     extra: f32,
-    root: Option<Mat4>,
+    root: Option<Transform3d>,
 ) -> Option<PoseResult> {
     let assets = world.get_resource::<AnimAssets>()?;
     let entity = world.get_entity(entity).ok()?;
@@ -175,46 +190,67 @@ pub fn evaluate_entity(
             .map_or(0.05, |s| s.0);
         (extra / step.max(1e-6)).clamp(0.0, 1.0)
     });
-    let root = root.unwrap_or_else(|| {
-        entity
-            .get::<Transform3d>()
-            .map_or(Mat4::IDENTITY, Transform3d::matrix)
-    });
+    let place = root
+        .or_else(|| entity.get::<Transform3d>().copied())
+        .unwrap_or_default();
+    // Loin du centre du monde, tout se calcule depuis un point proche.
+    let origin = se_ecs::local_origin(place.position());
+    let root = place.seen_from(origin).matrix();
+    // Une chute garde le repère de son départ.
+    let bring = |mut globals: Vec<Mat4>, from: DVec3, to: DVec3| {
+        let shift = (from - to).as_vec3().extend(0.0);
+        for m in &mut globals {
+            m.w_axis += shift;
+        }
+        globals
+    };
     if let Some(rag) = entity.get::<Ragdoll>().filter(|r| r.active)
-        && let Some(globals) = ragdoll::globals(rag, &skeleton, root)
+        && let Some(globals) =
+            ragdoll::globals(rag, &skeleton, place.seen_from(rag.origin).matrix())
     {
         return Some(PoseResult {
             skeleton,
+            origin,
             root,
-            globals,
+            globals: bring(globals, rag.origin, origin),
         });
     }
     let mut pose = base_pose(assets, &model.model, &skeleton, &entity, extra);
     if let Some(i) = entity.get::<Interaction>().filter(|i| i.started()) {
         let mut i = i.clone();
         i.time += extra;
-        interaction::apply_hand_ik(&i, &skeleton, &mut pose, root);
+        interaction::apply_hand_ik(&i, &skeleton, &mut pose, root, origin);
     }
     if let Some(body) = entity.get::<BodyState>() {
-        apply_body(world, body, &skeleton, &mut pose, root, extra, alpha);
+        apply_body(
+            world,
+            body,
+            &skeleton,
+            &mut pose,
+            (origin, root),
+            extra,
+            alpha,
+        );
     }
     if let Some(allure) = entity.get::<Allure>() {
         let clips = |name: &str| assets.clip(&model.model, name).ok();
-        crate::allure::apply_feet(allure, &skeleton, &clips, &mut pose, root, extra);
+        crate::allure::apply_feet(allure, &skeleton, &clips, &mut pose, root, origin, extra);
     }
     if let Some(fik) = entity.get::<FootIk>() {
-        foot_ik::apply(fik, &skeleton, &mut pose, root);
+        foot_ik::apply(fik, &skeleton, &mut pose, root, origin);
     }
     let mut globals = pose.globals(&skeleton, root);
-    crate::gale::lean_pose(world, entity.id(), &root, &mut globals);
+    crate::gale::lean_pose(world, entity.id(), (&root, origin), &mut globals);
     // Ragdoll actif (phase 33 bis) : pose physique mélangée à l'animation.
     if let Some(rag) = entity.get::<ActiveRagdoll>().filter(|r| r.drives_pose())
-        && let Some(mixed) = active_ragdoll::globals(rag, &skeleton, root, &globals)
+        && let Some(mixed) =
+            active_ragdoll::globals(rag, &skeleton, &bring(globals.clone(), origin, rag.origin))
     {
-        globals = mixed;
+        globals = bring(mixed, rag.origin, origin);
     }
     Some(PoseResult {
         skeleton,
+        origin,
         root,
         globals,
     })
@@ -226,17 +262,17 @@ pub fn entity_palette(
     world: &World,
     entity: Entity,
     extra: f32,
-    root: Option<Mat4>,
+    root: Option<Transform3d>,
 ) -> Option<Vec<Mat4>> {
     evaluate_entity(world, entity, extra, root).map(|r| r.palette())
 }
 
-/// Comme [`entity_palette`] pour plusieurs entités (avec leur matrice monde), sur tous les
+/// Comme [`entity_palette`] pour plusieurs entités (avec leur place dans le monde), sur tous les
 /// cœurs (phase 126). Résultats dans l'ordre de `entities`.
 #[must_use]
 pub fn entity_palettes(
     world: &World,
-    entities: &[(Entity, Mat4)],
+    entities: &[(Entity, Transform3d)],
     extra: f32,
 ) -> Vec<Option<Vec<Mat4>>> {
     se_core::par_map(entities, 4, |_, &(entity, root)| {
@@ -253,7 +289,10 @@ pub fn entity_joint_positions(world: &World, entity: Entity) -> Option<Vec<(Stri
             .nodes
             .iter()
             .zip(&r.globals)
-            .map(|(n, m)| (n.name.clone(), m.w_axis.truncate()))
+            .map(|(n, m)| {
+                let at = r.origin + m.w_axis.truncate().as_dvec3();
+                (n.name.clone(), at.as_vec3())
+            })
             .collect(),
     )
 }

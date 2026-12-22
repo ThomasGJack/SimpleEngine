@@ -50,6 +50,14 @@ impl MotionHistory {
     pub(crate) fn clear(&mut self) {
         *self = Self::default();
     }
+
+    /// Phase 113 : l'origine de l'image s'est déplacée de `delta`.
+    pub(crate) fn move_origin(&mut self, delta: DVec3) {
+        let transforms = self.objects.values_mut().map(|p| &mut p.transform);
+        for m in transforms.chain(self.crowd.values_mut()) {
+            m.w_axis -= delta.as_vec3().extend(0.0);
+        }
+    }
 }
 
 #[repr(C)]

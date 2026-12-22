@@ -9,6 +9,7 @@ mod lights;
 mod materials;
 mod model;
 mod occlusion_pass;
+mod origin;
 pub(in crate::three) mod parallel;
 mod passes;
 mod rays;
@@ -24,7 +25,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::num::NonZeroU64;
 use std::sync::Arc;
 
-use glam::{Mat3, Mat4, Vec3};
+use glam::{DVec3, Mat3, Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
 use crate::three::budget::{BudgetController, apply_level, far_update_period};
@@ -107,6 +108,7 @@ use materials::*;
 pub use model::MAX_MORPH_TARGETS;
 pub(crate) use model::upload_rgba_format;
 use model::*;
+pub use origin::{ORIGIN_REACH, ORIGIN_STEP, render_origin};
 pub(crate) use parallel::BackgroundJob;
 use parallel::*;
 use passes::*;
@@ -323,6 +325,8 @@ pub struct Renderer3d {
     view_histories: Vec<ViewHistory>,
     /// Phase 124 : passe de vitesse des objets.
     velocity: Option<VelocityPass>,
+    /// Phase 113 : origine de la dernière image.
+    origin: DVec3,
 }
 
 impl Renderer3d {

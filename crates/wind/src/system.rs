@@ -325,7 +325,7 @@ fn refresh(
 /// Empreinte du décor (FNV) : change dès qu'un morceau bouge, apparaît ou disparaît.
 fn signature(scenery: &[Scenery3d]) -> u64 {
     let mut hash = 0xcbf2_9ce4_8422_2325u64;
-    let mut feed = |x: f32| {
+    let mut feed = |x: f64| {
         // Au centimètre près : un client reçoit des positions arrondies.
         let q = (x * 100.0).round() as i64 as u64;
         hash = (hash ^ q).wrapping_mul(0x0100_0000_01b3);

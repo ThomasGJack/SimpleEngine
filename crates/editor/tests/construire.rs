@@ -235,3 +235,54 @@ fn assets_are_found_without_accents_and_placed_in_2d() {
     assert!(call(&mut s, "set_snap", json!({ "grid": 0 })).is_err());
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// Phase 113 : la même pièce, montée au centre puis à 100 km, est la même au dixième de millimètre.
+#[test]
+fn far_from_the_center_everything_is_placed_the_same() {
+    let build = |name: &str, x: f64, z: f64| {
+        let (mut s, dir) = editor(name);
+        let ids = place(
+            &mut s,
+            json!([
+                { "asset": "@sol", "at": [x, z] },
+                { "asset": "@table", "at": [x + 1.1, z + 0.7] },
+                { "asset": "@livres", "at": [x + 1.1, z + 0.7] },
+                { "asset": "@plante", "on": "#1", "at": [0.5, 0] },
+                { "asset": "@mur", "at": [x, z - 2.0] },
+                { "asset": "@tableau", "against": "#4", "at": [x + 0.53, 1.6, z] },
+                { "asset": "@cube", "at": [x + 0.3, 3, z + 1.3], "rest": false, "scale": 0.5 }
+            ]),
+        );
+        let cube = ids[6];
+        let turned = [ids[1], ids[2]];
+        call(
+            &mut s,
+            "move_entities",
+            json!({ "ids": turned, "by": [0.013, 0, 0.027], "turn": 30 }),
+        )
+        .unwrap();
+        call(&mut s, "drop_entities", json!({ "ids": [cube] })).unwrap();
+        let copy = call(
+            &mut s,
+            "duplicate_entities",
+            json!({ "ids": [cube], "offset": [0.007, 0, 0] }),
+        )
+        .unwrap();
+        let copy = copy["ids"][0].as_u64().unwrap();
+        let group = call(&mut s, "group_entities", json!({ "ids": [cube, copy] })).unwrap();
+        let group = group["id"].as_u64().unwrap();
+        let origin = glam::DVec3::new(x, 0.0, z);
+        let places: Vec<_> = ids
+            .into_iter()
+            .chain([copy, group])
+            .map(|id| at(&mut s, id).position() - origin)
+            .collect();
+        let _ = std::fs::remove_dir_all(dir);
+        places
+    };
+    let center = build("pres", 0.0, 0.0);
+    let far = build("loin", 100_000.0, -70_000.0);
+    for (i, (a, b)) in center.iter().zip(&far).enumerate() {
+        assert!((*a - *b).length() < 1.5e-4, "objet {i} : {a} et {b}");
+    }
+}
