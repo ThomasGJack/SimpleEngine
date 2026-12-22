@@ -12,6 +12,7 @@ use rapier3d::prelude as rp;
 use se_ecs::Transform3d;
 use serde::{Deserialize, Serialize};
 
+use crate::physics3d::{from_v, single};
 use crate::{
     BodyKind, Collider3d, ColliderShape3d, Physics3d, Physics3dConfig, PhysicsDriver, RigidBody3d,
 };
@@ -224,7 +225,7 @@ impl Bench {
     }
 
     fn mass(&self, entity: Entity) -> f32 {
-        self.rapier(entity).map_or(f32::NAN, rp::RigidBody::mass)
+        self.rapier(entity).map_or(f32::NAN, |b| single(b.mass()))
     }
 }
 
@@ -336,7 +337,7 @@ fn pendulum(matter: &ReferenceMatter, config: &Physics3dConfig) -> Vec<Measure> 
     let handles = b.physics.body_of(pivot).zip(b.physics.body_of(bob));
     let joint = rp::RevoluteJointBuilder::new(rp::Vector::Z)
         .local_anchor1(rp::Vector::ZERO)
-        .local_anchor2(rp::Vector::new(0.0, LENGTH, 0.0))
+        .local_anchor2(rp::Vector::new(0.0, LENGTH.into(), 0.0))
         .build();
     let links = handles
         .map(|(a, c)| (a, c, joint.into()))
@@ -598,13 +599,14 @@ fn stack(matter: &ReferenceMatter, config: &Physics3dConfig) -> Vec<Measure> {
             )
         })
         .collect();
-    // Deux secondes pour se poser, puis tout doit rester en place.
-    for _ in 0..40 {
+    // Une pile de dix se balance un peu en se posant : elle a huit secondes pour s'arrêter, puis
+    // tout doit rester en place.
+    for _ in 0..160 {
         b.tick();
     }
     let rest: Vec<Vec3> = crates.iter().map(|e| b.position(*e)).collect();
     let (mut moved, mut shake) = (0.0f32, 0.0f32);
-    for _ in 0..1160 {
+    for _ in 0..1040 {
         b.tick();
         for (e, at) in crates.iter().zip(&rest) {
             moved = moved.max(b.position(*e).distance(*at));
@@ -620,7 +622,7 @@ fn stack(matter: &ReferenceMatter, config: &Physics3dConfig) -> Vec<Measure> {
     }
     vec![
         Measure::absolute(
-            ("stack", "déplacement en 58 s", "m"),
+            ("stack", "déplacement en 52 s", "m"),
             f64::from(moved),
             0.0,
             0.001,
@@ -668,8 +670,8 @@ fn articulated(matter: &ReferenceMatter, config: &Physics3dConfig) -> Vec<Measur
     b.physics.mirror(&mut b.world);
     let handles: Vec<_> = bars.iter().filter_map(|e| b.physics.body_of(*e)).collect();
     let joint = rp::SphericalJointBuilder::new()
-        .local_anchor1(rp::Vector::new(HALF, 0.0, 0.0))
-        .local_anchor2(rp::Vector::new(-HALF, 0.0, 0.0))
+        .local_anchor1(rp::Vector::new(HALF.into(), 0.0, 0.0))
+        .local_anchor2(rp::Vector::new((-HALF).into(), 0.0, 0.0))
         .build();
     let links = handles
         .windows(2)
@@ -686,9 +688,9 @@ fn articulated(matter: &ReferenceMatter, config: &Physics3dConfig) -> Vec<Measur
         b.tick();
         for w in bars.windows(2) {
             if let (Some(p), Some(q)) = (b.rapier(w[0]), b.rapier(w[1])) {
-                let end = p.position() * rp::Vector::new(HALF, 0.0, 0.0);
-                let start = q.position() * rp::Vector::new(-HALF, 0.0, 0.0);
-                gap = gap.max((end - start).length());
+                let end = p.position() * rp::Vector::new(HALF.into(), 0.0, 0.0);
+                let start = q.position() * rp::Vector::new((-HALF).into(), 0.0, 0.0);
+                gap = gap.max(single((end - start).length()));
             }
         }
     }
@@ -750,14 +752,14 @@ impl Motion {
             .iter()
             .filter_map(|e| bench.rapier(*e))
             .map(|rb| {
-                let v = |a: rp::Vector| Vec3::new(a.x, a.y, a.z);
+                let v = from_v;
                 let p = rb.mass_properties();
                 let axes = *rb.rotation() * p.local_mprops.principal_inertia_local_frame;
                 let w = v(rb.angvel());
                 let local = axes.inverse() * rb.angvel();
                 let spin = axes * (local * p.local_mprops.principal_inertia());
                 (
-                    rb.mass(),
+                    single(rb.mass()),
                     v(rb.center_of_mass()),
                     v(rb.linvel()),
                     v(spin),

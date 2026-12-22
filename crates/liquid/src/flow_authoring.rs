@@ -522,7 +522,7 @@ pub fn gate_command(world: &mut World, request: GateRequest) -> Result<Plan, Str
                 .unwrap_or_default();
             if let Some(position) = request.position {
                 finite("position", &position)?;
-                at.translation = position.into();
+                at.set_position(Vec3::from(position).as_dvec3());
             }
             at.rotation.y = request.yaw.unwrap_or(at.rotation.y);
             commands.push(set(id, "Transform3d", json_of(&at)?));

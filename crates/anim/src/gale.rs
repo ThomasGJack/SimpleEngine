@@ -3,7 +3,7 @@
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::{EntityRef, World};
-use glam::{Mat4, Quat, Vec3};
+use glam::{DVec3, Mat4, Quat, Vec3};
 use se_ecs::{AttachedTo, Transform3d};
 use se_physics::{CharacterController, Collider3d, CollisionLayer, WindStance};
 use se_wind::WindField;
@@ -52,13 +52,13 @@ pub(crate) fn air_around(world: &World, feet: Vec3) -> Vec3 {
         .map_or(Vec3::ZERO, |field| field.at(feet + Vec3::Y * CHEST))
 }
 
-/// Inclinaison d'un corps debout en `feet`, autour de ses pieds.
+/// Inclinaison d'un corps debout en `feet` (mesuré depuis `origin`), autour de ses pieds.
 #[must_use]
-pub fn lean_at(field: &WindField, stance: &WindStance, feet: Vec3) -> Option<Mat4> {
+pub fn lean_at(field: &WindField, stance: &WindStance, feet: Vec3, origin: DVec3) -> Option<Mat4> {
     if field.is_calm() || !feet.is_finite() {
         return None;
     }
-    let chest = feet + Vec3::Y * CHEST;
+    let chest = (origin + feet.as_dvec3()).as_vec3() + Vec3::Y * CHEST;
     // Les rafales voyagent avec le vent : celle d'il y a un instant est un peu plus loin.
     let mean = field.mean_at(chest);
     let air = REACTION
@@ -74,10 +74,10 @@ pub fn lean_at(field: &WindField, stance: &WindStance, feet: Vec3) -> Option<Mat
     })
 }
 
-/// Inclinaison (repère du monde) de `entity`, dont le modèle est placé par `root` ; `None` sans
-/// vent, pour un objet ou un corps en l'air.
+/// Inclinaison de `entity`, dont le modèle est placé par `root`, mesuré depuis `origin` ; `None`
+/// sans vent, pour un objet ou un corps en l'air.
 #[must_use]
-pub fn wind_lean(world: &World, entity: Entity, root: &Mat4) -> Option<Mat4> {
+pub fn wind_lean(world: &World, entity: Entity, root: &Mat4, origin: DVec3) -> Option<Mat4> {
     let field = world.get_resource::<WindField>()?;
     let entity = world.get_entity(entity).ok()?;
     if entity
@@ -86,18 +86,23 @@ pub fn wind_lean(world: &World, entity: Entity, root: &Mat4) -> Option<Mat4> {
     {
         return None;
     }
-    lean_at(field, &stance(&entity)?, root.w_axis.truncate())
+    lean_at(field, &stance(&entity)?, root.w_axis.truncate(), origin)
 }
 
 /// Comme [`wind_lean`] pour un personnage modulaire, qui se penche même sans forme de collision.
 #[must_use]
-pub fn character_lean(field: &WindField, entity: &EntityRef<'_>, root: &Mat4) -> Option<Mat4> {
+pub fn character_lean(
+    field: &WindField,
+    entity: &EntityRef<'_>,
+    root: &Mat4,
+    origin: DVec3,
+) -> Option<Mat4> {
     let airborne = (entity.get::<CharacterController>()).is_some_and(|c| !c.state.grounded);
     if airborne || entity.contains::<AttachedTo>() {
         return None;
     }
     let stance = stance(entity).unwrap_or_default();
-    lean_at(field, &stance, root.w_axis.truncate())
+    lean_at(field, &stance, root.w_axis.truncate(), origin)
 }
 
 /// Mesures du vent sur un corps debout (outil MCP `wind_state`) ; `None` pour un objet.
@@ -109,7 +114,7 @@ pub fn wind_report(world: &World, entity: Entity) -> Option<serde_json::Value> {
     let feet = entity.get::<Transform3d>()?.translation;
     let air = field.at(feet + Vec3::Y * CHEST);
     let force = stance.force(air);
-    let lean = lean_at(field, &stance, feet).map_or(0.0, |m| {
+    let lean = lean_at(field, &stance, feet, DVec3::ZERO).map_or(0.0, |m| {
         m.transform_vector3(Vec3::Y)
             .angle_between(Vec3::Y)
             .to_degrees()
@@ -127,9 +132,14 @@ pub fn wind_report(world: &World, entity: Entity) -> Option<serde_json::Value> {
     }))
 }
 
-/// Penche une pose déjà placée dans le monde.
-pub(crate) fn lean_pose(world: &World, entity: Entity, root: &Mat4, globals: &mut [Mat4]) {
-    if let Some(lean) = wind_lean(world, entity, root) {
+/// Penche une pose déjà placée, mesurée depuis `origin`.
+pub(crate) fn lean_pose(
+    world: &World,
+    entity: Entity,
+    (root, origin): (&Mat4, DVec3),
+    globals: &mut [Mat4],
+) {
+    if let Some(lean) = wind_lean(world, entity, root, origin) {
         for g in globals {
             *g = lean * *g;
         }

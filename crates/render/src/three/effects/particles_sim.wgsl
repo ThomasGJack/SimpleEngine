@@ -154,6 +154,8 @@ fn cs_simulate(@builtin(global_invocation_id) gid: vec3<u32>) {
     if p.vel_life.w <= 0.0 {
         return;
     }
+    // L'origine de l'image s'est déplacée (phase 113).
+    p.pos_age -= vec4<f32>(emitter.size.w, 0.0, emitter.look.w, 0.0);
     let age = p.pos_age.w + dt;
     if age >= p.vel_life.w {
         p.vel_life.w = 0.0;

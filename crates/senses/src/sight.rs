@@ -109,10 +109,12 @@ pub(crate) fn first_obstacle(
             .exclude_sensors()
             .predicate(&seen);
         let ray = rp::Ray::new(
-            rp::Vector::new(from.x, from.y, from.z),
-            rp::Vector::new(direction.x, direction.y, direction.z),
+            from.to_array().map(f64::from).into(),
+            direction.to_array().map(f64::from).into(),
         );
-        let (handle, _) = physics.rapier().cast_ray(&ray, length, true, filter)?;
+        let (handle, _) = physics
+            .rapier()
+            .cast_ray(&ray, length.into(), true, filter)?;
         physics.entity_of_collider(handle)
     }
 }

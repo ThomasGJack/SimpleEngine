@@ -196,6 +196,17 @@ impl NarrowPhase {
                                 edges_ptr.add(*next_id as usize) as *const _
                             );
                         }
+                        // SimpleEngine: what the pair points to, one hop per iteration.
+                        if let Some(next_id) = chunk.get(i + 3) {
+                            // SAFETY: valid edge; the worker that owns this chunk owns its pairs.
+                            let pair = unsafe { &(*edges_ptr.add(*next_id as usize)).weight };
+                            prefetch_colliders(pair, colliders);
+                        }
+                        if let Some(next_id) = chunk.get(i + 2) {
+                            // SAFETY: same as above.
+                            let pair = unsafe { &(*edges_ptr.add(*next_id as usize)).weight };
+                            prefetch_bodies(pair, colliders, bodies);
+                        }
                         // SAFETY: `update_candidates` is deduplicated, so each edge is
                         //         accessed by exactly one iteration.
                         let edge = unsafe { &mut *edges_ptr.add(*id as usize) };
@@ -412,6 +423,33 @@ impl NarrowPhase {
                 unpack_color_body_info(i1),
                 unpack_color_body_info(i2),
             );
+        }
+    }
+}
+
+/// SimpleEngine: asks for the memory of a pair's colliders and manifold ahead of its update.
+#[cfg(feature = "parallel")]
+#[inline(always)]
+fn prefetch_colliders(pair: &ContactPair, colliders: &ColliderSet) {
+    for handle in [pair.collider1, pair.collider2] {
+        colliders
+            .colliders
+            .prefetch::<5>(handle.0.into_raw_parts().0);
+    }
+    if let Some(manifold) = pair.rigid().and_then(|r| r.manifolds.first()) {
+        crate::utils::prefetch_read::<11, _>(manifold);
+    }
+}
+
+/// SimpleEngine: same for its bodies, once its colliders are at hand.
+#[cfg(feature = "parallel")]
+#[inline(always)]
+fn prefetch_bodies(pair: &ContactPair, colliders: &ColliderSet, bodies: &RigidBodySet) {
+    for handle in [pair.collider1, pair.collider2] {
+        if let Some(parent) = colliders.get(handle).and_then(|co| co.parent) {
+            bodies
+                .bodies
+                .prefetch::<9>(parent.handle.0.into_raw_parts().0);
         }
     }
 }

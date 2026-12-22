@@ -12,12 +12,13 @@ use bevy_ecs::query::{QueryState, With};
 use bevy_ecs::resource::Resource;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::world::{Mut, World};
-use glam::Vec3;
+use glam::{DVec3, Vec3};
 use se_command::{EntityId, MatterLibrary};
 use se_core::{Engine, FixedStep};
-use se_ecs::{RealMaterial, Transform3d};
+use se_ecs::{RealMaterial, Transform3d, local_origin};
 use se_liquid::Basins;
 use se_matter::{Library, Property};
+use se_physics::convert::{exact, from_exact, from_v as g, single, v};
 use se_physics::rapier3d::prelude as rp;
 use se_physics::{CollisionLayer, CollisionMask, Physics3d, Physics3dConfig};
 use serde::Serialize;
@@ -100,6 +101,8 @@ impl SoftMatter {
 struct Live {
     mesh: SoftMesh,
     handle: rp::SoftBodyHandle,
+    /// Point du monde d'où les points sont mesurés.
+    origin: DVec3,
     /// Volume déplacé et masse, pour l'eau.
     mass: f32,
     seen: [Tick; 4],
@@ -157,14 +160,6 @@ pub(crate) fn install(engine: &mut Engine) {
             .after(se_liquid::liquid_step)
             .before(se_physics::physics3d_step),
     );
-}
-
-fn v(p: Vec3) -> rp::Vector {
-    rp::Vector::new(p.x, p.y, p.z)
-}
-
-fn g(p: rp::Vector) -> Vec3 {
-    Vec3::new(p.x, p.y, p.z)
 }
 
 fn stamps(world: &World, entity: Entity) -> [Tick; 4] {
@@ -262,34 +257,33 @@ fn build(
     let library = MatterLibrary::of(world).map_err(|e| e.to_string())?;
     let matter = SoftMatter::of(&library, &name, &body)?;
     let mesh = SoftMesh::new(&body, at.scale);
+    let origin = local_origin(at.position());
+    let place = at.seen_from(origin).translation;
     let turn = at.quat();
-    let rest: Vec<Vec3> = mesh
-        .points
-        .iter()
-        .map(|p| at.translation + turn * *p)
-        .collect();
+    let rest: Vec<Vec3> = mesh.points.iter().map(|p| place + turn * *p).collect();
     let loss = body.damping.clamp(0.0, 0.99);
     let material = rp::SoftBodyMaterial {
-        young_modulus: matter.young,
-        poisson_ratio: matter.poisson,
+        young_modulus: matter.young.into(),
+        poisson_ratio: matter.poisson.into(),
         // Énergie restante après une oscillation : exp(-4πζ).
-        elastic_damping_ratio: -(1.0 - loss).ln() / (4.0 * std::f32::consts::PI),
+        elastic_damping_ratio: f64::from(-(1.0 - loss).ln() / (4.0 * std::f32::consts::PI)),
         ..rp::SoftBodyMaterial::default()
     };
     let masses = mesh.masses(matter.density);
     let mass = masses.iter().sum();
-    let mut builder = rp::SoftBodyBuilder::new(rest.iter().copied().map(v).collect())
-        .cells(mesh.cells.clone())
-        .cell_model(rp::SoftBodyCellModel::NeoHookean)
-        .solver(rp::SoftBodySolver::Fem)
-        .material(material)
-        .masses(masses)
-        .particle_radius((0.01 * mesh.finest()).clamp(0.0005, 0.002));
+    let mut builder =
+        rp::SoftBodyBuilder::new(rest.iter().map(|p| v(*p) + exact(origin)).collect())
+            .cells(mesh.cells.clone())
+            .cell_model(rp::SoftBodyCellModel::NeoHookean)
+            .solver(rp::SoftBodySolver::Fem)
+            .material(material)
+            .masses(masses.into_iter().map(f64::from).collect())
+            .particle_radius((0.01 * mesh.finest()).clamp(0.0005, 0.002).into());
     if body.pinned {
         builder = builder.pinned_particles(mesh.base.iter().copied());
     }
     let surface = rp::ColliderBuilder::ball(1.0)
-        .friction(body.friction)
+        .friction(body.friction.into())
         .collision_groups(CollisionMask::ALL.groups(CollisionLayer::Object));
     let handle = physics.insert_soft(entity, builder, surface);
 
@@ -298,7 +292,7 @@ fn build(
         Some(s) => {
             if let Some(b) = physics.rapier_mut().soft_bodies.get_mut(handle) {
                 for (i, p) in s.points.iter().enumerate() {
-                    b.set_particle_position(i, v(*p));
+                    b.set_particle_position(i, v(*p) + exact(origin));
                     let speed = s.velocities.get(i).copied().unwrap_or(Vec3::ZERO);
                     b.set_particle_velocity(i, v(speed));
                 }
@@ -315,6 +309,7 @@ fn build(
     Ok(Live {
         mesh,
         handle,
+        origin,
         mass,
         seen: stamps(world, entity),
     })
@@ -334,14 +329,17 @@ fn soak(world: &World, physics: &mut Physics3d, softs: &Softs, dt: f32, gravity:
             continue;
         }
         let n = body.num_particles();
+        let origin = exact(live.origin);
+        let near = |p: rp::Vector| g(p - origin);
+        let world_at = |p: Vec3| g(v(p) + origin);
         // Place à la fin du tick : une poussée calculée sur la place passée ferait osciller
         // l'objet à la surface.
         let at: Vec<Vec3> = (0..n)
-            .map(|i| g(body.particle_position(i)) + g(body.particle_velocity(i)) * dt)
+            .map(|i| near(body.particle_position(i)) + g(body.particle_velocity(i)) * dt)
             .collect();
         let pressure: Vec<f32> = at
             .iter()
-            .map(|p| basins.pressure(*p, -gravity.y).unwrap_or(0.0))
+            .map(|p| basins.pressure(world_at(*p), -gravity.y).unwrap_or(0.0))
             .collect();
         let mut force = vec![Vec3::ZERO; n];
         let mut drag = vec![(Vec3::ZERO, 0.0_f32); n];
@@ -356,7 +354,10 @@ fn soak(world: &World, physics: &mut Physics3d, softs: &Softs, dt: f32, gravity:
             let area = normal.length();
             let middle = (at[i[0]] + at[i[1]] + at[i[2]]) / 3.0;
             let wet = p.iter().filter(|p| **p > 0.0).count() as f32 / 3.0;
-            let (density, _, current) = basins.at(middle).unwrap_or((0.0, 0.0, Vec3::ZERO));
+            let (density, _, current) =
+                basins
+                    .at(world_at(middle))
+                    .unwrap_or((0.0, 0.0, Vec3::ZERO));
             for (k, i) in i.into_iter().enumerate() {
                 // Intégrale exacte d'une pression qui varie linéairement sur le triangle.
                 force[i] -= normal * (total + p[k]) / 12.0;
@@ -375,9 +376,9 @@ fn soak(world: &World, physics: &mut Physics3d, softs: &Softs, dt: f32, gravity:
         let water = ADDED_MASS * lift.length() / gravity.length().max(1e-3);
         let share = live.mass / (live.mass + water);
         let slowed = (lift + gravity * live.mass) * (share - 1.0) / live.mass;
-        let moving = (0..n).any(|i| body.particle_velocity(i).length() > STILL);
+        let moving = (0..n).any(|i| g(body.particle_velocity(i)).length() > STILL);
         for i in 0..n {
-            let m = body.particles()[i].mass();
+            let m = single(body.particles()[i].mass());
             if m <= 0.0 {
                 continue;
             }
@@ -408,17 +409,23 @@ pub fn after_physics(world: &mut World) {
                 continue;
             }
             shape.resting = resting;
+            let center = from_exact(body.center_of_mass());
+            if center.is_finite() {
+                live.origin = local_origin(center);
+            }
+            let origin = exact(live.origin);
             shape.points.clear();
-            shape.points.extend(body.particle_positions().map(g));
+            shape
+                .points
+                .extend(body.particle_positions().map(|p| g(p - origin)));
             shape.velocities.clear();
             shape.velocities.extend(body.particle_velocities().map(g));
-            let center = g(body.center_of_mass());
-            if !center.is_finite() || center.y < ABYSS {
+            if !center.is_finite() || center.y < f64::from(ABYSS) {
                 // Sorti du monde : il ne bouge plus.
                 body.set_enabled(false);
                 shape.resting = true;
             } else if let Some(mut t) = world.get_mut::<Transform3d>(*entity) {
-                t.translation = center;
+                t.set_position(center);
             }
             live.seen = stamps(world, *entity);
         }

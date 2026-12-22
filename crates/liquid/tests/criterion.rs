@@ -48,6 +48,7 @@ fn drop_body(engine: &mut Engine, material: &str, shape: ColliderShape3d, at: Ve
                 translation: at,
                 rotation: Vec3::new(4.0, 20.0, 7.0),
                 scale: Vec3::ONE,
+                ..Transform3d::IDENTITY
             },
             RigidBody3d::new(BodyKind::Dynamic),
             collider,

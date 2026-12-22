@@ -107,6 +107,7 @@ fn transform((at, q): (Vec3, Quat)) -> Transform3d {
         translation: at,
         rotation: Vec3::new(pitch.to_degrees(), yaw.to_degrees(), roll.to_degrees()),
         scale: Vec3::ONE,
+        ..Transform3d::IDENTITY
     }
 }
 

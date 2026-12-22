@@ -90,7 +90,7 @@ pub fn apply_step(world: &mut World, entity: Entity, input: MoveInput, dt: f32) 
     let Some((vehicle, state)) = ready(world, entity) else {
         return;
     };
-    let ground = WorldGround::new(world, Some(entity));
+    let ground = WorldGround::around(world, Some(entity), state.exact());
     let next = step(&vehicle.params, &state, input, &ground, dt);
     settle(world, entity, next);
 }
@@ -108,11 +108,12 @@ struct Job {
 
 impl Job {
     fn run(&mut self, world: &World) {
-        let ground = WorldGround::new(world, Some(self.entity));
         if let Some(ai) = &mut self.ai {
+            let ground = WorldGround::new(world, Some(self.entity));
             self.input = ai_input(ai, &self.vehicle.params, &self.state, &ground);
         }
         for _ in 0..self.substeps {
+            let ground = WorldGround::around(world, Some(self.entity), self.state.exact());
             self.state = step(
                 &self.vehicle.params,
                 &self.state,
@@ -238,7 +239,7 @@ pub fn place_passengers(world: &mut World) {
                 let pose = seat_transform(vehicle, state, usize::from(s.seat));
                 let mut e = world.entity_mut(entity);
                 if let Some(mut t) = e.get_mut::<Transform3d>() {
-                    t.translation = pose.translation;
+                    t.set_position(pose.position());
                     t.rotation = pose.rotation;
                 } else {
                     e.insert(pose);

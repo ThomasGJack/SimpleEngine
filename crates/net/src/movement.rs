@@ -4,6 +4,7 @@
 //! prédire, avec les mêmes entrées et le même pas fixe, donc le même résultat : celle de
 //! [`crate::walk`] quand elle est branchée, sinon [`apply_input`] (monde sans obstacle).
 
+use crate::interpolation::NetPose;
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::With;
@@ -152,6 +153,20 @@ pub fn apply_input_facing(
     next
 }
 
+/// Déplacement 3D sans obstacle : un pas de `speed × dt` vers la direction de l'entrée, regard
+/// compris ([`apply_input_facing`]), aussi précis à 100 km du centre que près de lui.
+#[must_use]
+pub fn walk_freely(mut pose: NetPose, input: MoveInput, dt: f32, speed: f32) -> NetPose {
+    let still = Transform {
+        translation: Vec2::ZERO,
+        ..pose.transform
+    };
+    let step = apply_input_facing(still, input, dt, speed);
+    pose.transform.rotation = step.rotation;
+    pose.shift(step.translation.extend(0.0));
+    pose
+}
+
 /// Lacet (rad) qui oriente l'avant d'un modèle 3D (−Z) vers `direction`, exprimée dans le
 /// plan au sol (X, −Z) : (0, 1) = vers −Z → 0 ; (1, 0) = vers +X → −π/2.
 #[must_use]
@@ -178,6 +193,7 @@ pub fn plane_of(t: &Transform3d) -> (Transform, f32) {
 #[must_use]
 pub fn from_plane(base: &Transform3d, plane: &Transform, height: f32) -> Transform3d {
     let mut out = *base;
+    out.fine = Vec3::ZERO;
     out.translation = Vec3::new(plane.translation.x, height, -plane.translation.y);
     out.rotation.y = plane.rotation.to_degrees();
     out
@@ -218,6 +234,7 @@ mod tests {
             translation: Vec3::new(3.0, 1.5, -7.0),
             rotation: Vec3::new(10.0, 90.0, 0.0),
             scale: Vec3::splat(2.0),
+            ..Transform3d::IDENTITY
         };
         let (plane, height) = plane_of(&t3);
         assert_eq!(plane.translation, Vec2::new(3.0, 7.0));

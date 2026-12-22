@@ -162,6 +162,7 @@ pub fn body_zones(world: &World, entity: Entity, at: &BodyAt<'_>) -> Vec<Zone> {
         translation: at.position,
         rotation: Vec3::new(0.0, at.yaw, 0.0),
         scale: e.get::<Transform3d>().map_or(Vec3::ONE, |t| t.scale),
+        ..Transform3d::IDENTITY
     };
     let root = transform.matrix();
     let scale = transform.scale.abs().max_element();
@@ -177,7 +178,7 @@ pub fn body_zones(world: &World, entity: Entity, at: &BodyAt<'_>) -> Vec<Zone> {
         && !skeleton.nodes.is_empty()
     {
         let globals = if has_advanced_anim(&e) {
-            evaluate_entity(world, entity, -at.back, Some(root)).map(|p| p.globals)
+            evaluate_entity(world, entity, -at.back, Some(transform)).map(|p| p.world_globals())
         } else {
             let clip = at
                 .clip

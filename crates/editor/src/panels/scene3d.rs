@@ -2,7 +2,7 @@
 //! tourner et redimensionner à la souris, seul ou à plusieurs (phase 145).
 
 use egui::{PointerButton, Rect, Stroke, Ui};
-use glam::{Vec2, Vec3};
+use glam::{DVec3, Vec2, Vec3};
 
 use super::Viewer;
 use super::scene2d::{Hand, draw_grid, snapped_scale};
@@ -107,6 +107,7 @@ impl Viewer<'_> {
             let found = self.state.pick_solid(&self.viewport.last_models, ray);
             match found {
                 Some((id, grab)) if self.state.is_selected(id) => {
+                    let grab = self.viewport.origin + grab.as_dvec3();
                     self.take_selection(Some(id), grab, pointer, hand);
                 }
                 _ if hand.shift => self.start_band(pointer, hand),
@@ -132,6 +133,9 @@ impl Viewer<'_> {
         };
         let ray = self.viewport.ray(rect, pos);
         let from = start.position();
+        // La vue se mesure depuis un point proche d'elle : tout y reste précis loin du centre.
+        let origin = self.viewport.origin;
+        let grab = (drag.grab - origin).as_vec3();
         let mut change = Change::default();
         match self.ui_state.tool {
             GizmoTool::Select | GizmoTool::Move => {
@@ -139,8 +143,9 @@ impl Viewer<'_> {
                     // Maj : monter ou descendre, dans le plan vertical face à la caméra.
                     let camera = &self.viewport.camera3d;
                     let normal = (camera.position - camera.target).with_y(0.0);
-                    if let Some(p) = on_plane(ray, drag.grab, normal.normalize_or(Vec3::Z)) {
-                        change.by.y = snap.length(from.y + p.y - drag.grab.y) - from.y;
+                    if let Some(p) = on_plane(ray, grab, normal.normalize_or(Vec3::Z)) {
+                        let up = f64::from(p.y - grab.y);
+                        change.by.y = snap.coordinate(from.y + up) - from.y;
                     }
                 } else if snap.surfaces
                     && drag.grip.len() == 1
@@ -155,6 +160,7 @@ impl Viewer<'_> {
                         }
                     }
                     let around = Around {
+                        origin,
                         boxes,
                         skip: &skip,
                         new: &[],
@@ -163,14 +169,15 @@ impl Viewer<'_> {
                         let shape = self.state.shape_of(id);
                         let place = self.state.set_down(around, &shape, surface, &keep, snap);
                         if let Some(drag) = &mut self.ui_state.drag {
-                            drag.change.by = place.translation - from;
+                            drag.change.by = place.position() - from;
                         }
                         self.state.put(id, Place::Solid(place));
                     }
                     return;
-                } else if let Some(p) = on_plane(ray, drag.grab, Vec3::Y) {
-                    change.by.x = snap.length(from.x + p.x - drag.grab.x) - from.x;
-                    change.by.z = snap.length(from.z + p.z - drag.grab.z) - from.z;
+                } else if let Some(p) = on_plane(ray, grab, Vec3::Y) {
+                    let moved = from + (p - grab).as_dvec3();
+                    change.by.x = snap.coordinate(moved.x) - from.x;
+                    change.by.z = snap.coordinate(moved.z) - from.z;
                 }
             }
             GizmoTool::Rotate => {
@@ -221,13 +228,23 @@ impl Viewer<'_> {
         }
     }
 
-    /// Grille horizontale autour de `center`.
+    /// Grille horizontale autour de `center`, mesuré comme la vue ; ses lignes sont celles du
+    /// monde, où l'aimant s'accroche.
     pub(super) fn draw_floor_grid(&self, painter: &egui::Painter, rect: Rect, center: Vec3) {
         let reach = self.state.snap.grid * 12.0;
-        let middle = Vec2::new(center.x, center.z);
+        // Un repère calé sur la grille du monde, au voisinage de la vue.
+        let step = self.state.snap.exact_grid() * 20.0;
+        let origin = self.viewport.origin;
+        let base = if origin == DVec3::ZERO {
+            Vec3::ZERO
+        } else {
+            ((origin / step).round() * step - origin).as_vec3()
+        };
+        let middle = Vec2::new(center.x - base.x, center.z - base.z);
         let area = (middle - reach, middle + reach);
         draw_grid(painter, self.state.snap, area, |p| {
-            self.viewport.project(rect, Vec3::new(p.x, center.y, p.y))
+            self.viewport
+                .project(rect, Vec3::new(base.x + p.x, center.y, base.z + p.y))
         });
     }
 
