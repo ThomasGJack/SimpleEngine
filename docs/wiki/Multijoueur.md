@@ -29,7 +29,9 @@ Dans un jeu 2D, `view = "side"` donne un jeu de plateforme et `view = "top_down"
 - **Quantification** : positions sur 16 bits, priorité par distance.
 - Objectif : **moins de 20 Ko/s par joueur**. Mesuré : 4 Ko/s avec 1000 bots, 8 Ko/s dans une foule serrée.
 
-Les composants envoyés aux clients sont **marqués explicitement** (registre de réplication) : rien ne part sur le réseau par accident.
+Les composants envoyés aux clients sont **marqués explicitement** (registre de réplication) : rien ne part sur le réseau par accident. Ce qui se voit ou s'entend dans une scène (lampes, feux, eau, tuiles, sons…) en fait partie, sans réglage.
+
+Un grand sol, un lac ou un son qui porte loin restent connus du joueur à proportion de leur taille. Pour un objet à garder visible de plus loin, posez `{"NetReach": 400}` : le rayon, en mètres.
 
 ## Des gestes sans attente
 

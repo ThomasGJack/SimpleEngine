@@ -27,6 +27,14 @@ pub const ENGINE_FILES: &[&str] = &[
     "xr.toml",
     "i18n/",
     "fonts/",
+    "ui/",
+    "accessibility.toml",
+    "audio/mixer.toml",
+    "audio/music.toml",
+    "characters/catalog.json",
+    "crowd.toml",
+    "materials/",
+    "vehicles/",
     se_core::ASSET_INDEX_FILE,
 ];
 
@@ -323,6 +331,21 @@ fn luau_strings(text: &str) -> Vec<String> {
     out
 }
 
+/// Toutes les scènes du jeu : un script ou un bouton peut en ouvrir une autre.
+fn scenes(all: &[String]) -> impl Iterator<Item = (String, RefKind)> {
+    all.iter()
+        .filter(|f| extension(f) == "sescene")
+        .map(|f| (f.clone(), RefKind::Script))
+}
+
+/// Images d'un texte enrichi : `[icon=ui/piece.png]`.
+fn rich_icons(text: &str) -> impl Iterator<Item = String> {
+    text.split("[icon=")
+        .skip(1)
+        .filter_map(|rest| rest.split_once(']'))
+        .map(|(path, _)| path.trim().to_owned())
+}
+
 /// Analyse le dossier `assets` à partir des racines `roots` (chemins relatifs, motifs `*` et
 /// dossiers acceptés). Les [`ENGINE_FILES`] présents sont ajoutés aux racines.
 ///
@@ -412,6 +435,22 @@ pub fn analyze(assets: &Path, roots: &[String]) -> Result<UsageReport, PipeError
                     }
                 }
             }
+            // Écrans du jeu : images, et boutons `scene:niveau2` qui ouvrent une scène. Leurs
+            // chemins ne sont pas réécrits : l'image reste telle quelle.
+            "seui" => {
+                let text = std::fs::read_to_string(&path).map_err(|e| PipeError::io(&path, &e))?;
+                if text.contains("\"scene:") {
+                    found.extend(scenes(&all));
+                }
+                if let Ok(value) = serde_json::from_str::<Value>(&text) {
+                    let mut strings = Vec::new();
+                    json_strings(&value, None, None, &mut strings);
+                    for (s, _) in strings {
+                        found.extend(rich_icons(&s).map(|icon| (icon, RefKind::Script)));
+                        found.push((s, RefKind::Script));
+                    }
+                }
+            }
             "toml" | "seres" | "seserver" | "seproj" => {
                 let text = std::fs::read_to_string(&path).map_err(|e| PipeError::io(&path, &e))?;
                 if let Ok(value) = text.parse::<toml::Table>() {
@@ -424,15 +463,12 @@ pub fn analyze(assets: &Path, roots: &[String]) -> Result<UsageReport, PipeError
                 let text = std::fs::read_to_string(&path).map_err(|e| PipeError::io(&path, &e))?;
                 // Le nom d'une scène est souvent calculé (« niveau » .. n) : toutes sont gardées.
                 if text.contains("scene.load") {
-                    found.extend(
-                        all.iter()
-                            .filter(|f| extension(f) == "sescene")
-                            .map(|f| (f.clone(), RefKind::Script)),
-                    );
+                    found.extend(scenes(&all));
                 }
                 found.extend(
                     luau_strings(&text)
                         .into_iter()
+                        .flat_map(|s| rich_icons(&s).chain([s.clone()]).collect::<Vec<_>>())
                         .map(|s| (s, RefKind::Script)),
                 );
             }
@@ -491,6 +527,36 @@ pub fn analyze(assets: &Path, roots: &[String]) -> Result<UsageReport, PipeError
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+
+    #[test]
+    fn an_exported_game_keeps_its_menus_and_its_other_scenes() {
+        let dir = std::env::temp_dir().join(format!("se_refs_menus_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for (rel, text) in [
+            ("scenes/menu.sescene", r#"{"version":1,"entities":[]}"#),
+            ("scenes/niveau2.sescene", r#"{"version":1,"entities":[]}"#),
+            (
+                "ui/titre.seui",
+                r#"{"root":{"children":[{"type":"button","action":"scene:niveau2"},{"type":"image","path":"img/fond.png"},{"type":"text","text":"10 [icon=img/piece.png] !"}]}}"#,
+            ),
+            ("audio/mixer.toml", ""),
+            ("img/fond.png", "a"),
+            ("img/piece.png", "b"),
+            ("img/autre.png", "c"),
+        ] {
+            let path = dir.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        let report = analyze(&dir, &["scenes/menu.sescene".into()]).unwrap();
+        let unused: Vec<&str> = report.unused.iter().map(|u| u.path.as_str()).collect();
+        assert_eq!(
+            unused,
+            ["img/autre.png"],
+            "le menu et le niveau 2 partent avec le jeu"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn follows_scenes_scripts_and_resources() {

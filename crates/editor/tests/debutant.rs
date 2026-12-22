@@ -534,3 +534,56 @@ fn a_wrong_component_shows_a_right_one() {
         .unwrap_err();
     assert!(error.contains("half_extents"), "{error}");
 }
+
+/// « Je veux y jouer avec un ami » : un jeu solo devient un jeu en ligne en un appel, et un seul
+/// Ctrl+Z revient en arrière.
+#[test]
+fn a_solo_game_becomes_multiplayer() {
+    let mut bench = Bench::new("plateforme-2d");
+    let e = bench
+        .state
+        .run_tool("play_multiplayer", json!({}))
+        .unwrap_err();
+    assert!(e.contains("make_multiplayer"), "{e}");
+    let e = bench
+        .state
+        .run_tool("make_multiplayer", json!({ "hero": "chat" }))
+        .unwrap_err();
+    assert!(e.contains("« chat »") && e.contains("heros"), "{e}");
+
+    let assets = bench.state.assets_root.clone();
+    let solo = std::fs::read_to_string(assets.join("scenes/niveau1.sescene")).unwrap();
+    let said = text(&bench.tool("make_multiplayer", json!({})));
+    for expected in ["play_multiplayer", "vue de côté", "« heros »", "piece.luau"] {
+        assert!(said.contains(expected), "{expected} absent : {said}");
+    }
+    let created = [
+        "scenes/niveau1-en-ligne.sescene",
+        "serveur.seserver",
+        "resources/partie/partie.seres",
+        "resources/partie/server/main.luau",
+    ];
+    for file in created {
+        assert!(assets.join(file).is_file(), "{file}");
+    }
+    assert_eq!(
+        solo,
+        std::fs::read_to_string(assets.join("scenes/niveau1.sescene")).unwrap()
+    );
+    let online = |bench: &Bench| {
+        let project = bench.state.project.as_ref().unwrap();
+        project.settings.multiplayer.is_some()
+    };
+    assert!(online(&bench));
+    let e = bench
+        .state
+        .run_tool("make_multiplayer", json!({}))
+        .unwrap_err();
+    assert!(e.contains("déjà à plusieurs"), "{e}");
+
+    bench.tool("undo", json!({}));
+    assert!(!online(&bench));
+    for file in created {
+        assert!(!assets.join(file).exists(), "{file}");
+    }
+}

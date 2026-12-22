@@ -1226,8 +1226,7 @@ impl App {
         let player = open_player_data(&options, &mut engine);
         if player.must_ask(&engine.world) {
             if game_ui.is_none() {
-                let (ui, messages) =
-                    crate::game_ui::GameUi::load_empty(&mut engine.world, &asset_root);
+                let (ui, messages) = crate::game_ui::GameUi::attach(&mut engine.world, &asset_root);
                 game_ui = ui;
                 ui_messages.extend(messages);
             }
@@ -1540,7 +1539,8 @@ impl App {
                 _ => {}
             }
             // Un clic dans un menu ouvert n'est pas un tir.
-            if crate::game_ui::GameUi::is_open(&self.engine.world) {
+            let size = self.renderer.as_ref().map(WindowRenderer::size);
+            if crate::game_ui::GameUi::takes_click(&self.engine.world, self.cursor, size) {
                 return;
             }
         }
@@ -1553,7 +1553,7 @@ impl App {
             return;
         };
         let at = Vec2::new(touch.location.x as f32, touch.location.y as f32);
-        let menu_open = crate::game_ui::GameUi::is_open(&self.engine.world);
+        let menu_open = crate::game_ui::GameUi::takes_input(&self.engine.world);
         let pointer = self
             .game_io
             .touch
@@ -1576,7 +1576,7 @@ impl App {
     fn update_mouse_capture(&mut self) {
         let wanted = !self.mouse_freed
             && !self.paused
-            && !crate::game_ui::GameUi::is_open(&self.engine.world)
+            && !crate::game_ui::GameUi::takes_input(&self.engine.world)
             && self.game_io.wants_mouse_capture(&self.engine.world);
         let Some(window) = self
             .window
@@ -1616,7 +1616,9 @@ impl App {
         if let Some(ui) = &mut self.game_ui {
             sprites.extend(ui.sprites(&self.engine.world, renderer, camera, size)?);
         }
-        if !crate::game_ui::GameUi::is_open(&self.engine.world) || self.game_io.touch.is_editing() {
+        if !crate::game_ui::GameUi::takes_input(&self.engine.world)
+            || self.game_io.touch.is_editing()
+        {
             let touch = &self.game_io.touch;
             let shapes = (touch.shapes(size), touch.opacity());
             sprites.extend(self.touch_overlay.sprites(shapes, renderer, camera, size)?);
@@ -2031,7 +2033,7 @@ impl App {
                 say!("navigateur de mods : {err:#}");
             }
         }
-        !events.is_empty() || crate::game_ui::GameUi::is_open(&self.engine.world)
+        !events.is_empty() || crate::game_ui::GameUi::takes_input(&self.engine.world)
     }
 
     /// Phase 135 : transmet aux scripts (`on_click`) les clics que l'interface n'a pas pris.
@@ -2388,19 +2390,23 @@ impl ApplicationHandler for App {
                 if let Some(ui) = &mut self.game_ui {
                     ui.handle_key_event(&event);
                     // Un écran ouvert garde Échap (retour) et la navigation pour lui.
-                    if crate::game_ui::GameUi::is_open(&self.engine.world)
-                        && matches!(
-                            event.logical_key,
-                            Key::Named(
-                                NamedKey::Escape
-                                    | NamedKey::ArrowUp
-                                    | NamedKey::ArrowDown
-                                    | NamedKey::ArrowLeft
-                                    | NamedKey::ArrowRight
-                                    | NamedKey::Space
-                            )
-                        )
-                    {
+                    let world = &mut self.engine.world;
+                    let kept = match event.logical_key {
+                        Key::Named(NamedKey::Escape) => crate::game_ui::GameUi::is_open(world),
+                        Key::Named(
+                            NamedKey::ArrowUp
+                            | NamedKey::ArrowDown
+                            | NamedKey::ArrowLeft
+                            | NamedKey::ArrowRight
+                            | NamedKey::Space,
+                        ) => crate::game_ui::GameUi::takes_input(world),
+                        _ => false,
+                    };
+                    if kept {
+                        // Tenue avant l'ouverture du menu, la touche doit être relâchée au jeu.
+                        if event.state == ElementState::Released {
+                            crate::keys::apply_key(world, &event.logical_key, false);
+                        }
                         return;
                     }
                 }

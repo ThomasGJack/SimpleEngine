@@ -318,6 +318,88 @@ fn a_game_started_on_one_pc_continues_on_another() {
 }
 
 #[test]
+fn a_save_deleted_on_one_pc_does_not_come_back_from_another() {
+    let bench = Bench::new("effacee");
+    let (home, laptop) = (
+        SaveStore::new(&bench.dir.join("fixe")),
+        SaveStore::new(&bench.dir.join("portable")),
+    );
+    let api = bench.player();
+    for slot in ["ancienne", "rejouee"] {
+        home.save(slot, save("Forêt", 3)).unwrap();
+    }
+    home.go_online(&api).unwrap();
+    home.sync(&api).unwrap();
+    let code = home.link_code(&api).unwrap();
+    laptop.link_with(&api, &code).unwrap();
+    laptop.sync(&api).unwrap();
+
+    // Effacées sur le fixe ; le portable avait continué l'une des deux sans réseau.
+    laptop.save("rejouee", save("Montagne", 4)).unwrap();
+    home.delete("ancienne", Some(&api)).unwrap();
+    home.delete("rejouee", Some(&api)).unwrap();
+    let done = laptop.sync(&api).unwrap();
+    assert_eq!(done["ancienne"], SlotSync::Deleted);
+    assert_eq!(done["rejouee"], SlotSync::Sent, "rien de joué n'est perdu");
+    assert!(!laptop.is_taken("ancienne"));
+    let done = home.sync(&api).unwrap();
+    assert!(!done.contains_key("ancienne"));
+    assert_eq!(done["rejouee"], SlotSync::Received);
+
+    // Un nouvel emplacement du même nom repart normalement.
+    laptop.save("ancienne", save("Désert", 1)).unwrap();
+    assert_eq!(laptop.sync(&api).unwrap()["ancienne"], SlotSync::Sent);
+    assert_eq!(home.sync(&api).unwrap()["ancienne"], SlotSync::Received);
+}
+
+/// Le bouton « Effacer » n'emporte pas la version qu'un autre PC vient d'envoyer, et une partie
+/// effacée sans réseau ne revient pas.
+#[test]
+fn erasing_keeps_newer_saves_and_reaches_the_server_later() {
+    let bench = Bench::new("efface-plus-tard");
+    let (home, laptop) = (
+        SaveStore::new(&bench.dir.join("fixe")),
+        SaveStore::new(&bench.dir.join("portable")),
+    );
+    let api = bench.player();
+    for slot in ["a", "b", "c", "d"] {
+        home.save(slot, save("Forêt", 3)).unwrap();
+    }
+    home.go_online(&api).unwrap();
+    home.sync(&api).unwrap();
+    let code = home.link_code(&api).unwrap();
+    laptop.link_with(&api, &code).unwrap();
+    laptop.sync(&api).unwrap();
+    for slot in ["a", "c"] {
+        laptop.save(slot, save("Montagne", 9)).unwrap();
+    }
+    laptop.sync(&api).unwrap();
+
+    // « a » a avancé sur le portable : rien n'est effacé, ni ici ni en ligne.
+    let refused = home.delete("a", Some(&api)).unwrap_err().to_string();
+    assert!(refused.contains("plus récente"), "{refused}");
+    assert_eq!(home.load("a").unwrap().meta.title, "Forêt");
+
+    // Effacées par un script, sans réseau : « b » disparaît partout, « c », plus récente
+    // ailleurs, revient, et « d », recommencée, remplace l'ancienne sans question.
+    for slot in ["b", "c", "d"] {
+        home.delete(slot, None).unwrap();
+    }
+    home.save("d", save("Désert", 1)).unwrap();
+    let done = home.sync(&api).unwrap();
+    assert_eq!(done["a"], SlotSync::Received);
+    assert_eq!(done["b"], SlotSync::Deleted);
+    assert_eq!(done["c"], SlotSync::Received);
+    assert_eq!(done["d"], SlotSync::Sent);
+    assert!(!home.is_taken("b"));
+    assert_eq!(home.load("c").unwrap().meta.title, "Montagne");
+    let done = laptop.sync(&api).unwrap();
+    assert_eq!(done["b"], SlotSync::Deleted);
+    assert_eq!(laptop.load("d").unwrap().meta.title, "Désert");
+    assert!(!home.sync(&api).unwrap().contains_key("b"));
+}
+
+#[test]
 fn hostile_requests_are_refused_and_data_survives_a_restart() {
     let mut bench = Bench::new("hostile");
     let mut game = bench.game("pc");
