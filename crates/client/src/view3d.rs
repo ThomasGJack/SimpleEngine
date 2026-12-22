@@ -1519,7 +1519,7 @@ pub fn compare_offscreen(
         region_size: (size.1 / 9).max(16),
         ..se_render::CompareSettings::default()
     };
-    offscreen_frame(renderer, size, engine, models, view, |r, f| {
+    offscreen_frame(renderer, size, engine, models, view, true, |r, f| {
         r.compare_with_reference(f, settings, compare)
     })
 }
