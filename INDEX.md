@@ -232,7 +232,7 @@ Tests : `crates/liquid/tests/criterion.rs` (lois et critère), `crates/client/te
 |---|---|---|---|
 | racine | `crates/sky/src/lib.rs` | `SkyNow` (`new`, `cells`, `sample`, `sample_among`, `layer_rain`, `strikes`, `map`, `map_of`), `LocalWeather` (`cover`, `rain`, `snowing`, `gust`) | Le ciel à un instant : à interroger pour savoir s'il pleut en un lieu |
 | `air` | `crates/sky/src/air.rs` | `Air` (`cloud_base`, `freezing_level`, `updraft`, `fair_updraft`), `Updraft`, `saturation_pressure`, `speed_of_sound`, `TROPOPAUSE` | Physique de l'air humide : base, sommet et eau des nuages |
-| `clouds` | `crates/sky/src/clouds.rs` | `Cell` (`edge`, `rain_at`, `cover_at`), `cells`, `Updrafts`, `presence`, `velocity_of`, `air_of` | Nuages et averses, de la naissance à la disparition |
+| `clouds` | `crates/sky/src/clouds.rs` | `Cell` (`edge`, `rain_at`, `cover_at`), `cells`, `Updrafts`, `presence`, `velocity_of`, `air_of`, `Outflow` (`at`), `outflows` | Nuages et averses, de la naissance à la disparition |
 | `map` | `crates/sky/src/map.rs` | `SkyMap` | Carte vue de dessus, pour l'affichage |
 | `storm`, `thunder` | `crates/sky/src/storm.rs`, `thunder.rs` | `Strike` (`flash`, `nearest_point`, `thunder_delay`, `thunder`), `strikes`, `Thunder`, `THUNDER_RATE`, `HEARD_WITHIN` | Éclairs, lumière, et son du tonnerre calculé depuis la forme de l'éclair |
 | `wet` | `crates/sky/src/wet.rs` | `films`, `film_step`, `evaporation`, `rewound`, `FILM` | Eau laissée au sol, puis séchage |
@@ -259,7 +259,7 @@ Points d'accroche ailleurs : `se_physics::BulletImpacts` (balles à lire), `Phys
 
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
-| `field` | `crates/wind/src/field.rs` | `WindField` (`at`, `mean_at`, `open_at`, `exposure`, `ground_at`, `reference`, `later`) | Phase 158 : ressource lue par tout ce qui veut connaître le vent en un point |
+| `field` | `crates/wind/src/field.rs` | `WindField` (`at`, `mean_at`, `open_at`, `outflow_at`, `exposure`, `ground_at`, `reference`, `later`) | Phase 158 : ressource lue par tout ce qui veut connaître le vent en un point |
 | `gust`, `profile` | `crates/wind/src/gust.rs`, `profile.rs` | `gust_factor`, `height_factor` | Rafales figées dans l'air qui passe (Taylor), vent selon la hauteur et le sol |
 | `flow` | `crates/wind/src/flow.rs` | `FlowLimits` | Carte des abris : écoulement autour du décor immobile, calculé sur un fil à part |
 | `source` | `crates/wind/src/source.rs` | (interne) | Ventilateur, souffle d'hélicoptère, tornade |

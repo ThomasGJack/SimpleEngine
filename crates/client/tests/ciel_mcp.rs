@@ -171,6 +171,18 @@ fn a_storm_waters_the_west_town_first_and_everything_undoes() {
     s.wait(5.0);
     assert!(at(&mut s, -8000)["rain"].as_f64().unwrap() > 10.0);
     assert!(at(&mut s, 8000)["rain"].as_f64().unwrap() < 0.1);
+    // Au bord de l'averse, l'air froid souffle ; l'autre ville n'en sent rien.
+    se_wind::refresh_field(&mut s.engine.world);
+    let points: Vec<[i32; 3]> = (-12..=8).map(|km| [km * 1000, 10, 0]).collect();
+    let winds = s.ok("wind_state", json!({ "at": points }))["at"].clone();
+    let blow: Vec<f64> = winds
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| w["storm_outflow"].as_f64().unwrap())
+        .collect();
+    assert!(blow.iter().any(|v| *v > 8.0), "{blow:?}");
+    assert!(blow[20] < 0.1, "{blow:?}");
     assert!(at(&mut s, -8000)["ground_water_mm"].as_f64().unwrap() > 0.3);
     assert_eq!(at(&mut s, 8000)["ground_water_mm"], 0.0);
     s.wait(((east - west) as f32) / 60.0);
