@@ -115,6 +115,10 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Tests instables en CI.** Les tests qui mesurent un temps (charge serveur, combat avec latence simulée, voix à 100 bots, anti-triche, sharding, admin, gain FSR, budget Luau) tournent seuls dans nextest ; les tests GPU tournent au plus deux à la fois (groupe `gpu`, lavapipe plantait sous forte concurrence) et sont relancés une fois en CI, affichés « FLAKY » s'ils passent au second essai. Pic du tick social toléré à 100 ms sous `CI` (moyenne du routage vérifiée à part) ; l'avertissement de budget « script lent » ne fait plus échouer le test Luau du gameplay. Sur le PC fixe, chaque runner installe nextest dans son propre dossier (deux installations simultanées se gênaient).
 
 ### Corrigé
+- **Tir au pistolet :** `on_hurt` n'était pas appelé, et les habitants ne voyaient ni l'agression ni le meurtre. Un tir compte maintenant comme un coup, avec le nom du tireur.
+- **Habitant mort sans coupable :** tué par un animal, une chute ou un incendie, il restait vivant pour la ville. Il meurt et sa famille le pleure.
+- **Historique du chat :** les réponses privées du serveur n'en chassent plus les vrais messages.
+- **Partie en ligne supprimée :** elle revenait à la synchronisation suivante d'un autre PC du joueur. Elle y est maintenant supprimée aussi, sauf si le joueur l'a continuée entre-temps.
 - **Biens d'un joueur en ligne :** une maison achetée, un double de clés ou une offre à l'hôtel des ventes ne désignaient plus personne dès que le joueur quittait le serveur, ou après un redémarrage. Un joueur garde maintenant le même numéro d'un passage à l'autre, et le monde sauvegardé s'en souvient. Les habitants se souviennent aussi de lui.
 - **Conducteur dont la connexion se tait :** son véhicule restait figé, en plein vol ou en travers de la route, jusqu'à son retour. Il continue maintenant seul, moteur lâché, après une demi-seconde ; les commandes en retard ne donnent pas de temps en plus.
 - **Véhicule sur un trajet enregistré :** un joueur monté au volant ne le pousse plus hors de son trajet.
