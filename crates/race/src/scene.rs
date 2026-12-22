@@ -326,14 +326,18 @@ pub fn build_cars(game: &RaceGame, ground: &RaceGround) -> Result<Built, RaceErr
             }
         };
         let transform = state.transform(&Transform3d::default());
-        out.entities.push(components(json!({
+        let mut car = components(json!({
             "Name": format!("Voiture {}", spec.name),
             "Transform3d": transform,
             "Model3d": { "model": model },
             "Vehicle": { "type_name": spec.style.name(), "params": params, "seats": 1 },
             "VehicleState": state,
             "RaceCar": RaceCar { slot: slot as u32, name: spec.name.clone(), traffic },
-        })));
+        }));
+        if let Some(sound) = &spec.engine_sound {
+            car.insert("EngineSound".to_owned(), json!(sound));
+        }
+        out.entities.push(car);
     }
     Ok(out)
 }

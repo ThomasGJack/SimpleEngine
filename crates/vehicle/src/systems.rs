@@ -8,7 +8,7 @@ use se_command::EntityId;
 use se_core::{Engine, FixedStep, SimLod};
 use se_ecs::{ComponentRegistry, EcsError, Transform3d};
 use se_net::{Bot, Everywhere, MoveInput, Player, Replicated};
-use se_physics::{Physics3d, Physics3dConfig, install_physics3d};
+use se_physics::{Physics3d, Physics3dConfig, Reaction, install_physics3d};
 
 use crate::bots::{ai_input, look_after};
 use crate::collide::vehicle_collisions;
@@ -27,7 +27,7 @@ use crate::params::VehicleParams;
 use crate::physics::step_hull;
 use crate::road::road_weather;
 use crate::seats::{ensure_id, seat_transform};
-use crate::solid::{WorldGround, ensure_vehicle_bodies, hull_of, recoil};
+use crate::solid::{Recoil, WorldGround, ensure_vehicle_bodies, hull_of, recoil};
 use crate::state::VehicleState;
 
 /// Sous-pas maximal (en ticks) d'un véhicule lointain qui rattrape son retard.
@@ -76,9 +76,13 @@ fn ready(world: &mut World, entity: Entity) -> Option<(Vehicle, VehicleState)> {
         .map(|mut p| p.take_reaction(entity))
         .unwrap_or_default();
     if !felt.is_empty() {
-        state.velocity += recoil(state.velocity, &felt, vehicle.params.mass()).change;
+        let felt_by = recoil(state.velocity, &felt, vehicle.params.mass());
+        state.velocity += felt_by.change;
         let limit = state.ground_speed();
         state.speed = state.speed.clamp(-limit, limit);
+        if let Some(crash) = crash_of(&state, &felt, &felt_by) {
+            note(world, entity, vec![crash]);
+        }
     }
     if matches!(
         vehicle.params,
@@ -96,6 +100,26 @@ fn ready(world: &mut World, entity: Entity) -> Option<(Vehicle, VehicleState)> {
         }
     }
     Some((vehicle, state))
+}
+
+/// Part de l'énergie d'un choc contre un objet poussé que prend la tôle ; l'objet dissipe le reste.
+const SHEET_SHARE: f32 = 0.5;
+/// Demi-largeur (m) de carrosserie touchée par un objet poussé.
+const DEBRIS_REACH: f32 = 0.4;
+
+/// Ce que la tôle sent d'un mur qui cède ou d'un objet poussé.
+fn crash_of(state: &VehicleState, felt: &Reaction, felt_by: &Recoil) -> Option<Crash> {
+    let back = state.rotation().inverse();
+    let at = back * (felt.point()? - state.exact()).as_vec3();
+    let push = (back * felt_by.change).try_normalize()?;
+    (felt_by.energy > 0.0).then(|| Crash {
+        at,
+        push,
+        energy: felt_by.energy * SHEET_SHARE,
+        jolt: felt_by.change.length(),
+        reach: (-DEBRIS_REACH, DEBRIS_REACH),
+        band: None,
+    })
 }
 
 /// Écrit l'état d'un véhicule après son pas : `VehicleState` et `Transform3d`.

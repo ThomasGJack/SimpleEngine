@@ -1057,7 +1057,13 @@ impl NetSession {
     /// Joue la voix reçue et les sons du monde (`audio` est créé au premier son).
     pub fn play_audio(&mut self, audio: &mut Option<se_audio::AudioEngine>, dt: Duration) {
         let voice = self.chat.voice_samples(dt.as_secs_f64());
+        let own = self
+            .vehicles
+            .predicted_state()
+            .zip(self.net.control())
+            .and_then(|(state, c)| Some((self.net.mirror_entity(c.state.net_id)?, state)));
         let world = &mut self.engine.world;
+        se_vehicle::update_vehicle_sounds(world, dt.as_secs_f32(), own);
         let spatial = crate::game_io::has_spatial_audio(world) || self.spatial.has_voices();
         if voice.is_empty() && !spatial {
             return;

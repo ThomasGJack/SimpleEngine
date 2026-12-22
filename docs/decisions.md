@@ -1859,12 +1859,14 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Voie | `RailTrack` : une suite de points, lissée ; un train créé loin de toute voie reçoit un ovale | Une phrase suffit pour voir rouler un train |
 | Aiguillages | Trouvés par la forme : un bout de voie posé dans l'alignement d'une autre s'y raccorde. Le conducteur choisit en braquant, sinon le train suit l'aiguille posée. Quatre aiguillages au plus sous un même train quand il recule ; prise en talon, l'aiguille laisse passer sans se déplacer | Rien à relier à la main ; le choix du conducteur est prédit chez lui comme au serveur |
 | Envoi des voies | Marqueur `Everywhere` : connu de tous les joueurs, quelle que soit la distance | Le premier point d'une ligne peut être à 2 km du train |
-| Engins de chantier | Vérins à force constante (pression maximale fois surface) ; la charge maximale et le basculement en découlent | Le circuit hydraulique complet vient de `se_gas` (156, lot 7) |
+| Engins de chantier | Vérins à force constante (pression maximale fois surface) ; la charge maximale et le basculement en découlent | Un vérin cale quand le poids dépasse sa force, et l'engin peut basculer avant |
+| Puissance des vérins | La somme des pressions fois débits reste sous 80 % de la puissance du moteur (pompe et pertes) : chargés ou menés ensemble, les vérins ralentissent. Sans moteur, les clapets tiennent la pose. Le réseau de `se_gas` n'est pas utilisé : l'huile ne se comprime presque pas, son circuit se résout en une division | C'est le limiteur de puissance des vraies pelles ; un débit fixe leur donnait 380 kW de vérins pour 118 kW de moteur |
 | Creuser | Effort de coupe de Reece et McKyes, enfoncement selon la portance de Terzaghi : trop profond, le vérin cale. La terre passe du terrain (`TerrainWear`, phase 161) au godet ou devant la lame, puis revient au sol, au volume près ; même masse volumique (1 650 kg/m³) pour tous les sols dans le godet, sans foisonnement. Roche et route ne se creusent pas ; il faut un terrain, pas un simple sol plat | Le conducteur prédit sa charge avec la même fonction que le serveur : aucune correction. Vidée hors d'un terrain (sur un toit, un camion), la terre disparaît |
 | Outil au bout du bras | Réglage `tool` de la pièce `arm` : 0 rien, 1 godet, 2 lame ; volume tiré des dimensions, sens d'ouverture tiré de la pose | Rien d'autre à régler pour un débutant |
 | Parties mobiles | Remorques, wagons, tourelle et bras sont dessinés par chaque programme depuis l'état du véhicule : aucune entité envoyée en plus | Un train de 20 wagons ne coûte que deux nombres par tick |
 | État du conducteur | Paquet porté de 255 à 512 octets | Remorques et bras s'y ajoutent sans être tronqués |
-| Vent | Poussée de face et de travers sur les deux-roues ; le pilote se penche contre le vent. Rien encore sur les remorques et les trains | Une rafale de travers déporte une moto bien avant un camion |
+| Vent | Poussée de face et de travers sur les deux-roues ; le pilote se penche contre le vent | Une rafale de travers déporte une moto bien avant un camion |
+| Vent sur les remorques et les trains | L'air de la marche et le vent s'ajoutent, et poussent au milieu du flanc : la remorque penche, se met de biais, puis se couche ; un wagon verse quand vent et force centrifuge l'emportent sur son poids fois la demi-voie. Vent moyen du lieu, sans rafales, comme pour les autres véhicules. `vehicle_trailers` annonce le vent qui les couche (`overturn_wind_kmh`) | Un fourgon vide se couche par un vent qu'un fourgon chargé ne sent pas ; la formule annoncée et la simulation concordent à 4 % près pour les trains |
 ## Lumière optimisée à fond (phase 151) — 2026-12-22
 
 | Sujet | Choix | Raison |
@@ -2040,6 +2042,15 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Images d'un jeu en ligne | Ni planche ni KTX2 : noms et formats du projet gardés, comme pour un jeu moddable | Le serveur désigne les images par leur nom d'origine ; le paquet est un peu plus gros, mais rien ne manque |
 | Assets cités par le serveur seul | Embarqués dans le jeu ; ses scripts et réglages restent chez lui | Une pièce créée par un script du serveur doit s'afficher, sans révéler les règles |
 | Passage du solo à la partie en ligne | Même taille, même place, même plein écran | Le joueur ne doit pas voir une autre application s'ouvrir |
+
+## Bruit des moteurs — 2026-12-22
+
+- **Calculé, pas enregistré.** Aucun son tiers et aucun fichier : chaque cylindre envoie sa détente dans l'échappement, à l'angle que donnent le nombre de cylindres et leur disposition. Le caractère vient de là, pas d'un filtre posé sur une boucle.
+- **Un caractère par défaut pour tout véhicule**, déduit de sa puissance, de son régime et de son poids, ou de son nom de type (« muscle », « sportive »…). Le composant `EngineSound` le remplace.
+- **Le son se décide chez celui qui écoute.** Rien ne passe sur le réseau, sauf un `EngineSound` choisi à la main. La voiture conduite suit sa physique prédite ; pour celles des autres, régime et rapport sont déduits de la vitesse affichée. Le rapport entendu peut donc différer d'un cran de celui du conducteur, et hors d'une course la voiture arrêtée d'un autre joueur se tait après six secondes, même s'il est resté au volant.
+- **La physique d'une voiture réaliste commande** : régime, rapport, temps de passage et glissement des roues viennent de `CarState`. La conduite facile n'a pas de boîte ; `EarGearbox` en donne une au son seulement.
+- **24 moteurs calculés au plus**, les plus proches : les suivants se perdent dans le bruit des premiers. À plus de 35 m, un échantillon calculé sur deux, l'air ayant déjà mangé les aigus.
+- **Sans son pour l'instant** : rotors, réacteurs, propulseurs de vaisseau et sabots.
 
 ## Vaisseaux spatiaux (phase 170)
 

@@ -864,7 +864,7 @@ pub fn step(
             _ => Resistance::default(),
         };
         if power > 0.0 {
-            n.land.arm = arm.step(&s.land.arm, &ask, down, held, dt);
+            n.land.arm = arm.step(&s.land.arm, &ask, down, held, m.power * power, dt);
         }
     }
     let track = m.elements.iter().find_map(|(at, _, e)| match e {

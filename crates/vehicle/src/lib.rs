@@ -20,6 +20,7 @@
 //!   (phase 168).
 //! - [`hull`] : forme de collision tirée du modèle ; [`flat`] : contours vus de dessus.
 //! - [`sway`] : plongée et roulis de la caisse.
+//! - [`sound`] : bruit des moteurs et des pneus, à chaque image.
 //! - [`collide`] / [`impact`] : chocs entre véhicules et contre le décor.
 //! - [`damage`] : tôle froissée, pièces cassées et arrachées, feu du moteur.
 //! - [`models`] : modèles `.glb` simples générés sans dépendance.
@@ -50,6 +51,7 @@ pub mod road;
 pub mod seats;
 pub mod solid;
 pub mod sonar;
+pub mod sound;
 pub mod state;
 pub mod surface;
 pub mod sway;
@@ -92,6 +94,7 @@ pub use seats::{
     exit_vehicle, nearest_free_vehicle, plan_enter, plan_exit, seat_transform, vehicle_of,
 };
 pub use solid::{Recoil, WorldGround, default_collider, ensure_vehicle_bodies, mass, recoil};
+pub use sound::{EngineHint, VehicleHush, engine_sound_of, update_vehicle_sounds};
 pub use state::{
     FLAG_CRASHED, FLAG_ENGINE_OFF, FLAG_EXHAUSTED, FLAG_GROUNDED, FLAG_IN_WATER, FLAG_STALL,
     MAX_PARTS, MachineState, STATE_BYTES, VehicleState,

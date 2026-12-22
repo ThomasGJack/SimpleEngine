@@ -12,7 +12,7 @@ use se_render::{
     OffscreenRenderer, PlanetBelow, PostSettings, Quality, Sky, SkyVault,
 };
 
-#[path = "../../client/src/living_view.rs"]
+#[path = "../../look/src/living.rs"]
 mod living_view;
 use living_view::{LivingView, weather_at};
 

@@ -72,7 +72,7 @@ pub struct SceneModels {
     /// Plan lointain qu'il faut pour voir les astres (phase 170).
     pub(crate) far: Option<f32>,
     /// Phase 159 : cartes de nuages gardées d'une image à l'autre.
-    living: crate::living_view::LivingView,
+    living: se_look::LivingView,
     /// Phase 162 : plantations affichées.
     plants: crate::plants_view::PlantsView,
     /// Phase 144 : images des écrans posés dans la scène.
@@ -532,7 +532,7 @@ impl SceneModels {
             far: None,
             origin: DVec3::ZERO,
             moved_before: MovingSet::default(),
-            living: crate::living_view::LivingView::default(),
+            living: se_look::LivingView::default(),
             plants: crate::plants_view::PlantsView::default(),
             panels: crate::world_panels::PanelImages::default(),
         }
@@ -1312,7 +1312,7 @@ impl Scene3d {
         let origin = self.origin;
         let seen_from = (origin + eye.as_dvec3(), origin);
         let clouds = models.living.scene(living, env, seen_from, continuous);
-        crate::living_view::weather_at(sky, (living, env), &clouds, (eye, origin));
+        se_look::weather_at(sky, (living, env), &clouds, (eye, origin));
         self.light = sky.light();
         self.clouds = Some(clouds);
     }
