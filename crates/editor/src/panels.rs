@@ -24,6 +24,7 @@ mod code;
 mod collab;
 mod deploy;
 mod destruction;
+mod electric;
 mod gas;
 mod heat;
 mod layers;
@@ -280,6 +281,8 @@ pub struct EditorUi {
     liquid: liquid::LiquidPicker,
     /// Puissance choisie dans la section « Chaleur et feu » (W).
     heat_watts: f32,
+    /// Appareil d'où part le câble en cours de pose.
+    cable_from: Option<EntityId>,
     json_buffers: std::collections::HashMap<(u64, String), String>,
     /// Valeur d'origine de chaque éditeur JSON : tant que le texte n'a pas été
     /// modifié, il suit la valeur vivante (utile pendant la lecture).
@@ -429,6 +432,7 @@ impl Default for EditorUi {
             matter: matter::MatterPicker::default(),
             liquid: liquid::LiquidPicker::default(),
             heat_watts: 1000.0,
+            cable_from: None,
             json_buffers: std::collections::HashMap::new(),
             json_bases: std::collections::HashMap::new(),
             transform_drag: TransformDrag::default(),
@@ -498,7 +502,12 @@ fn entity_name(state: &mut EditorState, id: EntityId) -> String {
 
 /// Composants gérés par le moteur pendant la partie (ou par l'arbre de la Hiérarchie) : les ajouter
 /// à la main n'a pas de sens, le menu ne les propose pas.
-const ENGINE_COMPONENTS: [&str; 27] = [
+const ENGINE_COMPONENTS: [&str; 33] = [
+    "Bolt",
+    "Cable",
+    "ElectricState",
+    "Power",
+    "Shock",
     "CameraFollow",
     "Combatant",
     "Crafting",
@@ -507,6 +516,7 @@ const ENGINE_COMPONENTS: [&str; 27] = [
     "DungeonInstance",
     "Emote",
     "Fallen",
+    "GasPiston",
     "Held",
     "Interaction",
     "Job",
@@ -545,16 +555,19 @@ fn default_component(name: &str) -> Value {
         "BoneSocket" => json!({"bone": "main_droite"}),
         "Joints2d" | "Joints3d" => json!({"links": []}),
         "Vehicle" => json!({"params": {"car": {}}}),
-        "LiquidTank" | "GasVolume" => json!({"size": [1, 1, 1]}),
-        "GasBlast" => json!({"tnt": 1}),
-        "GasLink" => json!({"diameter": 0.05}),
-        "GasPiston" => json!({"diameter": 0.05, "stroke": 0.3}),
+        "LiquidTank" => json!({"size": [1, 1, 1]}),
         "Health" => json!({"current": 100, "max": 100}),
         "Weapon" => json!({"damage": 25, "range": 30, "cooldown_ticks": 4, "ammo": 30}),
         "Creature" => json!({"kind": "loup", "health": 50}),
         "CreatureSpawner" => json!({"creature": "loup", "max": 3, "every": 30}),
         "Crop" => json!({"kind": "blé", "growth": 0}),
+        "Electric" => json!({"device": {"lamp": {"volts": 230, "watts": 10}}}),
         "Estate" => json!({"name": "Maison", "price": 1000}),
+        "GasBlast" => json!({"tnt": 1}),
+        "GasLink" => json!({"diameter": 0.1}),
+        "GasVolume" => {
+            json!({"size": [4, 2.5, 4], "shape": "box", "contents": [{"gas": "air", "mass": 48.2}]})
+        }
         "GrassField" => json!({"area": [20, 20]}),
         "Landmark" => json!({"kind": "mairie"}),
         "LifeObject" => json!({"activities": ["s'asseoir"]}),
@@ -1914,8 +1927,9 @@ impl Viewer<'_> {
                 let broken = (empty || is_3d) && self.destruction_create_ui(ui);
                 let bearing = (empty || is_3d) && self.structure_create_ui(ui);
                 let wind = (empty || is_3d) && self.wind_create_ui(ui);
+                let electric = (empty || is_3d) && self.electric_create_ui(ui);
                 let gas = (empty || is_3d) && self.gas_create_ui(ui);
-                if liquid || broken || bearing || wind || gas || create.is_some() {
+                if liquid || broken || bearing || wind || electric || gas || create.is_some() {
                     ui.close();
                 }
             });
@@ -2173,8 +2187,9 @@ impl Viewer<'_> {
         ui.add_space(6.0);
         self.matter_ui(ui, id, entity);
         self.liquid_ui(ui, id, entity);
-        self.heat_ui(ui, id, entity);
         self.gas_ui(ui, id, entity);
+        self.heat_ui(ui, id, entity);
+        self.electric_ui(ui, id, entity);
         self.destruction_ui(ui, id, entity);
         self.structure_ui(ui, id, entity);
         self.wind_ui(ui, id, entity);

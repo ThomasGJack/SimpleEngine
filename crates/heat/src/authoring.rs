@@ -14,7 +14,6 @@ use se_physics::Collider3d;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use crate::fire::Emitter;
 use crate::solid::Exposure;
 use crate::{Block, Grid, HeatReport, air_at};
 
@@ -559,22 +558,8 @@ fn along(state: &HeatState, block: &Block, thermal: &se_matter::Thermal) -> Valu
 /// Ce que subit quelqu'un en `point` : air, oxygène, fumée et rayonnement (kW/m²).
 pub fn describe_point(world: &mut World, point: Vec3) -> Value {
     let (air, oxygen, smoke) = air_at(world, point);
-    let wind = crate::wind_at(world, point);
     let mut out = Exposure::default();
-    let mut query = world.query::<(Entity, &Heat, &Transform3d)>();
-    let mut fires: Vec<Emitter> = query
-        .iter(world)
-        .filter(|(_, h, _)| h.burning())
-        .map(|(entity, h, t)| {
-            let base = t.translation + t.quat() * Vec3::from_array(h.seat);
-            let radius = (4.0 * h.extent[0] * h.extent[2] / std::f32::consts::PI)
-                .sqrt()
-                .max(0.02);
-            Emitter::fire(entity, base, radius, f64::from(h.power), 0.3, wind)
-        })
-        .collect();
-    fires.sort_by_key(|f| f.entity);
-    for f in &fires {
+    for f in &crate::flames(world) {
         let toward = ((f.base + f.tip) / 2.0 - point).normalize_or_zero();
         f.heat(point, toward, air, true, &mut out);
     }

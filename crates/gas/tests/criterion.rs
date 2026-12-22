@@ -713,6 +713,7 @@ fn a_thin_drum_collapses_under_vacuum() {
         shell: Some(se_ecs::GasShell {
             material: "steel".into(),
             thickness,
+            temperature: None,
         }),
         ..GasVolume::new(se_ecs::GasShape::Cylinder, [0.57, 0.85, 0.57])
     };
@@ -721,4 +722,75 @@ fn a_thin_drum_collapses_under_vacuum() {
     println!("fût : {burst} Pa dedans, {crush} Pa dehors");
     assert!(burst > 5e5 && crush < 0.7 * SEA_LEVEL && crush > 0.2 * SEA_LEVEL);
     assert!(collapse_pressure(&drum(0.004), library).unwrap().unwrap() > SEA_LEVEL);
+}
+
+/// Une bouteille de propane prise dans un feu : sa paroi chauffe, la pression monte, puis
+/// l'acier ramolli cède. La même bouteille loin du feu ne change pas.
+#[test]
+fn a_propane_bottle_in_a_fire_heats_up_then_bursts() {
+    let mut engine = scene();
+    let bottle = |x: f32| VolumeRequest {
+        position: Some([x, 1.0, 0.0]),
+        gas: Some("propane".into()),
+        mass: Some(5.0),
+        shell: Some(ShellRequest {
+            material: Some("steel".into()),
+            thickness_mm: Some(2.0),
+        }),
+        ..of_kind("tank")
+    };
+    let hot = volume(&mut engine, bottle(0.0));
+    let far = volume(&mut engine, bottle(60.0));
+    engine.world.spawn((
+        EntityId(500),
+        Transform3d::from_xyz(0.0, 0.2, 0.0),
+        SmokeFire {
+            power: 1500.0,
+            ..SmokeFire::default()
+        },
+    ));
+    seconds(&mut engine, 60.0);
+    let (early, calm) = (gas(&mut engine, hot), gas(&mut engine, far));
+    let wall = early.shell.as_ref().unwrap().temperature.unwrap();
+    println!(
+        "après 1 min : paroi {wall} K, gaz {} K, {} Pa",
+        early.temperature, early.pressure
+    );
+    assert!(wall > 400.0 && early.temperature > 300.0 && early.pressure > calm.pressure);
+    assert!(calm.shell.as_ref().unwrap().temperature.is_none());
+    let mut minutes = 1.0;
+    while !gas(&mut engine, hot).burst && minutes < 30.0 {
+        seconds(&mut engine, 30.0);
+        minutes += 0.5;
+    }
+    println!("éclate après {minutes} min");
+    assert!((2.0..30.0).contains(&minutes) && !gas(&mut engine, far).burst);
+}
+
+/// Une explosion en route ne souffle pas la scène chargée ensuite.
+#[test]
+fn a_shock_wave_stops_with_its_scene() {
+    let mut engine = scene();
+    let request = BlastRequest {
+        position: Some([0.0, 1.0, 0.0]),
+        tnt: Some(1.0e6),
+        ..BlastRequest::default()
+    };
+    let plan = blast_command(&mut engine.world, request);
+    run(&mut engine, plan);
+    engine.tick();
+    assert_eq!(engine.world.resource::<GasReport>().blasts.len(), 1);
+    let next = r#"{ "version": 1, "entities": [{ "components": {
+        "Transform3d": { "translation": [0, 500, 0] }, "RigidBody3d": {},
+        "Collider3d": { "shape": { "sphere": { "radius": 0.5 } } } } }] }"#;
+    se_core::load_scene_str(&mut engine.world, &engine.registry, next, "suite").unwrap();
+    seconds(&mut engine, 3.0);
+    assert!(engine.world.resource::<GasReport>().blasts.is_empty());
+    let mut bodies = engine.world.query::<(&Transform3d, &RigidBody3d)>();
+    let (t, _) = bodies.single(&engine.world).unwrap();
+    assert!(
+        t.translation.x.abs() < 0.01 && t.translation.y < 500.0,
+        "{}",
+        t.translation
+    );
 }

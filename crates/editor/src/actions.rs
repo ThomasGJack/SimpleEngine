@@ -473,7 +473,7 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
     },
     EditorAction {
         label: "Vanne ouverte, Clapet anti-retour, Pompe en marche",
-        place: "Inspecteur (Ouverture)",
+        place: "Inspecteur (Gaz, Ouverture)",
         mcp: tools(&["gas_link"]),
     },
     EditorAction {
@@ -565,6 +565,36 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "Arrêter",
         place: "Inspecteur (Chaleur et feu)",
         mcp: tools(&["heat_object"]),
+    },
+    EditorAction {
+        label: "Aimant",
+        place: "Hiérarchie",
+        mcp: tools(&["electric_magnet"]),
+    },
+    EditorAction {
+        label: "Foudre",
+        place: "Hiérarchie",
+        mcp: tools(&["electric_strike"]),
+    },
+    EditorAction {
+        label: "Remplacer ou réarmer",
+        place: "Inspecteur (Électricité)",
+        mcp: tools(&["electric_device"]),
+    },
+    EditorAction {
+        label: "Relier à…",
+        place: "Inspecteur (Électricité)",
+        mcp: tools(&["electric_cable"]),
+    },
+    EditorAction {
+        label: "Brancher ici",
+        place: "Inspecteur (Électricité)",
+        mcp: tools(&["electric_cable"]),
+    },
+    EditorAction {
+        label: "Abandonner le câble",
+        place: "Inspecteur (Électricité)",
+        mcp: tools(&["electric_cable"]),
     },
     EditorAction {
         label: "Remettre à 20 °C",

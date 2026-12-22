@@ -91,15 +91,22 @@ impl SceneFile {
     }
 }
 
+/// Nombre de fois où la scène de ce monde a été remplacée (chargement, Stop de l'éditeur). Un système qui garde en mémoire quelque chose sans
+/// entité (une onde de choc en route) l'oublie quand ce nombre change.
+#[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SceneLoads(u64);
+
+impl SceneLoads {
+    /// À appeler quand toutes les entités de la scène sont remplacées d'un coup.
+    pub fn bump(world: &mut World) {
+        world.get_resource_or_insert_with(Self::default).0 += 1;
+    }
+}
+
 /// Position de l'entité dans la scène chargée. Géré par le moteur, jamais sauvegardé :
 /// garantit que la sauvegarde garde l'ordre du fichier.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct SceneOrder(pub u64);
-
-/// Nombre de scènes chargées dans ce monde. Un système qui garde de l'éphémère entre deux ticks
-/// (onde de choc en route) l'oublie quand ce nombre change.
-#[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct SceneLoads(pub u64);
 
 /// Entités de la scène dans l'ordre de sauvegarde : celles chargées d'abord (ordre du
 /// fichier), puis celles créées ensuite (ordre de création).
@@ -521,8 +528,8 @@ pub fn load_scene_str(
         }
     }
 
+    SceneLoads::bump(world);
     let previous = scene_entities(world, registry);
-    world.get_resource_or_insert_with(SceneLoads::default).0 += 1;
     let mut spawned = 0;
     for (index, loaded) in entities.into_iter().enumerate() {
         let mut entity = world.spawn(SceneOrder(index as u64));

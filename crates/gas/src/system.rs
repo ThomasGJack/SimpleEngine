@@ -15,9 +15,10 @@ use se_destruction::structure::bearing;
 use se_destruction::structure::step::Structures;
 use se_destruction::{Blow, Breakable, Ruins};
 use se_ecs::{
-    AttachedTo, EntityId, GasBlast, GasFlame, GasLink, GasPart, GasPiston, GasVolume, SmokeFire,
-    Transform3d, WindSource, WindSourceKind,
+    AttachedTo, EntityId, GasBlast, GasFlame, GasLink, GasPart, GasPiston, GasVolume, RoomAir,
+    SmokeFire, Transform3d, WindSource, WindSourceKind,
 };
+use se_heat::Emitter;
 use se_matter::{Gas, GasMix, Library};
 use se_physics::{
     BodyKind, Collider3d, ExternalForce3d, JointKind, JointMotor, Joints3d, Physics3d,
@@ -30,7 +31,7 @@ use crate::blast::{FRONT_SPEED, TNT, shock};
 use crate::flow::as_fan;
 use crate::network::{Cell, Flame, Opening, Passed, advance};
 use crate::outside::{air_density, air_pressure, air_temperature};
-use crate::shell::{burst_pressure, collapse_pressure};
+use crate::shell::{burst_pressure, collapse_pressure, warm};
 
 /// Sous-pas par tick quand un gaz bouge, et au repos.
 const STEPS: (usize, usize) = (24, 1);
@@ -125,13 +126,13 @@ struct Cache {
     /// Place laissée au gaz par les pistons au tick précédent.
     places: BTreeMap<EntityId, f64>,
     waves: Vec<Wave>,
-    /// Scène d'où viennent les ondes.
-    scene: SceneLoads,
     /// Ouvertures dont le jet pousse l'air.
     jets: Vec<Entity>,
     /// Quelque chose a bougé au dernier tick.
     moving: bool,
     seen: u64,
+    /// Scène à laquelle appartiennent les ondes et les places.
+    scene: SceneLoads,
 }
 
 impl Cache {
@@ -185,6 +186,7 @@ pub fn install_gas(engine: &mut Engine) {
     engine.add_fixed_systems(
         gas_step
             .after(se_liquid::liquid_step)
+            .after(se_heat::heat_step)
             .before(se_wind::wind_step)
             .before(se_physics::physics3d_step),
     );
@@ -278,12 +280,18 @@ fn room_at(volumes: &[Placed], p: Vec3, except: Option<EntityId>, larger: f64) -
 fn open_air(world: &mut World, p: Vec3) -> Surroundings {
     let depth = se_liquid::liquid_depth(world, p);
     let altitude = f64::from(depth.as_ref().map_or(p.y, |d| d.surface));
-    let temperature = air_temperature(altitude);
+    let standard = air_temperature(altitude);
+    // Air d'une pièce en feu (phase 154) : même pression, plus chaud.
+    let mut rooms = world.query::<(&RoomAir, &Transform3d)>();
+    let temperature = rooms
+        .iter(world)
+        .find(|(r, t)| r.contains(t.translation, p))
+        .map_or(standard, |(r, _)| f64::from(r.temperature).max(1.0));
     Surroundings {
         inside: None,
         pressure: air_pressure(altitude) + depth.as_ref().map_or(0.0, |d| d.pressure),
         temperature,
-        density: air_density(altitude),
+        density: air_density(altitude) * standard / temperature,
         depth: depth.as_ref().map_or(0.0, |d| d.depth),
         liquid: depth.map(|d| d.liquid),
     }
@@ -331,16 +339,17 @@ struct Rupture {
 
 /// Système exclusif : un pas de tous les gaz. Une scène sans gaz ne coûte rien.
 pub fn gas_step(world: &mut World, any: &mut QueryState<(), AnyGas>) {
-    let scene = world
-        .get_resource::<SceneLoads>()
-        .copied()
-        .unwrap_or_default();
-    if let Some(mut cache) = world.get_resource_mut::<Cache>()
-        && cache.scene != scene
+    let scene = world.get_resource().copied().unwrap_or_default();
+    if world
+        .get_resource::<Cache>()
+        .is_some_and(|c| c.scene != scene)
     {
         // Une explosion ne souffle pas la scène suivante.
-        cache.scene = scene;
-        cache.waves.clear();
+        world.insert_resource(Cache {
+            scene,
+            ..Cache::default()
+        });
+        world.insert_resource(GasReport::default());
     }
     let waves = world
         .get_resource::<Cache>()
@@ -446,14 +455,14 @@ fn exchange_all(
             cells[i] = open;
         }
     }
-    for (i, v) in volumes.iter().enumerate() {
-        let (pressure, kelvin) = (cells[wraps[i]].pressure(), cells[wraps[i]].kelvin);
+    let flames = se_heat::flames(world);
+    for (i, v) in volumes.iter_mut().enumerate() {
+        let (pressure, mut kelvin) = (cells[wraps[i]].pressure(), cells[wraps[i]].kelvin);
         let cell = &mut cells[i];
         if cell.infinite {
             continue;
         }
         cell.around = pressure;
-        cell.wall = (!v.volume.insulated).then(|| (kelvin, v.volume.area()));
         if let Some(extra) = extensions.get(&i) {
             let place = v.volume.capacity() + extra;
             let before = cache.places.insert(v.id, place).unwrap_or(place);
@@ -464,9 +473,29 @@ fn exchange_all(
         } else {
             cell.settle();
         }
+        if v.volume.insulated {
+            continue;
+        }
+        let mut area = v.volume.area();
+        let wet = (cell.state.liquid_volume / cell.volume).clamp(0.0, 1.0);
+        let near = (cell.kelvin, kelvin, wet);
+        match warm(&v.volume, &v.t, &flames, library, near, dt) {
+            Ok(warmed) => {
+                if let Some(wall) = warmed.kelvin {
+                    kelvin = f64::from(wall);
+                    area *= 1.0 - wet;
+                    cell.heating += warmed.into_liquid;
+                }
+                if let Some(shell) = &mut v.volume.shell {
+                    shell.temperature = warmed.kelvin;
+                }
+            }
+            Err(e) => report.problems.push(format!("volume {} : {e}", v.id)),
+        }
+        cell.wall = Some((kelvin, area));
     }
     let links = read_links(world, &index, &volumes, &mut cells, outside, report);
-    let fires = fires(world, &volumes, &cells);
+    let fires = fires(&flames, &volumes, &cells);
     for i in fires {
         if cells[i].flame.is_none() && !cells[i].infinite {
             cells[i].flame = Flame::light(&cells[i].mix, library, cells[i].volume, cells[i].kelvin);
@@ -662,22 +691,18 @@ fn read_links(
 }
 
 /// Volumes inflammables où brûle déjà un feu.
-fn fires(world: &mut World, volumes: &[Placed], cells: &[Cell]) -> Vec<usize> {
+fn fires(flames: &[Emitter], volumes: &[Placed], cells: &[Cell]) -> Vec<usize> {
     let ready: Vec<usize> = (0..volumes.len())
         .filter(|i| cells[*i].flame.is_none() && cells[*i].mix.explosive())
         .collect();
-    if ready.is_empty() {
-        return ready;
-    }
-    let mut query = world.query::<(&SmokeFire, &Transform3d)>();
-    let flames: Vec<Vec3> = query
-        .iter(world)
-        .filter(|(f, _)| f.enabled && f.power > 0.0)
-        .map(|(_, t)| t.translation)
-        .collect();
     ready
         .into_iter()
-        .filter(|i| flames.iter().any(|p| volumes[*i].holds(*p)))
+        .filter(|i| {
+            let volume = &volumes[*i];
+            flames
+                .iter()
+                .any(|f| volume.holds(f.base) || volume.holds(f.tip))
+        })
         .collect()
 }
 

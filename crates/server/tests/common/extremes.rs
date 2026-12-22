@@ -168,8 +168,8 @@ fn samples(target: &mut impl Target, root: &Path) -> Vec<Components> {
         .into_iter()
         .chain(joints())
         .chain(liquids())
-        .chain(broken())
         .chain(gases())
+        .chain(broken())
         .collect();
     for sample in &extra {
         if let Err(e) = load(target.engine(), sample) {
@@ -263,29 +263,6 @@ fn liquids() -> impl Iterator<Item = Components> {
     .map(|sample| sample.as_object().unwrap().clone())
 }
 
-/// Un mur brisé, une caisse creuse en morceaux et un coussin.
-fn broken() -> impl Iterator<Item = Components> {
-    let at = json!({ "translation": [0, 1, 0] });
-    let whole = json!({ "box": { "half_extents": [1, 1, 0.1] } });
-    let rubble = |shell: Value| {
-        json!({ "shape": whole, "offset": [0, 0, 0], "pieces": 12, "origin": [0.1, 0.1, 0],
-            "seed": 3, "shell": shell, "anchors": "bottom", "strength": 1, "joint": 0.5,
-            "density": 2000, "friction": 0.6, "broken_at": 1, "tint": [1, 1, 1, 1],
-            "movable": true })
-    };
-    [
-        json!({ "Transform3d": at, "Rubble": rubble(json!(null)), "RubbleShards": { "loose": [
-            { "shard": 2, "position": [0, 2, 0], "rotation": [0, 0, 0, 1],
-              "velocity": [1, 0, 0], "spin": [0, 1, 0], "resting": false }], "gone": [3] } }),
-        json!({ "Transform3d": at, "Rubble": rubble(json!(0.02)) }),
-        json!({ "Transform3d": at, "RealMaterial": { "material": "flexible_foam" },
-            "SoftBody": { "shape": whole, "cells": 4, "young": 0.1, "poisson": 0.3,
-                "density": 40, "friction": 0.5, "damping": 0.2, "strength": 1, "pinned": false } }),
-    ]
-    .into_iter()
-    .map(|sample| sample.as_object().unwrap().clone())
-}
-
 /// Un réservoir qui fuit, sa fuite, un ballon, un vérin et une charge.
 fn gases() -> impl Iterator<Item = Components> {
     let at = json!({ "translation": [0, 1, 0] });
@@ -309,6 +286,29 @@ fn gases() -> impl Iterator<Item = Components> {
                 "flow": 0.001, "drive": 1 } }),
         json!({ "Transform3d": at, "GasVolume": { "size": [1, 1, 1],
             "contents": [{ "gas": "air", "mass": 5 }] }, "GasBlast": { "tnt": 1 } }),
+    ]
+    .into_iter()
+    .map(|sample| sample.as_object().unwrap().clone())
+}
+
+/// Un mur brisé, une caisse creuse en morceaux et un coussin.
+fn broken() -> impl Iterator<Item = Components> {
+    let at = json!({ "translation": [0, 1, 0] });
+    let whole = json!({ "box": { "half_extents": [1, 1, 0.1] } });
+    let rubble = |shell: Value| {
+        json!({ "shape": whole, "offset": [0, 0, 0], "pieces": 12, "origin": [0.1, 0.1, 0],
+            "seed": 3, "shell": shell, "anchors": "bottom", "strength": 1, "joint": 0.5,
+            "density": 2000, "friction": 0.6, "broken_at": 1, "tint": [1, 1, 1, 1],
+            "movable": true })
+    };
+    [
+        json!({ "Transform3d": at, "Rubble": rubble(json!(null)), "RubbleShards": { "loose": [
+            { "shard": 2, "position": [0, 2, 0], "rotation": [0, 0, 0, 1],
+              "velocity": [1, 0, 0], "spin": [0, 1, 0], "resting": false }], "gone": [3] } }),
+        json!({ "Transform3d": at, "Rubble": rubble(json!(0.02)) }),
+        json!({ "Transform3d": at, "RealMaterial": { "material": "flexible_foam" },
+            "SoftBody": { "shape": whole, "cells": 4, "young": 0.1, "poisson": 0.3,
+                "density": 40, "friction": 0.5, "damping": 0.2, "strength": 1, "pinned": false } }),
     ]
     .into_iter()
     .map(|sample| sample.as_object().unwrap().clone())

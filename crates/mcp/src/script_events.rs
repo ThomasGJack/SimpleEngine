@@ -13,7 +13,7 @@ use crate::dispatch::{Out, ToolContext, arg_str, json_text};
 use crate::tools::object;
 use crate::{Permission, ToolContent, ToolDef};
 
-const EVENTS: [&str; 20] = [
+const EVENTS: [&str; 22] = [
     "click",
     "enter",
     "exit",
@@ -25,6 +25,8 @@ const EVENTS: [&str; 20] = [
     "hurt",
     "fire",
     "fire_out",
+    "power",
+    "power_out",
     "break",
     "see",
     "lose",
@@ -47,7 +49,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "send_script_event",
-            description: "Provoque un événement de script, reçu au prochain tick (faire step ensuite). `event` : « click » (on_click de `id` ; `button` : left, right ou middle ; `other` = joueur), « enter » / « exit » (on_enter / on_exit de la zone `id` pour `other`), « contact » / « contact_end » (entre `id` et `other`), « anim_event » (événement d'animation `name` avec `data`, reçu par on_anim_event de `id`), « hurt » (on_hurt de `id`, blessé par `other` ; `data` = dégâts, sans toucher à sa vie), « break » (on_break de `id`, frappé par `other` ; `data` = point [x, y, z], sans le casser : pour le casser vraiment, destruction_hit), « burst » (on_burst de `id` ; `name` : explosion, burst ou implosion ; `data` : énergie en joules), « fire » / « fire_out » (on_fire de `id` ; `data` = position ; aucun vrai feu, voir heat_object), « player_join » / « player_leave » (`id` = joueur, `name` = son nom), « message » (abonnés `name` de l'entité `id`, avec `data`), « broadcast » (tous les abonnés à `name`). Pour essayer une vraie zone, déplacer plutôt l'entité avec set_component puis step.",
+            description: "Provoque un événement de script, reçu au prochain tick (faire step ensuite). `event` : « click » (on_click de `id` ; `button` : left, right ou middle ; `other` = joueur), « enter » / « exit » (on_enter / on_exit de la zone `id` pour `other`), « contact » / « contact_end » (entre `id` et `other`), « anim_event » (événement d'animation `name` avec `data`, reçu par on_anim_event de `id`), « hurt » (on_hurt de `id`, blessé par `other` ; `data` = dégâts, sans toucher à sa vie), « break » (on_break de `id`, frappé par `other` ; `data` = point [x, y, z], sans le casser : pour le casser vraiment, destruction_hit), « fire » / « fire_out » (on_fire de `id` ; `data` = position ; aucun vrai feu, voir heat_object), « power » / « power_out » (on_power de `id`, sans toucher au circuit : pour couper vraiment, electric_device), « burst » (on_burst de `id` ; `name` : explosion, burst ou implosion ; `data` : énergie en joules), « player_join » / « player_leave » (`id` = joueur, `name` = son nom), « message » (abonnés `name` de l'entité `id`, avec `data`), « broadcast » (tous les abonnés à `name`). Pour essayer une vraie zone, déplacer plutôt l'entité avec set_component puis step.",
             schema: object(
                 json!({
                     "event": { "type": "string", "enum": EVENTS },
@@ -235,6 +237,11 @@ impl ToolContext<'_> {
                     None => [0.0; 3],
                 },
                 power: 0.0,
+            },
+            "power" | "power_out" => Signal::Power {
+                entity: need(id, "id")?,
+                on: event == "power",
+                fault: None,
             },
             "player_join" | "player_leave" => Signal::Player {
                 player: need(id, "id")?,

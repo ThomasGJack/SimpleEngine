@@ -5,7 +5,7 @@ use se_matter::{GAS_CONSTANT, GasMix, GasState, Library};
 use crate::flow::{Jet, Upstream, exchange, gas_flow};
 
 /// Échange de chaleur d'une paroi avec l'air des deux côtés (W/(m².K)) : 8 dedans, 23 dehors.
-const WALL_EXCHANGE: f64 = 5.9;
+pub(crate) const WALL_EXCHANGE: f64 = 5.9;
 /// Part de l'écart de pression rattrapée au plus en un sous-pas : l'équilibre n'est jamais
 /// dépassé, quel que soit le débit.
 const APPROACH: f64 = 0.5;

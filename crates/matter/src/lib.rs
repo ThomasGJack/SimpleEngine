@@ -32,8 +32,10 @@
 //!
 //! - [`Library::gas`], [`GasMix::state`] : pression d'un mélange réel et part condensée ;
 //! - [`GasMix::burn`] : combustion à volume constant.
+//!
 //! ## Chaleur et feu (phase 154)
 //!
+//! - [`Library::conductor`] : résistivité, effet de la température, aimantation ;
 //! - [`Library::thermal`] : chaleur massique, conductivité, changements d'état et combustion ;
 //! - [`Thermal::strength`] : résistance qui reste à chaud ; [`blackbody`] : couleur du métal rouge.
 //!
@@ -43,6 +45,7 @@
 mod appearance;
 mod authoring;
 mod contact;
+mod electric;
 mod element;
 mod error;
 mod finish;
@@ -63,6 +66,7 @@ pub use authoring::{CustomMaterial, describe_element, describe_material};
 pub use contact::{
     Contact, FrictionPair, PhysicsProfile, ReboundPair, Surface, impact_restitution,
 };
+pub use electric::{CONDUCTS, Conductor, electrode};
 pub use element::{Element, State};
 pub use error::MatterError;
 pub use finish::Finish;

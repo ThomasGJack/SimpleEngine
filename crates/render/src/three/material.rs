@@ -174,11 +174,11 @@ pub struct MaterialOverride {
     pub keep_model_color: bool,
     /// Couches empilées de bas en haut (phase 74) ; `None` = emplacement vide.
     pub layers: [Option<SurfaceLayer>; MAX_SURFACE_LAYERS],
+    /// Objet chaud ou brûlé (phase 154).
+    pub heat: Option<HeatLook>,
     /// Phase 121 : surface d'une lampe (panneau, tube) dont une [`crate::PointLight`] calcule déjà
     /// la lumière ; elle n'éclaire que du côté de ses normales.
     pub lamp: bool,
-    /// Objet chaud ou brûlé (phase 154).
-    pub heat: Option<HeatLook>,
 }
 
 /// Points de mesure d'un [`HeatLook`].
@@ -251,8 +251,8 @@ impl Default for MaterialOverride {
             npr_amount: 1.0,
             keep_model_color: false,
             layers: [None; MAX_SURFACE_LAYERS],
-            lamp: false,
             heat: None,
+            lamp: false,
         }
     }
 }
