@@ -155,7 +155,10 @@ pub fn build_web(options: &WebBuildOptions) -> Result<WebBuildReport, BuildError
     let assets = match &project {
         Some((path, file)) => {
             let dir = path.parent().unwrap_or_else(|| Path::new("."));
-            copy_web_assets(&file.assets_dir(dir), &options.out.join("assets"))?
+            let (src, dst) = (file.assets_dir(dir), options.out.join("assets"));
+            let count = copy_web_assets(&src, &dst)?;
+            write_ui_files(&src, &dst)?;
+            count
         }
         None => 0,
     };
@@ -182,8 +185,49 @@ pub fn build_web(options: &WebBuildOptions) -> Result<WebBuildReport, BuildError
     Ok(report)
 }
 
-/// Extensions téléchargées par le navigateur : images, modèles 3D, terrains et sons.
-pub const WEB_ASSET_EXTENSIONS: [&str; 6] = ["png", "glb", "seterrain", "serelief", "ogg", "wav"];
+/// Extensions téléchargées par le navigateur : images, modèles 3D, terrains, sons, écrans et
+/// polices.
+pub const WEB_ASSET_EXTENSIONS: [&str; 8] = [
+    "png",
+    "glb",
+    "seterrain",
+    "serelief",
+    "ogg",
+    "wav",
+    "seui",
+    "ttf",
+];
+
+/// Ce que l'interface demande en plus : la liste des écrans (une page ne lit pas un dossier), le
+/// thème, l'accessibilité et les polices du moteur que le projet n'a pas. Le navigateur ne
+/// télécharge que ce qu'il montre.
+///
+/// # Errors
+/// Écriture impossible.
+fn write_ui_files(src: &Path, dst: &Path) -> Result<(), BuildError> {
+    let list = se_ui::ScreenList::of(src);
+    let write = |file: &str, content: &[u8]| {
+        let path = dst.join(file);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| BuildError::io(parent, &e))?;
+        }
+        std::fs::write(&path, content).map_err(|e| BuildError::io(&path, &e))
+    };
+    for file in list.theme.iter().chain(&list.accessibility) {
+        let from = src.join(file);
+        let content = std::fs::read(&from).map_err(|e| BuildError::io(&from, &e))?;
+        write(file, &content)?;
+    }
+    for (file, content) in se_ui::engine_fonts() {
+        if !src.join(file).is_file() {
+            write(file, content)?;
+        }
+    }
+    write(
+        se_ui::SCREEN_LIST_FILE,
+        serde_json::json!(list).to_string().as_bytes(),
+    )
+}
 
 /// Adresse mise dans la page quand aucune n'est donnée : le serveur du projet (`.seserver` dont
 /// la section `[web]` est ouverte), sur la machine qui sert la page (`{host}`, rempli par
@@ -399,6 +443,22 @@ mod tests {
         std::fs::write(&config, both).unwrap();
         assert!(project_server(&dir).unwrap().ends_with("ws_socket=2"));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_page_gets_its_screens_and_their_fonts() {
+        let root = std::env::temp_dir().join(format!("se_web_ecrans_{}", std::process::id()));
+        let (src, dst) = (root.join("src"), root.join("dst"));
+        std::fs::create_dir_all(src.join("ui")).unwrap();
+        std::fs::create_dir_all(&dst).unwrap();
+        std::fs::write(src.join("ui/hud.seui"), "{}").unwrap();
+        write_ui_files(&src, &dst).unwrap();
+        let list = std::fs::read_to_string(dst.join(se_ui::SCREEN_LIST_FILE)).unwrap();
+        assert!(list.contains("hud.seui"), "{list}");
+        for (file, _) in se_ui::engine_fonts() {
+            assert!(dst.join(file).is_file(), "{file}");
+        }
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

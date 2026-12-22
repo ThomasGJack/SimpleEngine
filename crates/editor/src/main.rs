@@ -17,6 +17,9 @@
 //! (créée au besoin, jeton aléatoire) : la même par l'accueil, un double-clic sur un `.seproj`
 //! ou `--project`, sinon une IA déjà branchée serait refusée. `--mcp-config FICHIER` en
 //! désigne une autre. Le serveur démarre si elle l'active.
+//! `--mcp-lien CLIENT` : pas de fenêtre ; relie un logiciel d'IA à l'éditeur ouvert, par l'entrée
+//! et la sortie standard (`se_mcp::link`, menu Aide > Brancher une IA). Avec `--mcp-dossier D`
+//! (dossier de liaison) et `--mcp-tous-les-outils`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -685,12 +688,56 @@ impl ApplicationHandler for App {
     }
 }
 
+/// Options de `--mcp-lien`.
+struct Link {
+    client: String,
+    dir: PathBuf,
+    short: bool,
+    discreet: bool,
+}
+
+/// `editor --mcp-lien CLIENT` : lancé par un logiciel d'IA, sans fenêtre.
+fn link_options(args: impl Iterator<Item = String>) -> Option<Link> {
+    use editor::guides::software::{ALL_TOOLS_ARG, DIR_ARG, DISCREET_ARG, LINK_ARG};
+    let mut args = args.peekable();
+    args.next_if(|a| a == LINK_ARG)?;
+    let mut link = Link {
+        client: args.next().unwrap_or_default(),
+        dir: PathBuf::new(),
+        short: true,
+        discreet: false,
+    };
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            DIR_ARG => link.dir = args.next().unwrap_or_default().into(),
+            ALL_TOOLS_ARG => link.short = false,
+            DISCREET_ARG => link.discreet = true,
+            _ => {}
+        }
+    }
+    if link.dir.as_os_str().is_empty() {
+        link.dir = se_starter::data_dir();
+    }
+    Some(link)
+}
+
 fn main() -> Result<()> {
     se_debug::crash::install(
         "editor",
         se_core::ENGINE_VERSION,
         &se_debug::crash::default_dir("editor"),
     );
+    if let Some(link) = link_options(std::env::args().skip(1)) {
+        // La sortie standard est réservée aux échanges avec le logiciel d'IA.
+        return se_mcp::link::serve(
+            &link.client,
+            &link.dir,
+            link.short,
+            link.discreet,
+            editor::mcp_tools::editor_tool_defs(),
+        )
+        .map_err(|e| anyhow::anyhow!(e));
+    }
     let options = Options::parse()?;
     // Lancement chronométré : c'est un essai automatique, personne ne fermerait la fenêtre.
     let automatic = options.seconds.is_some();
@@ -705,6 +752,8 @@ fn main() -> Result<()> {
 
 fn run(options: Options) -> Result<()> {
     let (mut state, welcome) = open_state(&options, &se_starter::data_dir())?;
+    state.link_dir = se_starter::data_dir();
+    state.machine = editor::guides::software::Machine::current();
     if state.mcp_config.enabled {
         state.start_mcp();
         if let (Some(url), Some(client)) = (state.mcp_url(), state.mcp_config.clients.first()) {

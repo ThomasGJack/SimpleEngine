@@ -67,6 +67,9 @@ struct Loaded {
     last_error: Option<String>,
 }
 
+/// Début d'un chemin de script écrit depuis les assets.
+const SCRIPTS_PREFIX: &str = "scripts/";
+
 /// Filtre de chargement : `Err(raison)` refuse le script (voir [`ScriptHost::set_load_filter`]).
 pub type LoadFilter = Box<dyn Fn(&str) -> Result<(), String> + Send>;
 
@@ -319,7 +322,7 @@ impl ScriptHost {
             return message;
         }
         let (file, line, _) = crate::log::split_location(&message, "");
-        let source = std::fs::read_to_string(self.folder_of(&file).join(&file)).unwrap_or_default();
+        let source = std::fs::read_to_string(self.script_file(&file)).unwrap_or_default();
         let text = line
             .and_then(|n| source.lines().nth((n as usize).saturating_sub(1)))
             .unwrap_or_default();
@@ -794,7 +797,7 @@ impl ScriptHost {
         let mut ok = 0;
         let mut errors = Vec::new();
         for name in names {
-            let path = se_core::asset_path(self.folder_of(name), name);
+            let path = self.script_file(name);
             match std::fs::read_to_string(&path) {
                 Ok(source) => match self.bytecode.get_or_compile(&source, options) {
                     Ok(_) => ok += 1,
@@ -1020,7 +1023,7 @@ impl ScriptHost {
             self.failed.insert(name.to_owned(), message.to_string());
             return Err(message);
         }
-        let path = se_core::asset_path(self.folder_of(name), name);
+        let path = self.script_file(name);
         let result = std::fs::read_to_string(&path)
             .map_err(|e| ScriptError::Io {
                 path: path.display().to_string(),
@@ -1074,17 +1077,20 @@ impl ScriptHost {
             let Some(rel) = folders.iter().find_map(|f| path.strip_prefix(f).ok()) else {
                 continue;
             };
-            let name = rel.to_string_lossy().replace('\\', "/");
-            if !self.scripts.contains_key(&name) && !self.failed.contains_key(&name) {
-                continue; // script pas (encore) utilisé
-            }
-            // Un éditeur peut signaler plusieurs événements : on ne recharge que si le texte
-            // a vraiment changé.
-            let unchanged = std::fs::read_to_string(&path)
-                .ok()
-                .is_some_and(|s| self.scripts.get(&name).is_some_and(|l| l.source == s));
-            if !unchanged && self.reload(&name).is_ok() {
-                reloaded.push(name);
+            let short = rel.to_string_lossy().replace('\\', "/");
+            let long = format!("{SCRIPTS_PREFIX}{short}");
+            for name in [short, long] {
+                if !self.scripts.contains_key(&name) && !self.failed.contains_key(&name) {
+                    continue; // script pas (encore) utilisé
+                }
+                // Un éditeur peut signaler plusieurs événements : on ne recharge que si le
+                // texte a vraiment changé.
+                let unchanged = std::fs::read_to_string(&path)
+                    .ok()
+                    .is_some_and(|s| self.scripts.get(&name).is_some_and(|l| l.source == s));
+                if !unchanged && self.reload(&name).is_ok() {
+                    reloaded.push(name);
+                }
             }
         }
         reloaded
@@ -1719,11 +1725,26 @@ impl ScriptHost {
         self.debug.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Fichier du script `name`. Un chemin écrit depuis les assets, comme ceux des modèles
+    /// (« scripts/porte.luau » au lieu de « porte.luau »), désigne le même fichier.
+    fn script_file(&self, name: &str) -> PathBuf {
+        let path = se_core::asset_path(self.folder_of(name), name);
+        if let Some(short) = name.strip_prefix(SCRIPTS_PREFIX)
+            && !path.exists()
+        {
+            let folder = self.folder_of(short);
+            if folder.file_name().is_some_and(|n| n == "scripts") {
+                return se_core::asset_path(folder, short);
+            }
+        }
+        path
+    }
+
     fn read_source(&self, name: &str) -> Result<String, ScriptError> {
         if let Some(loaded) = self.scripts.get(name) {
             return Ok(loaded.source.clone());
         }
-        let path = se_core::asset_path(self.folder_of(name), name);
+        let path = self.script_file(name);
         std::fs::read_to_string(&path).map_err(|e| ScriptError::Io {
             path: path.display().to_string(),
             message: e.to_string(),
@@ -1952,6 +1973,14 @@ pub fn run_scripts(world: &mut World) {
     se_core::non_send_scope(world, |world, host: &mut ScriptHost| {
         host.run_tick(world, dt);
     });
+}
+
+/// Donne à l'hôte de scripts du monde tous les composants de `registry`. À appeler une fois le
+/// moteur monté : ceux enregistrés après la création de l'hôte lui seraient inconnus.
+pub fn share_registry(world: &mut World, registry: &ComponentRegistry) {
+    if let Some(mut host) = world.get_non_send_mut::<ScriptHost>() {
+        host.registry = registry.clone();
+    }
 }
 
 /// Branche les scripts sur les parties rejouables (phase 111) : actions d'`input.toml` de chaque

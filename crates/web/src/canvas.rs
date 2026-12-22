@@ -19,9 +19,10 @@ use glam::{DVec3, Vec2, Vec3};
 use se_ecs::SpriteFilter;
 use se_render::{
     AnimationPose, Camera2d, Camera3d, DirectionalLight, Frame3d, GpuContext, ImageData, ModelData,
-    ModelId, ModelInstance, PostSettings, Quality, Renderer3d, Sprite, SpriteRenderer,
+    ModelId, ModelInstance, PostSettings, Quality, RenderError, Renderer3d, Sprite, SpriteRenderer,
     TextureFilter, TextureId,
 };
+use se_ui::{TextureLoader, UiFlow, UiRenderer};
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
 
@@ -217,6 +218,22 @@ pub struct RenderReport {
     pub errors: Vec<String>,
 }
 
+/// Textures des textes et des images de l'interface, dans le moteur de sprites de la page.
+struct UiTextures<'a> {
+    gpu: &'a GpuContext,
+    sprites: &'a mut SpriteRenderer,
+}
+
+impl TextureLoader for UiTextures<'_> {
+    fn load_texture(&mut self, image: &ImageData) -> Result<TextureId, RenderError> {
+        self.sprites.load_texture(self.gpu, image)
+    }
+
+    fn replace_texture(&mut self, id: TextureId, image: &ImageData) -> Result<(), RenderError> {
+        self.sprites.replace_texture(self.gpu, id, image)
+    }
+}
+
 /// Rendu de la page.
 pub struct Renderer {
     gpu: GpuContext,
@@ -228,6 +245,9 @@ pub struct Renderer {
     /// Carte graphique, telle que le navigateur la nomme (souvent vide).
     pub adapter: String,
     sprites: SpriteRenderer,
+    ui: UiRenderer,
+    /// Images des écrans qui se téléchargent.
+    ui_images: Vec<String>,
     /// Créé au premier monde 3D ; `Err` si le GPU ne le permet pas (WebGL2).
     three: Option<Result<Renderer3d, String>>,
     assets: Assets,
@@ -421,6 +441,8 @@ impl Renderer {
             canvas,
             backend,
             sprites,
+            ui: UiRenderer::remote(),
+            ui_images: Vec::new(),
             adapter: adapter_name,
             three: None,
             assets: Assets::new(assets),
@@ -591,14 +613,47 @@ impl Renderer {
         (self.config.width, self.config.height)
     }
 
+    /// Taille de l'image dans la page (px CSS).
+    #[must_use]
+    pub fn page_size(&self) -> Vec2 {
+        let (w, h) = (self.canvas.client_width(), self.canvas.client_height());
+        Vec2::new(w.max(1) as f32, h.max(1) as f32)
+    }
+
     /// La carte est en 3D et ce navigateur ne sait pas la dessiner.
     #[must_use]
     pub fn lacks_3d(&self) -> bool {
         matches!(self.three, Some(Err(_)))
     }
 
-    /// Dessine une image. `dt` : secondes depuis la précédente.
-    pub fn draw(&mut self, scene: &WebScene, dt: f32) {
+    /// Sprites des écrans ouverts, vus par `camera`.
+    fn ui_sprites(&mut self, flow: &UiFlow, camera: &Camera2d) -> Vec<Sprite> {
+        let size = (self.config.width, self.config.height);
+        self.ui_images.extend(self.ui.wanted_images());
+        let (assets, ui) = (&mut self.assets, &mut self.ui);
+        self.ui_images.retain(|path| match assets.image(path) {
+            Some((texture, size)) => {
+                ui.give_image(path, texture, size);
+                false
+            }
+            None => !matches!(assets.images.get(path), Some(Slot::Failed)),
+        });
+        let mut textures = UiTextures {
+            gpu: &self.gpu,
+            sprites: &mut self.sprites,
+        };
+        match ui.sprites_layers(&mut textures, &flow.visible(), camera, size) {
+            Ok(sprites) => sprites,
+            Err(e) => {
+                self.error(format!("interface : {e}"));
+                Vec::new()
+            }
+        }
+    }
+
+    /// Dessine une image. `dt` : secondes depuis la précédente ; `screens` : écrans du jeu,
+    /// par-dessus la partie.
+    pub fn draw(&mut self, scene: &WebScene, dt: f32, screens: Option<&UiFlow>) {
         self.fit_canvas();
         self.receive_assets();
         if scene.is_3d && self.three.is_none() {
@@ -638,8 +693,20 @@ impl Renderer {
         let scene_3d = scene.is_3d && matches!(self.three, Some(Ok(_)));
         let result = if scene_3d {
             self.draw_3d(scene, dt, &mut encoder, &target, size)
+                .and_then(|()| {
+                    let camera = Camera2d::new(Vec2::ZERO, VIEW_HEIGHT);
+                    let sprites = screens
+                        .map(|flow| self.ui_sprites(flow, &camera))
+                        .unwrap_or_default();
+                    if sprites.is_empty() {
+                        return Ok(());
+                    }
+                    self.sprites
+                        .draw_over(&self.gpu, &mut encoder, &target, size, &camera, &sprites)
+                        .map_err(|e| e.to_string())
+                })
         } else {
-            self.draw_2d(scene, &mut encoder, &target, size)
+            self.draw_2d(scene, &mut encoder, &target, size, screens)
         };
         if let Err(e) = result {
             self.error(e);
@@ -737,6 +804,7 @@ impl Renderer {
         encoder: &mut wgpu::CommandEncoder,
         target: &wgpu::TextureView,
         size: (u32, u32),
+        screens: Option<&UiFlow>,
     ) -> Result<(), String> {
         let mut report = RenderReport {
             mode: "2d",
@@ -784,6 +852,9 @@ impl Renderer {
             }
         }
         self.report = report;
+        if let Some(flow) = screens {
+            sprites.extend(self.ui_sprites(flow, &camera));
+        }
         self.sprites
             .draw(&self.gpu, encoder, target, size, &camera, &sprites)
             .map_err(|e| e.to_string())

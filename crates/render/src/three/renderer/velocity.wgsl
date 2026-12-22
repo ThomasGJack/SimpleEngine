@@ -1,6 +1,6 @@
 // Vitesse des objets (phase 124) : pour chaque pixel d'un objet qui bouge, l'écart (en UV)
 // entre l'endroit où la caméra seule le placerait à l'image précédente et celui où il était
-// vraiment. Zéro partout ailleurs : le décor suit la caméra, par reprojection.
+// vraiment, et en z l'écart de profondeur (m). Zéro partout ailleurs : le décor suit la caméra, par reprojection.
 
 struct Params {
     // Projection : x = P[2][2], y = P[3][2], z : 1 = perspective.
@@ -72,7 +72,7 @@ fn displacement(still: vec3<f32>, past: vec3<f32>) -> vec4<f32> {
         return vec4<f32>(0.0);
     }
     let d = still.xy / still.z - past.xy / past.z;
-    return vec4<f32>(d.x * 0.5, -d.y * 0.5, 0.0, 0.0);
+    return vec4<f32>(d.x * 0.5, -d.y * 0.5, still.z - past.z, 0.0);
 }
 
 fn transform(in: Instance, now: vec4<f32>, before: vec4<f32>) -> Out {

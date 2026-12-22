@@ -82,7 +82,7 @@ fn report(n: u32) -> CrashReport {
         message: format!("coffre {n} introuvable dans /home/marie/jeu"),
         location: Some("crates/jeu/src/coffre.rs:42:18".into()),
         backtrace: "   0: mon_jeu::ouvrir\n             at /home/marie/jeu/crates/jeu/src/coffre.rs:42:18\n".into(),
-        recent_logs: vec!["Marie : mon mot de passe est 1234".into()],
+        recent_logs: vec!["Marie : mon mot de passe est tournesol".into()],
         scene: Some("/home/marie/jeu/scenes/cave.sescene".into()),
         game: Some("coffres".into()),
     }
@@ -124,7 +124,7 @@ fn a_hundred_crashes_from_ten_players_make_one_card() {
         .unwrap();
     assert_eq!(full["scenes"]["cave.sescene"], 100);
     let files = std::fs::read_to_string(bench.dir.join("serveur/coffres/plantages.json")).unwrap();
-    for private in ["marie", "Marie", "1234"] {
+    for private in ["marie", "Marie", "tournesol"] {
         assert!(!files.contains(private), "« {private} » envoyé");
     }
 }

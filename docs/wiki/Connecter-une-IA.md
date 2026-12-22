@@ -1,10 +1,112 @@
 # Connecter une IA
 
-À la fin de cette page, ton assistant (Claude Code, Claude Desktop ou un autre) pilote l'éditeur : il crée des objets, écrit des scripts, lance le jeu et regarde le résultat.
+À la fin de cette page, ton IA travaille dans l'éditeur avec toi : tu lui parles, elle place les objets, écrit les scripts et essaie le jeu. Tout ce qu'elle fait s'annule.
 
-Le lien se fait par **MCP** (Model Context Protocol), un protocole ouvert qui permet à une IA d'utiliser les outils d'un programme. SimpleEngine contient déjà le serveur MCP ; il démarre avec l'éditeur.
+L'éditeur contient le même guide, qui fait presque tout à ta place : menu **Aide > Brancher une IA**, ou l'étiquette **Brancher une IA** en haut à droite.
 
-## L'essentiel
+La connexion reste sur ton ordinateur : ni ton réseau ni Internet ne peuvent joindre l'éditeur. Ton IA envoie ce qu'elle lit à son service habituel, sauf si elle tourne chez toi, comme avec LM Studio.
+
+## 1. Choisis ton logiciel
+
+L'éditeur cherche ces logiciels sur ton ordinateur et dit lesquels sont installés.
+
+| Logiciel | Pour qui |
+|---|---|
+| Claude Desktop | L'application Claude. Le plus simple pour débuter. |
+| Claude Code | Claude dans un terminal ou un éditeur de code. |
+| Codex | L'agent d'OpenAI : application, terminal, extension. |
+| Gemini CLI | Gemini, de Google, dans un terminal. |
+| Cursor | L'éditeur de code avec une IA intégrée. |
+| VS Code | L'éditeur de code, avec Copilot en mode agent. |
+| LM Studio | Une IA qui tourne sur ton ordinateur. |
+| Autre logiciel | Tout logiciel compatible MCP, le protocole ouvert qui permet à une IA d'utiliser un programme. |
+
+## 2. Accepte le branchement
+
+L'assistant montre le texte exact qu'il va ajouter aux réglages du logiciel, et dans quel fichier. Rien n'est écrit avant que tu coches **J'accepte ce changement** et que tu cliques sur **Brancher**. Le reste du fichier ne change pas, et une copie de l'ancien est gardée à côté, avec `avant-simpleengine` dans son nom.
+
+<p align="center"><img src="https://raw.githubusercontent.com/ThomasGJack/SimpleEngine/main/docs/wiki/images/brancher-une-ia.jpg" alt="Fenêtre Brancher une IA : la commande montrée, la case pour accepter et le bouton Brancher" width="720"></p>
+
+Tu préfères le faire à la main ? Clique sur **Copier et autoriser**, puis colle le texte dans ce fichier :
+
+| Logiciel | Où coller |
+|---|---|
+| Claude Desktop | **Settings > Developer > Edit Config**, fichier `claude_desktop_config.json` |
+| Claude Code | un terminal : c'est une commande, à valider avec Entrée |
+| Codex | `~/.codex/config.toml` |
+| Gemini CLI | `~/.gemini/settings.json` |
+| Cursor | `~/.cursor/mcp.json` |
+| VS Code | palette de commandes, **MCP: Open User Configuration** |
+| LM Studio | onglet **Program**, **Install > Edit mcp.json** |
+
+Le texte copié depuis l'éditeur contient déjà le bon chemin. Il ressemble à ceci :
+
+```json
+{
+  "mcpServers": {
+    "simpleengine": {
+      "command": "C:\\Program Files\\SimpleEngine\\editor.exe",
+      "args": ["--mcp-lien", "claude-desktop"]
+    }
+  }
+}
+```
+
+Il ne contient aucun mot de passe : tu peux le montrer sans risque.
+
+## 3. Vérifie que ça marche
+
+Clique sur **Essayer la connexion**. L'éditeur lance le branchement comme le fera ton logiciel, et se pose une vraie question. En cas d'échec, il dit pourquoi et quoi faire.
+
+## 4. Ouvre ton logiciel et parle-lui
+
+| Logiciel | À faire une fois branché |
+|---|---|
+| Claude Desktop | Quitte complètement Claude (sous Windows, clic droit sur son icône près de l'horloge, puis Quitter), et rouvre-le. |
+| Claude Code | Ouvre une nouvelle conversation dans Claude Code. La commande /mcp doit afficher simpleengine. |
+| Codex | Ferme Codex et rouvre-le. Dans le terminal, « codex mcp list » doit afficher simpleengine. |
+| Gemini CLI | Relance Gemini. La commande /mcp doit afficher simpleengine. S'il reste déconnecté, Gemini demande d'abord de faire confiance au dossier : gemini trust. |
+| VS Code | Ouvre le chat, choisis le mode Agent, puis accepte de démarrer simpleengine si VS Code le demande. |
+| Cursor | Ferme Cursor et rouvre-le. Dans ses réglages, simpleengine doit être activé dans la liste des serveurs MCP. |
+| LM Studio | Dans LM Studio, active mcp/simpleengine pour ta conversation. Choisis un modèle qui sait utiliser des outils. |
+| Autre logiciel | Colle ce texte dans les réglages MCP du logiciel (transport stdio), puis relance-le. |
+
+Puis envoie-lui cette première phrase :
+
+> Avec SimpleEngine, regarde la scène ouverte dans l'éditeur, ajoute trois plateformes que le héros peut atteindre en sautant, puis montre-moi une capture.
+
+Les objets apparaissent dans la vue pendant qu'elle travaille. Le panneau **Journal IA** garde la liste de tout ce qu'elle a fait, et Ctrl+Z l'annule.
+
+Pour t'entraîner, l'éditeur a un parcours guidé : **Aide > Apprendre et chercher de l'aide**, puis **Créer en parlant à une IA**.
+
+## Ça ne marche pas ?
+
+| Ce que tu vois | Quoi faire |
+|---|---|
+| Mon IA dit qu'elle ne voit pas SimpleEngine | Le logiciel lit ses réglages à son démarrage. Ferme-le complètement et rouvre-le. Commence ensuite une nouvelle conversation. |
+| Mon IA dit que l'éditeur est fermé | Ouvre SimpleEngine et un projet, puis redemande. L'IA travaille dans l'éditeur ouvert. |
+| Mon IA dit que l'accès est refusé | Ce logiciel n'est plus autorisé. Rouvre cette fenêtre, choisis-le et refais le branchement. |
+| Ça marchait, et plus depuis une mise à jour | SimpleEngine a pu changer de dossier. La liste des logiciels affiche « À refaire » : rebranche-le. |
+| Mon IA s'arrête ou mélange tout | Demande une seule chose à la fois. Avec une IA qui tourne sur ton ordinateur, choisis un modèle qui sait utiliser des outils et donne-lui plus de contexte. |
+| Le résultat ne me plaît pas | Dans l'éditeur, Ctrl+Z annule ce que l'IA vient de faire, action par action. |
+
+Si rien n'y fait, vois [Ça ne marche pas](Ca-ne-marche-pas).
+
+## Retirer l'accès
+
+Rouvre l'assistant, choisis le logiciel et clique sur **Débrancher**. Il perd l'accès tout de suite. Pour couper toutes les IA d'un coup : **Paramètres > IA (MCP)**, décoche **Serveur MCP activé**, puis **Enregistrer et appliquer**.
+
+## Pour aller plus loin
+
+Le reste de cette page s'adresse à ceux qui veulent régler la connexion eux-mêmes.
+
+### Comment ça marche
+
+Le logiciel d'IA lance l'éditeur avec `--mcp-lien`, sans fenêtre, et lui parle par son entrée et sa sortie texte (transport stdio). Ce petit programme trouve l'éditeur ouvert et lui transmet les demandes sur `127.0.0.1`. Il lit lui-même son autorisation dans le fichier `mcp.toml` de ton dossier personnel, que toi seul peux ouvrir. Il suit l'éditeur quel que soit le projet et le port.
+
+La plupart des logiciels reçoivent une trentaine d'outils essentiels, plus `tool_help` et `use_tool` pour atteindre tous les autres. Ajoute `--mcp-tous-les-outils` aux arguments pour tout lister d'un coup, comme pour Claude Code.
+
+### Se connecter en HTTP
 
 | | Valeur |
 |---|---|
@@ -13,19 +115,7 @@ Le lien se fait par **MCP** (Model Context Protocol), un protocole ouvert qui pe
 | Authentification | en-tête `Authorization: Bearer JETON` |
 | Réglages | éditeur, menu **Paramètres > IA (MCP)…** |
 
-`127.0.0.1` désigne ton propre ordinateur : le serveur n'est joignable ni depuis ton réseau, ni depuis Internet.
-
-## 1. Vérifier que le serveur tourne
-
-Lance l'éditeur. En haut à droite, l'étiquette indique **MCP actif · port 7878**. Clique dessus pour ouvrir les réglages.
-
-Si elle dit **MCP arrêté**, coche **Serveur MCP activé**, puis clique sur **Enregistrer et appliquer**.
-
-## 2. Récupérer le jeton
-
-Le jeton est un mot de passe de 64 caractères, créé au hasard au premier lancement. Dans la fenêtre des réglages, section **Clients autorisés**, clique sur **Copier** à côté de **Jeton**.
-
-Il est rangé dans un fichier `mcp.toml`, dont le chemin est écrit en bas de la même fenêtre. C'est le même pour tous tes projets, que tu les ouvres par l'écran d'accueil ou par un double-clic :
+Le jeton est un mot de passe de 64 caractères : dans les réglages, section **Clients autorisés**, clique sur **Copier**. Il est rangé dans un fichier `mcp.toml`, le même pour tous tes projets, que tu les ouvres par l'écran d'accueil ou par un double-clic :
 
 | Système | Fichier |
 |---|---|
@@ -33,114 +123,14 @@ Il est rangé dans un fichier `mcp.toml`, dont le chemin est écrit en bas de la
 | Linux | `~/.local/share/simpleengine/editeur/mcp.toml` |
 | macOS | `~/Library/Application Support/SimpleEngine/editeur/mcp.toml` |
 
-Tu branches donc ton assistant une seule fois. Pour donner à un éditeur sa propre configuration, lance-le avec `--mcp-config FICHIER`. Un ancien fichier `<projet>/.simpleengine/mcp.toml` n'est plus lu par l'éditeur.
+Pour donner à un éditeur sa propre configuration, lance-le avec `--mcp-config FICHIER`. Un ancien fichier `<projet>/.simpleengine/mcp.toml` n'est plus lu par l'éditeur.
 
 > [!WARNING]
 > Ne publie jamais `mcp.toml`. Les projets créés par l'éditeur ont un `.gitignore` qui écarte le dossier `.simpleengine/`. En cas de fuite, clique sur **Régénérer**, puis sur **Enregistrer et appliquer**.
 
-## 3. Configurer ton assistant
-
-### Claude Code
-
-Dans les réglages de l'éditeur, section **Copier la config**, clique sur **Claude Code**, puis colle la commande dans un terminal :
-
-```bash
-claude mcp add --transport http simpleengine http://127.0.0.1:7878/mcp --header "Authorization: Bearer JETON"
-```
-
-Cette commande n'enregistre SimpleEngine que pour le dossier où tu la lances. Pour l'avoir dans tous tes dossiers, ajoute `--scope user` :
-
-```bash
-claude mcp add --transport http --scope user simpleengine http://127.0.0.1:7878/mcp --header "Authorization: Bearer JETON"
-```
-
-Pour partager la configuration avec une équipe, écris un fichier `.mcp.json` à la racine du projet. Le jeton vient d'une variable d'environnement, dont tu choisis le nom, pour ne pas finir dans Git :
-
-```json
-{
-  "mcpServers": {
-    "simpleengine": {
-      "type": "http",
-      "url": "http://127.0.0.1:7878/mcp",
-      "headers": { "Authorization": "Bearer ${SIMPLEENGINE_TOKEN}" }
-    }
-  }
-}
-```
-
-### Claude Desktop
-
-Son fichier de configuration lance des programmes locaux et leur parle par **stdio**, c'est-à-dire par leur entrée et leur sortie texte. Le programme libre [mcp-remote](https://github.com/geelen/mcp-remote) fait le pont avec l'adresse HTTP de l'éditeur. Il demande [Node.js](https://nodejs.org/) 18 ou plus récent.
-
-1. Dans Claude Desktop, ouvre **Settings > Developer > Edit Config**. Le fichier s'appelle `claude_desktop_config.json`.
-2. Ajoute `simpleengine` en remplaçant `JETON` :
-
-```json
-{
-  "mcpServers": {
-    "simpleengine": {
-      "command": "npx",
-      "args": [
-        "-y",
-        "mcp-remote",
-        "http://127.0.0.1:7878/mcp",
-        "--transport",
-        "http-only",
-        "--header",
-        "Authorization:${SE_AUTH}"
-      ],
-      "env": { "SE_AUTH": "Bearer JETON" }
-    }
-  }
-}
-```
-
-3. Lance l'éditeur, puis quitte complètement Claude Desktop et rouvre-le.
-
-N'ajoute pas d'espace après `Authorization:` : sous Windows, Claude Desktop coupe les arguments qui contiennent des espaces. C'est pour cela que la valeur est dans `env`.
-
 Un connecteur ajouté sur le site claude.ai ne convient pas : il part des serveurs d'Anthropic, qui ne peuvent pas joindre ton ordinateur.
 
-### Codex et LM Studio
-
-Les boutons **Codex** et **LM Studio** de la section **Copier la config** copient le texte prêt à coller.
-
-Pour Codex, dans `~/.codex/config.toml` :
-
-```toml
-[mcp_servers.simpleengine]
-url = "http://127.0.0.1:7878/mcp"
-http_headers = { Authorization = "Bearer JETON" }
-```
-
-Pour LM Studio, dans `mcp.json` :
-
-```json
-{
-  "mcpServers": {
-    "simpleengine": {
-      "url": "http://127.0.0.1:7878/mcp",
-      "headers": { "Authorization": "Bearer JETON" }
-    }
-  }
-}
-```
-
-### Un autre client
-
-Choisis le transport **HTTP** (parfois écrit « Streamable HTTP »), l'adresse `http://127.0.0.1:7878/mcp` et l'en-tête `Authorization` avec la valeur `Bearer JETON`. L'ancien transport SSE seul ne convient pas. Si ton client ne connaît que stdio, reprends la configuration de Claude Desktop.
-
-## 4. Vérifier que ça marche
-
-Avec Claude Code, `claude mcp list` affiche l'état de `simpleengine`, et `/mcp` le montre pendant une conversation.
-
-Demande ensuite à ton assistant :
-
-> Avec SimpleEngine, liste les modèles de projet, puis fais une capture de la scène ouverte.
-
-Chaque appel apparaît dans le panneau **Journal IA** de l'éditeur, avec le nom du client, l'outil et le résultat. Si le journal reste vide, l'assistant n'a pas utilisé le moteur.
-
-## Sans l'éditeur : stdio et serveur de jeu
+### Sans l'éditeur : stdio et serveur de jeu
 
 Le programme `client`, qui affiche le jeu, peut aussi être lancé par l'assistant, en stdio et sans pont. L'IA pilote alors cette fenêtre de jeu, pas l'éditeur : les outils propres à l'éditeur, comme `create_project` ou `open_project`, manquent.
 
@@ -169,7 +159,7 @@ Le programme `client`, qui affiche le jeu, peut aussi être lancé par l'assista
 
 `client` et `server` lisent `.simpleengine/mcp.toml` dans le dossier où tu les lances, sauf avec `--mcp-config`. Pour un serveur de jeu, utilise le mode HTTP. Un jeu exporté ne contient aucun serveur MCP.
 
-## Erreurs courantes
+### Messages techniques
 
 | Ce que tu vois | Cause et solution |
 |---|---|
@@ -179,10 +169,6 @@ Le programme `client`, qui affiche le jeu, peut aussi être lancé par l'assista
 | « port MCP 127.0.0.1:7878 indisponible » | Un autre éditeur ou un jeu lancé avec `--mcp` occupe le port. Ferme-le, ou change **Port** ici et dans l'assistant. |
 | « permission « scripts » requise… » | Coche la permission manquante dans **Clients autorisés**, puis enregistre. |
 | « client MCP « … » absent de la configuration » | Le nom donné à `--mcp-stdio` n'est pas dans `mcp.toml`. Le message liste les noms connus. |
-| Aucun outil dans Claude Desktop | Vérifie que `node --version` répond, puis lis les journaux : `%APPDATA%\Claude\logs` sous Windows, `~/Library/Logs/Claude` sous macOS. |
-| Des outils manquent | Certains assistants limitent le nombre d'outils, et SimpleEngine en a plus de 500. Demande-lui d'appeler `find_tools`. |
 | L'appel échoue après 30 secondes | L'action peut encore aboutir : regarde l'éditeur avant de la redemander. Une fenêtre figée ou un jeu arrêté dans le débogueur donnent le même message. |
-
-Si rien n'y fait, vois [Ça ne marche pas](Ca-ne-marche-pas).
 
 **Suite :** [Ton premier jeu avec l'IA](Premier-jeu-avec-l-IA) · [Ce que l'IA peut faire](IA-et-MCP) · [Liste des outils](Outils-MCP)

@@ -812,6 +812,7 @@ fn build_engine(options: &Options) -> Result<Engine> {
         .world
         .insert_resource(se_anim::RootMotionRule(se_physics::stop_at_walls));
     se_combat::install_melee(&mut engine)?;
+    se_script::share_registry(&mut engine.world, &engine.registry);
     // Un projet neuf se construit par MCP : sa scène de départ n'existe pas encore.
     let to_build = (options.mcp || options.mcp_stdio.is_some())
         && options.game.is_some()

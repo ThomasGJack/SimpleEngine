@@ -358,18 +358,18 @@ declare scene: {
 
 -- Écrans et menus du jeu
 declare ui: {
-    -- Ouvre un écran .seui par-dessus les autres, ou à la place de l'écran courant.
-    open: (screen: string, replace: boolean?) -> (),
-    -- Ferme l'écran du dessus ; faux s'il n'y en avait pas.
-    close: () -> boolean,
+    -- Ouvre un écran .seui par-dessus les autres, ou à la place de l'écran courant. Depuis le serveur, donner le joueur : l'écran s'ouvre chez lui, et net.on("ui.action", …) dit quels boutons il presse.
+    open: (screen: string, replace: boolean?, player: EntityId?) -> (),
+    -- Ferme l'écran du dessus ; faux s'il n'y en avait pas. Depuis le serveur, donner le joueur.
+    close: (player: EntityId?) -> boolean,
     -- Nom de l'écran du dessus, ou nil.
     current: () -> string?,
     -- Noms des écrans du jeu.
     screens: () -> {string},
     -- Valeur d'un élément de l'écran du dessus, ou dernière valeur choisie par le joueur.
     get: (key: string) -> UiValue,
-    -- Change la valeur d'un élément de l'écran du dessus.
-    set: (key: string, value: UiValue) -> (),
+    -- Change la valeur d'un élément de l'écran du dessus. Depuis le serveur, donner le joueur.
+    set: (key: string, value: UiValue, player: EntityId?) -> (),
     -- Affiche la réplique d'un personnage en sous-titre, si le joueur les a gardés. Sans durée : le temps de la lire.
     subtitle: (text: string, speaker: string?, seconds: number?) -> (),
     -- Décrit un son important pour les joueurs qui n'entendent pas : montré si le joueur a demandé les légendes des sons.

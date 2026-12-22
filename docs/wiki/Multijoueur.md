@@ -159,4 +159,22 @@ connect = "mon-jeu.fr:5000"
 
 On peut aussi jouer depuis un navigateur : les réglages et les limites sont dans [Plateformes](Plateformes#navigateur).
 
+## Commander les écrans d'un joueur
+
+Un script du serveur ouvre et remplit les écrans `.seui` d'un joueur, sur PC comme dans le navigateur. Les boutons qu'il presse reviennent au serveur :
+
+```lua
+function on_start()
+    net.on("ui.action", "bouton")
+end
+function bouton(data: any, player: number?)
+    if player and data.action == "acheter" then
+        ui.set("hud.pieces", 12, player)
+        ui.open("boutique", false, player)
+    end
+end
+```
+
+Dans un écran, `@joueur.Name` affiche le nom du joueur qui regarde.
+
 **Suite :** [Tutoriel : arène multijoueur](Tutoriel-arene-multijoueur) · [Déployer un serveur](Deployer-un-serveur) · [Administrer un serveur](Administrer-un-serveur)

@@ -4,7 +4,7 @@ La ligne directrice du moteur : rendre chaque système de base plus stable, plus
 
 **Phases terminées** (entre 0 et 104) : [`docs/roadmap-archive.md`](docs/roadmap-archive.md).
 
-**Une phase = une tâche.** Une phase est cochée `[x]` quand son critère est rempli, testé et commité ; elle reste ici jusqu'à la fin de sa vague, puis rejoint l'archive. Les numéros ne changent jamais. **Prochain numéro libre : 178** (172 est réservé au créateur de matières).
+**Une phase = une tâche.** Une phase est cochée `[x]` quand son critère est rempli, testé et commité ; elle reste ici jusqu'à la fin de sa vague, puis rejoint l'archive. Les numéros ne changent jamais. **Prochain numéro libre : 179** (172 est réservé au créateur de matières).
 
 Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à réussir.
 
@@ -33,6 +33,7 @@ On avance par vagues, pas par numéro. Les phases déjà ouvertes passent d'abor
 | 3 — réalisme | 118, 119, 121, 123, 124, 127, 129, 130, 138, 141, 153, 154, 155, 156, 158, 159, 160, 161, 162, 163, 166, 167, 168, 169 |
 | 4 — échelle et plateformes | 112, 113, 117, 122, 126, 132, 134, 139, 140, 142, 143, 144, 147, 151, 164, 165, 170 |
 | 5 — nouvelle génération | 173, 174, 175, 176, 177 |
+| Feuille de route 3 (pas commencée) | 178 |
 
 ## Bloc P — Premier jeu
 
@@ -536,6 +537,33 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 5 (après la phase 174)
 - **Livrables :** un corps dessiné ou décrit (« une araignée à six pattes, lourde devant ») devient un squelette articulé avec masses et muscles plausibles ; un cerveau `se_brain` apprend, par la simulation physique, à se tenir debout, avancer, tourner et se relever ; une fois figé, il réagit aux bosses, aux chocs et aux pentes sans animation enregistrée ; départ sur des allures déjà apprises pour des corps proches. Création, entraînement et essai par MCP et dans l'éditeur.
 - **Validé si :** cinq corps différents (2, 4, 6 et 8 pattes, et un corps asymétrique), créés chacun d'une phrase par MCP, apprennent en moins de 10 minutes sur le PC fixe à parcourir 20 m de terrain bosselé sans tomber, dans au moins 9 essais sur 10 ; un choc latéral ne les fait pas tomber ou ils se relèvent ; 50 créatures figées coûtent moins de 1 ms de cerveau par tick, sur un fil.
+
+# Feuille de route 3
+
+*(Ouverte le 22 décembre 2026 à la demande du mainteneur. Elle rassemble ce qui viendra après les vagues ci-dessus. Rien ne démarre ici sans son accord ; les règles du début du document s'appliquent.)*
+
+## Bloc AO — Créer la nature
+
+### [ ] Phase 178 — Créateur d'arbres
+- **Vague :** feuille de route 3
+- **Pourquoi :** un débutant ne peut pas demander un bel arbre à SE ; ceux de nos jeux de démonstration sont modélisés dans Blender.
+- **Déjà là, à réutiliser :** `ScatterField` et Maille Sylve affichent des forêts d'un million d'arbres ; Semis (`se_proc`) et `se_populate` décident où planter ; `se_seasons` fait vivre huit arbres (chêne, hêtre, bouleau, érable, pin, épicéa, pommier, palmier), avec feuilles, fruits, sécheresse et incendies ; `se_building` a la coupe à la hache, la souche et la repousse (`tree_spawn`, `tree_chop` : chêne, pin, bouleau) ; `se_wind` donne le vent.
+- **Ce qui manque :** les formes. `@sapin` et `@arbre` sont un tronc et quelques volumes simples ; `@feuillu` a de vraies branches, mais un seul arbre pour toute la forêt ; grandir ne change que la taille ; la neige n'est qu'une couleur sur le dessus des feuilles.
+- **Livrables :**
+  - arbre calculé par sa croissance, en Rust : les branches se disputent la lumière et la place ([colonisation de l'espace](https://www.academia.edu/25999351/Modeling_trees_with_a_space_colonization_algorithm)), leur épaisseur suit ce qu'elles portent ; proportions et port de chaque espèce tirés de mesures publiées, avec leur source ;
+  - une phrase suffit, en français ou en anglais (« un vieux sapin enneigé », « un jeune bouleau penché par le vent ») : espèce, âge, saison, santé, neige, vent dominant, graine ; la même demande avec la même graine redonne le même arbre ;
+  - écorce, feuilles et aiguilles en vraies matières (phases 152 et 172) ; neige en épaisseur, qui fait plier les branches et tombe quand on les secoue ;
+  - famille de variantes de la même espèce ; versions simplifiées au loin fabriquées toutes seules, sans saut visible ; branches qui bougent selon leur épaisseur ;
+  - coupe à l'endroit frappé, chute, tronc débité, souche et repousse, décidées par le serveur ;
+  - une seule liste d'espèces pour la coupe, les saisons et l'affichage, à la place des deux d'aujourd'hui ;
+  - plantation en nombre par `ScatterField` et Semis ; arbre gardé dans un fichier texte lisible, export `.glb` ; outils MCP, fonctions Luau et panneau de l'éditeur avec aperçu en direct.
+- **Validé si :**
+  - par MCP, « un vieux sapin enneigé » (espèce à ajouter), puis une phrase pour chacun des huit arbres de `se_seasons`, donnent chacune un arbre reconnaissable, vérifié par capture à 3 m, 30 m et 300 m ; hauteur et diamètre du tronc restent dans la fourchette publiée pour l'espèce et l'âge ;
+  - un arbre détaillé est prêt en moins de 2 secondes sur le PC fixe, et la même graine donne le même fichier sous Windows et sous Linux ;
+  - une forêt d'un million d'arbres, avec 4 espèces et 8 variantes chacune, tourne à au moins 90 % de la vitesse de la forêt d'aujourd'hui (`--example forest`), sur la même machine et dans la même séance ;
+  - deux joueurs voient le même arbre coupé tomber au même endroit, puis la même repousse.
+
+# Repères
 
 ## Jalons
 
