@@ -140,7 +140,7 @@ pub fn ray_shape(
     rotation: Quat,
 ) -> Option<f32> {
     let dir = query.dir.normalize_or_zero();
-    if dir == Vec3::ZERO || !(query.max_distance > 0.0) {
+    if dir == Vec3::ZERO || query.max_distance.is_nan() || query.max_distance <= 0.0 {
         return None;
     }
     let ray = rp::Ray::new(v(query.origin), v(dir));

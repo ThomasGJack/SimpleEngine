@@ -605,14 +605,13 @@ pub(crate) fn step<S: Space>(
         if let Some(floor) = s.floor
             && s.vertical_speed <= 0.0
             && p.y <= floor + config.step_height
+            && (p.y <= floor || start.y <= floor)
             && !has_ground(p)
         {
-            if p.y <= floor || start.y <= floor {
-                p.y = floor;
-                s.grounded = true;
-                s.vertical_speed = 0.0;
-                s.ground_velocity = Vec3::ZERO;
-            }
+            p.y = floor;
+            s.grounded = true;
+            s.vertical_speed = 0.0;
+            s.ground_velocity = Vec3::ZERO;
         }
     }
     CharacterStep {
