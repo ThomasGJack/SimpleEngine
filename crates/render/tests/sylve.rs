@@ -148,7 +148,11 @@ fn million_trees_with_wind_shadows_and_volume() {
         )
         .unwrap();
 
-    let calm = frame(0.0, &ground);
+    // Images continues : une image isolée ne cache rien derrière la précédente (phase 105).
+    let calm = Frame3d {
+        continuous: true,
+        ..frame(0.0, &ground)
+    };
     for _ in 0..6 {
         r.render_3d(&calm).unwrap();
     }
