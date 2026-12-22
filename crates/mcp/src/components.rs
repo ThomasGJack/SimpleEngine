@@ -17,12 +17,12 @@ const USUAL: &[(&str, &str)] = &[
     ),
     (
         "Sprite",
-        "Image 2D (image des assets) ou, sans image, rectangle de couleur ; size en mètres.",
+        "Image 2D (image des assets) ou, sans image, rectangle de couleur ; size en mètres ; layer : plan d'affichage, le plus grand passe devant (0 par défaut).",
     ),
     ("SpriteAnimation", "Animation d'un sprite (.seanim)."),
     (
         "Camera2d",
-        "Vue 2D : view_height = hauteur visible en mètres.",
+        "Vue 2D, centrée sur son Transform : height = hauteur visible en mètres.",
     ),
     ("RigidBody", "Corps physique 2D ; il lui faut un Collider."),
     ("Collider", "Forme solide 2D."),

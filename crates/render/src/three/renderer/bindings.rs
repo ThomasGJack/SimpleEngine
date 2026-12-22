@@ -13,7 +13,7 @@ pub(super) const SUN_TINT_BINDING: u32 = 33;
 /// Phase 104 : réglages des ombres RT douces (cône du soleil, rayons, image).
 pub(super) const RT_SHADOW_PARAMS_BINDING: u32 = 30;
 
-pub(super) fn vertex_layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 3] {
+pub(super) fn vertex_layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 4] {
     const VERTEX: [wgpu::VertexAttribute; 3] =
         wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2];
     const INSTANCE: [wgpu::VertexAttribute; 9] = wgpu::vertex_attr_array![
@@ -22,6 +22,7 @@ pub(super) fn vertex_layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 3]
     ];
     const SKIN: [wgpu::VertexAttribute; 2] =
         wgpu::vertex_attr_array![12 => Uint32x4, 13 => Float32x4];
+    const DETAIL: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![14 => Uint32x4];
     [
         Some(wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<Vertex3d>() as wgpu::BufferAddress,
@@ -38,6 +39,12 @@ pub(super) fn vertex_layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 3]
             array_stride: std::mem::size_of::<SkinVertex>() as wgpu::BufferAddress,
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &SKIN,
+        }),
+        // Seulement pour les pipelines des matières à cartes.
+        Some(wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<DetailVertex>() as wgpu::BufferAddress,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &DETAIL,
         }),
     ]
 }

@@ -92,6 +92,7 @@ fn split(mesh: &MeshData, which: impl Fn(Vec3) -> Role) -> Vec<(Role, MeshData)>
                 indices: Vec::new(),
                 skin: Vec::new(),
                 morph_targets: Vec::new(),
+                detail: Vec::new(),
                 name: mesh.name.clone(),
                 material: mesh.material,
             };
@@ -102,6 +103,7 @@ fn split(mesh: &MeshData, which: impl Fn(Vec3) -> Role) -> Vec<(Role, MeshData)>
         for i in t {
             let new = *seen.entry(*i).or_insert_with(|| {
                 out.vertices.push(mesh.vertices[*i as usize]);
+                out.detail.extend(mesh.detail.get(*i as usize));
                 out.vertices.len() as u32 - 1
             });
             out.indices.push(new);
@@ -221,6 +223,7 @@ impl CarModel {
                 Vec::new()
             },
             skeleton: Skeleton::default(),
+            notes: self.data.notes.clone(),
         }
     }
 }
@@ -229,10 +232,14 @@ fn add(list: &mut Vec<(Slot, Vec<MeshData>)>, slot: Slot, mesh: MeshData) {
     match list.iter_mut().find(|(s, _)| *s == slot) {
         Some((_, meshes)) => {
             // Un maillage par matériau : autant d'appels de dessin en moins.
-            match meshes.iter_mut().find(|m| m.material == mesh.material) {
+            let alike = |m: &&mut MeshData| {
+                m.material == mesh.material && m.detail.is_empty() == mesh.detail.is_empty()
+            };
+            match meshes.iter_mut().find(alike) {
                 Some(m) => {
                     let first = m.vertices.len() as u32;
                     m.vertices.extend(mesh.vertices);
+                    m.detail.extend(mesh.detail);
                     m.indices.extend(mesh.indices.iter().map(|i| i + first));
                 }
                 None => meshes.push(mesh),

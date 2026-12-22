@@ -7,7 +7,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 ## Modules
 
 - [entity](#entity) : Entités et composants (11)
-- [world](#world) : Requêtes sur le monde (2)
+- [world](#world) : Requêtes sur le monde (4)
 - [timer](#timer) : Attendre, répéter (4)
 - [message](#message) : Messages entre scripts (4)
 - [zone](#zone) : Qui est dans une zone (2)
@@ -480,6 +480,29 @@ Numéros des entités qui ont tous ces composants, triés.
 ```lua
 for _, id in world.query("Transform3d", "Name") do
     log.info(entity.get(id, "Name"))
+end
+```
+
+### world.find
+
+`world.find(name: string): EntityId?`
+
+Entité qui porte ce nom, ou nil. S'il y en a plusieurs, la première.
+
+```lua
+local joueur = world.find("Joueur")
+if joueur ~= nil then log.info("trouvé", joueur) end
+```
+
+### world.find_all
+
+`world.find_all(name: string): {EntityId}`
+
+Entités de ce nom, numérotées ou non : « piece », « piece 2 », « piece 3 ».
+
+```lua
+for _, piece in world.find_all("piece") do
+    log.info(entity.get(piece, "Name"))
 end
 ```
 

@@ -58,6 +58,52 @@ fn vs_shadow_skinned(in: VertexIn, skin: SkinIn) -> @builtin(position) vec4<f32>
     return placed_skinned(in, skin);
 }
 
+// Matières découpées (feuilles, grilles, cheveux en cartes) : l'ombre a les mêmes trous.
+// Mêmes champs que `Material` de pbr.wgsl.
+struct CutMaterial {
+    base_color: vec4<f32>,
+    emissive: vec4<f32>,
+    params: vec4<f32>,
+    factors: vec4<f32>,
+    glow: vec4<f32>,
+    finish: vec4<f32>,
+    places: array<vec4<f32>, 8>,
+};
+@group(1) @binding(0) var<uniform> cut_material: CutMaterial;
+@group(1) @binding(1) var cut_texture: texture_2d<f32>;
+@group(1) @binding(2) var cut_sampler: sampler;
+
+struct CutOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+    @location(1) uv1: vec2<f32>,
+    @location(2) alpha: f32,
+};
+
+@vertex
+fn vs_shadow_cut(in: VertexIn, @location(2) uv: vec2<f32>, @location(14) detail: vec4<u32>) -> CutOut {
+    let a = unpack4x8unorm(detail.y).a;
+    return CutOut(placed(in), uv, bitcast<vec2<f32>>(detail.zw), a * a);
+}
+
+@vertex
+fn vs_shadow_cut_skinned(in: VertexIn, skin: SkinIn, @location(2) uv: vec2<f32>, @location(14) detail: vec4<u32>) -> CutOut {
+    let a = unpack4x8unorm(detail.y).a;
+    return CutOut(placed_skinned(in, skin), uv, bitcast<vec2<f32>>(detail.zw), a * a);
+}
+
+@fragment
+fn fs_shadow_cut(in: CutOut) {
+    let u = cut_material.places[0];
+    let uv = vec3<f32>(select(in.uv, in.uv1, u.w > 0.5), 1.0);
+    let at = vec2<f32>(dot(u.xyz, uv), dot(cut_material.places[1].xyz, uv));
+    // Mélange (alpha −1) : ombre des parties plus opaques que transparentes.
+    let limit = select(0.5, cut_material.finish.w, cut_material.finish.w > 0.0);
+    if textureSample(cut_texture, cut_sampler, at).a * cut_material.base_color.a * in.alpha < limit {
+        discard;
+    }
+}
+
 // Phase 121 : lumière du soleil teintée par les objets transparents.
 struct TintOut {
     @builtin(position) clip: vec4<f32>,

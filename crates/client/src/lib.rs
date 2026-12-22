@@ -56,6 +56,7 @@ pub mod rubble_view;
 pub mod mcp_runtime;
 pub mod mod_browser;
 mod model_cache;
+mod model_notes;
 pub mod net_game;
 pub mod net_graph;
 pub mod net_input;

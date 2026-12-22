@@ -748,7 +748,9 @@ impl Renderer {
         let center = self.view_center.unwrap_or(Vec2::ZERO);
         let camera = Camera2d::new(center, VIEW_HEIGHT);
         let mut sprites = Vec::with_capacity(scene.entities.len());
-        for e in &scene.entities {
+        let mut ordered: Vec<_> = scene.entities.iter().collect();
+        ordered.sort_by_key(|e| e.look.sprite.as_ref().map_or(0, |s| s.layer));
+        for e in ordered {
             let t = &e.transform;
             // Rien à montrer (caméra, zone, monde 3D sans rendu 3D : repère).
             if e.look.sprite.is_none() && !scene.is_3d && !e.own {

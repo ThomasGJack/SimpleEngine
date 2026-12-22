@@ -1,11 +1,11 @@
-//! Textures de couleur d'un `.glb` recompressées en KTX2 (phase 134).
+//! Textures d'un `.glb` recompressées en KTX2 (phase 134).
 //!
-//! Le fichier garde son nom, ses maillages et ses animations : seules les images PNG lues
-//! comme couleur de base par ses matériaux deviennent des KTX2 (`image/ktx2`), avec leurs
+//! Le fichier garde son nom, ses maillages et ses animations : seules les images lues par
+//! ses matériaux (couleur, relief, rugosité, émission) deviennent des KTX2 (`image/ktx2`), avec leurs
 //! images de moitié en moitié pour le streaming. Un tel `.glb` est destiné au jeu
 //! construit, pas à Blender.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
 
@@ -67,8 +67,9 @@ fn index(value: Option<&Value>) -> Option<usize> {
     usize::try_from(value?.as_u64()?).ok()
 }
 
-/// Images lues comme couleur de base, et seulement ainsi.
-fn color_images(json: &Value) -> BTreeSet<usize> {
+/// Images lues par les matériaux, avec leur rôle. Une image qui sert à la fois de relief et
+/// d'autre chose reste telle quelle : ses deux usages demandent deux formats.
+fn material_images(json: &Value) -> BTreeMap<usize, TextureUsage> {
     let list = |name: &str| {
         json.get(name)
             .and_then(Value::as_array)
@@ -80,24 +81,34 @@ fn color_images(json: &Value) -> BTreeSet<usize> {
         let texture = index(slot?.get("index"))?;
         textures.get(texture).copied().flatten()
     };
-    let mut colors = BTreeSet::new();
     let mut others = BTreeSet::new();
+    let mut normals = BTreeSet::new();
     for m in list("materials") {
         let pbr = m.get("pbrMetallicRoughness");
-        colors.extend(image(pbr.and_then(|p| p.get("baseColorTexture"))));
-        others.extend(image(pbr.and_then(|p| p.get("metallicRoughnessTexture"))));
-        for name in ["normalTexture", "occlusionTexture"] {
+        for name in ["baseColorTexture", "metallicRoughnessTexture"] {
+            others.extend(image(pbr.and_then(|p| p.get(name))));
+        }
+        for name in ["occlusionTexture", "emissiveTexture"] {
             others.extend(image(m.get(name)));
         }
+        normals.extend(image(m.get("normalTexture")));
     }
-    &colors - &others
+    let both: BTreeSet<usize> = &normals & &others;
+    // Rugosité, métal et occlusion gardent leurs valeurs : le jeu relit ce format sans la
+    // conversion des couleurs.
+    let color = others.into_iter().map(|i| (i, TextureUsage::Color));
+    let normal = normals.into_iter().map(|i| (i, TextureUsage::Normal));
+    color
+        .chain(normal)
+        .filter(|(i, _)| !both.contains(i))
+        .collect()
 }
 
-/// Recompresse les textures de couleur de `bytes` pour `target`. Renvoie le fichier, ou
+/// Recompresse les textures de `bytes` pour `target`. Renvoie le fichier, ou
 /// `None` s'il n'y a rien à convertir.
 ///
 /// # Errors
-/// Image PNG illisible.
+/// Image illisible.
 pub fn compress_glb(
     bytes: &[u8],
     mode: TextureMode,
@@ -108,7 +119,7 @@ pub fn compress_glb(
     };
     let view_of = |json: &Value, image: usize| {
         let image = json.get("images")?.get(image)?;
-        (image.get("mimeType")?.as_str()? == "image/png").then_some(())?;
+        matches!(image.get("mimeType")?.as_str()?, "image/png" | "image/jpeg").then_some(())?;
         index(image.get("bufferView"))
     };
     let Some(views) = json.get("bufferViews").and_then(Value::as_array).cloned() else {
@@ -126,31 +137,47 @@ pub fn compress_glb(
         };
         data.push(slice.to_vec());
     }
-    let mut changed = false;
-    for image in color_images(&json) {
+    // Une même vue peut servir à plusieurs images : on ne la convertit qu'une fois.
+    let mut converted = BTreeSet::new();
+    let images = material_images(&json);
+    let views_as = |wanted: TextureUsage| -> BTreeSet<usize> {
+        images
+            .iter()
+            .filter(|(_, usage)| **usage == wanted)
+            .filter_map(|(image, _)| view_of(&json, *image))
+            .collect()
+    };
+    let clash = &views_as(TextureUsage::Color) & &views_as(TextureUsage::Normal);
+    for (image, usage) in images {
         let Some(view) = view_of(&json, image) else {
             continue;
         };
         let Some(slot) = data.get_mut(view) else {
             continue;
         };
-        let size = image::load_from_memory(slot)
-            .map_err(|e| PipeError::Invalid {
-                what: format!("texture n° {image} du .glb"),
-                reason: format!("image illisible : {e}"),
-            })
-            .map(|i| (i.width(), i.height()))?;
-        // Les textures d'un modèle 3D sont toujours lues en linéaire.
-        if !should_compress(mode, size.0, size.1, true) {
+        // Relief et couleur à la fois : l'image reste telle quelle.
+        if clash.contains(&view) {
             continue;
         }
-        (*slot, _) = encode_png_bytes(slot, target, TextureUsage::Color, true)?;
-        changed = true;
+        if !converted.contains(&view) {
+            let size = image::load_from_memory(slot)
+                .map_err(|e| PipeError::Invalid {
+                    what: format!("texture n° {image} du .glb"),
+                    reason: format!("image illisible : {e}"),
+                })
+                .map(|i| (i.width(), i.height()))?;
+            // Les textures d'un modèle 3D sont toujours lues en linéaire.
+            if !should_compress(mode, size.0, size.1, true) {
+                continue;
+            }
+            (*slot, _) = encode_png_bytes(slot, target, usage, true)?;
+            converted.insert(view);
+        }
         if let Some(entry) = json.get_mut("images").and_then(|i| i.get_mut(image)) {
             entry["mimeType"] = json!(se_render::KTX2_MIME);
         }
     }
-    if !changed {
+    if converted.is_empty() {
         return Ok(None);
     }
     let mut out = Vec::with_capacity(bin.len());
