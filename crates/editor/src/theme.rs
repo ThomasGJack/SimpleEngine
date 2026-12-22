@@ -70,7 +70,7 @@ pub const DARK: Palette = Palette {
 
 /// Thème clair.
 pub const LIGHT: Palette = Palette {
-    app_bg: rgb(0xdf_e0_e4),
+    app_bg: rgb(0xe7_e8_ec),
     panel: rgb(0xfa_fa_fb),
     raised: rgb(0xec_ed_f0),
     hover: rgb(0xe0_e1_e6),
@@ -261,7 +261,6 @@ fn visuals(light: bool, motion: bool) -> Visuals {
     v.popup_shadow = shadow(18, if light { 40 } else { 100 });
     v.extreme_bg_color = viewport();
     v.faint_bg_color = panel_header();
-    v.code_bg_color = panel_header();
     v.hyperlink_color = accent();
     v.warn_fg_color = warn();
     v.error_fg_color = error();
@@ -286,7 +285,7 @@ fn visuals(light: bool, motion: bool) -> Visuals {
         state.weak_bg_fill = fill;
         state.corner_radius = radius;
         state.fg_stroke = Stroke::new(1.0, text());
-        state.bg_stroke = Stroke::NONE;
+        state.bg_stroke = Stroke::new(1.0, border());
         state.expansion = 0.0;
     }
     w.hovered.bg_stroke = Stroke::new(1.0, border());
@@ -372,7 +371,6 @@ fn restyle(ctx: &egui::Context, wanted: Applied) {
 }
 
 /// Cadre d'un panneau flottant (fond, coins arrondis).
-#[must_use]
 pub fn panel_frame() -> egui::Frame {
     egui::Frame::new()
         .fill(color::panel())
@@ -397,9 +395,20 @@ pub fn pill(ui: &mut egui::Ui, text: &str, dot: Color32) -> egui::Response {
         .inner_margin(Margin::symmetric(10, 5))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                let (rect, _) = ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
-                ui.painter().circle_filled(rect.center(), 4.0, dot);
-                ui.label(egui::RichText::new(text).size(12.5));
+                let point = |ui: &mut egui::Ui| {
+                    let size = egui::Vec2::splat(8.0);
+                    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+                    ui.painter().circle_filled(rect.center(), 4.0, dot);
+                };
+                let text = egui::RichText::new(text).size(12.5);
+                // Le point reste à gauche du texte, même dans une barre remplie par la droite.
+                if ui.layout().prefer_right_to_left() {
+                    ui.label(text);
+                    point(ui);
+                } else {
+                    point(ui);
+                    ui.label(text);
+                }
             });
         })
         .response

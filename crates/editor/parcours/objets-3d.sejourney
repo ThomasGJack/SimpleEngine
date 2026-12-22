@@ -3,7 +3,7 @@
   "description": "Poser un cube, une lumière et un texte dans une scène 3D.",
   "project": "collecte-3d",
   "steps": [
-    {"click": "Ajouter un objet"},
+    {"click": "Ajouter"},
     {"expect": {"selected": "cube", "entity": "cube", "component": "Model3d", "path": "/model", "value": "@cube"}},
     {"click": "Autres"},
     {"click": "Lumière"},

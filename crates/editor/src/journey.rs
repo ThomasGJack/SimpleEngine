@@ -497,6 +497,14 @@ impl Player {
     /// Place de `target`, attendue quelques images si elle n'est pas encore à l'écran.
     fn wait_for(&mut self, target: &Target) -> Result<Pos2, String> {
         let mut result = self.locate(target);
+        if result.is_err()
+            && let Target::Widget {
+                panel: Some(panel), ..
+            } = target
+            && let Ok(area) = self.panel(panel)
+        {
+            result = self.scroll_to(target, area)?;
+        }
         for _ in 0..PATIENCE {
             if result.is_ok() {
                 break;
@@ -505,6 +513,25 @@ impl Player {
             result = self.locate(target);
         }
         result
+    }
+
+    /// Fait défiler un panneau, du haut vers le bas, jusqu'à voir `target`.
+    fn scroll_to(&mut self, target: &Target, area: Rect) -> Result<Result<Pos2, String>, String> {
+        // Près du bas : le haut porte la recherche et les boutons.
+        let at = Pos2::new(area.center().x, area.bottom() - 20.0);
+        let mut result = self.locate(target);
+        // Pas courts : egui étale un grand défilement sur beaucoup d'images.
+        for step in [0.9, -0.4] {
+            while result.is_err() {
+                let before = self.editor.widgets().to_vec();
+                self.editor.scroll(at, step * area.height())?;
+                result = self.locate(target);
+                if before == self.editor.widgets() {
+                    break;
+                }
+            }
+        }
+        Ok(result)
     }
 
     fn locate(&mut self, target: &Target) -> Result<Pos2, String> {

@@ -374,8 +374,8 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
     },
     EditorAction {
         label: "Arrêter",
-        place: "barre d'outils",
-        mcp: tools(&["stop"]),
+        place: "barre d'outils, Inspecteur (Chaleur et feu)",
+        mcp: tools(&["stop", "heat_object"]),
     },
     EditorAction {
         label: "Jeu pour ordinateur",
@@ -431,7 +431,7 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
     },
     // Objets
     EditorAction {
-        label: "Ajouter un objet",
+        label: "Ajouter",
         place: "Objets",
         mcp: tools(&["create_entity"]),
     },
@@ -655,11 +655,6 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "Chauffer",
         place: "Inspecteur (Chaleur et feu)",
         mcp: tools(&["heat_object", "heat_state"]),
-    },
-    EditorAction {
-        label: "Arrêter",
-        place: "Inspecteur (Chaleur et feu)",
-        mcp: tools(&["heat_object"]),
     },
     EditorAction {
         label: "Aimant",

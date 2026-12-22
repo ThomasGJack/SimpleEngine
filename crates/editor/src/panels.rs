@@ -243,7 +243,7 @@ fn dock_of(center: Vec<Tab>, right: Vec<Tab>, bottom: Vec<Tab>) -> DockState<Tab
     let surface = dock.main_surface_mut();
     let [middle, _left] = surface.split_left(NodeIndex::root(), 0.18, vec![Tab::Hierarchy]);
     let [middle, _right] = surface.split_right(middle, 0.745, right);
-    surface.split_below(middle, 0.68, bottom);
+    surface.split_below(middle, 0.64, bottom);
     dock
 }
 
@@ -1466,9 +1466,12 @@ impl Viewer<'_> {
             self.draw_selection_2d(&painter, rect);
         }
 
+        if self.ui_state.prefs.simple {
+            return;
+        }
         painter.text(
-            rect.right_bottom() + egui::vec2(-10.0, -8.0),
-            egui::Align2::RIGHT_BOTTOM,
+            rect.left_bottom() + egui::vec2(10.0, -8.0),
+            egui::Align2::LEFT_BOTTOM,
             format!(
                 "{:.1} m · ({:.1}, {:.1})",
                 self.viewport.camera.view_height,
@@ -1493,21 +1496,30 @@ impl Viewer<'_> {
         fx::live_frame(painter, rect, live);
         let (label, dot) = match self.state.mode() {
             PlayMode::Edit => (
-                format!("{} · {}", self.ui_state.tool.label(), self.ui_state.tool.key()),
+                format!(
+                    "{} · {}",
+                    self.ui_state.tool.label(),
+                    self.ui_state.tool.key()
+                ),
                 color::muted(),
             ),
             PlayMode::Playing => ("Le jeu tourne".to_owned(), color::accent()),
             PlayMode::Paused => ("En pause".to_owned(), color::warn()),
         };
-        badge(painter, rect.right_top() + egui::vec2(-10.0, 10.0), &label, dot);
-        if playing || !self.ui_state.prefs.simple || rect.width() < 420.0 {
+        badge(
+            painter,
+            rect.right_top() + egui::vec2(-10.0, 10.0),
+            &label,
+            dot,
+        );
+        if playing || rect.width() < 460.0 {
             return;
         }
         let empty = self.state.entity_count() == 0;
         let text = if empty {
-            "La scène est vide : glissez un modèle depuis Fichiers, ou cliquez sur « Ajouter un objet »"
+            "La scène est vide : glissez un modèle depuis Fichiers, ou cliquez sur « Ajouter »"
         } else if self.viewport.is_3d {
-            "Clic : choisir · Clic droit : tourner autour · Molette : zoomer · F : tout voir"
+            "Clic droit : tourner autour · Clic milieu : déplacer · Molette : zoomer · F : tout voir"
         } else {
             "Clic : choisir · Clic droit : déplacer la vue · Molette : zoomer · F : tout voir"
         };
@@ -1519,7 +1531,7 @@ impl Viewer<'_> {
         let place = if empty {
             rect.center()
         } else {
-            rect.left_bottom() + egui::vec2(galley.size().x / 2.0 + 20.0, -20.0)
+            rect.right_bottom() - egui::vec2(galley.size().x / 2.0 + 20.0, 20.0)
         };
         let area = egui::Rect::from_center_size(place, galley.size() + egui::vec2(20.0, 10.0));
         painter.rect_filled(area, 12.0, color::panel().gamma_multiply(0.82));
@@ -1538,7 +1550,7 @@ impl Viewer<'_> {
                 self.viewport.camera.position.extend(0.0).as_dvec3()
             };
             let mut create = None;
-            let add = fx::icon_text_button(ui, Icon::Plus, "Ajouter un objet")
+            let add = fx::icon_text_button(ui, Icon::Plus, "Ajouter")
                 .on_hover_text("Ajoute un carré (2D) ou un cube (3D) au centre de la vue");
             tutorial::spotlight(ui.ctx(), self.state, Target::AddEntity, &add);
             if add.clicked() {
@@ -1595,16 +1607,17 @@ impl Viewer<'_> {
             let (title, text) = if filter.is_empty() {
                 (
                     "Aucun objet",
-                    "Cliquez sur « Ajouter un objet », ou glissez un modèle depuis Fichiers vers la scène.",
+                    "Cliquez sur « Ajouter », ou glissez un modèle depuis Fichiers vers la scène.",
                 )
             } else {
                 ("Aucun résultat", "Aucun objet ne porte ce nom.")
             };
             fx::empty_state(ui, Icon::Cube, title, text);
         }
+        // La hauteur vraie d'une ligne : sinon la liste défile à côté.
         let height = (ui.text_style_height(&egui::TextStyle::Button)
             + 2.0 * ui.spacing().button_padding.y)
-            .max(22.0);
+            .max(ui.spacing().interact_size.y);
         let mut area = egui::ScrollArea::vertical().auto_shrink(false);
         if self.ui_state.hierarchy_selected != self.state.selected {
             // Sélection faite ailleurs (viewport, IA…) : sa ligne vient à l'écran.
@@ -1673,6 +1686,11 @@ impl Viewer<'_> {
                             .state
                             .entity(id)
                             .map_or(Icon::Square, |e| object_icon(&self.state.engine.world, e));
+                        let icon = if icon == Icon::Square && row.parent {
+                            Icon::Folder
+                        } else {
+                            icon
+                        };
                         let ink = if selected {
                             color::accent()
                         } else {
@@ -1797,7 +1815,12 @@ impl Viewer<'_> {
             self.state.selected = None;
             return;
         };
-        if self.ui_state.field_edit.as_ref().is_some_and(|p| !p.is_on(id)) {
+        if self
+            .ui_state
+            .field_edit
+            .as_ref()
+            .is_some_and(|p| !p.is_on(id))
+        {
             self.settle_fields(None);
         }
         let components = self
@@ -1814,8 +1837,9 @@ impl Viewer<'_> {
             egui::Frame::new()
                 .fill(color::panel_header())
                 .corner_radius(CornerRadius::same(theme::PANEL_RADIUS - 2))
-                .inner_margin(Margin::symmetric(10, 8))
+                .inner_margin(Margin::symmetric(10, 6))
                 .show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
                     let mut open = egui::collapsing_header::CollapsingState::load_with_default_open(
                         ui.ctx(),
                         egui::Id::unique(("composant", name)),
@@ -1999,10 +2023,16 @@ impl Viewer<'_> {
             }
             ui.add_space(4.0);
         }
-        let menu = ui.menu_button("+ Ajouter un composant", |ui| {
-            ui.set_min_width(300.0);
+        // Un clic dans le champ de recherche ne doit pas refermer le menu.
+        let stay = egui::containers::menu::MenuConfig::new()
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+        let button = egui::containers::menu::MenuButton::new("+ Ajouter un composant").config(stay);
+        let (_, menu) = button.ui(ui, |ui| {
+            ui.set_width(300.0);
             let filter = &mut self.ui_state.component_filter;
             let field = fx::search_field(ui, filter, "Chercher : son, lumière, porte…");
+            // Lu avant de reprendre le clavier : la demande efface l'information.
+            let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             // Ouvert : on peut taper tout de suite.
             if ui.memory(|m| m.focused().is_none()) {
                 field.request_focus();
@@ -2014,7 +2044,6 @@ impl Viewer<'_> {
                     matches(&format!("{} {name} {family}", names::title(name)), filter)
                 })
                 .collect();
-            let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             let mut chosen = found.first().copied().filter(|_| enter);
             egui::ScrollArea::vertical()
                 .max_height(420.0)
@@ -2030,7 +2059,7 @@ impl Viewer<'_> {
                         let r = ui.horizontal(|ui| {
                             icons::show(ui, names::icon(name), 16.0, color::muted());
                             ui.add(
-                                egui::Button::new(names::title(name))
+                                egui::Button::new((names::title(name), egui::Atom::grow()))
                                     .frame_when_inactive(false)
                                     .min_size(egui::vec2(ui.available_width(), 0.0)),
                             )
@@ -2053,7 +2082,7 @@ impl Viewer<'_> {
                 ui.close();
             }
         });
-        if menu.inner.is_none() {
+        if menu.is_none() {
             self.ui_state.component_filter.clear();
         }
     }
@@ -2191,11 +2220,11 @@ impl Viewer<'_> {
             .show(ui, |ui| {
                 for (key, value) in &mut after.0 {
                     if let Value::Bool(on) = value {
-                        ui.label(key);
+                        ui.label(names::field(key)).on_hover_text(key.as_str());
                         responses.push(ui.checkbox(on, if *on { "oui" } else { "non" }));
                         ui.end_row();
                     } else if let Some(mut number) = value.as_f64() {
-                        ui.label(key);
+                        ui.label(names::field(key)).on_hover_text(key.as_str());
                         let r =
                             ui.add(egui::DragValue::new(&mut number).speed(0.1).max_decimals(3));
                         if r.changed() {
@@ -2461,7 +2490,11 @@ fn shortcut_list(ui: &mut Ui, id: &str, shortcuts: &[(&str, &str, &str)]) {
             for (keys, label, of) in shortcuts {
                 if *of != group {
                     group = of;
-                    ui.label(RichText::new(of.to_uppercase()).color(color::muted()).small());
+                    ui.label(
+                        RichText::new(of.to_uppercase())
+                            .color(color::muted())
+                            .small(),
+                    );
                     ui.end_row();
                 }
                 ui.label(RichText::new(*keys).monospace().color(color::accent()));
@@ -2477,13 +2510,17 @@ fn component_header(
     name: &str,
     open: &mut egui::collapsing_header::CollapsingState,
 ) -> bool {
-    let height = ui.spacing().interact_size.y;
+    let height = ui.spacing().interact_size.y + 6.0;
     let mut remove = false;
     ui.horizontal(|ui| {
         let width = (ui.available_width() - height - 14.0).max(40.0);
         let (rect, r) = ui.allocate_exact_size(egui::vec2(width, height), Sense::click());
         let title = names::title(name);
-        let verb = if open.is_open() { "Replier" } else { "Déplier" };
+        let verb = if open.is_open() {
+            "Replier"
+        } else {
+            "Déplier"
+        };
         r.widget_info(|| {
             egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{verb} {title}"))
         });
@@ -2493,7 +2530,10 @@ fn component_header(
         let ink = color::muted().lerp_to_gamma(color::accent(), hover);
         let painter = ui.painter();
         let icon = |x: f32| {
-            egui::Rect::from_center_size(rect.left_center() + egui::vec2(x, 0.0), egui::Vec2::splat(17.0))
+            egui::Rect::from_center_size(
+                rect.left_center() + egui::vec2(x, 0.0),
+                egui::Vec2::splat(17.0),
+            )
         };
         icons::paint(painter, icon(9.0), names::icon(name), ink);
         let text = painter.layout_no_wrap(title, theme::bold(13.5), color::text());
@@ -2516,7 +2556,7 @@ fn component_header(
 /// Icône d'un objet, d'après ce qu'il porte.
 fn object_icon(world: &bevy_ecs::world::World, entity: bevy_ecs::entity::Entity) -> Icon {
     use se_ecs as e;
-    if world.get::<e::Camera2d>(entity).is_some() || world.get::<e::Camera3d>(entity).is_some() {
+    if world.get::<e::Camera3d>(entity).is_some() {
         Icon::Camera
     } else if world.get::<e::DirectionalLight>(entity).is_some()
         || world.get::<e::PointLight>(entity).is_some()
@@ -2528,8 +2568,6 @@ fn object_icon(world: &bevy_ecs::world::World, entity: bevy_ecs::entity::Entity)
         Icon::Image
     } else if world.get::<e::UiLabel>(entity).is_some() {
         Icon::Text
-    } else if world.get::<e::Children>(entity).is_some() {
-        Icon::Folder
     } else {
         Icon::Square
     }
@@ -2557,7 +2595,11 @@ fn draw_fold_arrow(ui: &Ui, area: egui::Rect, folded: bool, hovered: bool) {
     } else {
         [(-4.0, -2.5), (4.0, -2.5), (0.0, 3.0)]
     };
-    let fill = if hovered { color::text() } else { color::muted() };
+    let fill = if hovered {
+        color::text()
+    } else {
+        color::muted()
+    };
     ui.painter().add(egui::Shape::convex_polygon(
         points
             .iter()

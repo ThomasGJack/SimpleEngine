@@ -59,7 +59,7 @@
     {"drag": {"from": {"label": "Canapé", "in": "Fichiers"}, "to": {"world": [3.5, 0.05, 5]}, "keys": ["R", "R", "R"]}},
     {"drag": {"from": {"label": "Lampadaire", "in": "Fichiers"}, "to": {"world": [5.25, 0.05, 5]}, "keys": ["R", "R"]}},
     {"drag": {"from": {"label": "Plante", "in": "Fichiers"}, "to": {"world": [1.75, 0.05, 5.25]}}},
-    {"fill": {"field": {"label": "Filtrer…", "in": "Objets"}, "text": "mur"}},
+    {"fill": {"field": {"label": "Chercher un objet…", "in": "Objets"}, "text": "mur"}},
     {"key": "Échap"},
     {"hold": "Ctrl"},
     {"click": {"label": "mur fenetre #", "in": "Objets"}},

@@ -207,7 +207,11 @@ impl Viewer<'_> {
                             );
                         }
                         if let Some(seq) = flow.author.flow_entry {
-                            theme::pill(ui, &format!("Expliqué à l'appel n° {seq}"), color::muted());
+                            theme::pill(
+                                ui,
+                                &format!("Expliqué à l'appel n° {seq}"),
+                                color::muted(),
+                            );
                         }
                     }
                 });
@@ -254,9 +258,12 @@ fn draw_flow(ui: &mut Ui, flow: &ScriptFlow, active: &[(String, f32)]) {
             let title =
                 ui.painter()
                     .layout(s.title.clone(), font_title.clone(), color::text(), inner_w);
-            let detail =
-                ui.painter()
-                    .layout(s.detail.clone(), font_detail.clone(), color::muted(), inner_w);
+            let detail = ui.painter().layout(
+                s.detail.clone(),
+                font_detail.clone(),
+                color::muted(),
+                inner_w,
+            );
             // Branches à afficher : toutes celles d'un choix, ou un saut qui ne va pas à
             // l'étape suivante.
             let succ = if flow.auto {

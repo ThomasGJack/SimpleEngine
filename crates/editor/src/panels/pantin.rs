@@ -357,7 +357,11 @@ impl Viewer<'_> {
                 Align2::LEFT_CENTER,
                 name,
                 FontId::proportional(11.0),
-                if selected { color::accent() } else { color::text() },
+                if selected {
+                    color::accent()
+                } else {
+                    color::text()
+                },
             );
             for &t in times {
                 let c = Pos2::new(x_of(t), y);
@@ -522,7 +526,11 @@ impl Viewer<'_> {
                     [to(*ppos), to(*pos)],
                     Stroke::new(
                         if selected { 3.0 } else { 2.0 },
-                        if selected { color::accent() } else { color::text() },
+                        if selected {
+                            color::accent()
+                        } else {
+                            color::text()
+                        },
                     ),
                 );
                 painter.circle_filled(to(*pos), 2.5, color::accent());

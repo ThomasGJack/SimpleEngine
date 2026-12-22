@@ -156,7 +156,7 @@ impl Step {
                  jouant sans rien casser."
             }
             Self::Create => {
-                "Clique sur « Ajouter un objet », en haut à gauche. Un carré blanc apparaît au centre de \
+                "Clique sur « Ajouter », en haut à gauche. Un carré blanc apparaît au centre de \
                  la vue. Tout ce qui est dans le jeu est un objet : le héros, une pièce, un arbre."
             }
             Self::Move => {

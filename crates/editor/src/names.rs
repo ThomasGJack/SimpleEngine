@@ -74,7 +74,9 @@ const fn n(component: &'static str, title: &'static str, icon: Icon, family: Fam
     }
 }
 
-use Family::{Basics, Characters, Gameplay, Light, Looks, Nature, Online, Physics, Sound, Vehicles};
+use Family::{
+    Basics, Characters, Gameplay, Light, Looks, Nature, Online, Physics, Sound, Vehicles,
+};
 
 /// Composants présentés, les plus utiles d'abord dans chaque famille.
 pub const COMPONENTS: &[Named] = &[
@@ -90,7 +92,12 @@ pub const COMPONENTS: &[Named] = &[
     n("RealMaterial", "Matière réelle", Icon::Cube, Looks),
     n("SpriteAnimation", "Animation de l'image", Icon::Film, Looks),
     n("UiLabel", "Texte à l'écran", Icon::Text, Looks),
-    n("WorldPanel", "Panneau d'interface dans le monde", Icon::Window, Looks),
+    n(
+        "WorldPanel",
+        "Panneau d'interface dans le monde",
+        Icon::Window,
+        Looks,
+    ),
     n("ParticleEmitter", "Particules", Icon::Particles, Looks),
     n("SmokeFire", "Fumée et feu", Icon::Flame, Looks),
     n("Tilemap", "Carte de tuiles", Icon::Square, Looks),
@@ -126,9 +133,19 @@ pub const COMPONENTS: &[Named] = &[
     n("Ragdoll", "Chute du corps", Icon::Person, Physics),
     n("Magnet", "Aimant", Icon::Magnet, Physics),
     n("Character", "Personnage", Icon::Person, Characters),
-    n("CharacterController", "Déplacement du personnage", Icon::Person, Characters),
+    n(
+        "CharacterController",
+        "Déplacement du personnage",
+        Icon::Person,
+        Characters,
+    ),
     n("Animator", "Animation", Icon::Film, Characters),
-    n("AnimGraph", "Enchaînement d'animations", Icon::Film, Characters),
+    n(
+        "AnimGraph",
+        "Enchaînement d'animations",
+        Icon::Film,
+        Characters,
+    ),
     n("Allure", "Démarche naturelle", Icon::Person, Characters),
     n("Figure", "Personnage réaliste", Icon::Person, Characters),
     n("FootIk", "Pieds posés au sol", Icon::Person, Characters),
@@ -157,7 +174,12 @@ pub const COMPONENTS: &[Named] = &[
     n("Wallet", "Argent", Icon::Plus, Gameplay),
     n("Shop", "Boutique", Icon::Home, Gameplay),
     n("Creature", "Créature", Icon::Person, Gameplay),
-    n("CreatureSpawner", "Fait apparaître des créatures", Icon::Plus, Gameplay),
+    n(
+        "CreatureSpawner",
+        "Fait apparaître des créatures",
+        Icon::Plus,
+        Gameplay,
+    ),
     n("Crop", "Culture", Icon::Tree, Gameplay),
     n("MapMarker", "Repère sur la carte", Icon::Frame, Gameplay),
     n("Grabbable", "Peut être attrapé", Icon::Select, Gameplay),

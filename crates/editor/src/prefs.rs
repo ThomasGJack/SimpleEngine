@@ -33,7 +33,8 @@ impl Look {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Prefs {
-    version: u32,
+    /// Version du format.
+    pub version: u32,
     /// Thème.
     pub look: Look,
     /// Affichage simple : réglages courants, textes et boutons plus grands.

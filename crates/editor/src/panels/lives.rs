@@ -278,7 +278,9 @@ impl Viewer<'_> {
     fn lives_person(&mut self, ui: &mut Ui) {
         let s = &self.ui_state.lives.status;
         if s.is_null() {
-            ui.label(RichText::new("Choisissez un habitant pour lire sa vie.").color(color::muted()));
+            ui.label(
+                RichText::new("Choisissez un habitant pour lire sa vie.").color(color::muted()),
+            );
             return;
         }
         ui.label(RichText::new(text(&s["name"])).strong());

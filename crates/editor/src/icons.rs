@@ -248,12 +248,11 @@ mod tests {
     fn every_icon_stays_in_its_grid() {
         for icon in Icon::ALL {
             for part in icon.parts() {
-                let inside = |x: f32, y: f32| (0.0..=24.0).contains(&x) && (0.0..=24.0).contains(&y);
+                let inside =
+                    |x: f32, y: f32| (0.0..=24.0).contains(&x) && (0.0..=24.0).contains(&y);
                 let ok = match *part {
                     Line(l) | Loop(l) | Fill(l) => l.iter().all(|(x, y)| inside(*x, *y)),
-                    Circle(x, y, r) | Disc(x, y, r) => {
-                        inside(x - r, y - r) && inside(x + r, y + r)
-                    }
+                    Circle(x, y, r) | Disc(x, y, r) => inside(x - r, y - r) && inside(x + r, y + r),
                     Arc(x, y, r, from, to) => (0..=20).all(|i| {
                         let a = (from + (to - from) * i as f32 / 20.0).to_radians();
                         inside(x + r * a.cos(), y + r * a.sin())

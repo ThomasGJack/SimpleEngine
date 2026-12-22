@@ -145,12 +145,12 @@ impl Viewer<'_> {
             .filter(|(id, label, group)| {
                 shown.keeps(id) && matches(&format!("{label} {group} {id}"), filter)
             })
-            .map(|(id, label, group)| {
+            .map(|(id, label, _)| {
                 let tile = Tile {
                     asset: id.to_owned(),
                     label,
                 };
-                (group, tile)
+                ("Prêts à poser", tile)
             })
             .collect();
         let files = self.ui_state.assets_cache.iter().filter_map(|path| {
@@ -172,7 +172,11 @@ impl Viewer<'_> {
             models.extend(files);
             models
         } else {
-            files.collect::<Vec<_>>().into_iter().chain(models).collect()
+            files
+                .collect::<Vec<_>>()
+                .into_iter()
+                .chain(models)
+                .collect()
         };
         let mut groups: Vec<(String, usize)> = Vec::new();
         for (group, _) in &all {
@@ -244,7 +248,13 @@ impl Viewer<'_> {
         // La tuile se soulève un peu sous la souris.
         let card = rect.translate(vec2(0.0, -2.0 * hover));
         let painter = ui.painter();
-        fx::glow(painter, card, theme::CONTROL_RADIUS, color::accent(), hover * 0.6);
+        fx::glow(
+            painter,
+            card,
+            theme::CONTROL_RADIUS,
+            color::accent(),
+            hover * 0.6,
+        );
         let fill = color::panel_header().lerp_to_gamma(color::hover(), hover);
         painter.rect_filled(card, theme::CONTROL_RADIUS, fill);
         if hover > 0.0 {
@@ -260,7 +270,7 @@ impl Viewer<'_> {
             .ui_state
             .thumbs
             .get(ui.ctx(), &self.state.assets_root, asset)
-            .map(|t| (t.id(), t.size_vec2()));
+            .map(|t| (t.id(), t.resolution_vec2()));
         let painter = ui.painter();
         if let Some((texture, size)) = picture {
             let shown = fx::appear(ui.ctx(), id.with("vignette"), 0.0, 0.2);
@@ -312,7 +322,9 @@ impl Viewer<'_> {
         let how = match extension(asset) {
             "sescene" => "Double-clic : ouvrir la scène",
             "sesprite" => "Double-clic : ouvrir dans le panneau Pixel art",
-            "luau" => "Double-clic : ouvrir dans l'onglet Code\nGlisser sur un objet : l'y attacher",
+            "luau" => {
+                "Double-clic : ouvrir dans l'onglet Code\nGlisser sur un objet : l'y attacher"
+            }
             _ if placeable => "Glisser dans la scène, ou double-clic : au centre de la vue",
             _ => "Clic droit : copier le chemin, à utiliser dans les composants",
         };

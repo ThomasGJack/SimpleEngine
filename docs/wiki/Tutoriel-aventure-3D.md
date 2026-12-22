@@ -29,7 +29,7 @@ Les outils **Tourner** et **Échelle**, en haut, changent l'effet du glissement.
 
 ## 4. Ajouter un objet qui tombe
 
-1. **Ajouter un objet** ajoute un cube.
+1. **Ajouter** ajoute un cube.
 2. **+ Ajouter un composant → Collider3d** : il devient solide.
 3. **+ Ajouter un composant → RigidBody3d** : il tombe et se pousse.
 4. Monte-le de quelques mètres, puis **Jouer**.

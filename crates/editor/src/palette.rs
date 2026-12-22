@@ -285,11 +285,7 @@ pub fn base_entries() -> Vec<PaletteEntry> {
         }
     }
     for tool in GizmoTool::ALL {
-        let mut e = entry(
-            &format!("Outil {}", tool.label()),
-            "Scène",
-            A::Tool(tool),
-        );
+        let mut e = entry(&format!("Outil {}", tool.label()), "Scène", A::Tool(tool));
         e.shortcut = tool.key();
         v.push(e);
     }
@@ -499,7 +495,11 @@ impl CommandPalette {
         // Le reste s'assombrit et la palette descend à sa place.
         let t = crate::fx::appear(ctx, id, 0.0, 0.16);
         ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, id.with("voile")))
-            .rect_filled(screen, 0.0, egui::Color32::from_black_alpha((90.0 * t) as u8));
+            .rect_filled(
+                screen,
+                0.0,
+                egui::Color32::from_black_alpha((90.0 * t) as u8),
+            );
         let width = (screen.width() - 40.0).min(640.0);
         let top = screen.top() + 90.0 - 14.0 * (1.0 - t);
         egui::Area::new(id)

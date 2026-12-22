@@ -282,7 +282,10 @@ impl Viewer<'_> {
                 view.world_to_screen(rect, world)
             })
             .collect();
-            painter.add(egui::Shape::line(corners, Stroke::new(1.5, color::accent())));
+            painter.add(egui::Shape::line(
+                corners,
+                Stroke::new(1.5, color::accent()),
+            ));
             if self.state.selected == Some(*id) {
                 let center = view.world_to_screen(rect, s.position);
                 super::draw_gizmo(painter, self.ui_state.tool, center, s.rotation);

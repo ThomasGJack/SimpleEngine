@@ -1237,7 +1237,7 @@ mod tests {
         };
         let parts = run(
             json!({ "project": "plateforme-2d", "empty_scene": true, "steps": [
-            { "click": "Ajouter un objet" },
+            { "click": "Ajouter" },
             { "expect": { "entities": 1, "selected": "carré" } },
             { "key": "Ctrl+Z" },
             { "expect": { "entities": 1 } }

@@ -5,7 +5,7 @@
   "empty_scene": true,
   "steps": [
     {"expect": {"entities": 0}},
-    {"click": "Ajouter un objet"},
+    {"click": "Ajouter"},
     {"expect": {"entities": 1, "selected": "carré", "unsaved": true}},
     {"click": "Autres"},
     {"click": "Carré 2D"},

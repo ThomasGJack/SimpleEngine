@@ -4,9 +4,9 @@
   "project": "plateforme-2d",
   "empty_scene": true,
   "steps": [
-    {"click": "Ajouter un objet"},
+    {"click": "Ajouter"},
     {"click": "+ Ajouter un composant"},
-    {"click": "Son"},
+    {"fill": {"field": "Chercher : son, lumière, porte…", "text": "AudioEmitter"}},
     {"expect": {"entity": "carré", "component": "AudioEmitter"}},
     {"key": "Ctrl+Z"},
     {"expect": {"no_widget": "Replier Son", "entity": "carré"}},

@@ -9,8 +9,8 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::SystemTime;
 
 use egui::{ColorImage, TextureHandle, TextureOptions};
-use glam::{Mat4, Vec3, vec3};
-use se_render::three::ModelData;
+use glam::{Vec3, vec3};
+use se_render::ModelData;
 
 /// Côté d'une vignette, en pixels.
 pub const SIDE: usize = 128;
@@ -138,9 +138,7 @@ fn draw_picture(path: &Path) -> Option<ColorImage> {
     } else {
         image::imageops::FilterType::Triangle
     };
-    let small = image
-        .resize(SIDE as u32, SIDE as u32, filter)
-        .into_rgba8();
+    let small = image.resize(SIDE as u32, SIDE as u32, filter).into_rgba8();
     let size = [small.width() as usize, small.height() as usize];
     Some(ColorImage::from_rgba_unmultiplied(size, small.as_raw()))
 }
@@ -165,20 +163,17 @@ pub fn draw_model(model: &ModelData) -> Option<ColorImage> {
     if !radius.is_finite() {
         return None;
     }
-    let eye = center + vec3(0.72, 0.52, 1.0).normalize() * radius * 4.0;
-    let view = Mat4::look_at_rh(eye, center, Vec3::Y);
-    let half = radius * 0.95;
-    let clip = Mat4::orthographic_rh(-half, half, -half, half, 0.1 * radius, 8.0 * radius) * view;
+    // Repère de la vue : vers l'œil, vers la droite, vers le haut.
+    let toward = vec3(0.72, 0.52, 1.0).normalize();
+    let right = Vec3::Y.cross(toward).normalize();
+    let up = toward.cross(right);
+    let scale = FINE as f32 * 0.5 / (radius * 0.95);
     let light = vec3(-0.4, 0.85, 0.55).normalize();
 
     let mut depth = vec![f32::INFINITY; FINE * FINE];
     let mut ink = vec![[0.0f32; 3]; FINE * FINE];
     // Couleur moyenne de chaque image de matière : une vignette n'a pas besoin de plus.
-    let averages: Vec<[f32; 3]> = model
-        .images
-        .iter()
-        .map(|i| average(i.rgba()))
-        .collect();
+    let averages: Vec<[f32; 3]> = model.images.iter().map(|i| average(i.rgba())).collect();
     let total: usize = model.meshes.iter().map(|m| m.indices.len() / 3).sum();
     let step = total.div_ceil(TRIANGLES).max(1);
     for mesh in &model.meshes {
@@ -193,7 +188,7 @@ pub fn draw_model(model: &ModelData) -> Option<ColorImage> {
             base = std::array::from_fn(|i| base[i] * tint[i]);
         }
         let glow = material.map_or([0.0; 3], |m| m.emissive);
-        for triangle in mesh.indices.chunks_exact(3).step_by(step) {
+        for triangle in mesh.indices.as_chunks::<3>().0.iter().step_by(step) {
             let corner = |i: usize| {
                 let v = mesh.vertices.get(triangle[i] as usize)?;
                 Some((Vec3::from(v.position), Vec3::from(v.normal)))
@@ -203,11 +198,12 @@ pub fn draw_model(model: &ModelData) -> Option<ColorImage> {
             };
             let flat = (b.0 - a.0).cross(c.0 - a.0).normalize_or_zero();
             let screen = [a, b, c].map(|(p, _)| {
-                let q = clip.project_point3(p);
+                let q = p - center;
+                let middle = FINE as f32 * 0.5;
                 vec3(
-                    (q.x * 0.5 + 0.5) * FINE as f32,
-                    (0.5 - q.y * 0.5) * FINE as f32,
-                    q.z,
+                    middle + q.dot(right) * scale,
+                    middle - q.dot(up) * scale,
+                    -q.dot(toward),
                 )
             });
             let shades = [a, b, c].map(|(_, normal)| {
@@ -217,7 +213,7 @@ pub fn draw_model(model: &ModelData) -> Option<ColorImage> {
                     flat
                 };
                 // Une face vue de dos est éclairée comme si elle était devant.
-                let n = if n.dot(eye - center) < 0.0 { -n } else { n };
+                let n = if n.dot(toward) < 0.0 { -n } else { n };
                 0.32 + 0.12 * n.y.max(0.0) + 0.75 * n.dot(light).max(0.0)
             });
             fill(&screen, &shades, base, glow, FINE, &mut depth, &mut ink);
@@ -298,7 +294,7 @@ fn average(pixels: &[u8]) -> [f32; 3] {
     let count = pixels.len() / 4;
     let step = (count / 4096).max(1);
     let (mut sum, mut n) = ([0.0f32; 3], 0.0f32);
-    for px in pixels.chunks_exact(4).step_by(step) {
+    for px in pixels.as_chunks::<4>().0.iter().step_by(step) {
         for (s, c) in sum.iter_mut().zip(px) {
             *s += (f32::from(*c) / 255.0).powf(2.2);
         }
@@ -320,8 +316,8 @@ mod tests {
             let Some(image) = image else {
                 panic!("{label} ({id}) sans vignette");
             };
-            let full = image.pixels.iter().filter(|p| p.a() > 0).count();
-            let part = full as f32 / image.pixels.len() as f32;
+            let full = image.pixels().iter().filter(|p| p.a() > 0).count();
+            let part = full as f32 / image.pixels().len() as f32;
             assert!((0.01..0.95).contains(&part), "{label} : {part}");
         }
     }

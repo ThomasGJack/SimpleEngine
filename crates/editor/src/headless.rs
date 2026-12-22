@@ -5,6 +5,7 @@
 //! d'egui : un bouton déplacé reste trouvé, un bouton renommé ou disparu fait échouer le
 //! parcours. Le temps avance d'un soixantième de seconde par image, quelle que soit la machine.
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::time::Duration;
 
@@ -175,7 +176,16 @@ impl HeadlessEditor {
             .egui
             .run_ui(input, |root| ui.show(root, state, viewport));
         if let Some(tree) = output.platform_output.accesskit_update.take() {
-            self.widgets = widgets_of(&tree.nodes, Rect::from_min_size(Pos2::ZERO, self.size));
+            let screen = Rect::from_min_size(Pos2::ZERO, self.size);
+            // Partie visible de chaque élément : une ligne défilée sous un bouton ne se clique pas.
+            let visible: HashMap<u64, Rect> = self.egui.viewport(|v| {
+                let layers = v.prev_pass.widgets.layers();
+                layers
+                    .flat_map(|(_, list)| list)
+                    .map(|w| (w.id.value(), w.interact_rect))
+                    .collect()
+            });
+            self.widgets = widgets_of(&tree.nodes, screen, &visible);
         }
         let unused = update_textures(&self.gpu, &mut self.renderer, &mut output.textures_delta);
         self.jobs = self
@@ -393,10 +403,14 @@ impl HeadlessEditor {
 }
 
 /// Éléments nommés de l'arbre d'accessibilité dont le centre est dans `screen`.
-fn widgets_of(nodes: &[(egui::accesskit::NodeId, Node)], screen: Rect) -> Vec<Widget> {
+fn widgets_of(
+    nodes: &[(egui::accesskit::NodeId, Node)],
+    screen: Rect,
+    visible: &HashMap<u64, Rect>,
+) -> Vec<Widget> {
     let mut list: Vec<Widget> = nodes
         .iter()
-        .filter_map(|(_, node)| {
+        .filter_map(|(id, node)| {
             let b = node.bounds()?;
             let rect = Rect::from_min_max(
                 Pos2::new(b.x0 as f32, b.y0 as f32),
@@ -414,6 +428,12 @@ fn widgets_of(nodes: &[(egui::accesskit::NodeId, Node)], screen: Rect) -> Vec<Wi
             };
             let label = label.unwrap_or_default();
             if (label.is_empty() && !field) || !screen.contains(rect.center()) {
+                return None;
+            }
+            if visible
+                .get(&id.0)
+                .is_some_and(|v| !v.contains(rect.center()))
+            {
                 return None;
             }
             Some(Widget {

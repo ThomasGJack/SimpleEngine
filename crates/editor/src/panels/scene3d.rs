@@ -29,14 +29,6 @@ impl Viewer<'_> {
         }
         let painter = ui.painter_at(rect);
         self.draw_selection_3d(&painter, rect);
-        painter.text(
-            rect.right_bottom() + egui::vec2(-10.0, -8.0),
-            egui::Align2::RIGHT_BOTTOM,
-            "clic droit : tourner · clic milieu ou Maj + clic droit : déplacer · molette : zoom · \
-             Maj + glisser : cadre de sélection",
-            egui::FontId::proportional(11.0),
-            color::muted(),
-        );
     }
 
     fn camera_3d(&mut self, ui: &Ui, response: &egui::Response, rect: Rect) {

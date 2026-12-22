@@ -45,7 +45,9 @@ impl Shots {
         let error = |e: String| anyhow!(e);
         let mut editor = self.open()?;
         let state = &mut editor.state;
-        state.create_project(title, &self.dir, template).map_err(error)?;
+        state
+            .create_project(title, &self.dir, template)
+            .map_err(error)?;
         editor.frames(6).map_err(error)?;
         let id = {
             let world = &mut editor.state.engine.world;
@@ -98,9 +100,7 @@ impl Shots {
 
 fn run(shots: &Shots, prefs: &Prefs) -> Result<()> {
     let recent = shots.dir.join("projets.json");
-    prefs
-        .save(&Prefs::file(&recent))
-        .map_err(|e| anyhow!(e))?;
+    prefs.save(&Prefs::file(&recent)).map_err(|e| anyhow!(e))?;
     for (template, title) in [
         ("plateforme-2d", "Le donjon"),
         ("collecte-3d", "Île aux pins"),
@@ -117,7 +117,10 @@ fn run(shots: &Shots, prefs: &Prefs) -> Result<()> {
 
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let out = PathBuf::from(args.first().context("premier argument : dossier de sortie")?);
+    let out = PathBuf::from(
+        args.first()
+            .context("premier argument : dossier de sortie")?,
+    );
     let flag = |name: &str| args.iter().any(|a| a == name);
     let value = |name: &str| {
         let at = args.iter().position(|a| a == name)?;

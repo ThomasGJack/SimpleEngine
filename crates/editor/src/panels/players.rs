@@ -278,7 +278,11 @@ fn crashes_ui(ui: &mut Ui, crashes: &Value) -> Option<(String, bool)> {
         let text = |name: &str| card[name].as_str().unwrap_or("?");
         ui.horizontal(|ui| {
             ui.label(RichText::new(format!("{} ×", card["count"])).strong());
-            ui.label(RichText::new(text("line")).monospace().color(color::error()));
+            ui.label(
+                RichText::new(text("line"))
+                    .monospace()
+                    .color(color::error()),
+            );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
                     .small_button("Marquer corrigé")

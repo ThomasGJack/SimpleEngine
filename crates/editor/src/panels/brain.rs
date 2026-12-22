@@ -112,7 +112,10 @@ fn curve(ui: &mut Ui, points: &[Value]) {
         .map(|p| to_screen(get(p, "generation"), get(p, "success_rate")))
         .collect();
     painter.add(egui::Shape::line(reward, Stroke::new(1.5, color::muted())));
-    painter.add(egui::Shape::line(success, Stroke::new(2.0, color::accent())));
+    painter.add(egui::Shape::line(
+        success,
+        Stroke::new(2.0, color::accent()),
+    ));
 }
 
 fn ghost_view(ui: &mut Ui, g: &Ghost) {
@@ -174,7 +177,11 @@ fn ghost_view(ui: &mut Ui, g: &Ghost) {
         } else {
             "essai raté"
         })
-        .color(if g.success { color::ok() } else { color::error() }),
+        .color(if g.success {
+            color::ok()
+        } else {
+            color::error()
+        }),
     );
 }
 

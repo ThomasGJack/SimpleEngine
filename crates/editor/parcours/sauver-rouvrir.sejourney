@@ -4,7 +4,7 @@
   "project": "plateforme-2d",
   "empty_scene": true,
   "steps": [
-    {"click": "Ajouter un objet"},
+    {"click": "Ajouter"},
     {"fill": {"field": "Nom de l'objet", "text": "balise"}},
     {"expect": {"entity": "balise", "unsaved": true}},
     {"key": "Ctrl+S"},

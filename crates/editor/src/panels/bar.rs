@@ -2,7 +2,7 @@
 
 use egui::{Id, Rect, RichText, Sense, Ui, Vec2, pos2, vec2};
 
-use super::{DiscardAction, EditorUi, ProjectAction, Tab, scene2d, tutorial};
+use super::{DiscardAction, EditorUi, ProjectAction, scene2d, tutorial};
 use crate::fx::{self, Toast, ToastKind};
 use crate::icons::{self, Icon};
 use crate::palette::{GizmoTool, PaletteAction, TABS};
@@ -58,12 +58,23 @@ impl EditorUi {
             ctx.set_zoom_factor(self.prefs.zoom);
             if self.prefs.simple {
                 self.dock = super::simple_layout();
+                // Panneaux déjà détachés au démarrage (`--detach`).
+                for tab in &self.os_windows {
+                    if let Some(path) = self.dock.find_tab(tab) {
+                        let _ = self.dock.remove_tab(path);
+                    }
+                }
             }
         }
         theme::follow(ctx, &self.prefs);
     }
 
-    pub(super) fn change_prefs(&mut self, ctx: &egui::Context, state: &mut EditorState, new: Prefs) {
+    pub(super) fn change_prefs(
+        &mut self,
+        ctx: &egui::Context,
+        state: &mut EditorState,
+        new: Prefs,
+    ) {
         if new.simple != self.prefs.simple {
             self.dock = super::layout(new.simple);
         }
@@ -193,7 +204,9 @@ impl EditorUi {
                 let pill = theme::pill(ui, text, dot)
                     .interact(Sense::click())
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text("Claude, Codex ou LM Studio peuvent construire le jeu avec vous");
+                    .on_hover_text(
+                        "Claude, Codex ou LM Studio peuvent construire le jeu avec vous",
+                    );
                 if pill.clicked() {
                     self.show_settings = true;
                 }
@@ -377,10 +390,10 @@ impl EditorUi {
     pub(super) fn toolbar(&mut self, ui: &mut Ui, state: &mut EditorState) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
-            let undo_hint = state
-                .history
-                .next_undo_source()
-                .map_or_else(|| "Rien à annuler".into(), |s| format!("Annuler ({s}), Ctrl+Z"));
+            let undo_hint = state.history.next_undo_source().map_or_else(
+                || "Rien à annuler".into(),
+                |s| format!("Annuler ({s}), Ctrl+Z"),
+            );
             ui.add_enabled_ui(state.history.undo_len() > 0, |ui| {
                 if fx::icon_button(ui, Icon::Undo, "Annuler")
                     .on_hover_text(undo_hint)
@@ -617,16 +630,19 @@ pub(super) fn display_ui(ui: &mut Ui, prefs: &mut Prefs) {
     theme::section(ui, "Affichage");
     let sizes = [
         (true, None, "Simple", "L'essentiel, en plus grand"),
-        (false, None, "Complet", "Tous les panneaux et tous les réglages"),
+        (
+            false,
+            None,
+            "Complet",
+            "Tous les panneaux et tous les réglages",
+        ),
     ];
     if let Some(simple) = fx::segments(ui, "affichage", prefs.simple, &sizes) {
         prefs.simple = simple;
     }
     ui.label(
-        RichText::new(
-            "Simple montre l'essentiel en plus grand. Complet ouvre tous les panneaux.",
-        )
-        .color(color::muted()),
+        RichText::new("Simple montre l'essentiel en plus grand. Complet ouvre tous les panneaux.")
+            .color(color::muted()),
     );
     ui.add_space(10.0);
     theme::section(ui, "Taille de l'interface");
@@ -680,23 +696,9 @@ fn search_button(ui: &mut Ui) -> egui::Response {
         egui::FontId::proportional(13.5),
         ink,
     );
-    fx::key_cap(
-        painter,
-        pos2(rect.right() - 8.0, rect.center().y),
-        "Ctrl K",
-    );
+    fx::key_cap(painter, pos2(rect.right() - 8.0, rect.center().y), "Ctrl K");
     response.on_hover_text("Commandes, objets, panneaux et fichiers")
 }
-
-/// Panneaux de départ de l'affichage simple.
-pub(super) const SIMPLE_TABS: [Tab; 6] = [
-    Tab::Viewport,
-    Tab::Code,
-    Tab::Hierarchy,
-    Tab::Inspector,
-    Tab::Assets,
-    Tab::Console,
-];
 
 #[cfg(test)]
 mod tests {

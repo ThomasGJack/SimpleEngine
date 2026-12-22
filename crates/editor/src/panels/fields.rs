@@ -129,15 +129,16 @@ fn object(
     simple: bool,
 ) -> Touch {
     let mut touch = Touch::default();
-    let shown = map.iter().filter(|(k, _)| !skip.contains(&k.as_str())).count();
+    let shown = map
+        .iter()
+        .filter(|(k, _)| !skip.contains(&k.as_str()))
+        .count();
     let limit = if simple && depth == 0 && shown > FIRST_FIELDS + 1 {
         FIRST_FIELDS
     } else {
         usize::MAX
     };
-    let mut fields = map
-        .iter_mut()
-        .filter(|(k, _)| !skip.contains(&k.as_str()));
+    let mut fields = map.iter_mut().filter(|(k, _)| !skip.contains(&k.as_str()));
     for (key, value) in fields.by_ref().take(limit) {
         touch.join(row(ui, salt.with(key), key, value, depth));
     }
@@ -213,7 +214,9 @@ fn field(ui: &mut Ui, salt: egui::Id, key: &str, value: &mut Value, label: egui:
             }
             touch
         }
-        Value::Array(items) if (2..=4).contains(&items.len()) && items.iter().all(Value::is_number) => {
+        Value::Array(items)
+            if (2..=4).contains(&items.len()) && items.iter().all(Value::is_number) =>
+        {
             if let Some(touch) = tint(ui, key, items) {
                 return touch;
             }
@@ -250,9 +253,10 @@ fn number(ui: &mut Ui, value: &mut Value, prefix: &str) -> egui::Response {
         return r;
     }
     let mut n = value.as_f64().unwrap_or_default();
+    let speed = (n.abs() * 0.01).clamp(0.01, 1000.0);
     let r = ui.add(
         egui::DragValue::new(&mut n)
-            .speed((n.abs() * 0.01).clamp(0.01, 1000.0))
+            .speed(speed)
             .max_decimals(3)
             .prefix(prefix),
     );

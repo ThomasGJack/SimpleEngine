@@ -71,8 +71,11 @@ fn hovered(ui: &Ui, response: &Response) -> f32 {
 /// Un peu plus petit tant que la souris appuie.
 fn pressed(ui: &Ui, response: &Response) -> f32 {
     let down = response.is_pointer_button_down_on();
-    ui.ctx()
-        .animate_bool_with_time(response.id.with("appui"), down, ui.style().animation_time * 0.6)
+    ui.ctx().animate_bool_with_time(
+        response.id.with("appui"),
+        down,
+        ui.style().animation_time * 0.6,
+    )
 }
 
 fn focus_ring(ui: &Ui, response: &Response) {
@@ -205,80 +208,65 @@ pub fn segments<T: Copy + PartialEq>(
     current: T,
     choices: &[(T, Option<Icon>, &str, &str)],
 ) -> Option<T> {
-    let mut chosen = None;
+    const BETWEEN: f32 = 2.0;
     let height = ui.spacing().interact_size.y + 6.0;
     let font = egui::TextStyle::Button.resolve(ui.style());
-    let slot = ui.painter().add(egui::Shape::Noop);
-    let back = ui.painter().add(egui::Shape::Noop);
-    let mut whole = Rect::NOTHING;
-    let mut selected = None;
-    ui.scope(|ui| {
-        ui.spacing_mut().item_spacing.x = 2.0;
-        for (value, icon, label, hint) in choices {
-            let on = *value == current;
+    let texts: Vec<_> = choices
+        .iter()
+        .map(|(_, icon, label, _)| {
             // Une icône seule porte quand même son nom.
-            let text = if icon.is_some() { "" } else { *label };
-            let galley = ui.painter().layout_no_wrap(
-                text.to_owned(),
-                font.clone(),
-                Color32::PLACEHOLDER,
-            );
-            let width = if icon.is_some() {
-                height
-            } else {
-                galley.size().x + 22.0
-            };
-            let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
-            name(ui, &response, label, Some(on));
-            whole = whole.union(rect);
-            if on {
-                selected = Some(rect);
-            }
-            let hover = hovered(ui, &response);
-            let ink = if on {
-                color::accent()
-            } else {
-                color::muted().lerp_to_gamma(color::text(), hover)
-            };
-            if let Some(icon) = icon {
-                let size = 18.0 * (1.0 + 0.06 * hover - 0.12 * pressed(ui, &response));
-                icons::paint(
-                    ui.painter(),
-                    Rect::from_center_size(rect.center(), Vec2::splat(size)),
-                    *icon,
-                    ink,
-                );
-            } else {
-                let at = rect.center() - galley.size() / 2.0;
-                ui.painter().galley(at, galley, ink);
-            }
-            focus_ring(ui, &response);
-            if response.clicked() {
-                chosen = Some(*value);
-            }
-            response.on_hover_text(*hint);
-        }
-    });
-    ui.painter().set(
-        slot,
-        egui::Shape::rect_filled(whole, CONTROL_RADIUS, color::panel_header()),
-    );
-    if let Some(rect) = selected {
+            icon.is_none().then(|| {
+                ui.painter()
+                    .layout_no_wrap((*label).to_owned(), font.clone(), Color32::PLACEHOLDER)
+            })
+        })
+        .collect();
+    let widths: Vec<f32> = texts
+        .iter()
+        .map(|t| t.as_ref().map_or(height, |t| t.size().x + 22.0))
+        .collect();
+    let total = widths.iter().sum::<f32>() + BETWEEN * (choices.len() as f32 - 1.0);
+    let (whole, row) = ui.allocate_exact_size(vec2(total, height), Sense::hover());
+    let id = row.id.with(id);
+    ui.painter()
+        .rect_filled(whole, CONTROL_RADIUS, color::panel_header());
+    // La pastille du choix en cours, dessous, rejoint sa place en glissant.
+    if let Some(chosen) = choices.iter().position(|(value, ..)| *value == current) {
         let time = ui.style().animation_time * 1.4;
-        let id = ui.id().with(id);
-        // Place relative : la pastille ne traîne pas quand toute la barre bouge.
-        let left = whole.left();
-        let x = ui
-            .ctx()
-            .animate_value_with_time(id.with("x"), rect.left() - left, time);
-        let w = ui
-            .ctx()
-            .animate_value_with_time(id.with("w"), rect.width(), time);
-        let pill = Rect::from_min_size(pos2(left + x, rect.top()), vec2(w, rect.height()));
-        ui.painter().set(
-            back,
-            egui::Shape::rect_filled(pill, CONTROL_RADIUS, color::selection()),
-        );
+        let left = widths[..chosen].iter().sum::<f32>() + BETWEEN * chosen as f32;
+        let glide = |name: &str, to: f32| ui.ctx().animate_value_with_time(id.with(name), to, time);
+        let min = pos2(whole.left() + glide("x", left), whole.top());
+        let pill = Rect::from_min_size(min, vec2(glide("largeur", widths[chosen]), height));
+        ui.painter()
+            .rect_filled(pill, CONTROL_RADIUS, color::selection());
+    }
+    let mut chosen = None;
+    let mut x = whole.left();
+    for (((value, icon, label, hint), text), width) in choices.iter().zip(texts).zip(widths) {
+        let on = *value == current;
+        let rect = Rect::from_min_size(pos2(x, whole.top()), vec2(width, height));
+        x += width + BETWEEN;
+        let response = ui.interact(rect, id.with(label), Sense::click());
+        name(ui, &response, label, Some(on));
+        let hover = hovered(ui, &response);
+        let ink = if on {
+            color::accent()
+        } else {
+            color::muted().lerp_to_gamma(color::text(), hover)
+        };
+        if let Some(icon) = icon {
+            let size = 18.0 * (1.0 + 0.06 * hover - 0.12 * pressed(ui, &response));
+            let place = Rect::from_center_size(rect.center(), Vec2::splat(size));
+            icons::paint(ui.painter(), place, *icon, ink);
+        } else if let Some(text) = text {
+            let at = rect.center() - text.size() / 2.0;
+            ui.painter().galley(at, text, ink);
+        }
+        focus_ring(ui, &response);
+        if response.clicked() {
+            chosen = Some(*value);
+        }
+        response.on_hover_text(*hint);
     }
     chosen
 }
@@ -320,7 +308,7 @@ pub fn search_field(ui: &mut Ui, text: &mut String, hint: &str) -> Response {
 
 /// État vide : ce qu'est cet endroit, et quoi faire maintenant.
 pub fn empty_state(ui: &mut Ui, icon: Icon, title: &str, text: &str) {
-    let t = appear(ui.ctx(), ui.id().with(title), 0.0, 0.25);
+    let t = appear(ui.ctx(), ui.scope_id().with(title), 0.0, 0.25);
     ui.vertical_centered(|ui| {
         ui.multiply_opacity(t);
         ui.add_space(24.0 + 8.0 * (1.0 - t));
@@ -354,11 +342,7 @@ fn grain(i: u32, salt: u32) -> f32 {
 pub fn embers(painter: &Painter, rect: Rect, count: u32) {
     let ctx = painter.ctx().clone();
     let moving = motion(&ctx);
-    let time = if moving {
-        ctx.input(|i| i.time)
-    } else {
-        3.0
-    };
+    let time = if moving { ctx.input(|i| i.time) } else { 3.0 };
     let painter = painter.with_clip_rect(rect.intersect(painter.clip_rect()));
     for i in 0..count {
         let speed = 0.035 + 0.05 * f64::from(grain(i, 1));

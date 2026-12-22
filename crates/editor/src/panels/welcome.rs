@@ -4,7 +4,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
-use egui::{Align, CornerRadius, Layout, Margin, Rect, RichText, Sense, Stroke, Ui, Vec2, pos2, vec2};
+use egui::{
+    Align, CornerRadius, Layout, Margin, Rect, RichText, Sense, Stroke, Ui, Vec2, pos2, vec2,
+};
 use se_starter::{Example, RecentProject, RecentProjects, TEMPLATES};
 
 use super::{DiscardAction, EditorUi, ProjectAction};
@@ -33,7 +35,8 @@ pub struct WelcomePage {
     recent: Vec<RecentProject>,
     examples: Vec<Example>,
     previews: Vec<egui::TextureHandle>,
-    logo: Option<egui::TextureHandle>,
+    /// Icône du moteur, sur fond sombre puis sur fond clair.
+    logo: [Option<egui::TextureHandle>; 2],
     browsing: Option<(Browse, Receiver<Option<PathBuf>>)>,
     error: Option<String>,
     loaded: bool,
@@ -53,7 +56,7 @@ impl Default for WelcomePage {
             recent: Vec::new(),
             examples: Vec::new(),
             previews: Vec::new(),
-            logo: None,
+            logo: [None, None],
             browsing: None,
             error: None,
             loaded: false,
@@ -105,7 +108,10 @@ impl WelcomePage {
             .unwrap_or_default();
         self.name = free_name(Path::new(self.parent.trim()));
         if self.previews.is_empty() {
-            self.logo = picture(ctx, "logo", LOGO);
+            self.logo = [
+                picture(ctx, "logo", LOGO),
+                picture(ctx, "logo clair", LOGO_LIGHT),
+            ];
             self.previews = TEMPLATES
                 .iter()
                 .filter_map(|t| picture(ctx, t.id, t.preview))
@@ -155,12 +161,23 @@ impl WelcomePage {
 
 /// Icône du moteur.
 const LOGO: &[u8] = include_bytes!("../../../../assets/branding/png/icone/icone_128.png");
+const LOGO_LIGHT: &[u8] =
+    include_bytes!("../../../../assets/branding/png/icone/icone_fond_clair_1024.png");
 
 fn picture(ctx: &egui::Context, name: &str, png: &[u8]) -> Option<egui::TextureHandle> {
-    let image = image::load_from_memory(png).ok()?.into_rgba8();
+    let mut image = image::load_from_memory(png).ok()?;
+    if image.width() > 640 {
+        // Une grande image réduite d'un coup par le GPU a des bords crénelés.
+        image = image.thumbnail(128, 128);
+    }
+    let image = image.into_rgba8();
     let size = [image.width() as usize, image.height() as usize];
     let pixels = egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw());
-    Some(ctx.load_texture(format!("accueil {name}"), pixels, egui::TextureOptions::LINEAR))
+    Some(ctx.load_texture(
+        format!("accueil {name}"),
+        pixels,
+        egui::TextureOptions::LINEAR,
+    ))
 }
 
 /// Page de l'écran d'accueil.
@@ -202,12 +219,21 @@ fn card(
     let t = fx::appear(ui.ctx(), id, order as f32 * 0.045, 0.32);
     let lift = 14.0 * (1.0 - t) - 3.0 * hover;
     let body = rect.translate(vec2(0.0, lift));
-    ui.scope(|ui| {
+    // Hors du flux : la carte bouge sans pousser ses voisines.
+    let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(body));
+    {
+        let ui = &mut inner;
         ui.multiply_opacity(t);
         let painter = ui.painter();
         let (fill, line) = match look {
             Card::Main => {
-                fx::glow(painter, body, theme::PANEL_RADIUS, color::accent(), 0.35 + 0.65 * hover);
+                fx::glow(
+                    painter,
+                    body,
+                    theme::PANEL_RADIUS,
+                    color::accent(),
+                    0.35 + 0.65 * hover,
+                );
                 (color::accent(), egui::Color32::TRANSPARENT)
             }
             Card::Plain | Card::Chosen => {
@@ -224,7 +250,11 @@ fn card(
                 (fill, rest.lerp_to_gamma(color::accent(), hover))
             }
         };
-        let width = if matches!(look, Card::Chosen) { 2.0 } else { 1.0 };
+        let width = if matches!(look, Card::Chosen) {
+            2.0
+        } else {
+            1.0
+        };
         painter.rect(
             body,
             theme::PANEL_RADIUS,
@@ -233,7 +263,7 @@ fn card(
             egui::StrokeKind::Inside,
         );
         paint(ui, body);
-    });
+    }
     r
 }
 
@@ -249,8 +279,7 @@ enum Card {
 
 /// Texte sur plusieurs lignes dans `rect`, coupé proprement s'il déborde.
 fn text(ui: &Ui, rect: Rect, text: &str, font: egui::FontId, ink: egui::Color32) -> f32 {
-    let mut job =
-        egui::text::LayoutJob::simple(text.to_owned(), font.clone(), ink, rect.width());
+    let mut job = egui::text::LayoutJob::simple(text.to_owned(), font.clone(), ink, rect.width());
     let line = ui.ctx().fonts_mut(|f| f.row_height(&font));
     job.wrap.max_rows = ((rect.height() / line).floor() as usize).max(1);
     let galley = ui.painter().layout_job(job);
@@ -354,15 +383,26 @@ fn small_cards<'a>(
                     (first + index).min(16),
                     Card::Plain,
                     |ui, rect| {
-                        let mark = Rect::from_min_size(rect.min + vec2(14.0, 17.0), Vec2::splat(32.0));
+                        let mark =
+                            Rect::from_min_size(rect.min + vec2(14.0, 17.0), Vec2::splat(32.0));
                         ui.painter().rect_filled(mark, 9.0, color::selection());
                         icons::paint(ui.painter(), mark.shrink(8.0), icon, color::accent());
-                        let inside =
-                            Rect::from_min_max(rect.min + vec2(58.0, 12.0), rect.max - vec2(12.0, 6.0));
+                        let inside = Rect::from_min_max(
+                            rect.min + vec2(58.0, 12.0),
+                            rect.max - vec2(12.0, 6.0),
+                        );
                         let top = inside.with_max_y(inside.top() + 20.0);
                         text(ui, top, title, theme::bold(14.0), color::text());
-                        let bottom = inside.with_min_y(inside.top() + 22.0).with_max_y(inside.top() + 40.0);
-                        text(ui, bottom, detail, egui::FontId::proportional(12.0), color::muted());
+                        let bottom = inside
+                            .with_min_y(inside.top() + 22.0)
+                            .with_max_y(inside.top() + 40.0);
+                        text(
+                            ui,
+                            bottom,
+                            detail,
+                            egui::FontId::proportional(12.0),
+                            color::muted(),
+                        );
                     },
                 );
                 if r.on_hover_text(detail).clicked() {
@@ -384,8 +424,16 @@ fn nav(ui: &mut Ui, icon: Icon, label: &str, on: bool) -> bool {
         .animate_bool_responsive(r.id.with("survol"), r.hovered() || r.has_focus());
     let lit = ui.ctx().animate_bool_responsive(r.id.with("allumé"), on);
     let painter = ui.painter();
-    painter.rect_filled(rect, theme::CONTROL_RADIUS, color::hover().gamma_multiply(hover * 0.7));
-    painter.rect_filled(rect, theme::CONTROL_RADIUS, color::selection().gamma_multiply(lit));
+    painter.rect_filled(
+        rect,
+        theme::CONTROL_RADIUS,
+        color::hover().gamma_multiply(hover * 0.7),
+    );
+    painter.rect_filled(
+        rect,
+        theme::CONTROL_RADIUS,
+        color::selection().gamma_multiply(lit),
+    );
     let ink = color::text().lerp_to_gamma(color::accent(), lit);
     let mark = Rect::from_center_size(rect.left_center() + vec2(20.0, 0.0), Vec2::splat(18.0));
     icons::paint(painter, mark, icon, ink);
@@ -442,7 +490,8 @@ impl WelcomePage {
                                 pos2(place.left() + 2.0, place.bottom() + 10.0),
                                 rect.max - vec2(12.0, 8.0),
                             );
-                            let used = text(ui, inside, template.title, theme::bold(15.0), color::text());
+                            let used =
+                                text(ui, inside, template.title, theme::bold(15.0), color::text());
                             let rest = inside.with_min_y(inside.top() + used + 3.0);
                             let small = egui::FontId::proportional(13.0);
                             text(ui, rest, template.summary, small, color::muted());
@@ -506,8 +555,10 @@ impl WelcomePage {
         let mut action = None;
         ui.label(RichText::new("Que veux-tu créer ?").font(theme::bold(28.0)));
         ui.label(
-            RichText::new("Un jeu 2D, un monde en 3D, une course, une partie en ligne : tout part d'ici.")
-                .color(color::muted()),
+            RichText::new(
+                "Un jeu 2D, un monde en 3D, une course, une partie en ligne : tout part d'ici.",
+            )
+            .color(color::muted()),
         );
         ui.add_space(14.0);
         let (count, width) = columns(ui, 230.0, 3);
@@ -596,7 +647,8 @@ impl WelcomePage {
             .map(|p| (p.name.clone(), p.path.display().to_string()))
             .collect();
         let list = recent.iter().map(|(n, p)| (n.as_str(), p.as_str()));
-        if let Some(project) = small_cards(ui, Icon::Gamepad, 3, list).and_then(|i| self.recent.get(i))
+        if let Some(project) =
+            small_cards(ui, Icon::Gamepad, 3, list).and_then(|i| self.recent.get(i))
         {
             action = Some(ProjectAction::Open(project.path.clone()));
         }
@@ -693,7 +745,8 @@ impl EditorUi {
     }
 
     fn welcome_nav(&mut self, ui: &mut Ui, state: &mut EditorState) {
-        if let Some(logo) = &self.welcome.logo {
+        let light = usize::from(self.prefs.light(ui.ctx()));
+        if let Some(logo) = &self.welcome.logo[light] {
             ui.add(egui::Image::new((logo.id(), Vec2::splat(56.0))).alt_text("Logo SimpleEngine"));
         }
         ui.label(

@@ -181,7 +181,9 @@ impl Viewer<'_> {
                     )
                 })
                 .collect();
-            ui.label(RichText::new(format!("Notes : {}", notes.join("  →  "))).color(color::muted()));
+            ui.label(
+                RichText::new(format!("Notes : {}", notes.join("  →  "))).color(color::muted()),
+            );
             loss_curve(
                 ui,
                 j["curve"].as_array().map_or(&[], Vec::as_slice),
