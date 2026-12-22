@@ -7,6 +7,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Vent sur les remorques et les trains.** Le vent de travers fait pencher une remorque haute et vide, la met de biais, puis la couche ; il freine ou pousse un train, et peut coucher un wagon vide, plus tôt encore dans une courbe. L'outil `vehicle_trailers` annonce la vitesse du vent qui les couche.
+- **Pelleteuses : vérins alimentés par le moteur.** Tous les vérins se partagent la puissance du moteur : chargés ou menés ensemble, ils ralentissent, comme sur une vraie pelle. L'état du véhicule par MCP donne la pression de chaque vérin (`pressure_bar`).
 - **Incendies de forêt et de prairie.** « Mets le feu à la forêt » : l'incendie avance seul selon l'herbe sèche, l'humidité, le vent et la pente, gagne les cimes des conifères, épargne les arbres à l'écorce épaisse, laisse derrière lui des troncs noircis et chauffe ce qu'il touche. Un objet en flammes, la lave ou la foudre le déclenchent ; la pluie, un jet d'eau ou un terrain nu l'arrêtent. Outils `plants_ignite` et `plants_extinguish`, danger du moment dans `plants_state`.
 - **Une seule température dehors.** Feux, objets chauds et liquides suivent la température du climat et de la saison, au lieu de 20 °C.
 - **Phase 106 — ciel moins cher (Voûte).** Le ciel et ses nuages coûtent 4 à 7 fois moins à la carte graphique, avec la même image et moins de grain. La lumière de l'air est rangée dans une table, et les nuages sont repris d'une image à l'autre au lieu d'être tout recalculés. Rien à régler : chaque préréglage de qualité a ses valeurs, modifiables par l'IA (`set_render_effect`, effet `sky`).
