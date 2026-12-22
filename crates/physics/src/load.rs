@@ -59,6 +59,10 @@ pub struct LoadReport {
     pub bodies: usize,
     /// Corps éveillés au dernier tick.
     pub active_bodies: usize,
+    /// Entités relues dans la scène au dernier tick.
+    pub synced: usize,
+    /// Corps réécrits dans la scène au dernier tick.
+    pub written_back: usize,
     /// Durée médiane d'un tick (ms).
     pub median_ms: f32,
     /// 95 % des ticks sont plus courts (ms).
@@ -118,6 +122,8 @@ pub fn run(scene: &LoadScene, config: &Physics3dConfig) -> LoadReport {
         threads_used: stats.threads,
         bodies: stats.bodies,
         active_bodies: stats.active_bodies,
+        synced: stats.synced,
+        written_back: stats.written_back,
         median_ms: at(&total, 0.5),
         p95_ms: at(&total, 0.95),
         max_ms: at(&total, 1.0),

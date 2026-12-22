@@ -187,12 +187,13 @@ fn sleeping_regions_cost_nothing() {
     };
     let few = run(&scene(500), &threads(0));
     let many = run(&scene(8000), &threads(0));
-    assert_eq!((few.active_bodies, many.active_bodies), (0, 0));
-    assert_eq!(many.threads_used, 1, "rien à répartir");
-    assert_eq!(many.write_back_ms.max(0.0), many.write_back_ms);
+    for report in [&few, &many] {
+        assert_eq!(report.active_bodies, 0);
+        assert_eq!((report.synced, report.written_back), (0, 0));
+        assert_eq!(report.threads_used, 1, "rien à répartir");
+    }
+    // La durée se lit, sans faire échouer le test sur une machine chargée.
     eprintln!("8000 corps endormis : {:.3} ms par tick", many.median_ms);
-    // Même en debug, sur une machine chargée : loin des dizaines de ms qu'ils coûtent éveillés.
-    assert!(many.median_ms < 5.0, "{} ms", many.median_ms);
 }
 
 /// Budget dépassé : moins de sous-pas, choisis d'après le nombre de corps, jamais d'après
