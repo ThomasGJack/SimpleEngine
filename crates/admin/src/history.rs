@@ -30,12 +30,15 @@ pub struct Snapshot {
 /// Composants en texte JSON, par nom.
 type Texts = BTreeMap<Arc<str>, Box<str>>;
 
-/// Ce qui a changé depuis l'état précédent (`None` : composant retiré).
+/// Nouveau texte d'un composant (`None` : composant retiré).
+type Part = (Arc<str>, Option<Box<str>>);
+
+/// Ce qui a changé depuis l'état précédent.
 #[derive(Debug)]
 struct Change {
     at: i64,
     tick: u64,
-    parts: Box<[(Arc<str>, Option<Box<str>>)]>,
+    parts: Box<[Part]>,
 }
 
 impl Change {
@@ -120,7 +123,7 @@ impl PlayerHistory {
     pub fn record(&mut self, name: &str, at: i64, tick: u64, components: &Components) {
         let line = self.players.entry(Self::key(name)).or_default();
         line.seen = at;
-        let mut parts: Vec<(Arc<str>, Option<Box<str>>)> = Vec::new();
+        let mut parts: Vec<Part> = Vec::new();
         for (name, value) in components {
             let text = value.to_string();
             if line.latest.get(name.as_str()).map(|t| &**t) == Some(text.as_str()) {
