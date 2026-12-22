@@ -10,6 +10,7 @@ use se_render::{
 };
 use se_render2d::{Renderer2d, Sprite2d};
 
+use crate::damage_view::Rolling;
 use crate::split_view::ActiveView;
 use crate::view2d::World2d;
 use crate::view3d::{Scene3d, WindowFrame};
@@ -65,6 +66,8 @@ pub(crate) struct Blend3d {
     exact: Vec<Mat4>,
     /// Objet, temps dans le clip au départ et à l'arrivée.
     poses: Vec<(usize, f32, f32)>,
+    /// Roues : objet, moyeu au départ et à l'arrivée, tour au départ et à l'arrivée, siège.
+    wheels: Vec<(usize, [Placement; 2], [f64; 2], Vec3)>,
     palette: Vec<(Mat4, Mat4)>,
     morphs: Vec<(f32, f32)>,
     agents: Vec<(usize, Placement, Placement, f32, f32)>,
@@ -86,7 +89,14 @@ impl Blend3d {
         let mut objects = Vec::new();
         let mut exact = Vec::new();
         let mut poses = Vec::new();
+        let turning = wheels_of(b);
+        let wheels = (a.wheels.iter())
+            .filter_map(|w| Some(turn_between(w, *turning.get(&w.index)?, |m| *m)))
+            .collect();
         for (i, (x, y)) in objects_a.iter().zip(&b.instances).enumerate() {
+            if turning.contains_key(&i) {
+                continue;
+            }
             if x.transform != y.transform {
                 exact.push(x.transform);
                 objects.push((
@@ -165,6 +175,7 @@ impl Blend3d {
             objects,
             exact,
             poses,
+            wheels,
             palette,
             morphs,
             agents,
@@ -211,16 +222,22 @@ impl Blend3d {
         let mut objects = Vec::new();
         let mut exact = Vec::new();
         let mut poses = Vec::new();
+        let (turned, turning) = (wheels_of(a), wheels_of(b));
+        let mut wheels = Vec::new();
         let mut palette = pairs(&b.joint_palette, &b.joint_palette);
         let mut morphs = pairs(&b.morph_weights, &b.morph_weights);
         for (i, (&entity, y)) in b.entities.iter().zip(objects_b).enumerate() {
             let rank = seen.entry(entity).or_default();
             let key = (entity, *rank);
             *rank += 1;
-            let Some(x) = before.get(&key).and_then(|&k| shown.get(k)) else {
+            let Some(k) = before.get(&key) else {
                 continue;
             };
-            if x.model != y.model {
+            let Some(x) = shown.get(*k).filter(|x| x.model == y.model) else {
+                continue;
+            };
+            if let (Some(from), Some(to)) = (turned.get(k), turning.get(&i)) {
+                wheels.push(turn_between(from, to, moved));
                 continue;
             }
             let from = moved(&x.transform);
@@ -298,6 +315,7 @@ impl Blend3d {
             objects,
             exact,
             poses,
+            wheels,
             palette,
             morphs,
             agents,
@@ -331,6 +349,12 @@ impl Blend3d {
                     o.transform = a.between(b, t);
                 }
             }
+            for (i, hubs, turns, seat) in &self.wheels {
+                if let Some(o) = list.get_mut(*i) {
+                    let hub = hubs[0].between(&hubs[1], t);
+                    o.transform = Rolling::pose(&hub, mix_turn(turns, t), *seat);
+                }
+            }
             for (i, a, b) in &self.poses {
                 if let Some(pose) = list.get_mut(*i).and_then(|o| o.pose.as_mut()) {
                     pose.time = mix(*a, *b, t);
@@ -340,6 +364,13 @@ impl Blend3d {
                 if let Some(o) = list.get_mut(*i) {
                     o.transform.w_axis = a.lerp(*b, t).extend(1.0);
                 }
+            }
+        }
+        // L'image suivante repart d'ici.
+        for (i, hubs, turns, _) in &self.wheels {
+            if let Some(w) = scene.wheels.iter_mut().find(|w| w.index == *i) {
+                w.hub = hubs[0].between(&hubs[1], t);
+                w.turn = mix_turn(turns, t);
             }
         }
         for (m, (a, b)) in scene.joint_palette.iter_mut().zip(&self.palette) {
@@ -381,6 +412,26 @@ fn start_from<T: Copy>(pairs: &mut [(T, T)], from: &[T], x: Option<[u32; 2]>, y:
 
 fn pairs<T: Copy>(a: &[T], b: &[T]) -> Vec<(T, T)> {
     a.iter().copied().zip(b.iter().copied()).collect()
+}
+
+fn wheels_of(scene: &Scene3d) -> HashMap<usize, &Rolling> {
+    scene.wheels.iter().map(|w| (w.index, w)).collect()
+}
+
+/// De la roue `a` à la roue `b`, dont l'objet garde sa place dans la liste.
+fn turn_between(
+    a: &Rolling,
+    b: &Rolling,
+    moved: impl Fn(&Mat4) -> Mat4,
+) -> (usize, [Placement; 2], [f64; 2], Vec3) {
+    let hubs = [Placement::new(&moved(&a.hub)), Placement::new(&b.hub)];
+    (b.index, hubs, [a.turn, b.turn], b.seat)
+}
+
+/// Le tour d'une roue ne prend pas le plus court chemin : elle peut en faire plus d'un entre
+/// deux images.
+fn mix_turn([a, b]: &[f64; 2], t: f32) -> f64 {
+    a + (b - a) * f64::from(t)
 }
 
 /// Rotation par le plus court chemin.

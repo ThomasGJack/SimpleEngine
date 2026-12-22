@@ -72,7 +72,7 @@ pub use land::rail::{Rail, RailTrack, Rails};
 pub use land::{LandState, Rigging, ShownLand, VehicleUnit};
 pub use machine::Built;
 pub use net::{
-    VehicleClient, VehicleControlHook, VehiclePredictionStats, install_net_server,
+    ShownDrive, VehicleClient, VehicleControlHook, VehiclePredictionStats, install_net_server,
     set_local_controls, world_ground,
 };
 pub use params::{
