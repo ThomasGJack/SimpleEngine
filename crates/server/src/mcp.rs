@@ -149,8 +149,11 @@ impl ServerMcp {
         }
         while let Ok(request) = self.server.requests.try_recv() {
             let line = format!("[mcp] {} → {}", request.client, request.tool);
-            if server_tool_defs().iter().any(|d| d.name == request.tool) {
-                self.handle_server_tool(game, request);
+            if let Some(def) = server_tool_defs()
+                .into_iter()
+                .find(|d| d.name == request.tool)
+            {
+                self.handle_server_tool(game, &def, request);
             } else {
                 let mut ctx = ToolContext {
                     engine: &mut game.engine,
@@ -174,14 +177,16 @@ impl ServerMcp {
         handled
     }
 
-    fn handle_server_tool(&mut self, game: &mut GameServer, request: McpRequest) {
+    fn handle_server_tool(&mut self, game: &mut GameServer, def: &ToolDef, request: McpRequest) {
         let McpRequest {
             client,
             tool,
             args,
             reply,
         } = request;
-        let result = if crate::admin::is_admin_tool(&tool) {
+        let result = if let Err(e) = se_mcp::check_bounds(&def.schema, &args) {
+            Err(e)
+        } else if crate::admin::is_admin_tool(&tool) {
             crate::admin::call(game, &format!("mcp:{client}"), &tool, &args)
         } else {
             call(game, &tool, &args)

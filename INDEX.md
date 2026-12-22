@@ -7,7 +7,7 @@ Dernière mise à jour : phase 68 (dialogues IA maison), après la phase 67, pui
 
 Fichiers racine : `README.md` (présentation), `LICENSE` (GNU GPL v3), `EXCEPTION-JEUX.md` (exception « Jeux libres » : jeux vendables sans redevance, attribution obligatoire), `TRADEMARK.md` (nom et logo réservés au projet officiel ; fichiers du logo dans `assets/branding/`), `CONTRIBUTING.md` (issues, PR, licence des contributions), `CHANGELOG.md` (journal des versions), `SECURITY.md` (signaler une faille), `CODE_OF_CONDUCT.md`. Dépôt : `.github/` (CODEOWNERS, modèles d'issues et de PR, workflows `ci.yml`, `release.yml`, `release-windows.yml`), guide `docs/depot.md`, CI et runners `docs/ci.md` (config nextest `.config/nextest.toml`), wiki `docs/wiki/` (publié par `scripts/publish-wiki.ps1`).
 
-Fuzzing : `fuzz/` (hors workspace ; cibles `net_server`, `net_client`, `sescene`, `semod`), mode d'emploi dans `docs/fuzzing.md`. Valeurs extrêmes dans tous les composants : `crates/server/tests/common/extremes.rs`, utilisé par les tests `valeurs_extremes` du serveur et de l'éditeur. Alertes `cargo audit` acceptées et justifiées : `.cargo/audit.toml`.
+Fuzzing : `fuzz/` (hors workspace ; cibles `net_server`, `net_client`, `sescene`, `semod`), mode d'emploi dans `docs/fuzzing.md`. Valeurs extrêmes dans tous les composants : `crates/server/tests/common/extremes.rs`, utilisé par les tests `valeurs_extremes` du serveur et de l'éditeur. Appels MCP absurdes : `crates/editor/tests/outils_extremes.rs`. Alertes `cargo audit` acceptées et justifiées : `.cargo/audit.toml`.
 
 ---
 
@@ -233,6 +233,7 @@ Test phase 31 : `crates/mcp/tests/anim_tools.rs` (l'IA crée/valide un graphe, r
 Test phase 56 : `crates/mcp/tests/ui_tools.rs` (l'IA écrit un HUD et un menu pause `.seui` via MCP puis les pilote comme une manette : `ui_input`, `ui_click`, `ui_set`, undo ; importe le menu d'options complet avec `ui_import_template`, touches tirées d'`input.toml`, préréglage de qualité).
 
 | `model_info` | `crates/mcp/src/model_info.rs` | (interne) `def`, `call` | Phase 18 : outil `inspect_model` (bornes, triangles, matériaux, os, animations d'un `.glb`, sans GPU) |
+| `bounds` | `crates/mcp/src/bounds.rs` | `check_bounds` | Vérifie les nombres des arguments contre les `minimum` / `maximum` du schéma de l'outil, avant tout appel (serveur compris) |
 | `catalog` | `crates/mcp/src/catalog.rs` | `AppTools` (ressource : outils propres à l'application), `all_tools`, `tool_group`, `Domain`, `DOMAINS`, `domain_coverage` | Phase 42 : groupes d'outils déduits du nom (aucune déclaration à faire pour un nouvel outil), outils `find_tools` et `tool_coverage` |
 | `play` | `crates/mcp/src/play.rs` | `MAX_PLAY_TICKS`, `MAX_VIDEO_FRAMES` ; (interne) `defs`, `call_play` | Phase 43 : l'IA voit et joue — `view_from` (vues `top` / `character`, 2D et 3D), `record_video` (GIF + planche PNG), `read_ui` (composants `UiLabel`), `observe` (entités autour, distance, direction), `press_action` (tient des actions d'`input.toml` N ticks), `playtest_report` (rapport Markdown + erreurs relevées automatiquement) |
 | `flow_tools` | `crates/mcp/src/flow_tools.rs` | (interne) `defs`, `call_flow` | Phase 44 : `explain_script` (l'IA écrit le déroulé d'un script en français, validé contre le code, lié au journal IA, annulable) et `get_script_flow` (déroulé + étapes en cours pendant le jeu) |

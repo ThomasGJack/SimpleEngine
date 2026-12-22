@@ -965,7 +965,9 @@ pub fn handle_request(ctx: &mut ToolContext<'_>, request: McpRequest) {
         args,
         reply,
     } = request;
-    let result: ToolReply = match ctx.call(&client, &tool, &args) {
+    let result: ToolReply = match crate::bounds::check_tool(&tool, &args)
+        .and_then(|()| ctx.call(&client, &tool, &args))
+    {
         Ok((content, summary)) => {
             ctx.log
                 .push(&client, &tool, logged_params(&args), Ok(summary));

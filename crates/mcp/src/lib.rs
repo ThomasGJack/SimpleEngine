@@ -13,6 +13,7 @@
 mod anim;
 mod assetpipe;
 mod audio;
+mod bounds;
 mod brain;
 mod brain_live;
 mod brain_train;
@@ -65,6 +66,7 @@ mod ui;
 mod vehicle;
 mod world;
 
+pub use bounds::check_bounds;
 pub use bridge::{McpRequest, ToolContent, ToolReply};
 pub use build::{BuildJobs, build_running, last_build, start_build, start_web_build};
 pub use catalog::{AppTools, DOMAINS, Domain, all_tools, domain_coverage, tool_group};

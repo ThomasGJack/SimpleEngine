@@ -15,6 +15,9 @@ use crate::WorldError;
 use crate::components::ground_position_of;
 use crate::format::{TileCoord, TileEntry, TileExtent, WORLD_VERSION, WorldFile, tile_scene_text};
 
+/// Plus grand `WorldId` attribué (entier exact en Luau et en JSON).
+const MAX_WORLD_ID: u64 = (1 << 53) - 1;
+
 /// Nom du fichier des entités non streamées.
 pub const GLOBAL_SCENE_FILE: &str = "global.sescene";
 
@@ -142,12 +145,15 @@ pub fn partition_scene(
         let id = match entity.components.get("WorldId").and_then(Value::as_u64) {
             Some(id) if id != 0 => id,
             _ => {
-                while used.contains(&next_id) {
-                    next_id += 1;
-                }
-                let id = next_id;
+                let free = (next_id..=MAX_WORLD_ID).find(|id| !used.contains(id));
+                let Some(id) = free else {
+                    return Err(WorldError::Conflict(format!(
+                        "plus d'identifiant libre à partir de « first_id » = {} (maximum : {MAX_WORLD_ID})",
+                        options.first_id
+                    )));
+                };
                 used.insert(id);
-                next_id += 1;
+                next_id = id + 1;
                 entity
                     .components
                     .insert("WorldId".to_owned(), Value::from(id));
