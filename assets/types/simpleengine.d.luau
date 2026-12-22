@@ -314,6 +314,8 @@ declare audio: {
     set_mix: (mix: string?, fade: number?) -> (),
     -- Mixage demandé, ou nil.
     mix: () -> string?,
+    -- Écoute du joueur : "headphones" (son en relief tout autour de la tête), "speakers" (gauche et droite) ou "auto" (d'après le périphérique branché).
+    set_listening: (mode: string) -> (),
 }
 
 -- Traductions
@@ -346,6 +348,14 @@ declare anim: {
     ragdoll_state: (id: EntityId) -> "standing" | "stumbling" | "falling" | "down" | "getting_up",
     -- Lance une interaction entre deux personnages (poignée de main par défaut).
     start_interaction: (a: EntityId, b: EntityId, clip: string?) -> (),
+    -- Regarde une entité (suivie quand elle bouge) ou un point du monde. anim.release(id, "gaze") arrête.
+    look_at: (id: EntityId, target: EntityId | {x: number, y: number, z: number}) -> (),
+    -- Pose la main sur une entité ou un point du monde ; la plus proche par défaut. Elle lâche hors de portée.
+    reach: (id: EntityId, target: EntityId | {x: number, y: number, z: number}, hand: ("right" | "left")?) -> (),
+    -- Met une entité dans la main droite, ou sur un autre os ("main_gauche", "tete", "torse").
+    hold: (id: EntityId, item: EntityId, bone: string?) -> (),
+    -- Retire les mains posées, le regard ou les objets tenus ; tout si what est absent.
+    release: (id: EntityId, what: ("hands" | "gaze" | "items")?) -> (),
 }
 
 -- Console
@@ -624,6 +634,28 @@ declare life: {
     add_moodlet: (args: {entity: EntityId, moodlet: string}) -> {entity: EntityId, moodlet: string},
     -- Active ou coupe l'autonomie d'un personnage. Arguments : entity = personnage ; enabled = défaut vrai.
     set_autonomy: (args: {entity: EntityId, enabled: boolean?}) -> {entity: EntityId, autonomy: boolean},
+}
+
+-- Foules : files d'attente, groupes, abris au combat, évitement
+declare crowd: {
+    -- Crée une file d'attente (guichet, comptoir, arrêt de bus), ou en pose une sur une entité. La file part derrière la tête et se replie contre un mur. Ensuite : crowd.join. Arguments : entity = ID d'une entité existante ; x = position X de la tête de file ; y = hauteur du sol ; z = position Z ; yaw = où regarde la tête, en degrés (0 : vers −Z ; la file part à l'opposé) ; name = nom (défaut « file ») ; spacing = écart entre deux personnes (défaut 1,1 m) ; serve_s = temps pour servir une personne (défaut 5 s ; 0 : attendre crowd.serve) ; places = places (défaut 30) ; exit = [x, y, z] où aller une fois servi (défaut : reprendre sa route).
+    queue: (args: {entity: EntityId?, x: number?, y: number?, z: number?, yaw: number?, name: string?, spacing: number?, serve_s: number?, places: number?, exit: {any}?}?) -> {queue: EntityId},
+    -- Envoie des PNJ faire la queue : ils prennent place dans l'ordre d'arrivée, avancent, sont servis (on_served) puis reprennent leur route. Arguments : queue = ID de la file ; entities = IDs des PNJ.
+    join: (args: {queue: EntityId, entities: {any}}) -> {queue: EntityId, joined: number},
+    -- Sert tout de suite la personne en tête de la file. Arguments : queue = ID de la file.
+    serve: (args: {queue: EntityId}) -> {served: EntityId?, total: number},
+    -- État d'une file : personnes dans l'ordre, celles qui arrivent, nombre de servis. Arguments : queue = ID de la file.
+    line: (args: {queue: EntityId}) -> {waiting: {EntityId}, coming: {EntityId}, served: number},
+    -- Fait marcher des PNJ ensemble : le premier mène, les autres l'entourent, passent en file dans un passage étroit, et il attend les retardataires. Diriger le chef suffit. Arguments : entities = IDs, le chef d'abord ; abreast = personnes de front (défaut 3) ; gap = écart entre deux membres (défaut 0,9 m).
+    group: (args: {entities: {any}, abreast: number?, gap: number?}) -> {leader: EntityId, members: number},
+    -- Met des PNJ à l'abri d'adversaires, derrière un mur, une caisse ou un talus. Ils se cachent, se montrent par moments (l'instant de tirer) et changent de place si on les contourne. Arguments : entities = IDs des PNJ ; from = IDs des adversaires ; radius = distance maximale de l'abri (défaut 20 m) ; hide_s = temps caché entre deux sorties (défaut 3 s) ; peek_s = durée d'une sortie (défaut 1,5 s ; 0 : ne jamais se montrer).
+    take_cover: (args: {entities: {any}, from: {any}, radius: number?, hide_s: number?, peek_s: number?}) -> {entities: number},
+    -- Cherche le meilleur abri autour d'une entité, face à des adversaires, sans la déplacer. Arguments : entity = ID de celui qui se cache ; from = IDs des adversaires ; radius = distance maximale (défaut 20 m).
+    find_cover: (args: {entity: EntityId, from: {any}, radius: number?}) -> {found: boolean, position: Vec3?, peek: Vec3?, low: boolean?},
+    -- Libère des PNJ : ils quittent leur file, leur groupe et leur abri, et reprennent leur allure. Arguments : entities = IDs des PNJ.
+    leave: (args: {entities: {any}}) -> {left: number},
+    -- Règle la façon dont les foules s'évitent, pour tout le monde. Sans argument : valeurs d'origine. Arguments : avoidance = s'écarter avant de se toucher (défaut vrai) ; horizon = secondes d'avance (défaut 2) ; body_radius = rayon d'un corps (défaut 0,25 m) ; keep_side = côté tenu face à quelqu'un : 1 à droite, -1 à gauche, 0 aucun (défaut 1).
+    style: (args: {avoidance: boolean?, horizon: number?, body_radius: number?, keep_side: number?}?) -> {avoidance: boolean, horizon: number, body_radius: number, keep_side: number},
 }
 
 -- Vies des habitants : logement, travail, souvenirs, rumeurs, alertes

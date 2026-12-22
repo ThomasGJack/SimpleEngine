@@ -6,6 +6,31 @@ use super::*;
 /// ou deux et compte sur le TAA).
 pub(super) const STILL_SHADOW_RAYS: u32 = 32;
 
+/// Lumières valides et leur rang dans `lights`. Au-delà de [`MAX_POINT_LIGHTS`], les plus
+/// importantes vues de `camera` d'abord : une longue rue garde ses lampadaires proches.
+pub(super) fn important_lights(lights: &[PointLight], camera: Vec3) -> Vec<(usize, &PointLight)> {
+    let mut valid: Vec<(usize, &PointLight)> = lights
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.intensity > 0.0 && p.range > 0.0 && p.position.is_finite())
+        .collect();
+    if valid.len() > MAX_POINT_LIGHTS {
+        let key = |p: &PointLight| {
+            myriade::priority(
+                &ClusterLight {
+                    position: p.position,
+                    range: p.range,
+                    color: p.color * p.intensity,
+                    ray_shadows: p.shadows,
+                },
+                camera,
+            )
+        };
+        valid.sort_by(|a, b| key(b.1).total_cmp(&key(a.1)));
+    }
+    valid
+}
+
 /// Phase 95 — Tamis : lumières ponctuelles qui reçoivent une carte d'ombre, avec leur
 /// importance (1 = la plus proche, 0 = la plus lointaine) ; l'emplacement est l'indice dans
 /// la liste. Seules les lumières dont la sphère d'influence touche le champ de la caméra
@@ -314,29 +339,9 @@ impl Renderer3d {
         }
 
         // Lumières ponctuelles : les premières avec `shadows` reçoivent une cubemap d'ombre.
-        // Phase 71 : avec Myriade et beaucoup de lumières, les plus importantes vues de la
-        // caméra d'abord (cartes d'ombre pour les proches, rayons pour les autres).
-        let mut valid: Vec<(usize, &PointLight)> = frame
-            .point_lights
-            .iter()
-            .enumerate()
-            .filter(|(_, p)| p.intensity > 0.0 && p.range > 0.0 && p.position.is_finite())
-            .collect();
-        if settings.myriade.enabled && valid.len() > MAX_POINT_LIGHTS {
-            let camera = frame.camera.position;
-            let key = |p: &PointLight| {
-                myriade::priority(
-                    &ClusterLight {
-                        position: p.position,
-                        range: p.range,
-                        color: p.color * p.intensity,
-                        ray_shadows: p.shadows,
-                    },
-                    camera,
-                )
-            };
-            valid.sort_by(|a, b| key(b.1).total_cmp(&key(a.1)));
-        }
+        // Avec beaucoup de lumières, les plus importantes vues de la caméra d'abord (cartes
+        // d'ombre pour les proches, rayons pour les autres avec Myriade).
+        let valid = important_lights(frame.point_lights, frame.camera.position);
         let points: Vec<(usize, &PointLight)> = valid.into_iter().take(MAX_POINT_LIGHTS).collect();
         let max_maps = if settings.myriade.enabled {
             (settings.myriade.shadow_maps as usize).min(MAX_SHADOWED_POINT_LIGHTS)
@@ -572,7 +577,7 @@ impl Renderer3d {
     pub(super) fn decide_shadows(
         &mut self,
         frame: &Frame3d<'_>,
-        (order, base, slot_of): (&[&ModelInstance], &[InstanceRaw], &[u32]),
+        order: &[&ModelInstance],
         (lists, views): (&[(Vec<u32>, ViewCounts)], &[CullView]),
         (settings, plan, crowd_shadows): (&PostSettings, &LightingPlan, bool),
     ) -> HashMap<u32, Mat4> {
@@ -605,7 +610,7 @@ impl Renderer3d {
                     return None;
                 }
                 sig.add(instance.model.0);
-                sig.add_matrix(&base[slot_of[i as usize] as usize].model);
+                sig.add_matrix(&instance.transform.to_cols_array_2d());
             }
             Some(sig.finish())
         });

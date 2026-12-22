@@ -50,7 +50,7 @@ pub(super) fn par_fill<T: Copy + Default, F: Fn(usize) -> T>(out: &mut Vec<T>, n
 
 /// Navigateur (phase 38) : comme [`par_chunks`] natif, en un seul bloc.
 #[cfg(target_arch = "wasm32")]
-pub(super) fn par_chunks<T, R, F: Fn(&[T], usize) -> R>(items: &[T], f: F) -> Vec<R> {
+pub(in crate::three) fn par_chunks<T, R, F: Fn(&[T], usize) -> R>(items: &[T], f: F) -> Vec<R> {
     vec![f(items, 0)]
 }
 
@@ -92,7 +92,7 @@ pub(super) fn par_fill<T: Copy + Send + Default, F: Fn(usize) -> T + Sync>(
 /// Phase 92 : `f(bloc, début du bloc)` sur des blocs de `items` répartis entre les fils
 /// (comme [`par_map`]) ; résultats dans l'ordre des blocs.
 #[cfg(not(target_arch = "wasm32"))]
-pub(super) fn par_chunks<T: Sync, R: Send, F: Fn(&[T], usize) -> R + Sync>(
+pub(in crate::three) fn par_chunks<T: Sync, R: Send, F: Fn(&[T], usize) -> R + Sync>(
     items: &[T],
     f: F,
 ) -> Vec<R> {
@@ -174,27 +174,40 @@ pub(super) fn par_jobs_if<T, F: Fn(usize) -> T>(_work: usize, n: usize, f: F) ->
     (0..n).map(f).collect()
 }
 
-/// Phase 105 : trie par clé (toutes différentes) : un bloc par fil, puis réunion des blocs, que
-/// le tri de la bibliothèque standard reconnaît comme des suites déjà triées.
-pub(super) fn par_sort_by_key<T: Send, K: Ord>(items: &mut [T], key: impl Fn(&T) -> K + Sync) {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        const MIN_PER_THREAD: usize = 8192;
-        let threads = std::thread::available_parallelism()
+/// Taille des blocs qui répartissent `n` éléments entre les fils (un seul bloc s'ils sont peu).
+pub(super) fn chunk_for(n: usize) -> usize {
+    const MIN_PER_THREAD: usize = 8192;
+    let threads = if cfg!(target_arch = "wasm32") {
+        1
+    } else {
+        std::thread::available_parallelism()
             .map_or(1, std::num::NonZeroUsize::get)
             .min(8)
-            .min(items.len() / MIN_PER_THREAD);
-        if threads > 1 {
-            let chunk = items.len().div_ceil(threads);
-            let key = &key;
-            std::thread::scope(|scope| {
-                for part in items.chunks_mut(chunk) {
-                    scope.spawn(move || part.sort_unstable_by_key(key));
-                }
-            });
-        }
+            .min(n / MIN_PER_THREAD)
+            .max(1)
+    };
+    n.div_ceil(threads).max(1)
+}
+
+/// Phase 105 : `f` sur chaque bloc de travail, un fil par bloc.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn par_each<T: Send, F: Fn(T) + Sync>(parts: Vec<T>, f: F) {
+    if parts.len() < 2 {
+        parts.into_iter().for_each(f);
+        return;
     }
-    items.sort_by_key(key);
+    let f = &f;
+    std::thread::scope(|scope| {
+        for part in parts {
+            scope.spawn(move || f(part));
+        }
+    });
+}
+
+/// Navigateur (phase 38) : comme [`par_each`] natif, en séquentiel.
+#[cfg(target_arch = "wasm32")]
+pub(super) fn par_each<T, F: Fn(T)>(parts: Vec<T>, f: F) {
+    parts.into_iter().for_each(f);
 }
 
 /// Phase 105 : calcul confié à un fil à part, repris quelques images plus tard.

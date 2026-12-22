@@ -22,6 +22,7 @@ Le **MCP** (Model Context Protocol) est un protocole ouvert qui permet à un ass
 | Ressources | `list_resources`, `restart_resource`, `push_assets` |
 | Serveur | `list_players`, `server_metrics`, `spawn_bots`, `kick_bots` |
 | Physique | `mechanism_create` (porte, pont de corde, grue), `joint_create`, `joint_set`, `collider_fit`, `physics_raycast` |
+| Véhicules | `vehicle_spawn`, `vehicle_set_params`, `vehicle_bench`, `vehicle_status` ([Voitures réalistes](Voitures-realistes)) |
 | Pixel art | `sprite_create`, `sprite_draw`, `sprite_recolor`, `sprite_preview`, `anim_add_frame`, `anim_generate` |
 | Build | `build_game`, `build_status` |
 | Fiabilité | `system_list`, `system_enable`, `tick_threads`, `test_panic`, `upgrade_files`, `session_record`, `session_stop`, `session_replay` |
@@ -48,5 +49,7 @@ Une phrase suffit : « île avec forêt, un labyrinthe et un donjon sous la mont
 - **Agents autonomes** (`se_agents`) : plusieurs IA travaillent en parallèle sur un projet (par exemple la nuit).
 - **Génération de contenu** (`se_gen`, `se_gamegen`) : objets, villages, voire un jeu entier en une conversation.
 - **Vies des habitants** (outils `lives_*`) : « crée une ville de 100 habitants où l'on se souvient de tout » suffit. L'IA crée la ville, signale un vol ou déclenche un incendie, puis lit la vie d'un habitant, la chronique et qui est au courant de quoi.
+- **Foules** (outils `crowd_*`) : « fais la queue devant la boutique », « cette famille marche ensemble », « les gardes se mettent à l'abri du joueur ». `crowd_status` dit si quelqu'un est bloqué ou chevauche son voisin.
+- **Son en relief** (outils `audio_*`) : « mets une radio derrière la porte et vérifie qu'on l'entend moins une fois fermée » suffit. L'IA place le son, lit par où il arrive et combien il perd, puis enregistre ce qu'on entend à un endroit dans un fichier à écouter au casque.
 - **Sens des PNJ** (outils `senses_*`) : « ajoute un garde qui fait sa ronde et cherche le joueur » suffit. L'IA crée le garde, règle sa vue et son ouïe, fait un bruit pour l'essayer et peut dire pourquoi il voit ou n'entend pas quelqu'un.
 - **Instinct, les mini IA locales** (`se_brain`, fichiers `.sebrain`) : de tout petits réseaux de neurones pour les PNJ, qui apprennent dans l'éditeur et tournent dans ton jeu sans Internet ni GPU.

@@ -247,14 +247,15 @@ pub fn tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "build_game",
-            description: "Lance le build de distribution du jeu (runtime release sans éditeur ni MCP + data.sepak + scripts steamcmd) en arrière-plan ; rend la main tout de suite, suivre avec build_status. `project` : fichier .seproj du dossier projet (facultatif s'il n'y en a qu'un) ; `out` : dossier de sortie relatif (défaut dist/<exécutable>) ; `steam` : inclure Steamworks (App ID du .seproj, 480 = test) ; `optimize` (défaut true) : pipeline d'assets (assets inutilisés exclus, atlas, textures KTX2, archive zstd ; réglages dans la section [pipeline] du .seproj) ; `platform` (phase 61) : windows, linux, macos (paquet .app) ou steamdeck (binaire Linux + profil Deck), défaut la machine actuelle, chaque plateforme a son dépôt Steam ; Phase 38 : `platform: \"web\"` construit la version navigateur (WebGPU, WebGL2 en secours) dans dist/web (index.html + client wasm) ; `server` met un serveur par défaut dans la page (ex. \"ws=ws://1.2.3.4:5001&ws_socket=1\", donné par le serveur au démarrage quand sa section [web] est ouverte) ; remplacer un build existant demande `confirm: true`.",
+            description: "Lance le build de distribution du jeu (runtime release sans éditeur ni MCP + data.sepak + scripts steamcmd) en arrière-plan ; rend la main tout de suite, suivre avec build_status. `project` : fichier .seproj du dossier projet (facultatif s'il n'y en a qu'un) ; `out` : dossier de sortie relatif (défaut dist/<exécutable>) ; `steam` : inclure Steamworks (App ID du .seproj, 480 = test) ; `optimize` (défaut true) : pipeline d'assets (assets inutilisés exclus, atlas, textures KTX2, archive zstd ; réglages dans la section [pipeline] du .seproj) ; `platform` (phase 61) : windows, linux, macos (paquet .app) ou steamdeck (binaire Linux + profil Deck), défaut la machine actuelle, chaque plateforme a son dépôt Steam ; `platform: \"mobile\"` (phase 134) écrit le paquet d'assets pour téléphone (data.sepak avec textures ASTC, ou ETC2 avec `mobile_textures: \"etc2\"`), sans application ; Phase 38 : `platform: \"web\"` construit la version navigateur (WebGPU, WebGL2 en secours) dans dist/web (index.html + client wasm) ; `server` met un serveur par défaut dans la page (ex. \"ws=ws://1.2.3.4:5001&ws_socket=1\", donné par le serveur au démarrage quand sa section [web] est ouverte) ; remplacer un build existant demande `confirm: true`.",
             schema: object(
                 json!({
                     "project": { "type": "string" },
                     "out": { "type": "string" },
                     "server": { "type": "string" },
                     "steam": { "type": "boolean" },
-                    "platform": { "type": "string", "enum": ["windows", "linux", "macos", "steamdeck", "web", "pc"] },
+                    "platform": { "type": "string", "enum": ["windows", "linux", "macos", "steamdeck", "web", "pc", "mobile"] },
+                    "mobile_textures": { "type": "string", "enum": ["astc", "etc2"] },
                     "optimize": { "type": "boolean" },
                     "confirm": { "type": "boolean" }
                 }),
@@ -319,6 +320,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::pantin::defs());
     defs.extend(crate::character::defs());
     defs.extend(crate::anim::anim_tool_defs());
+    defs.extend(crate::body::defs());
     // Phase 25 : 2D avancée.
     defs.extend(crate::twod::defs());
     defs.extend(crate::code::code_tool_defs());
@@ -329,12 +331,14 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::joints::defs());
     defs.extend(crate::audio::audio_tool_defs());
     defs.extend(crate::mixer::mixer_tool_defs());
+    defs.extend(crate::audio_space::audio_space_tool_defs());
     defs.extend(crate::generation::defs());
     defs.extend(crate::gamegen::defs());
     defs.extend(crate::world::world_tool_defs());
     defs.extend(crate::terrain::terrain_tool_defs());
     defs.extend(crate::building::defs());
     defs.extend(crate::vehicle::vehicle_tool_defs());
+    defs.extend(crate::race::race_tool_defs());
     defs.extend(crate::trail::trail_tool_defs());
     // Phase 42 : édition manquante + catalogue.
     defs.extend(crate::editing::defs());
@@ -372,6 +376,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::talk::defs());
     defs.extend(crate::materials::defs());
     defs.extend(crate::matter::defs());
+    defs.extend(crate::fire::defs());
     defs.extend(crate::liquid::defs());
     // Phase 42 : lumières et réglage fin des matériaux.
     defs.extend(crate::lights::defs());

@@ -27,6 +27,8 @@ sebuild mon_jeu.seproj --out dist/MonJeu --steam    # avec Steam
 
 Le build produit un dossier prêt à distribuer : le runtime du jeu (sans éditeur ni MCP), tes assets dans une archive `data.sepak`, et ce qu'il faut pour Steam. Le jeu se lance sur un PC sans Rust ni outils installés.
 
+L'exécutable ne contient aucun chemin de ton ordinateur, donc pas le nom de ton compte : `sebuild` les remplace et le vérifie. Si tu compiles toi-même un programme à distribuer, passe par `sebuild --cargo build --release -p …`, puis `sebuild --check fichier`.
+
 ## Steam
 
 L'intégration Steam (succès, Steam Cloud, overlay) est dans `se_platform`, derrière l'option de compilation `steam`. Le build `--steam` ajoute `steam_api64.dll` et des scripts `steamcmd` pour envoyer la version sur Steam.

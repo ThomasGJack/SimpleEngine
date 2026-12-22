@@ -308,7 +308,7 @@ fn step_mixed(
         }
     }
     let was_avoiding = play.status == TrailStatus::Avoiding;
-    let max_step = play.lateral_speed * dt;
+    let max_step = (play.lateral_speed * dt).max(0.0);
     let delta = (target - play.lateral).clamp(-max_step, max_step);
     play.lateral += delta;
     play.status = if target != 0.0 {

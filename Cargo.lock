@@ -852,12 +852,14 @@ dependencies = [
  "se_pixel",
  "se_platform",
  "se_populate",
+ "se_race",
  "se_render",
  "se_render2d",
  "se_resources",
  "se_script",
  "se_script_api",
  "se_shader",
+ "se_starter",
  "se_terrain",
  "se_tilemap",
  "se_ui",
@@ -1558,9 +1560,11 @@ dependencies = [
  "se_action",
  "se_anim",
  "se_assetpipe",
+ "se_assets",
  "se_audio",
  "se_brain",
  "se_build",
+ "se_character",
  "se_cine",
  "se_collab",
  "se_combat",
@@ -1570,17 +1574,25 @@ dependencies = [
  "se_deploy",
  "se_ecs",
  "se_gameplay",
+ "se_input",
  "se_liquid",
  "se_matter",
  "se_mcp",
+ "se_mods",
+ "se_net",
  "se_physics",
  "se_pixel",
+ "se_populate",
  "se_proc",
+ "se_race",
  "se_render",
+ "se_resources",
  "se_script",
  "se_script_api",
  "se_starter",
  "se_terrain",
+ "se_tilemap",
+ "se_trail",
  "se_ui",
  "se_vcs",
  "se_xr",
@@ -2962,6 +2974,7 @@ dependencies = [
  "se_core",
  "se_lobby",
  "se_render",
+ "se_starter",
  "se_ui",
  "serde",
  "serde_json",
@@ -5142,8 +5155,11 @@ dependencies = [
  "glam 0.34.3",
  "image 0.25.9",
  "kira",
+ "se_command",
  "se_core",
  "se_ecs",
+ "se_matter",
+ "se_physics",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -5181,6 +5197,7 @@ dependencies = [
  "se_compat",
  "se_core",
  "se_render",
+ "se_starter",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -5437,6 +5454,7 @@ dependencies = [
  "client",
  "gltf",
  "image 0.25.9",
+ "se_anim",
  "se_audio",
  "se_core",
  "se_mcp",
@@ -5572,6 +5590,7 @@ dependencies = [
  "se_platform",
  "se_populate",
  "se_proc",
+ "se_race",
  "se_render",
  "se_resources",
  "se_script",
@@ -5589,6 +5608,7 @@ dependencies = [
  "se_xr",
  "serde",
  "serde_json",
+ "subtle",
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
@@ -5662,6 +5682,7 @@ dependencies = [
  "se_lobby",
  "serde",
  "serde_json",
+ "subtle",
  "thiserror 2.0.21",
  "tokio",
  "toml",
@@ -5790,6 +5811,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_race"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "image 0.25.9",
+ "se_audio",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_gen",
+ "se_net",
+ "se_script",
+ "se_ui",
+ "se_vehicle",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "se_render"
 version = "0.1.0"
 dependencies = [
@@ -5806,6 +5848,7 @@ dependencies = [
  "se_shader",
  "serde",
  "serde_json",
+ "texture2ddecoder",
  "thiserror 2.0.21",
  "wgpu",
  "winit",
@@ -5926,6 +5969,7 @@ version = "0.1.0"
 dependencies = [
  "se_build",
  "se_pixel",
+ "se_race",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -6288,6 +6332,7 @@ dependencies = [
  "se_persist",
  "se_physics",
  "se_populate",
+ "se_race",
  "se_render",
  "se_resources",
  "se_script",
@@ -6971,6 +7016,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "06794f8f6c5c898b3275aebefa6b8a1cb24cd2c6c79397ab15774837a0bc5755"
 dependencies = [
  "winapi-util",
+]
+
+[[package]]
+name = "texture2ddecoder"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "427ae8ec7f2f0fdd3146b77cfa44bea880caf066f7e55398a8467afe2645c832"
+dependencies = [
+ "paste",
 ]
 
 [[package]]

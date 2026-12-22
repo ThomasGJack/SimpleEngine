@@ -96,6 +96,7 @@ fn occlusion_in_the_house() {
             size: Vec3::new(1.4, 3.0, 0.2),
             material: Some("door".into()),
             absorption: None,
+            gap: None,
         },
     ));
     let door_closed = radio_from(&mut world, [-2.3, 1.7, 7.0]);

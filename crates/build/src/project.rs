@@ -75,6 +75,10 @@ pub struct MultiplayerSettings {
     /// Adresse que rejoint le jeu compilé (`IP:PORT` ou `nom.de.domaine:port`).
     #[serde(default = "default_address")]
     pub address: String,
+    /// Phase 171 : le jeu s'ouvre sur sa scène en solo et ne rejoint le serveur que par un
+    /// bouton d'écran `online`. Absent ou faux : il le rejoint au lancement.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub menu: bool,
 }
 
 fn default_address() -> String {
@@ -93,11 +97,18 @@ pub struct PipelineSettings {
     pub strip_unused: bool,
     /// Regroupe les petites images de sprites dans un atlas.
     pub atlas: bool,
-    /// Compression des textures : `auto` (BC7 hors pixel art), `bc7` ou `png`.
+    /// Compression des textures : `auto` (tout sauf le pixel art), `compressed` (ou `bc7`,
+    /// son nom d'avant la phase 134) ou `png`. Le format vient de la machine visée.
     pub textures: String,
+    /// Format des textures du paquet mobile : `astc` (appareils récents) ou `etc2` (tout
+    /// Android).
+    pub mobile_textures: String,
     /// Compacte les JSON de données (scènes, prefabs, animations).
     pub minify_json: bool,
 }
+
+/// Valeurs de [`PipelineSettings::mobile_textures`].
+pub const MOBILE_TEXTURES: [&str; 2] = ["astc", "etc2"];
 
 impl Default for PipelineSettings {
     fn default() -> Self {
@@ -106,6 +117,7 @@ impl Default for PipelineSettings {
             strip_unused: true,
             atlas: true,
             textures: "auto".to_owned(),
+            mobile_textures: "astc".to_owned(),
             minify_json: true,
         }
     }
@@ -265,10 +277,17 @@ impl ProjectFile {
                 sanitize_file_name(exe)
             ));
         }
-        if !matches!(self.pipeline.textures.as_str(), "auto" | "bc7" | "png") {
+        if se_assetpipe::TextureMode::parse(&self.pipeline.textures).is_err() {
             return fail(format!(
-                "pipeline.textures = « {} » ; valeurs possibles : auto, bc7, png",
+                "pipeline.textures = « {} » ; valeurs possibles : auto, compressed, png",
                 self.pipeline.textures
+            ));
+        }
+        if !MOBILE_TEXTURES.contains(&self.pipeline.mobile_textures.as_str()) {
+            return fail(format!(
+                "pipeline.mobile_textures = « {} » ; valeurs possibles : {}",
+                self.pipeline.mobile_textures,
+                MOBILE_TEXTURES.join(", ")
             ));
         }
         if let Some(bad) = self

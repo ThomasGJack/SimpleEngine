@@ -184,6 +184,7 @@ impl Engine {
         world.insert_resource(FallbackErrorHandler(capture_error));
         world.insert_resource(SystemFaults::default());
         world.insert_resource(crate::SessionHooks::base());
+        crate::effects::note_starts(&mut world);
         let mut fixed = Schedule::default();
         fixed.set_executor(SingleThreadedExecutor::new());
         let mut engine = Self {
