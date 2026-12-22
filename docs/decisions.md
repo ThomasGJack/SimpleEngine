@@ -1831,3 +1831,15 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Monde sauvegardé par un serveur | Les entités gardent leur numéro, et ce qui cite un joueur absent reste écrit | Avant, ces liens étaient vidés à chaque redémarrage |
 | Serveur qui plante | Un numéro donné après la dernière sauvegarde du monde ne compte plus | Il a pu être redonné : un joueur hériterait des biens d'un autre |
 | Véhicule sans nouvelles de son conducteur | Il continue sans commande après 0,5 s ; les commandes en retard rattrapent ces pas au lieu de s'y ajouter | Figé en l'air pour les autres joueurs ; se taire exprès ne doit pas faire gagner de temps |
+
+## Jouer, arrêter, annuler et modifier à plusieurs (chasse aux bugs) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Arrêter une partie | L'horloge, les numéros d'objets et les caches de physique reviennent aussi à leur état d'avant | La partie suivante dépendait de la précédente : un défaut n'était pas reproductible |
+| Jouer dans une scène partagée | La scène partagée continue de recevoir le travail des autres à côté de la partie, et revient à l'arrêt | Ce que les autres faisaient pendant la partie était perdu pour celui qui jouait |
+| Place d'un objet attaché | Aucune place locale gardée si le parent n'a pas de placement du même genre (2D ou 3D) | Une place cachée réapparaissait plus tard, et différait d'un éditeur à l'autre |
+| Annuler sur un objet attaché | Une seule commande, `RestorePlacement`, remet le lien et la place de l'objet et de ses enfants | Remettre les composants un par un recalculait des places déjà changées |
+| Parent supprimé par un autre éditeur | L'enfant reste, sans son lien | Mieux vaut un objet détaché qu'un objet perdu |
+| Protocole de collaboration | Version 3 | Nouvelle commande `restore_placement` |
+| Index des ID | Tenu à jour à chaque ID posé ou retiré, au lieu d'être refait quand un ID manque ; `EntityId` ne se modifie plus sur place | Vérifier qu'un ID est libre parcourait toute la scène, pour chaque objet recréé |

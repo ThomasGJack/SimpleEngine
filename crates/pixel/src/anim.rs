@@ -54,6 +54,7 @@ impl AnimSheet {
     /// # Errors
     /// [`PixelError::BadFile`] (JSON, version, clip hors limites, aucune frame).
     pub fn from_json(text: &str, file: &str) -> Result<Self, PixelError> {
+        let text = text.trim_start_matches('\u{feff}');
         let bad = |reason: String| PixelError::BadFile {
             file: file.to_owned(),
             reason,

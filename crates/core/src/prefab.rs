@@ -113,6 +113,7 @@ impl PrefabFile {
     /// # Errors
     /// JSON invalide, version inconnue, noms vides ou en double.
     pub fn from_json(text: &str, origin: &str) -> Result<Self, CoreError> {
+        let text = text.trim_start_matches('\u{feff}');
         let mut value: Value =
             serde_json::from_str(text).map_err(|e| prefab_err(origin, e.to_string()))?;
         crate::upgrade(crate::FileKind::Prefab, &mut value, origin)?;

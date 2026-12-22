@@ -1,0 +1,222 @@
+version = 2
+name = "citadine"
+model = "models/vehicles/citadine.glb"
+seats = 0
+
+[params.built]
+family = "car"
+assist = 1.0
+wear = 1.0
+
+[[params.built.parts]]
+name = "châssis"
+kind = "chassis"
+position = [
+    0.0,
+    -0.2536,
+    0.13452,
+]
+size = [
+    1.36,
+    0.148,
+    3.4199998,
+]
+mass = 306.0
+
+[[params.built.parts]]
+name = "carrosserie"
+kind = "body"
+position = [
+    0.0,
+    0.33740002,
+    0.13452,
+]
+size = [
+    1.7,
+    1.33,
+    3.8,
+]
+mass = 275.40002
+
+[params.built.parts.settings]
+drag = 0.31
+
+[[params.built.parts]]
+name = "moteur"
+kind = "engine"
+position = [
+    0.0,
+    -0.029599994,
+    -1.1209999,
+]
+size = [
+    0.68,
+    0.518,
+    0.532,
+]
+mass = 132.59999
+
+[params.built.parts.settings]
+electric = 0.0
+power_kw = 55.0
+redline_rpm = 6500.0
+
+[[params.built.parts]]
+name = "roue avant"
+kind = "wheel"
+position = [
+    0.73225003,
+    -0.1776,
+    -1.1209999,
+]
+size = [
+    0.19550002,
+    0.6,
+    0.6,
+]
+mirror = true
+mass = 13.26
+
+[params.built.parts.settings]
+drive = 1.0
+grip = 1.0
+pressure = 2.4
+steer = 35.0
+
+[[params.built.parts]]
+name = "roue arrière"
+kind = "wheel"
+position = [
+    0.73225003,
+    -0.1776,
+    1.1209999,
+]
+size = [
+    0.19550002,
+    0.6,
+    0.6,
+]
+mirror = true
+mass = 13.26
+
+[params.built.parts.settings]
+drive = 0.0
+grip = 1.0
+pressure = 2.4
+steer = 0.0
+
+[[params.built.parts]]
+name = "suspension avant"
+kind = "suspension"
+position = [
+    0.5745,
+    -0.02759999,
+    -1.1209999,
+]
+size = [
+    0.1,
+    0.3,
+    0.1,
+]
+mirror = true
+mass = 11.22
+
+[params.built.parts.settings]
+antiroll = 13260.0
+frequency = 1.5
+travel = 0.112500004
+
+[[params.built.parts]]
+name = "suspension arrière"
+kind = "suspension"
+position = [
+    0.5745,
+    -0.02759999,
+    1.1209999,
+]
+size = [
+    0.1,
+    0.3,
+    0.1,
+]
+mirror = true
+mass = 11.22
+
+[params.built.parts.settings]
+antiroll = 13260.0
+frequency = 1.6500001
+travel = 0.112500004
+
+[[params.built.parts]]
+name = "frein avant"
+kind = "brake"
+position = [
+    0.69225,
+    -0.1776,
+    -1.1209999,
+]
+size = [
+    0.05,
+    0.3,
+    0.3,
+]
+mirror = true
+mass = 6.12
+
+[params.built.parts.settings]
+fade_temp = 300.0
+force = 0.36
+
+[[params.built.parts]]
+name = "frein arrière"
+kind = "brake"
+position = [
+    0.69225,
+    -0.1776,
+    1.1209999,
+]
+size = [
+    0.05,
+    0.3,
+    0.3,
+]
+mirror = true
+mass = 6.12
+
+[params.built.parts.settings]
+fade_temp = 300.0
+force = 0.19
+
+[[params.built.parts]]
+name = "sièges avant"
+kind = "seat"
+position = [
+    0.34,
+    0.11640003,
+    -0.076,
+]
+size = [
+    0.425,
+    0.74,
+    0.494,
+]
+mirror = true
+mass = 51.0
+
+[[params.built.parts]]
+name = "réservoir"
+kind = "tank"
+position = [
+    0.0,
+    -0.15,
+    0.84075,
+]
+size = [
+    0.93500006,
+    0.22200002,
+    0.45599997,
+]
+mass = 16.319996
+
+[params.built.parts.settings]
+capacity = 87.62414

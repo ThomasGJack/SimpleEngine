@@ -5,7 +5,7 @@ use se_core::SceneOrder;
 use se_ecs::{
     AttachedTo, ComponentRegistry, KeepWhenParentRemoved, LocalTransform, PARENT, Parent,
     SerializedComponents, check_attach, children_of, descendants_of, ensure_id, find_entity,
-    refresh_attachments, world_transform,
+    refresh_attachments, relink, world_transform,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -72,6 +72,14 @@ pub enum Command {
         /// Nouveau chemin.
         to: String,
     },
+    /// Remet d'un bloc le lien et la position de plusieurs entités, sans rien recalculer
+    /// (interne : annulation d'un changement qui a déplacé des entités attachées).
+    RestorePlacement {
+        /// Description affichée dans l'historique.
+        label: String,
+        /// Placements à remettre, l'entité visée d'abord.
+        places: Vec<Placement>,
+    },
     /// Plusieurs commandes exécutées (et annulées) d'un bloc, tout ou rien.
     Batch {
         /// Description affichée dans l'historique.
@@ -79,6 +87,23 @@ pub enum Command {
         /// Commandes, dans l'ordre d'exécution.
         commands: Vec<Command>,
     },
+}
+
+/// Lien et position d'une entité ; `None` : elle n'a pas ce composant.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Placement {
+    /// Entité visée.
+    pub id: EntityId,
+    /// Composant `Parent`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<Value>,
+    /// Composant `Transform3d`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transform3d: Option<Value>,
+    /// Composant `Transform`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transform: Option<Value>,
 }
 
 /// Résultat d'une commande réussie.
@@ -101,6 +126,7 @@ impl Command {
             Self::RemoveComponent { .. } => "remove_component",
             Self::WriteFile { .. } => "write_file",
             Self::MoveFile { .. } => "move_file",
+            Self::RestorePlacement { .. } => "restore_placement",
             Self::Batch { .. } => "batch",
         }
     }
@@ -127,6 +153,9 @@ impl Command {
             Self::RemoveComponent { id, name } => remove(world, registry, id, name),
             Self::WriteFile { path, contents } => write_file(path, contents),
             Self::MoveFile { from, to } => move_file(from, to),
+            Self::RestorePlacement { label, places } => {
+                restore_placement(world, registry, label, places)
+            }
             Self::Batch { label, commands } => batch(world, registry, label, commands),
         }
     }
@@ -226,7 +255,7 @@ fn create(
     }
     let id = match id {
         Some(id) => {
-            if entity_by_id(world, id).is_ok() {
+            if se_ecs::find_entity(world, id).is_some() {
                 return Err(CommandError::IdAlreadyUsed(id.0));
             }
             id
@@ -341,24 +370,119 @@ fn follows_parent(world: &World, entity: bevy_ecs::entity::Entity, name: &str) -
     }
 }
 
-/// Ce qui place une entité, dans l'ordre où le remettre : une attache sans position locale se
-/// calcule d'après le placement déjà remis.
-const PLACEMENT: [&str; 3] = ["Transform3d", "Transform", PARENT];
-
-/// Une entité et ses composants [`PLACEMENT`].
-type Placement = (bevy_ecs::entity::Entity, [Option<Value>; 3]);
-
-fn placements(
+/// Placement d'une entité et de ses descendants, tel que [`Command::RestorePlacement`] le remet.
+fn placement(
     world: &World,
     registry: &ComponentRegistry,
-    family: &[bevy_ecs::entity::Entity],
+    entities: &[bevy_ecs::entity::Entity],
 ) -> Result<Vec<Placement>, CommandError> {
-    let mut out = Vec::with_capacity(family.len());
-    for e in family {
-        let [solid, flat, parent] = PLACEMENT.map(|name| registry.get(world, *e, name));
-        out.push((*e, [solid?, flat?, parent?]));
+    let mut places = Vec::with_capacity(entities.len());
+    for e in entities {
+        // Entité interne du moteur : rien à remettre.
+        let Some(id) = world.get::<EntityId>(*e).copied() else {
+            continue;
+        };
+        places.push(Placement {
+            id,
+            parent: registry.get(world, *e, PARENT)?,
+            transform3d: registry.get(world, *e, "Transform3d")?,
+            transform: registry.get(world, *e, "Transform")?,
+        });
     }
-    Ok(out)
+    Ok(places)
+}
+
+/// Placements à garder avant de poser (`previous` : ancienne valeur) ou de retirer un lien ou
+/// une position, quand remettre la seule valeur changée ne suffirait pas : le moteur calcule
+/// alors aussi la place d'entités attachées. Vide sinon, cas courant.
+fn placement_at_stake(
+    world: &World,
+    registry: &ComponentRegistry,
+    entity: bevy_ecs::entity::Entity,
+    name: &str,
+    replaced: bool,
+) -> Result<Vec<Placement>, CommandError> {
+    if name != PARENT && !is_transform(name) {
+        return Ok(Vec::new());
+    }
+    let linked = world.get::<Parent>(entity).is_some();
+    let mut all = vec![entity];
+    all.extend(descendants_of(world, entity));
+    if !linked && all.len() == 1 && name != PARENT {
+        return Ok(Vec::new());
+    }
+    // Sa place ne découle pas de son parent : la recalculer donnerait autre chose.
+    let loose = |e: &bevy_ecs::entity::Entity| {
+        world.get::<Parent>(*e).is_some()
+            && !follows_parent(world, *e, "Transform3d")
+            && !follows_parent(world, *e, "Transform")
+    };
+    if replaced && !all.iter().any(loose) {
+        return Ok(Vec::new());
+    }
+    placement(world, registry, &all)
+}
+
+fn restore_placement(
+    world: &mut World,
+    registry: &ComponentRegistry,
+    label: String,
+    places: Vec<Placement>,
+) -> Result<(CommandOutput, Command), CommandError> {
+    let entity = places.first().map(|p| p.id);
+    let mut found = Vec::with_capacity(places.len());
+    for (k, place) in places.into_iter().enumerate() {
+        match entity_by_id(world, place.id) {
+            Ok(e) => found.push((e, place)),
+            Err(e) if k == 0 => return Err(e),
+            // Enfant supprimé entre-temps par un autre éditeur.
+            Err(_) => {}
+        }
+    }
+    let entities: Vec<_> = found.iter().map(|(e, _)| *e).collect();
+    // Avec les enfants attachés depuis : ils vont suivre.
+    let mut touched = entities.clone();
+    let mut seen: std::collections::HashSet<_> = entities.iter().copied().collect();
+    for e in &entities {
+        for child in descendants_of(world, *e) {
+            if seen.insert(child) {
+                touched.push(child);
+            }
+        }
+    }
+    let before = placement(world, registry, &touched)?;
+    for (e, place) in found {
+        for (name, value) in [
+            (PARENT, place.parent),
+            ("Transform3d", place.transform3d),
+            ("Transform", place.transform),
+        ] {
+            match value {
+                Some(value) => registry.insert(&mut world.entity_mut(e), name, value)?,
+                None if registry.get(world, e, name)?.is_some() => {
+                    registry.remove(&mut world.entity_mut(e), name)?;
+                }
+                None => {}
+            }
+        }
+    }
+    relink(world, &entities);
+    // Parent supprimé ou devenu descendant entre-temps (autre éditeur) : l'enfant reste libre.
+    for e in &entities {
+        if world.get::<Parent>(*e).is_some() && world.get::<AttachedTo>(*e).is_none() {
+            world.entity_mut(*e).remove::<Parent>();
+        }
+    }
+    Ok((
+        CommandOutput {
+            entity,
+            summary: label.clone(),
+        },
+        Command::RestorePlacement {
+            label,
+            places: before,
+        },
+    ))
 }
 
 fn set(
@@ -380,92 +504,24 @@ fn set(
     } else {
         None
     };
-    // Première attache : l'annulation remet aussi la position d'origine.
-    let mut place = None;
-    if name == PARENT && previous.is_none() {
-        for transform in ["Transform3d", "Transform"] {
-            if let Some(value) = registry.get(world, entity, transform)? {
-                place = Some(Command::SetComponent {
-                    id,
-                    name: transform.to_owned(),
-                    value,
-                });
-                break;
-            }
-        }
-    }
-    // Premier placement d'une entité : ses enfants la rejoignent. L'annulation remet chacun
-    // où il était.
-    let moves = name == PARENT || is_transform(&name);
-    // Rangée sous un parent sans placement : sa position monde fait foi, pas sa locale.
-    let loose = world.get::<Parent>(entity).is_some()
-        && !["Transform3d", "Transform"]
-            .iter()
-            .any(|part| follows_parent(world, entity, part));
-    let family = if moves && (loose || world_transform(world, entity).is_none()) {
-        let mut family = vec![entity];
-        family.extend(descendants_of(world, entity));
-        family
-    } else {
-        Vec::new()
-    };
-    let before = placements(world, registry, &family)?;
+    let places = placement_at_stake(world, registry, entity, &name, previous.is_some())?;
     registry.insert(&mut world.entity_mut(entity), &name, value)?;
-    if moves {
+    if name == PARENT || is_transform(&name) {
         refresh_attachments(world, entity);
     }
-    let after = placements(world, registry, &family)?;
-    let mut put_back = Vec::new();
-    for ((e, old), (_, new)) in before.into_iter().zip(after) {
-        if old == new {
-            continue;
-        }
-        let Some(id) = ensure_id(world, e) else {
-            continue;
-        };
-        // Détachée d'abord : son placement revient tel quel, sans repasser par une position
-        // locale arrondie.
-        let [.., parent] = &new;
-        if parent.is_some() {
-            put_back.push(Command::RemoveComponent {
-                id,
-                name: PARENT.to_owned(),
-            });
-        }
-        for ((part, value), current) in PLACEMENT.into_iter().zip(old).zip(new) {
-            let name = part.to_owned();
-            match value {
-                Some(value) if part == PARENT || Some(&value) != current.as_ref() => {
-                    put_back.push(Command::SetComponent { id, name, value });
-                }
-                None if part != PARENT && current.is_some() => {
-                    put_back.push(Command::RemoveComponent { id, name });
-                }
-                _ => {}
-            }
-        }
-    }
     let summary = format!("composant « {name} » de l'entité {id} modifié");
-    let inverse = match (previous, local, place) {
-        (Some(_), Some(value), _) => Command::SetComponent {
+    let inverse = match (previous, local) {
+        _ if !places.is_empty() => Command::RestorePlacement {
+            label: format!("placement de l'entité {id} remis"),
+            places,
+        },
+        (Some(_), Some(value)) => Command::SetComponent {
             id,
             name: PARENT.to_owned(),
             value,
         },
-        (Some(value), None, _) => Command::SetComponent { id, name, value },
-        (None, _, Some(place)) => Command::Batch {
-            label: format!("détacher l'entité {id}"),
-            commands: vec![Command::RemoveComponent { id, name }, place],
-        },
-        (None, _, None) => Command::RemoveComponent { id, name },
-    };
-    let inverse = if put_back.is_empty() {
-        inverse
-    } else {
-        Command::Batch {
-            label: format!("replacer l'entité {id} et ses enfants"),
-            commands: put_back,
-        }
+        (Some(value), None) => Command::SetComponent { id, name, value },
+        (None, _) => Command::RemoveComponent { id, name },
     };
     Ok((
         CommandOutput {
@@ -490,32 +546,31 @@ fn remove(
             name,
         });
     };
-    // Placement d'une entité attachée : la position locale part avec lui, sinon la scène
-    // rechargée le recréerait. L'annulation la remet, et le placement en découle.
-    let link = if is_transform(&name) && follows_parent(world, entity, &name) {
-        registry.get(world, entity, PARENT)?
-    } else {
-        None
-    };
+    // Sans placement, un enfant n'a plus de position locale : elle le ferait réapparaître au
+    // prochain mouvement de son parent, à l'arrêt d'une partie ou à la réouverture.
+    let places = placement_at_stake(world, registry, entity, &name, false)?;
+    let forget = is_transform(&name) && follows_parent(world, entity, &name);
     registry.remove(&mut world.entity_mut(entity), &name)?;
+    if forget && let Some(mut parent) = world.get_mut::<Parent>(entity) {
+        parent.local = None;
+    }
+    // Un parent placé en 3D et en 2D garde l'autre placement : ses enfants s'y rangent.
     if is_transform(&name) {
         refresh_attachments(world, entity);
     }
-    let summary = format!("composant « {name} » retiré de l'entité {id}");
-    let inverse = match link {
-        Some(value) => Command::SetComponent {
-            id,
-            name: PARENT.to_owned(),
-            value,
-        },
-        None => Command::SetComponent { id, name, value },
-    };
     Ok((
         CommandOutput {
             entity: Some(id),
-            summary,
+            summary: format!("composant « {name} » retiré de l'entité {id}"),
         },
-        inverse,
+        if places.is_empty() {
+            Command::SetComponent { id, name, value }
+        } else {
+            Command::RestorePlacement {
+                label: format!("placement de l'entité {id} remis"),
+                places,
+            }
+        },
     ))
 }
 

@@ -216,6 +216,7 @@ impl AnimGraphAsset {
     /// # Errors
     /// JSON invalide ou graphe incohérent (message qui liste ce qui existe).
     pub fn from_json(text: &str) -> Result<Self, String> {
+        let text = text.trim_start_matches('\u{feff}');
         let asset: Self = serde_json::from_str(text).map_err(|e| {
             format!(
                 "JSON invalide : {e} ; attendu : {{\"version\": 1, \"parameters\": {{…}}, \"entry\": \"…\", \"states\": {{…}}, \"transitions\": […]}}"
