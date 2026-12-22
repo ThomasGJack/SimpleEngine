@@ -198,7 +198,7 @@ struct Job {
 impl Job {
     fn run(&mut self, world: &World) {
         if let Some(ai) = &mut self.ai {
-            let ground = WorldGround::new(world, Some(self.entity));
+            let ground = WorldGround::around(world, Some(self.entity), self.state.exact());
             look_after(ai, &self.vehicle.params, &mut self.state, &ground);
             self.input = ai_input(ai, &self.vehicle.params, &self.state, &ground);
         }
