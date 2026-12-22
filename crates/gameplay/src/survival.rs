@@ -183,6 +183,9 @@ pub struct DayCycle {
     /// Secondes écoulées dans le jour.
     #[serde(default)]
     pub time: f32,
+    /// Ce que l'arrondi de `time` a laissé de côté : un jour de 24 h réelles dure 24 h.
+    #[serde(default, skip_serializing_if = "se_ecs::is_zero")]
+    pub time_rest: f32,
     /// Durée d'un jour (s ; défaut 20 min).
     #[serde(default = "day_default")]
     pub day_length: f32,
@@ -193,6 +196,7 @@ impl Default for DayCycle {
         Self {
             day: 0,
             time: 0.0,
+            time_rest: 0.0,
             day_length: day_default(),
         }
     }
@@ -312,7 +316,8 @@ pub fn survival_system(world: &mut World) {
     let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
     let mut q = world.query::<&mut DayCycle>();
     for mut c in q.iter_mut(world) {
-        c.time += dt;
+        let c = &mut *c;
+        se_ecs::add_exact(&mut c.time, &mut c.time_rest, f64::from(dt));
         if c.time >= c.day_length {
             c.time -= c.day_length;
             c.day += 1;

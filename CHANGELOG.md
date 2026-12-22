@@ -117,6 +117,10 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Tests instables en CI.** Les tests qui mesurent un temps (charge serveur, combat avec latence simulée, voix à 100 bots, anti-triche, sharding, admin, gain FSR, budget Luau) tournent seuls dans nextest ; les tests GPU tournent au plus deux à la fois (groupe `gpu`, lavapipe plantait sous forte concurrence) et sont relancés une fois en CI, affichés « FLAKY » s'ils passent au second essai. Pic du tick social toléré à 100 ms sous `CI` (moyenne du routage vérifiée à part) ; l'avertissement de budget « script lent » ne fait plus échouer le test Luau du gameplay. Sur le PC fixe, chaque runner installe nextest dans son propre dossier (deux installations simultanées se gênaient).
 
 ### Corrigé
+- **Serveur allumé des jours :** certaines horloges s'arrondissaient, puis s'arrêtaient au bout de douze jours environ. Les feux de circulation ne changeaient plus et les personnages en boucle se figeaient. Ils continuent maintenant sans limite.
+- **Journée de 24 h réelles :** l'heure du jeu prenait jusqu'à 6 % de retard ou d'avance selon le moment de la journée. Un jour dure maintenant un jour.
+- **Objet chaud qui change de matière :** sa température sautait de plusieurs centaines de degrés. Elle est gardée, et un objet à qui on retire sa matière ne brûle plus sans fin.
+- **`heat_object` (MCP) :** sa description citait un outil `play` qui n'existe pas ; c'est `run`.
 - **Tir au pistolet :** `on_hurt` n'était pas appelé, et les habitants ne voyaient ni l'agression ni le meurtre. Un tir compte maintenant comme un coup, avec le nom du tireur.
 - **Habitant mort sans coupable :** tué par un animal, une chute ou un incendie, il restait vivant pour la ville. Il meurt et sa famille le pleure.
 - **Historique du chat :** les réponses privées du serveur n'en chassent plus les vrais messages.

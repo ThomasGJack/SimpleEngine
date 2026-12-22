@@ -32,6 +32,7 @@
 
 mod aim_target;
 mod body;
+mod clock;
 mod components;
 mod components2d;
 mod components3d;
@@ -66,6 +67,7 @@ mod wind;
 pub use aim_target::AimTarget;
 pub use bevy_ecs;
 pub use body::{BoneSocket, HandTarget, LOOK_AT, LookAt, REACH, Reach, map_body_targets};
+pub use clock::{LONG_PLAY, add_exact, fold_loop, is_zero};
 pub use components::{Name, Sprite, SpriteFilter, Transform};
 pub use components2d::{
     AutoTileRule, Billboard, BillboardMode, Light2d, Light2dKind, Lighting2d, Occluder2d,

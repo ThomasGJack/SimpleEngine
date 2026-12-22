@@ -977,7 +977,14 @@ fn environment_of(
         .query::<(&se_ecs::Environment, Option<&se_ecs::LivingSky>)>()
         .iter(world)
         .next()
-        .map(|(env, sky)| (*env, sky.cloned().map(Box::new)))
+        .map(|(env, sky)| {
+            // Le reste de l'arrondi ne sert qu'à ce serveur.
+            let env = se_ecs::Environment {
+                time_rest: 0.0,
+                ..*env
+            };
+            (env, sky.cloned().map(Box::new))
+        })
 }
 
 impl NetServer {
