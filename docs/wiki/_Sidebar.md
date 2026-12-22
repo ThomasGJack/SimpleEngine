@@ -12,6 +12,7 @@
 - [Créer son jeu de zéro](Creer-son-jeu-de-zero)
 - [Jeu de plateforme 2D](Tutoriel-jeu-de-plateforme-2D)
 - [Aventure 3D](Tutoriel-aventure-3D)
+- [Jeu de voiture](Tutoriel-jeu-de-voiture)
 - [Arène multijoueur](Tutoriel-arene-multijoueur)
 
 **Comprendre**

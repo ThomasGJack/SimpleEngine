@@ -123,6 +123,25 @@ Les pas, les chocs, les coups de feu et les sons joués par `audio.play` sur le 
 
 Un PNJ des ressources officielles n'a pas besoin de script : le cerveau `sentinelle` fait sa ronde, enquête, poursuit, cherche et rentre à son poste.
 
+### Une ville qui vit et se souvient
+
+`lives.town` crée des maisons, des commerces et des familles. Chaque habitant a un logement, un travail, des proches et des besoins ; il se souvient et raconte.
+
+```lua
+function on_start()
+    lives.town({ residents = 60, name = "Valbrume" })
+end
+
+-- Le joueur vole un marchand : ceux qui le voient s'en souviendront.
+function voler(joueur, marchand)
+    lives.report({ kind = "theft", who = joueur, victim = marchand, what = "un collier" })
+end
+```
+
+Le lendemain, `lives.who_knows` dit qui est au courant, `lives.reputation` ce que la ville pense du joueur, et le marchand en parle de lui-même dans ses dialogues. `lives.alert({ kind = "fire", place = maison, hours = 2 })` met le feu : les habitants fuient, puis se relogent. Un coup porté à un habitant est signalé tout seul.
+
+Pour jouer un habitant avec ton propre cerveau, donne son nom à `lives.settle({ entity = pnj, brain = "mon_cerveau" })` : il reçoit les variables `night`, `evening`, `rain`, `danger`, `grief`, `work_time`, `homeless`, `hunger`, `energy`, `social`, `fun`, et les lieux `@house`, `@work`, `@friend`, `@leisure`, `@safe`, `@shelter`.
+
 ### Attendre, et parler aux autres scripts
 
 `timer.after(2, "close")` appelle la fonction `close` dans 2 secondes de jeu. `timer.every(1, "tic")` l'appelle toutes les secondes. Un troisième argument est transmis à la fonction : `timer.after(5, "spawn", { kind = "loup" })` appelle `spawn(self, { kind = "loup" })`.
@@ -149,11 +168,12 @@ La [référence de l'API](API-Luau) liste chaque fonction avec ses types, une ex
 | `entity`, `world` | Lire, écrire et chercher les composants (chaque écriture est une commande annulable) |
 | `entity.attach`, `entity.detach`, `entity.parent`, `entity.children` | Faire suivre un objet par un autre : une roue suit sa voiture |
 | `timer`, `message`, `zone` | Attendre, parler aux autres scripts, savoir qui est là |
-| `physics` | Lancer un rayon, trouver ce qui est autour d'un point, pousser, changer une vitesse ou la gravité |
+| `physics` | Lancer un rayon, trouver ce qui est autour d'un point, pousser, changer une vitesse ou la gravité, relier deux objets (gond, corde, ressort) et commander leur moteur |
 | `material` | Donner une vraie matière à un objet (chêne, acier, béton…) : poids, frottement, son, aspect |
 | `camera` | Placer la caméra, lui faire suivre un personnage, zoomer |
 | `ui` | Ouvrir et fermer un écran, lire et changer ses valeurs |
 | `nav` | Envoyer un personnage quelque part en évitant les obstacles |
+| `lives` | Créer une ville vivante, signaler ce qui se passe, lire une vie et ses souvenirs |
 | `senses` | Donner la vue et l'ouïe à un personnage, savoir ce qu'il perçoit, faire du bruit |
 | `net` | Échanger des messages entre le serveur et les joueurs |
 | `input` | Actions de `input.toml` (clavier, souris, manette) de chaque joueur, visée, contextes, touches modifiables, vibrations |

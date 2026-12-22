@@ -161,6 +161,16 @@ pub struct ColorGrading {
     pub temperature: f32,
     /// Teinte (−1 vert … +1 magenta).
     pub tint: f32,
+    /// Phase 124 : couleur ajoutée aux ombres, rouge, vert, bleu (−1..1, 0 = neutre).
+    pub shadows: [f32; 3],
+    /// Phase 124 : couleur ajoutée aux tons moyens (−1..1).
+    pub midtones: [f32; 3],
+    /// Phase 124 : couleur ajoutée aux hautes lumières (−1..1).
+    pub highlights: [f32; 3],
+    /// Phase 124 : saturation des couleurs ternes seulement (−1..1).
+    pub vibrance: f32,
+    /// Phase 124 : rotation des teintes, en degrés (−180..180).
+    pub hue: f32,
     /// LUT PNG (bande de N tuiles N×N, ex. 256×16), chemin relatif aux assets.
     pub lut: Option<String>,
     /// Mélange de la LUT (0 = sans, 1 = complète).
@@ -175,6 +185,11 @@ impl Default for ColorGrading {
             saturation: 1.0,
             temperature: 0.0,
             tint: 0.0,
+            shadows: [0.0; 3],
+            midtones: [0.0; 3],
+            highlights: [0.0; 3],
+            vibrance: 0.0,
+            hue: 0.0,
             lut: None,
             lut_strength: 1.0,
         }
@@ -1216,6 +1231,12 @@ impl PostSettings {
         if s.exposure.min_ev > s.exposure.max_ev {
             std::mem::swap(&mut s.exposure.min_ev, &mut s.exposure.max_ev);
         }
+        let g = &mut s.color_grading;
+        for tones in [&mut g.shadows, &mut g.midtones, &mut g.highlights] {
+            *tones = tones.map(|v| finite_or(v, 0.0).clamp(-1.0, 1.0));
+        }
+        g.vibrance = finite_or(g.vibrance, 0.0).clamp(-1.0, 1.0);
+        g.hue = finite_or(g.hue, 0.0).clamp(-180.0, 180.0);
         s.color_grading.lut_strength = finite_or(s.color_grading.lut_strength, 1.0).clamp(0.0, 1.0);
         s.depth_of_field.focus_range = finite_or(s.depth_of_field.focus_range, 5.0).max(0.01);
         s.depth_of_field.max_blur = finite_or(s.depth_of_field.max_blur, 8.0).clamp(0.0, 32.0);

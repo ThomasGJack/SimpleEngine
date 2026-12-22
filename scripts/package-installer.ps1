@@ -24,7 +24,10 @@ cargo build --release --locked -p se_build --bin sebuild
 if ($LASTEXITCODE -ne 0) { Write-Host "ECHEC : cargo build (sebuild)" -ForegroundColor Red; exit $LASTEXITCODE }
 Copy-Item -Force "target\release\sebuild.exe" "target\sebuild-paquet.exe"
 $sebuild = "target\sebuild-paquet.exe"
-& $sebuild --cargo build --release --locked -p editor -p client -p server -p installer
+& $sebuild --cargo build --release --locked -p editor -p client -p server
+if ($LASTEXITCODE -ne 0) { Write-Host "ECHEC : cargo build" -ForegroundColor Red; exit $LASTEXITCODE }
+# A part : l'installeur ne doit pas recevoir le modele « Jeu de voiture » (et le moteur avec).
+& $sebuild --cargo build --release --locked -p installer
 if ($LASTEXITCODE -ne 0) { Write-Host "ECHEC : cargo build" -ForegroundColor Red; exit $LASTEXITCODE }
 # Runtime des jeux : le bouton « Build » de l'éditeur installé le copie, sans Rust.
 & $sebuild --cargo build --profile dist --locked -p client --no-default-features

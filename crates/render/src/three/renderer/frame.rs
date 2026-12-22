@@ -94,8 +94,10 @@ pub struct Frame3d<'a> {
     pub morph_weights: &'a [f32],
     /// Ciel physique, nuages, brouillard, pluie / neige, vent et saison (phase 22).
     pub sky: Option<Sky>,
-    /// Étendues d'eau (dessinées seulement avec un `sky`).
+    /// Étendues d'eau ou d'un autre liquide.
     pub water: &'a [WaterSurface],
+    /// Cuves, verres et aquariums (phase 153).
+    pub tanks: &'a [TankSurface],
     /// Zones d'herbe dense (dessinées seulement avec un `sky`).
     pub grass: &'a [GrassPatch],
     /// Temps en secondes (particules, shaders animés, grain).
@@ -110,11 +112,15 @@ pub struct Frame3d<'a> {
     pub upscaling: Upscaling,
     /// Phase 24 : ombres du soleil ray tracées (ignoré sur un GPU sans ray tracing).
     pub ray_traced_shadows: bool,
-    /// Lumières ponctuelles (phase 20) : les [`MAX_POINT_LIGHTS`] premières sont utilisées,
+    /// Lumières ponctuelles (phase 20) : les [`MAX_POINT_LIGHTS`] plus importantes sont utilisées,
     /// les [`MAX_SHADOWED_POINT_LIGHTS`] premières avec `shadows` projettent des ombres.
     pub point_lights: &'a [PointLight],
     /// Position de la sonde de réflexion (phase 20) ; `None` : au centre de la scène.
     pub reflection_probe: Option<ReflectionProbe>,
+    /// Phase 124 : objets de `instances` qui bougent ou s'animent, avec une identité stable.
+    /// L'anticrénelage temporel et le flou de mouvement les suivent ; sans eux, ils
+    /// laisseraient une traînée. Utile seulement en images continues.
+    pub movers: &'a [Mover],
     /// Phase 84 : œil d'un rendu stéréo (`None` : image ordinaire).
     pub stereo: Option<StereoEye>,
 }
@@ -142,6 +148,7 @@ impl<'a> Frame3d<'a> {
             morph_weights: &[],
             sky: None,
             water: &[],
+            tanks: &[],
             grass: &[],
             time: 0.0,
             particles: &[],
@@ -152,6 +159,7 @@ impl<'a> Frame3d<'a> {
             point_lights: &[],
             reflection_probe: None,
             stereo: None,
+            movers: &[],
         }
     }
 }

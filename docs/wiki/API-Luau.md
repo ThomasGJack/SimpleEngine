@@ -11,8 +11,9 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [timer](#timer) : Attendre, répéter (4)
 - [message](#message) : Messages entre scripts (4)
 - [zone](#zone) : Qui est dans une zone (2)
-- [physics](#physics) : Rayons, vitesses, poussées (9)
+- [physics](#physics) : Rayons, vitesses, poussées, articulations (13)
 - [material](#material) : Matériaux réels : poids, frottement, son, aspect (5)
+- [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (4)
 - [camera](#camera) : Caméra du jeu (5)
 - [ui](#ui) : Écrans et menus du jeu (6)
 - [nav](#nav) : Déplacement des personnages (7)
@@ -42,6 +43,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [police](#police) : Police (4)
 - [medic](#medic) : Médecins (2)
 - [life](#life) : Simulation de vie (10)
+- [lives](#lives) : Vies des habitants : logement, travail, souvenirs, rumeurs, alertes (15)
 - [mmo](#mmo) : Classes et combat de groupe (4)
 - [party](#party) : Groupes (4)
 - [dungeon](#dungeon) : Donjons (3)
@@ -258,6 +260,9 @@ end
 | `Vec2` | `{number}` | Point ou vecteur 2D : { x, y }, en mètres. |
 | `Vec3` | `{number}` | Point ou vecteur 3D : { x, y, z }, en mètres, Y vers le haut. |
 | `RayHit` | `{entity: EntityId, distance: number, point: Vec2 \| Vec3, normal: Vec2 \| Vec3}` | Premier objet touché par un rayon : entité, distance, point touché et direction de la surface. |
+| `JointMotor` | `{speed: number?, position: number?, max_force: number?}` | Moteur d'une articulation. speed seul : tourne sans fin (°/s ou m/s) ; position : va s'y mettre (° ou m ; pour une corde, longueur de câble) ; max_force : couple (N·m) ou force (N) au-delà duquel il cale. |
+| `Joint` | `{kind: string, to: EntityId?, at: (Vec2 \| Vec3)?, to_at: (Vec2 \| Vec3)?, axis: (Vec2 \| Vec3)?, limits: {number}?, motor: JointMotor?, friction: number?, length: number?, stiffness: number?, damping: number?, break_force: number?, collide: boolean?}` | Articulation à créer : kind = "hinge" (charnière), "slider" (glissière), "ball" (rotule), "spring" (ressort), "rope" (corde) ou "fixed" (soudure) ; to = l'autre entité, ou rien pour le monde ; at, to_at et axis dans le monde. |
+| `JointState` | `{kind: string, to: EntityId?, position: number, force: number, error: number}` | Articulation en jeu : angle (°), déplacement ou longueur (m), force transmise (N) et écart à la position parfaite (m). |
 | `CameraView` | `{entity: EntityId, position: Vec2 \| Vec3, target: Vec3?, zoom: number, following: EntityId?}` | Caméra du jeu : position, point regardé (3D), zoom (angle de vue en degrés en 3D, hauteur visible en mètres en 2D) et entité suivie. |
 | `UiValue` | `boolean \| number \| string \| {item: string, qty: number}` | Valeur d'un élément d'interface : interrupteur, curseur, texte ou emplacement d'inventaire. |
 | `ItemStack` | `{item: string, count: number}` | Objets d'un même genre |
@@ -564,7 +569,7 @@ log.info(zone.count(self), "visiteur(s)")
 
 ## physics
 
-Rayons, vitesses, poussées.
+Rayons, vitesses, poussées, articulations.
 
 ### physics.raycast
 
@@ -648,6 +653,56 @@ Masse d'un corps en kg ; nil s'il est immobile ou pas encore simulé (il l'est d
 log.info("masse", physics.mass(self), "kg")
 ```
 
+### physics.join
+
+`physics.join(id: EntityId, joint: Joint): number`
+
+Relie un objet à un autre, ou au monde, et rend le rang de l'articulation (1 pour la première).
+
+```lua
+local place = entity.get(self, "Transform3d").translation
+physics.join(self, {
+    kind = "hinge",
+    at = { place[1] - 0.5, place[2], place[3] },
+    axis = { 0, 1, 0 },
+    limits = { 0, 110 },
+})
+```
+
+### physics.motor
+
+`physics.motor(id: EntityId, motor: JointMotor?, index: number?)`
+
+Commande une articulation : ouvrir une porte, lever une charge ; nil coupe le moteur.
+
+```lua
+physics.join(self, { kind = "hinge", axis = { 0, 1, 0 } })
+physics.motor(self, { position = 90, speed = 45 }) -- s'ouvre à 90° en deux secondes
+```
+
+### physics.joints
+
+`physics.joints(id: EntityId): {JointState}`
+
+Angle, longueur et force de chaque articulation de l'objet ; vide avant le premier tick.
+
+```lua
+for _, lien in physics.joints(self) do
+    log.info(lien.kind, lien.position, lien.force, "N")
+end
+```
+
+### physics.unjoin
+
+`physics.unjoin(id: EntityId, index: number?)`
+
+Détache un objet : une articulation, ou toutes sans index.
+
+```lua
+physics.join(self, { kind = "rope", at = { 0, 1, 0 }, to_at = { 0, 3, 0 } })
+physics.unjoin(self) -- lâche la corde
+```
+
 ### physics.gravity
 
 `physics.gravity(flat: boolean?): Vec2 | Vec3`
@@ -726,6 +781,55 @@ Identifiants des matériaux dont le nom contient query, le plus proche d'abord.
 for _, id in material.list({ query = "chêne" }) do
     log.info(id)
 end
+```
+
+## liquid
+
+Liquides réels : cuves, lacs, flottaison, reflets.
+
+### liquid.tank
+
+`liquid.tank(args: {id: EntityId?, position: {number}?, size: {number}?, contents: {{liquid: string, liters: number}}?, add: {{liquid: string, liters: number}}?, outlet: {diameter: number?, length: number?, height: number?, open: boolean?, into: EntityId?}?, glass: boolean?}): EntityId`
+
+Crée ou modifie une cuve de vrais liquides, rangés par densité, et renvoie son identifiant.
+
+```lua
+local cuve = liquid.tank({ size = { 1, 1, 1 }, contents = { { liquid = "eau", liters = 200 } } })
+liquid.tank({ id = cuve, add = { { liquid = "huile de tournesol", liters = 50 } } })
+```
+
+### liquid.surface
+
+`liquid.surface(args: {id: EntityId?, position: {number}?, size: {number}?, depth: number?, liquid: string?, wave_height: number?, flow: {number}?}): EntityId`
+
+Crée ou modifie un lac, une mer ou une rivière de n'importe quel liquide.
+
+```lua
+local lac = liquid.surface({ position = { 0, 0, 0 }, size = { 40, 40 }, depth = 5, liquid = "eau" })
+log.info("lac", lac)
+```
+
+### liquid.state
+
+`liquid.state(args: {id: EntityId?}): {tanks: {any}, bodies: {any}, problems: {string}}`
+
+Niveaux et débits des cuves, part immergée des objets, au dernier tick.
+
+```lua
+for _, corps in liquid.state({}).bodies do
+    log.info(corps.id, corps.submerged_percent)
+end
+```
+
+### liquid.optics
+
+`liquid.optics(args: {liquid: string, angles: {number}?, meters: {number}?}): any`
+
+Reflet selon l'angle (degrés) et couleur selon l'épaisseur (mètres) d'un liquide.
+
+```lua
+local eau = liquid.optics({ liquid = "eau", angles = { 0, 80 } })
+log.info("reflet de face", eau.reflectance_by_angle["0"])
 ```
 
 ## camera
@@ -2871,6 +2975,188 @@ Active ou coupe l'autonomie d'un personnage. Arguments : entity = personnage ; e
 ```lua
 life.spawn({ entity = self, autonomy = false })
 life.set_autonomy({ entity = self, enabled = true })
+```
+
+## lives
+
+Vies des habitants : logement, travail, souvenirs, rumeurs, alertes.
+
+### lives.town
+
+`lives.town(args: {residents: number?, x: number?, y: number?, z: number?, seed: number?, name: string?, buildings: boolean?, ground: boolean?}?): {town: EntityId, residents: number, places: {[string]: number}, first_place: EntityId, first_resident: EntityId, side: number}`
+
+Crée une ville vivante : maisons, commerces, école, places, refuge, et des familles qui y habitent, y travaillent et se connaissent (5000 habitants au plus). Même graine, même ville. Arguments : residents = habitants (défaut 40) ; x = centre X ; y = hauteur du sol ; z = centre Z ; seed = graine (défaut 1) ; name = nom de la ville ; buildings = murs et modèles 3D (défaut vrai) ; ground = dalle de sol sous la ville (défaut vrai).
+
+```lua
+local ville = lives.town({ residents = 12, seed = 7, name = "Valbrume" })
+log.info("habitants", ville.residents, "maisons", ville.places.home)
+```
+
+### lives.place
+
+`lives.place(args: {kind: string, name: string, entity: EntityId?, x: number?, y: number?, z: number?, capacity: number?, job: string?, open: number?, close: number?, covered: boolean?}): {place: EntityId, kind: string}`
+
+Fait d'une entité un lieu de vie, ou en crée un à (x, y, z) : `home`, `work`, `leisure` ou `shelter`. Arguments : kind = home, work, leisure ou shelter ; name = nom avec son article, ex. « la bijouterie » ; entity = ID d'une entité existante ; x = position X ; y = position Y ; z = position Z ; capacity = lits ou postes (défaut 4) ; job = métier exercé ici ; open = heure d'ouverture (défaut 8 au travail, 0 ailleurs) ; close = heure de fermeture (défaut 18 au travail, 24 ailleurs) ; covered = à l'abri de la pluie (défaut vrai).
+
+```lua
+local forge = lives.place({ kind = "work", name = "la forge", x = 6, z = 4, capacity = 2, job = "forgeron" })
+log.info("forge", forge.place)
+```
+
+### lives.settle
+
+`lives.settle(args: {entity: EntityId, home: EntityId?, work: EntityId?, job: string?, brain: string?}): {resident: EntityId, home: EntityId?, work: EntityId?, job: string}`
+
+Fait d'une entité un habitant (sens, mémoire, relations, dialogue, cerveau `habitant`), ou change son logement, son travail ou son métier. Arguments : entity = ID ; home = ID du logement ; work = ID du lieu de travail ; job = métier (défaut : celui du lieu de travail) ; brain = cerveau (défaut `habitant`).
+
+```lua
+local maison = lives.place({ kind = "home", name = "chez Alma", x = -6, z = 2 }).place
+local forge = lives.place({ kind = "work", name = "la forge", x = 6, z = 4, job = "forgeron" }).place
+lives.settle({ entity = self, home = maison, work = forge })
+```
+
+### lives.tie
+
+`lives.tie(args: {a: EntityId, b: EntityId, tie: string}): {a: EntityId, b: EntityId, tie: string}`
+
+Relie deux habitants, dans les deux sens : `b` est l'ami, le conjoint, l'enfant, le parent ou la fratrie de `a`. Arguments : a = habitant ; b = l'autre ; tie = ami, conjoint, enfant, parent ou fratrie.
+
+```lua
+local ville = lives.town({ residents = 4, buildings = false })
+lives.settle({ entity = self })
+lives.tie({ a = self, b = ville.first_resident, tie = "ami" })
+```
+
+### lives.report
+
+`lives.report(args: {kind: string, who: EntityId?, victim: EntityId?, what: string?, x: number?, y: number?, z: number?, gravity: number?, secret: boolean?}): {fact: number, witnesses: {EntityId}}`
+
+Signale ce qui vient de se passer (vol, aide, cadeau, mort…). Les habitants qui le voient s'en souviennent, en parlent autour d'eux et changent d'avis sur l'auteur. Arguments : kind = theft, assault, murder, death, help, gift, fire, outage ou other ; who = ID de l'auteur ; victim = ID de la victime ou du bénéficiaire ; what = objet, ex. « un collier » ; pour other, la phrase ; x = position X (défaut : celle de l'auteur) ; y = position Y ; z = position Z ; gravity = gravité de 1 à 10 ; secret = personne ne l'a vu (défaut faux).
+
+```lua
+local ville = lives.town({ residents = 4, buildings = false })
+local vol = lives.report({ kind = "theft", victim = ville.first_resident, what = "un collier" })
+log.info("témoins", #vol.witnesses)
+```
+
+### lives.tell
+
+`lives.tell(args: {to: EntityId, fact: number, from: EntityId?}): {fact: number, to: EntityId, learned: boolean}`
+
+Fait raconter un fait à un habitant par un autre (ou par un joueur). Arguments : to = ID de celui qui écoute ; fact = numéro du fait ; from = ID de celui qui raconte.
+
+```lua
+local ville = lives.town({ residents = 4, buildings = false })
+local vol = lives.report({ kind = "theft", what = "un collier", x = 200, secret = true })
+lives.tell({ to = ville.first_resident, fact = vol.fact })
+```
+
+### lives.alert
+
+`lives.alert(args: {kind: string, place: EntityId?, x: number?, y: number?, z: number?, radius: number?, hours: number?}): {alert: number, fact: number}`
+
+Déclenche un incendie (`fire` : les habitants fuient, les lieux touchés brûlent) ou une panne (`outage` : les lieux touchés ferment). Arguments : kind = fire ou outage ; place = ID d'un lieu touché (sinon x, y, z) ; x = position X ; y = position Y ; z = position Z ; radius = rayon en mètres (défaut 8) ; hours = durée en heures de jeu (défaut : jusqu'à lives.end_alert).
+
+```lua
+local ville = lives.town({ residents = 4, buildings = false })
+lives.alert({ kind = "fire", place = ville.first_place, radius = 10, hours = 2 })
+```
+
+### lives.end_alert
+
+`lives.end_alert(args: {alert: number}): {alert: number}`
+
+Termine une alerte : le feu s'éteint et ceux qui ont perdu leur toit se relogent, ou le courant revient. Arguments : alert = numéro de l'alerte.
+
+```lua
+local ville = lives.town({ residents = 4, buildings = false })
+local panne = lives.alert({ kind = "outage", x = 0, z = 0, radius = 100 })
+lives.end_alert({ alert = panne.alert })
+```
+
+### lives.repair
+
+`lives.repair(args: {place: EntityId}): {place: EntityId, name: string}`
+
+Répare un lieu détruit : il rouvre. Arguments : place = ID du lieu.
+
+```lua
+local ville = lives.town({ residents = 4, buildings = false })
+local feu = lives.alert({ kind = "fire", place = ville.first_place })
+lives.end_alert({ alert = feu.alert })
+lives.repair({ place = ville.first_place })
+```
+
+### lives.status
+
+`lives.status(args: {entity: EntityId}): {id: EntityId, name: string, job: string, position: Vec3?, home: any, work: any, lost_home: any, family: {{id: EntityId, name: string, tie: string}}, friends: {{id: EntityId, name: string}}, needs: {[string]: number}, doing: string, doing_text: string, dead: boolean, grieving: boolean, opinions: {{id: EntityId, name: string, opinion: number}}, memories: {string}, known_facts: {any}}`
+
+Vie d'un habitant : logement, travail, proches, besoins, activité, opinions et souvenirs en clair. Arguments : entity = ID.
+
+```lua
+local ville = lives.town({ residents = 4, buildings = false })
+local vie = lives.status({ entity = ville.first_resident })
+log.info(vie.name, vie.doing_text)
+```
+
+### lives.overview
+
+`lives.overview(args: {[string]: any}?): {town: string, day: number, hour: number, residents: number, dead: number, homeless: number, doing: {[string]: number}, places: {[string]: number}, damaged: {any}, alerts: {any}, facts: number, latest: {any}, engine: any}`
+
+Vue d'ensemble : habitants par activité, sans-abri, lieux par état, alertes, derniers faits, activité du moteur.
+
+```lua
+local ville = lives.overview({})
+log.info(ville.residents, "habitants,", ville.homeless, "sans toit")
+```
+
+### lives.facts
+
+`lives.facts(args: {kind: string?, limit: number?}?): {facts: {{fact: number, kind: string, who: EntityId?, who_name: string, victim: EntityId?, victim_name: string, what: string, place: EntityId?, place_name: string, position: Vec3, gravity: number, day: number, hour: number, known_by: number}}, total: number}`
+
+Chronique de la ville, du plus récent au plus ancien, avec le nombre d'habitants au courant. Arguments : kind = seulement ce genre de fait ; limit = nombre de faits (défaut 20).
+
+```lua
+lives.report({ kind = "other", what = "une étoile filante est passée", x = 0 })
+for _, fait in lives.facts({ limit = 5 }).facts do
+    log.info(fait.kind, fait.what, "su par", fait.known_by)
+end
+```
+
+### lives.who_knows
+
+`lives.who_knows(args: {fact: number, radius: number?, limit: number?}): {fact: {fact: number, kind: string, who: EntityId?, who_name: string, victim: EntityId?, victim_name: string, what: string, place: EntityId?, place_name: string, position: Vec3, gravity: number, day: number, hour: number}, residents: number, known_by: number, neighbours: number, neighbours_aware: number, sources: {[string]: number}, who: {{id: EntityId, name: string?, via: any, knows_who: boolean, certainty: number}}}`
+
+Qui est au courant d'un fait, d'où il le tient, et quelle part du voisinage. Arguments : fact = numéro du fait ; radius = rayon du voisinage, en mètres (défaut 40) ; limit = habitants listés (défaut 50).
+
+```lua
+local ville = lives.town({ residents = 4, buildings = false })
+local vol = lives.report({ kind = "theft", victim = ville.first_resident, what = "un collier" })
+log.info("au courant", lives.who_knows({ fact = vol.fact }).known_by)
+```
+
+### lives.reputation
+
+`lives.reputation(args: {entity: EntityId}): {entity: EntityId, name: string, known_by: number, liked_by: number, distrusted_by: number, average: number}`
+
+Ce que la ville pense de quelqu'un : moyenne de -100 à 100, et combien l'apprécient ou s'en méfient. Arguments : entity = ID.
+
+```lua
+log.info("réputation", lives.reputation({ entity = self }).average)
+```
+
+### lives.recall
+
+`lives.recall(args: {entity: EntityId, listener: EntityId?, limit: number?}): {entity: EntityId, memories: {{kind: string, sentence: string, days_ago: number}}}`
+
+Phrases exactes qu'un habitant peut raconter à quelqu'un, la plus marquante d'abord. Arguments : entity = ID ; listener = ID de celui qui écoute ; limit = nombre de phrases (défaut 5).
+
+```lua
+local ville = lives.town({ residents = 4, buildings = false })
+lives.report({ kind = "theft", victim = ville.first_resident, what = "un collier" })
+for _, souvenir in lives.recall({ entity = ville.first_resident }).memories do
+    log.info(souvenir.sentence)
+end
 ```
 
 ## mmo

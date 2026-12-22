@@ -188,6 +188,46 @@ impl CommandHistory {
         }
     }
 
+    /// Exécute `command` et la joint à la dernière commande : les deux s'annulent d'un coup.
+    /// Sert aux conséquences calculées d'une modification (route refaite quand un point de
+    /// circuit bouge). Sans commande à annuler, c'est une exécution ordinaire.
+    ///
+    /// # Errors
+    /// Voir [`Self::execute`].
+    pub fn extend_last(
+        &mut self,
+        world: &mut World,
+        registry: &ComponentRegistry,
+        source: CommandSource,
+        command: Command,
+    ) -> Result<CommandOutput, CommandError> {
+        let first = self.undo.pop_back();
+        let output = self.execute(world, registry, source, command);
+        let Some(first) = first else {
+            return output;
+        };
+        let added = output.is_ok().then(|| self.undo.pop_back()).flatten();
+        self.undo.push_back(match added {
+            None => first,
+            Some(added) => {
+                let label = match &first.command {
+                    Command::Batch { label, .. } => label.clone(),
+                    _ => "modification et ses conséquences".to_owned(),
+                };
+                let batch = |commands| Command::Batch {
+                    label: label.clone(),
+                    commands,
+                };
+                Done {
+                    command: batch(vec![first.command, added.command]),
+                    inverse: batch(vec![added.inverse, first.inverse]),
+                    source: first.source,
+                }
+            }
+        });
+        output
+    }
+
     /// Active (ou coupe) l'enregistrement des commandes appliquées ([`Self::take_applied`]).
     /// Les créations reçoivent alors leur ID avant exécution, pour être rejouables ailleurs.
     pub fn set_record_applied(&mut self, on: bool) {

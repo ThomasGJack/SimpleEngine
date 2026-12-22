@@ -450,9 +450,12 @@ impl ToolContext<'_> {
             .get_resource::<IdAllocator>()
             .copied()
             .unwrap_or_default();
-        se_core::resolve_scene_ids(&mut scene.entities, &format!("« {rel} »"), || {
-            alloc.allocate().0
-        })
+        se_core::resolve_scene_links(
+            &mut scene.entities,
+            &self.engine.registry,
+            &format!("« {rel} »"),
+            || alloc.allocate().0,
+        )
         .map_err(|e| e.to_string())?;
         self.engine.world.insert_resource(alloc);
         let ordered = se_ecs::parents_first(
@@ -1019,6 +1022,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_debugger(other, args) => out,
             other if let Some(out) = self.call_script_events(other, args) => out,
             other if let Some(out) = self.call_physics(other, args) => out,
+            other if let Some(out) = self.call_joints(client, other, args) => out,
             other if let Some(out) = self.call_audio(client, other, args) => out,
             other if let Some(out) = self.call_mixer(client, other, args) => out,
             other if let Some(out) = crate::generation::call(self.assets_root, other, args) => out,
@@ -1026,6 +1030,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_world(client, other, args) => out,
             other if let Some(out) = self.call_terrain(client, other, args) => out,
             other if let Some(out) = self.call_vehicle(client, other, args) => out,
+            other if let Some(out) = self.call_race(client, other, args) => out,
             other if let Some(out) = self.call_trail(client, other, args) => out,
             other if let Some(out) = self.call_editing(client, other, args) => out,
             other if let Some(out) = self.call_gameplay(client, other, args) => out,
@@ -1055,6 +1060,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_talk(client, other, args) => out,
             other if let Some(out) = self.call_materials(client, other, args) => out,
             other if let Some(out) = self.call_matter(client, other, args) => out,
+            other if let Some(out) = self.call_liquid(client, other, args) => out,
             other if let Some(out) = self.call_lights(client, other, args) => out,
             other if let Some(out) = self.call_quality(client, other, args) => out,
             other if let Some(out) = self.call_community(client, other, args) => out,

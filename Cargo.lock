@@ -803,6 +803,7 @@ dependencies = [
  "glam 0.34.3",
  "image 0.25.9",
  "mlua",
+ "se_action",
  "se_anim",
  "se_assetpipe",
  "se_assets",
@@ -821,7 +822,9 @@ dependencies = [
  "se_gameplay",
  "se_i18n",
  "se_input",
+ "se_liquid",
  "se_living_city",
+ "se_matter",
  "se_mcp",
  "se_mods",
  "se_nav",
@@ -831,6 +834,7 @@ dependencies = [
  "se_pixel",
  "se_platform",
  "se_populate",
+ "se_race",
  "se_render",
  "se_render2d",
  "se_resources",
@@ -1535,6 +1539,7 @@ dependencies = [
  "glam 0.34.3",
  "image 0.25.9",
  "pollster",
+ "se_action",
  "se_anim",
  "se_assetpipe",
  "se_audio",
@@ -1549,11 +1554,13 @@ dependencies = [
  "se_deploy",
  "se_ecs",
  "se_gameplay",
+ "se_liquid",
  "se_matter",
  "se_mcp",
  "se_physics",
  "se_pixel",
  "se_proc",
+ "se_race",
  "se_render",
  "se_script",
  "se_script_api",
@@ -5003,6 +5010,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_action"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_combat",
+ "se_command",
+ "se_ecs",
+ "se_gameplay",
+ "se_nav",
+ "se_net",
+ "se_physics",
+ "se_xr",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "se_admin"
 version = "0.1.0"
 dependencies = [
@@ -5369,6 +5394,7 @@ version = "0.1.0"
 dependencies = [
  "bevy_ecs",
  "glam 0.34.3",
+ "se_brain",
  "se_command",
  "se_core",
  "se_ecs",
@@ -5418,6 +5444,21 @@ dependencies = [
  "thiserror 2.0.21",
  "toml",
  "winit",
+]
+
+[[package]]
+name = "se_liquid"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_matter",
+ "se_physics",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -5477,6 +5518,7 @@ dependencies = [
  "gltf",
  "image 0.25.9",
  "rmcp",
+ "se_action",
  "se_anim",
  "se_assetpipe",
  "se_assets",
@@ -5499,6 +5541,7 @@ dependencies = [
  "se_gen",
  "se_i18n",
  "se_input",
+ "se_liquid",
  "se_matter",
  "se_mods",
  "se_nav",
@@ -5507,6 +5550,7 @@ dependencies = [
  "se_platform",
  "se_populate",
  "se_proc",
+ "se_race",
  "se_render",
  "se_resources",
  "se_script",
@@ -5521,6 +5565,7 @@ dependencies = [
  "se_vcs",
  "se_vehicle",
  "se_world",
+ "se_xr",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -5640,6 +5685,7 @@ dependencies = [
  "se_command",
  "se_core",
  "se_ecs",
+ "se_matter",
  "se_mcp",
  "se_render",
  "serde",
@@ -5722,6 +5768,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_race"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "image 0.25.9",
+ "se_audio",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_gen",
+ "se_net",
+ "se_script",
+ "se_ui",
+ "se_vehicle",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "se_render"
 version = "0.1.0"
 dependencies = [
@@ -5786,6 +5853,7 @@ dependencies = [
  "se_core",
  "se_ecs",
  "se_i18n",
+ "se_liquid",
  "se_matter",
  "se_physics",
  "serde",
@@ -5857,6 +5925,7 @@ version = "0.1.0"
 dependencies = [
  "se_build",
  "se_pixel",
+ "se_race",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -6192,6 +6261,7 @@ dependencies = [
  "glam 0.34.3",
  "image 0.25.9",
  "renet2_netcode",
+ "se_action",
  "se_admin",
  "se_anim",
  "se_assets",
@@ -6208,6 +6278,7 @@ dependencies = [
  "se_ecs",
  "se_gameplay",
  "se_input",
+ "se_liquid",
  "se_living_city",
  "se_lobby",
  "se_mcp",
@@ -6217,6 +6288,7 @@ dependencies = [
  "se_persist",
  "se_physics",
  "se_populate",
+ "se_race",
  "se_render",
  "se_resources",
  "se_script",

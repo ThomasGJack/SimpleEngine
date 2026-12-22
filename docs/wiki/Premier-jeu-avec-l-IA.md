@@ -19,6 +19,7 @@ Permissions par client : `read` (lire), `scenes` (modifier les scènes), `script
 
 Exemples de demandes qui marchent bien :
 
+- « Fais-moi un jeu de course avec 8 voitures sur une île. » ([tutoriel](Tutoriel-jeu-de-voiture))
 - « Crée un Pong à deux joueurs avec un score, puis montre-moi une capture. »
 - « Ajoute une forêt autour du village et un chemin jusqu'à la rivière. »
 - « Écris une quête : parler au forgeron, ramener 3 minerais, recevoir une épée. Joue-la pour vérifier qu'elle se termine. »

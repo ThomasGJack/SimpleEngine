@@ -30,6 +30,14 @@ if (-not (Test-Path $exe)) { throw "« $exe » introuvable : relancer sans -Sans
 cargo run --release -p se_build --bin sebuild -- --check $exe
 if ($LASTEXITCODE -ne 0) { throw "« $exe » contient des chemins personnels : ne pas le publier" }
 
+# Un exécutable distribué ne dit rien de la machine qui l'a compilé.
+$contenu = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes((Resolve-Path $exe)))
+foreach ($prive in "\$env:USERNAME\", "/$env:USERNAME/", "$depot") {
+    if ($contenu.IndexOf($prive, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+        throw "l'exécutable contient un chemin de cette machine : recompiler sans -SansCompiler"
+    }
+}
+
 $jeu = Join-Path $Sortie "VilleRP"
 if (Test-Path $jeu) { Remove-Item -Recurse -Force $jeu }
 New-Item -ItemType Directory -Force "$jeu\assets\models\vehicles", "$jeu\assets\fonts" | Out-Null
