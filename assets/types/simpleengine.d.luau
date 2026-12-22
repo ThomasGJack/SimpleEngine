@@ -314,6 +314,8 @@ declare audio: {
     set_mix: (mix: string?, fade: number?) -> (),
     -- Mixage demandé, ou nil.
     mix: () -> string?,
+    -- Écoute du joueur : "headphones" (son en relief tout autour de la tête), "speakers" (gauche et droite) ou "auto" (d'après le périphérique branché).
+    set_listening: (mode: string) -> (),
 }
 
 -- Traductions
@@ -346,6 +348,14 @@ declare anim: {
     ragdoll_state: (id: EntityId) -> "standing" | "stumbling" | "falling" | "down" | "getting_up",
     -- Lance une interaction entre deux personnages (poignée de main par défaut).
     start_interaction: (a: EntityId, b: EntityId, clip: string?) -> (),
+    -- Regarde une entité (suivie quand elle bouge) ou un point du monde. anim.release(id, "gaze") arrête.
+    look_at: (id: EntityId, target: EntityId | {x: number, y: number, z: number}) -> (),
+    -- Pose la main sur une entité ou un point du monde ; la plus proche par défaut. Elle lâche hors de portée.
+    reach: (id: EntityId, target: EntityId | {x: number, y: number, z: number}, hand: ("right" | "left")?) -> (),
+    -- Met une entité dans la main droite, ou sur un autre os ("main_gauche", "tete", "torse").
+    hold: (id: EntityId, item: EntityId, bone: string?) -> (),
+    -- Retire les mains posées, le regard ou les objets tenus ; tout si what est absent.
+    release: (id: EntityId, what: ("hands" | "gaze" | "items")?) -> (),
 }
 
 -- Console

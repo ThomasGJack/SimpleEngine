@@ -3,13 +3,8 @@
 use super::*;
 
 impl Renderer3d {
-    /// Enregistre dans `encoder` le dessin de `frame` vers `final_target` (taille
-    /// `target_size`) : ombre, scène HDR, puis toute la chaîne de post-traitement de
-    /// `frame.post`, et enfin le style de l'image (phase 23) s'il est actif.
-    ///
-    /// # Errors
-    /// [`RenderError::UnknownModel`] si une instance référence un modèle non chargé.
-    pub fn draw(
+    /// Dessine `frame`, volumes de fumée déjà simulés (voir [`Self::draw`]).
+    pub(super) fn draw_frame(
         &mut self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
@@ -193,6 +188,16 @@ impl Renderer3d {
         par_fill(&mut spheres, sorted.len(), |k| {
             prepared[sorted[k] as usize].1
         });
+        // Pipelines complets créés à la première image qui montre des couches ou un style.
+        if keys.iter().any(|&k| key_layers_and_style(k)) {
+            self.ensure_pbr(
+                &gpu.device,
+                PbrVariant {
+                    samples: msaa,
+                    layers_and_style: true,
+                },
+            );
+        }
         // Phase 93 : en pause, l'occlusion reste active pour les captures isolées.
         if frame.continuous {
             self.occlusion_pause = self.occlusion_pause.saturating_sub(1);
@@ -539,6 +544,10 @@ impl Renderer3d {
         self.timer.mark(encoder, "sondes GI");
         self.env_passes(gpu, encoder, frame, &culled, &plan);
         self.timer.mark(encoder, "sonde de reflets");
+        if self.volumes.count() > 0 {
+            self.light_volumes(gpu, encoder);
+            self.timer.mark(encoder, "lumière dans la fumée");
+        }
         cpu.mark("ombres et sondes (enregistrement)");
 
         let rt_group = if rt_shadows && tlas_built {
@@ -579,10 +588,17 @@ impl Renderer3d {
         self.effects.prepare(
             gpu,
             encoder,
-            (&frame.camera, aspect, size),
-            frame.time,
-            frame.particles,
-            frame.decals,
+            &EffectsInput {
+                camera: &frame.camera,
+                view_proj: main_view_proj,
+                size,
+                time: frame.time,
+                continuous: frame.continuous,
+                particles: frame.particles,
+                decals: frame.decals,
+                obstacles: frame.obstacles,
+                grounds: frame.grounds,
+            },
         );
 
         if fsr {
@@ -596,7 +612,14 @@ impl Renderer3d {
             self.record_occlusion(gpu, encoder, &culled, main_view_proj, (size, msaa));
             self.timer.mark(encoder, "pré-passe et occlusion (Hi-Z)");
         }
-        let late = self.effects.has_late_work() || has_glass;
+        let volumes = self.volumes.count();
+        let late = self.effects.has_late_work() || has_glass || volumes > 0;
+        // Phase 123 : dès que deux sortes de transparents se mélangent (verre, fumée,
+        // particules), tout passe par Vitrail : l'ordre est juste au pixel près.
+        let ordered = has_glass
+            || volumes > 1
+            || (volumes > 0 && self.effects.has_particles())
+            || self.effects.interleaved();
         self.draw_scene(
             encoder,
             frame,
@@ -610,7 +633,8 @@ impl Renderer3d {
             if has_glass {
                 self.vitrail.ensure_samples(&gpu.device, 1);
                 self.post.copy_depth(&gpu.device, encoder);
-                self.accumulate_glass(gpu, encoder, &settings, &culled, (size, msaa), &rt_group);
+                let view = (size, msaa, false);
+                self.accumulate_transparent(gpu, encoder, &settings, &culled, view, &rt_group);
             }
             self.draw_liquids(gpu, encoder, frame, msaa, (late, has_glass));
             self.timer.mark(encoder, "liquides");
@@ -623,16 +647,38 @@ impl Renderer3d {
         }
         // Phase 75 : le verre passe par Vitrail (transparence sans tri) entre les décals et
         // les particules.
+        if self.effects.has_particles() {
+            self.bind_particles(gpu);
+        }
+        if volumes > 0
+            && let Some(depth) = self.post.scene_views().map(|(d, _)| d)
+        {
+            let sun = &plan.uniform;
+            self.volumes.prepare_draw(
+                gpu,
+                main_view_proj,
+                frame.camera.position,
+                (
+                    Vec3::from_slice(&sun.sun_dir[..3]),
+                    Vec3::from_slice(&sun.sun_color[..3]),
+                ),
+                size,
+                settings.quality,
+                depth,
+                self.post.frame_index(),
+            );
+        }
         if late {
-            if has_glass {
+            if ordered {
                 self.draw_late(gpu, encoder, LatePart::Decals, msaa);
-                self.accumulate_glass(gpu, encoder, &settings, &culled, (size, msaa), &rt_group);
+                let view = (size, msaa, true);
+                self.accumulate_transparent(gpu, encoder, &settings, &culled, view, &rt_group);
                 self.draw_late(gpu, encoder, LatePart::Rest, msaa);
             } else {
                 self.draw_late(gpu, encoder, LatePart::All, msaa);
             }
             self.timer
-                .mark(encoder, "passe tardive (verre, décals, particules)");
+                .mark(encoder, "passe tardive (verre, décals, fumée, particules)");
         }
         if has_liquid {
             // La surface est dans la profondeur : ce qui est vu à travers ne doit pas être

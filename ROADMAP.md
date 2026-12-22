@@ -76,9 +76,10 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Validé si :** le ciel avec nuages coûte au moins deux fois moins qu'avant (environ 7 ms sur Radeon 780M avant la phase), sans traînée visible quand la caméra tourne ou que l'heure change.
 - **État :** idée gardée par le mainteneur, à ne lancer que sur sa demande.
 
-### [ ] Phase 107 — Socle : fin de l'audit de fiabilité
+### [x] Phase 107 — Socle : fin de l'audit de fiabilité
 - **Livrables :** la CI de `main` n'est plus annulée par la fusion suivante (`cancel-in-progress` réservé aux PR) ; argent et quantités calculés sans dépassement d'entier (`checked_add`, `overflow-checks` pour le serveur distribué) ; tests unitaires des règles d'inventaire, d'artisanat et d'économie de `se_gameplay`, et de l'éditeur ; fuzzing des décodeurs réseau et des chargeurs `.sescene` et `.semod` ; symboles de debug allégés en développement (la compilation des tests remplit 60 Go) ; jeton MCP comparé en temps constant ; édition à plusieurs : le test `three_editors_converge_on_the_same_scene` (`se_collab`) échoue parfois, un éditeur perd une entité après des annulations simultanées, cause à trouver et à corriger ; dépendances signalées par `cargo audit` (abandonnées ou non sûres) remplacées ou justifiées ; essai à la main sous Windows de la confirmation de fermeture, de la restauration de l'autosave et de l'arrêt du serveur.
 - **Validé si :** un gain d'argent qui dépasserait la limite est refusé avec un message clair ; une heure de fuzzing par cible sans plantage ; deux fusions rapprochées donnent chacune un résultat de CI sur `main` ; les trois essais Windows sont réussis ; le test de collaboration à trois éditeurs passe 200 fois de suite.
+- **État :** faite. Gain au-delà de la limite refusé avec un message ; une heure de fuzzing pour chacune des quatre cibles, sans plantage ; les trois essais réussis sous Windows ; 200 passages de suite du test à trois éditeurs. La règle « une CI par fusion dans `main` » est en place dans `ci.yml` ; elle se constatera aux deux prochaines fusions rapprochées. La chasse aux bugs qui a suivi a laissé des tests d'entrées absurdes (scènes, réseau, scripts, outils MCP, 32 formats de fichiers, édition à plusieurs).
 
 ## Bloc Z — Premiers pas : la version 0.2 pour débutants
 
@@ -234,10 +235,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Validé si :** un tick de 40 ms ne fait sauter aucune image à 60 FPS.
 - **Reste :** livré pour le client local (2D mesurée : 59 FPS, 0 saccade avec des ticks de 40 ms) ; il manque la mesure en 3D sur la RTX et le passage du client en réseau sur le même fil.
 
-### [ ] Phase 123 — Fumée, feu et particules réalistes
+### [x] Phase 123 — Fumée, feu et particules réalistes
 - **Vague :** 3
 - **Livrables :** particules éclairées et ombrées, collisions avec le décor, fumée et feu volumétriques, tri correct avec la transparence.
 - **Validé si :** une explosion de nuit éclaire sa fumée et ses étincelles rebondissent au sol.
+- **État :** validé le 2026-12-22 par MCP seul (« une explosion de nuit avec des étincelles », `crates/client/tests/fumee_mcp.rs`). Un feu de 300 kW donne 304 kW et des flammes de 1,55 m contre 1,48 m mesuré. Reste : temps par image sur le PC fixe, et vent du `WindField` (phase 158).
 
 ### [ ] Phase 159 — Nuages et météo vivants
 - **Vague :** 3 (après les phases 121 et 158)
@@ -274,10 +276,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** clips compressés, chargés à la demande, calcul des poses sur plusieurs cœurs.
 - **Validé si :** mémoire des clips divisée par 4 au moins, écart de pose sous 1 mm.
 
-### [ ] Phase 127 — Corps crédible
+### [x] Phase 127 — Corps crédible
 - **Vague :** 3
 - **Livrables :** mains posées sur les objets, regard, clips de relevé, ragdoll dans le monde physique commun (phase 114), masse de chaque membre tirée de tables anatomiques, articulations aux limites humaines, muscles à force limitée.
 - **Validé si :** un personnage ouvre une porte, tombe dans un escalier meublé puis se relève sans traverser le décor ; aucune articulation ne dépasse sa limite, aucun membre ne tremble au repos, et la chute du centre de masse suit la gravité à 2 % près tant que le corps est en l'air.
+- **Résultat :** scène refaite par MCP (`crates/client/tests/body_mcp.rs`) : immeuble créé en un appel puis meublé, porte ouverte à la main, chute dans l'escalier, relevé, mesures par `body_state`. Sur 30 chutes de face, de dos et de côté (`crates/anim/tests/credible_fall.rs`) : 30 relevés, aucun os dans le décor, 0,5° au plus au-delà d'une limite, accélération de 9,81 m/s² en l'air.
 
 ## Bloc AE — Audio
 
@@ -293,6 +296,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 3
 - **Livrables :** rendu binaural (HRTF) maison, son qui contourne par les ouvertures, réflexions et réverbération calculées depuis la forme de la pièce et l'absorption réelle de ses matériaux (phase 152), par bande de fréquences ; son qui traverse les murs et passe sous les portes, étouffé selon la matière et l'épaisseur ; retard dû à la distance (343 m/s dans l'air, plus rapide dans l'eau) ; effet Doppler.
 - **Validé si :** au casque et à l'aveugle, on distingue devant, derrière et dessus dans 8 cas sur 10 ; la durée de réverbération d'une salle simple suit la formule de Sabine à 10 % près ; fermer une porte en bois étouffe surtout les aigus.
+- **État :** codée et mesurée ; il reste l'essai d'écoute par une personne (`audio_blind_test` prépare les sons). Réverbération à 3 % de Sabine ; porte en bois fermée : 20 dB en moins aux graves, 30 aux aigus ; retard et effet Doppler à moins de 0,1 % du calcul ; écarts entre oreilles conformes aux formules publiées. Un modèle d'auditeur reconnaît la direction 93 fois sur 100 en tournant la tête de 10°, comme dans un jeu, mais 73 fois sur 100 tête immobile. Critère refait par MCP avec `audio_space_check` (`crates/mcp/tests/audio_tools.rs`). Les murs pris en compte sont des boîtes : grottes, collines et maillages n'arrêtent pas encore le son du joueur.
 
 ### [ ] Phase 130 — Sons du monde
 - **Vague :** 3

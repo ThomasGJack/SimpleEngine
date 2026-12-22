@@ -202,12 +202,33 @@ fn a_car_with_its_parts_moves_saves_and_replicates_as_one() {
         assert!(seen.distance(left_at) < 0.05, "{seen} au lieu de {left_at}");
     }
 
-    // La voiture disparaît : ses pièces aussi, le passager reste.
+    // Un phare tombe et la voiture disparaît au même tick : ses pièces aussi, mais ni le
+    // passager ni le phare tombé.
+    let mut query = game.world.query::<(Entity, &Name)>();
+    let light = query
+        .iter(&game.world)
+        .find(|(_, n)| n.0 == "phare gauche")
+        .unwrap()
+        .0;
+    detach(&mut game.world, light);
     game.world.despawn(car);
     game.until("disparition", |g| pose(&mut g.mirror, "voiture").is_none());
     game.until("pièces retirées", |g| {
         g.mirror.query::<&Parent>().iter(&g.mirror).count() == 0
     });
-    assert!(pose(&mut game.mirror, "phare gauche").is_none());
+    assert!(pose(&mut game.mirror, "phare droit").is_none());
+    assert!(pose(&mut game.mirror, "phare gauche").is_some());
     assert!(pose(&mut game.mirror, "passager").is_some());
+
+    // Un script du client supprime une entité du serveur : elle revient, sans planter.
+    let mut query = game.mirror.query::<(Entity, &Name)>();
+    let seen = query
+        .iter(&game.mirror)
+        .find(|(_, n)| n.0 == "passager")
+        .unwrap()
+        .0;
+    game.mirror.despawn(seen);
+    game.until("retour du passager", |g| {
+        pose(&mut g.mirror, "passager").is_some()
+    });
 }

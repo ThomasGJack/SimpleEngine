@@ -326,6 +326,7 @@ const GROUPS: &[(&str, &[&str])] = &[
             "allure_database",
         ],
     ),
+    ("animation (corps)", crate::body::TOOLS),
     ("animation (Pantin)", crate::pantin::TOOLS),
     (
         "personnages",
@@ -347,6 +348,7 @@ const GROUPS: &[(&str, &[&str])] = &[
     ("génération procédurale", crate::proc::TOOLS),
     ("matériaux et effets", crate::materials::TOOLS),
     ("matériaux réels", crate::matter::TOOLS),
+    ("feu, fumée et explosions", crate::fire::TOOLS),
     ("liquides réels", crate::liquid::TOOLS),
     ("lumières", crate::lights::TOOLS),
     ("qualité du rendu", crate::quality::TOOLS),

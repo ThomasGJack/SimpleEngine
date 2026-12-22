@@ -17,6 +17,7 @@ mod setup;
 mod streaming;
 mod velocity;
 mod views;
+mod volumes;
 
 use std::collections::{BTreeMap, HashMap};
 use std::num::NonZeroU64;
@@ -28,7 +29,10 @@ use wgpu::util::DeviceExt;
 use crate::three::budget::{BudgetController, apply_level, far_update_period};
 use crate::three::crowd_gpu::CrowdRenderer;
 use crate::three::cull::{CullGrid, Frustum, SizeTest, Sphere, ViewCounts};
-use crate::three::effects::{DecalInstance, EffectsRenderer, ParticleSystem, StyleSettings};
+use crate::three::effects::{
+    DecalInstance, EffectsInput, EffectsRenderer, GroundPatch, Obstacle, ParticleSystem,
+    StyleSettings,
+};
 use crate::three::hlod::{self, HlodCache, HlodSource, PendingGrid};
 use crate::three::lighting::{
     self, CascadeAnchors, MAX_CASCADES, MAX_GI_PROBES, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS,
@@ -47,6 +51,7 @@ use crate::three::material::{
 };
 use crate::three::myriade::{self, ClusterLight, MyriadeGpu, MyriadeParams, MyriadeStats};
 use crate::three::simplify::{LodBuild, build_lods};
+use crate::three::volume::VolumeSystem;
 
 use crate::error::format_ids;
 use crate::three::maille::{MailleModelId, MailleRenderer, MailleView};
@@ -127,8 +132,8 @@ const EARLY_WAIT_PASS: &str = "attente du CPU (Lueur soumis en avance)";
 /// et post-traitement (phase 19).
 pub struct Renderer3d {
     base_module: wgpu::ShaderModule,
-    /// Pipelines PBR du moteur par nombre d'échantillons MSAA.
-    base: Vec<(u32, PbrSet)>,
+    /// Pipelines PBR du moteur.
+    base: PbrSets,
     /// Coques de contour (statique, avec squelette) par nombre d'échantillons MSAA.
     outlines: Vec<(u32, [wgpu::RenderPipeline; 2])>,
     post: PostProcessor,
@@ -148,6 +153,10 @@ pub struct Renderer3d {
     pbr_glass_layout: wgpu::PipelineLayout,
     /// Phase 75 : transparence sans tri.
     vitrail: crate::three::vitrail::Vitrail,
+    /// Phase 123 : fumée et feu volumétriques.
+    volumes: crate::three::volume::VolumeRenderer,
+    /// Lumières des flammes de l'image.
+    volume_lights: Vec<PointLight>,
     morph_layout: wgpu::BindGroupLayout,
     morph_weights: wgpu::Buffer,
     morph_weight_capacity: usize,
@@ -525,6 +534,40 @@ impl Renderer3d {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_layered_or_styled_objects_use_the_full_pipelines() {
+        let key = |material: Option<MaterialOverride>| {
+            let mut i = ModelInstance::new(ModelId(0), Mat4::IDENTITY);
+            i.material = material;
+            pack_key(draw_key(&i), 7) >> 32
+        };
+        let plain = MaterialOverride::default();
+        let styled = MaterialOverride {
+            npr: crate::three::material::NprStyle::Ink,
+            ..plain
+        };
+        let glass = MaterialOverride {
+            shading: ShadingModel::Glass,
+            ..plain
+        };
+        assert!(glass.is_transparent());
+        for (material, transparent, full) in [
+            (None, false, false),
+            (Some(plain), false, false),
+            (Some(styled), false, true),
+            (Some(glass), true, false),
+        ] {
+            let k = key(material);
+            assert_eq!(
+                (key_transparent(k), key_layers_and_style(k)),
+                (transparent, full),
+                "{material:?}"
+            );
+        }
+        // Les transparents restent après tous les opaques, styles compris.
+        assert!(key(Some(glass)) > key(Some(styled)));
+    }
 
     #[test]
     fn gpu_layouts_have_expected_sizes() {

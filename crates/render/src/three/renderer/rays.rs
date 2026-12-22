@@ -26,7 +26,7 @@ pub(super) struct RtState {
         wgpu::PipelineLayout,
         wgpu::PipelineLayout,
     ),
-    pub(super) pipelines: Vec<(u32, PbrSet)>,
+    pub(super) pipelines: PbrSets,
     /// Phase 149 : path tracer de référence, créé à la première demande.
     pub(super) reference: Option<ReferenceTracer>,
     /// Phase 104 : reflets, AO, path tracing temps réel et débruitage.

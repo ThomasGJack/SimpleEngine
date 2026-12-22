@@ -6,6 +6,7 @@
 //!   `.sepak`, scripts `steamcmd`).
 //!
 //! - [`upgrade`] (phase 157) : mise à jour d'un projet, avec aperçu et retour arrière.
+//! - [`private_paths`] : aucun chemin personnel dans les exécutables distribués.
 //! - [`platforms`] (phase 61) : Windows, Linux, macOS (`.app`), Steam Deck.
 //!
 //! Le binaire `sebuild` expose [`dist::build`] en ligne de commande ; le bouton « Build » de
@@ -17,6 +18,7 @@ pub mod mods;
 mod multiplayer;
 pub mod pak;
 pub mod platforms;
+pub mod private_paths;
 pub mod project;
 pub mod resources;
 pub mod upgrade;
@@ -33,6 +35,7 @@ pub use mods::{
 };
 pub use pak::{MountedPak, PakCompression, PakReport, mount_pak, write_pak, write_pak_with};
 pub use platforms::DistPlatform;
+pub use private_paths::PrivatePaths;
 pub use project::{
     MultiplayerSettings, PROJECT_EXTENSION, PROJECT_VERSION, PipelineSettings, ProjectFile,
     SteamSettings,

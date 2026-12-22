@@ -10,11 +10,15 @@ case "$(uname -m)" in
   *) target="linux-x64" ;;
 esac
 echo "==> SimpleEngine $version ($target)"
-cargo build --release --locked -p editor -p client -p server
+# « sebuild --cargo » : cargo, sans les chemins personnels de cette machine dans les binaires.
+cargo build --release --locked -p se_build --bin sebuild
+cp target/release/sebuild target/sebuild-paquet
+target/sebuild-paquet --cargo build --release --locked -p editor -p client -p server
 # À part : l’installeur ne doit pas recevoir le modèle « Jeu de voiture » (et le moteur avec).
-cargo build --release --locked -p installer
+target/sebuild-paquet --cargo build --release --locked -p installer
 # Runtime des jeux : le bouton « Build » de l'éditeur installé le copie, sans Rust.
-cargo build --profile dist --locked -p client --no-default-features
+target/sebuild-paquet --cargo build --profile dist --locked -p client --no-default-features
+target/sebuild-paquet --check target/release/{editor,client,server,simpleengine-setup} target/dist/client
 
 stage="$out/SimpleEngine-$version-$target"
 rm -rf "$stage"

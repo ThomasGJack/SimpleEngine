@@ -12,6 +12,8 @@ pub(super) struct DrawGroup {
     pub(super) shader: Option<ShaderId>,
     pub(super) transparent: bool,
     pub(super) outline: bool,
+    /// Couches ou style de matériau (phases 74 et 76) : pipelines complets.
+    pub(super) layers_and_style: bool,
     /// Niveau de détail (0 = modèle complet, phase 92).
     pub(super) lod: u8,
     pub(super) range: std::ops::Range<u32>,
@@ -127,11 +129,16 @@ pub(super) enum ViewKind {
     Capture,
 }
 
-/// Clé de tri des instances : opaques puis transparentes, par shader, contour, modèle.
-pub(super) fn draw_key(i: &ModelInstance) -> (bool, Option<ShaderId>, bool, ModelId) {
+/// Clé de tri des instances (voir [`draw_key`]).
+pub(super) type DrawKey = (bool, bool, Option<ShaderId>, bool, ModelId);
+
+/// Clé de tri des instances : opaques puis transparentes, par variante des pipelines (couches
+/// ou style), shader, contour, modèle.
+pub(super) fn draw_key(i: &ModelInstance) -> DrawKey {
     let m = i.material.as_ref();
     (
         m.is_some_and(MaterialOverride::is_transparent),
+        m.is_some_and(MaterialOverride::has_layers_or_style),
         m.and_then(|m| m.shader),
         m.is_some_and(|m| m.outline > 0.0),
         i.model,
@@ -147,10 +154,11 @@ pub(super) type Prepared = (u128, Sphere, Option<(Vec3, Vec3)>);
 /// Phase 91 : clé de tri compacte (`draw_key` sur les bits 32 à 127, le modèle par son rang ;
 /// les 32 bits bas reçoivent l'indice de l'instance).
 pub(super) fn pack_key(
-    (transparent, shader, outline, _): (bool, Option<ShaderId>, bool, ModelId),
+    (transparent, layers_and_style, shader, outline, _): DrawKey,
     rank: u32,
 ) -> u128 {
-    (u128::from(transparent) << 98)
+    (u128::from(transparent) << 99)
+        | (u128::from(layers_and_style) << 98)
         | (shader.map_or(0, |s| u128::from(s.0) + 1) << 65)
         | (u128::from(outline) << 64)
         | (u128::from(rank) << 32)
@@ -202,6 +210,11 @@ pub(super) fn group_by_key(
 
 /// Phase 91 : la clé compacte (sans indice) désigne-t-elle un objet transparent ?
 pub(super) fn key_transparent(key: u128) -> bool {
+    (key >> 67) & 1 == 1
+}
+
+/// La clé compacte (sans indice) désigne-t-elle un objet à couches ou à style ?
+pub(super) fn key_layers_and_style(key: u128) -> bool {
     (key >> 66) & 1 == 1
 }
 
@@ -254,12 +267,14 @@ pub(super) fn groups_of(
                 g.range.end = index + 1;
             }
             _ => {
-                let (transparent, shader, outline, model) = draw_key(order[i as usize]);
+                let (transparent, layers_and_style, shader, outline, model) =
+                    draw_key(order[i as usize]);
                 groups.push(DrawGroup {
                     model,
                     shader,
                     transparent,
                     outline,
+                    layers_and_style,
                     lod,
                     range: index..index + 1,
                 });
