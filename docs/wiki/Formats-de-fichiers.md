@@ -209,6 +209,61 @@ address = "127.0.0.1:5000"      # adresse que le jeu rejoint au lancement
 
 Le build contient alors le fichier `multijoueur.toml`, où changer l'adresse sans recompiler, et le dossier `serveur/`.
 
+Les noms des autres joueurs s'affichent au-dessus d'eux en 3D. `names = false` dans cette section les retire.
+
+## Compteurs et affichage en jeu
+
+Dans un écran `.seui`, `gauge` dessine un cadran rond et `visible_if` cache un nœud selon une valeur. Un compte-tours visible seulement au volant :
+
+```json
+{ "type": "panel", "visible_if": "Joueur local.PlayerHud.driving", "background": "#141418", "children": [
+  { "type": "gauge", "id": "compteur.regime", "alt": "Régime du moteur", "width": 220,
+    "bind": "Joueur local.PlayerHud.rpm", "bind_max": "Joueur local.PlayerHud.rpm_max",
+    "bind_red": "Joueur local.PlayerHud.rpm_red", "step": 1000, "unit": 1000, "needle": true },
+  { "type": "text", "bind": "Joueur local.PlayerHud.speed", "text": "0", "size": 32 } ] }
+```
+
+| Champ de `gauge` | Rôle | Défaut |
+|---|---|---|
+| `value`, `max` ; `bind`, `bind_max` | Valeur et maximum, fixes ou lus dans le jeu | 0 et 100 |
+| `width` | Côté du cadran | 180 |
+| `start`, `sweep` | Départ de l'arc (degrés depuis le haut, sens horaire) et ouverture | -135 et 270 |
+| `thickness` | Épaisseur de l'arc | 10 |
+| `step` | Écart entre deux graduations | aucune |
+| `unit` | Écrit à chaque graduation sa valeur divisée par ce nombre | pas de nombre |
+| `red`, `bind_red` | Début de la zone rouge | aucune |
+| `needle` | Aiguille au lieu d'un arc rempli | non |
+| `color`, `background` | Couleur de la valeur et du reste de l'arc | thème |
+| `alt` | Nom lu par le lecteur d'écran | texte voisin |
+
+`visible_if` accepte un chemin (vrai, non nul ou non vide), `!chemin`, ou une comparaison : `Joueur local.PlayerHud.gear == R`, avec `==`, `!=`, `<`, `<=`, `>`, `>=`.
+
+Valeurs du joueur de cet écran, sous `Joueur local.PlayerHud.` :
+
+| Valeur | Contenu |
+|---|---|
+| `speed`, `speed_max` | Vitesse et fin du cadran (km/h) |
+| `rpm`, `rpm_max`, `rpm_red` | Régime, fin du cadran, zone rouge (tr/min) |
+| `gear` | Rapport : `R`, `N`, `1`, `2`… |
+| `vehicle`, `in_vehicle`, `driving` | Nom du véhicule, assis dedans, au volant |
+| `online`, `ping` | Partie en ligne, aller-retour (ms) |
+| `players`, `player_lines`, `player_count` | Noms, lignes prêtes à afficher (`player_lines.0`), nombre de joueurs |
+
+`Course.RaceHud` a aussi `rpm`, `rpm_max`, `rpm_red`, `gear` et `speed_max`.
+
+`Touches.<action>` écrit la touche d'une action d'`input.toml`, au clavier ou à la manette selon ce que le joueur utilise. Le moteur ajoute `move`, `jump`, `crouch`, `vehicle`, `interact`, `chat`, `players`, `pause` et `map`. `Touches.device` vaut `keyboard`, `gamepad` ou `touch`.
+
+Le moteur ouvre lui-même ces écrans si le jeu les a dans `ui/` :
+
+| Écran | Quand |
+|---|---|
+| `hud`, ou le seul écran marqué `"hud": true` | En ligne, hors d'une course, dès l'entrée dans la partie |
+| `joueurs` | Tant que Tab (Select à la manette) est tenu, en ligne |
+| `pause` | Échap (Start à la manette), en ligne hors d'une course ; l'action `quit` quitte la partie |
+| `aide_touches` | Une seule fois par joueur, au début de sa première partie |
+
+Un interrupteur d'identifiant `options.game.names` laisse le joueur cacher les noms au-dessus des autres.
+
 ### Statistiques et sauvegardes en ligne
 
 La section `[creator]` relie le jeu au serveur de son créateur (voir [Suivre son jeu](Suivre-son-jeu)). Sans elle, le jeu n'envoie rien :

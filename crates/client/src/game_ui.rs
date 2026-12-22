@@ -93,6 +93,14 @@ pub fn resolve_path(
 ) -> Option<serde_json::Value> {
     let mut parts = path.split('.');
     let (entity_name, component) = (parts.next()?, parts.next()?);
+    let own = match entity_name {
+        crate::player_hud::LOCAL_PLAYER => crate::player_hud::value(world, component),
+        crate::key_labels::KEYS => crate::key_labels::value(world, component),
+        _ => None,
+    };
+    if let Some(value) = own {
+        return se_ui::field_at(&value, parts).cloned();
+    }
     let entity = if entity_name == se_ui::orders::PLAYER {
         local_player(world)?
     } else {
@@ -195,6 +203,17 @@ pub fn apply_bindings(world: &mut World, registry: &ComponentRegistry) {
         return;
     };
     let paths = flow.binding_paths();
+    let reads = |root: &str| {
+        paths
+            .iter()
+            .any(|p| p.split('.').next().is_some_and(|first| first == root))
+    };
+    if reads(crate::player_hud::LOCAL_PLAYER) {
+        crate::player_hud::refresh(world);
+    }
+    if reads(crate::key_labels::KEYS) {
+        crate::key_labels::ensure(world);
+    }
     if !paths.is_empty() {
         let values: std::collections::HashMap<String, serde_json::Value> = paths
             .into_iter()

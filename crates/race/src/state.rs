@@ -147,6 +147,16 @@ pub struct RaceHud {
     pub speed: u32,
     /// Vitesse, de 0 à 100 de la vitesse maximale.
     pub speed_percent: f32,
+    /// Vitesse maximale du cadran (km/h).
+    pub speed_max: u32,
+    /// Régime (tr/min).
+    pub rpm: u32,
+    /// Régime maximal du cadran (tr/min).
+    pub rpm_max: u32,
+    /// Début de la zone rouge (tr/min).
+    pub rpm_red: u32,
+    /// Rapport (« R », « N », « 1 »…).
+    pub gear: String,
     /// Place (« 3 »).
     pub position: String,
     /// Nombre de voitures (« / 8 »).

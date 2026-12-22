@@ -10,7 +10,7 @@ use bevy_ecs::world::World;
 use se_command::CommandHistory;
 use se_ecs::{Bolt, ComponentRegistry, Power};
 use se_mcp::{McpLog, McpRequest, RunState, ToolContent, ToolContext, handle_request};
-use se_net::{ClientOptions, MoveInput, NetClient, ServerConfig};
+use se_net::{ClientOptions, MoveInput, NetClient, NetId, ServerConfig};
 use serde_json::{Value, json};
 use server::GameServer;
 
@@ -86,6 +86,25 @@ fn powers(world: &mut World) -> Vec<(String, Power)> {
     found
 }
 
+/// Chaque câble du client relie bien l'objet qui porte son nom : « câble x » va à « lampe x ».
+fn assert_cables_reach_their_lamps(world: &mut World, expected: usize) {
+    let mut query = world.query::<(&NetId, &se_ecs::Name)>();
+    let names: std::collections::HashMap<u64, String> = query
+        .iter(world)
+        .map(|(id, name)| (u64::from(id.0), name.0.clone()))
+        .collect();
+    let mut query = world.query::<(&se_ecs::Name, &se_ecs::Cable)>();
+    let mut count = 0;
+    for (name, cable) in query.iter(world) {
+        if let Some(which) = name.0.strip_prefix("câble ") {
+            let end = names.get(&cable.to.id);
+            assert_eq!(end, Some(&format!("lampe {which}")), "{cable:?}");
+            count += 1;
+        }
+    }
+    assert_eq!(count, expected);
+}
+
 #[test]
 fn a_cut_turns_off_the_same_district_for_ten_clients() {
     let mut room = Room::new("quartiers");
@@ -135,6 +154,24 @@ fn a_cut_turns_off_the_same_district_for_ten_clients() {
     };
     run(&mut room, &mut players, 80);
     assert_eq!(room.game.net.viewers_info().len(), PLAYERS);
+    // Les objets arrivent petit à petit : le temps que tout le monde ait tout reçu.
+    run(&mut room, &mut players, 40);
+    for (_, world) in &mut players {
+        assert_cables_reach_their_lamps(world, 2 * HOMES);
+    }
+    // Un câble posé en pleine partie, dans le même tick que l'une des lampes qu'il relie.
+    let late = id(room.tool(
+        "electric_device",
+        json!({ "kind": "lamp", "name": "lampe 2.0", "position": [2, 0, 3] }),
+    ));
+    room.tool(
+        "electric_cable",
+        json!({ "from": breakers[0], "to": late, "name": "câble 2.0" }),
+    );
+    run(&mut room, &mut players, 40);
+    for (_, world) in &mut players {
+        assert_cables_reach_their_lamps(world, 2 * HOMES + 1);
+    }
     for (cut, lit) in [
         (None, [true, true]),
         (Some(0), [false, true]),
