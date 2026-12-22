@@ -429,6 +429,10 @@ impl Resistance {
             let slow = ((m / plate / 0.2).ln() / 10.0_f64.ln()).clamp(0.0, 1.0);
             wave * (hi / wave).powf(slow)
         };
+        // Sous une pointe rapide (balle), la matière s'écrase au lieu de pousser plus fort :
+        // pression d'indentation, 3 fois la résistance en compression, elle-même proche de
+        // 10 fois celle en traction pour ces matières.
+        let force = force.min(30.0 * self.limit * PI * radius * radius);
         let patch = (0.75 * force * radius / modulus).cbrt().min(radius);
         (force, patch, (stiffness, contact))
     }

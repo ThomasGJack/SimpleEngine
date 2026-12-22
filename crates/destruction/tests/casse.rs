@@ -458,3 +458,26 @@ fn a_shot_gives_its_momentum_to_the_shards_and_makes_a_hole() {
     let shards = e.world.get::<RubbleShards>(w).unwrap();
     assert!(shards.loose.iter().any(|s| s.position.z < -3.0));
 }
+
+#[test]
+fn a_bullet_pierces_a_pane_but_not_a_brick_wall() {
+    for (name, thick, breaks) in [("glass", 0.004, true), ("brick", 0.2, false)] {
+        let mut e = engine();
+        let half = Vec3::new(0.6, 0.6, thick / 2.0);
+        let w = wall(&mut e, half, name, Breakable::default());
+        e.run_ticks(1);
+        let mut bullets = e.world.resource_mut::<se_physics::BulletImpacts>();
+        bullets.0.push(se_physics::BulletImpact {
+            entity: w,
+            shooter: w,
+            point: Vec3::new(0.1, 0.7, thick / 2.0),
+            direction: Vec3::NEG_Z,
+            mass: 0.008,
+            speed: 375.0,
+            radius: 0.0045,
+        });
+        e.run_ticks(2);
+        assert_eq!(e.world.get::<Rubble>(w).is_some(), breaks, "{name}");
+        assert!(e.world.resource::<se_physics::BulletImpacts>().0.is_empty());
+    }
+}

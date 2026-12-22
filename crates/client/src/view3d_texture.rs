@@ -177,6 +177,7 @@ pub fn render_texture(
         (scene.settings.as_ref(), scene.quality.as_ref()),
     );
     let instances = scene.all_instances(camera.position);
+    let movers = scene.movers();
     let frame = se_render::Frame3d {
         light: scene.light,
         post,
@@ -189,6 +190,7 @@ pub fn render_texture(
         tanks: &scene.tanks,
         grass: &scene.grass,
         crowd: &agents,
+        movers: &movers,
         point_lights: &scene.point_lights,
         reflection_probe: scene.reflection_probe,
         time: scene.time,

@@ -19,6 +19,7 @@
 //! Utilisation : `se_physics::install_physics(&mut engine, PhysicsConfig::default())?`.
 
 pub mod aabb;
+pub mod bullets;
 pub mod character;
 mod character2d;
 mod character3d;
@@ -37,6 +38,7 @@ pub mod statics;
 pub mod world;
 
 pub use aabb::{Aabb, AabbHits, SlideResult};
+pub use bullets::{BulletImpact, BulletImpacts};
 pub use character::{
     CharacterConfig, CharacterInput, CharacterPush, CharacterState, CharacterStep, CharacterView,
 };

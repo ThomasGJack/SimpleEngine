@@ -2,7 +2,9 @@
 //!
 //! - une BLAS (structure d'accélération de géométrie) par maillage statique, construite au
 //!   chargement du modèle ;
-//! - une TLAS (scène) reconstruite à chaque image avec les instances visibles ;
+//! - deux TLAS : le décor immobile, refaite seulement quand il change, et les modèles qui
+//!   bougent, refaite à chaque image ; chaque rayon interroge les deux, l'image est la même
+//!   qu'avec une seule ;
 //! - ombres du soleil par requête de rayon dans le shader PBR (`shadow_rt.wgsl`) ;
 //! - phase 104 (« Rayons ») : ombres douces, reflets, occlusion ambiante, path tracing temps
 //!   réel et débruitage (`hybrid.rs`). Le path tracing lui-même (temps réel et captures) est
@@ -52,40 +54,107 @@ pub(crate) struct RayTracer {
     /// Sommets du triangle touché lisibles (path tracing).
     pub vertex_return: bool,
     blas: HashMap<(u32, usize), MeshBlas>,
-    tlas: Option<(wgpu::Tlas, u32)>,
-    /// Couleur de base par instance de la TLAS (`instance_custom_data`).
+    still: Structure,
+    moving: Structure,
+    /// Couleur de base par instance (`instance_custom_data`) : décor, puis objets mobiles.
     pub colors: Vec<[f32; 4]>,
-    /// Objets de la TLAS, dans l'ordre de leurs numéros (phase 149).
+    /// Objets des TLAS, dans l'ordre de leurs numéros (phase 149).
     pub placed: Vec<TraceInstance>,
-    /// Nombre d'instances de la dernière TLAS.
+    /// Nombre d'instances des deux TLAS.
     pub instance_count: u32,
-    /// Phase 91 : empreinte des instances de la dernière TLAS (reconstruite seulement si
-    /// elle change).
-    last_hash: Option<u64>,
+    models: HashMap<u32, ModelMotion>,
+    frame: u64,
     /// Maillages ajoutés ou remplacés depuis le début : un carré HLOD refait garde son
     /// identifiant et sa position, mais plus sa géométrie.
     meshes_added: u64,
-    /// Phase 91 : reconstructions de la TLAS depuis le début.
-    pub rebuilds: u64,
 }
 
-/// Empreinte rapide d'une liste d'instances (FNV-1a sur les bits).
-fn instances_hash(instances: &[TraceInstance]) -> u64 {
+/// Une TLAS, sa capacité, l'empreinte de son contenu et ses reconstructions.
+#[derive(Default)]
+struct Structure {
+    tlas: Option<(wgpu::Tlas, u32)>,
+    hash: Option<u64>,
+    count: u32,
+    rebuilds: u64,
+}
+
+/// Les deux TLAS de la scène, à lier ensemble.
+#[derive(Clone, Copy)]
+pub(crate) struct SceneTlas<'a> {
+    pub still: &'a wgpu::Tlas,
+    pub moving: &'a wgpu::Tlas,
+}
+
+/// Images sans mouvement avant qu'un modèle rejoigne le décor.
+const SETTLE_FRAMES: u64 = 600;
+
+/// Suivi d'un modèle d'une image à l'autre.
+#[derive(Debug, Clone, Copy, Default)]
+struct ModelMotion {
+    hash: u64,
+    count: u32,
+    /// Dernière image où il était dans la scène.
+    seen: u64,
+    /// Fin de la période où il est compté comme mobile.
+    until: u64,
+}
+
+/// Répartit les instances entre décor et objets mobiles, par modèle : un modèle bouge si ses
+/// instances changent alors que leur nombre reste le même (une apparition ou un changement de
+/// niveau de détail n'est pas un mouvement). Renvoie les empreintes (décor, mobiles), qui
+/// tiennent compte de l'ordre dans chaque groupe, et pour chaque instance si elle est mobile.
+fn split_moving(
+    models: &mut HashMap<u32, ModelMotion>,
+    frame: u64,
+    instances: &[TraceInstance],
+) -> ([u64; 2], Vec<bool>) {
+    let mut now: HashMap<u32, (u64, u32)> = HashMap::new();
+    let each: Vec<u64> = instances.iter().map(instance_hash).collect();
+    for (i, h) in instances.iter().zip(&each) {
+        let entry = now.entry(i.model).or_default();
+        entry.0 = entry.0.wrapping_add(*h);
+        entry.1 += 1;
+    }
+    let mut moving = HashMap::with_capacity(now.len());
+    for (model, (hash, count)) in now {
+        let known = models.entry(model).or_insert(ModelMotion {
+            hash,
+            count,
+            seen: frame,
+            until: 0,
+        });
+        if known.hash != hash && known.count == count {
+            known.until = frame + SETTLE_FRAMES;
+        }
+        (known.hash, known.count, known.seen) = (hash, count, frame);
+        let is_moving = known.until > frame;
+        moving.insert(model, is_moving);
+    }
+    models.retain(|_, m| m.seen + SETTLE_FRAMES > frame);
+    let sides: Vec<bool> = instances.iter().map(|i| moving[&i.model]).collect();
+    let mut hashes = [0u64; 2];
+    for (h, side) in each.iter().zip(&sides) {
+        let key = &mut hashes[usize::from(*side)];
+        *key = (key.rotate_left(5) ^ h).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    }
+    (hashes, sides)
+}
+
+/// Empreinte rapide d'une instance (tous ses bits comptent).
+fn instance_hash(i: &TraceInstance) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut mix = |v: u32| {
-        h ^= u64::from(v);
-        h = h.wrapping_mul(0x0100_0000_01b3);
+    let mut mix = |a: u32, b: u32| {
+        h ^= u64::from(a) | (u64::from(b) << 32);
+        h = h.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        h ^= h >> 29;
     };
-    for i in instances {
-        mix(i.model);
-        mix(i.mesh as u32);
-        mix(u32::from(i.transparent));
-        for v in i.transform.to_cols_array() {
-            mix(v.to_bits());
-        }
-        for v in i.color {
-            mix(v.to_bits());
-        }
+    mix(i.model, i.mesh as u32);
+    mix(u32::from(i.transparent), 0);
+    for [a, b] in i.transform.to_cols_array().as_chunks::<2>().0 {
+        mix(a.to_bits(), b.to_bits());
+    }
+    for [a, b] in i.color.as_chunks::<2>().0 {
+        mix(a.to_bits(), b.to_bits());
     }
     h
 }
@@ -105,13 +174,14 @@ impl RayTracer {
         Self {
             vertex_return,
             blas: HashMap::new(),
-            tlas: None,
+            still: Structure::default(),
+            moving: Structure::default(),
             colors: Vec::new(),
             placed: Vec::new(),
             instance_count: 0,
-            last_hash: None,
+            models: HashMap::new(),
+            frame: 0,
             meshes_added: 0,
-            rebuilds: 0,
         }
     }
 
@@ -187,77 +257,98 @@ impl RayTracer {
         buffers: impl Fn(u32, usize) -> Option<(&'a wgpu::Buffer, &'a wgpu::Buffer)>,
         stride: u64,
     ) {
-        // Phase 149 : relevé même si la TLAS est gardée (le rang des objets peut changer).
-        self.placed.clear();
-        self.placed.extend(
-            instances
-                .iter()
-                .filter(|i| self.blas.contains_key(&(i.model, i.mesh)) && i.transform.is_finite())
-                .copied(),
-        );
         // Phase 91 : mêmes instances et toutes les BLAS prêtes : la TLAS reste valable.
-        let hash = instances_hash(instances) ^ self.meshes_added.rotate_left(32);
-        if self.last_hash == Some(hash)
-            && self.tlas.is_some()
-            && self.blas.values().all(|b| b.built)
-        {
+        // Phase 65 : le décor et les objets mobiles ont chacun la leur ; une voiture qui roule
+        // ne fait plus refaire celle des dizaines de milliers d'objets immobiles.
+        self.frame += 1;
+        let (hashes, sides) = split_moving(&mut self.models, self.frame, instances);
+        // Phase 149 : relevé même si les TLAS sont gardées (le rang des objets peut changer).
+        self.placed.clear();
+        for side in [false, true] {
+            self.placed.extend(
+                instances
+                    .iter()
+                    .zip(&sides)
+                    .filter(|(i, s)| {
+                        **s == side
+                            && self.blas.contains_key(&(i.model, i.mesh))
+                            && i.transform.is_finite()
+                    })
+                    .map(|(i, _)| *i),
+            );
+        }
+        let keys = hashes.map(|h| h ^ self.meshes_added.rotate_left(32));
+        let ready = self.blas.values().all(|b| b.built);
+        let rebuild_still = !ready || self.still.hash != Some(keys[0]);
+        // Les couleurs des objets mobiles suivent celles du décor : leurs numéros en dépendent.
+        let rebuild_moving = rebuild_still || self.moving.hash != Some(keys[1]);
+        if !rebuild_moving {
             return;
         }
-        self.last_hash = Some(hash);
-        self.rebuilds += 1;
-        let count = instances
-            .iter()
-            .filter(|i| self.blas.contains_key(&(i.model, i.mesh)))
-            .count()
-            .max(1) as u32;
         let flags = self.flags();
-        // Refaite aussi quand elle est devenue bien trop grande (décor lointain fusionné) :
-        // wgpu parcourt tous ses emplacements à chaque construction.
-        let capacity = count.next_power_of_two();
-        if self
-            .tlas
-            .as_ref()
-            .is_none_or(|(_, cap)| *cap < count || *cap / 4 >= capacity)
-        {
-            self.tlas = Some((
-                device.create_tlas(&wgpu::CreateTlasDescriptor {
-                    label: Some("se_render.tlas"),
-                    max_instances: capacity,
-                    flags,
-                    update_mode: wgpu::AccelerationStructureUpdateMode::Build,
-                }),
-                capacity,
-            ));
-        }
-        let Some((tlas, capacity)) = self.tlas.as_mut() else {
-            return;
-        };
-        self.colors.clear();
-        let mut n = 0u32;
-        for slot in 0..*capacity {
-            tlas[slot as usize] = None;
-        }
-        for inst in instances {
-            let Some(mesh) = self.blas.get(&(inst.model, inst.mesh)) else {
-                continue;
-            };
-            if !inst.transform.is_finite() {
+        let parts = [
+            (&mut self.still, rebuild_still, keys[0], false),
+            (&mut self.moving, rebuild_moving, keys[1], true),
+        ];
+        let mut first = 0u32;
+        for (part, rebuild, key, moving) in parts {
+            if !rebuild {
+                first += part.count;
                 continue;
             }
-            tlas[n as usize] = Some(wgpu::TlasInstance::new(
-                &mesh.blas,
-                rows_3x4(inst.transform),
-                n,
-                if inst.transparent {
-                    MASK_TRANSPARENT
-                } else {
-                    MASK_OPAQUE
-                },
-            ));
-            self.colors.push(inst.color);
-            n += 1;
+            self.colors.truncate(first as usize);
+            let count = sides.iter().filter(|s| **s == moving).count().max(1) as u32;
+            // Refaite aussi quand elle est devenue bien trop grande (décor lointain fusionné) :
+            // wgpu parcourt tous ses emplacements à chaque construction.
+            let capacity = count.next_power_of_two();
+            if part
+                .tlas
+                .as_ref()
+                .is_none_or(|(_, cap)| *cap < count || *cap / 4 >= capacity)
+            {
+                part.tlas = Some((
+                    device.create_tlas(&wgpu::CreateTlasDescriptor {
+                        label: Some("se_render.tlas"),
+                        max_instances: capacity,
+                        flags,
+                        update_mode: wgpu::AccelerationStructureUpdateMode::Build,
+                    }),
+                    capacity,
+                ));
+            }
+            let Some((tlas, capacity)) = part.tlas.as_mut() else {
+                return;
+            };
+            for slot in 0..*capacity {
+                tlas[slot as usize] = None;
+            }
+            let mut n = 0u32;
+            for (inst, _) in instances.iter().zip(&sides).filter(|(_, s)| **s == moving) {
+                let Some(mesh) = self.blas.get(&(inst.model, inst.mesh)) else {
+                    continue;
+                };
+                if !inst.transform.is_finite() {
+                    continue;
+                }
+                tlas[n as usize] = Some(wgpu::TlasInstance::new(
+                    &mesh.blas,
+                    rows_3x4(inst.transform),
+                    first + n,
+                    if inst.transparent {
+                        MASK_TRANSPARENT
+                    } else {
+                        MASK_OPAQUE
+                    },
+                ));
+                self.colors.push(inst.color);
+                n += 1;
+            }
+            part.count = n;
+            part.hash = Some(key);
+            part.rebuilds += 1;
+            first += n;
         }
-        self.instance_count = n;
+        self.instance_count = first;
         // Géométries des BLAS pas encore construites.
         let mut pending: Vec<(&wgpu::Blas, Vec<wgpu::BlasTriangleGeometry<'_>>)> = Vec::new();
         let mut keys = Vec::new();
@@ -290,7 +381,11 @@ impl RayTracer {
                 geometry: wgpu::BlasGeometries::TriangleGeometries(geometry),
             })
             .collect();
-        encoder.build_acceleration_structures(entries.iter(), std::iter::once(&*tlas));
+        let structures = [(&self.still, rebuild_still), (&self.moving, rebuild_moving)]
+            .into_iter()
+            .filter(|(_, rebuild)| *rebuild)
+            .filter_map(|(part, _)| part.tlas.as_ref().map(|(tlas, _)| tlas));
+        encoder.build_acceleration_structures(entries.iter(), structures);
         for key in keys {
             if let Some(mesh) = self.blas.get_mut(&key) {
                 mesh.built = true;
@@ -304,8 +399,16 @@ impl RayTracer {
     }
 
     /// TLAS de la dernière construction.
-    pub fn tlas(&self) -> Option<&wgpu::Tlas> {
-        self.tlas.as_ref().map(|(t, _)| t)
+    pub fn tlas(&self) -> Option<SceneTlas<'_>> {
+        Some(SceneTlas {
+            still: &self.still.tlas.as_ref()?.0,
+            moving: &self.moving.tlas.as_ref()?.0,
+        })
+    }
+
+    /// Reconstructions depuis le début : (décor, objets mobiles).
+    pub fn rebuilds(&self) -> [u64; 2] {
+        [self.still.rebuilds, self.moving.rebuilds]
     }
 }
 
@@ -323,5 +426,44 @@ mod tests {
         assert_eq!(r[11], 3.0);
         assert_eq!(r[0], 1.0);
         assert_eq!(r[5], 1.0);
+    }
+    fn at(model: u32, x: f32) -> TraceInstance {
+        TraceInstance {
+            model,
+            mesh: 0,
+            transform: Mat4::from_translation(Vec3::new(x, 0.0, 0.0)),
+            color: [1.0; 4],
+            transparent: false,
+            source: 0,
+        }
+    }
+
+    #[test]
+    fn only_models_that_move_leave_the_still_structure() {
+        let mut models = HashMap::new();
+        let (first, sides) = split_moving(&mut models, 1, &[at(0, 0.0), at(0, 5.0), at(1, 0.0)]);
+        assert_eq!(sides, [false; 3]);
+        // La voiture (modèle 1) avance, sa place dans la liste ne compte pas pour le décor.
+        let (second, sides) = split_moving(&mut models, 2, &[at(0, 0.0), at(1, 0.1), at(0, 5.0)]);
+        assert_eq!(sides, [false, true, false]);
+        assert_ne!(first[0], second[0]);
+        // Elle continue, puis s'arrête : le décor ne change plus.
+        for frame in 3..20 {
+            let x = 0.1 * (frame.min(10) as f32);
+            let (hashes, _) = split_moving(&mut models, frame, &[at(0, 0.0), at(0, 5.0), at(1, x)]);
+            assert_eq!(hashes[0], second[0]);
+        }
+        // Arrêtée longtemps, elle rejoint le décor.
+        let parked = [at(0, 0.0), at(0, 5.0), at(1, 1.0)];
+        let (_, sides) = split_moving(&mut models, 11 + SETTLE_FRAMES, &parked);
+        assert_eq!(sides, [false; 3]);
+    }
+
+    #[test]
+    fn a_new_instance_is_not_a_movement() {
+        let mut models = HashMap::new();
+        split_moving(&mut models, 1, &[at(0, 0.0)]);
+        let (_, sides) = split_moving(&mut models, 2, &[at(0, 0.0), at(0, 9.0)]);
+        assert_eq!(sides, [false; 2]);
     }
 }

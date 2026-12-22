@@ -24,8 +24,8 @@ use se_matter::{Library, Property};
 use se_physics::rapier3d::parry::query::ShapeCastOptions;
 use se_physics::rapier3d::prelude as rp;
 use se_physics::{
-    BodyKind, Collider3d, ColliderShape3d, CollisionLayer, CollisionMask, KinematicMass, Physics3d,
-    Physics3dConfig, RigidBody3d, StaticCollider3d, StaticShape3d,
+    BodyKind, BulletImpacts, Collider3d, ColliderShape3d, CollisionLayer, CollisionMask,
+    KinematicMass, Physics3d, Physics3dConfig, RigidBody3d, StaticCollider3d, StaticShape3d,
 };
 use serde::Serialize;
 
@@ -335,6 +335,7 @@ pub fn install_physics_with_destruction(engine: &mut Engine, config: Physics3dCo
     let first = !engine.world.contains_resource::<Ruins>();
     if first {
         let registry = engine.registry.clone();
+        engine.world.init_resource::<BulletImpacts>();
         engine.world.insert_resource(Ruins {
             registry,
             ..Ruins::default()
@@ -384,6 +385,32 @@ fn with_ruins(world: &mut World, run: impl FnOnce(&mut World, &mut Physics3d, &m
     });
 }
 
+/// Module d'Young du plomb chemisé de cuivre d'une balle (Pa).
+const BULLET_YOUNG: f32 = 1.6e10;
+
+/// Ajoute aux chocs du tick les balles qui ont touché un objet cassable ou brisé.
+fn take_bullets(world: &mut World, ruins: &mut Ruins) {
+    let Some(mut bullets) = world
+        .get_resource_mut::<BulletImpacts>()
+        .filter(|b| !b.0.is_empty())
+    else {
+        return;
+    };
+    for b in std::mem::take(&mut bullets.0) {
+        if world.get::<Breakable>(b.entity).is_some() || world.get::<Rubble>(b.entity).is_some() {
+            let impact = Impact {
+                point: b.point,
+                direction: b.direction,
+                speed: b.speed,
+                mass: b.mass,
+                radius: b.radius,
+                young: BULLET_YOUNG,
+            };
+            ruins.strike(b.entity, Some(b.shooter), impact);
+        }
+    }
+}
+
 /// Système exclusif : chocs du tick à venir.
 pub fn before_physics(world: &mut World, any: &mut QueryState<(), AnyBreakable>) {
     if any.query(world).is_empty() {
@@ -399,6 +426,12 @@ pub fn before_physics(world: &mut World, any: &mut QueryState<(), AnyBreakable>)
                 ruins.stats = RuinStats::default();
             });
         }
+        if world
+            .get_resource::<BulletImpacts>()
+            .is_some_and(|b| !b.0.is_empty())
+        {
+            world.resource_mut::<BulletImpacts>().0.clear();
+        }
         return;
     }
     let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
@@ -411,6 +444,7 @@ pub fn before_physics(world: &mut World, any: &mut QueryState<(), AnyBreakable>)
         ruins.refresh_library(world);
         ruins.problems.clear();
         sync(world, physics, ruins);
+        take_bullets(world, ruins);
         for (target, by, impact) in std::mem::take(&mut ruins.strikes) {
             let done = apply_strike(world, physics, ruins, &limits, (target, by, None), &impact);
             if let Some((failure, _)) = done {
