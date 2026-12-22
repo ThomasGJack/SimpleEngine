@@ -68,8 +68,8 @@ fn main() -> Result<()> {
     shot(&mut engine, "menu.png", None, None)?;
     let (mut min, mut max) = (glam::Vec3::MAX, glam::Vec3::MIN);
     for n in &project.nodes {
-        min = min.min(n.position);
-        max = max.max(n.position);
+        min = min.min(n.position.as_vec3());
+        max = max.max(n.position.as_vec3());
     }
     let center = (min + max) * 0.5;
     let size = (max - min).length();

@@ -128,6 +128,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Corrigé
 - **Circuits loin du centre.** Un jeu de course se crée jusqu'à 1 000 km du centre du monde (50 km avant). La route, le décor, l'IA et la caméra se mesurent depuis le circuit : à 100 km, la course est la même qu'au centre. Les points donnés par MCP gardent leur place exacte, et un circuit régénéré reste dans sa région.
+- **Au volant après une mise à jour du serveur.** Un joueur assis dans un véhicule se retrouvait à pied après un redémarrage ou une coupure, et un pilote en vol tombait. Il reprend maintenant sa place si elle est libre et si le véhicule est resté à moins de 500 m (sauf avec `respawn_mode = "spawn"`).
 - **Liquides, gaz et objets posés loin du centre.** La poussée de l'eau, le jet d'une bouteille percée et le souffle d'une explosion se calculent depuis l'objet : à 100 km du centre, un objet flotte, vole ou casse comme au centre. Les outils MCP du gaz, de la chaleur, de l'eau, du vent, de l'électricité et de la destruction gardent la place exacte qu'on leur donne (arrondie à 8 mm avant).
 - **Aimants et petits objets.** Un clou collé à un aimant pouvait le traverser et partir comme un projectile : la force est bornée à ce que le contact du plus léger supporte (7 g).
 - **Chaleur et aimants loin du centre.** À 100 km du centre de la carte, un objet brûlant ne chauffait plus ce qu'il touchait, et l'écart à un aimant se mesurait à 8 mm près ; les deux donnent maintenant le même résultat qu'au centre.
