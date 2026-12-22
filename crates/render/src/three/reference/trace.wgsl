@@ -930,10 +930,11 @@ fn cs_light(@builtin(global_invocation_id) id: vec3<u32>) {
         let far = params.inv_view_proj * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0, 1.0);
         let dir = normalize(far.xyz / far.w - params.camera.xyz);
         let all_light = path(params.camera.xyz, dir);
-        if i == 0u {
+        if !center.seen && first.seen {
+            // Image isolée : un objet qui ne couvre pas le centre du pixel compte aussi.
             center = first;
         }
-        if !center.seen {
+        if !center.seen && params.misc.z <= 0.5 {
             break;
         }
         if first.seen && first.instance == center.instance {
@@ -952,7 +953,9 @@ fn cs_light(@builtin(global_invocation_id) id: vec3<u32>) {
             }
         } else {
             // Autre surface dans le même pixel (bord d'un objet).
-            direct += bounded(all_light);
+            // La lumière qu'elle émet n'est pas bornée : une ampoule lointaine garde son éclat.
+            let own = finite_or_zero(first.direct);
+            direct += own + bounded(max(all_light - own, vec3<f32>(0.0)));
         }
     }
     let p = vec2<i32>(id.xy);

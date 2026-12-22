@@ -161,7 +161,9 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
         drawn = distance(w.xyz / w.w, params.camera.xyz);
     }
     let slack = 0.02 * g.t + 0.02;
-    let used = !g.approximate && g.t < drawn + slack && (g.glass || g.t > drawn - slack);
+    // Image isolée : un pixel dont seul le bord touche un objet est calculé aussi.
+    let edge = depth >= 1.0 && (params.size.w >> 1u) > 1u;
+    let used = !g.approximate && g.t < drawn + slack && (g.glass || edge || g.t > drawn - slack);
 
     // Alpha : moyenne des carrés de la luminance.
     var diffuse = textureLoad(diffuse_tex, p, 0);
