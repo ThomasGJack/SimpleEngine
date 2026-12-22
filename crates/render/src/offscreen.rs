@@ -143,7 +143,7 @@ impl OffscreenRenderer {
             camera,
             sprites,
         )?;
-        self.read_back(encoder)
+        self.read_back(encoder, false)
     }
 
     /// Contexte GPU et moteur 3D à la fois (calculs GPU qui écrivent dans les maillages,
@@ -193,7 +193,7 @@ impl OffscreenRenderer {
             });
         draw(&self.gpu, &mut encoder, &view, (self.width, self.height))?;
         self.draw_overlay(&mut encoder, &view)?;
-        self.read_back(encoder)
+        self.read_back(encoder, false)
     }
 
     /// Moteur 3D, créé à la première demande.
@@ -310,7 +310,7 @@ impl OffscreenRenderer {
             )?;
         }
         self.draw_overlay(&mut encoder, &view)?;
-        let image = self.read_back(encoder)?;
+        let image = self.read_back(encoder, true)?;
         // Phase 91 : la relecture a déjà attendu le GPU ; les temps de cette capture sont
         // prêts, on les range tout de suite dans le profil (sinon deux images de retard).
         if let Some(three) = self.three.as_mut() {
@@ -374,7 +374,7 @@ impl OffscreenRenderer {
                 draw,
             )?;
         self.draw_overlay(&mut encoder, &view)?;
-        self.read_back(encoder)
+        self.read_back(encoder, false)
     }
 
     /// Écran partagé 3D : une image par rectangle (mêmes modèles, caméras différentes).
@@ -419,7 +419,7 @@ impl OffscreenRenderer {
                 settings,
             )?;
         }
-        self.read_back(encoder)
+        self.read_back(encoder, false)
     }
 
     /// Rend une image 3D et la soumet au GPU sans relire les pixels (mesures de
@@ -447,8 +447,8 @@ impl OffscreenRenderer {
                 (self.width, self.height),
                 frame,
             )?;
+            three.submit(&self.gpu, encoder);
         }
-        self.gpu.queue.submit([encoder.finish()]);
         Ok(())
     }
 
@@ -471,8 +471,8 @@ impl OffscreenRenderer {
             });
         if let Some(three) = self.three.as_mut() {
             three.draw(&self.gpu, &mut encoder, &eye.view, eye.size(), frame)?;
+            three.submit(&self.gpu, encoder);
         }
-        self.gpu.queue.submit([encoder.finish()]);
         Ok(())
     }
 
@@ -486,13 +486,23 @@ impl OffscreenRenderer {
         self.gpu.wait_idle()
     }
 
-    /// Copie la cible dans un tampon, soumet `encoder` et relit les pixels.
-    fn read_back(&mut self, mut encoder: wgpu::CommandEncoder) -> Result<ImageData, RenderError> {
+    /// Copie la cible dans un tampon, soumet `encoder` et relit les pixels. `scene_3d` : il
+    /// porte une image du moteur 3D, dont le profil compte le temps d'envoi.
+    fn read_back(
+        &mut self,
+        mut encoder: wgpu::CommandEncoder,
+        scene_3d: bool,
+    ) -> Result<ImageData, RenderError> {
         if let Some(timer) = self.timer.as_mut() {
             timer.end(&mut encoder);
         }
         let buffer = record_readback(&self.gpu, &mut encoder, &self.target);
-        self.gpu.queue.submit([encoder.finish()]);
+        match self.three.as_mut().filter(|_| scene_3d) {
+            Some(three) => three.submit(&self.gpu, encoder),
+            None => {
+                self.gpu.queue.submit([encoder.finish()]);
+            }
+        }
         if let Some(timer) = self.timer.as_mut() {
             timer.after_submit();
         }

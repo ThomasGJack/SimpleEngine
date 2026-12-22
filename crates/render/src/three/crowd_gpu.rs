@@ -469,6 +469,11 @@ impl CrowdRenderer {
         &self.config
     }
 
+    /// Phase 105 : la prochaine image choisit ses niveaux sans regarder la précédente.
+    pub(crate) fn forget_levels(&mut self) {
+        self.planner.forget_levels();
+    }
+
     /// Change les réglages (pris en compte à la prochaine image).
     pub fn set_config(&mut self, config: CrowdConfig) {
         self.config = config;

@@ -6,7 +6,8 @@
 //!    la plus lointaine des pixels qu'il couvre.
 //! 3. Tri sur le GPU (compute) : la boîte de chaque instance opaque gardée par le tri de la
 //!    phase 91 est projetée et comparée à la pyramide ; les instances visibles sont
-//!    recopiées, groupe par groupe, dans un tampon d'instances compacté.
+//!    recopiées, groupe par groupe et dans le même ordre, dans un tampon d'instances
+//!    compacté.
 //! 4. Dessin indirect : le nombre d'instances de chaque appel de dessin vient du GPU ; un
 //!    objet caché derrière un immeuble ne coûte ni sommet ni pixel.
 //!
@@ -14,6 +15,9 @@
 //! d'objet qui apparaît en retard quand la caméra tourne. Le test est conservateur : une
 //! boîte qui touche le plan proche, sort de l'écran ou dont un coin est devant la
 //! profondeur la plus lointaine de sa zone est gardée.
+//!
+//! Phase 105 : l'image est la même avec et sans occlusion. La pré-passe a les échantillons
+//! MSAA et le niveau de détail de la passe principale, et l'ordre des instances est gardé.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -53,6 +57,8 @@ struct CullParams {
 pub(crate) struct OcclusionInput<'a> {
     pub candidates: &'a [Candidate],
     pub group_starts: &'a [u32],
+    /// Premier candidat de chaque groupe.
+    pub group_first: &'a [u32],
     /// Par groupe : (instances, triangles par instance), pour le profil.
     pub group_sizes: &'a [(u32, u64)],
     pub entries: &'a [ArgEntry],
@@ -63,6 +69,8 @@ pub(crate) struct OcclusionInput<'a> {
 
 struct Targets {
     size: (u32, u32),
+    /// Échantillons de la pré-passe (ceux de la passe principale).
+    samples: u32,
     mips: u32,
     depth_view: wgpu::TextureView,
     hiz_view: wgpu::TextureView,
@@ -220,8 +228,12 @@ impl Growable {
 /// Occlusion Hi-Z et dessin indirect de la caméra principale.
 pub(crate) struct Occlusion {
     hiz_init: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
+    /// Niveau 0 de la pyramide depuis une pré-passe MSAA.
+    hiz_init_ms: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
     hiz_down: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
-    cull: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
+    /// Étapes `cull`, `scan` et `compact` (même groupe de liaison).
+    cull_layout: wgpu::BindGroupLayout,
+    cull: [wgpu::ComputePipeline; 3],
     write_args: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
     targets: Option<Targets>,
     params: wgpu::Buffer,
@@ -231,6 +243,8 @@ pub(crate) struct Occlusion {
     counters: Growable,
     args: Growable,
     compacted: Growable,
+    /// Visibles (un bit par candidat) et visibles avant chaque bloc de 256.
+    ranks: Growable,
     readback: Readback,
     /// Travail enregistré pour l'image en cours : (candidats, groupes, entrées).
     pending: (u32, u32, u32),
@@ -268,11 +282,11 @@ const UNIFORM: wgpu::BindingType = wgpu::BindingType::Buffer {
     min_binding_size: None,
 };
 
-fn texture(sample_type: wgpu::TextureSampleType) -> wgpu::BindingType {
+fn texture(sample_type: wgpu::TextureSampleType, multisampled: bool) -> wgpu::BindingType {
     wgpu::BindingType::Texture {
         sample_type,
         view_dimension: wgpu::TextureViewDimension::D2,
-        multisampled: false,
+        multisampled,
     }
 }
 
@@ -296,20 +310,31 @@ fn pipeline(
         label: Some(&label),
         entries,
     });
+    let pipeline = pipeline_with(device, module, entry_point, &layout);
+    (layout, pipeline)
+}
+
+/// Pipeline de calcul pour une disposition de groupe 0 déjà créée.
+fn pipeline_with(
+    device: &wgpu::Device,
+    module: &wgpu::ShaderModule,
+    entry_point: &str,
+    layout: &wgpu::BindGroupLayout,
+) -> wgpu::ComputePipeline {
+    let label = format!("se_render.occlusion_{entry_point}");
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some(&label),
-        bind_group_layouts: &[Some(&layout)],
+        bind_group_layouts: &[Some(layout)],
         immediate_size: 0,
     });
-    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+    device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
         label: Some(&label),
         layout: Some(&pipeline_layout),
         module,
         entry_point: Some(entry_point),
         compilation_options: wgpu::PipelineCompilationOptions::default(),
         cache: None,
-    });
-    (layout, pipeline)
+    })
 }
 
 impl Occlusion {
@@ -317,6 +342,10 @@ impl Occlusion {
         let hiz = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("se_render.hiz"),
             source: wgpu::ShaderSource::Wgsl(include_str!("hiz.wgsl").into()),
+        });
+        let hiz_ms = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("se_render.hiz_ms"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("hiz_ms.wgsl").into()),
         });
         let cull = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("se_render.occlusion"),
@@ -335,13 +364,38 @@ impl Occlusion {
             })
         };
         let storage = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
+        let (cull_layout, test) = pipeline(
+            device,
+            &cull,
+            "cull",
+            &[
+                entry(0, UNIFORM),
+                entry(1, buffer(true)),
+                entry(2, buffer(true)),
+                entry(3, buffer(false)),
+                entry(4, buffer(false)),
+                entry(5, texture(UNFILTERED, false)),
+                entry(6, buffer(false)),
+            ],
+        );
+        let scan = pipeline_with(device, &cull, "scan", &cull_layout);
+        let compact = pipeline_with(device, &cull, "compact", &cull_layout);
         Self {
             hiz_init: pipeline(
                 device,
                 &hiz,
                 "hiz_init",
                 &[
-                    entry(0, texture(wgpu::TextureSampleType::Depth)),
+                    entry(0, texture(wgpu::TextureSampleType::Depth, false)),
+                    entry(1, STORAGE_R32),
+                ],
+            ),
+            hiz_init_ms: pipeline(
+                device,
+                &hiz_ms,
+                "hiz_init",
+                &[
+                    entry(0, texture(wgpu::TextureSampleType::Depth, true)),
                     entry(1, STORAGE_R32),
                 ],
             ),
@@ -349,21 +403,10 @@ impl Occlusion {
                 device,
                 &hiz,
                 "hiz_down",
-                &[entry(2, texture(UNFILTERED)), entry(3, STORAGE_R32)],
+                &[entry(2, texture(UNFILTERED, false)), entry(3, STORAGE_R32)],
             ),
-            cull: pipeline(
-                device,
-                &cull,
-                "cull",
-                &[
-                    entry(0, UNIFORM),
-                    entry(1, buffer(true)),
-                    entry(2, buffer(true)),
-                    entry(3, buffer(false)),
-                    entry(4, buffer(false)),
-                    entry(5, texture(UNFILTERED)),
-                ],
-            ),
+            cull_layout,
+            cull: [test, scan, compact],
             write_args: pipeline(
                 device,
                 &args,
@@ -398,16 +441,23 @@ impl Occlusion {
                 "se_render.occlusion_instances",
                 wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::VERTEX,
             ),
+            ranks: Growable::new(device, "se_render.occlusion_ranks", storage),
             readback: Readback::new(device),
             pending: (0, 0, 0),
             pending_groups: Vec::new(),
         }
     }
 
-    /// Profondeur de la pré-passe et pyramide à la taille de rendu.
-    pub fn ensure_targets(&mut self, device: &wgpu::Device, size: (u32, u32)) {
+    /// Profondeur de la pré-passe (mêmes échantillons que la passe principale) et pyramide
+    /// à la taille de rendu.
+    pub fn ensure_targets(&mut self, device: &wgpu::Device, size: (u32, u32), samples: u32) {
         let size = (size.0.max(1), size.1.max(1));
-        if self.targets.as_ref().is_some_and(|t| t.size == size) {
+        let samples = samples.max(1);
+        if self
+            .targets
+            .as_ref()
+            .is_some_and(|t| t.size == size && t.samples == samples)
+        {
             return;
         }
         let extent = wgpu::Extent3d {
@@ -419,7 +469,7 @@ impl Occlusion {
             label: Some("se_render.occluder_depth"),
             size: extent,
             mip_level_count: 1,
-            sample_count: 1,
+            sample_count: samples,
             dimension: wgpu::TextureDimension::D2,
             format: super::renderer::DEPTH_FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
@@ -448,7 +498,11 @@ impl Occlusion {
         let mip_views: Vec<wgpu::TextureView> = (0..mips).map(mip).collect();
         let init_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("se_render.hiz_init"),
-            layout: &self.hiz_init.0,
+            layout: if samples > 1 {
+                &self.hiz_init_ms.0
+            } else {
+                &self.hiz_init.0
+            },
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
@@ -481,6 +535,7 @@ impl Occlusion {
             .collect();
         self.targets = Some(Targets {
             size,
+            samples,
             mips,
             depth_view,
             hiz_view: hiz.create_view(&wgpu::TextureViewDescriptor::default()),
@@ -539,13 +594,17 @@ impl Occlusion {
             .ensure(device, (input.candidates.len().max(1) * 32) as u64);
         self.entries
             .ensure(device, (input.entries.len().max(1) * 8) as u64);
-        self.counters.ensure(device, ((groups * 2 + 1) * 4) as u64);
+        self.counters.ensure(device, ((groups * 3 + 1) * 4) as u64);
         self.args
             .ensure(device, (input.entries.len().max(1) * 20) as u64);
+        let words = input.candidates.len().div_ceil(32);
+        self.ranks
+            .ensure(device, ((words + words.div_ceil(8)).max(1) * 4) as u64);
         self.compacted
             .ensure(device, u64::from(main_len.max(1)) * INSTANCE_BYTES);
         let mut counters = vec![0u32; groups + 1];
         counters.extend_from_slice(input.group_starts);
+        counters.extend_from_slice(input.group_first);
         queue.write_buffer(&self.counters.buffer, 0, bytemuck::cast_slice(&counters));
         if !input.candidates.is_empty() {
             queue.write_buffer(
@@ -604,7 +663,7 @@ impl Occlusion {
         let words = |n: u64| wgpu::BufferSize::new(n.max(4));
         let cull_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("se_render.occlusion_cull"),
-            layout: &self.cull.0,
+            layout: &self.cull_layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
@@ -638,6 +697,10 @@ impl Occlusion {
                     binding: 5,
                     resource: wgpu::BindingResource::TextureView(&targets.hiz_view),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: self.ranks.buffer.as_entire_binding(),
+                },
             ],
         });
         let args_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -662,13 +725,18 @@ impl Occlusion {
                 },
             ],
         });
+        encoder.clear_buffer(&self.ranks.buffer, 0, None);
         {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("se_render.occlusion"),
                 timestamp_writes: None,
             });
             let (w, h) = targets.size;
-            pass.set_pipeline(&self.hiz_init.1);
+            pass.set_pipeline(if targets.samples > 1 {
+                &self.hiz_init_ms.1
+            } else {
+                &self.hiz_init.1
+            });
             pass.set_bind_group(0, &targets.init_group, &[]);
             pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
             pass.set_pipeline(&self.hiz_down.1);
@@ -679,9 +747,15 @@ impl Occlusion {
                 pass.dispatch_workgroups(mw.div_ceil(8), mh.div_ceil(8), 1);
             }
             if candidates > 0 {
-                pass.set_pipeline(&self.cull.1);
+                let [test, scan, compact] = &self.cull;
+                let workgroups = candidates.div_ceil(64);
                 pass.set_bind_group(0, &cull_group, &[]);
-                pass.dispatch_workgroups(candidates.div_ceil(64), 1, 1);
+                pass.set_pipeline(test);
+                pass.dispatch_workgroups(workgroups, 1, 1);
+                pass.set_pipeline(scan);
+                pass.dispatch_workgroups(1, 1, 1);
+                pass.set_pipeline(compact);
+                pass.dispatch_workgroups(workgroups, 1, 1);
             }
             if entries > 0 {
                 pass.set_pipeline(&self.write_args.1);

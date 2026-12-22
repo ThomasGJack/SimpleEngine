@@ -27,6 +27,15 @@ fn vs_shadow(in: VertexIn) -> @builtin(position) vec4<f32> {
     return shadow_pass.light_view_proj * model * vec4<f32>(in.position, 1.0);
 }
 
+// Pré-passe des occulteurs (phase 93) : mêmes opérations, dans le même ordre, que `vs_main`
+// de pbr.wgsl, pour la même profondeur au bit près.
+@vertex
+fn vs_occluder(in: VertexIn) -> @builtin(position) vec4<f32> {
+    let model = mat4x4<f32>(in.model_0, in.model_1, in.model_2, in.model_3);
+    let world = model * vec4<f32>(in.position, 1.0);
+    return shadow_pass.light_view_proj * world;
+}
+
 @vertex
 fn vs_shadow_skinned(in: VertexIn, skin: SkinIn) -> @builtin(position) vec4<f32> {
     let base = in.joint_info.x;
