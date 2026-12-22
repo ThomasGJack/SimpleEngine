@@ -39,7 +39,7 @@ const COMMON: &str = include_str!("common.wgsl");
 pub(crate) struct PostUniform {
     view_proj: [[f32; 4]; 4],
     inv_view_proj: [[f32; 4]; 4],
-    prev_view_proj: [[f32; 4]; 4],
+    reproject: [[f32; 4]; 4],
     proj: [[f32; 4]; 4],
     inv_proj: [[f32; 4]; 4],
     view: [[f32; 4]; 4],
@@ -766,7 +766,7 @@ impl PostProcessor {
         PostUniform {
             view_proj: m(view_proj),
             inv_view_proj: m(view_proj.inverse()),
-            prev_view_proj: m(prev),
+            reproject: m(reprojection(prev, view_proj)),
             proj: m(f.proj),
             inv_proj: m(f.proj.inverse()),
             view: m(f.view),
@@ -1211,6 +1211,20 @@ impl PostProcessor {
     }
 }
 
+/// Phase 105 : NDC de l'image courante → NDC de l'image précédente, calculé en 64 bits.
+///
+/// Passer par la position monde en 32 bits (vue inverse, puis vue précédente) perdait
+/// quelques centièmes de pixel, différents d'une ligne à l'autre. L'historique du TAA, relu
+/// à chaque image, les accumulait : les arêtes verticales avaient des dents de scie même
+/// caméra immobile. Vue inchangée : exactement l'identité.
+fn reprojection(previous: Mat4, current: Mat4) -> Mat4 {
+    if previous == current {
+        return Mat4::IDENTITY;
+    }
+    let m = (previous.as_dmat4() * current.as_dmat4().inverse()).as_mat4();
+    if m.is_finite() { m } else { Mat4::IDENTITY }
+}
+
 /// Gigue sous-pixel de la TAA (suite de Halton 2, 3 sur `phases` images), en pixels
 /// (−0.5..0.5). La TAAU en demande plus (phase 96) : à échelle `s`, chaque pixel de sortie
 /// doit recevoir un échantillon proche ≈ 8 / s² images.
@@ -1233,6 +1247,30 @@ pub(crate) fn taa_jitter(frame: u32, phases: u32) -> [f32; 2] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Camera3d;
+
+    #[test]
+    fn reprojection_is_exact_for_a_still_camera() {
+        let view_proj = |x: f32| {
+            Camera3d {
+                far: 2000.0,
+                ..Camera3d::look_at(Vec3::new(x, 1.7, 0.0), Vec3::ZERO)
+            }
+            .view_projection(16.0 / 9.0)
+        };
+        let now = view_proj(-514.0);
+        assert_eq!(reprojection(now, now), Mat4::IDENTITY);
+        // Caméra qui avance : même résultat qu'en passant par le point du monde.
+        let before = view_proj(-514.5);
+        let world = Vec3::new(-400.0, 12.0, 30.0);
+        let ndc = now.project_point3(world);
+        let got = reprojection(before, now).project_point3(ndc);
+        assert!(
+            got.truncate()
+                .distance(before.project_point3(world).truncate())
+                < 1e-4
+        );
+    }
 
     #[test]
     fn uniform_matches_wgsl_size() {

@@ -464,6 +464,7 @@ impl WindowRenderer {
         }
         let size = (self.config.width, self.config.height);
         let mut preset = "2D";
+        let scene_3d = matches!(content, Content::Scene3d(_));
         match content {
             Content::Sprites(camera, sprites) => {
                 self.sprites
@@ -503,7 +504,13 @@ impl WindowRenderer {
                 gpu_ms,
             )?;
         }
-        self.gpu.queue.submit([encoder.finish()]);
+        match self.three.as_mut().filter(|_| scene_3d) {
+            // Le temps d'envoi compte dans le profil de l'image 3D (phase 105).
+            Some(three) => three.submit(&self.gpu, encoder),
+            None => {
+                self.gpu.queue.submit([encoder.finish()]);
+            }
+        }
         if let Some(timer) = self.timer.as_mut() {
             timer.after_submit();
         }
