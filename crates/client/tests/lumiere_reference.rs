@@ -200,9 +200,14 @@ fn measure_all_scenes() {
                 .json("query_entities", json!({"with": ["RenderSettings"]}))
                 .unwrap();
             let id = first_id(&settings).unwrap();
+            // Diagnostic : SE_OVERRIDE='{"ssao": {"enabled": false}}' coupe un effet pour savoir
+            // de quoi vient un écart.
+            let mut value: Value = std::env::var("SE_OVERRIDE")
+                .map_or_else(|_| json!({}), |v| serde_json::from_str(&v).unwrap());
+            value["quality"] = json!(preset);
             s.call(
                 "set_component",
-                json!({"id": id, "name": "RenderSettings", "value": {"quality": preset}}),
+                json!({"id": id, "name": "RenderSettings", "value": value}),
             )
             .unwrap();
             let reply = s

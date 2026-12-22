@@ -101,7 +101,9 @@ pub use three::{
     MailleSettings, MailleStats, MailleView, PassTime, RenderProfile, Side, SizeTest, Sphere,
     TreeSettings, ViewCounts, projected_error, rock_mesh, tree_mesh,
 };
-pub use three::{DynamicResolution, PathTraceSettings, ReferenceStats, UpscaleMode, Upscaler, Upscaling};
+pub use three::{
+    DynamicResolution, PathTraceSettings, ReferenceStats, UpscaleMode, Upscaler, Upscaling,
+};
 pub use three::{
     FIELD_MAX_RES, LUEUR_CAPTURE_ITERATIONS, LUEUR_FIELD_DIMS, LUEUR_MAX_CASCADES, LUEUR_MAX_RAYS,
     LUEUR_PROBE_DIMS, LUEUR_PROBE_STEP, Lueur, LueurCascade, LueurLayout, LueurMode, LueurStats,

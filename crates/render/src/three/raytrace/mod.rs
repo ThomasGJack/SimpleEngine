@@ -185,9 +185,7 @@ impl RayTracer {
         self.placed.extend(
             instances
                 .iter()
-                .filter(|i| {
-                    self.blas.contains_key(&(i.model, i.mesh)) && i.transform.is_finite()
-                })
+                .filter(|i| self.blas.contains_key(&(i.model, i.mesh)) && i.transform.is_finite())
                 .copied(),
         );
         // Phase 91 : mêmes instances et toutes les BLAS prêtes : la TLAS reste valable.

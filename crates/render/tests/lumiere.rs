@@ -304,7 +304,10 @@ fn point_light_follows_the_inverse_square_law() {
     }
     // Les deux rendus donnent la même valeur, proche de E/π (mat parfait).
     if let Some((_, value)) = traced.first() {
-        assert!((raster[0].1 / value - 1.0).abs() < 0.01, "{raster:?} {traced:?}");
+        assert!(
+            (raster[0].1 / value - 1.0).abs() < 0.01,
+            "{raster:?} {traced:?}"
+        );
         assert!((value * PI / 1.5 - 1.0).abs() < 0.06, "{value}");
     }
 }
@@ -341,7 +344,8 @@ fn emissive_sphere_matches_the_exact_formula() {
                 }),
                 ..ModelInstance::new(
                     sphere,
-                    Mat4::from_translation(Vec3::Y * d) * Mat4::from_scale(Vec3::splat(2.0 * radius)),
+                    Mat4::from_translation(Vec3::Y * d)
+                        * Mat4::from_scale(Vec3::splat(2.0 * radius)),
                 )
             },
         ];
@@ -357,7 +361,10 @@ fn emissive_sphere_matches_the_exact_formula() {
             albedo = got;
             assert!((got - 1.0).abs() < 0.06, "{got}");
         }
-        assert!((got / albedo - 1.0).abs() < 0.03, "r={radius} d={d} : {got}");
+        assert!(
+            (got / albedo - 1.0).abs() < 0.03,
+            "r={radius} d={d} : {got}"
+        );
     }
 }
 
@@ -466,7 +473,11 @@ fn direct_light_is_identical_in_both_renderers() {
         "écart moyen {:.4}, p95 {:.4}, luminance {:.4}, zones {:?}",
         c.mean, c.p95, c.luminance_ratio, c.regions
     );
-    assert!((c.luminance_ratio - 1.0).abs() < 0.01, "{}", c.luminance_ratio);
+    assert!(
+        (c.luminance_ratio - 1.0).abs() < 0.01,
+        "{}",
+        c.luminance_ratio
+    );
     // La silhouette est lissée dans la référence et crénelée ici : les bords restent faux.
     assert!(c.mean < 0.03, "{}", c.mean);
 }

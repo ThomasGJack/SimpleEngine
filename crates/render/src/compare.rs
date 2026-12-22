@@ -242,7 +242,9 @@ fn linear_pixels(image: &ImageData) -> Vec<[f32; 3]> {
         .collect();
     image
         .rgba()
-        .as_chunks::<4>().0.iter()
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|p| [0, 1, 2].map(|k| table[usize::from(p[k])]))
         .collect()
 }
@@ -299,7 +301,11 @@ fn to_hunt_lab(c: [f32; 3]) -> [f32; 3] {
     });
     let l = 116.0 * v[1] - 16.0;
     let hunt = 0.01 * l;
-    [l, 500.0 * (v[0] - v[1]) * hunt, 200.0 * (v[1] - v[2]) * hunt]
+    [
+        l,
+        500.0 * (v[0] - v[1]) * hunt,
+        200.0 * (v[1] - v[2]) * hunt,
+    ]
 }
 
 /// Distance « HyAB » : clarté et couleur ajoutées, adaptée aux grands écarts.
@@ -308,12 +314,7 @@ fn hyab(a: [f32; 3], b: [f32; 3]) -> f32 {
 }
 
 /// Écart perceptuel de chaque pixel entre deux images linéaires (0 à 1).
-fn flip(
-    reference: &[[f32; 3]],
-    test: &[[f32; 3]],
-    size: (usize, usize),
-    ppd: f32,
-) -> Vec<f32> {
+fn flip(reference: &[[f32; 3]], test: &[[f32; 3]], size: (usize, usize), ppd: f32) -> Vec<f32> {
     const COLOR_EXPONENT: f32 = 0.7;
     const FEATURE_EXPONENT: f32 = 0.5;
     const KNEE: f32 = 0.4;
@@ -333,11 +334,8 @@ fn flip(
         // La seconde moitié est refaite ici si son fil n'a pas pu finir.
         (first, other.join().unwrap_or_else(|_| side(test)))
     });
-    let largest = hyab(
-        to_hunt_lab([0.0, 1.0, 0.0]),
-        to_hunt_lab([0.0, 0.0, 1.0]),
-    )
-    .powf(COLOR_EXPONENT);
+    let largest =
+        hyab(to_hunt_lab([0.0, 1.0, 0.0]), to_hunt_lab([0.0, 0.0, 1.0])).powf(COLOR_EXPONENT);
     let knee = KNEE * largest;
     lab_ref
         .iter()
@@ -405,9 +403,7 @@ fn eye_filter(pixels: &[[f32; 3]], size: (usize, usize), ppd: f32) -> Vec<[f32; 
 fn features(gray: &[f32], size: (usize, usize), ppd: f32) -> Vec<[f32; 2]> {
     let sigma = 0.5 * 0.082 * ppd;
     let radius = (3.0 * sigma).ceil() as usize;
-    let offsets: Vec<f32> = (0..=2 * radius)
-        .map(|i| i as f32 - radius as f32)
-        .collect();
+    let offsets: Vec<f32> = (0..=2 * radius).map(|i| i as f32 - radius as f32).collect();
     let gauss: Vec<f32> = offsets
         .iter()
         .map(|x| (-x * x / (2.0 * sigma * sigma)).exp())

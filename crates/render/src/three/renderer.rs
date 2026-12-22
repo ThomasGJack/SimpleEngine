@@ -3311,9 +3311,7 @@ impl Renderer3d {
         // Phase 104 : ray tracing complet (réglage `ray_tracing`, préréglages haut / ultra).
         let rts = settings.ray_tracing;
         let rt_shadows = (frame.ray_traced_shadows || rts.wants_shadows()) && sun_shadows;
-        let rt_path = rts.wants_path_tracing()
-            && !empty
-            && self.rt.is_some();
+        let rt_path = rts.wants_path_tracing() && !empty && self.rt.is_some();
         let rt_hybrid = rts.wants_hybrid() && !empty && self.rt.is_some();
         let lueur_hw = lueur_on && self.lueur.wants_hardware(&settings.lueur);
         // Phase 91 : pour Lueur seule, la TLAS ne garde que les objets à portée de ses
@@ -5828,11 +5826,7 @@ impl Renderer3d {
                 bounces: rts.path_bounces,
                 max_samples: rts.path_max_samples,
                 denoise: rts.denoise,
-                samples_per_frame: if capture {
-                    reference_batch(size)
-                } else {
-                    1
-                },
+                samples_per_frame: if capture { reference_batch(size) } else { 1 },
                 // En temps réel, un échantillon très lumineux isolé reste visible longtemps :
                 // il est borné. L'image de référence ne l'est jamais.
                 clamp: if capture { 0.0 } else { 64.0 },
@@ -6084,8 +6078,7 @@ impl Renderer3d {
         let (Some(reference), Some(tlas)) = (rt.reference.as_ref(), rt.tracer.tlas()) else {
             return false;
         };
-        rt.hybrid
-            .accumulate(gpu, encoder, reference, tlas, samples)
+        rt.hybrid.accumulate(gpu, encoder, reference, tlas, samples)
     }
 
     /// Phase 149 : image de référence accumulée (HDR linéaire, RGBA32F).

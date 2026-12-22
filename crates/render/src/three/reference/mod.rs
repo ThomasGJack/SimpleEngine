@@ -23,7 +23,7 @@ use super::post::{AntiAliasing, PostSettings};
 use crate::GpuContext;
 
 /// Côtés de la table du ciel (voir `sky.wgsl`).
-const SKY_SIZE: (u32, u32) = (512, 256);
+const SKY_SIZE: (u32, u32) = (1024, 512);
 /// Mots d'un sommet ([`super::Vertex3d`]).
 const VERTEX_WORDS: u64 = 8;
 /// Lampes ponctuelles envoyées au plus.

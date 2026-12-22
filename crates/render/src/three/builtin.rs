@@ -9,9 +9,7 @@ use glam::Vec3;
 use super::{MaterialData, MeshData, ModelData, Vertex3d};
 
 /// Noms des modèles intégrés acceptés par [`ModelData::builtin`].
-pub const BUILTIN_MODELS: [&str; 6] = [
-    "@sapin", "@arbre", "@feuillu", "@cube", "@plan", "@sphere",
-];
+pub const BUILTIN_MODELS: [&str; 6] = ["@sapin", "@arbre", "@feuillu", "@cube", "@plan", "@sphere"];
 
 impl ModelData {
     /// Modèle intégré nommé `name` (voir [`BUILTIN_MODELS`]) ; `None` si le nom est inconnu.

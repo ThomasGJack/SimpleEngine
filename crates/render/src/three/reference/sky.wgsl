@@ -1,8 +1,8 @@
 // Ciel de la scène rangé dans une table (direction → luminance), sans le disque du soleil, que
 // la référence tire à part. Concaténé derrière `nature/common.wgsl`.
 
-const SKY_WIDTH: u32 = 512u;
-const SKY_HEIGHT: u32 = 256u;
+const SKY_WIDTH: u32 = 1024u;
+const SKY_HEIGHT: u32 = 512u;
 
 @group(0) @binding(1) var<storage, read_write> sky_out: array<vec4<f32>>;
 
