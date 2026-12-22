@@ -70,7 +70,7 @@ const USUAL: &[(&str, &str)] = &[
 
 /// Composants gérés par le moteur pendant la partie (ou par l'arbre de la Hiérarchie) : les ajouter
 /// à la main n'a pas de sens, le menu ne les propose pas.
-pub const ENGINE_COMPONENTS: [&str; 46] = [
+pub const ENGINE_COMPONENTS: [&str; 48] = [
     "Bolt",
     "Cable",
     "CameraFollow",
@@ -114,6 +114,8 @@ pub const ENGINE_COMPONENTS: [&str; 46] = [
     "StructureWear",
     "Terrain",
     "TerrainWear",
+    "VehicleDamage",
+    "VehicleDebris",
     "VehicleHull",
     "VehicleRigging",
     "WetFilm",
@@ -137,6 +139,7 @@ pub fn starting_value(name: &str) -> Value {
         "BoneSocket" => json!({"bone": "main_droite"}),
         "Joints2d" | "Joints3d" => json!({"links": []}),
         "Vehicle" => json!({"params": {"car": {}}}),
+        "VehicleShell" => json!({"material": "steel", "stiffness": 1, "hold": 1}),
         "LiquidFlow" => json!({"size": [100, 100], "cell": 0.5}),
         "LiquidGate" => json!({"width": 4, "height": 3}),
         "LiquidSource" => json!({"rate": 0.01}),

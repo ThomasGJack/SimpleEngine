@@ -260,6 +260,9 @@ pub fn register_vehicle_components(registry: &mut ComponentRegistry) -> Result<(
     registry.register::<VehicleDamage>("VehicleDamage")?;
     registry.register::<VehicleShell>("VehicleShell")?;
     registry.register::<VehicleDebris>("VehicleDebris")?;
+    registry.link_entities("VehicleDebris", |v, map| {
+        se_ecs::link_id(v.get_mut("owner"), map);
+    });
     registry.register::<RailTrack>("RailTrack")?;
     Ok(())
 }

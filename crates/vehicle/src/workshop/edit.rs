@@ -702,25 +702,6 @@ pub fn part_command(
     Ok((refit_command(world, id, built.clone(), label)?, built))
 }
 
-/// Répare la pièce `part`, ou tout le véhicule. Renvoie aussi les pièces réparées.
-///
-/// # Errors
-/// Véhicule ou pièce inconnus.
-pub fn repair_command(
-    world: &mut World,
-    id: EntityId,
-    part: Option<&str>,
-) -> Result<(Command, Vec<String>), String> {
-    let (built, mut state) = built_of(world, id)?;
-    let repaired = built.repair(&mut state, part)?;
-    let command = Command::SetComponent {
-        id,
-        name: "VehicleState".into(),
-        value: to_value(&state)?,
-    };
-    Ok((command, repaired))
-}
-
 /// Traduit l'ancien véhicule `id` en pièces, sur place.
 ///
 /// # Errors

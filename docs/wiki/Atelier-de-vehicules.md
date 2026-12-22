@@ -135,7 +135,7 @@ Chaque pièce a un état, de 100 % à 0. Elle s'use en servant, et un choc abîm
 | `vehicle_bench` | banc d'essai, avec courbes |
 | `vehicle_leak` | perce, bouche ou remplit une coque |
 | `vehicle_sonar` | écoute sous l'eau |
-| `vehicle_repair` | répare une pièce ou tout le véhicule |
+| `vehicle_repair` | répare une pièce, la carrosserie ou tout le véhicule |
 | `vehicle_convert` | traduit un ancien véhicule en pièces |
 
 Tout s'annule avec `undo`.
