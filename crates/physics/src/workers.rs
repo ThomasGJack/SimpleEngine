@@ -6,10 +6,10 @@
 
 /// Corps éveillés à partir desquels plusieurs fils vont plus vite qu'un seul.
 #[cfg(not(target_arch = "wasm32"))]
-const WORTH_IT: usize = 256;
+const WORTH_IT: usize = 400;
 /// Corps éveillés qui occupent bien un fil de plus.
 #[cfg(not(target_arch = "wasm32"))]
-const PER_THREAD: usize = 256;
+const PER_THREAD: usize = 200;
 
 /// Réserve de fils d'un monde physique.
 #[derive(Default)]
