@@ -33,7 +33,7 @@ pub struct SceneModels {
     /// Chemin foule (phase 33) : personnages animés, réglages `crowd.toml`.
     pub crowd: crate::crowd_view::CrowdView,
     /// Objets brisés et corps mous (phase 119).
-    pub rubble: crate::rubble_view::RubbleViews,
+    pub rubble: se_look::RubbleViews,
     /// Formes de collision affichées.
     pub collisions: crate::collision_view::CollisionViews,
     /// Voitures : roues qui tournent, tôle pliée, pièces tombées.
@@ -514,7 +514,7 @@ impl SceneModels {
         Self {
             crowd: crate::crowd_view::CrowdView::new(asset_root.clone()),
             lamps: crate::lamp_view::ProfileCache::new(asset_root.clone()),
-            rubble: crate::rubble_view::RubbleViews::default(),
+            rubble: se_look::RubbleViews::default(),
             collisions: crate::collision_view::CollisionViews::default(),
             cars: crate::damage_view::CarViews::default(),
             ground: crate::ground_view::GroundViews::default(),
@@ -1010,6 +1010,16 @@ const FLOWING_DISTANCE: f32 = 30.0;
 const FLOWING_WIND: f32 = 1.0;
 
 impl Scene3d {
+    /// De quoi ajouter les objets brisés et les corps mous à la scène.
+    pub(crate) fn rubble(&mut self) -> se_look::RubbleScene<'_> {
+        se_look::RubbleScene {
+            origin: self.origin,
+            instances: &mut self.instances,
+            entities: &mut self.entities,
+            shader_requests: &mut self.shader_requests,
+        }
+    }
+
     /// Résout les noms de clips des `Animator` et pose les instances.
     ///
     /// # Errors
@@ -2466,7 +2476,7 @@ impl WindowFrame {
         let (gpu, three) = renderer.gpu_and_3d()?;
         models
             .rubble
-            .extract(&mut next, world, (gpu, &mut *three), 1.0)?;
+            .extract(&mut next.rubble(), world, (gpu, &mut *three), 1.0)?;
         let look = crate::damage_view::Look::of(&next, None, 1.0, false);
         models.dress_cars(&mut next, world, (gpu, &mut *three), look);
         models
@@ -2551,7 +2561,7 @@ pub fn extract_window(
         let (gpu, three) = renderer.gpu_and_3d()?;
         models
             .rubble
-            .extract(&mut scene, world, (gpu, &mut *three), alpha)?;
+            .extract(&mut scene.rubble(), world, (gpu, &mut *three), alpha)?;
         let look = crate::damage_view::Look::of(&scene, None, alpha, false);
         models.dress_cars(&mut scene, world, (gpu, &mut *three), look);
         models
@@ -2915,9 +2925,12 @@ fn offscreen_frame<T>(
     )?;
     let agents = {
         let (gpu, three) = renderer.gpu_and_3d()?;
-        models
-            .rubble
-            .extract(&mut scene, &mut engine.world, (gpu, &mut *three), alpha)?;
+        models.rubble.extract(
+            &mut scene.rubble(),
+            &mut engine.world,
+            (gpu, &mut *three),
+            alpha,
+        )?;
         let look = crate::damage_view::Look::of(&scene, eye, alpha, true);
         models.dress_cars(&mut scene, &mut engine.world, (gpu, &mut *three), look);
         models.collisions.extract(

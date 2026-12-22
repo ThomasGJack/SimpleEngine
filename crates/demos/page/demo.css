@@ -1,0 +1,49 @@
+:root { color-scheme: dark; --fond: #121316; --verre: rgba(18, 19, 22, .78); --trait: rgba(255, 255, 255, .12);
+  --texte: #eceded; --doux: #a9abb2; --accent: #f08a2c; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--fond); color: var(--texte);
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+#vue { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#haut { position: fixed; top: max(12px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left));
+  padding: 10px 14px; border: 1px solid var(--trait); border-radius: 12px; background: var(--verre); pointer-events: none; }
+#nom { font-weight: 650; margin-bottom: 4px; }
+#chiffres { display: grid; grid-template-columns: auto auto; gap: 0 14px; margin: 0; font-size: 14px; }
+#chiffres dt { color: var(--doux); }
+#chiffres dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+#aide { position: fixed; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right));
+  max-width: min(300px, 44vw); margin: 0; padding: 10px 14px; border: 1px solid var(--trait); border-radius: 12px;
+  background: var(--verre); color: var(--doux); font-size: 14px; pointer-events: none; transition: opacity .6s; }
+#annonce { position: fixed; top: 42%; left: 50%; transform: translate(-50%, -50%); margin: 0; padding: 14px 24px;
+  border-radius: 14px; background: var(--verre); font-size: 20px; font-weight: 600; text-align: center; pointer-events: none;
+  white-space: pre-line; width: max-content; max-width: 88vw; }
+#reglages { position: fixed; bottom: max(14px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
+  display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; width: max-content;
+  max-width: calc(100vw - 20px); padding: 8px; border: 1px solid var(--trait); border-radius: 14px; background: var(--verre); }
+button, .lien { font: inherit; color: var(--texte); background: rgba(255, 255, 255, .07); border: 1px solid var(--trait);
+  border-radius: 9px; min-height: 42px; padding: 8px 14px; cursor: pointer; text-decoration: none; }
+button:hover, .lien:hover { background: rgba(255, 255, 255, .14); }
+button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #17120c; font-weight: 600; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#vue:focus-visible { outline: none; }
+#reglages label { display: flex; align-items: center; gap: 10px; padding: 0 8px; min-height: 42px; font-size: 15px; }
+#reglages input { width: clamp(110px, 24vw, 220px); accent-color: var(--accent); height: 30px; }
+#reglages output { min-width: 4.8em; font-variant-numeric: tabular-nums; }
+#accueil { position: fixed; inset: 0; display: grid; place-items: center; padding: 20px; overflow: auto;
+  background-color: var(--fond); background-position: center; background-size: cover; }
+#carte { width: min(520px, 100%); padding: 28px; border: 1px solid var(--trait); border-radius: 18px; background: rgba(18, 19, 22, .88); }
+h1 { margin: 0 0 8px; font-size: clamp(24px, 6vw, 32px); line-height: 1.2; }
+#texte { margin: 0 0 20px; color: #cfd0d5; }
+#lancer { width: 100%; min-height: 50px; background: var(--accent); border-color: var(--accent); color: #17120c; font-weight: 650; }
+#barre { height: 8px; border-radius: 4px; background: rgba(255, 255, 255, .12); overflow: hidden; }
+#barre span { display: block; height: 100%; width: 0; background: var(--accent); }
+#etat { margin: 10px 0 0; font-size: 15px; }
+#poids { margin: 14px 0 0; color: var(--doux); font-size: 14px; }
+#autres { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.lien { font-size: 14px; min-height: 40px; padding: 8px 12px; }
+.plat #reglages { left: auto; right: max(12px, env(safe-area-inset-right)); transform: none; }
+@media (max-width: 620px) { #aide { top: auto; bottom: 140px; left: 50%; right: auto; transform: translateX(-50%); width: max-content;
+  max-width: 88vw; text-align: center; } #reglages { gap: 6px; padding: 6px; } button { padding: 8px 11px; } }
+@media (max-width: 620px) { .plat #aide { bottom: 84px; } }
+@media (max-height: 460px) { #aide { bottom: auto; } #reglages { padding: 4px; } }

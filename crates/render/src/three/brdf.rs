@@ -16,6 +16,8 @@ pub(crate) const FALLOFF_WGSL: &str = include_str!("falloff.wgsl");
 pub(crate) const OVERRIDE_WGSL: &str = include_str!("override.wgsl");
 /// Motifs procéduraux (WGSL).
 pub(crate) const PATTERN_WGSL: &str = include_str!("pattern.wgsl");
+/// Grain des sols vus de près (WGSL).
+const GROUND_WGSL: &str = include_str!("ground.wgsl");
 
 /// Shader PBR avec les formules communes insérées à leurs marqueurs.
 pub(crate) fn material_source() -> String {
@@ -27,6 +29,7 @@ pub(crate) fn material_source() -> String {
             1,
         )
         .replacen("//#pattern", PATTERN_WGSL, 1)
+        .replacen("//#ground", GROUND_WGSL, 1)
 }
 
 /// Table d'énergie, 4 valeurs par ligne (tableau d'un uniforme WGSL).

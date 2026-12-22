@@ -10,6 +10,11 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - Site : nouvelle présentation de la feuille de route (« Déjà là », « En ce moment », « Ensuite », domaines avec progression, fiche détaillée, recherche et horizon), lue depuis ROADMAP.md.
 
 ### Ajouté
+- **Sols nets de près.** Le terrain et la route des courses, et les terrains cuits par `terrain_bake`, gagnent un grain fin (touffes, terre, gravillons) calculé sans image : la leur n'a qu'un point tous les 0,4 à 1 m. Rien à refaire pour les jeux existants. Un modèle importé l'obtient avec le nombre `se_ground` (0 à 1) dans les propriétés de sa matière sous Blender.
+
+- **Démos du site** : cinq démos se jouent dans le navigateur, sans installation ni serveur
+  (démolition, incendie et lance à eau, tempête, foule, casse-briques), au doigt, à la souris et au
+  clavier. Rien n'est téléchargé avant le clic. Construction : `scripts/demos-navigateur.sh`.
 - **Phase 172 — créer ses matières (Patine).** « Un mur de briques mouillé », « vieux pavés moussus », « métal rouillé » : une phrase, par MCP ou dans le panneau Patine, donne une matière complète (couleur, relief, rugosité, métal, ombres), posée à sa taille réelle. 29 matières, avec humidité, saleté, usure, rouille, mousse et neige, réglables par curseurs, objet par objet, et pendant la partie : la pluie mouille le mur. Pour aller plus loin, un graphe de plus de 380 nœuds, et les fichiers `.ptex` de Material Maker s'ouvrent et s'exportent. Pas encore dans le navigateur.
 - **Moins de mémoire vidéo quand plusieurs modèles partagent une image** : elle n'est envoyée qu'une fois.
 - **Physique qui ne se fige plus quand plusieurs mondes tournent dans le même programme.** Sur les mêmes fils de calcul, ils pouvaient s'attendre pour toujours.
