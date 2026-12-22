@@ -209,7 +209,9 @@ impl Renderer3d {
             far: settings.budget.far_update_m,
             shared: HashMap::new(),
             hits: 0,
+            jobs: Vec::new(),
         };
+        se_anim::next_clip_frame();
         if self
             .models
             .iter()
@@ -219,6 +221,8 @@ impl Renderer3d {
                 self.finish_instance_raw(r, order[index as usize], frame, (&mut pose, &mut poses));
             }
         }
+        // Phase 126 : poses calculées sur tous les cœurs, chacune à sa place.
+        self.fill_poses(&poses.jobs, &mut pose);
         let poses_shared = poses.hits;
         let mut regroup = false;
         if pose.len() > self.joint_capacity {
@@ -478,10 +482,58 @@ impl Renderer3d {
                     return;
                 }
                 poses.shared.insert(key, r.joints[0]);
-                skeleton.sample_pose(p.clip, time, p.looping, pose);
+                poses.push(instance.model, AnimationPose { time, ..p }, skeleton, pose);
                 return;
             }
-            skeleton.sample_pose(p.clip, p.time, p.looping, pose);
+            poses.push(instance.model, p, skeleton, pose);
         }
+    }
+
+    /// Calcule dans `palette` les poses demandées, rangées dans l'ordre de leur place.
+    pub(super) fn fill_poses(&self, wanted: &[WantedPose], palette: &mut [Mat4]) {
+        let jobs: Vec<se_anim::PoseJob<'_>> = wanted
+            .iter()
+            .filter_map(|w| {
+                Some(se_anim::PoseJob {
+                    skeleton: self.models.get(w.model)?.skeleton.as_ref()?,
+                    clip: w.pose.clip,
+                    time: w.pose.time,
+                    looping: w.pose.looping,
+                    start: w.start,
+                })
+            })
+            .collect();
+        se_anim::sample_poses(&jobs, palette);
+    }
+}
+
+/// Pose à calculer, avec sa place dans la palette d'os.
+pub(super) struct WantedPose {
+    model: usize,
+    pose: AnimationPose,
+    start: usize,
+}
+
+impl WantedPose {
+    /// Réserve la place d'une pose à la fin de `palette`.
+    pub(super) fn reserve(
+        model: ModelId,
+        pose: AnimationPose,
+        skeleton: &Skeleton,
+        palette: &mut Vec<Mat4>,
+    ) -> Self {
+        let start = palette.len();
+        palette.resize(start + skeleton.joint_count(), Mat4::IDENTITY);
+        Self {
+            model: model.0 as usize,
+            pose,
+            start,
+        }
+    }
+}
+
+impl PoseCache {
+    fn push(&mut self, model: ModelId, pose: AnimationPose, s: &Skeleton, to: &mut Vec<Mat4>) {
+        self.jobs.push(WantedPose::reserve(model, pose, s, to));
     }
 }

@@ -74,6 +74,7 @@ pub fn resolve_characters(
     weights: &mut Vec<f32>,
 ) -> Vec<String> {
     let mut errors = Vec::new();
+    let (mut jobs, mut heads) = (Vec::new(), Vec::new());
     for slot in slots {
         let Some(body) = instances.get(slot.first).map(|i| i.model) else {
             continue;
@@ -93,9 +94,17 @@ pub fn resolve_characters(
             });
             let start = palette.len();
             let (clip, time, looping) = clip.map_or((None, 0.0, true), |(i, t, l)| (Some(i), t, l));
-            skeleton.sample_pose(clip, time, looping, palette);
-            scale_head(skeleton, &mut palette[start..], slot.head_scale);
-            [start as u32, (palette.len() - start) as u32]
+            let count = skeleton.joint_count();
+            palette.resize(start + count, Mat4::IDENTITY);
+            jobs.push(se_anim::PoseJob {
+                skeleton,
+                clip,
+                time,
+                looping,
+                start,
+            });
+            heads.push(slot.head_scale);
+            [start as u32, count as u32]
         });
         for (k, part) in slot.parts.iter().enumerate() {
             let Some(instance) = instances.get_mut(slot.first + k) else {
@@ -117,6 +126,11 @@ pub fn resolve_characters(
             }
             instance.morph_weights = Some([start as u32, names.len() as u32]);
         }
+    }
+    // Poses calculées sur tous les cœurs (phase 126), puis têtes mises à l'échelle.
+    se_anim::sample_poses(&jobs, palette);
+    for (job, scale) in jobs.iter().zip(heads) {
+        scale_head(job.skeleton, &mut palette[job.start..], scale);
     }
     errors
 }
