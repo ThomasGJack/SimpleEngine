@@ -1,79 +1,19 @@
 //! Phase 23 : composants de matériaux et d'effets → moteur de rendu.
 //!
-//! `Material3d` → [`MaterialOverride`], `ParticleEmitter` → [`ParticleSystem`],
-//! `Decal3d` → [`DecalInstance`], `RenderStyle` → [`StyleSettings`], et
-//! [`ShaderCache`] : shaders WGSL de matériaux relus à chaud (date du fichier).
+//! Conversions communes avec le navigateur : `se_look`. Ici, ce qui dépend du bureau : chaleur
+//! des objets selon leur forme solide, et [`ShaderCache`] : shaders WGSL de matériaux relus à chaud (date du fichier).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use glam::{Mat4, Vec3};
-use se_ecs::{
-    DecalShape, EmitterShape, LayerKind, LayerMask, MaterialStyle, ParticleBlend, Pattern, Shading,
-    Style,
+pub use se_look::{
+    decal_instance, material_override, particle_system, style_settings, surface_layers,
 };
 use se_render::{
-    DecalInstance, DecalKind, EmitterKind, HEAT_POINTS, HeatLook, MAX_SURFACE_LAYERS,
-    MaterialOverride, NprStyle, OffscreenRenderer, ParticleParams, ParticleSystem, RenderError,
-    ShaderId, ShadingModel, StyleMode, StyleSettings, SurfaceLayer, SurfaceLayerKind,
-    SurfaceLayerMask, SurfacePattern, WindowRenderer,
+    HEAT_POINTS, HeatLook, MaterialOverride, OffscreenRenderer, RenderError, ShaderId,
+    WindowRenderer,
 };
-
-/// Matériau du moteur de rendu (sans shader personnalisé : voir [`ShaderCache`]).
-#[must_use]
-pub fn material_override(m: &se_ecs::Material3d) -> MaterialOverride {
-    MaterialOverride {
-        shading: match m.shading {
-            Shading::Standard => ShadingModel::Standard,
-            Shading::Subsurface => ShadingModel::Subsurface,
-            Shading::Cloth => ShadingModel::Cloth,
-            Shading::Hair => ShadingModel::Hair,
-            Shading::Glass => ShadingModel::Glass,
-            Shading::Unlit => ShadingModel::Unlit,
-        },
-        base_color: m.base_color,
-        metallic: m.metallic.clamp(0.0, 1.0),
-        roughness: m.roughness.clamp(0.0, 1.0),
-        emissive: m.emissive,
-        subsurface_color: m.subsurface_color,
-        subsurface: m.subsurface.clamp(0.0, 1.0),
-        opacity: m.opacity.clamp(0.0, 1.0),
-        ior: m.ior.clamp(1.0, 3.0),
-        pattern: match m.pattern {
-            Pattern::None => SurfacePattern::None,
-            Pattern::Rust => SurfacePattern::Rust,
-            Pattern::Noise => SurfacePattern::Noise,
-            Pattern::Scratches => SurfacePattern::Scratches,
-            Pattern::Stripes => SurfacePattern::Stripes,
-            Pattern::Checker => SurfacePattern::Checker,
-            Pattern::Wood => SurfacePattern::Wood,
-            Pattern::Marble => SurfacePattern::Marble,
-        },
-        pattern_color: m.pattern_color,
-        pattern_scale: m.pattern_scale.clamp(1e-3, 1000.0),
-        pattern_amount: m.pattern_amount.clamp(0.0, 1.0),
-        toon: m.style == MaterialStyle::Toon,
-        npr: match m.style {
-            MaterialStyle::Pbr | MaterialStyle::Toon => NprStyle::None,
-            MaterialStyle::Hatching => NprStyle::Hatching,
-            MaterialStyle::Watercolor => NprStyle::Watercolor,
-            MaterialStyle::Ink => NprStyle::Ink,
-            MaterialStyle::Ps1 => NprStyle::Ps1,
-            MaterialStyle::Painted => NprStyle::Painted,
-        },
-        npr_color: m.style_color,
-        npr_scale: m.style_scale.clamp(0.1, 10.0),
-        npr_amount: m.style_amount.clamp(0.0, 1.0),
-        keep_model_color: m.keep_model_color,
-        outline: m.outline.clamp(0.0, 1.0),
-        outline_color: m.outline_color,
-        shader: None,
-        layers: surface_layers(&m.layers),
-        heat: None,
-        lamp: false,
-    }
-}
 
 /// Phase 154 : aspect d'un objet chaud ou noirci ; `None` s'il n'y a rien à voir.
 #[must_use]
@@ -133,107 +73,6 @@ pub fn hot_material(
     Some((look, shader))
 }
 
-/// Phase 74 : couches de l'ECS → couches du rendu (les couches en trop sont ignorées).
-#[must_use]
-pub fn surface_layers(
-    layers: &[se_ecs::MaterialLayer],
-) -> [Option<SurfaceLayer>; MAX_SURFACE_LAYERS] {
-    let mut out = [None; MAX_SURFACE_LAYERS];
-    for (slot, l) in out.iter_mut().zip(layers) {
-        *slot = Some(SurfaceLayer {
-            kind: match l.kind {
-                LayerKind::Paint => SurfaceLayerKind::Paint,
-                LayerKind::Varnish => SurfaceLayerKind::Varnish,
-                LayerKind::Rust => SurfaceLayerKind::Rust,
-                LayerKind::Dust => SurfaceLayerKind::Dust,
-                LayerKind::Snow => SurfaceLayerKind::Snow,
-                LayerKind::ChippedPaint => SurfaceLayerKind::ChippedPaint,
-                LayerKind::Wet => SurfaceLayerKind::Wet,
-                LayerKind::Dirt => SurfaceLayerKind::Dirt,
-            },
-            color: l.effective_color(),
-            amount: l.amount.clamp(0.0, 1.0),
-            mask: match l.mask {
-                LayerMask::Uniform => SurfaceLayerMask::Uniform,
-                LayerMask::Bottom => SurfaceLayerMask::Bottom,
-                LayerMask::Top => SurfaceLayerMask::Top,
-                LayerMask::Noise => SurfaceLayerMask::Noise,
-                LayerMask::Edges => SurfaceLayerMask::Edges,
-                LayerMask::Above => SurfaceLayerMask::Above,
-            },
-            scale: l.scale.clamp(1e-3, 1000.0),
-            softness: l.softness.clamp(0.0, 1.0),
-        });
-    }
-    out
-}
-
-/// Émetteur du moteur de rendu ; `key` = identifiant stable de l'entité.
-#[must_use]
-pub fn particle_system(key: u64, transform: Mat4, p: &se_ecs::ParticleEmitter) -> ParticleSystem {
-    ParticleSystem {
-        key,
-        transform,
-        params: ParticleParams {
-            enabled: p.enabled,
-            max_particles: p
-                .max_particles
-                .clamp(1, se_ecs::ParticleEmitter::MAX_PARTICLES),
-            rate: p.rate.max(0.0),
-            lifetime: [
-                p.lifetime[0].max(0.01),
-                p.lifetime[1].max(p.lifetime[0]).max(0.01),
-            ],
-            speed: p.speed,
-            direction: Vec3::from(p.direction),
-            spread: p.spread,
-            gravity: Vec3::from(p.gravity),
-            drag: p.drag,
-            wind: Vec3::ZERO,
-            wind_above: Vec3::ZERO,
-            turbulence: p.turbulence,
-            shape: match p.shape {
-                EmitterShape::Point => EmitterKind::Point,
-                EmitterShape::Sphere => EmitterKind::Sphere,
-                EmitterShape::Disk => EmitterKind::Disk,
-            },
-            radius: p.radius,
-            size: p.size,
-            color_start: p.color_start,
-            color_end: p.color_end,
-            intensity: p.intensity,
-            additive: p.blend == ParticleBlend::Additive,
-            seed: p.seed,
-            burst: p.burst,
-            start: 0.0,
-            repeat: p.repeat,
-            collide: p.collide,
-            bounce: p.bounce.clamp(0.0, 1.0),
-            friction: p.friction.max(0.0),
-            lit: p.lit,
-            streak: p.streak.clamp(0.0, 1.0),
-            soft: p.soft.max(0.0),
-        },
-    }
-}
-
-/// Décal du moteur de rendu : la boîte de taille `size` placée par `transform`.
-#[must_use]
-pub fn decal_instance(transform: Mat4, d: &se_ecs::Decal3d) -> DecalInstance {
-    DecalInstance {
-        transform: transform * Mat4::from_scale(Vec3::from(d.size)),
-        color: d.color,
-        shape: match d.shape {
-            DecalShape::Square => DecalKind::Square,
-            DecalShape::Circle => DecalKind::Circle,
-            DecalShape::Splat => DecalKind::Splat,
-            DecalShape::Cracks => DecalKind::Cracks,
-            DecalShape::Scorch => DecalKind::Scorch,
-        },
-        seed: d.seed,
-    }
-}
-
 /// `AdvancedRendering` → réglage d'agrandissement ; `dynamic_scale` remplace l'échelle fixe.
 #[must_use]
 pub fn upscaling(
@@ -250,24 +89,6 @@ pub fn upscaling(
         mode,
         scale: dynamic_scale.unwrap_or(q.render_scale),
         sharpness: q.sharpness,
-    }
-}
-
-/// Style de l'image.
-#[must_use]
-pub fn style_settings(s: &se_ecs::RenderStyle) -> StyleSettings {
-    StyleSettings {
-        mode: match s.style {
-            Style::Realistic => StyleMode::Realistic,
-            Style::Toon => StyleMode::Toon,
-            Style::Ps1 => StyleMode::Ps1,
-            Style::Painted => StyleMode::Painted,
-        },
-        outline: s.outline,
-        outline_color: s.outline_color,
-        pixel_size: s.pixel_size,
-        color_levels: s.color_levels,
-        brush: s.brush,
     }
 }
 

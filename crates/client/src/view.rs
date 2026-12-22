@@ -24,12 +24,7 @@ pub fn find_asset_root(scene_path: &Path) -> PathBuf {
         .to_path_buf()
 }
 
-/// Image intégrée au moteur : carré blanc (teinté par `Sprite::color`), pratique pour
-/// prototyper sans fichier (raquettes, murs, balles…).
-pub const BUILTIN_WHITE: &str = "@white";
-
-/// Damier rose vif dessiné à la place d'une image introuvable.
-pub const MISSING_IMAGE: &str = "@introuvable";
+pub use se_look::{BUILTIN_WHITE, MISSING_IMAGE};
 
 /// Assets remplacés par un dessin bien visible, avec la date du fichier au moment de l'échec :
 /// on réessaie dès qu'elle change (fichier ajouté ou réparé).
@@ -105,20 +100,11 @@ impl Missing {
 /// # Errors
 /// Fichier illisible ou PNG invalide.
 pub fn load_image(path: &Path) -> Result<se_render::ImageData, se_render::RenderError> {
-    if path.file_name().is_some_and(|n| n == BUILTIN_WHITE) {
-        return se_render::ImageData::from_rgba(4, 4, vec![255; 4 * 4 * 4]);
-    }
-    if path.file_name().is_some_and(|n| n == MISSING_IMAGE) {
-        let rgba = (0..64_u32)
-            .flat_map(|i| {
-                if (i % 8 / 4 + i / 32) % 2 == 0 {
-                    [255, 0, 200, 255]
-                } else {
-                    [30, 0, 24, 255]
-                }
-            })
-            .collect();
-        return se_render::ImageData::from_rgba(8, 8, rgba);
+    if let Some(image) = path
+        .file_name()
+        .and_then(|n| se_look::builtin_image(n.to_str()?))
+    {
+        return image;
     }
     // Phase 60 : PNG ou KTX2 (BC7) produit par le pipeline d'assets.
     se_render::ImageData::from_file(path)

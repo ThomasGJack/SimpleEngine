@@ -91,7 +91,7 @@ use crate::game_ui::GameUi;
 use crate::gpu_recovery::{GpuRecovery, GpuState};
 use crate::hud::Hud;
 use crate::net_graph::NetGraph;
-use crate::net_input::{NetTouch, move_input};
+use crate::net_input::{NetTouch, player_input};
 use crate::net_pad::NetPad;
 use crate::player_data::{self, PlayerScreens};
 use crate::race_net::RaceView;
@@ -553,6 +553,7 @@ impl NetOptions {
                 }
                 "--project" => {
                     let path = PathBuf::from(value("--project", args.next())?);
+                    let path = crate::game::project_file(&path)?;
                     let project =
                         se_build::ProjectFile::load(&path).map_err(anyhow::Error::from)?;
                     let dir = path.parent().unwrap_or(std::path::Path::new("."));
@@ -760,6 +761,8 @@ pub struct NetSession {
 
 /// Position de la caméra 3D par rapport au joueur (m) : derrière (+Z) et au-dessus.
 pub const FOLLOW_OFFSET: Vec3 = Vec3::new(0.0, 7.0, 11.0);
+/// La même, à bord d'un vaisseau.
+const ABOARD_OFFSET: Vec3 = Vec3::new(0.0, 1.75, 1.5);
 
 impl NetSession {
     /// Connexion au serveur.
@@ -810,6 +813,7 @@ impl NetSession {
         engine
             .world
             .insert_resource(se_physics::Physics3d::default());
+        se_space::register_space_components(&mut engine.registry)?;
         // Pieds et corps qui tombent : le sol reçu du serveur, pas un plan à hauteur du modèle.
         engine
             .world
@@ -954,6 +958,13 @@ impl NetSession {
         self.vehicles.update(&self.net, &ground, dt.as_secs_f32());
         self.net
             .sync_world(&mut self.engine.world, &self.engine.registry);
+        // Phase 170 : vaisseaux sur leur trajectoire exacte, avec leurs pièces.
+        if let Some(tick) = self.net.display_tick() {
+            se_space::view::follow_tracks(&mut self.engine.world, tick);
+            self.engine
+                .world
+                .insert_resource(crate::space_view::ShownTick(tick));
+        }
         self.vehicles
             .sync_world(&self.net, &mut self.engine.world, dt.as_secs_f32());
         se_vehicle::wake::update(&mut self.engine.world, dt.as_secs_f32());
@@ -1133,12 +1144,23 @@ impl NetSession {
         let car = self.vehicles.display_transform(&self.net);
         let in_race = self.race.update(&mut self.engine.world, dt, car);
         let (transform, camera) = in_city.or(in_race).unwrap_or_else(|| {
+            // À bord d'un vaisseau, la caméra reste entre les parois.
+            let aboard = se_space::cabin::bay_around(player).is_some();
+            let offset = if aboard { ABOARD_OFFSET } else { FOLLOW_OFFSET };
+            let look_at = if aboard { Vec3::Y * 1.3 } else { Vec3::Y };
             (
                 Transform3d {
-                    rotation: se_ecs::look_rotation(Vec3::Y - FOLLOW_OFFSET),
-                    ..Transform3d::at(player + FOLLOW_OFFSET.as_dvec3())
+                    rotation: se_ecs::look_rotation(look_at - offset),
+                    ..Transform3d::at(player + offset.as_dvec3())
                 },
-                Camera3d::default(),
+                Camera3d {
+                    near: if aboard {
+                        0.05
+                    } else {
+                        Camera3d::default().near
+                    },
+                    ..Camera3d::default()
+                },
             )
         });
         let world = &mut self.engine.world;
@@ -1205,6 +1227,49 @@ impl NetSession {
             .and_then(|id| self.net.mirror_entity(id));
         let ground = se_vehicle::WorldGround::new(&self.engine.world, own);
         self.vehicles.instrument_labels(&ground)
+    }
+
+    /// Phase 170 : vaisseau spatial que ce joueur pilote, d'après le serveur.
+    #[must_use]
+    pub fn piloted_ship(&self) -> Option<bevy_ecs::entity::Entity> {
+        let ship = self.net.mirror_entity(self.net.control()?.state.net_id)?;
+        self.engine.world.get::<se_space::Spaceship>(ship)?;
+        Some(ship)
+    }
+
+    /// Ce que la touche F ferait ici avec un vaisseau spatial.
+    pub(crate) fn ship_key(&mut self) -> Option<&'static str> {
+        use se_space::helm::Use;
+        let at = self.player_position_exact()?;
+        let piloting = self.piloted_ship();
+        let what = se_space::helm::use_key(&mut self.engine.world, piloting, at)?;
+        Some(match what {
+            Use::Board(_) => "Embarquer",
+            Use::Take(_) => "Piloter",
+            Use::Release(_) => "Quitter",
+            Use::Leave(_) => "Débarquer",
+        })
+    }
+
+    /// Phase 170 : aide du pilote et des passagers d'un vaisseau, en haut à gauche.
+    #[must_use]
+    pub fn ship_labels(&mut self) -> Vec<se_ecs::UiLabel> {
+        let Some(key) = self.ship_key() else {
+            return Vec::new();
+        };
+        let text = if self.piloted_ship().is_some() {
+            "Espace : avancer   X : reculer   ZQSD, A, E : tourner   C : larguer un étage\n\
+             O : orbite automatique   G : se poser tout seul   F : quitter les commandes"
+                .to_owned()
+        } else {
+            format!("F : {}", key.to_lowercase())
+        };
+        vec![se_ecs::UiLabel {
+            position: [40.0, 40.0],
+            size: 20.0,
+            role: "vaisseau".to_owned(),
+            ..se_ecs::UiLabel::new(text)
+        }]
     }
 
     /// Phase 141 : inventaire, munitions et marque de touche, en bas et au centre de l'écran.
@@ -2057,7 +2122,7 @@ impl NetApp {
             self.touch
                 .play(&mut self.session, &mut self.pressed, dt.as_secs_f32());
             let held: HashSet<KeyCode> = self.pressed.union(self.pad.held()).copied().collect();
-            move_input(&held)
+            player_input(&self.session, &held)
         };
         let keys = if racing && !self.session.chat.typing() {
             self.race_input(keys, dt)
@@ -2122,6 +2187,7 @@ impl NetApp {
         let mut labels = self.session.city.labels(self.session.player_position_3d());
         labels.extend(self.session.action_labels());
         labels.extend(self.session.flight_labels());
+        labels.extend(self.session.ship_labels());
         if self.session.net.state() != &ClientState::Connected {
             // Connexion en cours, refusée ou perdue : dit à l'écran, pas seulement au titre.
             labels.push(se_ecs::UiLabel {
@@ -2325,13 +2391,8 @@ impl NetApp {
         let lit = self.lit2d.as_mut().map(|(r2d, _)| r2d);
         shown.draw(renderer, lit, position, dt)?;
         (self.last_drawn, self.drawn_at) = (at, position);
-        if let Picture::Scene3d(frame) = &shown.picture {
-            view3d::publish_window(
-                renderer,
-                &mut self.session.engine.world,
-                &self.models,
-                frame,
-            )?;
+        if let Picture::Scene3d(_) = &shown.picture {
+            view3d::publish_window(renderer, &mut self.session.engine.world, &self.models)?;
         }
         self.gpu.frame_shown(&mut self.session.engine.world);
         self.pacing.after_frame(
@@ -2733,6 +2794,14 @@ mod launch_tests {
         };
         let options = parse(&[]);
         assert_eq!(options.assets, dir.join("assets"));
+        let folder = [
+            "--connect",
+            "127.0.0.1:5000",
+            "--project",
+            dir.to_str().unwrap(),
+        ];
+        let folder = NetOptions::parse(folder.map(str::to_owned)).unwrap();
+        assert_eq!(folder.assets, options.assets, "le dossier suffit");
         assert_eq!(options.filter, "nearest".parse().unwrap());
         assert_eq!(
             parse(&["--assets", "ailleurs"]).assets,

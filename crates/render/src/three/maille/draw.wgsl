@@ -14,7 +14,7 @@ struct Scene {
 };
 
 @group(0) @binding(0) var<uniform> scene: Scene;
-@group(0) @binding(1) var shadow_map: texture_depth_2d;
+@group(0) @binding(7) var shadow_map: texture_depth_2d_array;
 @group(0) @binding(2) var shadow_sampler: sampler_comparison;
 
 fn shadow_factor(world_pos: vec3<f32>, n_dot_l: f32) -> f32 {
@@ -29,11 +29,12 @@ fn shadow_factor(world_pos: vec3<f32>, n_dot_l: f32) -> f32 {
     }
     let bias = max(0.0025 * (1.0 - n_dot_l), 0.0006);
     let texel = scene.shadow.x;
+    let last = i32(scene.shadow.w);
     var lit = 0.0;
     for (var y = -1; y <= 1; y++) {
         for (var x = -1; x <= 1; x++) {
             let offset = vec2<f32>(f32(x), f32(y)) * texel;
-            lit += textureSampleCompareLevel(shadow_map, shadow_sampler, uv + offset, ndc.z - bias);
+            lit += textureSampleCompareLevel(shadow_map, shadow_sampler, uv + offset, last, ndc.z - bias);
         }
     }
     return lit / 9.0;
@@ -82,7 +83,7 @@ struct SurfaceOut {
 };
 
 fn shade_lit(dry: vec3<f32>, n: vec3<f32>, world: vec3<f32>) -> SurfaceOut {
-    let albedo = wet_surface(world, n, dry, 0.9, 0.0).base;
+    let albedo = wet_surface(world, n, dry, 0.9, 0.0, 1.0).base;
     let l = normalize(-params.light_dir.xyz);
     let n_dot_l = dot(n, l);
     let foliage = select(0.0, 0.35, albedo.g > albedo.r && albedo.g > albedo.b);

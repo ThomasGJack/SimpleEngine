@@ -1249,6 +1249,7 @@ pub const API_MODULES: &[(&str, &str)] = &[
         "destruction",
         "Casse et corps mous : murs, vitres, caisses, objets déformables",
     ),
+    ("space", "Vaisseaux spatiaux : orbites, amarrage, passagers"),
     (
         "structure",
         "Bâtiments qui portent une charge et s'effondrent, explosions, débris",

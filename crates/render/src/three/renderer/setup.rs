@@ -10,6 +10,19 @@ const SHADOW_BIAS: wgpu::DepthBiasState = wgpu::DepthBiasState {
     clamp: 0.0,
 };
 
+/// Liaisons du groupe 1 : la matière et ses quatre images.
+pub(super) fn material_entries() -> [wgpu::BindGroupLayoutEntry; 6] {
+    [
+        uniform_entry(0, wgpu::ShaderStages::FRAGMENT),
+        material_map_entry(1),
+        sampler_entry(2, wgpu::SamplerBindingType::Filtering),
+        // Relief, surface (occlusion, rugosité, métal) et émission des modèles glTF.
+        material_map_entry(3),
+        material_map_entry(4),
+        material_map_entry(5),
+    ]
+}
+
 fn material_map_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
     texture_entry(
         binding,
@@ -46,29 +59,7 @@ impl Renderer3d {
         });
         let material_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.material_layout"),
-            entries: &[
-                uniform_entry(0, wgpu::ShaderStages::FRAGMENT),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-                // Relief, surface (occlusion, rugosité, métal) et émission des modèles glTF.
-                material_map_entry(3),
-                material_map_entry(4),
-                material_map_entry(5),
-            ],
+            entries: &material_entries(),
         });
         let morph_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.morph_layout"),
@@ -239,8 +230,8 @@ impl Renderer3d {
             },
         );
         let view_buffer = slot_buffer(device, "se_render.views3d", VIEW_SLOTS);
-        // Phase 93 : un emplacement de plus pour la pré-passe des occulteurs.
-        let shadow_buffer = slot_buffer(device, "se_render.shadow_views", SHADOW_SLOTS + 1);
+        // Un emplacement de plus pour la pré-passe des occulteurs (phase 93) et un pour l'abri.
+        let shadow_buffer = slot_buffer(device, "se_render.shadow_views", COVER_SLOT + 1);
         let gi_params = slot_buffer(device, "se_render.gi_params", MAX_GI_PROBES / GI_CHUNK);
         let lights_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("se_render.lights3d"),
@@ -251,6 +242,7 @@ impl Renderer3d {
         let sun_shadows = DepthArray::new(device, "se_render.sun_shadows", 1, 1);
         let sun_tint = TintArray::new(device, 1, 1);
         let point_shadows = DepthArray::new(device, "se_render.point_shadows", 1, 6);
+        let cover = CoverMap::new(device);
         let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("se_render.shadow_sampler"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -450,7 +442,6 @@ impl Renderer3d {
                 overrides: &overrides,
                 sun_shadows: &sun_shadows,
                 sun_tint: &sun_tint.view,
-                sun_cascades: 1,
                 point_shadows: &point_shadows.view,
                 shadow_sampler: &shadow_sampler,
                 sh: &sh_view,
@@ -460,6 +451,7 @@ impl Renderer3d {
                 lueur: lueur.bindings(),
                 myriade: &myriade,
                 clouds: clouds.shade(),
+                cover: cover.bindings(),
             },
         );
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -489,6 +481,7 @@ impl Renderer3d {
         let white = white_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let instance_capacity = 64;
         let instances = Self::create_instance_buffer(device, instance_capacity);
+        let vault = Vault::new(gpu, nature.shared().0, clouds.shared().0);
         Ok(Self {
             cut_shadow: None,
             detail_used: false,
@@ -533,6 +526,7 @@ impl Renderer3d {
             sun_tint_pipelines,
             sun_cascades: 1,
             point_shadows,
+            cover,
             sh_view,
             _sh_texture: sh_texture,
             env: None,
@@ -579,6 +573,7 @@ impl Renderer3d {
             hlod_scratch: Vec::new(),
             nature,
             clouds,
+            vault,
             wind,
             liquid: None,
             lueur,
@@ -635,7 +630,6 @@ impl Renderer3d {
             overrides: &self.overrides,
             sun_shadows: &self.sun_shadows,
             sun_tint: &self.sun_tint.view,
-            sun_cascades: self.sun_cascades,
             point_shadows: &self.point_shadows.view,
             shadow_sampler: &self.shadow_sampler,
             sh: &self.sh_view,
@@ -645,6 +639,7 @@ impl Renderer3d {
             lueur: self.lueur.bindings(),
             myriade: &self.myriade,
             clouds: self.clouds.shade(),
+            cover: self.cover.bindings(),
         }
     }
 
@@ -688,6 +683,9 @@ impl Renderer3d {
             self.nature.ensure_samples(&gpu.device, samples);
             if let Some(liquid) = &mut self.liquid {
                 liquid.ensure_pipelines(&gpu.device, samples);
+            }
+            if settings.sky.enabled {
+                self.vault.wake(&gpu.device, false, samples);
             }
         }
         // Pas de saccade quand apparaît le premier objet à couches ou à style.
@@ -902,5 +900,31 @@ impl Renderer3d {
                 | wgpu::BufferUsages::STORAGE,
             mapped_at_creation: false,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Un téléphone ou un navigateur ne lit que 16 textures par pixel. Au-delà, le pipeline du
+    /// verre est refusé et l'image n'est plus dessinée.
+    #[test]
+    fn glass_reads_sixteen_textures_at_most() {
+        let limit = wgpu::Limits::downlevel_defaults().max_sampled_textures_per_shader_stage;
+        let glass = crate::three::vitrail::glass_entries();
+        let read = scene_entries()
+            .iter()
+            .chain(&material_entries())
+            .chain(&glass)
+            .filter(|e| {
+                e.visibility.contains(wgpu::ShaderStages::FRAGMENT)
+                    && matches!(e.ty, wgpu::BindingType::Texture { .. })
+            })
+            .count();
+        assert!(
+            read <= limit as usize,
+            "{read} textures lues par le verre pour {limit} permises : en regrouper deux"
+        );
     }
 }

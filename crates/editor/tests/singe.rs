@@ -158,6 +158,7 @@ fn random_gestures_never_break_the_editor() {
         std::fs::create_dir_all(&dir).unwrap();
         let mut state = EditorState::new(dir.join("brouillon"), dir.join("mcp.toml")).unwrap();
         state.recent_file = dir.join("projets.json");
+        state.projects_dir = dir.clone();
         let template = ["plateforme-2d", "collecte-3d"][rng.below(2)];
         // Sans carte graphique, un projet 3D est dix fois plus lent à essayer.
         let chosen = std::env::var("SE_SINGE_MODELE");
