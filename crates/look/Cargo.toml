@@ -9,14 +9,14 @@ description = "Composants visibles vers le moteur de rendu, communs au bureau et
 
 [features]
 # Objets brisés et corps mous (`rubble`), avec la physique et la destruction.
-rubble = ["dep:bevy_ecs", "dep:se_core", "dep:se_destruction", "dep:se_physics"]
+rubble = ["dep:bevy_ecs", "dep:se_destruction", "dep:se_physics"]
 
 [dependencies]
 bevy_ecs = { workspace = true, optional = true }
-se_core = { workspace = true, optional = true }
 se_destruction = { path = "../destruction", default-features = false, optional = true }
 se_physics = { workspace = true, optional = true }
 glam.workspace = true
+se_core.workspace = true
 se_ecs.workspace = true
 se_render.workspace = true
 se_sky.workspace = true

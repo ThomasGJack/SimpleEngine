@@ -96,7 +96,7 @@ pub use server::{
     JoinReport, LobbyEvent, MOVING_HOLD_TICKS, ModCheck, NET_KEY_BYTES, NET_KEY_ENV, NetServer,
     PACKET_OVERHEAD, PlayerSession, PlayerStateKeeper, QueueMember, QueueRow, ServerEvent,
     SessionLoader, SessionLookup, SessionToken, ViewerInfo, ViewerStats, WebAccess,
-    WebTransportKind, lan_address, new_net_key, parse_net_key, random_client_id,
+    WebTransportKind, clean_line, lan_address, new_net_key, parse_net_key, random_client_id,
 };
 #[cfg(feature = "native")]
 pub use snapshot::{WORLD_SAVE_FILE, load_world_snapshot, save_world_snapshot};

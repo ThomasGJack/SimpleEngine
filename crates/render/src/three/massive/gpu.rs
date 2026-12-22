@@ -9,6 +9,7 @@ use super::{
     ScatterInstance, StreamGrid,
 };
 use crate::error::format_ids;
+use crate::three::myriade::MyriadeGpu;
 use crate::three::post::{SceneWrite, scene_targets};
 use crate::{Camera3d, DirectionalLight, GpuContext, ModelData, RenderError};
 
@@ -112,6 +113,13 @@ struct Field {
     _visible: wgpu::Buffer,
 }
 
+/// Lampes de l'image et leurs cartes d'ombre.
+pub(crate) struct LampInputs<'a> {
+    pub(crate) lights: &'a wgpu::Buffer,
+    pub(crate) point_shadows: &'a wgpu::TextureView,
+    pub(crate) myriade: &'a MyriadeGpu,
+}
+
 /// Dessine des champs d'occurrences massifs (voir le module).
 pub struct MassiveRenderer {
     cull_pipeline: wgpu::ComputePipeline,
@@ -126,7 +134,11 @@ pub struct MassiveRenderer {
     atlas_layout: wgpu::BindGroupLayout,
     bake_layout: wgpu::BindGroupLayout,
     scene_buffer: wgpu::Buffer,
-    scene_group: wgpu::BindGroup,
+    wind: wgpu::Buffer,
+    scene_layout: wgpu::BindGroupLayout,
+    shadow_sampler: wgpu::Sampler,
+    /// Refait à chaque image : les cartes d'ombre des lampes changent de place.
+    scene_group: Option<wgpu::BindGroup>,
     quad_indices: wgpu::Buffer,
     sampler: wgpu::Sampler,
     fields: Vec<(FieldId, Field)>,
@@ -289,6 +301,10 @@ impl MassiveRenderer {
             "\n",
             include_str!("massive.wgsl"),
             &crate::three::clouds::shade_source(3),
+            &crate::three::effects::lights_source(),
+            &crate::three::myriade::lists_source(),
+            "\n",
+            include_str!("lamps.wgsl"),
         ]
         .concat();
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -311,12 +327,32 @@ impl MassiveRenderer {
                 storage_entry(5, true, compute),
             ],
         });
+        // Lampes : mêmes liaisons que `pbr.wgsl`.
+        let mut scene_entries = vec![
+            uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
+            uniform_entry(1, wgpu::ShaderStages::VERTEX),
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
+                count: None,
+            },
+            uniform_entry(6, wgpu::ShaderStages::FRAGMENT),
+            wgpu::BindGroupLayoutEntry {
+                binding: 8,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Depth,
+                    view_dimension: wgpu::TextureViewDimension::D2Array,
+                    multisampled: false,
+                },
+                count: None,
+            },
+        ];
+        scene_entries.extend(crate::three::myriade::layout_entries());
         let scene_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.massive_scene_layout"),
-            entries: &[
-                uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
-                uniform_entry(1, wgpu::ShaderStages::VERTEX),
-            ],
+            entries: &scene_entries,
         });
         let draw_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.massive_draw_layout"),
@@ -419,20 +455,6 @@ impl MassiveRenderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let scene_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("se_render.massive_scene_group"),
-            layout: &scene_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: scene_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wind.as_entire_binding(),
-                },
-            ],
-        });
         let quad_indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("se_render.massive_quad"),
             contents: bytemuck::cast_slice(&[0u32, 1, 2, 2, 1, 3]),
@@ -456,7 +478,10 @@ impl MassiveRenderer {
             atlas_layout,
             bake_layout,
             scene_buffer,
-            scene_group,
+            wind: wind.clone(),
+            scene_layout,
+            shadow_sampler: crate::three::effects::medium_shadow_sampler(device),
+            scene_group: None,
             quad_indices,
             sampler,
             fields: Vec::new(),
@@ -904,19 +929,33 @@ impl MassiveRenderer {
     }
 
     /// Streaming + culling : à appeler avant la passe de rendu qui dessine les champs.
-    pub fn prepare(
+    pub(crate) fn prepare(
         &mut self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         // Vue, et origine de l'image (phase 113).
         (camera, aspect, origin): (&Camera3d, f32, DVec3),
-        light: &DirectionalLight,
+        (light, lamps): (&DirectionalLight, &LampInputs<'_>),
         foliage: Option<crate::FoliageParams>,
         continuous: bool,
     ) {
         if self.fields.is_empty() {
             return;
         }
+        let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
+        let mut entries = vec![
+            entry(0, self.scene_buffer.as_entire_binding()),
+            entry(1, self.wind.as_entire_binding()),
+            entry(2, wgpu::BindingResource::Sampler(&self.shadow_sampler)),
+            entry(6, lamps.lights.as_entire_binding()),
+            entry(8, wgpu::BindingResource::TextureView(lamps.point_shadows)),
+        ];
+        entries.extend(lamps.myriade.bind_entries());
+        self.scene_group = Some(gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_render.massive_scene_group"),
+            layout: &self.scene_layout,
+            entries: &entries,
+        }));
         let view_proj = camera.view_projection(aspect);
         let scene = SceneUniform {
             view_proj: view_proj.to_cols_array_2d(),
@@ -1043,10 +1082,14 @@ impl MassiveRenderer {
         else {
             return;
         };
-        if self.fields.is_empty() {
+        let Some(scene) = self
+            .scene_group
+            .as_ref()
+            .filter(|_| !self.fields.is_empty())
+        else {
             return;
-        }
-        pass.set_bind_group(0, &self.scene_group, &[]);
+        };
+        pass.set_bind_group(0, scene, &[]);
         pass.set_bind_group(3, clouds, &[]);
         pass.set_pipeline(mesh_pipeline);
         for (_, field) in &self.fields {

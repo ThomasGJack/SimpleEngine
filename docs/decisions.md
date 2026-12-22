@@ -2372,7 +2372,7 @@ Pour plus tard :
 | Haut régime | Pales qui s'effacent et disque transparent, qui ne jette qu'une ombre légère | L'œil voit un disque, pas des pales |
 | Distance | 400 m pour un avion ou un hélicoptère, 70 m pour un bateau | Un rotor de 10 m se voit de loin |
 
-Reste : le client navigateur garde les pales immobiles ; un modèle à squelette tourne avec ses propres clips.
+Un modèle à squelette tourne avec ses propres clips. Le navigateur tourne les pales d'un modèle `.glb` avec les mêmes règles (`se_core::blades`) ; il ne connaît pas l'état du moteur et se fie au pilote à bord et au mouvement. Les engins sans modèle, dessinés par l'atelier, n'y sont pas encore affichés.
 
 ## Caméra du joueur — 2026-12-22
 
@@ -2388,3 +2388,14 @@ Reste : le client navigateur garde les pales immobiles ; un modèle à squelette
 | Vue intérieure | Sa voiture n'est pas dessinée, sauf si `cabin` dit que le modèle a un habitacle | Les vitres d'un modèle sont opaques dans le moteur ; la vue marche ainsi avec toutes les voitures |
 | Champ choisi par le joueur | Horizontal, en 16:9, de 60 à 100° | C'est l'habitude des réglages de jeu |
 | Touche C en aéronef | Reste aux volets ; V change toujours de vue | La touche servait déjà |
+
+## Défauts relevés en construisant l'aérodrome de démonstration — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Taille d'un modèle `.glb` au serveur | Lue dans l'en-tête du fichier (bornes de chaque objet), gardée en mémoire, relue si le fichier change | Le serveur n'a besoin ni des sommets ni des images ; un en-tête pèse quelques Ko |
+| Distance de vue d'un grand modèle | Coin le plus éloigné × échelle, en plus de la distance habituelle | Même règle que les collisions et les formes de base ; `NetReach` reste prioritaire |
+| Erreurs des scripts d'un joueur | Envoyées au serveur, 50 différentes au plus, la même une fois par minute | Un joueur malveillant ou un script en boucle ne doit pas remplir le journal |
+| Passage du son | 600 points explorés au plus par recherche (40 avant) et 120 par mise à jour ; au-delà, un passage déjà connu attend | 340 suffisent pour 25 pièces meublées sans plafond, et l'image ne doit pas sauter |
+| Avion avec aide | Inclinaison limitée à ce que l'aile porte à cette vitesse (marge de 20 %) ; manche et palonnier retenus près du décrochage, incidence tenue sous 11,5° | C'est ce que fait une protection de domaine de vol ; sans aide, rien ne change |
+| Lampes sur les plantes | Surface mate, mêmes grappes et cartes d'ombre que les objets ; une lampe ombrée par rayons les éclaire sans ombre | Un rayon par feuille coûterait trop ; à revoir si un arbre éclairé à travers un mur gêne |

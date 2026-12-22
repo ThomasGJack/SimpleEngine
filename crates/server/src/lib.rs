@@ -18,6 +18,7 @@ pub mod helm;
 pub mod lobby;
 pub mod mcp;
 pub mod metrics;
+mod model_size;
 pub mod mods;
 pub mod persistence;
 pub mod phone;
@@ -136,6 +137,7 @@ pub struct GameServer {
     script_players: script_players::ScriptPlayers,
     /// Phase 130 : sons du monde déjà envoyés à chaque joueur.
     world_sounds: se_audio::contact::WorldSoundSender,
+    client_errors: script_net::ClientErrors,
     next_tick: Instant,
     last_receive: Instant,
 }
@@ -382,6 +384,9 @@ impl GameServer {
             replication.add(name, &engine.registry)?;
         }
         // En dernier : la taille des entités est celle de la fin du tick.
+        engine
+            .world
+            .insert_resource(model_size::ModelSizes::new(asset_root_of(config)));
         engine.add_fixed_systems(shown::update_reach);
         // Phase 65 : la scène (ou l'instantané) contient un `LivingCity` → ville habitée.
         let city = se_living_city::populate_from_scene(&mut engine)?;
@@ -475,6 +480,7 @@ impl GameServer {
             race,
             script_players: script_players::ScriptPlayers::default(),
             world_sounds: se_audio::contact::WorldSoundSender::default(),
+            client_errors: script_net::ClientErrors::default(),
             next_tick: now,
             last_receive: now,
         })
@@ -605,6 +611,8 @@ impl GameServer {
             {
                 script_net::receive(&mut self.net, &mut self.engine.world);
             }
+            self.client_errors
+                .receive(&mut self.net, &mut self.engine.world);
         }
         {
             let _s = profiler.scope("logique");

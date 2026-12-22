@@ -109,7 +109,8 @@ struct Received {
 
 /// Texte d'un joueur sur une ligne, sans caractère de contrôle ni d'inversion du sens
 /// d'écriture : il finit dans la console du serveur et chez les autres joueurs.
-fn clean_line(text: &str, max: usize) -> String {
+#[must_use]
+pub fn clean_line(text: &str, max: usize) -> String {
     text.chars()
         .map(|c| if c.is_whitespace() { ' ' } else { c })
         .filter(|c| {
@@ -529,6 +530,10 @@ struct Tracked {
     tilt: Option<(Vec3, Vec3)>,
     /// Penche ou change de taille : ticks depuis le dernier changement. `None` : jamais.
     tilting: Option<u8>,
+    /// Taille (1 en Z pour un objet 2D) et dernière taille envoyée : les instantanés ne la
+    /// portent pas.
+    scale: Vec3,
+    sent_scale: Vec3,
     /// État quantifié absolu (comparaison pour le delta).
     key: StateKey,
     /// Cellule de la grille AOI.
@@ -732,7 +737,10 @@ fn reread(
     let resting = tracked.still_ticks >= MOVING_HOLD_TICKS
         && !tracked.turning
         && tracked.tilting.is_none_or(|t| t >= MOVING_HOLD_TICKS);
-    let exact = resting || first || far_away;
+    // Une taille changée part même si l'objet bouge, sauf si ses trames la portent déjà.
+    let resized = tracked.scale != tracked.sent_scale
+        && tracked.tilting.is_none_or(|t| t >= MOVING_HOLD_TICKS);
+    let exact = resting || first || far_away || resized;
     // Un décor immobile n'est pas relu : mettre en JSON des milliers d'objets qui n'ont
     // pas changé coûtait plus cher que tout le reste de ce passage.
     if let Some((since, posed)) = tracked.read.filter(|_| !first)
@@ -756,6 +764,7 @@ fn reread(
         .any(|name| current.contains_key(*name))
         || has_pose(&tracked.components)
         || tracked.tilting.is_some()
+        || resized
         || tracked.reach > 0
         || wide
     {
@@ -3052,6 +3061,9 @@ impl NetServer {
                 height,
                 fine,
             } = pose;
+            let scale = world
+                .get::<Transform3d>(entity)
+                .map_or(transform.scale.extend(1.0), |t| t.scale);
             let mut anchor = transform.translation;
             let mut layer = layer;
             if se_ecs::parent_of(world, entity).is_some() {
@@ -3106,6 +3118,7 @@ impl NetServer {
                     entry.importance =
                         forced.unwrap_or_else(|| default_importance(is_player, entry.idle_ticks));
                     entry.entity = entity;
+                    entry.scale = scale;
                     entry.turning = !quivers && entry.rotation != transform.rotation;
                     entry.position = transform.translation;
                     entry.rotation = transform.rotation;
@@ -3137,6 +3150,8 @@ impl NetServer {
                             still_ticks: MOVING_HOLD_TICKS,
                             tilt: None,
                             tilting: None,
+                            scale,
+                            sent_scale: scale,
                             turning: false,
                             settled: None,
                             posed: None,
@@ -3219,6 +3234,9 @@ impl NetServer {
                 } => {
                     tracked.posed = posed;
                     tracked.read = Some((read_at, exact));
+                    if exact {
+                        tracked.sent_scale = tracked.scale;
+                    }
                     let first = tracked.components.is_empty();
                     tracked.components = components;
                     if let Some(change) = change.filter(|c| !first && !c.all.is_empty()) {
