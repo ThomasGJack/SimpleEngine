@@ -338,6 +338,7 @@ const GROUPS: &[(&str, &[&str])] = &[
             "allure_database",
         ],
     ),
+    ("animation (corps)", crate::body::TOOLS),
     ("animation (Pantin)", crate::pantin::TOOLS),
     (
         "personnages",

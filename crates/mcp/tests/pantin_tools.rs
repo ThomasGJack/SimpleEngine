@@ -481,10 +481,10 @@ fn ai_creates_an_animation_from_text() {
     );
     let rest = h.ok("pantin_inspect", json!({"path": path, "t": 0.0}));
     let head = joint(&rest["joints"], "tete");
-    // Salut (0-3 s) : la main droite au-dessus de la tête.
+    // Salut (0-3 s) : la main droite au-dessus de la tête (côté +X, « main.G » de ce modèle).
     let wave = h.ok("pantin_inspect", json!({"path": path, "t": 1.5}));
     assert!(
-        joint(&wave["joints"], "main.D")[1] > head[1],
+        joint(&wave["joints"], "main.G")[1] > head[1],
         "{}",
         wave["joints"]
     );
