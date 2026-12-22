@@ -805,6 +805,27 @@ Règle publique : [`compatibilite.md`](compatibilite.md).
 | Carte figée | Sans appel de la carte pendant 2 s, elle est rouverte | Certains pilotes s'arrêtent sans signaler d'erreur (vu avec un serveur de son arrêté) |
 | Client multijoueur | La voix des joueurs passe sur le bus `voice` ; ce mode a son propre moteur audio, sans musique pour l'instant | La baisse de la musique y servira quand il jouera les sons de la scène |
 
+## Fin de l'audit de fiabilité (phase 107)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Plafond d'argent | `MAX_COINS` = 2^53 − 1 par porte-monnaie ; un gain qui le dépasse est refusé, jamais tronqué | Au-delà, Luau et JSON (nombres `f64`) perdent des pièces à l'unité ; un refus se voit, une perte non |
+| Débordements en version distribuée | `overflow-checks` pour `se_gameplay`, `se_store`, `se_persist` et `server` seulement | Le rendu et la physique n'en paient pas le coût |
+| Récompense qui ne passe pas | La quête ou le combat se termine, la récompense refusée est signalée par un évènement | Un inventaire plein ne doit pas bloquer une partie |
+| Nombres impossibles dans une scène | `NaN` et infini enregistrés à 0 | Une scène qui se rouvre vaut mieux qu'une valeur déjà perdue |
+| Scène sans titre | Premier nom libre (`sans_titre_2.sescene`…), sans fenêtre de choix | Aucune question à un débutant, aucune perte |
+| `empty.sescene` | Modèle copié dans une scène sans fichier, jamais ouvert | Sinon le travail s'enregistre dans le modèle |
+| Scène changée par MCP | Reste annulable ; le fichier ouvert suit la scène, à l'annulation aussi | Ctrl+S écrit toujours dans le fichier de ce qui est affiché |
+| `save_scene` pendant une partie | Refusé dans l'éditeur, autorisé ailleurs (serveur, client) | Même règle que Ctrl+S |
+| Symboles de debug | Numéros de ligne pour nos crates, rien pour les dépendances | Les traces d'erreur restent lisibles ; le dossier de build ne remplit plus le disque |
+| Fuzzing | `cargo-fuzz` (libFuzzer, nightly) dans `fuzz/`, hors workspace | Outil de test seulement ; aucun équivalent en pur Rust aussi efficace |
+| Alertes `cargo audit` | Quatre crates non maintenus ou sans effet pour nous, acceptés un par un dans `.cargo/audit.toml` | Tirés par `rapier`, `egui_dock`, `renet2` et `ab_glyph`, sans version corrigée |
+| Dépendance ajoutée hors liste | `subtle` 2.6 (comparaison à temps constant) | Pur Rust, déjà présent par `ed25519-dalek` |
+| Fichiers `.glb` | Contrôlés par `se_anim::glb::open_glb` avant le crate `gltf`, qui panique sur un fichier abîmé | Un modèle téléchargé ou mal exporté ne doit pas fermer l'éditeur ; garder le crate évite de réécrire un lecteur |
+| Édition à plusieurs | Aucune commande de fichier n'est acceptée du réseau, 32 connexions au plus, 5 s pour se présenter ou lire | Rejoindre une session ne donne pas accès au disque des autres |
+| Sessions des joueurs partis | 50 000 en mémoire, les plus anciennes oubliées d'abord | La base de données garde le reste ; sans elle, la mémoire reste bornée |
+| Tests d'entrées absurdes | Version courte dans la suite, version longue par variable d'environnement | La suite reste rapide, la chasse longue se lance à la main |
+
 ## Nouveau projet et modèles de jeu (phase 108)
 
 | Sujet | Décision | Raison |
@@ -1095,3 +1116,22 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Triche | Seuls les gestes qu'un client honnête ne peut pas envoyer sont signalés (très loin de l'objet, tir dans le futur ou hors de portée) ; alerte au-delà de 5 par minute | Un refus ordinaire (porte verrouillée, objet déjà pris) n'est pas une triche |
 | Essai par l'IA | `action_probe` connecte un vrai client sur un fil à part, avec une porte et une cible temporaires | Le chiffre vient du même code que celui des joueurs |
 | Hors de cette phase | Portes de `se_building` (aucune action réseau du joueur aujourd'hui) et fonctions Luau pour déclencher un geste | À reprendre quand ces systèmes seront ouverts aux joueurs |
+
+## Fumée, feu et particules (phase 123) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Fumée et feu | Gaz simulé sur une grille par effet (écoulement à faible Mach), pas des images animées | Une explosion, une torche ou un incendie sortent du même calcul, et le vent, les murs et la lumière agissent sans réglage |
+| Combustion | Limitée par l'oxygène présent, mélange au rythme de la poussée d'Archimède (modèle de FDS) | Un grand feu manque d'air et fume, comme en vrai |
+| Rayonnement | 30 % de la chaleur imposés dans les flammes, plus les pertes du gaz et de la suie | Une cellule de 10 cm ne voit pas les filaments de flamme : sa température moyenne rayonnerait trop peu (même choix que FDS) |
+| Couleur des flammes | Corps noir à la température réelle de la suie, 1800 K (propre) à 1400 K (chargée), 1900 K dans une explosion | La température moyenne d'une cellule donnerait un feu rouge sombre |
+| Bilan de masse | Interpolation pondérée par la masse, puis correction globale à chaque pas | Sans elle, la chaleur dégagée dérivait de 1,4 à 2,8 fois |
+| Mélange fin | Diffusion par les tourbillons plus petits qu'une cellule, tirée de l'écart de vitesse entre voisines (fonction de structure, Métais et Lesieur) | Sans elle, une part du combustible brûlait trop haut : flammes deux fois trop longues |
+| Écarts mesurés, feu de 300 kW | Chaleur 304 kW ; rayonnement 34 % ; flammes 1,55 m contre 1,48 m (Heskestad) ; vitesse sur l'axe à 19 % près de McCaffrey ; température juste jusqu'à 1 m, puis 15 à 45 % trop haute | Grille de 10 cm en qualité basse ; suivis par `crates/render/tests/fumee.rs` |
+| Éclat | Automatique : physique en plein jour, jusqu'à 40 fois la nuit (l'œil s'habitue au noir), 12 fois pour une explosion, qui éblouit ; `brightness` 1 force la valeur physique | Les lampes du moteur sont réglées pour un œil habitué au noir ; à l'échelle du soleil, un feu y serait invisible |
+| Ordre d'affichage | Volumes, vitres et particules transparentes passent par Vitrail dès qu'ils peuvent se croiser ; sinon dessin direct | Tri juste par pixel, sans payer Vitrail pour un feu seul |
+| Pas de temps | 1/30 s, 6 pas au plus par image ; une capture isolée repart du même instant | Coût borné, et la même image à chaque capture |
+| Départ d'un effet | Noté par le moteur quand le composant apparaît (`EffectStart`), hors des scènes | Une explosion créée en jeu commence maintenant, sans que le script compte le temps |
+| Fumée côté serveur | Calculée par le client seul, jamais utilisée pour décider d'un résultat | Elle est décorative ; les dégâts du feu viennent de la phase 154 |
+| Décor | `Collider3d`, terrain, et à défaut les modèles qui remplissent 60 % de leur boîte | Une scène sans collision réglée marche, et un arbre n'arrête pas la fumée comme un mur |
+| Nombre d'effets | 8 simulés au plus, les plus proches de la caméra | Mémoire et temps bornés ; les petits effets nombreux restent des particules |

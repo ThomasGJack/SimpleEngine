@@ -1060,6 +1060,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_talk(client, other, args) => out,
             other if let Some(out) = self.call_materials(client, other, args) => out,
             other if let Some(out) = self.call_matter(client, other, args) => out,
+            other if let Some(out) = self.call_fire(client, other, args) => out,
             other if let Some(out) = self.call_liquid(client, other, args) => out,
             other if let Some(out) = self.call_lights(client, other, args) => out,
             other if let Some(out) = self.call_quality(client, other, args) => out,
@@ -1117,7 +1118,9 @@ pub fn handle_request(ctx: &mut ToolContext<'_>, request: McpRequest) {
         args,
         reply,
     } = request;
-    let result: ToolReply = match ctx.call(&client, &tool, &args) {
+    let result: ToolReply = match crate::bounds::check_tool(&tool, &args)
+        .and_then(|()| ctx.call(&client, &tool, &args))
+    {
         Ok((content, summary)) => {
             ctx.log
                 .push(&client, &tool, logged_params(&args), Ok(summary));

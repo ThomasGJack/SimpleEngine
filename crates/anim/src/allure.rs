@@ -570,6 +570,7 @@ fn rotate(yaw: f32, v: Vec3) -> Vec3 {
 fn approach_angle(from: f32, to: f32, max: f32) -> f32 {
     let diff =
         (to - from + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+    let max = max.max(0.0);
     from + diff.clamp(-max, max)
 }
 

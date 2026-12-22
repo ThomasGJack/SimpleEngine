@@ -77,7 +77,9 @@ pub struct ShapePart3d {
 }
 
 impl ShapePart3d {
-    fn quat(&self) -> Quat {
+    /// Rotation du morceau.
+    #[must_use]
+    pub fn quat(&self) -> Quat {
         let r = self.rotation;
         Quat::from_euler(
             EulerRot::YXZ,
