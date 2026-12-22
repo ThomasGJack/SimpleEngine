@@ -458,6 +458,7 @@ impl Renderer3d {
         let req = HybridRequest {
             reflections: rts.reflections,
             ao: rts.ao,
+            bounce: rts.bounce_light,
             half_resolution: rts.half_resolution,
             smooth_only: false,
             denoise: rts.denoise,
@@ -611,6 +612,7 @@ impl Renderer3d {
             shadows,
             reflections: hybrid.is_some_and(|h| h.reflections.is_some()),
             ao: hybrid.is_some_and(|h| h.ao.is_some()),
+            bounce_light: hybrid.is_some_and(|h| h.bounce.is_some()),
             path_tracing: path,
             denoise: (hybrid.is_some() || path) && rts.denoise,
             trace_size: match (hybrid, path) {

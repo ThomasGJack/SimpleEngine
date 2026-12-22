@@ -33,8 +33,13 @@ pub(crate) const MAX_LAMPS: usize = 256;
 /// Rugosité sous laquelle un reflet montre des détails : tracé à pleine résolution, même quand le
 /// reste est à mi-résolution.
 const SMOOTH: f32 = 0.4;
+/// Plus grand rapport entre les rebonds d'un pixel et ceux des sondes : au-delà, le point est presque
+/// noir pour elles et le rapport ne dit plus rien.
+const BOUNCE_MAX: f32 = 32.0;
 /// Tranches d'uniformes : 1 temporelle + 4 passes à trous au plus.
 const DENOISE_SLOTS: u64 = 5;
+/// Passes à trous des rebonds : ils demandent un filtre plus large que les reflets et l'occlusion.
+const BOUNCE_PASSES: u64 = 4;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -71,6 +76,8 @@ struct DenoiseParams {
 pub(crate) struct HybridRequest {
     pub reflections: bool,
     pub ao: bool,
+    /// Lumière des rebonds par pixel, à la place de celle des sondes de Lueur.
+    pub bounce: bool,
     pub half_resolution: bool,
     /// Reflets des seules surfaces lisses ([`SMOOTH`]).
     pub smooth_only: bool,
@@ -122,6 +129,7 @@ pub(crate) struct GBuffer<'a> {
     pub normal: &'a wgpu::TextureView,
     pub hdr: &'a wgpu::TextureView,
     pub specular: &'a wgpu::TextureView,
+    pub indirect: &'a wgpu::TextureView,
     /// Vitesse des objets (phase 124), si l'image précédente est connue.
     pub velocity: Option<&'a wgpu::TextureView>,
     pub size: (u32, u32),
@@ -144,6 +152,8 @@ pub(crate) struct RayScene<'a> {
 pub(crate) struct HybridOutput {
     pub reflections: Option<wgpu::TextureView>,
     pub ao: Option<wgpu::TextureView>,
+    /// Lumière des rebonds, en proportion de celle des sondes que contient l'image.
+    pub bounce: Option<wgpu::TextureView>,
     pub meta: wgpu::TextureView,
     pub half: bool,
     /// À mi-résolution : reflets des surfaces lisses, à pleine résolution.
@@ -165,6 +175,8 @@ pub struct RayTracingStats {
     pub reflections: bool,
     /// Occlusion ambiante ray tracée.
     pub ao: bool,
+    /// Lumière des rebonds calculée pour chaque pixel.
+    pub bounce_light: bool,
     /// Image entière en path tracing.
     pub path_tracing: bool,
     /// Débruitage actif.
@@ -193,6 +205,7 @@ struct Targets {
     size: (u32, u32),
     half: bool,
     path: bool,
+    bounce: bool,
     raw_refl: wgpu::TextureView,
     raw_ao: wgpu::TextureView,
     hist_refl: [wgpu::TextureView; 2],
@@ -200,6 +213,12 @@ struct Targets {
     meta: [wgpu::TextureView; 2],
     tmp_refl: [wgpu::TextureView; 2],
     tmp_ao: [wgpu::TextureView; 2],
+    /// Rebonds : tirage, historique, étapes du filtre.
+    raw_bounce: wgpu::TextureView,
+    /// Rebonds lus dans les sondes par le shader des surfaces.
+    probes: wgpu::TextureView,
+    hist_bounce: [wgpu::TextureView; 2],
+    tmp_bounce: [wgpu::TextureView; 2],
     accum: [wgpu::TextureView; 2],
 }
 
@@ -230,13 +249,21 @@ pub(super) fn storage_texture(
 }
 
 impl Targets {
-    fn new(device: &wgpu::Device, size: (u32, u32), half: bool, path: bool) -> Self {
+    fn new(device: &wgpu::Device, size: (u32, u32), half: bool, path: bool, bounce: bool) -> Self {
         let t = |label: &str| storage_texture(device, label, size, RT_FORMAT);
+        let b = |label: &str| {
+            storage_texture(device, label, if bounce { size } else { (1, 1) }, RT_FORMAT)
+        };
         let accum_size = if path { size } else { (1, 1) };
         Self {
             size,
             half,
             path,
+            bounce,
+            probes: b("se_render.rt_probes"),
+            raw_bounce: b("se_render.rt_bounce_raw"),
+            hist_bounce: [b("se_render.rt_bounce_a"), b("se_render.rt_bounce_b")],
+            tmp_bounce: [b("se_render.rt_bounce_t0"), b("se_render.rt_bounce_t1")],
             raw_refl: t("se_render.rt_refl_raw"),
             raw_ao: t("se_render.rt_ao_raw"),
             hist_refl: [t("se_render.rt_refl_a"), t("se_render.rt_refl_b")],
@@ -316,15 +343,22 @@ pub(crate) fn smooth_source() -> String {
     format!("const SMOOTH: f32 = {SMOOTH:?};")
 }
 
+fn bounce_max_source() -> String {
+    format!("const BOUNCE_MAX: f32 = {BOUNCE_MAX:?};")
+}
+
 /// Source WGSL du débruitage.
 fn denoise_source() -> String {
-    include_str!("denoise.wgsl").replacen("//#smooth", &smooth_source(), 1)
+    include_str!("denoise.wgsl")
+        .replacen("//#smooth", &smooth_source(), 1)
+        .replacen("//#bounce_max", &bounce_max_source(), 1)
 }
 
 /// Source WGSL de la passe de tracé selon la lecture des sommets touchés.
 pub(crate) fn hybrid_source(vertex_return: bool) -> String {
     let src = &include_str!("hybrid.wgsl")
         .replacen("//#smooth", &smooth_source(), 1)
+        .replacen("//#bounce_max", &bounce_max_source(), 1)
         .replacen("//#falloff", brdf::FALLOFF_WGSL, 1)
         .replacen("//#lamp", LAMP_WGSL, 1)
         .replacen("//#transmission", super::TRANSMISSION_WGSL, 1)
@@ -405,6 +439,8 @@ pub(crate) struct HybridTracer {
     glass: wgpu::ComputePipeline,
     glass_layout: wgpu::BindGroupLayout,
     glass_params: wgpu::Buffer,
+    /// Sortie des rebonds quand personne ne les demande.
+    unused: [wgpu::TextureView; 2],
     denoise_layout: wgpu::BindGroupLayout,
     temporal: wgpu::ComputePipeline,
     atrous: wgpu::ComputePipeline,
@@ -474,6 +510,9 @@ impl HybridTracer {
                 read_buffer(8),
                 read_buffer(9),
                 tex(10),
+                storage(12, RT_FORMAT),
+                tex(20),
+                storage(21, RT_FORMAT),
             ]
             .into_iter()
             .chain(lueur::pbr_layout_entries(wgpu::ShaderStages::COMPUTE))
@@ -536,6 +575,10 @@ impl HybridTracer {
                 storage(9, RT_FORMAT),
                 storage(10, RT_FORMAT),
                 tex(11),
+                tex(12),
+                tex(13),
+                storage(14, RT_FORMAT),
+                tex(15),
             ],
         });
         let temporal = compute(
@@ -602,6 +645,8 @@ impl HybridTracer {
             glass,
             glass_layout,
             glass_params: Stage::new(device).params,
+            unused: ["se_render.rt_unused_a", "se_render.rt_unused_b"]
+                .map(|label| storage_texture(device, label, (1, 1), RT_FORMAT)),
             denoise_layout,
             temporal,
             atrous,
@@ -636,14 +681,18 @@ impl HybridTracer {
         self.path_state = None;
     }
 
-    fn ensure(&mut self, device: &wgpu::Device, size: (u32, u32), half: bool, path: bool) {
-        if self
-            .stage
-            .targets
-            .as_ref()
-            .is_none_or(|t| t.size != size || t.half != half || t.path != path)
-        {
-            self.stage.targets = Some(Targets::new(device, size, half, path));
+    fn ensure(
+        &mut self,
+        device: &wgpu::Device,
+        size: (u32, u32),
+        half: bool,
+        path: bool,
+        bounce: bool,
+    ) {
+        if self.stage.targets.as_ref().is_none_or(|t| {
+            t.size != size || t.half != half || t.path != path || t.bounce != bounce
+        }) {
+            self.stage.targets = Some(Targets::new(device, size, half, path, bounce));
             self.stage.prev_view_proj = None;
             self.path_state = None;
         }
@@ -682,8 +731,8 @@ impl HybridTracer {
         scene: &RayScene<'_>,
         g: &GBuffer<'_>,
         params: &wgpu::Buffer,
-        // Reflets et occlusion écrits.
-        [refl, ao]: [&wgpu::TextureView; 2],
+        // Reflets, occlusion et rebonds écrits.
+        [refl, ao, bounce, probes]: [&wgpu::TextureView; 4],
     ) -> wgpu::BindGroup {
         let mut entries = vec![
             wgpu::BindGroupEntry {
@@ -716,6 +765,9 @@ impl HybridTracer {
                 resource: scene.sky.as_entire_binding(),
             },
             view_entry(10, g.specular),
+            view_entry(12, bounce),
+            view_entry(20, g.indirect),
+            view_entry(21, probes),
         ];
         entries.extend(scene.lueur.entries());
         device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -730,11 +782,20 @@ impl HybridTracer {
         &self,
         device: &wgpu::Device,
         g: &GBuffer<'_>,
-        inputs: [&wgpu::TextureView; 5],
-        outputs: [&wgpu::TextureView; 3],
+        probes: &wgpu::TextureView,
+        inputs: [&wgpu::TextureView; 7],
+        outputs: [&wgpu::TextureView; 4],
     ) -> wgpu::BindGroup {
-        let [refl_in, ao_in, refl_hist, ao_hist, meta_hist] = inputs;
-        let [refl_out, ao_out, meta_out] = outputs;
+        let [
+            refl_in,
+            ao_in,
+            bounce_in,
+            refl_hist,
+            ao_hist,
+            bounce_hist,
+            meta_hist,
+        ] = inputs;
+        let [refl_out, ao_out, bounce_out, meta_out] = outputs;
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("se_render.rt_denoise_group"),
             layout: &self.denoise_layout,
@@ -758,6 +819,10 @@ impl HybridTracer {
                 view_entry(9, ao_out),
                 view_entry(10, meta_out),
                 view_entry(11, g.velocity.unwrap_or(g.depth)),
+                view_entry(12, bounce_in),
+                view_entry(13, bounce_hist),
+                view_entry(14, bounce_out),
+                view_entry(15, probes),
             ],
         })
     }
@@ -807,6 +872,8 @@ impl HybridTracer {
         let zoom = f.steady_view_proj.row(1).truncate().length().max(1e-4);
         let texel = 2.0 / (zoom * t.size.1 as f32);
         let mut data = vec![0u8; (DENOISE_SLOT * DENOISE_SLOTS) as usize];
+        // Sans débruitage, seule l'étape temporelle tourne.
+        let last = if accumulate { BOUNCE_PASSES } else { 0 };
         for slot in 0..DENOISE_SLOTS {
             let step = if slot == 0 {
                 0.0
@@ -827,7 +894,10 @@ impl HybridTracer {
                     t.size.0,
                     t.size.1,
                     if t.half { 2 } else { 1 },
-                    u32::from(reset) | (u32::from(still && accumulate) << 1),
+                    u32::from(reset)
+                        | (u32::from(still && accumulate) << 1)
+                        | (u32::from(t.bounce) << 2)
+                        | (u32::from(t.bounce && slot == last) << 3),
                 ],
                 tune: [step, max_refl, max_ao, if path { 1.0 } else { 0.0 }],
                 full: [
@@ -871,6 +941,7 @@ impl HybridTracer {
             std::mem::swap(&mut self.stage, &mut self.smooth);
             let sharp = HybridRequest {
                 ao: false,
+                bounce: false,
                 half_resolution: false,
                 smooth_only: true,
                 ..*req
@@ -926,7 +997,7 @@ impl HybridTracer {
                 scene,
                 g,
                 &self.glass_params,
-                [seen, glass.none()],
+                [seen, glass.none(), &self.unused[0], &self.unused[1]],
             ),
             gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("se_render.rt_glass_group"),
@@ -955,7 +1026,7 @@ impl HybridTracer {
         f: &RtFrame,
         req: &HybridRequest,
     ) -> Option<HybridOutput> {
-        if !(req.reflections || req.ao) {
+        if !(req.reflections || req.ao || req.bounce) {
             return None;
         }
         let device = &gpu.device;
@@ -964,14 +1035,15 @@ impl HybridTracer {
         } else {
             (g.size.0.max(1), g.size.1.max(1))
         };
-        self.ensure(device, size, req.half_resolution, false);
+        self.ensure(device, size, req.half_resolution, false, req.bounce);
         self.path_state = None;
         self.frame = self.frame.wrapping_add(1);
         let flags = u32::from(req.reflections)
             | (u32::from(req.ao) << 1)
             | (u32::from(req.half_resolution) << 2)
             | (u32::from(req.smooth_only) << 3)
-            | (u32::from(req.half_resolution) << 4);
+            | (u32::from(req.half_resolution) << 4)
+            | (u32::from(req.bounce) << 5);
         self.write_lamps(gpu, scene.lamps);
         let params = self.trace_params(
             f,
@@ -998,7 +1070,7 @@ impl HybridTracer {
             scene,
             g,
             &self.stage.params,
-            [&t.raw_refl, &t.raw_ao],
+            [&t.raw_refl, &t.raw_ao, &t.raw_bounce, &t.probes],
         );
         Self::dispatch(encoder, &self.hybrid, &trace, None, size);
 
@@ -1018,25 +1090,40 @@ impl HybridTracer {
         let temporal = self.denoise_group(
             device,
             g,
+            &t.probes,
             [
                 &t.raw_refl,
                 &t.raw_ao,
+                &t.raw_bounce,
                 &t.hist_refl[prev],
                 &t.hist_ao[prev],
+                &t.hist_bounce[prev],
                 &t.meta[prev],
             ],
-            [&t.hist_refl[cur], &t.hist_ao[cur], &t.meta[cur]],
+            [
+                &t.hist_refl[cur],
+                &t.hist_ao[cur],
+                &t.hist_bounce[cur],
+                &t.meta[cur],
+            ],
         );
         Self::dispatch(encoder, &self.temporal, &temporal, Some(0), size);
         let (mut refl, mut ao) = (t.hist_refl[cur].clone(), t.hist_ao[cur].clone());
+        let mut bounce = t.hist_bounce[cur].clone();
         if req.denoise {
             let mut ping = 0;
-            for pass in 1..=3u64 {
+            for pass in 1..=if req.bounce { BOUNCE_PASSES } else { 3 } {
                 let group = self.denoise_group(
                     device,
                     g,
-                    [&refl, &ao, &refl, &ao, &t.meta[cur]],
-                    [&t.tmp_refl[ping], &t.tmp_ao[ping], &t.meta[prev]],
+                    &t.probes,
+                    [&refl, &ao, &bounce, &refl, &ao, &bounce, &t.meta[cur]],
+                    [
+                        &t.tmp_refl[ping],
+                        &t.tmp_ao[ping],
+                        &t.tmp_bounce[ping],
+                        &t.meta[prev],
+                    ],
                 );
                 Self::dispatch(
                     encoder,
@@ -1047,12 +1134,14 @@ impl HybridTracer {
                 );
                 refl = t.tmp_refl[ping].clone();
                 ao = t.tmp_ao[ping].clone();
+                bounce = t.tmp_bounce[ping].clone();
                 ping = 1 - ping;
             }
         }
         let out = HybridOutput {
             reflections: req.reflections.then_some(refl),
             ao: req.ao.then_some(ao),
+            bounce: req.bounce.then_some(bounce),
             meta: t.meta[cur].clone(),
             half: req.half_resolution,
             smooth: None,
@@ -1077,7 +1166,7 @@ impl HybridTracer {
     ) -> bool {
         let device = &gpu.device;
         let size = (g.size.0.max(1), g.size.1.max(1));
-        self.ensure(device, size, false, true);
+        self.ensure(device, size, false, true, false);
         self.stage.prev_view_proj = None;
         let key = hash_view(
             f.view_proj,
@@ -1124,8 +1213,22 @@ impl HybridTracer {
                 let group = self.denoise_group(
                     device,
                     g,
-                    [&shown, &t.raw_ao, &shown, &t.raw_ao, &t.meta[0]],
-                    [&t.tmp_refl[ping], &t.tmp_ao[ping], &t.meta[1]],
+                    &t.probes,
+                    [
+                        &shown,
+                        &t.raw_ao,
+                        &t.raw_bounce,
+                        &shown,
+                        &t.raw_ao,
+                        &t.raw_bounce,
+                        &t.meta[0],
+                    ],
+                    [
+                        &t.tmp_refl[ping],
+                        &t.tmp_ao[ping],
+                        &t.tmp_bounce[ping],
+                        &t.meta[1],
+                    ],
                 );
                 Self::dispatch(
                     encoder,

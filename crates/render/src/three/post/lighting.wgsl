@@ -4,7 +4,7 @@
 // Phase 104 : avec le ray tracing, aux1 = AO tracée, aux2 = reflets tracés (prémultipliés par
 // la part touchée), aux3 = profondeur de vue des pixels tracés (remontée bilatérale depuis la
 // mi-résolution). Drapeaux dans post.extra.w : 1 reflets, 2 AO, 4 mi-résolution,
-// 8 reflets des surfaces lisses à part, à pleine résolution.
+// 8 reflets des surfaces lisses à part, à pleine résolution, 16 lumière des rebonds.
 
 fn rt_flag(bit: u32) -> bool {
     return (u32(post.extra.w) & bit) != 0u;
@@ -261,7 +261,13 @@ fn fs_lighting(in: FsIn) -> @location(0) vec4<f32> {
     if shaded {
         // Occlusion du reflet déduite de l'ambiante (Lagarde et de Rousiers, 2014).
         open = clamp(pow(n_dot_v + ao, exp2(-16.0 * nr.w - 1.0)) - 1.0 + ao, 0.0, 1.0);
-        color -= indirect.rgb * (1.0 - ao) + specular * indirect.a * (1.0 - open);
+        // Rebonds calculés pour ce pixel : ils remplacent ceux des sondes, ombres comprises.
+        var kept = vec3<f32>(ao);
+        if rt_flag(16u) {
+            let bounce = rt_fetch(bounce_tex, in.uv, z, n_world, true);
+            kept = select(kept, bounce.rgb, bounce.a > 0.5);
+        }
+        color += indirect.rgb * (kept - 1.0) - specular * indirect.a * (1.0 - open);
     }
     if shaded && post.light.w > 0.5 {
         // Part du soleil dans la couleur de la surface, rangée dans la longueur de la normale :

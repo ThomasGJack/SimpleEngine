@@ -16,7 +16,7 @@ struct Params {
     // Lumière ambiante sans Lueur.
     ambient: vec4<f32>,
     // Taille de la sortie (l, h), numéro d'image, drapeaux (1 reflets, 2 AO, 4 mi-résolution,
-    // 8 reflets des seules surfaces lisses, 16 reflets des autres).
+    // 8 reflets des seules surfaces lisses, 16 reflets des autres, 32 lumière des rebonds).
     opts: vec4<u32>,
     // x : portée AO (m), y : rugosité max des reflets, z : rayons AO,
     // w : écart d'un modèle simplifié affiché, en part de la distance.
@@ -46,6 +46,12 @@ struct HitMaterial {
 @group(0) @binding(8) var<storage, read> lamps: array<vec4<f32>>;
 @group(0) @binding(9) var<storage, read> sky_table: array<vec4<f32>>;
 @group(0) @binding(10) var specular_tex: texture_2d<f32>;
+// Lumière indirecte comprise dans l'image.
+@group(0) @binding(20) var indirect_tex: texture_2d<f32>;
+// Lumière des rebonds reçue par le pixel (éclairement / π) ; a : 1 si elle est connue.
+@group(0) @binding(12) var bounce_out: texture_storage_2d<rgba16float, write>;
+// La même, telle que le shader de la surface l'a lue dans les sondes de Lueur.
+@group(0) @binding(21) var probes_out: texture_storage_2d<rgba16float, write>;
 
 const PI: f32 = 3.14159265;
 // Portée d'un reflet (m).
@@ -174,8 +180,10 @@ fn basis(n: vec3<f32>) -> mat3x3<f32> {
 }
 
 fn cosine_dir(n: vec3<f32>) -> vec3<f32> {
-    let r1 = rand();
-    let r2 = rand();
+    return cosine_at(n, rand(), rand());
+}
+
+fn cosine_at(n: vec3<f32>, r1: f32, r2: f32) -> vec3<f32> {
     let phi = 6.2831853 * r1;
     let r = sqrt(r2);
     let local = vec3<f32>(r * cos(phi), r * sin(phi), sqrt(1.0 - r2));
@@ -309,6 +317,53 @@ fn shade(p: vec3<f32>, dir: vec3<f32>, hit: Hit) -> vec3<f32> {
     return c;
 }
 
+//#bounce_max
+
+struct Bounce {
+    light: vec3<f32>,
+    probes: vec3<f32>,
+    // Part des rayons sans obstacle proche (occlusion ambiante).
+    open: f32,
+};
+
+// Lumière qui arrive au pixel après un rebond ou plus. Les sondes de Lueur sont à un mètre l'une de
+// l'autre : lues sur place, elles laissent des taches et ignorent les petits objets. Ici, chaque
+// pixel regarde lui-même la scène, et les sondes ne servent qu'aux rebonds suivants.
+fn bounced(p: vec3<f32>, origin: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rays: u32, offset: vec2<f32>) -> Bounce {
+    var out: Bounce;
+    var sum = vec3<f32>(0.0);
+    // Suite de Roberts, décalée au hasard d'un pixel à l'autre : les tirages d'un pixel se
+    // répartissent au lieu de se regrouper.
+    let first = (params.opts.z * rays) & 0xffffu;
+    for (var i = 0u; i < rays; i++) {
+        let k = f32(first + i);
+        let d = cosine_at(n, fract(offset.x + k * 0.754877666), fract(offset.y + k * 0.569840291));
+        let hit = trace(origin, d, FAR);
+        if !hit.found {
+            sum += sky(d);
+            out.open += 1.0 / f32(rays);
+            continue;
+        }
+        if hit.t > params.tune.x * (0.35 + 0.65 * rand()) {
+            out.open += 1.0 / f32(rays);
+        }
+        // Émission négative : surface d'une lampe, dont la lumière est déjà calculée à part.
+        let e = hit.material.emission;
+        if min(e.r, min(e.g, e.b)) >= 0.0 {
+            sum += matte(origin + d * hit.t, hit.normal, hit.material);
+        }
+    }
+    // Même lecture que le shader de la surface (`indirect_light`), qui a mis cette lumière dans
+    // l'image.
+    let read = lueur_received(p, n, v);
+    out.probes = params.ambient.rgb * (0.75 + 0.25 * n.y);
+    if read.a > 0.0 {
+        out.probes = read.rgb * lueur.settings.w / PI;
+    }
+    out.light = min(sum / f32(rays), vec3<f32>(1000.0));
+    return out;
+}
+
 // Pixel du G-buffer lu pour un pixel de sortie (coin du bloc 2×2 à mi-résolution).
 fn source_pixel(id: vec2<u32>) -> vec2<u32> {
     let scale = select(1u, 2u, (params.opts.w & 4u) != 0u);
@@ -326,6 +381,7 @@ fn cs_hybrid(@builtin(global_invocation_id) id: vec3<u32>) {
     if depth >= 1.0 {
         textureStore(refl_out, vec2<i32>(id.xy), vec4<f32>(0.0));
         textureStore(ao_out, vec2<i32>(id.xy), vec4<f32>(1.0));
+        textureStore(bounce_out, vec2<i32>(id.xy), vec4<f32>(0.0));
         return;
     }
     init_seed(id.xy, 17u);
@@ -343,9 +399,22 @@ fn cs_hybrid(@builtin(global_invocation_id) id: vec3<u32>) {
 
     // Occlusion (r) et distance du point vu dans le reflet (g, 0 : aucun reflet).
     var ao = vec2<f32>(1.0, 0.0);
-    // Occlusion ambiante : rayons cosinus courts, arrêt au premier obstacle.
-    if (params.opts.w & 2u) != 0u {
-        let count = max(u32(params.tune.z), 1u) * max(params.full.w, 1u);
+    let count = max(u32(params.tune.z), 1u) * max(params.full.w, 1u);
+    // Seuls les objets dessinés par le shader commun disent quelle part de leur couleur vient des
+    // sondes ; l'herbe et les décors en masse gardent l'occlusion.
+    let known = (lueur.frame.y & 1u) != 0u && textureLoad(specular_tex, vec2<i32>(src), 0).a > 0.0;
+    var bounce = vec4<f32>(0.0);
+    if (params.opts.w & 32u) != 0u && known {
+        seed = (id.x * 1973u + id.y * 9277u) | 1u;
+        rand();
+        let offset = vec2<f32>(rand(), rand());
+        init_seed(id.xy, 17u);
+        let b = bounced(p, origin, n, v, count, offset);
+        ao.x = b.open;
+        bounce = vec4<f32>(b.light, 1.0);
+        textureStore(probes_out, vec2<i32>(id.xy), vec4<f32>(b.probes, 1.0));
+    } else if (params.opts.w & 2u) != 0u {
+        // Occlusion ambiante : rayons cosinus courts, arrêt au premier obstacle.
         var open = 0.0;
         for (var i = 0u; i < count; i++) {
             let d = cosine_dir(n);
@@ -391,6 +460,7 @@ fn cs_hybrid(@builtin(global_invocation_id) id: vec3<u32>) {
         textureStore(refl_out, vec2<i32>(id.xy), out);
     }
     textureStore(ao_out, vec2<i32>(id.xy), vec4<f32>(ao, 0.0, 0.0));
+    textureStore(bounce_out, vec2<i32>(id.xy), bounce);
 }
 
 // Vitre la plus proche : profondeur, puis normale tournée vers la caméra et rugosité.
@@ -436,6 +506,20 @@ fn cs_glass(@builtin(global_invocation_id) id: vec3<u32>) {
     textureStore(refl_out, at, vec4<f32>(min(radiance, vec3<f32>(64.0)), dist));
 }
 
+// L'image contient des rebonds approchés (`lueur_ambient`) : ce qu'il faut leur ajouter pour un
+// point vu dans un reflet.
+fn corrected(p: vec3<f32>, n: vec3<f32>, pixel: vec2<i32>) -> vec3<f32> {
+    if (lueur.frame.y & 129u) != 129u || textureLoad(specular_tex, pixel, 0).a <= 0.0 {
+        return vec3<f32>(0.0);
+    }
+    let rough = lueur_ambient(p, n);
+    let better = lueur_irradiance(p, n, n, -1.0);
+    if rough.a <= 0.0 || better.a <= 0.0 {
+        return vec3<f32>(0.0);
+    }
+    return textureLoad(indirect_tex, pixel, 0).rgb * (min(better.rgb / rough.rgb, vec3<f32>(BOUNCE_MAX)) - 1.0);
+}
+
 // Couleur du point touché `hp`.
 fn seen_or_shaded(hp: vec3<f32>, d: vec3<f32>, hit: Hit, full: vec2<f32>) -> vec3<f32> {
     let clip = params.view_proj * vec4<f32>(hp, 1.0);
@@ -449,7 +533,7 @@ fn seen_or_shaded(hp: vec3<f32>, d: vec3<f32>, hit: Hit, full: vec2<f32>) -> vec
             // Le point touché est bien celui que la caméra voit (pas caché), et sa couleur ne
             // dépend pas de l'endroit d'où on le regarde (ni métal ni reflet rasant).
             if sd < 1.0 && max(s.r, max(s.g, s.b)) < 0.15 && distance(world_at(suv, sd), hp) < 0.05 + 0.02 * hit.t {
-                return textureLoad(hdr_tex, sp, 0).rgb;
+                return textureLoad(hdr_tex, sp, 0).rgb + corrected(hp, normalize(textureLoad(normal_tex, sp, 0).xyz), sp);
             }
         }
     }

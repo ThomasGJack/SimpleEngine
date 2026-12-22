@@ -567,7 +567,7 @@ impl PostProcessor {
             },
             tex_entry(3, false),
         ];
-        entries.extend((4..=11).map(|b| tex_entry(b, true)));
+        entries.extend((4..=12).map(|b| tex_entry(b, true)));
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.post_layout"),
             entries: &entries,
@@ -937,6 +937,13 @@ impl PostProcessor {
                         .and_then(|rt| rt.smooth.as_ref())
                         .unwrap_or(&self.dummy),
                 ),
+                tex(
+                    12,
+                    self.rt
+                        .as_ref()
+                        .and_then(|rt| rt.bounce.as_ref())
+                        .unwrap_or(&self.dummy),
+                ),
             ],
         })
     }
@@ -985,10 +992,12 @@ impl PostProcessor {
         let rt_refl = self.rt.as_ref().is_some_and(|r| r.reflections.is_some());
         let rt_half = self.rt.as_ref().is_some_and(|r| r.half);
         let rt_smooth = self.rt.as_ref().is_some_and(|r| r.smooth.is_some());
+        let rt_bounce = self.rt.as_ref().is_some_and(|r| r.bounce.is_some());
         let rt_flags = (u32::from(rt_refl)
             | (u32::from(rt_ao) << 1)
             | (u32::from(rt_half) << 2)
-            | (u32::from(rt_smooth) << 3)) as f32;
+            | (u32::from(rt_smooth) << 3)
+            | (u32::from(rt_bounce) << 4)) as f32;
         let view_proj = f.proj * f.view;
         let prev = self.prev_view_proj.unwrap_or(view_proj);
         let m = |m: Mat4| m.to_cols_array_2d();
@@ -1154,6 +1163,7 @@ impl PostProcessor {
             normal: &t.normal,
             hdr: &t.hdr[0],
             specular: &t.specular,
+            indirect: &t.indirect,
             velocity: t
                 .velocity
                 .as_ref()

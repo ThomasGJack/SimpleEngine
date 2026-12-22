@@ -384,6 +384,8 @@ overrides!(
         ao_radius: f32,
         /// Rayons d'occlusion par pixel (1 à 8).
         ao_samples: u32,
+        /// Lumière des rebonds calculée pour chaque pixel (avec Lueur).
+        bounce_light: bool,
         /// Reflets et occlusion à mi-résolution.
         half_resolution: bool,
         /// Débruitage temporel + spatial.

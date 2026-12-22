@@ -1161,18 +1161,6 @@ fn mapped_point_lights(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: Brdf
     return total;
 }
 
-// Irradiance de Lueur reçue au point donné (a : confiance).
-fn lueur_received(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>) -> vec4<f32> {
-    // Surfaces de la scène : irradiance du cache monde (8 voxels). Objets sans champ
-    // (personnages, loin des surfaces) : sondes du cache de radiance.
-    var li = lueur_surface_irradiance(world_pos, n);
-    if li.a < 0.25 {
-        let probes = lueur_irradiance(world_pos, n, normalize(n * 0.6 + v * 0.4), -1.0);
-        li = vec4<f32>(mix(probes.rgb, li.rgb, li.a * 4.0), probes.a);
-    }
-    return li;
-}
-
 // Profondeur d'un habitacle ou d'une petite pièce (m).
 const GLASS_ROOM: f32 = 3.0;
 
