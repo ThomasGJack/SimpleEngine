@@ -178,7 +178,7 @@ fn parse_number<T: std::str::FromStr>(flag: &str, value: Option<String>) -> Resu
 impl Options {
     fn parse() -> Result<Self> {
         let mut options = Self {
-            scene: PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            scene: PathBuf::from(client::SOURCE_DIR)
                 .join("../../assets/scenes/sprites_1000.sescene"),
             assets: None,
             headless: false,
