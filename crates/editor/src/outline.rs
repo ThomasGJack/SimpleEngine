@@ -4,6 +4,8 @@
 //! entité apparaît, disparaît, change de nom ou de parent : une scène de 100 000 objets ne coûte
 //! presque rien tant que sa liste ne bouge pas.
 
+use std::collections::BTreeSet;
+
 use bevy_ecs::entity::Entity;
 use bevy_ecs::prelude::{Added, Changed, Or, Query, With};
 use bevy_ecs::system::SystemState;
@@ -19,6 +21,8 @@ pub struct Row {
     pub entity: Entity,
     /// Profondeur dans l'arbre.
     pub depth: usize,
+    /// Porte des enfants.
+    pub parent: bool,
 }
 
 type Watch = SystemState<(
@@ -36,6 +40,9 @@ pub struct Outline {
     rows: Vec<Row>,
     revision: u64,
     filter: String,
+    /// Objets repliés, et l'arbre sans leurs enfants.
+    folded: BTreeSet<EntityId>,
+    unfolded: Option<(u64, Vec<Row>)>,
     /// Révision et lignes du dernier filtre.
     filtered: Option<(u64, Vec<Row>)>,
 }
@@ -75,25 +82,71 @@ impl Outline {
         self.revision
     }
 
-    /// Lignes dont le nom contient `filter` (sans tenir compte des majuscules), à plat ; tout
-    /// l'arbre si `filter` est vide.
+    /// `id` est replié : ses enfants sont cachés.
+    #[must_use]
+    pub fn is_folded(&self, id: EntityId) -> bool {
+        self.folded.contains(&id)
+    }
+
+    /// Replie ou déplie `id`.
+    pub fn fold(&mut self, id: EntityId, folded: bool) {
+        let changed = if folded {
+            self.folded.insert(id)
+        } else {
+            self.folded.remove(&id)
+        };
+        if changed {
+            self.unfolded = None;
+        }
+    }
+
+    /// Déplie tout ce qui cache `entity`.
+    pub fn reveal(&mut self, world: &World, mut entity: Entity) {
+        while let Some(parent) = se_ecs::parent_of(world, entity) {
+            if let Some(id) = world.get::<EntityId>(parent) {
+                self.fold(*id, false);
+            }
+            entity = parent;
+        }
+    }
+
+    /// Lignes dont le nom contient chaque mot de `filter` (sans tenir compte des majuscules ni
+    /// des accents), à plat ; tout l'arbre, sauf les branches repliées, si `filter` est vide.
     pub fn filtered(&mut self, world: &World, filter: &str) -> &[Row] {
         if filter.is_empty() {
-            return &self.rows;
+            if self.folded.is_empty() {
+                return &self.rows;
+            }
+            if self.unfolded.as_ref().is_none_or(|u| u.0 != self.revision) {
+                let mut hidden_below = usize::MAX;
+                let mut rows = Vec::with_capacity(self.rows.len());
+                for row in &self.rows {
+                    if row.depth > hidden_below {
+                        continue;
+                    }
+                    hidden_below = if self.folded.contains(&row.id) {
+                        row.depth
+                    } else {
+                        usize::MAX
+                    };
+                    rows.push(*row);
+                }
+                self.unfolded = Some((self.revision, rows));
+            }
+            return self.unfolded.as_ref().map_or(&[], |u| &u.1);
         }
         if self.filter != filter {
             filter.clone_into(&mut self.filter);
             self.filtered = None;
         }
         if self.filtered.as_ref().is_none_or(|f| f.0 != self.revision) {
-            let wanted = filter.to_lowercase();
             let mut rows: Vec<Row> = self
                 .rows
                 .iter()
                 .filter(|row| {
                     world
                         .get::<Name>(row.entity)
-                        .is_some_and(|n| n.0.to_lowercase().contains(&wanted))
+                        .is_some_and(|n| crate::placing::matches(&n.0, filter))
                 })
                 .map(|row| Row { depth: 0, ..*row })
                 .collect();
@@ -117,14 +170,15 @@ fn tree(world: &mut World) -> Vec<Row> {
         }
         stack.push((entity, 0));
         while let Some((entity, depth)) = stack.pop() {
+            let children = se_ecs::children_of(world, entity);
             if let Some(id) = world.get::<EntityId>(entity) {
                 rows.push(Row {
                     id: *id,
                     entity,
                     depth,
+                    parent: !children.is_empty(),
                 });
             }
-            let children = se_ecs::children_of(world, entity);
             stack.extend(children.into_iter().rev().map(|c| (c, depth + 1)));
         }
     }

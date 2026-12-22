@@ -407,7 +407,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 *(Les gestes de base pour construire une scène, des tests et le mobile.)*
 
-### [ ] Phase 145 — Construire vite
+### [x] Phase 145 — Construire vite
 - **Vague :** 2
 - **Livrables :** sélection multiple, grille et aimantation, glisser un asset dans la scène, arbre parent / enfant (phase 110), recherche.
 - **Validé si :** une pièce meublée de 50 objets se construit à la souris en moins de 10 minutes.

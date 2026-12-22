@@ -10,7 +10,7 @@ use bevy_ecs::entity::Entity;
 use client::capture::Capturer;
 use se_command::{
     Command, CommandError, CommandHistory, CommandOutput, CommandSource, EntityId, HistoryStacks,
-    IdAllocator, assign_ids, entity_by_id, existing_ids,
+    assign_ids, entity_by_id, existing_ids,
 };
 use se_core::{Engine, SceneOrder};
 use se_ecs::SerializedComponents;
@@ -82,6 +82,12 @@ pub struct EditorState {
     snapshot: Option<PlaySnapshot>,
     /// Entité sélectionnée.
     pub selected: Option<EntityId>,
+    /// Le reste d'une sélection multiple (voir [`EditorState::selection`]).
+    pub(crate) others: crate::selection::Others,
+    /// Aimantation des déplacements à la souris.
+    pub snap: crate::placing::Snap,
+    /// Formes des modèles posés (surfaces sous la souris).
+    pub(crate) shapes: crate::placing::Shapes,
     /// Cadrage demandé par l'IA (`focus_view`) : `Some(None)` = toute la scène.
     pub focus_request: Option<Option<EntityId>>,
     /// Console (moteur + scripts).
@@ -232,6 +238,9 @@ impl EditorState {
             run: RunState { paused: true },
             snapshot: None,
             selected: None,
+            others: crate::selection::Others::default(),
+            snap: crate::placing::Snap::default(),
+            shapes: crate::placing::Shapes::default(),
             focus_request: None,
             console: VecDeque::new(),
             script_log_seq: 0,
@@ -444,103 +453,10 @@ impl EditorState {
         }
     }
 
-    /// Duplique l'entité sélectionnée (décalée de 1 m à droite) et sélectionne la copie.
-    pub fn duplicate_selected(&mut self) {
-        let Some(id) = self.selected else {
-            self.say(Severity::Warn, "Dupliquer : aucune entité sélectionnée");
-            return;
-        };
-        let Some(entity) = self.entity(id) else {
-            return;
-        };
-        // Phase 110 : l'entité et tout ce qui y est attaché, parents d'abord.
-        let mut family = vec![entity];
-        family.extend(se_ecs::descendants_of(&self.engine.world, entity));
-        assign_ids(&mut self.engine.world, &self.engine.registry);
-        let mut alloc = self
-            .engine
-            .world
-            .get_resource::<IdAllocator>()
-            .copied()
-            .unwrap_or_default();
-        let mut copies = std::collections::BTreeMap::new();
-        let mut commands = Vec::with_capacity(family.len());
-        for (i, source) in family.into_iter().enumerate() {
-            let mut components = match self
-                .engine
-                .registry
-                .serialize_entity(&self.engine.world, source)
-            {
-                Ok(c) => c,
-                Err(e) => {
-                    self.say(Severity::Error, format!("Dupliquer : {e}"));
-                    return;
-                }
-            };
-            let copy = alloc.allocate();
-            if let Some(source) = self.engine.world.get::<EntityId>(source) {
-                copies.insert(source.0, copy);
-            }
-            if i == 0 {
-                if let Some(serde_json::Value::String(name)) = components.get_mut("Name") {
-                    name.push_str(" (copie)");
-                }
-                // Décalée d'un mètre : la position monde, ou locale si elle est attachée.
-                let translation = if components.contains_key(se_ecs::PARENT) {
-                    components
-                        .get_mut(se_ecs::PARENT)
-                        .and_then(|p| p.get_mut("local"))
-                } else if components.contains_key("Transform3d") {
-                    components.get_mut("Transform3d")
-                } else {
-                    components.get_mut("Transform")
-                };
-                if let Some(t) = translation
-                    .and_then(|t| t.get_mut("translation"))
-                    .and_then(|t| t.get_mut(0))
-                    && let Some(x) = t.as_f64()
-                {
-                    *t = serde_json::json!(x + 1.0);
-                }
-            } else if let Some(parent) = se_ecs::parent_id(&components) {
-                se_ecs::set_parent_id(&mut components, copies.get(&parent).map(|id| id.0));
-            }
-            commands.push(Command::CreateEntity {
-                id: Some(copy),
-                components,
-                scene_order: None,
-            });
-        }
-        let copy = copies.get(&id.0).copied();
-        if self
-            .execute(Command::Batch {
-                label: "dupliquer".to_owned(),
-                commands,
-            })
-            .is_some()
-        {
-            self.selected = copy;
-        }
-    }
-
-    /// Attache `child` à `parent` sans la déplacer, ou la détache (`None`). Annulable.
-    pub fn attach_entity(&mut self, child: EntityId, parent: Option<EntityId>) {
-        let attached = self
-            .entity(child)
-            .is_some_and(|e| self.engine.world.get::<se_ecs::Parent>(e).is_some());
-        let name = se_ecs::PARENT.to_owned();
-        match parent {
-            Some(parent) => {
-                self.execute(Command::SetComponent {
-                    id: child,
-                    name,
-                    value: serde_json::json!({ "id": parent.0 }),
-                });
-            }
-            None if attached => {
-                self.execute(Command::RemoveComponent { id: child, name });
-            }
-            None => {}
+    /// Déplie les branches qui cachent `entity` dans la Hiérarchie.
+    pub fn reveal(&mut self, entity: Option<Entity>) {
+        if let Some(entity) = entity {
+            self.outline.reveal(&self.engine.world, entity);
         }
     }
 
@@ -564,13 +480,6 @@ impl EditorState {
     pub fn hierarchy_len(&mut self, filter: &str) -> usize {
         self.outline.refresh(&mut self.engine.world);
         self.outline.filtered(&self.engine.world, filter).len()
-    }
-
-    /// Supprime l'entité sélectionnée.
-    pub fn delete_selected(&mut self) {
-        if let Some(id) = self.selected.take() {
-            self.execute(Command::DeleteEntity { id });
-        }
     }
 
     // ----- Scènes -----
@@ -1629,7 +1538,7 @@ mod tests {
         let e = s.entity(id).unwrap();
         let t = s.engine.world.get::<se_ecs::Transform3d>(e).unwrap();
         assert_eq!(t.translation, glam::Vec3::new(3.0, 0.0, 5.0));
-        assert_eq!(names(&mut s), ["caisse", "caisse (copie)"]);
+        assert_eq!(names(&mut s), ["caisse", "caisse 2"]);
         s.selected = None;
         s.duplicate_selected();
         assert_eq!(s.console.back().unwrap().severity, Severity::Warn);

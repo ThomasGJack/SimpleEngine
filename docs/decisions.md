@@ -850,3 +850,15 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Bouton « Build » en test | Le jeu copié est un exécutable déjà compilé | Le parcours vérifie l'archive et le dossier produits, pas dix minutes de compilation |
 | Scène « enregistrée » | Comparée à l'état de l'historique, pas au nombre de modifications | Tout annuler ramène vraiment à la scène du fichier |
 | Composants d'une entité | Ceux que le moteur remplit pendant la partie ne sont pas proposés à l'ajout | Ils n'ont pas de sens hors d'une partie ; MCP et Luau y ont toujours accès |
+
+## Construire vite (phase 145) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Meubles et murs | Calculés par le moteur (`@table`, `@mur`…), sans fichier ; origine au sol, face avant vers +Z | Disponibles dans tout projet dès sa création, sans licence à suivre ni téléchargement |
+| Aimant | Actif par défaut : grille de 0,25 m et angles de 15° ; Ctrl l'inverse le temps d'un geste | Une pièce est alignée sans réglage |
+| Poser un objet | Rayon contre les triangles des modèles, pas contre leur boîte ; l'objet se pose sur la surface visée (sol, table, mur) | Un livre va sur l'étagère visée, pas sur le dessus du meuble |
+| Copies | Numérotées (« chaise 2 ») | Lisible dans la hiérarchie et facile à nommer pour une IA |
+| Plusieurs objets réglés ensemble | Seul le champ modifié est recopié | Le reste des réglages de chaque objet est gardé |
+| Un geste | Une seule entrée d'historique, même pour 50 objets | Un Ctrl+Z annule ce que la personne vient de faire |
+| Validation | Parcours `piece-meublee` : 56 objets posés à la souris en 76 gestes. Le temps humain est estimé par la méthode KLM (temps moyens par geste publiés) : environ 5 minutes | Le parcours est rejoué en CI. C'est une estimation, pas un chronométrage avec une personne |

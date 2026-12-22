@@ -13,7 +13,7 @@
     {"key": "Ctrl+K"},
     {"type": "dupliquer"},
     {"key": "Entrée"},
-    {"expect": {"entity": "heros (copie)"}},
+    {"expect": {"entity": "heros 2"}},
     {"key": "Ctrl+Z"},
     {"expect": {"unsaved": false}}
   ]

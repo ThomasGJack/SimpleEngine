@@ -39,6 +39,7 @@ pub const FURNITURE: [(&str, &str, &str); 23] = [
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Mat {
     Oak,
+    Honey,
     Walnut,
     Paint,
     Plaster,
@@ -59,6 +60,7 @@ impl Mat {
         // Couleurs linéaires.
         let (name, rgb, roughness, metallic, emissive) = match self {
             Self::Oak => ("chêne", [0.38, 0.22, 0.10], 0.55, 0.0, [0.0; 3]),
+            Self::Honey => ("chêne miel", [0.33, 0.185, 0.082], 0.55, 0.0, [0.0; 3]),
             Self::Walnut => ("noyer", [0.12, 0.06, 0.03], 0.5, 0.0, [0.0; 3]),
             Self::Paint => ("peinture blanche", [0.76, 0.75, 0.71], 0.45, 0.0, [0.0; 3]),
             Self::Plaster => ("plâtre", [0.70, 0.67, 0.61], 0.95, 0.0, [0.0; 3]),
@@ -107,11 +109,10 @@ impl Kit {
         &mut self.parts[index].1
     }
 
-    /// Boîte posée à la hauteur `base.y`, centrée en x et z, aux arêtes adoucies.
+    /// Boîte posée à la hauteur `base.y`, centrée en x et z. Arêtes vives : un chanfrein de
+    /// quelques millimètres scintille dès qu'on s'éloigne.
     fn block(&mut self, mat: Mat, base: [f32; 3], size: [f32; 3]) -> &mut Self {
-        let size = Vec3::from(size);
-        let radius = (size.min_element() * 0.12).min(0.006);
-        self.soft(mat, base, size.to_array(), radius)
+        self.soft(mat, base, size, 0.0)
     }
 
     /// Boîte aux bords arrondis de `radius` mètres (coussins, matelas).
@@ -156,11 +157,11 @@ pub(super) fn furniture(name: &str) -> Option<ModelData> {
     let mut k = Kit::new();
     match name {
         "@sol" => {
-            // Lames de 20 cm, un joint sombre dessous.
-            k.block(Mat::Walnut, [0.0; 3], [4.0, 0.045, 4.0]);
+            // Lames de 20 cm, de deux tons.
             for i in 0..20 {
                 let x = -1.9 + 0.2 * i as f32;
-                k.block(Mat::Oak, [x, 0.0, 0.0], [0.198, 0.05, 4.0]);
+                let tone = if i % 2 == 0 { Mat::Oak } else { Mat::Honey };
+                k.block(tone, [x, 0.0, 0.0], [0.2, 0.05, 4.0]);
             }
         }
         "@mur" => {
@@ -192,9 +193,9 @@ pub(super) fn furniture(name: &str) -> Option<ModelData> {
             skirting(&mut k, 0.0, 2.0);
         }
         "@table" => {
-            k.legs(Mat::Oak, [1.5, 0.8], 0.06, 0.71);
-            k.block(Mat::Oak, [0.0, 0.63, 0.0], [1.4, 0.08, 0.7]);
-            k.block(Mat::Oak, [0.0, 0.71, 0.0], [1.6, 0.04, 0.9]);
+            k.legs(Mat::Walnut, [1.5, 0.8], 0.06, 0.71);
+            k.block(Mat::Walnut, [0.0, 0.63, 0.0], [1.4, 0.08, 0.7]);
+            k.block(Mat::Walnut, [0.0, 0.71, 0.0], [1.6, 0.04, 0.9]);
         }
         "@chaise" => {
             k.legs(Mat::Oak, [0.42, 0.42], 0.04, 0.43);
@@ -385,7 +386,7 @@ fn sofa(k: &mut Kit, width: f32, seats: u32) {
 impl MeshData {
     /// Boîte de demi-taille `half` dont les arêtes sont arrondies sur `radius` mètres.
     fn add_soft_box(&mut self, center: Vec3, half: Vec3, radius: f32) {
-        const ARC: usize = 3;
+        let arcs = if radius > 0.0 { 3 } else { 0 };
         let radius = radius.min(half.min_element());
         let inner = half - radius;
         for axis in 0..3 {
@@ -393,13 +394,13 @@ impl MeshData {
             // Lignes de la grille d'une face : l'arrondi d'un bord, le plat, l'autre arrondi.
             let lines = |a: usize| -> Vec<f32> {
                 let arc = |i: usize| {
-                    let t = i as f32 / ARC as f32;
+                    let t = i as f32 / arcs.max(1) as f32;
                     inner[a] + radius * (t * std::f32::consts::FRAC_PI_4).tan()
                 };
-                (0..=ARC)
+                (0..=arcs)
                     .rev()
                     .map(|i| -arc(i))
-                    .chain((0..=ARC).map(arc))
+                    .chain((0..=arcs).map(arc))
                     .collect()
             };
             let (us, vs) = (lines(u), lines(v));

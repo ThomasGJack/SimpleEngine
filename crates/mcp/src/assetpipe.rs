@@ -658,49 +658,23 @@ impl ToolContext<'_> {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_owned();
-        let mut entities =
-            resolve_prefab(self.assets_root, &rel, &instance).map_err(|e| e.to_string())?;
-        if let Some(t) = args.get("transform") {
-            let placement = Placement::from_json(t)?;
-            for e in &mut entities {
-                place(&mut e.components, &placement)
-                    .map_err(|err| format!("« {} » : {err}", e.name))?;
-            }
-        }
         assign_ids(&mut self.engine.world, &self.engine.registry);
         let before = existing_ids(&mut self.engine.world);
-        // Parents d'abord : chaque enfant cite l'ID déjà réservé de son parent.
         let mut alloc = self
             .engine
             .world
             .get_resource::<IdAllocator>()
             .copied()
             .unwrap_or_default();
-        let ids: std::collections::BTreeMap<String, EntityId> = entities
-            .iter()
-            .map(|e| (e.name.clone(), alloc.allocate()))
-            .collect();
-        let id_of = |name: &str| ids.get(name).copied();
-        let ordered = se_ecs::parents_first(entities.clone(), |e| {
-            (
-                id_of(&e.name).map(|i| i.0),
-                e.parent.as_deref().and_then(id_of).map(|i| i.0),
-            )
-        });
-        let mut commands = Vec::with_capacity(ordered.len());
-        for e in ordered {
-            let mut components = e.components;
-            if let Some(id) = e.parent.as_deref().and_then(id_of) {
-                let parent = serde_json::to_value(se_ecs::Parent { id, local: e.local })
-                    .map_err(|e| e.to_string())?;
-                components.insert(se_ecs::PARENT.to_owned(), parent);
-            }
-            commands.push(Command::CreateEntity {
-                id: id_of(&e.name),
-                components,
-                scene_order: None,
-            });
-        }
+        let mut commands = Vec::new();
+        let names = prefab_commands(
+            self.assets_root,
+            &rel,
+            &instance,
+            args.get("transform"),
+            &mut || alloc.allocate(),
+            &mut commands,
+        )?;
         self.execute(
             client,
             "prefab_instantiate",
@@ -715,7 +689,6 @@ impl ToolContext<'_> {
             .map(|id| id.0)
             .collect();
         let summary = format!("prefab « {rel} » instancié : {} entité(s)", created.len());
-        let names: Vec<&str> = entities.iter().map(|e| e.name.as_str()).collect();
         Ok((
             vec![
                 ToolContent::Text(summary.clone()),
@@ -740,4 +713,52 @@ fn replace_all(value: &mut Value, from: &str, to: &str) -> bool {
             .fold(false, |acc, v| replace_all(v, from, to) | acc),
         _ => false,
     }
+}
+
+/// Ajoute à `commands` la création de toutes les entités d'un prefab (parents d'abord), placées
+/// par `transform`, avec des identifiants pris dans `new_id`. Renvoie leurs noms.
+///
+/// # Errors
+/// Prefab introuvable ou invalide, transformation invalide.
+pub fn prefab_commands(
+    assets_root: &Path,
+    rel: &str,
+    instance: &str,
+    transform: Option<&Value>,
+    new_id: &mut dyn FnMut() -> EntityId,
+    commands: &mut Vec<Command>,
+) -> Result<Vec<String>, String> {
+    let mut entities = resolve_prefab(assets_root, rel, instance).map_err(|e| e.to_string())?;
+    if let Some(t) = transform {
+        let placement = Placement::from_json(t)?;
+        for e in &mut entities {
+            place(&mut e.components, &placement)
+                .map_err(|err| format!("« {} » : {err}", e.name))?;
+        }
+    }
+    let names: Vec<String> = entities.iter().map(|e| e.name.clone()).collect();
+    // Parents d'abord : chaque enfant cite l'ID déjà réservé de son parent.
+    let ids: std::collections::BTreeMap<String, EntityId> =
+        names.iter().map(|n| (n.clone(), new_id())).collect();
+    let id_of = |name: &str| ids.get(name).copied();
+    let ordered = se_ecs::parents_first(entities, |e| {
+        (
+            id_of(&e.name).map(|i| i.0),
+            e.parent.as_deref().and_then(id_of).map(|i| i.0),
+        )
+    });
+    for e in ordered {
+        let mut components = e.components;
+        if let Some(id) = e.parent.as_deref().and_then(id_of) {
+            let parent = serde_json::to_value(se_ecs::Parent { id, local: e.local })
+                .map_err(|e| e.to_string())?;
+            components.insert(se_ecs::PARENT.to_owned(), parent);
+        }
+        commands.push(Command::CreateEntity {
+            id: id_of(&e.name),
+            components,
+            scene_order: None,
+        });
+    }
+    Ok(names)
 }

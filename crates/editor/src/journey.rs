@@ -68,6 +68,9 @@ pub enum Step {
         from: Target,
         /// Arrivée.
         to: Target,
+        /// Touches tapées avant de relâcher (« R » : tourner l'asset tenu).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        keys: Vec<String>,
     },
     /// Molette : points de défilement, positif vers le haut.
     Scroll {
@@ -186,6 +189,9 @@ pub struct Expect {
     /// Entité sélectionnée, par son nom ; chaîne vide : aucune.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub selected: Option<String>,
+    /// Nombre d'objets sélectionnés.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub selection: Option<usize>,
     /// `edition`, `lecture` ou `pause`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mode: Option<String>,
@@ -288,12 +294,20 @@ pub const BUILTIN: &[(&str, &str)] = &[
         include_str!("../parcours/pause-et-pas-a-pas.sejourney"),
     ),
     (
+        "piece-meublee",
+        include_str!("../parcours/piece-meublee.sejourney"),
+    ),
+    (
         "reglages-du-jeu",
         include_str!("../parcours/reglages-du-jeu.sejourney"),
     ),
     (
         "sauver-rouvrir",
         include_str!("../parcours/sauver-rouvrir.sejourney"),
+    ),
+    (
+        "selection-multiple",
+        include_str!("../parcours/selection-multiple.sejourney"),
     ),
     (
         "tous-les-panneaux",
@@ -414,10 +428,16 @@ impl Player {
             Step::Click(target) => self.click(target, PointerButton::Primary, 1),
             Step::DoubleClick(target) => self.click(target, PointerButton::Primary, 2),
             Step::RightClick(target) => self.click(target, PointerButton::Secondary, 1),
-            Step::Drag { from, to } => {
+            Step::Drag { from, to, keys } => {
                 let from = self.wait_for(from)?;
                 let to = self.wait_for(to)?;
-                self.editor.drag(from, to, 8)
+                let mut pressed = Vec::new();
+                for keys in keys {
+                    let (key, modifiers) = parse_keys(keys)?;
+                    let key = key.ok_or_else(|| format!("« {keys} » : aucune touche"))?;
+                    pressed.push((key, modifiers));
+                }
+                self.editor.drag_with_keys(from, to, 8, &pressed)
             }
             Step::Scroll { at, by } => {
                 let at = self.wait_for(at)?;
@@ -603,10 +623,41 @@ impl Player {
         }
         if let Some((_, model)) = viewport.last_models.iter().find(|(i, _)| *i == id) {
             let c = model.corners();
-            let center = (c[0] + c[7]) * 0.5;
-            return self.world_to_screen(&center.to_array());
+            let center = self.world_to_screen(&((c[0] + c[7]) * 0.5).to_array());
+            return self.visible_point(id, c).map_or(center, Ok);
         }
         Err(format!("« {name} » n'est pas dessinée dans le viewport"))
+    }
+
+    /// Point de l'écran où un clic choisit `id` : son centre, sinon l'un des points de sa boîte
+    /// (le milieu d'une table est vide, un autre objet peut être devant).
+    fn visible_point(
+        &mut self,
+        id: se_command::EntityId,
+        corners: [glam::Vec3; 8],
+    ) -> Option<Pos2> {
+        const TRIES: [f32; 7] = [0.5, 0.3, 0.7, 0.15, 0.85, 0.05, 0.95];
+        let rect = self.editor.ui.viewport_rect;
+        let (viewport, state) = (&self.editor.viewport, &mut self.editor.state);
+        for y in TRIES {
+            for x in TRIES {
+                for z in TRIES {
+                    let bottom = corners[0]
+                        .lerp(corners[1], x)
+                        .lerp(corners[4].lerp(corners[5], x), z);
+                    let point = bottom + (corners[2] - corners[0]) * y;
+                    let Some(pos) = viewport.project(rect, point).filter(|p| rect.contains(*p))
+                    else {
+                        continue;
+                    };
+                    let ray = viewport.ray(rect, pos);
+                    if state.pick_solid(&viewport.last_models, ray).map(|(i, _)| i) == Some(id) {
+                        return Some(pos);
+                    }
+                }
+            }
+        }
+        None
     }
 
     fn no_entity(&mut self, name: &str) -> String {
@@ -659,6 +710,12 @@ impl Player {
                 .unwrap_or_default();
             if real != *name {
                 return Err(format!("sélection : « {real} » au lieu de « {name} »"));
+            }
+        }
+        if let Some(count) = e.selection {
+            let real = state.selection_len();
+            if real != count {
+                return Err(format!("{real} objets sélectionnés au lieu de {count}"));
             }
         }
         if let Some(mode) = &e.mode {

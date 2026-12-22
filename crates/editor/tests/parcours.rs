@@ -69,8 +69,10 @@ journeys! {
     ouvrir_un_exemple => "ouvrir-un-exemple",
     palette => "palette",
     pause_et_pas_a_pas => "pause-et-pas-a-pas",
+    piece_meublee => "piece-meublee",
     reglages_du_jeu => "reglages-du-jeu",
     sauver_rouvrir => "sauver-rouvrir",
+    selection_multiple => "selection-multiple",
     tous_les_panneaux => "tous-les-panneaux",
     vue_3d => "vue-3d",
 }
@@ -98,6 +100,9 @@ fn essai() {
         );
     }
     println!("{report:?}");
+    // L'image à regarder est nette, les étapes ne le sont pas (rendu 3D sans carte graphique).
+    editor.set_render_scale(1.0);
+    editor.frames(12).unwrap();
     editor.save_screenshot(&dir.with_extension("png")).unwrap();
     println!("image : {}", dir.with_extension("png").display());
 }

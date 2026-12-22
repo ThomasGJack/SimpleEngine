@@ -16,12 +16,12 @@ Un fichier `.seproj` s'ouvre aussi d'un double-clic dans l'Explorateur, ou en le
 
 | Panneau | Rôle |
 |---|---|
-| **Hiérarchie** | Les entités de la scène ; clic pour sélectionner, glisser pour réorganiser |
+| **Hiérarchie** | Les entités de la scène ; clic pour sélectionner (Ctrl ou Maj pour plusieurs), glisser pour attacher un objet à un autre |
 | **Viewport** | La scène ; outils sélection / déplacement / rotation / échelle ; Play, Pause, Step |
 | **Inspecteur** | Les composants de l'entité sélectionnée, modifiables |
 | **Console** | Les logs du moteur et des scripts (avec fichier et ligne des erreurs Luau) |
 | **Journal IA** | Chaque action de l'IA : outil, paramètres, résultat |
-| **Assets** | Les fichiers du projet ; double-clic pour ouvrir |
+| **Assets** | Les meubles et objets prêts à poser et les fichiers du projet ; glisser dans la scène, double-clic pour ouvrir |
 | **Pixel art** | Éditeur de sprites : calques, animation, palette |
 | **Cinématique** | Caméras, pistes, rendu vidéo, mode photo |
 | **Paramètres → IA** | Adresse et jeton du serveur MCP |
@@ -41,6 +41,16 @@ La vue passe en 3D dès que la scène contient une caméra 3D ou un modèle.
 
 Pendant la lecture, la vue montre l'image de la caméra du jeu.
 
+## Construire une scène
+
+1. Dans **Assets**, cherche un objet (« chaise », « lampe »…) et glisse-le dans la scène. Il se pose au sol, sur la table ou contre le mur que tu vises. **R** le tourne d'un quart de tour avant de le lâcher.
+2. Pour en poser plusieurs, maintiens **Alt** et glisse l'objet : une copie apparaît.
+3. Sélectionne plusieurs objets avec **Ctrl + clic**, ou en traçant un cadre autour d'eux. Ils se déplacent, se tournent et se règlent ensemble. **Ctrl+G** les regroupe.
+
+Les objets s'alignent sur une grille de 0,25 m. Le menu **Aimant** change le pas ou coupe l'alignement ; **Ctrl** l'inverse le temps d'un geste.
+
+Une IA fait la même chose par MCP : demande-lui par exemple « construis un studio meublé avec un lit, un salon et un bureau ».
+
 ## Régler un objet
 
 L'inspecteur affiche d'abord la position, puis les réglages du jeu (composant **Data**) et l'apparence. Les nombres se changent en glissant ou d'un double-clic, les couleurs d'un clic. Les autres composants se modifient en JSON.
@@ -55,8 +65,13 @@ Un projet avec une section `[multiplayer]` affiche le bouton **Jouer à plusieur
 |---|---|
 | Ctrl+Z / Ctrl+Y | Annuler / refaire (y compris les actions de l'IA) |
 | Ctrl+S | Enregistrer la scène |
-| Suppr | Supprimer l'entité sélectionnée |
-| F | Cadrer la sélection |
+| Suppr | Supprimer la sélection |
+| Ctrl+A | Tout sélectionner |
+| Ctrl+D | Dupliquer la sélection |
+| Ctrl+G / Ctrl+Maj+G | Grouper / dégrouper |
+| Fin | Poser la sélection sur ce qui se trouve dessous |
+| F1 | Tous les raccourcis |
+| F / Maj+F | Cadrer la scène / la sélection |
 
 ## Construire le jeu
 

@@ -1,27 +1,19 @@
 //! Vue 3D du viewport (phase 108) : tourner autour de la scène, sélectionner, déplacer,
-//! tourner et redimensionner à la souris.
+//! tourner et redimensionner à la souris, seul ou à plusieurs (phase 145).
 
-use egui::{PointerButton, Pos2, Rect, Stroke, Ui};
+use egui::{PointerButton, Rect, Stroke, Ui};
 use glam::{Vec2, Vec3};
-use se_command::EntityId;
-use se_ecs::Transform3d;
-use serde_json::Value;
 
-use super::{Viewer, commit_component};
+use super::Viewer;
+use super::scene2d::{Hand, draw_grid, snapped_scale};
+use crate::moving::{Change, Place};
 use crate::orbit::on_plane;
 use crate::palette::GizmoTool;
-use crate::state::EditorState;
+use crate::placing::Around;
 use crate::theme::color;
 
-/// Modification à la souris en cours.
-pub(super) struct Drag3d {
-    id: EntityId,
-    original: Value,
-    start: Transform3d,
-    /// Point du modèle saisi par la souris.
-    grab: Vec3,
-    pointer: Pos2,
-}
+/// Boîtes dessinées autour d'une grande sélection.
+const DRAWN_BOXES: usize = 300;
 
 impl Viewer<'_> {
     /// Caméra, sélection et outils de la vue 3D.
@@ -32,19 +24,16 @@ impl Viewer<'_> {
         }
         // Après les outils : un objet saisi à cette image ne fait pas tourner la vue.
         self.camera_3d(ui, response, rect);
-        let painter = ui.painter_at(rect);
-        if let Some(id) = self.state.selected
-            && !playing
-        {
-            self.draw_selection_3d(&painter, rect, id);
-        }
         if playing {
             return;
         }
+        let painter = ui.painter_at(rect);
+        self.draw_selection_3d(&painter, rect);
         painter.text(
             rect.right_bottom() + egui::vec2(-10.0, -8.0),
             egui::Align2::RIGHT_BOTTOM,
-            "clic droit : tourner · clic milieu ou Maj + clic droit : déplacer · molette : zoom",
+            "clic droit : tourner · clic milieu ou Maj + clic droit : déplacer · molette : zoom · \
+             Maj + glisser : cadre de sélection",
             egui::FontId::proportional(11.0),
             color::MUTED,
         );
@@ -52,17 +41,19 @@ impl Viewer<'_> {
 
     fn camera_3d(&mut self, ui: &Ui, response: &egui::Response, rect: Rect) {
         if let Some(target) = self.state.focus_request.take() {
-            self.viewport.frame_3d(target);
+            self.viewport.frame_3d(|id| target.is_none_or(|t| t == id));
         }
         if std::mem::take(&mut self.ui_state.want_frame_selection) {
-            self.viewport.frame_3d(self.state.selected);
+            let state = &*self.state;
+            let all = state.selected.is_none();
+            self.viewport.frame_3d(|id| all || state.is_selected(id));
         }
         // À l'ouverture d'une scène, la vue reprend sa caméra ; F cadre toute la scène.
         if std::mem::take(&mut self.ui_state.want_scene_view) {
             self.viewport.orbit = None;
             self.ui_state.want_frame_all = false;
         } else if self.ui_state.want_frame_all && !self.viewport.last_models.is_empty() {
-            self.viewport.frame_3d(None);
+            self.viewport.frame_3d(|_| true);
             self.ui_state.want_frame_all = false;
         }
         let hovered = response.hovered();
@@ -82,7 +73,8 @@ impl Viewer<'_> {
             orbit.zoom((-scroll * 0.002).exp());
         }
         // Glisser à côté de la sélection tourne aussi la vue : rien ne bouge par erreur.
-        let empty_drag = self.ui_state.drag_3d.is_none()
+        let empty_drag = self.ui_state.drag.is_none()
+            && self.ui_state.band.is_none()
             && response.dragged_by(PointerButton::Primary)
             && self.state.mode() != crate::state::PlayMode::Playing;
         let moving = secondary || middle || empty_drag;
@@ -100,77 +92,120 @@ impl Viewer<'_> {
     }
 
     fn edit_3d(&mut self, ui: &Ui, response: &egui::Response, rect: Rect) {
+        let hand = Hand::read(ui);
         if response.clicked()
             && let Some(pos) = response.interact_pointer_pos()
         {
-            self.state.selected = self.viewport.pick_3d(rect, pos).map(|(id, _)| id);
+            let ray = self.viewport.ray(rect, pos);
+            let found = self.state.pick_solid(&self.viewport.last_models, ray);
+            self.click_select(found.map(|(id, _)| id), hand);
         }
-        // Le glissement part du point d'appui, pas de la position atteinte au seuil.
-        let origin = ui.input(|i| i.pointer.press_origin());
         if response.drag_started_by(PointerButton::Primary)
-            && let Some(pointer) = origin
-            && let Some((id, grab)) = self.viewport.pick_3d(rect, pointer)
-            && self.state.selected == Some(id)
-            && let Some((start, original)) = read_transform(self.state, id)
+            && let Some(pointer) = hand.origin
         {
-            self.ui_state.drag_3d = Some(Drag3d {
-                id,
-                original,
-                start,
-                grab,
-                pointer,
-            });
+            let ray = self.viewport.ray(rect, pointer);
+            let found = self.state.pick_solid(&self.viewport.last_models, ray);
+            match found {
+                Some((id, grab)) if self.state.is_selected(id) => {
+                    self.take_selection(Some(id), grab, pointer, hand);
+                }
+                _ if hand.shift => self.start_band(pointer, hand),
+                _ => {}
+            }
         }
-        if let Some(drag) = &self.ui_state.drag_3d
-            && response.dragged_by(PointerButton::Primary)
+        if response.dragged_by(PointerButton::Primary)
             && let Some(pos) = response.interact_pointer_pos()
         {
-            let ray = self.viewport.ray(rect, pos);
-            let mut t = drag.start;
-            match self.ui_state.tool {
-                GizmoTool::Select | GizmoTool::Move => {
-                    if ui.input(|i| i.modifiers.shift) {
-                        // Maj : monter ou descendre, dans le plan vertical face à la caméra.
-                        let camera = &self.viewport.camera3d;
-                        let mut normal = camera.position - camera.target;
-                        normal.y = 0.0;
-                        if let Some(p) = on_plane(ray, drag.grab, normal.normalize_or(Vec3::Z)) {
-                            t.translation.y += p.y - drag.grab.y;
-                        }
-                    } else if let Some(p) = on_plane(ray, drag.grab, Vec3::Y) {
-                        t.translation.x += p.x - drag.grab.x;
-                        t.translation.z += p.z - drag.grab.z;
+            self.move_3d(rect, pos, hand);
+        }
+        self.end_drag(response, hand);
+        self.band_ui(ui, response, rect, hand);
+    }
+
+    fn move_3d(&mut self, rect: Rect, pos: egui::Pos2, hand: Hand) {
+        let snap = self.state.snap.held(hand.ctrl);
+        let Some(drag) = &self.ui_state.drag else {
+            return;
+        };
+        let Some((id, start)) = drag.grip.first() else {
+            return;
+        };
+        let ray = self.viewport.ray(rect, pos);
+        let from = start.position();
+        let mut change = Change::default();
+        match self.ui_state.tool {
+            GizmoTool::Select | GizmoTool::Move => {
+                if hand.shift {
+                    // Maj : monter ou descendre, dans le plan vertical face à la caméra.
+                    let camera = &self.viewport.camera3d;
+                    let normal = (camera.position - camera.target).with_y(0.0);
+                    if let Some(p) = on_plane(ray, drag.grab, normal.normalize_or(Vec3::Z)) {
+                        change.by.y = snap.length(from.y + p.y - drag.grab.y) - from.y;
                     }
-                }
-                GizmoTool::Rotate => {
-                    t.rotation.y =
-                        (t.rotation.y + (pos.x - drag.pointer.x) * 0.5).rem_euclid(360.0);
-                }
-                GizmoTool::Scale => {
-                    t.scale *= ((pos.x - drag.pointer.x) * 0.01).clamp(-4.0, 4.0).exp();
+                } else if snap.surfaces
+                    && drag.grip.len() == 1
+                    && let Place::Solid(keep) = start
+                {
+                    let boxes = &self.viewport.last_models;
+                    let mut skip = vec![id];
+                    let world = &self.state.engine.world;
+                    if let Some((_, b)) = boxes.iter().find(|(i, _)| *i == id) {
+                        for child in se_ecs::descendants_of(world, b.entity) {
+                            skip.extend(world.get::<se_command::EntityId>(child));
+                        }
+                    }
+                    let around = Around {
+                        boxes,
+                        skip: &skip,
+                        new: &[],
+                    };
+                    if let Some(surface) = self.state.cast(around, ray) {
+                        let shape = self.state.shape_of(id);
+                        let place = self.state.set_down(around, &shape, surface, &keep, snap);
+                        if let Some(drag) = &mut self.ui_state.drag {
+                            drag.change.by = place.translation - from;
+                        }
+                        self.state.put(id, Place::Solid(place));
+                    }
+                    return;
+                } else if let Some(p) = on_plane(ray, drag.grab, Vec3::Y) {
+                    change.by.x = snap.length(from.x + p.x - drag.grab.x) - from.x;
+                    change.by.z = snap.length(from.z + p.z - drag.grab.z) - from.z;
                 }
             }
-            let id = drag.id;
-            if let Some(e) = self.state.entity(id)
-                && let Some(mut live) = self.state.engine.world.get_mut::<Transform3d>(e)
-            {
-                *live = t;
-                se_ecs::refresh_children(&mut self.state.engine.world, e);
+            GizmoTool::Rotate => {
+                change.turn = snap.degrees((pos.x - drag.pointer.x) * 0.5);
+            }
+            GizmoTool::Scale => {
+                let factor = ((pos.x - drag.pointer.x) * 0.01).clamp(-4.0, 4.0).exp();
+                change.scale = Vec3::splat(snapped_scale(snap, factor));
             }
         }
-        if (response.drag_stopped() || !response.dragged())
-            && let Some(drag) = self.ui_state.drag_3d.take()
-        {
-            commit_component(self.state, drag.id, "Transform3d", drag.original);
+        self.drag_to(change);
+    }
+
+    /// Boîtes de la sélection ; axes X (rouge), Y (vert), Z (bleu) de l'objet principal ;
+    /// grille sous l'objet déplacé.
+    fn draw_selection_3d(&self, painter: &egui::Painter, rect: Rect) {
+        let models = self.viewport.last_models.iter();
+        let selected = models.filter(|(id, _)| self.state.is_selected(*id));
+        for (id, model) in selected.take(DRAWN_BOXES) {
+            self.draw_box(painter, rect, model.corners());
+            if self.state.selected != Some(*id) {
+                continue;
+            }
+            let center = model.transform.w_axis.truncate();
+            if self.ui_state.drag.is_some() {
+                self.draw_floor_grid(painter, rect, center);
+            }
+            if self.ui_state.tool != GizmoTool::Select {
+                self.draw_axes(painter, rect, center);
+            }
         }
     }
 
-    /// Boîte de la sélection et axes X (rouge), Y (vert), Z (bleu).
-    fn draw_selection_3d(&self, painter: &egui::Painter, rect: Rect, id: EntityId) {
-        let Some((_, model)) = self.viewport.last_models.iter().find(|(i, _)| *i == id) else {
-            return;
-        };
-        let corners = model.corners();
+    /// Arêtes d'une boîte donnée par ses huit coins.
+    pub(super) fn draw_box(&self, painter: &egui::Painter, rect: Rect, corners: [Vec3; 8]) {
         for a in 0..8_usize {
             for bit in [1, 2, 4] {
                 let b = a | bit;
@@ -184,10 +219,19 @@ impl Viewer<'_> {
                 }
             }
         }
-        if self.ui_state.tool == GizmoTool::Select {
-            return;
-        }
-        let center = model.transform.w_axis.truncate();
+    }
+
+    /// Grille horizontale autour de `center`.
+    pub(super) fn draw_floor_grid(&self, painter: &egui::Painter, rect: Rect, center: Vec3) {
+        let reach = self.state.snap.grid * 12.0;
+        let middle = Vec2::new(center.x, center.z);
+        let area = (middle - reach, middle + reach);
+        draw_grid(painter, self.state.snap, area, |p| {
+            self.viewport.project(rect, Vec3::new(p.x, center.y, p.y))
+        });
+    }
+
+    fn draw_axes(&self, painter: &egui::Painter, rect: Rect, center: Vec3) {
         let length = (self.viewport.camera3d.position - center).length() * 0.12;
         let axes = [
             (Vec3::X, egui::Color32::from_rgb(0xff, 0x7b, 0x72)),
@@ -204,19 +248,4 @@ impl Viewer<'_> {
             }
         }
     }
-}
-
-/// `Transform3d` de `id` et sa forme JSON (pour annuler).
-pub(super) fn read_transform(
-    state: &mut EditorState,
-    id: EntityId,
-) -> Option<(Transform3d, Value)> {
-    let e = state.entity(id)?;
-    let t = *state.engine.world.get::<Transform3d>(e)?;
-    let original = state
-        .engine
-        .registry
-        .get(&state.engine.world, e, "Transform3d")
-        .ok()??;
-    Some((t, original))
 }

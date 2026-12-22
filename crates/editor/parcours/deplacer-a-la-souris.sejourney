@@ -6,7 +6,7 @@
     {"click": {"entity": "plateforme 4"}},
     {"expect": {"selected": "plateforme 4"}},
     {"drag": {"from": {"world": [9.5, -0.9]}, "to": {"world": [9.5, 3.1]}}},
-    {"expect": {"entity": "plateforme 4", "component": "Transform", "path": "/translation/1", "value": 3.1, "within": 0.1}},
+    {"expect": {"entity": "plateforme 4", "component": "Transform", "path": "/translation/1", "value": 3.0, "within": 0.001}},
     {"expect": {"entity": "plateforme 4", "component": "Transform", "path": "/translation/0", "value": 9.5, "within": 0.1}},
     {"key": "Ctrl+Z"},
     {"expect": {"entity": "plateforme 4", "component": "Transform", "path": "/translation/1", "value": -0.9, "within": 0.02}},

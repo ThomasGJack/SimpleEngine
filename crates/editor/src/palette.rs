@@ -71,6 +71,14 @@ pub enum PaletteAction {
     Delete,
     /// Dupliquer l'entité sélectionnée.
     Duplicate,
+    /// Sélectionner tous les objets.
+    SelectAll,
+    /// Réunir la sélection sous un même parent.
+    Group,
+    /// Défaire le groupe sélectionné.
+    Ungroup,
+    /// Faire descendre la sélection sur ce qui est dessous.
+    DropDown,
     /// Nouvelle entité au centre de la vue.
     NewEntity,
     /// Cadrer la scène.
@@ -138,6 +146,15 @@ pub const SHORTCUTS: &[(&str, &str, &str)] = &[
     ("Ctrl+D", "Dupliquer l'entité", "Édition"),
     ("Suppr", "Supprimer l'entité", "Édition"),
     ("Inser", "Nouvelle entité", "Édition"),
+    ("Ctrl+A", "Tout sélectionner", "Édition"),
+    (
+        "Ctrl ou Maj + clic",
+        "Ajouter à la sélection, ou en retirer",
+        "Édition",
+    ),
+    ("Ctrl+G", "Grouper la sélection", "Édition"),
+    ("Ctrl+Maj+G", "Dégrouper", "Édition"),
+    ("Fin", "Poser sur ce qui est dessous", "Édition"),
     ("Échap", "Désélectionner", "Édition"),
     (
         "Page suiv. / Page préc.",
@@ -151,6 +168,17 @@ pub const SHORTCUTS: &[(&str, &str, &str)] = &[
     (
         "Flèches",
         "Déplacer / tourner / redimensionner (Maj : fin)",
+        "Viewport",
+    ),
+    ("Alt + glisser", "Poser une copie", "Viewport"),
+    (
+        "Ctrl + glisser",
+        "Déplacer sans l'aimant (ou avec)",
+        "Viewport",
+    ),
+    (
+        "R (asset tenu)",
+        "Tourner l'asset d'un quart de tour",
         "Viewport",
     ),
     ("F", "Cadrer la scène", "Viewport"),
@@ -225,6 +253,10 @@ pub fn base_entries() -> Vec<PaletteEntry> {
         entry("Annuler", "Édition", A::Undo),
         entry("Rétablir", "Édition", A::Redo),
         entry("Dupliquer l'entité", "Édition", A::Duplicate),
+        entry("Tout sélectionner", "Édition", A::SelectAll),
+        entry("Grouper la sélection", "Édition", A::Group),
+        entry("Dégrouper", "Édition", A::Ungroup),
+        entry("Poser sur ce qui est dessous", "Édition", A::DropDown),
         entry("Supprimer l'entité", "Édition", A::Delete),
         entry("Nouvelle entité", "Édition", A::NewEntity),
         entry("Cadrer la scène", "Viewport", A::Frame),

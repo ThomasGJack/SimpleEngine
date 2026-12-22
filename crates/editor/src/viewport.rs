@@ -362,24 +362,13 @@ impl Viewport {
         Some(rect.center() + EVec2::new(p.x * rect.width(), -p.y * rect.height()) * 0.5)
     }
 
-    /// Modèle 3D le plus proche sous `pos`, avec le point touché.
-    #[must_use]
-    pub fn pick_3d(&self, rect: Rect, pos: Pos2) -> Option<(EntityId, Vec3)> {
-        let (origin, direction) = self.ray(rect, pos);
-        self.last_models
-            .iter()
-            .filter_map(|(id, b)| b.hit(origin, direction).map(|t| (*id, t)))
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(id, t)| (id, origin + direction * t))
-    }
-
-    /// Cadre la vue 3D sur `id`, ou sur toute la scène.
-    pub fn frame_3d(&mut self, id: Option<EntityId>) {
+    /// Cadre la vue 3D sur les objets que `wanted` choisit.
+    pub fn frame_3d(&mut self, wanted: impl Fn(EntityId) -> bool) {
         let mut bounds: Option<(Vec3, Vec3)> = None;
         for corner in self
             .last_models
             .iter()
-            .filter(|(i, _)| id.is_none_or(|id| *i == id))
+            .filter(|(id, _)| wanted(*id))
             .flat_map(|(_, b)| b.corners())
         {
             let (min, max) = bounds.unwrap_or((corner, corner));
@@ -416,20 +405,15 @@ impl Viewport {
             .map(|(id, _)| *id)
     }
 
-    /// Entité à déplacer depuis `world` : la sélection si elle est dessous, même cachée par un
+    /// Entité à déplacer depuis `world` : un objet sélectionné s'il est dessous, même cachée par un
     /// autre objet, sinon la plus en avant.
     #[must_use]
-    pub fn pick_drag(
-        &self,
-        world: Vec2,
-        selected: Option<se_command::EntityId>,
-    ) -> Option<se_command::EntityId> {
-        selected
-            .filter(|id| {
-                self.last_sprites
-                    .iter()
-                    .any(|(i, s)| i == id && covers(s, world))
-            })
+    pub fn pick_drag(&self, world: Vec2, selected: impl Fn(EntityId) -> bool) -> Option<EntityId> {
+        self.last_sprites
+            .iter()
+            .rev()
+            .find(|(id, s)| selected(*id) && covers(s, world))
+            .map(|(id, _)| *id)
             .or_else(|| self.pick(world))
     }
 

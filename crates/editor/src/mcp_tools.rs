@@ -10,11 +10,13 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
+use client::view3d_texture::ModelBox;
 use se_command::{EntityId, entity_by_id};
 use se_mcp::{McpRequest, Permission, ToolContent, ToolDef};
 use serde_json::{Map, Value, json};
 
 use crate::journey::{BUILTIN, Journey, Step};
+use crate::placing::{Around, AssetKind, Placing, Shape, asset_label, fold, library, matches};
 use crate::state::{EditorState, PlayMode, Severity};
 
 fn object(properties: Value) -> Value {
@@ -232,12 +234,162 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
             permission: Permission::Run,
         },
         ToolDef {
+            name: "select_entities",
+            description: "Sélectionne plusieurs objets dans l'éditeur (`ids`, le premier est l'objet principal de l'inspecteur ; liste vide : rien). L'utilisateur les voit entourés.",
+            schema: ids_schema(json!({})),
+            permission: Permission::Read,
+        },
+        ToolDef {
+            name: "get_selection",
+            description: "Objets sélectionnés par l'utilisateur dans l'éditeur (ID et nom), l'objet principal en premier : pour agir sur « ceux-là ».",
+            schema: object(json!({})),
+            permission: Permission::Read,
+        },
+        ToolDef {
+            name: "search_assets",
+            description: "Cherche de quoi poser dans la scène : modèles intégrés (murs, portes, fenêtres, meubles, lampes, arbres…) et fichiers du projet (.glb, .png, .seprefab, .ogg, .luau). `query` : mots, sans accents ni majuscules obligatoires (vide : tout) ; `kind` : pièce, meuble, décoration, forme, nature, modèle, image, prefab, son, script. Renvoie `asset` (à donner à place_assets), `label`, `kind` et, pour un modèle, `size` en mètres [largeur, hauteur, profondeur]. 100 réponses au plus.",
+            schema: object(json!({ "query": { "type": "string" }, "kind": { "type": "string" } })),
+            permission: Permission::Read,
+        },
+        ToolDef {
+            name: "place_assets",
+            description: "Pose des assets dans la scène, comme en les glissant à la souris, en une seule annulation. `items` : liste d'objets {\"asset\": \"@chaise\", \"at\": [x, z]}. En 3D, `at` = [x, z] : posé sur ce qui se trouve à cet endroit (sol, table), ou [x, y, z] : descend depuis la hauteur y jusqu'à la première surface (une planche d'étagère, l'étage) ; `rest` false : laissé exactement à y. `on` : ID ou rang dans `items` (\"#0\" : le premier) de l'objet sur lequel poser, `at` devient alors un décalage depuis son centre (facultatif). `against` : ID ou rang d'un mur ; l'objet lui tourne le dos, contre la face du côté de `at` ; un tableau s'y accroche à la hauteur y. `rotation` : degrés autour de la verticale (0 : face vers +Z ; 90 : vers +X ; 180 : vers -Z), ou [x, y, z] ; `scale` : nombre ou [x, y, z] ; `tint` : [r, g, b, a] ; `name` ; `parent` : ID. En 2D, `at` = [x, y]. search_assets donne les noms et les tailles. Un mur fait 2 m de large, centré sur `at`. Renvoie les IDs, noms et places. Vérifier avec screenshot.",
+            schema: json!({
+                "type": "object",
+                "properties": {
+                    "items": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 500,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "asset": { "type": "string" },
+                                "at": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 3 },
+                                "on": { "type": ["integer", "string"] },
+                                "against": { "type": ["integer", "string"] },
+                                "rest": { "type": "boolean" },
+                                "rotation": {},
+                                "scale": {},
+                                "tint": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 4 },
+                                "name": { "type": "string" },
+                                "parent": { "type": "integer" }
+                            },
+                            "required": ["asset"]
+                        }
+                    }
+                },
+                "required": ["items"]
+            }),
+            permission: Permission::Scenes,
+        },
+        ToolDef {
+            name: "duplicate_entities",
+            description: "Duplique des objets avec tout ce qui y est attaché : `copies` fois (défaut 1), chaque copie décalée de `offset` mètres ([x, y, z] ou [x, y], défaut [1, 0, 0]) par rapport à la précédente. Une seule annulation. Renvoie les IDs des copies.",
+            schema: ids_schema(json!({
+                "copies": { "type": "integer", "minimum": 1, "maximum": 1000 },
+                "offset": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 3 }
+            })),
+            permission: Permission::Scenes,
+        },
+        ToolDef {
+            name: "move_entities",
+            description: "Déplace, tourne ou redimensionne plusieurs objets ensemble, en une seule annulation : `by` [x, y, z] ou [x, y] en mètres, `turn` en degrés autour de leur centre commun (axe vertical en 3D), `scale` depuis ce centre.",
+            schema: ids_schema(json!({
+                "by": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 3 },
+                "turn": { "type": "number" },
+                "scale": { "type": "number", "exclusiveMinimum": 0 }
+            })),
+            permission: Permission::Scenes,
+        },
+        ToolDef {
+            name: "drop_entities",
+            description: "Fait descendre des objets 3D jusqu'à ce qui se trouve dessous (sol, table), comme la touche Fin. Remonte ceux qui sont un peu enfoncés. Annulable.",
+            schema: ids_schema(json!({})),
+            permission: Permission::Scenes,
+        },
+        ToolDef {
+            name: "group_entities",
+            description: "Réunit des objets sous un nouvel objet vide (`name`, défaut « groupe ») placé en leur centre : le déplacer les déplace tous. Annulable. Renvoie son ID.",
+            schema: ids_schema(json!({ "name": { "type": "string" } })),
+            permission: Permission::Scenes,
+        },
+        ToolDef {
+            name: "ungroup_entities",
+            description: "Détache tout ce que contiennent ces groupes et supprime les groupes vides ; les objets restent en place. Annulable.",
+            schema: ids_schema(json!({})),
+            permission: Permission::Scenes,
+        },
+        ToolDef {
+            name: "set_snap",
+            description: "Aimant des déplacements à la souris de l'utilisateur : `on`, pas de la `grid` en mètres (défaut 0,25), pas de rotation `angle` en degrés (défaut 15), `surfaces` : un objet déplacé se pose sur ce qui est sous la souris. Sans argument : lit les réglages.",
+            schema: object(json!({
+                "on": { "type": "boolean" },
+                "grid": { "type": "number" },
+                "angle": { "type": "number" },
+                "surfaces": { "type": "boolean" }
+            })),
+            permission: Permission::Read,
+        },
+        ToolDef {
             name: "clear_console",
             description: "Vide la console de l'éditeur (les logs restent lisibles par get_logs).",
             schema: object(json!({})),
             permission: Permission::Read,
         },
     ]
+}
+
+/// Schéma d'un outil qui agit sur `ids`.
+fn ids_schema(mut properties: Value) -> Value {
+    properties["ids"] = json!({
+        "type": "array",
+        "items": { "type": "integer", "minimum": 1 },
+        "maxItems": 1000
+    });
+    json!({ "type": "object", "properties": properties, "required": ["ids"] })
+}
+
+/// Argument `ids`.
+fn id_list(args: &Map<String, Value>) -> Result<Vec<EntityId>, String> {
+    args.get("ids")
+        .and_then(Value::as_array)
+        .and_then(|list| list.iter().map(|v| v.as_u64().map(EntityId)).collect())
+        .ok_or_else(|| "argument « ids » requis : liste d'IDs d'entités".to_owned())
+}
+
+fn raw(ids: &[EntityId]) -> Vec<u64> {
+    ids.iter().map(|id| id.0).collect()
+}
+
+/// Nombre court en JSON (0.1 et non 0.10000000149).
+fn decimal(v: f32) -> f64 {
+    (f64::from(v) * 1e4).round() / 1e4
+}
+
+fn number(args: &Map<String, Value>, key: &str) -> Result<Option<f32>, String> {
+    match args.get(key).filter(|v| !v.is_null()) {
+        None => Ok(None),
+        Some(v) => v
+            .as_f64()
+            .map(|v| Some(v as f32))
+            .ok_or_else(|| format!("« {key} » attend un nombre")),
+    }
+}
+
+/// `[x, y]` ou `[x, y, z]`.
+fn vector(args: &Map<String, Value>, key: &str) -> Result<Option<glam::Vec3>, String> {
+    let Some(value) = args.get(key).filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    let axes: Option<Vec<f32>> = value
+        .as_array()
+        .and_then(|list| list.iter().map(|v| v.as_f64().map(|v| v as f32)).collect());
+    match axes.as_deref() {
+        Some([x, y]) => Ok(Some(glam::Vec3::new(*x, *y, 0.0))),
+        Some([x, y, z]) => Ok(Some(glam::Vec3::new(*x, *y, *z))),
+        _ => Err(format!("« {key} » attend [x, y] ou [x, y, z], en mètres")),
+    }
 }
 
 /// Un parcours demandé par `run_journey` est en cours.
@@ -363,7 +515,161 @@ impl EditorState {
             .map_err(|e| e.to_string())
     }
 
+    /// Argument `ids`, tous existants.
+    fn known_ids(&mut self, args: &Map<String, Value>) -> Result<Vec<EntityId>, String> {
+        let ids = id_list(args)?;
+        if ids.is_empty() {
+            return Err("« ids » est vide".to_owned());
+        }
+        for id in &ids {
+            self.check_id(*id)?;
+        }
+        Ok(ids)
+    }
+
+    /// Assets à poser dont le nom, le genre ou le chemin contient chaque mot de `query`.
+    fn search_assets(&mut self, query: &str, kind: Option<&str>) -> Value {
+        const LIMIT: usize = 100;
+        let mut found: Vec<(String, String, &str)> = library()
+            .into_iter()
+            .map(|(id, label, group)| (id.to_owned(), label, group))
+            .collect();
+        for path in crate::panels::list_files(&self.assets_root) {
+            if let Ok(rel) = path.strip_prefix(&self.assets_root) {
+                let rel = rel.display().to_string().replace('\\', "/");
+                if let Some(kind) = AssetKind::of(&rel) {
+                    let label = asset_label(&rel);
+                    found.push((rel, label, kind.label()));
+                }
+            }
+        }
+        found.retain(|(asset, label, group)| {
+            let model = group != &AssetKind::Model.label() && asset.starts_with('@');
+            matches(&format!("{label} {asset} {group}"), query)
+                && kind.is_none_or(|k| fold(group) == fold(k) || (model && fold(k) == "modele"))
+        });
+        let total = found.len();
+        found.truncate(LIMIT);
+        let assets: Vec<Value> = found
+            .into_iter()
+            .map(|(asset, label, group)| {
+                let mut entry = json!({ "asset": asset, "label": label, "kind": group });
+                if AssetKind::of(&asset) == Some(AssetKind::Model)
+                    && let Some(shape) = self.shape(&asset)
+                {
+                    let size = (shape.max - shape.min).to_array();
+                    entry["size"] = json!(size.map(|v| (f64::from(v) * 100.0).round() / 100.0));
+                }
+                entry
+            })
+            .collect();
+        json!({ "total": total, "assets": assets })
+    }
+
+    fn place_assets(&mut self, args: &Map<String, Value>) -> Result<String, String> {
+        let list = args
+            .get("items")
+            .and_then(Value::as_array)
+            .filter(|list| (1..=500).contains(&list.len()))
+            .ok_or("argument « items » requis : 1 à 500 objets {asset, at}")?;
+        let boxes = self.scene_boxes();
+        let empty = self.entity_count() == 0;
+        let has_3d = client::view3d::has_3d(&mut self.engine.world);
+        let models = list.iter().any(|item| {
+            let asset = item.get("asset").and_then(Value::as_str);
+            asset.and_then(AssetKind::of) == Some(AssetKind::Model)
+        });
+        let three = has_3d || (models && (empty || !self.has_sprites()));
+        let mut items: Vec<Placing> = Vec::new();
+        // Les objets déjà posés par cet appel portent les suivants.
+        let mut new = Vec::new();
+        for (rank, item) in list.iter().enumerate() {
+            let placed = self.placing_of(item, three, &boxes, &new);
+            let (placing, shape) = placed.map_err(|e| format!("items[{rank}] : {e}"))?;
+            new.push((placing.place.matrix(), shape));
+            items.push(placing);
+        }
+        let ids = self.place(&items, three)?;
+        let placed: Vec<Value> = ids
+            .iter()
+            .zip(&items)
+            .map(|(id, item)| {
+                let at = item.place.translation.to_array().map(decimal);
+                json!({
+                    "id": id.0,
+                    "name": self.name_of(*id),
+                    "at": if three { at.to_vec() } else { at[..2].to_vec() },
+                })
+            })
+            .collect();
+        Ok(json!({ "placed": placed }).to_string())
+    }
+
+    fn has_sprites(&mut self) -> bool {
+        let world = &mut self.engine.world;
+        world
+            .query::<&se_ecs::Sprite>()
+            .iter(world)
+            .next()
+            .is_some()
+    }
+
+    fn placing_of(
+        &mut self,
+        item: &Value,
+        three: bool,
+        boxes: &[(EntityId, ModelBox)],
+        new: &[(glam::Mat4, std::sync::Arc<Shape>)],
+    ) -> Result<(Placing, std::sync::Arc<Shape>), String> {
+        let args = item.as_object().ok_or("un objet {asset, at} est attendu")?;
+        let asset = required(args, "asset")?.to_owned();
+        let kind = self.check_asset(&asset)?;
+        if kind == AssetKind::Script {
+            return Err("un script s'attache à un objet : set_component « Script »".to_owned());
+        }
+        let shape = self.asset_shape(&asset);
+        let place = if three {
+            let around = Around {
+                boxes,
+                skip: &[],
+                new,
+            };
+            self.asked_place(args, around, &shape)?
+        } else {
+            let mut place = se_ecs::Transform3d::IDENTITY;
+            place.translation = vector(args, "at")?.ok_or("« at » requis : [x, y]")?;
+            place.rotation.z = number(args, "rotation")?.unwrap_or(0.0);
+            place.scale = glam::Vec3::splat(number(args, "scale")?.unwrap_or(1.0));
+            place
+        };
+        let tint = match args.get("tint").and_then(Value::as_array) {
+            None => None,
+            Some(list) => {
+                let v: Option<Vec<f32>> =
+                    list.iter().map(|v| v.as_f64().map(|v| v as f32)).collect();
+                match v.as_deref() {
+                    Some([r, g, b]) => Some([*r, *g, *b, 1.0]),
+                    Some([r, g, b, a]) => Some([*r, *g, *b, *a]),
+                    _ => return Err("« tint » attend [r, g, b, a], de 0 à 1".to_owned()),
+                }
+            }
+        };
+        let parent = args.get("parent").and_then(Value::as_u64).map(EntityId);
+        if let Some(parent) = parent {
+            self.check_id(parent)?;
+        }
+        let placing = Placing {
+            asset,
+            place,
+            name: text(args, "name")?.map(str::to_owned),
+            tint,
+            parent,
+        };
+        Ok((placing, shape))
+    }
+
     fn editor_tool(&mut self, tool: &str, args: &Map<String, Value>) -> Result<String, String> {
+        self.settle_selection();
         match tool {
             "stop" => {
                 if self.mode() == PlayMode::Edit {
@@ -377,16 +683,111 @@ impl EditorState {
                 if let Some(id) = id {
                     self.check_id(id)?;
                 }
-                self.selected = id;
+                self.select(id);
                 Ok(id.map_or("sélection vidée".into(), |id| {
                     format!("entité {id} sélectionnée")
                 }))
             }
+            "select_entities" => {
+                let ids = id_list(args)?;
+                for id in &ids {
+                    self.check_id(*id)?;
+                }
+                let count = ids.len();
+                self.select(ids);
+                Ok(format!("{count} entité(s) sélectionnée(s)"))
+            }
+            "get_selection" => {
+                let list: Vec<Value> = self
+                    .selection()
+                    .into_iter()
+                    .map(|id| json!({ "id": id.0, "name": self.name_of(id) }))
+                    .collect();
+                Ok(json!(list).to_string())
+            }
+            "duplicate_entities" => {
+                let ids = self.known_ids(args)?;
+                let copies = args.get("copies").and_then(Value::as_u64).unwrap_or(1);
+                let copies = u32::try_from(copies).unwrap_or(u32::MAX);
+                if copies == 0 || copies as usize * ids.len() > 1000 {
+                    return Err("« copies » : de 1 à 1000 objets créés en une fois".into());
+                }
+                let by = vector(args, "offset")?.unwrap_or(glam::Vec3::X);
+                let created = self.duplicate(&ids, copies, by);
+                if created.is_empty() {
+                    return Err("duplication refusée : voir read_console".into());
+                }
+                Ok(json!({ "ids": raw(&created) }).to_string())
+            }
+            "move_entities" => {
+                let ids = self.known_ids(args)?;
+                let mut change = crate::moving::Change::default();
+                if let Some(by) = vector(args, "by")? {
+                    change.by = by;
+                }
+                if let Some(turn) = number(args, "turn")? {
+                    change.turn = turn;
+                }
+                if let Some(scale) = number(args, "scale")? {
+                    if scale <= 0.0 {
+                        return Err("« scale » doit être positif".into());
+                    }
+                    change.scale = glam::Vec3::splat(scale);
+                }
+                let count = self.change_places(&ids, &change, "déplacer");
+                Ok(format!("{count} objet(s) déplacé(s) ensemble"))
+            }
+            "drop_entities" => {
+                let ids = self.known_ids(args)?;
+                let count = self.drop_down(&ids);
+                Ok(format!("{count} objet(s) posé(s) sur ce qui est dessous"))
+            }
+            "group_entities" => {
+                let ids = self.known_ids(args)?;
+                let name = text(args, "name")?.unwrap_or("groupe").to_owned();
+                let id = self.group(&ids, &name)?;
+                Ok(json!({ "id": id.0 }).to_string())
+            }
+            "ungroup_entities" => {
+                let ids = self.known_ids(args)?;
+                let freed = self.ungroup(&ids)?;
+                Ok(json!({ "ids": raw(&freed) }).to_string())
+            }
+            "set_snap" => {
+                let mut snap = self.snap;
+                for (key, slot) in [("grid", &mut snap.grid), ("angle", &mut snap.angle)] {
+                    if let Some(v) = number(args, key)? {
+                        if !(0.001..=360.0).contains(&v) {
+                            return Err(format!("« {key} » : de 0,001 à 360"));
+                        }
+                        *slot = v;
+                    }
+                }
+                for (key, slot) in [("on", &mut snap.on), ("surfaces", &mut snap.surfaces)] {
+                    if let Some(v) = args.get(key).and_then(Value::as_bool) {
+                        *slot = v;
+                    }
+                }
+                self.snap = snap;
+                Ok(json!({
+                    "on": snap.on,
+                    "grid": decimal(snap.grid),
+                    "angle": decimal(snap.angle),
+                    "surfaces": snap.surfaces,
+                })
+                .to_string())
+            }
+            "search_assets" => {
+                let query = text(args, "query")?.unwrap_or_default().to_owned();
+                let kind = text(args, "kind")?.map(str::to_owned);
+                Ok(self.search_assets(&query, kind.as_deref()).to_string())
+            }
+            "place_assets" => self.place_assets(args),
             "focus_view" => {
                 let id = opt_id(args)?;
                 if let Some(id) = id {
                     self.check_id(id)?;
-                    self.selected = Some(id);
+                    self.select([id]);
                 }
                 self.focus_request = Some(id);
                 Ok(id.map_or("vue cadrée sur la scène".into(), |id| {

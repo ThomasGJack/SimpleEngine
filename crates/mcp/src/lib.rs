@@ -69,6 +69,7 @@ mod ui;
 mod vehicle;
 mod world;
 
+pub use assetpipe::prefab_commands;
 pub use bridge::{McpRequest, ToolContent, ToolReply};
 pub use build::{
     BuildJobs, BuildRuntime, BuiltGame, build_running, last_build, last_build_output, start_build,

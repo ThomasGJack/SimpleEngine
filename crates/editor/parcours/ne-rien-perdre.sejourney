@@ -15,7 +15,7 @@
     {"fill": {"field": {"field": "Nom de la scène"}, "text": "Niveau 2"}},
     {"expect": {"no_entity": "heros", "unsaved": false}},
     {"click": "Assets"},
-    {"scroll": {"at": {"label": "images/arbre.png"}, "by": -2000}},
+    {"fill": {"field": "Chercher un asset", "text": "sescene"}},
     {"double_click": "scenes/niveau1.sescene"},
     {"expect": {"entity": "heros", "no_entity": "caisse"}}
   ]

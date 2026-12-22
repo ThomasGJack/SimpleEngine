@@ -293,11 +293,28 @@ impl HeadlessEditor {
     /// # Errors
     /// Voir [`Self::frame`].
     pub fn drag(&mut self, from: Pos2, to: Pos2, steps: u32) -> Result<(), String> {
+        self.drag_with_keys(from, to, steps, &[])
+    }
+
+    /// Glisse avec le bouton gauche et tape `keys` avant de relâcher.
+    ///
+    /// # Errors
+    /// Voir [`Self::frame`].
+    pub fn drag_with_keys(
+        &mut self,
+        from: Pos2,
+        to: Pos2,
+        steps: u32,
+        keys: &[(egui::Key, egui::Modifiers)],
+    ) -> Result<(), String> {
         self.move_to(from)?;
         self.button(PointerButton::Primary, true)?;
         let steps = steps.max(2);
         for i in 1..=steps {
             self.move_to(from + (to - from) * (i as f32 / steps as f32))?;
+        }
+        for (key, modifiers) in keys {
+            self.key(*key, *modifiers)?;
         }
         // Une image immobile : la cible du dépôt est survolée avant le relâchement.
         self.frame()?;
