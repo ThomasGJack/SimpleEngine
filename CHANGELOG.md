@@ -131,6 +131,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Jeux 2D en ligne.** Grilles de tuiles, lumières, décors à défilement, pluie et sprites animés s'affichent comme en solo.
 - **Un objet qui bascule en ligne bascule vraiment.** Une caisse qui tombe, une roue debout ou un objet qui grandit gardaient leur ancienne orientation ou leur ancienne taille chez les joueurs jusqu'à l'arrêt, ou pour toujours.
 - **Le sol et le soleil ne disparaissent plus loin de leur centre.** Au-delà d'une centaine de mètres du centre d'un grand sol, le joueur ne le recevait plus. Le serveur tient compte de la taille des objets ; le composant `NetReach` permet de choisir la distance.
+- **Même lumière indirecte sur toutes les cartes graphiques.** Une façade à l'ombre changeait un peu de teinte entre deux cartes : la place des sondes de Lueur dépendait de leur arrondi.
 - **Nombres relus à l'identique.** Un nombre très précis (position lointaine, dérive des nuages) pouvait changer d'un cheveu en relisant une scène ou une partie ; il revient maintenant exactement.
 - **Textures préparées.** Une entrée abîmée du cache est reconnue et refaite : elle pouvait afficher de mauvais pixels ou réclamer toute la mémoire. Une image préparée deux fois en même temps et un disque plein ne laissent plus de fichier à moitié écrit.
 - **Mini IA par imitation.** Des démonstrations aux valeurs démesurées sont refusées avec un message au lieu de remplacer le cerveau par un cerveau vide de sens. Un nombre entier (`2` pour `2.0`) compte comme une valeur.
