@@ -1,0 +1,333 @@
+{
+  "version": 2,
+  "entities": [
+    {
+      "components": {
+        "Name": "nuit",
+        "Environment": {
+          "time_of_day": 23.5,
+          "day_length": 0.0,
+          "wind": [
+            0.6,
+            0.2
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "caméra",
+        "Transform3d": {
+          "translation": [
+            0,
+            3.2,
+            13
+          ]
+        },
+        "Camera3d": {
+          "fov": 50,
+          "target": [
+            0,
+            2.4,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sol",
+        "Transform3d": {
+          "translation": [
+            0,
+            -0.25,
+            0
+          ],
+          "scale": [
+            60,
+            0.5,
+            60
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.3,
+            0.29,
+            0.27,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.85
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [
+                30.0,
+                0.25,
+                30.0
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "mur",
+        "Transform3d": {
+          "translation": [
+            -5,
+            1.5,
+            -2.5
+          ],
+          "scale": [
+            5,
+            3,
+            0.4
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.5,
+            0.28,
+            0.2,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.85
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [
+                2.5,
+                1.5,
+                0.2
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "caisse",
+        "Transform3d": {
+          "translation": [
+            -2.8,
+            0.5,
+            0.8
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.45,
+            0.3,
+            0.16,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.85
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "caisse 2",
+        "Transform3d": {
+          "translation": [
+            -2.7,
+            1.35,
+            0.9
+          ],
+          "scale": [
+            0.7,
+            0.7,
+            0.7
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.5,
+            0.34,
+            0.2,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.85
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [
+                0.35,
+                0.35,
+                0.35
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "feu de camp",
+        "Transform3d": {
+          "translation": [
+            4.2,
+            0,
+            1.5
+          ]
+        },
+        "SmokeFire": {
+          "power": 100
+        },
+        "ParticleEmitter": {
+          "gravity": [
+            0,
+            -2,
+            0
+          ],
+          "drag": 0.4,
+          "color_start": [
+            1,
+            0.6,
+            0.2,
+            1
+          ],
+          "color_end": [
+            1,
+            0.15,
+            0.02,
+            0.6
+          ],
+          "intensity": 12,
+          "collide": true,
+          "bounce": 0.45,
+          "streak": 0.02,
+          "rate": 30,
+          "max_particles": 100,
+          "lifetime": [
+            0.6,
+            1.8
+          ],
+          "speed": [
+            1,
+            3.5
+          ],
+          "spread": 35,
+          "shape": "disk",
+          "radius": 0.16,
+          "size": [
+            0.018,
+            0.008
+          ],
+          "turbulence": 3
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "torche",
+        "Transform3d": {
+          "translation": [
+            -5,
+            1.6,
+            -2.0
+          ]
+        },
+        "SmokeFire": {
+          "power": 5,
+          "on_ground": false
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "explosion",
+        "Transform3d": {
+          "translation": [
+            0,
+            0,
+            -1
+          ]
+        },
+        "SmokeFire": {
+          "burst": 0.6,
+          "soot": 0.08,
+          "repeat": 8
+        },
+        "ParticleEmitter": {
+          "gravity": [
+            0,
+            -9.81,
+            0
+          ],
+          "drag": 0.4,
+          "color_start": [
+            1,
+            0.6,
+            0.2,
+            1
+          ],
+          "color_end": [
+            1,
+            0.15,
+            0.02,
+            0.6
+          ],
+          "intensity": 12,
+          "collide": true,
+          "bounce": 0.45,
+          "streak": 0.02,
+          "rate": 0,
+          "burst": 1200,
+          "max_particles": 1500,
+          "repeat": 8,
+          "lifetime": [
+            1.2,
+            3
+          ],
+          "speed": [
+            4,
+            14
+          ],
+          "spread": 85,
+          "size": [
+            0.05,
+            0.02
+          ]
+        }
+      }
+    }
+  ]
+}

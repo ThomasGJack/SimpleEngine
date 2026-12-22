@@ -163,8 +163,8 @@ fn a_fire_follows_the_laws_measured_on_real_fires() {
     );
     assert!((power / 300.0 - 1.0).abs() < 0.12, "{power} kW");
     assert!((0.28..0.45).contains(&radiated), "{radiated}");
-    assert!((0.7..1.4).contains(&(height / law_height)), "{height} m");
-    assert!(law_gap < 0.4, "{law_gap}");
+    assert!((0.75..1.3).contains(&(height / law_height)), "{height} m");
+    assert!(law_gap < 0.3, "{law_gap}");
     assert!(mean.hottest < 2300.0, "{} K", mean.hottest);
     assert!(mean.divergence < 5.0);
 }

@@ -875,7 +875,7 @@ struct FrameSettings {
 /// Phase 131 : une image par vue (plein écran ou écran partagé).
 impl Scene3d {
     /// Phase 123 : ce que la fumée contourne et où les étincelles rebondissent.
-    fn gather_solids(&mut self, world: &mut World, three: &Renderer3d) {
+    pub(crate) fn gather_solids(&mut self, world: &mut World, three: &Renderer3d) {
         (self.obstacles, self.grounds) = crate::smoke_fire::gather_solids(self, world, three);
     }
 
@@ -1466,8 +1466,8 @@ pub(crate) fn prepare_post(
 /// Met à jour l'état de Lueur, de Myriade et du ray tracing (outils MCP `get_lueur`,
 /// `get_myriade`, `get_ray_tracing`) et le profil de l'image (phase 91, `get_render_profile`)
 /// dans [`RenderInfo`] après l'image.
-pub(crate) fn publish_lueur(world: &mut World, three: &Renderer3d) {
-    crate::smoke_fire::publish(world, three);
+pub(crate) fn publish_lueur(world: &mut World, gpu: &se_render::GpuContext, three: &Renderer3d) {
+    crate::smoke_fire::publish(world, gpu, three);
     let state = three.lueur_stats().to_json();
     let lights = three.myriade_stats().to_json();
     let rt = three.ray_tracing_stats().to_json();
@@ -1587,7 +1587,8 @@ pub fn render_window(
         }
     };
     let count = instances.first().map_or(0, Vec::len);
-    publish_lueur(world, renderer.renderer_3d()?);
+    let (gpu, three) = renderer.gpu_and_renderer_3d()?;
+    publish_lueur(world, gpu, three);
     if !agents.is_empty() {
         let stats = models.crowd.stats(renderer.renderer_3d()?, None);
         world.insert_resource(stats);
@@ -1862,7 +1863,8 @@ fn offscreen_frame<T>(
     let frames = scene.frames(&views, &instances, &agents, &frame);
     let rects: Vec<_> = views.iter().map(|(rect, _)| *rect).collect();
     let image = render(renderer, &rects, &frames)?;
-    publish_lueur(&mut engine.world, renderer.renderer_3d()?);
+    let (gpu, three) = renderer.gpu_and_renderer_3d()?;
+    publish_lueur(&mut engine.world, gpu, three);
     if !agents.is_empty() {
         let stats = models.crowd.stats(renderer.renderer_3d()?, None);
         engine.world.insert_resource(stats);

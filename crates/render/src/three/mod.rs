@@ -72,8 +72,8 @@ pub use crowd_gpu::{CrowdRenderer, IMPOSTOR_TILE};
 pub use cull::{CullGrid, Frustum, Side, SizeTest, Sphere, ViewCounts};
 pub use effects::{
     DecalInstance, DecalKind, EffectsRenderer, EmitterKind, GROUND_PATCH_SIDE, GroundPatch,
-    MAX_EFFECT_OBSTACLES, Obstacle, ObstacleShape, ParticleParams, ParticleSystem, StyleMode,
-    StyleSettings,
+    MAX_EFFECT_OBSTACLES, Obstacle, ObstacleShape, ParticleParams, ParticleReport, ParticleSystem,
+    StyleMode, StyleSettings,
 };
 pub use hlod::{HLOD_CELL, hlod_cell};
 pub use light::DirectionalLight;

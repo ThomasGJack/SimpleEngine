@@ -20,6 +20,25 @@ Le rendu de SimpleEngine repose sur **wgpu** (Vulkan et DirectX 12 sous Windows,
 - Shaders **WGSL** validés hors GPU par `naga` : l'IA peut écrire un shader et vérifier qu'il compile.
 - Upscaling pour les petites cartes graphiques : **temporel** (TAAU maison, le plus fidèle) ou FSR 1.
 
+### Fumée, feu et explosions
+
+Un feu se décrit par sa puissance, une explosion par sa masse de combustible ; le moteur simule le gaz chaud, l'oxygène, la suie et la lumière. Dites à l'IA « ajoute un feu de camp devant la maison » ou « une explosion avec des étincelles toutes les 8 secondes », ou utilisez les boutons de l'onglet **Particules**.
+
+- Les flammes éclairent la scène et la fumée, avec des ombres.
+- La fumée contourne les murs et suit le vent de l'`Environment`.
+- Les étincelles rebondissent sur le sol, le terrain et les objets.
+- Une torche tenue en main laisse sa fumée derrière elle.
+
+| `SmokeFire` | Rôle | Repères |
+|---|---|---|
+| `power` | puissance du feu (kW) | torche 5, feu de camp 100, voiture 4000 |
+| `burst` | combustible brûlé d'un coup (kg) | grenade 0,15, bidon d'essence 5 |
+| `smoke` | fumée sans feu (g/s) | fumigène 2,5 |
+| `soot` | suie du feu (fumée noire) | bois 0,015, pneu 0,1 |
+| `duration`, `repeat` | durée et répétition (s) | 0 = sans fin, une seule fois |
+
+Côté IA : `fire_create`, `fire_set`, `fire_measure` (image et mesures à l'âge voulu, sans lancer le jeu). Huit effets simulés au plus par image, les plus proches de la caméra ; pour des dizaines de petits effets, préférer `effect_from_text`. Scène d'exemple : `scenes/explosion_nuit.sescene`.
+
 ### Ray tracing matériel (« Rayons »)
 
 Sur une carte qui le permet (NVIDIA RTX, AMD Radeon RX 6000 et plus, Intel Arc, avec un pilote Vulkan ou DirectX 12 récent), le moteur trace des rayons pour :

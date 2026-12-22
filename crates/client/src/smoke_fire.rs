@@ -9,10 +9,13 @@ use std::sync::Arc;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use glam::Vec3;
-use se_ecs::{EffectPreview, EffectStart, SmokeFire, SmokeFireReport, SmokeFireReports};
+use se_ecs::{
+    EffectPreview, EffectStart, SmokeFire, SmokeFireReport, SmokeFireReports, SparksReport,
+};
 use se_physics::{Collider3d, ColliderShape3d};
 use se_render::{
-    GROUND_PATCH_SIDE, GroundPatch, Obstacle, ObstacleShape, Renderer3d, VolumeParams, VolumeSystem,
+    GROUND_PATCH_SIDE, GpuContext, GroundPatch, Obstacle, ObstacleShape, Renderer3d, VolumeParams,
+    VolumeSystem,
 };
 
 /// Départ des effets dans l'image, et vent de la scène.
@@ -237,7 +240,7 @@ fn ground_patches(terrain: &se_terrain::TerrainSolids, zones: &[Zone]) -> Vec<Gr
 }
 
 /// Publie les mesures des effets de l'image dans le monde.
-pub(crate) fn publish(world: &mut World, three: &Renderer3d) {
+pub(crate) fn publish(world: &mut World, gpu: &GpuContext, three: &Renderer3d) {
     let list: Vec<_> = three
         .volume_reports()
         .into_iter()
@@ -250,6 +253,7 @@ pub(crate) fn publish(world: &mut World, three: &Renderer3d) {
                     radiated_kw: r.radiated * 1e-3,
                     smoke_grams: r.smoke * 1e3,
                     flame_height: r.flame_height,
+                    flame_tip: r.flame_tip,
                     hottest_celsius: r.hottest - 273.15,
                     rise_speed: r.rise_speed,
                     light: r.light.to_array(),
@@ -261,6 +265,17 @@ pub(crate) fn publish(world: &mut World, three: &Renderer3d) {
         .collect();
     if !list.is_empty() || world.contains_resource::<SmokeFireReports>() {
         world.insert_resource(SmokeFireReports(list));
+    }
+    let shown = world.get_resource::<EffectPreview>().map(|p| p.entity);
+    if let Some(r) = shown.and_then(|e| three.probe_particles(gpu, e.to_bits())) {
+        world.insert_resource(SparksReport {
+            alive: r.alive,
+            lowest: r.lowest,
+            highest: r.highest,
+            farthest: r.farthest,
+            rebounding: r.rebounding,
+            resting: r.resting,
+        });
     }
 }
 

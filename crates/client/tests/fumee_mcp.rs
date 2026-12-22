@@ -1,0 +1,245 @@
+//! Validation phase 123, uniquement par MCP : une explosion de nuit éclaire sa fumée, ses
+//! étincelles rebondissent au sol, et tout se règle et s'annule.
+//! Rendu GPU réel ; sans GPU : ignoré, sauf si `SE_REQUIRE_GPU=1`.
+//! `SE_SHOT_DIR=dossier` enregistre les captures.
+
+#![allow(clippy::unwrap_used)]
+
+use std::path::PathBuf;
+
+use client::capture::Capturer;
+use se_command::CommandHistory;
+use se_core::Engine;
+use se_mcp::{
+    McpLog, McpRequest, RunState, ScreenshotRequest, ToolContent, ToolContext, handle_request,
+};
+use se_render::{ImageData, TextureFilter};
+use serde_json::{Value, json};
+
+struct Session {
+    engine: Engine,
+    history: CommandHistory,
+    run: RunState,
+    log: McpLog,
+    capturer: Capturer,
+    root: PathBuf,
+}
+
+impl Session {
+    fn new() -> Self {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+        let mut s = Self {
+            engine: Engine::new(20.0).unwrap(),
+            history: CommandHistory::default(),
+            run: RunState::default(),
+            log: McpLog::default(),
+            capturer: Capturer::new(root.clone(), TextureFilter::Linear),
+            root,
+        };
+        s.ok(
+            "create_entity",
+            json!({"components": {
+                "Name": "sol",
+                "Model3d": {"model": "@plan", "tint": [0.35, 0.34, 0.32, 1.0]},
+                "Transform3d": {"translation": [0, 0, 0], "scale": [60, 1, 60]}
+            }}),
+        );
+        s.ok(
+            "create_entity",
+            json!({"components": {
+                "Name": "mur",
+                "Model3d": {"model": "@cube", "tint": [0.6, 0.35, 0.25, 1.0]},
+                "Transform3d": {"translation": [-4.5, 1.5, -1.5], "scale": [2, 3, 2]}
+            }}),
+        );
+        // Même préréglage sur toutes les machines.
+        s.ok("set_render_quality", json!({"quality": "low"}));
+        s
+    }
+
+    fn call(&mut self, tool: &str, args: Value) -> Result<Vec<ToolContent>, String> {
+        let (request, rx) = McpRequest::new("ia", tool, args);
+        let assets = self.root.clone();
+        let capturer = &mut self.capturer;
+        let mut capture =
+            |engine: &mut Engine, req: &ScreenshotRequest| capturer.capture(engine, req);
+        let mut ctx = ToolContext {
+            engine: &mut self.engine,
+            history: &mut self.history,
+            run: &mut self.run,
+            log: &mut self.log,
+            assets_root: &assets,
+            screenshot: Some(&mut capture),
+            asset_server: None,
+        };
+        handle_request(&mut ctx, request);
+        rx.blocking_recv().unwrap()
+    }
+
+    fn ok(&mut self, tool: &str, args: Value) -> Value {
+        let reply = self
+            .call(tool, args)
+            .unwrap_or_else(|e| panic!("{tool} : {e}"));
+        json_of(&reply)
+    }
+
+    /// Image et mesures de l'effet `id` ; `None` sans GPU.
+    fn measure(&mut self, name: &str, args: Value) -> Option<(Value, ImageData)> {
+        let reply = match self.call("fire_measure", args) {
+            Ok(reply) => reply,
+            Err(e) if std::env::var("SE_REQUIRE_GPU").as_deref() != Ok("1") => {
+                eprintln!("test GPU ignoré : {e}");
+                return None;
+            }
+            Err(e) => panic!("{name} : {e}"),
+        };
+        let png = reply
+            .iter()
+            .find_map(|c| match c {
+                ToolContent::Png(bytes) => Some(bytes.clone()),
+                _ => None,
+            })
+            .unwrap();
+        if let Ok(dir) = std::env::var("SE_SHOT_DIR") {
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(PathBuf::from(dir).join(format!("{name}.png")), &png).unwrap();
+        }
+        let out = json_of(&reply);
+        println!("{name} : {}", serde_json::to_string(&out).unwrap());
+        Some((out, ImageData::from_png_bytes(&png, name).unwrap()))
+    }
+}
+
+fn json_of(reply: &[ToolContent]) -> Value {
+    reply
+        .iter()
+        .find_map(|c| match c {
+            ToolContent::Json(v) => Some(v.clone()),
+            ToolContent::Text(t) => serde_json::from_str(t).ok(),
+            ToolContent::Png(_) => None,
+        })
+        .unwrap_or(Value::Null)
+}
+
+fn number(v: &Value, path: &str) -> f64 {
+    v.pointer(path)
+        .and_then(Value::as_f64)
+        .unwrap_or_else(|| panic!("« {path} » absent de {v}"))
+}
+
+/// Luminance moyenne (0 à 255) d'un rectangle donné en parts de l'image.
+fn luminance(image: &ImageData, x: [f32; 2], y: [f32; 2]) -> f32 {
+    let (w, h) = (image.width() as usize, image.height() as usize);
+    let span = |r: [f32; 2], n: usize| (r[0] * n as f32) as usize..(r[1] * n as f32) as usize;
+    let (mut sum, mut count) = (0.0, 0.0);
+    for row in span(y, h) {
+        for col in span(x, w) {
+            let p = &image.rgba()[(row * w + col) * 4..][..3];
+            sum += 0.2126 * f32::from(p[0]) + 0.7152 * f32::from(p[1]) + 0.0722 * f32::from(p[2]);
+            count += 1.0;
+        }
+    }
+    sum / count
+}
+
+#[test]
+fn a_night_explosion_lights_its_smoke_and_its_sparks_bounce() {
+    let mut s = Session::new();
+    s.ok("set_time_of_day", json!({"hour": 23.5, "day_length": 0}));
+    let made = s.ok(
+        "fire_create",
+        json!({"text": "une explosion de nuit avec des étincelles", "position": [0, 0, 0]}),
+    );
+    let id = made["id"].as_u64().unwrap();
+    assert_eq!(made["sparks"], json!(true));
+    assert!(made["advice"].as_str().unwrap().contains("set_time_of_day"));
+    let view = |age: f64| {
+        json!({"id": id, "age": age, "eye": [0, 3.2, 12], "look_at": [0, 2.8, 0],
+               "width": 640, "height": 360})
+    };
+    let Some((_, dark)) = s.measure("nuit_avant", view(0.0)) else {
+        return;
+    };
+    let (ball, bright) = s.measure("explosion_0_5", view(0.5)).unwrap();
+    // Le feu éclaire la scène et sa fumée.
+    assert!(number(&ball, "/measured/heat_kw") > 500.0, "{ball}");
+    assert!(number(&ball, "/measured/light/0") > 1.0);
+    let ground = |i: &ImageData| luminance(i, [0.12, 0.3], [0.8, 0.95]);
+    assert!(
+        ground(&bright) > ground(&dark) + 10.0,
+        "sol {} puis {}",
+        ground(&dark),
+        ground(&bright)
+    );
+    // Plus tard : de la fumée encore éclairée, et des étincelles qui remontent du sol.
+    let (late, _) = s.measure("explosion_1_6", view(1.6)).unwrap();
+    assert!(number(&late, "/measured/smoke_grams") > 5.0, "{late}");
+    assert!(number(&late, "/sparks/alive") > 200.0);
+    assert!(number(&late, "/sparks/rebounding") > 20.0, "{late}");
+    assert!(number(&late, "/sparks/lowest") > -0.05, "{late}");
+    // Sans éclairage par les flammes, la même fumée est sombre.
+    s.ok("fire_set", json!({"id": id, "settings": {"light": false}}));
+    let (_, unlit) = s.measure("explosion_sans_lumiere", view(0.5)).unwrap();
+    assert!(ground(&unlit) < ground(&bright) - 10.0);
+    s.ok("undo", json!({}));
+    let (_, again) = s.measure("explosion_annulee", view(0.5)).unwrap();
+    assert!(again.rgba() == bright.rgba(), "mesure non reproductible");
+    s.ok("undo", json!({}));
+    assert!(
+        s.call("fire_measure", view(0.5)).is_err(),
+        "création annulée"
+    );
+}
+
+#[test]
+fn a_campfire_follows_the_laws_and_can_be_put_out() {
+    let mut s = Session::new();
+    s.ok("set_time_of_day", json!({"hour": 22, "day_length": 0}));
+    let made = s.ok(
+        "fire_create",
+        json!({"text": "feu de camp", "settings": {"wind": [0, 0, 0]}}),
+    );
+    let id = made["id"].as_u64().unwrap();
+    let Some((fire, _)) = s.measure("feu_de_camp", json!({"id": id, "age": 5})) else {
+        return;
+    };
+    let heat = number(&fire, "/measured/heat_kw");
+    assert!((heat - 100.0).abs() < 25.0, "{heat} kW au lieu de 100");
+    assert!(number(&fire, "/measured/hottest_celsius") > 600.0);
+    // Réglage partiel, champ inconnu refusé avec la liste des champs.
+    let set = s.ok(
+        "fire_set",
+        json!({"id": id, "settings": {"soot": 0.1}, "sparks": true}),
+    );
+    assert!((number(&set, "/fire/soot") - 0.1).abs() < 1e-6 && set["sparks"] == json!(true));
+    let error = s
+        .call("fire_set", json!({"id": id, "settings": {"puissance": 3}}))
+        .unwrap_err();
+    assert!(error.contains("power (kW"), "{error}");
+    let error = s
+        .call("fire_create", json!({"text": "licorne"}))
+        .unwrap_err();
+    assert!(error.contains("feu de camp"), "{error}");
+    let flames = number(&fire, "/measured/flame_height");
+    let expected = number(&fire, "/expected_flame_height");
+    assert!(
+        (0.5..1.8).contains(&(flames / expected)),
+        "{flames} m pour {expected}"
+    );
+    // Éteint : la scène suit au fil du jeu.
+    s.ok("pause", json!({}));
+    s.ok("step", json!({"n": 40}));
+    s.ok("fire_set", json!({"id": id, "enabled": false}));
+    s.ok("step", json!({"n": 60}));
+    let shot = json!({"eye": [0, 1.5, 6], "look_at": [0, 1, 0], "width": 480, "height": 270});
+    s.call("screenshot", shot).unwrap();
+    let reports = s
+        .engine
+        .world
+        .get_resource::<se_ecs::SmokeFireReports>()
+        .unwrap();
+    assert!(
+        reports.0.iter().all(|(_, r)| r.heat_kw < 1.0),
+        "{reports:?}"
+    );
+}

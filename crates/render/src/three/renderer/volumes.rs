@@ -79,6 +79,17 @@ impl Renderer3d {
         self.volumes.probe(gpu, key, points)
     }
 
+    /// Particules vivantes de l'émetteur `key` ; `None` s'il est inconnu. Attend le GPU : pour
+    /// mesurer, pas à chaque image.
+    #[must_use]
+    pub fn probe_particles(
+        &self,
+        gpu: &GpuContext,
+        key: u64,
+    ) -> Option<crate::three::ParticleReport> {
+        self.effects.probe(gpu, key)
+    }
+
     /// Lumière dans la fumée, une fois les cartes d'ombre de l'image dessinées.
     pub(super) fn light_volumes(&self, gpu: &GpuContext, encoder: &mut wgpu::CommandEncoder) {
         self.volumes.light(

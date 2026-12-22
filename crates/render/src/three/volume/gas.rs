@@ -45,6 +45,17 @@ fn cie(nm: f64) -> [f64; 3] {
     ]
 }
 
+/// Température de la suie qui éclaire une flamme (K) : d'autant plus basse que le feu fume
+/// (1 800 K pour une bougie, 1 400 K pour un feu de pétrole). La boule de feu d'une explosion,
+/// dont l'air est brassé par la détonation, est mesurée vers 1 900 K.
+#[must_use]
+pub fn soot_temperature(soot_yield: f32, burst: bool) -> f32 {
+    if burst {
+        return 1900.0;
+    }
+    1800.0 - 400.0 * (soot_yield / 0.1).clamp(0.0, 1.0)
+}
+
 /// Luminance d'un corps noir en cd/m², par canal du sRGB linéaire (les rouges trop saturés
 /// pour l'écran sont ramenés au bord de ses couleurs, à luminance égale).
 #[must_use]

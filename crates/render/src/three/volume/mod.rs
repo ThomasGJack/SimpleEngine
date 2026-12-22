@@ -43,8 +43,10 @@ pub const VOLUME_STEP: f32 = 1.0 / 30.0;
 pub const MAX_VOLUMES: usize = 8;
 /// Pas simulés au plus par image affichée (rattrapage étalé, sans à-coup).
 const MAX_STEPS_PER_FRAME: u32 = 6;
-/// Éclat automatique des flammes dans le noir.
-pub const NIGHT_BRIGHTNESS: f32 = 20.0;
+/// Éclat automatique des flammes dans le noir, au plus.
+pub const NIGHT_BRIGHTNESS: f32 = 40.0;
+/// Le même pour une explosion, trop brève et trop vive pour que l'œil reste habitué au noir.
+const BURST_BRIGHTNESS: f32 = 12.0;
 /// Durée simulée d'avance pour qu'un feu déjà allumé ait sa forme (s).
 const SETTLE: f32 = 4.0;
 /// Vent (m/s) qui décale la zone de la moitié du décalage maximal.
@@ -114,7 +116,7 @@ impl Default for VolumeParams {
             smoke_temperature: 60.0,
             albedo: Vec3::splat(0.6),
             wind: Vec3::ZERO,
-            turbulence: 0.3,
+            turbulence: 0.5,
             brightness: 0.0,
             ground: true,
             light: true,
@@ -227,8 +229,11 @@ pub struct VolumeReport {
     pub enthalpy: f32,
     /// Volume de gaz à plus de 600 K au-dessus de l'air (m³) : flammes.
     pub flame_volume: f32,
-    /// Hauteur des flammes au-dessus de la source (m, gaz à plus de 500 K au-dessus de l'air).
+    /// Hauteur des flammes au-dessus de la source (m) : 90 % de la chaleur est dégagée
+    /// au-dessous, comme dans les mesures de laboratoire.
     pub flame_height: f32,
+    /// Plus haute langue de feu de l'instant (m, gaz à plus de 500 K au-dessus de l'air).
+    pub flame_tip: f32,
     /// Plus grande vitesse verticale (m/s).
     pub rise_speed: f32,
     /// Température la plus haute (K, moyenne d'une cellule).
@@ -327,9 +332,10 @@ pub(crate) struct VolumeInput<'a> {
     pub(crate) daylight: f32,
 }
 
-/// Éclat des flammes pour un éclairement de la scène, voir [`VolumeParams::brightness`].
+/// Éclat des flammes pour un éclairement de la scène : l'œil s'habitue au noir, les flammes
+/// gardent face à la nuit la force qu'elles ont face au plein soleil. Voir [`VolumeParams::brightness`].
 fn auto_brightness(daylight: f32) -> f32 {
-    (3.5 / (daylight.max(0.0) + 3.5 / NIGHT_BRIGHTNESS)).max(1.0)
+    (3.5 / daylight.max(3.5 / NIGHT_BRIGHTNESS)).max(1.0)
 }
 
 impl VolumeRenderer {
@@ -403,7 +409,11 @@ impl VolumeRenderer {
         for system in near {
             let mut system = *system;
             if system.params.brightness <= 0.0 {
-                system.params.brightness = brightness;
+                system.params.brightness = if system.params.burst_kg > 0.0 {
+                    brightness.min(BURST_BRIGHTNESS)
+                } else {
+                    brightness
+                };
             }
             let system = &system;
             if self.advance(gpu, input, system) {

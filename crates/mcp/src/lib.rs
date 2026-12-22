@@ -34,6 +34,7 @@ mod dispatch;
 mod editing;
 mod environment;
 mod figure;
+mod fire;
 mod flow_tools;
 mod game_data;
 mod gamegen;

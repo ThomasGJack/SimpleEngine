@@ -100,6 +100,7 @@ fn noise(p: vec3<f32>) -> f32 {
 }
 
 // Absorption moyenne (Planck) des gaz brûlés purs, CO₂ et H₂O (1/m).
+const EDDY_MIXING: f32 = 0.15;
 const GAS_ABSORPTION: f32 = 0.1;
 // Absorption moyenne de la suie par kelvin (m²/kg/K) : 1186 f T, suie à 1800 kg/m³.
 const SOOT_ABSORPTION: f32 = 0.66;
@@ -170,6 +171,27 @@ fn confinement(c: vec3<i32>) -> vec3<f32> {
     return P.misc.y * P.origin_h.w * cross(g / l, w);
 }
 
+// Mélange par les tourbillons plus petits qu'une cellule. Diffusivité tirée de l'écart de
+// vitesse entre deux cellules (fonction de structure, Métais et Lesieur 1992) ; le même flux
+// sort d'un côté et entre de l'autre : rien ne se perd.
+fn mixed(c: vec3<i32>, s: vec4<f32>, temperature: f32) -> vec4<f32> {
+    let u = vel(c);
+    var sum = vec4<f32>(0.0);
+    for (var a = 0; a < 6; a++) {
+        var o = vec3<i32>(0);
+        o[a / 2] = select(-1, 1, (a & 1) == 1);
+        if !inside(c + o) || is_solid(c + o) {
+            continue;
+        }
+        let other = scal(c + o);
+        let spread = EDDY_MIXING * length(vel(c + o) - u) * P.time.x / P.origin_h.w;
+        // Masse de la face rapportée à celle de la cellule.
+        let share = 2.0 * temperature / (temperature + T0 + temperature_excess(other.x));
+        sum += (other - s) * min(spread, 0.1) * share;
+    }
+    return sum;
+}
+
 @compute @workgroup_size(4, 4, 4)
 fn cs_force(@builtin(global_invocation_id) gid: vec3<u32>) {
     if any(gid >= P.dims.xyz) {
@@ -202,6 +224,7 @@ fn cs_force(@builtin(global_invocation_id) gid: vec3<u32>) {
         s[k] *= bitcast<f32>(atomicLoad(&totals[8u + k]));
     }
     let before = T0 + temperature_excess(s.x);
+    s = max(s + mixed(c, s, before), vec4<f32>(0.0));
     let p = (vec3<f32>(gid) + 0.5) * h;
     // Sources : foyer plat (cylindre bas) et bouffée (boule bosselée).
     let rel = p - P.source.xyz;

@@ -74,7 +74,7 @@ impl Default for SmokeFire {
             smoke_color: [0.6; 3],
             size: None,
             wind: None,
-            turbulence: 0.3,
+            turbulence: 0.5,
             brightness: 0.0,
             on_ground: true,
             light: true,
@@ -272,8 +272,10 @@ pub struct SmokeFireReport {
     pub radiated_kw: f32,
     /// Fumée présente (g).
     pub smoke_grams: f32,
-    /// Hauteur des flammes (m).
+    /// Hauteur des flammes (m) : 90 % de la chaleur est dégagée au-dessous.
     pub flame_height: f32,
+    /// Plus haute langue de feu à cet instant (m).
+    pub flame_tip: f32,
     /// Température la plus haute (°C).
     pub hottest_celsius: f32,
     /// Vitesse de montée la plus forte (m/s).
@@ -284,6 +286,23 @@ pub struct SmokeFireReport {
     pub light_position: [f32; 3],
     /// Cellules calculées.
     pub cells: u32,
+}
+
+/// Étincelles de l'effet montré par [`EffectPreview`] (écrites par le rendu).
+#[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Serialize)]
+pub struct SparksReport {
+    /// Vivantes.
+    pub alive: u32,
+    /// Hauteur de la plus basse (m, monde) : sous le sol, elles l'auraient traversé.
+    pub lowest: f32,
+    /// Hauteur de la plus haute (m, monde).
+    pub highest: f32,
+    /// Distance de la plus éloignée (m).
+    pub farthest: f32,
+    /// En train de remonter après un rebond.
+    pub rebounding: u32,
+    /// Posées au sol, immobiles.
+    pub resting: u32,
 }
 
 /// Mesures de la dernière image, par entité (écrites par le rendu).

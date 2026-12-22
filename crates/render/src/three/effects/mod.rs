@@ -162,6 +162,24 @@ impl ParticleParams {
     }
 }
 
+/// Particules d'un émetteur, mesurées sur le GPU.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct ParticleReport {
+    /// Particules vivantes.
+    pub alive: u32,
+    /// Hauteur (monde, m) de la plus basse.
+    pub lowest: f32,
+    /// Hauteur de la plus haute.
+    pub highest: f32,
+    /// Distance de la plus éloignée à l'émetteur (m).
+    pub farthest: f32,
+    /// Remontent après avoir touché le décor (compte certain : sans rebond, aucune particule
+    /// de cet âge ne monterait encore).
+    pub rebounding: u32,
+    /// Posées, immobiles.
+    pub resting: u32,
+}
+
 /// Un émetteur dans l'image. `key` doit rester le même d'une image à l'autre (ex. l'ID de
 /// l'entité) : les particules vivent sur le GPU entre deux images.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -374,8 +392,7 @@ struct StyleUniform {
 
 struct GpuEmitter {
     uniforms: wgpu::Buffer,
-    /// Gardé vivant : lié aux groupes de simulation et de dessin.
-    _particles: wgpu::Buffer,
+    particles: wgpu::Buffer,
     obstacles: wgpu::Buffer,
     obstacle_set: ObstacleSet,
     /// Tri du plus loin au plus près (particules transparentes).
@@ -394,6 +411,8 @@ struct GpuEmitter {
     draw_slot: u32,
     frame: u32,
     params: ParticleParams,
+    /// Position de l'émetteur.
+    center: Vec3,
 }
 
 /// Pipelines du tri des particules.
@@ -1017,7 +1036,7 @@ impl EffectsRenderer {
             device,
             "se_render.particles",
             u64::from(capacity) * 32,
-            wgpu::BufferUsages::STORAGE,
+            wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
         );
         // Tampon neuf : particules mortes (durée de vie 0).
         gpu.queue
@@ -1113,7 +1132,7 @@ impl EffectsRenderer {
         });
         GpuEmitter {
             uniforms,
-            _particles: particles,
+            particles,
             obstacles,
             obstacle_set: ObstacleSet::default(),
             sort,
@@ -1122,6 +1141,7 @@ impl EffectsRenderer {
             sim_group,
             draw_group,
             capacity,
+            center: Vec3::ZERO,
             cursor: 0,
             accumulator: 0.0,
             last_time: time,
@@ -1261,6 +1281,7 @@ impl EffectsRenderer {
             return;
         }
         emitter.done = false;
+        emitter.center = system.transform.w_axis.truncate();
         // Phase 94 : émetteur lointain simulé à 15 Hz puis 7,5 Hz (pas de temps cumulé).
         if !recreate && far_update > 0.0 {
             let distance = input
@@ -1531,6 +1552,49 @@ impl EffectsRenderer {
     #[must_use]
     pub fn has_late_work(&self) -> bool {
         self.decal_count > 0 || !self.order.is_empty()
+    }
+
+    /// Mesure les particules vivantes de l'émetteur `key`, relues du GPU.
+    pub(crate) fn probe(&self, gpu: &GpuContext, key: u64) -> Option<ParticleReport> {
+        let emitter = self.emitters.get(&key)?;
+        let size = u64::from(emitter.capacity) * 32;
+        let staging = buffer(
+            &gpu.device,
+            "se_render.particles_probe",
+            size,
+            wgpu::BufferUsages::MAP_READ,
+        );
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        encoder.copy_buffer_to_buffer(&emitter.particles, 0, &staging, 0, size);
+        gpu.queue.submit(std::iter::once(encoder.finish()));
+        staging.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        gpu.wait_idle().ok()?;
+        let data = staging.slice(..).get_mapped_range().ok()?;
+        let p = &emitter.params;
+        let mut report = ParticleReport {
+            lowest: f32::MAX,
+            highest: f32::MIN,
+            ..ParticleReport::default()
+        };
+        for [x, y, z, age, vx, vy, vz, life] in bytemuck::cast_slice::<u8, [f32; 8]>(&data) {
+            if *life <= 0.0 {
+                continue;
+            }
+            report.alive += 1;
+            report.lowest = report.lowest.min(*y);
+            report.highest = report.highest.max(*y);
+            report.farthest = report
+                .farthest
+                .max(Vec3::new(*x, *y, *z).distance(emitter.center));
+            let speed = Vec3::new(*vx, *vy, *vz).length();
+            report.resting += u32::from(speed < 0.05);
+            // Lancée au plus fort vers le haut, elle ne monterait déjà plus.
+            report.rebounding += u32::from(*vy > p.speed[1] + p.gravity.y * age + 0.05);
+        }
+        if report.alive == 0 {
+            (report.lowest, report.highest) = (0.0, 0.0);
+        }
+        Some(report)
     }
 
     /// Y a-t-il des particules à dessiner ?

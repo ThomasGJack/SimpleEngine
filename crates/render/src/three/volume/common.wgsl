@@ -29,6 +29,8 @@ struct VolumeParams {
     light: vec4<f32>,
     // Unités des sommes entières (par kg) : enthalpie, suie, combustible, mélange.
     units: vec4<f32>,
+    // x : température de la suie dans les flammes (K).
+    glow: vec4<f32>,
 };
 
 // Paquet de cellules lumineuses, relu aussi par le CPU (lumière de la scène, mesures).

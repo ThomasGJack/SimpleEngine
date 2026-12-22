@@ -29,6 +29,8 @@ const PRESSURE_ITERATIONS_START: u32 = 80;
 const RELAXATION: f32 = 1.7;
 /// Part de combustible dans la boule d'une explosion au départ.
 const BURST_FRACTION: f32 = 0.09;
+/// Force des tourbillons pour une turbulence de 1.
+const SWIRL: f32 = 3.2;
 /// Vitesse des tourbillons que laisse la détonation (m/s).
 const BURST_SPEED: f32 = 36.0;
 /// Éclairement (unités du moteur) auquel la lumière des flammes s'éteint.
@@ -49,6 +51,7 @@ struct StepUniform {
     look: [f32; 4],
     light: [f32; 4],
     units: [f32; 4],
+    glow: [f32; 4],
 }
 
 /// `Cluster` de `sim.wgsl`.
@@ -522,7 +525,8 @@ impl GpuVolume {
                 if burst {
                     BURST_SPEED
                 } else {
-                    p.turbulence.clamp(0.0, 2.0)
+                    // Calé sur les panaches de McCaffrey (tests/fumee.rs).
+                    SWIRL * p.turbulence.clamp(0.0, 1.0)
                 },
                 self.source_height,
                 if p.ground { 1.0 } else { 0.0 },
@@ -541,6 +545,12 @@ impl GpuVolume {
                 .extend(p.brightness.max(0.0))
                 .to_array(),
             units: units(p),
+            glow: [
+                gas::soot_temperature(p.soot_yield, p.burst_kg > 0.0),
+                0.0,
+                0.0,
+                0.0,
+            ],
             light: step
                 .light
                 .min(Vec3::splat(1e9))
@@ -678,8 +688,12 @@ impl GpuVolume {
         }
         // État lu par l'éclairage et l'affichage de l'image.
         let shown = self.uniform(step, self.steps.max(1));
+        // Sa propre lampe, telle qu'elle vient d'être mesurée : le nuage ne s'en éclaire pas,
+        // il compte déjà ses flammes une à une.
+        let lamp = self.lamp().map_or(step.light, |(place, _)| place);
         let shown = StepUniform {
             feed: [0.0; 4],
+            light: lamp.min(Vec3::splat(1e9)).extend(self.fraction).to_array(),
             ..shown
         };
         gpu.queue
@@ -711,7 +725,7 @@ impl GpuVolume {
                 r.radiated += c.power[1];
                 r.divergence = r.divergence.max(c.power[2]);
                 r.flame_volume += c.power[3];
-                r.flame_height = r.flame_height.max(c.peak[0]);
+                r.flame_tip = r.flame_tip.max(c.peak[0]);
                 r.rise_speed = r.rise_speed.max(c.peak[1]);
                 r.hottest = r.hottest.max(c.peak[2]);
                 r.smoke += c.emission[3];
@@ -722,6 +736,7 @@ impl GpuVolume {
                 place += Vec3::new(c.center[0], c.center[1], c.center[2]) * w;
                 weight += w;
             }
+            r.flame_height = self.flame_height(clusters);
             if weight > 0.0 {
                 r.light_position = self.grid.origin + place / weight;
             }
@@ -731,16 +746,45 @@ impl GpuVolume {
         self.state.store(FREE, Ordering::Release);
     }
 
-    /// Lumière des flammes pour la scène.
-    pub(super) fn light(&self, system: &VolumeSystem) -> Option<PointLight> {
+    /// Hauteur (m, au-dessus de la source) sous laquelle 90 % de la chaleur est dégagée.
+    fn flame_height(&self, clusters: &[Cluster]) -> f32 {
+        let [nx, ny, _] = CLUSTERS.map(|c| c as usize);
+        let mut layers = [0.0f32; CLUSTERS[1] as usize];
+        for (i, c) in clusters.iter().enumerate() {
+            layers[(i / nx) % ny] += c.power[0].max(0.0);
+        }
+        let wanted = 0.9 * layers.iter().sum::<f32>();
+        if wanted <= 0.0 {
+            return 0.0;
+        }
+        let slab = self.grid.size().y / ny as f32;
+        let mut below = 0.0;
+        let mut top = self.grid.size().y;
+        for (i, heat) in layers.iter().enumerate() {
+            if below + heat >= wanted {
+                top = (i as f32 + (wanted - below) / heat) * slab;
+                break;
+            }
+            below += heat;
+        }
+        (top - self.source().y).max(0.0)
+    }
+
+    /// Position et intensité de la lampe tirée des flammes, s'il y en a.
+    fn lamp(&self) -> Option<(Vec3, Vec3)> {
         let r = self.report?;
         let intensity = r.light.max_element();
-        if !(intensity > 1e-3 && r.light_position.is_finite() && intensity.is_finite()) {
-            return None;
-        }
+        (intensity > 1e-3 && r.light_position.is_finite() && intensity.is_finite())
+            .then_some((r.light_position, r.light))
+    }
+
+    /// Lumière des flammes pour la scène.
+    pub(super) fn light(&self, system: &VolumeSystem) -> Option<PointLight> {
+        let (position, light) = self.lamp()?;
+        let intensity = light.max_element();
         Some(PointLight {
-            position: r.light_position,
-            color: r.light / intensity,
+            position,
+            color: light / intensity,
             intensity,
             range: (intensity / LIGHT_CUTOFF).sqrt().clamp(2.0, 120.0),
             shadows: system.params.light_shadows,

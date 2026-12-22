@@ -73,9 +73,9 @@ pub use sprite::{Sprite, SpriteRenderer};
 pub use texture::{ImageData, TextureId};
 pub use three::{
     AIR_HEAT_CAPACITY, ENGINE_PER_LUX, FUEL_HEAT, GROUND_PATCH_SIDE, GasState, GroundPatch,
-    MAX_EFFECT_OBSTACLES, MAX_VOLUMES, Obstacle, ObstacleShape, VOLUME_STEP, VolumeGrid,
-    VolumeParams, VolumeRenderer, VolumeReport, VolumeSystem, black_body_luminance, fireball,
-    flame_height, plume_velocity,
+    MAX_EFFECT_OBSTACLES, MAX_VOLUMES, Obstacle, ObstacleShape, ParticleReport, VOLUME_STEP,
+    VolumeGrid, VolumeParams, VolumeRenderer, VolumeReport, VolumeSystem, black_body_luminance,
+    fireball, flame_height, plume_velocity,
 };
 pub use three::{
     AnimChannel, AnimProperty, AnimationClip, AnimationPose, AntiAliasing, BUILTIN_MODELS, Bloom,

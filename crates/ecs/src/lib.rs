@@ -95,6 +95,8 @@ pub use render_settings::{
     TonemapMode, TransparencyModeOption, TransparencyOverride, VignetteOverride,
 };
 pub use scatter::ScatterField;
-pub use smoke_fire::{EffectPreview, EffectStart, SmokeFire, SmokeFireReport, SmokeFireReports};
+pub use smoke_fire::{
+    EffectPreview, EffectStart, SmokeFire, SmokeFireReport, SmokeFireReports, SparksReport,
+};
 pub use smoke_fire_text::{FireEffect, fire_from_text, sparks};
 pub use ui_label::{LabelAnchor, UiLabel};
