@@ -14,8 +14,19 @@ se.simplegames.fr, se.217-182-175-155.sslip.io {
 		reverse_proxy 127.0.0.1:5001
 	}
 
+	# Démos jouables dans le navigateur : fichiers seuls, dans un dossier à part que ni install.sh
+	# ni se-test-deployer ne vident (/var/lib/se-site-demos, déposé à la main).
+	handle_path /toile/demos/* {
+		encode zstd gzip
+		header Cache-Control "no-cache"
+		header Content-Security-Policy "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https: wss:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'"
+		root * /var/lib/se-site-demos
+		file_server
+	}
+
 	# Build web (Toile) du serveur de test, déposé par `se-test-deployer --web`
 	handle_path /toile/* {
+		encode zstd gzip
 		header Cache-Control "no-cache"
 		header Content-Security-Policy "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https: wss:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'"
 		root * /var/lib/se-test/toile
