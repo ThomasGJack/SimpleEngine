@@ -66,8 +66,32 @@ jobs:
           name: sources
           path: SimpleEngine-*-sources.zip
 
-  windows:
+  # Phase 147 : bibliothèque Android livrée dans les installeurs, pour que le bouton
+  # « Build Android » marche sans kit de développement.
+  android:
     needs: meta
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.meta.outputs.tag }}
+      - name: Rust, cible Android et paquets de sebuild
+        run: |
+          rustup show active-toolchain && rustup target add aarch64-linux-android
+          sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev
+      - name: Runtime Android
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          cargo run --locked -p se_build --bin sebuild -- --android-runtime target/android-runtime
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-runtime
+          if-no-files-found: error
+          path: target/android-runtime
+
+  windows:
+    needs: [meta, android]
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
@@ -81,6 +105,10 @@ jobs:
             ~/.cargo/git
             target
           key: release-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-runtime
+          path: target/android-runtime
       - name: Installeur Windows
         shell: pwsh
         run: ./scripts/package-installer.ps1 -Version "${{ needs.meta.outputs.version }}" -Out dist
@@ -93,7 +121,7 @@ jobs:
             dist/SimpleEngine-*-windows-x64.zip
 
   linux:
-    needs: meta
+    needs: [meta, android]
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -109,6 +137,10 @@ jobs:
             ~/.cargo/git
             target
           key: release-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-runtime
+          path: target/android-runtime
       - name: Installeur Linux
         run: ./scripts/package-installer.sh "${{ needs.meta.outputs.version }}" dist
       - uses: actions/upload-artifact@v4
@@ -128,6 +160,8 @@ jobs:
           ref: ${{ needs.meta.outputs.tag }}
       - uses: actions/download-artifact@v4
         with:
+          # Pas « android-runtime », déjà dans les installeurs.
+          pattern: "{sources,windows,linux}"
           path: files
           merge-multiple: true
       - name: Empreintes et notes

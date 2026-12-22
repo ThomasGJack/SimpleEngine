@@ -240,3 +240,21 @@ fn the_budget_reduces_substeps_and_replays_the_same() {
     assert_eq!((one, reduced), (1, true));
     assert!(play(100, 4).2 == scene, "le budget ne se rejoue pas");
 }
+
+/// Au-delà du budget, un seul sous-pas par tick : les piles se posent et s'endorment quand
+/// même, ce qui ramène la scène sous son budget. Des contacts trop fermes pour ce rythme les
+/// faisaient trembler sans fin.
+#[test]
+fn stacks_still_fall_asleep_over_budget() {
+    let scene = LoadScene {
+        bodies: 300,
+        active: 0,
+        warmup: 60,
+        ticks: 1,
+    };
+    let config = Physics3dConfig {
+        full_detail_bodies: 100,
+        ..Physics3dConfig::default()
+    };
+    assert_eq!(run(&scene, &config).active_bodies, 0);
+}

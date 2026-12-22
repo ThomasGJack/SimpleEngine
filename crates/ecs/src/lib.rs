@@ -42,6 +42,7 @@ mod hierarchy;
 mod id;
 mod layers;
 mod lights;
+mod links;
 mod liquid;
 mod maille;
 mod material;
@@ -55,6 +56,7 @@ mod smoke_fire;
 mod smoke_fire_text;
 mod ui_label;
 mod ui_world;
+mod wind;
 
 pub use aim_target::AimTarget;
 pub use bevy_ecs;
@@ -83,6 +85,7 @@ pub use layers::{
     LayerKind, LayerMask, Layered, MAX_MATERIAL_LAYERS, MaterialLayer, layered_material_from_text,
 };
 pub use lights::{PointLight, ReflectionProbe};
+pub use links::{EntityMap, each, link_id, link_id_keys, link_id_or_zero, link_ids};
 pub use liquid::{LiquidLayer, LiquidOutlet, LiquidTank, WetFilm};
 pub use maille::Maille;
 pub use material::{
@@ -94,7 +97,7 @@ pub use material::{
 pub use material_text::{Parsed, effect_from_text, material_from_text};
 pub use player_view::PlayerView;
 pub use real_material::RealMaterial;
-pub use registry::{ComponentRegistry, DecodedComponent, SerializedComponents};
+pub use registry::{ComponentRegistry, ComponentWatch, DecodedComponent, SerializedComponents};
 pub use render_settings::{
     AntiAliasingMode, BloomOverride, CadenceOverride, ColorGradingOverride, ContactShadowsOverride,
     CullingOverride, DepthOfFieldOverride, ExposureOverride, FrameBudgetOverride, GiOverride,
@@ -110,3 +113,4 @@ pub use smoke_fire::{
 pub use smoke_fire_text::{FireEffect, fire_from_text, sparks};
 pub use ui_label::{LabelAnchor, UiLabel};
 pub use ui_world::{MapMarker, MarkerShape, PANEL_HEIGHT_RANGE, WorldPanel};
+pub use wind::{ClothPins, WindBlocker, WindCloth, WindSource, WindSourceKind};

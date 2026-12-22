@@ -157,3 +157,30 @@ fn every_mode_starts_and_ends_as_it_should() {
         }
     }
 }
+
+#[test]
+fn the_grid_leaves_without_a_pile_up() {
+    let mut e = engine(
+        "fais-moi un jeu de course avec 8 voitures sur une île",
+        |_| {},
+    );
+    e.run_ticks(5);
+    autopilot(&mut e);
+    start_race(&mut e.world).unwrap();
+    // Compte à rebours, puis cinq secondes de course : chacun garde sa file.
+    e.run_ticks(60);
+    let mut hard = Vec::new();
+    for _ in 0..100 {
+        e.run_ticks(1);
+        let hits = &e.world.resource::<se_vehicle::VehicleHits>().0;
+        hard.extend(hits.iter().filter(|h| h.speed > 2.5).map(|h| h.speed));
+    }
+    assert!(hard.is_empty(), "chocs au départ (m/s) : {hard:?}");
+    let slowest = e
+        .world
+        .query::<(&RaceProgress, &se_vehicle::VehicleState)>()
+        .iter(&e.world)
+        .map(|(_, s)| s.speed * 3.6)
+        .fold(f32::INFINITY, f32::min);
+    assert!(slowest > 50.0, "voiture coincée à {slowest:.0} km/h");
+}

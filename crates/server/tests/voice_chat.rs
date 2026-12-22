@@ -15,7 +15,7 @@ use glam::Vec2;
 use se_chat::{ChatKind, ChatMessage};
 use se_net::{ClientOptions, ClientState, MoveInput, NetClient, ServerConfig};
 use se_voice::{
-    AdpcmCodec, DownFrame, UpFrame, VoiceConfig, VoiceMixer, VoiceMode, rms, tone_frame,
+    DownFrame, UpFrame, VoiceConfig, VoiceEncoder, VoiceMixer, VoiceMode, rms, tone_frame,
 };
 use serde_json::{Map, Value, json};
 use server::GameServer;
@@ -97,6 +97,7 @@ fn hundred_bots_talk_over_udp_and_chat_works() {
         "chat_pending_translations",
         "chat_submit_translation",
         "voice_stats",
+        "voice_codec_check",
         "voice_bots_talk",
         "set_voice_range",
     ] {
@@ -200,17 +201,18 @@ fn hundred_bots_talk_over_udp_and_chat_works() {
     tool(&mut game, "set_voice_range", json!({ "max_streams": 16 }));
     let talking = tool(&mut game, "voice_bots_talk", json!({}));
     assert_eq!(talking["talking"], 100);
+    let mut mouth = VoiceEncoder::new().unwrap();
     // Alice parle aussi (sinus 440 Hz), Bob l'entend de près.
     run(
         &mut game,
         &mut alice,
         &mut bob,
         3.0,
-        Box::new(|p: &mut Player, seq| {
+        Box::new(move |p: &mut Player, seq| {
             let up = UpFrame {
                 seq: seq as u16,
                 flags: 0,
-                audio: AdpcmCodec::encode_frame(&tone_frame(440.0, 0.4, seq)),
+                audio: mouth.encode(&tone_frame(440.0, 0.4, seq)).unwrap(),
             };
             p.client.send_voice(&up.encode());
         }),

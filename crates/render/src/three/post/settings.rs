@@ -780,7 +780,7 @@ impl Default for RayTracingSettings {
             enabled: false,
             shadows: true,
             shadow_softness: 0.5,
-            shadow_samples: 1,
+            shadow_samples: 2,
             reflections: true,
             reflection_roughness: 0.6,
             ao: true,

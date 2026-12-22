@@ -74,11 +74,16 @@ pub fn resolve_path(
 /// Charge les écrans `<assets>/ui/*.seui` dans le monde (ressource [`UiFlow`]), sans fenêtre
 /// ni entrées : le mode headless piloté par l'IA s'en contente. `false` : pas d'écrans.
 pub fn load_flow(world: &mut World, assets: &Path, start: Option<&str>) -> (bool, Vec<String>) {
+    if !assets.join(UI_DIR).is_dir() {
+        return (false, Vec::new());
+    }
+    insert_flow(world, assets, start)
+}
+
+/// Comme [`load_flow`], même si le jeu n'a pas d'écrans à lui (écrans générés par le moteur).
+pub fn insert_flow(world: &mut World, assets: &Path, start: Option<&str>) -> (bool, Vec<String>) {
     let mut messages = Vec::new();
     let dir = assets.join(UI_DIR);
-    if !dir.is_dir() {
-        return (false, messages);
-    }
     let flow = crate::hud::project_font(assets)
         .map_err(|e| format!("{e:#}"))
         .and_then(|font| UiFlow::new(&dir, font, Theme::forge_doux()).map_err(|e| e.to_string()));
@@ -90,11 +95,13 @@ pub fn load_flow(world: &mut World, assets: &Path, start: Option<&str>) -> (bool
         }
     };
     messages.extend(flow.errors().iter().cloned());
-    messages.push(format!(
-        "UI en jeu : {} écran(s) ({})",
-        flow.screens().len(),
-        flow.screens().join(", ")
-    ));
+    if dir.is_dir() {
+        messages.push(format!(
+            "UI en jeu : {} écran(s) ({})",
+            flow.screens().len(),
+            flow.screens().join(", ")
+        ));
+    }
     if let Some(name) = start
         && let Err(e) = flow.reset(name)
     {
@@ -246,6 +253,17 @@ impl GameUi {
         }
         sync_settings(world);
         Ok(Self::new(assets))
+    }
+
+    /// Comme [`Self::load`], même si le jeu n'a pas d'écrans à lui.
+    pub fn load_empty(world: &mut World, assets: &Path) -> (Option<Self>, Vec<String>) {
+        let (loaded, mut messages) = insert_flow(world, assets, None);
+        if !loaded {
+            return (None, messages);
+        }
+        let (ui, more) = Self::new(assets);
+        messages.extend(more);
+        (Some(ui), messages)
     }
 
     fn new(assets: &Path) -> (Self, Vec<String>) {

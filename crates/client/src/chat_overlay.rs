@@ -4,7 +4,7 @@
 //!   gauche + bulles au-dessus des entités qui parlent (proximité, `/me`, `/do`), dessinés
 //!   avec l'UI en jeu `se_ui` par-dessus la scène.
 //! - Trames de voix reçues → `se_voice::VoiceMixer` (gain du serveur, effet radio /
-//!   téléphone) → blocs PCM 8 kHz joués sur le bus effets de `se_audio`.
+//!   téléphone) → blocs PCM 16 kHz joués sur le bus `voice` de `se_audio`.
 //! - Saisie : `Entrée` ouvre la ligne de chat, `Entrée` l'envoie, `Échap` l'annule.
 
 use std::collections::VecDeque;
@@ -126,7 +126,7 @@ impl ChatOverlay {
         self.mixer.heard()
     }
 
-    /// Échantillons mixés (8 kHz mono) correspondant à `dt` secondes de lecture.
+    /// Échantillons mixés (16 kHz mono) correspondant à `dt` secondes de lecture.
     pub fn voice_samples(&mut self, dt: f64) -> Vec<f32> {
         self.owed_samples += dt * f64::from(SAMPLE_RATE);
         let count = self.owed_samples.floor() as usize;

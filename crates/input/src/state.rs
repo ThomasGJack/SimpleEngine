@@ -5,7 +5,7 @@ use winit::event::{ElementState, KeyEvent, MouseScrollDelta};
 use winit::keyboard::PhysicalKey;
 
 use crate::assist::AssistState;
-use crate::{Binding, InputMap, MouseButton, OneHandLayout, PhysicalInput};
+use crate::{Binding, Gesture, InputMap, MouseButton, OneHandLayout, PhysicalInput};
 
 /// Zone morte des sticks : en dessous, l'axe vaut 0.
 pub const DEFAULT_DEADZONE: f32 = 0.25;
@@ -24,6 +24,8 @@ pub enum InputDevice {
     Keyboard,
     /// Manette.
     Gamepad,
+    /// Écran tactile.
+    Touch,
 }
 
 /// Écoute de la prochaine entrée (le joueur choisit une touche).
@@ -57,6 +59,10 @@ pub struct InputState {
     mouse: [f32; 2],
     /// Crans de molette depuis la dernière mise à jour (vers le haut).
     wheel: f32,
+    /// Visée déjà en degrés depuis la dernière mise à jour (droite, haut) : doigt, gyroscope.
+    aim: [f32; 2],
+    /// Gestes depuis la dernière mise à jour.
+    gestures: HashMap<Gesture, f32>,
     values: HashMap<String, f32>,
     motions: HashMap<String, f32>,
     pressed: HashSet<String>,
@@ -85,6 +91,8 @@ impl InputState {
             axes: HashMap::new(),
             mouse: [0.0; 2],
             wheel: 0.0,
+            aim: [0.0; 2],
+            gestures: HashMap::new(),
             values: HashMap::new(),
             motions: HashMap::new(),
             pressed: HashSet::new(),
@@ -295,6 +303,27 @@ impl InputState {
         }
     }
 
+    /// Tourne la vue de `right` degrés vers la droite et `up` vers le haut : comme la souris
+    /// (liaisons `MouseAxis`), sans passer par sa sensibilité.
+    pub fn aim(&mut self, right: f32, up: f32) {
+        if right.is_finite() && up.is_finite() && self.listening.is_none() {
+            self.aim[0] += right;
+            self.aim[1] += up;
+        }
+    }
+
+    /// Un geste vient d'être fait ; `amount` : crans d'un pincement, sinon 1.
+    pub fn gesture(&mut self, gesture: Gesture, amount: f32) {
+        if amount.is_finite() && self.listening.is_none() {
+            *self.gestures.entry(gesture).or_default() += amount.max(0.0);
+        }
+    }
+
+    /// Le joueur se sert de l'écran tactile.
+    pub fn used_touch(&mut self) {
+        self.last_device = InputDevice::Touch;
+    }
+
     /// Relâche tout (perte de focus de la fenêtre, déconnexion de manette).
     pub fn release_all(&mut self) {
         self.held.clear();
@@ -304,6 +333,8 @@ impl InputState {
         self.assist.clear();
         self.mouse = [0.0; 2];
         self.wheel = 0.0;
+        self.aim = [0.0; 2];
+        self.gestures.clear();
     }
 
     /// Relâche la manette seulement (débranchée) : le clavier et la souris restent tenus.
@@ -429,9 +460,14 @@ impl InputState {
                         } else {
                             self.mouse[1]
                         };
-                        moved += signed(raw, *positive).max(0.0) * settings.mouse_sensitivity;
+                        let aim = self.aim[usize::from(!*horizontal)];
+                        let turn = raw * settings.mouse_sensitivity + aim;
+                        moved += signed(turn, *positive).max(0.0);
                     }
                     Binding::Wheel(up) => notches += signed(self.wheel, *up).max(0.0),
+                    Binding::Touch(g) => {
+                        notches += self.gestures.get(g).copied().unwrap_or(0.0);
+                    }
                     axis @ Binding::PadAxis { .. } => value = value.max(self.binding_value(axis)),
                     other => button = button.max(self.binding_value(other)),
                 }
@@ -462,6 +498,8 @@ impl InputState {
         self.tapped.clear();
         self.mouse = [0.0; 2];
         self.wheel = 0.0;
+        self.aim = [0.0; 2];
+        self.gestures.clear();
     }
 
     fn is_down(&self, input: &PhysicalInput) -> bool {
@@ -485,7 +523,7 @@ impl InputState {
                 }
             }
             // Mouvements : voir `advance`.
-            Binding::MouseAxis { .. } | Binding::Wheel(_) => 0.0,
+            Binding::MouseAxis { .. } | Binding::Wheel(_) | Binding::Touch(_) => 0.0,
         }
     }
 

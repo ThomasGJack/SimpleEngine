@@ -1,6 +1,7 @@
 //! Voix de SimpleEngine (phase 36).
 //!
-//! - [`codec`] : trames de 20 ms à 8 kHz, codec IMA ADPCM (Rust pur, trames indépendantes).
+//! - [`codec`] : trames de 20 ms à 16 kHz, codec Opus en Rust (`ruopus`, phase 130).
+//! - [`quality`] : comparaison mesurée d'Opus et de l'ancien codec ([`adpcm`]).
 //! - [`frame`] : trames montantes / descendantes (canal non fiable de `se_net`).
 //! - [`router`] : routage serveur — proximité via la grille AOI, radio, téléphone, canaux,
 //!   gain selon la distance, limite de voix par auditeur, mesures.
@@ -8,23 +9,26 @@
 //! - [`synth`] : voix synthétiques (sinus) des bots et des tests.
 //! - [`config`] : `voice.toml` (rayon, courbe d'atténuation…).
 
+pub mod adpcm;
 pub mod codec;
 pub mod config;
 mod error;
 pub mod frame;
 pub mod mixer;
+pub mod quality;
 pub mod router;
 pub mod synth;
 
 pub use codec::{
-    AdpcmCodec, ENCODED_FRAME_BYTES, FRAME_MS, FRAME_SAMPLES, SAMPLE_RATE, VoiceCodec, rms,
+    BITRATE, FRAME_MS, FRAME_SAMPLES, MAX_AUDIO_BYTES, SAMPLE_RATE, VoiceDecoder, VoiceEncoder, rms,
 };
 pub use config::{Attenuation, VOICE_CONFIG_VERSION, VoiceConfig};
 pub use error::VoiceError;
 pub use frame::{DownFrame, FLAG_CHANNEL, FLAG_RADIO, UpFrame, VoiceMode, gain_to_u8};
 pub use mixer::{HeardVoice, VoiceMixer};
+pub use quality::{CodecCheck, CodecScore, check_codecs, speech};
 pub use router::{VoiceMember, VoiceRouter, VoiceStats};
-pub use synth::{bot_pitch, tone, tone_frame};
+pub use synth::{BotVoices, bot_pitch, tone, tone_frame};
 
 /// Fréquence radio « 101.5 » (MHz) → kHz (101 500).
 ///

@@ -53,7 +53,12 @@ impl Scene {
                     &self.config,
                     self.feet,
                     &self.state,
-                    &CharacterInput { wish, jump, crouch },
+                    &CharacterInput {
+                        wish,
+                        jump,
+                        crouch,
+                        air: Vec3::ZERO,
+                    },
                     DT,
                     None,
                 );
@@ -359,6 +364,7 @@ fn vue_de_cote_2d_pente_marche_saut() {
                 wish: Vec3::X * x,
                 jump,
                 crouch: false,
+                ..CharacterInput::default()
             };
             let out = physics.move_character(&config, *p, state, &input, DT, None);
             *p = out.position.truncate();

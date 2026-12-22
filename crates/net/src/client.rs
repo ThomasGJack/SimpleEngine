@@ -5,7 +5,8 @@
 //!   instantané, la position du serveur remplace la prédiction et les entrées pas encore
 //!   traitées par le serveur sont rejouées (réconciliation). L'écart éventuel est résorbé
 //!   en douceur à l'affichage.
-//! - Autres entités : affichées ≈ 100 ms dans le passé, interpolées entre deux instantanés.
+//! - Autres entités : affichées dans le passé récent, interpolées entre deux instantanés ; le
+//!   retard suit la connexion et le mouvement est prolongé en cas de perte (phase 140).
 //! - 3D (phase 18) : même logique dans le plan au sol (X, −Z), plus la hauteur ; le miroir
 //!   reçoit un `Transform3d`. Le temps des `Animator` est calculé ici (champ local).
 
@@ -26,8 +27,9 @@ use se_ecs::{
 
 use crate::NetError;
 use crate::compress::PacketCodec;
-use crate::interpolation::{InterpolationBuffer, NetPose, ServerClock};
-use crate::lag::{LagSettings, LaggySocket};
+use crate::interpolation::{InterpolationBuffer, NetPose, ServerClock, SmoothingSettings};
+use crate::lag::{LagSettings, LaggySocket, LinkSwitch};
+use crate::monitor::{ConnectionMonitor, NetHealth, NetSample};
 use crate::movement::{
     DEFAULT_PLAYER_SPEED, MoveInput, NetId, apply_input, apply_input_facing, from_plane, plane_of,
 };
@@ -41,12 +43,12 @@ use crate::replication::{MOVE_LOCK, TRANSFORM};
 use crate::replication::{ReplicationRegistry, TRANSFORM3D};
 use crate::walk::{ClientWalker, Ride, RideView, WalkState};
 
-/// Retard d'affichage des entités distantes par défaut.
-pub const DEFAULT_INTERPOLATION_DELAY: Duration = Duration::from_millis(100);
 /// Vitesse de résorption d'un écart de prédiction (fraction par seconde, exponentielle).
 const CORRECTION_RATE: f32 = 12.0;
 /// Entrées non confirmées gardées au maximum (≈ 3 s à 20 Hz).
 const MAX_PENDING_INPUTS: usize = 64;
+/// Trames de module en attente de lecture, au maximum.
+const MAX_WAITING_FRAMES: usize = 4096;
 /// Délai après lequel une connexion `netcode` toujours en cours est relancée de zéro.
 ///
 /// Si le tout premier paquet de confirmation du serveur est perdu, `renetcode2` peut rester
@@ -80,8 +82,10 @@ pub struct ClientOptions {
     pub protocol_version: u32,
     /// Latence / pertes simulées.
     pub lag: LagSettings,
-    /// Retard d'affichage des entités distantes.
-    pub interpolation_delay: Duration,
+    /// Interrupteur de la liaison (phase 142 : coupures provoquées).
+    pub link: Option<LinkSwitch>,
+    /// Fluidité des entités distantes (phase 140) ; `None` : réglages du serveur.
+    pub smoothing: Option<SmoothingSettings>,
     /// Reconnexion automatique après une coupure : durée maximale des essais
     /// ([`RECONNECT_WINDOW`] par défaut ; zéro = désactivée).
     pub reconnect_for: Duration,
@@ -106,7 +110,8 @@ impl ClientOptions {
             session_token: None,
             protocol_version: PROTOCOL_VERSION,
             lag: LagSettings::default(),
-            interpolation_delay: DEFAULT_INTERPOLATION_DELAY,
+            link: None,
+            smoothing: None,
             reconnect_for: RECONNECT_WINDOW,
             connect_token: None,
             account: None,
@@ -252,6 +257,8 @@ struct Welcome {
     avatar_clips: Option<(String, String)>,
     /// Réglages du personnage (phase 115).
     character: Option<serde_json::Value>,
+    /// Fluidité demandée par le serveur (phase 140).
+    smoothing: SmoothingSettings,
 }
 
 /// Dernier état reçu de l'entité pilotée par ce client (phase 30 : véhicule, monture).
@@ -292,6 +299,7 @@ pub struct NetClient {
     welcome: Option<Welcome>,
     entities: BTreeMap<u32, RemoteEntity>,
     clock: ServerClock,
+    monitor: ConnectionMonitor,
     last_snapshot_tick: u32,
     accumulator: Duration,
     input_seq: u32,
@@ -353,11 +361,15 @@ pub struct NetClient {
     chat: VecDeque<(String, String)>,
     /// Environnement reçu du serveur, pas encore appliqué au monde (phase 22).
     environment: Option<se_ecs::Environment>,
+    /// Tick serveur de `environment`.
+    environment_tick: u32,
     environment_pending: bool,
     /// Phase 36 : messages de chat riches et trames de voix reçus, pas encore lus.
     social: SocialInbox,
     /// Phase 65 : messages de module du serveur, pas encore lus (sorte, contenu).
     extensions: Vec<(String, serde_json::Value)>,
+    /// Trames binaires de module (phase 119).
+    frames: Vec<(u8, Vec<u8>)>,
 }
 
 /// Phase 36 : chat et voix reçus par le client.
@@ -486,6 +498,7 @@ impl NetClient {
             welcome: None,
             entities: BTreeMap::new(),
             clock: ServerClock::default(),
+            monitor: ConnectionMonitor::default(),
             last_snapshot_tick: 0,
             accumulator: Duration::ZERO,
             input_seq: 0,
@@ -507,6 +520,7 @@ impl NetClient {
             resources: Vec::new(),
             social: SocialInbox::default(),
             environment: None,
+            environment_tick: 0,
             environment_pending: false,
             update: None,
             reconnect_since: None,
@@ -525,6 +539,7 @@ impl NetClient {
             combat: Vec::new(),
             queue: None,
             extensions: Vec::new(),
+            frames: Vec::new(),
             notices: VecDeque::new(),
             chat: VecDeque::new(),
         })
@@ -683,7 +698,12 @@ fn open_transport(options: &ClientOptions) -> Result<NetcodeClientTransport, Net
             addr: bind,
             reason: e.to_string(),
         })?;
-        let socket = LaggySocket::new(socket, options.lag).map_err(NetError::transport)?;
+        let socket = LaggySocket::new(
+            socket,
+            options.lag,
+            options.link.clone().unwrap_or_default(),
+        )
+        .map_err(NetError::transport)?;
         let authentication =
             if let Some(bytes) = &options.connect_token {
                 let connect_token = renet2_netcode::ConnectToken::read(&mut bytes.as_slice())
@@ -752,7 +772,80 @@ impl NetClient {
         self.client.rtt()
     }
 
-    fn tick_rate(&self) -> f64 {
+    /// Mesures de la connexion des 12 dernières secondes (phase 140).
+    #[must_use]
+    pub fn monitor(&self) -> &ConnectionMonitor {
+        &self.monitor
+    }
+
+    /// Bilan de la connexion, `None` avant la première mesure.
+    #[must_use]
+    pub fn health(&self) -> Option<NetHealth> {
+        self.monitor.health()
+    }
+
+    /// Réglages de fluidité en vigueur.
+    #[must_use]
+    pub fn smoothing(&self) -> SmoothingSettings {
+        let server = self.welcome.as_ref().map(|w| w.smoothing);
+        self.options.smoothing.or(server).unwrap_or_default()
+    }
+
+    /// Applique les réglages de fluidité à l'horloge et aux entités connues.
+    fn apply_smoothing(&mut self) {
+        let settings = self.smoothing();
+        let rate = self.tick_rate();
+        self.clock.configure(&settings, rate);
+        for entity in self.entities.values_mut() {
+            entity.buffer.set_reach(settings.reach_ticks(rate));
+        }
+    }
+
+    fn new_buffer(&self) -> InterpolationBuffer {
+        InterpolationBuffer::with_reach(self.smoothing().reach_ticks(self.tick_rate()))
+    }
+
+    /// Pose d'une entité au tick serveur `tick`, d'après les instantanés reçus : la vérité à
+    /// laquelle [`crate::probe`] compare l'affichage d'un autre client.
+    #[must_use]
+    pub fn received_pose(&self, net_id: u32, tick: f64) -> Option<NetPose> {
+        self.entities.get(&net_id)?.buffer.sample_pose(tick)
+    }
+
+    /// Vitesse de marche annoncée par le serveur (m/s).
+    #[must_use]
+    pub fn player_speed(&self) -> f32 {
+        self.welcome
+            .as_ref()
+            .map_or(DEFAULT_PLAYER_SPEED, |w| w.player_speed)
+    }
+
+    fn measure(&mut self, dt: Duration) {
+        if self.state != ClientState::Connected || !self.monitor.advance(dt.as_secs_f64()) {
+            return;
+        }
+        let tick_ms = 1000.0 / self.tick_rate();
+        let extended = self.clock.render().map_or(0, |tick| {
+            let me = self.player();
+            self.entities
+                .iter()
+                .filter(|(id, e)| Some(**id) != me && e.buffer.is_extended(tick))
+                .count()
+        });
+        self.monitor.push(NetSample {
+            rtt_ms: (self.client.rtt() * 1000.0) as f32,
+            delay_ms: (self.clock.delay() * tick_ms) as f32,
+            jitter_ms: (self.clock.jitter() * tick_ms) as f32,
+            extended: extended as u32,
+            received: self.client.bytes_received_per_sec() as f32,
+            sent: self.client.bytes_sent_per_sec() as f32,
+            ..NetSample::default()
+        });
+    }
+
+    /// Ticks par seconde du serveur.
+    #[must_use]
+    pub fn tick_rate(&self) -> f64 {
         self.welcome
             .as_ref()
             .map_or(se_core::DEFAULT_TICK_RATE, |w| w.tick_rate)
@@ -843,6 +936,9 @@ impl NetClient {
             self.hello_sent = true;
         }
         while let Some(bytes) = self.client.receive_message(CHANNEL_RELIABLE) {
+            if self.take_frame(&bytes) {
+                continue;
+            }
             // Phase 35 : un message peut être un lot (compressé ou non) de messages JSON.
             match self.codec.unpack_reliable(&bytes) {
                 Ok(messages) => {
@@ -854,6 +950,9 @@ impl NetClient {
             }
         }
         while let Some(bytes) = self.client.receive_message(CHANNEL_UNRELIABLE) {
+            if self.take_frame(&bytes) {
+                continue;
+            }
             let bytes = self.codec.unpack_unreliable(&bytes).unwrap_or_default();
             if let Some((&crate::protocol::KIND_VOICE_DOWN, payload)) = bytes.split_first() {
                 self.social.voice.push(payload.to_vec());
@@ -873,6 +972,7 @@ impl NetClient {
             }
         }
         self.clock.advance(dt.as_secs_f64() * self.tick_rate());
+        self.measure(dt);
         self.accumulator += dt;
         let step = self.step();
         let mut ticks = 0;
@@ -1020,6 +1120,27 @@ impl NetClient {
         mine.into_iter().map(|(_, payload)| payload).collect()
     }
 
+    /// Trames binaires de module de la sorte `kind` (phase 119), dans l'ordre d'arrivée.
+    pub fn drain_frames_of(&mut self, kind: u8) -> Vec<Vec<u8>> {
+        let (mine, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.frames)
+            .into_iter()
+            .partition(|(k, _)| *k == kind);
+        self.frames = rest;
+        mine.into_iter().map(|(_, payload)| payload).collect()
+    }
+
+    /// Range une trame de module ; `false` si `bytes` est autre chose.
+    fn take_frame(&mut self, bytes: &[u8]) -> bool {
+        let [crate::protocol::KIND_MODULE_DOWN, kind, payload @ ..] = bytes else {
+            return false;
+        };
+        // Un programme qui ne lit pas cette sorte ne doit pas remplir la mémoire.
+        if self.frames.len() < MAX_WAITING_FRAMES {
+            self.frames.push((*kind, payload.to_vec()));
+        }
+        true
+    }
+
     fn on_reliable(&mut self, bytes: &[u8]) {
         let message: ServerMessage = match decode_json(bytes, "message serveur") {
             Ok(m) => m,
@@ -1038,6 +1159,7 @@ impl NetClient {
                 walk_clip,
                 idle_clip,
                 character,
+                smoothing,
                 ..
             } => {
                 if let Err(message) = check_welcome(tick_rate, player_speed) {
@@ -1084,7 +1206,9 @@ impl NetClient {
                     tick_rate,
                     player_speed,
                     avatar_clips: walk_clip.zip(idle_clip),
+                    smoothing: smoothing.unwrap_or_default(),
                 });
+                self.apply_smoothing();
                 self.state = ClientState::Connected;
                 self.silence = Duration::ZERO;
                 self.update = None;
@@ -1104,7 +1228,7 @@ impl NetClient {
                     entity.rest = pose_of(&entity.components);
                     return;
                 }
-                let mut buffer = InterpolationBuffer::default();
+                let mut buffer = self.new_buffer();
                 let rest = pose_of(&components);
                 if let Some(pose) = rest {
                     buffer.push_pose(f64::from(self.last_snapshot_tick), pose);
@@ -1122,6 +1246,7 @@ impl NetClient {
                 );
             }
             ServerMessage::Update { net_id, components } => {
+                let empty = self.new_buffer();
                 if let Some(entity) = self.entities.get_mut(&net_id) {
                     let moved = has_transform(&components);
                     entity.components.extend(components);
@@ -1133,7 +1258,7 @@ impl NetClient {
                     {
                         // Détachée : repart de l'endroit où elle est affichée, pas de sa
                         // position d'avant l'attache.
-                        entity.buffer = InterpolationBuffer::default();
+                        entity.buffer = empty;
                         if let Some(pose) = follow.shown {
                             entity
                                 .buffer
@@ -1168,8 +1293,9 @@ impl NetClient {
                     self.extensions.push((kind, payload));
                 }
             }
-            ServerMessage::Environment { environment } => {
+            ServerMessage::Environment { environment, tick } => {
                 self.environment = Some(environment);
+                self.environment_tick = tick;
                 self.environment_pending = true;
             }
             ServerMessage::ChatMessage { message } => {
@@ -1228,6 +1354,12 @@ impl NetClient {
                 addr,
                 session_token,
             } => self.start_transfer(addr, session_token),
+            ServerMessage::Smoothing(settings) => {
+                if let Some(welcome) = &mut self.welcome {
+                    welcome.smoothing = settings;
+                }
+                self.apply_smoothing();
+            }
             ServerMessage::Combat(event) => {
                 // Un jeu sans tir ne les lit jamais.
                 if self.combat.len() < 256 {
@@ -1322,10 +1454,15 @@ impl NetClient {
         let mapped = (i64::from(snapshot.tick) + self.tick_offset).clamp(0, i64::from(u32::MAX));
         let snapshot_tick = mapped as u32;
         if snapshot_tick <= self.last_snapshot_tick {
+            self.monitor.received_late();
             return; // en retard ou dupliqué
         }
         self.last_snapshot_at = Some(Instant::now());
         let previous = (self.last_snapshot_tick > 0).then(|| f64::from(self.last_snapshot_tick));
+        if self.last_snapshot_tick > 0 {
+            self.monitor
+                .received(snapshot_tick - self.last_snapshot_tick);
+        }
         self.last_snapshot_tick = snapshot_tick;
         self.stats.snapshots += 1;
         let tick = f64::from(snapshot_tick);
@@ -1479,7 +1616,7 @@ impl NetClient {
     /// `Transform` à afficher pour `net_id` maintenant.
     ///
     /// Joueur local : prédiction (interpolée entre les deux derniers ticks client) ;
-    /// autres : état du serveur ≈ `interpolation_delay` dans le passé.
+    /// autres : état du serveur dans le passé récent ([`Self::render_tick`]).
     #[must_use]
     pub fn display_transform(&self, net_id: u32) -> Option<Transform> {
         self.display_pose(net_id).map(|p| p.transform)
@@ -1527,12 +1664,20 @@ impl NetClient {
         self.clock.now()
     }
 
+    /// Âge (s) d'un message parti au tick `tick` du serveur : un paquet retenu en route
+    /// raconte un instant déjà passé.
+    #[must_use]
+    pub fn age_of(&self, tick: u32) -> f64 {
+        // Après un changement de shard, les ticks du nouveau serveur sont recalés.
+        let tick = f64::from(tick) + self.tick_offset as f64;
+        self.clock.age_of(tick) / self.tick_rate()
+    }
+
     /// Tick (fractionnaire) affiché pour les entités interpolées : horloge serveur estimée
     /// moins le délai d'interpolation (envoyé avec les tirs, phase 35).
     #[must_use]
     pub fn render_tick(&self) -> Option<f64> {
-        let delay_ticks = self.options.interpolation_delay.as_secs_f64() * self.tick_rate();
-        self.clock.now().map(|now| now - delay_ticks)
+        self.clock.render()
     }
 
     /// Dernier environnement (heure, météo…) reçu du serveur.
@@ -1544,11 +1689,28 @@ impl NetClient {
     /// Recopie l'environnement reçu dans le monde (une entité `Environment`, créée au
     /// besoin) ; ensuite le moteur l'avance seul à chaque tick.
     fn apply_environment(&mut self, world: &mut World) {
-        if !std::mem::take(&mut self.environment_pending) {
-            return;
-        }
         let Some(env) = self.environment else {
             return;
+        };
+        // Rafales : placées par le tick affiché, donc au même endroit chez tous les joueurs et
+        // d'accord avec les objets qu'elles poussent (phase 158).
+        let drift = self.display_tick().map(|tick| {
+            env.drift_after((tick - f64::from(self.environment_tick)) / self.tick_rate())
+        });
+        if !std::mem::take(&mut self.environment_pending) {
+            if let Some(drift) = drift
+                && let Some(mut current) = world
+                    .query::<&mut se_ecs::Environment>()
+                    .iter_mut(world)
+                    .next()
+            {
+                current.wind_drift = drift;
+            }
+            return;
+        }
+        let env = se_ecs::Environment {
+            wind_drift: drift.unwrap_or(env.wind_drift),
+            ..env
         };
         let mut query = world.query::<&mut se_ecs::Environment>();
         if let Some(mut current) = query.iter_mut(world).next() {

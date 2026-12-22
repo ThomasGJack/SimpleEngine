@@ -11,7 +11,8 @@
 //!   --latency-ms N        latence simulée ajoutée dans chaque sens
 //!   --jitter-ms N         gigue simulée (±)
 //!   --loss P              pertes simulées (0 à 1)
-//!   --interp-ms N         retard d'affichage des autres joueurs (défaut 100)
+//!   --interp-ms N         retard d'affichage fixe des autres joueurs (défaut : adapté à la connexion)
+//!   --net-graph           affiche le graphique réseau (touche F8 en jeu)
 //!   --bot carre|pilote|aucun  déplacement automatique ; « pilote » : l'IA conduit la voiture
 //!                         du joueur dans un jeu de voiture (démo, tests)
 //!   --protocol-version N  annonce une autre version de protocole (test du refus)
@@ -26,6 +27,7 @@
 //!   --size LxH            taille de la fenêtre et des captures (défaut 960x540)
 //!   --position X,Y        coin haut gauche de la fenêtre, en pixels de l'écran
 //!   --fullscreen          plein écran sans bordure
+//!   --project F.seproj    jeu en cours de création (sinon data.sepak à côté de l'exécutable)
 //!   --assets DOSSIER, --filter nearest|linear, --no-vsync
 //!   --resource-cache D    cache des scripts client reçus du serveur
 //!                         (défaut : .simpleengine/resource_cache/<nom>)
@@ -84,6 +86,8 @@ use crate::game_io::GameIo;
 use crate::game_ui::GameUi;
 use crate::gpu_recovery::{GpuRecovery, GpuState};
 use crate::hud::Hud;
+use crate::net_graph::NetGraph;
+use crate::player_data::{self, PlayerScreens};
 use crate::race_net::RaceView;
 use crate::render_thread::{DisplayClock, run_beside};
 use crate::text_entry::{Entry, ImeWindow};
@@ -93,13 +97,16 @@ use crate::view3d::{self, SceneModels};
 use crate::vr::VrDisplay;
 use crate::vr::net::NetVr;
 
-const NET_OPTIONS: &str = "--connect, --name, --latency-ms, --jitter-ms, --loss, --interp-ms, \
+const NET_OPTIONS: &str = "--connect, --name, --project, --latency-ms, --jitter-ms, --loss, --interp-ms, --net-graph, \
                            --bot, --protocol-version, --token, --connect-token, --seconds, \
                            --headless, \
                            --screenshot, --assets, --filter, --no-vsync, --resource-cache, \
                            --view-height, --admin-token, --mods-url, --quality, --size, \
                            --position, --title, --fullscreen, --logic-cost, --vr, --vr-simulated, --no-vr, --vr-no-mirror, \
                            --vr-screenshot";
+
+/// Phase 164 : dans le chat, rouvre l'écran de l'accord ; jamais envoyé au serveur.
+const PRIVACY_COMMAND: &str = "/vieprivee";
 
 /// Hauteur visible de la caméra qui suit le joueur (m).
 const VIEW_HEIGHT: f32 = 14.0;
@@ -140,8 +147,10 @@ pub struct NetOptions {
     pub name: String,
     /// Perturbations simulées.
     pub lag: LagSettings,
-    /// Retard d'affichage des autres.
-    pub interpolation_delay: Duration,
+    /// Fluidité des autres joueurs (`None` : réglages du serveur).
+    pub smoothing: Option<se_net::SmoothingSettings>,
+    /// Graphique réseau affiché dès le départ (phase 140).
+    pub net_graph: bool,
     /// Déplacement automatique.
     pub bot: BotPattern,
     /// Version de protocole annoncée.
@@ -158,6 +167,8 @@ pub struct NetOptions {
     pub screenshot: Option<PathBuf>,
     /// Dossier des assets.
     pub assets: PathBuf,
+    /// Projet du jeu : dit à qui vont les données que le joueur accepte d'envoyer (phase 164).
+    pub project: Option<se_build::ProjectFile>,
     /// Filtrage par défaut.
     pub filter: TextureFilter,
     /// Titre de la fenêtre (`None` : nom du moteur et état de la connexion).
@@ -236,7 +247,10 @@ pub fn launch_args(dir: &Path) -> Result<Option<Vec<String>>> {
 ///
 /// # Errors
 /// Fichier illisible, ou jeu sans adresse de serveur.
-pub fn online_args(game: Option<&crate::game::GameSource>) -> Result<Vec<String>> {
+pub fn online_args(
+    game: Option<&crate::game::GameSource>,
+    project: Option<&Path>,
+) -> Result<Vec<String>> {
     let beside = std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(Path::to_path_buf));
@@ -252,7 +266,7 @@ pub fn online_args(game: Option<&crate::game::GameSource>) -> Result<Vec<String>
             game.project.name
         )
     })?;
-    Ok([
+    let mut args = [
         "--connect",
         &settings.address,
         "--name",
@@ -263,7 +277,14 @@ pub fn online_args(game: Option<&crate::game::GameSource>) -> Result<Vec<String>
         &game.assets.to_string_lossy(),
     ]
     .map(str::to_owned)
-    .to_vec())
+    .to_vec();
+    if let Some(project) = project {
+        args.extend([
+            "--project".to_owned(),
+            project.to_string_lossy().into_owned(),
+        ]);
+    }
+    Ok(args)
 }
 
 /// Nom d'un joueur qui n'en a pas choisi.
@@ -312,6 +333,15 @@ fn read_launch_file(dir: &Path) -> Result<Option<(Vec<String>, bool)>> {
     Ok(Some((args, file.menu)))
 }
 
+/// Projet du jeu compilé posé à côté de l'exécutable.
+fn default_project() -> Option<se_build::ProjectFile> {
+    let pak = crate::game::GameSource::pak_next_to_exe()?;
+    // Une archive illisible est déjà signalée par la recherche des assets.
+    crate::game::GameSource::from_pak(&pak)
+        .ok()
+        .map(|game| game.project)
+}
+
 /// Dossier d'assets par défaut : `assets/` à côté de l'exécutable (jeu distribué), sinon
 /// l'archive `data.sepak` du jeu compilé (phase 108), sinon celui du dépôt.
 fn default_assets() -> PathBuf {
@@ -354,7 +384,8 @@ impl NetOptions {
             server: SocketAddr::from(([127, 0, 0, 1], 5000)),
             name: "Joueur".into(),
             lag: LagSettings::default(),
-            interpolation_delay: se_net::client::DEFAULT_INTERPOLATION_DELAY,
+            smoothing: None,
+            net_graph: false,
             bot: BotPattern::None,
             protocol_version: PROTOCOL_VERSION,
             token: None,
@@ -363,6 +394,7 @@ impl NetOptions {
             headless: false,
             screenshot: None,
             assets: default_assets(),
+            project: default_project(),
             filter: TextureFilter::Nearest,
             title: None,
             vsync: true,
@@ -407,9 +439,14 @@ impl NetOptions {
                 }
                 "--loss" => options.lag.loss = number("--loss", args.next())?,
                 "--interp-ms" => {
-                    options.interpolation_delay =
-                        Duration::from_millis(number("--interp-ms", args.next())?);
+                    let settings =
+                        se_net::SmoothingSettings::fixed(number("--interp-ms", args.next())?);
+                    settings
+                        .check()
+                        .map_err(|e| anyhow::anyhow!("--interp-ms : {e}"))?;
+                    options.smoothing = Some(settings);
                 }
+                "--net-graph" => options.net_graph = true,
                 "--bot" => {
                     options.bot = match value("--bot", args.next())?.as_str() {
                         "carre" | "square" => BotPattern::Square,
@@ -468,6 +505,11 @@ impl NetOptions {
                             })?,
                     );
                 }
+                "--project" => {
+                    let path = PathBuf::from(value("--project", args.next())?);
+                    options.project =
+                        Some(se_build::ProjectFile::load(&path).map_err(anyhow::Error::from)?);
+                }
                 "--fullscreen" => options.fullscreen = true,
                 "--logic-cost" => {
                     let ms: f64 = number("--logic-cost", args.next())?;
@@ -497,7 +539,7 @@ impl NetOptions {
     fn client_options(&self) -> ClientOptions {
         let mut options = ClientOptions::new(self.server, self.name.clone());
         options.lag = self.lag;
-        options.interpolation_delay = self.interpolation_delay;
+        options.smoothing = self.smoothing;
         options.protocol_version = self.protocol_version;
         options.session_token = self.token.clone();
         options.mods.clone_from(&self.mods);
@@ -619,6 +661,7 @@ pub struct NetSession {
     options: NetOptions,
     started: Instant,
     last_state: ClientState,
+    wind: crate::wind_sound::WindVoices,
     last_notice: Option<(bool, u32)>,
     /// Phase 36 : chat reçu (journal, bulles) et voix mixée.
     pub chat: ChatOverlay,
@@ -627,6 +670,8 @@ pub struct NetSession {
     /// Véhicule conduit (phase 30) : prédiction et réconciliation lissée, habillage des
     /// véhicules distants.
     pub vehicles: se_vehicle::VehicleClient,
+    /// Phase 119 : morceaux et corps mous du serveur.
+    destruction: se_destruction::DestructionReceiver,
     /// Ville vivante (phase 65) : décor, caméra, achats.
     pub city: CityView,
     /// Jeu de voiture (phase 171) : route, écrans, caméra.
@@ -635,6 +680,14 @@ pub struct NetSession {
     pub actions: se_action::ActionClient,
     /// Obstacles prêtés à la prédiction du joueur (phase 115).
     walk: se_walk::ClientCharacters,
+    /// Phase 130 : chocs, frottements et pas envoyés par le serveur.
+    world_sounds: se_audio::contact::WorldSoundFeed,
+    spatial: se_audio::SpatialAudio,
+    /// Problèmes de son déjà écrits.
+    audio_warnings: std::collections::BTreeSet<String>,
+    /// Phase 164 : accord du joueur, dans une fenêtre seulement.
+    pub player: Option<PlayerScreens>,
+    script_errors: u64,
 }
 
 /// Position de la caméra 3D par rapport au joueur (m) : derrière (+Z) et au-dessus.
@@ -681,6 +734,7 @@ impl NetSession {
         // Phase 114 : obstacles et terrain du serveur, dans un monde physique miroir.
         se_physics::register_physics3d_components(&mut engine.registry)?;
         se_physics::register_physics_components(&mut engine.registry)?;
+        se_destruction::register_destruction_components(&mut engine.registry)?;
         se_terrain::register_terrain_components(&mut engine.registry)?;
         engine
             .world
@@ -688,6 +742,11 @@ impl NetSession {
         engine
             .world
             .insert_resource(se_physics::Physics3d::default());
+        // Phase 158 : le même vent que le serveur, sans pousser les objets reçus.
+        engine.world.insert_resource(se_wind::WindConfig {
+            trust_marks: true,
+            ..se_wind::WindConfig::default()
+        });
         se_script_api::install_world(&mut engine.world, &mut engine.registry)?;
         engine.world.insert_resource(se_script_api::NetRole::Client);
         // Phase 84 : mains des joueurs VR et objets tenus.
@@ -717,17 +776,62 @@ impl NetSession {
             city,
             race,
             walk,
+            world_sounds: se_audio::contact::WorldSoundFeed::default(),
+            spatial: se_audio::SpatialAudio::new(),
+            audio_warnings: std::collections::BTreeSet::new(),
+            player: None,
+            script_errors: 0,
             net,
             engine,
             scripts,
             options,
             started: Instant::now(),
             last_state: ClientState::Connecting,
+            wind: crate::wind_sound::WindVoices::default(),
             last_notice: None,
             camera3d: None,
             vehicles: se_vehicle::VehicleClient::new(),
+            destruction: se_destruction::DestructionReceiver::default(),
             actions: se_action::ActionClient::new(),
         })
+    }
+
+    /// Phase 164 : ouvre l'accord du joueur de ce PC, le même qu'en solo. `true` : la question
+    /// n'a jamais été posée, l'écran doit s'ouvrir. Rien pour un robot ni un jeu sans projet.
+    pub fn open_player(&mut self, user_dir: &Path) -> bool {
+        let Some(project) = &self.options.project else {
+            return false;
+        };
+        if self.options.bot != BotPattern::None {
+            return false;
+        }
+        let world = &mut self.engine.world;
+        let (player, messages) = player_data::open_online(world, project, user_dir);
+        for message in messages {
+            println!("données du joueur : {message}");
+        }
+        let ask = player.must_ask(world);
+        self.player = Some(player);
+        ask
+    }
+
+    /// Suit les écrans de l'accord et les erreurs de script de cette image.
+    pub fn follow_player(&mut self, events: &[se_ui::FlowEvent]) {
+        let Some(player) = &mut self.player else {
+            return;
+        };
+        let world = &mut self.engine.world;
+        for line in player.frame(world, &self.engine.registry, events) {
+            println!("{line}");
+        }
+        for log in self.scripts.host.logs.since(self.script_errors) {
+            self.script_errors = log.seq;
+            if log.level == se_script::LogLevel::Error {
+                let line = log.line.map_or(String::new(), |l| format!(":{l}"));
+                let error = format!("{}{line} : {}", log.file, log.message);
+                player_data::script_error(world, &error);
+            }
+        }
     }
 
     /// Une image : réseau + miroir. `keys` = entrée clavier (ignorée en mode bot).
@@ -769,6 +873,8 @@ impl NetSession {
             .sync_world(&mut self.engine.world, &self.engine.registry);
         self.vehicles
             .sync_world(&self.net, &mut self.engine.world, dt.as_secs_f32());
+        self.destruction
+            .update(&mut self.net, &mut self.engine.world, dt.as_secs_f32());
         // Phase 141 : gestes en cours, par-dessus l'état du serveur et avant le miroir physique.
         self.actions
             .apply(&mut self.net, &mut self.engine.world, dt.as_secs_f32());
@@ -778,9 +884,29 @@ impl NetSession {
         }
         se_terrain::terrain_solids_system(&mut self.engine.world);
         se_walk::ClientCharacters::mirror(&mut self.engine.world);
+        se_wind::refresh_field(&mut self.engine.world);
+        if let Some(tick) = self.net.display_tick() {
+            let now = tick / self.net.tick_rate();
+            self.engine
+                .world
+                .insert_resource(crate::flag_view::DisplayClock(now));
+        }
         self.scripts
             .frame(&mut self.net, &mut self.engine.world, dt);
         self.chat.receive(&mut self.net, dt.as_secs_f64());
+        for message in self
+            .net
+            .drain_extensions_of(se_audio::contact::WORLD_SOUND_KIND)
+        {
+            if let Err(e) = self.world_sounds.receive(message) {
+                eprintln!("message du serveur ignoré : {e}");
+            }
+        }
+        self.world_sounds.release(
+            &mut self.engine.world,
+            self.net.display_tick(),
+            dt.as_secs_f32(),
+        );
         self.update_3d(dt);
         let notice = self
             .net
@@ -815,18 +941,46 @@ impl NetSession {
         }
     }
 
-    /// Joue la voix reçue (`audio` est créé à la première voix).
-    pub fn play_voice(&mut self, audio: &mut Option<se_audio::AudioEngine>, dt: Duration) {
+    /// Joue la voix reçue et les sons du monde (`audio` est créé au premier son).
+    pub fn play_audio(&mut self, audio: &mut Option<se_audio::AudioEngine>, dt: Duration) {
         let voice = self.chat.voice_samples(dt.as_secs_f64());
-        if voice.is_empty() {
+        let world = &mut self.engine.world;
+        let spatial = crate::game_io::has_spatial_audio(world) || self.spatial.has_voices();
+        if voice.is_empty() && !spatial {
+            return;
+        }
+        if audio.is_none() {
+            *audio = se_audio::AudioEngine::new_or_silent().ok();
+        }
+        let Some(audio) = audio else {
+            return;
+        };
+        if !voice.is_empty() {
+            // Carte son saturée : le bloc de voix est perdu, le suivant repart.
+            let _ = audio.play_pcm(se_audio::Bus::Voice, &voice, se_voice::SAMPLE_RATE);
+        }
+        if spatial {
+            let step = dt.as_secs_f32().min(0.25);
+            let report = self.spatial.sync(world, audio, &self.options.assets, step);
+            for warning in report.warnings {
+                if self.audio_warnings.insert(warning.clone()) {
+                    eprintln!("son : {warning}");
+                }
+            }
+        }
+    }
+
+    /// Fait entendre le vent du lieu (phase 158 ; `audio` est créé au premier souffle).
+    pub fn play_wind(&mut self, audio: &mut Option<se_audio::AudioEngine>) {
+        if !self.wind.listen(&mut self.engine.world) {
             return;
         }
         if audio.is_none() {
             *audio = se_audio::AudioEngine::new_or_silent().ok();
         }
         if let Some(audio) = audio {
-            // Carte son saturée : le bloc de voix est perdu, le suivant repart.
-            let _ = audio.play_pcm(se_audio::Bus::Voice, &voice, se_voice::SAMPLE_RATE);
+            // Carte son saturée : le vent réessaie à l'image suivante.
+            let _ = self.wind.play(audio);
         }
     }
 
@@ -1155,12 +1309,13 @@ struct NetApp {
     /// Bouton de tir tenu, et curseur (pixels) ; phase 141.
     trigger: bool,
     admin_panel: AdminPanel,
+    net_graph: NetGraph,
     hud: Hud,
     camera: Camera2d,
     pressed: HashSet<KeyCode>,
-    /// Phase 171 : commandes, sons et écrans d'un jeu de voiture.
+    /// Phase 171 : commandes et sons d'un jeu de voiture.
     race_io: Option<GameIo>,
-    /// Écrans du jeu : course, ville, panneaux posés dans la scène.
+    /// Écrans du jeu : course, ville, panneaux posés dans la scène, accord du joueur.
     game_ui: Option<GameUi>,
     /// Lecteur d'écran du système (phase 165).
     reader: Option<crate::reader::ScreenReader>,
@@ -1175,6 +1330,8 @@ struct NetApp {
     /// d'affichage ; origine des positions (secondes) ; début et position de la dernière image.
     shown: Option<Shown>,
     clock: DisplayClock,
+    /// Durée du tour précédent, s'il était long.
+    heavy: Duration,
     epoch: Instant,
     last_drawn: Instant,
     drawn_at: f64,
@@ -1282,6 +1439,39 @@ impl NetApp {
         input
     }
 
+    /// Pose la question de l'accord, ou la rouvre (`/vieprivee` dans le chat).
+    fn ask_player(&mut self) {
+        let world = &mut self.session.engine.world;
+        let Some(player) = &self.session.player else {
+            println!("vie privée : ce jeu n'envoie rien à son créateur");
+            return;
+        };
+        if self.game_ui.is_none() {
+            let (ui, messages) = GameUi::load_empty(world, &self.session.options.assets);
+            self.game_ui = ui;
+            for message in messages {
+                println!("{message}");
+            }
+        }
+        if let Err(e) = player.ask(world) {
+            println!("données du joueur : {e:#}");
+        }
+    }
+
+    /// Un écran est ouvert hors d'un jeu de voiture : il prend le clavier.
+    /// La minimap et la carte de la ville laissent marcher.
+    fn screen_open(&self) -> bool {
+        use crate::city_view::{HUD_SCREEN, MAP_SCREEN};
+        self.game_ui.is_some()
+            && self
+                .session
+                .engine
+                .world
+                .get_non_send::<se_ui::UiFlow>()
+                .and_then(|flow| flow.current())
+                .is_some_and(|screen| screen != HUD_SCREEN && screen != MAP_SCREEN)
+    }
+
     /// Un écran à boutons du jeu de voiture est ouvert : Entrée valide au lieu d'ouvrir le chat.
     fn race_menu(&self) -> bool {
         self.game_ui.is_some()
@@ -1316,7 +1506,9 @@ impl NetApp {
         for message in ui.messages.drain(..) {
             println!("{message}");
         }
-        session.race.on_ui(world, &events)
+        let quit = session.race.on_ui(world, &events);
+        session.follow_player(&events);
+        quit
     }
 
     /// Phase 144 : écrans d'un jeu en ligne. Une ville a sa minimap et sa carte ; les écrans
@@ -1326,15 +1518,24 @@ impl NetApp {
         let world = &mut session.engine.world;
         let assets = &session.options.assets;
         let city = session.city.decor().is_some();
-        if self.game_ui.is_none() {
+        // L'écran de l'accord du joueur a pu s'ouvrir avant l'arrivée de la ville.
+        let bare = city
+            && world
+                .get_non_send::<se_ui::UiFlow>()
+                .is_some_and(|flow| flow.doc(crate::city_view::HUD_SCREEN).is_err());
+        if self.game_ui.is_none() || bare {
             if city {
                 match GameUi::with_screens(world, assets, &crate::city_view::SCREENS) {
                     Ok((mut ui, messages)) => {
                         ui.messages.extend(messages);
-                        if let Some(mut flow) = world.get_non_send_mut::<se_ui::UiFlow>()
-                            && let Err(e) = flow.reset(crate::city_view::HUD_SCREEN)
-                        {
-                            ui.messages.push(e.to_string());
+                        if let Some(mut flow) = world.get_non_send_mut::<se_ui::UiFlow>() {
+                            let open = flow.stack();
+                            let shown = flow
+                                .reset(crate::city_view::HUD_SCREEN)
+                                .and_then(|()| open.iter().try_for_each(|name| flow.open(name)));
+                            if let Err(e) = shown {
+                                ui.messages.push(e.to_string());
+                            }
                         }
                         self.game_ui = Some(ui);
                     }
@@ -1366,12 +1567,13 @@ impl NetApp {
             return;
         };
         let pointer = self.cursor.filter(|_| self.cursor_moved || self.click);
-        ui.frame(world, &session.engine.registry, size, pointer, self.click);
+        let events = ui.frame(world, &session.engine.registry, size, pointer, self.click);
         self.cursor_moved = false;
         self.click = false;
         for message in ui.messages.drain(..) {
             println!("{message}");
         }
+        session.follow_player(&events);
     }
 
     /// Ouvre ou ferme la carte de la ville.
@@ -1455,6 +1657,17 @@ impl NetApp {
             .map_or(self.refresh, |hz| {
                 Duration::from_secs_f64(1000.0 / f64::from(hz))
             });
+        if let Some(link) = self
+            .session
+            .engine
+            .world
+            .get_resource_mut::<se_script_api::creator::PlayerData>()
+            .as_mut()
+            .and_then(|p| p.link.as_mut())
+        {
+            let (w, h) = renderer.size();
+            link.set_machine(&renderer.gpu().adapter_summary(), [w, h]);
+        }
         self.window = Some(window);
         self.renderer = Some(renderer);
         self.last_frame = Instant::now();
@@ -1480,6 +1693,7 @@ impl NetApp {
                 self.models.gpu_lost();
                 self.hud.gpu_lost();
                 self.admin_panel.gpu_lost();
+                self.net_graph.gpu_lost();
                 self.update_screen.gpu_lost();
                 self.session.chat.gpu_lost();
                 if let Some(ui) = &mut self.game_ui {
@@ -1563,32 +1777,36 @@ impl NetApp {
         } else {
             spent.max(turn)
         };
-        self.clock.ticked(heavy, Duration::from_millis(250));
+        // Un tour long isolé (chargement) ne compte pas : il en faut deux de suite.
+        let steady = heavy.min(std::mem::replace(&mut self.heavy, heavy));
+        self.clock.ticked(steady, Duration::from_millis(250));
     }
 
-    /// Durée depuis l'image précédente, pour le bilan de `--seconds`.
+    /// Durée depuis l'image précédente, pour le bilan de `--seconds` et les statistiques.
     fn count_image(&mut self, at: Instant) {
+        let last = self.last_image.replace(at).unwrap_or(at);
+        let seconds = at.saturating_duration_since(last).as_secs_f32();
+        player_data::image_shown(&mut self.session.engine.world, seconds);
         if self.session.options.seconds.is_some() {
-            let last = self.last_image.replace(at).unwrap_or(at);
-            self.frame_times
-                .push(at.saturating_duration_since(last).as_secs_f32());
+            self.frame_times.push(seconds);
         }
     }
 
     /// Entrées, réseau, prédiction et caméra d'une image. Renvoie `true` si le joueur quitte.
     fn logic(&mut self, size: (u32, u32), dt: Duration) -> bool {
-        let keys = if self.session.chat.typing() {
+        let racing = self.session.race.active();
+        let screen = !racing && self.screen_open();
+        let keys = if self.session.chat.typing() || screen {
             MoveInput::default()
         } else {
             self.keys()
         };
-        let racing = self.session.race.active();
         let keys = if racing && !self.session.chat.typing() {
             self.race_input(keys, dt)
         } else {
             keys
         };
-        if !racing {
+        if !racing && !screen {
             self.shoot(size);
         }
         self.session.frame(dt, keys);
@@ -1598,7 +1816,9 @@ impl NetApp {
             self.game_frame(size);
             false
         };
-        self.session.play_voice(&mut self.audio, dt);
+        self.session.follow_player(&[]);
+        self.session.play_audio(&mut self.audio, dt);
+        self.session.play_wind(&mut self.audio);
         if let Some(position) = self.session.player_position() {
             self.camera = Camera2d::new(position, self.session.options.view_height);
         }
@@ -1663,6 +1883,12 @@ impl NetApp {
                 sprites.extend(ui.sprites(&session.engine.world, renderer, &camera, size)?);
             }
             sprites.extend(session.chat.sprites(renderer, &camera, size, &|_| None)?);
+            sprites.extend(self.net_graph.sprites(
+                session.net.monitor(),
+                renderer,
+                &camera,
+                size,
+            )?);
             sprites.extend(
                 self.admin_panel
                     .sprites(&session.net, renderer, &camera, size)?,
@@ -1710,6 +1936,16 @@ impl NetApp {
         renderer.sprites_mut().color_matrix =
             crate::accessibility::color_matrix(&self.session.engine.world);
         let mut sprites = self.hud.sprites(&labels, renderer, &self.camera, size)?;
+        sprites.extend(self.net_graph.sprites(
+            self.session.net.monitor(),
+            renderer,
+            &self.camera,
+            size,
+        )?);
+        if let Some(ui) = &mut self.game_ui {
+            let world = &self.session.engine.world;
+            sprites.extend(ui.sprites(world, renderer, &self.camera, size)?);
+        }
         sprites.extend(self.admin_panel.sprites(
             &self.session.net,
             renderer,
@@ -1877,15 +2113,22 @@ impl ApplicationHandler for NetApp {
                     },
                 ..
             } if self.session.chat.typing()
-                || (code == KeyCode::Enter && !self.race_menu() && !self.map_open()) =>
+                || (code == KeyCode::Enter
+                    && !self.race_menu()
+                    && !self.screen_open()
+                    && !self.map_open()) =>
             {
                 // Phase 36 : saisie du chat (Entrée ouvre / envoie, Échap annule).
                 if state == ElementState::Pressed {
                     match code {
                         KeyCode::Enter | KeyCode::NumpadEnter => {
                             if self.session.chat.typing() {
-                                if let Some(line) = self.session.chat.submit() {
-                                    self.session.net.send_chat(&line);
+                                match self.session.chat.submit() {
+                                    Some(line) if line == PRIVACY_COMMAND => self.ask_player(),
+                                    Some(line) => {
+                                        self.session.net.send_chat(&line);
+                                    }
+                                    None => {}
                                 }
                             } else {
                                 self.pressed.clear();
@@ -1910,7 +2153,9 @@ impl ApplicationHandler for NetApp {
                 ElementState::Pressed
                     if code == KeyCode::Escape
                         && self.game_ui.is_some()
-                        && (self.session.race.active() || self.map_open()) => {}
+                        && (self.session.race.active()
+                            || self.screen_open()
+                            || self.map_open()) => {}
                 ElementState::Pressed if code == KeyCode::Escape => event_loop.exit(),
                 ElementState::Pressed => {
                     if !self.admin_panel.key(code, &mut self.session.net)
@@ -1925,6 +2170,7 @@ impl ApplicationHandler for NetApp {
                             // Au volant, E est le palonnier ; à pied, il prend ou donne.
                             KeyCode::KeyE => self.use_object(),
                             KeyCode::KeyM => self.toggle_map(),
+                            KeyCode::F8 => self.net_graph.toggle(),
                             KeyCode::KeyH => session.city.toggle_help(),
                             KeyCode::Digit1 => session.city.buy(&mut session.net, 0),
                             KeyCode::Digit2 => session.city.buy(&mut session.net, 1),
@@ -1986,6 +2232,7 @@ fn run_window(options: NetOptions) -> Result<()> {
     let assets = options.assets.clone();
     let screenshot = options.screenshot.clone();
     let admin_token = options.admin_token.clone();
+    let net_graph = options.net_graph;
     let session = NetSession::new(options)?;
     let event_loop = EventLoop::new().context("création de la boucle d'événements impossible")?;
     event_loop.set_control_flow(ControlFlow::Poll);
@@ -2000,6 +2247,7 @@ fn run_window(options: NetOptions) -> Result<()> {
         xr_avatars: crate::vr::avatars::XrAvatars::default(),
         ime: ImeWindow::default(),
         trigger: false,
+        net_graph: NetGraph::new(assets.clone(), net_graph),
         admin_panel: AdminPanel::new(assets.clone(), admin_token),
         hud: Hud::new(assets.clone()),
         textures: SceneTextures::new(assets.clone()),
@@ -2017,6 +2265,7 @@ fn run_window(options: NetOptions) -> Result<()> {
         last_frame: now,
         shown: None,
         clock: DisplayClock::default(),
+        heavy: Duration::ZERO,
         epoch: now,
         last_drawn: now,
         drawn_at: 0.0,
@@ -2027,7 +2276,19 @@ fn run_window(options: NetOptions) -> Result<()> {
         last_image: None,
         error: None,
     };
+    let user_dir = app
+        .session
+        .options
+        .project
+        .as_ref()
+        .map(|p| se_platform::paths::user_data_dir(&p.executable_name()));
+    if user_dir.is_some_and(|dir| app.session.open_player(&dir)) {
+        app.ask_player();
+    }
     event_loop.run_app(&mut app)?;
+    if let Err(e) = player_data::close(&mut app.session.engine.world) {
+        println!("données du joueur : {e}");
+    }
     if let Some(err) = app.error.take() {
         return Err(err);
     }

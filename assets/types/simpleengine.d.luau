@@ -9,6 +9,8 @@ export type Vec2 = {number}
 export type Vec3 = {number}
 -- Premier objet touché par un rayon : entité, distance, point touché et direction de la surface.
 export type RayHit = {entity: EntityId, distance: number, point: Vec2 | Vec3, normal: Vec2 | Vec3}
+-- Partie enregistrée : emplacement, titre, date (secondes Unix) et temps de jeu (s).
+export type SaveInfo = {slot: string, title: string, saved_at: number, played: number}
 -- Moteur d'une articulation. speed seul : tourne sans fin (°/s ou m/s) ; position : va s'y mettre (° ou m ; pour une corde, longueur de câble) ; max_force : couple (N·m) ou force (N) au-delà duquel il cale.
 export type JointMotor = {speed: number?, position: number?, max_force: number?}
 -- Articulation à créer : kind = "hinge" (charnière), "slider" (glissière), "ball" (rotule), "spring" (ressort), "rope" (corde) ou "fixed" (soudure) ; to = l'autre entité, ou rien pour le monde ; at, to_at et axis dans le monde.
@@ -154,6 +156,34 @@ declare liquid: {
     optics: (args: {liquid: string, angles: {number}?, meters: {number}?}) -> any,
 }
 
+-- Casse et corps mous : murs, vitres, caisses, objets déformables
+declare destruction: {
+    -- Crée un objet cassable (wall, pane, floor, crate, vase, block), rend cassable un objet existant ou le répare. Sa résistance est celle de sa matière réelle.
+    object: (args: {id: EntityId?, kind: string?, name: string?, position: {number}?, size: {number}?, yaw: number?, material: string?, finish: string?, pieces: number?, shell: number?, anchors: string?, strength: number?, joint: number?, seed: number?, movable: boolean?, repair: boolean?}) -> EntityId,
+    -- Frappe un objet cassable au prochain tick ; renvoie vrai s'il va céder.
+    hit: (args: {id: EntityId, point: {number}?, direction: {number}?, speed: number?, mass: number?, radius: number?, material: string?, by: EntityId?}) -> boolean,
+    -- Crée un objet mou (box, ball, capsule, cylinder) ou rend mou un objet existant. Il se déforme selon la rigidité réelle de sa matière, ou young (MPa).
+    soft: (args: {id: EntityId?, name: string?, shape: string?, size: {number}?, position: {number}?, material: string?, young: number?, poisson: number?, density: number?, friction: number?, damping: number?, strength: number?, cells: number?, pinned: boolean?}) -> EntityId,
+    -- Résistance des objets cassables, morceaux des objets brisés, forme des objets mous, dernières cassures.
+    state: (args: {id: EntityId?}) -> {breakable: {any}, broken: {any}, soft: {any}, breaks: {any}, problems: {any}, totals: any},
+    -- Limite les débris gardés, les morceaux par objet et le débit par joueur.
+    settings: (args: {max_debris: number?, max_pieces: number?, network_kb: number?}) -> EntityId,
+}
+
+-- Vent réel : force, abris, ventilateurs, drapeaux
+declare wind: {
+    -- Règle le vent : force de 0 à 12 (Beaufort) et point cardinal d'où il vient, ou vitesse en m/s.
+    set: (args: {beaufort: number?, from: string?, speed: number?, x: number?, z: number?, gusts: number?, ground: string?}) -> EntityId,
+    -- Crée ou modifie un vent local : "fan" (ventilateur), "rotor" (hélicoptère) ou "tornado".
+    source: (args: {id: EntityId?, name: string?, kind: string?, position: {number}?, direction: {number}?, radius: number?, speed: number?, height: number?, on: boolean?}) -> EntityId,
+    -- Crée ou modifie un tissu dans le vent : "side" (drapeau), "top" (rideau) ou "corners" (voile).
+    cloth: (args: {id: EntityId?, name: string?, position: {number}?, yaw: number?, size: {number}?, pins: string?, density: number?, colors: {{number}}?}) -> EntityId,
+    -- Vent en un point (m/s) ; exposure vaut 1 à découvert et 0 à l'abri, sound donne la force du souffle, du sifflement et du feuillage (0 à 1).
+    at: (position: {number}) -> {speed: number, wind: {number}, mean_speed: number, mean_wind: {number}, beaufort: number, exposure: number, height: number, position: {number}, sound: {roar: number, whistle: number, whistle_hz: number, leaves: number}},
+    -- Poussée du vent sur un objet, en newtons, avec son poids pour comparer.
+    push: (id: EntityId) -> {newtons: number, weight: number, force: {number}, wind: {number}, velocity: {number}, id: EntityId},
+}
+
 -- Caméra du jeu
 declare camera: {
     -- Caméra du jeu, ou nil s'il n'y en a pas encore.
@@ -248,6 +278,28 @@ declare net: {
     entity: (net_id: number) -> EntityId?,
 }
 
+-- Parties enregistrées
+declare save: {
+    -- Enregistre la partie : toute la scène, l'état des scripts et `data`, au tick suivant. L'emplacement s'écrit en minuscules, chiffres, « - » et « _ ».
+    write: (slot: string, title: string?, data: any?) -> (),
+    -- Reprend une partie au tick suivant ; faux si l'emplacement est vide. Les scripts abonnés reçoivent ensuite le message « save_loaded » avec les données de save.write.
+    load: (slot: string) -> boolean,
+    -- Parties enregistrées, la plus récente d'abord.
+    list: () -> {SaveInfo},
+    -- Efface une partie de ce PC ; faux si l'emplacement est vide. Une copie en ligne se supprime depuis l'écran des parties.
+    delete: (slot: string) -> boolean,
+    -- Données de la dernière partie enregistrée ou reprise, ou nil.
+    data: () -> any,
+}
+
+-- Niveaux suivis par le créateur du jeu
+declare stats: {
+    -- Le joueur entre dans un niveau. Le créateur voit alors où les joueurs s'arrêtent, si le joueur a accepté l'envoi. Sans appel, le niveau est le nom de la scène.
+    level: (name: string) -> (),
+    -- Le joueur a fini le niveau en cours.
+    level_done: () -> (),
+}
+
 -- Actions du joueur (input.toml)
 declare input: {
     -- Touche physique enfoncée ("w", "space"…).
@@ -294,6 +346,16 @@ declare input: {
     mouse_sensitivity: () -> number,
     -- Règle la sensibilité de la souris (0 à 10).
     set_mouse_sensitivity: (value: number) -> (),
+    -- Doigts posés sur l'écran, places de 0 à 1 depuis le coin en haut à gauche. Pour jouer, lier plutôt un geste à une action (« Touch:Tap », « Touch:SwipeLeft »…).
+    touches: () -> { { id: number, x: number, y: number } },
+    -- L'appareil a un gyroscope pour viser.
+    has_gyro: () -> boolean,
+    -- Réglages tactiles du joueur : scale, opacity, left_handed, look_sensitivity, invert_look_y, gyro (off, on, touching), gyro_sensitivity, places. Vide sans commandes tactiles.
+    touch_settings: () -> { [string]: any },
+    -- Change des réglages tactiles, gardés chez le joueur. `gyro = "touching"` vise au gyroscope tant qu'un doigt tient la zone de visée.
+    set_touch_settings: (changes: { [string]: any }) -> (),
+    -- Laisse le joueur déplacer ses boutons du doigt (true), puis garde leur place et reprend le jeu (false).
+    edit_touch: (editing: boolean) -> (),
 }
 
 -- Sons et musique

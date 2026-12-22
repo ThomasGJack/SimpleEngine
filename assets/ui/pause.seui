@@ -77,6 +77,20 @@
               },
               {
                 "type": "button",
+                "id": "pause.saves",
+                "text": "Parties enregistrées",
+                "action": "saves",
+                "width": 320
+              },
+              {
+                "type": "button",
+                "id": "pause.privacy",
+                "text": "Vie privée",
+                "action": "privacy",
+                "width": 320
+              },
+              {
+                "type": "button",
                 "id": "pause.quit_menu",
                 "text": "Retour au menu",
                 "action": "reset:main",

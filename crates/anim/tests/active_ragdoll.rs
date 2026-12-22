@@ -143,6 +143,7 @@ fn run(push: [f32; 3], scene: Scene, start: Vec3, ticks: usize) -> (Report, Acti
                 place,
                 &mut physics,
                 entity,
+                Vec3::ZERO,
                 dt,
             )
         });
@@ -282,6 +283,7 @@ fn thrown_against_a_wall_stays_in_front_of_it() {
                 Mat4::IDENTITY,
                 &mut physics,
                 entity,
+                Vec3::ZERO,
                 0.05,
             )
         });

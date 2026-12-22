@@ -236,6 +236,10 @@ impl UiFlow {
             return Ok(out);
         }
         let mut stack = vec![self.dir.clone()];
+        if !self.dir.exists() {
+            // Jeu sans écrans à lui : seuls ceux du moteur existent.
+            return Ok(out);
+        }
         while let Some(d) = stack.pop() {
             let entries = std::fs::read_dir(&d).map_err(|e| UiError::Screen {
                 path: d.display().to_string(),
@@ -687,6 +691,15 @@ impl UiFlow {
         } else {
             false
         }
+    }
+
+    /// Ferme l'écran `name` où qu'il soit dans la pile, même s'il est seul. `false` s'il n'était
+    /// pas ouvert.
+    pub fn close(&mut self, name: &str) -> bool {
+        let before = self.layers.len();
+        self.layers.retain(|l| l.name != name);
+        self.held = None;
+        self.layers.len() != before
     }
 
     /// Pile ouverte.

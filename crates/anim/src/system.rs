@@ -33,6 +33,7 @@ use crate::clip_store::next_clip_frame;
 use crate::emote::{Emote, EmoteClock};
 use crate::eval::base_pose;
 use crate::foot_ik::{self, FlatGround, FootIk, GroundProvider, GroundQuery, WorldGround};
+use crate::gale;
 use crate::graph::AnimGraph;
 use crate::interaction::{Interaction, step_interactions, sync_interaction_clock};
 use crate::ragdoll::{self, Ragdoll};
@@ -64,6 +65,9 @@ pub fn register_anim_components(registry: &mut ComponentRegistry) -> Result<(), 
     registry.register::<FootIk>("FootIk")?;
     registry.register::<Ragdoll>("Ragdoll")?;
     registry.register::<Interaction>("Interaction")?;
+    registry.link_entities("Interaction", |v, map| {
+        se_ecs::link_id_or_zero(v.get_mut("partner"), map);
+    });
     registry.register::<ActiveRagdoll>("ActiveRagdoll")?;
     registry.register::<Allure>("Allure")?;
     registry.register::<crate::cohue::CrowdGait>("CrowdGait")?;
@@ -87,15 +91,25 @@ pub fn install_anim(
         engine.world.insert_resource(AnimAssets::new(assets_root));
     }
     engine.world.insert_resource(AnimSettings { authority });
-    engine
+    let mut hooks = engine
         .world
-        .get_resource_or_insert_with(se_core::SessionHooks::default)
-        .reset("gestes", crate::body::reset_body);
+        .get_resource_or_insert_with(se_core::SessionHooks::default);
+    hooks.reset("gestes", crate::body::reset_body);
+    // Un corps en pleine chute renaît de ses os, à l'enregistrement comme à la relecture.
+    hooks.reset("ragdolls", |world, _| {
+        let sims = world.remove_resource::<RagdollSims>().unwrap_or_default();
+        if let Some(mut physics) = world.get_resource_mut::<Physics3d>() {
+            for sim in sims.0.values() {
+                sim.forget(&mut physics);
+            }
+        }
+    });
     // Les corps des ragdolls actifs vivent dans le monde physique commun (phase 114).
     if authority && !engine.world.contains_resource::<Physics3d>() {
         add_physics3d_systems(engine, Physics3dConfig::default());
     }
-    engine.add_fixed_systems(anim_step);
+    // Après la physique : un corps qui naît trouve le sol déjà en place.
+    engine.add_fixed_systems(anim_step.after(se_physics::physics3d_step));
     engine.add_fixed_systems(crate::cohue::cohue_step);
     // Après le temps des `Animator` et tout ce qui change une pose.
     engine.add_fixed_systems(
@@ -861,8 +875,10 @@ fn step_active_ragdolls(world: &mut World, entities: &[Entity], dt: f32) {
             let skeleton = assets.skeleton(&model.model).ok()?;
             let pose = base_pose(assets, &model.model, &skeleton, &entity, 0.0);
             let root = root_of(shared, e);
-            let targets = pose.globals(&skeleton, root);
-            Some((e, rag.clone(), skeleton, targets, root))
+            let mut targets = pose.globals(&skeleton, root);
+            gale::lean_pose(shared, e, &root, &mut targets);
+            let air = gale::air_around(shared, root.w_axis.truncate());
+            Some((e, rag.clone(), skeleton, targets, (root, air)))
         });
     }
     let mut sims = world.remove_resource::<RagdollSims>().unwrap_or_default();
@@ -872,7 +888,7 @@ fn step_active_ragdolls(world: &mut World, entities: &[Entity], dt: f32) {
     let mut kept = RagdollSims::default();
     world.get_resource_or_insert_with(Physics3d::default);
     world.resource_scope(|world, mut physics: Mut<Physics3d>| {
-        for (e, rag, skeleton, targets, root) in inputs.into_iter().flatten() {
+        for (e, rag, skeleton, targets, (root, air)) in inputs.into_iter().flatten() {
             let mut next = rag.clone();
             let mut sim = sims.0.remove(&e);
             let outcome = active_ragdoll::step(
@@ -883,6 +899,7 @@ fn step_active_ragdolls(world: &mut World, entities: &[Entity], dt: f32) {
                 root,
                 &mut physics,
                 e,
+                air,
                 dt,
             );
             if let Some(sim) = sim {

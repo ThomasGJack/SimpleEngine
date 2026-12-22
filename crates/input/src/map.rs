@@ -335,6 +335,19 @@ impl InputMap {
             .map_or(&[], Vec::as_slice)
     }
 
+    /// `true` si `binding` peut agir dans `context`. Une liaison que la carte ne connaît nulle
+    /// part compte aussi : un script la lit peut-être directement.
+    #[must_use]
+    pub fn may_serve(&self, binding: &Binding, context: Option<&str>) -> bool {
+        let bound = |layer: Option<&str>| {
+            self.layer(layer)
+                .is_some_and(|actions| actions.values().any(|b| b.contains(binding)))
+        };
+        bound(None)
+            || context.is_some_and(|c| bound(Some(c)))
+            || !self.contexts.keys().any(|c| bound(Some(c)))
+    }
+
     /// Noms de toutes les actions, contextes compris, triés et sans doublon.
     pub fn actions(&self) -> impl Iterator<Item = &str> {
         let all: BTreeSet<&str> = self
@@ -443,10 +456,10 @@ impl InputMap {
                 names(self.actions())
             ));
         };
-        let pad = new.is_gamepad();
+        let family = new.family();
         let old: Vec<Binding> = current
             .iter()
-            .filter(|b| b.is_gamepad() == pad)
+            .filter(|b| b.family() == family)
             .cloned()
             .collect();
         if old.contains(&new) && old.len() == 1 {
@@ -486,9 +499,9 @@ impl InputMap {
         if let Some(bindings) = self.layer_mut(context).and_then(|l| l.get_mut(action)) {
             let at = bindings
                 .iter()
-                .position(|b| b.is_gamepad() == pad)
+                .position(|b| b.family() == family)
                 .unwrap_or(bindings.len());
-            bindings.retain(|b| b.is_gamepad() != pad);
+            bindings.retain(|b| b.family() != family);
             bindings.insert(at.min(bindings.len()), new);
         }
         Ok(Rebound { swapped_with })

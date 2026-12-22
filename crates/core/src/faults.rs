@@ -8,7 +8,7 @@
 //! Un système désactivé se relance avec [`crate::Engine::enable_system`] (outil MCP
 //! `enable_system`), par exemple après avoir retiré l'entité qui posait problème.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
@@ -117,9 +117,31 @@ pub(crate) struct Caught {
 }
 
 thread_local! {
-    /// Les systèmes du tick tournent sur un seul fil : le gestionnaire (une simple `fn`, sans
-    /// accès au monde) y dépose ce qu'il attrape.
+    /// Sur le fil du moteur, le gestionnaire (une simple `fn`, sans accès au monde) dépose ici
+    /// ce qu'il attrape.
     static CAUGHT: RefCell<Vec<Caught>> = const { RefCell::new(Vec::new()) };
+    /// Ce fil fait avancer un moteur : [`take_caught`] y sera appelé à la fin du tick.
+    static TICKING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Lance l'ordonnancement d'un moteur sur ce fil. Un système en panique sur un autre fil
+/// (phase 112) n'a pas accès à ce moteur : sa faute voyage dans une panique, que l'exécuteur de
+/// `bevy_ecs` rend ici une fois tous les systèmes finis.
+///
+/// Renvoie `false` si c'est arrivé : l'exécuteur doit être remplacé (son état n'a pas été remis
+/// à zéro). Avec deux paniques au même tick, la seconde est vue au tick suivant.
+pub(crate) fn run_ticking(f: impl FnOnce()) -> bool {
+    let before = TICKING.replace(true);
+    let result = catch_unwind(AssertUnwindSafe(f));
+    TICKING.set(before);
+    match result.map_err(|payload| payload.downcast::<Caught>()) {
+        Ok(()) => true,
+        Err(Ok(caught)) => {
+            CAUGHT.with_borrow_mut(|all| all.push(*caught));
+            false
+        }
+        Err(Err(payload)) => resume_unwind(payload),
+    }
 }
 
 /// Texte d'une charge de panique.
@@ -146,13 +168,16 @@ pub(crate) fn capture_error(mut error: BevyError, context: ErrorContext) {
         ErrorContext::RunCondition { system, .. } => Some(system.to_string()),
         ErrorContext::Command { .. } | ErrorContext::Observer { .. } => None,
     };
-    CAUGHT.with_borrow_mut(|caught| {
-        caught.push(Caught {
-            system,
-            name: context.name().to_string(),
-            message,
-        });
-    });
+    let caught = Caught {
+        system,
+        name: context.name().to_string(),
+        message,
+    };
+    if TICKING.get() {
+        CAUGHT.with_borrow_mut(|all| all.push(caught));
+    } else {
+        resume_unwind(Box::new(caught));
+    }
 }
 
 /// Sort une ressource non-`Send` du monde le temps de `f`, et la remet même si `f` panique :

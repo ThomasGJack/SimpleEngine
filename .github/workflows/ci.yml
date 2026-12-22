@@ -83,8 +83,37 @@ jobs:
       - run: rustup target add wasm32-unknown-unknown
       - run: cargo clippy -p se_web --target wasm32-unknown-unknown --locked -- -D warnings
 
+  deja-teste:
+    # Fusion d'une PR d'intégration dans main : si main a exactement le contenu que la CI de
+    # cette PR vient de tester, refaire les tests occuperait le PC fixe pour rien. Au moindre
+    # doute (commit simple, contenu différent, CI absente ou rouge, API muette), `oui` reste
+    # vide et « Clippy et tests » tourne en entier. Voir docs/ci.md, « Une CI par fusion ».
+    if: github.event_name == 'push'
+    name: Contenu déjà testé
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      oui: ${{ steps.compare.outputs.oui }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Tout l'historique, sans les fichiers des anciens commits.
+          fetch-depth: 0
+          filter: blob:none
+      - id: compare
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci-deja-teste.sh
+
   check:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: deja-teste
+    if: >-
+      !cancelled()
+      && needs.deja-teste.outputs.oui != 'true'
+      && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     name: Clippy et tests
     runs-on: ${{ inputs.runner != '' && inputs.runner || (vars.SE_RUNNER != '' && github.event_name == 'push' && vars.SE_RUNNER) || (vars.SE_RUNNER_PR != '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.SE_RUNNER_PR) || 'ubuntu-latest' }}
     timeout-minutes: 90
