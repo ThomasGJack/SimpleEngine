@@ -482,7 +482,7 @@ impl Herd {
     /// Nombre d'animaux.
     #[must_use]
     pub fn count(&self) -> u32 {
-        self.ages.iter().sum()
+        self.ages.iter().fold(0, |all, n| all.saturating_add(*n))
     }
 }
 

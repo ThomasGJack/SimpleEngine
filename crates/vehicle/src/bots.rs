@@ -124,6 +124,43 @@ fn toward(value: f32, target: f32, dead: f32) -> i8 {
     }
 }
 
+/// Entretien d'un véhicule de bot, que personne ne vient ravitailler ni dépanner : réservoir
+/// presque vide ou pneus usés, il repart à neuf ; retourné et bloqué, il est remis sur ses roues.
+pub(crate) fn look_after(
+    ai: &VehicleAi,
+    params: &VehicleParams,
+    state: &mut VehicleState,
+    ground: &dyn Ground,
+) {
+    /// Part du réservoir ou des pneus consommée avant l'entretien.
+    const WORN: f32 = 0.9;
+    let car = match params {
+        VehicleParams::RealCar(p) => Some(p),
+        VehicleParams::Built(b) => match &b.core {
+            Core::Car(p) => Some(&**p),
+            Core::Machine(_) => None,
+        },
+        _ => None,
+    };
+    if let Some(p) = car {
+        if state.car.fuel_used > p.fuel_capacity * WORN {
+            state.car.fuel_used = 0.0;
+        }
+        if state.car.tyre_wear.iter().any(|w| *w > WORN) {
+            state.car.tyre_wear = Default::default();
+        }
+    }
+    if state.machine.used > WORN {
+        state.machine.used = 0.0;
+    }
+    let up = state.pitch.cos() * state.roll.cos();
+    if ai.ticks >= GIVE_UP_TICKS && up < 0.3 && state.velocity.length() < 5.0 {
+        let at = Vec2::new(state.position.x, state.position.z);
+        let y = crate::physics::resting_height(params, ground, at);
+        *state = VehicleState::at(Vec3::new(at.x, y, at.y), state.yaw);
+    }
+}
+
 /// Entrée du tick pour un bot (met à jour son point visé).
 pub fn ai_input(
     ai: &mut VehicleAi,
@@ -161,7 +198,7 @@ pub fn ai_input(
             }
             drive_input(1, steer, buttons)
         }
-        VehicleParams::Plane(p) => fly(ai, state, error, p.lift_speed),
+        VehicleParams::Plane(p) => fly(ai, state, ground, error, p.lift_speed),
     }
 }
 
@@ -191,7 +228,15 @@ fn sail(state: &VehicleState, ground: &dyn Ground, here: Vec2, steer: i8, deep: 
 }
 
 /// Avion : décolle, rejoint l'altitude de croisière, vire vers son but.
-fn fly(ai: &VehicleAi, state: &VehicleState, error: f32, lift_speed: f32) -> MoveInput {
+fn fly(
+    ai: &VehicleAi,
+    state: &VehicleState,
+    ground: &dyn Ground,
+    error: f32,
+    lift_speed: f32,
+) -> MoveInput {
+    /// Hauteur (m) à partir de laquelle un avion vire sans retenue.
+    const FREE_TURN: f32 = 50.0;
     if state.flags & FLAG_GROUNDED != 0 && state.position.y < ai.cruise_altitude - 20.0 {
         // Décollage dans l'axe : plein gaz, manche tiré à la vitesse de rotation.
         let pull = i8::from(state.speed > lift_speed * 0.9);
@@ -200,7 +245,10 @@ fn fly(ai: &VehicleAi, state: &VehicleState, error: f32, lift_speed: f32) -> Mov
     let altitude = state.position.y;
     let climb = ((ai.cruise_altitude - altitude) * 0.01).clamp(-0.15, 0.2);
     let pitch_cmd = toward(state.pitch, climb, 0.02);
-    let bank = (error * 1.2).clamp(-0.6, 0.6);
+    // Près du sol, une aile penchée le toucherait : l'avion monte d'abord, puis vire.
+    let room = altitude - ground.height(state.position.x, state.position.z);
+    let steep = (room / FREE_TURN).clamp(0.05, 1.0) * 0.6;
+    let bank = (error * 1.2).clamp(-steep, steep);
     // Roulis positif = virage à gauche ; x = +1 incline à droite.
     let roll_cmd = -toward(state.roll, bank, 0.05);
     let buttons = if state.throttle < 0.75 {
@@ -236,7 +284,7 @@ fn built_input(
                 Core::Machine(m) => m.stall_speed().unwrap_or(20.0),
                 Core::Car(_) => 20.0,
             };
-            fly(ai, state, error, stall * 1.2)
+            fly(ai, state, ground, error, stall * 1.2)
         }
         VehicleKind::Helicopter | VehicleKind::Spaceship | VehicleKind::Aerostat => {
             let missing = ai.cruise_altitude - state.position.y;

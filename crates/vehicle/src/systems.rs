@@ -10,7 +10,7 @@ use se_ecs::{ComponentRegistry, EcsError, Environment, Transform3d, Weather};
 use se_net::{Bot, MoveInput, Player, Replicated};
 use se_physics::{Physics3d, Physics3dConfig, install_physics3d};
 
-use crate::bots::ai_input;
+use crate::bots::{ai_input, look_after};
 use crate::collide::vehicle_collisions;
 use crate::components::{
     DriverLink, ScriptedMotion, Seated, Seats, Vehicle, VehicleAi, VehicleControls,
@@ -128,6 +128,7 @@ impl Job {
     fn run(&mut self, world: &World) {
         let ground = WorldGround::new(world, Some(self.entity));
         if let Some(ai) = &mut self.ai {
+            look_after(ai, &self.vehicle.params, &mut self.state, &ground);
             self.input = ai_input(ai, &self.vehicle.params, &self.state, &ground);
         }
         for _ in 0..self.substeps {

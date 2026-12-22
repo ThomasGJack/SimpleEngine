@@ -249,3 +249,44 @@ fn deer_eat_the_grass_and_wolves_eat_the_deer() {
     assert!(deer.born > 30 && deer.died > 30, "{deer:?}");
     assert!((5..300).contains(&deer.count()), "{history:?}");
 }
+
+/// Des animaux posés dans une scène sans plantation, puis la date avancée de vingt ans : le
+/// domaine les nourrit tant qu'ils ne sont pas trop, et le calcul reste court.
+#[test]
+fn animals_without_any_field_never_overrun_the_world() {
+    for (name, start) in [("rabbit", 40), ("deer", 12), ("cow", 100), ("goose", 30)] {
+        let kind = se_seasons::animal(name).unwrap();
+        let mut world = world(120.0, 0.0);
+        let mut tick = 0;
+        let herd = world
+            .spawn((
+                Transform3d::default(),
+                Herd {
+                    species: name.to_owned(),
+                    ages: se_seasons::animals::ages(kind, start, 5),
+                    condition: 1.0,
+                    home: [0.0, 0.0],
+                    range: 400.0,
+                    winter_home: None,
+                    day: 0,
+                    born: 0,
+                    died: 0,
+                    seed: 5,
+                },
+            ))
+            .id();
+        step(&mut world, &mut tick);
+        let begin = Instant::now();
+        for _ in 0..4 {
+            let mut q = world.query::<&mut Environment>();
+            for mut env in q.iter_mut(&mut world) {
+                env.year.as_mut().unwrap().day += 5.0 * YearClock::DAYS;
+            }
+            step(&mut world, &mut tick);
+            let count = world.get::<Herd>(herd).unwrap().count();
+            println!("{name} : {count}, {:?}", begin.elapsed());
+            assert!((start / 4..=100_000).contains(&count), "{name} : {count}");
+        }
+        assert!(begin.elapsed().as_secs() < 20, "{name} : trop long");
+    }
+}
