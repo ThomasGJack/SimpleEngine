@@ -5,6 +5,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{With, Without};
 use bevy_ecs::world::World;
 use glam::{Quat, Vec2, Vec3};
+use se_ecs::RealMaterial;
 use se_physics::{
     BodyKind, Collider3d, ColliderShape3d, CollisionLayer, CollisionMask, Physics3d, QueryFilter3d,
     RayHit3d, RigidBody3d,
@@ -13,6 +14,7 @@ use se_physics::{
 use crate::components::Vehicle;
 use crate::ground::{Ground, GroundResource};
 use crate::params::{VehicleKind, VehicleParams};
+use crate::surface::Surface;
 
 /// Une surface dont la normale monte plus que cela se roule, les autres arrêtent.
 const WALKABLE_Y: f32 = 0.6;
@@ -28,6 +30,7 @@ const CLEARANCE: f32 = 0.1;
 /// Sol et murs du monde physique commun, vus par un véhicule. Là où il n'y a rien, le sol de
 /// repli ([`GroundResource`]) prend le relais, eau comprise.
 pub struct WorldGround<'a> {
+    world: &'a World,
     physics: Option<&'a Physics3d>,
     terrains: Option<&'a se_terrain::TerrainSolids>,
     wind: Option<&'a se_wind::WindField>,
@@ -40,6 +43,7 @@ impl<'a> WorldGround<'a> {
     #[must_use]
     pub fn new(world: &'a World, vehicle: Option<Entity>) -> Self {
         Self {
+            world,
             physics: world.get_resource::<Physics3d>(),
             terrains: world.get_resource::<se_terrain::TerrainSolids>(),
             wind: world.get_resource::<se_wind::WindField>(),
@@ -120,6 +124,23 @@ impl Ground for WorldGround<'_> {
         self.wind.map_or(Vec3::ZERO, |field| field.mean_at(p))
     }
 
+    fn surface(&self, x: f32, z: f32) -> Surface {
+        self.surface_from(x, z, DEPTH)
+    }
+
+    fn surface_from(&self, x: f32, z: f32, level: f32) -> Surface {
+        let hit = self.hit(x, z, level + STEP_UP, DEPTH, solid_layers());
+        let on_terrain = hit.is_none_or(|h| h.layer == CollisionLayer::Terrain);
+        if on_terrain {
+            if let Some(layer) = self.terrains.and_then(|t| t.layer_at(x, z)) {
+                return Surface::of_material(&layer).unwrap_or_default();
+            }
+        } else if let Some(material) = hit.and_then(|h| self.world.get::<RealMaterial>(h.entity)) {
+            return Surface::of_material(&material.material).unwrap_or_default();
+        }
+        self.base.0.surface_from(x, z, level)
+    }
+
     fn push_out_from(&self, center: Vec2, radius: f32, level: f32) -> Vec2 {
         let center = self.base.0.push_out_from(center, radius, level);
         let Some(physics) = self.physics else {
@@ -163,6 +184,7 @@ pub fn default_collider(params: &VehicleParams) -> Collider3d {
     // (bas, haut) de la carrosserie autour de la position du véhicule.
     let (bottom, top) = match params {
         VehicleParams::Car(p) => (0.25 - p.ride_height, 1.5 - p.ride_height),
+        VehicleParams::RealCar(p) => (0.25 - p.ride_height, p.height - p.ride_height),
         VehicleParams::Moto(p) => (0.2 - p.ride_height, 1.2 - p.ride_height),
         VehicleParams::Boat(p) => (-p.draft, 1.0),
         VehicleParams::Plane(p) => (0.3 - p.gear_height, 1.2),

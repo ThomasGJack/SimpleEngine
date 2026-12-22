@@ -58,11 +58,11 @@ pub(crate) fn asset_link_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "asset_import_settings",
-            description: "Règle l'import d'un asset, dans sa fiche : `compress` (auto, bc7, png) et `max_size` (plus grand côté en pixels) appliqués au build, `filter` (nearest pour le pixel art, linear) appliqué tout de suite aux sprites, `layers` (un PNG par calque d'un .psd). null remet la valeur du projet. Annulable.",
+            description: "Règle l'import d'un asset, dans sa fiche : `compress` (auto, compressed, png ; le format suit la machine visée ; aussi pour les textures d'un .glb) et `max_size` (plus grand côté en pixels) appliqués au build, `filter` (nearest pour le pixel art, linear) appliqué tout de suite aux sprites, `layers` (un PNG par calque d'un .psd). null remet la valeur du projet. Annulable.",
             schema: object(
                 json!({
                     "path": { "type": "string" },
-                    "compress": { "type": ["string", "null"], "enum": ["auto", "bc7", "png", null] },
+                    "compress": { "type": ["string", "null"], "enum": ["auto", "compressed", "bc7", "png", null] },
                     "max_size": { "type": ["integer", "null"], "minimum": 4, "maximum": 16384 },
                     "filter": { "type": ["string", "null"], "enum": ["nearest", "linear", null] },
                     "layers": { "type": "boolean" }

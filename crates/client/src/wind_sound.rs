@@ -111,15 +111,12 @@ fn leaves() -> Vec<f32> {
 }
 
 fn hearing(gain: f32, cutoff_hz: f32) -> Hearing {
+    // Sans trajet : le vent vient de partout, il ne passe ni par les murs ni par l'écho.
     Hearing {
         distance: 0.0,
         gain,
-        pan: 0.0,
-        obstacles: 0,
-        transmission: 1.0,
         cutoff_hz,
-        reverb_send: 0.0,
-        source_zone: None,
+        ..Hearing::default()
     }
 }
 
@@ -166,7 +163,7 @@ impl WindVoices {
             Some(voices) => voices,
             None => {
                 let mut start = |samples: Vec<f32>, h: &Hearing| {
-                    audio.play_loop(Bus::Ambience, &samples, RATE, h)
+                    audio.play_spatial_pcm(Bus::Ambience, &samples, RATE, true, h)
                 };
                 let voices = [
                     start(roar(), &heard[0])?,

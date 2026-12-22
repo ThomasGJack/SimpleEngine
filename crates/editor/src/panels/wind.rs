@@ -27,31 +27,31 @@ const FROM: [&str; 8] = [
 const GROUNDS: [&str; 5] = ["mer", "plaine", "campagne", "foret", "ville"];
 
 impl Viewer<'_> {
-    /// Boutons de création, dans la hiérarchie.
-    pub(super) fn wind_create_ui(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui| {
-            let world = &mut self.state.engine.world;
-            let mut plan = None;
-            for (label, kind) in [("+ Ventilateur", "fan"), ("+ Tornade", "tornado")] {
-                if ui.button(label).clicked() {
-                    let request = SourceRequest {
-                        kind: Some(kind.to_owned()),
-                        ..SourceRequest::default()
-                    };
-                    plan = Some(source_command(world, request));
-                }
-            }
-            if ui.button("+ Drapeau").clicked() {
-                let request = ClothRequest {
-                    position: Some([0.0, 4.0, 0.0]),
-                    ..ClothRequest::default()
+    /// Entrées du menu « Autre » de la hiérarchie ; `true` si l'une est choisie.
+    pub(super) fn wind_create_ui(&mut self, ui: &mut Ui) -> bool {
+        let world = &mut self.state.engine.world;
+        let mut plan = None;
+        for (label, kind) in [("Ventilateur", "fan"), ("Tornade", "tornado")] {
+            if ui.button(label).clicked() {
+                let request = SourceRequest {
+                    kind: Some(kind.to_owned()),
+                    ..SourceRequest::default()
                 };
-                plan = Some(cloth_command(world, request));
+                plan = Some(source_command(world, request));
             }
-            if let Some(plan) = plan {
-                self.run_wind(plan);
-            }
-        });
+        }
+        if ui.button("Drapeau").clicked() {
+            let request = ClothRequest {
+                position: Some([0.0, 4.0, 0.0]),
+                ..ClothRequest::default()
+            };
+            plan = Some(cloth_command(world, request));
+        }
+        let chosen = plan.is_some();
+        if let Some(plan) = plan {
+            self.run_wind(plan);
+        }
+        chosen
     }
 
     pub(super) fn wind_ui(&mut self, ui: &mut Ui, id: EntityId, entity: bevy_ecs::entity::Entity) {

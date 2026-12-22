@@ -30,6 +30,12 @@ fn exposure(params: &VehicleParams) -> (f32, f32) {
             1.0 * 1.1 * p.length,
             165.0 * p.length * p.width,
         ),
+        // La voiture réaliste sent déjà le vent pièce par pièce : reste sa part « arcade ».
+        VehicleParams::RealCar(p) => {
+            let (front, side) = per(p.drag_area, 0.85 * p.length * p.height, p.mass);
+            let arcade = p.arcade.clamp(0.0, 1.0);
+            (front * arcade, side * arcade)
+        }
         // Avec son conducteur.
         VehicleParams::Moto(p) => per(0.6 * p.width, 1.0 * 0.75 * p.length, 280.0),
         // Franc-bord d'un mètre ; la masse est celle de l'eau déplacée.

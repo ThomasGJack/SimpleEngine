@@ -381,3 +381,34 @@ fn une_forme_epouse_son_modele() {
     let at = ai.position(id);
     assert!((at.y - 0.5).abs() < 0.02, "{at}");
 }
+
+/// Phase 117 : charge mesurée et budget réglé par MCP.
+#[test]
+fn physics_load_and_budget_through_mcp() {
+    let mut ai = Ai::new("charge");
+    let load = ai.call(
+        "physics_load",
+        json!({ "bodies": 900, "active": 400, "threads": 2 }),
+    );
+    assert_eq!(load["identical"], true, "{load}");
+    assert_eq!(load["many_threads"]["threads_used"], 2, "{load}");
+    let error = ai
+        .try_call("physics_load", json!({ "bodies": 10, "active": 20 }))
+        .unwrap_err();
+    assert!(error.contains("dépasse « bodies »"), "{error}");
+
+    ai.entity(json!({ "Name": "budget", "PhysicsBudget": { "full_detail_bodies": 2 } }));
+    for i in 0..5 {
+        ai.entity(json!({
+            "Transform3d": { "translation": [i * 3, 20, 0] },
+            "RigidBody3d": { "kind": "dynamic" },
+            "Collider3d": { "shape": { "sphere": { "radius": 0.5 } } }
+        }));
+    }
+    for _ in 0..3 {
+        ai.game.tick();
+    }
+    let world = ai.call("physics_world", json!({}));
+    assert_eq!(world["reduced"], true, "{world}");
+    assert_eq!(world["substeps_per_tick"], 1, "{world}");
+}

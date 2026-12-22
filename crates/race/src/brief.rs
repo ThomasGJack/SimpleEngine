@@ -335,7 +335,9 @@ fn style_cars(w: &Words, mode: RaceMode, cars: &mut [CarSpec]) {
     };
     let handling = if w.any(&["derap", "drift", "glisse"]) {
         Handling::Slippery
-    } else if w.any(&["simulation", "realiste", "exigeant"]) {
+    } else if w.any(&["simulation", "simulateur", "realiste"]) {
+        Handling::Realistic
+    } else if w.any(&["exigeant"]) {
         Handling::Normal
     } else {
         Handling::Easy

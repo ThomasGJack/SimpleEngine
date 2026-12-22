@@ -5,11 +5,12 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
+use crate::outline::{Outline, Row};
 use bevy_ecs::entity::Entity;
 use client::capture::Capturer;
 use se_command::{
     Command, CommandError, CommandHistory, CommandOutput, CommandSource, EntityId, HistoryStacks,
-    IdAllocator, assign_ids, entity_by_id, existing_ids,
+    assign_ids, entity_by_id, existing_ids,
 };
 use se_core::{Engine, SceneOrder};
 use se_ecs::SerializedComponents;
@@ -81,6 +82,12 @@ pub struct EditorState {
     snapshot: Option<PlaySnapshot>,
     /// Entité sélectionnée.
     pub selected: Option<EntityId>,
+    /// Le reste d'une sélection multiple (voir [`EditorState::selection`]).
+    pub(crate) others: crate::selection::Others,
+    /// Aimantation des déplacements à la souris.
+    pub snap: crate::placing::Snap,
+    /// Formes des modèles posés (surfaces sous la souris).
+    pub(crate) shapes: crate::placing::Shapes,
     /// Cadrage demandé par l'IA (`focus_view`) : `Some(None)` = toute la scène.
     pub focus_request: Option<Option<EntityId>>,
     /// Console (moteur + scripts).
@@ -115,9 +122,11 @@ pub struct EditorState {
     pub collab: Option<se_collab::CollabSession>,
     /// Jeton de la session hébergée (à donner aux invités).
     pub collab_token: Option<String>,
-    /// Révision de l'historique au dernier enregistrement (ou à l'ouverture) de la scène :
-    /// différente de [`CommandHistory::revision`] = modifications non enregistrées.
-    saved_revision: u64,
+    /// État de l'historique au dernier enregistrement (ou à l'ouverture) de la scène :
+    /// différent de [`CommandHistory::state`] = modifications non enregistrées.
+    saved_state: u64,
+    /// Liste des entités (Hiérarchie, palette, barre d'état).
+    outline: Outline,
     /// Révision écrite par la dernière sauvegarde automatique.
     autosaved_revision: u64,
     /// Heure de la dernière sauvegarde automatique (ou du dernier enregistrement).
@@ -246,6 +255,9 @@ impl EditorState {
             run: RunState { paused: true },
             snapshot: None,
             selected: None,
+            others: crate::selection::Others::default(),
+            snap: crate::placing::Snap::default(),
+            shapes: crate::placing::Shapes::default(),
             focus_request: None,
             console: VecDeque::new(),
             script_log_seq: 0,
@@ -261,7 +273,8 @@ impl EditorState {
             mcp_log: McpLog::default(),
             collab: None,
             collab_token: None,
-            saved_revision: 0,
+            saved_state: 0,
+            outline: Outline::default(),
             autosaved_revision: 0,
             last_autosave: Instant::now(),
             autosave_interval: AUTOSAVE_INTERVAL,
@@ -361,6 +374,38 @@ impl EditorState {
         entity_by_id(&mut self.engine.world, id).ok()
     }
 
+    /// Nom de l'entité `id`.
+    pub fn name_of(&mut self, id: EntityId) -> Option<String> {
+        let entity = self.entity(id)?;
+        let name = self.engine.world.get::<se_ecs::Name>(entity)?;
+        Some(name.0.clone())
+    }
+
+    /// Première entité (dans l'ordre des identifiants) qui porte ce nom.
+    pub fn id_by_name(&mut self, name: &str) -> Option<EntityId> {
+        let world = &mut self.engine.world;
+        let mut query = world.query::<(&se_ecs::Name, &EntityId)>();
+        query
+            .iter(world)
+            .filter(|(n, _)| n.0 == name)
+            .map(|(_, id)| *id)
+            .min()
+    }
+
+    /// Noms des entités, triés.
+    pub fn entity_names(&mut self) -> Vec<String> {
+        let world = &mut self.engine.world;
+        let mut query = world.query_filtered::<&se_ecs::Name, bevy_ecs::query::With<EntityId>>();
+        let mut names: Vec<String> = query.iter(world).map(|n| n.0.clone()).collect();
+        names.sort();
+        names
+    }
+
+    /// Nombre d'entités de la scène.
+    pub fn entity_count(&mut self) -> usize {
+        self.outline().rows().len()
+    }
+
     /// Reprend les numéros de build et de déploiement déjà annoncés de `other`.
     pub(crate) fn keep_job_counters(&mut self, other: &Self) {
         self.build_seen = other.build_seen;
@@ -425,137 +470,33 @@ impl EditorState {
         }
     }
 
-    /// Duplique l'entité sélectionnée (décalée de 1 m à droite) et sélectionne la copie.
-    pub fn duplicate_selected(&mut self) {
-        let Some(id) = self.selected else {
-            self.say(Severity::Warn, "Dupliquer : aucune entité sélectionnée");
-            return;
-        };
-        let Some(entity) = self.entity(id) else {
-            return;
-        };
-        // Phase 110 : l'entité et tout ce qui y est attaché, parents d'abord.
-        let mut family = vec![entity];
-        family.extend(se_ecs::descendants_of(&self.engine.world, entity));
-        assign_ids(&mut self.engine.world, &self.engine.registry);
-        let mut alloc = self
-            .engine
-            .world
-            .get_resource::<IdAllocator>()
-            .copied()
-            .unwrap_or_default();
-        let mut copies = std::collections::BTreeMap::new();
-        let mut commands = Vec::with_capacity(family.len());
-        for (i, source) in family.into_iter().enumerate() {
-            let mut components = match self
-                .engine
-                .registry
-                .serialize_entity(&self.engine.world, source)
-            {
-                Ok(c) => c,
-                Err(e) => {
-                    self.say(Severity::Error, format!("Dupliquer : {e}"));
-                    return;
-                }
-            };
-            let copy = alloc.allocate();
-            if let Some(source) = self.engine.world.get::<EntityId>(source) {
-                copies.insert(source.0, copy);
-            }
-            if i == 0 {
-                if let Some(serde_json::Value::String(name)) = components.get_mut("Name") {
-                    name.push_str(" (copie)");
-                }
-                // Décalée d'un mètre : la position monde, ou locale si elle est attachée.
-                let translation = if components.contains_key(se_ecs::PARENT) {
-                    components
-                        .get_mut(se_ecs::PARENT)
-                        .and_then(|p| p.get_mut("local"))
-                } else if components.contains_key("Transform3d") {
-                    components.get_mut("Transform3d")
-                } else {
-                    components.get_mut("Transform")
-                };
-                if let Some(t) = translation
-                    .and_then(|t| t.get_mut("translation"))
-                    .and_then(|t| t.get_mut(0))
-                    && let Some(x) = t.as_f64()
-                {
-                    *t = serde_json::json!(x + 1.0);
-                }
-            } else if let Some(parent) = se_ecs::parent_id(&components) {
-                se_ecs::set_parent_id(&mut components, copies.get(&parent).map(|id| id.0));
-            }
-            commands.push(Command::CreateEntity {
-                id: Some(copy),
-                components,
-                scene_order: None,
-            });
-        }
-        let copy = copies.get(&id.0).copied();
-        if self
-            .execute(Command::Batch {
-                label: "dupliquer".to_owned(),
-                commands,
-            })
-            .is_some()
-        {
-            self.selected = copy;
+    /// Déplie les branches qui cachent `entity` dans la Hiérarchie.
+    pub fn reveal(&mut self, entity: Option<Entity>) {
+        if let Some(entity) = entity {
+            self.outline.reveal(&self.engine.world, entity);
         }
     }
 
-    /// Attache `child` à `parent` sans la déplacer, ou la détache (`None`). Annulable.
-    pub fn attach_entity(&mut self, child: EntityId, parent: Option<EntityId>) {
-        let attached = self
-            .entity(child)
-            .is_some_and(|e| self.engine.world.get::<se_ecs::Parent>(e).is_some());
-        let name = se_ecs::PARENT.to_owned();
-        match parent {
-            Some(parent) => {
-                self.execute(Command::SetComponent {
-                    id: child,
-                    name,
-                    value: serde_json::json!({ "id": parent.0 }),
-                });
-            }
-            None if attached => {
-                self.execute(Command::RemoveComponent { id: child, name });
-            }
-            None => {}
-        }
+    /// Entités de la scène, en arbre, à jour.
+    pub fn outline(&mut self) -> &mut Outline {
+        self.outline.refresh(&mut self.engine.world);
+        &mut self.outline
     }
 
-    /// Lignes de l'arbre de la hiérarchie : `(entité, profondeur)`, chaque enfant sous son
-    /// parent, le reste dans l'ordre des identifiants.
-    pub fn hierarchy_rows(&mut self) -> Vec<(EntityId, usize)> {
-        let ids = existing_ids(&mut self.engine.world);
-        let world = &mut self.engine.world;
-        let mut rows = Vec::with_capacity(ids.len());
-        let mut stack = Vec::new();
-        for id in ids {
-            let Ok(entity) = entity_by_id(world, id) else {
-                continue;
-            };
-            if se_ecs::parent_of(world, entity).is_some() {
-                continue;
-            }
-            stack.push((entity, 0));
-            while let Some((entity, depth)) = stack.pop() {
-                if let Some(id) = world.get::<EntityId>(entity) {
-                    rows.push((*id, depth));
-                }
-                let children = se_ecs::children_of(world, entity);
-                stack.extend(children.into_iter().rev().map(|c| (c, depth + 1)));
-            }
-        }
-        rows
+    /// Lignes de la Hiérarchie dont le nom contient `filter` (toutes s'il est vide), parmi
+    /// `range`.
+    pub fn hierarchy_rows(&mut self, filter: &str, range: std::ops::Range<usize>) -> Vec<Row> {
+        self.outline.refresh(&mut self.engine.world);
+        let rows = self.outline.filtered(&self.engine.world, filter);
+        rows.get(range.start.min(rows.len())..range.end.min(rows.len()))
+            .unwrap_or_default()
+            .to_vec()
     }
 
-    /// Supprime l'entité sélectionnée.
-    pub fn delete_selected(&mut self) {
-        if let Some(id) = self.selected.take() {
-            self.execute(Command::DeleteEntity { id });
-        }
+    /// Nombre de lignes de la Hiérarchie pour `filter`.
+    pub fn hierarchy_len(&mut self, filter: &str) -> usize {
+        self.outline.refresh(&mut self.engine.world);
+        self.outline.filtered(&self.engine.world, filter).len()
     }
 
     // ----- Scènes -----
@@ -696,7 +637,7 @@ impl EditorState {
     /// La scène affichée n'est dans aucun fichier : elle reste « non enregistrée ».
     fn mark_unsaved(&mut self) {
         // Valeurs que la révision n'atteint jamais.
-        self.saved_revision = u64::MAX;
+        self.saved_state = u64::MAX;
         self.autosaved_revision = u64::MAX;
     }
 
@@ -804,12 +745,12 @@ impl EditorState {
     /// `true` si la scène a été modifiée depuis son ouverture ou son dernier enregistrement.
     #[must_use]
     pub fn has_unsaved_changes(&self) -> bool {
-        self.history.revision() != self.saved_revision
+        self.history.state() != self.saved_state
     }
 
     fn mark_saved(&mut self) {
-        self.saved_revision = self.history.revision();
-        self.autosaved_revision = self.saved_revision;
+        self.saved_state = self.history.state();
+        self.autosaved_revision = self.history.revision();
         self.last_autosave = Instant::now();
     }
 
@@ -826,11 +767,18 @@ impl EditorState {
     /// Sauvegarde automatique : toutes les [`Self::autosave_interval`], en mode édition,
     /// seulement s'il y a du nouveau. Écrit `<scène>.autosave` (jamais la scène elle-même).
     pub fn autosave_tick(&mut self) {
-        if self.mode() != PlayMode::Edit
-            || self.history.revision() == self.autosaved_revision
-            || !self.has_unsaved_changes()
-            || self.last_autosave.elapsed() < self.autosave_interval
-        {
+        if self.mode() != PlayMode::Edit || self.history.revision() == self.autosaved_revision {
+            return;
+        }
+        if !self.has_unsaved_changes() {
+            // Tout a été annulé : la sauvegarde automatique n'a plus rien à protéger.
+            if self.autosave_offer.is_none() {
+                self.clear_autosave();
+            }
+            self.autosaved_revision = self.history.revision();
+            return;
+        }
+        if self.last_autosave.elapsed() < self.autosave_interval {
             return;
         }
         self.autosave_now();
@@ -1668,7 +1616,7 @@ mod tests {
         let e = s.entity(id).unwrap();
         let t = s.engine.world.get::<se_ecs::Transform3d>(e).unwrap();
         assert_eq!(t.translation, glam::Vec3::new(3.0, 0.0, 5.0));
-        assert_eq!(names(&mut s), ["caisse", "caisse (copie)"]);
+        assert_eq!(names(&mut s), ["caisse", "caisse 2"]);
         s.selected = None;
         s.duplicate_selected();
         assert_eq!(s.console.back().unwrap().severity, Severity::Warn);

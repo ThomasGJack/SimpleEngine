@@ -12,7 +12,7 @@ use rapier3d::prelude as rp;
 
 use crate::PhysicsError;
 use crate::layers::{CollisionLayer, CollisionMask};
-use crate::physics3d::{Physics3d, pose_of};
+use crate::physics3d::{Physics3d, from_v, pose_of};
 
 /// Forme d'un morceau de décor.
 #[derive(Debug, Clone, PartialEq)]
@@ -229,6 +229,29 @@ impl Physics3d {
     #[must_use]
     pub fn static_count(&self) -> usize {
         self.statics.values().map(|p| p.len()).sum()
+    }
+
+    /// Boîtes du décor fixe : propriétaire, centre, demi-tailles et orientation (murs du son,
+    /// phase 129).
+    pub fn static_boxes(&self) -> impl Iterator<Item = (Entity, Vec3, Vec3, Quat)> + '_ {
+        self.statics.iter().flat_map(move |(owner, parts)| {
+            parts.values().filter_map(move |handle| {
+                let collider = self.rapier().colliders.get(*handle)?;
+                let half = collider.shape().as_cuboid()?.half_extents;
+                let pose = collider.position();
+                Some((
+                    *owner,
+                    from_v(pose.translation),
+                    from_v(half),
+                    Quat::from_xyzw(
+                        pose.rotation.x,
+                        pose.rotation.y,
+                        pose.rotation.z,
+                        pose.rotation.w,
+                    ),
+                ))
+            })
+        })
     }
 
     /// Monde neuf avec le même décor fixe : une partie rejouée repart de l'ECS, et le décor

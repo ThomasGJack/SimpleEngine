@@ -6,18 +6,20 @@ use bevy_ecs::world::World;
 use glam::Vec3;
 use se_command::EntityId;
 use se_core::{Engine, FixedStep, SimLod};
-use se_ecs::{ComponentRegistry, EcsError, Transform3d};
+use se_ecs::{ComponentRegistry, EcsError, Environment, Transform3d, Weather};
 use se_net::{Bot, MoveInput, Player, Replicated};
 use se_physics::{Physics3d, Physics3dConfig, install_physics3d};
 
 use crate::bots::ai_input;
+use crate::collide::vehicle_collisions;
 use crate::components::{
     ScriptedMotion, Seated, Seats, Vehicle, VehicleAi, VehicleControls, register_vehicle_components,
 };
 use crate::ground::GroundResource;
+use crate::params::VehicleParams;
 use crate::physics::step;
 use crate::seats::{ensure_id, seat_transform};
-use crate::solid::{WorldGround, ensure_vehicle_bodies, mass, recoil};
+use crate::solid::{WorldGround, ensure_vehicle_bodies, recoil};
 use crate::state::VehicleState;
 
 /// Sous-pas maximal (en ticks) d'un véhicule lointain qui rattrape son retard.
@@ -27,6 +29,21 @@ const MAX_LOD_SUBSTEP_TICKS: u32 = 4;
 /// (crochet réseau), jamais par le système.
 fn is_network_driver(world: &World, driver: Option<Entity>) -> bool {
     driver.is_some_and(|d| world.get::<Player>(d).is_some() && world.get::<Bot>(d).is_none())
+}
+
+/// Eau et neige sur la route (0 à 1 chacune), d'après la météo de la scène.
+#[must_use]
+pub fn road_weather(world: &World) -> (f32, f32) {
+    // Une seule entité porte la météo ; en cas de doute, la première.
+    let Some(sky) = world.iter_entities().find_map(|e| e.get::<Environment>()) else {
+        return (0.0, 0.0);
+    };
+    let wet = match sky.weather {
+        Weather::Rain => 0.6,
+        Weather::Storm => 1.0,
+        _ => 0.0,
+    };
+    (wet, sky.snow.clamp(0.0, 1.0))
 }
 
 /// Avance un véhicule d'un pas : écrit `VehicleState` et `Transform3d`.
@@ -43,9 +60,13 @@ pub fn apply_step(world: &mut World, entity: Entity, input: MoveInput, dt: f32) 
         .get_resource_mut::<Physics3d>()
         .map_or(Vec3::ZERO, |mut p| p.take_reaction(entity));
     if impulse != Vec3::ZERO {
-        state.velocity += recoil(state.velocity, impulse, mass(vehicle.kind()));
+        state.velocity += recoil(state.velocity, impulse, vehicle.params.mass());
         let limit = state.ground_speed();
         state.speed = state.speed.clamp(-limit, limit);
+    }
+    if let VehicleParams::RealCar(_) = vehicle.params {
+        // Dans l'état, donc envoyée au conducteur : il prédit avec la même route mouillée.
+        (state.car.wet, state.car.snow) = road_weather(world);
     }
     let ground = WorldGround::new(world, Some(entity));
     let next = step(&vehicle.params, &state, input, &ground, dt);
@@ -136,6 +157,7 @@ pub fn vehicle_step_system(world: &mut World) {
             apply_step(world, entity, input, sub_dt);
         }
     }
+    vehicle_collisions(world, dt);
     place_passengers(world);
 }
 

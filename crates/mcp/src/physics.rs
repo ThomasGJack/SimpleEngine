@@ -6,6 +6,7 @@
 //! - `physics_world` : ce que contient le monde physique, et ce qui y manque.
 //! - `physics_reference` (phase 150) : le moteur comparé aux formules, avec les vraies
 //!   matières de la bibliothèque.
+//! - `physics_load` (phase 117) : combien de corps cette machine peut simuler.
 
 use bevy_ecs::world::Mut;
 use glam::{Quat, Vec3};
@@ -13,6 +14,7 @@ use se_command::MatterLibrary;
 use se_command::{EntityId, entity_by_id};
 use se_ecs::Name;
 use se_matter::Surface;
+use se_physics::load::{self, LoadScene};
 use se_physics::reference::{self, ReferenceMatter, SCENES};
 use se_physics::{
     ColliderShape3d, CollisionLayer, CollisionMask, Physics3d, Physics3dConfig, QueryFilter3d,
@@ -26,6 +28,8 @@ use crate::{Permission, ToolDef};
 
 /// Portée (m) d'un rayon donné par une direction, sans `max_distance`.
 const DEFAULT_REACH: f32 = 1000.0;
+/// Corps au plus dans `physics_load`.
+const MAX_LOAD: usize = 20_000;
 
 pub(crate) fn defs() -> Vec<ToolDef> {
     let point = |what: &str| {
@@ -74,7 +78,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "physics_world",
-            description: "État du monde physique 3D commun : nombre de corps (dont éveillés), morceaux de décor fixe (terrain, ville), sous-pas par tick, temps de calcul, entités ignorées avec la raison et fichiers de terrain illisibles.",
+            description: "État du monde physique 3D commun : nombre de corps (dont éveillés), morceaux de décor fixe (terrain, ville), sous-pas par tick, temps de calcul, fils employés, entités ignorées avec la raison et fichiers de terrain illisibles. `reduced: true` : trop de corps bougent (plus que `full_detail_bodies`), la physique fait moins de sous-pas pour tenir la cadence ; ce seuil se règle avec le composant PhysicsBudget {\"full_detail_bodies\": 10000} posé sur une entité de la scène (0 : jamais).",
             schema: object(json!({}), &[]),
             permission: Permission::Read,
         },
@@ -89,6 +93,19 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                     "object": { "type": "string", "description": "Matériau de l'objet : « chêne », « acier », id…" },
                     "support": { "type": "string", "description": "Matériau du sol ou de la pente ; celui de l'objet par défaut" },
                     "surface": { "type": "string", "enum": ["dry", "wet", "lubricated"] }
+                }),
+                &[],
+            ),
+            permission: Permission::Read,
+        },
+        ToolDef {
+            name: "physics_load",
+            description: "Mesure ce que cette machine peut simuler : `bodies` caisses dont `active` brassées sans arrêt (les autres dorment en piles), sur un seul fil puis sur plusieurs, avec les réglages du projet. Renvoie la durée d'un tick (médiane, 95e centile, maximum), le nombre de fils, le gain, et vérifie que le résultat est identique au bit près. Un tick doit tenir en 50 ms à 20 Hz. Ne touche pas à la scène, dure quelques secondes.",
+            schema: object(
+                json!({
+                    "bodies": { "type": "integer", "minimum": 1, "maximum": MAX_LOAD, "description": "Corps en tout (4000 par défaut)" },
+                    "active": { "type": "integer", "minimum": 0, "maximum": MAX_LOAD, "description": "Dont en mouvement (le quart par défaut)" },
+                    "threads": { "type": "integer", "minimum": 0, "maximum": 256, "description": "Fils du second essai (0, par défaut : automatique)" }
                 }),
                 &[],
             ),
@@ -250,6 +267,8 @@ impl ToolContext<'_> {
                 "substeps_per_tick": s.substeps,
                 "step_ms": s.step_ms,
                 "sync_ms": s.sync_ms,
+                "threads": s.threads,
+                "reduced": s.reduced,
                 "skipped_entities": p.warnings().iter().map(ToString::to_string).collect::<Vec<_>>(),
                 "terrain_errors": terrain,
             })
@@ -301,12 +320,75 @@ impl ToolContext<'_> {
         Ok((vec![json_text(&value)], summary))
     }
 
+    fn physics_load(&mut self, args: &Map<String, Value>) -> Out {
+        let count = |key: &str, default: usize, range: std::ops::RangeInclusive<usize>| match args
+            .get(key)
+        {
+            None | Some(Value::Null) => Ok(default),
+            Some(v) => v
+                .as_u64()
+                .and_then(|n| usize::try_from(n).ok())
+                .filter(|n| range.contains(n))
+                .ok_or_else(|| {
+                    format!(
+                        "argument « {key} » invalide : entier de {} à {} attendu",
+                        range.start(),
+                        range.end()
+                    )
+                }),
+        };
+        let bodies = count("bodies", 4000, 1..=MAX_LOAD)?;
+        let active = count("active", bodies / 4, 0..=MAX_LOAD)?;
+        if active > bodies {
+            return Err(format!(
+                "« active » ({active}) dépasse « bodies » ({bodies}) : ce sont les corps en mouvement parmi eux"
+            ));
+        }
+        let threads = count("threads", 0, 0..=256)?;
+        let scene = LoadScene {
+            bodies,
+            active,
+            warmup: 40,
+            ticks: 20,
+        };
+        let config = self.engine.world.get_resource::<Physics3dConfig>();
+        let config = config.copied().unwrap_or_default();
+        let one = load::run(
+            &scene,
+            &Physics3dConfig {
+                threads: 1,
+                ..config
+            },
+        );
+        let many = load::run(&scene, &Physics3dConfig { threads, ..config });
+        let gain = one.median_ms / many.median_ms.max(1e-3);
+        let identical = one.fingerprint == many.fingerprint;
+        let summary = format!(
+            "{} corps dont {} en mouvement : {:.1} ms par tick sur un fil, {:.1} ms sur {} (× {gain:.1}), {}",
+            one.bodies,
+            one.active_bodies,
+            one.median_ms,
+            many.median_ms,
+            many.threads_used,
+            if identical {
+                "même résultat"
+            } else {
+                "RÉSULTAT DIFFÉRENT"
+            }
+        );
+        let value = json!({
+            "one_thread": one, "many_threads": many, "gain": gain, "identical": identical,
+        });
+        Ok((vec![json_text(&value)], summary))
+    }
+
     pub(crate) fn call_physics(&mut self, tool: &str, args: &Map<String, Value>) -> Option<Out> {
         Some(match tool {
             "physics_raycast" => self.physics_raycast(args),
             "physics_sweep" => self.physics_sweep(args),
             "physics_world" => self.physics_world(),
             "physics_reference" => self.physics_reference(args),
+            "physics_load" => self.physics_load(args),
             _ => return None,
         })
     }

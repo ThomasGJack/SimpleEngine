@@ -210,6 +210,45 @@ pub struct Physics3dConfig {
     /// Garde les contacts d'un sous-pas à l'autre tant que les corps bougent peu : plus
     /// rapide, mais une pile glisse alors de quelques millimètres.
     pub recycle_contacts: bool,
+    /// Fils de calcul : 0 choisit selon la charge et la machine, 1 reste sur un seul. Le
+    /// résultat est le même au bit près quel que soit leur nombre.
+    pub threads: usize,
+    /// Corps éveillés simulés en pleine finesse. Au-delà, le tick fait moins de sous-pas
+    /// (deux tiers, puis un tiers au double) : le jeu ralentit moins, les piles sont moins
+    /// fermes. 0 : jamais. Compté en corps et non en millisecondes, pour qu'une partie se
+    /// rejoue à l'identique sur une autre machine. [`PhysicsBudget`] le règle par scène.
+    pub full_detail_bodies: usize,
+}
+
+/// Corps éveillés simulés en pleine finesse, par défaut.
+const FULL_DETAIL_BODIES: usize = 10_000;
+
+/// Budget de la physique 3D dans une scène (phase 117) : à poser sur une entité quelconque.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PhysicsBudget {
+    /// Corps en mouvement simulés en pleine finesse ; au-delà, la physique fait moins de
+    /// sous-pas par tick. 0 : toujours la pleine finesse.
+    pub full_detail_bodies: u32,
+}
+
+impl Default for PhysicsBudget {
+    fn default() -> Self {
+        Self {
+            full_detail_bodies: FULL_DETAIL_BODIES as u32,
+        }
+    }
+}
+
+/// Sous-pas gardés sur `count` quand `active` corps bougent.
+fn affordable(count: usize, active: usize, full_detail: usize) -> usize {
+    if full_detail == 0 || active <= full_detail {
+        count
+    } else if active <= 2 * full_detail {
+        (2 * count).div_ceil(3)
+    } else {
+        count.div_ceil(3)
+    }
 }
 
 impl Default for Physics3dConfig {
@@ -227,6 +266,8 @@ impl Default for Physics3dConfig {
             // Choisis d'après le banc de référence (phase 150, `docs/decisions.md`).
             contact_frequency: 45.0,
             recycle_contacts: false,
+            threads: 0,
+            full_detail_bodies: FULL_DETAIL_BODIES,
         }
     }
 }
@@ -267,6 +308,11 @@ pub struct Physics3dStats {
     pub removed: usize,
     /// Sous-pas du dernier tick.
     pub substeps: usize,
+    /// Fils de calcul utilisés.
+    pub threads: usize,
+    /// Trop de corps bougent : le dernier tick a fait moins de sous-pas (voir
+    /// [`Physics3dConfig::full_detail_bodies`]).
+    pub reduced: bool,
     /// Morceaux de décor fixe (terrain, bâtiments générés).
     pub statics: usize,
     /// Temps de la synchronisation ECS → `rapier3d` (ms).
@@ -526,6 +572,8 @@ pub struct Physics3d {
     /// Articulations (phase 116).
     joints: JointSet3d,
     lines: Lines,
+    /// Fils de calcul (phase 117).
+    workers: crate::workers::Workers,
     /// Colliders des véhicules cinématiques, qui encaissent les chocs.
     pushers: BTreeMap<Entity, rp::ColliderHandle>,
     /// Impulsions reçues au dernier pas par ces véhicules (N·s).
@@ -538,6 +586,7 @@ struct Queries3d {
     world: WorldId,
     full: QueryState<BodyQuery, BodyFilter>,
     changed: QueryState<BodyQuery, ChangedFilter>,
+    budget: QueryState<&'static PhysicsBudget>,
 }
 
 impl Queries3d {
@@ -549,6 +598,7 @@ impl Queries3d {
                 world: id,
                 full: world.query_filtered(),
                 changed: world.query_filtered(),
+                budget: world.query(),
             },
         }
     }
@@ -803,11 +853,26 @@ impl Physics3d {
             written_back: written,
             removed,
             substeps: self.stats.substeps,
+            threads: self.stats.threads,
+            reduced: self.stats.reduced,
             statics: self.static_count(),
             sync_ms: (synced_at - started).as_secs_f32() * 1000.0,
             step_ms: (stepped - synced_at).as_secs_f32() * 1000.0,
             write_back_ms: (done - stepped).as_secs_f32() * 1000.0,
         };
+    }
+
+    /// Budget de la scène ; le plus grand s'il y en a plusieurs.
+    fn scene_budget(&mut self, world: &mut World) -> Option<PhysicsBudget> {
+        let mut queries = Queries3d::get(&mut self.queries, world);
+        let budget = queries
+            .budget
+            .iter(world)
+            .copied()
+            // 0 veut dire « sans limite ».
+            .max_by_key(|b| b.full_detail_bodies.wrapping_sub(1));
+        self.queries = Some(queries);
+        budget
     }
 
     /// Recopie l'ECS sans avancer la simulation : les requêtes (rayons, balayages) voient
@@ -1024,7 +1089,11 @@ impl Physics3d {
         // référence) ; `Coulomb` laisse glisser 6 à 14 % trop facilement selon la forme.
         p.friction_model = rp::FrictionModel::Simplified;
         self.push_external_forces(world);
-        self.stats.substeps = self.substeps(dt, config);
+        let active = self.handles.len();
+        let mut workers = std::mem::take(&mut self.workers);
+        (self.stats.substeps, self.stats.threads) =
+            workers.run(config.threads, active, || self.substeps(dt, active, config));
+        self.workers = workers;
         self.clear_external_forces();
         self.statics_changed = false;
         self.report_contacts(world);
@@ -1101,14 +1170,15 @@ impl Physics3d {
     }
 
     /// Avance d'un tick de `dt` secondes en sous-pas égaux. Renvoie leur nombre.
-    fn substeps(&mut self, dt: f32, config: &Physics3dConfig) -> usize {
-        let rate = self
-            .drivers
-            .values()
-            .map(|d| d.rate())
-            .fold(config.substep_rate, f32::max);
+    fn substeps(&mut self, dt: f32, active: usize, config: &Physics3dConfig) -> usize {
         // 50 ms à 60 Hz tombe juste : l'arrondi ne doit pas ajouter un sous-pas.
-        let count = ((dt * rate - 1e-3).ceil() as usize).clamp(1, 64);
+        let steps = |rate: f32| ((dt * rate - 1e-3).ceil() as usize).clamp(1, 64);
+        let full = steps(config.substep_rate);
+        let kept = affordable(full, active, config.full_detail_bodies);
+        // Un ragdoll garde la cadence de ses muscles.
+        let needed = self.drivers.values().map(|d| d.rate()).fold(0.0, f32::max);
+        let count = kept.max(steps(needed));
+        self.stats.reduced = count < full;
         let h = dt / count as f32;
         self.world.integration_parameters.dt = h;
         self.reactions.clear();
@@ -1694,10 +1764,13 @@ pub fn physics3d_step(world: &mut World) {
     let dt = world
         .get_resource::<FixedStep>()
         .map_or(1.0 / se_core::DEFAULT_TICK_RATE as f32, |s| s.0);
-    let config = *world.get_resource_or_insert_with(Physics3dConfig::default);
+    let mut config = *world.get_resource_or_insert_with(Physics3dConfig::default);
     world.get_resource_or_insert_with(Physics3d::default);
     crate::controller::step_3d(world, dt);
     world.resource_scope(|world, mut physics: Mut<Physics3d>| {
+        if let Some(budget) = physics.scene_budget(world) {
+            config.full_detail_bodies = budget.full_detail_bodies as usize;
+        }
         physics.step(world, dt, config);
     });
 }
@@ -1715,6 +1788,7 @@ pub fn register_physics3d_components(registry: &mut ComponentRegistry) -> Result
     registry.register::<Collider3d>("Collider3d")?;
     registry.register::<Joints3d>("Joints3d")?;
     registry.register::<JointLine>("JointLine")?;
+    registry.register::<PhysicsBudget>("PhysicsBudget")?;
     crate::joints::link_entities(registry, "Joints3d");
     crate::world::register_controller(registry)
 }

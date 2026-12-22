@@ -3,8 +3,8 @@
 //! [`step`] est la **seule** règle d'évolution d'un véhicule : le serveur l'applique
 //! (autorité) et le client du conducteur la rejoue pour prédire, avec les mêmes entrées, le
 //! même pas fixe et le même sol, donc le même résultat au bit près. Pas de hasard, pas de
-//! somme dépendante d'un ordre de parcours, pas d'interaction entre véhicules (chacun ne
-//! dépend que de son état, de son entrée et du sol).
+//! somme dépendante d'un ordre de parcours. Les chocs entre véhicules sont à part
+//! ([`crate::collide`]) : ici, chacun ne dépend que de son état, de son entrée et du sol.
 //!
 //! Modèles « cinématiques » maison, choisis pour la stabilité réseau plutôt que le réalisme :
 //! - voiture / moto : modèle bicyclette (lacet = v · tan(braquage) / empattement), dérive
@@ -26,7 +26,9 @@ use crate::controls::{
     BUTTON_THROTTLE_UP, BUTTON_YAW_LEFT, BUTTON_YAW_RIGHT,
 };
 use crate::ground::{AtLevel, Ground, water_depth};
+use crate::impact::hit_wall;
 use crate::params::{BoatParams, CarParams, HorseParams, MotoParams, PlaneParams, VehicleParams};
+use crate::real::RealCarParams;
 use crate::state::{FLAG_CRASHED, FLAG_EXHAUSTED, FLAG_GROUNDED, FLAG_IN_WATER, VehicleState};
 
 /// Gravité (m/s²).
@@ -47,6 +49,7 @@ pub fn step(
     };
     let mut next = match params {
         VehicleParams::Car(p) => step_wheeled(&Wheeled::car(p), state, input, ground, dt),
+        VehicleParams::RealCar(p) => step_real(p, state, input, ground, dt),
         VehicleParams::Moto(p) => step_wheeled(&Wheeled::moto(p), state, input, ground, dt),
         VehicleParams::Boat(p) => step_boat(p, state, input, ground, dt),
         VehicleParams::Plane(p) => step_plane(p, state, input, ground, dt),
@@ -62,6 +65,38 @@ pub fn step(
         hit_walls(params, &mut next, ground);
     }
     next
+}
+
+/// Voiture réaliste, mêlée au modèle « arcade » selon `RealCarParams::arcade`.
+fn step_real(
+    p: &RealCarParams,
+    state: &VehicleState,
+    input: MoveInput,
+    ground: &dyn Ground,
+    dt: f32,
+) -> VehicleState {
+    let mut real = crate::real::sim::step(p, state, input, ground, dt);
+    let mix = p.arcade.clamp(0.0, 1.0);
+    if mix > 0.0 {
+        let wheeled = Wheeled::car(&p.as_arcade(p.top_speed()));
+        let easy = step_wheeled(&wheeled, state, input, ground, dt);
+        real.position = real.position.lerp(easy.position, mix);
+        real.velocity = real.velocity.lerp(easy.velocity, mix);
+        let blend = |a: f32, b: f32| a + wrap_angle(b - a) * mix;
+        real.yaw = wrap_angle(blend(real.yaw, easy.yaw));
+        real.pitch = blend(real.pitch, easy.pitch);
+        real.roll = blend(real.roll, easy.roll);
+        real.yaw_rate += (easy.yaw_rate - real.yaw_rate) * mix;
+        real.steer += (easy.steer - real.steer) * mix;
+        real.car.pitch_rate *= 1.0 - mix;
+        real.car.roll_rate *= 1.0 - mix;
+        real.speed += (easy.speed - real.speed) * mix;
+        // Les roues suivent la vitesse mêlée, sinon elles patineraient sans fin.
+        for wheel in &mut real.car.wheel_speed {
+            *wheel += (real.speed / p.wheel_radius - *wheel) * mix;
+        }
+    }
+    real
 }
 
 /// Retire de la vitesse la part qui s'enfonce dans un mur de normale `normal` (à plat).
@@ -95,7 +130,14 @@ fn stop_at_walls(
     if let Some((fraction, normal)) = ground.sweep(before.position + lead, delta, radius * 0.5) {
         next.position.x = before.position.x + delta.x * fraction;
         next.position.z = before.position.z + delta.z * fraction;
-        lose_speed_into(next, Vec2::new(normal.x, normal.z).normalize_or_zero());
+        let normal = Vec2::new(normal.x, normal.z).normalize_or_zero();
+        if let VehicleParams::RealCar(_) = params {
+            let nose = next.position + lead;
+            let at = Vec2::new(nose.x, nose.z) - normal * (radius * 0.5);
+            hit_wall(params, next, at, normal);
+        } else {
+            lose_speed_into(next, normal);
+        }
     }
 }
 
@@ -133,7 +175,12 @@ fn hit_walls(params: &VehicleParams, state: &mut VehicleState, ground: &dyn Grou
         }
         state.position.x += push.x;
         state.position.z += push.y;
-        lose_speed_into(state, push.normalize_or_zero());
+        let normal = push.normalize_or_zero();
+        if let VehicleParams::RealCar(_) = params {
+            hit_wall(params, state, at + push - normal * radius, normal);
+        } else {
+            lose_speed_into(state, normal);
+        }
     }
 }
 
@@ -730,6 +777,7 @@ pub fn resting_height(params: &VehicleParams, ground: &dyn Ground, at: Vec2) -> 
     let h = ground.height(at.x, at.y);
     match params {
         VehicleParams::Car(p) => h + p.ride_height,
+        VehicleParams::RealCar(p) => h + p.ride_height,
         VehicleParams::Moto(p) => h + p.ride_height,
         VehicleParams::Boat(p) => ground
             .water_level(at.x, at.y)
@@ -754,6 +802,14 @@ pub fn initial_state(
     let rest = resting_height(params, ground, at);
     let mut state = VehicleState::at(Vec3::new(at.x, rest, at.y), yaw);
     state.flags = FLAG_GROUNDED;
+    if let VehicleParams::RealCar(p) = params {
+        // Posée à plat sur une pente, ses suspensions la feraient bondir.
+        let on = AtLevel {
+            ground,
+            level: rest,
+        };
+        (state.pitch, state.roll) = slope_angles(&on, state.position, yaw, p.wheelbase, p.track);
+    }
     if let (VehicleParams::Plane(p), Some(alt)) = (params, altitude)
         && alt > rest + 10.0
     {
@@ -836,6 +892,37 @@ mod tests {
         let calm = moved(VehicleKind::Plane, 0.0, false, plane, still);
         let drift = moved(VehicleKind::Plane, 10.0, false, plane, still) - calm;
         assert!((drift - 100.0).abs() < 2.0, "avion : {drift} m en 10 s");
+    }
+
+    #[test]
+    fn a_realistic_car_feels_the_wind() {
+        let mut real = RealCarParams::preset("berline").unwrap();
+        // Vent de travers (X), voiture cap au nord, ou de face quand elle va vers l'ouest.
+        let after = |p: &RealCarParams, wind: f32, yaw: f32, throttle: i8, seconds: f32| {
+            let params = VehicleParams::RealCar(*p);
+            let ground = Windy(wind, false);
+            let mut s = initial_state(&params, &ground, Vec2::ZERO, None, yaw);
+            for _ in 0..(seconds * 20.0) as u32 {
+                s = step(&params, &s, drive_input(throttle, 0, 0), &ground, 0.05);
+            }
+            s
+        };
+        let west = std::f32::consts::FRAC_PI_2;
+        for arcade in [0.0, 1.0] {
+            real.arcade = arcade;
+            let calm = after(&real, 0.0, 0.0, 0, 5.0).position.x;
+            let parked = after(&real, 25.0, 0.0, 0, 5.0).position.x;
+            assert!((parked - calm).abs() < 0.1, "garée : {parked} m");
+            let calm = after(&real, 0.0, west, 1, 20.0);
+            let head = after(&real, 15.0, west, 1, 20.0);
+            assert!(calm.position.x < -100.0, "{:?}", calm.position);
+            let lost = calm.ground_speed() - head.ground_speed();
+            assert!((1.0..15.0).contains(&lost), "vent de face : {lost} m/s");
+        }
+        // De travers, les pneus réalistes cèdent un peu ; ceux du modèle arcade tiennent.
+        real.arcade = 0.0;
+        let swept = after(&real, 20.0, 0.0, 1, 10.0).position.x;
+        assert!((0.05..20.0).contains(&swept), "vent de travers : {swept} m");
     }
 
     /// Mur plein au nord de z = −20.

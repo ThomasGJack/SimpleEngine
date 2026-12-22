@@ -36,6 +36,7 @@ pub mod ground3d;
 pub mod join;
 pub mod joints;
 pub mod layers;
+pub mod load;
 mod pairs;
 pub mod physics3d;
 pub mod points;
@@ -45,6 +46,7 @@ pub mod shape2d;
 pub mod shape3d;
 pub mod statics;
 pub mod touch;
+mod workers;
 pub mod world;
 
 pub use aabb::{Aabb, AabbHits, SlideResult};
@@ -65,7 +67,7 @@ pub use joints::{
 pub use layers::{CollisionLayer, CollisionMask};
 pub use physics3d::{
     Collider3d, DEFAULT_GRAVITY_3D, ExternalForce3d, Physics3d, Physics3dConfig, Physics3dStats,
-    PhysicsDriver, RigidBody3d, Scenery3d, add_physics3d_systems, install_physics3d,
+    PhysicsBudget, PhysicsDriver, RigidBody3d, Scenery3d, add_physics3d_systems, install_physics3d,
     physics3d_step, register_physics3d_components,
 };
 pub use points::Shared;

@@ -12,8 +12,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use bevy_ecs::world::World;
 use se_audio::{
-    AudioEmitter, AudioEngine, MIXER_CONFIG_FILE, MUSIC_CONFIG_FILE, MixDirector, MusicDirector,
-    MusicTrigger, SpatialAudio, load_mix_director, load_music_director,
+    AudioEmitter, AudioEngine, Listening, ListeningChoice, MIXER_CONFIG_FILE, MUSIC_CONFIG_FILE,
+    MixDirector, MusicDirector, MusicTrigger, SpatialAudio, load_mix_director, load_music_director,
 };
 use se_i18n::Translator;
 use se_input::{
@@ -533,6 +533,8 @@ impl GameIo {
                     audio.stop_music();
                     Ok(())
                 }
+                AudioRequest::Listening { mode } => Listening::parse(&mode)
+                    .map(|choice| world.insert_resource(ListeningChoice(choice))),
                 AudioRequest::Volume { bus, volume } => audio.bus(&bus).map(|bus| {
                     audio.set_volume(bus, volume);
                 }),
