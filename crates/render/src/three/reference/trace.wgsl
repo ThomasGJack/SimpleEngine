@@ -1,0 +1,752 @@
+// Phase 149 — image de référence : path tracing complet de la scène.
+//
+// Résout l'équation du rendu par tirage au sort, sans réglage artistique : mêmes matériaux que
+// le rendu temps réel (`brdf.wgsl`), textures, normales lissées, lampes en 1/d², objets
+// lumineux, soleil avec son diamètre, ciel physique, verre réfracté et surfaces à alpha.
+// Technique : à chaque impact, tirage d'une direction selon le matériau et tirage d'un point
+// sur une source, réunis par pondération (Veach, « multiple importance sampling »).
+enable wgpu_ray_query;
+
+struct Params {
+    inv_view_proj: mat4x4<f32>,
+    // xyz : caméra ; w : luminance maximale d'un échantillon (0 = aucune limite).
+    camera: vec4<f32>,
+    // xyz : direction de propagation du soleil ; w : cosinus de son rayon apparent.
+    sun_dir: vec4<f32>,
+    // rgb : éclairement du soleil face à lui ; w : 1 si actif.
+    sun_color: vec4<f32>,
+    // rgb : fond uniforme ; w : 1 si le ciel vient de la table.
+    sky: vec4<f32>,
+    // Largeur, hauteur, échantillons déjà accumulés, échantillons à tracer.
+    size: vec4<u32>,
+    // Rebonds, lampes, objets lumineux, 1 si la scène a des surfaces transparentes.
+    scene: vec4<u32>,
+    // x : neige ; y : temps (s) ; zw : dimensions de la table du ciel.
+    misc: vec4<f32>,
+    brdf_table: array<vec4<u32>, 264>,
+};
+
+//#override
+
+struct Instance {
+    // Lignes de la matrice modèle → monde.
+    rows: array<vec4<f32>, 3>,
+    // Colonnes de la matrice des normales ; w : probabilité de tirage comme source.
+    normal: array<vec4<f32>, 3>,
+    tint: vec4<f32>,
+    base_color: vec4<f32>,
+    // rgb : émission du matériau.
+    emissive: vec4<f32>,
+    // metallic, roughness.
+    params: vec4<f32>,
+    // Premier mot des sommets, premier mot des indices, triangles, drapeaux
+    // (1 transparent, 2 matériau d'instance).
+    mesh: vec4<u32>,
+    // Premier texel, largeur, hauteur (0 = sans texture).
+    texture: vec4<u32>,
+    material: Override,
+};
+
+@group(0) @binding(0) var<uniform> params: Params;
+@group(0) @binding(1) var tlas: acceleration_structure;
+@group(0) @binding(2) var<storage, read> instances: array<Instance>;
+// Sommets (8 mots : position, normale, uv) puis indices de chaque maillage.
+@group(0) @binding(3) var<storage, read> geometry: array<u32>;
+// Texels sRGB des textures de couleur.
+@group(0) @binding(4) var<storage, read> texels: array<u32>;
+// Lampes (position + couleur), puis objets lumineux (instance, probabilité cumulée).
+@group(0) @binding(5) var<storage, read> lights: array<vec4<f32>>;
+@group(0) @binding(6) var<storage, read> sky_table: array<vec4<f32>>;
+@group(0) @binding(7) var accum_in: texture_2d<f32>;
+@group(0) @binding(8) var accum_out: texture_storage_2d<rgba32float, write>;
+
+const PI: f32 = 3.14159265;
+const FAR: f32 = 100000.0;
+const MASK_OPAQUE: u32 = 1u;
+const MASK_TRANSPARENT: u32 = 2u;
+const MASK_ALL: u32 = 0xFFu;
+// Rugosité minimale des reflets d'une lampe ou du soleil vus après un rebond mat. Ces taches de
+// lumière (caustiques) sont trop fines pour être trouvées au hasard : elles sont un peu
+// floutées, sans perte d'énergie, au lieu de laisser des points blancs dans l'image.
+const CAUSTIC_ROUGHNESS: f32 = 0.35;
+// Points candidats par tirage d'objet lumineux.
+const EMITTER_CANDIDATES: u32 = 8u;
+// Traversées de verre ou d'alpha au plus par chemin et par rayon d'ombre.
+const MAX_CROSSINGS: u32 = 24u;
+
+fn brdf_table(i: u32) -> u32 {
+    return params.brdf_table[i / 4u][i % 4u];
+}
+//#brdf
+
+//#surface
+
+//#pattern
+
+var<private> seed: u32;
+
+fn rand() -> f32 {
+    // PCG ; résultat dans [0, 1[.
+    seed = seed * 747796405u + 2891336453u;
+    var w = ((seed >> ((seed >> 28u) + 4u)) ^ seed) * 277803737u;
+    w = (w >> 22u) ^ w;
+    return f32(w >> 8u) / 16777216.0;
+}
+
+fn hash_u(v: u32) -> u32 {
+    let s = v * 747796405u + 2891336453u;
+    let w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
+    return (w >> 22u) ^ w;
+}
+
+fn luminance(c: vec3<f32>) -> f32 {
+    return dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+}
+
+// --- Rayons -------------------------------------------------------------------------------
+
+struct RayHit {
+    found: bool,
+    instance: u32,
+    triangle: u32,
+    barycentrics: vec2<f32>,
+    t: f32,
+};
+
+fn trace_ray(origin: vec3<f32>, dir: vec3<f32>, t_max: f32, mask: u32) -> RayHit {
+    var out: RayHit;
+    var rq: ray_query;
+    rayQueryInitialize(&rq, tlas, RayDesc(1u, mask, 0.0, t_max, origin, dir));
+    rayQueryProceed(&rq);
+    let h = rayQueryGetCommittedIntersection(&rq);
+    if h.kind == RAY_QUERY_INTERSECTION_NONE {
+        return out;
+    }
+    out.found = true;
+    out.instance = h.instance_custom_data;
+    out.triangle = h.primitive_index;
+    out.barycentrics = h.barycentrics;
+    out.t = h.t;
+    return out;
+}
+
+fn blocked(origin: vec3<f32>, dir: vec3<f32>, t_max: f32, mask: u32) -> bool {
+    var rq: ray_query;
+    // 1 opaque | 4 arrêt au premier obstacle.
+    rayQueryInitialize(&rq, tlas, RayDesc(5u, mask, 0.0, t_max, origin, dir));
+    rayQueryProceed(&rq);
+    return rayQueryGetCommittedIntersection(&rq).kind != RAY_QUERY_INTERSECTION_NONE;
+}
+
+// --- Surfaces -----------------------------------------------------------------------------
+
+struct Vertex {
+    position: vec3<f32>,
+    normal: vec3<f32>,
+    uv: vec2<f32>,
+};
+
+fn load_vertex(mesh: vec4<u32>, corner: u32) -> Vertex {
+    let b = mesh.x + geometry[mesh.y + corner] * 8u;
+    var v: Vertex;
+    v.position = vec3<f32>(bitcast<f32>(geometry[b]), bitcast<f32>(geometry[b + 1u]), bitcast<f32>(geometry[b + 2u]));
+    v.normal = vec3<f32>(bitcast<f32>(geometry[b + 3u]), bitcast<f32>(geometry[b + 4u]), bitcast<f32>(geometry[b + 5u]));
+    v.uv = vec2<f32>(bitcast<f32>(geometry[b + 6u]), bitcast<f32>(geometry[b + 7u]));
+    return v;
+}
+
+fn srgb_to_linear3(c: vec3<f32>) -> vec3<f32> {
+    return select(pow((c + 0.055) / 1.055, vec3<f32>(2.4)), c / 12.92, c <= vec3<f32>(0.04045));
+}
+
+fn texel(tex: vec4<u32>, p: vec2<i32>) -> vec4<f32> {
+    let size = vec2<i32>(tex.yz);
+    let q = ((p % size) + size) % size;
+    let c = unpack4x8unorm(texels[tex.x + u32(q.y) * tex.y + u32(q.x)]);
+    return vec4<f32>(srgb_to_linear3(c.rgb), c.a);
+}
+
+// Filtrage bilinéaire et répétition, comme l'échantillonneur du rendu temps réel.
+fn sample_texture(tex: vec4<u32>, uv: vec2<f32>) -> vec4<f32> {
+    let p = fract(uv) * vec2<f32>(tex.yz) - 0.5;
+    let base = vec2<i32>(floor(p));
+    let f = p - floor(p);
+    let top = mix(texel(tex, base), texel(tex, base + vec2<i32>(1, 0)), f.x);
+    let bottom = mix(texel(tex, base + vec2<i32>(0, 1)), texel(tex, base + vec2<i32>(1, 1)), f.x);
+    return mix(top, bottom, f.y);
+}
+
+struct Point {
+    position: vec3<f32>,
+    // Normale géométrique et normale lissée, du côté du rayon.
+    geometric: vec3<f32>,
+    normal: vec3<f32>,
+    // Aire du triangle dans le monde (m²).
+    area: f32,
+    // Faux si le rayon arrive par l'arrière du triangle.
+    front: bool,
+    base: vec3<f32>,
+    alpha: f32,
+    emission: vec3<f32>,
+    metallic: f32,
+    roughness: f32,
+    // 0 standard, 4 verre, 5 sans éclairage (voir `Override`).
+    shading: u32,
+    opacity: f32,
+    ior: f32,
+};
+
+fn surface_point(index: u32, triangle: u32, bary: vec2<f32>, dir: vec3<f32>) -> Point {
+    let mesh = instances[index].mesh;
+    let a = load_vertex(mesh, triangle * 3u);
+    let b = load_vertex(mesh, triangle * 3u + 1u);
+    let c = load_vertex(mesh, triangle * 3u + 2u);
+    let w = 1.0 - bary.x - bary.y;
+    let local = a.position * w + b.position * bary.x + c.position * bary.y;
+    let r0 = instances[index].rows[0];
+    let r1 = instances[index].rows[1];
+    let r2 = instances[index].rows[2];
+    var p: Point;
+    p.position = vec3<f32>(dot(r0.xyz, local) + r0.w, dot(r1.xyz, local) + r1.w, dot(r2.xyz, local) + r2.w);
+    let e1 = b.position - a.position;
+    let e2 = c.position - a.position;
+    let g = cross(
+        vec3<f32>(dot(r0.xyz, e1), dot(r1.xyz, e1), dot(r2.xyz, e1)),
+        vec3<f32>(dot(r0.xyz, e2), dot(r1.xyz, e2), dot(r2.xyz, e2)),
+    );
+    let twice = length(g);
+    p.area = twice * 0.5;
+    p.geometric = g / max(twice, 1e-20);
+    let n = a.normal * w + b.normal * bary.x + c.normal * bary.y;
+    let nw = instances[index].normal[0].xyz * n.x + instances[index].normal[1].xyz * n.y + instances[index].normal[2].xyz * n.z;
+    p.normal = select(p.geometric, normalize(nw), dot(nw, nw) > 1e-20);
+    // Le sens du triangle peut être inversé par une échelle négative : la normale du modèle
+    // dit où est l'extérieur.
+    if dot(p.geometric, p.normal) < 0.0 {
+        p.geometric = -p.geometric;
+    }
+    p.front = dot(p.geometric, dir) <= 0.0;
+    if !p.front {
+        p.geometric = -p.geometric;
+        p.normal = -p.normal;
+    }
+
+    let uv = a.uv * w + b.uv * bary.x + c.uv * bary.y;
+    let tint = instances[index].tint;
+    let tex = instances[index].texture;
+    var tex_color = vec4<f32>(1.0);
+    if tex.y > 0u {
+        tex_color = sample_texture(tex, uv);
+    }
+    var s: Surface;
+    s.base_color = instances[index].base_color * tint * tex_color;
+    s.emissive = instances[index].emissive.rgb;
+    s.metallic = instances[index].params.x;
+    s.roughness = instances[index].params.y;
+    s.opacity = 1.0;
+    p.ior = 1.5;
+    if (mesh.w & 2u) != 0u {
+        let o = instances[index].material;
+        s.base_color = o.base_color * tint * tex_color;
+        s.emissive = o.emissive.rgb;
+        s.metallic = o.params.x;
+        s.roughness = o.params.y;
+        s.opacity = o.params.z;
+        p.ior = max(o.params.w, 1.0001);
+        p.shading = u32(o.emissive.w + 0.5);
+        apply_pattern(&s, o, local);
+    }
+    p.base = clamp(s.base_color.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+    p.alpha = select(1.0, clamp(s.base_color.a, 0.0, 1.0), (mesh.w & 1u) != 0u && p.shading != 4u);
+    p.emission = max(s.emissive, vec3<f32>(0.0));
+    if p.shading == 5u {
+        p.emission += max(s.base_color.rgb, vec3<f32>(0.0));
+        p.base = vec3<f32>(0.0);
+    } else {
+        let snow = params.misc.x * smoothstep(0.55, 0.9, p.normal.y);
+        p.base = mix(p.base, vec3<f32>(0.92, 0.94, 0.97), snow);
+    }
+    p.metallic = clamp(s.metallic, 0.0, 1.0);
+    p.roughness = clamp(s.roughness, BRDF_MIN_ROUGHNESS, 1.0);
+    p.opacity = clamp(s.opacity, 0.0, 1.0);
+    return p;
+}
+
+// Départ d'un rayon décollé de la surface, selon la précision des nombres à cet endroit.
+fn leave(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    let size = max(abs(p.x), max(abs(p.y), abs(p.z)));
+    return p + n * (1e-4 + size * 2e-6);
+}
+
+// Fresnel exact d'un diélectrique ; `eta` = indice d'arrivée / indice de départ.
+fn fresnel_dielectric(cos_i: f32, eta: f32) -> f32 {
+    let sin2_t = (1.0 - cos_i * cos_i) / (eta * eta);
+    if sin2_t >= 1.0 {
+        return 1.0;
+    }
+    let cos_t = sqrt(1.0 - sin2_t);
+    let rs = (cos_i - eta * cos_t) / (cos_i + eta * cos_t);
+    let rp = (eta * cos_i - cos_t) / (eta * cos_i + cos_t);
+    return 0.5 * (rs * rs + rp * rp);
+}
+
+// Part de lumière qui arrive de la source, à travers le verre et l'alpha (en ligne droite :
+// exact pour une vitre plane, sans les caustiques d'un verre courbe).
+fn transmittance(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> vec3<f32> {
+    if blocked(origin, dir, t_max, MASK_OPAQUE) {
+        return vec3<f32>(0.0);
+    }
+    var through = vec3<f32>(1.0);
+    if params.scene.w == 0u {
+        return through;
+    }
+    var o = origin;
+    var left = t_max;
+    for (var i = 0u; i < MAX_CROSSINGS; i++) {
+        let hit = trace_ray(o, dir, left, MASK_TRANSPARENT);
+        if !hit.found {
+            return through;
+        }
+        let s = surface_point(hit.instance, hit.triangle, hit.barycentrics, dir);
+        if s.shading == 4u {
+            let eta = select(1.0 / s.ior, s.ior, s.front);
+            // En sortie, l'angle est celui du rayon non réfracté : même Fresnel qu'à l'entrée.
+            let f = fresnel_dielectric(abs(dot(s.normal, dir)), max(eta, 1.0 / eta));
+            through *= (1.0 - f) * (1.0 - s.opacity) * sqrt(s.base);
+        } else {
+            through *= 1.0 - s.alpha;
+        }
+        if max(through.r, max(through.g, through.b)) < 1e-4 {
+            return vec3<f32>(0.0);
+        }
+        let next = leave(s.position, -s.geometric);
+        left -= distance(next, o);
+        o = next;
+        if left <= 0.0 {
+            return through;
+        }
+    }
+    return vec3<f32>(0.0);
+}
+
+// --- Ciel ---------------------------------------------------------------------------------
+
+fn sky_texel(x: u32, y: u32) -> vec3<f32> {
+    let w = u32(params.misc.z);
+    return sky_table[y * w + (x % w)].rgb;
+}
+
+// Même disposition que `sky.wgsl` : lignes resserrées vers l'horizon.
+fn sky(dir: vec3<f32>) -> vec3<f32> {
+    if params.sky.w < 0.5 {
+        return params.sky.rgb;
+    }
+    let elevation = asin(clamp(dir.y, -1.0, 1.0)) / (0.5 * PI);
+    let v = 0.5 + 0.5 * sign(elevation) * sqrt(abs(elevation));
+    let u = atan2(dir.z, dir.x) / (2.0 * PI) + 0.5;
+    let x = u * params.misc.z - 0.5 + params.misc.z;
+    let y = clamp(v * params.misc.w - 0.5, 0.0, params.misc.w - 1.001);
+    let i = u32(x);
+    let j = u32(y);
+    let f = vec2<f32>(fract(x), fract(y));
+    return mix(
+        mix(sky_texel(i, j), sky_texel(i + 1u, j), f.x),
+        mix(sky_texel(i, j + 1u), sky_texel(i + 1u, j + 1u), f.x),
+        f.y,
+    );
+}
+
+// --- Tirages ------------------------------------------------------------------------------
+
+fn basis(n: vec3<f32>) -> mat3x3<f32> {
+    // Duff et al. 2017 : base orthonormée sans branche.
+    let s = select(-1.0, 1.0, n.z >= 0.0);
+    let a = -1.0 / (s + n.z);
+    let b = n.x * n.y * a;
+    return mat3x3<f32>(
+        vec3<f32>(1.0 + s * n.x * n.x * a, s * b, -s * n.x),
+        vec3<f32>(b, s + n.y * n.y * a, -n.y),
+        n,
+    );
+}
+
+fn cosine_direction(n: vec3<f32>) -> vec3<f32> {
+    let r2 = rand();
+    let phi = 2.0 * PI * rand();
+    let r = sqrt(r2);
+    return normalize(basis(n) * vec3<f32>(r * cos(phi), r * sin(phi), sqrt(max(1.0 - r2, 0.0))));
+}
+
+// Normale de microfacette visible depuis `v` (Heitz 2018).
+fn visible_normal(n: vec3<f32>, v: vec3<f32>, alpha: f32) -> vec3<f32> {
+    let m = basis(n);
+    let ve = vec3<f32>(dot(v, m[0]), dot(v, m[1]), dot(v, m[2]));
+    let vh = normalize(vec3<f32>(alpha * ve.x, alpha * ve.y, ve.z));
+    let len2 = vh.x * vh.x + vh.y * vh.y;
+    var t1 = vec3<f32>(1.0, 0.0, 0.0);
+    if len2 > 1e-12 {
+        t1 = vec3<f32>(-vh.y, vh.x, 0.0) / sqrt(len2);
+    }
+    let t2 = cross(vh, t1);
+    let r = sqrt(rand());
+    let phi = 2.0 * PI * rand();
+    let p1 = r * cos(phi);
+    let s = 0.5 * (1.0 + vh.z);
+    let p2 = (1.0 - s) * sqrt(max(1.0 - p1 * p1, 0.0)) + s * r * sin(phi);
+    let nh = p1 * t1 + p2 * t2 + sqrt(max(1.0 - p1 * p1 - p2 * p2, 0.0)) * vh;
+    return normalize(m * vec3<f32>(alpha * nh.x, alpha * nh.y, max(nh.z, 1e-6)));
+}
+
+// Probabilité de choisir le reflet plutôt que le diffus.
+fn specular_choice(m: BrdfView) -> f32 {
+    let s = luminance(m.specular_albedo);
+    let d = luminance(m.diffuse_albedo);
+    return clamp(s / max(s + d, 1e-6), 0.05, 1.0);
+}
+
+// Densité (par stéradian) du tirage de `l` par le matériau.
+fn material_pdf(m: BrdfView, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> f32 {
+    let n_dot_l = dot(n, l);
+    if n_dot_l <= 0.0 {
+        return 0.0;
+    }
+    let h = normalize(v + l);
+    let c = cross(n, h);
+    let alpha = m.roughness * m.roughness;
+    let a2 = alpha * alpha;
+    // Normales visibles : G1(v) D(h) / (4 n·v).
+    let g1 = 2.0 / (m.n_dot_v + sqrt(a2 + (1.0 - a2) * m.n_dot_v * m.n_dot_v));
+    let spec = brdf_ggx(max(dot(n, h), 0.0), dot(c, c), alpha) * g1 * 0.25;
+    let ps = specular_choice(m);
+    return ps * spec + (1.0 - ps) * n_dot_l / PI;
+}
+
+// Réponse du matériau (cosinus compris), nulle sous la surface réelle.
+fn material_eval(m: BrdfView, s: Point, v: vec3<f32>, l: vec3<f32>) -> vec3<f32> {
+    if dot(s.geometric, l) <= 0.0 {
+        return vec3<f32>(0.0);
+    }
+    let parts = brdf_eval(m, s.normal, v, l);
+    return parts.diffuse + parts.specular;
+}
+
+// --- Sources ------------------------------------------------------------------------------
+
+// Lumière directe du soleil et d'une lampe ponctuelle tirée au sort. Ces sources n'ont pas de
+// surface dans la scène : elles ne sont jamais touchées par un rayon.
+fn direct_ideal(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
+    var sum = vec3<f32>(0.0);
+    let origin = leave(s.position, s.geometric);
+    if params.sun_color.w > 0.5 {
+        // Direction dans le disque du soleil.
+        let axis = -params.sun_dir.xyz;
+        let cos_t = 1.0 - rand() * (1.0 - params.sun_dir.w);
+        let sin_t = sqrt(max(1.0 - cos_t * cos_t, 0.0));
+        let phi = 2.0 * PI * rand();
+        let l = normalize(basis(axis) * vec3<f32>(sin_t * cos(phi), sin_t * sin(phi), cos_t));
+        let f = material_eval(m, s, v, l) * params.sun_color.rgb;
+        if max(f.r, max(f.g, f.b)) > 0.0 {
+            sum += f * transmittance(origin, l, FAR);
+        }
+    }
+    let count = params.scene.y;
+    if count > 0u {
+        // Réservoir : lampe tirée selon sa contribution sans ombre. Toutes les lampes sont
+        // candidates jusqu'à 64, sinon 64 tirées au hasard.
+        let tries = min(count, 64u);
+        var total = 0.0;
+        var chosen = vec3<f32>(0.0);
+        var chosen_w = 0.0;
+        var chosen_to = vec3<f32>(0.0);
+        for (var i = 0u; i < tries; i++) {
+            var k = i;
+            if count > tries {
+                k = min(u32(rand() * f32(count)), count - 1u);
+            }
+            let to = lights[k * 2u].xyz - s.position;
+            let d2 = max(dot(to, to), 1e-8);
+            let f = material_eval(m, s, v, to / sqrt(d2)) * lights[k * 2u + 1u].rgb / d2;
+            let w = luminance(f);
+            if w <= 0.0 {
+                continue;
+            }
+            total += w;
+            if rand() * total < w {
+                chosen = f;
+                chosen_w = w;
+                chosen_to = to;
+            }
+        }
+        if chosen_w > 0.0 {
+            let to = s.position + chosen_to - origin;
+            let dist = length(to);
+            sum += chosen * (total / chosen_w) * (f32(count) / f32(tries)) * transmittance(origin, to / dist, dist);
+        }
+    }
+    return sum;
+}
+
+// Densité (par stéradian) du tirage d'un point d'un objet lumineux par `emitter_candidate`.
+fn emitter_pdf(index: u32, area: f32, dist2: f32, cos_light: f32) -> f32 {
+    let pick = instances[index].normal[0].w;
+    return pick * dist2 / (f32(instances[index].mesh.z) * max(area * cos_light, 1e-12));
+}
+
+struct EmitterSample {
+    // Contribution déjà pondérée, sans l'ombre.
+    light: vec3<f32>,
+    dir: vec3<f32>,
+    dist: f32,
+    // Priorité face aux autres candidats (0 : tirage inutile).
+    weight: f32,
+};
+
+// Un point tiré sur les objets lumineux.
+fn emitter_candidate(s: Point, origin: vec3<f32>, v: vec3<f32>, m: BrdfView, count: u32) -> EmitterSample {
+    var out: EmitterSample;
+    let first = params.scene.y * 2u;
+    let r = rand();
+    var lo = 0u;
+    var hi = count - 1u;
+    while lo < hi {
+        let mid = (lo + hi) / 2u;
+        if lights[first + mid].y > r {
+            hi = mid;
+        } else {
+            lo = mid + 1u;
+        }
+    }
+    let index = bitcast<u32>(lights[first + lo].x);
+    let triangles = instances[index].mesh.z;
+    let triangle = min(u32(rand() * f32(triangles)), triangles - 1u);
+    let q = sqrt(rand());
+    let u = rand();
+    let bary = vec2<f32>(q * (1.0 - u), q * u);
+    // Position d'abord (le côté éclairant dépend de la direction).
+    let e = surface_point(index, triangle, bary, vec3<f32>(0.0, 0.0, 1.0));
+    let to = e.position - origin;
+    let d2 = dot(to, to);
+    if d2 < 1e-10 {
+        return out;
+    }
+    let dist = sqrt(d2);
+    let l = to / dist;
+    let cos_light = abs(dot(e.geometric, l));
+    let f = material_eval(m, s, v, l) * e.emission * e.alpha;
+    if cos_light <= 1e-6 || max(f.r, max(f.g, f.b)) <= 0.0 {
+        return out;
+    }
+    let pdf = emitter_pdf(index, e.area, d2, cos_light);
+    out.light = f / (pdf + material_pdf(m, s.normal, v, l));
+    out.dir = l;
+    out.dist = dist;
+    // Un objet fermé se cache lui-même : ses faces vues de dos sont presque toujours à l'ombre,
+    // elles passent après les autres (sans être exclues : un plan éclaire des deux côtés).
+    let outward = select(-e.geometric, e.geometric, e.front);
+    out.weight = luminance(out.light) * select(1.0, 0.05, dot(outward, l) > 0.0);
+    return out;
+}
+
+// Lumière directe des objets lumineux : plusieurs points candidats, un seul gardé selon ce
+// qu'il apporte (Talbot 2005), un seul rayon d'ombre. La pondération avec le tirage du matériau
+// est appliquée à chaque candidat : le résultat reste exact en moyenne.
+fn direct_emitters(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
+    let count = params.scene.z;
+    if count == 0u {
+        return vec3<f32>(0.0);
+    }
+    let origin = leave(s.position, s.geometric);
+    var kept: EmitterSample;
+    var total = 0.0;
+    for (var i = 0u; i < EMITTER_CANDIDATES; i++) {
+        let c = emitter_candidate(s, origin, v, m, count);
+        if c.weight <= 0.0 {
+            continue;
+        }
+        total += c.weight;
+        if rand() * total < c.weight {
+            kept = c;
+        }
+    }
+    if kept.weight <= 0.0 || blocked(origin, kept.dir, kept.dist * (1.0 - 1e-4) - 2e-4, MASK_ALL) {
+        return vec3<f32>(0.0);
+    }
+    return kept.light * (total / (kept.weight * f32(EMITTER_CANDIDATES)));
+}
+
+// --- Chemin -------------------------------------------------------------------------------
+
+fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
+    var origin = origin_in;
+    var dir = dir_in;
+    var through = vec3<f32>(1.0);
+    var radiance = vec3<f32>(0.0);
+    // Densité du dernier tirage ; 0 : direction imposée (caméra, verre), sans autre tirage.
+    var last_pdf = 0.0;
+    // Position d'où part la direction tirée (les traversées d'alpha ne la changent pas).
+    var from_point = origin;
+    var bounce = 0u;
+    var crossings = 0u;
+    // Rugosité minimale des reflets de sources ponctuelles sur la suite du chemin.
+    var floor_roughness = 0.0;
+    let max_bounces = params.scene.x;
+    loop {
+        let hit = trace_ray(origin, dir, FAR, MASK_ALL);
+        if !hit.found {
+            radiance += through * sky(dir);
+            break;
+        }
+        var s = surface_point(hit.instance, hit.triangle, hit.barycentrics, dir);
+        let v = -dir;
+        // Normale lissée tournée vers l'œil même sur la silhouette.
+        let facing = dot(s.normal, v);
+        if facing < 1e-3 {
+            s.normal = normalize(s.normal + v * (1e-3 - facing));
+        }
+        if s.alpha < 1.0 && rand() >= s.alpha {
+            crossings += 1u;
+            if crossings > MAX_CROSSINGS {
+                break;
+            }
+            origin = leave(s.position, -s.geometric);
+            // Le tirage de sources s'arrête aux surfaces transparentes : la lumière vue à
+            // travers elles n'a que ce chemin.
+            last_pdf = 0.0;
+            continue;
+        }
+        if max(s.emission.r, max(s.emission.g, s.emission.b)) > 0.0 {
+            var weight = 1.0;
+            if last_pdf > 0.0 {
+                let d = s.position - from_point;
+                let light = emitter_pdf(hit.instance, s.area, dot(d, d), abs(dot(s.geometric, dir)));
+                weight = last_pdf / (last_pdf + light);
+            }
+            radiance += through * s.emission * weight;
+        }
+        if s.shading == 5u {
+            break;
+        }
+
+        if s.shading == 4u {
+            // Verre : reflet ou réfraction selon Fresnel, sur une microfacette.
+            let m = brdf_view(vec3<f32>(0.0), 0.0, max(s.roughness, floor_roughness), dot(s.normal, v));
+            let alpha = s.roughness * s.roughness;
+            let h = visible_normal(s.normal, v, alpha);
+            let eta = select(1.0 / s.ior, s.ior, s.front);
+            let f = fresnel_dielectric(clamp(dot(v, h), 0.0, 1.0), eta);
+            // Soleil et lampes dans le reflet de la face avant (jamais touchés par un rayon).
+            if s.front && bounce <= max_bounces {
+                var g = m;
+                let r0 = (s.ior - 1.0) / (s.ior + 1.0);
+                g.f0 = vec3<f32>(r0 * r0);
+                g.multi = vec3<f32>(0.0);
+                g.diffuse = vec3<f32>(0.0);
+                radiance += through * direct_ideal(s, v, g);
+            }
+            crossings += 1u;
+            if crossings > MAX_CROSSINGS {
+                break;
+            }
+            if rand() < f {
+                dir = reflect(dir, h);
+                if dot(dir, s.geometric) <= 0.0 {
+                    break;
+                }
+                origin = leave(s.position, s.geometric);
+                last_pdf = 0.0;
+                continue;
+            }
+            if rand() >= s.opacity {
+                let refracted = refract(dir, h, 1.0 / eta);
+                if dot(refracted, s.geometric) >= 0.0 {
+                    break;
+                }
+                dir = normalize(refracted);
+                through *= sqrt(s.base);
+                origin = leave(s.position, -s.geometric);
+                last_pdf = 0.0;
+                continue;
+            }
+            // Part opaque du verre : diffus simple.
+            s.metallic = 0.0;
+            s.roughness = 1.0;
+        }
+
+        if bounce > max_bounces {
+            break;
+        }
+        let m = brdf_view(s.base, s.metallic, s.roughness, dot(s.normal, v));
+        var ideal = m;
+        if m.roughness < floor_roughness {
+            ideal = brdf_view(s.base, s.metallic, floor_roughness, dot(s.normal, v));
+        }
+        radiance += through * (direct_ideal(s, v, ideal) + direct_emitters(s, v, m));
+
+        // Direction suivante, tirée selon le matériau.
+        var l: vec3<f32>;
+        if rand() < specular_choice(m) {
+            l = reflect(dir, visible_normal(s.normal, v, m.roughness * m.roughness));
+        } else {
+            l = cosine_direction(s.normal);
+            floor_roughness = CAUSTIC_ROUGHNESS;
+        }
+        if m.roughness >= CAUSTIC_ROUGHNESS {
+            floor_roughness = CAUSTIC_ROUGHNESS;
+        }
+        let pdf = material_pdf(m, s.normal, v, l);
+        if pdf <= 0.0 {
+            break;
+        }
+        through *= material_eval(m, s, v, l) / pdf;
+        let strongest = max(through.r, max(through.g, through.b));
+        if strongest <= 0.0 {
+            break;
+        }
+        // Roulette russe : les chemins faibles s'arrêtent, les autres compensent.
+        if bounce >= 3u {
+            let keep = clamp(strongest, 0.05, 0.98);
+            if rand() > keep {
+                break;
+            }
+            through /= keep;
+        }
+        origin = leave(s.position, s.geometric);
+        from_point = origin;
+        dir = l;
+        last_pdf = pdf;
+        bounce += 1u;
+    }
+    return radiance;
+}
+
+@compute @workgroup_size(8, 8)
+fn cs_trace(@builtin(global_invocation_id) id: vec3<u32>) {
+    if id.x >= params.size.x || id.y >= params.size.y {
+        return;
+    }
+    let done = params.size.z;
+    let count = max(params.size.w, 1u);
+    var total = vec3<f32>(0.0);
+    for (var i = 0u; i < count; i++) {
+        seed = hash_u(id.x + hash_u(id.y + hash_u(done + i)));
+        let uv = (vec2<f32>(id.xy) + vec2<f32>(rand(), rand())) / vec2<f32>(params.size.xy);
+        let far = params.inv_view_proj * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0, 1.0);
+        let dir = normalize(far.xyz / far.w - params.camera.xyz);
+        var c = path(params.camera.xyz, dir);
+        // Un nombre invalide ne doit pas contaminer la moyenne.
+        if !(dot(c, c) < 1e30) {
+            c = vec3<f32>(0.0);
+        }
+        if params.camera.w > 0.0 {
+            c *= min(1.0, params.camera.w / max(max(c.r, max(c.g, c.b)), 1e-6));
+        }
+        total += c;
+    }
+    let n = f32(done);
+    let m = f32(count);
+    var mean = total / m;
+    if done > 0u {
+        mean = mix(textureLoad(accum_in, vec2<i32>(id.xy), 0).rgb, mean, m / (n + m));
+    }
+    textureStore(accum_out, vec2<i32>(id.xy), vec4<f32>(mean, 1.0));
+}
